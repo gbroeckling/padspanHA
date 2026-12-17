@@ -1742,7 +1742,13 @@ ROBOT_RUN_WORDS: tuple[str, ...] = ("started", "finished", "stopped", "failed", 
                                     # unanswered for a week
                                     "beacon_off", "repeat_averaged", "heading_kept", "left_out", "unchecked",
                                     "confirm_drive", "few_samples", "tag_confirmed_yes", "tag_confirmed_no",
-                                    "tag_unanswered")
+                                    "tag_unanswered",
+                                    # 2026-12-16: the tag counts as on (left_out: only stops after a fall since; no
+                                    # stop is "unchecked" or held any more, and tag_confirmed_yes counts the stops an
+                                    # earlier version held that the owner added). A run of a robot that goes to each
+                                    # spot in its camera patrol, and of those, the ones started with its spoken
+                                    # message still on (robot_dreame.DreameDriver.patrols, patrol_voice)
+                                    "patrol", "patrol_voice_on")
 ROBOT_RUN_EVENTS: frozenset[str] = frozenset(f"robot_run:{w}" for w in ROBOT_RUN_WORDS)
 # The robot calibration slider (vacuum_use.py, 2026-12-11): the level the owner set on the robot's card, one count each
 # time it is set (ws_vacuum.ws_vacuum_robot_level_set). Counts only, never a room, a point or a weight.

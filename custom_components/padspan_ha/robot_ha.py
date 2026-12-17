@@ -307,7 +307,7 @@ def _companions(ents: list[dict]) -> dict[str, Any]:
     out: dict[str, Any] = {"battery": None, "camera": None, "json_camera": None, "saved_cameras": [],
                            "fast_mapping": None, "images": [], "map_images": [], "roborock_b01": False,
                            "progress": None, "area": None, "status": None, "cleaning_mode": None, "mode_selects": [],
-                           "entities": [e["entity_id"] for e in ents]}
+                           "voice_prompt": None, "entities": [e["entity_id"] for e in ents]}
     other = None
     for e in ents:
         eid, uid, on = e["entity_id"], e["unique_id"], not e.get("disabled_by")
@@ -345,6 +345,11 @@ def _companions(ents: list[dict]) -> dict[str, Any]:
         # entity.py:150): a robot maps a floor from PadSpan's setup without its maker's app (plan §15).
         if dom == "button" and on and uid.endswith("_start_fast_mapping"):
             out["fast_mapping"] = eid
+        # Its camera's spoken message (Tasshack's switch key streaming_voice_prompt): what a robot says out loud when its
+        # camera patrol takes it to a spot, whatever its volume (the owner's P10, 2026-12-15; DreameDriver.patrol_voice).
+        if dom == "switch" and on and (e.get("translation_key") == "streaming_voice_prompt"
+                                       or uid.endswith("_streaming_voice_prompt")):
+            out["voice_prompt"] = eid
         if dom != "camera" or "wifi" in (uid + eid).lower():
             continue
         if uid.endswith("_map_map_data"):

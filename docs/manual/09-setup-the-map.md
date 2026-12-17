@@ -405,37 +405,32 @@ moved; a robovac can lose its map and make a new one). The card says so beside i
 with **Re-fit its map to its floor**, which lines its new map up with your rooms again (above). If a
 Valetudo timer is due to start the robovac within two hours, the card says so.
 
+PadSpan counts the beacon as on the robovac, as it does in a clean, and never asks you whether it is.
 If the beacon comes off the robovac (a rug or a table can knock it off), it is still heard where it
 lies, and its readings stop changing while the robovac moves on. Every reading wobbles, and how much
 depends on the house, so each receiver's readings at a spot count with their own spread: a receiver
 heard fewer than 8 times there sits that spot out, and every margin below grows with how much the
-two spots' readings wobble. No spot goes into calibration straight away: it waits until the
-beacon's readings at two later spots have clearly moved from its own (at least two of the receivers
-that heard the beacon at both, at least three of them, more than 2 dB and more than three times the
-wobble), and those two spots' readings are clearly apart from each other too (two receivers 4 dB
-and four times the wobble or more), since after a fall every reading is the beacon lying still. Two
-spots whose readings stayed put (every receiver within 2 dB, or twice the wobble; one in five may be
-off, and with only two receivers, both) are left out, even when the readings change again after
-them. When such spots, every receiver within that margin and none of them moved from another, are
-2 m or more apart (further when the readings wobble a lot), the beacon has come off: the run ends
-there, the card says so, and every spot not yet in calibration is left out. A comparison that can't
-tell either way (too few receivers heard both spots often enough, or only one moved) counts for
-nothing. When the run has been to every spot, the robovac goes back to up to two spots it already
-stood on, at least 2 m from the last spots, and stands there again to confirm them; those readings
-are only compared, never added; after **Stop** or when someone takes the robovac over it doesn't go
-back first.
+two spots' readings wobble. A spot goes into calibration once the beacon's readings at two later
+spots have clearly moved from its own (at least two of the receivers that heard the beacon at both,
+at least three of them, more than 2 dB and more than three times the wobble) and those two spots'
+readings are clearly apart from each other too (two receivers 4 dB and four times the wobble or
+more), since after a fall every reading is the beacon lying still. The spots still waiting when the
+run ends, however it ends, go in then. Only proof that the beacon came off leaves spots out: spots
+2 m or more apart (further when the readings wobble a lot) whose readings stayed put (every receiver
+within 2 dB, or twice the wobble, on at least three receivers), none of them moved from another. The
+run ends there, the card says so, and the spots read after the last one known to be taken with the
+beacon on are left out: they reach neither calibration nor **Find mistakes**. The ones before stay,
+with the run's **Undo**. With only two receivers hearing the beacon, PadSpan can't show a fall, and
+the spots count. A comparison that can't tell either way (too few receivers heard both spots often
+enough, or only one moved) counts for nothing. When the run has been to every spot, the robovac goes
+back to up to two spots it already stood on, at least 2 m from the last spots, and stands there again
+to look for a beacon lost before them; those readings are only compared, never added; after **Stop**
+or when someone takes the robovac over it doesn't go back first.
 
-PadSpan checks the readings itself; anything it can't prove waits for you to confirm the tag was
-still on the robovac. When a run ends, however it ends, the spots it could neither confirm nor rule
-out are held, out of calibration, and the robovac's card asks **Is the tag still on the robovac?** for
-that run. **Yes** adds them to calibration as that run's points (Undo takes them out with the rest);
-**No** leaves them out for good; unanswered, they are left out after 7 days and never added. Only
-an administrator can answer. Spots whose readings stayed put, spots after the beacon came off, and
-spots no receiver heard often enough are never held: they are left out. A spot left out or held
-reaches neither calibration nor **Find mistakes**, and the card says how many were left out, and how
-many of them too few receivers hear the beacon often enough to check. In a house where the readings
-wobble a lot, few spots get in: PadSpan would rather leave a spot out than keep a doubtful one. The
-spots already in calibration stay, with the run's **Undo**.
+Runs made by earlier versions may still have spots held for the old question **Is the tag still on
+the robovac?**. The card lists them with **Add them**, which adds them to calibration as that run's
+points (Undo takes them out with the rest); left alone, they are left out 7 days after the run and
+never added. Only an administrator can add them.
 
 A spot another run stood on (within 0.5 m, in the same room on the same imported map) still goes in
 as this run's own point, and the visits there share the weight, so the spot as a whole counts as
@@ -573,7 +568,10 @@ from Xiaomi's cloud about every 5 seconds; a run plans its spots on PadSpan's ow
 Room location runs with these robovacs are experimental. The first run of a kind PadSpan hasn't
 driven itself asks you once before it starts. Some Dreame-family robovacs reach a spot by cleaning a
 10 cm square there at the quietest suction, or by mopping it at low water on a robovac without a
-self-washing dock; Home Assistant's Dreame integration puts the settings back afterwards. A run
+self-washing dock; Home Assistant's Dreame integration puts the settings back afterwards. The others
+reach each spot in their camera patrol, and that patrol speaks its own message out loud even with the
+robovac's volume at 0: the card says so before a run, and while the robovac's **Streaming voice
+prompt** setting is on it offers **Turn it off** (PadSpan never changes it unless you press). A run
 starts only while the robovac is charging on its dock with at least 40 % battery, never while it
 cleans: a dock without power, or a robovac not seated on it, is said plainly before anything is sent.
 A robovac that has sent nothing new for a few minutes while Home Assistant says it is moving is shown

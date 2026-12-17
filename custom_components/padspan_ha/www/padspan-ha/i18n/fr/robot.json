@@ -14,5 +14,6 @@
 "For the next clean only. After it, new cleans start as: {mode}": "Pour le prochain nettoyage seulement. Ensuite, les nouveaux nettoyages démarrent en : {mode}",
 "The next clean PadSpan starts: {mode} (New cleans start as, on the robovac's card)": "Le prochain nettoyage lancé par PadSpan : {mode} (Les nouveaux nettoyages démarrent en, sur la carte du robot aspirateur)",
 "Home Assistant can't set the robovac's cleaning mode right now, so this clean was not started. Set the mode in the robovac's own app, or pick Last used under New cleans start as.": "Home Assistant ne peut pas régler le mode de nettoyage du robot aspirateur pour l'instant, donc ce nettoyage n'a pas démarré. Réglez le mode dans l'application du robot aspirateur, ou choisissez Dernier utilisé sous Les nouveaux nettoyages démarrent en.",
-"PadSpan doesn't change cleans started in the robovac's own app.": "PadSpan ne change pas les nettoyages lancés dans l'application du robot aspirateur."
+"PadSpan doesn't change cleans started in the robovac's own app.": "PadSpan ne change pas les nettoyages lancés dans l'application du robot aspirateur.",
+"It goes to each spot of a room location run in its camera patrol, which may speak out loud whatever its volume.": "Il rejoint chaque point d’un parcours de localisation des pièces en patrouille caméra, qui peut parler à voix haute quel que soit son volume."
 }

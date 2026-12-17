@@ -40,19 +40,22 @@ A run:
      skipped); then the tag is listened to for DWELL_S (once DWELL_MORE_S
      more when too few receivers heard it), by the walker's own rules; then
      one point is added through calibration_store's normal path, where the
-     robot says it stands, labelled "[robot] <run id> <room>". A stop waits,
-     in memory only, until the tag's readings at two later stops clearly
-     moved from its own (vacuum_use.TagWatch); stops whose readings stayed
-     put are left out, and when the robot moved 2 m or more that way the tag
-     has come off the robot and the run ends ("beacon_off"). A stop where
-     another run stood goes in as this run's own point, the spot's weight
-     split between the visits (vacuum_use.async_add_stop). The robot's
-     heading is kept with each stop where its position carries one.
+     robot says it stands, labelled "[robot] <run id> <room>". The tag
+     counts as on, as in a clean (2026-12-15): a stop waits, in memory only,
+     until the tag's readings at two later stops clearly moved from its own
+     or the run ends, and then goes in (vacuum_use.TagWatch); only when
+     readings that stayed put while the robot moved 2 m or more show the tag
+     lying somewhere does the run end ("beacon_off"), leaving out the stops
+     after the last one known to be taken with it on. Nobody is asked
+     whether the tag is on. A stop where another run stood goes in as this
+     run's own point, the spot's weight split between the visits
+     (vacuum_use.async_add_stop). The robot's heading is kept with each stop
+     where its position carries one.
   4. having gone to every spot, the robot goes back to up to two spots it
-     already stood on to settle the stops still waiting (_confirm); those
-     readings never go in. Whatever is still unconfirmed at any end is left
-     out and counted.
-  5. the end, Stop, an error or RUN_LIMIT_S: the robot is sent home.
+     already stood on to look for a tag lost before the last stops
+     (_confirm); those readings never go in.
+  5. the end, Stop, an error or RUN_LIMIT_S: every stop still waiting goes
+     in, and the robot is sent home.
 
 Nothing survives a Home Assistant restart: a run going then is over (its
 points stay, and stay undoable).
@@ -151,7 +154,7 @@ RUN_MIN_BATTERY = 40         # %: a robot leaves its dock, for a run or to map, 
 STATS_EVERY_S = 30.0         # a Valetudo robot's clean statistics read at most this often while it cleans (job_refresh)
 ROBOT_SILENT_S = 180.0       # one that should be on the move and sends no new map frame this long is not answering
 SILENT_WHILE = ("cleaning", "moving", "returning")
-HELD_DAYS = 7                # a run's held stops, unanswered this long, are left out (never committed unasked)
+HELD_DAYS = 7                # held stops of a run from before 2026-12-16, not added this long, are left out
 POLL_FAILS = 3               # robot reads in a row that may fail while it drives before the run gives up
 LABEL_PREFIX = ROBOT_LABEL     # calibration_store.is_owner_point: a run's points are PadSpan's, not the owner's
 HEARD_WINDOW_S = 60.0        # "heard now": within the last minute
@@ -840,6 +843,12 @@ class RobotDriver:
     def has_wifi(self) -> bool:                  # it reports its own Wi-Fi at a stop
         return True
 
+    def patrols(self) -> bool:                   # no I/O: it goes to a spot in its camera patrol, which may speak
+        return False
+
+    def patrol_voice(self) -> bool | None:       # no I/O: its patrol's spoken message on (its switch); None: none known
+        return None
+
     def ready(self) -> None:                     # no I/O: RunRefused when the robot cannot be reached at all
         raise NotImplementedError
 
@@ -1254,7 +1263,7 @@ def trim_runs(runs: list[dict], in_calibration: set[str], labels: Any = None) ->
     for r in runs:
         held = (str(r.get("id")) in owners) if owners is not None else \
             (not r.get("undone") and bool(set(r.get("points") or []) & in_calibration))
-        # Nor one whose stops wait for the owner's answer (fourth review): they end on time, counted, by expire_held.
+        # Nor one whose stops an earlier version held (fourth review): they end on time, counted, by expire_held.
         held = held or any(s.get("held") for s in r.get("stops") or [])
         if extra > 0 and r.get("state") != "running" and not held:
             extra -= 1
@@ -1416,6 +1425,12 @@ class RunEngine:
         else:
             self._task = hass.async_create_background_task(coro, "padspan_ha robot room location run")
         self._bump("started")
+        # A robot that goes to each spot in its camera patrol (the owner's P10 spoke at volume 0, 2026-12-15): counted,
+        # and whether its spoken message was still on at the start, after the card's warning.
+        if drv.patrols():
+            self._bump("patrol")
+            if drv.patrol_voice():
+                self._bump("patrol_voice_on")
         return run
 
     def stop(self) -> bool:
@@ -1682,13 +1697,13 @@ class RunEngine:
                     self._bump("heading_kept")
                 self._few(stop)
                 visited.append((stop, {"room": sp["room"], "x": pos["x"], "y": pos["y"]}))
-                # In memory until later stops show the tag still rides the robot (vacuum_use.TagWatch).
+                # In memory until later stops show the tag still rides the robot, or the run ends (vacuum_use.TagWatch).
                 good, out, came_off = watch.add(stop)
                 self._leave_out(run, out)
+                await self._use(run, good, cal)
                 if came_off:
                     why = "beacon_off"
                     break
-                await self._use(run, good, cal)
                 await self.vs.async_save()
             if why == "finished":
                 why = await self._confirm(run, watch, visited, drv, lk, tag, cal, deadline)
@@ -1704,14 +1719,10 @@ class RunEngine:
             _LOGGER.debug("Robot room location run failed", exc_info=True)
             why, run["error"] = "failed", "other"
         finally:
-            # However it ended: the stops confirmed go in; one still unconfirmed and in no chain is held in the record
-            # for the owner's answer (the owner, 2026-11-27: "Ask at the end"); the rest are left out. After a fall
-            # nothing is waiting.
+            # However it ended: every stop still waiting goes in, the tag counting as on (2026-12-15, vacuum_use's
+            # docstring). After a fall nothing is waiting.
             try:
-                good, held, out, unchecked = watch.rest()
-                self._leave_out(run, out, unchecked)
-                await self._use(run, good, cal)
-                self._hold(run, held)
+                await self._use(run, watch.rest(), cal)
             except Exception:  # noqa: BLE001 — the run ends regardless; its record keeps the stops it has
                 _quiet_error("vacuum_run:use")
             await self._finish(run, why, drv)
@@ -1720,9 +1731,9 @@ class RunEngine:
                        tag: str, cal, deadline: float) -> str:
         """A run that went to every spot, with stops still waiting (the last ones always are): the robot goes back
         to up to CONFIRM spots it already stood on, at least MOVED_M from each, the ones heard by the most
-        receivers (vacuum_use.confirm_spots), and stands there as at any stop. Those readings only settle the
-        stops waiting: they never go in, nor into the record. How the run ends: "finished", or "beacon_off"
-        when they show the tag lying where it fell, or how a stop or a takeover ended it."""
+        receivers (vacuum_use.confirm_spots), and stands there as at any stop. Those readings only look for a
+        tag lost before the last stops: they never go in, nor into the record. How the run ends: "finished", or
+        "beacon_off" when they show the tag lying where it fell, or how a stop or a takeover ended it."""
         for _prev, at in vu.confirm_spots(watch.waiting(), visited):
             if self._stop.is_set():
                 return self._stopped()
@@ -1746,26 +1757,17 @@ class RunEngine:
             self._few(probe)
             good, out, came_off = watch.probe(probe)
             self._leave_out(run, out)
+            await self._use(run, good, cal)
             if came_off:
                 return "beacon_off"
-            await self._use(run, good, cal)
             await self.vs.async_save()
             if not watch.waiting():
                 break
         return "finished"
 
-    def _hold(self, run: dict, stops: list[dict]) -> None:
-        """Stops PadSpan could not prove the tag rode the robot for, nor show it did not: in the run's record,
-        marked held, never in calibration, until the owner answers on the card (async_confirm) or HELD_DAYS pass."""
-        if not stops:
-            return
-        for s in stops:
-            s["held"] = True
-            run["stops"].append(s)
-        run["held_at"] = _now_iso()
-
     def expire_held(self) -> bool:
-        """Held stops unanswered for HELD_DAYS are left out, for good (counted). Whether any were."""
+        """Held stops (a run from before 2026-12-16; none are held any more) not added for HELD_DAYS are left out, for
+        good (counted). Whether any were."""
         now = datetime.now(timezone.utc)
         changed = False
         for r in self.vs.data.get("runs") or []:
@@ -1788,10 +1790,10 @@ class RunEngine:
         return changed
 
     async def async_confirm(self, run_id: str, on: bool) -> dict:
-        """The owner's answer for a run's held stops: is the tag still on the robot? Yes: each goes into calibration
-        under the run's label, by the run's own level (the one it was made with, or Apply gave it), as a stop the
-        watch let through would (one no receiver heard often
-        enough to compare stays out). No: they are left out for good. Never asked of a run going or undone."""
+        """A run from before 2026-12-16 with stops held for the owner's answer to "Is the tag still on the robot?" (none
+        is asked any more: the tag counts as on). on (the card's "Add them"): each goes into calibration under the run's
+        label, by the run's own level (the one it was made with, or Apply gave it), as any stop of a run does now. Not
+        on: they are left out for good. Never of a run going or undone."""
         run = next((r for r in self.vs.data.get("runs") or [] if r.get("id") == run_id), None)
         if not run:
             raise RunRefused("not_found", "That run is no longer in the list")
@@ -1809,17 +1811,13 @@ class RunEngine:
                 raise RunRefused("busy", "Stop the run first")
             held = [s for s in run.get("stops") or [] if s.get("held")]
             if run.get("undone") or not held:
-                raise RunRefused("nothing_held", "Nothing from that run waits for an answer")
+                raise RunRefused("nothing_held", "Nothing from that run waits to be added")
             if on:
                 fab = self.hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
                 self._rooms = fab.rooms_flat() if fab and hasattr(fab, "rooms_flat") else {}
                 level = vu.run_level(run)               # its own, or the one Apply gave it (fourth review)
                 for s in held:
                     s.pop("held", None)
-                    if not vu._stats(s):                  # no receiver heard it often enough: never proven, stays out
-                        run["stops"] = [x for x in run["stops"] if x is not s]
-                        run["left_out"] = run.get("left_out", 0) + 1
-                        continue
                     before = run["added"]
                     await self._commit(run, s, cal, level)
                     added += run["added"] - before
@@ -1839,19 +1837,15 @@ class RunEngine:
         for _i in range(vu.few_samples(stop)):
             self._bump("few_samples")
 
-    def _leave_out(self, run: dict, stops: list[dict], unchecked: int = 0) -> None:
-        """Stops the tag may not have ridden the robot for: never in the run's record nor calibration, so no
-        choice applied later, nor Find mistakes, ever reads them; counted on the run (the card says it, and how
-        many of them too few receivers heard to check) and in the report."""
+    def _leave_out(self, run: dict, stops: list[dict]) -> None:
+        """Stops read after the tag came off (vacuum_use.TagWatch._fell): never in the run's record nor calibration, so
+        no choice applied later, nor Find mistakes, ever reads them; counted on the run (the card says it) and in the
+        report."""
         if not stops:
             return
         run["left_out"] = run.get("left_out", 0) + len(stops)
         for _s in stops:
             self._bump("left_out")
-        if unchecked:
-            run["unchecked"] = run.get("unchecked", 0) + unchecked
-            for _i in range(unchecked):
-                self._bump("unchecked")
 
     def _wifi(self, run: dict, sp: dict, pos: dict, lk: dict, statuses: list, t_start: str, t_end: str) -> None:
         """The robot's Wi-Fi where it stood, kept for the coverage map: the median

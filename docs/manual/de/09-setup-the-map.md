@@ -458,43 +458,36 @@ Karte, mit **Seine Karte neu an seine Etage anpassen**, das seine neue Karte wie
 ausrichtet (oben). Startet ein Valetudo-Zeitplan den Saugroboter innerhalb von zwei Stunden, sagt die
 Karte es.
 
-Fällt der Beacon vom Saugroboter (ein Teppich oder ein Tisch kann ihn abstreifen), wird er dort, wo er
-liegt, weiter gehört, und seine Messwerte ändern sich nicht mehr, während der Saugroboter weiterfährt.
-Jeder Messwert schwankt, und wie stark, hängt vom Haus ab; deshalb zählen die Messwerte jedes
-Empfängers an einer Stelle mit ihrer eigenen Streuung: ein Empfänger, der dort weniger als 8 Mal
+PadSpan zählt den Beacon als auf dem Saugroboter, wie bei einer Reinigung, und fragt dich nie, ob er es
+ist. Fällt der Beacon vom Saugroboter (ein Teppich oder ein Tisch kann ihn abstreifen), wird er dort,
+wo er liegt, weiter gehört, und seine Messwerte ändern sich nicht mehr, während der Saugroboter
+weiterfährt. Jeder Messwert schwankt, und wie stark, hängt vom Haus ab; deshalb zählen die Messwerte
+jedes Empfängers an einer Stelle mit ihrer eigenen Streuung: ein Empfänger, der dort weniger als 8 Mal
 gehört wurde, setzt bei dieser Stelle aus, und jede der folgenden Grenzen wächst mit der Schwankung
-der beiden Stellen. Keine Stelle kommt sofort in die Kalibrierung: sie wartet, bis sich die
-Messwerte des Beacons an zwei späteren Stellen deutlich von ihren eigenen entfernt haben (mindestens
-zwei der Empfänger, die ihn an beiden gehört haben, mindestens drei, um mehr als 2 dB und mehr als
-das Dreifache der Schwankung) und die Messwerte dieser beiden Stellen auch voneinander deutlich
-abweichen (zwei Empfänger um 4 dB und das Vierfache der Schwankung oder mehr), denn nach einem Sturz
-ist jeder Messwert der still liegende Beacon. Zwei Stellen, an denen die Messwerte gleich blieben
-(jeder Empfänger innerhalb von 2 dB oder der doppelten Schwankung; einer von fünf darf abweichen,
-und bei nur zwei Empfängern beide), werden weggelassen, auch wenn sich die Messwerte danach wieder
-ändern. Liegen solche Stellen, jeder Empfänger innerhalb dieser Grenze und keine von einer anderen
-entfernt, 2 m oder weiter auseinander (weiter, wenn die Messwerte stark schwanken), ist der Beacon
-abgefallen: die Fahrt endet dort, die Karte sagt es, und jede Stelle, die noch nicht in der
-Kalibrierung ist, wird weggelassen. Ein Vergleich, der nichts entscheiden kann (zu wenige Empfänger
-haben beide Stellen oft genug gehört, oder nur einer hat sich bewegt), zählt nicht. Ist die Fahrt
-an jeder Stelle gewesen, fährt der Saugroboter zu bis zu zwei Stellen zurück, an denen er schon stand,
-mindestens 2 m von den letzten Stellen entfernt, und steht dort noch einmal, um sie zu bestätigen;
-diese Messwerte werden nur verglichen, nie hinzugefügt; nach **Stopp** oder wenn jemand den Saugroboter
-übernimmt, fährt er vorher nicht zurück.
+der beiden Stellen. Eine Stelle kommt in die Kalibrierung, sobald sich die Messwerte des Beacons an
+zwei späteren Stellen deutlich von ihren eigenen entfernt haben (mindestens zwei der Empfänger, die
+ihn an beiden gehört haben, mindestens drei, um mehr als 2 dB und mehr als das Dreifache der
+Schwankung) und die Messwerte dieser beiden Stellen auch voneinander deutlich abweichen (zwei
+Empfänger um 4 dB und das Vierfache der Schwankung oder mehr), denn nach einem Sturz ist jeder
+Messwert der still liegende Beacon. Die Stellen, die noch warten, wenn die Fahrt endet, wie auch
+immer, kommen dann hinein. Nur ein Beweis, dass der Beacon abgefallen ist, lässt Stellen weg: Stellen
+2 m oder weiter auseinander (weiter, wenn die Messwerte stark schwanken), an denen die Messwerte gleich
+blieben (jeder Empfänger innerhalb von 2 dB oder der doppelten Schwankung, bei mindestens drei
+Empfängern), keine von einer anderen entfernt. Die Fahrt endet dort, die Karte sagt es, und die
+Stellen, die nach der letzten gemessen wurden, von der feststeht, dass der Beacon dabei auf dem
+Saugroboter war, werden weggelassen: sie kommen weder in die Kalibrierung noch zu **Fehler finden**.
+Die davor bleiben, mit dem **Rückgängig** der Fahrt. Hören nur zwei Empfänger den Beacon, kann PadSpan
+keinen Sturz zeigen, und die Stellen zählen. Ein Vergleich, der nichts entscheiden kann (zu wenige
+Empfänger haben beide Stellen oft genug gehört, oder nur einer hat sich bewegt), zählt nicht. Ist die
+Fahrt an jeder Stelle gewesen, fährt der Saugroboter zu bis zu zwei Stellen zurück, an denen er schon
+stand, mindestens 2 m von den letzten Stellen entfernt, und steht dort noch einmal, um nach einem
+Beacon zu sehen, der vor ihnen abgefallen ist; diese Messwerte werden nur verglichen, nie hinzugefügt;
+nach **Stopp** oder wenn jemand den Saugroboter übernimmt, fährt er vorher nicht zurück.
 
-PadSpan prüft die Messwerte selbst; was es nicht beweisen kann, wartet darauf, dass du bestätigst,
-dass der Tag noch auf dem Saugroboter war. Endet eine Fahrt, wie auch immer, werden die Stellen, die es
-weder bestätigen noch ausschließen konnte, zurückgehalten, außerhalb der Kalibrierung, und die
-Karte des Saugroboters fragt für diese Fahrt **Ist der Tag noch auf dem Saugroboter?**. **Ja** nimmt sie
-als Punkte dieser Fahrt in die Kalibrierung auf (Rückgängig nimmt sie mit dem Rest heraus); **Nein**
-lässt sie endgültig weg; ohne Antwort werden sie nach 7 Tagen weggelassen und nie aufgenommen. Nur
-ein Administrator kann antworten. Stellen, an denen die Messwerte gleich blieben, Stellen nach dem
-Abfallen des Beacons und Stellen, die kein Empfänger oft genug gehört hat, werden nie
-zurückgehalten: sie werden weggelassen. Eine weggelassene oder zurückgehaltene Stelle kommt weder
-in die Kalibrierung noch zu **Fehler finden**, und die Karte sagt, wie viele weggelassen wurden und
-wie viele davon zu wenige Empfänger oft genug hören, um sie zu prüfen. In einem Haus, in dem die Messwerte stark schwanken,
-kommen wenige Stellen hinein: PadSpan lässt lieber eine Stelle weg, als eine zweifelhafte zu
-behalten. Die Stellen, die schon in der Kalibrierung sind, bleiben, mit dem **Rückgängig** der
-Fahrt.
+Fahrten früherer Versionen können noch Stellen haben, die für die alte Frage **Ist der Tag noch auf
+dem Saugroboter?** zurückgehalten wurden. Die Karte listet sie mit **Hinzufügen**, das sie als Punkte
+dieser Fahrt in die Kalibrierung aufnimmt (Rückgängig nimmt sie mit dem Rest heraus); ohne das werden
+sie 7 Tage nach der Fahrt weggelassen und nie aufgenommen. Nur ein Administrator kann sie hinzufügen.
 
 Eine Stelle, an der schon eine andere Fahrt stand (innerhalb von 0,5 m, im selben Raum auf
 derselben importierten Karte), kommt trotzdem als eigener Punkt dieser Fahrt hinein, und die
@@ -651,7 +644,11 @@ Raumortungsfahrten mit diesen Saugrobotern sind experimentell. Die erste Fahrt e
 selbst noch nie gesteuert hat, fragt dich einmal, bevor sie beginnt. Manche Saugroboter der
 Dreame-Familie erreichen eine Stelle, indem sie dort ein Quadrat von 10 cm mit der leisesten
 Saugstufe saugen oder es bei einem Saugroboter ohne selbstreinigende Station mit wenig Wasser wischen;
-die Dreame-Integration von Home Assistant stellt die Einstellungen danach zurück. Eine Fahrt beginnt
+die Dreame-Integration von Home Assistant stellt die Einstellungen danach zurück. Die anderen erreichen
+jede Stelle in ihrer Kamera-Patrouille, und diese Patrouille sagt ihre eigene Ansage laut, auch wenn die
+Lautstärke des Saugroboters auf 0 steht: die Karte sagt das vor einer Fahrt, und solange seine
+Einstellung **Streaming voice prompt** an ist, bietet sie **Ausschalten** an (PadSpan ändert sie nie,
+ohne dass du drückst). Eine Fahrt beginnt
 nur, wenn der Saugroboter in seiner Station lädt und mindestens 40 % Akku hat, nie während er saugt: eine
 Station ohne Strom oder ein Saugroboter, der nicht richtig darin steht, wird klar gesagt, bevor etwas
 gesendet wird. Ein Saugroboter, der seit einigen Minuten nichts Neues geschickt hat, während Home

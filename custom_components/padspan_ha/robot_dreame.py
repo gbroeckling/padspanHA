@@ -983,7 +983,25 @@ class DreameDriver(rh.HaVacuumDriver):
         return True
 
     def notes(self) -> list[dict[str, Any]]:
-        return [{"code": "cloud", "s": self.refresh_s}, {"code": "schedules", "s": None}]
+        """patrol: it goes to each spot of a run in its camera patrol, which may speak (the card warns before a run)."""
+        return [{"code": "cloud", "s": self.refresh_s}, {"code": "schedules", "s": None},
+                *([{"code": "patrol", "s": None}] if self.patrols() else [])]
+
+    # ── a room location run's go-to in its camera patrol (the owner, 2026-12-15: his P10 spoke at volume 0) ──
+
+    def patrols(self) -> bool:
+        """It goes to a spot in its camera patrol: Tasshack's go-to cruises to it where the robot can cruise (the vacuum's
+        capabilities list "cruising"; dreame/types.py), else it cleans a small square there. The patrol's own spoken
+        message ignores the robot's volume. No I/O."""
+        caps = self._vac().get("capabilities")
+        return isinstance(caps, (list, tuple)) and "cruising" in caps
+
+    def patrol_voice(self) -> bool | None:
+        """Its camera's spoken message on (its switch, robot_ha._companions voice_prompt), off, or None: no such switch
+        readable. Never changed here: the card offers to turn it off, and only a press does. No I/O."""
+        eid = self.prof["companions"].get("voice_prompt")
+        st = self.hass.states.get(eid) if eid else None
+        return None if st is None or st.state not in ("on", "off") else st.state == "on"
 
     def describe(self, lk: dict | None) -> dict[str, Any]:
         return {**super().describe(lk), "setup": self.map_state(lk)}

@@ -235,7 +235,7 @@ OWNER_POINT = {"id": "cp_owner", "label": "Kitchen table", "x_m": 1.0, "y_m": 1.
 
 
 def _held(run):
-    """The run's stops held for the owner's answer (2026-11-27: "Ask at the end")."""
+    """The run's stops an earlier version held for the owner's answer (2026-11-27 to 2026-12-15: "Ask at the end")."""
     return sum(1 for s in run.get("stops") or [] if s.get("held"))
 RX4 = {"rx_a": (0.5, 0.5), "rx_b": (7.5, 0.5), "rx_c": (0.5, 3.5), "rx_d": (7.5, 3.5)}   # the house's corners, metres
 
@@ -401,7 +401,7 @@ def test_a_robot_error_ends_the_run_and_sends_it_home(monkeypatch, fast):
     asyncio.run(_start_and_wait(h))
     run = vs.data["runs"][-1]
     assert run["state"] == "failed" and run["error"] == "robot_error"
-    assert run["added"] == 0 and _held(run) == 1 and not run.get("left_out")   # one stop, never confirmed: held
+    assert run["added"] == 1 and _held(run) == 0 and not run.get("left_out")   # one stop, never confirmed: in all the same
     assert rob.sent(vr.CONTROL_PATH)[-1] == {"action": "home"}
 
 
@@ -697,11 +697,12 @@ def test_the_report_counts_runs_and_nothing_else():
     # 2026-11-27: a stop averaged with an earlier visit, a stop with the robot's heading)
     assert set(re.findall(r'self\._bump\(("[a-z_]+"|\w+)', src)) == {'"started"', '"undone"', '"wifi_read"', "why", "_points_bucket",
                                                                          "samples_bucket", "f", '"repeat_averaged"', '"heading_kept"',
-                                                                         '"left_out"', '"unchecked"', '"confirm_drive"',
+                                                                         '"left_out"', '"confirm_drive"',
                                                                          '"few_samples"', '"tag_confirmed_yes"',
-                                                                         '"tag_confirmed_no"', '"tag_unanswered"'}
+                                                                         '"tag_confirmed_no"', '"tag_unanswered"',
+                                                                         '"patrol"', '"patrol_voice_on"'}
     for w in ("repeat_averaged", "heading_kept", "beacon_off", "left_out", "unchecked", "confirm_drive", "few_samples",
-              "tag_confirmed_yes", "tag_confirmed_no", "tag_unanswered"):
+              "tag_confirmed_yes", "tag_confirmed_no", "tag_unanswered", "patrol", "patrol_voice_on"):
         assert T.event_allowed(f"robot_run:{w}")
     assert 'self._bump(f"sampled_{self._sampled}")' in src and "self._bump(f\"level_{run['level']}\")" in src
 
@@ -1061,7 +1062,7 @@ def test_a_robot_going_home_on_its_own_ends_the_run_and_is_sent_nothing(monkeypa
     asyncio.run(_start_and_wait(h))
     run = vs.data["runs"][-1]
     assert run["state"] == "robot_home" and rob.gotos == 3
-    assert run["added"] == 0 and _held(run) == 2                           # two stops: neither confirmed by two others
+    assert run["added"] == 2 and _held(run) == 0                           # two stops, neither confirmed: in all the same
     assert rob.sent(vr.CONTROL_PATH) == []                                 # nothing more sent
 
 
@@ -1071,7 +1072,7 @@ def test_a_low_battery_ends_the_run_or_never_starts_it(monkeypatch, fast):
     asyncio.run(_start_and_wait(h))
     run = vs.data["runs"][-1]
     assert run["state"] == "low_battery" and rob.sent(vr.CONTROL_PATH) == []
-    assert run["added"] == 0 and _held(run) == 1
+    assert run["added"] == 1 and _held(run) == 0
     # Under the field rule's 40 % on its dock: refused as every kind is (2026-12-01, "Same rule everywhere").
     rob2 = _Valetudo(battery=12)
     h2, vs2, cal2, _ = _house_with(monkeypatch, rob2)
@@ -1084,7 +1085,7 @@ def test_a_read_lost_now_and_then_is_no_reason_to_end_a_run(monkeypatch, fast):
     h, vs, cal, _ = _house_with(monkeypatch, rob)
     asyncio.run(_start_and_wait(h, "Pantry"))
     run = vs.data["runs"][-1]
-    assert run["state"] == "finished" and run["added"] + _held(run) == 1   # its one stop made (nothing to confirm it by)
+    assert run["state"] == "finished" and run["added"] == 1 and _held(run) == 0   # its one stop made, and in
     rob3 = _Valetudo(fail_reads={2, 3, 4})                                # three in a row: it gives up
     h3, vs3, cal3, _ = _house_with(monkeypatch, rob3)
     asyncio.run(_start_and_wait(h3, "Pantry"))
@@ -1372,7 +1373,7 @@ def test_a_robot_settled_near_its_target_in_the_room_is_at_its_stop(monkeypatch,
     monkeypatch.setattr(vr, "GOTO_TIMEOUT_S", 5.0)
     asyncio.run(_start_and_wait(h, "Pantry"))
     run = vs.data["runs"][-1]
-    assert run["added"] + _held(run) == 1 and run["skipped"] == 0           # the stop made, short of its target
+    assert run["added"] == 1 and run["skipped"] == 0                         # the stop made, short of its target
 
 
 def test_a_map_made_again_since_the_import_is_refused(monkeypatch, fast):
@@ -1852,7 +1853,7 @@ def test_the_watch_lets_a_stop_in_only_once_two_later_chains_moved_from_it():
     a, b, c, d = (_stop(1.5 * k, 1.0, _moved(k)) for k in range(4))
     assert w.add(a) == ([], [], False) and w.add(b) == ([], [], False)
     assert w.add(c) == ([a], [], False) and w.add(d) == ([b], [], False)
-    assert w.rest() == ([], [c, d], [], 0)                                  # the last ones never confirmed: held for the owner
+    assert w.rest() == [c, d] and w.pending == []                           # never confirmed: in at the end, the tag counting as on
 
 
 def test_cannot_tell_neither_links_nor_confirms():
@@ -1863,8 +1864,7 @@ def test_cannot_tell_neither_links_nor_confirms():
     for k in range(1, 4):                                                   # each shares one receiver with a: no comparison
         good, out, off = w.add(_stop(1.5 * k, 1.0, {f"x{k}": -60.0, f"y{k}": -70.0, "a": -60.0 - 6 * k}))
         assert a not in good
-    good, held, out, unchecked = w.rest()
-    assert a in held and a not in good                                      # never proven either way: the owner answers
+    assert a in w.rest()                                                    # never shown either way: in at the end, as on
 
 
 def test_one_shadowed_receiver_never_confirms_and_one_chain_confirms_once():
@@ -1882,10 +1882,13 @@ def test_one_shadowed_receiver_never_confirms_and_one_chain_confirms_once():
     w.add(s6)
     w.add(_stop(6.0, 1.0, lie))
     good, out, off = w.add(_stop(6.0, 1.5, lie))
-    assert s6 not in good and not off and s6 in w.rest()[1]
+    assert s6 not in good and not off and s6 in w.rest()                    # unconfirmed: in at the end, as on
 
 
-def test_a_chain_once_seen_never_goes_in():
+def test_a_chain_waits_for_the_end_and_only_a_fall_leaves_it_out():
+    """2026-12-15, the tag counts as on: a chain of unchanged readings is no proof the tag lies still, so its stops wait
+    for the run's end and go in then, as a clean's readings do (until then they were left out). Only a fall leaves stops
+    out: the chain that shows one, and every stop after the last one known to be taken with the tag on."""
     five = {**BASE, "e": -78.0}
     w = vu.TagWatch()
     a, b = _stop(1.0, 1.0, five), _stop(3.5, 1.0, {**five, "c": -79.0})    # 2.5 m apart, one in five off: a chain
@@ -1893,18 +1896,26 @@ def test_a_chain_once_seen_never_goes_in():
     w.add(b)
     c, d = _stop(1.0, 4.0, {**_moved(3), "e": -66.0}), _stop(3.5, 4.0, {**_moved(5), "e": -90.0})
     assert w.add(c) == ([], [], False)
-    assert w.add(d) == ([], [a, b], False)                                  # two chains moved from them: left out
+    assert w.add(d) == ([], [], False) and w.waiting() == [c, d]            # two chains moved from them: still waiting
+    assert w.rest() == [a, b, c, d]                                         # no fall shown: in at the end
     w = vu.TagWatch()
     first = _stop(1.0, 1.0, BASE)
     w.add(first)
     w.add(_stop(2.5, 1.0, BASE))
     good, out, off = w.add(_stop(3.1, 1.0, BASE))                           # 2 m: the tag came off
     assert off and good == [] and len(out) == 3 and out[0] is first and w.pending == []
+    # A fall after stops known to be taken with the tag on: they still go in, as a clean keeps them (robot_beacon._known).
     w = vu.TagWatch()
-    a, b = _stop(1.0, 1.0, five), _stop(3.5, 1.0, {**five, "c": -79.0})
-    w.add(a)
-    w.add(b)
-    assert w.rest() == ([], [], [a, b], 0)                                  # a chain: left out, not held
+    on = [_stop(1.5 * k, 3.0, _moved(k)) for k in range(4)]
+    let_in = []
+    for st in on:
+        let_in += w.add(st)[0]
+    assert let_in == on[:2]
+    lying = [_stop(1.5 * k, 1.0, BASE) for k in range(4, 7)]
+    w.add(lying[0])
+    w.add(lying[1])
+    good, out, off = w.add(lying[2])
+    assert off and on[2] not in good and lying[0] in out and w.rest() == []
 
 
 def test_the_same_readings_close_together_are_no_chain():
@@ -1939,9 +1950,9 @@ def test_a_receiver_drifting_never_lets_a_lying_tag_in():
         if off:
             break
     # A slow drift no longer ends the run (stops 3 m apart differ 2.2 dB: not unchanged directly), and stops 1.5 m
-    # apart are no chain (2026-12-14): nothing proves the tag on, so none goes in; each waits, never let in.
-    good, held, out, _u = w.rest()
-    assert let_in == [] and good == [] and len(held + left + out) == 6
+    # apart are no chain (2026-12-14): nothing confirms one as it goes, and nothing shows a fall, so at the end every one
+    # goes in, the tag counting as on (2026-12-15), as a clean's readings do.
+    assert let_in == [] and left == [] and len(w.rest()) == 6
 
 
 def test_confirmation_spots_are_far_heard_well_and_not_one_chain():
@@ -2037,24 +2048,26 @@ def test_a_shadow_on_the_first_lying_stop_lets_none_of_it_in(monkeypatch, fast, 
     assert set((p["x_m"], p["y_m"]) for p in cal.added) <= set(_xy(vr.plan_spots(_house())["spots"][:4]))
 
 
-def test_a_tag_only_two_receivers_hear_once_fallen_never_goes_in(monkeypatch, fast):
-    """Second review: the tag falls under furniture where only two receivers hear it."""
+def test_a_tag_only_two_receivers_hear_once_fallen_shows_no_fall_so_it_counts(monkeypatch, fast):
+    """Second review: the tag falls under furniture where only two receivers hear it. Two receivers can never show a
+    fall (a link that ends a run needs FROZEN_MIN_RX), so since 2026-12-15, the tag counting as on, every stop goes in
+    at the run's end, as a clean's readings would: the owner's rule, and its cost."""
     rob = _Valetudo()
     h, vs, cal, _ = _house_with(monkeypatch, rob)
     monkeypatch.setattr(vi, "tag_samples", _tag_on(rob, fell_after=3, lie_at=(7.0, 3.0), lying_rx=("rx_b", "rx_d")))
     asyncio.run(_start_and_wait(h))
     run = vs.data["runs"][-1]
-    assert set((p["x_m"], p["y_m"]) for p in cal.added) <= set(_xy(vr.plan_spots(_house())["spots"][:3]))
-    assert run["left_out"] >= run["spot"] - run["skipped"] - 3
+    assert run["state"] == "finished" and not run.get("left_out") and _held(run) == 0
+    assert run["added"] == len(cal.added) == run["spot"] - run["skipped"]
 
 
-def test_a_two_receiver_house_with_the_tag_on_the_floor_adds_nothing(monkeypatch, fast):
+def test_a_two_receiver_house_with_the_tag_on_the_floor_shows_no_fall_so_it_counts(monkeypatch, fast):
     rob = _Valetudo()
     h, vs, cal, _ = _house_with(monkeypatch, rob)
     monkeypatch.setattr(vi, "tag_samples", _tag_on(rob, fell_after=0, rx={k: RX4[k] for k in ("rx_a", "rx_d")}))
     asyncio.run(_start_and_wait(h))
     run = vs.data["runs"][-1]
-    assert cal.added == [] and run["added"] == 0 and run["stops"] == [] and run["left_out"] == run["spot"] - run["skipped"]
+    assert run["state"] == "finished" and not run.get("left_out") and run["added"] == len(run["stops"]) == run["spot"] - run["skipped"]
     assert len(rob.sent(vr.GOTO_PATH)) == run["spots"]                      # every stop in a chain: no drive back for nothing
 
 
@@ -2074,19 +2087,20 @@ def test_a_tag_lost_before_the_last_stops_is_found_by_the_drive_back(monkeypatch
     assert card["state"] == "beacon_off" and card["left_out"] == run["left_out"]
 
 
-def test_a_one_spot_run_adds_nothing_it_could_not_check(monkeypatch, fast):
-    """Second review: a Pantry-only run (one spot) added its stop unconfirmed. Nowhere 2 m away to drive back to:
-    left out, and said."""
+def test_a_one_spot_run_adds_its_stop(monkeypatch, fast):
+    """A Pantry-only run (one spot): nothing to confirm it by and nowhere 2 m away to drive back to. Held for the owner's
+    answer until 2026-12-15; since then the tag counts as on, and it goes in, asking nothing."""
     rob = _Valetudo()
     h, vs, cal, _ = _house_with(monkeypatch, rob)
     asyncio.run(_start_and_wait(h, "Pantry"))
     run = vs.data["runs"][-1]
-    assert run["state"] == "finished" and run["added"] == 0 and cal.added == [] and _held(run) == 1
-    assert not run.get("unchecked") and not run.get("left_out")             # held for the owner's answer
+    assert run["state"] == "finished" and run["added"] == len(cal.added) == 1 and _held(run) == 0
+    assert not run.get("unchecked") and not run.get("left_out") and "held_at" not in run
 
 
-def test_a_tag_too_few_receivers_hear_is_left_out_and_said(monkeypatch, fast):
-    """Every comparison shares one receiver: nothing can be told, nothing goes in, and the card says why."""
+def test_a_tag_too_few_receivers_hear_to_compare_still_counts(monkeypatch, fast):
+    """Every comparison shares one receiver: nothing can be told either way. Left out ("could not be checked") or held
+    until 2026-12-15; since then the tag counts as on, and every stop goes in."""
     rob = _Valetudo()
     h, vs, cal, _ = _house_with(monkeypatch, rob)
     calls = {"n": 0}
@@ -2097,19 +2111,21 @@ def test_a_tag_too_few_receivers_hear_is_left_out_and_said(monkeypatch, fast):
     monkeypatch.setattr(vi, "tag_samples", one_shared)
     asyncio.run(_start_and_wait(h, "Kitchen"))
     run = vs.data["runs"][-1]
-    # Never comparable, never proven either way: every stop held for the owner's answer, none in calibration.
-    assert cal.added == [] and _held(run) == run["spot"] - run["skipped"] and not run.get("left_out")
-    # Heard fewer than 8 times by every receiver: nothing to compare at all, left out and said ("could not be checked").
+    # Never comparable, never shown either way: every stop in.
+    assert len(cal.added) == run["added"] == run["spot"] - run["skipped"] > 0 and _held(run) == 0 and not run.get("left_out")
+    # Heard fewer than 8 times by every receiver: nothing to compare at all, and in all the same.
     rob2 = _Valetudo()
     h2, vs2, cal2, _ = _house_with(monkeypatch, rob2)
     monkeypatch.setattr(vi, "tag_samples", lambda hass, tag, window: [{"source": s, "rssi_samples": r["rssi_samples"][:5]}
                                                                      for s, r in ((r["source"], r) for r in _riding(rob2))])
     asyncio.run(_start_and_wait(h2, "Kitchen"))
     run2 = vs2.data["runs"][-1]
-    assert cal2.added == [] and _held(run2) == 0 and run2["unchecked"] == run2["left_out"] == run2["spot"] - run2["skipped"]
+    assert len(cal2.added) == run2["added"] == run2["spot"] - run2["skipped"] > 0 and _held(run2) == 0
+    assert not run2.get("unchecked") and not run2.get("left_out")
 
 
-def test_stop_leaves_out_the_stops_not_yet_confirmed(monkeypatch, fast):
+def test_stop_keeps_every_stop_made(monkeypatch, fast):
+    """Until 2026-12-15 the stops not yet confirmed were held for the owner's answer; the tag counts as on now."""
     rob = _Valetudo()
     h, vs, cal, _ = _house_with(monkeypatch, rob)
     bumps = _bumps(monkeypatch)
@@ -2124,20 +2140,19 @@ def test_stop_leaves_out_the_stops_not_yet_confirmed(monkeypatch, fast):
     asyncio.run(go())
     run = vs.data["runs"][-1]
     made = bumps.count("robot_run:heading_kept")
-    assert run["state"] == "stopped" and _held(run) >= 1 and "robot_run:confirm_drive" not in bumps
-    assert run["added"] == len(cal.added) == len(run["stops"]) - _held(run)
-    assert run["added"] + _held(run) + run.get("left_out", 0) == made
+    assert run["state"] == "stopped" and _held(run) == 0 and "robot_run:confirm_drive" not in bumps
+    assert run["added"] == len(cal.added) == len(run["stops"]) == made and not run.get("left_out")
 
 
 @pytest.mark.parametrize("status", ["cleaning", "paused"])
-def test_a_takeover_leaves_out_the_stops_not_yet_confirmed(monkeypatch, fast, status):
+def test_a_takeover_keeps_every_stop_made(monkeypatch, fast, status):
     rob = _Valetudo(status_after=(5, status))
     h, vs, cal, _ = _house_with(monkeypatch, rob)
     bumps = _bumps(monkeypatch)
     asyncio.run(_start_and_wait(h))
     run = vs.data["runs"][-1]
-    assert run["state"] == "taken_over" and _held(run) >= 1 and "robot_run:confirm_drive" not in bumps
-    assert run["added"] + _held(run) + run.get("left_out", 0) == bumps.count("robot_run:heading_kept")
+    assert run["state"] == "taken_over" and _held(run) == 0 and "robot_run:confirm_drive" not in bumps
+    assert run["added"] == len(cal.added) == bumps.count("robot_run:heading_kept") and not run.get("left_out")
 
 
 def test_a_crash_mid_run_leaves_no_undecided_stop_in_the_record(monkeypatch, fast):
@@ -2598,7 +2613,8 @@ def test_five_or_more_receivers_never_end_a_ride_as_a_fall(monkeypatch, fast, fa
 def _monte_carlo(runs=200, sigma=0.75, shadow_db=2.5, shadowed=2, seed=20261127):
     """A fallen tag in a 15-stop serpentine, 1.5 m steps, four corner receivers: each receiver's median off by
     Gaussian noise, two receivers shadowed at the first stop heard from the fallen tag, the drives back at the
-    end. How many runs let a stop heard from the fallen tag in."""
+    end. (runs whose readings showed the fall and still let a stop heard from the fallen tag in, falls never shown:
+    their stops all go in, the tag counting as on, 2026-12-15)."""
     import random
     rng = random.Random(seed)
     rx = {"a": (0.5, 0.5), "b": (8.5, 0.5), "c": (0.5, 5.5), "d": (8.5, 5.5)}
@@ -2611,7 +2627,7 @@ def _monte_carlo(runs=200, sigma=0.75, shadow_db=2.5, shadowed=2, seed=20261127)
         s = _stop(x, y, vals)
         s["i"] = i
         return s
-    leaks = 0
+    leaks = missed = 0
     for _ in range(runs):
         f = rng.randrange(2, len(path))
         t = rng.random()
@@ -2632,18 +2648,21 @@ def _monte_carlo(runs=200, sigma=0.75, shadow_db=2.5, shadowed=2, seed=20261127)
                 let_in += good
                 if off:
                     break
-        let_in += w.rest()[0]
-        leaks += any(s["i"] >= f for s in let_in)
-    return leaks
+        let_in += w.rest()
+        leaks += off and any(s["i"] >= f for s in let_in)
+        missed += not off
+    return leaks, missed
 
 
-def test_a_seeded_monte_carlo_of_clean_medians_lets_no_lying_tag_in():
+def test_a_seeded_monte_carlo_of_clean_medians_lets_no_lying_tag_in_after_a_fall_it_shows():
     """Third review: readings with little spread each (every packet counted: a standard error near the whole-dB
     floor) but medians off by 0.75 dB of noise, a 2.5 dB shadow: about 2 in 100 falls let a lying stop in with
     confirmers merely "moved" from each other; with them clearly apart, none in 200 (nor at 1.0 dB, nor with a 4 dB
-    shadow)."""
-    assert _monte_carlo() == 0
-    assert _monte_carlo(sigma=1.0) == 0 and _monte_carlo(shadow_db=4.0) == 0 and _monte_carlo(shadowed=1) == 0
+    shadow). Since 2026-12-15 the tag counts as on: a fall the readings never show lets its stops in at the run's end, as
+    a clean's (here about 1 in 15 at 0.75 dB, 1 in 8 at 1.0 dB)."""
+    for kw, most in (({}, 20), ({"sigma": 1.0}, 35), ({"shadow_db": 4.0}, 20), ({"shadowed": 1}, 25)):
+        leaks, missed = _monte_carlo(**kw)
+        assert leaks == 0 and missed <= most, (kw, leaks, missed)
 
 
 SIM_RX = {
@@ -2660,8 +2679,9 @@ def tagwatch_sim(runs, nrx, seed, fall=True, sigma=(3.0, 7.0), adverts=(6, 30)):
     then the drives back, then the end). Every advert is heard with its receiver's own noise (sigma drawn from 3 to 7
     dB per receiver and run), 6 to 30 adverts a receiver at each stop (sigma, adverts), in whole dB. With fall, the tag falls between
     two stops and lies there, 1 or 2 receivers shadowed 2.5 to 4 dB at the first stop heard from it. Returns (runs
-    that let a stop heard from the fallen tag in, stops kept from before the fall, stops before the fall, runs that
-    ended "come off")."""
+    that showed the fall and still let a stop heard from the fallen tag in, stops kept from before the fall, stops before
+    the fall, runs that ended "come off"). A fall never shown lets its stops in at the run's end: the tag counts as on
+    (2026-12-15)."""
     import random
     rng = random.Random(seed)
     rx = SIM_RX[nrx]
@@ -2701,24 +2721,27 @@ def tagwatch_sim(runs, nrx, seed, fall=True, sigma=(3.0, 7.0), adverts=(6, 30)):
                 let_in += good
                 if off:
                     break
-        let_in += w.rest()[0]
-        leaks += any(s["i"] >= f for s in let_in)
+        let_in += w.rest()
+        leaks += off and any(s["i"] >= f for s in let_in)
         kept += sum(1 for s in let_in if s["i"] < f)
         before += min(f, len(path))
         offs += off
     return leaks, kept, before, offs
 
 
-def test_a_seeded_monte_carlo_of_noisy_adverts_lets_no_lying_tag_in():
+def test_a_seeded_monte_carlo_of_noisy_adverts_keeps_every_stop_of_a_tag_riding_along():
     """The coordinator, 2026-11-27: per-advert noise of 3 to 7 dB over 6 to 30 adverts, a 2.5 to 4 dB shadow on one or
-    two receivers at the first stop heard from the fallen tag, 3, 4, 5 and 8 receivers: no stop heard from it goes in.
+    two receivers at the first stop heard from the fallen tag, 3, 4, 5 and 8 receivers: no stop heard from it goes in
+    after a fall the readings show. Since 2026-12-15 the tag counts as on: with this much noise a fall is seldom shown,
+    and then every stop goes in at the run's end, as a clean's; a tag riding the whole way keeps every stop.
     (The full sweep, 500 runs a setting and the riding runs: scripts/robot_tagwatch_sweep.py.)"""
     for nrx in (3, 4, 5, 8):
         leaks, kept, before, _offs = tagwatch_sim(90, nrx, seed=nrx)
-        assert leaks == 0 and kept > 0, (nrx, leaks, kept, before)
-        # And a tag riding the whole way seldom ends its run "come off" (2 m alone, with this noise: two runs in three).
-        _l, _k, _b, offs = tagwatch_sim(40, nrx, seed=100 + nrx, fall=False)
-        assert offs <= 2, (nrx, offs)
+        assert leaks == 0 and kept == before, (nrx, leaks, kept, before)
+        # And a tag riding the whole way keeps every stop and seldom ends its run "come off" (2 m alone, with this noise:
+        # two runs in three).
+        _l, kept, before, offs = tagwatch_sim(40, nrx, seed=100 + nrx, fall=False)
+        assert offs <= 2 and kept == before, (nrx, offs, kept, before)
     # Every packet counted (60 to 200 adverts a receiver), three receivers: exactly 2.0 dB, common in whole-dB medians,
     # counted "within" ended about 8 riding runs in 100 "come off" (fourth review); counted off, about 1 in 200.
     _l, _k, _b, offs = tagwatch_sim(60, 3, seed=103, fall=False, adverts=(60, 200))
@@ -2732,7 +2755,7 @@ def test_the_tagwatch_sweep():
     if not runs:
         pytest.skip("the full sweep: scripts/robot_tagwatch_sweep.py")
     print()
-    print("receivers | falls: let in | kept before the fall | ended 'come off' | riding: kept | ended 'come off'")
+    print("receivers | falls shown, a lying stop in | kept before the fall | ended 'come off' | riding: kept | ended 'come off'")
     for nrx in (3, 4, 5, 8):
         leaks, kept, before, offs = tagwatch_sim(runs, nrx, seed=nrx)
         _l, rkept, rbefore, roffs = tagwatch_sim(max(1, runs * 2 // 5), nrx, seed=100 + nrx, fall=False)
@@ -2842,26 +2865,38 @@ def test_a_chain_whose_ends_moved_from_each_other_is_no_fall():
     assert w.add(_stop(4.5, 1.0, {s: v + 4.5 for s, v in base.items()}))[2] is False
 
 
-# ── "Ask at the end" (the owner, 2026-11-27): held stops wait for "Is the tag still on the robot?" ──
+# ── held stops of runs from before 2026-12-16 ("Ask at the end", the owner, 2026-11-27, until "the beacon counts as
+#    on", 2026-12-15): nothing is held any more; the card offers to add the ones an earlier version held ──
 
-def _held_run(monkeypatch):
-    """A finished all-rooms run whose tag fell under furniture after go-to 3, where only two receivers hear it: the
-    lying stops form a chain (left out), and stop 3, never confirmed, is held for the owner's answer."""
+def _as_held(cal, run, n):
+    """The run's last n stops as an earlier version left them: held for the owner's answer to "Is the tag still on the
+    robot?", out of calibration."""
+    held = run["stops"][-n:]
+    gone = {s["point_id"] for s in held if s.get("point_id")}
+    cal.points = [p for p in cal.points if p["id"] not in gone]
+    for s in held:
+        s.update(held=True, point_id=None, weight=None, spot=None)
+    run["points"] = [x for x in run.get("points") or [] if x not in gone]
+    run["added"] -= len(gone)
+    run["held_at"] = vr._now_iso()
+
+
+def _held_run(monkeypatch, use="full", n=2):
+    """A finished all-rooms run whose last n stops an earlier version held."""
     rob = _Valetudo()
-    h, vs, cal, _ = _house_with(monkeypatch, rob)
-    monkeypatch.setattr(vi, "tag_samples", _tag_on(rob, fell_after=3, lie_at=(7.0, 3.0), lying_rx=("rx_b", "rx_d")))
+    h, vs, cal, _ = _house_with(monkeypatch, rob, use=use)
     asyncio.run(_start_and_wait(h))
     run = vs.data["runs"][-1]
+    assert _held(run) == 0                                                  # nothing is held any more
+    _as_held(cal, run, n)
     spots = vr.plan_spots(_house())["spots"]
     return h, vs, cal, run, spots
 
 
-def test_yes_commits_the_held_stops_and_the_frozen_chain_stays_out(monkeypatch, fast):
+def test_add_them_commits_the_stops_an_earlier_version_held(monkeypatch, fast):
     h, vs, cal, run, spots = _held_run(monkeypatch)
     held = [s for s in run["stops"] if s.get("held")]
-    lying = set(_xy(spots[3:]))
-    assert run["state"] == "finished" and held and run["left_out"] >= 1
-    assert not {(s["x_m"], s["y_m"]) for s in held} & lying                # only what the watch could not judge
+    assert run["state"] == "finished" and len(held) == 2
     before = len(cal.added)
     st = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h)).result
     assert st["runs"][0]["held"] == len(held)
@@ -2871,18 +2906,17 @@ def test_yes_commits_the_held_stops_and_the_frozen_chain_stays_out(monkeypatch, 
     new = cal.added[before:]
     assert {(p["x_m"], p["y_m"]) for p in new} == {(s["x_m"], s["y_m"]) for s in held}
     assert all(p["label"].startswith(f"[robot] {run['id']} ") for p in new)
-    assert not {(p["x_m"], p["y_m"]) for p in cal.added} & lying            # the chain stays out
     assert _held(run) == 0 and run["answered"] == "yes" and bumps.count("robot_run:tag_confirmed_yes") == len(held)
     again = asyncio.run(_ws(wsv.ws_vacuum_run_confirm, h, run_id=run["id"], on=True))
     assert again.error[0] == "nothing_held"
-    # A Yes stop is an ordinary point of its run: its Undo takes it out with the rest.
+    # A stop added so is an ordinary point of its run: its Undo takes it out with the rest.
     assert asyncio.run(_ws(wsv.ws_vacuum_run_undo, h, run_id=run["id"])).error is None
     assert cal.points == [OWNER_POINT]
 
 
 def test_no_commits_nothing_and_leaves_them_out_for_good(monkeypatch, fast):
     h, vs, cal, run, _spots = _held_run(monkeypatch)
-    n, left, points = _held(run), run["left_out"], copy.deepcopy(cal.points)
+    n, left, points = _held(run), run.get("left_out", 0), copy.deepcopy(cal.points)
     bumps = _bumps(monkeypatch)
     conn = asyncio.run(_ws(wsv.ws_vacuum_run_confirm, h, run_id=run["id"], on=False))
     assert conn.error is None and conn.result == {"ok": True, "held": n, "added": 0}
@@ -2906,14 +2940,14 @@ def test_unanswered_never_commits_and_is_left_out_after_seven_days(monkeypatch, 
     assert plan is None or plan["add"] == 0
     assert vu.stops_as_points(vs.data["runs"], {p["id"] for p in cal.points}, cal.points) == []   # nor Find mistakes reads it
     run["held_at"] = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()
-    left = run["left_out"]
+    left = run.get("left_out", 0)
     st = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h)).result
     assert _held(run) == 0 and run["left_out"] == left + n and run["answered"] == "expired"
     assert bumps.count("robot_run:tag_unanswered") == n and st["runs"][0]["held"] == 0
     assert asyncio.run(_ws(wsv.ws_vacuum_run_confirm, h, run_id=run["id"], on=True)).error[0] == "nothing_held"
 
 
-def test_a_restart_keeps_the_question(monkeypatch, fast):
+def test_a_restart_keeps_them_to_add(monkeypatch, fast):
     h, vs, cal, run, _spots = _held_run(monkeypatch)
     n = _held(run)
     vs.data = copy.deepcopy(vs.data)                                        # what the store holds after a restart
@@ -2958,11 +2992,7 @@ def test_yes_goes_by_the_choice_applied_since_the_run(monkeypatch, fast):
     assert done["added"] == 0 and _robot_pts(cal) == [] and cal.points == [OWNER_POINT]
     assert _held(run) == 0 and len(run["stops"]) >= n and run["kept"] >= n          # kept in the record
     # Made under "none", then "Count them like your own" applied: Yes adds them.
-    rob = _Valetudo()
-    h2, vs2, cal2, _ = _house_with(monkeypatch, rob, use="none")
-    monkeypatch.setattr(vi, "tag_samples", _tag_on(rob, fell_after=3, lie_at=(7.0, 3.0), lying_rx=("rx_b", "rx_d")))
-    asyncio.run(_start_and_wait(h2))
-    run2 = vs2.data["runs"][-1]
+    h2, vs2, cal2, run2, _spots = _held_run(monkeypatch, use="none")
     n2 = _held(run2)
     assert n2 > 0 and _robot_pts(cal2) == []
     vs2.data["robot"]["level_left"] = "off"
@@ -2981,6 +3011,7 @@ def test_a_run_whose_stops_are_all_held_is_never_trimmed_before_its_answer(monke
     h, vs, cal, _ = _house_with(monkeypatch, rob)
     asyncio.run(_start_and_wait(h, "Pantry"))
     pantry = vs.data["runs"][-1]
+    _as_held(cal, pantry, 1)                                                # as an earlier version left it
     assert _held(pantry) == 1 and not _robot_pts(cal)
     for _ in range(3):
         asyncio.run(_start_and_wait(h, "Kitchen"))                         # three runs that own points
@@ -3035,25 +3066,25 @@ def test_a_tag_never_climbs_back_on_so_a_later_proof_proves_every_stop_before_it
     # first: two later readings moved from it, apart; lonely, never comparable with any: proven once the reading
     # after it was confirmed too.
     assert good == [first, lonely]
-    assert w.rest() == ([], [], [], 0)
+    assert w.rest() == []
     assert {id(s) for s in w.riding()} >= {id(first), id(lonely)}
 
 
-def test_vouch_proves_every_stop_so_far_and_a_chain_still_stays_out():
+def test_vouch_proves_every_stop_so_far_and_a_chain_still_waits():
     w = vu.TagWatch()
     a = _stop(0.0, 1.0, BASE)
-    w.add(a)
+    assert w.add(a)[0] == []
     w.vouch()
     assert w.on_until() == w.serial() == 1
-    good, held, out, _u = w.rest()
-    assert good == [a] and held == []
+    assert w._decide() == [a] and w.rest() == []                           # in as soon as it is vouched for
     five = {**BASE, "e": -78.0}
     w = vu.TagWatch()
-    c1, c2 = _stop(1.0, 1.0, five), _stop(3.5, 1.0, {**five, "c": -79.0})  # a chain: never in, vouched or not
+    c1, c2 = _stop(1.0, 1.0, five), _stop(3.5, 1.0, {**five, "c": -79.0})  # a chain: never vouched for
     w.add(c1)
     w.add(c2)
     w.vouch()
-    assert w.rest()[0] == [] and w.riding() == []
+    assert w._decide() == [] and w.riding() == []                           # it waits for a fall or the end
+    assert w.rest() == [c1, c2]                                             # no fall: in at the end
 
 
 def test_the_dock_check_needs_a_drop_no_day_at_the_dock_explains():

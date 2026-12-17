@@ -14,5 +14,6 @@
 "For the next clean only. After it, new cleans start as: {mode}": "Alleen voor de volgende schoonmaakbeurt. Daarna starten nieuwe schoonmaakbeurten met: {mode}",
 "The next clean PadSpan starts: {mode} (New cleans start as, on the robovac's card)": "De volgende schoonmaakbeurt die PadSpan start: {mode} (Nieuwe schoonmaakbeurten starten met, op de kaart van de robotstofzuiger)",
 "Home Assistant can't set the robovac's cleaning mode right now, so this clean was not started. Set the mode in the robovac's own app, or pick Last used under New cleans start as.": "Home Assistant kan de schoonmaakstand van de robotstofzuiger nu niet instellen, dus deze schoonmaakbeurt is niet gestart. Stel de stand in de eigen app van de robotstofzuiger in, of kies Laatst gebruikt onder Nieuwe schoonmaakbeurten starten met.",
-"PadSpan doesn't change cleans started in the robovac's own app.": "PadSpan verandert niets aan schoonmaakbeurten die in de eigen app van de robotstofzuiger zijn gestart."
+"PadSpan doesn't change cleans started in the robovac's own app.": "PadSpan verandert niets aan schoonmaakbeurten die in de eigen app van de robotstofzuiger zijn gestart.",
+"It goes to each spot of a room location run in its camera patrol, which may speak out loud whatever its volume.": "Hij rijdt naar elke plek van een kamerlocatierit in zijn camerapatrouille, die hardop kan praten, wat zijn volume ook is."
 }

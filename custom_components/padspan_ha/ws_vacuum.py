@@ -19,8 +19,8 @@ pending  the walker's review pile: list, accept (the one road into
 robot    the robovac card (2026-11-24): the robot's state and battery read
          from its own Valetudo, Start / Pause / Dock, its address and login;
          without an address, a robot picked in Home Assistant (robot_ha.py).
-run      room location runs (vacuum_run.py): start, stop, undo one run, and the owner's
-         answer for its held stops (is the tag still on the robot?).
+run      room location runs (vacuum_run.py): start, stop, undo one run, and adding the stops
+         an earlier version held for "is the tag still on the robot?" (none are held any more).
 findings where the runs' points say a receiver really is (vacuum_findings.py), and, while the
          Beacon improvement program is on, "What the robot found" (vacuum_findings.found:
          placement, operation, mapping, calibration, doors), each shown until Ignored or answered; found_act
@@ -699,6 +699,7 @@ async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool, wi
         setup = await rvn.setup_block(vr.driver_for(hass, vs), lk, vmap, out.get("map_check"))
         if setup is not None:
             out["setup"] = setup
+        _trouble_now(vs, out)
         return out
     # No address: the robot picked in Home Assistant (robot_ha.py), or, with none picked, Home Assistant's vacuums to
     # pick from (contracts §5.3-§5.7). A Valetudo robot at its address never reaches this.
@@ -731,6 +732,7 @@ async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool, wi
         out["state"] = await drv.state()
     except vr.RobotError as exc:
         out["state"] = failed(exc)
+    _trouble_now(vs, out)
     if rooms and drv.can_rooms():
         try:
             segs = await drv.segments()
@@ -759,6 +761,21 @@ async def _robot_status(hass: HomeAssistant, vs: vi.VacuumStore, rooms: bool, wi
         from . import robot_lineup as rl  # noqa: PLC0415 — it imports this module
         setup["lineup"] = rl.status_of(hass, vs, drv, setup, lk)
     return out
+
+
+def _trouble_now(vs: vi.VacuumStore, out: dict) -> None:
+    """What the card says of the robot's last stop (robot.trouble), by its state just read, as the Atlas's robot card says
+    it (robot_home.seen): one that cleans again, or is back on its dock with nothing left to say, has none (review of
+    0.38.355: "sent it home, back on its dock" stayed on the card through the cleans started from its app after it)."""
+    from .robot_home import seen  # noqa: PLC0415 — it imports this module's neighbours
+    st = out.get("state") if isinstance(out.get("state"), dict) else {}
+    if st.get("error") or not st.get("status"):
+        return                                            # not read: what was said stands
+    tr = seen(vs, st["status"])
+    if tr:
+        out["robot"]["trouble"] = dict(tr)
+    else:
+        out["robot"].pop("trouble", None)
 
 
 async def _after_mapping(hass: HomeAssistant, vs: vi.VacuumStore) -> None:
@@ -1048,8 +1065,9 @@ async def ws_vacuum_run_undo(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.async_response
 @robot_known
 async def ws_vacuum_run_confirm(hass: HomeAssistant, connection, msg) -> None:
-    """Answer "Is the tag still on the robot?" for a run's held stops: Yes puts them into calibration (refused
-    without the Robot vacuum add-on, as a run's start is); No leaves them out for good, always."""
+    """The stops an earlier version held for "Is the tag still on the robot?" (none are held now: the tag counts as on):
+    on puts them into calibration (the card's Add them; refused without the Robot vacuum add-on, as a run's start is);
+    not on leaves them out for good, always."""
     if msg["on"] and _refused(hass, connection, msg):
         return
     try:

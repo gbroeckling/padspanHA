@@ -431,7 +431,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/vacuum_robot_start_mode_set` | `robot` (optional), `mode` | always | `ws_vacuum.py` | The robovac card's **New cleans start as**: the mode (vacuum, mop, both, or last used) every clean PadSpan starts sets the robovac to first. |
 | `padspan_ha/vacuum_robot_status` | `robot` (optional), `rooms` (optional), `map` (optional) | always | `ws_vacuum.py` | The robovac card: the robovac as its Valetudo reports it, what a run needs, the last runs. |
 | `padspan_ha/vacuum_robot_use_apply` | `robot` (optional), `leave` (optional), `undo` (optional) | always | `ws_vacuum.py` | Apply the slider's level to the earlier room runs, leave them as they are, or undo the last apply. |
-| `padspan_ha/vacuum_run_confirm` | `robot` (optional), `run_id`, `on` | always | `ws_vacuum.py` | Answer "Is the tag still on the robovac?" for a run's held stops: Yes puts them into calibration (refused without the Robot vacuum add-on,… |
+| `padspan_ha/vacuum_run_confirm` | `robot` (optional), `run_id`, `on` | always | `ws_vacuum.py` | The stops an earlier version held for "Is the tag still on the robovac?" (none are held now: the tag counts as on): on puts them into calib… |
 | `padspan_ha/vacuum_run_start` | `robot` (optional), `room` (optional), `ok_untested` (optional) | always | `ws_vacuum.py` | Start a room location run (every room, or one): calibration is backed up first. |
 | `padspan_ha/vacuum_run_stop` | `robot` (optional) | always | `ws_vacuum.py` | Stop the run going: the robovac is sent home, the points so far stay. |
 | `padspan_ha/vacuum_run_undo` | `robot` (optional), `run_id` | always | `ws_vacuum.py` | Remove exactly one run's points from calibration. |

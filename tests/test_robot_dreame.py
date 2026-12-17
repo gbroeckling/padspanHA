@@ -336,6 +336,38 @@ def test_a_run_on_the_owners_floor_backs_up_goes_to_each_spot_in_millimetres_and
     assert rob.log == []
 
 
+def test_a_robot_that_goes_by_its_camera_patrol_says_so_and_its_runs_count_its_spoken_message(monkeypatch):
+    """The owner's P10, 2026-12-15: a room location run sends it to each spot in its camera patrol, and that patrol's
+    spoken message ignores its volume at 0; it spoke. Its notes say so (the card warns before a run, and offers its
+    switch while it is on), a run counts whether the message was still on, and PadSpan never changes the switch."""
+    h, vs, dre, rob = _p10(monkeypatch)
+    sw = "switch.p10_pro_ultra_streaming_voice_prompt"
+    dre.reg.add(sw, "dreame_vacuum", "d4:f0:ea:5a:b1:c2_streaming_voice_prompt", "5f0c1d2e",
+                translation_key="streaming_voice_prompt")
+    h.states.set(sw, "on", {"friendly_name": "P10 Pro Ultra Streaming voice prompt"})
+    drv = _drv(h, vs)
+    assert drv.patrols() is True and drv.patrol_voice() is True
+    assert drv.describe(vs.data["link"])["notes"][-1] == {"code": "patrol", "s": None}
+    _clock(monkeypatch, dre)
+
+    async def _backup(hass, note, keys, **kw):
+        return "bk_1"
+    monkeypatch.setattr(ws_backup, "_auto_backup", _backup)
+    got = _bumps(monkeypatch)
+    assert _run_ok(h, room="Kitchen").error is None
+    assert got.count("robot_run:patrol") == 1 and got.count("robot_run:patrol_voice_on") == 1
+    assert not [c for c in h.services.calls if c["domain"] == "switch"] and h.states.get(sw).state == "on"
+    h.states.set(sw, "off", {})
+    assert _drv(h, vs).patrol_voice() is False
+    h.states.remove(sw)
+    assert _drv(h, vs).patrol_voice() is None
+    # One that can't cruise reaches a spot by cleaning a small square there: no patrol, and nothing said.
+    plain = dre.vacuum_attributes
+    dre.vacuum_attributes = lambda: {**plain(), "capabilities": [c for c in plain()["capabilities"] if c != "cruising"]}
+    dre.publish()
+    assert _drv(h, vs).patrols() is False and all(n["code"] != "patrol" for n in _drv(h, vs).notes())
+
+
 def test_a_stale_sample_is_never_an_arrival(monkeypatch):
     """Its place a frame behind (a new frame every third tick): each stop is where it really stood, at its spot."""
     h, vs, dre, rob = _p10(monkeypatch, frame_every=3)
@@ -964,7 +996,8 @@ def test_its_status_is_the_one_the_card_reads(monkeypatch):
     want = json.loads((FIX / "status_dreame.json").read_text(encoding="utf-8"))
     drv_got = {k: v for k, v in r["driver"].items() if k != "setup"}
     # refresh_s and the cloud note's seconds: 3 as measured on the owner's P10 (plan §14), the fixture's 10 assumed.
-    assert drv_got["refresh_s"] == 3 and drv_got["notes"] == [{"code": "cloud", "s": 3}, {"code": "schedules", "s": None}]
+    assert drv_got["refresh_s"] == 3 and drv_got["notes"] == [{"code": "cloud", "s": 3}, {"code": "schedules", "s": None},
+                                                              {"code": "patrol", "s": None}]   # it cruises to a spot
     for k in ("kind", "tier", "tested", "ok", "can_run", "buttons", "rows", "suggest_url"):
         assert drv_got[k] == want["driver"][k], k
     assert drv_got["entity_id"] == dre.eid and drv_got["camera"] == dre.cam

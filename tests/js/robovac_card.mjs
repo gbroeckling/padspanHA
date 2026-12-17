@@ -312,29 +312,16 @@ const types = (h) => h.sent.map(m => m.type.replace("padspan_ha/", ""));
   await open({ ...READY, runs: [{ ...last, left_out: 1 }] });
   check("beacon-off", sheet().textContent.includes("The spot it could not trust was left out and never reached calibration;"), sheet().textContent);
   RC.closeRobovacCard();
-  // Left out on another end (a chain of unchanged readings, or Stop before they were confirmed): said, without the warning.
-  await open({ ...READY, runs: [{ ...last, state: "finished", left_out: 2 }] });
-  const fin = sheet().textContent;
-  check("beacon-off", !fin.includes("come off the robovac")
-    && fin.includes("2 spots were left out: it could not be confirmed that the tag rode on the robovac there, so none of them reached calibration."), fin);
-  RC.closeRobovacCard();
-  await open({ ...READY, runs: [{ ...last, state: "stopped", left_out: 1 }] });
-  check("beacon-off", sheet().textContent.includes("1 spot was left out: it could not be confirmed that the tag rode on the robovac there, so it never reached calibration."), sheet().textContent);
-  RC.closeRobovacCard();
-  await open({ ...READY, runs: [{ ...last, state: "finished", left_out: 0 }] });
-  check("beacon-off", !sheet().textContent.includes("left out"), "nothing left out, nothing said");
-  RC.closeRobovacCard();
-  // Spots too few receivers heard to check (2026-11-27): said apart, with why.
-  await open({ ...READY, runs: [{ ...last, state: "finished", left_out: 3, unchecked: 2 }] });
-  const few = sheet().textContent;
-  check("beacon-off", few.includes("1 spot was left out: it could not be confirmed that the tag rode on the robovac there, so it never reached calibration.")
-    && few.includes("2 spots could not be checked, so they were left out: too few receivers hear the tag here often enough to check it."), few);
-  RC.closeRobovacCard();
-  await open({ ...READY, runs: [{ ...last, state: "finished", left_out: 1, unchecked: 1 }] });
-  const one = sheet().textContent;
-  check("beacon-off", one.includes("1 spot could not be checked, so it was left out: too few receivers hear the tag here often enough to check it.")
-    && !one.includes("could not be confirmed"), one);
-  RC.closeRobovacCard();
+  // The tag counts as on (2026-12-15): on any other end nothing is said to be unconfirmed or unchecked, not even of a run
+  // an earlier version left out spots of.
+  for (const old of [{ state: "finished", left_out: 2 }, { state: "stopped", left_out: 1 }, { state: "finished", left_out: 3, unchecked: 2 },
+    { state: "finished", left_out: 0 }]) {
+    await open({ ...READY, runs: [{ ...last, ...old }] });
+    const fin = sheet().textContent;
+    check("beacon-off", !fin.includes("come off the robovac") && !fin.includes("left out") && !fin.includes("could not be confirmed")
+      && !fin.includes("could not be checked"), fin);
+    RC.closeRobovacCard();
+  }
 }
 
 // The robot's map made again since the import (a wiped map): the map line says why and what fixes it, and Start waits.
@@ -373,30 +360,32 @@ const types = (h) => h.sent.map(m => m.type.replace("padspan_ha/", ""));
   RC.closeRobovacCard();
 }
 
-// Ask at the end (the owner, 2026-11-27): a run's held stops ask "Is the tag still on the robot?", Yes / No.
+// Stops an earlier version held for "Is the tag still on the robot?" (2026-11-27 to 2026-12-15): the tag counts as on now,
+// nothing is asked, and the card offers to add them, one press each run (2026-12-16).
 {
   const last = { id: "rr_5", started: "2026-11-27T09:00:00+00:00", state: "stopped", added: 3, skipped: 0, points_kept: 3, undone: false, held: 2 };
   const older = { id: "rr_4", started: "2026-11-26T08:00:00+00:00", state: "finished", added: 0, skipped: 0, points_kept: 0, undone: false, held: 1 };
-  const { hass, toasts } = await open({ ...READY, runs: [last, older] });
+  const { hass } = await open({ ...READY, runs: [last, older] });
   const text = sheet().textContent;
-  check("held", text.includes("Is the tag still on the robovac?") && text.includes("2 spots from the run of 2026-11-27 09:00 UTC wait for your answer.")
-    && text.includes("1 spot from the run of 2026-11-26 08:00 UTC waits for your answer.")
-    && text.includes("PadSpan checks the readings itself; anything it can't prove waits for you to confirm the tag was still on the robovac."), text);
+  check("held", text.includes("2 spots from the run of 2026-11-27 09:00 UTC were held back by an earlier version of PadSpan.")
+    && text.includes("1 spot from the run of 2026-11-26 08:00 UTC was held back by an earlier version of PadSpan.")
+    && text.includes("PadSpan counts the tag as on the robovac now. Nothing is added until you press")
+    && !text.includes("Is the tag still on the robovac?") && !text.includes("your answer") && !btn("Yes") && !btn("No"), text);
   const row = all(sheet(), "div").find(d => d.getAttribute && d.getAttribute("data-robovac") === "held-rr_5");
-  const yes = row && all(row, "button").find(b => b.textContent === "Yes"), no = row && all(row, "button").find(b => b.textContent === "No");
-  await press(yes);
-  check("held", hass.sent.some(m => m.type === "padspan_ha/vacuum_run_confirm" && m.run_id === "rr_5" && m.on === true), hass.sent);
-  await press(no);
-  check("held", hass.sent.some(m => m.type === "padspan_ha/vacuum_run_confirm" && m.run_id === "rr_5" && m.on === false), hass.sent);
+  const add = row && all(row, "button").find(b => b.textContent === "Add them");
+  check("held", row && all(row, "button").length === 1 && add, row && all(row, "button").map(b => b.textContent));
+  await press(add);
+  check("held", hass.sent.some(m => m.type === "padspan_ha/vacuum_run_confirm" && m.run_id === "rr_5" && m.on === true)
+    && !hass.sent.some(m => m.type === "padspan_ha/vacuum_run_confirm" && m.on === false), hass.sent);
   RC.closeRobovacCard();
   await open({ ...READY, runs: [{ ...last, held: 0 }] });
-  check("held", !sheet().textContent.includes("Is the tag still on the robovac?"), "nothing held, nothing asked");
+  check("held", !sheet().textContent.includes("held back") && !btn("Add them"), "nothing held, nothing offered");
   RC.closeRobovacCard();
   await open({ ...READY, runs: [last] }, false);
-  check("held", !sheet().textContent.includes("Is the tag still on the robovac?") && !btn("Yes"), "only an administrator answers");
+  check("held", !sheet().textContent.includes("held back") && !btn("Add them"), "only an administrator adds them");
   RC.closeRobovacCard();
   await open({ ...READY, runs: [last] }, true, [], true);
-  check("held", !sheet().textContent.includes("Is the tag still on the robovac?") && !btn("Yes"), "not on a wall");
+  check("held", !sheet().textContent.includes("held back") && !btn("Add them"), "not on a wall");
   RC.closeRobovacCard();
 }
 
@@ -425,20 +414,10 @@ const types = (h) => h.sent.map(m => m.type.replace("padspan_ha/", ""));
     && de.includes("2 Stellen mit den Besuchen anderer Fahrten an denselben Stellen gemittelt."), de);
   check("german", !de.includes("come off the robovac") && !de.includes("make a new one") && !de.includes("averaged with"), de);
   RC.closeRobovacCard();
-  await open({ ...READY, runs: [{ id: "rr_8", started: "2026-11-27T09:00:00+00:00", state: "finished", added: 4, skipped: 0,
-    points_kept: 4, undone: false, left_out: 2 }] });
-  check("german", sheet().textContent.includes("2 Stellen wurden weggelassen: es ließ sich nicht bestätigen, dass der Tag dort auf dem Saugroboter fuhr"),
-    sheet().textContent);
-  RC.closeRobovacCard();
-  await open({ ...READY, runs: [{ id: "rr_8", started: "2026-11-27T09:00:00+00:00", state: "finished", added: 4, skipped: 0,
-    points_kept: 4, undone: false, left_out: 2, unchecked: 2 }] });
-  check("german", sheet().textContent.includes("2 Stellen ließen sich nicht prüfen und wurden weggelassen: zu wenige Empfänger hören den Tag hier oft genug")
-    && !sheet().textContent.includes("too few receivers"), sheet().textContent);
-  RC.closeRobovacCard();
   await open({ ...READY, runs: [{ id: "rr_5", started: "2026-11-27T09:00:00+00:00", state: "stopped", added: 3, skipped: 0,
     points_kept: 3, undone: false, held: 2 }] });
-  check("german", sheet().textContent.includes("Ist der Tag noch auf dem Saugroboter?")
-    && sheet().textContent.includes("2 Stellen der Fahrt vom 2026-11-27 09:00 UTC warten auf deine Antwort.") && btn("Ja") && btn("Nein"),
+  check("german", sheet().textContent.includes("2 Stellen der Fahrt vom 2026-11-27 09:00 UTC hat eine frühere Version von PadSpan zurückgehalten.")
+    && sheet().textContent.includes("PadSpan zählt den Tag jetzt als auf dem Saugroboter.") && btn("Hinzufügen") && !btn("Add them"),
     sheet().textContent);
   RC.closeRobovacCard();
   await open({ ...READY, robot: { ...READY.robot, level: "heavy" }, use_change: { add: 3, remove: 0, reweight: 0, old_runs: 0, by_hand: 1, legacy: 2 } });
@@ -592,6 +571,51 @@ const press1 = async (a) => { for (const f of (a._listeners.click || []).slice()
   check("dreame-ready", sheet().textContent.includes("✗ Its map: import it from its map camera on the Mapping tab (Import from a robovac)") && btn("Start a run").disabled, sheet().textContent);
   RC.closeRobovacCard();
   globalThis.confirm = () => true;
+}
+
+// A robovac that goes to each spot in its camera patrol (2026-12-15: the owner's P10 spoke at volume 0): said before a
+// run; while its spoken message is on, Turn it off, which turns that one switch off, and only when pressed.
+{
+  const D = FIX("status_dreame");
+  const P = { ...D, driver: { ...D.driver, notes: [...D.driver.notes, { code: "patrol", s: null }] } };
+  const vac = D.driver.entity_id, sw = "switch.mova_p10_streaming_voice_prompt";
+  const withSwitch = (on) => {
+    const h = fakeHass(P);
+    h.calls = [];
+    h.entities = { [vac]: { entity_id: vac, device_id: "dev1" },
+      [sw]: { entity_id: sw, device_id: "dev1", translation_key: "streaming_voice_prompt" } };
+    h.devices = { dev1: { name: "MOVA P10" } };
+    h.states = { [vac]: { state: "docked", attributes: { friendly_name: "MOVA P10" } },
+      [sw]: { state: on ? "on" : "off", attributes: { friendly_name: "MOVA P10 Streaming voice prompt" } } };
+    h.callService = async (domain, service, data) => { h.calls.push([domain, service, data]); };
+    return h;
+  };
+  let hass = withSwitch(true);
+  const toasts = [];
+  RC.openRobovacCard({ hass, toast: (m, bad) => toasts.push([m, !!bad]) }, { lines: [] });
+  await tick(); await tick();
+  let text = sheet().textContent;
+  check("patrol", text.includes("This robovac reaches each spot of a run in its camera patrol, and that patrol may speak out loud, even with its volume at 0.")
+    && text.includes("Its setting Streaming voice prompt is on: that is what speaks.")
+    && text.includes("It goes to each spot of a room location run in its camera patrol, which may speak out loud whatever its volume."), text);
+  check("patrol", hass.calls.length === 0, hass.calls);                     // nothing changed by itself
+  await press(btn("Turn it off"));
+  check("patrol", hass.calls.length === 1 && hass.calls[0][0] === "switch" && hass.calls[0][1] === "turn_off"
+    && hass.calls[0][2].entity_id === sw, hass.calls);
+  check("patrol", toasts.some(([m]) => m === "Turned off: Streaming voice prompt"), toasts);
+  RC.closeRobovacCard();
+  hass = withSwitch(false);                                                 // off: still said, no button
+  RC.openRobovacCard({ hass, toast: () => {} }, { lines: [] });
+  await tick(); await tick();
+  text = sheet().textContent;
+  check("patrol", text.includes("may speak out loud, even with its volume at 0") && !btn("Turn it off"), text);
+  RC.closeRobovacCard();
+  // A robovac that doesn't go by its camera patrol (the fixture's as it is, and one running Valetudo): nothing new.
+  for (const st of [D, READY]) {
+    await open(st);
+    check("patrol", !sheet().textContent.includes("camera patrol") && !btn("Turn it off"), sheet().textContent);
+    RC.closeRobovacCard();
+  }
 }
 
 // The Dreame robot with no map in Home Assistant yet: the step, linked to its device page; and the refusal's words.

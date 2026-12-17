@@ -339,6 +339,7 @@ def _dock_xy(lk: dict | None) -> tuple[float, float] | None:
 ADDED_KEPT = 20                      # the manifest's "added": this many cleans whose points were taken out again
 LIVE_KEPT = 400                      # ...and this many with points in calibration, so each one's Undo stays
 ROWS_LIVE = 40                       # the card's rows: the newest cleans, and up to this many with points in calibration
+SAME_SPOT_M = 0.005                  # a calibration point this near a reading of its clean is that reading's (_paired)
 # Why a reading of a clean did or did not become a point, for the robot's card (2026-12-14: a clean of 57 readings that
 # added none showed nothing at all): added, covered (a point already lies close: vacuum_use.decide_stop), survey (a
 # test spot, kept for scoring), fell_off (the clean was marked fell off), tag (not proven on the robot), level (a still
@@ -360,17 +361,37 @@ def _kept(added_by: dict) -> dict:
     return {k: v for k, v in added_by.items() if k in keep}
 
 
+def _paired(points: list[dict], recs: list[dict], first: set[str]) -> dict[str, str]:
+    """Each reading's own calibration point, by its place: {reading id: point id}, within SAME_SPOT_M, the nearest
+    first, one point a reading and one reading a point (review of 0.38.355: two readings 3 mm apart both took one point,
+    and the card counted two). The readings in `first`, known to have made a point, are paired before the others."""
+    near = []
+    for r in recs:
+        tr = r.get("truth") or {}
+        if not isinstance(tr.get("x_m"), (int, float)) or not isinstance(tr.get("y_m"), (int, float)):
+            continue
+        rid = str(r.get("id"))
+        for p in points:
+            if isinstance(p.get("x_m"), (int, float)) and isinstance(p.get("y_m"), (int, float)):
+                d = math.hypot(float(p["x_m"]) - float(tr["x_m"]), float(p["y_m"]) - float(tr["y_m"]))
+                if d < SAME_SPOT_M:
+                    near.append((rid not in first, d, rid, str(p.get("id"))))
+    out: dict[str, str] = {}
+    for _later, _d, rid, pid in sorted(near):
+        if rid not in out and pid not in out.values():
+            out[rid] = pid
+    return out
+
+
 def _entry(entry: Any, mine: list[dict], labelled: list[dict]) -> dict:
     """A clean's entry in the manifest's "added", with the points calibration has labelled as its own that the entry
     does not know: PadSpan stopped before the entry was saved, or a restart dropped it (until 2026-12-15). Each is its
-    reading's, by its place: it never goes in twice, and its Undo is back."""
+    reading's, by its place (_paired): it never goes in twice, and its Undo is back."""
     was = dict(entry) if isinstance(entry, dict) else {}
     if was.get("undone") or not labelled:
         return was
-    at = [(float(p["x_m"]), float(p["y_m"])) for p in labelled if isinstance(p.get("x_m"), (int, float)) and isinstance(p.get("y_m"), (int, float))]
     pts = set(was.get("pts") or [])
-    new = {str(r.get("id")) for r in mine if isinstance((r.get("truth") or {}).get("x_m"), (int, float)) and any(
-        math.hypot(x - float(r["truth"]["x_m"]), y - float(r["truth"]["y_m"])) < 0.005 for x, y in at)} - pts
+    new = set(_paired(labelled, mine, pts)) - pts
     return {**was, "pts": sorted(pts | new), "recs": sorted({*(was.get("recs") or []), *new}),
             "n": int(was.get("n") or 0) + len(new)} if new else was
 
@@ -1645,9 +1666,9 @@ class BeaconEngine:
                 bad = {rid for rid in entry.get("pts") or [] if words.get(rid) != "proven"}
                 if not bad:
                     return
-                at = [(float(r["truth"]["x_m"]), float(r["truth"]["y_m"])) for r in mine if str(r.get("id")) in bad]
-                ids = {str(p.get("id")) for p in labelled if any(
-                    math.hypot(float(p["x_m"]) - x, float(p["y_m"]) - y) < 0.005 for x, y in at)}
+                pts = set(entry.get("pts") or [])
+                ids = {pid for rid, pid in _paired(labelled, [r for r in mine if str(r.get("id")) in pts], pts).items()
+                       if rid in bad}
                 me = {"id": outing_id, "undone": False, "beacon": True}
                 owners = [o_ for o_ in clean_owners(self.hass) if o_["id"] != outing_id] + [me]
                 await vu.async_take_out(cal, list(self.vs.data.get("runs") or []) + owners, me, only=ids)
@@ -2353,8 +2374,10 @@ class BeaconEngine:
 
     def _watch(self, o: dict, res: tuple) -> None:
         came_off = res[2]
-        if came_off:
-            o["came_off_how"] = "watch"                  # the readings' own chain: never undone, even during a live alarm
+        # The readings' own chain: never undone, even during a live alarm. Under the alarm the clean began with, it only
+        # shows that alarm true: "It's back on" still ends it (_back_on; review of 0.38.355).
+        if came_off and o.get("came_off_how") != "standing":
+            o["came_off_how"] = "watch"
         if came_off and not o["came_off"]:
             o["came_off"], o["known"] = True, _known(o["watch"])
             self._keep_open(o)
@@ -2520,11 +2543,15 @@ class BeaconEngine:
 
     def _back_on(self) -> None:
         """The alarm a clean started under is over (shown back on by its readings, or said so): its readings count from
-        here on, the ones so far stay out."""
+        here on, the ones so far stay out. A new tag watch and live check from here (review of 0.38.355): what was read
+        while the tag lay is no reading to compare the ones on the robovac with, and a spot near where it lay would
+        look like a fall again."""
         o = self.o
         if o is None or o.get("came_off_how") != "standing":
             return
         self._drop_still()
+        self._live_drop()
+        o["watch"] = vu.TagWatch()
         o["came_off"], o["came_off_how"], o["known"] = False, None, None
         o["out"] = [*o["pauses"], *o["stills"]]
         if o.get("quiet") == "tag_off":

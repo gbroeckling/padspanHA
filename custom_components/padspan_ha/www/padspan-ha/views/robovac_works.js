@@ -95,6 +95,7 @@ const NOTE = {
 const NOTES = {
   cloud: (n) => t("Its map and place come through its maker's cloud, about every {s} s. PadSpan reads them from Home Assistant and sends nothing to any cloud itself.", { s: n.s ?? "?" }),
   schedules: () => t("A schedule in the maker's app can still start the robovac during a run; the run then ends."),
+  patrol: () => t("It goes to each spot of a room location run in its camera patrol, which may speak out loud whatever its volume."),
 };
 // How far PadSpan goes with each robot in Home Assistant's list (robot_ha.py profile tier), best first.
 export const TIER = { runs: () => t("room location runs"), live: () => t("map and live place"), card: () => t("card only") };

@@ -345,7 +345,24 @@ async def test_a_long_recharge_in_the_middle_is_still_the_clean(monkeypatch, tmp
             return {**await real(self), "active": h.t < 4100 or h.status != "docked"}
         monkeypatch.setattr(drv, "beacon_job", job)
     h.battery = battery
+    h.plan[3650] = lambda: setattr(h, "battery", max(h.battery, 85))      # charged: then it goes on with its clean
     assert await h.play(4300) == "home" and len(h.sent) == 1
+
+
+async def test_an_app_clean_while_it_recharges_is_not_the_clean_padspan_started(monkeypatch, tmp_path):
+    """Review of 0.38.355: a robovac that doesn't say whether its job goes on, back on its dock under RESUME_BATTERY,
+    is kept as PadSpan's clean (it may go on once charged). A clean started from its own app before it got there was
+    taken for that one, and its error answered with the switch for such cleans off. A robovac goes on with its own clean
+    only once charged: out again before that, it is someone else's clean."""
+    acts = {60: "docked", 300: "cleaning", 600: "error"}
+    h = House(monkeypatch, tmp_path, acts, [HOME], active=None)
+    h.battery = 30
+    assert await h.play(1500) is None and h.sent == [] and h.words == []
+    # With the switch for cleans started elsewhere on, it is answered as one of those.
+    h = House(monkeypatch, tmp_path, acts, [HOME], active=None)
+    h.battery = 30
+    h.vs.data["robot"]["home_on_error_all"] = True
+    assert await h.play(1500) == "home" and len(h.sent) == 1 and h.vs.data["robot"]["home_clean"]["by"] == "outside"
 
 
 async def test_without_the_add_on_or_the_houses_switch_nothing_is_sent(monkeypatch, tmp_path):
@@ -410,3 +427,18 @@ def test_its_counts_are_closed_words():
     used = set(re.findall(r'"robot_home:([a-z_]+)"', src)) - {"watch", "send", "note", "seen"}
     assert used | {"all_on", "all_off"} == set(T.ROBOT_HOME_WORDS)
     assert all(T.event_allowed(f"robot_home:{w}") for w in T.ROBOT_HOME_WORDS) and not T.event_allowed("robot_home:Brush")
+
+
+def test_its_card_never_shows_what_is_over_either(monkeypatch):
+    """Review of 0.38.355: the robovac's own card read robot.trouble as it stood, so "PadSpan sent it home, and it is
+    back on its dock" stayed through every clean started from its app after it; only an open Atlas cleared it (with
+    the switch for such cleans off, no watch runs then). The card's read says what the Atlas's does."""
+    from tests.test_robot_dreame import _p10, _ws
+    h, vs, dre, _rob = _p10(monkeypatch)
+    said = {"at": "2026-12-15T10:00:00+00:00", "room": "Bedroom", "error": "Brush", "what": "home"}
+    vs.data["robot"]["trouble"] = dict(said)
+    r = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h)).result
+    assert r["state"]["status"] == "docked" and r["robot"]["trouble"] == said      # back on its dock: it stays
+    dre.set(status="cleaning", ha="cleaning", charging_status="not_charging")
+    r = asyncio.run(_ws(wsv.ws_vacuum_robot_status, h)).result
+    assert r["state"]["status"] == "cleaning" and "trouble" not in r["robot"] and "trouble" not in vs.data["robot"]

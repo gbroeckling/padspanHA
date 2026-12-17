@@ -356,6 +356,12 @@ export function settingsPart(kit, s, st) {
 export function photoSwitchOf(h, vacuum) {
   return ownSettings(h, vacuum).find(x => x.dom === "switch" && (x.tk === "ai_obstacle_picture" || /_ai_obstacle_picture$/.test(x.eid))) || null;
 }
+/** Its camera's spoken message (the Dreame integration's "Streaming voice prompt", on the robot's device): what speaks
+ *  when its camera patrol takes it to a spot, whatever its volume (robot_dreame.DreameDriver.patrols). Null where it
+ *  has none. */
+export function voicePromptOf(h, vacuum) {
+  return ownSettings(h, vacuum).find(x => x.dom === "switch" && (x.tk === "streaming_voice_prompt" || /_streaming_voice_prompt$/.test(x.eid))) || null;
+}
 /** In 3D (2026-12-13, the owner: "setup control to turn this on in the card"): where the robot's map goes in the 3D
  *  house (Furnish's From the robot's map: furniture, rugs, doorways and openings, floors; its furniture and floors one
  *  press away), and where the robot keeps photos of what it finds, their switch, for each room's floor colour. A tap

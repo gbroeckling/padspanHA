@@ -28,7 +28,7 @@ WHY_NO = {"no_position_in_ha", "no_goto_in_ha", "no_map_in_ha", "no_wifi_in_ha"}
 WHY_STEP = {"import_map", "map_not_ready", "live_off", "give_address", "needs_custom_map", "first_run", "rooms_untied",
             "needs_extractor"}
 ROW_NOTES = {"json_camera_hint", "map_other"}
-DRIVER_NOTES = {"cloud", "schedules"}
+DRIVER_NOTES = {"cloud", "schedules", "patrol"}   # patrol: it goes to a run's spots in its camera patrol (2026-12-15)
 
 # Worded by the surface that shows them, a file a later package adds (WP11's Atlas card, RL's link part): required
 # from the moment that file exists.

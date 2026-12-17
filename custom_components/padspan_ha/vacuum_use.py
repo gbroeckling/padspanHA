@@ -55,26 +55,31 @@ The tag fell off the robot (2026-11-27; ESPresense companion's robot survey,
 on the same MOVA P10, lost its beacon mid-run: "every node's RSSI then stayed
 within ~1 dB while the robot moved up to 15 m"; their run now ends on it, and
 their test BeaconMovesWithRobot fails a recording that does not change with
-position). TagWatch keeps every stop out of calibration, and out of the run's
-record, until the readings at CONFIRM later stops moved from its own and are
-clearly apart from each other (apart(): after a fall every reading is the lying
-tag, so two that only "moved" from each other, or cannot be told apart, are not
-two pieces of evidence). compare() has three answers: "unchanged" (the two stops
-link into a chain: the tag may have been lying still, and a stop in a chain
-never goes in), "moved", or neither (it cannot tell: too few receivers heard
-both, or only one receiver beyond the allowance moved; that neither links nor
-confirms). When a chain of links with no receiver off, seen by FROZEN_MIN_RX
-receivers or more, spans MOVED_M and no two of its stops moved from each other,
-the tag is lying somewhere: the run ends and every stop waiting is left out.
+position). TagWatch compares each stop's readings with the ones before it.
+compare() has three answers: "unchanged" (two stops far apart link into a
+chain: the tag may have been lying still), "moved", or neither (it cannot tell:
+too few receivers heard both, or only one receiver beyond the allowance moved;
+that neither links nor confirms). A stop goes in once the readings at CONFIRM
+later stops moved from its own and are clearly apart from each other (apart():
+after a fall every reading is the lying tag, so two that only "moved" from each
+other, or cannot be told apart, are not two pieces of evidence), or once a later
+one has (on_until: a tag never climbs back on by itself); one in a chain waits.
+When a chain of links with no receiver off, seen by FROZEN_MIN_RX receivers or
+more, spans MOVED_M and no two of its stops moved from each other, the tag is
+lying somewhere: the run ends, and of the stops waiting only those known to be
+taken with it on still go in (riding, what a clean whose tag came off keeps too:
+robot_beacon._known); the rest are left out (_fell).
+The tag counts as on (2026-12-15, the owner: "Why do you keep thinking you dropped the beacon"; his clean of 31
+readings kept 7, the others "not proven"): at a run's end, however it ends, every stop still waiting goes in, one in a
+chain and one too few receivers heard to compare among them (rest), as a clean's readings all count (robot_beacon
+_tag_words). Nobody is asked whether the tag is on. Only a tag shown to lie still leaves stops out, so a stop waits in
+memory until the run ends or a later one settles it.
 Every margin is noise-aware (the constants' comment): each receiver's readings
 at a stop keep their median and standard error, a receiver heard fewer than
 N_MIN times sits that stop out, and a fall's span grows with the noise. At a normal end the run first drives back to spots it already stood on to
-settle the last ones (vacuum_run), and those readings only ever settle, never
-go in. Whatever is still unconfirmed when a run ends, and in no chain, is held
-in the run's record for the owner's answer to "Is the tag still on the robot?"
-(the owner, 2026-11-27: "Ask at the end"): PadSpan checks the readings itself;
-anything it can't prove waits for the owner. Held stops never reach
-calibration, a choice applied or Find mistakes until the answer is Yes.
+look for a tag lost before the last ones (vacuum_run), and those readings never go in. Runs from before 2026-12-16 may
+still have stops held for the owner's answer to "Is the tag still on the robot?" (held, never in calibration, Find
+mistakes or a choice applied): the card offers to add them (vacuum_run.async_confirm), and none are held any more.
 
 Repeat visits (2026-11-27, redone after review): each run owns its points,
 always. A stop within REPEAT_M of another run's visit, in the same room on the
@@ -362,7 +367,7 @@ class TagWatch:
         self._answer: dict[tuple[int, int], tuple] = {}        # (older, newer) -> compare()
         self._clear: dict[tuple[int, int], bool] = {}          # (older, newer) -> apart()
         self._strong: dict[int, set[int]] = {}       # links that can end a run: every receiver within FROZEN_DB
-        self._linked: set[int] = set()               # in a chain: never goes in
+        self._linked: set[int] = set()               # in a chain: waits for the run's end
         self._confirm: dict[int, set[int]] = {}      # serial -> later serials whose readings moved from it
         self._tried: set[int] = set()                # compared with something
         self._seen: set[int] = set()                 # compared, and enough receivers heard both to tell
@@ -452,34 +457,35 @@ class TagWatch:
         evidence (LiveWatch.rode): every stop up to it was taken with it on."""
         self._vouched = max(self._vouched, self._n if upto is None else min(int(upto), self._n))
 
-    def exclude(self, lo: int, hi: int) -> None:
-        """Every stop after serial lo up to hi stays out for good, proven or not (a live "fell off" undone: they may
-        have been read with the tag lying still)."""
-        self._linked.update(j for j in self._stops if lo < j <= hi)
-
     def serial(self) -> int:
         """How many stops and probes so far (a stop's place in the run's order)."""
         return self._n
 
     def riding(self) -> list[dict]:
-        """Every stop and probe taken with the tag on (on_until), in no chain, oldest first."""
+        """Every stop and probe known to be taken with the tag on (on_until), in no chain, oldest first: what still
+        counts of a clean or a run whose tag came off."""
         on = self.on_until()
         return [self._stops[j] for j in sorted(self._stops) if j <= on and j not in self._linked]
 
-    def _decide(self) -> tuple[list[dict], list[dict]]:
+    def _decide(self) -> list[dict]:
+        """The stops waiting that are settled now: confirmed, or taken before one that was (on_until). One in a chain
+        waits for the run's end (rest), or for a fall (_fell)."""
         good: list[dict] = []
-        out: list[dict] = []
         on = self.on_until()
         for j, s in list(self.pending):
-            if self._confirmed(j) or (j <= on and j not in self._linked):
-                (out if j in self._linked else good).append(s)
+            if j not in self._linked and (self._confirmed(j) or j <= on):
+                good.append(s)
                 self.pending = [(i, x) for i, x in self.pending if i != j]
-        return good, out
+        return good
 
-    def _all_out(self) -> list[dict]:
-        out = [s for _j, s in self.pending]
+    def _fell(self) -> tuple[list[dict], list[dict], bool]:
+        """The tag came off: of the stops waiting, the ones known to be taken with it on still go in (riding, as a clean
+        keeps them: robot_beacon._known), the rest are left out. (good, left_out, True)."""
+        on = {id(s) for s in self.riding()}
+        good = [s for _j, s in self.pending if id(s) in on]
+        out = [s for _j, s in self.pending if id(s) not in on]
         self.pending = []
-        return out
+        return good, out, True
 
     def add(self, stop: dict) -> tuple[list[dict], list[dict], bool]:
         """The stop just made: (good, left_out, came_off)."""
@@ -487,9 +493,8 @@ class TagWatch:
         self._meet(k, stop, self.pending)
         self.pending.append((k, stop))
         if self._came_off(k):
-            return [], self._all_out(), True
-        good, out = self._decide()
-        return good, out, False
+            return self._fell()
+        return self._decide(), [], False
 
     def probe(self, stop: dict) -> tuple[list[dict], list[dict], bool]:
         """Readings from a confirmation spot (vacuum_run): compared with the stops waiting, and with the
@@ -499,31 +504,19 @@ class TagWatch:
         self._meet(k, stop, self._probes)
         self._probes.append((k, stop))
         if self._came_off(k):
-            return [], self._all_out(), True
-        good, out = self._decide()
-        return good, out, False
+            return self._fell()
+        return self._decide(), [], False
 
     def waiting(self) -> list[dict]:
         """The stops still waiting that a confirmation drive could settle (not in a chain)."""
         return [s for j, s in self.pending if j not in self._linked]
 
-    def rest(self) -> tuple[list[dict], list[dict], list[dict], int]:
-        """The run is over, any way: (good, held, left_out, unchecked). A stop still unconfirmed and in no chain is
-        held for the owner's answer (the owner, 2026-11-27: "Ask at the end"); one in a chain is left out, and so is
-        one no receiver heard often enough to compare (unchecked: how many of those)."""
-        good, out = self._decide()
-        held: list[dict] = []
-        unchecked = 0
-        for j, s in self.pending:
-            if j in self._linked:
-                out.append(s)
-            elif not _stats(s):
-                out.append(s)
-                unchecked += 1
-            else:
-                held.append(s)
+    def rest(self) -> list[dict]:
+        """The run is over, any way, and the tag was never shown to have come off: every stop still waiting goes in, in
+        a chain or not, and one too few receivers heard to compare too (the tag counts as on: the module docstring)."""
+        good = [s for _j, s in self.pending]
         self.pending = []
-        return good, held, out, unchecked
+        return good
 
 
 LIVE_WINDOW_S = 20.0         # the live check's window while the robot cleans
@@ -664,7 +657,7 @@ def _standing(s: dict, by_id: dict[str, dict], mine: set[str], at: set[tuple]) -
     point is gone and no restore explains it: the owner deleted it, and it never comes back)."""
     pid = s.get("point_id")
     if s.get("held"):
-        return "skip"                                     # waiting for the owner's answer: never by a choice
+        return "skip"                                     # held by an earlier version until the owner adds it: never by a choice
     if pid and pid in by_id and pid not in mine:
         return "skip"
     if pid and pid in mine:
@@ -807,7 +800,7 @@ def stops_as_points(runs: list[dict], in_calibration: set[str], points: list[dic
             continue
         for i, s in enumerate(r.get("stops") or []):
             if s.get("held"):
-                continue                                  # waiting for the owner's answer
+                continue                                  # held by an earlier version until the owner adds it
             if s.get("point_id") and s["point_id"] in in_calibration:
                 continue                                  # read from calibration itself
             if _at(s) in at_by_run.get(str(r.get("id")), ()):

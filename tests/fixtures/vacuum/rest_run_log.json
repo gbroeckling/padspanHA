@@ -333,7 +333,7 @@
     ["GET", "/api/v2/robot/state/map", null, true],
     ["PUT", "/api/v2/robot/capabilities/BasicControlCapability", {"action": "home"}, true]]},
  "stop_mid_run": {
-  "ended": {"run": {"state": "stopped", "error": "", "spots": 19, "spot": 3, "added": 0, "skipped": 0, "kept": 0, "left_out": null, "unchecked": null, "wifi": 2, "home_failed": null}, "wifi": [["Hall", 7.52, 3.52, -48], ["Hall", 6.02, 3.52, -46]]},
+  "ended": {"run": {"state": "stopped", "error": "", "spots": 19, "spot": 3, "added": 2, "skipped": 0, "kept": 0, "left_out": null, "unchecked": null, "wifi": 2, "home_failed": null}, "wifi": [["Hall", 7.52, 3.52, -48], ["Hall", 6.02, 3.52, -46]]},
   "requests": [
     ["GET", "/api/v2/robot/state/attributes", null, true],
     ["GET", "/api/v2/robot/state/map", null, true],
@@ -367,7 +367,7 @@
     ["GET", "/api/v2/robot/state/map", null, true],
     ["PUT", "/api/v2/robot/capabilities/BasicControlCapability", {"action": "home"}, true]]},
  "taken_over": {
-  "ended": {"run": {"state": "taken_over", "error": "", "spots": 19, "spot": 2, "added": 0, "skipped": 0, "kept": 0, "left_out": null, "unchecked": null, "wifi": 0, "home_failed": null}, "wifi": []},
+  "ended": {"run": {"state": "taken_over", "error": "", "spots": 19, "spot": 2, "added": 1, "skipped": 0, "kept": 0, "left_out": null, "unchecked": null, "wifi": 0, "home_failed": null}, "wifi": []},
   "requests": [
     ["GET", "/api/v2/robot/state/attributes", null, true],
     ["GET", "/api/v2/robot/state/map", null, true],
@@ -386,7 +386,7 @@
     ["GET", "/api/v2/robot/state/attributes", null, true],
     ["GET", "/api/v2/robot/state/map", null, true]]},
  "low_battery": {
-  "ended": {"run": {"state": "low_battery", "error": "", "spots": 19, "spot": 2, "added": 0, "skipped": 0, "kept": 0, "left_out": null, "unchecked": null, "wifi": 0, "home_failed": null}, "wifi": []},
+  "ended": {"run": {"state": "low_battery", "error": "", "spots": 19, "spot": 2, "added": 1, "skipped": 0, "kept": 0, "left_out": null, "unchecked": null, "wifi": 0, "home_failed": null}, "wifi": []},
   "requests": [
     ["GET", "/api/v2/robot/state/attributes", null, true],
     ["GET", "/api/v2/robot/state/map", null, true],
@@ -405,7 +405,7 @@
     ["GET", "/api/v2/robot/state/attributes", null, true],
     ["GET", "/api/v2/robot/state/map", null, true]]},
  "robot_error": {
-  "ended": {"run": {"state": "failed", "error": "robot_error", "spots": 19, "spot": 2, "added": 0, "skipped": 0, "kept": 0, "left_out": null, "unchecked": null, "wifi": 0, "home_failed": null}, "wifi": []},
+  "ended": {"run": {"state": "failed", "error": "robot_error", "spots": 19, "spot": 2, "added": 1, "skipped": 0, "kept": 0, "left_out": null, "unchecked": null, "wifi": 0, "home_failed": null}, "wifi": []},
   "requests": [
     ["GET", "/api/v2/robot/state/attributes", null, true],
     ["GET", "/api/v2/robot/state/map", null, true],
@@ -425,7 +425,7 @@
     ["GET", "/api/v2/robot/state/map", null, true],
     ["PUT", "/api/v2/robot/capabilities/BasicControlCapability", {"action": "home"}, true]]},
  "reads_lost": {
-  "ended": {"run": {"state": "finished", "error": "", "spots": 1, "spot": 1, "added": 0, "skipped": 0, "kept": 0, "left_out": null, "unchecked": null, "wifi": 0, "home_failed": null}, "wifi": []},
+  "ended": {"run": {"state": "finished", "error": "", "spots": 1, "spot": 1, "added": 1, "skipped": 0, "kept": 0, "left_out": null, "unchecked": null, "wifi": 0, "home_failed": null}, "wifi": []},
   "requests": [
     ["GET", "/api/v2/robot/state/attributes", null, true],
     ["GET", "/api/v2/robot/state/map", null, true],

@@ -11,8 +11,10 @@ Three things, kept in robot.home_clean so a restart knows them: THIS CLEAN, THIS
 
 This clean. One PadSpan started (note_sent, from the one place every PadSpan start passes), always; one started anywhere
 else only with robot.home_on_error_all, off until the owner turns it on (ws_vacuum.ws_vacuum_robot_home_set). It is over
-once the robot is docked or idle with its job done (where the driver can't say: REST_S so, but not while it recharges
-under RESUME_BATTERY), never shown within START_S, or LIMIT_S old. A room location run sends its robot home itself.
+once the robot is docked or idle with its job done (where the driver can't say: REST_S so, counted on its dock from
+when it is charged to RESUME_BATTERY), never shown within START_S, or LIMIT_S old. Where the driver can't say, a robot
+that leaves its dock again under RESUME_BATTERY is on someone else's clean (its own goes on only once charged; review
+of 0.38.355): the one PadSpan started is over. A room location run sends its robot home itself.
 
 This stop. The first error while it is out on that clean, until it cleans, docks or is on its way. It lasts
 ERROR_WAIT_S (most errors of a second go by themselves; one that turns into a robot standing paused has not gone), then
@@ -213,6 +215,9 @@ class HomeWatch:
         fresh, self.known = not self.known, True          # the first look since a restart
         if s == "manual_control":
             self.hands = now                              # driven by its maker's app remote
+        if c is not None and self._left_to_charge(s, j):
+            self._over()                                  # out again before it could have charged: not this clean
+            c = None
         if c is None:
             self._settle(s, docked)
             if not (self.all_on and s == "cleaning" and j.get("kind") != "mapping"):
@@ -254,11 +259,20 @@ class HomeWatch:
             c["stop"] = None
             self._save()
         self._settle(j.get("status"), docked)
-        self.prev, self.rest = "docked" if docked else "idle", self.rest or now
         active, bat = j.get("active"), j.get("battery")
         charging = docked and isinstance(bat, (int, float)) and bat < RESUME_BATTERY
+        # Its rest counts from when it could go on: charged (one that goes on under RESUME_BATTERY is someone's clean,
+        # _left_to_charge), so a robot that goes on with its clean once charged is still within REST_S of it.
+        self.prev, self.rest = "docked" if docked else "idle", now if charging else self.rest or now
         if c["seen"] and (active is False or (active is None and now - self.rest >= REST_S and not charging)):
             self._over()
+
+    def _left_to_charge(self, s: str | None, j: dict) -> bool:
+        """Cleaning again straight from a rest on its dock under RESUME_BATTERY, on a robot that doesn't say whether its
+        job goes on: a clean of someone's (its maker's app), not this one going on after its recharge."""
+        bat = j.get("battery")
+        return (s == "cleaning" and self.prev == "docked" and j.get("active") is None
+                and isinstance(bat, (int, float)) and bat < RESUME_BATTERY)
 
     def _stopped(self, c: dict, j: dict, fresh: bool, now: float) -> None:
         if not c["seen"] or self.prev in ("docked", "idle"):

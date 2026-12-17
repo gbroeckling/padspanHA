@@ -21,7 +21,10 @@
 //   room location (the rest)  what a run needs and what is missing (the
 //               robot's address, its map from Valetudo, the tag stuck on it
 //               and whether that tag is heard now), Start a run (every room
-//               or one), its progress and Stop, the last run and Undo this run
+//               or one), its progress and Stop, the last run and Undo this run;
+//               before a run, a robovac that goes to each spot in its camera
+//               patrol says that patrol may speak, with Turn it off while its
+//               spoken message is on (2026-12-15)
 //
 // Everything on it reaches the robot or calibration, so it is an
 // administrator's, as every vacuum command is (ws_vacuum.py require_admin);
@@ -135,7 +138,7 @@ const REFUSED = {
   robot_error: () => t("The robovac reported an error."),
   not_found: () => t("That run is no longer in the list."),
   undone: () => t("That run was undone already."),
-  nothing_held: () => t("Nothing from that run waits for an answer."),
+  nothing_held: () => t("Nothing from that run waits to be added."),
   low_battery: () => t("The robovac's battery is low: let it charge first."),
   bad_login: () => t("That address or login cannot be used: put the user and password in their own boxes, without a colon in the user name."),
   no_use: () => t("Choose how the robovac's points are used first."),
@@ -749,6 +752,21 @@ export function openRobovacCard(api, info){
       };
       row.append(sel, button(t("Start a run"), doing(start,
         (r) => (r ? tn(r.run ? r.run.spots : 0, "Run started: {n} spot", "Run started: {n} spots") : null)), true, !ready));
+      // A robovac that goes to each spot in its camera patrol (driver.notes "patrol", robot_dreame.DreameDriver.patrols;
+      // the owner, 2026-12-15: his P10 spoke at volume 0): said before a run, and while its spoken message (its own switch)
+      // is on, one button turns it off. Nothing is changed without that press.
+      if (drv && (drv.notes || []).some(n => n && n.code === "patrol")) {
+        sheet.appendChild(mk("div", C.warn, t("This robovac reaches each spot of a run in its camera patrol, and that patrol may speak out loud, even with its volume at 0.")));
+        const sw = O && O.voicePromptOf ? O.voicePromptOf(O.liveHass(api), drv.entity_id) : null;
+        if (sw && sw.st && sw.st.state === "on") {
+          const vrow = mk("div", C.row);
+          vrow.setAttribute("data-robovac", "patrol-voice");
+          vrow.append(mk("span", "font-size:12px;flex:1 1 160px", t("Its setting {name} is on: that is what speaks.", { name: sw.name })),
+            button(t("Turn it off"), doing(() => O.liveHass(api).callService("switch", "turn_off", { entity_id: sw.eid }),
+              t("Turned off: {name}", { name: sw.name }))));
+          sheet.appendChild(vrow);
+        }
+      }
       sheet.appendChild(row);
     }
 
@@ -769,21 +787,11 @@ export function openRobovacCard(api, info){
       sheet.appendChild(mk("div", `${C.muted};margin-top:8px`, t("Last run, {when} UTC: {added} points added, {skipped} spots skipped, {how}.",
         { when, added: last.added, skipped: last.skipped, how: ended() })));
       if (last.small && last.small.length) sheet.appendChild(mk("div", C.muted, t("Too small for a spot: {rooms}", { rooms: last.small.join(", ") })));
-      // The tag fell off (2026-11-27): said plainly, with what was left out and what to do. Spots left out on
-      // any other end: their readings stayed put from one to the next, or they were never confirmed (Stop, a
-      // takeover, or what the drives back could not settle); and apart, the ones too few receivers heard to check.
-      const unchecked = Math.min(last.unchecked || 0, last.left_out || 0), unsure = (last.left_out || 0) - unchecked;
+      // The tag fell off (2026-11-27): said plainly, with what was left out and what to do. Nothing else leaves a spot
+      // out since the tag counts as on (2026-12-15), and nothing "not confirmed" is said.
       if (last.state === "beacon_off") sheet.appendChild(mk("div", C.warn, tn(last.left_out || 0,
         "The tag seems to have come off the robovac: its readings stopped changing while the robovac moved. The run ended there. The spot it could not trust was left out and never reached calibration; the points it added before stay, and Undo this run takes them out too. Put the tag back on top of the robovac before the next run.",
         "The tag seems to have come off the robovac: its readings stopped changing while the robovac moved. The run ended there. The {n} spots it could not trust were left out and never reached calibration; the points it added before stay, and Undo this run takes them out too. Put the tag back on top of the robovac before the next run.")));
-      else {
-        if (unsure > 0) sheet.appendChild(mk("div", C.muted, tn(unsure,
-          "{n} spot was left out: it could not be confirmed that the tag rode on the robovac there, so it never reached calibration.",
-          "{n} spots were left out: it could not be confirmed that the tag rode on the robovac there, so none of them reached calibration.")));
-        if (unchecked > 0) sheet.appendChild(mk("div", C.muted, tn(unchecked,
-          "{n} spot could not be checked, so it was left out: too few receivers hear the tag here often enough to check it.",
-          "{n} spots could not be checked, so they were left out: too few receivers hear the tag here often enough to check it.")));
-      }
       if (last.error) sheet.appendChild(mk("div", C.warn, say(last.error)));
       if (last.home_failed) sheet.appendChild(mk("div", C.warn, t("It could not be sent back to its dock: send it there yourself.")));
       if (last.undone) sheet.appendChild(mk("div", C.muted, t("Undone: its points were taken out of calibration.")));
@@ -791,21 +799,18 @@ export function openRobovacCard(api, info){
       if (last.averaged && !last.undone) sheet.appendChild(mk("div", C.muted, tn(last.averaged,
         "{n} spot averaged with another run's visit to the same spot.", "{n} spots averaged with other runs' visits to the same spots.")));
     }
-    // Ask at the end (the owner, 2026-11-27): stops the watch could neither prove nor rule out wait, held in the run's
-    // record and out of calibration, until an administrator answers here (vacuum_run.RunEngine.async_confirm).
+    // Stops an earlier version held for "Is the tag still on the robovac?" (2026-11-27 to 2026-12-15). The tag counts as
+    // on now and nothing is asked: they are offered to add (vacuum_run.RunEngine.async_confirm), as a clean's earlier
+    // readings are (robovac_beacon.js), and left out 7 days after their run if not.
     for (const r of (s.runs || []).filter(x => x.state !== "running" && x.held > 0)) {
       const when = String(r.started || "").slice(0, 16).replace("T", " ");
-      sheet.appendChild(mk("div", "font-size:13px;font-weight:700;margin-top:10px", t("Is the tag still on the robovac?")));
-      sheet.appendChild(mk("div", "font-size:12px", tn(r.held, "{n} spot from the run of {when} UTC waits for your answer.",
-        "{n} spots from the run of {when} UTC wait for your answer.", { when })));
-      sheet.appendChild(mk("div", C.muted, t("PadSpan checks the readings itself; anything it can't prove waits for you to confirm the tag was still on the robovac. Yes adds them to calibration, No leaves them out; unanswered, they are left out after 7 days.")));
+      sheet.appendChild(mk("div", "font-size:12px;margin-top:10px", tn(r.held, "{n} spot from the run of {when} UTC was held back by an earlier version of PadSpan.",
+        "{n} spots from the run of {when} UTC were held back by an earlier version of PadSpan.", { when })));
+      sheet.appendChild(mk("div", C.muted, t("PadSpan counts the tag as on the robovac now. Nothing is added until you press; left alone, they are left out 7 days after the run.")));
       const row = mk("div", C.row);
       row.setAttribute("data-robovac", "held-" + r.id);
-      row.append(
-        button(t("Yes"), doing(() => call("vacuum_run_confirm", { run_id: r.id, on: true }),
-          (res) => (res ? tn(res.added, "Added {n} point", "Added {n} points") : null)), true),
-        button(t("No"), doing(() => call("vacuum_run_confirm", { run_id: r.id, on: false }),
-          (res) => (res ? tn(res.held, "Left out {n} spot", "Left out {n} spots") : null))));
+      row.append(button(t("Add them"), doing(() => call("vacuum_run_confirm", { run_id: r.id, on: true }),
+        (res) => (res ? tn(res.added, "Added {n} point", "Added {n} points") : null)), true));
       sheet.appendChild(row);
     }
     // The measured effect of a run, on the owner's own test spots (heldout.py): told, never a gate.

@@ -537,3 +537,62 @@ async def test_the_points_of_a_real_clean_are_in_before_it_ends(house, monkeypat
     await rig.eng._finish_outing(rig.eng._close_outing("docked"), "docked")
     await rig.drain()
     assert during >= 15 and len(cal.points) - during <= 1
+
+
+# ── the review of 0.38.355's leftovers (2026-12-15) ─────────────────────────
+
+def test_two_readings_within_5_mm_are_one_point_where_calibration_has_one():
+    """A clean's entry is made up from the points calibration labels as its own (rb._entry), each its reading's by its
+    place, within 5 mm. Two readings that close (a pause and a still on one spot) both took the one point, and the card
+    counted two points where calibration had one."""
+    mine = [{"id": "bp_1", "kind": "pause", "truth": {"x_m": 2.0, "y_m": 1.0}},
+            {"id": "bs_2", "kind": "still", "truth": {"x_m": 2.003, "y_m": 1.0}}]
+    one = [{"id": "cp_1", "x_m": 2.0, "y_m": 1.0}]
+    got = rb._entry({}, mine, one)
+    assert got["n"] == 1 and got["pts"] == ["bp_1"]                          # the nearer reading's
+    # The entry knew the pause's point already: the still beside it brings no second one.
+    known = {"recs": ["bp_1"], "pts": ["bp_1"], "n": 1}
+    assert rb._entry(known, mine, one) == known
+    # Two points there: two readings, two points.
+    two = one + [{"id": "cp_2", "x_m": 2.003, "y_m": 1.0}]
+    assert rb._entry({}, mine, two)["n"] == 2 and rb._entry(known, mine, two)["n"] == 2
+    assert rb._entry({}, mine, []) == {}                                    # no point: nothing made up
+
+
+async def test_a_bad_reading_beside_a_good_one_takes_out_only_its_own_point(house):  # noqa: F811
+    """The same 5 mm on the way out (rb._take_back): a reading not good after all, within 5 mm of a good one, took the
+    good one's point out with its own."""
+    rig, cal, _b, _told = house
+    cal.points.extend([{"id": "cp_good", "x_m": 2.0, "y_m": 1.0, "label": "[robot] bo_1 Kitchen (tag 0.1 m above the floor)"},
+                       {"id": "cp_bad", "x_m": 2.003, "y_m": 1.0, "label": "[robot] bo_1 Kitchen (tag 0.1 m above the floor)"}])
+    for rid, x in (("bp_good", 2.0), ("bs_bad", 2.003)):
+        await rig.store.async_append({"v": 1, "kind": "pause" if rid == "bp_good" else "still", "id": rid, "outing": "bo_1",
+                                      "ts": rig.t, "truth": {"x_m": x, "y_m": 1.0, "floor_id": FLOOR}})
+    rig.store.data.setdefault("added", {})["bo_1"] = {"recs": ["bp_good", "bs_bad"], "pts": ["bp_good", "bs_bad"], "n": 2,
+                                                       "at": "2026-12-15T10:00:00+00:00", **rig.eng._mark()}
+    await rig.eng._take_back("bo_1", {"bp_good": "proven", "bs_bad": "left_out"})
+    assert [p["id"] for p in cal.points] == ["cp_good"]
+    assert rig.store.data["added"]["bo_1"]["n"] == 1 and rig.store.data["added"]["bo_1"]["pts"] == ["bp_good"]
+
+
+async def test_its_back_on_counts_in_a_clean_begun_under_a_true_alarm(house, monkeypatch):  # noqa: F811
+    """Review of 0.38.355: a clean begun while a true alarm stood, its tag really lying: its own readings chained, which
+    made the alarm the readings' (came_off_how "watch"), and "It's back on" was then ignored for the rest of the clean: no
+    pauses, no points. The tag is back from the press on, with a new watch, so nothing read while it lay is held against
+    what comes after."""
+    rig, cal, _b, _told = house
+    monkeypatch.setattr(vu, "LIVE_WINDOW_S", 1e9)
+    rig.cfg["tag_off"] = {"since": "2026-12-11T10:00:00+00:00", "how": "live", "outing": "bo_old", "room": "", "told": "bo_old"}
+    await start(rig)
+    rig.lying = LIE
+    for _ in range(3):
+        await go(rig, 4)
+        await still(rig)
+    assert rig.eng.o["came_off"] is True
+    lay = rig.eng.o["watch"]
+    rig.lying = None
+    await rig.eng.async_act("beacon_tag_back")
+    assert rig.eng.o["came_off"] is False and rig.eng.o["watch"] is not lay and "tag_off" not in rig.cfg
+    await first_pause(rig)
+    out = await home(rig)
+    assert len(cal.points) >= 1 and lying(cal) == [] and out["came_off"] is False and "left_out" in out["tag"].values()
