@@ -112,13 +112,23 @@ def test_a_device_begins_on_the_map_when_it_is_sure_twice_and_stays_through_a_fe
     """Reviewed 2026-12-16: one unsure poll handed the place to another method, 2.9 m away, and the next one took it back."""
     def w(sure, floor=0):
         return {"know": 3.0, "floor_p": 0.9, "alone": 0.9 if sure else 0.5, "room_p": 0.9, "floor": floor}
-    v = sl.Voice()
-    assert [v.hears(w(s)) for s in (1, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1)] == \
+
+    def run(steps, every=10.0):
+        v = sl.Voice()
+        return [v.hears(x, every * k, None if x is None else {"n": k}) for k, x in enumerate(steps)]
+
+    def shown(steps, every=10.0):
+        return [x is not None for x in run(steps, every)]
+    assert shown([w(s) for s in (1, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1)]) == \
         [False, False, False, True, True, True, True, True, True, True, True, False, False, True]
-    assert not v.hears(w(0, 1)), "unsure, and on another floor: not held there"
-    v = sl.Voice()
-    assert [v.hears(x) for x in (w(1), None, w(1), None, None, None, None)] == [False, False, True, True, True, True, False], \
-        "a poll with too little to step with says nothing for it or against it"
+    assert shown([w(1), w(1), w(0, 1), w(1)]) == [False, True, False, False], "unsure, and on another floor: not held there"
+    up = run([w(1), w(1), w(1, 1), w(1, 1), w(1, 1)])
+    assert [x and x["n"] for x in up] == [None, 1, 1, 3, 4], "another floor takes two sure polls as well"
+    assert [x and x["n"] for x in run([w(1), w(1), w(1, 1), w(1), w(1)])] == [None, 1, 1, 3, 4], "one look at it was no move"
+    slow = [w(1) if k % 6 == 0 else None for k in range(40)]
+    assert shown(slow, 5.0) == [False] * 6 + [True] * 34, "a beacon heard every 30 s"
+    gone = run([w(1), w(1)] + [None] * 9)
+    assert [x and x["n"] for x in gone] == [None, 1, 1, 1, 1, 1, 1, 1, None, None, None], "a minute after the last sure one it is over"
 
 
 async def test_one_good_minute_in_each_room_is_enough_to_speak_in_a_house_without_a_robot(home, monkeypatch):
@@ -182,9 +192,10 @@ async def test_no_new_map_while_a_robot_cleans_and_the_clean_is_no_judge_of_itse
     RSIG.save_sync(home.store.dir, _clean_file(home.heard, home.rng, "bo_3"))
     assert await look() == {"bo_1"} and home.loc.map is was
     bk.o["t_start"] -= sl.CLEAN_MAX_S + 1
-    assert "bo_3" in await look() and home.loc.map is not was, "stuck under a bed since yesterday is not cleaning"
+    assert await look() == {"bo_1", "bo_3"} and home.loc.map is not was, "stuck under a bed since yesterday is not cleaning"
     was = home.loc.map
-    RSIG.save_sync(home.store.dir, _clean_file(home.heard, home.rng, "bo_3"))
+    RSIG.save_sync(home.store.dir, _clean_file(home.heard, random.Random(1), "bo_2"))
+    assert await look() == {"bo_1", "bo_3"} and home.loc.map is was, "its own file, saved every 5 minutes, makes no new map"
     home.cal._rf_changes, home.cal.data["points"] = 1, [{"id": "n", "label": "Phone", "x_m": 1.0, "y_m": 1.0, "floor_id": "main"}]
     bk.o = None
     assert await look() == {"bo_1", "bo_2", "bo_3"} and home.loc.map is not was
@@ -206,10 +217,21 @@ async def test_a_new_map_waits_for_the_next_poll_and_the_paths_go_on_over_it(hom
     assert home.loc.map is None and not home.loc.now, "nothing left to make one from: the old one is over"
 
 
-def _inputs(home):
+def _inputs(home, points=(), adjusted=frozenset()):
     d = home.hass.data[DOMAIN][DATA_MODEL]
     return (d.room_geometry_m(), d.scanner_positions_m(), d.floor_base_elevations_m(), d.floor_stack_index(), {}, home.store.dir,
-            RSIG.list_sync(home.store.dir), [], [], frozenset(), 2e9)
+            RSIG.list_sync(home.store.dir), [], points, frozenset(), adjusted, 2e9)
+
+
+def test_a_pinned_beacons_points_give_nothing_for_a_receiver_with_an_adjustment(home, monkeypatch):
+    """The program took them with it; the robot's cleans, the packets and the owner's points are as heard."""
+    seen = []
+    monkeypatch.setattr(sl, "SignalMap", lambda _c, _r, ev, *_a: seen.append({e[6]: sorted(e[4]) for e in ev}) or SimpleNamespace(mu={}))
+    rd = [{"source": r, "mean_rssi": -60.0, "rssi_samples": [-60, -61]} for r in ("a", "b", "c")]
+    pts = [{"id": "1", "label": "[auto] TV", "device_id": "tv", "x_m": 2.0, "y_m": 2.0, "floor_id": "main", "scanner_readings": rd},
+           {"id": "2", "label": "Phone", "x_m": 3.0, "y_m": 2.0, "floor_id": "main", "scanner_readings": rd}]
+    home.loc._build(*_inputs(home, pts, frozenset({"a"})))
+    assert seen[0]["pinned:tv"] == ["b", "c"] and seen[0]["own:2"] == ["a", "b", "c"]
 
 
 async def test_a_step_under_way_when_it_is_stopped_leaves_nothing_behind(home, monkeypatch):

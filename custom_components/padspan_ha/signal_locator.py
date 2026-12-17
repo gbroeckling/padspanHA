@@ -15,7 +15,7 @@
 - **The path** (signal_map.Path), one a device, a step a poll, worked out in the executor before the poll's own loop.
 
 It speaks only where the map knows (speaks): enough evidence in the very room it names, the floor and the room clear, the
-floor by this poll's reading alone too. It begins after two such polls and goes on through three that are less sure (Voice).
+floor by this poll's reading alone too. It begins after two such polls and goes on through three less sure (Voice).
 Everywhere else PadSpan's other methods answer exactly as they did."""
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ KNOW_WELL = 2.0              # two right there
 FLOOR_MIN = 0.8
 ROOM_MIN, ROOM_LITTLE = 0.5, 0.8      # how sure of the room: where much was measured, and where little was
 HEIGHT_M = 0.6               # between a robot's beacon and a pocket
-BEGIN, HOLD = 2, 3           # polls: Voice
+BEGIN, HOLD, HOLD_S = 2, 3, 60.0      # polls, polls, seconds: Voice
 CLEAN_MAX_S = 6 * 3600.0     # a robot left in an error or on pause is not cleaning for ever
 
 
@@ -70,25 +70,39 @@ def speaks(w: dict | None) -> bool:
 class Voice:
     """One device: whether its place is the map's to say. Poll by poll `speaks` goes back and forth where it is nearly
     sure, and every change showed the place of another method, 2.9 m away. So the map begins after BEGIN sure polls in a
-    row and goes on through HOLD unsure ones, as long as it stays on the floor it was sure of. Measured 2026-12-16 on one
-    house's recorded cleans: 97 changes in 2,855 polls, none so; in made-up houses the wrong floor half as often."""
+    row on one floor and goes on through HOLD unsure ones there, and through polls with nothing to step with (a beacon
+    that sends every 30 s), until HOLD_S after the last sure one. Measured 2026-12-16 on one house's recorded cleans: 97
+    changes in 2,855 polls, none so; in made-up houses the wrong floor half as often."""
 
     def __init__(self) -> None:
-        self.row = self.left = 0
-        self.floor: int | None = None
-        self.said: dict | None = None                    # the last answer shown
+        self.row = self.left = 0                         # sure polls in a row; unsure ones it may still go through
+        self.sure_at = -math.inf
+        self.sure_floor: int | None = None               # of the last sure poll
+        self.floor: int | None = None                    # the one it speaks for
+        self.said: dict | None = None                    # the last answer
 
-    def hears(self, w: dict | None) -> bool:
-        """After this poll's step (None: nothing to step with)."""
+    def hears(self, w: dict | None, t: float, answer: dict | None = None) -> dict | None:
+        """What to show after this poll's step at time t (w None: there was nothing to step with), or None."""
+        on = self.said is not None and self.left > 0 and t - self.sure_at <= HOLD_S
+        if w is None:
+            return self.said if on else None
         if speaks(w):
-            self.row += 1
-            if self.left or self.row >= BEGIN:
-                self.left, self.floor = HOLD + 1, w["floor"]
-        else:
-            if w is not None:
-                self.row = 0
-            self.left = max(0, self.left - 1) if w is None or w["floor"] == self.floor else 0
-        return self.left > 0
+            self.row = self.row + 1 if w["floor"] == self.sure_floor else 1
+            self.sure_at, self.sure_floor = t, w["floor"]
+            if self.row >= BEGIN or (on and w["floor"] == self.floor):
+                self.left, self.floor, self.said = HOLD + 1, w["floor"], answer
+                return answer
+            if on:                                       # sure of another floor, once: one look more before it goes there
+                return self.said
+            self.left = 0
+            return None
+        self.row = 0
+        self.left = self.left - 1 if on and w["floor"] == self.floor else 0
+        if self.left <= 0:
+            self.said = None
+            return None
+        self.said = answer
+        return answer
 
 
 class Ears(StopSampler):
@@ -175,10 +189,11 @@ class SignalLocator:
             if model is None:
                 return
             geo, pos = dict(model.room_geometry_m() or {}), dict(model.scanner_positions_m() or {})
-            docks, cleaning = {}, set()
+            docks, open_, cleaning = {}, set(), False
             for vs in robot_fleet.loaded(self.hass):
-                if (o := beacon_for(vs).o) is not None and time.time() - float(o.get("t_start") or 0.0) < CLEAN_MAX_S:
-                    cleaning.add(str(o.get("id") or ""))
+                if (o := beacon_for(vs).o) is not None:
+                    open_.add(str(o.get("id") or ""))
+                    cleaning = cleaning or time.time() - float(o.get("t_start") or 0.0) < CLEAN_MAX_S
                 lk = vs.data.get("link") if isinstance(vs.data.get("link"), dict) else {}
                 d = lk.get("dock")
                 if isinstance(d, dict) and isinstance(d.get("x_m"), (int, float)) and isinstance(d.get("y_m"), (int, float)):
@@ -186,22 +201,24 @@ class SignalLocator:
             if cleaning and self.map is not None:
                 return
             store = await BS.store_for(self.hass)
-            files = [f for f in await self.hass.async_add_executor_job(RSIG.list_sync, store.dir) if f["outing"] not in cleaning]
+            files = [f for f in await self.hass.async_add_executor_job(RSIG.list_sync, store.dir) if f["outing"] not in open_]
             points = list(cal.data.get("points") or []) if cal is not None else []
+            st = dom.get(DATA_SETTINGS)
+            adjusted = frozenset(str(s) for s, v in ((getattr(st, "data", None) or {}).get("scanner_offsets") or {}).items() if v)
             seen = (getattr(cal, "_rf_changes", 0), len(points))
             if self._points is None or self._points[0] != seen:      # a pinned beacon's newest copy of its spot is no news
                 self._points = (seen, await self.hass.async_add_executor_job(points_hash, points))
             key = (tuple((f["outing"], f["at"]) for f in files), int(store.data.get("rev") or 0), self._points[1],
                    repr(sorted(geo.items(), key=lambda g: str(g[0]))), repr(sorted(pos.items())),
                    repr(sorted(docks.items())), repr((model.floor_base_elevations_m(), model.floor_stack_index())),
-                   tuple(sorted(cal.excluded_sources())) if cal is not None else ())
+                   tuple(sorted(adjusted)), tuple(sorted(cal.excluded_sources())) if cal is not None else ())
             if key == self._key:
                 return
             self._remade = time.monotonic()
             records = await store.async_records(("pause", "still", "dock", "outing"))
             built = await self.hass.async_add_executor_job(
                 self._build, geo, pos, model.floor_base_elevations_m(), model.floor_stack_index(), docks, store.dir, files,
-                records, points, frozenset(key[-1]), time.time())
+                records, points, frozenset(key[-1]), adjusted, time.time())
             if self._over or not self.on():
                 return
             self._key = key
@@ -212,8 +229,9 @@ class SignalLocator:
             self._building = False
 
     def _build(self, geo: dict, pos: dict, bases: dict, stack: dict, docks: dict, base: FilePath, files: list, records: list,
-               points: list, excluded: frozenset, now: float) -> tuple[SignalMap, list[str]] | None:
-        """Executor: the evidence read and the map made. None with no room or no evidence."""
+               points: list, excluded: frozenset, adjusted: frozenset, now: float) -> tuple[SignalMap, list[str]] | None:
+        """Executor: the evidence read and the map made. None with no room or no evidence. adjusted: the receivers with
+        an adjustment, which a pinned beacon's points have in them: left out of those, all else is as heard."""
         floors = sorted({str(g.get("floor_id") or "") for g in geo.values() if isinstance(g, dict)} - {""}
                         | {str(p.get("floor_id") or "") for p in pos.values()} - {""}, key=lambda f: (stack.get(f, 0), f))
         ix = {f: i for i, f in enumerate(floors)}
@@ -235,8 +253,9 @@ class SignalLocator:
         outs = {str(r.get("id")): r for r in records if r.get("kind") == "outing"}
         whole = {f["outing"] for f in files if self._files[f["outing"]][1]}
         ev += SE.from_stands(records, outs, ix, whole) + SE.from_points(points, ix, now, _when)
-        if excluded:
-            ev = [(*e[:4], {r: v for r, v in e[4].items() if r not in excluded}, *e[5:]) for e in ev]
+        if excluded or adjusted:
+            ev = [(*e[:4], {r: v for r, v in e[4].items() if r not in excluded and not (r in adjusted and e[6].startswith("pinned:"))},
+                   *e[5:]) for e in ev]
         if not ev:
             return None
         rx = {s: (float(p["x_m"]), float(p["y_m"]), ix[str(p["floor_id"])], float(p.get("z_m") or 2.0)) for s, p in pos.items()
@@ -298,12 +317,12 @@ class SignalLocator:
             for key in devices:
                 if key not in self._paths:
                     continue
-                voice, w = self._voices.setdefault(key, Voice()), stepped.get(key)
-                if w is not None:
-                    voice.said = {"x_m": round(w["x"], 3), "y_m": round(w["y"], 3), "floor_id": floors[w["floor"]],
-                                  "nearest_room": w["room"], "confidence": round(w["room_p"] * w["floor_p"], 3)}
-                if voice.hears(w) and voice.said:
-                    self.now[key] = voice.said
+                w = stepped.get(key)
+                answer = None if w is None else {
+                    "x_m": round(w["x"], 3), "y_m": round(w["y"], 3), "floor_id": floors[w["floor"]],
+                    "nearest_room": w["room"], "confidence": round(w["room_p"] * w["floor_p"], 3)}
+                if (says := self._voices.setdefault(key, Voice()).hears(w, t, answer)) is not None:
+                    self.now[key] = says
             self._paths = {k: v for k, v in self._paths.items() if t - v[1] <= KEEP_S}
             self._voices = {k: v for k, v in self._voices.items() if k in self._paths}
         except Exception:  # noqa: BLE001
