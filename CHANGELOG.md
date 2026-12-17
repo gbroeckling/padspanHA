@@ -4,6 +4,14 @@ All notable changes to PadSpan HA are documented here.
 
 ---
 
+## 0.38.357 — Devices followed on a map of the signal (2026-12-16)
+
+### New
+- **Follow devices on a map of the signal (Settings, Positioning Choices; off until you turn it on).** PadSpan learns what each receiver hears at each place of your home, from the cleans of a robovac that carries a beacon and from your calibration points, and follows each of your devices along its way on that map instead of guessing its place anew every few seconds. On an 81-minute clean in one home, a beacon on the robovac was typically 0.9 m from where it really was at that moment, where PadSpan had shown it 2.4 m off. It answers only where enough was measured, only for your own devices and never for one that is pinned; everywhere else PadSpan places things as it did. Without a robovac, one calibrated spot in each room is a start, and three or four are better.
+- **Every signal counts.** With this on, PadSpan uses everything each receiver heard from your devices in the last ten seconds, not only the newest packet (Home Assistant 2026.10 or newer).
+
+---
+
 ## 0.38.356 — How the receivers hear the robovac's tag is kept all through a clean (2026-12-16)
 
 ### New
