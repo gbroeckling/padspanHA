@@ -350,19 +350,50 @@ async def test_a_long_recharge_in_the_middle_is_still_the_clean(monkeypatch, tmp
 
 
 async def test_an_app_clean_while_it_recharges_is_not_the_clean_padspan_started(monkeypatch, tmp_path):
-    """Review of 0.38.355: a robovac that doesn't say whether its job goes on, back on its dock under RESUME_BATTERY,
-    is kept as PadSpan's clean (it may go on once charged). A clean started from its own app before it got there was
-    taken for that one, and its error answered with the switch for such cleans off. A robovac goes on with its own clean
-    only once charged: out again before that, it is someone else's clean."""
-    acts = {60: "docked", 300: "cleaning", 600: "error"}
+    """Review of 0.38.355: a robovac that doesn't say whether its job goes on, back on its dock to recharge, is kept as
+    PadSpan's clean (it may go on once charged). A clean started from its own app long before it was charged was taken
+    for that one, and its error answered with the switch for such cleans off. Out again from a real recharge (its battery
+    rising on the dock) while still at EARLY_BATTERY or less, it is someone else's clean."""
+    acts = {60: "docked", 1260: "cleaning", 1560: "error"}
+
+    def charging(h):
+        h.battery = 30
+        h.plan[600], h.plan[1200] = (lambda: setattr(h, "battery", 40)), (lambda: setattr(h, "battery", 50))
     h = House(monkeypatch, tmp_path, acts, [HOME], active=None)
-    h.battery = 30
-    assert await h.play(1500) is None and h.sent == [] and h.words == []
+    charging(h)
+    assert await h.play(2500) is None and h.sent == [] and h.words == []
     # With the switch for cleans started elsewhere on, it is answered as one of those.
     h = House(monkeypatch, tmp_path, acts, [HOME], active=None)
-    h.battery = 30
+    charging(h)
     h.vs.data["robot"]["home_on_error_all"] = True
-    assert await h.play(1500) == "home" and len(h.sent) == 1 and h.vs.data["robot"]["home_clean"]["by"] == "outside"
+    assert await h.play(2500) == "home" and len(h.sent) == 1 and h.vs.data["robot"]["home_clean"]["by"] == "outside"
+
+
+def _charged_to(battery):
+    def at(h):
+        h.battery = 30
+        h.plan[3650] = lambda: setattr(h, "battery", battery)
+    return at
+
+
+@pytest.mark.parametrize("acts, setup", [
+    ({6: "cleaning", 400: "error"}, lambda h: setattr(h, "battery", 30)),     # started on its dock: first read still docked
+    ({6: "cleaning", 400: "error"}, lambda h: setattr(h, "battery", 60)),
+    ({6: "cleaning", 400: "error"}, lambda h: setattr(h, "battery", 79)),
+    ({200: "docked", 260: "cleaning", 600: "error"}, lambda h: setattr(h, "battery", 60)),     # a mop wash on its dock
+    ({60: "returning", 100: "docked", 3700: "cleaning", 4000: "error"}, _charged_to(79)),     # its battery a read behind
+    ({60: "returning", 100: "docked", 3700: "cleaning", 4000: "error"}, _charged_to(75)),     # it goes on at 75 %
+], ids=["from-dock-30", "from-dock-60", "from-dock-79", "mop-wash-60", "recharged-79", "recharged-75"])
+async def test_padspans_own_clean_is_sent_home_however_it_left_its_dock(monkeypatch, tmp_path, acts, setup):
+    """Review of the fix above: PadSpan's own clean on a robovac that doesn't say whether its job goes on lost its home on
+    an error wherever it left its dock under 80 %: started from it (the first read still docked), back from a mop wash,
+    on again after a recharge at 75 % or with its battery read a step behind. Only a clean out of a real recharge, still
+    nearly empty, is another one's."""
+    h = House(monkeypatch, tmp_path, acts, [HOME], active=None)
+    if 6 in acts:
+        h.status = "docked"
+    setup(h)
+    assert await h.play(4300) == "home" and len(h.sent) == 1
 
 
 async def test_without_the_add_on_or_the_houses_switch_nothing_is_sent(monkeypatch, tmp_path):

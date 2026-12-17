@@ -485,8 +485,8 @@ Beacon zu sehen, der vor ihnen abgefallen ist; diese Messwerte werden nur vergli
 nach **Stopp** oder wenn jemand den Saugroboter übernimmt, fährt er vorher nicht zurück.
 
 Fahrten früherer Versionen können noch Stellen haben, die für die alte Frage **Ist der Tag noch auf
-dem Saugroboter?** zurückgehalten wurden. Die Karte listet sie mit **Hinzufügen**, das sie als Punkte
-dieser Fahrt in die Kalibrierung aufnimmt (Rückgängig nimmt sie mit dem Rest heraus); ohne das werden
+dem Saugroboter?** zurückgehalten wurden. Die Karte listet sie mit **Hinzufügen**, das die Kalibrierung
+sichert und sie als Punkte dieser Fahrt aufnimmt (Rückgängig nimmt sie mit dem Rest heraus); ohne das werden
 sie 7 Tage nach der Fahrt weggelassen und nie aufgenommen. Nur ein Administrator kann sie hinzufügen.
 
 Eine Stelle, an der schon eine andere Fahrt stand (innerhalb von 0,5 m, im selben Raum auf
@@ -1014,7 +1014,9 @@ Reinigung. PadSpan geht diese Reinigungen noch einmal durch und zeigt zu jeder, 
 zu geben hat. Hinzugefügt wird erst etwas, wenn du bei einer Reinigung **Punkte hinzufügen** drückst. Die
 Kalibrierung wird vorher gesichert, deine eigenen Punkte ändern sich nicht, und jede Reinigung bekommt
 ihr eigenes **Rückgängig**. Sagt die Zeile einer Reinigung auf der Karte, dass eine frühere Version Messungen
-zurückgehalten hat, steht in dieser Zeile **Hinzufügen**: ein Druck tut dasselbe für diese Reinigung. Messungen eines Empfängers, den du auf der Aufräumen-Karte beiseitegelegt oder
+zurückgehalten hat, steht in dieser Zeile **Hinzufügen**: ein Druck tut dasselbe für diese Reinigung. Hast du einer
+früheren Version gesagt, dass der Tag bei einer Reinigung abgefallen war, bleibt deine Antwort: ihre Zeile sagt das und
+bietet nichts zum Hinzufügen an. Messungen eines Empfängers, den du auf der Aufräumen-Karte beiseitegelegt oder
 mit Radio Reset geleert hast, bleiben weg.
 
 **Was es zur Kalibrierung hinzufügt:** Steht der Regler **Kalibrierung vom Saugroboter** auf Leicht, Mittel

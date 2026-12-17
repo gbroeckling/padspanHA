@@ -150,6 +150,8 @@ const POINT_WHY = {
   covered: (n) => tn(n, "{n} where a point already lies close", "{n} where a point already lies close"),
   survey: (n) => tn(n, "{n} at a test spot, kept for the scores", "{n} at test spots, kept for the scores"),
   fell_off: (n) => tn(n, "{n} from a clean marked tag fell off", "{n} from a clean marked tag fell off"),
+  // The owner's own answer, No, to "is the tag still on?" (asked until 2026-12-15): his, so never offered to add.
+  said_off: (n) => tn(n, "{n} from a clean you said had lost its tag", "{n} from a clean you said had lost its tag"),
   // Held back by an earlier version (until 2026-12-15) as not shown taken with the tag on: the tag counts as on now, and
   // the clean's row offers Add them.
   tag: (n) => tn(n, "{n} held back by an earlier version", "{n} held back by an earlier version"),
@@ -323,8 +325,9 @@ export function beaconPart(kit, s, st){
       row.appendChild(u);
     }
     // Readings an earlier version held back (why "tag"): one press adds what today's rules add of that clean
-    // (robot_beacon.async_earlier, its backup and its Undo), as a run's held stops are added on the run card.
-    if (!c.undone && (c.why || {}).tag > 0) {
+    // (robot_beacon.async_earlier, its backup and its Undo), as a run's held stops are added on the run card. Not once
+    // a press found nothing to add (nothing_more): no button that can never work.
+    if (!c.undone && (c.why || {}).tag > 0 && !c.nothing_more) {
       const add = button(t("Add them"), doing(() => look({ outing: c.outing }, { added: 0 }),
         (r) => (!r ? null : r.added ? tn(r.added, "{n} calibration point added", "{n} calibration points added")
           : t("Nothing more from that clean can be added now."))));

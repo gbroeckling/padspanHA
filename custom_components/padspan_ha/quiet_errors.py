@@ -459,6 +459,7 @@ robot_beacon:add_points
 robot_beacon:clean_owners
 robot_beacon:save_signal
 robot_beacon:save_so_far
+robot_beacon:settle_rows
 robot_beacon:take_back
 robot_beacon:tag_off_notice
 robot_beacon_store:prune

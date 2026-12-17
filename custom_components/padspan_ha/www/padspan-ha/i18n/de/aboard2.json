@@ -518,5 +518,6 @@
 "This robovac reaches each spot of a run in its camera patrol, and that patrol may speak out loud, even with its volume at 0.": "Dieser Saugroboter fährt jede Stelle einer Fahrt in seiner Kamera-Patrouille an, und diese Patrouille kann laut sprechen, auch wenn seine Lautstärke auf 0 steht.",
 "Its setting {name} is on: that is what speaks.": "Seine Einstellung {name} ist an: sie ist es, die spricht.",
 "Turn it off": "Ausschalten",
-"Turned off: {name}": "Ausgeschaltet: {name}"
+"Turned off: {name}": "Ausgeschaltet: {name}",
+"Calibration could not be backed up, so nothing was added.": "Die Kalibrierung konnte nicht gesichert werden, darum wurde nichts hinzugefügt."
 }

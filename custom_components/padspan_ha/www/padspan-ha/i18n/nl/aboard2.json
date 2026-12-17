@@ -6,5 +6,6 @@
 "This robovac reaches each spot of a run in its camera patrol, and that patrol may speak out loud, even with its volume at 0.": "Deze robotstofzuiger rijdt naar elke plek van een rit in zijn camerapatrouille, en die patrouille kan hardop praten, zelfs met het volume op 0.",
 "Its setting {name} is on: that is what speaks.": "Zijn instelling {name} staat aan: daardoor praat hij.",
 "Turn it off": "Uitzetten",
-"Turned off: {name}": "Uitgezet: {name}"
+"Turned off: {name}": "Uitgezet: {name}",
+"Calibration could not be backed up, so nothing was added.": "Er kon geen back-up van de kalibratie worden gemaakt, dus er is niets toegevoegd."
 }

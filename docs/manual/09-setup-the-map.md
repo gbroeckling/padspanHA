@@ -428,8 +428,8 @@ to look for a beacon lost before them; those readings are only compared, never a
 or when someone takes the robovac over it doesn't go back first.
 
 Runs made by earlier versions may still have spots held for the old question **Is the tag still on
-the robovac?**. The card lists them with **Add them**, which adds them to calibration as that run's
-points (Undo takes them out with the rest); left alone, they are left out 7 days after the run and
+the robovac?**. The card lists them with **Add them**, which backs calibration up and adds them as that
+run's points (Undo takes them out with the rest); left alone, they are left out 7 days after the run and
 never added. Only an administrator can add them.
 
 A spot another run stood on (within 0.5 m, in the same room on the same imported map) still goes in
@@ -888,7 +888,8 @@ Older versions left out readings they were not sure of, and sometimes a whole cl
 cleans again and lists each with how many calibration points it has to give. Nothing is added until you press
 **Add its points** on a clean. Calibration is backed up first, your own points don't change, and each clean gets
 its own **Undo**. A clean whose row on the card says readings were held back by an earlier version has **Add
-them** on that row: one press does the same for that clean. Readings of a receiver you set aside on the Cleanup card or cleared with Radio Reset stay
+them** on that row: one press does the same for that clean. A clean you told an earlier version had lost its tag
+keeps your answer: its row says so and offers nothing to add. Readings of a receiver you set aside on the Cleanup card or cleared with Radio Reset stay
 out.
 
 **What it adds to calibration:** with **Calibration from the robovac** set to Light, Medium or Heavy on

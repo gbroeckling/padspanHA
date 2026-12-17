@@ -2914,6 +2914,25 @@ def test_add_them_commits_the_stops_an_earlier_version_held(monkeypatch, fast):
     assert cal.points == [OWNER_POINT]
 
 
+def test_add_them_backs_calibration_up_first_and_adds_nothing_without_it(monkeypatch, fast):
+    """Review: the run card's Add them took no backup of its own (the run's own one, in a slot of three, may be gone by
+    then). One first, as a clean row's Add them takes; none made, nothing added and the stops wait still."""
+    h, vs, cal, run, _spots = _held_run(monkeypatch)
+    n, points = _held(run), copy.deepcopy(cal.points)
+    seen: list = []
+
+    async def backup(hass, note, keys, **kw):
+        seen.append((kw.get("slot"), len(cal.points)))
+        return None if len(seen) == 1 else "bk_2"
+    monkeypatch.setattr(ws_backup, "_auto_backup", backup)
+    refused = asyncio.run(_ws(wsv.ws_vacuum_run_confirm, h, run_id=run["id"], on=True))
+    assert refused.error[0] == "no_backup" and cal.points == points and _held(run) == n
+    done = asyncio.run(_ws(wsv.ws_vacuum_run_confirm, h, run_id=run["id"], on=True))
+    assert done.error is None and done.result["added"] == n
+    assert seen == [("robot_run_held", len(points)), ("robot_run_held", len(points))]       # before anything went in
+    assert asyncio.run(_ws(wsv.ws_vacuum_run_undo, h, run_id=run["id"])).error is None and cal.points == [OWNER_POINT]
+
+
 def test_no_commits_nothing_and_leaves_them_out_for_good(monkeypatch, fast):
     h, vs, cal, run, _spots = _held_run(monkeypatch)
     n, left, points = _held(run), run.get("left_out", 0), copy.deepcopy(cal.points)

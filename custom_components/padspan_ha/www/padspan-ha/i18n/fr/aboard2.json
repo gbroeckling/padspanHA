@@ -6,5 +6,6 @@
 "This robovac reaches each spot of a run in its camera patrol, and that patrol may speak out loud, even with its volume at 0.": "Ce robot aspirateur rejoint chaque point d’un parcours en patrouille caméra, et cette patrouille peut parler à voix haute, même avec son volume à 0.",
 "Its setting {name} is on: that is what speaks.": "Son réglage {name} est activé : c’est lui qui parle.",
 "Turn it off": "Le désactiver",
-"Turned off: {name}": "Désactivé : {name}"
+"Turned off: {name}": "Désactivé : {name}",
+"Calibration could not be backed up, so nothing was added.": "L’étalonnage n’a pas pu être sauvegardé, donc rien n’a été ajouté."
 }

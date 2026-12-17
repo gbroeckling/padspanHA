@@ -139,6 +139,7 @@ const REFUSED = {
   not_found: () => t("That run is no longer in the list."),
   undone: () => t("That run was undone already."),
   nothing_held: () => t("Nothing from that run waits to be added."),
+  no_backup: () => t("Calibration could not be backed up, so nothing was added."),
   low_battery: () => t("The robovac's battery is low: let it charge first."),
   bad_login: () => t("That address or login cannot be used: put the user and password in their own boxes, without a colon in the user name."),
   no_use: () => t("Choose how the robovac's points are used first."),

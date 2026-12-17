@@ -25,7 +25,7 @@ from custom_components.padspan_ha import ws_backup
 from custom_components.padspan_ha.const import DATA_CALIBRATION, DATA_FABRIC, DOMAIN
 from tests.conftest import MockStore
 from tests.robot_beacon_rig import DOCK, FLOOR, RX, rssi_at
-from tests.test_robot_calibration_slider import _until, house  # noqa: F401
+from tests.test_robot_calibration_slider import _an_old_clean, _points, _until, house  # noqa: F401
 
 LIE = (7.0, 0.8)
 
@@ -596,3 +596,66 @@ async def test_its_back_on_counts_in_a_clean_begun_under_a_true_alarm(house, mon
     await first_pause(rig)
     out = await home(rig)
     assert len(cal.points) >= 1 and lying(cal) == [] and out["came_off"] is False and "left_out" in out["tag"].values()
+
+
+# ── the review of these fixes (2026-12-17) ──────────────────────────────────
+
+def _row(rig, oid):
+    return next(c for c in _points(rig)["cleans"] if c["outing"] == oid)
+
+
+async def _tag_row(rig, store, old, n, answer=None):
+    """A clean's row as an earlier version wrote it: n readings held back as "not proven" (why "tag"); answer: the
+    owner's own answer to "is the tag still on?" then."""
+    if answer is not None:
+        await store.async_append({"v": 1, "kind": "answer", "id": "ba_1", "ts": old["ts"] + 60, "outing": old["id"], "on": answer})
+    mine = [r for r in await store.async_records(("pause", "still")) if r.get("outing") == old["id"]]
+    store.data.setdefault("added", {})[old["id"]] = {"recs": [], "pts": [], "n": 0, "level": None, "at": rb._iso(old["ts"]),
+                                                     "ended": old.get("ended"), "readings": len(mine), "why": {"tag": n},
+                                                     **rig.eng._mark()}
+
+
+async def test_a_clean_the_owner_said_lost_its_tag_says_so_and_offers_nothing(house):  # noqa: F811
+    """Review: an earlier version's row for a clean the owner answered No to read "held back by an earlier version" with
+    Add them, which could never add anything. It is his answer: said as his, and no button."""
+    rig, cal, _b, _told = house
+    old, store = await _an_old_clean(rig)
+    await _tag_row(rig, store, old, 3, answer=False)
+    _row(rig, old["id"])
+    await rig.drain()
+    row = _row(rig, old["id"])
+    assert row["why"] == {"said_off": 3} and cal.points == []
+    # Worked out today, the owner's own No says the same.
+    still = {"kind": "still", "id": "bs_9", "outing": "bo_1", "truth": {"x_m": 1.0, "y_m": 1.0}, "gates": {g: True for g in S.GATES}}
+    still["truth"].update(drift_m=0.0, spread_m=0.0)
+    o = {"id": "bo_1", "frame": "ok", "tag": {}}
+    assert rb.BeaconEngine._point_why(still, "heavy", o, {"bo_1": o}, {"bo_1": {"on": False, "ts": 1.0}}, []) == "said_off"
+
+
+async def test_add_them_that_finds_nothing_leaves_no_button(house):  # noqa: F811
+    """Review: a row's Add them for a clean today's rules can't add from (its map lined up anew since) answered "not
+    found" and stayed for ever. The row says so once pressed, and offers it no more."""
+    rig, cal, _b, _told = house
+    old, store = await _an_old_clean(rig)
+    await _tag_row(rig, store, old, 3)
+    rig.vs.data["link"]["to_m"] = [round(v + 0.001, 6) for v in rig.vs.data["link"]["to_m"]]
+    assert not _row(rig, old["id"]).get("nothing_more")
+    with pytest.raises(rb.vr.RunRefused) as refused:
+        await rig.eng.async_earlier(old["id"])
+    assert refused.value.code == "not_found" and _row(rig, old["id"])["nothing_more"] is True and cal.points == []
+
+
+async def test_an_old_row_that_counted_one_point_twice_counts_it_once(house):  # noqa: F811
+    """Review: a row 0.38.355 to 0.38.358 wrote with two readings 3 mm apart for one point (pts of both, n 2) still said
+    2. The card counts the points calibration labels as the clean's, never more than the row's; no point is changed."""
+    rig, cal, _b, _told = house
+    lab = "[robot] bo_x Kitchen (tag 0.1 m above the floor)"
+    cal.points.append({"id": "cp_1", "x_m": 2.0, "y_m": 1.0, "floor_id": FLOOR, "label": lab, "weight": 1.0})
+    before = copy.deepcopy(cal.points)
+    rig.store.data.setdefault("added", {})["bo_x"] = {"recs": ["bp_1", "bs_2"], "pts": ["bp_1", "bs_2"], "n": 2, "readings": 2,
+                                                       "why": {"added": 2}, "at": "2026-12-15T10:00:00+00:00", **rig.eng._mark()}
+    assert _row(rig, "bo_x")["n"] == 1 and cal.points == before
+    cal.points.append({**before[0], "id": "cp_2", "x_m": 2.003})
+    assert _row(rig, "bo_x")["n"] == 2
+    rig.store.data["added"]["bo_x"].update(undone=True)                   # taken out: what it had added, as it was
+    assert _row(rig, "bo_x")["n"] == 2

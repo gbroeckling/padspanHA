@@ -1,5 +1,6 @@
 {
 "{n} held back by an earlier version": {"one": "1 achtergehouden door een eerdere versie", "other": "{n} achtergehouden door een eerdere versie"},
 "Nothing more from that clean can be added now.": "Van die schoonmaakbeurt kan nu niets meer worden toegevoegd.",
-"Add them": "Toevoegen"
+"Add them": "Toevoegen",
+"{n} from a clean you said had lost its tag": {"one": "1 van een schoonmaakbeurt waarvan je zei dat de tag eraf was", "other": "{n} van een schoonmaakbeurt waarvan je zei dat de tag eraf was"}
 }

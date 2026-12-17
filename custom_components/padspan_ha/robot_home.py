@@ -13,8 +13,10 @@ This clean. One PadSpan started (note_sent, from the one place every PadSpan sta
 else only with robot.home_on_error_all, off until the owner turns it on (ws_vacuum.ws_vacuum_robot_home_set). It is over
 once the robot is docked or idle with its job done (where the driver can't say: REST_S so, counted on its dock from
 when it is charged to RESUME_BATTERY), never shown within START_S, or LIMIT_S old. Where the driver can't say, a robot
-that leaves its dock again under RESUME_BATTERY is on someone else's clean (its own goes on only once charged; review
-of 0.38.355): the one PadSpan started is over. A room location run sends its robot home itself.
+that has been out on the clean, went back to its dock to recharge (its battery rising there by CHARGE_RISE) and leaves
+it again at EARLY_BATTERY or less is on someone else's clean (its own goes on once charged; review of 0.38.355): the one
+PadSpan started is over. Anything less is the clean itself: started from its dock, a mop wash on it, a clean going on
+at 75 % or with its battery read a step behind. A room location run sends its robot home itself.
 
 This stop. The first error while it is out on that clean, until it cleans, docks or is on its way. It lasts
 ERROR_WAIT_S (most errors of a second go by themselves; one that turns into a robot standing paused has not gone), then
@@ -61,6 +63,8 @@ WENT_ON_S = 20.0             # cleaning again this long: the error was seen to
 START_S = 300.0
 REST_S = 120.0
 RESUME_BATTERY = 80
+EARLY_BATTERY = 60           # out of a recharge at this or less: not its own clean going on (one goes on at 75 % or more)
+CHARGE_RISE = 5              # its battery up this much on the dock: a recharge, not a mop wash or a stop on the way
 LIMIT_S = 12 * 3600.0
 RESTART_S = 3 * 3600.0       # started longer ago than this before a restart: it can't be told from another one by now
 OUT = ("cleaning", "moving", "returning", "paused", "manual_control")
@@ -84,6 +88,7 @@ class HomeWatch:
         self.prev: str | None = None           # what it was doing before ("docked", "idle", "paused", "out")
         self.at_send: tuple[float, float] | None = None
         self.rest: float | None = None
+        self.dock_bat: float | None = None     # its battery as it came onto its dock
         self.going_on: float | None = None
         self.down: float | None = None         # on its way home, and standing on an error since
         self._task: asyncio.Task | None = None
@@ -163,13 +168,13 @@ class HomeWatch:
         c = self._robot()["home_clean"] = {"by": by, "at": _now(), "seen": False, "stop": None}
         self.known, self.prev, self.room = True, None, ""
         self.hands = -math.inf                           # its own start is nobody's hand on it
-        self.rest = self.going_on = self.down = None
+        self.rest = self.going_on = self.down = self.dock_bat = None
         self._tell(None)
         self._save()
         return c
 
     def _over(self) -> None:
-        self.rest = self.going_on = self.down = self.prev = None
+        self.rest = self.going_on = self.down = self.prev = self.dock_bat = None
         if self._robot().pop("home_clean", None) is not None:
             self._save()
 
@@ -215,8 +220,8 @@ class HomeWatch:
         fresh, self.known = not self.known, True          # the first look since a restart
         if s == "manual_control":
             self.hands = now                              # driven by its maker's app remote
-        if c is not None and self._left_to_charge(s, j):
-            self._over()                                  # out again before it could have charged: not this clean
+        if c is not None and self._left_to_charge(c, s, j):
+            self._over()                                  # out of a recharge, nearly empty still: not this clean
             c = None
         if c is None:
             self._settle(s, docked)
@@ -261,18 +266,23 @@ class HomeWatch:
         self._settle(j.get("status"), docked)
         active, bat = j.get("active"), j.get("battery")
         charging = docked and isinstance(bat, (int, float)) and bat < RESUME_BATTERY
+        if docked and self.prev != "docked":
+            self.dock_bat = bat if isinstance(bat, (int, float)) else None
         # Its rest counts from when it could go on: charged (one that goes on under RESUME_BATTERY is someone's clean,
         # _left_to_charge), so a robot that goes on with its clean once charged is still within REST_S of it.
         self.prev, self.rest = "docked" if docked else "idle", now if charging else self.rest or now
         if c["seen"] and (active is False or (active is None and now - self.rest >= REST_S and not charging)):
             self._over()
 
-    def _left_to_charge(self, s: str | None, j: dict) -> bool:
-        """Cleaning again straight from a rest on its dock under RESUME_BATTERY, on a robot that doesn't say whether its
-        job goes on: a clean of someone's (its maker's app), not this one going on after its recharge."""
+    def _left_to_charge(self, c: dict, s: str | None, j: dict) -> bool:
+        """Cleaning again straight from a recharge on its dock, on a robot that doesn't say whether its job goes on, out
+        on this clean before and still at EARLY_BATTERY or less: a clean of someone's (its maker's app), not this one
+        going on (review of 0.38.355). Never one started from its dock (not out yet), back from a mop wash or a stop on
+        the way (its battery not rising), nor one going on at 75 % or read a step behind (review of its fix)."""
         bat = j.get("battery")
-        return (s == "cleaning" and self.prev == "docked" and j.get("active") is None
-                and isinstance(bat, (int, float)) and bat < RESUME_BATTERY)
+        return (s == "cleaning" and c["seen"] and self.prev == "docked" and j.get("active") is None
+                and isinstance(bat, (int, float)) and bat <= EARLY_BATTERY
+                and self.dock_bat is not None and bat >= self.dock_bat + CHARGE_RISE)
 
     def _stopped(self, c: dict, j: dict, fresh: bool, now: float) -> None:
         if not c["seen"] or self.prev in ("docked", "idle"):

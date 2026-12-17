@@ -1792,8 +1792,9 @@ class RunEngine:
     async def async_confirm(self, run_id: str, on: bool) -> dict:
         """A run from before 2026-12-16 with stops held for the owner's answer to "Is the tag still on the robot?" (none
         is asked any more: the tag counts as on). on (the card's "Add them"): each goes into calibration under the run's
-        label, by the run's own level (the one it was made with, or Apply gave it), as any stop of a run does now. Not
-        on: they are left out for good. Never of a run going or undone."""
+        label, by the run's own level (the one it was made with, or Apply gave it), as any stop of a run does now, after a
+        backup of its own (the run's may have rotated out of its slot; review, 2026-12-17), and its Undo takes them out
+        with the rest. Not on: they are left out for good. Never of a run going or undone."""
         run = next((r for r in self.vs.data.get("runs") or [] if r.get("id") == run_id), None)
         if not run:
             raise RunRefused("not_found", "That run is no longer in the list")
@@ -1813,6 +1814,10 @@ class RunEngine:
             if run.get("undone") or not held:
                 raise RunRefused("nothing_held", "Nothing from that run waits to be added")
             if on:
+                from .ws_backup import _auto_backup  # noqa: PLC0415
+                if not await _auto_backup(self.hass, f"Before the held spots of the robovac's room location run {run_id} were added",
+                                          [CALIBRATION_STORE_KEY], slot="robot_run_held", slot_keep=3):
+                    raise RunRefused("no_backup", "Calibration could not be backed up, so nothing was added")
                 fab = self.hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
                 self._rooms = fab.rooms_flat() if fab and hasattr(fab, "rooms_flat") else {}
                 level = vu.run_level(run)               # its own, or the one Apply gave it (fourth review)

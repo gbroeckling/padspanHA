@@ -333,5 +333,6 @@
 "Also for cleans started outside PadSpan": "Auch bei Reinigungen, die außerhalb von PadSpan gestartet wurden",
 "{n} held back by an earlier version": {"one": "1 von einer früheren Version zurückgehalten", "other": "{n} von einer früheren Version zurückgehalten"},
 "Nothing more from that clean can be added now.": "Von dieser Reinigung lässt sich jetzt nichts mehr hinzufügen.",
-"Add them": "Hinzufügen"
+"Add them": "Hinzufügen",
+"{n} from a clean you said had lost its tag": {"one": "1 aus einer Reinigung, bei der du sagtest, der Tag sei abgefallen", "other": "{n} aus einer Reinigung, bei der du sagtest, der Tag sei abgefallen"}
 }

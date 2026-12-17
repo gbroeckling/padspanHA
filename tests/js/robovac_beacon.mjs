@@ -485,6 +485,13 @@ const text = () => sheet().textContent;
   const { toasts: t2 } = await open(status(held), { answers: { robot_beacon_earlier: () => { throw Object.assign(new Error("gone"), { code: "not_found" }); } } });
   await press(byKey("beacon-points-add"));
   check("held", t2.some(([m]) => m === "Nothing more from that clean can be added now."), t2);
+  // A clean the owner said had lost its tag (his own No, before 2026-12-15) is his answer: said so, no button. Nor one
+  // whose Add them found nothing to add (review, 2026-12-17: a button that can never work).
+  await open(status({ ...held, points: { level: "heavy", cleans: [
+    { outing: "bo_n", n: 0, readings: 5, why: { said_off: 5 }, level: null, at: "2026-12-09T10:00:00+00:00", undone: false },
+    { outing: "bo_m", n: 0, readings: 4, why: { tag: 4 }, level: null, at: "2026-12-08T10:00:00+00:00", undone: false, nothing_more: true }] } }));
+  check("held", text().includes("Not added: 5 from a clean you said had lost its tag") && text().includes("Not added: 4 held back by an earlier version")
+    && !byKey("beacon-points-add"), text());
   globalThis.confirm = () => true;
 }
 

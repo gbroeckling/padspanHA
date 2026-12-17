@@ -342,11 +342,12 @@ ROWS_LIVE = 40                       # the card's rows: the newest cleans, and u
 SAME_SPOT_M = 0.005                  # a calibration point this near a reading of its clean is that reading's (_paired)
 # Why a reading of a clean did or did not become a point, for the robot's card (2026-12-14: a clean of 57 readings that
 # added none showed nothing at all): added, covered (a point already lies close: vacuum_use.decide_stop), survey (a
-# test spot, kept for scoring), fell_off (the clean showed its tag come off, or the owner said so before 2026-12-15), tag
-# (held back by an earlier version as "not proven": the tag counts as on since 2026-12-15, so only an older clean's row
-# has it, and the card offers to add them: async_earlier), level (a still on Light or Medium), waiting (the backup
-# before it failed: tried again), drift, rx3, and checks (any other gate).
-POINT_WHY = ("added", "covered", "survey", "fell_off", "tag", "level", "waiting", "drift", "rx3", "checks")
+# test spot, kept for scoring), fell_off (the clean showed its tag come off), said_off (the owner answered No to "is the
+# tag still on?", asked until 2026-12-15: his answer, never offered to add), tag (held back by an earlier version as "not
+# proven": the tag counts as on since 2026-12-15, so only an older clean's row has it, and the card offers to add them:
+# async_earlier), level (a still on Light or Medium), waiting (the backup before it failed: tried again), drift, rx3, and
+# checks (any other gate).
+POINT_WHY = ("added", "covered", "survey", "fell_off", "said_off", "tag", "level", "waiting", "drift", "rx3", "checks")
 
 
 def _kept(added_by: dict) -> dict:
@@ -554,6 +555,7 @@ class BeaconEngine:
         self._recovered = False
         self._deciding = False
         self._earlier_backed = -math.inf       # when calibration was last backed up before an earlier clean's points
+        self._rows_settled = False             # the cleans' rows an earlier version wrote looked at (_settle_rows)
         self._own: list = []                   # the program's own context ids, the last OWN_CONTEXTS
         self._pose: dict | None = None
         self._moves: list[tuple[float, float, float]] = []
@@ -1535,6 +1537,14 @@ class BeaconEngine:
             if outing_id is not None:
                 c = next((x for x in cleans if x["outing"] == outing_id), None)
                 if c is None:
+                    # A row's Add them for readings an earlier version held back, and nothing to add: the owner's own
+                    # No said as his (_settle_rows), else the row offers it no more (review, 2026-12-17: a button that
+                    # can never work stayed for ever).
+                    await self._settle_rows()
+                    entry = (store.data.get("added") or {}).get(outing_id)
+                    if isinstance(entry, dict) and (entry.get("why") or {}).get("tag") and not entry.get("nothing_more"):
+                        entry["nothing_more"] = True
+                        await store.async_save_manifest()
                     raise vr.RunRefused("not_found", "That clean is no longer in the list")
                 if _now() - self._earlier_backed > EARLIER_BACKUP_S:       # one for a round of presses: its first
                     from .const import CALIBRATION_STORE_KEY  # noqa: PLC0415
@@ -1595,7 +1605,7 @@ class BeaconEngine:
         if bad is None:
             return None
         if bad == "tag":
-            return "fell_off"                            # the owner's own No, from before 2026-12-15: never "not proven"
+            return "said_off"                            # the owner's own No, from before 2026-12-15: never "not proven"
         return bad if bad in ("drift", "rx3") else "checks"
 
     def _owners(self, outing_id: str) -> tuple[dict, list]:
@@ -1686,15 +1696,50 @@ class BeaconEngine:
 
     def _points_block(self, man: dict) -> dict:
         """The slider's level and this robot's last cleans with readings, newest first: how many readings, how many
-        became points and why the others did not (POINT_WHY counts), each with points with its Undo."""
-        rows = [{"outing": k, "n": int(v.get("n") or 0), "level": v.get("level"), "at": v.get("at"), "ended": v.get("ended"),
-                 "undone": bool(v.get("undone")), "removed": v.get("removed"),
-                 "readings": int(v.get("readings") or 0), "why": dict(v.get("why") or {})}
-                for k, v in (man.get("added") or {}).items()
+        became points and why the others did not (POINT_WHY counts), each with points with its Undo. A clean's points
+        are never more than calibration labels as its own (review, 2026-12-17: a row 0.38.355 to 0.38.358 wrote for two
+        readings 3 mm apart said 2 where there was 1); nothing_more: its Add them found nothing to add."""
+        cal = self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
+        have: dict[str, int] | None = None
+        if cal is not None and hasattr(cal, "list_points"):
+            have = {}
+            for p in cal.list_points():
+                k = vu.owner_of(p)
+                have[k] = have.get(k, 0) + 1
+        added = man.get("added") or {}
+        if not self._rows_settled and any(isinstance(v, dict) and (v.get("why") or {}).get("tag") for v in added.values()):
+            self._rows_settled = True
+            self._side_task(self._settle_rows(), "padspan_ha beacon rows")
+        rows = [(int(v.get("n") or 0), {
+                    "outing": k, "n": int(v.get("n") or 0) if have is None or v.get("undone") else min(int(v.get("n") or 0), have.get(k, 0)),
+                    "level": v.get("level"), "at": v.get("at"), "ended": v.get("ended"),
+                    "undone": bool(v.get("undone")), "removed": v.get("removed"),
+                    "readings": int(v.get("readings") or 0), "why": dict(v.get("why") or {}),
+                    **({"nothing_more": True} if v.get("nothing_more") else {})})
+                for k, v in added.items()
                 if isinstance(v, dict) and self._ours(v) and (v.get("n") or v.get("readings"))]
-        rows.sort(key=lambda r: str(r["at"] or ""), reverse=True)
-        more = [r for r in rows[5:] if r["n"] > 0 and not r["undone"]][:ROWS_LIVE]        # each with its Undo
-        return {"level": vu.level_picked(self.vs), "cleans": rows[:5] + more, "again": self._can_again(man)}
+        rows.sort(key=lambda r: str(r[1]["at"] or ""), reverse=True)
+        more = [r for n, r in rows[5:] if n > 0 and not r["undone"]][:ROWS_LIVE]          # each with its Undo
+        return {"level": vu.level_picked(self.vs), "cleans": [r for _n, r in rows[:5]] + more, "again": self._can_again(man)}
+
+    async def _settle_rows(self) -> None:
+        """Rows an earlier version wrote with readings held back as "not proven" (why "tag") for a clean the owner then
+        answered No to (asked until 2026-12-15): his answer, said as his (said_off), and never offered to add. Once a
+        start, and only the rows' counts: no record, no point. Never raises."""
+        try:
+            store = await BS.store_for(self.hass)
+            _data, _outings, answers = S.split(await store.async_records(("answer",)))
+            changed = False
+            for oid, v in (store.data.get("added") or {}).items():
+                why = (v or {}).get("why") if isinstance(v, dict) else None
+                if isinstance(why, dict) and why.get("tag") and (answers.get(oid) or {}).get("on") is False:
+                    counts = {**why, "said_off": int(why.get("said_off") or 0) + int(why["tag"]), "tag": 0}
+                    v["why"] = {w: n for w in POINT_WHY if (n := counts.get(w))}
+                    changed = True
+            if changed:
+                await store.async_save_manifest()
+        except Exception:  # noqa: BLE001 — the rows stay as they were
+            _quiet_error("robot_beacon:settle_rows")
 
     def _frame_track_ok(self, o: dict, lk: dict) -> bool:
         """§21.6.4 point 2: with 20 samples or more, 80 % of them near the floor's reached raster or in a room."""
