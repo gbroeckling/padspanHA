@@ -865,7 +865,12 @@ if (Cls) {
     };
     return { el, hass, sent, svc, svg, sheet, done: () => { el.disconnectedCallback(); document.body.children.length = 0; if (wall) delete globalThis.location; } };
   };
+  // One moment for both drawings: an unlocked lock flashes by the clock, and on a slow computer the second one was drawn
+  // in its other half (five of GitHub's runs on 2026-12-16).
+  const RealDate = Date, at = RealDate.now();
+  const still = (on) => { globalThis.Date = on ? class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(at); } static now() { return at; } } : RealDate; };
   try {
+    still(true);
     let p = await open({ without: true });
     const bareSvg = p.svg(), bareSheet = JSON.stringify(tree(p.sheet()));
     p.done();
@@ -874,6 +879,7 @@ if (Cls) {
     roomCtl.offSheetSame = JSON.stringify(tree(p.sheet())) === bareSheet;
     roomCtl.offSent = p.sent.filter(e => e.startsWith("room_controls:"));
     p.done();
+    still(false);
     p = await open({ ticked: true });
     const on = p.svg();
     roomCtl.onIcon = (on.match(/class="lroom-audio"/g) || []).length === 1 && /data-room="Kitchen"[^>]*>[\s\S]*?lroom-audio-hit/.test(on);
@@ -979,7 +985,7 @@ if (Cls) {
     p.hass.states["cover.back_blind"] = ST("cover.back_blind", "open", { device_class: "blind" });
     roomCtl.openers = [...p.el._doorOpeners()].sort();
     p.done();
-  } catch (e) { fail("room controls", "lifecycle", e); }
+  } catch (e) { still(false); fail("room controls", "lifecycle", e); }
 }
 
 // Energy (views/energy_map.js, the Energy add-on), through the panel itself (the owner, 2026-11-26): off by default
