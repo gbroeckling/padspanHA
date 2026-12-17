@@ -2069,9 +2069,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # positioning_signal_map: each own device's step over the signal map, worked out before the loop reads it.
         # With the databases suspended it is silent like every other method that learned from them.
         if self.suspended:
-            self.signal.now = {}
+            self.signal.rest()
         else:
-            await self.signal.async_poll(self._signal_devices(objects, addr_src_rssi, _pinned) if self.signal.on() else {})
+            await self.signal.async_poll(self._signal_devices(objects, addr_src_rssi, _pinned, _rpa_map) if self.signal.on() else {})
 
         def _object_loop() -> None:
             """CPU-heavy per-object smoothing pipeline (Kalman + k-NN + votes).
@@ -4717,9 +4717,12 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         signal = getattr(self, "signal", None)
         return signal.now.get(key) if signal is not None else None
 
-    def _signal_devices(self, objects: list[dict], addr_src_rssi: dict[str, dict[str, float]],
-                        pinned: dict) -> dict[str, tuple[set[str], dict[str, float]]]:
-        """The house's own devices heard in this poll, for the signal map: {key: (its addresses, this poll's reading)}."""
+    def _signal_devices(self, objects: list[dict], addr_src_rssi: dict[str, dict[str, float]], pinned: dict,
+                        rpa_map: dict[str, str]) -> dict[str, tuple[set[str], dict[str, float]]]:
+        """The house's own devices heard in this poll, for the signal map: {key: (its addresses, this poll's reading)}.
+        The addresses as they are on the air, to listen to; the reading is filed under a resolved phone's own name
+        (rpa_map). Without the receivers' adjustments (scanner_offsets): the map and every packet are as heard."""
+        adjust = (getattr(self.hass.data.get(DOMAIN, {}).get(DATA_SETTINGS), "data", None) or {}).get("scanner_offsets") or {}
         out: dict[str, tuple[set[str], dict[str, float]]] = {}
         for obj in objects:
             key = str(obj.get("key") or "")
@@ -4730,8 +4733,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 else {str(obj.get("current_address") or obj.get("address") or "").upper()} - {""}
             one: dict[str, float] = {}
             for a in adrs:
-                for src, rssi in (addr_src_rssi.get(a) or {}).items():
-                    one[src] = max(rssi, one.get(src, -200.0))
+                for src, rssi in (addr_src_rssi.get(rpa_map.get(a, a)) or {}).items():
+                    one[src] = max(rssi - float(adjust.get(src) or 0.0), one.get(src, -200.0))
             if adrs and (one or key in self.signal.now):
                 out[key] = (adrs, one)
         return out

@@ -15,7 +15,8 @@
 - **The path** (signal_map.Path), one a device, a step a poll, worked out in the executor before the poll's own loop.
 
 It speaks only where the map knows (speaks): enough evidence in the very room it names, the floor and the room clear, the
-floor by this poll's reading alone too. Everywhere else PadSpan's other methods answer exactly as they did."""
+floor by this poll's reading alone too. It begins after two such polls and goes on through three that are less sure (Voice).
+Everywhere else PadSpan's other methods answer exactly as they did."""
 
 from __future__ import annotations
 
@@ -50,6 +51,8 @@ KNOW_WELL = 2.0              # two right there
 FLOOR_MIN = 0.8
 ROOM_MIN, ROOM_LITTLE = 0.5, 0.8      # how sure of the room: where much was measured, and where little was
 HEIGHT_M = 0.6               # between a robot's beacon and a pocket
+BEGIN, HOLD = 2, 3           # polls: Voice
+CLEAN_MAX_S = 6 * 3600.0     # a robot left in an error or on pause is not cleaning for ever
 
 
 def speaks(w: dict | None) -> bool:
@@ -62,6 +65,30 @@ def speaks(w: dict | None) -> bool:
     if not w or w["know"] < KNOW_MIN or min(w["floor_p"], w["alone"]) < FLOOR_MIN:
         return False
     return w["room_p"] >= (ROOM_MIN if w["know"] >= KNOW_WELL else ROOM_LITTLE)
+
+
+class Voice:
+    """One device: whether its place is the map's to say. Poll by poll `speaks` goes back and forth where it is nearly
+    sure, and every change showed the place of another method, 2.9 m away. So the map begins after BEGIN sure polls in a
+    row and goes on through HOLD unsure ones, as long as it stays on the floor it was sure of. Measured 2026-12-16 on one
+    house's recorded cleans: 97 changes in 2,855 polls, none so; in made-up houses the wrong floor half as often."""
+
+    def __init__(self) -> None:
+        self.row = self.left = 0
+        self.floor: int | None = None
+        self.said: dict | None = None                    # the last answer shown
+
+    def hears(self, w: dict | None) -> bool:
+        """After this poll's step (None: nothing to step with)."""
+        if speaks(w):
+            self.row += 1
+            if self.left or self.row >= BEGIN:
+                self.left, self.floor = HOLD + 1, w["floor"]
+        else:
+            if w is not None:
+                self.row = 0
+            self.left = max(0, self.left - 1) if w is None or w["floor"] == self.floor else 0
+        return self.left > 0
 
 
 class Ears(StopSampler):
@@ -86,6 +113,8 @@ class SignalLocator:
         self.now: dict[str, dict] = {}                   # {device key: the answer of this poll, where it speaks}
         self._made: list[tuple[SignalMap, list[str]] | None] = []   # made beside the polls, for the next one to take
         self._paths: dict[str, tuple[Path, float]] = {}
+        self._voices: dict[str, Voice] = {}
+        self._turn = 0                                   # counts fresh starts: a step begun before one is not kept
         self._ears: dict[str, tuple[Ears, float]] = {}
         self._gives: set[str] = set()                    # the receivers that give every packet
         self._key: tuple | None = None
@@ -105,12 +134,23 @@ class SignalLocator:
 
     def fresh(self) -> None:
         """Every device's path from the start; the map stays."""
-        self._paths, self.now = {}, {}
+        self._paths, self._voices, self.now = {}, {}, {}
+        self._turn += 1
+
+    def rest(self) -> None:
+        """The databases are suspended: it listens to nothing and says nothing until they are back."""
+        for ears, _t in self._ears.values():
+            ears.stop()
+        self._ears = {}
+        self.fresh()
+        if not self.on():
+            self._forget()
 
     def _forget(self) -> None:
         for ears, _t in self._ears.values():
             ears.stop()
-        self._ears, self._paths, self.now, self._made, self._files, self._gives = {}, {}, {}, [], {}, set()
+        self.fresh()
+        self._ears, self._made, self._files, self._gives = {}, [], {}, set()
         self.map, self._key, self._points = None, None, None
         self._looked = self._remade = -math.inf
 
@@ -137,7 +177,7 @@ class SignalLocator:
             geo, pos = dict(model.room_geometry_m() or {}), dict(model.scanner_positions_m() or {})
             docks, cleaning = {}, set()
             for vs in robot_fleet.loaded(self.hass):
-                if (o := beacon_for(vs).o) is not None:
+                if (o := beacon_for(vs).o) is not None and time.time() - float(o.get("t_start") or 0.0) < CLEAN_MAX_S:
                     cleaning.add(str(o.get("id") or ""))
                 lk = vs.data.get("link") if isinstance(vs.data.get("link"), dict) else {}
                 d = lk.get("dock")
@@ -153,7 +193,8 @@ class SignalLocator:
                 self._points = (seen, await self.hass.async_add_executor_job(points_hash, points))
             key = (tuple((f["outing"], f["at"]) for f in files), int(store.data.get("rev") or 0), self._points[1],
                    repr(sorted(geo.items(), key=lambda g: str(g[0]))), repr(sorted(pos.items())),
-                   repr(sorted(docks.items())), tuple(sorted(cal.excluded_sources())) if cal is not None else ())
+                   repr(sorted(docks.items())), repr((model.floor_base_elevations_m(), model.floor_stack_index())),
+                   tuple(sorted(cal.excluded_sources())) if cal is not None else ())
             if key == self._key:
                 return
             self._remade = time.monotonic()
@@ -215,7 +256,7 @@ class SignalLocator:
         self._made = []
         self.map, self.floors = built or (None, [])
         if self.map is None or self.floors != floors:
-            self._paths = {}
+            self.fresh()
         else:
             self._paths = {k: v for k, v in self._paths.items() if v[0].onto(self.map)}
 
@@ -235,7 +276,7 @@ class SignalLocator:
             self.look()
             t = time.monotonic()
             self._listen({a for adrs, _q in devices.values() for a in adrs}, t)
-            m, floors = self.map, self.floors
+            m, floors, turn = self.map, self.floors, self._turn
             if m is None or not devices:
                 return
             jobs = []
@@ -245,17 +286,26 @@ class SignalLocator:
                     path = self._paths.get(key)
                     jobs.append((key, path[0] if path else Path(m), q))
             got = await self.hass.async_add_executor_job(self._run, jobs, t)
-            if self._over or self.map is not m:
+            if self._over or self._turn != turn:
                 return
+            stepped = {}
             for key, path, w in got:
                 if path is None:
                     self._paths.pop(key, None)
+                    self._voices.pop(key, None)
+                else:
+                    self._paths[key], stepped[key] = (path, t), w
+            for key in devices:
+                if key not in self._paths:
                     continue
-                self._paths[key] = (path, t)
-                if speaks(w):
-                    self.now[key] = {"x_m": round(w["x"], 3), "y_m": round(w["y"], 3), "floor_id": floors[w["floor"]],
-                                     "nearest_room": w["room"], "confidence": round(w["room_p"] * w["floor_p"], 3)}
+                voice, w = self._voices.setdefault(key, Voice()), stepped.get(key)
+                if w is not None:
+                    voice.said = {"x_m": round(w["x"], 3), "y_m": round(w["y"], 3), "floor_id": floors[w["floor"]],
+                                  "nearest_room": w["room"], "confidence": round(w["room_p"] * w["floor_p"], 3)}
+                if voice.hears(w) and voice.said:
+                    self.now[key] = voice.said
             self._paths = {k: v for k, v in self._paths.items() if t - v[1] <= KEEP_S}
+            self._voices = {k: v for k, v in self._voices.items() if k in self._paths}
         except Exception:  # noqa: BLE001
             _quiet_error("signal_locator:poll")
             self.now = {}

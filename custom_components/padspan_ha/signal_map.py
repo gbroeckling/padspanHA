@@ -20,7 +20,8 @@ known:
 
 Measured on one house's 12 recorded robot cleans (2,409 moving readings, each judged by a map that never saw its clean, all
 three floors open): typical error 2.6 m as shown then, 0.89 m here; the right room 50 %, 89 %. A clean of 81 minutes with
-every packet, its last 50 minutes judged by constants fixed before them: 2.24 m, 0.67 m. A map from one good minute in each
+every packet, its last 50 minutes judged by constants fixed before them, each allowed its own delay (14 s, 8 s): 2.24 m,
+0.67 m. A map from one good minute in each
 room, with no robot: 1.8 m and 82 %. Varying the constants below by a third moves those numbers by about 0.03 m, and
 carrying a device's speed forward added nothing.
 
