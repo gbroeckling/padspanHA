@@ -5,6 +5,7 @@
 
 ### Changed
 - **Room location runs count the beacon as on, as cleans have since 0.38.355.** Every spot a run stands on goes into calibration by the level on the robovac's card, and the card no longer asks "Is the tag still on the robovac?". Only a run that shows the tag came off leaves spots out, and then only those after the last one known to be good. Spots an earlier version held for that question are listed on the card with **Add them**; nothing is added until you press.
+- **A clean's row no longer says readings were "not proven taken with the tag on".** Readings an earlier version held back that way are said to be just that, and **Add them** on that clean's row adds what they give, in one press.
 
 ### Fixed
 - **"It's back on" works in a clean that started while the tag really was off.** The clean's readings from that moment on count again, and its beacon readings go on.

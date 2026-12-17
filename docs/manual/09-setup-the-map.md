@@ -887,7 +887,8 @@ you are asked nothing. If you find that the tag had come off after all, press **
 Older versions left out readings they were not sure of, and sometimes a whole clean. PadSpan goes through those
 cleans again and lists each with how many calibration points it has to give. Nothing is added until you press
 **Add its points** on a clean. Calibration is backed up first, your own points don't change, and each clean gets
-its own **Undo**. Readings of a receiver you set aside on the Cleanup card or cleared with Radio Reset stay
+its own **Undo**. A clean whose row on the card says readings were held back by an earlier version has **Add
+them** on that row: one press does the same for that clean. Readings of a receiver you set aside on the Cleanup card or cleared with Radio Reset stay
 out.
 
 **What it adds to calibration:** with **Calibration from the robovac** set to Light, Medium or Heavy on

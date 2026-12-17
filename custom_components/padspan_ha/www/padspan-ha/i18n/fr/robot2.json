@@ -1,1 +1,5 @@
-{}
+{
+"{n} held back by an earlier version": {"one": "1 retenue par une version précédente", "other": "{n} retenues par une version précédente"},
+"Nothing more from that clean can be added now.": "Rien de plus de ce nettoyage ne peut être ajouté pour l’instant.",
+"Add them": "Les ajouter"
+}

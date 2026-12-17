@@ -1626,4 +1626,7 @@ def test_a_reading_is_left_out_for_the_tag_only_where_it_was_shown_to_come_off()
         return rb.BeaconEngine._point_why(still, "heavy", o, {"bo_1": o}, answers or {}, [])
     assert why({"bp_1": "proven"}) is None and why({"bs_1": "left_out"}) is None and why({"bs_1": "held"}) is None
     assert why({"bs_1": "left_out"}, came_off=True) == "fell_off" and why({"bs_1": "proven"}, came_off=True) is None
-    assert why({"bs_1": "held"}, {"bo_1": {"on": False, "ts": 1.0}}) == "tag"            # the owner's own No, from before
+    # The owner's own No, from before 2026-12-15: a clean marked tag fell off, as one that showed it. "tag" (an earlier
+    # version's "not proven") is never a reason any more; it stays only in older cleans' rows, offered to add.
+    assert why({"bs_1": "held"}, {"bo_1": {"on": False, "ts": 1.0}}) == "fell_off"
+    assert why({}, {"bo_1": {"on": False, "ts": 1.0}}) == "fell_off"

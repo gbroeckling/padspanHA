@@ -28,7 +28,9 @@ _NODE = shutil.which("node")
 
 _CASES = ["off", "on-docked", "reading", "stuck", "restart", "auto-off", "bypassed", "bypass", "no-pause", "outside-switch",
           "scoreboard", "scoreboard-empty", "results-map", "rev-reread", "download", "wall", "not-admin", "atlas-line",
-          "words", "german", "tag_off", "trouble", "points", "alert", "earlier"]
+          "words", "german", "tag_off", "trouble", "points", "alert", "earlier",
+          # readings an earlier version held back: no doubt said, Add them (2026-12-16)
+          "held"]
 
 
 @pytest.fixture(scope="module")

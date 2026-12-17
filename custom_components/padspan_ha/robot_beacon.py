@@ -342,8 +342,10 @@ ROWS_LIVE = 40                       # the card's rows: the newest cleans, and u
 SAME_SPOT_M = 0.005                  # a calibration point this near a reading of its clean is that reading's (_paired)
 # Why a reading of a clean did or did not become a point, for the robot's card (2026-12-14: a clean of 57 readings that
 # added none showed nothing at all): added, covered (a point already lies close: vacuum_use.decide_stop), survey (a
-# test spot, kept for scoring), fell_off (the clean was marked fell off), tag (not proven on the robot), level (a still
-# on Light or Medium), waiting (the backup before it failed: tried again), drift, rx3, and checks (any other gate).
+# test spot, kept for scoring), fell_off (the clean showed its tag come off, or the owner said so before 2026-12-15), tag
+# (held back by an earlier version as "not proven": the tag counts as on since 2026-12-15, so only an older clean's row
+# has it, and the card offers to add them: async_earlier), level (a still on Light or Medium), waiting (the backup
+# before it failed: tried again), drift, rx3, and checks (any other gate).
 POINT_WHY = ("added", "covered", "survey", "fell_off", "tag", "level", "waiting", "drift", "rx3", "checks")
 
 
@@ -1516,8 +1518,9 @@ class BeaconEngine:
     async def async_earlier(self, outing_id: str | None = None) -> dict:
         """Earlier cleans judged again by today's rules (the owner, 2026-12-15: a clean of 57 readings from before
         0.38.352 had been told its tag fell off, which it never did, and added none). Without an outing: only looks,
-        nothing is written but a lost list entry of points already in, and that there is none left. With one, picked by the owner on the robot's card under the
-        question whether its tag stayed on: its points into calibration by the slider after a backup, as after a clean
+        nothing is written but a lost list entry of points already in, and that there is none left. With one, picked by
+        the owner on the robot's card (its Add its points, or a clean's row's Add them for the readings an earlier
+        version held back): its points into calibration by the slider after a backup, as after a clean
         (_add_points), with its own Undo; then what it is told now, as its outing's newer record (split takes the last).
         {"ok", "added": None for a look, "cleans": the ones left (_earlier)}."""
         hass, level = self.hass, vu.level_picked(self.vs)
@@ -1591,7 +1594,9 @@ class BeaconEngine:
         bad = S.why_not(r, outings, answers)
         if bad is None:
             return None
-        return bad if bad in ("drift", "rx3", "tag") else "checks"
+        if bad == "tag":
+            return "fell_off"                            # the owner's own No, from before 2026-12-15: never "not proven"
+        return bad if bad in ("drift", "rx3") else "checks"
 
     def _owners(self, outing_id: str) -> tuple[dict, list]:
         """(this clean as an owner of points, every run and clean that owns some, it last)."""

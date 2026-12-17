@@ -1013,7 +1013,8 @@ liefern können. Ältere Versionen ließen Messungen weg, bei denen sie unsicher
 Reinigung. PadSpan geht diese Reinigungen noch einmal durch und zeigt zu jeder, wie viele Kalibrierpunkte sie
 zu geben hat. Hinzugefügt wird erst etwas, wenn du bei einer Reinigung **Punkte hinzufügen** drückst. Die
 Kalibrierung wird vorher gesichert, deine eigenen Punkte ändern sich nicht, und jede Reinigung bekommt
-ihr eigenes **Rückgängig**. Messungen eines Empfängers, den du auf der Aufräumen-Karte beiseitegelegt oder
+ihr eigenes **Rückgängig**. Sagt die Zeile einer Reinigung auf der Karte, dass eine frühere Version Messungen
+zurückgehalten hat, steht in dieser Zeile **Hinzufügen**: ein Druck tut dasselbe für diese Reinigung. Messungen eines Empfängers, den du auf der Aufräumen-Karte beiseitegelegt oder
 mit Radio Reset geleert hast, bleiben weg.
 
 **Was es zur Kalibrierung hinzufügt:** Steht der Regler **Kalibrierung vom Saugroboter** auf Leicht, Mittel

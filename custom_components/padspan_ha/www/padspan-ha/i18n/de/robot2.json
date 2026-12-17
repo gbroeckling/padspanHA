@@ -313,7 +313,6 @@
 "{n} where a point already lies close": {"one": "1, wo schon ein Punkt nahe liegt", "other": "{n}, wo schon ein Punkt nahe liegt"},
 "{n} at test spots, kept for the scores": {"one": "1 an einer Prüfstelle, für die Ergebnisse aufgehoben", "other": "{n} an Prüfstellen, für die Ergebnisse aufgehoben"},
 "{n} from a clean marked tag fell off": {"one": "1 aus einer Reinigung mit „Tag abgefallen“", "other": "{n} aus einer Reinigung mit „Tag abgefallen“"},
-"{n} not proven taken with the tag on": {"one": "1 nicht nachweislich mit dem Tag auf dem Saugroboter gemessen", "other": "{n} nicht nachweislich mit dem Tag auf dem Saugroboter gemessen"},
 "{n} stills (only Heavy adds stills)": {"one": "1 Stillstand (nur Stark fügt Stillstände hinzu)", "other": "{n} Stillstände (nur Stark fügt Stillstände hinzu)"},
 "{n} waiting for a backup of calibration": {"one": "1 wartet auf eine Sicherung der Kalibrierung", "other": "{n} warten auf eine Sicherung der Kalibrierung"},
 "{n} where the robovac moved while it was read": {"one": "1, wo sich der Saugroboter beim Messen bewegt hat", "other": "{n}, wo sich der Saugroboter beim Messen bewegt hat"},
@@ -331,5 +330,8 @@
 "PadSpan can't send this robovac home. It needs a hand where it stands.": "PadSpan kann diesen Saugroboter nicht zur Station schicken. Er braucht Hilfe, dort wo er steht.",
 "PadSpan could not reach it to send it home. It needs a hand where it stands.": "PadSpan konnte ihn nicht erreichen, um ihn zur Station zu schicken. Er braucht Hilfe, dort wo er steht.",
 "If the robovac stops with an error in a clean PadSpan started, PadSpan sends it home.": "Bleibt der Saugroboter bei einer von PadSpan gestarteten Reinigung mit einem Fehler stehen, schickt PadSpan ihn zur Station.",
-"Also for cleans started outside PadSpan": "Auch bei Reinigungen, die außerhalb von PadSpan gestartet wurden"
+"Also for cleans started outside PadSpan": "Auch bei Reinigungen, die außerhalb von PadSpan gestartet wurden",
+"{n} held back by an earlier version": {"one": "1 von einer früheren Version zurückgehalten", "other": "{n} von einer früheren Version zurückgehalten"},
+"Nothing more from that clean can be added now.": "Von dieser Reinigung lässt sich jetzt nichts mehr hinzufügen.",
+"Add them": "Hinzufügen"
 }

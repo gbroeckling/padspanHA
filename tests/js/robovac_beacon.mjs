@@ -464,6 +464,30 @@ const text = () => sheet().textContent;
   check("tag_off", a && a.tagOff === true && a.headline === "Beacon fell off on last run" && a.first[0].act.action === "beacon_tag_back", a);
 }
 
+// Readings an earlier version held back as "not proven" (until 2026-12-15): the tag counts as on, so a clean's row says
+// so without doubt, and one press, Add them, adds that clean's points by today's rules (robot_beacon_earlier {outing}).
+{
+  const rows = [{ outing: "bo_h", n: 1, readings: 9, why: { added: 1, tag: 6, covered: 2 }, level: "heavy", at: "2026-12-12T10:00:00+00:00", undone: false },
+    { outing: "bo_k", n: 2, readings: 2, why: { added: 2 }, level: "heavy", at: "2026-12-11T10:00:00+00:00", undone: false },
+    { outing: "bo_u", n: 3, readings: 9, why: { tag: 6 }, level: "heavy", at: "2026-12-10T10:00:00+00:00", undone: true }];
+  const held = { ...BK("beacon_docked"), points: { level: "heavy", cleans: rows } };
+  let asked = 0;
+  const { hass, toasts } = await open(status(held), { answers: { robot_beacon_earlier: { ok: true, added: 4, cleans: [] } } });
+  globalThis.confirm = () => { asked += 1; return true; };            // one press: nothing asked first
+  check("held", text().includes("Not added: 6 held back by an earlier version, 2 where a point already lies close")
+    && !text().includes("not proven"), text());
+  const adds = all(sheet(), "button").filter(b => b.attributes && b.attributes["data-robovac"] === "beacon-points-add");
+  check("held", adds.length === 1 && adds[0].textContent === "Add them", adds.map(b => b.textContent));
+  await press(adds[0]);
+  check("held", sentOf(hass, "robot_beacon_earlier").length === 1 && sentOf(hass, "robot_beacon_earlier")[0].outing === "bo_h" && asked === 0
+    && toasts.some(([m, bad]) => m === "4 calibration points added" && !bad), { sent: hass.sent, toasts, asked });
+  // Nothing more to add from it now (not among the earlier cleans today's rules would add from): said plainly.
+  const { toasts: t2 } = await open(status(held), { answers: { robot_beacon_earlier: () => { throw Object.assign(new Error("gone"), { code: "not_found" }); } } });
+  await press(byKey("beacon-points-add"));
+  check("held", t2.some(([m]) => m === "Nothing more from that clean can be added now."), t2);
+  globalThis.confirm = () => true;
+}
+
 // It stopped on an error in a clean, and what PadSpan did (robot_home.py, 2026-12-15); its switch for other cleans.
 {
   const at = "2026-11-03T17:56:38", x = { at, room: "Kitchen", error: "Brush", what: "no_move" };

@@ -150,7 +150,9 @@ const POINT_WHY = {
   covered: (n) => tn(n, "{n} where a point already lies close", "{n} where a point already lies close"),
   survey: (n) => tn(n, "{n} at a test spot, kept for the scores", "{n} at test spots, kept for the scores"),
   fell_off: (n) => tn(n, "{n} from a clean marked tag fell off", "{n} from a clean marked tag fell off"),
-  tag: (n) => tn(n, "{n} not proven taken with the tag on", "{n} not proven taken with the tag on"),
+  // Held back by an earlier version (until 2026-12-15) as not shown taken with the tag on: the tag counts as on now, and
+  // the clean's row offers Add them.
+  tag: (n) => tn(n, "{n} held back by an earlier version", "{n} held back by an earlier version"),
   level: (n) => tn(n, "{n} still (only Heavy adds stills)", "{n} stills (only Heavy adds stills)"),
   waiting: (n) => tn(n, "{n} waiting for a backup of calibration", "{n} waiting for a backup of calibration"),
   drift: (n) => tn(n, "{n} where the robovac moved while it was read", "{n} where the robovac moved while it was read"),
@@ -203,10 +205,15 @@ export function beaconPart(kit, s, st){
     row.append(bt, mk("span", "font-size:12px;font-weight:600", value ? t("On") : t("Off")));
     return row;
   };
-  // The program's own refusals in its words; the rest go to the card's (kit.doing).
-  const ask = async (type, data) => {
+  // The program's own refusals in its words; the rest go to the card's (kit.doing). gone: the answer instead of a
+  // not_found refusal, where nothing found is no failure.
+  const ask = async (type, data, gone) => {
     try { return await call(type, data); }
-    catch (e) { if (e && BEACON_REFUSED[e.code]) throw new Error(BEACON_REFUSED[e.code]()); throw e; }
+    catch (e) {
+      if (gone !== undefined && e && e.code === "not_found") return gone;
+      if (e && BEACON_REFUSED[e.code]) throw new Error(BEACON_REFUSED[e.code]());
+      throw e;
+    }
   };
 
   // 1. The heading with its switch (On / Off beside the name), and its line. 2. Why it turned itself off.
@@ -284,6 +291,13 @@ export function beaconPart(kit, s, st){
   }
   if ((o || last) && q && BEACON_QUIET[q]) line(BEACON_QUIET[q](), C.muted);
 
+  // Earlier cleans judged again (robot_beacon.async_earlier): a look without an outing, the points of one with it (4b's Add
+  // them, 4c's Add its points).
+  const look = async (data, gone) => {
+    try { const r = await ask("robot_beacon_earlier", data, gone); st.beaconEarlier = r === gone ? null : (r && r.cleans) || []; return r; }
+    catch (e) { st.beaconEarlier = null; throw e; }          // the list may be out of date: looked up anew
+  };
+
   // 4b. The last cleans with readings: how many became calibration points, why the others did not (2026-12-14: a clean
   // of 57 readings that added none showed nothing), and Undo for exactly that clean's points.
   // Past the newest five, the ones with points in calibration, folded away: each one's Undo stays in reach.
@@ -308,6 +322,15 @@ export function beaconPart(kit, s, st){
       u.setAttribute("data-robovac", "beacon-points-undo");
       row.appendChild(u);
     }
+    // Readings an earlier version held back (why "tag"): one press adds what today's rules add of that clean
+    // (robot_beacon.async_earlier, its backup and its Undo), as a run's held stops are added on the run card.
+    if (!c.undone && (c.why || {}).tag > 0) {
+      const add = button(t("Add them"), doing(() => look({ outing: c.outing }, { added: 0 }),
+        (r) => (!r ? null : r.added ? tn(r.added, "{n} calibration point added", "{n} calibration points added")
+          : t("Nothing more from that clean can be added now."))));
+      add.setAttribute("data-robovac", "beacon-points-add");
+      row.appendChild(add);
+    }
     into.appendChild(row);
     const whyNot = Object.entries(c.why || {}).filter(([w, n]) => w !== "added" && n > 0 && POINT_WHY[w]);
     if (!c.undone && whyNot.length) {
@@ -318,10 +341,6 @@ export function beaconPart(kit, s, st){
   // 4c. Cleans from before today's rules (robot_beacon.async_earlier; 2026-12-15: a clean wrongly told its tag fell off
   // had added nothing from 57 readings; since then the tag counts as on). A look lists the ones with points to give; each
   // is added on its own press.
-  const look = async (data) => {
-    try { const r = await ask("robot_beacon_earlier", data); st.beaconEarlier = (r && r.cleans) || []; return r; }
-    catch (e) { st.beaconEarlier = null; throw e; }          // the list may be out of date: looked up anew
-  };
   const left = st.beaconEarlier;
   if (left && left.length) {
     line(t("Earlier cleans with more calibration points to give. Nothing is added until you press."), "font-size:12px;margin-top:8px");
