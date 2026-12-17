@@ -866,7 +866,7 @@ if (Cls) {
     return { el, hass, sent, svc, svg, sheet, done: () => { el.disconnectedCallback(); document.body.children.length = 0; if (wall) delete globalThis.location; } };
   };
   // One moment for both drawings: an unlocked lock flashes by the clock, and on a slow computer the second one was drawn
-  // in its other half (five of GitHub's runs on 2026-12-16).
+  // in its other half (four of GitHub's runs on 2026-12-16).
   const RealDate = Date, at = RealDate.now();
   const still = (on) => { globalThis.Date = on ? class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(at); } static now() { return at; } } : RealDate; };
   try {
