@@ -3827,9 +3827,9 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
         "coverage_floor_active": getattr(coord, "_coverage_floor", None) is not None,
         # Identified objects the engine placed this poll, and judged outside.
         "positioned_now": _pos["positioned"],
-        # What placed them: the match with the calibration points, or the solve from the receivers' places; and how many
-        # of them the two put on different floors (presence_coordinator._placed).
-        **({"placed_by": _by} if (_by := {k: _pos[k] for k in ("points", "receivers", "floor_split") if _pos[k]}) else {}),
+        # What placed them: the match with the calibration points, the solve from the receivers' places, or the signal
+        # map; and how many of them the first two put on different floors (presence_coordinator._placed).
+        **({"placed_by": _by} if (_by := {k: _pos[k] for k in ("points", "receivers", "map", "floor_split") if _pos.get(k)}) else {}),
         # How long since HA (re)started, coarsely — restart churn is a health
         # signal; a start time finer than that would be one thing too many.
         "uptime": _uptime_bucket(time.monotonic() - started) if isinstance(started, (int, float)) else "unknown",

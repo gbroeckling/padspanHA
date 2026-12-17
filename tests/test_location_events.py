@@ -84,3 +84,15 @@ def test_what_placed_the_house_s_own_devices():
             "c": {"room": "Den"}, "street": {"x_m": 1.0, "y_m": 1.0, "placed_by": "points"}}
     now = T._positioning_now(SimpleNamespace(data=data, is_identified_object=lambda k: k != "street"))
     assert now == {"positioned": 2, "outside": 0, "points": 1, "receivers": 1, "floor_split": 1}
+
+
+def test_devices_the_signal_map_placed_are_in_the_report(monkeypatch):
+    """Counted and then left out of what goes out, until 2026-12-16."""
+    from tests.test_telemetry import _hass
+    data = {"a": {"x_m": 1.0, "y_m": 1.0, "placed_by": "map"}, "b": {"x_m": 1.0, "y_m": 1.0, "placed_by": "map"}}
+    now = T._positioning_now(SimpleNamespace(data=data, is_identified_object=lambda _k: True))
+    assert now["map"] == 2 and now["points"] == now["receivers"] == 0
+    monkeypatch.setattr(T, "_positioning_now", lambda _c: now)
+    assert T.build_payload(_hass())["health"]["placed_by"] == {"map": 2}
+    monkeypatch.setattr(T, "_positioning_now", lambda _c: {**now, "map": 0, "points": 1})
+    assert T.build_payload(_hass())["health"]["placed_by"] == {"points": 1}, "off: as it always was"
