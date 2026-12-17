@@ -57,6 +57,7 @@ from .const import DATA_CALIBRATION, DATA_FABRIC, DATA_HOUSE3D, DATA_SETTINGS, D
 from . import robot_beacon_plan as P
 from . import robot_beacon_score as S
 from . import robot_beacon_store as BS
+from . import robot_signal as RSIG
 from . import robot_tighten as RT
 from . import vacuum_import as vi
 from . import vacuum_run as vr
@@ -641,6 +642,8 @@ class BeaconEngine:
             self._unregister()
             self._drop_still()
             self._live_drop()                                    # the live check's sampler stops with it
+            if self.o is not None:                               # its file keeps what was heard up to here
+                self._stop_sampler({"sampler": self.o.get("signal")})
             unsub, self._stop_unsub = self._stop_unsub, None     # a reload makes a new engine, with its own
             if callable(unsub):
                 unsub()
@@ -931,6 +934,8 @@ class BeaconEngine:
             if self.r.get("phase") == "check" and self.o is not None:
                 self._count_cleaning(now, job, pos, lk)
             self._live_drop(keep_watch=True)            # a window never spans a pause: the robot stood still
+            if self.o is not None:
+                self._signal_step(self.o, now)
             return
         if self.stuck is not None:
             self._unstick(job)
@@ -947,6 +952,7 @@ class BeaconEngine:
             self._side_task(self._finish_outing(self._close_outing(ended), ended), "padspan_ha beacon outing")
             return
         self._account(now, job, pos, lk, new)
+        self._signal_step(self.o, now)
         self._live_step(now, job, lk)
         await self._decide(now, job, lk, spot)
 
@@ -1114,6 +1120,37 @@ class BeaconEngine:
             self._outing_unsubs.append(pc.async_add_listener(self._cb(self._on_poll)))
         if getattr(drv, "entity_id", None):
             self._outing_unsubs.append(_listen(self.hass, EVENT_CALL_SERVICE, self._cb(self._on_call)))
+        # Every signal of the clean from here to its end, kept with the robot's track (robot_signal.py).
+        self.o["signal"] = RSIG.start(self.hass, self._tag(), now, _now) if self._tag() else None
+
+    def _signal_step(self, o: dict, now: float) -> None:
+        """Without the every-packet callback: the receivers' latest records read again. And what is there so far saved."""
+        log = o.get("signal")
+        if log is None:
+            return
+        log.poll()
+        if now - log.saved_at >= RSIG.SAVE_EVERY_S:
+            log.saved_at = now
+            self._side_task(self._save_signal(o), "padspan_ha beacon signal")
+
+    async def _save_signal(self, o: dict, last: bool = False) -> None:
+        """The clean's signal so far into its file. Never raises: a clean without it is a clean as before."""
+        log = o.get("signal")
+        if log is None or not log.bins:
+            return
+        try:
+            store = await BS.store_for(self.hass)
+            async with log.lock:
+                await self.hass.async_add_executor_job(RSIG.save_clean, store.dir, log, o)
+            if last:
+                vi.count_event(self.hass, "robot_dwell:signal_kept")
+        except Exception:  # noqa: BLE001
+            _quiet_error("robot_beacon:save_signal")
+
+    def signal_tail(self, seconds: float) -> dict | None:
+        """The last seconds of the clean going on (robot_signal.tail), or None."""
+        o = self.o
+        return RSIG.tail(o["signal"], o, seconds, _now()) if o is not None and o.get("signal") is not None else None
 
     def _close_outing(self, ended_by: str) -> dict:
         """The outing taken out of memory (its record is written by _finish_outing)."""
@@ -1128,12 +1165,17 @@ class BeaconEngine:
         self._outing_unsubs = []
         self._drop_still()
         self._live_drop()
+        self._stop_sampler({"sampler": o.get("signal")})
         o["ended_by"], o["t_end"] = ended_by, now
         return o
 
     async def _finish_outing(self, o: dict, ended_by: str) -> None:
+        await self._save_signal(o, last=True)
+        frame = o["frame"]
         try:
             await self._write_outing(o, ended_by)
+            if o["frame"] != frame:                     # the map checked at the clean's end: its file says so too
+                await self._save_signal(o)
         except Exception:  # noqa: BLE001 — an outing not written is lost data, never a robot left anywhere
             _quiet_error("robot_beacon:outing")
 

@@ -905,7 +905,9 @@ error, a restart or a dock it never reached keeps them; **Undo** works during th
 
 What it records, and where: the readings at each stop; a 2-minute reading at the dock at 03:00 each
 night, only after the robovac has charged there for 30 minutes, without moving it; a minute at the
-dock after a clean; the robovac's track and the moments it stood still on its own during a clean.
+dock after a clean; the robovac's track and the moments it stood still on its own during a clean. Beside
+those, for the last 40 cleans, how strongly each receiver heard the tag all through the clean, every two
+seconds: small files of their own (about 150 kB each), not part of the limit or the download below.
 Everything is kept only on this Home Assistant (up to 50 MB; the oldest months go first, after 24
 months at most), and **Download the readings** saves it as one file. Nothing is sent anywhere, and
 nothing goes into calibration unless the slider says so. With the opt-in usage report on, it counts readings made, resumed,

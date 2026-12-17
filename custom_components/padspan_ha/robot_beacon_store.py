@@ -102,6 +102,11 @@ class BeaconStore:
         self._lock = asyncio.Lock()
         self.points_lock = asyncio.Lock()      # readings going into calibration or out: one clean of one robot at a time
 
+    @property
+    def dir(self) -> Path:
+        """Where the program's files are (robot_signal.py keeps its own beside them)."""
+        return self._seg_dir
+
     # ── disk (executor) ───────────────────────────────────────────────────────
 
     def _path(self, month: str) -> Path:

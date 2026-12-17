@@ -4,6 +4,13 @@ All notable changes to PadSpan HA are documented here.
 
 ---
 
+## 0.38.356 — How the receivers hear the robovac's tag is kept all through a clean (2026-12-16)
+
+### New
+- **With the Beacon improvement program on, PadSpan keeps how strongly each receiver heard the robovac's tag all through a clean, every two seconds, with where the robovac was.** Until now it kept only the moments the robovac stood still, about a fifth of a clean. This is the data for the next step: a position that follows a moving tag much more closely. Nothing you see changes yet, and no calibration point is added by it. The last 40 cleans are kept, in small files on your own Home Assistant; nothing is sent anywhere. Home Assistant 2026.10 or newer hands PadSpan every signal; an older one gives it fewer.
+
+---
+
 ## 0.38.355 — The robovac comes home on an error, and its beacon counts as on (2026-12-15)
 
 ### New

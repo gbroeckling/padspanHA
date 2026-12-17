@@ -43,6 +43,7 @@
 "Enable RSSI Vector Capture in Settings → Features": "Zet RSSI Vector Capture aan in Instellingen → Functies",
 "A capture session is already running": "Er loopt al een opnamesessie",
 "Positioning has not completed its first poll yet — wait a few seconds after a restart and try again": "De plaatsbepaling heeft haar eerste ronde nog niet af — wacht na een herstart een paar seconden en probeer het opnieuw",
+"No signal is kept for that clean": "Voor deze schoonmaak is geen signaal bewaard",
 "No such capture session": "Die opnamesessie bestaat niet",
 "Stop the session before replaying it": "Stop de sessie voordat je hem afspeelt",
 "This session recorded no frames": "Deze sessie heeft niets opgenomen",
