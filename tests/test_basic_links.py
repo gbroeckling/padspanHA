@@ -85,10 +85,11 @@ def test_receiver_tuning_has_no_link_in_basic() -> None:
 
 def test_the_menu_and_other_screens_forget_the_focus() -> None:
     src = _read("panel.js")
-    sw = _between(src, "    const _switchView = (id) => {", 'this._logEvent("view_change", id);')
-    assert "this.state._focus = null;" in sw
+    # What a screen holds is let go in one place, for the menu and for every link.
+    assert "this.state._focus = null;" in _between(src, "  _leaveView(id){", "\n  }\n")
+    assert "this._leaveView(id);" in _between(src, "    const _switchView = (id) => {", 'this._logEvent("view_change", id);')
     assert "_settingsDeep" not in src and "_mapsDeep" not in src
     show = _between(src, "        showView: (id, opts) => {", "        },")
     assert "this.state._focus = null;" in show
-    assert "this.state._focus = null;" in _between(src, "  _openCountedView(id){", "\n  }\n")
+    assert "this._leaveView(id);" in _between(src, "  _openCountedView(id){", "\n  }\n")
     assert "this.state._focus = null;" in _between(src, "  _setComplexity(mode){", "\n  }\n")

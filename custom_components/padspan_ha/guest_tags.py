@@ -350,18 +350,20 @@ def notice_text(kind: str, name: str, label: str, detail: dict) -> tuple[str, st
 
 
 async def _async_notify(hass: HomeAssistant, session: dict, title: str, message: str) -> bool:
+    from .alert_link import GUESTS_PAGE, in_notification  # noqa: PLC0415
     target = (session.get("opts") or {}).get("notify_target") or ""
     if target:
         try:
             from .presence_coordinator import async_send_follow_notify  # noqa: PLC0415
-            await async_send_follow_notify(hass, target, "", title, message)
+            await async_send_follow_notify(hass, target, "", title, message, link=GUESTS_PAGE)
             return True
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning("Guest notice not sent via %s: %s", target, err)
             return False
     try:
         from homeassistant.components.persistent_notification import async_create  # noqa: PLC0415
-        async_create(hass, message, title=title, notification_id=f"padspan_ha_guest_{session.get('id')}")
+        async_create(hass, in_notification(message, GUESTS_PAGE), title=title,
+                     notification_id=f"padspan_ha_guest_{session.get('id')}")
         return True
     except Exception as err:  # noqa: BLE001
         _quiet_error("guest_tags:notify")

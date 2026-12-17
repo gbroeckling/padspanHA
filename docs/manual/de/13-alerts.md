@@ -23,6 +23,45 @@ PadSpan sendet an dein Handy oder deine E-Mail über die eigenen **notify**-Dien
 Assistant. Für ein Handy ist das die Home Assistant Companion App. Für E-Mail eine Mail-Integration
 wie SMTP. Richte sie zuerst in Home Assistant ein, unter **Einstellungen → Geräte & Dienste**.
 
+## Was sich beim Antippen öffnet
+
+Tipp auf deinem Handy eine Benachrichtigung von PadSpan an, und die App von Home Assistant öffnet die
+Seite, um die es geht:
+
+| Die Benachrichtigung | Öffnet |
+|---|---|
+| Ein Gerät ist in einen anderen Raum gegangen, nach Hause gekommen oder gegangen | **Folgen** mit diesem Gerät |
+| Ein Wasser-, Rauch-, Gas- oder CO-Alarm, und wenn er endet | Den **Atlas**, mit dem Alarm und seinem **Zurücksetzen** |
+| Der Beacon des Saugroboters ist abgefallen | Die Karte dieses Saugroboters auf dem Atlas, mit **Er ist wieder drauf** |
+| Der Urlaubsmodus ist zu Ende oder wurde ausgeschaltet | Den **Atlas** |
+| Ein Hinweis zu einem Gast | **Gäste** |
+| Gestern zu Hause | **Traceback** an diesem Tag |
+
+Das geht auch, während PadSpan schon offen ist. **Test senden** in Folgen trägt denselben Link, so
+kannst du das Antippen ausprobieren. Ist die eigene Seite des Atlas ausgeschaltet, öffnen die
+Atlas-Hinweise stattdessen die **Übersicht**, und dort öffnet sich keine Karte des Saugroboters (außer
+deine Übersicht ist der Atlas: **Den Atlas als Übersicht zeigen**).
+
+- **E-Mail** (SMTP oder Gmail von Home Assistant): Die Adresse steht in der letzten Zeile der
+  Nachricht, wenn Home Assistant eine Adresse hat, die von außerhalb deines Zuhauses funktioniert
+  (**Einstellungen → System → Netzwerk**, oder Home Assistant Cloud). Ohne eine solche Adresse hat die
+  Nachricht keinen Link.
+- **Eine Benachrichtigung in Home Assistant**: ein Link am Ende des Textes, **Open in PadSpan**.
+- **Alles andere** (Telegram, eine notify-Gruppe und so weiter) bekommt die Nachricht wie bisher,
+  ohne Link, egal, wie es heißt.
+- Steht **Wer PadSpan sieht** auf nur Administratoren ([Kapitel 21](21-users-and-security.md)), bekommt
+  ein Handy, auf dem jemand ohne Administratorrechte angemeldet ist, die Nachricht ohne den Link, denn
+  die Seite ließe sich dort nicht öffnen. Eine E-Mail trägt die Adresse trotzdem, denn PadSpan weiß
+  nicht, wer sie liest; die Seite öffnet sich nur für einen Administrator.
+- **Ein Handy, das als notify-Entität gewählt ist**, bekommt den Link über den eigenen notify-Dienst
+  der Companion App für dieses Handy. Hat es keinen (zwei Handys mit demselben Namen in der App teilen
+  sich einen, und nur eines davon hat ihn), oder scheitert dieser Dienst, geht die Nachricht ohne den
+  Link an das Handy, das du gewählt hast.
+- Eine Nachricht mit **Nachricht an eine Person** hat keinen Link.
+
+Lehnt Home Assistant eine Nachricht mit ihrem Link ab, schickt PadSpan sie sofort noch einmal ohne den
+Link. Was danach geschieht, auf dem Weg zum Handy, kann PadSpan nicht sehen.
+
 ## Bewegungsalarme (Folgen)
 
 Sie sagen dir, wenn ein Gerät von Raum zu Raum geht, nach Hause kommt oder geht.
@@ -33,7 +72,14 @@ Sie sagen dir, wenn ein Gerät von Raum zu Raum geht, nach Hause kommt oder geht
    - **Dein Handy**: Wähle es unter **Benachrichtigungsdienst** (das notify-Ziel der Companion
      App). Eine E-Mail ist nicht nötig.
    - **E-Mail**: Gib die Adresse unter **E-Mail-Adresse** ein und lass **Benachrichtigungsdienst** auf
-     **Automatisch**, oder wähle deinen Maildienst.
+     **Automatisch**, oder wähle deinen Maildienst. Mit Automatisch sagt eine Zeile unter der
+     Adresse, wohin die Alarme wirklich gehen, und **Test senden** sagt es auch. Die Dienste SMTP und
+     Gmail von Home Assistant können an jede Adresse senden, eine SMTP-notify-Entität nur an ihre
+     eigene. Eine Adresse, die Home Assistant nicht kennt, könnte ein Tippfehler sein: Dann gehen die
+     Alarme an sie und auch an das, was Automatisch wählt: das erste notify-Ziel mit „mail“ oder
+     „smtp“ im Namen, sonst das erste, das es gibt. Kann nichts an die Adresse senden, gehen sie nur
+     an dieses Ziel. Ist es in dem Moment nicht verfügbar, bekommt niemand den Alarm: PadSpan schickt
+     ihn nie an ein Ziel, das niemand gewählt hat.
 4. Hak an, worüber du informiert werden willst. In Einfach: **Melde mir, wenn … sich bewegt**,
    **… nach Hause kommt**, **… geht**. In Erweitert: **Bei jedem Raumwechsel von „…“ melden**,
    **Melden, wenn „…“ nach Hause kommt**, **Melden, wenn „…“ geht**, und
@@ -138,7 +184,12 @@ PadSpan schickt eine Benachrichtigung, wenn ein Alarm stehen bleibt, und eine, w
 (zurückgesetzt, oder nach 2 Tagen). Ist der Sensor nach 2 Tagen noch nass, kommt einmal **PadSpan:
 Leak alarm still on**, und **PadSpan: Leak alarm ended**, sobald er trocken meldet. Sie geht dorthin,
 wohin deine Follow-Meldungen gehen; ein- und ausschalten unter **Einstellungen → Atlas → Atlas —
-Mapped Light Control**. Die Benachrichtigung ist auf Englisch.
+Mapped Light Control**. Die Benachrichtigung ist auf Englisch. Eine Adresse, die in Folgen mit
+**Automatisch** eingetippt ist, bekommt diese Alarme zusätzlich zu dem, was Automatisch wählt, nie
+stattdessen: Wer sie bisher bekam, bekommt sie weiter. PadSpan lässt eine zweite Kopie weg, wo es
+erkennen kann, dass jemand den Hinweis schon hat. Wessen Postfach hinter einem Dienst steckt, kann es
+nicht immer erkennen, also kann ihn ab und zu jemand doppelt bekommen. Der Hinweis zum Beacon des
+Saugroboters und der des Urlaubsmodus gehen denselben Weg.
 
 Die Benachrichtigung läuft über PadSpan. Für einen Alarm, der dich auch erreichen muss, wenn PadSpan
 nicht läuft, nimm zusätzlich eine Home-Assistant-Automation direkt auf dem Sensor.
@@ -246,7 +297,9 @@ Hinweise:
 
 - **Tell me when they arrive** und **Tell me when they leave** sind am Anfang angehakt.
 - **Send notices to**: ein Handy oder ein anderes notify-Ziel, oder
-  **A Home Assistant notification** (die Voreinstellung).
+  **A Home Assistant notification**. Ein neuer Aufenthalt beginnt mit dem Ziel des letzten
+  Aufenthalts, solange es noch in der Liste steht. Gab es keinen davor, oder werden beendete
+  Aufenthalte gar nicht aufbewahrt, beginnt er mit **A Home Assistant notification**.
 - **Quiet hours**: dann keine Hinweise zu Ankunft oder Abschied. Hinweise zu gesperrten Räumen
   kommen trotzdem.
 
@@ -275,7 +328,8 @@ Administrator).
 
 Die Zahlen sind die von Traceback für diesen Tag, von Mitternacht bis Mitternacht. Die Nachricht
 endet mit einem Link, der Traceback an diesem Tag öffnet, mit allen Geräten, zum Abspielen:
-„Traceback for the day: https://…/padspan-ha?view=traceback&from=…&to=…“.
+„Traceback for the day: https://…/padspan-ha?view=traceback&from=…&to=…“ (in einer Benachrichtigung
+in Home Assistant **Open in PadSpan**).
 
 Ein Tag ohne etwas für die angehakten Zeilen bekommt **Nothing to report.** und den Link, nie eine
 leere Nachricht. Eine Nachricht am Tag: Der Tag wird als erzählt markiert, bevor die Nachricht

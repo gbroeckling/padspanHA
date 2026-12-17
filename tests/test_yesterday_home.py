@@ -108,7 +108,7 @@ def sent(monkeypatch):
     """What was sent: (target, title, message); "" for a Home Assistant notification."""
     out: list = []
 
-    async def _send(hass, preferred, email, title, message, context=None):
+    async def _send(hass, preferred, email, title, message, context=None, link=""):
         out.append((preferred, title, message))
         return preferred
     monkeypatch.setattr(PC, "async_send_follow_notify", _send)
@@ -264,7 +264,8 @@ async def test_the_message_tells_the_day_from_traceback(tmp_path, clock, sent, b
     assert lines[0] == "Came and went: Alex's phone left 08:09, back 17:40."
     # The Garage had no one all day; the Kitchen only at breakfast; the Living room from 17:40 to 23:00.
     assert lines[1] == "Empty longest: Garage all day; Living room until 17:40 (17 h 40 min); Kitchen from 08:09 (15 h 51 min)."
-    assert lines[-1].startswith("Traceback for the day: https://ha.example.org/padspan-ha?view=traceback&")
+    # Home Assistant's own notification: a link in its text, on whatever address it is read at.
+    assert lines[-1] == f"Traceback for the day: [Open in PadSpan]({PC.yesterday_page(DAY_START, DAY_END)})"
     assert len(lines) == 3          # no guests (guest tags off) and no lights on
     assert sorted(bumps) == ["yesterday_home:line_comings", "yesterday_home:line_empty_rooms", "yesterday_home:sent"]
     assert all(T.event_allowed(b) for b in bumps)

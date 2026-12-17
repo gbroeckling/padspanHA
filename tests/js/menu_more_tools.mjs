@@ -40,6 +40,7 @@ const consts = [
 ].join("\n");
 const methods = ["_getVisibleTabs", "_setupInMenu", "_getMainTabs", "_moreToolsOpen", "_toggleMoreTools",
                  "_keepsLinkedView", "_renderNav", "_setComplexity", "_tracebackWindow",
+                 "_leaveView", "_linkParts", "_linkRead",   // what the menu and links let go; the ?view= block's two helpers
                  "_leaveKeySteps",    // a menu pick leaves the key reader's steps an iPhone row opened (views/iphone_irk.js)
                  // the ?view= block reads ?robot=refit through it (contracts §26.1)
                  "_robotRefitLink",
@@ -193,7 +194,8 @@ for (const view of ["devices", "traceback", "qa"]) {
   for (const mode of ["basic", "advanced", "development"]) {
     for (const id of Object.keys(_VIEW_PATHS)) {
       if (gated.has(id)) continue;
-      globalThis.window = { location: { search: "?view=" + id } };
+      // history: the entry a link read is marked in (_linkRead).
+      globalThis.window = { location: { search: "?view=" + id }, history: { state: null, replaceState(s) { this.state = s; } } };
       localStorage.clear();
       const p = panel({ mode, view: "overview" });
       p.state.maps = {};

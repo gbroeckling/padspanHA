@@ -280,8 +280,9 @@ def test_android_rows_are_as_they_were():
 def test_the_steps_an_iphone_row_opened_close_with_it():
     panel = (_ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "panel.js").read_text(encoding="utf-8")
     # One place clears them (and the phone they were for, and the Bluetooth view's notes), from every way out.
-    assert panel.count("this.state._iphoneSetup = false") == 1 and panel.count("this._leaveKeySteps()") == 3
-    body = panel[panel.index("_leaveKeySteps(){"):panel.index("_openCountedView(id){")]
+    assert panel.count("this.state._iphoneSetup = false") == 1 and panel.count("this._leaveKeySteps()") == 2
+    assert panel.count("this._leaveView(id)") == 2, "the menu and the links, through one"
+    body = panel[panel.index("_leaveKeySteps(){"):panel.index("_leaveView(id){")]
     assert "this.state._irkCapture.deviceId = \"\"" in body and "_irkAddNote = null" in body and "_pbleAddNote = null" in body
 
 

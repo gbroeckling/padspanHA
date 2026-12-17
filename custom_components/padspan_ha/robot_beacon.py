@@ -46,7 +46,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-import logging
 import math
 import re
 import statistics
@@ -67,7 +66,6 @@ from .quiet_errors import note as _quiet_error
 from .util import AddressRefused
 from .vacuum_sampler import StopSampler
 
-_LOGGER = logging.getLogger(__name__)
 
 DATA_STORE = BS.DATA_STORE           # hass.data[DOMAIN][DATA_STORE]: the BeaconStore, loaded on first use
 
@@ -2491,21 +2489,17 @@ class BeaconEngine:
     async def _tell_tag_off(self, room: str) -> None:
         """Every Follow alert target, else Home Assistant's own pick (as the emergency alarm's notice: flood_latch)."""
         try:
+            from .alert_link import atlas_page  # noqa: PLC0415
             from .alert_store import follow_alert_targets  # noqa: PLC0415
-            from .presence_coordinator import async_send_follow_notify  # noqa: PLC0415
+            from .presence_coordinator import async_send_follow_notice  # noqa: PLC0415
+            link = atlas_page(self.hass, card="robovac", robot=self._rid())   # its card, where "It's back on" is
             where = f" It was last seen moving near the {room}." if room else ""
             title = "PadSpan: the robovac's beacon fell off"
             message = (f"The tag on the robovac seems to have fallen off during its clean.{where} PadSpan left that "
                        "clean's readings out and makes no beacon pauses until the tag is back on. Put it back, then "
                        "press \"It's back on\" on the robovac's card.")
-            sent = False
-            for preferred, email in follow_alert_targets(self.hass) or [("", "")]:
-                try:
-                    await async_send_follow_notify(self.hass, preferred, email, title, message)
-                    sent = True
-                except Exception as err:  # noqa: BLE001 — FollowNotifyNotSent or the call's own
-                    _LOGGER.warning("Robot beacon notice not sent via %s: %s", preferred or email or "auto-detect", err)
-            if sent:
+            if await async_send_follow_notice(self.hass, follow_alert_targets(self.hass) or [("", "")], title, message,
+                                              "Robovac beacon notice", link):
                 vi.count_event(self.hass, "robot_dwell:tag_off_notified")
         except Exception:  # noqa: BLE001 — a notice must never touch the robot or the clean
             _quiet_error("robot_beacon:tag_off_notice")

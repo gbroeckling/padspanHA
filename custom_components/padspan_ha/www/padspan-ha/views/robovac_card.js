@@ -157,6 +157,8 @@ const words = (code, text) => (REFUSED[code] ? REFUSED[code]()
   : W && W.REFUSED_MORE[code] ? W.REFUSED_MORE[code]() : String(text || code || ""));
 
 let _open = null;
+// What says the page may have gone from under the card: Home Assistant's route change, and the browser's Back.
+const LEFT = ["location-changed", "popstate"];
 
 /** Close the card, if one is open; then the host's api.onClose, if it gave one (the Mapping block's picker reads
  *  which robot is picked again). */
@@ -165,7 +167,10 @@ export function closeRobovacCard(){
   const o = _open;
   _open = null;
   if (o.timer) clearTimeout(o.timer);
-  if (typeof window !== "undefined" && window.removeEventListener) window.removeEventListener("keydown", o.esc);
+  if (typeof window !== "undefined" && window.removeEventListener) {
+    window.removeEventListener("keydown", o.esc);
+    for (const ev of LEFT) window.removeEventListener(ev, o.left);
+  }
   try { o.overlay.remove(); } catch (_) { /* gone with the page */ }
   try { if (typeof o.onClose === "function") o.onClose(); } catch (_) { /* the host's */ }
 }
@@ -226,9 +231,18 @@ export function openRobovacCard(api, info){
   const st = { status: null, err: null, rooms: null, mapCheck: null, room: "", edit: false, draft: {}, robots: null, who: null,
     segments: null, zoneRooms: null, areaMap: null, floorMap: null, atlas: null, atlasAt: 0, roomPick: [], roomPickAt: 0, starting: false };
   const o = { overlay, sheet, admin, st, timer: null, onClose: api && api.onClose,
-    esc: (e) => { if (e.key === "Escape") closeRobovacCard(); } };
+    esc: (e) => { if (e.key === "Escape") closeRobovacCard(); },
+    mark: `${Date.now()}-${Math.random()}`,
+    left: () => { if (!(history.state && history.state.padspanRobovac === o.mark)) closeRobovacCard(); } };
   _open = o;
-  if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("keydown", o.esc);
+  if (typeof window !== "undefined" && window.addEventListener) {
+    window.addEventListener("keydown", o.esc);
+    // The card lies over the page: it goes when a link is followed, even one to this same address (the Atlas, from a leak
+    // alarm's notice). The mark stays with the browser's history entry; following a link makes a new one without it, and
+    // one Back leads to may have an earlier opening's.
+    try { history.replaceState({ ...(history.state || {}), padspanRobovac: o.mark }, ""); } catch (_) { /* any route change closes it */ }
+    for (const ev of LEFT) window.addEventListener(ev, o.left);
+  }
 
   const button = (text, act, primary, disabled) => {
     const b = mk("button", primary ? C.primary : C.btn, text);

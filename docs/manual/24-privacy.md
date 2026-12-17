@@ -18,7 +18,7 @@ README's [Updates & Privacy](../../README.md#updates--privacy).
 | **An invite you claim** | `traks.ca` | Only when you press **Claim** or **No thanks** | The invite's token, and for Claim the email you type | Do nothing |
 | **Shared furniture library** | `padspan.traks.ca` | Only while it is on, when someone uses it | Searches, a piece's ID, a shared piece's recipe | Off by default |
 | **AI reads** | The AI behind your own AI Task | Only when someone starts one | One picture and PadSpan's instructions | No AI Task picked (the default) |
-| **Alerts** | Your own notify services (phone app, email) | When an alert fires | The alert's words | Don't set up alerts |
+| **Alerts** | Your own notify services (phone app, email) | When an alert fires | The alert's words, and the address of the page it opens (for a Follow alert, with the device's PadSpan ID in it, or its Bluetooth address if it has no ID; never a phone's Bluetooth key) | Don't set up alerts |
 
 Like any web request, each server sees your IP address.
 

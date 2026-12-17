@@ -18,7 +18,7 @@ Liste, Feld für Feld, steht im README unter [Updates & Privacy](../../../README
 | **Eine Einladung, die du einlöst** | `traks.ca` | Nur wenn du **Claim** oder **No thanks** drückst | Das Token der Einladung, und bei Claim die E-Mail-Adresse, die du eintippst | Nichts tun |
 | **Gemeinsame Möbelbibliothek** | `padspan.traks.ca` | Nur solange sie an ist, wenn jemand sie nutzt | Suchen, die ID eines Stücks, das Rezept eines geteilten Stücks | Ab Werk aus |
 | **KI-Lesevorgänge** | Die KI hinter deinem eigenen AI Task | Nur wenn jemand einen startet | Ein Bild und PadSpans Anweisungen | Kein AI Task gewählt (die Voreinstellung) |
-| **Alarme** | Deine eigenen notify-Dienste (Handy-App, E-Mail) | Wenn ein Alarm auslöst | Den Text des Alarms | Keine Alarme einrichten |
+| **Alarme** | Deine eigenen notify-Dienste (Handy-App, E-Mail) | Wenn ein Alarm auslöst | Den Text des Alarms und die Adresse der Seite, die er öffnet (bei einem Alarm aus Folgen mit der PadSpan-ID des Geräts, oder seiner Bluetooth-Adresse, wenn es keine ID hat; nie mit dem Bluetooth-Schlüssel eines Handys) | Keine Alarme einrichten |
 
 Wie bei jeder Webanfrage sieht jeder Server deine IP-Adresse.
 

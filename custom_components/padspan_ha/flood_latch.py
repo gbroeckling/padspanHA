@@ -81,7 +81,6 @@ held keeps the original time.
 
 import asyncio
 import functools
-import logging
 import time
 from typing import Any
 
@@ -91,7 +90,6 @@ from .const import DOMAIN, DATA_SETTINGS
 from .quiet_errors import note as _quiet_error
 from .rain_wet import ENTITY_KEY as _RAIN_ENTITY_KEY, reading as _reading
 
-_LOGGER = logging.getLogger(__name__)
 
 # 2 days (2026-09-19: "the alarm has to stay on for 2 days, or until
 # reset"). The panel reads the expires_at written from it (views/light_codes.js
@@ -204,7 +202,7 @@ async def _async_latch(hass: HomeAssistant, entity_id: str, state: Any = None) -
 # and the clear when it reads dry (issue #112; "still_said" keeps it to one).
 # Sent where Follow
 # alerts go (alert_store.follow_alert_targets), through the same dispatch
-# (presence_coordinator.async_send_follow_notify); with no Follow target set,
+# (presence_coordinator.async_send_follow_notice); with no Follow target set,
 # the auto-pick a Follow alert with no target uses: a mail notify first, else
 # the first notify target Home Assistant has; with none at all, nothing is
 # sent and the log says so. The latch record keeps "notified" (the first
@@ -266,17 +264,11 @@ async def _async_say(hass: HomeAssistant, entity_id: str, what: str, ts: float, 
     """Send one notice to every Follow alert target; True if one went."""
     try:
         title, message = notice(hass, entity_id, what, ts, rec)
+        from .alert_link import atlas_page  # noqa: PLC0415
         from .alert_store import follow_alert_targets  # noqa: PLC0415
-        from .presence_coordinator import async_send_follow_notify  # noqa: PLC0415
-        sent = False
-        for preferred, email in follow_alert_targets(hass) or [("", "")]:
-            try:
-                await async_send_follow_notify(hass, preferred, email, title, message)
-                sent = True
-            except Exception as err:  # noqa: BLE001 — FollowNotifyNotSent or the call's own
-                _LOGGER.warning("Emergency alarm notice not sent via %s: %s",
-                                preferred or email or "auto-detect", err)
-        return sent
+        from .presence_coordinator import async_send_follow_notice  # noqa: PLC0415
+        return await async_send_follow_notice(hass, follow_alert_targets(hass) or [("", "")], title, message,
+                                              "Emergency alarm notice", atlas_page(hass))
     except Exception:  # noqa: BLE001 — a notice must never stop the latch
         _quiet_error("flood_latch:notify")
         return False

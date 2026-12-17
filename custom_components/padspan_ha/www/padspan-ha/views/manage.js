@@ -27,6 +27,8 @@
 const FOCUS = await import(`./focus.js${new URL(import.meta.url).search}`);
 // Its words in the panel's language (views/i18n.js; English is the key).
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
+// Where an alert to a typed address goes: the same words as Follow's own form.
+const { goesToLine, testWentTo } = await import(`./follow.js${new URL(import.meta.url).search}`);
 
 export function render(ctx){
   const { el } = ctx.helpers;
@@ -2183,9 +2185,13 @@ function _buildNotifications(ctx, el){
       opt.selected = true;
       serviceSelect.appendChild(opt);
     }
+    const goesTo = goesToLine(ctx, el, () => (cfg.notify_service ? "" : (cfg.email || "").trim()));
+    goesTo.node.style.marginBottom = "8px";
+    emailInput.addEventListener("change", goesTo.show);
     serviceSelect.addEventListener("change", () => {
       cfg.notify_service = serviceSelect.value || undefined;
       ctx.state.followAlertConfig[addr] = cfg;
+      goesTo.show();
     });
 
     row.appendChild(el("div",{style:"display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-bottom:8px"},[
@@ -2198,6 +2204,7 @@ function _buildNotifications(ctx, el){
         serviceSelect,
       ]),
     ]));
+    row.appendChild(goesTo.node);
 
     // On-change toggle
     const chkChange = el("input",{type:"checkbox"});
@@ -2263,10 +2270,11 @@ function _buildNotifications(ctx, el){
       try {
         // The target alerts use (cfg).
         const svc = cfg.notify_service || "";
-        const payload = { service: svc || undefined };
+        const payload = { service: svc || undefined, key: obj.key || addr };
         if(testEmail) payload.email = testEmail;
-        await ctx.actions.wsCall("padspan_ha/notify_test", payload);
-        saveStatus.textContent = t("Test sent — check your notification app/inbox."); saveStatus.style.color = "#52b788";
+        const r = await ctx.actions.wsCall("padspan_ha/notify_test", payload);
+        saveStatus.textContent = (!svc && testWentTo(testEmail, r)) || t("Test sent — check your notification app/inbox.");
+        saveStatus.style.color = !svc && testEmail && r && (r.to_address === false || r.also) ? "#fbbf24" : "#52b788";
       } catch(e){
         // Whole: cut at 120 it lost the advice ("pick where to send again").
         saveStatus.textContent = (e?.message || String(e));

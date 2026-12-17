@@ -1194,4 +1194,130 @@ if (Cls) {
   } catch (e) { fail("trial card", "lifecycle", e); }
 }
 
-process.stdout.write(JSON.stringify({ scenarios, failures, blip, restart, emergency, emerg2, emerg3, emerg4, savedFloor, alarm, roomCtl, energy, robot, tell, trial }) + "\n", () => process.exit(failures.length ? 1 : 0));   // exit only once the result is written (a pipe holds 64 KiB)
+// A link to a card of this page (?card=, _cardLink): the beacon alarm's notice opens that robovac's card
+// (robot_beacon.py _tell_tag_off), a feature tip the emergency button's. At a page load, and while the page is open, when
+// Home Assistant only changes the route and says so (location-changed). Opened once per link, on this page's own links.
+const cardLink = {};
+if (Cls) {
+  const listeners = { "location-changed": new Set(), popstate: new Set() };
+  const realAdd = globalThis.addEventListener, realRemove = globalThis.removeEventListener;
+  globalThis.addEventListener = (t, fn) => { if (listeners[t]) listeners[t].add(fn); };
+  globalThis.removeEventListener = (t, fn) => { if (listeners[t]) listeners[t].delete(fn); };
+  const loc = { href: "http://ha.local/", get pathname() { return new URL(this.href).pathname; }, get search() { return new URL(this.href).search; } };
+  globalThis.location = loc;
+  globalThis.history = { state: null, replaceState(s, _t, url) { this.state = s; if (url) loc.href = new URL(url, loc.href).href; } };
+  // The card is a module of its own: its import lands a moment after the page's own work.
+  const settle = async () => { for (let i = 0; i < 4; i++) { await flush(); await new Promise(r => globalThis._realSetTimeout(r, 15)); } };
+  const said = (ev = "location-changed") => { for (const fn of [...listeners[ev]]) fn(); };
+  // A link followed: a new entry in the browser's history, with no state of ours, then Home Assistant says so.
+  const tap = async (url) => { loc.href = "http://ha.local" + url; history.state = null; said(); await settle(); };
+  const settings = { ...BASE, atlas_layout_v2: true, pro_has_key: true, vacuum_import_enabled: true };
+  const open = async (url, { more = {}, embedded = false } = {}) => {
+    loc.href = "http://ha.local" + url; history.state = null;
+    document.body.children.length = 0;
+    const hass = makeHass({ settings: { ...settings, ...more } });
+    const real = hass.callWS, asked = [];
+    hass.callWS = async (m) => { if (m.type === "padspan_ha/vacuum_robot_status") asked.push(m.robot || "1"); return real(m); };
+    const el = new Cls();
+    if (embedded) el._embedded = true;
+    const emerg = [];
+    el._openEmergencyCard = () => { emerg.push(1); };
+    el.connectedCallback();
+    el.hass = hass;
+    await el._boot(); await settle();
+    const cards = () => document.body._all().filter(n => n.className === "ps-robovac-card").length;
+    const clear = () => { for (const n of [...document.body.children]) n.dispatchEvent({ type: "click", target: n }); asked.length = 0; };   // the card, closed beside it
+    return { el, asked, emerg, cards, clear, done: () => { el.disconnectedCallback(); document.body.children.length = 0; } };
+  };
+  try {
+    let p = await open("/padspan-lights?card=robovac&robot=2");
+    cardLink.load = { cards: p.cards(), robot: p.asked[0], address: loc.href };
+    p.done(); await settle();
+    cardLink.listenersLeft = listeners["location-changed"].size + listeners.popstate.size;
+
+    // The card over the page. Whatever opened it, it goes with the page it was opened on.
+    const over = cardLink.over = {};
+    const opened = async (url, o) => { const q = await open(url, o); await q.el._openRobovac("1"); await settle(); return q; };
+    p = await opened("/padspan-lights");
+    said(); said("popstate"); await settle();                             // the route reported again; a dialog closed over it
+    over.same = p.cards();
+    await tap("/padspan-lights");                                         // a leak alarm's notice: this page, the same address
+    over.leakAlarm = p.cards();
+    await p.el._openRobovac("1"); await settle();
+    over.reopened = p.cards();
+    await tap("/padspan-ha?view=guests");
+    over.guests = p.cards();
+    await p.el._openRobovac("1"); await settle();
+    history.state = null; said("popstate"); await settle();               // the browser's Back, to another entry
+    over.back = p.cards();
+    const earlier = history.state = { padspanRobovac: "an earlier opening's" };
+    history.state = null; await p.el._openRobovac("1"); await settle();
+    history.state = earlier; said("popstate"); await settle();            // Back to one where the card was open before
+    over.backToOlder = p.cards();
+    await p.el._openRobovac("1"); await settle();
+    p.el.disconnectedCallback(); await settle();                          // the page taken off the screen
+    over.disconnected = p.cards();
+    p.el.isConnected = false;                                             // gone before the card had loaded
+    await p.el._openRobovac("1"); await settle();
+    over.goneFirst = p.cards();
+    p.done(); await settle();
+    p = await opened("/padspan-ha?view=overview", { embedded: true });
+    p.el.disconnectedCallback(); p.el.connectedCallback(); await settle(); // the Overview drawn again around it
+    over.redrawn = p.cards();
+    await tap("/padspan-ha?view=guests");
+    over.overviewToGuests = p.cards();
+    p.done(); await settle();
+
+    p = await open("/padspan-lights");
+    cardLink.plain = p.cards();
+    await tap("/padspan-lights?card=robovac&robot=3");
+    cardLink.open = { cards: p.cards(), robot: p.asked[0], address: loc.href };
+    p.clear();
+    said(); await settle(); await tap("/padspan-lights");                  // the route reported again, and one without a link
+    cardLink.unrelated = p.cards();
+    await tap("/padspan-lights?card=robovac&robot=3");                    // the same link tapped again
+    cardLink.again = { cards: p.cards(), robot: p.asked[0] };
+    p.clear();
+    await tap("/padspan-ha?view=overview&card=robovac&robot=3");          // PadSpan's other page: its own to read
+    cardLink.otherPage = { cards: p.cards(), address: loc.href };
+    // Off the screen when the link came (a phone's app asleep), and put back.
+    p.el.disconnectedCallback();
+    await tap("/padspan-lights?card=robovac&robot=4");
+    cardLink.away = p.cards();
+    p.el.connectedCallback(); await settle();
+    cardLink.back = { cards: p.cards(), robot: p.asked[0] };
+    p.done();
+
+    p = await open("/padspan-lights", { more: { vacuum_import_enabled: false } });
+    await tap("/padspan-lights?card=robovac&robot=1");
+    cardLink.noRobot = { cards: p.cards(), address: loc.href };
+    p.done();
+
+    // The Atlas as the panel's Overview (its own page switched off).
+    p = await open("/padspan-ha?view=overview", { embedded: true });
+    await tap("/padspan-ha?view=overview&card=robovac&robot=1");
+    cardLink.overview = { cards: p.cards(), address: loc.href };
+    p.clear();
+    await tap("/padspan-lights?card=robovac&robot=1");                    // on its way to the Atlas page: that page's
+    cardLink.overviewOther = { cards: p.cards(), address: loc.href };
+    p.done();
+
+    // ?card=emergency as it was at a load, and while the page is open too; the button there, then not.
+    for (const [name, button] of [["emergency", true], ["emergencyNoButton", false]]) {
+      p = await open("/padspan-lights");
+      const q = p.el.shadowRoot.querySelector.bind(p.el.shadowRoot);
+      p.el.shadowRoot.querySelector = (s) => (/lv-emerg-ring/.test(s) ? (button ? {} : null) : q(s));
+      loc.href = "http://ha.local/padspan-lights?card=emergency";
+      said(); said();                                                     // told of twice while it still looks for the button
+      await settle();
+      const first = p.emerg.length;
+      said(); await settle();
+      cardLink[name] = { first, after: p.emerg.length, address: loc.href, robovac: p.cards() };
+      p.done();
+    }
+  } catch (e) { fail("card link", "lifecycle", e); }
+  globalThis.addEventListener = realAdd; globalThis.removeEventListener = realRemove;
+  delete globalThis.location; delete globalThis.history;
+}
+
+process.stdout.write(JSON.stringify({ scenarios, failures, blip, restart, emergency, emerg2, emerg3, emerg4, savedFloor, alarm, roomCtl, energy, robot, tell, trial, cardLink }) + "\n", () => process.exit(failures.length ? 1 : 0));   // exit only once the result is written (a pipe holds 64 KiB)

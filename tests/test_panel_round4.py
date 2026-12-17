@@ -51,8 +51,9 @@ def test_a_calibration_confirm_does_not_block_other_views():
     render guard read it panel-wide: the sidebar moved, the content stayed."""
     s = _src("panel.js")
     assert 'if(this.state.view === "calibration" && (this.state._calibTune?._dragging' in s
-    sw = s[s.index("const _switchView = (id) => {"):]
-    sw = sw[:sw.index("this._renderNav();")]
+    assert "this._leaveView(id);" in s[s.index("const _switchView = (id) => {"):][:200]
+    sw = s[s.index("  _leaveView(id){"):]
+    sw = sw[:sw.index("\n  }\n")]
     assert "this.state._calibBeacon._confirming = false;" in sw and "this.state._calibTune._confirming = false;" in sw
 
 
