@@ -284,6 +284,13 @@ class LabelLinks:
         link = self.links.get(root)
         return link["path"][-1]["a"] if link else root
 
+    def last_heard(self, root: str) -> float | None:
+        """When the address the device uses now was last heard (the clock
+        step() is given), as the last step saw it; None before it has been.
+        The opt-in report's phone count (phone_report.py) reads it."""
+        last = self._last.get(self.current(root))
+        return float(last["ts"]) if last else None
+
     def shows_anything(self) -> bool:
         """Is there anything for overlay() to put on the screen?"""
         return bool(self.links or self.asks or any(n >= HINT_AFTER for n in self.moves.values()))

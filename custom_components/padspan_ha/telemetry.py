@@ -51,6 +51,18 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         PadSpan follows, and how its hand-overs went — followed, missed by
         reason, wrong links undone by themselves or by a person, tags back
         on their day key (env.findmy, and the findmy_* EVENTS)
+    phones, watches and tablets (health.phones, phone_report.py): how many
+        of each kind (an iPhone, an iPad, an Apple Watch, another Apple
+        device or Android, by the Companion app's model or the device's
+        name, never its broadcast) the Companion app knows and PadSpan hears; Apple devices on the air now
+        and how many are the house's own; how each one is followed (its key
+        and where the key came from, the Companion app's beacon, an address,
+        Find My, another integration, or not over Bluetooth at all); and for
+        each way, how often it had a fresh reading and a room, and how many
+        times it went unheard for over 10 minutes (while its person was home,
+        where that can be told); for a phone followed by a rotating address,
+        how long an address lasted and how many changes were carried or lost.
+        Kinds, ways, shares and counts; never a name, an address or a key
     up to 10 saved Showcase presets' VALUES (theme, Automorph settings, a
         few display toggles) — never the preset's own name — so popular
         combinations across installs can surface in every install's own
@@ -2783,6 +2795,11 @@ def _persist_counters(hass: HomeAssistant, now: bool = False) -> None:
                 out["screen_min"] = {k: list(v) for k, v in dom[_DATA_SCREEN_MIN].items()}
             if isinstance(dom.get(_DATA_WINDOW_START), (int, float)):
                 out["window_start"] = dom[_DATA_WINDOW_START]
+            # How each phone is followed and how well (phone_report.py), only once it has counted.
+            from . import phone_report as _phones  # noqa: PLC0415
+            _ph = _phones.saved(hass)
+            if _ph:
+                out["phones"] = _ph
             return out
         if now:
             hass.async_create_task(st.async_save(_snap()))
@@ -2836,6 +2853,9 @@ async def async_restore_counters(hass: HomeAssistant) -> None:
             st0 = saved.get("window_start")
             if isinstance(st0, (int, float)) and not isinstance(st0, bool) and 0 < st0 <= time.time():
                 dom[_DATA_WINDOW_START] = min(float(st0), _window_start(hass))
+            # The phones' counts from before the restart (phone_report.py), checked word by word.
+            from . import phone_report as _phones  # noqa: PLC0415
+            _phones.restore(hass, saved.get("phones"))
         _window_start(hass)
     _persist_counters(hass, now=True)
 
@@ -2887,6 +2907,14 @@ def _take_windows(hass: HomeAssistant) -> tuple[dict[str, int], dict[str, int], 
     except Exception:
         _quiet_error("telemetry:take_perf")
         pass
+    # The phones' window is kept aside in phone_report until the send is accepted,
+    # and the counters file saved again without it (_take_counters saved it before).
+    try:
+        from . import phone_report  # noqa: PLC0415
+        if not phone_report.take_window(hass).empty():
+            _persist_counters(hass, now=True)
+    except Exception:  # noqa: BLE001
+        _quiet_error("telemetry:take_phones")
     return usage, errors, ids, perf
 
 
@@ -2901,6 +2929,11 @@ def _give_back_windows(hass: HomeAssistant, taken: tuple[dict[str, int], dict[st
     except Exception:
         _quiet_error("telemetry:give_back_perf")
         pass
+    try:
+        from . import phone_report  # noqa: PLC0415
+        phone_report.give_back_window(hass)
+    except Exception:  # noqa: BLE001
+        _quiet_error("telemetry:give_back_phones")
     counters = hass.data.setdefault(DOMAIN, {}).setdefault(_DATA_COUNTERS, {})
     for k, v in usage.items():
         counters[k] = int(counters.get(k, 0)) + int(v)
@@ -4008,6 +4041,17 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     except Exception as err:
         _quiet_error("telemetry:payload_irk_capture_boards")
         _LOGGER.debug("Telemetry: irk_capture_boards left out: %s", err)
+    # Each phone, watch and tablet by kind and by the way it is followed, and
+    # how well each way worked since the last report (phone_report.py): does
+    # anything but a key follow an iPhone? Kinds, ways, shares and counts only.
+    try:
+        from . import phone_report as _phones  # noqa: PLC0415
+        health["phones"] = _phones.section(
+            hass, _phones.take_window(hass) if consume else _phones.window(hass),
+            getattr(coord, "data", None), ble.get("advertisements"), getattr(coord, "is_identified_object", None))
+    except Exception as err:
+        _quiet_error("telemetry:payload_phones")
+        _LOGGER.debug("Telemetry: phones left out: %s", err)
     try:
         from . import perf_sampler as _ps  # noqa: PLC0415
         _pw = _ps.take_window(hass) if consume else _ps.window(hass)
@@ -4347,6 +4391,9 @@ def _check_load_sections(payload: dict[str, Any]) -> None:
             _num(v, f"health.runs.{k}")
     if isinstance(health, dict) and "quiet_errors" in health:
         _quiet_errors.check_report(health["quiet_errors"])
+    if isinstance(health, dict) and "phones" in health:
+        from .phone_report import check as _phones_check  # noqa: PLC0415
+        _phones_check(health["phones"])
     if "addons" in payload:
         _addon_report.check(payload["addons"])
 
@@ -4567,6 +4614,11 @@ def reset_windows(hass: HomeAssistant) -> None:
     except Exception:
         _quiet_error("telemetry:reset_perf")
         pass
+    try:
+        from . import phone_report  # noqa: PLC0415
+        phone_report.reset_window(hass)
+    except Exception:  # noqa: BLE001
+        _quiet_error("telemetry:reset_phones")
 
 
 def async_setup_telemetry(hass: HomeAssistant) -> None:

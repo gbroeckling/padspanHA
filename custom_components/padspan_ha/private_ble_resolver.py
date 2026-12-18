@@ -395,6 +395,18 @@ class PrivateBLEResolver:
     IDENTITY_SOURCES = ("private_ble_device", "bluetooth_bond", "mobile_app",
                         "companion_sensor", "padspan", "irk_capture", "other")
 
+    def identities(self) -> list[tuple[str, str, str]]:
+        """(canonical id, source label, name) for each registered key, the label
+        one of IDENTITY_SOURCES. The usage report reads the label; the name
+        stays in Home Assistant (phone_report.py reads it only to tell a phone
+        from a watch)."""
+        out: list[tuple[str, str, str]] = []
+        for dev, info in zip(self._devices, getattr(self, "_source_info", [])):
+            src = str((info or {}).get("via") or (info or {}).get("source") or "other")
+            out.append((str(dev.get("canonical_id") or ""), src if src in self.IDENTITY_SOURCES else "other",
+                        str(dev.get("name") or "")))
+        return out
+
     def identity_breakdown(self, resolved_ids: set[str]) -> dict[str, Any]:
         """Per-identity resolution outcome, for the opt-in usage report.
 
@@ -418,14 +430,11 @@ class PrivateBLEResolver:
         by_source: dict[str, dict[str, int]] = {}
         total = 0
         resolving = 0
-        for dev, info in zip(self._devices, getattr(self, "_source_info", [])):
-            src = str((info or {}).get("via") or (info or {}).get("source") or "other")
-            if src not in self.IDENTITY_SOURCES:
-                src = "other"
+        for cid, src, _name in self.identities():
             slot = by_source.setdefault(src, {"total": 0, "resolving": 0})
             slot["total"] += 1
             total += 1
-            if dev.get("canonical_id") in resolved_ids:
+            if cid in resolved_ids:
                 slot["resolving"] += 1
                 resolving += 1
         return {

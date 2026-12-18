@@ -108,7 +108,12 @@ versions and flags</b>: how many receivers, floors, rooms and placed devices; wh
 on; how many times each screen and tool was used; how many minutes the busiest single display showed
 PadSpan, all day and from 07:00 to 23:00 (never which display: its random ID stays in Home Assistant
 and is forgotten after each report); how hard the machine works; the class of machine
-(memory band, processor kind, board family); errors by PadSpan file name. It carries a random install
+(memory band, processor kind, board family); for phones, watches and tablets, how many of each kind
+there are (an iPhone, an iPad, an Apple Watch, another Apple device or an Android device, as the
+Companion app or the device's name says), how each is followed (its key and where
+the key came from, the Companion app's beacon, an address, Find My, another integration, or not over
+Bluetooth) and how well that worked (how often it had a fresh reading and a room, and how many times
+it went unheard for over 10 minutes); errors by PadSpan file name. It carries a random install
 ID so installs are counted, not requests.</p>
 <p><b>Never</b>: Bluetooth addresses, phone keys or licence keys, any device, room, floor or entity name or
 ID, IP addresses, coordinates, or times finer than the day. Before every send, PadSpan checks every

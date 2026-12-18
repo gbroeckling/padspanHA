@@ -330,6 +330,17 @@ perf_sampler:stop
 perf_sampler:timer_loop
 perf_sampler:timer_sample
 perf_sampler:timer_sizes
+phone_report:air
+phone_report:apps
+phone_report:identified
+phone_report:keys
+phone_report:labels
+phone_report:last_heard
+phone_report:note_poll
+phone_report:people
+phone_report:restore
+phone_report:what
+phone_report:zones
 plan_ai:ask
 plan_ai:bump
 plan_ai:bump_once
@@ -646,6 +657,7 @@ telemetry:ensure_plan_ai
 telemetry:ensure_snapshot
 telemetry:give_back_log_counts
 telemetry:give_back_perf
+telemetry:give_back_phones
 telemetry:give_back_resolvers
 telemetry:history_days
 telemetry:len
@@ -673,6 +685,7 @@ telemetry:payload_log_counts
 telemetry:payload_maps_vanished
 telemetry:payload_onboarding
 telemetry:payload_perf
+telemetry:payload_phones
 telemetry:payload_pinned_movers
 telemetry:payload_plans
 telemetry:payload_plans_out_of_shape
@@ -688,6 +701,7 @@ telemetry:persist_counters
 telemetry:positioning_now
 telemetry:reset_log_counts
 telemetry:reset_perf
+telemetry:reset_phones
 telemetry:reset_resolvers
 telemetry:restore_counters
 telemetry:send_last_day
@@ -702,6 +716,7 @@ telemetry:stop_perf
 telemetry:stop_unsub
 telemetry:take_log_counts
 telemetry:take_perf
+telemetry:take_phones
 telemetry:take_resolvers
 telemetry:temp_fresh_note
 tell:bump

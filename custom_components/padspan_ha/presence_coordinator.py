@@ -1836,6 +1836,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             result = await self._async_poll()
             self._note_steadiness(result)
+            # How each phone is followed and how well, for the opt-in report (phone_report.py; nothing while it is off).
+            from . import phone_report as _phones  # noqa: PLC0415
+            _phones.note_poll(self.hass, result, self.is_identified_object)
             self._fusion_nudges = 0
             self._count_stay_put()
             self._maybe_refresh_heldout()
