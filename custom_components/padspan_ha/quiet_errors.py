@@ -594,6 +594,8 @@ snapshot:espresense
 snapshot:excluded_sources
 snapshot:findmy_bridge
 snapshot:findmy_bridge_step
+snapshot:held_ads
+snapshot:held_ads_answer
 snapshot:held_answer
 snapshot:held_count
 snapshot:held_heard

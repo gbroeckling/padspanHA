@@ -113,6 +113,7 @@ def _builds(monkeypatch, n: int, over: int | None = None, under: int | None = No
         snap = await orig(hass)
         answer = await SB.held_objects(hass, snap)
         out.append({"snap": snap, "held": answer["list"], "merged": answer["merged"], "hass": hass,
+                    "held_ads": list(await SB.held_adverts(hass, snap)),
                     "strangers": SB._history_strangers(hass.data[DOMAIN][DATA_OBJECT_HISTORY])})
         return snap
     monkeypatch.setattr(SB, "_build_live_snapshot", build)
@@ -222,20 +223,49 @@ def test_shown_with_the_answer_the_list_is_what_it_was_before(big, before):
     assert len(held_leads) == 1 and len(held_leads[0]["all_addresses"]) == 20
 
 
-def test_an_advert_of_a_held_stranger_still_names_its_device(big, before):
-    """The Bluetooth adverts (kept 4 h): one whose device the update leaves
-    out keeps its link to it, as it had when the device was listed."""
-    seen = 0
+def test_the_update_carries_the_adverts_of_now_and_of_what_it_lists(big):
+    for b in big:
+        ble = b["snap"]["ble"]
+        listed = set()
+        for o in b["snap"]["objects"]["list"]:
+            listed.update(str(a).upper() for a in (o.get("address"), o.get("current_address"), *(o.get("all_addresses") or ())) if a)
+        assert all(a["age_s"] <= 900 or a["address"].upper() in listed for a in ble["advertisements"])
+        assert ble["held_ads"] == len(b["held_ads"])
+        # Each receiver that heard a held advert says so; the others don't.
+        assert {r["source"] for r in ble["radios"] if r.get("held_ads")} == {a["source"] for a in b["held_ads"]}
+        assert all(a["age_s"] > 900 and a["address"].upper() not in listed for a in b["held_ads"])
+    assert big[-1]["snap"]["ble"]["held_ads"] > 0          # adverts heard at the start are past 15 minutes by the end
+
+
+def test_with_the_held_adverts_the_list_is_what_it_was_before(big, before):
+    """The update's adverts and the held ones: every advert of the list
+    before, each with its maker, type and services and the link to its device
+    as before. An advert whose device is held carries that device's key, kind
+    and label, and its own name and type (the device isn't in the update for
+    the screen to read them from)."""
     for b_new, b_old in zip(big, before):
-        held = _keys(b_new["held"]) | {k for k in b_new["hass"].data[DOMAIN][SB._HELD][0]}
-        old_ads = {(a["address"], a["source"]): a for a in b_old["snap"]["ble"]["advertisements"]}
-        for ad in b_new["snap"]["ble"]["advertisements"]:
-            if "ble:" + ad["address"].upper() not in held:
-                continue
-            seen += 1
-            want = old_ads[(ad["address"], ad["source"])]["_xref"]
-            assert ad["_xref"] and (ad["_xref"]["key"], ad["_xref"]["kind"]) == (want["key"], want["kind"])
-    assert seen                                     # adverts heard at the start are past 15 minutes by the end
+        old = {(a["address"], a["source"]): a for a in b_old["snap"]["ble"]["advertisements"]}
+        new = {(a["address"], a["source"]): a for a in b_new["snap"]["ble"]["advertisements"] + b_new["held_ads"]}
+        assert set(new) == set(old)
+        held = set(b_new["hass"].data[DOMAIN][SB._HELD][0])
+        listed = _keys(b_new["snap"]["objects"]["list"])
+        for k, a in new.items():
+            w = old[k]
+            if set(a["_xref"] or ()) == {"key", "kind", "label"}:          # its device is held
+                assert (a["_xref"]["key"], a["_xref"]["kind"]) == (w["_xref"]["key"], w["_xref"]["kind"])
+                assert a.get("best_name") and a.get("company_name") == w.get("company_name")
+            elif a != w:
+                # Before, the list's last row with the address won, an hours-old
+                # row now held (a beacon pack's split twin); the update's own
+                # device has it now. Nothing else differs.
+                assert w["_xref"]["key"] in held and a["_xref"]["key"] in listed, k
+                assert {f: v for f, v in a.items() if f != "_xref"} == {f: v for f, v in w.items() if f != "_xref"}, k
+
+
+def test_below_the_count_the_adverts_are_as_before(monkeypatch):
+    b = _builds(monkeypatch, 1500)[-1]
+    assert "held_ads" not in b["snap"]["ble"] and not any("held_ads" in r for r in b["snap"]["ble"]["radios"])
+    assert b["held_ads"] == [] and SB._HELD_ADS not in b["hass"].data[DOMAIN]
 
 
 def test_asking_changes_nothing_in_the_history(big):
@@ -278,8 +308,10 @@ def test_the_answer_comes_over_the_websocket(big):
     asyncio.new_event_loop().run_until_complete(SB.ws_objects_held(hass, conn, {"id": 7}))
     assert sent and sent[0][0] == 7 and len(sent[0][1]["list"]) == len(b["held"])
     assert set(sent[0][1]["merged"]) == set(b["merged"])
+    asyncio.new_event_loop().run_until_complete(SB.ws_adverts_held(hass, conn, {"id": 8}))
+    assert sent[1][0] == 8 and len(sent[1][1]["advertisements"]) == len(b["held_ads"]) > 0
     from custom_components.padspan_ha import websocket as W
-    assert W.ws_objects_held is SB.ws_objects_held
+    assert W.ws_objects_held is SB.ws_objects_held and W.ws_adverts_held is SB.ws_adverts_held
 
 
 def test_the_history_keeps_its_rows_and_its_expiry():

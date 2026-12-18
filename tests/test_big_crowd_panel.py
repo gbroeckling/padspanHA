@@ -89,3 +89,21 @@ def test_devices_follow_and_the_counts(seen):
     assert s["follow"] == {"before": True, "after": True, "calls": 1}      # a held stranger chosen is found once in
     assert s["diagnostics"] == {"total": True, "threw": ""}
     assert s["monitor"] == {"total": True, "threw": ""}
+
+
+def test_the_held_adverts_go_back_into_the_update_on_screens_that_read_them(seen):
+    """panel.js _mergeHeldAds: on Bluetooth (one of HELD_AD_VIEWS) the held
+    adverts are asked for once a visit and put back into every update in the
+    list's order (age, then address), each once, their ages going on; another
+    screen's update, and one with no held_ads (below the count), as it is."""
+    a = seen["adverts"]
+    assert a["before"] == 2 and a["renders"] == 2 and a["calls"] == 2       # two visits, two answers
+    assert a["order"] == ["C4:00:00:00:00:01|s1", "C4:00:00:00:00:02|s1", "C4:5A:00:00:00:0A|s2", "C4:5A:00:00:00:0B|s1"]
+    assert a["ages"] == [5, 2000, 4000, 7000]
+    assert a["polls"] == 120 and a["lastAges"] == [4600, 7600]               # ten minutes of updates
+    assert a["otherSame"] and a["smallSame"]
+
+
+def test_a_receiver_that_heard_held_adverts_is_called_what_it_was(seen):
+    assert seen["adverts"]["status"] == {"s2": "listening", "s3": "idle"}
+    assert seen["adverts"]["heard"] == ["s1", "s2"]

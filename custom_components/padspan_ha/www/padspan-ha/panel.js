@@ -172,6 +172,14 @@ import(`./views/light_codes.js?b=${BUILD_ID}`)
 // One name per device, on the server's word (views/device_name.js). Used here by
 // the device window; until it lands, the window reads the fields itself.
 let DEVICE_NAME = null;
+// The screens that read old adverts (ble.advertisements, older than 15
+// minutes): above a big crowd's count the update leaves those out
+// (ble.held_ads), and while one of these is open they are asked for once each
+// visit (padspan_ha/adverts_held) and put back into every update
+// (_mergeHeldAds). The others read only recent adverts.
+const HELD_AD_VIEWS = new Set(["bluetooth", "presence", "monitor", "calibration", "follow", "qa", "sandbox"]);
+// An advert this old in the update is kept when it leaves it (it is being held back).
+const HELD_AD_LEAVING_S = 780;
 // A big crowd's strangers not heard for 15 minutes, for the scanner window's list (views/held_objects.js).
 let HELD_OBJECTS = null;
 import(`./views/held_objects.js?b=${BUILD_ID}`)
@@ -692,7 +700,8 @@ function scannerStatus(radio, ads){
   if(typeof lh === "number" && lh < 120)
     return { label:t("listening"), cls:"badge", style:"background:rgba(56,189,248,.14);color:#38bdf8", title:t("Last heard {n}s ago — online and receiving BLE broadcasts", { n: Math.round(lh) }) };
   const src = radio.source || "";
-  const hasAds = Array.isArray(ads) && ads.some(a => a.source === src);
+  // held_ads: a big crowd's update left out adverts this receiver heard (#91).
+  const hasAds = radio.held_ads === true || (Array.isArray(ads) && ads.some(a => a.source === src));
   if(hasAds)
     return { label:t("listening"), cls:"badge", style:"background:rgba(56,189,248,.14);color:#38bdf8", title:t("Online and receiving BLE broadcasts (passive mode)") };
   if(typeof lh === "number" && lh < 600)
@@ -3623,6 +3632,7 @@ class PadSpanHaApp extends HTMLElement {
       if(snap && typeof snap === "object"){
         this.state.live.snapshot = snap;
         this.state.live.error = null;
+        this._mergeHeldAds();
         this._recomputeDerived();
         const objCount = snap?.objects?.summary?.total ?? 0;
         this._logEvent("snapshot", `${objCount} objects`);
@@ -5508,6 +5518,47 @@ class PadSpanHaApp extends HTMLElement {
   }
 
   /** Show a detail modal for a BLE scanner: status, network info, area, visible devices. */
+  /**
+   * A big crowd (#91, ble.held_ads): on a screen in HELD_AD_VIEWS, the adverts
+   * the update left out are put back into the live snapshot, as the list had
+   * them (by age, then address). Asked for once each visit to such a screen,
+   * never by the 5 s update; an advert leaving the update meanwhile is kept
+   * until the next visit asks again. Any other snapshot is left as it is.
+   */
+  _mergeHeldAds(){
+    const snap = this.state.live && this.state.live.snapshot;
+    const ble = snap && snap.ble;
+    if(!ble || !(ble.held_ads > 0) || !Array.isArray(ble.advertisements) || ble._heldMerged) return;
+    if(this.state.dataMode !== "live" || !HELD_AD_VIEWS.has(this.state.view) || this._visitView !== this.state.view) return;
+    const h = this._heldAds || (this._heldAds = { list: null, at: 0, visit: null, asking: false, leaving: new Map() });
+    const now = Date.now();
+    const key = (a) => String(a && a.address) + "|" + String(a && a.source);
+    for(const a of ble.advertisements){
+      if(a && typeof a.age_s === "number" && a.age_s >= HELD_AD_LEAVING_S) h.leaving.set(key(a), { a, at: now });
+    }
+    const visit = this.state.view + ":" + this.state._viewVisit;
+    if(h.visit !== visit && !h.asking){
+      h.asking = true;
+      h.visit = visit;
+      this._callWS({ type: "padspan_ha/adverts_held" })
+        .then(res => { h.list = Array.isArray(res && res.advertisements) ? res.advertisements : []; h.at = Date.now(); h.leaving = new Map(); })
+        .catch(() => {})
+        .finally(() => {
+          h.asking = false;
+          if(this.state.view + ":" + this.state._viewVisit === visit){ this._mergeHeldAds(); this._scheduleRender(); }
+        });
+    }
+    if(!h.list) return;
+    const seen = new Set(ble.advertisements.map(key));
+    const grown = (a, at) => typeof a.age_s === "number" ? Object.assign({}, a, { age_s: a.age_s + (now - at) / 1000 }) : a;
+    const out = ble.advertisements.slice();
+    for(const a of h.list){ const k = key(a); if(!seen.has(k)){ seen.add(k); out.push(grown(a, h.at)); } }
+    for(const [k, v] of h.leaving){ if(!seen.has(k)){ seen.add(k); out.push(grown(v.a, v.at)); } }
+    const age = (a) => typeof a.age_s === "number" ? a.age_s : 1e9;
+    out.sort((a, b) => (age(a) - age(b)) || (String(a.address || "") < String(b.address || "") ? -1 : String(a.address || "") > String(b.address || "") ? 1 : 0));
+    snap.ble = Object.assign({}, ble, { advertisements: out, _heldMerged: true });
+  }
+
   _showScannerDetail(scanner, opening){
     const snap = this.state.live?.snapshot;
     // A big crowd's older strangers: asked for once each time this window
@@ -5865,6 +5916,7 @@ class PadSpanHaApp extends HTMLElement {
     // A visit to a view: counted each time a view is drawn after another one (the rooms helper's "came back later",
     // views/ai_wizard_offer.js stepSeen, means a later visit, not only a reload).
     if(this.state.view !== this._visitView){ this._visitView = this.state.view; this.state._viewVisit = (this.state._viewVisit || 0) + 1; }
+    this._mergeHeldAds();
     // Setup steps into or out of the menu as the house's steps get done (_setupInMenu): the menu follows.
     { const _inMenu = this._setupInMenu(); if(_inMenu !== this._setupMenuShown){ this._setupMenuShown = _inMenu; this._renderNav(); } }
     this._wifiProbe();

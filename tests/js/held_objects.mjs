@@ -248,4 +248,56 @@ const out = {};
     monitor: { total: /\b4 objects/.test(monText), threw: monText.startsWith("THREW") ? monText.slice(0, 300) : "" },
   };
 }
+// ── The adverts: panel.js _mergeHeldAds, scannerStatus, and status_dot's heardSources ──
+{
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(ROOT + "/custom_components/padspan_ha/www/padspan-ha/panel.js", "utf8").replace(/\r\n/g, "\n");
+  const lift = (head) => {
+    const a = src.indexOf(head);
+    let depth = 0, end = -1;
+    for (let j = src.indexOf("{", a); j < src.length; j++) { if (src[j] === "{") depth++; else if (src[j] === "}") { depth--; if (!depth) { end = j + 1; break; } } }
+    return src.slice(a, end);
+  };
+  const views = src.match(/const HELD_AD_VIEWS = (new Set\([^)]*\));/)[1];
+  const leavingS = Number(src.match(/const HELD_AD_LEAVING_S = (\d+);/)[1]);
+  const Panel = new Function("HELD_AD_VIEWS", "HELD_AD_LEAVING_S", `return class { ${lift("\n  _mergeHeldAds(){")} };`)(eval(views), leavingS);
+  const scannerStatus = new Function("t", `${lift("function scannerStatus(radio, ads){")}; return scannerStatus;`)((s) => s);
+  const SD = await V("status_dot.js");
+  const ad = (address, source, age_s) => ({ address, source, age_s, rssi: -70 });
+  const HELD_ADS = [ad("C4:5A:00:00:00:0A", "s2", 4000), ad("C4:5A:00:00:00:0B", "s1", 7000), ad("C4:00:00:00:00:01", "s1", 5)];
+  const calls = [];
+  let renders = 0;
+  const p = new Panel();
+  p._callWS = async (m) => { calls.push(m.type); return { advertisements: HELD_ADS }; };
+  p._scheduleRender = () => { renders++; };
+  const snapOf = (extra = {}) => ({ ble: { radios: [{ source: "s1" }, { source: "s2", held_ads: true }],
+    advertisements: [ad("C4:00:00:00:00:01", "s1", 5), ad("C4:00:00:00:00:02", "s1", 2000)], held_ads: 2, ...extra } });
+  p.state = { dataMode: "live", view: "bluetooth", _viewVisit: 1, live: { snapshot: snapOf() } };
+  p._visitView = "bluetooth";
+  p._mergeHeldAds();
+  const before = p.state.live.snapshot.ble.advertisements.length;
+  await flush();
+  const merged = p.state.live.snapshot.ble.advertisements;
+  // Updates every 5 s for ten minutes: none asks again; each gets the held ones back.
+  let polls = 0;
+  for (let i = 0; i < 120; i++) { now += 5000; p.state.live.snapshot = snapOf(); p._mergeHeldAds(); polls += p.state.live.snapshot.ble.advertisements.length === 4 ? 1 : 0; }
+  const last = p.state.live.snapshot.ble.advertisements;
+  // Another screen: the update as it is.
+  p.state.view = "overview"; p._visitView = "overview"; p.state._viewVisit = 2;
+  const other = snapOf(); p.state.live.snapshot = other; p._mergeHeldAds();
+  const otherSame = p.state.live.snapshot === other && other.ble.advertisements.length === 2;
+  // Back on Bluetooth: a new visit asks again.
+  p.state.view = "bluetooth"; p._visitView = "bluetooth"; p.state._viewVisit = 3;
+  p.state.live.snapshot = snapOf(); p._mergeHeldAds(); await flush();
+  // Below the count (no held_ads): untouched.
+  const small = { ble: { radios: [], advertisements: [ad("C4:00:00:00:00:01", "s1", 5)] } };
+  p.state.live.snapshot = small; p._mergeHeldAds();
+  out.adverts = {
+    before, calls1: 1, renders, order: merged.map(a => a.address + "|" + a.source),
+    ages: merged.map(a => Math.round(a.age_s)), polls, lastAges: last.slice(2).map(a => Math.round(a.age_s)),
+    otherSame, calls: calls.length, smallSame: p.state.live.snapshot === small && !small.ble._heldMerged,
+    status: { s2: scannerStatus({ source: "s2", held_ads: true }, []).label, s3: scannerStatus({ source: "s3" }, []).label },
+    heard: [...SD.heardSources({ ble: { radios: [{ source: "s2", held_ads: true }, { source: "s3" }], advertisements: [ad("x", "s1", 1)] } })].sort(),
+  };
+}
 console.log(JSON.stringify(out));

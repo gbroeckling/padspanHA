@@ -149,6 +149,11 @@ _HOLD_KINDS = ("ble", "ibeacon")
 _HOLD_ON = "_obj_hist_hold_on"
 _HELD = "_obj_hist_held"
 _HELD_DEDUP = "_obj_hist_held_dedup"
+# hass.data[DOMAIN]: the adverts the last build left out of the update while
+# holding ({"ads", "done": enriched yet}, for held_adverts), and the lock its
+# first answer enriches them under.
+_HELD_ADS = "_obj_hist_held_ads"
+_HELD_ADS_LOCK = "_obj_hist_held_ads_lock"
 
 
 def _non_resolvable_private(obj: dict[str, Any]) -> bool:
@@ -625,6 +630,116 @@ def _address_makers(objects: list, radio_says: Any) -> tuple[int, int]:
             _o["address_type"] = _at
         _apply_address_maker(_o, _mac, _at)
     return _macs, _typed
+
+
+def _xref_of(_xobj: dict[str, Any]) -> dict[str, Any]:
+    """An advert's cross-reference to the listed object it belongs to."""
+    _xr = {
+        "key": _xobj.get("key"),
+        "kind": _xobj.get("kind"),
+        "label": _xobj.get("user_label") or _xobj.get("name"),
+        # "label" falls back to the name, often the address: only
+        # this one says someone named the device.
+        **({"user_label": _xobj["user_label"]} if _xobj.get("user_label") else {}),
+        "identified": _xobj.get("identified", False),
+        "room": _xobj.get("room"),
+    }
+    if _xobj.get("canonical_id"):
+        _xr["canonical_id"] = _xobj["canonical_id"]
+    if _xobj.get("findmy"):
+        _xr["findmy"] = True      # the Monitor list's Find My badge (round 9)
+    if _xobj.get("all_addresses"):
+        _xr["all_addresses"] = list(
+            _xobj["all_addresses"]
+        )[:_XREF_ADDR_SAMPLE]
+    if _xobj.get("ibeacon_uuid"):
+        _xr["ibeacon_uuid"] = _xobj["ibeacon_uuid"]
+        _xr["ibeacon_major"] = _xobj.get("ibeacon_major")
+        _xr["ibeacon_minor"] = _xobj.get("ibeacon_minor")
+    if _xobj.get("entity_id"):
+        _xr["entity_id"] = _xobj["entity_id"]
+    return _xr
+
+
+def _advert_index(objects: list) -> dict[str, dict[str, Any]]:
+    """Each listed object by every address it has (an advert's way to it)."""
+    _obj_by_addr: dict[str, dict[str, Any]] = {}
+    for _o in objects:
+        for _a in ([_o.get("address")] + (_o.get("all_addresses") or [])):
+            if _a:
+                _obj_by_addr[str(_a).upper()] = _o
+    return _obj_by_addr
+
+
+def _enrich_adverts(hass: HomeAssistant, ads: list, obj_by_addr: dict, classify: bool, radio_says: Any,
+                    held_rows: set[int] | None = None) -> None:
+    """Each advert's maker, type and services, and its link to its object
+    (_xref); an advert with no listed object gets its own name and type.
+    `held_rows` (held_adverts): ids of the history rows obj_by_addr holds too,
+    held strangers, whose adverts get the held link below."""
+    from .ble_enrichment import enrich_object as _enrich_ad
+
+    def _held_link(_ad: dict[str, Any], _hr: dict[str, Any]) -> None:
+        _ad["_xref"] = {"key": _hr.get("key"), "kind": _hr.get("kind"),
+                        "label": _hr.get("user_label") or _hr.get("name")}
+        _apply_detail(_ad, classify)  # the device isn't in the list to read
+
+    # A big crowd: an advert of a stranger the update leaves out still
+    # names its device, from the history's row: what the adverts list
+    # shows of a stranger's (key, kind, label), and its own name and type
+    # as an advert with no device has them (thousands of adverts: no more).
+    _held_ad = hass.data.get(DOMAIN, {}).get(_HELD)
+    _held_ad_keys = set(_held_ad[0]) if _held_ad else ()
+    _held_ad_rows = hass.data.get(DOMAIN, {}).get(DATA_OBJECT_HISTORY) or {}
+    for _ad in ads:
+        _enrich_ad(_ad)  # adds company_name, device_type, service_names, service_uuid_map
+        _ad_addr = str(_ad.get("address") or "").upper()
+        _apply_address_maker(_ad, _ad_addr, radio_says(_ad_addr, _ad.get("address_type")))
+        _xobj = obj_by_addr.get(_ad_addr)
+        if _xobj and held_rows is not None and id(_xobj) in held_rows:
+            _held_link(_ad, _xobj)
+        elif _xobj:
+            _ad["_xref"] = _xref_of(_xobj)
+            _ad.pop("maker_source", None)  # the object says it
+        elif _held_ad_keys and "ble:" + _ad_addr in _held_ad_keys:
+            _held_link(_ad, _held_ad_rows.get("ble:" + _ad_addr) or {})
+        else:
+            _ad["_xref"] = None
+            _apply_detail(_ad, classify)  # a row with an object reads the object's
+
+
+def _hold_adverts(hass: HomeAssistant, snapshot: dict) -> None:
+    """A big crowd (#91), while strangers are held: the update's adverts are
+    the ones heard in the last _AROUND_NOW_S and every one of a listed device
+    (someone's, an entity's, one heard now). The others wait in
+    hass.data[DOMAIN][_HELD_ADS] for held_adverts; the update says how many
+    (ble.held_ads), and each receiver that heard any of them says so (its
+    held_ads: true), so a receiver is called what it was before."""
+    dom = hass.data.setdefault(DOMAIN, {})
+    ble = snapshot.get("ble")
+    if not dom.get(_HELD) or not isinstance(ble, dict) or not isinstance(ble.get("advertisements"), list):
+        dom.pop(_HELD_ADS, None)
+        return
+    listed: set[str] = set()
+    for o in (snapshot.get("objects") or {}).get("list") or []:
+        for a in (o.get("address"), o.get("current_address"), *(o.get("all_addresses") or ())):
+            if a:
+                listed.add(str(a).upper())
+    keep, gone = [], []
+    for ad in ble["advertisements"]:
+        age = ad.get("age_s")
+        if (not isinstance(age, (int, float)) or age <= _AROUND_NOW_S
+                or str(ad.get("address") or "").upper() in listed):
+            keep.append(ad)
+        else:
+            gone.append(ad)
+    ble["advertisements"] = keep
+    ble["held_ads"] = len(gone)
+    sources = {str(a["source"]) for a in gone if a.get("source")}
+    for r in ble.get("radios") or ():
+        if isinstance(r, dict) and str(r.get("source")) in sources:
+            r["held_ads"] = True
+    dom[_HELD_ADS] = {"ads": gone, "done": False}
 
 
 async def _build_live_snapshot(hass: HomeAssistant) -> dict:
@@ -3639,6 +3754,13 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
         _quiet_error("snapshot:device_registry")
         _LOGGER.debug("DeviceRegistry enrichment: %s", _dr_err)
 
+    # A big crowd: the adverts of strangers not heard for 15 minutes wait for
+    # held_adverts (none of the passes below is paid for them).
+    try:
+        _hold_adverts(hass, snapshot)
+    except Exception:
+        _quiet_error("snapshot:held_ads")
+
     # ── Apple Device Classification (setting: apple_auto_classify) ──
     # A Find My advertisement's status byte says what sent it: an AirTag,
     # another brand's Find My tag, AirPods or an Apple device (findmy.py).
@@ -3682,64 +3804,8 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
 
     # ── Enrich raw advertisements with decoded metadata + object cross-reference ──
     try:
-        from .ble_enrichment import enrich_object as _enrich_ad
-        _obj_by_addr: dict[str, dict[str, Any]] = {}
-        for _o in (snapshot.get("objects") or {}).get("list") or []:
-            for _a in ([_o.get("address")] + (_o.get("all_addresses") or [])):
-                if _a:
-                    _obj_by_addr[str(_a).upper()] = _o
-        _raw_ads = (snapshot.get("ble") or {}).get("advertisements") or []
-
-        def _xref_of(_xobj: dict[str, Any]) -> dict[str, Any]:
-            _xr = {
-                "key": _xobj.get("key"),
-                "kind": _xobj.get("kind"),
-                "label": _xobj.get("user_label") or _xobj.get("name"),
-                # "label" falls back to the name, often the address: only
-                # this one says someone named the device.
-                **({"user_label": _xobj["user_label"]} if _xobj.get("user_label") else {}),
-                "identified": _xobj.get("identified", False),
-                "room": _xobj.get("room"),
-            }
-            if _xobj.get("canonical_id"):
-                _xr["canonical_id"] = _xobj["canonical_id"]
-            if _xobj.get("findmy"):
-                _xr["findmy"] = True      # the Monitor list's Find My badge (round 9)
-            if _xobj.get("all_addresses"):
-                _xr["all_addresses"] = list(
-                    _xobj["all_addresses"]
-                )[:_XREF_ADDR_SAMPLE]
-            if _xobj.get("ibeacon_uuid"):
-                _xr["ibeacon_uuid"] = _xobj["ibeacon_uuid"]
-                _xr["ibeacon_major"] = _xobj.get("ibeacon_major")
-                _xr["ibeacon_minor"] = _xobj.get("ibeacon_minor")
-            if _xobj.get("entity_id"):
-                _xr["entity_id"] = _xobj["entity_id"]
-            return _xr
-
-        # A big crowd: an advert of a stranger the update leaves out still
-        # names its device, from the history's row: what the adverts list
-        # shows of a stranger's (key, kind, label), and its own name and type
-        # as an advert with no device has them (thousands of adverts: no more).
-        _held_ad = hass.data.get(DOMAIN, {}).get(_HELD)
-        _held_ad_keys = set(_held_ad[0]) if _held_ad else ()
-        _held_ad_rows = hass.data.get(DOMAIN, {}).get(DATA_OBJECT_HISTORY) or {}
-        for _ad in _raw_ads:
-            _enrich_ad(_ad)  # adds company_name, device_type, service_names, service_uuid_map
-            _ad_addr = str(_ad.get("address") or "").upper()
-            _apply_address_maker(_ad, _ad_addr, _radio_says(_ad_addr, _ad.get("address_type")))
-            _xobj = _obj_by_addr.get(_ad_addr)
-            if _xobj:
-                _ad["_xref"] = _xref_of(_xobj)
-                _ad.pop("maker_source", None)  # the object says it
-            elif _held_ad_keys and "ble:" + _ad_addr in _held_ad_keys:
-                _hr = _held_ad_rows.get("ble:" + _ad_addr) or {}
-                _ad["_xref"] = {"key": _hr.get("key"), "kind": _hr.get("kind"),
-                                "label": _hr.get("user_label") or _hr.get("name")}
-                _apply_detail(_ad, _classify)  # the device isn't in the list to read
-            else:
-                _ad["_xref"] = None
-                _apply_detail(_ad, _classify)  # a row with an object reads the object's
+        _enrich_adverts(hass, (snapshot.get("ble") or {}).get("advertisements") or [],
+                        _advert_index((snapshot.get("objects") or {}).get("list") or []), _classify, _radio_says)
     except Exception:
         _quiet_error("snapshot:ad_enrichment")
         pass
@@ -4101,6 +4167,68 @@ async def held_objects(hass: HomeAssistant, snap: dict | None = None) -> dict[st
             _LOGGER.debug("Held objects not finished: %s", err)
         out.extend(part)
     return {"list": out, "merged": merged}
+
+
+async def held_adverts(hass: HomeAssistant, snap: dict | None = None) -> list[dict[str, Any]]:
+    """The adverts the last build left out of the update (_hold_adverts), each
+    as the full list had it: Find My type, maker, type and services, the link
+    to its object. `snap`: the live update they go with (the cached one when
+    not given). Enriched once per build, on the first request, a thousand at a
+    time. [] while nothing is held."""
+    dom = hass.data.get(DOMAIN, {})
+    held = dom.get(_HELD_ADS)
+    if not held:
+        return []
+    lock = dom.get(_HELD_ADS_LOCK)
+    if lock is None:
+        lock = dom[_HELD_ADS_LOCK] = asyncio.Lock()
+    async with lock:
+        if not held["done"]:
+            if snap is None:
+                cached = dom.get(_DATA_SNAPSHOT_CACHE)
+                snap = cached[1] if cached else {}
+            # Every address to its object as the list had them before: the
+            # update's objects and the held rows in the list's old order, the
+            # last one with an address its owner, as it was.
+            listed = {o.get("key"): o for o in ((snap.get("objects") or {}).get("list") or []) if isinstance(o, dict)}
+            held_keys, order = dom.get(_HELD) or ((), ())
+            held_set, hist = set(held_keys), dom.get(DATA_OBJECT_HISTORY) or {}
+            in_order = set(order)
+            index = _advert_index([o for k, o in listed.items() if k not in in_order])
+            held_rows: set[int] = set()
+            for k in order:
+                o = hist.get(k) if k in held_set else listed.get(k)
+                if not isinstance(o, dict):
+                    continue
+                if k in held_set:
+                    held_rows.add(id(o))
+                for a in ([o.get("address")] + (o.get("all_addresses") or [])):
+                    if a:
+                        index[str(a).upper()] = o
+            classify = _apple_on(hass)
+            radio_says = _radio_says_for(hass)
+            ads = held["ads"]
+            for at in range(0, len(ads), 1000):
+                if at:
+                    await asyncio.sleep(0)      # thousands of adverts: Home Assistant runs between them
+                part = ads[at:at + 1000]
+                try:
+                    _apple_classes(part, classify)
+                    _enrich_adverts(hass, part, index, classify, radio_says, held_rows)
+                except Exception as err:  # noqa: BLE001 — these adverts as heard
+                    _quiet_error("snapshot:held_ads_answer")
+                    _LOGGER.debug("Held adverts not finished: %s", err)
+            held["done"] = True
+    return held["ads"]
+
+
+@websocket_api.websocket_command({"type": "padspan_ha/adverts_held"})
+@websocket_api.async_response
+async def ws_adverts_held(hass: HomeAssistant, connection, msg) -> None:
+    """The adverts a big crowd's live update leaves out (held_adverts), for a
+    screen that lists adverts, when it opens (panel.js _mergeHeldAds)."""
+    snap = await _live_snapshot(hass)
+    connection.send_result(msg["id"], {"advertisements": await held_adverts(hass, snap)})
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/objects_held"})

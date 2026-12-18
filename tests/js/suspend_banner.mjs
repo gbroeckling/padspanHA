@@ -54,6 +54,8 @@ const p = {
   _setupInMenu: () => false, _setupMenuShown: false,
   // 2026-11-22: and whether UniFi Utopia's Wi-Fi survey is there (_wifiProbe); not what this test is about.
   _wifiProbe: () => {},
+  // 2026-12-18: and a big crowd's held adverts (_mergeHeldAds, #91); not what this test is about.
+  _mergeHeldAds: () => {},
   _overviewPolled: overviewPolled,
 };
 const poll = () => {
