@@ -196,7 +196,7 @@ def _run_polls(h, n, t, objects, links=None, step=10.0):
 
 # ── what a device is, and whose ─────────────────────────────────────────────
 
-def test_the_kind_comes_from_the_app_s_model_then_the_broadcast_then_the_name():
+def test_the_kind_comes_from_the_app_s_model_then_the_broadcast_then_kind_words():
     assert P.app_kind("iPhone16,2", "Apple", "iOS") == "iphone"
     assert P.app_kind("iPad13,1", "Apple", "iPadOS") == "ipad"
     assert P.app_kind("MacBookPro18,3", "Apple", "macOS") == "other_apple"
@@ -208,36 +208,56 @@ def test_the_kind_comes_from_the_app_s_model_then_the_broadcast_then_the_name():
     assert P.kind_from_words("Casey's Apple Watch") == "apple_watch"
     assert P.kind_from_words("Casey's Watch") is None and P.kind_from_words("Casey's Watch", keyed=True) == "apple_watch"
     assert P.kind_from_words("Galaxy Watch", keyed=True) == "android"
-    for text in ("Alex's keys", "AirPods Pro", "Pixel Buds", "iPhone tag", "Samsung TV", "Xiaomi thermometer"):
+    # Kind words only: keys, a tag, earbuds, a maker alone, a person's name say no kind.
+    for text in ("Alex's keys", "AirPods Pro", "Pixel Buds", "iPhone tag", "Samsung TV", "Xiaomi thermometer", "Alex"):
         assert P.kind_from_words(text) is None, text
     nearby = {"manufacturer_data": {"76": "0x10 0x05 0x01 0x18 0x44 0x55 0x66"}}
-    assert P.object_kind(nearby, []) == "other_apple", "Nearby Info says Apple, never which"
-    assert P.object_kind(nearby, ["Sam's iPhone"]) == "iphone"
-    assert P.object_kind({"what_it_is": "iPhone"}, ["Pixel"]) == "iphone", "Microsoft's broadcast says it outright"
-    assert P.object_kind({}, ["Sam's thing"], app_k="ipad") == "ipad", "the app's model, when nothing says otherwise"
-    assert P.object_kind(nearby, [], app_k="iphone") == "iphone", "an Apple device may be the app's iPhone"
+    assert P.own_kind(nearby, []) == "other_apple", "Nearby Info says Apple, never which"
+    assert P.own_kind(nearby, ["Sam's iPhone"]) == "iphone", "an Apple word narrows it"
+    assert P.own_kind(nearby, ["Sam's Galaxy"]) == "other_apple", "a name never overrides the broadcast"
+    assert P.own_kind({"what_it_is": "iPhone"}, ["Pixel"]) == "iphone", "Microsoft's broadcast says it outright"
+    assert P.own_kind({}, ["Sam's Pixel 7"]) == "android", "the last resort: a kind word"
+    assert P.own_kind({}, ["Sam"]) == "unknown", "never a person's name"
 
 
-def test_the_app_s_kind_never_overrides_the_device_s_own():
-    """Review: an Android phone named "Morgan's Pixel 8" tied by name to an iPhone app device called "Morgan"."""
-    apps = [P._App("d1", "iphone", "Morgan")]
-    assert P._app_named(apps, ["Morgan's Pixel 8"], P.own_kind({}, ["Morgan's Pixel 8"])) is None
-    assert P.object_kind({}, ["Morgan's Pixel 8"], "iphone") == "android"
-    assert P.object_kind({}, ["Casey's Watch"], "iphone", keyed=True) == "apple_watch"
+def test_names_never_tie_anything_to_anything(house):
+    """Review: name heuristics kept biasing the comparison. Only explicit links tie; every
+    name-matching helper is gone, and things with no link are counted on their own."""
+    for gone in ("same_phone_name", "ties_to", "_app_named", "kinds_agree", "said_kind", "_shares_owner"):
+        assert not hasattr(P, gone), gone
+    house.devices["dev-alex"].name = "Alex"
+    house.data[DOMAIN][DATA_SETTINGS].data["irk_devices"] = []                # the key's own tie gone too
+    objs = _objects()
+    _label(house, objs, "5D:44:55:66:77:88", "Alex's iPhone")
+    known = P.classify(house, objs, _mine(objs))
+    assert known.tracks[_KEY_A].app is None and known.tracks["ble:5D:44:55:66:77:88"].app is None
+    assert (known.tracks["ble:5D:44:55:66:77:88"].kind, known.tracks["ble:5D:44:55:66:77:88"].way) == ("iphone", "addr")
+    out = P.section(house, P.window(house), objs, None, _mine(objs))
+    assert out["ways"]["iphone"]["key_irk_capture"]["untied"] == 1 and out["ways"]["iphone"]["addr"]["untied"] == 2
+    assert out["ways"]["iphone"]["gps"]["n"] == 2, "Alex's and Robin's app phones: no way tied to either"
 
 
-def test_a_name_ties_only_on_a_confident_match():
-    assert P.same_phone_name("Alex's iPhone", "Alex's iPhone")
-    assert P.same_phone_name("Alex's iPhone", "Alex iPhone")                  # the possessive aside
-    assert P.same_phone_name("Alex's iPhone", "Alex's iPhone 15 Pro")         # one a whole run of the other's
-    assert P.same_phone_name("Alex", "Alex's iPhone")
-    assert P.same_phone_name("Alex's iPhone Area", "Alex’s iPhone")
-    # A bare default name says nothing of whose; nor does a fragment, or another word.
-    for a, b in (("iPhone", "Pat's iPhone"), ("Pixel 8", "Jordan's Pixel 8"), ("Al", "Al's iPhone"),
-                 ("Alex's iPhone", "Alexandra's iPhone"), ("Alex's Watch", "Alex's iPhone"), ("", "Alex")):
-        assert not P.same_phone_name(a, b), (a, b)
-    apps = [P._App("d1", "iphone", "iPhone"), P._App("d2", "android", "Pixel 8")]
-    assert P._app_named(apps, ["Pat's iPhone"], "iphone") is None, "review: a default name tied anyone's iPhone"
+def test_the_explicit_links_that_tie(house):
+    """A key saved from the phone (device_id), the app's beacon UUID, a thing on the app's own
+    Home Assistant device; and whose: a person's configured trackers, PadSpan's own among them."""
+    objs = _objects()
+    known = P.classify(house, objs, _mine(objs))
+    assert known.tracks[_KEY_A].app.device_id == "dev-alex"                   # the key's own record
+    assert known.tracks[_IB_J].app.device_id == "dev-jordan"                  # the beacon's UUID
+    # An address on Robin's app device (a Bluetooth connection of it): Robin's phone, whatever its name.
+    objs["ble:5B:22:33:44:55:66"] = {"key": "ble:5B:22:33:44:55:66", "kind": "ble", "address": "5B:22:33:44:55:66",
+                                     "age_s": 2.0, "room": "Hall", "user_label": "Pocket", "identified": True,
+                                     "address_type": "random", "device": {"device_id": "dev-robin"}}
+    # Sam's address, whose person lists PadSpan's own tracker for it.
+    house.ents["device_tracker.sam"] = SimpleNamespace(entity_id="device_tracker.sam", device_id=None, platform=DOMAIN,
+                                                       disabled_by=None, config_entry_id=None,
+                                                       unique_id=f"{DOMAIN}__{_MAC_SAM.replace(':', '_')}__tracker")
+    objs[_SAM]["canonical_id"] = _MAC_SAM
+    house.persons.append(_st("person.sam", "home", friendly_name="Sam", device_trackers=["device_tracker.sam"]))
+    known = P.classify(house, objs, _mine(objs))
+    t = known.tracks["ble:5B:22:33:44:55:66"]
+    assert (t.kind, t.way, t.app.device_id, t.gate) == ("iphone", "addr", "dev-robin", "home")
+    assert known.tracks[_SAM].person.entity_id == "person.sam" and known.tracks[_SAM].app is None
 
 
 def test_each_phone_is_classified_by_kind_way_and_who_can_say_it_is_home(house):
@@ -249,76 +269,83 @@ def test_each_phone_is_classified_by_kind_way_and_who_can_say_it_is_home(house):
         # Never PadSpan's own tracker for it.
         _KEY_A: ("iphone", "key_irk_capture", ["device_tracker.alex_iphone"], ["device_tracker.alex_router"], "home"),
         # The watch's key: its own tracker is Private BLE Device's, which hears Bluetooth: never asked.
-        # Its person's other tracker, the iPad's GPS, says whether Casey is home.
+        # Its person (by that tracker) has another, the iPad's GPS, that says whether Casey is home.
         _KEY_C: ("apple_watch", "key_private_ble_device", [], ["device_tracker.casey_ipad"], "home"),
-        # A rotating address someone named: nothing says whose, so nothing says home: counted all day.
+        # A rotating address someone named: nothing links it to anyone, so nothing says home: counted all day.
         _SAM: ("iphone", "addr", [], [], "day"),
         # The Android phone's Companion app beacon (its UUID is the transmitter's).
         _IB_J: ("android", "app", ["device_tracker.jordan_pixel"], [], "home"),
     }, "the key ring and the stranger are no one's phone"
     assert known.tracks[_SAM].root == _MAC_SAM
-    assert known.others == {"iphone/gps": 1, "ipad/person": 1}
-    assert {a.name: len(devs) for a, devs in known.apps} == {
-        "Alex's iPhone": 1, "Jordan's Pixel 8": 1, "Robin's iPhone": 0, "Casey's iPad": 0}
-    assert known.superseded == 0
+    app, others = P._app_rows(known, known.tracks, set())
+    assert others == {"iphone/gps": 1, "ipad/person": 1}
+    assert app == {"android": 1, "android_bt_set": 1, "ipad": 1, "iphone": 2, "iphone_bt_set": 1}
 
 
-def test_an_old_address_named_for_a_phone_that_has_a_key_is_a_leftover(house):
-    """Review probe: an old rotating address of Alex's iPhone, named before its key."""
-    house.labels["6E:12:34:56:78:9A"] = {"label": "Alex's iPhone"}
+def test_an_old_address_named_for_a_phone_that_has_a_key_is_counted_on_its_own(house):
+    """Review probe: an old rotating address of Alex's iPhone, named before its key. No explicit
+    link says it is that phone, so no name supersedes it: it is its own row, said untied."""
     objs = _objects()
+    _label(house, objs, "6E:12:34:56:78:9A", "Alex's iPhone")
     known = P.classify(house, objs, _mine(objs))
-    assert "ble:6E:12:34:56:78:9A" not in known.tracks
-    assert known.superseded == 1
+    t = known.tracks["ble:6E:12:34:56:78:9A"]
+    assert (t.kind, t.way, t.app) == ("iphone", "addr", None)
+    # Likewise an address named only for an owner, by an Android broadcast, beside an Apple Watch's key.
+    _label(house, objs, "5F:12:34:56:78:9A", "Casey")
+    objs["ble:5F:12:34:56:78:9A"]["what_it_is"] = "Android device"
+    t = P.classify(house, objs, _mine(objs)).tracks["ble:5F:12:34:56:78:9A"]
+    assert (t.kind, t.way, t.app) == ("android", "addr", None)
 
 
 def test_another_integration_following_a_keyed_phone_is_a_key_way(house):
-    """Review probe: Bermuda's room sensor for Alex's iPhone follows it by the same key."""
+    """Another integration's room tracker for a phone it follows by a key: linked to a key's
+    object, on or reached through a Private BLE Device's device (the key's phone and person
+    then), or an Apple device placed by one that hears Bluetooth. Never by its name."""
     house.ents["sensor.alex_iphone_area"] = _ent("sensor.alex_iphone_area", "dev-bermuda", "bermuda")
     house.ents["sensor.casey_watch_room"] = _ent("sensor.casey_watch_room", "dev-casey-watch", "mqtt_room")
-    house.ents["sensor.sams_phone_area"] = _ent("sensor.sams_phone_area", "dev-bermuda-2", "bermuda")
     house.ents["sensor.iphone_15_area"] = _ent("sensor.iphone_15_area", "dev-bermuda-3", "bermuda")
     house.ents["sensor.pats_pixel_area"] = _ent("sensor.pats_pixel_area", "dev-bermuda-4", "bermuda")
     house.ents["sensor.watch_room"] = _ent("sensor.watch_room", "dev-bermuda-5", "bermuda")
+    house.ents["sensor.linked_area"] = _ent("sensor.linked_area", "dev-bermuda-6", "bermuda")
     # Bermuda's own device for the watch, reached through the Private BLE Device's device.
     house.devices["dev-bermuda-5"] = SimpleNamespace(id="dev-bermuda-5", config_entry_id="e-bermuda", model=None,
                                                      manufacturer=None, name="Wrist", name_by_user=None,
                                                      via_device_id="dev-casey-watch")
     objs = _objects()
-    for eid, name in (("sensor.alex_iphone_area", "Alex's iPhone Area"),
-                      ("sensor.casey_watch_room", "C's watch"),                  # on the Private BLE Device's device
-                      ("sensor.sams_phone_area", "Pat's iPhone Area"),           # an iPhone with no key PadSpan knows
-                      ("sensor.iphone_15_area", "iPhone 15 Area"),               # review: no name to match at all
-                      ("sensor.pats_pixel_area", "Pat's Pixel Area"),            # Android: Bermuda may follow its MAC
-                      ("sensor.watch_room", "Wrist room")):                      # through the via device
+    for eid, name in (("sensor.alex_iphone_area", "Alex's iPhone Area"),     # no link: an Apple device, Bermuda's
+                      ("sensor.casey_watch_room", "C's watch"),              # on the Private BLE Device's device
+                      ("sensor.iphone_15_area", "iPhone 15 Area"),
+                      ("sensor.pats_pixel_area", "Pat's Pixel Area"),        # Android: Bermuda may follow its MAC
+                      ("sensor.watch_room", "Wrist room"),                   # through the via device
+                      ("sensor.linked_area", "Somewhere")):                  # linked to the key's own object
         objs[f"entity:{eid}"] = {"key": f"entity:{eid}", "kind": "entity", "entity_id": eid, "name": name,
                                  "room": "Kitchen", "identified": True}
+    objs["entity:sensor.linked_area"]["canonical_id"] = _KEY_A
     known = P.classify(house, objs, _mine(objs))
     t = known.tracks["entity:sensor.alex_iphone_area"]
-    assert (t.kind, t.way, t.app.device_id) == ("iphone", "key_bermuda", "dev-alex")
+    assert (t.kind, t.way, t.app) == ("iphone", "key_bermuda", None), "an Apple device, but no link says whose"
     t = known.tracks["entity:sensor.casey_watch_room"]
-    assert (t.kind, t.way) == ("apple_watch", "key_espresense")
-    # An Apple device placed by an integration that hears Bluetooth: only its key can follow it.
-    assert (known.tracks["entity:sensor.sams_phone_area"].kind, known.tracks["entity:sensor.sams_phone_area"].way) \
-        == ("iphone", "key_bermuda")
+    assert (t.kind, t.way, t.person is known.tracks[_KEY_C].person) == ("apple_watch", "key_espresense", True)
     assert known.tracks["entity:sensor.iphone_15_area"].way == "key_bermuda"
     assert known.tracks["entity:sensor.pats_pixel_area"].way == "entity"
     t = known.tracks["entity:sensor.watch_room"]
     assert (t.kind, t.way, t.person is known.tracks[_KEY_C].person) == ("apple_watch", "key_bermuda", True)
-    assert not any(t.way == "entity" and t.app is not None and t.app.device_id == "dev-alex"
-                   for t in known.tracks.values())
+    t = known.tracks["entity:sensor.linked_area"]
+    assert (t.kind, t.way, t.app.device_id) == ("iphone", "key_bermuda", "dev-alex")
 
 
-def test_a_key_not_tied_to_its_app_phone_is_not_counted_twice(house):
-    """Review: a key PadSpan can't tie to the Companion app's phone, and the app's phone
-    with no way of its own, may be one phone: no gps row then."""
+def test_a_key_not_tied_to_an_app_phone_is_counted_on_its_own_and_said_untied(house):
+    """No guessing whether an untied key is an app phone: both are counted, and the report
+    says how many ways are untied so a reader knows how many may be counted twice."""
     pbr._resolvers[id(house)]._devices.append(
         {"canonical_id": "irk:" + "ab" * 16, "name": "Robin phone 2", "irk_bytes": bytes.fromhex("ab" * 16)})
     pbr._resolvers[id(house)]._source_info.append({"source": "private_ble_device"})
     objs = _objects()
     known = P.classify(house, objs, _mine(objs))
     assert known.tracks["irk:" + "ab" * 16].app is None
-    assert "iphone/gps" not in known.others, "Robin's iPhone may be that key's phone"
+    out = P.section(house, P.window(house), objs, None, _mine(objs))
+    assert out["ways"]["iphone"]["gps"]["n"] == 1
+    assert out["ways"]["unknown"]["key_private_ble_device"] == {"n": 1, "untied": 1}
 
 
 def test_a_key_that_never_matches_still_counts_as_set_up(house):
@@ -365,8 +392,8 @@ def test_the_counts_say_how_often_a_way_was_fresh_placed_and_lost_only_while_hom
     out = P.section(house, w, _objects(), None, _mine(_objects()))
     assert out["ways"]["iphone"]["key_irk_capture"] == {
         "n": 1, "home": {"n": 1, "hours": 0.5, "fresh": 50, "room": 50, "gaps": 1}}
-    assert out["ways"]["iphone"]["addr"] == {"n": 1, "day": {"n": 1, "hours": 0.6, "fresh": 100, "room": 100,
-                                                             "gaps": 0}}
+    assert out["ways"]["iphone"]["addr"] == {"n": 1, "untied": 1, "day": {"n": 1, "hours": 0.6, "fresh": 100,
+                                                                          "room": 100, "gaps": 0}}
     assert out["ways"]["iphone"]["gps"] == {"n": 1} and out["ways"]["ipad"]["person"] == {"n": 1}
     assert out["hours"] == 0.6
     assert out["app"] == {"android": 1, "android_bt_heard": 1, "android_bt_set": 1, "ipad": 1, "iphone": 2,
@@ -411,11 +438,11 @@ def test_a_bluetooth_tracker_never_says_whether_anyone_is_home(house):
 def test_home_and_all_day_are_never_one_row(house):
     """Review: a phone followed by an address with no tracker is not scored against its
     away time beside one counted only while home."""
-    house.labels["5B:22:33:44:55:66"] = {"label": "Robin's iPhone"}       # Robin's, tied to Robin's app by name
+    house.labels["5B:22:33:44:55:66"] = {"label": "Robin's iPhone"}
     objs = _objects()
     objs["ble:5B:22:33:44:55:66"] = {"key": "ble:5B:22:33:44:55:66", "kind": "ble", "address": "5B:22:33:44:55:66",
                                      "age_s": 2.0, "room": "Hall", "user_label": "Robin's iPhone", "identified": True,
-                                     "address_type": "random"}
+                                     "address_type": "random", "device": {"device_id": "dev-robin"}}  # Robin's app
     house.home("device_tracker.robin_iphone", "home")
     _run_polls(house, 30, 0.0, objs)
     rows = P.window(house).rows
@@ -433,7 +460,7 @@ def test_a_device_never_heard_in_the_window_is_its_own_figure_beside_the_shares(
     w = P.window(house)
     assert "iphone/addr/day" not in w.rows and "iphone/key_irk_capture/home" not in w.rows
     out = P.section(house, w, _objects(), None, _mine(_objects()))
-    assert out["ways"]["iphone"]["addr"] == {"n": 1, "day": {"silent": 1, "silent_hours": 0.1}}
+    assert out["ways"]["iphone"]["addr"] == {"n": 1, "untied": 1, "day": {"silent": 1, "silent_hours": 0.1}}
     assert out["ways"]["iphone"]["key_irk_capture"] == {"n": 1, "home": {"silent": 1, "silent_hours": 0.1}}
     assert "iphone_bt_heard" not in out["app"] and out["app"]["iphone_bt_set"] == 1
     P.check(out)
@@ -533,14 +560,14 @@ def test_the_same_address_heard_again_after_a_silence_is_the_same_span(house):
 
 
 def test_going_out_closes_the_address_s_span_and_is_no_loss(house):
-    """A phone followed by an address and tied to its app by name: going out closes the
+    """A phone followed by an address, tied to its app device: going out closes the
     address it was on as a span (how long it was heard while home); while Robin is out
     it is not watched, and nothing it did then counts."""
     house.labels["5B:22:33:44:55:66"] = {"label": "Robin's iPhone"}
     objs = _objects()
     objs["ble:5B:22:33:44:55:66"] = {"key": "ble:5B:22:33:44:55:66", "kind": "ble", "address": "5B:22:33:44:55:66",
                                      "age_s": 2.0, "room": "Hall", "user_label": "Robin's iPhone", "identified": True,
-                                     "address_type": "random"}
+                                     "address_type": "random", "device": {"device_id": "dev-robin"}}
     house.home("device_tracker.robin_iphone", "home")
     t = _run_polls(house, 30, 0.0, objs)
     house.home("device_tracker.robin_iphone", "not_home")
@@ -912,9 +939,8 @@ def test_the_summary_weighs_by_device_hours_keeps_home_and_day_apart_and_drops_n
                               "ways": {"iphone": {key: {"n": 1, "home": {"n": 1, "hours": 6.0, "fresh": 50, "room": 40,
                                                                          "gaps": 1}}}}}),
         rep(b, "2026-12-18", {"app": {"iphone": 1, "android": 1, "android_bt_set": 1}, "air": {"apple": 6, "own": 1},
-                              "superseded": 2,
                               "misnamed": 1,
-                              "ways": {"iphone": {"addr": {"n": 2,
+                              "ways": {"iphone": {"addr": {"n": 2, "untied": 2,
                                                            "day": {"n": 1, "hours": 0.3, "fresh": 20, "room": 15,
                                                                    "gaps": 0, "guess": 40, "silent": 1,
                                                                    "silent_hours": 2.5}},
@@ -936,18 +962,21 @@ def test_the_summary_weighs_by_device_hours_keeps_home_and_day_apart_and_drops_n
         latest[iid] = r
     out = "\n".join(S.phones_section(latest, reports))
     assert "(3 installs report it)" in out
-    assert "iphone 2 (1 with a Bluetooth way set up, 1 of them heard in the window; 2 installs)" in out
-    assert "android 1 (1 with a Bluetooth way set up, 0 of them heard in the window; 1 installs)" in out
-    assert "6 in 1 installs, 1 of them the house's own" in out and "(not scored): 2" in out
+    assert "iphone 2 (1 with a Bluetooth way tied to it, 1 of them heard in the window; 2 installs)" in out
+    assert "android 1 (1 with a Bluetooth way tied to it, 0 of them heard in the window; 1 installs)" in out
+    assert "6 in 1 installs, 1 of them the house's own" in out
     assert "named for an iPhone, iPad or Watch (never one of those): 1" in out
-    rows_out = {tuple(x.split()[:3]): x.split()[3:] for x in out.splitlines() if x.startswith("  ") and len(x.split()) > 5}
-    # Weighted by device-hours: (90*18 + 50*6) / 24 = 80, (80*18 + 40*6) / 24 = 70; 3 gaps in one device-day.
-    assert rows_out[("iphone", key, "home")] == ["1", "1", "1", "24.0", "80%", "70%", "3.0", "-", "0", "0.0"]
-    # A row under half an hour is shown, never dropped; and beside its shares, the device never heard.
-    assert rows_out[("iphone", "addr", "day")] == ["1", "2", "1", "0.3", "20%", "15%", "0.0", "40%", "1", "2.5"]
+    assert "addr: fresh is what the owner sees" in out
+    assert "-- devices, each install last report --" in out and "-- device-hours, every report --" in out
+    rows_out = {tuple(x.split()[:3]): x.split()[3:] for x in out.splitlines() if x.startswith("  ") and len(x.split()) > 7}
+    # Devices from the last report: installs, set up, untied, heard, silent. Device-hours over every report:
+    # weighted (90*18 + 50*6) / 24 = 80, (80*18 + 40*6) / 24 = 70; 3 gaps in one device-day.
+    assert rows_out[("iphone", key, "home")] == ["1", "1", "0", "1", "0", "24.0", "80%", "70%", "3.0", "-", "0.0"]
+    # A row under half an hour is shown, never dropped; beside its shares, the device never heard and its hours.
+    assert rows_out[("iphone", "addr", "day")] == ["1", "2", "2", "1", "1", "0.3", "20%", "15%", "0.0", "40%", "2.5"]
     # Home and all day apart, for the same phones.
-    assert rows_out[("android", "app", "home")][4:6] == ["95%", "95%"]
-    assert rows_out[("android", "app", "day")] == ["1", "12.0", "55%", "50%", "12.0", "-", "0", "0.0"]
+    assert rows_out[("android", "app", "home")][6:8] == ["95%", "95%"]
+    assert rows_out[("android", "app", "day")] == ["1", "0", "12.0", "55%", "50%", "12.0", "-", "0.0"]
     assert "iphone day: 5_15m 1, 15_30m 3; carried by a name link 1, by MAC Rotation Bridging 1, lost 2" in out
     assert S.phones_section({}, []) == ["iPhones: ways followed and how well (0 installs report it)",
                                         "  none yet (0.38.361 and later)"]
@@ -962,9 +991,9 @@ def _label(house, objs, mac, label, address_type="random"):
                                                                        if address_type else {})}
 
 
-def test_an_owner_s_name_alone_ties_nothing_to_an_iphone(house):
+def test_an_owner_s_name_ties_nothing_and_a_mac_never_blocks_a_gps_row(house):
     """Review: an app device named just "Alex" tied "Alex's keys", "Alex's MacBook Pro" and
-    "Alex's Watch" as iPhones. A name must name a device of the app's kind, or be its whole name."""
+    "Alex's Watch" as iPhones; an untied MacBook suppressed Robin's iPhone's GPS row."""
     house.devices["dev-alex"].name = "Alex"
     r = pbr._resolvers[id(house)]
     r._devices, r._source_info = r._devices[1:], r._source_info[1:]          # no key for Alex's iPhone
@@ -972,21 +1001,16 @@ def test_an_owner_s_name_alone_ties_nothing_to_an_iphone(house):
     _label(house, objs, "0C:22:33:44:55:66", "Alex's MacBook Pro", None)    # public-shaped: fixed
     _label(house, objs, "5C:33:44:55:66:77", "Alex's Watch")                # rotating
     _label(house, objs, "5D:44:55:66:77:88", "Alex's iPhone 15")            # rotating
+    _label(house, objs, "0E:22:33:44:55:66", "Robin's MacBook Pro", None)
     known = P.classify(house, objs, _mine(objs))
     assert f"ble:{_MAC_KEYS}" not in known.tracks, "keys are no phone"
     mac = known.tracks["ble:0C:22:33:44:55:66"]
     assert (mac.kind, mac.way, mac.app) == ("other_apple", "addr_fixed", None)
-    assert "ble:5C:33:44:55:66:77" not in known.tracks or known.tracks["ble:5C:33:44:55:66:77"].kind != "iphone"
+    assert "ble:5C:33:44:55:66:77" not in known.tracks, "a watch by its name, with no key: no kind word for a phone"
     phone = known.tracks["ble:5D:44:55:66:77:88"]
-    assert (phone.kind, phone.way, phone.app.device_id) == ("iphone", "addr", "dev-alex")
-    # And the rule itself.
-    app = P._App("d", "iphone", "Alex")
-    for names in (["Alex's keys"], ["Alex's MacBook Pro"], ["Alex's Watch"], ["Alex's AirTag"], ["Alex"]):
-        own = P.own_kind({}, names)
-        assert P.ties_to(app, names, own) == (names == ["Alex"]), names       # the whole name, saying whose
-    assert P.ties_to(app, ["Alex's iPhone 15"], "iphone")
-    assert not P.kinds_agree("other_apple", "iphone", ["Alex's MacBook"])
-    assert P.kinds_agree("other_apple", "iphone", [])                         # Nearby Info: any Apple
+    assert (phone.kind, phone.way, phone.app) == ("iphone", "addr", None), "never tied by a name"
+    _app, others = P._app_rows(known, known.tracks, set())
+    assert others["iphone/gps"] == 2, "Alex's and Robin's iPhones: a Mac named for Robin blocks nothing"
 
 
 def test_a_fixed_address_named_for_an_iphone_is_misnamed_never_a_row(house):
@@ -1114,3 +1138,141 @@ def test_merging_windows_settles_every_waiting_poll(house):
         heard.cell(row, dev, True)[0] += 1
         a.merge(b)
         assert a.rows[row][0] == 4 and not a.pending, first_heard
+
+
+# ── the third review ────────────────────────────────────────────────────────
+
+_NEARBY = {"76": "0x10 0x05 0x01 0x18 0x44 0x55 0x66"}
+
+
+def test_an_app_phone_followed_in_the_window_is_counted_once_heard_at_send_or_not(house):
+    """Review probe: a Companion beacon heard all window and unheard at send time was counted
+    under app and again as gps. The app's rows come from every track of the window."""
+    house.labels.pop(_IB_J.upper())
+    house.data[DOMAIN][DATA_SETTINGS].data["followed_addrs"] = []
+
+    def objs_at(heard):
+        o = _objects(drop=() if heard else (_IB_J,))
+        if heard:
+            o[_IB_J] = {"key": _IB_J, "kind": "ibeacon", "age_s": 1.0, "room": "Hall", "identified": True}
+        return o
+    t = _run_polls(house, 300, 0.0, objs_at(True))
+    _run_polls(house, 2, t, objs_at(False))
+    for at_send in (objs_at(False), objs_at(True)):
+        out = P.section(house, P.window(house), at_send, None, _mine(at_send))
+        assert set(out["ways"]["android"]) == {"app"}, "never also as gps"
+        assert (out["app"]["android_bt_set"], out["app"]["android_bt_heard"]) == (1, 1)
+
+
+def test_an_apple_device_from_espresense_through_mqtt_is_a_key_way(house):
+    """Review probe: ESPresense Companion's mqtt trackers and mqtt_room sensors, alike."""
+    house.ents["device_tracker.pats_iphone"] = _ent("device_tracker.pats_iphone", "dev-espc", "mqtt")
+    house.ents["sensor.pats_iphone_room"] = _ent("sensor.pats_iphone_room", "dev-espr", "mqtt_room")
+    objs = _objects()
+    for eid in ("device_tracker.pats_iphone", "sensor.pats_iphone_room"):
+        objs[f"entity:{eid}"] = {"key": f"entity:{eid}", "kind": "entity", "entity_id": eid, "name": "Pat's iPhone",
+                                 "room": "Kitchen", "identified": True}
+    known = P.classify(house, objs, _mine(objs))
+    assert {(t.kind, t.way) for k, t in known.tracks.items() if k.startswith("entity:")} == {("iphone", "key_espresense")}
+
+
+def _pat_key(house):
+    key = "irk:" + "cd" * 16
+    r = pbr._resolvers[id(house)]
+    r._devices.append({"canonical_id": key, "name": "Pat", "irk_bytes": bytes.fromhex("cd" * 16)})
+    r._source_info.append({"source": "private_ble_device"})
+    return key
+
+
+def test_a_key_s_kind_comes_from_the_history_and_stays_across_a_window_start(house):
+    """Review probes: a key known as an Apple device only by its broadcast was counted as one
+    and reported as unknown when unheard at send; a new window started while it was unheard
+    put its polls under unknown and then dropped them."""
+    key = _pat_key(house)
+
+    def objs(heard):
+        o = _objects()
+        if heard:
+            o[key] = {"key": key, "kind": "private_ble", "age_s": 3.0, "room": "Hall", "manufacturer_data": _NEARBY}
+        return o
+    t = _run_polls(house, 60, 0.0, objs(True))
+    out = P.section(house, P.window(house), objs(False), None, _mine(objs(False)))
+    assert "unknown" not in out["ways"] and out["ways"]["other_apple"]["key_private_ble_device"]["n"] == 1
+    P.take_window(house)                                                      # a send
+    t = _run_polls(house, 360, t, objs(False))                                # an hour unheard in the new window
+    t = _run_polls(house, 60, t, objs(True))                                  # heard again, 10 minutes
+    w = P.window(house)
+    assert w.rows["other_apple/key_private_ble_device/day"][:3] == [420, 420, 60], "all its polls, one row"
+    assert not w.pending
+    out = P.section(house, w, objs(True), None, _mine(objs(True)))
+    assert "unknown" not in out["ways"]
+    # With nothing remembered (a fresh window), what the object history kept says what it is.
+    house.data[DOMAIN]["object_history"] = {key: {"key": key, "kind": "private_ble", "manufacturer_data": _NEARBY}}
+    fresh = P.Window()
+    assert P.classify(house, objs(False), _mine(objs(False)), fresh.kinds).tracks[key].kind == "other_apple"
+
+
+def test_a_device_s_kind_is_kept_across_a_restart(house, monkeypatch):
+    key = _pat_key(house)
+    objs = _objects()
+    objs[key] = {"key": key, "kind": "private_ble", "age_s": 3.0, "room": "Hall", "manufacturer_data": _NEARBY}
+    _run_polls(house, 3, 0.0, objs)
+    state = P.saved(house)
+    assert P._dev_id(key) in state["kinds"]
+    h2 = _house(monkeypatch)
+    try:
+        r = pbr._resolvers[id(h2)]
+        r._devices.append({"canonical_id": key, "name": "Pat", "irk_bytes": bytes.fromhex("cd" * 16)})
+        r._source_info.append({"source": "private_ble_device"})
+        P.restore(h2, state)
+        _run_polls(h2, 3, 0.0, _objects())                                    # unheard since the restart
+        assert h2.data[DOMAIN][P._DATA].known.tracks[key].kind == "other_apple"
+    finally:
+        pbr._resolvers.pop(id(h2), None)
+
+
+def test_a_device_whose_gate_changed_keeps_every_unheard_poll(house):
+    """Review: section() dropped the waiting polls of a device heard in another row."""
+    w = P.Window()
+    w.cell("iphone/addr/day", "0123456789ab", False)[0] += 4                  # waiting, counted all day
+    w.cell("iphone/addr/home", "0123456789ab", True)[0] += 1                  # then heard, now gated by home
+    assert w.rows["iphone/addr/day"][0] == 4 and w.rows["iphone/addr/home"][0] == 1 and not w.pending
+    out = P.section(house, w, _objects(), None, _mine(_objects()))
+    assert out["ways"]["iphone"]["addr"]["day"]["n"] == 1 and "silent" not in out["ways"]["iphone"]["addr"]["day"]
+
+
+def test_the_address_way_counts_what_the_owner_sees(house):
+    """Review: a phone a name link carried to a new address is shown on the map under its
+    name; those polls are heard. Once nothing carries it, unheard. Carried and the shares agree."""
+    links = LabelLinks()
+    t = _run_polls(house, 30, 0.0, _objects(), links)                         # its own address heard, 5 minutes
+    new = "6C:00:00:00:00:02"
+    links.first_heard[new] = _FIRST + t
+    links.links[_MAC_SAM] = {"path": [{"a": new, "by": "evidence", "ts": _FIRST + t}]}
+    for _ in range(60):                                                       # carried: the new one heard 10 min
+        links._last[new] = {"ts": _FIRST + t - 3, "rssi": {}, "rec": {}}
+        _poll(house, _objects(sam_age=t - 290), t, links)
+        t += 10
+    t = _run_polls(house, 30, t, lambda tt: _objects(sam_age=tt - 290), links)  # then nothing: unheard
+    w = P.window(house)
+    polls, aged, fresh, placed, gaps, _s, _g = w.rows["iphone/addr/day"]
+    # Its own address 30 polls, carried 60, then the new one's last report stays fresh for 5 more polls.
+    assert (polls, fresh) == (120, 95)
+    assert placed < fresh, "the engine places only the first address"
+    assert w.addr["iphone/day"][0] == 1, "one change carried"
+
+
+def test_one_failing_track_stops_no_other(house, monkeypatch):
+    from custom_components.padspan_ha import quiet_errors as Q
+    real = P._Counter.count
+
+    def count(self, hass, w, t, *a):
+        if t.key == _SAM:
+            raise RuntimeError("one bad object")
+        return real(self, hass, w, t, *a)
+    monkeypatch.setattr(P._Counter, "count", count)
+    before = Q.COUNTS["phone_report:count"]
+    _run_polls(house, 5, 0.0, _objects())
+    rows = P.window(house).rows
+    assert rows["iphone/key_irk_capture/home"][0] == 5 and rows["android/app/home"][0] == 5
+    assert "iphone/addr/day" not in rows and Q.COUNTS["phone_report:count"] == before + 5
