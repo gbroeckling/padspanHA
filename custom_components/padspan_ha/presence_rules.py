@@ -244,6 +244,22 @@ def person_is_home(state: Any, *, rooms: Any = (), zones: dict[str, bool] | None
     return n not in _NOT_ROOMS and any(place_name(r) == n for r in (rooms or ()))
 
 
+def tracker_is_home(state: Any, zones: dict[str, bool] | None = None) -> bool | None:
+    """What one location or router tracker says of its person: True at home or
+    in a zone inside it (home_zones'), False not_home or in a zone outside it,
+    None when it can't say (unknown, unavailable, or a word that is no zone).
+    Unlike person_is_home, no room and no guess: the opt-in report's phone
+    count (phone_report.py) asks it, to count only while someone is home."""
+    raw = getattr(state, "state", state)
+    s = ("" if raw is None else str(raw)).strip()
+    if s == "home":
+        return True
+    if s == "not_home":
+        return False
+    n = place_name(s)
+    return (zones or {}).get(n) if n and n in (zones or {}) else None
+
+
 def known_rooms(hass: Any) -> set[str]:
     """Every room PadSpan knows (place_name): the map's rooms, each receiver's
     room, the receivers' Home Assistant areas the engine uses before a map has

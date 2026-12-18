@@ -55,7 +55,8 @@ there are (an iPhone, an iPad, an Apple Watch, another Apple device or an Androi
 Companion app or the device's name says), how each is followed (its key and where
 the key came from, the Companion app's beacon, an address, Find My, another integration, or not over
 Bluetooth) and how well that worked (how often it had a fresh reading and a room, and how many times
-it went unheard for over 10 minutes); errors by PadSpan file name. It carries a random install
+it went unheard for over 10 minutes, kept apart for the time its person was home where Home Assistant
+can tell); errors by PadSpan file name. It carries a random install
 ID so installs are counted, not requests.
 
 **Never**: Bluetooth addresses, phone keys or licence keys, any device, room, floor or entity name or

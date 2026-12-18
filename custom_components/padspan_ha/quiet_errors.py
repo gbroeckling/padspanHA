@@ -338,7 +338,10 @@ phone_report:labels
 phone_report:last_heard
 phone_report:note_poll
 phone_report:people
+phone_report:refused
+phone_report:registry
 phone_report:restore
+phone_report:restore_merge
 phone_report:what
 phone_report:zones
 plan_ai:ask
