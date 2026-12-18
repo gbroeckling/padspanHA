@@ -2950,6 +2950,27 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                     absorbed.add(secondary.get("key", ""))
                 _merge_group(primary, group[1:])
 
+            # From here on, each object's "throwaway address" answer and its
+            # receiver set (D5-D7's scanner key) are worked out once a pass, not
+            # once per merge kind (#91: thousands of objects next to a street).
+            # D3-D7 never change what the first reads; the second is worked out
+            # again for an object a merge has just added receivers to.
+            _apart_ids: dict[int, bool] = {}
+            _src_keys: dict[int, str] = {}
+
+            def _apart_once(obj: dict[str, Any]) -> bool:
+                r = _apart_ids.get(id(obj))
+                if r is None:
+                    r = _apart_ids[id(obj)] = _apart(obj)
+                return r
+
+            def _src_key(obj: dict[str, Any]) -> str:
+                k = _src_keys.get(id(obj))
+                if k is None:
+                    srcs = obj.get("sources") or []
+                    k = _src_keys[id(obj)] = ",".join(sorted(str(s) for s in srcs)) if srcs else "_"
+                return k
+
             # --- (D3) Same BLE name merging ──────────────────────────────────
             # Devices with identical non-generic broadcast names and random MACs
             # are very likely the same device with rotating addresses.
@@ -2961,7 +2982,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             for obj in objects:
                 if obj.get("key", "") in absorbed:
                     continue
-                if obj.get("kind") not in ("ble",) or _apart(obj):
+                if obj.get("kind") not in ("ble",) or _apart_once(obj):
                     continue
                 name = (obj.get("name") or "").strip()
                 addr = (obj.get("address") or "").upper()
@@ -3002,7 +3023,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             for obj in objects:
                 if obj.get("key", "") in absorbed:
                     continue
-                if obj.get("kind") not in ("ble",) or _apart(obj):
+                if obj.get("kind") not in ("ble",) or _apart_once(obj):
                     continue
                 md = obj.get("manufacturer_data") or {}
                 if not md:
@@ -3049,7 +3070,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             for obj in objects:
                 if obj.get("key", "") in absorbed:
                     continue
-                if obj.get("kind") not in ("ble",) or _apart(obj):
+                if obj.get("kind") not in ("ble",) or _apart_once(obj):
                     continue
                 md = obj.get("manufacturer_data") or {}
                 apple_raw = None
@@ -3087,8 +3108,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                 if subtype == 0x02 and data_len == 0x15:
                     continue
                 # Group by subtype + data length + scanner set
-                srcs = obj.get("sources") or []
-                src_key = ",".join(sorted(str(s) for s in srcs)) if srcs else "_"
+                src_key = _src_key(obj)
                 apple_key = f"apple:{subtype:02x}:{data_len:02x}:{src_key}"
                 _apple_groups.setdefault(apple_key, []).append(obj)
 
@@ -3103,6 +3123,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                 for secondary in group[1:]:
                     absorbed.add(secondary.get("key", ""))
                 _merge_group(primary, group[1:])
+                _src_keys.pop(id(primary), None)     # its receivers grew
                 primary["_dedup_reason"] = f"apple_continuity:{apple_key}"
 
             # --- (D6) Identical service_uuids + same scanners dedup ──────────
@@ -3112,7 +3133,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             for obj in objects:
                 if obj.get("key", "") in absorbed:
                     continue
-                if obj.get("kind") not in ("ble",) or _apart(obj):
+                if obj.get("kind") not in ("ble",) or _apart_once(obj):
                     continue
                 su = obj.get("service_uuids") or []
                 if not su:
@@ -3130,8 +3151,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                 # Only group unnamed or generic-named devices
                 if name and name.upper() != addr and not _GENERIC_NAME_RE.match(name):
                     continue  # named devices already handled by D3
-                srcs = obj.get("sources") or []
-                src_key = ",".join(sorted(str(s) for s in srcs)) if srcs else "_"
+                src_key = _src_key(obj)
                 uuid_key = "+".join(sorted(su)) + "@" + src_key
                 _svcuuid_groups.setdefault(uuid_key, []).append(obj)
 
@@ -3145,6 +3165,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                 for secondary in group[1:]:
                     absorbed.add(secondary.get("key", ""))
                 _merge_group(primary, group[1:])
+                _src_keys.pop(id(primary), None)     # its receivers grew
                 primary["_dedup_reason"] = "same_svc_uuids_scanners"
 
             # --- (D7) Bare random MACs with no data ──────────────────────────
@@ -3155,7 +3176,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             for obj in objects:
                 if obj.get("key", "") in absorbed:
                     continue
-                if obj.get("kind") not in ("ble",) or _apart(obj):
+                if obj.get("kind") not in ("ble",) or _apart_once(obj):
                     continue
                 addr = (obj.get("address") or "").upper()
                 try:
@@ -3174,9 +3195,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                 su = obj.get("service_uuids") or []
                 if md or sd or su:
                     continue  # has some distinguishing data
-                srcs = obj.get("sources") or []
-                src_key = ",".join(sorted(str(s) for s in srcs)) if srcs else "_"
-                _bare_groups.setdefault(src_key, []).append(obj)
+                _bare_groups.setdefault(_src_key(obj), []).append(obj)
 
             for src_key, group in _bare_groups.items():
                 if len(group) <= 1:
@@ -4175,7 +4194,7 @@ def _unshared(obj: dict[str, Any]) -> dict[str, Any]:
     for f in ("manufacturer_data", "service_data"):
         if isinstance(obj.get(f), dict):
             obj[f] = dict(obj[f])
-    for f in ("service_uuids", "linked_entities", "merged_protocols", "all_addresses"):
+    for f in ("service_uuids", "linked_entities", "merged_protocols", "all_addresses", "sources"):
         if isinstance(obj.get(f), list):
             obj[f] = list(obj[f])
     return obj
@@ -4226,7 +4245,6 @@ async def held_objects(hass: HomeAssistant, snap: dict | None = None) -> dict[st
 async def _held_answer(hass: HomeAssistant, dom: dict, held: tuple, info: dict, cache: dict,
                        snap: dict | None) -> dict[str, Any]:
     """held_objects' work, for one build."""
-    import copy  # noqa: PLC0415
     held_keys, order = held
     if snap is None:
         cached = dom.get(_DATA_SNAPSHOT_CACHE)
@@ -4246,7 +4264,7 @@ async def _held_answer(hass: HomeAssistant, dom: dict, held: tuple, info: dict, 
             o["held_ts"] = seen
             rows[key] = o
     # The merges, over the rows and listed devices that could merge only.
-    pre = {k: copy.deepcopy(o) for k, o in info["listed"].items()}
+    pre = {k: _unshared(dict(o)) for k, o in info["listed"].items()}
     objs = [rows[k] if k in cand else pre[k] for k in order if (k in cand and k in rows) or k in pre]
     kept = {o.get("key") for o in objs}
     dedup = dom.get(_HELD_DEDUP)
@@ -4358,7 +4376,6 @@ def _held_fold(dom: dict, info: dict, order: list[str], cache: dict, now_ts: flo
     had = dom.get(_HELD_FOLD)
     if had is not None and had["sig"] == sig:
         return had
-    import copy  # noqa: PLC0415
     cand = set(info["cand"])
     objs = []
     for k in order:
@@ -4367,7 +4384,7 @@ def _held_fold(dom: dict, info: dict, order: list[str], cache: dict, now_ts: flo
             if isinstance(row, dict):
                 objs.append(_unshared(_replayed(row, now_ts - (row.get("_last_seen_ts") or now_ts))))
         elif k in info["listed"]:
-            objs.append(copy.deepcopy(info["listed"][k]))
+            objs.append(_unshared(dict(info["listed"][k])))
     kept = {o.get("key") for o in dedup(list(objs), set())}
     gone = [o for o in objs if o.get("key") not in kept]
 
