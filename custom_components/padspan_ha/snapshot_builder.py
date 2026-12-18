@@ -167,11 +167,9 @@ _MERGE_MEMO = "_obj_hist_merge_memo"
 # from the last ask.
 _HELD_ASK_EVERY_S = 10.0
 # hass.data[DOMAIN]: what joined and left the held devices and the held adverts
-# lately (_held_log), for a screen left open to follow them; and this run's
-# token for both (a restart starts the numbers again).
+# lately (_held_log), for a screen left open to follow them.
 _HELD_LOG = "_obj_hist_held_log"
 _HELD_ADS_LOG = "_obj_hist_held_ads_log"
-_HELD_EPOCH = "_obj_hist_held_epoch"
 # The log covers this long (a screen polls every 5 s) and sends at most this
 # many entries: a screen that missed some shows none and asks again.
 _HELD_LOG_S = 30.0
@@ -546,8 +544,8 @@ _EDDY_KEYS = ("0000feaa-0000-1000-8000-00805f9b34fb", "feaa", "0xFEAA")
 def _may_merge_own(o: dict[str, Any]) -> bool:
     """Whether the guessing merges (D3-D7: a random address), or D2 (an
     Eddystone frame), could take this Bluetooth object or let it take
-    another, by its own fields. With _may_merge a superset of what _run_dedup
-    groups: an object it says no to is in no group."""
+    another, by its own fields. With D1 (_could_merge) a superset of what
+    _run_dedup groups: an object it says no to is in no group."""
     kind = o.get("kind")
     if kind not in ("ble", "private_ble"):
         return False
@@ -560,26 +558,6 @@ def _may_merge_own(o: dict[str, Any]) -> bool:
         return bool(int(str(o.get("address") or "").upper().split(":")[0], 16) & 0x02)
     except ValueError:
         return False
-
-
-def _may_merge(o: dict[str, Any], entity_macs: set[str], memo: dict | None = None) -> bool:
-    """_may_merge_own, or (D1) a Bluetooth object on an entity's address, or
-    an entity with an address. `memo` (key -> (row, answer)): a history
-    row's own answer, worked out once for it."""
-    kind = o.get("kind")
-    if kind == "entity":
-        return bool(o.get("address"))
-    if kind == "ble" and str(o.get("address") or "").upper() in entity_macs:
-        return True
-    if memo is None:
-        return _may_merge_own(o)
-    key = o.get("key")
-    had = memo.get(key)
-    if had is not None and had[0] is o:
-        return had[1]
-    ans = _may_merge_own(o)
-    memo[key] = (o, ans)
-    return ans
 
 
 def _hold_next(was_on: bool, strangers: int) -> bool:
@@ -769,8 +747,8 @@ def _enrich_adverts(hass: HomeAssistant, ads: list, obj_by_addr: dict, classify:
         elif _xobj:
             _ad["_xref"] = _xref_of(_xobj)
             _ad.pop("maker_source", None)  # the object says it
-        elif _held_hs and _ad_addr in _held_index(_held_hs):
-            _held_link(_ad, _held_index(_held_hs)[_ad_addr])
+        elif _held_hs and (_hd := _held_device(_held_hs, _ad_addr)) is not None:
+            _held_link(_ad, _hd)
         else:
             _ad["_xref"] = None
             _apply_detail(_ad, classify)  # a row with an object reads the object's
@@ -814,7 +792,8 @@ def _hold_adverts(hass: HomeAssistant, snapshot: dict) -> None:
         ble["held_oldest_s"] = max(a["age_s"] for a in gone)
         oldest = now - ble["held_oldest_s"]
     ble["held_log"] = log = _held_log(dom, _HELD_ADS_LOG, now, born,
-                                      {f"{a.get('address')}|{a.get('source')}" for a in keep}, oldest)
+                                      {f"{a.get('address')}|{a.get('source')}" for a in keep}, oldest,
+                                      again=dom.get(_HELD_ADS) is None)
     sources = {str(a["source"]) for a in gone if a.get("source")}
     for r in ble.get("radios") or ():
         if isinstance(r, dict) and str(r.get("source")) in sources:
@@ -825,21 +804,23 @@ def _hold_adverts(hass: HomeAssistant, snapshot: dict) -> None:
 
 def _could_merge(row: dict[str, Any], entity_macs: set[str], memo_was: dict, memo: dict, nrpa_memo: dict) -> bool:
     """Whether a held history row goes through the list's guessing merges as it
-    did before: one could take it (_may_merge, its own answer remembered by
-    row in memo, from memo_was), or it is on a throwaway address (the merges
-    count it as kept apart: nrpa_kept_apart; the history's answer by row,
-    evict_nrpa_strangers' memo). The others are in no merge: left out of them,
-    they change nothing in them."""
+    did before: one could take it by its own fields (_may_merge_own), or it is
+    on a throwaway address (the merges count it as kept apart:
+    nrpa_kept_apart; the history's answer by row, evict_nrpa_strangers' memo),
+    both worked out once for a row (memo by key: (row, answer), from
+    memo_was); or (D1) it is on an entity's address. The others are in no
+    merge: left out of them, they change nothing in them."""
     key = row.get("key")
     had = memo_was.get(key)
-    if had is not None and had[0] is row:
-        memo[key] = had
-    if _may_merge(row, entity_macs, memo):
-        return True
-    if row.get("kind") != "ble":
-        return False
-    had = nrpa_memo.get(key)
-    return had[1] if had is not None and had[0] is row else _non_resolvable_private(row)
+    if had is None or had[0] is not row:
+        own = _may_merge_own(row)
+        if not own and row.get("kind") == "ble":
+            nr = nrpa_memo.get(key)
+            own = nr[1] if nr is not None and nr[0] is row else _non_resolvable_private(row)
+        had = (row, own)
+    memo[key] = had
+    return had[1] or (bool(entity_macs) and row.get("kind") == "ble"
+                      and str(row.get("address") or "").upper() in entity_macs)
 
 
 def _held_state(objects: list, held: dict[str, float], plain: list[str], order: list[str],
@@ -848,7 +829,8 @@ def _held_state(objects: list, held: dict[str, float], plain: list[str], order: 
     (the build's, over the listed devices and every held row one could take, as
     before): what the update lists ("listed"); the held devices the merges left
     standing ("rows", as merged) and the held rows none could take ("plain",
-    the history's rows themselves); "ts" each held device's row time by key;
+    the history's rows themselves; "plain_by" by key); "ts" each held
+    device's row time by key;
     "since" the oldest of them; "left" how many rows the update leaves out
     (held_old: one a merge folded into another counts too); "order" the list's
     old order of keys; "now" the build's time. A held row the merges made
@@ -865,30 +847,35 @@ def _held_state(objects: list, held: dict[str, float], plain: list[str], order: 
                 continue
             moved += 1
         listed.append(o)
-    plain_rows = []
+    plain_rows, plain_by = [], {}
     for k in plain:
         row = cache.get(k)
         if isinstance(row, dict):
             plain_rows.append(row)
+            plain_by[k] = row
             ts[k] = held[k]
-    return {"listed": listed, "rows": rows, "plain": plain_rows, "ts": ts,
+    return {"listed": listed, "rows": rows, "plain": plain_rows, "plain_by": plain_by, "ts": ts,
             "since": min(ts.values()) if ts else None, "left": len(held) - moved,
             "order": order, "now": now_ts}
 
 
-def _held_log(dom: dict, name: str, now_ts: float, cur: dict[str, float], listed: set, since: float | None) -> dict:
+def _held_log(dom: dict, name: str, now_ts: float, cur: dict[str, float], listed: set, since: float | None,
+              again: bool = False) -> dict:
     """What joined (1) and left (0) a set of held things lately, for a screen
     left open between two answers (views/held_objects.js, panel.js
     _mergeHeldAds): `cur` this build's (key -> its time); one that left is
     logged unless the update lists it again or it is older than `since` (the
     oldest still held: it left by age, which the screen works out itself).
-    Numbered from this run's start; the last _HELD_LOG_S, at most _HELD_LOG_CAP
-    entries. {"epoch", "seq": the last number, "from": the first one sent,
-    "events": [[key, 1 or 0], ...]}: a screen that has seen fewer than from - 1
-    has missed some."""
+    The last _HELD_LOG_S, at most _HELD_LOG_CAP entries, numbered from the
+    log's start. `again` (the build before held nothing, or the log is new):
+    a new log with a new epoch and nothing in it, so a screen still holding
+    an earlier answer asks again. {"epoch", "seq": the last number, "from":
+    the first one sent, "events": [[key, 1 or 0], ...]}: a screen that has
+    seen fewer than from - 1 has missed some."""
     log = dom.get(name)
-    if log is None:
-        log = dom[name] = {"seq": 0, "events": deque(), "cur": {}}
+    if log is None or again:
+        log = dom[name] = {"epoch": secrets.token_hex(4), "seq": 0, "events": deque(), "cur": cur}
+        return {"epoch": log["epoch"], "seq": 0, "from": 1, "events": []}
     prev, events, seq = log["cur"], log["events"], log["seq"]
     for k in cur:
         if k not in prev:
@@ -901,14 +888,14 @@ def _held_log(dom: dict, name: str, now_ts: float, cur: dict[str, float], listed
     log["seq"], log["cur"] = seq, cur
     while events and (events[0][1] < now_ts - _HELD_LOG_S or len(events) > _HELD_LOG_CAP):
         events.popleft()
-    return {"epoch": dom.setdefault(_HELD_EPOCH, secrets.token_hex(4)), "seq": seq,
+    return {"epoch": log["epoch"], "seq": seq,
             "from": events[0][0] if events else seq + 1, "events": [[k, a] for _s, _t, k, a in events]}
 
 
 def forget_history_memos(dom: dict) -> None:
     """What the snapshot remembered about the history's rows, let go of with
-    them (Clear history, a factory reset). The held logs stay: the next build
-    logs every held device gone."""
+    them (Clear history, a factory reset). The next build starts the held logs
+    again (_held_log: a new epoch), so a screen left open asks again."""
     for k in _HISTORY_MEMOS:
         dom.pop(k, None)
 
@@ -3622,7 +3609,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                     if (o.get("key") or "") in _cache:
                         _hold_back(o, o["key"], o.get("age_s"), _cache[o["key"]].get("_last_seen_ts"))
                 # Every entity's address, the history's too: D1's (_could_merge).
-                _held_ent = {str(r["address"]).upper() for r in (*objects, *_cache.values())
+                _held_ent = {str(r["address"]).upper() for rows in (objects, _cache.values()) for r in rows
                              if r.get("kind") == "entity" and r.get("address")}
             except Exception:
                 _quiet_error("snapshot:held_heard")
@@ -3965,7 +3952,8 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                 if _hs["since"] is not None:
                     _sm["held_since_ts"] = _hs["since"]
                 _sm["held_log"] = _hs["log"] = _held_log(
-                    _dom, _HELD_LOG, _now_ts, _hs["ts"], {o.get("key") for o in objects}, _hs["since"])
+                    _dom, _HELD_LOG, _now_ts, _hs["ts"], {o.get("key") for o in objects}, _hs["since"],
+                    again=_dom.get(_HELD) is None)
                 if _held_band:
                     for _o in objects:
                         _ts = _held_band.get(_o.get("key"))
@@ -4455,14 +4443,17 @@ def held_for_report(hass: HomeAssistant) -> list[dict[str, Any]] | None:
     return rows
 
 
-def _held_index(hs: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Each held device by every address it has, in the list's old order (an
-    advert's way to it), worked out once for the build."""
+def _held_device(hs: dict[str, Any], addr: str) -> dict[str, Any] | None:
+    """The held device an advert's address is: a held row none could merge
+    with that address, or one the merges left standing with it among its
+    addresses (by every address of those, worked out once for the build)."""
+    row = hs["plain_by"].get("ble:" + addr)
+    if row is not None:
+        return row
     idx = hs.get("index")
     if idx is None:
-        by_key = {o.get("key"): o for o in (*hs["rows"], *hs["plain"])}
-        idx = hs["index"] = _advert_index([by_key[k] for k in hs["order"] if k in by_key])
-    return idx
+        idx = hs["index"] = _advert_index(hs["rows"])
+    return idx.get(addr)
 
 
 async def held_adverts(hass: HomeAssistant) -> list[dict[str, Any]]:

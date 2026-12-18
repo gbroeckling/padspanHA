@@ -521,19 +521,24 @@ def test_off_below_the_lower_count_and_not_on_again_until_past_the_upper(monkeyp
 
 def test_the_held_log_says_what_joined_and_left_and_not_what_aged_out():
     dom: dict = {}
-    first = SB._held_log(dom, "log", 1000.0, {"k1": 10.0, "k2": 20.0, "k4": 25.0}, set(), 10.0)
-    assert first["events"] == [["k1", 1], ["k2", 1], ["k4", 1]] and (first["seq"], first["from"]) == (3, 1)
+    # A new log (the build before held nothing) starts empty, with its own epoch.
+    first = SB._held_log(dom, "log", 1000.0, {"k1": 10.0, "k2": 20.0}, set(), 10.0)
+    assert first["events"] == [] and (first["seq"], first["from"]) == (0, 1) and first["epoch"]
+    one = SB._held_log(dom, "log", 1002.0, {"k1": 10.0, "k2": 20.0, "k4": 25.0}, set(), 10.0)
+    assert one["events"] == [["k4", 1]] and (one["seq"], one["from"]) == (1, 1) and one["epoch"] == first["epoch"]
     # k1 left by age (older than the oldest still held), k2 otherwise (a merge
     # took it, the history let go of it, a mask), k4 is listed again, k3 joined.
     nxt = SB._held_log(dom, "log", 1005.0, {"k3": 30.0}, {"k4"}, 15.0)
-    assert nxt["events"][3:] == [["k3", 1], ["k2", 0]] and nxt["seq"] == 5 and nxt["epoch"] == first["epoch"]
+    assert nxt["events"] == [["k4", 1], ["k3", 1], ["k2", 0]] and nxt["seq"] == 3
     # The last 30 s only: a screen that has seen fewer than from - 1 missed some.
     late = SB._held_log(dom, "log", 1036.0, {"k3": 30.0}, set(), 30.0)
-    assert late["events"] == [] and (late["seq"], late["from"]) == (5, 6)
+    assert late["events"] == [] and (late["seq"], late["from"]) == (3, 4)
     # At most _HELD_LOG_CAP entries.
     many = SB._held_log(dom, "log", 1040.0, {f"m{i}": 40.0 for i in range(SB._HELD_LOG_CAP + 20)}, set(), 40.0)
     assert len(many["events"]) == SB._HELD_LOG_CAP and many["from"] == many["seq"] - SB._HELD_LOG_CAP + 1
-    assert SB._held_log({}, "log", 0.0, {}, set(), None)["epoch"] != first["epoch"]     # a new run
+    # Holding again after a build that held nothing: a new log, a new epoch.
+    again = SB._held_log(dom, "log", 1045.0, {"k9": 45.0}, set(), 45.0, again=True)
+    assert again["events"] == [] and again["seq"] == 0 and again["epoch"] != first["epoch"]
 
 
 def test_the_update_logs_each_stranger_that_became_held_and_each_held_one_that_left_otherwise(big):
