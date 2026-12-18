@@ -134,18 +134,21 @@ _NRPA_MEMO = "_obj_hist_nrpa_memo"
 # own flags), each live update carries what was heard in the last
 # _AROUND_NOW_S, everything someone looks after and every entity. The older
 # strangers stay in the history, kept and expired as before, and are sent on
-# request (padspan_ha/objects_held): the Objects and Overview lists ask when
-# their age slider goes past 15 minutes. Below it nothing changes.
+# request (padspan_ha/objects_held): the screens that list them ask when
+# they are opened. Once on, it stays on until the history is down to fewer
+# than HOLD_STRANGERS_UNDER, so a house near the count doesn't switch every
+# build. Below it nothing changes.
 HOLD_STRANGERS_OVER = 2000
+HOLD_STRANGERS_UNDER = 1800
 _AROUND_NOW_S = 900.0
 _HOLD_KINDS = ("ble", "ibeacon")
-# The answer also has the strangers this much short of being held: listed
-# now, they leave the update before the panel asks again (a minute later),
-# and its copy keeps them on the screen meanwhile.
-_HELD_EARLY_S = 120.0
-# hass.data[DOMAIN]: the keys of the rows the last build held back and of the
-# ones about to be; not there while nothing is held.
+# hass.data[DOMAIN]: whether the last build held strangers back (the switch
+# above); the keys it held back and the order the list had them in before
+# (held_objects); its guessing merges (_run_dedup), for the held answer to
+# merge them as the list did. The last three not there while nothing is held.
+_HOLD_ON = "_obj_hist_hold_on"
 _HELD = "_obj_hist_held"
+_HELD_DEDUP = "_obj_hist_held_dedup"
 
 
 def _non_resolvable_private(obj: dict[str, Any]) -> bool:
@@ -504,6 +507,12 @@ def _reenrich_history(cache: dict[str, Any]) -> None:
 
 
 # ── Steps the build and the held answer (held_objects) both take ─────────────
+
+def _hold_next(was_on: bool, strangers: int) -> bool:
+    """The big-crowd switch: on past HOLD_STRANGERS_OVER strangers, off below
+    HOLD_STRANGERS_UNDER, as it was in between."""
+    return strangers >= HOLD_STRANGERS_UNDER if was_on else strangers > HOLD_STRANGERS_OVER
+
 
 def _history_strangers(cache: dict[str, dict[str, Any]]) -> int:
     """The history's strangers by their rows' own flags: Bluetooth devices and
@@ -3260,22 +3269,24 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
         # this build heard it (a receiver's cache keeps an address up to 4 h)
         # or the history brings it back. Only once it can be told whose a row
         # is (MergeGuard's stores and the name links loaded); never anything
-        # someone looks after, a name link's address, or an entity.
+        # someone looks after, a name link's address, or an entity. On past
+        # HOLD_STRANGERS_OVER, off below HOLD_STRANGERS_UNDER (_hold_next).
         _hold = False
         try:
-            _hold = bool(_merge_guard.ready and _dom.get(_LABEL_LINKS) is not None
-                         and _history_strangers(_cache) > HOLD_STRANGERS_OVER)
+            if _merge_guard.ready and _dom.get(_LABEL_LINKS) is not None:
+                _hold = _dom[_HOLD_ON] = _hold_next(bool(_dom.get(_HOLD_ON)), _history_strangers(_cache))
         except Exception:
             _quiet_error("snapshot:held_count")
         _held: list[str] = []           # left out of this update
-        _held_soon: list[str] = []      # listed, and within _HELD_EARLY_S of being left out
         _held_kinds: dict[str, int] = {}
+        # Every key the list had before, in its order (current, then the
+        # history's), so held_objects merges as the list did.
+        _held_order: list[str] = []
         _ll_held = _dom.get(_LABEL_LINKS)
 
         def _hold_back(row: dict[str, Any], key: str, age: Any) -> bool:
-            """Whether this row of a stranger is left out of the update (noted in
-            _held), or listed (one about to be left out noted in _held_soon)."""
-            if not isinstance(age, (int, float)) or age <= _AROUND_NOW_S - _HELD_EARLY_S:
+            """Whether this row of a stranger is left out of the update (noted in _held)."""
+            if not isinstance(age, (int, float)) or age <= _AROUND_NOW_S:
                 return False
             kind = row.get("kind")
             if kind not in _HOLD_KINDS or row.get("identified") or row.get("user_label"):
@@ -3283,15 +3294,13 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             if (str(row.get("address") or "").upper() in _linked_addrs
                     or (_ll_held is not None and _ll_held.needs_row(key[4:])) or _merge_guard.quick(row)):
                 return False
-            if age <= _AROUND_NOW_S:
-                _held_soon.append(key)
-                return False
             _held.append(key)
             _held_kinds[kind] = _held_kinds.get(kind, 0) + 1
             return True
 
         if _hold:
             try:
+                _held_order = [str(o.get("key") or "") for o in objects]
                 objects = [o for o in objects
                            if not ((o.get("key") or "") in _cache
                                    and _hold_back(o, o["key"], o.get("age_s")))]
@@ -3299,7 +3308,6 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                 _quiet_error("snapshot:held_heard")
                 _hold = False           # this build lists them all, as below the count
                 _held.clear()
-                _held_soon.clear()
                 _held_kinds.clear()
 
         # Merge cached objects not seen this cycle back into the list
@@ -3421,6 +3429,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                 continue
             # A big crowd's old stranger: in the history, out of this update.
             if _hold:
+                _held_order.append(key)
                 try:
                     if _hold_back(cached_obj, key, (cached_obj.get("_cache_age_s") or 0) + stale_s):
                         continue
@@ -3609,9 +3618,11 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                              ("held_old", len(_held))):
                 _sm[_sk] = _sm.get(_sk, 0) + _sn
             (snapshot.get("raw_counts") or {})["objects_held"] = len(_held)
-            _dom[_HELD] = _held + _held_soon
+            _dom[_HELD] = (_held, _held_order)
+            _dom[_HELD_DEDUP] = _run_dedup
         else:
             _dom.pop(_HELD, None)
+            _dom.pop(_HELD_DEDUP, None)
     except Exception as _obj_err:
         _LOGGER.warning("Objects list build failed: %s", _obj_err, exc_info=True)
         snapshot["objects"] = {"list": [], "summary": {"total": 0, "identified": 0, "unidentified": 0, "entities": 0, "ble": 0, "common_prefixes": {}}}
@@ -3678,37 +3689,54 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                 if _a:
                     _obj_by_addr[str(_a).upper()] = _o
         _raw_ads = (snapshot.get("ble") or {}).get("advertisements") or []
+
+        def _xref_of(_xobj: dict[str, Any]) -> dict[str, Any]:
+            _xr = {
+                "key": _xobj.get("key"),
+                "kind": _xobj.get("kind"),
+                "label": _xobj.get("user_label") or _xobj.get("name"),
+                # "label" falls back to the name, often the address: only
+                # this one says someone named the device.
+                **({"user_label": _xobj["user_label"]} if _xobj.get("user_label") else {}),
+                "identified": _xobj.get("identified", False),
+                "room": _xobj.get("room"),
+            }
+            if _xobj.get("canonical_id"):
+                _xr["canonical_id"] = _xobj["canonical_id"]
+            if _xobj.get("findmy"):
+                _xr["findmy"] = True      # the Monitor list's Find My badge (round 9)
+            if _xobj.get("all_addresses"):
+                _xr["all_addresses"] = list(
+                    _xobj["all_addresses"]
+                )[:_XREF_ADDR_SAMPLE]
+            if _xobj.get("ibeacon_uuid"):
+                _xr["ibeacon_uuid"] = _xobj["ibeacon_uuid"]
+                _xr["ibeacon_major"] = _xobj.get("ibeacon_major")
+                _xr["ibeacon_minor"] = _xobj.get("ibeacon_minor")
+            if _xobj.get("entity_id"):
+                _xr["entity_id"] = _xobj["entity_id"]
+            return _xr
+
+        # A big crowd: an advert of a stranger the update leaves out still
+        # names its device, from the history's row: what the adverts list
+        # shows of a stranger's (key, kind, label), and its own name and type
+        # as an advert with no device has them (thousands of adverts: no more).
+        _held_ad = hass.data.get(DOMAIN, {}).get(_HELD)
+        _held_ad_keys = set(_held_ad[0]) if _held_ad else ()
+        _held_ad_rows = hass.data.get(DOMAIN, {}).get(DATA_OBJECT_HISTORY) or {}
         for _ad in _raw_ads:
             _enrich_ad(_ad)  # adds company_name, device_type, service_names, service_uuid_map
             _ad_addr = str(_ad.get("address") or "").upper()
             _apply_address_maker(_ad, _ad_addr, _radio_says(_ad_addr, _ad.get("address_type")))
             _xobj = _obj_by_addr.get(_ad_addr)
             if _xobj:
-                _ad["_xref"] = {
-                    "key": _xobj.get("key"),
-                    "kind": _xobj.get("kind"),
-                    "label": _xobj.get("user_label") or _xobj.get("name"),
-                    # "label" falls back to the name, often the address: only
-                    # this one says someone named the device.
-                    **({"user_label": _xobj["user_label"]} if _xobj.get("user_label") else {}),
-                    "identified": _xobj.get("identified", False),
-                    "room": _xobj.get("room"),
-                }
+                _ad["_xref"] = _xref_of(_xobj)
                 _ad.pop("maker_source", None)  # the object says it
-                if _xobj.get("canonical_id"):
-                    _ad["_xref"]["canonical_id"] = _xobj["canonical_id"]
-                if _xobj.get("findmy"):
-                    _ad["_xref"]["findmy"] = True      # the Monitor list's Find My badge (round 9)
-                if _xobj.get("all_addresses"):
-                    _ad["_xref"]["all_addresses"] = list(
-                        _xobj["all_addresses"]
-                    )[:_XREF_ADDR_SAMPLE]
-                if _xobj.get("ibeacon_uuid"):
-                    _ad["_xref"]["ibeacon_uuid"] = _xobj["ibeacon_uuid"]
-                    _ad["_xref"]["ibeacon_major"] = _xobj.get("ibeacon_major")
-                    _ad["_xref"]["ibeacon_minor"] = _xobj.get("ibeacon_minor")
-                if _xobj.get("entity_id"):
-                    _ad["_xref"]["entity_id"] = _xobj["entity_id"]
+            elif _held_ad_keys and "ble:" + _ad_addr in _held_ad_keys:
+                _hr = _held_ad_rows.get("ble:" + _ad_addr) or {}
+                _ad["_xref"] = {"key": _hr.get("key"), "kind": _hr.get("kind"),
+                                "label": _hr.get("user_label") or _hr.get("name")}
+                _apply_detail(_ad, _classify)  # the device isn't in the list to read
             else:
                 _ad["_xref"] = None
                 _apply_detail(_ad, _classify)  # a row with an object reads the object's
@@ -3975,30 +4003,85 @@ def slim_snapshot(snap: dict, followed: set[str]) -> dict:
     return out
 
 
-async def held_objects(hass: HomeAssistant) -> list[dict[str, Any]]:
+def _unshared(obj: dict[str, Any]) -> dict[str, Any]:
+    """A replayed row with its own copies of what a guessing merge adds to in
+    place, so merging it never changes the history row it came from."""
+    for f in ("manufacturer_data", "service_data"):
+        if isinstance(obj.get(f), dict):
+            obj[f] = dict(obj[f])
+    for f in ("service_uuids", "linked_entities", "merged_protocols", "all_addresses"):
+        if isinstance(obj.get(f), list):
+            obj[f] = list(obj[f])
+    return obj
+
+
+# What a merge into a listed object changes that held_objects doesn't send:
+# the reading itself, which the live update has newer.
+_LIVE_FIELDS = ("sources", "age_s", "rssi")
+
+
+async def held_objects(hass: HomeAssistant, snap: dict | None = None) -> dict[str, Any]:
     """The strangers the last build left out of the live update (a big crowd,
-    HOLD_STRANGERS_OVER), and the ones about to be, each as that list showed
-    it before: its age now, first_seen, padspan_id, maker, name and type, away.
-    What they no longer get: the guessing merges with the listed objects (D3
-    to D7), a room from a receiver (none has heard them for 15 minutes) and a
-    Lost & Found record. [] while nothing is held."""
+    HOLD_STRANGERS_OVER), each as that list showed it before. The guessing
+    merges (the build's own _run_dedup) run again over the update's objects and
+    these, in the list's order: the ones the list folded into another device
+    are folded again. Then their age now, first_seen, padspan_id, maker, name
+    and type, away. `snap`: the live update they go with (the cached one when
+    not given). {"list": the rows, "merged": {key: fields}}: what the merges
+    changed on a listed object (its addresses gathered, say), but its reading
+    (_LIVE_FIELDS). What they don't get: a room from a receiver (none has
+    heard them for 15 minutes) and a Lost & Found record."""
     dom = hass.data.get(DOMAIN, {})
     held = dom.get(_HELD)
     cache = dom.get(DATA_OBJECT_HISTORY)
     if not held or not isinstance(cache, dict):
-        return []
+        return {"list": [], "merged": {}}
+    held_keys, order = held
+    if snap is None:
+        cached = dom.get(_DATA_SNAPSHOT_CACHE)
+        snap = cached[1] if cached else {}
+    listed = {o["key"]: o for o in ((snap.get("objects") or {}).get("list") or [])
+              if isinstance(o, dict) and o.get("key")}
+    live = dict(listed)
+    wanted = set(held_keys)
     now = time.time()
-    keys = list(held)
+    # The list as it was before (the update's objects are shared: copies).
+    import copy  # noqa: PLC0415
+    objs: list[dict[str, Any]] = []
+    for n, key in enumerate(order):
+        if n and not n % 2000:
+            await asyncio.sleep(0)      # thousands of rows: Home Assistant runs between them
+        if key in wanted:
+            row = cache.get(key)
+            if isinstance(row, dict):
+                objs.append(_unshared(_replayed(row, now - (row.get("_last_seen_ts") or now))))
+        elif key in live:
+            objs.append(copy.deepcopy(live.pop(key)))
+    objs.extend(copy.deepcopy(o) for o in live.values())
+    await asyncio.sleep(0)
+    dedup = dom.get(_HELD_DEDUP)
+    if dedup is not None:
+        try:
+            objs = dedup(objs, set())
+        except Exception as err:  # noqa: BLE001 — listed unmerged
+            _quiet_error("snapshot:held_merge")
+            _LOGGER.debug("Held objects not merged: %s", err)
+    rows = [o for o in objs if o.get("key") in wanted]
+    merged: dict[str, dict[str, Any]] = {}
+    for o in objs:
+        was = listed.get(o.get("key"))
+        if was is not None and o.get("key") not in wanted:
+            changed = {k: v for k, v in o.items() if k not in _LIVE_FIELDS and was.get(k) != v}
+            if changed:
+                merged[o["key"]] = changed
     dev_reg = dom.get(DATA_DEVICE_REGISTRY)
     classify = _apple_on(hass)
     radio_says = _radio_says_for(hass)
     away_s = away_timeout_s(hass)
     out: list[dict[str, Any]] = []
-    for at in range(0, len(keys), 1000):
-        if at:
-            await asyncio.sleep(0)      # thousands of rows: Home Assistant runs between each thousand
-        part = [_replayed(row, now - (row.get("_last_seen_ts") or now))
-                for row in (cache.get(k) for k in keys[at:at + 1000]) if isinstance(row, dict)]
+    for at in range(0, len(rows), 1000):
+        await asyncio.sleep(0)
+        part = rows[at:at + 1000]
         try:
             _for_screen(part)
             if dev_reg:
@@ -4017,18 +4100,18 @@ async def held_objects(hass: HomeAssistant) -> list[dict[str, Any]]:
             _quiet_error("snapshot:held_answer")
             _LOGGER.debug("Held objects not finished: %s", err)
         out.extend(part)
-    return out
+    return {"list": out, "merged": merged}
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/objects_held"})
 @websocket_api.async_response
 async def ws_objects_held(hass: HomeAssistant, connection, msg) -> None:
     """The strangers a big crowd's live update leaves out (held_objects), for
-    the Objects and Overview lists with their age slider past 15 minutes.
-    From the live update the panel has (built now if none is fresh), so the
-    two fit together; the panel lists each key once, the live update's first."""
-    await _live_snapshot(hass)
-    connection.send_result(msg["id"], {"list": await held_objects(hass)})
+    the screens that list them, when opened (views/held_objects.js). From the
+    live update the panel has (built now if none is fresh), so the two fit
+    together; the panel lists each key once, the live update's first."""
+    snap = await _live_snapshot(hass)
+    connection.send_result(msg["id"], await held_objects(hass, snap))
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/live_snapshot", vol.Optional("slim"): bool})

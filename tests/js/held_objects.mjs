@@ -4,12 +4,14 @@
 //
 // A big Bluetooth crowd (#91): the live update leaves out strangers not heard
 // for 15 minutes (objects.summary.held_old). views/held_objects.js asks for
-// them while the Objects or Overview list's age slider is past 15 minutes.
-// Drives held_objects.js, the Objects view and the Overview's "All objects"
-// list through: no request below 15 minutes or without held_old, one request,
-// the answer listed once per key with its age grown, asked again a minute
-// later, a failed answer, and the slider let go past 15 minutes and back.
-// Prints one JSON line of findings for tests/test_big_crowd_panel.py.
+// them once each time a screen that lists them opens: Objects and the
+// Overview's All objects with their age slider past 15 minutes, Devices,
+// Follow and Monitor's and Diagnostics' counts always. Drives the helper and
+// those screens through: no request below 15 minutes or without held_old, one
+// request per opening (none on the 5 s update), the answer listed once per key
+// with its age grown and its merges laid over the listed devices, a stranger
+// kept when it leaves the update, a failed answer, and the slider let go past
+// 15 minutes and back. Prints one JSON line for tests/test_big_crowd_panel.py.
 import { pathToFileURL } from "node:url";
 const ROOT = process.argv[2];
 const { install } = await import(pathToFileURL(ROOT + "/tests/js/dom_shim.mjs").href);
@@ -22,7 +24,8 @@ Object.defineProperty(globalThis.Node.prototype, "isConnected", {
   get() { let n = this; while (n.parentNode) n = n.parentNode; return n === document; },
 });
 const V = (n) => import(pathToFileURL(ROOT + "/custom_components/padspan_ha/www/padspan-ha/views/" + n).href);
-const HELD = await V("held_objects.js"), OBJ = await V("objects.js"), OV = await V("overview.js");
+const HELD = await V("held_objects.js"), OBJ = await V("objects.js"), OV = await V("overview.js"),
+      DEV = await V("devices.js"), FOL = await V("follow.js"), DIAG = await V("diagnostics.js"), MON = await V("monitor.js");
 
 function el(tag, attrs = {}, children = []) {
   const n = document.createElement(tag);
@@ -51,7 +54,8 @@ const objModel = (held) => ({ list: [LIVE, MINE], summary: { total: 2 + held, id
 let now = 1_000_000;
 Date.now = () => now;
 
-function makeCtx(model, extra = {}, answer = { list: [OLD_A, OLD_B, LIVE_AGAIN] }) {
+const ANSWER = { list: [OLD_A, OLD_B, LIVE_AGAIN], merged: { [LIVE.key]: { all_addresses: [LIVE.address, "C4:5A:00:00:00:0C"], _dedup_reason: "same_manuf_data" } } };
+function makeCtx(model, extra = {}, answer = ANSWER) {
   const log = { calls: [], renders: 0, modals: [] };
   const state = {
     dataMode: "live", _dataModeKnown: true, view: "objects", complexity: "advanced",
@@ -93,39 +97,52 @@ const out = {};
 {
   const m0 = objModel(0);
   const { ctx, log } = makeCtx(m0, { objAgeMax: 86400 });
-  out.noHeldOld = { same: HELD.withHeld(ctx, m0) === m0, calls: heldCalls(log) };
+  out.noHeldOld = { same: HELD.withHeld(ctx, m0) === m0 && HELD.withHeld(ctx, m0, null, { always: true }) === m0, calls: heldCalls(log) };
 
   const m = objModel(2);
   const low = makeCtx(m, { objAgeMax: 900 });
   out.slider15 = { same: HELD.withHeld(low.ctx, m) === m, calls: heldCalls(low.log) };
 
-  const hi = makeCtx(m, { objAgeMax: 3600 });
+  const hi = makeCtx(m, { objAgeMax: 3600, _viewVisit: 1 });
   let loaded = 0;
   const first = HELD.withHeld(hi.ctx, m, () => { loaded++; });
   const again = HELD.withHeld(hi.ctx, m, () => { loaded++; });
-  out.asking = { firstSame: first === m, againSame: again === m, calls: heldCalls(hi.log) };
+  out.asking = { firstSame: first === m, againSame: again === m };
   await flush();
   now += 30000;
   const merged = HELD.withHeld(hi.ctx, m, () => { loaded++; });
   out.merged = {
     loaded, calls: heldCalls(hi.log), keys: merged.list.map(o => o.key),
-    ages: merged.list.map(o => o.age_s), liveUntouched: merged.list[0] === LIVE && m.list.length === 2,
+    ages: merged.list.map(o => o.age_s), liveFolded: merged.list[0].all_addresses, liveReason: merged.list[0]._dedup_reason,
+    liveAge: merged.list[0].age_s, liveUntouched: m.list[0] === LIVE && !LIVE.all_addresses && m.list.length === 2,
     summarySame: merged.summary === m.summary,
   };
-  now += 31000;                                  // a minute since the answer
+  // The 5 s update, again and again, ten minutes on: nothing more asked.
+  for (let i = 0; i < 120; i++) { now += 5000; HELD.withHeld(hi.ctx, m, () => { loaded++; }); }
+  await flush();
+  const sameOpening = heldCalls(hi.log);
+  // The next opening of the screen asks again.
+  hi.ctx.state._viewVisit = 2;
   HELD.withHeld(hi.ctx, m, () => { loaded++; });
   await flush();
-  out.askedAgain = { calls: heldCalls(hi.log), loaded };
+  out.openings = { sameOpening, nextOpening: heldCalls(hi.log), loaded };
+
+  // A stranger leaving the update while the screen is open is kept, its age going on.
+  const leaving = { key: "ble:C4:5A:00:00:00:0D", address: "C4:5A:00:00:00:0D", kind: "ble", name: "x", age_s: 880 };
+  const mA = { list: [LIVE, MINE, leaving], summary: m.summary };
+  HELD.withHeld(hi.ctx, mA);
+  now += 60000;
+  const kept = HELD.withHeld(hi.ctx, m);
+  const k = kept.list.find(o => o.key === leaving.key);
+  out.leaving = { kept: !!k, age: k && Math.round(k.age_s), once: kept.list.filter(o => o.key === leaving.key).length };
 
   const bad = makeCtx(m, { objAgeMax: 3600 }, new Error("not loaded"));
   let badLoaded = 0;
   const r1 = HELD.withHeld(bad.ctx, m, () => { badLoaded++; });
   await flush();
   const r2 = HELD.withHeld(bad.ctx, m, () => { badLoaded++; });
-  now += 61000;
-  HELD.withHeld(bad.ctx, m, () => {});
   await flush();
-  out.failed = { same: r1 === m && r2 === m, loaded: badLoaded, calls: heldCalls(bad.log) };
+  out.failed = { same: r1 === m && r2 === m, loaded: badLoaded, calls: heldCalls(bad.log), count: HELD.totalCount(m, 2) };
 }
 
 // ── The Objects view ─────────────────────────────────────────────────────────
@@ -158,7 +175,6 @@ const out = {};
       rowsFirst: all(d1).filter(n => n.tagName === "TR" && n.getAttribute("data-age") != null).length },
     down: { renders: afterDown, a: s3.includes(OLD_A.address), calls: callsLow },
     up: { renders: log.renders - r1 },
-    threw: false,
   };
 }
 
@@ -184,6 +200,11 @@ const out = {};
   slider.dispatchEvent({ type: "change" });
   const third = log.modals[log.modals.length - 1];
   const rows3 = all(third).filter(n => n.tagName === "TR" && n.getAttribute("data-age") != null).length;
+  const callsOneOpening = heldCalls(log);
+  ctx.actions.closeModal();
+  ctx.state.objAgeMax = 604800;
+  btn.dispatchEvent({ type: "click", stopPropagation() {}, preventDefault() {} });   // opened again
+  await flush();
   // Closed before an answer lands: nothing opens again.
   const c2 = makeCtx(objModel(2), { view: "overview", objAgeMax: 604800 });
   const p2 = OV.render(c2.ctx);
@@ -196,8 +217,35 @@ const out = {};
     firstRows: all(firstBody).filter(n => n.tagName === "TR" && n.getAttribute("data-age") != null).length,
     reopened: opened >= 2, rows2, a: s2.includes(OLD_A.address), b: s2.includes(OLD_B.address),
     kept: search2 && search2.value,
-    sliderReopened: log.modals.length === opened + 1, rows3, calls: heldCalls(log),
+    sliderReopened: log.modals.length >= opened + 1, rows3, callsOneOpening, callsTwoOpenings: heldCalls(log),
     closedStays: c2.log.modals.length === n2,
+  };
+}
+
+// ── Screens that list every device: Devices, Follow's picker; and the counts ──
+{
+  const m = objModel(2);
+  const dev = makeCtx(m, { view: "devices", _devicesTab: "all" });
+  const d1 = text(DEV.render(dev.ctx));
+  await flush();
+  const d2 = text(DEV.render(dev.ctx));
+  DEV.render(dev.ctx);
+  const fol = makeCtx(m, { view: "follow", followAddr: OLD_A.address });   // a held stranger chosen
+  const f1 = text(FOL.render(fol.ctx));
+  await flush();
+  const f2 = text(FOL.render(fol.ctx));
+  const diag = makeCtx(m, { view: "diagnostics", version: "x", buildId: "x", status: {}, versionInfo: {} });
+  let diagText = "";
+  try { diagText = all(DIAG.render(diag.ctx)).find(n => n.tagName === "TEXTAREA").value; } catch (e) { diagText = "THREW " + e; }
+  const mon = makeCtx(m, { view: "monitor", _monitorTab: "zones" });
+  mon.ctx.state.live.snapshot.rooms_discovered = [];
+  let monText = "";
+  try { monText = text(MON.render(mon.ctx)); } catch (e) { monText = "THREW " + e; }
+  out.lists = {
+    devices: { before: d1.includes(OLD_A.address), after: d2.includes(OLD_A.address) && d2.includes(OLD_B.address), calls: heldCalls(dev.log), renders: dev.log.renders },
+    follow: { before: f1.includes("No tag selected"), after: !f2.includes("No tag selected") && f2.includes(OLD_A.address), calls: heldCalls(fol.log) },
+    diagnostics: { total: /1 of 4 devices/.test(diagText), threw: diagText.startsWith("THREW") ? diagText.slice(0, 300) : "" },
+    monitor: { total: /\b4 objects/.test(monText), threw: monText.startsWith("THREW") ? monText.slice(0, 300) : "" },
   };
 }
 console.log(JSON.stringify(out));

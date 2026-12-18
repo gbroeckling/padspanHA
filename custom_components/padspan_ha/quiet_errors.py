@@ -597,6 +597,7 @@ snapshot:findmy_bridge_step
 snapshot:held_answer
 snapshot:held_count
 snapshot:held_heard
+snapshot:held_merge
 snapshot:held_row
 snapshot:ibeacon
 snapshot:ingest_policy

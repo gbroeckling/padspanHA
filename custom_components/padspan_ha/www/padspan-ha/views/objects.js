@@ -14,7 +14,7 @@ const { deviceName, deviceWhat, listWhat, addressBadge, fadeFor, groupDevices, g
 // Its words in the panel's language (views/i18n.js; English is the key).
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
 const PL = await import(`./placed.js${new URL(import.meta.url).search}`);
-// A big crowd's strangers not heard for 15 minutes, asked for when the slider wants them.
+// A big crowd's strangers not heard for 15 minutes, asked for when the view opens with the slider past 15 minutes.
 const HELD = await import(`./held_objects.js${new URL(import.meta.url).search}`);
 export function renderTags(ctx, tagsList) {
   const { el } = ctx.helpers;

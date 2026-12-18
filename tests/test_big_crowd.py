@@ -5,18 +5,23 @@
 object history, each live update carries what was heard in the last 15
 minutes, everything someone looks after and every entity. The older strangers
 stay in the history and come on request (snapshot_builder.held_objects,
-padspan_ha/objects_held), each as the list showed it before. Below the count
-nothing changes (tests/test_golden_snapshot.py holds the house without a crowd
-byte for byte).
+padspan_ha/objects_held), each as the list showed it before, folded by the
+guessing merges as it was. Once on it stays on down to HOLD_STRANGERS_UNDER.
+Below the count nothing changes (tests/test_golden_snapshot.py holds the house
+without a crowd byte for byte).
 
 Built in the golden house (tests/golden_snapshot.py) with strangers added to
-its history file, as tests' bench for #91 does. The strangers' first byte is
-0xC4: a static random address, not a throwaway one, and with 0x02 clear none
-of the guessing merges takes it, so each is one row in either list.
+its history file, as the bench for #91 does. The crowd's first byte is 0xC4:
+a static random address, not a throwaway one, and with 0x02 clear none of the
+guessing merges takes it, so each is one row in either list. FOLD and
+FOLD_HELD are strangers the merges do take (one maker payload on random
+addresses, D4): one group led by a device heard a minute ago, one with no
+member heard for hours.
 """
 
 from __future__ import annotations
 
+import asyncio
 import random
 from collections import OrderedDict
 from types import SimpleNamespace as NS
@@ -42,6 +47,9 @@ HA_DEVICE = "C4:EE:00:00:00:03"          # on a Home Assistant device
 LINKED = "C4:EE:00:00:00:04"             # with a linked entity
 SOON = "C4:EE:00:00:00:05"               # a stranger 14 minutes old at the first build
 NOW = "C4:EE:00:00:00:06"                # a stranger 2 minutes old
+FOLD_LEAD = "D6:EE:00:00:00:07"          # heard a minute ago; FOLD's payload
+FOLD_MD = {"117": "0x42 0x04 0x01 0x80 0x20 0x60"}
+FOLD_HELD_MD = {"6": "0x01 0x09 0x20 0x02 0x22"}
 
 
 def _row(addr: str, age_s: float, **extra) -> dict:
@@ -62,8 +70,21 @@ def _crowd(n: int) -> dict:
     return out
 
 
+def _folding() -> dict:
+    """Strangers the guessing merges fold: 30 on FOLD_MD (their lead heard a
+    minute ago, so listed) and 20 on FOLD_HELD_MD, all hours old."""
+    out = {"ble:" + FOLD_LEAD: _row(FOLD_LEAD, 60.0, manufacturer_data=dict(FOLD_MD))}
+    for i in range(30):
+        a = "D6:5A:00:00:01:%02X" % i
+        out["ble:" + a] = _row(a, 3600.0 + 97 * i, manufacturer_data=dict(FOLD_MD))
+    for i in range(20):
+        a = "D6:5A:00:00:02:%02X" % i
+        out["ble:" + a] = _row(a, 5000.0 + 97 * i, manufacturer_data=dict(FOLD_HELD_MD))
+    return out
+
+
 def _house(monkeypatch, n: int) -> None:
-    history = {**gsn.HISTORY_ON_DISK, **_crowd(n)}
+    history = {**gsn.HISTORY_ON_DISK, **_crowd(n), **_folding()}
     history.update({"ble:" + a: _row(a, age) for a, age in (
         (LABELLED_ONLY, 7200.0), (FOLLOWED, 7200.0), (SOON, 840.0), (NOW, 120.0))})
     history["ble:" + HA_DEVICE] = _row(HA_DEVICE, 7200.0, device={"id": "d_x", "name": "Fridge"})
@@ -73,18 +94,25 @@ def _house(monkeypatch, n: int) -> None:
     monkeypatch.setattr(gsn, "SETTINGS", {**gsn.SETTINGS, "followed_addrs": [*gsn.SETTINGS["followed_addrs"], FOLLOWED]})
 
 
-def _builds(monkeypatch, n: int, hold_over: int | None = None) -> list[dict]:
+def _builds(monkeypatch, n: int, over: int | None = None, under: int | None = None,
+            start_on: bool = False) -> list[dict]:
     """The golden house's six builds with n strangers: each build's snapshot,
-    the held answer at that moment, and the history's strangers."""
+    the held answer at that moment (with that snapshot, as the websocket gives
+    it) and the history's strangers. `start_on`: the switch was on before."""
     _house(monkeypatch, n)
-    if hold_over is not None:
-        monkeypatch.setattr(SB, "HOLD_STRANGERS_OVER", hold_over)
+    if over is not None:
+        monkeypatch.setattr(SB, "HOLD_STRANGERS_OVER", over)
+    if under is not None:
+        monkeypatch.setattr(SB, "HOLD_STRANGERS_UNDER", under)
     orig = SB._build_live_snapshot
     out: list[dict] = []
 
     async def build(hass):
+        if start_on and not out:
+            hass.data[DOMAIN][SB._HOLD_ON] = True
         snap = await orig(hass)
-        out.append({"snap": snap, "held": await SB.held_objects(hass), "hass": hass,
+        answer = await SB.held_objects(hass, snap)
+        out.append({"snap": snap, "held": answer["list"], "merged": answer["merged"], "hass": hass,
                     "strangers": SB._history_strangers(hass.data[DOMAIN][DATA_OBJECT_HISTORY])})
         return snap
     monkeypatch.setattr(SB, "_build_live_snapshot", build)
@@ -101,6 +129,16 @@ def big():
         mp.undo()
 
 
+@pytest.fixture(scope="module")
+def before():
+    """The same house with the switch out of reach: the list as it was."""
+    mp = pytest.MonkeyPatch()
+    try:
+        return _builds(mp, 2500, over=10**9)
+    finally:
+        mp.undo()
+
+
 def _keys(objs) -> set[str]:
     return {o.get("key") for o in objs}
 
@@ -112,7 +150,8 @@ def test_below_the_count_every_stranger_is_listed_as_before(monkeypatch):
         assert b["strangers"] <= SB.HOLD_STRANGERS_OVER
         assert "held_old" not in snap["objects"]["summary"] and "objects_held" not in snap.get("raw_counts", {})
         assert snap["objects"]["summary"]["total"] == len(snap["objects"]["list"])
-        assert b["held"] == [] and SB._HELD not in b["hass"].data[DOMAIN]
+        assert b["held"] == [] and b["merged"] == {}
+        assert SB._HELD not in b["hass"].data[DOMAIN] and SB._HELD_DEDUP not in b["hass"].data[DOMAIN]
     listed = _keys(builds[0]["snap"]["objects"]["list"])
     assert set(_crowd(1500)) <= listed
 
@@ -134,50 +173,100 @@ def test_past_the_count_the_update_carries_what_is_around_now_and_everyones_own(
         assert {o["key"] for o in objs if o.get("kind") == "entity"}
         assert all(any(o.get("entity_id") == e for o in objs) for e in ("device_tracker.tile_keys",))
     first = _keys(big[0]["snap"]["objects"]["list"])
-    assert "ble:" + NOW in first and "ble:" + SOON in first
+    assert "ble:" + NOW in first and "ble:" + SOON in first and "ble:" + FOLD_LEAD in first
     assert len(big[0]["snap"]["objects"]["list"]) < 200
+    # Fourteen minutes old at the first build, left out once past 15.
+    assert "ble:" + SOON not in _keys(big[0]["held"])
+    assert "ble:" + SOON not in _keys(big[2]["snap"]["objects"]["list"]) and "ble:" + SOON in _keys(big[2]["held"])
 
 
 def test_the_counts_are_the_historys_with_the_held_strangers(big):
     for b in big:
         snap = b["snap"]
         sm, listed = snap["objects"]["summary"], snap["objects"]["list"]
-        held = [o for o in b["held"] if o["key"] not in _keys(listed)]
-        assert sm["held_old"] == len(held) == snap["raw_counts"]["objects_held"] > 2000
+        assert sm["held_old"] == snap["raw_counts"]["objects_held"] > 2000
         assert sm["total"] == len(listed) + sm["held_old"]
         unid = [o for o in listed if o.get("kind") in ("ble", "private_ble", "ibeacon") and not o.get("identified")]
         assert sm["unidentified"] == len(unid) + sm["held_old"]
+        # The answer has them folded: fewer rows than held_old, none listed twice.
+        assert len(b["held"]) == sm["held_old"] - 30 - 19     # FOLD into FOLD_LEAD; FOLD_HELD into one of them
+        assert not _keys(b["held"]) & _keys(listed)
 
 
-def test_every_stranger_is_in_the_update_or_the_held_answer_and_none_in_neither(big):
-    crowd = set(_crowd(2500))
-    for b in big:
-        listed, held = _keys(b["snap"]["objects"]["list"]), _keys(b["held"])
-        assert crowd <= listed | held
-        assert crowd & listed == set()        # all hours old
-    # The one 14 minutes old is in both at the first build: listed, and in
-    # the answer so a list asked for a minute before keeps it when it leaves.
-    assert "ble:" + SOON in _keys(big[0]["held"]) and "ble:" + SOON in _keys(big[0]["snap"]["objects"]["list"])
-    # Twenty seconds later it is left out.
-    assert "ble:" + SOON not in _keys(big[2]["snap"]["objects"]["list"]) and "ble:" + SOON in _keys(big[2]["held"])
-    assert all(o["age_s"] > 900 - SB._HELD_EARLY_S for b in big for o in b["held"])
-
-
-def test_a_held_row_is_what_the_list_showed_before(monkeypatch, big):
-    """The same house with the count out of reach (as before): each held
-    stranger's row there is the held answer's row, but for the away marking
-    the panel's update adds to every row (ws_live_snapshot)."""
-    before = _builds(monkeypatch, 2500, hold_over=10**9)
+def test_shown_with_the_answer_the_list_is_what_it_was_before(big, before):
+    """The update and the answer together, the answer's merges laid over the
+    listed devices they changed (as the panel does): the same rows as the
+    list before the change, each the same, but for the away marking the
+    panel's update gives every row (ws_live_snapshot) and the reading
+    (sources, age, signal) of a listed device the merges added to."""
     for b_new, b_old in zip(big, before):
         old_rows = {o["key"]: o for o in b_old["snap"]["objects"]["list"]}
-        assert len(b_new["held"]) > 2000
+        shown = {o["key"]: {**o, **b_new["merged"].get(o["key"], {})} for o in b_new["snap"]["objects"]["list"]}
         for o in b_new["held"]:
-            want = dict(old_rows[o["key"]])
             got = dict(o)
             assert got.pop("away") is True and got.pop("room") == ""
-            want.pop("room", None)
-            assert got == want, o["key"]
             assert not {"_first_seen", "_last_seen_ts", "_cache_age_s"} & set(got)
+            shown[o["key"]] = got
+        assert set(shown) == set(old_rows)
+        for k, got in shown.items():
+            want = dict(old_rows[k])
+            if k in b_new["merged"]:
+                for f in SB._LIVE_FIELDS:
+                    got.pop(f, None), want.pop(f, None)
+            want.pop("room", None), got.pop("room", None)
+            assert got == want, k
+    # The folds themselves: the 30 into the device heard a minute ago, the 20 into the freshest of them.
+    lead = big[0]["merged"]["ble:" + FOLD_LEAD]
+    assert len(lead["all_addresses"]) == 31 and lead["_dedup_reason"] == "same_manuf_data"
+    held_leads = [o for o in big[0]["held"] if o.get("manufacturer_data") == FOLD_HELD_MD]
+    assert len(held_leads) == 1 and len(held_leads[0]["all_addresses"]) == 20
+
+
+def test_an_advert_of_a_held_stranger_still_names_its_device(big, before):
+    """The Bluetooth adverts (kept 4 h): one whose device the update leaves
+    out keeps its link to it, as it had when the device was listed."""
+    seen = 0
+    for b_new, b_old in zip(big, before):
+        held = _keys(b_new["held"]) | {k for k in b_new["hass"].data[DOMAIN][SB._HELD][0]}
+        old_ads = {(a["address"], a["source"]): a for a in b_old["snap"]["ble"]["advertisements"]}
+        for ad in b_new["snap"]["ble"]["advertisements"]:
+            if "ble:" + ad["address"].upper() not in held:
+                continue
+            seen += 1
+            want = old_ads[(ad["address"], ad["source"])]["_xref"]
+            assert ad["_xref"] and (ad["_xref"]["key"], ad["_xref"]["kind"]) == (want["key"], want["kind"])
+    assert seen                                     # adverts heard at the start are past 15 minutes by the end
+
+
+def test_asking_changes_nothing_in_the_history(big):
+    hist = big[-1]["hass"].data[DOMAIN][DATA_OBJECT_HISTORY]
+    fold = [r for r in hist.values() if r.get("manufacturer_data") in (FOLD_MD, FOLD_HELD_MD)]
+    before = [(dict(r["manufacturer_data"]), list(r.get("all_addresses") or [])) for r in fold]
+    asyncio.new_event_loop().run_until_complete(SB.held_objects(big[-1]["hass"], big[-1]["snap"]))
+    assert [(dict(r["manufacturer_data"]), list(r.get("all_addresses") or [])) for r in fold] == before
+
+
+def test_the_switch_stays_on_down_to_the_lower_count():
+    over, under = SB.HOLD_STRANGERS_OVER, SB.HOLD_STRANGERS_UNDER
+    assert (over, under) == (2000, 1800)
+    assert SB._hold_next(False, over) is False and SB._hold_next(False, over + 1) is True
+    assert SB._hold_next(True, under) is True and SB._hold_next(True, under - 1) is False
+    assert SB._hold_next(True, over + 500) is True and SB._hold_next(False, under - 500) is False
+
+
+def test_a_house_between_the_two_counts_keeps_what_it_had(monkeypatch, big):
+    n = big[0]["strangers"]                    # this house's count, about 2,550
+    # On before, and still above the lower count: stays on though not past the upper.
+    on = _builds(monkeypatch, 2500, over=n + 100, under=n - 100, start_on=True)
+    assert all(b["snap"]["objects"]["summary"].get("held_old") for b in on)
+    assert all(b["hass"].data[DOMAIN][SB._HOLD_ON] is True for b in on[-1:])
+
+
+def test_off_below_the_lower_count_and_not_on_again_until_past_the_upper(monkeypatch, big):
+    n = big[0]["strangers"]
+    off = _builds(monkeypatch, 2500, over=n + 100, under=n + 50, start_on=True)
+    assert all("held_old" not in b["snap"]["objects"]["summary"] for b in off)
+    assert off[-1]["hass"].data[DOMAIN][SB._HOLD_ON] is False
 
 
 def test_the_answer_comes_over_the_websocket(big):
@@ -186,9 +275,9 @@ def test_the_answer_comes_over_the_websocket(big):
     sent = []
     conn = NS(send_result=lambda mid, payload: sent.append((mid, payload)))
     hass.data[DOMAIN][SB._DATA_SNAPSHOT_CACHE] = (SB.time.monotonic(), b["snap"])
-    import asyncio
     asyncio.new_event_loop().run_until_complete(SB.ws_objects_held(hass, conn, {"id": 7}))
     assert sent and sent[0][0] == 7 and len(sent[0][1]["list"]) == len(b["held"])
+    assert set(sent[0][1]["merged"]) == set(b["merged"])
     from custom_components.padspan_ha import websocket as W
     assert W.ws_objects_held is SB.ws_objects_held
 

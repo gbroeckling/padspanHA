@@ -297,7 +297,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/object_label_list` | – | – | `ws_objects.py` | Return all stored object labels from ObjectStore + DeviceRegistry. |
 | `padspan_ha/object_label_set` | `address`, `label` | with Enhanced security | `ws_objects.py` | Assign a user label to a BLE object (MAC, ibeacon key, or canonical_id). |
 | `padspan_ha/objects_clear_history` | – | with Enhanced security | `ws_objects.py` | Purge untagged/unfollowed objects from the 7-day history cache. |
-| `padspan_ha/objects_held` | – | – | `snapshot_builder.py` | The strangers a big crowd's live update leaves out (held_objects), for the Objects and Overview lists with their age slider past 15 minutes. |
+| `padspan_ha/objects_held` | – | – | `snapshot_builder.py` | The strangers a big crowd's live update leaves out (held_objects), for the screens that list them, when opened (views/held_objects.js). |
 | `padspan_ha/occupancy_estimate` | – | – | `ws_occupancy.py` | WS wrapper for occupancy estimation. |
 | `padspan_ha/occupancy_train` | `actual_count`, `room` (optional) | with Enhanced security | `ws_occupancy.py` | Record an actual headcount beside what the estimator said at the time. |
 | `padspan_ha/plan_ai_cancel` | `session` | always | `ws_plan_ai.py` |  |

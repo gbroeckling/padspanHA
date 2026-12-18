@@ -24,7 +24,7 @@ const { mergeObjectLayer, trailPush, trailSvg, prefersStill } =
   await import(`./iso_motion.js${new URL(import.meta.url).search}`);
 const { tierAtLeast: _ovTierAtLeast, surfacesForEdition: _ovSurfaces } =
   await import(`./editions.js${new URL(import.meta.url).search}`);
-// A big crowd's strangers not heard for 15 minutes, asked for when the slider wants them.
+// A big crowd's strangers not heard for 15 minutes, asked for when the list opens with the slider past 15 minutes.
 const HELD = await import(`./held_objects.js${new URL(import.meta.url).search}`);
 
 // "No rooms yet" names one next step everywhere on the Overview (2026-11-21): Setup's Draw the rooms step, the step
@@ -591,9 +591,10 @@ export function renderClassic(ctx){
     const _again = () => {
       if (!body.isConnected) return;
       openObjectsList(initialFilter, { q: search.value, k: kindSel.value, st: statusSel.value,
-        co: commonOnly.querySelector("input").checked });
+        co: commonOnly.querySelector("input").checked, opening: _opening });
     };
-    const list = (HELD.withHeld(ctx, _held, _again) || liveSnap.objects).list || [];
+    const _opening = (keep && keep.opening) || "overview-list:" + (ctx.state._heldListOpens = (ctx.state._heldListOpens || 0) + 1);
+    const list = (HELD.withHeld(ctx, _held, _again, { opening: _opening }) || liveSnap.objects).list || [];
     const summary = liveSnap.objects.summary || {};
     const commonPrefixes = summary.common_prefixes || {};
 

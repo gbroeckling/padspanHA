@@ -172,6 +172,11 @@ import(`./views/light_codes.js?b=${BUILD_ID}`)
 // One name per device, on the server's word (views/device_name.js). Used here by
 // the device window; until it lands, the window reads the fields itself.
 let DEVICE_NAME = null;
+// A big crowd's strangers not heard for 15 minutes, for the scanner window's list (views/held_objects.js).
+let HELD_OBJECTS = null;
+import(`./views/held_objects.js?b=${BUILD_ID}`)
+  .then(m => { HELD_OBJECTS = m; })
+  .catch(err => console.warn("PadSpan: held_objects module failed to load", err));
 import(`./views/device_name.js?b=${BUILD_ID}`)
   .then(m => { DEVICE_NAME = m; })
   .catch(err => console.warn("PadSpan: device_name module failed to load", err));
@@ -5503,9 +5508,15 @@ class PadSpanHaApp extends HTMLElement {
   }
 
   /** Show a detail modal for a BLE scanner: status, network info, area, visible devices. */
-  _showScannerDetail(scanner){
+  _showScannerDetail(scanner, opening){
     const snap = this.state.live?.snapshot;
-    const devices = (snap?.objects?.list||[]).filter(
+    // A big crowd's older strangers: asked for once each time this window
+    // opens, and the window drawn again with them while it is still open.
+    const _opening = opening || "scanner:" + (this._heldScannerOpens = (this._heldScannerOpens || 0) + 1);
+    const _objs = HELD_OBJECTS ? HELD_OBJECTS.withHeld(this._ctx(), snap?.objects, () => {
+      if (body.isConnected) this._showScannerDetail(scanner, _opening);
+    }, { always: true, opening: _opening }) : snap?.objects;
+    const devices = (_objs?.list||[]).filter(
       o => (o.sources||[]).some(s => (typeof s==="string" ? s : s.source) === scanner.source)
     ).map(o => {
       const srcEntry = (o.sources||[]).find(s => (typeof s==="string" ? s : s.source) === scanner.source);

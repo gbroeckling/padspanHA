@@ -23,8 +23,12 @@ with them:
   days), at most 10,000 that nobody has named. Named and followed devices are always kept.
 - **The Bluetooth cache**: the last reading from every receiver for every address, kept for the
   **BLE Advertisement Timeout** (same section; 4 hours unless you change it).
-- **The live picture**: all of that built into one list for every open PadSpan screen, every
-  5 seconds.
+- **The live picture**: built into one list for every open PadSpan screen, every 5 seconds. While
+  the device history holds up to 2,000 devices nobody named, that list has all of it. Past 2,000 it
+  has what was heard in the last 15 minutes, every device you named, follow, pinned or linked, and
+  every Home Assistant entity; older passers-by stay in the history, and a screen that lists them
+  (Objects, Devices, Follow's picker and the others) loads them when you open it. It goes back to
+  the whole list once the history is down to fewer than 1,800.
 
 In a quiet house that is a few hundred devices. Next to a busy street or in a block of flats it can
 be tens of thousands; one house reported over 80,000.

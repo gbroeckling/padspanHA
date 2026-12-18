@@ -12,6 +12,8 @@ const { deviceName, pickName } = await import(`./device_name.js${new URL(import.
 // Its words in the panel's language (views/i18n.js; English is the key).
 const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`);
 const PL = await import(`./placed.js${new URL(import.meta.url).search}`);
+// A big crowd's strangers not heard for 15 minutes, asked for when this screen opens (views/held_objects.js).
+const HELD = await import(`./held_objects.js${new URL(import.meta.url).search}`);
 const locateView =
   await import(`./locate.js${new URL(import.meta.url).search}`);
 
@@ -23,8 +25,9 @@ export function render(ctx) {
   const snap     = (ctx.state.live && ctx.state.live.snapshot) || null;
   const dataMode = ctx.state.dataMode || "sample";
 
-  // All tracked objects from snapshot
-  const allObjects = (snap && snap.objects && Array.isArray(snap.objects.list)) ? snap.objects.list : [];
+  // All tracked objects from snapshot (and a big crowd's older strangers, for the picker)
+  const _objs = HELD.withHeld(ctx, snap && snap.objects, undefined, { always: true });
+  const allObjects = (_objs && Array.isArray(_objs.list)) ? _objs.list : [];
   const haAreas    = (ctx.state.model && Array.isArray(ctx.state.model.areas))  ? ctx.state.model.areas  : [];
   const haFloors   = (ctx.state.model && Array.isArray(ctx.state.model.floors)) ? ctx.state.model.floors : [];
   const radios     = (snap && snap.ble && Array.isArray(snap.ble.radios)) ? snap.ble.radios : [];

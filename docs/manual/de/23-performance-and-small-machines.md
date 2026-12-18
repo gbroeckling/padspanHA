@@ -25,8 +25,13 @@ wachsen mit ihnen:
   Geräte und Geräte, denen du folgst, bleiben immer.
 - **Der Bluetooth-Cache**: der letzte Messwert jedes Empfängers für jede Adresse, behalten für den
   **BLE-Advertisement-Timeout** (derselbe Abschnitt; 4 Stunden, wenn du ihn nicht änderst).
-- **Das Live-Bild**: all das, zu einer Liste zusammengebaut, für jeden offenen PadSpan-Bildschirm,
-  alle 5 Sekunden.
+- **Das Live-Bild**: zu einer Liste zusammengebaut, für jeden offenen PadSpan-Bildschirm, alle
+  5 Sekunden. Solange der Geräteverlauf bis zu 2.000 Geräte hält, die niemand benannt hat, enthält
+  diese Liste alles. Darüber enthält sie, was in den letzten 15 Minuten gehört wurde, jedes Gerät,
+  das du benannt, angeheftet oder verknüpft hast oder dem du folgst, und jede Home-Assistant-Entität;
+  ältere Passanten bleiben im Verlauf, und ein Bildschirm, der sie auflistet (Objekte, Geräte, die
+  Auswahl unter Folgen und die anderen), lädt sie, wenn du ihn öffnest. Unter 1.800 wird es wieder
+  die ganze Liste.
 
 In einem ruhigen Haus sind das ein paar Hundert Geräte. Neben einer belebten Straße oder in einem
 Wohnblock können es Zehntausende sein; ein Haus meldete über 80.000.

@@ -16,6 +16,8 @@ const { SUPPORT_MAIL, ISSUES_NEW_URL } = await import(`./editions.js${new URL(im
 // The screen's words in the panel's language (views/i18n.js; English is the
 // key). The report itself stays as it is: it goes to support.
 const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`);
+// A big crowd's strangers not heard for 15 minutes, asked for when this screen opens (views/held_objects.js).
+const HELD = await import(`./held_objects.js${new URL(import.meta.url).search}`);
 
 // Errors PadSpan handled quietly (quiet_errors.py), asked for at most every 30 s.
 let _quietCache = null;
@@ -40,7 +42,7 @@ export function render(ctx){
     // snapshot's own top-level keys, rooms, ble, objects and so on, so the
     // report counted those as "devices" and listed almost none.)
     const list = (snap.objects && Array.isArray(snap.objects.list)) ? snap.objects.list : [];
-    totalDevices = list.length;
+    totalDevices = HELD.totalCount(snap.objects, list.length);   // with a big crowd's held strangers, as before
     for (const d of list) {
       if (!d || typeof d !== "object") continue;
       const k = d.key || d.address || d.entity_id;
