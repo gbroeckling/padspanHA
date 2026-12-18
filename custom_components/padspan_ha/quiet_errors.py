@@ -332,6 +332,7 @@ perf_sampler:timer_sample
 perf_sampler:timer_sizes
 phone_report:air
 phone_report:apps
+phone_report:classify
 phone_report:identified
 phone_report:keys
 phone_report:labels

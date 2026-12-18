@@ -1340,22 +1340,24 @@ def phones_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
     """iPhones: ways followed and how well (health.phones, 0.38.361+). Does
     anything but a key follow an iPhone? Per kind, way and gate (home: counted
     only while the person was home; day: all day, where nothing could tell,
-    never pooled): installs, devices set up, idle (set up, never heard in a
-    report's window) and heard, from each install's last report; and over every
-    report (one a house-day), the device-hours, the share of polls fresh and
-    placed in a room weighted by device-hours, the gaps over 10 minutes per
-    device-day, and for an address the share only bridging's guess had. No row
-    is left out for being short. Then the Companion app's devices, the Apple
-    devices on the air, what a key superseded, and phones followed by a
-    rotating address: how long addresses lasted, and the changes the name
-    links or MAC Rotation Bridging carried, or nothing did."""
+    never pooled): installs, devices set up and heard, from each install's last
+    report; and over every report (one a house-day), the device-hours, the
+    share of polls fresh and placed in a room weighted by device-hours, the
+    gaps over 10 minutes per device-day, for an address the share only
+    bridging's guess had, and beside them the devices counted and never heard
+    at all in a report's window, and their device-hours (how often a way never
+    worked, where the shares say how well it worked when it did). No row is
+    left out for being short. Then the Companion app's devices, the Apple
+    devices on the air, what a key superseded or a fixed address misnamed, and
+    phones followed by a rotating address: how long addresses lasted, and the
+    changes the name links or MAC Rotation Bridging carried, or nothing did."""
     has = [r for r in latest.values() if isinstance((r.get("health") or {}).get("phones"), (dict, list))]
     out = [f"iPhones: ways followed and how well ({len(has)} installs report it)"]
     if not has:
         return out + ["  none yet (0.38.361 and later)"]
     app: Counter = Counter()
     app_inst: Counter = Counter()
-    air_n = air_own = air_inst = superseded = 0
+    air_n = air_own = air_inst = superseded = misnamed = 0
     for r in has:
         p = _phones(r)
         for k, v in _dicts(p.get("app")):
@@ -1367,16 +1369,17 @@ def phones_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
         air_own += _count(a.get("own"))
         air_inst += 1 if _count(a.get("apple")) else 0
         superseded += _count(p.get("superseded"))
+        misnamed += _count(p.get("misnamed"))
     out.append("  Companion app devices: " + (", ".join(
         f"{k} {app[k]:g} ({app[k + '_bt_set']:g} with a Bluetooth way set up, {app[k + '_bt_heard']:g} of them"
         f" heard in the window; {app_inst[k]} installs)" for k in _PHONE_KINDS if app[k]) or "none"))
     out.append(f"  Apple devices on the air now (Nearby Info: iPhone, iPad, Watch or Mac): {air_n:g} in {air_inst}"
                f" installs, {air_own:g} of them the house's own")
-    out.append(f"  addresses set up for a phone that has a key now (not scored): {superseded:g}")
+    out.append(f"  addresses set up for a phone that has a key now (not scored): {superseded:g}; fixed addresses"
+               f" named for an iPhone, iPad or Watch (never one of those): {misnamed:g}")
     # Set up and idle per (kind, way); heard per (kind, way, gate): each install's last report.
     inst: Counter = Counter()
     set_up: Counter = Counter()
-    idle: Counter = Counter()
     heard: Counter = Counter()
     for r in has:
         for kind, by_way in _dicts(_phones(r).get("ways")):
@@ -1384,7 +1387,6 @@ def phones_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
                 if not isinstance(s, dict):
                     continue
                 set_up[(kind, way)] += _count(s.get("n"))
-                idle[(kind, way)] += _count(s.get("idle"))
                 inst[(kind, way)] += 1 if _count(s.get("n")) else 0
                 for gate in ("home", "day"):
                     if isinstance(s.get(gate), dict):
@@ -1394,6 +1396,8 @@ def phones_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
     weighted: dict[str, Counter] = {k: Counter() for k in ("fresh", "room", "guess")}
     weight: dict[str, Counter] = {k: Counter() for k in ("fresh", "room", "guess")}
     gaps: Counter = Counter()
+    silent: Counter = Counter()
+    silent_h: Counter = Counter()
     for r in reports:
         for kind, by_way in _dicts(_phones(r).get("ways")):
             for way, s in _dicts(by_way):
@@ -1405,6 +1409,8 @@ def phones_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
                     h = _count(g.get("hours"))
                     hours[key] += h
                     gaps[key] += _count(g.get("gaps"))
+                    silent[key] += _count(g.get("silent"))
+                    silent_h[key] += _count(g.get("silent_hours"))
                     heard.setdefault(key, 0)
                     for stat in ("fresh", "room", "guess"):
                         v = g.get(stat)
@@ -1415,10 +1421,10 @@ def phones_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
     def _share(stat: str, key: tuple) -> str:
         return f"{weighted[stat][key] / weight[stat][key]:.0f}%" if weight[stat][key] else "-"
 
-    gated = sorted(set(heard) | set(hours), key=lambda k: (
+    gated = sorted(set(heard) | set(hours) | set(silent), key=lambda k: (
         _PHONE_KINDS.index(k[0]) if k[0] in _PHONE_KINDS else 99, k[1], ("home", "day").index(k[2])))
-    out.append(f"  {'kind':<12} {'way':<24} {'gate':<5} {'installs':>8} {'set up':>6} {'idle':>5} {'heard':>5}"
-               f" {'dev-hours':>9} {'fresh':>6} {'room':>6} {'gaps/day':>8} {'guess':>6}")
+    out.append(f"  {'kind':<12} {'way':<24} {'gate':<5} {'installs':>8} {'set up':>6} {'heard':>5}"
+               f" {'dev-hours':>9} {'fresh':>6} {'room':>6} {'gaps/day':>8} {'guess':>6} {'silent':>6} {'silent h':>8}")
     shown: set = set()
     for k in gated:
         kw = k[:2]
@@ -1426,10 +1432,10 @@ def phones_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
         shown.add(kw)
         per_day = f"{gaps[k] / (hours[k] / 24.0):.1f}" if hours[k] else "-"
         out.append(f"  {k[0]:<12} {k[1]:<24} {k[2]:<5} {inst[kw] if first else '':>8} {f'{set_up[kw]:g}' if first else '':>6}"
-                   f" {f'{idle[kw]:g}' if first else '':>5} {heard[k]:>5g} {hours[k]:>9.1f} {_share('fresh', k):>6}"
-                   f" {_share('room', k):>6} {per_day:>8} {_share('guess', k):>6}")
+                   f" {heard[k]:>5g} {hours[k]:>9.1f} {_share('fresh', k):>6}"
+                   f" {_share('room', k):>6} {per_day:>8} {_share('guess', k):>6} {silent[k]:>6g} {silent_h[k]:>8.1f}")
     for kw in sorted(set(set_up) - shown, key=lambda k: (_PHONE_KINDS.index(k[0]) if k[0] in _PHONE_KINDS else 99, k[1])):
-        out.append(f"  {kw[0]:<12} {kw[1]:<24} {'-':<5} {inst[kw]:>8} {set_up[kw]:>6g} {idle[kw]:>5g}")
+        out.append(f"  {kw[0]:<12} {kw[1]:<24} {'-':<5} {inst[kw]:>8} {set_up[kw]:>6g}")
     # Followed by a rotating address (no key), per kind and gate.
     spans: dict[tuple, Counter] = defaultdict(Counter)
     moved: dict[tuple, Counter] = defaultdict(Counter)

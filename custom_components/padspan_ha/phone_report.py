@@ -31,10 +31,10 @@ WHAT IT SENDS (health.phones; only while the report is on)
   ways   {kind: {way: ...}}: every phone, watch or tablet PadSpan knows of, by
          what it is (KINDS) and how it is followed (WAYS). A phone followed two
          ways counts once under each. A way over Bluetooth says:
-           n      how many are set up now
-           idle   of them, how many were counted and never heard at all in the
-                  window: a leftover, not a way that works or fails. Their polls
-                  are left out of the shares, for every way alike.
+           n      how many are set up now, and every one followed earlier in
+                  the window (a device someone's only by a Home Assistant link
+                  stops being claimed a minute after it is last heard; it is
+                  still counted, its silence as a key's is)
            home   counted only while Home Assistant says its person is home,
                   from the phone's own location tracker first, else the
                   person's other location or router trackers, all agreeing.
@@ -47,7 +47,12 @@ WHAT IT SENDS (health.phones; only while the report is on)
          (% of polls PadSpan placed it in the house: presence_rules.
          placed_in_house, the engine's own rule), gaps (times unheard for over
          GAP_S), and for a phone followed by an address, guess (% of polls only
-         MAC Rotation Bridging's guess had it; never counted as heard).
+         MAC Rotation Bridging's guess had it; never counted as heard); and
+         silent / silent_hours: devices counted in it and never heard at all in
+         the window, and their device-hours, for every way alike, kept out of
+         the shares (they say how often a way never worked, the shares how well
+         it worked when it did). Another integration's tracker has no age: its
+         fresh is left out, its room is its reading.
   addr   {kind: {home|day: ...}} for phones followed by an address that
          rotates (no key): how long each followed address was heard, from when
          it was first heard to when it was last heard, as counts in
@@ -55,11 +60,14 @@ WHAT IT SENDS (health.phones; only while the report is on)
          address carried by PadSpan's name links (`carried`, label_follow.py)
          or by MAC Rotation Bridging (`bridged`), or by nothing (`lost`: quiet
          for LOST_S while counted, nothing carrying it on). The same address
-         heard again after a silence is the same span. Leaving home ends
-         nothing: a home row stops watching while its person is out. The
-         guessing merges never carry a followed device (merge_guard.py).
+         heard again after a silence is the same span; an address it has left
+         is never followed again. Going out closes the address's span (how
+         long it was heard while home), never as a loss. The guessing merges
+         never carry a followed device (merge_guard.py).
   superseded  addresses someone followed or named for a phone that has a key
          now: set up, but not a way of their own.
+  misnamed  fixed or public addresses named for an iPhone, iPad or Apple Watch:
+         those only ever send rotating ones, so it is some other device.
   more   (kind, way) rows left out when there were more than ROWS_MAX.
 
 THE KIND comes from the Companion app's model ("iPhone16,2"; apple_models.py)
@@ -73,11 +81,18 @@ leave it. A plain address, beacon or tracker entity whose kind can't be told is
 not taken for a phone at all.
 
 A TIE to the Companion app's device: a key saved from that phone (its record's
-device_id), the app's own beacon UUID, or a confident name match
-(same_phone_name: the same words, or one name's words a whole run of the
-other's, each saying whose; a bare "iPhone" or "Pixel 8" says nothing). Unsure
-is no tie, and an app phone that may be one PadSpan follows untied gets no row
-of its own: never counted twice.
+device_id), the app's own beacon UUID, or a confident name match (ties_to):
+what the names say comes first (keys, a tag, a MacBook or a watch is never an
+iPhone), and a name must be the app device's whole name, saying whose, or name
+a device of the app's kind for the same owner ("Alex's iPhone" for an iPhone
+app device called "Alex"); an owner's name alone ties nothing, nor does a bare
+"iPhone" or "Pixel 8". Unsure is no tie, and an app phone that may be one
+PadSpan follows untied gets no row of its own: never counted twice.
+
+AN INTEGRATION'S ROOM TRACKER (Bermuda, ESPresense, Private BLE Device) for a
+phone with a key is a key way: tied to the key by name or app, on (or reached
+through, via_device) a Private BLE Device's device, or an Apple device at all:
+an integration that hears Bluetooth can follow one only by its key.
 
 THE WAY: key_<source> (an IRK, its source as PrivateBLEResolver labels it),
 key_bermuda / key_espresense / key_integration (another integration's room
@@ -119,8 +134,8 @@ BT_WAYS: tuple[str, ...] = (*KEY_WAYS, *INTEGRATION_KEY_WAYS, "app", "beacon", "
 OTHER_WAYS: tuple[str, ...] = ("person", "gps", "none")
 WAYS: tuple[str, ...] = (*BT_WAYS, *OTHER_WAYS)
 GATES: tuple[str, ...] = ("home", "day")
-WAY_STATS: tuple[str, ...] = ("n", "idle", *GATES)
-GATE_STATS: tuple[str, ...] = ("n", "hours", "fresh", "room", "gaps", "guess")
+WAY_STATS: tuple[str, ...] = ("n", *GATES)
+GATE_STATS: tuple[str, ...] = ("n", "hours", "fresh", "room", "gaps", "guess", "silent", "silent_hours")
 ADDR_STATS: tuple[str, ...] = ("spans", "carried", "bridged", "lost")
 SPAN_BUCKETS: tuple[str, ...] = ("lt5m", "5_15m", "15_30m", "30_60m", "1_4h", "4h_up")
 _SPAN_EDGES_MIN = (5, 15, 30, 60, 240)
@@ -234,8 +249,28 @@ def own_kind(obj: dict[str, Any], names: list[str], keyed: bool = False) -> str:
     return "other_apple" if what == "Apple device" else "unknown"
 
 
-def kinds_agree(own: str, app_k: str) -> bool:
-    """May a device whose own kind is `own` be a Companion app phone of `app_k`?"""
+def said_kind(names: Any) -> str | None:
+    """What its names say a device is, for a tie: a kind by their words (a plain
+    "watch" is a watch, a MacBook a computer), "accessory" for keys, a tag or
+    earbuds; None when they say nothing."""
+    for n in names or ():
+        t = str(n or "").lower()
+        if _ACCESSORY.search(t):
+            return "accessory"
+        k = kind_from_words(t, keyed=True)
+        if k:
+            return k
+    return None
+
+
+def kinds_agree(own: str, app_k: str, names: Any = ()) -> bool:
+    """May a device be a Companion app phone of `app_k`? What its names say
+    decides first (keys, a tag, a MacBook or a watch is never an iPhone); with
+    names that say nothing, its own kind, Nearby Info's Apple agreeing with
+    any Apple kind."""
+    said = said_kind(names)
+    if said is not None:
+        return said == app_k
     return own in ("unknown", app_k) or (own == "other_apple" and app_k in _APPLE_KINDS)
 
 
@@ -243,7 +278,7 @@ def object_kind(obj: dict[str, Any], names: list[str], app_k: str | None = None,
     """The kind of something PadSpan follows: its Companion app device's when
     the two agree, else its own. The app never overrides a clear kind."""
     own = own_kind(obj, names, keyed)
-    return app_k if app_k and kinds_agree(own, app_k) else own
+    return app_k if app_k and kinds_agree(own, app_k, names) else own
 
 
 def _names_of(obj: dict[str, Any], *more: Any) -> list[str]:
@@ -336,12 +371,26 @@ def _apps(hass: Any, reg: Any, devices: list[Any]) -> list[_App]:
     return list(apps.values())
 
 
+def ties_to(app: _App, names: list[str], own: str) -> bool:
+    """Does a name confidently say this device is the Companion app's `app`: its
+    kind agrees (names first), and a name is the app device's whole name (one
+    that says whose), or names a device of the app's kind for the same owner
+    ("Alex's iPhone 15" for an iPhone app device called "Alex"). An owner's
+    name alone ties nothing: "Alex's keys" is no iPhone."""
+    mine = _owners(str(app.name or ""))
+    near = [n for n in names if _owners(n) & mine]          # no word in common that says whose: no tie, cheaply
+    if not near or not kinds_agree(own, app.kind, names):
+        return False
+    whole = _words(app.name)
+    return any(_words(n) == whole or (kind_from_words(n, keyed=True) == app.kind and same_phone_name(app.name, n))
+               for n in near)
+
+
 def _app_named(apps: list[_App], names: list[str], own: str) -> _App | None:
-    """The one Companion app device a name confidently says this is, whose kind
-    agrees with the device's own; None for none, two, or any doubt."""
-    hits = {id(a): a for n in names for a in apps
-            if a.name and same_phone_name(a.name, n) and kinds_agree(own, a.kind)}
-    return next(iter(hits.values())) if len(hits) == 1 else None
+    """The one Companion app device a name confidently ties this to; None for
+    none, two, or any doubt."""
+    hits = [a for a in apps if ties_to(a, names, own)]
+    return hits[0] if len(hits) == 1 else None
 
 
 class _Person:
@@ -378,12 +427,13 @@ class Track:
     """One followed device: its result key, kind and way; the phone's own
     trackers that may say home, then its person's; and the address a rotating
     one is followed by."""
-    __slots__ = ("key", "kind", "way", "own", "people", "root", "app", "person", "names", "dev")
+    __slots__ = ("key", "kind", "way", "own", "people", "root", "app", "person", "names", "dev", "entity", "entry")
 
     def __init__(self, key: str, kind: str, way: str, app: _App | None, person: _Person | None,
-                 names: list[str], root: str = "") -> None:
+                 names: list[str], root: str = "", entity: bool = False, entry: str = "") -> None:
         self.key, self.kind, self.way, self.root, self.app, self.person, self.names = (
             key, kind, way, root, app, person, names)
+        self.entity, self.entry = entity, entry        # another integration's tracker; a key's Private BLE Device entry
         self.own: list[str] = list(app.own) if app else []
         self.people: list[str] = [t for t in (person.gate if person else ()) if t not in self.own]
         self.dev = _dev_id(key)
@@ -400,13 +450,16 @@ class Track:
 class Known:
     """Everything classify() worked out: the Bluetooth ways (by result key), the
     Companion app devices PadSpan does not hear ("kind/way" -> n), the app's
-    devices, how many addresses a key superseded, and the home zones."""
+    devices, how many addresses a key superseded, how many fixed addresses were
+    named for an iPhone, iPad or Watch (which never send one), and the home
+    zones."""
 
     def __init__(self) -> None:
         self.tracks: dict[str, Track] = {}
         self.others: dict[str, int] = {}
         self.apps: list[tuple[_App, list[str]]] = []      # each app device, and the ids of its tracks
         self.superseded = 0
+        self.misnamed = 0
         self.zones: dict[str, bool] = {}
 
 
@@ -437,23 +490,38 @@ def _address_way(obj: dict[str, Any], address: str) -> str:
     return "addr" if said == "rotating" else "addr_fixed"
 
 
+def _platform(reg: Any, obj: dict[str, Any]) -> str:
+    return str(getattr(reg.async_get(str(obj.get("entity_id") or "")), "platform", "") or "") if reg is not None else ""
+
+
 def _integration_way(reg: Any, obj: dict[str, Any]) -> str:
-    platform = str(getattr(reg.async_get(str(obj.get("entity_id") or "")), "platform", "") or "")
+    platform = _platform(reg, obj)
     return "key_bermuda" if platform == "bermuda" else (
         "key_espresense" if platform in ("mqtt_room", "mqtt") or "espresense" in platform else "key_integration")
 
 
-def _keyed_entity(reg: Any, obj: dict[str, Any], devices: dict[str, Any], pbd_entries: set[str]) -> bool:
+def _keyed_entity(reg: Any, obj: dict[str, Any], devices: dict[str, Any], pbd_entries: set[str]) -> tuple[bool, set[str]]:
     """Is this room tracker another integration's for a phone followed by a key:
-    linked to a key's own object, or on a Private BLE Device's device."""
+    linked to a key's own object, or on a Private BLE Device's device or a
+    device reached through one (via_device). And those devices' Private BLE
+    Device entries, to find the key."""
     if str(obj.get("canonical_id") or "").lower().startswith("irk:"):
-        return True
+        return True, set()
     entry = reg.async_get(str(obj.get("entity_id") or ""))
     dev = devices.get(getattr(entry, "device_id", None) or "") if pbd_entries else None
     if dev is None:
-        return False
+        return False, set()
     from .util import ha_device_config_entries  # noqa: PLC0415
-    return bool(ha_device_config_entries(dev) & pbd_entries)
+    found = ha_device_config_entries(dev) & pbd_entries
+    via = devices.get(getattr(dev, "via_device_id", None) or "")
+    if via is not None:
+        found |= ha_device_config_entries(via) & pbd_entries
+    return bool(found), found
+
+
+# Integrations that place a device in a room by hearing its Bluetooth: an Apple device's rotates, so they
+# can follow one only by its key.
+_BT_ROOM_PLATFORMS = frozenset({"bermuda", "private_ble_device", "mqtt_room", "espresense"})
 
 
 def classify(hass: Any, objects: Any, is_identified: Callable[[str], bool] | None = None) -> Known:
@@ -506,8 +574,11 @@ def classify(hass: Any, objects: Any, is_identified: Callable[[str], bool] | Non
     pbd_entries = {e.entry_id for e in hass.config_entries.async_entries("private_ble_device")}
 
     def add(key: str, kind: str, way: str, app: _App | None, obj: dict[str, Any], names: list[str],
-            root: str = "") -> None:
-        known.tracks[key] = Track(key, kind, way, app, _person_of(people, app, obj, names), names, root)
+            root: str = "", entry: str = "", person: _Person | None = None) -> None:
+        person = person if person is not None else _person_of(people, app, obj, names)
+        known.tracks[key] = Track(key, kind, way, app, person, names, root,
+                                  entity=obj.get("kind") == "entity" or str(key).lower().startswith("entity:"),
+                                  entry=entry)
 
     # 1. Every key the resolver holds. A Private BLE Device key's own trackers (its config entry's) say whose it
     # is whether or not it is heard now; the live object's links only while it is.
@@ -532,10 +603,12 @@ def classify(hass: Any, objects: Any, is_identified: Callable[[str], bool] | Non
             tied = by_id.get(ties.get(cid, ""))           # saved from that phone: the owner's own tie
             app = tied or _app_named(apps, names, own)
             add(key, app.kind if tied else object_kind(obj, names, app.kind if app else None, keyed=True),
-                f"key_{src}", app, obj, names)
+                f"key_{src}", app, obj, names, entry=entry_id)
             keyed.append(known.tracks[key])
     except Exception:  # noqa: BLE001 — keys not read: none counted
         _quiet_error("phone_report:keys")
+
+    by_pbd_entry = {t.entry: t for t in keyed if t.entry}
 
     def key_for(names: list[str], app: _App | None) -> Track | None:
         """The key that follows the phone these names or this app device are, if one does."""
@@ -588,16 +661,26 @@ def classify(hass: Any, objects: Any, is_identified: Callable[[str], bool] | Non
         if app is None:
             app = _app_named(apps, names, own)
         same = key_for(names, app) if way in ("entity", "addr", "addr_fixed") else None
-        if way == "entity" and (same is not None or (reg is not None and _keyed_entity(reg, obj, devices, pbd_entries))):
-            # Another integration following a phone by its key: a key way, and the key's phone when it is known.
-            add(key, same.kind if same else object_kind(obj, names, app.kind if app else None, keyed=True),
-                _integration_way(reg, obj) if reg is not None else "key_integration",
-                same.app if same else app, obj, names)
-            continue
+        if way == "entity":
+            # Another integration following a phone by its key is a key way, and the key's phone where it is known:
+            # one tied to the key by name or app; one on (or reached through) a Private BLE Device's device; or an
+            # Apple device placed by an integration that hears Bluetooth, which can follow one only by its key.
+            keyed_e, entries = _keyed_entity(reg, obj, devices, pbd_entries) if reg is not None else (False, set())
+            same = same or next((by_pbd_entry[e] for e in sorted(entries) if e in by_pbd_entry), None)
+            plain = object_kind(obj, names, app.kind if app else None)
+            if same is not None or keyed_e or (_platform(reg, obj) in _BT_ROOM_PLATFORMS and plain in _APPLE_KINDS):
+                add(key, same.kind if same else (object_kind(obj, names, app.kind if app else None, keyed=True)
+                                                 if keyed_e else plain),
+                    _integration_way(reg, obj), same.app if same else app, obj, names,
+                    person=same.person if same else None)
+                continue
         # The app's own beacon is the app's phone (its UUID says so); anything else keeps a clear kind of its own.
         kind = app.kind if way == "app" and app else object_kind(obj, names, app.kind if app else None)
         if kind == "unknown" and way != "app":
             continue          # nothing says it is a phone: a tag, a beacon, a light
+        if way == "addr_fixed" and kind in ("iphone", "ipad", "apple_watch"):
+            known.misnamed += 1               # they only ever send rotating addresses: not that device
+            continue
         if same is not None:
             known.superseded += 1             # an address for a phone with a key now: a leftover
             continue
@@ -650,7 +733,8 @@ class Window:
     """What the report counts between two sends. Numbers and short local ids
     only, so it saves in the report's counters file and adds up again after a
     restart. A device's polls wait in `pending` until it is first heard in the
-    window; one never heard is reported idle, its polls left out."""
+    window; one never heard is reported apart, as silent devices and their
+    hours, beside the shares of those heard."""
 
     def __init__(self) -> None:
         self.secs = 0.0
@@ -698,18 +782,22 @@ class Window:
             mine = self.rows.setdefault(k, [0.0] * _ROW_LEN)
             for i, v in enumerate(c):
                 mine[i] += v
-        for k, ids in other.heard.items():
-            self.heard.setdefault(k, set()).update(ids)
         for dev, rows in other.pending.items():
             for k, c in rows.items():
-                into = self.cell(k, dev, False)
+                into = self.pending.setdefault(dev, {}).setdefault(k, [0.0] * _ROW_LEN)
                 for i, v in enumerate(c):
                     into[i] += v
-        # Heard in one, waiting in the other: its waiting polls count now.
+        for k, ids in other.heard.items():
+            self.heard.setdefault(k, set()).update(ids)
+        # Heard in either window: whatever waits for it, in both, counts now.
         for dev in list(self.pending):
-            for k in list(self.pending.get(dev, {})):
+            for k in list(self.pending[dev]):
                 if dev in self.heard.get(k, ()):
-                    self.cell(k, dev, True)
+                    mine = self.rows.setdefault(k, [0.0] * _ROW_LEN)
+                    for i, v in enumerate(self.pending[dev].pop(k)):
+                        mine[i] += v
+            if not self.pending[dev]:
+                del self.pending[dev]
         for k, c in other.addr.items():
             mine_a = self.addr.setdefault(k, [0, 0, 0])
             for i, v in enumerate(c):
@@ -816,18 +904,23 @@ def restore(hass: Any, raw: Any) -> None:
 
 # ── each poll ───────────────────────────────────────────────────────────────
 
+_LEFT_KEPT = 16     # addresses a device has left that are remembered, the newest
+
+
 class _Dev:
     """One followed device's clocks, in memory only. For a phone followed by an
-    address: the address it is on now, the ones it has been on, when the one
-    it is on was first and last heard, and whether its own address was timed."""
-    __slots__ = ("heard", "gap", "away", "addr", "seen", "addr_start", "addr_last", "root_timed")
+    address: the address it is on now, the ones it has left (never followed
+    again: a stale one heard again can't stretch the next one's span), when the
+    one it is on was first and last heard, and whether its own address was
+    timed."""
+    __slots__ = ("heard", "gap", "away", "addr", "left", "addr_start", "addr_last", "root_timed")
 
     def __init__(self) -> None:
         self.heard: float | None = None
         self.gap = False
         self.away = False
         self.addr: str | None = None
-        self.seen: set[str] = set()
+        self.left: list[str] = []
         self.addr_start: float | None = None
         self.addr_last: float | None = None
         self.root_timed = False
@@ -849,9 +942,32 @@ class _Counter:
     def __init__(self) -> None:
         self.known: Known | None = None
         self.refreshed = 0.0
+        self.failed = False
         self.away_s = 300.0
         self.last: float | None = None
         self.devs: dict[str, _Dev] = {}
+        self.window: Window | None = None      # the window the tracks were followed in
+
+    def refresh(self, hass: Any, result: dict[str, Any], is_identified: Callable[[str], bool] | None,
+                w: Window) -> None:
+        """Who is followed now. A device followed earlier in this window stays
+        followed to its end, though nothing claims it now (a device that is
+        someone's only by a Home Assistant link stops being so a minute after it
+        is last heard): its silence counts as a key's does. A device whose
+        object is missing now keeps the kind it had."""
+        from .presence_rules import away_timeout_s  # noqa: PLC0415
+        new = classify(hass, result, is_identified)
+        old = self.known.tracks if self.known is not None and self.window is w else {}
+        for key, t in old.items():
+            if key not in new.tracks:
+                new.tracks[key] = t
+            elif key not in result and new.tracks[key].kind != t.kind:
+                new.tracks[key] = Track(key, t.kind, new.tracks[key].way, new.tracks[key].app, new.tracks[key].person,
+                                        new.tracks[key].names, new.tracks[key].root, new.tracks[key].entity,
+                                        new.tracks[key].entry)
+        self.known, self.window = new, w
+        self.away_s = away_timeout_s(hass)
+        self.devs = {k: d for k, d in self.devs.items() if k in new.tracks}
 
     def home(self, hass: Any, t: Track) -> bool | None:
         """The phone's own trackers first; only when none of them can say, its
@@ -873,8 +989,11 @@ class _Counter:
             dev = self.devs[t.key] = _Dev()
         gate = t.gate
         if gate == "home" and self.home(hass, t) is not True:
-            # Out, or nobody can say: nothing counted, and its clocks start again when it is back.
+            # Out, or nobody can say: nothing counted, and its clocks start again when it is back. The address it
+            # was on closes as a span (how long it was heard while home), never as a loss.
             dev.away = True
+            if t.way == "addr" and dev.addr_start is not None and dev.addr_last is not None:
+                w.add_span(t.kind, gate, dev.addr_last - dev.addr_start)
             dev.addr = dev.addr_start = dev.addr_last = None
             return
         if dev.away:
@@ -884,8 +1003,8 @@ class _Counter:
         age = obj.get("age_s") if obj is not None else None
         fresh = _num(age) and age <= FRESH_S
         placed = self.placed(obj)
-        entity = obj is not None and obj.get("kind") == "entity"
-        heard = placed if entity else fresh           # another integration's tracker: its room is its reading
+        entity = t.entity                             # another integration's tracker: its room is its reading,
+        heard = placed if entity else fresh           # and it has no age, there or not
         c = w.cell(t.row, t.dev, heard)
         c[_POLLS] += 1
         c[_SECS] += dt
@@ -919,7 +1038,8 @@ class _Counter:
         Rotation Bridging guessed: whichever was heard last), how long each was
         heard, from when it was first heard, and each change to a new one,
         carried by which, or lost. The same address back after a silence is the
-        same span; only quiet for LOST_S while counted is lost."""
+        same span; only quiet for LOST_S while counted is lost. An address it
+        has left is never followed again."""
         heard: list[tuple[float, str, str]] = []           # (when last heard, the address, carried by)
         if obj is not None and _num(obj.get("age_s")):
             heard.append((wall - float(obj["age_s"]), t.root, ""))
@@ -935,6 +1055,7 @@ class _Counter:
                 heard.append((float(last), str(path[-1]["a"]).upper(), "link"))
         if alt is not None and _num(alt.get("age_s")) and alt.get("address"):
             heard.append((wall - float(alt["age_s"]), str(alt["address"]).upper(), "bridge"))
+        heard = [h for h in heard if h[1] not in dev.left]
         best = max(heard) if heard else None
         if best is not None and wall - best[0] <= FRESH_S:
             ts, addr, by = best
@@ -952,7 +1073,7 @@ class _Counter:
                 return ts
             if dev.addr is None:
                 dev.addr_start = first_heard()      # the first address watched, or watched again after a loss
-            elif addr != dev.addr and addr not in dev.seen:
+            elif addr != dev.addr:
                 c = w.chain(t.kind, t.gate)
                 if by == "link":
                     c[0] += 1
@@ -960,13 +1081,14 @@ class _Counter:
                     c[1] += 1
                 if dev.addr_start is not None and dev.addr_last is not None:
                     w.add_span(t.kind, t.gate, dev.addr_last - dev.addr_start)
+                dev.left = (dev.left + [dev.addr])[-_LEFT_KEPT:]
                 dev.addr_start = first_heard()
-            dev.seen.add(addr)
             dev.addr, dev.addr_last = addr, ts
         elif dev.addr is not None and dev.addr_last is not None and wall - dev.addr_last > LOST_S:
             w.chain(t.kind, t.gate)[2] += 1
             if dev.addr_start is not None:
                 w.add_span(t.kind, t.gate, dev.addr_last - dev.addr_start)
+            dev.left = (dev.left + [dev.addr])[-_LEFT_KEPT:]
             dev.addr = dev.addr_start = dev.addr_last = None
 
 
@@ -985,17 +1107,23 @@ def note_poll(hass: Any, result: Any, is_identified: Callable[[str], bool] | Non
         c = dom.get(_DATA)
         if not isinstance(c, _Counter):
             c = dom[_DATA] = _Counter()
+        w = window(hass)
+        if c.known is None and now - c.refreshed < REFRESH_S and c.failed:
+            return                            # who is followed could not be worked out: again at the next refresh
         if c.known is None or now - c.refreshed >= REFRESH_S or now < c.refreshed:
-            from .presence_rules import away_timeout_s  # noqa: PLC0415
-            c.known = classify(hass, result, is_identified)
-            c.refreshed = now
-            c.away_s = away_timeout_s(hass)
-            c.devs = {k: d for k, d in c.devs.items() if k in c.known.tracks}
+            c.refreshed = now                 # a failure waits for the next refresh too, never every poll
+            try:
+                c.refresh(hass, result, is_identified, w)
+                c.failed = False
+            except Exception:
+                _QUIET_COUNTS["phone_report:classify"] += 1
+                c.failed = True
+                if c.known is None:
+                    return
             if c.last is not None:
                 _persist_counters(hass)       # within two minutes, with the usage counters
         dt = 0.0 if c.last is None else max(0.0, min(MAX_DT_S, now - c.last))
         c.last = now
-        w = window(hass)
         w.secs += dt
         links = dom.get("label_links")
         for key, t in c.known.tracks.items():
@@ -1052,6 +1180,10 @@ def _gate_stats(c: list[float], devices: int, way: str) -> dict[str, Any]:
     return out
 
 
+# The order rows are kept in when there are more than ROWS_MAX: iPhones first, they are the question.
+_KIND_ORDER = ("iphone", "ipad", "apple_watch", "android", "other_apple", "unknown")
+
+
 def section(hass: Any, w: Window, objects: Any, advertisements: Any = None,
             is_identified: Callable[[str], bool] | None = None) -> dict[str, Any]:
     """health.phones. An empty one is "counted, none here". Raises ValueError
@@ -1059,24 +1191,35 @@ def section(hass: Any, w: Window, objects: Any, advertisements: Any = None,
     if not w.valid():
         raise ValueError("health.phones: impossible counts in the window")
     known = classify(hass, objects, is_identified)
+    c_ = hass.data.get(DOMAIN, {}).get(_DATA)
+    if isinstance(c_, _Counter) and c_.known is not None and c_.window is w:
+        for key, t in c_.known.tracks.items():      # followed earlier in this window, claimed or not now
+            known.tracks.setdefault(key, t)
     heard_any = set().union(*w.heard.values()) if w.heard else set()
     ways: dict[str, dict[str, dict[str, Any]]] = {}
     for t in known.tracks.values():
-        r = ways.setdefault(t.kind, {}).setdefault(t.way, {"n": 0})
-        r["n"] += 1
-        if t.dev in w.pending and t.dev not in heard_any:
-            r["idle"] = r.get("idle", 0) + 1
+        ways.setdefault(t.kind, {}).setdefault(t.way, {"n": 0})["n"] += 1
     for k, n in known.others.items():
         kind, _, way = k.partition("/")
-        r = ways.setdefault(kind, {}).setdefault(way, {"n": 0})
-        r["n"] += n
+        ways.setdefault(kind, {}).setdefault(way, {"n": 0})["n"] += n
     for k, c in w.rows.items():
         kind, way, gate = k.split("/")
         if c[_POLLS]:
-            r = ways.setdefault(kind, {}).setdefault(way, {"n": 0})
-            r[gate] = _gate_stats(c, len(w.heard.get(k, ())), way)
+            ways.setdefault(kind, {}).setdefault(way, {"n": 0})[gate] = _gate_stats(c, len(w.heard.get(k, ())), way)
+    # Counted and never heard in the window: their own figure, beside the shares of those heard.
+    for dev, rows in w.pending.items():
+        if dev in heard_any:
+            continue
+        for k, c in rows.items():
+            if not c[_POLLS]:
+                continue
+            kind, way, gate = k.split("/")
+            g = ways.setdefault(kind, {}).setdefault(way, {"n": 0}).setdefault(gate, {})
+            g["silent"] = g.get("silent", 0) + 1
+            g["silent_hours"] = round(g.get("silent_hours", 0.0) + c[_SECS] / 3600.0, 1)
     flat = sorted(((kind, way, r) for kind, by_way in ways.items() for way, r in by_way.items()),
-                  key=lambda x: (-x[2]["n"], -sum(x[2].get(g, {}).get("hours", 0) for g in GATES), x[0], x[1]))
+                  key=lambda x: (_KIND_ORDER.index(x[0]) if x[0] in _KIND_ORDER else len(_KIND_ORDER),
+                                 -x[2]["n"], -sum(x[2].get(g, {}).get("hours", 0) for g in GATES), x[1]))
     out: dict[str, Any] = {}
     if w.secs:
         out["hours"] = round(w.secs / 3600.0, 1)
@@ -1114,6 +1257,8 @@ def section(hass: Any, w: Window, objects: Any, advertisements: Any = None,
         out["addr"] = addr
     if known.superseded:
         out["superseded"] = known.superseded
+    if known.misnamed:
+        out["misnamed"] = known.misnamed
     return out
 
 
@@ -1154,7 +1299,7 @@ def check(phones: Any) -> None:
     for k, v in phones.items():
         if k == "hours":
             hours(v, ".hours")
-        elif k in ("more", "superseded"):
+        elif k in ("more", "superseded", "misnamed"):
             count(v, f".{k}")
         elif k == "app":
             allowed = {*KINDS, *(f"{x}_bt_set" for x in KINDS), *(f"{x}_bt_heard" for x in KINDS)}
@@ -1166,10 +1311,12 @@ def check(phones: Any) -> None:
         elif k == "ways":
             for kind, by_way in words(v, KINDS, ".ways").items():
                 for way, stats in words(by_way, WAYS, f".ways.{kind}").items():
+                    if way == "addr_fixed" and kind in ("iphone", "ipad", "apple_watch"):
+                        raise ValueError("health.phones: an iPhone, iPad or Watch never sends a fixed address")
                     for s, x in words(stats, WAY_STATS, f".ways.{kind}.{way}").items():
                         if s in GATES:
                             for gs, n in words(x, GATE_STATS, f".ways.{kind}.{way}.{s}").items():
-                                if gs == "hours":
+                                if gs in ("hours", "silent_hours"):
                                     hours(n, f".ways.{kind}.{way}.{s}.hours")
                                 else:
                                     count(n, f".ways.{kind}.{way}.{s}.{gs}",
