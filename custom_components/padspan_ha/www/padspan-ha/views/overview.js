@@ -24,6 +24,8 @@ const { mergeObjectLayer, trailPush, trailSvg, prefersStill } =
   await import(`./iso_motion.js${new URL(import.meta.url).search}`);
 const { tierAtLeast: _ovTierAtLeast, surfacesForEdition: _ovSurfaces } =
   await import(`./editions.js${new URL(import.meta.url).search}`);
+// A big crowd's strangers not heard for 15 minutes, asked for when the slider wants them.
+const HELD = await import(`./held_objects.js${new URL(import.meta.url).search}`);
 
 // "No rooms yet" names one next step everywhere on the Overview (2026-11-21): Setup's Draw the rooms step, the step
 // Setup and Getting started name, in every mode. It named three places for the same fix (Mapping → Layout, Mapping →
@@ -569,7 +571,7 @@ export function renderClassic(ctx){
   // list. `initialFilter` lets a caller (the Unidentified count button)
   // open the modal pre-filtered instead of the viewer having to set it by
   // hand every time.
-  function openObjectsList(initialFilter="all"){
+  function openObjectsList(initialFilter="all", keep=null){
     if(!liveSnap || !liveSnap.objects){
       const body = el("div",{},[
         el("p",{}, t("This list is only available in Live mode (it includes BLE advertisement monitor data).")),
@@ -579,7 +581,19 @@ export function renderClassic(ctx){
       return;
     }
 
-    const list = liveSnap.objects.list || [];
+    if (ctx.state.objAgeMax == null) ctx.state.objAgeMax = 604800;
+    // A big crowd's older strangers (views/held_objects.js): once they are in,
+    // or the slider is let go past 15 minutes or back, the list is opened
+    // again as it was left. Not the slim update's list (Optimize for scale):
+    // it lists only what it carries.
+    const _held = liveSnap.slim ? null : liveSnap.objects;
+    const _withOld = HELD.wantsOld(ctx, _held);
+    const _again = () => {
+      if (!body.isConnected) return;
+      openObjectsList(initialFilter, { q: search.value, k: kindSel.value, st: statusSel.value,
+        co: commonOnly.querySelector("input").checked });
+    };
+    const list = (HELD.withHeld(ctx, _held, _again) || liveSnap.objects).list || [];
     const summary = liveSnap.objects.summary || {};
     const commonPrefixes = summary.common_prefixes || {};
 
@@ -608,7 +622,6 @@ export function renderClassic(ctx){
     // Time range slider
     const _ageSteps = [300, 900, 3600, 21600, 86400, 259200, 604800];
     const _ageLabels = [t("5 min"), t("15 min"), t("1 hour"), t("6 hours"), t("1 day"), t("3 days"), t("1 week")];
-    if (ctx.state.objAgeMax == null) ctx.state.objAgeMax = 604800;
     const _ageIdx = _ageSteps.indexOf(ctx.state.objAgeMax);
     const _curIdx = _ageIdx >= 0 ? _ageIdx : _ageSteps.length - 1;
 
@@ -627,11 +640,13 @@ export function renderClassic(ctx){
       el("option",{value:"away"}, t("Away")),
     ]);
     statusSel.value = initialFilter === "unidentified" ? "unidentified" : "all";
+    if (keep) { search.value = keep.q; kindSel.value = keep.k; statusSel.value = keep.st; }
 
     const commonOnly = el("label",{style:"display:flex;align-items:center;gap:6px"},[
       el("input",{type:"checkbox"}),
       el("span",{}, t("Only common OUIs (≥3)"))
     ]);
+    if (keep && keep.co) commonOnly.querySelector("input").checked = true;
 
     const ageLabel = el("span",{class:"muted",style:"white-space:nowrap;font-size:12px"}, _ageLabels[_curIdx]);
     const ageSlider = el("input",{
@@ -644,6 +659,9 @@ export function renderClassic(ctx){
       ctx.state.objAgeMax = _ageSteps[idx];
       ageLabel.textContent = _ageLabels[idx];
       apply();
+    });
+    ageSlider.addEventListener("change", ()=>{
+      if (HELD.wantsOld(ctx, _held) !== _withOld) _again();
     });
 
     const stats = el("div",{class:"spacer"});

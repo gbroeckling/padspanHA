@@ -125,6 +125,27 @@ _NRPA_LISTED_S = 900.0
 # how many rows went (the live snapshot's raw_counts shows it for the run).
 _NRPA_PURGE_DONE = "_obj_hist_nrpa_purge_done"
 _NRPA_PURGED = "_obj_hist_nrpa_purged"
+# hass.data[DOMAIN]: each history row's answer from _non_resolvable_private, by
+# key, with the row it was worked out for (evict_nrpa_strangers).
+_NRPA_MEMO = "_obj_hist_nrpa_memo"
+
+# A big crowd (#91): past HOLD_STRANGERS_OVER strangers in the object history
+# (Bluetooth devices and beacons nobody identified or named, by their rows'
+# own flags), each live update carries what was heard in the last
+# _AROUND_NOW_S, everything someone looks after and every entity. The older
+# strangers stay in the history, kept and expired as before, and are sent on
+# request (padspan_ha/objects_held): the Objects and Overview lists ask when
+# their age slider goes past 15 minutes. Below it nothing changes.
+HOLD_STRANGERS_OVER = 2000
+_AROUND_NOW_S = 900.0
+_HOLD_KINDS = ("ble", "ibeacon")
+# The answer also has the strangers this much short of being held: listed
+# now, they leave the update before the panel asks again (a minute later),
+# and its copy keeps them on the screen meanwhile.
+_HELD_EARLY_S = 120.0
+# hass.data[DOMAIN]: the keys of the rows the last build held back and of the
+# ones about to be; not there while nothing is held.
+_HELD = "_obj_hist_held"
 
 
 def _non_resolvable_private(obj: dict[str, Any]) -> bool:
@@ -157,17 +178,32 @@ def _non_resolvable_private(obj: dict[str, Any]) -> bool:
             or _espresense_random_kind(obj.get("espresense_id")))
 
 
-def evict_nrpa_strangers(cache: dict[str, dict[str, Any]], stranger: Any) -> tuple[int, int, int]:
+def evict_nrpa_strangers(cache: dict[str, dict[str, Any]], stranger: Any,
+                         memo: dict[str, tuple[dict, bool]] | None = None) -> tuple[int, int, int]:
     """Remove the history's rows on a non-resolvable private address nobody
     looks after (`stranger(row)`, #91): ones an earlier version kept (one
     install: 12,021, ESPresense's half never recognised) and ones saved while
     the stores loaded. Each build, before the count cap, so they never push
-    someone's rows out. (gone, left on such an address, rows that failed)."""
+    someone's rows out. (gone, left on such an address, rows that failed).
+
+    `memo` (key -> (row, answer)): whether a row is on such an address is
+    worked out once for it. A row heard again is a new dict (the history
+    stores a copy each build), and nothing changes the fields the answer reads
+    in a stored row, so the same row has the same answer."""
     gone: list[str] = []
     left = failed = 0
     for k, row in cache.items():
         try:
-            if not _non_resolvable_private(row):
+            if memo is None:
+                nrpa = _non_resolvable_private(row)
+            else:
+                had = memo.get(k)
+                if had is not None and had[0] is row:
+                    nrpa = had[1]
+                else:
+                    nrpa = _non_resolvable_private(row)
+                    memo[k] = (row, nrpa)
+            if not nrpa:
                 continue
             if stranger(row):
                 gone.append(k)
@@ -178,6 +214,9 @@ def evict_nrpa_strangers(cache: dict[str, dict[str, Any]], stranger: Any) -> tup
             failed += 1
     for k in gone:
         del cache[k]
+    if memo is not None and len(memo) > len(cache) + 1000:
+        for k in [k for k in memo if k not in cache]:     # rows that left the history
+            del memo[k]
     return len(gone), left, failed
 
 
@@ -462,6 +501,121 @@ def _reenrich_history(cache: dict[str, Any]) -> None:
             except Exception:  # noqa: BLE001 - one odd old entry keeps what it had
                 _quiet_error("snapshot:reenrich_history")
                 pass
+
+
+# ── Steps the build and the held answer (held_objects) both take ─────────────
+
+def _history_strangers(cache: dict[str, dict[str, Any]]) -> int:
+    """The history's strangers by their rows' own flags: Bluetooth devices and
+    beacons nobody identified or named (compared with HOLD_STRANGERS_OVER)."""
+    return sum(1 for row in cache.values()
+               if row.get("kind") in _HOLD_KINDS and not (row.get("identified") or row.get("user_label")))
+
+
+def _replayed(row: dict[str, Any], stale_s: float) -> dict[str, Any]:
+    """A history row not heard this build, as the list shows it: a copy, its age
+    and each receiver's age grown by the time since (they were frozen when it
+    was stored)."""
+    obj_copy = dict(row)
+    # Not heard this cycle: it has no live address (a Find My tag's
+    # cached current_address would steer the room tracker onto an
+    # address that may be someone else's now — round 10).
+    obj_copy.pop("current_address", None)
+    base_age = row.get("_cache_age_s") or 0
+    obj_copy["age_s"] = base_age + stale_s
+    # Update per-source age_s values too (they were frozen at cache time)
+    if obj_copy.get("sources"):
+        obj_copy["sources"] = [
+            {**s, "age_s": (s.get("age_s") or 0) + stale_s}
+            if isinstance(s, dict) else s
+            for s in obj_copy["sources"]
+        ]
+    return obj_copy
+
+
+def _for_screen(objects: list) -> None:
+    """first_seen as an ISO string for the panel, the history's own fields out."""
+    for obj in objects:
+        fs = obj.pop("_first_seen", None)
+        if fs:
+            from datetime import datetime, timezone
+            obj["first_seen"] = datetime.fromtimestamp(fs, tz=timezone.utc).isoformat()
+        obj.pop("_last_seen_ts", None)
+        obj.pop("_cache_age_s", None)
+
+
+def _registry_ids(dev_reg: Any, objects: list) -> None:
+    """Each object's padspan_id from the device registry (and its label there,
+    when it has none); one it has no record of gets an ephemeral id, the same
+    each time for the same key."""
+    for _o in objects:
+        _okey = _o.get("key", "")
+        if not _okey:
+            continue
+        # Try resolving by key, address, canonical_id, all_addresses
+        _pid = _registry_id(dev_reg, _o)
+        if _pid:
+            _o["padspan_id"] = _pid
+            _plbl = dev_reg.get_label(_pid)
+            if _plbl and not _o.get("user_label"):
+                _o["user_label"] = _plbl
+                _o["identified"] = True
+        else:
+            # Auto-register in ephemeral cache (not persisted)
+            _kind = "ibeacon" if _okey.startswith("ibeacon:") else "irk" if _okey.startswith("irk:") else "mac"
+            _pid = dev_reg.resolve_or_create(_okey, kind=_kind, persist=False)
+            _o["padspan_id"] = _pid
+
+
+def _apple_on(hass: HomeAssistant) -> bool:
+    """Settings: apple_auto_classify."""
+    _st_apple = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+    return bool(_st_apple and _st_apple.get("apple_auto_classify"))
+
+
+def _apple_classes(objects: list, classify: bool) -> None:
+    """What sent a Find My advertisement (auto_class), with the setting on; cleared otherwise."""
+    from .findmy import DEVICE_TYPES as _FM_TYPES, parse_findmy  # noqa: PLC0415
+    for _o in objects:
+        _fm = parse_findmy(_o.get("manufacturer_data")) if classify else None
+        if _fm:
+            _o["auto_class"] = _FM_TYPES[_fm["device_type"]]
+        else:
+            _o.pop("auto_class", None)
+
+
+def _radio_says_for(hass: HomeAssistant) -> Any:
+    """radio_says(addr, said): the address type a radio gave, this object's or
+    the Bluetooth cache's; "random" beats everything."""
+    _bl_known = getattr(get_bluetooth_live(hass), "known_type", lambda _addr: None)
+
+    def _radio_says(addr: str, said: Any = None) -> str | None:
+        kinds = (said, _bl_known(addr))
+        return "random" if "random" in kinds else "public" if "public" in kinds else None
+    return _radio_says
+
+
+def _address_makers(objects: list, radio_says: Any) -> tuple[int, int]:
+    """Each plain address's maker from the built-in list, and its type where a
+    radio gave one. (addresses, how many of them typed)."""
+    _macs = _typed = 0
+    for _o in objects:
+        _kind = _o.get("kind")
+        if _kind == "ble":
+            _mac = str(_o.get("address") or "")
+        elif _kind == "ibeacon" and len(_o.get("all_addresses") or ()) == 1:
+            _mac = str(_o["all_addresses"][0])  # a split beacon's one address
+        else:
+            continue
+        if len(_mac) != 17 or _mac.count(":") != 5:
+            continue
+        _macs += 1
+        _at = radio_says(_mac.upper(), _o.get("address_type"))
+        if _at:
+            _typed += 1
+            _o["address_type"] = _at
+        _apply_address_maker(_o, _mac, _at)
+    return _macs, _typed
 
 
 async def _build_live_snapshot(hass: HomeAssistant) -> dict:
@@ -3085,7 +3239,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
         try:
             _nrpa_ready = _merge_guard.ready and _dom.get(_LABEL_LINKS) is not None
             _nrpa_out, _nrpa_left, _ = evict_nrpa_strangers(  # a bad row is noted where it fails
-                _cache, _nrpa_stranger if _nrpa_ready else (lambda _row: False))
+                _cache, _nrpa_stranger if _nrpa_ready else (lambda _row: False), _dom.setdefault(_NRPA_MEMO, {}))
             _merge_counts["nrpa_in_history"] = _nrpa_left
             if _nrpa_ready and not _dom.get(_NRPA_PURGE_DONE):
                 _dom[_NRPA_PURGE_DONE] = True
@@ -3100,6 +3254,53 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             _quiet_error("snapshot:nrpa_history_evict")
 
         cap_object_history(_cache, _low_memory.history_max(hass), _current_keys, keep=_row_has_label)
+
+        # A big crowd (#91, HOLD_STRANGERS_OVER): a stranger not heard for
+        # _AROUND_NOW_S stays in the history but out of this update, whether
+        # this build heard it (a receiver's cache keeps an address up to 4 h)
+        # or the history brings it back. Only once it can be told whose a row
+        # is (MergeGuard's stores and the name links loaded); never anything
+        # someone looks after, a name link's address, or an entity.
+        _hold = False
+        try:
+            _hold = bool(_merge_guard.ready and _dom.get(_LABEL_LINKS) is not None
+                         and _history_strangers(_cache) > HOLD_STRANGERS_OVER)
+        except Exception:
+            _quiet_error("snapshot:held_count")
+        _held: list[str] = []           # left out of this update
+        _held_soon: list[str] = []      # listed, and within _HELD_EARLY_S of being left out
+        _held_kinds: dict[str, int] = {}
+        _ll_held = _dom.get(_LABEL_LINKS)
+
+        def _hold_back(row: dict[str, Any], key: str, age: Any) -> bool:
+            """Whether this row of a stranger is left out of the update (noted in
+            _held), or listed (one about to be left out noted in _held_soon)."""
+            if not isinstance(age, (int, float)) or age <= _AROUND_NOW_S - _HELD_EARLY_S:
+                return False
+            kind = row.get("kind")
+            if kind not in _HOLD_KINDS or row.get("identified") or row.get("user_label"):
+                return False
+            if (str(row.get("address") or "").upper() in _linked_addrs
+                    or (_ll_held is not None and _ll_held.needs_row(key[4:])) or _merge_guard.quick(row)):
+                return False
+            if age <= _AROUND_NOW_S:
+                _held_soon.append(key)
+                return False
+            _held.append(key)
+            _held_kinds[kind] = _held_kinds.get(kind, 0) + 1
+            return True
+
+        if _hold:
+            try:
+                objects = [o for o in objects
+                           if not ((o.get("key") or "") in _cache
+                                   and _hold_back(o, o["key"], o.get("age_s")))]
+            except Exception:
+                _quiet_error("snapshot:held_heard")
+                _hold = False           # this build lists them all, as below the count
+                _held.clear()
+                _held_soon.clear()
+                _held_kinds.clear()
 
         # Merge cached objects not seen this cycle back into the list
         # Skip keys absorbed by deduplication — they are ghosts of merged objects
@@ -3218,22 +3419,15 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             # no device any more. The row is held back, like a claimed one above.
             if shared.is_shared(key) or key in _moved:
                 continue
+            # A big crowd's old stranger: in the history, out of this update.
+            if _hold:
+                try:
+                    if _hold_back(cached_obj, key, (cached_obj.get("_cache_age_s") or 0) + stale_s):
+                        continue
+                except Exception:       # listed, as below the count
+                    _quiet_error("snapshot:held_row")
             # Bring it back — compute age_s = original age + time since last seen
-            obj_copy = dict(cached_obj)
-            # Not heard this cycle: it has no live address (a Find My tag's
-            # cached current_address would steer the room tracker onto an
-            # address that may be someone else's now — round 10).
-            obj_copy.pop("current_address", None)
-            base_age = cached_obj.get("_cache_age_s") or 0
-            obj_copy["age_s"] = base_age + stale_s
-            # Update per-source age_s values too (they were frozen at cache time)
-            if obj_copy.get("sources"):
-                obj_copy["sources"] = [
-                    {**s, "age_s": (s.get("age_s") or 0) + stale_s}
-                    if isinstance(s, dict) else s
-                    for s in obj_copy["sources"]
-                ]
-            objects.append(obj_copy)
+            objects.append(_replayed(cached_obj, stale_s))
             _cached_added += 1
         if _bermuda_purged:
             # The opt-in report (#152): once after an upgrade from 0.38.105, then none.
@@ -3345,14 +3539,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             _dom["_obj_hist_last_save"] = _now_ts
 
         # Send first_seen to frontend, strip internal cache fields
-        for obj in objects:
-            # Convert _first_seen to ISO string for frontend
-            fs = obj.pop("_first_seen", None)
-            if fs:
-                from datetime import datetime, timezone
-                obj["first_seen"] = datetime.fromtimestamp(fs, tz=timezone.utc).isoformat()
-            obj.pop("_last_seen_ts", None)
-            obj.pop("_cache_age_s", None)
+        _for_screen(objects)
 
         # Ghost injection removed — if a device isn't broadcasting, it
         # shouldn't appear in the object list.  Followed devices are tracked
@@ -3412,6 +3599,19 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                 "dedup_absorbed": len(_dedup_absorbed),
             },
         }
+        # A big crowd: the counts are the history's as before, held strangers
+        # with them (all unidentified Bluetooth devices or beacons); held_old
+        # says how many the list leaves out, for the panel to ask for.
+        if _hold:
+            _sm = snapshot["objects"]["summary"]
+            for _sk, _sn in (("total", len(_held)), ("unidentified", len(_held)),
+                             ("ble", _held_kinds.get("ble", 0)), ("ibeacon", _held_kinds.get("ibeacon", 0)),
+                             ("held_old", len(_held))):
+                _sm[_sk] = _sm.get(_sk, 0) + _sn
+            (snapshot.get("raw_counts") or {})["objects_held"] = len(_held)
+            _dom[_HELD] = _held + _held_soon
+        else:
+            _dom.pop(_HELD, None)
     except Exception as _obj_err:
         _LOGGER.warning("Objects list build failed: %s", _obj_err, exc_info=True)
         snapshot["objects"] = {"list": [], "summary": {"total": 0, "identified": 0, "unidentified": 0, "entities": 0, "ble": 0, "common_prefixes": {}}}
@@ -3423,23 +3623,7 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
     try:
         _dev_reg = hass.data.get(DOMAIN, {}).get(DATA_DEVICE_REGISTRY)
         if _dev_reg:
-            for _o in (snapshot.get("objects") or {}).get("list") or []:
-                _okey = _o.get("key", "")
-                if not _okey:
-                    continue
-                # Try resolving by key, address, canonical_id, all_addresses
-                _pid = _registry_id(_dev_reg, _o)
-                if _pid:
-                    _o["padspan_id"] = _pid
-                    _plbl = _dev_reg.get_label(_pid)
-                    if _plbl and not _o.get("user_label"):
-                        _o["user_label"] = _plbl
-                        _o["identified"] = True
-                else:
-                    # Auto-register in ephemeral cache (not persisted)
-                    _kind = "ibeacon" if _okey.startswith("ibeacon:") else "irk" if _okey.startswith("irk:") else "mac"
-                    _pid = _dev_reg.resolve_or_create(_okey, kind=_kind, persist=False)
-                    _o["padspan_id"] = _pid
+            _registry_ids(_dev_reg, (snapshot.get("objects") or {}).get("list") or [])
     except Exception as _dr_err:
         _quiet_error("snapshot:device_registry")
         _LOGGER.debug("DeviceRegistry enrichment: %s", _dr_err)
@@ -3454,16 +3638,9 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
     # Runs over the FINAL lists: objects replayed from history carry whatever
     # an older build stored, so off (or not Find My) clears it.
     try:
-        from .findmy import DEVICE_TYPES as _FM_TYPES, parse_findmy  # noqa: PLC0415
-        _st_apple = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
-        _classify = bool(_st_apple and _st_apple.get("apple_auto_classify"))
-        for _o in (((snapshot.get("objects") or {}).get("list") or [])
-                   + ((snapshot.get("ble") or {}).get("advertisements") or [])):
-            _fm = parse_findmy(_o.get("manufacturer_data")) if _classify else None
-            if _fm:
-                _o["auto_class"] = _FM_TYPES[_fm["device_type"]]
-            else:
-                _o.pop("auto_class", None)
+        _classify = _apple_on(hass)
+        _apple_classes(((snapshot.get("objects") or {}).get("list") or [])
+                       + ((snapshot.get("ble") or {}).get("advertisements") or []), _classify)
     except Exception as _apple_err:
         _quiet_error("snapshot:apple_classify")
         _LOGGER.debug("Apple auto-classify error: %s", _apple_err)
@@ -3473,30 +3650,10 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
     # the rest. Over the FINAL list, so kept objects get it too, and never into
     # history: a new word from a radio changes the answer. What a radio said
     # outlives its advert on the object; "random" beats everything.
-    _bl_known = getattr(get_bluetooth_live(hass), "known_type", lambda _addr: None)
-
-    def _radio_says(addr: str, said: Any = None) -> str | None:
-        kinds = (said, _bl_known(addr))
-        return "random" if "random" in kinds else "public" if "public" in kinds else None
+    _radio_says = _radio_says_for(hass)
 
     try:
-        _macs = _typed = 0
-        for _o in (snapshot.get("objects") or {}).get("list") or []:
-            _kind = _o.get("kind")
-            if _kind == "ble":
-                _mac = str(_o.get("address") or "")
-            elif _kind == "ibeacon" and len(_o.get("all_addresses") or ()) == 1:
-                _mac = str(_o["all_addresses"][0])  # a split beacon's one address
-            else:
-                continue
-            if len(_mac) != 17 or _mac.count(":") != 5:
-                continue
-            _macs += 1
-            _at = _radio_says(_mac.upper(), _o.get("address_type"))
-            if _at:
-                _typed += 1
-                _o["address_type"] = _at
-            _apply_address_maker(_o, _mac, _at)
+        _macs, _typed = _address_makers((snapshot.get("objects") or {}).get("list") or [], _radio_says)
         if _macs:
             (snapshot.get("raw_counts") or {})["type_known_pc"] = round(100.0 * _typed / _macs, 1)
     except Exception as _maker_err:
@@ -3816,6 +3973,62 @@ def slim_snapshot(snap: dict, followed: set[str]) -> dict:
     out["ble"] = ble
     out["slim"] = {"objects_kept": len(objs["list"]), "objects_total": len(full)}
     return out
+
+
+async def held_objects(hass: HomeAssistant) -> list[dict[str, Any]]:
+    """The strangers the last build left out of the live update (a big crowd,
+    HOLD_STRANGERS_OVER), and the ones about to be, each as that list showed
+    it before: its age now, first_seen, padspan_id, maker, name and type, away.
+    What they no longer get: the guessing merges with the listed objects (D3
+    to D7), a room from a receiver (none has heard them for 15 minutes) and a
+    Lost & Found record. [] while nothing is held."""
+    dom = hass.data.get(DOMAIN, {})
+    held = dom.get(_HELD)
+    cache = dom.get(DATA_OBJECT_HISTORY)
+    if not held or not isinstance(cache, dict):
+        return []
+    now = time.time()
+    keys = list(held)
+    dev_reg = dom.get(DATA_DEVICE_REGISTRY)
+    classify = _apple_on(hass)
+    radio_says = _radio_says_for(hass)
+    away_s = away_timeout_s(hass)
+    out: list[dict[str, Any]] = []
+    for at in range(0, len(keys), 1000):
+        if at:
+            await asyncio.sleep(0)      # thousands of rows: Home Assistant runs between each thousand
+        part = [_replayed(row, now - (row.get("_last_seen_ts") or now))
+                for row in (cache.get(k) for k in keys[at:at + 1000]) if isinstance(row, dict)]
+        try:
+            _for_screen(part)
+            if dev_reg:
+                _registry_ids(dev_reg, part)
+            _apple_classes(part, classify)
+            _address_makers(part, radio_says)
+            for o in part:
+                _apply_detail(o, classify)
+            for o in part:
+                if is_away(o, away_s):
+                    if o.get("room"):
+                        o["last_room"] = o["room"]
+                    o["room"] = ""
+                    o["away"] = True
+        except Exception as err:  # noqa: BLE001 — these rows as the history has them
+            _quiet_error("snapshot:held_answer")
+            _LOGGER.debug("Held objects not finished: %s", err)
+        out.extend(part)
+    return out
+
+
+@websocket_api.websocket_command({"type": "padspan_ha/objects_held"})
+@websocket_api.async_response
+async def ws_objects_held(hass: HomeAssistant, connection, msg) -> None:
+    """The strangers a big crowd's live update leaves out (held_objects), for
+    the Objects and Overview lists with their age slider past 15 minutes.
+    From the live update the panel has (built now if none is fresh), so the
+    two fit together; the panel lists each key once, the live update's first."""
+    await _live_snapshot(hass)
+    connection.send_result(msg["id"], {"list": await held_objects(hass)})
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/live_snapshot", vol.Optional("slim"): bool})

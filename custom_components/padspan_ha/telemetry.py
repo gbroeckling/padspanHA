@@ -767,6 +767,7 @@ TAB_EVENTS: frozenset[str] = frozenset(
 UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "device_name",
     "placed",                                       # how a spot was found, in words (the maps and lists, 2026-12-14)
+    "held_objects",                                 # a big crowd's older strangers, asked for by Objects and Overview (#91)
     "aged_points",                                  # calibration points taken with other receivers (2026-12-14)
     "switched_off",                                 # the reminder that a receiver switched off in PadSpan still works
     "marker_groups",                                # markers that would touch drawn as one group (the maps, 2026-12-14)
@@ -2444,6 +2445,11 @@ PERF_METRICS: dict[str, tuple[str, tuple[str, ...]]] = {
     # only, a handful at most, once the strangers are gone (12,021 on one
     # install before).
     "nrpa_history_n": ("nrpa_hist", ("max",)),
+    # A big crowd (#91, past 2,000 strangers in the history): the strangers
+    # not heard for 15 minutes that the live update leaves out, loaded only
+    # on request. objects_n still counts them; with snap_json_mb and
+    # history_n this is the change seen from each house. Absent below.
+    "objects_held_n": ("obj_held", ("p50", "max")),
     "smoothed_n": ("smoothed", ("p50", "max")),
     "background_n": ("background", ("max",)),
     "lostfound_n": ("lostfound", ("max",)),

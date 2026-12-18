@@ -1,0 +1,203 @@
+// PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+// Copyright (C) 2026 Garry Broeckling
+// Licensed under the GNU General Public License v3.0
+//
+// A big Bluetooth crowd (#91): the live update leaves out strangers not heard
+// for 15 minutes (objects.summary.held_old). views/held_objects.js asks for
+// them while the Objects or Overview list's age slider is past 15 minutes.
+// Drives held_objects.js, the Objects view and the Overview's "All objects"
+// list through: no request below 15 minutes or without held_old, one request,
+// the answer listed once per key with its age grown, asked again a minute
+// later, a failed answer, and the slider let go past 15 minutes and back.
+// Prints one JSON line of findings for tests/test_big_crowd_panel.py.
+import { pathToFileURL } from "node:url";
+const ROOT = process.argv[2];
+const { install } = await import(pathToFileURL(ROOT + "/tests/js/dom_shim.mjs").href);
+install(globalThis);
+// The answer's promise chain settles within one real turn of the event loop.
+const flush = async () => { await new Promise(r => globalThis._realSetTimeout(r, 5)); await flush0(); };
+const flush0 = async () => {};
+// A node in the page is connected (the shim has no isConnected).
+Object.defineProperty(globalThis.Node.prototype, "isConnected", {
+  get() { let n = this; while (n.parentNode) n = n.parentNode; return n === document; },
+});
+const V = (n) => import(pathToFileURL(ROOT + "/custom_components/padspan_ha/www/padspan-ha/views/" + n).href);
+const HELD = await V("held_objects.js"), OBJ = await V("objects.js"), OV = await V("overview.js");
+
+function el(tag, attrs = {}, children = []) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") n.className = v; else if (k === "id") n.id = v; else if (k === "style") n.setAttribute("style", v);
+    else if (k.startsWith("on") && typeof v === "function") n.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null) n.setAttribute(k, String(v));
+  }
+  if (!Array.isArray(children)) children = [children];
+  for (const c of children) { if (c == null) continue; if (typeof c === "string" || typeof c === "number") n.appendChild(document.createTextNode(String(c))); else n.appendChild(c); }
+  return n;
+}
+const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const recorder = () => new Proxy(() => document.createElement("span"), {
+  get: (t, k) => k === "then" ? undefined : (k === Symbol.toPrimitive || k === "toString") ? () => "" : recorder() });
+const all = (n, out = []) => { if (!n) return out; out.push(n); for (const c of (n.children || [])) all(c, out); return out; };
+const text = (n) => all(n).map(x => (x._text || "") + " " + Object.values(x.attributes || {}).join(" ")).join(" ");
+
+const LIVE = { key: "ble:C4:00:00:00:00:01", address: "C4:00:00:00:00:01", kind: "ble", name: "C4:00:00:00:00:01", age_s: 60 };
+const MINE = { key: "ble:C4:00:00:00:00:02", address: "C4:00:00:00:00:02", kind: "ble", name: "Keys", user_label: "Keys", identified: true, age_s: 7200 };
+const OLD_A = { key: "ble:C4:5A:00:00:00:0A", address: "C4:5A:00:00:00:0A", kind: "ble", name: "C4:5A:00:00:00:0A", age_s: 7000, away: true, room: "" };
+const OLD_B = { key: "ble:C4:5A:00:00:00:0B", address: "C4:5A:00:00:00:0B", kind: "ble", name: "C4:5A:00:00:00:0B", age_s: 4000, away: true, room: "" };
+const LIVE_AGAIN = { ...LIVE, age_s: 850 };   // in the answer too ("about to be held"): the update's row wins
+const objModel = (held) => ({ list: [LIVE, MINE], summary: { total: 2 + held, identified: 1, unidentified: 1 + held, ble: 2 + held, entities: 0, ...(held ? { held_old: held } : {}) } });
+
+let now = 1_000_000;
+Date.now = () => now;
+
+function makeCtx(model, extra = {}, answer = { list: [OLD_A, OLD_B, LIVE_AGAIN] }) {
+  const log = { calls: [], renders: 0, modals: [] };
+  const state = {
+    dataMode: "live", _dataModeKnown: true, view: "objects", complexity: "advanced",
+    settings: { radio_map_enabled: true, telemetry_enabled: false }, followedAddrs: new Set(), timing: {}, wsCounts: {},
+    roomTagMap: {}, model: { floors: [], areas: [] }, maps: [], _lostAndFound: {}, _lostAndFoundAt: now,
+    live: { snapshot: { ble: { radios: [], advertisements: [], diag: { ok: true, errors: [] } }, objects: model } },
+    ...extra,
+  };
+  const helpers = new Proxy({ el, esc, helpBtn: () => el("button", {}, "?"), radioShortId: () => "", isScanner: () => false,
+    roomColor: () => "#fff", pill: (t) => el("span", {}, String(t ?? "")), HELP: {},
+    awayTimeoutS: () => 300, isAway: (o, s) => typeof o.age_s === "number" && o.age_s > s },
+    { get: (t, k) => k in t ? t[k] : recorder() });
+  const actions = new Proxy({
+    followedHas: () => false, renderRooms: () => { log.renders++; }, settingsSet: async () => ({}),
+    wsCall: async (type, data) => {
+      log.calls.push(type);
+      if (type !== "padspan_ha/objects_held") return {};
+      if (answer instanceof Error) throw answer;
+      return answer;
+    },
+    openModal: (title, body) => {
+      empty();                                // one modal: the last opened replaces the one before
+      document.body.appendChild(body);
+      log.modals.push(body);
+    },
+    closeModal: () => empty(),
+  }, { get: (t, k) => k in t ? t[k] : recorder() });
+  const ctx = new Proxy({ hass: { states: {}, connection: { sendMessagePromise: async () => ({}) } }, state, helpers, actions, toast: () => {} },
+    { get: (t, k) => k in t ? t[k] : recorder() });
+  return { ctx, log };
+}
+// The panel's modal box emptied (panel.js _closeModal: innerHTML = ""): what was in it is out of the page.
+function empty() { for (const c of document.body.children) c.parentNode = null; document.body.children.length = 0; }
+const heldCalls = (log) => log.calls.filter(c => c === "padspan_ha/objects_held").length;
+const count = (s, needle) => s.split(needle).length - 1;
+const out = {};
+
+// ── held_objects.js ──────────────────────────────────────────────────────────
+{
+  const m0 = objModel(0);
+  const { ctx, log } = makeCtx(m0, { objAgeMax: 86400 });
+  out.noHeldOld = { same: HELD.withHeld(ctx, m0) === m0, calls: heldCalls(log) };
+
+  const m = objModel(2);
+  const low = makeCtx(m, { objAgeMax: 900 });
+  out.slider15 = { same: HELD.withHeld(low.ctx, m) === m, calls: heldCalls(low.log) };
+
+  const hi = makeCtx(m, { objAgeMax: 3600 });
+  let loaded = 0;
+  const first = HELD.withHeld(hi.ctx, m, () => { loaded++; });
+  const again = HELD.withHeld(hi.ctx, m, () => { loaded++; });
+  out.asking = { firstSame: first === m, againSame: again === m, calls: heldCalls(hi.log) };
+  await flush();
+  now += 30000;
+  const merged = HELD.withHeld(hi.ctx, m, () => { loaded++; });
+  out.merged = {
+    loaded, calls: heldCalls(hi.log), keys: merged.list.map(o => o.key),
+    ages: merged.list.map(o => o.age_s), liveUntouched: merged.list[0] === LIVE && m.list.length === 2,
+    summarySame: merged.summary === m.summary,
+  };
+  now += 31000;                                  // a minute since the answer
+  HELD.withHeld(hi.ctx, m, () => { loaded++; });
+  await flush();
+  out.askedAgain = { calls: heldCalls(hi.log), loaded };
+
+  const bad = makeCtx(m, { objAgeMax: 3600 }, new Error("not loaded"));
+  let badLoaded = 0;
+  const r1 = HELD.withHeld(bad.ctx, m, () => { badLoaded++; });
+  await flush();
+  const r2 = HELD.withHeld(bad.ctx, m, () => { badLoaded++; });
+  now += 61000;
+  HELD.withHeld(bad.ctx, m, () => {});
+  await flush();
+  out.failed = { same: r1 === m && r2 === m, loaded: badLoaded, calls: heldCalls(bad.log) };
+}
+
+// ── The Objects view ─────────────────────────────────────────────────────────
+{
+  const m = objModel(2);
+  const { ctx, log } = makeCtx(m);                       // the slider never set: 4 hours
+  const d1 = OBJ.render(ctx);
+  const s1 = text(d1);
+  await flush();
+  const d2 = OBJ.render(ctx);
+  const s2 = text(d2);
+  const slider = all(d2).find(n => n.getAttribute && n.getAttribute("type") === "range");
+  const r0 = log.renders;
+  slider.value = "1";                                  // 5 min
+  slider.dispatchEvent({ type: "input" });
+  slider.dispatchEvent({ type: "change" });
+  const afterDown = log.renders - r0;
+  const s3 = text(OBJ.render(ctx));
+  const callsLow = heldCalls(log);
+  const slider3 = all(OBJ.render(ctx)).find(n => n.getAttribute && n.getAttribute("type") === "range");
+  const r1 = log.renders;
+  slider3.value = "4";                                 // 4 hours
+  slider3.dispatchEvent({ type: "input" });
+  slider3.dispatchEvent({ type: "change" });
+  out.objects = {
+    defaultMax: ctx.state.objAgeMax, callsAfterFirst: heldCalls(log), renderedOnLoad: r0 >= 1,
+    first: { a: count(s1, OLD_A.address) > 0, live: count(s1, LIVE.address) > 0 },
+    loaded: { a: s2.includes(OLD_A.address), b: s2.includes(OLD_B.address), live: s2.includes(LIVE.address), mine: s2.includes("Keys"),
+      rows: all(d2).filter(n => n.tagName === "TR" && n.getAttribute("data-age") != null).length,
+      rowsFirst: all(d1).filter(n => n.tagName === "TR" && n.getAttribute("data-age") != null).length },
+    down: { renders: afterDown, a: s3.includes(OLD_A.address), calls: callsLow },
+    up: { renders: log.renders - r1 },
+    threw: false,
+  };
+}
+
+// ── The Overview's "All objects" list ────────────────────────────────────────
+{
+  const m = objModel(2);
+  const { ctx, log } = makeCtx(m, { view: "overview", objAgeMax: 604800 });
+  const page = OV.render(ctx);
+  const btn = all(page).find(n => n.tagName === "BUTTON" && (n.textContent || "").trim() === "All objects");
+  btn.dispatchEvent({ type: "click", stopPropagation() {}, preventDefault() {} });
+  const firstBody = log.modals[log.modals.length - 1];
+  const search = all(firstBody).find(n => n.tagName === "INPUT" && n.getAttribute("type") === "text");
+  search.value = "c4:5a";                              // typed while the answer is on its way
+  await flush();
+  const second = log.modals[log.modals.length - 1];
+  const s2 = text(second);
+  const search2 = all(second).find(n => n.tagName === "INPUT" && n.getAttribute("type") === "text");
+  const rows2 = all(second).filter(n => n.tagName === "TR" && n.getAttribute("data-age") != null).length;
+  const slider = all(second).find(n => n.getAttribute && n.getAttribute("type") === "range");
+  const opened = log.modals.length;
+  slider.value = "0";                                  // 5 min
+  slider.dispatchEvent({ type: "input" });
+  slider.dispatchEvent({ type: "change" });
+  const third = log.modals[log.modals.length - 1];
+  const rows3 = all(third).filter(n => n.tagName === "TR" && n.getAttribute("data-age") != null).length;
+  // Closed before an answer lands: nothing opens again.
+  const c2 = makeCtx(objModel(2), { view: "overview", objAgeMax: 604800 });
+  const p2 = OV.render(c2.ctx);
+  all(p2).find(n => n.tagName === "BUTTON" && (n.textContent || "").trim() === "All objects")
+    .dispatchEvent({ type: "click", stopPropagation() {}, preventDefault() {} });
+  const n2 = c2.log.modals.length;
+  c2.ctx.actions.closeModal();
+  await flush();
+  out.overview = {
+    firstRows: all(firstBody).filter(n => n.tagName === "TR" && n.getAttribute("data-age") != null).length,
+    reopened: opened >= 2, rows2, a: s2.includes(OLD_A.address), b: s2.includes(OLD_B.address),
+    kept: search2 && search2.value,
+    sliderReopened: log.modals.length === opened + 1, rows3, calls: heldCalls(log),
+    closedStays: c2.log.modals.length === n2,
+  };
+}
+console.log(JSON.stringify(out));

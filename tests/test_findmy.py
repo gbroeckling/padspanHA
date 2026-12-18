@@ -339,7 +339,7 @@ def test_the_merged_object_keeps_the_key_it_was_first_known_by():
     src = (Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "snapshot_builder.py").read_text(encoding="utf-8")
     assert '"key": canonical.get("key") or cid,' in src
     # The Apple display classifier reads "0x.." payloads through findmy's parser.
-    i = src.index("# ── Apple Device Classification")
+    i = src.index("def _apple_classes(")         # the Apple Device Classification pass's helper
     assert "bytes.fromhex" not in src[i:i + 2000] and 'parse_findmy(_o.get("manufacturer_data"))' in src[i:i + 2000]
 
 

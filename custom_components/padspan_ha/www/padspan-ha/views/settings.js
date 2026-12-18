@@ -1801,7 +1801,7 @@ function _settingsPresence(ctx, el){
   put("shown", el("div", { class: "card" }, [
     el("div", { class: "h2" }, t("Object History Retention")),
     el("div", { class: "muted", style: "font-size:12px;margin-bottom:14px" },
-      t("How long a device that you never labelled is kept in history. Labelled and tagged devices are never removed, whatever this is set to. Every rotating-MAC device that passes by becomes a new entry, and the whole history is sent to this panel on every 5s refresh — so longer windows make the panel slower. Raise it only if you need to go back and label something you saw days ago.")
+      t("How long a device that you never labelled is kept in history. Labelled and tagged devices are never removed, whatever this is set to. Every rotating-MAC device that passes by becomes a new entry. Up to 2,000 of these, the whole history is sent to this panel on every 5 s refresh. Past that, a refresh sends only the ones heard in the last 15 minutes, with every device of yours; the older ones load when the History slider of the Objects or Overview list goes past 15 minutes. Longer windows still take more memory, and more time on a slow server. Raise it only if you need to go back and label something you saw days ago.")
     ),
     el("div", { style: rowStyle }, [
       el("div", { style: "font-size:13px;color:#a7f3d0;min-width:130px" }, t("Keep unlabelled for")),

@@ -1329,6 +1329,7 @@ def _busy_day(h, hours: float = 24.0):
             w.add(m, rnd.uniform(0, 40000))
         w.add("type_known_pc", rnd.uniform(0, 100))
         w.add("nrpa_hist", rnd.uniform(0, 13000))
+        w.add("obj_held", rnd.uniform(0, 10000))
         for v in ("atlas", "sim", "other", "none"):
             w.add(f"cpu@{v}", rnd.uniform(1, 99.4))
             w.add(f"lag@{v}", rnd.uniform(0.05, 1800))
@@ -1385,7 +1386,9 @@ def test_a_full_load_section_is_small_and_every_word_is_on_the_list():
     # moved, the merges and the wearables only from a house where they happened.
     # 3000 -> 3050 (#91): the object history's rows on a throwaway address,
     # only from a house that has any.
-    assert section < 3050, section
+    # 3050 -> 3100 (#91, a big crowd): the strangers the live update leaves
+    # out, only from a house past 2,000 of them.
+    assert section < 3100, section
     assert len(json.dumps(p)) <= T._MAX_BYTES
 
 
