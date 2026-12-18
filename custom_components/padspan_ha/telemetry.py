@@ -3237,16 +3237,14 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     resolver = summary.get("resolver") if isinstance(summary.get("resolver"), dict) else {}
     diag = ble.get("diag") if isinstance(ble.get("diag"), dict) else {}
     obj_list = objects.get("list") if isinstance(objects.get("list"), list) else []
-    # A big crowd (#91): the list as it was before, the held strangers in it
-    # (folded as before, the listed devices they took left out), so these
-    # counts don't step when the update starts leaving them out.
+    # A big crowd (#91): the list as it was before, the build's held devices
+    # in it, so these counts don't step when the update starts leaving them out.
     if summary.get("held_old"):
         try:
-            from .snapshot_builder import held_answer_now  # noqa: PLC0415
-            _held = held_answer_now(hass)
+            from .snapshot_builder import held_for_report  # noqa: PLC0415
+            _held = held_for_report(hass)
             if _held is not None:
-                _gone = set(_held.get("absorbed") or ())
-                obj_list = [o for o in obj_list if not (isinstance(o, dict) and o.get("key") in _gone)] + list(_held["list"])
+                obj_list = list(obj_list) + list(_held)
         except Exception:
             _quiet_error("telemetry:held_objects")
 
@@ -4415,7 +4413,7 @@ async def ensure_snapshot(hass: HomeAssistant) -> None:
         # (objects_total and the rest) as they were before (#91).
         if (((snap or {}).get("objects") or {}).get("summary") or {}).get("held_old"):
             from .snapshot_builder import held_objects  # noqa: PLC0415
-            await held_objects(hass, snap)
+            await held_objects(hass)
     except Exception as err:
         _quiet_error("telemetry:ensure_snapshot")
         _LOGGER.debug("Telemetry could not build a snapshot: %s", err)

@@ -103,8 +103,8 @@ def _folding() -> dict:
     return out
 
 
-def _house(monkeypatch, n: int) -> None:
-    history = {**gsn.HISTORY_ON_DISK, **_crowd(n), **_folding()}
+def _house(monkeypatch, n: int, extra: dict | None = None) -> None:
+    history = {**gsn.HISTORY_ON_DISK, **_crowd(n), **_folding(), **(extra or {})}
     history.update({"ble:" + a: _row(a, age) for a, age in (
         (LABELLED_ONLY, 7200.0), (FOLLOWED, 7200.0), (SOON, 840.0), (NOW, 120.0))})
     history["ble:" + HA_DEVICE] = _row(HA_DEVICE, 7200.0, device={"id": "d_x", "name": "Fridge"})
@@ -115,11 +115,12 @@ def _house(monkeypatch, n: int) -> None:
 
 
 def _builds(monkeypatch, n: int, over: int | None = None, under: int | None = None,
-            start_on: bool = False) -> list[dict]:
-    """The golden house's six builds with n strangers: each build's snapshot,
-    the held answer at that moment (with that snapshot, as the websocket gives
-    it) and the history's strangers. `start_on`: the switch was on before."""
-    _house(monkeypatch, n)
+            start_on: bool = False, extra: dict | None = None) -> list[dict]:
+    """The golden house's six builds with n strangers (and `extra` history
+    rows): each build's snapshot, its held state, the held answer and adverts
+    at that moment and the history's strangers. `start_on`: the switch was
+    on before."""
+    _house(monkeypatch, n, extra)
     if over is not None:
         monkeypatch.setattr(SB, "HOLD_STRANGERS_OVER", over)
     if under is not None:
@@ -131,15 +132,12 @@ def _builds(monkeypatch, n: int, over: int | None = None, under: int | None = No
         if start_on and not out:
             hass.data[DOMAIN][SB._HOLD_ON] = True
         snap = await orig(hass)
-        answer = await SB.held_objects(hass, snap)
-        dom = hass.data[DOMAIN]
-        hist = dom[DATA_OBJECT_HISTORY]
-        held_keys = list(dom[SB._HELD][0]) if dom.get(SB._HELD) else []
-        out.append({"snap": snap, "held": answer["list"], "merged": answer["merged"], "absorbed": answer["absorbed"],
-                    "held_keys": held_keys,
-                    "held_since": min((hist[k]["_last_seen_ts"] for k in held_keys if k in hist), default=None),
+        answer = await SB.held_objects(hass)
+        hs = hass.data[DOMAIN].get(SB._HELD)
+        out.append({"snap": snap, "held": answer["list"], "log": answer["log"], "hs": hs,
+                    "held_keys": list(hs["ts"]) if hs else [],
                     "hass": hass,
-                    "held_ads": list(await SB.held_adverts(hass, snap)),
+                    "held_ads": list(await SB.held_adverts(hass)),
                     "strangers": SB._history_strangers(hass.data[DOMAIN][DATA_OBJECT_HISTORY])})
         return snap
     monkeypatch.setattr(SB, "_build_live_snapshot", build)
@@ -170,15 +168,54 @@ def _keys(objs) -> set[str]:
     return {o.get("key") for o in objs}
 
 
+def _shown(b: dict) -> dict:
+    """What the panel shows with the answer in: the update's devices, then
+    the answer's, each key once."""
+    shown = {o["key"]: o for o in b["snap"]["objects"]["list"]}
+    for o in b["held"]:
+        assert o["key"] not in shown, o["key"]
+        shown[o["key"]] = o
+    return shown
+
+
+def _as_before(b_new: dict, b_old: dict) -> None:
+    """The update's devices and the answer's are the list before, row for row
+    and field for field, but for the away marking the panel's update gives
+    every row (ws_live_snapshot; the answer's held rows have it) and held_ts
+    (a row's time, for the panel); the counts and the merges' report counts
+    are the ones before."""
+    old_rows = {o["key"]: o for o in b_old["snap"]["objects"]["list"]}
+    shown = _shown(b_new)
+    assert set(shown) == set(old_rows), sorted(set(shown) ^ set(old_rows))[:6]
+    held = _keys(b_new["held"])
+    for k, got in shown.items():
+        got, want = dict(got), dict(old_rows[k])
+        if k in held:
+            assert got.pop("held_ts") == b_new["hs"]["ts"][k]
+            assert got.pop("away") is True and got.pop("room") == ""
+            want.pop("room", None)
+            assert not {"_first_seen", "_last_seen_ts", "_cache_age_s"} & set(got)
+        else:
+            got.pop("held_ts", None)
+        assert got == want, (k, sorted(f for f in set(got) | set(want) if got.get(f) != want.get(f)))
+    sm, was = b_new["snap"]["objects"]["summary"], b_old["snap"]["objects"]["summary"]
+    assert {k: v for k, v in sm.items() if not k.startswith("held_")} == was
+    assert sm["total"] == len(old_rows)
+    raw = dict(b_new["snap"].get("raw_counts") or {})
+    assert raw.pop("objects_held") == sm["held_old"]
+    assert raw == (b_old["snap"].get("raw_counts") or {})
+
+
 def test_below_the_count_every_stranger_is_listed_as_before(monkeypatch):
     builds = _builds(monkeypatch, 1500)
     for b in builds:
         snap = b["snap"]
         assert b["strangers"] <= SB.HOLD_STRANGERS_OVER
-        assert "held_old" not in snap["objects"]["summary"] and "objects_held" not in snap.get("raw_counts", {})
+        assert not [k for k in snap["objects"]["summary"] if k.startswith("held_")]
+        assert "objects_held" not in snap.get("raw_counts", {}) and "held_log" not in snap["ble"]
         assert snap["objects"]["summary"]["total"] == len(snap["objects"]["list"])
-        assert b["held"] == [] and b["merged"] == {}
-        assert SB._HELD not in b["hass"].data[DOMAIN] and SB._HELD_DEDUP not in b["hass"].data[DOMAIN]
+        assert b["held"] == [] and b["hs"] is None
+        assert not {SB._HELD, SB._HELD_ANSWER, SB._MERGE_MEMO, SB._HELD_ADS} & set(b["hass"].data[DOMAIN])
     listed = _keys(builds[0]["snap"]["objects"]["list"])
     assert set(_crowd(1500)) <= listed
 
@@ -207,161 +244,201 @@ def test_past_the_count_the_update_carries_what_is_around_now_and_everyones_own(
     assert "ble:" + SOON not in _keys(big[2]["snap"]["objects"]["list"]) and "ble:" + SOON in _keys(big[2]["held"])
 
 
-def test_the_counts_are_the_lists_before(big, before):
-    """The counts the update gives are the ones the list before gave, the
-    held strangers folded by the guessing merges as it folded them, though
-    the merges aren't run each build (_held_fold, kept while the rows that
-    could merge are the same)."""
-    for b, w in zip(big, before):
-        sm, was = b["snap"]["objects"]["summary"], w["snap"]["objects"]["summary"]
-        for k in ("total", "identified", "unidentified", "entities", "ble", "private_ble", "ibeacon"):
-            assert sm.get(k) == was.get(k), (k, sm.get(k), was.get(k))
-        assert sm["held_old"] == len(b["held_keys"]) == b["snap"]["raw_counts"]["objects_held"] > 2000
-        assert sm["held_shown"] == len(b["held"])
-        assert sm["held_since_ts"] == b["held_since"]
-        assert not _keys(b["held"]) & _keys(b["snap"]["objects"]["list"])
-    # The folds: the 30 into the device heard a minute ago, the 20 into one of them.
-    # (and one of each MERGE_KINDS' held pairs, both of D3, D5, D6, D7's)
-    assert big[0]["snap"]["objects"]["summary"]["held_shown"] == big[0]["snap"]["objects"]["summary"]["held_old"] - 30 - 19 - 9
-
-
-def _shown(b: dict) -> dict:
-    """What the panel shows with the answer in: the update's devices, the
-    answer's merges laid over them (their "now"), the ones the answer's rows
-    took left out, and the answer's rows."""
-    gone = set(b["absorbed"])
-    shown = {o["key"]: {**o, **(b["merged"].get(o["key"]) or {}).get("now", {})}
-             for o in b["snap"]["objects"]["list"] if o["key"] not in gone}
-    for o in b["held"]:
-        shown[o["key"]] = dict(o)
-    return shown
-
-
-def test_shown_with_the_answer_the_list_is_what_it_was_before(big, before):
-    """The same rows as the list before, each the same, but for the away
-    marking the panel's update gives every row (ws_live_snapshot), held_ts
-    (when the row was last written, for the panel to let it go) and the
-    reading (sources, age, signal) of a listed device the merges added to."""
+def test_shown_with_the_answer_the_list_and_its_counts_are_what_they_were_before(big, before):
+    """The update's devices and the answer's are the list before, the merges'
+    work in both (a listed device that took held rows carries them in the
+    update, as it did), the counts and the report's merge counts too
+    (merge_same_name, merge_same_data, dedup_absorbed, cached_objects, ...)."""
     for b_new, b_old in zip(big, before):
-        old_rows = {o["key"]: o for o in b_old["snap"]["objects"]["list"]}
-        shown = _shown(b_new)
-        assert set(shown) == set(old_rows)
-        for k, got in shown.items():
-            got, want = dict(got), dict(old_rows[k])
-            got.pop("held_ts", None)
-            if k in _keys(b_new["held"]):
-                assert got.pop("away") is True and got.pop("room") == ""
-                assert not {"_first_seen", "_last_seen_ts", "_cache_age_s"} & set(got)
-            if k in b_new["merged"]:
-                for f in SB._LIVE_FIELDS:
-                    got.pop(f, None), want.pop(f, None)
-            want.pop("room", None), got.pop("room", None)
-            assert got == want, k
-    # The folds themselves: the 30 into the device heard a minute ago, the 20 into the freshest of them.
-    lead = big[0]["merged"]["ble:" + FOLD_LEAD]["now"]
+        _as_before(b_new, b_old)
+        sm = b_new["snap"]["objects"]["summary"]
+        assert sm["held_old"] > 2000 and sm["held_shown"] == len(b_new["held"]) == len(b_new["held_keys"])
+        assert sm["held_since_ts"] == min(o["held_ts"] for o in b_new["held"])
+        # Newest first.
+        ts = [o["held_ts"] for o in b_new["held"]]
+        assert ts == sorted(ts, reverse=True)
+    # The folds: the 30 into the device heard a minute ago (in the update), the
+    # 20 into the freshest of them; one of each MERGE_KINDS' held pairs too, both
+    # of D3, D5, D6 and D7's.
+    sm = big[0]["snap"]["objects"]["summary"]
+    assert sm["held_shown"] == sm["held_old"] - 30 - 19 - 9
+    lead = {o["key"]: o for o in big[0]["snap"]["objects"]["list"]}["ble:" + FOLD_LEAD]
     assert len(lead["all_addresses"]) == 31 and lead["_dedup_reason"] == "same_manuf_data"
-    assert "all_addresses" in big[0]["merged"]["ble:" + FOLD_LEAD]["was"]       # what the update has
     held_leads = [o for o in big[0]["held"] if o.get("manufacturer_data") == FOLD_HELD_MD]
     assert len(held_leads) == 1 and len(held_leads[0]["all_addresses"]) == 20
-    # Newest first, each with its row's time.
-    for b in big:
-        ts = [o["held_ts"] for o in b["held"]]
-        assert ts == sorted(ts, reverse=True)
 
 
 def test_each_merge_kind_between_a_listed_device_and_held_rows_folds_as_before(big, before):
-    """D2 (an Eddystone ID: the louder held row leads and takes the listed one,
-    which the answer names so the panel doesn't show it twice), D3, D5, D6 and
-    D7 (the listed device leads; the answer's merge is laid over it). The
-    whole list is compared with the one before in the test above; here, that
-    each kind did fold."""
+    """D2 (an Eddystone ID: a louder held row leads and takes the listed one,
+    which leaves the update), D3, D5, D6 and D7 (the listed device leads and
+    carries the held ones in the update)."""
     b, w = big[0], before[0]
     old = {o["key"]: o for o in w["snap"]["objects"]["list"]}
+    upd = {o["key"]: o for o in b["snap"]["objects"]["list"]}
+    held = {o["key"]: o for o in b["held"]}
     for kind, (shape, _extra) in MERGE_KINDS.items():
         keys = ["ble:" + shape % i for i in range(3)]
         shown_before = [k for k in keys if k in old]
         assert len(shown_before) == 1, (kind, shown_before)
         if kind == "D2":
-            assert keys[0] in b["absorbed"] and shown_before[0] in _keys(b["held"])
+            assert shown_before[0] in held and keys[0] not in upd and len(held[shown_before[0]]["all_addresses"]) == 3
         else:
-            assert shown_before == [keys[0]] and len(b["merged"][keys[0]]["now"]["all_addresses"]) == 3, kind
-    assert big[0]["merged"]["ble:" + MERGE_KINDS["D7"][0] % 0]["now"]["name"] == "Unknown BLE (3 rotations)"
+            assert shown_before == [keys[0]] and len(upd[keys[0]]["all_addresses"]) == 3, kind
+    assert upd["ble:" + MERGE_KINDS["D7"][0] % 0]["name"] == "Unknown BLE (3 rotations)"
 
 
-def test_the_fold_is_worked_out_again_only_when_the_rows_that_could_merge_change(big):
-    dom = big[-1]["hass"].data[DOMAIN]
-    info, held = dom[SB._HELD_INFO], dom[SB._HELD]
-    runs = []
-
-    def dedup(objs, absorbed):
-        runs.append(len(objs))
-        return objs
-    dom.pop(SB._HELD_FOLD, None)
-    guard = lambda o: False             # noqa: E731
-    first = SB._held_fold(dom, info, held[1], dom[DATA_OBJECT_HISTORY], SB.time.time(), dedup, guard)
-    again = SB._held_fold(dom, info, held[1], dom[DATA_OBJECT_HISTORY], SB.time.time(), dedup, guard)
-    assert again is first and len(runs) == 1
-    fewer = {"listed": info["listed"], "cand": info["cand"][1:]}
-    SB._held_fold(dom, fewer, held[1], dom[DATA_OBJECT_HISTORY], SB.time.time(), dedup, guard)
-    assert len(runs) == 2
-    # Only rows that could merge are given to the merges: a third of the crowd's
-    # addresses have 0x02 set, none of the 0xC4 ones.
-    assert not any(k.startswith("ble:C4:5A") for k in info["cand"])
+# Several listed rows in one group with held ones (a short timeout, just after a
+# restart), and a merge that changes what a later one takes.
+D7X = "DA:EE:00:00:09:%02X"
+L1, L2, H1 = "DA:EE:00:00:0A:01", "DA:EE:00:00:0A:02", "DA:EE:00:00:0A:03"
+APPLE_NEAR = {"76": "0x10 0x05 0x01 0x1c 0x2a 0x3b"}
+MS_PAYLOAD = {"6": "0x01 0x09 0x20 0x02 0x22 0x77"}
 
 
-def test_the_answer_is_worked_out_once_a_build_and_not_again_for_a_quick_second_ask(monkeypatch, big):
+def _groups() -> dict:
+    """Two listed bare rows and two held ones on one scanner set, with
+    MERGE_KINDS' D7 three (D7: the old single pass makes one device of all
+    seven); L1 (Apple and another maker's payload, heard a minute ago), L2
+    (Apple's only) and H1 (the other maker's, held): D4 gives L1 H1's
+    receiver, so D5 no longer puts L1 with L2 and MERGE_KINDS' D5 three, and
+    L1 stays a device of its own, as before."""
+    out = {"ble:" + D7X % i: _row(D7X % i, age, sources=[]) for i, age in enumerate((60.0, 300.0, 4000.0, 6000.0))}
+    out["ble:" + L1] = _row(L1, 60.0, manufacturer_data={**APPLE_NEAR, **MS_PAYLOAD}, sources=[])
+    out["ble:" + L2] = _row(L2, 120.0, manufacturer_data=dict(APPLE_NEAR), sources=[])
+    out["ble:" + H1] = _row(H1, 5000.0, manufacturer_data=dict(MS_PAYLOAD))
+    return out
+
+
+def test_several_listed_rows_in_a_group_and_a_merge_that_changes_the_next_fold_as_the_old_single_pass(monkeypatch):
+    new = _builds(monkeypatch, 2500, extra=_groups())
+    mp = pytest.MonkeyPatch()
+    try:
+        old = _builds(mp, 2500, over=10**9, extra=_groups())
+    finally:
+        mp.undo()
+    for b_new, b_old in zip(new, old):
+        _as_before(b_new, b_old)
+    first, was = _shown(new[0]), {o["key"]: o for o in old[0]["snap"]["objects"]["list"]}
+    d7 = ["ble:" + D7X % i for i in range(4)] + ["ble:" + MERGE_KINDS["D7"][0] % i for i in range(3)]
+    assert [k for k in d7 if k in first] == ["ble:" + MERGE_KINDS["D7"][0] % 0]
+    assert first[d7[4]]["name"] == was[d7[4]]["name"] == "Unknown BLE (7 rotations)"
+    assert len(first[d7[4]]["all_addresses"]) == 7
+    assert "ble:" + L1 in first and "ble:" + L2 not in first and "ble:" + H1 not in first
+    assert first["ble:" + L1]["all_addresses"] == [L1, H1] and first["ble:" + L1]["_dedup_reason"] == "same_manuf_data"
+
+
+def test_only_rows_a_merge_could_take_are_replayed_into_the_merges(big):
+    """The held rows no merge can take (the crowd's 0xC4 addresses: 0x02
+    clear) are not replayed into the merges; the ones one can are, each
+    row's answer worked out once (kept by row from one build to the next)."""
+    hs = big[-1]["hs"]
+    plain = {r["key"] for r in hs["plain"]}
+    assert any(k.startswith("ble:C4:5A") for k in plain)
+    assert not any(k.startswith(("ble:D6:5A", "ble:DA:EE", "ble:E2:EE")) for k in plain)
+    assert all(r is big[-1]["hass"].data[DOMAIN][DATA_OBJECT_HISTORY][r["key"]] for r in hs["plain"])
+    memo = big[-1]["hass"].data[DOMAIN][SB._MERGE_MEMO]
+    assert not any(k.startswith("ble:C4:5A") and v[1] for k, v in memo.items())
+    hist = big[-1]["hass"].data[DOMAIN][DATA_OBJECT_HISTORY]
+    assert all(v[0] is hist[k] for k, v in memo.items() if k in hist)
+
+
+def test_the_answer_is_worked_out_once_a_build_and_a_screen_gets_a_recent_one(monkeypatch, big):
+    """Once a build; a screen asking within 10 s of the last one worked out
+    gets that one (any build's: its log says which), never an empty one, and
+    the 10 s run from when it was worked out, not from the last ask."""
     b = big[-1]
     hass, dom = b["hass"], b["hass"].data[DOMAIN]
     loop = asyncio.new_event_loop()
-    first = loop.run_until_complete(SB.held_objects(hass, b["snap"]))
-    assert loop.run_until_complete(SB.held_objects(hass, b["snap"])) is first
-    calls = []
-    real = SB._held_answer
-
-    async def counted(*a, **k):
-        calls.append(1)
-        return await real(*a, **k)
-    monkeypatch.setattr(SB, "_held_answer", counted)
-    hass.data[DOMAIN][SB._DATA_SNAPSHOT_CACHE] = (SB.time.monotonic(), b["snap"])
-    dom[SB._HELD] = (dom[SB._HELD][0], dom[SB._HELD][1])     # a new build: the answer isn't its
+    monkeypatch.setitem(dom, SB._DATA_SNAPSHOT_CACHE, (SB.time.monotonic(), b["snap"]))
+    first = loop.run_until_complete(SB.held_objects(hass))
+    assert loop.run_until_complete(SB.held_objects(hass)) is first
+    runs = []
+    real = SB._held_rows
+    monkeypatch.setattr(SB, "_held_rows", lambda hs: runs.append(1) or real(hs))
     sent = []
-    conn, other = NS(send_result=lambda i, p: sent.append(p)), NS(send_result=lambda i, p: sent.append(p))
+    conn = NS(send_result=lambda i, p: sent.append(p))
+    monkeypatch.setitem(dom, SB._HELD, dict(dom[SB._HELD]))         # the next build
+    at = dom[SB._HELD_ANSWER]["at"] = SB.time.monotonic()
     loop.run_until_complete(SB.ws_objects_held(hass, conn, {"id": 1}))
-    assert len(calls) == 1
-    dom[SB._HELD] = (dom[SB._HELD][0], dom[SB._HELD][1])     # and another, two seconds later
+    assert runs == [] and sent[0]["list"] is first["list"] and sent[0]["log"] == first["log"]
+    assert dom[SB._HELD_ANSWER]["at"] == at                          # asking moved nothing
+    dom[SB._HELD_ANSWER]["at"] = at - 11                             # 11 s after it was worked out
     loop.run_until_complete(SB.ws_objects_held(hass, conn, {"id": 2}))
-    assert len(calls) == 1 and sent[1] is sent[0]    # the same connection: the answer it had
-    loop.run_until_complete(SB.ws_objects_held(hass, other, {"id": 3}))
-    assert len(calls) == 2                           # another one: worked out for this build
+    assert runs == [1] and len(sent[1]["list"]) == len(first["list"]) and sent[1]["built_s_ago"] >= 0
+    assert loop.run_until_complete(SB.held_objects(hass))["list"] is sent[1]["list"]
+    assert not [k for k in dom if "asked" in k]
 
 
-def test_the_report_counts_the_list_as_it_was(monkeypatch, big, before):
-    """objects_total, objects_by_kind and object_detail count the update's list
-    with the held answer in it (folded, the absorbed listed device out), as
-    they counted the list before."""
+def test_a_quick_second_ask_for_the_adverts_gets_the_last_complete_answer(monkeypatch, big):
+    b = big[-1]
+    hass, dom = b["hass"], b["hass"].data[DOMAIN]
+    loop = asyncio.new_event_loop()
+    monkeypatch.setitem(dom, SB._DATA_SNAPSHOT_CACHE, (SB.time.monotonic(), b["snap"]))
+    sent = []
+    conn = NS(send_result=lambda i, p: sent.append(p))
+    monkeypatch.setitem(dom, SB._HELD_ADS, {**dom[SB._HELD_ADS], "ads": [dict(a) for a in dom[SB._HELD_ADS]["ads"]],
+                                            "done": False})
+    loop.run_until_complete(SB.ws_adverts_held(hass, conn, {"id": 1}))
+    first = sent[0]["advertisements"]
+    assert len(first) == len(b["held_ads"]) > 0 and all("_xref" in a for a in first)
+    # The next build keeps its own held adverts, not enriched yet: the screen
+    # opened two seconds later gets the last complete answer, not none.
+    nxt = {**dom[SB._HELD_ADS], "ads": [{k: v for k, v in a.items() if k != "_xref"} for a in first], "done": False}
+    monkeypatch.setitem(dom, SB._HELD_ADS, nxt)
+    loop.run_until_complete(SB.ws_adverts_held(hass, conn, {"id": 2}))
+    assert sent[1]["advertisements"] is first and nxt["done"] is False
+    dom[SB._HELD_ADS_ANSWER]["at"] -= 11
+    loop.run_until_complete(SB.ws_adverts_held(hass, conn, {"id": 3}))
+    assert sent[2]["advertisements"] is nxt["ads"] and nxt["done"] is True and all("_xref" in a for a in nxt["ads"])
+
+
+def test_the_report_counts_the_builds_held_devices_even_when_a_build_lands_in_between(big, before):
+    """objects_total, objects_by_kind, object_detail and the rest count the
+    update's list with the build's held devices in it, as they counted the
+    list before; the last answer worked out is another build's (a build
+    landed between ensure_snapshot and the report), so they are worked out
+    for this one."""
     from tests import test_telemetry as TT
-    b, w = big[0], before[0]
+    from custom_components.padspan_ha.const import DATA_SETTINGS
+    b, w = big[1], before[1]
     h = TT._hass()
+    st = h.data[DOMAIN][DATA_SETTINGS]
+    st.get = lambda k, d=None: st.data.get(k, d)      # as SettingsStore reads
     h.data[DOMAIN]["snapshot_cache"] = (0.0, b["snap"])
-    held = tuple(b["held_keys"]), ()
-    h.data[DOMAIN][SB._HELD] = held
-    h.data[DOMAIN][SB._HELD_ANSWER] = (held, {"list": b["held"], "merged": b["merged"], "absorbed": b["absorbed"]})
+    h.data[DOMAIN][SB._HELD] = b["hs"]
+    h.data[DOMAIN][SB._HELD_ANSWER] = {"held": big[0]["hs"], "answer": {"list": big[0]["held"]}, "at": 0.0}
     env = T.build_payload(h)["env"]
-    h.data[DOMAIN]["snapshot_cache"] = (0.0, w["snap"])
-    for k in (SB._HELD, SB._HELD_ANSWER):
-        h.data[DOMAIN].pop(k)
-    was = T.build_payload(h)["env"]
+    h2 = TT._hass()
+    h2.data[DOMAIN]["snapshot_cache"] = (0.0, w["snap"])
+    was = T.build_payload(h2)["env"]
     assert env["objects_total"] == was["objects_total"] == len(w["snap"]["objects"]["list"])
-    assert env["objects_by_kind"] == was["objects_by_kind"]
-    assert env["object_detail"]["total"] == was["object_detail"]["total"]
+    for k in ("objects_identified", "objects_by_kind", "object_detail"):
+        assert env[k] == was[k], k
+    # With this build's answer worked out, that answer is the one counted.
+    h.data[DOMAIN][SB._HELD_ANSWER] = {"held": b["hs"], "answer": {"list": b["held"]}, "at": 0.0}
+    assert T.build_payload(h)["env"]["objects_by_kind"] == was["objects_by_kind"]
 
 
-def test_clearing_the_history_or_a_factory_reset_lets_go_of_what_was_kept_about_its_rows():
-    import inspect
-    from custom_components.padspan_ha import ws_factory_reset, ws_objects
-    for k in (SB._NRPA_MEMO, SB._MERGE_MEMO, SB._HELD_FOLD, SB._HELD_ANSWER):
-        assert f'"{k}"' in inspect.getsource(ws_objects.ws_objects_clear_history), k
-        assert f'"{k}"' in inspect.getsource(ws_factory_reset), k
+def test_clearing_the_history_or_a_factory_reset_lets_go_of_what_was_kept_about_its_rows(monkeypatch):
+    import homeassistant.helpers.storage as _hs
+    from unittest.mock import MagicMock
+    from custom_components.padspan_ha.ws_factory_reset import ws_factory_reset
+    from custom_components.padspan_ha.ws_objects import ws_objects_clear_history
+    from tests.test_conversion import _FakeStore
+    from tests.test_telemetry import _hass
+    monkeypatch.setattr(_hs, "Store", _FakeStore)
+    loop = asyncio.new_event_loop()
+    for call, msg in ((ws_objects_clear_history, {"id": 1}), (ws_factory_reset, {"id": 1, "confirm": "FACTORY RESET"})):
+        h = _hass()
+        dom = h.data[DOMAIN]
+        dom[DATA_OBJECT_HISTORY] = {"ble:" + NOW: _row(NOW, 60.0)}
+        for k in SB._HISTORY_MEMOS:
+            dom[k] = {"kept": True}
+        dom[SB._HELD_LOG] = log = {"seq": 3, "events": [], "cur": {"ble:" + NOW: 1.0}}
+        loop.run_until_complete(call(h, MagicMock(), msg))
+        assert not set(SB._HISTORY_MEMOS) & set(dom), call.__name__
+        # The log stays: the next build logs every held device gone.
+        assert dom[SB._HELD_LOG] is log
 
 
 def test_the_update_carries_the_adverts_of_now_and_of_what_it_lists(big):
@@ -415,7 +492,7 @@ def test_asking_changes_nothing_in_the_history(big):
     hist = big[-1]["hass"].data[DOMAIN][DATA_OBJECT_HISTORY]
     fold = [r for r in hist.values() if r.get("manufacturer_data") in (FOLD_MD, FOLD_HELD_MD)]
     before = [(dict(r["manufacturer_data"]), list(r.get("all_addresses") or [])) for r in fold]
-    asyncio.new_event_loop().run_until_complete(SB.held_objects(big[-1]["hass"], big[-1]["snap"]))
+    asyncio.new_event_loop().run_until_complete(SB.held_objects(big[-1]["hass"]))
     assert [(dict(r["manufacturer_data"]), list(r.get("all_addresses") or [])) for r in fold] == before
 
 
@@ -442,17 +519,83 @@ def test_off_below_the_lower_count_and_not_on_again_until_past_the_upper(monkeyp
     assert off[-1]["hass"].data[DOMAIN][SB._HOLD_ON] is False
 
 
+def test_the_held_log_says_what_joined_and_left_and_not_what_aged_out():
+    dom: dict = {}
+    first = SB._held_log(dom, "log", 1000.0, {"k1": 10.0, "k2": 20.0, "k4": 25.0}, set(), 10.0)
+    assert first["events"] == [["k1", 1], ["k2", 1], ["k4", 1]] and (first["seq"], first["from"]) == (3, 1)
+    # k1 left by age (older than the oldest still held), k2 otherwise (a merge
+    # took it, the history let go of it, a mask), k4 is listed again, k3 joined.
+    nxt = SB._held_log(dom, "log", 1005.0, {"k3": 30.0}, {"k4"}, 15.0)
+    assert nxt["events"][3:] == [["k3", 1], ["k2", 0]] and nxt["seq"] == 5 and nxt["epoch"] == first["epoch"]
+    # The last 30 s only: a screen that has seen fewer than from - 1 missed some.
+    late = SB._held_log(dom, "log", 1036.0, {"k3": 30.0}, set(), 30.0)
+    assert late["events"] == [] and (late["seq"], late["from"]) == (5, 6)
+    # At most _HELD_LOG_CAP entries.
+    many = SB._held_log(dom, "log", 1040.0, {f"m{i}": 40.0 for i in range(SB._HELD_LOG_CAP + 20)}, set(), 40.0)
+    assert len(many["events"]) == SB._HELD_LOG_CAP and many["from"] == many["seq"] - SB._HELD_LOG_CAP + 1
+    assert SB._held_log({}, "log", 0.0, {}, set(), None)["epoch"] != first["epoch"]     # a new run
+
+
+def test_the_update_logs_each_stranger_that_became_held_and_each_held_one_that_left_otherwise(big):
+    """Each build's log entries: the devices held now and not at the build
+    before (SOON, 14 minutes old at the first build, in the build whose update
+    leaves it out), and the ones held before that are neither held nor listed
+    now and didn't leave by age. The adverts' log the same, by address|source."""
+    soon = False
+    for prev, b in zip(big, big[1:]):
+        log, was = b["snap"]["objects"]["summary"]["held_log"], prev["snap"]["objects"]["summary"]["held_log"]
+        assert log == b["hs"]["log"] and b["log"] == {"epoch": log["epoch"], "seq": log["seq"]} and log["epoch"] == was["epoch"]
+        listed = _keys(b["snap"]["objects"]["list"])
+        mine = [e for n, e in enumerate(log["events"]) if log["from"] + n > was["seq"]]
+        assert len(mine) == log["seq"] - was["seq"]
+        cur, old, since = b["hs"]["ts"], prev["hs"]["ts"], b["hs"]["since"]
+        assert {k for k, j in mine if j} == set(cur) - set(old)
+        assert {k for k, j in mine if not j} == {k for k, t in old.items() if k not in cur and k not in listed and t >= since}
+        soon = soon or ["ble:" + SOON, 1] in mine
+        ads, ads_was = b["snap"]["ble"]["held_log"], prev["snap"]["ble"]["held_log"]
+        mine_ads = [e for n, e in enumerate(ads["events"]) if ads["from"] + n > ads_was["seq"]]
+        now_ads = {f"{a['address']}|{a['source']}" for a in b["held_ads"]}
+        was_ads = {f"{a['address']}|{a['source']}" for a in prev["held_ads"]}
+        assert {k for k, j in mine_ads if j} == now_ads - was_ads
+    assert soon
+
+
+def test_a_held_stranger_keeps_its_room_while_the_away_timeout_says_so(monkeypatch, big):
+    """With an away timeout past 15 minutes, a held stranger the coordinator
+    has in a room is in it, as the list had it: in the answer, and in the
+    update's room occupancy (ws_live_snapshot: _held_rooms)."""
+    b = big[-1]
+    hass, dom, hs = b["hass"], b["hass"].data[DOMAIN], b["hs"]
+    young = min(hs["rows"], key=lambda o: o["age_s"])
+    age = young["age_s"] + SB.time.time() - hs["now"]
+    pc = NS(data={young["key"]: {"room": "Kitchen", "x_m": 1.0}})
+    monkeypatch.setitem(dom, "presence_coordinator", pc)
+    monkeypatch.setattr(SB, "away_timeout_s", lambda _h: age + 600)
+    assert (young["key"], "Kitchen") in SB._held_rooms(hass, hs, age + 600)
+    assert (young["key"], "Kitchen") not in SB._held_rooms(hass, hs, age - 60)
+    monkeypatch.delitem(dom, SB._HELD_ANSWER, raising=False)
+    row = {o["key"]: o for o in asyncio.new_event_loop().run_until_complete(SB.held_objects(hass))["list"]}[young["key"]]
+    assert row["room"] == "Kitchen" and row["x_m"] == 1.0 and not row.get("away")
+    monkeypatch.setattr(SB, "away_timeout_s", lambda _h: 300.0)
+    monkeypatch.delitem(dom, SB._HELD_ANSWER)
+    row = {o["key"]: o for o in asyncio.new_event_loop().run_until_complete(SB.held_objects(hass))["list"]}[young["key"]]
+    assert row["room"] == "" and row["away"] is True and row["last_room"] == "Kitchen"
+    monkeypatch.delitem(dom, SB._HELD_ANSWER)
+
+
 def test_the_answer_comes_over_the_websocket(big):
     b = big[-1]
     hass = b["hass"]
     sent = []
     conn = NS(send_result=lambda mid, payload: sent.append((mid, payload)))
     hass.data[DOMAIN][SB._DATA_SNAPSHOT_CACHE] = (SB.time.monotonic(), b["snap"])
+    hass.data[DOMAIN].pop(SB._HELD_ANSWER, None)
     asyncio.new_event_loop().run_until_complete(SB.ws_objects_held(hass, conn, {"id": 7}))
     assert sent and sent[0][0] == 7 and len(sent[0][1]["list"]) == len(b["held"])
-    assert set(sent[0][1]["merged"]) == set(b["merged"])
+    assert sent[0][1]["log"] == b["log"] and sent[0][1]["built_s_ago"] >= 0
     asyncio.new_event_loop().run_until_complete(SB.ws_adverts_held(hass, conn, {"id": 8}))
     assert sent[1][0] == 8 and len(sent[1][1]["advertisements"]) == len(b["held_ads"]) > 0
+    assert sent[1][1]["log"]["seq"] == b["snap"]["ble"]["held_log"]["seq"]
     from custom_components.padspan_ha import websocket as W
     assert W.ws_objects_held is SB.ws_objects_held and W.ws_adverts_held is SB.ws_adverts_held
 

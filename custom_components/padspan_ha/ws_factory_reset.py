@@ -611,9 +611,8 @@ async def ws_factory_reset(hass: HomeAssistant, connection, msg) -> None:
     domain.pop("_obj_hist_last_save", None)
     domain.pop("_obj_hist_store", None)
     # What the snapshot remembered about the history's rows (snapshot_builder).
-    for _k in ("_obj_hist_nrpa_memo", "_obj_hist_merge_memo", "_obj_hist_held_fold", "_obj_hist_held_answer",
-               "_obj_hist_held", "_obj_hist_held_info", "_obj_hist_held_dedup", "_obj_hist_held_ads"):
-        domain.pop(_k, None)
+    from .snapshot_builder import forget_history_memos  # noqa: PLC0415
+    forget_history_memos(domain)
 
     # Presence coordinator caches
     try:
