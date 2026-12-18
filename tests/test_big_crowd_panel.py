@@ -43,15 +43,15 @@ def test_nothing_is_asked_without_held_strangers_or_at_15_minutes(seen):
     assert seen["slider15"] == {"same": True, "calls": 0}
 
 
-def test_asked_once_then_listed_each_key_once_with_its_age_grown_and_merges_laid_over(seen):
+def test_asked_once_then_listed_each_key_once_with_its_age_grown(seen):
     assert seen["asking"] == {"firstSame": True, "againSame": True}
     m = seen["merged"]
     assert m["calls"] == 1 and m["loaded"] == 1
     # The update's own first; the held ones newest first; the one in both is the update's.
     assert m["keys"] == ["ble:C4:00:00:00:00:01", "ble:C4:00:00:00:00:02", "ble:C4:5A:00:00:00:0B", "ble:C4:5A:00:00:00:0A"]
-    assert m["ages"] == [60, 7200, 4030, 7030]          # 30 s since the answer; the listed device's own reading
-    assert m["liveFolded"] == ["C4:00:00:00:00:01", "C4:5A:00:00:00:0C"] and m["liveReason"] == "same_manuf_data"
+    assert m["ages"] == [60, 7200, 4030, 7030]          # 30 s since the answer
     assert m["liveUntouched"] and m["summarySame"]
+    assert seen["builtAgo"] == [60, 7200, 7010]           # an answer 10 s after its build: aged from the build
 
 
 def test_once_per_opening_never_on_the_update(seen):
@@ -61,29 +61,34 @@ def test_once_per_opening_never_on_the_update(seen):
     assert seen["inFlight"] == {"a1": 1, "a2": 1, "calls": 1}
 
 
-def test_a_stranger_leaving_the_update_is_kept_and_goes_when_the_server_lets_it_go(seen):
-    assert seen["leaving"] == {"kept": True, "age": 940, "once": 1, "throwaway": False, "goneAfter": True,
-                               "answerGone": True}
+def test_a_stranger_leaving_the_update_is_kept_only_on_the_logs_word(seen):
+    """Kept when the update's held_log says it is held now; another leaving
+    that the log doesn't name (absorbed, claimed, masked) isn't; one the log
+    says left goes; one older than held_since_ts goes."""
+    assert seen["leaving"] == {"kept": True, "age": 940, "once": 1, "other": False, "leftGone": True,
+                               "leftKept": True, "goneAfter": True, "answerGone": True, "watched": 0}
+
+
+def test_a_missed_part_of_the_log_shows_none_and_asks_again_later(seen):
+    # Entries numbered past what the screen has seen, or another run: none, asked again 30 s later.
+    assert seen["gap"] == {"had": 4, "none": 2, "calls": 2, "after": 2}
+    assert seen["epoch"] == {"had": 4, "none": 2, "calls": 2, "after": 2}
 
 
 def test_a_failed_answer_shows_none_and_is_asked_for_again_later(seen):
     assert seen["failed"] == {"same": True, "loaded": 1, "callsSoon": 1, "callsLater": 2, "count": 4}
     assert seen["failedLater"] == {"withAnswer": 4, "after": 2}     # not the earlier opening's list
-
-
-def test_a_newer_value_in_the_update_wins_over_the_answers_merge(seen):
-    o = seen["overlay"]
-    assert o["addrs"] == ["A9", "B1", "B2"] and o["name"] == "New name" and o["reason"] == "same_manuf_data"
-    assert o["md"] == {"6": "x", "7": "y", "117": "z"}
-    assert o["absorbedHidden"]                     # a listed device a held row took isn't shown with them
+    # An answer with no log (none held at the server then) is no answer.
+    assert seen["noLog"] == {"list": None, "failed": True}
+    assert seen["adNoLog"] == {"list": None, "failed": True}
 
 
 def test_a_day_on_a_street_stays_bounded(seen):
-    # Two own devices, a stranger about to be held, a throwaway one, and the 300 the server
-    # holds: never more, nothing asked again.
-    assert seen["day"] == {"maxShown": 304, "lastShown": 304, "maxKept": 301, "hours": 24, "calls": 1}
-    # Adverts: two in the update and the 200 the server holds, in order.
-    assert seen["adverts"]["day"] == {"maxShown": 202, "maxKept": 203, "ordered": True}
+    # Two own devices, a stranger about to be held, another leaving that the log doesn't
+    # name, and the 300 the server holds: never more kept or shown, two watched.
+    assert seen["day"] == {"maxShown": 304, "lastShown": 304, "maxKept": 300, "maxWatch": 2, "hours": 24, "calls": 1}
+    # Adverts: two in the update and the 200 the server holds, in order; the array bounded.
+    assert seen["adverts"]["day"] == {"maxShown": 202, "maxKept": 203, "ordered": True, "arrayBounded": True}
 
 
 def test_the_objects_list(seen):
@@ -127,6 +132,11 @@ def test_the_held_adverts_go_back_into_the_update_on_screens_that_read_them(seen
     assert a["polls"] == 120 and a["lastAges"] == [4600, 7600]               # ten minutes of updates
     assert a["cut"] == ["C4:00:00:00:00:01|s1", "C4:00:00:00:00:02|s1", "C4:5A:00:00:00:0A|s2"]
     assert a["afterFail"] == 2 and a["otherSame"] and a["smallSame"]
+    # On the log's word: E1:..:01 kept when it left (the log says held), E1:..:02 not; the
+    # answer's 0A gone when the log says it left; a missed part of the log: the update's only.
+    w = seen["adWord"]
+    assert w["onWord"] == ["C4:00:00:00:00:01", "E1:00:00:00:00:01", "C4:00:00:00:00:02", "C4:5A:00:00:00:0A"]
+    assert w["leftOut"] == ["C4:00:00:00:00:01", "E1:00:00:00:00:01", "C4:00:00:00:00:02"] and w["missed"] == 2
 
 
 def test_a_receiver_that_heard_held_adverts_is_called_what_it_was(seen):

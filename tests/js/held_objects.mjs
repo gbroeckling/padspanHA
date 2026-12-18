@@ -9,9 +9,10 @@
 // Follow and Monitor's and Diagnostics' counts always. Drives the helper and
 // those screens through: no request below 15 minutes or without held_old, one
 // request per opening (none on the 5 s update), the answer listed once per key
-// with its age grown and its merges laid over the listed devices, a stranger
-// kept when it leaves the update, a failed answer, and the slider let go past
-// 15 minutes and back. Prints one JSON line for tests/test_big_crowd_panel.py.
+// with its age grown, a stranger kept when it leaves the update only on the
+// update's held_log, one the log says left taken out, a missed part of the log,
+// a failed answer, and the slider let go past 15 minutes and back. Prints one
+// JSON line for tests/test_big_crowd_panel.py.
 import { pathToFileURL } from "node:url";
 const ROOT = process.argv[2];
 const { install } = await import(pathToFileURL(ROOT + "/tests/js/dom_shim.mjs").href);
@@ -49,15 +50,15 @@ const MINE = { key: "ble:C4:00:00:00:00:02", address: "C4:00:00:00:00:02", kind:
 const OLD_A = { key: "ble:C4:5A:00:00:00:0A", address: "C4:5A:00:00:00:0A", kind: "ble", name: "C4:5A:00:00:00:0A", age_s: 7000, away: true, room: "", held_ts: 1.5e9 };
 const OLD_B = { key: "ble:C4:5A:00:00:00:0B", address: "C4:5A:00:00:00:0B", kind: "ble", name: "C4:5A:00:00:00:0B", age_s: 4000, away: true, room: "", held_ts: 1.6e9 };
 const LIVE_AGAIN = { ...LIVE, age_s: 850, held_ts: 1.7e9 };   // in the answer too ("about to be held"): the update's row wins
-const objModel = (held) => ({ list: [LIVE, MINE], summary: { total: 2 + held, identified: 1, unidentified: 1 + held, ble: 2 + held, entities: 0,
-  ...(held ? { held_old: held, held_shown: held, held_since_ts: 1e9 } : {}) } });
+// The update's held_log (snapshot_builder._held_log): entries up to seq, the first one numbered from.
+const LOG = (seq, events = [], epoch = "e1") => ({ epoch, seq, from: seq + 1 - events.length, events });
+const objModel = (held, log = LOG(5)) => ({ list: [LIVE, MINE], summary: { total: 2 + held, identified: 1, unidentified: 1 + held, ble: 2 + held, entities: 0,
+  ...(held ? { held_old: held, held_shown: held, held_since_ts: 1e9, held_log: log } : {}) } });
 
 let now = 1_000_000;
 Date.now = () => now;
 
-const ANSWER = { list: [LIVE_AGAIN, OLD_B, OLD_A], absorbed: [],          // newest held_ts first, as the server sorts
-  merged: { [LIVE.key]: { was: { all_addresses: undefined, _dedup_reason: undefined },
-                          now: { all_addresses: [LIVE.address, "C4:5A:00:00:00:0C"], _dedup_reason: "same_manuf_data" } } } };
+const ANSWER = { list: [LIVE_AGAIN, OLD_B, OLD_A], log: { epoch: "e1", seq: 5 }, built_s_ago: 0 };   // newest held_ts first, as the server sorts
 function makeCtx(model, extra = {}, answer = ANSWER) {
   const log = { calls: [], renders: 0, modals: [] };
   const state = {
@@ -115,12 +116,15 @@ const out = {};
   now += 30000;
   const merged = HELD.withHeld(hi.ctx, m, () => { loaded++; });
   out.merged = {
-    loaded, calls: heldCalls(hi.log), keys: merged.list.map(o => o.key),
-    ages: merged.list.map(o => o.age_s), liveFolded: merged.list[0].all_addresses, liveReason: merged.list[0]._dedup_reason,
-    liveUntouched: m.list[0] === LIVE && !LIVE.all_addresses && m.list.length === 2, summarySame: merged.summary === m.summary,
+    loaded, calls: heldCalls(hi.log), keys: merged.list.map(o => o.key), ages: merged.list.map(o => o.age_s),
+    liveUntouched: m.list[0] === LIVE && m.list.length === 2, summarySame: merged.summary === m.summary,
   };
+  // The answer's rows are its build's: aged from it (built_s_ago).
+  const late = makeCtx(m, { objAgeMax: 3600 }, { ...ANSWER, list: [OLD_A], built_s_ago: 10 });
+  HELD.withHeld(late.ctx, m); await flush();
+  out.builtAgo = HELD.withHeld(late.ctx, m).list.map(o => o.age_s);
   // The 5 s update, again and again, ten minutes on: nothing more asked.
-  for (let i = 0; i < 120; i++) { now += 5000; HELD.withHeld(hi.ctx, m, () => { loaded++; }); }
+  for (let i = 0; i < 120; i++) { now += 5000; HELD.withHeld(hi.ctx, objModel(2, LOG(5)), () => { loaded++; }); }
   await flush();
   const sameOpening = heldCalls(hi.log);
   // The next opening of the screen asks again.
@@ -129,19 +133,36 @@ const out = {};
   await flush();
   out.openings = { sameOpening, nextOpening: heldCalls(hi.log), loaded };
 
-  // A stranger about to be held (held_ts) is kept once it leaves; one with no
-  // held_ts (the server lets it go: a throwaway address) isn't.
+  // A stranger about to be held (held_ts) is kept once it leaves when the log
+  // says it is held now; another about to be held that the log doesn't name
+  // (the server let it go: absorbed, claimed, masked) isn't. One the log says
+  // left the held ones goes.
   const leaving = { key: "ble:C4:5A:00:00:00:0D", address: "C4:5A:00:00:00:0D", kind: "ble", name: "x", age_s: 880, held_ts: 2e9 };
-  const throwaway = { key: "ble:12:5A:00:00:00:0E", address: "12:5A:00:00:00:0E", kind: "ble", name: "y", age_s: 880 };
-  HELD.withHeld(hi.ctx, { list: [LIVE, MINE, leaving, throwaway], summary: { ...m.summary, held_shown: 3 } });
+  const other = { key: "ble:C4:5A:00:00:00:0E", address: "C4:5A:00:00:00:0E", kind: "ble", name: "y", age_s: 880, held_ts: 2e9 };
+  const sm = { ...m.summary, held_shown: 3 };
+  HELD.withHeld(hi.ctx, { list: [LIVE, MINE, leaving, other], summary: { ...sm, held_log: LOG(5) } });
   now += 60000;
-  const kept = HELD.withHeld(hi.ctx, { list: m.list, summary: { ...m.summary, held_shown: 3 } });
+  const kept = HELD.withHeld(hi.ctx, { list: m.list, summary: { ...sm, held_log: LOG(6, [[leaving.key, 1]]) } });
   const k = kept.list.find(o => o.key === leaving.key);
-  // The server lets it go (older than held_since_ts): it goes from the screen too.
-  const gone = HELD.withHeld(hi.ctx, { list: m.list, summary: { ...m.summary, held_shown: 3, held_since_ts: 2e9 + 1 } });
+  const left = HELD.withHeld(hi.ctx, { list: m.list, summary: { ...sm, held_log: LOG(7, [[leaving.key, 1], [OLD_B.key, 0]]) } });
+  // The server lets it go by age (older than held_since_ts): it goes from the screen too.
+  const gone = HELD.withHeld(hi.ctx, { list: m.list, summary: { ...sm, held_since_ts: 2e9 + 1, held_log: LOG(7, [[leaving.key, 1], [OLD_B.key, 0]]) } });
   out.leaving = { kept: !!k, age: k && Math.round(k.age_s), once: kept.list.filter(o => o.key === leaving.key).length,
-    throwaway: kept.list.some(o => o.key === throwaway.key), goneAfter: !gone.list.some(o => o.key === leaving.key),
-    answerGone: !gone.list.some(o => o.key === OLD_A.key) };
+    other: kept.list.some(o => o.key === other.key), leftGone: !left.list.some(o => o.key === OLD_B.key),
+    leftKept: left.list.some(o => o.key === leaving.key), goneAfter: !gone.list.some(o => o.key === leaving.key),
+    answerGone: !gone.list.some(o => o.key === OLD_A.key), watched: hi.ctx.state._heldObjects.watch.size };
+
+  // A missed part of the log (entries numbered past what the screen has seen,
+  // or another run): none shown, asked again 30 s later.
+  for (const [name, log] of [["gap", LOG(20, [["ble:x", 0]])], ["epoch", LOG(5, [], "e2")]]) {
+    const g = makeCtx(m, { objAgeMax: 3600 });
+    HELD.withHeld(g.ctx, m); await flush();
+    const had = HELD.withHeld(g.ctx, m).list.length;
+    const none = HELD.withHeld(g.ctx, objModel(2, log)).list.length;
+    now += 31000;
+    HELD.withHeld(g.ctx, objModel(2, log)); await flush();
+    out[name] = { had, none, calls: heldCalls(g.log), after: HELD.withHeld(g.ctx, objModel(2, log)).list.length };
+  }
 
   const bad = makeCtx(m, { objAgeMax: 3600 }, new Error("not loaded"));
   let badLoaded = 0;
@@ -154,6 +175,10 @@ const out = {};
   HELD.withHeld(bad.ctx, m, () => {});
   await flush();
   out.failed = { same: r1 === m && r2 === m, loaded: badLoaded, callsSoon, callsLater: heldCalls(bad.log), count: HELD.totalCount(m, 2) };
+  // No log (nothing held at the server then): not an answer, asked again later.
+  const empty0 = makeCtx(m, { objAgeMax: 3600 }, { list: [], log: null });
+  HELD.withHeld(empty0.ctx, m); await flush();
+  out.noLog = { list: empty0.ctx.state._heldObjects.list, failed: empty0.ctx.state._heldObjects.failedAt > 0 };
 
   // A failure after an answer: the earlier opening's list isn't shown.
   const flip = makeCtx(m, { objAgeMax: 3600, _viewVisit: 1 });
@@ -174,36 +199,28 @@ const out = {};
   await flush();
   out.inFlight = { a1, a2, calls: heldCalls(two.log) };
 
-  // The answer's merge laid over a listed device the update changed since: its newer values win,
-  // what the merge added stays. A listed device a held row took is not shown with them.
-  const ov = HELD.overlay({ key: "k", all_addresses: ["B1", "B2"], name: "New name", manufacturer_data: { "6": "x", "7": "y" } },
-    { was: { all_addresses: ["B1"], name: "Old", manufacturer_data: { "6": "x" }, _dedup_reason: undefined },
-      now: { all_addresses: ["A9", "B1"], name: "Unknown BLE (2 rotations)", manufacturer_data: { "6": "x", "117": "z" }, _dedup_reason: "same_manuf_data" } });
-  const ab = makeCtx(m, { objAgeMax: 3600 }, { list: [OLD_A], merged: {}, absorbed: [LIVE.key] });
-  HELD.withHeld(ab.ctx, m); await flush();
-  const abList = HELD.withHeld(ab.ctx, m).list.map(o => o.key);
-  out.overlay = { addrs: ov.all_addresses, name: ov.name, md: ov.manufacturer_data, reason: ov._dedup_reason,
-    absorbedHidden: !abList.includes(LIVE.key) && abList.includes(OLD_A.key) };
-
-  // A day of updates every 5 s on a street: a stranger leaving for the held ones each update (and
-  // a throwaway one the server lets go), the server holding 300 and letting the oldest go
-  // (held_since_ts): never more than that on the screen or kept.
-  const day = makeCtx(m, { objAgeMax: 3600 }, { list: [], merged: {}, absorbed: [] });
-  HELD.withHeld(day.ctx, m); await flush();
-  let maxShown = 0, maxKept = 0, lastShown = 0;
-  const t0 = now;
+  // A day of updates every 5 s on a street: a stranger leaving for the held ones each update (the
+  // log names it), another leaving that it doesn't name, the server holding 300 and letting the
+  // oldest go (held_since_ts): never more than that on the screen, kept or watched.
+  const day = makeCtx(m, { objAgeMax: 3600 }, { list: [], log: { epoch: "e1", seq: 0 } });
+  HELD.withHeld(day.ctx, objModel(2, LOG(0))); await flush();
+  let maxShown = 0, maxKept = 0, maxWatch = 0, lastShown = 0;
+  const t0 = now, recent = [];
   for (let i = 0; i < 17280; i++) {
     now += 5000;
     const ts = 2e9 + i * 5;                                // its row's time (server seconds)
     const band = { key: "ble:C4:77:" + i, address: "x" + i, kind: "ble", age_s: 850, held_ts: ts };
-    const nrpa = { key: "ble:12:77:" + i, address: "y" + i, kind: "ble", age_s: 850 };
-    const sm = { ...m.summary, held_shown: 300, held_since_ts: ts - 300 * 5 };
-    const shown = HELD.withHeld(day.ctx, { list: [LIVE, MINE, band, nrpa], summary: sm });
+    const gone = { key: "ble:12:77:" + i, address: "y" + i, kind: "ble", age_s: 850, held_ts: ts };
+    if (i) recent.push(["ble:C4:77:" + (i - 1), 1]);
+    if (recent.length > 6) recent.shift();                  // the server's last 30 s
+    const sm = { ...m.summary, held_shown: 300, held_since_ts: ts - 300 * 5, held_log: LOG(i, recent.slice()) };
+    const shown = HELD.withHeld(day.ctx, { list: [LIVE, MINE, band, gone], summary: sm });
     lastShown = shown.list.length;
     maxShown = Math.max(maxShown, lastShown);
-    maxKept = Math.max(maxKept, day.ctx.state._heldObjects.leaving.size);
+    maxKept = Math.max(maxKept, day.ctx.state._heldObjects.kept.size);
+    maxWatch = Math.max(maxWatch, day.ctx.state._heldObjects.watch.size);
   }
-  out.day = { maxShown, lastShown, maxKept, hours: Math.round((now - t0) / 3600000), calls: heldCalls(day.log) };
+  out.day = { maxShown, lastShown, maxKept, maxWatch, hours: Math.round((now - t0) / 3600000), calls: heldCalls(day.log) };
 }
 
 // ── The Objects view ─────────────────────────────────────────────────────────
@@ -321,27 +338,31 @@ const out = {};
   };
   const views = src.match(/const HELD_AD_VIEWS = (new Set\([^)]*\));/)[1];
   const leavingS = Number(src.match(/const HELD_AD_LEAVING_S = (\d+);/)[1]);
-  const Panel = new Function("HELD_AD_VIEWS", "HELD_AD_LEAVING_S", `return class { ${lift("\n  _mergeHeldAds(){")} };`)(eval(views), leavingS);
+  const Panel = new Function("HELD_AD_VIEWS", "HELD_AD_LEAVING_S", "HELD_OBJECTS",
+    `return class { ${lift("\n  _mergeHeldAds(){")} };`)(eval(views), leavingS, HELD);
   const scannerStatus = new Function("t", `${lift("function scannerStatus(radio, ads){")}; return scannerStatus;`)((s) => s);
   const SD = await V("status_dot.js");
   const ad = (address, source, age_s) => ({ address, source, age_s, rssi: -70 });
   const HELD_ADS = [ad("C4:00:00:00:00:01", "s1", 5), ad("C4:5A:00:00:00:0A", "s2", 4000), ad("C4:5A:00:00:00:0B", "s1", 7000)];
-  let calls = [], renders = 0, answer = { advertisements: HELD_ADS };
+  const ALOG = (seq, events = [], epoch = "a1") => ({ epoch, seq, from: seq + 1 - events.length, events });
+  let calls = [], renders = 0, answer = { advertisements: HELD_ADS, log: { epoch: "a1", seq: 3 } };
   const p = new Panel();
-  p._callWS = async (m) => { calls.push(m.type); if (answer instanceof Error) throw answer; return answer; };
+  const wire = (x) => JSON.parse(JSON.stringify(x));      // a fresh answer, as off the wire
+  p._callWS = async (m) => { calls.push(m.type); if (answer instanceof Error) throw answer; return wire(answer); };
   p._scheduleRender = () => { renders++; };
   const snapOf = (extra = {}, ads = null) => ({ ble: { radios: [{ source: "s1" }, { source: "s2", held_ads: true }],
-    advertisements: ads || [ad("C4:00:00:00:00:01", "s1", 5), ad("C4:00:00:00:00:02", "s1", 2000)], held_ads: 2, held_oldest_s: 7000, ...extra } });
+    advertisements: ads || [ad("C4:00:00:00:00:01", "s1", 5), ad("C4:00:00:00:00:02", "s1", 2000)], held_ads: 2, held_oldest_s: 7000,
+    held_log: ALOG(3), ...extra } });
   p.state = { dataMode: "live", view: "bluetooth", _viewVisit: 1, live: { snapshot: snapOf() } };
   p._visitView = "bluetooth";
   p._mergeHeldAds();
   const before = p.state.live.snapshot.ble.advertisements.length;
   await flush();
-  const merged = p.state.live.snapshot.ble.advertisements;
+  const merged = p.state.live.snapshot.ble.advertisements.map(a => ({ ...a }));
   // Updates every 5 s for ten minutes: none asks again; each gets the held ones back.
   let polls = 0;
   for (let i = 0; i < 120; i++) { now += 5000; p.state.live.snapshot = snapOf({ held_oldest_s: 7000 + (i + 1) * 5 }); p._mergeHeldAds(); polls += p.state.live.snapshot.ble.advertisements.length === 4 ? 1 : 0; }
-  const last = p.state.live.snapshot.ble.advertisements;
+  const last = p.state.live.snapshot.ble.advertisements.map(a => ({ ...a }));
   // The server lets the oldest go (held_oldest_s below it, one held): it goes from the screen.
   p.state.live.snapshot = snapOf({ held_oldest_s: 4700, held_ads: 1 }); p._mergeHeldAds();
   const cut = p.state.live.snapshot.ble.advertisements.map(a => a.address + "|" + a.source);
@@ -359,35 +380,72 @@ const out = {};
   p.state.live.snapshot = snapOf(); p._mergeHeldAds(); await flush();
   p.state.live.snapshot = snapOf(); p._mergeHeldAds();
   const afterFail = p.state.live.snapshot.ble.advertisements.length;
+  // On the log's word: an advert leaving the update is kept when the log says
+  // it is held now, not otherwise; one the log says left goes; a missed part
+  // of the log shows none.
+  answer = { advertisements: HELD_ADS, log: { epoch: "a1", seq: 3 } };
+  const w = new Panel();
+  w._callWS = async () => wire(answer);
+  w._scheduleRender = () => {};
+  const two = [ad("C4:00:00:00:00:01", "s1", 5), ad("C4:00:00:00:00:02", "s1", 2000)];
+  w.state = { dataMode: "live", view: "bluetooth", _viewVisit: 1, live: { snapshot: snapOf() } };
+  w._visitView = "bluetooth";
+  w._mergeHeldAds(); await flush();
+  w.state.live.snapshot = snapOf({ held_ads: 2 }, [...two, ad("E1:00:00:00:00:01", "s1", 890), ad("E1:00:00:00:00:02", "s1", 890)]);
+  w._mergeHeldAds();
+  now += 20000;
+  w.state.live.snapshot = snapOf({ held_ads: 4, held_log: ALOG(4, [["E1:00:00:00:00:01|s1", 1]]) }, two);
+  w._mergeHeldAds();
+  const onWord = w.state.live.snapshot.ble.advertisements.map(a => a.address);
+  w.state.live.snapshot = snapOf({ held_ads: 3, held_log: ALOG(5, [["E1:00:00:00:00:01|s1", 1], ["C4:5A:00:00:00:0A|s2", 0]]) }, two);
+  w._mergeHeldAds();
+  const leftOut = w.state.live.snapshot.ble.advertisements.map(a => a.address);
+  w.state.live.snapshot = snapOf({ held_ads: 3, held_log: ALOG(12, [["x|s1", 0]]) }, two);
+  w._mergeHeldAds();
+  const missed = w.state.live.snapshot.ble.advertisements.length;
+  out.adWord = { onWord, leftOut, missed };
+  // No log (nothing held at the server then): not an answer.
+  answer = { advertisements: [], log: null };
+  const z = new Panel();
+  z._callWS = async () => wire(answer);
+  z._scheduleRender = () => {};
+  z.state = { dataMode: "live", view: "bluetooth", _viewVisit: 1, live: { snapshot: snapOf() } };
+  z._visitView = "bluetooth";
+  z._mergeHeldAds(); await flush();
+  out.adNoLog = { list: z._heldAds.list, failed: z._heldAds.failedAt > 0 };
   // Below the count (no held_ads): untouched.
   const small = { ble: { radios: [], advertisements: [ad("C4:00:00:00:00:01", "s1", 5)] } };
   p.state.live.snapshot = small; p._mergeHeldAds();
   const smallSame = p.state.live.snapshot === small && !small.ble._heldMerged;
   // A day of updates every 5 s on a street: an advert leaving for the held ones each update, the
   // server holding 200 of them: never more than that on the screen or kept, the list in order.
-  answer = { advertisements: [] };
+  answer = { advertisements: [], log: { epoch: "a1", seq: 0 } };
   const d = new Panel();
-  d._callWS = async () => answer;
+  d._callWS = async () => wire(answer);
   d._scheduleRender = () => {};
-  d.state = { dataMode: "live", view: "bluetooth", _viewVisit: 1, live: { snapshot: snapOf({ held_ads: 1 }) } };
+  d.state = { dataMode: "live", view: "bluetooth", _viewVisit: 1, live: { snapshot: snapOf({ held_ads: 1, held_log: ALOG(0) }) } };
   d._visitView = "bluetooth";
   d._mergeHeldAds(); await flush();
-  let maxShown = 0, maxKept = 0, ordered = true;
+  let maxShown = 0, maxKept = 0, maxArray = 0, ordered = true;
+  const recentAds = [];
   for (let i = 0; i < 17280; i++) {
     now += 5000;
     const ads = [ad("C4:00:00:00:00:01", "s1", 5), ad("D6:" + i, "s1", 890)];
-    d.state.live.snapshot = snapOf({ held_ads: 200, held_oldest_s: 200 * 5 + 900 }, ads);
+    if (i) recentAds.push(["D6:" + (i - 1) + "|s1", 1]);
+    if (recentAds.length > 6) recentAds.shift();
+    d.state.live.snapshot = snapOf({ held_ads: 200, held_oldest_s: 200 * 5 + 900, held_log: ALOG(i, recentAds.slice()) }, ads);
     d._mergeHeldAds();
     const list = d.state.live.snapshot.ble.advertisements;
     maxShown = Math.max(maxShown, list.length);
-    maxKept = Math.max(maxKept, d._heldAds.crossed.length + d._heldAds.list.length + d._heldAds.watch.size);
+    maxKept = Math.max(maxKept, d._heldAds.crossed.length - d._heldAds.head + d._heldAds.list.length + d._heldAds.watch.size);
+    maxArray = Math.max(maxArray, d._heldAds.crossed.length);
     if (i % 997 === 0) for (let j = 1; j < list.length; j++) if (list[j].age_s < list[j - 1].age_s) ordered = false;
   }
   out.adverts = {
     before, renders, order: merged.map(a => a.address + "|" + a.source),
     ages: merged.map(a => Math.round(a.age_s)), polls, lastAges: last.slice(2).map(a => Math.round(a.age_s)),
     cut, otherSame, callsThree, afterFail, calls: calls.length, smallSame,
-    day: { maxShown, maxKept, ordered },
+    day: { maxShown, maxKept, ordered, arrayBounded: maxArray < 2 * 1024 + 400 },
     status: { s2: scannerStatus({ source: "s2", held_ads: true }, []).label, s3: scannerStatus({ source: "s3" }, []).label },
     heard: [...SD.heardSources({ ble: { radios: [{ source: "s2", held_ads: true }, { source: "s3" }], advertisements: [ad("x", "s1", 1)] } })].sort(),
   };
