@@ -1,15 +1,19 @@
 # PadSpan HA — BLE Room-Presence Tracking for Home Assistant
 # Copyright (C) 2026 Garry Broeckling
 # Licensed under the GNU General Public License v3.0
-"""A big Bluetooth crowd (#91), the panel's side: views/held_objects.js and
-the screens that list old strangers (tests/js/held_objects.mjs drives them
-under node). The strangers the live update leaves out are asked for once each
-time such a screen opens, never on the 5 s update: Objects and the Overview's
-All objects with their age slider past 15 minutes, Devices and Follow's
-picker always; Monitor's and Diagnostics' counts include them. They are listed
-after the update's own, each key once, the answer's merges laid over the
-listed devices they changed. Without objects.summary.held_old (every house
-below the count) every screen uses the update as it always did."""
+"""A big Bluetooth crowd (#91), the panel's side: views/held_objects.js,
+panel.js _mergeHeldAds and the screens that list old strangers and adverts
+(tests/js/held_objects.mjs drives them under node). What the live update
+leaves out is asked for once each time such a screen opens, never on the 5 s
+update: Objects and the Overview's All objects with their age slider past 15
+minutes, Devices and Follow's picker always, the adverts on the screens that
+read old ones; Monitor's and Diagnostics' counts are the list's before. They
+are listed after the update's own, each key once, the answer's merges laid
+over the listed devices they changed (a newer value in the update wins).
+Between openings a screen follows what the server holds: what leaves the
+update for the held ones is kept, what the server lets go goes, never more
+than it holds. Without held_old / held_ads (every house below the count)
+every screen uses the update as it always did."""
 
 from __future__ import annotations
 
@@ -29,7 +33,7 @@ def seen() -> dict:
     if not node:
         pytest.skip("node not installed")
     r = subprocess.run([node, str(_ROOT / "tests" / "js" / "held_objects.mjs"), str(_ROOT).replace("\\", "/")],
-                       capture_output=True, text=True, encoding="utf-8", timeout=120)
+                       capture_output=True, text=True, encoding="utf-8", timeout=300)
     assert r.returncode == 0, r.stderr[-2000:]
     return json.loads(r.stdout.strip().splitlines()[-1])
 
@@ -43,9 +47,9 @@ def test_asked_once_then_listed_each_key_once_with_its_age_grown_and_merges_laid
     assert seen["asking"] == {"firstSame": True, "againSame": True}
     m = seen["merged"]
     assert m["calls"] == 1 and m["loaded"] == 1
-    # The update's own first; the one in both is the update's.
-    assert m["keys"] == ["ble:C4:00:00:00:00:01", "ble:C4:00:00:00:00:02", "ble:C4:5A:00:00:00:0A", "ble:C4:5A:00:00:00:0B"]
-    assert m["ages"] == [60, 7200, 7030, 4030]          # 30 s since the answer; the listed device's own reading
+    # The update's own first; the held ones newest first; the one in both is the update's.
+    assert m["keys"] == ["ble:C4:00:00:00:00:01", "ble:C4:00:00:00:00:02", "ble:C4:5A:00:00:00:0B", "ble:C4:5A:00:00:00:0A"]
+    assert m["ages"] == [60, 7200, 4030, 7030]          # 30 s since the answer; the listed device's own reading
     assert m["liveFolded"] == ["C4:00:00:00:00:01", "C4:5A:00:00:00:0C"] and m["liveReason"] == "same_manuf_data"
     assert m["liveUntouched"] and m["summarySame"]
 
@@ -53,14 +57,33 @@ def test_asked_once_then_listed_each_key_once_with_its_age_grown_and_merges_laid
 def test_once_per_opening_never_on_the_update(seen):
     # Ten minutes of 5 s updates: still one; the next opening asks again.
     assert seen["openings"] == {"sameOpening": 1, "nextOpening": 2, "loaded": 2}
+    # Two openings while one answer is on its way: one request, both drawn again with it.
+    assert seen["inFlight"] == {"a1": 1, "a2": 1, "calls": 1}
 
 
-def test_a_stranger_leaving_the_update_is_kept_until_the_next_opening(seen):
-    assert seen["leaving"] == {"kept": True, "age": 940, "once": 1}
+def test_a_stranger_leaving_the_update_is_kept_and_goes_when_the_server_lets_it_go(seen):
+    assert seen["leaving"] == {"kept": True, "age": 940, "once": 1, "throwaway": False, "goneAfter": True,
+                               "answerGone": True}
 
 
-def test_a_failed_answer_is_not_asked_again_until_the_next_opening(seen):
-    assert seen["failed"] == {"same": True, "loaded": 1, "calls": 1, "count": 4}
+def test_a_failed_answer_shows_none_and_is_asked_for_again_later(seen):
+    assert seen["failed"] == {"same": True, "loaded": 1, "callsSoon": 1, "callsLater": 2, "count": 4}
+    assert seen["failedLater"] == {"withAnswer": 4, "after": 2}     # not the earlier opening's list
+
+
+def test_a_newer_value_in_the_update_wins_over_the_answers_merge(seen):
+    o = seen["overlay"]
+    assert o["addrs"] == ["A9", "B1", "B2"] and o["name"] == "New name" and o["reason"] == "same_manuf_data"
+    assert o["md"] == {"6": "x", "7": "y", "117": "z"}
+    assert o["absorbedHidden"]                     # a listed device a held row took isn't shown with them
+
+
+def test_a_day_on_a_street_stays_bounded(seen):
+    # Two own devices, a stranger about to be held, a throwaway one, and the 300 the server
+    # holds: never more, nothing asked again.
+    assert seen["day"] == {"maxShown": 304, "lastShown": 304, "maxKept": 301, "hours": 24, "calls": 1}
+    # Adverts: two in the update and the 200 the server holds, in order.
+    assert seen["adverts"]["day"] == {"maxShown": 202, "maxKept": 203, "ordered": True}
 
 
 def test_the_objects_list(seen):
@@ -92,16 +115,18 @@ def test_devices_follow_and_the_counts(seen):
 
 
 def test_the_held_adverts_go_back_into_the_update_on_screens_that_read_them(seen):
-    """panel.js _mergeHeldAds: on Bluetooth (one of HELD_AD_VIEWS) the held
-    adverts are asked for once a visit and put back into every update in the
-    list's order (age, then address), each once, their ages going on; another
-    screen's update, and one with no held_ads (below the count), as it is."""
+    """On Bluetooth (one of HELD_AD_VIEWS) the held adverts are asked for once a
+    visit and put back into every update in the list's order (age, then
+    address), each once, their ages going on; the oldest go when the server
+    lets them go; a failed answer shows none; another screen's update, and one
+    with no held_ads (below the count), as it is."""
     a = seen["adverts"]
-    assert a["before"] == 2 and a["renders"] == 2 and a["calls"] == 2       # two visits, two answers
+    assert a["before"] == 2 and a["callsThree"] == 2 and a["calls"] == 3
     assert a["order"] == ["C4:00:00:00:00:01|s1", "C4:00:00:00:00:02|s1", "C4:5A:00:00:00:0A|s2", "C4:5A:00:00:00:0B|s1"]
     assert a["ages"] == [5, 2000, 4000, 7000]
     assert a["polls"] == 120 and a["lastAges"] == [4600, 7600]               # ten minutes of updates
-    assert a["otherSame"] and a["smallSame"]
+    assert a["cut"] == ["C4:00:00:00:00:01|s1", "C4:00:00:00:00:02|s1", "C4:5A:00:00:00:0A|s2"]
+    assert a["afterFail"] == 2 and a["otherSame"] and a["smallSame"]
 
 
 def test_a_receiver_that_heard_held_adverts_is_called_what_it_was(seen):

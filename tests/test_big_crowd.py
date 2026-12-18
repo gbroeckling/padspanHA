@@ -50,6 +50,18 @@ NOW = "C4:EE:00:00:00:06"                # a stranger 2 minutes old
 FOLD_LEAD = "D6:EE:00:00:00:07"          # heard a minute ago; FOLD's payload
 FOLD_MD = {"117": "0x42 0x04 0x01 0x80 0x20 0x60"}
 FOLD_HELD_MD = {"6": "0x01 0x09 0x20 0x02 0x22"}
+# One listed device (heard a minute ago) and held ones each merge kind folds
+# together (D2 an Eddystone ID, the held one louder; D3 a name; D5 Apple's
+# kind of advert, D6 a service, D7 nothing at all, all three with no
+# receiver's reading, so the same "scanner set").
+EDDY = {"0000feaa-0000-1000-8000-00805f9b34fb": "0x00 0xe7" + " 0x11" * 10 + " 0x22" * 6}
+MERGE_KINDS = {
+    "D2": ("E2:EE:00:00:00:%02X", dict(service_data=EDDY)),
+    "D3": ("DA:EE:00:00:01:%02X", dict(name="Galaxy Buds2")),
+    "D5": ("DA:EE:00:00:02:%02X", dict(manufacturer_data={"76": "0x10 0x05 0x01 0x1c 0x2a 0x3b"}, sources=[])),
+    "D6": ("DA:EE:00:00:03:%02X", dict(service_uuids=["0000fe9f-0000-1000-8000-00805f9b34fb"], sources=[])),
+    "D7": ("DA:EE:00:00:04:%02X", dict(sources=[])),
+}
 
 
 def _row(addr: str, age_s: float, **extra) -> dict:
@@ -80,6 +92,14 @@ def _folding() -> dict:
     for i in range(20):
         a = "D6:5A:00:00:02:%02X" % i
         out["ble:" + a] = _row(a, 5000.0 + 97 * i, manufacturer_data=dict(FOLD_HELD_MD))
+    for shape, extra in MERGE_KINDS.values():
+        for i, age in enumerate((60.0, 4000.0, 6000.0)):
+            a = shape % i
+            row = _row(a, age, **{k: (dict(v) if isinstance(v, dict) else list(v) if isinstance(v, list) else v)
+                                  for k, v in extra.items()})
+            if shape.startswith("E2"):
+                row["rssi"] = -95 if i == 0 else -45      # the held ones louder: one of them leads
+            out["ble:" + a] = row
     return out
 
 
@@ -112,7 +132,13 @@ def _builds(monkeypatch, n: int, over: int | None = None, under: int | None = No
             hass.data[DOMAIN][SB._HOLD_ON] = True
         snap = await orig(hass)
         answer = await SB.held_objects(hass, snap)
-        out.append({"snap": snap, "held": answer["list"], "merged": answer["merged"], "hass": hass,
+        dom = hass.data[DOMAIN]
+        hist = dom[DATA_OBJECT_HISTORY]
+        held_keys = list(dom[SB._HELD][0]) if dom.get(SB._HELD) else []
+        out.append({"snap": snap, "held": answer["list"], "merged": answer["merged"], "absorbed": answer["absorbed"],
+                    "held_keys": held_keys,
+                    "held_since": min((hist[k]["_last_seen_ts"] for k in held_keys if k in hist), default=None),
+                    "hass": hass,
                     "held_ads": list(await SB.held_adverts(hass, snap)),
                     "strangers": SB._history_strangers(hass.data[DOMAIN][DATA_OBJECT_HISTORY])})
         return snap
@@ -181,46 +207,161 @@ def test_past_the_count_the_update_carries_what_is_around_now_and_everyones_own(
     assert "ble:" + SOON not in _keys(big[2]["snap"]["objects"]["list"]) and "ble:" + SOON in _keys(big[2]["held"])
 
 
-def test_the_counts_are_the_historys_with_the_held_strangers(big):
-    for b in big:
-        snap = b["snap"]
-        sm, listed = snap["objects"]["summary"], snap["objects"]["list"]
-        assert sm["held_old"] == snap["raw_counts"]["objects_held"] > 2000
-        assert sm["total"] == len(listed) + sm["held_old"]
-        unid = [o for o in listed if o.get("kind") in ("ble", "private_ble", "ibeacon") and not o.get("identified")]
-        assert sm["unidentified"] == len(unid) + sm["held_old"]
-        # The answer has them folded: fewer rows than held_old, none listed twice.
-        assert len(b["held"]) == sm["held_old"] - 30 - 19     # FOLD into FOLD_LEAD; FOLD_HELD into one of them
-        assert not _keys(b["held"]) & _keys(listed)
+def test_the_counts_are_the_lists_before(big, before):
+    """The counts the update gives are the ones the list before gave, the
+    held strangers folded by the guessing merges as it folded them, though
+    the merges aren't run each build (_held_fold, kept while the rows that
+    could merge are the same)."""
+    for b, w in zip(big, before):
+        sm, was = b["snap"]["objects"]["summary"], w["snap"]["objects"]["summary"]
+        for k in ("total", "identified", "unidentified", "entities", "ble", "private_ble", "ibeacon"):
+            assert sm.get(k) == was.get(k), (k, sm.get(k), was.get(k))
+        assert sm["held_old"] == len(b["held_keys"]) == b["snap"]["raw_counts"]["objects_held"] > 2000
+        assert sm["held_shown"] == len(b["held"])
+        assert sm["held_since_ts"] == b["held_since"]
+        assert not _keys(b["held"]) & _keys(b["snap"]["objects"]["list"])
+    # The folds: the 30 into the device heard a minute ago, the 20 into one of them.
+    # (and one of each MERGE_KINDS' held pairs, both of D3, D5, D6, D7's)
+    assert big[0]["snap"]["objects"]["summary"]["held_shown"] == big[0]["snap"]["objects"]["summary"]["held_old"] - 30 - 19 - 9
+
+
+def _shown(b: dict) -> dict:
+    """What the panel shows with the answer in: the update's devices, the
+    answer's merges laid over them (their "now"), the ones the answer's rows
+    took left out, and the answer's rows."""
+    gone = set(b["absorbed"])
+    shown = {o["key"]: {**o, **(b["merged"].get(o["key"]) or {}).get("now", {})}
+             for o in b["snap"]["objects"]["list"] if o["key"] not in gone}
+    for o in b["held"]:
+        shown[o["key"]] = dict(o)
+    return shown
 
 
 def test_shown_with_the_answer_the_list_is_what_it_was_before(big, before):
-    """The update and the answer together, the answer's merges laid over the
-    listed devices they changed (as the panel does): the same rows as the
-    list before the change, each the same, but for the away marking the
-    panel's update gives every row (ws_live_snapshot) and the reading
-    (sources, age, signal) of a listed device the merges added to."""
+    """The same rows as the list before, each the same, but for the away
+    marking the panel's update gives every row (ws_live_snapshot), held_ts
+    (when the row was last written, for the panel to let it go) and the
+    reading (sources, age, signal) of a listed device the merges added to."""
     for b_new, b_old in zip(big, before):
         old_rows = {o["key"]: o for o in b_old["snap"]["objects"]["list"]}
-        shown = {o["key"]: {**o, **b_new["merged"].get(o["key"], {})} for o in b_new["snap"]["objects"]["list"]}
-        for o in b_new["held"]:
-            got = dict(o)
-            assert got.pop("away") is True and got.pop("room") == ""
-            assert not {"_first_seen", "_last_seen_ts", "_cache_age_s"} & set(got)
-            shown[o["key"]] = got
+        shown = _shown(b_new)
         assert set(shown) == set(old_rows)
         for k, got in shown.items():
-            want = dict(old_rows[k])
+            got, want = dict(got), dict(old_rows[k])
+            got.pop("held_ts", None)
+            if k in _keys(b_new["held"]):
+                assert got.pop("away") is True and got.pop("room") == ""
+                assert not {"_first_seen", "_last_seen_ts", "_cache_age_s"} & set(got)
             if k in b_new["merged"]:
                 for f in SB._LIVE_FIELDS:
                     got.pop(f, None), want.pop(f, None)
             want.pop("room", None), got.pop("room", None)
             assert got == want, k
     # The folds themselves: the 30 into the device heard a minute ago, the 20 into the freshest of them.
-    lead = big[0]["merged"]["ble:" + FOLD_LEAD]
+    lead = big[0]["merged"]["ble:" + FOLD_LEAD]["now"]
     assert len(lead["all_addresses"]) == 31 and lead["_dedup_reason"] == "same_manuf_data"
+    assert "all_addresses" in big[0]["merged"]["ble:" + FOLD_LEAD]["was"]       # what the update has
     held_leads = [o for o in big[0]["held"] if o.get("manufacturer_data") == FOLD_HELD_MD]
     assert len(held_leads) == 1 and len(held_leads[0]["all_addresses"]) == 20
+    # Newest first, each with its row's time.
+    for b in big:
+        ts = [o["held_ts"] for o in b["held"]]
+        assert ts == sorted(ts, reverse=True)
+
+
+def test_each_merge_kind_between_a_listed_device_and_held_rows_folds_as_before(big, before):
+    """D2 (an Eddystone ID: the louder held row leads and takes the listed one,
+    which the answer names so the panel doesn't show it twice), D3, D5, D6 and
+    D7 (the listed device leads; the answer's merge is laid over it). The
+    whole list is compared with the one before in the test above; here, that
+    each kind did fold."""
+    b, w = big[0], before[0]
+    old = {o["key"]: o for o in w["snap"]["objects"]["list"]}
+    for kind, (shape, _extra) in MERGE_KINDS.items():
+        keys = ["ble:" + shape % i for i in range(3)]
+        shown_before = [k for k in keys if k in old]
+        assert len(shown_before) == 1, (kind, shown_before)
+        if kind == "D2":
+            assert keys[0] in b["absorbed"] and shown_before[0] in _keys(b["held"])
+        else:
+            assert shown_before == [keys[0]] and len(b["merged"][keys[0]]["now"]["all_addresses"]) == 3, kind
+    assert big[0]["merged"]["ble:" + MERGE_KINDS["D7"][0] % 0]["now"]["name"] == "Unknown BLE (3 rotations)"
+
+
+def test_the_fold_is_worked_out_again_only_when_the_rows_that_could_merge_change(big):
+    dom = big[-1]["hass"].data[DOMAIN]
+    info, held = dom[SB._HELD_INFO], dom[SB._HELD]
+    runs = []
+
+    def dedup(objs, absorbed):
+        runs.append(len(objs))
+        return objs
+    dom.pop(SB._HELD_FOLD, None)
+    guard = lambda o: False             # noqa: E731
+    first = SB._held_fold(dom, info, held[1], dom[DATA_OBJECT_HISTORY], SB.time.time(), dedup, guard)
+    again = SB._held_fold(dom, info, held[1], dom[DATA_OBJECT_HISTORY], SB.time.time(), dedup, guard)
+    assert again is first and len(runs) == 1
+    fewer = {"listed": info["listed"], "cand": info["cand"][1:]}
+    SB._held_fold(dom, fewer, held[1], dom[DATA_OBJECT_HISTORY], SB.time.time(), dedup, guard)
+    assert len(runs) == 2
+    # Only rows that could merge are given to the merges: a third of the crowd's
+    # addresses have 0x02 set, none of the 0xC4 ones.
+    assert not any(k.startswith("ble:C4:5A") for k in info["cand"])
+
+
+def test_the_answer_is_worked_out_once_a_build_and_not_again_for_a_quick_second_ask(monkeypatch, big):
+    b = big[-1]
+    hass, dom = b["hass"], b["hass"].data[DOMAIN]
+    loop = asyncio.new_event_loop()
+    first = loop.run_until_complete(SB.held_objects(hass, b["snap"]))
+    assert loop.run_until_complete(SB.held_objects(hass, b["snap"])) is first
+    calls = []
+    real = SB._held_answer
+
+    async def counted(*a, **k):
+        calls.append(1)
+        return await real(*a, **k)
+    monkeypatch.setattr(SB, "_held_answer", counted)
+    hass.data[DOMAIN][SB._DATA_SNAPSHOT_CACHE] = (SB.time.monotonic(), b["snap"])
+    dom[SB._HELD] = (dom[SB._HELD][0], dom[SB._HELD][1])     # a new build: the answer isn't its
+    sent = []
+    conn, other = NS(send_result=lambda i, p: sent.append(p)), NS(send_result=lambda i, p: sent.append(p))
+    loop.run_until_complete(SB.ws_objects_held(hass, conn, {"id": 1}))
+    assert len(calls) == 1
+    dom[SB._HELD] = (dom[SB._HELD][0], dom[SB._HELD][1])     # and another, two seconds later
+    loop.run_until_complete(SB.ws_objects_held(hass, conn, {"id": 2}))
+    assert len(calls) == 1 and sent[1] is sent[0]    # the same connection: the answer it had
+    loop.run_until_complete(SB.ws_objects_held(hass, other, {"id": 3}))
+    assert len(calls) == 2                           # another one: worked out for this build
+
+
+def test_the_report_counts_the_list_as_it_was(monkeypatch, big, before):
+    """objects_total, objects_by_kind and object_detail count the update's list
+    with the held answer in it (folded, the absorbed listed device out), as
+    they counted the list before."""
+    from tests import test_telemetry as TT
+    b, w = big[0], before[0]
+    h = TT._hass()
+    h.data[DOMAIN]["snapshot_cache"] = (0.0, b["snap"])
+    held = tuple(b["held_keys"]), ()
+    h.data[DOMAIN][SB._HELD] = held
+    h.data[DOMAIN][SB._HELD_ANSWER] = (held, {"list": b["held"], "merged": b["merged"], "absorbed": b["absorbed"]})
+    env = T.build_payload(h)["env"]
+    h.data[DOMAIN]["snapshot_cache"] = (0.0, w["snap"])
+    for k in (SB._HELD, SB._HELD_ANSWER):
+        h.data[DOMAIN].pop(k)
+    was = T.build_payload(h)["env"]
+    assert env["objects_total"] == was["objects_total"] == len(w["snap"]["objects"]["list"])
+    assert env["objects_by_kind"] == was["objects_by_kind"]
+    assert env["object_detail"]["total"] == was["object_detail"]["total"]
+
+
+def test_clearing_the_history_or_a_factory_reset_lets_go_of_what_was_kept_about_its_rows():
+    import inspect
+    from custom_components.padspan_ha import ws_factory_reset, ws_objects
+    for k in (SB._NRPA_MEMO, SB._MERGE_MEMO, SB._HELD_FOLD, SB._HELD_ANSWER):
+        assert f'"{k}"' in inspect.getsource(ws_objects.ws_objects_clear_history), k
+        assert f'"{k}"' in inspect.getsource(ws_factory_reset), k
 
 
 def test_the_update_carries_the_adverts_of_now_and_of_what_it_lists(big):
@@ -231,6 +372,8 @@ def test_the_update_carries_the_adverts_of_now_and_of_what_it_lists(big):
             listed.update(str(a).upper() for a in (o.get("address"), o.get("current_address"), *(o.get("all_addresses") or ())) if a)
         assert all(a["age_s"] <= 900 or a["address"].upper() in listed for a in ble["advertisements"])
         assert ble["held_ads"] == len(b["held_ads"])
+        if b["held_ads"]:
+            assert ble["held_oldest_s"] == max(a["age_s"] for a in b["held_ads"])
         # Each receiver that heard a held advert says so; the others don't.
         assert {r["source"] for r in ble["radios"] if r.get("held_ads")} == {a["source"] for a in b["held_ads"]}
         assert all(a["age_s"] > 900 and a["address"].upper() not in listed for a in b["held_ads"])
@@ -247,7 +390,7 @@ def test_with_the_held_adverts_the_list_is_what_it_was_before(big, before):
         old = {(a["address"], a["source"]): a for a in b_old["snap"]["ble"]["advertisements"]}
         new = {(a["address"], a["source"]): a for a in b_new["snap"]["ble"]["advertisements"] + b_new["held_ads"]}
         assert set(new) == set(old)
-        held = set(b_new["hass"].data[DOMAIN][SB._HELD][0])
+        held = set(b_new["held_keys"])
         listed = _keys(b_new["snap"]["objects"]["list"])
         for k, a in new.items():
             w = old[k]

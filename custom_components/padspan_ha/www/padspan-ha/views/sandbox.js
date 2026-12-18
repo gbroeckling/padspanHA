@@ -112,7 +112,9 @@ export function render(ctx){
   inspectorCard.appendChild(el("div",{style:"display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;font-size:12px"},[
     el("div",{}, [el("span",{class:"muted"},"Mode: "), el("span",{style:"font-weight:600"}, ctx.state._dataModeKnown ? ctx.state.dataMode.toUpperCase() : "…")]),
     el("div",{}, [el("span",{class:"muted"},"Session: "), el("span",{style:"font-weight:600"}, `${uptimeMin}m`)]),
-    el("div",{}, [el("span",{class:"muted"},"Objects: "), el("span",{style:"font-weight:600"}, String(objects.length))]),
+    el("div",{}, [el("span",{class:"muted"},"Objects: "), el("span",{style:"font-weight:600"},
+      // A big crowd's update leaves old strangers out (#91): its summary counts them as before.
+      String(snap && snap.objects && snap.objects.summary && snap.objects.summary.held_old > 0 ? snap.objects.summary.total : objects.length))]),
     el("div",{}, [el("span",{class:"muted"},"Radios: "), el("span",{style:"font-weight:600"}, String(radios.length))]),
     el("div",{}, [el("span",{class:"muted"},"Rooms: "), el("span",{style:"font-weight:600"}, String(rooms.length))]),
     el("div",{}, [el("span",{class:"muted"},"Ads: "), el("span",{style:"font-weight:600"}, String(ads.length))]),

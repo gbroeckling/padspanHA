@@ -5522,40 +5522,80 @@ class PadSpanHaApp extends HTMLElement {
    * A big crowd (#91, ble.held_ads): on a screen in HELD_AD_VIEWS, the adverts
    * the update left out are put back into the live snapshot, as the list had
    * them (by age, then address). Asked for once each visit to such a screen,
-   * never by the 5 s update; an advert leaving the update meanwhile is kept
-   * until the next visit asks again. Any other snapshot is left as it is.
+   * never by the 5 s update; a failed answer shows none and is asked for again
+   * 30 s later or at the next visit. Meanwhile the screen follows what the
+   * server holds: an advert leaving the update (over 13 minutes old in it) is
+   * kept; one the server has let go goes (older than ble.held_oldest_s, or
+   * past ble.held_ads of them, the oldest first). Any other snapshot is left
+   * as it is.
    */
   _mergeHeldAds(){
     const snap = this.state.live && this.state.live.snapshot;
     const ble = snap && snap.ble;
     if(!ble || !(ble.held_ads > 0) || !Array.isArray(ble.advertisements) || ble._heldMerged) return;
     if(this.state.dataMode !== "live" || !HELD_AD_VIEWS.has(this.state.view) || this._visitView !== this.state.view) return;
-    const h = this._heldAds || (this._heldAds = { list: null, at: 0, visit: null, asking: false, leaving: new Map() });
+    const h = this._heldAds || (this._heldAds = { list: null, at: 0, served: [], pending: null, failedAt: 0, watch: new Map(), crossed: [] });
     const now = Date.now();
     const key = (a) => String(a && a.address) + "|" + String(a && a.source);
-    for(const a of ble.advertisements){
-      if(a && typeof a.age_s === "number" && a.age_s >= HELD_AD_LEAVING_S) h.leaving.set(key(a), { a, at: now });
-    }
     const visit = this.state.view + ":" + this.state._viewVisit;
-    if(h.visit !== visit && !h.asking){
-      h.asking = true;
-      h.visit = visit;
-      this._callWS({ type: "padspan_ha/adverts_held" })
-        .then(res => { h.list = Array.isArray(res && res.advertisements) ? res.advertisements : []; h.at = Date.now(); h.leaving = new Map(); })
-        .catch(() => {})
+    if(h.pending){ if(!h.served.includes(visit)) h.served.push(visit); }      // the answer on its way serves this visit too
+    else if(!h.served.includes(visit) || (h.list === null && h.failedAt && now - h.failedAt > 30000)){
+      if(!h.served.includes(visit)) h.served.push(visit);
+      if(h.served.length > 32) h.served.splice(0, h.served.length - 32);
+      h.pending = this._callWS({ type: "padspan_ha/adverts_held" })
+        .then(res => {
+          const at = Date.now();
+          // Each advert with when it was heard (`born`); the answer comes oldest last.
+          h.list = (Array.isArray(res && res.advertisements) ? res.advertisements : [])
+            .map(a => ({ a, born: at - (typeof a.age_s === "number" ? a.age_s : 1e9) * 1000 }));
+          h.at = at; h.failedAt = 0; h.watch = new Map(); h.crossed = [];
+        })
+        .catch(() => { h.list = null; h.failedAt = Date.now(); })
         .finally(() => {
-          h.asking = false;
-          if(this.state.view + ":" + this.state._viewVisit === visit){ this._mergeHeldAds(); this._scheduleRender(); }
+          h.pending = null;
+          if(HELD_AD_VIEWS.has(this.state.view)){ this._mergeHeldAds(); this._scheduleRender(); }
         });
     }
+    // The update's adverts about to be held: watched, and kept once they leave it.
+    const inUpdate = new Set();
+    for(const a of ble.advertisements){
+      const k = key(a);
+      inUpdate.add(k);
+      if(a && typeof a.age_s === "number" && a.age_s >= HELD_AD_LEAVING_S) h.watch.set(k, { a, born: now - a.age_s * 1000 });
+      else h.watch.delete(k);
+    }
+    for(const [k, v] of h.watch){
+      if(inUpdate.has(k)) continue;
+      h.watch.delete(k);
+      // Into `crossed`, newest first (where it goes found by halving; no sort).
+      let lo = 0, hi = h.crossed.length;
+      while(lo < hi){ const mid = (lo + hi) >> 1; if(h.crossed[mid].born >= v.born) lo = mid + 1; else hi = mid; }
+      h.crossed.splice(lo, 0, v);
+    }
     if(!h.list) return;
-    const seen = new Set(ble.advertisements.map(key));
-    const grown = (a, at) => typeof a.age_s === "number" ? Object.assign({}, a, { age_s: a.age_s + (now - at) / 1000 }) : a;
-    const out = ble.advertisements.slice();
-    for(const a of h.list){ const k = key(a); if(!seen.has(k)){ seen.add(k); out.push(grown(a, h.at)); } }
-    for(const [k, v] of h.leaving){ if(!seen.has(k)){ seen.add(k); out.push(grown(v.a, v.at)); } }
+    // What the server has let go: older than the oldest it holds, then past held_ads of them.
+    const oldest = Number(ble.held_oldest_s);
+    const tooOld = (v) => Number.isFinite(oldest) && (now - v.born) / 1000 > oldest + 1;
+    while(h.list.length && tooOld(h.list[h.list.length - 1])) h.list.pop();
+    while(h.crossed.length && tooOld(h.crossed[h.crossed.length - 1])) h.crossed.pop();
+    const room = Number(ble.held_ads);
+    while(h.crossed.length + h.list.length > room + inUpdate.size){
+      if(h.list.length) h.list.pop(); else h.crossed.pop();
+    }
+    // The update's (by age, then address) and the held ones (newest first:
+    // crossed, then the answer's), merged in one pass, each advert once.
+    const held = h.crossed.length ? h.crossed.concat(h.list) : h.list;
     const age = (a) => typeof a.age_s === "number" ? a.age_s : 1e9;
-    out.sort((a, b) => (age(a) - age(b)) || (String(a.address || "") < String(b.address || "") ? -1 : String(a.address || "") > String(b.address || "") ? 1 : 0));
+    const before = (x, y) => age(x) < age(y) || (age(x) === age(y) && String(x.address || "") < String(y.address || ""));
+    const out = [];
+    let i = 0, j = 0, n = 0;
+    const upd = ble.advertisements;
+    while(i < upd.length || j < held.length){
+      if(j < held.length && (n >= room || inUpdate.has(key(held[j].a)))){ j++; continue; }
+      const b = j < held.length ? Object.assign({}, held[j].a, { age_s: (now - held[j].born) / 1000 }) : null;
+      if(i < upd.length && (!b || !before(b, upd[i]))) out.push(upd[i++]);
+      else { out.push(b); j++; n++; }
+    }
     snap.ble = Object.assign({}, ble, { advertisements: out, _heldMerged: true });
   }
 
@@ -5564,7 +5604,8 @@ class PadSpanHaApp extends HTMLElement {
     // A big crowd's older strangers: asked for once each time this window
     // opens, and the window drawn again with them while it is still open.
     const _opening = opening || "scanner:" + (this._heldScannerOpens = (this._heldScannerOpens || 0) + 1);
-    const _objs = HELD_OBJECTS ? HELD_OBJECTS.withHeld(this._ctx(), snap?.objects, () => {
+    // Not with the slim update (Optimize for scale): it lists only what it carries.
+    const _objs = HELD_OBJECTS && !snap?.slim ? HELD_OBJECTS.withHeld(this._ctx(), snap?.objects, () => {
       if (body.isConnected) this._showScannerDetail(scanner, _opening);
     }, { always: true, opening: _opening }) : snap?.objects;
     const devices = (_objs?.list||[]).filter(

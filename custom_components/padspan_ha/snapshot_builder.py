@@ -154,6 +154,21 @@ _HELD_DEDUP = "_obj_hist_held_dedup"
 # first answer enriches them under.
 _HELD_ADS = "_obj_hist_held_ads"
 _HELD_ADS_LOCK = "_obj_hist_held_ads_lock"
+# hass.data[DOMAIN]: the last build's listed devices that could merge, as
+# they were before the final passes ({key: copy}), and which held rows could
+# (held_objects merges only those); the held answer, kept for the build it
+# belongs to (held_objects); the guessing merges' count over the held rows
+# (_held_fold), kept while the rows that could merge are the same; each
+# history row's "could merge" (row, answer) by key; when each connection last
+# asked (_asked_lately).
+_HELD_INFO = "_obj_hist_held_info"
+_HELD_ANSWER = "_obj_hist_held_answer"
+_HELD_FOLD = "_obj_hist_held_fold"
+_MERGE_MEMO = "_obj_hist_merge_memo"
+_HELD_ASKED = "_obj_hist_held_asked"
+# A connection asking again within this long gets the answer it had (or the
+# build's): a screen can't make PadSpan work the whole history out again.
+_HELD_ASK_EVERY_S = 10.0
 
 
 def _non_resolvable_private(obj: dict[str, Any]) -> bool:
@@ -222,8 +237,10 @@ def evict_nrpa_strangers(cache: dict[str, dict[str, Any]], stranger: Any,
             failed += 1
     for k in gone:
         del cache[k]
-    if memo is not None and len(memo) > len(cache) + 1000:
-        for k in [k for k in memo if k not in cache]:     # rows that left the history
+    if memo is not None and len(memo) > len(cache):
+        # Every row has its entry now, so more entries than rows are rows
+        # that left the history (expired, capped, cleared): let go of them.
+        for k in [k for k in memo if k not in cache]:
             del memo[k]
     return len(gone), left, failed
 
@@ -513,6 +530,48 @@ def _reenrich_history(cache: dict[str, Any]) -> None:
 
 # ── Steps the build and the held answer (held_objects) both take ─────────────
 
+_EDDY_KEYS = ("0000feaa-0000-1000-8000-00805f9b34fb", "feaa", "0xFEAA")
+
+
+def _may_merge_own(o: dict[str, Any]) -> bool:
+    """Whether the guessing merges (D3-D7: a random address), or D2 (an
+    Eddystone frame), could take this Bluetooth object or let it take
+    another, by its own fields. With _may_merge a superset of what _run_dedup
+    groups: an object it says no to is in no group."""
+    kind = o.get("kind")
+    if kind not in ("ble", "private_ble"):
+        return False
+    sd = o.get("service_data")
+    if isinstance(sd, dict) and any(sd.get(k) for k in _EDDY_KEYS):
+        return True
+    if kind != "ble":
+        return False
+    try:
+        return bool(int(str(o.get("address") or "").upper().split(":")[0], 16) & 0x02)
+    except ValueError:
+        return False
+
+
+def _may_merge(o: dict[str, Any], entity_macs: set[str], memo: dict | None = None) -> bool:
+    """_may_merge_own, or (D1) a Bluetooth object on an entity's address, or
+    an entity with an address. `memo` (key -> (row, answer)): a history
+    row's own answer, worked out once for it."""
+    kind = o.get("kind")
+    if kind == "entity":
+        return bool(o.get("address"))
+    if kind == "ble" and str(o.get("address") or "").upper() in entity_macs:
+        return True
+    if memo is None:
+        return _may_merge_own(o)
+    key = o.get("key")
+    had = memo.get(key)
+    if had is not None and had[0] is o:
+        return had[1]
+    ans = _may_merge_own(o)
+    memo[key] = (o, ans)
+    return ans
+
+
 def _hold_next(was_on: bool, strangers: int) -> bool:
     """The big-crowd switch: on past HOLD_STRANGERS_OVER strangers, off below
     HOLD_STRANGERS_UNDER, as it was in between."""
@@ -735,6 +794,9 @@ def _hold_adverts(hass: HomeAssistant, snapshot: dict) -> None:
             gone.append(ad)
     ble["advertisements"] = keep
     ble["held_ads"] = len(gone)
+    if gone:
+        # The oldest held advert: one older has left the receivers' cache.
+        ble["held_oldest_s"] = max(a["age_s"] for a in gone)
     sources = {str(a["source"]) for a in gone if a.get("source")}
     for r in ble.get("radios") or ():
         if isinstance(r, dict) and str(r.get("source")) in sources:
@@ -3397,11 +3459,16 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
         # Every key the list had before, in its order (current, then the
         # history's), so held_objects merges as the list did.
         _held_order: list[str] = []
+        # Listed strangers within 2 minutes of being held: the row's time, for
+        # the panel to keep them once they leave (views/held_objects.js).
+        _held_band: dict[str, float] = {}
+        _held_since: list[float] = []   # the oldest held row's time (one item)
         _ll_held = _dom.get(_LABEL_LINKS)
 
-        def _hold_back(row: dict[str, Any], key: str, age: Any) -> bool:
-            """Whether this row of a stranger is left out of the update (noted in _held)."""
-            if not isinstance(age, (int, float)) or age <= _AROUND_NOW_S:
+        def _hold_back(row: dict[str, Any], key: str, age: Any, seen_ts: Any) -> bool:
+            """Whether this row of a stranger is left out of the update (noted in
+            _held); one listed but about to be is noted in _held_band."""
+            if not isinstance(age, (int, float)) or age <= _AROUND_NOW_S - 120.0:
                 return False
             kind = row.get("kind")
             if kind not in _HOLD_KINDS or row.get("identified") or row.get("user_label"):
@@ -3409,8 +3476,14 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             if (str(row.get("address") or "").upper() in _linked_addrs
                     or (_ll_held is not None and _ll_held.needs_row(key[4:])) or _merge_guard.quick(row)):
                 return False
+            ts = seen_ts if isinstance(seen_ts, (int, float)) else _now_ts
+            if age <= _AROUND_NOW_S:
+                _held_band[key] = ts
+                return False
             _held.append(key)
             _held_kinds[kind] = _held_kinds.get(kind, 0) + 1
+            if not _held_since or ts < _held_since[0]:
+                _held_since[:] = [ts]
             return True
 
         if _hold:
@@ -3418,12 +3491,14 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                 _held_order = [str(o.get("key") or "") for o in objects]
                 objects = [o for o in objects
                            if not ((o.get("key") or "") in _cache
-                                   and _hold_back(o, o["key"], o.get("age_s")))]
+                                   and _hold_back(o, o["key"], o.get("age_s"),
+                                                  _cache[o["key"]].get("_last_seen_ts")))]
             except Exception:
                 _quiet_error("snapshot:held_heard")
                 _hold = False           # this build lists them all, as below the count
                 _held.clear()
                 _held_kinds.clear()
+                _held_band.clear()
 
         # Merge cached objects not seen this cycle back into the list
         # Skip keys absorbed by deduplication — they are ghosts of merged objects
@@ -3546,7 +3621,8 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
             if _hold:
                 _held_order.append(key)
                 try:
-                    if _hold_back(cached_obj, key, (cached_obj.get("_cache_age_s") or 0) + stale_s):
+                    if _hold_back(cached_obj, key, (cached_obj.get("_cache_age_s") or 0) + stale_s,
+                                  cached_obj.get("_last_seen_ts")):
                         continue
                 except Exception:       # listed, as below the count
                     _quiet_error("snapshot:held_row")
@@ -3723,21 +3799,45 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
                 "dedup_absorbed": len(_dedup_absorbed),
             },
         }
-        # A big crowd: the counts are the history's as before, held strangers
-        # with them (all unidentified Bluetooth devices or beacons); held_old
-        # says how many the list leaves out, for the panel to ask for.
+        # A big crowd: the counts are what the list before counted, the held
+        # strangers with them as the guessing merges fold them (_held_fold);
+        # held_old says how many rows the list leaves out (for the panel to
+        # ask for them), held_shown how many the answer has once folded, and
+        # held_since_ts the time of the oldest: older ones have left.
         if _hold:
-            _sm = snapshot["objects"]["summary"]
-            for _sk, _sn in (("total", len(_held)), ("unidentified", len(_held)),
-                             ("ble", _held_kinds.get("ble", 0)), ("ibeacon", _held_kinds.get("ibeacon", 0)),
-                             ("held_old", len(_held))):
-                _sm[_sk] = _sm.get(_sk, 0) + _sn
-            (snapshot.get("raw_counts") or {})["objects_held"] = len(_held)
-            _dom[_HELD] = (_held, _held_order)
-            _dom[_HELD_DEDUP] = _run_dedup
-        else:
-            _dom.pop(_HELD, None)
-            _dom.pop(_HELD_DEDUP, None)
+            try:
+                _info = _held_info(_dom, objects, _held, _held_order)
+                try:
+                    _fold = _held_fold(_dom, _info, _held_order, _cache, _now_ts, _run_dedup, _merge_guard)
+                except Exception:       # the rows unfolded, as counted before the merges
+                    _quiet_error("snapshot:held_fold")
+                    _fold = {"gone": {"total": 0, "unidentified": 0, "ble": 0, "ibeacon": 0}, "held_absorbed": 0}
+                _sm = snapshot["objects"]["summary"]
+                _gone = _fold["gone"]
+                for _sk, _sn in (("total", len(_held) - _gone["total"]),
+                                 ("unidentified", len(_held) - _gone["unidentified"]),
+                                 ("ble", _held_kinds.get("ble", 0) - _gone["ble"]),
+                                 ("ibeacon", _held_kinds.get("ibeacon", 0) - _gone["ibeacon"])):
+                    _sm[_sk] = _sm.get(_sk, 0) + _sn
+                _sm["held_old"] = len(_held)
+                _sm["held_shown"] = len(_held) - _fold["held_absorbed"]
+                if _held_since:
+                    _sm["held_since_ts"] = _held_since[0]
+                if _held_band:
+                    for _o in objects:
+                        _ts = _held_band.get(_o.get("key"))
+                        if _ts is not None:
+                            _o["held_ts"] = _ts
+                (snapshot.get("raw_counts") or {})["objects_held"] = len(_held)
+                _dom[_HELD] = (_held, _held_order)
+                _dom[_HELD_INFO] = _info
+                _dom[_HELD_DEDUP] = _run_dedup
+            except Exception:
+                _quiet_error("snapshot:held_summary")
+                _hold = False
+        if not _hold:
+            for _k in (_HELD, _HELD_INFO, _HELD_DEDUP, _HELD_FOLD, _HELD_ANSWER):
+                _dom.pop(_k, None)
     except Exception as _obj_err:
         _LOGGER.warning("Objects list build failed: %s", _obj_err, exc_info=True)
         snapshot["objects"] = {"list": [], "summary": {"total": 0, "identified": 0, "unidentified": 0, "entities": 0, "ble": 0, "common_prefixes": {}}}
@@ -4084,70 +4184,108 @@ def _unshared(obj: dict[str, Any]) -> dict[str, Any]:
 # What a merge into a listed object changes that held_objects doesn't send:
 # the reading itself, which the live update has newer.
 _LIVE_FIELDS = ("sources", "age_s", "rssi")
+_HELD_ANSWER_LOCK = "_obj_hist_held_answer_lock"
 
 
 async def held_objects(hass: HomeAssistant, snap: dict | None = None) -> dict[str, Any]:
     """The strangers the last build left out of the live update (a big crowd,
-    HOLD_STRANGERS_OVER), each as that list showed it before. The guessing
-    merges (the build's own _run_dedup) run again over the update's objects and
-    these, in the list's order: the ones the list folded into another device
-    are folded again. Then their age now, first_seen, padspan_id, maker, name
-    and type, away. `snap`: the live update they go with (the cached one when
-    not given). {"list": the rows, "merged": {key: fields}}: what the merges
-    changed on a listed object (its addresses gathered, say), but its reading
-    (_LIVE_FIELDS). What they don't get: a room from a receiver (none has
+    HOLD_STRANGERS_OVER), each as the list before showed it, worked out once
+    for the build (later asks get the same answer). The guessing merges (the
+    build's own _run_dedup) run again over the rows that could merge and the
+    listed devices that could, as both were before the final passes and in the
+    list's old order: what the list folded is folded again. Then their age
+    now, first_seen, padspan_id, maker, name and type, away, and held_ts (the
+    row's time: one older than the update's held_since_ts has left).
+
+    {"list": the rows, newest held_ts first; "merged": {key: {"was": fields,
+    "now": fields}}, what the merges changed on a listed device (but its
+    reading, _LIVE_FIELDS), "was" as the update has it, so a newer value
+    there wins; "absorbed": listed devices a held row took (not shown while
+    the held rows are)}. `snap`: the live update they go with (the cached one
+    when not given). What they don't get: a room from a receiver (none has
     heard them for 15 minutes) and a Lost & Found record."""
+    empty: dict[str, Any] = {"list": [], "merged": {}, "absorbed": []}
     dom = hass.data.get(DOMAIN, {})
-    held = dom.get(_HELD)
+    held, info = dom.get(_HELD), dom.get(_HELD_INFO)
     cache = dom.get(DATA_OBJECT_HISTORY)
-    if not held or not isinstance(cache, dict):
-        return {"list": [], "merged": {}}
+    if not held or not info or not isinstance(cache, dict):
+        return empty
+    lock = dom.get(_HELD_ANSWER_LOCK)
+    if lock is None:
+        lock = dom[_HELD_ANSWER_LOCK] = asyncio.Lock()
+    async with lock:
+        memo = dom.get(_HELD_ANSWER)
+        if memo is not None and memo[0] is held:
+            return memo[1]
+        answer = await _held_answer(hass, dom, held, info, cache, snap)
+        if dom.get(_HELD) is held:
+            dom[_HELD_ANSWER] = (held, answer)
+        return answer
+
+
+async def _held_answer(hass: HomeAssistant, dom: dict, held: tuple, info: dict, cache: dict,
+                       snap: dict | None) -> dict[str, Any]:
+    """held_objects' work, for one build."""
+    import copy  # noqa: PLC0415
     held_keys, order = held
     if snap is None:
         cached = dom.get(_DATA_SNAPSHOT_CACHE)
         snap = cached[1] if cached else {}
-    listed = {o["key"]: o for o in ((snap.get("objects") or {}).get("list") or [])
-              if isinstance(o, dict) and o.get("key")}
-    live = dict(listed)
-    wanted = set(held_keys)
+    listed_now = {o["key"]: o for o in ((snap.get("objects") or {}).get("list") or [])
+                  if isinstance(o, dict) and o.get("key")}
+    cand = set(info["cand"])
     now = time.time()
-    # The list as it was before (the update's objects are shared: copies).
-    import copy  # noqa: PLC0415
-    objs: list[dict[str, Any]] = []
-    for n, key in enumerate(order):
+    rows: dict[str, dict[str, Any]] = {}
+    for n, key in enumerate(held_keys):
         if n and not n % 2000:
             await asyncio.sleep(0)      # thousands of rows: Home Assistant runs between them
-        if key in wanted:
-            row = cache.get(key)
-            if isinstance(row, dict):
-                objs.append(_unshared(_replayed(row, now - (row.get("_last_seen_ts") or now))))
-        elif key in live:
-            objs.append(copy.deepcopy(live.pop(key)))
-    objs.extend(copy.deepcopy(o) for o in live.values())
-    await asyncio.sleep(0)
+        row = cache.get(key)
+        if isinstance(row, dict):
+            seen = row.get("_last_seen_ts") or now
+            o = _unshared(_replayed(row, now - seen))
+            o["held_ts"] = seen
+            rows[key] = o
+    # The merges, over the rows and listed devices that could merge only.
+    pre = {k: copy.deepcopy(o) for k, o in info["listed"].items()}
+    objs = [rows[k] if k in cand else pre[k] for k in order if (k in cand and k in rows) or k in pre]
+    kept = {o.get("key") for o in objs}
     dedup = dom.get(_HELD_DEDUP)
-    if dedup is not None:
+    if dedup is not None and objs:
+        await asyncio.sleep(0)
         try:
-            objs = dedup(objs, set())
+            kept = {o.get("key") for o in dedup(objs, set())}
         except Exception as err:  # noqa: BLE001 — listed unmerged
             _quiet_error("snapshot:held_merge")
             _LOGGER.debug("Held objects not merged: %s", err)
-    rows = [o for o in objs if o.get("key") in wanted]
-    merged: dict[str, dict[str, Any]] = {}
-    for o in objs:
-        was = listed.get(o.get("key"))
-        if was is not None and o.get("key") not in wanted:
-            changed = {k: v for k, v in o.items() if k not in _LIVE_FIELDS and was.get(k) != v}
-            if changed:
-                merged[o["key"]] = changed
+    absorbed = [k for k in pre if k not in kept]
     dev_reg = dom.get(DATA_DEVICE_REGISTRY)
     classify = _apple_on(hass)
     radio_says = _radio_says_for(hass)
     away_s = away_timeout_s(hass)
-    out: list[dict[str, Any]] = []
-    for at in range(0, len(rows), 1000):
+    # A listed device the merges changed: finished by the same passes as the
+    # update's (its name, maker and type follow what was merged in), and what
+    # then differs from the update's copy, but its reading.
+    merged: dict[str, dict[str, Any]] = {}
+    for k, o in pre.items():
+        live = listed_now.get(k)
+        if k not in kept or live is None or all(info["listed"][k].get(f) == v for f, v in o.items()):
+            continue
+        try:
+            if dev_reg:
+                _registry_ids(dev_reg, [o])
+            _apple_classes([o], classify)
+            _address_makers([o], radio_says)
+            _apply_detail(o, classify)
+        except Exception as err:  # noqa: BLE001 — what the merge changed, unfinished
+            _quiet_error("snapshot:held_merged_finish")
+            _LOGGER.debug("Merged device not finished: %s", err)
+        changed = {f: v for f, v in o.items() if f not in _LIVE_FIELDS and live.get(f) != v}
+        if changed:
+            merged[k] = {"was": {f: live.get(f) for f in changed}, "now": changed}
+    out = [rows[k] for k in held_keys if k in rows and (k not in cand or k in kept)]
+    for at in range(0, len(out), 1000):
         await asyncio.sleep(0)
-        part = rows[at:at + 1000]
+        part = out[at:at + 1000]
         try:
             _for_screen(part)
             if dev_reg:
@@ -4165,8 +4303,104 @@ async def held_objects(hass: HomeAssistant, snap: dict | None = None) -> dict[st
         except Exception as err:  # noqa: BLE001 — these rows as the history has them
             _quiet_error("snapshot:held_answer")
             _LOGGER.debug("Held objects not finished: %s", err)
-        out.extend(part)
-    return {"list": out, "merged": merged}
+    out.sort(key=lambda o: -(o.get("held_ts") or 0))
+    return {"list": out, "merged": merged, "absorbed": absorbed}
+
+
+def _held_info(dom: dict, objects: list, held: list[str], order: list[str]) -> dict[str, Any]:
+    """What the merges over the held rows need from this build, taken before
+    the final passes change the listed devices (an address type from a
+    radio, PadSpan's own device link): the listed devices that could merge,
+    each a copy as it is now, and the held rows that could (_may_merge)."""
+    cache = dom.get(DATA_OBJECT_HISTORY) or {}
+    ent = {str(o["address"]).upper() for o in objects if o.get("kind") == "entity" and o.get("address")}
+    listed = {}
+    for o in objects:
+        k = o.get("key")
+        if k and _may_merge(o, ent):
+            listed[k] = _unshared(dict(o))
+    old = dom.get(_MERGE_MEMO) or {}
+    memo: dict[str, tuple[dict, bool]] = {}
+    cand = []
+    for k in held:
+        row = cache.get(k)
+        if not isinstance(row, dict):
+            continue
+        had = old.get(k)
+        if had is not None and had[0] is row:
+            memo[k] = had
+        if _may_merge(row, ent, memo):
+            cand.append(k)
+    dom[_MERGE_MEMO] = memo         # the held rows' only: the others have let go
+    return {"listed": listed, "cand": cand}
+
+
+def _listed_sig(o: dict[str, Any], guard: Any) -> tuple:
+    """What of a listed device decides whether a merge takes it with held rows."""
+    md = o.get("manufacturer_data") or {}
+    sd = o.get("service_data") or {}
+    return (o.get("key"), o.get("kind"), o.get("address"), o.get("name"), o.get("address_type"),
+            tuple(sorted((str(k), str(v)) for k, v in md.items())) if isinstance(md, dict) else str(md),
+            tuple(sorted((str(k), str(v)) for k, v in sd.items())) if isinstance(sd, dict) else str(sd),
+            tuple(str(u) for u in (o.get("service_uuids") or ())), bool(o.get("sources")),
+            o.get("eddystone_uid"), o.get("rssi") if any((sd or {}).get(k) for k in _EDDY_KEYS) else None,
+            bool(o.get("identified") or o.get("user_label") or o.get("device") or o.get("linked_entities")),
+            bool(guard(o)))
+
+
+def _held_fold(dom: dict, info: dict, order: list[str], cache: dict, now_ts: float, dedup: Any,
+               guard: Any) -> dict[str, Any]:
+    """What the guessing merges fold away of the held rows (and, rarely, of
+    the listed devices with them), as the list before ran them: the counts
+    the summary takes off. Worked out again only when the rows that could
+    merge, or what of the listed ones decides it, have changed."""
+    sig = (tuple(info["cand"]), tuple(_listed_sig(o, guard) for o in info["listed"].values()))
+    had = dom.get(_HELD_FOLD)
+    if had is not None and had["sig"] == sig:
+        return had
+    import copy  # noqa: PLC0415
+    cand = set(info["cand"])
+    objs = []
+    for k in order:
+        if k in cand:
+            row = cache.get(k)
+            if isinstance(row, dict):
+                objs.append(_unshared(_replayed(row, now_ts - (row.get("_last_seen_ts") or now_ts))))
+        elif k in info["listed"]:
+            objs.append(copy.deepcopy(info["listed"][k]))
+    kept = {o.get("key") for o in dedup(list(objs), set())}
+    gone = [o for o in objs if o.get("key") not in kept]
+
+    def unid(o: dict) -> bool:
+        return o.get("kind") in ("ble", "private_ble", "ibeacon") and not o.get("identified")
+    out = {"sig": sig, "held_absorbed": sum(1 for o in gone if o.get("key") in cand),
+           "gone": {"total": len(gone), "unidentified": sum(1 for o in gone if unid(o)),
+                    "ble": sum(1 for o in gone if o.get("kind") in ("ble", "private_ble")),
+                    "ibeacon": sum(1 for o in gone if o.get("kind") == "ibeacon")}}
+    dom[_HELD_FOLD] = out
+    return out
+
+
+def held_answer_now(hass: HomeAssistant) -> dict[str, Any] | None:
+    """The held answer worked out for the last build, if one was (the opt-in
+    report counts with it); None otherwise. Never works it out."""
+    dom = hass.data.get(DOMAIN, {})
+    memo = dom.get(_HELD_ANSWER)
+    return memo[1] if memo is not None and dom.get(_HELD) is not None and memo[0] is dom.get(_HELD) else None
+
+
+def _asked_lately(hass: HomeAssistant, connection: Any, what: str) -> bool:
+    """Whether this connection asked for `what` within _HELD_ASK_EVERY_S
+    (noting that it asks now). A few dozen connections are remembered."""
+    dom = hass.data.setdefault(DOMAIN, {})
+    asked = dom.setdefault(_HELD_ASKED, {})
+    key, now = (id(connection), what), time.monotonic()
+    last = asked.get(key)
+    asked[key] = now
+    if len(asked) > 64:
+        for k in sorted(asked, key=asked.get)[:len(asked) - 64]:
+            del asked[k]
+    return last is not None and now - last < _HELD_ASK_EVERY_S
 
 
 async def held_adverts(hass: HomeAssistant, snap: dict | None = None) -> list[dict[str, Any]]:
@@ -4227,6 +4461,10 @@ async def held_adverts(hass: HomeAssistant, snap: dict | None = None) -> list[di
 async def ws_adverts_held(hass: HomeAssistant, connection, msg) -> None:
     """The adverts a big crowd's live update leaves out (held_adverts), for a
     screen that lists adverts, when it opens (panel.js _mergeHeldAds)."""
+    if _asked_lately(hass, connection, "adverts"):
+        held = hass.data.get(DOMAIN, {}).get(_HELD_ADS)
+        connection.send_result(msg["id"], {"advertisements": held["ads"] if held and held["done"] else []})
+        return
     snap = await _live_snapshot(hass)
     connection.send_result(msg["id"], {"advertisements": await held_adverts(hass, snap)})
 
@@ -4238,6 +4476,11 @@ async def ws_objects_held(hass: HomeAssistant, connection, msg) -> None:
     the screens that list them, when opened (views/held_objects.js). From the
     live update the panel has (built now if none is fresh), so the two fit
     together; the panel lists each key once, the live update's first."""
+    if _asked_lately(hass, connection, "objects"):
+        # Asked again so soon: the answer it has (or the build's), nothing worked out again.
+        memo = hass.data.get(DOMAIN, {}).get(_HELD_ANSWER)
+        connection.send_result(msg["id"], memo[1] if memo else {"list": [], "merged": {}, "absorbed": []})
+        return
     snap = await _live_snapshot(hass)
     connection.send_result(msg["id"], await held_objects(hass, snap))
 
