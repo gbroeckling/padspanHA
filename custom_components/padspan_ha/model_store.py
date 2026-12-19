@@ -1318,7 +1318,7 @@ class ModelStore:
             return
         await fab.async_spatial_update(remove_barrier_ids=[str(barrier_id)], op="barrier_remove")
 
-    def _put_map_transform(self, map_id: str, transform: dict) -> dict:
+    def _put_map_transform(self, map_id: str, transform: dict, exact: bool = False) -> dict:
         """The ONE mutator of `map_transforms`. Nothing else may assign to it.
 
         INVARIANT: a map's placement changes in exactly one place. Three call
@@ -1356,9 +1356,14 @@ class ModelStore:
         The carry is written INTO the caller's dict rather than onto a copy:
         the record handed to this writer is the record stored, which is an
         invariant of its own (test_map_transform_single_writer.py).
+
+        `exact`: nothing is carried. Only an undo putting back a copy of a
+        whole record taken before its change asks for it
+        (async_put_map_placement): the copy is the record, and a field it
+        lacks was not there.
         """
         old = (self.data.get("map_transforms") or {}).get(str(map_id)) or {}
-        for _k in _CARRIED_FIELDS:
+        for _k in () if exact else _CARRIED_FIELDS:
             if _k not in transform and _k in old:
                 transform[_k] = old[_k]
         # Carry-along (plan_carry.py): where a placed plan stood before it was FIRST moved is noted, so what was put on
@@ -1380,6 +1385,25 @@ class ModelStore:
             _LOGGER.debug("carry-along: no note for %s", map_id, exc_info=True)
         self.data.setdefault("map_transforms", {})[str(map_id)] = transform
         return transform
+
+    async def async_put_map_placement(self, map_id: str, record: dict, note: Any, exact: bool = False) -> None:
+        """A room scan's correction of a plan, and its undo (scan_correct.py): the whole placement record written as
+        given, through the one writer, and carry-along's note for this plan left as `note` (the note as it was before:
+        everything placed on the plan is moved with it in the same press, so nothing is left to offer; None, no note).
+        `exact`: the record is an undo's copy, put back as it was (_put_map_transform)."""
+        had = "plans_moved_from" in self.data
+        self._put_map_transform(map_id, dict(record), exact=exact)
+        moved = self.data.get("plans_moved_from")
+        if note is None:
+            if isinstance(moved, dict):
+                moved.pop(str(map_id), None)
+                if not had and not moved:              # the writer's note was the only one: the store is as it was
+                    del self.data["plans_moved_from"]
+        else:
+            if not isinstance(moved, dict):
+                moved = self.data["plans_moved_from"] = {}
+            moved[str(map_id)] = copy.deepcopy(note)
+        await self.store.async_save(self.data)
 
     def _carry_stood(self) -> dict[str, Any]:
         """Where each room, receiver and placed device stands now, for carry-along's note (plan_carry.carry_plan)."""

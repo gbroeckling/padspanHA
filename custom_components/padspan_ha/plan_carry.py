@@ -41,13 +41,14 @@ from homeassistant.core import HomeAssistant
 
 from . import fabric_truth
 from .calibration_store import is_owner_point
-from .const import (CALIBRATION_STORE_KEY, DATA_CALIBRATION, DATA_FABRIC, DATA_MAPS, DATA_MODEL, DEFAULT_FLOOR_ID, DOMAIN, FABRIC_STORE_KEY,
+from .const import (CALIBRATION_STORE_KEY, DATA_CALIBRATION, DATA_FABRIC, DATA_HOUSE3D, DATA_MAPS, DATA_MODEL, DEFAULT_FLOOR_ID, DOMAIN, FABRIC_STORE_KEY,
                     MAPS_STORE_KEY, MODEL_STORE_KEY)
 from .quiet_errors import note as _quiet_error
 
 _LOGGER = logging.getLogger(__name__)
 
 KINDS: tuple[str, ...] = ("rooms", "receivers", "points", "devices", "walls", "beacons", "zones")
+MORE_KINDS: tuple[str, ...] = ("furniture", "openings")      # Live Aboard's, moved only by a room scan's correction (moves_between)
 NEAR_ROOM_M = 0.5            # a signal wall belongs to a room when every point of it is in the room or this near its edge
 MOVED_KEY = "plans_moved_from"
 MIN_SHIFT_M = 0.05           # a thing that would move less than this is where it belongs
@@ -113,25 +114,41 @@ def carry_plan(hass: HomeAssistant, map_id: str) -> dict[str, Any] | None:
     """What was placed on this plan and where each would go: {map_id, name, floor_id, at, shift_m, rooms: {name:
     points_m}, receivers: {source: [x, y]}, points: {id: [x, y]}, points_hand, devices: {entity_id: [x, y]}}, each
     kind holding only what would move MIN_SHIFT_M or more. None when the plan has not moved or nothing would."""
-    from .model_store import ModelStore  # noqa: PLC0415
-    mdl, ms, cal, _fab = _stores(hass)
-    if mdl is None or ms is None:
+    mdl = _stores(hass)[0]
+    if mdl is None:
         return None
     was = (mdl.data.get(MOVED_KEY) or {}).get(map_id)
     now = mdl.map_transform(map_id)
-    m = ms.get_map(map_id)
-    if not (isinstance(was, dict) and now and m) or not fabric_truth.placement_is_readable(was) or not fabric_truth.placement_is_readable(now):
+    if not (isinstance(was, dict) and now) or not fabric_truth.placement_is_readable(was) or not fabric_truth.placement_is_readable(now):
         return None
     if fabric_truth.placements_agree(was, now):
         return None
     # Only what stood there when the plan was moved, and stands there still: a thing placed or put right since then is
     # where the person wants it (the note's `stood`; a calibration point by when it was recorded).
-    stood = was.get("stood")
-    if not isinstance(stood, dict):
+    if not isinstance(was.get("stood"), dict):
         return None
+    return moves_between(hass, map_id, was, now, note=was)
+
+
+def moves_between(hass: HomeAssistant, map_id: str, was: dict, now: dict, *, note: dict | None = None, loose: bool = False,
+                  more: bool = False, min_shift_m: float = MIN_SHIFT_M) -> dict[str, Any] | None:
+    """What is placed on this plan and where each would go when its placement goes from `was` to `now`: the same spot
+    on the picture (carry_plan's answer, which see). `note`: carry-along's note, and then only what it saw standing
+    there; None: everything on the plan now. A room scan's correction (scan_correct.py) asks for more: `loose`, also
+    what stands on the picture outside every room of the floor where no other plan of the floor reaches; `more`, also
+    Live Aboard's furniture and drawn doors and windows in those rooms (kinds "furniture", "openings"). None when
+    nothing would move `min_shift_m` or more."""
+    from .model_store import ModelStore  # noqa: PLC0415
+    mdl, ms, cal, _fab = _stores(hass)
+    m = ms.get_map(map_id) if ms is not None else None
+    if mdl is None or not m or not fabric_truth.placement_is_readable(was) or not fabric_truth.placement_is_readable(now):
+        return None
+    stood = note.get("stood") if isinstance(note, dict) else None
 
     def still(kind: str, key: Any, pts: list) -> bool:
-        s = (stood.get(kind) or {}).get(key)
+        if note is None:
+            return True
+        s = ((stood or {}).get(kind) or {}).get(key)
         if kind in ("receivers", "devices", "beacons"):
             s, pts = [s], [pts]
         try:
@@ -140,19 +157,24 @@ def carry_plan(hass: HomeAssistant, map_id: str) -> dict[str, Any] | None:
             return False
 
     def before(p: dict) -> bool:
+        if note is None:
+            return True
         try:
-            return _when(p.get("collected_at")) < _when(was.get("at"))
+            return _when(p.get("collected_at")) < _when(note.get("at"))
         except (TypeError, ValueError):
             return False
     # A spot in the house, read as its place on the picture where the plan WAS, then put where the plan IS. The inverse
     # is ModelStore's own (one arithmetic for a placement and its inverse), asked of the old record.
     old = SimpleNamespace(data={"map_transforms": {"was": was}})
 
-    def to(x: Any, y: Any) -> list[float] | None:
+    def frac(x: Any, y: Any) -> tuple[float, float] | None:
         try:
-            f = ModelStore.metres_to_map_frac(old, float(x), float(y), "was")
+            return ModelStore.metres_to_map_frac(old, float(x), float(y), "was")
         except (TypeError, ValueError):
             return None
+
+    def to(x: Any, y: Any) -> list[float] | None:
+        f = frac(x, y)
         if f is None:
             return None
         nx, ny = fabric_truth.placement_metres(now, f[0], f[1])
@@ -160,13 +182,14 @@ def carry_plan(hass: HomeAssistant, map_id: str) -> dict[str, Any] | None:
 
     floor = str(m.get("floor_id") or DEFAULT_FLOOR_ID)
     on_floor = lambda v: isinstance(v, dict) and str(v.get("floor_id") or DEFAULT_FLOOR_ID) == floor  # noqa: E731
-    far = lambda a, b: b is not None and math.dist((float(a[0]), float(a[1])), b) >= MIN_SHIFT_M  # noqa: E731
+    far = lambda a, b: b is not None and math.dist((float(a[0]), float(a[1])), b) >= min_shift_m  # noqa: E731
     shift = 0.0
-    out: dict[str, Any] = {"map_id": map_id, "name": str(m.get("name") or ""), "floor_id": floor, "at": was.get("at"),
-                           "rooms": {}, "receivers": {}, "points": {}, "points_hand": 0, "devices": {}, "walls": {}, "beacons": {}, "zones": {}}
+    out: dict[str, Any] = {"map_id": map_id, "name": str(m.get("name") or ""), "floor_id": floor, "at": (note or {}).get("at"),
+                           "rooms": {}, "receivers": {}, "points": {}, "points_hand": 0, "devices": {}, "walls": {}, "beacons": {}, "zones": {},
+                           **({"furniture": {}, "openings": {}} if more else {})}
     geo = mdl.room_geometry_m() or {}
     old_rooms: list[list] = []
-    traced = was["traced"] if isinstance(was.get("traced"), list) else None       # the rooms on it when it was moved
+    traced = note["traced"] if isinstance((note or {}).get("traced"), list) else None       # the rooms on it when it was moved
     for name in (m.get("room_bounds") or {}):
         if traced is not None and name not in traced:
             continue
@@ -179,12 +202,12 @@ def carry_plan(hass: HomeAssistant, map_id: str) -> dict[str, Any] | None:
             continue
         old_rooms.append(pts)
         d = max(math.dist((float(p[0]), float(p[1])), n) for p, n in zip(pts, new))
-        if d >= MIN_SHIFT_M:
+        if d >= min_shift_m:
             out["rooms"][name] = new
             shift = max(shift, d)
     pos = mdl.scanner_positions_m() or {}
     # The receivers pinned on it when it was moved (the note's own list, where the move kept one); else those on it now.
-    pinned = was["receivers"] if isinstance(was.get("receivers"), list) else [r.get("source") for r in m.get("receivers") or [] if isinstance(r, dict)]
+    pinned = note["receivers"] if isinstance((note or {}).get("receivers"), list) else [r.get("source") for r in m.get("receivers") or [] if isinstance(r, dict)]
     for src in pinned:
         v = pos.get(src) if src else None
         if on_floor(v) and v.get("x_m") is not None and v.get("y_m") is not None and still("receivers", src, [v["x_m"], v["y_m"]]):
@@ -199,17 +222,22 @@ def carry_plan(hass: HomeAssistant, map_id: str) -> dict[str, Any] | None:
                 out["points"][str(p["id"])] = n
                 out["points_hand"] += 1 if is_owner_point(p.get("label")) else 0
                 shift = max(shift, math.dist((float(p["x_m"]), float(p["y_m"])), n))
-    for eid, v in (mdl.light_positions_m() or {}).items():
-        if on_floor(v) and v.get("x_m") is not None and v.get("y_m") is not None \
-                and still("devices", eid, [v["x_m"], v["y_m"]]) and any(_inside(float(v["x_m"]), float(v["y_m"]), P) for P in old_rooms):
-            n = to(v["x_m"], v["y_m"])
-            if far((v["x_m"], v["y_m"]), n):
-                out["devices"][eid] = n
-                shift = max(shift, math.dist((float(v["x_m"]), float(v["y_m"])), n))
-    # What sits in and around those rooms: a signal wall every point of which is in one of them or on its edge, a fixed
-    # beacon standing in one, a sub-zone whose middle is in one. Each only as the note saw it.
-    in_room = lambda x, y: any(_inside(float(x), float(y), R) for R in old_rooms)  # noqa: E731
-    by_room = lambda x, y: any(_inside(float(x), float(y), R) or _edge_dist(float(x), float(y), R) <= NEAR_ROOM_M for R in old_rooms)  # noqa: E731
+    # What sits in and around those rooms: a device or a fixed beacon standing in one, a signal wall every point of which
+    # is in one of them or on its edge, a sub-zone whose middle is in one. Each only as the note saw it. With `loose`, also
+    # what stands on the picture in no room of the floor, where no other plan of the floor reaches: nothing else claims it.
+    floor_rooms = [g["points_m"] for g in geo.values() if on_floor(g) and isinstance(g.get("points_m"), list) and len(g["points_m"]) >= 3]
+    others = [mdl.map_transform(str(o.get("id"))) for o in (ms.data.get("maps") or []) if isinstance(o, dict) and o.get("id") != map_id
+              and o.get("kind") != "scan" and str(o.get("floor_id") or DEFAULT_FLOOR_ID) == floor]
+    others = [SimpleNamespace(data={"map_transforms": {"o": t}}) for t in others if fabric_truth.placement_is_readable(t)]
+    on_pic = lambda f: f is not None and -1e-9 <= f[0] <= 1 + 1e-9 and -1e-9 <= f[1] <= 1 + 1e-9  # noqa: E731
+
+    def free(x: Any, y: Any) -> bool:
+        if not loose or not on_pic(frac(x, y)):
+            return False
+        x, y = float(x), float(y)
+        return not any(_inside(x, y, R) for R in floor_rooms) and not any(on_pic(ModelStore.metres_to_map_frac(o, x, y, "o")) for o in others)
+    in_room = lambda x, y: any(_inside(float(x), float(y), R) for R in old_rooms) or free(x, y)  # noqa: E731
+    by_room = lambda x, y: any(_inside(float(x), float(y), R) or _edge_dist(float(x), float(y), R) <= NEAR_ROOM_M for R in old_rooms) or free(x, y)  # noqa: E731
 
     def carried(kind: str, key: str, pts: list) -> None:
         nonlocal shift
@@ -217,22 +245,40 @@ def carry_plan(hass: HomeAssistant, map_id: str) -> dict[str, Any] | None:
         if any(n is None for n in new):
             return
         d = max(math.dist((float(p[0]), float(p[1])), n) for p, n in zip(pts, new))
-        if d >= MIN_SHIFT_M:
+        if d >= min_shift_m:
             out[kind][key] = new
             shift = max(shift, d)
 
-    for b in (mdl.rf_barriers_m() or []) if old_rooms else []:
+    some = bool(old_rooms) or loose
+    for eid, v in (mdl.light_positions_m() or {}).items() if some else []:
+        if on_floor(v) and v.get("x_m") is not None and v.get("y_m") is not None \
+                and still("devices", eid, [v["x_m"], v["y_m"]]) and in_room(v["x_m"], v["y_m"]):
+            n = to(v["x_m"], v["y_m"])
+            if far((v["x_m"], v["y_m"]), n):
+                out["devices"][eid] = n
+                shift = max(shift, math.dist((float(v["x_m"]), float(v["y_m"])), n))
+    for b in (mdl.rf_barriers_m() or []) if some else []:
         pts = b.get("points_m") if on_floor(b) and b.get("id") else None
         if isinstance(pts, list) and len(pts) >= 2 and still("walls", str(b["id"]), pts) and all(by_room(p[0], p[1]) for p in pts):
             carried("walls", str(b["id"]), pts)
-    for key, v in (mdl.beacon_positions_m() or {}).items() if old_rooms else []:
+    for key, v in (mdl.beacon_positions_m() or {}).items() if some else []:
         if on_floor(v) and v.get("x_m") is not None and v.get("y_m") is not None and still("beacons", key, [v["x_m"], v["y_m"]]) and in_room(v["x_m"], v["y_m"]):
             carried("beacons", key, [[v["x_m"], v["y_m"]]])
-    for zid, z in _zones(hass).items() if old_rooms else []:
+    for zid, z in _zones(hass).items() if some else []:
         pts = _zone_points(z)
         if pts and on_floor(z) and still("zones", zid, pts) and in_room(sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)):
             carried("zones", zid, pts)
-    if not any(out[k] for k in KINDS):
+    if more and some:
+        from .house3d_store import OPENING_ID  # noqa: PLC0415
+        h3 = getattr(hass.data.get(DOMAIN, {}).get(DATA_HOUSE3D), "data", None) or {}
+        for pid, pc in (h3.get("pieces") or {}).items() if isinstance(h3.get("pieces"), dict) else []:
+            if on_floor(pc) and pc.get("x_m") is not None and pc.get("y_m") is not None and not pc.get("plan_ai_pending") and in_room(pc["x_m"], pc["y_m"]):
+                carried("furniture", str(pid), [[pc["x_m"], pc["y_m"]]])
+        for oid, o in (h3.get("openings") or {}).items() if isinstance(h3.get("openings"), dict) else []:
+            ends = [o.get("a_m"), o.get("b_m")] if isinstance(o, dict) and OPENING_ID.fullmatch(str(oid)) else []
+            if on_floor(o) and all(isinstance(e, list) and len(e) >= 2 for e in ends) and ends and all(by_room(e[0], e[1]) for e in ends):
+                carried("openings", str(oid), [e[:2] for e in ends])
+    if not any(out.get(k) for k in (*KINDS, *MORE_KINDS)):
         return None
     out["shift_m"] = round(shift, 2)
     return out
@@ -275,7 +321,6 @@ async def carry_apply(hass: HomeAssistant, map_id: str, kinds: list[str]) -> dic
     """Move the kinds asked for with the plan, after a backup (refused without one). {ok, moved: {kind: n},
     backup_id} or {ok: False, code, message}. Whatever was not asked for stays, and the plan is no longer listed."""
     from .ws_backup import _auto_backup  # noqa: PLC0415
-    mdl, _ms, cal, fab = _stores(hass)
     plan = carry_plan(hass, map_id)
     kinds = [k for k in KINDS if k in (kinds or [])]
     if plan is None:
@@ -290,7 +335,22 @@ async def carry_apply(hass: HomeAssistant, map_id: str, kinds: list[str]) -> dic
     # Answered, before the first write: a move cut short (a write that fails, a restart) is never made a second time
     # from the same note. The backup just taken holds everything as it was.
     await _forget(hass, [map_id])
-    moved = dict.fromkeys(KINDS, 0)
+    moved = {k: n for k, n in (await write_moves(hass, plan, kinds)).items() if k in KINDS}
+    try:
+        from .ws_common import _invalidate_snapshot_cache  # noqa: PLC0415
+        _invalidate_snapshot_cache(hass)
+    except Exception:  # noqa: BLE001
+        _quiet_error("plan_carry:carry_apply")
+        pass
+    return {"ok": True, "moved": moved, "backup_id": backup_id}
+
+
+async def write_moves(hass: HomeAssistant, plan: dict[str, Any], kinds: list[str]) -> dict[str, int]:
+    """Write the kinds asked for of a plan's moves (moves_between), each through its own store's writer: {kind: n}.
+    The caller takes the backup first (carry_apply, scan_correct.apply)."""
+    mdl, _ms, cal, fab = _stores(hass)
+    map_id = plan["map_id"]
+    moved = dict.fromkeys((*KINDS, *MORE_KINDS), 0)
     floor = plan["floor_id"]
     if "rooms" in kinds and fab is not None:
         for name, pts in plan["rooms"].items():
@@ -333,13 +393,28 @@ async def carry_apply(hass: HomeAssistant, map_id: str, kinds: list[str]) -> dic
             moved["zones"] += 1
     if "points" in kinds and cal is not None:
         moved["points"] = await cal.async_move_points({pid: (x, y) for pid, (x, y) in plan["points"].items()}, map_id)
-    try:
-        from .ws_common import _invalidate_snapshot_cache  # noqa: PLC0415
-        _invalidate_snapshot_cache(hass)
-    except Exception:  # noqa: BLE001
-        _quiet_error("plan_carry:carry_apply")
-        pass
-    return {"ok": True, "moved": moved, "backup_id": backup_id}
+    if any(plan.get(k) for k in MORE_KINDS if k in kinds):
+        from . import house3d_store as H  # noqa: PLC0415
+        house = hass.data.get(DOMAIN, {}).get(DATA_HOUSE3D)
+        h3 = getattr(house, "data", None) or {}
+        changes: dict[str, dict] = {}
+        for kind, section in (("furniture", "pieces"), ("openings", "openings")):
+            for key, pts in (plan.get(kind) or {}).items() if kind in kinds else []:
+                e = (h3.get(section) or {}).get(key)
+                if isinstance(e, dict):
+                    changes.setdefault(section, {})[key] = ({**e, "x_m": pts[0][0], "y_m": pts[0][1]} if section == "pieces"
+                                                            else {**e, "a_m": [pts[0][0], pts[0][1]], "b_m": [pts[1][0], pts[1][1]]})
+        if changes:
+            async with house.lock:
+                try:
+                    ok = await house.async_write(H.apply_edit(house.data, changes))
+                except (H.EditError, H.NewerFile):          # a file this version may not change: the 3D house stays as it is
+                    _quiet_error("plan_carry:write_moves_house3d")
+                    ok = False
+                if ok:
+                    moved["furniture"] += len(changes.get("pieces") or {})
+                    moved["openings"] += len(changes.get("openings") or {})
+    return moved
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/plan_carry_list"})
