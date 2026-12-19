@@ -956,7 +956,9 @@ def test_the_summary_weighs_by_device_hours_keeps_home_and_day_apart_and_drops_n
                                                    "entity": {"n": 1, "day": {"n": 1, "hours": 5.0, "room": 80,
                                                                               "gaps": 2, "other": 100}}}},
                               "addr": {"iphone": {"day": {"spans": {"15_30m": 3, "5_15m": 1}, "carried": 1,
-                                                          "bridged": 1, "lost": 2}}}}),
+                                                          "bridged": 1},
+                                                  "home": {"spans": {"5_15m": 1}, "carried": 0, "bridged": 0,
+                                                           "lost": 1}}}}),
         rep(c, "2026-12-18", []),                     # counted, nothing here (an empty one, as stored)
     ]
     d = tmp_path / "spool"
@@ -988,7 +990,9 @@ def test_the_summary_weighs_by_device_hours_keeps_home_and_day_apart_and_drops_n
     # Judged by another standard: marked, no fresh, and no gaps beside it to compare.
     assert rows_out[("android", "entity*", "day")] == ["1", "1", "0", "1", "0", "0", "5.0", "-", "80%", "-", "-",
                                                        "0.0"]
-    assert "iphone day: 5_15m 1, 15_30m 3; carried by a name link 1, by MAC Rotation Bridging 1, lost 2" in out
+    # An all-day row has no home signal: lost is not measured there, and says so, never 0.
+    assert "iphone day: 5_15m 1, 15_30m 3; carried by a name link 1, by MAC Rotation Bridging 1, lost -" in out
+    assert "iphone home: 5_15m 1; carried by a name link 0, by MAC Rotation Bridging 0, lost 1" in out
     assert S.phones_section({}, []) == ["iPhones: ways followed and how well (0 installs report it)",
                                         "  none yet (0.38.361 and later)"]
 
@@ -1460,3 +1464,49 @@ def test_padspan_s_tracker_unique_id_is_the_entity_s_own():
     from custom_components.padspan_ha.device_tracker import PadSpanDeviceTracker, tracker_unique_id
     for key in ("ble:5A:11:22:33:44:55", "irk:" + _IRK_A, "ibeacon:x:1:2", "entity:sensor.a b/c"):
         assert tracker_unique_id(key) == PadSpanDeviceTracker.unique_id.fget(SimpleNamespace(_uid_key=key))
+
+
+# ── the final round ─────────────────────────────────────────────────────────
+
+def test_the_app_s_own_tracker_with_no_state_yet_waits_and_never_goes_to_a_day_row(house):
+    """Startup order: the Companion app's tracker may have no state yet. It is the phone's own all
+    the same, so the phone is home-gated and those polls wait as "can't say"."""
+    del house.states_by_id["device_tracker.alex_iphone"]
+    known = P.classify(house, _objects(), _mine(_objects()))
+    assert known.tracks[_KEY_A].own == ["device_tracker.alex_iphone"] and known.tracks[_KEY_A].gate == "home"
+    _run_polls(house, 10, 0.0, _objects())
+    w = P.window(house)
+    assert not any(k.startswith("iphone/key_irk_capture/") for k in w.rows)
+    assert not any(k.startswith("iphone/key_irk_capture/") for p in w.pending.values() for k in p)
+
+
+def test_a_last_seen_time_ahead_of_the_clock_is_none(house):
+    """An integration's last_seen a minute or more in the future (milliseconds since the epoch, a
+    clock gone wrong) is no last-seen time: its polls are judged by the other standard."""
+    eid = "sensor.pats_pixel_area"
+    house.ents[eid] = _ent(eid, "dev-b-1", "bermuda")
+    house.states_by_id[eid] = _st(eid, "Kitchen", last_seen=_FIRST * 1000)    # milliseconds
+    objs = _objects()
+    objs[f"entity:{eid}"] = {"key": f"entity:{eid}", "kind": "entity", "entity_id": eid, "name": "Pat's Pixel Area",
+                             "room": "Kitchen", "identified": True}
+    _run_polls(house, 5, 0.0, objs)
+    c = P.window(house).rows["android/entity/day"]
+    assert (c[1], c[7]) == (0, 5), "no aged poll, five by its room alone"
+    assert P._last_seen_age(_st(eid, "Kitchen", last_seen=_FIRST + 30), _FIRST) == 0.0, "30 s ahead: a clock's skew"
+    assert P._last_seen_age(_st(eid, "Kitchen", last_seen=_FIRST + 61), _FIRST) is None
+
+
+def test_a_key_the_companion_app_supplied_ties_to_that_app(house):
+    """Keys from a Companion app entry, or from its BLE Transmitter sensor, tie to that app's own
+    device: an explicit link, no name."""
+    r = pbr._resolvers[id(house)]
+    r._devices += [{"canonical_id": "irk:" + "12" * 16, "name": "x", "irk_bytes": bytes.fromhex("12" * 16)},
+                   {"canonical_id": "irk:" + "34" * 16, "name": "y", "irk_bytes": bytes.fromhex("34" * 16)}]
+    r._source_info += [{"source": "mobile_app", "entry_id": "e-robin"},
+                       {"source": "companion_sensor", "entity_id": "sensor.jordan_pixel_ble_transmitter"}]
+    known = P.classify(house, _objects(), _mine(_objects()))
+    a, b = known.tracks["irk:" + "12" * 16], known.tracks["irk:" + "34" * 16]
+    assert (a.app.device_id, a.kind, a.way) == ("dev-robin", "iphone", "key_mobile_app")
+    assert (b.app.device_id, b.kind, b.way) == ("dev-jordan", "android", "key_companion_sensor")
+    app, others = P._app_rows(known, known.tracks, set())
+    assert "iphone/gps" not in others, "Robin's iPhone has its key now: no gps row"

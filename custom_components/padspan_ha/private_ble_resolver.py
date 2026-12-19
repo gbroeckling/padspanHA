@@ -111,7 +111,8 @@ class PrivateBLEResolver:
         source_info: list[dict[str, Any]] = []  # for UI status
         seen_irk_hex: dict[str, dict[str, Any]] = {}  # hex → the registered device dict
 
-        def _add_device(irk_bytes: bytes, name: str, source: str, entry_id: str = "", via: str = "") -> None:
+        def _add_device(irk_bytes: bytes, name: str, source: str, entry_id: str = "", via: str = "",
+                        entity_id: str = "") -> None:
             """Register a device if its IRK hasn't been seen yet.
 
             Sources are tried in a fixed order (private_ble_device, system
@@ -150,7 +151,7 @@ class PrivateBLEResolver:
             seen_irk_hex[h] = seen_irk_hex[h_rev] = dev
             source_info.append({
                 "name": name, "source": source,
-                "entry_id": entry_id, "via": via,
+                "entry_id": entry_id, "via": via, "entity_id": entity_id,
             })
 
         try:
@@ -256,7 +257,7 @@ class PrivateBLEResolver:
                     if irk_bytes:
                         # Derive name from entity_id
                         _name = eid.replace("sensor.", "").replace("_ble_transmitter", "").replace("_", " ").title()
-                        _add_device(irk_bytes, _name, "companion_sensor")
+                        _add_device(irk_bytes, _name, "companion_sensor", entity_id=eid)
                         _LOGGER.info("Found IRK from BLE Transmitter sensor: %s", eid)
             except Exception as _bt_err:
                 _quiet_error("resolver:load_ble_transmitter")
@@ -395,16 +396,19 @@ class PrivateBLEResolver:
     IDENTITY_SOURCES = ("private_ble_device", "bluetooth_bond", "mobile_app",
                         "companion_sensor", "padspan", "irk_capture", "other")
 
-    def identities(self) -> list[tuple[str, str, str, str]]:
-        """(canonical id, source label, name, config entry id) for each
-        registered key, the label one of IDENTITY_SOURCES. The usage report reads
-        the label; the name and entry stay in Home Assistant (phone_report.py
-        reads them only to tell a phone from a watch, and whose it is)."""
-        out: list[tuple[str, str, str, str]] = []
+    def identities(self) -> list[tuple[str, str, str, str, str]]:
+        """(canonical id, source label, name, config entry id, entity id) for
+        each registered key, the label one of IDENTITY_SOURCES; the entry and
+        entity where the key came from one (a Private BLE Device or Companion
+        app entry, a BLE Transmitter sensor). The usage report reads the label;
+        the rest stays in Home Assistant (phone_report.py reads it only to tell
+        a phone from a watch, and which phone it is)."""
+        out: list[tuple[str, str, str, str, str]] = []
         for dev, info in zip(self._devices, getattr(self, "_source_info", [])):
-            src = str((info or {}).get("via") or (info or {}).get("source") or "other")
+            info = info or {}
+            src = str(info.get("via") or info.get("source") or "other")
             out.append((str(dev.get("canonical_id") or ""), src if src in self.IDENTITY_SOURCES else "other",
-                        str(dev.get("name") or ""), str((info or {}).get("entry_id") or "")))
+                        str(dev.get("name") or ""), str(info.get("entry_id") or ""), str(info.get("entity_id") or "")))
         return out
 
     def identity_breakdown(self, resolved_ids: set[str]) -> dict[str, Any]:
@@ -430,7 +434,7 @@ class PrivateBLEResolver:
         by_source: dict[str, dict[str, int]] = {}
         total = 0
         resolving = 0
-        for cid, src, _name, _entry in self.identities():
+        for cid, src, _name, _entry, _entity in self.identities():
             slot = by_source.setdefault(src, {"total": 0, "resolving": 0})
             slot["total"] += 1
             total += 1

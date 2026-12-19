@@ -1470,7 +1470,8 @@ def phones_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
     for k in sorted(set(spans) | set(moved)):
         out.append(f"    {k[0]} {k[1]}: " + (", ".join(f"{w} {spans[k][w]:g}" for w in _SPAN_WORDS if spans[k][w]) or "-")
                    + f"; carried by a name link {moved[k]['carried']:g}, by MAC Rotation Bridging"
-                   f" {moved[k]['bridged']:g}, lost {moved[k]['lost']:g}")
+                   # An all-day row has no home signal: lost is not measured there, never a 0.
+                   f" {moved[k]['bridged']:g}, lost {'-' if k[1] == 'day' else format(moved[k]['lost'], 'g')}")
     return out
 
 

@@ -317,7 +317,9 @@ def _apps(hass: Any, reg: Any, devices: list[Any]) -> list[_App]:
         eid = str(e.entity_id)
         if eid.startswith("device_tracker.") and getattr(e, "disabled_by", None) is None:
             app.trackers.append(eid)
-            if _gate_ok(hass, reg, eid):
+            # Its own location tracker; one with no state yet (Home Assistant still starting) is its own all the
+            # same, and says nothing until it has one: those polls wait, they never go to a day row.
+            if hass.states.get(eid) is None or _gate_ok(hass, reg, eid):
                 app.own.append(eid)
         elif eid.startswith("sensor.") and "ble_transmitter" in eid:
             s = hass.states.get(eid)
@@ -594,7 +596,8 @@ def classify(hass: Any, objects: Any, is_identified: Callable[[str], bool] | Non
     try:
         from .private_ble_resolver import _resolvers  # noqa: PLC0415
         res = _resolvers.get(id(hass))
-        for cid, src, name, entry_id in (res.identities() if res is not None else ()):
+        from .util import ha_device_config_entries  # noqa: PLC0415
+        for cid, src, name, entry_id, entity_id in (res.identities() if res is not None else ()):
             if not cid:
                 continue
             key = by_upper.get(cid.upper(), cid)
@@ -602,6 +605,11 @@ def classify(hass: Any, objects: Any, is_identified: Callable[[str], bool] | Non
             obj = obj_of(key) if not alias else objects[alias]
             label = labels.get(cid.upper()) if isinstance(labels.get(cid.upper()), dict) else {}
             app = by_app.get(ties.get(cid.lower(), ""))
+            if app is None and src == "mobile_app" and entry_id:     # the Companion app's own entry supplied it
+                hits = [a for a in known.apps if entry_id in ha_device_config_entries(devices.get(a.device_id))]
+                app = hits[0] if len(hits) == 1 else None
+            if app is None and src == "companion_sensor" and entity_id and reg is not None:   # its BLE Transmitter
+                app = by_app.get(str(getattr(reg.async_get(entity_id), "device_id", None) or ""))
             keyed[cid.lower()] = add(key, own_kind(obj, _names_of(obj, label.get("label"), name), keyed=True),
                                      f"key_{src}", app, obj, entry=entry_id, more=by_entry.get(entry_id, ()),
                                      alias=alias)
@@ -1033,6 +1041,8 @@ def _last_seen_age(st: Any, wall: float) -> float | None:
             return None
     except (ValueError, TypeError, OverflowError):
         return None
+    if ts > wall + FRESH_S:
+        return None                       # a minute or more ahead (milliseconds, a clock gone wrong): none
     return max(0.0, wall - ts)
 
 
