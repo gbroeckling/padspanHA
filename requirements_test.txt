@@ -7,7 +7,7 @@ pytest==9.2.0
 pytest-asyncio==1.5.0
 # Runs the generated Bright tree's copy of the suite on every core
 # (scripts/bright_build.run_suite, which falls back to one process without it).
-pytest-xdist==3.8.0
+pytest-xdist==3.9.0
 voluptuous==0.16.0
 # The IRK resolver's AES path (private_ble_resolver._address_matches_irk).
 # It imports cryptography inside a try/except ImportError and returns False on
@@ -18,7 +18,7 @@ cryptography==51.0.1
 # always ships it (aiohttp depends on it); the stubbed suite needs it pinned.
 yarl==1.25.1
 # The config-flow translation test reads services.yaml (Home Assistant ships PyYAML).
-pyyaml==6.0.4
+pyyaml==6.0.5
 # The stairs-from-plans command (ws_house3d_stairs.py) reads and shrinks each
 # placed plan with Pillow, which Home Assistant always ships; the stubbed suite
 # needs it pinned (tests/test_house3d_stairs.py).
@@ -29,7 +29,7 @@ pillow==13.0.0
 tzdata==2026.6
 # The undefined-name check on the Python (tests/test_backend_lint.py and the
 # Tests workflow's lint step): rules F821, F822 and F823 only.
-ruff==0.17.6
+ruff==0.17.7
 # tools/robot_shape_check.py reads Home Assistant over its websocket with it;
 # tests/test_robot_shape_check.py runs it against a local websockets server.
 websockets==17.4
