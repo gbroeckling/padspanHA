@@ -3237,14 +3237,16 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     resolver = summary.get("resolver") if isinstance(summary.get("resolver"), dict) else {}
     diag = ble.get("diag") if isinstance(ble.get("diag"), dict) else {}
     obj_list = objects.get("list") if isinstance(objects.get("list"), list) else []
-    # A big crowd (#91): the list as it was before, the build's held devices
-    # in it, so these counts don't step when the update starts leaving them out.
+    # A big crowd (#91): the list as it was before, a build's listed and held
+    # devices together, so these counts don't step when the update starts
+    # leaving them out (the held answer ensure_snapshot worked out, and the
+    # update of its build).
     if summary.get("held_old"):
         try:
             from .snapshot_builder import held_for_report  # noqa: PLC0415
-            _held = held_for_report(hass)
-            if _held is not None:
-                obj_list = list(obj_list) + list(_held)
+            _pair = held_for_report(hass)
+            if _pair is not None:
+                obj_list = list(_pair[0]) + list(_pair[1])
         except Exception:
             _quiet_error("telemetry:held_objects")
 

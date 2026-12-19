@@ -30,6 +30,8 @@ const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
 const { switchedOffLines } = await import(`./switched_off.js${new URL(import.meta.url).search}`);
 // Basic's focused views (views/focus.js): Setup's "Track your phone or watch" opens just the phone wizard.
 const FOCUS = await import(`./focus.js${new URL(import.meta.url).search}`);
+// A big crowd's strangers not heard for 15 minutes, for an advert's "Full object details".
+const HELD = await import(`./held_objects.js${new URL(import.meta.url).search}`);
 
 // ── The shared display vocabulary ───────────────────────────────────────────
 // Four things this view says over and over — a chip, a signal reading, an age,
@@ -1449,9 +1451,15 @@ function renderMonitor(ctx, ads, radios, objIndex) {
 
     // Link to full object detail modal if this address is in the tracked objects list
     const snap = ctx.state.live?.snapshot;
-    const matchedObj = (snap?.objects?.list||[]).find(o =>
+    let matchedObj = (snap?.objects?.list||[]).find(o =>
       o.address && o.address.toUpperCase() === selected.toUpperCase()
     );
+    // A big crowd: an advert of a device the update leaves out (its link names
+    // it): the held ones asked for once this visit, the view drawn again with them.
+    if (!matchedObj && xr.key && HELD.holdsOld(snap?.objects)) {
+      const withOld = HELD.withHeld(ctx, snap.objects, null, { always: true, opening: "bluetooth:" + ctx.state._viewVisit });
+      matchedObj = (withOld.list || []).find(o => o.key === xr.key);
+    }
     if (matchedObj) {
       card.appendChild(el("button", { class: "btn inline", style: "margin-top:8px",
         onclick: () => ctx.actions.showObjectDetail(matchedObj)

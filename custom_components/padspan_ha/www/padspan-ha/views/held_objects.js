@@ -16,11 +16,15 @@
  * Between two openings the screen follows what the server holds, by the
  * update's held_log (followLog): a stranger leaving the update (the update
  * marks it held_ts while it is about to) is kept only when the log says it
- * became held; one the log says left the held ones goes; one the server let go
- * by age goes (older than the update's held_since_ts, or past held_shown of
- * them, the oldest first). A screen that missed some of the log (another run,
- * or not following it for 30 s) shows none and asks again 30 s later, as after
- * a failed answer, or at the next opening. Any other update is used as it is.
+ * became held; one the log says left the held ones goes; one the update lists
+ * again leaves the answer's (the update's copy is the one shown); one the log
+ * says became held that the screen has no copy of (it never came through the
+ * 2-minute band: a label taken off an old device, a group formed again) has
+ * the screen ask again, at most every 30 s; one the server let go by age goes
+ * (older than the update's held_since_ts, or past held_shown of them, the
+ * oldest first). A screen that missed some of the log (another run, or not
+ * following it for 30 s) shows none and asks again 30 s later, as after a
+ * failed answer, or at the next opening. Any other update is used as it is.
  */
 export const AROUND_NOW_S = 900;
 const RETRY_MS = 30000;
@@ -47,22 +51,23 @@ export function totalCount(objModel, listed) {
  * what `h` has seen (h.epoch, h.seq, from its answer's log). null when it has
  * missed some (another run, or entries gone before it saw them): what it holds
  * can't be trusted. Otherwise {joined: the keys the log has as held, the last
- * entry for a key deciding; left: the ones logged as gone since h.seq}, and
- * h.seq moves on. Without an answer yet (h.epoch null) only `joined`.
+ * entry for a key deciding; joinedNew: those of them logged since h.seq; left:
+ * the ones logged as gone since h.seq}, and h.seq moves on. Without an answer
+ * yet (h.epoch null) only `joined`.
  */
 export function followLog(h, log) {
-  const joined = new Set(), left = new Set();
+  const joined = new Set(), joinedNew = new Set(), left = new Set();
   const ev = (log && Array.isArray(log.events)) ? log.events : [];
   const from = Number(log && log.from) || 0, seq = Number(log && log.seq) || 0;
   const fresh = h.epoch != null && log && log.epoch === h.epoch && seq >= h.seq;
   if (h.epoch != null && log && (log.epoch !== h.epoch || h.seq < from - 1)) return null;
   for (let n = 0; n < ev.length; n++) {
-    const k = ev[n][0];
-    if (ev[n][1]) { joined.add(k); left.delete(k); }
-    else { joined.delete(k); if (fresh && from + n > h.seq) left.add(k); }
+    const k = ev[n][0], isNew = fresh && from + n > h.seq;
+    if (ev[n][1]) { joined.add(k); left.delete(k); if (isNew) joinedNew.add(k); }
+    else { joined.delete(k); joinedNew.delete(k); if (isNew) left.add(k); }
   }
   if (fresh) h.seq = seq;
-  return { joined, left };
+  return { joined, joinedNew, left };
 }
 
 /**
@@ -77,34 +82,38 @@ export function withHeld(ctx, objModel, onLoad, opts = {}) {
   if (!holdsOld(objModel) || !(opts.always || wantsOld(ctx, objModel))) return objModel;
   const st = ctx.state;
   const h = st._heldObjects || (st._heldObjects = {
-    list: null, at: 0, pending: null, served: [], failedAt: 0, epoch: null, seq: 0,
-    watch: new Map(), kept: new Map(), seen: null });
+    list: null, listKeys: new Set(), at: 0, pending: null, served: [], failedAt: 0, askedAt: 0, reask: false,
+    epoch: null, seq: 0, watch: new Map(), kept: new Map(), seen: null });
   const opening = opts.opening != null ? String(opts.opening) : "view:" + st.view + ":" + st._viewVisit;
   const view = st.view;
   const done = onLoad || (() => { if (st.view === view) ctx.actions.renderRooms(); });
   const now = Date.now();
+  _follow(h, objModel, now);
   if (h.pending) {
     if (!h.served.includes(opening)) { h.served.push(opening); h.pending.then(done); }
-  } else if (!h.served.includes(opening) || (h.list === null && h.failedAt && now - h.failedAt > RETRY_MS)) {
+  } else if (!h.served.includes(opening) || (h.list === null && h.failedAt && now - h.failedAt > RETRY_MS)
+             || (h.reask && now - h.askedAt > RETRY_MS)) {
     if (!h.served.includes(opening)) h.served.push(opening);
     if (h.served.length > 32) h.served.splice(0, h.served.length - 32);
+    h.askedAt = now;
+    h.reask = false;
     const p = Promise.resolve()
       .then(() => ctx.actions.wsCall("padspan_ha/objects_held", {}))
       .then((res) => {
         const list = Array.isArray(res && res.list) ? res.list : [];
         if (!(res && res.log)) throw new Error("nothing held");   // not an answer (none held then): asked again
         h.list = list;
+        h.listKeys = new Set(list.map((o) => o && o.key));
         h.at = Date.now() - 1000 * (Number(res.built_s_ago) || 0);      // its rows' ages are its build's
         h.failedAt = 0;
         h.epoch = res.log ? res.log.epoch : null;
         h.seq = res.log ? Number(res.log.seq) || 0 : 0;
         h.seen = null;                // the update in hand followed again from the answer's log
       })
-      .catch(() => { h.list = null; h.failedAt = Date.now(); });   // none shown, not an earlier opening's
+      .catch(() => { h.list = null; h.listKeys = new Set(); h.failedAt = Date.now(); });   // none shown, not an earlier opening's
     h.pending = p;
     p.then(() => { h.pending = null; done(); });
   }
-  _follow(h, objModel, now);
   if (!h.list) return objModel;
   const sm = objModel.summary;
   const since = Number(sm.held_since_ts) || 0;
@@ -140,7 +149,7 @@ function _follow(h, objModel, now) {
   const listed = new Set(own.map((o) => o && o.key));
   let log = followLog(h, sm.held_log);
   if (log === null) {           // missed some: none shown, asked again later
-    h.list = null; h.failedAt = now; h.epoch = null; h.seq = 0; h.kept.clear();
+    h.list = null; h.listKeys = new Set(); h.failedAt = now; h.epoch = null; h.seq = 0; h.kept.clear();
     log = followLog(h, sm.held_log);
   }
   for (const [k, v] of h.watch) {
@@ -153,15 +162,23 @@ function _follow(h, objModel, now) {
     if (o.held_ts != null) h.watch.set(o.key, { o, at: now });    // about to be held: watched
     else h.watch.delete(o.key);
   }
-  for (const k of listed) h.kept.delete(k);
-  if (log.left.size) {
-    for (const k of log.left) h.kept.delete(k);
-    if (h.list) h.list = h.list.filter((o) => !log.left.has(o.key));
+  // Listed again, or logged as gone: out of the kept ones and the answer's.
+  const out = new Set(log.left);
+  for (const k of listed) {
+    h.kept.delete(k);
+    if (h.listKeys.has(k)) out.add(k);
   }
+  for (const k of log.left) h.kept.delete(k);
+  if (h.list && out.size) {
+    h.list = h.list.filter((o) => !out.has(o.key));
+    for (const k of out) h.listKeys.delete(k);
+  }
+  // Held now, and no copy of it here: asked again (at most every 30 s).
+  if (h.list) for (const k of log.joinedNew) if (!h.kept.has(k) && !h.listKeys.has(k) && !listed.has(k)) { h.reask = true; break; }
   // What the server let go by age: older than held_since_ts; never more kept than it holds.
   const since = Number(sm.held_since_ts) || 0;
   for (const [k, v] of h.kept) if ((Number(v.o.held_ts) || 0) < since) h.kept.delete(k);
-  if (h.list) while (h.list.length && (Number(h.list[h.list.length - 1].held_ts) || 0) < since) h.list.pop();
+  if (h.list) while (h.list.length && (Number(h.list[h.list.length - 1].held_ts) || 0) < since) h.listKeys.delete(h.list.pop().key);
   const room = Number.isFinite(Number(sm.held_shown)) ? Number(sm.held_shown) : Infinity;
   if (h.kept.size > room) {
     const oldest = [...h.kept.entries()].sort((a, b) => (Number(a[1].o.held_ts) || 0) - (Number(b[1].o.held_ts) || 0));

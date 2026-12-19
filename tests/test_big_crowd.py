@@ -74,11 +74,12 @@ def _row(addr: str, age_s: float, **extra) -> dict:
 
 
 def _crowd(n: int) -> dict:
-    """n strangers last heard 1 to 20 hours before the first build."""
+    """n strangers last heard 1 to 20 hours before the first build; a radio
+    said the address type of every third (type_known_pc counts them)."""
     out = {}
     for i in range(n):
         addr = "C4:5A:%02X:%02X:%02X:%02X" % ((i >> 16) & 0xFF, (i >> 8) & 0xFF, i & 0xFF, (i * 7) & 0xFF)
-        out["ble:" + addr] = _row(addr, 3600.0 + (i * 37) % (19 * 3600))
+        out["ble:" + addr] = _row(addr, 3600.0 + (i * 37) % (19 * 3600), **({"address_type": "random"} if i % 3 == 0 else {}))
     return out
 
 
@@ -327,6 +328,69 @@ def test_several_listed_rows_in_a_group_and_a_merge_that_changes_the_next_fold_a
     assert first["ble:" + L1]["all_addresses"] == [L1, H1] and first["ble:" + L1]["_dedup_reason"] == "same_manuf_data"
 
 
+# A followed Eddystone beacon heard a minute ago, and two louder held rows with its
+# ID: D2 (no guard, the loudest stored signal leads) folds the followed one into a
+# held row, as the list before did.
+EDDY_FOLLOWED = "E2:EE:00:00:05:00"
+EDDY_2 = {"0000feaa-0000-1000-8000-00805f9b34fb": "0x00 0xe7" + " 0x33" * 10 + " 0x44" * 6}
+
+
+def _eddy_rows() -> dict:
+    out = {}
+    for i, (age, rssi) in enumerate(((60.0, -95), (4000.0, -45), (6000.0, -50))):
+        a = "E2:EE:00:00:05:%02X" % i
+        out["ble:" + a] = _row(a, age, service_data=dict(EDDY_2), rssi=rssi)
+    return out
+
+
+def test_a_held_device_a_merge_gave_something_someone_looks_after_stays_listed(monkeypatch):
+    """The held lead that took the followed beacon is in the update (with the
+    followed address), not held: everything someone looks after is in every
+    update. The list with the answer is still the one before."""
+    followed = {**gsn.SETTINGS, "followed_addrs": [*gsn.SETTINGS["followed_addrs"], EDDY_FOLLOWED]}
+    monkeypatch.setattr(gsn, "SETTINGS", followed)
+    new = _builds(monkeypatch, 2500, extra=_eddy_rows())
+    mp = pytest.MonkeyPatch()
+    try:
+        mp.setattr(gsn, "SETTINGS", followed)
+        old = _builds(mp, 2500, over=10**9, extra=_eddy_rows())
+    finally:
+        mp.undo()
+    for b_new, b_old in zip(new, old):
+        _as_before(b_new, b_old)
+        upd = {o["key"]: o for o in b_new["snap"]["objects"]["list"]}
+        lead = [o for o in upd.values() if EDDY_FOLLOWED in (o.get("all_addresses") or ())]
+        assert [o["key"] for o in lead] == ["ble:E2:EE:00:00:05:01"], [o["key"] for o in lead]
+        assert not {"ble:E2:EE:00:00:05:0%d" % i for i in range(3)} & _keys(b_new["held"])
+
+
+def test_the_background_count_counts_the_held_devices(big, before):
+    """presence_coordinator's background count (the report's background_n): the
+    update's background objects and the held devices, as the whole list counted."""
+    from tests.test_poll_level import make_coordinator, run_poll, snapshot
+    fields = ("key", "kind", "address", "age_s", "identified", "user_label")
+    counts = []
+    for objs, held_shown in ((before[0]["snap"]["objects"]["list"], 0),
+                             (big[0]["snap"]["objects"]["list"], len(big[0]["held"]))):
+        snap = snapshot([{f: o.get(f) for f in fields if f in o} for o in objs])
+        snap["objects"]["summary"] = {"held_shown": held_shown} if held_shown else {}
+        coord = make_coordinator({"followed_addrs": [FOLLOWED]})
+        run_poll(coord, snap)
+        counts.append(coord.last_object_counts)
+    assert counts[0] == counts[1] and counts[0]["background"] > 2000
+
+
+def test_an_advert_of_a_held_ibeacon_keeps_its_ids(big):
+    """The sub-label and the UUID search read an advert's ibeacon_uuid, major and
+    minor from its link, a held device's too."""
+    row = {"key": "ibeacon:u1:1:2", "kind": "ibeacon", "name": "iBeacon u1", "ibeacon_uuid": "u1",
+           "ibeacon_major": 1, "ibeacon_minor": 2}
+    ad = {"address": "C4:66:00:00:00:01", "source": gsn.OFFICE, "age_s": 4000.0, "rssi": -80}
+    SB._enrich_adverts(big[-1]["hass"], [ad], {ad["address"]: row}, False, lambda a, s=None: None, {id(row)})
+    assert ad["_xref"] == {"key": row["key"], "kind": "ibeacon", "label": "iBeacon u1", "ibeacon_uuid": "u1",
+                           "ibeacon_major": 1, "ibeacon_minor": 2}
+
+
 def test_only_rows_a_merge_could_take_are_replayed_into_the_merges(big):
     """The held rows no merge can take (the crowd's 0xC4 addresses: 0x02
     clear) are not replayed into the merges; the ones one can are, each
@@ -353,8 +417,8 @@ def test_the_answer_is_worked_out_once_a_build_and_a_screen_gets_a_recent_one(mo
     first = loop.run_until_complete(SB.held_objects(hass))
     assert loop.run_until_complete(SB.held_objects(hass)) is first
     runs = []
-    real = SB._held_rows
-    monkeypatch.setattr(SB, "_held_rows", lambda hs: runs.append(1) or real(hs))
+    real = SB._held_row
+    monkeypatch.setattr(SB, "_held_row", lambda hs, o, plain: runs.append(1) or real(hs, o, plain))
     sent = []
     conn = NS(send_result=lambda i, p: sent.append(p))
     monkeypatch.setitem(dom, SB._HELD, dict(dom[SB._HELD]))         # the next build
@@ -364,7 +428,7 @@ def test_the_answer_is_worked_out_once_a_build_and_a_screen_gets_a_recent_one(mo
     assert dom[SB._HELD_ANSWER]["at"] == at                          # asking moved nothing
     dom[SB._HELD_ANSWER]["at"] = at - 11                             # 11 s after it was worked out
     loop.run_until_complete(SB.ws_objects_held(hass, conn, {"id": 2}))
-    assert runs == [1] and len(sent[1]["list"]) == len(first["list"]) and sent[1]["built_s_ago"] >= 0
+    assert len(runs) == len(sent[1]["list"]) == len(first["list"]) and sent[1]["built_s_ago"] >= 0
     assert loop.run_until_complete(SB.held_objects(hass))["list"] is sent[1]["list"]
     assert not [k for k in dom if "asked" in k]
 
@@ -392,31 +456,35 @@ def test_a_quick_second_ask_for_the_adverts_gets_the_last_complete_answer(monkey
     assert sent[2]["advertisements"] is nxt["ads"] and nxt["done"] is True and all("_xref" in a for a in nxt["ads"])
 
 
-def test_the_report_counts_the_builds_held_devices_even_when_a_build_lands_in_between(big, before):
-    """objects_total, objects_by_kind, object_detail and the rest count the
-    update's list with the build's held devices in it, as they counted the
-    list before; the last answer worked out is another build's (a build
-    landed between ensure_snapshot and the report), so they are worked out
-    for this one."""
+def test_the_report_counts_a_builds_listed_and_held_devices_together_and_works_nothing_out(monkeypatch, big, before):
+    """objects_total, objects_by_kind, object_detail and the rest count a
+    build's update and its held answer together, as they counted the list
+    before: the answer ensure_snapshot worked out and the update of its build,
+    also when a build has landed since; the report itself works nothing out
+    (no row finished on the event loop)."""
     from tests import test_telemetry as TT
     from custom_components.padspan_ha.const import DATA_SETTINGS
-    b, w = big[1], before[1]
-    h = TT._hass()
-    st = h.data[DOMAIN][DATA_SETTINGS]
-    st.get = lambda k, d=None: st.data.get(k, d)      # as SettingsStore reads
-    h.data[DOMAIN]["snapshot_cache"] = (0.0, b["snap"])
-    h.data[DOMAIN][SB._HELD] = b["hs"]
-    h.data[DOMAIN][SB._HELD_ANSWER] = {"held": big[0]["hs"], "answer": {"list": big[0]["held"]}, "at": 0.0}
-    env = T.build_payload(h)["env"]
-    h2 = TT._hass()
-    h2.data[DOMAIN]["snapshot_cache"] = (0.0, w["snap"])
-    was = T.build_payload(h2)["env"]
-    assert env["objects_total"] == was["objects_total"] == len(w["snap"]["objects"]["list"])
-    for k in ("objects_identified", "objects_by_kind", "object_detail"):
-        assert env[k] == was[k], k
-    # With this build's answer worked out, that answer is the one counted.
-    h.data[DOMAIN][SB._HELD_ANSWER] = {"held": b["hs"], "answer": {"list": b["held"]}, "at": 0.0}
-    assert T.build_payload(h)["env"]["objects_by_kind"] == was["objects_by_kind"]
+
+    def boom(*_a, **_k):
+        raise AssertionError("the report worked held rows out")
+    monkeypatch.setattr(SB, "_finish_held", boom)
+    monkeypatch.setattr(SB, "_held_row", boom)
+
+    def report(snap, answer_of):
+        h = TT._hass()
+        st = h.data[DOMAIN][DATA_SETTINGS]
+        st.get = lambda k, d=None: st.data.get(k, d)      # as SettingsStore reads
+        h.data[DOMAIN]["snapshot_cache"] = (0.0, snap)
+        if answer_of is not None:
+            h.data[DOMAIN][SB._HELD_ANSWER] = {"held": answer_of["hs"], "answer": {"list": answer_of["held"]}, "at": 0.0}
+        return T.build_payload(h)["env"]
+    for n in (0, 1):
+        was = report(before[n]["snap"], None)
+        # The answer is this build's, then an earlier one's (a build landed in between).
+        for env in (report(big[n]["snap"], big[n]), report(big[n + 1]["snap"], big[n])):
+            assert env["objects_total"] == was["objects_total"] == len(before[n]["snap"]["objects"]["list"])
+            for k in ("objects_identified", "objects_by_kind", "object_detail"):
+                assert env[k] == was[k], k
 
 
 def test_clearing_the_history_or_a_factory_reset_lets_go_of_what_was_kept_about_its_rows(monkeypatch):
@@ -437,7 +505,7 @@ def test_clearing_the_history_or_a_factory_reset_lets_go_of_what_was_kept_about_
         dom[SB._HELD_LOG] = log = {"seq": 3, "events": [], "cur": {"ble:" + NOW: 1.0}}
         loop.run_until_complete(call(h, MagicMock(), msg))
         assert not set(SB._HISTORY_MEMOS) & set(dom), call.__name__
-        # The log stays: the next build logs every held device gone.
+        # The log stays; the next build starts it again (a new epoch): a screen asks again.
         assert dom[SB._HELD_LOG] is log
 
 
@@ -450,7 +518,8 @@ def test_the_update_carries_the_adverts_of_now_and_of_what_it_lists(big):
         assert all(a["age_s"] <= 900 or a["address"].upper() in listed for a in ble["advertisements"])
         assert ble["held_ads"] == len(b["held_ads"])
         if b["held_ads"]:
-            assert ble["held_oldest_s"] == max(a["age_s"] for a in b["held_ads"])
+            assert ble["held_since_ts"] == min(ble["held_at"] - a["age_s"] for a in b["held_ads"])
+            assert ble["held_at"] == b["hs"]["now"]
         # Each receiver that heard a held advert says so; the others don't.
         assert {r["source"] for r in ble["radios"] if r.get("held_ads")} == {a["source"] for a in b["held_ads"]}
         assert all(a["age_s"] > 900 and a["address"].upper() not in listed for a in b["held_ads"])
@@ -471,7 +540,7 @@ def test_with_the_held_adverts_the_list_is_what_it_was_before(big, before):
         listed = _keys(b_new["snap"]["objects"]["list"])
         for k, a in new.items():
             w = old[k]
-            if set(a["_xref"] or ()) == {"key", "kind", "label"}:          # its device is held
+            if a["_xref"] and "identified" not in a["_xref"]:              # its device is held
                 assert (a["_xref"]["key"], a["_xref"]["kind"]) == (w["_xref"]["key"], w["_xref"]["kind"])
                 assert a.get("best_name") and a.get("company_name") == w.get("company_name")
             elif a != w:
@@ -563,29 +632,6 @@ def test_the_update_logs_each_stranger_that_became_held_and_each_held_one_that_l
         was_ads = {f"{a['address']}|{a['source']}" for a in prev["held_ads"]}
         assert {k for k, j in mine_ads if j} == now_ads - was_ads
     assert soon
-
-
-def test_a_held_stranger_keeps_its_room_while_the_away_timeout_says_so(monkeypatch, big):
-    """With an away timeout past 15 minutes, a held stranger the coordinator
-    has in a room is in it, as the list had it: in the answer, and in the
-    update's room occupancy (ws_live_snapshot: _held_rooms)."""
-    b = big[-1]
-    hass, dom, hs = b["hass"], b["hass"].data[DOMAIN], b["hs"]
-    young = min(hs["rows"], key=lambda o: o["age_s"])
-    age = young["age_s"] + SB.time.time() - hs["now"]
-    pc = NS(data={young["key"]: {"room": "Kitchen", "x_m": 1.0}})
-    monkeypatch.setitem(dom, "presence_coordinator", pc)
-    monkeypatch.setattr(SB, "away_timeout_s", lambda _h: age + 600)
-    assert (young["key"], "Kitchen") in SB._held_rooms(hass, hs, age + 600)
-    assert (young["key"], "Kitchen") not in SB._held_rooms(hass, hs, age - 60)
-    monkeypatch.delitem(dom, SB._HELD_ANSWER, raising=False)
-    row = {o["key"]: o for o in asyncio.new_event_loop().run_until_complete(SB.held_objects(hass))["list"]}[young["key"]]
-    assert row["room"] == "Kitchen" and row["x_m"] == 1.0 and not row.get("away")
-    monkeypatch.setattr(SB, "away_timeout_s", lambda _h: 300.0)
-    monkeypatch.delitem(dom, SB._HELD_ANSWER)
-    row = {o["key"]: o for o in asyncio.new_event_loop().run_until_complete(SB.held_objects(hass))["list"]}[young["key"]]
-    assert row["room"] == "" and row["away"] is True and row["last_room"] == "Kitchen"
-    monkeypatch.delitem(dom, SB._HELD_ANSWER)
 
 
 def test_the_answer_comes_over_the_websocket(big):

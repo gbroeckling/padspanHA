@@ -599,7 +599,6 @@ snapshot:held_ads_answer
 snapshot:held_answer
 snapshot:held_count
 snapshot:held_heard
-snapshot:held_report
 snapshot:held_row
 snapshot:held_split
 snapshot:held_summary

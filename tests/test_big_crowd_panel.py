@@ -69,6 +69,19 @@ def test_a_stranger_leaving_the_update_is_kept_only_on_the_logs_word(seen):
                                "leftKept": True, "goneAfter": True, "answerGone": True, "watched": 0}
 
 
+def test_an_answers_copy_never_comes_back_once_the_update_listed_it(seen):
+    """bcprobe obj_stale: K in the answer, heard again (listed), then gone from the
+    update without being held (a merge took it, a mask): not shown again."""
+    assert seen["objStale"] == {"answerIn": ["ble:L", "ble:K", "ble:O"], "heardAgain": ["ble:L", "ble:K", "ble:O"],
+                                "absorbed": ["ble:L", "ble:O"], "later": ["ble:L", "ble:O"]}
+
+
+def test_held_now_with_no_copy_here_asks_again_at_most_every_30_s(seen):
+    # A label taken off an old device, a group formed again: never in the 2-minute band.
+    assert seen["unseen"] == {"soon": 1, "againSoon": 1, "later": 2}
+    assert seen["adUnseen"] == {"asksSoon": 1, "asksAgainSoon": 1, "asksLater": 2}
+
+
 def test_a_missed_part_of_the_log_shows_none_and_asks_again_later(seen):
     # Entries numbered past what the screen has seen, or another run: none, asked again 30 s later.
     assert seen["gap"] == {"had": 4, "none": 2, "calls": 2, "after": 2}
@@ -86,9 +99,14 @@ def test_a_failed_answer_shows_none_and_is_asked_for_again_later(seen):
 def test_a_day_on_a_street_stays_bounded(seen):
     # Two own devices, a stranger about to be held, another leaving that the log doesn't
     # name, and the 300 the server holds: never more kept or shown, two watched.
-    assert seen["day"] == {"maxShown": 304, "lastShown": 304, "maxKept": 300, "maxWatch": 2, "hours": 24, "calls": 1}
-    # Adverts: two in the update and the 200 the server holds, in order; the array bounded.
-    assert seen["adverts"]["day"] == {"maxShown": 202, "maxKept": 203, "ordered": True, "arrayBounded": True}
+    # Every hour one is heard again and held again (shown once throughout) and a second
+    # opening asks again.
+    assert seen["day"] == {"maxShown": 304, "maxKept": 300, "maxWatch": 3, "lastShown": 304, "once": True,
+                           "backOnce": True, "hours": 24, "calls": 25}
+    # Adverts: two in the update (three when one is heard again) and the 200 the server
+    # holds, each once, in order; a second visit each hour; the array bounded.
+    assert seen["adverts"]["day"] == {"maxShown": 203, "maxKept": 201, "ordered": True, "once": True, "calls": 25,
+                                      "arrayBounded": True}
 
 
 def test_the_objects_list(seen):
@@ -132,11 +150,24 @@ def test_the_held_adverts_go_back_into_the_update_on_screens_that_read_them(seen
     assert a["polls"] == 120 and a["lastAges"] == [4600, 7600]               # ten minutes of updates
     assert a["cut"] == ["C4:00:00:00:00:01|s1", "C4:00:00:00:00:02|s1", "C4:5A:00:00:00:0A|s2"]
     assert a["afterFail"] == 2 and a["otherSame"] and a["smallSame"]
+    # An update older than the answer (its clock behind): nothing still held let go.
+    assert a["staleKept"] == 3
     # On the log's word: E1:..:01 kept when it left (the log says held), E1:..:02 not; the
     # answer's 0A gone when the log says it left; a missed part of the log: the update's only.
     w = seen["adWord"]
     assert w["onWord"] == ["C4:00:00:00:00:01", "E1:00:00:00:00:01", "C4:00:00:00:00:02", "C4:5A:00:00:00:0A"]
     assert w["leftOut"] == ["C4:00:00:00:00:01", "E1:00:00:00:00:01", "C4:00:00:00:00:02"] and w["missed"] == 2
+
+
+def test_each_held_advert_once_through_a_second_visit_and_a_return(seen):
+    """bcprobe ads_dup: kept on the log's word, then a second visit within 30 s whose
+    answer has it too: once. ads_dup2: held, heard again, held again: once, the newest
+    copy, the other held advert never pushed out."""
+    assert seen["adTwice"] == {"afterCross": ["L1", "X", "H1", "H2"], "afterAnswer": ["L1", "X", "H1", "H2"],
+                               "nextUpdate": ["L1", "X", "H1", "H2"]}
+    assert seen["adBack"] == {"b1": ["L:5", "X:3005", "H:5005"], "b2": ["L:5", "X:2", "H:5010"],
+                              "b3": ["L:5", "X:895", "H:5015"], "b4": ["L:5", "X:900", "H:5020"],
+                              "b5": ["L:5", "X:905", "H:5025"]}
 
 
 def test_a_receiver_that_heard_held_adverts_is_called_what_it_was(seen):

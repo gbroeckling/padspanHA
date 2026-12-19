@@ -2643,6 +2643,10 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._loop_off_event_loop = True
             from .telemetry import bump  # noqa: PLC0415
             bump(self.hass, "poll_loop_moved_off")
+        # A big crowd (#91): the strangers the update leaves out are background
+        # objects (none is anyone's, all past _BACKGROUND_AGE_S), counted as the
+        # whole list counted them.
+        _counts["background"] += int((((snap.get("objects") or {}).get("summary") or {}).get("held_shown")) or 0)
         self.last_object_counts = dict(_counts)
 
         # ── RSSI vector capture (opt-in, session-scoped, off by default) ─────
