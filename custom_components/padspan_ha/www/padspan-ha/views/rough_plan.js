@@ -221,6 +221,7 @@ async function readScan(ctx, opts, file) {
   }
   const where = placedWords(ctx, r.placed);
   if (walking(ctx)) {                          // the walk-through says so itself, on its last screen
+    _forget();
     Object.assign(s, { walk: walkSteps().length, made: { id: r.map.id, walls: r.walls, where } });
     if (ctx.actions.mapsRefresh) await Promise.resolve(ctx.actions.mapsRefresh()).catch(() => {});
     redraw(ctx);
@@ -424,13 +425,39 @@ export function phoneOffer(ctx, opts = {}) {
   return card;
 }
 
+// ── The way back (2026-12-18: back from the scanning app, the Home Assistant app had reopened on its own Overview, and
+// the file picker was six taps away). From "Scan the floor" on, the walk-through notes in this browser that the person
+// is away scanning, with the floor chosen: PadSpan opened again with no link (panel.js), or by the walk-through's own
+// link, lands on its last screen, the file. localStorage, not sessionStorage: the Home Assistant app may be closed
+// while it is in the background, and its web view starts a new session. Forgotten when the scan is in or the walk-through
+// is closed, and after RESUME_MS.
+export const RESUME_KEY = "padspan_scan_walk";
+export const RESUME_MS = 2 * 3600 * 1000;
+const RESUME_FROM = 3;                                    // the walk-through's "Scan the floor"
+function _remember(s) { try { localStorage.setItem(RESUME_KEY, JSON.stringify({ floor: s.floor || "", until: Date.now() + RESUME_MS })); } catch (_e) { /* this page only */ } }
+function _forget() { try { localStorage.removeItem(RESUME_KEY); } catch (_e) { /* nothing kept */ } }
+/** The note while it holds, {floor, until}, or null. */
+export function resumeNote() {
+  try {
+    const n = JSON.parse(localStorage.getItem(RESUME_KEY) || "null");
+    return n && typeof n === "object" && Number(n.until) > Date.now() ? n : null;
+  } catch (_e) { return null; }
+}
 
 /** The walk-through's screen. `opts`: toBase64(file), floors [[id, name]], onMade(map) (see the plan), onClose(). */
 export function walk(ctx, opts) {
   const { el } = ctx.helpers, s = st(ctx), steps = walkSteps(), n = steps.length;
   const card = el("div", { class: "card", "data-rough": "walk", style: "max-width:560px;margin:0 auto" });
-  const close = () => { if (s.walk < n) tel(ctx, "walk_closed"); Object.assign(s, { walk: null, made: null, msg: "" }); opts.onClose(); };
+  const close = () => { if (s.walk < n) tel(ctx, "walk_closed"); _forget(); Object.assign(s, { walk: null, made: null, msg: "" }); opts.onClose(); };
   if (s.linked) { s.linked = false; tel(ctx, "walk"); tel(ctx, "walk_link"); }       // opened by its address (panel.js)
+  // Back from the scanning app (panel.js sets `resume` on opening, and with the link): straight to the file, on the floor
+  // chosen before. Without a note, the link starts at the first screen as it always has.
+  if (s.resume) {
+    s.resume = false;
+    const note = resumeNote();
+    if (note && s.walk < n) { s.walk = n - 1; if (note.floor) s.floor = note.floor; once(ctx, "walk_resumed"); }
+  }
+  if (s.walk >= RESUME_FROM && s.walk < n) _remember(s);
   if (s.walk > 0 && s.walk < n) once(ctx, "walk_" + (s.walk + 1));
   if (s.walk >= n) {                                      // the scan is in
     const made = s.made || {};

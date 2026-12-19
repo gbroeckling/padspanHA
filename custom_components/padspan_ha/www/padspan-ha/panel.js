@@ -273,6 +273,15 @@ function _loadView(id) {
   return _viewLoading[id];
 }
 
+/** Whether this browser was sent off from the room scan's walk-through to scan, and its note still holds: the key and
+ *  its {floor, until} are views/rough_plan.js's (RESUME_KEY, resumeNote), read here before that view has loaded. */
+function _scanWalkWaiting() {
+  try {
+    const n = JSON.parse(localStorage.getItem("padspan_scan_walk") || "null");
+    return !!n && Number(n.until) > Date.now();
+  } catch (e) { return false; }
+}
+
 // Settings → Tracking, where the usage report's card is: the way there when views/focus.js didn't load
 // (panel _openTesterSignup and _openUsageReport).
 function _showTrackingTab(panel) {
@@ -1190,6 +1199,12 @@ class PadSpanHaApp extends HTMLElement {
       // ?view=traceback&from=<s>&to=<s> (epoch seconds): Traceback over that window, every object
       // (Yesterday at home's link, presence_coordinator.yesterday_link).
       if (reqView === "traceback") this._tracebackWindow(q);
+      // Back from the room-scanning app with no link (the Home Assistant app reopens on its own Overview): Mapping, on the
+      // walk-through's file screen, while this browser's note of it holds (views/rough_plan.js RESUME_KEY, resumeNote).
+      if (!reqView && !reqFollow && _scanWalkWaiting()) {
+        this.state.view = "maps";
+        this.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 0, resume: true };
+      }
       this._linkRead();   // _urlLinks: this load's link is handled here
       this.state.kioskMode = q.get("kiosk") === "1";
     } catch(e) { /* ignore */ }
@@ -5752,8 +5767,9 @@ class PadSpanHaApp extends HTMLElement {
     // here so "edit this light" is one tap from the map you are using.
     const reqTab = q.get("tab");
     if (reqView === "maps" && reqTab && /^[a-z]+$/.test(reqTab)) this.state.mapsTab = reqTab;
-    // ?view=maps&guide=scan: the phone's walk-through of a room scan (views/rough_plan.js), for the person holding the phone.
-    if (reqView === "maps" && q.get("guide") === "scan") this.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 0, linked: true };
+    // ?view=maps&guide=scan: the phone's walk-through of a room scan (views/rough_plan.js), for the person holding the phone;
+    // on its last screen, the file, if this browser was sent off to scan (`resume`: rough_plan.js resumeNote).
+    if (reqView === "maps" && q.get("guide") === "scan") this.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 0, linked: true, resume: true };
     // ?view=calibration&tab=tune opens that Calibration tab (Results otherwise).
     if (reqView === "calibration" && reqTab && /^[a-z]+$/.test(reqTab)) this.state._calibTabRequest = reqTab;
     // ?view=settings&tab=atlas&part=atlas_weather (Live Aboard's ⋯ list):

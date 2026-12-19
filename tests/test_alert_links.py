@@ -517,6 +517,7 @@ def run():
 
 @pytest.mark.parametrize("case", [
     "load-guests", "open-guests", "open-guests-again", "open-after-load", "unrelated-route", "other-page", "unknown-view",
-    "not-there", "tab", "follow", "follow-by-id", "follow-old-link", "test-sends-key", "from-traceback"])
+    "not-there", "tab", "follow", "follow-by-id", "follow-old-link", "test-sends-key", "from-traceback",
+    "scan-resume-load", "scan-resume-link", "scan-no-note"])
 def test_the_panel_follows_the_link(run, case):
     assert run.get(case) is True, json.dumps(run.get(case), indent=2)

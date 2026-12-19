@@ -879,6 +879,50 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
       }
     }
   } finally { navigator.userAgent = UA_DESK; navigator.maxTouchPoints = 0; }
+
+  // ── The way back: from "Scan the floor" on, this browser keeps a note; PadSpan opened again picks up on the file ──
+  { const KEY = RP.RESUME_KEY;
+    check("way back: panel.js reads the same note at its start (tests/js/alert_links.mjs runs it)", src.includes(`localStorage.getItem("${KEY}")`) && src.includes("_scanWalkWaiting()"));
+    localStorage.removeItem(KEY);
+    const x = house({ tab: "library" });
+    x.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 0, floor: "main" };
+    let xr = await render(x);
+    for (let i = 0; i < 2; i++) { q(xr, '[data-rough="walk-next"]').click(); xr = await render(x); }
+    const before = localStorage.getItem(KEY);
+    q(xr, '[data-rough="walk-next"]').click(); xr = await render(x);
+    const note = JSON.parse(localStorage.getItem(KEY) || "null");
+    check("way back: no note before scanning, one from \"Scan the floor\" on, with the floor and how long it holds", before === null && note && note.floor === "main"
+      && note.until > Date.now() + RP.RESUME_MS - 60000 && note.until <= Date.now() + RP.RESUME_MS && RP.resumeNote().floor === "main", [before, note]);
+    // Opened again (panel.js: walk 0 and `resume`): straight to the file, on that floor, counted.
+    const y = house({ tab: "library" });
+    y.state.model.floors.push({ id: "upper", floor_id: "upper", name: "Upper" });
+    localStorage.setItem(KEY, JSON.stringify({ floor: "upper", until: Date.now() + 60000 }));
+    y.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 0, linked: true, resume: true };
+    let yr = await render(y);
+    const chosen = q(yr, '[data-rough="floor"]').children.find(o => o.selected);
+    check("way back: opened again, the file's screen on the floor chosen", q(yr, '[data-rough="walk-step"]').textContent.includes("step 6 of 6") && !!q(yr, '[data-rough="scan-file"]')
+      && chosen && chosen.getAttribute("value") === "upper" && y.state._roughPlan.floor === "upper" && ["walk_link", "walk_resumed"].every(w => rough(y).includes(w)), [yr.textContent.slice(0, 200), rough(y)]);
+    yr = await render(y);
+    check("way back: picked up once, the person can still go back", y.state._roughPlan.resume === false && !!q(yr, '[data-rough="walk-back"]') && rough(y).filter(w => w === "walk_resumed").length === 1);
+    await pick(yr, scanFile(true)); yr = await render(y);
+    const sent = y.calls.filter(c => c.type === "padspan_ha/maps_scan_create").pop();
+    check("way back: the scan goes to that floor, and the note is forgotten", sent && sent.floor_id === "upper" && !!q(yr, '[data-rough="walk-done"]') && localStorage.getItem(KEY) === null, [sent, localStorage.getItem(KEY)]);
+    // Closed: forgotten. No note, or one gone stale: the link starts at the first screen, as it always has.
+    localStorage.setItem(KEY, JSON.stringify({ floor: "main", until: Date.now() + 60000 }));
+    const z = house({ tab: "library" });
+    z.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 3 };
+    let zr = await render(z);
+    q(zr, '[data-rough="walk-close"]').click(); zr = await render(z);
+    check("way back: Close forgets it", localStorage.getItem(KEY) === null);
+    for (const [name, stale] of [["none", null], ["stale", { floor: "main", until: Date.now() - 1 }]]) {
+      if (stale) localStorage.setItem(KEY, JSON.stringify(stale)); else localStorage.removeItem(KEY);
+      const l = house({ tab: "library" });
+      l.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 0, linked: true, resume: true };
+      const lr = await render(l);
+      check(`way back: ${name}: the link starts at the first screen`, q(lr, '[data-rough="walk-step"]').textContent.includes("step 1 of 6") && !rough(l).includes("walk_resumed"));
+    }
+    localStorage.removeItem(KEY);
+  }
 }
 
 // ── Carry-along (views/plan_carry.js, 2026-11-16): a moved plan's line in the Library; nothing ticked; only the ticked move ──
