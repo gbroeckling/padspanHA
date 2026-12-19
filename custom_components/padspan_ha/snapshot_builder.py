@@ -4300,12 +4300,12 @@ def slim_snapshot(snap: dict, followed: set[str]) -> dict:
 
 
 _HELD_ANSWER_LOCK = "_obj_hist_held_answer_lock"
-# What the coordinator's overlay (ws_live_snapshot) lays over a device. The pin
+# What the coordinator's overlay (ws_live_snapshot) merges into a device. The pin
 # fields too (issue #89): a pinned beacon's declared position and its drift from
 # the solve. The coordinator has always set them; left off this list, Overview
 # could not draw a pinned beacon at its pin, and Calibration's matrix never got
 # its anchor rows.
-_COORD_KEYS = ("x_m", "y_m", "floor_id", "knn_confidence",
+_MERGE_KEYS = ("x_m", "y_m", "floor_id", "knn_confidence",
                "room", "room_confidence", "rssi_margin_confidence",
                "outside", "_smoothed", "_stale", "room_unsure", "placed_by", "floor_split",
                "_pinned", "anchor_true_x_m", "anchor_true_y_m",
@@ -4320,7 +4320,7 @@ def _coordinator_overlay(pc: Any, objs: list) -> None:
         smoothed = data.get(obj.get("key", "")) if obj.get("key") else None
         if not smoothed:
             continue
-        for mk in _COORD_KEYS:
+        for mk in _MERGE_KEYS:
             val = smoothed.get(mk)
             if val is not None:
                 obj[mk] = val

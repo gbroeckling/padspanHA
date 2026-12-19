@@ -598,11 +598,10 @@ snapshot:held_ads
 snapshot:held_ads_answer
 snapshot:held_answer
 snapshot:held_count
-snapshot:held_fold
 snapshot:held_heard
-snapshot:held_merge
-snapshot:held_merged_finish
+snapshot:held_report
 snapshot:held_row
+snapshot:held_split
 snapshot:held_summary
 snapshot:ibeacon
 snapshot:ingest_policy
