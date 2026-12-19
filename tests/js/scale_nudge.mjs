@@ -812,6 +812,73 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
     await pick(xr, scanFile(false)); xr = await render(x);
     check("walk-through: a wrong file says DXF or USDZ", xr.textContent.includes("Check it is the DXF or USDZ file the scanning app saved"), xr.textContent.slice(0, 500));
   }
+
+  // ── Scanning first on an iPhone or iPad whose person has one with LiDAR; nothing changes anywhere else ──
+  const UA_DESK = navigator.userAgent;
+  const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Home Assistant/2025.12.1 (io.robbie.HomeAssistant; build:2025.1371; iOS 18.6.0) Mobile/HomeAssistant, like Safari";
+  const IPAD_DESKTOP = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15";
+  const P14 = { name: "Sam's iPhone", model: "iPhone15,2", model_name: "iPhone 14 Pro", lidar: true };
+  const P17 = { name: "Sam's iPhone", model: "iPhone18,3", model_name: "iPhone 17", lidar: false };
+  const onDevice = async (ua, touch, devices, o = {}) => {
+    navigator.userAgent = ua; navigator.maxTouchPoints = touch;
+    const x = house({ tab: "upload", ...o });
+    const asked = [];
+    x.ctx.actions.wsCall = async (type) => { asked.push(type); return type === "padspan_ha/my_apple_devices" ? { devices } : {}; };
+    x.state._mapsUploadFloorId = o.floor || "main";
+    await render(x); for (let i = 0; i < 4; i++) await tick();
+    return { x, asked, root: await render(x) };
+  };
+  check("the device: an iPhone in the Home Assistant app, an iPad's desktop Safari by its touch, not a Mac or a PC",
+    RP.appleHandheld({ userAgent: IPHONE }) === "iPhone" && RP.appleHandheld({ userAgent: IPAD_DESKTOP, maxTouchPoints: 5 }) === "iPad"
+    && RP.appleHandheld({ userAgent: IPAD_DESKTOP, maxTouchPoints: 0 }) === "" && RP.appleHandheld({ userAgent: UA_DESK }) === "");
+  try {
+    { // A LiDAR iPhone, a floor with no plan: offered on Upload, above the list; pressed, the walk-through on that floor.
+      const { x, asked, root: r0 } = await onDevice(IPHONE, 5, [P17, P14]);
+      const kids = r0.querySelectorAll("[data-rough]").map(n => n.getAttribute("data-rough"));
+      const offer = q(r0, '[data-rough="phone-first"]');
+      check("phone first: offered on Upload for a floor with no plan, before the ways", offer && kids.indexOf("phone-first") < kids.indexOf("link")
+        && q(r0, '[data-rough="phone-go"]').textContent === "Scan this room with your iPhone" && offer.textContent.includes("iPhone 14 Pro has LiDAR")
+        && asked.filter(t => t === "padspan_ha/my_apple_devices").length === 1 && rough(x).filter(w => w === "phone_first").length === 1, [kids, rough(x)]);
+      let r1 = r0;
+      q(r1, '[data-rough="link"]').click(); r1 = await render(x);
+      const card = q(r1, '[data-rough="card"]'), inCard = card.querySelectorAll("[data-rough]").map(n => n.getAttribute("data-rough"));
+      check("phone first: the list open, it heads the list, once on the page", inCard[0] === "phone-first" && r1.querySelectorAll('[data-rough="phone-first"]').length === 1, inCard);
+      q(r1, '[data-rough="kind-scan"]').click(); r1 = await render(x);
+      check("phone first: the scan's way asks no \"someone else, or are you on the phone?\"", !!q(r1, '[data-rough="scan-file"]') && !q(r1, '[data-rough="phone"]')
+        && !r1.textContent.includes("Is someone else doing the scan"));
+      x.state._mapsUploadFloorId = "upper"; x.state.model.floors.push({ id: "upper", floor_id: "upper", name: "Upper" });
+      r1 = await render(x);
+      q(r1, '[data-rough="phone-go"]').click(); r1 = await render(x);
+      check("phone first: pressed, the walk-through starts, on the floor chosen on Upload, counted", !!q(r1, '[data-rough="walk"]') && x.state._roughPlan.walk === 0
+        && x.state._roughPlan.floor === "upper" && ["phone_first_go", "walk"].every(w => rough(x).includes(w)), [x.state._roughPlan, rough(x)]);
+    }
+    { // A floor that has a plan: nothing on Upload until the list is opened; there it still comes first.
+      const { x, root } = await onDevice(IPHONE, 5, [P14], { maps: [{ id: "m1", name: "Main", floor_id: "main", image: { width: 10, height: 10 }, receivers: [], room_bounds: {} }] });
+      let r = root;
+      const none = !q(r, '[data-rough="phone-first"]');
+      q(r, '[data-rough="link"]').click(); r = await render(x);
+      check("phone first: a floor with a plan offers it only at the head of the list", none && q(r, '[data-rough="card"]').querySelectorAll("[data-rough]")[0].getAttribute("data-rough") === "phone-first",
+        [none, q(r, '[data-rough="card"]') && q(r, '[data-rough="card"]').querySelectorAll("[data-rough]").map(n => n.getAttribute("data-rough"))]);
+    }
+    { const { root } = await onDevice(IPAD_DESKTOP, 5, [{ name: "iPad", model: "iPad13,8", model_name: "iPad Pro 12.9-inch (5th gen)", lidar: true }]);
+      check("phone first: an iPad says iPad", q(root, '[data-rough="phone-go"]') && q(root, '[data-rough="phone-go"]').textContent === "Scan this room with your iPad"); }
+    { // Without LiDAR the question stays; on a computer the devices are never even asked for.
+      const { x, root } = await onDevice(IPHONE, 5, [P17]);
+      let r = root;
+      q(r, '[data-rough="link"]').click(); r = await render(x);
+      q(r, '[data-rough="kind-scan"]').click(); r = await render(x);
+      check("phone first: an iPhone without LiDAR changes nothing", !q(r, '[data-rough="phone-first"]') && !!q(r, '[data-rough="phone"]') && !rough(x).includes("phone_first"));
+      const d = await onDevice(UA_DESK, 0, [P14]);
+      let dr = d.root;
+      q(dr, '[data-rough="link"]').click(); dr = await render(d.x);
+      q(dr, '[data-rough="kind-scan"]').click(); dr = await render(d.x);
+      check("phone first: on a computer, nothing new and nothing asked", !q(dr, '[data-rough="phone-first"]') && !!q(dr, '[data-rough="phone"]') && !d.asked.length, d.asked);
+      for (const [name, o] of [["Sample", { dataMode: "sample" }], ["non-admin", { admin: false }], ["wall screen", { kiosk: true }]]) {
+        const w = await onDevice(IPHONE, 5, [P14], o);
+        check(`phone first: ${name}: not offered`, !q(w.root, '[data-rough="phone-first"]') && !w.asked.length, w.asked);
+      }
+    }
+  } finally { navigator.userAgent = UA_DESK; navigator.maxTouchPoints = 0; }
 }
 
 // ── Carry-along (views/plan_carry.js, 2026-11-16): a moved plan's line in the Library; nothing ticked; only the ticked move ──

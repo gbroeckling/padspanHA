@@ -306,5 +306,8 @@
 "Then come back to PadSpan and give it the file.": "Komm dann zu PadSpan zurück und gib ihm die Datei.",
 "Check it is the DXF or USDZ file the scanning app saved, and try again.": "Prüfe, ob es die DXF- oder USDZ-Datei ist, die die Scan-App gesichert hat, und versuch es noch einmal.",
 "The scan file (.dxf, .usdz or .json):": "Die Scan-Datei (.dxf, .usdz oder .json):",
-"OpenPlan3D on the App Store": "OpenPlan3D im App Store"
+"OpenPlan3D on the App Store": "OpenPlan3D im App Store",
+"Scan this room with your iPhone": "Diesen Raum mit deinem iPhone scannen",
+"Scan this room with your iPad": "Diesen Raum mit deinem iPad scannen",
+"{phone} has LiDAR: it measures the walls for you, nothing to draw or measure. A few minutes, step by step.": "{phone} hat LiDAR: Es misst die Wände für dich, nichts zu zeichnen oder zu messen. Ein paar Minuten, Schritt für Schritt."
 }

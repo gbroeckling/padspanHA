@@ -306,5 +306,8 @@
 "Then come back to PadSpan and give it the file.": "Kom daarna terug naar PadSpan en geef het het bestand.",
 "Check it is the DXF or USDZ file the scanning app saved, and try again.": "Controleer of het het DXF- of USDZ-bestand is dat de scan-app bewaarde, en probeer het opnieuw.",
 "The scan file (.dxf, .usdz or .json):": "Het scanbestand (.dxf, .usdz of .json):",
-"OpenPlan3D on the App Store": "OpenPlan3D in de App Store"
+"OpenPlan3D on the App Store": "OpenPlan3D in de App Store",
+"Scan this room with your iPhone": "Deze kamer scannen met je iPhone",
+"Scan this room with your iPad": "Deze kamer scannen met je iPad",
+"{phone} has LiDAR: it measures the walls for you, nothing to draw or measure. A few minutes, step by step.": "{phone} heeft LiDAR: hij meet de muren voor je, niets te tekenen of te meten. Een paar minuten, stap voor stap."
 }

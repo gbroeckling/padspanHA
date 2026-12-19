@@ -362,13 +362,14 @@ export function lidarLines(devs) {
 }
 function _myDevices(ctx, s) {
   if (s.apple !== undefined || ctx.state.dataMode !== "live" || !ctx.actions.wsCall) return;
-  s.apple = null;                                   // asked once a walk-through
+  s.apple = null;                                   // asked once a walk-through (and once for scanning first, below)
   Promise.resolve().then(() => ctx.actions.wsCall("padspan_ha/my_apple_devices", {})).then((r) => {
     s.apple = (r && Array.isArray(r.devices)) ? r.devices : [];
-    if (s.apple.some(d => d.lidar === true)) once(ctx, "walk_lidar_yes");
-    if (s.apple.some(d => d.lidar === false)) once(ctx, "walk_lidar_no");
-    if (s.apple.some(d => d.lidar !== true && d.lidar !== false)) once(ctx, "walk_lidar_unknown");
-    if (walking(ctx) && s.walk === 0 && s.apple.length) redraw(ctx);
+    const w = walking(ctx);
+    if (w && s.apple.some(d => d.lidar === true)) once(ctx, "walk_lidar_yes");
+    if (w && s.apple.some(d => d.lidar === false)) once(ctx, "walk_lidar_no");
+    if (w && s.apple.some(d => d.lidar !== true && d.lidar !== false)) once(ctx, "walk_lidar_unknown");
+    if (w ? s.walk === 0 && s.apple.length : s.apple.some(d => d.lidar === true)) redraw(ctx);
   }).catch(() => { s.apple = []; });
 }
 export const walking = (ctx) => { const s = ctx.state._roughPlan; return !!s && typeof s.walk === "number"; };
@@ -381,6 +382,46 @@ const ANOTHER_APP = () => t("Another RoomPlan app works too if it exports USDZ, 
 function appLink(ctx, big) {
   return ctx.helpers.el("a", { href: SCAN_APP_URL, target: "_blank", rel: "noopener noreferrer", class: "btn inline", "data-rough": "app-link",
     style: (big ? BIG : "font-size:13px") + ";text-decoration:none" }, t("OpenPlan3D on the App Store"));
+}
+
+// ── Scanning first (2026-12-18, the owner: "use anything you learn here to improve the lidar functionality for users")
+// PadSpan open on an iPhone or iPad whose signed-in person has one with LiDAR (padspan_ha/my_apple_devices): "Scan this
+// room with your iPhone" heads the ways to a plan, and Mapping → Upload offers it for a floor with no plan. Nothing
+// changes anywhere else: the devices are asked for only on an iPhone or iPad.
+// The device is told by its user agent: an iPhone's and an iPad's say so, in the Home Assistant app too (its web view
+// adds "Home Assistant/<version> (…) Mobile/HomeAssistant, like Safari" after WebKit's own, which names the device:
+// home-assistant/iOS Sources/Shared/API/HAAPI.swift applicationNameForUserAgent). An iPad's Safari asks for the desktop
+// site and says "Macintosh": a Mac has no touch screen, so touch points tell them apart.
+/** Whether this page is on an iPhone or an iPad: "iPhone", "iPad", or "". */
+export function appleHandheld(nav = globalThis.navigator) {
+  const ua = String((nav && nav.userAgent) || "");
+  if (/iPhone|iPod/.test(ua)) return "iPhone";
+  return /iPad/.test(ua) || (/Macintosh/.test(ua) && Number(nav && nav.maxTouchPoints) > 1) ? "iPad" : "";
+}
+/** Scanning first: the house's own data, an administrator, not a wall screen, on an iPhone or iPad, and the signed-in
+ *  person has one with LiDAR. Asks the server for their devices the first time (redraws when one has it). */
+export function phoneFirst(ctx) {
+  const state = ctx.state;
+  if (state.dataMode !== "live" || state.kioskMode || ctx.hass?.user?.is_admin === false || !appleHandheld()) return false;
+  const s = st(ctx);
+  _myDevices(ctx, s);
+  return Array.isArray(s.apple) && s.apple.some(d => d && d.lidar === true);
+}
+/** "Scan this room with your iPhone": the walk-through on the floor `opts.floorId()`; null where it isn't offered. */
+export function phoneOffer(ctx, opts = {}) {
+  if (!phoneFirst(ctx)) return null;
+  const { el } = ctx.helpers, s = st(ctx), mine = s.apple.find(d => d && d.lidar === true);
+  once(ctx, "phone_first");
+  const card = el("div", { "data-rough": "phone-first", style: "margin:6px 0 10px;padding:10px 12px;border:1px solid #2d6a4f;border-radius:8px;background:#0a1f14" });
+  card.appendChild(btn(ctx, appleHandheld() === "iPad" ? t("Scan this room with your iPad") : t("Scan this room with your iPhone"), () => {
+    tel(ctx, "phone_first_go");
+    const f = opts.floorId && opts.floorId();
+    if (f) s.floor = f;
+    startWalk(ctx);
+  }, { primary: true, attrs: { "data-rough": "phone-go", style: BIG } }));
+  card.appendChild(MUTED(ctx, t("{phone} has LiDAR: it measures the walls for you, nothing to draw or measure. A few minutes, step by step.",
+    { phone: mine.model_name || mine.name || mine.model })));
+  return card;
 }
 
 
@@ -459,7 +500,8 @@ function body(ctx, kind, opts) {
     hand.appendChild(MUTED(ctx, t("To open the guide on their phone, send them this address. It opens in the Home Assistant app or a browser signed in to this house:")));
     hand.appendChild(row(ctx, [addr, btn(ctx, t("Copy"), () => { try { navigator.clipboard.writeText(walkLink()).then(() => ctx.toast && ctx.toast(t("Address copied"))).catch(() => {}); } catch (_e) { if (addr.select) addr.select(); } },
       { attrs: { "data-rough": "walk-copy" } })], "margin:4px 0"));
-    wrap.appendChild(hand);
+    // Not asked where scanning comes first (phoneFirst): they are on the phone, and the list starts with its guide.
+    if (!phoneFirst(ctx)) wrap.appendChild(hand);
   } else if (kind === "file") {
     wrap.appendChild(row(ctx, [el("span", { style: "font-size:13px;color:#cbd5e1" }, t("Which floor is it?")), floorPick(ctx, opts)]));
     const side = el("div", { style: "max-width:520px" });
@@ -492,6 +534,7 @@ export function render(ctx, opts) {
   card.appendChild(el("div", { style: "font-weight:700;font-size:14px;color:#e2e8f0" }, t("Ways to get a floor plan")));
   card.appendChild(P(ctx, t("PadSpan needs a plan of each floor to place rooms and receivers on. It doesn't have to be an architect's drawing.") + " " +
     t("Take the first of these you can; the further down the list, the rougher the plan.")));
+  { const first = phoneOffer(ctx, opts); if (first) card.appendChild(first); }
   for (const kind of KINDS) {
     if (kind === "vacuum" && !opts.vacuumOn && ctx.state.complexity === "basic") continue;      // Basic has no Settings → Features to send them to
     const [title, why] = TITLES()[kind], open = s.kind === kind;

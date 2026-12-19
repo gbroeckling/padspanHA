@@ -1279,13 +1279,22 @@ function _upload(ctx, helpBtn, isBasic){
   } else if(!floorSel.value && floors[0]){
     floorSel.value = floors[0].id;
   }
-  floorSel.addEventListener("change", ()=>{ ctx.state._mapsUploadFloorId = floorSel.value; });
+  floorSel.addEventListener("change", ()=>{
+    ctx.state._mapsUploadFloorId = floorSel.value;
+    if (ROUGH && ROUGH.phoneFirst && ROUGH.phoneFirst(ctx)) ctx.actions.renderRooms();      // its scan offer follows the floor
+  });
 
   // Every picture is taken for a proper, to-scale plan unless the person says otherwise: this tick (their own sketch),
   // or one of the other ways to a plan below (rough_plan.js). Live only: the demo house's plans are what they are.
   const _roughOn = !!ROUGH && ctx.state.dataMode === "live";
   // The ways to a plan open straight under their own button, above the form two of them lead to.
   if (_roughOn) {
+    // On an iPhone or iPad with LiDAR (rough_plan.js phoneFirst, asked here so the list has the answer when opened): a
+    // floor with no plan offers its scan here, before the list (which starts with it when open).
+    if (ROUGH.phoneFirst(ctx) && !ROUGH.isOpen(ctx) && !(ctx.state.maps?.list || []).some(m => String(m.floor_id || "main") === String(floorSel.value))) {
+      const offer = ROUGH.phoneOffer(ctx, { floorId: () => floorSel.value });
+      if (offer) card.appendChild(offer);
+    }
     card.appendChild(ROUGH.link(ctx));
     if (ROUGH.isOpen(ctx)) card.appendChild(ROUGH.render(ctx, {
       floors: _houseFloors(ctx), floorId: () => ctx.state._mapsUploadFloorId || "", toBase64: async (f) => _arrayBufferToBase64(await f.arrayBuffer()),

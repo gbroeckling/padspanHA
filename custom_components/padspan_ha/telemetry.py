@@ -1456,8 +1456,11 @@ ROUGH_PLAN_WORDS: tuple[str, ...] = ("opened", "have", "scan", "vacuum", "sketch
 # kind, how many walls it had as a band, whether the phone named its rooms, and whether it was given from a phone.
 # 2026-12-13: its first screen named the signed-in person's own iPhone or iPad (ws_my_apple_devices): one with LiDAR, one
 # known to have none, one PadSpan can't tell; and "Other ways to get a plan" pressed from it.
+# 2026-12-18: on an iPhone or iPad whose person has one with LiDAR, "Scan this room with your iPhone" shown first (once a
+# page) and pressed.
 ROUGH_PLAN_WALK: tuple[str, ...] = ("seen", "walk_link", "walk_2", "walk_3", "walk_4", "walk_5", "walk_6", "walk_closed", "walk_done", "walk_again",
-                                    "walk_lidar_yes", "walk_lidar_no", "walk_lidar_unknown", "walk_other_ways")
+                                    "walk_lidar_yes", "walk_lidar_no", "walk_lidar_unknown", "walk_other_ways",
+                                    "phone_first", "phone_first_go")
 ROUGH_PLAN_SCAN: tuple[str, ...] = ("scan_refused_size", "scan_refused_unreadable", "scan_refused_not_scan", "scan_refused_empty",
                                     "scan_usdz", "scan_json", "scan_dxf", "scan_walls_1_4", "scan_walls_5_12", "scan_walls_13_30", "scan_walls_gt30",
                                     "scan_named", "scan_phone", "scan_snap", "scan_room_used",
