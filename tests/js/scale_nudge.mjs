@@ -103,9 +103,11 @@ function house(o = {}) {
         state.maps.list.push(m); state.model.map_transforms.pf1 = { scale_x_m: 9, scale_y_m: 5, reference_measurements: [{}] };
         return { ok: true, map: m, walls: 5, rooms: 2, heights_m: [], warnings: [], file: "easy_floorplan", named: true, skipped, scale: p.across ? "typed" : "doors" };
       }
-      if (p.file_base64 !== "AAAAAAAAAAA=") return { ok: false, code: "not_scan", message: "Not a USDZ file (it could not be opened)" };
+      // A room scan: eight bytes are a USDZ, nine a DXF (OpenPlan3D's export, read down the same command).
+      const dxf = p.file_base64 === "AAAAAAAAAAAA";
+      if (p.file_base64 !== "AAAAAAAAAAA=" && !dxf) return { ok: false, code: "not_scan", message: "Not a USDZ file (it could not be opened)" };
       const m = { id: "sc1", name: p.name || "Room scan", floor_id: p.floor_id, kind: "scan", image: { width: 500, height: 400 }, receivers: [], room_bounds: {} };
-      state.maps.list.push(m); state.model.map_transforms.sc1 = { scale_x_m: 5, scale_y_m: 4, reference_measurements: [{}] }; return { ok: true, map: m, walls: 4, rooms: 1, heights_m: [2.5], warnings: [], file: "usdz", named: true, ...(o.placed ? { placed: o.placed } : {}) }; },
+      state.maps.list.push(m); state.model.map_transforms.sc1 = { scale_x_m: 5, scale_y_m: 4, reference_measurements: [{}] }; return { ok: true, map: m, walls: 4, rooms: 1, heights_m: [2.5], warnings: [], file: dxf ? "dxf" : "usdz", named: !dxf, ...(o.placed ? { placed: o.placed } : {}) }; },
     "padspan_ha/receivers_to_rooms": () => ({ ok: true, ready: o.ready || [], skipped: [], undo: 0 }),
     "padspan_ha/settings_set": (p) => ({ settings: { ...state.settings, ...p } }),
   };
@@ -767,6 +769,49 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
   const sm = house({ tab: "upload", dataMode: "sample" });
   const smr = await render(sm);
   check("Sample: no ways to a plan, no sketch tick", !q(smr, '[data-rough="link"]') && !q(smr, '[data-upload="sketch"]'));
+
+  // ── 2026-12-18, the owner's first LiDAR scan (OpenPlan3D on an iPhone 14 Pro; its export has no USDZ, its DXF reads) ──
+  const APP = "https://apps.apple.com/app/id6759076170";
+  { // The app named, with its steps and its App Store page; any other RoomPlan app still welcome; DXF in the words.
+    const x = house({ tab: "upload" });
+    let xr = await render(x);
+    q(xr, '[data-rough="link"]').click(); xr = await render(x);
+    q(xr, '[data-rough="kind-scan"]').click(); xr = await render(x);
+    const steps = q(xr, '[data-rough="steps-scan"]').textContent, link = q(xr, '[data-rough="app-link"]');
+    check("the scan's steps name OpenPlan3D and its export, nothing of searching the App Store", RP.SCAN_APP_URL === APP
+      && ["Install OpenPlan3D", "Start Scanning", "the ↑ button (bottom right)", "Export CAD Drawing (DXF)", "Save to Files",
+        "Another RoomPlan app works too if it exports USDZ, RoomPlan JSON or DXF."].every(w => steps.includes(w))
+      && !/search the App Store/.test(steps) && link && link.getAttribute("href") === APP && link.getAttribute("target") === "_blank", steps);
+    check("the scan's file: DXF said, still no accept list (an iPhone greys out a .usdz)", steps.includes("The scan file (.dxf, .usdz or .json):")
+      && !q(xr, '[data-rough="scan-file"]').getAttribute("accept"));
+    // OpenPlan3D's DXF through the scan's own picker: the same command, the plan opened, counted as a DXF.
+    await pick(xr, { name: "Spare Bedroom.dxf", size: 40000, arrayBuffer: async () => new ArrayBuffer(9) });
+    const dc = x.calls.filter(c => c.type === "padspan_ha/maps_scan_create").pop();
+    check("a DXF from the scan's picker goes to the scan's command, named, and opens", dc && dc.name === "Spare Bedroom" && dc.file_base64 === "AAAAAAAAAAAA"
+      && x.state.activeMapId === "sc1" && x.toasts.some(t => t.includes("Scan read: 4 walls")), [dc, x.toasts]);
+    check("a DXF scan is counted as one, never as a USDZ", rough(x).includes("scan_dxf") && !rough(x).includes("scan_usdz") && rough(x).includes("scan_made"), rough(x));
+    // Too large: what to export, DXF first.
+    const big = house({ tab: "upload" });
+    let br = await render(big);
+    q(br, '[data-rough="link"]').click(); br = await render(big);
+    q(br, '[data-rough="kind-scan"]').click(); br = await render(big);
+    await pick(br, { name: "scan.usdz", size: RP.SCAN_MAX_BYTES + 1, arrayBuffer: async () => new ArrayBuffer(8) }); br = await render(big);
+    check("a file too large says to export the room scan itself, DXF or USDZ", br.textContent.includes("export the room scan itself (DXF or USDZ)"), br.textContent.slice(0, 500));
+  }
+  { // The walk-through: the app on its 2nd screen with its App Store page, the export on its 5th, DXF in its file's words.
+    const x = house({ tab: "library" });
+    x.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 1 };
+    let xr = await render(x);
+    check("walk-through: the app's screen names OpenPlan3D, links its page, welcomes another RoomPlan app", q(xr, '[data-rough="walk-title"]').textContent === "Get the scanning app"
+      && xr.textContent.includes("Install OpenPlan3D from the App Store. It is free.") && xr.textContent.includes("Another RoomPlan app works too")
+      && q(xr, '[data-rough="app-link"]') && q(xr, '[data-rough="app-link"]').getAttribute("href") === APP, xr.textContent.slice(0, 500));
+    x.state._roughPlan.walk = 4; xr = await render(x);
+    check("walk-through: saving the file is OpenPlan3D's export", xr.textContent.includes("the ↑ button at the bottom right, then Export CAD Drawing (DXF)")
+      && xr.textContent.includes("Save to Files") && !/USDZ/.test(q(xr, '[data-rough="walk"]').textContent) && !q(xr, '[data-rough="app-link"]'), xr.textContent.slice(0, 500));
+    x.state._roughPlan.walk = 5; xr = await render(x);
+    await pick(xr, scanFile(false)); xr = await render(x);
+    check("walk-through: a wrong file says DXF or USDZ", xr.textContent.includes("Check it is the DXF or USDZ file the scanning app saved"), xr.textContent.slice(0, 500));
+  }
 }
 
 // ── Carry-along (views/plan_carry.js, 2026-11-16): a moved plan's line in the Library; nothing ticked; only the ticked move ──
