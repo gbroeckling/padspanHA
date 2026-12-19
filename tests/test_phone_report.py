@@ -40,7 +40,7 @@ from custom_components.padspan_ha.const import DATA_OBJECTS, DATA_SETTINGS, DOMA
 from custom_components.padspan_ha.label_follow import LabelLinks
 
 _IRK_A = "00112233445566778899aabbccddeeff"          # the iPhone's key, from irk-capture
-_IRK_C = "ffeeddccbbaa99887766554433221100"          # the watch's, from Private BLE Device
+_IRK_C = "a1b2c3d4e5f60718293a4b5c6d7e8f90"          # the watch's, from Private BLE Device
 _MAC_SAM = "5A:11:22:33:44:55"                        # a rotating address, named by hand
 _MAC_KEYS = "D4:11:22:33:44:66"                       # a key ring's fixed address
 _UUID_J = "fda50693-a4e2-4fb1-afcf-c6eb07647825"      # the Android phone's Companion app beacon
@@ -248,11 +248,15 @@ def test_the_explicit_links_that_tie(house):
     objs["ble:5B:22:33:44:55:66"] = {"key": "ble:5B:22:33:44:55:66", "kind": "ble", "address": "5B:22:33:44:55:66",
                                      "age_s": 2.0, "room": "Hall", "user_label": "Pocket", "identified": True,
                                      "address_type": "random", "device": {"device_id": "dev-robin"}}
-    # Sam's address, whose person lists PadSpan's own tracker for it.
+    # Sam's address, whose person lists PadSpan's own tracker for it. The object carries the temporary padspan_id
+    # every snapshot stamps on it, which device_tracker._stable_uid_key does not trust: its tracker's unique_id
+    # is built from the key.
+    from custom_components.padspan_ha.device_tracker import _stable_uid_key, tracker_unique_id
+    objs[_SAM]["padspan_id"] = "eph_5a1122334455"
+    uid = tracker_unique_id(_stable_uid_key(house, _SAM, objs[_SAM]))
+    assert uid == f"padspan_ha__ble_{_MAC_SAM.replace(':', '_')}__tracker"
     house.ents["device_tracker.sam"] = SimpleNamespace(entity_id="device_tracker.sam", device_id=None, platform=DOMAIN,
-                                                       disabled_by=None, config_entry_id=None,
-                                                       unique_id=f"{DOMAIN}__{_MAC_SAM.replace(':', '_')}__tracker")
-    objs[_SAM]["canonical_id"] = _MAC_SAM
+                                                       disabled_by=None, config_entry_id=None, unique_id=uid)
     house.persons.append(_st("person.sam", "home", friendly_name="Sam", device_trackers=["device_tracker.sam"]))
     known = P.classify(house, objs, _mine(objs))
     t = known.tracks["ble:5B:22:33:44:55:66"]
@@ -263,18 +267,18 @@ def test_the_explicit_links_that_tie(house):
 def test_each_phone_is_classified_by_kind_way_and_who_can_say_it_is_home(house):
     objs = _objects()
     known = P.classify(house, objs, _mine(objs))
-    got = {k: (t.kind, t.way, t.own, t.people, t.gate) for k, t in known.tracks.items()}
+    got = {k: (t.kind, t.way, t.own, t.gate, t.person.entity_id if t.person else None) for k, t in known.tracks.items()}
     assert got == {
-        # The key from irk-capture, tied to its Companion app: the phone's own GPS first, then Alex's router.
-        # Never PadSpan's own tracker for it.
-        _KEY_A: ("iphone", "key_irk_capture", ["device_tracker.alex_iphone"], ["device_tracker.alex_router"], "home"),
-        # The watch's key: its own tracker is Private BLE Device's, which hears Bluetooth: never asked.
-        # Its person (by that tracker) has another, the iPad's GPS, that says whether Casey is home.
-        _KEY_C: ("apple_watch", "key_private_ble_device", [], ["device_tracker.casey_ipad"], "home"),
-        # A rotating address someone named: nothing links it to anyone, so nothing says home: counted all day.
-        _SAM: ("iphone", "addr", [], [], "day"),
+        # The key from irk-capture, tied to its Companion app: the phone's own GPS says home. Never PadSpan's
+        # own tracker, nor Alex's router.
+        _KEY_A: ("iphone", "key_irk_capture", ["device_tracker.alex_iphone"], "home", "person.alex"),
+        # The watch's key: its own tracker is Private BLE Device's, which hears Bluetooth: never asked. Whose it
+        # is (that tracker is Casey's) gives it no home signal: counted all day.
+        _KEY_C: ("apple_watch", "key_private_ble_device", [], "day", "person.casey"),
+        # A rotating address someone named: nothing links it to anyone: counted all day.
+        _SAM: ("iphone", "addr", [], "day", None),
         # The Android phone's Companion app beacon (its UUID is the transmitter's).
-        _IB_J: ("android", "app", ["device_tracker.jordan_pixel"], [], "home"),
+        _IB_J: ("android", "app", ["device_tracker.jordan_pixel"], "home", None),
     }, "the key ring and the stranger are no one's phone"
     assert known.tracks[_SAM].root == _MAC_SAM
     app, others = P._app_rows(known, known.tracks, set())
@@ -385,8 +389,8 @@ def test_the_counts_say_how_often_a_way_was_fresh_placed_and_lost_only_while_hom
     house.home("device_tracker.alex_iphone", "Garden")                    # a zone inside home is home
     t = _run_polls(house, 30, t, _objects())
     w = P.window(house)
-    polls, aged, fresh, placed, gaps, secs, guess = w.rows["iphone/key_irk_capture/home"]
-    assert (polls, aged, fresh, placed, gaps, guess) == (180, 180, 90, 90, 1, 0)
+    polls, aged, fresh, placed, gaps, secs, guess, other = w.rows["iphone/key_irk_capture/home"]
+    assert (polls, aged, fresh, placed, gaps, guess, other) == (180, 180, 90, 90, 1, 0, 0)
     assert secs == pytest.approx(1790.0) and w.secs == pytest.approx(2090.0)
     assert w.rows["android/app/home"][:5] == [210, 210, 210, 210, 0]
     out = P.section(house, w, _objects(), None, _mine(_objects()))
@@ -401,38 +405,33 @@ def test_the_counts_say_how_often_a_way_was_fresh_placed_and_lost_only_while_hom
     P.check(out)
 
 
-def test_the_phone_s_own_tracker_decides_before_its_person_s(house):
-    """Review probe: Alex out with the iPhone while another of Alex's trackers stays home."""
-    house.home("device_tracker.alex_iphone", "not_home")
+def test_one_home_rule_the_phone_s_own_location_tracker_only(house):
+    """Review: one home rule for every way. Only the phone's own location tracker, reached through
+    an explicit tie, says whether it is home; never anyone else's tracker, and never several that
+    must agree. Unavailable is nobody can say: not counted."""
+    house.home("device_tracker.alex_iphone", "not_home")                     # Alex's router still says home
     _run_polls(house, 60, 0.0, _objects(drop=(_KEY_A,)))
     assert "iphone/key_irk_capture/home" not in P.window(house).rows
-    assert P.window(house).pending == {} or all("iphone/key_irk_capture/home" not in p
-                                                for p in P.window(house).pending.values())
-    # The phone's own tracker can't say (unavailable): the person's other one, the router, decides.
+    assert all("iphone/key_irk_capture/home" not in p for p in P.window(house).pending.values())
     house.home("device_tracker.alex_iphone", "unavailable")
     _run_polls(house, 6, 600.0, _objects())
-    assert P.window(house).rows["iphone/key_irk_capture/home"][0] == 6
-    # The person's trackers disagree (one of them out): nobody can say, nothing counted.
-    house.persons[0].attributes["device_trackers"].append("device_tracker.alex_car")
-    house.ents["device_tracker.alex_car"] = _ent("device_tracker.alex_car", None, "life360")
-    house.states_by_id["device_tracker.alex_car"] = _st("device_tracker.alex_car", "Work", source_type="gps")
-    house.data[DOMAIN][P._DATA].known = None                                # who is who, again
+    assert "iphone/key_irk_capture/home" not in P.window(house).rows, "the router never decides"
+    house.home("device_tracker.alex_iphone", "home")
     _run_polls(house, 6, 700.0, _objects())
     assert P.window(house).rows["iphone/key_irk_capture/home"][0] == 6
+    known = P.classify(house, _objects(), _mine(_objects()))
+    assert {k: t.gate for k, t in known.tracks.items()} == {_KEY_A: "home", _KEY_C: "day", _SAM: "day", _IB_J: "home"}
 
 
 def test_a_bluetooth_tracker_never_says_whether_anyone_is_home(house):
     """The watch's own tracker is Private BLE Device's, which says not_home exactly when
-    Bluetooth misses it; Casey's iPad's GPS says home, and that is what counts."""
+    Bluetooth misses it: it never decides, and the watch, tied to no app phone, is counted
+    all day, as an untied key or an address is."""
     assert house.states_by_id["device_tracker.casey_s_apple_watch"].state == "not_home"
     _run_polls(house, 30, 0.0, _objects(drop=(_KEY_C,)))
     assert P.window(house).pending                                         # counted, waiting to be heard
     _run_polls(house, 30, 300.0, _objects())
-    assert P.window(house).rows["apple_watch/key_private_ble_device/home"][0] == 60
-    # A person whose only tracker hears Bluetooth: nothing can say, so the watch is counted all day.
-    house.persons[1].attributes["device_trackers"] = ["device_tracker.casey_s_apple_watch"]
-    known = P.classify(house, _objects(), _mine(_objects()))
-    assert known.tracks[_KEY_C].gate == "day"
+    assert P.window(house).rows["apple_watch/key_private_ble_device/day"][0] == 60
 
 
 def test_home_and_all_day_are_never_one_row(house):
@@ -536,12 +535,11 @@ def test_a_rotating_address_s_life_and_the_changes_carried_and_lost(house):
         t += 10
     t = _run_polls(house, 200, t, lambda tt: _objects(sam_age=tt - 590), links)  # then nothing carries it on
     w = P.window(house)
-    assert w.addr == {"iphone/day": [1, 0, 1]}
+    assert w.addr == {"iphone/day": [1, 0, 0]}, "carried once; a day row has no home signal: never lost"
     # 5 minutes first seen before the start + 588 s; the second from 30 s before its link to 1487 s.
     assert w.spans == {"iphone/day": {"5_15m": 1, "15_30m": 1}}
     out = P.section(house, w, _objects(), None, _mine(_objects()))
-    assert out["addr"] == {"iphone": {"day": {"carried": 1, "bridged": 0, "lost": 1,
-                                              "spans": {"5_15m": 1, "15_30m": 1}}}}
+    assert out["addr"] == {"iphone": {"day": {"carried": 1, "bridged": 0, "spans": {"5_15m": 1, "15_30m": 1}}}}
     # The way's own counts are the engine's: it follows the first address, which went quiet.
     assert out["ways"]["iphone"]["addr"]["day"]["gaps"] == 1
 
@@ -554,9 +552,9 @@ def test_the_same_address_heard_again_after_a_silence_is_the_same_span(house):
     t = _run_polls(house, 30, t, _objects())
     w = P.window(house)
     assert w.addr == {} and w.spans == {}
-    # Quiet for LOST_S at last: one span, from first seen to last heard, and one lost.
+    # Quiet for LOST_S at last: one span, from first seen to last heard; in a day row never a loss.
     t = _run_polls(house, 200, t, lambda tt: _objects(sam_age=tt - 1250))
-    assert w.addr == {"iphone/day": [0, 0, 1]} and w.spans == {"iphone/day": {"15_30m": 1}}
+    assert w.addr == {} and w.spans == {"iphone/day": {"15_30m": 1}}
 
 
 def test_going_out_closes_the_address_s_span_and_is_no_loss(house):
@@ -593,7 +591,7 @@ def test_a_bridging_guess_is_never_the_phone_heard(house):
         _poll(house, objs, t)
         t += 10
     w = P.window(house)
-    polls, aged, fresh, placed, gaps, _secs, guess = w.rows["iphone/addr/day"]
+    polls, aged, fresh, placed, gaps, _secs, guess, _other = w.rows["iphone/addr/day"]
     assert (polls, fresh, guess) == (90, 36, 54), "heard on its own address 6 polls past its last report, never by the guess"
     assert w.addr == {"iphone/day": [0, 1, 0]} and w.spans == {"iphone/day": {"5_15m": 1}}
     assert P.section(house, w, objs, None, _mine(objs))["ways"]["iphone"]["addr"]["day"]["guess"] == 60
@@ -712,7 +710,9 @@ def test_the_send_takes_the_window_a_failed_one_gives_it_back_and_two_at_once_lo
         assert asyncio.run(T.send_now(h, force=True))["sent"] is True
         assert P.window(h).empty(), "an accepted send took it"
         _drain(tasks)
-        assert "phones" not in st.data, "and the counters file is saved without it"
+        kept = st.data["phones"]
+        assert not kept["rows"] and not kept["pending"] and not kept["secs"], "the file holds none of what went"
+        assert kept["tracked"], "only what the window carries: what is followed, and its kind"
         # Two sends at once: each holds its own window, and only a failed one's comes back.
         _run_polls(h, 10, 400.0, objs)
         first = T._take_windows(h)
@@ -741,7 +741,9 @@ def test_opting_in_again_clears_the_phones_from_the_counters_file_too(house, mon
     assert "phones" in st.data
     T.reset_windows(house)
     _drain(tasks)
-    assert "phones" not in st.saves[-1] and P.window(house).empty()
+    kept = st.saves[-1]["phones"]
+    assert not kept["rows"] and not kept["pending"] and not kept["secs"] and P.window(house).empty()
+    assert kept["tracked"], "what is followed and its kind are no count: kept"
 
 
 def test_a_bad_count_drops_the_phones_alone_never_the_report(house):
@@ -749,32 +751,32 @@ def test_a_bad_count_drops_the_phones_alone_never_the_report(house):
     from tests.test_telemetry import _hass as _report_hass
     h = _report_hass()
     before = Q.COUNTS["phone_report:refused"]
-    P.window(h).rows["iphone/addr/day"] = [10, 5, 9, 3, 0, 100.0, 0]           # fresh above the polls aged: can't be
+    P.window(h).rows["iphone/addr/day"] = [10, 5, 9, 3, 0, 100.0, 0, 0]           # fresh above the polls aged: can't be
     p = T.build_payload(h)
     assert "phones" not in p["health"] and P.window(h).empty()
     assert Q.COUNTS["phone_report:refused"] == before + 1
     T.assert_shareable(p)
     # A saved window with impossible counts is not read back at all.
     bad = P.Window()
-    bad.rows["iphone/addr/day"] = [10, 5, 3, 11, 0, 100.0, 0]                  # placed above the polls
+    bad.rows["iphone/addr/day"] = [10, 5, 3, 11, 0, 100.0, 0, 0]                  # placed above the polls
     assert P.Window.from_state(bad.to_state()).empty()
     good = P.Window()
-    good.rows["iphone/addr/day"] = [10, 5, 3, 4, 1, 100.0, 2]
+    good.rows["iphone/addr/day"] = [10, 5, 3, 4, 1, 100.0, 2, 0]
     assert P.Window.from_state(good.to_state()).rows == good.rows
 
 
 def test_a_saved_window_brings_back_only_words_on_the_lists():
     w = P.Window.from_state({"secs": 100.0, "rows": {
-        "iphone/key_padspan/home": [10, 10, 5, 5, 1, 100.0, 0],
-        "iphone/Alex's way/home": [1, 1, 1, 1, 0, 1.0, 0],
-        "toaster/addr/day": [1, 1, 1, 1, 0, 1.0, 0],
-        "iphone/gps/day": [1, 1, 1, 1, 0, 1.0, 0]},
-        "pending": {"0123456789ab": {"iphone/addr/day": [3, 3, 0, 0, 0, 30.0, 0]}, "AA:BB:CC:DD:EE:FF": {}},
+        "iphone/key_padspan/home": [10, 10, 5, 5, 1, 100.0, 0, 0],
+        "iphone/Alex's way/home": [1, 1, 1, 1, 0, 1.0, 0, 0],
+        "toaster/addr/day": [1, 1, 1, 1, 0, 1.0, 0, 0],
+        "iphone/gps/day": [1, 1, 1, 1, 0, 1.0, 0, 0]},
+        "pending": {"0123456789ab": {"iphone/addr/day": [3, 3, 0, 0, 0, 30.0, 0, 0]}, "AA:BB:CC:DD:EE:FF": {}},
         "heard": {"iphone/key_padspan/home": ["abcdefabcdef", "Alex"]},
         "addr": {"iphone/home": [1, 0, 2], "toaster/home": [1, 1, 1], "iphone/home2": [0, 0, 1]},
         "spans": {"iphone/home": {"15_30m": 2, "20 minutes": 1}}})
-    assert w.rows == {"iphone/key_padspan/home": [10.0, 10.0, 5.0, 5.0, 1.0, 100.0, 0.0]}
-    assert w.pending == {"0123456789ab": {"iphone/addr/day": [3.0, 3.0, 0.0, 0.0, 0.0, 30.0, 0.0]}}
+    assert w.rows == {"iphone/key_padspan/home": [10.0, 10.0, 5.0, 5.0, 1.0, 100.0, 0.0, 0.0]}
+    assert w.pending == {"0123456789ab": {"iphone/addr/day": [3.0, 3.0, 0.0, 0.0, 0.0, 30.0, 0.0, 0.0]}}
     assert w.heard == {"iphone/key_padspan/home": {"abcdefabcdef"}}
     assert w.addr == {"iphone/home": [1, 0, 2]} and w.spans == {"iphone/home": {"15_30m": 2}}
     assert P.Window.from_state("junk").empty() and P.Window.from_state(None).empty()
@@ -898,14 +900,15 @@ def test_the_span_buckets_and_the_shares():
 
 def test_the_ways_are_every_identity_source_and_no_way_looks_like_an_identifier():
     assert set(P.KEY_WAYS) == {f"key_{s}" for s in pbr.PrivateBLEResolver.IDENTITY_SOURCES}
-    sample = json.dumps({"phones": {
-        "hours": 23.4, "app": {k: 1 for k in P.KINDS},
-        "ways": {k: {w: {"n": 1, "home": dict.fromkeys(P.GATE_STATS, 1), "day": dict.fromkeys(P.GATE_STATS, 1)}
-                     for w in P.WAYS if not (w == "addr_fixed" and k in ("iphone", "ipad", "apple_watch"))}
-                 for k in P.KINDS},
-        "addr": {k: {g: {"spans": dict.fromkeys(P.SPAN_BUCKETS, 1), "carried": 1, "bridged": 1, "lost": 1}
-                     for g in P.GATES} for k in P.KINDS}}})
-    T.assert_shareable({"health": json.loads(sample)})
+    # Every word the section can hold, a kind at a time (all of them at once is past the report's cap).
+    for k in P.KINDS:
+        T.assert_shareable({"health": {"phones": {
+            "hours": 23.4, "app": {k: 1, f"{k}_bt_set": 1, f"{k}_bt_heard": 1}, "misnamed": 1, "more": 1,
+            "ways": {k: {w: {"n": 1, "untied": 1, "home": dict.fromkeys(P.GATE_STATS, 1),
+                             "day": dict.fromkeys(P.GATE_STATS, 1)}
+                         for w in P.WAYS if not (w == "addr_fixed" and k in ("iphone", "ipad", "apple_watch"))}},
+            "addr": {k: {g: {"spans": dict.fromkeys(P.SPAN_BUCKETS, 1), "carried": 1, "bridged": 1,
+                             **({"lost": 1} if g == "home" else {})} for g in P.GATES}}}}})
 
 
 # ── the developer's side ────────────────────────────────────────────────────
@@ -948,7 +951,10 @@ def test_the_summary_weighs_by_device_hours_keeps_home_and_day_apart_and_drops_n
                                        "android": {"app": {"n": 1, "home": {"n": 1, "hours": 12.0, "fresh": 95,
                                                                             "room": 95, "gaps": 0},
                                                            "day": {"n": 1, "hours": 12.0, "fresh": 55, "room": 50,
-                                                                   "gaps": 6}}}},
+                                                                   "gaps": 6, "ended": 1}},
+                                                   # Another integration's tracker with no last-seen time.
+                                                   "entity": {"n": 1, "day": {"n": 1, "hours": 5.0, "room": 80,
+                                                                              "gaps": 2, "other": 100}}}},
                               "addr": {"iphone": {"day": {"spans": {"15_30m": 3, "5_15m": 1}, "carried": 1,
                                                           "bridged": 1, "lost": 2}}}}),
         rep(c, "2026-12-18", []),                     # counted, nothing here (an empty one, as stored)
@@ -969,14 +975,19 @@ def test_the_summary_weighs_by_device_hours_keeps_home_and_day_apart_and_drops_n
     assert "addr: fresh is what the owner sees" in out
     assert "-- devices, each install last report --" in out and "-- device-hours, every report --" in out
     rows_out = {tuple(x.split()[:3]): x.split()[3:] for x in out.splitlines() if x.startswith("  ") and len(x.split()) > 7}
-    # Devices from the last report: installs, set up, untied, heard, silent. Device-hours over every report:
-    # weighted (90*18 + 50*6) / 24 = 80, (80*18 + 40*6) / 24 = 70; 3 gaps in one device-day.
-    assert rows_out[("iphone", key, "home")] == ["1", "1", "0", "1", "0", "24.0", "80%", "70%", "3.0", "-", "0.0"]
+    # Devices from the last report: installs, set up, untied, heard, ended, silent. Device-hours over every
+    # report: weighted (90*18 + 50*6) / 24 = 80, (80*18 + 40*6) / 24 = 70; 3 gaps in one device-day.
+    assert rows_out[("iphone", key, "home")] == ["1", "1", "0", "1", "0", "0", "24.0", "80%", "70%", "3.0", "-",
+                                                 "0.0"]
     # A row under half an hour is shown, never dropped; beside its shares, the device never heard and its hours.
-    assert rows_out[("iphone", "addr", "day")] == ["1", "2", "2", "1", "1", "0.3", "20%", "15%", "0.0", "40%", "2.5"]
-    # Home and all day apart, for the same phones.
-    assert rows_out[("android", "app", "home")][6:8] == ["95%", "95%"]
-    assert rows_out[("android", "app", "day")] == ["1", "0", "12.0", "55%", "50%", "12.0", "-", "0.0"]
+    assert rows_out[("iphone", "addr", "day")] == ["1", "2", "2", "1", "0", "1", "0.3", "20%", "15%", "0.0", "40%",
+                                                   "2.5"]
+    # Home and all day apart, for the same phones; a way that went silent for good says so (ended).
+    assert rows_out[("android", "app", "home")][7:9] == ["95%", "95%"]
+    assert rows_out[("android", "app", "day")] == ["1", "1", "0", "12.0", "55%", "50%", "12.0", "-", "0.0"]
+    # Judged by another standard: marked, no fresh, and no gaps beside it to compare.
+    assert rows_out[("android", "entity*", "day")] == ["1", "1", "0", "1", "0", "0", "5.0", "-", "80%", "-", "-",
+                                                       "0.0"]
     assert "iphone day: 5_15m 1, 15_30m 3; carried by a name link 1, by MAC Rotation Bridging 1, lost 2" in out
     assert S.phones_section({}, []) == ["iPhones: ways followed and how well (0 installs report it)",
                                         "  none yet (0.38.361 and later)"]
@@ -1040,7 +1051,7 @@ def test_a_device_someone_s_only_by_a_link_is_still_counted_when_it_goes_quiet(h
         return o
     t = _run_polls(house, 30, 0.0, objs_at(True))
     _run_polls(house, 360, t, objs_at(False))                                 # an hour unheard, no longer claimed
-    polls, aged, fresh, placed, gaps, _secs, _guess = P.window(house).rows["android/app/home"]
+    polls, aged, fresh, placed, gaps, _secs, _guess, _other = P.window(house).rows["android/app/home"]
     assert (polls, fresh, placed, gaps) == (390, 30, 30, 1)
     out = P.section(house, P.window(house), objs_at(False), None, _mine(objs_at(False)))
     assert out["ways"]["android"]["app"]["n"] == 1 and out["ways"]["android"]["app"]["home"]["fresh"] == 10
@@ -1080,7 +1091,7 @@ def test_the_row_limit_keeps_the_iphones_and_drops_other_apple_and_unknown_first
     w = P.window(house)
     extra = [("other_apple", way) for way in P.BT_WAYS[:10]] + [("unknown", way) for way in P.BT_WAYS[:3]]
     for kind, way in extra:
-        w.rows[f"{kind}/{way}/day"] = [100, 100, 90, 90, 0, 360000.0, 0]          # far more hours than any phone
+        w.rows[f"{kind}/{way}/day"] = [100, 100, 90, 90, 0, 360000.0, 0, 0]          # far more hours than any phone
         w.heard[f"{kind}/{way}/day"] = {"0123456789ab"}
     out = P.section(house, w, _objects(), None, _mine(_objects()))
     assert set(out["ways"]["iphone"]) == {"key_irk_capture", "addr", "gps"}
@@ -1218,15 +1229,19 @@ def test_a_device_s_kind_is_kept_across_a_restart(house, monkeypatch):
     objs[key] = {"key": key, "kind": "private_ble", "age_s": 3.0, "room": "Hall", "manufacturer_data": _NEARBY}
     _run_polls(house, 3, 0.0, objs)
     state = P.saved(house)
-    assert P._dev_id(key) in state["kinds"]
+    assert state["tracked"][P._dev_id(key)][0] == "other_apple"
     h2 = _house(monkeypatch)
     try:
         r = pbr._resolvers[id(h2)]
         r._devices.append({"canonical_id": key, "name": "Pat", "irk_bytes": bytes.fromhex("cd" * 16)})
         r._source_info.append({"source": "private_ble_device"})
-        P.restore(h2, state)
-        _run_polls(h2, 3, 0.0, _objects())                                    # unheard since the restart
-        assert h2.data[DOMAIN][P._DATA].known.tracks[key].kind == "other_apple"
+        _run_polls(h2, 2, 0.0, _objects())                                    # production: polls first, unheard
+        assert h2.data[DOMAIN][P._DATA].known.tracks[key].kind == "unknown"
+        P.restore(h2, state)                                                  # then the saved counters
+        _run_polls(h2, 70, 20.0, _objects())                                  # through a refresh, still unheard
+        assert h2.data[DOMAIN][P._DATA].known.tracks[key].kind == "other_apple", "the saved kind beats unknown"
+        rows = {k for p in P.window(h2).pending.values() for k in p} | set(P.window(h2).rows)
+        assert not any(k.startswith("unknown/") for k in rows), "its polls before the restore moved to its kind"
     finally:
         pbr._resolvers.pop(id(h2), None)
 
@@ -1255,7 +1270,7 @@ def test_the_address_way_counts_what_the_owner_sees(house):
         t += 10
     t = _run_polls(house, 30, t, lambda tt: _objects(sam_age=tt - 290), links)  # then nothing: unheard
     w = P.window(house)
-    polls, aged, fresh, placed, gaps, _s, _g = w.rows["iphone/addr/day"]
+    polls, aged, fresh, placed, gaps, _s, _g, _o = w.rows["iphone/addr/day"]
     # Its own address 30 polls, carried 60, then the new one's last report stays fresh for 5 more polls.
     assert (polls, fresh) == (120, 95)
     assert placed < fresh, "the engine places only the first address"
@@ -1276,3 +1291,166 @@ def test_one_failing_track_stops_no_other(house, monkeypatch):
     rows = P.window(house).rows
     assert rows["iphone/key_irk_capture/home"][0] == 5 and rows["android/app/home"][0] == 5
     assert "iphone/addr/day" not in rows and Q.COUNTS["phone_report:count"] == before + 5
+
+
+# ── the fourth review ───────────────────────────────────────────────────────
+
+def _link_only_beacon(house):
+    house.labels.pop(_IB_J.upper())
+    house.data[DOMAIN][DATA_SETTINGS].data["followed_addrs"] = []
+
+    def objs_at(heard, key_too=True):
+        o = _objects(drop=() if heard else ((_IB_J, _KEY_A) if key_too else (_IB_J,)))
+        if heard:
+            o[_IB_J] = {"key": _IB_J, "kind": "ibeacon", "age_s": 1.0, "room": "Hall", "identified": True}
+        return o
+    return objs_at
+
+
+def test_a_link_only_device_is_counted_from_the_window_start_like_a_key(house):
+    """Review probe: heard, a send, an hour unheard, ten minutes heard. A key and a Companion
+    beacon claimed only by its Home Assistant link are counted alike: from the window's start."""
+    objs_at = _link_only_beacon(house)
+    t = _run_polls(house, 60, 0.0, objs_at(True))
+    P.take_window(house)
+    t = _run_polls(house, 360, t, objs_at(False))
+    t = _run_polls(house, 60, t, objs_at(True))
+    w = P.window(house)
+    key, app = w.rows["iphone/key_irk_capture/home"], w.rows["android/app/home"]
+    assert key[:3] == app[:3] == [420, 420, 60]
+
+
+def test_what_the_window_follows_crosses_a_send_and_a_restart_and_is_let_go_after_a_whole_window(house, monkeypatch):
+    objs_at = _link_only_beacon(house)
+    t = _run_polls(house, 30, 0.0, objs_at(True))                             # heard, then quiet at the send
+    t = _run_polls(house, 12, t, objs_at(False, key_too=False))
+    P.take_window(house)
+    t = _run_polls(house, 120, t, objs_at(False, key_too=False))              # never back in the new window
+    out = P.section(house, P.window(house), objs_at(False, False), None, _mine(objs_at(False, False)))
+    assert out["ways"]["android"]["app"] == {"n": 1, "home": {"silent": 1, "silent_hours": 0.3}}
+    assert "android/gps" not in out["ways"].get("android", {}), "never also a gps row"
+    # A restart: the saved window carries it, and it is counted (unheard) though nothing claims it.
+    state = P.saved(house)
+    h2 = _house(monkeypatch)
+    try:
+        h2.labels.pop(_IB_J.upper())
+        h2.data[DOMAIN][DATA_SETTINGS].data["followed_addrs"] = []
+        _run_polls(h2, 2, 0.0, objs_at(False, False))
+        P.restore(h2, state)
+        _run_polls(h2, 3, 10.0, objs_at(False, False))
+        out = P.section(h2, P.window(h2), objs_at(False, False), None, _mine(objs_at(False, False)))
+        assert out["ways"]["android"]["app"]["n"] == 1 and out["ways"]["android"]["app"]["home"]["silent"] == 1
+        P.check(out)
+    finally:
+        pbr._resolvers.pop(id(h2), None)
+    # Neither claimed nor heard for a whole window: let go of at the next one, its kind too.
+    dev = P._dev_id(_IB_J)
+    assert dev in P.window(house).tracked
+    P.take_window(house)
+    assert dev not in P.window(house).tracked and dev not in P.window(house).kinds
+
+
+@pytest.mark.parametrize("bad", [
+    {"ways": {"iphone": {"addr": {"n": 1, "day": {"n": 2}}}}},                 # heard above the way's devices
+    {"ways": {"iphone": {"addr": {"n": 1, "day": {"silent": 2}}}}},            # silent above them
+    {"ways": {"iphone": {"addr": {"n": 0, "day": {"n": 1}}}}},                 # "set up 0, heard 1"
+    {"ways": {"iphone": {"addr": {"n": 2, "day": {"n": 1, "ended": 2}}}}},     # ended above heard
+    {"ways": {"iphone": {"addr": {"n": 1, "untied": 2}}}},
+    {"app": {"iphone": 1, "iphone_bt_set": 1, "iphone_bt_heard": 2}},
+    {"app": {"iphone": 1, "iphone_bt_set": 2}},
+    {"addr": {"iphone": {"day": {"lost": 1}}}},                                # no home signal: no lost there
+])
+def test_the_check_refuses_combinations_that_can_t_be(bad):
+    with pytest.raises(ValueError):
+        P.check(bad)
+
+
+def test_a_key_saved_in_either_byte_order_ties_to_its_phone(house):
+    reversed_hex = bytes(reversed(bytes.fromhex(_IRK_A))).hex()
+    house.data[DOMAIN][DATA_SETTINGS].data["irk_devices"][0]["irk_hex"] = reversed_hex
+    known = P.classify(house, _objects(), _mine(_objects()))
+    assert known.tracks[_KEY_A].app.device_id == "dev-alex"
+
+
+def test_an_integration_s_tracker_is_heard_by_a_key_s_standard_where_it_gives_a_last_seen_time(house):
+    """Review: with a last-seen time, an integration's tracker is fresh by the same 60 s as a
+    key; without one, its room shown is all there is, and those polls are another standard."""
+    for eid in ("sensor.pats_pixel_area", "sensor.robins_pixel_area"):
+        house.ents[eid] = _ent(eid, "dev-b-" + eid[-9:], "bermuda")
+    house.states_by_id["sensor.pats_pixel_area"] = _st("sensor.pats_pixel_area", "Kitchen", last_seen=_FIRST)
+
+    def objs(t):
+        o = _objects()
+        for eid, name in (("sensor.pats_pixel_area", "Pat's Pixel Area"), ("sensor.robins_pixel_area", "Pixel 7 Area")):
+            o[f"entity:{eid}"] = {"key": f"entity:{eid}", "kind": "entity", "entity_id": eid, "name": name,
+                                  "room": "Kitchen", "identified": True}
+        return o
+    _run_polls(house, 12, 0.0, objs)                                          # last seen at 0 s: fresh to 60 s
+    c = P.window(house).rows["android/entity/day"]
+    assert (c[0], c[1], c[2], c[7]) == (24, 12, 7, 12), "Pat's: 12 aged, 7 fresh; the other: 12 by its room alone"
+    g = P.section(house, P.window(house), objs(0), None, _mine(objs(0)))["ways"]["android"]["entity"]["day"]
+    assert g["fresh"] == 60 and g["other"] == 50
+
+
+def test_ended_says_a_way_went_silent_for_good(house):
+    t = _run_polls(house, 30, 0.0, _objects())
+    _run_polls(house, 90, t, _objects(drop=(_KEY_A,)))                        # gone for good: 15 minutes and on
+    out = P.section(house, P.window(house), _objects(drop=(_KEY_A,)), None, _mine(_objects(drop=(_KEY_A,))))
+    assert out["ways"]["iphone"]["key_irk_capture"]["home"]["ended"] == 1
+    assert "ended" not in out["ways"]["android"]["app"]["home"]
+    P.check(out)
+
+
+def test_the_phones_are_trimmed_before_any_usage_counter_iphones_last(house):
+    from tests.test_telemetry import _hass as _report_hass
+    h = _report_hass()
+    objs = _objects()
+    h.data[DOMAIN].update({k: v for k, v in house.data[DOMAIN].items() if k != DATA_SETTINGS})
+    h.data[DOMAIN][DATA_SETTINGS].data.update({k: house.data[DOMAIN][DATA_SETTINGS].data[k]
+                                               for k in ("irk_devices", "followed_addrs")})
+    h.config_entries.async_entries = house.config_entries.async_entries
+    h.states = house.states
+    h.data[DOMAIN]["presence_coordinator"] = SimpleNamespace(_coverage_floor=None, data=objs,
+                                                             is_identified_object=_mine(objs))
+    pbr._resolvers[id(h)] = pbr._resolvers[id(house)]
+    try:
+        _run_polls(h, 31, 0.0, objs)
+        full = T.build_payload(h)
+        assert set(full["health"]["phones"]["ways"]) == {"iphone", "android", "apple_watch", "ipad"}
+        events = sorted(T.EVENTS)[:40]
+        for e in events:
+            T.bump(h, e)
+        h.data[DOMAIN][DATA_SETTINGS].data["lights_showcase_presets"] = []      # nothing else that goes first
+        p0 = T.build_payload(h)
+        p0["health"].pop("quiet_errors", None)
+        cap = len(json.dumps(p0)) - 120                                       # a little too full
+        old = T._MAX_BYTES
+        T._MAX_BYTES = cap
+        try:
+            p = T.build_payload(h)
+        finally:
+            T._MAX_BYTES = old
+        phones, usage = p["health"]["phones"], p["usage"]
+        assert len(json.dumps(p)) <= cap
+        assert all(e in usage for e in events) and "usage_dropped" not in p["health"], "no usage counter went"
+        assert phones["more"] >= 1 and "iphone" in phones["ways"], "phone rows went first, the iPhones kept"
+        assert set(phones["ways"]) < {"iphone", "android", "apple_watch", "ipad"}
+    finally:
+        pbr._resolvers.pop(id(h), None)
+
+
+def test_an_android_key_folded_into_its_beacon_is_counted_under_the_key(house):
+    """The snapshot folds an Android phone's key object into its Companion beacon when both are
+    on one Home Assistant device: the key's object is gone, its addresses are the beacon's."""
+    key = "irk:" + "ab" * 16
+    r = pbr._resolvers[id(house)]
+    r._devices.append({"canonical_id": key, "name": "Jordan's Pixel", "irk_bytes": bytes.fromhex("ab" * 16)})
+    r._source_info.append({"source": "private_ble_device"})
+    monkeypatched = r.resolve_address
+    r.resolve_address = lambda a: {"canonical_id": key} if a == "4F:11:22:33:44:55" else monkeypatched(a)
+    objs = _objects()
+    objs[_IB_J].update({"merged_protocols": ["ibeacon", "private_ble"], "all_addresses": ["4F:11:22:33:44:55"]})
+    _run_polls(house, 5, 0.0, objs)
+    t = house.data[DOMAIN][P._DATA].known.tracks[key]
+    assert (t.kind, t.alias) == ("android", _IB_J)
+    assert P.window(house).rows["android/key_private_ble_device/day"][:3] == [5, 5, 5]

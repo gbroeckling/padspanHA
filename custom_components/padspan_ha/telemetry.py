@@ -61,9 +61,10 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         the Companion app's beacon, an address, Find My, another
         integration, or not over Bluetooth at all); and for each way, how
         often it had a fresh reading and a room, and how many times it went
-        unheard for over 10 minutes, apart for the time its person was home
-        (by a location or router tracker, never a Bluetooth one) and all
-        day where nothing can tell; how many were set up and never heard;
+        unheard for over 10 minutes, apart for the time the phone was home
+        (by its own Companion app's location tracker, never a Bluetooth
+        one) and all day for everything else; how many were set up and
+        never heard, and how many went silent for good;
         for a phone followed by a rotating address, how long an address
         lasted and how many changes were carried or lost. Kinds, ways,
         shares and counts; never a name, an address or a key
@@ -4158,6 +4159,13 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     # a day too full for all ten, fewer go, and the counts still do.
     while presets and len(json.dumps(payload)) > _MAX_BYTES:
         presets.pop()
+    # Then the phones' rows (phone_report.shrink), the least kind first and the
+    # iPhones last, before any usage counter goes.
+    _ph = health.get("phones")
+    if isinstance(_ph, dict) and len(json.dumps(payload)) > _MAX_BYTES:
+        from .phone_report import shrink as _phones_shrink  # noqa: PLC0415
+        while len(json.dumps(payload)) > _MAX_BYTES and _phones_shrink(_ph):
+            pass
     # Then the rarest usage counters (fewest counts first), so a day with
     # more kinds of event than fit still reports; how many went is said.
     if len(json.dumps(payload)) > _MAX_BYTES and usage:

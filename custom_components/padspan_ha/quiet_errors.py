@@ -334,11 +334,13 @@ phone_report:air
 phone_report:apps
 phone_report:classify
 phone_report:count
+phone_report:folded
 phone_report:identified
 phone_report:keys
 phone_report:labels
 phone_report:last_heard
 phone_report:note_poll
+phone_report:own_tracker
 phone_report:people
 phone_report:refused
 phone_report:registry

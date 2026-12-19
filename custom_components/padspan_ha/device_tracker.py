@@ -201,6 +201,14 @@ def _stable_uid_key(hass: HomeAssistant, key: str, obj: dict[str, Any]) -> str:
     return key
 
 
+def tracker_unique_id(uid_key: str) -> str:
+    """The unique_id of PadSpan's tracker for a thing, from its _stable_uid_key
+    (the opt-in report's phone count, phone_report.py, matches a person's
+    trackers by it)."""
+    safe = uid_key.replace(":", "_").replace(" ", "_").replace("/", "_")
+    return f"padspan_ha__{safe}__tracker"
+
+
 class PadSpanDeviceTracker(CoordinatorEntity["PresenceCoordinator"], TrackerEntity):  # type: ignore[misc]
     """Device tracker whose state is the current room for a labelled BLE device."""
 
@@ -264,8 +272,7 @@ class PadSpanDeviceTracker(CoordinatorEntity["PresenceCoordinator"], TrackerEnti
 
     @property
     def unique_id(self) -> str:
-        safe = self._uid_key.replace(":", "_").replace(" ", "_").replace("/", "_")
-        return f"padspan_ha__{safe}__tracker"
+        return tracker_unique_id(self._uid_key)
 
     # name=None with has_entity_name=True → entity IS the device's main feature.
     # entity_id becomes device_tracker.alice (just the device label, no suffix).
