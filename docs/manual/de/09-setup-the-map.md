@@ -340,7 +340,12 @@ zuerst. Je weiter unten in der Liste, desto grober der Grundriss.
    - **DXF** aus einem CAD-Programm, als Text gespeichert (nicht binär, nicht DWG). Jede geschlossene
      Polylinie wird ein Raum, benannt nach dem Text darin; Linien und offene Polylinien sind Wände.
      Die Einheit kommt aus der Einstellung der Zeichnung (`$INSUNITS`); eine Zeichnung ohne braucht
-     ihre Breite.
+     ihre Breite. Sagen die Layer einer Zeichnung, was sie enthalten (ein Layer für die Wände, wie ihn
+     die DXF einer Raumscan-App hat, oder `A-WALL` in den Namen eines CAD-Standards), liest PadSpan sie
+     danach: Nur der Wand-Layer zeichnet Wände (seine Mittellinien, wo er welche hat), die Türen und
+     Fenster auf ihren Layern werden Öffnungen in diesen Wänden, Möbel werden blass gezeichnet, und
+     Bemaßungen bleiben weg. Ist kein Raum darin gezeichnet, wird der Raum genommen, um den die
+     Mittellinien der Wände laufen.
    - **Floorplanner**: Exportiere das Projekt (Quick Export, wo dein Projekt es anbietet) und wähle
      die `.fml`-Datei aus dem ZIP oder das ZIP selbst. Ihre Wände, Türen, Fenster und Räume kommen
      herein.
