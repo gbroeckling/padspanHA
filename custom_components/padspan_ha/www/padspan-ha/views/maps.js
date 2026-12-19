@@ -10275,7 +10275,9 @@ function _lightsTourCard(ctx, wrap, paid, place = paid){
     close();
   };
 
-  const card = el("div", { style:
+  // On a phone it sits above the bottom bar (styles.css .ps-tour-card): over it, it took every tap meant for Mapping,
+  // Calibration and More (2026-12-18, 390 px wide).
+  const card = el("div", { class: "ps-tour-card", style:
     "position:fixed;right:18px;bottom:18px;width:320px;max-width:calc(100vw - 36px);z-index:400;"
     + "background:#0a1a12;border:1px solid #2d6a4f;border-radius:12px;padding:14px 16px;"
     + "box-shadow:0 8px 28px rgba(0,0,0,.5)" });
