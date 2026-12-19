@@ -1289,9 +1289,9 @@ function _upload(ctx, helpBtn, isBasic){
   const _roughOn = !!ROUGH && ctx.state.dataMode === "live";
   // The ways to a plan open straight under their own button, above the form two of them lead to.
   if (_roughOn) {
-    // On an iPhone or iPad with LiDAR (rough_plan.js phoneFirst, asked here so the list has the answer when opened): a
-    // floor with no plan offers its scan here, before the list (which starts with it when open).
-    if (ROUGH.phoneFirst(ctx) && !ROUGH.isOpen(ctx) && !(ctx.state.maps?.list || []).some(m => String(m.floor_id || "main") === String(floorSel.value))) {
+    // On an iPhone or iPad with LiDAR (rough_plan.js phoneFirst, asked here so the list has the answer when opened): an
+    // indoor floor with no plan offers its scan here, before the list (which starts with it when open).
+    if (ROUGH.phoneFirst(ctx) && !ROUGH.isOpen(ctx) && !isOutdoorFloorId(floorSel.value) && !(ctx.state.maps?.list || []).some(m => String(m.floor_id || "main") === String(floorSel.value))) {
       const offer = ROUGH.phoneOffer(ctx, { floorId: () => floorSel.value });
       if (offer) card.appendChild(offer);
     }

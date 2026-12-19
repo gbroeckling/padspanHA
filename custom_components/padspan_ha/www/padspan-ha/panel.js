@@ -1199,8 +1199,9 @@ class PadSpanHaApp extends HTMLElement {
       // ?view=traceback&from=<s>&to=<s> (epoch seconds): Traceback over that window, every object
       // (Yesterday at home's link, presence_coordinator.yesterday_link).
       if (reqView === "traceback") this._tracebackWindow(q);
-      // Back from the room-scanning app with no link (the Home Assistant app reopens on its own Overview): Mapping, on the
-      // walk-through's file screen, while this browser's note of it holds (views/rough_plan.js RESUME_KEY, resumeNote).
+      // Back from the App Store or the room-scanning app with no link (the Home Assistant app reopens on its own Overview):
+      // Mapping, the walk-through picking up where it sent them, while this browser's note of it holds (views/rough_plan.js
+      // RESUME_KEY, resumeNote).
       if (!reqView && !reqFollow && _scanWalkWaiting()) {
         this.state.view = "maps";
         this.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 0, resume: true };
@@ -5768,7 +5769,7 @@ class PadSpanHaApp extends HTMLElement {
     const reqTab = q.get("tab");
     if (reqView === "maps" && reqTab && /^[a-z]+$/.test(reqTab)) this.state.mapsTab = reqTab;
     // ?view=maps&guide=scan: the phone's walk-through of a room scan (views/rough_plan.js), for the person holding the phone;
-    // on its last screen, the file, if this browser was sent off to scan (`resume`: rough_plan.js resumeNote).
+    // where it sent this browser off to the App Store or to scan, if it did (`resume`: rough_plan.js resumeNote).
     if (reqView === "maps" && q.get("guide") === "scan") this.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 0, linked: true, resume: true };
     // ?view=calibration&tab=tune opens that Calibration tab (Results otherwise).
     if (reqView === "calibration" && reqTab && /^[a-z]+$/.test(reqTab)) this.state._calibTabRequest = reqTab;

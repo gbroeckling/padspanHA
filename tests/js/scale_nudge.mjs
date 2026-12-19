@@ -798,6 +798,27 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
     await pick(br, { name: "scan.usdz", size: RP.SCAN_MAX_BYTES + 1, arrayBuffer: async () => new ArrayBuffer(8) }); br = await render(big);
     check("a file too large says to export the room scan itself, DXF or USDZ", br.textContent.includes("export the room scan itself (DXF or USDZ)"), br.textContent.slice(0, 500));
   }
+  { // A room scan's floor starts indoors (iso_lights.isOutdoorFloorId), even with Upload on an outdoor floor; an outdoor one
+    // only when picked. The other ways keep Upload's floor.
+    const x = house({ tab: "upload" });
+    x.state.model.floors.unshift({ id: "outside", floor_id: "outside", name: "Outside" });
+    x.state._mapsUploadFloorId = "outside";
+    let xr = await render(x);
+    q(xr, '[data-rough="link"]').click(); xr = await render(x);
+    q(xr, '[data-rough="kind-scan"]').click(); xr = await render(x);
+    const sel = () => q(xr, '[data-rough="floor"]').children.find(o => o.selected).getAttribute("value");
+    const indoor = sel();
+    const f = q(xr, '[data-rough="floor"]'); f.value = "outside"; f.dispatchEvent({ type: "change" }); xr = await render(x);
+    const picked = sel();
+    const y = house({ tab: "upload" });
+    y.state.model.floors.unshift({ id: "outside", floor_id: "outside", name: "Outside" });
+    y.state._mapsUploadFloorId = "outside";
+    let yr = await render(y);
+    q(yr, '[data-rough="link"]').click(); yr = await render(y);
+    q(yr, '[data-rough="kind-blank"]').click(); yr = await render(y);
+    const blank = q(yr, '[data-rough="floor"]').children.find(o => o.selected).getAttribute("value");
+    check("a scan's floor starts indoors; the person may still pick outdoors; a blank floor keeps Upload's", indoor === "main" && picked === "outside" && blank === "outside", [indoor, picked, blank]);
+  }
   { // The walk-through: the app on its 2nd screen with its App Store page, the export on its 5th, DXF in its file's words.
     const x = house({ tab: "library" });
     x.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 1 };
@@ -805,6 +826,11 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
     check("walk-through: the app's screen names OpenPlan3D, links its page, welcomes another RoomPlan app", q(xr, '[data-rough="walk-title"]').textContent === "Get the scanning app"
       && xr.textContent.includes("Install OpenPlan3D from the App Store. It is free.") && xr.textContent.includes("Another RoomPlan app works too")
       && q(xr, '[data-rough="app-link"]') && q(xr, '[data-rough="app-link"]').getAttribute("href") === APP, xr.textContent.slice(0, 500));
+    x.state._roughPlan.walk = 2; xr = await render(x);
+    check("walk-through: getting ready says one room at a time, carrying on only where the app allows", xr.textContent.includes("You'll scan one room at a time; if the app lets you walk on into the next room, carry on.")
+      && !/in one go|One scan for the whole floor/.test(xr.textContent), xr.textContent.slice(0, 500));
+    x.state._roughPlan.walk = 3; xr = await render(x);
+    check("walk-through: scanning claims nothing of the app beyond its button", xr.textContent.includes("If the app lets you, walk through the doorway") && !/One scan for the whole floor|every room on this floor is done/.test(xr.textContent));
     x.state._roughPlan.walk = 4; xr = await render(x);
     check("walk-through: saving the file is OpenPlan3D's export", xr.textContent.includes("the ↑ button at the bottom right, then Export CAD Drawing (DXF)")
       && xr.textContent.includes("Save to Files") && !/USDZ/.test(q(xr, '[data-rough="walk"]').textContent) && !q(xr, '[data-rough="app-link"]'), xr.textContent.slice(0, 500));
@@ -836,8 +862,10 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
       const { x, asked, root: r0 } = await onDevice(IPHONE, 5, [P17, P14]);
       const kids = r0.querySelectorAll("[data-rough]").map(n => n.getAttribute("data-rough"));
       const offer = q(r0, '[data-rough="phone-first"]');
-      check("phone first: offered on Upload for a floor with no plan, before the ways", offer && kids.indexOf("phone-first") < kids.indexOf("link")
-        && q(r0, '[data-rough="phone-go"]').textContent === "Scan this room with your iPhone" && offer.textContent.includes("iPhone 14 Pro has LiDAR")
+      // Two iPhones, one with LiDAR: the button names that one, and says nothing of the one in hand.
+      check("phone first: offered on Upload for a floor with no plan, before the ways, naming the iPhone with LiDAR", offer && kids.indexOf("phone-first") < kids.indexOf("link")
+        && q(r0, '[data-rough="phone-go"]').textContent === "Scan this room with your iPhone 14 Pro" && !offer.textContent.includes("iPhone 17")
+        && offer.textContent.includes("Its LiDAR measures the walls for you")
         && asked.filter(t => t === "padspan_ha/my_apple_devices").length === 1 && rough(x).filter(w => w === "phone_first").length === 1, [kids, rough(x)]);
       let r1 = r0;
       q(r1, '[data-rough="link"]').click(); r1 = await render(x);
@@ -861,7 +889,25 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
         [none, q(r, '[data-rough="card"]') && q(r, '[data-rough="card"]').querySelectorAll("[data-rough]").map(n => n.getAttribute("data-rough"))]);
     }
     { const { root } = await onDevice(IPAD_DESKTOP, 5, [{ name: "iPad", model: "iPad13,8", model_name: "iPad Pro 12.9-inch (5th gen)", lidar: true }]);
-      check("phone first: an iPad says iPad", q(root, '[data-rough="phone-go"]') && q(root, '[data-rough="phone-go"]').textContent === "Scan this room with your iPad"); }
+      check("phone first: an iPad names the iPad", q(root, '[data-rough="phone-go"]') && q(root, '[data-rough="phone-go"]').textContent === "Scan this room with your iPad Pro 12.9-inch (5th gen)"); }
+    { // An iPad in hand, an iPhone and an iPad with LiDAR: the iPad is named.
+      const { root } = await onDevice(IPAD_DESKTOP, 5, [P14, { name: "iPad", model: "iPad13,8", model_name: "iPad Pro 12.9-inch (5th gen)", lidar: true }]);
+      check("phone first: the LiDAR device of the kind in hand first", q(root, '[data-rough="phone-go"]').textContent === "Scan this room with your iPad Pro 12.9-inch (5th gen)"); }
+    { // Outdoor floors (iso_lights.isOutdoorFloorId: the registry's "outside", the fabric's __outside__) get no offer on Upload;
+      // the list's offer then starts the walk-through on an indoor floor.
+      for (const fid of ["outside", "__outside__"]) {
+        const { x, root } = await onDevice(IPHONE, 5, [P14], { floor: fid });
+        x.state.model.floors.unshift({ id: "outside", floor_id: "outside", name: "Outside" });
+        let r = await render(x);
+        const none = (fid !== "__outside__" || !q(root, '[data-rough="phone-first"]')) && !q(r, '[data-rough="phone-first"]');   // the floor is in Home Assistant from here
+        q(r, '[data-rough="link"]').click(); r = await render(x);
+        q(r, '[data-rough="phone-go"]').click(); r = await render(x);
+        for (let i = 0; i < 5; i++) { q(r, '[data-rough="walk-next"]').click(); r = await render(x); }
+        const chosen = q(r, '[data-rough="floor"]').children.find(o => o.selected);
+        check(`phone first: an outdoor floor (${fid}) gets no offer, and the walk-through starts indoors`, none && chosen && chosen.getAttribute("value") === "main", [none, chosen && chosen.getAttribute("value")]);
+        localStorage.removeItem(RP.RESUME_KEY);
+      }
+    }
     { // Without LiDAR the question stays; on a computer the devices are never even asked for.
       const { x, root } = await onDevice(IPHONE, 5, [P17]);
       let r = root;
@@ -887,16 +933,27 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
     const x = house({ tab: "library" });
     x.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 0, floor: "main" };
     let xr = await render(x);
-    for (let i = 0; i < 2; i++) { q(xr, '[data-rough="walk-next"]').click(); xr = await render(x); }
-    const before = localStorage.getItem(KEY);
+    const first = localStorage.getItem(KEY);
+    q(xr, '[data-rough="walk-next"]').click(); xr = await render(x);
+    const app = JSON.parse(localStorage.getItem(KEY) || "null");
+    q(xr, '[data-rough="walk-next"]').click(); xr = await render(x);
+    const ready = JSON.parse(localStorage.getItem(KEY) || "null");
     q(xr, '[data-rough="walk-next"]').click(); xr = await render(x);
     const note = JSON.parse(localStorage.getItem(KEY) || "null");
-    check("way back: no note before scanning, one from \"Scan the floor\" on, with the floor and how long it holds", before === null && note && note.floor === "main"
-      && note.until > Date.now() + RP.RESUME_MS - 60000 && note.until <= Date.now() + RP.RESUME_MS && RP.resumeNote().floor === "main", [before, note]);
+    check("way back: no note on the first screen; one on the app's screen (kept through the next), then from \"Scan the floor\" on, with the floor and how long it holds",
+      first === null && app && app.step === 1 && ready && ready.step === 1 && note && note.step === 3 && note.floor === "main"
+      && note.until > Date.now() + RP.RESUME_MS - 60000 && note.until <= Date.now() + RP.RESUME_MS && RP.resumeNote().floor === "main", [first, app, ready, note]);
+    // Back from the App Store (the note of the app's screen): the screen after it.
+    { localStorage.setItem(KEY, JSON.stringify({ step: 1, floor: "main", until: Date.now() + 60000 }));
+      const a = house({ tab: "library" });
+      a.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 0, resume: true };
+      const ar = await render(a);
+      check("way back: back from the App Store, the screen after the app's", q(ar, '[data-rough="walk-step"]').textContent.includes("step 3 of 6")
+        && q(ar, '[data-rough="walk-title"]').textContent === "Get the house ready" && rough(a).includes("walk_resumed"), q(ar, '[data-rough="walk"]').textContent.slice(0, 200)); }
     // Opened again (panel.js: walk 0 and `resume`): straight to the file, on that floor, counted.
     const y = house({ tab: "library" });
     y.state.model.floors.push({ id: "upper", floor_id: "upper", name: "Upper" });
-    localStorage.setItem(KEY, JSON.stringify({ floor: "upper", until: Date.now() + 60000 }));
+    localStorage.setItem(KEY, JSON.stringify({ step: 4, floor: "upper", until: Date.now() + 60000 }));
     y.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 0, linked: true, resume: true };
     let yr = await render(y);
     const chosen = q(yr, '[data-rough="floor"]').children.find(o => o.selected);

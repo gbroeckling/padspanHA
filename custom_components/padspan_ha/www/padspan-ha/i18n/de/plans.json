@@ -102,11 +102,8 @@
 "A phone without it can't do this. Borrow one that has it, or close this and choose another way to get a plan.": "Ein Handy ohne ihn kann das nicht. Leih dir eines, das ihn hat, oder schließ das hier und wähle einen anderen Weg zu einem Grundriss.",
 "Get the house ready": "Das Haus vorbereiten",
 "Open every door on this floor, and turn the lights on.": "Öffne jede Tür auf dieser Etage und mach das Licht an.",
-"Start at one end of the floor, with the battery charged. You'll walk through every room on this floor in one go.": "Fang an einem Ende der Etage an, mit geladenem Akku. Du gehst in einem Zug durch jeden Raum dieser Etage.",
 "Scan the floor": "Die Etage scannen",
 "In each room, turn right round so the phone sees every wall from floor to ceiling. White lines appear on the walls it has found.": "Dreh dich in jedem Raum einmal ganz herum, damit das Handy jede Wand vom Boden bis zur Decke sieht. Auf den gefundenen Wänden erscheinen weiße Linien.",
-"Walk through each doorway into the next room without stopping the scan, if the app lets you. One scan for the whole floor is best.": "Geh durch jede Tür in den nächsten Raum, ohne den Scan anzuhalten, wenn die App es zulässt. Ein Scan für die ganze Etage ist am besten.",
-"When every room on this floor is done, press Done or Finish in the app.": "Wenn jeder Raum dieser Etage fertig ist, tippe in der App auf „Done“ oder „Finish“.",
 "Save the scan as a file": "Den Scan als Datei sichern",
 "Choose \"Save to Files\", and remember where you put it (\"On My iPhone\" is fine).": "Wähle „In Dateien sichern“ und merk dir, wo du sie ablegst („Auf meinem iPhone“ ist in Ordnung).",
 "Give the scan to PadSpan": "PadSpan den Scan geben",
@@ -307,7 +304,9 @@
 "Check it is the DXF or USDZ file the scanning app saved, and try again.": "Prüfe, ob es die DXF- oder USDZ-Datei ist, die die Scan-App gesichert hat, und versuch es noch einmal.",
 "The scan file (.dxf, .usdz or .json):": "Die Scan-Datei (.dxf, .usdz oder .json):",
 "OpenPlan3D on the App Store": "OpenPlan3D im App Store",
-"Scan this room with your iPhone": "Diesen Raum mit deinem iPhone scannen",
-"Scan this room with your iPad": "Diesen Raum mit deinem iPad scannen",
-"{phone} has LiDAR: it measures the walls for you, nothing to draw or measure. A few minutes, step by step.": "{phone} hat LiDAR: Es misst die Wände für dich, nichts zu zeichnen oder zu messen. Ein paar Minuten, Schritt für Schritt."
+"Scan this room with your {phone}": "Diesen Raum mit deinem {phone} scannen",
+"Its LiDAR measures the walls for you: nothing to draw or measure. A few minutes, step by step.": "Sein LiDAR misst die Wände für dich: nichts zu zeichnen oder zu messen. Ein paar Minuten, Schritt für Schritt.",
+"Charge the battery, and start at one end of the floor. You'll scan one room at a time; if the app lets you walk on into the next room, carry on.": "Lade den Akku und fang an einem Ende der Etage an. Du scannst einen Raum nach dem anderen; wenn die App dich in den nächsten Raum weitergehen lässt, mach weiter.",
+"If the app lets you, walk through the doorway into the next room without stopping the scan.": "Wenn die App es erlaubt, geh durch die Tür in den nächsten Raum, ohne den Scan anzuhalten.",
+"When you're done, press Done or Finish in the app.": "Wenn du fertig bist, tippe in der App auf „Done“ oder „Finish“."
 }

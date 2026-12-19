@@ -29,6 +29,8 @@ const { btn, P, MUTED, row } = PM;
 const { t, tn } = await import(`./i18n.js${V}`);
 // The starter house's boxes still as made, and whether the house has rooms (setup_status.js: the one rule each).
 const { starterBoxes, hasAnyRooms } = await import(`./setup_status.js${V}`);
+// An outdoor "floor" (the fabric's __outside__, the registry's "outside", a garden): the panel's one rule, iso_lights.js.
+const { isOutdoorFloorId } = await import(`./iso_lights.js${V}`);
 
 export const LINK = () => t("No floor plan? Ways to get one");
 export const KINDS = Object.freeze(["have", "file", "scan", "vacuum", "sketch", "blank"]);
@@ -305,13 +307,17 @@ function planFile(ctx, opts) {
   return file;
 }
 
-/** "Which floor is it?": the floors of the house, starting on the one the upload form has chosen. */
-function floorPick(ctx, opts, big = false) {
+/** "Which floor is it?": the floors of the house, starting on the one the upload form has chosen. A room scan's
+ *  (`scan`) starts on an indoor floor (2026-12-18): an outdoor one only when the person picks it. */
+function floorPick(ctx, opts, big = false, scan = false) {
   const { el } = ctx.helpers, s = st(ctx), floors = opts.floors || [];
-  if (!floors.some(([id]) => id === s.floor)) s.floor = floors.some(([id]) => id === (opts.floorId && opts.floorId())) ? opts.floorId() : ((floors[0] || [])[0] || "");
+  if (scan && !s.floorPicked && isOutdoorFloorId(s.floor)) s.floor = "";
+  const usable = (id) => floors.some(([f]) => f === id) && !(scan && isOutdoorFloorId(id));
+  const indoor = (scan && floors.find(([id]) => !isOutdoorFloorId(id))) || floors[0] || [];
+  if (!floors.some(([id]) => id === s.floor)) s.floor = usable(opts.floorId && opts.floorId()) ? opts.floorId() : (indoor[0] || "");
   const sel = el("select", { class: "select", "data-rough": "floor", style: big ? "font-size:16px;min-height:44px;max-width:100%" : "max-width:100%" });
   for (const [id, name] of floors) { const o = el("option", { value: id }, name); if (id === s.floor) o.selected = true; sel.appendChild(o); }
-  sel.addEventListener("change", () => { s.floor = sel.value; });
+  sel.addEventListener("change", () => { s.floor = sel.value; s.floorPicked = true; });
   return sel;
 }
 
@@ -333,11 +339,11 @@ export const walkSteps = () => [
   [t("Is this the right phone?"), [t("You need an iPhone 12 Pro or newer Pro model, or an iPad Pro from 2020 or newer. They have a LiDAR sensor: a small black dot beside the camera lenses."),
     t("A phone without it can't do this. Borrow one that has it, or close this and choose another way to get a plan.")]],
   [t("Get the scanning app"), [t("Install OpenPlan3D from the App Store. It is free."), t("Open it once and allow it to use the camera.")]],
-  [t("Get the house ready"), [t("Open every door on this floor, and turn the lights on."), t("Start at one end of the floor, with the battery charged. You'll walk through every room on this floor in one go.")]],
+  [t("Get the house ready"), [t("Open every door on this floor, and turn the lights on."), t("Charge the battery, and start at one end of the floor. You'll scan one room at a time; if the app lets you walk on into the next room, carry on.")]],
   [t("Scan the floor"), [t("In OpenPlan3D, press Start Scanning. Hold the phone upright and move slowly."),
     t("In each room, turn right round so the phone sees every wall from floor to ceiling. White lines appear on the walls it has found."),
-    t("Walk through each doorway into the next room without stopping the scan, if the app lets you. One scan for the whole floor is best."),
-    t("When every room on this floor is done, press Done or Finish in the app.")]],
+    t("If the app lets you, walk through the doorway into the next room without stopping the scan."),
+    t("When you're done, press Done or Finish in the app.")]],
   [t("Save the scan as a file"), [t("On the finished scan, press the ↑ button at the bottom right, then Export CAD Drawing (DXF)."),
     t("Choose \"Save to Files\", and remember where you put it (\"On My iPhone\" is fine)."),
     t("Then come back to PadSpan and give it the file.")]],
@@ -408,35 +414,39 @@ export function phoneFirst(ctx) {
   _myDevices(ctx, s);
   return Array.isArray(s.apple) && s.apple.some(d => d && d.lidar === true);
 }
-/** "Scan this room with your iPhone": the walk-through on the floor `opts.floorId()`; null where it isn't offered. */
+/** "Scan this room with your iPhone 14 Pro": the walk-through on the floor `opts.floorId()` (an outdoor one never: the
+ *  walk-through then starts indoors, floorPick); null where it isn't offered. Names the person's device that has LiDAR
+ *  (one of the kind in hand first), so it is clear which to use; nothing is said of the one in hand. */
 export function phoneOffer(ctx, opts = {}) {
   if (!phoneFirst(ctx)) return null;
-  const { el } = ctx.helpers, s = st(ctx), mine = s.apple.find(d => d && d.lidar === true);
+  const f = opts.floorId ? opts.floorId() : "", floor = isOutdoorFloorId(f) ? "" : f;
+  const { el } = ctx.helpers, s = st(ctx), kind = appleHandheld();
+  const lidar = s.apple.filter(d => d && d.lidar === true);
+  const mine = lidar.find(d => String(d.model_name || d.model || "").startsWith(kind)) || lidar[0];
   once(ctx, "phone_first");
   const card = el("div", { "data-rough": "phone-first", style: "margin:6px 0 10px;padding:10px 12px;border:1px solid #2d6a4f;border-radius:8px;background:#0a1f14" });
-  card.appendChild(btn(ctx, appleHandheld() === "iPad" ? t("Scan this room with your iPad") : t("Scan this room with your iPhone"), () => {
+  card.appendChild(btn(ctx, t("Scan this room with your {phone}", { phone: mine.model_name || kind }), () => {
     tel(ctx, "phone_first_go");
-    const f = opts.floorId && opts.floorId();
-    if (f) s.floor = f;
+    if (floor) Object.assign(s, { floor, floorPicked: false });
     startWalk(ctx);
   }, { primary: true, attrs: { "data-rough": "phone-go", style: BIG } }));
-  card.appendChild(MUTED(ctx, t("{phone} has LiDAR: it measures the walls for you, nothing to draw or measure. A few minutes, step by step.",
-    { phone: mine.model_name || mine.name || mine.model })));
+  card.appendChild(MUTED(ctx, t("Its LiDAR measures the walls for you: nothing to draw or measure. A few minutes, step by step.")));
   return card;
 }
 
 // ── The way back (2026-12-18: back from the scanning app, the Home Assistant app had reopened on its own Overview, and
-// the file picker was six taps away). From "Scan the floor" on, the walk-through notes in this browser that the person
-// is away scanning, with the floor chosen: PadSpan opened again with no link (panel.js), or by the walk-through's own
-// link, lands on its last screen, the file. localStorage, not sessionStorage: the Home Assistant app may be closed
+// the file picker was six taps away). On "Get the scanning app", and from "Scan the floor" on, the walk-through notes in
+// this browser that the person may be away in the App Store or the scanning app, with its screen and the floor chosen:
+// PadSpan opened again with no link (panel.js), or by the walk-through's own link, lands on the screen after the app's,
+// or from scanning on, on its last screen, the file. localStorage, not sessionStorage: the Home Assistant app may be closed
 // while it is in the background, and its web view starts a new session. Forgotten when the scan is in or the walk-through
 // is closed, and after RESUME_MS.
 export const RESUME_KEY = "padspan_scan_walk";
 export const RESUME_MS = 2 * 3600 * 1000;
-const RESUME_FROM = 3;                                    // the walk-through's "Scan the floor"
-function _remember(s) { try { localStorage.setItem(RESUME_KEY, JSON.stringify({ floor: s.floor || "", until: Date.now() + RESUME_MS })); } catch (_e) { /* this page only */ } }
+const RESUME_APP = 1, RESUME_FROM = 3;                   // the walk-through's "Get the scanning app" and "Scan the floor"
+function _remember(s) { try { localStorage.setItem(RESUME_KEY, JSON.stringify({ step: s.walk, floor: s.floor || "", until: Date.now() + RESUME_MS })); } catch (_e) { /* this page only */ } }
 function _forget() { try { localStorage.removeItem(RESUME_KEY); } catch (_e) { /* nothing kept */ } }
-/** The note while it holds, {floor, until}, or null. */
+/** The note while it holds, {step, floor, until}, or null. */
 export function resumeNote() {
   try {
     const n = JSON.parse(localStorage.getItem(RESUME_KEY) || "null");
@@ -450,14 +460,18 @@ export function walk(ctx, opts) {
   const card = el("div", { class: "card", "data-rough": "walk", style: "max-width:560px;margin:0 auto" });
   const close = () => { if (s.walk < n) tel(ctx, "walk_closed"); _forget(); Object.assign(s, { walk: null, made: null, msg: "" }); opts.onClose(); };
   if (s.linked) { s.linked = false; tel(ctx, "walk"); tel(ctx, "walk_link"); }       // opened by its address (panel.js)
-  // Back from the scanning app (panel.js sets `resume` on opening, and with the link): straight to the file, on the floor
-  // chosen before. Without a note, the link starts at the first screen as it always has.
+  // Back from the App Store or the scanning app (panel.js sets `resume` on opening, and with the link): the screen after
+  // the app's, or straight to the file, on the floor chosen before. Without a note, the link starts at the first screen.
   if (s.resume) {
     s.resume = false;
     const note = resumeNote();
-    if (note && s.walk < n) { s.walk = n - 1; if (note.floor) s.floor = note.floor; once(ctx, "walk_resumed"); }
+    if (note && s.walk < n) {
+      s.walk = Number(note.step) === RESUME_APP ? RESUME_APP + 1 : n - 1;
+      if (note.floor) s.floor = note.floor;
+      once(ctx, "walk_resumed");
+    }
   }
-  if (s.walk >= RESUME_FROM && s.walk < n) _remember(s);
+  if (s.walk === RESUME_APP || (s.walk >= RESUME_FROM && s.walk < n)) _remember(s);
   if (s.walk > 0 && s.walk < n) once(ctx, "walk_" + (s.walk + 1));
   if (s.walk >= n) {                                      // the scan is in
     const made = s.made || {};
@@ -489,7 +503,7 @@ export function walk(ctx, opts) {
     tel(ctx, "walk_other_ways"); s.open = true; s.kind = null; close(); if (opts.onOtherWays) opts.onOtherWays();
   }, { attrs: { "data-rough": "walk-other-ways", style: BIG } })]));
   if (s.walk === n - 1) {
-    card.appendChild(row(ctx, [el("span", { style: "font-size:16px;color:#cbd5e1" }, t("The floor you scanned:")), floorPick(ctx, opts, true)]));
+    card.appendChild(row(ctx, [el("span", { style: "font-size:16px;color:#cbd5e1" }, t("The floor you scanned:")), floorPick(ctx, opts, true, true)]));
     card.appendChild(row(ctx, [el("span", { style: "font-size:16px;color:#cbd5e1" }, s.busy ? t("Reading the scan…") : t("The scan file:")), scanFile(ctx, opts)]));
     if (s.msg) card.appendChild(P(ctx, s.msg + " " + t("Check it is the DXF or USDZ file the scanning app saved, and try again."), "color:#f59e0b;font-size:15px"));
   }
@@ -513,7 +527,7 @@ function body(ctx, kind, opts) {
     if (typeof opts.onVacuumOffer === "function") opts.onVacuumOffer();     // the usage report's add-on funnel
   }
   if (kind === "scan") {
-    wrap.appendChild(row(ctx, [el("span", { style: "font-size:13px;color:#cbd5e1" }, t("Which floor is it?")), floorPick(ctx, opts)]));
+    wrap.appendChild(row(ctx, [el("span", { style: "font-size:13px;color:#cbd5e1" }, t("Which floor is it?")), floorPick(ctx, opts, false, true)]));
     wrap.appendChild(row(ctx, [el("span", { style: "font-size:13px;color:#cbd5e1" }, s.busy ? t("Reading the scan…") : t("The scan file (.dxf, .usdz or .json):")), scanFile(ctx, opts)]));
     // The person holding the phone may not be the one at this screen: the same steps one at a time, made for a phone.
     const hand = el("div", { "data-rough": "phone", style: "margin-top:10px;padding:8px 10px;border:1px solid #1a4228;border-radius:8px;background:#0a1a12" });
