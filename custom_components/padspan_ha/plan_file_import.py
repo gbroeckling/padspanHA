@@ -666,8 +666,12 @@ def _opening(group: list[tuple], lines: list) -> list[list[float]] | None:
     spans under OPENING_MIN_M. A door's jambs (or its outline in the wall) are in the wall at both ends; its leaf and
     swing reach into the room."""
     pts = [p for e in group for p in e]
+    x0, y0 = min(p[0] for p in pts) - OPENING_NEAR_M, min(p[1] for p in pts) - OPENING_NEAR_M
+    x1, y1 = max(p[0] for p in pts) + OPENING_NEAR_M, max(p[1] for p in pts) + OPENING_NEAR_M
     best: tuple | None = None
     for a, b in lines:
+        if max(a[0], b[0]) < x0 or min(a[0], b[0]) > x1 or max(a[1], b[1]) < y0 or min(a[1], b[1]) > y1:
+            continue                                       # nowhere near it (a whole building's walls: thousands)
         ln = math.dist(a, b)
         ux, uy = (b[0] - a[0]) / ln, (b[1] - a[1]) / ln
         ts = [(p[0] - a[0]) * ux + (p[1] - a[1]) * uy for p in pts if abs((p[1] - a[1]) * ux - (p[0] - a[0]) * uy) <= OPENING_NEAR_M]
