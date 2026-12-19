@@ -103,9 +103,11 @@ function house(o = {}) {
         state.maps.list.push(m); state.model.map_transforms.pf1 = { scale_x_m: 9, scale_y_m: 5, reference_measurements: [{}] };
         return { ok: true, map: m, walls: 5, rooms: 2, heights_m: [], warnings: [], file: "easy_floorplan", named: true, skipped, scale: p.across ? "typed" : "doors" };
       }
-      if (p.file_base64 !== "AAAAAAAAAAA=") return { ok: false, code: "not_scan", message: "Not a USDZ file (it could not be opened)" };
+      // A room scan: eight bytes are a USDZ, nine a DXF (OpenPlan3D's export, read down the same command).
+      const dxf = p.file_base64 === "AAAAAAAAAAAA";
+      if (p.file_base64 !== "AAAAAAAAAAA=" && !dxf) return { ok: false, code: "not_scan", message: "Not a USDZ file (it could not be opened)" };
       const m = { id: "sc1", name: p.name || "Room scan", floor_id: p.floor_id, kind: "scan", image: { width: 500, height: 400 }, receivers: [], room_bounds: {} };
-      state.maps.list.push(m); state.model.map_transforms.sc1 = { scale_x_m: 5, scale_y_m: 4, reference_measurements: [{}] }; return { ok: true, map: m, walls: 4, rooms: 1, heights_m: [2.5], warnings: [], file: "usdz", named: true, ...(o.placed ? { placed: o.placed } : {}) }; },
+      state.maps.list.push(m); state.model.map_transforms.sc1 = { scale_x_m: 5, scale_y_m: 4, reference_measurements: [{}] }; return { ok: true, map: m, walls: 4, rooms: 1, heights_m: [2.5], warnings: [], file: dxf ? "dxf" : "usdz", named: !dxf, ...(o.placed ? { placed: o.placed } : {}) }; },
     "padspan_ha/receivers_to_rooms": () => ({ ok: true, ready: o.ready || [], skipped: [], undo: 0 }),
     "padspan_ha/settings_set": (p) => ({ settings: { ...state.settings, ...p } }),
   };
@@ -767,6 +769,160 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
   const sm = house({ tab: "upload", dataMode: "sample" });
   const smr = await render(sm);
   check("Sample: no ways to a plan, no sketch tick", !q(smr, '[data-rough="link"]') && !q(smr, '[data-upload="sketch"]'));
+
+  // ── 2026-12-18, the owner's first LiDAR scan (OpenPlan3D on an iPhone 14 Pro; its export has no USDZ, its DXF reads) ──
+  const APP = "https://apps.apple.com/app/id6759076170";
+  { // The app named, with its steps and its App Store page; any other RoomPlan app still welcome; DXF in the words.
+    const x = house({ tab: "upload" });
+    let xr = await render(x);
+    q(xr, '[data-rough="link"]').click(); xr = await render(x);
+    q(xr, '[data-rough="kind-scan"]').click(); xr = await render(x);
+    const steps = q(xr, '[data-rough="steps-scan"]').textContent, link = q(xr, '[data-rough="app-link"]');
+    check("the scan's steps name OpenPlan3D and its export, nothing of searching the App Store", RP.SCAN_APP_URL === APP
+      && ["Install OpenPlan3D", "Start Scanning", "the ↑ button (bottom right)", "Export CAD Drawing (DXF)", "Save to Files",
+        "Another RoomPlan app works too if it exports USDZ, RoomPlan JSON or DXF."].every(w => steps.includes(w))
+      && !/search the App Store/.test(steps) && link && link.getAttribute("href") === APP && link.getAttribute("target") === "_blank", steps);
+    check("the scan's file: DXF said, still no accept list (an iPhone greys out a .usdz)", steps.includes("The scan file (.dxf, .usdz or .json):")
+      && !q(xr, '[data-rough="scan-file"]').getAttribute("accept"));
+    // OpenPlan3D's DXF through the scan's own picker: the same command, the plan opened, counted as a DXF.
+    await pick(xr, { name: "Spare Bedroom.dxf", size: 40000, arrayBuffer: async () => new ArrayBuffer(9) });
+    const dc = x.calls.filter(c => c.type === "padspan_ha/maps_scan_create").pop();
+    check("a DXF from the scan's picker goes to the scan's command, named, and opens", dc && dc.name === "Spare Bedroom" && dc.file_base64 === "AAAAAAAAAAAA"
+      && x.state.activeMapId === "sc1" && x.toasts.some(t => t.includes("Scan read: 4 walls")), [dc, x.toasts]);
+    check("a DXF scan is counted as one, never as a USDZ", rough(x).includes("scan_dxf") && !rough(x).includes("scan_usdz") && rough(x).includes("scan_made"), rough(x));
+    // Too large: what to export, DXF first.
+    const big = house({ tab: "upload" });
+    let br = await render(big);
+    q(br, '[data-rough="link"]').click(); br = await render(big);
+    q(br, '[data-rough="kind-scan"]').click(); br = await render(big);
+    await pick(br, { name: "scan.usdz", size: RP.SCAN_MAX_BYTES + 1, arrayBuffer: async () => new ArrayBuffer(8) }); br = await render(big);
+    check("a file too large says to export the room scan itself, DXF or USDZ", br.textContent.includes("export the room scan itself (DXF or USDZ)"), br.textContent.slice(0, 500));
+  }
+  { // The walk-through: the app on its 2nd screen with its App Store page, the export on its 5th, DXF in its file's words.
+    const x = house({ tab: "library" });
+    x.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 1 };
+    let xr = await render(x);
+    check("walk-through: the app's screen names OpenPlan3D, links its page, welcomes another RoomPlan app", q(xr, '[data-rough="walk-title"]').textContent === "Get the scanning app"
+      && xr.textContent.includes("Install OpenPlan3D from the App Store. It is free.") && xr.textContent.includes("Another RoomPlan app works too")
+      && q(xr, '[data-rough="app-link"]') && q(xr, '[data-rough="app-link"]').getAttribute("href") === APP, xr.textContent.slice(0, 500));
+    x.state._roughPlan.walk = 4; xr = await render(x);
+    check("walk-through: saving the file is OpenPlan3D's export", xr.textContent.includes("the ↑ button at the bottom right, then Export CAD Drawing (DXF)")
+      && xr.textContent.includes("Save to Files") && !/USDZ/.test(q(xr, '[data-rough="walk"]').textContent) && !q(xr, '[data-rough="app-link"]'), xr.textContent.slice(0, 500));
+    x.state._roughPlan.walk = 5; xr = await render(x);
+    await pick(xr, scanFile(false)); xr = await render(x);
+    check("walk-through: a wrong file says DXF or USDZ", xr.textContent.includes("Check it is the DXF or USDZ file the scanning app saved"), xr.textContent.slice(0, 500));
+  }
+
+  // ── Scanning first on an iPhone or iPad whose person has one with LiDAR; nothing changes anywhere else ──
+  const UA_DESK = navigator.userAgent;
+  const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Home Assistant/2025.12.1 (io.robbie.HomeAssistant; build:2025.1371; iOS 18.6.0) Mobile/HomeAssistant, like Safari";
+  const IPAD_DESKTOP = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15";
+  const P14 = { name: "Sam's iPhone", model: "iPhone15,2", model_name: "iPhone 14 Pro", lidar: true };
+  const P17 = { name: "Sam's iPhone", model: "iPhone18,3", model_name: "iPhone 17", lidar: false };
+  const onDevice = async (ua, touch, devices, o = {}) => {
+    navigator.userAgent = ua; navigator.maxTouchPoints = touch;
+    const x = house({ tab: "upload", ...o });
+    const asked = [];
+    x.ctx.actions.wsCall = async (type) => { asked.push(type); return type === "padspan_ha/my_apple_devices" ? { devices } : {}; };
+    x.state._mapsUploadFloorId = o.floor || "main";
+    await render(x); for (let i = 0; i < 4; i++) await tick();
+    return { x, asked, root: await render(x) };
+  };
+  check("the device: an iPhone in the Home Assistant app, an iPad's desktop Safari by its touch, not a Mac or a PC",
+    RP.appleHandheld({ userAgent: IPHONE }) === "iPhone" && RP.appleHandheld({ userAgent: IPAD_DESKTOP, maxTouchPoints: 5 }) === "iPad"
+    && RP.appleHandheld({ userAgent: IPAD_DESKTOP, maxTouchPoints: 0 }) === "" && RP.appleHandheld({ userAgent: UA_DESK }) === "");
+  try {
+    { // A LiDAR iPhone, a floor with no plan: offered on Upload, above the list; pressed, the walk-through on that floor.
+      const { x, asked, root: r0 } = await onDevice(IPHONE, 5, [P17, P14]);
+      const kids = r0.querySelectorAll("[data-rough]").map(n => n.getAttribute("data-rough"));
+      const offer = q(r0, '[data-rough="phone-first"]');
+      check("phone first: offered on Upload for a floor with no plan, before the ways", offer && kids.indexOf("phone-first") < kids.indexOf("link")
+        && q(r0, '[data-rough="phone-go"]').textContent === "Scan this room with your iPhone" && offer.textContent.includes("iPhone 14 Pro has LiDAR")
+        && asked.filter(t => t === "padspan_ha/my_apple_devices").length === 1 && rough(x).filter(w => w === "phone_first").length === 1, [kids, rough(x)]);
+      let r1 = r0;
+      q(r1, '[data-rough="link"]').click(); r1 = await render(x);
+      const card = q(r1, '[data-rough="card"]'), inCard = card.querySelectorAll("[data-rough]").map(n => n.getAttribute("data-rough"));
+      check("phone first: the list open, it heads the list, once on the page", inCard[0] === "phone-first" && r1.querySelectorAll('[data-rough="phone-first"]').length === 1, inCard);
+      q(r1, '[data-rough="kind-scan"]').click(); r1 = await render(x);
+      check("phone first: the scan's way asks no \"someone else, or are you on the phone?\"", !!q(r1, '[data-rough="scan-file"]') && !q(r1, '[data-rough="phone"]')
+        && !r1.textContent.includes("Is someone else doing the scan"));
+      x.state._mapsUploadFloorId = "upper"; x.state.model.floors.push({ id: "upper", floor_id: "upper", name: "Upper" });
+      r1 = await render(x);
+      q(r1, '[data-rough="phone-go"]').click(); r1 = await render(x);
+      check("phone first: pressed, the walk-through starts, on the floor chosen on Upload, counted", !!q(r1, '[data-rough="walk"]') && x.state._roughPlan.walk === 0
+        && x.state._roughPlan.floor === "upper" && ["phone_first_go", "walk"].every(w => rough(x).includes(w)), [x.state._roughPlan, rough(x)]);
+    }
+    { // A floor that has a plan: nothing on Upload until the list is opened; there it still comes first.
+      const { x, root } = await onDevice(IPHONE, 5, [P14], { maps: [{ id: "m1", name: "Main", floor_id: "main", image: { width: 10, height: 10 }, receivers: [], room_bounds: {} }] });
+      let r = root;
+      const none = !q(r, '[data-rough="phone-first"]');
+      q(r, '[data-rough="link"]').click(); r = await render(x);
+      check("phone first: a floor with a plan offers it only at the head of the list", none && q(r, '[data-rough="card"]').querySelectorAll("[data-rough]")[0].getAttribute("data-rough") === "phone-first",
+        [none, q(r, '[data-rough="card"]') && q(r, '[data-rough="card"]').querySelectorAll("[data-rough]").map(n => n.getAttribute("data-rough"))]);
+    }
+    { const { root } = await onDevice(IPAD_DESKTOP, 5, [{ name: "iPad", model: "iPad13,8", model_name: "iPad Pro 12.9-inch (5th gen)", lidar: true }]);
+      check("phone first: an iPad says iPad", q(root, '[data-rough="phone-go"]') && q(root, '[data-rough="phone-go"]').textContent === "Scan this room with your iPad"); }
+    { // Without LiDAR the question stays; on a computer the devices are never even asked for.
+      const { x, root } = await onDevice(IPHONE, 5, [P17]);
+      let r = root;
+      q(r, '[data-rough="link"]').click(); r = await render(x);
+      q(r, '[data-rough="kind-scan"]').click(); r = await render(x);
+      check("phone first: an iPhone without LiDAR changes nothing", !q(r, '[data-rough="phone-first"]') && !!q(r, '[data-rough="phone"]') && !rough(x).includes("phone_first"));
+      const d = await onDevice(UA_DESK, 0, [P14]);
+      let dr = d.root;
+      q(dr, '[data-rough="link"]').click(); dr = await render(d.x);
+      q(dr, '[data-rough="kind-scan"]').click(); dr = await render(d.x);
+      check("phone first: on a computer, nothing new and nothing asked", !q(dr, '[data-rough="phone-first"]') && !!q(dr, '[data-rough="phone"]') && !d.asked.length, d.asked);
+      for (const [name, o] of [["Sample", { dataMode: "sample" }], ["non-admin", { admin: false }], ["wall screen", { kiosk: true }]]) {
+        const w = await onDevice(IPHONE, 5, [P14], o);
+        check(`phone first: ${name}: not offered`, !q(w.root, '[data-rough="phone-first"]') && !w.asked.length, w.asked);
+      }
+    }
+  } finally { navigator.userAgent = UA_DESK; navigator.maxTouchPoints = 0; }
+
+  // ── The way back: from "Scan the floor" on, this browser keeps a note; PadSpan opened again picks up on the file ──
+  { const KEY = RP.RESUME_KEY;
+    check("way back: panel.js reads the same note at its start (tests/js/alert_links.mjs runs it)", src.includes(`localStorage.getItem("${KEY}")`) && src.includes("_scanWalkWaiting()"));
+    localStorage.removeItem(KEY);
+    const x = house({ tab: "library" });
+    x.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 0, floor: "main" };
+    let xr = await render(x);
+    for (let i = 0; i < 2; i++) { q(xr, '[data-rough="walk-next"]').click(); xr = await render(x); }
+    const before = localStorage.getItem(KEY);
+    q(xr, '[data-rough="walk-next"]').click(); xr = await render(x);
+    const note = JSON.parse(localStorage.getItem(KEY) || "null");
+    check("way back: no note before scanning, one from \"Scan the floor\" on, with the floor and how long it holds", before === null && note && note.floor === "main"
+      && note.until > Date.now() + RP.RESUME_MS - 60000 && note.until <= Date.now() + RP.RESUME_MS && RP.resumeNote().floor === "main", [before, note]);
+    // Opened again (panel.js: walk 0 and `resume`): straight to the file, on that floor, counted.
+    const y = house({ tab: "library" });
+    y.state.model.floors.push({ id: "upper", floor_id: "upper", name: "Upper" });
+    localStorage.setItem(KEY, JSON.stringify({ floor: "upper", until: Date.now() + 60000 }));
+    y.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 0, linked: true, resume: true };
+    let yr = await render(y);
+    const chosen = q(yr, '[data-rough="floor"]').children.find(o => o.selected);
+    check("way back: opened again, the file's screen on the floor chosen", q(yr, '[data-rough="walk-step"]').textContent.includes("step 6 of 6") && !!q(yr, '[data-rough="scan-file"]')
+      && chosen && chosen.getAttribute("value") === "upper" && y.state._roughPlan.floor === "upper" && ["walk_link", "walk_resumed"].every(w => rough(y).includes(w)), [yr.textContent.slice(0, 200), rough(y)]);
+    yr = await render(y);
+    check("way back: picked up once, the person can still go back", y.state._roughPlan.resume === false && !!q(yr, '[data-rough="walk-back"]') && rough(y).filter(w => w === "walk_resumed").length === 1);
+    await pick(yr, scanFile(true)); yr = await render(y);
+    const sent = y.calls.filter(c => c.type === "padspan_ha/maps_scan_create").pop();
+    check("way back: the scan goes to that floor, and the note is forgotten", sent && sent.floor_id === "upper" && !!q(yr, '[data-rough="walk-done"]') && localStorage.getItem(KEY) === null, [sent, localStorage.getItem(KEY)]);
+    // Closed: forgotten. No note, or one gone stale: the link starts at the first screen, as it always has.
+    localStorage.setItem(KEY, JSON.stringify({ floor: "main", until: Date.now() + 60000 }));
+    const z = house({ tab: "library" });
+    z.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 3 };
+    let zr = await render(z);
+    q(zr, '[data-rough="walk-close"]').click(); zr = await render(z);
+    check("way back: Close forgets it", localStorage.getItem(KEY) === null);
+    for (const [name, stale] of [["none", null], ["stale", { floor: "main", until: Date.now() - 1 }]]) {
+      if (stale) localStorage.setItem(KEY, JSON.stringify(stale)); else localStorage.removeItem(KEY);
+      const l = house({ tab: "library" });
+      l.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 0, linked: true, resume: true };
+      const lr = await render(l);
+      check(`way back: ${name}: the link starts at the first screen`, q(lr, '[data-rough="walk-step"]').textContent.includes("step 1 of 6") && !rough(l).includes("walk_resumed"));
+    }
+    localStorage.removeItem(KEY);
+  }
 }
 
 // ── Carry-along (views/plan_carry.js, 2026-11-16): a moved plan's line in the Library; nothing ticked; only the ticked move ──

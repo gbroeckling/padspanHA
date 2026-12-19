@@ -9,8 +9,9 @@
 //   have    a drawing that already exists somewhere (the builder's, the listing's)
 //   file    a plan another app already holds (plan_file_import.py: Easy Floorplan's card YAML, a DXF, Floorplanner's
 //           FML), read on the server by the scan's own command into a plan drawn to scale, its rooms as outlines
-//   scan    a room scan from an iPhone or iPad with LiDAR (Apple's RoomPlan: the .usdz every such app shares, or its
-//           JSON), read on the server (padspan_ha/maps_scan_create) into a plan drawn to scale, nothing to measure
+//   scan    a room scan from an iPhone or iPad with LiDAR (Apple's RoomPlan: the .usdz most such apps share, its JSON,
+//           or a DXF drawing of it, as OpenPlan3D exports), read on the server (padspan_ha/maps_scan_create) into a plan
+//           drawn to scale, nothing to measure
 //   vacuum  a robot vacuum's map (its own import, behind its setting)
 //   sketch  the person's own drawing, photographed: uploaded as any picture, ticked "my own sketch" (not to scale: the
 //           scale screen then takes a length each way, scale_nudge.js)
@@ -32,6 +33,9 @@ const { starterBoxes, hasAnyRooms } = await import(`./setup_status.js${V}`);
 export const LINK = () => t("No floor plan? Ways to get one");
 export const KINDS = Object.freeze(["have", "file", "scan", "vacuum", "sketch", "blank"]);
 export const SCAN_MAX_BYTES = 2_800_000;      // the server's cap is on the base64 (ws_maps.SCAN_MAX_B64)
+// The scanning app named in the steps (2026-12-18, the owner's first LiDAR scan: an iPhone 14 Pro, the spare bedroom):
+// OpenPlan3D, a free open-source RoomPlan app. Its export has no USDZ; its CAD Drawing (DXF) reads to scale.
+export const SCAN_APP_URL = "https://apps.apple.com/app/id6759076170";
 
 const TITLES = () => ({
   have: [t("Look for a drawing you already have"), t("The quickest, and the most exact.")],
@@ -56,9 +60,9 @@ const STEPS = () => ({
   ],
   scan: [
     t("You need an iPhone or iPad Pro with LiDAR (iPhone 12 Pro or newer Pro, iPad Pro 2020 or newer). Someone else's will do: they scan, and send you the file."),
-    t("Install a room-scanning app that uses Apple's RoomPlan (search the App Store for \"RoomPlan\" or \"LiDAR room scanner\"). Any of them can share the scan as a USDZ file."),
-    t("Scan one floor in one go if the app allows it: walk slowly round each room, point at every wall, and go through the doorways without stopping the scan. Doors open, lights on."),
-    t("Share or export the scan as USDZ (some apps also offer \"RoomPlan JSON\": that works too), and get the file onto this device."),
+    t("Install OpenPlan3D, a free room-scanning app (link below)."),
+    t("In OpenPlan3D, press Start Scanning and walk slowly round the room, pointing the phone at every wall. Doors open, lights on."),
+    t("On the finished scan, press the ↑ button (bottom right), then Export CAD Drawing (DXF), then Save to Files. Get the file onto this device."),
     t("Say which floor it is and pick the file, just below. PadSpan draws the plan from the scan's walls, to scale, with nothing to measure."),
   ],
   vacuum: [
@@ -194,7 +198,7 @@ async function makeBlank(ctx, opts) {
 async function readScan(ctx, opts, file) {
   const s = st(ctx);
   if (!file) return;
-  if (file.size > SCAN_MAX_BYTES) { tel(ctx, "scan_refused"); tel(ctx, "scan_refused_size"); s.msg = t("This file is too large to be a room scan (2.8 MB at most). A scan of a whole floor is usually under 2 MB: in the scanning app, share the room scan itself (USDZ), not a 3D photo model of it."); redraw(ctx); return; }
+  if (file.size > SCAN_MAX_BYTES) { tel(ctx, "scan_refused"); tel(ctx, "scan_refused_size"); s.msg = t("This file is too large to be a room scan (2.8 MB at most). A scan of a whole floor is usually under 2 MB: in the scanning app, export the room scan itself (DXF or USDZ), not a 3D photo model of it."); redraw(ctx); return; }
   s.busy = true; s.msg = ""; redraw(ctx);
   let r;
   try { r = await ctx.actions.callWS({ type: "padspan_ha/maps_scan_create", floor_id: s.floor, file_base64: await opts.toBase64(file),
@@ -207,7 +211,7 @@ async function readScan(ctx, opts, file) {
     s.msg = (r && r.message) || t("The scan couldn't be read."); redraw(ctx); return;
   }
   tel(ctx, "scan_made");
-  tel(ctx, r.file === "json" ? "scan_json" : "scan_usdz");
+  tel(ctx, r.file === "json" ? "scan_json" : r.file === "dxf" ? "scan_dxf" : "scan_usdz");
   tel(ctx, "scan_walls_" + wallsBand(Number(r.walls) || 0));
   if (r.named) tel(ctx, "scan_named");
   if (onPhone()) tel(ctx, "scan_phone");
@@ -217,6 +221,7 @@ async function readScan(ctx, opts, file) {
   }
   const where = placedWords(ctx, r.placed);
   if (walking(ctx)) {                          // the walk-through says so itself, on its last screen
+    _forget();
     Object.assign(s, { walk: walkSteps().length, made: { id: r.map.id, walls: r.walls, where } });
     if (ctx.actions.mapsRefresh) await Promise.resolve(ctx.actions.mapsRefresh()).catch(() => {});
     redraw(ctx);
@@ -310,7 +315,8 @@ function floorPick(ctx, opts, big = false) {
   return sel;
 }
 
-/** The scan's file picker. No `accept`: an iPhone greys out a .usdz in Files when the list names extensions only. */
+/** The scan's file picker. No `accept`: an iPhone greys out a .usdz in Files when the list names extensions only. A .dxf
+ *  goes down the same command, which reads it by its bytes (plan_file_import.parse_plan_file). */
 function scanFile(ctx, opts) {
   const { el } = ctx.helpers, s = st(ctx);
   const file = el("input", { type: "file", "data-rough": "scan-file", style: (walking(ctx) ? "font-size:17px;padding:10px 0;" : "font-size:14px;") + "max-width:100%" });
@@ -326,15 +332,15 @@ function scanFile(ctx, opts) {
 export const walkSteps = () => [
   [t("Is this the right phone?"), [t("You need an iPhone 12 Pro or newer Pro model, or an iPad Pro from 2020 or newer. They have a LiDAR sensor: a small black dot beside the camera lenses."),
     t("A phone without it can't do this. Borrow one that has it, or close this and choose another way to get a plan.")]],
-  [t("Get a room-scanning app"), [t("Open the App Store and search for \"RoomPlan\" or \"LiDAR room scanner\"."),
-    t("Pick one that says it can export or share a USDZ file. Most can, and several are free."), t("Install it, open it once and allow it to use the camera.")]],
+  [t("Get the scanning app"), [t("Install OpenPlan3D from the App Store. It is free."), t("Open it once and allow it to use the camera.")]],
   [t("Get the house ready"), [t("Open every door on this floor, and turn the lights on."), t("Start at one end of the floor, with the battery charged. You'll walk through every room on this floor in one go.")]],
-  [t("Scan the floor"), [t("Start a new room scan in the app. Hold the phone upright and move slowly."),
+  [t("Scan the floor"), [t("In OpenPlan3D, press Start Scanning. Hold the phone upright and move slowly."),
     t("In each room, turn right round so the phone sees every wall from floor to ceiling. White lines appear on the walls it has found."),
     t("Walk through each doorway into the next room without stopping the scan, if the app lets you. One scan for the whole floor is best."),
     t("When every room on this floor is done, press Done or Finish in the app.")]],
-  [t("Save the scan as a file"), [t("In the app, press Share or Export and choose USDZ."), t("Choose \"Save to Files\", and remember where you put it (\"On My iPhone\" is fine)."),
-    t("Then come back to this page.")]],
+  [t("Save the scan as a file"), [t("On the finished scan, press the ↑ button at the bottom right, then Export CAD Drawing (DXF)."),
+    t("Choose \"Save to Files\", and remember where you put it (\"On My iPhone\" is fine)."),
+    t("Then come back to PadSpan and give it the file.")]],
   [t("Give the scan to PadSpan"), [t("Choose which floor you scanned, then press the button below and pick the file you just saved.")]],
 ];
 // The first screen names the phone (2026-12-13, the owner: "say it up front"): the signed-in person's own iPhones and
@@ -357,26 +363,101 @@ export function lidarLines(devs) {
 }
 function _myDevices(ctx, s) {
   if (s.apple !== undefined || ctx.state.dataMode !== "live" || !ctx.actions.wsCall) return;
-  s.apple = null;                                   // asked once a walk-through
+  s.apple = null;                                   // asked once a walk-through (and once for scanning first, below)
   Promise.resolve().then(() => ctx.actions.wsCall("padspan_ha/my_apple_devices", {})).then((r) => {
     s.apple = (r && Array.isArray(r.devices)) ? r.devices : [];
-    if (s.apple.some(d => d.lidar === true)) once(ctx, "walk_lidar_yes");
-    if (s.apple.some(d => d.lidar === false)) once(ctx, "walk_lidar_no");
-    if (s.apple.some(d => d.lidar !== true && d.lidar !== false)) once(ctx, "walk_lidar_unknown");
-    if (walking(ctx) && s.walk === 0 && s.apple.length) redraw(ctx);
+    const w = walking(ctx);
+    if (w && s.apple.some(d => d.lidar === true)) once(ctx, "walk_lidar_yes");
+    if (w && s.apple.some(d => d.lidar === false)) once(ctx, "walk_lidar_no");
+    if (w && s.apple.some(d => d.lidar !== true && d.lidar !== false)) once(ctx, "walk_lidar_unknown");
+    if (w ? s.walk === 0 && s.apple.length : s.apple.some(d => d.lidar === true)) redraw(ctx);
   }).catch(() => { s.apple = []; });
 }
 export const walking = (ctx) => { const s = ctx.state._roughPlan; return !!s && typeof s.walk === "number"; };
 export const walkLink = () => `${(typeof location !== "undefined" && location.origin) || ""}/padspan-ha?view=maps&guide=scan`;
 export function startWalk(ctx) { const s = st(ctx); Object.assign(s, { walk: 0, msg: "", made: null, apple: undefined }); tel(ctx, "walk"); redraw(ctx); }
 const BIG = "font-size:16px;padding:12px 18px;min-height:48px";
+/** "Another RoomPlan app works too": the line under the app's name, in the list's steps and the walk-through's. */
+const ANOTHER_APP = () => t("Another RoomPlan app works too if it exports USDZ, RoomPlan JSON or DXF.");
+/** The scanning app's App Store page, opened outside Home Assistant. */
+function appLink(ctx, big) {
+  return ctx.helpers.el("a", { href: SCAN_APP_URL, target: "_blank", rel: "noopener noreferrer", class: "btn inline", "data-rough": "app-link",
+    style: (big ? BIG : "font-size:13px") + ";text-decoration:none" }, t("OpenPlan3D on the App Store"));
+}
+
+// ── Scanning first (2026-12-18, the owner: "use anything you learn here to improve the lidar functionality for users")
+// PadSpan open on an iPhone or iPad whose signed-in person has one with LiDAR (padspan_ha/my_apple_devices): "Scan this
+// room with your iPhone" heads the ways to a plan, and Mapping → Upload offers it for a floor with no plan. Nothing
+// changes anywhere else: the devices are asked for only on an iPhone or iPad.
+// The device is told by its user agent: an iPhone's and an iPad's say so, in the Home Assistant app too (its web view
+// adds "Home Assistant/<version> (…) Mobile/HomeAssistant, like Safari" after WebKit's own, which names the device:
+// home-assistant/iOS Sources/Shared/API/HAAPI.swift applicationNameForUserAgent). An iPad's Safari asks for the desktop
+// site and says "Macintosh": a Mac has no touch screen, so touch points tell them apart.
+/** Whether this page is on an iPhone or an iPad: "iPhone", "iPad", or "". */
+export function appleHandheld(nav = globalThis.navigator) {
+  const ua = String((nav && nav.userAgent) || "");
+  if (/iPhone|iPod/.test(ua)) return "iPhone";
+  return /iPad/.test(ua) || (/Macintosh/.test(ua) && Number(nav && nav.maxTouchPoints) > 1) ? "iPad" : "";
+}
+/** Scanning first: the house's own data, an administrator, not a wall screen, on an iPhone or iPad, and the signed-in
+ *  person has one with LiDAR. Asks the server for their devices the first time (redraws when one has it). */
+export function phoneFirst(ctx) {
+  const state = ctx.state;
+  if (state.dataMode !== "live" || state.kioskMode || ctx.hass?.user?.is_admin === false || !appleHandheld()) return false;
+  const s = st(ctx);
+  _myDevices(ctx, s);
+  return Array.isArray(s.apple) && s.apple.some(d => d && d.lidar === true);
+}
+/** "Scan this room with your iPhone": the walk-through on the floor `opts.floorId()`; null where it isn't offered. */
+export function phoneOffer(ctx, opts = {}) {
+  if (!phoneFirst(ctx)) return null;
+  const { el } = ctx.helpers, s = st(ctx), mine = s.apple.find(d => d && d.lidar === true);
+  once(ctx, "phone_first");
+  const card = el("div", { "data-rough": "phone-first", style: "margin:6px 0 10px;padding:10px 12px;border:1px solid #2d6a4f;border-radius:8px;background:#0a1f14" });
+  card.appendChild(btn(ctx, appleHandheld() === "iPad" ? t("Scan this room with your iPad") : t("Scan this room with your iPhone"), () => {
+    tel(ctx, "phone_first_go");
+    const f = opts.floorId && opts.floorId();
+    if (f) s.floor = f;
+    startWalk(ctx);
+  }, { primary: true, attrs: { "data-rough": "phone-go", style: BIG } }));
+  card.appendChild(MUTED(ctx, t("{phone} has LiDAR: it measures the walls for you, nothing to draw or measure. A few minutes, step by step.",
+    { phone: mine.model_name || mine.name || mine.model })));
+  return card;
+}
+
+// ── The way back (2026-12-18: back from the scanning app, the Home Assistant app had reopened on its own Overview, and
+// the file picker was six taps away). From "Scan the floor" on, the walk-through notes in this browser that the person
+// is away scanning, with the floor chosen: PadSpan opened again with no link (panel.js), or by the walk-through's own
+// link, lands on its last screen, the file. localStorage, not sessionStorage: the Home Assistant app may be closed
+// while it is in the background, and its web view starts a new session. Forgotten when the scan is in or the walk-through
+// is closed, and after RESUME_MS.
+export const RESUME_KEY = "padspan_scan_walk";
+export const RESUME_MS = 2 * 3600 * 1000;
+const RESUME_FROM = 3;                                    // the walk-through's "Scan the floor"
+function _remember(s) { try { localStorage.setItem(RESUME_KEY, JSON.stringify({ floor: s.floor || "", until: Date.now() + RESUME_MS })); } catch (_e) { /* this page only */ } }
+function _forget() { try { localStorage.removeItem(RESUME_KEY); } catch (_e) { /* nothing kept */ } }
+/** The note while it holds, {floor, until}, or null. */
+export function resumeNote() {
+  try {
+    const n = JSON.parse(localStorage.getItem(RESUME_KEY) || "null");
+    return n && typeof n === "object" && Number(n.until) > Date.now() ? n : null;
+  } catch (_e) { return null; }
+}
 
 /** The walk-through's screen. `opts`: toBase64(file), floors [[id, name]], onMade(map) (see the plan), onClose(). */
 export function walk(ctx, opts) {
   const { el } = ctx.helpers, s = st(ctx), steps = walkSteps(), n = steps.length;
   const card = el("div", { class: "card", "data-rough": "walk", style: "max-width:560px;margin:0 auto" });
-  const close = () => { if (s.walk < n) tel(ctx, "walk_closed"); Object.assign(s, { walk: null, made: null, msg: "" }); opts.onClose(); };
+  const close = () => { if (s.walk < n) tel(ctx, "walk_closed"); _forget(); Object.assign(s, { walk: null, made: null, msg: "" }); opts.onClose(); };
   if (s.linked) { s.linked = false; tel(ctx, "walk"); tel(ctx, "walk_link"); }       // opened by its address (panel.js)
+  // Back from the scanning app (panel.js sets `resume` on opening, and with the link): straight to the file, on the floor
+  // chosen before. Without a note, the link starts at the first screen as it always has.
+  if (s.resume) {
+    s.resume = false;
+    const note = resumeNote();
+    if (note && s.walk < n) { s.walk = n - 1; if (note.floor) s.floor = note.floor; once(ctx, "walk_resumed"); }
+  }
+  if (s.walk >= RESUME_FROM && s.walk < n) _remember(s);
   if (s.walk > 0 && s.walk < n) once(ctx, "walk_" + (s.walk + 1));
   if (s.walk >= n) {                                      // the scan is in
     const made = s.made || {};
@@ -403,13 +484,14 @@ export function walk(ctx, opts) {
   card.appendChild(el("div", { style: "font-size:13px;color:#52b788;font-weight:700;margin-bottom:4px", "data-rough": "walk-step" }, t("Scan a floor with an iPhone or iPad · step {i} of {n}", { i: s.walk + 1, n })));
   card.appendChild(el("div", { class: "h2", style: "font-size:20px", "data-rough": "walk-title" }, title));
   for (const line of lines) card.appendChild(P(ctx, line, "font-size:16px;line-height:1.6"));
+  if (s.walk === 1) { card.appendChild(row(ctx, [appLink(ctx, true)])); card.appendChild(P(ctx, ANOTHER_APP(), "font-size:15px;color:#94a3b8")); }
   if (otherWays) card.appendChild(row(ctx, [btn(ctx, t("Other ways to get a plan"), () => {
     tel(ctx, "walk_other_ways"); s.open = true; s.kind = null; close(); if (opts.onOtherWays) opts.onOtherWays();
   }, { attrs: { "data-rough": "walk-other-ways", style: BIG } })]));
   if (s.walk === n - 1) {
     card.appendChild(row(ctx, [el("span", { style: "font-size:16px;color:#cbd5e1" }, t("The floor you scanned:")), floorPick(ctx, opts, true)]));
     card.appendChild(row(ctx, [el("span", { style: "font-size:16px;color:#cbd5e1" }, s.busy ? t("Reading the scan…") : t("The scan file:")), scanFile(ctx, opts)]));
-    if (s.msg) card.appendChild(P(ctx, s.msg + " " + t("Check it is the USDZ file the scanning app saved, and try again."), "color:#f59e0b;font-size:15px"));
+    if (s.msg) card.appendChild(P(ctx, s.msg + " " + t("Check it is the DXF or USDZ file the scanning app saved, and try again."), "color:#f59e0b;font-size:15px"));
   }
   card.appendChild(row(ctx, [
     ...(s.walk > 0 ? [btn(ctx, t("← Back"), () => { s.walk -= 1; s.msg = ""; redraw(ctx); }, { disabled: s.busy, attrs: { "data-rough": "walk-back", style: BIG } })] : []),
@@ -424,6 +506,7 @@ function body(ctx, kind, opts) {
   const ol = el("ol", { style: "margin:4px 0 8px 18px;padding:0;font-size:13px;color:#cbd5e1;line-height:1.55" });
   for (const step of STEPS()[kind]) ol.appendChild(el("li", { style: "margin:3px 0" }, step));
   wrap.appendChild(ol);
+  if (kind === "scan") { wrap.appendChild(row(ctx, [appLink(ctx, false)], "margin:0 0 4px")); wrap.appendChild(MUTED(ctx, ANOTHER_APP())); }
   // The robot vacuum's way without the Robot vacuum add-on (maps.js _vacuumNeeds): what it needs, said here too.
   if (kind === "vacuum" && opts && opts.vacuumNeeds) {
     wrap.appendChild(el("div", { "data-rough": "vacuum-addon", style: "font-size:12px;color:#fbbf24;margin:0 0 8px" }, opts.vacuumNeeds));
@@ -431,7 +514,7 @@ function body(ctx, kind, opts) {
   }
   if (kind === "scan") {
     wrap.appendChild(row(ctx, [el("span", { style: "font-size:13px;color:#cbd5e1" }, t("Which floor is it?")), floorPick(ctx, opts)]));
-    wrap.appendChild(row(ctx, [el("span", { style: "font-size:13px;color:#cbd5e1" }, s.busy ? t("Reading the scan…") : t("The scan file (.usdz or .json):")), scanFile(ctx, opts)]));
+    wrap.appendChild(row(ctx, [el("span", { style: "font-size:13px;color:#cbd5e1" }, s.busy ? t("Reading the scan…") : t("The scan file (.dxf, .usdz or .json):")), scanFile(ctx, opts)]));
     // The person holding the phone may not be the one at this screen: the same steps one at a time, made for a phone.
     const hand = el("div", { "data-rough": "phone", style: "margin-top:10px;padding:8px 10px;border:1px solid #1a4228;border-radius:8px;background:#0a1a12" });
     hand.appendChild(el("div", { style: "font-size:13px;color:#e2e8f0;font-weight:600" }, t("Is someone else doing the scan, or are you on the phone now?")));
@@ -444,7 +527,8 @@ function body(ctx, kind, opts) {
     hand.appendChild(MUTED(ctx, t("To open the guide on their phone, send them this address. It opens in the Home Assistant app or a browser signed in to this house:")));
     hand.appendChild(row(ctx, [addr, btn(ctx, t("Copy"), () => { try { navigator.clipboard.writeText(walkLink()).then(() => ctx.toast && ctx.toast(t("Address copied"))).catch(() => {}); } catch (_e) { if (addr.select) addr.select(); } },
       { attrs: { "data-rough": "walk-copy" } })], "margin:4px 0"));
-    wrap.appendChild(hand);
+    // Not asked where scanning comes first (phoneFirst): they are on the phone, and the list starts with its guide.
+    if (!phoneFirst(ctx)) wrap.appendChild(hand);
   } else if (kind === "file") {
     wrap.appendChild(row(ctx, [el("span", { style: "font-size:13px;color:#cbd5e1" }, t("Which floor is it?")), floorPick(ctx, opts)]));
     const side = el("div", { style: "max-width:520px" });
@@ -477,6 +561,7 @@ export function render(ctx, opts) {
   card.appendChild(el("div", { style: "font-weight:700;font-size:14px;color:#e2e8f0" }, t("Ways to get a floor plan")));
   card.appendChild(P(ctx, t("PadSpan needs a plan of each floor to place rooms and receivers on. It doesn't have to be an architect's drawing.") + " " +
     t("Take the first of these you can; the further down the list, the rougher the plan.")));
+  { const first = phoneOffer(ctx, opts); if (first) card.appendChild(first); }
   for (const kind of KINDS) {
     if (kind === "vacuum" && !opts.vacuumOn && ctx.state.complexity === "basic") continue;      // Basic has no Settings → Features to send them to
     const [title, why] = TITLES()[kind], open = s.kind === kind;

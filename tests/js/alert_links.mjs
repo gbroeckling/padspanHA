@@ -24,6 +24,8 @@ const between = (a, b) => { const i = PANEL.indexOf(a); return i < 0 ? "" : PANE
 const method = (head) => between(`\n  ${head}{`, "\n  }\n").slice(head.length + 4);
 const VIEW_PATHS = Object.fromEntries([...between("const _VIEW_PATHS = {", "};").matchAll(/^\s+(\w+):\s+"(\.\/views\/[^"]+)"/gm)].map(m => [m[1], m[2]]));
 const LOAD = between("    // ── URL deep-link", "    this.$(\"#complexityToggle\")");
+// Whether this browser was sent off to scan by the room scan's walk-through (its note: views/rough_plan.js resumeNote).
+const SCAN_WAITING = new Function("return " + between("function _scanWalkWaiting() {", "\n}\n") + "\n}")();
 
 // The browser: one entry per navigation, each with its own state.
 const entries = [{ url: "/padspan-ha", state: null }];
@@ -52,7 +54,7 @@ const make = (settings = {}) => {
   }
   p._keepsLinkedView = new Function("EDITIONS", "view", method("_keepsLinkedView(view)")).bind(p, null);
   p._urlLinks = new Function("_VIEW_PATHS", method("_urlLinks()")).bind(p, VIEW_PATHS);
-  p.load = new Function("_VIEW_PATHS", LOAD).bind(p, VIEW_PATHS);
+  p.load = new Function("_VIEW_PATHS", "_scanWalkWaiting", LOAD).bind(p, VIEW_PATHS, SCAN_WAITING);
   return p;
 };
 // Home Assistant's navigate(): a new entry, then location-changed.
@@ -172,6 +174,39 @@ for (const v of ["nonsense", "constructor", "", "toString"]) {
   await new Promise(r => globalThis._realSetTimeout(r, 20));
   const test = sent.find(s => s[0] === "padspan_ha/notify_test");
   check("test-sends-key", !!test && test[1].key === "irk:secret" && test[1].service === "notify.mobile_app_pixel", sent);
+}
+
+{ // Back from the room-scanning app (2026-12-18): PadSpan opened again with no link lands on the walk-through, picking up
+  // where it left (views/rough_plan.js reads `resume`); only while this browser's note holds; a link of another page wins.
+  const note = (ms) => localStorage.setItem("padspan_scan_walk", JSON.stringify({ floor: "upper", until: Date.now() + ms }));
+  note(60000);
+  let p = make();
+  history.pushState(null, "", "/padspan-ha");
+  p.load();
+  check("scan-resume-load", p.state.view === "maps" && p.state._roughPlan && p.state._roughPlan.walk === 0 && p.state._roughPlan.resume === true
+    && !p.state._roughPlan.linked, p.state);
+  p = make();
+  history.pushState(null, "", "/padspan-ha?view=guests");
+  p.load();
+  check("scan-resume-load", p.state.view === "guests" && !p.state._roughPlan, p.state);
+  // The walk-through's own link, at a load and while PadSpan is open: it asks for the note too (step 1 without one).
+  for (const how of ["load", "open"]) {
+    p = make();
+    if (how === "load") { history.pushState(null, "", "/padspan-ha?view=maps&guide=scan"); p.load(); }
+    else { tap(p, "/padspan-ha"); tap(p, "/padspan-ha?view=maps&guide=scan"); }
+    check("scan-resume-link", p.state.view === "maps" && p.state._roughPlan.walk === 0 && p.state._roughPlan.linked === true && p.state._roughPlan.resume === true, [how, p.state]);
+  }
+  // A note gone stale, or none: PadSpan opens where it always has.
+  note(-1000);
+  p = make();
+  history.pushState(null, "", "/padspan-ha");
+  p.load();
+  check("scan-no-note", p.state.view === "overview" && !p.state._roughPlan, p.state);
+  localStorage.removeItem("padspan_scan_walk");
+  p = make();
+  history.pushState(null, "", "/padspan-ha");
+  p.load();
+  check("scan-no-note", p.state.view === "overview" && !p.state._roughPlan, p.state);
 }
 
 process.stdout.write(JSON.stringify(out) + "\n", () => process.exit(0));
