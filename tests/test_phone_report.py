@@ -1454,3 +1454,9 @@ def test_an_android_key_folded_into_its_beacon_is_counted_under_the_key(house):
     t = house.data[DOMAIN][P._DATA].known.tracks[key]
     assert (t.kind, t.alias) == ("android", _IB_J)
     assert P.window(house).rows["android/key_private_ble_device/day"][:3] == [5, 5, 5]
+
+
+def test_padspan_s_tracker_unique_id_is_the_entity_s_own():
+    from custom_components.padspan_ha.device_tracker import PadSpanDeviceTracker, tracker_unique_id
+    for key in ("ble:5A:11:22:33:44:55", "irk:" + _IRK_A, "ibeacon:x:1:2", "entity:sensor.a b/c"):
+        assert tracker_unique_id(key) == PadSpanDeviceTracker.unique_id.fget(SimpleNamespace(_uid_key=key))
