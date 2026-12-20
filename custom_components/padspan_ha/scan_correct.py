@@ -528,6 +528,7 @@ def solve_rooms(rooms: list[dict], primary: str, said: dict | None = None, layou
     opts: dict[str, list] = {}
     for g in groups:
         mine = [r for r in rooms if r["group"] == g and two(r, pref(r))]
+        mine = [r for r in mine if r["used"]] or mine          # a room unticked says nothing of its scan's way round either
         if not mine:
             opts[g] = [pref(next(r for r in rooms if r["group"] == g))]
             continue
@@ -1464,8 +1465,8 @@ def _joint(hass: HomeAssistant, map_id: str, m: dict, t: dict, img: tuple, sm: d
     places: dict[str, dict] = {}
     for g in dict.fromkeys(e["group"] for e in entries):
         members = [e for e in entries if e["group"] == g]
-        if g != primary and not any(e["used"] for e in members):
-            continue
+        if g != primary and (not any(e["used"] for e in members) or g in sol["open_groups"]):
+            continue                                 # a scan not used, or whose way round can't be told, stays where it is
         f = fit if g == primary else fit_plan(members[0]["pts"], t, img, members[0]["S"], orient=sol["assign"][g], onto=fit["transform"])
         if f is not None:
             places[g] = _group_placement(f, members[0]["S"], [(e["S"], e["pts"]) for e in members], fit["transform"])
