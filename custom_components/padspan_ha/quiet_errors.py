@@ -367,6 +367,7 @@ plan_ai:rooms_inputs
 plan_ai_write:excluded
 plan_ai_write:invalidate
 plan_carry:carry_apply
+plan_carry:write_moves_house3d
 power_team:call
 power_team:power_teams_set
 power_team:team_tick
@@ -520,6 +521,10 @@ robot_tighten:load
 robot_tighten:start
 robot_valetudo_names:refresh
 safe_store:notice
+scan_correct:invalidate
+scan_correct:load_more
+scan_correct:map_ident
+scan_correct:robovac_maps
 sensor:ha_version
 sensor:room_reason
 sensor:room_reason_hold
@@ -924,7 +929,9 @@ ws_maps:delete_traceback
 ws_maps:fit_suggest
 ws_maps:note_map_deleted
 ws_maps:scan_create_model
+ws_maps:scan_create_place
 ws_maps:scan_create_read
+ws_maps:scan_create_rooms
 ws_maps:update_beacon_calibration
 ws_maps:update_beacons_removed
 ws_maps:update_calibration

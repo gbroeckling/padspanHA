@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import math
 import re
 import zipfile
 from pathlib import Path
@@ -177,6 +178,8 @@ def _text(x, y, words, kind="TEXT"):
     return [(0, kind), (8, "NAMES"), (10, x), (20, y), (1, words)]
 
 
+# Two of its lines are on a layer named WALLS, a tenth of its drawing: it reads as any DXF (plan_file_import._walls_layer),
+# closed shapes rooms, lines walls.
 DXF_HOUSE = [
     _lw([(0, 0), (4000, 0), (4000, 3000), (0, 3000)]),            # 4 m x 3 m
     _lw([(4000, 0), (7000, 0), (7000, 3000), (4000, 3000)]),      # 3 m x 3 m
@@ -239,6 +242,277 @@ def test_dxf_with_nothing_to_draw():
     with pytest.raises(PF.PlanFileError) as e:
         PF.parse_plan_file(_dxf([_text(0, 0, "Only words")]))
     assert e.value.code == "empty"
+
+
+# ── DXF layers that say what they hold (2026-12-18: the first real LiDAR scan, a RoomPlan app's DXF) ──────────────────
+
+@pytest.mark.parametrize("name, role", [
+    ("WALLS", "walls"), ("WALL-CENTERLINES", "centerlines"), ("DOORS", "doors"), ("WINDOWS", "windows"),
+    ("FURNITURE", "furniture"), ("DIMENSIONS", "annotations"), ("DOORS_HIDDEN", "doors"), ("MEASUREMENTS", "annotations"),
+    ("Poly-Walls", "walls"), ("Poly-Doors", "doors"), ("Poly-Openings", "openings"), ("Poly-DimensionsExterior", "annotations"),
+    ("A-WALL", "walls"), ("A-WALL-FULL", "walls"), ("A-WALL-CNTR", "centerlines"), ("A-DOOR-IDEN", "doors"),
+    ("A-GLAZ", "windows"), ("A-FURN-FREE", "furniture"), ("A-ANNO-DIMS", "annotations"), ("A-WALL-DIMS", "annotations"),
+    ("MURS", "walls"), ("FENETRES", "windows"), ("Fenêtres", "windows"), ("MEUBELEN", "furniture"), ("M_B_Wand_TR", "walls"),
+    ("0", None), ("PLAN", None), ("ROOMS", None), ("Poly-RoomLabels", None), ("A-AREA-IDEN", None), ("Poly-Compass", None),
+])
+def test_a_layer_says_what_it_holds_by_the_words_in_its_name(name, role):
+    assert PF.layer_role(name) == role
+
+
+def _ln(layer, a, b):
+    return [(0, "LINE"), (8, layer), (10, a[0]), (20, a[1]), (11, b[0]), (21, b[1])]
+
+
+def _pl(layer, points, closed=False, dashed=False):
+    ent = [(0, "LWPOLYLINE"), (8, layer)] + ([(6, "DASHED")] if dashed else []) + [(90, len(points)), (70, 1 if closed else 0)]
+    for x, y in points:
+        ent += [(10, round(x, 3)), (20, round(y, 3))]
+    return ent
+
+
+def _arc(centre, r, degrees):
+    return [(centre[0] + r * math.cos(math.radians(d)), centre[1] + r * math.sin(math.radians(d))) for d in degrees]
+
+
+def _door(hinge, other, into, swing_degrees):
+    """A door as OpenPlan3D draws one: a jamb across the wall at each end, the leaf from the hinge into the room, the
+    swing (dashed) from the other jamb to the leaf's end."""
+    (hx, hy), (ox, oy), (ix, iy) = hinge, other, into
+    width = math.dist(hinge, other)
+    jamb = lambda x, y: _pl("DOORS", [(x - 60 * abs(ix), y - 60 * abs(iy)), (x + 60 * abs(ix), y + 60 * abs(iy))])  # noqa: E731
+    return [jamb(hx, hy), jamb(ox, oy), _pl("DOORS", [(hx, hy), (hx + ix * width, hy + iy * width)]),
+            _pl("DOORS", _arc(hinge, width, swing_degrees), dashed=True)]
+
+
+def _scan_dxf() -> list[list]:
+    """A room scan in OpenPlan3D's DXF (mm, y up, the room above y = 0): each wall whole on WALL-CENTERLINES (the right
+    one measured in two, and the short wall of the step at the top left missed, as the first real scan missed one),
+    its outline cut at the openings on WALLS, two doors whose swings cross (a point of one on the other's leaf), a
+    window (jambs, pane, glass line), a bed and a chair, and the dimensions."""
+    c = "WALL-CENTERLINES"
+    centre = [_ln(c, (0, 0), (4000, 0)), _ln(c, (4000, 0), (4000, 1600)), _ln(c, (4010, 1500), (4010, 3000)),
+              _ln(c, (4000, 3000), (1500, 3000)), _ln(c, (1500, 3500), (0, 3500)), _ln(c, (0, 3500), (0, 0))]
+    outline = [_pl("WALLS", [(-60, -60), (700, -60), (700, 60), (-60, 60)], closed=True),
+               _pl("WALLS", [(1600, -60), (4060, -60), (4060, 60), (1600, 60)], closed=True),
+               _pl("WALLS", [(-60, 1100), (60, 1100), (60, 2000), (-60, 2000)], closed=True)]
+    # Door 1 in the bottom wall (0.9 m), opening into the room; door 2 in the left wall, its swing drawn through
+    # door 1's leaf (x = 700) at a point of its own: two doors, never one.
+    on_leaf = math.degrees(math.asin(700 / 900))
+    doors = _door((700, 0), (1600, 0), (0, 1), [0, 15, 30, 45, 60, 75, 90]) + \
+        _door((0, 1100), (0, 200), (1, 0), [-90, -75, -60, -90 + on_leaf, -15, 0])
+    window = [_pl("WINDOWS", [(-60, 2000), (60, 2000)]), _pl("WINDOWS", [(-60, 3000), (60, 3000)]),
+              _pl("WINDOWS", [(60, 2000), (60, 3000), (-60, 3000), (-60, 2000)], closed=True), _pl("WINDOWS", [(0, 2000), (0, 3000)])]
+    turn = math.radians(45)
+    chair = [(1000 + 300 * (x * math.cos(turn) - y * math.sin(turn)), 2000 + 300 * (x * math.sin(turn) + y * math.cos(turn)))
+             for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    furniture = [_pl("FURNITURE", [(2000, 800), (3600, 800), (3600, 2800), (2000, 2800)], closed=True),   # the bed, 1.6 x 2 m
+                 _pl("FURNITURE", [(2000, 2400), (3600, 2400)]),                                          # ...a line across it
+                 _pl("FURNITURE", [(2200, 2450), (2700, 2450), (2700, 2700), (2200, 2700)], closed=True),  # a pillow on it
+                 _pl("FURNITURE", chair, closed=True)]
+    dims = [_ln("DIMENSIONS", (0, -300), (4000, -300)), [(0, "TEXT"), (8, "DIMENSIONS"), (10, 2000), (20, -400), (1, "4.00 m")]]
+    return centre + outline + doors + window + furniture + dims
+
+
+def _ends(o: dict) -> set:
+    return {tuple(o["a_m"]), tuple(o["b_m"])}
+
+
+def test_a_scan_dxf_draws_its_walls_whole_and_its_doors_and_windows_as_openings():
+    p = PF.parse_plan_file(_dxf(_scan_dxf()))
+    # The walls are the six centre lines, as the phone measured them: no door leaf or swing, pane, furniture, dimension
+    # or wall outline among them (read as any DXF, every open line here was a wall).
+    assert len(p["walls"]) == 6 and {"a_m": [0.0, 0.0], "b_m": [4.0, 0.0]} in p["walls"]
+    assert _skipped(p) == {"annotations": 2}, "the dimensions; the wall outlines are the same walls, nothing left out"
+    doors = [o for o in p["openings"] if o["kind"] == "door"]
+    assert [_ends(o) for o in doors] == [{(0.7, 0.0), (1.6, 0.0)}, {(0.0, -1.1), (0.0, -0.2)}], "two doors on their walls' lines"
+    assert [_ends(o) for o in p["openings"] if o["kind"] == "window"] == [{(0.0, -2.0), (0.0, -3.0)}]
+
+
+def test_a_scan_dxf_with_no_room_outline_has_the_room_its_walls_run_round():
+    p = PF.parse_plan_file(_dxf(_scan_dxf()))
+    assert len(p["rooms"]) == 1 and p["rooms"][0]["name"] is None
+    # A corner where two walls meet; none where the right wall was measured in two; both ends where a short wall is missing.
+    assert {tuple(q) for q in p["rooms"][0]["points_m"]} == {(0.0, 0.0), (4.0, 0.0), (4.01, -3.0), (1.5, -3.0), (1.5, -3.5), (0.0, -3.5)}
+    assert any("inferred from its walls" in w for w in p["warnings"])
+    assert {"a_m": [1.5, -3.0], "b_m": [1.5, -3.5]} not in p["walls"], "the outline is the room's, not a wall the phone never saw"
+    # Walls that run round no room (an end over OUTLINE_JOIN_M from the next): no room is made up.
+    far = [e for e in _scan_dxf() if dict(e).get(8) != "WALL-CENTERLINES"] + [
+        _ln("WALL-CENTERLINES", (0, 0), (4000, 0)), _ln("WALL-CENTERLINES", (4000, 0), (4000, 3000)), _ln("WALL-CENTERLINES", (2000, 3000), (0, 3000))]
+    assert PF.parse_plan_file(_dxf(far))["rooms"] == []
+
+
+def test_a_scan_dxf_keeps_its_furniture_out_of_the_walls_as_boxes():
+    p = PF.parse_plan_file(_dxf(_scan_dxf()))
+    boxes = sorted((o["center_m"], sorted(o["size_m"])) for o in p["objects"])
+    assert boxes == [([1.0, -2.0], [0.6, 0.6]), ([2.45, -2.575], [0.25, 0.5]), ([2.8, -1.8], [1.6, 2.0])], boxes
+    chair = next(o for o in p["objects"] if o["center_m"] == [1.0, -2.0])
+    assert abs(chair["angle_deg"]) == 45.0 and chair["height_m"] is None and chair["category"] is None
+
+
+def test_a_scan_dxf_picture_draws_the_walls_dark_and_no_swing():
+    from custom_components.padspan_ha import maps_store as MS
+    from custom_components.padspan_ha import roomplan_import as RP
+    f = RP.plan_frame(PF.parse_plan_file(_dxf(_scan_dxf())))
+    assert (f["across_m"], f["down_m"]) == (5.01, 4.5), "the walls and half a metre round them"
+    png, w, h = MS.scan_plan_png(f)
+    rgba = MS._decode_png_to_rgba(png, w, h)
+    grey = lambda x, y: rgba[(round(y * 100) * w + round(x * 100)) * 4]  # noqa: E731 — at a point of the plan, in metres
+    at = lambda x, y: grey(x + 0.5, y + 4.0)  # noqa: E731 — a point of the file (y turned over), on the picture
+    assert at(0.0, -1.5) == 0x28 and at(2.0, 0.0) == 0x28, "a wall"
+    swing = (0.7 + 0.9 * math.cos(math.radians(45)), -0.9 * math.sin(math.radians(45)))
+    assert at(*swing) == 0xFF and at(0.7, -0.6) == 0xFF, "door 1's swing and leaf are not drawn"
+    assert at(1.15, 0.0) != 0x28, "its doorway is cut out of the wall"
+    assert at(2.0, -1.0) == 0xB8, "the bed's outline, faint"
+
+
+def _polycam_dxf() -> list[list]:
+    """A plan in Polycam's DXF (metres): each wall's outline on Poly-Walls (one drawn as a line back to its start),
+    a door as its outline in the wall with a line across it at each end, the room as a line round it back to its start
+    on Poly-Rooms, named on Poly-RoomLabels, a compass and the dimensions."""
+    w = "Poly-Walls"
+    walls = [_pl(w, [(-0.05, -0.05), (4.05, -0.05), (4.05, 0.05), (-0.05, 0.05), (-0.05, -0.05)]),
+             _pl(w, [(3.95, 0.05), (4.05, 0.05), (4.05, 2.95), (3.95, 2.95)], closed=True),
+             _pl(w, [(-0.05, 2.95), (4.05, 2.95), (4.05, 3.05), (-0.05, 3.05)], closed=True),
+             _pl(w, [(-0.05, 0.05), (0.05, 0.05), (0.05, 2.95), (-0.05, 2.95)], closed=True)]
+    door = [_pl("Poly-Doors", [(1.0, -0.05), (1.9, -0.05), (1.9, 0.05), (1.0, 0.05), (1.0, -0.05)]),
+            _pl("Poly-Doors", [(1.0, -0.15), (1.0, 0.15)]), _pl("Poly-Doors", [(1.9, -0.15), (1.9, 0.15)])]
+    room = [_pl("Poly-Rooms", [(0, 0), (4, 0), (4, 3), (0, 3), (0, 0)]),
+            [(0, "MTEXT"), (8, "Poly-RoomLabels"), (10, 2), (20, 1.5), (1, "Kitchen")]]
+    other = [_pl("Poly-Compass", [(6, 4), (6.3, 4.5)]), _ln("Poly-DimensionsExterior", (0, -0.4), (4, -0.4)),
+             [(0, "MTEXT"), (8, "Poly-DimensionsExterior"), (10, 2), (20, -0.5), (1, "4.00 m")]]
+    return walls + door + room + other
+
+
+def test_a_plan_with_a_walls_layer_has_those_walls_alone_and_its_rooms_outlines():
+    p = PF.parse_plan_file(_dxf(_polycam_dxf(), units=6))
+    assert len(p["walls"]) == 16, "the four wall outlines' edges (the one drawn back to its start too), nothing else"
+    assert all(abs(abs(q[1]) - 0.05) < 1e-9 or abs(abs(q[1]) - 2.95) < 1e-9 or abs(abs(q[1]) - 3.05) < 1e-9
+               or abs(abs(q[0]) - 0.05) < 1e-9 or abs(q[0] - 3.95) < 1e-9 or abs(q[0] - 4.05) < 1e-9
+               for wall in p["walls"] for q in (wall["a_m"], wall["b_m"])), "no room edge, compass or dimension line"
+    assert [r["name"] for r in p["rooms"]] == ["Kitchen"] and _box(p["rooms"][0]["points_m"]) == (4.0, 3.0)
+    assert p["warnings"] == [], "a room drawn in the file: none inferred"
+    [door] = p["openings"]
+    assert door["kind"] == "door" and sorted([door["a_m"][0], door["b_m"][0]]) == [1.0, 1.9] and abs(door["a_m"][1]) == 0.05
+    assert _skipped(p) == {"annotations": 2, "other": 1}, "the dimension and its text; the compass"
+
+
+def _on_layer(entities: list[list], layer: str) -> list[list]:
+    """The same drawing with every entity on `layer`."""
+    return [[(c, layer if c == 8 else v) for c, v in e] for e in entities]
+
+
+def test_a_walls_layer_that_holds_a_little_of_the_drawing_changes_nothing():
+    # Review 2026-12-20: one walls-named layer switched a whole DXF to reading by layers (DXF_HOUSE lost 11 of its 13
+    # walls; an architect's sheet with an "Exterior walls" layer got junk rooms at a tenth of its scale). A stray wall
+    # tag and line, or DXF_HOUSE's own two WALLS lines: read exactly as the same file with its layers named for nothing.
+    stray = [[(0, "TEXT"), (8, "A-WALL-IDEN"), (10, 9000), (20, 8000), (1, "W1")], _ln("A-WALL", (0, -1000), (2000, -1000))]
+    for ents in (DXF_HOUSE, DXF_HOUSE + stray):
+        assert PF.parse_plan_file(_dxf(ents)) == PF.parse_plan_file(_dxf(_on_layer(ents, "PLAN")))
+    plain = PF.parse_plan_file(_dxf(DXF_HOUSE))
+    assert len(plain["walls"]) == 13 and [r["name"] for r in plain["rooms"]] == ["Kitchen", "Living room"]
+    for units in (None, 0):                                    # no unit: the width typed spans the whole drawing, as before
+        with pytest.raises(PF.PlanFileError) as e:
+            PF.parse_plan_file(_dxf(DXF_HOUSE + stray, units=units))
+        assert e.value.code == "need_size"
+        assert PF.parse_plan_file(_dxf(DXF_HOUSE + stray, units=units), across_m=9.0) == \
+            PF.parse_plan_file(_dxf(_on_layer(DXF_HOUSE + stray, "PLAN"), units=units), across_m=9.0)
+
+
+def test_a_plan_drawn_on_a_walls_layer_keeps_its_rooms():
+    # A plan drawn all on "Walls" (rooms as closed polylines, a wall as a thin outline): the room test runs inside the
+    # walls layer, so its rooms are rooms, named, their edges walls, as on any other layer. Only what is too small or
+    # too thin to be a room is a wall's lines there (a column, a stub between two openings), not left out.
+    walls, plain = PF.parse_plan_file(_dxf(_on_layer(DXF_HOUSE, "Walls"))), PF.parse_plan_file(_dxf(DXF_HOUSE))
+    assert walls["rooms"] == plain["rooms"] and [r["name"] for r in walls["rooms"]] == ["Kitchen", "Living room"]
+    edge = lambda w: tuple(sorted((tuple(w["a_m"]), tuple(w["b_m"]))))  # noqa: E731
+    extra = {edge(w) for w in walls["walls"]} - {edge(w) for w in plain["walls"]}
+    assert {edge(w) for w in plain["walls"]} <= {edge(w) for w in walls["walls"]}
+    assert extra == {((0.1, -0.4), (0.4, -0.4)), ((0.4, -0.4), (0.4, -0.1)), ((0.1, -0.1), (0.4, -0.1)), ((0.1, -0.4), (0.1, -0.1))}, extra
+    assert _skipped(walls) == {"curves": 1, "annotations": 1, "other": 1}
+
+
+def test_a_layered_file_too_big_for_a_house_is_refused_before_its_openings_and_a_big_one_reads_quickly():
+    import time
+    def house(n):
+        """n x n rooms of 4 m (mm), the walls in 4 m pieces, a door in each upright piece and a box in each room."""
+        ents = []
+        for i in range(n + 1):
+            for j in range(n):
+                ents += [_ln("A-WALL", (i * 4000, j * 4000), (i * 4000, j * 4000 + 4000)), _ln("A-WALL", (j * 4000, i * 4000), (j * 4000 + 4000, i * 4000))]
+                ents += _door((i * 4000, j * 4000 + 1000), (i * 4000, j * 4000 + 1900), (1, 0), [-90, -60, -30, 0])
+        for i in range(n):
+            for j in range(n):
+                ents.append(_pl("FURNITURE", [(i * 4000 + 1500, j * 4000 + 1500), (i * 4000 + 2500, j * 4000 + 1500), (i * 4000 + 2500, j * 4000 + 2500)], closed=True))
+        return [[(c, {"DOORS": "A-DOOR"}.get(v, v) if c == 8 else v) for c, v in e] for e in ents]
+
+    t = time.monotonic()
+    with pytest.raises(PF.PlanFileError) as e:
+        PF.parse_plan_file(_dxf(house(38) + [_ln("A-WALL", (0, -9000), (k * 10 + 5, -9000 - k)) for k in range(200)]))
+    assert e.value.code == "too_large" and str(e.value) == PF.TOO_BIG and time.monotonic() - t < 2.0
+    big = _dxf(house(37), units=4)                             # 2,812 walls, 1,406 doors, 1,369 boxes
+    t = time.monotonic()
+    p = PF.parse_plan_file(big)
+    took = time.monotonic() - t
+    assert len(p["walls"]) == 2812 and len(p["openings"]) == 1406 and len(p["objects"]) == 1369
+    assert took < 2.5, f"{took:.2f} s"
+    # The limit counts walls, not lines: rooms drawn on the walls layer share their edges (27 x 27 rooms of 4 m: 2,916
+    # lines, 1,512 walls), and 100 short lines more still make a house.
+    grid = [_pl("WALLS", [(i * 4000, j * 4000), (i * 4000 + 4000, j * 4000), (i * 4000 + 4000, j * 4000 + 4000), (i * 4000, j * 4000 + 4000)], closed=True)
+            for i in range(27) for j in range(27)]
+    assert len(PF.parse_plan_file(_dxf(grid + [_ln("WALLS", (0, -5000 - k), (100, -5000 - k)) for k in range(100)], units=4))["walls"]) == 1612
+
+
+def test_a_layered_file_with_a_point_at_infinity_or_a_sofa_of_hatching_is_too_big_quickly():
+    # A point at infinity or not a number: the too-big words, not "could not be read" (the grid's cells can't hold it).
+    for v in ("inf", "nan", "-inf"):
+        with pytest.raises(PF.PlanFileError) as e:
+            PF.parse_plan_file(_dxf([_ln("WALLS", (0, 0), (4, 0)), _ln("WALLS", (4, 0), (v, 3)), _pl("DOORS", [(1, 0), (2, 0)])], units=6))
+        assert e.value.code == "too_large" and str(e.value) == PF.TOO_BIG
+    # One far beyond any house (1e22 m) goes on to the scan's own size check, without the grid failing on it.
+    assert len(PF.parse_plan_file(_dxf([_ln("WALLS", (0, 0), (4, 0)), _ln("WALLS", (4, 0), (1e22, 3)), _pl("DOORS", [(1, 0), (2, 0)])], units=6))["walls"]) == 2
+    # A sofa's exploded hatching: thousands of short strokes in 3 x 1 m, none touching the next.
+    import random
+    import time
+    rnd = random.Random(1)
+    walls = [_ln("WALLS", a, b) for a, b in (((0, 0), (10000, 0)), ((10000, 0), (10000, 8000)), ((10000, 8000), (0, 8000)), ((0, 8000), (0, 0)))]
+
+    def sofa(n):
+        out = []
+        for _k in range(n):
+            x, y = round(2000 + rnd.random() * 3000, 1), round(2000 + rnd.random() * 1000, 1)
+            out.append(_ln("FURNITURE", (x, y), (x + 40, y + 40)))
+        return out
+    t = time.monotonic()
+    with pytest.raises(PF.PlanFileError) as e:
+        PF.parse_plan_file(_dxf(walls + sofa(PF.MAX_SYMBOL_LINES + 1), units=4))
+    assert e.value.code == "too_large" and str(e.value) == PF.TOO_BIG and time.monotonic() - t < 3.0
+    t = time.monotonic()
+    p = PF.parse_plan_file(_dxf(walls + sofa(10000), units=4))
+    assert len(p["walls"]) == 4 and p["objects"] and time.monotonic() - t < 3.0, f"{time.monotonic() - t:.2f} s"
+
+
+def test_a_stray_centre_line_leaves_the_walls_to_the_walls_layer():
+    # Review 2026-12-20: a plan drawn on A-WALL with one 0.5 m A-WALL-CNTR line drew that line as its only wall. Centre
+    # lines are the walls only with a quarter or more of the outlines' length (the spare bedroom's: 0.85).
+    outline = [_pl("A-WALL", [(0, 0), (10000, 0), (10000, 8000), (0, 8000)], closed=True),
+               _pl("A-WALL", [(200, 200), (9800, 200), (9800, 7800), (200, 7800)], closed=True),
+               _ln("A-WALL", (5000, 200), (5000, 7800)), _ln("A-WALL", (5150, 200), (5150, 7800))]
+    alone = PF.parse_plan_file(_dxf(outline, units=4))
+    stray = PF.parse_plan_file(_dxf(outline + [_ln("A-WALL-CNTR", (100, 100), (600, 100))], units=4))
+    assert len(alone["walls"]) == 10 and stray["walls"] == alone["walls"] and stray["rooms"] == alone["rooms"]
+    # A fair share of centre lines (a scan's, each wall whole): they are the walls.
+    centre = [_ln("A-WALL-CNTR", a, b) for a, b in (((100, 100), (9900, 100)), ((9900, 100), (9900, 7900)), ((9900, 7900), (100, 7900)), ((100, 7900), (100, 100)))]
+    assert len(PF.parse_plan_file(_dxf(outline + centre, units=4))["walls"]) == 4
+
+
+def test_the_scan_path_refuses_by_the_same_limit(monkeypatch, tmp_path, disk):  # noqa: F811
+    assert WM.SCAN_MAX_WALLS is PF.MAX_WALLS and WM.SCAN_WORDS["too_big"] is PF.TOO_BIG, "one limit, one sentence, shared"
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    ms.maps_dir = tmp_path
+    n = len(ms.list_maps())
+    over = [_ln("WALLS", (k * 10, 0), (k * 10 + 5, 1000)) for k in range(PF.MAX_WALLS + 1)]
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_dxf(over, units=4)), name="")
+    assert out == {"ok": False, "code": "too_large", "message": PF.TOO_BIG} and len(ms.list_maps()) == n
 
 
 # ── Floorplanner ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -380,6 +654,68 @@ def test_a_file_with_several_floors_asks_and_a_typed_width_scales_one_with_no_un
     assert _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(unit), across="4 m", name="")["ok"] is True
 
 
+def test_a_scan_dxf_is_placed_in_the_drawn_room_its_walls_run_round(monkeypatch, tmp_path, disk):  # noqa: F811
+    """The room its walls run round is the scan's one room, so autoplace lays it over the drawn room of that shape."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    ms.maps_dir = tmp_path
+    rooms = {"Spare room": {"floor_id": "main", "points_m": [[20, 13.5], [24, 13.5], [24.01, 10.5], [21.5, 10.5], [21.5, 10], [20, 10]]},
+             "Hall": {"floor_id": "main", "points_m": [[24, 10], [26, 10], [26, 18], [24, 18]]}}
+    monkeypatch.setattr(mdl, "room_geometry_m", lambda: rooms)
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_dxf(_scan_dxf())), name="")
+    assert out["ok"] is True and out["file"] == "dxf" and out["walls"] == 6 and out["rooms"] == 1
+    assert out["skipped"] == [{"what": "annotations", "n": 2}]
+    # Its furniture for the 3D view (2026-12-20): kinds and heights guessed from the footprints, each saying so; the bed's
+    # pillow and the line across it are the bed's, not pieces of their own.
+    got = sorted((f["label"], f["recipe"]["kind"], f["recipe"]["height_m"], f.get("height_guessed")) for f in out["map"]["scan"]["furniture"])
+    assert got == [("Bed", "bed", 0.55, True), ("Chair", "chair", 0.85, True)], got
+    assert out["placed"]["fit"] is True and out["placed"]["room"] == "Spare room", out["placed"]
+    assert out["map"]["scan"]["room_pick"] is None, "nothing picked: said so on the record"
+
+
+def test_which_room_is_this_is_a_room_drawn_on_the_floor_kept_on_the_record(monkeypatch, tmp_path, disk):  # noqa: F811
+    """"Which room is this?" (2026-12-20): the request's `room` is a key of the model's room_geometry_m drawn on the
+    scan's floor, kept as scan.room_pick; any other is refused plainly with nothing written."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    ms.maps_dir = tmp_path
+    rooms = {"Spare room": {"floor_id": "main", "points_m": [[20, 13.5], [24, 13.5], [24, 10], [20, 10]]},
+             "Loft": {"floor_id": "upstairs", "points_m": [[0, 0], [4, 0], [4, 4], [0, 4]]},
+             "Hall": {"floor_id": "main", "points_m": []}}
+    monkeypatch.setattr(mdl, "room_geometry_m", lambda: rooms)
+    n = len(ms.list_maps())
+    for room in ("Nowhere", "Loft", "Hall"):                   # no such room; on another floor; not drawn
+        out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_dxf(_scan_dxf())), name="", room=room)
+        assert out == {"ok": False, "code": "unknown_room", "message": WM.SCAN_WORDS["room"]} and len(ms.list_maps()) == n, room
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_dxf(_scan_dxf())), name="", room="Spare room")
+    assert out["ok"] is True and out["map"]["scan"]["room_pick"] == "Spare room"
+    assert ms.get_map(out["map"]["id"])["scan"]["room_pick"] == "Spare room", "kept on the map's record"
+
+
+def test_a_scan_dxf_goes_into_the_room_picked_even_drawn_too_big_with_the_size_gap_said(monkeypatch, tmp_path, disk):  # noqa: F811
+    """A scan of a spare bedroom (_scan_dxf's, OpenPlan3D's DXF) onto a SpareBedroom drawn about 14 % and 33 % too big,
+    beside an Office of exactly the scan's shape: picked, it goes into SpareBedroom, centred, the ratios said."""
+    from custom_components.padspan_ha import roomplan_import as RP
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    ms.maps_dir = tmp_path
+    shape = [[0.0, 0.0], [4.0, 0.0], [4.01, -3.0], [1.5, -3.0], [1.5, -3.5], [0.0, -3.5]]        # its walls' outline
+    cx, cy = RP._centroid(shape)
+    big = [[20 + (x - cx) * 1.14, 10 + (y - cy) * 1.33] for x, y in shape]
+    rooms = {"SpareBedroom": {"floor_id": "main", "points_m": big},
+             "Office": {"floor_id": "main", "points_m": [[x + 40, y + 10] for x, y in shape]}}
+    monkeypatch.setattr(mdl, "room_geometry_m", lambda: rooms)
+    left = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_dxf(_scan_dxf())), name="")
+    assert left["placed"]["room"] == "Office" and left["placed"]["picked"] is False, "left to PadSpan: the room of its size"
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_dxf(_scan_dxf())), name="", room="SpareBedroom")
+    p = out["placed"]
+    assert p["fit"] is True and p["room"] == "SpareBedroom" and p["picked"] is True and out["map"]["scan"]["room_pick"] == "SpareBedroom", p
+    assert p["size_ratio_x"] == pytest.approx(1.14, abs=0.02) and p["size_ratio_y"] == pytest.approx(1.33, abs=0.02) and 0 < p["fit_score"] < 1, p
+    t = mdl.map_transform(out["map"]["id"])
+    c, s = math.cos(t["rotation_rad"]), math.sin(t["rotation_rad"])
+    frame = RP.plan_frame(PF.parse_plan_file(_dxf(_scan_dxf())))
+    pts = [[q[0] * frame["across_m"], q[1] * frame["down_m"]] for q in out["map"]["scan"]["rooms"][0]["points"]]
+    land = [[t["origin_x_m"] + x * c - y * s, t["origin_y_m"] + x * s + y * c] for x, y in pts]
+    assert math.dist(RP._centroid(land), RP._centroid(big)) < 0.1, "centred on the room"
+
+
 # ── The panel: the way to a plan, its words and its counters ────────────────────────────────────────────────────────
 
 def test_the_panel_offers_the_file_way_and_says_each_kind_left_out():
@@ -403,3 +739,192 @@ def test_the_counters_are_a_closed_list_of_words():
     assert sent == words, sorted(sent ^ words)
     ib = (_WWW / "views" / "installbase.js").read_text(encoding="utf-8")
     assert all(f"{w}:" in ib for w in words)
+
+
+# ── A DXF scan's furniture as guessed boxes for the 3D view (the owner's pick, 2026-12-20) ────────────────────────────
+
+def _o(w, d, at=(0.0, 0.0), turn=0.0):
+    return {"category": None, "center_m": list(at), "size_m": [w, d], "height_m": None, "angle_deg": turn}
+
+
+@pytest.mark.parametrize("w, d, kind, height", [
+    (1.6, 2.0, "bed", 0.55), (0.9, 2.0, "bed", 0.55), (2.2, 0.9, "sofa", 0.85), (1.4, 0.5, "storage", 0.8),
+    (0.45, 0.5, "chair", 0.85), (0.73, 0.67, "chair", 0.85), (1.6, 0.9, "table", 0.75), (0.8, 0.8, "table", 0.75),
+    (3.0, 3.0, "furniture", 0.75), (0.2, 0.2, "furniture", 0.75),
+])
+def test_a_dxf_pieces_kind_and_height_are_guessed_from_its_footprint(w, d, kind, height):
+    from custom_components.padspan_ha import ws_house3d_import as HI
+    [g] = HI.guess_scan_furniture([_o(w, d, turn=30)])
+    assert (g["category"], g["height_m"], g["height_guessed"]) == (kind, height, True), g
+    assert g["size_m"] == [w, d] and g["angle_deg"] == 30, "where it stands and its footprint as the DXF drew them"
+
+
+def test_shapes_inside_a_piece_are_its_own_and_a_small_one_by_a_bed_is_a_nightstand():
+    from custom_components.padspan_ha import ws_house3d_import as HI
+    bed = _o(1.7, 2.3, (2.0, 2.0))
+    pillows = [_o(0.55, 0.35, (1.7, 1.1)), _o(0.55, 0.35, (2.3, 1.1))]
+    rings = [_o(0.8, 0.8, (6.0, 3.0), 40), _o(0.53, 0.53, (6.0, 3.0), 40), _o(0.13, 0.13, (6.0, 3.0), 44)]
+    by_bed, away = _o(0.53, 0.6, (3.15, 1.0)), _o(0.55, 0.64, (3.3, 4.2))
+    got = HI.guess_scan_furniture([bed, *pillows, *rings, by_bed, away])
+    assert [(g["category"], g["height_m"], g["center_m"]) for g in got] == [
+        ("bed", 0.55, [2.0, 2.0]), ("table", 0.75, [6.0, 3.0]), ("storage", 0.6, [3.15, 1.0]), ("chair", 0.85, [3.3, 4.2])], got
+
+
+def test_a_dxf_scans_furniture_reaches_the_3d_view_marked_guessed_and_a_roomplan_scans_is_as_before():
+    from custom_components.padspan_ha import ws_house3d_import as HI
+    frame = {"across_m": 10.0, "down_m": 8.0, "objects": [_o(1.6, 2.0, (2.0, 2.0)), _o(0.5, 0.5, (5.0, 5.0))]}
+    kept = HI.scan_furniture(frame)
+    assert [(k["label"], k["recipe"]["kind"], k["recipe"]["height_m"], k["height_guessed"]) for k in kept] == [
+        ("Bed", "bed", 0.55, True), ("Chair", "chair", 0.85, True)]
+    measured = {"across_m": 5.0, "down_m": 4.0, "objects": [{"category": "table", "center_m": [1, 1], "size_m": [1.2, 0.8], "height_m": 0.74, "angle_deg": 0}]}
+    [t] = HI.scan_furniture(measured)
+    assert t["recipe"]["height_m"] == 0.74 and "height_guessed" not in t, "a RoomPlan scan's height is measured"
+    src = (_WWW.parents[1] / "ws_house3d_import.py").read_text(encoding="utf-8")
+    assert '**({"height_guessed": True} if it.get("height_guessed") else {})' in src, "scan_pieces passes the mark on"
+
+
+# ── "Which room is this?" pre-filled from the scan's own label, and asked on a near tie (2026-12-20) ──────────────────
+
+def test_a_scans_room_label_points_to_the_floors_rooms_of_that_kind_in_four_languages():
+    from custom_components.padspan_ha import roomplan_import as RP
+    keys = ["Bedroom", "SpareBedroom", "Master", "Kitchen", "Great Room", "Ensuite", "Powder Room", "Schlafzimmer",
+            "Salle à manger", "Woonkamer", "Badezimmer", "Office"]
+    assert RP.suggest_rooms(["Bedroom"], keys) == (["Bedroom", "SpareBedroom", "Master", "Schlafzimmer"], "Bedroom")
+    assert RP.suggest_rooms(["Bedroom"], ["SpareBedroom", "Master", "Office"]) == (["SpareBedroom", "Master"], "SpareBedroom")
+    assert RP.suggest_rooms(["Bathroom"], keys) == (["Badezimmer", "Ensuite", "Powder Room"], None), "three of a kind: none marked"
+    assert RP.suggest_rooms(["Living room"], keys)[0] == ["Great Room", "Woonkamer"]
+    assert RP.suggest_rooms(["Dining room"], keys) == (["Salle à manger"], "Salle à manger")
+    assert RP.suggest_rooms(["Living room / Kitchen"], keys)[0][:1] == ["Kitchen"]
+    assert RP.suggest_rooms(["Other"], keys) == ([], None) and RP.suggest_rooms([None], keys) == ([], None)
+
+
+def test_which_room_is_asked_from_the_scans_label_or_a_near_tie_and_never_answered_for_the_person(monkeypatch, tmp_path, disk):  # noqa: F811
+    from tests.test_roomplan_import import _bytes, _room
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    ms.maps_dir = tmp_path
+    bedroom = _b64(_bytes(_room(0.0, 0.0, 4.0, 3.0, sections=[{"label": "bedroom", "center": [2.0, 0.7, 1.5], "story": 0}])))
+    sq = lambda x0, w=4.0, d=3.0: {"floor_id": "main", "points_m": [[x0, 0], [x0 + w, 0], [x0 + w, d], [x0, d]]}  # noqa: E731
+    n = len(ms.list_maps())
+    # The scan says "bedroom"; the floor's bedroom is drawn far bigger, so nothing places it: asked, nothing written.
+    monkeypatch.setattr(mdl, "room_geometry_m", lambda: {"SpareBedroom": sq(0, 7, 6), "Kitchen": sq(10, 2, 2)})
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=bedroom, name="", ask_room=True)
+    assert out == {"ok": False, "code": "which_room", "message": WM.SCAN_WORDS["which_room"], "suggest": ["SpareBedroom"],
+                   "suggested": "SpareBedroom"} and len(ms.list_maps()) == n, out
+    # Answered (a room, or "let PadSpan work it out": sent without ask_room): drawn; the suggestion said, never taken.
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=bedroom, name="")
+    assert out["ok"] is True and out["suggest"] == ["SpareBedroom"] and out["map"]["scan"]["room_pick"] is None and out["placed"]["fit"] is False
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=bedroom, name="", room="SpareBedroom", ask_room=True)
+    assert out["ok"] is True and out["placed"]["room"] == "SpareBedroom" and out["placed"]["picked"] is True
+    # Placed with confidence in a room its label doesn't point to (a 3 x 3 m Kitchen covers it 0.75): asked.
+    monkeypatch.setattr(mdl, "room_geometry_m", lambda: {"SpareBedroom": sq(0, 7, 6), "Kitchen": sq(10, 3, 3)})
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=bedroom, name="", ask_room=True)
+    assert out["code"] == "which_room" and out["suggested"] == "SpareBedroom" and "near_tie" not in out
+    # Placed in the very room its label points to: nothing to ask.
+    monkeypatch.setattr(mdl, "room_geometry_m", lambda: {"Bedroom": sq(0), "Kitchen": sq(10, 3, 3)})
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=bedroom, name="", ask_room=True)
+    assert out["ok"] is True and out["placed"]["room"] == "Bedroom" and out["placed"]["picked"] is False
+    # Two rooms alike: a near tie, asked with both named; drawn without asking, it says so and is not placed.
+    plain = _b64(_bytes(_room(0.0, 0.0, 4.0, 3.0, sections=[])))
+    monkeypatch.setattr(mdl, "room_geometry_m", lambda: {"Bed 1": sq(0), "Bed 2": sq(10)})
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=plain, name="", ask_room=True)
+    assert out["code"] == "which_room" and sorted(out["near_tie"]) == ["Bed 1", "Bed 2"] and out["suggest"] == [], out
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=plain, name="")
+    assert out["ok"] is True and out["placed"] == {"fit": False, "room": None, "picked": False, "near_tie": True}
+    # OpenPlan3D's DXF names no room (its texts are dimensions): nothing to suggest, nothing asked.
+    monkeypatch.setattr(mdl, "room_geometry_m", lambda: {"Bedroom": sq(0, 7, 6)})
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_dxf(_scan_dxf())), name="", ask_room=True)
+    assert out["ok"] is True and "suggest" not in out
+
+
+# ── Unit and mirror slips at import (the owner's pick, 2026-12-20; research report section 9) ───────────────────────
+
+_ROOM_4x3 = {"Study": [[0, 0], [4, 0], [4, 3], [0, 3]]}
+
+
+def _room_dxf(w, d, units, layer="ROOMS"):
+    return _dxf([[(c, layer if c == 8 else v) for c, v in _lw([(0, 0), (w, 0), (w, d), (0, d)])]], units=units)
+
+
+def test_a_dxf_that_looks_drawn_in_feet_or_inches_is_said_so():
+    ft, inch = 1 / 0.3048, 1 / 0.0254
+    # A 4 x 3 m room drawn in feet, the header saying metres: 13.1 x 9.8 "m", the size of no room on the floor.
+    p = PF.parse_plan_file(_room_dxf(4 * ft, 3 * ft, 6))
+    assert PF.unit_slip(p, _ROOM_4x3) == "ft" and PF.unit_slip(p) is None, "129 m² is a room's size: only a drawn room tells"
+    # In inches: 18,600 m², no room at all; read in inches, 12 m².
+    assert PF.unit_slip(PF.parse_plan_file(_room_dxf(4 * inch, 3 * inch, 6))) == "in"
+    # Metres, the header saying feet: a 1.1 m² room; read in metres, 12 m².
+    assert PF.unit_slip(PF.parse_plan_file(_room_dxf(4, 3, 2))) == "m_ft"
+    # A floor of several rooms, 12 m across, in inches: 457 m across.
+    floor = _dxf([_lw([(0, 0), (6 * inch, 0), (6 * inch, 9 * inch), (0, 9 * inch)]), _lw([(6 * inch, 0), (12 * inch, 0), (12 * inch, 9 * inch), (6 * inch, 9 * inch)])], units=6)
+    assert PF.unit_slip(PF.parse_plan_file(floor)) == "in"
+    # As drawn: nothing said. A room the size of a drawn one, a bathroom where only big rooms are drawn, the house's
+    # own fixture, a RoomPlan scan (ARKit's metres).
+    assert PF.unit_slip(PF.parse_plan_file(_room_dxf(4000, 3000, 4)), _ROOM_4x3) is None
+    assert PF.unit_slip(PF.parse_plan_file(_room_dxf(2, 1.5, 6)), {"Hall": [[0, 0], [5.6, 0], [5.6, 5.8], [0, 5.8]]}) is None
+    assert PF.unit_slip(PF.parse_plan_file(_dxf(DXF_HOUSE))) is None
+    from tests.test_roomplan_import import _bytes, _room
+    assert PF.unit_slip(PF.parse_plan_file(_bytes(_room(0.0, 0.0, 40.0, 30.0)))) is None
+
+
+def test_a_unit_slip_is_asked_and_read_in_that_unit_only_on_the_press(monkeypatch, tmp_path, disk):  # noqa: F811
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    ms.maps_dir = tmp_path
+    monkeypatch.setattr(mdl, "room_geometry_m", lambda: {"Study": {"floor_id": "main", "points_m": _ROOM_4x3["Study"]}})
+    feet = _b64(_room_dxf(4 / 0.3048, 3 / 0.3048, 6))
+    n = len(ms.list_maps())
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=feet, name="", ask_unit=True, ask_room=True)
+    assert out == {"ok": False, "code": "unit_slip", "message": WM.SCAN_WORDS["unit_ft"], "unit_slip": "ft"} and len(ms.list_maps()) == n
+    kept = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=feet, name="")
+    assert kept["ok"] is True and kept["unit_slip"] == "ft", "drawn as it is when asked not to ask, and said"
+    fixed = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=feet, name="", ask_unit=True, unit_fix="ft")
+    t = mdl.map_transform(fixed["map"]["id"])
+    assert fixed["ok"] is True and "unit_slip" not in fixed and (t["scale_x_m"], t["scale_y_m"]) == (5.0, 4.0), "4 x 3 m and half a metre round"
+    assert fixed["placed"]["room"] == "Study"
+    # In inches, a floor too big for a house: refused, and said why it may be; read in inches, drawn.
+    inch = 1 / 0.0254
+    big = _b64(_dxf([_lw([(0, 0), (12 * inch, 0), (12 * inch, 9 * inch), (0, 9 * inch)]), _lw([(0, 0), (6 * inch, 0), (6 * inch, 9 * inch), (0, 9 * inch)])], units=6))
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=big, name="", ask_unit=True)
+    assert out == {"ok": False, "code": "too_large", "message": WM.SCAN_WORDS["too_big"], "unit_slip": "in"}
+    assert _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=big, name="", unit_fix="in")["ok"] is True
+
+
+def _signed(P):
+    return sum(P[i - 1][0] * P[i][1] - P[i][0] * P[i - 1][1] for i in range(len(P))) / 2
+
+
+def test_each_reader_turns_the_plan_over_once_never_mirrored():
+    """Seen from above, a plan's picture runs x right and y down. A DXF is drawn seen from above with y up: turned over
+    once ([x, -y]). ARKit's floor is x right and z toward the viewer: seen from above with the far side at the top, z
+    runs down the picture, so a scan's (x, z) is the picture's (x, y) with no turn at all."""
+    # A DXF L with its notch at the top right as drawn (high y, high x): on the picture, top right (low y, high x).
+    ell = PF.parse_plan_file(_dxf([_lw([(0, 0), (6000, 0), (6000, 2000), (4000, 2000), (4000, 4000), (0, 4000)])], units=4))
+    P = ell["rooms"][0]["points_m"]
+    ys, xs = [p[1] for p in P], [p[0] for p in P]
+    notch = [p for p in P if p[0] == 4.0]
+    assert min(ys) == -4.0 and max(ys) == 0.0 and max(xs) == 6.0 and all(p[1] in (-2.0, -4.0) for p in notch), P
+    assert any(p == [6.0, -2.0] for p in P), "the right part reaches only 2 m up: the notch is at the top right, as drawn"
+    # A RoomPlan scan (JSON and USDZ): its door on the far wall (z = 0) near the left, its window on the right wall.
+    from tests.test_roomplan_import import _bytes, _room, _usdz
+    for data in (_bytes(_room(0.0, 0.0, 4.0, 3.0)), _usdz(_room(0.0, 0.0, 4.0, 3.0))):
+        p = PF.parse_plan_file(data)
+        door = next(o for o in p["openings"] if o["kind"] == "door")
+        win = next(o for o in p["openings"] if o["kind"] == "window")
+        mid = lambda o: ((o["a_m"][0] + o["b_m"][0]) / 2, (o["a_m"][1] + o["b_m"][1]) / 2)  # noqa: E731
+        assert mid(door)[1] == pytest.approx(0.0, abs=0.05) and mid(door)[0] < 2.0, ("door at the top, left", mid(door))
+        assert mid(win)[0] == pytest.approx(4.0, abs=0.05), ("window on the right", mid(win))
+
+
+def test_no_placement_is_ever_a_mirror():
+    from custom_components.padspan_ha import roomplan_import as RP
+    from tests.test_roomplan_import import _drawn, _landed, _scan_of
+    step = [[0, 0], [6, 0], [6, 2], [4, 2], [4, 4], [0, 4]]                   # a stepped room: its mirror is no turn of it
+    real = _drawn(step, 1, 1, 0, (20, 20))
+    mirror = [[40 - (p[0] - 20), p[1]] for p in real][::-1]                  # the same room, mirrored left to right
+    f = _scan_of(step, 35, (3, -2))
+    assert RP.autoplace(f, {"Mirror": mirror}) is None, "only its mirror on the floor: not placed"
+    fit = RP.autoplace(f, {"Mirror": mirror, "Real": real})
+    assert fit["room"] == "Real"
+    picked = RP.autoplace(f, {"Mirror": mirror}, room="Mirror")
+    for got in (fit, picked):                                                 # a turn keeps a shape's handedness
+        assert (_signed(_landed(f, got)) > 0) == (_signed(f["rooms"][0]["points_m"]) > 0), got
+    assert picked["fit_score"] < RP.PLACE_ROOM_MIN, "picked, it is put there turned, never mirrored to fit"

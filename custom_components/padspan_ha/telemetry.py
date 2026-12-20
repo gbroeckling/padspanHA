@@ -796,6 +796,9 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "rough_plan",                                   # "No floor plan? Ways to get one" and the phone's walk-through of a room scan
     "first_question",                               # the first-run question on Getting started, and its Settings card
     "plan_carry",                                   # a moved plan's line in the Library, and what could move with it
+    "scan_correct",                                 # a room scan corrects its floor's plan, and "This plan's size looks wrong"
+    "scan_lineup",                                  # a room scan lined up with its plan by hand: laid over it, or tie points
+    "scan_rooms",                                   # the scanned rooms a plan's correction learns from, their ticks and disagreement
     "room_snap",                                    # drawing rooms in Edit and Layout: corners that land, Straighten edges
     "person_home", "room_spot",                     # one rule for "is this person home"; where a room-only device stands
     "plan_measure", "scale_nudge",                  # the hand measurement (the helper's and the upload's "Set this plan's scale now")
@@ -1474,10 +1477,17 @@ ROUGH_PLAN_WORDS: tuple[str, ...] = ("opened", "have", "scan", "vacuum", "sketch
 # kind, how many walls it had as a band, whether the phone named its rooms, and whether it was given from a phone.
 # 2026-12-13: its first screen named the signed-in person's own iPhone or iPad (ws_my_apple_devices): one with LiDAR, one
 # known to have none, one PadSpan can't tell; and "Other ways to get a plan" pressed from it.
+# 2026-12-18: on an iPhone or iPad whose person has one with LiDAR, "Scan this room with your iPhone" shown first (once a
+# page) and pressed; and the walk-through picked up on its file screen when PadSpan was opened again after the scan.
+# 2026-12-20: a scan refused for a plan file with no unit (a DXF, or an Easy Floorplan card with no doors: its step has
+# no width to type), apart from one that won't open; "Which room is it?" answered, and a room refused (not drawn on
+# that floor any more). "Which room is this?" asked after the file was picked (the scan's label pointed to the
+# floor's rooms, or two rooms fit about as well: scan_room_tie).
 ROUGH_PLAN_WALK: tuple[str, ...] = ("seen", "walk_link", "walk_2", "walk_3", "walk_4", "walk_5", "walk_6", "walk_closed", "walk_done", "walk_again",
-                                    "walk_lidar_yes", "walk_lidar_no", "walk_lidar_unknown", "walk_other_ways")
-ROUGH_PLAN_SCAN: tuple[str, ...] = ("scan_refused_size", "scan_refused_unreadable", "scan_refused_not_scan", "scan_refused_empty",
-                                    "scan_usdz", "scan_json", "scan_walls_1_4", "scan_walls_5_12", "scan_walls_13_30", "scan_walls_gt30",
+                                    "walk_lidar_yes", "walk_lidar_no", "walk_lidar_unknown", "walk_other_ways",
+                                    "phone_first", "phone_first_go", "walk_resumed")
+ROUGH_PLAN_SCAN: tuple[str, ...] = ("scan_refused_size", "scan_refused_unreadable", "scan_refused_not_scan", "scan_refused_empty", "scan_refused_no_unit", "scan_refused_room",
+                                    "scan_usdz", "scan_json", "scan_dxf", "scan_room_picked", "scan_room_asked", "scan_room_tie", "scan_unit_slip", "scan_unit_fixed", "scan_walls_1_4", "scan_walls_5_12", "scan_walls_13_30", "scan_walls_gt30",
                                     "scan_named", "scan_phone", "scan_snap", "scan_room_used",
                                     # Autoplace: put on the room it fits (its outline fitting both ways round or one), or
                                     # not placed; and a drawn room over a tenth off the scan's measured size.
@@ -1489,7 +1499,10 @@ ROUGH_PLAN_SCAN: tuple[str, ...] = ("scan_refused_size", "scan_refused_unreadabl
 # the file, its name, its rooms or a size.
 ROUGH_PLAN_FILE: tuple[str, ...] = ("file", "file_made", "file_easy_floorplan", "file_dxf", "file_floorplanner", "file_doors_scale",
                                     "file_skipped", "file_levels", "file_refused", "file_refused_size", "file_refused_need_size",
-                                    "file_refused_unreadable", "file_refused_empty", "file_room_named")
+                                    "file_refused_unreadable", "file_refused_empty", "file_room_named",
+                                    # 2026-12-20: a DXF that looked drawn in feet or inches (plan_file_import.unit_slip), and
+                                    # read so on the person's press (the scan step's scan_unit_slip and scan_unit_fixed too).
+                                    "file_unit_slip", "file_unit_fixed")
 # Carry-along (views/plan_carry.js, plan_carry.py; 2026-11-16): a moved plan's line shown, its list opened, what was
 # ticked moved (and which kinds), left where it was, or a move refused (no backup). Words only.
 PLAN_CARRY_WORDS: tuple[str, ...] = ("offered", "opened", "moved", "dismissed", "refused", "moved_rooms", "moved_receivers", "moved_points", "moved_devices", "moved_walls", "moved_beacons", "moved_zones")

@@ -838,6 +838,39 @@ await tryCase("scan: no button without a scan; Size to the scan sets the measure
   SCAN = null; slot.reload(); await settle(20);
 });
 
+// A DXF scan's furniture (2026-12-20): its kind and height guessed on the server (height_guessed). Size to the scan
+// takes its footprint and says the height is guessed, the piece keeping its own; placed, the guess keeps no such mark.
+await tryCase("scan: a guessed height is said, never taken, and not carried into a placed piece", async () => {
+  const name = "scan: a guessed height is said, never taken, and not carried into a placed piece";
+  const inSheet = (starts) => buttonsIn("la3d-sheet").find(b => b.textContent.startsWith(starts)) || null;
+  removeAll(); await settle();
+  click("Build ▾", "la3d-tools"); click("Box", "la3d-furmenu"); await settle();
+  const id = fur().sel, p0 = clone(draftPieces()[id]);
+  const mk = (pid, kind, label, x, y, w, dd, h) => ({ id: pid, recipe: { kind, params: {}, colors: [], width_m: w, depth_m: dd, height_m: h }, origin: "scan",
+    label, library_id: null, submission_id: null, floor_id: p0.floor_id, x_m: x, y_m: y, z_m: 0, rotation: p0.rotation, entity_id: null, entity_reg_id: null, height_guessed: true });
+  SCAN = { scan_g_0: mk("scan_g_0", "table", "Table", p0.x_m, p0.y_m, 1.2, 0.8, 0.75),
+           scan_g_1: mk("scan_g_1", "chair", "Chair", p0.x_m + (p0.x_m > 5 ? -1.5 : 1.5), p0.y_m + 1.5, 0.5, 0.5, 0.85) };
+  slot.reload(); await settle(30);
+  slide("Width", p0.recipe.width_m); await settle();
+  const said = sheetText().includes("The scan found table here: 1.20 m × 0.80 m, its height guessed");
+  const sizeB = inSheet("Size to the scan");
+  const title = sizeB && sizeB.title;
+  if (sizeB) sizeB.click();
+  await settle();
+  const p1 = clone(draftPieces()[id] || {});
+  const sized = p1.recipe && near(p1.recipe.width_m, 1.2, 1e-3) && near(p1.recipe.depth_m, 0.8, 1e-3) && near(p1.recipe.height_m, p0.recipe.height_m, 1e-3);
+  const fill = inSheet("Place the scan's guess (1)");
+  if (fill) fill.click();
+  await settle();
+  const added = Object.values(draftPieces()).filter(q => q.origin === "import" && q.recipe.kind === "chair");
+  const clean = added.length === 1 && !("height_guessed" in added[0]) && near(added[0].recipe.height_m, 0.85, 1e-3);
+  check(name, said && !!sizeB && /keeps its own/.test(title || "") && sized && clean,
+    { said, title, sized, p1: p1.recipe, added: added.map(q => Object.keys(q)), sheet: sheetText().slice(0, 400) });
+  click("Undo", "la3d-tools"); await settle();
+  click("Undo", "la3d-tools"); await settle();
+  SCAN = null; slot.reload(); await settle(20);
+});
+
 // ── a sink under a window (2026-11-18) ──────────────────────────────────────
 // A window drawn in 3D in the Rec's back wall (y = 0, x 2.3 to 3.5), its sill
 // 1.0 m. Kitchen, one wall in the Rec puts its sink under the window, and the

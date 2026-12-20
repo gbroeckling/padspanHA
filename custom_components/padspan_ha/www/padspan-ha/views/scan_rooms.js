@@ -1,0 +1,116 @@
+// PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+// Copyright (C) 2026 Garry Broeckling
+// Licensed under the GNU General Public License v3.0
+// See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
+//
+// The rooms a plan's correction learns from (scan_correct.py "Several rooms"; the owner's pick by form, 2026-12-20:
+// "Learn the stretch from several rooms"). One room can't check its own stretch, so where other scanned rooms bear on
+// the plan the correction card (scan_correct.js) lists them: each room, its scan, its true size, what it says of the
+// plan on its own (size and stretch), and a tick. The rooms together are said by the card's own words, with how sure
+// they are: from one room, not yet confirmed; confirmed by N rooms (confirmed here). A room that disagrees with the
+// rest is named with what each says; leaving it out is the owner's tick, never done for him. A scan of a room the plan
+// was not corrected from checks the correction already made: "agrees within 2%", or "says the plan is still 6% too tall".
+// Also the room picked for a scan at its upload ("Which room is this?"), where the card can't use it as traced: one
+// plain line (pickLine).
+// Its words are the "lineup" group's (scripts/i18n_coverage.py), as "plans" is near its budget.
+
+const V = new URL(import.meta.url).search;
+const PM = await import(`./plan_measure.js${V}`);
+const { t } = await import(`./i18n.js${V}`);
+
+const sizePct = (sz) => Math.round(Math.abs(1 / sz.overall - 1) * 100);
+const tall = (sz) => sz.stretch > 1;
+const stretchPct = (sz) => Math.round(Math.abs((tall(sz) ? sz.stretch : 1 / sz.stretch) - 1) * 100);
+
+/** What a room says of the plan's size, in a few words (scan_correct.size_said's `overall`). */
+export function sizeBit(sz) {
+  const pct = sizePct(sz);
+  return pct < 1 ? t("the right size") : sz.overall < 1 ? t("{pct}% too big", { pct }) : t("{pct}% too small", { pct });
+}
+
+/** ...and of its stretch. */
+export function stretchBit(sz) {
+  if (!sz.stretched) return t("no stretch");
+  const pct = stretchPct(sz);
+  return tall(sz) ? t("{pct}% too tall", { pct }) : t("{pct}% too wide", { pct });
+}
+
+/** The stretch several rooms say together, confirmed (size_said's `rooms` and `agree`); null for one room (the card
+ *  says it is not yet confirmed) and where the rooms disagree (the disagreement is said under the rooms). */
+export function confirmed(sz) {
+  if (!sz || !(sz.rooms > 1) || sz.agree === false) return null;
+  const n = sz.rooms, pct = stretchPct(sz);
+  if (!sz.stretched) return t("No stretch: confirmed by {n} rooms.", { n });
+  return tall(sz) ? t("Drawn {pct}% too tall for its width: confirmed by {n} rooms.", { pct, n })
+    : t("Drawn {pct}% too wide for its height: confirmed by {n} rooms.", { pct, n });
+}
+
+/** A plan corrected before, checked by this scan (the server's `check`): it agrees, or what it says is still off. */
+export function checkLine(ctx, pv) {
+  const c = pv && pv.check;
+  if (!c) return null;
+  const sz = c.size || { overall: 1, stretch: 1, stretched: false };
+  let w;
+  if (c.agrees) w = t("Checked against the plan's correction: this scan agrees within {pct}%.", { pct: Math.max(1, Math.ceil(Number(c.off_pct) || 0)) });
+  else if (sz.stretched) {
+    w = tall(sz) ? t("Checked against the plan's correction: this scan says the plan is still {pct}% too tall.", { pct: stretchPct(sz) })
+      : t("Checked against the plan's correction: this scan says the plan is still {pct}% too wide.", { pct: stretchPct(sz) });
+  } else {
+    w = sz.overall < 1 ? t("Checked against the plan's correction: this scan says the plan is still {pct}% too big.", { pct: sizePct(sz) })
+      : t("Checked against the plan's correction: this scan says the plan is still {pct}% too small.", { pct: sizePct(sz) });
+  }
+  return ctx.helpers.el("div", { "data-scanfix": "check", style: "margin:6px 0;font-size:13px;line-height:1.5;color:" + (c.agrees ? "#52b788" : "#f59e0b") }, w);
+}
+
+/** The rooms the correction learns from (the server's `rooms_used`), each with its tick, and what they disagree on;
+ *  null with one room. `s`: the card's state (its leaveOut, the rooms unticked); `reload`: ask the server again. The last
+ *  room ticked can't be unticked: a correction needs a room. */
+export function block(ctx, s, pv, reload) {
+  const rooms = Array.isArray(pv && pv.rooms_used) ? pv.rooms_used : [];
+  if (rooms.length < 2) return null;
+  const { el } = ctx.helpers, L = (m) => PM.lengthText(m, PM.feetOn(ctx)), ticked = rooms.filter(r => r.used).length;
+  const box = el("div", { "data-scanfix": "rooms", style: "margin:8px 0" }, [
+    el("div", { style: "font-size:13px;font-weight:600;color:#e2e8f0" }, t("The scanned rooms on this plan, and what each says of it:"))]);
+  const list = el("ul", { style: "list-style:none;margin:4px 0;padding:0;font-size:13px;color:#cbd5e1" });
+  for (const r of rooms) {
+    const tick = el("input", { type: "checkbox", "data-scanfix": "room-use", "aria-label": t("Use {room}", { room: r.room }) });
+    tick.checked = !!r.used;
+    if (s.busy || (r.used && ticked < 2)) tick.disabled = true;
+    tick.addEventListener("change", () => {
+      if (s.busy) return;
+      const out = new Set(s.leaveOut || []);
+      if (tick.checked) out.delete(r.room); else out.add(r.room);
+      // Another set of rooms may settle the way round, or leave it open: asked again, not carried over.
+      Object.assign(s, { leaveOut: [...out], turn: false, turnPicked: false });
+      reload();
+    });
+    const sz = r.size || { overall: 1, stretch: 1, stretched: false }, m = r.scan_m || [0, 0];
+    const what = r.open ? t("it could lie either way round, so it can't say the stretch")
+      : r.stretch ? `${sizeBit(sz)}, ${stretchBit(sz)}` : `${sizeBit(sz)}; ${t("not a rectangle along the picture, so it can't say the stretch")}`;
+    list.appendChild(el("li", { "data-scanfix": "room-row", style: "display:flex;gap:6px;align-items:flex-start;margin:3px 0" + (r.disagrees ? ";color:#f59e0b" : "") }, [
+      tick, el("span", {}, t("{room} ({scan}), {a} by {b}: {what}", { room: r.room, scan: r.scan, a: L(m[0]), b: L(m[1]), what }))]));
+  }
+  box.appendChild(list);
+  const j = pv.joint || {}, off = rooms.filter(r => r.disagrees);
+  if (off.length) {
+    const said = rooms.filter(r => r.used && !r.open);
+    const onStretch = off.some(r => Array.isArray(r.apart_pct) && (r.apart_pct[1] || 0) > (r.apart_pct[0] || 0));
+    const each = said.map(r => t("{room} says {what}", { room: r.room, what: onStretch && r.stretch ? stretchBit(r.size) : sizeBit(r.size) })).join(", ");
+    box.appendChild(el("div", { "data-scanfix": "rooms-disagree", style: "font-size:13px;color:#f59e0b;line-height:1.5;margin-top:4px" }, [
+      el("div", {}, t("The rooms disagree: {each}.", { each })),
+      el("div", {}, j.worst ? t("{room} is off the most: if it was scanned or traced wrong, untick it to leave it out.", { room: j.worst })
+        : t("One of them is off: untick the one scanned or traced wrong to leave it out, or check both."))]));
+  }
+  return box;
+}
+
+/** The room picked for this scan at its upload, where the card can't use it as traced (the server's `pick`): read from
+ *  the house's own outline on this plan, or gone since (renamed or removed) and the room found as before. null else. */
+export function pickLine(ctx, pv) {
+  const p = pv && pv.pick;
+  if (!p || !p.state || p.state === "traced") return null;
+  const w = p.state === "gone" ? t("{room} was picked for this scan when it was added, but the house has no room of that name any more (renamed or removed), so the room is found as before.", { room: p.room })
+    : p.state === "nowhere" ? t("No plan of this floor has {room} traced; its shape from the house is used.", { room: p.room })
+      : t("{room} isn't traced on this plan; its shape from the house is used.", { room: p.room });
+  return ctx.helpers.el("div", { "data-scanfix": "pick", style: "margin:6px 0;font-size:13px;line-height:1.5;color:" + (p.state === "gone" ? "#f59e0b" : "#cbd5e1") }, w);
+}

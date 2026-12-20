@@ -505,6 +505,10 @@ def async_register_websockets(hass: HomeAssistant) -> None:
         websocket_api.async_register_command(hass, _c)
     from .plan_carry import attach as _plan_carry_attach
     _plan_carry_attach(hass)
+    # A room scan corrects its room and its plan's scale (scan_correct.py): previewed, done and undone only when asked.
+    from .scan_correct import WS_COMMANDS as _scan_correct_commands
+    for _c in _scan_correct_commands:
+        websocket_api.async_register_command(hass, _c)
     for _cmd in _setup_tip_commands:
         websocket_api.async_register_command(hass, _cmd)
     # A motion sensor's last real change across an offline blip (motion_reconnects.py).

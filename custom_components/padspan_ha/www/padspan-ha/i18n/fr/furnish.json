@@ -1,1 +1,4 @@
-{}
+{
+"Make it the size the phone's scan measured here: {w} × {d}. The scan has no height for it, so it keeps its own.": "Lui donner la taille mesurée ici par le scan du téléphone : {w} × {d}. Le scan n’a pas de hauteur pour lui, il garde donc la sienne.",
+"The scan found {what} here: {w} × {d}, its height guessed": "Le scan a trouvé {what} ici : {w} × {d}, sa hauteur estimée"
+}

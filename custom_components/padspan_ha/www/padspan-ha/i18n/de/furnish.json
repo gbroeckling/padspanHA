@@ -214,6 +214,8 @@
 "Size to the scan": "An den Scan anpassen",
 "Make it the size the phone's scan measured here: {w} × {d}, {h} high": "Auf die Größe bringen, die der Scan des Handys hier gemessen hat: {w} × {d}, {h} hoch",
 "The scan found {what} here: {w} × {d}": "Der Scan hat hier gefunden: {what}, {w} × {d}",
+"Make it the size the phone's scan measured here: {w} × {d}. The scan has no height for it, so it keeps its own.": "Gib ihm die Größe, die der Scan des Handys hier gemessen hat: {w} × {d}. Der Scan hat dafür keine Höhe, darum behält es seine eigene.",
+"The scan found {what} here: {w} × {d}, its height guessed": "Der Scan hat hier {what} gefunden: {w} × {d}, die Höhe geschätzt",
 "a piece": "ein Möbelstück",
 "The scan saw {n} more in {where}": "Der Scan hat in {where} noch {n} gesehen",
 "Style": "Stil",

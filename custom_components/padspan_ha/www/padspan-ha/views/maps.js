@@ -79,6 +79,9 @@ const SNAP = await import(`./room_snap.js${new URL(import.meta.url).search}`);
 // Carry-along (plan_carry.js): a moved plan's line on its Library row, and the list of what could move with it.
 const CARRY = await import(`./plan_carry.js${new URL(import.meta.url).search}`)
   .catch(err => { console.warn("PadSpan: plan_carry failed to load", err); return null; });
+// A room scan corrects its floor's plan, and the "size looks wrong" note (scan_correct.js): lines on the Library's rows.
+const SCANFIX = await import(`./scan_correct.js${new URL(import.meta.url).search}`)
+  .catch(err => { console.warn("PadSpan: scan_correct failed to load", err); return null; });
 const VACUUM = await import(`./vacuum_import.js${new URL(import.meta.url).search}`)
   .catch(err => { console.warn("PadSpan: vacuum_import failed to load", err); return null; });
 // The 90-day trial card, shared by every paid wall (trial_offer.js).
@@ -175,13 +178,15 @@ export function render(ctx){
     // the link's walk-through waits, it is not thrown away (review 2026-11-16: the first draw comes before settings).
     if (ctx.state._dataModeKnown === false) { root.appendChild(el("div",{class:"card muted","data-rough":"walk-wait"}, t("One moment…"))); return root; }
     if (ctx.state.dataMode === "live" && ctx.hass?.user?.is_admin !== false && !ctx.state.kioskMode) {
-      root.appendChild(ROUGH.walk(ctx, { toBase64: async (f) => _arrayBufferToBase64(await f.arrayBuffer()), floors: _houseFloors(ctx),
+      root.appendChild(ROUGH.walk(ctx, { toBase64: async (f) => _arrayBufferToBase64(await f.arrayBuffer()), floors: _houseFloors(ctx), rooms: _drawnRooms(ctx),
         onMade: (m) => _roughMade(ctx, m), onClose: () => ctx.actions.renderRooms(),
         onOtherWays: () => { if (ctx.actions.setMapsTab) ctx.actions.setMapsTab("upload"); } }));
       return root;
     }
     // Only an administrator, on the house's own data, can add a plan: said, with a way out (the person holding the
-    // phone may well not be one; review 2026-11-16: the link showed plain Mapping and nothing else).
+    // phone may well not be one; review 2026-11-16: the link showed plain Mapping and nothing else). Nothing picks up
+    // where a scan left off here (rough_plan.js resumeNote): the walk-through isn't drawn.
+    ctx.state._roughPlan.resume = false;
     if (!ctx.state.kioskMode) {
       const why = ctx.state.dataMode !== "live"
         ? t("This is the demo house. Switch to your own house (Data: Live, at the top) and open the link again.")
@@ -190,7 +195,7 @@ export function render(ctx){
         el("div",{class:"h2",style:"font-size:20px"},t("Scan a floor with an iPhone or iPad")),
         el("div",{style:"font-size:16px;line-height:1.6;color:#cbd5e1;margin:8px 0"}, why)]);
       const ok = el("button",{class:"btn inline","data-rough":"walk-close",style:"font-size:16px;padding:12px 18px;min-height:48px"},t("Close"));
-      ok.addEventListener("click", ()=>{ ctx.state._roughPlan.walk = null; ctx.actions.renderRooms(); });
+      ok.addEventListener("click", ()=>{ ctx.state._roughPlan.walk = null; ROUGH.forgetNote(); ctx.actions.renderRooms(); });
       no.appendChild(ok);
       root.appendChild(no);
       return root;
@@ -755,6 +760,15 @@ function _library(ctx, maps, activeId, helpBtn, isBasic){
     ]);
     { const n = NUDGE && NUDGE.reminderLine(ctx, m, () => _openMeasure(ctx, m.id, "reminder")); if (n) left.appendChild(n); }
     { const c = CARRY && CARRY.line(ctx, m); if (c) left.appendChild(c); }
+    if (SCANFIX) {
+      // What the plan editor reads of its plans, handed in (scan_correct.js reads no placement or traced room itself).
+      // `place`: the placement maths, for the line-up by hand (scan_lineup.js).
+      const o = { tfs: ctx.state.model?.map_transforms || {}, place: { toMetres: mapFracToMetres, toFrac: metresToMapFrac },
+        onMeasure: () => _openMeasure(ctx, m.id), onScan: () => ROUGH && ROUGH.startWalk(ctx),
+        traced: (p) => Object.values(p.room_bounds || {}).some(b => b && (b.type || "poly") === "poly" && Array.isArray(b.points) && b.points.length >= 3) };
+      const n = SCANFIX.sizeNote(ctx, m, maps, o); if (n) left.appendChild(n);
+      const c = SCANFIX.line(ctx, m, maps, o); if (c) left.appendChild(c);
+    }
     { const n = _starterNote(ctx, m, false); if (n) left.appendChild(n); }
 
     const actions = el("div",{style:"display:flex;gap:8px;align-items:center;flex-shrink:0;flex-wrap:wrap"});
@@ -1205,6 +1219,11 @@ function _deleteMapModal(ctx, srcMap, allMaps){
 // DOM rebuilds (the file input element gets destroyed on re-render).
 /** The floors of the house, Outside left out: [[id, name]] (a scan and a blank floor are of a floor of the house). */
 const _houseFloors = (ctx) => ((ctx.state.model && ctx.state.model.floors) || []).filter(f => f.id !== OUTSIDE_FLOOR_ID).map(f => [f.id, f.name || f.id]);
+// The rooms drawn on a floor, by their keys in room_geometry_m (the room scan's "Which room is it?", rough_plan.js): the
+// server's own list for placing a scan (roomplan_import.floor_rooms_m: no floor_id is "main", an outline of 3 corners).
+const _drawnRooms = (ctx) => (fid) => Object.entries(ctx.state.model?.room_geometry_m || {})
+  .filter(([, g]) => g && String(g.floor_id || "main") === String(fid) && Array.isArray(g.points_m) && g.points_m.length >= 3)
+  .map(([n]) => n).sort((a, b) => a.localeCompare(b));
 
 /** The starter house's rough-start note on its plan (rough_plan.js starterNote), with its two ways on: the boxes
  *  reshaped where this mode reshapes rooms (Mapping → Layout on this floor; Basic has no Layout: the Setup Wizard's
@@ -1279,16 +1298,31 @@ function _upload(ctx, helpBtn, isBasic){
   } else if(!floorSel.value && floors[0]){
     floorSel.value = floors[0].id;
   }
-  floorSel.addEventListener("change", ()=>{ ctx.state._mapsUploadFloorId = floorSel.value; });
+  // The scan offer below follows the floor, redrawn alone: the name, crop and size typed in the form stay as they are.
+  let scanOffer = null;
+  floorSel.addEventListener("change", ()=>{
+    ctx.state._mapsUploadFloorId = floorSel.value;
+    if (scanOffer) scanOffer();
+  });
 
   // Every picture is taken for a proper, to-scale plan unless the person says otherwise: this tick (their own sketch),
   // or one of the other ways to a plan below (rough_plan.js). Live only: the demo house's plans are what they are.
   const _roughOn = !!ROUGH && ctx.state.dataMode === "live";
   // The ways to a plan open straight under their own button, above the form two of them lead to.
   if (_roughOn) {
+    // On an iPhone or iPad with LiDAR (rough_plan.js phoneFirst, asked here so the list has the answer when opened): an
+    // indoor floor with no plan offers its scan here, before the list (which starts with it when open).
+    const slot = card.appendChild(el("div"));
+    scanOffer = () => {
+      const offer = ROUGH.phoneFirst(ctx) && !ROUGH.isOpen(ctx) && !isOutdoorFloorId(floorSel.value)
+        && !(ctx.state.maps?.list || []).some(m => String(m.floor_id || "main") === String(floorSel.value))
+        ? ROUGH.phoneOffer(ctx, { floorId: () => floorSel.value }) : null;
+      slot.replaceChildren(...(offer ? [offer] : []));
+    };
+    scanOffer();
     card.appendChild(ROUGH.link(ctx));
     if (ROUGH.isOpen(ctx)) card.appendChild(ROUGH.render(ctx, {
-      floors: _houseFloors(ctx), floorId: () => ctx.state._mapsUploadFloorId || "", toBase64: async (f) => _arrayBufferToBase64(await f.arrayBuffer()),
+      floors: _houseFloors(ctx), rooms: _drawnRooms(ctx), floorId: () => ctx.state._mapsUploadFloorId || "", toBase64: async (f) => _arrayBufferToBase64(await f.arrayBuffer()),
       onMade: (m) => _roughMade(ctx, m), onSketch: () => { ctx.state._mapsUploadSketch = true; ctx.actions.renderRooms(); },
       vacuumOn: ctx.state.settings?.vacuum_import_enabled === true,
       // The Robot vacuum add-on (editions.js vacuumAllowed): without it, what its way says it needs (counted where
@@ -10266,7 +10300,9 @@ function _lightsTourCard(ctx, wrap, paid, place = paid){
     close();
   };
 
-  const card = el("div", { style:
+  // On a phone it sits above the bottom bar (styles.css .ps-tour-card): over it, it took every tap meant for Mapping,
+  // Calibration and More (2026-12-18, 390 px wide).
+  const card = el("div", { class: "ps-tour-card", style:
     "position:fixed;right:18px;bottom:18px;width:320px;max-width:calc(100vw - 36px);z-index:400;"
     + "background:#0a1a12;border:1px solid #2d6a4f;border-radius:12px;padding:14px 16px;"
     + "box-shadow:0 8px 28px rgba(0,0,0,.5)" });
