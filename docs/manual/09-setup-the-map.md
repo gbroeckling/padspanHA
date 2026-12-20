@@ -303,11 +303,14 @@ the list, the rougher the plan.
    - **DXF** from a CAD program, saved as text (not binary, not DWG). Each closed polyline becomes a
      room, named by the text inside it; lines and open polylines are walls. The unit comes from the
      drawing's own setting (`$INSUNITS`); a drawing without one needs its width typed. A drawing whose
-     layers say what they hold (a layer for its walls, as a room-scanning app's DXF has, or `A-WALL`
-     in a CAD standard's names) is read by them: only the walls layer draws walls (its centre lines
-     where it has them), the doors and windows on their layers become openings in those walls,
-     furniture is drawn faintly, and dimensions are left out. With no room drawn in it, the room its
-     wall centre lines run round is taken.
+     walls are on a layer named for them (`WALLS`, `Poly-Walls`, `A-WALL` in a CAD standard's names),
+     where that layer holds most of its lines, as a room-scanning app's DXF does, is read by its
+     layers: only the walls layer draws walls (its centre lines where it has them), the doors and
+     windows on their layers become openings in those walls, furniture is drawn faintly, and
+     dimensions are left out. A closed polyline on the walls layer the size of a room is still a room.
+     With no room drawn in it, the room its wall centre lines run round is taken. A drawing where the
+     walls layer is a small part of it (an architect's sheet with a wall layer among many) reads as
+     any other.
    - **Floorplanner**: export the project (Quick Export, where your project offers it) and pick the
      `.fml` file from the zip, or the zip itself. Its walls, doors, windows and rooms come in.
 
@@ -318,11 +321,25 @@ the list, the rougher the plan.
    each Home Assistant room in the list and press **Use the outline the file gives** it (or **Use a
    scanned outline instead** and click inside one), so your rooms stay your Home Assistant areas.
 3. **Scan the floor with an iPhone or iPad.** It needs a Pro model with LiDAR (iPhone 12 Pro or a
-   newer Pro, iPad Pro 2020 or newer). Any room-scanning app that uses Apple's RoomPlan can share the
-   scan as a USDZ file (some also offer RoomPlan JSON). Scan the whole floor in one go, doors open and
-   lights on. Choose its floor, pick the file, and PadSpan draws the plan to scale, with nothing to
-   measure. You still say where each room is. **Guide me step by step** shows the same steps one
-   screen at a time, made for the phone, and gives you an address to send to whoever does the scan.
+   newer Pro, iPad Pro 2020 or newer). Install OpenPlan3D, a free room-scanning app (**OpenPlan3D on
+   the App Store** links it). In it, press **Start Scanning** and walk slowly round the room, pointing
+   the phone at every wall, doors open and lights on. You scan one room at a time; if the app lets you
+   walk on into the next room, carry on. On the finished scan, press the ↑ button (bottom right), then
+   **Export CAD Drawing (DXF)**, then **Save to Files**. Choose its floor, pick the file, and PadSpan
+   draws the plan to scale, with nothing to measure: the walls, the doors and windows as openings, the
+   furniture faintly. You still say where each room is. Another RoomPlan app works too if it exports
+   USDZ or RoomPlan JSON; a DXF works when its layers name the walls, as OpenPlan3D's and Polycam's
+   do. A DXF with no unit can't be read here (there is no width to type): export it again with a unit,
+   or give it under **Import a plan from another app**, where you can type its width.
+   **Guide me step by step** shows the same steps one screen at a time, made for the phone, and gives
+   you an address to send to whoever does the scan.
+
+   On an iPhone or iPad, when you have one with LiDAR, scanning comes first: **Scan this room with
+   your iPhone** (it names your device) heads the ways to a plan, and **Mapping → Upload** offers it
+   for a floor with no plan yet. Someone else doing the scan? **Someone else doing the scan? Send them
+   the guide** under the scan's steps gives the guide's address. While you are away in the App Store
+   or the scanning app, the phone remembers the step you were on: open PadSpan again within two hours
+   of leaving it and the guide picks up after the app's screen, or at the file once you have scanned.
    A plan from a scan needs PadSpan Pro or the Advanced map creation add-on.
 4. **Use your robovac's map.** A Valetudo, Dreame or Xiaomi robovac that Home Assistant can see.
    Turn on **Settings → Features → Experimental Features → Robovac Import**, then use

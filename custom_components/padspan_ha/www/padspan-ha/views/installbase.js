@@ -1298,6 +1298,7 @@ function word(kind, k) {
         phone_first: "\"Scan this room with your iPhone\" shown first (an iPhone or iPad, its person's has LiDAR)", phone_first_go: "\"Scan this room with your iPhone\" pressed",
         walk_resumed: "the walk-through picked up on its file screen, back from scanning", scan_refused_size: "a scan refused: too large", scan_refused_unreadable: "a scan refused: the file wouldn't open",
         scan_refused_not_scan: "a scan refused: it opened, but held no room scan", scan_refused_empty: "a scan refused: no walls to draw",
+        scan_refused_no_unit: "a scan refused: a DXF with no unit (export it with one, or import it as a plan file)",
         scan_usdz: "a scan read from a USDZ", scan_json: "a scan read from RoomPlan JSON", scan_dxf: "a scan read from a DXF (OpenPlan3D's export)", scan_walls_1_4: "a scan of 1 to 4 walls (one room)", scan_walls_5_12: "a scan of 5 to 12 walls",
         scan_walls_13_30: "a scan of 13 to 30 walls (a floor)", scan_walls_gt30: "a scan of over 30 walls", scan_named: "a scan whose rooms the phone had named",
         scan_phone: "a scan given from a phone or tablet", scan_snap: "a room corner landed on a scanned wall end",

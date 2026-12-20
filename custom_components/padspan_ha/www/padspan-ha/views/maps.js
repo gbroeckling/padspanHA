@@ -184,7 +184,9 @@ export function render(ctx){
       return root;
     }
     // Only an administrator, on the house's own data, can add a plan: said, with a way out (the person holding the
-    // phone may well not be one; review 2026-11-16: the link showed plain Mapping and nothing else).
+    // phone may well not be one; review 2026-11-16: the link showed plain Mapping and nothing else). Nothing picks up
+    // where a scan left off here (rough_plan.js resumeNote): the walk-through isn't drawn.
+    ctx.state._roughPlan.resume = false;
     if (!ctx.state.kioskMode) {
       const why = ctx.state.dataMode !== "live"
         ? t("This is the demo house. Switch to your own house (Data: Live, at the top) and open the link again.")
@@ -193,7 +195,7 @@ export function render(ctx){
         el("div",{class:"h2",style:"font-size:20px"},t("Scan a floor with an iPhone or iPad")),
         el("div",{style:"font-size:16px;line-height:1.6;color:#cbd5e1;margin:8px 0"}, why)]);
       const ok = el("button",{class:"btn inline","data-rough":"walk-close",style:"font-size:16px;padding:12px 18px;min-height:48px"},t("Close"));
-      ok.addEventListener("click", ()=>{ ctx.state._roughPlan.walk = null; ctx.actions.renderRooms(); });
+      ok.addEventListener("click", ()=>{ ctx.state._roughPlan.walk = null; ROUGH.forgetNote(); ctx.actions.renderRooms(); });
       no.appendChild(ok);
       root.appendChild(no);
       return root;
@@ -1289,9 +1291,11 @@ function _upload(ctx, helpBtn, isBasic){
   } else if(!floorSel.value && floors[0]){
     floorSel.value = floors[0].id;
   }
+  // The scan offer below follows the floor, redrawn alone: the name, crop and size typed in the form stay as they are.
+  let scanOffer = null;
   floorSel.addEventListener("change", ()=>{
     ctx.state._mapsUploadFloorId = floorSel.value;
-    if (ROUGH && ROUGH.phoneFirst && ROUGH.phoneFirst(ctx)) ctx.actions.renderRooms();      // its scan offer follows the floor
+    if (scanOffer) scanOffer();
   });
 
   // Every picture is taken for a proper, to-scale plan unless the person says otherwise: this tick (their own sketch),
@@ -1301,10 +1305,14 @@ function _upload(ctx, helpBtn, isBasic){
   if (_roughOn) {
     // On an iPhone or iPad with LiDAR (rough_plan.js phoneFirst, asked here so the list has the answer when opened): an
     // indoor floor with no plan offers its scan here, before the list (which starts with it when open).
-    if (ROUGH.phoneFirst(ctx) && !ROUGH.isOpen(ctx) && !isOutdoorFloorId(floorSel.value) && !(ctx.state.maps?.list || []).some(m => String(m.floor_id || "main") === String(floorSel.value))) {
-      const offer = ROUGH.phoneOffer(ctx, { floorId: () => floorSel.value });
-      if (offer) card.appendChild(offer);
-    }
+    const slot = card.appendChild(el("div"));
+    scanOffer = () => {
+      const offer = ROUGH.phoneFirst(ctx) && !ROUGH.isOpen(ctx) && !isOutdoorFloorId(floorSel.value)
+        && !(ctx.state.maps?.list || []).some(m => String(m.floor_id || "main") === String(floorSel.value))
+        ? ROUGH.phoneOffer(ctx, { floorId: () => floorSel.value }) : null;
+      slot.replaceChildren(...(offer ? [offer] : []));
+    };
+    scanOffer();
     card.appendChild(ROUGH.link(ctx));
     if (ROUGH.isOpen(ctx)) card.appendChild(ROUGH.render(ctx, {
       floors: _houseFloors(ctx), floorId: () => ctx.state._mapsUploadFloorId || "", toBase64: async (f) => _arrayBufferToBase64(await f.arrayBuffer()),

@@ -1199,15 +1199,15 @@ class PadSpanHaApp extends HTMLElement {
       // ?view=traceback&from=<s>&to=<s> (epoch seconds): Traceback over that window, every object
       // (Yesterday at home's link, presence_coordinator.yesterday_link).
       if (reqView === "traceback") this._tracebackWindow(q);
+      this._linkRead();   // _urlLinks: this load's link is handled here
+      this.state.kioskMode = q.get("kiosk") === "1";
       // Back from the App Store or the room-scanning app with no link (the Home Assistant app reopens on its own Overview):
       // Mapping, the walk-through picking up where it sent them, while this browser's note of it holds (views/rough_plan.js
-      // RESUME_KEY, resumeNote).
-      if (!reqView && !reqFollow && _scanWalkWaiting()) {
+      // RESUME_KEY, resumeNote). Never on a wall screen (?kiosk=1, which every wall's link carries).
+      if (!reqView && !reqFollow && !this.state.kioskMode && _scanWalkWaiting()) {
         this.state.view = "maps";
         this.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 0, resume: true };
       }
-      this._linkRead();   // _urlLinks: this load's link is handled here
-      this.state.kioskMode = q.get("kiosk") === "1";
     } catch(e) { /* ignore */ }
 
     this.$("#complexityToggle").addEventListener("click", ()=>{

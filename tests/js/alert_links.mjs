@@ -189,6 +189,11 @@ for (const v of ["nonsense", "constructor", "", "toString"]) {
   history.pushState(null, "", "/padspan-ha?view=guests");
   p.load();
   check("scan-resume-load", p.state.view === "guests" && !p.state._roughPlan, p.state);
+  // A wall screen (?kiosk=1, with no view) is never sent to the walk-through (review 2026-12-20).
+  p = make();
+  history.pushState(null, "", "/padspan-ha?kiosk=1");
+  p.load();
+  check("scan-no-resume-on-a-wall", p.state.kioskMode === true && p.state.view !== "maps" && !p.state._roughPlan, p.state);
   // The walk-through's own link, at a load and while PadSpan is open: it asks for the note too (step 1 without one).
   for (const how of ["load", "open"]) {
     p = make();

@@ -178,18 +178,19 @@ def _text(x, y, words, kind="TEXT"):
     return [(0, kind), (8, "NAMES"), (10, x), (20, y), (1, words)]
 
 
-# Its layers name no walls (ROOMS, NAMES, PLAN, FURN), so it reads as any DXF: closed shapes rooms, lines walls.
+# Two of its lines are on a layer named WALLS, a tenth of its drawing: it reads as any DXF (plan_file_import._walls_layer),
+# closed shapes rooms, lines walls.
 DXF_HOUSE = [
     _lw([(0, 0), (4000, 0), (4000, 3000), (0, 3000)]),            # 4 m x 3 m
     _lw([(4000, 0), (7000, 0), (7000, 3000), (4000, 3000)]),      # 3 m x 3 m
     _text(2000, 1500, "Kitchen"), _text(2000, 1200, "12.0 m²"),
     [(0, "MTEXT"), (8, "NAMES"), (10, 5500), (20, 1500), (1, "{\\fArial;Living}\\Proom")],
-    [(0, "LINE"), (8, "PLAN"), (10, 0), (20, 3000), (11, 0), (21, 5000)],
+    [(0, "LINE"), (8, "WALLS"), (10, 0), (20, 3000), (11, 0), (21, 5000)],
     _lw([(100, 100), (400, 100), (400, 400), (100, 400)]),        # 0.09 m²: no room
     _lw([(0, -300), (7000, -300), (7000, -100), (0, -100)]),      # 7 m x 0.2 m: a wall drawn as an outline
     [(0, "CIRCLE"), (8, "FURN"), (10, 1000), (20, 1000), (40, 300)],
     _text(9000, 9000, "Title block"),
-    [(0, "POLYLINE"), (8, "PLAN"), (66, 1), (70, 0), (0, "VERTEX"), (10, 7000), (20, 0), (0, "VERTEX"), (10, 9000), (20, 0), (42, 0.5), (0, "SEQEND")],
+    [(0, "POLYLINE"), (8, "WALLS"), (66, 1), (70, 0), (0, "VERTEX"), (10, 7000), (20, 0), (0, "VERTEX"), (10, 9000), (20, 0), (42, 0.5), (0, "SEQEND")],
 ]
 
 
@@ -393,6 +394,69 @@ def test_a_plan_with_a_walls_layer_has_those_walls_alone_and_its_rooms_outlines(
     [door] = p["openings"]
     assert door["kind"] == "door" and sorted([door["a_m"][0], door["b_m"][0]]) == [1.0, 1.9] and abs(door["a_m"][1]) == 0.05
     assert _skipped(p) == {"annotations": 2, "other": 1}, "the dimension and its text; the compass"
+
+
+def _on_layer(entities: list[list], layer: str) -> list[list]:
+    """The same drawing with every entity on `layer`."""
+    return [[(c, layer if c == 8 else v) for c, v in e] for e in entities]
+
+
+def test_a_walls_layer_that_holds_a_little_of_the_drawing_changes_nothing():
+    # Review 2026-12-20: one walls-named layer switched a whole DXF to reading by layers (DXF_HOUSE lost 11 of its 13
+    # walls; an architect's sheet with an "Exterior walls" layer got junk rooms at a tenth of its scale). A stray wall
+    # tag and line, or DXF_HOUSE's own two WALLS lines: read exactly as the same file with its layers named for nothing.
+    stray = [[(0, "TEXT"), (8, "A-WALL-IDEN"), (10, 9000), (20, 8000), (1, "W1")], _ln("A-WALL", (0, -1000), (2000, -1000))]
+    for ents in (DXF_HOUSE, DXF_HOUSE + stray):
+        assert PF.parse_plan_file(_dxf(ents)) == PF.parse_plan_file(_dxf(_on_layer(ents, "PLAN")))
+    plain = PF.parse_plan_file(_dxf(DXF_HOUSE))
+    assert len(plain["walls"]) == 13 and [r["name"] for r in plain["rooms"]] == ["Kitchen", "Living room"]
+    for units in (None, 0):                                    # no unit: the width typed spans the whole drawing, as before
+        with pytest.raises(PF.PlanFileError) as e:
+            PF.parse_plan_file(_dxf(DXF_HOUSE + stray, units=units))
+        assert e.value.code == "need_size"
+        assert PF.parse_plan_file(_dxf(DXF_HOUSE + stray, units=units), across_m=9.0) == \
+            PF.parse_plan_file(_dxf(_on_layer(DXF_HOUSE + stray, "PLAN"), units=units), across_m=9.0)
+
+
+def test_a_plan_drawn_on_a_walls_layer_keeps_its_rooms():
+    # A plan drawn all on "Walls" (rooms as closed polylines, a wall as a thin outline): the room test runs inside the
+    # walls layer, so its rooms are rooms, named, their edges walls, as on any other layer. Only what is too small or
+    # too thin to be a room is a wall's lines there (a column, a stub between two openings), not left out.
+    walls, plain = PF.parse_plan_file(_dxf(_on_layer(DXF_HOUSE, "Walls"))), PF.parse_plan_file(_dxf(DXF_HOUSE))
+    assert walls["rooms"] == plain["rooms"] and [r["name"] for r in walls["rooms"]] == ["Kitchen", "Living room"]
+    edge = lambda w: tuple(sorted((tuple(w["a_m"]), tuple(w["b_m"]))))  # noqa: E731
+    extra = {edge(w) for w in walls["walls"]} - {edge(w) for w in plain["walls"]}
+    assert {edge(w) for w in plain["walls"]} <= {edge(w) for w in walls["walls"]}
+    assert extra == {((0.1, -0.4), (0.4, -0.4)), ((0.4, -0.4), (0.4, -0.1)), ((0.1, -0.1), (0.4, -0.1)), ((0.1, -0.4), (0.1, -0.1))}, extra
+    assert _skipped(walls) == {"curves": 1, "annotations": 1, "other": 1}
+
+
+def test_a_layered_file_too_big_for_a_house_is_refused_before_its_openings_and_a_big_one_reads_quickly():
+    import time
+    assert PF.MAX_WALLS == WM.SCAN_MAX_WALLS and PF.TOO_BIG == WM.SCAN_WORDS["too_big"], "one limit, one sentence"
+
+    def house(n):
+        """n x n rooms of 4 m (mm), the walls in 4 m pieces, a door in each upright piece and a box in each room."""
+        ents = []
+        for i in range(n + 1):
+            for j in range(n):
+                ents += [_ln("A-WALL", (i * 4000, j * 4000), (i * 4000, j * 4000 + 4000)), _ln("A-WALL", (j * 4000, i * 4000), (j * 4000 + 4000, i * 4000))]
+                ents += _door((i * 4000, j * 4000 + 1000), (i * 4000, j * 4000 + 1900), (1, 0), [-90, -60, -30, 0])
+        for i in range(n):
+            for j in range(n):
+                ents.append(_pl("FURNITURE", [(i * 4000 + 1500, j * 4000 + 1500), (i * 4000 + 2500, j * 4000 + 1500), (i * 4000 + 2500, j * 4000 + 2500)], closed=True))
+        return [[(c, {"DOORS": "A-DOOR"}.get(v, v) if c == 8 else v) for c, v in e] for e in ents]
+
+    t = time.monotonic()
+    with pytest.raises(PF.PlanFileError) as e:
+        PF.parse_plan_file(_dxf(house(38) + [_ln("A-WALL", (0, -9000), (k * 10 + 5, -9000 - k)) for k in range(200)]))
+    assert e.value.code == "too_large" and str(e.value) == PF.TOO_BIG and time.monotonic() - t < 2.0
+    big = _dxf(house(37), units=4)                             # 2,812 walls, 1,406 doors, 1,369 boxes
+    t = time.monotonic()
+    p = PF.parse_plan_file(big)
+    took = time.monotonic() - t
+    assert len(p["walls"]) == 2812 and len(p["openings"]) == 1406 and len(p["objects"]) == 1369
+    assert took < 2.5, f"{took:.2f} s"
 
 
 # ── Floorplanner ─────────────────────────────────────────────────────────────────────────────────────────────────

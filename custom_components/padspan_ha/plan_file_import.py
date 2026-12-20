@@ -376,8 +376,8 @@ def _easy_floorplan_card(card: dict, *, across_m: float | None, level: str | Non
 # RoomPlan app), came as a DXF with named layers: WALLS (each wall's outline, cut where its doors and windows are),
 # WALL-CENTERLINES (each wall whole, one line), DOORS and WINDOWS (each one symbol: jambs, a leaf and its swing, a pane),
 # FURNITURE (outlines) and DIMENSIONS (texts). Read as any DXF, every open line of it was a wall (196: swings, leaves,
-# panes and furniture), the wall outlines were too small to be rooms and the bed was the one room. So where a file has
-# a layer named for its walls, its layers decide (_dxf_by_layer); with none, it reads exactly as before.
+# panes and furniture), the wall outlines were too small to be rooms and the bed was the one room. So where a file's
+# walls are on a layer named for them (_walls_layer), its layers decide (_dxf_by_layer); any other reads as before.
 # The words, from the producers' own files and the standards (read for this):
 #   OpenPlan3D (the iPhone app's export, and its web editor's: github.com/laanlabs/openPlan3D src/lib/utils/cadExport.ts)
 #     WALLS, WALL-CENTERLINES, DOORS, DOORS_HIDDEN, WINDOWS, FURNITURE, DIMENSIONS, MEASUREMENTS
@@ -408,6 +408,27 @@ OPENING_NEAR_M = 0.2      # a door's or window's points this near a wall's line 
 OPENING_MIN_M = 0.3       # ...and span at least this along it, or it is no opening
 OUTLINE_JOIN_M = 1.0      # walls whose ends are this near run round one room (a short wall the phone missed: 0.71 m)
 _STEP_M = 0.1             # two walls in line further apart than this across: a step between them, a corner each
+_GRID_M = 1.0             # the cells wall lines and symbol lines are kept in, to look only near a door or window
+MAX_WALLS = 3000          # a floor of a house (ws_maps.SCAN_MAX_WALLS): a layered file with more is refused before its
+                          # openings are looked for
+TOO_BIG = "This scan is larger than a floor of a house (200 m at most, 3,000 walls), so it wasn't drawn."
+
+
+def _walls_layer(shapes: list) -> str | None:
+    """Which layers hold a DXF's walls: "centerlines" (its walls' centre lines, where it has them) or "walls", or None
+    (read as any DXF). A layer named for walls decides only where it holds most of the drawing: of the line length on
+    layers that name walls or nothing, the walls' layers carry more than half. Layers named for doors, furniture or
+    dimensions don't count either way: they are read by their names. The real files (2026-12-20): OpenPlan3D's spare
+    bedroom, all its lines on named layers; Polycam's sample, Poly-Walls three times its unnamed lines (the room outline,
+    compass, logo, scale bar); an architect's ArchiCAD sheets, "Exterior walls" under a tenth of theirs (details, railings,
+    site, terrain): they read as before, and so does a plan with one stray walls-named line or tag."""
+    length: dict[str | None, float] = {}
+    for closed, pts, _curved, role in shapes:
+        if role in (None, "walls", "centerlines"):
+            length[role] = length.get(role, 0.0) + sum(math.dist(a, b) for a, b in _segs(closed, pts))
+    if length.get("walls", 0.0) + length.get("centerlines", 0.0) <= length.get(None, 0.0):
+        return None
+    return "centerlines" if length.get("centerlines", 0.0) > 0 else "walls"
 
 
 def layer_role(name: str) -> str | None:
@@ -537,29 +558,44 @@ def parse_dxf(text: str, *, across_m: float | None = None) -> dict[str, Any]:
                 out.skip("other")                              # arcs, circles, blocks, hatches, dimensions...
         except (ValueError, KeyError, StopIteration):
             out.skip("bad")
-    # A file that names its walls by layer: its walls are that layer's alone (its centre lines where it has them: each
-    # wall whole, as a RoomPlan scan's are), a closed shape on a layer that names nothing is a room (so is a line that
-    # ends where it starts, as Polycam draws its rooms), and the rest is _dxf_by_layer's or left out.
-    roles = {s[3] for s in shapes}
-    walls_role = ("centerlines" if "centerlines" in roles else "walls") if roles & {"walls", "centerlines"} else None
+    # A file whose walls are on a layer named for them (_walls_layer): its walls are that layer's alone (its centre lines
+    # where it has them: each wall whole, as a RoomPlan scan's are), a closed shape on a layer that names nothing is a
+    # room (so is a line that ends where it starts, as Polycam draws its rooms), and the rest is _dxf_by_layer's or left
+    # out. Any other file reads exactly as before.
+    walls_role = _walls_layer(shapes)
+    own = [s for s in shapes if walls_role and s[3] == walls_role]
     plain = shapes if walls_role is None else [(c or (len(p) > 3 and p[0] == p[-1]), p, k, r) for c, p, k, r in shapes if r is None]
-    drawn = shapes if walls_role is None else [s for s in plain if s[0]] + [s for s in shapes if s[3] == walls_role]
+    drawn = shapes if walls_role is None else [s for s in plain if s[0]] + own
     out.skip("curves", sum(1 for s in drawn if s[2]))
 
     f = DXF_UNITS.get(units)
     scale = "file"
     if f is None:
-        xs = [p[0] for _c, pts, _k, role in shapes for p in pts if walls_role is None or role == walls_role]
+        # The width typed is outside wall to outside wall: where the walls are known, theirs (outlines and centre lines),
+        # not a compass, logo or dimension line beside them.
+        xs = [p[0] for _c, pts, _k, role in shapes for p in pts if walls_role is None or role in ("walls", "centerlines")]
         if not across_m or not xs or max(xs) - min(xs) <= 0:
             raise PlanFileError("This DXF doesn't say what unit it is drawn in. Type the drawing's width (outside wall "
                                 "to outside wall) and pick the file again.", "need_size")
         f, scale = across_m / (max(xs) - min(xs)), "typed"
     m = lambda p: [p[0] * f, -p[1] * f]  # noqa: E731 — metres, turned over: a DXF's y runs up, a plan's down
 
-    lines = [e for closed, pts, _k, role in shapes if walls_role and role == walls_role for e in _segs(closed, [m(p) for p in pts])]
+    # The walls layer's own shapes: a closed one the size and shape of a room is a room, as in any DXF (a plan drawn
+    # with its rooms on "Walls"); the rest, a wall's outline among them, its lines.
+    rooms: list[list[list[float]]] = []
+    lines: list[tuple] = []
+    for closed, pts, _curved, _role in own:
+        q = [m(p) for p in pts]
+        ring = _ring(q)
+        if closed and len(ring) >= 3 and _area(ring) >= MIN_ROOM_M2 and _area(ring) / (_perimeter(ring) / 2) >= THIN_M:
+            rooms.append(ring)
+            lines += _segs(True, ring)
+        else:
+            lines += _segs(closed, q)
+    if len(lines) > MAX_WALLS:                                 # before each opening is looked for among them
+        raise PlanFileError(TOO_BIG, "too_large")
     for a, b in lines:
         out.wall(a, b)
-    rooms: list[list[list[float]]] = []
     for closed, pts, _curved, _role in plain:
         ring = _ring([m(p) for p in pts])
         if closed and len(ring) >= 3:
@@ -586,7 +622,8 @@ def parse_dxf(text: str, *, across_m: float | None = None) -> dict[str, Any]:
     names: dict[int, str] = {}
     for x, y, words, role in texts:
         at = m((x, y))
-        inside = [k for k, r in enumerate(rooms) if RP._inside(at, r)] if walls_role is None or role is None else []  # noqa: SLF001
+        names_it = walls_role is None or role in (None, "walls", "centerlines")      # not a door's, a dimension's...
+        inside = [k for k, r in enumerate(rooms) if RP._inside(at, r)] if names_it else []  # noqa: SLF001
         if inside:
             k = min(inside, key=lambda k: _area(rooms[k]))
             names.setdefault(k, words)
@@ -616,9 +653,10 @@ def _dxf_by_layer(out: _Out, shapes: list, lines: list, m: Any, outline: bool) -
         elif role in ("doors", "windows", "openings", "furniture") and pts:
             q = [m(p) for p in pts]
             by.setdefault(role, []).append((_segs(closed, q) or [(q[0], q[0])], q if closed or q[0] == q[-1] else [q[0], q[-1]]))
+    walls = _Cells([_box(e) for e in lines])
     for role, kind in (("doors", "door"), ("windows", "window"), ("openings", "opening")):
         for group in _touching(by.get(role, [])):
-            ab = _opening(group, lines)
+            ab = _opening(group, lines, walls)
             if ab is None:
                 out.skip("other")
             else:
@@ -630,13 +668,48 @@ def _dxf_by_layer(out: _Out, shapes: list, lines: list, m: Any, outline: bool) -
         out.warnings.append("The file has no room outline: the room's shape was inferred from its walls")
 
 
+def _box(pts: Any, grow: float = 0.0) -> tuple[float, float, float, float]:
+    """The box round points, grown by `grow` each way."""
+    return (min(p[0] for p in pts) - grow, min(p[1] for p in pts) - grow, max(p[0] for p in pts) + grow, max(p[1] for p in pts) + grow)
+
+
+class _Cells:
+    """Boxes kept by the _GRID_M cells they cover, so what is near a door or window is found without looking at every
+    line of the file; a box over _WIDE cells across (a long wall) is on a list every look sees."""
+    _WIDE = 32
+
+    def __init__(self, boxes: list[tuple]) -> None:
+        self.cells: dict[tuple[int, int], list[int]] = {}
+        self.wide: list[int] = []
+        for i, b in enumerate(boxes):
+            xs, ys = self._span(b)
+            if len(xs) > self._WIDE or len(ys) > self._WIDE:
+                self.wide.append(i)
+                continue
+            for cx in xs:
+                for cy in ys:
+                    self.cells.setdefault((cx, cy), []).append(i)
+
+    @staticmethod
+    def _span(b: tuple) -> tuple[range, range]:
+        return (range(math.floor(b[0] / _GRID_M), math.floor(b[2] / _GRID_M) + 1),
+                range(math.floor(b[1] / _GRID_M), math.floor(b[3] / _GRID_M) + 1))
+
+    def near(self, b: tuple) -> list[int]:
+        """The boxes in the cells `b` covers (and the wide ones), in the order they were given."""
+        xs, ys = self._span(b)
+        if len(xs) * len(ys) > len(self.cells):            # a look as wide as the file: every box
+            return sorted(set(self.wide) | {i for v in self.cells.values() for i in v})
+        return sorted(set(self.wide) | {i for cx in xs for cy in ys for i in self.cells.get((cx, cy), ())})
+
+
 def _touching(shapes: list[tuple[list[tuple], list]]) -> list[list[tuple]]:
     """Shapes (each its segments and its ends: a closed one's every corner) gathered where an end of one is within
     TOUCH_M of a line of another: one door, window or piece of furniture each, its segments (its jambs, leaf, swing and
     pane are drawn as separate lines, each starting or ending on another; two doors' swings may cross, never end on
     each other)."""
-    box = [(min(p[0] for e in s for p in e) - TOUCH_M, min(p[1] for e in s for p in e) - TOUCH_M,
-            max(p[0] for e in s for p in e) + TOUCH_M, max(p[1] for e in s for p in e) + TOUCH_M) for s, _ends in shapes]
+    box = [_box([p for e in s for p in e], TOUCH_M) for s, _ends in shapes]
+    cells = _Cells(box)
     up = list(range(len(shapes)))
 
     def top(i: int) -> int:
@@ -646,13 +719,10 @@ def _touching(shapes: list[tuple[list[tuple], list]]) -> list[list[tuple]]:
         return i
 
     near = lambda s, t: any(G._seg_dist(p, a, b) <= TOUCH_M for p in s[1] for a, b in t[0])  # noqa: E731, SLF001
-    order = sorted(range(len(shapes)), key=lambda i: box[i][0])
-    for k, i in enumerate(order):
-        for j in order[k + 1:]:
-            if box[j][0] > box[i][2]:
-                break
-            if box[j][1] <= box[i][3] and box[i][1] <= box[j][3] and top(i) != top(j) \
-                    and (near(shapes[i], shapes[j]) or near(shapes[j], shapes[i])):
+    for i in range(len(shapes)):
+        for j in cells.near(box[i]):
+            if j > i and box[j][0] <= box[i][2] and box[i][0] <= box[j][2] and box[j][1] <= box[i][3] and box[i][1] <= box[j][3] \
+                    and top(i) != top(j) and (near(shapes[i], shapes[j]) or near(shapes[j], shapes[i])):
                 up[top(i)] = top(j)
     groups: dict[int, list[tuple]] = {}
     for i, (s, _ends) in enumerate(shapes):
@@ -660,16 +730,16 @@ def _touching(shapes: list[tuple[list[tuple], list]]) -> list[list[tuple]]:
     return list(groups.values())
 
 
-def _opening(group: list[tuple], lines: list) -> list[list[float]] | None:
+def _opening(group: list[tuple], lines: list, cells: _Cells) -> list[list[float]] | None:
     """Where a door's or window's symbol stands in a wall: on the wall line holding most of its points (those within
     OPENING_NEAR_M of it, beside or in the wall), from the first of them to the last; None when it stands in no wall or
     spans under OPENING_MIN_M. A door's jambs (or its outline in the wall) are in the wall at both ends; its leaf and
-    swing reach into the room."""
+    swing reach into the room. `cells`: the wall lines by where they are (_Cells)."""
     pts = [p for e in group for p in e]
     x0, y0 = min(p[0] for p in pts) - OPENING_NEAR_M, min(p[1] for p in pts) - OPENING_NEAR_M
     x1, y1 = max(p[0] for p in pts) + OPENING_NEAR_M, max(p[1] for p in pts) + OPENING_NEAR_M
     best: tuple | None = None
-    for a, b in lines:
+    for a, b in (lines[i] for i in cells.near((x0, y0, x1, y1))):
         if max(a[0], b[0]) < x0 or min(a[0], b[0]) > x1 or max(a[1], b[1]) < y0 or min(a[1], b[1]) > y1:
             continue                                       # nowhere near it (a whole building's walls: thousands)
         ln = math.dist(a, b)
