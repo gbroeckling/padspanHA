@@ -12,7 +12,10 @@
 // either way round shows both ways and picks neither, the correction waiting for the owner's pick, sent as he made it; a
 // poor match is a warning with the room picker, corrected only "anyway", the warning accepted; every question (a refusal,
 // no room, a warning, either way round) offers the line-up by hand, and any other correction a quiet link to it; nothing
-// for a non-admin, in Sample or on a wall screen.
+// for a non-admin, in Sample or on a wall screen. Several rooms (scan_rooms.js): each room listed with its scan, its size
+// and what it says, ticked; a tick unticked asks again with that room left out, and apply sends it; rooms that disagree
+// are named with what each says, none left out for the owner; the rooms together confirmed by their number; a later
+// scan's check of a correction already made said as it agrees, or as what it says is still off.
 //
 // usage: scan_correct.mjs <www/padspan-ha dir>
 // prints one JSON line: { cases: {name: ok}, failures: [...] }
@@ -57,7 +60,30 @@ const SIZE = (f, rooms = 1) => ({ overall: Math.sqrt(f[0] * f[1]), stretch: f[0]
 const FLOOR_MAPS = [{ id: "n1", name: "Main plan", kind: "plan" }];
 const SQUARE = [{ turn: false, factor: [0.877, 0.752], size: SIZE([0.877, 0.752]), how: "square", room_m: { scan: [3.4, 3.0], plan: [3.88, 3.99] }, overlay: { crop: [0, 0, 1, 1], drawn: KITCHEN, scanned: KITCHEN } },
   { turn: true, factor: [0.812, 0.812], size: SIZE([0.812, 0.812]), how: "measured", room_m: { scan: [3.0, 3.4], plan: [3.88, 3.99] }, overlay: { crop: [0, 0, 1, 1], drawn: KITCHEN, scanned: KITCHEN } }];
+// Several rooms (scan_correct.py _joint): the kitchen's scan and the den's, agreeing or not; `leave_out` as sent.
+function roomsUsed(p, o) {
+  const out = new Set(p.leave_out || []), dis = !!o.disagree && !out.size, den = o.disagree ? [0.85, 0.92] : [0.85, 0.8];
+  return [{ room: "Kitchen", scan_id: "s1", scan: "Kitchen scan", primary: true, used: !out.has("Kitchen"), scan_m: [3.4, 2.4], factor: [0.85, 0.8], size: SIZE([0.85, 0.8]),
+    stretch: true, open: false, disagrees: dis, apart_pct: dis ? [3.6, 13.9] : [0, 0] },
+  { room: "Den", scan_id: "s2", scan: "Den scan", primary: false, used: !out.has("Den"), scan_m: [3.0, o.disagree ? 2.3 : 2.0], factor: den, size: SIZE(den),
+    stretch: true, open: false, disagrees: dis, apart_pct: dis ? [3.6, 13.9] : [0, 0] }];
+}
+function withRooms(pv, p, o) {
+  if (!o.rooms) return pv;
+  const used = roomsUsed(p, o), n = used.filter(r => r.used).length, dis = used.some(r => r.disagrees);
+  return { ...pv, rooms_used: used, joint: { rooms: n, agree: !dis, worst: null, disagree: dis ? ["Kitchen", "Den"] : [] },
+    fit: { ...pv.fit, size: { ...SIZE(pv.fit.factor, n), agree: !dis } } };
+}
 function preview(p, o, h) {
+  const pv = previewOne(p, o, h);
+  if (pv.ok !== false && pv.fit) {
+    if (o.check) pv.check = { agrees: true, off_pct: 1.5, size: SIZE([1, 0.985]), from: ["Kitchen scan"], at: "2026-12-20T10:00:00Z" };
+    if (o.checkOff) pv.check = { agrees: false, off_pct: 6.2, size: SIZE([1, 0.94]), from: ["Kitchen scan"], at: "2026-12-20T10:00:00Z" };
+    return withRooms(pv, p, o);
+  }
+  return pv;
+}
+function previewOne(p, o, h) {
   if (o.noRoom) return { ok: true, rooms: [], maps: FLOOR_MAPS, map_id: null, room: null, undo: null, message: "No plan of this floor has a room traced that this scan could be." };
   if (o.noFit) {
     return { ok: false, code: "no_fit", message: "The scan and this room are too different to be the same room. Pick the room the scan is of.",
@@ -343,6 +369,73 @@ for (const [name, o] of [["Refused (no fit)", { noFit: true }], ["No room to mat
     && !q(card, '[data-scanfix="apply"]'), card && card.textContent);
 }
 
+// ── Several rooms: each listed and ticked, the rooms together confirmed, a disagreement named, a later scan's check ──
+{
+  const h = house({ rooms: true });
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click();
+  await settle();
+  root = await render(h);
+  let card = q(root, '[data-scanfix="card"]');
+  const list = q(card, '[data-scanfix="rooms"]'), rows = all(card, '[data-scanfix="room-row"]').map(r => r.textContent);
+  check("Rooms: each room listed with its scan, its size and what it says of the plan", !!list && rows.length === 2
+    && rows[0] === "Kitchen (Kitchen scan), 3.4 m by 2.4 m: 21% too big, 6% too tall" && rows[1] === "Den (Den scan), 3.0 m by 2.0 m: 21% too big, 6% too tall", rows);
+  check("Rooms: each ticked, none left out", all(card, '[data-scanfix="room-use"]').every(c => c.checked && !c.disabled));
+  check("Rooms: the rooms together, confirmed by their number", card.textContent.includes("Drawn 6% too tall for its width: confirmed by 2 rooms.")
+    && !card.textContent.includes("not yet confirmed") && !q(card, '[data-scanfix="rooms-disagree"]'), card.textContent);
+  const den = all(card, '[data-scanfix="room-use"]')[1];
+  den.checked = false; den.dispatchEvent(new Event("change"));
+  await settle();
+  root = await render(h);
+  card = q(root, '[data-scanfix="card"]');
+  const pv = sent(h, "padspan_ha/scan_correct_preview");
+  check("Rooms: unticking a room asks again with it left out", JSON.stringify(pv[pv.length - 1]) === JSON.stringify(
+    { type: "padspan_ha/scan_correct_preview", scan_id: "s1", map_id: "n1", room: "Kitchen", leave_out: ["Den"] }), pv);
+  const ticks = all(card, '[data-scanfix="room-use"]');
+  check("Rooms: left out it is still said, and the last room ticked can't be unticked", ticks.length === 2 && ticks[0].checked && ticks[0].disabled && !ticks[1].checked
+    && card.textContent.includes("Drawn 6% too tall for its width: from one room, not yet confirmed."), card.textContent);
+  const r = q(card, '[data-scanfix="outline-rectangle"]');
+  r.checked = true; r.dispatchEvent(new Event("change"));
+  await settle();
+  root = await render(h);
+  q(root, '[data-scanfix="apply"]').click();
+  await settle();
+  check("Rooms: apply sends the room left out", JSON.stringify(sent(h, "padspan_ha/scan_correct_apply")) === JSON.stringify(
+    [{ type: "padspan_ha/scan_correct_apply", scan_id: "s1", map_id: "n1", room: "Kitchen", outline: "rectangle", leave_out: ["Den"] }]), h.calls);
+}
+{
+  const h = house({ rooms: true, disagree: true });
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click();
+  await settle();
+  root = await render(h);
+  const card = q(root, '[data-scanfix="card"]'), said = q(card, '[data-scanfix="rooms-disagree"]');
+  check("Rooms disagree: named, each with what it says, the tick to leave one out", !!said
+    && said.textContent === "The rooms disagree: Kitchen says 6% too tall, Den says 8% too wide.One of them is off: untick the one scanned or traced wrong to leave it out, or check both.",
+    said && said.textContent);
+  check("Rooms disagree: none left out for the owner", all(card, '[data-scanfix="room-use"]').every(c => c.checked)
+    && !sent(h, "padspan_ha/scan_correct_preview").some(c => c.leave_out), h.calls);
+  check("Rooms disagree: the stretch said plainly, not confirmed", card.textContent.includes("Drawn 6% too tall for its width.") && !card.textContent.includes("confirmed by"));
+}
+for (const [name, o, said] of [["agrees", { check: true }, "Checked against the plan's correction: this scan agrees within 2%."],
+  ["still off", { checkOff: true }, "Checked against the plan's correction: this scan says the plan is still 6% too tall."]]) {
+  const h = house(o);
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click();
+  await settle();
+  root = await render(h);
+  const c = q(root, '[data-scanfix="check"]');
+  check(`Check (${name}): a later scan said against the plan's correction`, !!c && c.textContent === said, c && c.textContent);
+}
+{
+  const h = house();
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click();
+  await settle();
+  root = await render(h);
+  check("One room: no list of rooms and no check, as before", !q(root, '[data-scanfix="rooms"]') && !q(root, '[data-scanfix="check"]'));
+}
+
 // ── The size note ──
 {
   const tf = (sx, sy) => ({ scale_x_m: sx, scale_y_m: sy });
@@ -408,7 +501,11 @@ for (const [name, o] of [["Refused (no fit)", { noFit: true }], ["No room to mat
   check("Words: size and stretch apart, as the owner's example", w([1 / 1.14, 1 / 1.33]) === "Overall the plan is 23% too big. | Drawn 17% too tall for its width: from one room, not yet confirmed.", w([1 / 1.14, 1 / 1.33]));
   check("Words: drawn too wide, too small overall", w([1.1, 1.3]) === "Overall the plan is 16% too small. | Drawn 18% too wide for its height: from one room, not yet confirmed.", w([1.1, 1.3]));
   check("Words: under 3 % between across and down, the size alone", w([0.85, 0.84]) === "Overall the plan is 18% too big." && w([0.996, 1.004]) === "Overall the plan's size is right, within 1%.");
-  check("Words: a stretch several rooms say is not marked unconfirmed", w([1 / 1.14, 1 / 1.33], 3) === "Overall the plan is 23% too big. | Drawn 17% too tall for its width.");
+  check("Words: a stretch several rooms agree on is confirmed by them", w([1 / 1.14, 1 / 1.33], 3) === "Overall the plan is 23% too big. | Drawn 17% too tall for its width: confirmed by 3 rooms.",
+    w([1 / 1.14, 1 / 1.33], 3));
+  const f2 = [1 / 1.14, 1 / 1.33], dis = SC.sizeWords({ factor: f2, size: { ...SIZE(f2, 2), agree: false } }).join(" | ");
+  check("Words: rooms that disagree: the stretch said plainly, neither unconfirmed nor confirmed", dis === "Overall the plan is 23% too big. | Drawn 17% too tall for its width.", dis);
+  check("Words: several rooms that agree on no stretch say so", w([0.85, 0.84], 2) === "Overall the plan is 18% too big. | No stretch: confirmed by 2 rooms.", w([0.85, 0.84], 2));
   check("Words: the stretch the server says, not one worked out here", w([0.85, 0.8], 1, { overall: 0.8246, stretch: 1.0625, stretched: false, rooms: 1 }) === "Overall the plan is 21% too big.");
 }
 

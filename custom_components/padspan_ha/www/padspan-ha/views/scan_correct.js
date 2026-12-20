@@ -14,6 +14,8 @@
 // Questions are said, never decided for the owner (2026-12-20): a room that could lie either way round shows both ways,
 // side by side, and the correction waits for his pick; a poor match or a stretch is a warning, corrected only "anyway".
 // Each question, and quietly any correction, offers to line the scan up by hand (scan_lineup.js).
+// Where other scanned rooms bear on the plan, the rooms together say its size (scan_rooms.js: each room's own say, its
+// tick, the rooms' disagreement, and a scan's check of a correction already made).
 // Also here: the quiet "This plan's size looks wrong" note (sizeLooksWrong), on a plan whose two scales disagree with its
 // picture's proportions, or whose size is exactly another floor's plan's while its picture is another shape, and only
 // where its floor has a room scan (a house that never scanned sees nothing new); Hide ends it for that plan (its own
@@ -29,13 +31,15 @@ const { btn, P, MUTED, row } = PM;
 const { t, tn } = await import(`./i18n.js${V}`);
 // Lining the scan up by hand, where the fit has a question or the owner doubts it (scan_lineup.js).
 const LINEUP = await import(`./scan_lineup.js${V}`);
+// The rooms a correction learns from, where there are several (scan_rooms.js).
+const ROOMS = await import(`./scan_rooms.js${V}`);
 
 export const ODD = 0.15;       // a metre this much more of the picture one way than the other: the plan's size looks wrong
 export const SAME_M = 0.01;    // two plans' sizes this close are the same size...
 export const SHAPE = 0.03;     // ...and two pictures whose proportions differ by more than this are different pictures
 const SKIP = new Set(["scan", "sketch", "blank"]);   // true by making, or said not to scale by the owner
 const st = (ctx) => ctx.state._scanCorrect || (ctx.state._scanCorrect = { open: null, row: null, pv: null, busy: false, msg: "", map_id: null, room: null, outline: null,
-  turn: false, turnPicked: false, hand: null });
+  turn: false, turnPicked: false, hand: null, leaveOut: [] });
 const allowed = (ctx) => ctx.state.dataMode === "live" && !ctx.state.kioskMode && !(ctx.hass && ctx.hass.user && ctx.hass.user.is_admin === false);
 const L = (ctx, m) => PM.lengthText(m, PM.feetOn(ctx));
 const isScan = (m) => !!(m && m.kind === "scan" && m.scan && Array.isArray(m.scan.rooms) && m.scan.rooms.length);
@@ -101,7 +105,7 @@ function hideNote(ctx, map) {
 }
 
 // ── The check ─────────────────────────────────────────────────────────────────
-const FRESH = { pv: null, msg: "", map_id: null, room: null, outline: null, turn: false, turnPicked: false, hand: null };
+const FRESH = { pv: null, msg: "", map_id: null, room: null, outline: null, turn: false, turnPicked: false, hand: null, leaveOut: [] };
 function open(ctx, scanId, rowId) {
   const s = st(ctx);
   Object.assign(s, { open: scanId, row: rowId, ...FRESH });
@@ -115,6 +119,7 @@ async function load(ctx) {
   if (s.map_id && s.room) Object.assign(q, { map_id: s.map_id, room: s.room });
   if (s.outline) q.outline = s.outline;
   if (s.turnPicked) q.turn = !!s.turn;
+  if (s.leaveOut && s.leaveOut.length) q.leave_out = s.leaveOut.slice();
   let r;
   try { r = await ctx.actions.callWS(q); } catch (e) { r = { ok: false, message: (e && e.message) || t("That didn't work. Try again in a moment.") }; }
   s.busy = false; s.pv = r || { ok: false };
@@ -140,7 +145,7 @@ async function corrected(ctx, r) {
       + t("A backup from just before is in Manage → Data → Backup & Restore.");
   }
   await refreshHouse(ctx);
-  Object.assign(s, { outline: null, turn: false, turnPicked: false, hand: null });
+  Object.assign(s, { outline: null, turn: false, turnPicked: false, hand: null, leaveOut: [] });
   await load(ctx);
 }
 
@@ -150,6 +155,7 @@ async function apply(ctx) {
   const q = { type: "padspan_ha/scan_correct_apply", scan_id: s.open, map_id: s.map_id, room: s.room, outline: s.outline };
   if (s.turnPicked) q.turn = !!s.turn;
   if (pv.warning) q.accept_warning = true;            // pressed as "Correct it anyway", the warning beside it
+  if (s.leaveOut && s.leaveOut.length) q.leave_out = s.leaveOut.slice();
   let r;
   try { r = await ctx.actions.callWS(q); }
   catch (e) { r = { ok: false, message: (e && e.message) || t("That didn't work. Try again in a moment.") }; }
@@ -169,23 +175,25 @@ async function undo(ctx, mapId) {
   s.msg = r.left_as_is ? tn(r.left_as_is, "Put back as it was, but for 1 thing changed since, left as it is.", "Put back as it was, but for {n} things changed since, left as they are.")
     : t("Put back as it was.");
   await refreshHouse(ctx);
-  Object.assign(s, { outline: null, turn: false, turnPicked: false, hand: null });
+  Object.assign(s, { outline: null, turn: false, turnPicked: false, hand: null, leaveOut: [] });
   await load(ctx);
 }
 
 /** The plan's size and its stretch, said apart (owner, 2026-12-20): "Overall the plan is 23% too big." and, where across
  *  and down differ by more than the server's limit (plan_ai.SCALE_AXES_AGREE, its `fit.size.stretched`), "Drawn 17%
- *  too tall for its width", a stretch from one room said not yet confirmed. `fit.size`: scan_correct.size_said. */
+ *  too tall for its width", a stretch from one room said not yet confirmed, one several rooms agree on confirmed by
+ *  them (scan_rooms.js). `fit.size`: scan_correct.size_said. */
 export function sizeWords(fit) {
   const f = (fit && fit.factor) || [1, 1], sz = (fit && fit.size) || { overall: Math.sqrt(f[0] * f[1]), stretch: f[0] / f[1], stretched: false, rooms: 1 };
   const pct = Math.round(Math.abs(1 / sz.overall - 1) * 100);
   const out = [pct < 1 ? t("Overall the plan's size is right, within 1%.") : sz.overall < 1 ? t("Overall the plan is {pct}% too big.", { pct })
     : t("Overall the plan is {pct}% too small.", { pct })];
+  const sure = ROOMS.confirmed(sz);
   if (sz.stretched) {
     const tall = sz.stretch > 1, by = Math.round(Math.abs((tall ? sz.stretch : 1 / sz.stretch) - 1) * 100), one = !(sz.rooms > 1);
-    out.push(tall ? (one ? t("Drawn {pct}% too tall for its width: from one room, not yet confirmed.", { pct: by }) : t("Drawn {pct}% too tall for its width.", { pct: by }))
-      : (one ? t("Drawn {pct}% too wide for its height: from one room, not yet confirmed.", { pct: by }) : t("Drawn {pct}% too wide for its height.", { pct: by })));
-  }
+    out.push(tall ? (one ? t("Drawn {pct}% too tall for its width: from one room, not yet confirmed.", { pct: by }) : sure || t("Drawn {pct}% too tall for its width.", { pct: by }))
+      : (one ? t("Drawn {pct}% too wide for its height: from one room, not yet confirmed.", { pct: by }) : sure || t("Drawn {pct}% too wide for its height.", { pct: by })));
+  } else if (sure) out.push(sure);
   return out;
 }
 
@@ -314,7 +322,7 @@ function card(ctx, scan, maps, opts) {
       if (c.map_id === pv.map_id && c.room === pv.room) o.selected = true;
       sel.appendChild(o);
     }
-    sel.addEventListener("change", () => { try { const [m, r] = JSON.parse(sel.value); Object.assign(s, { map_id: m, room: r, outline: null, turn: false, turnPicked: false, hand: null }); load(ctx); } catch (_e) { /* the empty choice */ } });
+    sel.addEventListener("change", () => { try { const [m, r] = JSON.parse(sel.value); Object.assign(s, { map_id: m, room: r, outline: null, turn: false, turnPicked: false, hand: null, leaveOut: [] }); load(ctx); } catch (_e) { /* the empty choice */ } });
     return sel;
   };
   const tail = () => {
@@ -357,8 +365,10 @@ function card(ctx, scan, maps, opts) {
   const question = !!pv.warning || ways;
   // A poor match or a stretch: said, with its reason; the owner may still correct it (a backup and Undo).
   if (pv.warning) box.appendChild(P(ctx, pv.warning.message || "", "color:#f59e0b"));
+  { const c = ROOMS.checkLine(ctx, pv); if (c) box.appendChild(c); }
   if (ways) box.appendChild(waysBlock(ctx, s, pv, plan));
   else box.appendChild(offBlock(ctx, fit));
+  { const b = ROOMS.block(ctx, s, pv, () => load(ctx)); if (b) box.appendChild(b); }
   if (rm.scan && rm.plan) {
     box.appendChild(P(ctx, t("The room by the scan: {a} by {b}. As the plan has it now: {c} by {d}.",
       { a: L(ctx, rm.scan[0]), b: L(ctx, rm.scan[1]), c: L(ctx, rm.plan[0]), d: L(ctx, rm.plan[1]) })));
