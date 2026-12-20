@@ -433,8 +433,6 @@ def test_a_plan_drawn_on_a_walls_layer_keeps_its_rooms():
 
 def test_a_layered_file_too_big_for_a_house_is_refused_before_its_openings_and_a_big_one_reads_quickly():
     import time
-    assert PF.MAX_WALLS == WM.SCAN_MAX_WALLS and PF.TOO_BIG == WM.SCAN_WORDS["too_big"], "one limit, one sentence"
-
     def house(n):
         """n x n rooms of 4 m (mm), the walls in 4 m pieces, a door in each upright piece and a box in each room."""
         ents = []
@@ -457,6 +455,64 @@ def test_a_layered_file_too_big_for_a_house_is_refused_before_its_openings_and_a
     took = time.monotonic() - t
     assert len(p["walls"]) == 2812 and len(p["openings"]) == 1406 and len(p["objects"]) == 1369
     assert took < 2.5, f"{took:.2f} s"
+    # The limit counts walls, not lines: rooms drawn on the walls layer share their edges (27 x 27 rooms of 4 m: 2,916
+    # lines, 1,512 walls), and 100 short lines more still make a house.
+    grid = [_pl("WALLS", [(i * 4000, j * 4000), (i * 4000 + 4000, j * 4000), (i * 4000 + 4000, j * 4000 + 4000), (i * 4000, j * 4000 + 4000)], closed=True)
+            for i in range(27) for j in range(27)]
+    assert len(PF.parse_plan_file(_dxf(grid + [_ln("WALLS", (0, -5000 - k), (100, -5000 - k)) for k in range(100)], units=4))["walls"]) == 1612
+
+
+def test_a_layered_file_with_a_point_at_infinity_or_a_sofa_of_hatching_is_too_big_quickly():
+    # A point at infinity or not a number: the too-big words, not "could not be read" (the grid's cells can't hold it).
+    for v in ("inf", "nan", "-inf"):
+        with pytest.raises(PF.PlanFileError) as e:
+            PF.parse_plan_file(_dxf([_ln("WALLS", (0, 0), (4, 0)), _ln("WALLS", (4, 0), (v, 3)), _pl("DOORS", [(1, 0), (2, 0)])], units=6))
+        assert e.value.code == "too_large" and str(e.value) == PF.TOO_BIG
+    # One far beyond any house (1e22 m) goes on to the scan's own size check, without the grid failing on it.
+    assert len(PF.parse_plan_file(_dxf([_ln("WALLS", (0, 0), (4, 0)), _ln("WALLS", (4, 0), (1e22, 3)), _pl("DOORS", [(1, 0), (2, 0)])], units=6))["walls"]) == 2
+    # A sofa's exploded hatching: thousands of short strokes in 3 x 1 m, none touching the next.
+    import random
+    import time
+    rnd = random.Random(1)
+    walls = [_ln("WALLS", a, b) for a, b in (((0, 0), (10000, 0)), ((10000, 0), (10000, 8000)), ((10000, 8000), (0, 8000)), ((0, 8000), (0, 0)))]
+
+    def sofa(n):
+        out = []
+        for _k in range(n):
+            x, y = round(2000 + rnd.random() * 3000, 1), round(2000 + rnd.random() * 1000, 1)
+            out.append(_ln("FURNITURE", (x, y), (x + 40, y + 40)))
+        return out
+    t = time.monotonic()
+    with pytest.raises(PF.PlanFileError) as e:
+        PF.parse_plan_file(_dxf(walls + sofa(PF.MAX_SYMBOL_LINES + 1), units=4))
+    assert e.value.code == "too_large" and str(e.value) == PF.TOO_BIG and time.monotonic() - t < 3.0
+    t = time.monotonic()
+    p = PF.parse_plan_file(_dxf(walls + sofa(10000), units=4))
+    assert len(p["walls"]) == 4 and p["objects"] and time.monotonic() - t < 3.0, f"{time.monotonic() - t:.2f} s"
+
+
+def test_a_stray_centre_line_leaves_the_walls_to_the_walls_layer():
+    # Review 2026-12-20: a plan drawn on A-WALL with one 0.5 m A-WALL-CNTR line drew that line as its only wall. Centre
+    # lines are the walls only with a quarter or more of the outlines' length (the spare bedroom's: 0.85).
+    outline = [_pl("A-WALL", [(0, 0), (10000, 0), (10000, 8000), (0, 8000)], closed=True),
+               _pl("A-WALL", [(200, 200), (9800, 200), (9800, 7800), (200, 7800)], closed=True),
+               _ln("A-WALL", (5000, 200), (5000, 7800)), _ln("A-WALL", (5150, 200), (5150, 7800))]
+    alone = PF.parse_plan_file(_dxf(outline, units=4))
+    stray = PF.parse_plan_file(_dxf(outline + [_ln("A-WALL-CNTR", (100, 100), (600, 100))], units=4))
+    assert len(alone["walls"]) == 10 and stray["walls"] == alone["walls"] and stray["rooms"] == alone["rooms"]
+    # A fair share of centre lines (a scan's, each wall whole): they are the walls.
+    centre = [_ln("A-WALL-CNTR", a, b) for a, b in (((100, 100), (9900, 100)), ((9900, 100), (9900, 7900)), ((9900, 7900), (100, 7900)), ((100, 7900), (100, 100)))]
+    assert len(PF.parse_plan_file(_dxf(outline + centre, units=4))["walls"]) == 4
+
+
+def test_the_scan_path_refuses_by_the_same_limit(monkeypatch, tmp_path, disk):  # noqa: F811
+    assert WM.SCAN_MAX_WALLS is PF.MAX_WALLS and WM.SCAN_WORDS["too_big"] is PF.TOO_BIG, "one limit, one sentence, shared"
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    ms.maps_dir = tmp_path
+    n = len(ms.list_maps())
+    over = [_ln("WALLS", (k * 10, 0), (k * 10 + 5, 1000)) for k in range(PF.MAX_WALLS + 1)]
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_dxf(over, units=4)), name="")
+    assert out == {"ok": False, "code": "too_large", "message": PF.TOO_BIG} and len(ms.list_maps()) == n
 
 
 # ── Floorplanner ─────────────────────────────────────────────────────────────────────────────────────────────────

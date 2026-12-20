@@ -32,6 +32,7 @@ import base64
 import math
 import time as _time
 from .map_image_view import signed_image_urls
+from .plan_file_import import MAX_WALLS, TOO_BIG
 from .presence_rules import is_outdoor_floor
 from .quiet_errors import note as _quiet_error
 
@@ -977,12 +978,12 @@ SCAN_WORDS: dict[str, str] = {
     "too_large": "This file is too large to be a room scan (2.8 MB at most).",
     "outdoor": "A room scan is of a floor of the house, not the outdoors.",
     "empty": "No walls were found in this scan, so there is nothing to draw.",
-    "too_big": "This scan is larger than a floor of a house (200 m at most, 3,000 walls), so it wasn't drawn.",
+    "too_big": TOO_BIG,              # plan_file_import's own, said where a layered DXF is refused before it is drawn
     "width": "Type the drawing's width as a length, for example 12.5 m.",
 }
 # A plan's name when none is given, by the kind of file it was drawn from (plan_file_import's "file").
 SCAN_NAMES: dict[str, str] = {"easy_floorplan": "Easy Floorplan plan", "dxf": "DXF plan", "floorplanner": "Floorplanner plan"}
-SCAN_MAX_M, SCAN_MAX_WALLS, SCAN_MAX_OBJECTS = 200.0, 3000, 2000
+SCAN_MAX_M, SCAN_MAX_WALLS, SCAN_MAX_OBJECTS = 200.0, MAX_WALLS, 2000
 SCAN_CORNER_M = 0.35          # a room outline's corner this near a wall end is that wall end
 
 
