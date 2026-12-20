@@ -234,7 +234,15 @@ for (const [name, o] of [["a non-administrator", { admin: false }], ["Sample", {
   check("Size note: Measure opens the plan in Edit", h2.state.mapsTab === "edit" && h2.state.activeMapId === "b", [h2.state.mapsTab, h2.state.activeMapId]);
   const h3 = house({ maps: [A, B, { ...S1, floor_id: "upper" }], tfs: { ...both, s1: TFS.s1 } });
   root = await render(h3);
-  check("Size note: with a scan of its floor in, it offers to check the plan against it", !!q(q(root, '[data-scanfix="size-note"]'), '[data-scanfix="note-check"]'));
+  check("Size note: with a scan of its floor in but no room traced to match it to, it still offers to scan",
+    !!q(q(root, '[data-scanfix="size-note"]'), '[data-scanfix="note-scan"]') && !q(root, '[data-scanfix="note-check"]'));
+  const h4 = house({ maps: [A, { ...B, room_bounds: { Den: { type: "poly", points: KITCHEN } } }, { ...S1, floor_id: "upper" }], tfs: { ...both, s1: TFS.s1 } });
+  root = await render(h4);
+  q(q(root, '[data-scanfix="size-note"]'), '[data-scanfix="note-check"]').click();
+  await settle();
+  root = await render(h4);
+  check("Size note: with a room traced and a scan in, it checks the plan against it, the card under that plan",
+    !!q(rowOf(root, "Upper"), '[data-scanfix="card"]') && sent(h4, "padspan_ha/scan_correct_preview").length === 1);
 }
 check("Words: each direction, both ways and within 1 %", SC.offWords("across", 0.8797) === "Across: the plan is 14% too big." && SC.offWords("down", 1.25) === "Down: the plan is 20% too small."
   && SC.offWords("both", 0.996) === "Both ways: the plan is right, within 1%.", [SC.offWords("across", 0.8797), SC.offWords("down", 1.25), SC.offWords("both", 0.996)]);

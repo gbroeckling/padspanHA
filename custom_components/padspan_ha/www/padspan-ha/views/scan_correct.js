@@ -29,6 +29,8 @@ const st = (ctx) => ctx.state._scanCorrect || (ctx.state._scanCorrect = { open: 
 const allowed = (ctx) => ctx.state.dataMode === "live" && !ctx.state.kioskMode && !(ctx.hass && ctx.hass.user && ctx.hass.user.is_admin === false);
 const L = (ctx, m) => PM.lengthText(m, PM.feetOn(ctx));
 const isScan = (m) => !!(m && m.kind === "scan" && m.scan && Array.isArray(m.scan.rooms) && m.scan.rooms.length);
+/** A room is traced on this plan: what a scan is matched to. */
+const traced = (m) => Object.values((m && m.room_bounds) || {}).some(b => b && (b.type || "poly") === "poly" && Array.isArray(b.points) && b.points.length >= 3);
 /** The room scans on a floor, the newest first. */
 export const scansOn = (maps, floorId) => (maps || []).filter(m => isScan(m) && String(m.floor_id || "main") === String(floorId || "main"))
   .sort((a, b) => String(b.created || "").localeCompare(String(a.created || "")));
@@ -66,7 +68,7 @@ export function sizeNote(ctx, map, maps, onMeasure, onScan) {
   if (!allowed(ctx)) return null;
   const w = sizeLooksWrong(map, maps, (ctx.state.model && ctx.state.model.map_transforms) || {});
   if (!w) return null;
-  const { el } = ctx.helpers, pct = Math.round(w.off * 100), scan = scansOn(maps, map.floor_id)[0];
+  const { el } = ctx.helpers, pct = Math.round(w.off * 100), scan = traced(map) ? scansOn(maps, map.floor_id)[0] : null;
   const said = w.why === "same"
     ? t("This plan's size looks wrong: it is exactly the size of {other}, a plan of another floor, though its picture is another shape.", { other: w.other })
     : w.across ? t("This plan's size looks wrong: a metre takes {pct}% more of its picture across than down.", { pct })
@@ -288,8 +290,7 @@ function card(ctx, scan, maps) {
  *  it. null where nothing is offered. */
 export function line(ctx, map, maps) {
   if (!allowed(ctx) || !map) return null;
-  const traced = Object.values(map.room_bounds || {}).some(b => b && (b.type || "poly") === "poly" && Array.isArray(b.points) && b.points.length >= 3);
-  const scan = isScan(map) ? map : SKIP.has(map.kind) || !traced ? null : scansOn(maps, map.floor_id)[0];
+  const scan = isScan(map) ? map : SKIP.has(map.kind) || !traced(map) ? null : scansOn(maps, map.floor_id)[0];
   if (!scan) return null;
   const { el } = ctx.helpers, s = st(ctx), here = s.open === scan.id && s.row === map.id;
   const wrap = el("div", { "data-scanfix": "line", style: "margin-top:4px" });
