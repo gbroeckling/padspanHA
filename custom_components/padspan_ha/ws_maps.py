@@ -29,6 +29,7 @@ from .const import (
     DATA_TRACEBACK,
 )
 import base64
+import functools
 import math
 import time as _time
 from .map_image_view import signed_image_urls
@@ -1136,7 +1137,11 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
                                                            "reference_measurements": [ref], "floor_id": floor_id})
     # Autoplace (roomplan_import.autoplace): on a floor that already has rooms, the scan is put where its outline
     # fits them, by the Align editor's own writer. Only the new plan is placed; nothing that exists is moved. Where it
-    # fits nowhere, or as well in two places, it stays where every new plan starts and the answer says so.
+    # fits nowhere, or as well in two places, it stays where every new plan starts and the answer says so. With a room
+    # picked (`pick`), it goes into that room alone, whatever the sizes (roomplan_import._place_picked).
+    # The answer's `placed` (read by the scan's correction, feat/lidar-correct): fit; room, the room_geometry_m key it
+    # was placed in, picked or found, None when not placed; picked, True when that room is the person's pick; with a
+    # pick, fit_score and size_ratio_x / size_ratio_y (the room's drawn size over the scan's, along the room's edges).
     placed: dict | None = None
     try:
         mdl = hass.data.get(DOMAIN, {}).get(DATA_MODEL)
@@ -1147,15 +1152,16 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
             h3 = getattr(hass.data.get(DOMAIN, {}).get(DATA_HOUSE3D), "data", None) or {}
             doors = [[o["a_m"], o["b_m"]] for o in (h3.get("openings") or {}).values()
                      if isinstance(o, dict) and str(o.get("floor_id") or DEFAULT_FLOOR_ID) == floor_id and o.get("a_m") and o.get("b_m")]
-            fit = await hass.async_add_executor_job(RP.autoplace, frame, house, doors or None)
-            placed = {"fit": False}
+            fit = await hass.async_add_executor_job(functools.partial(RP.autoplace, frame, house, doors or None, room=pick))
+            placed = {"fit": False, "room": None, "picked": False}
             if fit:
                 res = await mdl.async_reanchor_map(info["id"], info, hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION),
                                                    origin_x_m=fit["origin_x_m"], origin_y_m=fit["origin_y_m"], rotation_rad=fit["rotation_rad"])
                 if res.get("ok"):
                     if res.get("map_items_rederived"):
                         await ms.store.async_save(ms.data)
-                    placed = {"fit": True, **{k: fit[k] for k in ("room", "score", "fits_both_ways", "size_scan_m") if k in fit},
+                    placed = {"fit": True, "room": fit.get("room"), "picked": bool(fit.get("picked")),
+                              **{k: fit[k] for k in ("score", "fits_both_ways", "size_scan_m", "fit_score", "size_ratio_x", "size_ratio_y") if k in fit},
                               **({"size_room_m": fit["size_room_m"]} if fit.get("size_room_m") else {})}
     except Exception:  # noqa: BLE001 — the plan is saved either way: it is only not placed
         _quiet_error("ws_maps:scan_create_model")

@@ -686,6 +686,32 @@ def test_which_room_is_this_is_a_room_drawn_on_the_floor_kept_on_the_record(monk
     assert ms.get_map(out["map"]["id"])["scan"]["room_pick"] == "Spare room", "kept on the map's record"
 
 
+def test_a_scan_dxf_goes_into_the_room_picked_even_drawn_too_big_with_the_size_gap_said(monkeypatch, tmp_path, disk):  # noqa: F811
+    """A scan of a spare bedroom (_scan_dxf's, OpenPlan3D's DXF) onto a SpareBedroom drawn about 14 % and 33 % too big,
+    beside an Office of exactly the scan's shape: picked, it goes into SpareBedroom, centred, the ratios said."""
+    from custom_components.padspan_ha import roomplan_import as RP
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    ms.maps_dir = tmp_path
+    shape = [[0.0, 0.0], [4.0, 0.0], [4.01, -3.0], [1.5, -3.0], [1.5, -3.5], [0.0, -3.5]]        # its walls' outline
+    cx, cy = RP._centroid(shape)
+    big = [[20 + (x - cx) * 1.14, 10 + (y - cy) * 1.33] for x, y in shape]
+    rooms = {"SpareBedroom": {"floor_id": "main", "points_m": big},
+             "Office": {"floor_id": "main", "points_m": [[x + 40, y + 10] for x, y in shape]}}
+    monkeypatch.setattr(mdl, "room_geometry_m", lambda: rooms)
+    left = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_dxf(_scan_dxf())), name="")
+    assert left["placed"]["room"] == "Office" and left["placed"]["picked"] is False, "left to PadSpan: the room of its size"
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_dxf(_scan_dxf())), name="", room="SpareBedroom")
+    p = out["placed"]
+    assert p["fit"] is True and p["room"] == "SpareBedroom" and p["picked"] is True and out["map"]["scan"]["room_pick"] == "SpareBedroom", p
+    assert p["size_ratio_x"] == pytest.approx(1.14, abs=0.02) and p["size_ratio_y"] == pytest.approx(1.33, abs=0.02) and 0 < p["fit_score"] < 1, p
+    t = mdl.map_transform(out["map"]["id"])
+    c, s = math.cos(t["rotation_rad"]), math.sin(t["rotation_rad"])
+    frame = RP.plan_frame(PF.parse_plan_file(_dxf(_scan_dxf())))
+    pts = [[q[0] * frame["across_m"], q[1] * frame["down_m"]] for q in out["map"]["scan"]["rooms"][0]["points"]]
+    land = [[t["origin_x_m"] + x * c - y * s, t["origin_y_m"] + x * s + y * c] for x, y in pts]
+    assert math.dist(RP._centroid(land), RP._centroid(big)) < 0.1, "centred on the room"
+
+
 # ── The panel: the way to a plan, its words and its counters ────────────────────────────────────────────────────────
 
 def test_the_panel_offers_the_file_way_and_says_each_kind_left_out():

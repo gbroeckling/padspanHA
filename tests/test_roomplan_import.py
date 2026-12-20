@@ -703,3 +703,78 @@ def test_a_plan_is_fitted_to_another_floor_only_where_it_is_no_guess():
     assert RP.fit_to_floor({"X": above["X"]}, below) is None, "one room is a guess"
     assert RP.fit_to_floor(above, {"A": below["A"], "B": below["B"]}) is None, "the other floor needs three rooms"
     assert RP.fit_to_floor(above, {k: [[p[0] / 3, p[1] / 3] for p in v] for k, v in below.items()}) is None, "a floor smaller than the plan"
+
+
+# ── The room picked at upload (2026-12-20): there alone, whatever the sizes, turned by its walls ──────────────────────
+def _drawn(poly, sx=1.0, sy=1.0, turn_deg=0.0, at=(0.0, 0.0)):
+    """`poly` drawn sx and sy times its size along its own axes, turned and moved: a room drawn on a plan whose scale
+    is off."""
+    cx, cy = sum(p[0] for p in poly) / len(poly), sum(p[1] for p in poly) / len(poly)
+    c, s = math.cos(math.radians(turn_deg)), math.sin(math.radians(turn_deg))
+    out = []
+    for x, y in poly:
+        u, v = (x - cx) * sx, (y - cy) * sy
+        out.append([at[0] + u * c - v * s, at[1] + u * s + v * c])
+    return out
+
+
+def _axes_off(fit, frame, room_turn_deg):
+    """How far (degrees) the landed scan's walls are from the room's edges, modulo a quarter turn."""
+    d = (math.degrees(fit["rotation_rad"]) - room_turn_deg) % 90.0
+    return min(d, 90.0 - d)
+
+
+@pytest.mark.parametrize("turn", [63, 153, 251])
+def test_a_picked_room_takes_the_scan_long_side_along_its_long_side_whatever_the_sizes(turn):
+    from custom_components.padspan_ha.roomplan_import import _centroid, autoplace
+    bed = [[0, 0], [4.04, 0], [4.04, 6.13], [0, 6.13]]          # as the phone measured it
+    house = {"Upper bedroom": _drawn(bed, 1.12, 1.34, 7, (30, 30)),     # drawn 4.52 x 8.21 m on a plan 12 % / 34 % off
+             "Study": _drawn(bed, 1.0, 1.0, 0, (50, 30))}                # one of exactly the scan's size, elsewhere
+    f = _scan_of(bed, turn, (-20, 4))
+    fit = autoplace(f, house, room="Upper bedroom")
+    assert fit["room"] == "Upper bedroom" and fit["picked"] is True, fit
+    land = _landed(f, fit)
+    assert math.dist(_centroid(land), _centroid(house["Upper bedroom"])) < 0.05, "its centre on the room's"
+    assert _axes_off(fit, f, 7) < 0.5, fit
+    # Its long side along the room's: the landed outline measured along the room's own axes.
+    t = math.radians(-7)
+    along = [(p[0] * math.cos(t) - p[1] * math.sin(t), p[0] * math.sin(t) + p[1] * math.cos(t)) for p in land]
+    w, d = max(p[0] for p in along) - min(p[0] for p in along), max(p[1] for p in along) - min(p[1] for p in along)
+    assert d > w, (w, d)
+    assert fit["size_ratio_x"] == pytest.approx(1.12, abs=0.02) and fit["size_ratio_y"] == pytest.approx(1.34, abs=0.02), fit
+    assert 0.5 < fit["fit_score"] < 0.8 and fit["fits_both_ways"] is True
+    # Unpicked, the room of its own size elsewhere takes it, as autoplace always has.
+    assert autoplace(f, house)["room"] == "Study"
+    assert autoplace(f, house, room="Nowhere") is None
+
+
+def test_a_picked_near_square_room_is_turned_by_its_walls_not_by_how_much_it_covers():
+    from custom_components.padspan_ha.roomplan_import import _centroid, autoplace
+    scan = [[0, 0], [4.0, 0], [4.0, 4.3], [0, 4.3]]
+    room = _drawn([[0, 0], [4.6, 0], [4.6, 5.2], [0, 5.2]], 1.0, 1.0, -4, (12, 9))
+    for turn in (0, 33, 90, 200):
+        f = _scan_of(scan, turn, (5, 5))
+        fit = autoplace(f, {"Den": room}, room="Den")
+        assert fit["room"] == "Den" and _axes_off(fit, f, -4) < 0.5, (turn, fit)
+        assert math.dist(_centroid(_landed(f, fit)), _centroid(room)) < 0.05
+        assert sorted([fit["size_ratio_x"], fit["size_ratio_y"]]) == pytest.approx(sorted([4.6 / 4.0, 5.2 / 4.3]), abs=0.02) or \
+            sorted([fit["size_ratio_x"], fit["size_ratio_y"]]) == pytest.approx(sorted([4.6 / 4.3, 5.2 / 4.0]), abs=0.02)
+
+
+def test_a_picked_l_shaped_room_is_turned_round_the_way_it_covers_and_the_doors_settle_a_rectangle():
+    from custom_components.padspan_ha.roomplan_import import autoplace
+    ell = [[0, 0], [5, 0], [5, 2], [3, 2], [3, 4], [0, 4]]
+    room = _drawn(ell, 1.1, 1.2, 0, (20, 20))
+    f = _scan_of(ell, 180, (0, 0))
+    fit = autoplace(f, {"Suite": room}, room="Suite")
+    land = _landed(f, fit)
+    assert fit["fits_both_ways"] is False and max(min(math.dist(l, p) for p in room) for l in land) < 0.7, fit
+    # A plain rectangle: both ways round, until the house's drawn door says which.
+    door = ([10.5, 5], [11.4, 5])
+    f2 = _scan_of(_HOUSE["Kitchen"], 25, (-30, 12), doors=[door])
+    fit2 = autoplace(f2, {"Kitchen": _HOUSE["Kitchen"]}, [list(door)], room="Kitchen")
+    o = f2["openings"][0]
+    mid = [(o["a_m"][0] + o["b_m"][0]) / 2, (o["a_m"][1] + o["b_m"][1]) / 2]
+    c, s = math.cos(fit2["rotation_rad"]), math.sin(fit2["rotation_rad"])
+    at = [fit2["origin_x_m"] + mid[0] * c - mid[1] * s, fit2["origin_y_m"] + mid[0] * s + mid[1] * c]
+    assert fit2["fits_both_ways"] is False and math.dist(at, [10.95, 5]) < 0.3, (fit2, at)
