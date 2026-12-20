@@ -297,6 +297,25 @@ def test_a_second_apply_changes_nothing_and_the_first_undo_still_holds(monkeypat
     assert json.loads(_everything(h, mdl, ms, cal)) == before, "the Undo is still the first correction's"
 
 
+def test_a_receiver_in_a_room_only_the_floors_other_plan_traces_stays(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Review 2026-12-20: a plan's pins are every receiver of its floor that lands on its picture. With a second plan of
+    the same floor tracing the hall, the hall's receiver is pinned on n1 too, and was moved with it. It goes only as a
+    light does: standing in a room traced on this plan, or in no room where no other plan reaches."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    g1 = ms.get_map("g1")
+    g1["floor_id"] = "main"
+    g1["room_bounds"] = {"Hall": {"type": "poly", "points": [[0.6, 0.125], [0.9, 0.125], [0.9, 0.875], [0.6, 0.875]]}}
+    _run(mdl.async_rederive_map_fracs("n1", ms.get_map("n1")))
+    assert [r["source"] for r in ms.get_map("n1")["receivers"]] == ["AA:BB", "CC:DD"], "as the house has it: both pinned on n1"
+    p = _preview(h, conn)
+    assert p["changes"]["receivers"] == 1 and p["changes"]["devices"] == 1, p["changes"]
+    out = _apply(h, conn, outline="rectangle")
+    assert out["ok"] is True and out["moved"]["receivers"] == 1
+    pos = mdl.scanner_positions_m()
+    assert _xy(pos["AA:BB"]) == pytest.approx(_to(2.0, 2.0), abs=0.002) and _xy(pos["CC:DD"]) == [8.0, 6.0], "the hall's receiver stays in the hall"
+    assert _xy(mdl.light_positions_m()["light.hall"]) == [8.0, 2.0]
+
+
 def test_a_backup_that_fails_changes_nothing(monkeypatch, tmp_path, disk):  # noqa: F811
     from custom_components.padspan_ha import ws_backup
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)

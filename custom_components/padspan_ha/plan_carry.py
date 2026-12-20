@@ -205,23 +205,6 @@ def moves_between(hass: HomeAssistant, map_id: str, was: dict, now: dict, *, not
         if d >= min_shift_m:
             out["rooms"][name] = new
             shift = max(shift, d)
-    pos = mdl.scanner_positions_m() or {}
-    # The receivers pinned on it when it was moved (the note's own list, where the move kept one); else those on it now.
-    pinned = note["receivers"] if isinstance((note or {}).get("receivers"), list) else [r.get("source") for r in m.get("receivers") or [] if isinstance(r, dict)]
-    for src in pinned:
-        v = pos.get(src) if src else None
-        if on_floor(v) and v.get("x_m") is not None and v.get("y_m") is not None and still("receivers", src, [v["x_m"], v["y_m"]]):
-            n = to(v["x_m"], v["y_m"])
-            if far((v["x_m"], v["y_m"]), n):
-                out["receivers"][src] = n
-                shift = max(shift, math.dist((float(v["x_m"]), float(v["y_m"])), n))
-    for p in ((getattr(cal, "data", None) or {}).get("points") or []) if cal is not None else []:
-        if isinstance(p, dict) and p.get("map_id") == map_id and p.get("x_m") is not None and p.get("y_m") is not None and p.get("id") and before(p):
-            n = to(p["x_m"], p["y_m"])
-            if far((p["x_m"], p["y_m"]), n):
-                out["points"][str(p["id"])] = n
-                out["points_hand"] += 1 if is_owner_point(p.get("label")) else 0
-                shift = max(shift, math.dist((float(p["x_m"]), float(p["y_m"])), n))
     # What sits in and around those rooms: a device or a fixed beacon standing in one, a signal wall every point of which
     # is in one of them or on its edge, a sub-zone whose middle is in one. Each only as the note saw it. With `loose`, also
     # what stands on the picture in no room of the floor, where no other plan of the floor reaches: nothing else claims it.
@@ -249,6 +232,28 @@ def moves_between(hass: HomeAssistant, map_id: str, was: dict, now: dict, *, not
             out[kind][key] = new
             shift = max(shift, d)
 
+    pos = mdl.scanner_positions_m() or {}
+    # The receivers pinned on it when it was moved (the note's own list, where the move kept one); else those on it now.
+    # A plan's pins are every receiver of its floor that lands on its picture (ModelStore.async_rederive_map_fracs), so
+    # with `loose` (a room scan's correction) a receiver goes only as a device does: standing in a room traced on this
+    # plan, or in no room where no other plan reaches (review 2026-12-20: one in a room only the floor's other plan
+    # traces was moved with this one).
+    pinned = note["receivers"] if isinstance((note or {}).get("receivers"), list) else [r.get("source") for r in m.get("receivers") or [] if isinstance(r, dict)]
+    for src in pinned:
+        v = pos.get(src) if src else None
+        if on_floor(v) and v.get("x_m") is not None and v.get("y_m") is not None and still("receivers", src, [v["x_m"], v["y_m"]]) \
+                and (not loose or in_room(v["x_m"], v["y_m"])):
+            n = to(v["x_m"], v["y_m"])
+            if far((v["x_m"], v["y_m"]), n):
+                out["receivers"][src] = n
+                shift = max(shift, math.dist((float(v["x_m"]), float(v["y_m"])), n))
+    for p in ((getattr(cal, "data", None) or {}).get("points") or []) if cal is not None else []:
+        if isinstance(p, dict) and p.get("map_id") == map_id and p.get("x_m") is not None and p.get("y_m") is not None and p.get("id") and before(p):
+            n = to(p["x_m"], p["y_m"])
+            if far((p["x_m"], p["y_m"]), n):
+                out["points"][str(p["id"])] = n
+                out["points_hand"] += 1 if is_owner_point(p.get("label")) else 0
+                shift = max(shift, math.dist((float(p["x_m"]), float(p["y_m"])), n))
     some = bool(old_rooms) or loose
     for eid, v in (mdl.light_positions_m() or {}).items() if some else []:
         if on_floor(v) and v.get("x_m") is not None and v.get("y_m") is not None \
