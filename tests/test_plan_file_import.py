@@ -665,6 +665,25 @@ def test_a_scan_dxf_is_placed_in_the_drawn_room_its_walls_run_round(monkeypatch,
     assert out["ok"] is True and out["file"] == "dxf" and out["walls"] == 6 and out["rooms"] == 1
     assert out["skipped"] == [{"what": "annotations", "n": 2}] and out["map"]["scan"]["furniture"] == [], "no height: not for the 3D view"
     assert out["placed"]["fit"] is True and out["placed"]["room"] == "Spare room", out["placed"]
+    assert out["map"]["scan"]["room_pick"] is None, "nothing picked: said so on the record"
+
+
+def test_which_room_is_this_is_a_room_drawn_on_the_floor_kept_on_the_record(monkeypatch, tmp_path, disk):  # noqa: F811
+    """"Which room is this?" (2026-12-20): the request's `room` is a key of the model's room_geometry_m drawn on the
+    scan's floor, kept as scan.room_pick; any other is refused plainly with nothing written."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    ms.maps_dir = tmp_path
+    rooms = {"Spare room": {"floor_id": "main", "points_m": [[20, 13.5], [24, 13.5], [24, 10], [20, 10]]},
+             "Loft": {"floor_id": "upstairs", "points_m": [[0, 0], [4, 0], [4, 4], [0, 4]]},
+             "Hall": {"floor_id": "main", "points_m": []}}
+    monkeypatch.setattr(mdl, "room_geometry_m", lambda: rooms)
+    n = len(ms.list_maps())
+    for room in ("Nowhere", "Loft", "Hall"):                   # no such room; on another floor; not drawn
+        out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_dxf(_scan_dxf())), name="", room=room)
+        assert out == {"ok": False, "code": "unknown_room", "message": WM.SCAN_WORDS["room"]} and len(ms.list_maps()) == n, room
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_dxf(_scan_dxf())), name="", room="Spare room")
+    assert out["ok"] is True and out["map"]["scan"]["room_pick"] == "Spare room"
+    assert ms.get_map(out["map"]["id"])["scan"]["room_pick"] == "Spare room", "kept on the map's record"
 
 
 # ── The panel: the way to a plan, its words and its counters ────────────────────────────────────────────────────────

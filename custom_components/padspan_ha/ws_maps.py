@@ -980,6 +980,7 @@ SCAN_WORDS: dict[str, str] = {
     "empty": "No walls were found in this scan, so there is nothing to draw.",
     "too_big": TOO_BIG,              # plan_file_import's own, said where a layered DXF is refused before it is drawn
     "width": "Type the drawing's width as a length, for example 12.5 m.",
+    "room": "That room isn't drawn on this floor. Pick another, or let PadSpan work it out.",
 }
 # A plan's name when none is given, by the kind of file it was drawn from (plan_file_import's "file").
 SCAN_NAMES: dict[str, str] = {"easy_floorplan": "Easy Floorplan plan", "dxf": "DXF plan", "floorplanner": "Floorplanner plan"}
@@ -1027,6 +1028,9 @@ async def ws_maps_fit_suggest(hass: HomeAssistant, connection, msg) -> None:
         # which of the file's floors to draw (an id from the `levels` a "pick_level" answer gave).
         vol.Optional("across", default=""): vol.All(str, vol.Length(max=40)),
         vol.Optional("level"): vol.All(str, vol.Length(max=120)),
+        # "Which room is this?" (2026-12-20): the room the person says the scan is of, by its key in the model's
+        # room_geometry_m, drawn on this floor; empty or left out: PadSpan works it out.
+        vol.Optional("room", default=""): vol.All(str, vol.Length(max=120)),
     }
 )
 @websocket_api.require_admin
@@ -1060,6 +1064,12 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
         across = G.parse_length(msg["across"], feet=C.feet_on(hass))
         if across is None or not 0 < across <= SCAN_MAX_M:
             return no("need_size", SCAN_WORDS["width"])
+    pick = str(msg.get("room") or "").strip() or None
+    if pick is not None:
+        mdl_ = hass.data.get(DOMAIN, {}).get(DATA_MODEL)
+        drawn = RP.floor_rooms_m(mdl_.room_geometry_m() if mdl_ is not None else {}, floor_id)
+        if len(drawn.get(pick) or []) < 3:
+            return no("unknown_room", SCAN_WORDS["room"])
     names: dict[str, str] = {}
     try:  # an Easy Floorplan room linked to a Home Assistant area is named as that area
         from homeassistant.helpers import area_registry as ar  # noqa: PLC0415
@@ -1114,7 +1124,11 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
                     "heights_m": (parsed.get("heights_m") or [])[:40],
                     "furniture": scan_furniture(frame),
                     # Which kind of file it came from, and what of it was left out (said on the plan, rough_plan.js).
-                    "source": parsed["file"], "skipped": (parsed.get("skipped") or [])[:20]}
+                    "source": parsed["file"], "skipped": (parsed.get("skipped") or [])[:20],
+                    # The room the person picked for it (the request's `room`): its key in the model's room_geometry_m
+                    # ("SpareBedroom", "The office"), drawn on this plan's floor; None when they left "Let PadSpan work it
+                    # out". On every new scan map, None included: a scan's correction reads it (feat/lidar-correct).
+                    "room_pick": pick}
     await ms.store.async_save(ms.data)
     ref = {"p1": [0.0, 0.5], "p2": [1.0, 0.5], "distance_m": round(across, 4), "px_per_meter": round(w / across * 100) / 100,
            "angle_deg": 0, "date": _time.strftime("%Y-%m-%d", _time.gmtime()), "source": "scan"}

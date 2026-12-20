@@ -91,7 +91,7 @@ const redraw = (ctx) => ctx.actions.renderRooms();
 const _once = new Set();
 const once = (ctx, w) => { if (!_once.has(w)) { _once.add(w); tel(ctx, w); } };
 export function _resetCounts() { _once.clear(); }      // a test's new page
-const REFUSED = { too_large: "size", unreadable: "unreadable", not_scan: "not_scan", empty: "empty", need_size: "no_unit" };
+const REFUSED = { too_large: "size", unreadable: "unreadable", not_scan: "not_scan", empty: "empty", need_size: "no_unit", unknown_room: "room" };
 const wallsBand = (n) => (n <= 4 ? "1_4" : n <= 12 ? "5_12" : n <= 30 ? "13_30" : "gt30");
 const onPhone = () => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 // Rooms on a scanned plan (owner, 2026-11-16: a drawn room is the person's decision and comes first; the scan's own
@@ -204,8 +204,10 @@ async function readScan(ctx, opts, file) {
   if (file.size > SCAN_MAX_BYTES) { tel(ctx, "scan_refused"); tel(ctx, "scan_refused_size"); s.msg = t("This file is too large to be a room scan (2.8 MB at most). A scan of a whole floor is usually under 2 MB: in the scanning app, export the room scan itself (DXF or USDZ), not a 3D photo model of it."); redraw(ctx); return; }
   s.busy = true; s.msg = ""; redraw(ctx);
   let r;
+  const room = s.room && floorRoomKeys(opts, s.floor).includes(s.room) ? s.room : "";
+  if (room) tel(ctx, "scan_room_picked");
   try { r = await ctx.actions.callWS({ type: "padspan_ha/maps_scan_create", floor_id: s.floor, file_base64: await opts.toBase64(file),
-    name: String(file.name || "").replace(/\.[^.]+$/, "").slice(0, 120) }); }
+    name: String(file.name || "").replace(/\.[^.]+$/, "").slice(0, 120), ...(room ? { room } : {}) }); }
   catch (e) { r = { ok: false, message: (e && e.message) || t("That didn't work. Try again in a moment.") }; }
   s.busy = false;
   if (!r || r.ok === false) {
@@ -214,7 +216,8 @@ async function readScan(ctx, opts, file) {
     // A plan file with no unit: the scan's step has no width to type, so it says what to do instead (plan_file_import
     // need_size; a DXF's, `why` dxf_no_unit, can also be exported again with one: an Easy Floorplan card can't).
     s.refused = (r && r.code) || "";
-    s.msg = s.refused === "need_size" ? (r.why === "dxf_no_unit" ? t("This drawing has no unit, so its size can't be known. Export it again with a unit (metres or millimetres), or give it in Mapping → Upload under \"Import a plan from another app\", where you can type its width.") : t("This plan file has no unit, so its size can't be known here. Give it in Mapping → Upload under \"Import a plan from another app\", where you can type its width."))
+    s.msg = s.refused === "unknown_room" ? t("That room isn't drawn on this floor. Pick another, or let PadSpan work it out.")
+      : s.refused === "need_size" ? (r.why === "dxf_no_unit" ? t("This drawing has no unit, so its size can't be known. Export it again with a unit (metres or millimetres), or give it in Mapping → Upload under \"Import a plan from another app\", where you can type its width.") : t("This plan file has no unit, so its size can't be known here. Give it in Mapping → Upload under \"Import a plan from another app\", where you can type its width."))
       : (r && r.message) || t("The scan couldn't be read."); redraw(ctx); return;
   }
   tel(ctx, "scan_made");
@@ -314,7 +317,7 @@ function planFile(ctx, opts) {
 
 /** "Which floor is it?": the floors of the house, starting on the one the upload form has chosen. A room scan's
  *  (`scan`) starts on an indoor floor (2026-12-18): an outdoor one only when the person picks it. */
-function floorPick(ctx, opts, big = false, scan = false) {
+function floorPick(ctx, opts, big = false, scan = false, onFloor = null) {
   const { el } = ctx.helpers, s = st(ctx), floors = opts.floors || [];
   if (scan && !s.floorPicked && isOutdoorFloorId(s.floor)) s.floor = "";
   const usable = (id) => floors.some(([f]) => f === id) && !(scan && isOutdoorFloorId(id));
@@ -322,8 +325,30 @@ function floorPick(ctx, opts, big = false, scan = false) {
   if (!floors.some(([id]) => id === s.floor)) s.floor = usable(opts.floorId && opts.floorId()) ? opts.floorId() : (indoor[0] || "");
   const sel = el("select", { class: "select", "data-rough": "floor", style: big ? "font-size:16px;min-height:44px;max-width:100%" : "max-width:100%" });
   for (const [id, name] of floors) { const o = el("option", { value: id }, name); if (id === s.floor) o.selected = true; sel.appendChild(o); }
-  sel.addEventListener("change", () => { s.floor = sel.value; s.floorPicked = true; if (walking(ctx)) _noteFloor(s.floor); });
+  sel.addEventListener("change", () => { s.floor = sel.value; s.floorPicked = true; if (onFloor) onFloor(); if (walking(ctx)) _notePicks(s); });
   return sel;
+}
+
+/** "Which room is it?" (2026-12-20, the owner's pick: optional): the rooms drawn on the scan's floor (`opts.rooms(floor)`:
+ *  their keys in the model's room_geometry_m, which the server places it by), first "Let PadSpan work it out" (s.room
+ *  ""). Follows the floor picker: `refill()` after a floor change, the pick kept only if that floor has it too. */
+const floorRoomKeys = (opts, floor) => (opts.rooms ? opts.rooms(floor) : []);
+function roomPick(ctx, opts, big = false) {
+  const { el } = ctx.helpers, s = st(ctx);
+  const sel = el("select", { class: "select", "data-rough": "room", style: big ? "font-size:16px;min-height:44px;max-width:100%" : "max-width:100%" });
+  const refill = () => {
+    const names = floorRoomKeys(opts, s.floor);
+    if (!names.includes(s.room)) s.room = "";
+    sel.replaceChildren(...[["", t("Let PadSpan work it out")], ...names.map(n => [n, n])].map(([v, label]) => {
+      const o = el("option", { value: v }, label);
+      if (v === (s.room || "")) o.selected = true;
+      return o;
+    }));
+    sel.value = s.room || "";
+  };
+  refill();
+  sel.addEventListener("change", () => { s.room = sel.value; if (walking(ctx)) _notePicks(s); });
+  return { sel, refill };
 }
 
 /** The scan's file picker. No `accept`: an iPhone greys out a .usdz in Files when the list names extensions only. A .dxf
@@ -453,12 +478,13 @@ export const RESUME_MS = 2 * 3600 * 1000;
 const RESUME_APP = 1, RESUME_FROM = 3;                   // the walk-through's "Get the scanning app" and "Scan the floor"
 function _remember(s) {
   if (!appleHandheld()) return;
-  try { localStorage.setItem(RESUME_KEY, JSON.stringify({ step: s.walk, floor: s.floor || "", until: Date.now() + RESUME_MS })); } catch (_e) { /* this page only */ }
+  try { localStorage.setItem(RESUME_KEY, JSON.stringify({ step: s.walk, floor: s.floor || "", room: s.room || "", until: Date.now() + RESUME_MS })); } catch (_e) { /* this page only */ }
 }
-/** The floor picked in the walk-through, into the note if there is one: its time as it was (a press, but no step). */
-function _noteFloor(floor) {
+/** The floor and room picked in the walk-through, into the note if there is one: its time as it was (a press, but no
+ *  step). */
+function _notePicks(s) {
   const n = resumeNote();
-  if (n) try { localStorage.setItem(RESUME_KEY, JSON.stringify({ ...n, floor })); } catch (_e) { /* this page only */ }
+  if (n) try { localStorage.setItem(RESUME_KEY, JSON.stringify({ ...n, floor: s.floor || "", room: s.room || "" })); } catch (_e) { /* this page only */ }
 }
 function _forget() { try { localStorage.removeItem(RESUME_KEY); } catch (_e) { /* nothing kept */ } }
 export const forgetNote = _forget;
@@ -484,6 +510,7 @@ export function walk(ctx, opts) {
     if (note && s.walk < n) {
       s.walk = Number(note.step) === RESUME_APP ? RESUME_APP + 1 : n - 1;
       if (note.floor) s.floor = note.floor;
+      if (note.room) s.room = note.room;
       once(ctx, "walk_resumed");
     }
   }
@@ -518,7 +545,10 @@ export function walk(ctx, opts) {
     tel(ctx, "walk_other_ways"); s.open = true; s.kind = null; close(); if (opts.onOtherWays) opts.onOtherWays();
   }, { attrs: { "data-rough": "walk-other-ways", style: BIG } })]));
   if (s.walk === n - 1) {
-    card.appendChild(row(ctx, [el("span", { style: "font-size:16px;color:#cbd5e1" }, t("The floor you scanned:")), floorPick(ctx, opts, true, true)]));
+    let rp = null;
+    card.appendChild(row(ctx, [el("span", { style: "font-size:16px;color:#cbd5e1" }, t("The floor you scanned:")), floorPick(ctx, opts, true, true, () => rp.refill())]));
+    rp = roomPick(ctx, opts, true);
+    card.appendChild(row(ctx, [el("span", { style: "font-size:16px;color:#cbd5e1" }, t("The room, if you know it:")), rp.sel]));
     card.appendChild(row(ctx, [el("span", { style: "font-size:16px;color:#cbd5e1" }, s.busy ? t("Reading the scan…") : t("The scan file:")), scanFile(ctx, opts)]));
     if (s.msg) card.appendChild(P(ctx, s.msg + (s.refused === "need_size" ? "" : " " + t("Check it is the DXF or USDZ file the scanning app saved, and try again.")), "color:#f59e0b;font-size:15px"));
   }
@@ -546,7 +576,10 @@ function body(ctx, kind, opts) {
     if (typeof opts.onVacuumOffer === "function") opts.onVacuumOffer();     // the usage report's add-on funnel
   }
   if (kind === "scan") {
-    wrap.appendChild(row(ctx, [el("span", { style: "font-size:13px;color:#cbd5e1" }, t("Which floor is it?")), floorPick(ctx, opts, false, true)]));
+    let rp = null;
+    wrap.appendChild(row(ctx, [el("span", { style: "font-size:13px;color:#cbd5e1" }, t("Which floor is it?")), floorPick(ctx, opts, false, true, () => rp.refill())]));
+    rp = roomPick(ctx, opts);
+    wrap.appendChild(row(ctx, [el("span", { style: "font-size:13px;color:#cbd5e1" }, t("Which room is it?")), rp.sel]));
     wrap.appendChild(row(ctx, [el("span", { style: "font-size:13px;color:#cbd5e1" }, s.busy ? t("Reading the scan…") : t("The scan file (.dxf, .usdz or .json):")), scanFile(ctx, opts)]));
     // The person holding the phone may not be the one at this screen: the same steps one at a time, made for a phone.
     const hand = el("div", { "data-rough": "phone", style: "margin-top:10px;padding:8px 10px;border:1px solid #1a4228;border-radius:8px;background:#0a1a12" });

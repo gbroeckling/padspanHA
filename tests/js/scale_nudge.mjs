@@ -827,6 +827,36 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
     const blank = q(yr, '[data-rough="floor"]').children.find(o => o.selected).getAttribute("value");
     check("a scan's floor starts indoors; the person may still pick outdoors; a blank floor keeps Upload's", indoor === "main" && picked === "outside" && blank === "outside", [indoor, picked, blank]);
   }
+  { // "Which room is it?" (2026-12-20, optional): the rooms drawn on the scan's floor by their room_geometry_m keys, first
+    // "Let PadSpan work it out"; it follows the floor; the pick goes with the file, counted; none picked, none sent.
+    const x = house({ tab: "upload" });
+    x.state.model.floors.push({ id: "upper", floor_id: "upper", name: "Upper" });
+    const sq = (x0) => [[x0, 0], [x0 + 4, 0], [x0 + 4, 3], [x0, 3]];
+    x.state.model.room_geometry_m = { Kitchen: { floor_id: "main", points_m: sq(0) }, "Living room": { points_m: sq(4) },
+      Loft: { floor_id: "upper", points_m: sq(0) }, Hall: { floor_id: "main", points_m: [] } };
+    let xr = await render(x);
+    q(xr, '[data-rough="link"]').click(); xr = await render(x);
+    q(xr, '[data-rough="kind-scan"]').click(); xr = await render(x);
+    const opts = () => q(xr, '[data-rough="room"]').children.map(o => [o.getAttribute("value"), o.textContent]);
+    const first = opts();
+    check("which room: the floor's drawn rooms by their keys, after \"Let PadSpan work it out\" (the default)", JSON.stringify(first) === JSON.stringify([["", "Let PadSpan work it out"], ["Kitchen", "Kitchen"], ["Living room", "Living room"]])
+      && q(xr, '[data-rough="room"]').value === "" && xr.textContent.includes("Which room is it?"), first);
+    const rs = q(xr, '[data-rough="room"]'); rs.value = "Kitchen"; rs.dispatchEvent({ type: "change" });
+    const f = q(xr, '[data-rough="floor"]'); f.value = "upper"; f.dispatchEvent({ type: "change" });
+    check("which room: it follows the floor (no full redraw), the pick dropped when that floor hasn't it", JSON.stringify(opts()) === JSON.stringify([["", "Let PadSpan work it out"], ["Loft", "Loft"]])
+      && x.state._roughPlan.room === "", [opts(), x.state._roughPlan.room]);
+    const r2 = q(xr, '[data-rough="room"]'); r2.value = "Loft"; r2.dispatchEvent({ type: "change" });
+    await pick(xr, scanFile(true));
+    const sent = x.calls.filter(c => c.type === "padspan_ha/maps_scan_create").pop();
+    check("which room: the pick goes with the file, counted", sent && sent.room === "Loft" && sent.floor_id === "upper" && rough(x).includes("scan_room_picked"), [sent, rough(x)]);
+    const y = house({ tab: "upload" });
+    let yr = await render(y);
+    q(yr, '[data-rough="link"]').click(); yr = await render(y);
+    q(yr, '[data-rough="kind-scan"]').click(); yr = await render(y);
+    await pick(yr, scanFile(true));
+    const none = y.calls.filter(c => c.type === "padspan_ha/maps_scan_create").pop();
+    check("which room: left to PadSpan, no room is sent", none && !("room" in none) && !rough(y).includes("scan_room_picked"), none);
+  }
   { // The walk-through: the app on its 2nd screen with its App Store page, the export on its 5th, DXF in its file's words.
     const x = house({ tab: "library" });
     x.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 1 };
@@ -1007,12 +1037,14 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
     // Opened again (panel.js: walk 0 and `resume`): straight to the file, on that floor, counted.
     const y = house({ tab: "library" });
     y.state.model.floors.push({ id: "upper", floor_id: "upper", name: "Upper" });
-    localStorage.setItem(KEY, JSON.stringify({ step: 4, floor: "upper", until: Date.now() + 60000 }));
+    y.state.model.room_geometry_m = { Loft: { floor_id: "upper", points_m: [[0, 0], [4, 0], [4, 3], [0, 3]] } };
+    localStorage.setItem(KEY, JSON.stringify({ step: 4, floor: "upper", room: "Loft", until: Date.now() + 60000 }));
     y.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 0, linked: true, resume: true };
     let yr = await render(y);
     const chosen = q(yr, '[data-rough="floor"]').children.find(o => o.selected);
     check("way back: opened again, the file's screen on the floor chosen", q(yr, '[data-rough="walk-step"]').textContent.includes("step 6 of 6") && !!q(yr, '[data-rough="scan-file"]')
       && chosen && chosen.getAttribute("value") === "upper" && y.state._roughPlan.floor === "upper" && ["walk_link", "walk_resumed"].every(w => rough(y).includes(w)), [yr.textContent.slice(0, 200), rough(y)]);
+    check("way back: the room picked before comes back with the floor", q(yr, '[data-rough="room"]').value === "Loft" && y.state._roughPlan.room === "Loft" && yr.textContent.includes("The room, if you know it:"));
     yr = await render(y);
     check("way back: picked up, the note's time is not renewed", JSON.parse(localStorage.getItem(KEY)).until < Date.now() + 61000);
     // A floor picked on the file's screen goes into the note, its time as it was; then back to "upper" for the scan.
@@ -1021,11 +1053,14 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
       const n1 = JSON.parse(localStorage.getItem(KEY));
       f.value = "upper"; f.dispatchEvent({ type: "change" }); yr = await render(y);
       check("way back: a floor picked goes into the note, its time kept", n1.floor === "main" && n1.until === was && n1.step === 4
-        && JSON.parse(localStorage.getItem(KEY)).floor === "upper", n1); }
+        && JSON.parse(localStorage.getItem(KEY)).floor === "upper", n1);
+      const r = q(yr, '[data-rough="room"]'); r.value = "Loft"; r.dispatchEvent({ type: "change" });
+      const n2 = JSON.parse(localStorage.getItem(KEY));
+      check("way back: a room picked goes into the note too, its time kept", n1.room === "" && n2.room === "Loft" && n2.floor === "upper" && n2.until === was, [n1, n2]); }
     check("way back: picked up once, the person can still go back", y.state._roughPlan.resume === false && !!q(yr, '[data-rough="walk-back"]') && rough(y).filter(w => w === "walk_resumed").length === 1);
     await pick(yr, scanFile(true)); yr = await render(y);
     const sent = y.calls.filter(c => c.type === "padspan_ha/maps_scan_create").pop();
-    check("way back: the scan goes to that floor, and the note is forgotten", sent && sent.floor_id === "upper" && !!q(yr, '[data-rough="walk-done"]') && localStorage.getItem(KEY) === null, [sent, localStorage.getItem(KEY)]);
+    check("way back: the scan goes to that floor, and the note is forgotten", sent && sent.floor_id === "upper" && sent.room === "Loft" && !!q(yr, '[data-rough="walk-done"]') && localStorage.getItem(KEY) === null, [sent, localStorage.getItem(KEY)]);
     // Closed: forgotten. No note, or one gone stale: the link starts at the first screen, as it always has.
     localStorage.setItem(KEY, JSON.stringify({ floor: "main", until: Date.now() + 60000 }));
     const z = house({ tab: "library" });
