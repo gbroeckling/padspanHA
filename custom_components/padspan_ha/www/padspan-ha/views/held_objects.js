@@ -121,7 +121,9 @@ export function withHeld(ctx, objModel, onLoad, opts = {}) {
       })
       .catch(() => { h.list = null; h.listKeys = new Set(); h.failedAt = Date.now(); });   // none shown, not an earlier opening's
     h.pending = p;
-    p.then(() => { h.pending = null; done(); });
+    // The 30 s to the next ask run from when the answer came in: one slower than that
+    // (a big list on a slow link) is behind the log, and its own redraw would ask again at once.
+    p.then(() => { h.pending = null; h.askedAt = Date.now(); done(); });
   }
   if (!h.list) return objModel;
   const sm = objModel.summary;

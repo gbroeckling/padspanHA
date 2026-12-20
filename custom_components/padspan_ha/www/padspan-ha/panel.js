@@ -5627,6 +5627,7 @@ class PadSpanHaApp extends HTMLElement {
         .catch(() => { dropList(); h.failedAt = Date.now(); })
         .finally(() => {
           h.pending = null;
+          h.askedAt = Date.now();     // the 30 s run from the answer: a slow one, behind the log, isn't asked again at once
           // The update in hand, followed and merged again from the answer.
           const live = this.state.live && this.state.live.snapshot;
           if(live && live.ble === h.merged && h.raw) live.ble = h.raw;

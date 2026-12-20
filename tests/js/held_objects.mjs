@@ -217,6 +217,29 @@ const out = {};
     for (let i = 0; i < 60; i++) { now += 1000; HELD.withHeld(g.ctx, objModel(2, LOG(20, [["ble:x", 0]]))); await flush(); }
     out.behind = { calls: heldCalls(g.log), shown: HELD.withHeld(g.ctx, objModel(2, LOG(20, [["ble:x", 0]]))).list.length };
   }
+  // An answer slower than the log's 30 s (a big list on a slow link), ten minutes of updates and
+  // nobody clicking: its own redraw doesn't ask again (the 30 s run from when it came in), so
+  // no download after download.
+  {
+    const g = makeCtx(m, { objAgeMax: 3600 });
+    let seq = 5;
+    const waiting = [];
+    const model = () => objModel(2, LOG(seq, [["ble:x" + seq, 0]]));
+    g.ctx.actions.wsCall = (type) => {
+      g.log.calls.push(type);
+      const at = seq;
+      return new Promise((res) => waiting.push({ due: now + 40000, res: () => res({ list: [OLD_A, OLD_B], log: { epoch: "e1", seq: at }, built_s_ago: 0 }) }));
+    };
+    g.ctx.actions.renderRooms = () => { g.log.renders++; HELD.withHeld(g.ctx, model()); };   // the view drawn again, as the panel does
+    HELD.withHeld(g.ctx, model());
+    for (let i = 0; i < 120; i++) {
+      now += 5000; seq += 1;
+      HELD.follow(g.ctx.state, model());
+      for (const w of waiting.splice(0)) { if (w.due <= now) w.res(); else waiting.push(w); }
+      await flush();
+    }
+    out.slow = { calls: heldCalls(g.log), renders: g.log.renders, shown: HELD.withHeld(g.ctx, model()).list.length };
+  }
 
   const bad = makeCtx(m, { objAgeMax: 3600 }, new Error("not loaded"));
   let badLoaded = 0;
@@ -580,6 +603,28 @@ const Panel = new Function("HELD_AD_VIEWS", "HELD_AD_LEAVING_S", "HELD_OBJECTS",
     await flush();
     out.adPause = { kept, hidden, stillHidden, asking, answered, later: shown(q), asks };
     delete document.visibilityState;
+  }
+  // The adverts' answer slower than the log's 30 s, ten minutes on Bluetooth: asked again 30 s
+  // after each answer comes in, not the moment it does.
+  {
+    let seq = 3, asks = 0;
+    const waiting = [];
+    const q = panel();
+    q._callWS = () => {
+      asks++;
+      const at = seq;
+      return new Promise((res) => waiting.push({ due: now + 40000, res: () => res(wire(answerOf(HELD_ADS, at))) }));
+    };
+    q.state = { dataMode: "live", view: "bluetooth", _viewVisit: 1, live: { snapshot: snapOf({ held_log: ALOG(seq) }) } };
+    q._mergeHeldAds();
+    for (let i = 0; i < 120; i++) {
+      now += 5000; seq += 1;
+      q.state.live.snapshot = snapOf({ held_log: ALOG(seq, [["Q" + seq + "|s1", 0]]) });
+      q._mergeHeldAds();
+      for (const w of waiting.splice(0)) { if (w.due <= now) w.res(); else waiting.push(w); }
+      await flush();
+    }
+    out.adSlow = { asks };
   }
 
   // No log (nothing held at the server then): not an answer.

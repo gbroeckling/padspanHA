@@ -90,6 +90,10 @@ def test_a_missed_part_of_the_log_keeps_the_list_and_asks_again(seen):
         assert seen[name] == {"had": 4, "kept": 4, "callsSoon": 1, "asking": 4, "calls": 2,
                               "after": ["ble:C4:00:00:00:00:01", "ble:C4:00:00:00:00:02", "ble:C4:5A:00:00:00:0A"]}, name
     assert seen["behind"] == {"calls": 2, "shown": 4}
+    # An answer slower than 30 s and nobody clicking: one ask, one redraw (it was an ask and a
+    # redraw every 40 s); the adverts asked again 30 s after each answer is in (it was at once).
+    assert seen["slow"] == {"calls": 1, "renders": 1, "shown": 4}
+    assert seen["adSlow"] == {"asks": 9}
     # The adverts: the list stays (asked again 30 s after the last ask).
     assert seen["adWord"]["missed"] == {"shown": ["C4:00:00:00:00:01", "E1:00:00:00:00:01", "C4:00:00:00:00:02"], "asked": 0}
 
@@ -138,10 +142,11 @@ def test_a_day_on_a_street_stays_bounded(seen):
     assert seen["day"] == {"maxShown": 304, "maxKept": 300, "maxWatch": 3, "lastShown": 304, "once": True,
                            "backOnce": True, "hours": 24, "calls": 25}
     # Adverts: two in the update (three when one is heard again) and the 200 the server
-    # holds, each once, in order; the array bounded. Each hour the advert held again with
-    # no copy here asks again; its answer, in only at the hour's second visit, is behind
-    # the log by then, so it asks once more: two an hour.
-    assert seen["adverts"]["day"] == {"maxShown": 203, "maxKept": 201, "ordered": True, "once": True, "calls": 48,
+    # holds, each once, in order; the array bounded. Answers here come in only at each
+    # hour's second visit, behind the log by then: asked again 30 s after one comes in (not
+    # at once), and that answer, in at the next hour's visit, serves that hour's advert held
+    # again too: one an hour. Answers in within seconds, as in use, make it two an hour.
+    assert seen["adverts"]["day"] == {"maxShown": 203, "maxKept": 201, "ordered": True, "once": True, "calls": 25,
                                       "arrayBounded": True}
 
 
