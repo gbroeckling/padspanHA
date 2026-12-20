@@ -5,7 +5,7 @@ A one-room scan's record carries scan.room_pick (the room's key in the model's r
 None. Held here: a picked room is the one the card opens on, found on the floor's plans in the house's own order (the
 oldest first), and the fit uses it alone, its warnings never saying it may be another room; the turn rule still applies,
 and where the upload found the turn unsure both ways are shown whatever the fit (or the other rooms) think; a picked
-room this plan doesn't trace, or no plan does, is read from the house's own outline of it, said; a pick of a room since
+room this plan doesn't trace, or no plan does, is refused plainly (trace it, or line the scan up by hand); a pick of a room since
 renamed or removed is said and the room found as before; no pick, no field, or a scan of several rooms: as before.
 A made-up house only: no real house data.
 """
@@ -136,6 +136,20 @@ def test_a_picked_room_no_plan_traces_is_refused_plainly_and_nothing_changes(mon
     assert out["ok"] is False and out["code"] == "no_room", out
     now = json.loads(_everything(h, mdl, ms, cal))
     assert now == before, [k for k in before if now[k] != before[k]]
+
+
+def test_a_refused_check_still_offers_the_last_corrections_undo(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Review 2026-12-20: corrected (by hand, after a "not traced" refusal), the card opened on the picked room again,
+    was refused again, and lost its Undo. A refused check still says the scan's last correction."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    _unnamed(ms)                                                    # nothing in its names says which room it is
+    t0 = dict(mdl.map_transform("n1"))
+    assert _apply(h, conn, outline="scanned")["ok"] is True          # corrected from the kitchen, asked for by name
+    ms.get_map("s1")["scan"]["room_pick"] = "Hall"                  # picked: a room no plan traces
+    p = _preview(h, conn)
+    assert p["ok"] is False and p["code"] == "no_room" and (p.get("undo") or {}).get("map_id") == "n1", p
+    assert _call(S.ws_scan_correct_undo, h, conn, map_id="n1")["ok"] is True
+    assert mdl.map_transform("n1") == t0, "the plan's size and place back"
 
 
 def test_a_picked_room_another_plan_traces_opens_there_and_is_refused_on_this_one(monkeypatch, tmp_path, disk):  # noqa: F811
