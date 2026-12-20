@@ -505,6 +505,7 @@ robot_valetudo_names:refresh
 safe_store:notice
 scan_correct:invalidate
 scan_correct:load_more
+scan_correct:robovac_maps
 sensor:ha_version
 sensor:room_reason
 sensor:room_reason_hold

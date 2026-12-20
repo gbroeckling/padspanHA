@@ -779,6 +779,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "first_question",                               # the first-run question on Getting started, and its Settings card
     "plan_carry",                                   # a moved plan's line in the Library, and what could move with it
     "scan_correct",                                 # a room scan corrects its floor's plan, and "This plan's size looks wrong"
+    "scan_lineup",                                  # a room scan lined up with its plan by hand: laid over it, or tie points
     "room_snap",                                    # drawing rooms in Edit and Layout: corners that land, Straighten edges
     "person_home", "room_spot",                     # one rule for "is this person home"; where a room-only device stands
     "plan_measure", "scale_nudge",                  # the hand measurement (the helper's and the upload's "Set this plan's scale now")
