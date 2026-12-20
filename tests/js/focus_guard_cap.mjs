@@ -58,6 +58,7 @@ function panel(lastInteraction) {
     // 2026-11-13: each render first asks whether Setup is in the menu (owner's D4); not what this test is about.
     _setupInMenu: () => false, _setupMenuShown: false,
     _wifiProbe: () => {},   // 2026-11-22: whether UniFi Utopia's Wi-Fi survey is there; not this test's business
+    _mergeHeldAds: () => {},   // 2026-12-18: a big crowd's held adverts (#91); not this test's business
   };
 }
 

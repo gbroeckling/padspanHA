@@ -10,6 +10,8 @@
 // Shared stack transform (P2-5); query inherited from our own module URL so
 // the ?b= cache-buster propagates (see docs/06_UI_CACHE_BUSTING.md).
 const { deviceName } = await import(`./device_name.js${new URL(import.meta.url).search}`);
+// A big crowd's strangers not heard for 15 minutes, asked for when this screen opens (views/held_objects.js).
+const HELD = await import(`./held_objects.js${new URL(import.meta.url).search}`);
 // Its words in the panel's language (views/i18n.js; English is the key).
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
 const { mapXform, fabricWorldRooms, worldGauge, metresToWorld } =
@@ -1038,7 +1040,13 @@ export function render(ctx) {
     const startTs = nowTs - (fromMin * 60);
     const endTs = nowTs - (toMin * 60);
 
-    const allObjs = liveSnap?.objects?.list || [];
+    // Searched again once a big crowd's older strangers are in.
+    const allObjs = (HELD.withHeld(ctx, liveSnap?.objects, () => {
+      if (ctx.state.view !== "traceback" || tb.mode !== "discovery" || !mapDiv.isConnected) return;
+      _runDiscoverySearch();
+      _buildDiscoControls();
+      _renderDiscoMap();
+    }, { always: true }) || {}).list || [];
     const results = allObjs.filter(o => {
       if (!o.first_seen) return false;
       const fs = new Date(o.first_seen).getTime() / 1000;

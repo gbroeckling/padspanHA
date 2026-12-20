@@ -10,6 +10,8 @@
  */
 
 const { pickName, hideIrks } = await import(`./device_name.js${new URL(import.meta.url).search}`);
+// A big crowd's strangers not heard for 15 minutes, asked for when this screen opens (views/held_objects.js).
+const HELD = await import(`./held_objects.js${new URL(import.meta.url).search}`);
 
 // Signal quality, per scanner (Diagnostics + Insights tabs).
 //
@@ -314,7 +316,7 @@ function _zones(ctx, el){
     el("span",{class:"badge"}, `${rooms.length} rooms`),
     el("span",{class:"badge"}, `${occupied} occupied`),
     el("span",{class:"badge"}, `${empty} empty`),
-    el("span",{class:"badge"}, `${objects.length} objects`),
+    el("span",{class:"badge"}, `${HELD.totalCount(snap.objects, objects.length)} objects`),
     ctx.helpers.helpBtn ? ctx.helpers.helpBtn("zones") : null,
   ].filter(Boolean)));
 
@@ -442,6 +444,10 @@ function _insights(ctx, el, _sid){
     const r = o.room || "Unknown";
     roomCounts[r] = (roomCounts[r]||0) + 1;
   }
+  // A big crowd's strangers the update leaves out (views/held_objects.js): counted as the list counted them
+  // before, away (no room) and hidden in quiet mode like every stranger.
+  const _heldN = !_quietMode && HELD.holdsOld(snap.objects) ? (Number(snap.objects.summary.held_shown) || 0) : 0;
+  if(_heldN > 0) roomCounts["Unknown"] = (roomCounts["Unknown"]||0) + _heldN;
   const sortedRC = Object.entries(roomCounts).sort((a,b)=>b[1]-a[1]);
   const maxCount = sortedRC.length ? sortedRC[0][1] : 1;
 

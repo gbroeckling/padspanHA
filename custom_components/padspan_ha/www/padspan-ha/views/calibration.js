@@ -3,6 +3,8 @@
 // Licensed under the GNU General Public License v3.0
 // See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
 const { deviceName, pickName } = await import(`./device_name.js${new URL(import.meta.url).search}`);
+// A big crowd's strangers not heard for 15 minutes, asked for when this screen opens (views/held_objects.js).
+const HELD = await import(`./held_objects.js${new URL(import.meta.url).search}`);
 const { estimateDistanceM, formatDistanceM } = await import(`./path_loss.js${new URL(import.meta.url).search}`);
 const { buildCalibrationMatrix, errorColor } = await import(`./calibration_matrix.js${new URL(import.meta.url).search}`);
 const { attachPanZoom } = await import(`./pan_zoom.js${new URL(import.meta.url).search}`);
@@ -756,7 +758,7 @@ function _setupDevices(ctx, snap) {
   // Device selector — merge objects.list + raw advertisements so the user can pick ANY BLE device
   const _quietMode = !!(ctx.state.settings && ctx.state.settings.quiet_mode);
   const _setupIsScanner = ctx.helpers.isScanner;
-  const bleObjs = (snap?.objects?.list || [])
+  const bleObjs = ((HELD.withHeld(ctx, snap?.objects, undefined, { always: true }) || {}).list || [])
     .filter(o => {
       if (o.kind !== "ble" && o.kind !== "entity" && o.kind !== "private_ble" && o.kind !== "ibeacon") return false;
       if (_setupIsScanner(o)) return false;

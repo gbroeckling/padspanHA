@@ -39,6 +39,7 @@ def _run(tmp_path: Path, ads: list[dict]) -> dict:
     (tmp_path / "device_name.js").write_text((_VIEWS / "device_name.js").read_text(encoding="utf-8"), encoding="utf-8")
     # device_name.js says its lines through views/i18n.js (English with nothing loaded).
     (tmp_path / "i18n.js").write_text((_VIEWS / "i18n.js").read_text(encoding="utf-8"), encoding="utf-8")
+    (tmp_path / "held_objects.js").write_text((_VIEWS / "held_objects.js").read_text(encoding="utf-8"), encoding="utf-8")
     script = (
         "import { _scannerQuality, _qualityGrade } from './monitor.mjs';\n"
         f"const ADS = {json.dumps(ads)};\n"

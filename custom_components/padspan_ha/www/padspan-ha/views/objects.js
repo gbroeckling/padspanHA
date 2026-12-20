@@ -14,6 +14,8 @@ const { deviceName, deviceWhat, listWhat, addressBadge, fadeFor, groupDevices, g
 // Its words in the panel's language (views/i18n.js; English is the key).
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
 const PL = await import(`./placed.js${new URL(import.meta.url).search}`);
+// A big crowd's strangers not heard for 15 minutes, asked for when the view opens with the slider past 15 minutes.
+const HELD = await import(`./held_objects.js${new URL(import.meta.url).search}`);
 export function renderTags(ctx, tagsList) {
   const { el } = ctx.helpers;
   const { mode, tagFilter } = ctx.state;
@@ -200,7 +202,11 @@ export function render(ctx){
   const _quietMode = !!(ctx.state.settings && ctx.state.settings.quiet_mode);
   const _followedAddrs = ctx.state.followedAddrs || new Set();
   const _isScanner = ctx.helpers.isScanner;
-  const _rawObjects = (objModel && Array.isArray(objModel.list) ? objModel.list : [])
+  if (ctx.state.objAgeMax == null) ctx.state.objAgeMax = 14400; // default: 4 hours
+  // Built with a big crowd's older strangers or without (views/held_objects.js).
+  const _withOld = HELD.wantsOld(ctx, objModel);
+  const _listModel = HELD.withHeld(ctx, objModel);
+  const _rawObjects = (_listModel && Array.isArray(_listModel.list) ? _listModel.list : [])
     .filter(o => !_isScanner(o));  // Never show scanners as tracked objects
   // Quiet mode: only show identified or followed objects
   const allObjects = _quietMode
@@ -245,7 +251,6 @@ export function render(ctx){
   if (!ctx.state.objSearch) ctx.state.objSearch = "";
   if (!ctx.state.objKind)   ctx.state.objKind   = "all";
   if (!ctx.state.objStatus) ctx.state.objStatus  = "all";
-  if (ctx.state.objAgeMax == null) ctx.state.objAgeMax = 14400; // default: 4 hours
 
   // Time range slider: controls how far back to show objects
   const _ageSteps = [60, 300, 900, 3600, 14400, 43200, 86400, 259200, 604800];
@@ -275,6 +280,10 @@ export function render(ctx){
     ctx.state.objAgeMax = _ageSteps[idx];
     objAgeLabel.textContent = _ageLabels[idx];
     applyObjFilter();
+  });
+  // Let go past 15 minutes (or back): the list again, with or without them.
+  objAgeSlider.addEventListener("change", ()=>{
+    if (HELD.wantsOld(ctx, objModel) !== _withOld) ctx.actions.renderRooms();
   });
   const objStats = el("span",{class:"muted"});
 

@@ -612,6 +612,14 @@ snapshot:espresense
 snapshot:excluded_sources
 snapshot:findmy_bridge
 snapshot:findmy_bridge_step
+snapshot:held_ads
+snapshot:held_ads_answer
+snapshot:held_answer
+snapshot:held_count
+snapshot:held_heard
+snapshot:held_row
+snapshot:held_split
+snapshot:held_summary
 snapshot:ibeacon
 snapshot:ingest_policy
 snapshot:label_follow
@@ -666,6 +674,7 @@ telemetry:give_back_log_counts
 telemetry:give_back_perf
 telemetry:give_back_phones
 telemetry:give_back_resolvers
+telemetry:held_objects
 telemetry:history_days
 telemetry:len
 telemetry:payload_energy

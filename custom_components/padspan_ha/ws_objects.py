@@ -533,6 +533,9 @@ async def ws_objects_clear_history(hass: HomeAssistant, connection, msg) -> None
         for fa in (st.data.get("followed_addrs") or []):
             followed_set.add(str(fa).upper())
 
+    # What the snapshot remembered about the rows (snapshot_builder): gone with them.
+    from .snapshot_builder import forget_history_memos  # noqa: PLC0415
+    forget_history_memos(_dom)
     removed = 0
     kept = 0
     for key in list(_cache.keys()):

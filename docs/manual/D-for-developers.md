@@ -125,13 +125,14 @@ between versions. For automations, use the entities, services and events in
 [chapter 14](14-home-assistant-reference.md). More: [Websocket API](../02_WEBSOCKET_API.md).
 
 <!-- generated:websocket (scripts/build_manual_reference.py) -->
-326 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
+328 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
 
 | Command | Fields | Administrator | Module | What it does (its handler's first sentence, or a line written for this table) |
 |---|---|---|---|---|
 | `padspan_ha/adaptive_fingerprints_get` | – | – | `ws_adaptive.py` | Return raw adaptive learning fingerprints for heatmap visualization. |
 | `padspan_ha/adaptive_reset` | – | with Enhanced security | `ws_adaptive.py` | Clear all adaptive learning data. |
 | `padspan_ha/adaptive_status_get` | – | – | `ws_adaptive.py` | Return adaptive learning summary stats, and the rooms where the location checks hold it back. |
+| `padspan_ha/adverts_held` | – | – | `snapshot_builder.py` | The adverts a big crowd's live update leaves out (held_adverts), for a screen that lists adverts, when it opens (panel.js _mergeHeldAds). |
 | `padspan_ha/ai_usage_get` | – | always | `ai_usage.py` | Settings → AI's line: this month's reads, estimate and stops (summary). |
 | `padspan_ha/ai_wizard_check_claude` | – | always | `ai_wizard.py` | Checks that PadSpan's AI Task can answer (an account with credit) before an AI map-building run starts. |
 | `padspan_ha/ai_wizard_info` | `surface` (optional), `kiosk` (optional), `live` (optional) | always | `ai_wizard.py` | {reason, offer, wizard, tier, trial_offerable}: the rule's answer for this screen, and where this house is with the helper (settings.ai_map… |
@@ -297,6 +298,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/object_label_list` | – | – | `ws_objects.py` | Return all stored object labels from ObjectStore + DeviceRegistry. |
 | `padspan_ha/object_label_set` | `address`, `label` | with Enhanced security | `ws_objects.py` | Assign a user label to a BLE object (MAC, ibeacon key, or canonical_id). |
 | `padspan_ha/objects_clear_history` | – | with Enhanced security | `ws_objects.py` | Purge untagged/unfollowed objects from the 7-day history cache. |
+| `padspan_ha/objects_held` | – | – | `snapshot_builder.py` | The strangers a big crowd's live update leaves out (held_objects), for the screens that list them, when opened (views/held_objects.js). |
 | `padspan_ha/occupancy_estimate` | – | – | `ws_occupancy.py` | WS wrapper for occupancy estimation. |
 | `padspan_ha/occupancy_train` | `actual_count`, `room` (optional) | with Enhanced security | `ws_occupancy.py` | Record an actual headcount beside what the estimator said at the time. |
 | `padspan_ha/plan_ai_cancel` | `session` | always | `ws_plan_ai.py` |  |

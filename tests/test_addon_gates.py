@@ -548,7 +548,7 @@ def test_pro_keeps_its_add_ons_when_editions_fails_to_load(tmp_path) -> None:
     assert 'if (!(EDITIONS && EDITIONS.addonAllowed)) return String(s.tier || "").toLowerCase() === "pro";' in panel
     if _NODE is None:
         pytest.skip("node is not installed")
-    for name in ("devices.js", "device_name.js", "i18n.js"):          # no editions.js beside it
+    for name in ("devices.js", "device_name.js", "i18n.js", "held_objects.js"):          # no editions.js beside it
         shutil.copy(_VIEWS / name, tmp_path / ("devices.mjs" if name == "devices.js" else name))
     shutil.copy(_ROOT / "tests" / "js" / "dom_shim.mjs", tmp_path / "dom_shim.mjs")
     (tmp_path / "run.mjs").write_text("""

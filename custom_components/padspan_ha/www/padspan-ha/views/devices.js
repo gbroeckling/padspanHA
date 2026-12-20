@@ -15,6 +15,8 @@ const { deviceName, deviceWhat, listWhat, addressBadge, fadeFor, groupDevices, g
   await import(`./device_name.js${new URL(import.meta.url).search}`);
 // Its words in the panel's language (views/i18n.js; English is the key).
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
+// A big crowd's strangers not heard for 15 minutes, asked for when this screen opens (views/held_objects.js).
+const HELD = await import(`./held_objects.js${new URL(import.meta.url).search}`);
 // The same Zigbee device in ZHA and Zigbee2MQTT (zigbee_twins.js): the Openers lists leave the
 // duplicate copy out. Optional: missing, every copy is offered.
 const TW = await import(`./zigbee_twins.js${new URL(import.meta.url).search}`).catch(() => null);
@@ -103,7 +105,8 @@ function _renderAll(ctx) {
   }));
 
   // 2) BLE objects from objects.list (tagged, ibeacon, private_ble)
-  const objList = (snap.objects && Array.isArray(snap.objects.list)) ? snap.objects.list : [];
+  const _objs = HELD.withHeld(ctx, snap.objects, undefined, { always: true });
+  const objList = (_objs && Array.isArray(_objs.list)) ? _objs.list : [];
   const bleDevices = objList
     .filter(o => o.kind === "ble" || o.kind === "private_ble" || o.kind === "ibeacon")
     .map(o => {
@@ -462,7 +465,7 @@ function _renderRegistry(ctx) {
   const snap = (ctx.state.live && ctx.state.live.snapshot) || null;
 
   // Count devices with padspan_id
-  const objList = (snap?.objects?.list) || [];
+  const objList = (HELD.withHeld(ctx, snap?.objects, undefined, { always: true }) || {}).list || [];
   const _pidCount = objList.filter(o => o.padspan_id).length;
 
   const regCard = el("div", { class: "card" });

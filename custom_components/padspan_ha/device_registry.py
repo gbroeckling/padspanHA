@@ -240,6 +240,11 @@ class DeviceRegistry:
         self._ephemeral.pop(volatile_key, None)
         return pid
 
+    def index_keys(self) -> list[str]:
+        """Every key resolve() finds a saved device by (the ephemeral cache's
+        are not; get() has no record for theirs)."""
+        return list(self._index)
+
     # ── Device CRUD ───────────────────────────────────────────────────────
 
     def get(self, padspan_id: str) -> dict | None:

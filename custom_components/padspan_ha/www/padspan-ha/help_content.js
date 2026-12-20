@@ -686,7 +686,7 @@ export function helpTexts() { return {
     title: t("Tracking → What the panel shows"),
     body: [
       t("Quiet Mode — hides unidentified Bluetooth devices from Devices → By Room, the Overview counts and the dropdowns, so only devices you named or follow are shown. Scanning carries on and nothing is deleted. This card only explains it: switch it with the Quiet tick at the top of the Overview (the card's button takes you there)."),
-      t("Object History Retention — how long a device you never named is kept in history: 1 day (the default), 2, 7 or 14 days. Devices you named are never removed. A longer time makes the panel slower, because the whole list is sent to it at every refresh. Press Save after choosing."),
+      t("Object History Retention — how long a device you never named is kept in history: 1 day (the default), 2, 7 or 14 days. Devices you named are never removed. Up to 2,000 unnamed devices, the whole list is sent to the panel at every refresh, so a longer time makes it slower; past that, a refresh sends the last 15 minutes' and yours, and a screen listing the rest loads them when it opens (Objects and All objects with the History slider past 15 minutes). Press Save after choosing."),
       t("BLE Advertisement Timeout — how long a device stays listed after it was last heard. Higher keeps slow-broadcasting devices on the list; lower keeps the list shorter. Default 14400 s (4 hours), range 60–14400 s; press Save. While Low-memory mode is on it is held to 900 s (15 minutes)."),
     ],
   },

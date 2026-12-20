@@ -56,10 +56,12 @@ export function maskedSources(settings) {
   return new Set([...(Array.isArray(s.excluded_scanners) ? s.excluded_scanners : []),
     ...Object.keys(s.lost_radios || {}), ...Object.keys(s.disabled_radios || {})].map(String));
 }
-/** The sources with advertisements in this snapshot. */
+/** The sources with advertisements in this snapshot (and, a big crowd's
+ *  update leaving old ones out, each receiver that heard those: held_ads). */
 export function heardSources(snapshot) {
   const ads = snapshot && snapshot.ble && Array.isArray(snapshot.ble.advertisements) ? snapshot.ble.advertisements : [];
-  return new Set(ads.map(a => a && a.source).filter(Boolean));
+  const radios = snapshot && snapshot.ble && Array.isArray(snapshot.ble.radios) ? snapshot.ble.radios : [];
+  return new Set([...ads.map(a => a && a.source), ...radios.filter(r => r && r.held_ads === true).map(r => r.source)].filter(Boolean));
 }
 // Silent: not heard for over 10 minutes. A radio with no last_heard_s yet is
 // not silent: PadSpan can't tell "not heard yet" from "gone" (just after a

@@ -784,6 +784,7 @@ TAB_EVENTS: frozenset[str] = frozenset(
 UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "device_name",
     "placed",                                       # how a spot was found, in words (the maps and lists, 2026-12-14)
+    "held_objects",                                 # a big crowd's older strangers, asked for by Objects and Overview (#91)
     "aged_points",                                  # calibration points taken with other receivers (2026-12-14)
     "switched_off",                                 # the reminder that a receiver switched off in PadSpan still works
     "marker_groups",                                # markers that would touch drawn as one group (the maps, 2026-12-14)
@@ -2461,6 +2462,11 @@ PERF_METRICS: dict[str, tuple[str, tuple[str, ...]]] = {
     # only, a handful at most, once the strangers are gone (12,021 on one
     # install before).
     "nrpa_history_n": ("nrpa_hist", ("max",)),
+    # A big crowd (#91, past 2,000 strangers in the history): the strangers
+    # not heard for 15 minutes that the live update leaves out, loaded only
+    # on request. objects_n still counts them; with snap_json_mb and
+    # history_n this is the change seen from each house. Absent below.
+    "objects_held_n": ("obj_held", ("p50", "max")),
     "smoothed_n": ("smoothed", ("p50", "max")),
     "background_n": ("background", ("max",)),
     "lostfound_n": ("lostfound", ("max",)),
@@ -3272,6 +3278,18 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     resolver = summary.get("resolver") if isinstance(summary.get("resolver"), dict) else {}
     diag = ble.get("diag") if isinstance(ble.get("diag"), dict) else {}
     obj_list = objects.get("list") if isinstance(objects.get("list"), list) else []
+    # A big crowd (#91): the list as it was before, a build's listed and held
+    # devices together, so these counts don't step when the update starts
+    # leaving them out (the held answer ensure_snapshot worked out, and the
+    # update of its build).
+    if summary.get("held_old"):
+        try:
+            from .snapshot_builder import held_for_report  # noqa: PLC0415
+            _pair = held_for_report(hass)
+            if _pair is not None:
+                obj_list = list(_pair[0]) + list(_pair[1])
+        except Exception:
+            _quiet_error("telemetry:held_objects")
 
     integrations = {}
     for name in ("private_ble_device", "bermuda", "esphome", "mqtt", "bluetooth", "mobile_app", "ibeacon", "espresense"):
@@ -4457,7 +4475,12 @@ async def ensure_snapshot(hass: HomeAssistant) -> None:
     """
     try:
         from .snapshot_builder import _live_snapshot  # noqa: PLC0415
-        await _live_snapshot(hass)
+        snap = await _live_snapshot(hass)
+        # A big crowd: the strangers the update leaves out, counted with it
+        # (objects_total and the rest) as they were before (#91).
+        if (((snap or {}).get("objects") or {}).get("summary") or {}).get("held_old"):
+            from .snapshot_builder import held_objects  # noqa: PLC0415
+            await held_objects(hass)
     except Exception as err:
         _quiet_error("telemetry:ensure_snapshot")
         _LOGGER.debug("Telemetry could not build a snapshot: %s", err)

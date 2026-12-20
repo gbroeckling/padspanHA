@@ -288,7 +288,10 @@ def memory_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
                    f", history {mx(r, 'history_n') or '-'} x {_perf_stat(r, 'obj_kb', 'p50') or '-'} KB"
                    f" = {hist_mb or '-'} MB, Bluetooth cache {mx(r, 'ble_addrs_n') or '-'} addrs {ble_mb or '-'} MB"
                    f", snapshot {snap_mb or '-'} MB held / {mx(r, 'snap_json_mb') or '-'} MB JSON"
-                   f" x {_perf_stat(r, 'snap_req_per_h', 'p50') or '-'}/h")
+                   f" x {_perf_stat(r, 'snap_req_per_h', 'p50') or '-'}/h"
+                   # A big crowd (#91): old strangers the update leaves out.
+                   + (f", strangers held back max {mx(r, 'objects_held_n'):g}"
+                      if mx(r, "objects_held_n") is not None else ""))
         out.append(f"      HA memory max {rss or '-'} MB, memory available min {avail if avail is not None else '-'}%"
                    f", swap max {_num(runs.get('swap_mb')) or mx(r, 'swap_mb') or '-'} MB"
                    f" | starts {_num(runs.get('starts')) or 0:g}, unclean {_num(runs.get('unclean')) or 0:g}"

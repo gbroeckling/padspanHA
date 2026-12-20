@@ -172,6 +172,20 @@ import(`./views/light_codes.js?b=${BUILD_ID}`)
 // One name per device, on the server's word (views/device_name.js). Used here by
 // the device window; until it lands, the window reads the fields itself.
 let DEVICE_NAME = null;
+// The screens that read old adverts (ble.advertisements, older than 15
+// minutes): above a big crowd's count the update leaves those out
+// (ble.held_ads), and while one of these is open they are asked for once each
+// visit (padspan_ha/adverts_held) and put back into every update
+// (_mergeHeldAds). The others read only recent adverts.
+const HELD_AD_VIEWS = new Set(["bluetooth", "presence", "monitor", "calibration", "follow", "qa", "sandbox"]);
+// An advert this old in the update is watched: kept when it leaves it and the
+// update's held_log says it is held now.
+const HELD_AD_LEAVING_S = 780;
+// A big crowd's strangers not heard for 15 minutes, for the scanner window's list (views/held_objects.js).
+let HELD_OBJECTS = null;
+import(`./views/held_objects.js?b=${BUILD_ID}`)
+  .then(m => { HELD_OBJECTS = m; })
+  .catch(err => console.warn("PadSpan: held_objects module failed to load", err));
 import(`./views/device_name.js?b=${BUILD_ID}`)
   .then(m => { DEVICE_NAME = m; })
   .catch(err => console.warn("PadSpan: device_name module failed to load", err));
@@ -687,7 +701,8 @@ function scannerStatus(radio, ads){
   if(typeof lh === "number" && lh < 120)
     return { label:t("listening"), cls:"badge", style:"background:rgba(56,189,248,.14);color:#38bdf8", title:t("Last heard {n}s ago — online and receiving BLE broadcasts", { n: Math.round(lh) }) };
   const src = radio.source || "";
-  const hasAds = Array.isArray(ads) && ads.some(a => a.source === src);
+  // held_ads: a big crowd's update left out adverts this receiver heard (#91).
+  const hasAds = radio.held_ads === true || (Array.isArray(ads) && ads.some(a => a.source === src));
   if(hasAds)
     return { label:t("listening"), cls:"badge", style:"background:rgba(56,189,248,.14);color:#38bdf8", title:t("Online and receiving BLE broadcasts (passive mode)") };
   if(typeof lh === "number" && lh < 600)
@@ -3618,6 +3633,10 @@ class PadSpanHaApp extends HTMLElement {
       if(snap && typeof snap === "object"){
         this.state.live.snapshot = snap;
         this.state.live.error = null;
+        // A big crowd: the held strangers' log followed on every update, whether the screen is drawn again or not
+        // (views/held_objects.js); not the slim update's (Optimize for scale): it lists only what it carries.
+        if(HELD_OBJECTS && !snap.slim) HELD_OBJECTS.follow(this.state, snap.objects);
+        this._mergeHeldAds();
         this._recomputeDerived();
         const objCount = snap?.objects?.summary?.total ?? 0;
         this._logEvent("snapshot", `${objCount} objects`);
@@ -5503,9 +5522,164 @@ class PadSpanHaApp extends HTMLElement {
   }
 
   /** Show a detail modal for a BLE scanner: status, network info, area, visible devices. */
-  _showScannerDetail(scanner){
+  /**
+   * A big crowd (#91, ble.held_ads): on a screen in HELD_AD_VIEWS, the adverts
+   * the update left out are put back into the live snapshot, as the list had
+   * them (by age, then address), each address|source once. Asked for once each
+   * visit to such a screen, never by the 5 s update; a failed answer shows none
+   * and is asked for again 30 s later or at the next visit. Meanwhile the
+   * screen follows what the server holds (ble.held_log, views/held_objects.js
+   * followLog): an advert leaving the update (over 13 minutes old in it) is
+   * kept when the log says it is held now; one the update has again leaves
+   * the held ones (the update's copy is shown); one the log says left goes;
+   * one the log says is held now that the screen has no copy of has it ask
+   * again, at most every 30 s; one the server let go by age goes (heard before
+   * ble.held_since_ts, in the server's time, or past ble.held_ads of them, the
+   * oldest first); a screen that missed some of the log (no update for 30 s:
+   * a page in the background, a phone asleep, a restart) keeps what it has,
+   * follows the log on from there and asks again (as above, at most every
+   * 30 s); the answer replaces the list, and what it kept from before the gap
+   * goes unless the answer has it. A page nobody can see asks again for none
+   * of these until it is seen. Any other snapshot is left as it is.
+   */
+  _mergeHeldAds(){
+    const snap = this.state.live && this.state.live.snapshot;
+    const ble = snap && snap.ble;
+    if(!ble || !(ble.held_ads > 0) || !Array.isArray(ble.advertisements) || ble._heldMerged) return;
+    if(this.state.dataMode !== "live" || !HELD_AD_VIEWS.has(this.state.view) || this._visitView !== this.state.view) return;
+    // Each held advert is {a, k: address|source, born: local ms, ts: when heard, server
+    // seconds}; `where` has the one live entry for each key (one replaced or let go is
+    // marked dead and skipped). crossed: the ones kept after leaving, oldest first from
+    // `head` (no splice, no sort each update); list: the answer's, newest first.
+    const h = this._heldAds || (this._heldAds = { list: null, served: [], pending: null, failedAt: 0, askedAt: 0,
+      reask: false, watch: new Map(), crossed: [], head: 0, where: new Map(), epoch: null, seq: 0, raw: null, merged: null });
+    const now = Date.now();
+    const key = (a) => String(a && a.address) + "|" + String(a && a.source);
+    const drop = (v) => { if(!v.dead){ v.dead = true; if(h.where.get(v.k) === v) h.where.delete(v.k); } };
+    const dropList = () => { if(h.list) for(const v of h.list) drop(v); h.list = null; };
+    const visit = this.state.view + ":" + this.state._viewVisit;
+    const inUpdate = new Set();
+    for(const a of ble.advertisements) inUpdate.add(key(a));
+    // Once each update: the log followed, the leavers kept on its word.
+    if(h.raw !== ble){
+      const log = HELD_OBJECTS ? HELD_OBJECTS.followLog(h, ble.held_log) : null;
+      if(log && log.missed){                  // missed some: what is here stays, asked again
+        h.reask = true;
+        for(let i = h.head; i < h.crossed.length; i++) h.crossed[i].doubt = true;
+      }
+      const none = new Set();
+      const joined = log ? log.joined : none, joinedNew = log ? log.joinedNew : none, left = log ? log.left : none;
+      for(const k of inUpdate){ const v = h.where.get(k); if(v) drop(v); }     // the update's copy is shown
+      const fresh = [];
+      for(const [k, v] of h.watch){
+        if(inUpdate.has(k)) continue;
+        h.watch.delete(k);
+        if(joined.has(k)) fresh.push(v);
+      }
+      const at = Number(ble.held_at);
+      for(const a of ble.advertisements){
+        const k = key(a);
+        if(a && typeof a.age_s === "number" && a.age_s >= HELD_AD_LEAVING_S) h.watch.set(k, { a, k, born: now - a.age_s * 1000, ts: at - a.age_s });
+        else h.watch.delete(k);
+      }
+      if(fresh.length){
+        fresh.sort((x, y) => x.born - y.born);
+        for(const v of fresh){ const was = h.where.get(v.k); if(was) drop(was); h.where.set(v.k, v); }
+        const last = h.crossed.length > h.head ? h.crossed[h.crossed.length - 1].born : -Infinity;
+        if(fresh[0].born >= last){ for(const v of fresh) h.crossed.push(v); }
+        else { h.crossed = h.crossed.slice(h.head).concat(fresh).sort((x, y) => x.born - y.born); h.head = 0; }
+      }
+      for(const k of left){ const v = h.where.get(k); if(v) drop(v); }
+      // Held now, and no copy of it here: asked again (at most every 30 s).
+      if(h.list) for(const k of joinedNew) if(!h.where.has(k) && !inUpdate.has(k)){ h.reask = true; break; }
+      h.raw = ble;
+    }
+    // Asked again (a failed answer, one held with no copy here, a missed part of the log) only on a page someone can see.
+    const seen = document.visibilityState !== "hidden";
+    if(h.pending){ if(!h.served.includes(visit)) h.served.push(visit); }      // the answer on its way serves this visit too
+    else if(!h.served.includes(visit) || (seen && ((h.list === null && h.failedAt && now - h.failedAt > 30000)
+            || (h.reask && now - h.askedAt > 30000)))){
+      if(!h.served.includes(visit)) h.served.push(visit);
+      if(h.served.length > 32) h.served.splice(0, h.served.length - 32);
+      h.askedAt = now; h.reask = false;
+      // Kept from before a missed part of the log: this answer says whether they are still held.
+      const doubt = [];
+      for(let i = h.head; i < h.crossed.length; i++) if(h.crossed[i].doubt && !h.crossed[i].dead) doubt.push(h.crossed[i]);
+      h.pending = this._callWS({ type: "padspan_ha/adverts_held" })
+        .then(res => {
+          if(!(res && res.log)) throw new Error("nothing held");   // not an answer (none held then): asked again
+          const ads = Array.isArray(res.advertisements) ? res.advertisements : [];
+          const got = Date.now(), srv = Number(res.now);
+          dropList();
+          // Each advert with when it was heard; the answer comes oldest last. A kept one it has too goes.
+          h.list = ads.map(a => {
+            const age = typeof a.age_s === "number" ? a.age_s : 1e9;
+            const v = { a, k: key(a), born: got - age * 1000, ts: srv - age };
+            const was = h.where.get(v.k);
+            if(was) drop(was);
+            h.where.set(v.k, v);
+            return v;
+          });
+          for(const v of doubt) drop(v);      // the ones it has were replaced just above
+          h.failedAt = 0;
+          h.epoch = res.log.epoch; h.seq = Number(res.log.seq) || 0;
+        })
+        .catch(() => { dropList(); h.failedAt = Date.now(); })
+        .finally(() => {
+          h.pending = null;
+          h.askedAt = Date.now();     // the 30 s run from the answer: a slow one, behind the log, isn't asked again at once
+          // The update in hand, followed and merged again from the answer.
+          const live = this.state.live && this.state.live.snapshot;
+          if(live && live.ble === h.merged && h.raw) live.ble = h.raw;
+          h.raw = null;
+          if(HELD_AD_VIEWS.has(this.state.view)){ this._mergeHeldAds(); this._scheduleRender(); }
+        });
+    }
+    // What the server has let go (with or without an answer): heard before the
+    // oldest it holds, then past held_ads of them, the oldest first.
+    const since = Number(ble.held_since_ts);
+    const tooOld = (v) => Number.isFinite(since) && v.ts < since - 1;
+    while(h.head < h.crossed.length && (h.crossed[h.head].dead || tooOld(h.crossed[h.head]))) drop(h.crossed[h.head++]);
+    if(h.list) while(h.list.length && (h.list[h.list.length - 1].dead || tooOld(h.list[h.list.length - 1]))) drop(h.list.pop());
+    const room = Number(ble.held_ads);
+    while(h.where.size > room){
+      if(h.list && h.list.length) drop(h.list.pop());
+      else if(h.head < h.crossed.length) drop(h.crossed[h.head++]);
+      else break;
+    }
+    if(h.head > 1024 && h.head * 2 > h.crossed.length){ h.crossed = h.crossed.slice(h.head); h.head = 0; }
+    if(!h.list) return;
+    // The update's (by age, then address) and the held ones (newest first:
+    // crossed from its end, then the answer's), merged in one pass, each
+    // advert once, its age now set in place.
+    const nCrossed = h.crossed.length - h.head;
+    const nHeld = nCrossed + h.list.length;
+    const heldAt = (j) => j < nCrossed ? h.crossed[h.crossed.length - 1 - j] : h.list[j - nCrossed];
+    const age = (a) => typeof a.age_s === "number" ? a.age_s : 1e9;
+    const before = (x, y) => age(x) < age(y) || (age(x) === age(y) && String(x.address || "") < String(y.address || ""));
+    const out = [];
+    let i = 0, j = 0, n = 0;
+    const upd = ble.advertisements;
+    while(i < upd.length || j < nHeld){
+      const v = j < nHeld ? heldAt(j) : null;
+      if(v && (v.dead || n >= room)){ j++; continue; }
+      if(v) v.a.age_s = (now - v.born) / 1000;
+      if(i < upd.length && (!v || !before(v.a, upd[i]))) out.push(upd[i++]);
+      else { out.push(v.a); j++; n++; }
+    }
+    snap.ble = h.merged = Object.assign({}, ble, { advertisements: out, _heldMerged: true });
+  }
+
+  _showScannerDetail(scanner, opening){
     const snap = this.state.live?.snapshot;
-    const devices = (snap?.objects?.list||[]).filter(
+    // A big crowd's older strangers: asked for once each time this window
+    // opens, and the window drawn again with them while it is still open.
+    const _opening = opening || "scanner:" + (this._heldScannerOpens = (this._heldScannerOpens || 0) + 1);
+    // Not with the slim update (Optimize for scale): it lists only what it carries.
+    const _objs = HELD_OBJECTS && !snap?.slim ? HELD_OBJECTS.withHeld(this._ctx(), snap?.objects, () => {
+      if (body.isConnected) this._showScannerDetail(scanner, _opening);
+    }, { always: true, opening: _opening }) : snap?.objects;
+    const devices = (_objs?.list||[]).filter(
       o => (o.sources||[]).some(s => (typeof s==="string" ? s : s.source) === scanner.source)
     ).map(o => {
       const srcEntry = (o.sources||[]).find(s => (typeof s==="string" ? s : s.source) === scanner.source);
@@ -5854,6 +6028,7 @@ class PadSpanHaApp extends HTMLElement {
     // A visit to a view: counted each time a view is drawn after another one (the rooms helper's "came back later",
     // views/ai_wizard_offer.js stepSeen, means a later visit, not only a reload).
     if(this.state.view !== this._visitView){ this._visitView = this.state.view; this.state._viewVisit = (this.state._viewVisit || 0) + 1; }
+    this._mergeHeldAds();
     // Setup steps into or out of the menu as the house's steps get done (_setupInMenu): the menu follows.
     { const _inMenu = this._setupInMenu(); if(_inMenu !== this._setupMenuShown){ this._setupMenuShown = _inMenu; this._renderNav(); } }
     this._wifiProbe();

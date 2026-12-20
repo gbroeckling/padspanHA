@@ -25,6 +25,8 @@
 
 // Basic's links (views/focus.js): which lead out to an expert screen.
 const FOCUS = await import(`./focus.js${new URL(import.meta.url).search}`);
+// A big crowd's strangers not heard for 15 minutes, asked for when this screen opens (views/held_objects.js).
+const HELD = await import(`./held_objects.js${new URL(import.meta.url).search}`);
 // Its words in the panel's language (views/i18n.js; English is the key).
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
 // Where an alert to a typed address goes: the same words as Follow's own form.
@@ -1943,7 +1945,8 @@ function _events(ctx, el){
 // ══════════════════════════════════════════════════════════════════════════════
 function _buildNotifications(ctx, el){
   const snap = (ctx.state.live && ctx.state.live.snapshot) || null;
-  const snapObjects = (snap && snap.objects && Array.isArray(snap.objects.list)) ? snap.objects.list : [];
+  const _objs = HELD.withHeld(ctx, snap && snap.objects, undefined, { always: true });
+  const snapObjects = (_objs && Array.isArray(_objs.list)) ? _objs.list : [];
   const configs = ctx.state.followAlertConfig || {};
   const seen = new Set();
   const allObjects = [];
