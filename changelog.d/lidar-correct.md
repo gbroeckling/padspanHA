@@ -1,0 +1,12 @@
+# A room scan corrects its floor plan's size
+
+### New
+- **A LiDAR room scan can correct the size of its floor's plan.** A plan's size is often a guess; a room scanned with an iPhone or iPad with LiDAR is measured. In Mapping → Library, a room scan's row, and the row of each plan of its floor with a room traced on it, now has **Check the plan's size**. It finds the room the scan is of (by its name, or you pick it), says how far off the plan is in each direction in %, shows the room's size by the scan against its size on the plan, and draws the scan over the room you traced. You choose the room's outline: a clean rectangle, as scanned (with a bay or a step the scan found), or as you drew it. It lists what will move, by kind. Nothing changes until you press **Correct the plan from this scan**. Then a backup is taken, the plan takes the scale the room says, and everything on it (rooms, receivers, lights and sensors, signal walls, fixed beacons, calibration points' places, sub-zones, furniture, doors and windows) stays on its spot of the picture. Calibration readings are not touched. **Undo** puts every record back as it was.
+- **"This plan's size looks wrong".** A plan whose size doesn't fit its picture now has a note on its Library row. That means a metre takes 15 % or more of the picture one way than the other, or the plan has exactly another floor's plan's size though its picture is another shape. The note offers **Scan a room** or **Measure**. It is only a note: nothing is stopped or changed, and it doesn't show on plans that are consistent, on room scans, on your own sketches or on blank floors.
+
+### What it can't do
+- It corrects a plan's two scales and where it sits, never its turn or its lean. A room drawn turned on the picture, or a plan that leans, gets one scale for both directions, because one room can't tell the two apart there.
+- It works from one room. If the picture itself is distorted (a photo taken at an angle), one room can't fix the rest of the plan.
+- Calibration points the robovac recorded stay where its own map put them. They were measured by the robovac, not clicked on the picture, and the card says how many stay. Lining the robovac's map up again on its card is still up to you, and doesn't move them.
+- A scan read by an earlier version may hold the wrong outline (one took the bed for the room). Such a scan is refused: import it again.
+- Undo is refused as a whole if the plan was moved or measured again after the correction. The backup taken just before is then the way back (Settings → Backup).
