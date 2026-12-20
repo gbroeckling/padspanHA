@@ -23,6 +23,13 @@ What is stored where, and what a correction changes:
                          is moved to where its spot on the picture now is (plan_carry.moves_between: carry-along's
                          own arithmetic and its own writers).
   the scan's own plan    placed on the room (its placement's origin and turn).
+What stays: the calibration points the robovac recorded (a run's or a clean's stops, the walker's accepted points). Their
+places never came from a click on this picture: each is where the robovac's own map, in its lidar's true metres, said it
+stood, carried into the house by its link (vacuum_import: a turn and a shift, no scale; vacuum_use.stop_point stores
+them with no plan of their own, map_id ""). Moved with the picture they would shrink with it, no longer agree with the
+robovac's map or with every later stop it records through the same link, and no line-up could put that right. Left
+where they are, they are off by at most the link's own placement, which lining the robovac's map up again corrects
+(robot_lineup.py). The preview counts them (kept.robovac_points) so the card can say so.
 Nothing changes until the owner presses. A backup is taken first, and a ledger (model store "scan_corrections", the
 last correction of each plan) holds a copy of every record as it was, so one Undo puts each back exactly, unless it has
 been changed since; the plan moved or measured again since stops the Undo whole.
@@ -67,8 +74,10 @@ STEP_SHARE = 0.5           # ...along at most this share of one side, is "a rect
 FACTOR = (0.25, 4.0)       # a correction outside this is not the same room
 TIE = 0.03                 # two ways round this close in overlap: the scan fits both
 LEDGER = "scan_corrections"
+NO_ROOM = ("No plan of this floor has a room traced that this scan could be. Trace the room on the floor's plan "
+           "(Mapping, Edit, Rooms), then check again.")
 OUTLINES: tuple[str, ...] = ("drawn", "rectangle", "scanned")
-ODD_PIXELS = 0.15          # a plan whose metre is this much more of its picture one way than the other: its size looks wrong
+ALREADY = 0.005            # a plan within this of the scan's scale both ways, nothing on it moving a centimetre: already right
 
 
 # ══ The fit (pure) ═════════════════════════════════════════════════════════════
@@ -126,9 +135,9 @@ def outline_kind(P: list, R: dict) -> dict[str, Any]:
     turn = -R["angle"]
     c, s = math.cos(turn), math.sin(turn)
     x0, y0, x1, y1 = R["box"]
+    Q = [(float(x) * c - float(y) * s, float(x) * s + float(y) * c) for x, y, *_ in P]
     off: list[tuple[str, float, float]] = []          # (side, how far, where along it)
-    for x, y, *_ in P:
-        qx, qy = float(x) * c - float(y) * s, float(x) * s + float(y) * c
+    for qx, qy in Q:
         out = [k for k, d in (("left", x0 - qx), ("right", qx - x1), ("top", y0 - qy), ("bottom", qy - y1)) if d > SIDE_TOL_M]
         if len(out) > 1:
             return {"kind": "shaped"}
@@ -147,17 +156,19 @@ def outline_kind(P: list, R: dict) -> dict[str, Any]:
     side = off[0][0]
     span = (y1 - y0) if side in ("left", "right") else (x1 - x0)
     lo, hi = (y0, y1) if side in ("left", "right") else (x0, x1)
-    # The stretch off the side runs from its corners off it to the nearest corner on the side either way.
+    # The stretch off the side runs from its corners off it to the nearest corner ON the side either way (a square bay's
+    # own foot corners, a slanted bay's wider ones).
+    line = {"left": lambda q: abs(q[0] - x0), "right": lambda q: abs(q[0] - x1), "top": lambda q: abs(q[1] - y0),
+            "bottom": lambda q: abs(q[1] - y1)}[side]
+    on = [q[1] if side in ("left", "right") else q[0] for q in Q if line(q) <= SIDE_TOL_M]
     at = sorted(o[2] for o in off)
-    on = sorted(p for p in ([float(x) * s + float(y) * c for x, y, *_ in P] if side in ("left", "right")
-                            else [float(x) * c - float(y) * s for x, y, *_ in P]))
-    a = max([lo] + [p for p in on if p < at[0] - 1e-6 and lo - SIDE_TOL_M <= p])
-    b = min([hi] + [p for p in on if p > at[-1] + 1e-6 and p <= hi + SIDE_TOL_M])
-    along = max(at[-1] - at[0], min(b, hi) - max(a, lo))
+    a = max([lo] + [p for p in on if p <= at[0] + 1e-6])
+    b = min([hi] + [p for p in on if p >= at[-1] - 1e-6])
+    along = min(b, hi) - max(a, lo)
     step = max(o[1] for o in off)
     if step > STEP_MAX_M or along > STEP_SHARE * span + SIDE_TOL_M:
         return {"kind": "shaped"}
-    return {"kind": "stepped", "step_m": round(step, 2), "along_m": round(at[-1] - at[0] if at[-1] > at[0] else along, 2), "side_m": round(span, 2)}
+    return {"kind": "stepped", "step_m": round(step, 2), "along_m": round(along, 2), "side_m": round(span, 2)}
 
 
 def overlap(A: list, B: list) -> float:
@@ -292,19 +303,6 @@ def _frac(t: dict, p: tuple[float, float]) -> tuple[float, float]:
     from .model_store import ModelStore  # noqa: PLC0415
     f = ModelStore.metres_to_map_frac(SimpleNamespace(data={"map_transforms": {"t": t}}), float(p[0]), float(p[1]), "t")
     return (float(f[0]), float(f[1])) if f else (0.0, 0.0)
-
-
-def odd_pixels(t: dict | None, img: dict | None) -> float | None:
-    """How much more of a plan's picture a metre takes one way than the other (0.17: 17 % more), when that is
-    ODD_PIXELS or more: a plan whose size looks wrong. None otherwise, or when it has no scale."""
-    try:
-        r = (float(img["width"]) / float(t["scale_x_m"])) / (float(img["height"]) / float(t["scale_y_m"]))
-    except (KeyError, TypeError, ValueError, ZeroDivisionError):
-        return None
-    if not math.isfinite(r) or r <= 0:
-        return None
-    off = max(r, 1 / r) - 1
-    return round(off, 3) if off >= ODD_PIXELS else None
 
 
 # ══ The house ══════════════════════════════════════════════════════════════════
@@ -459,8 +457,10 @@ def _prepare(hass: HomeAssistant, scan_id: str, map_id: str | None, room: str | 
     kind = fit["outline"]["kind"]
     options = ["drawn"] + (["rectangle"] if kind in ("rectangle", "stepped") else []) + (["scanned"] if kind in ("stepped", "shaped") else [])
     chosen = outline if outline in options else ("rectangle" if kind == "rectangle" else "drawn" if kind == "shaped" else None)
+    plan = _moves(hass, map_id, t, fit, room, chosen)
+    already = max(abs(fit["factor"][0] - 1), abs(fit["factor"][1] - 1)) < ALREADY and (plan or {}).get("shift_m", 0.0) < 0.01
     return {"rooms": rooms, "map_id": map_id, "room": room, "floor_id": floor, "map": m, "scan": sm, "t": t, "img": img, "fit": fit,
-            "options": options, "chosen": chosen, "plan": _moves(hass, map_id, t, fit, room, chosen)}
+            "pts": pts, "options": options, "chosen": chosen, "plan": plan, "already": already}
 
 
 def preview(hass: HomeAssistant, scan_id: str, map_id: str | None = None, room: str | None = None, outline: str | None = None,
@@ -471,11 +471,13 @@ def preview(hass: HomeAssistant, scan_id: str, map_id: str | None = None, room: 
     p = _prepare(hass, scan_id, map_id, room, outline, across, down)
     undo_info = _undo_info(st["model"], st["maps"], scan_id)
     if p["map_id"] is None:
-        return {"ok": True, "rooms": p["rooms"], "map_id": None, "room": None, "undo": undo_info}
+        return {"ok": True, "rooms": p["rooms"], "map_id": None, "room": None, "undo": undo_info,
+                **({} if p["rooms"] else {"message": NO_ROOM})}
     fit, plan = p["fit"], p["plan"]
-    new_t = fit["transform"]
-    to_frac = lambda P: [[round(v, 4) for v in _frac(new_t, q)] for q in P]  # noqa: E731
-    shapes = {k: to_frac(v) for k, v in fit["shapes_m"].items()}
+    # Drawn as the plan stands now: the traced room on its picture, and the scan's true room where the plan's present
+    # scale puts it (the two share their middle, which the correction keeps where it is).
+    to_frac = lambda P: [[round(v, 4) for v in _frac(p["t"], q)] for q in P]  # noqa: E731
+    shapes = {k: [[round(float(v), 4) for v in q[:2]] for q in p["pts"]] if k == "drawn" else to_frac(v) for k, v in fit["shapes_m"].items()}
     xs = [q[0] for P in shapes.values() for q in P]
     ys = [q[1] for P in shapes.values() for q in P]
     pad = 0.25 * max(max(xs) - min(xs), max(ys) - min(ys))
@@ -484,8 +486,22 @@ def preview(hass: HomeAssistant, scan_id: str, map_id: str | None = None, room: 
     return {"ok": True, "rooms": p["rooms"], "map_id": p["map_id"], "plan": str(p["map"].get("name") or ""), "room": p["room"],
             "floor_id": p["floor_id"], "fit": {k: v for k, v in fit.items() if k not in ("transform", "shapes_m")},
             "outline": {**fit["outline"], "options": p["options"], "chosen": p["chosen"]},
-            "changes": changes, "shift_m": (plan or {}).get("shift_m", 0.0),
+            "changes": changes, "shift_m": (plan or {}).get("shift_m", 0.0), "already": p["already"],
+            "kept": {"robovac_points": _robovac_points(st["cal"], p["floor_id"], p["t"])},
             "overlay": {"crop": [round(v, 4) for v in crop], **shapes}, "undo": undo_info}
+
+
+def _robovac_points(cal: Any, floor: str, t: dict) -> int:
+    """The calibration points the robovac recorded that stand on this plan's picture: they stay (the module's docstring)."""
+    from .calibration_store import ROBOT_LABEL  # noqa: PLC0415
+    n = 0
+    for q in (getattr(cal, "data", None) or {}).get("points") or []:
+        if not isinstance(q, dict) or not str(q.get("label") or "").startswith((ROBOT_LABEL, "[vacuum]")) \
+                or str(q.get("floor_id") or DEFAULT_FLOOR_ID) != floor or q.get("x_m") is None or q.get("y_m") is None:
+            continue
+        f = _frac(t, (float(q["x_m"]), float(q["y_m"])))
+        n += 0 <= f[0] <= 1 and 0 <= f[1] <= 1
+    return n
 
 
 def _measured(fit: dict, img: tuple, today: str) -> list[dict[str, Any]]:
@@ -515,7 +531,17 @@ def _moves(hass: HomeAssistant, map_id: str, t: dict, fit: dict, room: str, outl
                 m = _stores(hass)["maps"].get_map(map_id)
                 plan = {"map_id": map_id, "name": str(m.get("name") or ""), "floor_id": str(m.get("floor_id") or DEFAULT_FLOOR_ID), "at": None,
                         **{k: {} for k in (*PC.KINDS, *PC.MORE_KINDS)}, "points_hand": 0, "shift_m": 0.0}
-            plan["rooms"][room] = fit["shapes_m"][outline]
+            new = fit["shapes_m"][outline]
+            was = [[float(q[0]), float(q[1])] for q in g.get("points_m") or []]
+            # How far the outline changes: the furthest corner of either from the other's edges (whatever their order).
+            d = max([PC._edge_dist(x, y, was) for x, y in new] + [PC._edge_dist(x, y, new) for x, y in was]) if len(was) >= 3 else math.inf  # noqa: SLF001
+            if d >= 0.0005:
+                plan["rooms"][room] = new
+                plan["shift_m"] = round(max(plan.get("shift_m", 0.0), d), 2)
+            else:                                    # the room already has that outline: it stays as it is
+                plan["rooms"].pop(room, None)
+                if not any(plan.get(k) for k in (*PC.KINDS, *PC.MORE_KINDS)):
+                    return None
     return plan
 
 
@@ -662,6 +688,8 @@ async def apply(hass: HomeAssistant, scan_id: str, map_id: str, room: str, outli
     if p["map_id"] != map_id or p["room"] != room:
         raise Refused("no_room", "Pick the room the scan is of.")
     chosen = p["chosen"]
+    if p["already"]:
+        raise Refused("already", "This plan already has the size this scan says, so there is nothing to correct.")
     if chosen is None or (outline and outline != chosen):
         raise Refused("pick_outline", "Choose the room's outline first: the rectangle, as scanned, or as drawn.")
     st = _stores(hass)
