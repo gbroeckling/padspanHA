@@ -82,5 +82,8 @@
 "{room} says {what}": "{room} zegt {what}",
 "The rooms disagree: {each}.": "De kamers zijn het niet eens: {each}.",
 "{room} is off the most: if it was scanned or traced wrong, untick it to leave it out.": "{room} wijkt het meest af: als die verkeerd gescand of overgetrokken is, vink hem uit om hem weg te laten.",
-"One of them is off: untick the one scanned or traced wrong to leave it out, or check both.": "Een van beide klopt niet: vink de verkeerd gescande of overgetrokken kamer uit om hem weg te laten, of controleer beide."
+"One of them is off: untick the one scanned or traced wrong to leave it out, or check both.": "Een van beide klopt niet: vink de verkeerd gescande of overgetrokken kamer uit om hem weg te laten, of controleer beide.",
+"{room} isn't traced on this plan; its shape from the house is used.": "{room} is niet op deze plattegrond overgetrokken; zijn vorm uit het huis wordt gebruikt.",
+"No plan of this floor has {room} traced; its shape from the house is used.": "Geen plattegrond van deze verdieping heeft {room} overgetrokken; zijn vorm uit het huis wordt gebruikt.",
+"{room} was picked for this scan when it was added, but the house has no room of that name any more (renamed or removed), so the room is found as before.": "{room} is bij het toevoegen voor deze scan gekozen, maar het huis heeft geen kamer met die naam meer (hernoemd of verwijderd), dus wordt de kamer gezocht zoals voorheen."
 }

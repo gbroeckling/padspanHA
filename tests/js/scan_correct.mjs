@@ -79,12 +79,14 @@ function preview(p, o, h) {
   if (pv.ok !== false && pv.fit) {
     if (o.check) pv.check = { agrees: true, off_pct: 1.5, size: SIZE([1, 0.985]), from: ["Kitchen scan"], at: "2026-12-20T10:00:00Z" };
     if (o.checkOff) pv.check = { agrees: false, off_pct: 6.2, size: SIZE([1, 0.94]), from: ["Kitchen scan"], at: "2026-12-20T10:00:00Z" };
+    if (o.pick) pv.pick = { room: "Kitchen", state: o.pick };
     return withRooms(pv, p, o);
   }
   return pv;
 }
 function previewOne(p, o, h) {
-  if (o.noRoom) return { ok: true, rooms: [], maps: FLOOR_MAPS, map_id: null, room: null, undo: null, message: "No plan of this floor has a room traced that this scan could be." };
+  if (o.noRoom) return { ok: true, rooms: [], maps: FLOOR_MAPS, map_id: null, room: null, undo: null, message: "No plan of this floor has a room traced that this scan could be.",
+    ...(o.pickGone ? { pick: { room: "Cooking", state: "gone" } } : {}) };
   if (o.noFit) {
     return { ok: false, code: "no_fit", message: "The scan and this room are too different to be the same room. Pick the room the scan is of.",
       rooms: [{ map_id: "n1", plan: "Main plan", room: "Kitchen", score: 6.9, suggested: true }, PANTRY], maps: FLOOR_MAPS, map_id: "n1", room: "Kitchen", plan: "Main plan" };
@@ -434,6 +436,27 @@ for (const [name, o, said] of [["agrees", { check: true }, "Checked against the 
   await settle();
   root = await render(h);
   check("One room: no list of rooms and no check, as before", !q(root, '[data-scanfix="rooms"]') && !q(root, '[data-scanfix="check"]'));
+}
+
+// ── The room picked at upload: a line where the plan doesn't trace it, or it is gone ──
+for (const [name, o, said] of [["not on this plan", { pick: "not_here" }, "Kitchen isn't traced on this plan; its shape from the house is used."],
+  ["on no plan", { pick: "nowhere" }, "No plan of this floor has Kitchen traced; its shape from the house is used."],
+  ["gone", { noRoom: true, pickGone: true }, "Cooking was picked for this scan when it was added, but the house has no room of that name any more (renamed or removed), so the room is found as before."]]) {
+  const h = house(o);
+  let root = await render(h);
+  q(rowOf(root, "Kitchen scan"), '[data-scanfix="open"]').click();
+  await settle();
+  root = await render(h);
+  const k = q(root, '[data-scanfix="pick"]');
+  check(`Pick (${name}): said in one plain line`, !!k && k.textContent === said, k && k.textContent);
+}
+{
+  const h = house({ pick: "traced" });
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click();
+  await settle();
+  root = await render(h);
+  check("Pick (traced): nothing more to say", !q(root, '[data-scanfix="pick"]') && !!q(root, '[data-scanfix="card"]'));
 }
 
 // ── The size note ──

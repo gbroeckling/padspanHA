@@ -82,5 +82,8 @@
 "{room} says {what}": "{room} sagt {what}",
 "The rooms disagree: {each}.": "Die Räume sind sich nicht einig: {each}.",
 "{room} is off the most: if it was scanned or traced wrong, untick it to leave it out.": "{room} weicht am meisten ab: Wurde er falsch gescannt oder nachgezeichnet, nimm das Häkchen weg, um ihn auszulassen.",
-"One of them is off: untick the one scanned or traced wrong to leave it out, or check both.": "Einer davon stimmt nicht: Nimm beim falsch gescannten oder nachgezeichneten das Häkchen weg, um ihn auszulassen, oder prüfe beide."
+"One of them is off: untick the one scanned or traced wrong to leave it out, or check both.": "Einer davon stimmt nicht: Nimm beim falsch gescannten oder nachgezeichneten das Häkchen weg, um ihn auszulassen, oder prüfe beide.",
+"{room} isn't traced on this plan; its shape from the house is used.": "{room} ist auf diesem Grundriss nicht nachgezeichnet; seine Form aus dem Haus wird verwendet.",
+"No plan of this floor has {room} traced; its shape from the house is used.": "Kein Grundriss dieses Stockwerks hat {room} nachgezeichnet; seine Form aus dem Haus wird verwendet.",
+"{room} was picked for this scan when it was added, but the house has no room of that name any more (renamed or removed), so the room is found as before.": "{room} wurde beim Hinzufügen für diesen Scan gewählt, aber das Haus hat keinen Raum dieses Namens mehr (umbenannt oder entfernt), darum wird der Raum wie bisher gesucht."
 }

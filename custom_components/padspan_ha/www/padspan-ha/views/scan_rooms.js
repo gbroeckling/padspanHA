@@ -10,6 +10,8 @@
 // they are: from one room, not yet confirmed; confirmed by N rooms (confirmed here). A room that disagrees with the
 // rest is named with what each says; leaving it out is the owner's tick, never done for him. A scan of a room the plan
 // was not corrected from checks the correction already made: "agrees within 2%", or "says the plan is still 6% too tall".
+// Also the room picked for a scan at its upload ("Which room is this?"), where the card can't use it as traced: one
+// plain line (pickLine).
 // Its words are the "lineup" group's (scripts/i18n_coverage.py), as "plans" is near its budget.
 
 const V = new URL(import.meta.url).search;
@@ -100,4 +102,15 @@ export function block(ctx, s, pv, reload) {
         : t("One of them is off: untick the one scanned or traced wrong to leave it out, or check both."))]));
   }
   return box;
+}
+
+/** The room picked for this scan at its upload, where the card can't use it as traced (the server's `pick`): read from
+ *  the house's own outline on this plan, or gone since (renamed or removed) and the room found as before. null else. */
+export function pickLine(ctx, pv) {
+  const p = pv && pv.pick;
+  if (!p || !p.state || p.state === "traced") return null;
+  const w = p.state === "gone" ? t("{room} was picked for this scan when it was added, but the house has no room of that name any more (renamed or removed), so the room is found as before.", { room: p.room })
+    : p.state === "nowhere" ? t("No plan of this floor has {room} traced; its shape from the house is used.", { room: p.room })
+      : t("{room} isn't traced on this plan; its shape from the house is used.", { room: p.room });
+  return ctx.helpers.el("div", { "data-scanfix": "pick", style: "margin:6px 0;font-size:13px;line-height:1.5;color:" + (p.state === "gone" ? "#f59e0b" : "#cbd5e1") }, w);
 }

@@ -15,7 +15,8 @@
 // side by side, and the correction waits for his pick; a poor match or a stretch is a warning, corrected only "anyway".
 // Each question, and quietly any correction, offers to line the scan up by hand (scan_lineup.js).
 // Where other scanned rooms bear on the plan, the rooms together say its size (scan_rooms.js: each room's own say, its
-// tick, the rooms' disagreement, and a scan's check of a correction already made).
+// tick, the rooms' disagreement, and a scan's check of a correction already made). The room picked for a scan at its
+// upload is the one the card opens on (the server's), its line said where the plan doesn't trace it or it is gone.
 // Also here: the quiet "This plan's size looks wrong" note (sizeLooksWrong), on a plan whose two scales disagree with its
 // picture's proportions, or whose size is exactly another floor's plan's while its picture is another shape, and only
 // where its floor has a room scan (a house that never scanned sees nothing new); Hide ends it for that plan (its own
@@ -352,6 +353,7 @@ function card(ctx, scan, maps, opts) {
     return box;
   }
   if (!pv.map_id) {
+    { const k = ROOMS.pickLine(ctx, pv); if (k) box.appendChild(k); }
     box.appendChild(P(ctx, pv.message || t("Which room is this scan of? Its name doesn't say, so pick the room traced on the floor's plan.")));
     box.appendChild(row(ctx, rooms.length ? [pick(), close] : [close]));
     const o = LINEUP.opener(ctx, s, pv, false); if (o) box.appendChild(o);
@@ -361,6 +363,7 @@ function card(ctx, scan, maps, opts) {
   const fit = pv.fit || {}, rm = fit.room_m || {}, plan = (maps || []).find(m => m.id === pv.map_id);
   box.appendChild(row(ctx, [el("span", { style: "font-size:13px;color:#cbd5e1" }, t("The scan is of:")), rooms.length > 1 ? pick()
     : el("span", { style: "font-size:13px;color:#e2e8f0;font-weight:600" }, t("{room}, on {plan}", { room: pv.room, plan: pv.plan }))]));
+  { const k = ROOMS.pickLine(ctx, pv); if (k) box.appendChild(k); }
   const ways = Array.isArray(pv.ways) && pv.ways.length === 2 && !pv.already;
   const question = !!pv.warning || ways;
   // A poor match or a stretch: said, with its reason; the owner may still correct it (a backup and Undo).
