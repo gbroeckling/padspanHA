@@ -56,7 +56,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
     "mapping": ("views/maps.js",),
     "stack": ("views/maps.js#stack",),
     "plans": ("views/scale_nudge.js", "views/plan_measure.js", "views/wizard_build.js", "views/rough_plan.js",
-              "views/ai_wizard_offer.js"),
+              "views/ai_wizard_offer.js", "views/scan_correct.js"),
     "calibration": ("views/calibration.js", "views/calibration_results.js", "views/calibration_walk.js"),
     "beacon": ("views/calibration.js#beacon",),
     "screens": ("views/overview.js", "views/location_health.js", "views/whos_where.js", "views/receiver_room.js", "views/map_text.js",

@@ -308,5 +308,97 @@
 "Its LiDAR measures the walls for you: nothing to draw or measure. A few minutes, step by step.": "Zijn LiDAR meet de muren voor je: niets te tekenen of te meten. Een paar minuten, stap voor stap.",
 "Charge the battery, and start at one end of the floor. You'll scan one room at a time; if the app lets you walk on into the next room, carry on.": "Laad de batterij op en begin aan één kant van de verdieping. Je scant één kamer tegelijk; als de app je laat doorlopen naar de volgende kamer, ga dan door.",
 "If the app lets you, walk through the doorway into the next room without stopping the scan.": "Als de app het toelaat, loop dan door de deuropening naar de volgende kamer zonder de scan te stoppen.",
-"When you're done, press Done or Finish in the app.": "Als je klaar bent, druk dan in de app op “Done” of “Finish”."
+"When you're done, press Done or Finish in the app.": "Als je klaar bent, druk dan in de app op “Done” of “Finish”.",
+"This plan's size looks wrong: it is exactly the size of {other}, a plan of another floor, though its picture is another shape.": "De grootte van deze plattegrond lijkt niet te kloppen: hij is precies zo groot als {other}, een plattegrond van een andere verdieping, terwijl zijn afbeelding een andere vorm heeft.",
+"This plan's size looks wrong: a metre takes {pct}% more of its picture across than down.": "De grootte van deze plattegrond lijkt niet te kloppen: een meter beslaat in de breedte {pct}% meer van de afbeelding dan in de hoogte.",
+"This plan's size looks wrong: a metre takes {pct}% more of its picture down than across.": "De grootte van deze plattegrond lijkt niet te kloppen: een meter beslaat in de hoogte {pct}% meer van de afbeelding dan in de breedte.",
+"A room scanned with a LiDAR iPhone or iPad can say its true size; or measure it again.": "Een kamer die met een iPhone of iPad met LiDAR is gescand, kan de echte grootte geven; of meet hem opnieuw op.",
+"Check it against the scan": "Vergelijken met de scan",
+"Scan a room": "Een kamer scannen",
+"Nothing was changed.": "Er is niets veranderd.",
+"Corrected: the plan is now {w} by {h}.": "Gecorrigeerd: de plattegrond is nu {w} bij {h}.",
+"A backup from just before is in Settings → Backup.": "Een back-up van vlak daarvoor staat in Instellingen → Back-up.",
+"Put back as it was.": "Teruggezet zoals het was.",
+"Across: the plan is right, within 1%.": "Breedte: de plattegrond klopt, op 1% na.",
+"Across: the plan is {pct}% too big.": "Breedte: de plattegrond is {pct}% te groot.",
+"Across: the plan is {pct}% too small.": "Breedte: de plattegrond is {pct}% te klein.",
+"Down: the plan is right, within 1%.": "Hoogte: de plattegrond klopt, op 1% na.",
+"Down: the plan is {pct}% too big.": "Hoogte: de plattegrond is {pct}% te groot.",
+"Down: the plan is {pct}% too small.": "Hoogte: de plattegrond is {pct}% te klein.",
+"Both ways: the plan is right, within 1%.": "In beide richtingen: de plattegrond klopt, op 1% na.",
+"Both ways: the plan is {pct}% too big.": "In beide richtingen: de plattegrond is {pct}% te groot.",
+"Both ways: the plan is {pct}% too small.": "In beide richtingen: de plattegrond is {pct}% te klein.",
+"Correct the plan from this scan": "De plattegrond corrigeren met deze scan",
+"Pick the room…": "Kies de kamer…",
+"{room}, on {plan}": "{room}, op {plan}",
+"Which room is this scan of? Its name doesn't say, so pick the room traced on the floor's plan.": "Van welke kamer is deze scan? De naam zegt het niet, dus kies de kamer die op de plattegrond van de verdieping is getekend.",
+"The scan is of:": "De scan is van:",
+"The room by the scan: {a} by {b}. As the plan has it now: {c} by {d}.": "De kamer volgens de scan: {a} bij {b}. Zoals de plattegrond hem nu heeft: {c} bij {d}.",
+"The plan is leaning, so one scale is used both ways.": "De plattegrond staat scheef, dus één schaal geldt in beide richtingen.",
+"The room's walls don't run along the picture's edges, so one room can't tell the two directions apart: one scale is used both ways.": "De muren van de kamer lopen niet langs de randen van de afbeelding, dus één kamer kan de twee richtingen niet uit elkaar houden: één schaal geldt voor beide.",
+"Corrected, a metre is the same share of the picture both ways, as on a drawing to scale: the scan and the drawing agree.": "Gecorrigeerd beslaat een meter in beide richtingen even veel van de afbeelding, zoals op een tekening op schaal: de scan en de tekening kloppen met elkaar.",
+"Dashed: the room as traced. Green: the room as the scan measures it, at the plan's present size.": "Gestippeld: de kamer zoals getekend. Groen: de kamer zoals de scan hem meet, op de huidige grootte van de plattegrond.",
+"This plan already has the size this scan says.": "Deze plattegrond heeft al de grootte die deze scan aangeeft.",
+"The room's outline": "De omtrek van de kamer",
+"A clean rectangle": "Een strakke rechthoek",
+"{a} by {b}: the scan's walls, without the step.": "{a} bij {b}: de muren van de scan, zonder de uitsprong.",
+"{a} by {b}, as scanned.": "{a} bij {b}, zoals gescand.",
+"As scanned": "Zoals gescand",
+"With its step: {step} out, along {along}.": "Met de uitsprong: {step} naar buiten, over {along}.",
+"The scan's own outline.": "De eigen omtrek van de scan.",
+"As you drew it": "Zoals je hem hebt getekend",
+"Your outline keeps its shape, at the new size.": "Je omtrek houdt zijn vorm, op de nieuwe grootte.",
+"What moves with it, each to its same spot on the picture (up to {d}):": "Wat meegaat, elk naar dezelfde plek op de afbeelding (tot {d}):",
+"Working…": "Bezig…",
+"Choose the room's outline first.": "Kies eerst de omtrek van de kamer.",
+"Nothing changes until you press it. A backup is taken first, and Undo puts everything back.": "Er verandert niets tot je drukt. Eerst wordt een back-up gemaakt, en Ongedaan maken zet alles terug.",
+"This scan corrected {plan}.": "Deze scan heeft {plan} gecorrigeerd.",
+"Undo": "Ongedaan maken",
+"This scan can check the size of its floor's plan.": "Deze scan kan de grootte van de plattegrond van zijn verdieping controleren.",
+"A room scan of this floor can check this plan's size.": "Een kamerscan van deze verdieping kan de grootte van deze plattegrond controleren.",
+"Check the plan's size": "Grootte van de plattegrond controleren",
+"{n} things on it moved with it.": {
+"one": "1 ding erop is meegegaan.",
+"other": "{n} dingen erop zijn meegegaan."
+},
+"Put back as it was, but for {n} things changed since, left as they are.": {
+"one": "Teruggezet zoals het was, behalve 1 ding dat sindsdien is veranderd en blijft zoals het is.",
+"other": "Teruggezet zoals het was, behalve {n} dingen die sindsdien zijn veranderd en blijven zoals ze zijn."
+},
+"{n} room outlines": {
+"one": "1 kameromtrek",
+"other": "{n} kameromtrekken"
+},
+"{n} receivers": {
+"one": "{n} ontvanger",
+"other": "{n} ontvangers"
+},
+"{n} calibration points (their places; their readings stay)": {
+"one": "1 kalibratiepunt (de plek; de metingen blijven)",
+"other": "{n} kalibratiepunten (hun plekken; hun metingen blijven)"
+},
+"{n} lights and sensors": {
+"one": "1 lamp of sensor",
+"other": "{n} lampen en sensoren"
+},
+"{n} signal walls": {
+"one": "1 signaalmuur",
+"other": "{n} signaalmuren"
+},
+"{n} fixed beacons": {
+"one": "1 vast baken",
+"other": "{n} vaste bakens"
+},
+"{n} sub-zones": {
+"one": "1 subzone",
+"other": "{n} subzones"
+},
+"{n} doors and windows": {
+"one": "1 deur of raam",
+"other": "{n} deuren en ramen"
+},
+"{n} points the robovac recorded stay where its own map put them: they were measured by the robovac, not on this picture.": {
+"one": "1 punt dat de robotstofzuiger heeft vastgelegd, blijft waar zijn eigen kaart het neerzette: het is door de robotstofzuiger gemeten, niet op deze afbeelding.",
+"other": "{n} punten die de robotstofzuiger heeft vastgelegd, blijven waar zijn eigen kaart ze neerzette: ze zijn door de robotstofzuiger gemeten, niet op deze afbeelding."
+}
 }

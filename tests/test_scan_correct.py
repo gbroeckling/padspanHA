@@ -15,6 +15,9 @@ from __future__ import annotations
 import copy
 import json
 import math
+import shutil
+import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -39,6 +42,9 @@ _BAY = [[0, 0], [3.4, 0], [3.4, 2.4], [2.2, 2.4], [2.2, 2.8], [1.2, 2.8], [1.2, 
 # so a spot at fraction f of the picture goes from (10 fx, 8 fy) to (0.45 + 8.5 fx, 0.5 + 6.4 fy).
 _to = lambda x, y: [round(0.45 + 0.85 * x, 3), round(0.5 + 0.8 * y, 3)]  # noqa: E731
 _ROBOT = "[robot] rr_1a2b3c Kitchen (tag 0.12 m above the floor)"
+_ROOT = Path(__file__).resolve().parents[1]
+_WWW = _ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
+_NODE = shutil.which("node")
 
 
 def _scan_map(pts: list, name: str = "Kitchen scan", floor: str = "main", walls: list | None = None) -> tuple[dict, dict]:
@@ -309,3 +315,13 @@ def test_the_commands_are_an_administrators_and_registered():
     src = open(W.__file__, encoding="utf-8").read()
     assert "scan_correct" in src
     assert S.WS_COMMANDS == (S.ws_scan_correct_preview, S.ws_scan_correct_apply, S.ws_scan_correct_undo)
+
+
+@pytest.mark.skipif(_NODE is None, reason="node is not installed")
+def test_the_panel_card_and_the_size_note():
+    """tests/js/scan_correct.mjs: the card and the note through the real Mapping view, against a fake server."""
+    res = subprocess.run([_NODE, str(_ROOT / "tests" / "js" / "scan_correct.mjs"), str(_WWW)], capture_output=True, text=True, timeout=180)
+    lines = [ln for ln in res.stdout.splitlines() if ln.startswith("{")]
+    assert lines, f"the harness itself failed:\n{res.stderr[-3000:]}"
+    out = json.loads(lines[-1])
+    assert len(out["cases"]) >= 30 and not out["failures"], json.dumps(out["failures"], indent=1)

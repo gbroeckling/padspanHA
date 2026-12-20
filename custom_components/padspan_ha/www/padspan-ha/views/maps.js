@@ -79,6 +79,9 @@ const SNAP = await import(`./room_snap.js${new URL(import.meta.url).search}`);
 // Carry-along (plan_carry.js): a moved plan's line on its Library row, and the list of what could move with it.
 const CARRY = await import(`./plan_carry.js${new URL(import.meta.url).search}`)
   .catch(err => { console.warn("PadSpan: plan_carry failed to load", err); return null; });
+// A room scan corrects its floor's plan, and the "size looks wrong" note (scan_correct.js): lines on the Library's rows.
+const SCANFIX = await import(`./scan_correct.js${new URL(import.meta.url).search}`)
+  .catch(err => { console.warn("PadSpan: scan_correct failed to load", err); return null; });
 const VACUUM = await import(`./vacuum_import.js${new URL(import.meta.url).search}`)
   .catch(err => { console.warn("PadSpan: vacuum_import failed to load", err); return null; });
 // The 90-day trial card, shared by every paid wall (trial_offer.js).
@@ -755,6 +758,8 @@ function _library(ctx, maps, activeId, helpBtn, isBasic){
     ]);
     { const n = NUDGE && NUDGE.reminderLine(ctx, m, () => _openMeasure(ctx, m.id, "reminder")); if (n) left.appendChild(n); }
     { const c = CARRY && CARRY.line(ctx, m); if (c) left.appendChild(c); }
+    { const n = SCANFIX && SCANFIX.sizeNote(ctx, m, maps, () => _openMeasure(ctx, m.id), () => ROUGH && ROUGH.startWalk(ctx)); if (n) left.appendChild(n); }
+    { const c = SCANFIX && SCANFIX.line(ctx, m, maps); if (c) left.appendChild(c); }
     { const n = _starterNote(ctx, m, false); if (n) left.appendChild(n); }
 
     const actions = el("div",{style:"display:flex;gap:8px;align-items:center;flex-shrink:0;flex-wrap:wrap"});

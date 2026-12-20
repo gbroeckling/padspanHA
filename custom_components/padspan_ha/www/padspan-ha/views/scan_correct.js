@@ -1,0 +1,303 @@
+// PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+// Copyright (C) 2026 Garry Broeckling
+// Licensed under the GNU General Public License v3.0
+// See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
+//
+// A room scan corrects its floor's plan (scan_correct.py; owner, 2026-12-18: "That is the purpose of the lidar"). A LiDAR
+// scan is in true metres; a plan's scale is often a guess. On a scan's row in Mapping → Library, and on the row of each
+// plan of its floor, one line offers to check the plan against the scan. Opened, the card says how far off the plan is
+// (each direction in %, and the room's size by the scan against by the plan), draws the scan over the traced room, asks
+// which outline the room takes (a clean rectangle, as scanned with its step, or as drawn), lists what will move, and only
+// "Correct the plan from this scan" changes anything: the plan takes the scale the room says and everything on it stays
+// on its spot of the picture, after a backup the server takes first. Undo afterwards. Points the robovac recorded stay
+// (they come from its own map, not from this picture), and the card says so.
+// Also here: the quiet "This plan's size looks wrong" note (sizeLooksWrong), on a plan whose two scales disagree with its
+// picture's proportions, or whose size is exactly another floor's plan's while its picture is another shape. It informs;
+// it never stops anything. Each only for an administrator on the house's own data, never on a wall screen.
+
+const V = new URL(import.meta.url).search;
+const PM = await import(`./plan_measure.js${V}`);
+const { btn, P, MUTED, row } = PM;
+// Its words in the panel's language (views/i18n.js; English is the key).
+const { t, tn } = await import(`./i18n.js${V}`);
+
+export const ODD = 0.15;       // a metre this much more of the picture one way than the other: the plan's size looks wrong
+export const SAME_M = 0.01;    // two plans' sizes this close are the same size...
+export const SHAPE = 0.03;     // ...and two pictures whose proportions differ by more than this are different pictures
+const SKIP = new Set(["scan", "sketch", "blank"]);   // true by making, or said not to scale by the owner
+const st = (ctx) => ctx.state._scanCorrect || (ctx.state._scanCorrect = { open: null, row: null, pv: null, busy: false, msg: "", map_id: null, room: null, outline: null });
+const allowed = (ctx) => ctx.state.dataMode === "live" && !ctx.state.kioskMode && !(ctx.hass && ctx.hass.user && ctx.hass.user.is_admin === false);
+const L = (ctx, m) => PM.lengthText(m, PM.feetOn(ctx));
+const isScan = (m) => !!(m && m.kind === "scan" && m.scan && Array.isArray(m.scan.rooms) && m.scan.rooms.length);
+/** The room scans on a floor, the newest first. */
+export const scansOn = (maps, floorId) => (maps || []).filter(m => isScan(m) && String(m.floor_id || "main") === String(floorId || "main"))
+  .sort((a, b) => String(b.created || "").localeCompare(String(a.created || "")));
+
+// ── The plan's size looks wrong (pure) ────────────────────────────────────────
+const scaleOf = (tfs, m) => { const tf = (tfs || {})[m.id]; const sx = Number(tf && tf.scale_x_m), sy = Number(tf && tf.scale_y_m);
+  return sx > 0 && sy > 0 ? [sx, sy] : null; };
+const sizeOf = (m) => { const w = Number(m && m.image && m.image.width), h = Number(m && m.image && m.image.height); return w > 0 && h > 0 ? [w, h] : null; };
+/** How much more of the picture a metre takes across than down (1: square pixels), or null. */
+const pixels = (m, tfs) => { const s = scaleOf(tfs, m), px = sizeOf(m); return s && px ? (px[0] / s[0]) / (px[1] / s[1]) : null; };
+
+/** Why this plan's size looks wrong, or null when it doesn't: {why: "pixels", off, across} (a metre is `off` more of the
+ *  picture across than down, or down than across) or {why: "same", other, off} (exactly the size of `other`, a plan of
+ *  another floor, though its picture is another shape: said on the one of the two further from square pixels). */
+export function sizeLooksWrong(map, maps, tfs) {
+  if (!map || SKIP.has(map.kind)) return null;
+  const r = pixels(map, tfs);
+  if (!r) return null;
+  const off = Math.max(r, 1 / r) - 1;
+  if (off >= ODD) return { why: "pixels", off, across: r > 1 };
+  const s = scaleOf(tfs, map), px = sizeOf(map);
+  for (const o of maps || []) {
+    if (!o || o.id === map.id || SKIP.has(o.kind) || String(o.floor_id || "main") === String(map.floor_id || "main")) continue;
+    const so = scaleOf(tfs, o), po = sizeOf(o), ro = pixels(o, tfs);
+    if (!so || !po || !ro || Math.abs(so[0] - s[0]) > SAME_M || Math.abs(so[1] - s[1]) > SAME_M) continue;
+    const shape = Math.abs((px[0] / px[1]) / (po[0] / po[1]) - 1);
+    if (shape > SHAPE && Math.abs(Math.log(r)) > Math.abs(Math.log(ro))) return { why: "same", other: String(o.name || o.id), off };
+  }
+  return null;
+}
+
+/** The note on a plan's Library row, or null. `onMeasure` opens Edit → Measure on it; `onScan` the room scan's
+ *  walk-through. Where a scan of its floor is in, its own button opens the check instead. */
+export function sizeNote(ctx, map, maps, onMeasure, onScan) {
+  if (!allowed(ctx)) return null;
+  const w = sizeLooksWrong(map, maps, (ctx.state.model && ctx.state.model.map_transforms) || {});
+  if (!w) return null;
+  const { el } = ctx.helpers, pct = Math.round(w.off * 100), scan = scansOn(maps, map.floor_id)[0];
+  const said = w.why === "same"
+    ? t("This plan's size looks wrong: it is exactly the size of {other}, a plan of another floor, though its picture is another shape.", { other: w.other })
+    : w.across ? t("This plan's size looks wrong: a metre takes {pct}% more of its picture across than down.", { pct })
+      : t("This plan's size looks wrong: a metre takes {pct}% more of its picture down than across.", { pct });
+  return el("div", { "data-scanfix": "size-note", style: "margin-top:4px;font-size:12px;color:#fbbf24;line-height:1.5" }, [
+    el("div", {}, said + " " + t("A room scanned with a LiDAR iPhone or iPad can say its true size; or measure it again.")),
+    row(ctx, [
+      scan ? btn(ctx, t("Check it against the scan"), () => open(ctx, scan.id, map.id), { attrs: { "data-scanfix": "note-check" } })
+        : btn(ctx, t("Scan a room"), () => onScan && onScan(), { attrs: { "data-scanfix": "note-scan" } }),
+      btn(ctx, t("Measure"), () => onMeasure && onMeasure(), { attrs: { "data-scanfix": "note-measure" } })], "margin:4px 0")]);
+}
+
+// ── The check ─────────────────────────────────────────────────────────────────
+function open(ctx, scanId, rowId) {
+  const s = st(ctx);
+  Object.assign(s, { open: scanId, row: rowId, pv: null, msg: "", map_id: null, room: null, outline: null });
+  load(ctx);
+}
+
+async function load(ctx) {
+  const s = st(ctx);
+  s.busy = true; ctx.actions.renderRooms();
+  const q = { type: "padspan_ha/scan_correct_preview", scan_id: s.open };
+  if (s.map_id && s.room) Object.assign(q, { map_id: s.map_id, room: s.room });
+  if (s.outline) q.outline = s.outline;
+  let r;
+  try { r = await ctx.actions.callWS(q); } catch (e) { r = { ok: false, message: (e && e.message) || t("That didn't work. Try again in a moment.") }; }
+  s.busy = false; s.pv = r || { ok: false };
+  if (r && r.ok !== false && r.map_id) { s.map_id = r.map_id; s.room = r.room; s.outline = (r.outline && r.outline.chosen) || null; }
+  ctx.actions.renderRooms();
+}
+
+async function refreshHouse(ctx) {
+  if (ctx.actions.modelRefresh) await Promise.resolve(ctx.actions.modelRefresh()).catch(() => {});
+  if (ctx.actions.mapsRefresh) await Promise.resolve(ctx.actions.mapsRefresh()).catch(() => {});
+}
+
+async function apply(ctx) {
+  const s = st(ctx);
+  s.busy = true; s.msg = ""; ctx.actions.renderRooms();
+  let r;
+  try { r = await ctx.actions.callWS({ type: "padspan_ha/scan_correct_apply", scan_id: s.open, map_id: s.map_id, room: s.room, outline: s.outline }); }
+  catch (e) { r = { ok: false, message: (e && e.message) || t("That didn't work. Try again in a moment.") }; }
+  s.busy = false;
+  if (!r || r.ok === false) { s.msg = (r && r.message) || t("Nothing was changed."); ctx.actions.renderRooms(); return; }
+  const n = Object.values(r.moved || {}).reduce((a, b) => a + (Number(b) || 0), 0), size = (r.plan_m && r.plan_m.new) || [];
+  s.msg = t("Corrected: the plan is now {w} by {h}.", { w: L(ctx, size[0]), h: L(ctx, size[1]) }) + " "
+    + tn(n, "1 thing on it moved with it.", "{n} things on it moved with it.") + " "
+    + t("A backup from just before is in Settings → Backup.");
+  await refreshHouse(ctx);
+  s.outline = null;
+  await load(ctx);
+}
+
+async function undo(ctx, mapId) {
+  const s = st(ctx);
+  s.busy = true; s.msg = ""; ctx.actions.renderRooms();
+  let r;
+  try { r = await ctx.actions.callWS({ type: "padspan_ha/scan_correct_undo", map_id: mapId }); }
+  catch (e) { r = { ok: false, message: (e && e.message) || t("That didn't work. Try again in a moment.") }; }
+  s.busy = false;
+  if (!r || r.ok === false) { s.msg = (r && r.message) || t("Nothing was changed."); ctx.actions.renderRooms(); return; }
+  s.msg = r.left_as_is ? tn(r.left_as_is, "Put back as it was, but for 1 thing changed since, left as it is.", "Put back as it was, but for {n} things changed since, left as they are.")
+    : t("Put back as it was.");
+  await refreshHouse(ctx);
+  s.outline = null;
+  await load(ctx);
+}
+
+/** "Across: the plan is 14% too big", for one direction's correction factor (the true size over the plan's). */
+const OFF = (pct) => ({
+  across: [t("Across: the plan is right, within 1%."), t("Across: the plan is {pct}% too big.", { pct }), t("Across: the plan is {pct}% too small.", { pct })],
+  down: [t("Down: the plan is right, within 1%."), t("Down: the plan is {pct}% too big.", { pct }), t("Down: the plan is {pct}% too small.", { pct })],
+  both: [t("Both ways: the plan is right, within 1%."), t("Both ways: the plan is {pct}% too big.", { pct }), t("Both ways: the plan is {pct}% too small.", { pct })],
+});
+export function offWords(dir, f) {
+  const pct = Math.round(Math.abs(1 / f - 1) * 100), w = OFF(pct)[dir];
+  return pct < 1 ? w[0] : f < 1 ? w[1] : w[2];
+}
+
+const KIND_WORDS = () => ({
+  rooms: (n) => tn(n, "1 room outline", "{n} room outlines"),
+  receivers: (n) => tn(n, "1 receiver", "{n} receivers"),
+  points: (n) => tn(n, "1 calibration point (its place; its readings stay)", "{n} calibration points (their places; their readings stay)"),
+  devices: (n) => tn(n, "1 light or sensor", "{n} lights and sensors"),
+  walls: (n) => tn(n, "1 signal wall", "{n} signal walls"),
+  beacons: (n) => tn(n, "1 fixed beacon", "{n} fixed beacons"),
+  zones: (n) => tn(n, "1 sub-zone", "{n} sub-zones"),
+  furniture: (n) => tn(n, "1 piece of furniture", "{n} pieces of furniture"),
+  openings: (n) => tn(n, "1 door or window", "{n} doors and windows"),
+});
+
+/** The scan over the traced room, on the plan's picture at its present size (the server's overlay, fractions). */
+function drawing(ctx, plan, ov, chosen) {
+  const W = Number(plan && plan.image && plan.image.width) || 1000, H = Number(plan && plan.image && plan.image.height) || 1000;
+  const c = ov.crop || [0, 0, 1, 1], NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", [c[0] * W, c[1] * H, Math.max(1, (c[2] - c[0]) * W), Math.max(1, (c[3] - c[1]) * H)].map(v => v.toFixed(1)).join(" "));
+  svg.setAttribute("style", "width:100%;max-height:220px;background:#0b1410;border-radius:6px;display:block;margin:6px 0");
+  svg.setAttribute("data-scanfix", "drawing");
+  const url = ctx.helpers.mapImageUrl ? ctx.helpers.mapImageUrl(plan) : null;
+  if (url) {
+    const im = document.createElementNS(NS, "image");
+    for (const [k, v] of [["href", url], ["x", 0], ["y", 0], ["width", W], ["height", H], ["preserveAspectRatio", "none"], ["opacity", "0.55"]]) im.setAttribute(k, String(v));
+    svg.appendChild(im);
+  }
+  const poly = (pts, style) => {
+    if (!Array.isArray(pts) || pts.length < 3) return;
+    const p = document.createElementNS(NS, "polygon");
+    p.setAttribute("points", pts.map(q => `${(Number(q[0]) * W).toFixed(1)},${(Number(q[1]) * H).toFixed(1)}`).join(" "));
+    p.setAttribute("style", style + ";vector-effect:non-scaling-stroke");
+    svg.appendChild(p);
+  };
+  poly(ov.drawn, "fill:none;stroke:#fbbf24;stroke-width:2;stroke-dasharray:6 4");
+  poly(chosen === "rectangle" ? ov.rectangle : ov.scanned, "fill:rgba(82,183,136,0.18);stroke:#52b788;stroke-width:2");
+  return svg;
+}
+
+function card(ctx, scan, maps) {
+  const { el } = ctx.helpers, s = st(ctx), pv = s.pv;
+  const box = el("div", { "data-scanfix": "card", style: "margin:6px 0;padding:10px 12px;border:1px solid #1a4228;border-radius:8px;background:#0a1a12" });
+  box.appendChild(el("div", { style: "font-weight:700;font-size:14px;color:#e2e8f0" }, t("Correct the plan from this scan")));
+  const close = btn(ctx, t("Close"), () => { Object.assign(s, { open: null, row: null, pv: null, msg: "" }); ctx.actions.renderRooms(); }, { attrs: { "data-scanfix": "close" } });
+  if (!pv) { box.appendChild(MUTED(ctx, t("Reading the scan…"))); return box; }
+  if (pv.ok === false) { box.appendChild(P(ctx, pv.message || t("Nothing was changed."), "color:#f59e0b")); box.appendChild(row(ctx, [close])); return box; }
+  const rooms = Array.isArray(pv.rooms) ? pv.rooms : [];
+  const pick = () => {
+    const sel = el("select", { "data-scanfix": "room", style: "font-size:12px;max-width:100%" });
+    if (!pv.map_id) sel.appendChild(el("option", { value: "" }, t("Pick the room…")));
+    for (const c of rooms) {
+      const o = el("option", { value: JSON.stringify([c.map_id, c.room]) }, t("{room}, on {plan}", { room: c.room, plan: c.plan }));
+      if (c.map_id === pv.map_id && c.room === pv.room) o.selected = true;
+      sel.appendChild(o);
+    }
+    sel.addEventListener("change", () => { try { const [m, r] = JSON.parse(sel.value); Object.assign(s, { map_id: m, room: r, outline: null }); load(ctx); } catch (_e) { /* the empty choice */ } });
+    return sel;
+  };
+  if (!pv.map_id) {
+    box.appendChild(P(ctx, pv.message || t("Which room is this scan of? Its name doesn't say, so pick the room traced on the floor's plan.")));
+    box.appendChild(row(ctx, rooms.length ? [pick(), close] : [close]));
+    return box;
+  }
+  const fit = pv.fit || {}, f = fit.factor || [1, 1], rm = fit.room_m || {}, plan = (maps || []).find(m => m.id === pv.map_id);
+  box.appendChild(row(ctx, [el("span", { style: "font-size:13px;color:#cbd5e1" }, t("The scan is of:")), rooms.length > 1 ? pick()
+    : el("span", { style: "font-size:13px;color:#e2e8f0;font-weight:600" }, t("{room}, on {plan}", { room: pv.room, plan: pv.plan }))]));
+  // How far off the plan is.
+  const off = el("div", { "data-scanfix": "off", style: "margin:6px 0;font-size:13px;color:#e2e8f0;line-height:1.6" });
+  if (fit.how === "one") off.appendChild(el("div", {}, offWords("both", f[0])));
+  else { off.appendChild(el("div", {}, offWords("across", f[0]))); off.appendChild(el("div", {}, offWords("down", f[1]))); }
+  box.appendChild(off);
+  if (rm.scan && rm.plan) {
+    box.appendChild(P(ctx, t("The room by the scan: {a} by {b}. As the plan has it now: {c} by {d}.",
+      { a: L(ctx, rm.scan[0]), b: L(ctx, rm.scan[1]), c: L(ctx, rm.plan[0]), d: L(ctx, rm.plan[1]) })));
+  }
+  if (fit.how === "one") {
+    box.appendChild(MUTED(ctx, fit.why_one === "leaning" ? t("The plan is leaning, so one scale is used both ways.")
+      : t("The room's walls don't run along the picture's edges, so one room can't tell the two directions apart: one scale is used both ways.")));
+  } else if (fit.how === "square") {
+    box.appendChild(MUTED(ctx, t("Corrected, a metre is the same share of the picture both ways, as on a drawing to scale: the scan and the drawing agree.")));
+  }
+  const ol = pv.outline || {}, options = Array.isArray(ol.options) ? ol.options : [];
+  if (pv.overlay) {
+    box.appendChild(drawing(ctx, plan, pv.overlay, s.outline || "scanned"));
+    box.appendChild(MUTED(ctx, t("Dashed: the room as traced. Green: the room as the scan measures it, at the plan's present size.")));
+  }
+  if (pv.already) {
+    box.appendChild(P(ctx, t("This plan already has the size this scan says."), "color:#52b788"));
+  } else {
+    // The room's outline: the scan's rectangle, the scan as it is (with its step), or the outline as traced.
+    if (options.length > 1) {
+      box.appendChild(el("div", { style: "font-size:13px;font-weight:600;color:#e2e8f0;margin-top:8px" }, t("The room's outline")));
+      const sr = fit.scan_rect || rm.scan || [0, 0];
+      const OPT = {
+        rectangle: [t("A clean rectangle"), ol.kind === "stepped" ? t("{a} by {b}: the scan's walls, without the step.", { a: L(ctx, sr[0]), b: L(ctx, sr[1]) })
+          : t("{a} by {b}, as scanned.", { a: L(ctx, sr[0]), b: L(ctx, sr[1]) })],
+        scanned: [t("As scanned"), ol.kind === "stepped" ? t("With its step: {step} out, along {along}.", { step: L(ctx, ol.step_m), along: L(ctx, ol.along_m) })
+          : t("The scan's own outline.")],
+        drawn: [t("As you drew it"), t("Your outline keeps its shape, at the new size.")],
+      };
+      for (const k of ["rectangle", "scanned", "drawn"]) {
+        if (!options.includes(k)) continue;
+        const r = el("input", { type: "radio", name: "scanfix-outline", "data-scanfix": "outline-" + k });
+        r.checked = s.outline === k;
+        if (s.busy) r.disabled = true;
+        r.addEventListener("change", () => { if (r.checked) { s.outline = k; load(ctx); } });
+        box.appendChild(el("label", { style: "display:flex;gap:8px;align-items:flex-start;margin:6px 0;font-size:13px;color:#e2e8f0" },
+          [r, el("span", {}, [el("div", { style: "font-weight:600" }, OPT[k][0]), el("div", { style: "font-size:12px;color:#94a3b8" }, OPT[k][1])])]));
+      }
+    }
+    // What moves with it.
+    const words = KIND_WORDS(), ch = pv.changes || {}, kinds = Object.keys(words).filter(k => Number(ch[k]) > 0);
+    if (kinds.length) {
+      box.appendChild(el("div", { style: "font-size:13px;font-weight:600;color:#e2e8f0;margin-top:8px" },
+        t("What moves with it, each to its same spot on the picture (up to {d}):", { d: L(ctx, pv.shift_m || 0) })));
+      box.appendChild(el("ul", { "data-scanfix": "moves", style: "margin:4px 0 4px 18px;padding:0;font-size:13px;color:#cbd5e1" },
+        kinds.map(k => el("li", {}, words[k](Number(ch[k]))))));
+    }
+    const kept = Number(pv.kept && pv.kept.robovac_points) || 0;
+    if (kept) box.appendChild(MUTED(ctx, tn(kept, "1 point the robovac recorded stays where its own map put it: it was measured by the robovac, not on this picture.",
+      "{n} points the robovac recorded stay where its own map put them: they were measured by the robovac, not on this picture.")));
+    const ready = !!s.outline && !s.busy;
+    box.appendChild(row(ctx, [
+      btn(ctx, s.busy ? t("Working…") : t("Correct the plan from this scan"), () => { if (ready) apply(ctx); }, { primary: true, disabled: !ready, attrs: { "data-scanfix": "apply" } }),
+      close]));
+    if (!s.outline) box.appendChild(MUTED(ctx, t("Choose the room's outline first.")));
+    box.appendChild(MUTED(ctx, t("Nothing changes until you press it. A backup is taken first, and Undo puts everything back.")));
+  }
+  if (pv.undo && pv.undo.map_id) {
+    box.appendChild(row(ctx, [
+      el("span", { style: "font-size:12px;color:#94a3b8" }, t("This scan corrected {plan}.", { plan: pv.undo.plan || "" })),
+      btn(ctx, t("Undo"), () => { if (!s.busy) undo(ctx, pv.undo.map_id); }, { disabled: s.busy, attrs: { "data-scanfix": "undo" } })]));
+  }
+  if (pv.already) box.appendChild(row(ctx, [close]));
+  if (s.msg) box.appendChild(P(ctx, s.msg, "color:#fbbf24"));
+  return box;
+}
+
+/** A plan's line on its Library row: on a room scan, and on each plan of a floor that has one; opened, the card under
+ *  it. null where nothing is offered. */
+export function line(ctx, map, maps) {
+  if (!allowed(ctx) || !map) return null;
+  const traced = Object.values(map.room_bounds || {}).some(b => b && (b.type || "poly") === "poly" && Array.isArray(b.points) && b.points.length >= 3);
+  const scan = isScan(map) ? map : SKIP.has(map.kind) || !traced ? null : scansOn(maps, map.floor_id)[0];
+  if (!scan) return null;
+  const { el } = ctx.helpers, s = st(ctx), here = s.open === scan.id && s.row === map.id;
+  const wrap = el("div", { "data-scanfix": "line", style: "margin-top:4px" });
+  wrap.appendChild(el("div", { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:#94a3b8" }, [
+    el("span", {}, scan === map ? t("This scan can check the size of its floor's plan.") : t("A room scan of this floor can check this plan's size.")),
+    btn(ctx, here ? t("Close") : t("Check the plan's size"), () => {
+      if (here) { Object.assign(s, { open: null, row: null, pv: null, msg: "" }); ctx.actions.renderRooms(); } else open(ctx, scan.id, map.id);
+    }, { attrs: { "data-scanfix": "open" } })]));
+  if (here) wrap.appendChild(card(ctx, scan, maps));
+  return wrap;
+}

@@ -308,5 +308,97 @@
 "Its LiDAR measures the walls for you: nothing to draw or measure. A few minutes, step by step.": "Sein LiDAR misst die Wände für dich: nichts zu zeichnen oder zu messen. Ein paar Minuten, Schritt für Schritt.",
 "Charge the battery, and start at one end of the floor. You'll scan one room at a time; if the app lets you walk on into the next room, carry on.": "Lade den Akku und fang an einem Ende der Etage an. Du scannst einen Raum nach dem anderen; wenn die App dich in den nächsten Raum weitergehen lässt, mach weiter.",
 "If the app lets you, walk through the doorway into the next room without stopping the scan.": "Wenn die App es erlaubt, geh durch die Tür in den nächsten Raum, ohne den Scan anzuhalten.",
-"When you're done, press Done or Finish in the app.": "Wenn du fertig bist, tippe in der App auf „Done“ oder „Finish“."
+"When you're done, press Done or Finish in the app.": "Wenn du fertig bist, tippe in der App auf „Done“ oder „Finish“.",
+"This plan's size looks wrong: it is exactly the size of {other}, a plan of another floor, though its picture is another shape.": "Die Größe dieses Grundrisses wirkt falsch: Er ist genau so groß wie {other}, ein Grundriss einer anderen Etage, obwohl sein Bild eine andere Form hat.",
+"This plan's size looks wrong: a metre takes {pct}% more of its picture across than down.": "Die Größe dieses Grundrisses wirkt falsch: Ein Meter nimmt auf seinem Bild in der Breite {pct}% mehr ein als in der Höhe.",
+"This plan's size looks wrong: a metre takes {pct}% more of its picture down than across.": "Die Größe dieses Grundrisses wirkt falsch: Ein Meter nimmt auf seinem Bild in der Höhe {pct}% mehr ein als in der Breite.",
+"A room scanned with a LiDAR iPhone or iPad can say its true size; or measure it again.": "Ein mit einem iPhone oder iPad mit LiDAR gescannter Raum kann seine wahre Größe zeigen; oder miss ihn noch einmal aus.",
+"Check it against the scan": "Mit dem Scan vergleichen",
+"Scan a room": "Einen Raum scannen",
+"Nothing was changed.": "Es wurde nichts geändert.",
+"Corrected: the plan is now {w} by {h}.": "Korrigiert: Der Grundriss misst jetzt {w} mal {h}.",
+"A backup from just before is in Settings → Backup.": "Eine Sicherung von kurz davor liegt unter Einstellungen → Sicherung.",
+"Put back as it was.": "Wiederhergestellt, wie es war.",
+"Across: the plan is right, within 1%.": "Breite: Der Grundriss stimmt, auf 1% genau.",
+"Across: the plan is {pct}% too big.": "Breite: Der Grundriss ist {pct}% zu groß.",
+"Across: the plan is {pct}% too small.": "Breite: Der Grundriss ist {pct}% zu klein.",
+"Down: the plan is right, within 1%.": "Höhe: Der Grundriss stimmt, auf 1% genau.",
+"Down: the plan is {pct}% too big.": "Höhe: Der Grundriss ist {pct}% zu groß.",
+"Down: the plan is {pct}% too small.": "Höhe: Der Grundriss ist {pct}% zu klein.",
+"Both ways: the plan is right, within 1%.": "In beide Richtungen: Der Grundriss stimmt, auf 1% genau.",
+"Both ways: the plan is {pct}% too big.": "In beide Richtungen: Der Grundriss ist {pct}% zu groß.",
+"Both ways: the plan is {pct}% too small.": "In beide Richtungen: Der Grundriss ist {pct}% zu klein.",
+"Correct the plan from this scan": "Den Grundriss nach diesem Scan korrigieren",
+"Pick the room…": "Raum wählen…",
+"{room}, on {plan}": "{room}, auf {plan}",
+"Which room is this scan of? Its name doesn't say, so pick the room traced on the floor's plan.": "Welcher Raum ist das? Sein Name sagt es nicht, also wähle den Raum, der auf dem Grundriss der Etage nachgezeichnet ist.",
+"The scan is of:": "Der Scan zeigt:",
+"The room by the scan: {a} by {b}. As the plan has it now: {c} by {d}.": "Der Raum laut Scan: {a} mal {b}. Wie der Grundriss ihn jetzt hat: {c} mal {d}.",
+"The plan is leaning, so one scale is used both ways.": "Der Grundriss ist geneigt, daher gilt ein Maßstab für beide Richtungen.",
+"The room's walls don't run along the picture's edges, so one room can't tell the two directions apart: one scale is used both ways.": "Die Wände des Raums laufen nicht entlang der Bildränder, daher kann ein Raum die zwei Richtungen nicht trennen: Ein Maßstab gilt für beide.",
+"Corrected, a metre is the same share of the picture both ways, as on a drawing to scale: the scan and the drawing agree.": "Korrigiert nimmt ein Meter in beiden Richtungen gleich viel vom Bild ein, wie auf einer maßstäblichen Zeichnung: Scan und Zeichnung stimmen überein.",
+"Dashed: the room as traced. Green: the room as the scan measures it, at the plan's present size.": "Gestrichelt: der Raum wie nachgezeichnet. Grün: der Raum, wie der Scan ihn misst, in der jetzigen Größe des Grundrisses.",
+"This plan already has the size this scan says.": "Dieser Grundriss hat schon die Größe, die dieser Scan angibt.",
+"The room's outline": "Der Umriss des Raums",
+"A clean rectangle": "Ein sauberes Rechteck",
+"{a} by {b}: the scan's walls, without the step.": "{a} mal {b}: die Wände des Scans, ohne den Versatz.",
+"{a} by {b}, as scanned.": "{a} mal {b}, wie gescannt.",
+"As scanned": "Wie gescannt",
+"With its step: {step} out, along {along}.": "Mit seinem Versatz: {step} nach außen, auf {along} Länge.",
+"The scan's own outline.": "Der eigene Umriss des Scans.",
+"As you drew it": "Wie du ihn gezeichnet hast",
+"Your outline keeps its shape, at the new size.": "Dein Umriss behält seine Form, in der neuen Größe.",
+"What moves with it, each to its same spot on the picture (up to {d}):": "Was mitwandert, jedes an dieselbe Stelle auf dem Bild (bis zu {d}):",
+"Working…": "Wird ausgeführt…",
+"Choose the room's outline first.": "Wähle zuerst den Umriss des Raums.",
+"Nothing changes until you press it. A backup is taken first, and Undo puts everything back.": "Nichts ändert sich, bevor du drückst. Zuerst wird eine Sicherung angelegt, und „Rückgängig“ stellt alles wieder her.",
+"This scan corrected {plan}.": "Dieser Scan hat {plan} korrigiert.",
+"Undo": "Rückgängig",
+"This scan can check the size of its floor's plan.": "Dieser Scan kann die Größe des Grundrisses seiner Etage prüfen.",
+"A room scan of this floor can check this plan's size.": "Ein Raumscan dieser Etage kann die Größe dieses Grundrisses prüfen.",
+"Check the plan's size": "Größe des Grundrisses prüfen",
+"{n} things on it moved with it.": {
+"one": "1 Element darauf ist mitgewandert.",
+"other": "{n} Elemente darauf sind mitgewandert."
+},
+"Put back as it was, but for {n} things changed since, left as they are.": {
+"one": "Wiederhergestellt, wie es war, bis auf 1 seitdem geändertes Element, das bleibt, wie es ist.",
+"other": "Wiederhergestellt, wie es war, bis auf {n} seitdem geänderte Elemente, die bleiben, wie sie sind."
+},
+"{n} room outlines": {
+"one": "1 Raumumriss",
+"other": "{n} Raumumrisse"
+},
+"{n} receivers": {
+"one": "{n} Empfänger",
+"other": "{n} Empfänger"
+},
+"{n} calibration points (their places; their readings stay)": {
+"one": "1 Kalibrierpunkt (sein Ort; seine Messwerte bleiben)",
+"other": "{n} Kalibrierpunkte (ihre Orte; ihre Messwerte bleiben)"
+},
+"{n} lights and sensors": {
+"one": "1 Licht oder Sensor",
+"other": "{n} Lichter und Sensoren"
+},
+"{n} signal walls": {
+"one": "1 Signalwand",
+"other": "{n} Signalwände"
+},
+"{n} fixed beacons": {
+"one": "1 fester Beacon",
+"other": "{n} feste Beacons"
+},
+"{n} sub-zones": {
+"one": "1 Teilzone",
+"other": "{n} Teilzonen"
+},
+"{n} doors and windows": {
+"one": "1 Tür oder Fenster",
+"other": "{n} Türen und Fenster"
+},
+"{n} points the robovac recorded stay where its own map put them: they were measured by the robovac, not on this picture.": {
+"one": "1 Punkt, den der Saugroboter aufgezeichnet hat, bleibt, wo seine eigene Karte ihn hingesetzt hat: Er wurde vom Saugroboter gemessen, nicht auf diesem Bild.",
+"other": "{n} Punkte, die der Saugroboter aufgezeichnet hat, bleiben, wo seine eigene Karte sie hingesetzt hat: Sie wurden vom Saugroboter gemessen, nicht auf diesem Bild."
+}
 }
