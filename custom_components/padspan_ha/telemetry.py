@@ -1458,10 +1458,11 @@ ROUGH_PLAN_WORDS: tuple[str, ...] = ("opened", "have", "scan", "vacuum", "sketch
 # known to have none, one PadSpan can't tell; and "Other ways to get a plan" pressed from it.
 # 2026-12-18: on an iPhone or iPad whose person has one with LiDAR, "Scan this room with your iPhone" shown first (once a
 # page) and pressed; and the walk-through picked up on its file screen when PadSpan was opened again after the scan.
+# 2026-12-20: a scan refused for a DXF with no unit (its step has no width to type), apart from one that won't open.
 ROUGH_PLAN_WALK: tuple[str, ...] = ("seen", "walk_link", "walk_2", "walk_3", "walk_4", "walk_5", "walk_6", "walk_closed", "walk_done", "walk_again",
                                     "walk_lidar_yes", "walk_lidar_no", "walk_lidar_unknown", "walk_other_ways",
                                     "phone_first", "phone_first_go", "walk_resumed")
-ROUGH_PLAN_SCAN: tuple[str, ...] = ("scan_refused_size", "scan_refused_unreadable", "scan_refused_not_scan", "scan_refused_empty",
+ROUGH_PLAN_SCAN: tuple[str, ...] = ("scan_refused_size", "scan_refused_unreadable", "scan_refused_not_scan", "scan_refused_empty", "scan_refused_no_unit",
                                     "scan_usdz", "scan_json", "scan_dxf", "scan_walls_1_4", "scan_walls_5_12", "scan_walls_13_30", "scan_walls_gt30",
                                     "scan_named", "scan_phone", "scan_snap", "scan_room_used",
                                     # Autoplace: put on the room it fits (its outline fitting both ways round or one), or

@@ -105,6 +105,8 @@ function house(o = {}) {
       }
       // A room scan: eight bytes are a USDZ, nine a DXF (OpenPlan3D's export, read down the same command).
       const dxf = p.file_base64 === "AAAAAAAAAAAA";
+      // Ten bytes: a DXF with no unit (plan_file_import's need_size, sent with no width).
+      if (p.file_base64 === "AAAAAAAAAAAAAA==") return { ok: false, code: "need_size", message: "This DXF doesn't say what unit it is drawn in. Type the drawing's width (outside wall to outside wall) and pick the file again." };
       if (p.file_base64 !== "AAAAAAAAAAA=" && !dxf) return { ok: false, code: "not_scan", message: "Not a USDZ file (it could not be opened)" };
       const m = { id: "sc1", name: p.name || "Room scan", floor_id: p.floor_id, kind: "scan", image: { width: 500, height: 400 }, receivers: [], room_bounds: {} };
       state.maps.list.push(m); state.model.map_transforms.sc1 = { scale_x_m: 5, scale_y_m: 4, reference_measurements: [{}] }; return { ok: true, map: m, walls: 4, rooms: 1, heights_m: [2.5], warnings: [], file: dxf ? "dxf" : "usdz", named: !dxf, ...(o.placed ? { placed: o.placed } : {}) }; },
@@ -749,16 +751,20 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
   // The demo house and a non-administrator are told why, with a way out (the person holding the phone may not be one).
   for (const [name, o, says] of [["Sample", { dataMode: "sample" }, "demo house"], ["non-admin", { admin: false }, "needs an administrator"]]) {
     const x = house({ tab: "upload", ...o });
-    x.state._roughPlan = { open: true, kind: "scan", across: "", down: "", busy: false, msg: "", walk: 0 };
+    // Sent here by the way back (panel.js: `resume` and this browser's note): neither outlives the screen's Close.
+    localStorage.setItem(RP.RESUME_KEY, JSON.stringify({ step: 3, floor: "main", until: Date.now() + 60000 }));
+    x.state._roughPlan = { open: true, kind: "scan", across: "", down: "", busy: false, msg: "", walk: 0, resume: true };
     let xr = await render(x);
     const said = !q(xr, '[data-rough="walk"]') && !!q(xr, '[data-rough="walk-no"]') && q(xr, '[data-rough="walk-no"]').textContent.includes(says) && !q(xr, '[data-rough="scan-file"]');
+    const resumeGone = x.state._roughPlan.resume === false;
     q(xr, '[data-rough="walk-close"]').click(); xr = await render(x);
     check(`${name}: no walk-through, said why, Close leaves it`, said && x.state._roughPlan.walk === null && !q(xr, '[data-rough="walk-no"]'), xr.textContent.slice(0, 200));
+    check(`${name}: Close forgets the way back, and nothing is left to pick up`, resumeGone && localStorage.getItem(RP.RESUME_KEY) === null, [resumeGone, localStorage.getItem(RP.RESUME_KEY)]);
   }
   { const x = house({ tab: "upload", kiosk: true });
-    x.state._roughPlan = { open: true, kind: "scan", across: "", down: "", busy: false, msg: "", walk: 0 };
+    x.state._roughPlan = { open: true, kind: "scan", across: "", down: "", busy: false, msg: "", walk: 0, resume: true };
     const xr = await render(x);
-    check("wall screen: no walk-through, nothing said", !q(xr, '[data-rough="walk"]') && !q(xr, '[data-rough="walk-no"]') && x.state._roughPlan.walk === null); }
+    check("wall screen: no walk-through, nothing said", !q(xr, '[data-rough="walk"]') && !q(xr, '[data-rough="walk-no"]') && x.state._roughPlan.walk === null && x.state._roughPlan.resume === false); }
   { const x = house({ tab: "upload", dataMode: "sample" });           // the first draw, before the server has said which house this is
     x.state._dataModeKnown = false;
     x.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 0, linked: true };
@@ -780,7 +786,7 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
     const steps = q(xr, '[data-rough="steps-scan"]').textContent, link = q(xr, '[data-rough="app-link"]');
     check("the scan's steps name OpenPlan3D and its export, nothing of searching the App Store", RP.SCAN_APP_URL === APP
       && ["Install OpenPlan3D", "Start Scanning", "the ↑ button (bottom right)", "Export CAD Drawing (DXF)", "Save to Files",
-        "Another RoomPlan app works too if it exports USDZ, RoomPlan JSON or DXF."].every(w => steps.includes(w))
+        "Another RoomPlan app works too if it exports USDZ or RoomPlan JSON; a DXF works when its layers name the walls, as OpenPlan3D's and Polycam's do."].every(w => steps.includes(w))
       && !/search the App Store/.test(steps) && link && link.getAttribute("href") === APP && link.getAttribute("target") === "_blank", steps);
     check("the scan's file: DXF said, still no accept list (an iPhone greys out a .usdz)", steps.includes("The scan file (.dxf, .usdz or .json):")
       && !q(xr, '[data-rough="scan-file"]').getAttribute("accept"));
@@ -837,6 +843,12 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
     x.state._roughPlan.walk = 5; xr = await render(x);
     await pick(xr, scanFile(false)); xr = await render(x);
     check("walk-through: a wrong file says DXF or USDZ", xr.textContent.includes("Check it is the DXF or USDZ file the scanning app saved"), xr.textContent.slice(0, 500));
+    // A DXF with no unit (review 2026-12-20): no width to type here, so what to do instead, counted as its own refusal.
+    await pick(xr, { name: "plan.dxf", size: 900, arrayBuffer: async () => new ArrayBuffer(10) }); xr = await render(x);
+    const said = q(xr, '[data-rough="walk"]').textContent;
+    check("walk-through: a DXF with no unit says to export it with one or import it where its width is typed; counted as no unit",
+      said.includes("This drawing has no unit") && said.includes("Import a plan from another app") && !said.includes("Type the drawing's width")
+      && !said.includes("Check it is the DXF or USDZ file") && rough(x).includes("scan_refused_no_unit") && !rough(x).includes("scan_refused_unreadable"), [said.slice(0, 400), rough(x)]);
   }
 
   // ── Scanning first on an iPhone or iPad whose person has one with LiDAR; nothing changes anywhere else ──
@@ -879,6 +891,21 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
       q(r1, '[data-rough="phone-go"]').click(); r1 = await render(x);
       check("phone first: pressed, the walk-through starts, on the floor chosen on Upload, counted", !!q(r1, '[data-rough="walk"]') && x.state._roughPlan.walk === 0
         && x.state._roughPlan.floor === "upper" && ["phone_first_go", "walk"].every(w => rough(x).includes(w)), [x.state._roughPlan, rough(x)]);
+    }
+    { // Changing Upload's floor redraws the scan offer alone (review 2026-12-20: Mapping was redrawn, and the name, crop and
+      // size typed were lost): an "upper" floor with a plan has none, "main" has it again; the name typed stays.
+      const { x, root } = await onDevice(IPHONE, 5, [P14], { maps: [{ id: "m1", name: "Upper", floor_id: "upper", image: { width: 10, height: 10 }, receivers: [], room_bounds: {} }] });
+      x.state.model.floors.push({ id: "upper", floor_id: "upper", name: "Upper" });
+      const r = await render(x);
+      const name = all(r, "input").find(i => i.getAttribute("placeholder") === "Map name (e.g., Main Floor)");
+      const sel = all(r, "select").find(e => !e.getAttribute("data-rough"));
+      name.value = "Ground floor";
+      const before = x.renders.n, had = !!q(r, '[data-rough="phone-first"]');
+      sel.value = "upper"; sel.dispatchEvent({ type: "change" });
+      const gone = !q(r, '[data-rough="phone-first"]');
+      sel.value = "main"; sel.dispatchEvent({ type: "change" });
+      check("phone first: a floor change redraws only the offer; what was typed stays", had && gone && !!q(r, '[data-rough="phone-first"]')
+        && x.renders.n === before && name.value === "Ground floor" && x.state._mapsUploadFloorId === "main", [had, gone, x.renders.n - before]);
     }
     { // A floor that has a plan: nothing on Upload until the list is opened; there it still comes first.
       const { x, root } = await onDevice(IPHONE, 5, [P14], { maps: [{ id: "m1", name: "Main", floor_id: "main", image: { width: 10, height: 10 }, receivers: [], room_bounds: {} }] });
@@ -929,7 +956,16 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
   // ── The way back: from "Scan the floor" on, this browser keeps a note; PadSpan opened again picks up on the file ──
   { const KEY = RP.RESUME_KEY;
     check("way back: panel.js reads the same note at its start (tests/js/alert_links.mjs runs it)", src.includes(`localStorage.getItem("${KEY}")`) && src.includes("_scanWalkWaiting()"));
+    // A computer previewing the guide (review 2026-12-20): every screen, and no note.
     localStorage.removeItem(KEY);
+    { const d = house({ tab: "library" });
+      d.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 0, floor: "main" };
+      let dr = await render(d);
+      for (let i = 0; i < 5; i++) { q(dr, '[data-rough="walk-next"]').click(); dr = await render(d); }
+      check("way back: a computer previewing the guide leaves no note", RP.appleHandheld() === "" && q(dr, '[data-rough="walk-step"]').textContent.includes("step 6 of 6")
+        && localStorage.getItem(KEY) === null, localStorage.getItem(KEY)); }
+    navigator.userAgent = IPHONE; navigator.maxTouchPoints = 5;
+    try {
     const x = house({ tab: "library" });
     x.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 0, floor: "main" };
     let xr = await render(x);
@@ -943,11 +979,17 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
     check("way back: no note on the first screen; one on the app's screen (kept through the next), then from \"Scan the floor\" on, with the floor and how long it holds",
       first === null && app && app.step === 1 && ready && ready.step === 1 && note && note.step === 3 && note.floor === "main"
       && note.until > Date.now() + RP.RESUME_MS - 60000 && note.until <= Date.now() + RP.RESUME_MS && RP.resumeNote().floor === "main", [first, app, ready, note]);
+    // Written when Next is pressed, never by a screen drawn again: PadSpan kept open (or reopened) can't keep it alive.
+    const soon = Date.now() + 5000;
+    localStorage.setItem(KEY, JSON.stringify({ ...note, until: soon }));
+    for (let i = 0; i < 3; i++) xr = await render(x);
+    check("way back: a screen drawn again leaves the note's time as it was", JSON.parse(localStorage.getItem(KEY)).until === soon);
     // Back from the App Store (the note of the app's screen): the screen after it.
     { localStorage.setItem(KEY, JSON.stringify({ step: 1, floor: "main", until: Date.now() + 60000 }));
       const a = house({ tab: "library" });
       a.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 0, resume: true };
       const ar = await render(a);
+      check("way back: back from the App Store, the note picked up and left as it was", JSON.parse(localStorage.getItem(KEY)).until < Date.now() + 61000);
       check("way back: back from the App Store, the screen after the app's", q(ar, '[data-rough="walk-step"]').textContent.includes("step 3 of 6")
         && q(ar, '[data-rough="walk-title"]').textContent === "Get the house ready" && rough(a).includes("walk_resumed"), q(ar, '[data-rough="walk"]').textContent.slice(0, 200)); }
     // Opened again (panel.js: walk 0 and `resume`): straight to the file, on that floor, counted.
@@ -960,6 +1002,7 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
     check("way back: opened again, the file's screen on the floor chosen", q(yr, '[data-rough="walk-step"]').textContent.includes("step 6 of 6") && !!q(yr, '[data-rough="scan-file"]')
       && chosen && chosen.getAttribute("value") === "upper" && y.state._roughPlan.floor === "upper" && ["walk_link", "walk_resumed"].every(w => rough(y).includes(w)), [yr.textContent.slice(0, 200), rough(y)]);
     yr = await render(y);
+    check("way back: picked up, the note's time is not renewed", JSON.parse(localStorage.getItem(KEY)).until < Date.now() + 61000);
     check("way back: picked up once, the person can still go back", y.state._roughPlan.resume === false && !!q(yr, '[data-rough="walk-back"]') && rough(y).filter(w => w === "walk_resumed").length === 1);
     await pick(yr, scanFile(true)); yr = await render(y);
     const sent = y.calls.filter(c => c.type === "padspan_ha/maps_scan_create").pop();
@@ -978,7 +1021,14 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
       const lr = await render(l);
       check(`way back: ${name}: the link starts at the first screen`, q(lr, '[data-rough="walk-step"]').textContent.includes("step 1 of 6") && !rough(l).includes("walk_resumed"));
     }
-    localStorage.removeItem(KEY);
+    // "Guide me step by step" later starts at step 1, whatever was left in the state or the browser.
+    localStorage.setItem(KEY, JSON.stringify({ step: 4, floor: "main", until: Date.now() + 60000 }));
+    const g = house({ tab: "upload" });
+    g.state._roughPlan = { open: true, kind: "scan", across: "", down: "", busy: false, msg: "", walk: null, resume: true };
+    let gr = await render(g);
+    q(gr, '[data-rough="walk-go"]').click(); gr = await render(g);
+    check("way back: Guide me step by step starts at step 1", q(gr, '[data-rough="walk-step"]').textContent.includes("step 1 of 6") && !rough(g).includes("walk_resumed"), q(gr, '[data-rough="walk"]') && q(gr, '[data-rough="walk"]').textContent.slice(0, 120));
+    } finally { navigator.userAgent = UA_DESK; navigator.maxTouchPoints = 0; localStorage.removeItem(KEY); }
   }
 }
 

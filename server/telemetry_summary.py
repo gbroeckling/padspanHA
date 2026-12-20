@@ -678,7 +678,7 @@ _PLAN_UPLOAD = (tuple(f"plan_upload:{k}" for k in ("picked", "no_file", "ok", "b
                                                     "walk", "walk_link", "walk_2", "walk_3", "walk_4", "walk_5", "walk_6", "walk_closed", "walk_done", "walk_again",
                                                     "walk_lidar_yes", "walk_lidar_no", "walk_lidar_unknown", "walk_other_ways",
                                                     "phone_first", "phone_first_go", "walk_resumed",
-                                                    "scan_refused_size", "scan_refused_unreadable", "scan_refused_not_scan", "scan_refused_empty",
+                                                    "scan_refused_size", "scan_refused_unreadable", "scan_refused_not_scan", "scan_refused_empty", "scan_refused_no_unit",
                                                     "scan_usdz", "scan_json", "scan_dxf", "scan_walls_1_4", "scan_walls_5_12", "scan_walls_13_30", "scan_walls_gt30",
                                                     "scan_named", "scan_phone", "scan_snap", "scan_room_used",
                                                     "scan_placed", "scan_placed_both", "scan_unplaced", "scan_size_differs",

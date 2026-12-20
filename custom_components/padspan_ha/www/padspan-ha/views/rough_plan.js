@@ -91,7 +91,7 @@ const redraw = (ctx) => ctx.actions.renderRooms();
 const _once = new Set();
 const once = (ctx, w) => { if (!_once.has(w)) { _once.add(w); tel(ctx, w); } };
 export function _resetCounts() { _once.clear(); }      // a test's new page
-const REFUSED = { too_large: "size", unreadable: "unreadable", not_scan: "not_scan", empty: "empty" };
+const REFUSED = { too_large: "size", unreadable: "unreadable", not_scan: "not_scan", empty: "empty", need_size: "no_unit" };
 const wallsBand = (n) => (n <= 4 ? "1_4" : n <= 12 ? "5_12" : n <= 30 ? "13_30" : "gt30");
 const onPhone = () => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 // Rooms on a scanned plan (owner, 2026-11-16: a drawn room is the person's decision and comes first; the scan's own
@@ -200,6 +200,7 @@ async function makeBlank(ctx, opts) {
 async function readScan(ctx, opts, file) {
   const s = st(ctx);
   if (!file) return;
+  s.refused = "";
   if (file.size > SCAN_MAX_BYTES) { tel(ctx, "scan_refused"); tel(ctx, "scan_refused_size"); s.msg = t("This file is too large to be a room scan (2.8 MB at most). A scan of a whole floor is usually under 2 MB: in the scanning app, export the room scan itself (DXF or USDZ), not a 3D photo model of it."); redraw(ctx); return; }
   s.busy = true; s.msg = ""; redraw(ctx);
   let r;
@@ -210,7 +211,10 @@ async function readScan(ctx, opts, file) {
   if (!r || r.ok === false) {
     tel(ctx, "scan_refused");
     tel(ctx, "scan_refused_" + (REFUSED[r && r.code] || "unreadable"));
-    s.msg = (r && r.message) || t("The scan couldn't be read."); redraw(ctx); return;
+    // A DXF with no unit: the scan's step has no width to type, so it says what to do instead (plan_file_import need_size).
+    s.refused = (r && r.code) || "";
+    s.msg = s.refused === "need_size" ? t("This drawing has no unit, so its size can't be known. Export it again with a unit (metres or millimetres), or give it in Mapping → Upload under \"Import a plan from another app\", where you can type its width.")
+      : (r && r.message) || t("The scan couldn't be read."); redraw(ctx); return;
   }
   tel(ctx, "scan_made");
   tel(ctx, r.file === "json" ? "scan_json" : r.file === "dxf" ? "scan_dxf" : "scan_usdz");
@@ -381,10 +385,10 @@ function _myDevices(ctx, s) {
 }
 export const walking = (ctx) => { const s = ctx.state._roughPlan; return !!s && typeof s.walk === "number"; };
 export const walkLink = () => `${(typeof location !== "undefined" && location.origin) || ""}/padspan-ha?view=maps&guide=scan`;
-export function startWalk(ctx) { const s = st(ctx); Object.assign(s, { walk: 0, msg: "", made: null, apple: undefined }); tel(ctx, "walk"); redraw(ctx); }
+export function startWalk(ctx) { const s = st(ctx); Object.assign(s, { walk: 0, msg: "", made: null, apple: undefined, resume: false }); tel(ctx, "walk"); redraw(ctx); }
 const BIG = "font-size:16px;padding:12px 18px;min-height:48px";
 /** "Another RoomPlan app works too": the line under the app's name, in the list's steps and the walk-through's. */
-const ANOTHER_APP = () => t("Another RoomPlan app works too if it exports USDZ, RoomPlan JSON or DXF.");
+const ANOTHER_APP = () => t("Another RoomPlan app works too if it exports USDZ or RoomPlan JSON; a DXF works when its layers name the walls, as OpenPlan3D's and Polycam's do.");
 /** The scanning app's App Store page, opened outside Home Assistant. */
 function appLink(ctx, big) {
   return ctx.helpers.el("a", { href: SCAN_APP_URL, target: "_blank", rel: "noopener noreferrer", class: "btn inline", "data-rough": "app-link",
@@ -435,17 +439,23 @@ export function phoneOffer(ctx, opts = {}) {
 }
 
 // ── The way back (2026-12-18: back from the scanning app, the Home Assistant app had reopened on its own Overview, and
-// the file picker was six taps away). On "Get the scanning app", and from "Scan the floor" on, the walk-through notes in
-// this browser that the person may be away in the App Store or the scanning app, with its screen and the floor chosen:
-// PadSpan opened again with no link (panel.js), or by the walk-through's own link, lands on the screen after the app's,
-// or from scanning on, on its last screen, the file. localStorage, not sessionStorage: the Home Assistant app may be closed
-// while it is in the background, and its web view starts a new session. Forgotten when the scan is in or the walk-through
-// is closed, and after RESUME_MS.
+// the file picker was six taps away). Next pressed onto "Get the scanning app", or onto "Scan the floor" or a screen
+// after it, the walk-through notes in this browser that the person may be away in the App Store or the scanning app,
+// with its screen and the floor chosen: PadSpan opened again with no link (panel.js), or by the walk-through's own link,
+// lands on the screen after the app's, or from scanning on, on its last screen, the file. Only on an iPhone or iPad (the
+// device that scans; a computer previewing the guide keeps nothing), and only when Next is pressed: a screen drawn
+// again, or picked up from the note, never writes it, so it holds RESUME_MS from that press and no longer. localStorage,
+// not sessionStorage: the Home Assistant app may be closed while it is in the background, and its web view starts a new
+// session. Forgotten when the scan is in or the walk-through (or its "needs an administrator" screen) is closed.
 export const RESUME_KEY = "padspan_scan_walk";
 export const RESUME_MS = 2 * 3600 * 1000;
 const RESUME_APP = 1, RESUME_FROM = 3;                   // the walk-through's "Get the scanning app" and "Scan the floor"
-function _remember(s) { try { localStorage.setItem(RESUME_KEY, JSON.stringify({ step: s.walk, floor: s.floor || "", until: Date.now() + RESUME_MS })); } catch (_e) { /* this page only */ } }
+function _remember(s) {
+  if (!appleHandheld()) return;
+  try { localStorage.setItem(RESUME_KEY, JSON.stringify({ step: s.walk, floor: s.floor || "", until: Date.now() + RESUME_MS })); } catch (_e) { /* this page only */ }
+}
 function _forget() { try { localStorage.removeItem(RESUME_KEY); } catch (_e) { /* nothing kept */ } }
+export const forgetNote = _forget;
 /** The note while it holds, {step, floor, until}, or null. */
 export function resumeNote() {
   try {
@@ -471,7 +481,6 @@ export function walk(ctx, opts) {
       once(ctx, "walk_resumed");
     }
   }
-  if (s.walk === RESUME_APP || (s.walk >= RESUME_FROM && s.walk < n)) _remember(s);
   if (s.walk > 0 && s.walk < n) once(ctx, "walk_" + (s.walk + 1));
   if (s.walk >= n) {                                      // the scan is in
     const made = s.made || {};
@@ -505,11 +514,15 @@ export function walk(ctx, opts) {
   if (s.walk === n - 1) {
     card.appendChild(row(ctx, [el("span", { style: "font-size:16px;color:#cbd5e1" }, t("The floor you scanned:")), floorPick(ctx, opts, true, true)]));
     card.appendChild(row(ctx, [el("span", { style: "font-size:16px;color:#cbd5e1" }, s.busy ? t("Reading the scan…") : t("The scan file:")), scanFile(ctx, opts)]));
-    if (s.msg) card.appendChild(P(ctx, s.msg + " " + t("Check it is the DXF or USDZ file the scanning app saved, and try again."), "color:#f59e0b;font-size:15px"));
+    if (s.msg) card.appendChild(P(ctx, s.msg + (s.refused === "need_size" ? "" : " " + t("Check it is the DXF or USDZ file the scanning app saved, and try again.")), "color:#f59e0b;font-size:15px"));
   }
   card.appendChild(row(ctx, [
     ...(s.walk > 0 ? [btn(ctx, t("← Back"), () => { s.walk -= 1; s.msg = ""; redraw(ctx); }, { disabled: s.busy, attrs: { "data-rough": "walk-back", style: BIG } })] : []),
-    ...(s.walk < n - 1 ? [btn(ctx, t("Next →"), () => { s.walk += 1; redraw(ctx); }, { primary: true, attrs: { "data-rough": "walk-next", style: BIG } })] : []),
+    ...(s.walk < n - 1 ? [btn(ctx, t("Next →"), () => {
+      s.walk += 1;
+      if (s.walk === RESUME_APP || s.walk >= RESUME_FROM) _remember(s);
+      redraw(ctx);
+    }, { primary: true, attrs: { "data-rough": "walk-next", style: BIG } })] : []),
     btn(ctx, t("Close"), close, { disabled: s.busy, attrs: { "data-rough": "walk-close", style: BIG } })], "margin-top:16px"));
   return card;
 }
