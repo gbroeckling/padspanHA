@@ -655,6 +655,13 @@ def test_a_measured_map_turns_and_moves_the_scan_only():
     assert S.solve_rigid((3.4, 2.8), robo, pairs[:2])["misses"] == [None, None]
 
 
+def test_tie_points_on_one_spot_of_a_measured_map_say_nothing():
+    """Review 2026-12-20: two taps on one spot of the robovac's map gave it a size of 0 ("-100 %") and still placed the
+    scan. Points must be apart on both maps."""
+    robo = {"origin_x_m": -0.7, "origin_y_m": 0.4, "scale_x_m": 12.0, "scale_y_m": 9.6, "rotation_rad": 0.2}
+    assert S.solve_rigid((3.4, 2.8), robo, [[[0.1, 0.1], [0.5, 0.5]], [[0.9, 0.9], [0.5, 0.5]]]) is None
+
+
 def test_the_overlay_from_the_fit_is_the_fit(monkeypatch, tmp_path, disk):  # noqa: F811
     """Opened on a plan whose room the fit reads, the overlay starts where the fit is; sent as it is, it is the same
     correction, through the same preview."""

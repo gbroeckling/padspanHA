@@ -573,7 +573,7 @@ def solve_rooms(rooms: list[dict], primary: str, said: dict | None = None, layou
     if J is None:
         flat = [own(r, A) for r in rooms if r["used"]]
         w = [L[0] ** 2 + L[1] ** 2 for L in (o["lengths"] for o in flat)]
-        one = sum(wi * o["factor"][0] for wi, o in zip(w, flat)) / sum(w) if sum(w) > 0 else None
+        one = sum(wi * math.sqrt(o["factor"][0] * o["factor"][1]) for wi, o in zip(w, flat)) / sum(w) if sum(w) > 0 else None
     at = {id(r): i for i, r in enumerate(rs)}
     out = []
     for r in rooms:
@@ -763,7 +763,7 @@ def _candidates(hass: HomeAssistant, scan_id: str) -> list[dict[str, Any]]:
     geo = mdl.room_geometry_m() or {}
     out = []
     for m in ms.data.get("maps") or []:
-        if not isinstance(m, dict) or m.get("kind") == "scan" or str(m.get("floor_id") or DEFAULT_FLOOR_ID) != floor:
+        if not isinstance(m, dict) or str(m.get("floor_id") or DEFAULT_FLOOR_ID) != floor or not _correctable(hass, ms, m):
             continue
         t = mdl.map_transform(str(m.get("id")))
         if not fabric_truth.placement_is_readable(t or {}):
@@ -900,9 +900,18 @@ def _size(hass: HomeAssistant, across: Any, down: Any, fit: dict | None) -> tupl
     return out[0], out[1]
 
 
-def _plan_room(ms: Any, mdl: Any, map_id: str, room: str, floor: str, shape_m: list | None = None) -> tuple[dict, dict, list]:
-    """The plan, its placement and the room traced on it (fractions of its picture); a room not traced on it, the
-    house's own outline of it (`shape_m`, house metres: the room the owner picked) where the plan's placement puts it."""
+def _correctable(hass: HomeAssistant, ms: Any, m: dict) -> bool:
+    """A map whose size a correction may change: a drawn plan with its picture. Never a room scan or the robovac's own
+    map (both measured: only turned and moved, never resized), a blank plan, or one whose picture is missing (review
+    2026-12-20: a room picked on a floor set up from the robovac resized the robovac's map)."""
+    return (m.get("kind") not in ("scan", "blank") and bool((m.get("image") or {}).get("filename"))
+            and not (m.get("image") or {}).get("missing") and str(m.get("id")) not in _robovac_maps(hass, ms))
+
+
+def _plan_room(ms: Any, mdl: Any, map_id: str, room: str, floor: str) -> tuple[dict, dict, list]:
+    """The plan, its placement and the room traced on it (fractions of its picture). Only a room traced on the plan's
+    picture can say how far off the picture is: the house's own outline of a room says nothing about it (review
+    2026-12-20: corrected from it, the plan never settled, and a second press shrank it again)."""
     m = ms.get_map(map_id)
     if not isinstance(m, dict) or m.get("kind") == "scan" or str(m.get("floor_id") or DEFAULT_FLOOR_ID) != floor:
         raise Refused("no_plan", "Pick a room on a plan of the scan's floor.")
@@ -911,8 +920,6 @@ def _plan_room(ms: Any, mdl: Any, map_id: str, room: str, floor: str, shape_m: l
         raise Refused("no_scale", "That plan has no scale yet. Measure it first, then correct it from the scan.")
     b = (m.get("room_bounds") or {}).get(room)
     pts = b.get("points") if isinstance(b, dict) and b.get("type", "poly") == "poly" else None
-    if (not isinstance(pts, list) or len(pts) < 3) and shape_m:
-        pts = [[round(v, 6) for v in _frac(t, q)] for q in shape_m]
     if not isinstance(pts, list) or len(pts) < 3:
         raise Refused("no_room", "That room is not traced on the plan.")
     return m, t, pts
@@ -923,8 +930,10 @@ def _plan_room(ms: Any, mdl: Any, map_id: str, room: str, floor: str, shape_m: l
 # room_geometry_m, a room drawn on the scan's floor), or None when he left PadSpan to work it out; older scans have no
 # such field. Picked, that room is the one: the card opens on it, the fit uses it alone, and its warnings never say the
 # scan may be another room. It is looked for on the floor's plans in the house's own order (fabric_truth.room_precedence,
-# the oldest plan first; never by a room's source_map_id, which nothing may decide by); on a plan that doesn't trace it,
-# the house's own outline of it is used, where the plan's placement puts it, and the card says so. A pick that names a
+# the oldest plan first; never by a room's source_map_id, which nothing may decide by), among drawn plans with a picture
+# only (never a robovac's own map, a scan or a blank: a measured map is never resized). On a plan that doesn't trace it
+# the check is refused with a plain reason (trace it, or line the scan up by hand): the house's own outline of a room
+# says nothing about a picture. A pick that names a
 # room the house no longer has (renamed or removed since) is said, and the room is found as before. Never picked for a
 # scan of several rooms. Where the upload found the scan's turn in its room unsure (placed.turn_unsure), both ways are
 # shown and the owner picks, whatever the fit thinks.
@@ -937,7 +946,7 @@ def _turn_unsure(sm: dict) -> bool:
 
 def _picked(hass: HomeAssistant, sm: dict, srooms: list, floor: str) -> dict[str, Any] | None:
     """The room the owner picked for this scan at its upload: {room, gone: renamed or removed since (or moved to
-    another floor), shape_m: the house's outline of it, traced_on: the oldest plan of the floor tracing it, map_id: that
+    another floor), traced_on: the oldest drawn plan of the floor tracing it, map_id: that
     plan, else the oldest whose picture the room's outline lies on}. None with no pick (None, no field, a scan of
     several rooms, or a room with no outline to fit, such as a circle)."""
     pick = (sm.get("scan") or {}).get("room_pick")
@@ -951,12 +960,12 @@ def _picked(hass: HomeAssistant, sm: dict, srooms: list, floor: str) -> dict[str
     shape = [[float(q[0]), float(q[1])] for q in g.get("points_m") or [] if isinstance(q, (list, tuple)) and len(q) >= 2]
     if len(shape) < 3:
         return None
-    plans = sorted((m for m in ms.data.get("maps") or [] if isinstance(m, dict) and m.get("kind") not in ("scan", "blank")
+    plans = sorted((m for m in ms.data.get("maps") or [] if isinstance(m, dict) and _correctable(hass, ms, m)
                     and str(m.get("floor_id") or DEFAULT_FLOOR_ID) == floor and fabric_truth.placement_is_readable(mdl.map_transform(str(m.get("id"))) or {})),
                    key=fabric_truth.room_precedence)
     traced = next((str(m["id"]) for m in plans if pick in _traced(m)), None)
     shown = next((str(m["id"]) for m in plans if all(-0.05 <= v <= 1.05 for q in shape for v in _frac(mdl.map_transform(str(m["id"])), q))), None)
-    return {"room": pick, "gone": False, "shape_m": shape, "traced_on": traced, "map_id": traced or shown}
+    return {"room": pick, "gone": False, "traced_on": traced, "map_id": traced or shown}
 
 
 def _doubt(fit: dict, name: str, picked: bool = False, **where: Any) -> Refused:
@@ -1226,12 +1235,13 @@ def solve_rigid(dims: tuple[float, float], mt: dict, pairs: list) -> dict[str, A
     is not used, and still checked. {rotation_rad, origin: the scan's new placement's, misses: each pair's in metres,
     from the fit of the others (None while two pairs are used), size: how much bigger the map has what the scan has
     (the points' own scale, never applied: two measured maps that disagree, one of them is off)}. None when the pairs
-    used can't say a turn (fewer than two, or all within CLOSE_M on the scan)."""
+    used can't say a turn (fewer than two, or all within CLOSE_M on the scan or on the map)."""
     A, D = float(dims[0]), float(dims[1])
     q = [(g[0] * A, g[1] * D) for g, *_ in pairs]
     p = [fabric_truth.placement_metres(mt, h[0], h[1]) for _, h, *_ in pairs]
     on = [i for i, pr in enumerate(pairs) if len(pr) < 3 or pr[2] is True]
-    if len(on) < 2 or max(math.dist(q[i], q[j]) for i in on for j in on) < CLOSE_M:
+    if len(on) < 2 or max(math.dist(q[i], q[j]) for i in on for j in on) < CLOSE_M \
+            or max(math.dist(p[i], p[j]) for i in on for j in on) < CLOSE_M:
         return None
     a, o = _rigid([q[i] for i in on], [p[i] for i in on])
     at = lambda i, a_, o_: math.dist((o_[0] + _turned(q[i], a_)[0], o_[1] + _turned(q[i], a_)[1]), p[i])  # noqa: E731
@@ -1597,8 +1607,16 @@ def _prepare(hass: HomeAssistant, scan_id: str, map_id: str | None, room: str | 
             return {"rooms": rooms, "maps": maps, "map_id": None, "room": None, "pick": _pick_said(picked, None, None)}
         map_id, room = pick["map_id"], pick["room"]
     on_pick = bool(live) and room == live["room"]
-    m, t, pts = _plan_room(ms, mdl, map_id, room, floor, live["shape_m"] if on_pick else None)
-    from_house = on_pick and room not in _traced(m)
+    pm = ms.get_map(map_id) or {}
+    if pm and not _correctable(hass, ms, pm):
+        raise Refused("measured", f"{pm.get('name') or 'That map'} can't be resized from a scan: it's a measured map (the robovac's own or "
+                      "another scan), or a plan with no picture. Line the scan up with it by hand instead.",
+                      rooms=rooms, maps=maps, map_id=map_id, room=room, plan=str(pm.get("name") or ""))
+    if on_pick and room not in _traced(pm):
+        raise Refused("no_room", f"{room}, the room picked for this scan, isn't traced on {pm.get('name') or 'this plan'}, so the plan "
+                      "can't be checked from it. Trace the room on the plan (Mapping, Edit, Rooms) and check again, or line the scan up by hand.",
+                      rooms=rooms, maps=maps, map_id=map_id, room=room, plan=str(pm.get("name") or ""))
+    m, t, pts = _plan_room(ms, mdl, map_id, room, floor)
     unsure = _turn_unsure(sm) and len(srooms) == 1
     img = ((m.get("image") or {}).get("width"), (m.get("image") or {}).get("height"))
     fit = fit_plan(pts, t, img, S, turn=bool(turn))
@@ -1632,8 +1650,6 @@ def _prepare(hass: HomeAssistant, scan_id: str, map_id: str | None, room: str | 
     kind = fit["outline"]["kind"]
     options = ["drawn"] + (["rectangle"] if kind in ("rectangle", "stepped") else []) + (["scanned"] if kind in ("stepped", "shaped") else [])
     chosen = outline if outline in options else ("rectangle" if kind == "rectangle" else "drawn" if kind == "shaped" else None)
-    if from_house:                                   # not traced on this plan: its outline stays the house's own
-        options, chosen = ["drawn"], "drawn"
     plan = _moves(hass, map_id, t, fit, room, chosen)
     already = max(abs(fit["factor"][0] - 1), abs(fit["factor"][1] - 1)) < ALREADY and (plan or {}).get("shift_m", 0.0) < 0.01
     return {"rooms": rooms, "maps": maps, "map_id": map_id, "room": room, "floor_id": floor, "map": m, "scan": sm, "t": t, "img": img,
@@ -1643,18 +1659,16 @@ def _prepare(hass: HomeAssistant, scan_id: str, map_id: str | None, room: str | 
 
 
 def _pick_said(picked: dict | None, room: str | None, m: dict | None) -> dict[str, Any] | None:
-    """How the room picked at upload stands, for the card: {room, state: "traced" (on this plan), "not_here" (traced on
-    another plan of the floor, not this one: the house's outline used), "nowhere" (on no plan of the floor: the house's
-    outline used), "gone" (renamed or removed since: found as before), or None (another room is asked for, or no plan's
-    picture holds it)}. None with no pick."""
+    """How the room picked at upload stands, for the card: {room, state: "traced" (on this plan), "gone" (renamed or
+    removed since: found as before), or None (another room is asked for, or no plan's picture holds it)}. None with no
+    pick. (A picked room not traced on the plan is refused before this, in _prepare.)"""
     if not picked:
         return None
     if picked["gone"]:
         return {"room": picked["room"], "state": "gone"}
     if room != picked["room"] or not picked["map_id"] or m is None:
         return {"room": picked["room"], "state": None}
-    state = "traced" if picked["room"] in _traced(m) else "not_here" if picked["traced_on"] else "nowhere"
-    return {"room": picked["room"], "state": state}
+    return {"room": picked["room"], "state": "traced" if picked["room"] in _traced(m) else None}
 
 
 def _hand_out(p: dict) -> dict[str, Any]:

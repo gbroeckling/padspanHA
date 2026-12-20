@@ -122,34 +122,48 @@ def test_a_turn_the_upload_found_unsure_is_asked_whatever_the_fit_thinks(monkeyp
     assert "which_way" not in _preview(h, conn)
 
 
-def test_a_picked_room_no_plan_traces_is_read_from_the_houses_own_outline(monkeypatch, tmp_path, disk):  # noqa: F811
-    """The hall is in the house (an import put it there) but traced on no plan of its floor: its outline where the plan's
-    placement puts it is the room, said so; its outline stays the house's own, nothing is traced on the plan."""
+def test_a_picked_room_no_plan_traces_is_refused_plainly_and_nothing_changes(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Review 2026-12-20: the hall is in the house (an import put it there) but traced on no plan of its floor. Its
+    outline from the house says nothing about the plan's picture: corrected from it, the plan never settled, and a second
+    press shrank it again. Now the check is refused, plainly (trace it, or line the scan up by hand), and nothing changes."""
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk, scan=_RECT(2.55, 4.8))     # the hall, 3 x 6 m on n1, truly
     _unnamed(ms, "Hall")
     before = json.loads(_everything(h, mdl, ms, cal))
     p = _preview(h, conn)
-    assert (p["map_id"], p["room"]) == ("n1", "Hall") and p["pick"] == {"room": "Hall", "state": "nowhere"}
-    assert p["fit"]["factor"] == pytest.approx([0.85, 0.8], abs=1e-3) and p["outline"]["options"] == ["drawn"] and p["outline"]["chosen"] == "drawn"
-    assert [v for q in p["overlay"]["drawn"] for v in q] == pytest.approx([0.6, 0.125, 0.9, 0.125, 0.9, 0.875, 0.6, 0.875], abs=1e-4), \
-        "the house's hall where the plan puts it"
+    assert p["ok"] is False and p["code"] == "no_room", p
+    assert "Hall" in p["message"] and "isn't traced on" in p["message"] and "by hand" in p["message"]
     out = _apply(h, conn, room="Hall", outline="drawn")
-    assert out["ok"] is True and out["plan_m"]["new"] == pytest.approx([8.5, 6.4], abs=0.01), out
-    assert list(ms.get_map("n1")["room_bounds"]) == ["Kitchen"], "nothing traced on the plan for it"
-    assert _call(S.ws_scan_correct_undo, h, conn, map_id="n1")["ok"] is True
+    assert out["ok"] is False and out["code"] == "no_room", out
     now = json.loads(_everything(h, mdl, ms, cal))
     assert now == before, [k for k in before if now[k] != before[k]]
 
 
-def test_a_picked_room_another_plan_traces_is_read_from_the_house_on_this_one(monkeypatch, tmp_path, disk):  # noqa: F811
+def test_a_picked_room_another_plan_traces_opens_there_and_is_refused_on_this_one(monkeypatch, tmp_path, disk):  # noqa: F811
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk, scan=_RECT(2.55, 4.8))
     _unnamed(ms, "Hall")
     g1 = ms.get_map("g1")
     g1["floor_id"], g1["created"], ms.get_map("n1")["created"] = "main", "2025-12-01T00:00:00", "2026-01-01T00:00:00"
     _trace(ms, "Hall", 0.6, 0.125, 0.9, 0.875, plan="g1")
-    assert _preview(h, conn)["map_id"] == "g1", "the plan that traces it"
-    p = _preview(h, conn, map_id="n1", room="Hall")
-    assert p["pick"] == {"room": "Hall", "state": "not_here"} and p["fit"]["factor"] == pytest.approx([0.85, 0.8], abs=1e-3)
+    p = _preview(h, conn)
+    assert p["map_id"] == "g1" and p["pick"] == {"room": "Hall", "state": "traced"}, "the plan that traces it"
+    q = _preview(h, conn, map_id="n1", room="Hall")
+    assert q["ok"] is False and q["code"] == "no_room", q
+
+
+def test_a_pick_on_a_floor_set_up_from_the_robovac_never_resizes_its_map(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Review 2026-12-20: on a floor set up from the robovac (its rooms in the house, its own map the only picture), a
+    room picked for a scan made the robovac's map the plan to correct, and resized it. A measured map is never resized,
+    however it is reached: not by a pick, not by matching, not asked for by id."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk, scan=_RECT(2.55, 4.8))
+    _unnamed(ms, "Hall")
+    ms.get_map("n1").setdefault("image", {})["original_filename"] = S.ROBOVAC_PICTURE
+    before = json.loads(_everything(h, mdl, ms, cal))
+    p = _preview(h, conn)
+    assert p.get("map_id") != "n1" and all(c["map_id"] != "n1" for c in p.get("rooms") or []), p
+    out = _apply(h, conn, map_id="n1", room="Kitchen", outline="drawn")
+    assert out["ok"] is False and out["code"] == "measured", out
+    now = json.loads(_everything(h, mdl, ms, cal))
+    assert now == before, [k for k in before if now[k] != before[k]]
 
 
 def test_a_pick_of_a_room_since_renamed_or_removed_is_said_and_the_room_found_as_before(monkeypatch, tmp_path, disk):  # noqa: F811
