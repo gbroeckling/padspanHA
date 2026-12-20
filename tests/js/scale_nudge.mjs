@@ -105,6 +105,8 @@ function house(o = {}) {
       }
       // A room scan: eight bytes are a USDZ, nine a DXF (OpenPlan3D's export, read down the same command).
       const dxf = p.file_base64 === "AAAAAAAAAAAA";
+      // "Which room is this?" asked first (o.ask: the server's which_room answer), nothing written.
+      if (o.ask && p.ask_room && !p.room) return { ok: false, code: "which_room", message: "Which room is this? Pick it, or let PadSpan work it out.", ...o.ask };
       // Ten bytes: a DXF with no unit (plan_file_import's need_size, sent with no width).
       if (p.file_base64 === "AAAAAAAAAAAAAA==") return { ok: false, code: "need_size", why: "dxf_no_unit", message: "This DXF doesn't say what unit it is drawn in. Type the drawing's width (outside wall to outside wall) and pick the file again." };
       // Eleven: an Easy Floorplan card with no doors to judge its scale by (need_size, no `why`).
@@ -826,6 +828,32 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
     q(yr, '[data-rough="kind-blank"]').click(); yr = await render(y);
     const blank = q(yr, '[data-rough="floor"]').children.find(o => o.selected).getAttribute("value");
     check("a scan's floor starts indoors; the person may still pick outdoors; a blank floor keeps Upload's", indoor === "main" && picked === "outside" && blank === "outside", [indoor, picked, blank]);
+  }
+  { // Asked after the file is picked (the scan's label, or a near tie): the field raised, the label's rooms first and the
+    // best marked, nothing chosen for the person; "Draw the plan" sends it with their room, or none.
+    const geo = { Kitchen: { floor_id: "main", points_m: [[0, 0], [4, 0], [4, 3], [0, 3]] }, Loft: { floor_id: "main", points_m: [[5, 0], [9, 0], [9, 3], [5, 3]] },
+      "Spare bedroom": { floor_id: "main", points_m: [[10, 0], [14, 0], [14, 3], [10, 3]] } };
+    for (const [name, ask, line] of [["label", { suggest: ["Spare bedroom", "Loft"], suggested: "Spare bedroom" }, "The scan names this kind of room"],
+                                     ["near tie", { suggest: [], suggested: null, near_tie: ["Loft", "Kitchen"] }, "Two rooms fit about as well: which room is this?"]]) {
+      const x = house({ tab: "upload", ask });
+      x.state.model.room_geometry_m = geo;
+      let xr = await render(x);
+      q(xr, '[data-rough="link"]').click(); xr = await render(x);
+      q(xr, '[data-rough="kind-scan"]').click(); xr = await render(x);
+      await pick(xr, scanFile(true)); xr = await render(x);
+      const first = x.calls.filter(c => c.type === "padspan_ha/maps_scan_create");
+      const opts = q(xr, '[data-rough="room"]').children.map(o => o.textContent);
+      const want = name === "label" ? ["Let PadSpan work it out", "Spare bedroom (suggested)", "Loft", "Kitchen"] : ["Let PadSpan work it out", "Loft", "Kitchen", "Spare bedroom"];
+      check(`which room asked (${name}): raised with its line, its rooms first, nothing chosen, nothing drawn`, first.length === 1 && first[0].ask_room === true
+        && !!q(xr, '[data-rough="room-asked"]') && q(xr, '[data-rough="room-asked"]').textContent.includes(line) && JSON.stringify(opts) === JSON.stringify(want)
+        && q(xr, '[data-rough="room"]').value === "" && !x.state.maps.list.length && rough(x).includes("scan_room_asked") && rough(x).includes("scan_room_tie") === (name === "near tie"),
+        [first, opts, rough(x)]);
+      if (name === "label") { const r = q(xr, '[data-rough="room"]'); r.value = "Spare bedroom"; r.dispatchEvent({ type: "change" }); }
+      q(xr, '[data-rough="room-go"]').click(); for (let i = 0; i < 8; i++) await tick(); xr = await render(x);
+      const second = x.calls.filter(c => c.type === "padspan_ha/maps_scan_create")[1];
+      check(`which room asked (${name}): Draw the plan sends it answered, with the room picked or none`, second && !second.ask_room
+        && (name === "label" ? second.room === "Spare bedroom" : !("room" in second)) && x.state.maps.list.length === 1 && !q(xr, '[data-rough="room-asked"]'), [second, x.state.maps.list.length]);
+    }
   }
   { // "Which room is it?" (2026-12-20, optional): the rooms drawn on the scan's floor by their room_geometry_m keys, first
     // "Let PadSpan work it out"; it follows the floor; the pick goes with the file, counted; none picked, none sent.

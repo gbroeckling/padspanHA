@@ -197,19 +197,30 @@ async function makeBlank(ctx, opts) {
   await opts.onMade(r.map);
 }
 
-async function readScan(ctx, opts, file) {
+/** A scan file sent to be drawn. `answered`: the person has answered "Which room is this?" for this file (asked by the
+ *  server when the scan's own label points to rooms of the floor, or two rooms fit about as well: code which_room,
+ *  nothing written), so it is drawn with their room or none. */
+async function readScan(ctx, opts, file, answered = false) {
   const s = st(ctx);
   if (!file) return;
   s.refused = "";
+  if (!answered) s.ask = null;
   if (file.size > SCAN_MAX_BYTES) { tel(ctx, "scan_refused"); tel(ctx, "scan_refused_size"); s.msg = t("This file is too large to be a room scan (2.8 MB at most). A scan of a whole floor is usually under 2 MB: in the scanning app, export the room scan itself (DXF or USDZ), not a 3D photo model of it."); redraw(ctx); return; }
   s.busy = true; s.msg = ""; redraw(ctx);
   let r;
   const room = s.room && floorRoomKeys(opts, s.floor).includes(s.room) ? s.room : "";
   if (room) tel(ctx, "scan_room_picked");
   try { r = await ctx.actions.callWS({ type: "padspan_ha/maps_scan_create", floor_id: s.floor, file_base64: await opts.toBase64(file),
-    name: String(file.name || "").replace(/\.[^.]+$/, "").slice(0, 120), ...(room ? { room } : {}) }); }
+    name: String(file.name || "").replace(/\.[^.]+$/, "").slice(0, 120), ...(room ? { room } : {}), ...(answered ? {} : { ask_room: true }) }); }
   catch (e) { r = { ok: false, message: (e && e.message) || t("That didn't work. Try again in a moment.") }; }
   s.busy = false;
+  if (r && r.ok === false && r.code === "which_room") {     // asked, never guessed: the room field raised, the file kept
+    s.ask = { file, suggest: Array.isArray(r.suggest) ? r.suggest : [], suggested: r.suggested || "", tie: Array.isArray(r.near_tie) ? r.near_tie : null };
+    tel(ctx, "scan_room_asked");
+    if (s.ask.tie) tel(ctx, "scan_room_tie");
+    redraw(ctx); return;
+  }
+  s.ask = null;
   if (!r || r.ok === false) {
     tel(ctx, "scan_refused");
     tel(ctx, "scan_refused_" + (REFUSED[r && r.code] || "unreadable"));
@@ -329,6 +340,19 @@ function floorPick(ctx, opts, big = false, scan = false, onFloor = null) {
   return sel;
 }
 
+/** The question raised after a scan's file was picked (readScan's which_room): why it is asked, and the press that
+ *  draws the plan with the room chosen above, or none. */
+function roomAsked(ctx, opts, big = false) {
+  const { el } = ctx.helpers, s = st(ctx), ask = s.ask;
+  if (!ask) return null;
+  const box = el("div", { "data-rough": "room-asked", style: "margin:6px 0;padding:8px 10px;border:1px solid #f59e0b;border-radius:8px;background:#1f1a0a" });
+  box.appendChild(P(ctx, ask.tie ? t("Two rooms fit about as well: which room is this?")
+    : t("The scan names this kind of room, so the rooms that match are listed first: which room is this?"), big ? "font-size:16px;margin:0 0 6px" : "font-size:13px;margin:0 0 6px"));
+  box.appendChild(row(ctx, [btn(ctx, t("Draw the plan"), () => readScan(ctx, opts, ask.file, true),
+    { primary: true, disabled: s.busy, attrs: { "data-rough": "room-go", ...(big ? { style: BIG } : {}) } })]));
+  return box;
+}
+
 /** "Which room is it?" (2026-12-20, the owner's pick: optional): the rooms drawn on the scan's floor (`opts.rooms(floor)`:
  *  their keys in the model's room_geometry_m, which the server places it by), first "Let PadSpan work it out" (s.room
  *  ""). Follows the floor picker: `refill()` after a floor change, the pick kept only if that floor has it too. */
@@ -337,9 +361,13 @@ function roomPick(ctx, opts, big = false) {
   const { el } = ctx.helpers, s = st(ctx);
   const sel = el("select", { class: "select", "data-rough": "room", style: big ? "font-size:16px;min-height:44px;max-width:100%" : "max-width:100%" });
   const refill = () => {
-    const names = floorRoomKeys(opts, s.floor);
+    const names = floorRoomKeys(opts, s.floor), ask = s.ask || {};
     if (!names.includes(s.room)) s.room = "";
-    sel.replaceChildren(...[["", t("Let PadSpan work it out")], ...names.map(n => [n, n])].map(([v, label]) => {
+    // Asked (readScan): the rooms the scan's label points to, then those that fit about as well, first; the best
+    // marked. Never chosen for the person: "Let PadSpan work it out" stays as it was.
+    const first = [...(ask.suggest || []), ...(ask.tie || [])].filter((n, i, a) => names.includes(n) && a.indexOf(n) === i);
+    const order = [...first, ...names.filter(n => !first.includes(n))];
+    sel.replaceChildren(...[["", t("Let PadSpan work it out")], ...order.map(n => [n, n === ask.suggested ? t("{room} (suggested)", { room: n }) : n])].map(([v, label]) => {
       const o = el("option", { value: v }, label);
       if (v === (s.room || "")) o.selected = true;
       return o;
@@ -549,6 +577,7 @@ export function walk(ctx, opts) {
     card.appendChild(row(ctx, [el("span", { style: "font-size:16px;color:#cbd5e1" }, t("The floor you scanned:")), floorPick(ctx, opts, true, true, () => rp.refill())]));
     rp = roomPick(ctx, opts, true);
     card.appendChild(row(ctx, [el("span", { style: "font-size:16px;color:#cbd5e1" }, t("The room, if you know it:")), rp.sel]));
+    { const asked = roomAsked(ctx, opts, true); if (asked) card.appendChild(asked); }
     card.appendChild(row(ctx, [el("span", { style: "font-size:16px;color:#cbd5e1" }, s.busy ? t("Reading the scan…") : t("The scan file:")), scanFile(ctx, opts)]));
     if (s.msg) card.appendChild(P(ctx, s.msg + (s.refused === "need_size" ? "" : " " + t("Check it is the DXF or USDZ file the scanning app saved, and try again.")), "color:#f59e0b;font-size:15px"));
   }
@@ -580,6 +609,7 @@ function body(ctx, kind, opts) {
     wrap.appendChild(row(ctx, [el("span", { style: "font-size:13px;color:#cbd5e1" }, t("Which floor is it?")), floorPick(ctx, opts, false, true, () => rp.refill())]));
     rp = roomPick(ctx, opts);
     wrap.appendChild(row(ctx, [el("span", { style: "font-size:13px;color:#cbd5e1" }, t("Which room is it?")), rp.sel]));
+    { const asked = roomAsked(ctx, opts); if (asked) wrap.appendChild(asked); }
     wrap.appendChild(row(ctx, [el("span", { style: "font-size:13px;color:#cbd5e1" }, s.busy ? t("Reading the scan…") : t("The scan file (.dxf, .usdz or .json):")), scanFile(ctx, opts)]));
     // The person holding the phone may not be the one at this screen: the same steps one at a time, made for a phone.
     const hand = el("div", { "data-rough": "phone", style: "margin-top:10px;padding:8px 10px;border:1px solid #1a4228;border-radius:8px;background:#0a1a12" });

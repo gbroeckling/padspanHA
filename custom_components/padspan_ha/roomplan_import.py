@@ -665,7 +665,8 @@ def _room_samples(S: list) -> list[tuple[float, float]]:
     return [p for p in pts if _inside([p[0], p[1]], Sl)]
 
 
-def _place_room(S: list, rooms: dict[str, list], frame: dict[str, Any], openings: list | None) -> dict[str, Any] | None:
+def _place_room(S: list, rooms: dict[str, list], frame: dict[str, Any], openings: list | None,
+                said: dict | None = None) -> dict[str, Any] | None:
     """autoplace for a scan of one closed room `S` (its outline in the plan's own metres)."""
     area_s = _poly_area(S)
     if area_s < 1.0:
@@ -720,6 +721,8 @@ def _place_room(S: list, rooms: dict[str, list], frame: dict[str, Any], openings
     top = found[0]
     other = next((f for f in found[1:] if f[4] != top[4]), None)
     if top[0] < PLACE_ROOM_MIN or (other and other[0] > top[0] - PLACE_CLEAR):
+        if said is not None and top[0] >= PLACE_ROOM_MIN:   # two rooms fit about as well: said, never guessed
+            said["near_tie"] = [top[4], *[f[4] for f in found[1:] if f[4] != top[4] and f[0] > top[0] - PLACE_CLEAR][:1]]
         return None
     turns = [f for f in found if f[4] == top[4] and f[1] != top[1] and f[0] >= top[0] - PLACE_TIE]
     both_ways = bool(turns)
@@ -821,6 +824,64 @@ def _place_picked(S: list, name: str, P: list, frame: dict[str, Any], openings: 
             "size_ratio_x": round(room_w / sw, 3) if sw > 0 else None, "size_ratio_y": round(room_d / sd, 3) if sd > 0 else None}
 
 
+# ── The scan's own name for its room ("Which room is this?" pre-filled, the owner's pick 2026-12-20) ────────────────
+# A RoomPlan scan names its rooms' kinds since iOS 17 (CapturedRoom.Section label: livingRoom, bedroom, bathroom,
+# kitchen, diningRoom or unidentified; WWDC23 "Explore enhancements to RoomPlan"). A real JSON export has them as
+# "sections": [{"label": "diningRoom", "center": [x, y, z], "story": 0}]; a USDZ in its root layer's Section_grp
+# (_parse_usdz); either way they name the scan's rooms (_label_words: "Dining room"). A DXF has no such label:
+# OpenPlan3D's carries none (its texts are dimensions), and Polycam's names its room in a text (Poly-RoomLabels: "Other"
+# in its sample), which names the room as any DXF text does. The floor's rooms whose names say the same kind, in the
+# panel's languages, are listed first: never picked for the person.
+ROOM_KIND_WORDS: dict[str, tuple[str, ...]] = {
+    "bedroom": ("bedroom", "bed", "master", "primary", "guest", "spare", "nursery", "kids", "schlafzimmer", "kinderzimmer",
+                "gastezimmer", "gaestezimmer", "chambre", "slaapkamer", "kinderkamer", "logeerkamer"),
+    "bathroom": ("bathroom", "bath", "ensuite", "en suite", "powder", "washroom", "toilet", "wc", "lavatory", "shower",
+                 "badezimmer", "bad", "dusche", "toilette", "salle de bain", "salle de bains", "salle d eau", "toilettes",
+                 "badkamer", "douche"),
+    "kitchen": ("kitchen", "kitchenette", "galley", "kuche", "kueche", "cuisine", "keuken"),
+    "living room": ("living", "lounge", "great room", "family", "den", "sitting", "front room", "tv room", "wohnzimmer",
+                    "wohnraum", "stube", "salon", "sejour", "woonkamer", "zitkamer", "huiskamer"),
+    "dining room": ("dining", "dinette", "esszimmer", "essbereich", "salle a manger", "eetkamer"),
+}
+
+
+def _plain_words(name: str) -> str:
+    """A name as plain lower-case words: accents and punctuation gone, "SpareBedroom" two words."""
+    import unicodedata  # noqa: PLC0415
+    s = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", str(name or ""))
+    s = "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c)).lower()
+    return " ".join(re.split(r"[^a-z0-9]+", s)).strip()
+
+
+def _room_kinds(name: str) -> set[str]:
+    words = f" {_plain_words(name)} "
+    return {kind for kind, said in ROOM_KIND_WORDS.items() if any(f" {w} " in words for w in said)}
+
+
+def suggest_rooms(scan_names: list, room_keys: list) -> tuple[list[str], str | None]:
+    """The floor's rooms (`room_keys`) the scan's own room names (`scan_names`: "Bedroom", "Living room / Kitchen")
+    point to, best first, and the one best when it is clear: the same name (2), else the kind's own word in it
+    ("Spare Bedroom" for a bedroom: 1.5), else a word of that kind ("Master": 1). ([], None) when nothing matches."""
+    names = [n for part in scan_names if part for n in str(part).split(" / ")]
+    plain = {_plain_words(n) for n in names}
+    kinds = set().union(*(_room_kinds(n) for n in names)) if names else set()
+    scored = []
+    for key in room_keys:
+        p = _plain_words(key)
+        if p in plain:
+            score = 2.0
+        elif any(f" {k} " in f" {p} " or k.replace(" ", "") in p.split() for k in kinds):
+            score = 1.5
+        elif kinds & _room_kinds(key):
+            score = 1.0
+        else:
+            continue
+        scored.append((-score, key))
+    scored.sort()
+    best = scored[0][1] if scored and (len(scored) == 1 or scored[1][0] > scored[0][0]) else None
+    return [k for _s, k in scored], best
+
+
 # ── A plan lined up to another floor's rooms: a suggestion (owner, 2026-11-16) ───────────────────────────────────────
 # Two floors of a house share their outside walls and little else, so far less of one floor's walls lie on the other's
 # than a scan's do on its own room: the bar is lower, and the answer is only ever SHOWN in the Align editor for the
@@ -860,7 +921,8 @@ def fit_to_floor(plan_rooms: dict[str, list], house_rooms: dict[str, list], reac
 
 
 def autoplace(frame: dict[str, Any], house_rooms: dict[str, list], openings: list | None = None,
-              least: float | None = None, clear: float | None = None, room: str | None = None) -> dict[str, Any] | None:
+              least: float | None = None, clear: float | None = None, room: str | None = None,
+              said: dict | None = None) -> dict[str, Any] | None:
     """Where a scan (plan_frame's) belongs among a floor's drawn rooms ({name: [[x_m, y_m], ...]}), or None when it
     fits nowhere well, or as well in two places. {origin_x_m, origin_y_m, rotation_rad: the plan's placement; score:
     the share of its walls on drawn edges; room: the room it lies in, when it lies in one; fits_both_ways: its outline
@@ -869,7 +931,9 @@ def autoplace(frame: dict[str, Any], house_rooms: dict[str, list], openings: lis
     and windows on this floor ([[a_m, b_m], ...], Live Aboard's), which settle which way round where they exist.
     frame["reached"]: a robot vacuum's map by its reached floor and walls instead (_place_reached). `room`: the
     drawn room the person picked for the scan: it goes there alone, whatever the sizes (_place_picked), its outline
-    the scan's one room, else the box round its walls; None when that room isn't among house_rooms."""
+    the scan's one room, else the box round its walls; None when that room isn't among house_rooms. `said`: a dict
+    that gets near_tie, the rooms that fit about as well (none named for a scan of several rooms), when that is why
+    the answer is None: the person is asked which room it is (ws_maps_scan_create), never told a guess."""
     walls = [(tuple(a), tuple(b)) for a, b in frame.get("walls") or [] if math.dist(a, b) > 0.05]
     rooms = {n: [tuple(p[:2]) for p in pts] for n, pts in (house_rooms or {}).items() if isinstance(pts, list) and len(pts) >= 3}
     if frame.get("reached") and rooms:
@@ -886,7 +950,7 @@ def autoplace(frame: dict[str, Any], house_rooms: dict[str, list], openings: lis
     # outlines that placed 10 of 21 right; this places it in its room or not at all.)
     one = [r["points_m"] for r in frame.get("rooms") or [] if len(r.get("points_m") or []) >= 3]
     if len(one) == 1:
-        return _place_room([tuple(p[:2]) for p in one[0]], rooms, frame, openings)
+        return _place_room([tuple(p[:2]) for p in one[0]], rooms, frame, openings, said)
     drawn = [(pts[i - 1], pts[i]) for pts in rooms.values() for i in range(len(pts))]
     edge_pts = _samples(drawn, PLACE_CELL_M)
     coarse, fine = _stamp(edge_pts, PLACE_NEAR_M[0]), _stamp(edge_pts, PLACE_NEAR_M[1])
@@ -932,6 +996,8 @@ def autoplace(frame: dict[str, Any], house_rooms: dict[str, list], openings: lis
     same_spot = lambda a, b: math.hypot(a[2] - b[2], a[3] - b[3]) <= 0.5  # noqa: E731
     elsewhere = next((f for f in found[1:] if not same_spot(f, top)), None)
     if elsewhere and elsewhere[0] > top[0] - (PLACE_CLEAR if clear is None else clear):
+        if said is not None:
+            said["near_tie"] = []                          # which rooms: a floor's walls, not one room's outline
         return None                                        # as good a fit somewhere else: two rooms alike
     turns = [f for f in found if same_spot(f, top) and f[1] != top[1] and f[0] >= top[0] - PLACE_TIE]
     both = bool(turns)

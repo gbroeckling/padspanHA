@@ -781,3 +781,56 @@ def test_a_dxf_scans_furniture_reaches_the_3d_view_marked_guessed_and_a_roomplan
     assert t["recipe"]["height_m"] == 0.74 and "height_guessed" not in t, "a RoomPlan scan's height is measured"
     src = (_WWW.parents[1] / "ws_house3d_import.py").read_text(encoding="utf-8")
     assert '**({"height_guessed": True} if it.get("height_guessed") else {})' in src, "scan_pieces passes the mark on"
+
+
+# ── "Which room is this?" pre-filled from the scan's own label, and asked on a near tie (2026-12-20) ──────────────────
+
+def test_a_scans_room_label_points_to_the_floors_rooms_of_that_kind_in_four_languages():
+    from custom_components.padspan_ha import roomplan_import as RP
+    keys = ["Bedroom", "SpareBedroom", "Master", "Kitchen", "Great Room", "Ensuite", "Powder Room", "Schlafzimmer",
+            "Salle à manger", "Woonkamer", "Badezimmer", "Office"]
+    assert RP.suggest_rooms(["Bedroom"], keys) == (["Bedroom", "SpareBedroom", "Master", "Schlafzimmer"], "Bedroom")
+    assert RP.suggest_rooms(["Bedroom"], ["SpareBedroom", "Master", "Office"]) == (["SpareBedroom", "Master"], "SpareBedroom")
+    assert RP.suggest_rooms(["Bathroom"], keys) == (["Badezimmer", "Ensuite", "Powder Room"], None), "three of a kind: none marked"
+    assert RP.suggest_rooms(["Living room"], keys)[0] == ["Great Room", "Woonkamer"]
+    assert RP.suggest_rooms(["Dining room"], keys) == (["Salle à manger"], "Salle à manger")
+    assert RP.suggest_rooms(["Living room / Kitchen"], keys)[0][:1] == ["Kitchen"]
+    assert RP.suggest_rooms(["Other"], keys) == ([], None) and RP.suggest_rooms([None], keys) == ([], None)
+
+
+def test_which_room_is_asked_from_the_scans_label_or_a_near_tie_and_never_answered_for_the_person(monkeypatch, tmp_path, disk):  # noqa: F811
+    from tests.test_roomplan_import import _bytes, _room
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    ms.maps_dir = tmp_path
+    bedroom = _b64(_bytes(_room(0.0, 0.0, 4.0, 3.0, sections=[{"label": "bedroom", "center": [2.0, 0.7, 1.5], "story": 0}])))
+    sq = lambda x0, w=4.0, d=3.0: {"floor_id": "main", "points_m": [[x0, 0], [x0 + w, 0], [x0 + w, d], [x0, d]]}  # noqa: E731
+    n = len(ms.list_maps())
+    # The scan says "bedroom"; the floor's bedroom is drawn far bigger, so nothing places it: asked, nothing written.
+    monkeypatch.setattr(mdl, "room_geometry_m", lambda: {"SpareBedroom": sq(0, 7, 6), "Kitchen": sq(10, 2, 2)})
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=bedroom, name="", ask_room=True)
+    assert out == {"ok": False, "code": "which_room", "message": WM.SCAN_WORDS["which_room"], "suggest": ["SpareBedroom"],
+                   "suggested": "SpareBedroom"} and len(ms.list_maps()) == n, out
+    # Answered (a room, or "let PadSpan work it out": sent without ask_room): drawn; the suggestion said, never taken.
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=bedroom, name="")
+    assert out["ok"] is True and out["suggest"] == ["SpareBedroom"] and out["map"]["scan"]["room_pick"] is None and out["placed"]["fit"] is False
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=bedroom, name="", room="SpareBedroom", ask_room=True)
+    assert out["ok"] is True and out["placed"]["room"] == "SpareBedroom" and out["placed"]["picked"] is True
+    # Placed with confidence in a room its label doesn't point to (a 3 x 3 m Kitchen covers it 0.75): asked.
+    monkeypatch.setattr(mdl, "room_geometry_m", lambda: {"SpareBedroom": sq(0, 7, 6), "Kitchen": sq(10, 3, 3)})
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=bedroom, name="", ask_room=True)
+    assert out["code"] == "which_room" and out["suggested"] == "SpareBedroom" and "near_tie" not in out
+    # Placed in the very room its label points to: nothing to ask.
+    monkeypatch.setattr(mdl, "room_geometry_m", lambda: {"Bedroom": sq(0), "Kitchen": sq(10, 3, 3)})
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=bedroom, name="", ask_room=True)
+    assert out["ok"] is True and out["placed"]["room"] == "Bedroom" and out["placed"]["picked"] is False
+    # Two rooms alike: a near tie, asked with both named; drawn without asking, it says so and is not placed.
+    plain = _b64(_bytes(_room(0.0, 0.0, 4.0, 3.0, sections=[])))
+    monkeypatch.setattr(mdl, "room_geometry_m", lambda: {"Bed 1": sq(0), "Bed 2": sq(10)})
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=plain, name="", ask_room=True)
+    assert out["code"] == "which_room" and sorted(out["near_tie"]) == ["Bed 1", "Bed 2"] and out["suggest"] == [], out
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=plain, name="")
+    assert out["ok"] is True and out["placed"] == {"fit": False, "room": None, "picked": False, "near_tie": True}
+    # OpenPlan3D's DXF names no room (its texts are dimensions): nothing to suggest, nothing asked.
+    monkeypatch.setattr(mdl, "room_geometry_m", lambda: {"Bedroom": sq(0, 7, 6)})
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_dxf(_scan_dxf())), name="", ask_room=True)
+    assert out["ok"] is True and "suggest" not in out

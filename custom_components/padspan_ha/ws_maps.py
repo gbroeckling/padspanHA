@@ -29,7 +29,6 @@ from .const import (
     DATA_TRACEBACK,
 )
 import base64
-import functools
 import math
 import time as _time
 from .map_image_view import signed_image_urls
@@ -982,6 +981,7 @@ SCAN_WORDS: dict[str, str] = {
     "too_big": TOO_BIG,              # plan_file_import's own, said where a layered DXF is refused before it is drawn
     "width": "Type the drawing's width as a length, for example 12.5 m.",
     "room": "That room isn't drawn on this floor. Pick another, or let PadSpan work it out.",
+    "which_room": "Which room is this? Pick it, or let PadSpan work it out.",
 }
 # A plan's name when none is given, by the kind of file it was drawn from (plan_file_import's "file").
 SCAN_NAMES: dict[str, str] = {"easy_floorplan": "Easy Floorplan plan", "dxf": "DXF plan", "floorplanner": "Floorplanner plan"}
@@ -1032,6 +1032,10 @@ async def ws_maps_fit_suggest(hass: HomeAssistant, connection, msg) -> None:
         # "Which room is this?" (2026-12-20): the room the person says the scan is of, by its key in the model's
         # room_geometry_m, drawn on this floor; empty or left out: PadSpan works it out.
         vol.Optional("room", default=""): vol.All(str, vol.Length(max=120)),
+        # The panel's scan step asks first (2026-12-20): with no room picked, a scan whose own label names a kind of
+        # room the floor has, or that fits two rooms about as well, is answered {ok: false, code: "which_room",
+        # suggest, suggested, near_tie} and nothing is written; sent again with a room, or without ask_room, it is drawn.
+        vol.Optional("ask_room", default=False): bool,
     }
 )
 @websocket_api.require_admin
@@ -1066,11 +1070,17 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
         if across is None or not 0 < across <= SCAN_MAX_M:
             return no("need_size", SCAN_WORDS["width"])
     pick = str(msg.get("room") or "").strip() or None
-    if pick is not None:
-        mdl_ = hass.data.get(DOMAIN, {}).get(DATA_MODEL)
-        drawn = RP.floor_rooms_m(mdl_.room_geometry_m() if mdl_ is not None else {}, floor_id)
-        if len(drawn.get(pick) or []) < 3:
-            return no("unknown_room", SCAN_WORDS["room"])
+    mdl = hass.data.get(DOMAIN, {}).get(DATA_MODEL)
+    house: dict[str, list] = {}
+    try:
+        house = {n: pts for n, pts in RP.floor_rooms_m(mdl.room_geometry_m() if mdl is not None else {}, floor_id).items() if len(pts) >= 3}
+    except Exception:  # noqa: BLE001 — no rooms read: the scan is drawn and not placed
+        _quiet_error("ws_maps:scan_create_rooms")
+    if pick is not None and pick not in house:
+        return no("unknown_room", SCAN_WORDS["room"])
+    h3 = getattr(hass.data.get(DOMAIN, {}).get(DATA_HOUSE3D), "data", None) or {}
+    doors = [[o["a_m"], o["b_m"]] for o in (h3.get("openings") or {}).values()
+             if isinstance(o, dict) and str(o.get("floor_id") or DEFAULT_FLOOR_ID) == floor_id and o.get("a_m") and o.get("b_m")] if house else []
     names: dict[str, str] = {}
     try:  # an Easy Floorplan room linked to a Home Assistant area is named as that area
         from homeassistant.helpers import area_registry as ar  # noqa: PLC0415
@@ -1079,7 +1089,9 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
         _quiet_error("ws_maps:import_area_names")
         names = {}
 
-    def read() -> tuple[dict, dict | None, tuple | None]:
+    said: dict = {}
+
+    def read() -> tuple[dict, dict | None, dict | None]:
         raw = base64.b64decode(msg["file_base64"])
         parsed = PF.parse_plan_file(raw, across_m=across, level=msg.get("level"), floor_id=floor_id, area_names=names)
         frame = RP.plan_frame(parsed) if parsed.get("walls") else None
@@ -1087,10 +1099,16 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
             raise _TooBig()
         if frame:
             frame["objects"] = frame["objects"][:SCAN_MAX_OBJECTS]
-        return parsed, frame, scan_plan_png(frame) if frame else None
+        fit = None
+        if frame and house:
+            try:
+                fit = RP.autoplace(frame, house, doors or None, room=pick, said=said)
+            except Exception:  # noqa: BLE001 — not placed, never not drawn
+                _quiet_error("ws_maps:scan_create_place")
+        return parsed, frame, fit
 
     try:
-        parsed, frame, pic = await hass.async_add_executor_job(read)
+        parsed, frame, fit = await hass.async_add_executor_job(read)
     except PF.PlanFileError as err:
         connection.send_result(msg["id"], {"ok": False, "code": err.code, "message": str(err),
                                            **({"why": err.why} if err.why else {}),
@@ -1104,7 +1122,19 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
         _quiet_error("ws_maps:scan_create_read")
         _LOGGER.debug("PadSpan: a scan file could not be read", exc_info=True)
         return no("unreadable", "This file could not be read.")
-    if not frame or not pic:
+    if not frame:
+        return no("empty", SCAN_WORDS["empty"])
+    # "Which room is this?" asked rather than guessed: the floor's rooms the scan's own label points to
+    # (roomplan_import.suggest_rooms) where the placement doesn't already agree with them, or two rooms that fit about
+    # as well (near_tie). Nothing is written until the person answers.
+    suggest, suggested = RP.suggest_rooms([r.get("name") for r in frame["rooms"]], list(house))
+    if msg.get("ask_room") and pick is None and ("near_tie" in said or (suggest and not (fit and fit.get("room") in suggest))):
+        connection.send_result(msg["id"], {"ok": False, "code": "which_room", "message": SCAN_WORDS["which_room"],
+                                           "suggest": suggest, "suggested": suggested,
+                                           **({"near_tie": said["near_tie"]} if "near_tie" in said else {})})
+        return
+    pic = await hass.async_add_executor_job(scan_plan_png, frame)
+    if not pic:
         return no("empty", SCAN_WORDS["empty"])
     png, w, h = pic
     info = await ms.async_add_map(msg["name"].strip() or SCAN_NAMES.get(parsed["file"], "Room scan"), "room-scan.png", "image/png", w, h,
@@ -1144,16 +1174,8 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
     # pick, fit_score and size_ratio_x / size_ratio_y (the room's drawn size over the scan's, along the room's edges).
     placed: dict | None = None
     try:
-        mdl = hass.data.get(DOMAIN, {}).get(DATA_MODEL)
-        geo = mdl.room_geometry_m() if mdl is not None else {}
-        house = {n: [p[:2] for p in (g.get("points_m") or [])] for n, g in (geo or {}).items()
-                 if isinstance(g, dict) and str(g.get("floor_id") or DEFAULT_FLOOR_ID) == floor_id}
         if house:
-            h3 = getattr(hass.data.get(DOMAIN, {}).get(DATA_HOUSE3D), "data", None) or {}
-            doors = [[o["a_m"], o["b_m"]] for o in (h3.get("openings") or {}).values()
-                     if isinstance(o, dict) and str(o.get("floor_id") or DEFAULT_FLOOR_ID) == floor_id and o.get("a_m") and o.get("b_m")]
-            fit = await hass.async_add_executor_job(functools.partial(RP.autoplace, frame, house, doors or None, room=pick))
-            placed = {"fit": False, "room": None, "picked": False}
+            placed = {"fit": False, "room": None, "picked": False, **({"near_tie": True} if "near_tie" in said else {})}
             if fit:
                 res = await mdl.async_reanchor_map(info["id"], info, hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION),
                                                    origin_x_m=fit["origin_x_m"], origin_y_m=fit["origin_y_m"], rotation_rad=fit["rotation_rad"])
@@ -1170,4 +1192,5 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
                                        **({"placed": placed} if placed is not None else {}),
                                        "heights_m": info["scan"]["heights_m"], "warnings": parsed.get("warnings") or [],
                                        "file": parsed["file"], "named": any(r.get("name") for r in frame["rooms"]),
+                                       **({"suggest": suggest, "suggested": suggested} if suggest else {}),
                                        "skipped": info["scan"]["skipped"], "scale": parsed.get("scale") or "file"})
