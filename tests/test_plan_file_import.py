@@ -852,8 +852,8 @@ def test_a_dxf_that_looks_drawn_in_feet_or_inches_is_said_so():
     assert PF.unit_slip(p, _ROOM_4x3) == "ft" and PF.unit_slip(p) is None, "129 m² is a room's size: only a drawn room tells"
     # In inches: 18,600 m², no room at all; read in inches, 12 m².
     assert PF.unit_slip(PF.parse_plan_file(_room_dxf(4 * inch, 3 * inch, 6))) == "in"
-    # Metres, the header saying feet: a 1.1 m² room; read in metres, 12 m².
-    assert PF.unit_slip(PF.parse_plan_file(_room_dxf(4, 3, 2))) == "m_ft"
+    # Metres, the header saying feet: a 1.1 m² room, a room's size as it is; read in metres, the drawn 4 x 3 m study.
+    assert PF.unit_slip(PF.parse_plan_file(_room_dxf(4, 3, 2)), _ROOM_4x3) == "m_ft" and PF.unit_slip(PF.parse_plan_file(_room_dxf(4, 3, 2))) is None
     # A floor of several rooms, 12 m across, in inches: 457 m across.
     floor = _dxf([_lw([(0, 0), (6 * inch, 0), (6 * inch, 9 * inch), (0, 9 * inch)]), _lw([(6 * inch, 0), (12 * inch, 0), (12 * inch, 9 * inch), (6 * inch, 9 * inch)])], units=6)
     assert PF.unit_slip(PF.parse_plan_file(floor)) == "in"
@@ -864,6 +864,32 @@ def test_a_dxf_that_looks_drawn_in_feet_or_inches_is_said_so():
     assert PF.unit_slip(PF.parse_plan_file(_dxf(DXF_HOUSE))) is None
     from tests.test_roomplan_import import _bytes, _room
     assert PF.unit_slip(PF.parse_plan_file(_bytes(_room(0.0, 0.0, 40.0, 30.0)))) is None
+
+
+def test_a_unit_slip_is_looked_for_only_where_the_header_can_make_it():
+    """Review 2026-12-20: only the slip the header's unit can make (metres: feet or inches; feet or inches: metres),
+    only for a file sized by its header, and a house's outline is no room drawn in feet."""
+    floors = {"empty": {}, "drawn": {"Bedroom": [[0, 0], [4.57, 0], [4.57, 3.66], [0, 3.66]], "Study": _ROOM_4x3["Study"],
+                                     "Hall": [[0, 0], [5.6, 0], [5.6, 5.8], [0, 5.8]]},
+              "small": {"Bed 2": [[0, 0], [4.27, 0], [4.27, 3.35], [0, 3.35]], "Den": [[0, 0], [5.0, 0], [5.0, 3.9], [0, 3.9]]}}
+    # OpenPlan3D's millimetres: a WC, a closet, a pantry, a small bathroom, never "in metres, not feet".
+    for w, d in ((900, 1500), (1000, 1800), (1200, 1500), (1600, 2400)):
+        p = PF.parse_plan_file(_room_dxf(w, d, 4))
+        assert p["unit_m"] == 0.001 and all(PF.unit_slip(p, h) is None for h in floors.values()), (w, d)
+    # A house's outline in metres, one closed shape: a floor's, never a room drawn in feet (its feet reading, 4.57 x
+    # 3.66 m, is the drawn bedroom's).
+    for w, d in ((15, 12), (14, 11)):
+        p = PF.parse_plan_file(_room_dxf(w, d, 6))
+        assert p["unit_m"] == 1.0 and all(PF.unit_slip(p, h) is None for h in floors.values()), (w, d)
+    # A width typed (no unit in the file): the person's own, whatever it is.
+    two = _dxf([_lw([(0, 0), (300, 0), (300, 100), (0, 100)]), _lw([(350, 0), (650, 0), (650, 100), (350, 100)])], units=None)
+    for data, across in ((two, 70.0), (_room_dxf(1300, 1200, None), 13.0)):
+        p = PF.parse_plan_file(data, across_m=across)
+        assert p["scale"] == "typed" and p["unit_m"] is None and all(PF.unit_slip(p, h) is None for h in floors.values())
+    # Feet in the header: only metres looked for. A 4 x 3 m room drawn in inches reads 48 x 36 m: inches would put it
+    # right, but a header in feet hides metres, not inches.
+    p = PF.parse_plan_file(_room_dxf(4 / 0.0254, 3 / 0.0254, 2))
+    assert p["unit_m"] == 0.3048 and all(PF.unit_slip(p, h) is None for h in floors.values())
 
 
 def test_a_unit_slip_is_asked_and_read_in_that_unit_only_on_the_press(monkeypatch, tmp_path, disk):  # noqa: F811
