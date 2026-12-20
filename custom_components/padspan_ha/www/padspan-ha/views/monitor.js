@@ -444,6 +444,10 @@ function _insights(ctx, el, _sid){
     const r = o.room || "Unknown";
     roomCounts[r] = (roomCounts[r]||0) + 1;
   }
+  // A big crowd's strangers the update leaves out (views/held_objects.js): counted as the list counted them
+  // before, away (no room) and hidden in quiet mode like every stranger.
+  const _heldN = !_quietMode && HELD.holdsOld(snap.objects) ? (Number(snap.objects.summary.held_shown) || 0) : 0;
+  if(_heldN > 0) roomCounts["Unknown"] = (roomCounts["Unknown"]||0) + _heldN;
   const sortedRC = Object.entries(roomCounts).sort((a,b)=>b[1]-a[1]);
   const maxCount = sortedRC.length ? sortedRC[0][1] : 1;
 

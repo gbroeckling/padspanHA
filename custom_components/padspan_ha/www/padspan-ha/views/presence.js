@@ -10,6 +10,7 @@
  */
 
 const { pickName } = await import(`./device_name.js${new URL(import.meta.url).search}`);
+const HELD = await import(`./held_objects.js${new URL(import.meta.url).search}`);
 export function render(ctx){
   const { el, radioShortId } = ctx.helpers;
   const _sid = (source) => radioShortId ? radioShortId(source || "") : "";
@@ -60,6 +61,13 @@ export function render(ctx){
     for(const o of objList){
       if(o.address) objIndex.set(String(o.address).toUpperCase(), o);
     }
+    // A big crowd (#91): an advert whose device the update leaves out (held, views/held_objects.js) links a
+    // device the list doesn't have; its row is named from the advert's own name and type, as Bluetooth does,
+    // else from its link.
+    const holding = HELD.holdsOld(snap.objects);
+    const listedKeys = new Set(holding ? objList.map(o => o && o.key) : []);
+    const heldName = (ad, addr) => !(holding && ad._xref && ad._xref.key && !listedKeys.has(ad._xref.key)) ? ""
+      : ad.best_name ? pickName(ad, addr) : (ad._xref.label || "");
 
     // Build scanner name + area lookup
     const radioNames = {};
@@ -87,7 +95,7 @@ export function render(ctx){
       const existing = scannerDevices[src][addr];
       const rssi = Number(ad.rssi);
       if(!existing || (isFinite(rssi) && rssi > (existing.rssi || -Infinity))){
-        scannerDevices[src][addr] = { addr, rssi: isFinite(rssi)?rssi:null, name: ad.name||"", age_s: ad.age_s };
+        scannerDevices[src][addr] = { addr, rssi: isFinite(rssi)?rssi:null, name: heldName(ad, addr)||ad.name||"", age_s: ad.age_s };
       }
     }
 

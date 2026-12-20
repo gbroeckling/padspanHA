@@ -10,9 +10,11 @@
 // those screens through: no request below 15 minutes or without held_old, one
 // request per opening (none on the 5 s update), the answer listed once per key
 // with its age grown, a stranger kept when it leaves the update only on the
-// update's held_log, one the log says left taken out, a missed part of the log,
-// a failed answer, and the slider let go past 15 minutes and back. Prints one
-// JSON line for tests/test_big_crowd_panel.py.
+// update's held_log, one the log says left taken out, a missed part of the log
+// (the list kept, asked again), a failed answer, the slider let go past 15
+// minutes and back, the panel's own poll following the log while nobody draws
+// the screen and after a pause, and Presence's names and Monitor's Room
+// Occupancy. Prints one JSON line for tests/test_big_crowd_panel.py.
 import { pathToFileURL } from "node:url";
 const ROOT = process.argv[2];
 const { install } = await import(pathToFileURL(ROOT + "/tests/js/dom_shim.mjs").href);
@@ -189,15 +191,31 @@ const out = {};
   }
 
   // A missed part of the log (entries numbered past what the screen has seen,
-  // or another run): none shown, asked again 30 s later.
+  // or another run): what is here stays on screen and is asked for again (at
+  // most every 30 s); that answer replaces it.
   for (const [name, log] of [["gap", LOG(20, [["ble:x", 0]])], ["epoch", LOG(5, [], "e2")]]) {
     const g = makeCtx(m, { objAgeMax: 3600 });
     HELD.withHeld(g.ctx, m); await flush();
     const had = HELD.withHeld(g.ctx, m).list.length;
-    const none = HELD.withHeld(g.ctx, objModel(2, log)).list.length;
-    now += 31000;
-    HELD.withHeld(g.ctx, objModel(2, log)); await flush();
-    out[name] = { had, none, calls: heldCalls(g.log), after: HELD.withHeld(g.ctx, objModel(2, log)).list.length };
+    now += 5000;
+    const kept = HELD.withHeld(g.ctx, objModel(2, log)).list.length;
+    const callsSoon = heldCalls(g.log);
+    g.ctx.actions.wsCall = async (type) => { g.log.calls.push(type); return { list: [OLD_A], log: { epoch: log.epoch, seq: log.seq }, built_s_ago: 0 }; };
+    now += 26000;
+    const asking = HELD.withHeld(g.ctx, objModel(2, log)).list.length;
+    await flush();
+    const after = HELD.withHeld(g.ctx, objModel(2, log)).list.map(o => o.key);
+    for (let i = 0; i < 12; i++) { now += 5000; HELD.withHeld(g.ctx, objModel(2, log)); }
+    await flush();
+    out[name] = { had, kept, callsSoon, asking, after, calls: heldCalls(g.log) };
+  }
+  // An answer behind the update's log (one slower than the log's 30 s): asked again at most every
+  // 30 s, never in a loop, the list shown throughout.
+  {
+    const g = makeCtx(m, { objAgeMax: 3600 });
+    HELD.withHeld(g.ctx, m); await flush();
+    for (let i = 0; i < 60; i++) { now += 1000; HELD.withHeld(g.ctx, objModel(2, LOG(20, [["ble:x", 0]]))); await flush(); }
+    out.behind = { calls: heldCalls(g.log), shown: HELD.withHeld(g.ctx, objModel(2, LOG(20, [["ble:x", 0]]))).list.length };
   }
 
   const bad = makeCtx(m, { objAgeMax: 3600 }, new Error("not loaded"));
@@ -382,19 +400,20 @@ const out = {};
   };
 }
 // ── The adverts: panel.js _mergeHeldAds, scannerStatus, and status_dot's heardSources ──
+const { readFileSync } = await import("node:fs");
+const src = readFileSync(ROOT + "/custom_components/padspan_ha/www/padspan-ha/panel.js", "utf8").replace(/\r\n/g, "\n");
+const lift = (head) => {
+  const a = src.indexOf(head);
+  let depth = 0, end = -1;
+  for (let j = src.indexOf("{", a); j < src.length; j++) { if (src[j] === "{") depth++; else if (src[j] === "}") { depth--; if (!depth) { end = j + 1; break; } } }
+  return src.slice(a, end);
+};
+const views = src.match(/const HELD_AD_VIEWS = (new Set\([^)]*\));/)[1];
+const leavingS = Number(src.match(/const HELD_AD_LEAVING_S = (\d+);/)[1]);
+// The panel's poll (_getLiveSnapshot: every update, Live mode) and what it does with the held adverts.
+const Panel = new Function("HELD_AD_VIEWS", "HELD_AD_LEAVING_S", "HELD_OBJECTS", "SAMPLE_SNAPSHOT",
+  `return class { ${lift("\n  async _getLiveSnapshot(){")} ${lift("\n  _mergeHeldAds(){")} };`)(eval(views), leavingS, HELD, {});
 {
-  const { readFileSync } = await import("node:fs");
-  const src = readFileSync(ROOT + "/custom_components/padspan_ha/www/padspan-ha/panel.js", "utf8").replace(/\r\n/g, "\n");
-  const lift = (head) => {
-    const a = src.indexOf(head);
-    let depth = 0, end = -1;
-    for (let j = src.indexOf("{", a); j < src.length; j++) { if (src[j] === "{") depth++; else if (src[j] === "}") { depth--; if (!depth) { end = j + 1; break; } } }
-    return src.slice(a, end);
-  };
-  const views = src.match(/const HELD_AD_VIEWS = (new Set\([^)]*\));/)[1];
-  const leavingS = Number(src.match(/const HELD_AD_LEAVING_S = (\d+);/)[1]);
-  const Panel = new Function("HELD_AD_VIEWS", "HELD_AD_LEAVING_S", "HELD_OBJECTS",
-    `return class { ${lift("\n  _mergeHeldAds(){")} };`)(eval(views), leavingS, HELD);
   const scannerStatus = new Function("t", `${lift("function scannerStatus(radio, ads){")}; return scannerStatus;`)((s) => s);
   const SD = await V("status_dot.js");
   const ad = (address, source, age_s) => ({ address, source, age_s, rssi: -70 });
@@ -472,9 +491,10 @@ const out = {};
   w.state.live.snapshot = snapOf({ held_ads: 3, held_log: ALOG(5, [["E1:00:00:00:00:01|s1", 1], ["C4:5A:00:00:00:0A|s2", 0]]) }, two, 7000);
   w._mergeHeldAds();
   const leftOut = shown(w);
+  const asked = calls.length;
   w.state.live.snapshot = snapOf({ held_ads: 3, held_log: ALOG(12, [["x|s1", 0]]) }, two);
   w._mergeHeldAds();
-  const missed = w.state.live.snapshot.ble.advertisements.length;
+  const missed = { shown: shown(w), asked: calls.length - asked };
   out.adWord = { onWord, leftOut, missed };
 
   // Kept on the log's word, then a new visit within 30 s whose answer has it too: once.
@@ -525,6 +545,43 @@ const out = {};
   now += 31000; unseen.state.live.snapshot = snapOf({ held_ads: 3, held_log: ALOG(6, [["Z7|s1", 1]]) }); unseen._mergeHeldAds(); await flush();
   out.adUnseen = { asksSoon, asksAgainSoon, asksLater: asks };
 
+  // No update for two minutes (a page in the background, a phone asleep): what is here stays.
+  // A page nobody can see asks for nothing; once seen it asks at once, and the answer replaces
+  // the list: what was kept from before the pause goes unless the answer has it.
+  {
+    let asks = 0, ans = () => answerOf([ad("H1", "s1", 4000), ad("H2", "s1", 5000)]);
+    const q = panel(() => { asks++; return ans(); });
+    q.state = { dataMode: "live", view: "bluetooth", _viewVisit: 1, live: { snapshot: snap2([ad("L1", "s1", 5)], 2, 9000, ALOG(3)) } };
+    q._mergeHeldAds(); await flush();
+    now += 5000; q.state.live.snapshot = snap2([ad("L1", "s1", 5), ad("X", "s1", 890)], 2, 9000, ALOG(3)); q._mergeHeldAds();
+    now += 5000; q.state.live.snapshot = snap2([ad("L1", "s1", 5)], 3, 9000, ALOG(4, [["X|s1", 1]])); q._mergeHeldAds();
+    const kept = shown(q);
+    // Two minutes on, the page hidden: X and H2 left meanwhile (long gone from the log), Z became held.
+    now += 120000;
+    document.visibilityState = "hidden";
+    q.state.live.snapshot = snap2([ad("L1", "s1", 5)], 10, 9000, ALOG(40, [["Z|s1", 1]])); q._mergeHeldAds();
+    await flush();
+    const hidden = { shown: shown(q), asks };
+    now += 5000;
+    q.state.live.snapshot = snap2([ad("L1", "s1", 5)], 10, 9000, ALOG(41, [["Z|s1", 1], ["Y|s1", 1]])); q._mergeHeldAds();
+    await flush();
+    const stillHidden = asks;
+    // Seen again: asked at once; the list is the old one until the answer is in.
+    document.visibilityState = "visible";
+    ans = () => answerOf([ad("Y", "s1", 905), ad("Z", "s1", 910), ad("H1", "s1", 4135)], 41);
+    now += 5000;
+    q.state.live.snapshot = snap2([ad("L1", "s1", 5)], 10, 9000, ALOG(41, [["Z|s1", 1], ["Y|s1", 1]])); q._mergeHeldAds();
+    const asking = { shown: shown(q), asks };
+    await flush();
+    const answered = shown(q);
+    for (let i = 0; i < 6; i++) {
+      now += 5000; q.state.live.snapshot = snap2([ad("L1", "s1", 5)], 10, 9000, ALOG(41, [["Z|s1", 1], ["Y|s1", 1]])); q._mergeHeldAds();
+    }
+    await flush();
+    out.adPause = { kept, hidden, stillHidden, asking, answered, later: shown(q), asks };
+    delete document.visibilityState;
+  }
+
   // No log (nothing held at the server then): not an answer.
   const z = panel(() => ({ advertisements: [], log: null }));
   z.state = { dataMode: "live", view: "bluetooth", _viewVisit: 1, live: { snapshot: snapOf() } };
@@ -573,6 +630,106 @@ const out = {};
     status: { s2: scannerStatus({ source: "s2", held_ads: true }, []).label, s3: scannerStatus({ source: "s3" }, []).label },
     heard: [...SD.heardSources({ ble: { radios: [{ source: "s2", held_ads: true }, { source: "s3" }], advertisements: [ad("x", "s1", 1)] } })].sort(),
   };
+}
+
+// ── The panel as it runs (#91, the review's A1): the update comes every 5 s through _getLiveSnapshot,
+// and only the Overview and Pure Live are drawn with each one; Devices is drawn when it opens and on a
+// click. Then a pause: no update for two minutes. ──
+{
+  const hex = (i) => ("0" + i.toString(16).toUpperCase()).slice(-2);
+  const band = (i) => ({ key: "ble:C4:77:00:00:00:" + hex(i), address: "C4:77:00:00:00:" + hex(i), kind: "ble",
+    name: "C4:77:00:00:00:" + hex(i), age_s: 850, held_ts: 3e9 + i });
+  const heldRow = (o, age_s) => ({ ...o, age_s, away: true, room: "" });
+  const upd = (list, log) => ({ objects: { list, summary: { total: list.length + 300, identified: 1, unidentified: list.length - 1 + 300,
+    ble: list.length + 300, entities: 0, held_old: 300, held_shown: 300, held_since_ts: 1e9, held_log: log } },
+    ble: { radios: [], advertisements: [], diag: { ok: true, errors: [] } } });
+  const dev = makeCtx(objModel(2), { view: "devices", _devicesTab: "all", _viewVisit: 1 });
+  const p = new Panel();
+  p.state = dev.ctx.state;
+  p._visitView = "devices";
+  let current = upd([LIVE, MINE], LOG(5));
+  p._callWS = async (m) => m.type === "padspan_ha/live_snapshot" ? { snapshot: JSON.parse(JSON.stringify(current)) } : {};
+  p._recomputeDerived = () => {}; p._logEvent = () => {}; p._scheduleRender = () => {};
+  await p._getLiveSnapshot();
+  DEV.render(dev.ctx); await flush();                       // opened: asked once
+  const opened = text(DEV.render(dev.ctx));
+  // Two minutes of updates, the screen not drawn: each a stranger about to be held, the one before it logged as held.
+  let seq = 5;
+  const recent = [];
+  for (let i = 0; i < 24; i++) {
+    now += 5000;
+    if (i) { seq++; recent.push([band(i - 1).key, 1]); while (recent.length > 6) recent.shift(); }
+    current = upd([LIVE, MINE, band(i)], LOG(seq, recent.slice()));
+    await p._getLiveSnapshot();
+  }
+  // A click, two minutes after the last drawing.
+  const click = text(DEV.render(dev.ctx));
+  out.polled = { opened: opened.includes(OLD_A.address) && opened.includes(OLD_B.address),
+    a: click.includes(OLD_A.address), b: click.includes(OLD_B.address),
+    first: click.includes(band(0).address), last: click.includes(band(22).address), now: click.includes(band(23).address),
+    calls: heldCalls(dev.log) };
+
+  // No update for two minutes. Meanwhile OLD_B and band 0 left the held ones (long gone from the log), band 23
+  // became held; in the last 30 s band 1 left and NEW became held.
+  const NEW = { key: "ble:C4:88:00:00:00:01", address: "C4:88:00:00:00:01", kind: "ble", name: "C4:88:00:00:00:01", held_ts: 3e9 + 50 };
+  now += 120000;
+  seq += 40;
+  current = upd([LIVE, MINE], LOG(seq, [[NEW.key, 1], [band(1).key, 0]]));
+  await p._getLiveSnapshot();
+  const h = dev.ctx.state._heldObjects;
+  const missed = { missed: h.missed, calls: heldCalls(dev.log) };
+  const answer2 = [heldRow(NEW, 900), heldRow(band(23), 1000)];
+  for (let i = 22; i >= 2; i--) answer2.push(heldRow(band(i), 1000 + 5 * (23 - i)));
+  answer2.push(OLD_A);
+  dev.ctx.actions.wsCall = async (type) => { dev.log.calls.push(type); return { list: JSON.parse(JSON.stringify(answer2)), log: { epoch: "e1", seq }, built_s_ago: 0 }; };
+  // The click: the list as it was (never blank), asked again at once, drawn again with the answer.
+  const r0 = dev.log.renders;
+  const asking = text(DEV.render(dev.ctx));
+  await flush();
+  const redrawn = dev.log.renders - r0;
+  const fresh = text(DEV.render(dev.ctx));
+  // The next updates: nothing more asked.
+  for (let i = 0; i < 12; i++) { now += 5000; seq++; current = upd([LIVE, MINE], LOG(seq, [[NEW.key, 1]])); await p._getLiveSnapshot(); }
+  DEV.render(dev.ctx); await flush();
+  out.paused = { ...missed,
+    asking: { a: asking.includes(OLD_A.address), b: asking.includes(OLD_B.address), first: asking.includes(band(0).address),
+      leftLately: asking.includes(band(1).address), calls: heldCalls(dev.log) },
+    redrawn,
+    fresh: { a: fresh.includes(OLD_A.address), b: fresh.includes(OLD_B.address), first: fresh.includes(band(0).address),
+      second: fresh.includes(band(2).address), became: fresh.includes(band(23).address), new: fresh.includes(NEW.address) },
+    callsLater: heldCalls(dev.log), kept: h.kept.size };
+}
+
+// ── Presence names a held device's advert from the advert; Monitor's Room Occupancy counts the held ones ──
+{
+  const PRES = await V("presence.js");
+  const ads = [
+    { address: "C4:5A:00:00:00:0C", source: "s1", rssi: -60, age_s: 1000, name: "", best_name: "Apple device",
+      _xref: { key: "ble:C4:5A:00:00:00:0C", kind: "ble", label: "C4:5A:00:00:00:0C" } },          // held: its device isn't listed
+    { address: "C4:5A:00:00:00:0D", source: "s1", rssi: -61, age_s: 1000, name: "",
+      _xref: { key: "ble:C4:5A:00:00:00:0D", kind: "ble", label: "Galaxy Buds" } },                 // held, no name of its own
+    { address: "C4:5A:00:00:00:0E", source: "s1", rssi: -62, age_s: 30, name: "", best_name: "Apple device", _xref: null },
+  ];
+  const rows = (model) => {
+    const c = makeCtx(model, { view: "presence", roomTagMap: {} });
+    c.ctx.state.live.snapshot.ble = { radios: [{ source: "s1", name: "Office" }], advertisements: ads };
+    return text(PRES.render(c.ctx));
+  };
+  const held = rows(objModel(2)), small = rows(objModel(0));
+  out.presence = {
+    named: held.includes("Apple device \u00b7 00:00:0C"), label: held.includes("Galaxy Buds"),
+    noDevice: held.includes("C4:5A:00:00:00:0E") && !held.includes("00:00:0E\u00b7") && !held.includes("Apple device \u00b7 00:00:0E"),
+    belowTheCount: !small.includes("Apple device") && !small.includes("Galaxy Buds") && small.includes("C4:5A:00:00:00:0C"),
+  };
+  const occupancy = (model, quiet) => {
+    const c = makeCtx(model, { view: "monitor", _monitorTab: "insights", settings: { quiet_mode: quiet } });
+    c.ctx.state.live.snapshot.rooms_discovered = [];
+    const page = MON.render(c.ctx);
+    const row = all(page).find(n => n.tagName === "DIV" && (n.children || []).length === 3
+      && (n.children[0]._text || n.children[0].textContent || "") === "Unknown");
+    return row ? Number(row.children[2]._text || row.children[2].textContent) : 0;
+  };
+  out.occupancy = { held: occupancy(objModel(2), false), quiet: occupancy(objModel(2), true), small: occupancy(objModel(0), false) };
 }
 
 console.log(JSON.stringify(out));

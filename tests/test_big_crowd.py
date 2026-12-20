@@ -116,11 +116,11 @@ def _house(monkeypatch, n: int, extra: dict | None = None) -> None:
 
 
 def _builds(monkeypatch, n: int, over: int | None = None, under: int | None = None,
-            start_on: bool = False, extra: dict | None = None) -> list[dict]:
+            start_on: bool = False, extra: dict | None = None, prep=None) -> list[dict]:
     """The golden house's six builds with n strangers (and `extra` history
     rows): each build's snapshot, its held state, the held answer and adverts
     at that moment and the history's strangers. `start_on`: the switch was
-    on before."""
+    on before. `prep(hass)`: run before the first build."""
     _house(monkeypatch, n, extra)
     if over is not None:
         monkeypatch.setattr(SB, "HOLD_STRANGERS_OVER", over)
@@ -132,6 +132,8 @@ def _builds(monkeypatch, n: int, over: int | None = None, under: int | None = No
     async def build(hass):
         if start_on and not out:
             hass.data[DOMAIN][SB._HOLD_ON] = True
+        if prep is not None and not out:
+            prep(hass)
         snap = await orig(hass)
         answer = await SB.held_objects(hass)
         hs = hass.data[DOMAIN].get(SB._HELD)
@@ -378,6 +380,42 @@ def test_the_background_count_counts_the_held_devices(big, before):
         run_poll(coord, snap)
         counts.append(coord.last_object_counts)
     assert counts[0] == counts[1] and counts[0]["background"] > 2000
+
+
+# Name links (label_follow.py): followed devices on rotating addresses, unheard
+# for hours; one's link says it uses another address now, a question is open
+# about the other's. LONE is a stranger like them with no link. 0x48: a
+# rotating address with 0x02 clear, so no guessing merge takes any of them.
+NAMED_ROOT, NAMED_NOW = "48:EE:00:00:00:20", "48:EE:00:00:00:21"
+ASKED_ROOT, ASKED = "48:EE:00:00:00:22", "48:EE:00:00:00:23"
+LONE = "48:EE:00:00:00:24"
+
+
+def test_a_name_links_addresses_are_never_held(monkeypatch):
+    """The address a name link says a named device uses now, and the one a
+    question is open about, are in every update however long unheard (the link
+    and the question show on the device's own row), never in the held ones; the
+    same kind of stranger with no link is held."""
+    monkeypatch.setattr(gsn, "SETTINGS", {**gsn.SETTINGS,
+                                          "followed_addrs": [*gsn.SETTINGS["followed_addrs"], NAMED_ROOT, ASKED_ROOT]})
+    t0 = sim.Clock.EPOCH0
+
+    def links(hass):
+        ll = hass.data[DOMAIN][SB._LABEL_LINKS]
+        ll.links[NAMED_ROOT] = {"path": [{"a": NAMED_NOW, "by": "you", "ts": t0 - 9000.0}]}
+        ll.asks[ASKED_ROOT] = {"a": ASKED, "why": "late", "ts": t0 - 600.0}
+
+    extra = {"ble:" + a: _row(a, age) for a, age in (
+        (NAMED_ROOT, 10800.0), (NAMED_NOW, 7200.0), (ASKED_ROOT, 10800.0), (ASKED, 7200.0), (LONE, 7200.0))}
+    builds = _builds(monkeypatch, 2500, extra=extra, prep=links)
+    ll = builds[-1]["hass"].data[DOMAIN][SB._LABEL_LINKS]
+    assert ll.current(NAMED_ROOT) == NAMED_NOW and ll.asks[ASKED_ROOT]["a"] == ASKED      # in place throughout
+    for b in builds:
+        assert b["strangers"] > SB.HOLD_STRANGERS_OVER
+        listed, held = _keys(b["snap"]["objects"]["list"]), set(b["held_keys"]) | _keys(b["held"])
+        for a in (NAMED_NOW, ASKED, NAMED_ROOT, ASKED_ROOT):
+            assert "ble:" + a in listed and "ble:" + a not in held, a
+        assert "ble:" + LONE in held and "ble:" + LONE not in listed
 
 
 def test_an_advert_of_a_held_ibeacon_keeps_its_ids(big):

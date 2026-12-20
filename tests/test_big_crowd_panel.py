@@ -82,10 +82,44 @@ def test_held_now_with_no_copy_here_asks_again_at_most_every_30_s(seen):
     assert seen["adUnseen"] == {"asksSoon": 1, "asksAgainSoon": 1, "asksLater": 2}
 
 
-def test_a_missed_part_of_the_log_shows_none_and_asks_again_later(seen):
-    # Entries numbered past what the screen has seen, or another run: none, asked again 30 s later.
-    assert seen["gap"] == {"had": 4, "none": 2, "calls": 2, "after": 2}
-    assert seen["epoch"] == {"had": 4, "none": 2, "calls": 2, "after": 2}
+def test_a_missed_part_of_the_log_keeps_the_list_and_asks_again(seen):
+    """Entries numbered past what the screen has seen, or another run: the list stays on
+    screen, asked again (at most every 30 s), the answer replaces it; an answer itself
+    behind the log is asked again every 30 s, never in a loop."""
+    for name in ("gap", "epoch"):
+        assert seen[name] == {"had": 4, "kept": 4, "callsSoon": 1, "asking": 4, "calls": 2,
+                              "after": ["ble:C4:00:00:00:00:01", "ble:C4:00:00:00:00:02", "ble:C4:5A:00:00:00:0A"]}, name
+    assert seen["behind"] == {"calls": 2, "shown": 4}
+    # The adverts: the list stays (asked again 30 s after the last ask).
+    assert seen["adWord"]["missed"] == {"shown": ["C4:00:00:00:00:01", "E1:00:00:00:00:01", "C4:00:00:00:00:02"], "asked": 0}
+
+
+def test_a_screen_drawn_only_on_a_click_keeps_up_with_the_updates(seen):
+    """The panel as it runs (the review's A1): the update comes every 5 s through
+    _getLiveSnapshot and Devices is drawn when it opens and on a click. A click two
+    minutes on lists the answer's strangers and those that became held meanwhile, with
+    nothing asked again (before: none, for 30 s)."""
+    assert seen["polled"] == {"opened": True, "a": True, "b": True, "first": True, "last": True, "now": True, "calls": 1}
+
+
+def test_after_a_pause_the_list_stays_until_the_answer_replaces_it(seen):
+    """No update for two minutes (a page in the background, a phone asleep, a restart):
+    the next click shows the list it had (what left in the log's last 30 s gone), asks
+    again at once and is drawn again with the answer: what left meanwhile goes, what was
+    kept from before the pause goes unless the answer has it, what became held comes."""
+    p = seen["paused"]
+    assert p["calls"] == 1                     # the update alone asks nothing
+    assert p["asking"] == {"a": True, "b": True, "first": True, "leftLately": False, "calls": 2}
+    assert p["redrawn"] == 1
+    assert p["fresh"] == {"a": True, "b": False, "first": False, "second": True, "became": True, "new": True}
+    assert p["callsLater"] == 2 and p["kept"] == 21
+    # The adverts: a page nobody can see asks for nothing; seen again it asks at once,
+    # the old list on screen until the answer replaces it (X, kept from before, and H2 gone).
+    a = seen["adPause"]
+    assert a["kept"] == ["L1", "X", "H1", "H2"]
+    assert a["hidden"] == {"shown": ["L1", "X", "H1", "H2"], "asks": 1} and a["stillHidden"] == 1
+    assert a["asking"] == {"shown": ["L1", "X", "H1", "H2"], "asks": 2}
+    assert a["answered"] == a["later"] == ["L1", "Y", "Z", "H1"] and a["asks"] == 2
 
 
 def test_a_failed_answer_shows_none_and_is_asked_for_again_later(seen):
@@ -104,8 +138,10 @@ def test_a_day_on_a_street_stays_bounded(seen):
     assert seen["day"] == {"maxShown": 304, "maxKept": 300, "maxWatch": 3, "lastShown": 304, "once": True,
                            "backOnce": True, "hours": 24, "calls": 25}
     # Adverts: two in the update (three when one is heard again) and the 200 the server
-    # holds, each once, in order; a second visit each hour; the array bounded.
-    assert seen["adverts"]["day"] == {"maxShown": 203, "maxKept": 201, "ordered": True, "once": True, "calls": 25,
+    # holds, each once, in order; the array bounded. Each hour the advert held again with
+    # no copy here asks again; its answer, in only at the hour's second visit, is behind
+    # the log by then, so it asks once more: two an hour.
+    assert seen["adverts"]["day"] == {"maxShown": 203, "maxKept": 201, "ordered": True, "once": True, "calls": 48,
                                       "arrayBounded": True}
 
 
@@ -153,10 +189,10 @@ def test_the_held_adverts_go_back_into_the_update_on_screens_that_read_them(seen
     # An update older than the answer (its clock behind): nothing still held let go.
     assert a["staleKept"] == 3
     # On the log's word: E1:..:01 kept when it left (the log says held), E1:..:02 not; the
-    # answer's 0A gone when the log says it left; a missed part of the log: the update's only.
+    # answer's 0A gone when the log says it left.
     w = seen["adWord"]
     assert w["onWord"] == ["C4:00:00:00:00:01", "E1:00:00:00:00:01", "C4:00:00:00:00:02", "C4:5A:00:00:00:0A"]
-    assert w["leftOut"] == ["C4:00:00:00:00:01", "E1:00:00:00:00:01", "C4:00:00:00:00:02"] and w["missed"] == 2
+    assert w["leftOut"] == ["C4:00:00:00:00:01", "E1:00:00:00:00:01", "C4:00:00:00:00:02"]
 
 
 def test_each_held_advert_once_through_a_second_visit_and_a_return(seen):
@@ -173,3 +209,16 @@ def test_each_held_advert_once_through_a_second_visit_and_a_return(seen):
 def test_a_receiver_that_heard_held_adverts_is_called_what_it_was(seen):
     assert seen["adverts"]["status"] == {"s2": "listening", "s3": "idle"}
     assert seen["adverts"]["heard"] == ["s1", "s2"]
+
+
+def test_presence_names_a_held_devices_advert_from_the_advert(seen):
+    """An advert whose device the update leaves out: named from its own name and type
+    (with the end of its address when that is only a maker), else its link's label;
+    one with no device as before; below the count every row as before."""
+    assert seen["presence"] == {"named": True, "label": True, "noDevice": True, "belowTheCount": True}
+
+
+def test_room_occupancy_counts_the_held_strangers_as_unknown(seen):
+    """Monitor's Insights: the held strangers (away, no room) in "Unknown" as the list
+    counted them before; in quiet mode no stranger counts, held or not."""
+    assert seen["occupancy"] == {"held": 4, "quiet": 1, "small": 2}

@@ -14,17 +14,21 @@
  * both, as before).
  *
  * Between two openings the screen follows what the server holds, by the
- * update's held_log (followLog): a stranger leaving the update (the update
- * marks it held_ts while it is about to) is kept only when the log says it
- * became held; one the log says left the held ones goes; one the update lists
- * again leaves the answer's (the update's copy is the one shown); one the log
- * says became held that the screen has no copy of (it never came through the
- * 2-minute band: a label taken off an old device, a group formed again) has
- * the screen ask again, at most every 30 s; one the server let go by age goes
- * (older than the update's held_since_ts, or past held_shown of them, the
- * oldest first). A screen that missed some of the log (another run, or not
- * following it for 30 s) shows none and asks again 30 s later, as after a
- * failed answer, or at the next opening. Any other update is used as it is.
+ * update's held_log (followLog), on every update the panel gets (follow, from
+ * panel.js _getLiveSnapshot), whether a screen is drawn again or not: a
+ * stranger leaving the update (the update marks it held_ts while it is about
+ * to) is kept only when the log says it became held; one the log says left
+ * the held ones goes; one the update lists again leaves the answer's (the
+ * update's copy is the one shown); one the log says became held that the
+ * screen has no copy of (it never came through the 2-minute band: a label
+ * taken off an old device, a group formed again) has the screen ask again, at
+ * most every 30 s; one the server let go by age goes (older than the update's
+ * held_since_ts, or past held_shown of them, the oldest first). A screen that
+ * missed some of the log (another run, or no update for 30 s: a page in the
+ * background, a phone asleep, a restart) keeps what it has on screen, follows
+ * the log on from there and asks again at its next drawing (as above, at most
+ * every 30 s); that answer replaces the list, and what it kept from before
+ * the gap goes unless the answer has it. Any other update is used as it is.
  */
 export const AROUND_NOW_S = 900;
 const RETRY_MS = 30000;
@@ -48,26 +52,28 @@ export function totalCount(objModel, listed) {
 
 /**
  * A held log (the update's held_log: snapshot_builder._held_log) followed from
- * what `h` has seen (h.epoch, h.seq, from its answer's log). null when it has
- * missed some (another run, or entries gone before it saw them): what it holds
- * can't be trusted. Otherwise {joined: the keys the log has as held, the last
- * entry for a key deciding; joinedNew: those of them logged since h.seq; left:
- * the ones logged as gone since h.seq}, and h.seq moves on. Without an answer
- * yet (h.epoch null) only `joined`.
+ * what `h` has seen (h.epoch, h.seq, from its answer's log): {joined: the keys
+ * the log has as held, the last entry for a key deciding; joinedNew: those of
+ * them logged since h.seq; left: the ones logged as gone since h.seq; missed},
+ * and h.seq moves on. `missed` when it had missed some (another run, or
+ * entries gone before it saw them): what it holds can't be trusted, and it is
+ * followed on from the log's first entry. Without an answer yet (h.epoch
+ * null) only `joined`.
  */
 export function followLog(h, log) {
   const joined = new Set(), joinedNew = new Set(), left = new Set();
   const ev = (log && Array.isArray(log.events)) ? log.events : [];
   const from = Number(log && log.from) || 0, seq = Number(log && log.seq) || 0;
+  const missed = h.epoch != null && !!log && (log.epoch !== h.epoch || h.seq < from - 1);
+  if (missed) { h.epoch = log.epoch; h.seq = from - 1; }
   const fresh = h.epoch != null && log && log.epoch === h.epoch && seq >= h.seq;
-  if (h.epoch != null && log && (log.epoch !== h.epoch || h.seq < from - 1)) return null;
   for (let n = 0; n < ev.length; n++) {
     const k = ev[n][0], isNew = fresh && from + n > h.seq;
     if (ev[n][1]) { joined.add(k); left.delete(k); if (isNew) joinedNew.add(k); }
     else { joined.delete(k); joinedNew.delete(k); if (isNew) left.add(k); }
   }
   if (fresh) h.seq = seq;
-  return { joined, joinedNew, left };
+  return { joined, joinedNew, left, missed };
 }
 
 /**
@@ -97,6 +103,8 @@ export function withHeld(ctx, objModel, onLoad, opts = {}) {
     if (h.served.length > 32) h.served.splice(0, h.served.length - 32);
     h.askedAt = now;
     h.reask = false;
+    // Kept from before a missed part of the log: this answer says whether they are still held.
+    const doubt = [...h.kept].filter(([, v]) => v.doubt);
     const p = Promise.resolve()
       .then(() => ctx.actions.wsCall("padspan_ha/objects_held", {}))
       .then((res) => {
@@ -109,6 +117,7 @@ export function withHeld(ctx, objModel, onLoad, opts = {}) {
         h.epoch = res.log ? res.log.epoch : null;
         h.seq = res.log ? Number(res.log.seq) || 0 : 0;
         h.seen = null;                // the update in hand followed again from the answer's log
+        for (const [k, v] of doubt) if (h.kept.get(k) === v && !h.listKeys.has(k)) h.kept.delete(k);
       })
       .catch(() => { h.list = null; h.listKeys = new Set(); h.failedAt = Date.now(); });   // none shown, not an earlier opening's
     h.pending = p;
@@ -138,19 +147,30 @@ export function withHeld(ctx, objModel, onLoad, opts = {}) {
   return Object.assign({}, objModel, { list: out });
 }
 
+/**
+ * The update's held log followed (_follow), on every update the panel gets
+ * (panel.js _getLiveSnapshot) once a screen has asked for the held strangers:
+ * a screen drawn again only on a click finds them as the server holds them.
+ */
+export function follow(state, objModel) {
+  const h = state && state._heldObjects;
+  if (h && holdsOld(objModel)) _follow(h, objModel, Date.now());
+}
+
 /** Once for each update: its leavers kept when its log says they became held,
  *  what the log says left taken out, what the server let go by age or count
- *  let go of (with or without an answer); a missed part of the log: none. */
+ *  let go of (with or without an answer); a missed part of the log: what is
+ *  here stays, asked again (the kept ones until that answer says). */
 function _follow(h, objModel, now) {
   const sm = objModel.summary || {};
   if (h.seen === sm) return;
   h.seen = sm;
   const own = objModel.list || [];
   const listed = new Set(own.map((o) => o && o.key));
-  let log = followLog(h, sm.held_log);
-  if (log === null) {           // missed some: none shown, asked again later
-    h.list = null; h.listKeys = new Set(); h.failedAt = now; h.epoch = null; h.seq = 0; h.kept.clear();
-    log = followLog(h, sm.held_log);
+  const log = followLog(h, sm.held_log);
+  if (log.missed) {
+    h.reask = true;
+    for (const v of h.kept.values()) v.doubt = true;
   }
   for (const [k, v] of h.watch) {
     if (listed.has(k)) continue;

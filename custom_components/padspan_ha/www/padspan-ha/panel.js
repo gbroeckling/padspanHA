@@ -3633,6 +3633,9 @@ class PadSpanHaApp extends HTMLElement {
       if(snap && typeof snap === "object"){
         this.state.live.snapshot = snap;
         this.state.live.error = null;
+        // A big crowd: the held strangers' log followed on every update, whether the screen is drawn again or not
+        // (views/held_objects.js); not the slim update's (Optimize for scale): it lists only what it carries.
+        if(HELD_OBJECTS && !snap.slim) HELD_OBJECTS.follow(this.state, snap.objects);
         this._mergeHeldAds();
         this._recomputeDerived();
         const objCount = snap?.objects?.summary?.total ?? 0;
@@ -5532,8 +5535,12 @@ class PadSpanHaApp extends HTMLElement {
    * one the log says is held now that the screen has no copy of has it ask
    * again, at most every 30 s; one the server let go by age goes (heard before
    * ble.held_since_ts, in the server's time, or past ble.held_ads of them, the
-   * oldest first); a screen that missed some of the log shows none and asks
-   * again 30 s later. Any other snapshot is left as it is.
+   * oldest first); a screen that missed some of the log (no update for 30 s:
+   * a page in the background, a phone asleep, a restart) keeps what it has,
+   * follows the log on from there and asks again (as above, at most every
+   * 30 s); the answer replaces the list, and what it kept from before the gap
+   * goes unless the answer has it. A page nobody can see asks again for none
+   * of these until it is seen. Any other snapshot is left as it is.
    */
   _mergeHeldAds(){
     const snap = this.state.live && this.state.live.snapshot;
@@ -5555,11 +5562,10 @@ class PadSpanHaApp extends HTMLElement {
     for(const a of ble.advertisements) inUpdate.add(key(a));
     // Once each update: the log followed, the leavers kept on its word.
     if(h.raw !== ble){
-      let log = HELD_OBJECTS ? HELD_OBJECTS.followLog(h, ble.held_log) : null;
-      if(HELD_OBJECTS && log === null){        // missed some: none shown, asked again later
-        dropList(); h.failedAt = now; h.epoch = null; h.seq = 0;
-        h.crossed = []; h.head = 0; h.where.clear();
-        log = HELD_OBJECTS.followLog(h, ble.held_log);
+      const log = HELD_OBJECTS ? HELD_OBJECTS.followLog(h, ble.held_log) : null;
+      if(log && log.missed){                  // missed some: what is here stays, asked again
+        h.reask = true;
+        for(let i = h.head; i < h.crossed.length; i++) h.crossed[i].doubt = true;
       }
       const none = new Set();
       const joined = log ? log.joined : none, joinedNew = log ? log.joinedNew : none, left = log ? log.left : none;
@@ -5588,12 +5594,17 @@ class PadSpanHaApp extends HTMLElement {
       if(h.list) for(const k of joinedNew) if(!h.where.has(k) && !inUpdate.has(k)){ h.reask = true; break; }
       h.raw = ble;
     }
+    // Asked again (a failed answer, one held with no copy here, a missed part of the log) only on a page someone can see.
+    const seen = document.visibilityState !== "hidden";
     if(h.pending){ if(!h.served.includes(visit)) h.served.push(visit); }      // the answer on its way serves this visit too
-    else if(!h.served.includes(visit) || (h.list === null && h.failedAt && now - h.failedAt > 30000)
-            || (h.reask && now - h.askedAt > 30000)){
+    else if(!h.served.includes(visit) || (seen && ((h.list === null && h.failedAt && now - h.failedAt > 30000)
+            || (h.reask && now - h.askedAt > 30000)))){
       if(!h.served.includes(visit)) h.served.push(visit);
       if(h.served.length > 32) h.served.splice(0, h.served.length - 32);
       h.askedAt = now; h.reask = false;
+      // Kept from before a missed part of the log: this answer says whether they are still held.
+      const doubt = [];
+      for(let i = h.head; i < h.crossed.length; i++) if(h.crossed[i].doubt && !h.crossed[i].dead) doubt.push(h.crossed[i]);
       h.pending = this._callWS({ type: "padspan_ha/adverts_held" })
         .then(res => {
           if(!(res && res.log)) throw new Error("nothing held");   // not an answer (none held then): asked again
@@ -5609,6 +5620,7 @@ class PadSpanHaApp extends HTMLElement {
             h.where.set(v.k, v);
             return v;
           });
+          for(const v of doubt) drop(v);      // the ones it has were replaced just above
           h.failedAt = 0;
           h.epoch = res.log.epoch; h.seq = Number(res.log.seq) || 0;
         })
