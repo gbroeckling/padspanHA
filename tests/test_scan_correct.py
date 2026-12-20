@@ -511,6 +511,234 @@ def test_a_backup_that_fails_changes_nothing(monkeypatch, tmp_path, disk):  # no
     assert out["ok"] is False and out["code"] == "backup_failed" and _everything(h, mdl, ms, cal) == was
 
 
+# ═══ by hand (owner, 2026-12-20: "a tool for overlay alignment and maybe tie point to another map") ═══════════════
+
+# The kitchen as it truly is on n1's picture: its 3.4 x 2.4 m from [0.1, 0.125] to [0.5, 0.5], so a spot (x, y) of the
+# scan's room is at the plan's fraction (0.1 + x / 8.5, 0.125 + y / 6.4); the scan's own picture is 3.4 x 2.8 m.
+_PLAN_AT = lambda x, y: [0.1 + x / 8.5, 0.125 + y / 6.4]  # noqa: E731
+_SCAN_AT = lambda x, y: [x / 3.4, y / 2.8]  # noqa: E731
+_CORNERS = [(0, 0), (3.4, 0), (3.4, 2.4), (0, 2.4)]
+_N1 = {"origin_x_m": 0.0, "origin_y_m": 0.0, "scale_x_m": 10.0, "scale_y_m": 8.0, "rotation_rad": 0.0}
+
+
+def _tie(*spots, off=None):
+    """Tie points at these spots of the room, each the same spot on the scan and on n1 (`off`: {i: [dx, dy]} a tap
+    that missed on the plan, in fractions)."""
+    return [[_SCAN_AT(x, y), [a + (off or {}).get(i, [0, 0])[0], b + (off or {}).get(i, [0, 0])[1]]]
+            for i, (x, y) in enumerate(spots) for a, b in [_PLAN_AT(x, y)]]
+
+
+def _hand_preview(h, conn, hand, **kw):
+    return _call(S.ws_scan_correct_preview, h, conn, scan_id="s1", hand=hand, **kw)
+
+
+def _hand_apply(h, conn, hand, map_id=None, **kw):
+    return _call(S.ws_scan_correct_apply, h, conn, scan_id="s1", map_id=map_id or hand["with"], hand=hand, **kw)
+
+
+def test_two_tie_points_give_one_scale_both_ways():
+    rel = S.solve_points(_N1, (3.4, 2.8), _tie((0, 0), (3.4, 2.4)))
+    k = 5.0 / math.hypot(3.4, 2.4)                                    # the plan's diagonal, 5 m now, is 4.16 m
+    assert rel["scales"] == "one" and rel["why_one"] == "two_points" and rel["k"] == pytest.approx((1 / k, 1 / k), abs=1e-6)
+    assert max(rel["errors"]) < 1e-6, "two pairs: a similarity through both, nothing left over"
+    assert math.degrees(rel["a"]) == pytest.approx(math.degrees(math.atan2(3, 4) - math.atan2(2.4, 3.4)), abs=1e-6)
+
+
+def test_three_tie_points_or_more_spread_across_and_down_give_each_direction_its_own():
+    for spots in (_CORNERS[:3], _CORNERS, _CORNERS + [(1.7, 0)]):
+        rel = S.solve_points(_N1, (3.4, 2.8), _tie(*spots))
+        assert rel["scales"] == "two" and rel["k"] == pytest.approx((0.85, 0.8), abs=1e-5) and abs(rel["a"]) < 1e-5, spots
+        assert max(rel["errors"]) < 1e-4
+    # Along one wall only: no spread down, so one scale both ways.
+    line = S.solve_points(_N1, (3.4, 2.8), _tie((0, 0), (1.7, 0), (3.4, 0)))
+    assert line["scales"] == "one" and line["why_one"] == "not_spread" and line["k"][0] == pytest.approx(0.85, abs=1e-5)
+    # Turned and leaning plans read the same: the points say each direction of the picture.
+    lean = {**_N1, "shear_rad": 0.04, "rotation_rad": 0.3}
+    f = lambda x, y: [(x + y * math.tan(0.04)) / 8.5, y / (6.4 * math.cos(0.04))]  # noqa: E731
+    rel = S.solve_points(lean, (3.4, 2.8), [[_SCAN_AT(x, y), [0.1 + f(x, y)[0], 0.125 + f(x, y)[1]]] for x, y in _CORNERS])
+    assert rel["scales"] == "two" and rel["k"] == pytest.approx((0.85, 0.8), abs=1e-4) and max(rel["errors"]) < 1e-3
+
+
+_SPOTS = [*_CORNERS, (1.7, 2.4), (1.7, 0), (0, 1.2), (3.4, 1.2)]       # the corners and the middle of each wall
+
+
+@pytest.mark.parametrize("bad", range(len(_SPOTS)))
+def test_a_bad_tap_shows_by_its_error(bad):
+    """One tap 43 cm off on the plan, wherever it is: its leftover error is the largest by far, so the card can say
+    which to take away; taken away, what is left agrees."""
+    rel = S.solve_points(_N1, (3.4, 2.8), _tie(*_SPOTS, off={bad: [0.05, 0.0]}))
+    errs = [round(e * 100, 1) for e in rel["errors"]]
+    worst = max(range(len(errs)), key=lambda i: errs[i])
+    assert worst == bad and errs[bad] > 20 and all(errs[bad] > 1.5 * e for i, e in enumerate(errs) if i != bad), errs
+    good = S.solve_points(_N1, (3.4, 2.8), [pr for i, pr in enumerate(_tie(*_SPOTS, off={bad: [0.05, 0.0]})) if i != bad])
+    assert good["scales"] == "two" and max(good["errors"]) < 1e-4 and good["k"] == pytest.approx((0.85, 0.8), abs=1e-5)
+
+
+def test_points_too_close_on_the_scan_say_nothing():
+    assert S.solve_points(_N1, (3.4, 2.8), [[[0.5, 0.5], [0.3, 0.3]], [[0.52, 0.51], [0.4, 0.3]]]) is None
+    assert S.solve_points(_N1, (3.4, 2.8), _tie((0, 0))) is None
+
+
+def test_a_measured_map_turns_and_moves_the_scan_only():
+    robo = {"origin_x_m": -0.7, "origin_y_m": 0.4, "scale_x_m": 12.0, "scale_y_m": 9.6, "rotation_rad": 0.2}
+    # The kitchen truly from (1.3, 1.3), turned 0.1 rad: where the robovac's map has each corner.
+    true = lambda x, y: (1.3 + x * math.cos(0.1) - y * math.sin(0.1), 1.3 + x * math.sin(0.1) + y * math.cos(0.1))  # noqa: E731
+    pairs = [[_SCAN_AT(x, y), list(S._frac(robo, true(x, y)))] for x, y in _CORNERS]  # noqa: SLF001
+    rig = S.solve_rigid((3.4, 2.8), robo, pairs)
+    assert rig["rotation_rad"] == pytest.approx(0.1, abs=1e-6) and rig["origin"] == pytest.approx((1.3, 1.3), abs=1e-6)
+    assert max(rig["errors"]) < 1e-6
+
+
+def test_the_overlay_from_the_fit_is_the_fit(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Opened on a plan whose room the fit reads, the overlay starts where the fit is; sent as it is, it is the same
+    correction, through the same preview."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    auto = _preview(h, conn, map_id="n1", room="Kitchen", outline="rectangle")
+    start = _hand_preview(h, conn, {"with": "n1"}, map_id="n1", room="Kitchen")
+    assert start["ok"] is True and "fit" not in start and [m["id"] for m in start["maps"]] == ["n1"]
+    ov = start["hand"]["overlay"]
+    assert ov["factor"] == [0.85, 0.8] and abs(ov["turn_rad"]) < 1e-6 and ov["at"] == pytest.approx([0.3, 0.3125], abs=1e-4)
+    p = _hand_preview(h, conn, {"with": "n1", "overlay": ov}, map_id="n1", room="Kitchen", outline="rectangle")
+    assert p["ok"] is True and p["fit"]["how"] == "hand" and p["fit"]["factor"] == [0.85, 0.8]
+    assert p["fit"]["plan_m"]["new"] == pytest.approx(auto["fit"]["plan_m"]["new"], abs=0.001) and p["changes"] == auto["changes"]
+    assert p["kept"] == auto["kept"]
+    assert p["outline"]["options"] == auto["outline"]["options"] and p["shift_m"] == pytest.approx(auto["shift_m"], abs=0.01)
+    assert p["fit"]["room_m"]["scan"] == pytest.approx([3.4, 2.4], abs=0.002)
+
+
+def test_a_hand_line_up_is_refused_when_it_isnt_readable_and_writes_nothing(monkeypatch, tmp_path, disk):  # noqa: F811
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    was, writes = _everything(h, mdl, ms, cal), len(disk.writes)
+    ov = {"factor": [0.85, 0.8], "turn_rad": 0.0, "at": [0.3, 0.3]}
+    bad = [({"with": "nope"}, "no_map"), ({"with": "g1"}, "no_map"),                            # not there; another floor
+           ({"with": "s1"}, "no_map"),                                                           # the scan itself
+           ({"with": "n1", "overlay": {**ov, "factor": [5.0, 0.8]}}, "hand_size"),
+           ({"with": "n1", "overlay": {**ov, "factor": [0.2, 0.8]}}, "hand_size"),
+           ({"with": "n1", "overlay": {**ov, "turn_rad": float("nan")}}, "hand"),
+           ({"with": "n1", "overlay": {**ov, "at": [float("inf"), 0.3]}}, "hand"),
+           ({"with": "n1", "overlay": {**ov, "factor": ["0.85", 0.8]}}, "hand"),
+           ({"with": "n1", "pairs": [[[0.1, 0.1], [3.0, 0.2]], [[0.9, 0.9], [0.5, 0.5]]]}, "hand"),   # a point off the picture
+           ({"with": "n1", "pairs": [[[0.5, 0.5], [0.3, 0.3]], [[0.51, 0.5], [0.4, 0.3]]]}, "close"),
+           ({"with": "n1", "pairs": [[[0.0, 0.0], [0.1, 0.1]], [[1.0, 1.0], [0.9, 0.9]]] * 13}, "hand"),   # too many
+           ({"with": "n1", "pairs": [[[0.0, 0.0], [0.1, 0.1]], [[1.0, 0.0], [0.112, 0.1]]]}, "hand_size")]   # the plan 28 x too big
+    for hand, code in bad:
+        for out in (_hand_preview(h, conn, hand), _hand_apply(h, conn, hand, map_id=hand["with"] if hand["with"] != "nope" else "n1")):
+            assert out["ok"] is False and out["code"] == code, (hand, out)
+    out = _hand_apply(h, conn, {"with": "n1", "overlay": ov}, map_id="g1")
+    assert out["ok"] is False and out["code"] == "no_map", "the map pressed for is the map lined up with"
+    assert _hand_apply(h, conn, {"with": "n1"})["code"] == "hand_empty", "nothing lined up yet: nothing to correct"
+    assert _everything(h, mdl, ms, cal) == was and len(disk.writes) == writes
+
+
+def test_tie_points_correct_the_plan_with_the_same_backup_carry_and_undo(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Four corners tapped on the scan and on the plan: the plan's two scales, everything on it to its same spot on the
+    picture, a backup first, the robovac's points staying, and one Undo putting every record back."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    before = json.loads(_everything(h, mdl, ms, cal))
+    pts0 = copy.deepcopy({p["id"]: p for p in cal.data["points"]})
+    hand = {"with": "n1", "pairs": _tie(*_CORNERS)}
+    p = _hand_preview(h, conn, hand, map_id="n1", room="Kitchen")
+    assert p["fit"]["factor"] == pytest.approx([0.85, 0.8], abs=1e-4) and p["hand"]["scales"] == "two" and max(p["hand"]["errors_cm"]) < 0.1
+    assert p["changes"]["receivers"] == 1 and p["kept"] == {"robovac_points": 1} and p["outline"]["chosen"] is None
+    assert _hand_apply(h, conn, hand, room="Kitchen")["code"] == "pick_outline", "a room traced on the plan: its outline is chosen first"
+    out = _hand_apply(h, conn, hand, room="Kitchen", outline="rectangle")
+    assert out["ok"] is True and out["moved"] == {"rooms": 1, "receivers": 1, "points": 2, "devices": 2, "walls": 1, "beacons": 1, "zones": 2,
+                                                  "furniture": 1, "openings": 1}, out
+    bk = _backups(tmp_path)
+    assert bk and bk[-1]["id"] == out["backup_id"] and bk[-1]["stores"][MODEL_STORE_KEY]["map_transforms"]["n1"]["scale_x_m"] == 10.0
+    t = mdl.map_transform("n1")
+    assert [t["scale_x_m"], t["scale_y_m"], t["origin_x_m"], t["origin_y_m"]] == pytest.approx([8.5, 6.4, 0.45, 0.5], abs=0.001)
+    assert _xy(mdl.scanner_positions_m()["AA:BB"]) == pytest.approx(_to(2.0, 2.0), abs=0.002)
+    assert _near(mdl.room_geometry_m()["Kitchen"]["points_m"], [[1.3, 1.3], [4.7, 1.3], [4.7, 3.7], [1.3, 3.7]], 0.002)
+    assert {p["id"]: p for p in cal.data["points"]}["cp_r"] == pts0["cp_r"], "the robovac's point stays"
+    st = mdl.map_transform("s1")
+    assert (st["scale_x_m"], st["scale_y_m"]) == (3.4, 2.8) and (st["origin_x_m"], st["origin_y_m"]) == pytest.approx((1.3, 1.3), abs=0.002)
+    led = mdl.data[S.LEDGER]["n1"]
+    assert led["hand"] == {"with": "n1", "via": "points"} and led["backup_id"] == out["backup_id"]
+    assert _preview(h, conn)["undo"]["map_id"] == "n1"
+    back = _call(S.ws_scan_correct_undo, h, conn, map_id="n1")
+    assert back["ok"] is True and back["left_as_is"] == 0, back
+    now = json.loads(_everything(h, mdl, ms, cal))
+    assert now == before, [k for k in before if now[k] != before[k]]
+
+
+def test_an_overlay_corrects_a_plan_with_no_room_traced(monkeypatch, tmp_path, disk):  # noqa: F811
+    """No room traced: nothing for the fit to read, but the owner can still lay the scan over the plan. The plan's
+    scales and origin change, its drawing keeps its rooms (none), everything on it stays on its spot."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    ms.get_map("n1")["room_bounds"] = {}
+    before = json.loads(_everything(h, mdl, ms, cal))
+    assert _preview(h, conn)["message"] == S.NO_ROOM
+    start = _hand_preview(h, conn, {"with": "n1"})
+    assert start["hand"]["overlay"] == {"factor": [1.0, 1.0], "turn_rad": 0.0, "at": [0.5, 0.5]}, "no fit and the scan nowhere yet: the picture's middle"
+    ov = {"factor": [0.85, 0.8], "turn_rad": 0.0, "at": [0.3, 0.3125]}
+    p = _hand_preview(h, conn, {"with": "n1", "overlay": ov})
+    assert p["ok"] is True and p["room"] is None and p["outline"]["options"] == [] and p["fit"]["factor"] == [0.85, 0.8]
+    out = _hand_apply(h, conn, {"with": "n1", "overlay": ov})
+    assert out["ok"] is True and out["room"] is None, out
+    t = mdl.map_transform("n1")
+    assert [t["scale_x_m"], t["scale_y_m"], t["origin_x_m"], t["origin_y_m"]] == pytest.approx([8.5, 6.4, 0.45, 0.5], abs=0.001)
+    assert ms.get_map("n1")["room_bounds"] == {}
+    assert _call(S.ws_scan_correct_undo, h, conn, map_id="n1")["ok"] is True
+    now = json.loads(_everything(h, mdl, ms, cal))
+    assert now == before, [k for k in before if now[k] != before[k]]
+
+
+def _measured_maps(h, mdl, ms):
+    """A robovac's map (imported: its picture's name says so) and another room scan of the kitchen, both on the main floor."""
+    for mid, name, extra in (("rv1", "Robovac map", {"image": {"filename": "rv1.png", "original_filename": "vacuum_map.png", "width": 500, "height": 400}}),
+                             ("s2", "Kitchen again", {"kind": "scan", "image": {"filename": "s2.png", "original_filename": "room-scan.png", "width": 500, "height": 400},
+                                                      "scan": {"rooms": [{"name": "Kitchen", "points": [[0, 0], [1, 0], [1, 1], [0, 1]]}], "corners": []}})):
+        ms.data["maps"].append({"id": mid, "name": name, "floor_id": "main", "room_bounds": {}, "receivers": [], "beacons": [], "lights": [], **extra})
+    mdl.data["map_transforms"]["rv1"] = {"origin_x_m": -0.7, "origin_y_m": 0.4, "scale_x_m": 12.0, "scale_y_m": 9.6, "rotation_rad": 0.2,
+                                        "shear_rad": 0.0, "floor_id": "main"}
+    mdl.data["map_transforms"]["s2"] = {"origin_x_m": 0.5, "origin_y_m": 0.8, "scale_x_m": 5.0, "scale_y_m": 4.0, "rotation_rad": -0.05,
+                                        "floor_id": "main", "origin_anchored": True}     # the kitchen scanned again, with the hall door
+
+
+@pytest.mark.parametrize("other", ["rv1", "s2"])
+def test_tied_to_a_measured_map_only_the_scan_moves_and_no_size_changes(monkeypatch, tmp_path, disk, other):  # noqa: F811
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    _measured_maps(h, mdl, ms)
+    before = json.loads(_everything(h, mdl, ms, cal))
+    kinds = {m["id"]: m["kind"] for m in _preview(h, conn)["maps"]}
+    assert kinds == {"n1": "plan", "rv1": "robovac", "s2": "scan"}
+    true = lambda x, y: (1.3 + x * math.cos(0.1) - y * math.sin(0.1), 1.3 + x * math.sin(0.1) + y * math.cos(0.1))  # noqa: E731
+    hand = {"with": other, "pairs": [[_SCAN_AT(x, y), list(S._frac(mdl.map_transform(other), true(x, y)))] for x, y in _CORNERS]}  # noqa: SLF001
+    assert _hand_preview(h, conn, {"with": other, "overlay": {"factor": [1.0, 1.0], "turn_rad": 0.0, "at": [0.5, 0.5]}})["code"] == "measured"
+    p = _hand_preview(h, conn, hand)
+    assert p["ok"] is True and p["fit"]["how"] == "placed" and p["changes"] == {} and p["hand"]["mode"] == "place"
+    assert p["fit"]["turned_deg"] == pytest.approx(math.degrees(0.1), abs=0.05) and max(p["hand"]["errors_cm"]) < 0.1
+    sizes = {k: (v["scale_x_m"], v["scale_y_m"]) for k, v in mdl.data["map_transforms"].items()}
+    others = {k: copy.deepcopy(v) for k, v in mdl.data["map_transforms"].items() if k != "s1"}
+    out = _hand_apply(h, conn, hand)
+    assert out["ok"] is True and out["moved"] == {} and out["placed"]["with"] in ("Robovac map", "Kitchen again"), out
+    assert {k: (v["scale_x_m"], v["scale_y_m"]) for k, v in mdl.data["map_transforms"].items()} == sizes, "no map's size changed"
+    assert {k: v for k, v in mdl.data["map_transforms"].items() if k != "s1"} == others, "nothing but the scan moved"
+    st = mdl.map_transform("s1")
+    assert (st["origin_x_m"], st["origin_y_m"], st["rotation_rad"]) == pytest.approx((1.3, 1.3, 0.1), abs=1e-4)
+    assert _everything(h, mdl, ms, cal) != json.dumps(before, sort_keys=True)
+    info = _preview(h, conn)["undo"]
+    assert info["map_id"] == "s1" and info["lined_up_with"] in ("Robovac map", "Kitchen again"), info
+    assert _hand_apply(h, conn, hand)["code"] == "already"
+    back = _call(S.ws_scan_correct_undo, h, conn, map_id="s1")
+    assert back["ok"] is True and back["left_as_is"] == 0, back
+    now = json.loads(_everything(h, mdl, ms, cal))
+    assert now == before, [k for k in before if now[k] != before[k]]
+
+
+def test_a_robovacs_linked_map_counts_as_measured(monkeypatch, tmp_path, disk):  # noqa: F811
+    from types import SimpleNamespace
+
+    from custom_components.padspan_ha import vacuum_import as vi
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    _measured_maps(h, mdl, ms)
+    ms.get_map("rv1")["image"]["original_filename"] = "robot.png"
+    assert {m["id"]: m["kind"] for m in _preview(h, conn)["maps"]}["rv1"] == "plan"
+    h.data[DOMAIN][vi.DATA_VACUUM] = SimpleNamespace(data={"link": {"map_id": "rv1"}})
+    assert {m["id"]: m["kind"] for m in _preview(h, conn)["maps"]}["rv1"] == "robovac"
+
+
 def test_the_commands_are_an_administrators_and_registered():
     from custom_components.padspan_ha import websocket as W
     src = open(W.__file__, encoding="utf-8").read()
