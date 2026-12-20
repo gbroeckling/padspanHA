@@ -389,20 +389,65 @@ def test_a_second_apply_changes_nothing_and_the_first_undo_still_holds(monkeypat
     assert json.loads(_everything(h, mdl, ms, cal)) == before, "the Undo is still the first correction's"
 
 
-def test_another_room_is_refused_plainly_and_the_rooms_offered(monkeypatch, tmp_path, disk):  # noqa: F811
+def test_another_room_is_a_warning_said_plainly_and_can_be_corrected_anyway(monkeypatch, tmp_path, disk):  # noqa: F811
     """The kitchen's scan asked of a room of other proportions is matched only by bending the plan to it; asked of a room
-    traced as an L, they share too little. Each refused with its reason and the rooms to pick from; nothing written."""
+    traced as an L, they share too little. Each is a warning with its reason and the rooms to pick from (the owner's
+    rule, 2026-12-20: gates inform, they don't block, where there is a backup and an Undo): nothing is written until he
+    says to correct it anyway, and then the same backup and Undo hold."""
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     rb = ms.get_map("n1")["room_bounds"]
     rb["Pantry"] = {"type": "poly", "points": [[0.6, 0.125], [0.7, 0.125], [0.7, 0.5], [0.6, 0.5]]}                 # 1 x 3 m
     rb["Den"] = {"type": "poly", "points": [[0.55, 0.55], [0.9, 0.55], [0.9, 0.7], [0.7, 0.7], [0.7, 0.95], [0.55, 0.95]]}  # an L
+    before = json.loads(_everything(h, mdl, ms, cal))
     was = _everything(h, mdl, ms, cal)
     for room, code, says in (("Pantry", "not_this_room", "would stretch the plan"), ("Den", "poor_match", "share only")):
-        for out in (_preview(h, conn, map_id="n1", room=room), _apply(h, conn, room=room, outline="drawn")):
-            assert out["ok"] is False and out["code"] == code and says in out["message"] and room in out["message"], out
-            assert (out["map_id"], out["room"]) == ("n1", room) and {c["room"] for c in out["rooms"]} == {"Kitchen", "Pantry", "Den"}
-    assert _everything(h, mdl, ms, cal) == was
-    assert _preview(h, conn)["room"] == "Kitchen", "the room the scan is of still corrects the plan"
+        p = _preview(h, conn, map_id="n1", room=room)
+        assert p["ok"] is True and p["warning"]["code"] == code and says in p["warning"]["message"] and room in p["warning"]["message"], p
+        assert "correct it anyway" in p["warning"]["message"] and {c["room"] for c in p["rooms"]} == {"Kitchen", "Pantry", "Den"}
+        assert p["changes"] and p["fit"]["doubt"], "said in full, as any correction"
+        out = _apply(h, conn, room=room, outline="drawn")
+        assert out["ok"] is False and out["code"] == code and out["needs"] == "accept_warning", out
+        assert _everything(h, mdl, ms, cal) == was, "nothing written until it is accepted"
+        out = _apply(h, conn, room=room, outline="drawn", accept_warning=True)
+        assert out["ok"] is True, out
+        assert mdl.data[S.LEDGER]["n1"]["accepted"] == code and _preview(h, conn)["undo"]["accepted"] == code
+        assert _call(S.ws_scan_correct_undo, h, conn, map_id="n1")["ok"] is True
+        now = json.loads(_everything(h, mdl, ms, cal))
+        assert now == before, [k for k in before if now[k] != before[k]]
+    p = _preview(h, conn)
+    assert p["room"] == "Kitchen" and "warning" not in p, "the room the scan is of: no warning"
+    big = dict(scan_id="s1", map_id="n1", room="Pantry", across="40 m", down="40 m")
+    assert _call(S.ws_scan_correct_preview, h, conn, **big)["code"] == "no_fit", "a plan more than four times off is still refused"
+    assert _call(S.ws_scan_correct_preview, h, conn, **{**big, "across": "a lot"})["code"] == "size", "and a size that isn't one"
+
+
+def test_a_room_that_could_lie_either_way_round_is_never_guessed(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Review 2026-12-20: one rectangle can't tell a plan off evenly from one off unevenly with the room a quarter turn
+    round. 3.24 x 3.0 m traced on a plan 14 % too big across and 33 % too big down: both ways are plausible, so both
+    are said and drawn, nothing is picked, and the plan is corrected only once the owner says which way it lies."""
+    assert S.fit_plan(_box(3.24, 3.0), _OFF, (1000, 1000), [[0, 0], [3.24, 0], [3.24, 3.0], [0, 3.0]])["both_ways"] is True
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk, scan=[[0, 0], [3.24, 0], [3.24, 3.0], [0, 3.0]])
+    mdl.data["map_transforms"]["n1"].update(scale_x_m=11.4, scale_y_m=10.64)
+    ms.get_map("n1")["room_bounds"]["Kitchen"]["points"] = [[0.1, 0.125], [0.424, 0.125], [0.424, 0.5], [0.1, 0.5]]
+    before = json.loads(_everything(h, mdl, ms, cal))
+    p = _preview(h, conn)
+    assert p["which_way"] is True and p["turn"] is None and [w["turn"] for w in p["ways"]] == [False, True]
+    laid, turned = p["ways"]
+    assert laid["factor"] == pytest.approx([1 / 1.14, 1 / 1.33], abs=0.002) and turned["factor"] == pytest.approx([0.812, 0.812], abs=0.002)
+    assert all(w["overlay"]["scanned"] and w["overlay"]["drawn"] for w in p["ways"]), "each drawn, to pick from"
+    out = _apply(h, conn, outline="rectangle")
+    assert out["ok"] is False and out["code"] == "which_way" and "which way" in out["message"]
+    assert json.loads(_everything(h, mdl, ms, cal)) == before
+    q = _preview(h, conn, map_id="n1", room="Kitchen", turn=True)
+    assert q["which_way"] is False and q["turn"] is True and q["fit"]["factor"] == turned["factor"]
+    out = _apply(h, conn, outline="rectangle", turn=False)
+    assert out["ok"] is True and out["plan_m"]["new"] == pytest.approx([10.0, 8.0], abs=0.02), out
+    assert mdl.data[S.LEDGER]["n1"]["turn"] is False, "the way he said, kept with the correction"
+    assert _call(S.ws_scan_correct_undo, h, conn, map_id="n1")["ok"] is True
+    # A room that can lie only one way is still read without asking.
+    h2, conn2, mdl2, ms2, cal2 = _house(monkeypatch, tmp_path, disk)
+    p2 = _preview(h2, conn2)
+    assert "which_way" not in p2 and "ways" not in p2 and _apply(h2, conn2, outline="rectangle")["ok"] is True
 
 
 def test_a_receiver_in_a_room_only_the_floors_other_plan_traces_stays(monkeypatch, tmp_path, disk):  # noqa: F811
@@ -536,42 +581,62 @@ def _hand_apply(h, conn, hand, map_id=None, **kw):
     return _call(S.ws_scan_correct_apply, h, conn, scan_id="s1", map_id=map_id or hand["with"], hand=hand, **kw)
 
 
-def test_two_tie_points_give_one_scale_both_ways():
+def test_two_tie_points_give_one_scale_both_ways_and_no_check_yet():
     rel = S.solve_points(_N1, (3.4, 2.8), _tie((0, 0), (3.4, 2.4)))
-    k = 5.0 / math.hypot(3.4, 2.4)                                    # the plan's diagonal, 5 m now, is 4.16 m
-    assert rel["scales"] == "one" and rel["why_one"] == "two_points" and rel["k"] == pytest.approx((1 / k, 1 / k), abs=1e-6)
-    assert max(rel["errors"]) < 1e-6, "two pairs: a similarity through both, nothing left over"
-    assert math.degrees(rel["a"]) == pytest.approx(math.degrees(math.atan2(3, 4) - math.atan2(2.4, 3.4)), abs=1e-6)
+    # The scan lies on the plan a quarter turn at a time; one scale both ways, by least squares along the diagonal.
+    assert rel["scales"] == "one" and rel["why_one"] == "two_points" and rel["quarter"] == 0 and rel["a"] == 0
+    assert rel["k"][0] == rel["k"][1] == pytest.approx((3.4 * 2 + 2.4 * 1.5) / (4 * 2 + 3 * 1.5), abs=1e-6)
+    assert rel["misses"] == [None, None], "two pairs: nothing to check one against"
 
 
 def test_three_tie_points_or_more_spread_across_and_down_give_each_direction_its_own():
     for spots in (_CORNERS[:3], _CORNERS, _CORNERS + [(1.7, 0)]):
         rel = S.solve_points(_N1, (3.4, 2.8), _tie(*spots))
-        assert rel["scales"] == "two" and rel["k"] == pytest.approx((0.85, 0.8), abs=1e-5) and abs(rel["a"]) < 1e-5, spots
-        assert max(rel["errors"]) < 1e-4
-    # Along one wall only: no spread down, so one scale both ways.
-    line = S.solve_points(_N1, (3.4, 2.8), _tie((0, 0), (1.7, 0), (3.4, 0)))
-    assert line["scales"] == "one" and line["why_one"] == "not_spread" and line["k"][0] == pytest.approx(0.85, abs=1e-5)
+        assert rel["scales"] == "two" and rel["k"] == pytest.approx((0.85, 0.8), abs=1e-6) and rel["a"] == 0, spots
+        assert all(m is not None for m in rel["misses"])
+    # Four corners: each checked against a fit of the other three, which also give each direction its own.
+    assert max(S.solve_points(_N1, (3.4, 2.8), _tie(*_CORNERS))["misses"]) < 1e-6
     # Turned and leaning plans read the same: the points say each direction of the picture.
     lean = {**_N1, "shear_rad": 0.04, "rotation_rad": 0.3}
     f = lambda x, y: [(x + y * math.tan(0.04)) / 8.5, y / (6.4 * math.cos(0.04))]  # noqa: E731
     rel = S.solve_points(lean, (3.4, 2.8), [[_SCAN_AT(x, y), [0.1 + f(x, y)[0], 0.125 + f(x, y)[1]]] for x, y in _CORNERS])
-    assert rel["scales"] == "two" and rel["k"] == pytest.approx((0.85, 0.8), abs=1e-4) and max(rel["errors"]) < 1e-3
+    assert rel["scales"] == "two" and rel["k"] == pytest.approx((0.85, 0.8), abs=1e-6) and max(rel["misses"]) < 1e-6
+
+
+def test_a_scan_lying_a_quarter_turn_round_is_found_without_a_search():
+    """The scan's picture with the room's across down it: of the four quarter turns, the one that leaves nothing."""
+    pairs = [[[y / 2.8, (3.4 - x) / 3.4], _PLAN_AT(x, y)] for x, y in _CORNERS]
+    rel = S.solve_points(_N1, (2.8, 3.4), pairs)
+    assert rel["quarter"] == 1 and rel["a"] == pytest.approx(math.pi / 2) and rel["k"] == pytest.approx((0.85, 0.8), abs=1e-6)
+    assert max(rel["misses"]) < 1e-6
+
+
+def test_points_along_one_wall_give_that_direction_and_say_the_other_is_a_guess():
+    line = S.solve_points(_N1, (3.4, 2.8), _tie((0, 0), (1.7, 0), (3.4, 0)))
+    assert line["guess"] == "down" and line["k"] == pytest.approx((0.85, 0.85), abs=1e-6), "down takes across's: a guess, said"
+    side = S.solve_points(_N1, (3.4, 2.8), _tie((0, 0), (0, 1.2), (0, 2.4)))
+    assert side["guess"] == "across" and side["k"] == pytest.approx((0.8, 0.8), abs=1e-6)
+    both = S.solve_points(_N1, (3.4, 2.8), _tie(*_CORNERS))
+    assert both["guess"] is None and both["why_one"] is None
 
 
 _SPOTS = [*_CORNERS, (1.7, 2.4), (1.7, 0), (0, 1.2), (3.4, 1.2)]       # the corners and the middle of each wall
 
 
 @pytest.mark.parametrize("bad", range(len(_SPOTS)))
-def test_a_bad_tap_shows_by_its_error(bad):
-    """One tap 43 cm off on the plan, wherever it is: its leftover error is the largest by far, so the card can say
-    which to take away; taken away, what is left agrees."""
-    rel = S.solve_points(_N1, (3.4, 2.8), _tie(*_SPOTS, off={bad: [0.05, 0.0]}))
-    errs = [round(e * 100, 1) for e in rel["errors"]]
-    worst = max(range(len(errs)), key=lambda i: errs[i])
-    assert worst == bad and errs[bad] > 20 and all(errs[bad] > 1.5 * e for i, e in enumerate(errs) if i != bad), errs
-    good = S.solve_points(_N1, (3.4, 2.8), [pr for i, pr in enumerate(_tie(*_SPOTS, off={bad: [0.05, 0.0]})) if i != bad])
-    assert good["scales"] == "two" and max(good["errors"]) < 1e-4 and good["k"] == pytest.approx((0.85, 0.8), abs=1e-5)
+def test_a_bad_tap_shows_by_its_miss_from_the_others(bad):
+    """One tap 43 cm off on the plan, wherever it is: each pair's miss is from a fit made without it, so the bad one
+    misses by what it is off and can't spread over the good ones; taken out (its tick off), the rest agree, and it is
+    still said how far it is from them. Nothing is left out but by the owner."""
+    pairs = _tie(*_SPOTS, off={bad: [0.05, 0.0]})
+    rel = S.solve_points(_N1, (3.4, 2.8), pairs)
+    miss = [round(e * 100, 1) for e in rel["misses"]]
+    worst = max(range(len(miss)), key=lambda i: miss[i])
+    assert worst == bad and miss[bad] == pytest.approx(42.5, abs=1.5) and all(miss[bad] > 1.5 * e for i, e in enumerate(miss) if i != bad), miss
+    assert rel["used"] == len(_SPOTS), "the bad one is pointed out, not dropped"
+    off = S.solve_points(_N1, (3.4, 2.8), [[*pr, i != bad] for i, pr in enumerate(pairs)])
+    assert off["used"] == len(_SPOTS) - 1 and off["k"] == pytest.approx((0.85, 0.8), abs=1e-6)
+    assert off["misses"][bad] == pytest.approx(0.425, abs=0.005) and max(m for i, m in enumerate(off["misses"]) if i != bad) < 1e-6
 
 
 def test_points_too_close_on_the_scan_say_nothing():
@@ -586,7 +651,8 @@ def test_a_measured_map_turns_and_moves_the_scan_only():
     pairs = [[_SCAN_AT(x, y), list(S._frac(robo, true(x, y)))] for x, y in _CORNERS]  # noqa: SLF001
     rig = S.solve_rigid((3.4, 2.8), robo, pairs)
     assert rig["rotation_rad"] == pytest.approx(0.1, abs=1e-6) and rig["origin"] == pytest.approx((1.3, 1.3), abs=1e-6)
-    assert max(rig["errors"]) < 1e-6
+    assert max(rig["misses"]) < 1e-6
+    assert S.solve_rigid((3.4, 2.8), robo, pairs[:2])["misses"] == [None, None]
 
 
 def test_the_overlay_from_the_fit_is_the_fit(monkeypatch, tmp_path, disk):  # noqa: F811
@@ -638,7 +704,7 @@ def test_tie_points_correct_the_plan_with_the_same_backup_carry_and_undo(monkeyp
     pts0 = copy.deepcopy({p["id"]: p for p in cal.data["points"]})
     hand = {"with": "n1", "pairs": _tie(*_CORNERS)}
     p = _hand_preview(h, conn, hand, map_id="n1", room="Kitchen")
-    assert p["fit"]["factor"] == pytest.approx([0.85, 0.8], abs=1e-4) and p["hand"]["scales"] == "two" and max(p["hand"]["errors_cm"]) < 0.1
+    assert p["fit"]["factor"] == pytest.approx([0.85, 0.8], abs=1e-4) and p["hand"]["scales"] == "two" and max(p["hand"]["misses_cm"]) < 0.1
     assert p["changes"]["receivers"] == 1 and p["kept"] == {"robovac_points": 1} and p["outline"]["chosen"] is None
     assert _hand_apply(h, conn, hand, room="Kitchen")["code"] == "pick_outline", "a room traced on the plan: its outline is chosen first"
     out = _hand_apply(h, conn, hand, room="Kitchen", outline="rectangle")
@@ -654,8 +720,10 @@ def test_tie_points_correct_the_plan_with_the_same_backup_carry_and_undo(monkeyp
     st = mdl.map_transform("s1")
     assert (st["scale_x_m"], st["scale_y_m"]) == (3.4, 2.8) and (st["origin_x_m"], st["origin_y_m"]) == pytest.approx((1.3, 1.3), abs=0.002)
     led = mdl.data[S.LEDGER]["n1"]
-    assert led["hand"] == {"with": "n1", "via": "points"} and led["backup_id"] == out["backup_id"]
-    assert _preview(h, conn)["undo"]["map_id"] == "n1"
+    assert led["hand"] == {"with": "n1", "via": "points", "pairs": [[list(a), list(b), True] for a, b in hand["pairs"]]}
+    assert led["backup_id"] == out["backup_id"]
+    info = _preview(h, conn)["undo"]
+    assert info["map_id"] == "n1" and info["hand"] == led["hand"], "the tie points kept, so the card can open them again"
     back = _call(S.ws_scan_correct_undo, h, conn, map_id="n1")
     assert back["ok"] is True and back["left_as_is"] == 0, back
     now = json.loads(_everything(h, mdl, ms, cal))
@@ -708,7 +776,7 @@ def test_tied_to_a_measured_map_only_the_scan_moves_and_no_size_changes(monkeypa
     assert _hand_preview(h, conn, {"with": other, "overlay": {"factor": [1.0, 1.0], "turn_rad": 0.0, "at": [0.5, 0.5]}})["code"] == "measured"
     p = _hand_preview(h, conn, hand)
     assert p["ok"] is True and p["fit"]["how"] == "placed" and p["changes"] == {} and p["hand"]["mode"] == "place"
-    assert p["fit"]["turned_deg"] == pytest.approx(math.degrees(0.1), abs=0.05) and max(p["hand"]["errors_cm"]) < 0.1
+    assert p["fit"]["turned_deg"] == pytest.approx(math.degrees(0.1), abs=0.05) and max(p["hand"]["misses_cm"]) < 0.1
     sizes = {k: (v["scale_x_m"], v["scale_y_m"]) for k, v in mdl.data["map_transforms"].items()}
     others = {k: copy.deepcopy(v) for k, v in mdl.data["map_transforms"].items() if k != "s1"}
     out = _hand_apply(h, conn, hand)
