@@ -211,9 +211,10 @@ async function readScan(ctx, opts, file) {
   if (!r || r.ok === false) {
     tel(ctx, "scan_refused");
     tel(ctx, "scan_refused_" + (REFUSED[r && r.code] || "unreadable"));
-    // A DXF with no unit: the scan's step has no width to type, so it says what to do instead (plan_file_import need_size).
+    // A plan file with no unit: the scan's step has no width to type, so it says what to do instead (plan_file_import
+    // need_size; a DXF's, `why` dxf_no_unit, can also be exported again with one: an Easy Floorplan card can't).
     s.refused = (r && r.code) || "";
-    s.msg = s.refused === "need_size" ? t("This drawing has no unit, so its size can't be known. Export it again with a unit (metres or millimetres), or give it in Mapping → Upload under \"Import a plan from another app\", where you can type its width.")
+    s.msg = s.refused === "need_size" ? (r.why === "dxf_no_unit" ? t("This drawing has no unit, so its size can't be known. Export it again with a unit (metres or millimetres), or give it in Mapping → Upload under \"Import a plan from another app\", where you can type its width.") : t("This plan file has no unit, so its size can't be known here. Give it in Mapping → Upload under \"Import a plan from another app\", where you can type its width."))
       : (r && r.message) || t("The scan couldn't be read."); redraw(ctx); return;
   }
   tel(ctx, "scan_made");
@@ -321,7 +322,7 @@ function floorPick(ctx, opts, big = false, scan = false) {
   if (!floors.some(([id]) => id === s.floor)) s.floor = usable(opts.floorId && opts.floorId()) ? opts.floorId() : (indoor[0] || "");
   const sel = el("select", { class: "select", "data-rough": "floor", style: big ? "font-size:16px;min-height:44px;max-width:100%" : "max-width:100%" });
   for (const [id, name] of floors) { const o = el("option", { value: id }, name); if (id === s.floor) o.selected = true; sel.appendChild(o); }
-  sel.addEventListener("change", () => { s.floor = sel.value; s.floorPicked = true; });
+  sel.addEventListener("change", () => { s.floor = sel.value; s.floorPicked = true; if (walking(ctx)) _noteFloor(s.floor); });
   return sel;
 }
 
@@ -453,6 +454,11 @@ const RESUME_APP = 1, RESUME_FROM = 3;                   // the walk-through's "
 function _remember(s) {
   if (!appleHandheld()) return;
   try { localStorage.setItem(RESUME_KEY, JSON.stringify({ step: s.walk, floor: s.floor || "", until: Date.now() + RESUME_MS })); } catch (_e) { /* this page only */ }
+}
+/** The floor picked in the walk-through, into the note if there is one: its time as it was (a press, but no step). */
+function _noteFloor(floor) {
+  const n = resumeNote();
+  if (n) try { localStorage.setItem(RESUME_KEY, JSON.stringify({ ...n, floor })); } catch (_e) { /* this page only */ }
 }
 function _forget() { try { localStorage.removeItem(RESUME_KEY); } catch (_e) { /* nothing kept */ } }
 export const forgetNote = _forget;

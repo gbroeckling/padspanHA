@@ -106,7 +106,9 @@ function house(o = {}) {
       // A room scan: eight bytes are a USDZ, nine a DXF (OpenPlan3D's export, read down the same command).
       const dxf = p.file_base64 === "AAAAAAAAAAAA";
       // Ten bytes: a DXF with no unit (plan_file_import's need_size, sent with no width).
-      if (p.file_base64 === "AAAAAAAAAAAAAA==") return { ok: false, code: "need_size", message: "This DXF doesn't say what unit it is drawn in. Type the drawing's width (outside wall to outside wall) and pick the file again." };
+      if (p.file_base64 === "AAAAAAAAAAAAAA==") return { ok: false, code: "need_size", why: "dxf_no_unit", message: "This DXF doesn't say what unit it is drawn in. Type the drawing's width (outside wall to outside wall) and pick the file again." };
+      // Eleven: an Easy Floorplan card with no doors to judge its scale by (need_size, no `why`).
+      if (p.file_base64 === "AAAAAAAAAAAAAAA=") return { ok: false, code: "need_size", message: "Easy Floorplan drawings have no unit, and this one has no doors to judge one by. Type the drawing's width (outside wall to outside wall) and pick the file again." };
       if (p.file_base64 !== "AAAAAAAAAAA=" && !dxf) return { ok: false, code: "not_scan", message: "Not a USDZ file (it could not be opened)" };
       const m = { id: "sc1", name: p.name || "Room scan", floor_id: p.floor_id, kind: "scan", image: { width: 500, height: 400 }, receivers: [], room_bounds: {} };
       state.maps.list.push(m); state.model.map_transforms.sc1 = { scale_x_m: 5, scale_y_m: 4, reference_measurements: [{}] }; return { ok: true, map: m, walls: 4, rooms: 1, heights_m: [2.5], warnings: [], file: dxf ? "dxf" : "usdz", named: !dxf, ...(o.placed ? { placed: o.placed } : {}) }; },
@@ -849,6 +851,13 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
     check("walk-through: a DXF with no unit says to export it with one or import it where its width is typed; counted as no unit",
       said.includes("This drawing has no unit") && said.includes("Import a plan from another app") && !said.includes("Type the drawing's width")
       && !said.includes("Check it is the DXF or USDZ file") && rough(x).includes("scan_refused_no_unit") && !rough(x).includes("scan_refused_unreadable"), [said.slice(0, 400), rough(x)]);
+    // An Easy Floorplan card with no scale: nothing to export again, only where its width can be typed.
+    const before = rough(x).filter(w => w === "scan_refused_no_unit").length;
+    await pick(xr, { name: "card.yaml", size: 900, arrayBuffer: async () => new ArrayBuffer(11) }); xr = await render(x);
+    const efp = q(xr, '[data-rough="walk"]').textContent;
+    check("walk-through: a plan file with no unit that isn't a DXF says only where its width can be typed",
+      efp.includes("This plan file has no unit") && efp.includes("Import a plan from another app") && !efp.includes("Export it again") && !efp.includes("This drawing has no unit")
+      && rough(x).filter(w => w === "scan_refused_no_unit").length === before + 1, efp.slice(0, 400));
   }
 
   // ── Scanning first on an iPhone or iPad whose person has one with LiDAR; nothing changes anywhere else ──
@@ -1006,6 +1015,13 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
       && chosen && chosen.getAttribute("value") === "upper" && y.state._roughPlan.floor === "upper" && ["walk_link", "walk_resumed"].every(w => rough(y).includes(w)), [yr.textContent.slice(0, 200), rough(y)]);
     yr = await render(y);
     check("way back: picked up, the note's time is not renewed", JSON.parse(localStorage.getItem(KEY)).until < Date.now() + 61000);
+    // A floor picked on the file's screen goes into the note, its time as it was; then back to "upper" for the scan.
+    { const was = JSON.parse(localStorage.getItem(KEY)).until, f = q(yr, '[data-rough="floor"]');
+      f.value = "main"; f.dispatchEvent({ type: "change" });
+      const n1 = JSON.parse(localStorage.getItem(KEY));
+      f.value = "upper"; f.dispatchEvent({ type: "change" }); yr = await render(y);
+      check("way back: a floor picked goes into the note, its time kept", n1.floor === "main" && n1.until === was && n1.step === 4
+        && JSON.parse(localStorage.getItem(KEY)).floor === "upper", n1); }
     check("way back: picked up once, the person can still go back", y.state._roughPlan.resume === false && !!q(yr, '[data-rough="walk-back"]') && rough(y).filter(w => w === "walk_resumed").length === 1);
     await pick(yr, scanFile(true)); yr = await render(y);
     const sent = y.calls.filter(c => c.type === "padspan_ha/maps_scan_create").pop();
