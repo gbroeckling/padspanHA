@@ -762,8 +762,9 @@ def _candidates(hass: HomeAssistant, scan_id: str) -> list[dict[str, Any]]:
         mid = fabric_truth.placement_metres(st_t, cx, cy)
     geo = mdl.room_geometry_m() or {}
     out = []
+    robo = _robovac_maps(hass, ms)
     for m in ms.data.get("maps") or []:
-        if not isinstance(m, dict) or str(m.get("floor_id") or DEFAULT_FLOOR_ID) != floor or not _correctable(hass, ms, m):
+        if not isinstance(m, dict) or str(m.get("floor_id") or DEFAULT_FLOOR_ID) != floor or not _correctable(hass, ms, m, robo):
             continue
         t = mdl.map_transform(str(m.get("id")))
         if not fabric_truth.placement_is_readable(t or {}):
@@ -900,12 +901,12 @@ def _size(hass: HomeAssistant, across: Any, down: Any, fit: dict | None) -> tupl
     return out[0], out[1]
 
 
-def _correctable(hass: HomeAssistant, ms: Any, m: dict) -> bool:
+def _correctable(hass: HomeAssistant, ms: Any, m: dict, robo: set[str] | None = None) -> bool:
     """A map whose size a correction may change: a drawn plan with its picture. Never a room scan or the robovac's own
     map (both measured: only turned and moved, never resized), a blank plan, or one whose picture is missing (review
     2026-12-20: a room picked on a floor set up from the robovac resized the robovac's map)."""
     return (m.get("kind") not in ("scan", "blank") and bool((m.get("image") or {}).get("filename"))
-            and not (m.get("image") or {}).get("missing") and str(m.get("id")) not in _robovac_maps(hass, ms))
+            and not (m.get("image") or {}).get("missing") and str(m.get("id")) not in (_robovac_maps(hass, ms) if robo is None else robo))
 
 
 def _plan_room(ms: Any, mdl: Any, map_id: str, room: str, floor: str) -> tuple[dict, dict, list]:
@@ -960,7 +961,8 @@ def _picked(hass: HomeAssistant, sm: dict, srooms: list, floor: str) -> dict[str
     shape = [[float(q[0]), float(q[1])] for q in g.get("points_m") or [] if isinstance(q, (list, tuple)) and len(q) >= 2]
     if len(shape) < 3:
         return None
-    plans = sorted((m for m in ms.data.get("maps") or [] if isinstance(m, dict) and _correctable(hass, ms, m)
+    robo = _robovac_maps(hass, ms)
+    plans = sorted((m for m in ms.data.get("maps") or [] if isinstance(m, dict) and _correctable(hass, ms, m, robo)
                     and str(m.get("floor_id") or DEFAULT_FLOOR_ID) == floor and fabric_truth.placement_is_readable(mdl.map_transform(str(m.get("id"))) or {})),
                    key=fabric_truth.room_precedence)
     traced = next((str(m["id"]) for m in plans if pick in _traced(m)), None)
@@ -1443,7 +1445,7 @@ def _prepare_hand(hass: HomeAssistant, sm: dict, S: list, floor: str, rooms: lis
             return {**base, "mode": "place", "map_id": o["id"], "room": None, "fit": None}
         rig = solve_rigid(dims, ot, h["pairs"])
         if rig is None:
-            raise Refused("close", "The points on the scan are too close together to say how it lies. Tap them further apart.", **where)
+            raise Refused("close", "The points are too close together, on the scan or on the other map, to say how it lies. Tap them further apart.", **where)
         new_s = {"origin_x_m": round(rig["origin"][0], 4), "origin_y_m": round(rig["origin"][1], 4), "rotation_rad": round(rig["rotation_rad"], 6)}
         mid_was = fabric_truth.placement_metres(scan_t, 0.5, 0.5)
         mid_now = fabric_truth.placement_metres({**scan_t, **new_s}, 0.5, 0.5)
@@ -1716,7 +1718,14 @@ def preview(hass: HomeAssistant, scan_id: str, map_id: str | None = None, room: 
     size and stretch, whether it is ticked, how far it is from the rest) and `joint` ({rooms that say the stretch,
     agree, worst, disagree}); `leave_out` the rooms unticked. A plan corrected before from other scans: `check`."""
     st = _stores(hass)
-    p = _prepare(hass, scan_id, map_id, room, outline, across, down, turn, hand, leave_out)
+    try:
+        p = _prepare(hass, scan_id, map_id, room, outline, across, down, turn, hand, leave_out)
+    except Refused as err:
+        # A refused check still says the last correction from this scan, so its Undo stays on the card (review
+        # 2026-12-20: corrected by hand after a "not traced" refusal, the card lost its Undo).
+        if "undo" not in err.extra and st.get("model") is not None and st.get("maps") is not None:
+            err.extra["undo"] = _undo_info(st["model"], st["maps"], scan_id, hass)
+        raise
     undo_info = _undo_info(st["model"], st["maps"], scan_id, hass)
     if hand is not None and p.get("fit") is None:
         return {"ok": True, "rooms": p["rooms"], "maps": p["maps"], "map_id": p["map_id"], "room": p["room"], "floor_id": p["floor_id"],

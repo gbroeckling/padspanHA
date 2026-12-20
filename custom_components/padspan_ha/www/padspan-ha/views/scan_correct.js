@@ -351,6 +351,7 @@ function card(ctx, scan, maps, opts) {
     box.appendChild(P(ctx, pv.message || t("Nothing was changed."), "color:#f59e0b"));
     box.appendChild(row(ctx, rooms.length && pv.map_id ? [pick(), close] : [close]));
     const o = LINEUP.opener(ctx, s, pv, false); if (o) box.appendChild(o);
+    tail();                       // the last correction's Undo and its message stay, refused or not
     return box;
   }
   if (!pv.map_id) {
