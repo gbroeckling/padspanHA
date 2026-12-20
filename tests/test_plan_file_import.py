@@ -663,8 +663,57 @@ def test_a_scan_dxf_is_placed_in_the_drawn_room_its_walls_run_round(monkeypatch,
     monkeypatch.setattr(mdl, "room_geometry_m", lambda: rooms)
     out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_dxf(_scan_dxf())), name="")
     assert out["ok"] is True and out["file"] == "dxf" and out["walls"] == 6 and out["rooms"] == 1
-    assert out["skipped"] == [{"what": "annotations", "n": 2}] and out["map"]["scan"]["furniture"] == [], "no height: not for the 3D view"
+    assert out["skipped"] == [{"what": "annotations", "n": 2}]
+    # Its furniture for the 3D view (2026-12-20): kinds and heights guessed from the footprints, each saying so; the bed's
+    # pillow and the line across it are the bed's, not pieces of their own.
+    got = sorted((f["label"], f["recipe"]["kind"], f["recipe"]["height_m"], f.get("height_guessed")) for f in out["map"]["scan"]["furniture"])
+    assert got == [("Bed", "bed", 0.55, True), ("Chair", "chair", 0.85, True)], got
     assert out["placed"]["fit"] is True and out["placed"]["room"] == "Spare room", out["placed"]
+    assert out["map"]["scan"]["room_pick"] is None, "nothing picked: said so on the record"
+
+
+def test_which_room_is_this_is_a_room_drawn_on_the_floor_kept_on_the_record(monkeypatch, tmp_path, disk):  # noqa: F811
+    """"Which room is this?" (2026-12-20): the request's `room` is a key of the model's room_geometry_m drawn on the
+    scan's floor, kept as scan.room_pick; any other is refused plainly with nothing written."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    ms.maps_dir = tmp_path
+    rooms = {"Spare room": {"floor_id": "main", "points_m": [[20, 13.5], [24, 13.5], [24, 10], [20, 10]]},
+             "Loft": {"floor_id": "upstairs", "points_m": [[0, 0], [4, 0], [4, 4], [0, 4]]},
+             "Hall": {"floor_id": "main", "points_m": []}}
+    monkeypatch.setattr(mdl, "room_geometry_m", lambda: rooms)
+    n = len(ms.list_maps())
+    for room in ("Nowhere", "Loft", "Hall"):                   # no such room; on another floor; not drawn
+        out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_dxf(_scan_dxf())), name="", room=room)
+        assert out == {"ok": False, "code": "unknown_room", "message": WM.SCAN_WORDS["room"]} and len(ms.list_maps()) == n, room
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_dxf(_scan_dxf())), name="", room="Spare room")
+    assert out["ok"] is True and out["map"]["scan"]["room_pick"] == "Spare room"
+    assert ms.get_map(out["map"]["id"])["scan"]["room_pick"] == "Spare room", "kept on the map's record"
+
+
+def test_a_scan_dxf_goes_into_the_room_picked_even_drawn_too_big_with_the_size_gap_said(monkeypatch, tmp_path, disk):  # noqa: F811
+    """A scan of a spare bedroom (_scan_dxf's, OpenPlan3D's DXF) onto a SpareBedroom drawn about 14 % and 33 % too big,
+    beside an Office of exactly the scan's shape: picked, it goes into SpareBedroom, centred, the ratios said."""
+    from custom_components.padspan_ha import roomplan_import as RP
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    ms.maps_dir = tmp_path
+    shape = [[0.0, 0.0], [4.0, 0.0], [4.01, -3.0], [1.5, -3.0], [1.5, -3.5], [0.0, -3.5]]        # its walls' outline
+    cx, cy = RP._centroid(shape)
+    big = [[20 + (x - cx) * 1.14, 10 + (y - cy) * 1.33] for x, y in shape]
+    rooms = {"SpareBedroom": {"floor_id": "main", "points_m": big},
+             "Office": {"floor_id": "main", "points_m": [[x + 40, y + 10] for x, y in shape]}}
+    monkeypatch.setattr(mdl, "room_geometry_m", lambda: rooms)
+    left = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_dxf(_scan_dxf())), name="")
+    assert left["placed"]["room"] == "Office" and left["placed"]["picked"] is False, "left to PadSpan: the room of its size"
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_dxf(_scan_dxf())), name="", room="SpareBedroom")
+    p = out["placed"]
+    assert p["fit"] is True and p["room"] == "SpareBedroom" and p["picked"] is True and out["map"]["scan"]["room_pick"] == "SpareBedroom", p
+    assert p["size_ratio_x"] == pytest.approx(1.14, abs=0.02) and p["size_ratio_y"] == pytest.approx(1.33, abs=0.02) and 0 < p["fit_score"] < 1, p
+    t = mdl.map_transform(out["map"]["id"])
+    c, s = math.cos(t["rotation_rad"]), math.sin(t["rotation_rad"])
+    frame = RP.plan_frame(PF.parse_plan_file(_dxf(_scan_dxf())))
+    pts = [[q[0] * frame["across_m"], q[1] * frame["down_m"]] for q in out["map"]["scan"]["rooms"][0]["points"]]
+    land = [[t["origin_x_m"] + x * c - y * s, t["origin_y_m"] + x * s + y * c] for x, y in pts]
+    assert math.dist(RP._centroid(land), RP._centroid(big)) < 0.1, "centred on the room"
 
 
 # ── The panel: the way to a plan, its words and its counters ────────────────────────────────────────────────────────
@@ -690,3 +739,192 @@ def test_the_counters_are_a_closed_list_of_words():
     assert sent == words, sorted(sent ^ words)
     ib = (_WWW / "views" / "installbase.js").read_text(encoding="utf-8")
     assert all(f"{w}:" in ib for w in words)
+
+
+# ── A DXF scan's furniture as guessed boxes for the 3D view (the owner's pick, 2026-12-20) ────────────────────────────
+
+def _o(w, d, at=(0.0, 0.0), turn=0.0):
+    return {"category": None, "center_m": list(at), "size_m": [w, d], "height_m": None, "angle_deg": turn}
+
+
+@pytest.mark.parametrize("w, d, kind, height", [
+    (1.6, 2.0, "bed", 0.55), (0.9, 2.0, "bed", 0.55), (2.2, 0.9, "sofa", 0.85), (1.4, 0.5, "storage", 0.8),
+    (0.45, 0.5, "chair", 0.85), (0.73, 0.67, "chair", 0.85), (1.6, 0.9, "table", 0.75), (0.8, 0.8, "table", 0.75),
+    (3.0, 3.0, "furniture", 0.75), (0.2, 0.2, "furniture", 0.75),
+])
+def test_a_dxf_pieces_kind_and_height_are_guessed_from_its_footprint(w, d, kind, height):
+    from custom_components.padspan_ha import ws_house3d_import as HI
+    [g] = HI.guess_scan_furniture([_o(w, d, turn=30)])
+    assert (g["category"], g["height_m"], g["height_guessed"]) == (kind, height, True), g
+    assert g["size_m"] == [w, d] and g["angle_deg"] == 30, "where it stands and its footprint as the DXF drew them"
+
+
+def test_shapes_inside_a_piece_are_its_own_and_a_small_one_by_a_bed_is_a_nightstand():
+    from custom_components.padspan_ha import ws_house3d_import as HI
+    bed = _o(1.7, 2.3, (2.0, 2.0))
+    pillows = [_o(0.55, 0.35, (1.7, 1.1)), _o(0.55, 0.35, (2.3, 1.1))]
+    rings = [_o(0.8, 0.8, (6.0, 3.0), 40), _o(0.53, 0.53, (6.0, 3.0), 40), _o(0.13, 0.13, (6.0, 3.0), 44)]
+    by_bed, away = _o(0.53, 0.6, (3.15, 1.0)), _o(0.55, 0.64, (3.3, 4.2))
+    got = HI.guess_scan_furniture([bed, *pillows, *rings, by_bed, away])
+    assert [(g["category"], g["height_m"], g["center_m"]) for g in got] == [
+        ("bed", 0.55, [2.0, 2.0]), ("table", 0.75, [6.0, 3.0]), ("storage", 0.6, [3.15, 1.0]), ("chair", 0.85, [3.3, 4.2])], got
+
+
+def test_a_dxf_scans_furniture_reaches_the_3d_view_marked_guessed_and_a_roomplan_scans_is_as_before():
+    from custom_components.padspan_ha import ws_house3d_import as HI
+    frame = {"across_m": 10.0, "down_m": 8.0, "objects": [_o(1.6, 2.0, (2.0, 2.0)), _o(0.5, 0.5, (5.0, 5.0))]}
+    kept = HI.scan_furniture(frame)
+    assert [(k["label"], k["recipe"]["kind"], k["recipe"]["height_m"], k["height_guessed"]) for k in kept] == [
+        ("Bed", "bed", 0.55, True), ("Chair", "chair", 0.85, True)]
+    measured = {"across_m": 5.0, "down_m": 4.0, "objects": [{"category": "table", "center_m": [1, 1], "size_m": [1.2, 0.8], "height_m": 0.74, "angle_deg": 0}]}
+    [t] = HI.scan_furniture(measured)
+    assert t["recipe"]["height_m"] == 0.74 and "height_guessed" not in t, "a RoomPlan scan's height is measured"
+    src = (_WWW.parents[1] / "ws_house3d_import.py").read_text(encoding="utf-8")
+    assert '**({"height_guessed": True} if it.get("height_guessed") else {})' in src, "scan_pieces passes the mark on"
+
+
+# ── "Which room is this?" pre-filled from the scan's own label, and asked on a near tie (2026-12-20) ──────────────────
+
+def test_a_scans_room_label_points_to_the_floors_rooms_of_that_kind_in_four_languages():
+    from custom_components.padspan_ha import roomplan_import as RP
+    keys = ["Bedroom", "SpareBedroom", "Master", "Kitchen", "Great Room", "Ensuite", "Powder Room", "Schlafzimmer",
+            "Salle à manger", "Woonkamer", "Badezimmer", "Office"]
+    assert RP.suggest_rooms(["Bedroom"], keys) == (["Bedroom", "SpareBedroom", "Master", "Schlafzimmer"], "Bedroom")
+    assert RP.suggest_rooms(["Bedroom"], ["SpareBedroom", "Master", "Office"]) == (["SpareBedroom", "Master"], "SpareBedroom")
+    assert RP.suggest_rooms(["Bathroom"], keys) == (["Badezimmer", "Ensuite", "Powder Room"], None), "three of a kind: none marked"
+    assert RP.suggest_rooms(["Living room"], keys)[0] == ["Great Room", "Woonkamer"]
+    assert RP.suggest_rooms(["Dining room"], keys) == (["Salle à manger"], "Salle à manger")
+    assert RP.suggest_rooms(["Living room / Kitchen"], keys)[0][:1] == ["Kitchen"]
+    assert RP.suggest_rooms(["Other"], keys) == ([], None) and RP.suggest_rooms([None], keys) == ([], None)
+
+
+def test_which_room_is_asked_from_the_scans_label_or_a_near_tie_and_never_answered_for_the_person(monkeypatch, tmp_path, disk):  # noqa: F811
+    from tests.test_roomplan_import import _bytes, _room
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    ms.maps_dir = tmp_path
+    bedroom = _b64(_bytes(_room(0.0, 0.0, 4.0, 3.0, sections=[{"label": "bedroom", "center": [2.0, 0.7, 1.5], "story": 0}])))
+    sq = lambda x0, w=4.0, d=3.0: {"floor_id": "main", "points_m": [[x0, 0], [x0 + w, 0], [x0 + w, d], [x0, d]]}  # noqa: E731
+    n = len(ms.list_maps())
+    # The scan says "bedroom"; the floor's bedroom is drawn far bigger, so nothing places it: asked, nothing written.
+    monkeypatch.setattr(mdl, "room_geometry_m", lambda: {"SpareBedroom": sq(0, 7, 6), "Kitchen": sq(10, 2, 2)})
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=bedroom, name="", ask_room=True)
+    assert out == {"ok": False, "code": "which_room", "message": WM.SCAN_WORDS["which_room"], "suggest": ["SpareBedroom"],
+                   "suggested": "SpareBedroom"} and len(ms.list_maps()) == n, out
+    # Answered (a room, or "let PadSpan work it out": sent without ask_room): drawn; the suggestion said, never taken.
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=bedroom, name="")
+    assert out["ok"] is True and out["suggest"] == ["SpareBedroom"] and out["map"]["scan"]["room_pick"] is None and out["placed"]["fit"] is False
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=bedroom, name="", room="SpareBedroom", ask_room=True)
+    assert out["ok"] is True and out["placed"]["room"] == "SpareBedroom" and out["placed"]["picked"] is True
+    # Placed with confidence in a room its label doesn't point to (a 3 x 3 m Kitchen covers it 0.75): asked.
+    monkeypatch.setattr(mdl, "room_geometry_m", lambda: {"SpareBedroom": sq(0, 7, 6), "Kitchen": sq(10, 3, 3)})
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=bedroom, name="", ask_room=True)
+    assert out["code"] == "which_room" and out["suggested"] == "SpareBedroom" and "near_tie" not in out
+    # Placed in the very room its label points to: nothing to ask.
+    monkeypatch.setattr(mdl, "room_geometry_m", lambda: {"Bedroom": sq(0), "Kitchen": sq(10, 3, 3)})
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=bedroom, name="", ask_room=True)
+    assert out["ok"] is True and out["placed"]["room"] == "Bedroom" and out["placed"]["picked"] is False
+    # Two rooms alike: a near tie, asked with both named; drawn without asking, it says so and is not placed.
+    plain = _b64(_bytes(_room(0.0, 0.0, 4.0, 3.0, sections=[])))
+    monkeypatch.setattr(mdl, "room_geometry_m", lambda: {"Bed 1": sq(0), "Bed 2": sq(10)})
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=plain, name="", ask_room=True)
+    assert out["code"] == "which_room" and sorted(out["near_tie"]) == ["Bed 1", "Bed 2"] and out["suggest"] == [], out
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=plain, name="")
+    assert out["ok"] is True and out["placed"] == {"fit": False, "room": None, "picked": False, "near_tie": True}
+    # OpenPlan3D's DXF names no room (its texts are dimensions): nothing to suggest, nothing asked.
+    monkeypatch.setattr(mdl, "room_geometry_m", lambda: {"Bedroom": sq(0, 7, 6)})
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_dxf(_scan_dxf())), name="", ask_room=True)
+    assert out["ok"] is True and "suggest" not in out
+
+
+# ── Unit and mirror slips at import (the owner's pick, 2026-12-20; research report section 9) ───────────────────────
+
+_ROOM_4x3 = {"Study": [[0, 0], [4, 0], [4, 3], [0, 3]]}
+
+
+def _room_dxf(w, d, units, layer="ROOMS"):
+    return _dxf([[(c, layer if c == 8 else v) for c, v in _lw([(0, 0), (w, 0), (w, d), (0, d)])]], units=units)
+
+
+def test_a_dxf_that_looks_drawn_in_feet_or_inches_is_said_so():
+    ft, inch = 1 / 0.3048, 1 / 0.0254
+    # A 4 x 3 m room drawn in feet, the header saying metres: 13.1 x 9.8 "m", the size of no room on the floor.
+    p = PF.parse_plan_file(_room_dxf(4 * ft, 3 * ft, 6))
+    assert PF.unit_slip(p, _ROOM_4x3) == "ft" and PF.unit_slip(p) is None, "129 m² is a room's size: only a drawn room tells"
+    # In inches: 18,600 m², no room at all; read in inches, 12 m².
+    assert PF.unit_slip(PF.parse_plan_file(_room_dxf(4 * inch, 3 * inch, 6))) == "in"
+    # Metres, the header saying feet: a 1.1 m² room; read in metres, 12 m².
+    assert PF.unit_slip(PF.parse_plan_file(_room_dxf(4, 3, 2))) == "m_ft"
+    # A floor of several rooms, 12 m across, in inches: 457 m across.
+    floor = _dxf([_lw([(0, 0), (6 * inch, 0), (6 * inch, 9 * inch), (0, 9 * inch)]), _lw([(6 * inch, 0), (12 * inch, 0), (12 * inch, 9 * inch), (6 * inch, 9 * inch)])], units=6)
+    assert PF.unit_slip(PF.parse_plan_file(floor)) == "in"
+    # As drawn: nothing said. A room the size of a drawn one, a bathroom where only big rooms are drawn, the house's
+    # own fixture, a RoomPlan scan (ARKit's metres).
+    assert PF.unit_slip(PF.parse_plan_file(_room_dxf(4000, 3000, 4)), _ROOM_4x3) is None
+    assert PF.unit_slip(PF.parse_plan_file(_room_dxf(2, 1.5, 6)), {"Hall": [[0, 0], [5.6, 0], [5.6, 5.8], [0, 5.8]]}) is None
+    assert PF.unit_slip(PF.parse_plan_file(_dxf(DXF_HOUSE))) is None
+    from tests.test_roomplan_import import _bytes, _room
+    assert PF.unit_slip(PF.parse_plan_file(_bytes(_room(0.0, 0.0, 40.0, 30.0)))) is None
+
+
+def test_a_unit_slip_is_asked_and_read_in_that_unit_only_on_the_press(monkeypatch, tmp_path, disk):  # noqa: F811
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    ms.maps_dir = tmp_path
+    monkeypatch.setattr(mdl, "room_geometry_m", lambda: {"Study": {"floor_id": "main", "points_m": _ROOM_4x3["Study"]}})
+    feet = _b64(_room_dxf(4 / 0.3048, 3 / 0.3048, 6))
+    n = len(ms.list_maps())
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=feet, name="", ask_unit=True, ask_room=True)
+    assert out == {"ok": False, "code": "unit_slip", "message": WM.SCAN_WORDS["unit_ft"], "unit_slip": "ft"} and len(ms.list_maps()) == n
+    kept = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=feet, name="")
+    assert kept["ok"] is True and kept["unit_slip"] == "ft", "drawn as it is when asked not to ask, and said"
+    fixed = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=feet, name="", ask_unit=True, unit_fix="ft")
+    t = mdl.map_transform(fixed["map"]["id"])
+    assert fixed["ok"] is True and "unit_slip" not in fixed and (t["scale_x_m"], t["scale_y_m"]) == (5.0, 4.0), "4 x 3 m and half a metre round"
+    assert fixed["placed"]["room"] == "Study"
+    # In inches, a floor too big for a house: refused, and said why it may be; read in inches, drawn.
+    inch = 1 / 0.0254
+    big = _b64(_dxf([_lw([(0, 0), (12 * inch, 0), (12 * inch, 9 * inch), (0, 9 * inch)]), _lw([(0, 0), (6 * inch, 0), (6 * inch, 9 * inch), (0, 9 * inch)])], units=6))
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=big, name="", ask_unit=True)
+    assert out == {"ok": False, "code": "too_large", "message": WM.SCAN_WORDS["too_big"], "unit_slip": "in"}
+    assert _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=big, name="", unit_fix="in")["ok"] is True
+
+
+def _signed(P):
+    return sum(P[i - 1][0] * P[i][1] - P[i][0] * P[i - 1][1] for i in range(len(P))) / 2
+
+
+def test_each_reader_turns_the_plan_over_once_never_mirrored():
+    """Seen from above, a plan's picture runs x right and y down. A DXF is drawn seen from above with y up: turned over
+    once ([x, -y]). ARKit's floor is x right and z toward the viewer: seen from above with the far side at the top, z
+    runs down the picture, so a scan's (x, z) is the picture's (x, y) with no turn at all."""
+    # A DXF L with its notch at the top right as drawn (high y, high x): on the picture, top right (low y, high x).
+    ell = PF.parse_plan_file(_dxf([_lw([(0, 0), (6000, 0), (6000, 2000), (4000, 2000), (4000, 4000), (0, 4000)])], units=4))
+    P = ell["rooms"][0]["points_m"]
+    ys, xs = [p[1] for p in P], [p[0] for p in P]
+    notch = [p for p in P if p[0] == 4.0]
+    assert min(ys) == -4.0 and max(ys) == 0.0 and max(xs) == 6.0 and all(p[1] in (-2.0, -4.0) for p in notch), P
+    assert any(p == [6.0, -2.0] for p in P), "the right part reaches only 2 m up: the notch is at the top right, as drawn"
+    # A RoomPlan scan (JSON and USDZ): its door on the far wall (z = 0) near the left, its window on the right wall.
+    from tests.test_roomplan_import import _bytes, _room, _usdz
+    for data in (_bytes(_room(0.0, 0.0, 4.0, 3.0)), _usdz(_room(0.0, 0.0, 4.0, 3.0))):
+        p = PF.parse_plan_file(data)
+        door = next(o for o in p["openings"] if o["kind"] == "door")
+        win = next(o for o in p["openings"] if o["kind"] == "window")
+        mid = lambda o: ((o["a_m"][0] + o["b_m"][0]) / 2, (o["a_m"][1] + o["b_m"][1]) / 2)  # noqa: E731
+        assert mid(door)[1] == pytest.approx(0.0, abs=0.05) and mid(door)[0] < 2.0, ("door at the top, left", mid(door))
+        assert mid(win)[0] == pytest.approx(4.0, abs=0.05), ("window on the right", mid(win))
+
+
+def test_no_placement_is_ever_a_mirror():
+    from custom_components.padspan_ha import roomplan_import as RP
+    from tests.test_roomplan_import import _drawn, _landed, _scan_of
+    step = [[0, 0], [6, 0], [6, 2], [4, 2], [4, 4], [0, 4]]                   # a stepped room: its mirror is no turn of it
+    real = _drawn(step, 1, 1, 0, (20, 20))
+    mirror = [[40 - (p[0] - 20), p[1]] for p in real][::-1]                  # the same room, mirrored left to right
+    f = _scan_of(step, 35, (3, -2))
+    assert RP.autoplace(f, {"Mirror": mirror}) is None, "only its mirror on the floor: not placed"
+    fit = RP.autoplace(f, {"Mirror": mirror, "Real": real})
+    assert fit["room"] == "Real"
+    picked = RP.autoplace(f, {"Mirror": mirror}, room="Mirror")
+    for got in (fit, picked):                                                 # a turn keeps a shape's handedness
+        assert (_signed(_landed(f, got)) > 0) == (_signed(f["rooms"][0]["points_m"]) > 0), got
+    assert picked["fit_score"] < RP.PLACE_ROOM_MIN, "picked, it is put there turned, never mirrored to fit"

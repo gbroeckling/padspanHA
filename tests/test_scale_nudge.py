@@ -191,7 +191,7 @@ def test_the_counters_are_allowed_summed_and_labelled():
     sent_rg = set(re.findall(r'tel\(ctx, "([a-z_]+)"\)', rj)) | set(re.findall(r'KINDS = Object\.freeze\(\[([^\]]*)\]', rj)[0].replace('"', "").replace(" ", "").split(","))
     # Words the panel builds: the walk-through's screens ("walk_" + n), a refusal's reason, a scan's kind and walls band.
     assert 'once(ctx, "walk_" + (s.walk + 1))' in rj and 'tel(ctx, "scan_refused_" + (REFUSED[r && r.code] || "unreadable"))' in rj and 'tel(ctx, "scan_walls_" + wallsBand(' in rj
-    built = ({f"walk_{n}" for n in range(2, 7)} | {f"scan_refused_{v}" for v in re.findall(r'(?:too_large|unreadable|not_scan|empty|need_size): "([a-z_]+)"', rj)}
+    built = ({f"walk_{n}" for n in range(2, 7)} | {f"scan_refused_{v}" for v in re.findall(r'(?:too_large|unreadable|not_scan|empty|need_size|unknown_room): "([a-z_]+)"', rj)}
              | {f"scan_walls_{b}" for b in re.findall(r'"(1_4|5_12|13_30|gt30)"', rj)} | {"scan_json", "scan_usdz", "scan_dxf"})
     # A scan's kind (2026-12-18: OpenPlan3D's DXF through the scan's own picker): JSON, DXF, else USDZ.
     assert 'tel(ctx, r.file === "json" ? "scan_json" : r.file === "dxf" ? "scan_dxf" : "scan_usdz");' in rj
@@ -401,7 +401,7 @@ def test_a_scan_is_placed_among_the_floors_rooms_and_nothing_else_moves(monkeypa
     before = json.dumps({k: v for k, v in mdl.data.get("map_transforms", {}).items()}, sort_keys=True)
     out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=scan, name="")
     p, m = out["placed"], out["map"]
-    assert p["fit"] is True and p["room"] == "Kitchen" and p["score"] >= 0.9 and sorted(p["size_scan_m"]) == sorted(p["size_room_m"]) == [3.0, 4.0]
+    assert p["fit"] is True and p["room"] == "Kitchen" and p["score"] >= 0.9 and sorted(p["size_scan_m"]) == sorted(p["size_room_m"]) == [3.0, 4.0] and p["picked"] is False
     t = mdl.map_transform(m["id"])
     c, s = math.cos(t["rotation_rad"]), math.sin(t["rotation_rad"])
     mid = [t["origin_x_m"] + 2.5 * c - 2.0 * s, t["origin_y_m"] + 2.5 * s + 2.0 * c]       # the plan's middle (5 x 4 m), in the house
@@ -411,4 +411,4 @@ def test_a_scan_is_placed_among_the_floors_rooms_and_nothing_else_moves(monkeypa
     # A floor whose rooms it fits none of: saved, said not placed, left where a new plan starts.
     monkeypatch.setattr(mdl, "room_geometry_m", lambda: {"Hall": rooms["Hall"]})
     out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=scan, name="")
-    assert out["ok"] is True and out["placed"] == {"fit": False}
+    assert out["ok"] is True and out["placed"] == {"fit": False, "room": None, "picked": False}

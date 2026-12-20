@@ -655,17 +655,25 @@ def _poly_area(P: list) -> float:
     return abs(sum(P[i - 1][0] * P[i][1] - P[i][0] * P[i - 1][1] for i in range(len(P)))) / 2
 
 
-def _place_room(S: list, rooms: dict[str, list], frame: dict[str, Any], openings: list | None) -> dict[str, Any] | None:
-    """autoplace for a scan of one closed room `S` (its outline in the plan's own metres)."""
-    area_s = _poly_area(S)
-    if area_s < 1.0:
-        return None
-    g = max(0.2, math.sqrt(area_s / 400))                     # about 400 samples, whatever the room's size
+def _room_samples(S: list) -> list[tuple[float, float]]:
+    """About 400 points evenly inside a room's outline `S`, whatever its size (to score how two rooms cover each other)."""
+    g = max(0.2, math.sqrt(_poly_area(S) / 400))
     x0, x1 = min(p[0] for p in S), max(p[0] for p in S)
     y0, y1 = min(p[1] for p in S), max(p[1] for p in S)
     Sl = [list(p) for p in S]
     pts = [(x0 + g / 2 + i * g, y0 + g / 2 + j * g) for i in range(int((x1 - x0) / g) + 1) for j in range(int((y1 - y0) / g) + 1)]
-    pts = [p for p in pts if _inside([p[0], p[1]], Sl)]
+    return [p for p in pts if _inside([p[0], p[1]], Sl)]
+
+
+def _place_room(S: list, rooms: dict[str, list], frame: dict[str, Any], openings: list | None,
+                said: dict | None = None) -> dict[str, Any] | None:
+    """autoplace for a scan of one closed room `S` (its outline in the plan's own metres)."""
+    area_s = _poly_area(S)
+    if area_s < 1.0:
+        return None
+    x0, x1 = min(p[0] for p in S), max(p[0] for p in S)
+    y0, y1 = min(p[1] for p in S), max(p[1] for p in S)
+    pts = _room_samples(S)
     if len(pts) < 12:
         return None
     cx, cy = sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
@@ -713,6 +721,8 @@ def _place_room(S: list, rooms: dict[str, list], frame: dict[str, Any], openings
     top = found[0]
     other = next((f for f in found[1:] if f[4] != top[4]), None)
     if top[0] < PLACE_ROOM_MIN or (other and other[0] > top[0] - PLACE_CLEAR):
+        if said is not None and top[0] >= PLACE_ROOM_MIN:   # two rooms fit about as well: said, never guessed
+            said["near_tie"] = [top[4], *[f[4] for f in found[1:] if f[4] != top[4] and f[0] > top[0] - PLACE_CLEAR][:1]]
         return None
     turns = [f for f in found if f[4] == top[4] and f[1] != top[1] and f[0] >= top[0] - PLACE_TIE]
     both_ways = bool(turns)
@@ -731,6 +741,145 @@ def _place_room(S: list, rooms: dict[str, list], frame: dict[str, Any], openings
     return {"origin_x_m": round(ox, 3), "origin_y_m": round(oy, 3), "rotation_rad": round(top[5] % (2 * math.pi), 6), "score": round(top[0], 2),
             "room": top[4], "fits_both_ways": both_ways, "size_scan_m": [round(wy if top[1] % 2 else wx, 2), round(wx if top[1] % 2 else wy, 2)],
             "size_room_m": [round(max(p[0] for p in P) - min(p[0] for p in P), 2), round(max(p[1] for p in P) - min(p[1] for p in P), 2)]}
+
+
+# ── The room picked at upload ("Which room is this?", the owner's pick 2026-12-20) ─────────────────────────────────────
+# The person says which drawn room the scan is of, so it goes there and nowhere else, whatever the sizes: the plan's
+# scale may be off when it is uploaded (the owner's upper floor was drawn 14 % and 33 % too big: a 4.04 x 6.13 m scan
+# met a room drawn 4.52 x 8.20 m), and a scan's correction (feat/lidar-correct) reads the size gap from the answer.
+# So neither the turn nor the shift comes from how the two cover each other, which can pick a quarter turn wrong when
+# the sizes differ (a near-square room). The turn: the scan's walls laid along the room's edges (_main_turn of each),
+# the scan's long side along the room's where both are clearly longer than wide (PLACE_LONG), else the least turn;
+# turned round (a half turn) only where that covers the room clearly better (PLACE_CLEAR: an L-shaped room), or where
+# the house's drawn doors say so. The shift: the scan's outline's centre on the room's.
+PLACE_LONG = 1.15             # a room or scan this much longer than wide has a long side to match
+
+
+def _centroid(P: list) -> tuple[float, float]:
+    """A polygon's centre of area (its corners' mean when it has none)."""
+    a = cx = cy = 0.0
+    for i in range(len(P)):
+        (x0, y0), (x1, y1) = P[i - 1], P[i]
+        c = x0 * y1 - x1 * y0
+        a, cx, cy = a + c, cx + (x0 + x1) * c, cy + (y0 + y1) * c
+    if abs(a) < 1e-12:
+        return sum(p[0] for p in P) / len(P), sum(p[1] for p in P) / len(P)
+    return cx / (3 * a), cy / (3 * a)
+
+
+def _place_picked(S: list, name: str, P: list, frame: dict[str, Any], openings: list | None) -> dict[str, Any] | None:
+    """autoplace into the one room picked, `name` (outline `P`), for a scan whose outline is `S`: autoplace's answer,
+    and picked True, fit_score (the two outlines' cover, area in both over area in either, as placed) and
+    size_ratio_x / size_ratio_y (the room's width and depth over the scan's, along the room's own edges: over 1, the
+    room is drawn bigger than the scan measures). None only for a scan with no outline to speak of."""
+    area_s, area_r = _poly_area(S), _poly_area(P)
+    pts = _room_samples(S) if area_s >= 1.0 and area_r > 0 else []
+    if len(pts) < 12:
+        return None
+    edges = lambda Q: [(Q[i - 1], Q[i]) for i in range(len(Q))]  # noqa: E731
+    ts, tr = _main_turn(edges(S)), _main_turn(edges(P))
+    cs, cr = _centroid(S), _centroid(P)
+    Pl = [list(p) for p in P]
+    turn = lambda q, th: (q[0] * math.cos(th) - q[1] * math.sin(th), q[0] * math.sin(th) + q[1] * math.cos(th))  # noqa: E731
+    size = lambda Q, th: (max(turn(q, th)[0] for q in Q) - min(turn(q, th)[0] for q in Q),  # noqa: E731
+                          max(turn(q, th)[1] for q in Q) - min(turn(q, th)[1] for q in Q))
+    room_w, room_d = size(P, tr)                               # along the room's own edges
+
+    def put(th: float, x: float, y: float) -> tuple[float, float]:
+        dx, dy = turn((x - cs[0], y - cs[1]), th)
+        return cr[0] + dx, cr[1] + dy
+
+    def cover(th: float) -> float:
+        n = sum(1 for x, y in pts if _inside(list(put(th, x, y)), Pl))
+        both = n * area_s / len(pts)
+        return both / (area_s + area_r - both)
+
+    base = (ts - tr + math.pi / 4) % (math.pi / 2) - math.pi / 4      # the scan's walls along the room's edges
+    turns = [base + k * math.pi / 2 for k in range(4)]
+    scan_w, scan_d = size(S, ts)
+    if min(room_w, room_d) > 0 and min(scan_w, scan_d) > 0 and max(room_w, room_d) / min(room_w, room_d) >= PLACE_LONG \
+            and max(scan_w, scan_d) / min(scan_w, scan_d) >= PLACE_LONG:
+        turns = [th for th in turns if (lambda w, d: (w > d) == (room_w > room_d))(*size(S, th + tr))]
+    least = lambda th: abs((th + math.pi) % (2 * math.pi) - math.pi)  # noqa: E731
+    th = min(turns, key=least)
+    back = th + math.pi
+    fit, fit_back = cover(th), cover(back)
+    if fit_back > fit + PLACE_CLEAR:
+        th, fit, fit_back = back, fit_back, fit
+    both_ways = abs(fit - fit_back) < PLACE_CLEAR
+    doors = [((o["a_m"][0] + o["b_m"][0]) / 2, (o["a_m"][1] + o["b_m"][1]) / 2) for o in frame.get("openings") or []]
+    if both_ways and openings and doors:                   # the house's drawn doors and windows say which way round
+        near = _stamp([((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in openings], 0.6)
+        hits = lambda t: sum(1 for d in doors if tuple(int(round(v / PLACE_CELL_M)) for v in put(t, *d)) in near)  # noqa: E731
+        if hits(th + math.pi) > hits(th):
+            th, fit = th + math.pi, fit_back
+            both_ways = False
+        elif hits(th) > hits(th + math.pi):
+            both_ways = False
+    sw, sd = size(S, th + tr)
+    ox, oy = put(th, 0.0, 0.0)
+    return {"origin_x_m": round(ox, 3), "origin_y_m": round(oy, 3), "rotation_rad": round(th % (2 * math.pi), 6),
+            "score": round(fit, 2), "fit_score": round(fit, 3), "room": name, "picked": True, "fits_both_ways": both_ways,
+            "size_scan_m": [round(sw, 2), round(sd, 2)], "size_room_m": [round(room_w, 2), round(room_d, 2)],
+            "size_ratio_x": round(room_w / sw, 3) if sw > 0 else None, "size_ratio_y": round(room_d / sd, 3) if sd > 0 else None}
+
+
+# ── The scan's own name for its room ("Which room is this?" pre-filled, the owner's pick 2026-12-20) ────────────────
+# A RoomPlan scan names its rooms' kinds since iOS 17 (CapturedRoom.Section label: livingRoom, bedroom, bathroom,
+# kitchen, diningRoom or unidentified; WWDC23 "Explore enhancements to RoomPlan"). A real JSON export has them as
+# "sections": [{"label": "diningRoom", "center": [x, y, z], "story": 0}]; a USDZ in its root layer's Section_grp
+# (_parse_usdz); either way they name the scan's rooms (_label_words: "Dining room"). A DXF has no such label:
+# OpenPlan3D's carries none (its texts are dimensions), and Polycam's names its room in a text (Poly-RoomLabels: "Other"
+# in its sample), which names the room as any DXF text does. The floor's rooms whose names say the same kind, in the
+# panel's languages, are listed first: never picked for the person.
+ROOM_KIND_WORDS: dict[str, tuple[str, ...]] = {
+    "bedroom": ("bedroom", "bed", "master", "primary", "guest", "spare", "nursery", "kids", "schlafzimmer", "kinderzimmer",
+                "gastezimmer", "gaestezimmer", "chambre", "slaapkamer", "kinderkamer", "logeerkamer"),
+    "bathroom": ("bathroom", "bath", "ensuite", "en suite", "powder", "washroom", "toilet", "wc", "lavatory", "shower",
+                 "badezimmer", "bad", "dusche", "toilette", "salle de bain", "salle de bains", "salle d eau", "toilettes",
+                 "badkamer", "douche"),
+    "kitchen": ("kitchen", "kitchenette", "galley", "kuche", "kueche", "cuisine", "keuken"),
+    "living room": ("living", "lounge", "great room", "family", "den", "sitting", "front room", "tv room", "wohnzimmer",
+                    "wohnraum", "stube", "salon", "sejour", "woonkamer", "zitkamer", "huiskamer"),
+    "dining room": ("dining", "dinette", "esszimmer", "essbereich", "salle a manger", "eetkamer"),
+}
+
+
+def _plain_words(name: str) -> str:
+    """A name as plain lower-case words: accents and punctuation gone, "SpareBedroom" two words."""
+    import unicodedata  # noqa: PLC0415
+    s = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", str(name or ""))
+    s = "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c)).lower()
+    return " ".join(re.split(r"[^a-z0-9]+", s)).strip()
+
+
+def _room_kinds(name: str) -> set[str]:
+    words = f" {_plain_words(name)} "
+    return {kind for kind, said in ROOM_KIND_WORDS.items() if any(f" {w} " in words for w in said)}
+
+
+def suggest_rooms(scan_names: list, room_keys: list) -> tuple[list[str], str | None]:
+    """The floor's rooms (`room_keys`) the scan's own room names (`scan_names`: "Bedroom", "Living room / Kitchen")
+    point to, best first, and the one best when it is clear: the same name (2), else the kind's own word in it
+    ("Spare Bedroom" for a bedroom: 1.5), else a word of that kind ("Master": 1). ([], None) when nothing matches."""
+    names = [n for part in scan_names if part for n in str(part).split(" / ")]
+    plain = {_plain_words(n) for n in names}
+    kinds = set().union(*(_room_kinds(n) for n in names)) if names else set()
+    scored = []
+    for key in room_keys:
+        p = _plain_words(key)
+        if p in plain:
+            score = 2.0
+        elif any(f" {k} " in f" {p} " or k.replace(" ", "") in p.split() for k in kinds):
+            score = 1.5
+        elif kinds & _room_kinds(key):
+            score = 1.0
+        else:
+            continue
+        scored.append((-score, key))
+    scored.sort()
+    best = scored[0][1] if scored and (len(scored) == 1 or scored[1][0] > scored[0][0]) else None
+    return [k for _s, k in scored], best
 
 
 # ── A plan lined up to another floor's rooms: a suggestion (owner, 2026-11-16) ───────────────────────────────────────
@@ -772,26 +921,36 @@ def fit_to_floor(plan_rooms: dict[str, list], house_rooms: dict[str, list], reac
 
 
 def autoplace(frame: dict[str, Any], house_rooms: dict[str, list], openings: list | None = None,
-              least: float | None = None, clear: float | None = None) -> dict[str, Any] | None:
+              least: float | None = None, clear: float | None = None, room: str | None = None,
+              said: dict | None = None) -> dict[str, Any] | None:
     """Where a scan (plan_frame's) belongs among a floor's drawn rooms ({name: [[x_m, y_m], ...]}), or None when it
     fits nowhere well, or as well in two places. {origin_x_m, origin_y_m, rotation_rad: the plan's placement; score:
     the share of its walls on drawn edges; room: the room it lies in, when it lies in one; fits_both_ways: its outline
     fits as well turned round (a plain rectangle), so its doors may be on the wrong walls; size_scan_m / size_room_m:
     the scan's own width and depth and that room's, the scan's turned to match}. `openings`: the house's drawn doors
     and windows on this floor ([[a_m, b_m], ...], Live Aboard's), which settle which way round where they exist.
-    frame["reached"]: a robot vacuum's map by its reached floor and walls instead (_place_reached)."""
+    frame["reached"]: a robot vacuum's map by its reached floor and walls instead (_place_reached). `room`: the
+    drawn room the person picked for the scan: it goes there alone, whatever the sizes (_place_picked), its outline
+    the scan's one room, else the box round its walls; None when that room isn't among house_rooms. `said`: a dict
+    that gets near_tie, the rooms that fit about as well (none named for a scan of several rooms), when that is why
+    the answer is None: the person is asked which room it is (ws_maps_scan_create), never told a guess."""
     walls = [(tuple(a), tuple(b)) for a, b in frame.get("walls") or [] if math.dist(a, b) > 0.05]
     rooms = {n: [tuple(p[:2]) for p in pts] for n, pts in (house_rooms or {}).items() if isinstance(pts, list) and len(pts) >= 3}
     if frame.get("reached") and rooms:
         return _place_reached(frame["reached"], rooms, REACH_MIN if least is None else least, FIT_CLEAR if clear is None else clear)
     if len(walls) < 3 or not rooms:
         return None
+    if room is not None:
+        one = [r["points_m"] for r in frame.get("rooms") or [] if len(r.get("points_m") or []) >= 3]
+        xs, ys = [p[0] for w in walls for p in w], [p[1] for w in walls for p in w]
+        S = [tuple(p[:2]) for p in one[0]] if len(one) == 1 else [(min(xs), min(ys)), (max(xs), min(ys)), (max(xs), max(ys)), (min(xs), max(ys))]
+        return _place_picked(S, room, rooms[room], frame, openings) if room in rooms else None
     # One closed room in the scan: laid over each drawn room of about its size, scored by how much of the two cover
     # each other. (Walls on drawn edges alone let a small room slide along a neighbour's long wall: on a real house's
     # outlines that placed 10 of 21 right; this places it in its room or not at all.)
     one = [r["points_m"] for r in frame.get("rooms") or [] if len(r.get("points_m") or []) >= 3]
     if len(one) == 1:
-        return _place_room([tuple(p[:2]) for p in one[0]], rooms, frame, openings)
+        return _place_room([tuple(p[:2]) for p in one[0]], rooms, frame, openings, said)
     drawn = [(pts[i - 1], pts[i]) for pts in rooms.values() for i in range(len(pts))]
     edge_pts = _samples(drawn, PLACE_CELL_M)
     coarse, fine = _stamp(edge_pts, PLACE_NEAR_M[0]), _stamp(edge_pts, PLACE_NEAR_M[1])
@@ -837,6 +996,8 @@ def autoplace(frame: dict[str, Any], house_rooms: dict[str, list], openings: lis
     same_spot = lambda a, b: math.hypot(a[2] - b[2], a[3] - b[3]) <= 0.5  # noqa: E731
     elsewhere = next((f for f in found[1:] if not same_spot(f, top)), None)
     if elsewhere and elsewhere[0] > top[0] - (PLACE_CLEAR if clear is None else clear):
+        if said is not None:
+            said["near_tie"] = []                          # which rooms: a floor's walls, not one room's outline
         return None                                        # as good a fit somewhere else: two rooms alike
     turns = [f for f in found if same_spot(f, top) and f[1] != top[1] and f[0] >= top[0] - PLACE_TIE]
     both = bool(turns)

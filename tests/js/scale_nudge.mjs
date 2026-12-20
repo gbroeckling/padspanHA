@@ -93,6 +93,8 @@ function house(o = {}) {
       const m = { id: "bl1", name: "Blank floor", floor_id: p.floor_id, kind: "blank", image: { width: 1200, height: 900 }, receivers: [], room_bounds: {} };
       state.maps.list.push(m); state.model.map_transforms.bl1 = { scale_x_m: 12, scale_y_m: 9, reference_measurements: [{}] }; return { ok: true, map: m }; },
     "padspan_ha/maps_scan_create": (p) => {
+      // A file that looks drawn in feet or inches (o.unit: the server's unit_slip answer), asked first, nothing written.
+      if (o.unit && p.ask_unit && !p.unit_fix) return { ok: false, code: "unit_slip", message: "This file looks like it is in feet, not metres.", unit_slip: o.unit };
       // A plan file from another app (views/rough_plan.js "file"): six bytes have no unit; three have two floors, then read.
       if (p.file_base64 === "AAAAAAAA" && !p.across) return { ok: false, code: "need_size", message: "Easy Floorplan drawings have no unit" };
       if (p.file_base64 === "AAAA" && !p.level) return { ok: false, code: "pick_level", message: "This file has several floors.", levels: [{ id: "ground", name: "Ground" }, { id: "upper", name: "Upper" }] };
@@ -105,6 +107,8 @@ function house(o = {}) {
       }
       // A room scan: eight bytes are a USDZ, nine a DXF (OpenPlan3D's export, read down the same command).
       const dxf = p.file_base64 === "AAAAAAAAAAAA";
+      // "Which room is this?" asked first (o.ask: the server's which_room answer), nothing written.
+      if (o.ask && p.ask_room && !p.room) return { ok: false, code: "which_room", message: "Which room is this? Pick it, or let PadSpan work it out.", ...o.ask };
       // Ten bytes: a DXF with no unit (plan_file_import's need_size, sent with no width).
       if (p.file_base64 === "AAAAAAAAAAAAAA==") return { ok: false, code: "need_size", why: "dxf_no_unit", message: "This DXF doesn't say what unit it is drawn in. Type the drawing's width (outside wall to outside wall) and pick the file again." };
       // Eleven: an Easy Floorplan card with no doors to judge its scale by (need_size, no `why`).
@@ -827,6 +831,92 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
     const blank = q(yr, '[data-rough="floor"]').children.find(o => o.selected).getAttribute("value");
     check("a scan's floor starts indoors; the person may still pick outdoors; a blank floor keeps Upload's", indoor === "main" && picked === "outside" && blank === "outside", [indoor, picked, blank]);
   }
+  { // Asked after the file is picked (the scan's label, or a near tie): the field raised, the label's rooms first and the
+    // best marked, nothing chosen for the person; "Draw the plan" sends it with their room, or none.
+    const geo = { Kitchen: { floor_id: "main", points_m: [[0, 0], [4, 0], [4, 3], [0, 3]] }, Loft: { floor_id: "main", points_m: [[5, 0], [9, 0], [9, 3], [5, 3]] },
+      "Spare bedroom": { floor_id: "main", points_m: [[10, 0], [14, 0], [14, 3], [10, 3]] } };
+    for (const [name, ask, line] of [["label", { suggest: ["Spare bedroom", "Loft"], suggested: "Spare bedroom" }, "The scan names this kind of room"],
+                                     ["near tie", { suggest: [], suggested: null, near_tie: ["Loft", "Kitchen"] }, "Two rooms fit about as well: which room is this?"]]) {
+      const x = house({ tab: "upload", ask });
+      x.state.model.room_geometry_m = geo;
+      let xr = await render(x);
+      q(xr, '[data-rough="link"]').click(); xr = await render(x);
+      q(xr, '[data-rough="kind-scan"]').click(); xr = await render(x);
+      await pick(xr, scanFile(true)); xr = await render(x);
+      const first = x.calls.filter(c => c.type === "padspan_ha/maps_scan_create");
+      const opts = q(xr, '[data-rough="room"]').children.map(o => o.textContent);
+      const want = name === "label" ? ["Let PadSpan work it out", "Spare bedroom (suggested)", "Loft", "Kitchen"] : ["Let PadSpan work it out", "Loft", "Kitchen", "Spare bedroom"];
+      check(`which room asked (${name}): raised with its line, its rooms first, nothing chosen, nothing drawn`, first.length === 1 && first[0].ask_room === true
+        && !!q(xr, '[data-rough="room-asked"]') && q(xr, '[data-rough="room-asked"]').textContent.includes(line) && JSON.stringify(opts) === JSON.stringify(want)
+        && q(xr, '[data-rough="room"]').value === "" && !x.state.maps.list.length && rough(x).includes("scan_room_asked") && rough(x).includes("scan_room_tie") === (name === "near tie"),
+        [first, opts, rough(x)]);
+      if (name === "label") { const r = q(xr, '[data-rough="room"]'); r.value = "Spare bedroom"; r.dispatchEvent({ type: "change" }); }
+      q(xr, '[data-rough="room-go"]').click(); for (let i = 0; i < 8; i++) await tick(); xr = await render(x);
+      const second = x.calls.filter(c => c.type === "padspan_ha/maps_scan_create")[1];
+      check(`which room asked (${name}): Draw the plan sends it answered, with the room picked or none`, second && !second.ask_room
+        && (name === "label" ? second.room === "Spare bedroom" : !("room" in second)) && x.state.maps.list.length === 1 && !q(xr, '[data-rough="room-asked"]'), [second, x.state.maps.list.length]);
+    }
+  }
+  { // A unit slip (2026-12-20): said with the file kept; "Read it in feet" sends it again read so, "Keep it as it is" as
+    // it is; nothing is drawn before the press. In the scan step and in a plan file's.
+    for (const [press, fix] of [["unit-fix", "ft"], ["unit-keep", null]]) {
+      const x = house({ tab: "upload", unit: "ft" });
+      let xr = await render(x);
+      q(xr, '[data-rough="link"]').click(); xr = await render(x);
+      q(xr, '[data-rough="kind-scan"]').click(); xr = await render(x);
+      await pick(xr, scanFile(true)); xr = await render(x);
+      const box = q(xr, '[data-rough="unit-slip"]');
+      const asked = !!box && box.textContent.includes("This file looks like it is in feet, not metres.") && q(xr, '[data-rough="unit-fix"]').textContent === "Read it in feet"
+        && !x.state.maps.list.length && rough(x).includes("scan_unit_slip");
+      q(xr, `[data-rough="${press}"]`).click(); for (let i = 0; i < 8; i++) await tick(); xr = await render(x);
+      const again = x.calls.filter(c => c.type === "padspan_ha/maps_scan_create")[1];
+      check(`unit slip (${press}): said, nothing drawn; the press sends it ${fix ? "read in feet" : "as it is"}`, asked && again && again.unit_fix === (fix || undefined)
+        && !again.ask_unit && x.state.maps.list.length === 1 && rough(x).includes("scan_unit_fixed") === !!fix, [again, rough(x)]);
+    }
+    const f = house({ tab: "upload", unit: "in" });
+    f.state._mapsUploadFloorId = "main";
+    let fr = await render(f);
+    q(fr, '[data-rough="link"]').click(); fr = await render(f);
+    q(fr, '[data-rough="kind-file"]').click(); fr = await render(f);
+    const i = q(fr, '[data-rough="plan-file"]'); i.files = [{ name: "House.dxf", size: 100, arrayBuffer: async () => new ArrayBuffer(3) }]; i.dispatchEvent({ type: "change" });
+    for (let k = 0; k < 8; k++) await tick(); fr = await render(f);
+    const said = !!q(fr, '[data-rough="unit-slip"]') && fr.textContent.includes("Read it in inches") && rough(f).includes("file_unit_slip") && !f.state.maps.list.length;
+    q(fr, '[data-rough="unit-fix"]').click(); for (let k = 0; k < 8; k++) await tick(); fr = await render(f);
+    all(fr, '[data-rough="file-level"]')[0].click(); for (let k = 0; k < 8; k++) await tick();      // two floors: which, asked after
+    const sent = f.calls.filter(c => c.type === "padspan_ha/maps_scan_create");
+    check("unit slip (a plan file): said, then read in inches, the answer kept for its floor's question", said && sent.length === 3 && sent[1].unit_fix === "in"
+      && sent[2].unit_fix === "in" && sent[2].level === "ground" && f.state.maps.list.length === 1 && rough(f).includes("file_unit_fixed"), [sent, rough(f)]);
+  }
+  { // "Which room is it?" (2026-12-20, optional): the rooms drawn on the scan's floor by their room_geometry_m keys, first
+    // "Let PadSpan work it out"; it follows the floor; the pick goes with the file, counted; none picked, none sent.
+    const x = house({ tab: "upload" });
+    x.state.model.floors.push({ id: "upper", floor_id: "upper", name: "Upper" });
+    const sq = (x0) => [[x0, 0], [x0 + 4, 0], [x0 + 4, 3], [x0, 3]];
+    x.state.model.room_geometry_m = { Kitchen: { floor_id: "main", points_m: sq(0) }, "Living room": { points_m: sq(4) },
+      Loft: { floor_id: "upper", points_m: sq(0) }, Hall: { floor_id: "main", points_m: [] } };
+    let xr = await render(x);
+    q(xr, '[data-rough="link"]').click(); xr = await render(x);
+    q(xr, '[data-rough="kind-scan"]').click(); xr = await render(x);
+    const opts = () => q(xr, '[data-rough="room"]').children.map(o => [o.getAttribute("value"), o.textContent]);
+    const first = opts();
+    check("which room: the floor's drawn rooms by their keys, after \"Let PadSpan work it out\" (the default)", JSON.stringify(first) === JSON.stringify([["", "Let PadSpan work it out"], ["Kitchen", "Kitchen"], ["Living room", "Living room"]])
+      && q(xr, '[data-rough="room"]').value === "" && xr.textContent.includes("Which room is it?"), first);
+    const rs = q(xr, '[data-rough="room"]'); rs.value = "Kitchen"; rs.dispatchEvent({ type: "change" });
+    const f = q(xr, '[data-rough="floor"]'); f.value = "upper"; f.dispatchEvent({ type: "change" });
+    check("which room: it follows the floor (no full redraw), the pick dropped when that floor hasn't it", JSON.stringify(opts()) === JSON.stringify([["", "Let PadSpan work it out"], ["Loft", "Loft"]])
+      && x.state._roughPlan.room === "", [opts(), x.state._roughPlan.room]);
+    const r2 = q(xr, '[data-rough="room"]'); r2.value = "Loft"; r2.dispatchEvent({ type: "change" });
+    await pick(xr, scanFile(true));
+    const sent = x.calls.filter(c => c.type === "padspan_ha/maps_scan_create").pop();
+    check("which room: the pick goes with the file, counted", sent && sent.room === "Loft" && sent.floor_id === "upper" && rough(x).includes("scan_room_picked"), [sent, rough(x)]);
+    const y = house({ tab: "upload" });
+    let yr = await render(y);
+    q(yr, '[data-rough="link"]').click(); yr = await render(y);
+    q(yr, '[data-rough="kind-scan"]').click(); yr = await render(y);
+    await pick(yr, scanFile(true));
+    const none = y.calls.filter(c => c.type === "padspan_ha/maps_scan_create").pop();
+    check("which room: left to PadSpan, no room is sent", none && !("room" in none) && !rough(y).includes("scan_room_picked"), none);
+  }
   { // The walk-through: the app on its 2nd screen with its App Store page, the export on its 5th, DXF in its file's words.
     const x = house({ tab: "library" });
     x.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 1 };
@@ -1007,12 +1097,14 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
     // Opened again (panel.js: walk 0 and `resume`): straight to the file, on that floor, counted.
     const y = house({ tab: "library" });
     y.state.model.floors.push({ id: "upper", floor_id: "upper", name: "Upper" });
-    localStorage.setItem(KEY, JSON.stringify({ step: 4, floor: "upper", until: Date.now() + 60000 }));
+    y.state.model.room_geometry_m = { Loft: { floor_id: "upper", points_m: [[0, 0], [4, 0], [4, 3], [0, 3]] } };
+    localStorage.setItem(KEY, JSON.stringify({ step: 4, floor: "upper", room: "Loft", until: Date.now() + 60000 }));
     y.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 0, linked: true, resume: true };
     let yr = await render(y);
     const chosen = q(yr, '[data-rough="floor"]').children.find(o => o.selected);
     check("way back: opened again, the file's screen on the floor chosen", q(yr, '[data-rough="walk-step"]').textContent.includes("step 6 of 6") && !!q(yr, '[data-rough="scan-file"]')
       && chosen && chosen.getAttribute("value") === "upper" && y.state._roughPlan.floor === "upper" && ["walk_link", "walk_resumed"].every(w => rough(y).includes(w)), [yr.textContent.slice(0, 200), rough(y)]);
+    check("way back: the room picked before comes back with the floor", q(yr, '[data-rough="room"]').value === "Loft" && y.state._roughPlan.room === "Loft" && yr.textContent.includes("The room, if you know it:"));
     yr = await render(y);
     check("way back: picked up, the note's time is not renewed", JSON.parse(localStorage.getItem(KEY)).until < Date.now() + 61000);
     // A floor picked on the file's screen goes into the note, its time as it was; then back to "upper" for the scan.
@@ -1021,11 +1113,14 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
       const n1 = JSON.parse(localStorage.getItem(KEY));
       f.value = "upper"; f.dispatchEvent({ type: "change" }); yr = await render(y);
       check("way back: a floor picked goes into the note, its time kept", n1.floor === "main" && n1.until === was && n1.step === 4
-        && JSON.parse(localStorage.getItem(KEY)).floor === "upper", n1); }
+        && JSON.parse(localStorage.getItem(KEY)).floor === "upper", n1);
+      const r = q(yr, '[data-rough="room"]'); r.value = "Loft"; r.dispatchEvent({ type: "change" });
+      const n2 = JSON.parse(localStorage.getItem(KEY));
+      check("way back: a room picked goes into the note too, its time kept", n1.room === "" && n2.room === "Loft" && n2.floor === "upper" && n2.until === was, [n1, n2]); }
     check("way back: picked up once, the person can still go back", y.state._roughPlan.resume === false && !!q(yr, '[data-rough="walk-back"]') && rough(y).filter(w => w === "walk_resumed").length === 1);
     await pick(yr, scanFile(true)); yr = await render(y);
     const sent = y.calls.filter(c => c.type === "padspan_ha/maps_scan_create").pop();
-    check("way back: the scan goes to that floor, and the note is forgotten", sent && sent.floor_id === "upper" && !!q(yr, '[data-rough="walk-done"]') && localStorage.getItem(KEY) === null, [sent, localStorage.getItem(KEY)]);
+    check("way back: the scan goes to that floor, and the note is forgotten", sent && sent.floor_id === "upper" && sent.room === "Loft" && !!q(yr, '[data-rough="walk-done"]') && localStorage.getItem(KEY) === null, [sent, localStorage.getItem(KEY)]);
     // Closed: forgotten. No note, or one gone stale: the link starts at the first screen, as it always has.
     localStorage.setItem(KEY, JSON.stringify({ floor: "main", until: Date.now() + 60000 }));
     const z = house({ tab: "library" });

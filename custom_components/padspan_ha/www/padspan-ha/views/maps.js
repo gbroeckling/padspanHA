@@ -178,7 +178,7 @@ export function render(ctx){
     // the link's walk-through waits, it is not thrown away (review 2026-11-16: the first draw comes before settings).
     if (ctx.state._dataModeKnown === false) { root.appendChild(el("div",{class:"card muted","data-rough":"walk-wait"}, t("One moment…"))); return root; }
     if (ctx.state.dataMode === "live" && ctx.hass?.user?.is_admin !== false && !ctx.state.kioskMode) {
-      root.appendChild(ROUGH.walk(ctx, { toBase64: async (f) => _arrayBufferToBase64(await f.arrayBuffer()), floors: _houseFloors(ctx),
+      root.appendChild(ROUGH.walk(ctx, { toBase64: async (f) => _arrayBufferToBase64(await f.arrayBuffer()), floors: _houseFloors(ctx), rooms: _drawnRooms(ctx),
         onMade: (m) => _roughMade(ctx, m), onClose: () => ctx.actions.renderRooms(),
         onOtherWays: () => { if (ctx.actions.setMapsTab) ctx.actions.setMapsTab("upload"); } }));
       return root;
@@ -1219,6 +1219,11 @@ function _deleteMapModal(ctx, srcMap, allMaps){
 // DOM rebuilds (the file input element gets destroyed on re-render).
 /** The floors of the house, Outside left out: [[id, name]] (a scan and a blank floor are of a floor of the house). */
 const _houseFloors = (ctx) => ((ctx.state.model && ctx.state.model.floors) || []).filter(f => f.id !== OUTSIDE_FLOOR_ID).map(f => [f.id, f.name || f.id]);
+// The rooms drawn on a floor, by their keys in room_geometry_m (the room scan's "Which room is it?", rough_plan.js): the
+// server's own list for placing a scan (roomplan_import.floor_rooms_m: no floor_id is "main", an outline of 3 corners).
+const _drawnRooms = (ctx) => (fid) => Object.entries(ctx.state.model?.room_geometry_m || {})
+  .filter(([, g]) => g && String(g.floor_id || "main") === String(fid) && Array.isArray(g.points_m) && g.points_m.length >= 3)
+  .map(([n]) => n).sort((a, b) => a.localeCompare(b));
 
 /** The starter house's rough-start note on its plan (rough_plan.js starterNote), with its two ways on: the boxes
  *  reshaped where this mode reshapes rooms (Mapping → Layout on this floor; Basic has no Layout: the Setup Wizard's
@@ -1317,7 +1322,7 @@ function _upload(ctx, helpBtn, isBasic){
     scanOffer();
     card.appendChild(ROUGH.link(ctx));
     if (ROUGH.isOpen(ctx)) card.appendChild(ROUGH.render(ctx, {
-      floors: _houseFloors(ctx), floorId: () => ctx.state._mapsUploadFloorId || "", toBase64: async (f) => _arrayBufferToBase64(await f.arrayBuffer()),
+      floors: _houseFloors(ctx), rooms: _drawnRooms(ctx), floorId: () => ctx.state._mapsUploadFloorId || "", toBase64: async (f) => _arrayBufferToBase64(await f.arrayBuffer()),
       onMade: (m) => _roughMade(ctx, m), onSketch: () => { ctx.state._mapsUploadSketch = true; ctx.actions.renderRooms(); },
       vacuumOn: ctx.state.settings?.vacuum_import_enabled === true,
       // The Robot vacuum add-on (editions.js vacuumAllowed): without it, what its way says it needs (counted where

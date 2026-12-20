@@ -678,12 +678,12 @@ _PLAN_UPLOAD = (tuple(f"plan_upload:{k}" for k in ("picked", "no_file", "ok", "b
                                                     "walk", "walk_link", "walk_2", "walk_3", "walk_4", "walk_5", "walk_6", "walk_closed", "walk_done", "walk_again",
                                                     "walk_lidar_yes", "walk_lidar_no", "walk_lidar_unknown", "walk_other_ways",
                                                     "phone_first", "phone_first_go", "walk_resumed",
-                                                    "scan_refused_size", "scan_refused_unreadable", "scan_refused_not_scan", "scan_refused_empty", "scan_refused_no_unit",
-                                                    "scan_usdz", "scan_json", "scan_dxf", "scan_walls_1_4", "scan_walls_5_12", "scan_walls_13_30", "scan_walls_gt30",
+                                                    "scan_refused_size", "scan_refused_unreadable", "scan_refused_not_scan", "scan_refused_empty", "scan_refused_no_unit", "scan_refused_room",
+                                                    "scan_usdz", "scan_json", "scan_dxf", "scan_room_picked", "scan_room_asked", "scan_room_tie", "scan_unit_slip", "scan_unit_fixed", "scan_walls_1_4", "scan_walls_5_12", "scan_walls_13_30", "scan_walls_gt30",
                                                     "scan_named", "scan_phone", "scan_snap", "scan_room_used",
                                                     "scan_placed", "scan_placed_both", "scan_unplaced", "scan_size_differs",
                                                     "file", "file_made", "file_easy_floorplan", "file_dxf", "file_floorplanner", "file_doors_scale",
-                                                    "file_skipped", "file_levels", "file_refused", "file_refused_size", "file_refused_need_size",
+                                                    "file_skipped", "file_levels", "file_refused", "file_refused_size", "file_refused_need_size", "file_unit_slip", "file_unit_fixed",
                                                     "file_refused_unreadable", "file_refused_empty", "file_room_named"))
                 + tuple(f"plan_carry:{k}" for k in ("offered", "opened", "moved", "dismissed", "refused", "moved_rooms", "moved_receivers", "moved_points", "moved_devices", "moved_walls", "moved_beacons", "moved_zones"))
                 + ("fit_suggest:shown", "fit_suggest:none"))

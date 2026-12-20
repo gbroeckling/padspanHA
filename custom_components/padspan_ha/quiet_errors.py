@@ -898,7 +898,9 @@ ws_maps:delete_traceback
 ws_maps:fit_suggest
 ws_maps:note_map_deleted
 ws_maps:scan_create_model
+ws_maps:scan_create_place
 ws_maps:scan_create_read
+ws_maps:scan_create_rooms
 ws_maps:update_beacon_calibration
 ws_maps:update_beacons_removed
 ws_maps:update_calibration

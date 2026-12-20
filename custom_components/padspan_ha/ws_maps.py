@@ -980,6 +980,12 @@ SCAN_WORDS: dict[str, str] = {
     "empty": "No walls were found in this scan, so there is nothing to draw.",
     "too_big": TOO_BIG,              # plan_file_import's own, said where a layered DXF is refused before it is drawn
     "width": "Type the drawing's width as a length, for example 12.5 m.",
+    "room": "That room isn't drawn on this floor. Pick another, or let PadSpan work it out.",
+    "which_room": "Which room is this? Pick it, or let PadSpan work it out.",
+    "unit_ft": "This file looks like it is in feet, not metres.",
+    "unit_in": "This file looks like it is in inches, not metres.",
+    "unit_m_ft": "This file looks like it is in metres, not feet.",
+    "unit_m_in": "This file looks like it is in metres, not inches.",
 }
 # A plan's name when none is given, by the kind of file it was drawn from (plan_file_import's "file").
 SCAN_NAMES: dict[str, str] = {"easy_floorplan": "Easy Floorplan plan", "dxf": "DXF plan", "floorplanner": "Floorplanner plan"}
@@ -1027,6 +1033,18 @@ async def ws_maps_fit_suggest(hass: HomeAssistant, connection, msg) -> None:
         # which of the file's floors to draw (an id from the `levels` a "pick_level" answer gave).
         vol.Optional("across", default=""): vol.All(str, vol.Length(max=40)),
         vol.Optional("level"): vol.All(str, vol.Length(max=120)),
+        # "Which room is this?" (2026-12-20): the room the person says the scan is of, by its key in the model's
+        # room_geometry_m, drawn on this floor; empty or left out: PadSpan works it out.
+        vol.Optional("room", default=""): vol.All(str, vol.Length(max=120)),
+        # The panel's scan step asks first (2026-12-20): with no room picked, a scan whose own label names a kind of
+        # room the floor has, or that fits two rooms about as well, is answered {ok: false, code: "which_room",
+        # suggest, suggested, near_tie} and nothing is written; sent again with a room, or without ask_room, it is drawn.
+        vol.Optional("ask_room", default=False): bool,
+        # A unit slip (plan_file_import.unit_slip, a DXF only): with ask_unit, a file that looks drawn in feet or inches
+        # read as metres (or the other way) is answered {ok: false, code: "unit_slip", unit_slip} and nothing is
+        # written; unit_fix (that key) reads it so, on the person's press. Without ask_unit the result says unit_slip.
+        vol.Optional("ask_unit", default=False): bool,
+        vol.Optional("unit_fix"): vol.In(("ft", "in", "m_ft", "m_in")),
     }
 )
 @websocket_api.require_admin
@@ -1060,6 +1078,18 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
         across = G.parse_length(msg["across"], feet=C.feet_on(hass))
         if across is None or not 0 < across <= SCAN_MAX_M:
             return no("need_size", SCAN_WORDS["width"])
+    pick = str(msg.get("room") or "").strip() or None
+    mdl = hass.data.get(DOMAIN, {}).get(DATA_MODEL)
+    house: dict[str, list] = {}
+    try:
+        house = {n: pts for n, pts in RP.floor_rooms_m(mdl.room_geometry_m() if mdl is not None else {}, floor_id).items() if len(pts) >= 3}
+    except Exception:  # noqa: BLE001 — no rooms read: the scan is drawn and not placed
+        _quiet_error("ws_maps:scan_create_rooms")
+    if pick is not None and pick not in house:
+        return no("unknown_room", SCAN_WORDS["room"])
+    h3 = getattr(hass.data.get(DOMAIN, {}).get(DATA_HOUSE3D), "data", None) or {}
+    doors = [[o["a_m"], o["b_m"]] for o in (h3.get("openings") or {}).values()
+             if isinstance(o, dict) and str(o.get("floor_id") or DEFAULT_FLOOR_ID) == floor_id and o.get("a_m") and o.get("b_m")] if house else []
     names: dict[str, str] = {}
     try:  # an Easy Floorplan room linked to a Home Assistant area is named as that area
         from homeassistant.helpers import area_registry as ar  # noqa: PLC0415
@@ -1068,18 +1098,30 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
         _quiet_error("ws_maps:import_area_names")
         names = {}
 
-    def read() -> tuple[dict, dict | None, tuple | None]:
+    said: dict = {}
+
+    def read() -> tuple[dict, dict | None, dict | None]:
         raw = base64.b64decode(msg["file_base64"])
         parsed = PF.parse_plan_file(raw, across_m=across, level=msg.get("level"), floor_id=floor_id, area_names=names)
+        if msg.get("unit_fix") in PF.UNIT_FIXES:
+            parsed = PF.rescale(parsed, PF.UNIT_FIXES[msg["unit_fix"]])
+        else:
+            said["unit_slip"] = PF.unit_slip(parsed, house)
         frame = RP.plan_frame(parsed) if parsed.get("walls") else None
         if frame and (not (0 < frame["across_m"] <= SCAN_MAX_M and 0 < frame["down_m"] <= SCAN_MAX_M) or len(frame["walls"]) > SCAN_MAX_WALLS):
             raise _TooBig()
         if frame:
             frame["objects"] = frame["objects"][:SCAN_MAX_OBJECTS]
-        return parsed, frame, scan_plan_png(frame) if frame else None
+        fit = None
+        if frame and house:
+            try:
+                fit = RP.autoplace(frame, house, doors or None, room=pick, said=said)
+            except Exception:  # noqa: BLE001 — not placed, never not drawn
+                _quiet_error("ws_maps:scan_create_place")
+        return parsed, frame, fit
 
     try:
-        parsed, frame, pic = await hass.async_add_executor_job(read)
+        parsed, frame, fit = await hass.async_add_executor_job(read)
     except PF.PlanFileError as err:
         connection.send_result(msg["id"], {"ok": False, "code": err.code, "message": str(err),
                                            **({"why": err.why} if err.why else {}),
@@ -1088,12 +1130,30 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
     except RP.RoomPlanParseError as err:
         return no(err.code, str(err))
     except _TooBig:
-        return no("too_large", SCAN_WORDS["too_big"])
+        slip = said.get("unit_slip")
+        connection.send_result(msg["id"], {"ok": False, "code": "too_large", "message": SCAN_WORDS["too_big"], **({"unit_slip": slip} if slip else {})})
+        return
     except Exception:  # noqa: BLE001 — a file from anywhere: whatever it does, the answer is that it couldn't be read
         _quiet_error("ws_maps:scan_create_read")
         _LOGGER.debug("PadSpan: a scan file could not be read", exc_info=True)
         return no("unreadable", "This file could not be read.")
-    if not frame or not pic:
+    if not frame:
+        return no("empty", SCAN_WORDS["empty"])
+    # "Which room is this?" asked rather than guessed: the floor's rooms the scan's own label points to
+    # (roomplan_import.suggest_rooms) where the placement doesn't already agree with them, or two rooms that fit about
+    # as well (near_tie). Nothing is written until the person answers.
+    slip = said.get("unit_slip")
+    if msg.get("ask_unit") and slip:                        # the unit first: a room's size means nothing in the wrong one
+        connection.send_result(msg["id"], {"ok": False, "code": "unit_slip", "message": SCAN_WORDS["unit_" + slip], "unit_slip": slip})
+        return
+    suggest, suggested = RP.suggest_rooms([r.get("name") for r in frame["rooms"]], list(house))
+    if msg.get("ask_room") and pick is None and ("near_tie" in said or (suggest and not (fit and fit.get("room") in suggest))):
+        connection.send_result(msg["id"], {"ok": False, "code": "which_room", "message": SCAN_WORDS["which_room"],
+                                           "suggest": suggest, "suggested": suggested,
+                                           **({"near_tie": said["near_tie"]} if "near_tie" in said else {})})
+        return
+    pic = await hass.async_add_executor_job(scan_plan_png, frame)
+    if not pic:
         return no("empty", SCAN_WORDS["empty"])
     png, w, h = pic
     info = await ms.async_add_map(msg["name"].strip() or SCAN_NAMES.get(parsed["file"], "Room scan"), "room-scan.png", "image/png", w, h,
@@ -1114,7 +1174,11 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
                     "heights_m": (parsed.get("heights_m") or [])[:40],
                     "furniture": scan_furniture(frame),
                     # Which kind of file it came from, and what of it was left out (said on the plan, rough_plan.js).
-                    "source": parsed["file"], "skipped": (parsed.get("skipped") or [])[:20]}
+                    "source": parsed["file"], "skipped": (parsed.get("skipped") or [])[:20],
+                    # The room the person picked for it (the request's `room`): its key in the model's room_geometry_m
+                    # ("SpareBedroom", "The office"), drawn on this plan's floor; None when they left "Let PadSpan work it
+                    # out". On every new scan map, None included: a scan's correction reads it (feat/lidar-correct).
+                    "room_pick": pick}
     await ms.store.async_save(ms.data)
     ref = {"p1": [0.0, 0.5], "p2": [1.0, 0.5], "distance_m": round(across, 4), "px_per_meter": round(w / across * 100) / 100,
            "angle_deg": 0, "date": _time.strftime("%Y-%m-%d", _time.gmtime()), "source": "scan"}
@@ -1122,26 +1186,23 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
                                                            "reference_measurements": [ref], "floor_id": floor_id})
     # Autoplace (roomplan_import.autoplace): on a floor that already has rooms, the scan is put where its outline
     # fits them, by the Align editor's own writer. Only the new plan is placed; nothing that exists is moved. Where it
-    # fits nowhere, or as well in two places, it stays where every new plan starts and the answer says so.
+    # fits nowhere, or as well in two places, it stays where every new plan starts and the answer says so. With a room
+    # picked (`pick`), it goes into that room alone, whatever the sizes (roomplan_import._place_picked).
+    # The answer's `placed` (read by the scan's correction, feat/lidar-correct): fit; room, the room_geometry_m key it
+    # was placed in, picked or found, None when not placed; picked, True when that room is the person's pick; with a
+    # pick, fit_score and size_ratio_x / size_ratio_y (the room's drawn size over the scan's, along the room's edges).
     placed: dict | None = None
     try:
-        mdl = hass.data.get(DOMAIN, {}).get(DATA_MODEL)
-        geo = mdl.room_geometry_m() if mdl is not None else {}
-        house = {n: [p[:2] for p in (g.get("points_m") or [])] for n, g in (geo or {}).items()
-                 if isinstance(g, dict) and str(g.get("floor_id") or DEFAULT_FLOOR_ID) == floor_id}
         if house:
-            h3 = getattr(hass.data.get(DOMAIN, {}).get(DATA_HOUSE3D), "data", None) or {}
-            doors = [[o["a_m"], o["b_m"]] for o in (h3.get("openings") or {}).values()
-                     if isinstance(o, dict) and str(o.get("floor_id") or DEFAULT_FLOOR_ID) == floor_id and o.get("a_m") and o.get("b_m")]
-            fit = await hass.async_add_executor_job(RP.autoplace, frame, house, doors or None)
-            placed = {"fit": False}
+            placed = {"fit": False, "room": None, "picked": False, **({"near_tie": True} if "near_tie" in said else {})}
             if fit:
                 res = await mdl.async_reanchor_map(info["id"], info, hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION),
                                                    origin_x_m=fit["origin_x_m"], origin_y_m=fit["origin_y_m"], rotation_rad=fit["rotation_rad"])
                 if res.get("ok"):
                     if res.get("map_items_rederived"):
                         await ms.store.async_save(ms.data)
-                    placed = {"fit": True, **{k: fit[k] for k in ("room", "score", "fits_both_ways", "size_scan_m") if k in fit},
+                    placed = {"fit": True, "room": fit.get("room"), "picked": bool(fit.get("picked")),
+                              **{k: fit[k] for k in ("score", "fits_both_ways", "size_scan_m", "fit_score", "size_ratio_x", "size_ratio_y") if k in fit},
                               **({"size_room_m": fit["size_room_m"]} if fit.get("size_room_m") else {})}
     except Exception:  # noqa: BLE001 — the plan is saved either way: it is only not placed
         _quiet_error("ws_maps:scan_create_model")
@@ -1150,4 +1211,6 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
                                        **({"placed": placed} if placed is not None else {}),
                                        "heights_m": info["scan"]["heights_m"], "warnings": parsed.get("warnings") or [],
                                        "file": parsed["file"], "named": any(r.get("name") for r in frame["rooms"]),
+                                       **({"suggest": suggest, "suggested": suggested} if suggest else {}),
+                                       **({"unit_slip": slip} if slip else {}),
                                        "skipped": info["scan"]["skipped"], "scale": parsed.get("scale") or "file"})
