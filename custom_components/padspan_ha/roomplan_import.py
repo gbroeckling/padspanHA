@@ -598,7 +598,8 @@ def plan_frame(parsed: dict[str, Any], margin_m: float = 0.5) -> dict[str, Any] 
             "openings": [{"kind": o.get("kind"), "a_m": put(o["a_m"]), "b_m": put(o["b_m"])} for o in parsed.get("openings") or []],
             "rooms": [{"name": r.get("name"), "points_m": [put(p) for p in r["points_m"]]} for r in rooms],
             "objects": [{"category": o.get("category"), "center_m": put(o["center_m"]), "size_m": o["size_m"], "height_m": o.get("height_m"),
-                         "angle_deg": round(float(o.get("angle_deg") or 0.0) + math.degrees(turn), 1)}
+                         "angle_deg": round(float(o.get("angle_deg") or 0.0) + math.degrees(turn), 1),
+                         **({"marks": o["marks"]} if o.get("marks") else {})}
                         for o in parsed.get("objects") or [] if o.get("center_m") and o.get("size_m")]}
 
 
@@ -752,7 +753,34 @@ def _place_room(S: list, rooms: dict[str, list], frame: dict[str, Any], openings
 # the scan's long side along the room's where both are clearly longer than wide (PLACE_LONG), else the least turn;
 # turned round (a half turn) only where that covers the room clearly better (PLACE_CLEAR: an L-shaped room), or where
 # the house's drawn doors say so. The shift: the scan's outline's centre on the room's.
+# Where the long sides can't decide (the room or the scan nearly square), the least turn is taken, which comes from the
+# scan's own frame: when a quarter turn either way covers the room about as well (PLACE_CLEAR), the answer says so
+# (turn_unsure), and size_ratio_x / size_ratio_y are as placed, swapping with that turn (review 2026-12-20).
+# Only a scan of one room is put into one (one_room): a scan of several (a living room and its kitchen) is never forced
+# into a room picked for it.
 PLACE_LONG = 1.15             # a room or scan this much longer than wide has a long side to match
+PICK_BOX_M2 = 80.0            # a scan with no room outline is of one room when its walls enclose no more than this
+
+
+def _walls_box(walls: list) -> list[tuple[float, float]]:
+    """The box round a scan's walls, laid along them (_main_turn): its four corners."""
+    t = _main_turn(walls)
+    c, s = math.cos(t), math.sin(t)
+    us = [p[0] * c - p[1] * s for w in walls for p in w]
+    vs = [p[0] * s + p[1] * c for w in walls for p in w]
+    back = lambda u, v: (u * c + v * s, -u * s + v * c)  # noqa: E731
+    return [back(min(us), min(vs)), back(max(us), min(vs)), back(max(us), max(vs)), back(min(us), max(vs))]
+
+
+def one_room(frame: dict[str, Any]) -> bool:
+    """Whether a scan is of one room, so a room picked for it can take it: one room's outline, or none and walls that
+    enclose no more than a room (PICK_BOX_M2). A scan of several rooms is placed by autoplace among them, never into
+    one picked."""
+    rooms = [r for r in frame.get("rooms") or [] if len(r.get("points_m") or []) >= 3]
+    if rooms:
+        return len(rooms) == 1
+    walls = [(tuple(a[:2]), tuple(b[:2])) for a, b in frame.get("walls") or [] if math.dist(a, b) > 0.05]
+    return bool(walls) and _poly_area(_walls_box(walls)) <= PICK_BOX_M2
 
 
 def _centroid(P: list) -> tuple[float, float]:
@@ -800,6 +828,7 @@ def _place_picked(S: list, name: str, P: list, frame: dict[str, Any], openings: 
     if min(room_w, room_d) > 0 and min(scan_w, scan_d) > 0 and max(room_w, room_d) / min(room_w, room_d) >= PLACE_LONG \
             and max(scan_w, scan_d) / min(scan_w, scan_d) >= PLACE_LONG:
         turns = [th for th in turns if (lambda w, d: (w > d) == (room_w > room_d))(*size(S, th + tr))]
+    decided = len(turns) < 4                                   # the long sides chose: never a quarter turn out
     least = lambda th: abs((th + math.pi) % (2 * math.pi) - math.pi)  # noqa: E731
     th = min(turns, key=least)
     back = th + math.pi
@@ -816,10 +845,12 @@ def _place_picked(S: list, name: str, P: list, frame: dict[str, Any], openings: 
             both_ways = False
         elif hits(th) > hits(th + math.pi):
             both_ways = False
+    unsure = not decided and max(cover(th + math.pi / 2), cover(th - math.pi / 2)) > fit - PLACE_CLEAR
     sw, sd = size(S, th + tr)
     ox, oy = put(th, 0.0, 0.0)
     return {"origin_x_m": round(ox, 3), "origin_y_m": round(oy, 3), "rotation_rad": round(th % (2 * math.pi), 6),
             "score": round(fit, 2), "fit_score": round(fit, 3), "room": name, "picked": True, "fits_both_ways": both_ways,
+            **({"turn_unsure": True} if unsure else {}),
             "size_scan_m": [round(sw, 2), round(sd, 2)], "size_room_m": [round(room_w, 2), round(room_d, 2)],
             "size_ratio_x": round(room_w / sw, 3) if sw > 0 else None, "size_ratio_y": round(room_d / sd, 3) if sd > 0 else None}
 
@@ -843,6 +874,13 @@ ROOM_KIND_WORDS: dict[str, tuple[str, ...]] = {
                     "wohnraum", "stube", "salon", "sejour", "woonkamer", "zitkamer", "huiskamer"),
     "dining room": ("dining", "dinette", "esszimmer", "essbereich", "salle a manger", "eetkamer"),
 }
+# A part of a room, named after it ("Spare Bedroom Closet", "SpareBedroomBath", "Kitchen Pantry"): for a bedroom,
+# living room, kitchen or dining room label it scores below the room itself, so the plain room comes first and is the
+# one suggested (review 2026-12-20).
+ROOM_PART_WORDS: tuple[str, ...] = ("closet", "bath", "bathroom", "ensuite", "en suite", "wc", "toilet", "powder", "pantry",
+                                    "storage", "wardrobe", "walk in", "laundry", "schrank", "ankleide", "abstellraum",
+                                    "speisekammer", "placard", "dressing", "rangement", "cellier", "kast", "berging", "inloopkast")
+ROOM_MAIN_KINDS = frozenset({"bedroom", "living room", "kitchen", "dining room"})
 
 
 def _plain_words(name: str) -> str:
@@ -861,10 +899,13 @@ def _room_kinds(name: str) -> set[str]:
 def suggest_rooms(scan_names: list, room_keys: list) -> tuple[list[str], str | None]:
     """The floor's rooms (`room_keys`) the scan's own room names (`scan_names`: "Bedroom", "Living room / Kitchen")
     point to, best first, and the one best when it is clear: the same name (2), else the kind's own word in it
-    ("Spare Bedroom" for a bedroom: 1.5), else a word of that kind ("Master": 1). ([], None) when nothing matches."""
+    ("Spare Bedroom" for a bedroom: 1.5), else a word of that kind ("Master": 1); a part of such a room one less
+    ("Spare Bedroom Closet" for a bedroom: 0.5, ROOM_PART_WORDS). ([], None) when nothing matches."""
     names = [n for part in scan_names if part for n in str(part).split(" / ")]
     plain = {_plain_words(n) for n in names}
     kinds = set().union(*(_room_kinds(n) for n in names)) if names else set()
+    own = {w for k in kinds for w in ROOM_KIND_WORDS[k]}                 # "bath" is no part of a bathroom
+    parts = [w for w in ROOM_PART_WORDS if w not in own] if kinds & ROOM_MAIN_KINDS else []
     scored = []
     for key in room_keys:
         p = _plain_words(key)
@@ -876,6 +917,8 @@ def suggest_rooms(scan_names: list, room_keys: list) -> tuple[list[str], str | N
             score = 1.0
         else:
             continue
+        if score < 2.0 and any(f" {w} " in f" {p} " for w in parts):
+            score -= 1.0
         scored.append((-score, key))
     scored.sort()
     best = scored[0][1] if scored and (len(scored) == 1 or scored[1][0] > scored[0][0]) else None
@@ -931,9 +974,10 @@ def autoplace(frame: dict[str, Any], house_rooms: dict[str, list], openings: lis
     and windows on this floor ([[a_m, b_m], ...], Live Aboard's), which settle which way round where they exist.
     frame["reached"]: a robot vacuum's map by its reached floor and walls instead (_place_reached). `room`: the
     drawn room the person picked for the scan: it goes there alone, whatever the sizes (_place_picked), its outline
-    the scan's one room, else the box round its walls; None when that room isn't among house_rooms. `said`: a dict
-    that gets near_tie, the rooms that fit about as well (none named for a scan of several rooms), when that is why
-    the answer is None: the person is asked which room it is (ws_maps_scan_create), never told a guess."""
+    the scan's one room, else the box round its walls; None when that room isn't among house_rooms, or the scan is of
+    several rooms (one_room). `said`: a dict that gets near_tie, the rooms that fit about as well (none named for a
+    scan of several rooms), when that is why the answer is None: the person is asked which room it is
+    (ws_maps_scan_create), never told a guess."""
     walls = [(tuple(a), tuple(b)) for a, b in frame.get("walls") or [] if math.dist(a, b) > 0.05]
     rooms = {n: [tuple(p[:2]) for p in pts] for n, pts in (house_rooms or {}).items() if isinstance(pts, list) and len(pts) >= 3}
     if frame.get("reached") and rooms:
@@ -941,10 +985,11 @@ def autoplace(frame: dict[str, Any], house_rooms: dict[str, list], openings: lis
     if len(walls) < 3 or not rooms:
         return None
     if room is not None:
+        if room not in rooms or not one_room(frame):
+            return None
         one = [r["points_m"] for r in frame.get("rooms") or [] if len(r.get("points_m") or []) >= 3]
-        xs, ys = [p[0] for w in walls for p in w], [p[1] for w in walls for p in w]
-        S = [tuple(p[:2]) for p in one[0]] if len(one) == 1 else [(min(xs), min(ys)), (max(xs), min(ys)), (max(xs), max(ys)), (min(xs), max(ys))]
-        return _place_picked(S, room, rooms[room], frame, openings) if room in rooms else None
+        S = [tuple(p[:2]) for p in one[0]] if one else _walls_box(walls)
+        return _place_picked(S, room, rooms[room], frame, openings)
     # One closed room in the scan: laid over each drawn room of about its size, scored by how much of the two cover
     # each other. (Walls on drawn edges alone let a small room slide along a neighbour's long wall: on a real house's
     # outlines that placed 10 of 21 right; this places it in its room or not at all.)

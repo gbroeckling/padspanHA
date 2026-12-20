@@ -324,17 +324,25 @@ SCAN_FURNITURE_MAX = 150     # pieces kept with one scanned plan
 #   table    0.75  0.72-0.76 m (EN 527-1 work tables 0.74 m; Neufert, dining tables 0.72-0.76 m)
 #   storage  0.80  a chest of drawers 0.75-0.90 m; 0.60 for a nightstand (0.55-0.65 m, a bedside table's height)
 #   other    0.75  a plain box at table height
-# By footprint, first match: a bed is 1.85-2.4 m long and 0.85-2.2 m wide (a single to a king), at most 2.3 times as
-# long as wide (a 2.2 x 0.9 m three-seater is a sofa, a 2.0 x 0.9 m single a bed); a sofa 1.4-3.6 m by
-# 0.7-1.15 m, at least 1.8 times as long as deep; storage 0.25-0.7 m deep, at least 0.9 m long and 1.6 times its depth
-# (a chest, a dresser, a bookcase); a chair 0.3-0.8 m a side and at most 0.5 m² (a dining or desk chair, an
-# armchair's seat); a table at least 0.5 m a side and at most 2.6 m long. Anything else is "furniture", a plain box. A piece no
-# larger than a chair within 0.3 m of a bed is a nightstand (storage). Shapes drawn inside a larger piece (a bed's
-# pillows, a chair's seat, the rings of a round table) are part of it, not pieces of their own. On the owner's first
-# scan (OpenPlan3D's DXF of the spare bedroom: 14 shapes) that gives a bed, a nightstand by it, a dresser, three tables
-# and two chairs; the app itself had listed a bed, nightstands, a chair, storage, a table and three more.
+# By footprint and what is drawn inside it, first match (review 2026-12-20: a bare 0.9 x 1.8 m dining table had been
+# called a sofa, a bare 1.0 x 2.0 m one a bed): a bed is 1.85-2.4 m long and 0.85-2.2 m wide (a single to a king), at
+# most 2.3 times as long as wide, and shows it: a shape drawn on it (a pillow), a line across it near one end (a
+# headboard or pillow line: plan_file_import._marks "across"), or 1.2 m wide or more (a double: no table is that
+# wide); a sofa 1.4-3.6 m by 0.7-1.15 m, at least 1.8 times as long as deep, with a line along one long side (its
+# back: "back"). A piece of a bed's or a sofa's size that shows neither is "furniture", a plain box: it may as well be
+# a table. Then storage 0.25-0.7 m deep, at least 0.9 m long and 1.6 times its depth (a chest, a dresser, a bookcase);
+# a chair 0.3-0.8 m a side and at most 0.5 m² (a dining or desk chair, an armchair's seat); a table at least 0.5 m a
+# side and at most 2.6 m long. Anything else is "furniture". A piece no larger than a chair within 0.3 m of a bed is a
+# nightstand (storage). Shapes drawn inside a larger piece (a bed's pillows, a chair's seat, the rings of a round
+# table) are part of it, not pieces of their own. On the owner's first scan (OpenPlan3D's DXF of the spare bedroom: 14
+# shapes) that gives a bed, a nightstand by it, a dresser, three tables and two chairs; the app itself had listed a
+# bed, nightstands, a chair, storage, a table and three more.
+# At most SCAN_GUESS_MAX shapes are looked at (the file's first), and each is compared only with those in the same
+# metre cells (_Near): a file's furniture layer of thousands answers in well under a second.
 SCAN_GUESS_HEIGHTS = {"bed": 0.55, "sofa": 0.85, "chair": 0.85, "table": 0.75, "storage": 0.8, "furniture": 0.75}
 SCAN_NIGHTSTAND = (0.6, 0.3)   # a nightstand's height, and how near a bed it stands
+SCAN_GUESS_MAX = 4 * SCAN_FURNITURE_MAX
+SCAN_CELL_M, SCAN_CELLS_MAX = 1.0, 64  # the cells shapes are filed in; one spanning more is near every other
 
 
 def _corners(o: dict[str, Any]) -> list[tuple[float, float]]:
@@ -362,19 +370,66 @@ def _gap(a: dict[str, Any], b: dict[str, Any]) -> float:
     return min(seg(p, q, r) for P, Q in ((ca, cb), (cb, ca)) for p in P for q, r in zip(Q, Q[1:] + Q[:1]))
 
 
+class _Near:
+    """Pieces filed by the metre cells their footprint's box (grown by `grow`) covers, to find those near a point or a
+    piece without comparing every two; one too big to file cell by cell is near everything."""
+
+    def __init__(self, objs: list[dict[str, Any]], grow: float = 0.0) -> None:
+        self.cells: dict[tuple[int, int], list[int]] = {}
+        self.big: list[int] = []
+        for i, o in enumerate(objs):
+            xs, ys = self._span(o, grow)
+            if len(xs) * len(ys) > SCAN_CELLS_MAX:
+                self.big.append(i)
+                continue
+            for cx in xs:
+                for cy in ys:
+                    self.cells.setdefault((cx, cy), []).append(i)
+
+    @staticmethod
+    def _span(o: dict[str, Any], grow: float) -> tuple[range, range]:
+        xs, ys = zip(*_corners(o))
+        cell = lambda v: math.floor(v / SCAN_CELL_M)  # noqa: E731
+        return range(cell(min(xs) - grow), cell(max(xs) + grow) + 1), range(cell(min(ys) - grow), cell(max(ys) + grow) + 1)
+
+    def at(self, pt: tuple[float, float]) -> list[int]:
+        return self.cells.get((math.floor(pt[0] / SCAN_CELL_M), math.floor(pt[1] / SCAN_CELL_M)), []) + self.big
+
+    def by(self, o: dict[str, Any]) -> set[int]:
+        xs, ys = self._span(o, 0.0)
+        if len(xs) * len(ys) > SCAN_CELLS_MAX:                  # a piece that big is near all of them
+            return {i for v in self.cells.values() for i in v} | set(self.big)
+        return {i for cx in xs for cy in ys for i in self.cells.get((cx, cy), [])} | set(self.big)
+
+
 def guess_scan_furniture(objects: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """A DXF scan's furniture (objects with no height: plan_file_import._piece) as objects with a GUESSED kind and
     height (see above), each marked height_guessed; a shape inside a larger one left out as part of it."""
     area = lambda o: float(o["size_m"][0]) * float(o["size_m"][1])  # noqa: E731
-    keep = [o for o in objects if min(o["size_m"]) > 0 and not any(
-        q is not o and area(q) > area(o) and all(_in_box(p, q, 0.05) for p in _corners(o)) for q in objects)]
+    objs = [o for o in objects[:SCAN_GUESS_MAX] if min(o["size_m"]) > 0]
+    near = _Near(objs, 0.05)
+    holds = [0] * len(objs)
+    inside = set()
+    for i, o in enumerate(objs):
+        corners = _corners(o)
+        for j in near.at(tuple(o["center_m"])):
+            if j != i and area(objs[j]) > area(o) and all(_in_box(p, objs[j], 0.05) for p in corners):
+                inside.add(i)
+                holds[j] += 1
     out = []
-    for o in keep:
+    for i, o in enumerate(objs):
+        if i in inside:
+            continue
         s, l_ = sorted(float(v) for v in o["size_m"])
-        if 1.85 <= l_ <= 2.4 and 0.85 <= s <= 2.2 and l_ <= 2.3 * s:
+        marks = set(o.get("marks") or ())
+        bed = 1.85 <= l_ <= 2.4 and 0.85 <= s <= 2.2 and l_ <= 2.3 * s
+        sofa = 1.4 <= l_ <= 3.6 and 0.7 <= s <= 1.15 and l_ >= 1.8 * s
+        if bed and (holds[i] or "across" in marks or s >= 1.2):
             cat = "bed"
-        elif 1.4 <= l_ <= 3.6 and 0.7 <= s <= 1.15 and l_ >= 1.8 * s:
+        elif sofa and "back" in marks:
             cat = "sofa"
+        elif bed or sofa:                                   # a bed's or a sofa's size, and nothing to show which
+            cat = "furniture"
         elif 0.25 <= s <= 0.7 and l_ >= 0.9 and l_ >= 1.6 * s:
             cat = "storage"
         elif s >= 0.3 and l_ <= 0.8 and s * l_ <= 0.5:
@@ -383,10 +438,11 @@ def guess_scan_furniture(objects: list[dict[str, Any]]) -> list[dict[str, Any]]:
             cat = "table"
         else:
             cat = "furniture"
-        out.append({**o, "category": cat, "height_m": SCAN_GUESS_HEIGHTS[cat], "height_guessed": True})
+        out.append({k: v for k, v in o.items() if k != "marks"} | {"category": cat, "height_m": SCAN_GUESS_HEIGHTS[cat], "height_guessed": True})
     beds = [o for o in out if o["category"] == "bed"]
+    by_bed = _Near(beds, SCAN_NIGHTSTAND[1])
     for o in out:
-        if o["category"] == "chair" and any(_gap(o, b) <= SCAN_NIGHTSTAND[1] for b in beds):
+        if o["category"] == "chair" and any(_gap(o, beds[j]) <= SCAN_NIGHTSTAND[1] for j in by_bed.by(o)):
             o.update(category="storage", height_m=SCAN_NIGHTSTAND[0])
     return out
 

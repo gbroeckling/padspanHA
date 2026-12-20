@@ -847,15 +847,39 @@ def _opening(group: list[tuple], lines: list, cells: _Cells) -> list[list[float]
 
 def _piece(group: list[tuple]) -> dict[str, Any]:
     """A piece of furniture's lines as a scan's object is kept (roomplan_import._extras): the box round them, turned
-    with their main direction. No height or kind: a DXF has neither."""
+    with their main direction. No height or kind: a DXF has neither; `marks` says what its lines inside show
+    (_marks), for its kind to be guessed (ws_house3d_import.guess_scan_furniture)."""
     pts = [p for e in group for p in e]
     t = RP._main_turn(group)  # noqa: SLF001
     c, s = math.cos(t), math.sin(t)
     us, vs = [p[0] * c - p[1] * s for p in pts], [p[0] * s + p[1] * c for p in pts]
     u, v = (min(us) + max(us)) / 2, (min(vs) + max(vs)) / 2
+    marks = _marks([((a[0] * c - a[1] * s, a[0] * s + a[1] * c), (b[0] * c - b[1] * s, b[0] * s + b[1] * c)) for a, b in group],
+                   (min(us), max(us), min(vs), max(vs)))
     return {"category": None, "center_m": [round(u * c + v * s, 3), round(v * c - u * s, 3)],
             "size_m": [round(max(us) - min(us), 3), round(max(vs) - min(vs), 3)], "height_m": None,
-            "angle_deg": round(math.degrees(-t), 1) + 0.0}
+            "angle_deg": round(math.degrees(-t), 1) + 0.0, **({"marks": marks} if marks else {})}
+
+
+def _marks(segs: list[tuple], box: tuple[float, float, float, float]) -> list[str]:
+    """What a piece's lines inside its outline show (review 2026-12-20), its segments laid along its box (u0, u1, v0,
+    v1): "across", a line across it near one end, at least 0.6 of its width (a bed's headboard or pillow line); "back",
+    a line along it near one long side, at least 0.6 of its length (a sofa's back). A line on the outline is no mark."""
+    u0, u1, v0, v1 = box
+    if u1 - u0 < v1 - v0:                                    # the long side along u
+        segs, (u0, u1, v0, v1) = [((a[1], a[0]), (b[1], b[0])) for a, b in segs], (v0, v1, u0, u1)
+    ln, wd, edge = u1 - u0, v1 - v0, 0.05
+    out = set()
+    for a, b in segs:
+        mu, mv = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+        du, dv = abs(b[0] - a[0]), abs(b[1] - a[1])
+        if min(mu - u0, u1 - mu, mv - v0, v1 - mv) <= edge or ln <= 0 or wd <= 0:
+            continue
+        if du <= 0.27 * dv and dv >= 0.6 * wd and min(mu - u0, u1 - mu) <= 0.35 * ln:
+            out.add("across")
+        elif dv <= 0.27 * du and du >= 0.6 * ln and min(mv - v0, v1 - mv) <= 0.35 * wd:
+            out.add("back")
+    return sorted(out)
 
 
 def _outline(lines: list) -> list[list[float]] | None:
