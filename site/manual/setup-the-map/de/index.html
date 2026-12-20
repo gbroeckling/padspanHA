@@ -400,6 +400,16 @@ geht auch, wenn sie USDZ oder RoomPlan JSON exportiert; ein DXF geht, wenn seine
 benennen, wie die von OpenPlan3D und Polycam. Ein DXF ohne Einheit lässt sich hier nicht lesen
 (es gibt keine Breite einzutippen): Exportiere es noch einmal mit einer Einheit, oder gib es unter
 <b>Einen Plan aus einer anderen App importieren</b> ein, wo du seine Breite eintippen kannst.
+<b>Welcher Raum ist es?</b> ist freiwillig. Wählst du den gezeichneten Raum, von dem der Scan ist,
+kommt er in diesen Raum, nach seinen Wänden gedreht und mittig, auch wenn der Maßstab des Grundrisses
+nicht stimmt; lässt du <b>PadSpan soll es herausfinden</b>, wird er wie bisher platziert. Nur ein Scan
+von einem Raum kommt in einen gewählten Raum. Nennt der Scan selbst die Art seines Raums (ein USDZ
+oder RoomPlan JSON ab iOS 17), oder passen zwei Räume etwa gleich gut, fragt PadSpan vor dem
+Zeichnen, welcher Raum es ist, die passenden Räume zuerst. Ein DXF, das in Fuß oder Zoll gezeichnet
+scheint, während sein Kopf Meter sagt (oder umgekehrt), wird vor dem Zeichnen so benannt: <b>In Fuß
+lesen</b> (oder die genannte Einheit) liest es so, <b>So lassen, wie es ist</b> zeichnet es, wie es ist.
+Mit <b>Möbel aus Scans</b> (in der ⋯-Liste der 3D-Ansicht) erscheinen die Möbel eines DXF-Scans als
+schlichte Kästen, Art und Höhe jedes Stücks aus seiner Grundfläche geschätzt.
 <b>Schritt für Schritt führen</b> zeigt dieselben Schritte einen Bildschirm nach dem anderen, fürs
 Handy gemacht, und gibt dir eine Adresse, die du dem schicken kannst, der den Scan macht.</p>
 <p>Auf einem iPhone oder iPad kommt das Scannen zuerst, wenn du eines mit LiDAR hast: <b>Diesen Raum

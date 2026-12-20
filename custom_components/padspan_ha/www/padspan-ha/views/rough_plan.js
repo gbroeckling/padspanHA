@@ -91,7 +91,10 @@ const redraw = (ctx) => ctx.actions.renderRooms();
 const _once = new Set();
 const once = (ctx, w) => { if (!_once.has(w)) { _once.add(w); tel(ctx, w); } };
 export function _resetCounts() { _once.clear(); }      // a test's new page
-const REFUSED = { too_large: "size", unreadable: "unreadable", not_scan: "not_scan", empty: "empty", need_size: "no_unit", unknown_room: "room" };
+const REFUSED = { too_large: "size", unreadable: "unreadable", not_scan: "not_scan", empty: "empty", need_size: "no_unit", unknown_room: "room", several_rooms: "rooms" };
+// The scan's room refused (not drawn on the floor; a scan of several rooms, which goes into none): said as it is, with
+// no "check the file" after it.
+const ROOM_REFUSED = new Set(["unknown_room", "several_rooms"]);
 const wallsBand = (n) => (n <= 4 ? "1_4" : n <= 12 ? "5_12" : n <= 30 ? "13_30" : "gt30");
 const onPhone = () => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 // Rooms on a scanned plan (owner, 2026-11-16: a drawn room is the person's decision and comes first; the scan's own
@@ -179,10 +182,12 @@ export function link(ctx) {
   const { el } = ctx.helpers, s = st(ctx);
   once(ctx, "seen");
   const a = el("button", { class: "btn inline", "data-rough": "link", style: "font-size:12px" }, s.open ? t("Hide the ways to get a floor plan") : LINK());
-  a.addEventListener("click", () => { s.open = !s.open; if (s.open) tel(ctx, "opened"); redraw(ctx); });
+  a.addEventListener("click", () => { s.open = !s.open; if (s.open) tel(ctx, "opened"); else dropAsked(s); redraw(ctx); });
   return el("div", { style: "margin:8px 0" }, [a]);
 }
 export const isOpen = (ctx) => st(ctx).open;
+/** A file's questions left standing ("Which room is this?", a unit slip) dropped: the step or the guide closed. */
+const dropAsked = (s) => Object.assign(s, { ask: null, unit: null, how: {}, fileUnit: null });
 
 async function makeBlank(ctx, opts) {
   const s = st(ctx);
@@ -208,12 +213,10 @@ async function readScan(ctx, opts, file, how = null) {
   s.how = how ? { ...(s.how || {}), ...how } : {};
   s.ask = how ? s.ask : null;
   s.unit = null;
-  if (s.how.fix) tel(ctx, "scan_unit_fixed");
   if (file.size > SCAN_MAX_BYTES) { tel(ctx, "scan_refused"); tel(ctx, "scan_refused_size"); s.msg = t("This file is too large to be a room scan (2.8 MB at most). A scan of a whole floor is usually under 2 MB: in the scanning app, export the room scan itself (DXF or USDZ), not a 3D photo model of it."); redraw(ctx); return; }
   s.busy = true; s.msg = ""; redraw(ctx);
   let r;
   const room = s.room && floorRoomKeys(opts, s.floor).includes(s.room) ? s.room : "";
-  if (room) tel(ctx, "scan_room_picked");
   try { r = await ctx.actions.callWS({ type: "padspan_ha/maps_scan_create", floor_id: s.floor, file_base64: await opts.toBase64(file),
     name: String(file.name || "").replace(/\.[^.]+$/, "").slice(0, 120), ...(room ? { room } : {}), ...(s.how.room ? {} : { ask_room: true }),
     ...(s.how.unit ? {} : { ask_unit: true }), ...(s.how.fix ? { unit_fix: s.how.fix } : {}) }); }
@@ -225,7 +228,7 @@ async function readScan(ctx, opts, file, how = null) {
     if (r.code === "unit_slip") { redraw(ctx); return; }
   }
   if (r && r.ok === false && r.code === "which_room") {     // asked, never guessed: the room field raised, the file kept
-    s.ask = { file, suggest: Array.isArray(r.suggest) ? r.suggest : [], suggested: r.suggested || "", tie: Array.isArray(r.near_tie) ? r.near_tie : null };
+    s.ask = { file, suggest: Array.isArray(r.suggest) ? r.suggest : [], suggested: r.suggested || "", tie: Array.isArray(r.near_tie) && r.near_tie.length ? r.near_tie : null };
     tel(ctx, "scan_room_asked");
     if (s.ask.tie) tel(ctx, "scan_room_tie");
     redraw(ctx); return;
@@ -237,20 +240,26 @@ async function readScan(ctx, opts, file, how = null) {
     // A plan file with no unit: the scan's step has no width to type, so it says what to do instead (plan_file_import
     // need_size; a DXF's, `why` dxf_no_unit, can also be exported again with one: an Easy Floorplan card can't).
     s.refused = (r && r.code) || "";
+    if (s.refused === "several_rooms") s.room = "";          // back to "Let PadSpan work it out", for the file picked again
     s.msg = s.refused === "unknown_room" ? t("That room isn't drawn on this floor. Pick another, or let PadSpan work it out.")
+      : s.refused === "several_rooms" ? t("This scan has several rooms, so it can't go into one. Pick the file again and PadSpan works out where it goes.")
       : s.refused === "need_size" ? (r.why === "dxf_no_unit" ? t("This drawing has no unit, so its size can't be known. Export it again with a unit (metres or millimetres), or give it in Mapping → Upload under \"Import a plan from another app\", where you can type its width.") : t("This plan file has no unit, so its size can't be known here. Give it in Mapping → Upload under \"Import a plan from another app\", where you can type its width."))
       : (r && r.message) || t("The scan couldn't be read."); redraw(ctx); return;
   }
   tel(ctx, "scan_made");
+  if (room) tel(ctx, "scan_room_picked");                   // once a scan: counted when it is made, not each time it is sent
+  if (s.how.fix) tel(ctx, "scan_unit_fixed");
   tel(ctx, r.file === "json" ? "scan_json" : r.file === "dxf" ? "scan_dxf" : "scan_usdz");
   tel(ctx, "scan_walls_" + wallsBand(Number(r.walls) || 0));
   if (r.named) tel(ctx, "scan_named");
   if (onPhone()) tel(ctx, "scan_phone");
   if (r.placed) {
-    tel(ctx, r.placed.fit ? (r.placed.fits_both_ways ? "scan_placed_both" : "scan_placed") : "scan_unplaced");
+    // A scan put into the room picked for it is counted apart (scan_placed_picked): autoplace's own counts stay its own.
+    tel(ctx, r.placed.fit ? (r.placed.picked ? "scan_placed_picked" : r.placed.fits_both_ways ? "scan_placed_both" : "scan_placed") : "scan_unplaced");
     if (r.placed.fit && sizeOff(r.placed) > SIZE_OFF) tel(ctx, "scan_size_differs");
   }
   const where = placedWords(ctx, r.placed);
+  s.room = "";                                 // the next scan of this floor is of another room: asked afresh
   if (walking(ctx)) {                          // the walk-through says so itself, on its last screen
     _forget();
     Object.assign(s, { walk: walkSteps().length, made: { id: r.map.id, walls: r.walls, where } });
@@ -286,7 +295,6 @@ async function readFile(ctx, opts, level, how = null) {
   if (!f) return;
   s.fileHow = { ...(s.fileHow || {}), ...(how || {}) };     // a unit answered for this file (planFile clears it)
   s.fileUnit = null;
-  if (how && how.fix) tel(ctx, "file_unit_fixed");
   s.busy = true; s.msg = ""; redraw(ctx);
   let r;
   try { r = await ctx.actions.callWS({ type: "padspan_ha/maps_scan_create", floor_id: s.floor, file_base64: f.b64, name: f.name,
@@ -316,6 +324,7 @@ async function readFile(ctx, opts, level, how = null) {
     s.levels = null; redraw(ctx); return;
   }
   tel(ctx, "file_made");
+  if (s.fileHow.fix) tel(ctx, "file_unit_fixed");          // once a file: counted when it is drawn
   if (r.file === "easy_floorplan") tel(ctx, "file_easy_floorplan");
   else if (r.file === "dxf") tel(ctx, "file_dxf");
   else if (r.file === "floorplanner") tel(ctx, "file_floorplanner");
@@ -482,7 +491,7 @@ function _myDevices(ctx, s) {
 }
 export const walking = (ctx) => { const s = ctx.state._roughPlan; return !!s && typeof s.walk === "number"; };
 export const walkLink = () => `${(typeof location !== "undefined" && location.origin) || ""}/padspan-ha?view=maps&guide=scan`;
-export function startWalk(ctx) { const s = st(ctx); Object.assign(s, { walk: 0, msg: "", made: null, apple: undefined, resume: false }); tel(ctx, "walk"); redraw(ctx); }
+export function startWalk(ctx) { const s = st(ctx); dropAsked(s); Object.assign(s, { walk: 0, msg: "", made: null, apple: undefined, resume: false, room: "" }); tel(ctx, "walk"); redraw(ctx); }
 const BIG = "font-size:16px;padding:12px 18px;min-height:48px";
 /** "Another RoomPlan app works too": the line under the app's name, in the list's steps and the walk-through's. */
 const ANOTHER_APP = () => t("Another RoomPlan app works too if it exports USDZ or RoomPlan JSON; a DXF works when its layers name the walls, as OpenPlan3D's and Polycam's do.");
@@ -571,7 +580,7 @@ export function resumeNote() {
 export function walk(ctx, opts) {
   const { el } = ctx.helpers, s = st(ctx), steps = walkSteps(), n = steps.length;
   const card = el("div", { class: "card", "data-rough": "walk", style: "max-width:560px;margin:0 auto" });
-  const close = () => { if (s.walk < n) tel(ctx, "walk_closed"); _forget(); Object.assign(s, { walk: null, made: null, msg: "" }); opts.onClose(); };
+  const close = () => { if (s.walk < n) tel(ctx, "walk_closed"); _forget(); dropAsked(s); Object.assign(s, { walk: null, made: null, msg: "" }); opts.onClose(); };
   if (s.linked) { s.linked = false; tel(ctx, "walk"); tel(ctx, "walk_link"); }       // opened by its address (panel.js)
   // Back from the App Store or the scanning app (panel.js sets `resume` on opening, and with the link): the screen after
   // the app's, or straight to the file, on the floor chosen before. Without a note, the link starts at the first screen.
@@ -594,7 +603,7 @@ export function walk(ctx, opts) {
       : t("PadSpan read the walls from the scan and drew this floor's plan to scale. Nothing needs measuring.")) + (made.where || ""), "font-size:16px;line-height:1.6"));
     card.appendChild(P(ctx, t("Next, the rooms are drawn on it and the receivers placed. That is easier on a computer or a tablet than on a phone."), "font-size:16px;line-height:1.6"));
     card.appendChild(row(ctx, [btn(ctx, t("See the plan"), () => { const id = made.id; close(); if (id) opts.onMade({ id }); }, { primary: true, attrs: { "data-rough": "walk-see", style: BIG } }),
-      btn(ctx, t("Scan another floor"), () => { tel(ctx, "walk_again"); _once.delete("walk_done"); Object.assign(s, { walk: 2, made: null, msg: "" }); redraw(ctx); }, { attrs: { "data-rough": "walk-again", style: BIG } })]));
+      btn(ctx, t("Scan another floor"), () => { tel(ctx, "walk_again"); _once.delete("walk_done"); dropAsked(s); Object.assign(s, { walk: 2, made: null, msg: "", room: "" }); redraw(ctx); }, { attrs: { "data-rough": "walk-again", style: BIG } })]));
     return card;
   }
   let [title, lines] = steps[s.walk];
@@ -623,7 +632,7 @@ export function walk(ctx, opts) {
     { const asked = roomAsked(ctx, opts, true); if (asked) card.appendChild(asked); }
     { const unit = scanUnit(ctx, opts, true); if (unit) card.appendChild(unit); }
     card.appendChild(row(ctx, [el("span", { style: "font-size:16px;color:#cbd5e1" }, s.busy ? t("Reading the scan…") : t("The scan file:")), scanFile(ctx, opts)]));
-    if (s.msg) card.appendChild(P(ctx, s.msg + (s.refused === "need_size" ? "" : " " + t("Check it is the DXF or USDZ file the scanning app saved, and try again.")), "color:#f59e0b;font-size:15px"));
+    if (s.msg) card.appendChild(P(ctx, s.msg + (s.refused === "need_size" || ROOM_REFUSED.has(s.refused) ? "" : " " + t("Check it is the DXF or USDZ file the scanning app saved, and try again.")), "color:#f59e0b;font-size:15px"));
   }
   card.appendChild(row(ctx, [
     ...(s.walk > 0 ? [btn(ctx, t("← Back"), () => { s.walk -= 1; s.msg = ""; redraw(ctx); }, { disabled: s.busy, attrs: { "data-rough": "walk-back", style: BIG } })] : []),
@@ -715,7 +724,7 @@ export function render(ctx, opts) {
     if (kind === "vacuum" && !opts.vacuumOn && ctx.state.complexity === "basic") continue;      // Basic has no Settings → Features to send them to
     const [title, why] = TITLES()[kind], open = s.kind === kind;
     const head = el("button", { class: "btn inline" + (open ? " primary" : ""), "data-rough": "kind-" + kind, style: "font-size:13px;text-align:left" }, title);
-    head.addEventListener("click", () => { s.kind = open ? null : kind; s.msg = ""; if (!open) tel(ctx, kind); redraw(ctx); });
+    head.addEventListener("click", () => { s.kind = open ? null : kind; s.msg = ""; dropAsked(s); if (!open) tel(ctx, kind); redraw(ctx); });
     card.appendChild(el("div", { style: "display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin:8px 0 2px;border-top:1px solid #12301f;padding-top:8px" },
       [head, el("span", { style: "font-size:12px;color:#94a3b8" }, why)]));
     if (open) card.appendChild(body(ctx, kind, opts));

@@ -742,23 +742,33 @@ def test_a_picked_room_takes_the_scan_long_side_along_its_long_side_whatever_the
     w, d = max(p[0] for p in along) - min(p[0] for p in along), max(p[1] for p in along) - min(p[1] for p in along)
     assert d > w, (w, d)
     assert fit["size_ratio_x"] == pytest.approx(1.12, abs=0.02) and fit["size_ratio_y"] == pytest.approx(1.34, abs=0.02), fit
-    assert 0.5 < fit["fit_score"] < 0.8 and fit["fits_both_ways"] is True
+    assert 0.5 < fit["fit_score"] < 0.8 and fit["fits_both_ways"] is True and "turn_unsure" not in fit, "the long sides decide"
     # Unpicked, the room of its own size elsewhere takes it, as autoplace always has.
     assert autoplace(f, house)["room"] == "Study"
     assert autoplace(f, house, room="Nowhere") is None
 
 
-def test_a_picked_near_square_room_is_turned_by_its_walls_not_by_how_much_it_covers():
+def test_a_picked_near_square_room_is_turned_by_its_walls_and_says_a_quarter_turn_is_unsure():
+    """Review 2026-12-20: a near-square room and scan can't say which quarter turn: the least one is taken (from the
+    scan's own frame) and the answer says so (turn_unsure), its size ratios those of the turn taken."""
     from custom_components.padspan_ha.roomplan_import import _centroid, autoplace
     scan = [[0, 0], [4.0, 0], [4.0, 4.3], [0, 4.3]]
     room = _drawn([[0, 0], [4.6, 0], [4.6, 5.2], [0, 5.2]], 1.0, 1.0, -4, (12, 9))
+    t = math.radians(4)                                         # the room's own axes
     for turn in (0, 33, 90, 200):
         f = _scan_of(scan, turn, (5, 5))
         fit = autoplace(f, {"Den": room}, room="Den")
-        assert fit["room"] == "Den" and _axes_off(fit, f, -4) < 0.5, (turn, fit)
-        assert math.dist(_centroid(_landed(f, fit)), _centroid(room)) < 0.05
-        assert sorted([fit["size_ratio_x"], fit["size_ratio_y"]]) == pytest.approx(sorted([4.6 / 4.0, 5.2 / 4.3]), abs=0.02) or \
-            sorted([fit["size_ratio_x"], fit["size_ratio_y"]]) == pytest.approx(sorted([4.6 / 4.3, 5.2 / 4.0]), abs=0.02)
+        assert fit["room"] == "Den" and _axes_off(fit, f, -4) < 0.5 and fit["turn_unsure"] is True, (turn, fit)
+        land = _landed(f, fit)
+        assert math.dist(_centroid(land), _centroid(room)) < 0.05
+        along = [(p[0] * math.cos(t) - p[1] * math.sin(t), p[0] * math.sin(t) + p[1] * math.cos(t)) for p in land]
+        w, d = max(p[0] for p in along) - min(p[0] for p in along), max(p[1] for p in along) - min(p[1] for p in along)
+        assert (fit["size_ratio_x"], fit["size_ratio_y"]) == pytest.approx((4.6 / w, 5.2 / d), abs=0.01), (turn, fit, w, d)
+    # Near-square, but an L: a quarter turn out covers it clearly worse, so the turn is sure.
+    ell = [[0, 0], [4.4, 0], [4.4, 2.0], [2.2, 2.0], [2.2, 4.4], [0, 4.4]]
+    f = _scan_of(ell, 20, (3, 3))
+    fit = autoplace(f, {"Nook": _drawn(ell, 1.05, 1.05, 0, (30, 30))}, room="Nook")
+    assert fit["room"] == "Nook" and "turn_unsure" not in fit, fit
 
 
 def test_a_picked_l_shaped_room_is_turned_round_the_way_it_covers_and_the_doors_settle_a_rectangle():

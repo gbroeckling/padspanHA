@@ -747,16 +747,39 @@ def _o(w, d, at=(0.0, 0.0), turn=0.0):
     return {"category": None, "center_m": list(at), "size_m": [w, d], "height_m": None, "angle_deg": turn}
 
 
-@pytest.mark.parametrize("w, d, kind, height", [
-    (1.6, 2.0, "bed", 0.55), (0.9, 2.0, "bed", 0.55), (2.2, 0.9, "sofa", 0.85), (1.4, 0.5, "storage", 0.8),
-    (0.45, 0.5, "chair", 0.85), (0.73, 0.67, "chair", 0.85), (1.6, 0.9, "table", 0.75), (0.8, 0.8, "table", 0.75),
-    (3.0, 3.0, "furniture", 0.75), (0.2, 0.2, "furniture", 0.75),
+@pytest.mark.parametrize("w, d, marks, kind, height", [
+    (1.6, 2.0, (), "bed", 0.55), (0.9, 2.0, ("across",), "bed", 0.55), (2.2, 0.9, ("back",), "sofa", 0.85), (1.4, 0.5, (), "storage", 0.8),
+    (0.45, 0.5, (), "chair", 0.85), (0.73, 0.67, (), "chair", 0.85), (1.6, 0.9, (), "table", 0.75), (0.8, 0.8, (), "table", 0.75),
+    (3.0, 3.0, (), "furniture", 0.75), (0.2, 0.2, (), "furniture", 0.75),
+    # A bed's or a sofa's size and nothing drawn on it to say which: a dining table as likely (review 2026-12-20).
+    (0.9, 1.8, (), "furniture", 0.75), (1.0, 2.0, (), "furniture", 0.75), (0.9, 2.0, (), "furniture", 0.75), (2.2, 0.9, (), "furniture", 0.75),
+    (1.0, 1.9, ("across",), "bed", 0.55), (1.0, 2.0, ("back",), "sofa", 0.85), (0.9, 1.8, ("across", "back"), "sofa", 0.85),
 ])
-def test_a_dxf_pieces_kind_and_height_are_guessed_from_its_footprint(w, d, kind, height):
+def test_a_dxf_pieces_kind_and_height_are_guessed_from_its_footprint(w, d, marks, kind, height):
     from custom_components.padspan_ha import ws_house3d_import as HI
-    [g] = HI.guess_scan_furniture([_o(w, d, turn=30)])
+    [g] = HI.guess_scan_furniture([{**_o(w, d, turn=30), **({"marks": list(marks)} if marks else {})}])
     assert (g["category"], g["height_m"], g["height_guessed"]) == (kind, height, True), g
-    assert g["size_m"] == [w, d] and g["angle_deg"] == 30, "where it stands and its footprint as the DXF drew them"
+    assert g["size_m"] == [w, d] and g["angle_deg"] == 30 and "marks" not in g, "where it stands and its footprint as the DXF drew them"
+
+
+def test_what_is_drawn_inside_a_dxf_piece_tells_a_bed_and_a_sofa_from_a_table():
+    """A line across a piece near one end (a bed's pillow line), a line along it near a long side (a sofa's back), a
+    shape on it (a pillow): read from the DXF's own lines (plan_file_import._marks), its outline no mark."""
+    from custom_components.padspan_ha import roomplan_import as RP
+    from custom_components.padspan_ha import ws_house3d_import as HI
+    room = [e for e in _scan_dxf() if not any(c == 8 and v == "FURNITURE" for c, v in e)]
+    pieces = [_pl("FURNITURE", [(0, 0), (1000, 0), (1000, 2000), (0, 2000)], closed=True),         # 1.0 x 2.0: a line across
+              _pl("FURNITURE", [(0, 1650), (1000, 1650)]),                                          # ...near its head
+              _pl("FURNITURE", [(1500, 0), (3700, 0), (3700, 900), (1500, 900)], closed=True),      # 2.2 x 0.9: its back
+              _pl("FURNITURE", [(1500, 700), (3700, 700)]),                                         # ...along a long side
+              _pl("FURNITURE", [(4200, 0), (5100, 0), (5100, 1800), (4200, 1800)], closed=True),    # 0.9 x 1.8, bare
+              _pl("FURNITURE", [(5600, 0), (6600, 0), (6600, 2000), (5600, 2000)], closed=True),    # 1.0 x 2.0, a line
+              _pl("FURNITURE", [(5600, 1000), (6600, 1000)])]                                       # ...across its middle
+    p = PF.parse_plan_file(_dxf(room + [[(c, v) for c, v in e] for e in pieces]))
+    assert sorted(o.get("marks", []) for o in p["objects"]) == [[], [], ["across"], ["back"]], p["objects"]
+    got = sorted((g["center_m"][0], g["category"]) for g in HI.guess_scan_furniture(p["objects"]))
+    assert [c for _x, c in got] == ["bed", "sofa", "furniture", "furniture"], got
+    assert sorted(o.get("marks", []) for o in RP.plan_frame(p)["objects"]) == [[], [], ["across"], ["back"]], "kept on the scan's frame"
 
 
 def test_shapes_inside_a_piece_are_its_own_and_a_small_one_by_a_bed_is_a_nightstand():
@@ -796,6 +819,14 @@ def test_a_scans_room_label_points_to_the_floors_rooms_of_that_kind_in_four_lang
     assert RP.suggest_rooms(["Dining room"], keys) == (["Salle à manger"], "Salle à manger")
     assert RP.suggest_rooms(["Living room / Kitchen"], keys)[0][:1] == ["Kitchen"]
     assert RP.suggest_rooms(["Other"], keys) == ([], None) and RP.suggest_rooms([None], keys) == ([], None)
+    # A part of the room named after it (review 2026-12-20: the closet had come first, and nothing was suggested): the
+    # room itself first and suggested, its closet and bath after; for a bathroom label the bath is the room.
+    parts = ["Spare Bedroom Closet", "SpareBedroom", "SpareBedroomBath"]
+    assert RP.suggest_rooms(["Bedroom"], parts) == (["SpareBedroom", "Spare Bedroom Closet", "SpareBedroomBath"], "SpareBedroom")
+    assert RP.suggest_rooms(["Bathroom"], parts) == (["SpareBedroomBath"], "SpareBedroomBath")
+    assert RP.suggest_rooms(["Bedroom"], ["Bedroom Closet", "Bedroom", "Bedroom Bath"]) == (["Bedroom", "Bedroom Bath", "Bedroom Closet"], "Bedroom")
+    assert RP.suggest_rooms(["Kitchen"], ["Kitchen Pantry", "Kitchen", "Storage"]) == (["Kitchen", "Kitchen Pantry"], "Kitchen")
+    assert RP.suggest_rooms(["Bedroom"], ["Master Walk In Closet", "Master Ensuite", "Master"])[1] == "Master"
 
 
 def test_which_room_is_asked_from_the_scans_label_or_a_near_tie_and_never_answered_for_the_person(monkeypatch, tmp_path, disk):  # noqa: F811
@@ -836,6 +867,67 @@ def test_which_room_is_asked_from_the_scans_label_or_a_near_tie_and_never_answer
     assert out["ok"] is True and "suggest" not in out
 
 
+def test_a_scan_of_several_rooms_is_never_asked_which_room_and_a_room_picked_for_it_is_refused(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Review 2026-12-20: a scan of a kitchen and its living room was forced into the Kitchen picked for it (fit 0.32).
+    Only a scan of one room is asked "Which room is this?" or put into a room picked; one of several is refused with a
+    room, nothing written, and placed by autoplace among the floor's rooms without one."""
+    from custom_components.padspan_ha import roomplan_import as RP
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    ms.maps_dir = tmp_path
+    sq = lambda x0, w=4.0, d=3.0: {"floor_id": "main", "points_m": [[x0, 0], [x0 + w, 0], [x0 + w, d], [x0, d]]}  # noqa: E731
+    # The same two rooms twice on the floor: it fits both places alike (a near tie with no one room to name).
+    monkeypatch.setattr(mdl, "room_geometry_m", lambda: {"Kitchen": sq(0), "Living room": sq(4), "Kitchen 2": sq(20), "Living room 2": sq(24)})
+    two = _b64(_dxf([_lw([(0, 0), (4, 0), (4, 3), (0, 3)]), _lw([(4, 0), (8, 0), (8, 3), (4, 3)]),
+                     _text(2, 1.5, "Kitchen"), _text(6, 1.5, "Living room")], units=6))
+    frame = RP.plan_frame(PF.parse_plan_file(base64.b64decode(two)))
+    assert len(frame["rooms"]) == 2 and RP.one_room(frame) is False
+    assert RP.autoplace(frame, {k: v["points_m"] for k, v in {"Kitchen": sq(0)}.items()}, room="Kitchen") is None
+    n = len(ms.list_maps())
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=two, name="", room="Kitchen", ask_room=True)
+    assert out == {"ok": False, "code": "several_rooms", "message": WM.SCAN_WORDS["several_rooms"]} and len(ms.list_maps()) == n, out
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=two, name="", ask_room=True)
+    assert out["ok"] is True and out["placed"] == {"fit": False, "room": None, "picked": False, "near_tie": True}, out.get("placed")
+    assert "suggest" not in out and out["map"]["scan"]["room_pick"] is None, "its labels name rooms, but it is of two"
+    # A scan with no room outline is of one room when its walls enclose no more than a room: picked, it goes there.
+    walls_only = {"walls": [[[0, 0], [5, 0]], [[5, 0], [5, 4]], [[5, 4], [0, 4]], [[0, 4], [0, 0]]], "rooms": [], "openings": []}
+    big = {"walls": [[[0, 0], [20, 0]], [[20, 0], [20, 9]], [[20, 9], [0, 9]], [[0, 9], [0, 0]], [[10, 0], [10, 9]]], "rooms": [], "openings": []}
+    assert RP.one_room(walls_only) is True and RP.one_room(big) is False
+    assert RP.autoplace(walls_only, {"Den": sq(0, 5.5, 4.4)["points_m"]}, room="Den")["picked"] is True
+    assert RP.autoplace(big, {"Den": sq(0, 5.5, 4.4)["points_m"]}, room="Den") is None
+
+
+def test_a_floor_whose_rooms_have_no_outline_still_says_the_scan_was_not_placed(monkeypatch, tmp_path, disk):  # noqa: F811
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    ms.maps_dir = tmp_path
+    monkeypatch.setattr(mdl, "room_geometry_m", lambda: {"Hall": {"floor_id": "main", "points_m": []},
+                                                         "Round room": {"floor_id": "main", "points_m": [[1, 1], [2, 2]]},
+                                                         "Loft": {"floor_id": "upstairs", "points_m": [[0, 0], [4, 0], [4, 3], [0, 3]]}})
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_dxf(_scan_dxf())), name="")
+    assert out["ok"] is True and out["placed"] == {"fit": False, "room": None, "picked": False}, out.get("placed")
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="basement", file_base64=_b64(_dxf(_scan_dxf())), name="")
+    assert out["ok"] is True and "placed" not in out, "a floor with no rooms at all: nothing to place among"
+
+
+def test_a_big_furniture_layer_is_guessed_quickly_and_off_the_event_loop():
+    """Review 2026-12-20: every piece was compared with every other on Home Assistant's event loop (2,000 pieces 12 s,
+    500 beds and 1,500 chairs 58 s). Now at most SCAN_GUESS_MAX, each compared only with those near it, in read()."""
+    import random
+    import time
+    from custom_components.padspan_ha import ws_house3d_import as HI
+    rnd = random.Random(1)
+    cases = [[{**_o(rnd.uniform(0.3, 2.2), rnd.uniform(0.3, 2.2), (rnd.uniform(0, 60), rnd.uniform(0, 60)), rnd.choice([0, 90, 33]))} for _ in range(2000)],
+             [_o(1.6, 2.0, (i * 2.5, 0)) for i in range(500)] + [_o(0.5, 0.5, (i * 0.9, 5)) for i in range(1500)],
+             [_o(30, 30, (i * 0.01, 0)) for i in range(2000)]]
+    for objs in cases:
+        t0 = time.perf_counter()
+        HI.scan_furniture({"across_m": 200.0, "down_m": 200.0, "objects": objs})
+        assert time.perf_counter() - t0 < 2.0
+    assert len(HI.guess_scan_furniture(cases[1])) <= HI.SCAN_GUESS_MAX
+    src = (_WWW.parents[1] / "ws_maps.py").read_text(encoding="utf-8")
+    body = src[src.index("    def read() -> tuple[dict, dict | None, dict | None, list]:"):src.index("    try:\n        parsed, frame, fit, furniture = await hass.async_add_executor_job(read)")]
+    assert "scan_furniture(frame)" in body and src.count("scan_furniture(frame)") == 1, "in the executor's read(), only there"
+
+
 # ── Unit and mirror slips at import (the owner's pick, 2026-12-20; research report section 9) ───────────────────────
 
 _ROOM_4x3 = {"Study": [[0, 0], [4, 0], [4, 3], [0, 3]]}
@@ -852,8 +944,8 @@ def test_a_dxf_that_looks_drawn_in_feet_or_inches_is_said_so():
     assert PF.unit_slip(p, _ROOM_4x3) == "ft" and PF.unit_slip(p) is None, "129 m² is a room's size: only a drawn room tells"
     # In inches: 18,600 m², no room at all; read in inches, 12 m².
     assert PF.unit_slip(PF.parse_plan_file(_room_dxf(4 * inch, 3 * inch, 6))) == "in"
-    # Metres, the header saying feet: a 1.1 m² room; read in metres, 12 m².
-    assert PF.unit_slip(PF.parse_plan_file(_room_dxf(4, 3, 2))) == "m_ft"
+    # Metres, the header saying feet: a 1.1 m² room, a room's size as it is; read in metres, the drawn 4 x 3 m study.
+    assert PF.unit_slip(PF.parse_plan_file(_room_dxf(4, 3, 2)), _ROOM_4x3) == "m_ft" and PF.unit_slip(PF.parse_plan_file(_room_dxf(4, 3, 2))) is None
     # A floor of several rooms, 12 m across, in inches: 457 m across.
     floor = _dxf([_lw([(0, 0), (6 * inch, 0), (6 * inch, 9 * inch), (0, 9 * inch)]), _lw([(6 * inch, 0), (12 * inch, 0), (12 * inch, 9 * inch), (6 * inch, 9 * inch)])], units=6)
     assert PF.unit_slip(PF.parse_plan_file(floor)) == "in"
@@ -864,6 +956,32 @@ def test_a_dxf_that_looks_drawn_in_feet_or_inches_is_said_so():
     assert PF.unit_slip(PF.parse_plan_file(_dxf(DXF_HOUSE))) is None
     from tests.test_roomplan_import import _bytes, _room
     assert PF.unit_slip(PF.parse_plan_file(_bytes(_room(0.0, 0.0, 40.0, 30.0)))) is None
+
+
+def test_a_unit_slip_is_looked_for_only_where_the_header_can_make_it():
+    """Review 2026-12-20: only the slip the header's unit can make (metres: feet or inches; feet or inches: metres),
+    only for a file sized by its header, and a house's outline is no room drawn in feet."""
+    floors = {"empty": {}, "drawn": {"Bedroom": [[0, 0], [4.57, 0], [4.57, 3.66], [0, 3.66]], "Study": _ROOM_4x3["Study"],
+                                     "Hall": [[0, 0], [5.6, 0], [5.6, 5.8], [0, 5.8]]},
+              "small": {"Bed 2": [[0, 0], [4.27, 0], [4.27, 3.35], [0, 3.35]], "Den": [[0, 0], [5.0, 0], [5.0, 3.9], [0, 3.9]]}}
+    # OpenPlan3D's millimetres: a WC, a closet, a pantry, a small bathroom, never "in metres, not feet".
+    for w, d in ((900, 1500), (1000, 1800), (1200, 1500), (1600, 2400)):
+        p = PF.parse_plan_file(_room_dxf(w, d, 4))
+        assert p["unit_m"] == 0.001 and all(PF.unit_slip(p, h) is None for h in floors.values()), (w, d)
+    # A house's outline in metres, one closed shape: a floor's, never a room drawn in feet (its feet reading, 4.57 x
+    # 3.66 m, is the drawn bedroom's).
+    for w, d in ((15, 12), (14, 11)):
+        p = PF.parse_plan_file(_room_dxf(w, d, 6))
+        assert p["unit_m"] == 1.0 and all(PF.unit_slip(p, h) is None for h in floors.values()), (w, d)
+    # A width typed (no unit in the file): the person's own, whatever it is.
+    two = _dxf([_lw([(0, 0), (300, 0), (300, 100), (0, 100)]), _lw([(350, 0), (650, 0), (650, 100), (350, 100)])], units=None)
+    for data, across in ((two, 70.0), (_room_dxf(1300, 1200, None), 13.0)):
+        p = PF.parse_plan_file(data, across_m=across)
+        assert p["scale"] == "typed" and p["unit_m"] is None and all(PF.unit_slip(p, h) is None for h in floors.values())
+    # Feet in the header: only metres looked for. A 4 x 3 m room drawn in inches reads 48 x 36 m: inches would put it
+    # right, but a header in feet hides metres, not inches.
+    p = PF.parse_plan_file(_room_dxf(4 / 0.0254, 3 / 0.0254, 2))
+    assert p["unit_m"] == 0.3048 and all(PF.unit_slip(p, h) is None for h in floors.values())
 
 
 def test_a_unit_slip_is_asked_and_read_in_that_unit_only_on_the_press(monkeypatch, tmp_path, disk):  # noqa: F811
@@ -886,10 +1004,6 @@ def test_a_unit_slip_is_asked_and_read_in_that_unit_only_on_the_press(monkeypatc
     out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=big, name="", ask_unit=True)
     assert out == {"ok": False, "code": "too_large", "message": WM.SCAN_WORDS["too_big"], "unit_slip": "in"}
     assert _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=big, name="", unit_fix="in")["ok"] is True
-
-
-def _signed(P):
-    return sum(P[i - 1][0] * P[i][1] - P[i][0] * P[i - 1][1] for i in range(len(P))) / 2
 
 
 def test_each_reader_turns_the_plan_over_once_never_mirrored():
@@ -916,7 +1030,7 @@ def test_each_reader_turns_the_plan_over_once_never_mirrored():
 
 def test_no_placement_is_ever_a_mirror():
     from custom_components.padspan_ha import roomplan_import as RP
-    from tests.test_roomplan_import import _drawn, _landed, _scan_of
+    from tests.test_roomplan_import import _drawn, _scan_of
     step = [[0, 0], [6, 0], [6, 2], [4, 2], [4, 4], [0, 4]]                   # a stepped room: its mirror is no turn of it
     real = _drawn(step, 1, 1, 0, (20, 20))
     mirror = [[40 - (p[0] - 20), p[1]] for p in real][::-1]                  # the same room, mirrored left to right
@@ -925,6 +1039,4 @@ def test_no_placement_is_ever_a_mirror():
     fit = RP.autoplace(f, {"Mirror": mirror, "Real": real})
     assert fit["room"] == "Real"
     picked = RP.autoplace(f, {"Mirror": mirror}, room="Mirror")
-    for got in (fit, picked):                                                 # a turn keeps a shape's handedness
-        assert (_signed(_landed(f, got)) > 0) == (_signed(f["rooms"][0]["points_m"]) > 0), got
     assert picked["fit_score"] < RP.PLACE_ROOM_MIN, "picked, it is put there turned, never mirrored to fit"

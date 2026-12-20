@@ -191,14 +191,14 @@ def test_the_counters_are_allowed_summed_and_labelled():
     sent_rg = set(re.findall(r'tel\(ctx, "([a-z_]+)"\)', rj)) | set(re.findall(r'KINDS = Object\.freeze\(\[([^\]]*)\]', rj)[0].replace('"', "").replace(" ", "").split(","))
     # Words the panel builds: the walk-through's screens ("walk_" + n), a refusal's reason, a scan's kind and walls band.
     assert 'once(ctx, "walk_" + (s.walk + 1))' in rj and 'tel(ctx, "scan_refused_" + (REFUSED[r && r.code] || "unreadable"))' in rj and 'tel(ctx, "scan_walls_" + wallsBand(' in rj
-    built = ({f"walk_{n}" for n in range(2, 7)} | {f"scan_refused_{v}" for v in re.findall(r'(?:too_large|unreadable|not_scan|empty|need_size|unknown_room): "([a-z_]+)"', rj)}
+    built = ({f"walk_{n}" for n in range(2, 7)} | {f"scan_refused_{v}" for v in re.findall(r'(?:too_large|unreadable|not_scan|empty|need_size|unknown_room|several_rooms): "([a-z_]+)"', rj)}
              | {f"scan_walls_{b}" for b in re.findall(r'"(1_4|5_12|13_30|gt30)"', rj)} | {"scan_json", "scan_usdz", "scan_dxf"})
     # A scan's kind (2026-12-18: OpenPlan3D's DXF through the scan's own picker): JSON, DXF, else USDZ.
     assert 'tel(ctx, r.file === "json" ? "scan_json" : r.file === "dxf" ? "scan_dxf" : "scan_usdz");' in rj
     sent_rg |= set(re.findall(r'once\(ctx, "([a-z_]+)"\)', rj)) | built
     sent_rg.discard("scan_refused_size") or sent_rg.add("scan_refused_size")
-    assert 'tel(ctx, r.placed.fit ? (r.placed.fits_both_ways ? "scan_placed_both" : "scan_placed") : "scan_unplaced");' in rj
-    sent_rg |= {"scan_placed_both", "scan_placed", "scan_unplaced"}
+    assert 'tel(ctx, r.placed.fit ? (r.placed.picked ? "scan_placed_picked" : r.placed.fits_both_ways ? "scan_placed_both" : "scan_placed") : "scan_unplaced");' in rj
+    sent_rg |= {"scan_placed_picked", "scan_placed_both", "scan_placed", "scan_unplaced"}
     # Rooms on a scanned plan are drawn in the plan editor, which counts them through rough_plan.scanCounted.
     mj0 = (_WWW / "views" / "maps.js").read_text(encoding="utf-8")
     assert "export const scanCounted" in rj and all(f'ROUGH.scanCounted(ctx, "{w}")' in mj0 for w in ("scan_snap", "scan_room_used"))

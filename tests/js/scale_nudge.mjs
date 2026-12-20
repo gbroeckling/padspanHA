@@ -109,6 +109,8 @@ function house(o = {}) {
       const dxf = p.file_base64 === "AAAAAAAAAAAA";
       // "Which room is this?" asked first (o.ask: the server's which_room answer), nothing written.
       if (o.ask && p.ask_room && !p.room) return { ok: false, code: "which_room", message: "Which room is this? Pick it, or let PadSpan work it out.", ...o.ask };
+      // A scan of several rooms (o.several): a room picked for it is refused, nothing written.
+      if (o.several && p.room) return { ok: false, code: "several_rooms", message: "This scan has several rooms, so it can't go into one. Pick the file again and PadSpan works out where it goes." };
       // Ten bytes: a DXF with no unit (plan_file_import's need_size, sent with no width).
       if (p.file_base64 === "AAAAAAAAAAAAAA==") return { ok: false, code: "need_size", why: "dxf_no_unit", message: "This DXF doesn't say what unit it is drawn in. Type the drawing's width (outside wall to outside wall) and pick the file again." };
       // Eleven: an Easy Floorplan card with no doors to judge its scale by (need_size, no `why`).
@@ -833,10 +835,13 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
   }
   { // Asked after the file is picked (the scan's label, or a near tie): the field raised, the label's rooms first and the
     // best marked, nothing chosen for the person; "Draw the plan" sends it with their room, or none.
+    // What the server can answer (roomplan_import.suggest_rooms): a bedroom label, "Spare bedroom" (the kind's own word,
+    // suggested) before "Master" (a word of that kind); a near tie, the best fit first.
     const geo = { Kitchen: { floor_id: "main", points_m: [[0, 0], [4, 0], [4, 3], [0, 3]] }, Loft: { floor_id: "main", points_m: [[5, 0], [9, 0], [9, 3], [5, 3]] },
-      "Spare bedroom": { floor_id: "main", points_m: [[10, 0], [14, 0], [14, 3], [10, 3]] } };
-    for (const [name, ask, line] of [["label", { suggest: ["Spare bedroom", "Loft"], suggested: "Spare bedroom" }, "The scan names this kind of room"],
-                                     ["near tie", { suggest: [], suggested: null, near_tie: ["Loft", "Kitchen"] }, "Two rooms fit about as well: which room is this?"]]) {
+      "Spare bedroom": { floor_id: "main", points_m: [[10, 0], [14, 0], [14, 3], [10, 3]] }, Master: { floor_id: "main", points_m: [[15, 0], [19, 0], [19, 3], [15, 3]] } };
+    for (const [name, ask, line] of [["label", { suggest: ["Spare bedroom", "Master"], suggested: "Spare bedroom" }, "The scan names this kind of room"],
+                                     ["near tie", { suggest: [], suggested: null, near_tie: ["Loft", "Kitchen"] }, "Two rooms fit about as well: which room is this?"],
+                                     ["empty tie", { suggest: ["Spare bedroom", "Master"], suggested: "Spare bedroom", near_tie: [] }, "The scan names this kind of room"]]) {
       const x = house({ tab: "upload", ask });
       x.state.model.room_geometry_m = geo;
       let xr = await render(x);
@@ -845,16 +850,20 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
       await pick(xr, scanFile(true)); xr = await render(x);
       const first = x.calls.filter(c => c.type === "padspan_ha/maps_scan_create");
       const opts = q(xr, '[data-rough="room"]').children.map(o => o.textContent);
-      const want = name === "label" ? ["Let PadSpan work it out", "Spare bedroom (suggested)", "Loft", "Kitchen"] : ["Let PadSpan work it out", "Loft", "Kitchen", "Spare bedroom"];
+      const want = name === "near tie" ? ["Let PadSpan work it out", "Loft", "Kitchen", "Master", "Spare bedroom"] : ["Let PadSpan work it out", "Spare bedroom (suggested)", "Master", "Kitchen", "Loft"];
       check(`which room asked (${name}): raised with its line, its rooms first, nothing chosen, nothing drawn`, first.length === 1 && first[0].ask_room === true
         && !!q(xr, '[data-rough="room-asked"]') && q(xr, '[data-rough="room-asked"]').textContent.includes(line) && JSON.stringify(opts) === JSON.stringify(want)
         && q(xr, '[data-rough="room"]').value === "" && !x.state.maps.list.length && rough(x).includes("scan_room_asked") && rough(x).includes("scan_room_tie") === (name === "near tie"),
         [first, opts, rough(x)]);
-      if (name === "label") { const r = q(xr, '[data-rough="room"]'); r.value = "Spare bedroom"; r.dispatchEvent({ type: "change" }); }
+      const picks = name !== "near tie";
+      if (picks) { const r = q(xr, '[data-rough="room"]'); r.value = "Spare bedroom"; r.dispatchEvent({ type: "change" }); }
       q(xr, '[data-rough="room-go"]').click(); for (let i = 0; i < 8; i++) await tick(); xr = await render(x);
       const second = x.calls.filter(c => c.type === "padspan_ha/maps_scan_create")[1];
       check(`which room asked (${name}): Draw the plan sends it answered, with the room picked or none`, second && !second.ask_room
-        && (name === "label" ? second.room === "Spare bedroom" : !("room" in second)) && x.state.maps.list.length === 1 && !q(xr, '[data-rough="room-asked"]'), [second, x.state.maps.list.length]);
+        && (picks ? second.room === "Spare bedroom" : !("room" in second)) && x.state.maps.list.length === 1 && !q(xr, '[data-rough="room-asked"]'), [second, x.state.maps.list.length]);
+      // Counted once a scan, when it is made: asked, then sent again with the room, is one room picked.
+      check(`which room asked (${name}): the room picked counted once, and the pick gone with the scan made`, rough(x).filter(w => w === "scan_room_picked").length === (picks ? 1 : 0)
+        && x.state._roughPlan.room === "", [rough(x), x.state._roughPlan.room]);
     }
   }
   { // A unit slip (2026-12-20): said with the file kept; "Read it in feet" sends it again read so, "Keep it as it is" as
@@ -871,7 +880,7 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
       q(xr, `[data-rough="${press}"]`).click(); for (let i = 0; i < 8; i++) await tick(); xr = await render(x);
       const again = x.calls.filter(c => c.type === "padspan_ha/maps_scan_create")[1];
       check(`unit slip (${press}): said, nothing drawn; the press sends it ${fix ? "read in feet" : "as it is"}`, asked && again && again.unit_fix === (fix || undefined)
-        && !again.ask_unit && x.state.maps.list.length === 1 && rough(x).includes("scan_unit_fixed") === !!fix, [again, rough(x)]);
+        && !again.ask_unit && x.state.maps.list.length === 1 && rough(x).filter(w => w === "scan_unit_fixed").length === (fix ? 1 : 0), [again, rough(x)]);
     }
     const f = house({ tab: "upload", unit: "in" });
     f.state._mapsUploadFloorId = "main";
@@ -884,8 +893,18 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
     q(fr, '[data-rough="unit-fix"]').click(); for (let k = 0; k < 8; k++) await tick(); fr = await render(f);
     all(fr, '[data-rough="file-level"]')[0].click(); for (let k = 0; k < 8; k++) await tick();      // two floors: which, asked after
     const sent = f.calls.filter(c => c.type === "padspan_ha/maps_scan_create");
-    check("unit slip (a plan file): said, then read in inches, the answer kept for its floor's question", said && sent.length === 3 && sent[1].unit_fix === "in"
-      && sent[2].unit_fix === "in" && sent[2].level === "ground" && f.state.maps.list.length === 1 && rough(f).includes("file_unit_fixed"), [sent, rough(f)]);
+    check("unit slip (a plan file): said, then read in inches, the answer kept for its floor's question; counted once", said && sent.length === 3 && sent[1].unit_fix === "in"
+      && sent[2].unit_fix === "in" && sent[2].level === "ground" && f.state.maps.list.length === 1 && rough(f).filter(w => w === "file_unit_fixed").length === 1, [sent, rough(f)]);
+    // Closed with a question standing: gone when the step is opened again.
+    const c = house({ tab: "upload", unit: "ft" });
+    let cr = await render(c);
+    q(cr, '[data-rough="link"]').click(); cr = await render(c);
+    q(cr, '[data-rough="kind-scan"]').click(); cr = await render(c);
+    await pick(cr, scanFile(true)); cr = await render(c);
+    const stood = !!q(cr, '[data-rough="unit-slip"]');
+    q(cr, '[data-rough="kind-scan"]').click(); cr = await render(c);
+    q(cr, '[data-rough="kind-scan"]').click(); cr = await render(c);
+    check("unit slip: closing the scan step drops the question", stood && !q(cr, '[data-rough="unit-slip"]') && c.state._roughPlan.unit === null, c.state._roughPlan.unit);
   }
   { // "Which room is it?" (2026-12-20, optional): the rooms drawn on the scan's floor by their room_geometry_m keys, first
     // "Let PadSpan work it out"; it follows the floor; the pick goes with the file, counted; none picked, none sent.
@@ -916,6 +935,51 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
     await pick(yr, scanFile(true));
     const none = y.calls.filter(c => c.type === "padspan_ha/maps_scan_create").pop();
     check("which room: left to PadSpan, no room is sent", none && !("room" in none) && !rough(y).includes("scan_room_picked"), none);
+    // Put into the room picked: counted apart from autoplace's own (scan_placed_picked), and the pick gone with it.
+    const z = house({ tab: "upload", placed: { fit: true, room: "Kitchen", picked: true, score: 0.6, fit_score: 0.6 } });
+    z.state.model.room_geometry_m = { Kitchen: { floor_id: "main", points_m: sq(0) } };
+    let zr = await render(z);
+    q(zr, '[data-rough="link"]').click(); zr = await render(z);
+    q(zr, '[data-rough="kind-scan"]').click(); zr = await render(z);
+    { const r = q(zr, '[data-rough="room"]'); r.value = "Kitchen"; r.dispatchEvent({ type: "change" }); }
+    await pick(zr, scanFile(true));
+    check("which room: a scan put into its room picked is counted as such, not as placed by PadSpan", rough(z).includes("scan_placed_picked") && !rough(z).includes("scan_placed")
+      && z.state._roughPlan.room === "", [rough(z), z.state._roughPlan.room]);
+    // A scan of several rooms with a room picked: refused plainly, the field back on "Let PadSpan work it out".
+    const w = house({ tab: "upload", several: true });
+    w.state.model.room_geometry_m = { Kitchen: { floor_id: "main", points_m: sq(0) } };
+    let wr = await render(w);
+    q(wr, '[data-rough="link"]').click(); wr = await render(w);
+    q(wr, '[data-rough="kind-scan"]').click(); wr = await render(w);
+    { const r = q(wr, '[data-rough="room"]'); r.value = "Kitchen"; r.dispatchEvent({ type: "change" }); }
+    await pick(wr, scanFile(true)); wr = await render(w);
+    check("which room: a room picked for a scan of several rooms is refused, the pick dropped", wr.textContent.includes("This scan has several rooms, so it can't go into one.")
+      && q(wr, '[data-rough="room"]').value === "" && rough(w).includes("scan_refused_rooms") && !w.state.maps.list.length, [rough(w), wr.textContent.slice(0, 300)]);
+    await pick(wr, scanFile(true));
+    check("which room: picked again, it goes with no room", !("room" in w.calls.filter(c => c.type === "padspan_ha/maps_scan_create").pop()) && w.state.maps.list.length === 1);
+  }
+  { // The room picked is for one scan (review 2026-12-20): gone after "Scan another floor", and when the guide starts again.
+    const x = house({ tab: "library" });
+    x.state.model.room_geometry_m = { Kitchen: { floor_id: "main", points_m: [[0, 0], [4, 0], [4, 3], [0, 3]] } };
+    x.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 5, floor: "main", room: "Kitchen" };
+    let xr = await render(x);
+    await pick(xr, scanFile(true)); xr = await render(x);
+    const sent = x.calls.filter(c => c.type === "padspan_ha/maps_scan_create").pop();
+    check("walk-through: the room goes with the scan, then is cleared", sent && sent.room === "Kitchen" && !!q(xr, '[data-rough="walk-done"]') && x.state._roughPlan.room === "");
+    x.state._roughPlan.room = "Kitchen";
+    q(xr, '[data-rough="walk-again"]').click(); xr = await render(x);
+    check("walk-through: Scan another floor starts with no room", x.state._roughPlan.walk === 2 && x.state._roughPlan.room === "");
+    x.state._roughPlan.room = "Kitchen";
+    RP.startWalk(x.ctx);
+    check("walk-through: started again, no room", x.state._roughPlan.walk === 0 && x.state._roughPlan.room === "");
+    // A question standing when the guide is closed: gone.
+    const c = house({ tab: "library", unit: "ft" });
+    c.state._roughPlan = { open: false, kind: null, across: "", down: "", busy: false, msg: "", walk: 5, floor: "main" };
+    let cr = await render(c);
+    await pick(cr, scanFile(true)); cr = await render(c);
+    const stood = !!q(cr, '[data-rough="unit-slip"]');
+    q(cr, '[data-rough="walk-close"]').click();
+    check("walk-through: closed, the question it had standing is dropped", stood && c.state._roughPlan.unit === null && c.state._roughPlan.walk === null);
   }
   { // The walk-through: the app on its 2nd screen with its App Store page, the export on its 5th, DXF in its file's words.
     const x = house({ tab: "library" });

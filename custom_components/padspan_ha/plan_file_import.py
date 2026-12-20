@@ -133,49 +133,56 @@ def _done(parsed: dict[str, Any], file: str) -> dict[str, Any]:
 # ── A unit slip (the owner's pick, 2026-12-20, research report section 9) ──────────────────────────────────────────
 # A DXF says its unit in its header, and a header can be wrong: a feet-for-metres slip is a factor of about 3.28, an
 # inches one about 39. A RoomPlan scan is ARKit's metres and an Easy Floorplan or Floorplanner plan has its own scale,
-# so only a DXF is checked. It looks slipped when its one room is no drawn room's size on the floor (the autoplace's
-# band, roomplan_import.PLACE_ROOM_SIZES) but is one's, within a third, read in another unit (when it is already a
-# plausible room's size: its width and depth both within a tenth, and no drawn room within 2.5 times its area as it
-# is); or, with no such room,
-# when it is no plausible size (a room 2-150 m², a floor 2-60 m across) and is one in another unit. Said, never done:
-# "Read it in feet" sends the file again with unit_fix (rescale).
+# so only a DXF is checked, and only one sized by its header's unit (a width typed is the person's own: never doubted).
+# Only the slip its header can make is looked for (UNIT_OFFERED): a header in metres may hide feet or inches, one in
+# feet or inches may hide metres; a header in millimetres (OpenPlan3D's) or centimetres is taken as it says (review
+# 2026-12-20: a WC, a closet or a pantry drawn in millimetres was said to be "in metres, not feet").
+# It looks slipped when its one room is no drawn room's size on the floor (the autoplace's band,
+# roomplan_import.PLACE_ROOM_SIZES) but is one's read in another unit: its width and depth both within a tenth, and no
+# drawn room within 2.5 times its area as it is; or, with no such room, when it is no plausible size and is one in
+# another unit: a room 0.9-150 m² (a closed shape under 1 m² is no room at all: MIN_ROOM_M2), a floor 2-60 m across.
+# One closed shape larger than a room is taken as a floor's outline (a house's, 15 x 12 m), checked as a floor is.
+# Said, never done: "Read it in feet" sends the file again with unit_fix (rescale).
 UNIT_FIXES: dict[str, float] = {"ft": 0.3048, "in": 0.0254, "m_ft": 1 / 0.3048, "m_in": 1 / 0.0254}
-UNIT_ROOM_M2, UNIT_FLOOR_M = (2.0, 150.0), (2.0, 60.0)
+UNIT_OFFERED: dict[float, tuple[str, ...]] = {1.0: ("ft", "in"), 0.3048: ("m_ft",), 0.0254: ("m_in",)}
+UNIT_ROOM_M2, UNIT_FLOOR_M = (0.9, 150.0), (2.0, 60.0)
 
 
 def unit_slip(parsed: dict[str, Any], house_rooms: dict[str, list] | None = None) -> str | None:
     """A DXF's likely unit slip, a key of UNIT_FIXES (the numbers read as metres are feet: "ft"; inches: "in"; read as
-    feet or inches but metres: "m_ft", "m_in"), or None."""
-    if parsed.get("file") != "dxf":
+    feet or inches but metres: "m_ft", "m_in"), or None. Only for a DXF sized by its header's unit (parsed "unit_m")."""
+    if parsed.get("file") != "dxf" or parsed.get("scale") != "file":
         return None
+    fixes = {k: UNIT_FIXES[k] for k in UNIT_OFFERED.get(parsed.get("unit_m"), ())}
     pts = [p for w in parsed.get("walls") or [] for p in (w["a_m"], w["b_m"])] + [p for r in parsed.get("rooms") or [] for p in r["points_m"]]
-    if not pts:
+    if not fixes or not pts:
         return None
     rooms = [r["points_m"] for r in parsed.get("rooms") or [] if len(r.get("points_m") or []) >= 3]
+    one = len(rooms) == 1 and _area(rooms[0]) <= UNIT_ROOM_M2[1]          # a larger one: a floor's outline
     lo, hi = RP.PLACE_ROOM_SIZES
     drawn = [_area(P) for P in (house_rooms or {}).values() if len(P) >= 3 and _area(P) > 0]
-    if len(rooms) == 1 and drawn:
+    if one and drawn:
         a = _area(rooms[0])
         if any(lo <= a / d <= hi for d in drawn):
             return None
         # A room of a plausible size is called slipped only when, in the other unit, it is nearly a drawn room's width and
         # depth both, and it is nowhere near any as it is (a bathroom on a floor whose small rooms aren't drawn is no slip).
-        plausible = UNIT_ROOM_M2[0] <= a <= UNIT_ROOM_M2[1]
+        plausible = UNIT_ROOM_M2[0] <= a
         mine = _sides(rooms[0])
         alike = lambda P, f: plausible is False or all(0.9 <= x * f / y <= 1.11 for x, y in zip(mine, _sides(P)))  # noqa: E731
         band = (0.9, 1.11) if plausible else (0.75, 1.33)
-        near = [(abs(math.log(a * f * f / _area(P))), k) for k, f in UNIT_FIXES.items() for P in (house_rooms or {}).values()
+        near = [(abs(math.log(a * f * f / _area(P))), k) for k, f in fixes.items() for P in (house_rooms or {}).values()
                 if len(P) >= 3 and _area(P) > 0 and band[0] <= a * f * f / _area(P) <= band[1] and alike(P, f)]
         if near and not (plausible and any(0.4 <= a / d <= 2.5 for d in drawn)):
             return min(near)[1]
-    if len(rooms) == 1:
+    if one:
         size, (low, high), power = _area(rooms[0]), UNIT_ROOM_M2, 2
     else:
         size = max(max(p[0] for p in pts) - min(p[0] for p in pts), max(p[1] for p in pts) - min(p[1] for p in pts))
         (low, high), power = UNIT_FLOOR_M, 1
     if low <= size <= high:
         return None
-    fits = [(abs(math.log(size * f ** power) - math.log(math.sqrt(low * high))), k) for k, f in UNIT_FIXES.items() if low <= size * f ** power <= high]
+    fits = [(abs(math.log(size * f ** power) - math.log(math.sqrt(low * high))), k) for k, f in fixes.items() if low <= size * f ** power <= high]
     return min(fits)[1] if fits else None
 
 
@@ -714,7 +721,9 @@ def parse_dxf(text: str, *, across_m: float | None = None) -> dict[str, Any]:
         out.room(names.get(k), ring, "dxf", edges_are_walls=walls_role is None)
     if walls_role is not None:
         _dxf_by_layer(out, shapes, lines, m, outline=walls_role == "centerlines" and not rooms)
-    return out.result([{"id": "dxf", "name": "DXF", "elevation_m": 0.0}], "dxf", scale)
+    res = out.result([{"id": "dxf", "name": "DXF", "elevation_m": 0.0}], "dxf", scale)
+    res["unit_m"] = f if scale == "file" else None          # the header's unit, in metres (unit_slip)
+    return res
 
 
 def _segs(closed: bool, q: list[list[float]]) -> list[tuple[list[float], list[float]]]:
@@ -838,15 +847,39 @@ def _opening(group: list[tuple], lines: list, cells: _Cells) -> list[list[float]
 
 def _piece(group: list[tuple]) -> dict[str, Any]:
     """A piece of furniture's lines as a scan's object is kept (roomplan_import._extras): the box round them, turned
-    with their main direction. No height or kind: a DXF has neither."""
+    with their main direction. No height or kind: a DXF has neither; `marks` says what its lines inside show
+    (_marks), for its kind to be guessed (ws_house3d_import.guess_scan_furniture)."""
     pts = [p for e in group for p in e]
     t = RP._main_turn(group)  # noqa: SLF001
     c, s = math.cos(t), math.sin(t)
     us, vs = [p[0] * c - p[1] * s for p in pts], [p[0] * s + p[1] * c for p in pts]
     u, v = (min(us) + max(us)) / 2, (min(vs) + max(vs)) / 2
+    marks = _marks([((a[0] * c - a[1] * s, a[0] * s + a[1] * c), (b[0] * c - b[1] * s, b[0] * s + b[1] * c)) for a, b in group],
+                   (min(us), max(us), min(vs), max(vs)))
     return {"category": None, "center_m": [round(u * c + v * s, 3), round(v * c - u * s, 3)],
             "size_m": [round(max(us) - min(us), 3), round(max(vs) - min(vs), 3)], "height_m": None,
-            "angle_deg": round(math.degrees(-t), 1) + 0.0}
+            "angle_deg": round(math.degrees(-t), 1) + 0.0, **({"marks": marks} if marks else {})}
+
+
+def _marks(segs: list[tuple], box: tuple[float, float, float, float]) -> list[str]:
+    """What a piece's lines inside its outline show (review 2026-12-20), its segments laid along its box (u0, u1, v0,
+    v1): "across", a line across it near one end, at least 0.6 of its width (a bed's headboard or pillow line); "back",
+    a line along it near one long side, at least 0.6 of its length (a sofa's back). A line on the outline is no mark."""
+    u0, u1, v0, v1 = box
+    if u1 - u0 < v1 - v0:                                    # the long side along u
+        segs, (u0, u1, v0, v1) = [((a[1], a[0]), (b[1], b[0])) for a, b in segs], (v0, v1, u0, u1)
+    ln, wd, edge = u1 - u0, v1 - v0, 0.05
+    out = set()
+    for a, b in segs:
+        mu, mv = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+        du, dv = abs(b[0] - a[0]), abs(b[1] - a[1])
+        if min(mu - u0, u1 - mu, mv - v0, v1 - mv) <= edge or ln <= 0 or wd <= 0:
+            continue
+        if du <= 0.27 * dv and dv >= 0.6 * wd and min(mu - u0, u1 - mu) <= 0.35 * ln:
+            out.add("across")
+        elif dv <= 0.27 * du and du >= 0.6 * ln and min(mv - v0, v1 - mv) <= 0.35 * wd:
+            out.add("back")
+    return sorted(out)
 
 
 def _outline(lines: list) -> list[list[float]] | None:
