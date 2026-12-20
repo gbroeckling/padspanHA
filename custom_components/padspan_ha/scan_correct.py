@@ -320,7 +320,11 @@ def fit_plan(drawn: list, t: dict, img: tuple[int, int], scan: list, size: tuple
         # The scan's sides along the drawn room's: as they are (0), or turned a quarter (1).
         ways = [(a, b, *scales(a, b), i) for i, (a, b) in enumerate(((rs["w"], rs["h"]), (rs["h"], rs["w"])))]
     longest = 0 if (w0 >= h0) == (rs["w"] >= rs["h"]) else 1
-    fits = sorted((w for w in ways if within(w)), key=lambda w: (round(abs(math.log(w[6])), 6), w[7] != longest))
+    # The room's way round leaves a metre the same share of the picture both ways, or the share it has now (a picture
+    # whose pixels are themselves stretched, measured right): the nearer of the two decides; long side to long side
+    # only breaks a tie.
+    near = lambda w: min(abs(math.log(w[6])), abs(math.log(w[6] / r0)))  # noqa: E731
+    fits = sorted((w for w in ways if within(w)), key=lambda w: (round(near(w), 6), w[7] != longest))
     if not fits:
         return None
     other = fits[1] if len(fits) > 1 else None
@@ -671,8 +675,16 @@ def _undo_info(mdl: Any, ms: Any, scan_id: str) -> dict[str, Any] | None:
 _GONE = object()
 
 
+# On a plan's record but no part of its drawing: never taken for an edit, and kept as it is by an Undo.
+_NOT_DRAWING = ("size_note_hidden",)
+
+
+def _drawing(v: Any) -> Any:
+    return {k: x for k, x in v.items() if k not in _NOT_DRAWING} if isinstance(v, dict) else v
+
+
 def _fp(v: Any) -> str:
-    return hashlib.sha256(json.dumps(None if v is _GONE else v, sort_keys=True, default=str).encode()).hexdigest()[:20] + ("" if v is not _GONE else "-")
+    return hashlib.sha256(json.dumps(None if v is _GONE else _drawing(v), sort_keys=True, default=str).encode()).hexdigest()[:20] + ("" if v is not _GONE else "-")
 
 
 def _at(data: Any, path: list, make: bool = False) -> tuple[Any, Any]:
@@ -771,10 +783,14 @@ async def _put_back(hass: HomeAssistant, items: list[dict], force: bool = False)
         data = data3d if it["store"] == "house3d" else getattr(s, "data", None)
         if data is None:
             continue
-        if not force and _fp(_get(data, it["path"])) != it["after"]:
+        now = _get(data, it["path"])
+        if not force and _fp(now) != it["after"]:
             left += 0 if it["path"] == ["history"] else 1
             continue
-        _put(data, it["path"], it["before"][0] if it["before"] else _GONE)
+        back = it["before"][0] if it["before"] else _GONE
+        if isinstance(back, dict) and isinstance(now, dict):
+            back = {**_drawing(back), **{k: now[k] for k in _NOT_DRAWING if k in now}}
+        _put(data, it["path"], back)
         touched.add(it["store"])
         done += 1
     await _save(hass, st, touched, data3d if "house3d" in touched else None)

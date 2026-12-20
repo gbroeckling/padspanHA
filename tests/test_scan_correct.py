@@ -197,6 +197,19 @@ def test_a_long_room_stays_right_on_the_same_plan():
     assert fit["both_ways"] is False and fit["doubt"] is None
 
 
+@pytest.mark.parametrize("plan,room", [((10.0, 11.0), (3.8, 4.0)), ((10.0, 12.0), (4.0, 4.4))])
+def test_a_plan_measured_right_on_a_stretched_picture_is_left_as_it_is(plan, room):
+    """Review 2026-12-20: on a picture whose pixels are themselves stretched, a plan measured right leaves its metre a
+    different share of the picture each way; read by that alone, a near-square room came out the other way round and
+    a right plan was called 5 to 9 % off. The way round that leaves the plan as it is (or square) is the room's."""
+    t = {"origin_x_m": 0.0, "origin_y_m": 0.0, "scale_x_m": plan[0], "scale_y_m": plan[1], "rotation_rad": 0.0}
+    scan = [[0, 0], [room[0], 0], [room[0], room[1]], [0, room[1]]]
+    for turned in (0, 90):
+        fit = S.fit_plan(_box(*room, plan=plan), t, (1000, 1000), _turn(scan, turned))
+        assert fit["factor"] == pytest.approx([1.0, 1.0], abs=0.002) and fit["plan_m"]["new"] == pytest.approx(list(plan), abs=0.02)
+        assert fit["room_m"]["scan"] == pytest.approx(list(room), abs=0.001) and fit["turned"] is False
+
+
 def test_a_room_that_could_lie_either_way_says_so_and_turns_on_request():
     """3.2 x 3.1 m: either way round leaves the plan within a few % of a drawing to scale, so the card says so and the
     owner can turn it a quarter."""
@@ -418,6 +431,20 @@ def test_hide_keeps_the_size_note_away_on_the_plans_own_record(monkeypatch, tmp_
     assert ms.get_map("n1")["size_note_hidden"] is True and len(disk.writes) == writes + 1, "saved"
     assert _call(S.ws_scan_correct_hide_note, h, conn, map_id="n1") == {"ok": True} and len(disk.writes) == writes + 1, "once is enough"
     assert _call(S.ws_scan_correct_hide_note, h, conn, map_id="gone")["code"] == "not_found"
+
+
+def test_hiding_the_size_note_after_a_correction_is_not_an_edit_to_undo(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Review 2026-12-20: Hide wrote onto the plan's record, and Undo took that for an edit and left the plan's
+    drawing. Hide is no part of the drawing: Undo puts everything back, and the note stays hidden."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    before = json.loads(_everything(h, mdl, ms, cal))
+    assert _apply(h, conn, outline="scanned")["ok"] is True
+    assert _call(S.ws_scan_correct_hide_note, h, conn, map_id="n1") == {"ok": True}
+    out = _call(S.ws_scan_correct_undo, h, conn, map_id="n1")
+    assert out["ok"] is True and out["left_as_is"] == 0, out
+    assert ms.get_map("n1").pop("size_note_hidden") is True, "hidden it stays"
+    now = json.loads(_everything(h, mdl, ms, cal))
+    assert now == before, [k for k in before if now[k] != before[k]]
 
 
 def test_undo_after_the_plan_is_edited_leaves_its_drawing_and_puts_back_the_rest(monkeypatch, tmp_path, disk):  # noqa: F811

@@ -15,4 +15,5 @@
 - A scan read by an earlier version may hold the wrong outline (one took the bed for the room). Such a scan is refused: import it again.
 - Undo covers a plan's last correction, from the scan that made it.
 - Undo is refused as a whole if the plan was moved or measured again after the correction. The backup taken just before is then the way back (Manage → Data → Backup & Restore).
-- Once the corrected plan is changed in any way, Undo leaves its drawing as it is; the backup is the full way back.
+- Once the corrected plan is changed in any way (hiding its size note doesn't count), Undo leaves its drawing as it is; the backup is the full way back.
+- A scan whose room has a closet or a recess the plan's tracing leaves out reads as not a rectangle, so it takes one scale from its area: on a plan off by a different amount each way it can't fix both, and it can come out a few % off.
