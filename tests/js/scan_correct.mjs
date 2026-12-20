@@ -8,9 +8,11 @@
 // sizes, draws the scan over the traced room, and changes nothing until an outline is chosen and the button pressed;
 // apply and Undo send exactly what the server takes; a refusal and a scan with no room are said; the robovac's points
 // are said to stay; the "size looks wrong" note is quiet on a consistent plan and speaks on a stretched one or one with
-// another floor's exact size, only where its floor has a room scan, and Hide ends it for that plan; a near-square room
-// says the scan could lie either way round and turns it on a press; a refusal keeps the room picker; nothing for a
-// non-admin, in Sample or on a wall screen.
+// another floor's exact size, only where its floor has a room scan, and Hide ends it for that plan; a room that could lie
+// either way round shows both ways and picks neither, the correction waiting for the owner's pick, sent as he made it; a
+// poor match is a warning with the room picker, corrected only "anyway", the warning accepted; every question (a refusal,
+// no room, a warning, either way round) offers the line-up by hand, and any other correction a quiet link to it; nothing
+// for a non-admin, in Sample or on a wall screen.
 //
 // usage: scan_correct.mjs <www/padspan-ha dir>
 // prints one JSON line: { cases: {name: ok}, failures: [...] }
@@ -50,19 +52,27 @@ const BARE = { id: "b1", name: "Bare plan", floor_id: "main", created: "2026-01-
 const TFS = { n1: { scale_x_m: 10, scale_y_m: 8 }, s1: { scale_x_m: 3.4, scale_y_m: 2.8 }, u1: { scale_x_m: 10, scale_y_m: 8 }, b1: { scale_x_m: 10, scale_y_m: 8 } };
 
 const PANTRY = { map_id: "n1", plan: "Main plan", room: "Pantry", score: 1.2, suggested: false };
+const FLOOR_MAPS = [{ id: "n1", name: "Main plan", kind: "plan" }];
+const SQUARE = [{ turn: false, factor: [0.877, 0.752], how: "square", room_m: { scan: [3.4, 3.0], plan: [3.88, 3.99] }, overlay: { crop: [0, 0, 1, 1], drawn: KITCHEN, scanned: KITCHEN } },
+  { turn: true, factor: [0.812, 0.812], how: "measured", room_m: { scan: [3.0, 3.4], plan: [3.88, 3.99] }, overlay: { crop: [0, 0, 1, 1], drawn: KITCHEN, scanned: KITCHEN } }];
 function preview(p, o, h) {
-  if (o.noRoom) return { ok: true, rooms: [], map_id: null, room: null, undo: null, message: "No plan of this floor has a room traced that this scan could be." };
-  if (o.poorMatch && p.room !== "Pantry") {
-    return { ok: false, code: "poor_match", message: "This scan and Kitchen as traced share only 59% of their area once fitted (85% is needed), so the scan can't say the plan's size.",
-      rooms: [{ map_id: "n1", plan: "Main plan", room: "Kitchen", score: 6.9, suggested: true }, PANTRY], map_id: "n1", room: "Kitchen", plan: "Main plan" };
+  if (o.noRoom) return { ok: true, rooms: [], maps: FLOOR_MAPS, map_id: null, room: null, undo: null, message: "No plan of this floor has a room traced that this scan could be." };
+  if (o.noFit) {
+    return { ok: false, code: "no_fit", message: "The scan and this room are too different to be the same room. Pick the room the scan is of.",
+      rooms: [{ map_id: "n1", plan: "Main plan", room: "Kitchen", score: 6.9, suggested: true }, PANTRY], maps: FLOOR_MAPS, map_id: "n1", room: "Kitchen", plan: "Main plan" };
   }
+  const warned = o.poorMatch && p.room !== "Pantry";
   const chosen = p.outline || null, done = h.applied;
   return {
-    ok: true, rooms: [{ map_id: "n1", plan: "Main plan", room: "Kitchen", score: 6.9, suggested: true }], map_id: "n1", plan: "Main plan", room: "Kitchen", floor_id: "main",
+    ...(warned ? { warning: { code: "poor_match", message: "This scan and Kitchen as traced share only 59% of their area once fitted (85% is usual for the same room), so the size it gives may be wrong." },
+      rooms: [{ map_id: "n1", plan: "Main plan", room: "Kitchen", score: 6.9, suggested: true }, PANTRY] } : {}),
+    ...(o.square && !done ? { ways: SQUARE, which_way: p.turn === undefined, turn: p.turn === undefined ? null : p.turn } : {}),
+    maps: FLOOR_MAPS,
+    ok: true, rooms: [{ map_id: "n1", plan: "Main plan", room: "Kitchen", score: 6.9, suggested: true }, ...(warned ? [PANTRY] : [])], map_id: "n1", plan: "Main plan", room: p.room || "Kitchen", floor_id: "main",
     fit: done ? { factor: [1, 1], how: "measured", why_one: null, room_m: { scan: [3.4, 2.4], plan: [3.4, 2.4] }, scan_rect: [3.4, 2.4] }
       : o.shaped ? { factor: [0.9, 0.9], how: "one", why_one: "shaped", room_m: { scan: [4, 4], plan: [4.4, 4.4] }, scan_rect: [4, 4], match: 0.95, both_ways: false, turned: false }
-      : o.square ? { factor: p.turn ? [0.77, 0.85] : [0.877, 0.752], how: p.turn ? "measured" : "square", why_one: null, room_m: { scan: p.turn ? [3.0, 3.4] : [3.4, 3.0], plan: [3.88, 3.99] },
-        scan_rect: p.turn ? [3.0, 3.4] : [3.4, 3.0], match: 0.97, both_ways: true, turned: !!p.turn }
+      : o.square ? { factor: SQUARE[p.turn ? 1 : 0].factor, how: SQUARE[p.turn ? 1 : 0].how, why_one: null, room_m: SQUARE[p.turn ? 1 : 0].room_m,
+        scan_rect: SQUARE[p.turn ? 1 : 0].room_m.scan, match: 0.97, both_ways: true, turned: !!p.turn }
       : { factor: [0.85, 0.8], how: "measured", why_one: null, room_m: { scan: [3.4, 2.4], plan: [4, 3] }, scan_rect: [3.4, 2.4], match: 0.94, fits_both_ways: true },
     outline: { kind: "stepped", step_m: 0.4, along_m: 1, side_m: 3.4, options: ["drawn", "rectangle", "scanned"], chosen },
     changes: { rooms: 1, receivers: 1, points: 2, devices: 2, walls: 1, beacons: 1, zones: 2, furniture: 1, openings: 1 }, shift_m: 0.98,
@@ -214,7 +224,7 @@ for (const [name, o] of [["a non-administrator", { admin: false }], ["Sample", {
   check("No room: said plainly, no button to press", text.includes("No plan of this floor has a room traced that this scan could be.") && !q(root, '[data-scanfix="apply"]'), text);
 }
 
-// ── A near-square room: either way round, turned on a press ──
+// ── A room that could lie either way round: both said and drawn, neither picked; the correction waits for the pick ──
 {
   const h = house({ square: true });
   let root = await render(h);
@@ -222,32 +232,54 @@ for (const [name, o] of [["a non-administrator", { admin: false }], ["Sample", {
   await settle();
   root = await render(h);
   let card = q(root, '[data-scanfix="card"]');
-  const says = (q(card, '[data-scanfix="turn-says"]') || {}).textContent || "";
-  check("Turn: a near-square room says the scan could lie either way round", says.includes("This room is nearly square, so the scan could lie either way round on it.")
-    && ((q(card, '[data-scanfix="turn"]') || {}).textContent || "") === "Turn the scan a quarter", says);
-  q(card, '[data-scanfix="turn"]').click();
+  const ways = q(card, '[data-scanfix="ways"]'), says = all(card, '[data-scanfix="way-says"]').map(w => w.textContent);
+  check("Ways: both said side by side, each drawn, neither picked", !!ways && says.length === 2
+    && says[0] === "Across: the plan is 14% too big.Down: the plan is 33% too big." && says[1] === "Both ways: the plan is 23% too big."
+    && all(ways, '[data-scanfix="drawing"]').length === 2 && !q(card, '[data-scanfix="way-0"]').checked && !q(card, '[data-scanfix="way-1"]').checked
+    && ways.textContent.includes("As laid") && ways.textContent.includes("Turned a quarter"), says);
+  const r0 = q(card, '[data-scanfix="outline-rectangle"]');
+  r0.checked = true; r0.dispatchEvent(new Event("change"));
+  await settle();
+  root = await render(h);
+  card = q(root, '[data-scanfix="card"]');
+  check("Ways: with the outline chosen, the correction still waits for the way round", q(card, '[data-scanfix="apply"]').disabled === true
+    && card.textContent.includes("Pick which way the room lies first."));
+  q(card, '[data-scanfix="apply"]').click();
+  await settle();
+  check("Ways: pressed before the pick, nothing is sent", sent(h, "padspan_ha/scan_correct_apply").length === 0);
+  check("Ways: a question, so the line-up by hand is offered beside it", !!q(card, '[data-scanfix="hand-open"]')
+    && card.textContent.includes("Or line the scan up yourself"));
+  const w1 = q(card, '[data-scanfix="way-1"]');
+  w1.checked = true; w1.dispatchEvent(new Event("change"));
   await settle();
   root = await render(h);
   card = q(root, '[data-scanfix="card"]');
   const pv = sent(h, "padspan_ha/scan_correct_preview");
-  check("Turn: pressed, it asks again with the turn and says so", pv.length === 2 && JSON.stringify(pv[1]) === JSON.stringify(
-    { type: "padspan_ha/scan_correct_preview", scan_id: "s1", map_id: "n1", room: "Kitchen", turn: true })
-    && ((q(card, '[data-scanfix="turn-says"]') || {}).textContent || "").includes("The scan is turned a quarter")
-    && ((q(card, '[data-scanfix="turn"]') || {}).textContent || "") === "Turn it back" && card.textContent.includes("Across: the plan is 30% too big."), pv);
-  const r = q(card, '[data-scanfix="outline-rectangle"]');
-  r.checked = true; r.dispatchEvent(new Event("change"));
+  check("Ways: picked, it asks again with that way said", JSON.stringify(pv[pv.length - 1]) === JSON.stringify(
+    { type: "padspan_ha/scan_correct_preview", scan_id: "s1", map_id: "n1", room: "Kitchen", outline: "rectangle", turn: true })
+    && q(card, '[data-scanfix="way-1"]').checked && !q(card, '[data-scanfix="apply"]').disabled, pv);
+  q(card, '[data-scanfix="apply"]').click();
   await settle();
-  root = await render(h);
-  q(root, '[data-scanfix="apply"]').click();
-  await settle();
-  check("Turn: apply sends the turn too", JSON.stringify(sent(h, "padspan_ha/scan_correct_apply")) === JSON.stringify(
+  check("Ways: apply sends the way said", JSON.stringify(sent(h, "padspan_ha/scan_correct_apply")) === JSON.stringify(
     [{ type: "padspan_ha/scan_correct_apply", scan_id: "s1", map_id: "n1", room: "Kitchen", outline: "rectangle", turn: true }]), h.calls);
-  const h2 = house();
+  const h2 = house({ square: true });
   root = await render(h2);
   q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click();
   await settle();
   root = await render(h2);
-  check("Turn: not offered on a room that can lie only one way", !q(root, '[data-scanfix="turn"]') && !q(root, '[data-scanfix="turn-says"]'));
+  const w0 = q(root, '[data-scanfix="way-0"]');
+  w0.checked = true; w0.dispatchEvent(new Event("change"));
+  await settle();
+  const pv2 = sent(h2, "padspan_ha/scan_correct_preview");
+  check("Ways: the way as laid is said too (turn false), never left to a default", pv2[pv2.length - 1].turn === false, pv2);
+  const h3 = house();
+  root = await render(h3);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click();
+  await settle();
+  root = await render(h3);
+  check("Ways: not asked on a room that can lie only one way", !q(root, '[data-scanfix="ways"]') && !q(root, '[data-scanfix="way-0"]'));
+  const quiet = q(root, '[data-scanfix="hand-open"]');
+  check("By hand: on a correction with no question, a quiet link to line it up by hand", !!quiet && !(q(root, '[data-scanfix="card"]').textContent || "").includes("Or line the scan up yourself"));
 }
 {
   const h = house({ shaped: true });
@@ -265,18 +297,47 @@ for (const [name, o] of [["a non-administrator", { admin: false }], ["Sample", {
   q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click();
   await settle();
   root = await render(h);
-  const card = q(root, '[data-scanfix="card"]');
+  let card = q(root, '[data-scanfix="card"]');
   const text = card ? card.textContent : "";
   const sel = card && q(card, '[data-scanfix="room"]');
-  check("Refused match: the server's reason said, no button to press, the room picker kept", text.includes("share only 59% of their area once fitted")
-    && !q(card, '[data-scanfix="apply"]') && !!sel && sel.options.length === 2, text);
-  sel.value = JSON.stringify(["n1", "Pantry"]);
-  sel.dispatchEvent(new Event("change"));
+  check("Warning: a poor match said with its reason, the whole correction shown, the room picker kept", text.includes("share only 59% of their area once fitted")
+    && !!q(card, '[data-scanfix="moves"]') && !!sel && sel.options.length === 2, text);
+  check("Warning: the line-up by hand offered beside it", !!q(card, '[data-scanfix="hand-open"]') && text.includes("Or line the scan up yourself"));
+  const r = q(card, '[data-scanfix="outline-rectangle"]');
+  r.checked = true; r.dispatchEvent(new Event("change"));
   await settle();
   root = await render(h);
-  const pv = sent(h, "padspan_ha/scan_correct_preview");
-  check("Refused match: another room picked is asked for", JSON.stringify(pv[pv.length - 1]) === JSON.stringify(
-    { type: "padspan_ha/scan_correct_preview", scan_id: "s1", map_id: "n1", room: "Pantry" }) && !!q(root, '[data-scanfix="apply"]'), pv);
+  const go = q(root, '[data-scanfix="apply"]');
+  check("Warning: the button says it corrects anyway", !!go && go.textContent === "Correct it anyway" && !go.disabled);
+  go.click();
+  await settle();
+  check("Warning: corrected anyway, the warning accepted in what is sent", JSON.stringify(sent(h, "padspan_ha/scan_correct_apply")) === JSON.stringify(
+    [{ type: "padspan_ha/scan_correct_apply", scan_id: "s1", map_id: "n1", room: "Kitchen", outline: "rectangle", accept_warning: true }]), h.calls);
+  const h2 = house({ poorMatch: true });
+  root = await render(h2);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click();
+  await settle();
+  root = await render(h2);
+  const sel2 = q(root, '[data-scanfix="room"]');
+  sel2.value = JSON.stringify(["n1", "Pantry"]);
+  sel2.dispatchEvent(new Event("change"));
+  await settle();
+  root = await render(h2);
+  const pv = sent(h2, "padspan_ha/scan_correct_preview");
+  card = q(root, '[data-scanfix="card"]');
+  check("Warning: another room picked is asked for, and with no warning the button is the usual one", JSON.stringify(pv[pv.length - 1]) === JSON.stringify(
+    { type: "padspan_ha/scan_correct_preview", scan_id: "s1", map_id: "n1", room: "Pantry" })
+    && !card.textContent.includes("share only") && q(card, '[data-scanfix="apply"]').textContent === "Correct the plan from this scan", pv);
+}
+for (const [name, o] of [["Refused (no fit)", { noFit: true }], ["No room to match", { noRoom: true }]]) {
+  const h = house(o);
+  let root = await render(h);
+  q(rowOf(root, "Kitchen scan"), '[data-scanfix="open"]').click();
+  await settle();
+  root = await render(h);
+  const card = q(root, '[data-scanfix="card"]');
+  check(`${name}: the line-up by hand offered`, !!q(card, '[data-scanfix="hand-open"]') && card.textContent.includes("Or line the scan up yourself")
+    && !q(card, '[data-scanfix="apply"]'), card && card.textContent);
 }
 
 // ── The size note ──

@@ -915,11 +915,12 @@ def _prepare_hand(hass: HomeAssistant, sm: dict, S: list, floor: str, rooms: lis
     h = _hand_in(hand)
     maps = floor_maps(hass, sm)
     o = next((m for m in maps if m["id"] == h["with"]), None)
-    base = {"rooms": rooms, "maps": maps, "floor_id": floor, "scan": sm}
+    where = {"rooms": rooms, "maps": maps, "floor_id": floor}         # what a refusal says besides its words
+    base = {**where, "scan": sm}
     if o is None:
-        raise Refused("no_map", "That map isn't on the scan's floor, or has no size yet. Pick another.", **base)
+        raise Refused("no_map", "That map isn't on the scan's floor, or has no size yet. Pick another.", **where)
     if map_id and map_id != o["id"]:
-        raise Refused("no_map", "Line the scan up with the map you pressed it for.", **base)
+        raise Refused("no_map", "Line the scan up with the map you pressed it for.", **where)
     om, ot = ms.get_map(o["id"]), mdl.map_transform(o["id"])
     scan_t = mdl.map_transform(str(sm["id"])) or {}
     dims = (float(scan_t["scale_x_m"]), float(scan_t["scale_y_m"]))
@@ -929,12 +930,12 @@ def _prepare_hand(hass: HomeAssistant, sm: dict, S: list, floor: str, rooms: lis
     few = h["pairs"] is not None and sum(1 for pr in h["pairs"] if pr[2]) < 2
     if o["kind"] != "plan":
         if h["overlay"] is not None:
-            raise Refused("measured", f"{o['name']} is measured too, so its size can't change: tie points on it instead.", **base)
+            raise Refused("measured", f"{o['name']} is measured too, so its size can't change: tie points on it instead.", **where)
         if h["pairs"] is None or few:
             return {**base, "mode": "place", "map_id": o["id"], "room": None, "fit": None}
         rig = solve_rigid(dims, ot, h["pairs"])
         if rig is None:
-            raise Refused("close", "The points on the scan are too close together to say how it lies. Tap them further apart.", **base)
+            raise Refused("close", "The points on the scan are too close together to say how it lies. Tap them further apart.", **where)
         new_s = {"origin_x_m": round(rig["origin"][0], 4), "origin_y_m": round(rig["origin"][1], 4), "rotation_rad": round(rig["rotation_rad"], 6)}
         mid_was = fabric_truth.placement_metres(scan_t, 0.5, 0.5)
         mid_now = fabric_truth.placement_metres({**scan_t, **new_s}, 0.5, 0.5)
@@ -959,13 +960,13 @@ def _prepare_hand(hass: HomeAssistant, sm: dict, S: list, floor: str, rooms: lis
         rel = solve_points(t, dims, h["pairs"])
         if rel is None:
             raise Refused("close", "The points on the scan are too close together, or don't agree, to say the plan's size. Tap them "
-                          "further apart, at corners you can find on both.", **base)
+                          "further apart, at corners you can find on both.", **where)
     fit = hand_fit(t, img, S, rel, pts) if rel else None
     if fit is None:
-        raise Refused("hand", "The line-up sent isn't readable. Start it again.", **base)
+        raise Refused("hand", "The line-up sent isn't readable. Start it again.", **where)
     if not all(FACTOR[0] <= v <= FACTOR[1] for v in fit["factor"]):
         raise Refused("hand_size", "Lined up like this, the plan would be more than four times bigger or smaller than it is: that "
-                      "isn't the room. Check the points, or start again.", **base)
+                      "isn't the room. Check the points, or start again.", **where)
     options, chosen = ["drawn"], "drawn"
     if pts:
         kind = fit["outline"]["kind"]

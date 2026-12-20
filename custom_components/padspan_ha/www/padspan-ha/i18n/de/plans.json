@@ -406,8 +406,12 @@
 },
 "Hide": "Ausblenden",
 "The room isn't a rectangle, so its walls can't give each direction its own scale: one scale is used both ways, from its area.": "Der Raum ist kein Rechteck, daher können seine Wände nicht jeder Richtung einen eigenen Maßstab geben: Ein Maßstab gilt für beide Richtungen, aus seiner Fläche.",
-"The scan is turned a quarter from the way it was first laid.": "Der Scan ist gegenüber der ersten Lage um eine Vierteldrehung gedreht.",
-"This room is nearly square, so the scan could lie either way round on it. It was laid the way that keeps a metre closest to the same share of the picture both ways. If the green outline lies the other way round from the room, turn the scan.": "Dieser Raum ist fast quadratisch, daher kann der Scan in beiden Ausrichtungen auf ihm liegen. Er wurde so gelegt, dass ein Meter in beiden Richtungen möglichst denselben Anteil des Bildes einnimmt. Liegt der grüne Umriss andersherum als der Raum, dreh den Scan.",
-"Turn it back": "Zurückdrehen",
-"Turn the scan a quarter": "Scan um eine Vierteldrehung drehen"
+"The scan now lies where {map} has it: turned {deg}°, moved {d}.": "Der Scan liegt jetzt dort, wo {map} ihn hat: um {deg}° gedreht, um {d} verschoben.",
+"This room is nearly square, so the scan could lie either way round on it, and each way gives the plan another size. Which way does it lie? Compare the green outline with the room.": "Dieser Raum ist fast quadratisch, also könnte der Scan in beiden Richtungen auf ihm liegen, und jede Richtung gibt dem Grundriss eine andere Größe. Wie herum liegt er? Vergleiche den grünen Umriss mit dem Raum.",
+"Turned a quarter": "Eine Vierteldrehung gedreht",
+"As laid": "Wie gelegt",
+"This scan was lined up with {map}.": "Dieser Scan wurde an {map} ausgerichtet.",
+"Open its line-up again": "Die Ausrichtung wieder öffnen",
+"Correct it anyway": "Trotzdem korrigieren",
+"Pick which way the room lies first.": "Wähle zuerst, wie herum der Raum liegt."
 }

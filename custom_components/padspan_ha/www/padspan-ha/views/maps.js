@@ -762,7 +762,9 @@ function _library(ctx, maps, activeId, helpBtn, isBasic){
     { const c = CARRY && CARRY.line(ctx, m); if (c) left.appendChild(c); }
     if (SCANFIX) {
       // What the plan editor reads of its plans, handed in (scan_correct.js reads no placement or traced room itself).
-      const o = { tfs: ctx.state.model?.map_transforms || {}, onMeasure: () => _openMeasure(ctx, m.id), onScan: () => ROUGH && ROUGH.startWalk(ctx),
+      // `place`: the placement maths, for the line-up by hand (scan_lineup.js).
+      const o = { tfs: ctx.state.model?.map_transforms || {}, place: { toMetres: mapFracToMetres, toFrac: metresToMapFrac },
+        onMeasure: () => _openMeasure(ctx, m.id), onScan: () => ROUGH && ROUGH.startWalk(ctx),
         traced: (p) => Object.values(p.room_bounds || {}).some(b => b && (b.type || "poly") === "poly" && Array.isArray(b.points) && b.points.length >= 3) };
       const n = SCANFIX.sizeNote(ctx, m, maps, o); if (n) left.appendChild(n);
       const c = SCANFIX.line(ctx, m, maps, o); if (c) left.appendChild(c);

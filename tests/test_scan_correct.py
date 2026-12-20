@@ -821,4 +821,15 @@ def test_the_panel_card_and_the_size_note():
     lines = [ln for ln in res.stdout.splitlines() if ln.startswith("{")]
     assert lines, f"the harness itself failed:\n{res.stderr[-3000:]}"
     out = json.loads(lines[-1])
-    assert len(out["cases"]) >= 45 and not out["failures"], json.dumps(out["failures"], indent=1)
+    assert len(out["cases"]) >= 55 and not out["failures"], json.dumps(out["failures"], indent=1)
+
+
+@pytest.mark.skipif(_NODE is None, reason="node is not installed")
+def test_the_panel_line_up_by_hand():
+    """tests/js/scan_lineup.mjs: the overlay's maths, the tie points and their misses, the floor's maps, what a line-up
+    sends, through the real Mapping view, against a fake server."""
+    res = subprocess.run([_NODE, str(_ROOT / "tests" / "js" / "scan_lineup.mjs"), str(_WWW)], capture_output=True, text=True, timeout=180)
+    lines = [ln for ln in res.stdout.splitlines() if ln.startswith("{")]
+    assert lines, f"the harness itself failed:\n{res.stderr[-3000:]}"
+    out = json.loads(lines[-1])
+    assert len(out["cases"]) >= 40 and not out["failures"], json.dumps(out["failures"], indent=1)

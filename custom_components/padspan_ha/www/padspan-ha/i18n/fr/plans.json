@@ -406,8 +406,12 @@
 },
 "Hide": "Masquer",
 "The room isn't a rectangle, so its walls can't give each direction its own scale: one scale is used both ways, from its area.": "La pièce n'est pas un rectangle, donc ses murs ne peuvent pas donner à chaque sens sa propre échelle : une seule échelle sert dans les deux sens, d'après sa surface.",
-"The scan is turned a quarter from the way it was first laid.": "Le scan est tourné d'un quart de tour par rapport à sa première position.",
-"This room is nearly square, so the scan could lie either way round on it. It was laid the way that keeps a metre closest to the same share of the picture both ways. If the green outline lies the other way round from the room, turn the scan.": "Cette pièce est presque carrée, donc le scan peut s'y poser dans les deux sens. Il a été posé de façon qu'un mètre occupe autant que possible la même part de l'image dans les deux sens. Si le contour vert est posé dans l'autre sens que la pièce, tournez le scan.",
-"Turn it back": "Le remettre",
-"Turn the scan a quarter": "Tourner le scan d'un quart de tour"
+"The scan now lies where {map} has it: turned {deg}°, moved {d}.": "Le scan est maintenant là où {map} le place : tourné de {deg}°, déplacé de {d}.",
+"This room is nearly square, so the scan could lie either way round on it, and each way gives the plan another size. Which way does it lie? Compare the green outline with the room.": "Cette pièce est presque carrée : le scan peut s’y poser dans un sens ou dans l’autre, et chaque sens donne au plan une autre taille. Dans quel sens est-elle ? Comparez le contour vert à la pièce.",
+"Turned a quarter": "Tourné d’un quart de tour",
+"As laid": "Tel que posé",
+"This scan was lined up with {map}.": "Ce scan a été aligné sur {map}.",
+"Open its line-up again": "Rouvrir son alignement",
+"Correct it anyway": "Corriger quand même",
+"Pick which way the room lies first.": "Choisissez d’abord dans quel sens est la pièce."
 }
