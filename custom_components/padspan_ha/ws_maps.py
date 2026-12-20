@@ -1222,6 +1222,15 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
     except Exception:  # noqa: BLE001 — the plan is saved either way: it is only not placed
         _quiet_error("ws_maps:scan_create_model")
         _LOGGER.debug("PadSpan: a scan could not be placed among the floor's rooms", exc_info=True)
+    # Kept on the record as scan.placed, the answer's very keys (None on a floor with no rooms), so the scan's
+    # correction (feat/lidar-correct) reads later what the upload said: the room, the pick, the size gap, turn_unsure.
+    try:
+        rec = ms.get_map(info["id"]) or info
+        rec.setdefault("scan", info["scan"])["placed"] = dict(placed) if placed is not None else None
+        info["scan"]["placed"] = rec["scan"]["placed"]
+        await ms.store.async_save(ms.data)
+    except Exception:  # noqa: BLE001 — the answer still says it; only the record misses it
+        _quiet_error("ws_maps:scan_create_placed_kept")
     connection.send_result(msg["id"], {"ok": True, "map": info, "rooms": len(frame["rooms"]), "walls": len(frame["walls"]),
                                        **({"placed": placed} if placed is not None else {}),
                                        "heights_m": info["scan"]["heights_m"], "warnings": parsed.get("warnings") or [],

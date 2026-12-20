@@ -708,6 +708,9 @@ def test_a_scan_dxf_goes_into_the_room_picked_even_drawn_too_big_with_the_size_g
     p = out["placed"]
     assert p["fit"] is True and p["room"] == "SpareBedroom" and p["picked"] is True and out["map"]["scan"]["room_pick"] == "SpareBedroom", p
     assert p["size_ratio_x"] == pytest.approx(1.14, abs=0.02) and p["size_ratio_y"] == pytest.approx(1.33, abs=0.02) and 0 < p["fit_score"] < 1, p
+    kept = ms.get_map(out["map"]["id"])["scan"]["placed"]
+    assert kept == p and out["map"]["scan"]["placed"] == p, "the answer's placed kept on the record, same keys (scan.placed)"
+    assert ms.get_map(left["map"]["id"])["scan"]["placed"] == left["placed"], "an unpicked placement kept too"
     t = mdl.map_transform(out["map"]["id"])
     c, s = math.cos(t["rotation_rad"]), math.sin(t["rotation_rad"])
     frame = RP.plan_frame(PF.parse_plan_file(_dxf(_scan_dxf())))
