@@ -150,26 +150,34 @@ def _segment(surface: dict) -> tuple[list[float], list[float]] | None:
     return _apply(m, (-hw, 0.0, 0.0)), _apply(m, (hw, 0.0, 0.0))
 
 
-def _outline_from_walls(walls: list[dict]) -> list[list[float]] | None:
-    """Chain wall segments end to nearest end into one outline."""
-    segs = [s for s in (_segment(w) for w in walls) if s]
+def _chain(segs: list, join_m: float = _JOIN_M) -> list[tuple] | None:
+    """Wall segments in the order they run round a room, end to nearest end, each turned to run the same way; None
+    with fewer than three or an end further than join_m from the next."""
     if len(segs) < 3:
         return None
-    ring = [segs[0][0], segs[0][1]]
-    left = segs[1:]
+    out = [tuple(segs[0])]
+    left = [tuple(s) for s in segs[1:]]
     while left:
-        tail = ring[-1]
+        tail = out[-1][1]
         best_i, best_d, best_flip = 0, math.inf, False
         for i, (a, b) in enumerate(left):
             for flip, end in ((False, a), (True, b)):
                 d = math.dist(tail, end)
                 if d < best_d:
                     best_i, best_d, best_flip = i, d, flip
-        if best_d > _JOIN_M:
+        if best_d > join_m:
             return None
         a, b = left.pop(best_i)
-        ring.append(a if best_flip else b)
-    ring = _clean_ring(ring)
+        out.append((b, a) if best_flip else (a, b))
+    return out
+
+
+def _outline_from_walls(walls: list[dict]) -> list[list[float]] | None:
+    """Chain wall segments end to nearest end into one outline."""
+    chain = _chain([s for s in (_segment(w) for w in walls) if s])
+    if chain is None:
+        return None
+    ring = _clean_ring([chain[0][0]] + [b for _a, b in chain])
     return ring if len(ring) >= 3 else None
 
 

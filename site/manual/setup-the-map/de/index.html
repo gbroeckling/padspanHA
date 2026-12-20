@@ -367,7 +367,12 @@ Feld über der Datei ein; bleibt es leer, wird der Maßstab aus ihren Türen gen
 <li><b>DXF</b> aus einem CAD-Programm, als Text gespeichert (nicht binär, nicht DWG). Jede geschlossene
 Polylinie wird ein Raum, benannt nach dem Text darin; Linien und offene Polylinien sind Wände.
 Die Einheit kommt aus der Einstellung der Zeichnung (<code>$INSUNITS</code>); eine Zeichnung ohne braucht
-ihre Breite.</li>
+ihre Breite. Sagen die Layer einer Zeichnung, was sie enthalten (ein Layer für die Wände, wie ihn
+die DXF einer Raumscan-App hat, oder <code>A-WALL</code> in den Namen eines CAD-Standards), liest PadSpan sie
+danach: Nur der Wand-Layer zeichnet Wände (seine Mittellinien, wo er welche hat), die Türen und
+Fenster auf ihren Layern werden Öffnungen in diesen Wänden, Möbel werden blass gezeichnet, und
+Bemaßungen bleiben weg. Ist kein Raum darin gezeichnet, wird der Raum genommen, um den die
+Mittellinien der Wände laufen.</li>
 <li><b>Floorplanner</b>: Exportiere das Projekt (Quick Export, wo dein Projekt es anbietet) und wähle
 die <code>.fml</code>-Datei aus dem ZIP oder das ZIP selbst. Ihre Wände, Türen, Fenster und Räume kommen
 herein.</li>

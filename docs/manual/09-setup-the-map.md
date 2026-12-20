@@ -302,7 +302,12 @@ the list, the rougher the plan.
      (each taken as 85 cm), and you measure one length to make it exact.
    - **DXF** from a CAD program, saved as text (not binary, not DWG). Each closed polyline becomes a
      room, named by the text inside it; lines and open polylines are walls. The unit comes from the
-     drawing's own setting (`$INSUNITS`); a drawing without one needs its width typed.
+     drawing's own setting (`$INSUNITS`); a drawing without one needs its width typed. A drawing whose
+     layers say what they hold (a layer for its walls, as a room-scanning app's DXF has, or `A-WALL`
+     in a CAD standard's names) is read by them: only the walls layer draws walls (its centre lines
+     where it has them), the doors and windows on their layers become openings in those walls,
+     furniture is drawn faintly, and dimensions are left out. With no room drawn in it, the room its
+     wall centre lines run round is taken.
    - **Floorplanner**: export the project (Quick Export, where your project offers it) and pick the
      `.fml` file from the zip, or the zip itself. Its walls, doors, windows and rooms come in.
 
