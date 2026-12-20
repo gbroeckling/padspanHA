@@ -1289,9 +1289,9 @@ function _upload(ctx, helpBtn, isBasic){
   const _roughOn = !!ROUGH && ctx.state.dataMode === "live";
   // The ways to a plan open straight under their own button, above the form two of them lead to.
   if (_roughOn) {
-    // On an iPhone or iPad with LiDAR (rough_plan.js phoneFirst, asked here so the list has the answer when opened): a
-    // floor with no plan offers its scan here, before the list (which starts with it when open).
-    if (ROUGH.phoneFirst(ctx) && !ROUGH.isOpen(ctx) && !(ctx.state.maps?.list || []).some(m => String(m.floor_id || "main") === String(floorSel.value))) {
+    // On an iPhone or iPad with LiDAR (rough_plan.js phoneFirst, asked here so the list has the answer when opened): an
+    // indoor floor with no plan offers its scan here, before the list (which starts with it when open).
+    if (ROUGH.phoneFirst(ctx) && !ROUGH.isOpen(ctx) && !isOutdoorFloorId(floorSel.value) && !(ctx.state.maps?.list || []).some(m => String(m.floor_id || "main") === String(floorSel.value))) {
       const offer = ROUGH.phoneOffer(ctx, { floorId: () => floorSel.value });
       if (offer) card.appendChild(offer);
     }
@@ -10275,7 +10275,9 @@ function _lightsTourCard(ctx, wrap, paid, place = paid){
     close();
   };
 
-  const card = el("div", { style:
+  // On a phone it sits above the bottom bar (styles.css .ps-tour-card): over it, it took every tap meant for Mapping,
+  // Calibration and More (2026-12-18, 390 px wide).
+  const card = el("div", { class: "ps-tour-card", style:
     "position:fixed;right:18px;bottom:18px;width:320px;max-width:calc(100vw - 36px);z-index:400;"
     + "background:#0a1a12;border:1px solid #2d6a4f;border-radius:12px;padding:14px 16px;"
     + "box-shadow:0 8px 28px rgba(0,0,0,.5)" });

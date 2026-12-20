@@ -102,11 +102,8 @@
 "A phone without it can't do this. Borrow one that has it, or close this and choose another way to get a plan.": "Een telefoon zonder sensor kan dit niet. Leen er een die hem wel heeft, of sluit dit en kies een andere manier om aan een plattegrond te komen.",
 "Get the house ready": "Het huis klaarmaken",
 "Open every door on this floor, and turn the lights on.": "Open elke deur op deze verdieping en doe de lichten aan.",
-"Start at one end of the floor, with the battery charged. You'll walk through every room on this floor in one go.": "Begin aan één kant van de verdieping, met een opgeladen batterij. Je loopt in één keer door elke kamer op deze verdieping.",
 "Scan the floor": "De verdieping scannen",
 "In each room, turn right round so the phone sees every wall from floor to ceiling. White lines appear on the walls it has found.": "Draai in elke kamer helemaal rond zodat de telefoon elke muur van vloer tot plafond ziet. Op de gevonden muren verschijnen witte lijnen.",
-"Walk through each doorway into the next room without stopping the scan, if the app lets you. One scan for the whole floor is best.": "Loop door elke deuropening naar de volgende kamer zonder de scan te stoppen, als de app dat toelaat. Eén scan voor de hele verdieping is het best.",
-"When every room on this floor is done, press Done or Finish in the app.": "Als elke kamer op deze verdieping klaar is, druk je in de app op “Done” of “Finish”.",
 "Save the scan as a file": "De scan als bestand bewaren",
 "Choose \"Save to Files\", and remember where you put it (\"On My iPhone\" is fine).": "Kies “Bewaar in Bestanden” en onthoud waar je hem zet (“Op mijn iPhone” is prima).",
 "Give the scan to PadSpan": "De scan aan PadSpan geven",
@@ -307,7 +304,9 @@
 "Check it is the DXF or USDZ file the scanning app saved, and try again.": "Controleer of het het DXF- of USDZ-bestand is dat de scan-app bewaarde, en probeer het opnieuw.",
 "The scan file (.dxf, .usdz or .json):": "Het scanbestand (.dxf, .usdz of .json):",
 "OpenPlan3D on the App Store": "OpenPlan3D in de App Store",
-"Scan this room with your iPhone": "Deze kamer scannen met je iPhone",
-"Scan this room with your iPad": "Deze kamer scannen met je iPad",
-"{phone} has LiDAR: it measures the walls for you, nothing to draw or measure. A few minutes, step by step.": "{phone} heeft LiDAR: hij meet de muren voor je, niets te tekenen of te meten. Een paar minuten, stap voor stap."
+"Scan this room with your {phone}": "Deze kamer scannen met je {phone}",
+"Its LiDAR measures the walls for you: nothing to draw or measure. A few minutes, step by step.": "Zijn LiDAR meet de muren voor je: niets te tekenen of te meten. Een paar minuten, stap voor stap.",
+"Charge the battery, and start at one end of the floor. You'll scan one room at a time; if the app lets you walk on into the next room, carry on.": "Laad de batterij op en begin aan één kant van de verdieping. Je scant één kamer tegelijk; als de app je laat doorlopen naar de volgende kamer, ga dan door.",
+"If the app lets you, walk through the doorway into the next room without stopping the scan.": "Als de app het toelaat, loop dan door de deuropening naar de volgende kamer zonder de scan te stoppen.",
+"When you're done, press Done or Finish in the app.": "Als je klaar bent, druk dan in de app op “Done” of “Finish”."
 }

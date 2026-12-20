@@ -707,6 +707,8 @@ input.input[type="email"]{min-height:37px}
   /* Show/hide mobile vs desktop chrome */
   .mobile-topbar{margin:0 -10px 10px}
   .mobile-bottom-nav{display:flex}
+  /* A floating guide card (the Atlas builder's, maps.js _lightsTourCard) clears the bottom bar: 18px above its 53px */
+  .ps-tour-card{bottom:calc(71px + env(safe-area-inset-bottom,0px)) !important}
 
   /* Sidebar becomes a drawer */
   .app{grid-template-columns:1fr}
