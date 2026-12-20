@@ -952,7 +952,11 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
     q(wr, '[data-rough="link"]').click(); wr = await render(w);
     q(wr, '[data-rough="kind-scan"]').click(); wr = await render(w);
     { const r = q(wr, '[data-rough="room"]'); r.value = "Kitchen"; r.dispatchEvent({ type: "change" }); }
+    localStorage.setItem(RP.RESUME_KEY, JSON.stringify({ step: 5, floor: "main", room: "Kitchen", until: Date.now() + 60000 }));
     await pick(wr, scanFile(true)); wr = await render(w);
+    { const n = JSON.parse(localStorage.getItem(RP.RESUME_KEY) || "null");
+      check("which room: the way-back note drops the refused room too, its time kept (review 2026-12-20)", n && n.room === "" && n.step === 5, n);
+      localStorage.removeItem(RP.RESUME_KEY); }
     check("which room: a room picked for a scan of several rooms is refused, the pick dropped", wr.textContent.includes("This scan has several rooms, so it can't go into one.")
       && q(wr, '[data-rough="room"]').value === "" && rough(w).includes("scan_refused_rooms") && !w.state.maps.list.length, [rough(w), wr.textContent.slice(0, 300)]);
     await pick(wr, scanFile(true));

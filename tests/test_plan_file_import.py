@@ -708,6 +708,9 @@ def test_a_scan_dxf_goes_into_the_room_picked_even_drawn_too_big_with_the_size_g
     p = out["placed"]
     assert p["fit"] is True and p["room"] == "SpareBedroom" and p["picked"] is True and out["map"]["scan"]["room_pick"] == "SpareBedroom", p
     assert p["size_ratio_x"] == pytest.approx(1.14, abs=0.02) and p["size_ratio_y"] == pytest.approx(1.33, abs=0.02) and 0 < p["fit_score"] < 1, p
+    kept = ms.get_map(out["map"]["id"])["scan"]["placed"]
+    assert kept == p and out["map"]["scan"]["placed"] == p, "the answer's placed kept on the record, same keys (scan.placed)"
+    assert ms.get_map(left["map"]["id"])["scan"]["placed"] == left["placed"], "an unpicked placement kept too"
     t = mdl.map_transform(out["map"]["id"])
     c, s = math.cos(t["rotation_rad"]), math.sin(t["rotation_rad"])
     frame = RP.plan_frame(PF.parse_plan_file(_dxf(_scan_dxf())))
@@ -753,7 +756,7 @@ def _o(w, d, at=(0.0, 0.0), turn=0.0):
     (3.0, 3.0, (), "furniture", 0.75), (0.2, 0.2, (), "furniture", 0.75),
     # A bed's or a sofa's size and nothing drawn on it to say which: a dining table as likely (review 2026-12-20).
     (0.9, 1.8, (), "furniture", 0.75), (1.0, 2.0, (), "furniture", 0.75), (0.9, 2.0, (), "furniture", 0.75), (2.2, 0.9, (), "furniture", 0.75),
-    (1.0, 1.9, ("across",), "bed", 0.55), (1.0, 2.0, ("back",), "sofa", 0.85), (0.9, 1.8, ("across", "back"), "sofa", 0.85),
+    (1.0, 1.9, ("across",), "bed", 0.55), (1.0, 2.0, ("back",), "sofa", 0.85), (0.9, 1.8, ("across", "back"), "sofa", 0.85), (0.9, 2.0, ("across", "back"), "sofa", 0.85),
 ])
 def test_a_dxf_pieces_kind_and_height_are_guessed_from_its_footprint(w, d, marks, kind, height):
     from custom_components.padspan_ha import ws_house3d_import as HI
@@ -817,6 +820,9 @@ def test_a_scans_room_label_points_to_the_floors_rooms_of_that_kind_in_four_lang
     assert RP.suggest_rooms(["Bathroom"], keys) == (["Badezimmer", "Ensuite", "Powder Room"], None), "three of a kind: none marked"
     assert RP.suggest_rooms(["Living room"], keys)[0] == ["Great Room", "Woonkamer"]
     assert RP.suggest_rooms(["Dining room"], keys) == (["Salle à manger"], "Salle à manger")
+    # An en-suite named in German, French or Dutch sorts below its bedroom (review 2026-12-20: they tied).
+    for room, suite in (("Schlafzimmer", "Schlafzimmer Bad"), ("Chambre", "Chambre salle de bain"), ("Slaapkamer", "Slaapkamer badkamer")):
+        assert RP.suggest_rooms(["Bedroom"], [suite, room]) == ([room, suite], room), room
     assert RP.suggest_rooms(["Living room / Kitchen"], keys)[0][:1] == ["Kitchen"]
     assert RP.suggest_rooms(["Other"], keys) == ([], None) and RP.suggest_rooms([None], keys) == ([], None)
     # A part of the room named after it (review 2026-12-20: the closet had come first, and nothing was suggested): the
@@ -982,6 +988,22 @@ def test_a_unit_slip_is_looked_for_only_where_the_header_can_make_it():
     # right, but a header in feet hides metres, not inches.
     p = PF.parse_plan_file(_room_dxf(4 / 0.0254, 3 / 0.0254, 2))
     assert p["unit_m"] == 0.3048 and all(PF.unit_slip(p, h) is None for h in floors.values())
+
+
+def test_a_house_outline_with_its_inner_walls_is_a_floor_never_a_room_drawn_in_feet():
+    """Review 2026-12-20: a metres house drawn as one closed outline with its inner walls as lines, under 150 m², was
+    said to be "in feet": its feet reading is a drawn bedroom's size. Walls inside it make it a floor's outline."""
+    def house(w, d):
+        inner = [[(0, "LINE"), (8, "0"), (10, x1), (20, y1), (11, x2), (21, y2)]
+                 for x1, y1, x2, y2 in ((w / 3, 0, w / 3, d), (2 * w / 3, 0, 2 * w / 3, d), (0, d / 2, w, d / 2))]
+        return _dxf([_lw([(0, 0), (w, 0), (w, d), (0, d)])] + inner, units=6)
+    for w, d in ((12, 11), (12, 10), (13, 11), (12.5, 11.5)):
+        bedroom = {"Bedroom": [[0, 0], [w * 0.3048, 0], [w * 0.3048, d * 0.3048], [0, d * 0.3048]]}
+        p = PF.parse_plan_file(house(w, d))
+        assert PF.unit_slip(p, bedroom) is None and PF.unit_slip(p) is None, (w, d)
+    # A room's own walls lie on its outline: a room drawn in feet beside its drawn twin is still caught.
+    ft = 1 / 0.3048
+    assert PF.unit_slip(PF.parse_plan_file(_room_dxf(4 * ft, 3 * ft, 6)), _ROOM_4x3) == "ft"
 
 
 def test_a_unit_slip_is_asked_and_read_in_that_unit_only_on_the_press(monkeypatch, tmp_path, disk):  # noqa: F811
