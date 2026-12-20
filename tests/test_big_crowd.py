@@ -486,6 +486,11 @@ def test_a_quick_second_ask_for_the_adverts_gets_the_last_complete_answer(monkey
     hass, dom = b["hass"], b["hass"].data[DOMAIN]
     loop = asyncio.new_event_loop()
     _keep_this_build(monkeypatch, b)
+    # The build's own answer is stamped by the golden run's pretend clock (its
+    # monotonic starts at 10,000 s), which can't be set against the real one:
+    # on a machine up less than that, as GitHub's runners are, it looked recent
+    # however far back it was put. This test works out its own.
+    monkeypatch.delitem(dom, SB._HELD_ADS_ANSWER, raising=False)
     sent = []
     conn = NS(send_result=lambda i, p: sent.append(p))
     monkeypatch.setitem(dom, SB._HELD_ADS, {**dom[SB._HELD_ADS], "ads": [dict(a) for a in dom[SB._HELD_ADS]["ads"]],
@@ -499,7 +504,7 @@ def test_a_quick_second_ask_for_the_adverts_gets_the_last_complete_answer(monkey
     monkeypatch.setitem(dom, SB._HELD_ADS, nxt)
     loop.run_until_complete(SB.ws_adverts_held(hass, conn, {"id": 2}))
     assert sent[1]["advertisements"] is first and nxt["done"] is False
-    dom[SB._HELD_ADS_ANSWER]["at"] -= 11
+    dom[SB._HELD_ADS_ANSWER]["at"] = SB.time.monotonic() - 11       # worked out 11 s ago
     loop.run_until_complete(SB.ws_adverts_held(hass, conn, {"id": 3}))
     assert sent[2]["advertisements"] is nxt["ads"] and nxt["done"] is True and all("_xref" in a for a in nxt["ads"])
 
