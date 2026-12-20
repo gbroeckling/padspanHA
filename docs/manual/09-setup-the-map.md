@@ -331,6 +331,15 @@ the list, the rougher the plan.
    USDZ or RoomPlan JSON; a DXF works when its layers name the walls, as OpenPlan3D's and Polycam's
    do. A DXF with no unit can't be read here (there is no width to type): export it again with a unit,
    or give it under **Import a plan from another app**, where you can type its width.
+   **Which room is it?** is optional. Pick the drawn room the scan is of and it goes into that room,
+   turned to its walls and centred, even when the plan's scale is off; leave **Let PadSpan work it
+   out** and it is placed as before. Only a scan of one room goes into a room picked. When the scan
+   names its own kind of room (a USDZ or RoomPlan JSON from iOS 17 on), or two rooms fit about as well,
+   PadSpan asks which room it is before drawing, the matching rooms first. A DXF that looks drawn in
+   feet or inches while its header says metres (or the other way round) is said so before anything is
+   drawn: **Read it in feet** (or the unit it names) reads it so, **Keep it as it is** draws it as it
+   is. With **Furniture from scans** on (the 3D view's ⋯ list), a DXF scan's furniture shows as plain
+   boxes, each piece's kind and height guessed from its footprint.
    **Guide me step by step** shows the same steps one screen at a time, made for the phone, and gives
    you an address to send to whoever does the scan.
 
