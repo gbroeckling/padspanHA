@@ -1459,7 +1459,8 @@ ROUGH_PLAN_WORDS: tuple[str, ...] = ("opened", "have", "scan", "vacuum", "sketch
 # known to have none, one PadSpan can't tell; and "Other ways to get a plan" pressed from it.
 # 2026-12-18: on an iPhone or iPad whose person has one with LiDAR, "Scan this room with your iPhone" shown first (once a
 # page) and pressed; and the walk-through picked up on its file screen when PadSpan was opened again after the scan.
-# 2026-12-20: a scan refused for a DXF with no unit (its step has no width to type), apart from one that won't open.
+# 2026-12-20: a scan refused for a plan file with no unit (a DXF, or an Easy Floorplan card with no doors: its step has
+# no width to type), apart from one that won't open.
 ROUGH_PLAN_WALK: tuple[str, ...] = ("seen", "walk_link", "walk_2", "walk_3", "walk_4", "walk_5", "walk_6", "walk_closed", "walk_done", "walk_again",
                                     "walk_lidar_yes", "walk_lidar_no", "walk_lidar_unknown", "walk_other_ways",
                                     "phone_first", "phone_first_go", "walk_resumed")

@@ -336,8 +336,8 @@ the list, the rougher the plan.
 
    On an iPhone or iPad, when you have one with LiDAR, scanning comes first: **Scan this room with
    your iPhone** (it names your device) heads the ways to a plan, and **Mapping → Upload** offers it
-   for a floor with no plan yet. Someone else doing the scan? **Someone else doing the scan? Send them
-   the guide** under the scan's steps gives the guide's address. While you are away in the App Store
+   for a floor with no plan yet. When the device with LiDAR is someone else's, **Someone else doing
+   the scan? Send them the guide** under the scan's steps gives the guide's address. While you are away in the App Store
    or the scanning app, the phone remembers the step you were on: open PadSpan again within two hours
    of leaving it and the guide picks up after the app's screen, or at the file once you have scanned.
    A plan from a scan needs PadSpan Pro or the Advanced map creation add-on.

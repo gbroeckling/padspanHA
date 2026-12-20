@@ -378,9 +378,9 @@ zuerst. Je weiter unten in der Liste, desto grober der Grundriss.
 
    Auf einem iPhone oder iPad kommt das Scannen zuerst, wenn du eines mit LiDAR hast: **Diesen Raum
    mit deinem iPhone scannen** (es nennt dein Gerät) steht über den Wegen zu einem Grundriss, und
-   **Karten → Hochladen** bietet es für eine Etage ohne Grundriss an. Scannt jemand anderes? **Scannt
-   jemand anderes? Schick ihm die Anleitung** unter den Schritten des Scans gibt die Adresse der
-   Anleitung. Während du im App Store oder in der Scan-App bist, merkt sich das Handy den Schritt, bei
+   **Karten → Hochladen** bietet es für eine Etage ohne Grundriss an. Gehört das Gerät mit LiDAR
+   jemand anderem, gibt **Scannt jemand anderes? Schick ihm die Anleitung** unter den Schritten des
+   Scans die Adresse der Anleitung. Während du im App Store oder in der Scan-App bist, merkt sich das Handy den Schritt, bei
    dem du warst: Öffnest du PadSpan innerhalb von zwei Stunden, nachdem du es verlassen hast, wieder,
    macht die Anleitung nach dem Bildschirm der App weiter, oder bei der Datei, wenn du schon gescannt
    hast. Ein Grundriss aus einem Scan braucht PadSpan Pro oder das Add-on Erweiterte Kartenerstellung.
