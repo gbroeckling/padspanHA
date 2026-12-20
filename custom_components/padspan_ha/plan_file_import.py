@@ -141,11 +141,17 @@ def _done(parsed: dict[str, Any], file: str) -> dict[str, Any]:
 # roomplan_import.PLACE_ROOM_SIZES) but is one's read in another unit: its width and depth both within a tenth, and no
 # drawn room within 2.5 times its area as it is; or, with no such room, when it is no plausible size and is one in
 # another unit: a room 0.9-150 m² (a closed shape under 1 m² is no room at all: MIN_ROOM_M2), a floor 2-60 m across.
-# One closed shape larger than a room is taken as a floor's outline (a house's, 15 x 12 m), checked as a floor is.
+# One closed shape is a room unless it is larger than a room or walls stand inside it: then it is a floor's outline (a
+# house drawn as its outside wall with the inner walls as lines), checked as a floor is. Review 2026-12-20: by area alone
+# a metres 12 x 11 m house with its inner walls was flagged as feet. A scan's room has hardly any wall inside (Polycam's
+# sample: 2.3 m of its 55 walls); a house plan has many (INSIDE_WALLS_M). Left as it was, on purpose: a room over about
+# 14 m² drawn in feet under a metres header reads over 150 m², so as an outline, and isn't called slipped; a lone outline
+# that size is as likely a house in metres; such a scan fits no drawn room, which the scan's correction then shows.
 # Said, never done: "Read it in feet" sends the file again with unit_fix (rescale).
 UNIT_FIXES: dict[str, float] = {"ft": 0.3048, "in": 0.0254, "m_ft": 1 / 0.3048, "m_in": 1 / 0.0254}
 UNIT_OFFERED: dict[float, tuple[str, ...]] = {1.0: ("ft", "in"), 0.3048: ("m_ft",), 0.0254: ("m_in",)}
 UNIT_ROOM_M2, UNIT_FLOOR_M = (0.9, 150.0), (2.0, 60.0)
+INSIDE_WALLS_M, INSIDE_CLEAR_M = 5.0, 0.3     # this much wall length inside, this far in from its outline: a floor's
 
 
 def unit_slip(parsed: dict[str, Any], house_rooms: dict[str, list] | None = None) -> str | None:
@@ -158,7 +164,8 @@ def unit_slip(parsed: dict[str, Any], house_rooms: dict[str, list] | None = None
     if not fixes or not pts:
         return None
     rooms = [r["points_m"] for r in parsed.get("rooms") or [] if len(r.get("points_m") or []) >= 3]
-    one = len(rooms) == 1 and _area(rooms[0]) <= UNIT_ROOM_M2[1]          # a larger one: a floor's outline
+    one = (len(rooms) == 1 and _area(rooms[0]) <= UNIT_ROOM_M2[1]                  # larger, or with walls inside:
+           and _walls_inside(rooms[0], parsed.get("walls") or []) < INSIDE_WALLS_M)  # a floor's outline
     lo, hi = RP.PLACE_ROOM_SIZES
     drawn = [_area(P) for P in (house_rooms or {}).values() if len(P) >= 3 and _area(P) > 0]
     if one and drawn:
@@ -184,6 +191,19 @@ def unit_slip(parsed: dict[str, Any], house_rooms: dict[str, list] | None = None
         return None
     fits = [(abs(math.log(size * f ** power) - math.log(math.sqrt(low * high))), k) for k, f in fixes.items() if low <= size * f ** power <= high]
     return min(fits)[1] if fits else None
+
+
+def _walls_inside(P: list, walls: list) -> float:
+    """The length of wall standing inside the closed shape P, clear of its outline by INSIDE_CLEAR_M (unit_slip: a room's
+    own walls lie on its outline; a floor's outline has the inner walls inside)."""
+    edges = [(P[i - 1], P[i]) for i in range(len(P))]
+    total = 0.0
+    for w in walls:
+        a, b = w["a_m"], w["b_m"]
+        mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+        if G.inside(mid[0], mid[1], P) and min(G._seg_dist(mid, e0, e1) for e0, e1 in edges) > INSIDE_CLEAR_M:  # noqa: SLF001
+            total += math.dist(a, b)
+    return total
 
 
 def _sides(P: list) -> tuple[float, float]:

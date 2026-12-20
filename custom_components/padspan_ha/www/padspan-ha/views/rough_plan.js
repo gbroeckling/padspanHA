@@ -240,7 +240,8 @@ async function readScan(ctx, opts, file, how = null) {
     // A plan file with no unit: the scan's step has no width to type, so it says what to do instead (plan_file_import
     // need_size; a DXF's, `why` dxf_no_unit, can also be exported again with one: an Easy Floorplan card can't).
     s.refused = (r && r.code) || "";
-    if (s.refused === "several_rooms") s.room = "";          // back to "Let PadSpan work it out", for the file picked again
+    if (s.refused === "several_rooms") { s.room = ""; _notePicks(s); }   // back to "Let PadSpan work it out", for the file
+                                                          // picked again, the way-back note too (review 2026-12-20)
     s.msg = s.refused === "unknown_room" ? t("That room isn't drawn on this floor. Pick another, or let PadSpan work it out.")
       : s.refused === "several_rooms" ? t("This scan has several rooms, so it can't go into one. Pick the file again and PadSpan works out where it goes.")
       : s.refused === "need_size" ? (r.why === "dxf_no_unit" ? t("This drawing has no unit, so its size can't be known. Export it again with a unit (metres or millimetres), or give it in Mapping → Upload under \"Import a plan from another app\", where you can type its width.") : t("This plan file has no unit, so its size can't be known here. Give it in Mapping → Upload under \"Import a plan from another app\", where you can type its width."))

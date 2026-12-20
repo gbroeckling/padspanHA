@@ -879,7 +879,10 @@ ROOM_KIND_WORDS: dict[str, tuple[str, ...]] = {
 # one suggested (review 2026-12-20).
 ROOM_PART_WORDS: tuple[str, ...] = ("closet", "bath", "bathroom", "ensuite", "en suite", "wc", "toilet", "powder", "pantry",
                                     "storage", "wardrobe", "walk in", "laundry", "schrank", "ankleide", "abstellraum",
-                                    "speisekammer", "placard", "dressing", "rangement", "cellier", "kast", "berging", "inloopkast")
+                                    "speisekammer", "placard", "dressing", "rangement", "cellier", "kast", "berging", "inloopkast",
+                                    # an en-suite in German, French and Dutch (review 2026-12-20: tied with the bedroom)
+                                    "bad", "badezimmer", "dusche", "salle de bain", "salle d eau", "douche", "toilette",
+                                    "badkamer", "toilet")
 ROOM_MAIN_KINDS = frozenset({"bedroom", "living room", "kitchen", "dining room"})
 
 

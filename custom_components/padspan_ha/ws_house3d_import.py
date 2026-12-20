@@ -424,10 +424,10 @@ def guess_scan_furniture(objects: list[dict[str, Any]]) -> list[dict[str, Any]]:
         marks = set(o.get("marks") or ())
         bed = 1.85 <= l_ <= 2.4 and 0.85 <= s <= 2.2 and l_ <= 2.3 * s
         sofa = 1.4 <= l_ <= 3.6 and 0.7 <= s <= 1.15 and l_ >= 1.8 * s
-        if bed and (holds[i] or "across" in marks or s >= 1.2):
+        if sofa and "back" in marks and not holds[i]:      # a back line and nothing on it: a sofa, though bed-sized
+            cat = "sofa"                                   # (review 2026-12-20: a 2.0 x 0.9 m sofa with arms read as a bed)
+        elif bed and (holds[i] or "across" in marks or s >= 1.2):
             cat = "bed"
-        elif sofa and "back" in marks:
-            cat = "sofa"
         elif bed or sofa:                                   # a bed's or a sofa's size, and nothing to show which
             cat = "furniture"
         elif 0.25 <= s <= 0.7 and l_ >= 0.9 and l_ >= 1.6 * s:
