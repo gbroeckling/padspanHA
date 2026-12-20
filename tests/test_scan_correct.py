@@ -41,12 +41,15 @@ _to = lambda x, y: [round(0.45 + 0.85 * x, 3), round(0.5 + 0.8 * y, 3)]  # noqa:
 _ROBOT = "[robot] rr_1a2b3c Kitchen (tag 0.12 m above the floor)"
 
 
-def _scan_map(pts: list, name: str = "Kitchen scan", floor: str = "main") -> tuple[dict, dict]:
-    """A room scan as ws_maps_scan_create stores it: the outline in fractions of its picture, its placement its size."""
-    across, down = max(p[0] for p in pts), max(p[1] for p in pts)
+def _scan_map(pts: list, name: str = "Kitchen scan", floor: str = "main", walls: list | None = None) -> tuple[dict, dict]:
+    """A room scan as ws_maps_scan_create stores it: the outline in fractions of its picture, the walls' ends (`walls`,
+    else the outline's corners), its placement its size."""
+    walls = walls or pts
+    across, down = max(p[0] for p in walls), max(p[1] for p in walls)
     m = {"id": "s1", "name": name, "kind": "scan", "floor_id": floor, "image": {"filename": "room-scan.png", "width": 340, "height": 280},
          "updated": "2026-12-18", "room_bounds": {}, "receivers": [], "beacons": [], "lights": [],
-         "scan": {"rooms": [{"name": "Kitchen", "points": [[round(x / across, 4), round(y / down, 4)] for x, y in pts]}], "corners": []}}
+         "scan": {"rooms": [{"name": "Kitchen", "points": [[round(x / across, 4), round(y / down, 4)] for x, y in pts]}],
+                  "corners": [[round(x / across, 4), round(y / down, 4)] for x, y in walls]}}
     t = {"origin_x_m": 0.0, "origin_y_m": 0.0, "scale_x_m": across, "scale_y_m": down, "rotation_rad": 0.0, "floor_id": floor,
          "origin_anchored": True}
     return m, t
@@ -262,6 +265,17 @@ def test_a_scan_with_no_room_to_match_says_so_plainly(monkeypatch, tmp_path, dis
         "a room the scan's name doesn't say: offered, not chosen for the owner"
     mdl.data["map_transforms"].pop("n1")
     assert _preview(h, conn, map_id="n1", room="Den")["code"] == "no_scale"
+
+
+def test_a_scan_whose_one_room_is_a_piece_of_furniture_is_refused(monkeypatch, tmp_path, disk):  # noqa: F811
+    """The owner's first scan, read by an earlier version: its one "room" was the bed, a third of its walls' extent."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    sm, st = _scan_map([[1.2, 0.3], [2.6, 0.3], [2.6, 2.3], [1.2, 2.3]], walls=_BAY)
+    ms.data["maps"][-1], mdl.data["map_transforms"]["s1"] = sm, st
+    was = _everything(h, mdl, ms, cal)
+    for out in (_preview(h, conn), _apply(h, conn, outline="rectangle")):
+        assert out["ok"] is False and out["code"] == "not_the_room" and "Import the scan again" in out["message"]
+    assert _everything(h, mdl, ms, cal) == was
 
 
 def test_a_second_apply_changes_nothing_and_the_first_undo_still_holds(monkeypatch, tmp_path, disk):  # noqa: F811

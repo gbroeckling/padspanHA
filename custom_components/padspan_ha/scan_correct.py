@@ -73,6 +73,7 @@ STEP_MAX_M = 1.0           # a scan off its rectangle by at most this, ...
 STEP_SHARE = 0.5           # ...along at most this share of one side, is "a rectangle but for a step"
 FACTOR = (0.25, 4.0)       # a correction outside this is not the same room
 TIE = 0.03                 # two ways round this close in overlap: the scan fits both
+SPAN = 0.6                 # a one-room scan's outline spans at least this share of its walls each way
 LEDGER = "scan_corrections"
 NO_ROOM = ("No plan of this floor has a room traced that this scan could be. Trace the room on the floor's plan "
            "(Mapping, Edit, Rooms), then check again.")
@@ -343,7 +344,17 @@ def _scan_outline(ms: Any, mdl: Any, scan_id: str) -> tuple[dict, list]:
     rooms = [r for r in rooms if len(r) >= 3]
     if not rooms:
         raise Refused("no_room", "This scan has no room outline. Import the scan again with this version of PadSpan.")
-    return sm, max(rooms, key=RP._poly_area)  # noqa: SLF001
+    room = max(rooms, key=RP._poly_area)  # noqa: SLF001
+    # A scan of one room: its outline spans its walls. One that covers little of them is something else (the owner's first
+    # scan, 2026-12-18: an earlier version read OpenPlan3D's DXF and took the bed, 1.7 x 2.3 m, for the room).
+    ends = [[float(p[0]) * Sx, float(p[1]) * Sy] for p in (sm.get("scan") or {}).get("corners") or [] if isinstance(p, list) and len(p) >= 2]
+    if len(rooms) == 1 and len(ends) >= 3:
+        box = lambda P: sorted([max(q[0] for q in P) - min(q[0] for q in P), max(q[1] for q in P) - min(q[1] for q in P)])  # noqa: E731
+        (r0, r1), (w0, w1) = box(room), box(ends)
+        if r0 < SPAN * w0 or r1 < SPAN * w1:
+            raise Refused("not_the_room", "This scan's room outline covers only part of its walls, so it isn't the room (an earlier "
+                          "version could take a piece of furniture for it). Import the scan again, then correct the plan from it.")
+    return sm, room
 
 
 def candidates(hass: HomeAssistant, scan_id: str) -> list[dict[str, Any]]:
