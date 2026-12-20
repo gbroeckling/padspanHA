@@ -317,7 +317,7 @@
 "Scan a room": "Een kamer scannen",
 "Nothing was changed.": "Er is niets veranderd.",
 "Corrected: the plan is now {w} by {h}.": "Gecorrigeerd: de plattegrond is nu {w} bij {h}.",
-"A backup from just before is in Settings → Backup.": "Een back-up van vlak daarvoor staat in Instellingen → Back-up.",
+"A backup from just before is in Manage → Data → Backup & Restore.": "Een back-up van vlak daarvoor staat in Beheren → Gegevens → Back-up en herstel.",
 "Put back as it was.": "Teruggezet zoals het was.",
 "Across: the plan is right, within 1%.": "Breedte: de plattegrond klopt, op 1% na.",
 "Across: the plan is {pct}% too big.": "Breedte: de plattegrond is {pct}% te groot.",

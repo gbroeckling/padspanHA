@@ -758,8 +758,13 @@ function _library(ctx, maps, activeId, helpBtn, isBasic){
     ]);
     { const n = NUDGE && NUDGE.reminderLine(ctx, m, () => _openMeasure(ctx, m.id, "reminder")); if (n) left.appendChild(n); }
     { const c = CARRY && CARRY.line(ctx, m); if (c) left.appendChild(c); }
-    { const n = SCANFIX && SCANFIX.sizeNote(ctx, m, maps, () => _openMeasure(ctx, m.id), () => ROUGH && ROUGH.startWalk(ctx)); if (n) left.appendChild(n); }
-    { const c = SCANFIX && SCANFIX.line(ctx, m, maps); if (c) left.appendChild(c); }
+    if (SCANFIX) {
+      // What the plan editor reads of its plans, handed in (scan_correct.js reads no placement or traced room itself).
+      const o = { tfs: ctx.state.model?.map_transforms || {}, onMeasure: () => _openMeasure(ctx, m.id), onScan: () => ROUGH && ROUGH.startWalk(ctx),
+        traced: (p) => Object.values(p.room_bounds || {}).some(b => b && (b.type || "poly") === "poly" && Array.isArray(b.points) && b.points.length >= 3) };
+      const n = SCANFIX.sizeNote(ctx, m, maps, o); if (n) left.appendChild(n);
+      const c = SCANFIX.line(ctx, m, maps, o); if (c) left.appendChild(c);
+    }
     { const n = _starterNote(ctx, m, false); if (n) left.appendChild(n); }
 
     const actions = el("div",{style:"display:flex;gap:8px;align-items:center;flex-shrink:0;flex-wrap:wrap"});

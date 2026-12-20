@@ -317,7 +317,7 @@
 "Scan a room": "Scanner une pièce",
 "Nothing was changed.": "Rien n’a été modifié.",
 "Corrected: the plan is now {w} by {h}.": "Corrigé : le plan mesure maintenant {w} sur {h}.",
-"A backup from just before is in Settings → Backup.": "Une sauvegarde faite juste avant se trouve dans Paramètres → Sauvegarde.",
+"A backup from just before is in Manage → Data → Backup & Restore.": "Une sauvegarde faite juste avant se trouve dans Gérer → Données → Sauvegarde et restauration.",
 "Put back as it was.": "Remis comme avant.",
 "Across: the plan is right, within 1%.": "En largeur : le plan est juste, à 1 % près.",
 "Across: the plan is {pct}% too big.": "En largeur : le plan est {pct} % trop grand.",

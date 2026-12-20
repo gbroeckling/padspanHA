@@ -317,7 +317,7 @@
 "Scan a room": "Einen Raum scannen",
 "Nothing was changed.": "Es wurde nichts geändert.",
 "Corrected: the plan is now {w} by {h}.": "Korrigiert: Der Grundriss misst jetzt {w} mal {h}.",
-"A backup from just before is in Settings → Backup.": "Eine Sicherung von kurz davor liegt unter Einstellungen → Sicherung.",
+"A backup from just before is in Manage → Data → Backup & Restore.": "Eine Sicherung von kurz davor liegt unter Verwalten → Daten → Sichern und Wiederherstellen.",
 "Put back as it was.": "Wiederhergestellt, wie es war.",
 "Across: the plan is right, within 1%.": "Breite: Der Grundriss stimmt, auf 1% genau.",
 "Across: the plan is {pct}% too big.": "Breite: Der Grundriss ist {pct}% zu groß.",

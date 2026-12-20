@@ -14,6 +14,8 @@
 // Also here: the quiet "This plan's size looks wrong" note (sizeLooksWrong), on a plan whose two scales disagree with its
 // picture's proportions, or whose size is exactly another floor's plan's while its picture is another shape. It informs;
 // it never stops anything. Each only for an administrator on the house's own data, never on a wall screen.
+// The plan editor (maps.js) hands in what it reads of its plans (`opts`: tfs, their placements; traced(map), a room
+// traced on it): this file reads neither itself (tests/test_photo_divorce.py).
 
 const V = new URL(import.meta.url).search;
 const PM = await import(`./plan_measure.js${V}`);
@@ -29,8 +31,6 @@ const st = (ctx) => ctx.state._scanCorrect || (ctx.state._scanCorrect = { open: 
 const allowed = (ctx) => ctx.state.dataMode === "live" && !ctx.state.kioskMode && !(ctx.hass && ctx.hass.user && ctx.hass.user.is_admin === false);
 const L = (ctx, m) => PM.lengthText(m, PM.feetOn(ctx));
 const isScan = (m) => !!(m && m.kind === "scan" && m.scan && Array.isArray(m.scan.rooms) && m.scan.rooms.length);
-/** A room is traced on this plan: what a scan is matched to. */
-const traced = (m) => Object.values((m && m.room_bounds) || {}).some(b => b && (b.type || "poly") === "poly" && Array.isArray(b.points) && b.points.length >= 3);
 /** The room scans on a floor, the newest first. */
 export const scansOn = (maps, floorId) => (maps || []).filter(m => isScan(m) && String(m.floor_id || "main") === String(floorId || "main"))
   .sort((a, b) => String(b.created || "").localeCompare(String(a.created || "")));
@@ -62,13 +62,14 @@ export function sizeLooksWrong(map, maps, tfs) {
   return null;
 }
 
-/** The note on a plan's Library row, or null. `onMeasure` opens Edit → Measure on it; `onScan` the room scan's
- *  walk-through. Where a scan of its floor is in, its own button opens the check instead. */
-export function sizeNote(ctx, map, maps, onMeasure, onScan) {
+/** The note on a plan's Library row, or null. `opts`: tfs and traced (the file's head), onMeasure (Edit → Measure on
+ *  it), onScan (the room scan's walk-through). Where a scan of its floor is in and a room is traced on the plan, its own
+ *  button opens the check instead. */
+export function sizeNote(ctx, map, maps, opts) {
   if (!allowed(ctx)) return null;
-  const w = sizeLooksWrong(map, maps, (ctx.state.model && ctx.state.model.map_transforms) || {});
+  const w = sizeLooksWrong(map, maps, opts.tfs || {});
   if (!w) return null;
-  const { el } = ctx.helpers, pct = Math.round(w.off * 100), scan = traced(map) ? scansOn(maps, map.floor_id)[0] : null;
+  const { el } = ctx.helpers, pct = Math.round(w.off * 100), scan = opts.traced(map) ? scansOn(maps, map.floor_id)[0] : null;
   const said = w.why === "same"
     ? t("This plan's size looks wrong: it is exactly the size of {other}, a plan of another floor, though its picture is another shape.", { other: w.other })
     : w.across ? t("This plan's size looks wrong: a metre takes {pct}% more of its picture across than down.", { pct })
@@ -77,8 +78,8 @@ export function sizeNote(ctx, map, maps, onMeasure, onScan) {
     el("div", {}, said + " " + t("A room scanned with a LiDAR iPhone or iPad can say its true size; or measure it again.")),
     row(ctx, [
       scan ? btn(ctx, t("Check it against the scan"), () => open(ctx, scan.id, map.id), { attrs: { "data-scanfix": "note-check" } })
-        : btn(ctx, t("Scan a room"), () => onScan && onScan(), { attrs: { "data-scanfix": "note-scan" } }),
-      btn(ctx, t("Measure"), () => onMeasure && onMeasure(), { attrs: { "data-scanfix": "note-measure" } })], "margin:4px 0")]);
+        : btn(ctx, t("Scan a room"), () => opts.onScan && opts.onScan(), { attrs: { "data-scanfix": "note-scan" } }),
+      btn(ctx, t("Measure"), () => opts.onMeasure && opts.onMeasure(), { attrs: { "data-scanfix": "note-measure" } })], "margin:4px 0")]);
 }
 
 // ── The check ─────────────────────────────────────────────────────────────────
@@ -117,7 +118,7 @@ async function apply(ctx) {
   const n = Object.values(r.moved || {}).reduce((a, b) => a + (Number(b) || 0), 0), size = (r.plan_m && r.plan_m.new) || [];
   s.msg = t("Corrected: the plan is now {w} by {h}.", { w: L(ctx, size[0]), h: L(ctx, size[1]) }) + " "
     + tn(n, "1 thing on it moved with it.", "{n} things on it moved with it.") + " "
-    + t("A backup from just before is in Settings → Backup.");
+    + t("A backup from just before is in Manage → Data → Backup & Restore.");
   await refreshHouse(ctx);
   s.outline = null;
   await load(ctx);
@@ -286,11 +287,11 @@ function card(ctx, scan, maps) {
   return box;
 }
 
-/** A plan's line on its Library row: on a room scan, and on each plan of a floor that has one; opened, the card under
- *  it. null where nothing is offered. */
-export function line(ctx, map, maps) {
+/** A plan's line on its Library row: on a room scan, and on each plan of its floor with a room traced (`opts.traced`);
+ *  opened, the card under it. null where nothing is offered. */
+export function line(ctx, map, maps, opts) {
   if (!allowed(ctx) || !map) return null;
-  const scan = isScan(map) ? map : SKIP.has(map.kind) || !traced(map) ? null : scansOn(maps, map.floor_id)[0];
+  const scan = isScan(map) ? map : SKIP.has(map.kind) || !opts.traced(map) ? null : scansOn(maps, map.floor_id)[0];
   if (!scan) return null;
   const { el } = ctx.helpers, s = st(ctx), here = s.open === scan.id && s.row === map.id;
   const wrap = el("div", { "data-scanfix": "line", style: "margin-top:4px" });

@@ -9,4 +9,4 @@
 - It works from one room. If the picture itself is distorted (a photo taken at an angle), one room can't fix the rest of the plan.
 - Calibration points the robovac recorded stay where its own map put them. They were measured by the robovac, not clicked on the picture, and the card says how many stay. Lining the robovac's map up again on its card is still up to you, and doesn't move them.
 - A scan read by an earlier version may hold the wrong outline (one took the bed for the room). Such a scan is refused: import it again.
-- Undo is refused as a whole if the plan was moved or measured again after the correction. The backup taken just before is then the way back (Settings → Backup).
+- Undo is refused as a whole if the plan was moved or measured again after the correction. The backup taken just before is then the way back (Manage → Data → Backup & Restore).

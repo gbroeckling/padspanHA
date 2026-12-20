@@ -774,7 +774,7 @@ async def undo(hass: HomeAssistant, map_id: str) -> dict[str, Any]:
     pl = led.get("placements") or {}
     if _fp(mdl.map_transform(map_id)) != (pl.get("plan") or {}).get("after"):
         raise Refused("moved_since", "This plan was moved or measured again since it was corrected, so it can't be undone here. "
-                      "Restore the backup made before the correction instead (Settings, Backup).")
+                      "Restore the backup made before the correction instead (Manage, Data, Backup & Restore).")
     await _load_more(hass)
     backup_id = await _auto_backup(hass, "Before undoing a plan's correction from a room scan",
                                    [MODEL_STORE_KEY, FABRIC_STORE_KEY, MAPS_STORE_KEY, CALIBRATION_STORE_KEY, SUBZONES_STORE_KEY, HOUSE3D_STORE_KEY])

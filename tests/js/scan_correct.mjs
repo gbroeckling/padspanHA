@@ -167,7 +167,7 @@ for (const [name, o] of [["a non-administrator", { admin: false }], ["Sample", {
     [{ type: "padspan_ha/scan_correct_apply", scan_id: "s1", map_id: "n1", room: "Kitchen", outline: "rectangle" }]), h.calls);
   const after = (q(root, '[data-scanfix="card"]') || {}).textContent || "";
   check("Apply: says the plan's new size and what moved, and where the backup is", after.includes("Corrected: the plan is now 8.5 m by 6.4 m.")
-    && after.includes("12 things on it moved with it.") && after.includes("Settings → Backup") && h.refreshed === 1, after);
+    && after.includes("12 things on it moved with it.") && after.includes("Manage → Data → Backup & Restore") && h.refreshed === 1, after);
   check("Apply: read again, the plan has the size the scan says, and Undo is offered", after.includes("This plan already has the size this scan says.")
     && !q(root, '[data-scanfix="apply"]') && !!q(root, '[data-scanfix="undo"]'), after);
   q(root, '[data-scanfix="undo"]').click();
