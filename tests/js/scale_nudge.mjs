@@ -93,6 +93,8 @@ function house(o = {}) {
       const m = { id: "bl1", name: "Blank floor", floor_id: p.floor_id, kind: "blank", image: { width: 1200, height: 900 }, receivers: [], room_bounds: {} };
       state.maps.list.push(m); state.model.map_transforms.bl1 = { scale_x_m: 12, scale_y_m: 9, reference_measurements: [{}] }; return { ok: true, map: m }; },
     "padspan_ha/maps_scan_create": (p) => {
+      // A file that looks drawn in feet or inches (o.unit: the server's unit_slip answer), asked first, nothing written.
+      if (o.unit && p.ask_unit && !p.unit_fix) return { ok: false, code: "unit_slip", message: "This file looks like it is in feet, not metres.", unit_slip: o.unit };
       // A plan file from another app (views/rough_plan.js "file"): six bytes have no unit; three have two floors, then read.
       if (p.file_base64 === "AAAAAAAA" && !p.across) return { ok: false, code: "need_size", message: "Easy Floorplan drawings have no unit" };
       if (p.file_base64 === "AAAA" && !p.level) return { ok: false, code: "pick_level", message: "This file has several floors.", levels: [{ id: "ground", name: "Ground" }, { id: "upper", name: "Upper" }] };
@@ -854,6 +856,36 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
       check(`which room asked (${name}): Draw the plan sends it answered, with the room picked or none`, second && !second.ask_room
         && (name === "label" ? second.room === "Spare bedroom" : !("room" in second)) && x.state.maps.list.length === 1 && !q(xr, '[data-rough="room-asked"]'), [second, x.state.maps.list.length]);
     }
+  }
+  { // A unit slip (2026-12-20): said with the file kept; "Read it in feet" sends it again read so, "Keep it as it is" as
+    // it is; nothing is drawn before the press. In the scan step and in a plan file's.
+    for (const [press, fix] of [["unit-fix", "ft"], ["unit-keep", null]]) {
+      const x = house({ tab: "upload", unit: "ft" });
+      let xr = await render(x);
+      q(xr, '[data-rough="link"]').click(); xr = await render(x);
+      q(xr, '[data-rough="kind-scan"]').click(); xr = await render(x);
+      await pick(xr, scanFile(true)); xr = await render(x);
+      const box = q(xr, '[data-rough="unit-slip"]');
+      const asked = !!box && box.textContent.includes("This file looks like it is in feet, not metres.") && q(xr, '[data-rough="unit-fix"]').textContent === "Read it in feet"
+        && !x.state.maps.list.length && rough(x).includes("scan_unit_slip");
+      q(xr, `[data-rough="${press}"]`).click(); for (let i = 0; i < 8; i++) await tick(); xr = await render(x);
+      const again = x.calls.filter(c => c.type === "padspan_ha/maps_scan_create")[1];
+      check(`unit slip (${press}): said, nothing drawn; the press sends it ${fix ? "read in feet" : "as it is"}`, asked && again && again.unit_fix === (fix || undefined)
+        && !again.ask_unit && x.state.maps.list.length === 1 && rough(x).includes("scan_unit_fixed") === !!fix, [again, rough(x)]);
+    }
+    const f = house({ tab: "upload", unit: "in" });
+    f.state._mapsUploadFloorId = "main";
+    let fr = await render(f);
+    q(fr, '[data-rough="link"]').click(); fr = await render(f);
+    q(fr, '[data-rough="kind-file"]').click(); fr = await render(f);
+    const i = q(fr, '[data-rough="plan-file"]'); i.files = [{ name: "House.dxf", size: 100, arrayBuffer: async () => new ArrayBuffer(3) }]; i.dispatchEvent({ type: "change" });
+    for (let k = 0; k < 8; k++) await tick(); fr = await render(f);
+    const said = !!q(fr, '[data-rough="unit-slip"]') && fr.textContent.includes("Read it in inches") && rough(f).includes("file_unit_slip") && !f.state.maps.list.length;
+    q(fr, '[data-rough="unit-fix"]').click(); for (let k = 0; k < 8; k++) await tick(); fr = await render(f);
+    all(fr, '[data-rough="file-level"]')[0].click(); for (let k = 0; k < 8; k++) await tick();      // two floors: which, asked after
+    const sent = f.calls.filter(c => c.type === "padspan_ha/maps_scan_create");
+    check("unit slip (a plan file): said, then read in inches, the answer kept for its floor's question", said && sent.length === 3 && sent[1].unit_fix === "in"
+      && sent[2].unit_fix === "in" && sent[2].level === "ground" && f.state.maps.list.length === 1 && rough(f).includes("file_unit_fixed"), [sent, rough(f)]);
   }
   { // "Which room is it?" (2026-12-20, optional): the rooms drawn on the scan's floor by their room_geometry_m keys, first
     // "Let PadSpan work it out"; it follows the floor; the pick goes with the file, counted; none picked, none sent.

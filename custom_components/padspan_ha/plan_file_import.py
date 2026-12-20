@@ -130,6 +130,79 @@ def _done(parsed: dict[str, Any], file: str) -> dict[str, Any]:
     return parsed
 
 
+# ── A unit slip (the owner's pick, 2026-12-20, research report section 9) ──────────────────────────────────────────
+# A DXF says its unit in its header, and a header can be wrong: a feet-for-metres slip is a factor of about 3.28, an
+# inches one about 39. A RoomPlan scan is ARKit's metres and an Easy Floorplan or Floorplanner plan has its own scale,
+# so only a DXF is checked. It looks slipped when its one room is no drawn room's size on the floor (the autoplace's
+# band, roomplan_import.PLACE_ROOM_SIZES) but is one's, within a third, read in another unit (when it is already a
+# plausible room's size: its width and depth both within a tenth, and no drawn room within 2.5 times its area as it
+# is); or, with no such room,
+# when it is no plausible size (a room 2-150 m², a floor 2-60 m across) and is one in another unit. Said, never done:
+# "Read it in feet" sends the file again with unit_fix (rescale).
+UNIT_FIXES: dict[str, float] = {"ft": 0.3048, "in": 0.0254, "m_ft": 1 / 0.3048, "m_in": 1 / 0.0254}
+UNIT_ROOM_M2, UNIT_FLOOR_M = (2.0, 150.0), (2.0, 60.0)
+
+
+def unit_slip(parsed: dict[str, Any], house_rooms: dict[str, list] | None = None) -> str | None:
+    """A DXF's likely unit slip, a key of UNIT_FIXES (the numbers read as metres are feet: "ft"; inches: "in"; read as
+    feet or inches but metres: "m_ft", "m_in"), or None."""
+    if parsed.get("file") != "dxf":
+        return None
+    pts = [p for w in parsed.get("walls") or [] for p in (w["a_m"], w["b_m"])] + [p for r in parsed.get("rooms") or [] for p in r["points_m"]]
+    if not pts:
+        return None
+    rooms = [r["points_m"] for r in parsed.get("rooms") or [] if len(r.get("points_m") or []) >= 3]
+    lo, hi = RP.PLACE_ROOM_SIZES
+    drawn = [_area(P) for P in (house_rooms or {}).values() if len(P) >= 3 and _area(P) > 0]
+    if len(rooms) == 1 and drawn:
+        a = _area(rooms[0])
+        if any(lo <= a / d <= hi for d in drawn):
+            return None
+        # A room of a plausible size is called slipped only when, in the other unit, it is nearly a drawn room's width and
+        # depth both, and it is nowhere near any as it is (a bathroom on a floor whose small rooms aren't drawn is no slip).
+        plausible = UNIT_ROOM_M2[0] <= a <= UNIT_ROOM_M2[1]
+        mine = _sides(rooms[0])
+        alike = lambda P, f: plausible is False or all(0.9 <= x * f / y <= 1.11 for x, y in zip(mine, _sides(P)))  # noqa: E731
+        band = (0.9, 1.11) if plausible else (0.75, 1.33)
+        near = [(abs(math.log(a * f * f / _area(P))), k) for k, f in UNIT_FIXES.items() for P in (house_rooms or {}).values()
+                if len(P) >= 3 and _area(P) > 0 and band[0] <= a * f * f / _area(P) <= band[1] and alike(P, f)]
+        if near and not (plausible and any(0.4 <= a / d <= 2.5 for d in drawn)):
+            return min(near)[1]
+    if len(rooms) == 1:
+        size, (low, high), power = _area(rooms[0]), UNIT_ROOM_M2, 2
+    else:
+        size = max(max(p[0] for p in pts) - min(p[0] for p in pts), max(p[1] for p in pts) - min(p[1] for p in pts))
+        (low, high), power = UNIT_FLOOR_M, 1
+    if low <= size <= high:
+        return None
+    fits = [(abs(math.log(size * f ** power) - math.log(math.sqrt(low * high))), k) for k, f in UNIT_FIXES.items() if low <= size * f ** power <= high]
+    return min(fits)[1] if fits else None
+
+
+def _sides(P: list) -> tuple[float, float]:
+    """A room's width and depth along its own walls, the shorter first."""
+    t = RP._main_turn([(P[i - 1], P[i]) for i in range(len(P))])  # noqa: SLF001
+    c, s = math.cos(t), math.sin(t)
+    us, vs = [p[0] * c - p[1] * s for p in P], [p[0] * s + p[1] * c for p in P]
+    return tuple(sorted((max(us) - min(us), max(vs) - min(vs))))
+
+
+def rescale(parsed: dict[str, Any], f: float) -> dict[str, Any]:
+    """The plan read in another unit: every length in it times `f` (a unit slip put right, unit_slip)."""
+    pt = lambda p: [round(p[0] * f, 4) + 0.0, round(p[1] * f, 4) + 0.0]  # noqa: E731
+    out = dict(parsed)
+    out["walls"] = [{**w, "a_m": pt(w["a_m"]), "b_m": pt(w["b_m"])} for w in parsed.get("walls") or []]
+    out["rooms"] = [{**r, "points_m": [pt(p) for p in r["points_m"]]} for r in parsed.get("rooms") or []]
+    out["openings"] = [{**o, "a_m": pt(o["a_m"]), "b_m": pt(o["b_m"]),
+                        **{k: o[k] * f for k in ("width_m", "sill_m", "head_m") if isinstance(o.get(k), (int, float))}}
+                       for o in parsed.get("openings") or []]
+    out["objects"] = [{**o, "center_m": pt(o["center_m"]), "size_m": [v * f for v in o["size_m"]],
+                       **({"height_m": o["height_m"] * f} if isinstance(o.get("height_m"), (int, float)) else {})}
+                      for o in parsed.get("objects") or []]
+    out["heights_m"] = [h * f for h in parsed.get("heights_m") or []]
+    return out
+
+
 def _text(data: bytes) -> str:
     try:
         return data.decode("utf-8-sig")

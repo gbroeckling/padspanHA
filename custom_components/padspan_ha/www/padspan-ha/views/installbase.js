@@ -1307,6 +1307,8 @@ function word(kind, k) {
         scan_unplaced: "a scan that couldn't be matched to the floor's rooms", scan_size_differs: "a drawn room over a tenth off the scan's measured size",
         file: "\"import a plan from another app\" opened", file_made: "a plan drawn from another app's file", file_easy_floorplan: "a plan read from Easy Floorplan YAML",
         file_dxf: "a plan read from a DXF", file_floorplanner: "a plan read from Floorplanner FML", file_doors_scale: "a file's scale taken from its doors (no unit, no width typed)",
+        file_unit_slip: "a plan file that looked drawn in feet or inches (said, with a press to read it so)", file_unit_fixed: "...read in that unit on the press",
+        scan_unit_slip: "a scan file that looked drawn in feet or inches", scan_unit_fixed: "...read in that unit on the press",
         file_skipped: "a file with something left out", file_levels: "a file with several floors: which one asked", file_refused: "a plan file refused",
         file_refused_size: "a plan file refused: too large", file_refused_need_size: "a plan file refused: no unit and no width typed",
         file_refused_unreadable: "a plan file refused: not a plan file it reads", file_refused_empty: "a plan file refused: nothing to draw",

@@ -982,6 +982,10 @@ SCAN_WORDS: dict[str, str] = {
     "width": "Type the drawing's width as a length, for example 12.5 m.",
     "room": "That room isn't drawn on this floor. Pick another, or let PadSpan work it out.",
     "which_room": "Which room is this? Pick it, or let PadSpan work it out.",
+    "unit_ft": "This file looks like it is in feet, not metres.",
+    "unit_in": "This file looks like it is in inches, not metres.",
+    "unit_m_ft": "This file looks like it is in metres, not feet.",
+    "unit_m_in": "This file looks like it is in metres, not inches.",
 }
 # A plan's name when none is given, by the kind of file it was drawn from (plan_file_import's "file").
 SCAN_NAMES: dict[str, str] = {"easy_floorplan": "Easy Floorplan plan", "dxf": "DXF plan", "floorplanner": "Floorplanner plan"}
@@ -1036,6 +1040,11 @@ async def ws_maps_fit_suggest(hass: HomeAssistant, connection, msg) -> None:
         # room the floor has, or that fits two rooms about as well, is answered {ok: false, code: "which_room",
         # suggest, suggested, near_tie} and nothing is written; sent again with a room, or without ask_room, it is drawn.
         vol.Optional("ask_room", default=False): bool,
+        # A unit slip (plan_file_import.unit_slip, a DXF only): with ask_unit, a file that looks drawn in feet or inches
+        # read as metres (or the other way) is answered {ok: false, code: "unit_slip", unit_slip} and nothing is
+        # written; unit_fix (that key) reads it so, on the person's press. Without ask_unit the result says unit_slip.
+        vol.Optional("ask_unit", default=False): bool,
+        vol.Optional("unit_fix"): vol.In(("ft", "in", "m_ft", "m_in")),
     }
 )
 @websocket_api.require_admin
@@ -1094,6 +1103,10 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
     def read() -> tuple[dict, dict | None, dict | None]:
         raw = base64.b64decode(msg["file_base64"])
         parsed = PF.parse_plan_file(raw, across_m=across, level=msg.get("level"), floor_id=floor_id, area_names=names)
+        if msg.get("unit_fix") in PF.UNIT_FIXES:
+            parsed = PF.rescale(parsed, PF.UNIT_FIXES[msg["unit_fix"]])
+        else:
+            said["unit_slip"] = PF.unit_slip(parsed, house)
         frame = RP.plan_frame(parsed) if parsed.get("walls") else None
         if frame and (not (0 < frame["across_m"] <= SCAN_MAX_M and 0 < frame["down_m"] <= SCAN_MAX_M) or len(frame["walls"]) > SCAN_MAX_WALLS):
             raise _TooBig()
@@ -1117,7 +1130,9 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
     except RP.RoomPlanParseError as err:
         return no(err.code, str(err))
     except _TooBig:
-        return no("too_large", SCAN_WORDS["too_big"])
+        slip = said.get("unit_slip")
+        connection.send_result(msg["id"], {"ok": False, "code": "too_large", "message": SCAN_WORDS["too_big"], **({"unit_slip": slip} if slip else {})})
+        return
     except Exception:  # noqa: BLE001 — a file from anywhere: whatever it does, the answer is that it couldn't be read
         _quiet_error("ws_maps:scan_create_read")
         _LOGGER.debug("PadSpan: a scan file could not be read", exc_info=True)
@@ -1127,6 +1142,10 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
     # "Which room is this?" asked rather than guessed: the floor's rooms the scan's own label points to
     # (roomplan_import.suggest_rooms) where the placement doesn't already agree with them, or two rooms that fit about
     # as well (near_tie). Nothing is written until the person answers.
+    slip = said.get("unit_slip")
+    if msg.get("ask_unit") and slip:                        # the unit first: a room's size means nothing in the wrong one
+        connection.send_result(msg["id"], {"ok": False, "code": "unit_slip", "message": SCAN_WORDS["unit_" + slip], "unit_slip": slip})
+        return
     suggest, suggested = RP.suggest_rooms([r.get("name") for r in frame["rooms"]], list(house))
     if msg.get("ask_room") and pick is None and ("near_tie" in said or (suggest and not (fit and fit.get("room") in suggest))):
         connection.send_result(msg["id"], {"ok": False, "code": "which_room", "message": SCAN_WORDS["which_room"],
@@ -1193,4 +1212,5 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
                                        "heights_m": info["scan"]["heights_m"], "warnings": parsed.get("warnings") or [],
                                        "file": parsed["file"], "named": any(r.get("name") for r in frame["rooms"]),
                                        **({"suggest": suggest, "suggested": suggested} if suggest else {}),
+                                       **({"unit_slip": slip} if slip else {}),
                                        "skipped": info["scan"]["skipped"], "scale": parsed.get("scale") or "file"})
