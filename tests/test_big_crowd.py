@@ -406,6 +406,16 @@ def test_only_rows_a_merge_could_take_are_replayed_into_the_merges(big):
     assert all(v[0] is hist[k] for k, v in memo.items() if k in hist)
 
 
+def _keep_this_build(monkeypatch, b):
+    """The ws commands build the update first (_live_snapshot), and its cache
+    lasts a few seconds: on a slow machine the test outlasts it and a new build
+    brings new held sets. These tests are about the answer, so the build stays
+    this one."""
+    async def _same(hass):
+        return b["snap"]
+    monkeypatch.setattr(SB, "_live_snapshot", _same)
+
+
 def test_the_answer_is_worked_out_once_a_build_and_a_screen_gets_a_recent_one(monkeypatch, big):
     """Once a build; a screen asking within 10 s of the last one worked out
     gets that one (any build's: its log says which), never an empty one, and
@@ -413,7 +423,7 @@ def test_the_answer_is_worked_out_once_a_build_and_a_screen_gets_a_recent_one(mo
     b = big[-1]
     hass, dom = b["hass"], b["hass"].data[DOMAIN]
     loop = asyncio.new_event_loop()
-    monkeypatch.setitem(dom, SB._DATA_SNAPSHOT_CACHE, (SB.time.monotonic(), b["snap"]))
+    _keep_this_build(monkeypatch, b)
     first = loop.run_until_complete(SB.held_objects(hass))
     assert loop.run_until_complete(SB.held_objects(hass)) is first
     runs = []
@@ -437,7 +447,7 @@ def test_a_quick_second_ask_for_the_adverts_gets_the_last_complete_answer(monkey
     b = big[-1]
     hass, dom = b["hass"], b["hass"].data[DOMAIN]
     loop = asyncio.new_event_loop()
-    monkeypatch.setitem(dom, SB._DATA_SNAPSHOT_CACHE, (SB.time.monotonic(), b["snap"]))
+    _keep_this_build(monkeypatch, b)
     sent = []
     conn = NS(send_result=lambda i, p: sent.append(p))
     monkeypatch.setitem(dom, SB._HELD_ADS, {**dom[SB._HELD_ADS], "ads": [dict(a) for a in dom[SB._HELD_ADS]["ads"]],
@@ -634,12 +644,12 @@ def test_the_update_logs_each_stranger_that_became_held_and_each_held_one_that_l
     assert soon
 
 
-def test_the_answer_comes_over_the_websocket(big):
+def test_the_answer_comes_over_the_websocket(monkeypatch, big):
     b = big[-1]
     hass = b["hass"]
     sent = []
     conn = NS(send_result=lambda mid, payload: sent.append((mid, payload)))
-    hass.data[DOMAIN][SB._DATA_SNAPSHOT_CACHE] = (SB.time.monotonic(), b["snap"])
+    _keep_this_build(monkeypatch, b)
     hass.data[DOMAIN].pop(SB._HELD_ANSWER, None)
     asyncio.new_event_loop().run_until_complete(SB.ws_objects_held(hass, conn, {"id": 7}))
     assert sent and sent[0][0] == 7 and len(sent[0][1]["list"]) == len(b["held"])
