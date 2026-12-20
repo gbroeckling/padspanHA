@@ -323,6 +323,7 @@
 "Which room is it?": "Welke kamer is het?",
 "The room, if you know it:": "De kamer, als je die weet:",
 "That room isn't drawn on this floor. Pick another, or let PadSpan work it out.": "Die kamer is niet getekend op deze verdieping. Kies een andere, of laat PadSpan het uitzoeken.",
+"This scan has several rooms, so it can't go into one. Pick the file again and PadSpan works out where it goes.": "Deze scan heeft meerdere kamers, dus hij kan niet in één kamer. Kies het bestand opnieuw en PadSpan zoekt uit waar hij hoort.",
 "Someone else doing the scan? Send them the guide": "Doet iemand anders de scan? Stuur hem de gids",
 "Its LiDAR measures the walls for you: nothing to draw or measure. A few minutes, step by step.": "Zijn LiDAR meet de muren voor je: niets te tekenen of te meten. Een paar minuten, stap voor stap.",
 "Charge the battery, and start at one end of the floor. You'll scan one room at a time; if the app lets you walk on into the next room, carry on.": "Laad de batterij op en begin aan één kant van de verdieping. Je scant één kamer tegelijk; als de app je laat doorlopen naar de volgende kamer, ga dan door.",

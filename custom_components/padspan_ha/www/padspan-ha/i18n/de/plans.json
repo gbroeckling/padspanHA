@@ -323,6 +323,7 @@
 "Which room is it?": "Welcher Raum ist es?",
 "The room, if you know it:": "Der Raum, wenn du ihn weißt:",
 "That room isn't drawn on this floor. Pick another, or let PadSpan work it out.": "Dieser Raum ist auf dieser Etage nicht gezeichnet. Wähl einen anderen, oder lass PadSpan es herausfinden.",
+"This scan has several rooms, so it can't go into one. Pick the file again and PadSpan works out where it goes.": "Dieser Scan hat mehrere Räume, darum kann er nicht in einen gehen. Wähl die Datei noch einmal, und PadSpan findet heraus, wo er hingehört.",
 "Someone else doing the scan? Send them the guide": "Scannt jemand anderes? Schick ihm die Anleitung",
 "Its LiDAR measures the walls for you: nothing to draw or measure. A few minutes, step by step.": "Sein LiDAR misst die Wände für dich: nichts zu zeichnen oder zu messen. Ein paar Minuten, Schritt für Schritt.",
 "Charge the battery, and start at one end of the floor. You'll scan one room at a time; if the app lets you walk on into the next room, carry on.": "Lade den Akku und fang an einem Ende der Etage an. Du scannst einen Raum nach dem anderen; wenn die App dich in den nächsten Raum weitergehen lässt, mach weiter.",
