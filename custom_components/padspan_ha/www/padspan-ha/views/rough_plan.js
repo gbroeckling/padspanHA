@@ -554,8 +554,11 @@ function body(ctx, kind, opts) {
     hand.appendChild(MUTED(ctx, t("To open the guide on their phone, send them this address. It opens in the Home Assistant app or a browser signed in to this house:")));
     hand.appendChild(row(ctx, [addr, btn(ctx, t("Copy"), () => { try { navigator.clipboard.writeText(walkLink()).then(() => ctx.toast && ctx.toast(t("Address copied"))).catch(() => {}); } catch (_e) { if (addr.select) addr.select(); } },
       { attrs: { "data-rough": "walk-copy" } })], "margin:4px 0"));
-    // Not asked where scanning comes first (phoneFirst): they are on the phone, and the list starts with its guide.
-    if (!phoneFirst(ctx)) wrap.appendChild(hand);
+    // Where scanning comes first (phoneFirst) they are on the phone, and the list starts with its guide: the question
+    // is a small link, for when the device with LiDAR is someone else's (review 2026-12-20).
+    if (!phoneFirst(ctx) || s.sendGuide) wrap.appendChild(hand);
+    else wrap.appendChild(row(ctx, [btn(ctx, t("Someone else doing the scan? Send them the guide"), () => { s.sendGuide = true; redraw(ctx); },
+      { attrs: { "data-rough": "send-guide", style: "font-size:12px;padding:2px 8px" } })], "margin-top:8px"));
   } else if (kind === "file") {
     wrap.appendChild(row(ctx, [el("span", { style: "font-size:13px;color:#cbd5e1" }, t("Which floor is it?")), floorPick(ctx, opts)]));
     const side = el("div", { style: "max-width:520px" });

@@ -340,12 +340,15 @@ zuerst. Je weiter unten in der Liste, desto grober der Grundriss.
    - **DXF** aus einem CAD-Programm, als Text gespeichert (nicht binär, nicht DWG). Jede geschlossene
      Polylinie wird ein Raum, benannt nach dem Text darin; Linien und offene Polylinien sind Wände.
      Die Einheit kommt aus der Einstellung der Zeichnung (`$INSUNITS`); eine Zeichnung ohne braucht
-     ihre Breite. Sagen die Layer einer Zeichnung, was sie enthalten (ein Layer für die Wände, wie ihn
-     die DXF einer Raumscan-App hat, oder `A-WALL` in den Namen eines CAD-Standards), liest PadSpan sie
-     danach: Nur der Wand-Layer zeichnet Wände (seine Mittellinien, wo er welche hat), die Türen und
-     Fenster auf ihren Layern werden Öffnungen in diesen Wänden, Möbel werden blass gezeichnet, und
-     Bemaßungen bleiben weg. Ist kein Raum darin gezeichnet, wird der Raum genommen, um den die
-     Mittellinien der Wände laufen.
+     ihre Breite. Liegen die Wände einer Zeichnung auf einem Layer, der nach ihnen benannt ist
+     (`WALLS`, `Poly-Walls`, `A-WALL` in den Namen eines CAD-Standards), und trägt dieser Layer die
+     meisten ihrer Linien, wie in der DXF einer Raumscan-App, liest PadSpan sie nach ihren Layern: Nur
+     der Wand-Layer zeichnet Wände (seine Mittellinien, wo er welche hat), die Türen und Fenster auf
+     ihren Layern werden Öffnungen in diesen Wänden, Möbel werden blass gezeichnet, und Bemaßungen
+     bleiben weg. Eine geschlossene Polylinie auf dem Wand-Layer in der Größe eines Raums bleibt ein
+     Raum. Ist kein Raum darin gezeichnet, wird der Raum genommen, um den die Mittellinien der Wände
+     laufen. Ist der Wand-Layer nur ein kleiner Teil der Zeichnung (das Blatt eines Architekten mit
+     einem Wand-Layer unter vielen), wird sie wie jede andere gelesen.
    - **Floorplanner**: Exportiere das Projekt (Quick Export, wo dein Projekt es anbietet) und wähle
      die `.fml`-Datei aus dem ZIP oder das ZIP selbst. Ihre Wände, Türen, Fenster und Räume kommen
      herein.
@@ -358,14 +361,29 @@ zuerst. Je weiter unten in der Liste, desto grober der Grundriss.
    nehmen, den die Datei** ihm **gibt** (oder **Stattdessen einen gescannten Umriss nehmen** und klick
    in einen hinein), so bleiben deine Räume deine Bereiche in Home Assistant.
 3. **Die Etage mit einem iPhone oder iPad scannen.** Dafür brauchst du ein Pro-Modell mit LiDAR
-   (iPhone 12 Pro oder ein neueres Pro, iPad Pro 2020 oder neuer). Jede Raumscan-App, die Apples
-   RoomPlan nutzt, kann den Scan als USDZ-Datei teilen (manche bieten auch RoomPlan-JSON). Scanne
-   die ganze Etage in einem Durchgang, Türen offen und Licht an. Wähle ihre Etage, wähle die Datei,
-   und PadSpan zeichnet den Grundriss maßstabsgetreu, ohne dass du etwas messen musst. Wo jeder Raum
-   ist, sagst du trotzdem selbst. **Schritt für Schritt führen** zeigt dieselben Schritte einen
-   Bildschirm nach dem anderen, fürs Handy gemacht, und gibt dir eine Adresse, die du dem schicken
-   kannst, der den Scan macht. Ein Grundriss aus einem Scan braucht PadSpan Pro oder das Add-on
-   Erweiterte Kartenerstellung.
+   (iPhone 12 Pro oder ein neueres Pro, iPad Pro 2020 oder neuer). Installiere OpenPlan3D, eine
+   kostenlose Raumscan-App (**OpenPlan3D im App Store** führt dorthin). Tippe darin auf „Start
+   Scanning“ und geh langsam durch den Raum, das Handy auf jede Wand gerichtet, Türen offen und Licht
+   an. Du scannst einen Raum nach dem anderen; wenn die App dich in den nächsten Raum weitergehen
+   lässt, mach weiter. Tippe beim fertigen Scan auf die Taste ↑ (unten rechts), dann auf „Export CAD
+   Drawing (DXF)“ und auf „Save to Files“. Wähle ihre Etage, wähle die Datei, und PadSpan zeichnet den
+   Grundriss maßstabsgetreu, ohne dass du etwas messen musst: die Wände, die Türen und Fenster als
+   Öffnungen, die Möbel blass. Wo jeder Raum ist, sagst du trotzdem selbst. Eine andere RoomPlan-App
+   geht auch, wenn sie USDZ oder RoomPlan JSON exportiert; ein DXF geht, wenn seine Ebenen die Wände
+   benennen, wie die von OpenPlan3D und Polycam. Ein DXF ohne Einheit lässt sich hier nicht lesen
+   (es gibt keine Breite einzutippen): Exportiere es noch einmal mit einer Einheit, oder gib es unter
+   **Einen Plan aus einer anderen App importieren** ein, wo du seine Breite eintippen kannst.
+   **Schritt für Schritt führen** zeigt dieselben Schritte einen Bildschirm nach dem anderen, fürs
+   Handy gemacht, und gibt dir eine Adresse, die du dem schicken kannst, der den Scan macht.
+
+   Auf einem iPhone oder iPad kommt das Scannen zuerst, wenn du eines mit LiDAR hast: **Diesen Raum
+   mit deinem iPhone scannen** (es nennt dein Gerät) steht über den Wegen zu einem Grundriss, und
+   **Karten → Hochladen** bietet es für eine Etage ohne Grundriss an. Scannt jemand anderes? **Scannt
+   jemand anderes? Schick ihm die Anleitung** unter den Schritten des Scans gibt die Adresse der
+   Anleitung. Während du im App Store oder in der Scan-App bist, merkt sich das Handy den Schritt, bei
+   dem du warst: Öffnest du PadSpan innerhalb von zwei Stunden, nachdem du es verlassen hast, wieder,
+   macht die Anleitung nach dem Bildschirm der App weiter, oder bei der Datei, wenn du schon gescannt
+   hast. Ein Grundriss aus einem Scan braucht PadSpan Pro oder das Add-on Erweiterte Kartenerstellung.
 4. **Die Karte deines Saugroboters nutzen.** Ein Valetudo-, Dreame- oder Xiaomi-Saugroboter, den Home
    Assistant sieht. Schalte **Einstellungen → Funktionen → Experimentelle Funktionen →
    Saugroboter-Import** ein, nimm dann **Karten → Aufteilung → 🤖 Import from a robovac** und

@@ -306,6 +306,7 @@
 "The scan file (.dxf, .usdz or .json):": "Het scanbestand (.dxf, .usdz of .json):",
 "OpenPlan3D on the App Store": "OpenPlan3D in de App Store",
 "Scan this room with your {phone}": "Deze kamer scannen met je {phone}",
+"Someone else doing the scan? Send them the guide": "Doet iemand anders de scan? Stuur hem de gids",
 "Its LiDAR measures the walls for you: nothing to draw or measure. A few minutes, step by step.": "Zijn LiDAR meet de muren voor je: niets te tekenen of te meten. Een paar minuten, stap voor stap.",
 "Charge the battery, and start at one end of the floor. You'll scan one room at a time; if the app lets you walk on into the next room, carry on.": "Laad de batterij op en begin aan één kant van de verdieping. Je scant één kamer tegelijk; als de app je laat doorlopen naar de volgende kamer, ga dan door.",
 "If the app lets you, walk through the doorway into the next room without stopping the scan.": "Als de app het toelaat, loop dan door de deuropening naar de volgende kamer zonder de scan te stoppen.",

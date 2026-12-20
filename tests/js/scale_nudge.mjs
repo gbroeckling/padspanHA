@@ -886,6 +886,9 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
       q(r1, '[data-rough="kind-scan"]').click(); r1 = await render(x);
       check("phone first: the scan's way asks no \"someone else, or are you on the phone?\"", !!q(r1, '[data-rough="scan-file"]') && !q(r1, '[data-rough="phone"]')
         && !r1.textContent.includes("Is someone else doing the scan"));
+      // ...but the guide can still be sent to whoever has the device with LiDAR: a small link opens the address.
+      q(r1, '[data-rough="send-guide"]').click(); r1 = await render(x);
+      check("phone first: a small link still gives the guide's address to send", !!q(r1, '[data-rough="walk-link"]') && !!q(r1, '[data-rough="walk-copy"]') && !q(r1, '[data-rough="send-guide"]'));
       x.state._mapsUploadFloorId = "upper"; x.state.model.floors.push({ id: "upper", floor_id: "upper", name: "Upper" });
       r1 = await render(x);
       q(r1, '[data-rough="phone-go"]').click(); r1 = await render(x);
