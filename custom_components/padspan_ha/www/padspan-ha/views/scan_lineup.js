@@ -113,10 +113,12 @@ export function open(ctx, s, pv, saved) {
   const back = saved && maps.find(m => m.id === saved.with);
   const first = back || maps.find(m => m.id === (pv && pv.map_id) && m.kind === "plan") || maps.find(m => m.kind === "plan") || maps[0];
   const pairs = back && Array.isArray(saved.pairs) ? saved.pairs.map(p => [p[0].slice(), p[1].slice(), p[2] === "check" ? "check" : p[2] !== false]) : [];
-  const ov = back && saved.overlay ? { factor: saved.overlay.factor.slice(), turn_rad: saved.overlay.turn_rad, at: saved.overlay.at.slice() } : null;
+  // A saved overlay's stretch was of the plan's size before its correction, and is offered again only while that
+  // correction is in place: the plan has that size now, so it opens at [1, 1] (sent again, it would stretch it twice).
+  const ov = back && saved.overlay ? { factor: [1, 1], turn_rad: saved.overlay.turn_rad, at: saved.overlay.at.slice() } : null;
   s.hand = { with: first ? first.id : null, maps, room: pv && pv.room, roomMap: pv && pv.map_id,
     mode: first && first.kind === "plan" && !(back && pairs.length) ? "overlay" : "points",
-    ov, f0: ov ? ov.at.slice() : null, pairs, pending: {}, hv: null, busy: false, outline: null, msg: "", zoom: { scan: 1, other: 1 },
+    ov, f0: ov ? ov.at.slice() : null, pairs, pending: {}, hv: null, busy: false, outline: null, msg: "", zoom: { scan: 1, other: 1 }, win: { scan: {}, other: {} },
     mirror: false, changed: !!(back && saved.changed) };
   ask(ctx, s);
 }
@@ -179,8 +181,8 @@ async function apply(ctx, s, done) {
   h.busy = true; h.msg = ""; ctx.actions.renderRooms();
   let r;
   try { r = await ctx.actions.callWS(q); } catch (e) { r = { ok: false, message: (e && e.message) || t("That didn't work. Try again in a moment.") }; }
-  h.busy = false;
-  if (!r || r.ok === false) { h.msg = (r && r.message) || t("Nothing was changed."); ctx.actions.renderRooms(); return; }
+  // Done, it stays busy: the card closes the line-up at once (corrected), so nothing offers Correct again meanwhile.
+  if (!r || r.ok === false) { h.busy = false; h.msg = (r && r.message) || t("Nothing was changed."); ctx.actions.renderRooms(); return; }
   await done(r);
 }
 
@@ -224,7 +226,9 @@ function overlayStage(ctx, s, opts, scanMap, plan) {
   // A drag: the scan follows the pointer (metres per screen pixel from the drawing's own size), the server is asked
   // when it is let go. A second finger puts it back (as Measure's ends do: a pinch is not a drag).
   let drag = null;
-  const at = (e) => { const r = svg.getBoundingClientRect(); return r && r.width ? [(e.clientX - drag.x) * 2 * half / r.width, (e.clientY - drag.y) * 2 * half / Math.max(1, r.height)] : null; };
+  // "meet" draws it by the stage's smaller side, so both ways take that side's metres per pixel.
+  const at = (e) => { const r = svg.getBoundingClientRect(), px = r ? Math.min(r.width, r.height) : 0;
+    return px > 0 ? [(e.clientX - drag.x) * 2 * half / px, (e.clientY - drag.y) * 2 * half / px] : null; };
   svg.addEventListener("pointerdown", (e) => {
     if (h.busy) return;
     if (drag) { scanG.setAttribute("transform", pose(L)); drag = null; return; }
@@ -294,6 +298,7 @@ function tapPicture(ctx, s, side, map, pts, wait, mirror) {
   layer.appendChild(svg);
   layer.setAttribute("data-lineup", "tap-" + side);
   const view = el("div", { style: "overflow:auto;max-width:100%;max-height:50vh" }, [pic]);
+  const keepMiddle = PM.keptWindow(view, h.win[side], z);               // Measure's window: its place kept through every redraw
   // A press that moves is a pan of the window, not a tap: the click it ends in is not taken.
   let press = null;
   layer.addEventListener("pointerdown", (e) => { press = { x: e.clientX, y: e.clientY, id: e.pointerId, l: Number(view.scrollLeft) || 0, t: Number(view.scrollTop) || 0, moved: false }; });
@@ -318,7 +323,7 @@ function tapPicture(ctx, s, side, map, pts, wait, mirror) {
       ask(ctx, s);
     } else ctx.actions.renderRooms();
   });
-  const zoomTo = (nz) => { h.zoom[side] = nz; ctx.actions.renderRooms(); };
+  const zoomTo = (nz) => { keepMiddle(nz); h.zoom[side] = nz; ctx.actions.renderRooms(); };
   return el("div", { style: "flex:1;min-width:240px" }, [
     el("div", { style: "font-size:12px;font-weight:600;color:#e2e8f0;margin:4px 0" }, side === "scan" ? t("The scan") : map.name || ""),
     view,

@@ -74,6 +74,18 @@ export function keepScroll(win, at) {
   if (typeof queueMicrotask === "function") queueMicrotask(go); else if (typeof setTimeout === "function") setTimeout(go, 0);
 }
 
+/** A zoomed window that keeps its place through every redraw: its scroll kept in `st.scroll` as it is scrolled, and put
+ *  back when it is drawn again at zoom `z`. Returns zoomTo(nz): `st.scroll` for zoom nz, the middle of the window staying
+ *  where it was (the caller sets its zoom and draws again). One copy, for Measure's picture and the line-up's two. */
+export function keptWindow(view, st, z) {
+  view.addEventListener("scroll", () => { st.scroll = [Number(view.scrollLeft) || 0, Number(view.scrollTop) || 0]; });
+  if (z > 1 && st.scroll) keepScroll(view, st.scroll);
+  return (nz) => {
+    const r = nz / z, vw = Number(view.clientWidth) || 0, vh = Number(view.clientHeight) || 0, [l, t] = st.scroll || [0, 0];
+    st.scroll = [Math.max(0, (l + vw / 2) * r - vw / 2), Math.max(0, (t + vh / 2) * r - vh / 2)];
+  };
+}
+
 /** The plan's picture with a layer over it, 1000 units across and H down: as wide as its column, but never
  *  taller than most of the screen, so an upright plan stays whole, beside its list. `zoom` (the guided measurement's,
  *  inside its own scrolling window): that many times as big. */
@@ -185,11 +197,9 @@ export function measurePicture(ctx, sc, map, on) {
   layer.addEventListener("pointerup", drop);
   layer.addEventListener("pointercancel", (e) => { if (e && e.pointerId === sc.dragId && (sc.drag !== null || sc.pan)) putBack(); });   // the browser took it (a pinch)
   const view = el("div", { "data-aiw": "measure-view", style: "overflow:auto;max-width:100%;max-height:72vh;margin:8px 0" }, [pic]);
-  view.addEventListener("scroll", () => { sc.scroll = [Number(view.scrollLeft) || 0, Number(view.scrollTop) || 0]; });
-  if (z > 1 && sc.scroll) keepScroll(view, sc.scroll);
+  const keepMiddle = keptWindow(view, sc, z);
   const zoomTo = (nz) => {                                         // the middle of the window stays where it was
-    const r = nz / z, vw = Number(view.clientWidth) || 0, vh = Number(view.clientHeight) || 0, [l, t] = sc.scroll || [0, 0];
-    sc.scroll = [Math.max(0, (l + vw / 2) * r - vw / 2), Math.max(0, (t + vh / 2) * r - vh / 2)];
+    keepMiddle(nz);
     sc.zoom = nz;
     if (nz > 1 && on.zoomed) on.zoomed();
     on.redraw();

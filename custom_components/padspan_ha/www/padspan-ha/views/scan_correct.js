@@ -145,8 +145,9 @@ async function corrected(ctx, r) {
       + tn(n, "1 thing on it moved with it.", "{n} things on it moved with it.") + " "
       + t("A backup from just before is in Manage → Data → Backup & Restore.");
   }
+  // The line-up and the old preview go before the house is read again (which redraws): nothing offers it again meanwhile.
+  Object.assign(s, { pv: null, outline: null, turn: false, turnPicked: false, hand: null, leaveOut: [] });
   await refreshHouse(ctx);
-  Object.assign(s, { outline: null, turn: false, turnPicked: false, hand: null, leaveOut: [] });
   await load(ctx);
 }
 
@@ -175,8 +176,8 @@ async function undo(ctx, mapId) {
   if (!r || r.ok === false) { s.msg = (r && r.message) || t("Nothing was changed."); ctx.actions.renderRooms(); return; }
   s.msg = r.left_as_is ? tn(r.left_as_is, "Put back as it was, but for 1 thing changed since, left as it is.", "Put back as it was, but for {n} things changed since, left as they are.")
     : t("Put back as it was.");
+  Object.assign(s, { pv: null, outline: null, turn: false, turnPicked: false, hand: null, leaveOut: [] });
   await refreshHouse(ctx);
-  Object.assign(s, { outline: null, turn: false, turnPicked: false, hand: null, leaveOut: [] });
   await load(ctx);
 }
 

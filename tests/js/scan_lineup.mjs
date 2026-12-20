@@ -9,7 +9,9 @@
 // sends. The tie points: tapped on both pictures, sent with which are used, no check at two, each pair's miss said, the
 // one off the most named and leaving it out suggested but never done, a tick leaving it out, Remove. The dropdown of the
 // floor's maps: a measured map takes the overlay away, says no size changes, and places the scan alone. A line-up's
-// correction sends exactly the line-up; a correction's own line-up opens again.
+// correction sends exactly the line-up; a correction's own line-up opens again, an overlay's on the plan as corrected (its
+// stretch not applied twice); nothing offers Correct again while the house is read after one. The drag at finger speed on
+// a stage that isn't square; zoomed tie-point pictures keep their place through a tap.
 //
 // usage: scan_lineup.mjs <www/padspan-ha dir>
 // prints one JSON line: { cases: {name: ok}, failures: [...] }
@@ -186,17 +188,18 @@ async function opened(h) {
   check("Overlay: turned a quarter", Math.abs(last(h, "padspan_ha/scan_correct_preview").hand.overlay.turn_rad - Math.PI / 2) < 1e-5);
   check("Overlay: the readout says the plan's two sizes and the turn", (q(root, '[data-lineup="readout"]') || {}).textContent
     === "The plan at 93.5% across and 80% down of its size now; the scan turned 90°.", (q(root, '[data-lineup="readout"]') || {}).textContent);
-  // A drag: 80 px of the 800 the drawing is wide, of its 6.44 m: 0.644 m across, the spot under the scan with it.
+  // A drag: 80 px of the 600 the drawing is high (the shim's 800 x 600; "meet" draws it by its smaller side), of its
+  // 6.44 m: 0.8587 m across, the spot under the scan with it.
   const svg2 = q(root, '[data-lineup="overlay"]'), n0 = sent(h, "padspan_ha/scan_correct_preview").length;
   svg2.dispatchEvent({ type: "pointerdown", clientX: 400, clientY: 300, pointerId: 1, preventDefault() {} });
   svg2.dispatchEvent({ type: "pointermove", clientX: 480, clientY: 300, pointerId: 1 });
   const moving = q(root, '[data-lineup="scan"]').getAttribute("transform");
-  check("Overlay: while dragged the scan moves with the pointer, nothing asked yet", sent(h, "padspan_ha/scan_correct_preview").length === n0 && moving.startsWith("translate(3.4490 2.0000)"), moving);
+  check("Overlay: while dragged the scan moves with the pointer, nothing asked yet", sent(h, "padspan_ha/scan_correct_preview").length === n0 && moving.startsWith("translate(3.6637 2.0000)"), moving);
   svg2.dispatchEvent({ type: "pointerup", clientX: 480, clientY: 300, pointerId: 1 });
   await settle();
   root = await render(h);
   const dragAt = last(h, "padspan_ha/scan_correct_preview").hand.overlay.at;
-  check("Overlay: let go, the spot under the scan is sent", near(dragAt, [0.3 + 0.644 / 9.35, 0.3125], 1e-4), dragAt);
+  check("Overlay: let go, the spot under the scan is sent", near(dragAt, [0.3 + 80 * 6.44 / 600 / 9.35, 0.3125], 1e-4), dragAt);
   const text = (q(root, '[data-lineup="section"]') || {}).textContent || "";
   check("Overlay: what it would do, said as the check says it", text.includes("Overall the plan is 16% too big.") && text.includes("Drawn 17% too tall for its width: from one room, not yet confirmed.")
     && !!q(root, '[data-lineup="section"] [data-scanfix="moves"]') === false && !!q(root, '[data-scanfix="moves"]') && text.includes("2 points the robovac recorded stay"), text);
@@ -214,6 +217,41 @@ async function opened(h) {
   const card = (q(root, '[data-scanfix="card"]') || {}).textContent || "";
   check("Overlay: corrected, said, the line-up closed and the check read again", card.includes("Corrected: the plan is now 8.5 m by 6.4 m.") && !q(root, '[data-lineup="section"]')
     && last(h, "padspan_ha/scan_correct_preview").hand === undefined, card);
+}
+
+// ── The drag on a stage wider than tall: drawn by its height, the scan moves at finger speed both ways ──
+{
+  const h = house();
+  const root = await opened(h), svg = q(root, '[data-lineup="overlay"]');
+  svg.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, right: 600, bottom: 300, width: 600, height: 300 });
+  svg.dispatchEvent({ type: "pointerdown", clientX: 300, clientY: 150, pointerId: 2, preventDefault() {} });
+  svg.dispatchEvent({ type: "pointermove", clientX: 330, clientY: 180, pointerId: 2 });
+  const tr = q(root, '[data-lineup="scan"]').getAttribute("transform");
+  check("Overlay: a 600 x 300 stage: 30 px across and 30 px down both move the scan 0.644 m", tr.startsWith("translate(3.1940 2.6440)"), tr);
+}
+
+// ── Corrected by a line-up: while the house is read again, nothing offers Correct again ──
+{
+  const h = house();
+  await opened(h);
+  let root = await press(h, '[data-lineup="across1"]');
+  const r = q(root, '[data-scanfix="lineup-outline-rectangle"]');
+  r.checked = true; r.dispatchEvent(new Event("change"));
+  await settle();
+  root = await render(h);
+  let release = null;
+  h.ctx.actions.modelRefresh = () => new Promise(res => { release = res; });
+  q(root, '[data-lineup="apply"]').click();
+  await settle();
+  root = await render(h);
+  const open = [...all(root, '[data-lineup="apply"]'), ...all(root, '[data-scanfix="apply"]')].filter(b => !b.disabled);
+  check("Applied: while the house is read again, the line-up is closed and no Correct is offered", sent(h, "padspan_ha/scan_correct_apply").length === 1 && !!release
+    && open.length === 0 && !q(root, '[data-lineup="section"]'), open.map(b => b.textContent));
+  if (release) release();
+  await settle();
+  root = await render(h);
+  check("Applied: then the check read again, and what was done said", ((q(root, '[data-scanfix="card"]') || {}).textContent || "").includes("Corrected: the plan is now 8.5 m by 6.4 m.")
+    && last(h, "padspan_ha/scan_correct_preview").hand === undefined);
 }
 
 // ── Tie points ──
@@ -307,6 +345,33 @@ async function opened(h) {
     { with: "n1", pairs: saved.pairs }) && all(root, '[data-lineup="pair"]').length === 3 && all(root, '[data-lineup="use"]')[2].checked === false, last(h, "padspan_ha/scan_correct_preview"));
   root = await press(h, '[data-lineup="close"]');
   check("Again: Back to the check closes the line-up", !q(root, '[data-lineup="section"]') && !!q(root, '[data-scanfix="card"]'));
+}
+
+// ── An overlay's line-up opens again on the plan as corrected: its stretch is in the plan already ──
+{
+  const saved = { with: "n1", via: "overlay", overlay: { factor: [0.85, 0.8], turn_rad: 0.1, at: [0.3, 0.3125] } };
+  const h = house({ saved });
+  const root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click();
+  await settle();
+  await press(h, '[data-scanfix="hand-reopen"]');
+  check("Again: an overlay opens again at the plan's size now, its spot and turn kept (its stretch not applied twice)", JSON.stringify(last(h, "padspan_ha/scan_correct_preview").hand)
+    === JSON.stringify({ with: "n1", overlay: { factor: [1, 1], turn_rad: 0.1, at: [0.3, 0.3125] } }), last(h, "padspan_ha/scan_correct_preview").hand);
+}
+
+// ── Zoomed in, the tie-point pictures keep their place through a tap ──
+{
+  const h = house();
+  await opened(h);
+  await press(h, '[data-lineup="mode-points"]');
+  const viewOf = (root, side) => { const l = q(root, `[data-lineup="tap-${side}"]`); return l && l.parentNode && l.parentNode.parentNode; };
+  let root = await press(h, '[data-lineup="zoom-in-scan"]');
+  let v = viewOf(root, "scan");
+  check("Zoom: + keeps the middle of the window where it was", !!v && v.scrollLeft === 400 && v.scrollTop === 300, v && [v.scrollLeft, v.scrollTop]);
+  v.scrollLeft = 250; v.scrollTop = 120; v.dispatchEvent({ type: "scroll" });
+  root = await tap(h, "scan", 0.5, 0.5);
+  v = viewOf(root, "scan");
+  check("Zoom: at twice the size, a tap keeps the window's place", !!v && v.scrollLeft === 250 && v.scrollTop === 120 && !!h.state._scanCorrect.hand.pending.scan, v && [v.scrollLeft, v.scrollTop]);
 }
 
 // ── Taps land on corners; a press that moves pans; a check point; the robovac's side ──
