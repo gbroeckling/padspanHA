@@ -314,6 +314,82 @@ def roomplan_piece(o: dict[str, Any], pid: str) -> dict[str, Any] | None:
 
 SCAN_FURNITURE_MAX = 150     # pieces kept with one scanned plan
 
+# A DXF scan's furniture (the owner's pick, 2026-12-20): a DXF says only where each piece stands and its footprint, no
+# kind and no height, so both are GUESSED from the footprint (its short side s and long side l, metres) and the piece
+# says so (height_guessed). The kinds are RoomPlan's own categories, so names, colours and Furnish treat them as a
+# USDZ scan's. The heights are typical ones for each kind:
+#   bed      0.55  a mattress top 0.45-0.60 m (Neufert, Architects' Data, beds)
+#   sofa     0.85  seat 0.40-0.45 m, back 0.75-0.90 m (Neufert, seating)
+#   chair    0.85  seat about 0.45 m (EN 1729-1 / ISO 5970 seat heights), back to 0.80-0.90 m
+#   table    0.75  0.72-0.76 m (EN 527-1 work tables 0.74 m; Neufert, dining tables 0.72-0.76 m)
+#   storage  0.80  a chest of drawers 0.75-0.90 m; 0.60 for a nightstand (0.55-0.65 m, a bedside table's height)
+#   other    0.75  a plain box at table height
+# By footprint, first match: a bed is 1.85-2.4 m long and 0.85-2.2 m wide (a single to a king), at most 2.3 times as
+# long as wide (a 2.2 x 0.9 m three-seater is a sofa, a 2.0 x 0.9 m single a bed); a sofa 1.4-3.6 m by
+# 0.7-1.15 m, at least 1.8 times as long as deep; storage 0.25-0.7 m deep, at least 0.9 m long and 1.6 times its depth
+# (a chest, a dresser, a bookcase); a chair 0.3-0.8 m a side and at most 0.5 m² (a dining or desk chair, an
+# armchair's seat); a table at least 0.5 m a side and at most 2.6 m long. Anything else is "furniture", a plain box. A piece no
+# larger than a chair within 0.3 m of a bed is a nightstand (storage). Shapes drawn inside a larger piece (a bed's
+# pillows, a chair's seat, the rings of a round table) are part of it, not pieces of their own. On the owner's first
+# scan (OpenPlan3D's DXF of the spare bedroom: 14 shapes) that gives a bed, a nightstand by it, a dresser, three tables
+# and two chairs; the app itself had listed a bed, nightstands, a chair, storage, a table and three more.
+SCAN_GUESS_HEIGHTS = {"bed": 0.55, "sofa": 0.85, "chair": 0.85, "table": 0.75, "storage": 0.8, "furniture": 0.75}
+SCAN_NIGHTSTAND = (0.6, 0.3)   # a nightstand's height, and how near a bed it stands
+
+
+def _corners(o: dict[str, Any]) -> list[tuple[float, float]]:
+    (cx, cy), (w, d) = o["center_m"], o["size_m"]
+    a = math.radians(float(o.get("angle_deg") or 0.0))
+    c, s = math.cos(a), math.sin(a)
+    return [(cx + u * c - v * s, cy + u * s + v * c) for u, v in ((-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2))]
+
+
+def _in_box(pt: tuple[float, float], o: dict[str, Any], grow: float = 0.0) -> bool:
+    a = math.radians(float(o.get("angle_deg") or 0.0))
+    dx, dy = pt[0] - o["center_m"][0], pt[1] - o["center_m"][1]
+    u, v = dx * math.cos(a) + dy * math.sin(a), -dx * math.sin(a) + dy * math.cos(a)
+    return abs(u) <= o["size_m"][0] / 2 + grow and abs(v) <= o["size_m"][1] / 2 + grow
+
+
+def _gap(a: dict[str, Any], b: dict[str, Any]) -> float:
+    """How far apart two pieces' footprints are (0 where they touch or overlap)."""
+    ca, cb = _corners(a), _corners(b)
+    if any(_in_box(p, b) for p in ca) or any(_in_box(p, a) for p in cb):
+        return 0.0
+    def seg(p: tuple, q: tuple, r: tuple) -> float:
+        t = max(0.0, min(1.0, ((p[0] - q[0]) * (r[0] - q[0]) + (p[1] - q[1]) * (r[1] - q[1])) / max(1e-12, math.dist(q, r) ** 2)))
+        return math.dist(p, (q[0] + (r[0] - q[0]) * t, q[1] + (r[1] - q[1]) * t))
+    return min(seg(p, q, r) for P, Q in ((ca, cb), (cb, ca)) for p in P for q, r in zip(Q, Q[1:] + Q[:1]))
+
+
+def guess_scan_furniture(objects: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A DXF scan's furniture (objects with no height: plan_file_import._piece) as objects with a GUESSED kind and
+    height (see above), each marked height_guessed; a shape inside a larger one left out as part of it."""
+    area = lambda o: float(o["size_m"][0]) * float(o["size_m"][1])  # noqa: E731
+    keep = [o for o in objects if min(o["size_m"]) > 0 and not any(
+        q is not o and area(q) > area(o) and all(_in_box(p, q, 0.05) for p in _corners(o)) for q in objects)]
+    out = []
+    for o in keep:
+        s, l_ = sorted(float(v) for v in o["size_m"])
+        if 1.85 <= l_ <= 2.4 and 0.85 <= s <= 2.2 and l_ <= 2.3 * s:
+            cat = "bed"
+        elif 1.4 <= l_ <= 3.6 and 0.7 <= s <= 1.15 and l_ >= 1.8 * s:
+            cat = "sofa"
+        elif 0.25 <= s <= 0.7 and l_ >= 0.9 and l_ >= 1.6 * s:
+            cat = "storage"
+        elif s >= 0.3 and l_ <= 0.8 and s * l_ <= 0.5:
+            cat = "chair"
+        elif s >= 0.5 and l_ <= 2.6:
+            cat = "table"
+        else:
+            cat = "furniture"
+        out.append({**o, "category": cat, "height_m": SCAN_GUESS_HEIGHTS[cat], "height_guessed": True})
+    beds = [o for o in out if o["category"] == "bed"]
+    for o in out:
+        if o["category"] == "chair" and any(_gap(o, b) <= SCAN_NIGHTSTAND[1] for b in beds):
+            o.update(category="storage", height_m=SCAN_NIGHTSTAND[0])
+    return out
+
 
 def scan_furniture(frame: dict[str, Any]) -> list[dict[str, Any]]:
     """A scanned plan's furniture as it is kept on the plan's record (ws_maps.ws_maps_scan_create): each piece's recipe
@@ -321,12 +397,16 @@ def scan_furniture(frame: dict[str, Any]) -> list[dict[str, Any]]:
     scan's guess at a flight is for Furnish to place, not a guide to draw."""
     out = []
     across, down = float(frame["across_m"]), float(frame["down_m"])
-    for o in frame.get("objects") or []:
-        piece = roomplan_piece(o, "x") if o.get("height_m") else None
+    objects = frame.get("objects") or []
+    # A DXF scan's pieces (no kind and no height: plan_file_import._piece): both guessed (guess_scan_furniture), each
+    # piece saying so. A RoomPlan scan's, measured, as before.
+    drawn = [o for o in objects if o.get("category") is None and o.get("height_m") is None and o.get("center_m") and o.get("size_m")]
+    for o in [o for o in objects if o.get("height_m")] + guess_scan_furniture(drawn):
+        piece = roomplan_piece(o, "x")
         if piece is None or piece["recipe"]["kind"] == "stairs":
             continue
         out.append({"recipe": piece["recipe"], "label": piece["label"], "at": [round(piece["x_m"] / across, 4), round(piece["y_m"] / down, 4)],
-                    "rotation": piece["rotation"]})
+                    "rotation": piece["rotation"], **({"height_guessed": True} if o.get("height_guessed") else {})})
     return out[:SCAN_FURNITURE_MAX]
 
 
@@ -351,7 +431,7 @@ def scan_pieces(hass: HomeAssistant) -> dict[str, Any]:
             out[pid] = {"id": pid, "recipe": it["recipe"], "origin": "scan", "label": it.get("label") or "", "library_id": None,
                         "submission_id": None, "floor_id": str(m.get("floor_id") or DEFAULT_FLOOR_ID), "x_m": _mm(at[0]), "y_m": _mm(at[1]),
                         "z_m": 0.0, "rotation": round((float(it.get("rotation") or 0.0) + turn) % 360.0, 1) % 360.0,
-                        "entity_id": None, "entity_reg_id": None}
+                        "entity_id": None, "entity_reg_id": None, **({"height_guessed": True} if it.get("height_guessed") else {})}
     return out
 
 

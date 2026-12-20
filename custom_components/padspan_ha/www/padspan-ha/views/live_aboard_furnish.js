@@ -790,10 +790,14 @@ export function createFurnish(ctx){
     // measured size, in one press. The scan's piece is never placed or changed: only this piece's size is set from it.
     const under = stairs ? null : guideUnder(p);
     if (under) {
-      const us = PIECES.sizeOf(under.recipe), row = d("div", "la3d-acts");
-      const b = btn(t("Size to the scan"), t("Make it the size the phone's scan measured here: {w} × {d}, {h} high", { w: metres(us.w), d: metres(us.d), h: metres(us.h) }), () => sizeTo(under));
+      // A DXF scan's piece has its kind and height guessed (ws_house3d_import.guess_scan_furniture): only its
+      // footprint is taken, and it says so.
+      const us = PIECES.sizeOf(under.recipe), row = d("div", "la3d-acts"), guessed = under.height_guessed === true;
+      const b = btn(t("Size to the scan"), guessed ? t("Make it the size the phone's scan measured here: {w} × {d}. The scan has no height for it, so it keeps its own.", { w: metres(us.w), d: metres(us.d) })
+        : t("Make it the size the phone's scan measured here: {w} × {d}, {h} high", { w: metres(us.w), d: metres(us.d), h: metres(us.h) }), () => sizeTo(under));
       b.setAttribute("data-la3d-scan-size", "1");
-      row.append(seg(b), d("span", "la3d-sub", t("The scan found {what} here: {w} × {d}", { what: low(String(under.label || t("a piece"))), w: metres(us.w), d: metres(us.d) })));
+      const what = { what: low(String(under.label || t("a piece"))), w: metres(us.w), d: metres(us.d) };
+      row.append(seg(b), d("span", "la3d-sub", guessed ? t("The scan found {what} here: {w} × {d}, its height guessed", what) : t("The scan found {what} here: {w} × {d}", what)));
       el.appendChild(row);
     }
     // Size to the robot map (2026-11-30): the same for a shape on the robot vacuum's map, across and deep (the robot
@@ -1586,7 +1590,7 @@ export function createFurnish(ctx){
   function placeGuess(guess, src = "scan"){
     const robot = src === "robot";
     const list = guess.list.map(q => (robot ? { piece: robotPiece(q, q.robot.kinds[0]), square: true }
-      : { piece: { ...copy(q), id: PIECES.newPieceId(), origin: "import" } }));
+      : { piece: (({ height_guessed: _guessed, ...own }) => ({ ...copy(own), id: PIECES.newPieceId(), origin: "import" }))(q) }));
     if (!list.length) return;
     tele(robot ? "house3d_robot:plain" : "house3d_scan_fill");
     add(list, null, robot ? t("Placed the robovac map's plain ones for {where} ({n})", { where: guess.where, n: list.length })
@@ -1594,7 +1598,7 @@ export function createFurnish(ctx){
   }
   /** This piece's size set from a guide's: across and deep as it measured them, the two swapped where this piece stands
    *  a quarter turn from the guide's, so the footprints lie the same way; its height the scan's (the robot's map has
-   *  none: the piece keeps its own). Never moved or turned. */
+   *  none, nor a DXF scan's piece, whose height is only guessed: the piece keeps its own). Never moved or turned. */
   function sizeTo(under, src = "scan"){
     const p = sel && pieceOf(sel);
     if (!p || !under) return;
@@ -1604,7 +1608,7 @@ export function createFurnish(ctx){
     if (edit((q) => {
       q.recipe.width_m = Math.round((quarter ? us.d : us.w) * 1000) / 1000;
       q.recipe.depth_m = Math.round((quarter ? us.w : us.d) * 1000) / 1000;
-      if (src !== "robot") q.recipe.height_m = Math.round(us.h * 1000) / 1000;
+      if (src !== "robot" && under.height_guessed !== true) q.recipe.height_m = Math.round(us.h * 1000) / 1000;
       tidyRecipe(q);
       const F = floorById(q.floor_id);
       if (F) q.z_m = PIECES.clampZ(q.z_m, ceilOf(F), PIECES.sizeOf(q.recipe).h);

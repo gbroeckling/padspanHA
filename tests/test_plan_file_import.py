@@ -663,7 +663,11 @@ def test_a_scan_dxf_is_placed_in_the_drawn_room_its_walls_run_round(monkeypatch,
     monkeypatch.setattr(mdl, "room_geometry_m", lambda: rooms)
     out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_dxf(_scan_dxf())), name="")
     assert out["ok"] is True and out["file"] == "dxf" and out["walls"] == 6 and out["rooms"] == 1
-    assert out["skipped"] == [{"what": "annotations", "n": 2}] and out["map"]["scan"]["furniture"] == [], "no height: not for the 3D view"
+    assert out["skipped"] == [{"what": "annotations", "n": 2}]
+    # Its furniture for the 3D view (2026-12-20): kinds and heights guessed from the footprints, each saying so; the bed's
+    # pillow and the line across it are the bed's, not pieces of their own.
+    got = sorted((f["label"], f["recipe"]["kind"], f["recipe"]["height_m"], f.get("height_guessed")) for f in out["map"]["scan"]["furniture"])
+    assert got == [("Bed", "bed", 0.55, True), ("Chair", "chair", 0.85, True)], got
     assert out["placed"]["fit"] is True and out["placed"]["room"] == "Spare room", out["placed"]
     assert out["map"]["scan"]["room_pick"] is None, "nothing picked: said so on the record"
 
@@ -735,3 +739,45 @@ def test_the_counters_are_a_closed_list_of_words():
     assert sent == words, sorted(sent ^ words)
     ib = (_WWW / "views" / "installbase.js").read_text(encoding="utf-8")
     assert all(f"{w}:" in ib for w in words)
+
+
+# ── A DXF scan's furniture as guessed boxes for the 3D view (the owner's pick, 2026-12-20) ────────────────────────────
+
+def _o(w, d, at=(0.0, 0.0), turn=0.0):
+    return {"category": None, "center_m": list(at), "size_m": [w, d], "height_m": None, "angle_deg": turn}
+
+
+@pytest.mark.parametrize("w, d, kind, height", [
+    (1.6, 2.0, "bed", 0.55), (0.9, 2.0, "bed", 0.55), (2.2, 0.9, "sofa", 0.85), (1.4, 0.5, "storage", 0.8),
+    (0.45, 0.5, "chair", 0.85), (0.73, 0.67, "chair", 0.85), (1.6, 0.9, "table", 0.75), (0.8, 0.8, "table", 0.75),
+    (3.0, 3.0, "furniture", 0.75), (0.2, 0.2, "furniture", 0.75),
+])
+def test_a_dxf_pieces_kind_and_height_are_guessed_from_its_footprint(w, d, kind, height):
+    from custom_components.padspan_ha import ws_house3d_import as HI
+    [g] = HI.guess_scan_furniture([_o(w, d, turn=30)])
+    assert (g["category"], g["height_m"], g["height_guessed"]) == (kind, height, True), g
+    assert g["size_m"] == [w, d] and g["angle_deg"] == 30, "where it stands and its footprint as the DXF drew them"
+
+
+def test_shapes_inside_a_piece_are_its_own_and_a_small_one_by_a_bed_is_a_nightstand():
+    from custom_components.padspan_ha import ws_house3d_import as HI
+    bed = _o(1.7, 2.3, (2.0, 2.0))
+    pillows = [_o(0.55, 0.35, (1.7, 1.1)), _o(0.55, 0.35, (2.3, 1.1))]
+    rings = [_o(0.8, 0.8, (6.0, 3.0), 40), _o(0.53, 0.53, (6.0, 3.0), 40), _o(0.13, 0.13, (6.0, 3.0), 44)]
+    by_bed, away = _o(0.53, 0.6, (3.15, 1.0)), _o(0.55, 0.64, (3.3, 4.2))
+    got = HI.guess_scan_furniture([bed, *pillows, *rings, by_bed, away])
+    assert [(g["category"], g["height_m"], g["center_m"]) for g in got] == [
+        ("bed", 0.55, [2.0, 2.0]), ("table", 0.75, [6.0, 3.0]), ("storage", 0.6, [3.15, 1.0]), ("chair", 0.85, [3.3, 4.2])], got
+
+
+def test_a_dxf_scans_furniture_reaches_the_3d_view_marked_guessed_and_a_roomplan_scans_is_as_before():
+    from custom_components.padspan_ha import ws_house3d_import as HI
+    frame = {"across_m": 10.0, "down_m": 8.0, "objects": [_o(1.6, 2.0, (2.0, 2.0)), _o(0.5, 0.5, (5.0, 5.0))]}
+    kept = HI.scan_furniture(frame)
+    assert [(k["label"], k["recipe"]["kind"], k["recipe"]["height_m"], k["height_guessed"]) for k in kept] == [
+        ("Bed", "bed", 0.55, True), ("Chair", "chair", 0.85, True)]
+    measured = {"across_m": 5.0, "down_m": 4.0, "objects": [{"category": "table", "center_m": [1, 1], "size_m": [1.2, 0.8], "height_m": 0.74, "angle_deg": 0}]}
+    [t] = HI.scan_furniture(measured)
+    assert t["recipe"]["height_m"] == 0.74 and "height_guessed" not in t, "a RoomPlan scan's height is measured"
+    src = (_WWW.parents[1] / "ws_house3d_import.py").read_text(encoding="utf-8")
+    assert '**({"height_guessed": True} if it.get("height_guessed") else {})' in src, "scan_pieces passes the mark on"
