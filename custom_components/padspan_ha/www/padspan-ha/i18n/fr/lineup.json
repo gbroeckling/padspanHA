@@ -49,5 +49,15 @@
 "Lined up like this, the plan already has this size.": "Aligné ainsi, le plan a déjà cette taille.",
 "Correct the plan": "Corriger le plan",
 "Choose the room's outline first.": "Choisissez d’abord le contour de la pièce.",
-"Or line the scan up yourself: lay it over the plan, or tap the same points on both.": "Ou alignez le scan vous-même : posez-le sur le plan, ou touchez les mêmes points sur les deux."
+"Or line the scan up yourself: lay it over the plan, or tap the same points on both.": "Ou alignez le scan vous-même : posez-le sur le plan, ou touchez les mêmes points sur les deux.",
+"The map it was lined up with has changed since, so its points may not match it now.": "La carte sur laquelle il a été aligné a changé depuis : ses points ne correspondent peut-être plus.",
+"Pick corners far apart; door frames and bare wall corners, not kitchen runs or furniture.": "Choisissez des coins éloignés : cadres de porte et coins de mur nus, pas les plans de cuisine ni les meubles.",
+"Show the robovac's map as it is": "Montrer la carte du robot aspirateur telle quelle",
+"Mirror the robovac's map": "Retourner la carte du robot aspirateur",
+"Mirror only shows its picture the other way round, to find the same corners; its points stay its own.": "Retourner ne fait que montrer son image à l’envers, pour trouver les mêmes coins ; ses points restent les siens.",
+"Check point: {cm} cm off": "Point de contrôle : {cm} cm d’écart",
+"Check point": "Point de contrôle",
+"Use it in the fit": "L’utiliser dans l’ajustement",
+"Check only": "Contrôle seulement",
+"The scan and {map} disagree on size by {pct}%; one of them is off.": "Le scan et {map} diffèrent de taille de {pct} % ; l’un des deux est faux."
 }

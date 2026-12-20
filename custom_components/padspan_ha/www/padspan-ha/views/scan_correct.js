@@ -173,25 +173,26 @@ async function undo(ctx, mapId) {
   await load(ctx);
 }
 
-/** "Across: the plan is 14% too big", for one direction's correction factor (the true size over the plan's). */
-const OFF = (pct) => ({
-  across: [t("Across: the plan is right, within 1%."), t("Across: the plan is {pct}% too big.", { pct }), t("Across: the plan is {pct}% too small.", { pct })],
-  down: [t("Down: the plan is right, within 1%."), t("Down: the plan is {pct}% too big.", { pct }), t("Down: the plan is {pct}% too small.", { pct })],
-  both: [t("Both ways: the plan is right, within 1%."), t("Both ways: the plan is {pct}% too big.", { pct }), t("Both ways: the plan is {pct}% too small.", { pct })],
-});
-export function offWords(dir, f) {
-  const pct = Math.round(Math.abs(1 / f - 1) * 100), w = OFF(pct)[dir];
-  return pct < 1 ? w[0] : f < 1 ? w[1] : w[2];
+/** The plan's size and its stretch, said apart (owner, 2026-12-20): "Overall the plan is 23% too big." and, where across
+ *  and down differ by more than the server's limit (plan_ai.SCALE_AXES_AGREE, its `fit.size.stretched`), "Drawn 17%
+ *  too tall for its width", a stretch from one room said not yet confirmed. `fit.size`: scan_correct.size_said. */
+export function sizeWords(fit) {
+  const f = (fit && fit.factor) || [1, 1], sz = (fit && fit.size) || { overall: Math.sqrt(f[0] * f[1]), stretch: f[0] / f[1], stretched: false, rooms: 1 };
+  const pct = Math.round(Math.abs(1 / sz.overall - 1) * 100);
+  const out = [pct < 1 ? t("Overall the plan's size is right, within 1%.") : sz.overall < 1 ? t("Overall the plan is {pct}% too big.", { pct })
+    : t("Overall the plan is {pct}% too small.", { pct })];
+  if (sz.stretched) {
+    const tall = sz.stretch > 1, by = Math.round(Math.abs((tall ? sz.stretch : 1 / sz.stretch) - 1) * 100), one = !(sz.rooms > 1);
+    out.push(tall ? (one ? t("Drawn {pct}% too tall for its width: from one room, not yet confirmed.", { pct: by }) : t("Drawn {pct}% too tall for its width.", { pct: by }))
+      : (one ? t("Drawn {pct}% too wide for its height: from one room, not yet confirmed.", { pct: by }) : t("Drawn {pct}% too wide for its height.", { pct: by })));
+  }
+  return out;
 }
 
-/** How far off the plan is, each direction (one line for both where one scale is used). */
+/** How far off the plan is: its size, and its stretch where it has one. */
 function offBlock(ctx, fit) {
-  const { el } = ctx.helpers, f = (fit && fit.factor) || [1, 1];
-  const off = el("div", { "data-scanfix": "off", style: "margin:6px 0;font-size:13px;color:#e2e8f0;line-height:1.6" });
-  const one = fit.how === "one" || (fit.how === "hand" && fit.hand && fit.hand.scales === "one") || Math.abs(f[0] - f[1]) < 0.005;
-  if (one) off.appendChild(el("div", {}, offWords("both", f[0])));
-  else { off.appendChild(el("div", {}, offWords("across", f[0]))); off.appendChild(el("div", {}, offWords("down", f[1]))); }
-  return off;
+  const { el } = ctx.helpers;
+  return el("div", { "data-scanfix": "off", style: "margin:6px 0;font-size:13px;color:#e2e8f0;line-height:1.6" }, sizeWords(fit).map(w => el("div", {}, w)));
 }
 
 const KIND_WORDS = () => ({
@@ -321,6 +322,7 @@ function card(ctx, scan, maps, opts) {
       const u = pv.undo;
       box.appendChild(row(ctx, [
         el("span", { style: "font-size:12px;color:#94a3b8" }, u.lined_up_with ? t("This scan was lined up with {map}.", { map: u.lined_up_with }) : t("This scan corrected {plan}.", { plan: u.plan || "" })),
+        ...(u.hand && u.hand.changed ? [el("span", { "data-scanfix": "hand-changed", style: "font-size:12px;color:#f59e0b" }, LINEUP.changedWords())] : []),
         btn(ctx, t("Undo"), () => { if (!s.busy) undo(ctx, u.map_id); }, { disabled: s.busy, attrs: { "data-scanfix": "undo" } }),
         ...(u.hand && !s.hand ? [btn(ctx, t("Open its line-up again"), () => { if (!s.busy) LINEUP.open(ctx, s, pv, u.hand); }, { attrs: { "data-scanfix": "hand-reopen" } })] : [])]));
     }

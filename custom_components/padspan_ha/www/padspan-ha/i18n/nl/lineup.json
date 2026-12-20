@@ -49,5 +49,15 @@
 "Lined up like this, the plan already has this size.": "Zo uitgelijnd heeft de plattegrond deze grootte al.",
 "Correct the plan": "Plattegrond corrigeren",
 "Choose the room's outline first.": "Kies eerst de omtrek van de kamer.",
-"Or line the scan up yourself: lay it over the plan, or tap the same points on both.": "Of lijn de scan zelf uit: leg hem over de plattegrond, of tik op beide dezelfde punten aan."
+"Or line the scan up yourself: lay it over the plan, or tap the same points on both.": "Of lijn de scan zelf uit: leg hem over de plattegrond, of tik op beide dezelfde punten aan.",
+"The map it was lined up with has changed since, so its points may not match it now.": "De kaart waarop is uitgelijnd is sindsdien veranderd, dus de punten kloppen misschien niet meer.",
+"Pick corners far apart; door frames and bare wall corners, not kitchen runs or furniture.": "Kies hoeken ver uit elkaar: deurkozijnen en kale muurhoeken, geen keukenblokken of meubels.",
+"Show the robovac's map as it is": "Kaart van de robotstofzuiger tonen zoals hij is",
+"Mirror the robovac's map": "Kaart van de robotstofzuiger spiegelen",
+"Mirror only shows its picture the other way round, to find the same corners; its points stay its own.": "Spiegelen toont alleen zijn afbeelding andersom, om dezelfde hoeken te vinden; zijn punten blijven de zijne.",
+"Check point: {cm} cm off": "Controlepunt: {cm} cm ernaast",
+"Check point": "Controlepunt",
+"Use it in the fit": "In de passing gebruiken",
+"Check only": "Alleen controleren",
+"The scan and {map} disagree on size by {pct}%; one of them is off.": "De scan en {map} verschillen {pct}% in grootte; een van beide klopt niet."
 }

@@ -49,5 +49,15 @@
 "Lined up like this, the plan already has this size.": "So ausgerichtet hat der Grundriss diese Größe schon.",
 "Correct the plan": "Grundriss korrigieren",
 "Choose the room's outline first.": "Wähle zuerst den Umriss des Raums.",
-"Or line the scan up yourself: lay it over the plan, or tap the same points on both.": "Oder richte den Scan selbst aus: Leg ihn über den Grundriss oder tippe auf beiden dieselben Punkte an."
+"Or line the scan up yourself: lay it over the plan, or tap the same points on both.": "Oder richte den Scan selbst aus: Leg ihn über den Grundriss oder tippe auf beiden dieselben Punkte an.",
+"The map it was lined up with has changed since, so its points may not match it now.": "Die Karte, an der ausgerichtet wurde, hat sich seitdem geändert, also passen ihre Punkte vielleicht nicht mehr.",
+"Pick corners far apart; door frames and bare wall corners, not kitchen runs or furniture.": "Wähle weit auseinanderliegende Ecken: Türrahmen und freie Wandecken, keine Küchenzeilen oder Möbel.",
+"Show the robovac's map as it is": "Karte des Saugroboters wie sie ist zeigen",
+"Mirror the robovac's map": "Karte des Saugroboters spiegeln",
+"Mirror only shows its picture the other way round, to find the same corners; its points stay its own.": "Spiegeln zeigt nur sein Bild seitenverkehrt, um dieselben Ecken zu finden; seine Punkte bleiben seine eigenen.",
+"Check point: {cm} cm off": "Kontrollpunkt: {cm} cm daneben",
+"Check point": "Kontrollpunkt",
+"Use it in the fit": "In der Anpassung verwenden",
+"Check only": "Nur prüfen",
+"The scan and {map} disagree on size by {pct}%; one of them is off.": "Der Scan und {map} weichen in der Größe um {pct}% voneinander ab; einer von beiden stimmt nicht."
 }

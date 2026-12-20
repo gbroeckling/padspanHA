@@ -52,9 +52,11 @@ const BARE = { id: "b1", name: "Bare plan", floor_id: "main", created: "2026-01-
 const TFS = { n1: { scale_x_m: 10, scale_y_m: 8 }, s1: { scale_x_m: 3.4, scale_y_m: 2.8 }, u1: { scale_x_m: 10, scale_y_m: 8 }, b1: { scale_x_m: 10, scale_y_m: 8 } };
 
 const PANTRY = { map_id: "n1", plan: "Main plan", room: "Pantry", score: 1.2, suggested: false };
+// scan_correct.size_said, as the server says it: the size, the stretch, past 3 % between across and down.
+const SIZE = (f, rooms = 1) => ({ overall: Math.sqrt(f[0] * f[1]), stretch: f[0] / f[1], stretched: Math.abs(f[0] / f[1] - 1) > 0.03, rooms });
 const FLOOR_MAPS = [{ id: "n1", name: "Main plan", kind: "plan" }];
-const SQUARE = [{ turn: false, factor: [0.877, 0.752], how: "square", room_m: { scan: [3.4, 3.0], plan: [3.88, 3.99] }, overlay: { crop: [0, 0, 1, 1], drawn: KITCHEN, scanned: KITCHEN } },
-  { turn: true, factor: [0.812, 0.812], how: "measured", room_m: { scan: [3.0, 3.4], plan: [3.88, 3.99] }, overlay: { crop: [0, 0, 1, 1], drawn: KITCHEN, scanned: KITCHEN } }];
+const SQUARE = [{ turn: false, factor: [0.877, 0.752], size: SIZE([0.877, 0.752]), how: "square", room_m: { scan: [3.4, 3.0], plan: [3.88, 3.99] }, overlay: { crop: [0, 0, 1, 1], drawn: KITCHEN, scanned: KITCHEN } },
+  { turn: true, factor: [0.812, 0.812], size: SIZE([0.812, 0.812]), how: "measured", room_m: { scan: [3.0, 3.4], plan: [3.88, 3.99] }, overlay: { crop: [0, 0, 1, 1], drawn: KITCHEN, scanned: KITCHEN } }];
 function preview(p, o, h) {
   if (o.noRoom) return { ok: true, rooms: [], maps: FLOOR_MAPS, map_id: null, room: null, undo: null, message: "No plan of this floor has a room traced that this scan could be." };
   if (o.noFit) {
@@ -69,11 +71,11 @@ function preview(p, o, h) {
     ...(o.square && !done ? { ways: SQUARE, which_way: p.turn === undefined, turn: p.turn === undefined ? null : p.turn } : {}),
     maps: FLOOR_MAPS,
     ok: true, rooms: [{ map_id: "n1", plan: "Main plan", room: "Kitchen", score: 6.9, suggested: true }, ...(warned ? [PANTRY] : [])], map_id: "n1", plan: "Main plan", room: p.room || "Kitchen", floor_id: "main",
-    fit: done ? { factor: [1, 1], how: "measured", why_one: null, room_m: { scan: [3.4, 2.4], plan: [3.4, 2.4] }, scan_rect: [3.4, 2.4] }
-      : o.shaped ? { factor: [0.9, 0.9], how: "one", why_one: "shaped", room_m: { scan: [4, 4], plan: [4.4, 4.4] }, scan_rect: [4, 4], match: 0.95, both_ways: false, turned: false }
-      : o.square ? { factor: SQUARE[p.turn ? 1 : 0].factor, how: SQUARE[p.turn ? 1 : 0].how, why_one: null, room_m: SQUARE[p.turn ? 1 : 0].room_m,
+    fit: done ? { factor: [1, 1], size: SIZE([1, 1]), how: "measured", why_one: null, room_m: { scan: [3.4, 2.4], plan: [3.4, 2.4] }, scan_rect: [3.4, 2.4] }
+      : o.shaped ? { factor: [0.9, 0.9], size: SIZE([0.9, 0.9]), how: "one", why_one: "shaped", room_m: { scan: [4, 4], plan: [4.4, 4.4] }, scan_rect: [4, 4], match: 0.95, both_ways: false, turned: false }
+      : o.square ? { factor: SQUARE[p.turn ? 1 : 0].factor, size: SQUARE[p.turn ? 1 : 0].size, how: SQUARE[p.turn ? 1 : 0].how, why_one: null, room_m: SQUARE[p.turn ? 1 : 0].room_m,
         scan_rect: SQUARE[p.turn ? 1 : 0].room_m.scan, match: 0.97, both_ways: true, turned: !!p.turn }
-      : { factor: [0.85, 0.8], how: "measured", why_one: null, room_m: { scan: [3.4, 2.4], plan: [4, 3] }, scan_rect: [3.4, 2.4], match: 0.94, fits_both_ways: true },
+      : { factor: [0.85, 0.8], size: SIZE([0.85, 0.8]), how: "measured", why_one: null, room_m: { scan: [3.4, 2.4], plan: [4, 3] }, scan_rect: [3.4, 2.4], match: 0.94, fits_both_ways: true },
     outline: { kind: "stepped", step_m: 0.4, along_m: 1, side_m: 3.4, options: ["drawn", "rectangle", "scanned"], chosen },
     changes: { rooms: 1, receivers: 1, points: 2, devices: 2, walls: 1, beacons: 1, zones: 2, furniture: 1, openings: 1 }, shift_m: 0.98,
     already: !!done, kept: { robovac_points: 3 },
@@ -154,7 +156,8 @@ for (const [name, o] of [["a non-administrator", { admin: false }], ["Sample", {
   const text = card ? card.textContent : "";
   check("Card: opened under the row it was opened from, asking only for the scan", !!card && !!q(rowOf(root, "Main plan"), '[data-scanfix="card"]')
     && JSON.stringify(sent(h, "padspan_ha/scan_correct_preview")) === JSON.stringify([{ type: "padspan_ha/scan_correct_preview", scan_id: "s1" }]), h.calls);
-  check("Card: each direction in %", text.includes("Across: the plan is 18% too big.") && text.includes("Down: the plan is 25% too big."), text);
+  check("Card: the plan's size and its stretch said apart, the stretch from one room not yet confirmed", text.includes("Overall the plan is 21% too big.")
+    && text.includes("Drawn 6% too tall for its width: from one room, not yet confirmed.") && !text.includes("Across:"), text);
   check("Card: the room by the scan against by the plan", text.includes("The room by the scan: 3.4 m by 2.4 m. As the plan has it now: 4.0 m by 3.0 m."), text);
   const svg = q(card, '[data-scanfix="drawing"]');
   check("Card: the scan drawn over the traced room, on the plan's picture", !!svg && all(svg, "polygon").length === 2 && all(svg, "image").length === 1
@@ -234,7 +237,7 @@ for (const [name, o] of [["a non-administrator", { admin: false }], ["Sample", {
   let card = q(root, '[data-scanfix="card"]');
   const ways = q(card, '[data-scanfix="ways"]'), says = all(card, '[data-scanfix="way-says"]').map(w => w.textContent);
   check("Ways: both said side by side, each drawn, neither picked", !!ways && says.length === 2
-    && says[0] === "Across: the plan is 14% too big.Down: the plan is 33% too big." && says[1] === "Both ways: the plan is 23% too big."
+    && says[0] === "Overall the plan is 23% too big.Drawn 17% too tall for its width: from one room, not yet confirmed." && says[1] === "Overall the plan is 23% too big."
     && all(ways, '[data-scanfix="drawing"]').length === 2 && !q(card, '[data-scanfix="way-0"]').checked && !q(card, '[data-scanfix="way-1"]').checked
     && ways.textContent.includes("As laid") && ways.textContent.includes("Turned a quarter"), says);
   const r0 = q(card, '[data-scanfix="outline-rectangle"]');
@@ -288,7 +291,7 @@ for (const [name, o] of [["a non-administrator", { admin: false }], ["Sample", {
   await settle();
   root = await render(h);
   const text = (q(root, '[data-scanfix="card"]') || {}).textContent || "";
-  check("Shaped: one scale both ways, from its area, said", text.includes("Both ways: the plan is 11% too big.")
+  check("Shaped: one scale both ways, from its area, said", text.includes("Overall the plan is 11% too big.") && !text.includes("Drawn ")
     && text.includes("The room isn't a rectangle, so its walls can't give each direction its own scale: one scale is used both ways, from its area."), text);
 }
 {
@@ -400,7 +403,13 @@ for (const [name, o] of [["Refused (no fit)", { noFit: true }], ["No room to mat
   check("Size note: with a room traced and a scan in, it checks the plan against it, the card under that plan",
     !!q(rowOf(root, "Upper"), '[data-scanfix="card"]') && sent(h4, "padspan_ha/scan_correct_preview").length === 1);
 }
-check("Words: each direction, both ways and within 1 %", SC.offWords("across", 0.8797) === "Across: the plan is 14% too big." && SC.offWords("down", 1.25) === "Down: the plan is 20% too small."
-  && SC.offWords("both", 0.996) === "Both ways: the plan is right, within 1%.", [SC.offWords("across", 0.8797), SC.offWords("down", 1.25), SC.offWords("both", 0.996)]);
+{
+  const w = (f, rooms, size) => SC.sizeWords({ factor: f, size: size || SIZE(f, rooms) }).join(" | ");
+  check("Words: size and stretch apart, as the owner's example", w([1 / 1.14, 1 / 1.33]) === "Overall the plan is 23% too big. | Drawn 17% too tall for its width: from one room, not yet confirmed.", w([1 / 1.14, 1 / 1.33]));
+  check("Words: drawn too wide, too small overall", w([1.1, 1.3]) === "Overall the plan is 16% too small. | Drawn 18% too wide for its height: from one room, not yet confirmed.", w([1.1, 1.3]));
+  check("Words: under 3 % between across and down, the size alone", w([0.85, 0.84]) === "Overall the plan is 18% too big." && w([0.996, 1.004]) === "Overall the plan's size is right, within 1%.");
+  check("Words: a stretch several rooms say is not marked unconfirmed", w([1 / 1.14, 1 / 1.33], 3) === "Overall the plan is 23% too big. | Drawn 17% too tall for its width.");
+  check("Words: the stretch the server says, not one worked out here", w([0.85, 0.8], 1, { overall: 0.8246, stretch: 1.0625, stretched: false, rooms: 1 }) === "Overall the plan is 21% too big.");
+}
 
 console.log(JSON.stringify({ cases, failures }));

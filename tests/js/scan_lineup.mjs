@@ -79,27 +79,32 @@ const TFS = { n1: { scale_x_m: 10, scale_y_m: 8 }, s1: { scale_x_m: 3.4, scale_y
   s2: { scale_x_m: 5, scale_y_m: 4 } };
 const FLOOR = [{ id: "n1", name: "Main plan", kind: "plan" }, { id: "rv1", name: "Robovac map", kind: "robovac" }, { id: "s2", name: "Kitchen again", kind: "scan" }];
 const START = { factor: [0.85, 0.8], turn_rad: 0, at: [0.3, 0.3125] };
+const SCAN_CORNERS = [[0, 0], [1, 0], [1, 0.857], [0, 0.857]];
 const HAND = { outline_m: [[0, 0], [3.4, 0], [3.4, 2.4], [0, 2.4]], centre_m: [1.7, 1.2], drawn: KITCHEN };
+const SIZE = (f) => ({ overall: Math.sqrt(f[0] * f[1]), stretch: f[0] / f[1], stretched: Math.abs(f[0] / f[1] - 1) > 0.03, rooms: 1 });
 
 function fit(p) {
-  return { factor: p.hand.overlay ? p.hand.overlay.factor : [0.85, 0.8], how: "hand", hand: { scales: "two", via: p.hand.overlay ? "overlay" : "points" },
+  const factor = p.hand.overlay ? p.hand.overlay.factor : [0.85, 0.8];
+  return { factor, size: SIZE(factor), how: "hand", hand: { scales: "two", via: p.hand.overlay ? "overlay" : "points" },
     room_m: { scan: [3.4, 2.4], plan: [4, 3] }, scan_rect: [3.4, 2.4], lopsided: 0 };
 }
 function preview(p, h) {
   const base = { ok: true, rooms: [{ map_id: "n1", plan: "Main plan", room: "Kitchen", score: 6.9, suggested: true }], maps: FLOOR, floor_id: "main",
     undo: h.saved ? { map_id: "n1", plan: "Main plan", room: "Kitchen", at: "2026-12-20T10:00:00Z", hand: h.saved } : null };
+  const corners = (id) => (id === "n1" ? KITCHEN : id === "s2" ? SCAN_CORNERS : []);
   if (!p.hand) {
     return { ...base, map_id: "n1", plan: "Main plan", room: "Kitchen", fit: { factor: [0.85, 0.8], how: "measured", room_m: { scan: [3.4, 2.4], plan: [4, 3] }, scan_rect: [3.4, 2.4] },
       outline: { kind: "rectangle", options: ["drawn", "rectangle"], chosen: "rectangle" }, changes: { rooms: 1, receivers: 1 }, shift_m: 0.98, already: false,
       kept: { robovac_points: 2 }, overlay: { crop: [0, 0, 1, 1], drawn: KITCHEN, rectangle: KITCHEN, scanned: KITCHEN } };
   }
   const other = FLOOR.find(m => m.id === p.hand.with), mode = other.kind === "plan" ? "plan" : "place";
-  const used = (p.hand.pairs || []).filter(x => x[2] !== false).length;
-  const hand = { with: other, mode, ...HAND, ...(mode === "plan" ? { overlay: p.hand.overlay || START } : {}) };
+  const used = (p.hand.pairs || []).filter(x => x[2] === true).length;
+  const hand = { with: other, mode, ...HAND, corners: { scan: SCAN_CORNERS, other: corners(other.id) }, ...(mode === "plan" ? { overlay: p.hand.overlay || START } : {}) };
   if (!p.hand.overlay && used < 2) return { ...base, map_id: other.id, room: p.room || null, plan: other.name, hand };
   if (p.hand.pairs) {
     const all = h.misses || [1, 2, 42.5, 3, 1.5, 2.5];
-    hand.misses_cm = used < 3 ? p.hand.pairs.map(() => null) : p.hand.pairs.map((x, i) => (x[2] === false ? 42 : all[i]));
+    hand.misses_cm = used < 3 ? p.hand.pairs.map((x) => (x[2] === "check" ? 4 : null)) : p.hand.pairs.map((x, i) => (x[2] === false ? 42 : x[2] === "check" ? 4 : all[i]));
+    if (mode === "place") hand.size_off_pct = 6;
     Object.assign(hand, { scales: used >= 3 ? "two" : "one", why_one: used >= 3 ? null : "two_points", guess: null, used });
   }
   if (mode === "place") {
@@ -193,7 +198,7 @@ async function opened(h) {
   const dragAt = last(h, "padspan_ha/scan_correct_preview").hand.overlay.at;
   check("Overlay: let go, the spot under the scan is sent", near(dragAt, [0.3 + 0.644 / 9.35, 0.3125], 1e-4), dragAt);
   const text = (q(root, '[data-lineup="section"]') || {}).textContent || "";
-  check("Overlay: what it would do, said as the check says it", text.includes("Across: the plan is 7% too big.") && text.includes("Down: the plan is 25% too big.")
+  check("Overlay: what it would do, said as the check says it", text.includes("Overall the plan is 16% too big.") && text.includes("Drawn 17% too tall for its width: from one room, not yet confirmed.")
     && !!q(root, '[data-lineup="section"] [data-scanfix="moves"]') === false && !!q(root, '[data-scanfix="moves"]') && text.includes("2 points the robovac recorded stay"), text);
   const go = q(root, '[data-lineup="apply"]');
   check("Overlay: the room traced on the plan: its outline chosen first", !!go && go.disabled === true && text.includes("Choose the room's outline first."));
@@ -302,6 +307,84 @@ async function opened(h) {
     { with: "n1", pairs: saved.pairs }) && all(root, '[data-lineup="pair"]').length === 3 && all(root, '[data-lineup="use"]')[2].checked === false, last(h, "padspan_ha/scan_correct_preview"));
   root = await press(h, '[data-lineup="close"]');
   check("Again: Back to the check closes the line-up", !q(root, '[data-lineup="section"]') && !!q(root, '[data-scanfix="card"]'));
+}
+
+// ── Taps land on corners; a press that moves pans; a check point; the robovac's side ──
+check("Snap: a tap within a fingertip of a corner lands on it; further, where it was tapped", JSON.stringify(LU.snapTo([0.01, 0.01], [[0, 0], [1, 1]], 800, 600)) === JSON.stringify({ p: [0, 0], snap: true })
+  && LU.snapTo([0.05, 0.05], [[0, 0]], 800, 600).snap === false && JSON.stringify(LU.snapTo([0.05, 0.05], [[0, 0]], 800, 600).p) === "[0.05,0.05]");
+check("Snap: a fingertip on the screen: zoomed in, the same fraction is further", LU.snapTo([0.02, 0], [[0, 0]], 800, 600).snap === true && LU.snapTo([0.02, 0], [[0, 0]], 1600, 1200).snap === false);
+{
+  const h = house();
+  await opened(h);
+  let root = await press(h, '[data-lineup="mode-points"]');
+  check("Snap: the coaching line, and each picture's corners shown to tap on", ((q(root, '[data-lineup="coach"]') || {}).textContent || "")
+    === "Pick corners far apart; door frames and bare wall corners, not kitchen runs or furniture." && all(q(root, '[data-lineup="tap-scan"]'), "circle").length === 4
+    && all(q(root, '[data-lineup="tap-other"]'), "circle").length === 4);
+  // A press that moves 40 px pans the picture: the click it ends in places nothing.
+  let layer = q(root, '[data-lineup="tap-scan"]');
+  layer.dispatchEvent({ type: "pointerdown", clientX: 100, clientY: 100, pointerId: 3 });
+  layer.dispatchEvent({ type: "pointermove", clientX: 140, clientY: 100, pointerId: 3 });
+  layer.dispatchEvent({ type: "click", clientX: 140, clientY: 100 });
+  await settle();
+  root = await render(h);
+  check("Drag: a press that moves is a pan, not a tap", (q(root, '[data-lineup="next"]') || {}).textContent === "Tap point 1 on the scan, then the same point on Main plan.");
+  layer = q(root, '[data-lineup="tap-scan"]');
+  layer.dispatchEvent({ type: "pointerdown", clientX: 8, clientY: 6, pointerId: 4 });
+  layer.dispatchEvent({ type: "pointermove", clientX: 11, clientY: 8, pointerId: 4 });
+  layer.dispatchEvent({ type: "click", clientX: 11, clientY: 8 });
+  await settle();
+  root = await tap(h, "other", 0.105, 0.13);
+  root = await tap(h, "scan", 0.5, 0.5);
+  root = await tap(h, "other", 0.3, 0.3);
+  const pv = last(h, "padspan_ha/scan_correct_preview");
+  check("Snap: a tap that barely moves is a tap; near a corner it lands on it, on both pictures; away from one, where tapped", JSON.stringify(pv.hand.pairs) === JSON.stringify(
+    [[[0, 0], [0.1, 0.125], true], [[0.5, 0.5], [0.3, 0.3], true]]), pv.hand.pairs);
+  check("Snap: the corner it landed on is marked on both sides of the pair, and only there", !!q(root, '[data-lineup-snapped="scan1"]') && !!q(root, '[data-lineup-snapped="other1"]')
+    && !q(root, '[data-lineup-snapped="scan2"]') && !q(root, '[data-lineup-snapped="other2"]'));
+  for (const [a, b] of [[[1, 0.857], [0.5, 0.5]], [[0, 0.857], [0.1, 0.5]], [[0.5, 0], [0.3, 0.125]]]) { await tap(h, "scan", ...a); root = await tap(h, "other", ...b); }
+  all(root, '[data-lineup="check-only"]')[4].click();
+  await settle();
+  root = await render(h);
+  let sentPairs = last(h, "padspan_ha/scan_correct_preview").hand.pairs.map(x => x[2]);
+  const li = all(root, '[data-lineup="pair"]');
+  check("Check point: one pair marked, sent as a check, said by its miss", JSON.stringify(sentPairs) === JSON.stringify([true, true, true, true, "check"])
+    && li[4].textContent.includes("Check point: 4 cm off") && ((q(root, '[data-lineup="check-said"]') || {}).textContent || "") === "Check point: 4 cm off"
+    && all(root, '[data-lineup="use"]')[4].disabled === true, [sentPairs, li[4] && li[4].textContent]);
+  all(root, '[data-lineup="check-only"]')[3].click();
+  await settle();
+  root = await render(h);
+  sentPairs = last(h, "padspan_ha/scan_correct_preview").hand.pairs.map(x => x[2]);
+  check("Check point: only one at a time", JSON.stringify(sentPairs) === JSON.stringify([true, true, true, "check", true]), sentPairs);
+  check("Check point: no mirror on a plan's side", !q(root, '[data-lineup="mirror"]'));
+}
+{
+  const h = house();
+  let root = await opened(h);
+  const sel = q(root, '[data-lineup="with"]');
+  sel.value = "rv1"; sel.dispatchEvent(new Event("change"));
+  await settle();
+  root = await render(h);
+  check("Robovac: a Mirror button on its side", !!q(root, '[data-lineup="mirror"]') && !q(q(root, '[data-lineup="tap-other"]'), "circle"), "no corners of its own: free taps");
+  root = await press(h, '[data-lineup="mirror"]');
+  const img = q(root, "img") && all(root, "img").find(i => (i.getAttribute("src") || "").includes("rv1"));
+  check("Robovac: mirrored, its picture shown the other way round", !!img && img.style.transform === "scaleX(-1)" && (q(root, '[data-lineup="mirror"]').textContent === "Show the robovac's map as it is"));
+  for (const [a, b] of [[[0, 0], [0.2, 0.3]], [[1, 0], [0.5, 0.3]], [[1, 0.857], [0.5, 0.6]]]) { await tap(h, "scan", ...a); root = await tap(h, "other", ...b); }
+  const pairs = last(h, "padspan_ha/scan_correct_preview").hand.pairs;
+  check("Robovac: a tap on the mirrored picture is kept as the map's own spot", near(pairs[0][1], [0.8, 0.3]) && near(pairs[1][1], [0.5, 0.3]), pairs);
+  check("Robovac: a scan and the robovac's map that disagree on size say so", ((q(root, '[data-lineup="size-off"]') || {}).textContent || "")
+    === "The scan and Robovac map disagree on size by 6%; one of them is off.");
+}
+{
+  const saved = { with: "rv1", via: "points", pairs: [[[0, 0], [0.2, 0.3], true], [[1, 0], [0.5, 0.3], true]], changed: true };
+  const h = house({ saved });
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click();
+  await settle();
+  root = await render(h);
+  check("Changed: the card says the map a line-up was made with has changed since", ((q(root, '[data-scanfix="hand-changed"]') || {}).textContent || "")
+    === "The map it was lined up with has changed since, so its points may not match it now.");
+  root = await press(h, '[data-scanfix="hand-reopen"]');
+  check("Changed: and says it again in the line-up opened again", ((q(root, '[data-lineup="section"]') || {}).textContent || "").includes("has changed since"));
 }
 
 console.log(JSON.stringify({ cases, failures }));

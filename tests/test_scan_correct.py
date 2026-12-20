@@ -720,10 +720,11 @@ def test_tie_points_correct_the_plan_with_the_same_backup_carry_and_undo(monkeyp
     st = mdl.map_transform("s1")
     assert (st["scale_x_m"], st["scale_y_m"]) == (3.4, 2.8) and (st["origin_x_m"], st["origin_y_m"]) == pytest.approx((1.3, 1.3), abs=0.002)
     led = mdl.data[S.LEDGER]["n1"]
-    assert led["hand"] == {"with": "n1", "via": "points", "pairs": [[list(a), list(b), True] for a, b in hand["pairs"]]}
+    assert led["hand"] == {"with": "n1", "via": "points", "pairs": [[list(a), list(b), True] for a, b in hand["pairs"]],
+                           "map": {"id": "n1", "picture": led["hand"]["map"]["picture"], "robot_map_id": None}}
     assert led["backup_id"] == out["backup_id"]
     info = _preview(h, conn)["undo"]
-    assert info["map_id"] == "n1" and info["hand"] == led["hand"], "the tie points kept, so the card can open them again"
+    assert info["map_id"] == "n1" and info["hand"] == {**led["hand"], "changed": False}, "the tie points kept, so the card can open them again"
     back = _call(S.ws_scan_correct_undo, h, conn, map_id="n1")
     assert back["ok"] is True and back["left_as_is"] == 0, back
     now = json.loads(_everything(h, mdl, ms, cal))
@@ -807,6 +808,83 @@ def test_a_robovacs_linked_map_counts_as_measured(monkeypatch, tmp_path, disk): 
     assert {m["id"]: m["kind"] for m in _preview(h, conn)["maps"]}["rv1"] == "robovac"
 
 
+# ═══ the owner's picks, 2026-12-20: size and stretch apart, check points, corners, a measured map's size and identity ═══
+
+def test_size_and_stretch_are_said_apart_and_a_stretch_under_three_percent_is_one_scale():
+    from custom_components.padspan_ha.plan_ai import SCALE_AXES_AGREE
+    said = S.size_said([1 / 1.14, 1 / 1.33])
+    assert said["overall"] == pytest.approx(0.812, abs=0.001) and said["stretch"] == pytest.approx(1.1667, abs=0.001)
+    assert said["stretched"] is True and said["rooms"] == 1, "drawn 17 % too tall, from one room"
+    assert S.size_said([0.85, 0.84])["stretched"] is False and S._axes_agree() == SCALE_AXES_AGREE == 0.03  # noqa: SLF001
+    # Tie points that say two scales within 3 % of each other: one scale, the plan's size alone.
+    f = lambda x, y: [0.1 + x / 8.5, 0.125 + y / 6.688]  # noqa: E731  (the plan 15 % too big across, 16.4 % down)
+    rel = S.solve_points(_N1, (3.4, 2.8), [[_SCAN_AT(x, y), f(x, y)] for x, y in _CORNERS])
+    assert rel["scales"] == "one" and rel["why_one"] == "agree" and rel["k"][0] == rel["k"][1]
+    assert math.sqrt(0.85 * 0.836) == pytest.approx(rel["k"][0], abs=0.003)
+    assert S.solve_points(_N1, (3.4, 2.8), _tie(*_CORNERS))["scales"] == "two", "6 % apart: two"
+    # Laid over the plan and stretched 1.2 % more one way than the other: one scale too, as the card says.
+    fit = S.hand_fit(_N1, (1000, 800), _BAY, S._overlay_rel(_N1, _BAY, {"factor": (0.85, 0.84), "turn_rad": 0.0, "at": (0.3, 0.3125)}))  # noqa: SLF001
+    assert fit["factor"][0] == fit["factor"][1] == pytest.approx(math.sqrt(0.85 * 0.84), abs=1e-4) and fit["hand"]["why_one"] == "agree"
+
+
+def test_a_check_point_is_left_out_of_the_fit_and_said_by_its_miss():
+    pairs = _tie(*_CORNERS, (1.7, 2.4), off={4: [0.0047, 0.0]})                   # the check point 4 cm off
+    pairs[4] = [*pairs[4], "check"]
+    rel = S.solve_points(_N1, (3.4, 2.8), pairs)
+    assert rel["used"] == 4 and rel["k"] == pytest.approx((0.85, 0.8), abs=1e-6), "the check point plays no part in the fit"
+    assert rel["misses"][4] == pytest.approx(0.04, abs=0.002) and max(rel["misses"][:4]) < 1e-6
+    assert S._hand_in({"with": "n1", "pairs": pairs})["pairs"][4][2] == "check"  # noqa: SLF001
+    with pytest.raises(S.Refused):
+        S._hand_in({"with": "n1", "pairs": [[*pairs[0][:2], "maybe"], pairs[1]]})  # noqa: SLF001
+
+
+def test_a_measured_map_that_disagrees_on_size_is_said_and_never_applied(monkeypatch, tmp_path, disk):  # noqa: F811
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    _measured_maps(h, mdl, ms)
+    rv = mdl.map_transform("rv1")
+    for big, said in ((1.06, 6.0), (1.02, None)):
+        true = lambda x, y: (1.3 + big * x, 1.3 + big * y)  # noqa: E731,B023
+        hand = {"with": "rv1", "pairs": [[_SCAN_AT(x, y), list(S._frac(rv, true(x, y)))] for x, y in _CORNERS]}  # noqa: SLF001
+        p = _hand_preview(h, conn, hand)
+        assert p["ok"] is True and p["hand"].get("size_off_pct") == (pytest.approx(said, abs=0.2) if said else None), p["hand"]
+        assert p["fit"]["how"] == "placed" and p["changes"] == {}, "a size said, never applied"
+
+
+def test_each_picture_offers_its_corners_to_snap_to(monkeypatch, tmp_path, disk):  # noqa: F811
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    _measured_maps(h, mdl, ms)
+    start = _hand_preview(h, conn, {"with": "n1"}, map_id="n1", room="Kitchen")["hand"]["corners"]
+    scan = ms.get_map("s1")["scan"]
+    assert sorted(map(tuple, start["scan"])) == sorted({(round(x, 4), round(y, 4)) for x, y in scan["corners"] + scan["rooms"][0]["points"]})
+    assert sorted(map(tuple, start["other"])) == sorted({(0.1, 0.125), (0.5, 0.125), (0.5, 0.5), (0.1, 0.5)}), "the plan's traced room"
+    assert _hand_preview(h, conn, {"with": "rv1"})["hand"]["corners"]["other"] == [], "a robovac's map with no rooms of its own: free taps"
+    _run(h.data[DOMAIN][DATA_FABRIC].async_correct_room("main", "Robot den", {"type": "poly", "points_m": [[2, 5], [4, 5], [4, 7]]},
+                                                         committed_by="external_import"))
+    got = _hand_preview(h, conn, {"with": "rv1"})["hand"]["corners"]["other"]
+    assert len(got) == 3 and got[0] == pytest.approx(list(S._frac(mdl.map_transform("rv1"), (2, 5))), abs=1e-4), "its own rooms' corners"  # noqa: SLF001
+
+
+def test_a_line_up_with_the_robovacs_map_says_when_that_map_has_changed(monkeypatch, tmp_path, disk):  # noqa: F811
+    from types import SimpleNamespace
+
+    from custom_components.padspan_ha import vacuum_import as vi
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    _measured_maps(h, mdl, ms)
+    link = {"map_id": "rv1", "robot_map_id": "robot-map-7"}
+    h.data[DOMAIN][vi.DATA_VACUUM] = SimpleNamespace(data={"link": link})
+    true = lambda x, y: (1.3 + x, 1.3 + y)  # noqa: E731
+    hand = {"with": "rv1", "pairs": [[_SCAN_AT(x, y), list(S._frac(mdl.map_transform("rv1"), true(x, y)))] for x, y in _CORNERS]}  # noqa: SLF001
+    assert _hand_apply(h, conn, hand)["ok"] is True
+    led = mdl.data[S.LEDGER]["s1"]["hand"]
+    assert led["map"]["robot_map_id"] == "robot-map-7" and led["map"]["id"] == "rv1" and "placement" in led["map"], "kept against the robovac's map"
+    assert _preview(h, conn)["undo"]["hand"]["changed"] is False
+    link["robot_map_id"] = "robot-map-8"                                     # the robovac mapped the floor again
+    assert _preview(h, conn)["undo"]["hand"]["changed"] is True
+    link["robot_map_id"] = "robot-map-7"
+    mdl.data["map_transforms"]["rv1"]["origin_x_m"] += 0.5                  # or its map was lined up again
+    assert _preview(h, conn)["undo"]["hand"]["changed"] is True
+
+
 def test_the_commands_are_an_administrators_and_registered():
     from custom_components.padspan_ha import websocket as W
     src = open(W.__file__, encoding="utf-8").read()
@@ -821,7 +899,7 @@ def test_the_panel_card_and_the_size_note():
     lines = [ln for ln in res.stdout.splitlines() if ln.startswith("{")]
     assert lines, f"the harness itself failed:\n{res.stderr[-3000:]}"
     out = json.loads(lines[-1])
-    assert len(out["cases"]) >= 55 and not out["failures"], json.dumps(out["failures"], indent=1)
+    assert len(out["cases"]) >= 60 and not out["failures"], json.dumps(out["failures"], indent=1)
 
 
 @pytest.mark.skipif(_NODE is None, reason="node is not installed")
@@ -832,4 +910,4 @@ def test_the_panel_line_up_by_hand():
     lines = [ln for ln in res.stdout.splitlines() if ln.startswith("{")]
     assert lines, f"the harness itself failed:\n{res.stderr[-3000:]}"
     out = json.loads(lines[-1])
-    assert len(out["cases"]) >= 40 and not out["failures"], json.dumps(out["failures"], indent=1)
+    assert len(out["cases"]) >= 55 and not out["failures"], json.dumps(out["failures"], indent=1)

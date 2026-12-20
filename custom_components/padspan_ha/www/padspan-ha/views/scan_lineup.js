@@ -14,6 +14,10 @@
 //     Each pair's miss is said in cm, worked out by the server from a fit made without it (so one bad tap can't spread
 //     over the good ones); the one off the most is named, and its tick can leave it out (never done for the owner).
 //     Two pairs have no check yet; points that don't spread across and down make that direction's scale a guess.
+//     A tap near a known corner (the scan's walls, a traced room, the robovac's own rooms) lands on it, ringed; a press
+//     that moves pans instead. One pair can be a check point: left out of the fit, said by its miss. On a robovac's map,
+//     Mirror shows its picture the other way round (the points stay its own), and a scan and the map that disagree on
+//     size say so (neither size is changed).
 // The map it is lined up with is picked: the plan of the matched room (the default), another plan of the floor, or a
 // measured map (another room scan, the robovac's map), against which only the scan turns and moves.
 // Nothing here writes. Every line-up goes to the server's preview (scan_correct.py _prepare_hand); only "Correct the
@@ -27,6 +31,8 @@ const { btn, P, MUTED, row } = PM;
 const { t } = await import(`./i18n.js${V}`);
 
 export const TURNS = [-90, -15, -1, 1, 15, 90];     // the scan's turn buttons, in degrees
+export const SNAP_PX = 24;                          // a tap this near a known corner (a fingertip, on the screen) lands on it
+export const DRAG_PX = 8;                           // a press that moves further than this pans the picture: no tap
 export const STRETCH = [-10, -1, 1, 10];            // the plan's stretch buttons, in % of its size
 export const FACTOR = [0.25, 4];                    // scan_correct.py FACTOR: the plan stretched no further
 const NS = "http://www.w3.org/2000/svg";
@@ -64,11 +70,11 @@ export function stretched(ov, i, pct) {
 /** ...the scan turned by deg degrees about its room's middle. */
 export const turnedBy = (ov, deg) => ({ ...ov, turn_rad: r6(wrap(ov.turn_rad + deg * Math.PI / 180)) });
 
-/** Of the tie points used (`on`), the one that misses the most and by how much, and how closely the others agree:
+/** Of the tie points used (`on[i]` true), the one that misses the most and by how much, and how closely the others agree:
  *  {i, cm, within, stands} (`stands`: 5 cm or more, and half as much again as any other: worth leaving out), or null
  *  while fewer than three are used (no miss yet). `misses`: the server's, in cm, one per pair. */
 export function worst(misses, on) {
-  const used = (misses || []).map((m, i) => [m, i]).filter(([m, i]) => on[i] !== false && typeof m === "number");
+  const used = (misses || []).map((m, i) => [m, i]).filter(([m, i]) => on[i] === true && typeof m === "number");
   if (used.length < 3) return null;
   const [cm, i] = used.reduce((a, b) => (b[0] > a[0] ? b : a));
   const within = Math.max(...used.filter(([, j]) => j !== i).map(([m]) => m));
@@ -83,6 +89,19 @@ export function choiceWords(m) {
     : t("{map} is measured too, so no size changes: the points only turn and move the scan to where {map} has it. Nothing on the plans moves.", { map: m.name });
 }
 const kindWord = (m) => (m.kind === "scan" ? t("a room scan") : m.kind === "robovac" ? t("the robovac's map") : "");
+/** The note for a line-up whose map has changed since it was made (the server's undo.hand.changed). */
+export const changedWords = () => t("The map it was lined up with has changed since, so its points may not match it now.");
+
+/** Pure. A tap at `p` (fractions of a picture `w` x `h` screen pixels) on the nearest of `corners` within SNAP_PX:
+ *  {p, snap: true}; else where it was tapped, {p, snap: false}. */
+export function snapTo(p, corners, w, h) {
+  let best = null, bd = 1;
+  for (const c of corners || []) {
+    const d = ((c[0] - p[0]) * w / SNAP_PX) ** 2 + ((c[1] - p[1]) * h / SNAP_PX) ** 2;
+    if (d <= bd) { bd = d; best = c; }
+  }
+  return best ? { p: [best[0], best[1]], snap: true } : { p: p.slice(), snap: false };
+}
 
 // ── State ────────────────────────────────────────────────────────────────────
 /** Open the line-up on the card's state `s` (scan_correct.js st): with the plan of the matched room, else the first plan
@@ -93,11 +112,12 @@ export function open(ctx, s, pv, saved) {
   const maps = Array.isArray(pv && pv.maps) ? pv.maps : [];
   const back = saved && maps.find(m => m.id === saved.with);
   const first = back || maps.find(m => m.id === (pv && pv.map_id) && m.kind === "plan") || maps.find(m => m.kind === "plan") || maps[0];
-  const pairs = back && Array.isArray(saved.pairs) ? saved.pairs.map(p => [p[0].slice(), p[1].slice(), p[2] !== false]) : [];
+  const pairs = back && Array.isArray(saved.pairs) ? saved.pairs.map(p => [p[0].slice(), p[1].slice(), p[2] === "check" ? "check" : p[2] !== false]) : [];
   const ov = back && saved.overlay ? { factor: saved.overlay.factor.slice(), turn_rad: saved.overlay.turn_rad, at: saved.overlay.at.slice() } : null;
   s.hand = { with: first ? first.id : null, maps, room: pv && pv.room, roomMap: pv && pv.map_id,
     mode: first && first.kind === "plan" && !(back && pairs.length) ? "overlay" : "points",
-    ov, f0: ov ? ov.at.slice() : null, pairs, pending: {}, hv: null, busy: false, outline: null, msg: "", zoom: { scan: 1, other: 1 } };
+    ov, f0: ov ? ov.at.slice() : null, pairs, pending: {}, hv: null, busy: false, outline: null, msg: "", zoom: { scan: 1, other: 1 },
+    mirror: false, changed: !!(back && saved.changed) };
   ask(ctx, s);
 }
 
@@ -111,7 +131,7 @@ export function request(s) {
   if (h.outline) q.outline = h.outline;
   const hand = { with: h.with };
   if (h.mode === "overlay" && h.ov) hand.overlay = { factor: h.ov.factor.slice(), turn_rad: h.ov.turn_rad, at: h.ov.at.slice() };
-  else if (h.mode === "points" && h.pairs.length >= 2) hand.pairs = h.pairs.map(p => [p[0].slice(), p[1].slice(), p[2] !== false]);
+  else if (h.mode === "points" && h.pairs.length >= 2) hand.pairs = h.pairs.map(p => [p[0].slice(), p[1].slice(), p[2] === "check" ? "check" : p[2] !== false]);
   q.hand = hand;
   return q;
 }
@@ -128,7 +148,7 @@ async function ask(ctx, s) {
   if (ov && h.mode === "overlay" && !h.ov) { h.ov = { factor: ov.factor.slice(), turn_rad: ov.turn_rad, at: ov.at.slice() }; h.f0 = ov.at.slice(); }
   if (ov && !h.f0) h.f0 = ov.at.slice();
   // The scan's outline and the traced room, kept from the last answer that had them: a refused line-up still draws.
-  if (r && r.hand && Array.isArray(r.hand.outline_m)) h.shape = { outline_m: r.hand.outline_m, centre_m: r.hand.centre_m, drawn: r.hand.drawn };
+  if (r && r.hand && Array.isArray(r.hand.outline_m)) h.shape = { outline_m: r.hand.outline_m, centre_m: r.hand.centre_m, drawn: r.hand.drawn, corners: r.hand.corners };
   if (r && r.ok !== false && r.outline && r.outline.chosen) h.outline = r.outline.chosen;
   ctx.actions.renderRooms();
 }
@@ -136,7 +156,8 @@ async function ask(ctx, s) {
 function pick(ctx, s, id) {
   const h = s.hand, m = (h.maps || []).find(x => x.id === id);
   if (!m || h.busy) return;
-  Object.assign(h, { with: id, mode: m.kind === "plan" ? h.mode : "points", ov: null, f0: null, pairs: [], pending: {}, hv: null, shape: null, outline: null, msg: "" });
+  Object.assign(h, { with: id, mode: m.kind === "plan" ? h.mode : "points", ov: null, f0: null, pairs: [], pending: {}, hv: null, shape: null, outline: null, msg: "",
+    mirror: false, changed: false });
   ask(ctx, s);
 }
 
@@ -245,38 +266,59 @@ function overlayControls(ctx, s) {
         { x: Math.round(ov.factor[0] * 1000) / 10, y: Math.round(ov.factor[1] * 1000) / 10, deg: Math.round(ov.turn_rad * 1800 / Math.PI) / 10 }))]);
 }
 
-/** One picture to tap on: the map's picture, its tie points numbered on it, the one waiting for its pair ringed. */
-function tapPicture(ctx, s, side, map, pts, wait) {
-  const { el } = ctx.helpers, h = s.hand, z = h.zoom[side] || 1;
+/** One picture to tap on: the map's picture, the corners a tap snaps to (faint), its tie points numbered, a point on a
+ *  corner ringed, the one waiting for its pair ringed too. A tap places a point (on a corner within SNAP_PX); a press
+ *  that moves more than DRAG_PX pans the picture instead. `mirror`: the picture shown the other way round across, the
+ *  points still the map's own (a robovac's map whose picture reads the other way). */
+function tapPicture(ctx, s, side, map, pts, wait, mirror) {
+  const { el } = ctx.helpers, h = s.hand, z = h.zoom[side] || 1, corners = ((h.shape || {}).corners || {})[side] || [];
   const { pic, layer, H } = PM.planFrame(ctx, map, "cursor:crosshair;touch-action:pinch-zoom", z);
+  if (mirror) { const im = pic.querySelector ? pic.querySelector("img") : null; if (im) im.style.transform = "scaleX(-1)"; }
+  const shown = (p) => (mirror ? [1 - p[0], p[1]] : p);
   const svg = svgEl("svg", { viewBox: `0 0 1000 ${H}`, preserveAspectRatio: "none", style: "position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none" });
-  const dot = (p, n, ring) => {
-    const x = (p[0] * 1000).toFixed(1), y = (p[1] * H).toFixed(1), u = (v) => (v / z).toFixed(1);
+  const u = (v) => (v / z).toFixed(1), xy = (p) => { const q = shown(p); return [(q[0] * 1000).toFixed(1), (q[1] * H).toFixed(1)]; };
+  for (const c of corners) { const [x, y] = xy(c); svg.appendChild(svgEl("circle", { cx: x, cy: y, r: u(5), fill: "#7dd3fc", "fill-opacity": "0.45", "data-lineup-corner": "1" })); }
+  const dot = (p, n, ring, snapped) => {
+    const [x, y] = xy(p);
+    if (snapped) svg.appendChild(svgEl("rect", { x: (Number(x) - 22 / z).toFixed(1), y: (Number(y) - 22 / z).toFixed(1), width: u(44), height: u(44), fill: "none",
+      stroke: "#22d3ee", "stroke-width": u(4), "data-lineup-snapped": side + n }));
     svg.appendChild(svgEl("circle", { cx: x, cy: y, r: u(ring ? 18 : 12), fill: ring ? "none" : "#f59e0b", stroke: ring ? "#f59e0b" : "#ffffff",
       "stroke-width": u(4), "data-lineup-pt": side + n }));
-    const tx = svgEl("text", { x, y: (Number(y) - 20 / z).toFixed(1), "text-anchor": "middle", "font-size": u(26), "font-weight": "700", fill: "#ffffff",
+    const tx = svgEl("text", { x, y: (Number(y) - 26 / z).toFixed(1), "text-anchor": "middle", "font-size": u(26), "font-weight": "700", fill: "#ffffff",
       stroke: "#000000", "stroke-width": u(5), "paint-order": "stroke" });
     tx.textContent = String(n);
     svg.appendChild(tx);
   };
-  pts.forEach((p, i) => dot(p, i + 1, false));
-  if (wait) dot(wait, pts.length + 1, true);
+  pts.forEach((p, i) => dot(p.p, i + 1, false, p.snap));
+  if (wait) dot(wait.p, pts.length + 1, true, wait.snap);
   layer.appendChild(svg);
   layer.setAttribute("data-lineup", "tap-" + side);
+  const view = el("div", { style: "overflow:auto;max-width:100%;max-height:50vh" }, [pic]);
+  // A press that moves is a pan of the window, not a tap: the click it ends in is not taken.
+  let press = null;
+  layer.addEventListener("pointerdown", (e) => { press = { x: e.clientX, y: e.clientY, id: e.pointerId, l: Number(view.scrollLeft) || 0, t: Number(view.scrollTop) || 0, moved: false }; });
+  layer.addEventListener("pointermove", (e) => {
+    if (!press || e.pointerId !== press.id) return;
+    const dx = e.clientX - press.x, dy = e.clientY - press.y;
+    if (Math.abs(dx) + Math.abs(dy) > DRAG_PX) press.moved = true;
+    if (press.moved) { view.scrollLeft = Math.max(0, press.l - dx); view.scrollTop = Math.max(0, press.t - dy); }
+  });
   layer.addEventListener("click", (e) => {
-    if (h.busy) return;
+    const moved = press && press.moved;
+    press = null;
+    if (moved || h.busy) return;
     const r = layer.getBoundingClientRect();
     if (!r || !r.width || !r.height) return;
-    const f = [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height].map(v => Math.round(Math.max(0, Math.min(1, v)) * 1e4) / 1e4);
-    h.pending[side] = f;
+    const f = shown([(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height].map(v => Math.max(0, Math.min(1, v))));
+    const got = snapTo(f, corners, r.width, r.height);
+    h.pending[side] = { p: got.p.map(v => Math.round(v * 1e4) / 1e4), snap: got.snap };
     if (h.pending.scan && h.pending.other) {
-      h.pairs.push([h.pending.scan, h.pending.other, true]);
+      h.pairs.push([h.pending.scan.p, h.pending.other.p, true, h.pending.scan.snap, h.pending.other.snap]);
       h.pending = {};
       ask(ctx, s);
     } else ctx.actions.renderRooms();
   });
   const zoomTo = (nz) => { h.zoom[side] = nz; ctx.actions.renderRooms(); };
-  const view = el("div", { style: "overflow:auto;max-width:100%;max-height:50vh" }, [pic]);
   return el("div", { style: "flex:1;min-width:240px" }, [
     el("div", { style: "font-size:12px;font-weight:600;color:#e2e8f0;margin:4px 0" }, side === "scan" ? t("The scan") : map.name || ""),
     view,
@@ -285,37 +327,53 @@ function tapPicture(ctx, s, side, map, pts, wait) {
       btn(ctx, "+", () => zoomTo(Math.min(PM.ZOOM_MAX, z + 1)), { disabled: z >= PM.ZOOM_MAX, attrs: { "data-lineup": "zoom-in-" + side, "aria-label": t("Bigger") } })], "margin:0")]);
 }
 
-function pointsPart(ctx, s, scanMap, other) {
+function pointsPart(ctx, s, scanMap, other, kind) {
   const { el } = ctx.helpers, h = s.hand, hv = h.hv || {}, hd = (hv.ok !== false && hv.hand) || {};
   const misses = Array.isArray(hd.misses_cm) && hd.misses_cm.length === h.pairs.length ? hd.misses_cm : null;
-  const on = h.pairs.map(p => p[2] !== false), used = on.filter(Boolean).length;
+  const on = h.pairs.map(p => p[2] === true), used = on.filter(Boolean).length, checkAt = h.pairs.findIndex(p => p[2] === "check");
   const n = h.pairs.length + 1, next = h.pending.scan ? t("Now tap point {n} on {map}.", { n, map: other.name })
     : h.pending.other ? t("Now tap point {n} on the scan.", { n }) : t("Tap point {n} on the scan, then the same point on {map}.", { n, map: other.name });
+  const robovac = kind === "robovac";
   const wrap = el("div", { "data-lineup": "points" }, [
     MUTED(ctx, t("Tap a spot you can find on both, such as a corner or the edge of a door, on the scan and then on {map}. Two pairs give one scale both ways; three or more, spread across and down, give each direction its own. The four corners of the room are best.", { map: other.name })),
-    el("div", { "data-lineup": "next", style: "font-size:13px;color:#fbbf24;margin:4px 0" }, next),
-    el("div", { style: "display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start" }, [
-      tapPicture(ctx, s, "scan", scanMap, h.pairs.map(p => p[0]), h.pending.scan),
-      tapPicture(ctx, s, "other", other, h.pairs.map(p => p[1]), h.pending.other)])]);
+    el("div", { "data-lineup": "coach", style: "font-size:12px;color:#94a3b8;margin:2px 0" }, t("Pick corners far apart; door frames and bare wall corners, not kitchen runs or furniture.")),
+    el("div", { "data-lineup": "next", style: "font-size:13px;color:#fbbf24;margin:4px 0" }, next)]);
+  if (robovac) {
+    wrap.appendChild(row(ctx, [btn(ctx, h.mirror ? t("Show the robovac's map as it is") : t("Mirror the robovac's map"), () => { h.mirror = !h.mirror; ctx.actions.renderRooms(); },
+      { attrs: { "data-lineup": "mirror" } }), MUTED(ctx, t("Mirror only shows its picture the other way round, to find the same corners; its points stay its own."))], "margin:2px 0"));
+  }
+  wrap.appendChild(el("div", { style: "display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start" }, [
+    tapPicture(ctx, s, "scan", scanMap, h.pairs.map(p => ({ p: p[0], snap: !!p[3] })), h.pending.scan, false),
+    tapPicture(ctx, s, "other", other, h.pairs.map(p => ({ p: p[1], snap: !!p[4] })), h.pending.other, robovac && h.mirror)]));
   if (!h.pairs.length) return wrap;
   const w = misses ? worst(misses, on) : null;
   const list = el("ol", { "data-lineup": "pairs", style: "margin:6px 0 6px 18px;padding:0;font-size:13px;color:#cbd5e1" });
   h.pairs.forEach((p, i) => {
-    const m = misses ? misses[i] : null;
-    const said = typeof m !== "number" ? t("Point {n}", { n: i + 1 }) : p[2] === false ? t("Point {n}, left out: {cm} cm from where the others put it", { n: i + 1, cm: m })
-      : t("Point {n}: {cm} cm off", { n: i + 1, cm: m });
+    const m = misses ? misses[i] : null, check = p[2] === "check";
+    const said = check ? (typeof m === "number" ? t("Check point: {cm} cm off", { cm: m }) : t("Check point"))
+      : typeof m !== "number" ? t("Point {n}", { n: i + 1 }) : p[2] === false ? t("Point {n}, left out: {cm} cm from where the others put it", { n: i + 1, cm: m })
+        : t("Point {n}: {cm} cm off", { n: i + 1, cm: m });
     const tick = el("input", { type: "checkbox", "data-lineup": "use", "aria-label": t("Use point {n}", { n: i + 1 }) });
-    tick.checked = p[2] !== false;
-    if (h.busy) tick.disabled = true;
+    tick.checked = p[2] === true;
+    if (h.busy || check) tick.disabled = true;
     tick.addEventListener("change", () => { if (!h.busy) { p[2] = !!tick.checked; ask(ctx, s); } });
-    list.appendChild(el("li", { "data-lineup": "pair", style: "margin:2px 0" + (w && w.stands && w.i === i ? ";color:#f59e0b;font-weight:600" : "") }, [
-      tick, el("span", {}, " " + said + " "),
+    const asCheck = btn(ctx, check ? t("Use it in the fit") : t("Check only"), () => {
+      if (h.busy) return;
+      h.pairs.forEach((o, j) => { if (j !== i && o[2] === "check") o[2] = true; });
+      p[2] = check ? true : "check";
+      ask(ctx, s);
+    }, { disabled: h.busy, attrs: { "data-lineup": "check-only" } });
+    list.appendChild(el("li", { "data-lineup": "pair", style: "margin:2px 0" + (w && w.stands && w.i === i ? ";color:#f59e0b;font-weight:600" : "") + (check ? ";color:#7dd3fc" : "") }, [
+      tick, el("span", {}, " " + said + " "), asCheck, " ",
       btn(ctx, t("Remove"), () => { if (!h.busy) { h.pairs.splice(i, 1); ask(ctx, s); } }, { disabled: h.busy, attrs: { "data-lineup": "remove" } })]));
   });
   wrap.appendChild(list);
   // How well the points agree: no check with two; the one off the most named, and leaving it out suggested (never done).
   const says = el("div", { "data-lineup": "check", style: "font-size:12px;color:#cbd5e1;line-height:1.5" });
-  if (used === 2) says.appendChild(el("div", {}, t("No check yet: add a third point.")));
+  if (checkAt >= 0 && misses && typeof misses[checkAt] === "number") {
+    says.appendChild(el("div", { "data-lineup": "check-said", style: "color:#7dd3fc;font-weight:600" }, t("Check point: {cm} cm off", { cm: misses[checkAt] })));
+  }
+  if (used === 2 && checkAt < 0) says.appendChild(el("div", {}, t("No check yet: add a third point.")));
   else if (w) {
     says.appendChild(el("div", {}, t("Point {n} is {cm} cm off; the others agree within {within} cm.", { n: w.i + 1, cm: w.cm, within: w.within })));
     if (w.stands) says.appendChild(el("div", { style: "color:#f59e0b" }, t("If point {n} was tapped wrong, untick it to leave it out, or remove it.", { n: w.i + 1 })));
@@ -324,6 +382,9 @@ function pointsPart(ctx, s, scanMap, other) {
   if (hd.guess === "across") says.appendChild(el("div", { style: "color:#f59e0b" }, t("The points don't spread across the plan, so its size across is a guess, taken from down. Tap a point further across.")));
   else if (hd.guess === "down") says.appendChild(el("div", { style: "color:#f59e0b" }, t("The points don't spread down the plan, so its size down is a guess, taken from across. Tap a point further down.")));
   else if (hd.why_one === "not_spread") says.appendChild(el("div", { style: "color:#f59e0b" }, t("The points don't spread across or down the plan, so its size is a guess. Tap points further apart.")));
+  if (typeof hd.size_off_pct === "number") {
+    says.appendChild(el("div", { "data-lineup": "size-off", style: "color:#f59e0b" }, t("The scan and {map} disagree on size by {pct}%; one of them is off.", { map: other.name, pct: Math.round(Math.abs(hd.size_off_pct)) })));
+  }
   wrap.appendChild(says);
   wrap.appendChild(row(ctx, [btn(ctx, t("Remove them all"), () => { if (!h.busy) { h.pairs = []; h.pending = {}; ask(ctx, s); } },
     { disabled: h.busy, attrs: { "data-lineup": "clear" } })]));
@@ -350,6 +411,7 @@ export function section(ctx, s, scanMap, maps, opts, parts, done) {
   sel.addEventListener("change", () => pick(ctx, s, sel.value));
   box.appendChild(row(ctx, [el("span", { style: "font-size:13px;color:#cbd5e1" }, t("Line the scan up with:")), sel]));
   box.appendChild(MUTED(ctx, choiceWords(other)));
+  if (h.changed) box.appendChild(P(ctx, changedWords(), "color:#f59e0b"));
   if (other.kind === "plan") {
     const tab = (mode, text) => btn(ctx, text, () => setMode(ctx, s, mode), { primary: h.mode === mode, disabled: h.busy, attrs: { "data-lineup": "mode-" + mode } });
     box.appendChild(row(ctx, [tab("overlay", t("Lay it over the plan")), tab("points", t("Tie points"))]));
@@ -358,7 +420,7 @@ export function section(ctx, s, scanMap, maps, opts, parts, done) {
   if (h.mode === "overlay" && other.kind === "plan") {
     box.appendChild(overlayStage(ctx, s, opts, scanMap, planMap));
     box.appendChild(overlayControls(ctx, s));
-  } else box.appendChild(pointsPart(ctx, s, scanMap, planMap));
+  } else box.appendChild(pointsPart(ctx, s, scanMap, planMap, other.kind));
   // What the line-up would do: said as the automatic check says it, through the card's own blocks.
   if (h.busy && !hv) box.appendChild(MUTED(ctx, t("Working…")));
   else if (hv && hv.ok === false) box.appendChild(P(ctx, hv.message || t("Nothing was changed."), "color:#f59e0b"));
