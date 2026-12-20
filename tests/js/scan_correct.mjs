@@ -8,7 +8,9 @@
 // sizes, draws the scan over the traced room, and changes nothing until an outline is chosen and the button pressed;
 // apply and Undo send exactly what the server takes; a refusal and a scan with no room are said; the robovac's points
 // are said to stay; the "size looks wrong" note is quiet on a consistent plan and speaks on a stretched one or one with
-// another floor's exact size; nothing for a non-admin, in Sample or on a wall screen.
+// another floor's exact size, only where its floor has a room scan, and Hide ends it for that plan; a near-square room
+// says the scan could lie either way round and turns it on a press; a refusal keeps the room picker; nothing for a
+// non-admin, in Sample or on a wall screen.
 //
 // usage: scan_correct.mjs <www/padspan-ha dir>
 // prints one JSON line: { cases: {name: ok}, failures: [...] }
@@ -47,12 +49,20 @@ const UP = { id: "u1", name: "Upper plan", floor_id: "upper", created: "2026-01-
 const BARE = { id: "b1", name: "Bare plan", floor_id: "main", created: "2026-01-03", image: { width: 1000, height: 800 }, receivers: [], room_bounds: {} };
 const TFS = { n1: { scale_x_m: 10, scale_y_m: 8 }, s1: { scale_x_m: 3.4, scale_y_m: 2.8 }, u1: { scale_x_m: 10, scale_y_m: 8 }, b1: { scale_x_m: 10, scale_y_m: 8 } };
 
+const PANTRY = { map_id: "n1", plan: "Main plan", room: "Pantry", score: 1.2, suggested: false };
 function preview(p, o, h) {
   if (o.noRoom) return { ok: true, rooms: [], map_id: null, room: null, undo: null, message: "No plan of this floor has a room traced that this scan could be." };
+  if (o.poorMatch && p.room !== "Pantry") {
+    return { ok: false, code: "poor_match", message: "This scan and Kitchen as traced share only 59% of their area once fitted (85% is needed), so the scan can't say the plan's size.",
+      rooms: [{ map_id: "n1", plan: "Main plan", room: "Kitchen", score: 6.9, suggested: true }, PANTRY], map_id: "n1", room: "Kitchen", plan: "Main plan" };
+  }
   const chosen = p.outline || null, done = h.applied;
   return {
     ok: true, rooms: [{ map_id: "n1", plan: "Main plan", room: "Kitchen", score: 6.9, suggested: true }], map_id: "n1", plan: "Main plan", room: "Kitchen", floor_id: "main",
     fit: done ? { factor: [1, 1], how: "measured", why_one: null, room_m: { scan: [3.4, 2.4], plan: [3.4, 2.4] }, scan_rect: [3.4, 2.4] }
+      : o.shaped ? { factor: [0.9, 0.9], how: "one", why_one: "shaped", room_m: { scan: [4, 4], plan: [4.4, 4.4] }, scan_rect: [4, 4], match: 0.95, both_ways: false, turned: false }
+      : o.square ? { factor: p.turn ? [0.77, 0.85] : [0.877, 0.752], how: p.turn ? "measured" : "square", why_one: null, room_m: { scan: p.turn ? [3.0, 3.4] : [3.4, 3.0], plan: [3.88, 3.99] },
+        scan_rect: p.turn ? [3.0, 3.4] : [3.4, 3.0], match: 0.97, both_ways: true, turned: !!p.turn }
       : { factor: [0.85, 0.8], how: "measured", why_one: null, room_m: { scan: [3.4, 2.4], plan: [4, 3] }, scan_rect: [3.4, 2.4], match: 0.94, fits_both_ways: true },
     outline: { kind: "stepped", step_m: 0.4, along_m: 1, side_m: 3.4, options: ["drawn", "rectangle", "scanned"], chosen },
     changes: { rooms: 1, receivers: 1, points: 2, devices: 2, walls: 1, beacons: 1, zones: 2, furniture: 1, openings: 1 }, shift_m: 0.98,
@@ -81,6 +91,7 @@ function house(o = {}) {
         plan_m: { now: [10, 8], new: [8.5, 6.4] }, map_id: p.map_id, room: p.room };
     },
     "padspan_ha/scan_correct_undo": () => { h.applied = false; return { ok: true, put_back: 14, left_as_is: 0, backup_id: "bk_2" }; },
+    "padspan_ha/scan_correct_hide_note": () => ({ ok: true }),
     "padspan_ha/plan_carry_list": () => ({ plans: [] }),
   };
   const actions = {
@@ -203,6 +214,71 @@ for (const [name, o] of [["a non-administrator", { admin: false }], ["Sample", {
   check("No room: said plainly, no button to press", text.includes("No plan of this floor has a room traced that this scan could be.") && !q(root, '[data-scanfix="apply"]'), text);
 }
 
+// ── A near-square room: either way round, turned on a press ──
+{
+  const h = house({ square: true });
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click();
+  await settle();
+  root = await render(h);
+  let card = q(root, '[data-scanfix="card"]');
+  const says = (q(card, '[data-scanfix="turn-says"]') || {}).textContent || "";
+  check("Turn: a near-square room says the scan could lie either way round", says.includes("This room is nearly square, so the scan could lie either way round on it.")
+    && ((q(card, '[data-scanfix="turn"]') || {}).textContent || "") === "Turn the scan a quarter", says);
+  q(card, '[data-scanfix="turn"]').click();
+  await settle();
+  root = await render(h);
+  card = q(root, '[data-scanfix="card"]');
+  const pv = sent(h, "padspan_ha/scan_correct_preview");
+  check("Turn: pressed, it asks again with the turn and says so", pv.length === 2 && JSON.stringify(pv[1]) === JSON.stringify(
+    { type: "padspan_ha/scan_correct_preview", scan_id: "s1", map_id: "n1", room: "Kitchen", turn: true })
+    && ((q(card, '[data-scanfix="turn-says"]') || {}).textContent || "").includes("The scan is turned a quarter")
+    && ((q(card, '[data-scanfix="turn"]') || {}).textContent || "") === "Turn it back" && card.textContent.includes("Across: the plan is 30% too big."), pv);
+  const r = q(card, '[data-scanfix="outline-rectangle"]');
+  r.checked = true; r.dispatchEvent(new Event("change"));
+  await settle();
+  root = await render(h);
+  q(root, '[data-scanfix="apply"]').click();
+  await settle();
+  check("Turn: apply sends the turn too", JSON.stringify(sent(h, "padspan_ha/scan_correct_apply")) === JSON.stringify(
+    [{ type: "padspan_ha/scan_correct_apply", scan_id: "s1", map_id: "n1", room: "Kitchen", outline: "rectangle", turn: true }]), h.calls);
+  const h2 = house();
+  root = await render(h2);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click();
+  await settle();
+  root = await render(h2);
+  check("Turn: not offered on a room that can lie only one way", !q(root, '[data-scanfix="turn"]') && !q(root, '[data-scanfix="turn-says"]'));
+}
+{
+  const h = house({ shaped: true });
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click();
+  await settle();
+  root = await render(h);
+  const text = (q(root, '[data-scanfix="card"]') || {}).textContent || "";
+  check("Shaped: one scale both ways, from its area, said", text.includes("Both ways: the plan is 11% too big.")
+    && text.includes("The room isn't a rectangle, so its walls can't give each direction its own scale: one scale is used both ways, from its area."), text);
+}
+{
+  const h = house({ poorMatch: true });
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click();
+  await settle();
+  root = await render(h);
+  const card = q(root, '[data-scanfix="card"]');
+  const text = card ? card.textContent : "";
+  const sel = card && q(card, '[data-scanfix="room"]');
+  check("Refused match: the server's reason said, no button to press, the room picker kept", text.includes("share only 59% of their area once fitted")
+    && !q(card, '[data-scanfix="apply"]') && !!sel && sel.options.length === 2, text);
+  sel.value = JSON.stringify(["n1", "Pantry"]);
+  sel.dispatchEvent(new Event("change"));
+  await settle();
+  root = await render(h);
+  const pv = sent(h, "padspan_ha/scan_correct_preview");
+  check("Refused match: another room picked is asked for", JSON.stringify(pv[pv.length - 1]) === JSON.stringify(
+    { type: "padspan_ha/scan_correct_preview", scan_id: "s1", map_id: "n1", room: "Pantry" }) && !!q(root, '[data-scanfix="apply"]'), pv);
+}
+
 // ── The size note ──
 {
   const tf = (sx, sy) => ({ scale_x_m: sx, scale_y_m: sy });
@@ -220,23 +296,42 @@ for (const [name, o] of [["a non-administrator", { admin: false }], ["Sample", {
   check("Size note: never on a scan, a sketch or a blank floor", ["scan", "sketch", "blank"].every(k => SC.sizeLooksWrong({ ...B, kind: k }, [A, B], both) === null));
   check("Size note: never on a plan with no scale", SC.sizeLooksWrong(B, [A, B], { a: both.a }) === null);
 
-  const h = house({ maps: [A, B], tfs: both });
-  let root = await render(h);
+  // Only where the plan's floor has a room scan: a house that never scanned a room sees no change.
+  const h0 = house({ maps: [A, B], tfs: both });
+  let root = await render(h0);
+  check("Size note: quiet on a floor without a room scan, however lopsided the plan", all(root, '[data-scanfix="size-note"]').length === 0
+    && !!SC.sizeLooksWrong(B, [A, B], both));
+  const h0b = house({ maps: [A, B, { ...S1, floor_id: "main" }], tfs: { ...both, s1: TFS.s1 } });
+  root = await render(h0b);
+  check("Size note: quiet where only another floor has a room scan", all(root, '[data-scanfix="size-note"]').length === 0);
+  const SU = { ...S1, floor_id: "upper" }, withScan = { ...both, s1: TFS.s1 };
+  const h = house({ maps: [A, B, SU], tfs: withScan });
+  root = await render(h);
   const notes = all(root, '[data-scanfix="size-note"]');
   check("Size note: on the Library, on that plan's row only", notes.length === 1 && !!q(rowOf(root, "Upper"), '[data-scanfix="size-note"]')
     && notes[0].textContent.includes("a metre takes 17% more of its picture across than down."), notes.map(n => n.textContent));
   q(notes[0], '[data-scanfix="note-scan"]').click();
   check("Size note: Scan a room opens the room scan's walk-through", RP.walking(h.ctx));
-  const h2 = house({ maps: [A, B], tfs: both });
+  const hh = house({ maps: [A, B, SU], tfs: withScan });
+  root = await render(hh);
+  q(q(root, '[data-scanfix="size-note"]'), '[data-scanfix="note-hide"]').click();
+  await settle();
+  root = await render(hh);
+  check("Size note: Hide ends it for that plan, kept on the plan's own record", !q(root, '[data-scanfix="size-note"]')
+    && JSON.stringify(sent(hh, "padspan_ha/scan_correct_hide_note")) === JSON.stringify([{ type: "padspan_ha/scan_correct_hide_note", map_id: "b" }]), hh.calls);
+  const hk = house({ maps: [A, { ...B, size_note_hidden: true }, SU], tfs: withScan });
+  root = await render(hk);
+  check("Size note: a plan whose note was hidden stays quiet", !q(root, '[data-scanfix="size-note"]'));
+  const h2 = house({ maps: [A, B, SU], tfs: withScan });
   root = await render(h2);
   q(q(root, '[data-scanfix="size-note"]'), '[data-scanfix="note-measure"]').click();
   await settle();
   check("Size note: Measure opens the plan in Edit", h2.state.mapsTab === "edit" && h2.state.activeMapId === "b", [h2.state.mapsTab, h2.state.activeMapId]);
-  const h3 = house({ maps: [A, B, { ...S1, floor_id: "upper" }], tfs: { ...both, s1: TFS.s1 } });
+  const h3 = house({ maps: [A, B, SU], tfs: withScan });
   root = await render(h3);
   check("Size note: with a scan of its floor in but no room traced to match it to, it still offers to scan",
     !!q(q(root, '[data-scanfix="size-note"]'), '[data-scanfix="note-scan"]') && !q(root, '[data-scanfix="note-check"]'));
-  const h4 = house({ maps: [A, { ...B, room_bounds: { Den: { type: "poly", points: KITCHEN } } }, { ...S1, floor_id: "upper" }], tfs: { ...both, s1: TFS.s1 } });
+  const h4 = house({ maps: [A, { ...B, room_bounds: { Den: { type: "poly", points: KITCHEN } } }, SU], tfs: withScan });
   root = await render(h4);
   q(q(root, '[data-scanfix="size-note"]'), '[data-scanfix="note-check"]').click();
   await settle();

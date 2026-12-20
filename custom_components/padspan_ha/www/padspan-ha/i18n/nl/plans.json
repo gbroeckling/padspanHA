@@ -402,5 +402,11 @@
 "{n} points the robovac recorded stay where its own map put them: they were measured by the robovac, not on this picture.": {
 "one": "1 punt dat de robotstofzuiger heeft vastgelegd, blijft waar zijn eigen kaart het neerzette: het is door de robotstofzuiger gemeten, niet op deze afbeelding.",
 "other": "{n} punten die de robotstofzuiger heeft vastgelegd, blijven waar zijn eigen kaart ze neerzette: ze zijn door de robotstofzuiger gemeten, niet op deze afbeelding."
-}
+},
+"Hide": "Verbergen",
+"The room isn't a rectangle, so its walls can't give each direction its own scale: one scale is used both ways, from its area.": "De kamer is geen rechthoek, dus de muren kunnen niet elke richting een eigen schaal geven: één schaal geldt in beide richtingen, uit de oppervlakte.",
+"The scan is turned a quarter from the way it was first laid.": "De scan is een kwartslag gedraaid ten opzichte van hoe hij eerst werd gelegd.",
+"This room is nearly square, so the scan could lie either way round on it. It was laid the way that keeps a metre closest to the same share of the picture both ways. If the green outline lies the other way round from the room, turn the scan.": "Deze kamer is bijna vierkant, dus de scan kan er op twee manieren op liggen. Hij is zo gelegd dat een meter zo goed mogelijk in beide richtingen even veel van de afbeelding beslaat. Ligt de groene omtrek andersom dan de kamer, draai de scan dan.",
+"Turn it back": "Terugdraaien",
+"Turn the scan a quarter": "Scan een kwartslag draaien"
 }

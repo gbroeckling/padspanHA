@@ -8,7 +8,10 @@ scanner put out does not move a side; each direction measured apart when the roo
 edges, one scale for both otherwise; the preview writes nothing; apply takes a backup first and moves each kind of thing
 on the plan to its same picture spot, readings untouched; points the robovac recorded stay where its own map put them;
 one Undo puts every record back, and refuses whole once the plan was moved or measured since; a plan with no matching
-room says so. A made-up house only: no real house data.
+room says so. After review (2026-12-20): a near-square room keeps its sides the right way round on a plan off by different
+amounts across and down; an L-shaped room takes one scale from its area; a poor match or another room is refused; a
+receiver in a room only another plan of the floor traces stays; Undo after an edit, a restart, or a failure partway.
+A made-up house only: no real house data.
 """
 from __future__ import annotations
 
@@ -99,7 +102,7 @@ def _preview(h, conn, **kw):
 
 
 def _apply(h, conn, **kw):
-    return _call(S.ws_scan_correct_apply, h, conn, scan_id="s1", map_id="n1", room="Kitchen", **kw)
+    return _call(S.ws_scan_correct_apply, h, conn, **{"scan_id": "s1", "map_id": "n1", "room": "Kitchen", **kw})
 
 
 def _near(P: list, Q: list, tol: float) -> bool:
@@ -157,6 +160,82 @@ def test_not_the_same_room_is_no_fit():
     t = {"origin_x_m": 0.0, "origin_y_m": 0.0, "scale_x_m": 10.0, "scale_y_m": 8.0, "rotation_rad": 0.0}
     assert S.fit_plan(drawn, t, (1000, 800), [[0, 0], [40, 0], [40, 30], [0, 30]]) is None, "ten times the room: not it"
     assert S.fit_plan(drawn, t, (1000, 800), [[0, 0], [1, 0]]) is None
+
+
+def _box(a: float, b: float, at: float = 0.2, plan: tuple[float, float] = (10.0, 10.0)) -> list:
+    """A room a x b m as traced on a picture that is `plan` metres across and down: fractions."""
+    return [[at, at], [at + a / plan[0], at], [at + a / plan[0], at + b / plan[1]], [at, at + b / plan[1]]]
+
+
+def _turn(P: list, deg: float) -> list:
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    return [[x * c - y * s, x * s + y * c] for x, y in P]
+
+
+# A 10 x 10 m plan on a square picture given 11.4 x 13.3 m: 14 % too big across, 33 % too big down (as the owner's was).
+_OFF = {"origin_x_m": 0.0, "origin_y_m": 0.0, "scale_x_m": 11.4, "scale_y_m": 13.3, "rotation_rad": 0.0}
+
+
+@pytest.mark.parametrize("scan_turned", [0, 90])
+def test_a_near_square_room_keeps_its_sides_on_a_plan_off_by_different_amounts(scan_turned):
+    """Review 2026-12-20: 3.4 x 3.0 m traced on that plan is 3.88 x 3.99, its long side the other way; matched long side
+    to long side the plan came out about 12 % wrong each way. The way round that leaves a metre the same share of the
+    picture both ways is the room's."""
+    scan = [[0, 0], [3.4, 0], [3.4, 3.0], [0, 3.0]]
+    fit = S.fit_plan(_box(3.4, 3.0), _OFF, (1000, 1000), _turn(scan, scan_turned))
+    assert fit["room_m"]["plan"] == pytest.approx([3.876, 3.99], abs=0.001) and fit["room_m"]["scan"] == pytest.approx([3.4, 3.0], abs=0.001)
+    assert fit["plan_m"]["new"] == pytest.approx([10.0, 10.0], abs=0.01) and fit["how"] == "square"
+    assert fit["factor"] == pytest.approx([1 / 1.14, 1 / 1.33], abs=0.001) and fit["doubt"] is None
+    assert fit["both_ways"] is False and fit["turned"] is False, "the other way would stretch the plan 28 %: not offered"
+    assert S.fit_plan(_box(3.4, 3.0), _OFF, (1000, 1000), scan, turn=True)["plan_m"]["new"] == fit["plan_m"]["new"], \
+        "a turn asked for where the scan can lie only one way changes nothing"
+
+
+def test_a_long_room_stays_right_on_the_same_plan():
+    fit = S.fit_plan(_box(4.5, 3.0), _OFF, (1000, 1000), [[0, 0], [3.0, 0], [3.0, 4.5], [0, 4.5]])
+    assert fit["plan_m"]["new"] == pytest.approx([10.0, 10.0], abs=0.01) and fit["room_m"]["scan"] == pytest.approx([4.5, 3.0], abs=0.001)
+    assert fit["both_ways"] is False and fit["doubt"] is None
+
+
+def test_a_room_that_could_lie_either_way_says_so_and_turns_on_request():
+    """3.2 x 3.1 m: either way round leaves the plan within a few % of a drawing to scale, so the card says so and the
+    owner can turn it a quarter."""
+    scan = [[0, 0], [3.2, 0], [3.2, 3.1], [0, 3.1]]
+    fit = S.fit_plan(_box(3.2, 3.1), _OFF, (1000, 1000), scan)
+    assert fit["both_ways"] is True and fit["turned"] is False and fit["plan_m"]["new"] == pytest.approx([10.0, 10.0], abs=0.01)
+    other = S.fit_plan(_box(3.2, 3.1), _OFF, (1000, 1000), scan, turn=True)
+    assert other["turned"] is True and other["room_m"]["scan"] == pytest.approx([3.1, 3.2], abs=0.001) and other["doubt"] is None
+    assert other["plan_m"]["new"] != pytest.approx(fit["plan_m"]["new"], abs=0.05), "turned, the plan takes the other scales"
+
+
+_ELL = [[0, 0], [4, 0], [4, 2], [2, 2], [2, 4], [0, 4]]                     # 4 x 4 m, a 2 x 2 corner cut out
+_ELL_LONG = [[0, 0], [5, 0], [5, 1.5], [3, 1.5], [3, 3], [0, 3]]           # 5 x 3 m, a 2 x 1.5 notch
+_RIGHT = {"origin_x_m": 0.0, "origin_y_m": 0.0, "scale_x_m": 10.0, "scale_y_m": 10.0, "rotation_rad": 0.0}
+
+
+@pytest.mark.parametrize("deg", [0, 90, 180, 270])
+@pytest.mark.parametrize("ell", [_ELL, _ELL_LONG], ids=["square_L", "long_L"])
+def test_an_l_shaped_room_takes_one_scale_from_its_area_however_the_scan_lies(ell, deg):
+    """Review 2026-12-20: on an L the notch's wall and the outer wall compete for a side, and read by its longest wall
+    line the plan came out 2x or 0.6x on a plan that was right. Read by its area, one scale both ways."""
+    drawn = [[0.2 + x / 10, 0.2 + y / 10] for x, y in ell]
+    fit = S.fit_plan(drawn, _RIGHT, (1000, 1000), _turn(ell, deg))
+    assert fit["outline"]["kind"] == "shaped" and (fit["how"], fit["why_one"]) == ("one", "shaped")
+    assert fit["factor"] == pytest.approx([1.0, 1.0], abs=0.01) and fit["match"] >= S.MATCH and fit["doubt"] is None
+    big = {**_RIGHT, "scale_x_m": 12.0, "scale_y_m": 12.0}                  # the same plan 20 % too big
+    assert S.fit_plan(drawn, big, (1000, 1000), _turn(ell, deg))["factor"] == pytest.approx([1 / 1.2, 1 / 1.2], abs=0.01)
+
+
+def test_an_l_whose_notch_is_drawn_a_little_off_still_reads_right():
+    """The notch 1.52 m deep as traced, 1.48 m as scanned: by its longest wall lines the plan came out 0.6 across."""
+    drawn = [[0.2 + x / 10, 0.2 + y / 10] for x, y in [[0, 0], [5, 0], [5, 1.52], [3, 1.52], [3, 3], [0, 3]]]
+    fit = S.fit_plan(drawn, _RIGHT, (1000, 1000), [[0, 0], [5, 0], [5, 1.48], [3, 1.48], [3, 3], [0, 3]])
+    assert fit["factor"] == pytest.approx([1.0, 1.0], abs=0.01) and fit["doubt"] is None
+
+
+def test_an_l_scanned_for_a_room_traced_as_a_rectangle_is_a_poor_match():
+    fit = S.fit_plan(_box(4, 4), _RIGHT, (1000, 1000), _ELL)
+    assert fit["doubt"] == "match" and fit["match"] < S.MATCH
 
 
 # ═══ the house ════════════════════════════════════════════════════════════════
@@ -297,6 +376,22 @@ def test_a_second_apply_changes_nothing_and_the_first_undo_still_holds(monkeypat
     assert json.loads(_everything(h, mdl, ms, cal)) == before, "the Undo is still the first correction's"
 
 
+def test_another_room_is_refused_plainly_and_the_rooms_offered(monkeypatch, tmp_path, disk):  # noqa: F811
+    """The kitchen's scan asked of a room of other proportions is matched only by bending the plan to it; asked of a room
+    traced as an L, they share too little. Each refused with its reason and the rooms to pick from; nothing written."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    rb = ms.get_map("n1")["room_bounds"]
+    rb["Pantry"] = {"type": "poly", "points": [[0.6, 0.125], [0.7, 0.125], [0.7, 0.5], [0.6, 0.5]]}                 # 1 x 3 m
+    rb["Den"] = {"type": "poly", "points": [[0.55, 0.55], [0.9, 0.55], [0.9, 0.7], [0.7, 0.7], [0.7, 0.95], [0.55, 0.95]]}  # an L
+    was = _everything(h, mdl, ms, cal)
+    for room, code, says in (("Pantry", "not_this_room", "would stretch the plan"), ("Den", "poor_match", "share only")):
+        for out in (_preview(h, conn, map_id="n1", room=room), _apply(h, conn, room=room, outline="drawn")):
+            assert out["ok"] is False and out["code"] == code and says in out["message"] and room in out["message"], out
+            assert (out["map_id"], out["room"]) == ("n1", room) and {c["room"] for c in out["rooms"]} == {"Kitchen", "Pantry", "Den"}
+    assert _everything(h, mdl, ms, cal) == was
+    assert _preview(h, conn)["room"] == "Kitchen", "the room the scan is of still corrects the plan"
+
+
 def test_a_receiver_in_a_room_only_the_floors_other_plan_traces_stays(monkeypatch, tmp_path, disk):  # noqa: F811
     """Review 2026-12-20: a plan's pins are every receiver of its floor that lands on its picture. With a second plan of
     the same floor tracing the hall, the hall's receiver is pinned on n1 too, and was moved with it. It goes only as a
@@ -316,6 +411,66 @@ def test_a_receiver_in_a_room_only_the_floors_other_plan_traces_stays(monkeypatc
     assert _xy(mdl.light_positions_m()["light.hall"]) == [8.0, 2.0]
 
 
+def test_hide_keeps_the_size_note_away_on_the_plans_own_record(monkeypatch, tmp_path, disk):  # noqa: F811
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    writes = len(disk.writes)
+    assert _call(S.ws_scan_correct_hide_note, h, conn, map_id="n1") == {"ok": True}
+    assert ms.get_map("n1")["size_note_hidden"] is True and len(disk.writes) == writes + 1, "saved"
+    assert _call(S.ws_scan_correct_hide_note, h, conn, map_id="n1") == {"ok": True} and len(disk.writes) == writes + 1, "once is enough"
+    assert _call(S.ws_scan_correct_hide_note, h, conn, map_id="gone")["code"] == "not_found"
+
+
+def test_undo_after_the_plan_is_edited_leaves_its_drawing_and_puts_back_the_rest(monkeypatch, tmp_path, disk):  # noqa: F811
+    """A room traced on the corrected plan since: Undo puts the plan's scale and everything in metres back, and leaves
+    the plan's drawing (its record) as it is, saying so; the backup is the full way back."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    t0, before = copy.deepcopy(mdl.map_transform("n1")), json.loads(_everything(h, mdl, ms, cal))
+    assert _apply(h, conn, outline="scanned")["ok"] is True
+    traced = copy.deepcopy(ms.get_map("n1")["room_bounds"]["Kitchen"])
+    rb = copy.deepcopy(ms.get_map("n1")["room_bounds"])
+    rb["Pantry"] = {"type": "poly", "points": [[0.6, 0.6], [0.7, 0.6], [0.7, 0.7], [0.6, 0.7]]}
+    _run(ms.async_update_map("n1", room_bounds=rb))                                  # Edit → Rooms → Save
+    out = _call(S.ws_scan_correct_undo, h, conn, map_id="n1")
+    assert out["ok"] is True and out["left_as_is"] == 1, out
+    assert mdl.map_transform("n1") == t0, "the plan's scale and place back exactly"
+    now = json.loads(_everything(h, mdl, ms, cal))
+    assert now["fabric"] == before["fabric"] and now["cal"] == before["cal"] and now["zones"] == before["zones"] and now["h3"] == before["h3"]
+    m = ms.get_map("n1")
+    assert "Pantry" in m["room_bounds"] and m["room_bounds"]["Kitchen"] == traced, "the drawing as it is now: the edit and the scan's outline stay"
+    assert S.LEDGER not in mdl.data
+
+
+def test_undo_after_a_restart_puts_every_record_back(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Every store read back from its JSON, as after a restart: the ledger's copies and fingerprints still hold."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    before = json.loads(_everything(h, mdl, ms, cal))
+    assert _apply(h, conn, outline="scanned")["ok"] is True
+    dom = h.data[DOMAIN]
+    for st in (mdl, ms, cal, dom[DATA_FABRIC], dom[DATA_SUBZONES], dom[DATA_HOUSE3D]):
+        st.data = json.loads(json.dumps(st.data))
+    out = _call(S.ws_scan_correct_undo, h, conn, map_id="n1")
+    assert out["ok"] is True and out["left_as_is"] == 0, out
+    now = json.loads(_everything(h, mdl, ms, cal))
+    assert now == before, [k for k in before if now[k] != before[k]]
+
+
+def test_a_correction_that_fails_partway_puts_everything_back(monkeypatch, tmp_path, disk):  # noqa: F811
+    """The plan's scale and everything on it already written when the calibration store fails: all of it put back, no
+    Undo left behind, and the backup taken first is there."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    before = json.loads(_everything(h, mdl, ms, cal))
+
+    async def boom(_map_id):
+        raise RuntimeError("the disk went away")
+
+    monkeypatch.setattr(cal, "async_remap_from_metres", boom)
+    out = _apply(h, conn, outline="rectangle")
+    assert out["ok"] is False and out["code"] == "failed" and "put back" in out["message"]
+    now = json.loads(_everything(h, mdl, ms, cal))
+    assert now == before, [k for k in before if now[k] != before[k]]
+    assert _backups(tmp_path) and _preview(h, conn)["undo"] is None
+
+
 def test_a_backup_that_fails_changes_nothing(monkeypatch, tmp_path, disk):  # noqa: F811
     from custom_components.padspan_ha import ws_backup
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
@@ -333,7 +488,7 @@ def test_the_commands_are_an_administrators_and_registered():
     from custom_components.padspan_ha import websocket as W
     src = open(W.__file__, encoding="utf-8").read()
     assert "scan_correct" in src
-    assert S.WS_COMMANDS == (S.ws_scan_correct_preview, S.ws_scan_correct_apply, S.ws_scan_correct_undo)
+    assert S.WS_COMMANDS == (S.ws_scan_correct_preview, S.ws_scan_correct_apply, S.ws_scan_correct_undo, S.ws_scan_correct_hide_note)
 
 
 @pytest.mark.skipif(_NODE is None, reason="node is not installed")
@@ -343,4 +498,4 @@ def test_the_panel_card_and_the_size_note():
     lines = [ln for ln in res.stdout.splitlines() if ln.startswith("{")]
     assert lines, f"the harness itself failed:\n{res.stderr[-3000:]}"
     out = json.loads(lines[-1])
-    assert len(out["cases"]) >= 30 and not out["failures"], json.dumps(out["failures"], indent=1)
+    assert len(out["cases"]) >= 45 and not out["failures"], json.dumps(out["failures"], indent=1)

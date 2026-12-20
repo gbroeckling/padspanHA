@@ -402,5 +402,11 @@
 "{n} points the robovac recorded stay where its own map put them: they were measured by the robovac, not on this picture.": {
 "one": "1 Punkt, den der Saugroboter aufgezeichnet hat, bleibt, wo seine eigene Karte ihn hingesetzt hat: Er wurde vom Saugroboter gemessen, nicht auf diesem Bild.",
 "other": "{n} Punkte, die der Saugroboter aufgezeichnet hat, bleiben, wo seine eigene Karte sie hingesetzt hat: Sie wurden vom Saugroboter gemessen, nicht auf diesem Bild."
-}
+},
+"Hide": "Ausblenden",
+"The room isn't a rectangle, so its walls can't give each direction its own scale: one scale is used both ways, from its area.": "Der Raum ist kein Rechteck, daher können seine Wände nicht jeder Richtung einen eigenen Maßstab geben: Ein Maßstab gilt für beide Richtungen, aus seiner Fläche.",
+"The scan is turned a quarter from the way it was first laid.": "Der Scan ist gegenüber der ersten Lage um eine Vierteldrehung gedreht.",
+"This room is nearly square, so the scan could lie either way round on it. It was laid the way that keeps a metre closest to the same share of the picture both ways. If the green outline lies the other way round from the room, turn the scan.": "Dieser Raum ist fast quadratisch, daher kann der Scan in beiden Ausrichtungen auf ihm liegen. Er wurde so gelegt, dass ein Meter in beiden Richtungen möglichst denselben Anteil des Bildes einnimmt. Liegt der grüne Umriss andersherum als der Raum, dreh den Scan.",
+"Turn it back": "Zurückdrehen",
+"Turn the scan a quarter": "Scan um eine Vierteldrehung drehen"
 }

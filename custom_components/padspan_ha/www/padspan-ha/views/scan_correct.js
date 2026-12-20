@@ -12,8 +12,10 @@
 // on its spot of the picture, after a backup the server takes first. Undo afterwards. Points the robovac recorded stay
 // (they come from its own map, not from this picture), and the card says so.
 // Also here: the quiet "This plan's size looks wrong" note (sizeLooksWrong), on a plan whose two scales disagree with its
-// picture's proportions, or whose size is exactly another floor's plan's while its picture is another shape. It informs;
-// it never stops anything. Each only for an administrator on the house's own data, never on a wall screen.
+// picture's proportions, or whose size is exactly another floor's plan's while its picture is another shape, and only
+// where its floor has a room scan (a house that never scanned sees nothing new); Hide ends it for that plan (its own
+// record, size_note_hidden, as Later ends the scale nudge). It informs; it never stops anything. Each only for an
+// administrator on the house's own data, never on a wall screen.
 // The plan editor (maps.js) hands in what it reads of its plans (`opts`: tfs, their placements; traced(map), a room
 // traced on it): this file reads neither itself (tests/test_photo_divorce.py).
 
@@ -27,7 +29,7 @@ export const ODD = 0.15;       // a metre this much more of the picture one way 
 export const SAME_M = 0.01;    // two plans' sizes this close are the same size...
 export const SHAPE = 0.03;     // ...and two pictures whose proportions differ by more than this are different pictures
 const SKIP = new Set(["scan", "sketch", "blank"]);   // true by making, or said not to scale by the owner
-const st = (ctx) => ctx.state._scanCorrect || (ctx.state._scanCorrect = { open: null, row: null, pv: null, busy: false, msg: "", map_id: null, room: null, outline: null });
+const st = (ctx) => ctx.state._scanCorrect || (ctx.state._scanCorrect = { open: null, row: null, pv: null, busy: false, msg: "", map_id: null, room: null, outline: null, turn: false });
 const allowed = (ctx) => ctx.state.dataMode === "live" && !ctx.state.kioskMode && !(ctx.hass && ctx.hass.user && ctx.hass.user.is_admin === false);
 const L = (ctx, m) => PM.lengthText(m, PM.feetOn(ctx));
 const isScan = (m) => !!(m && m.kind === "scan" && m.scan && Array.isArray(m.scan.rooms) && m.scan.rooms.length);
@@ -62,14 +64,16 @@ export function sizeLooksWrong(map, maps, tfs) {
   return null;
 }
 
-/** The note on a plan's Library row, or null. `opts`: tfs and traced (the file's head), onMeasure (Edit → Measure on
- *  it), onScan (the room scan's walk-through). Where a scan of its floor is in and a room is traced on the plan, its own
- *  button opens the check instead. */
+/** The note on a plan's Library row, or null: only where the plan's floor has a room scan, and not once hidden. `opts`:
+ *  tfs and traced (the file's head), onMeasure (Edit → Measure on it), onScan (the room scan's walk-through). Where a
+ *  room is traced on the plan, its own button opens the check instead. */
 export function sizeNote(ctx, map, maps, opts) {
-  if (!allowed(ctx)) return null;
+  if (!allowed(ctx) || !map || map.size_note_hidden) return null;
+  const scans = scansOn(maps, map.floor_id);
+  if (!scans.length) return null;
   const w = sizeLooksWrong(map, maps, opts.tfs || {});
   if (!w) return null;
-  const { el } = ctx.helpers, pct = Math.round(w.off * 100), scan = opts.traced(map) ? scansOn(maps, map.floor_id)[0] : null;
+  const { el } = ctx.helpers, pct = Math.round(w.off * 100), scan = opts.traced(map) ? scans[0] : null;
   const said = w.why === "same"
     ? t("This plan's size looks wrong: it is exactly the size of {other}, a plan of another floor, though its picture is another shape.", { other: w.other })
     : w.across ? t("This plan's size looks wrong: a metre takes {pct}% more of its picture across than down.", { pct })
@@ -79,13 +83,21 @@ export function sizeNote(ctx, map, maps, opts) {
     row(ctx, [
       scan ? btn(ctx, t("Check it against the scan"), () => open(ctx, scan.id, map.id), { attrs: { "data-scanfix": "note-check" } })
         : btn(ctx, t("Scan a room"), () => opts.onScan && opts.onScan(), { attrs: { "data-scanfix": "note-scan" } }),
-      btn(ctx, t("Measure"), () => opts.onMeasure && opts.onMeasure(), { attrs: { "data-scanfix": "note-measure" } })], "margin:4px 0")]);
+      btn(ctx, t("Measure"), () => opts.onMeasure && opts.onMeasure(), { attrs: { "data-scanfix": "note-measure" } }),
+      btn(ctx, t("Hide"), () => hideNote(ctx, map), { attrs: { "data-scanfix": "note-hide" } })], "margin:4px 0")]);
+}
+
+/** Hide: the note ends for this plan, for good (padspan_ha/scan_correct_hide_note writes it on the plan's record). */
+function hideNote(ctx, map) {
+  map.size_note_hidden = true;
+  ctx.actions.renderRooms();
+  Promise.resolve(ctx.actions.callWS({ type: "padspan_ha/scan_correct_hide_note", map_id: map.id })).catch(() => {});
 }
 
 // ── The check ─────────────────────────────────────────────────────────────────
 function open(ctx, scanId, rowId) {
   const s = st(ctx);
-  Object.assign(s, { open: scanId, row: rowId, pv: null, msg: "", map_id: null, room: null, outline: null });
+  Object.assign(s, { open: scanId, row: rowId, pv: null, msg: "", map_id: null, room: null, outline: null, turn: false });
   load(ctx);
 }
 
@@ -95,6 +107,7 @@ async function load(ctx) {
   const q = { type: "padspan_ha/scan_correct_preview", scan_id: s.open };
   if (s.map_id && s.room) Object.assign(q, { map_id: s.map_id, room: s.room });
   if (s.outline) q.outline = s.outline;
+  if (s.turn) q.turn = true;
   let r;
   try { r = await ctx.actions.callWS(q); } catch (e) { r = { ok: false, message: (e && e.message) || t("That didn't work. Try again in a moment.") }; }
   s.busy = false; s.pv = r || { ok: false };
@@ -111,7 +124,7 @@ async function apply(ctx) {
   const s = st(ctx);
   s.busy = true; s.msg = ""; ctx.actions.renderRooms();
   let r;
-  try { r = await ctx.actions.callWS({ type: "padspan_ha/scan_correct_apply", scan_id: s.open, map_id: s.map_id, room: s.room, outline: s.outline }); }
+  try { r = await ctx.actions.callWS({ type: "padspan_ha/scan_correct_apply", scan_id: s.open, map_id: s.map_id, room: s.room, outline: s.outline, ...(s.turn ? { turn: true } : {}) }); }
   catch (e) { r = { ok: false, message: (e && e.message) || t("That didn't work. Try again in a moment.") }; }
   s.busy = false;
   if (!r || r.ok === false) { s.msg = (r && r.message) || t("Nothing was changed."); ctx.actions.renderRooms(); return; }
@@ -120,7 +133,7 @@ async function apply(ctx) {
     + tn(n, "1 thing on it moved with it.", "{n} things on it moved with it.") + " "
     + t("A backup from just before is in Manage → Data → Backup & Restore.");
   await refreshHouse(ctx);
-  s.outline = null;
+  s.outline = null; s.turn = false;
   await load(ctx);
 }
 
@@ -135,7 +148,7 @@ async function undo(ctx, mapId) {
   s.msg = r.left_as_is ? tn(r.left_as_is, "Put back as it was, but for 1 thing changed since, left as it is.", "Put back as it was, but for {n} things changed since, left as they are.")
     : t("Put back as it was.");
   await refreshHouse(ctx);
-  s.outline = null;
+  s.outline = null; s.turn = false;
   await load(ctx);
 }
 
@@ -194,7 +207,6 @@ function card(ctx, scan, maps) {
   box.appendChild(el("div", { style: "font-weight:700;font-size:14px;color:#e2e8f0" }, t("Correct the plan from this scan")));
   const close = btn(ctx, t("Close"), () => { Object.assign(s, { open: null, row: null, pv: null, msg: "" }); ctx.actions.renderRooms(); }, { attrs: { "data-scanfix": "close" } });
   if (!pv) { box.appendChild(MUTED(ctx, t("Reading the scan…"))); return box; }
-  if (pv.ok === false) { box.appendChild(P(ctx, pv.message || t("Nothing was changed."), "color:#f59e0b")); box.appendChild(row(ctx, [close])); return box; }
   const rooms = Array.isArray(pv.rooms) ? pv.rooms : [];
   const pick = () => {
     const sel = el("select", { "data-scanfix": "room", style: "font-size:12px;max-width:100%" });
@@ -204,9 +216,15 @@ function card(ctx, scan, maps) {
       if (c.map_id === pv.map_id && c.room === pv.room) o.selected = true;
       sel.appendChild(o);
     }
-    sel.addEventListener("change", () => { try { const [m, r] = JSON.parse(sel.value); Object.assign(s, { map_id: m, room: r, outline: null }); load(ctx); } catch (_e) { /* the empty choice */ } });
+    sel.addEventListener("change", () => { try { const [m, r] = JSON.parse(sel.value); Object.assign(s, { map_id: m, room: r, outline: null, turn: false }); load(ctx); } catch (_e) { /* the empty choice */ } });
     return sel;
   };
+  // Refused: the server's words, and (when it says which rooms the scan could be) the room picker, to pick another.
+  if (pv.ok === false) {
+    box.appendChild(P(ctx, pv.message || t("Nothing was changed."), "color:#f59e0b"));
+    box.appendChild(row(ctx, rooms.length && pv.map_id ? [pick(), close] : [close]));
+    return box;
+  }
   if (!pv.map_id) {
     box.appendChild(P(ctx, pv.message || t("Which room is this scan of? Its name doesn't say, so pick the room traced on the floor's plan.")));
     box.appendChild(row(ctx, rooms.length ? [pick(), close] : [close]));
@@ -226,9 +244,19 @@ function card(ctx, scan, maps) {
   }
   if (fit.how === "one") {
     box.appendChild(MUTED(ctx, fit.why_one === "leaning" ? t("The plan is leaning, so one scale is used both ways.")
-      : t("The room's walls don't run along the picture's edges, so one room can't tell the two directions apart: one scale is used both ways.")));
+      : fit.why_one === "shaped" ? t("The room isn't a rectangle, so its walls can't give each direction its own scale: one scale is used both ways, from its area.")
+        : t("The room's walls don't run along the picture's edges, so one room can't tell the two directions apart: one scale is used both ways.")));
   } else if (fit.how === "square") {
     box.appendChild(MUTED(ctx, t("Corrected, a metre is the same share of the picture both ways, as on a drawing to scale: the scan and the drawing agree.")));
+  }
+  // A near-square room: the scan could lie either way round on it. Said, with a way to turn it a quarter.
+  if ((fit.both_ways || fit.turned) && !pv.already) {
+    box.appendChild(row(ctx, [
+      el("span", { "data-scanfix": "turn-says", style: "font-size:12px;color:#94a3b8;flex:1;min-width:200px" }, fit.turned
+        ? t("The scan is turned a quarter from the way it was first laid.")
+        : t("This room is nearly square, so the scan could lie either way round on it. It was laid the way that keeps a metre closest to the same share of the picture both ways. If the green outline lies the other way round from the room, turn the scan.")),
+      btn(ctx, fit.turned ? t("Turn it back") : t("Turn the scan a quarter"), () => { if (!s.busy) { s.turn = !s.turn; load(ctx); } },
+        { disabled: s.busy, attrs: { "data-scanfix": "turn" } })]));
   }
   const ol = pv.outline || {}, options = Array.isArray(ol.options) ? ol.options : [];
   if (pv.overlay) {
