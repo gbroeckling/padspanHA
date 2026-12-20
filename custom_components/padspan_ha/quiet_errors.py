@@ -349,6 +349,7 @@ plan_ai:rooms_inputs
 plan_ai_write:excluded
 plan_ai_write:invalidate
 plan_carry:carry_apply
+plan_carry:write_moves_house3d
 power_team:call
 power_team:power_teams_set
 power_team:team_tick
@@ -502,6 +503,8 @@ robot_tighten:load
 robot_tighten:start
 robot_valetudo_names:refresh
 safe_store:notice
+scan_correct:invalidate
+scan_correct:load_more
 sensor:ha_version
 sensor:room_reason
 sensor:room_reason_hold

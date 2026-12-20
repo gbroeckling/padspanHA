@@ -772,11 +772,9 @@ def _answer(connection, msg, fn) -> None:
         connection.send_result(msg["id"], {"ok": False, "code": err.code, "message": str(err)})
 
 
-_CHOICE = {vol.Optional("map_id"): str, vol.Optional("room"): str, vol.Optional("outline"): vol.In(OUTLINES),
-           vol.Optional("across"): vol.All(str, vol.Length(max=40)), vol.Optional("down"): vol.All(str, vol.Length(max=40))}
-
-
-@websocket_api.websocket_command({"type": "padspan_ha/scan_correct_preview", vol.Required("scan_id"): str, **_CHOICE})
+@websocket_api.websocket_command({"type": "padspan_ha/scan_correct_preview", vol.Required("scan_id"): str, vol.Optional("map_id"): str,
+                                  vol.Optional("room"): str, vol.Optional("outline"): vol.In(OUTLINES),
+                                  vol.Optional("across"): vol.All(str, vol.Length(max=40)), vol.Optional("down"): vol.All(str, vol.Length(max=40))})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_scan_correct_preview(hass: HomeAssistant, connection, msg) -> None:

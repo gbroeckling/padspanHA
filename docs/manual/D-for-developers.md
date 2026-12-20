@@ -125,7 +125,7 @@ between versions. For automations, use the entities, services and events in
 [chapter 14](14-home-assistant-reference.md). More: [Websocket API](../02_WEBSOCKET_API.md).
 
 <!-- generated:websocket (scripts/build_manual_reference.py) -->
-326 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
+329 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
 
 | Command | Fields | Administrator | Module | What it does (its handler's first sentence, or a line written for this table) |
 |---|---|---|---|---|
@@ -374,6 +374,9 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/room_tag_purge_missing` | – | with Enhanced security | `ws_follow.py` | Remove entity_ids from room_tag_map that have no current HA state (phantom/sample entities). |
 | `padspan_ha/room_tags` | – | – | `ws_follow.py` | Return the room→object map used by the UI. |
 | `padspan_ha/rooms_overlap` | `rooms` | – | `setup_checks.py` | Which rooms are drawn over each other, for Mapping's Edit and Layout. |
+| `padspan_ha/scan_correct_apply` | `scan_id`, `map_id`, `room`, `outline` (optional), `across` (optional), `down` (optional) | always | `scan_correct.py` | Correct the plan from the room scan, after a backup; everything on it stays on its spot of the picture. |
+| `padspan_ha/scan_correct_preview` | `scan_id`, `map_id` (optional), `room` (optional), `outline` (optional), `across` (optional), `down` (optional) | always | `scan_correct.py` | What correcting a plan from this room scan would do: the room it is of, how far off the plan is, what moves. |
+| `padspan_ha/scan_correct_undo` | `map_id` | always | `scan_correct.py` | Put back everything the plan's last correction from a room scan changed. |
 | `padspan_ha/scanner_offset_set` | `source`, `offset_db` (optional) | with Enhanced security | `ws_radios.py` | Set (or clear) the RSSI calibration offset for a single Bluetooth scanner. |
 | `padspan_ha/screens_command` | `cmd`, `screens` (optional), `name` (optional), `message` (optional) | always | `screens.py` | Settings' buttons: reload, rename one screen, or a test announcement. |
 | `padspan_ha/screens_join` | `screen_id`, `name` (optional), `page` (optional), `view` (optional), `kiosk` (optional), `build` (optional), `device` (optional) | – | `screens.py` | Subscription: the page is listed until its socket closes; pushes are {"cmd": "reload" \| "announce" \| "rename", ...}. |
