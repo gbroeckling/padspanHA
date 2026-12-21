@@ -62,9 +62,9 @@ const STORED = [
              sunrise_offset: 0, sunset_offset: 0, sunrise_time: "", sunset_time: "" },
     wake: { on: false, time: "06:30", days: [0, 1, 2, 3, 4], minutes: 30, brightness: 100, kelvin: 4000 } },
 ];
-function fakeHass(states, { admin = true } = {}) {
+function fakeHass(states, { admin = true, teams = STORED } = {}) {
   const ws = [], svc = [], subs = [];
-  let stored = JSON.parse(JSON.stringify(STORED));
+  let stored = JSON.parse(JSON.stringify(teams));
   const h = {
     ws, svc, subs, states, user: { is_admin: admin },
     callWS: async (m) => {
@@ -224,13 +224,14 @@ try {
     // The wake-up, saved whole: the other team is kept as it was.
     const wakeFold = find(card, "data-team-fold", "wake")[0];
     const on = find(wakeFold, "data-wake", "on")[0]; on.checked = true;
-    const time = find(wakeFold, "data-wake", "time")[0]; time.value = "06:45";
+    const time = find(wakeFold, "data-wake", "time")[0]; time.value = "06:45"; fire(time, "input");   // as typing does: every day moves with it
     find(wakeFold, "data-wake-day", "5")[0].click();          // Saturday too
     find(wakeFold, "data-wake-save")[0].click(); await settle(); await settle();
     const set = h.ws.filter(m => m.type === "padspan_ha/power_teams_set").pop();
     const mine = set && set.teams.find(t => t.id === "9466dc82");
     check("wake-up: saved with the team (on, its time, its days), every other team sent back untouched",
       mine && mine.wake.on === true && mine.wake.time === "06:45" && JSON.stringify(mine.wake.days) === JSON.stringify([0, 1, 2, 3, 4, 5])
+      && JSON.stringify(mine.wake.day_times) === JSON.stringify(["", "", "", "", "", "", ""])
       && mine.wake.minutes === 30 && set.teams.length === 2 && set.teams[0].name === "Christmas strings" && tracked(h).includes("team_card:wake_saved"), set);
 
     const adv = find(card, "data-team-fold", "advanced")[0];
@@ -264,13 +265,13 @@ try {
     const wf = () => find(card, "data-team-fold", "wake")[0];
     find(wf(), "data-wake-skip", "skip")[0].click(); await settle(); await settle();
     const sk = h.ws.filter(m => m.type === "padspan_ha/power_teams_set").pop().teams.find(t => t.id === "9466dc82");
-    const wkEnd = find(wf(), "data-wake", "weekend_time")[0];
-    wkEnd.value = "08:00";
+    const sat = find(wf(), "data-wake-time", "5")[0]; sat.value = "08:00"; fire(sat, "input");   // Saturday at a time of its own
     find(wf(), "data-wake", "back_after")[0].value = "45";
     find(wf(), "data-wake-save")[0].click(); await settle(); await settle();
     const ws2 = h.ws.filter(m => m.type === "padspan_ha/power_teams_set").pop().teams.find(t => t.id === "9466dc82");
-    check("wake-up: skip Monday, a weekend time and back-to-the-day minutes, a skip kept by a later save",
-      sk && sk.wake.skip === "2026-11-23" && ws2.wake.skip === "2026-11-23" && ws2.wake.weekend_time === "08:00" && ws2.wake.back_after === 45
+    check("wake-up: skip Monday, Saturday at a time of its own and back-to-the-day minutes, a skip kept by a later save",
+      sk && sk.wake.skip === "2026-11-23" && ws2.wake.skip === "2026-11-23" && ws2.wake.day_times[5] === "08:00"
+      && JSON.stringify(ws2.wake.day_times) === JSON.stringify(["", "", "", "", "", "08:00", ""]) && ws2.wake.time === "06:45" && ws2.wake.back_after === 45
       && tracked(h).includes("team_card:wake_skip") && find(wf(), "data-wake-skip", "undo").length === 1 && wf().textContent.includes("(skipped)"),
       { sk: sk && sk.wake, ws2: ws2 && ws2.wake });
 
@@ -310,6 +311,48 @@ try {
     const live = h.subs.filter(s => s.live).length;
     document.body._all().find(n => n.tagName === "BUTTON" && n.textContent === "✕").click();
     check("closed: it stops following Home Assistant", live === 1 && h.subs.every(s => !s.live), h.subs.length);
+  }
+
+  // ── a time for each day (2026-12-20, the owner: "the day can be set, and the time, but not the time per day") ──
+  {
+    check("wake-up in words: one time for all its days, or its days by time",
+      T.wakeWhen({ time: "06:30", days: [0, 1, 2, 3, 4] }) === "06:30, Mon Tue Wed Thu Fri"
+      && T.wakeWhen({ time: "06:30", weekend_time: "08:00", days: [6, 5, 0] }) === "Mon 06:30, Sat Sun 08:00"
+      && T.wakeWhen({ time: "06:30", day_times: ["", "07:15", "", "07:15", "", "", ""], days: [3, 2, 1, 0] }) === "Mon Wed 06:30, Tue Thu 07:15"
+      && T.wakeWhen({ time: "06:30", days: [] }) === "no days");
+    // A team whose wake-up was saved with a weekend time, before the days had their own.
+    const teams = JSON.parse(JSON.stringify(STORED));
+    teams[1].wake = { ...teams[1].wake, on: true, weekend_time: "08:00", days: [0, 1, 2, 3, 4, 5] };
+    const h = fakeHass(house(), { teams });
+    document.body.children.length = 0;
+    LM.openControlCard(h, TEAM, { toast: () => {}, rerender: () => {} });
+    await settle(); await settle();
+    const card = document.body._all().find(n => n.getAttribute && n.getAttribute("data-team-card") === TEAM);
+    const wf = () => find(card, "data-team-fold", "wake")[0];
+    const at = (d) => find(wf(), "data-wake-time", String(d))[0];
+    const week = () => [0, 1, 2, 3, 4, 5, 6].map(d => at(d).value);
+    const first = { title: wf().textContent.includes("Wake-up: Mon Tue Wed Thu Fri 06:30, Sat 08:00 · next Mon 06:30"), times: week(),
+      sunday: at(6).disabled, monday: at(0).disabled, weekendRow: wf().textContent.includes("Saturday and Sunday at") };
+    at(3).value = "07:30"; fire(at(3), "input");                          // Thursday at a time of its own
+    const usual = find(wf(), "data-wake", "time")[0];
+    usual.value = "07:30"; fire(usual, "input");                         // typing 07:45 passes 07:30 on its way ...
+    usual.value = "07:45"; fire(usual, "input");                         // ... and Thursday stays its own
+    const moved = week();
+    find(wf(), "data-wake-day", "6")[0].click();                          // Sunday too: its time can be set now
+    const sunday = at(6).disabled;
+    find(wf(), "data-wake-save")[0].click(); await settle(); await settle();
+    const saved = h.ws.filter(m => m.type === "padspan_ha/power_teams_set").pop().teams.find(t => t.id === "9466dc82").wake;
+    check("a time for each day: beside its button, a weekend time saved before is Saturday's and Sunday's, an unpicked day's can't be set",
+      first.title && JSON.stringify(first.times) === JSON.stringify(["06:30", "06:30", "06:30", "06:30", "06:30", "08:00", "08:00"])
+      && first.sunday === true && first.monday === false && !first.weekendRow && sunday === false, first);
+    check("Full light at moves the days on it, not one with a time of its own (nor one it passed on the way)",
+      JSON.stringify(moved) === JSON.stringify(["07:45", "07:45", "07:45", "07:30", "07:45", "08:00", "08:00"]), moved);
+    check("saved: the usual time, each day's own (the usual one as \"\"), no weekend time left; said by day",
+      saved.time === "07:45" && JSON.stringify(saved.day_times) === JSON.stringify(["", "", "", "07:30", "", "08:00", "08:00"])
+      && saved.weekend_time === "" && JSON.stringify(saved.days) === JSON.stringify([0, 1, 2, 3, 4, 5, 6])
+      && wf().textContent.includes("Wake-up: Mon Tue Wed Fri 07:45, Thu 07:30, Sat Sun 08:00")
+      && card.textContent.includes("Saved: wake-up Mon Tue Wed Fri 07:45, Thu 07:30, Sat Sun 08:00"), { saved, text: card.textContent.slice(-200) });
+    document.body.children.length = 0;
   }
 
   // ── lights that share its colour and keep their own on and off (2026-12-11) ──

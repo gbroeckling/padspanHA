@@ -300,7 +300,8 @@ at once**, **Power on: the bulbs are starting**, **On · set by hand**, **Waking
   (a bedroom whose day starts at 6:30 all year);
 - a **wake-up**: on the days and at the time you choose (**Full light at**, **Fading in over**), a team
   that is off comes on at its dimmest and warmest and fades to full by then. A team already on is
-  left alone. **Save the wake-up**;
+  left alone. Each day has its time beside it, so Monday can be at 6:30 and Saturday at 8:00;
+  changing **Full light at** moves the days still on it. **Save the wake-up**;
 - **Advanced: the day's curve**.
 
 An administrator changes the wake-up and the curve (with Pro or the Advanced smart lighting add-on).

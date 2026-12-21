@@ -89,6 +89,23 @@ const CURVE_ROWS = [
 const name = (states, eid) => ((states[eid] && states[eid].attributes && states[eid].attributes.friendly_name) || eid);
 const pct = (b) => Math.round((Number(b) || 0) / 255 * 100);
 
+/** The wake-up's time on a day (Monday 0): the day's own, else Full light at. A weekend time stored before the days had
+ *  times of their own is Saturday's and Sunday's (as power_team.py clean_wake makes it). */
+const wakeTimeOn = (w, d) => (Array.isArray(w.day_times) && w.day_times[d]) || (d >= 5 && w.weekend_time) || w.time || "06:30";
+
+/** A wake-up's days and times in words: "06:30, Mon Tue Wed Thu Fri", or by time when the days differ:
+ *  "Mon Tue Wed 06:30, Thu Fri 07:15". */
+export function wakeWhen(w){
+  const by = new Map();
+  for (const d of [...(w.days || [])].sort((a, b) => a - b)) {
+    const t = wakeTimeOn(w, d);
+    by.set(t, [...(by.get(t) || []), DAYS[d]]);
+  }
+  if (!by.size) return "no days";
+  if (by.size === 1) { const [[t, days]] = by; return `${t}, ${days.join(" ")}`; }
+  return [...by].map(([t, days]) => `${days.join(" ")} ${t}`).join(", ");
+}
+
 /** What the team is doing, in words, and how worrying it is: [text, tone] (tone "ok" | "busy" | "warn" | "off"). */
 export function teamStatus(states, teamEid){
   const st = states[teamEid];
@@ -370,15 +387,20 @@ export function teamSection(teamEid, o){
   const row = (label, ...nodes) => el("label", { style: "display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:#cbd5e1;margin-top:6px" },
     [el("span", {}, label), el("span", { style: "display:flex;align-items:center;gap:4px" }, nodes)]);
 
-  // A row of day buttons (Monday 0), pressed for each day in `on` (a Set it changes).
-  const daysPicker = (on, attr) => {
-    const box = el("div", { style: "display:flex;gap:3px;flex-wrap:wrap;margin-top:6px" });
+  // A row of day buttons (Monday 0), pressed for each day in `on` (a Set it changes). With `beside(i)`, a list instead:
+  // each day's button with a field of its own beside it (the wake-up's time that day), usable while the day is pressed.
+  const daysPicker = (on, attr, beside) => {
+    const box = el("div", { style: beside ? "display:flex;flex-direction:column;gap:4px;margin-top:6px" : "display:flex;gap:3px;flex-wrap:wrap;margin-top:6px" });
     DAYS.forEach((d, i) => {
       const b = el("button", { type: "button", [attr]: String(i), "aria-pressed": on.has(i) ? "true" : "false" }, d);
-      const paint = () => b.setAttribute("style", btn(on.has(i)) + ";padding:4px 6px;font-size:11px;min-width:34px");
+      const f = beside ? beside(i) : null;
+      const paint = () => {
+        b.setAttribute("style", btn(on.has(i)) + ";padding:4px 6px;font-size:11px;min-width:34px");
+        if (f) { f.disabled = !on.has(i); f.style.opacity = on.has(i) ? "1" : "0.45"; }
+      };
       paint();
       b.addEventListener("click", () => { if (on.has(i)) on.delete(i); else on.add(i); b.setAttribute("aria-pressed", on.has(i) ? "true" : "false"); paint(); });
-      box.appendChild(b);
+      box.appendChild(f ? el("div", { style: "display:flex;align-items:center;justify-content:space-between;gap:8px" }, [b, f]) : b);
     });
     return box;
   };
@@ -404,12 +426,19 @@ export function teamSection(teamEid, o){
     // and fades to the brightness and colour by then. A team already on is left alone (someone is up).
     const w = { ...(wakeDefault || {}), ...(stored.wake || {}) };
     const skipped = !!(nextWake && w.skip && w.skip === nextWake[0]);
-    const wake = keepOpen(fold(w.on ? `Wake-up: ${w.time}${w.weekend_time ? `, weekends ${w.weekend_time}` : ""}, ${(w.days || []).map(d => DAYS[d]).join(" ") || "no days"}`
+    const wake = keepOpen(fold(w.on ? `Wake-up: ${wakeWhen(w)}`
       + (nextWake ? ` · next ${dayName(nextWake[0])} ${nextWake[1]}${skipped ? " (skipped)" : ""}` : "") : "Wake-up: off", "wake"));
     const onBox = el("input", { type: "checkbox", "data-wake": "on" }); onBox.checked = !!w.on;
     const time = timeIn(w.time || "06:30", { "data-wake": "time" });
-    const weekend = timeIn(w.weekend_time || "", { "data-wake": "weekend_time" });
     const dayOn = new Set(w.days || []);
+    // Each day's own time beside it (2026-12-20, the owner: "the day can be set, and the time, but not the time per day").
+    // The days on Full light at's time move with it; a day given a time of its own keeps it.
+    const dayTime = DAYS.map((_, d) => timeIn(wakeTimeOn(w, d), { "data-wake-time": String(d) }));
+    const usual = dayTime.map(f => f.value === time.value);
+    for (const ev of ["input", "change"]) {
+      time.addEventListener(ev, () => dayTime.forEach((f, d) => { if (usual[d]) f.value = time.value; }));
+      dayTime.forEach((f, d) => f.addEventListener(ev, () => { usual[d] = f.value === time.value; }));
+    }
     const mins = numIn(w.minutes ?? 30, wakeMinutes[0], wakeMinutes[1], 5);
     const wBri = numIn(w.brightness ?? 100, 1, 100, 5);
     const wK = numIn(w.kelvin ?? 4000, 1500, 9000, 100, 80);
@@ -417,21 +446,25 @@ export function teamSection(teamEid, o){
     backAfter.setAttribute("data-wake", "back_after");
     wake.appendChild(row("On", onBox));
     wake.appendChild(row("Full light at", time));
-    wake.appendChild(row("Saturday and Sunday at (empty: the same)", weekend));
-    wake.appendChild(daysPicker(dayOn, "data-wake-day"));
+    wake.appendChild(daysPicker(dayOn, "data-wake-day", (d) => dayTime[d]));
     wake.appendChild(row("Fading in over", mins, "min"));
     wake.appendChild(row("Ends at", wBri, "%", wK, "K"));
     wake.appendChild(row("Then back to the day after (0: until off)", backAfter, "min"));
-    wake.appendChild(note("It starts at its dimmest and warmest and is at full light by the time. If the lights are on, it leaves them alone; left on in Sleep, it wakes them from there."
+    wake.appendChild(note("Each day can have a time of its own, beside it; the days on the Full light at time move when it changes. "
+      + "It starts at its dimmest and warmest and is at full light by the time. If the lights are on, it leaves them alone; left on in Sleep, it wakes them from there."
       + (stored.off === "power" && stored.power ? " This team cuts its power when off, so its bulbs start up first (a moment at their start-up light)." : "")));
     if (!ro) {
-      // Saved whole: what the card does not show (a skipped morning) is kept.
+      // Saved whole: what the card does not show (a skipped morning) is kept. A weekend time stored before the days had
+      // their own is in Saturday's and Sunday's fields now: "" here, or it would come back to a day set to Full light
+      // at (the server writes it again while those two days share a time).
       wake.appendChild(el("button", {
         type: "button", "data-wake-save": "1", style: btn(true) + ";margin-top:8px;width:100%",
-        onclick: () => save((t) => {
-          t.wake = { ...(t.wake || {}), on: onBox.checked, time: time.value || "06:30", weekend_time: weekend.value || "", days: [...dayOn].sort(),
+        onclick: () => {
+          const at = time.value || "06:30";
+          const wk = { on: onBox.checked, time: at, weekend_time: "", days: [...dayOn].sort(), day_times: dayTime.map(f => (f.value && f.value !== at ? f.value : "")),
             minutes: Number(mins.value), brightness: Number(wBri.value), kelvin: Number(wK.value), back_after: Number(backAfter.value) };
-        }, "team_card:wake_saved", onBox.checked ? `Saved: full light at ${time.value || "06:30"}` : "Saved: the wake-up is off"),
+          return save((t) => { t.wake = { ...(t.wake || {}), ...wk }; }, "team_card:wake_saved", wk.on ? `Saved: wake-up ${wakeWhen(wk)}` : "Saved: the wake-up is off");
+        },
       }, "Save the wake-up"));
       if (w.on && nextWake) {
         wake.appendChild(el("button", {

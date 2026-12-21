@@ -1613,7 +1613,9 @@ POWER_TEAM_COUNTS: tuple[str, ...] = ("n", "with_power", "adaptive", "curve_chan
                                        # 2026-12-11: lights that share a team's colour and keep their own on and off (and
                                        # those on a plug of their own), teams whose such lights dim with the day, and
                                        # teams that keep a colour set by hand for the day
-                                       "colour_only", "colour_only_power", "colour_brightness", "keep_colour")
+                                       "colour_only", "colour_only_power", "colour_brightness", "keep_colour",
+                                       # 2026-12-20: a wake-up with a weekday (Monday to Friday) at a time of its own
+                                       "wake_day_times")
 # ... and these are {word: count}, each word from its list.
 POWER_TEAM_WORDS: dict[str, tuple[str, ...]] = {
     "power_domain": ("light", "switch"),
@@ -1699,8 +1701,13 @@ def power_teams_report(hass: HomeAssistant, teams: Any) -> dict[str, Any]:
         wake = t.get("wake")
         if isinstance(wake, dict) and wake.get("on") is True:
             count("wake_on")
-            if wake.get("weekend_time"):
+            from .power_team import clean_wake  # noqa: PLC0415
+            w = clean_wake(wake)
+            own = {d for d in w["days"] if w["day_times"][d]}      # its days with a time of their own
+            if own & {5, 6}:
                 count("wake_weekend")
+            if own - {5, 6}:
+                count("wake_day_times")
             m = _num_or(wake.get("minutes"), 0)
             add("wake_fade", "lt10" if m < 10 else "10_20" if m <= 20 else "21_40" if m <= 40 else "gt40")
         only = [c for c in t["colour_only"] if isinstance(c, dict) and c.get("light")] if isinstance(t.get("colour_only"), list) else []
