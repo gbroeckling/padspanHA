@@ -268,6 +268,12 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
     feature tips (views/tips.js): each tip shown, its Show me, Not now
         and dismiss, "No more tips", and its feature used within 7 days
         of it showing (FEATURE_TIP_EVENTS); tip ids only, never a room
+    a room scan correcting its plan: the check shown, its questions and
+        refusals by code, the line-up by hand, each correction by how it
+        was made, how far off the plan was, the scan's match and the tie
+        points' worst miss in bands, and each Undo (SCAN_CORRECT_EVENTS);
+        a scan's furniture guessed as boxes, by kind (SCAN_GUESS_EVENTS);
+        never a room, a plan, a size or an id
 
 The reason, in one sentence: the developer has one house to test on, and
 this is how features that only exist elsewhere (an iPhone with an IRK, a
@@ -1038,6 +1044,10 @@ WEATHER_EVENTS: frozenset[str] = frozenset(
 # Nothing is sent while the feature is off (settings.atlas_3d_enabled) or the
 # tier is below Pro: the shared card draws no 3D at all then.
 HOUSE3D_FALLBACK_KINDS: tuple[str, ...] = ("no_webgl", "slow_gpu", "context_lost", "error")
+# house3d_gfx_off:<word> (2026-12-20, views/lights_map.js): the "graphics switched off" line, a no_webgl on a browser
+# that has drawn Live Aboard before, shown; and the graphics back, found by the re-check on a page load (back_auto)
+# or after a tap on it (back_tap). Each once per page load, as house3d_fallback is.
+HOUSE3D_GFX_OFF: tuple[str, ...] = ("shown", "back_auto", "back_tap")
 # house3d_wet_window: a window showed open while it rains or snows (Live
 # Aboard's alert, 0.38.127), once per page load.
 # house3d_loft_rail: an open (Loft) edge over a drop was drawn as a railing;
@@ -1132,6 +1142,7 @@ HOUSE3D_EVENTS: frozenset[str] = frozenset(
      # Furnish, from a phone's room scan (2026-11-16): a piece sized to the scan's, and a room filled with the scan's guess.
      "house3d_scan_size", "house3d_scan_fill"}
     | {f"house3d_fallback:{k}" for k in HOUSE3D_FALLBACK_KINDS}
+    | {f"house3d_gfx_off:{w}" for w in HOUSE3D_GFX_OFF}
     | {f"house3d_wall_draw:{k}" for k in ("high", "high_still", "high_capped", "low")}
     | {f"house3d_fallback_size:{b}" for b in HOUSE_SIZE_BANDS}
     | STAIR_USE_EVENTS
@@ -1507,8 +1518,50 @@ ROUGH_PLAN_FILE: tuple[str, ...] = ("file", "file_made", "file_easy_floorplan", 
                                     "file_unit_slip", "file_unit_fixed")
 # Carry-along (views/plan_carry.js, plan_carry.py; 2026-11-16): a moved plan's line shown, its list opened, what was
 # ticked moved (and which kinds), left where it was, or a move refused (no backup). Words only.
-PLAN_CARRY_WORDS: tuple[str, ...] = ("offered", "opened", "moved", "dismissed", "refused", "moved_rooms", "moved_receivers", "moved_points", "moved_devices", "moved_walls", "moved_beacons", "moved_zones")
+# 2026-12-20, the server's (plan_carry.carry_apply): a move made while a receiver pinned on the plan was held back, standing
+# in no room traced on it where another plan of the floor reaches it (held_back_receivers), once a move.
+PLAN_CARRY_WORDS: tuple[str, ...] = ("offered", "opened", "moved", "dismissed", "refused", "moved_rooms", "moved_receivers", "moved_points", "moved_devices", "moved_walls", "moved_beacons", "moved_zones",
+                                     "held_back_receivers")
 PLAN_CARRY_EVENTS: frozenset[str] = frozenset(f"plan_carry:{k}" for k in PLAN_CARRY_WORDS)
+# A room scan corrects its floor's plan (scan_correct.py; views/scan_correct.js, scan_lineup.js, scan_rooms.js; owner,
+# 2026-12-20: "Make sure opt in has info on these new features to track there use and success"). Words and bands only:
+# never a room, a plan, a size in metres or an id.
+# The panel's (SCAN_CORRECT_JS, views/scan_correct.js TELL, the same words), each once per check opened: the check shown
+# (previewed); "which way round" asked, and picked as laid or turned; a warning shown and a refusal said, each by its code;
+# a later scan's check of a correction, agreeing or not; the line-up by hand opened, by its way (overlay, tie points) and
+# the map it is lined up with (plan, robovac, scan); a check-only tie point; the robovac's map mirrored; a room unticked
+# where several say the plan's size. And the "size looks wrong" note shown (once a plan a page) and Hide pressed.
+SCAN_CORRECT_WARNINGS: tuple[str, ...] = ("poor_match", "stretch", "not_this_room")
+SCAN_CORRECT_REFUSALS: tuple[str, ...] = ("not_loaded", "not_scan", "not_the_room", "no_room", "no_plan", "no_scale", "measured", "no_fit", "size",
+                                          "hand", "hand_size", "hand_empty", "no_map", "close", "no_rooms_used", "which_way", "already",
+                                          "pick_outline", "backup_failed", "failed")
+SCAN_CORRECT_JS: tuple[str, ...] = ("previewed", "way_asked", "way_as_is", "way_turned", *(f"warning_{c}" for c in SCAN_CORRECT_WARNINGS),
+                                    *(f"refused_{c}" for c in SCAN_CORRECT_REFUSALS), "check_agrees", "check_differs", "note_shown", "note_hidden",
+                                    "hand_opened", "hand_overlay", "hand_points", "hand_with_plan", "hand_with_robovac", "hand_with_scan",
+                                    "check_point", "mirror", "room_unticked")
+# The server's (scan_correct.report_words), on each correction made: how (the automatic fit, tie points, an overlay, or
+# the scan alone placed on a measured map), a warning accepted ("Correct it anyway", by its code), the room picked at
+# upload used, several rooms together, and in bands: the rooms the fit learnt from, how far off the plan was (its overall
+# size and its stretch), how much of the traced room the scan matched, and the worst tie point's miss. On each Undo: done,
+# done within a day of its correction (a failure signal), or refused because the plan was moved or measured since.
+SCAN_CORRECT_BANDS: dict[str, tuple[str, ...]] = {
+    "rooms": ("1", "2", "3up"),                       # rooms the automatic fit learnt from
+    "size": ("lt5", "5_15", "15_30", "gt30"),         # how far off the plan's overall size was, %
+    "stretch": ("lt3", "3_10", "gt10"),               # how far off its proportions were, %
+    "match": ("lt85", "85_95", "gt95"),               # how much of the traced room the scan shared, %
+    "miss": ("lt10", "10_30", "gt30"),                # the worst tie point's miss, cm
+}
+SCAN_CORRECT_SERVER: tuple[str, ...] = ("applied_fit", "applied_points", "applied_overlay", "placed", *(f"anyway_{c}" for c in SCAN_CORRECT_WARNINGS),
+                                        "pick_used", "rooms_joint", *(f"{k}_{b}" for k, bands in SCAN_CORRECT_BANDS.items() for b in bands),
+                                        "undone", "undone_within_day", "undo_refused")
+SCAN_CORRECT_WORDS: tuple[str, ...] = SCAN_CORRECT_JS + SCAN_CORRECT_SERVER
+SCAN_CORRECT_EVENTS: frozenset[str] = frozenset(f"scan_correct:{w}" for w in SCAN_CORRECT_WORDS)
+# The 3D furniture a scan brought as guessed boxes (a DXF's pieces, their kind and height guessed from the footprint:
+# ws_house3d_import.guess_scan_furniture; counted by ws_maps.ws_maps_scan_create when the scan is saved): a scan that
+# brought some (scan_guess:scan), and each box by the kind guessed (any piece of a bed's or a sofa's size that shows
+# neither, "other"). Counts only, never where or what size.
+SCAN_GUESS_KINDS: tuple[str, ...] = ("bed", "table", "chair", "storage", "sofa", "other")
+SCAN_GUESS_EVENTS: frozenset[str] = frozenset({"scan_guess:scan"} | {f"scan_guess:{k}" for k in SCAN_GUESS_KINDS})
 # Align's "Suggest a fit" (views/maps.js; the server's fit_to_floor): a fit shown, or none to suggest.
 FIT_SUGGEST_EVENTS: frozenset[str] = frozenset({"fit_suggest:shown", "fit_suggest:none"})
 ROUGH_PLAN_EVENTS: frozenset[str] = frozenset(f"rough_plan:{k}" for k in ROUGH_PLAN_WORDS + ROUGH_PLAN_WALK + ROUGH_PLAN_SCAN + ROUGH_PLAN_FILE)
@@ -2577,6 +2630,7 @@ def event_allowed(name: str) -> bool:
             or name in CAL_RESULTS_EVENTS or name in SETUP_EVENTS or name in OPEN_EDGE_EVENTS or name in PLANS_TOOL_EVENTS
             or name in AI_WIZARD_EVENTS or name in SCALE_NUDGE_EVENTS or name in PLAN_UPLOAD_EVENTS
             or name in WIZARD_DRAW_EVENTS or name in ROUGH_PLAN_EVENTS or name in PLAN_CARRY_EVENTS or name in FIT_SUGGEST_EVENTS
+            or name in SCAN_CORRECT_EVENTS or name in SCAN_GUESS_EVENTS
             or name in TEAM_CARD_EVENTS or name in ROBOT_RUN_EVENTS or name in ALARM_BUTTON_EVENTS or name in ROBOT_WIFI_EVENTS
             or name in ROBOT_DRIVER_EVENTS
             or name in ROBOT_LINK_EVENTS

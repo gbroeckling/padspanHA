@@ -62,6 +62,10 @@ export const { normBearing, fabricCompass, bearingOfNorth, compassDir, northArro
 // name, and only ever while the feature is on (the host passes no sender
 // otherwise). Words only: never an entity id, a room or a floor.
 export const HOUSE3D_FALLBACK_KINDS = ["no_webgl", "slow_gpu", "context_lost", "error"];
+// house3d_gfx_off:<word> (2026-12-20, sent by lights_map.js itself, once per page load each): the "graphics switched
+// off" line (no WebGL2 in a browser that drew Live Aboard before) shown, and the graphics back by the re-check on a
+// page load (back_auto) or after a tap on it (back_tap).
+export const GFX_OFF_WORDS = ["shown", "back_auto", "back_tap"];
 // house3d_wet_window: a window showed open while it rains or snows (the alert
 // below the Motion chip), once per page load. house3d_wall_capped: a wall
 // stopped under a floor above it, or a needle-thin stretch kept low
@@ -100,7 +104,7 @@ export const ROBOT_KINDS = ["bed", "sofa", "table", "chair", "desk", "dresser", 
   "bath", "wc", "fridge", "washer", "tv", "plant", "bench", "ottoman", "island", "rug", "other"];
 export const ROBOT_EVENTS = [...["shown", "plain", "dismissed", "sized", "saved", "openings", "built"].map(w => `house3d_robot:${w}`),
   ...ROBOT_KINDS.map(k => `house3d_robot:picked:${k}`)];
-export const HOUSE3D_EVENTS = ["house3d_opened", ...HOUSE3D_FALLBACK_KINDS.map(k => `house3d_fallback:${k}`), ...WALL_DRAW_KINDS.map(k => `house3d_wall_draw:${k}`), "house3d_wet_window",
+export const HOUSE3D_EVENTS = ["house3d_opened", ...HOUSE3D_FALLBACK_KINDS.map(k => `house3d_fallback:${k}`), ...GFX_OFF_WORDS.map(w => `house3d_gfx_off:${w}`), ...WALL_DRAW_KINDS.map(k => `house3d_wall_draw:${k}`), "house3d_wet_window",
   "house3d_loft_rail", "house3d_mezzanine", "house3d_wall_capped", "house3d_scan_size", "house3d_scan_fill", ...HOUSE_SIZE_BANDS.map(b => `house3d_fallback_size:${b}`),
   ...STAIR_USE_EVENTS, ...SHOW_EVENTS, ...LOOK_KINDS.map(k => `house3d_look:${k}`), ...ROOM_WAYS.map(w => `house3d_rooms:${w}`), "house3d_room_set",
   ...FIN.FINISH_EVENTS,

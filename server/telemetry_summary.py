@@ -13,7 +13,8 @@ every house's colour bulbs by brand (Hue and the rest); the add-ons (licences,
 keys and their time left, offers to purchases, use, who could buy each); how many houses keep
 one screen on PadSpan 90% of the day or more; the feature tips (each shown, followed,
 put off, dismissed, its feature used after, tips turned off; and each tip's feature in use among the installs that
-have it, the ranking --tips-out writes for server/version.php); load and
+have it, the ranking --tips-out writes for server/version.php); a room scan correcting its plan
+(its use, corrections made and undone, how far off in bands); load and
 hardware (installs by board / CPUs / RAM, and per class how hard Home
 Assistant works and how many installs max out — Raspberry Pi classes
 first); health signals (crypto ok, callback alive, IRKs resolving anywhere,
@@ -690,13 +691,58 @@ _PLAN_UPLOAD = (tuple(f"plan_upload:{k}" for k in ("picked", "no_file", "ok", "b
                                                     "file", "file_made", "file_easy_floorplan", "file_dxf", "file_floorplanner", "file_doors_scale",
                                                     "file_skipped", "file_levels", "file_refused", "file_refused_size", "file_refused_need_size", "file_unit_slip", "file_unit_fixed",
                                                     "file_refused_unreadable", "file_refused_empty", "file_room_named"))
-                + tuple(f"plan_carry:{k}" for k in ("offered", "opened", "moved", "dismissed", "refused", "moved_rooms", "moved_receivers", "moved_points", "moved_devices", "moved_walls", "moved_beacons", "moved_zones"))
+                + tuple(f"plan_carry:{k}" for k in ("offered", "opened", "moved", "dismissed", "refused", "moved_rooms", "moved_receivers", "moved_points", "moved_devices", "moved_walls", "moved_beacons", "moved_zones",
+                                                    "held_back_receivers"))
                 + ("fit_suggest:shown", "fit_suggest:none"))
 # "Start with a rough house from your Home Assistant rooms" (telemetry.STARTER_HOUSE_EVENTS, 2026-11-24).
 _STARTER_HOUSE = tuple(f"starter_house:{k}" for k in ("offered", "previewed", "nothing", "made", "no_floor", "reshape", "upload", "replaced",
                                                     "rooms_1", "rooms_2_3", "rooms_4_6", "rooms_7_12", "rooms_gt12"))
 _SCALE_NUDGE = tuple(f"scale_nudge:{k}" for k in ("shown", "first_end", "both_ends", "typed", "refused", "not_to_scale", "per_axis", "measured_one", "measured_two", "later", "reminder_measure")
                      + tuple(f"via_{d}" for d in ("upload", "setup", "getting_started", "wizard", "reminder", "plans", "stack")))
+
+
+# A room scan corrects its floor's plan (telemetry.SCAN_CORRECT_EVENTS, 2026-12-20): the panel's words, each once per check
+# opened (what the card and the line-up showed, what the owner did there), then the server's on each correction made and
+# each Undo, with how far off the plans were in bands. Beside it a room scan's furniture guessed as boxes
+# (SCAN_GUESS_EVENTS) and Live Aboard's "graphics switched off" line (HOUSE3D_EVENTS house3d_gfx_off).
+_SCAN_CORRECT_WARNINGS = ("poor_match", "stretch", "not_this_room")
+_SCAN_CORRECT_REFUSALS = ("not_loaded", "not_scan", "not_the_room", "no_room", "no_plan", "no_scale", "measured", "no_fit", "size", "hand", "hand_size",
+                          "hand_empty", "no_map", "close", "no_rooms_used", "which_way", "already", "pick_outline", "backup_failed", "failed")
+_SCAN_CORRECT_JS = tuple(f"scan_correct:{w}" for w in (
+    "previewed", "way_asked", "way_as_is", "way_turned", *(f"warning_{c}" for c in _SCAN_CORRECT_WARNINGS),
+    *(f"refused_{c}" for c in _SCAN_CORRECT_REFUSALS), "check_agrees", "check_differs", "note_shown", "note_hidden",
+    "hand_opened", "hand_overlay", "hand_points", "hand_with_plan", "hand_with_robovac", "hand_with_scan", "check_point", "mirror", "room_unticked"))
+_SCAN_CORRECT_SERVER = tuple(f"scan_correct:{w}" for w in (
+    "applied_fit", "applied_points", "applied_overlay", "placed", *(f"anyway_{c}" for c in _SCAN_CORRECT_WARNINGS), "pick_used", "rooms_joint",
+    "rooms_1", "rooms_2", "rooms_3up", "size_lt5", "size_5_15", "size_15_30", "size_gt30", "stretch_lt3", "stretch_3_10", "stretch_gt10",
+    "match_lt85", "match_85_95", "match_gt95", "miss_lt10", "miss_10_30", "miss_gt30", "undone", "undone_within_day", "undo_refused"))
+_SCAN_GUESS = ("scan_guess:scan",) + tuple(f"scan_guess:{k}" for k in ("bed", "table", "chair", "storage", "sofa", "other"))
+_GFX_OFF = tuple(f"house3d_gfx_off:{w}" for w in ("shown", "back_auto", "back_tap"))
+
+
+def scan_correct_section(reports: list[dict]) -> list[str]:
+    """The room scan correction's use and success, a scan's guessed boxes and the graphics-off line, over the window:
+    events and installs, the words not seen left out; and how many corrections were undone within a day."""
+    keys = set(_SCAN_CORRECT_JS + _SCAN_CORRECT_SERVER + _SCAN_GUESS + _GFX_OFF)
+    use: Counter = Counter()
+    who: dict[str, set] = defaultdict(set)
+    for r in reports:
+        for k, v in (r.get("usage") or {}).items():
+            if k in keys:
+                use[k] += int(v or 0)
+                who[k].add(r.get("install_id"))
+    out: list[str] = []
+    for title, rows in (("Room scan correction: the card and the line-up (once per check opened; events; installs)", _SCAN_CORRECT_JS),
+                        ("Room scan correction: corrections made and undone, how far off the plans were (events; installs)", _SCAN_CORRECT_SERVER),
+                        ("A room scan's furniture guessed as boxes: scans, then boxes by kind (events; installs)", _SCAN_GUESS),
+                        ("Live Aboard's \"graphics switched off\" line (page loads; installs)", _GFX_OFF)):
+        out.append(title)
+        out += [f"  {k.split(':', 1)[1]:<36} {use[k]:>7}  {len(who[k]):>4} installs" for k in rows if use[k]] or ["  none reported"]
+    made = sum(use[f"scan_correct:applied_{w}"] for w in ("fit", "points", "overlay"))
+    if made:
+        back = use["scan_correct:undone_within_day"]
+        out.append(f"  Corrections that didn't hold: {back} of {made} undone within a day ({100 * back // made}%)")
+    return out
 
 
 def _mapping(r: dict) -> dict:
@@ -1521,6 +1567,9 @@ def main() -> int:
         print(line)
     print()
     for line in mapping_section(rows, reports):
+        print(line)
+    print()
+    for line in scan_correct_section(reports):
         print(line)
     print()
     for line in plans_section(latest):

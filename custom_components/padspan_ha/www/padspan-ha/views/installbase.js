@@ -1269,6 +1269,9 @@ function word(kind, k) {
                                          preset: "Scene row: opened a Whole house preset to edit" }[c] || tidy(key);
         return tidy(key);
       }
+      // The "graphics switched off" line (telemetry.HOUSE3D_GFX_OFF, 2026-12-20): a browser that drew Live Aboard before, no WebGL2 now.
+      if (a === "house3d_gfx_off") return `3D house: "graphics switched off" ${{ shown: "shown", back_auto: "gone by itself (graphics back on a reload)",
+        back_tap: "gone after a tap (graphics back)" }[b] || b}`;
       if (a === "house3d_fallback_size") return `3D house fell back, in a house of ${{ lt20: "under 20", "20_60": "20–60", "60_150": "60–150", gt150: "over 150" }[b] || b} rooms`;
       if (a === "tip_shown" || a === "tip_opened" || a === "tip_hidden") {
         const tip = { floor_heights: "floor heights", receiver_heights: "receiver heights", scale: "a real-world scale", plan_shape: "a plan placed out of shape", all: "all of them" }[b] || b;
@@ -1285,7 +1288,43 @@ function word(kind, k) {
       if (a === "plan_carry") return `A moved plan: ${{ offered: "its line shown (things still where it stood)", opened: "the list of what could move opened", moved: "the ticked moved with the plan",
         dismissed: "left where they are", refused: "a move refused (no backup)", moved_rooms: "rooms moved with it", moved_receivers: "receivers moved with it",
         moved_points: "calibration points moved with it", moved_devices: "lights and sensors moved with it",
-        moved_walls: "signal walls moved with it", moved_beacons: "fixed beacons moved with it", moved_zones: "sub-zones moved with it" }[b] || b}`;
+        moved_walls: "signal walls moved with it", moved_beacons: "fixed beacons moved with it", moved_zones: "sub-zones moved with it",
+        held_back_receivers: "a move that held back a receiver another plan of the floor reaches (the 2026-12-20 rule)" }[b] || b}`;
+      // A room scan corrects its floor's plan (telemetry.SCAN_CORRECT_EVENTS, 2026-12-20): the panel's words once per check opened,
+      // the server's on each correction made and each Undo; bands, never a size.
+      if (a === "scan_correct") return `Room scan correction: ${{ previewed: "a check shown (how far off the plan is)",
+        way_asked: "\"which way round\" asked (the room could lie either way)", way_as_is: "...picked as laid", way_turned: "...picked turned a quarter",
+        warning_poor_match: "a warning shown: the scan and the traced room share too little", warning_stretch: "a warning shown: the room picked would stretch the plan",
+        warning_not_this_room: "a warning shown: it would stretch the plan (maybe another room)",
+        refused_not_loaded: "refused: PadSpan still loading", refused_not_scan: "refused: not a room scan, or one with no size",
+        refused_not_the_room: "refused: the scan's outline isn't its room (an old import)", refused_no_room: "refused: no room traced it could be",
+        refused_no_plan: "refused: no plan of the floor picked", refused_no_scale: "refused: the plan has no scale yet",
+        refused_measured: "refused: a measured map (the robovac's or a scan) can't be resized", refused_no_fit: "refused: the scan and the room too different",
+        refused_size: "refused: a typed length unreadable", refused_hand: "refused: a line-up that couldn't be read",
+        refused_hand_size: "refused: a line-up stretching the plan over four times", refused_hand_empty: "refused: corrected before lining up",
+        refused_no_map: "refused: the map to line up with isn't on the floor", refused_close: "refused: tie points too close together",
+        refused_no_rooms_used: "refused: every room unticked", refused_which_way: "refused: the way round not picked",
+        refused_already: "refused: the plan already has that size", refused_pick_outline: "refused: no outline chosen",
+        refused_backup_failed: "refused: the safety backup failed", refused_failed: "refused: the correction failed and was put back",
+        check_agrees: "a later scan agrees with the correction", check_differs: "a later scan says the plan is still off",
+        note_shown: "\"This plan's size looks wrong\" shown", note_hidden: "...its Hide pressed",
+        hand_opened: "the line-up by hand opened", hand_overlay: "...laid over the plan", hand_points: "...by tie points",
+        hand_with_plan: "...with a plan", hand_with_robovac: "...with the robovac's map", hand_with_scan: "...with another room scan",
+        check_point: "a tie point made check-only", mirror: "the robovac's map mirrored to tap on", room_unticked: "a room unticked (several rooms)",
+        applied_fit: "corrected by the automatic fit", applied_points: "corrected by tie points", applied_overlay: "corrected by laying it over the plan",
+        placed: "the scan placed on a measured map (no size changed)", anyway_poor_match: "\"Correct it anyway\" past a poor match",
+        anyway_stretch: "\"Correct it anyway\" past a stretch (the room picked)", anyway_not_this_room: "\"Correct it anyway\" past a stretch (maybe another room)",
+        pick_used: "corrected from the room picked at upload", rooms_joint: "corrected from several rooms together",
+        rooms_1: "...learnt from 1 room", rooms_2: "...from 2 rooms", rooms_3up: "...from 3 rooms or more",
+        size_lt5: "the plan's size was under 5% off", size_5_15: "...5-15% off", size_15_30: "...15-30% off", size_gt30: "...over 30% off",
+        stretch_lt3: "its proportions under 3% off", stretch_3_10: "...3-10% off", stretch_gt10: "...over 10% off",
+        match_lt85: "the scan shared under 85% of the traced room", match_85_95: "...85-95%", match_gt95: "...over 95%",
+        miss_lt10: "the worst tie point under 10 cm off", miss_10_30: "...10-30 cm off", miss_gt30: "...over 30 cm off",
+        undone: "a correction undone", undone_within_day: "...within a day of it (it didn't hold)",
+        undo_refused: "an Undo refused: the plan moved or measured since" }[b] || b}`;
+      // A scan's furniture guessed as boxes (a DXF's pieces; telemetry.SCAN_GUESS_EVENTS, 2026-12-20).
+      if (a === "scan_guess") return b === "scan" ? "A room scan brought furniture guessed as boxes"
+        : `A box guessed from a room scan: ${{ bed: "a bed", table: "a table", chair: "a chair", storage: "storage", sofa: "a sofa", other: "a plain box (other)" }[b] || b}`;
       if (a === "rough_plan") return `No floor plan: ${{ opened: "the ways to get one opened", have: "\"a drawing you already have\" opened", scan: "the LiDAR room scan opened",
         vacuum: "the robovac's map opened", sketch: "\"draw it yourself\" opened", blank: "the blank floor opened", walk: "the phone's walk-through started",
         sketch_upload: "\"I have my sketch\" pressed", scan_made: "a plan drawn from a room scan", scan_refused: "a scan file refused",
