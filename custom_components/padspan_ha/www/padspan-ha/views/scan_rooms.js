@@ -63,9 +63,9 @@ export function checkLine(ctx, pv) {
 }
 
 /** The rooms the correction learns from (the server's `rooms_used`), each with its tick, and what they disagree on;
- *  null with one room. `s`: the card's state (its leaveOut, the rooms unticked); `reload`: ask the server again. The last
- *  room ticked can't be unticked: a correction needs a room. */
-export function block(ctx, s, pv, reload) {
+ *  null with one room. `s`: the card's state (its leaveOut, the rooms unticked); `reload`: ask the server again; `tell`:
+ *  the card's usage-report word (a room unticked). The last room ticked can't be unticked: a correction needs a room. */
+export function block(ctx, s, pv, reload, tell) {
   const rooms = Array.isArray(pv && pv.rooms_used) ? pv.rooms_used : [];
   if (rooms.length < 2) return null;
   const { el } = ctx.helpers, L = (m) => PM.lengthText(m, PM.feetOn(ctx)), ticked = rooms.filter(r => r.used).length;
@@ -79,7 +79,7 @@ export function block(ctx, s, pv, reload) {
     tick.addEventListener("change", () => {
       if (s.busy) return;
       const out = new Set(s.leaveOut || []);
-      if (tick.checked) out.delete(r.room); else out.add(r.room);
+      if (tick.checked) out.delete(r.room); else { out.add(r.room); tell("room_unticked"); }
       // Another set of rooms may settle the way round, or leave it open: asked again, not carried over.
       Object.assign(s, { leaveOut: [...out], turn: false, turnPicked: false });
       reload();

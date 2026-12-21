@@ -3859,6 +3859,20 @@ const _laKeptIn = (why) => (why === "slow_gpu" || (why === "no_webgl" && _laDraw
 // restore): a drawn browser's "graphics off" is looked at once more on each page load, and dropped if WebGL2 is
 // there again, so a wall restarted by itself shows Live Aboard without a tap (review 2026-12-20).
 let _laRechecked = false;
+// The "graphics switched off" line in the usage report (telemetry.py HOUSE3D_EVENTS house3d_gfx_off:*), each word once
+// per page load as house3d_fallback is: shown (la3dWhyNot), the graphics back by the re-check here (back_auto) or after a
+// tap (back_tap, la3dRetry). The re-check runs where no card's sender is to hand: its word waits for the next card with one.
+const _laGfxSent = new Set(), _laGfxDue = new Set();
+function _laGfxCount(word, telemetry){
+  if (word) _laGfxDue.add(word);
+  if (typeof telemetry !== "function") return;
+  for (const w of [..._laGfxDue]) {
+    _laGfxDue.delete(w);
+    if (_laGfxSent.has(w)) continue;
+    _laGfxSent.add(w);
+    try { telemetry(`house3d_gfx_off:${w}`); } catch (_) { /* the report must never be the error */ }
+  }
+}
 function _laStored(){
   for (const why of _LA_KEEP) {
     try {
@@ -3866,7 +3880,7 @@ function _laStored(){
       if (r && r.build === _LA_BUILD && r.why === why) {
         if (why === "no_webgl" && _laDrawn() && !_laRechecked) {
           _laRechecked = true;
-          if (_laHasGl()) { _laKeptIn(why).removeItem(_LA_FAILED); _laNoGl = false; continue; }
+          if (_laHasGl()) { _laKeptIn(why).removeItem(_LA_FAILED); _laNoGl = false; _laGfxCount("back_auto"); continue; }
         }
         return why;
       }
@@ -4526,8 +4540,12 @@ export function buildLightsMapCard(hostIn){
     if (failed) _laRemember(failed);                  // no WebGL, too slow: kept (see _LA_FAILED)
     return (_laLoadFailed ? "error" : _laCannotHere() || failed) || null;
   };
-  // The same, said plainly ("" when it can).
-  const la3dWhyNot = () => { const why = la3dWhy(); return why ? (_LA_WHY[why] || _LA_WHY.error)(!!h3 && h3.kiosk === true) : ""; };
+  // The same, said plainly ("" when it can). The graphics-off line counted as shown, and a word waiting sent (_laGfxCount).
+  const la3dWhyNot = () => {
+    const why = la3dWhy();
+    _laGfxCount(why === "no_webgl" && _laDrawn() ? "shown" : null, h3 && h3.telemetry);
+    return why ? (_LA_WHY[why] || _LA_WHY.error)(!!h3 && h3.kiosk === true) : "";
+  };
   // The 3D house's basics on the free rung (editions.js house3dTier): no longer called experimental.
   const la3dBasics = () => !!h3 && house3dTier(h3.settings) === "free";
   // Mapping → Furnish (P2) is the 3D view, whatever this screen last picked.
@@ -4801,11 +4819,15 @@ export function buildLightsMapCard(hostIn){
   // forgotten, and a screen's view that failed is made afresh (its failure
   // is kept for the page load); failing again, the reason is back. An error
   // or a lost context still says to reload.
+  // The graphics-off line tapped and the graphics there again: counted (back_tap).
   const la3dRetry = () => {
-    if (!_LA_KEEP.includes(la3dWhy())) return;
+    const why = la3dWhy();
+    if (!_LA_KEEP.includes(why)) return;
+    const off = why === "no_webgl" && _laDrawn();
     _laForget();
     if (_LA) for (const k of _la3dPickers.keys()) if (_LA.liveAboardSlot(k).failed) _LA.releaseLiveAboardSlot(k);
     pick3d(true);
+    if (off && !_laCannotHere()) _laGfxCount("back_tap", h3 && h3.telemetry);
   };
   if (h3) _la3dPickers.set(h3.slot, pick3d);
 

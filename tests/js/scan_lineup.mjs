@@ -11,7 +11,8 @@
 // floor's maps: a measured map takes the overlay away, says no size changes, and places the scan alone. A line-up's
 // correction sends exactly the line-up; a correction's own line-up opens again, an overlay's on the plan as corrected (its
 // stretch not applied twice); nothing offers Correct again while the house is read after one. The drag at finger speed on
-// a stage that isn't square; zoomed tie-point pictures keep their place through a tap.
+// a stage that isn't square; zoomed tie-point pictures keep their place through a tap. The usage report: the line-up
+// opened, by its way and the kind of map it is with, a check-only point and the robovac's map mirrored, each once.
 //
 // usage: scan_lineup.mjs <www/padspan-ha dir>
 // prints one JSON line: { cases: {name: ok}, failures: [...] }
@@ -118,7 +119,7 @@ function preview(p, h) {
 }
 
 function house(o = {}) {
-  const calls = [], h = { calls, saved: o.saved || null, misses: o.misses };
+  const calls = [], h = { calls, saved: o.saved || null, misses: o.misses, told: [] };
   const state = {
     complexity: "advanced", mapsTab: "library", dataMode: "live", view: "maps", kioskMode: false, settings: { setup_progress: {} }, _mapsLoaded: true, _modelLoaded: true,
     calibration: { points: [] }, maps: { list: JSON.parse(JSON.stringify([N1, S1, RV, S2])) },
@@ -135,7 +136,7 @@ function house(o = {}) {
   const actions = {
     callWS: (p) => { calls.push(JSON.parse(JSON.stringify(p))); const f = server[p.type]; return f ? Promise.resolve(f(p)) : Promise.resolve({}); },
     renderRooms: () => {}, renderNav: () => {}, setMapsTab: (tab) => { state.mapsTab = tab; }, mapsSetActive: (id) => { state.activeMapId = id; },
-    showView: (v) => { state.view = v; }, mapsRefresh: () => {}, modelRefresh: () => {}, telemetryEvent: () => {}, calibrationGet: () => Promise.resolve({ points: [] }),
+    showView: (v) => { state.view = v; }, mapsRefresh: () => {}, modelRefresh: () => {}, telemetryEvent: (n) => { h.told.push(n); }, calibrationGet: () => Promise.resolve({ points: [] }),
   };
   h.ctx = {
     state, hass: { user: { is_admin: true }, states: {} }, toast: () => {},
@@ -450,6 +451,40 @@ check("Snap: a fingertip on the screen: zoomed in, the same fraction is further"
     === "The map it was lined up with has changed since, so its points may not match it now.");
   root = await press(h, '[data-scanfix="hand-reopen"]');
   check("Changed: and says it again in the line-up opened again", ((q(root, '[data-lineup="section"]') || {}).textContent || "").includes("has changed since"));
+}
+
+// ── The usage report: words only, each once per check opened (views/scan_correct.js TELL) ──
+const SC = await import(pathToFileURL(join(WWW, "views", "scan_correct.js")).href);
+const told = (h) => h.told.map(n => (n.startsWith("scan_correct:") ? n.slice(13) : "!" + n));
+{
+  const h = house();
+  await opened(h);
+  await render(h);
+  check("Report: the line-up opened, laid over a plan, said once", JSON.stringify(told(h)) === JSON.stringify(["previewed", "hand_opened", "hand_overlay", "hand_with_plan"]), h.told);
+  let root = await press(h, '[data-lineup="mode-points"]');
+  for (const [a, b] of [[[0, 0], [0.1, 0.125]], [[1, 0], [0.5, 0.125]], [[1, 0.857], [0.5, 0.5]]]) { await tap(h, "scan", ...a); root = await tap(h, "other", ...b); }
+  all(root, '[data-lineup="check-only"]')[2].click();
+  await settle();
+  root = await render(h);
+  all(root, '[data-lineup="check-only"]')[1].click();                  // another made the check: said once
+  await settle();
+  await render(h);
+  check("Report: tie points, and a check-only point, each once", JSON.stringify(told(h)) === JSON.stringify(["previewed", "hand_opened", "hand_overlay", "hand_with_plan", "hand_points", "check_point"]), h.told);
+}
+{
+  const h = house();
+  let root = await opened(h);
+  const sel = q(root, '[data-lineup="with"]');
+  sel.value = "rv1"; sel.dispatchEvent(new Event("change"));
+  await settle();
+  await press(h, '[data-lineup="mirror"]');
+  await press(h, '[data-lineup="mirror"]');                           // back as it is: nothing more
+  check("Report: lined up with the robovac's map, by tie points, mirrored", JSON.stringify(told(h)) === JSON.stringify(["previewed", "hand_opened", "hand_overlay", "hand_with_plan", "hand_points", "hand_with_robovac", "mirror"]), h.told);
+  const s2 = q(await render(h), '[data-lineup="with"]');
+  s2.value = "s2"; s2.dispatchEvent(new Event("change"));
+  await settle();
+  await render(h);
+  check("Report: and with another room scan", told(h).includes("hand_with_scan") && told(h).every(w => SC.TELL.includes(w)), h.told);
 }
 
 console.log(JSON.stringify({ cases, failures }));

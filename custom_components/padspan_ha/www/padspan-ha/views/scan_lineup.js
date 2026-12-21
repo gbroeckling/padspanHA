@@ -175,14 +175,14 @@ function setMode(ctx, s, mode) {
 
 function change(ctx, s, ov) { const h = s.hand; if (h.busy) return; h.ov = ov; ask(ctx, s); }
 
-async function apply(ctx, s, done) {
+async function apply(ctx, s, done, tell) {
   const h = s.hand, q = request(s);
   q.type = "padspan_ha/scan_correct_apply";
   h.busy = true; h.msg = ""; ctx.actions.renderRooms();
   let r;
   try { r = await ctx.actions.callWS(q); } catch (e) { r = { ok: false, message: (e && e.message) || t("That didn't work. Try again in a moment.") }; }
   // Done, it stays busy: the card closes the line-up at once (corrected), so nothing offers Correct again meanwhile.
-  if (!r || r.ok === false) { h.busy = false; h.msg = (r && r.message) || t("Nothing was changed."); ctx.actions.renderRooms(); return; }
+  if (!r || r.ok === false) { tell("refused_" + (r && r.code)); h.busy = false; h.msg = (r && r.message) || t("Nothing was changed."); ctx.actions.renderRooms(); return; }
   await done(r);
 }
 
@@ -332,7 +332,7 @@ function tapPicture(ctx, s, side, map, pts, wait, mirror) {
       btn(ctx, "+", () => zoomTo(Math.min(PM.ZOOM_MAX, z + 1)), { disabled: z >= PM.ZOOM_MAX, attrs: { "data-lineup": "zoom-in-" + side, "aria-label": t("Bigger") } })], "margin:0")]);
 }
 
-function pointsPart(ctx, s, scanMap, other, kind) {
+function pointsPart(ctx, s, scanMap, other, kind, tell) {
   const { el } = ctx.helpers, h = s.hand, hv = h.hv || {}, hd = (hv.ok !== false && hv.hand) || {};
   const misses = Array.isArray(hd.misses_cm) && hd.misses_cm.length === h.pairs.length ? hd.misses_cm : null;
   const on = h.pairs.map(p => p[2] === true), used = on.filter(Boolean).length, checkAt = h.pairs.findIndex(p => p[2] === "check");
@@ -344,7 +344,7 @@ function pointsPart(ctx, s, scanMap, other, kind) {
     el("div", { "data-lineup": "coach", style: "font-size:12px;color:#94a3b8;margin:2px 0" }, t("Pick corners far apart; door frames and bare wall corners, not kitchen runs or furniture.")),
     el("div", { "data-lineup": "next", style: "font-size:13px;color:#fbbf24;margin:4px 0" }, next)]);
   if (robovac) {
-    wrap.appendChild(row(ctx, [btn(ctx, h.mirror ? t("Show the robovac's map as it is") : t("Mirror the robovac's map"), () => { h.mirror = !h.mirror; ctx.actions.renderRooms(); },
+    wrap.appendChild(row(ctx, [btn(ctx, h.mirror ? t("Show the robovac's map as it is") : t("Mirror the robovac's map"), () => { h.mirror = !h.mirror; if (h.mirror) tell("mirror"); ctx.actions.renderRooms(); },
       { attrs: { "data-lineup": "mirror" } }), MUTED(ctx, t("Mirror only shows its picture the other way round, to find the same corners; its points stay its own."))], "margin:2px 0"));
   }
   wrap.appendChild(el("div", { style: "display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start" }, [
@@ -366,6 +366,7 @@ function pointsPart(ctx, s, scanMap, other, kind) {
       if (h.busy) return;
       h.pairs.forEach((o, j) => { if (j !== i && o[2] === "check") o[2] = true; });
       p[2] = check ? true : "check";
+      if (!check) tell("check_point");
       ask(ctx, s);
     }, { disabled: h.busy, attrs: { "data-lineup": "check-only" } });
     list.appendChild(el("li", { "data-lineup": "pair", style: "margin:2px 0" + (w && w.stands && w.i === i ? ";color:#f59e0b;font-weight:600" : "") + (check ? ";color:#7dd3fc" : "") }, [
@@ -397,13 +398,18 @@ function pointsPart(ctx, s, scanMap, other, kind) {
 }
 
 /** The line-up, inside the card: what it is lined up with, the way, the tool, and what it would do (`parts`: the card's
- *  own blocks, so a line-up's preview reads as the automatic one's). `done(answer)`: the card's, after a correction. */
+ *  own blocks, so a line-up's preview reads as the automatic one's, and its usage-report word, `tell`: the line-up opened,
+ *  by its way and the kind of map it is with, a refusal by its code). `done(answer)`: the card's, after a correction. */
 export function section(ctx, s, scanMap, maps, opts, parts, done) {
   const { el } = ctx.helpers, h = s.hand, other = withMap(h), hv = h.hv;
   const box = el("div", { "data-lineup": "section", style: "margin-top:8px;padding-top:8px;border-top:1px solid #1a4228" });
   box.appendChild(el("div", { style: "font-weight:700;font-size:13px;color:#e2e8f0" }, t("Line it up by hand")));
   const close = btn(ctx, t("Back to the check"), () => { s.hand = null; ctx.actions.renderRooms(); }, { attrs: { "data-lineup": "close" } });
+  parts.tell("hand_opened");
   if (!other) { box.appendChild(P(ctx, t("No map of this floor has a size yet to line the scan up with."))); box.appendChild(row(ctx, [close])); return box; }
+  parts.tell(h.mode === "overlay" && other.kind === "plan" ? "hand_overlay" : "hand_points");
+  parts.tell("hand_with_" + other.kind);
+  if (hv && hv.ok === false) parts.tell("refused_" + hv.code);
   const sel = el("select", { "data-lineup": "with", style: "font-size:12px;max-width:100%" });
   for (const m of h.maps) {
     const o = el("option", { value: m.id }, m.kind === "plan" ? (m.id === h.roomMap && h.room ? t("{map}, where {room} is traced", { map: m.name, room: h.room }) : m.name)
@@ -425,7 +431,7 @@ export function section(ctx, s, scanMap, maps, opts, parts, done) {
   if (h.mode === "overlay" && other.kind === "plan") {
     box.appendChild(overlayStage(ctx, s, opts, scanMap, planMap));
     box.appendChild(overlayControls(ctx, s));
-  } else box.appendChild(pointsPart(ctx, s, scanMap, planMap, other.kind));
+  } else box.appendChild(pointsPart(ctx, s, scanMap, planMap, other.kind, parts.tell));
   // What the line-up would do: said as the automatic check says it, through the card's own blocks.
   if (h.busy && !hv) box.appendChild(MUTED(ctx, t("Working…")));
   else if (hv && hv.ok === false) box.appendChild(P(ctx, hv.message || t("Nothing was changed."), "color:#f59e0b"));
@@ -435,7 +441,7 @@ export function section(ctx, s, scanMap, maps, opts, parts, done) {
       { deg: f.turned_deg, d: parts.L(f.moved_m), map: other.name }), "color:#e2e8f0"));
     if (hv.already) box.appendChild(P(ctx, t("The scan already lies there."), "color:#52b788"));
     else {
-      box.appendChild(row(ctx, [btn(ctx, h.busy ? t("Working…") : t("Place the scan there"), () => { if (!h.busy) apply(ctx, s, done); },
+      box.appendChild(row(ctx, [btn(ctx, h.busy ? t("Working…") : t("Place the scan there"), () => { if (!h.busy) apply(ctx, s, done, parts.tell); },
         { primary: true, disabled: h.busy, attrs: { "data-lineup": "apply" } }), close]));
       box.appendChild(MUTED(ctx, t("Nothing changes until you press it. A backup is taken first, and Undo puts everything back.")));
     }
@@ -453,7 +459,7 @@ export function section(ctx, s, scanMap, maps, opts, parts, done) {
       }
       for (const b of parts.moves(hv)) box.appendChild(b);
       const ready = !h.busy && (!(Array.isArray(ol.options) && ol.options.length > 1) || !!h.outline);
-      box.appendChild(row(ctx, [btn(ctx, h.busy ? t("Working…") : t("Correct the plan"), () => { if (ready) apply(ctx, s, done); },
+      box.appendChild(row(ctx, [btn(ctx, h.busy ? t("Working…") : t("Correct the plan"), () => { if (ready) apply(ctx, s, done, parts.tell); },
         { primary: true, disabled: !ready, attrs: { "data-lineup": "apply" } }), close]));
       if (!ready && !h.busy) box.appendChild(MUTED(ctx, t("Choose the room's outline first.")));
       box.appendChild(MUTED(ctx, t("Nothing changes until you press it. A backup is taken first, and Undo puts everything back.")));

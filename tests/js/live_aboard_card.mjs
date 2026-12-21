@@ -39,7 +39,9 @@
 //             off and to restart it (on a wall, one line more), kept for the
 //             session only, so a restarted browser looks again by itself; a
 //             tap still tries again and forgets it; one that never drew keeps
-//             today's words, kept for the browser
+//             today's words, kept for the browser. The line is counted
+//             (house3d_gfx_off:shown), and the graphics back by the re-check on
+//             a load (back_auto) or after a tap (back_tap), each once
 //
 // usage: live_aboard_card.mjs <www/padspan-ha dir>
 // prints one JSON line: { cases: {name: result}, loaded: [...], failures: [...] }
@@ -630,7 +632,8 @@ await tryCase("graphics off: a browser that never drew keeps today's words, kept
   const marked = await drawUntil(() => localStorage.getItem(DRAWN) === "1");
   check("graphics off: a browser that never drew keeps today's words, kept for the browser; the view that opens marks it",
     before.why === NO_WEBGL && before.title === NO_WEBGL && before.wall === NO_WEBGL && before.kept && before.kept.why === "no_webgl"
-    && before.session === null && shown && unmarked === null && marked && sent.includes("house3d_opened"),
+    && before.session === null && shown && unmarked === null && marked && sent.includes("house3d_opened")
+    && !sent.some(n => n.startsWith("house3d_gfx_off:")),
     { before, shown, unmarked, marked, sent: [...sent] });
   mapOf(one.c).click();
   NodeCls.prototype.getContext = realGetContext;
@@ -659,7 +662,7 @@ await tryCase("graphics off: one that drew before and has no WebGL now says to r
   check("graphics off: one that drew before and has no WebGL now says to restart the browser, on a wall one line more, kept for the session only",
     off.why === GRAPHICS_OFF && off.title === GRAPHICS_OFF && off.greyed === "true" && off.rail === GRAPHICS_OFF
     && off.wall === `${GRAPHICS_OFF} ${WALL_LINE}` && off.session && off.session.build === "?page=drew" && off.session.why === "no_webgl"
-    && off.local === null && JSON.stringify(off.sent) === JSON.stringify(["house3d_fallback:no_webgl"]) && off.loads === 0 && back,
+    && off.local === null && JSON.stringify(off.sent) === JSON.stringify(["house3d_fallback:no_webgl", "house3d_gfx_off:shown"]) && off.loads === 0 && back,
     { off, back, loads: loadsOf("?page=drew") });
   mapOf(again.c).click();
   NodeCls.prototype.getContext = realGetContext;
@@ -677,7 +680,8 @@ await tryCase("graphics off: a session brought back with its tabs is looked at o
   const one = card({ house3d: H3(true, "atlas"), M });
   const shown = await waitFor(() => loadsOf("?page=restored").length === 2 && one.stage.style.display === "none");
   check("graphics off: a session brought back with its tabs is looked at once more, and dropped with the graphics on again",
-    shown && why3d(one.c) === "" && sessionKept() === null && !sent.includes("house3d_fallback:no_webgl"),
+    shown && why3d(one.c) === "" && sessionKept() === null && !sent.includes("house3d_fallback:no_webgl")
+    && JSON.stringify(sent.filter(n => n.startsWith("house3d_gfx_off:"))) === JSON.stringify(["house3d_gfx_off:back_auto"]),
     { shown, why: why3d(one.c), session: sessionKept(), sent: [...sent], loads: loadsOf("?page=restored") });
   mapOf(one.c).click();
   NodeCls.prototype.getContext = realGetContext;
@@ -697,7 +701,7 @@ await tryCase("graphics off: a tap still tries again and forgets what was kept",
   const one = card({ house3d: H3(true, "atlas"), M });
   const before = { looks, why: why3d(one.c), session: sessionKept() };
   seg3d(one.c).click();                                  // the graphics still off: looked at once more, and said again
-  const still = { looks, why: why3d(one.c), session: sessionKept(), greyed: seg3d(one.c).getAttribute("aria-disabled") };
+  const still = { looks, why: why3d(one.c), session: sessionKept(), greyed: seg3d(one.c).getAttribute("aria-disabled"), sent: [...sent] };
   NodeCls.prototype.getContext = glWorks;                // on again: a tap on the reason forgets it, and the view shows
   whyOf(one.c).click();
   const forgot = sessionKept();
@@ -706,7 +710,8 @@ await tryCase("graphics off: a tap still tries again and forgets what was kept",
     before.why === GRAPHICS_OFF && before.session && before.session.why === "no_webgl"
     && still.looks === before.looks + 1 && still.why === GRAPHICS_OFF && still.greyed === "true" && still.session && still.session.why === "no_webgl"
     && forgot === null && shown && why3d(one.c) === "" && localStorage.getItem(FAILED) === null
-    && JSON.stringify(sent) === JSON.stringify(["house3d_fallback:no_webgl"]),
+    && JSON.stringify(still.sent) === JSON.stringify(["house3d_fallback:no_webgl", "house3d_gfx_off:shown"])
+    && JSON.stringify(sent) === JSON.stringify(["house3d_fallback:no_webgl", "house3d_gfx_off:shown", "house3d_gfx_off:back_tap"]),
     { before, still, forgot, shown, why: why3d(one.c), sent: [...sent] });
   mapOf(one.c).click();
   NodeCls.prototype.getContext = realGetContext;

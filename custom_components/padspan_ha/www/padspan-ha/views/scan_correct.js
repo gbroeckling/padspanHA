@@ -40,8 +40,20 @@ export const SAME_M = 0.01;    // two plans' sizes this close are the same size.
 export const SHAPE = 0.03;     // ...and two pictures whose proportions differ by more than this are different pictures
 const SKIP = new Set(["scan", "sketch", "blank"]);   // true by making, or said not to scale by the owner
 const st = (ctx) => ctx.state._scanCorrect || (ctx.state._scanCorrect = { open: null, row: null, pv: null, busy: false, msg: "", map_id: null, room: null, outline: null,
-  turn: false, turnPicked: false, hand: null, leaveOut: [] });
+  turn: false, turnPicked: false, hand: null, leaveOut: [], told: new Set(), noted: new Set() });
 const allowed = (ctx) => ctx.state.dataMode === "live" && !ctx.state.kioskMode && !(ctx.hass && ctx.hass.user && ctx.hass.user.is_admin === false);
+
+// The usage report (telemetry.SCAN_CORRECT_JS, the same words; owner, 2026-12-20: "track there use and success"): what
+// the card and the line-up show and what the owner does there, each once per check opened (`tell`); the size note once
+// per plan a page. Words only: never a room, a plan or a size. A correction made and an Undo are the server's to count.
+export const WARNINGS = Object.freeze(["poor_match", "stretch", "not_this_room"]);
+export const REFUSALS = Object.freeze(["not_loaded", "not_scan", "not_the_room", "no_room", "no_plan", "no_scale", "measured", "no_fit", "size",
+  "hand", "hand_size", "hand_empty", "no_map", "close", "no_rooms_used", "which_way", "already", "pick_outline", "backup_failed", "failed"]);
+export const TELL = Object.freeze(["previewed", "way_asked", "way_as_is", "way_turned", ...WARNINGS.map(c => "warning_" + c),
+  ...REFUSALS.map(c => "refused_" + c), "check_agrees", "check_differs", "note_shown", "note_hidden",
+  "hand_opened", "hand_overlay", "hand_points", "hand_with_plan", "hand_with_robovac", "hand_with_scan", "check_point", "mirror", "room_unticked"]);
+const send = (ctx, w) => { if (TELL.includes(w) && ctx.state.dataMode === "live" && ctx.actions.telemetryEvent) ctx.actions.telemetryEvent("scan_correct:" + w); };
+const tell = (ctx, w) => { const s = st(ctx); if (!s.told.has(w)) { s.told.add(w); send(ctx, w); } };
 const L = (ctx, m) => PM.lengthText(m, PM.feetOn(ctx));
 const isScan = (m) => !!(m && m.kind === "scan" && m.scan && Array.isArray(m.scan.rooms) && m.scan.rooms.length);
 /** The room scans on a floor, the newest first. */
@@ -84,7 +96,8 @@ export function sizeNote(ctx, map, maps, opts) {
   if (!scans.length) return null;
   const w = sizeLooksWrong(map, maps, opts.tfs || {});
   if (!w) return null;
-  const { el } = ctx.helpers, pct = Math.round(w.off * 100), scan = opts.traced(map) ? scans[0] : null;
+  const { el } = ctx.helpers, pct = Math.round(w.off * 100), scan = opts.traced(map) ? scans[0] : null, s = st(ctx);
+  if (!s.noted.has(map.id)) { s.noted.add(map.id); send(ctx, "note_shown"); }
   const said = w.why === "same"
     ? t("This plan's size looks wrong: it is exactly the size of {other}, a plan of another floor, though its picture is another shape.", { other: w.other })
     : w.across ? t("This plan's size looks wrong: a metre takes {pct}% more of its picture across than down.", { pct })
@@ -100,6 +113,7 @@ export function sizeNote(ctx, map, maps, opts) {
 
 /** Hide: the note ends for this plan, for good (padspan_ha/scan_correct_hide_note writes it on the plan's record). */
 function hideNote(ctx, map) {
+  send(ctx, "note_hidden");
   map.size_note_hidden = true;
   ctx.actions.renderRooms();
   Promise.resolve(ctx.actions.callWS({ type: "padspan_ha/scan_correct_hide_note", map_id: map.id })).catch(() => {});
@@ -109,7 +123,7 @@ function hideNote(ctx, map) {
 const FRESH = { pv: null, msg: "", map_id: null, room: null, outline: null, turn: false, turnPicked: false, hand: null, leaveOut: [] };
 function open(ctx, scanId, rowId) {
   const s = st(ctx);
-  Object.assign(s, { open: scanId, row: rowId, ...FRESH });
+  Object.assign(s, { open: scanId, row: rowId, ...FRESH, told: new Set() });
   load(ctx);
 }
 
@@ -162,7 +176,7 @@ async function apply(ctx) {
   try { r = await ctx.actions.callWS(q); }
   catch (e) { r = { ok: false, message: (e && e.message) || t("That didn't work. Try again in a moment.") }; }
   s.busy = false;
-  if (!r || r.ok === false) { s.msg = (r && r.message) || t("Nothing was changed."); ctx.actions.renderRooms(); return; }
+  if (!r || r.ok === false) { tell(ctx, "refused_" + (r && r.code)); s.msg = (r && r.message) || t("Nothing was changed."); ctx.actions.renderRooms(); return; }
   await corrected(ctx, r);
 }
 
@@ -295,7 +309,7 @@ function waysBlock(ctx, s, pv, plan) {
     const r = el("input", { type: "radio", name: "scanfix-way", "data-scanfix": "way-" + i });
     r.checked = s.turnPicked && !!s.turn === !!w.turn;
     if (s.busy) r.disabled = true;
-    r.addEventListener("change", () => { if (r.checked && !s.busy) { s.turn = !!w.turn; s.turnPicked = true; load(ctx); } });
+    r.addEventListener("change", () => { if (r.checked && !s.busy) { tell(ctx, w.turn ? "way_turned" : "way_as_is"); s.turn = !!w.turn; s.turnPicked = true; load(ctx); } });
     const words = el("div", { "data-scanfix": "way-says", style: "font-size:12px;color:#cbd5e1;line-height:1.5" });
     for (const line of offBlock(ctx, w).children || []) words.appendChild(el("div", {}, line.textContent || ""));
     side.appendChild(el("label", { style: "flex:1;min-width:200px;padding:6px 8px;border:1px solid #1a4228;border-radius:6px;cursor:pointer" }, [
@@ -307,7 +321,8 @@ function waysBlock(ctx, s, pv, plan) {
 }
 
 const parts = (ctx) => ({ off: (fit) => offBlock(ctx, fit), drawing: (plan, ov, chosen) => drawing(ctx, plan, ov, chosen),
-  outline: (pv, chosen, busy, onPick, prefix) => outlineBlock(ctx, pv, chosen, busy, onPick, prefix), moves: (pv) => movesBlocks(ctx, pv), L: (m) => L(ctx, m) });
+  outline: (pv, chosen, busy, onPick, prefix) => outlineBlock(ctx, pv, chosen, busy, onPick, prefix), moves: (pv) => movesBlocks(ctx, pv), L: (m) => L(ctx, m),
+  tell: (w) => tell(ctx, w) });
 
 function card(ctx, scan, maps, opts) {
   const { el } = ctx.helpers, s = st(ctx), pv = s.pv;
@@ -348,6 +363,7 @@ function card(ctx, scan, maps, opts) {
   }
   // Refused: the server's words, the room picker (when it says which rooms the scan could be), and the line-up.
   if (pv.ok === false) {
+    tell(ctx, "refused_" + pv.code);
     box.appendChild(P(ctx, pv.message || t("Nothing was changed."), "color:#f59e0b"));
     box.appendChild(row(ctx, rooms.length && pv.map_id ? [pick(), close] : [close]));
     const o = LINEUP.opener(ctx, s, pv, false); if (o) box.appendChild(o);
@@ -355,6 +371,7 @@ function card(ctx, scan, maps, opts) {
     return box;
   }
   if (!pv.map_id) {
+    if (!rooms.length) tell(ctx, "refused_no_room");             // no room on the floor's plans it could be: as refused
     { const k = ROOMS.pickLine(ctx, pv); if (k) box.appendChild(k); }
     box.appendChild(P(ctx, pv.message || t("Which room is this scan of? Its name doesn't say, so pick the room traced on the floor's plan.")));
     box.appendChild(row(ctx, rooms.length ? [pick(), close] : [close]));
@@ -368,12 +385,16 @@ function card(ctx, scan, maps, opts) {
   { const k = ROOMS.pickLine(ctx, pv); if (k) box.appendChild(k); }
   const ways = Array.isArray(pv.ways) && pv.ways.length === 2 && !pv.already;
   const question = !!pv.warning || ways;
+  tell(ctx, "previewed");
+  if (pv.warning) tell(ctx, "warning_" + pv.warning.code);
+  if (ways) tell(ctx, "way_asked");
+  if (pv.check) tell(ctx, pv.check.agrees ? "check_agrees" : "check_differs");
   // A poor match or a stretch: said, with its reason; the owner may still correct it (a backup and Undo).
   if (pv.warning) box.appendChild(P(ctx, pv.warning.message || "", "color:#f59e0b"));
   { const c = ROOMS.checkLine(ctx, pv); if (c) box.appendChild(c); }
   if (ways) box.appendChild(waysBlock(ctx, s, pv, plan));
   else box.appendChild(offBlock(ctx, fit));
-  { const b = ROOMS.block(ctx, s, pv, () => load(ctx)); if (b) box.appendChild(b); }
+  { const b = ROOMS.block(ctx, s, pv, () => load(ctx), (w) => tell(ctx, w)); if (b) box.appendChild(b); }
   if (rm.scan && rm.plan) {
     box.appendChild(P(ctx, t("The room by the scan: {a} by {b}. As the plan has it now: {c} by {d}.",
       { a: L(ctx, rm.scan[0]), b: L(ctx, rm.scan[1]), c: L(ctx, rm.plan[0]), d: L(ctx, rm.plan[1]) })));

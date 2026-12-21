@@ -15,7 +15,9 @@
 // for a non-admin, in Sample or on a wall screen. Several rooms (scan_rooms.js): each room listed with its scan, its size
 // and what it says, ticked; a tick unticked asks again with that room left out, and apply sends it; rooms that disagree
 // are named with what each says, none left out for the owner; the rooms together confirmed by their number; a later
-// scan's check of a correction already made said as it agrees, or as what it says is still off.
+// scan's check of a correction already made said as it agrees, or as what it says is still off. The usage report: words
+// only, each once per check opened (the size note once per plan), none in Sample, for a non-admin or on a wall; a
+// correction and an Undo left to the server.
 //
 // usage: scan_correct.mjs <www/padspan-ha dir>
 // prints one JSON line: { cases: {name: ok}, failures: [...] }
@@ -114,7 +116,7 @@ function previewOne(p, o, h) {
 }
 
 function house(o = {}) {
-  const calls = [], renders = { n: 0 }, h = { calls, renders, applied: false };
+  const calls = [], renders = { n: 0 }, h = { calls, renders, applied: false, told: [] };
   const state = {
     complexity: o.complexity || "advanced", mapsTab: "library", dataMode: o.dataMode || "live", view: "maps", kioskMode: !!o.kiosk,
     settings: { setup_progress: {} }, _mapsLoaded: true, _modelLoaded: true, calibration: { points: [] },
@@ -137,7 +139,7 @@ function house(o = {}) {
   const actions = {
     callWS: (p) => { calls.push(p); const f = server[p.type]; return f ? Promise.resolve(f(p)) : Promise.resolve({}); },
     renderRooms: () => { renders.n++; }, renderNav: () => {}, setMapsTab: (tab) => { state.mapsTab = tab; }, mapsSetActive: (id) => { state.activeMapId = id; },
-    showView: (v) => { state.view = v; }, mapsRefresh: () => {}, modelRefresh: () => { h.refreshed = (h.refreshed || 0) + 1; }, telemetryEvent: () => {},
+    showView: (v) => { state.view = v; }, mapsRefresh: () => {}, modelRefresh: () => { h.refreshed = (h.refreshed || 0) + 1; }, telemetryEvent: (n) => { h.told.push(n); },
     calibrationGet: () => Promise.resolve({ points: [] }),
   };
   h.ctx = {
@@ -532,4 +534,88 @@ for (const [name, o, said] of [["not on this plan", { pick: "not_here" }, "Kitch
   check("Words: the stretch the server says, not one worked out here", w([0.85, 0.8], 1, { overall: 0.8246, stretch: 1.0625, stretched: false, rooms: 1 }) === "Overall the plan is 21% too big.");
 }
 
-console.log(JSON.stringify({ cases, failures }));
+// ── The usage report (telemetry.SCAN_CORRECT_JS): words only, once per check opened; a correction and an Undo the server's ──
+const told = (h) => h.told.map(n => (n.startsWith("scan_correct:") ? n.slice(13) : "!" + n));
+const opens = async (h, row, o = {}) => {
+  let root = await render(h);
+  q(rowOf(root, row), '[data-scanfix="open"]').click();
+  await settle();
+  root = await render(h);
+  return o.twice ? render(h) : root;
+};
+const pickOutline = async (h, root) => { const r = q(root, '[data-scanfix="outline-rectangle"]'); r.checked = true; r.dispatchEvent(new Event("change")); await settle(); return render(h); };
+{
+  const h = house();
+  let root = await opens(h, "Main plan", { twice: true });
+  check("Report: the check shown, said once however often it is drawn", JSON.stringify(told(h)) === JSON.stringify(["previewed"]), h.told);
+  root = await pickOutline(h, root);
+  q(root, '[data-scanfix="apply"]').click(); await settle(); root = await render(h);
+  q(root, '[data-scanfix="undo"]').click(); await settle(); root = await render(h);
+  check("Report: a correction and its Undo are the server's to count, not the panel's", JSON.stringify(told(h)) === JSON.stringify(["previewed"]), h.told);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click(); await settle();       // closed
+  root = await opens(h, "Main plan");                                                   // and opened again: a new check
+  check("Report: a check opened again is said again", JSON.stringify(told(h)) === JSON.stringify(["previewed", "previewed"]), h.told);
+}
+{
+  const h = house({ square: true });
+  let root = await opens(h, "Main plan");
+  const w1 = q(root, '[data-scanfix="way-1"]'); w1.checked = true; w1.dispatchEvent(new Event("change")); await settle(); root = await render(h);
+  const h2 = house({ square: true });
+  root = await opens(h2, "Main plan");
+  const w0 = q(root, '[data-scanfix="way-0"]'); w0.checked = true; w0.dispatchEvent(new Event("change")); await settle(); await render(h2);
+  check("Report: \"which way round\" asked, then picked turned or as laid", JSON.stringify(told(h)) === JSON.stringify(["previewed", "way_asked", "way_turned"])
+    && JSON.stringify(told(h2)) === JSON.stringify(["previewed", "way_asked", "way_as_is"]), [h.told, h2.told]);
+}
+{
+  const h = house({ poorMatch: true });
+  let root = await opens(h, "Main plan");
+  root = await pickOutline(h, root);
+  q(root, '[data-scanfix="apply"]').click(); await settle(); await render(h);
+  check("Report: a warning shown by its code; correcting anyway is the server's", JSON.stringify(told(h)) === JSON.stringify(["previewed", "warning_poor_match"]), h.told);
+}
+for (const [name, o, row, want] of [["no fit", { noFit: true }, "Kitchen scan", ["refused_no_fit"]], ["no room", { noRoom: true }, "Kitchen scan", ["refused_no_room"]]]) {
+  const h = house(o);
+  await opens(h, row, { twice: true });
+  check(`Report: refused (${name}), by its code, once`, JSON.stringify(told(h)) === JSON.stringify(want), h.told);
+}
+{
+  const h = house({ applyFails: true });
+  let root = await opens(h, "Kitchen scan");
+  root = await pickOutline(h, root);
+  q(root, '[data-scanfix="apply"]').click(); await settle(); await render(h);
+  check("Report: a correction refused by the server, by its code", JSON.stringify(told(h)) === JSON.stringify(["previewed", "refused_backup_failed"]), h.told);
+}
+{
+  const h = house({ rooms: true });
+  const root = await opens(h, "Main plan");
+  const den = all(root, '[data-scanfix="room-use"]')[1];
+  den.checked = false; den.dispatchEvent(new Event("change")); await settle(); await render(h);
+  check("Report: a room unticked where several say the plan's size", JSON.stringify(told(h)) === JSON.stringify(["previewed", "room_unticked"]), h.told);
+}
+for (const [o, word] of [[{ check: true }, "check_agrees"], [{ checkOff: true }, "check_differs"]]) {
+  const h = house(o);
+  await opens(h, "Main plan");
+  check(`Report: a later scan's check said (${word})`, JSON.stringify(told(h)) === JSON.stringify(["previewed", word]), h.told);
+}
+{
+  const tf = (sx, sy) => ({ scale_x_m: sx, scale_y_m: sy });
+  const A = { id: "a", name: "Main", floor_id: "main", image: { width: 1131, height: 1600 } };
+  const B = { id: "b", name: "Upper", floor_id: "upper", image: { width: 840, height: 1015 } };
+  const SU = { ...S1, floor_id: "upper" }, tfs = { a: tf(10.0364, 14.1983), b: tf(10.0364, 14.1983), s1: TFS.s1 };
+  const h = house({ maps: [A, B, SU], tfs });
+  await render(h);
+  let root = await render(h);
+  check("Report: the size note shown, once a plan however often the Library is drawn", JSON.stringify(told(h)) === JSON.stringify(["note_shown"]), h.told);
+  q(q(root, '[data-scanfix="size-note"]'), '[data-scanfix="note-hide"]').click();
+  await settle(); root = await render(h);
+  check("Report: its Hide pressed", JSON.stringify(told(h)) === JSON.stringify(["note_shown", "note_hidden"]), h.told);
+}
+for (const [name, o] of [["a non-administrator", { admin: false }], ["Sample", { dataMode: "sample" }], ["a wall screen", { kiosk: true }]]) {
+  const h = house(o);
+  await render(h);
+  check(`Report: nothing from ${name}`, h.told.length === 0, h.told);
+}
+check("Report: the words are a closed list: warnings and refusals by their codes", SC.TELL.length === new Set(SC.TELL).size
+  && SC.WARNINGS.every(c => SC.TELL.includes("warning_" + c)) && SC.REFUSALS.every(c => SC.TELL.includes("refused_" + c)) && SC.TELL.every(w => /^[a-z0-9_]+$/.test(w)));
+
+console.log(JSON.stringify({ cases, failures, lists: { tell: SC.TELL, warnings: SC.WARNINGS, refusals: SC.REFUSALS } }));
