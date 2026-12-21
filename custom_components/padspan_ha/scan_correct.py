@@ -2034,7 +2034,7 @@ async def _apply_place(hass: HomeAssistant, scan_id: str, p: dict) -> dict[str, 
         await mdl.async_put_map_placement(scan_id, place["before"], place["note"], exact=True)
         raise Refused("failed", "The line-up couldn't be finished, so everything was put back as it was.") from None
     _invalidate(hass)
-    _report(hass, report_words(p, True, False))
+    _report(hass, lambda: report_words(p, True, False))
     return {"ok": True, "moved": {}, "backup_id": backup_id, "map_id": scan_id, "room": None, "placed": {"with": p["with"]["name"],
             "moved_m": fit["moved_m"], "turned_deg": fit["turned_deg"]}}
 
@@ -2086,11 +2086,13 @@ def report_words(p: dict, hand: Any, accepted: bool) -> list[str]:
     return out
 
 
-def _report(hass: HomeAssistant, words: list[str]) -> None:
-    """Each word counted once (telemetry.bump: nothing while the report is off, a word not on its list dropped)."""
+def _report(hass: HomeAssistant, words: Any) -> None:
+    """Each word counted once (telemetry.bump: nothing while the report is off, a word not on its list dropped).
+    `words` a list, or a function giving one: worked out inside the guard, so a saved correction never fails on its
+    report (review 2026-12-20)."""
     try:
         from .telemetry import bump  # noqa: PLC0415
-        for w in words:
+        for w in (words() if callable(words) else words):
             bump(hass, "scan_correct:" + w)
     except Exception:  # noqa: BLE001 — the report must never be what stops a correction
         _quiet_error("scan_correct:report")
@@ -2207,7 +2209,7 @@ async def apply(hass: HomeAssistant, scan_id: str, map_id: str, room: str | None
             await mdl.async_put_map_placement(o, place["scan:" + o]["before"], place["scan:" + o]["note"], exact=True)
         raise Refused("failed", "The correction couldn't be finished, so everything was put back as it was.") from None
     _invalidate(hass)
-    _report(hass, report_words(p, hand, accept_warning))
+    _report(hass, lambda: report_words(p, hand, accept_warning))
     return {"ok": True, "moved": moved, "backup_id": backup_id, "plan_m": fit["plan_m"], "map_id": map_id, "room": room}
 
 

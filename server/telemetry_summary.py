@@ -738,7 +738,8 @@ def scan_correct_section(reports: list[dict]) -> list[str]:
                         ("Live Aboard's \"graphics switched off\" line (page loads; installs)", _GFX_OFF)):
         out.append(title)
         out += [f"  {k.split(':', 1)[1]:<36} {use[k]:>7}  {len(who[k]):>4} installs" for k in rows if use[k]] or ["  none reported"]
-    made = sum(use[f"scan_correct:applied_{w}"] for w in ("fit", "points", "overlay"))
+    # Every correction an Undo can take back: the plan's (fit, points, overlay) and a scan placed on a measured map.
+    made = sum(use[f"scan_correct:applied_{w}"] for w in ("fit", "points", "overlay")) + use["scan_correct:placed"]
     if made:
         back = use["scan_correct:undone_within_day"]
         out.append(f"  Corrections that didn't hold: {back} of {made} undone within a day ({100 * back // made}%)")
