@@ -123,7 +123,7 @@ function _renderAll(ctx) {
         type: o.kind,
         name: deviceName(o),
         room: o.room || "",
-        stateRaw: o.room || (o.age_s != null ? t("seen {n}s ago", { n: Math.round(o.age_s) }) : ""),
+        stateRaw: o.room || (o.outside ? t("Outside") : o.age_s != null ? t("seen {n}s ago", { n: Math.round(o.age_s) }) : ""),
         missing: false,
         lastChanged: o.last_seen || "",
         tagged: !!(o.user_label || o.identified),

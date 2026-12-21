@@ -777,6 +777,29 @@ def outdoor_attribution(live: dict[str, float], source_to_area: dict[str, str],
     return source_to_area.get(best_src) if best_src else None
 
 
+def outside_area(areas: Any) -> str:
+    """The house's own Outside area, by name, or "" when it has none.
+
+    For positioning_parked_outside: a Home Assistant area on an outdoor floor
+    whose id or name is the outdoors itself (OUTDOOR_FLOOR_NAMES: "Outside",
+    "Garden", ...), not a named place out there ("Shed", "Driveway"). One
+    called Outside before any other.
+    """
+    found = []
+    for a in areas or ():
+        name, aid = str(getattr(a, "name", "") or ""), str(getattr(a, "id", "") or "")
+        if name and is_outdoor_floor(getattr(a, "floor_id", None)) and (is_outdoor_floor(aid) or is_outdoor_floor(name)):
+            found.append(("outside" not in (_low(aid), _low(name)), aid, name))
+    return min(found)[2] if found else ""
+
+
+def room_or_outside(obj: dict[str, Any]) -> str:
+    """The room an entity reads: the object's room; with none, "Outside" while
+    it is outside the covered building (a parked thing in a house with no
+    Outside area, positioning_parked_outside); else ""."""
+    return str(obj.get("room") or "") or ("Outside" if obj.get("outside") else "")
+
+
 def _distance_params(hass: Any) -> tuple[float, float]:
     """Return (ref_power, path_loss_exp) from settings, with safe defaults."""
     st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)

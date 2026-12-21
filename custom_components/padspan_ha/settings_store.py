@@ -220,6 +220,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # 2026-12-16, off by default: devices followed on a map of what each receiver hears where, where enough was measured
     # (signal_locator.py); elsewhere, and off, everything is what it was.
     "positioning_signal_map": False,
+    # 2026-12-21, off by default: a device outside by the coverage rule that no outdoor receiver hears and no Home
+    # Assistant person carries (a parked car's tag) is in the house's Outside area, or in no room, instead of the
+    # nearest room inside (presence_rules.outside_area, is_carried). Carried devices are as they were.
+    "positioning_parked_outside": False,
     # What "Build furniture from its map" (the robot card) and Furnish's "Place all plain ones" lay out from a robot's
     # map: its rugs, its furniture (beds, sofas, tables, counters). Both on: as it always was. The owner, 2026-12-14:
     # "Add a switch to import rugs in the robovac card and furniture page".

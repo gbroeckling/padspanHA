@@ -398,6 +398,7 @@ presence:poll_floor_registry
 presence:poll_held_room_alerts
 presence:poll_interval
 presence:poll_model_geometry
+presence:poll_parked_outside
 presence:poll_path_loss_fits
 presence:poll_pinned_beacons
 presence:poll_scanner_offsets

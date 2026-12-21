@@ -42,7 +42,7 @@ from .const import (
     DATA_DEVICE_REGISTRY,
 )
 from .presence_coordinator import PresenceCoordinator
-from .presence_rules import away_timeout_s, calc_distance as _calc_distance, device_away_timeout_s
+from .presence_rules import away_timeout_s, calc_distance as _calc_distance, device_away_timeout_s, room_or_outside
 from .entity_identity import alternates_of, kept_device_info, pick_uid_key, registry_ready, uid_safe
 from .subzones import SubzoneEntityMixin, async_setup_entities as _subzone_entities
 from .quiet_errors import note as _quiet_error
@@ -328,7 +328,7 @@ class PadSpanAreaSensor(CoordinatorEntity[PresenceCoordinator], SensorEntity):
         age = obj.get("age_s")
         if isinstance(age, (int, float)) and age > self._away_after_s():
             return "not_home"
-        return obj.get("room") or "unknown"
+        return room_or_outside(obj) or "unknown"
 
     @property
     def available(self) -> bool:

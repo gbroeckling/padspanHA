@@ -275,5 +275,6 @@
 "Turn it back on": "Wieder einschalten",
 "Keep it off": "Ausgeschaltet lassen",
 "{name} stays off. No more reminders until it is switched off again.": "{name} bleibt ausgeschaltet. Keine Erinnerung mehr, bis er erneut ausgeschaltet wird.",
-"{name} is back in positioning": "{name} ist wieder in der Ortung"
+"{name} is back in positioning": "{name} ist wieder in der Ortung",
+"Outside": "Außen"
 }

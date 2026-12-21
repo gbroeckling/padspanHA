@@ -101,7 +101,7 @@ und <code>&lt;sub-zone&gt;</code> für den Namen der Teilzone.</p>
 <table>
   <tr><td>Platform</td><td><code>device_tracker</code></td></tr>
   <tr><td>Unique id</td><td><code>padspan_ha__&lt;id&gt;__tracker</code></td></tr>
-  <tr><td>State</td><td>The room it is in, by its Home Assistant name (<code>Kitchen</code>). <code>not_home</code> once it has gone unheard for the away timeout. Before it has a room: Home Assistant's own <code>unknown</code>.</td></tr>
+  <tr><td>State</td><td>The room it is in, by its Home Assistant name (<code>Kitchen</code>). <code>not_home</code> once it has gone unheard for the away timeout. Before it has a room: Home Assistant's own <code>unknown</code>. <code>Outside</code> for a thing nobody carries, outside, in a house with no Outside area (Parked things outside show as Outside).</td></tr>
   <tr><td>There</td><td>For each device you named in PadSpan: a Bluetooth address, a phone or watch named through its key (IRK), or an iBeacon. Attach it to a person in Home Assistant's Settings → People.</td></tr>
 </table>
 </div>
@@ -130,7 +130,7 @@ und <code>&lt;sub-zone&gt;</code> für den Namen der Teilzone.</p>
 <table>
   <tr><td>Platform</td><td><code>sensor</code></td></tr>
   <tr><td>Unique id</td><td><code>padspan_ha__&lt;id&gt;__area</code></td></tr>
-  <tr><td>State</td><td>The room it is in, by its Home Assistant name. <code>not_home</code> once away, <code>unknown</code> while it has no room.</td></tr>
+  <tr><td>State</td><td>The room it is in, by its Home Assistant name. <code>not_home</code> once away, <code>unknown</code> while it has no room. <code>Outside</code> for a thing nobody carries, outside, in a house with no Outside area (Parked things outside show as Outside).</td></tr>
   <tr><td>There</td><td>For each named device, like the tracker.</td></tr>
 </table>
 </div>
@@ -520,7 +520,7 @@ kleingeschrieben, mit Leerzeichen als <code>_</code>. Die Topics können sich in
 <table>
   <tr><th>Topic</th><th>Holds</th></tr>
   <tr><td><code>padspan/devices/&lt;device&gt;/state</code></td><td>JSON: <code>room</code>, <code>rssi</code>, <code>age_s</code>, <code>home</code>, <code>room_confidence</code></td></tr>
-  <tr><td><code>padspan/devices/&lt;device&gt;/area</code></td><td>The room, <code>not_home</code> or <code>unknown</code>, as on the area sensor.</td></tr>
+  <tr><td><code>padspan/devices/&lt;device&gt;/area</code></td><td>The room, <code>Outside</code>, <code>not_home</code> or <code>unknown</code>, as on the area sensor.</td></tr>
   <tr><td><code>padspan/devices/&lt;device&gt;/distance</code></td><td>The distance in metres. Not sent while away.</td></tr>
 </table>
 </div>

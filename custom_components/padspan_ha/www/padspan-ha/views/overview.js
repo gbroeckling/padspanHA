@@ -803,7 +803,7 @@ export function renderClassic(ctx){
               el("span",{style:"color:#f87171;font-size:10px;font-weight:600"},t("Away")),
               o.last_room ? el("span",{}," · " + t("last: {room}", { room: o.last_room })) : null,
             ].filter(Boolean))
-          : (room || "—")),
+          : (room || (o.outside ? t("Outside") : "—"))),
         el("td",{}, rssi ? `${rssi} dBm` : "—"),
         el("td",{}, lastSeen || "—"),
         el("td",{}, pfxCount>=3 ? el("span",{class:"badge warn"}, `${pfxCount}×`) : (pfxCount? String(pfxCount):"")),

@@ -230,7 +230,8 @@ ENTITIES: list[dict] = [
         "module": "device_tracker.py", "cls": "PadSpanDeviceTracker", "platform": "device_tracker",
         "entity_id": "device_tracker.<device>",
         "state": "The room it is in, by its Home Assistant name (`Kitchen`). `not_home` once it has gone unheard "
-                 "for the away timeout. Before it has a room: Home Assistant's own `unknown`.",
+                 "for the away timeout. Before it has a room: Home Assistant's own `unknown`. `Outside` for a thing "
+                 "nobody carries, outside, in a house with no Outside area (Parked things outside show as Outside).",
         "exists": "For each device you named in PadSpan: a Bluetooth address, a phone or watch named through its key "
                   "(IRK), or an iBeacon. Attach it to a person in Home Assistant's Settings → People.",
         "attributes": {
@@ -258,7 +259,9 @@ ENTITIES: list[dict] = [
     {
         "module": "sensor.py", "cls": "PadSpanAreaSensor", "platform": "sensor",
         "entity_id": "sensor.<device>_area",
-        "state": "The room it is in, by its Home Assistant name. `not_home` once away, `unknown` while it has no room.",
+        "state": "The room it is in, by its Home Assistant name. `not_home` once away, `unknown` while it has no room. "
+                 "`Outside` for a thing nobody carries, outside, in a house with no Outside area (Parked things outside "
+                 "show as Outside).",
         "exists": "For each named device, like the tracker.",
         "attributes": {
             "kind": "`ble` (a Bluetooth address), `private_ble` (a phone or watch named through its key) or `ibeacon`.",
@@ -668,7 +671,7 @@ def _mqtt_block() -> str:
             topics.append(_fstring(node.args[1]).replace("<topic_base>", "padspan/devices/<device>"))
     lines = ["| Topic | Holds |", "|---|---|"]
     holds = {"state": "JSON: " + ", ".join(f"`{k}`" for k in payload),
-             "area": "The room, `not_home` or `unknown`, as on the area sensor.",
+             "area": "The room, `Outside`, `not_home` or `unknown`, as on the area sensor.",
              "distance": "The distance in metres. Not sent while away."}
     for t in topics:
         lines.append(f"| `{t}` | {holds[t.rsplit('/', 1)[-1]]} |")
@@ -1380,6 +1383,7 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "positioning_stay_put": (T + "Positioning and calibration", "Positioning Choices", "Still things stay where they are", "While a device's signal has not changed, one swing no longer moves it to another room or floor, and its floor is judged on everything heard since."),
     "positioning_floor_choice": (T + "Positioning and calibration", "Positioning Choices", "Let calibration help pick the floor", "Your calibration and the distances to the receivers help pick the floor, only where PadSpan's own test in this house finds that clearly better than the loudest receivers alone."),
     "positioning_signal_map": (T + "Positioning and calibration", "Positioning Choices", "Follow devices on a map of the signal", "Where a robovac's cleans or your calibration points have measured enough, your devices are followed along their way on a map of what each receiver hears where, instead of placed anew every few seconds."),
+    "positioning_parked_outside": (T + "Positioning and calibration", "Positioning Choices", "Parked things outside show as Outside", "A car or tag nobody carries, heard only faintly from inside, is in your Home Assistant area called Outside (on an outdoor floor), or in no room, instead of the nearest room. Phones and anything else a person carries are placed as before."),
     "calibration_room_walk": (T + "Positioning and calibration", "Walk a Room (Calibration)", 'Add a "Walk a room" tab to Calibration', "Adds Walk a room to Calibration."),
     "ref_power": (T + "Positioning and calibration", "Distance Calibration", "Reference power", "Signal strength in dBm at 1 metre, for the distance sensors."),
     "path_loss_exp": (T + "Positioning and calibration", "Distance Calibration", "Path-loss exponent", "How fast the signal falls with distance, for the distance sensors: about 2 in the open, 2.5 to 3.5 indoors."),

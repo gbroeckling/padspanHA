@@ -14,7 +14,8 @@ keys and their time left, offers to purchases, use, who could buy each); how man
 one screen on PadSpan 90% of the day or more; the feature tips (each shown, followed,
 put off, dismissed, its feature used after, tips turned off; and each tip's feature in use among the installs that
 have it, the ranking --tips-out writes for server/version.php); a room scan correcting its plan
-(its use, corrections made and undone, how far off in bands); load and
+(its use, corrections made and undone, how far off in bands); parked things outside shown as Outside
+(installs with it on, things moved); load and
 hardware (installs by board / CPUs / RAM, and per class how hard Home
 Assistant works and how many installs max out — Raspberry Pi classes
 first); health signals (crypto ok, callback alive, IRKs resolving anywhere,
@@ -744,6 +745,27 @@ def scan_correct_section(reports: list[dict]) -> list[str]:
         back = use["scan_correct:undone_within_day"]
         out.append(f"  Corrections that didn't hold: {back} of {made} undone within a day ({100 * back // made}%)")
     return out
+
+
+# Parked things outside show as Outside (telemetry.PARKED_OUTSIDE_EVENTS, 2026-12-21, only while
+# positioning_parked_outside is on): each time a thing nobody carries went to the house's Outside area, or to no room in
+# a house with none; beside it the installs with the switch on (features.parked_outside).
+_PARKED_OUTSIDE = ("parked_outside:area", "parked_outside:no_room")
+
+
+def parked_outside_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
+    """Parked things outside: the installs with it on (latest report per install), and its moves over the window."""
+    on = sum(1 for r in latest.values() if (r.get("features") or {}).get("parked_outside") is True)
+    use: Counter = Counter()
+    who: dict[str, set] = defaultdict(set)
+    for r in reports:
+        for k, v in (r.get("usage") or {}).items():
+            if k in _PARKED_OUTSIDE:
+                use[k] += int(v or 0)
+                who[k].add(r.get("install_id"))
+    out = [f"Parked things outside show as Outside: on in {on} installs; things moved (events; installs)"]
+    return out + ([f"  {k.split(':', 1)[1]:<36} {use[k]:>7}  {len(who[k]):>4} installs" for k in _PARKED_OUTSIDE if use[k]]
+                  or ["  none reported"])
 
 
 def _mapping(r: dict) -> dict:
@@ -1571,6 +1593,9 @@ def main() -> int:
         print(line)
     print()
     for line in scan_correct_section(reports):
+        print(line)
+    print()
+    for line in parked_outside_section(latest, reports):
         print(line)
     print()
     for line in plans_section(latest):

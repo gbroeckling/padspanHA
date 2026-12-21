@@ -35,7 +35,7 @@ from .const import DOMAIN, DATA_SETTINGS, DATA_DEVICE_REGISTRY
 from .geo_bridge import accuracy_from_confidence, metres_to_latlon
 from .presence_coordinator import PresenceCoordinator
 from .entity_identity import alternates_of, kept_device_info, pick_uid_key, registry_ready, uid_safe
-from .presence_rules import device_away_timeout_s, is_away
+from .presence_rules import device_away_timeout_s, is_away, room_or_outside
 from .quiet_errors import note as _quiet_error
 
 # HA's own constant, with a literal fallback so an import change upstream
@@ -319,7 +319,7 @@ class PadSpanDeviceTracker(CoordinatorEntity["PresenceCoordinator"], TrackerEnti
         obj = self._obj
         if is_away(obj, self._away_after_s()):
             return STATE_NOT_HOME
-        return obj.get("room") or super().state
+        return room_or_outside(obj) or super().state
 
     @property
     def latitude(self) -> float | None:
