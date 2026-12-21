@@ -806,6 +806,7 @@ _TEAM_CARD = tuple(f"team_card:{w}" for w in ("opened", "power_cut", "power_on",
                                               "bedtime_saved", "night_saved")) + ("team_tap",)
 _TEAM_COUNTS = (("with_power", "with a wall control"), ("adaptive", "follow the day"), ("curve_changed", "own curve"),
                 ("sun_shifted", "sun times moved"), ("wake_on", "wake-up on"), ("wake_weekend", "weekend wake time"),
+                ("wake_day_times", "own wake time on a weekday"),
                 ("bedtime_on", "bedtime on"), ("night_on", "night light on"), ("resume_set", "hand-back timed"),
                 ("keep_colour", "keep a hand's colour for the day"), ("colour_brightness", "dim their colour-only lights with the day"),
                 ("colour_only", "colour-only lights in them"), ("colour_only_power", "of those, on their own plug"))

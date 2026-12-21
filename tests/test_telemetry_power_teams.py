@@ -118,6 +118,20 @@ def test_lights_that_share_only_a_teams_colour_and_a_kept_colour_are_counted_and
     assert pt["bulbs"] == 4 and "kitchen_valance" not in json.dumps(p)                              # they are not its bulbs
 
 
+def test_wake_ups_with_days_at_times_of_their_own_are_counted_never_said(monkeypatch):
+    """2026-12-20: each day's own wake-up time (power_team.py day_times). A weekend day's own time counts as the weekend
+    time did, a weekday's apart; a day that is not one of the wake-up's days counts for nothing."""
+    wake = _TEAMS[0]["wake"]
+    teams = [{**_TEAMS[0], "wake": {**wake, "days": [0, 1, 2, 3, 4, 5], "day_times": ["", "07:15", "", "", "", "08:30", ""]}},
+             {**_TEAMS[1], "wake": {**wake, "days": [0, 1, 2, 3, 4, 5, 6], "weekend_time": "08:00"}},     # saved before day_times
+             {**_TEAMS[2], "wake": {**wake, "day_times": ["", "", "", "", "", "", "09:00"]}}]              # Sunday: not one of its days
+    p = T.build_payload(_house(monkeypatch, teams))
+    T.assert_shareable(p)
+    pt = p["env"]["power_teams"]
+    assert (pt["wake_on"], pt["wake_weekend"], pt["wake_day_times"]) == (3, 2, 1)
+    assert not [s for s in ("07:15", "08:30", "08:00", "09:00") if s in json.dumps(p)]
+
+
 def test_a_house_the_section_cannot_read_still_reports(monkeypatch):
     h = _house(monkeypatch)
     h.states = SimpleNamespace(get=lambda eid, default=None: default)     # no async_all: the house-wide count fails

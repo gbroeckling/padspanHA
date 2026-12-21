@@ -114,7 +114,11 @@ MAX_FADE_S = 6000                # the longest fade a team passes on (a Zigbee t
 WAKE_DEFAULT = {"on": False, "time": "06:30", "days": [0, 1, 2, 3, 4], "minutes": 30, "brightness": 100, "kelvin": 4000,
                 # 2026-11-22: a time of its own on Saturday and Sunday ("" is the same time), one morning skipped
                 # ("YYYY-MM-DD"), and how long its light is kept before the day leads again (0: until turned off).
-                "weekend_time": "", "skip": "", "back_after": 60}
+                "weekend_time": "", "skip": "", "back_after": 60,
+                # 2026-12-20, the owner: "the day can be set, and the time, but not the time per day, needed the expanded
+                # flexability": each day's own time, Monday first ("" is `time`). clean_wake makes a weekend time
+                # stored before them Saturday's and Sunday's own, and keeps `weekend_time` while those two share one.
+                "day_times": [""] * 7}
 # Bedtime (2026-11-22): on its days at its time, a team that is on fades over `minutes` to Sleep (dim, warm), then
 # stays in Sleep or goes off. A team that is off is left off.
 BEDTIME_DEFAULT = {"on": False, "time": "22:30", "days": [0, 1, 2, 3, 4, 5, 6], "minutes": 30, "end": "off"}
@@ -253,8 +257,17 @@ def clean_wake(raw: Any) -> dict[str, Any]:
         v = _num(w.get(k))
         if v is not None:
             out[k] = int(max(lo, min(hi, round(v))))
-    out["weekend_time"] = w["weekend_time"] if isinstance(w.get("weekend_time"), str) and _HHMM.match(w["weekend_time"]) else ""
+    weekend = w["weekend_time"] if isinstance(w.get("weekend_time"), str) and _HHMM.match(w["weekend_time"]) else ""
     out["skip"] = w["skip"] if isinstance(w.get("skip"), str) and _DATE.match(w["skip"]) else ""
+    given = w.get("day_times") if isinstance(w.get("day_times"), list) and len(w["day_times"]) == 7 else [""] * 7
+    own = [v if isinstance(v, str) and _HHMM.match(v) else "" for v in given]
+    # A weekend time other than the one written below (Saturday's and Sunday's shared time) is from before the days'
+    # own times: stored then, or typed into a card from then still open in a tab. Its "Saturday and Sunday at" is both.
+    if weekend and not own[5] == own[6] == weekend:
+        own[5] = own[6] = weekend
+    out["day_times"] = ["" if v == out["time"] else v for v in own]
+    # Saturday's and Sunday's time while the two share one: what a PadSpan from before the days' own times reads.
+    out["weekend_time"] = out["day_times"][5] if out["day_times"][5] == out["day_times"][6] else ""
     return out
 
 
@@ -305,8 +318,8 @@ def night_active(night: dict, now: datetime) -> bool:
 
 
 def _wake_time(w: dict, day: Any) -> str:
-    """The wake-up's time on that day: its weekend time on Saturday and Sunday, when it has one."""
-    return w["weekend_time"] if w["weekend_time"] and day.weekday() in (5, 6) else w["time"]
+    """The wake-up's time on that day: the day's own, when it has one (`w` as clean_wake gives it)."""
+    return w["day_times"][day.weekday()] or w["time"]
 
 
 def wake_next(wake: dict, now: datetime) -> tuple[str, str] | None:

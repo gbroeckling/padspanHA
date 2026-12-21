@@ -338,7 +338,9 @@ in**), mit:
   time** (ein Schlafzimmer, dessen Tag das ganze Jahr um 6:30 beginnt);
 - einem Wecken (**wake-up**): An den Tagen und zu der Uhrzeit, die du wählst (**Full light at**,
   **Fading in over**), geht ein Team, das aus ist, auf seiner dunkelsten und wärmsten Stufe an und
-  wird bis dahin voll hell. Ein Team, das schon an ist, bleibt, wie es ist. **Save the wake-up**;
+  wird bis dahin voll hell. Ein Team, das schon an ist, bleibt, wie es ist. Jeder Tag hat seine
+  Uhrzeit daneben, so kann der Montag um 6:30 sein und der Samstag um 8:00; eine Änderung an
+  **Full light at** verschiebt die Tage, die noch darauf stehen. **Save the wake-up**;
 - **Advanced: the day's curve**.
 
 Ein Administrator ändert das Wecken und die Kurve (mit Pro oder dem Add-on Erweiterte smarte

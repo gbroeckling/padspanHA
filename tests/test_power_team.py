@@ -660,7 +660,7 @@ def test_the_wake_up_is_due_on_its_days_its_minutes_before_its_time_once() -> No
     assert P.wake_due(late, datetime(2026, 11, 23, 23, 40)) == ("2026-11-24", 1800.0)
     c = P.clean_wake({"time": "25:00", "days": [1, 9, "x", True, 1], "minutes": 500, "brightness": 0, "kelvin": 99999})
     assert c == {"on": False, "time": "06:30", "days": [1], "minutes": 90, "brightness": 1, "kelvin": 9000,
-                 "weekend_time": "", "skip": "", "back_after": 60}
+                 "weekend_time": "", "skip": "", "back_after": 60, "day_times": [""] * 7}
     assert P.sanitize_teams([{"name": "A", "power": "light.d", "bulbs": ["light.b"]}])[0]["wake"] == P.WAKE_DEFAULT
 
 
@@ -1069,6 +1069,51 @@ def test_a_wake_up_can_skip_a_morning_and_keep_a_weekend_time_of_its_own() -> No
     assert P.wake_next({**w, "on": False}, mon) is None
     c = P.clean_wake({"weekend_time": "8:00", "skip": "tomorrow", "back_after": 9999})
     assert c["weekend_time"] == "" and c["skip"] == "" and c["back_after"] == 720
+
+
+def test_each_day_can_wake_at_a_time_of_its_own() -> None:
+    """2026-12-20, the owner: "the day can be set, and the time, but not the time per day, needed the expanded
+    flexability". Each day's own time (Monday first; "" is Full light at's); a day that is off keeps its time unused."""
+    from datetime import datetime
+    w = {"on": True, "time": "06:30", "days": [0, 1, 2, 3, 4, 5], "minutes": 30,
+         "day_times": ["", "07:15", "", "", "05:45", "09:00", "10:00"]}
+    mon, tue = datetime(2026, 11, 23, 6, 0), datetime(2026, 11, 24, 6, 0)
+    assert P.wake_due(w, mon) == ("2026-11-23", 1800.0)                       # Monday: the usual 06:30
+    assert P.wake_due(w, tue) is None and P.wake_due(w, tue.replace(minute=45)) == ("2026-11-24", 1800.0)   # Tuesday 07:15
+    assert P.wake_due(w, datetime(2026, 11, 27, 5, 15)) == ("2026-11-27", 1800.0)                         # Friday 05:45
+    assert P.wake_due(w, datetime(2026, 11, 28, 8, 30)) == ("2026-11-28", 1800.0)                         # Saturday 09:00
+    assert P.wake_due(w, datetime(2026, 11, 29, 9, 30)) is None               # Sunday has a time, but is not one of its days
+    assert P.wake_next(w, mon.replace(hour=7)) == ("2026-11-24", "07:15")
+    assert P.wake_next(w, datetime(2026, 11, 26, 21, 0)) == ("2026-11-27", "05:45")   # Thursday evening: Friday's, earlier
+    assert P.wake_next(w, datetime(2026, 11, 28, 9, 0)) == ("2026-11-30", "06:30")    # Saturday after its own: Monday
+    # A day's time past midnight starts the evening before, whatever that evening's own time is.
+    late = {"on": True, "time": "06:30", "days": [0, 1], "minutes": 30, "day_times": ["", "00:10", "", "", "", "", ""]}
+    assert P.wake_due(late, datetime(2026, 11, 23, 23, 45)) == ("2026-11-24", 1500.0)
+    # Stored as: a time like Full light at's is the usual one; a wrong time, a wrong list, nothing at all is "".
+    c = P.clean_wake({"time": "06:30", "day_times": ["06:30", "7:15", 5, "07:00", None, "", "23:59"]})
+    assert c["day_times"] == ["", "", "", "07:00", "", "", "23:59"]
+    assert P.clean_wake({"day_times": ["07:00"] * 6})["day_times"] == [""] * 7
+    assert P.clean_wake({"day_times": "07:00"})["day_times"] == [""] * 7
+    assert P.clean_wake({})["day_times"] is not P.WAKE_DEFAULT["day_times"]   # a list of its own each time
+    # A weekend time from before the days had their own is Saturday's and Sunday's: stored then, or typed into a card
+    # from then still open in a tab (it sends its "Saturday and Sunday at" with the stored day times).
+    assert P.clean_wake({"time": "06:30", "weekend_time": "08:00"})["day_times"][5:] == ["08:00", "08:00"]
+    shared = ["", "", "", "", "", "08:00", "08:00"]
+    typed = P.clean_wake({"time": "06:30", "weekend_time": "09:00", "day_times": shared})
+    assert typed["day_times"][5:] == ["09:00", "09:00"] and typed["weekend_time"] == "09:00"
+    apart = P.clean_wake({"time": "06:30", "weekend_time": "10:00", "day_times": ["", "", "", "", "", "08:00", "09:00"]})
+    assert apart["day_times"][5:] == ["10:00", "10:00"]            # that card showed no weekend time: both, as it said
+    # ... while the weekend time the server writes itself (the two days' shared time) changes nothing.
+    assert P.clean_wake({"time": "06:30", "weekend_time": "08:00", "day_times": shared})["day_times"] == shared
+    assert P.clean_wake({"time": "08:00", "weekend_time": "08:00"})["day_times"] == [""] * 7
+    # While Saturday and Sunday share a time it is the weekend time too: a PadSpan from before reads that one.
+    pair = P.clean_wake({"time": "06:30", "weekend_time": "08:00"})
+    assert pair["day_times"][5:] == ["08:00", "08:00"] and pair["weekend_time"] == "08:00"
+    assert P.clean_wake({"time": "06:30", "day_times": ["", "", "", "", "", "08:00", "08:00"]})["weekend_time"] == "08:00"
+    assert P.clean_wake({"time": "06:30", "day_times": ["", "", "", "", "", "", "08:00"]})["weekend_time"] == ""
+    # Saved with the team.
+    team = P.sanitize_teams([{"name": "A", "power": "light.d", "bulbs": ["light.b"], "wake": w}])[0]
+    assert team["wake"]["day_times"] == ["", "07:15", "", "", "05:45", "09:00", "10:00"]
 
 
 def test_the_suns_times_can_be_held_between_an_earliest_and_a_latest() -> None:
