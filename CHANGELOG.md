@@ -4,6 +4,16 @@ All notable changes to PadSpan HA are documented here.
 
 ---
 
+## 0.38.363 — A moved plan leaves the other plan's receivers where they are; A wake-up time for each day (2026-12-20)
+
+### New
+- **A wake-up time for each day.** A power team's wake-up now has a time beside each day on its card, so Monday can be at 6:30, Thursday at 7:15 and Saturday at 8:00. **Full light at** is still the usual time: the days on it move when you change it, and a day with its own time keeps it. A Saturday and Sunday time set before carries over as those two days' own.
+
+### Fixed
+- **A moved plan no longer offers to move a receiver in a room traced only on the floor's other plan.** On a floor with two plans, the receivers offered to move with a moved, measured or rescaled plan are now those standing in a room traced on it, or in no room where the floor's other plan doesn't reach, as a room scan's correction already does.
+
+---
+
 ## 0.38.362 — Live Aboard says when the browser has switched its graphics off (2026-12-20)
 
 ### Changed
