@@ -1,5 +1,11 @@
 [
  {
+  "version": "0.38.364",
+  "title": "The usage report counts the newest features",
+  "date": "2026-12-21",
+  "body_markdown": "### Changed\n- **\"Help improve PadSpan\" now counts the room scan correction, the \"graphics switched off\" line, carry-along's held-back receivers and a scan's guessed furniture.** Only when the report is on, and only fixed words and bands (how far off a plan was, how well a scan matched): never a room, a plan, a size or an ID."
+ },
+ {
   "version": "0.38.363",
   "title": "A moved plan leaves the other plan's receivers where they are; A wake-up time for each day",
   "date": "2026-12-20",
@@ -76,11 +82,5 @@
   "title": "Guests no longer asks whether a stay is over",
   "date": "2026-12-13",
   "body_markdown": "### Changed\n- **A guest who is away for a couple of days is left alone.** PadSpan no longer sends \"is Sam's stay over?\" after two days without the guest's tag being heard, because someone who has gone out and is coming back doesn't need it. A stay whose tag isn't heard for a week still ends by itself, and you are told. The `padspan_ha_guest` event no longer fires with `type` `reminder`."
- },
- {
-  "version": "0.38.349",
-  "title": "Visitors on the Atlas",
-  "date": "2026-12-13",
-  "body_markdown": "### New\n- **The Atlas lists your visitors.** On a house that uses Guests, the Atlas's lower left corner shows each visitor in the house now and the room they are in (\"in the house\" until their tag is placed in a room), whether Show people is on or not. It shows on the Atlas's new layout (PadSpan Pro's, and every wall screen's), and nothing while no one is visiting. With Enhanced security on, only an administrator's screen shows the names."
  }
 ]
