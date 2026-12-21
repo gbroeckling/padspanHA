@@ -131,6 +131,17 @@ def test_a_greyed_3d_button_tries_once_more(card) -> None:
     _case(card, "retry:")
 
 
+def test_a_browser_whose_graphics_went_off_says_to_restart_it(card) -> None:
+    """A browser that has drawn Live Aboard (the view marks it as it opens)
+    and has no WebGL2 now has switched its graphics off, as Chrome does after
+    a graphics crash until it is restarted (the owner's wall, 2026-12-16 to
+    12-20): the greyed 3D button says to restart the browser (on a wall,
+    ?kiosk=1, one line more), kept for the session only, so a restarted
+    browser looks again by itself; a tap still tries again and forgets it.
+    One that never drew keeps today's words, kept for the browser."""
+    _case(card, "graphics off:")
+
+
 def test_a_view_still_loading_never_mounts_on_an_old_card(card) -> None:
     """Switched off (or the licence lapsing) while the 3D view still loads:
     no card from before gets it when it arrives."""

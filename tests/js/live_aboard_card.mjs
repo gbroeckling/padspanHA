@@ -34,6 +34,12 @@
 //             now, the 3D view shows
 //   pending   a 3D view still loading never mounts on a card from before the
 //             feature was switched off
+//   graphics off  a browser that has drawn Live Aboard (the view marks it as
+//             it opens) and has no WebGL2 now says its graphics are switched
+//             off and to restart it (on a wall, one line more), kept for the
+//             session only, so a restarted browser looks again by itself; a
+//             tap still tries again and forgets it; one that never drew keeps
+//             today's words, kept for the browser
 //
 // usage: live_aboard_card.mjs <www/padspan-ha dir>
 // prints one JSON line: { cases: {name: result}, loaded: [...], failures: [...] }
@@ -41,7 +47,7 @@
 import * as nodeModule from "node:module";
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
-import { install } from "./dom_shim.mjs";
+import { install, rafQueue } from "./dom_shim.mjs";
 import { installStubGL } from "./stub_gl.mjs";
 
 const WWW = process.argv[2];
@@ -582,6 +588,129 @@ await tryCase("flat ⋯: hidden while the 3D look shows, there with the flat Map
   const a = flatMore(three.c), b = flatMore(flat.c);
   check("flat ⋯: hidden while the 3D look shows, there with the flat Map", !!a && !!b && a.style.display === "none" && b.style.display !== "none",
     { three: a && a.style.display, flat: b && b.style.display });
+});
+
+// ── graphics off: no WebGL2 in a browser that drew Live Aboard before ───────
+// Chrome runs on with its graphics off after a graphics crash, until it is
+// restarted (the owner's wall, 2026-12-16 to 12-20): a tap cannot help there.
+const DRAWN = "padspan_la3d_drawn";
+const NO_WEBGL = "This screen can't draw Live Aboard (no WebGL). Tap to try again";
+const GRAPHICS_OFF = "This browser has switched its graphics off (it does that after a graphics crash). Restart the browser to get Live Aboard back.";
+const WALL_LINE = "This wall screen's browser needs restarting.";
+const H3K = () => ({ ...H3(true, "atlas"), kiosk: true });   // a wall's (?kiosk=1)
+// The frames a shown view asks for, drawn as a browser draws them, 16 ms apart
+// (the shim only queues them), until `done`.
+let frameAt = 0;
+async function drawUntil(done, rounds = 80){
+  for (let i = 0; i < rounds && !done(); i++) {
+    const at = (frameAt += 16);
+    for (const fn of rafQueue.splice(0, rafQueue.length).filter(Boolean)) fn(at);
+    await sleep(0);
+  }
+  return done();
+}
+const mapOf = (c) => c._all().find(n => isSwitch(n) && n.classList.contains("lv-zoomseg")).children.find(b => b.textContent === "Map");
+const sessionKept = () => JSON.parse(sessionStorage.getItem(FAILED) || "null");
+await tryCase("graphics off: a browser that never drew keeps today's words, kept for the browser; the view that opens marks it", async () => {
+  rafQueue.length = 0;                                   // the frames earlier cards asked for are theirs: none is drawn here
+  NodeCls.prototype.getContext = glNone;
+  sent.length = 0;
+  localStorage.removeItem(DRAWN); localStorage.removeItem(FAILED); sessionStorage.removeItem(FAILED);
+  localStorage.setItem(PICK("atlas"), "1");
+  const M = await reload("?page=neverdrew");
+  card({ house3d: H3(true, "atlas"), M });               // no WebGL: remembered
+  const one = card({ house3d: H3(true, "atlas"), M }), wall = card({ house3d: H3K(), M });
+  const before = { why: why3d(one.c), title: seg3d(one.c).getAttribute("title"), wall: why3d(wall.c),
+                   kept: JSON.parse(localStorage.getItem(FAILED) || "null"), session: sessionKept() };
+  // WebGL there now: a tap on the reason tries again, and the view that opens marks this browser as one that drew it.
+  NodeCls.prototype.getContext = glWorks;
+  whyOf(one.c).click();
+  const shown = await waitFor(() => loadsOf("?page=neverdrew").length === 2 && one.stage.style.display === "none");
+  const unmarked = localStorage.getItem(DRAWN);
+  const marked = await drawUntil(() => localStorage.getItem(DRAWN) === "1");
+  check("graphics off: a browser that never drew keeps today's words, kept for the browser; the view that opens marks it",
+    before.why === NO_WEBGL && before.title === NO_WEBGL && before.wall === NO_WEBGL && before.kept && before.kept.why === "no_webgl"
+    && before.session === null && shown && unmarked === null && marked && sent.includes("house3d_opened"),
+    { before, shown, unmarked, marked, sent: [...sent] });
+  mapOf(one.c).click();
+  NodeCls.prototype.getContext = realGetContext;
+  localStorage.removeItem(PICK("atlas")); localStorage.removeItem(FAILED);
+});
+await tryCase("graphics off: one that drew before and has no WebGL now says to restart the browser, on a wall one line more, kept for the session only", async () => {
+  NodeCls.prototype.getContext = glNone;
+  sent.length = 0;
+  localStorage.setItem(DRAWN, "1");                      // as the view left it (the case above)
+  localStorage.removeItem(FAILED); sessionStorage.removeItem(FAILED);
+  localStorage.setItem(PICK("atlas"), "1");
+  const M = await reload("?page=drew");
+  card({ house3d: H3(true, "atlas"), M });               // no WebGL: remembered for this session
+  const one = card({ house3d: H3(true, "atlas"), M }), wall = card({ house3d: H3K(), M });
+  const d = card({ house3d: H3(true, "atlas"), M, layoutV2: true, display: true });
+  const rail = d.c._all().find(n => isSwitch(n) && n.classList.contains("lv-railbtn"));
+  const off = { why: why3d(one.c), title: seg3d(one.c).getAttribute("title"), greyed: seg3d(one.c).getAttribute("aria-disabled"),
+                rail: rail.getAttribute("title"), wall: why3d(wall.c), session: sessionKept(), local: localStorage.getItem(FAILED),
+                sent: [...sent], loads: loadsOf("?page=drew").length };
+  // The browser restarted, its graphics on again: nothing kept for it, so the same build looks again by itself.
+  NodeCls.prototype.getContext = glWorks;
+  sessionStorage.clear();
+  const R = await reload("?page=drew#restarted");        // a fresh page of the same build
+  const again = card({ house3d: H3(true, "atlas"), M: R });
+  const back = await waitFor(() => loadsOf("?page=drew").length === 2 && again.stage.style.display === "none");
+  check("graphics off: one that drew before and has no WebGL now says to restart the browser, on a wall one line more, kept for the session only",
+    off.why === GRAPHICS_OFF && off.title === GRAPHICS_OFF && off.greyed === "true" && off.rail === GRAPHICS_OFF
+    && off.wall === `${GRAPHICS_OFF} ${WALL_LINE}` && off.session && off.session.build === "?page=drew" && off.session.why === "no_webgl"
+    && off.local === null && JSON.stringify(off.sent) === JSON.stringify(["house3d_fallback:no_webgl"]) && off.loads === 0 && back,
+    { off, back, loads: loadsOf("?page=drew") });
+  mapOf(again.c).click();
+  NodeCls.prototype.getContext = realGetContext;
+  localStorage.removeItem(PICK("atlas"));
+});
+await tryCase("graphics off: a session brought back with its tabs is looked at once more, and dropped with the graphics on again", async () => {
+  // Chrome restored the tab and its sessionStorage after a relaunch (the wall's watchdog): the old note is there,
+  // the graphics are on again: no tap needed.
+  NodeCls.prototype.getContext = glWorks;
+  sent.length = 0;
+  localStorage.setItem(DRAWN, "1"); localStorage.removeItem(FAILED);
+  sessionStorage.setItem(FAILED, JSON.stringify({ build: "?page=restored", why: "no_webgl" }));
+  localStorage.setItem(PICK("atlas"), "1");
+  const M = await reload("?page=restored");
+  const one = card({ house3d: H3(true, "atlas"), M });
+  const shown = await waitFor(() => loadsOf("?page=restored").length === 2 && one.stage.style.display === "none");
+  check("graphics off: a session brought back with its tabs is looked at once more, and dropped with the graphics on again",
+    shown && why3d(one.c) === "" && sessionKept() === null && !sent.includes("house3d_fallback:no_webgl"),
+    { shown, why: why3d(one.c), session: sessionKept(), sent: [...sent], loads: loadsOf("?page=restored") });
+  mapOf(one.c).click();
+  NodeCls.prototype.getContext = realGetContext;
+  localStorage.removeItem(PICK("atlas")); sessionStorage.removeItem(FAILED);
+});
+await tryCase("graphics off: a tap still tries again and forgets what was kept", async () => {
+  let looks = 0;                                         // each time WebGL2 is asked for
+  NodeCls.prototype.getContext = function (kind, ...a) {
+    if (/webgl/i.test(String(kind))) { looks++; return null; }
+    return realGetContext.call(this, kind, ...a);
+  };
+  sent.length = 0;
+  localStorage.setItem(DRAWN, "1"); localStorage.removeItem(FAILED); sessionStorage.removeItem(FAILED);
+  localStorage.setItem(PICK("atlas"), "1");
+  const M = await reload("?page=offtap");
+  card({ house3d: H3(true, "atlas"), M });               // no WebGL: remembered for this session
+  const one = card({ house3d: H3(true, "atlas"), M });
+  const before = { looks, why: why3d(one.c), session: sessionKept() };
+  seg3d(one.c).click();                                  // the graphics still off: looked at once more, and said again
+  const still = { looks, why: why3d(one.c), session: sessionKept(), greyed: seg3d(one.c).getAttribute("aria-disabled") };
+  NodeCls.prototype.getContext = glWorks;                // on again: a tap on the reason forgets it, and the view shows
+  whyOf(one.c).click();
+  const forgot = sessionKept();
+  const shown = await waitFor(() => loadsOf("?page=offtap").length === 2 && one.stage.style.display === "none");
+  check("graphics off: a tap still tries again and forgets what was kept",
+    before.why === GRAPHICS_OFF && before.session && before.session.why === "no_webgl"
+    && still.looks === before.looks + 1 && still.why === GRAPHICS_OFF && still.greyed === "true" && still.session && still.session.why === "no_webgl"
+    && forgot === null && shown && why3d(one.c) === "" && localStorage.getItem(FAILED) === null
+    && JSON.stringify(sent) === JSON.stringify(["house3d_fallback:no_webgl"]),
+    { before, still, forgot, shown, why: why3d(one.c), sent: [...sent] });
+  mapOf(one.c).click();
+  NodeCls.prototype.getContext = realGetContext;
+  localStorage.removeItem(PICK("atlas")); localStorage.removeItem(DRAWN); sessionStorage.removeItem(FAILED);
 });
 
 process.stdout.write(JSON.stringify({ cases, failures, loaded: threeLoads().map(u => u.replace(/^.*\/padspan-ha\//, "")) }) + "\n", () => process.exit(failures.length ? 1 : 0));   // exit only once the result is written (a pipe holds 64 KiB)

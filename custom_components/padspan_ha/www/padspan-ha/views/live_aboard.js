@@ -249,6 +249,7 @@ const ROOM_TINT = "#52b788", ROOM_TINT_K = 0.22;
 const GHOST_COL = "#cfefff", GHOST_OP = 0.13, GHOST_EDGE_OP = 0.55;
 const PREF_TRAILS = "trails";              // Trails on this screen ("1"), off by default
 const PREF_FPS = "fps";                    // the frame-rate readout on this screen ("1"), off by default
+const PREF_DRAWN = "drawn";                // "1": this browser has drawn Live Aboard (lights_map.js _laDrawn: no WebGL later is graphics switched off)
 // Readable night: a floor keeps this much of its day colour, its outline and
 // the wall tops show, and a fixture that is off darkens with the house.
 const NIGHT_FLOOR = 0.3, NIGHT_EDGE = 0.85, NIGHT_TOP = 0.42, NIGHT_GRID = 0.6;
@@ -4294,6 +4295,7 @@ function createSlot(slotKey){
     if (step.use !== "high") wallMoves = wallCapped = false; // it went to Low after all: that has its own budget
     applyProfile(step.use);
     HOUSE.countHouse3dOnce("house3d_opened", send);
+    prefSet(PREF_DRAWN, "1");                                // drawn, and quick enough: the counterpart of fail()'s fallback, kept per browser
     if (onWallPage(root)) HOUSE.countHouse3dOnce(`house3d_wall_draw:${step.use !== "high" ? "low" : wallMoves ? "high_still" : wallCapped ? "high_capped" : "high"}`, send);
     requestRender();
   }

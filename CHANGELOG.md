@@ -4,6 +4,13 @@ All notable changes to PadSpan HA are documented here.
 
 ---
 
+## 0.38.362 — Live Aboard says when the browser has switched its graphics off (2026-12-20)
+
+### Changed
+- **Live Aboard says when the browser has switched its graphics off.** After a graphics crash Chrome keeps its graphics off until it is restarted, so tapping to try again can't help. A screen that showed Live Aboard before now says to restart the browser (on a wall screen, the wall's browser), and once restarted it tries again by itself.
+
+---
+
 ## 0.38.361 — Next to a busy street, each update carries what is around now; The usage report says how each phone is followed, and how well; A room scan corrects its floor plan's size; Room scans from an iPhone made simpler, and a scan's DXF drawn as walls (2026-12-20)
 
 ### New

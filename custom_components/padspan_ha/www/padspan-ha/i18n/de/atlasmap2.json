@@ -1,5 +1,7 @@
 {
 "This screen can't draw Live Aboard (no WebGL). Tap to try again": "Dieser Bildschirm kann Live Aboard nicht zeichnen (kein WebGL). Tippen, um es noch einmal zu versuchen",
+"This browser has switched its graphics off (it does that after a graphics crash). Restart the browser to get Live Aboard back.": "Dieser Browser hat seine Grafik abgeschaltet (das tut er nach einem Grafikabsturz). Starte den Browser neu, um Live Aboard zurückzubekommen.",
+"This wall screen's browser needs restarting.": "Der Browser dieses Wandbildschirms muss neu gestartet werden.",
 "This screen is too slow for Live Aboard. Tap to try again": "Dieser Bildschirm ist zu langsam für Live Aboard. Tippen, um es noch einmal zu versuchen",
 "Live Aboard stopped (the graphics were reset). Reload to try again": "Live Aboard wurde angehalten (die Grafik wurde zurückgesetzt). Lade neu, um es noch einmal zu versuchen",
 "Live Aboard stopped with an error. Reload to try again": "Live Aboard wurde mit einem Fehler angehalten. Lade neu, um es noch einmal zu versuchen",
