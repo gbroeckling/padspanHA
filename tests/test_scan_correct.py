@@ -469,6 +469,25 @@ def test_a_receiver_in_a_room_only_the_floors_other_plan_traces_stays(monkeypatc
     assert _xy(mdl.light_positions_m()["light.hall"]) == [8.0, 2.0]
 
 
+def test_carry_along_and_the_correction_move_the_same_receivers(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Review 2026-12-20: the correction picked a plan's receivers by its rooms while carry-along moved every receiver
+    pinned on it. One rule for both now: the same house, corrected from the scan or moved and carried along, moves the
+    same receivers (in a room traced on n1, or in no room where the floor's other plan doesn't reach)."""
+    from tests.test_plan_carry import _POSE, _second_plan
+    moved = {}
+    for path in ("scan", "carry"):
+        h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+        _second_plan(mdl, ms)
+        before = {s: _xy(v) for s, v in mdl.scanner_positions_m().items()}
+        if path == "scan":
+            assert _apply(h, conn, outline="rectangle")["ok"] is True
+        else:
+            assert _run(mdl.async_reanchor_map("n1", ms.get_map("n1"), cal, **_POSE)).get("ok")
+            assert _call(PC.ws_plan_carry_apply, h, conn, map_id="n1", kinds=["receivers"])["ok"] is True
+        moved[path] = {s for s, v in mdl.scanner_positions_m().items() if _xy(v) != before[s]}
+    assert moved["scan"] == moved["carry"] == {"AA:BB", "EE:FF"}, moved
+
+
 def test_hide_keeps_the_size_note_away_on_the_plans_own_record(monkeypatch, tmp_path, disk):  # noqa: F811
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     writes = len(disk.writes)

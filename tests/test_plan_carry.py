@@ -197,6 +197,38 @@ def test_a_picture_cut_or_extended_is_no_move_and_a_move_cut_short_is_never_made
     assert "n1" not in (mdl2.data.get(C.MOVED_KEY) or {}) and _call(C.ws_plan_carry_apply, h2, conn2, map_id="n1", kinds=["rooms"])["code"] == "nothing"
 
 
+def _second_plan(mdl, ms) -> None:
+    """The floor's other plan, g1, over the hall's half of the house only (x 5.5 to 10 m), the hall traced on it; and on
+    n1's picture two receivers in no room: one where g1 doesn't reach, one where it does."""
+    g1 = ms.get_map("g1")
+    g1["floor_id"] = "main"
+    g1["room_bounds"] = {"Hall": {"type": "poly", "points": [[0.111, 0.125], [0.778, 0.125], [0.778, 0.875], [0.111, 0.875]]}}
+    mdl.data["map_transforms"]["g1"] = {**mdl.data["map_transforms"]["g1"], "floor_id": "main", "origin_x_m": 5.5, "scale_x_m": 4.5}
+    _run(mdl.async_set_scanner_position_m("EE:FF", 0.5, 7.0, 2.4, "main"))
+    _run(mdl.async_set_scanner_position_m("GG:HH", 9.5, 0.5, 2.4, "main"))
+    _run(mdl.async_rederive_map_fracs("n1", ms.get_map("n1")))
+    assert sorted(r["source"] for r in ms.get_map("n1")["receivers"]) == ["AA:BB", "CC:DD", "EE:FF", "GG:HH"], "as a house has it: all pinned on n1"
+
+
+def test_a_receiver_in_a_room_only_the_floors_other_plan_traces_stays(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Review 2026-12-20: a plan's pins are every receiver of its floor that lands on its picture, so with a second plan
+    of the floor tracing the hall, the hall's receiver was offered the move with n1. A receiver goes only as a light
+    does: standing in a room traced on this plan, or in no room where no other plan of the floor reaches."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    _second_plan(mdl, ms)
+    _move(mdl, ms, cal, **_POSE)
+    plan = C.carry_plan(h, "n1")
+    assert plan["receivers"] == {"AA:BB": _to(2.0, 2.0), "EE:FF": _to(0.5, 7.0)}, plan["receivers"]
+    assert _call(C.ws_plan_carry_list, h, conn)["plans"][0]["receivers"] == 2, "the panel's count is the server's"
+    out = _call(C.ws_plan_carry_apply, h, conn, map_id="n1", kinds=["receivers"])
+    assert out["ok"] is True and out["moved"]["receivers"] == 2
+    pos = mdl.scanner_positions_m()
+    assert [pos["AA:BB"]["x_m"], pos["AA:BB"]["y_m"]] == _to(2.0, 2.0), "in its own room: it goes with the plan"
+    assert [pos["EE:FF"]["x_m"], pos["EE:FF"]["y_m"]] == _to(0.5, 7.0), "in no room, on no other plan: it goes with the plan"
+    assert (pos["CC:DD"]["x_m"], pos["CC:DD"]["y_m"]) == (8.0, 6.0), "the hall's receiver stays in the hall"
+    assert (pos["GG:HH"]["x_m"], pos["GG:HH"]["y_m"]) == (9.5, 0.5), "in no room but on the other plan too: nothing says it is this one's"
+
+
 def test_a_sub_zone_in_a_moved_room_goes_with_it_a_circle_by_its_centre(monkeypatch, tmp_path, disk):  # noqa: F811
     from custom_components.padspan_ha.const import DATA_SUBZONES
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)

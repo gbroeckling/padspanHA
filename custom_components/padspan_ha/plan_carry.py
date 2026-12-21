@@ -23,7 +23,7 @@ asked.
 
 What counts as placed on a plan:
   rooms      the rooms traced on it (its room_bounds), on its floor
-  receivers  the receivers pinned on it, on its floor
+  receivers  the receivers pinned on it, on its floor, standing in those rooms or in no room where no other plan reaches
   points     the calibration points recorded on it (their map_id)
   devices    the lights and sensors standing inside those rooms
 """
@@ -135,7 +135,8 @@ def moves_between(hass: HomeAssistant, map_id: str, was: dict, now: dict, *, not
     """What is placed on this plan and where each would go when its placement goes from `was` to `now`: the same spot
     on the picture (carry_plan's answer, which see). `note`: carry-along's note, and then only what it saw standing
     there; None: everything on the plan now. A room scan's correction (scan_correct.py) asks for more: `loose`, also
-    what stands on the picture outside every room of the floor where no other plan of the floor reaches; `more`, also
+    what stands on the picture outside every room of the floor where no other plan of the floor reaches (a receiver
+    pinned on it and standing there goes on either path); `more`, also
     Live Aboard's furniture and drawn doors and windows in those rooms (kinds "furniture", "openings"). None when
     nothing would move `min_shift_m` or more."""
     from .model_store import ModelStore  # noqa: PLC0415
@@ -215,12 +216,14 @@ def moves_between(hass: HomeAssistant, map_id: str, was: dict, now: dict, *, not
     on_pic = lambda f: f is not None and -1e-9 <= f[0] <= 1 + 1e-9 and -1e-9 <= f[1] <= 1 + 1e-9  # noqa: E731
 
     def free(x: Any, y: Any) -> bool:
-        if not loose or not on_pic(frac(x, y)):
+        if not on_pic(frac(x, y)):
             return False
         x, y = float(x), float(y)
         return not any(_inside(x, y, R) for R in floor_rooms) and not any(on_pic(ModelStore.metres_to_map_frac(o, x, y, "o")) for o in others)
-    in_room = lambda x, y: any(_inside(float(x), float(y), R) for R in old_rooms) or free(x, y)  # noqa: E731
-    by_room = lambda x, y: any(_inside(float(x), float(y), R) or _edge_dist(float(x), float(y), R) <= NEAR_ROOM_M for R in old_rooms) or free(x, y)  # noqa: E731
+
+    def in_room(x: Any, y: Any, free_too: bool = loose) -> bool:
+        return any(_inside(float(x), float(y), R) for R in old_rooms) or (free_too and free(x, y))
+    by_room = lambda x, y: any(_inside(float(x), float(y), R) or _edge_dist(float(x), float(y), R) <= NEAR_ROOM_M for R in old_rooms) or (loose and free(x, y))  # noqa: E731
 
     def carried(kind: str, key: str, pts: list) -> None:
         nonlocal shift
@@ -234,15 +237,15 @@ def moves_between(hass: HomeAssistant, map_id: str, was: dict, now: dict, *, not
 
     pos = mdl.scanner_positions_m() or {}
     # The receivers pinned on it when it was moved (the note's own list, where the move kept one); else those on it now.
-    # A plan's pins are every receiver of its floor that lands on its picture (ModelStore.async_rederive_map_fracs), so
-    # with `loose` (a room scan's correction) a receiver goes only as a device does: standing in a room traced on this
-    # plan, or in no room where no other plan reaches (review 2026-12-20: one in a room only the floor's other plan
-    # traces was moved with this one).
+    # A plan's pins are every receiver of its floor that lands on its picture (ModelStore.async_rederive_map_fracs), so a
+    # receiver goes, on carry-along's path and a room scan's alike, only where it stands in a room traced on this plan or
+    # in no room where no other plan reaches (review 2026-12-20: one in a room only the floor's other plan traces was
+    # moved with this one). One pinned and standing free goes on either path: nothing else claims it.
     pinned = note["receivers"] if isinstance((note or {}).get("receivers"), list) else [r.get("source") for r in m.get("receivers") or [] if isinstance(r, dict)]
     for src in pinned:
         v = pos.get(src) if src else None
         if on_floor(v) and v.get("x_m") is not None and v.get("y_m") is not None and still("receivers", src, [v["x_m"], v["y_m"]]) \
-                and (not loose or in_room(v["x_m"], v["y_m"])):
+                and in_room(v["x_m"], v["y_m"], free_too=True):
             n = to(v["x_m"], v["y_m"])
             if far((v["x_m"], v["y_m"]), n):
                 out["receivers"][src] = n
