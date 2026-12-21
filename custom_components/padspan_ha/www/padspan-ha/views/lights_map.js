@@ -3855,11 +3855,21 @@ const _LA_FAILED = "padspan_la3d_failed", _LA_KEEP = ["no_webgl", "slow_gpu"];
 const _LA_BUILD = new URL(import.meta.url).search;
 const _laDrawn = () => _laPrefs.get("drawn") === "1";
 const _laKeptIn = (why) => (why === "slow_gpu" || (why === "no_webgl" && _laDrawn()) ? sessionStorage : localStorage);   // may throw: used in try
+// Chrome may bring a session's storage back with its tabs (a relaunch, "Continue where you left off", a crash
+// restore): a drawn browser's "graphics off" is looked at once more on each page load, and dropped if WebGL2 is
+// there again, so a wall restarted by itself shows Live Aboard without a tap (review 2026-12-20).
+let _laRechecked = false;
 function _laStored(){
   for (const why of _LA_KEEP) {
     try {
       const r = JSON.parse(_laKeptIn(why).getItem(_LA_FAILED) || "null");
-      if (r && r.build === _LA_BUILD && r.why === why) return why;
+      if (r && r.build === _LA_BUILD && r.why === why) {
+        if (why === "no_webgl" && _laDrawn() && !_laRechecked) {
+          _laRechecked = true;
+          if (_laHasGl()) { _laKeptIn(why).removeItem(_LA_FAILED); _laNoGl = false; continue; }
+        }
+        return why;
+      }
     } catch (_) {}
   }
   return null;

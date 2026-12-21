@@ -665,6 +665,24 @@ await tryCase("graphics off: one that drew before and has no WebGL now says to r
   NodeCls.prototype.getContext = realGetContext;
   localStorage.removeItem(PICK("atlas"));
 });
+await tryCase("graphics off: a session brought back with its tabs is looked at once more, and dropped with the graphics on again", async () => {
+  // Chrome restored the tab and its sessionStorage after a relaunch (the wall's watchdog): the old note is there,
+  // the graphics are on again: no tap needed.
+  NodeCls.prototype.getContext = glWorks;
+  sent.length = 0;
+  localStorage.setItem(DRAWN, "1"); localStorage.removeItem(FAILED);
+  sessionStorage.setItem(FAILED, JSON.stringify({ build: "?page=restored", why: "no_webgl" }));
+  localStorage.setItem(PICK("atlas"), "1");
+  const M = await reload("?page=restored");
+  const one = card({ house3d: H3(true, "atlas"), M });
+  const shown = await waitFor(() => loadsOf("?page=restored").length === 2 && one.stage.style.display === "none");
+  check("graphics off: a session brought back with its tabs is looked at once more, and dropped with the graphics on again",
+    shown && why3d(one.c) === "" && sessionKept() === null && !sent.includes("house3d_fallback:no_webgl"),
+    { shown, why: why3d(one.c), session: sessionKept(), sent: [...sent], loads: loadsOf("?page=restored") });
+  mapOf(one.c).click();
+  NodeCls.prototype.getContext = realGetContext;
+  localStorage.removeItem(PICK("atlas")); sessionStorage.removeItem(FAILED);
+});
 await tryCase("graphics off: a tap still tries again and forgets what was kept", async () => {
   let looks = 0;                                         // each time WebGL2 is asked for
   NodeCls.prototype.getContext = function (kind, ...a) {
