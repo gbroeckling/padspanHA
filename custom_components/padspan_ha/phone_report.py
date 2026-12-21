@@ -251,6 +251,47 @@ def _what(obj: dict[str, Any]) -> str | None:
         return None
 
 
+# What positioning_parked_outside may move (presence_coordinator): a beacon or a tag, by what its own broadcast says
+# it is (device_detail.what_it_is). A phone, a watch or earbuds, a person's or a visitor's, is heard as faintly from a
+# pocket inside as a car's tag from the drive, so the outside verdict says nothing about one; and a device not known
+# to be a tag is left as it was.
+TAG_KINDS = frozenset({"iBeacon", "Eddystone beacon", "Tile", "Samsung SmartTag", "Find Hub tag", "AirTag", "RuuviTag"})
+_WORN = re.compile(r"\b(?:phone|watch|band|buds|earbuds?|air ?pods|beats|head ?phones?|headset|earphones?)\b")
+_APPLE_TAG_RECORDS = frozenset({0x02, 0x12})     # iBeacon, Find My: anything else Apple sends is an Apple device's own
+
+
+def is_tag_or_beacon(obj: dict[str, Any], phone_beacons: Any = ()) -> bool:
+    """A beacon or a tag, and nothing says it is a phone, watch or earbuds; unsure: False.
+
+    Read from the broadcast itself, never from what the screens are given: a
+    phone's or watch's own key (private BLE, but for a Find My tag) is not one,
+    nor is anything whose broadcast says other than TAG_KINDS ("Apple device",
+    "iPhone", "Android device", "AirPods or Beats", or nothing at all), nor one
+    sending any other of Apple's messages (Nearby Info, Handoff, AirDrop ...),
+    nor one whose label or own name is a phone's (kind_from_words) or a worn
+    thing's, nor an iBeacon a phone's Companion app sends (`phone_beacons`: its
+    BLE Transmitter sensors' state and attributes, as setup_checks reads them,
+    lower case and no dashes).
+    """
+    from .ble_enrichment import apple_records  # noqa: PLC0415
+    from .device_detail import clean_name, what_it_is  # noqa: PLC0415
+    from .findmy import _payload_bytes  # noqa: PLC0415
+    if not isinstance(obj, dict) or (obj.get("kind") == "private_ble" and not obj.get("findmy")):
+        return False
+    if what_it_is(obj, True)[0] not in TAG_KINDS:
+        return False
+    manuf = obj.get("manufacturer_data") or {}
+    apple = _payload_bytes(manuf.get("76", manuf.get(76))) or b""
+    if {r[0] for r in apple_records(apple)} - _APPLE_TAG_RECORDS:
+        return False
+    for raw in (obj.get("user_label"), obj.get("private_ble_name"), obj.get("name")):
+        name = clean_name(raw).lower()
+        if name and (kind_from_words(name) or _WORN.search(name)):
+            return False
+    uuid = str(obj.get("ibeacon_uuid") or "").replace("-", "").lower()
+    return not (uuid and any(uuid in str(s) for s in phone_beacons or ()))
+
+
 def own_kind(obj: dict[str, Any], names: list[str], keyed: bool = False) -> str:
     """What a device is by itself: its broadcast when it says outright; Nearby
     Info's "an Apple device", narrowed by an Apple kind word in its name; else,

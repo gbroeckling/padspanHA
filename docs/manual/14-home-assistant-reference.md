@@ -41,7 +41,7 @@ read them.
 |---|---|
 | Platform | `device_tracker` |
 | Unique id | `padspan_ha__<id>__tracker` |
-| State | The room it is in, by its Home Assistant name (`Kitchen`). `not_home` once it has gone unheard for the away timeout. Before it has a room: Home Assistant's own `unknown`. `Outside` for a thing nobody carries, outside, in a house with no Outside area (Parked things outside show as Outside). |
+| State | The room it is in, by its Home Assistant name (`Kitchen`). `not_home` once it has gone unheard for the away timeout. Before it has a room: Home Assistant's own `unknown`. `Outside` for a beacon or tag nobody carries, outside, in a house with no Outside area (Parked things outside show as Outside). |
 | There | For each device you named in PadSpan: a Bluetooth address, a phone or watch named through its key (IRK), or an iBeacon. Attach it to a person in Home Assistant's Settings → People. |
 
 | Attribute | What it is | In HA's history |
@@ -68,7 +68,7 @@ read them.
 |---|---|
 | Platform | `sensor` |
 | Unique id | `padspan_ha__<id>__area` |
-| State | The room it is in, by its Home Assistant name. `not_home` once away, `unknown` while it has no room. `Outside` for a thing nobody carries, outside, in a house with no Outside area (Parked things outside show as Outside). |
+| State | The room it is in, by its Home Assistant name. `not_home` once away, `unknown` while it has no room. `Outside` for a beacon or tag nobody carries, outside, in a house with no Outside area (Parked things outside show as Outside). |
 | There | For each named device, like the tracker. |
 
 | Attribute | What it is | In HA's history |

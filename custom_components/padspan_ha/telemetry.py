@@ -134,9 +134,9 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         was held because the signal had not changed, a device at rest was put
         on another floor, and one was kept where it was after a short gap
         (STAY_PUT_EVENTS); never a device, a room or a floor
-    parked things outside, only while it is on: how often a thing nobody
-        carries was moved to the house's Outside area, or to no room in a
-        house with none (PARKED_OUTSIDE_EVENTS); never a device or a room
+    parked things outside, only while it is on: how often a beacon or tag
+        nobody carries was moved to the house's Outside area, or to no room in
+        a house with none (PARKED_OUTSIDE_EVENTS); never a device or a room
     the week's location changes: moves learned, flickers and days learning
         was held back; receivers the check named by two tests or one strong
         one, and those only one test doubted; the location line, the
@@ -1882,8 +1882,8 @@ FLOOR_CHOICE_EVENTS: frozenset[str] = frozenset(f"floor_choice:{w}" for w in FLO
 STAY_PUT_WORDS: tuple[str, ...] = ("held", "corrected", "gap_kept")
 STAY_PUT_EVENTS: frozenset[str] = frozenset(f"stay_put:{w}" for w in STAY_PUT_WORDS)
 # Parked things outside show as Outside (presence_coordinator, positioning_parked_outside, 2026-12-21), only while it
-# is on: a device of the house's own nobody carries, outside by the coverage rule with no outdoor receiver to name an
-# area, moved to the house's Outside area, or to no room in a house with none. Once each time it goes there; counts
+# is on: a beacon or tag of the house's own nobody carries, outside by the coverage rule with no outdoor receiver to
+# name an area, moved to the house's Outside area, or to no room in a house with none. Once each time it goes there; counts
 # only, never a device or a room.
 PARKED_OUTSIDE_WORDS: tuple[str, ...] = ("area", "no_room")
 PARKED_OUTSIDE_EVENTS: frozenset[str] = frozenset(f"parked_outside:{w}" for w in PARKED_OUTSIDE_WORDS)

@@ -128,6 +128,7 @@ from .presence_rules import (
     coverage_evidence, coverage_window_polls, loud_indoors, loudest_two, outdoor_attribution,
     outside_by_coverage, away_timeout_s, is_away, is_carried, outside_area, room_or_outside,
 )
+from .phone_report import is_tag_or_beacon
 from .quiet_errors import COUNTS as _QUIET_COUNTS, note as _quiet_error
 
 _LOGGER = logging.getLogger(__name__)
@@ -1553,8 +1554,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # ...and what it did since the last poll's count, a word each (telemetry.STAY_PUT_WORDS).
         self._stay_did: list[str] = []
         # positioning_parked_outside: the house's Outside area ("" when it has none, None while the choice is off) and
-        # the things the rule may move this poll (both read each poll, _parked_outside_inputs); and the devices it
-        # put outside on their last poll.
+        # the beacons and tags the rule may move this poll (both read each poll, _parked_outside_inputs); and the
+        # devices it put outside on their last poll.
         self._parked_room: str | None = None
         self._parked_things: set[str] = set()
         self._parked_now: set[str] = set()
@@ -4160,11 +4161,12 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self.signal.now.pop(key, None)
 
         # ── Parked things outside (positioning_parked_outside, off by default) ──
-        # Outside by the coverage envelope, no outdoor receiver to name an area, and nobody carries it: a parked car's
-        # tag, heard faintly through the walls, whose nearest room inside is the one place it is not. It is in the
-        # house's Outside area, through the vote as any room; in a house with none, in no room, at once (the outside
-        # verdict took its window already). It is not drawn inside, and nothing is learned of it. A device a person
-        # carries is left as it was: a phone in a pocket is heard as faintly from inside the house.
+        # Outside by the coverage envelope, no outdoor receiver to name an area, a beacon or a tag, and nobody carries
+        # it: a parked car's tag, heard faintly through the walls, whose nearest room inside is the one place it is
+        # not. It is in the house's Outside area, through the vote as any room; in a house with none, in no room, at
+        # once (the outside verdict took its window already). It is not drawn inside, and nothing is learned of it. A
+        # phone, watch or earbuds, anyone's, and a device a person carries are left as they were: in a pocket they are
+        # heard as faintly from inside the house.
         _parked = _outside and not _outside_area and self._parked_room is not None and key in self._parked_things
         if _parked:
             _outside_area = self._parked_room
@@ -4855,15 +4857,20 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _parked_outside_inputs(self, objects: list[dict[str, Any]], pinned: dict[str, Any]) -> tuple[str | None, set[str]]:
         """positioning_parked_outside, for this poll: the house's Outside area ("" when it has none; None while the
         choice is off, or the areas cannot be read) and the things it may move: the devices outside at the last poll
-        that no Home Assistant person carries (presence_rules.is_carried) and no pin holds. One just gone outside is
-        left as it was for that poll: it is never moved before it is known nobody carries it."""
+        that are a beacon or a tag (phone_report.is_tag_or_beacon: never a phone, watch or earbuds, linked or not),
+        that no Home Assistant person carries (is_carried) and no pin holds. One just gone outside is left as it was
+        for that poll: it is never moved before it is known what it is and that nobody carries it."""
         if not self._choice_on("positioning_parked_outside"):
             return None, set()
         try:
             room = outside_area(ar.async_get(self.hass).async_list_areas())
-            things = {o["key"] for o in objects
-                      if isinstance(o, dict) and o.get("key") and self._outside_by_cov.get(o["key"])
-                      and o["key"] not in pinned and not is_carried(self.hass, o, self.data)}
+            out = [o for o in objects if isinstance(o, dict) and o.get("key") and self._outside_by_cov.get(o["key"])
+                   and o["key"] not in pinned]
+            # A phone's Companion app sends an iBeacon of its own (its BLE Transmitter sensor): read only when one is out.
+            sent = ([" ".join([str(s.state), *(str(v) for v in (s.attributes or {}).values())]).lower().replace("-", "")
+                     for s in self.hass.states.async_all("sensor") if "ble_transmitter" in str(s.entity_id or "")]
+                    if any(o.get("kind") == "ibeacon" for o in out) else [])
+            things = {o["key"] for o in out if is_tag_or_beacon(o, sent) and not is_carried(self.hass, o, self.data)}
         except Exception:
             _QUIET_COUNTS["presence:poll_parked_outside"] += 1
             return None, set()
