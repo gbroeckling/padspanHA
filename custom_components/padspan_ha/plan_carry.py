@@ -250,12 +250,16 @@ def moves_between(hass: HomeAssistant, map_id: str, was: dict, now: dict, *, not
     pinned = note["receivers"] if isinstance((note or {}).get("receivers"), list) else [r.get("source") for r in m.get("receivers") or [] if isinstance(r, dict)]
     for src in pinned:
         v = pos.get(src) if src else None
-        if on_floor(v) and v.get("x_m") is not None and v.get("y_m") is not None and still("receivers", src, [v["x_m"], v["y_m"]]) \
-                and (in_room(v["x_m"], v["y_m"], free_too=True) if loose else (in_room(v["x_m"], v["y_m"]) or not reached(v["x_m"], v["y_m"]))):
-            n = to(v["x_m"], v["y_m"])
-            if far((v["x_m"], v["y_m"]), n):
-                out["receivers"][src] = n
-                shift = max(shift, math.dist((float(v["x_m"]), float(v["y_m"])), n))
+        if not (on_floor(v) and v.get("x_m") is not None and v.get("y_m") is not None and still("receivers", src, [v["x_m"], v["y_m"]])):
+            continue
+        n = to(v["x_m"], v["y_m"])
+        if not far((v["x_m"], v["y_m"]), n):
+            continue
+        if in_room(v["x_m"], v["y_m"], free_too=True) if loose else (in_room(v["x_m"], v["y_m"]) or not reached(v["x_m"], v["y_m"])):
+            out["receivers"][src] = n
+            shift = max(shift, math.dist((float(v["x_m"]), float(v["y_m"])), n))
+        elif not loose:                              # held back: another plan reaches it (carry_apply counts a move that held one)
+            out["receivers_held"] = out.get("receivers_held", 0) + 1
     for p in ((getattr(cal, "data", None) or {}).get("points") or []) if cal is not None else []:
         if isinstance(p, dict) and p.get("map_id") == map_id and p.get("x_m") is not None and p.get("y_m") is not None and p.get("id") and before(p):
             n = to(p["x_m"], p["y_m"])
@@ -356,6 +360,14 @@ async def carry_apply(hass: HomeAssistant, map_id: str, kinds: list[str]) -> dic
     except Exception:  # noqa: BLE001
         _quiet_error("plan_carry:carry_apply")
         pass
+    # The usage report: a move made while a receiver pinned on the plan was held back (another plan of the floor reaches
+    # it, and it stands in no room traced on this one: the review of 2026-12-20's rule), once a move. A count, no more.
+    if plan.get("receivers_held"):
+        try:
+            from .telemetry import bump  # noqa: PLC0415
+            bump(hass, "plan_carry:held_back_receivers")
+        except Exception:  # noqa: BLE001 — the report never stops a move
+            _quiet_error("plan_carry:held_back")
     return {"ok": True, "moved": moved, "backup_id": backup_id}
 
 

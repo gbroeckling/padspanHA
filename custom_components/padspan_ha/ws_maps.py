@@ -1062,7 +1062,7 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
     from . import roomplan_import as RP  # noqa: PLC0415
     from .maps_store import scan_plan_png  # noqa: PLC0415
     from .ws_fabric import async_write_measured_transform  # noqa: PLC0415
-    from .ws_house3d_import import scan_furniture  # noqa: PLC0415
+    from .ws_house3d_import import scan_furniture, scan_guess_counts  # noqa: PLC0415
     ms = hass.data.get(DOMAIN, {}).get(DATA_MAPS)
     if not ms:
         connection.send_error(msg["id"], "no_maps_store", NOT_LOADED_MESSAGE)
@@ -1231,6 +1231,17 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
         await ms.store.async_save(ms.data)
     except Exception:  # noqa: BLE001 — the answer still says it; only the record misses it
         _quiet_error("ws_maps:scan_create_placed_kept")
+    # The usage report (telemetry.SCAN_GUESS_EVENTS): a scan that brought furniture guessed as boxes, and each box by the
+    # kind guessed. Counts only.
+    guessed = scan_guess_counts(furniture)
+    if guessed:
+        try:
+            from .telemetry import bump  # noqa: PLC0415
+            bump(hass, "scan_guess:scan")
+            for kind, n in guessed.items():
+                bump(hass, f"scan_guess:{kind}", n)
+        except Exception:  # noqa: BLE001 — the report never stops a scan being added
+            _quiet_error("ws_maps:scan_guess")
     connection.send_result(msg["id"], {"ok": True, "map": info, "rooms": len(frame["rooms"]), "walls": len(frame["walls"]),
                                        **({"placed": placed} if placed is not None else {}),
                                        "heights_m": info["scan"]["heights_m"], "warnings": parsed.get("warnings") or [],

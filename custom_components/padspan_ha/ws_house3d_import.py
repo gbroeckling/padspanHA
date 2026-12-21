@@ -466,6 +466,22 @@ def scan_furniture(frame: dict[str, Any]) -> list[dict[str, Any]]:
     return out[:SCAN_FURNITURE_MAX]
 
 
+# The usage report's word for a guessed box by its kind (telemetry.SCAN_GUESS_KINDS): storage is drawn as a dresser, and a
+# plain box (a bed's or a sofa's size showing neither, or no kind's) is "other".
+SCAN_GUESS_WORDS = {"bed": "bed", "table": "table", "chair": "chair", "dresser": "storage", "sofa": "sofa"}
+
+
+def scan_guess_counts(furniture: list[dict[str, Any]]) -> dict[str, int]:
+    """Pure. A scan's furniture (scan_furniture's) as the usage report counts its guessed boxes: {kind word: how many};
+    {} where nothing was guessed (a RoomPlan scan's pieces are measured)."""
+    out: dict[str, int] = {}
+    for f in furniture or []:
+        if isinstance(f, dict) and f.get("height_guessed"):
+            w = SCAN_GUESS_WORDS.get(str((f.get("recipe") or {}).get("kind")), "other")
+            out[w] = out.get(w, 0) + 1
+    return out
+
+
 def scan_pieces(hass: HomeAssistant) -> dict[str, Any]:
     """The furniture of every scanned plan, as pieces in the house's metres, where each plan stands NOW (its own
     placement: move the plan and they move with it). Read only, never part of the 3D file: the ⋯ list's "Furniture

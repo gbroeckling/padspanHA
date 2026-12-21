@@ -55,9 +55,13 @@ the plan (other scans matched to other rooms traced on it, or the other rooms of
 scales come from all of them together, each room's way round settled by the others where they can, each room's own say
 shown beside the rooms' together, one that disagrees named (left out only by the owner's tick). A scan of a room the plan
 was not corrected from checks the correction already made (`check`). One correction, one ledger, one Undo.
+
+The opt-in usage report counts each correction by how it was made and how far off the plan was, and each Undo, in words
+and bands only (report_words; telemetry.SCAN_CORRECT_EVENTS): never a room, a plan, a size or an id.
 """
 from __future__ import annotations
 
+import calendar
 import copy
 import hashlib
 import itertools
@@ -2030,8 +2034,66 @@ async def _apply_place(hass: HomeAssistant, scan_id: str, p: dict) -> dict[str, 
         await mdl.async_put_map_placement(scan_id, place["before"], place["note"], exact=True)
         raise Refused("failed", "The line-up couldn't be finished, so everything was put back as it was.") from None
     _invalidate(hass)
+    _report(hass, report_words(p, True, False))
     return {"ok": True, "moved": {}, "backup_id": backup_id, "map_id": scan_id, "room": None, "placed": {"with": p["with"]["name"],
             "moved_m": fit["moved_m"], "turned_deg": fit["turned_deg"]}}
+
+
+# ── The usage report (telemetry.SCAN_CORRECT_SERVER; owner, 2026-12-20: "track there use and success") ──────────────
+# Words and bands only, counted when a correction is made or undone: never a room, a plan, a size in metres or an id.
+# The bands' edges (telemetry.SCAN_CORRECT_BANDS has their words, one more each): how far off the plan's overall size
+# and its stretch were, how much of the traced room the scan shared, the worst tie point's miss in metres.
+_BAND_EDGES = {"size": (0.05, 0.15, 0.30), "stretch": (0.03, 0.10), "match": (0.85, 0.95), "miss": (0.10, 0.30)}
+
+
+def _band(kind: str, v: float) -> str:
+    from .telemetry import SCAN_CORRECT_BANDS  # noqa: PLC0415
+    return f"{kind}_{SCAN_CORRECT_BANDS[kind][sum(v >= e for e in _BAND_EDGES[kind])]}"
+
+
+def _worst_miss(misses: Any, pairs: Any) -> float | None:
+    """The tie points' worst miss in metres, of those used or kept as a check (one the owner left out is his to say)."""
+    got = [float(m) for m, pr in zip(misses or [], pairs or []) if m is not None and (len(pr) < 3 or pr[2] is not False)]
+    return max(got) if got else None
+
+
+def report_words(p: dict, hand: Any, accepted: bool) -> list[str]:
+    """Pure. What a correction just made says to the usage report: how it was made (the fit, tie points, an overlay, or
+    the scan placed on a measured map), a warning accepted by its code, the room picked at upload used, several rooms
+    together, and in bands how far off the plan was (its overall size, its stretch), how much of the traced room the scan
+    shared, the rooms the fit learnt from and the worst tie point's miss. `p`: _prepare's (or _prepare_hand's) reading."""
+    if p.get("mode") == "place":
+        miss = _worst_miss(p.get("misses"), p.get("pairs"))
+        return ["placed", *([_band("miss", miss)] if miss is not None else [])]
+    fit = p["fit"]
+    out = ["applied_" + (fit["hand"]["via"] if hand is not None else "fit")]
+    if accepted and p.get("warning"):
+        out.append("anyway_" + p["warning"]["code"])
+    if hand is None:
+        if (p.get("pick") or {}).get("state") == "traced":
+            out.append("pick_used")
+        used = sum(1 for r in p["joint"]["rooms_used"] if r.get("used")) if p.get("joint") else 1
+        out += (["rooms_joint"] if p.get("joint") else []) + ["rooms_" + ("3up" if used >= 3 else str(used))]
+    kx, ky = float(fit["factor"][0]), float(fit["factor"][1])
+    st = kx / ky
+    out += [_band("size", abs(1 / math.sqrt(kx * ky) - 1)), _band("stretch", max(st, 1 / st) - 1)]
+    if fit.get("match") is not None:
+        out.append(_band("match", float(fit["match"])))
+    if hand is not None and fit["hand"]["via"] == "points":
+        miss = _worst_miss(p.get("misses"), (p.get("hand_in") or {}).get("pairs"))
+        if miss is not None:
+            out.append(_band("miss", miss))
+    return out
+
+
+def _report(hass: HomeAssistant, words: list[str]) -> None:
+    """Each word counted once (telemetry.bump: nothing while the report is off, a word not on its list dropped)."""
+    try:
+        from .telemetry import bump  # noqa: PLC0415
+        for w in words:
+            bump(hass, "scan_correct:" + w)
+    except Exception:  # noqa: BLE001 — the report must never be what stops a correction
+        _quiet_error("scan_correct:report")
 
 
 def _said_with(p: dict, hand: Any, accepted: bool) -> dict[str, Any]:
@@ -2145,6 +2207,7 @@ async def apply(hass: HomeAssistant, scan_id: str, map_id: str, room: str | None
             await mdl.async_put_map_placement(o, place["scan:" + o]["before"], place["scan:" + o]["note"], exact=True)
         raise Refused("failed", "The correction couldn't be finished, so everything was put back as it was.") from None
     _invalidate(hass)
+    _report(hass, report_words(p, hand, accept_warning))
     return {"ok": True, "moved": moved, "backup_id": backup_id, "plan_m": fit["plan_m"], "map_id": map_id, "room": room}
 
 
@@ -2159,6 +2222,7 @@ async def undo(hass: HomeAssistant, map_id: str) -> dict[str, Any]:
         raise Refused("nothing", "There is no correction from a scan to undo on this plan.")
     pl = led.get("placements") or {}
     if _fp(mdl.map_transform(map_id)) != (pl.get("plan") or {}).get("after"):
+        _report(hass, ["undo_refused"])
         raise Refused("moved_since", "This plan was moved or measured again since it was corrected, so it can't be undone here. "
                       "Restore the backup made before the correction instead (Manage, Data, Backup & Restore).")
     await _load_more(hass)
@@ -2180,7 +2244,16 @@ async def undo(hass: HomeAssistant, map_id: str) -> dict[str, Any]:
         mdl.data.pop(LEDGER, None)
     await mdl.store.async_save(mdl.data)
     _invalidate(hass)
+    _report(hass, ["undone", *(["undone_within_day"] if _within_day(led.get("at")) else [])])
     return {"ok": True, "put_back": done, "left_as_is": left, "backup_id": backup_id}
+
+
+def _within_day(at: Any, now: float | None = None) -> bool:
+    """A ledger's `at` (UTC, to the second) less than a day before `now`: a correction undone that soon didn't hold."""
+    try:
+        return (time.time() if now is None else now) - calendar.timegm(time.strptime(str(at), "%Y-%m-%dT%H:%M:%SZ")) < 86400
+    except (TypeError, ValueError, OverflowError):
+        return False
 
 
 def _invalidate(hass: HomeAssistant) -> None:
