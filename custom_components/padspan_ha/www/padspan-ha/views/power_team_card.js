@@ -433,11 +433,12 @@ export function teamSection(teamEid, o){
     const dayOn = new Set(w.days || []);
     // Each day's own time beside it (2026-12-20, the owner: "the day can be set, and the time, but not the time per day").
     // The days on Full light at's time move with it; a day given a time of its own keeps it.
-    const dayTime = DAYS.map((_, d) => timeIn(wakeTimeOn(w, d), { "data-wake-time": String(d) }));
+    const dayTime = DAYS.map((day, d) => timeIn(wakeTimeOn(w, d), { "data-wake-time": String(d), "aria-label": `Wake-up time on ${day}` }));
     const usual = dayTime.map(f => f.value === time.value);
     for (const ev of ["input", "change"]) {
       time.addEventListener(ev, () => dayTime.forEach((f, d) => { if (usual[d]) f.value = time.value; }));
-      dayTime.forEach((f, d) => f.addEventListener(ev, () => { usual[d] = f.value === time.value; }));
+      // A day emptied is on the usual time again (saved as ""): it follows it from then on.
+      dayTime.forEach((f, d) => f.addEventListener(ev, () => { usual[d] = !f.value || f.value === time.value; }));
     }
     const mins = numIn(w.minutes ?? 30, wakeMinutes[0], wakeMinutes[1], 5);
     const wBri = numIn(w.brightness ?? 100, 1, 100, 5);

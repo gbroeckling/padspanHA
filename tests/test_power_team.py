@@ -1095,9 +1095,16 @@ def test_each_day_can_wake_at_a_time_of_its_own() -> None:
     assert P.clean_wake({"day_times": ["07:00"] * 6})["day_times"] == [""] * 7
     assert P.clean_wake({"day_times": "07:00"})["day_times"] == [""] * 7
     assert P.clean_wake({})["day_times"] is not P.WAKE_DEFAULT["day_times"]   # a list of its own each time
-    # A weekend time stored before the days had their own is Saturday's and Sunday's, unless the day has its own.
-    old = P.clean_wake({"time": "06:30", "weekend_time": "08:00", "day_times": ["", "", "", "", "", "", "09:00"]})
-    assert old["day_times"] == ["", "", "", "", "", "08:00", "09:00"] and old["weekend_time"] == ""
+    # A weekend time from before the days had their own is Saturday's and Sunday's: stored then, or typed into a card
+    # from then still open in a tab (it sends its "Saturday and Sunday at" with the stored day times).
+    assert P.clean_wake({"time": "06:30", "weekend_time": "08:00"})["day_times"][5:] == ["08:00", "08:00"]
+    shared = ["", "", "", "", "", "08:00", "08:00"]
+    typed = P.clean_wake({"time": "06:30", "weekend_time": "09:00", "day_times": shared})
+    assert typed["day_times"][5:] == ["09:00", "09:00"] and typed["weekend_time"] == "09:00"
+    apart = P.clean_wake({"time": "06:30", "weekend_time": "10:00", "day_times": ["", "", "", "", "", "08:00", "09:00"]})
+    assert apart["day_times"][5:] == ["10:00", "10:00"]            # that card showed no weekend time: both, as it said
+    # ... while the weekend time the server writes itself (the two days' shared time) changes nothing.
+    assert P.clean_wake({"time": "06:30", "weekend_time": "08:00", "day_times": shared})["day_times"] == shared
     assert P.clean_wake({"time": "08:00", "weekend_time": "08:00"})["day_times"] == [""] * 7
     # While Saturday and Sunday share a time it is the weekend time too: a PadSpan from before reads that one.
     pair = P.clean_wake({"time": "06:30", "weekend_time": "08:00"})

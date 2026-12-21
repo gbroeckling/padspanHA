@@ -259,9 +259,12 @@ def clean_wake(raw: Any) -> dict[str, Any]:
             out[k] = int(max(lo, min(hi, round(v))))
     weekend = w["weekend_time"] if isinstance(w.get("weekend_time"), str) and _HHMM.match(w["weekend_time"]) else ""
     out["skip"] = w["skip"] if isinstance(w.get("skip"), str) and _DATE.match(w["skip"]) else ""
-    raw = w.get("day_times") if isinstance(w.get("day_times"), list) and len(w["day_times"]) == 7 else [""] * 7
-    own = [v if isinstance(v, str) and _HHMM.match(v) else "" for v in raw]
-    own[5], own[6] = own[5] or weekend, own[6] or weekend      # the weekend time, unless the day has its own
+    given = w.get("day_times") if isinstance(w.get("day_times"), list) and len(w["day_times"]) == 7 else [""] * 7
+    own = [v if isinstance(v, str) and _HHMM.match(v) else "" for v in given]
+    # A weekend time other than the one written below (Saturday's and Sunday's shared time) is from before the days'
+    # own times: stored then, or typed into a card from then still open in a tab. Its "Saturday and Sunday at" is both.
+    if weekend and not own[5] == own[6] == weekend:
+        own[5] = own[6] = weekend
     out["day_times"] = ["" if v == out["time"] else v for v in own]
     # Saturday's and Sunday's time while the two share one: what a PadSpan from before the days' own times reads.
     out["weekend_time"] = out["day_times"][5] if out["day_times"][5] == out["day_times"][6] else ""

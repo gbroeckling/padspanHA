@@ -352,6 +352,12 @@ try {
       && saved.weekend_time === "" && JSON.stringify(saved.days) === JSON.stringify([0, 1, 2, 3, 4, 5, 6])
       && wf().textContent.includes("Wake-up: Mon Tue Wed Fri 07:45, Thu 07:30, Sat Sun 08:00")
       && card.textContent.includes("Saved: wake-up Mon Tue Wed Fri 07:45, Thu 07:30, Sat Sun 08:00"), { saved, text: card.textContent.slice(-200) });
+    // A day emptied is on the usual time again: it follows Full light at from then on (it is saved as "").
+    const thu = at(3); thu.value = ""; fire(thu, "input");
+    const usual2 = find(wf(), "data-wake", "time")[0]; usual2.value = "07:50"; fire(usual2, "input");
+    check("a day emptied follows Full light at again; each day's time is named for a screen reader",
+      JSON.stringify(week()) === JSON.stringify(["07:50", "07:50", "07:50", "07:50", "07:50", "08:00", "08:00"])
+      && at(0).getAttribute("aria-label") === "Wake-up time on Mon", week());
     document.body.children.length = 0;
   }
 
