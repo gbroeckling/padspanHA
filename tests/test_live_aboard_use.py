@@ -176,6 +176,8 @@ def test_no_new_report_word_and_the_new_file_is_credited() -> None:
     an uncaught throw in the new file is credited to it."""
     assert set(T.HOUSE3D_EVENTS) == {"house3d_scan_size", "house3d_scan_fill", "house3d_opened", "house3d_fallback:no_webgl", "house3d_fallback:slow_gpu",
                                      "house3d_fallback:context_lost", "house3d_fallback:error",
+                                     # 2026-12-20: the "graphics switched off" line shown, and gone by itself or after a tap
+                                     *(f"house3d_gfx_off:{w}" for w in ("shown", "back_auto", "back_tap")),
                                      "house3d_wet_window",   # 0.38.127: the open-window-in-the-rain alert showed
                                      "house3d_loft_rail", "house3d_mezzanine",   # 0.38.147: a railing on an open edge, a mezzanine
                                      "house3d_wall_capped",   # 0.38.164: a wall stopped under a floor above
