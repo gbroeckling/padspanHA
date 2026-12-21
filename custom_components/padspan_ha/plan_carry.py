@@ -221,6 +221,10 @@ def moves_between(hass: HomeAssistant, map_id: str, was: dict, now: dict, *, not
         x, y = float(x), float(y)
         return not any(_inside(x, y, R) for R in floor_rooms) and not any(on_pic(ModelStore.metres_to_map_frac(o, x, y, "o")) for o in others)
 
+    def reached(x: Any, y: Any) -> bool:
+        """Another plan of the floor has this spot on its picture."""
+        return any(on_pic(ModelStore.metres_to_map_frac(o, float(x), float(y), "o")) for o in others)
+
     def in_room(x: Any, y: Any, free_too: bool = loose) -> bool:
         return any(_inside(float(x), float(y), R) for R in old_rooms) or (free_too and free(x, y))
     by_room = lambda x, y: any(_inside(float(x), float(y), R) or _edge_dist(float(x), float(y), R) <= NEAR_ROOM_M for R in old_rooms) or (loose and free(x, y))  # noqa: E731
@@ -237,15 +241,17 @@ def moves_between(hass: HomeAssistant, map_id: str, was: dict, now: dict, *, not
 
     pos = mdl.scanner_positions_m() or {}
     # The receivers pinned on it when it was moved (the note's own list, where the move kept one); else those on it now.
-    # A plan's pins are every receiver of its floor that lands on its picture (ModelStore.async_rederive_map_fracs), so a
-    # receiver goes, on carry-along's path and a room scan's alike, only where it stands in a room traced on this plan or
-    # in no room where no other plan reaches (review 2026-12-20: one in a room only the floor's other plan traces was
-    # moved with this one). One pinned and standing free goes on either path: nothing else claims it.
+    # A plan's pins are every receiver of its floor that lands on its picture (ModelStore.async_rederive_map_fracs), so on
+    # a floor with another plan a pin alone doesn't say a receiver is this plan's (review 2026-12-20: one in a room only
+    # the floor's other plan traces was moved with this one). Carry-along holds one back only where another plan of the
+    # floor reaches it and it stands in no room traced on this one; a floor with one plan moves its pins as before, rooms
+    # drawn elsewhere (the robovac import, Layout, Plan AI) or not (second review). A room scan's correction (`loose`)
+    # takes a receiver in a room traced on this plan, or in no room where no other plan reaches.
     pinned = note["receivers"] if isinstance((note or {}).get("receivers"), list) else [r.get("source") for r in m.get("receivers") or [] if isinstance(r, dict)]
     for src in pinned:
         v = pos.get(src) if src else None
         if on_floor(v) and v.get("x_m") is not None and v.get("y_m") is not None and still("receivers", src, [v["x_m"], v["y_m"]]) \
-                and in_room(v["x_m"], v["y_m"], free_too=True):
+                and (in_room(v["x_m"], v["y_m"], free_too=True) if loose else (in_room(v["x_m"], v["y_m"]) or not reached(v["x_m"], v["y_m"]))):
             n = to(v["x_m"], v["y_m"])
             if far((v["x_m"], v["y_m"]), n):
                 out["receivers"][src] = n

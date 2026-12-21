@@ -229,6 +229,19 @@ def test_a_receiver_in_a_room_only_the_floors_other_plan_traces_stays(monkeypatc
     assert (pos["GG:HH"]["x_m"], pos["GG:HH"]["y_m"]) == (9.5, 0.5), "in no room but on the other plan too: nothing says it is this one's"
 
 
+def test_on_a_floor_with_one_plan_a_receiver_in_a_room_drawn_elsewhere_still_goes(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Second review 2026-12-20: the hall is drawn in the house but not traced on n1 (as the robovac import, Layout or
+    Plan AI draw rooms), and no other plan of the floor reaches it: its receiver, pinned on n1, goes with n1 as before."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    ms.get_map("g1")["floor_id"] = "basement"                          # n1 the floor's one plan
+    mdl.data["map_transforms"]["g1"] = {**mdl.data["map_transforms"]["g1"], "floor_id": "basement"}
+    _run(mdl.async_rederive_map_fracs("n1", ms.get_map("n1")))         # every receiver on n1's picture pinned, as a house has it
+    assert "CC:DD" in [r["source"] for r in ms.get_map("n1")["receivers"]]
+    _move(mdl, ms, cal, **_POSE)
+    plan = C.carry_plan(h, "n1")
+    assert plan["receivers"] == {"AA:BB": _to(2.0, 2.0), "CC:DD": _to(8.0, 6.0)}, plan["receivers"]
+
+
 def test_a_sub_zone_in_a_moved_room_goes_with_it_a_circle_by_its_centre(monkeypatch, tmp_path, disk):  # noqa: F811
     from custom_components.padspan_ha.const import DATA_SUBZONES
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
