@@ -11,3 +11,6 @@
 # Home Assistant 2026.10.4, which needs Python 3.14.2 or newer) and brings
 # pytest, pytest-asyncio and pytest-xdist with it.
 pytest-homeassistant-custom-component==0.13.375
+# habluetooth 10.0 (released after 2026-12-18) drops habluetooth.util.recover_adapter, which this harness's
+# Bluetooth fixtures patch, so every test errored at setup. Held to the 9.x it was built with.
+habluetooth<10
