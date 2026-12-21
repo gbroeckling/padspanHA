@@ -3846,9 +3846,15 @@ const _la3dPickers = new Map();       // slot -> the newest card's Map / 3D swit
 // (one frame-time check: a tablet busy at boot, or a GPU process that crashed
 // once, is not slow for good). A tap on the greyed 3D button, or on the
 // reason beside it, forgets either and tries once more (la3dRetry).
+// A browser that has drawn Live Aboard before (the view marks it "drawn" as
+// it opens: live_aboard.js decideQuality) and has no WebGL2 now has switched
+// its graphics off, as Chrome does after a graphics crash until it is
+// restarted: kept for the session only, so a restarted browser looks again,
+// and said so (_LA_WHY.no_webgl).
 const _LA_FAILED = "padspan_la3d_failed", _LA_KEEP = ["no_webgl", "slow_gpu"];
 const _LA_BUILD = new URL(import.meta.url).search;
-const _laKeptIn = (why) => (why === "slow_gpu" ? sessionStorage : localStorage);   // may throw: used in try
+const _laDrawn = () => _laPrefs.get("drawn") === "1";
+const _laKeptIn = (why) => (why === "slow_gpu" || (why === "no_webgl" && _laDrawn()) ? sessionStorage : localStorage);   // may throw: used in try
 function _laStored(){
   for (const why of _LA_KEEP) {
     try {
@@ -3906,8 +3912,11 @@ function _laLoad(slot, mount, telemetry){
       for (const fn of waiting) { try { fn(); } catch (_) {} }
     });
 }
+// kiosk: a wall (?kiosk=1), where the graphics switched off get one line more.
 const _LA_WHY = {
-  no_webgl: () => t("This screen can't draw Live Aboard (no WebGL). Tap to try again"),
+  no_webgl: (kiosk) => (!_laDrawn() ? t("This screen can't draw Live Aboard (no WebGL). Tap to try again")
+    : t("This browser has switched its graphics off (it does that after a graphics crash). Restart the browser to get Live Aboard back.")
+      + (kiosk ? " " + t("This wall screen's browser needs restarting.") : "")),
   slow_gpu: () => t("This screen is too slow for Live Aboard. Tap to try again"),
   context_lost: () => t("Live Aboard stopped (the graphics were reset). Reload to try again"),
   error: () => t("Live Aboard stopped with an error. Reload to try again"),
@@ -4508,7 +4517,7 @@ export function buildLightsMapCard(hostIn){
     return (_laLoadFailed ? "error" : _laCannotHere() || failed) || null;
   };
   // The same, said plainly ("" when it can).
-  const la3dWhyNot = () => { const why = la3dWhy(); return why ? (_LA_WHY[why] || _LA_WHY.error)() : ""; };
+  const la3dWhyNot = () => { const why = la3dWhy(); return why ? (_LA_WHY[why] || _LA_WHY.error)(!!h3 && h3.kiosk === true) : ""; };
   // The 3D house's basics on the free rung (editions.js house3dTier): no longer called experimental.
   const la3dBasics = () => !!h3 && house3dTier(h3.settings) === "free";
   // Mapping → Furnish (P2) is the 3D view, whatever this screen last picked.
