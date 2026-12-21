@@ -15,13 +15,28 @@
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
   .catch(() => ({ t: _fill, tn: (n, one, other, v) => _fill(n === 1 ? one : other, { n, ...v }) }));
-const { metresToMapFrac } = await import(`./stack_transform.js${new URL(import.meta.url).search}`)
-  .catch(() => ({ metresToMapFrac: () => null }));
+const { metresToMapFrac, mapFracToMetres } = await import(`./stack_transform.js${new URL(import.meta.url).search}`)
+  .catch(() => ({ metresToMapFrac: () => null, mapFracToMetres: () => null }));
 
 export const VERIFY_S = 15;      // long enough for the phone's own placement to settle while it is held still
 export const SILENT_S = 600;     // Health's "not heard from in over 10 minutes"
 export const NEAR_M = 0.5;       // a point this near a radio's place, on its floor, is a check of that radio
 export const DEAD_ON_M = 1.0;    // the phone placed this near the radio, on its floor: double verified
+export const NUDGE_M = 0.1;      // one press of a nudge arrow; a bigger move is Mapping's receiver placement
+
+/** (x, y) moved NUDGE_M the way an arrow points on the plan as drawn (dir: "left" | "right" | "up" | "down"), its
+ *  turn and lean taken into account. toF / toM: stack_transform's metresToMapFrac / mapFracToMetres. Null without a
+ *  placement. */
+export function nudged(tf, x, y, dir, toF, toM) {
+  const f = toF(tf, x, y), d = 1e-3;
+  if (!f) return null;
+  const [dx, dy] = { left: [-d, 0], right: [d, 0], up: [0, -d], down: [0, d] }[dir] || [0, 0];
+  const a = toM(tf, f[0], f[1]), b = toM(tf, f[0] + dx, f[1] + dy);
+  if (!a || !b) return null;
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (!(len > 0)) return null;
+  return [x + ((b[0] - a[0]) / len) * NUDGE_M, y + ((b[1] - a[1]) / len) * NUDGE_M];
+}
 const POLL_MS = 1000;
 const TAP_R = 6;                 // plan units (the plan is 100 wide): a tap this near a dot picks it
 
@@ -43,6 +58,26 @@ export function floorRadios(positions, radios, disabled, floorId) {
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The room of the house's outlines (model room_geometry_m) that holds (x, y) on floorId, or "". A check is filed
+ *  under it: the radio's Home Assistant area can name a room of another floor. */
+export function roomAt(geometry, floorId, x, y) {
+  for (const [room, g] of Object.entries(geometry || {})) {
+    if (!g || g.floor_id !== floorId) continue;
+    if (g.type === "circle") {
+      if (Math.hypot(x - g.cx_m, y - g.cy_m) <= g.r_m) return room;
+      continue;
+    }
+    const pts = Array.isArray(g.points_m) ? g.points_m : [];
+    let inside = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [xi, yi] = pts[i], [xj, yj] = pts[j];
+      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    if (inside) return room;
+  }
+  return "";
 }
 
 /** Not heard from for SILENT_S, or not at all. */
@@ -142,6 +177,7 @@ export function renderVerifier(ctx, el, cs, calData, h) {
   const pick = list.find(r => r.source === v.pick) || null;
   const choose = (source) => {
     if (v.phase === "listening") return;
+    if (v.nudge && v.nudge.source !== source) v.nudge = null;     // an unsaved nudge of another radio is let go
     v.pick = source;
     v.result = null;
     ctx.actions.renderRooms();
@@ -157,7 +193,7 @@ export function renderVerifier(ctx, el, cs, calData, h) {
     for (const m of maps) {
       row.appendChild(el("button", {
         class: "tab" + (m.id === v.mapId ? " active" : ""),
-        onclick: () => { if (v.phase === "listening") return; v.mapId = m.id; v.pick = null; v.result = null; ctx.actions.renderRooms(); },
+        onclick: () => { if (v.phase === "listening") return; v.mapId = m.id; v.pick = null; v.result = null; v.nudge = null; ctx.actions.renderRooms(); },
       }, m.name || m.id));
     }
     card.appendChild(row);
@@ -167,14 +203,18 @@ export function renderVerifier(ctx, el, cs, calData, h) {
   const vbH = ((mapData.image.height || 600) / (mapData.image.width || 800)) * 100;
   const dots = [];
   for (const r of list) {
-    const f = metresToMapFrac(tf, r.x_m, r.y_m);
+    // A radio being nudged is drawn where the nudge has it, beside a ring where it was.
+    const at = v.nudge && v.nudge.source === r.source ? v.nudge : r;
+    const f = metresToMapFrac(tf, at.x_m, at.y_m);
     if (!f || !(f[0] >= -0.05 && f[0] <= 1.05 && f[1] >= -0.05 && f[1] <= 1.05)) continue;
-    dots.push({ r, x: f[0] * 100, y: f[1] * vbH });
+    const g = at !== r ? metresToMapFrac(tf, r.x_m, r.y_m) : null;
+    dots.push({ r, x: f[0] * 100, y: f[1] * vbH, was: g ? [g[0] * 100, g[1] * vbH] : null });
   }
   const esc = ctx.helpers.esc;
-  const svg = dots.map(({ r, x, y }) => {
+  const svg = dots.map(({ r, x, y, was }) => {
     const [word, colour] = _status(r, done);
-    const ring = r.source === v.pick ? `<circle cx="${x}" cy="${y}" r="5.5" fill="none" stroke="#38bdf8" stroke-width="1.2"/>` : "";
+    const ghost = was ? `<circle cx="${was[0]}" cy="${was[1]}" r="3" fill="none" stroke="#94a3b8" stroke-width="0.6" stroke-dasharray="1 1"/>` : "";
+    const ring = ghost + (r.source === v.pick ? `<circle cx="${x}" cy="${y}" r="5.5" fill="none" stroke="#38bdf8" stroke-width="1.2"/>` : "");
     return `${ring}<circle cx="${x}" cy="${y}" r="3" fill="${colour}" stroke="#0b1410" stroke-width="0.8"><title>${esc(r.name)} · ${esc(word)}</title>${r.disabled ? _flash() : ""}</circle>`;
   }).join("");
   const plan = el("div", { style: `position:relative;border-radius:10px;overflow:hidden;border:2px solid #1b3526;aspect-ratio:100 / ${vbH}` });
@@ -270,11 +310,83 @@ function _pickCard(ctx, el, cs, v, r, mapData, tf, done, h) {
   } else {
     if (done[r.source]?.placed) card.appendChild(_placedLine(ctx, line, done[r.source].placed, done[r.source].off_m));
     card.appendChild(line(t("Hold your phone as close to {name} as you can, press Start, and keep it still there for {s} seconds.", { name: r.name, s: VERIFY_S })));
+    card.appendChild(line(t("First check that its dot on the plan is where the radio really is: the check is saved at the dot.")));
+  }
+  if (v.nudge && v.nudge.source === r.source) {
+    card.appendChild(_nudgeBox(ctx, el, v, r, mapData, tf, line, btn));
+    return card;
   }
   buttons.appendChild(btn(res ? t("Check again") : t("Start ({s} s)", { s: VERIFY_S }), () => _listen(ctx, cs, v, r, mapData, tf, h), true));
   if ((res && res.kind === "deaf") || (!res && silent(r))) buttons.appendChild(btn(t("Disable this radio"), () => _setDisabled(ctx, r, true)));
+  // Once it is verified, its dot can be nudged where it looks off (or the radio was moved a little).
+  if ((res && res.kind === "verified") || done[r.source]) {
+    buttons.appendChild(btn(t("Nudge its position"), () => {
+      v.nudge = { source: r.source, x_m: r.x_m, y_m: r.y_m };
+      ctx.actions.renderRooms();
+    }));
+  }
   card.appendChild(buttons);
   return card;
+}
+
+// The nudge: arrows that move the dot NUDGE_M at a time the way they point on the plan, Save through Mapping's own
+// command (fabric_scanner_position_set, as Edit → Radios saves), and Mapping's placement for a bigger move.
+function _nudgeBox(ctx, el, v, r, mapData, tf, line, btn) {
+  const box = el("div", { style: "margin-top:10px" });
+  const moved = Math.hypot(v.nudge.x_m - r.x_m, v.nudge.y_m - r.y_m);
+  box.appendChild(line(t("Moved {m} m from where it was. Each arrow moves it 10 cm on the plan.", { m: moved.toFixed(1) })));
+  const pad = el("div", { style: "display:grid;grid-template-columns:repeat(3,44px);gap:6px;justify-content:center;margin:10px 0" });
+  const arrow = (dir, glyph, label) => el("button", {
+    class: "btn inline", style: "height:44px;font-size:18px", "aria-label": label,
+    onclick: () => {
+      const n = nudged(tf, v.nudge.x_m, v.nudge.y_m, dir, metresToMapFrac, mapFracToMetres);
+      if (n) { v.nudge.x_m = n[0]; v.nudge.y_m = n[1]; }
+      ctx.actions.renderRooms();
+    },
+  }, glyph);
+  const gap = () => el("span", {});
+  for (const k of [gap(), arrow("up", "↑", t("Move up")), gap(),
+                   arrow("left", "←", t("Move left")), gap(), arrow("right", "→", t("Move right")),
+                   gap(), arrow("down", "↓", t("Move down")), gap()]) pad.appendChild(k);
+  box.appendChild(pad);
+  const row = el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" });
+  const save = btn(t("Save position"), async () => {
+    save.disabled = true;
+    try {
+      await ctx.actions.wsCall("padspan_ha/fabric_scanner_position_set", {
+        source: r.source, x_m: v.nudge.x_m, y_m: v.nudge.y_m, z_m: r.z_m != null ? r.z_m : 2.4, floor_id: mapData.floor_id,
+      });
+      const spm = (ctx.state.model.scanner_positions_m = { ...(ctx.state.model.scanner_positions_m || {}) });
+      spm[r.source] = { ...(spm[r.source] || {}), x_m: v.nudge.x_m, y_m: v.nudge.y_m, floor_id: mapData.floor_id };
+      if (ctx.actions.modelRefresh) await Promise.resolve(ctx.actions.modelRefresh()).catch(() => {});
+      ctx.toast(moved > NEAR_M
+        ? t("Position saved. It moved more than 50 cm, so check it again at its new spot.")
+        : t("Position saved."));
+      v.nudge = null;
+    } catch (e) {
+      save.disabled = false;
+      ctx.toast(t("Could not save the position: {why}", { why: ctx.helpers.errorText(e) }), true);
+    }
+    ctx.actions.renderRooms();
+  }, true);
+  row.appendChild(save);
+  row.appendChild(btn(t("Cancel"), () => { v.nudge = null; ctx.actions.renderRooms(); }));
+  box.appendChild(row);
+  // A bigger move: Mapping's own placement, opened on this receiver (views/receivers.js openPlacement).
+  box.appendChild(el("button", {
+    class: "btn inline", style: "margin-top:8px;width:100%",
+    onclick: async () => {
+      try {
+        const RX = await import(`./receivers.js${new URL(import.meta.url).search}`);
+        const row2 = RX.receiverRows(ctx.state).find(x => x.source === r.source) || { name: r.name, floorId: mapData.floor_id, placed: null };
+        v.nudge = null;
+        RX.openPlacement(ctx, row2);
+      } catch (e) {
+        ctx.toast(t("Could not open receiver placement: {why}", { why: ctx.helpers.errorText(e) }), true);
+      }
+    },
+  }, t("Bigger move? Open receiver placement")));
+  return box;
 }
 
 // Where the phone's own beacon was placed at the end of a check, beside the radio.
@@ -368,7 +480,8 @@ async function _save(ctx, cs, r, mapData, tf, readings, placed) {
   try {
     await ctx.actions.calibrationSavePoint({
       map_id: mapData.id, x_frac: clamp(f[0]), y_frac: clamp(f[1]), x_m: r.x_m, y_m: r.y_m,
-      floor_id: mapData.floor_id, room: r.room, label: `Radio check · ${r.name}`, device_id: cs.deviceId || "",
+      floor_id: mapData.floor_id, room: roomAt(ctx.state.model?.room_geometry_m, mapData.floor_id, r.x_m, r.y_m),
+      label: `Radio check · ${r.name}`, device_id: cs.deviceId || "",
       duration_s: VERIFY_S,
       ...(r.z_m != null ? { device_height_m: r.z_m } : {}),
       radio_check: { source: r.source, placed },

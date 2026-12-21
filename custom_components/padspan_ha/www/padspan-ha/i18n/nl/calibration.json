@@ -531,5 +531,18 @@
 "Your phone was not placed while it was held there.": "Je telefoon werd in die tijd niet geplaatst.",
 "Your phone was placed on {floor}: another floor.": "Je telefoon werd op {floor} geplaatst: een andere verdieping.",
 "Double verified: your phone was placed in {room}, {m} m from this radio.": "Dubbel gecontroleerd: je telefoon werd in {room} geplaatst, {m} m van deze ontvanger.",
-"Your phone was placed in {room}, {m} m from this radio.": "Je telefoon werd in {room} geplaatst, {m} m van deze ontvanger."
+"Your phone was placed in {room}, {m} m from this radio.": "Je telefoon werd in {room} geplaatst, {m} m van deze ontvanger.",
+"First check that its dot on the plan is where the radio really is: the check is saved at the dot.": "Controleer eerst of zijn punt op de plattegrond staat waar de ontvanger echt is: de controle wordt bij het punt opgeslagen.",
+"Nudge its position": "Positie bijstellen",
+"Moved {m} m from where it was. Each arrow moves it 10 cm on the plan.": "{m} m verschoven van waar hij stond. Elke pijl verschuift hem 10 cm op de plattegrond.",
+"Move up": "Omhoog",
+"Move left": "Naar links",
+"Move right": "Naar rechts",
+"Move down": "Omlaag",
+"Save position": "Positie opslaan",
+"Position saved. It moved more than 50 cm, so check it again at its new spot.": "Positie opgeslagen. Hij is meer dan 50 cm verschoven, dus controleer hem opnieuw op de nieuwe plek.",
+"Position saved.": "Positie opgeslagen.",
+"Could not save the position: {why}": "De positie kon niet worden opgeslagen: {why}",
+"Could not open receiver placement: {why}": "Het plaatsen van ontvangers kon niet worden geopend: {why}",
+"Bigger move? Open receiver placement": "Grotere verplaatsing? Ontvangers plaatsen openen"
 }

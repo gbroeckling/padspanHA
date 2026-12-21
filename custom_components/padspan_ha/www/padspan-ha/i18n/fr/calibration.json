@@ -531,5 +531,18 @@
 "Your phone was not placed while it was held there.": "Votre téléphone n'a pas été placé pendant ce temps.",
 "Your phone was placed on {floor}: another floor.": "Votre téléphone a été placé à {floor} : un autre étage.",
 "Double verified: your phone was placed in {room}, {m} m from this radio.": "Doublement vérifié : votre téléphone a été placé dans {room}, à {m} m de ce récepteur.",
-"Your phone was placed in {room}, {m} m from this radio.": "Votre téléphone a été placé dans {room}, à {m} m de ce récepteur."
+"Your phone was placed in {room}, {m} m from this radio.": "Votre téléphone a été placé dans {room}, à {m} m de ce récepteur.",
+"First check that its dot on the plan is where the radio really is: the check is saved at the dot.": "Vérifiez d'abord que son point sur le plan est bien là où se trouve le récepteur : la vérification est enregistrée au point.",
+"Nudge its position": "Ajuster sa position",
+"Moved {m} m from where it was. Each arrow moves it 10 cm on the plan.": "Déplacé de {m} m par rapport à avant. Chaque flèche le déplace de 10 cm sur le plan.",
+"Move up": "Vers le haut",
+"Move left": "Vers la gauche",
+"Move right": "Vers la droite",
+"Move down": "Vers le bas",
+"Save position": "Enregistrer la position",
+"Position saved. It moved more than 50 cm, so check it again at its new spot.": "Position enregistrée. Il a bougé de plus de 50 cm : vérifiez-le à nouveau à son nouvel emplacement.",
+"Position saved.": "Position enregistrée.",
+"Could not save the position: {why}": "Impossible d'enregistrer la position : {why}",
+"Could not open receiver placement: {why}": "Impossible d'ouvrir le placement des récepteurs : {why}",
+"Bigger move? Open receiver placement": "Déplacement plus grand ? Ouvrir le placement des récepteurs"
 }

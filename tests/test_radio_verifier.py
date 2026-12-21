@@ -99,6 +99,46 @@ ok(V.radioChecks([at({ radio_check: { source: 'A', placed: null } })], pos).A.of
 const older = at({ radio_check: dead, collected_at: '2026-12-20T10:00:00' }), newer = at({});
 ok(!V.radioChecks([newer, older], pos).A.double && !V.radioChecks([older, newer], pos).A.double, 'newest counts');
 ok(V.placedOff({ x_m: 0, y_m: 0, floor_id: 'f' }, { x_m: 3, y_m: 4, floor_id: 'f' }) === 5, 'off');
+// The room a check is filed under: the outline holding the dot on its floor, never the HA area of another floor.
+const geo = { Closet: { floor_id: 'upper', points_m: [[0, 0], [2, 0], [2, 2], [0, 2]] },
+              Garage: { floor_id: 'main', points_m: [[0, 0], [9, 0], [9, 9], [0, 9]] },
+              Round: { floor_id: 'upper', type: 'circle', cx_m: 10, cy_m: 10, r_m: 1 } };
+ok(V.roomAt(geo, 'upper', 1, 1) === 'Closet' && V.roomAt(geo, 'main', 1, 1) === 'Garage', 'room');
+ok(V.roomAt(geo, 'upper', 10.5, 10) === 'Round' && V.roomAt(geo, 'upper', 5, 5) === '', 'room circle / none');
+// A nudge: NUDGE_M the way the arrow points on the plan as drawn, a turned plan too.
+const toF0 = (tf, x, y) => [x / 10, y / 10], toM0 = (tf, fx, fy) => [fx * 10, fy * 10];
+const near = (a, b) => Math.abs(a[0] - b[0]) < 1e-9 && Math.abs(a[1] - b[1]) < 1e-9;
+ok(near(V.nudged({}, 1, 1, 'right', toF0, toM0), [1.1, 1]) && near(V.nudged({}, 1, 1, 'up', toF0, toM0), [1, 0.9]), 'nudge');
+// a plan turned a quarter: the picture's right is the house's +y
+const toF90 = (tf, x, y) => [y / 10, -x / 10], toM90 = (tf, fx, fy) => [-fy * 10, fx * 10];
+ok(near(V.nudged({}, 1, 1, 'right', toF90, toM90), [1, 1.1]) && near(V.nudged({}, 1, 1, 'down', toF90, toM90), [0.9, 1]), 'nudge turned');
+ok(V.nudged({}, 1, 1, 'up', () => null, toM0) === null, 'no placement');
+// Every state of the card draws (a tiny el(): the text of the tree).
+const el = (tag, attrs, kids) => ({ tag, attrs: attrs || {}, style: {}, kids: [].concat(kids ?? []), appendChild(k) { this.kids.push(k); },
+  addEventListener() {}, querySelector() { return null; }, set innerHTML(v) { this.kids.push(v); } });
+const text = (n) => typeof n === 'string' ? n : (n && n.kids ? n.kids.map(text).join(' ') : '');
+const ctx = { state: { view: 'calibration', settings: { disabled_radios: { B: {} } },
+    model: { map_transforms: { m: {} }, scanner_positions_m: pos, room_geometry_m: geo, floors: [{ id: 'upper', name: 'Upper' }] },
+    maps: { list: [{ id: 'm', name: 'Upper', floor_id: 'upper', image: { filename: 'p.png', width: 800, height: 600 } }] },
+    live: { snapshot: { ble: { radios: [{ source: 'A', display_name: 'Closet M5', last_heard_s: 2 }] } } } },
+  actions: { renderRooms() {} }, helpers: { esc: (s) => s, mapImageUrl: () => 'u', errorText: String }, toast() {} };
+ok(text(V.renderVerifier(ctx, el, {}, { points: [] }, {})).includes('Setup required'), 'needs the phone');
+const cs = { deviceId: 'irk:x', tab: 'radios' };
+let all = text(V.renderVerifier(ctx, el, cs, { points: [] }, {}));
+ok(all.includes('0 of 2 radios on this floor verified') && all.includes('Disabled') && all.includes('Unverified'), 'list ' + all);
+cs._rv.pick = 'A';
+all = text(V.renderVerifier(ctx, el, cs, { points: [] }, {}));
+ok(all.includes('15 seconds') && all.includes('where the radio really is') && !all.includes('Nudge'), 'idle ' + all);
+cs._rv.result = { kind: 'verified', source: 'A', db: -41, other: 'B', other_db: -70, margin: 29, saved: true,
+                  placed: { x_m: 1.5, y_m: 1, floor_id: 'upper', room: 'Closet' }, off_m: 0.5 };
+all = text(V.renderVerifier(ctx, el, cs, { points: [] }, {}));
+ok(all.includes('Double verified: your phone was placed in Closet, 0.5 m') && all.includes('Nudge its position'), 'verified ' + all);
+cs._rv.nudge = { source: 'A', x_m: 1.3, y_m: 1 };
+all = text(V.renderVerifier(ctx, el, cs, { points: [] }, {}));
+ok(all.includes('Moved 0.3 m') && all.includes('Save position') && all.includes('Open receiver placement'), 'nudge ' + all);
+cs._rv = { pick: 'B', phase: 'idle', run: 0 };
+all = text(V.renderVerifier(ctx, el, cs, { points: [] }, {}));
+ok(all.includes('B is disabled') && all.includes('Re-enable this radio') && !all.includes('Start ('), 'disabled ' + all);
 console.log('ok');
 """, encoding="utf-8")
     r = subprocess.run([_NODE, str(tmp_path / "run.mjs")], capture_output=True, text=True, timeout=60)

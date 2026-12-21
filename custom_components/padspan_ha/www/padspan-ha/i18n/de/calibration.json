@@ -531,5 +531,18 @@
 "Your phone was not placed while it was held there.": "Dein Handy wurde dabei nicht platziert.",
 "Your phone was placed on {floor}: another floor.": "Dein Handy wurde auf {floor} platziert: eine andere Etage.",
 "Double verified: your phone was placed in {room}, {m} m from this radio.": "Doppelt geprüft: Dein Handy wurde in {room} platziert, {m} m von diesem Empfänger.",
-"Your phone was placed in {room}, {m} m from this radio.": "Dein Handy wurde in {room} platziert, {m} m von diesem Empfänger."
+"Your phone was placed in {room}, {m} m from this radio.": "Dein Handy wurde in {room} platziert, {m} m von diesem Empfänger.",
+"First check that its dot on the plan is where the radio really is: the check is saved at the dot.": "Prüfe zuerst, ob sein Punkt auf dem Plan dort ist, wo der Empfänger wirklich ist: Die Prüfung wird am Punkt gespeichert.",
+"Nudge its position": "Position leicht verschieben",
+"Moved {m} m from where it was. Each arrow moves it 10 cm on the plan.": "{m} m von der alten Stelle verschoben. Jeder Pfeil verschiebt ihn um 10 cm auf dem Plan.",
+"Move up": "Nach oben",
+"Move left": "Nach links",
+"Move right": "Nach rechts",
+"Move down": "Nach unten",
+"Save position": "Position speichern",
+"Position saved. It moved more than 50 cm, so check it again at its new spot.": "Position gespeichert. Er wurde um mehr als 50 cm verschoben, prüfe ihn also an der neuen Stelle noch einmal.",
+"Position saved.": "Position gespeichert.",
+"Could not save the position: {why}": "Die Position konnte nicht gespeichert werden: {why}",
+"Could not open receiver placement: {why}": "Die Empfänger-Platzierung konnte nicht geöffnet werden: {why}",
+"Bigger move? Open receiver placement": "Größere Verschiebung? Empfänger-Platzierung öffnen"
 }
