@@ -277,6 +277,52 @@ def test_a_real_address_from_a_trimmed_screen_still_works():
     assert "AA:BB:CC:00:11:22" in data["followed_addrs"]
 
 
+def test_unhidden_for_turns_back_only_for_a_trimmed_caller():
+    h = _house(True)
+    hid = C.trimmed_for(h, _conn(False), _MAC2)
+    assert hid.startswith("hidden-")
+    assert C.unhidden_for(h, _conn(False), hid) == _MAC2
+    assert C.unhidden_for(h, _conn(True), hid) == hid                     # an admin's message is as it came
+    assert C.unhidden_for(_house(False), _conn(False), hid) == hid        # and with the switch off
+    assert C.unhidden_for(h, _conn(False), "hidden-0123456789ab") == "hidden-0123456789ab"
+
+
+def _assign(monkeypatch, on, admin, source_of):
+    from custom_components.padspan_ha import ws_radios as R
+    seen, updated = [], []
+    monkeypatch.setattr(R, "RadioDeviceIndex", lambda hass: SimpleNamespace(
+        resolve=lambda s: seen.append(s) or SimpleNamespace(device=SimpleNamespace(id="dev1") if s == _MAC2 else None,
+                                                             candidates=[])))
+    monkeypatch.setattr(R.area_registry, "async_get", lambda hass: SimpleNamespace(
+        async_list_areas=lambda: [SimpleNamespace(name="Kitchen", id="kitchen")]), raising=False)
+    monkeypatch.setattr(R.device_registry, "async_get", lambda hass: SimpleNamespace(
+        async_update_device=lambda dev, area_id: updated.append((dev, area_id))), raising=False)
+    monkeypatch.setattr(R, "_invalidate_snapshot_cache", lambda hass: None)
+    h, conn = _house(on), _conn(admin)
+    _run(R.ws_radio_area_set(h, conn, {"id": 1, "source": source_of(h), "area_name": "Kitchen"}))
+    return seen, updated, conn
+
+
+def test_assign_from_a_trimmed_screen_reaches_the_real_receiver(monkeypatch):
+    """The Assign button stays open with Enhanced security on, and a receiver with no HA device id goes by the
+    source the trimmed screen shows: the real one is matched."""
+    seen, updated, conn = _assign(monkeypatch, True, False, lambda h: C.trimmed_for(h, _conn(False), _MAC2))
+    conn.send_error.assert_not_called()
+    assert seen == [_MAC2] and updated == [("dev1", "kitchen")]
+
+
+@pytest.mark.parametrize("on,admin", [(False, False), (None, False), (True, True)])
+def test_assign_off_or_for_an_admin_is_as_before(monkeypatch, on, admin):
+    seen, updated, conn = _assign(monkeypatch, on, admin, lambda h: _MAC2)
+    assert seen == [_MAC2] and updated == [("dev1", "kitchen")]
+
+
+def test_follow_test_links_the_real_device_for_a_trimmed_screen():
+    src = (_ROOT / "custom_components" / "padspan_ha" / "ws_notify.py").read_text(encoding="utf-8")
+    assert 'key = unhidden_for(hass, connection, str(msg.get("key") or "").strip())' in src
+    assert "link=follow_page(hass, key)" in src
+
+
 # ── a real read: the learned signal map ──────────────────────────────────────
 
 def _adaptive_house(on):

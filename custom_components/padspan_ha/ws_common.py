@@ -481,6 +481,16 @@ def _unhide(h: dict, value: Any) -> tuple[Any, bool]:
     return _walk(value), known
 
 
+def unhidden_for(hass: HomeAssistant, connection, value: Any) -> Any:
+    """For a command that is not trimmed but takes what a trimmed screen
+    shows (the radio Assign's receiver, Follow's Test link): the value with
+    this caller's stand-ins turned back. As it came for anyone else, and a
+    stand-in this house never gave stays as it is."""
+    if not trims_for(hass, connection):
+        return value
+    return _unhide(_hidden(hass), value)[0]
+
+
 class _TrimmedConnection:
     """The caller's connection, its results trimmed on the way out."""
 

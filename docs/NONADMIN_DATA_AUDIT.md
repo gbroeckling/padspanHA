@@ -114,7 +114,7 @@ Counts, names, rooms, lights, entity ids or the caller's own input only.
 | `forensics_stats` | ws_forensics | counts only |
 | `occupancy_estimate` | ws_occupancy | people by name and room (where people are: allowed) |
 | `bright_import_status`, `house3d_import_preview`, `house3d_library_search`, `house3d_library_get`, `maps_image_urls` | various | files and links |
-| `notify_services_list`, `notify_test` | ws_notify | notify services |
+| `notify_services_list`, `notify_test` | ws_notify | notify services; Follow's Test turns a stand-in key back for its link (`unhidden_for`) |
 | `subzones_list`, `lights_follow_get`, `tell_status`, `tell_send`, `tell_room`, `tell_cancel`, `guests_here` | various | people by name and room (allowed; `guests_here` already gives nobody to a non-admin while the switch is on) |
 | `energy_get`, `power_teams_get`, `power_team_sleep` | energy, power_team | power and lights |
 | `emergency_status`, `emergency_test`, `emergency_force_off`, `emergency_member` | emergency_test | lights |
@@ -124,7 +124,7 @@ Counts, names, rooms, lights, entity ids or the caller's own input only.
 | `telemetry_preview`, `telemetry_event` | ws_telemetry | the usage report (shared-safe by its own check) |
 | `screens_join`, `screens_update` | screens | a subscription: reload and announce commands only |
 | `motion_reconnects` | motion_reconnects | a subscription: motion sensors' entity ids |
-| `radio_area_set` | ws_radios | the Assign button: stays open to everyone, by the owner's rule |
+| `radio_area_set` | ws_radios | the Assign button: stays open to everyone, by the owner's rule; a receiver's stand-in source from a trimmed screen is turned back (`unhidden_for`), so Assign still works |
 
 ### Refused while the switch is on
 
