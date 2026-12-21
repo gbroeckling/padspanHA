@@ -658,6 +658,7 @@ snapshot:ws_calibration_status
 snapshot:ws_guest_overlay
 snapshot:ws_label_links
 snapshot:ws_objects_envelope
+snapshot:ws_radar_distance
 snapshot:ws_slim
 snapshot:ws_suspended
 snapshot:ws_vacuum

@@ -4676,6 +4676,16 @@ async def ws_live_snapshot(hass: HomeAssistant, connection, msg) -> None:
         _quiet_error("snapshot:ws_label_links")
         _LOGGER.debug("Name links not shown: %s", _ll_err)
 
+    # A radar's distance (off unless the owner links a radar in Mapping): the
+    # screen's copy alone, after every overlay above. The one tagged person in
+    # a radar's room is shown at the distance it measures; their room and
+    # floor stay, and the presence poll never sees it.
+    try:
+        from .subzones import radar_overlay as _radar_overlay  # noqa: PLC0415
+        _radar_overlay(hass, snap["objects"]["list"])
+    except Exception:  # noqa: BLE001 — the rows as they were
+        _quiet_error("snapshot:ws_radar_distance")
+
     # Rebuild room_tag_map from overlaid objects so the map matches the
     # presence coordinator's smoothed room assignments (spatial centroid).
     # Without this, the map uses pre-overlay raw RSSI rooms while the

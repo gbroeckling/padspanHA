@@ -134,6 +134,10 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         was held because the signal had not changed, a device at rest was put
         on another floor, and one was kept where it was after a short gap
         (STAY_PUT_EVENTS); never a device, a room or a floor
+    a radar's distance, only with a radar linked: how many are linked, once
+        a day; a radar that started placing the one tagged person in its
+        room; one passed over for two or more people in its room
+        (RADAR_DISTANCE_EVENTS); never a radar, a room, a distance or a person
     the week's location changes: moves learned, flickers and days learning
         was held back; receivers the check named by two tests or one strong
         one, and those only one test doubted; the location line, the
@@ -1878,6 +1882,13 @@ FLOOR_CHOICE_EVENTS: frozenset[str] = frozenset(f"floor_choice:{w}" for w in FLO
 # short gap. Counts only, never a device, a room or a floor.
 STAY_PUT_WORDS: tuple[str, ...] = ("held", "corrected", "gap_kept")
 STAY_PUT_EVENTS: frozenset[str] = frozenset(f"stay_put:{w}" for w in STAY_PUT_WORDS)
+# A radar's distance places the one tagged person in its room (subzones.radar_overlay, 2026-12-21; nothing unless the
+# owner links a radar in Mapping's Sub-zones tool): how many radars are linked, once a day; a radar that started placing
+# someone; one passed over because two or more tagged people were in its room. Counts only, never a radar, a room, a
+# distance or a person.
+RADAR_DISTANCE_EVENTS: frozenset[str] = frozenset({
+    "radar_distance:linked", "radar_distance:placed", "radar_distance:crowd",
+})
 # What the week's changes to location do in real houses (2026-12-15, the owner: "think about what needs to be added to
 # review all these changes in opt in"). Beside health's pos_room_changes and env.location_truth, which say whether it got
 # better. adaptive: a move between rooms learned, a flicker told from one, a day on which learning was held back in a room
@@ -2642,6 +2653,7 @@ def event_allowed(name: str) -> bool:
             or name in RADIO_MODEL_EVENTS
             or name in FLOOR_CHOICE_EVENTS
             or name in STAY_PUT_EVENTS
+            or name in RADAR_DISTANCE_EVENTS
             or name in LOCATION_EVENTS
             or name in ROBOT_TIGHTEN_EVENTS
             or name in ROBOT_FOUND_EVENTS

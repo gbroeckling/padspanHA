@@ -26,6 +26,20 @@ the sensor off, the position decides as before. It only ever adds: nothing
 positioning or calibration reads changes. Per sub-zone, and unset unless
 someone picks a sensor.
 
+A radar that measures distance (an LD2410, the ESPHome ld2410 platform) is
+the same idea one step on: "Bluetooth says who, the radar says how far". The
+owner places it on the plan in the same tool and links its presence sensor
+and one distance sensor (moving, still or detection distance), optionally
+the way it faces. While it sees someone, its distance is fresh, and exactly
+one labelled tag is in its room, that tag is SHOWN on the ring at that
+distance (inside the room, and inside the radar's arc when it has a facing),
+at the point of the ring nearest where Bluetooth put it (radar_overlay).
+Only the screen's copy of the position moves (the live snapshot): the
+coordinator's objects, the room, the floor, sub-zones, Location checks and
+calibration never see it. Two or more tags in the room: the radar can't say
+whose distance it is, and nothing moves. Per radar, and none unless the
+owner places one.
+
 Off by default: settings.subzones_enabled. Nothing is written (no file in
 .storage, so backups are as they were) and no entity exists until a user
 adds a sub-zone.
@@ -36,10 +50,15 @@ Data layout in .storage/padspan_ha.subzones:
       "type": "poly"|"circle", "points_m" | "cx_m"/"cy_m"/"r_m",
       "enter_m", "leave_m", "dwell_s",
       "piece_id": "fur_…"|None,                 # made from that Live Aboard piece
-      "sensor": "binary_sensor.…"|None}}}       # its presence sensor (see above)
+      "sensor": "binary_sensor.…"|None}},       # its presence sensor (see above)
+   "radars": {"rd_<8 hex>": {                   # only once one is placed
+      "id", "floor_id", "room", "x_m", "y_m",   # room: the one its spot is in
+      "facing_deg": float|None,                 # metres' frame (atan2(dy, dx)); None: all round
+      "presence": "binary_sensor.…"|None, "distance": "sensor.…"|None}}}
 
 WebSocket (ws_subzones.py, admin): padspan_ha/subzones_list, subzone_add,
-subzone_update, subzone_remove, subzone_from_piece.
+subzone_update, subzone_remove, subzone_from_piece, radar_add, radar_update,
+radar_remove.
 """
 from __future__ import annotations
 
@@ -52,7 +71,7 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 
-from .const import DATA_SETTINGS, DATA_SUBZONES, DOMAIN, SUBZONES_STORE_KEY
+from .const import DATA_FABRIC, DATA_SETTINGS, DATA_SUBZONES, DOMAIN, SUBZONES_STORE_KEY
 
 MAX_ZONES = 200
 NAME_MAX = 40
@@ -62,6 +81,12 @@ _TRACKED_KINDS = ("ble", "private_ble", "ibeacon")   # sensor._should_track: the
 _MONITOR = "subzone_monitor"
 _LOAD_LOCK = "_subzones_load_lock"
 _SENSOR_RE = re.compile(r"^binary_sensor\.[a-z0-9_]{1,120}$")
+_DISTANCE_RE = re.compile(r"^sensor\.[a-z0-9_]{1,120}$")
+MAX_RADARS = 50
+RADAR_ARC_DEG = 120.0          # an LD2410's field of view: 60° either side of where it faces
+RADAR_FRESH_S = 60.0           # a distance read this recently counts, or one read since its presence came on
+RADAR_MAX_M = 15.0             # past any such radar's reach: a reading further than this is not one
+_UNIT_M = {"m": 1.0, "cm": 0.01, "mm": 0.001, "in": 0.0254, "ft": 0.3048}
 
 
 class ZoneError(ValueError):
@@ -180,6 +205,25 @@ def normalise_zone(zid: str, z: Any) -> dict[str, Any]:
             "sensor": sensor or None}
 
 
+def normalise_radar(rid: str, r: Any) -> dict[str, Any]:
+    """A radar as it is stored, or ZoneError."""
+    if not isinstance(r, dict):
+        raise ZoneError("a radar must be an object")
+    floor_id = str(r.get("floor_id") or "").strip()
+    if not floor_id or len(floor_id) > 64:
+        raise ZoneError("a radar needs its floor (floor_id)")
+    facing = r.get("facing_deg")
+    facing = None if facing is None or facing == "" else round(_num(facing, -360.0, 360.0, "facing_deg") % 360.0, 1)
+    presence, distance = str(r.get("presence") or "").strip(), str(r.get("distance") or "").strip()
+    if presence and not _SENSOR_RE.match(presence):
+        raise ZoneError("a radar's presence sensor must be a binary_sensor")
+    if distance and not _DISTANCE_RE.match(distance):
+        raise ZoneError("a radar's distance must be a sensor")
+    return {"id": rid, "floor_id": floor_id, "room": str(r.get("room") or "")[:64],
+            "x_m": _num(r.get("x_m"), -10000.0, 10000.0, "x_m"), "y_m": _num(r.get("y_m"), -10000.0, 10000.0, "y_m"),
+            "facing_deg": facing, "presence": presence or None, "distance": distance or None}
+
+
 def room_at(rooms_flat: dict, floor_id: str, x: float, y: float) -> str:
     """The fabric room on that floor a point is in, for the label only."""
     for name, g in (rooms_flat or {}).items():
@@ -199,6 +243,59 @@ def centre_of(zone: dict) -> tuple[float, float]:
         return float(zone["cx_m"]), float(zone["cy_m"])
     pts = zone["points_m"]
     return sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
+
+
+def _angle_gap(a: float, b: float) -> float:
+    """How far apart two directions are, in radians, 0 to pi."""
+    return abs((a - b + math.pi) % (2 * math.pi) - math.pi)
+
+
+def _ring_cuts(room: dict, cx: float, cy: float, r: float) -> list[float]:
+    """The directions, from (cx, cy), in which a ring of radius r crosses the room's edge."""
+    if room.get("type") == "circle":
+        ox, oy, big = float(room["cx_m"]), float(room["cy_m"]), float(room["r_m"])
+        d = math.hypot(ox - cx, oy - cy)
+        if d <= 0 or d > r + big or d < abs(r - big):
+            return []
+        base, half = math.atan2(oy - cy, ox - cx), math.acos(max(-1.0, min(1.0, (r * r + d * d - big * big) / (2 * r * d))))
+        return [base - half, base + half]
+    out, pts = [], room.get("points_m") or []
+    for i in range(len(pts)):
+        (ax, ay), (bx, by) = pts[i], pts[(i + 1) % len(pts)]
+        dx, dy, fx, fy = bx - ax, by - ay, ax - cx, ay - cy
+        a, b, c = dx * dx + dy * dy, 2 * (fx * dx + fy * dy), fx * fx + fy * fy - r * r
+        disc = b * b - 4 * a * c
+        if a <= 0 or disc < 0:
+            continue
+        for t in ((-b - math.sqrt(disc)) / (2 * a), (-b + math.sqrt(disc)) / (2 * a)):
+            if -1e-9 <= t <= 1 + 1e-9:
+                out.append(math.atan2(fy + t * dy, fx + t * dx))
+    return out
+
+
+def ring_spot(room: dict, cx: float, cy: float, r: float, facing_deg: float | None,
+              px: float, py: float) -> tuple[float, float] | None:
+    """The point r metres from a radar at (cx, cy), inside the room and, when
+    it has a facing, within RADAR_ARC_DEG around it, nearest (px, py); None
+    when no part of that ring is. Along a ring, a point is nearer (px, py) the
+    smaller its angle from (px, py)'s own direction, so the answer is that
+    direction when it is allowed, else the allowed direction closest to it,
+    which is an end of the arc or a place the ring crosses the room's edge."""
+    want = math.atan2(py - cy, px - cx) if (px, py) != (cx, cy) else math.radians(facing_deg or 0.0)
+    cands = [want, *_ring_cuts(room, cx, cy, r)]
+    face, half = math.radians(facing_deg or 0.0), math.radians(RADAR_ARC_DEG / 2)
+    if facing_deg is not None:
+        cands += [face - half, face + half]
+    best: tuple[float, float, float] | None = None
+    for a in cands:
+        if facing_deg is not None and _angle_gap(a, face) > half + 1e-9:
+            continue
+        x, y = cx + r * math.cos(a), cy + r * math.sin(a)
+        if depth_m(room, x, y) < -1e-6:
+            continue
+        if best is None or _angle_gap(a, want) < best[0]:
+            best = (_angle_gap(a, want), x, y)
+    return (round(best[1], 3), round(best[2], 3)) if best else None
 
 
 # ── Membership ────────────────────────────────────────────────────────────────
@@ -297,6 +394,89 @@ def sensor_assist(zones: dict[str, dict], members: dict[str, list[str]], objects
     return out
 
 
+# ── A radar's distance (radar_overlay) ────────────────────────────────────────
+
+def radar_reading_m(dist: Any, presence: Any, now: Any) -> float | None:
+    """A radar's distance in metres while its presence sensor is on and the
+    reading is fresh: read in the last RADAR_FRESH_S, or since its presence
+    came on (such a radar sends a distance only when it changes, so someone
+    sitting still keeps the one it last sent). In the sensor's own unit
+    (unit_of_measurement: m, cm, mm, in or ft); a reading with no unit or
+    another one, 0 (an LD2410's "no target") or past RADAR_MAX_M is none."""
+    if presence is None or presence.state != "on" or dist is None:
+        return None
+    try:
+        val = float(dist.state)
+    except (TypeError, ValueError):
+        return None
+    unit = str((getattr(dist, "attributes", None) or {}).get("unit_of_measurement") or "").strip().lower()
+    metres = val * _UNIT_M[unit] if unit in _UNIT_M and math.isfinite(val) else 0.0
+    if not 0.0 < metres <= RADAR_MAX_M:
+        return None
+    read = max(dist.last_updated, getattr(dist, "last_reported", None) or dist.last_updated)
+    if (now - read).total_seconds() > RADAR_FRESH_S and dist.last_updated < presence.last_changed:
+        return None
+    return metres
+
+
+def radar_spots(radars: dict[str, dict], rooms: dict[str, dict], rows: list[dict],
+                readings: dict[str, float | None]) -> tuple[dict[int, tuple[float, float]], dict[str, str]]:
+    """{row index: (x_m, y_m)} for the rows a radar places, and each radar's
+    word: "placed"; "crowd", two or more labelled tags in its room (it can't
+    say whose distance it has); or "waiting": no reading (readings, see
+    radar_reading_m), nobody tagged in its room, or none of its ring in the
+    room. Only the one labelled tag in its room (by its name, as sub-zones
+    count them), on its floor, with a spot of its own to start from, is
+    placed: on the ring, nearest that spot (ring_spot). Reads only."""
+    spots: dict[int, tuple[float, float]] = {}
+    status: dict[str, str] = {}
+    for rid, rd in radars.items():
+        status[rid] = "waiting"
+        room, floor, dist = str(rd.get("room") or ""), str(rd.get("floor_id") or ""), readings.get(rid)
+        geo = rooms.get(room) if room else None
+        if dist is None or not isinstance(geo, dict) or str(geo.get("floor_id") or "") != floor:
+            continue
+        here = [i for i, o in enumerate(rows) if _tracked(o) and not o.get("away") and not o.get("outside")
+                and str(o.get("room") or "") == room]
+        if len({str(rows[i]["user_label"]) for i in here}) >= 2:
+            status[rid] = "crowd"
+            continue
+        for i in here:
+            x, y = rows[i].get("x_m"), rows[i].get("y_m")
+            if i in spots or str(rows[i].get("floor_id") or "") != floor \
+                    or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (x, y)):
+                continue
+            spot = ring_spot(geo, float(rd["x_m"]), float(rd["y_m"]), dist, rd.get("facing_deg"), float(x), float(y))
+            if spot is not None:
+                spots[i] = spot
+                status[rid] = "placed"
+    return spots, status
+
+
+def radar_overlay(hass: HomeAssistant, rows: list[dict]) -> None:
+    """The live snapshot's rows as the screen shows them (snapshot_builder,
+    after every other overlay): each one a radar places gets that x_m/y_m and
+    radar_spot. Its room and floor stay; the coordinator's objects and
+    everything that reads them never see this. No radar with both sensors
+    and a room, or sub-zones off: the rows are left exactly as they were."""
+    store = hass.data.get(DOMAIN, {}).get(DATA_SUBZONES)
+    radars = {rid: r for rid, r in (store.radars() if store is not None and enabled(hass) else {}).items()
+              if r.get("presence") and r.get("distance") and r.get("room")}
+    mon = get_monitor(hass)
+    if not radars:
+        mon.radar_status = {}
+        return
+    from homeassistant.util import dt as dt_util  # noqa: PLC0415
+    now = dt_util.utcnow()
+    readings = {rid: radar_reading_m(hass.states.get(r["distance"]), hass.states.get(r["presence"]), now)
+                for rid, r in radars.items()}
+    fab = hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
+    spots, status = radar_spots(radars, fab.rooms_flat() if fab is not None else {}, rows, readings)
+    for i, (x, y) in spots.items():
+        rows[i] = {**rows[i], "x_m": x, "y_m": y, "radar_spot": True}
+    mon.note_radars(hass, status)
+
+
 class SubzoneMonitor:
     """One per install: the membership both entity platforms read, worked
     out once per coordinator update."""
@@ -307,6 +487,26 @@ class SubzoneMonitor:
         self._seen: Any = None
         self._at = 0.0
         self._assisted: set[tuple[str, str]] = set()
+        self.radar_status: dict[str, str] = {}     # each linked radar's last word (radar_spots)
+        self._radar_day = ""
+
+    def note_radars(self, hass: HomeAssistant, status: dict[str, str]) -> None:
+        """The field signal: once a day how many radars are linked; a radar
+        that starts placing someone, and one that starts being passed over
+        for two or more tags in its room, once each time (not per screen)."""
+        from datetime import datetime, timezone  # noqa: PLC0415
+        from .telemetry import bump  # noqa: PLC0415
+        today = datetime.now(timezone.utc).date().isoformat()
+        if self._radar_day != today and bump(hass, "radar_distance:linked", len(status)):
+            self._radar_day = today
+
+        placed, crowd = ({rid for rid, w in status.items() if w == word and self.radar_status.get(rid) != word}
+                         for word in ("placed", "crowd"))
+        if placed:
+            bump(hass, "radar_distance:placed", len(placed))
+        if crowd:
+            bump(hass, "radar_distance:crowd", len(crowd))
+        self.radar_status = dict(status)
 
     def current(self, hass: HomeAssistant, coordinator: Any) -> dict[str, list[str]]:
         data, now = getattr(coordinator, "data", None), time.monotonic()
@@ -347,15 +547,25 @@ def get_monitor(hass: HomeAssistant) -> SubzoneMonitor:
 
 # ── Store ─────────────────────────────────────────────────────────────────────
 
+# What the file keeps: its key -> (the id's prefix, the most there may be, the rule each entry is stored by).
+_KINDS = {"zones": ("sz_", MAX_ZONES, normalise_zone), "radars": ("rd_", MAX_RADARS, normalise_radar)}
+
+
 def _normalise_data(raw: Any) -> dict[str, Any]:
-    zones = raw.get("zones") if isinstance(raw, dict) else None
-    out: dict[str, dict] = {}
-    for zid, z in (zones or {}).items() if isinstance(zones, dict) else ():
-        try:
-            out[str(zid)] = normalise_zone(str(zid), z)
-        except ZoneError:
-            continue   # one unreadable entry never costs the others
-    return {"zones": out}
+    """The file as kept; "radars" only when there is one, so a house without
+    any has the file it always had."""
+    data: dict[str, Any] = {}
+    for kind, (_prefix, _most, norm) in _KINDS.items():
+        items = raw.get(kind) if isinstance(raw, dict) else None
+        out: dict[str, dict] = {}
+        for zid, z in (items or {}).items() if isinstance(items, dict) else ():
+            try:
+                out[str(zid)] = norm(str(zid), z)
+            except ZoneError:
+                continue   # one unreadable entry never costs the others
+        if out or kind == "zones":
+            data[kind] = out
+    return data
 
 
 class SubzoneStore:
@@ -386,30 +596,41 @@ class SubzoneStore:
     def zones(self) -> dict[str, dict]:
         return self._data["zones"]
 
-    async def async_put(self, zid: str | None, zone: Any) -> dict[str, Any]:
-        """Add (zid None) or replace one sub-zone; returns it as stored."""
+    def radars(self) -> dict[str, dict]:
+        return self._data.get("radars") or {}
+
+    def _with(self, kind: str, items: dict[str, dict]) -> dict[str, Any]:
+        new = {**self._data, kind: items}
+        if not new.get("radars"):
+            new.pop("radars", None)
+        return new
+
+    async def async_put(self, zid: str | None, zone: Any, kind: str = "zones") -> dict[str, Any]:
+        """Add (zid None) or replace one sub-zone (or radar, kind "radars"); returns it as stored."""
+        prefix, most, norm = _KINDS[kind]
+        what = "sub-zone" if kind == "zones" else "radar"
         async with self.lock:
-            zones = self._data["zones"]
+            items = self._data.get(kind) or {}
             if zid is None:
-                if len(zones) >= MAX_ZONES:
-                    raise ZoneError(f"at most {MAX_ZONES} sub-zones")
-                zid = "sz_" + secrets.token_hex(4)
-                while zid in zones:
-                    zid = "sz_" + secrets.token_hex(4)
-            elif zid not in zones:
-                raise ZoneError("no such sub-zone")
-            z = normalise_zone(zid, zone)
-            new = {"zones": {**zones, zid: z}}
+                if len(items) >= most:
+                    raise ZoneError(f"at most {most} {what}s")
+                zid = prefix + secrets.token_hex(4)
+                while zid in items:
+                    zid = prefix + secrets.token_hex(4)
+            elif zid not in items:
+                raise ZoneError(f"no such {what}")
+            z = norm(zid, zone)
+            new = self._with(kind, {**items, zid: z})
             await self.store.async_save(new)
             self._data = new
             return z
 
-    async def async_remove(self, zid: str) -> bool:
+    async def async_remove(self, zid: str, kind: str = "zones") -> bool:
         async with self.lock:
-            zones = self._data["zones"]
-            if zid not in zones:
+            items = self._data.get(kind) or {}
+            if zid not in items:
                 return False
-            new = {"zones": {k: v for k, v in zones.items() if k != zid}}
+            new = self._with(kind, {k: v for k, v in items.items() if k != zid})
             await self.store.async_save(new)
             self._data = new
             return True

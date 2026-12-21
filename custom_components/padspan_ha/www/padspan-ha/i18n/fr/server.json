@@ -276,5 +276,7 @@
 "Only its sender or an administrator can cancel a message": "Seul son expéditeur ou un administrateur peut annuler un message",
 "Only an administrator can change Tell a person": "Seul un administrateur peut modifier Message à une personne",
 "That is not a text-to-speech entity": "Ce n’est pas une entité de synthèse vocale",
-"PadSpan already has this key as '{name}', for another phone. It stays that phone's.": "PadSpan a déjà cette clé sous « {name} », pour un autre téléphone. Elle reste à ce téléphone."
+"PadSpan already has this key as '{name}', for another phone. It stays that phone's.": "PadSpan a déjà cette clé sous « {name} », pour un autre téléphone. Elle reste à ce téléphone.",
+"That radar isn't there any more.": "Ce radar n’existe plus.",
+"A radar's sensors can't be PadSpan's own sensors.": "Les capteurs d'un radar ne peuvent pas être des capteurs de PadSpan."
 }
