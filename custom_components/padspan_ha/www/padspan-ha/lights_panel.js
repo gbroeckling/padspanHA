@@ -13,7 +13,7 @@
 */
 
 const APP_VERSION = "0.38.361";
-const BUILD_ID = "20261220T234604Z";
+const BUILD_ID = "20261221T002502Z";
 
 // The stamp on every import below: the b of this module's own URL and nothing
 // else. Home Assistant loads this page with ?v=...&b=... and the panel's

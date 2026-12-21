@@ -31,7 +31,7 @@ BUILD_VERSION = "0.38.361"
 # licence.py. Every copy built carries its own floor and never asks permission.
 EDITION = "full"
 TIER_FLOOR = "free"
-BUILD_ID = "20261220T234604Z"
+BUILD_ID = "20261221T002502Z"
 CHANNEL = "beta"
 
 # Backwards/for convenience
