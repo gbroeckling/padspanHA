@@ -176,6 +176,7 @@ export function render(ctx) {
   const _walkOn = ctx.state.settings?.calibration_room_walk === true;
   if (_walkOn) TABS.push(["walk", t("Walk a room")]);
   else if (cs.tab === "walk") cs.tab = "tune";
+  TABS.push(["radios", t("Radio verifier")]);
   // A tab asked for from elsewhere (?view=calibration&tab=…, the Overview's
   // accuracy tip, Mapping's "Go to Calibration"), whether or not Calibration
   // was opened before; an id that is no tab here is ignored.
@@ -235,8 +236,23 @@ export function render(ctx) {
   if (cs.tab === "tune")  root.appendChild(_tuneTab(ctx, el, cs, calData));
   if (cs.tab === "beacon") root.appendChild(_beaconTuneTab(ctx, el, cs, calData));
   if (cs.tab === "walk" && _walkOn) root.appendChild(_walkTab(ctx, el, cs, calData));
+  if (cs.tab === "radios") root.appendChild(_radiosTab(ctx, el, cs, calData));
 
   return root;
+}
+
+// ── Radio verifier (views/radio_verifier.js, loaded on first use) ────────────
+let _RV = null;
+function _radiosTab(ctx, el, cs, calData) {
+  if (!_RV) {
+    import(`./radio_verifier.js${new URL(import.meta.url).search}`)
+      .then(m => { _RV = m; ctx.actions.renderRooms(); })
+      .catch(e => ctx.toast(t("Could not load the Radio verifier: {why}", { why: ctx.helpers.errorText(e) }), true));
+    return el("div", { class: "muted" }, t("Loading…"));
+  }
+  return _RV.renderVerifier(ctx, el, cs, calData, {
+    findAds: _findBeaconAds, accept: _acceptCalSample, snap: _recordableSnap, phase: tuneLivePhase,
+  });
 }
 
 // ── Walk a room (views/calibration_walk.js, loaded on first use) ─────────────

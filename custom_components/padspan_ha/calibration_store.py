@@ -411,6 +411,18 @@ class CalibrationStore:
         if point.get("robot_spot"):
             clean["robot_spot"] = str(point["robot_spot"])[:120]
             clean["robot_weight"] = max(0.1, min(10.0, _finite(point.get("robot_weight") or clean["weight"], "robot_weight")))
+        # The Radio verifier's check (views/radio_verifier.js, 2026-12-21): which radio the phone was held at, and
+        # where PadSpan placed the phone's beacon at the end of it (None: not placed). Shown by the verifier only.
+        rc = point.get("radio_check")
+        if isinstance(rc, dict) and str(rc.get("source") or ""):
+            pl = rc.get("placed") if isinstance(rc.get("placed"), dict) else None
+            ok = pl is not None and all(isinstance(pl.get(k), (int, float)) and math.isfinite(pl[k]) for k in ("x_m", "y_m"))
+            clean["radio_check"] = {
+                "source": str(rc["source"])[:200],
+                "placed": {"x_m": round(float(pl["x_m"]), 3), "y_m": round(float(pl["y_m"]), 3),
+                           "floor_id": str(pl.get("floor_id") or "")[:80], "room": str(pl.get("room") or "")[:120],
+                           "by": str(pl.get("by") or "")[:40]} if ok else None,
+            }
         # Beacon Tune marks its own points, so a hard relocation can replace
         # them without touching points collected by carrying the same device.
         if point.get("source") == BEACON_TUNE_SOURCE:
