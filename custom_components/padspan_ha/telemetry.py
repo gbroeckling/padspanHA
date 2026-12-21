@@ -650,6 +650,10 @@ EVENTS: frozenset[str] = frozenset({
     "map_deleted", "map_deleted_migrated",
     # 0.38.178: a slim snapshot sent (Optimize for scale) — how many walls use it.
     "snapshot_slim_sent",
+    # Enhanced security on: an answer sent to someone who is not an administrator
+    # without signal readings or device addresses (ws_common.trim_if_enhanced_security),
+    # once per answer: whether the trim ever runs in a real house. Never who or what.
+    "nonadmin_trimmed",
     # 0.38.178, guest tags (guest_tags.py): a tag made a guest tag, a stay
     # started and ended, notices sent / failed / held for quiet hours, an
     # off-limits room entered, a stay ended because its tag went unheard a

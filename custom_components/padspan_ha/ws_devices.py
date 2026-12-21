@@ -24,7 +24,7 @@ from .const import (
     DEFAULT_FLOOR_ID,
     DATA_DEVICE_REGISTRY,
 )
-from .ws_common import admin_if_enhanced_security, _point_in_polygon, id_text, name_text
+from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security, _point_in_polygon, id_text, name_text
 from .quiet_errors import note as _quiet_error
 from .util import AddressRefused, address_url, async_check_address
 
@@ -33,6 +33,7 @@ _LOGGER = logging.getLogger(__name__)
 
 @websocket_api.websocket_command({"type": "padspan_ha/device_registry_list"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_device_registry_list(hass: HomeAssistant, connection, msg) -> None:
     """Return all devices in the Device Registry."""
     from .const import DATA_DEVICE_REGISTRY

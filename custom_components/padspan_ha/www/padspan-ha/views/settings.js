@@ -1551,6 +1551,8 @@ function _settingsPresence(ctx, el){
     t("Live Aboard edits, sharing to its library and its photo reader"),
     t("PadSpan's log"),
     t("Settings that apply to the whole home (the update check, positioning and the rest)"),
+    // ws_common.trim_if_enhanced_security: what a non-admin is sent, not only what they may change.
+    t("Signal strengths, each receiver's readings and distances, and device addresses: everyone else sees where people and things are, not the radio data behind it"),
   ];
   put("privacy", el("div", { class: "card" }, [
     el("div", { class: "h2" }, t("Enhanced security")),

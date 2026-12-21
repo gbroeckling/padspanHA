@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
-from .ws_common import admin_if_enhanced_security
+from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security
 from .const import DOMAIN, DATA_ADAPTIVE, DATA_LOCATION_TRUTH
 from .quiet_errors import note as _quiet_error
 
@@ -30,6 +30,7 @@ async def ws_adaptive_status_get(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command({"type": "padspan_ha/adaptive_fingerprints_get"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_adaptive_fingerprints_get(hass: HomeAssistant, connection, msg) -> None:
     """Return raw adaptive learning fingerprints for heatmap visualization.
 

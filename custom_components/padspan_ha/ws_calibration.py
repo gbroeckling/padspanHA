@@ -14,7 +14,7 @@ import voluptuous as vol
 from typing import Any
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
-from .ws_common import admin_if_enhanced_security
+from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security
 from .telemetry import bump as _bump
 from .const import (
     DOMAIN,
@@ -42,6 +42,7 @@ _LOGGER = logging.getLogger(__name__)
 
 @websocket_api.websocket_command({"type": "padspan_ha/calibration_health_check"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_calibration_health_check(hass: HomeAssistant, connection, msg) -> None:
     """Analyse calibration data quality for the Health Reminder notification.
 
@@ -210,6 +211,7 @@ async def _get_cal_store(hass: HomeAssistant) -> CalibrationStore:
 
 @websocket_api.websocket_command({"type": "padspan_ha/calibration_get"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_calibration_get(hass: HomeAssistant, connection, msg) -> None:
     """Return all calibration points and the cached model stats."""
     cal = await _get_cal_store(hass)
@@ -761,6 +763,7 @@ async def ws_calibration_relearn_radio(hass: HomeAssistant, connection, msg) -> 
 
 @websocket_api.websocket_command({"type": "padspan_ha/calibration_beacon_profiles"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_calibration_beacon_profiles(hass: HomeAssistant, connection, msg) -> None:
     """Compute per-beacon signal profiles grouped by model.
 

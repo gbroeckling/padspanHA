@@ -52,7 +52,7 @@ from .house3d_library import carried_over, without_tokens
 from .house3d_store import (EDIT_SECTIONS, NEWER_MESSAGE, EditError, House3dStore, NewerFile, ReadFailed,
                             apply_edit, async_get_store, empty, enabled, without_pieces, writable)
 from .licence import hass_addon_allowed
-from .ws_common import admin_if_enhanced_security, _tier_at_least
+from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security, _tier_at_least
 from .quiet_errors import note as _quiet_error
 
 _LOGGER = logging.getLogger(__name__)
@@ -79,6 +79,7 @@ async def _loaded(hass: HomeAssistant, connection, msg) -> House3dStore | None:
 
 @websocket_api.websocket_command({"type": "padspan_ha/house3d_get"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_house3d_get(hass: HomeAssistant, connection, msg) -> None:
     store = await _loaded(hass, connection, msg)
     if store is None:

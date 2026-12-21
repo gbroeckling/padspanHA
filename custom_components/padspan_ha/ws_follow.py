@@ -23,7 +23,7 @@ from .const import (
     DATA_DEVICE_REGISTRY,
 )
 from .snapshot_builder import _live_snapshot
-from .ws_common import admin_if_enhanced_security, _get_settings, _invalidate_snapshot_cache, id_text, shallow
+from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security, _get_settings, _invalidate_snapshot_cache, id_text, shallow
 from .quiet_errors import note as _quiet_error
 
 _LOGGER = logging.getLogger(__name__)
@@ -31,6 +31,7 @@ _LOGGER = logging.getLogger(__name__)
 
 @websocket_api.websocket_command({"type": "padspan_ha/room_tags"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_room_tags(hass: HomeAssistant, connection, msg) -> None:
     """
     Return the room→object map used by the UI.
@@ -68,6 +69,7 @@ async def ws_room_tags(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command({"type": "padspan_ha/follow_alert_get"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_follow_alert_get(hass: HomeAssistant, connection, msg) -> None:
     """Return all saved follow-alert configurations (persisted in AlertStore)."""
     from .const import DATA_ALERTS

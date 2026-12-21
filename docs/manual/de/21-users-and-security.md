@@ -69,7 +69,14 @@ Solange sie an ist, kann nur ein Administrator ändern, wie PadSpan für das Hau
   Rest), und Anzeigeeinstellungen, die jeden Bildschirm ändern (den Ruhigen Modus, den Atlas als
   Übersicht, das Layout des Atlas und sein Showcase-Design).
 
-Haushaltsmitglieder können weiter alles wie oben ansehen und nutzen und einem Empfänger seinen Raum
+Wer kein Administrator ist, bekommt außerdem, wo Personen und Dinge sind (den Raum, die Etage, die
+Stelle auf der Karte), aber nicht die Funkdaten dahinter: keine Signalstärken, keine Messwerte oder
+Entfernungen je Empfänger und keine Geräteadressen oder Handy-Schlüssel. Diese erscheinen als `hidden-`
+mit einem Code, überall derselbe, bis Home Assistant neu startet, und die Bildschirme, die rohe Signale
+auflisten, sagen, dass sie einem Administrator vorbehalten sind. Die Attribute der Raumsensoren und
+Tracker, die PadSpan anlegt, gehören zu Home Assistant; die sieht weiterhin jeder, der angemeldet ist.
+
+Haushaltsmitglieder können weiter alles andere wie oben ansehen und nutzen und einem Empfänger seinen Raum
 geben (**Raum festlegen** auf der Karte **Wer ist wo** der Übersicht, oder **Zuweisen** unter
 **Bluetooth-Funkempfänger**), was mit Absicht für alle offen bleibt. Versuchen sie etwas von der
 Liste, sagt PadSpan **„Solange die erweiterte Sicherheit an ist, kann das nur ein Admin ändern“**.

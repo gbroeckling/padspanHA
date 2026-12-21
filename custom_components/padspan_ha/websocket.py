@@ -47,7 +47,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import area_registry
 
-from .ws_common import admin_if_enhanced_security, shallow, ROOMS_MAX
+from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security, shallow, ROOMS_MAX
 from .const import (
     refusal,
     NOT_LOADED_MESSAGE,
@@ -633,6 +633,7 @@ def async_register_websockets(hass: HomeAssistant) -> None:
 
 @websocket_api.websocket_command({"type": "padspan_ha/status"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_status(hass: HomeAssistant, connection, msg) -> None:
     """Return the coordinator's current state dict for the Manage → Health tab."""
     coord = hass.data.get(DOMAIN, {}).get("coordinator")
@@ -651,6 +652,7 @@ async def ws_version(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command({"type": "padspan_ha/model_get"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_model_get(hass: HomeAssistant, connection, msg) -> None:
     """Return floors from HA floor registry, areas from HA area registry, and per-room metadata."""
     # --- Floors: prefer HA floor registry (HA 2024.4+), fall back to ModelStore (the starter house reads the same) ---
@@ -883,6 +885,7 @@ async def ws_integration_reload(hass: HomeAssistant, connection, msg) -> None:
     vol.Optional("limit", default=100): vol.All(int, vol.Clamp(min=1, max=200)),
 })
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_movement_history_get(hass: HomeAssistant, connection, msg) -> None:
     """Return recent movement history entries."""
     from .const import DATA_MOVEMENT
@@ -902,6 +905,7 @@ async def ws_movement_history_get(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command({"type": "padspan_ha/lost_and_found_get"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_lost_and_found_get(hass: HomeAssistant, connection, msg) -> None:
     """Return every object's last-confirmed room + when — persisted, never
     reset to Unknown (see lost_and_found_store.py's own header)."""
@@ -938,6 +942,7 @@ async def ws_lost_and_found_forget(hass: HomeAssistant, connection, msg) -> None
     vol.Optional("max_frames", default=4000): vol.All(int, vol.Clamp(min=1, max=4000)),
 })
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_traceback_get(hass: HomeAssistant, connection, msg) -> None:
     """Return traceback position frames for playback."""
     from .const import DATA_TRACEBACK
@@ -962,6 +967,7 @@ async def ws_traceback_get(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command({"type": "padspan_ha/traceback_objects"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_traceback_objects(hass: HomeAssistant, connection, msg) -> None:
     """Return all object keys seen in traceback history."""
     from .const import DATA_TRACEBACK
@@ -983,6 +989,7 @@ async def ws_traceback_objects(hass: HomeAssistant, connection, msg) -> None:
     vol.Optional("days", default=7): vol.All(int, vol.Range(min=1, max=7)),
 })
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_insights_get(hass: HomeAssistant, connection, msg) -> None:
     """Aggregate TracebackStore frames into time-in-room / entries / occupancy.
 
@@ -1199,6 +1206,7 @@ async def ws_logs_get(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command({"type": "padspan_ha/tags_status"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_tags_status(hass: HomeAssistant, connection, msg) -> None:
     """Return HA Tags integration status and followed object tag mappings."""
     try:

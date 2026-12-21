@@ -1,0 +1,162 @@
+# What a non-admin user receives from PadSpan HA
+
+An audit of every WebSocket command, subscription and HTTP view that a Home Assistant user who is
+**not** an administrator can call, and what each one sends back. Written for the Enhanced security
+trim (`ws_common.trim_if_enhanced_security`, December 2026). It names field keys and files only; it
+holds no data from any house.
+
+## How to read it
+
+**Carries** marks what the answer holds:
+
+| Mark | Meaning |
+|---|---|
+| R | raw RSSI or other signal strength (dBm, `rssi`, `tx_power`, a receiver's Wi-Fi signal) |
+| P | per-receiver readings or distances (a list or map keyed by receiver with a reading in it) |
+| L | a list of the receivers themselves (their ids, names or positions) |
+| A | device addresses (MAC), IRKs or iBeacon UUIDs |
+| C | calibration points |
+| O | other people's raw data (every tracked device, not only the caller's) |
+
+Two facts run through the whole table:
+
+- **An object's key is an address.** A tracked device's key is `ble:<MAC>`, a bare MAC,
+  `ibeacon:<UUID>:<major>:<minor>`, or, for a phone known by its IRK, `irk:<the IRK in hex>`
+  (`private_ble_resolver.py`, `canonical_id`). So anything keyed by object key carries A, and for an
+  iPhone it carries the IRK itself, whatever field it is in.
+- **A receiver's `source` is usually its Bluetooth MAC.** Anything keyed by source is L, and A too.
+
+**Before** is the gate as it was before this change: *admin* (`require_admin`), *switch*
+(`@admin_if_enhanced_security`: refused to a non-admin only while Enhanced security is on) or
+*open*. **Now** is what a non-admin gets while Enhanced security is on: *trimmed* (the command
+carries `@trim_if_enhanced_security`), *refused* (switch), or *as before*.
+
+With Enhanced security **off**, every answer is exactly what it was before this change.
+
+## The trim
+
+While Enhanced security is on, an answer to someone who is not an administrator is copied and:
+
+- every key containing `rssi` is removed, except four that are settings or a confidence
+  (`rssi_margin_confidence`, `rssi_capture_enabled`, `rssi_capture_retention_days`, `scanner_min_rssi`),
+  and so are `tx_power`, `wifi_signal`, `distance`, `espresense_distance`, `spatial_debug`, `irk_hex`,
+  `uuid`, `ibeacon_uuid`, `ibeacon_major`, `ibeacon_minor`, `transmitting_id`, `espresense_id` and
+  `_dedup_reason`;
+- `sources`, `scanner_readings`, `per_scanner`, `scanner_best`, `fingerprints`, `advertisements`,
+  `source_distances_m`, `manufacturer_data`, `service_data`, `knn_diag`, `debug` and `attributes`
+  become empty (a list stays a list, a map a map, so a screen that walks them still works);
+- every MAC (`AA:BB:CC:DD:EE:FF`), every IRK after `irk:` or `irk_`, and every iBeacon UUID after
+  `ibeacon:` becomes `hidden-` and 12 hex digits, in values and in map keys alike. The stand-in is an
+  HMAC with a secret made when PadSpan starts, so it is the same in every answer (a followed device, a
+  room's list, Traceback and the Atlas still match up), means nothing outside this house, and changes
+  when Home Assistant restarts.
+
+What stays: rooms, floors, positions (`x_m`, `y_m`, `x_frac`, `y_frac`), confidence, labels and
+names, `padspan_id`, kinds, ages and counts.
+
+A stand-in the caller sends back (Follow, "this is me", a Traceback key, a device's "how known") is
+turned back into the real value before the command runs. One this house never gave out is refused
+with `not_found` and changes nothing.
+
+An administrator is never trimmed.
+
+## WebSocket commands open to a non-admin
+
+### Trimmed now
+
+| Command | Module | Returns | Carries | Before | Now |
+|---|---|---|---|---|---|
+| `live_snapshot` | snapshot_builder | the live snapshot: objects, radios, adverts, room lists | R P L A O | open | trimmed |
+| `objects_held` | snapshot_builder | strangers' object rows left out of a big crowd's update | R P L A O | open | trimmed |
+| `adverts_held` | snapshot_builder | raw advertisements held back from the snapshot | R P L A O | open | trimmed |
+| `status` | websocket | the coordinator: `room_tag_map` (room to object keys) | A O | open | trimmed |
+| `model_get` | websocket | floors, rooms, `scanners` and `scanner_positions_m` keyed by source, `beacon_positions_m` keyed by object key | L A | open | trimmed |
+| `movement_history_get` | websocket | room changes: `device` is the object key | A O | open | trimmed |
+| `lost_and_found_get` | websocket | last rooms of identified devices, keyed by object key | A O | open | trimmed |
+| `traceback_get` | websocket | 7 days of positions: `k` (key), `rssi`, `src` (best receiver) | R L A O | open | trimmed |
+| `traceback_objects` | websocket | every object seen in the window: `key`, name, kind | A O | open | trimmed |
+| `insights_get` | websocket | time in each room per object, keyed by object key | A O | open | trimmed |
+| `tags_status` | websocket | followed tags: `object_key`, `tag_id` (built from the address) | A O | open | trimmed |
+| `settings_get`, `settings_set` (reply) | ws_settings | the settings: `followed_addrs`, `room_tag_map`, `excluded_objects`, `scanner_offsets`, `scanner_min_rssi`, `excluded_scanners`, `excluded_since`, `atlas_3d_carries`, `ingest_rules` hold addresses and sources | L A | open (`irk_hex` already left out for a non-admin) | trimmed |
+| `calibration_get` | ws_calibration | every calibration point with `scanner_readings` (`rssi_samples`, `mean_rssi`), `device_id`; the model's per-scanner stats | R P L A C O | open | trimmed |
+| `calibration_beacon_profiles` | ws_calibration | per-beacon signal profiles: `device_id`, `per_scanner`, `avg_rssi`, `tx_power` | R P L A O | open | trimmed |
+| `calibration_health_check` | ws_calibration | `scanner_summary` (`mean_rssi`), `scanner_anomalies` | R L | open | trimmed |
+| `adaptive_fingerprints_get` | ws_adaptive | learned RSSI per room and receiver | R P L | open | trimmed |
+| `ha_entities_audit` | ws_diagnostics | every PadSpan entity: `unique_id` holds the key (an IRK for a phone), per-scanner distance states | P A O | open | trimmed |
+| `positioning_diag` | ws_diagnostics | the decision chain per labelled device: `scanners[].rssi`, `rssi_top3`, `spatial_debug` | R P O | open | trimmed |
+| `propagation_health` | ws_diagnostics | path-loss fit per receiver: `source`, `rssi_1m` | R L | open | trimmed |
+| `system_critics` | ws_diagnostics | `scanner_critics` keyed by source | L | open | trimmed |
+| `fabric_health` | ws_fabric | `scanners`, `scanner_positions_m` keyed by source | L A | open | trimmed |
+| `device_registry_list` | ws_devices | every device's identities: `mac`, `ibeacon`, `irk:<hex>` | A O | open | trimmed |
+| `object_label_list` | ws_objects | labels keyed by object key | A O | open | trimmed |
+| `device_how_known` | ws_objects | a sentence about the object the caller sends | (echo) | open | trimmed (the key sent back is restored) |
+| `companion_discover` | ws_companion | every Companion App phone: `uuid`, `ibeacon_key`, `irk_canonical` (the IRK), `attributes`; a `debug` block with live iBeacons and their RSSI | R A O | open | trimmed |
+| `private_ble_status` | ws_irk | every IRK device: `canonical_id` (the IRK) | A O | open | trimmed |
+| `radio_audit` | ws_radios | every receiver: `source`, its HA device's `macs` and identifiers | L A | open | trimmed |
+| `follow_alert_get` | ws_follow | Follow alerts keyed by object key (with the e-mail or notify target) | A O | open | trimmed (keys; the targets stay, see below) |
+| `room_tags` | ws_follow | `room_tag_map` keyed by room, object keys inside | A O | open | trimmed |
+| `house3d_get` | ws_house3d | Live Aboard's house: `devices` keyed by `ble:<MAC>` or a receiver's source | L A | open | trimmed |
+| `maps_list` | ws_maps | plans with `receivers[].source` and `beacons[].key` | L A | open | trimmed |
+| `setup_phones` | setup_checks | phones followed: a nameless one shows its `irk:<hex>` or iBeacon key | A | open | trimmed |
+
+### Carry none of it: as before
+
+Counts, names, rooms, lights, entity ids or the caller's own input only.
+
+| Command(s) | Module | Note |
+|---|---|---|
+| `version`, `vacation_log_get`, `vacation_preview`, `vacation_lights`, `flood_reset` | websocket | light and sensor entity ids |
+| `adaptive_status_get` | ws_adaptive | counts |
+| `calibration_room_walk_preview` | ws_calibration | sums up the readings the caller sent (and it needs the room walk switched on) |
+| `my_apple_devices` | ws_companion | the caller's own iPhones by name and model |
+| `auto_diagnostics` | ws_diagnostics | checks; `detail` can hold the last error text |
+| `fabric_truth_candidates` | ws_fabric | room shapes for one floor |
+| `forensics_stats` | ws_forensics | counts only |
+| `occupancy_estimate` | ws_occupancy | people by name and room (where people are: allowed) |
+| `bright_import_status`, `house3d_import_preview`, `house3d_library_search`, `house3d_library_get`, `maps_image_urls` | various | files and links |
+| `notify_services_list`, `notify_test` | ws_notify | notify services |
+| `subzones_list`, `lights_follow_get`, `tell_status`, `tell_send`, `tell_room`, `tell_cancel`, `guests_here` | various | people by name and room (allowed; `guests_here` already gives nobody to a non-admin while the switch is on) |
+| `energy_get`, `power_teams_get`, `power_team_sleep` | energy, power_team | power and lights |
+| `emergency_status`, `emergency_test`, `emergency_force_off`, `emergency_member` | emergency_test | lights |
+| `wled_exact_list`, `wled_look_get`, `wled_devices`, `wled_get`, `wled_state`, `wled_backups`, `wled_teams_get`, `wled_power`, `wled_identify`, `wled_live` | wled_exact, ws_wled | the light controller's own data (see below) |
+| `robot_vacuum_atlas`, `robot_vacuum_clean`, `robot_fleet` | ws_robot_atlas, ws_robot_fleet | the robovac's state |
+| `rooms_overlap`, `setup_tips` | setup_checks | the caller's input; tips are empty for a non-admin |
+| `telemetry_preview`, `telemetry_event` | ws_telemetry | the usage report (shared-safe by its own check) |
+| `screens_join`, `screens_update` | screens | a subscription: reload and announce commands only |
+| `motion_reconnects` | motion_reconnects | a subscription: motion sensors' entity ids |
+| `radio_area_set` | ws_radios | the Assign button: stays open to everyone, by the owner's rule |
+
+### Refused while the switch is on
+
+The 69 commands with `@admin_if_enhanced_security` (`tests/test_enhanced_security.py`, `GATED`) change
+the home's shared setup, or read what is an administrator's, and are refused to a non-admin while
+the switch is on. One of them is PadSpan's log, `logs_get`, whose lines can name devices by address
+and say which room they are in. With the switch off they are open as before.
+
+### Administrators only, always
+
+176 commands carry Home Assistant's `require_admin` (backups, restores, IRK management, forensics
+queries, capture, factory reset and the rest). A non-admin never reaches them.
+
+## HTTP views
+
+| View | Serves | Gate |
+|---|---|---|
+| `MapImageView` (`map_image_view.py`) | a floor plan's picture, by map id | any signed-in user (Bearer token or a signed link); no device data |
+| static paths (`panel.py`) | the panel's own files, icons | none needed: shipped files only |
+
+## Outside PadSpan's answers (not changed)
+
+- **Entity attributes.** The room sensors and trackers PadSpan makes for a labelled device are
+  Home Assistant entities, and their attributes include `address`, `rssi`, `sources` (each
+  receiver's reading), `all_addresses`, `ibeacon_uuid`; each per-scanner distance sensor's state is a
+  distance. Home Assistant shows entity attributes to every signed-in user. Trimming them would change
+  them for administrators and automations too, so this change leaves them; it is a decision for the
+  owner.
+- **Bus events.** `padspan_device_arrived`, `padspan_room_change`, `padspan_nfc_identify_result`
+  (with `rssi`) and `padspan_phone_autolinked` carry object keys. Home Assistant lets a non-admin
+  subscribe only to its own short list of event types, which these are not on.
+- **Follow alerts' targets.** `follow_alert_get` still sends each alert's e-mail or notify target to
+  any user (the keys are trimmed). They are not radio data, so not part of this trim.
+- **WLED's own data.** `wled_get` passes WLED's JSON through (its own MAC, IP, Wi-Fi signal and Wi-Fi
+  scan). That is the light controller's data, not anyone's whereabouts.

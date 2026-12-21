@@ -14,7 +14,7 @@ from typing import Any
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
-from .ws_common import admin_if_enhanced_security, finite_float, id_text, note_text, shallow, PINS_MAX, ROOMS_MAX
+from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security, finite_float, id_text, note_text, shallow, PINS_MAX, ROOMS_MAX
 from .const import (
     NOT_LOADED_MESSAGE,
     DOMAIN,
@@ -47,6 +47,7 @@ _last_receiver_prune: float = _time.monotonic() + 900
 
 @websocket_api.websocket_command({"type": "padspan_ha/maps_list"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_maps_list(hass: HomeAssistant, connection, msg) -> None:
     """Return all maps.  Auto-prune is deliberately disabled (see v0.6.72 fix)."""
     global _last_receiver_prune

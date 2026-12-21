@@ -34,7 +34,7 @@ from .bluetooth_live import get_bluetooth_live
 from .ws_common import require_admin_if_enhanced, _LIGHT_SHAPE_KINDS, _OBJECT_HISTORY_DAYS_DEFAULT, _OBJECT_HISTORY_DAY_CHOICES, _get_settings, _invalidate_snapshot_cache
 from .quiet_errors import note as _quiet_error
 from .util import address_refusal
-from .ws_common import id_text, name_text, shallow, SETTINGS_LIST_MAX
+from .ws_common import id_text, name_text, shallow, trim_if_enhanced_security, SETTINGS_LIST_MAX
 
 # A setting's list or map of ids, addresses or rules: far longer than a home's
 # (its longest holds 14), never nested past ws_common.DEPTH_MAX.
@@ -684,6 +684,7 @@ _EVERYONE_KEYS = frozenset({
 @websocket_api.websocket_command({"type": "padspan_ha/settings_get"})
 
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
     from .presence_coordinator import PresenceCoordinator  # noqa: PLC0415
     # From the free basics' moment, Live Aboard comes on once with the next read (settings_store.free_basics_3d_once).
@@ -955,6 +956,7 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
     }
 )
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
     """Persist one or more settings changes.
 

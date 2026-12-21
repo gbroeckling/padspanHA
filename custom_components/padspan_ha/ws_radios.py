@@ -27,7 +27,7 @@ from .const import (
 )
 from .bluetooth_live import get_bluetooth_live
 from .ws_calibration import _get_cal_store
-from .ws_common import admin_if_enhanced_security, _invalidate_snapshot_cache, RadioDeviceIndex, finite_float, id_text
+from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security, _invalidate_snapshot_cache, RadioDeviceIndex, finite_float, id_text
 from .util import ha_device_config_entries
 from .quiet_errors import note as _quiet_error
 
@@ -284,6 +284,7 @@ def live_radios(hass: HomeAssistant) -> list[dict[str, Any]]:
 
 @websocket_api.websocket_command({"type": "padspan_ha/radio_audit"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_radio_audit(hass: HomeAssistant, connection, msg) -> None:
     """Cross-reference BLE radios with ESPHome devices and fabric scanners.
 

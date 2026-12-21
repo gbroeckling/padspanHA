@@ -74,6 +74,7 @@ from .presence_rules import away_timeout_s, is_away
 from .util import ha_device_config_entries, ha_devices
 from .ws_common import (
     RadioDeviceIndex,
+    trim_if_enhanced_security,
     radio_display,
     _ALL_ADDR_CAP,
     _DATA_SNAPSHOT_CACHE,
@@ -4501,6 +4502,7 @@ async def _held_adverts_answer(hass: HomeAssistant, recent_ok: bool) -> dict[str
 
 @websocket_api.websocket_command({"type": "padspan_ha/adverts_held"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_adverts_held(hass: HomeAssistant, connection, msg) -> None:
     """The adverts a big crowd's live update leaves out (held_adverts), for a
     screen that lists adverts, when it opens (panel.js _mergeHeldAds)."""
@@ -4510,6 +4512,7 @@ async def ws_adverts_held(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command({"type": "padspan_ha/objects_held"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_objects_held(hass: HomeAssistant, connection, msg) -> None:
     """The strangers a big crowd's live update leaves out (held_objects), for
     the screens that list them, when opened (views/held_objects.js). With the
@@ -4522,6 +4525,7 @@ async def ws_objects_held(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command({"type": "padspan_ha/live_snapshot", vol.Optional("slim"): bool})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_live_snapshot(hass: HomeAssistant, connection, msg) -> None:
     """Return the full live snapshot to the panel, enriched with presence + calibration data.
 

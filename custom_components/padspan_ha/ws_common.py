@@ -10,8 +10,11 @@ Split out of websocket.py; registration stays there.
 from __future__ import annotations
 
 import functools
+import hashlib
+import hmac
 import logging
 import math
+import os
 import re
 from typing import Any, NamedTuple
 
@@ -355,6 +358,161 @@ def admin_if_enhanced_security(func):
         await func(hass, connection, msg)
     _gated.enhanced_security_gated = True
     return _gated
+
+
+# ── Enhanced security: what a non-admin is sent ──────────────────────────────
+# With the switch on, a caller who is not an administrator gets where people
+# and things are (room, floor, the position shown) but not the radio data
+# behind it: no signal strengths, no per-receiver readings or distances, no
+# raw advertisement bytes, and every device address, IRK and iBeacon UUID
+# replaced by a stand-in ("hidden-" and 12 hex digits). The stand-in is the
+# same in every answer, so the panel's lists still match up (a followed
+# device, the Traceback of a key, the Atlas's people); one sent back by that
+# caller (Follow, "this is me", a Traceback key) is turned back into the real
+# one before the command sees it. Stand-ins change when Home Assistant
+# restarts. Answers to an administrator, and every answer with the switch
+# off, go out untouched. Commands carry it as @trim_if_enhanced_security.
+_TRIM_EMPTY = frozenset({
+    "sources", "scanner_readings", "per_scanner", "scanner_best", "fingerprints", "advertisements",
+    "source_distances_m", "manufacturer_data", "service_data", "knn_diag", "debug", "attributes",
+})
+_TRIM_DROP = frozenset({
+    "tx_power", "wifi_signal", "distance", "espresense_distance", "spatial_debug", "irk_hex",
+    "uuid", "ibeacon_uuid", "ibeacon_major", "ibeacon_minor", "transmitting_id", "espresense_id", "_dedup_reason",
+})
+# Named "rssi" but settings or a confidence, not a reading: kept.
+_TRIM_KEEP = frozenset({"rssi_margin_confidence", "rssi_capture_enabled", "rssi_capture_retention_days",
+                        "scanner_min_rssi"})
+_TRIM_MAC_RE = re.compile(r"(?<![0-9A-Fa-f])(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f])")
+_TRIM_IRK_RE = re.compile(r"(?i)(?<=irk[:_])[0-9a-f]{32}(?![0-9a-f])")
+_TRIM_IBEACON_RE = re.compile(r"(?i)(?<=ibeacon:)[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}(?![0-9a-f])")
+_TRIM_HIDDEN_RE = re.compile(r"(?i)hidden-[0-9a-f]{12}(?![0-9a-f])")
+_HIDDEN_MAX = 20000          # stand-ins remembered for the way back; the oldest go first
+_DATA_HIDDEN = "_enhanced_security_hidden"
+
+
+def _hidden(hass: HomeAssistant) -> dict:
+    """This run's secret and its stand-ins (lower-case stand-in -> real value)."""
+    dom = hass.data.setdefault(DOMAIN, {})
+    h = dom.get(_DATA_HIDDEN)
+    if h is None:
+        h = dom[_DATA_HIDDEN] = {"salt": os.urandom(16), "back": {}}
+    return h
+
+
+def _hide(h: dict, real: str) -> str:
+    norm = real.upper() if ":" in real else real.lower()
+    token = "hidden-" + hmac.new(h["salt"], norm.encode(), hashlib.sha256).hexdigest()[:12]
+    back = h["back"]
+    if token not in back:
+        if len(back) >= _HIDDEN_MAX:
+            for old in list(back)[: _HIDDEN_MAX // 10]:
+                del back[old]
+        back[token] = norm
+    return token
+
+
+def _hide_text(h: dict, s: str) -> str:
+    if len(s) < 17 or (":" not in s and "_" not in s):
+        return s
+    s = _TRIM_MAC_RE.sub(lambda m: _hide(h, m.group(0)), s)
+    s = _TRIM_IRK_RE.sub(lambda m: _hide(h, m.group(0)), s)
+    return _TRIM_IBEACON_RE.sub(lambda m: _hide(h, m.group(0)), s)
+
+
+def _trim(h: dict, value: Any) -> Any:
+    if isinstance(value, dict):
+        out = {}
+        for k, v in value.items():
+            if isinstance(k, str):
+                if k in _TRIM_DROP or ("rssi" in k.lower() and k not in _TRIM_KEEP):
+                    continue
+                if k in _TRIM_EMPTY:
+                    out[k] = type(v)() if isinstance(v, (list, dict)) else None
+                    continue
+                k = _hide_text(h, k)
+            out[k] = _trim(h, v)
+        return out
+    if isinstance(value, (list, tuple, set)):
+        return [_trim(h, v) for v in value]
+    if isinstance(value, str):
+        return _hide_text(h, value)
+    return value
+
+
+def trims_for(hass: HomeAssistant, connection) -> bool:
+    """Whether answers to this caller are trimmed: the switch on and a caller
+    who is not a Home Assistant administrator."""
+    if not enhanced_security_on(hass):
+        return False
+    user = getattr(connection, "user", None)
+    return not (user is not None and getattr(user, "is_admin", False) is True)
+
+
+def trimmed_for(hass: HomeAssistant, connection, payload: Any) -> Any:
+    """The payload as this caller may have it: itself (the same object) for an
+    administrator or with the switch off, else a trimmed copy."""
+    if not trims_for(hass, connection):
+        return payload
+    return _trim(_hidden(hass), payload)
+
+
+def _unhide(h: dict, value: Any) -> tuple[Any, bool]:
+    """Stand-ins in what a trimmed caller sent, back to the real values.
+    Returns (value, every stand-in was known)."""
+    known = True
+
+    def _one(m):
+        nonlocal known
+        real = h["back"].get(m.group(0).lower())
+        if real is None:
+            known = False
+            return m.group(0)
+        return real
+
+    def _walk(v):
+        if isinstance(v, str):
+            return _TRIM_HIDDEN_RE.sub(_one, v) if "idden-" in v.lower() else v
+        if isinstance(v, dict):
+            return {_walk(k): _walk(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [_walk(x) for x in v]
+        return v
+    return _walk(value), known
+
+
+class _TrimmedConnection:
+    """The caller's connection, its results trimmed on the way out."""
+
+    def __init__(self, hass: HomeAssistant, connection) -> None:
+        self._hass, self._conn = hass, connection
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
+    def send_result(self, msg_id, result=None) -> None:
+        from .telemetry import bump  # noqa: PLC0415
+        bump(self._hass, "nonadmin_trimmed")
+        self._conn.send_result(msg_id, _trim(_hidden(self._hass), result))
+
+
+def trim_if_enhanced_security(func):
+    """trimmed_for() for a whole command's answer, and the way back for the
+    stand-ins in its message. Goes directly above the handler's `async def`,
+    under @websocket_api.async_response."""
+    @functools.wraps(func)
+    async def _trimmed(hass: HomeAssistant, connection, msg) -> None:
+        if not trims_for(hass, connection):
+            await func(hass, connection, msg)
+            return
+        msg, known = _unhide(_hidden(hass), msg)
+        if not known:
+            connection.send_error(msg["id"], "not_found",
+                                  "That device is no longer known here: reload the page")
+            return
+        await func(hass, _TrimmedConnection(hass, connection), msg)
+    _trimmed.enhanced_security_trimmed = True
+    return _trimmed
 
 
 # Days a lapsed or unverifiable licence keeps working. Covers a house that is

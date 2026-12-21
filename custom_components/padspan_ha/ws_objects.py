@@ -27,7 +27,7 @@ from .device_detail import describe as _describe
 from .telemetry import bump as _bump
 from .beacon_identity import own_address
 from .shared_beacons import is_shared_id, other_names_of
-from .ws_common import admin_if_enhanced_security, _DEFAULT_IBEACON_UUIDS, _invalidate_snapshot_cache, id_text, name_text
+from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security, _DEFAULT_IBEACON_UUIDS, _invalidate_snapshot_cache, id_text, name_text
 from .quiet_errors import note as _quiet_error
 
 _LOGGER = logging.getLogger(__name__)
@@ -362,6 +362,7 @@ async def ws_object_label_delete(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command({"type": "padspan_ha/object_label_list"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_object_label_list(hass: HomeAssistant, connection, msg) -> None:
     """Return all stored object labels from ObjectStore + DeviceRegistry."""
     obj_store = hass.data.get(DOMAIN, {}).get(DATA_OBJECTS)
@@ -468,6 +469,7 @@ _HOW_KNOWN_FIELDS: dict[str, type] = {
 
 @websocket_api.websocket_command({"type": "padspan_ha/device_how_known", vol.Required("object"): dict})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_device_how_known(hass: HomeAssistant, connection, msg) -> None:
     """The device window's "How we know": left off the snapshot, which goes to every
     screen every 5 s, and worked out from the fields the window already has."""

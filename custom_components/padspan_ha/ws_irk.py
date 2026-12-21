@@ -21,7 +21,7 @@ from .private_ble_resolver import get_resolver as _get_ble_resolver
 from .ws_common import SETTINGS_LIST_MAX
 from .telemetry import bump as _bump
 from .quiet_errors import note as _quiet_error
-from .ws_common import id_text
+from .ws_common import id_text, trim_if_enhanced_security
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -92,6 +92,7 @@ def _looks_like_a_beacon_uuid(hass: HomeAssistant, irk_bytes: bytes) -> str | No
 
 @websocket_api.websocket_command({"type": "padspan_ha/private_ble_status"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_private_ble_status(hass: HomeAssistant, connection, msg) -> None:
     """Return Private BLE Device resolver status for the UI setup wizard.
 

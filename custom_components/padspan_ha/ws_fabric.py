@@ -38,7 +38,7 @@ from .fabric_truth import cluster_count as _cluster_count, geom_bbox_m as _geom_
 from .licence import hass_addon_allowed, placement_tier
 from .model_store import KEEP_HEIGHT
 from .snapshot_builder import _live_snapshot
-from .ws_common import (admin_if_enhanced_security, _invalidate_snapshot_cache, _tier_at_least, finite_float,
+from .ws_common import (admin_if_enhanced_security, trim_if_enhanced_security, _invalidate_snapshot_cache, _tier_at_least, finite_float,
                         id_text, metres, name_text, shallow, POSITION_MAX_M)
 from .ws_backup import _auto_backup
 from .telemetry import OPEN_EDGE_ACTIONS, bump as _bump
@@ -1297,6 +1297,7 @@ async def ws_fabric_map_reanchor(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command({"type": "padspan_ha/fabric_health"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_fabric_health(hass: HomeAssistant, connection, msg) -> None:
     """Run diagnostic checks on the positioning fabric (Phase 1-3)."""
     checks: list[dict[str, Any]] = []

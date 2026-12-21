@@ -204,6 +204,8 @@ export function render(ctx){
     tblWrap.appendChild(tbl);
     const scannerCard = el("div",{class:"card",style:"grid-column:1/-1"});
     scannerCard.appendChild(el("div",{style:"font-weight:700;margin-bottom:8px"},"Per-Scanner Breakdown"));
+    const radioNote = ctx.helpers.radioDataNote ? ctx.helpers.radioDataNote() : null;
+    if (radioNote) scannerCard.appendChild(radioNote);
     scannerCard.appendChild(tblWrap);
     grid.appendChild(scannerCard);
   }
