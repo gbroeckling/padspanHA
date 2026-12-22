@@ -826,6 +826,10 @@ ws_calibration:health_maps
 ws_calibration:heldout
 ws_calibration:note_points_seen
 ws_calibration:pins
+ws_common:es_learn
+ws_common:es_safe_ids
+ws_common:es_secret_load
+ws_common:es_secret_save
 ws_common:init
 ws_common:is_rpa_addr
 ws_common:object_history_ttl_s

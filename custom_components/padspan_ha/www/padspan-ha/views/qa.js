@@ -593,7 +593,8 @@ export function render(ctx){
       } else if(totalDevices === 0 && overlaps.length === 0){
         // No overlap with any other radio — could be too far away, not enough data yet
         health = "Unknown"; healthColor = "#94a3b8"; healthIcon = "\u2753";
-        reason = "No advertisements yet \u2014 may be out of range of other radios";
+        const radioNote = ctx.helpers.radioDataNote ? ctx.helpers.radioDataNote() : null;   // Enhanced security: no adverts sent
+        reason = radioNote ? radioNote.textContent : "No advertisements yet \u2014 may be out of range of other radios";
       } else if(totalDevices === 0 && radios.filter(rx => rx.source !== src && (radioDevSets[rx.source]||new Set()).size > 0).length > 0){
         // Has nearby radios with data but hears nothing — likely a problem
         health = "Unhealthy"; healthColor = "#ef5350"; healthIcon = "\uD83D\uDD34";

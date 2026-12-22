@@ -34,7 +34,7 @@ from .const import (
 )
 from .bluetooth_live import get_bluetooth_live
 from .quiet_errors import listing as _quiet_listing, note as _quiet_error
-from .ws_common import trim_if_enhanced_security
+from .ws_common import trim_if_enhanced_security, trims_for
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -1061,6 +1061,9 @@ async def ws_ha_entities_audit(hass: HomeAssistant, connection, msg) -> None:
         "scanner_distance": "Build micro-zones — trigger per-scanner when distance < 1.2 m for room-within-room control.",
     }
 
+    # Enhanced security on and a caller who is not an administrator: a distance sensor's state is a reading
+    # (to its nearest receiver, or to one named receiver), so it is not sent; the entity and its type are.
+    _no_readings = trims_for(hass, connection)
     for entry in er.entities.values():
         if entry.platform != DOMAIN:
             continue
@@ -1126,7 +1129,7 @@ async def ws_ha_entities_audit(hass: HomeAssistant, connection, msg) -> None:
             "unique_id": uid,
             "type": etype,
             "device_label": dev_label,
-            "state": state_val,
+            "state": None if _no_readings and etype in ("distance", "scanner_distance") else state_val,
             "last_changed": last_changed,
             "last_updated": last_updated,
             "disabled_by": str(entry.disabled_by) if entry.disabled_by else None,

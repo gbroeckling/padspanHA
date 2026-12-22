@@ -4536,6 +4536,7 @@ async def ws_live_snapshot(hass: HomeAssistant, connection, msg) -> None:
       4. Attaches calibration status metadata for the Setup tab
     """
     snap = await _live_snapshot(hass)
+    _build = snap          # the cached build this answer is made from (Enhanced security's trimmed copy is per build)
     from .perf_sampler import note_snapshot_request  # noqa: PLC0415
     note_snapshot_request(hass)
 
@@ -4838,4 +4839,8 @@ async def ws_live_snapshot(hass: HomeAssistant, connection, msg) -> None:
         except Exception as err:  # noqa: BLE001 — the full one goes instead
             _quiet_error("snapshot:ws_slim")
             _LOGGER.debug("Slim snapshot not made: %s", err)
+    # A screen Enhanced security trims (ws_common._TrimmedConnection): every one polling this build gets one copy.
+    _same_build = getattr(type(connection), "trim_same_build", None)
+    if _same_build is not None:
+        connection.trim_same_build(_build, bool(msg.get("slim")))
     connection.send_result(msg["id"], {"snapshot": snap})

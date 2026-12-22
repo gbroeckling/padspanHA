@@ -3363,7 +3363,8 @@ export function renderClassic(ctx){
             lines.push(`  position: ${d.spatial_xy}`);
           }
           // Line 4: top scanners
-          const top = (d.scanners || []).map(s => `${s.room}=${s.rssi}[${s.floor}]`).join(", ");
+          // No rssi for a non-admin with Enhanced security on: the room and floor alone.
+          const top = (d.scanners || []).map(s => s.rssi != null ? `${s.room}=${s.rssi}[${s.floor}]` : `${s.room}[${s.floor}]`).join(", ");
           lines.push(`  scanners(${d.ema_count}/${d.ema_with_pos}pos): ${top}`);
           // Line 5: vote window
           if (d.votes && d.votes.length) {

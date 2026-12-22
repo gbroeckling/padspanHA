@@ -311,6 +311,7 @@ export function render(ctx) {
   }));
 
   const body = el("tbody", {});
+  const radioNote = ctx.helpers.radioDataNote ? ctx.helpers.radioDataNote() : null;
   for (const r of shown) {
     const place = el("button", { class: "btn inline rx-place", "data-place": r.source,
       title: r.placed ? t("On {plan}. Opens Mapping with this receiver selected.", { plan: r.placed.mapName || t("a floor plan") }) : t("Opens Mapping to put this receiver on a floor plan.") },
@@ -334,7 +335,7 @@ export function render(ctx) {
       el("td", { "data-label": col.height }, _heightCell(ctx, el, r, editable)),
       el("td", { "data-label": col.offset }, _offsetCell(ctx, el, r, editable)),
       el("td", { "data-label": col.status }, status),
-      el("td", { "data-label": col.devices, class: "rx-num", title: t("Different devices heard in the last {n} seconds", { n: HEARD_NOW_S }) }, String(r.devices)),
+      el("td", { "data-label": col.devices, class: "rx-num", title: t("Different devices heard in the last {n} seconds", { n: HEARD_NOW_S }) }, radioNote ? "—" : String(r.devices)),
       el("td", { "data-label": col.heard }, ago || el("span", { class: "muted" }, r.devices ? "—" : t("Not yet"))),
     ]);
     body.appendChild(tr);
@@ -342,7 +343,9 @@ export function render(ctx) {
     if (off) body.appendChild(el("tr", {}, el("td", { colspan: String(cols.length) }, off)));
   }
 
-  const card = el("div", { class: "card" }, [bar]);
+  // Enhanced security on, for someone who is not an administrator: no adverts reach this screen, so the device
+  // counts are "—" and the note says why (panel.js _radioDataNote).
+  const card = el("div", { class: "card" }, [bar, radioNote]);
   if (!shown.length) {
     card.appendChild(el("div", { class: "muted", style: "font-size:12px;padding:10px 2px", "data-rx-none": "1" },
       t("No problems: every receiver is reporting normally.")));

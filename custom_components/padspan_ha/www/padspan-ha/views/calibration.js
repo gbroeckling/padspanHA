@@ -2192,7 +2192,7 @@ function _modelTab(ctx, el, cs, calData) {
         el("td", { style: "font-size:11px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" },
           _rxShown(ctx, src, fit.scanner_name)),
         el("td", { style: "font-family:monospace;font-size:11px" }, fit.n.toFixed(2)),
-        el("td", { style: "font-family:monospace;font-size:11px" }, fit.rssi_1m + " dBm"),
+        el("td", { style: "font-family:monospace;font-size:11px" }, typeof fit.rssi_1m === "number" ? fit.rssi_1m + " dBm" : "—"),   // none for a non-admin with Enhanced security on
         el("td", { style: `font-family:monospace;font-size:11px;color:${rSqColor}` }, fit.r_squared.toFixed(2)),
         el("td", { class: "muted", style: "font-size:11px" }, fit.point_count),
       ]));

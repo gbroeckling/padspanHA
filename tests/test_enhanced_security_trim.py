@@ -55,6 +55,7 @@ TRIMMED = {
     "ws_house3d": "house3d_get",
     "ws_maps": "maps_list",
     "setup_checks": "setup_phones",
+    "ws_occupancy": "occupancy_estimate",      # a thing seen and not counted can be named by its address
 }
 # Open to a non-admin and carrying none of it (counts, names, rooms, lights,
 # entity ids, the caller's own input): sent as they are.
@@ -62,7 +63,7 @@ CARRIES_NONE = set("""
 version vacation_log_get vacation_preview vacation_lights adaptive_status_get bright_import_status
 calibration_room_walk_preview my_apple_devices auto_diagnostics fabric_truth_candidates forensics_stats
 house3d_import_preview house3d_library_search house3d_library_get maps_image_urls notify_services_list
-occupancy_estimate subzones_list telemetry_preview motion_reconnects emergency_status wled_exact_list
+subzones_list telemetry_preview motion_reconnects emergency_status wled_exact_list
 wled_look_get wled_devices wled_get wled_state wled_backups wled_teams_get power_teams_get rooms_overlap
 setup_tips lights_follow_get energy_get robot_vacuum_atlas robot_fleet tell_status guests_here
 emergency_test emergency_force_off emergency_member flood_reset wled_power wled_identify wled_live notify_test
@@ -79,6 +80,14 @@ def _trimmed() -> dict[str, str]:
 
 def _run(coro):
     return asyncio.run(coro)
+
+
+def _tf(hass, conn, payload):
+    return _run(C.trimmed_for(hass, conn, payload))
+
+
+def _uf(hass, conn, value):
+    return _run(C.unhidden_for(hass, conn, value))
 
 
 def _walk(value, path=""):
@@ -163,7 +172,7 @@ def test_off_or_an_admin_gets_the_answer_untouched(on, admin):
     # The command ran with the caller's own connection and message, and its answer went out as it was made.
     inner.assert_awaited_once_with(h, conn, {"id": 3, "key": f"BLE:{_MAC1}"})
     assert conn.send_result.call_args.args[1] is _RAW
-    assert C.trimmed_for(h, conn, _RAW) is _RAW
+    assert _tf(h, conn, _RAW) is _RAW
 
 
 def test_on_a_non_admin_gets_where_things_are_without_the_radio_data():
@@ -182,7 +191,7 @@ def test_on_a_non_admin_gets_where_things_are_without_the_radio_data():
     assert "wifi_signal" not in out["ble"]["radios"][0] and out["ble"]["radios"][0]["name"] == "Kitchen proxy"
     assert "ibeacon_uuid" not in c and "ibeacon_major" not in c
     # Addresses and keys are stand-ins, the same one wherever the same device appears.
-    assert a["key"] == "ble:" + a["address"] and a["address"].startswith("hidden-")
+    assert a["key"] == "ble:" + a["address"] and a["address"].startswith("HIDDEN-"), "a MAC's stand-in is upper case"
     assert out["room_tag_map"]["Kitchen"] == [a["key"]]
     assert b["key"] == b["canonical_id"] and b["key"].startswith("irk:hidden-")
     assert c["key"].startswith("ibeacon:hidden-") and c["key"].endswith(":7:9")
@@ -193,11 +202,11 @@ def test_on_a_non_admin_gets_where_things_are_without_the_radio_data():
 
 def test_the_stand_ins_hold_across_answers_and_case():
     h, conn = _house(True), _conn(False)
-    one = C.trimmed_for(h, conn, {"a": _MAC1.lower(), "b": f"IRK:{_IRK.upper()}"})
-    two = C.trimmed_for(h, conn, {"a": _MAC1, "b": f"irk:{_IRK}"})
-    assert one["a"] == two["a"] and one["b"].lower() == two["b"].lower()
+    one = _tf(h, conn, {"a": _MAC1.lower(), "b": f"IRK:{_IRK.upper()}"})
+    two = _tf(h, conn, {"a": _MAC1, "b": f"irk:{_IRK}"})
+    assert one["a"] == two["a"] and one["b"].lower() == two["b"].lower() and one["a"] == one["a"].upper()
     # A different house (another secret) has other stand-ins: nothing can be worked back from them.
-    other = C.trimmed_for(_house(True), conn, {"a": _MAC1})
+    other = _tf(_house(True), conn, {"a": _MAC1})
     assert other["a"] != one["a"]
 
 
@@ -207,12 +216,14 @@ def test_the_golden_house_snapshot_trims_clean():
     h, conn = _house(True), _conn(False)
     for rec in snaps:
         snap = rec["snapshot"]
-        out = C.trimmed_for(h, conn, snap)
+        out = _tf(h, conn, snap)
         assert not _leaks(out), _leaks(out)[:5]
         assert len(out["objects"]["list"]) == len(snap["objects"]["list"])
         for o, raw in zip(out["objects"]["list"], snap["objects"]["list"]):
-            for k in ("room", "floor_id", "x_m", "y_m", "kind", "user_label", "padspan_id", "away", "last_room"):
+            for k in ("room", "floor_id", "x_m", "y_m", "kind", "user_label", "away", "last_room"):
                 assert o.get(k) == raw.get(k), k
+            # No saved devices here: every PadSpan ID is worked out from a key, so each is a stand-in of its shape.
+            assert re.fullmatch(r"ps_[0-9a-f]{12}", o["padspan_id"]) and o["padspan_id"] != raw["padspan_id"]
         keys = {o["key"] for o in out["objects"]["list"]}
         assert all(k in keys or k.startswith("device_tracker.") or k.startswith("sensor.")
                    for ks in out["room_tag_map"].values() for k in ks)
@@ -251,7 +262,7 @@ def test_follow_from_a_trimmed_screen_reaches_the_real_device():
     s = _settings_for(h, conn)
     assert not _leaks(s), _leaks(s)
     hid1, hid2 = s["followed_addrs"]
-    assert hid1.startswith("hidden-") and s["scanner_offsets"] == {hid1: 3}
+    assert hid1.startswith("HIDDEN-") and s["scanner_offsets"] == {hid1: 3}
     # Unfollow one by its stand-in, as the panel sends it (upper case), and follow it again.
     data = _send(h, conn, follow_remove=[hid1.upper()])
     conn.send_error.assert_not_called()
@@ -279,12 +290,13 @@ def test_a_real_address_from_a_trimmed_screen_still_works():
 
 def test_unhidden_for_turns_back_only_for_a_trimmed_caller():
     h = _house(True)
-    hid = C.trimmed_for(h, _conn(False), _MAC2)
-    assert hid.startswith("hidden-")
-    assert C.unhidden_for(h, _conn(False), hid) == _MAC2
-    assert C.unhidden_for(h, _conn(True), hid) == hid                     # an admin's message is as it came
-    assert C.unhidden_for(_house(False), _conn(False), hid) == hid        # and with the switch off
-    assert C.unhidden_for(h, _conn(False), "hidden-0123456789ab") == "hidden-0123456789ab"
+    hid = _tf(h, _conn(False), _MAC2)
+    assert hid.startswith("HIDDEN-")
+    assert _uf(h, _conn(False), hid) == (_MAC2, True)
+    assert _uf(h, _conn(False), hid.lower()) == (_MAC2, True)
+    assert _uf(h, _conn(True), hid) == (hid, True)                       # an admin's message is as it came
+    assert _uf(_house(False), _conn(False), hid) == (hid, True)          # and with the switch off
+    assert _uf(h, _conn(False), "hidden-0123456789ab") == ("hidden-0123456789ab", False)
 
 
 def _assign(monkeypatch, on, admin, source_of):
@@ -306,7 +318,7 @@ def _assign(monkeypatch, on, admin, source_of):
 def test_assign_from_a_trimmed_screen_reaches_the_real_receiver(monkeypatch):
     """The Assign button stays open with Enhanced security on, and a receiver with no HA device id goes by the
     source the trimmed screen shows: the real one is matched."""
-    seen, updated, conn = _assign(monkeypatch, True, False, lambda h: C.trimmed_for(h, _conn(False), _MAC2))
+    seen, updated, conn = _assign(monkeypatch, True, False, lambda h: _tf(h, _conn(False), _MAC2))
     conn.send_error.assert_not_called()
     assert seen == [_MAC2] and updated == [("dev1", "kitchen")]
 
@@ -317,10 +329,10 @@ def test_assign_off_or_for_an_admin_is_as_before(monkeypatch, on, admin):
     assert seen == [_MAC2] and updated == [("dev1", "kitchen")]
 
 
-def test_follow_test_links_the_real_device_for_a_trimmed_screen():
-    src = (_ROOT / "custom_components" / "padspan_ha" / "ws_notify.py").read_text(encoding="utf-8")
-    assert 'key = unhidden_for(hass, connection, str(msg.get("key") or "").strip())' in src
-    assert "link=follow_page(hass, key)" in src
+def test_a_stale_stand_in_sent_to_assign_says_reload(monkeypatch):
+    seen, updated, conn = _assign(monkeypatch, True, False, lambda h: "HIDDEN-0123456789AB")
+    assert conn.send_error.call_args.args[1:] == ("not_found", C.STALE_STAND_IN_MESSAGE)
+    assert not seen and not updated
 
 
 # ── a real read: the learned signal map ──────────────────────────────────────
@@ -362,3 +374,229 @@ def test_the_settings_card_says_what_a_non_admin_no_longer_gets():
     src = (_WWW / "views" / "settings.js").read_text(encoding="utf-8")
     card = src[src.index("// ── Enhanced security"):src.index("// ── Help improve PadSpan")]
     assert "Signal strengths, each receiver's readings and distances, and device addresses" in card
+
+
+# ── the review's leaks (2026-12-21) ──────────────────────────────────────────
+
+def _registry(h, keys_ephemeral=(), keys_saved=(), keys_promoted=()):
+    from custom_components.padspan_ha.const import DATA_DEVICE_REGISTRY
+    from custom_components.padspan_ha.device_registry import DeviceRegistry
+    reg = DeviceRegistry(SimpleNamespace(data={}))
+    out = {}
+    for k in keys_ephemeral:
+        out[k] = reg.resolve_or_create(k)
+    for k in keys_saved:
+        out[k] = reg.resolve_or_create(k, persist=True)
+    for k in keys_promoted:
+        reg.resolve_or_create(k)
+        out[k] = reg._promote_ephemeral(k)
+    h.data[DOMAIN][DATA_DEVICE_REGISTRY] = reg
+    return out
+
+
+def test_a_padspan_id_worked_out_from_an_address_gets_a_stand_in():
+    """An unsaved device's PadSpan ID is a hash of its key (device_registry._ephemeral_padspan_id), so it could be
+    worked back to the address; a saved device's random ID cannot, and stays (Follow links use it)."""
+    from custom_components.padspan_ha.device_registry import _ephemeral_padspan_id, _normalize_key
+    h = _house(True)
+    ids = _registry(h, keys_ephemeral=[f"ble:{_MAC1}"], keys_saved=[f"ble:{_MAC2}"], keys_promoted=["AA:BB:CC:00:11:22"])
+    eph, saved, promoted = ids[f"ble:{_MAC1}"], ids[f"ble:{_MAC2}"], ids["AA:BB:CC:00:11:22"]
+    assert eph == _ephemeral_padspan_id(_normalize_key(f"ble:{_MAC1}"))
+    assert promoted == _ephemeral_padspan_id(_normalize_key("AA:BB:CC:00:11:22"))
+    payload = {"objects": {"list": [{"key": f"ble:{_MAC1}", "padspan_id": eph}, {"key": f"ble:{_MAC2}", "padspan_id": saved},
+                                    {"padspan_id": promoted}]}, "frames": [{"o": [{"pid": eph}]}], "by_pid": {eph: 1}}
+    out = _tf(h, _conn(False), payload)
+    a, b, c = out["objects"]["list"]
+    for pid in (a["padspan_id"], c["padspan_id"], out["frames"][0]["o"][0]["pid"]):
+        assert re.fullmatch(r"ps_[0-9a-f]{12}", pid) and pid not in (eph, promoted)
+    assert a["padspan_id"] == out["frames"][0]["o"][0]["pid"] and list(out["by_pid"]) == [a["padspan_id"]]
+    assert b["padspan_id"] == saved
+    assert eph not in json.dumps(out) and promoted not in json.dumps(out)
+    # Sent back, the stand-in is the real ID again.
+    assert _uf(h, _conn(False), a["padspan_id"]) == (eph, True)
+    # Off, or for an admin: the IDs as they are.
+    assert _tf(h, _conn(True), payload) is payload
+
+
+def _notify_link(monkeypatch, h, conn, key):
+    from custom_components.padspan_ha import presence_coordinator as PC
+    from custom_components.padspan_ha import ws_notify as N
+    sent = {}
+
+    async def _send(hass, chosen, email, title, message, context=None, link=""):
+        sent["link"] = link
+        return "notify.x", False, []
+    monkeypatch.setattr(PC, "async_send_follow_alert", _send)
+    _run(N.ws_notify_test(h, conn, {"id": 1, "key": key}))
+    return sent["link"]
+
+
+def test_follow_test_link_never_carries_the_address_for_a_trimmed_screen(monkeypatch):
+    from urllib.parse import unquote
+    h, conn = _house(True), _conn(False)
+    shown = _tf(h, conn, f"ble:{_MAC1}")
+    link = unquote(_notify_link(monkeypatch, h, conn, shown))
+    assert _MAC1 not in link.upper() and shown in link
+    # A device with an ID worked out from its key: the ID's stand-in, never the ID.
+    ids = _registry(h, keys_ephemeral=[f"ble:{_MAC2}"])
+    from custom_components.padspan_ha.device_registry import DeviceRegistry  # noqa: F401
+    link = unquote(_notify_link(monkeypatch, h, conn, _tf(h, conn, f"ble:{_MAC2}")))
+    assert _MAC2 not in link.upper() and ids[f"ble:{_MAC2}"] not in link and re.search(r"follow=ps_[0-9a-f]{12}", link)
+    # An administrator's link is as before.
+    link = unquote(_notify_link(monkeypatch, h, _conn(True), f"ble:{_MAC1}"))
+    assert f"ble:{_MAC1}" in link
+
+
+def test_addresses_spelled_without_colons_are_hidden():
+    """An entity's unique_id and a followed object's tag id spell the address with underscores (or none)."""
+    h = _house(True)
+    payload = {"entities": [{"unique_id": f"padspan_ha__ble_{_MAC1.replace(':', '_')}__dist__{_MAC2.replace(':', '_')}",
+                             "entity_id": "sensor.keys_distance_kitchen"},
+                            {"unique_id": f"padspan_ha__irk_{_IRK}__tracker"},
+                            {"unique_id": "padspan_ha__ibeacon_fda50693-a4e2-4fb1-afcf-c6eb07647825_10011_19641__area"},
+                            {"unique_id": f"padspan_ha__{_MAC2.replace(':', '')}__area"}],
+               "followed_tag_mappings": [{"tag_id": "padspan_ble_" + _MAC1.lower().replace(":", "_")},
+                                         {"tag_id": "padspan_ibeacon_fda50693_a4e2_4fb1_afcf_c6eb07647825_10011_19641"}],
+               "by_type": {"distance": 3, "scanner_distance": 2}}
+    out = _tf(h, _conn(False), payload)
+    text = json.dumps(out).lower()
+    for raw in (_MAC1, _MAC2, _IRK, "fda50693", "c6eb07647825", "a4e2"):
+        flat = raw.lower()
+        assert flat not in text and flat.replace(":", "_") not in text and flat.replace(":", "") not in text, raw
+    # The same device has the same stand-in however its address is spelled.
+    mac1 = _tf(h, _conn(False), _MAC1)
+    assert mac1 in out["entities"][0]["unique_id"] and mac1 in out["followed_tag_mappings"][0]["tag_id"]
+    # The entity ids are Home Assistant's own, used to read its states: as they are.
+    assert out["entities"][0]["entity_id"] == "sensor.keys_distance_kitchen"
+    assert out["by_type"] == {"distance": 3, "scanner_distance": 2}, "the Entities audit's counts stay"
+
+
+def test_the_entities_audit_sends_no_distance_reading(monkeypatch):
+    from custom_components.padspan_ha import ws_diagnostics as D
+    ents = {e: SimpleNamespace(platform=DOMAIN, entity_id=e, unique_id=u, disabled_by=None, device_id=None) for e, u in (
+        ("sensor.keys_kitchen", f"padspan_ha__ble_{_MAC1.replace(':', '_')}__dist__{_MAC2.replace(':', '_')}"),
+        ("sensor.keys_distance", f"padspan_ha__ble_{_MAC1.replace(':', '_')}__distance"),
+        ("sensor.keys_area", f"padspan_ha__ble_{_MAC1.replace(':', '_')}__area"))}
+    monkeypatch.setattr(D.entity_registry, "async_get", lambda hass: SimpleNamespace(entities=ents), raising=False)
+    from datetime import datetime, timezone
+    monkeypatch.setattr(D.dt_util, "utcnow", lambda: datetime(2026, 12, 21, tzinfo=timezone.utc), raising=False)
+
+    def _run_audit(on, admin):
+        h, conn = _house(on), _conn(admin)
+        states = {"sensor.keys_kitchen": "2.4", "sensor.keys_distance": "1.1", "sensor.keys_area": "Kitchen"}
+        h.states.get = lambda eid: SimpleNamespace(state=states[eid], last_changed=None, last_updated=None, attributes={})
+        _run(D.ws_ha_entities_audit(h, conn, {"id": 1}))
+        return conn.send_result.call_args.args[1]
+    out = _run_audit(True, False)
+    st = {e["entity_id"]: e["state"] for e in out["entities"]}
+    assert st == {"sensor.keys_kitchen": None, "sensor.keys_distance": None, "sensor.keys_area": "Kitchen"}
+    assert out["by_type"] == {"scanner_distance": 1, "distance": 1, "area": 1}
+    assert not _leaks(out) and _MAC1.replace(":", "_") not in json.dumps(out)
+    for on, admin in ((False, False), (True, True)):
+        st = {e["entity_id"]: e["state"] for e in _run_audit(on, admin)["entities"]}
+        assert st["sensor.keys_kitchen"] == "2.4" and st["sensor.keys_distance"] == "1.1"
+
+
+def test_tags_status_hides_the_tag_ids():
+    from custom_components.padspan_ha import websocket as W
+    h, conn = _house(True), _conn(False)
+    _run(W.ws_tags_status(h, conn, {"id": 1}))
+    out = conn.send_result.call_args.args[1]
+    text = json.dumps(out).lower()
+    assert out["followed_tag_mappings"] and _MAC1.lower().replace(":", "_") not in text and _MAC1.lower() not in text
+
+
+def test_occupancy_names_a_thing_seen_by_its_stand_in(monkeypatch):
+    from custom_components.padspan_ha import ws_occupancy as O
+
+    async def _est(hass):
+        return {"people": [{"name": "Sam", "room": "Kitchen"}],
+                "evidence": {"things_seen": [{"label": f"ble:{_MAC1}", "kind": "ble", "room": "Hall"}]}}
+    monkeypatch.setattr(O, "compute_occupancy_estimate", _est)
+    for on, admin, raw in ((True, False, False), (True, True, True), (False, False, True)):
+        conn = _conn(admin)
+        _run(O.ws_occupancy_estimate(_house(on), conn, {"id": 1}))
+        out = conn.send_result.call_args.args[1]
+        assert out["people"] == [{"name": "Sam", "room": "Kitchen"}]
+        assert (out["evidence"]["things_seen"][0]["label"] == f"ble:{_MAC1}") is raw
+        if not raw:
+            assert not _leaks(out)
+
+
+def test_ingest_rules_uuids_are_hidden():
+    h = _house(True)
+    rules = {"ingest_rules": [{"match": {"uuids": ["FDA50693-A4E2-4FB1-AFCF-C6EB07647825", "fda50693a4e24fb1afcfc6eb07647825"],
+                                         "ouis": ["C4:00:00"]}}]}
+    out = _tf(h, _conn(False), rules)
+    u = out["ingest_rules"][0]["match"]["uuids"]
+    assert u[0] == u[1] and u[0].startswith("hidden-") and "fda50693" not in json.dumps(out).lower()
+    assert out["ingest_rules"][0]["match"]["ouis"] == ["C4:00:00"]
+
+
+# ── the secret: made once, kept in PadSpan's own store ───────────────────────
+
+class _Disk:
+    files: dict = {}
+
+    def __init__(self, hass, version, key):
+        self.key = key
+
+    async def async_load(self):
+        return self.files.get(self.key)
+
+    async def async_save(self, data):
+        self.files[self.key] = json.loads(json.dumps(data))
+
+
+def test_stand_ins_survive_a_restart_and_need_no_setting(monkeypatch):
+    monkeypatch.setattr(_Disk, "files", {})
+    monkeypatch.setattr(C, "Store", _Disk)
+    before = _tf(_house(True), _conn(False), {"k": f"ble:{_MAC1}"})
+    assert list(_Disk.files) == [C.ENHANCED_SECURITY_STORE_KEY] and len(_Disk.files[C.ENHANCED_SECURITY_STORE_KEY]["secret"]) == 64
+    # A restart: a new Home Assistant, the same store. The same stand-in, and the old one still goes back.
+    h = _house(True)
+    assert _tf(h, _conn(False), {"k": f"ble:{_MAC1}"}) == before
+    h2 = _house(True)                     # a page left open across the restart, before any answer was trimmed
+    h2.data[DOMAIN][DATA_SETTINGS].data["followed_addrs"] = [_MAC1]
+    assert _uf(h2, _conn(False), before["k"]) == (f"ble:{_MAC1}", True)
+    # It is no setting: not in the settings, and the Settings screen never sees it.
+    assert "secret" not in json.dumps(h.data[DOMAIN][DATA_SETTINGS].data)
+
+
+def test_the_stand_ins_in_use_are_never_forgotten(monkeypatch):
+    monkeypatch.setattr(C, "_HIDDEN_MAX", 50)
+    h, conn = _house(True), _conn(False)
+    mine = _tf(h, conn, _MAC1)
+    for i in range(200):                  # a busy street's strangers, with the followed device in every answer
+        _tf(h, conn, [f"AA:BB:CC:DD:{i // 256:02X}:{i % 256:02X}", _MAC1])
+    assert _uf(h, conn, mine) == (_MAC1, True)
+
+
+def test_one_trimmed_copy_per_snapshot_build():
+    h, conn = _house(True), _conn(False)
+    build = {"objects": {"list": [{"key": f"ble:{_MAC1}", "rssi": -50}]}}
+    sent = []
+
+    async def _handler(hass, connection, msg):
+        connection.trim_same_build(build, False)
+        connection.send_result(msg["id"], {"snapshot": dict(build)})
+    wrapped = C.trim_if_enhanced_security(_handler)
+    for _ in range(2):
+        c = _conn(False)
+        _run(wrapped(h, c, {"id": 1}))
+        sent.append(c.send_result.call_args.args[1])
+    assert sent[0] is sent[1] and "rssi" not in sent[0]["snapshot"]["objects"]["list"][0]
+    other = dict(build)                                   # a new build: a new copy
+    c = _conn(False)
+
+    async def _handler2(hass, connection, msg):
+        connection.trim_same_build(other, False)
+        connection.send_result(msg["id"], {"snapshot": other})
+    _run(C.trim_if_enhanced_security(_handler2)(h, c, {"id": 1}))
+    assert c.send_result.call_args.args[1] is not sent[0]
+
+
+def test_the_snapshot_command_names_its_build():
+    src = (_ROOT / "custom_components" / "padspan_ha" / "snapshot_builder.py").read_text(encoding="utf-8")
+    body = src[src.index("async def ws_live_snapshot"):]
+    assert "_build = snap" in body and "connection.trim_same_build(_build, bool(msg.get(\"slim\")))" in body

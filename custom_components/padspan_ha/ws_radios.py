@@ -27,7 +27,7 @@ from .const import (
 )
 from .bluetooth_live import get_bluetooth_live
 from .ws_calibration import _get_cal_store
-from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security, unhidden_for, _invalidate_snapshot_cache, RadioDeviceIndex, finite_float, id_text
+from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security, unhidden_for, STALE_STAND_IN_MESSAGE, _invalidate_snapshot_cache, RadioDeviceIndex, finite_float, id_text
 from .util import ha_device_config_entries
 from .quiet_errors import note as _quiet_error
 
@@ -76,7 +76,10 @@ async def ws_radio_area_set(hass: HomeAssistant, connection, msg) -> None:
     dev_id = (msg.get("device_id") or "").strip()
     # A receiver with no HA device id goes by its source, which a screen trimmed by Enhanced security shows as a
     # stand-in (ws_common.unhidden_for): Assign stays open to everyone, so it is turned back here.
-    source = unhidden_for(hass, connection, (msg.get("source") or "").strip())
+    source, known = await unhidden_for(hass, connection, (msg.get("source") or "").strip())
+    if not known:
+        connection.send_error(msg["id"], "not_found", STALE_STAND_IN_MESSAGE)
+        return
     area_name = (msg.get("area_name") or "").strip()
 
     # Resolve device_id from the source string if not provided directly.

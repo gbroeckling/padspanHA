@@ -101,7 +101,8 @@ function makeCtx(calls, opts = {}) {
     state,
     hass: { states: {}, user: { is_admin: true } },
     helpers: new Proxy({ el, esc: (s) => String(s ?? ""), helpBtn: () => el("button", {}, "?"),
-      mapImageUrl: () => "/x.png", pill: (t) => el("span", {}, String(t ?? "")), roomColor: () => "#52b788" },
+      mapImageUrl: () => "/x.png", pill: (t) => el("span", {}, String(t ?? "")), roomColor: () => "#52b788",
+      radioDataNote: () => null },   // an administrator: panel.js _radioDataNote has nothing to say
       { get: (t, k) => (k in t ? t[k] : quiet()) }),
     actions: new Proxy(actions, { get: (t, k) => (k in t ? t[k] : quiet()) }),
     toast: (m, isErr) => calls.push(["toast", String(m), !!isErr]),

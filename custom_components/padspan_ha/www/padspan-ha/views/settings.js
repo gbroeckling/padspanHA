@@ -2798,7 +2798,7 @@ function _settingsPresence(ctx, el){
           el("span",{style:"font-family:monospace;font-size:10px;font-weight:700;color:#52b788;letter-spacing:.04em"}, sid),
           el("span",{style:"font-size:11px;color:#e2e8f0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"}, name),
           el("span",{style:"font-size:10px;color:#94a3b8;white-space:nowrap"}, `${sc.point_count} pt`),
-          el("span",{style:`font-size:10px;color:${rssiColor};font-family:monospace;white-space:nowrap`}, `${sc.mean_rssi} dBm`),
+          el("span",{style:`font-size:10px;color:${rssiColor};font-family:monospace;white-space:nowrap`}, typeof sc.mean_rssi === "number" ? `${sc.mean_rssi} dBm` : "—"),   // none for a non-admin with Enhanced security on
         ]);
         if(anomaly){
           const tipDiv = el("div",{style:"grid-column:1/-1;font-size:10px;color:#fbbf24;padding:2px 0 0 34px"},

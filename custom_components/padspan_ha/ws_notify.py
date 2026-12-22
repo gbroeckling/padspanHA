@@ -152,16 +152,18 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
     from .alert_link import follow_page, is_up  # noqa: PLC0415
     from .presence_coordinator import FollowNotifyNotSent, async_send_follow_alert  # noqa: PLC0415
     from .telemetry import bump  # noqa: PLC0415
-    from .ws_common import unhidden_for  # noqa: PLC0415
+    from .ws_common import hider_for, unhidden_for  # noqa: PLC0415
     email = str(msg.get("email") or "").strip()
     chosen = str(msg.get("service") or "").strip()
-    # The device's key as a screen trimmed by Enhanced security has it: the real one, for the link.
-    key = unhidden_for(hass, connection, str(msg.get("key") or "").strip())
+    # A screen trimmed by Enhanced security sends the device's stand-in: the real key finds its PadSpan ID, and the
+    # link carries only what that screen shows (the ID, or the stand-in), never the address.
+    key, _known = await unhidden_for(hass, connection, str(msg.get("key") or "").strip())
+    hide = await hider_for(hass, connection)
     try:
         used, to_address, also = await async_send_follow_alert(
             hass, chosen, email, "PadSpan HA — Test Notification",
             "This is a test from PadSpan HA. If you see this, your notification pipeline is working correctly.",
-            context=connection.context(msg), link=follow_page(hass, key),
+            context=connection.context(msg), link=follow_page(hass, key, hide),
         )
     except FollowNotifyNotSent as err:
         # The opt-in report (#151): a Test that failed, as alerts to it would.

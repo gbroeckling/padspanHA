@@ -39,24 +39,42 @@ While Enhanced security is on, an answer to someone who is not an administrator 
 
 - every key containing `rssi` is removed, except four that are settings or a confidence
   (`rssi_margin_confidence`, `rssi_capture_enabled`, `rssi_capture_retention_days`, `scanner_min_rssi`),
-  and so are `tx_power`, `wifi_signal`, `distance`, `espresense_distance`, `spatial_debug`, `irk_hex`,
-  `uuid`, `ibeacon_uuid`, `ibeacon_major`, `ibeacon_minor`, `transmitting_id`, `espresense_id` and
-  `_dedup_reason`;
+  and so are `tx_power`, `wifi_signal`, `distance` (but not `by_type.distance`, a count),
+  `espresense_distance`, `spatial_debug`, `irk_hex`, `uuid`, `ibeacon_uuid`, `ibeacon_major`,
+  `ibeacon_minor`, `transmitting_id`, `espresense_id` and `_dedup_reason`;
 - `sources`, `scanner_readings`, `per_scanner`, `scanner_best`, `fingerprints`, `advertisements`,
   `source_distances_m`, `manufacturer_data`, `service_data`, `knn_diag`, `debug` and `attributes`
   become empty (a list stays a list, a map a map, so a screen that walks them still works);
-- every MAC (`AA:BB:CC:DD:EE:FF`), every IRK after `irk:` or `irk_`, and every iBeacon UUID after
-  `ibeacon:` becomes `hidden-` and 12 hex digits, in values and in map keys alike. The stand-in is an
-  HMAC with a secret made when PadSpan starts, so it is the same in every answer (a followed device, a
-  room's list, Traceback and the Atlas still match up), means nothing outside this house, and changes
-  when Home Assistant restarts.
+- every MAC (`AA:BB:CC:DD:EE:FF`) becomes `HIDDEN-` and 12 hex digits (upper case, as screens compare
+  addresses), and every IRK after `irk:` or `irk_` and every iBeacon UUID after `ibeacon:` or
+  `ibeacon_` becomes `hidden-` and 12 hex digits, in values and in map keys alike. In an entity's
+  `unique_id` and a followed object's `tag_id`, addresses spelled with underscores or no separator at
+  all are found too, and in `ingest_rules` the bare UUIDs under `uuids`; the same device has the same
+  stand-in however its address is spelled;
+- a PadSpan ID worked out from a key (an unsaved device's, `device_registry._ephemeral_padspan_id`, and
+  a saved one that started that way) could be worked back to the address, so it becomes another
+  `ps_` and 12 hex digits. A saved device's random ID stays, so Follow links that name it work;
+- the Entities audit (`ha_entities_audit`) sends no state for a distance sensor (`distance`,
+  `scanner_distance`): that state is a reading. The entity and its type are sent.
+
+Each stand-in is an HMAC with this install's own secret, made once and kept in PadSpan's internal
+store `.storage/padspan_ha.enhanced_security`. It is no setting: nothing in Settings shows or changes
+it, and backups don't carry it. So a stand-in is the same in every answer and after a restart (a
+followed device, Follow's saved device, `?follow=` links, a room's list, Traceback and the Atlas
+still match up) and means nothing outside this house. The real values behind the stand-ins in use are
+remembered; the least used go first after 50,000.
 
 What stays: rooms, floors, positions (`x_m`, `y_m`, `x_frac`, `y_frac`), confidence, labels and
-names, `padspan_id`, kinds, ages and counts.
+names, saved devices' random `padspan_id`s, kinds, ages and counts.
 
-A stand-in the caller sends back (Follow, "this is me", a Traceback key, a device's "how known") is
-turned back into the real value before the command runs. One this house never gave out is refused
-with `not_found` and changes nothing.
+A stand-in the caller sends back (Follow, "this is me", a Traceback key, a device's "how known",
+Assign) is turned back into the real value before the command runs. One not remembered is looked
+for among everything the house knows (its settings, devices and the live snapshot); one still not
+found is refused with `not_found`, "That device is no longer known here: reload the page", and
+changes nothing.
+
+Every screen polling the same snapshot build gets one trimmed copy, and each address's stand-in is
+worked out once, so the trim is not repeated per screen.
 
 An administrator is never trimmed.
 
@@ -76,13 +94,13 @@ An administrator is never trimmed.
 | `traceback_get` | websocket | 7 days of positions: `k` (key), `rssi`, `src` (best receiver) | R L A O | open | trimmed |
 | `traceback_objects` | websocket | every object seen in the window: `key`, name, kind | A O | open | trimmed |
 | `insights_get` | websocket | time in each room per object, keyed by object key | A O | open | trimmed |
-| `tags_status` | websocket | followed tags: `object_key`, `tag_id` (built from the address) | A O | open | trimmed |
+| `tags_status` | websocket | followed tags: `object_key`, `tag_id` (the address with underscores) | A O | open | trimmed |
 | `settings_get`, `settings_set` (reply) | ws_settings | the settings: `followed_addrs`, `room_tag_map`, `excluded_objects`, `scanner_offsets`, `scanner_min_rssi`, `excluded_scanners`, `excluded_since`, `atlas_3d_carries`, `ingest_rules` hold addresses and sources | L A | open (`irk_hex` already left out for a non-admin) | trimmed |
 | `calibration_get` | ws_calibration | every calibration point with `scanner_readings` (`rssi_samples`, `mean_rssi`), `device_id`; the model's per-scanner stats | R P L A C O | open | trimmed |
 | `calibration_beacon_profiles` | ws_calibration | per-beacon signal profiles: `device_id`, `per_scanner`, `avg_rssi`, `tx_power` | R P L A O | open | trimmed |
 | `calibration_health_check` | ws_calibration | `scanner_summary` (`mean_rssi`), `scanner_anomalies` | R L | open | trimmed |
 | `adaptive_fingerprints_get` | ws_adaptive | learned RSSI per room and receiver | R P L | open | trimmed |
-| `ha_entities_audit` | ws_diagnostics | every PadSpan entity: `unique_id` holds the key (an IRK for a phone), per-scanner distance states | P A O | open | trimmed |
+| `ha_entities_audit` | ws_diagnostics | every PadSpan entity: `unique_id` holds the key (an IRK for a phone, a MAC with underscores), distance sensors' states | P A O | open | trimmed (no distance state) |
 | `positioning_diag` | ws_diagnostics | the decision chain per labelled device: `scanners[].rssi`, `rssi_top3`, `spatial_debug` | R P O | open | trimmed |
 | `propagation_health` | ws_diagnostics | path-loss fit per receiver: `source`, `rssi_1m` | R L | open | trimmed |
 | `system_critics` | ws_diagnostics | `scanner_critics` keyed by source | L | open | trimmed |
@@ -98,6 +116,7 @@ An administrator is never trimmed.
 | `house3d_get` | ws_house3d | Live Aboard's house: `devices` keyed by `ble:<MAC>` or a receiver's source | L A | open | trimmed |
 | `maps_list` | ws_maps | plans with `receivers[].source` and `beacons[].key` | L A | open | trimmed |
 | `setup_phones` | setup_checks | phones followed: a nameless one shows its `irk:<hex>` or iBeacon key | A | open | trimmed |
+| `occupancy_estimate` | ws_occupancy | people by name and room; a thing seen and not counted is named by its key when it has no name | A | open | trimmed |
 
 ### Carry none of it: as before
 
@@ -112,9 +131,8 @@ Counts, names, rooms, lights, entity ids or the caller's own input only.
 | `auto_diagnostics` | ws_diagnostics | checks; `detail` can hold the last error text |
 | `fabric_truth_candidates` | ws_fabric | room shapes for one floor |
 | `forensics_stats` | ws_forensics | counts only |
-| `occupancy_estimate` | ws_occupancy | people by name and room (where people are: allowed) |
 | `bright_import_status`, `house3d_import_preview`, `house3d_library_search`, `house3d_library_get`, `maps_image_urls` | various | files and links |
-| `notify_services_list`, `notify_test` | ws_notify | notify services; Follow's Test turns a stand-in key back for its link (`unhidden_for`) |
+| `notify_services_list`, `notify_test` | ws_notify | notify services; Follow's Test finds the device by the stand-in it is sent, and for a trimmed caller its link carries only the stand-in or a saved device's random ID, never the address |
 | `subzones_list`, `lights_follow_get`, `tell_status`, `tell_send`, `tell_room`, `tell_cancel`, `guests_here` | various | people by name and room (allowed; `guests_here` already gives nobody to a non-admin while the switch is on) |
 | `energy_get`, `power_teams_get`, `power_team_sleep` | energy, power_team | power and lights |
 | `emergency_status`, `emergency_test`, `emergency_force_off`, `emergency_member` | emergency_test | lights |
@@ -124,7 +142,7 @@ Counts, names, rooms, lights, entity ids or the caller's own input only.
 | `telemetry_preview`, `telemetry_event` | ws_telemetry | the usage report (shared-safe by its own check) |
 | `screens_join`, `screens_update` | screens | a subscription: reload and announce commands only |
 | `motion_reconnects` | motion_reconnects | a subscription: motion sensors' entity ids |
-| `radio_area_set` | ws_radios | the Assign button: stays open to everyone, by the owner's rule; a receiver's stand-in source from a trimmed screen is turned back (`unhidden_for`), so Assign still works |
+| `radio_area_set` | ws_radios | the Assign button: stays open to everyone, by the owner's rule; a receiver's stand-in source from a trimmed screen is turned back (`unhidden_for`), so Assign still works; a stale one gets "reload the page" |
 
 ### Refused while the switch is on
 

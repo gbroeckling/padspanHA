@@ -16,10 +16,12 @@ import logging
 import math
 import os
 import re
+from collections import OrderedDict
 from typing import Any, NamedTuple
 
 import voluptuous as vol
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.storage import Store
 from .const import (
     DOMAIN,
     DATA_SETTINGS,
@@ -365,13 +367,17 @@ def admin_if_enhanced_security(func):
 # and things are (room, floor, the position shown) but not the radio data
 # behind it: no signal strengths, no per-receiver readings or distances, no
 # raw advertisement bytes, and every device address, IRK and iBeacon UUID
-# replaced by a stand-in ("hidden-" and 12 hex digits). The stand-in is the
-# same in every answer, so the panel's lists still match up (a followed
-# device, the Traceback of a key, the Atlas's people); one sent back by that
-# caller (Follow, "this is me", a Traceback key) is turned back into the real
-# one before the command sees it. Stand-ins change when Home Assistant
-# restarts. Answers to an administrator, and every answer with the switch
-# off, go out untouched. Commands carry it as @trim_if_enhanced_security.
+# (and a PadSpan ID worked out from one) replaced by a stand-in. A stand-in
+# is an HMAC with this install's own secret (ENHANCED_SECURITY_STORE_KEY:
+# PadSpan's internal data, made once, never a setting), so it is the same in
+# every answer and after a restart: the panel's lists, Follow's saved device
+# and ?follow= links still match up. One sent back by that caller (Follow,
+# "this is me", a Traceback key, Assign) is turned back into the real one
+# before the command sees it. Answers to an administrator, and every answer
+# with the switch off, go out untouched. Commands carry it as
+# @trim_if_enhanced_security.
+ENHANCED_SECURITY_STORE_KEY = "padspan_ha.enhanced_security"
+STALE_STAND_IN_MESSAGE = "That device is no longer known here: reload the page"
 _TRIM_EMPTY = frozenset({
     "sources", "scanner_readings", "per_scanner", "scanner_best", "fingerprints", "advertisements",
     "source_distances_m", "manufacturer_data", "service_data", "knn_diag", "debug", "attributes",
@@ -383,61 +389,160 @@ _TRIM_DROP = frozenset({
 # Named "rssi" but settings or a confidence, not a reading: kept.
 _TRIM_KEEP = frozenset({"rssi_margin_confidence", "rssi_capture_enabled", "rssi_capture_retention_days",
                         "scanner_min_rssi"})
+# Values that spell an address without colons: an entity's unique_id (padspan_ha__ble_AA_BB_…__dist__…) and a
+# followed object's tag id (padspan_aa_bb_…).
+_TRIM_SPELLED = frozenset({"unique_id", "tag_id"})
+_UUID = r"[0-9a-f]{8}[-_]?[0-9a-f]{4}[-_]?[0-9a-f]{4}[-_]?[0-9a-f]{4}[-_]?[0-9a-f]{12}"
 _TRIM_MAC_RE = re.compile(r"(?<![0-9A-Fa-f])(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f])")
+_TRIM_MAC_SPELLED_RE = re.compile(r"(?<![0-9A-Fa-f])(?:[0-9A-Fa-f]{2}_){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f])"
+                                  r"|(?<![0-9A-Za-z])(?<![Hh][Ii][Dd][Dd][Ee][Nn]-)[0-9A-Fa-f]{12}(?![0-9A-Za-z])")
 _TRIM_IRK_RE = re.compile(r"(?i)(?<=irk[:_])[0-9a-f]{32}(?![0-9a-f])")
-_TRIM_IBEACON_RE = re.compile(r"(?i)(?<=ibeacon:)[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}(?![0-9a-f])")
+_TRIM_IBEACON_RE = re.compile(r"(?i)(?<=ibeacon[:_])" + _UUID + r"(?![0-9a-f])")
+_TRIM_UUID_RE = re.compile(r"(?i)(?<![0-9a-f])" + _UUID + r"(?![0-9a-f])")
+_TRIM_PS_RE = re.compile(r"ps_[0-9a-f]{12}")
 _TRIM_HIDDEN_RE = re.compile(r"(?i)hidden-[0-9a-f]{12}(?![0-9a-f])")
-_HIDDEN_MAX = 20000          # stand-ins remembered for the way back; the oldest go first
+_HIDDEN_MAX = 50000          # stand-ins kept for the way back and memoised; the least used go first
 _DATA_HIDDEN = "_enhanced_security_hidden"
+_DATA_HIDDEN_LOCK = "_enhanced_security_hidden_lock"
 
 
-def _hidden(hass: HomeAssistant) -> dict:
-    """This run's secret and its stand-ins (lower-case stand-in -> real value)."""
+async def _hidden_ready(hass: HomeAssistant) -> dict:
+    """This install's secret and its stand-ins, read from (or made once into) PadSpan's own store."""
     dom = hass.data.setdefault(DOMAIN, {})
     h = dom.get(_DATA_HIDDEN)
-    if h is None:
-        h = dom[_DATA_HIDDEN] = {"salt": os.urandom(16), "back": {}}
+    if h is not None:
+        return h
+    import asyncio  # noqa: PLC0415
+    lock = dom.setdefault(_DATA_HIDDEN_LOCK, asyncio.Lock())
+    async with lock:
+        h = dom.get(_DATA_HIDDEN)
+        if h is None:
+            h = dom[_DATA_HIDDEN] = {"salt": await _secret(hass), "fwd": OrderedDict(), "back": OrderedDict(),
+                                     "text": OrderedDict(), "derived": {}, "safe": frozenset(), "build": None}
     return h
 
 
-def _hide(h: dict, real: str) -> str:
-    norm = real.upper() if ":" in real else real.lower()
-    token = "hidden-" + hmac.new(h["salt"], norm.encode(), hashlib.sha256).hexdigest()[:12]
-    back = h["back"]
-    if token not in back:
-        if len(back) >= _HIDDEN_MAX:
-            for old in list(back)[: _HIDDEN_MAX // 10]:
-                del back[old]
-        back[token] = norm
-    return token
+async def _secret(hass: HomeAssistant) -> bytes:
+    store = None
+    try:
+        store = Store(hass, 1, ENHANCED_SECURITY_STORE_KEY)
+        data = await store.async_load()
+        if isinstance(data, dict) and isinstance(data.get("secret"), str) and len(data["secret"]) == 64:
+            return bytes.fromhex(data["secret"])
+    except Exception:  # noqa: BLE001 — unreadable: a new secret (the stand-ins change once)
+        _quiet_error("ws_common:es_secret_load")
+    salt = os.urandom(32)
+    try:
+        if store is not None:
+            await store.async_save({"secret": salt.hex()})
+    except Exception:  # noqa: BLE001 — kept for this run
+        _quiet_error("ws_common:es_secret_save")
+    return salt
 
 
-def _hide_text(h: dict, s: str) -> str:
-    if len(s) < 17 or (":" not in s and "_" not in s):
+def _lru_put(d: OrderedDict, k, v) -> None:
+    d[k] = v
+    d.move_to_end(k)
+    while len(d) > _HIDDEN_MAX:
+        d.popitem(last=False)
+
+
+def _hide(h: dict, norm: str, kind: str) -> str:
+    """The stand-in for a value in its usual spelling (a MAC upper case with colons, an IRK's hex and a UUID lower
+    case, a PadSpan ID): upper case for a MAC, as screens compare addresses."""
+    tok = h["fwd"].get(norm)
+    if tok is None:
+        digest = hmac.new(h["salt"], f"{kind}:{norm}".encode(), hashlib.sha256).hexdigest()[:12]
+        tok = "HIDDEN-" + digest.upper() if kind == "mac" else "ps_" + digest if kind == "ps" else "hidden-" + digest
+    _lru_put(h["fwd"], norm, tok)
+    _lru_put(h["back"], tok.lower(), norm)
+    return tok
+
+
+def _mac(s: str) -> str:
+    hexs = re.sub(r"[^0-9A-Fa-f]", "", s).upper()
+    return ":".join(hexs[i:i + 2] for i in range(0, 12, 2))
+
+
+def _uuid(s: str) -> str:
+    x = re.sub(r"[^0-9a-f]", "", s.lower())
+    return f"{x[:8]}-{x[8:12]}-{x[12:16]}-{x[16:20]}-{x[20:]}"
+
+
+def _hide_text(h: dict, s: str, ctx: str | None = None) -> str:
+    if len(s) == 15 and _TRIM_PS_RE.fullmatch(s):
+        return s if s in h["safe"] else _hide(h, s, "ps")
+    spelled = ctx in _TRIM_SPELLED
+    if ctx != "uuids" and not spelled and (len(s) < 17 or (":" not in s and "_" not in s)):
         return s
-    s = _TRIM_MAC_RE.sub(lambda m: _hide(h, m.group(0)), s)
-    s = _TRIM_IRK_RE.sub(lambda m: _hide(h, m.group(0)), s)
-    return _TRIM_IBEACON_RE.sub(lambda m: _hide(h, m.group(0)), s)
+    memo = (s, ctx if spelled or ctx == "uuids" else None)
+    kept = h["text"].get(memo)
+    if kept is not None:
+        # Remembered: its stand-ins are in use, so they stay remembered for the way back too.
+        for norm, kind in kept[1]:
+            _hide(h, norm, kind)
+        _lru_put(h["text"], memo, kept)
+        return kept[0]
+    used: list[tuple[str, str]] = []
+
+    def _one(norm: str, kind: str) -> str:
+        used.append((norm, kind))
+        return _hide(h, norm, kind)
+    # Keys first (an IRK, an iBeacon UUID), so an address-shaped run inside one is never taken for a MAC.
+    done = _TRIM_IRK_RE.sub(lambda m: _one(m.group(0).lower(), "hex"), s)
+    done = (_TRIM_UUID_RE if ctx == "uuids" else _TRIM_IBEACON_RE).sub(lambda m: _one(_uuid(m.group(0)), "hex"), done)
+    done = _TRIM_MAC_RE.sub(lambda m: _one(_mac(m.group(0)), "mac"), done)
+    if spelled:
+        done = _TRIM_MAC_SPELLED_RE.sub(lambda m: _one(_mac(m.group(0)), "mac"), done)
+    if len(s) <= 200:          # names and keys repeat every poll; free text is not kept
+        _lru_put(h["text"], memo, (done, tuple(used)))
+    return done
 
 
-def _trim(h: dict, value: Any) -> Any:
+def _trim(h: dict, value: Any, ctx: str | None = None) -> Any:
     if isinstance(value, dict):
         out = {}
         for k, v in value.items():
             if isinstance(k, str):
-                if k in _TRIM_DROP or ("rssi" in k.lower() and k not in _TRIM_KEEP):
+                # (by_type's "distance" is how many distance sensors there are: a count, kept.)
+                if (k in _TRIM_DROP and not (k == "distance" and ctx == "by_type")) \
+                        or ("rssi" in k.lower() and k not in _TRIM_KEEP):
                     continue
                 if k in _TRIM_EMPTY:
                     out[k] = type(v)() if isinstance(v, (list, dict)) else None
                     continue
-                k = _hide_text(h, k)
-            out[k] = _trim(h, v)
+                out[_hide_text(h, k)] = _trim(h, v, k)
+            else:
+                out[k] = _trim(h, v, None)
         return out
     if isinstance(value, (list, tuple, set)):
-        return [_trim(h, v) for v in value]
+        return [_trim(h, v, ctx) for v in value]
     if isinstance(value, str):
-        return _hide_text(h, value)
+        return _hide_text(h, value, ctx)
     return value
+
+
+def _refresh_safe_ids(hass: HomeAssistant, h: dict) -> None:
+    """The PadSpan IDs sent as they are: saved devices' random ones. An unsaved device's ID, and a saved one
+    promoted from it, is worked out from its key (device_registry._ephemeral_padspan_id), so it gets a stand-in."""
+    reg = hass.data.get(DOMAIN, {}).get(DATA_DEVICE_REGISTRY)
+    if reg is None or not hasattr(reg, "all_devices"):
+        h["safe"] = frozenset()
+        return
+    from .device_registry import _ephemeral_padspan_id, _normalize_key  # noqa: PLC0415
+    derived = h["derived"]
+    safe = set()
+    try:
+        for pid, dev in reg.all_devices().items():
+            if pid not in derived:
+                vals = [i.get("value") for i in ((dev or {}).get("identities") or []) if isinstance(i, dict)]
+                derived[pid] = any(isinstance(v, str) and _ephemeral_padspan_id(_normalize_key(v)) == pid
+                                   for v in vals)
+            if not derived[pid]:
+                safe.add(pid)
+    except Exception:  # noqa: BLE001 — every ID a stand-in
+        _quiet_error("ws_common:es_safe_ids")
+    h["safe"] = frozenset(safe)
 
 
 def trims_for(hass: HomeAssistant, connection) -> bool:
@@ -449,22 +554,25 @@ def trims_for(hass: HomeAssistant, connection) -> bool:
     return not (user is not None and getattr(user, "is_admin", False) is True)
 
 
-def trimmed_for(hass: HomeAssistant, connection, payload: Any) -> Any:
+async def trimmed_for(hass: HomeAssistant, connection, payload: Any) -> Any:
     """The payload as this caller may have it: itself (the same object) for an
     administrator or with the switch off, else a trimmed copy."""
     if not trims_for(hass, connection):
         return payload
-    return _trim(_hidden(hass), payload)
+    h = await _hidden_ready(hass)
+    _refresh_safe_ids(hass, h)
+    return _trim(h, payload)
 
 
 def _unhide(h: dict, value: Any) -> tuple[Any, bool]:
     """Stand-ins in what a trimmed caller sent, back to the real values.
     Returns (value, every stand-in was known)."""
     known = True
+    back = h["back"]
 
     def _one(m):
         nonlocal known
-        real = h["back"].get(m.group(0).lower())
+        real = back.get(m.group(0).lower())
         if real is None:
             known = False
             return m.group(0)
@@ -472,6 +580,8 @@ def _unhide(h: dict, value: Any) -> tuple[Any, bool]:
 
     def _walk(v):
         if isinstance(v, str):
+            if len(v) == 15 and _TRIM_PS_RE.fullmatch(v):
+                return back.get(v, v)          # a PadSpan ID's stand-in, else a real ID
             return _TRIM_HIDDEN_RE.sub(_one, v) if "idden-" in v.lower() else v
         if isinstance(v, dict):
             return {_walk(k): _walk(x) for k, x in v.items()}
@@ -481,29 +591,74 @@ def _unhide(h: dict, value: Any) -> tuple[Any, bool]:
     return _walk(value), known
 
 
-def unhidden_for(hass: HomeAssistant, connection, value: Any) -> Any:
-    """For a command that is not trimmed but takes what a trimmed screen
-    shows (the radio Assign's receiver, Follow's Test link): the value with
-    this caller's stand-ins turned back. As it came for anyone else, and a
-    stand-in this house never gave stays as it is."""
+async def _learn(hass: HomeAssistant, h: dict) -> None:
+    """The stand-ins of everything this house knows, for one sent back that is not remembered (the page was
+    open across a restart, or it went unused for long): its settings, its devices and the live snapshot."""
+    dom = hass.data.get(DOMAIN, {})
+    try:
+        st = dom.get(DATA_SETTINGS)
+        _trim(h, getattr(st, "data", None) or {})
+        objs = dom.get(DATA_OBJECTS)
+        if objs is not None and hasattr(objs, "all"):
+            _trim(h, objs.all())
+        reg = dom.get(DATA_DEVICE_REGISTRY)
+        if reg is not None and hasattr(reg, "all_devices"):
+            _trim(h, reg.all_devices())
+        from .snapshot_builder import _live_snapshot  # noqa: PLC0415
+        _trim(h, await _live_snapshot(hass))
+    except Exception:  # noqa: BLE001 — what was learned stays
+        _quiet_error("ws_common:es_learn")
+
+
+async def unhidden_for(hass: HomeAssistant, connection, value: Any) -> tuple[Any, bool]:
+    """(value with this caller's stand-ins turned back, every one was known). As it came, and known, for an
+    administrator or with the switch off. For a command that is not trimmed but takes what a trimmed screen
+    shows (the radio Assign's receiver, Follow's Test link); the trimmed ones get it from their wrapper."""
     if not trims_for(hass, connection):
-        return value
-    return _unhide(_hidden(hass), value)[0]
+        return value, True
+    h = await _hidden_ready(hass)
+    out, known = _unhide(h, value)
+    if not known:
+        await _learn(hass, h)
+        out, known = _unhide(h, value)
+    return out, known
+
+
+async def hider_for(hass: HomeAssistant, connection):
+    """For a trimmed caller, a function giving one string as they may see it (a link's device name: an address
+    or a worked-out PadSpan ID as its stand-in); None for anyone else."""
+    if not trims_for(hass, connection):
+        return None
+    h = await _hidden_ready(hass)
+    _refresh_safe_ids(hass, h)
+    return lambda text: _hide_text(h, text)
 
 
 class _TrimmedConnection:
     """The caller's connection, its results trimmed on the way out."""
 
-    def __init__(self, hass: HomeAssistant, connection) -> None:
-        self._hass, self._conn = hass, connection
+    def __init__(self, hass: HomeAssistant, connection, h: dict) -> None:
+        self._hass, self._conn, self._h, self._build = hass, connection, h, None
 
     def __getattr__(self, name):
         return getattr(self._conn, name)
 
+    def trim_same_build(self, build: Any, *variant: Any) -> None:
+        """The answer about to be sent is made from this snapshot build: every screen polling the same build
+        gets the one trimmed copy (ws_live_snapshot)."""
+        self._build = (build, variant)
+
     def send_result(self, msg_id, result=None) -> None:
         from .telemetry import bump  # noqa: PLC0415
         bump(self._hass, "nonadmin_trimmed")
-        self._conn.send_result(msg_id, _trim(_hidden(self._hass), result))
+        kept = self._h.get("build")
+        if self._build is not None and kept is not None and kept[0] is self._build[0] and kept[1] == self._build[1]:
+            out = kept[2]
+        else:
+            out = _trim(self._h, result)
+            if self._build is not None:
+                self._h["build"] = (self._build[0], self._build[1], out)
+        self._conn.send_result(msg_id, out)
 
 
 def trim_if_enhanced_security(func):
@@ -515,12 +670,16 @@ def trim_if_enhanced_security(func):
         if not trims_for(hass, connection):
             await func(hass, connection, msg)
             return
-        msg, known = _unhide(_hidden(hass), msg)
+        h = await _hidden_ready(hass)
+        msg, known = _unhide(h, msg)
         if not known:
-            connection.send_error(msg["id"], "not_found",
-                                  "That device is no longer known here: reload the page")
+            await _learn(hass, h)
+            msg, known = _unhide(h, msg)
+        if not known:
+            connection.send_error(msg["id"], "not_found", STALE_STAND_IN_MESSAGE)
             return
-        await func(hass, _TrimmedConnection(hass, connection), msg)
+        _refresh_safe_ids(hass, h)
+        await func(hass, _TrimmedConnection(hass, connection, h), msg)
     _trimmed.enhanced_security_trimmed = True
     return _trimmed
 
