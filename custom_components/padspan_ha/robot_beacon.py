@@ -2075,7 +2075,12 @@ class BeaconEngine:
              "cleaning_s0": o["cleaning_s"], "pauses_s0": self._pauses_s(_now())}
         self.r = r
         self._drop_still()
-        self._drop_room()                                # a pause in the room is its reading: read standing, the better
+        # A pause in a small room is its reading, read standing, the better: a visit there is given up. One the robot
+        # has stepped out of (outside, ROOM_OUT_S not up yet) is no longer where it pauses: it ends as on an exit.
+        if self._room is not None and self._room["out"]:
+            self._room_write(self._room_end())
+        else:
+            self._drop_room()
         self._task = _spawn(self.hass, self._reading(r, drv), "padspan_ha beacon reading")
 
     async def _reading(self, r: dict, drv: vr.RobotDriver) -> None:

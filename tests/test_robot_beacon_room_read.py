@@ -283,6 +283,24 @@ async def test_a_pause_in_the_room_is_its_reading_and_ends_the_visit_unwritten(r
     assert await _room_reads(rig) == []
 
 
+async def test_a_pause_just_after_the_robot_left_the_room_ends_the_visit_as_an_exit(rig, monkeypatch):
+    """Out of the Pantry, its ROOM_OUT_S not up yet, and a pause begins in the Hall: the Pantry's visit is its reading
+    as on any exit, never given up for a pause in another room."""
+    rig.robot.mode = "vacuum"
+    monkeypatch.setattr(rb.P, "budget_ok", lambda paused_s, cleaning_s: True)
+    monkeypatch.setattr(rb.P, "pick", lambda here, st: {"stream": "probe", "cell": here["id"], "value": 1.0}
+                        if here and rig.eng._room is not None and rig.eng._room["out"] and not st["pauses"]
+                        else {"stream": None})
+    rig.eng.start()
+    rig.mark()
+    rig.begin()
+    await rig.until_reading()
+    await rig.drain()
+    (p,) = await rig.records("pause")
+    (r,) = await _room_reads(rig)
+    assert p["truth"]["room"] == "Hall" and r["truth"]["room"] == "Pantry" and r["truth"]["positions"] == 8
+
+
 # ── the switch, the dock, the link ──────────────────────────────────────────────────────────────────────────────
 
 async def test_off_by_default_no_visit_no_sampler_no_reading(monkeypatch, tmp_path):
