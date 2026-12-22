@@ -181,6 +181,7 @@ async def ws_subzone_from_piece(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_radar_add(hass: HomeAssistant, connection, msg) -> None:
+    """Place a distance radar on its floor: its spot, and optionally its sensors and facing."""
     await _write(hass, connection, msg, None, msg["radar"], "radars")
 
 
@@ -202,6 +203,7 @@ async def ws_radar_update(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_radar_remove(hass: HomeAssistant, connection, msg) -> None:
+    """Take a radar off the plan."""
     if not enabled(hass):
         connection.send_error(msg["id"], OFF_CODE, OFF_MESSAGE)
         return

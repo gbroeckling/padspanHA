@@ -125,7 +125,7 @@ between versions. For automations, use the entities, services and events in
 [chapter 14](14-home-assistant-reference.md). More: [Websocket API](../02_WEBSOCKET_API.md).
 
 <!-- generated:websocket (scripts/build_manual_reference.py) -->
-332 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
+335 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
 
 | Command | Fields | Administrator | Module | What it does (its handler's first sentence, or a line written for this table) |
 |---|---|---|---|---|
@@ -348,6 +348,9 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/pro_invite_decline` | – | always | `pro_invite.py` | No thanks: final. |
 | `padspan_ha/propagation_health` | – | – | `ws_diagnostics.py` | Compute comprehensive propagation model health analysis. |
 | `padspan_ha/quiet_errors` | – | always | `ws_diagnostics.py` | Errors PadSpan handled quietly since Home Assistant started (quiet_errors.py): each site that fired, its count, and its last error with the… |
+| `padspan_ha/radar_add` | `radar` | always | `ws_subzones.py` | Place a distance radar on its floor: its spot, and optionally its sensors and facing. |
+| `padspan_ha/radar_remove` | `radar_id` | always | `ws_subzones.py` | Take a radar off the plan. |
+| `padspan_ha/radar_update` | `radar_id`, `radar` | always | `ws_subzones.py` | The whole radar, changed fields merged over what is stored. |
 | `padspan_ha/radio_area_set` | `device_id` (optional), `source` (optional), `area_name` (optional) | – | `ws_radios.py` | Assign a BLE scanner to an HA area. |
 | `padspan_ha/radio_audit` | – | – | `ws_radios.py` | Cross-reference BLE radios with ESPHome devices and fabric scanners. |
 | `padspan_ha/radio_disabled_set` | `source`, `disabled` | with Enhanced security | `ws_radios.py` | Mark or unmark a BLE radio as 'disabled' (intentionally excluded from location math). |
