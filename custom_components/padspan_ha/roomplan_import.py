@@ -323,18 +323,25 @@ def _list(d: dict, key: str) -> list[dict]:
     return [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
 
 
+def _boxed(floor: dict) -> bool:
+    """A floor whose outline is only the rectangle its dimensions span (_floor_polygon's fallback: an iOS 16 export, or a
+    USDZ floor whose mesh didn't close into one ring), not its own shape."""
+    return len([c for c in (_vec3(v) for v in (floor.get("polygonCorners") or [])) if c]) < 3
+
+
 def _rooms_of(room: dict, label: str, shared_sections: list, warnings: list, level_id: str = LEVEL_ID) -> list[dict]:
-    """One CapturedRoom → candidate room polygon(s)."""
+    """One CapturedRoom → candidate room polygon(s); `boxed` on one whose floor is only its rectangle (_boxed)."""
     own = _section_points(room.get("sections"))
-    polys = [p for p in (_floor_polygon(f) for f in _list(room, "floors")) if p]
+    polys = [(p, _boxed(f)) for f in _list(room, "floors") for p in [_floor_polygon(f)] if p]
     if not polys:
         outline = _outline_from_walls(_list(room, "walls"))
         if outline is None:
             warnings.append(f"Skipped {label}: no floor outline and its walls don't close into one")
             return []
         warnings.append(f"{label}: no floor outline in the scan — shape inferred from its walls")
-        polys = [outline]
-    return [{"name": _name_for(p, own, shared_sections), "level_id": level_id, "points_m": p} for p in polys]
+        polys = [(outline, False)]
+    return [{"name": _name_for(p, own, shared_sections), "level_id": level_id, "points_m": p, **({"boxed": True} if boxed else {})}
+            for p, boxed in polys]
 
 
 def _foot_top(surface: dict) -> tuple[float, float] | None:
@@ -990,9 +997,9 @@ def plan_frame(parsed: dict[str, Any], margin_m: float = 0.5) -> dict[str, Any] 
     put = lambda p: [round(rot(p)[0] - x0, 3), round(rot(p)[1] - y0, 3)]  # noqa: E731
     return {"across_m": round(max(p[0] for p in pts) + margin_m - x0, 3), "down_m": round(max(p[1] for p in pts) + margin_m - y0, 3),
             "walls": [[put(a), put(b)] for a, b in walls],
-            "openings": [{"kind": o.get("kind"), "a_m": put(o["a_m"]), "b_m": put(o["b_m"]), **{k: True for k in ("passage", "confirm") if o.get(k)}}
+            "openings": [{"kind": o.get("kind"), "a_m": put(o["a_m"]), "b_m": put(o["b_m"]), **{k: True for k in ("passage", "confirm", "pocket") if o.get(k)}}
                          for o in parsed.get("openings") or []],
-            "rooms": [{"name": r.get("name"), "points_m": [put(p) for p in r["points_m"]]} for r in rooms],
+            "rooms": [{"name": r.get("name"), "points_m": [put(p) for p in r["points_m"]], **({"boxed": True} if r.get("boxed") else {})} for r in rooms],
             "objects": [{"category": o.get("category"), "center_m": put(o["center_m"]), "size_m": o["size_m"], "height_m": o.get("height_m"),
                          "angle_deg": round(float(o.get("angle_deg") or 0.0) + math.degrees(turn), 1),
                          **({"marks": o["marks"]} if o.get("marks") else {})}
@@ -1299,8 +1306,16 @@ def one_room(frame: dict[str, Any]) -> bool:
         # One outline holding partitions (a whole floor's scan read round its outside walls: review 2026-12-21) is of
         # several rooms: as much wall inside it as plan_file_import calls a floor's.
         from .plan_file_import import INSIDE_WALLS_M, _walls_inside  # noqa: PLC0415 — plan_file_import imports this module
+        P = [list(p[:2]) for p in rooms[0]["points_m"]]
+        if rooms[0].get("boxed"):
+            # Its floor is only the rectangle round it (_boxed: an L-shaped room's USDZ whose floor mesh didn't close), and
+            # its own walls stand inside a rectangle, so they say nothing of partitions (review 2026-12-21 C7): the ring
+            # its walls run round, where they run round one, is its outline here; where they don't, the rectangle.
+            chain = _chain([(list(a[:2]), list(b[:2])) for a, b in frame.get("walls") or []])
+            ring = _clean_ring([chain[0][0]] + [b for _a, b in chain]) if chain else []
+            P = ring if len(ring) >= 3 else P
         inner = [{"a_m": list(a[:2]), "b_m": list(b[:2])} for a, b in frame.get("walls") or []]
-        return _walls_inside([list(p[:2]) for p in rooms[0]["points_m"]], inner) < INSIDE_WALLS_M
+        return _walls_inside(P, inner) < INSIDE_WALLS_M
     walls = [(tuple(a[:2]), tuple(b[:2])) for a, b in frame.get("walls") or [] if math.dist(a, b) > 0.05]
     return bool(walls) and _poly_area(_walls_box(walls)) <= PICK_BOX_M2
 

@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import json
 import math
+import random
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -60,6 +62,69 @@ def _corners(p: dict) -> set:
 
 # ═══ the outline ═══════════════════════════════════════════════════════════════
 
+def _noisy(ents: list[list], seed: int, turn: float) -> list[list]:
+    """The drawing as a real scan gives it (the owner's rule, review 2026-12-21: every outline test passes noisy too):
+    the whole scene turned by `turn` radians, each wall's ends off by up to 2 cm on their own, a wall over a metre long
+    often in two pieces end to end. Doors and windows are drawn by the app round its walls: turned only."""
+    rng = random.Random(seed)
+    c, s = math.cos(turn), math.sin(turn)
+
+    def put(x: float, y: float, by: float) -> tuple[float, float]:
+        return (round(x * c - y * s + rng.uniform(-by, by), 1), round(x * s + y * c + rng.uniform(-by, by), 1))
+    out = []
+    for ent in ents:
+        wall = (8, C) in ent and (0, "LINE") in ent
+        if wall:
+            v = dict(ent)
+            a, b = (v[10], v[20]), (v[11], v[21])
+            if math.dist(a, b) > 1000 and rng.random() < 0.6:
+                t = rng.uniform(0.3, 0.7)
+                m = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+                out += [_ln(C, put(*a, 20), put(*m, 20)), _ln(C, put(*m, 20), put(*b, 20))]
+            else:
+                out.append(_ln(C, put(*a, 20), put(*b, 20)))
+            continue
+        q, k = [], 0
+        while k < len(ent):
+            code, val = ent[k]
+            if code in (10, 11) and k + 1 < len(ent) and ent[k + 1][0] == code + 10:
+                x, y = put(float(val), float(ent[k + 1][1]), 0.0)
+                q += [(code, x), (code + 10, y)]
+                k += 2
+            else:
+                q.append((code, val))
+                k += 1
+        out.append(q)
+    rng.shuffle(out)
+    return out
+
+
+def _each_way(ents: list[list]):
+    """The drawing as given, then as real scans give it: turned 0.1, 0.52 and 0.785 rad, three noisy readings each."""
+    yield PF.parse_plan_file(_dxf(ents))
+    for turn in (0.1, 0.52, 0.785):
+        for seed in range(3):
+            yield PF.parse_plan_file(_dxf(_noisy(ents, seed, turn)))
+
+
+def _m(walls: list) -> list[list]:
+    """Wall centre lines given in metres (y up), as OpenPlan3D's DXF has them (mm)."""
+    return [_ln(C, (round(a[0] * 1000), round(a[1] * 1000)), (round(b[0] * 1000), round(b[1] * 1000))) for a, b in walls]
+
+
+def _rect(x0: float, y0: float, x1: float, y1: float) -> list:
+    return [((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))]
+
+
+def _about(p: dict, area: float) -> bool:
+    """One room, of about this many square metres (a scan's 2 cm on every end)."""
+    return len(p["rooms"]) == 1 and abs(PF._area(p["rooms"][0]["points_m"]) - area) <= 0.02 * area + 0.3  # noqa: SLF001
+
+
+def _widths(p: dict, **flag: bool) -> list[float]:
+    return sorted(round(math.dist(o["a_m"], o["b_m"]), 2) for o in p["openings"] if o.get("passage") and all(o.get(k, False) == v for k, v in flag.items()))
+
+
 def test_a_gap_of_an_open_passage_is_closed_across_and_kept_as_an_opening():
     p = PF.parse_plan_file(_dxf(_open_plan()))
     assert len(p["rooms"]) == 1, p["warnings"]
@@ -73,6 +138,8 @@ def test_a_gap_of_an_open_passage_is_closed_across_and_kept_as_an_opening():
     # Placed on its picture, the passage is drawn as a doorway with nothing in it.
     fr = RP.plan_frame(p)
     assert len(fr["rooms"]) == 1 and RP.one_room(fr) is True
+    for p in _each_way(_open_plan()):
+        assert _about(p, 57.0) and p["outline"]["gaps"] == 1 and abs(_widths(p)[0] - 1.1) <= 0.06, p["outline"]
 
 
 def _room_with_gap(behind: list) -> list[list]:
@@ -81,24 +148,50 @@ def _room_with_gap(behind: list) -> list[list]:
             _ln(C, (0, 2000), (0, 0))] + behind
 
 
-def test_a_pocket_behind_a_gap_closed_by_missed_walls_is_the_rooms_else_it_is_a_passage():
-    """Research 2026-12-21 (width is the wrong test): an alcove or a chimney recess is as narrow as a passage but has a
-    wall close behind it, where a doorway has a room. One test, no width rule: where the walls behind a gap close a pocket
-    by missed pieces of wall alone (OUTLINE_JOIN_M), the pocket is the room's; else the gap opens onto another space."""
-    passage = PF.parse_plan_file(_dxf(_room_with_gap([])))
-    assert passage["outline"]["gaps"] == 1 and [o["kind"] for o in passage["openings"]] == ["opening"], "nothing behind: a passage, closed"
-    # A shallow alcove, its back wall 0.8 m behind and its two short side walls missed: the outline goes round it.
-    alcove = PF.parse_plan_file(_dxf(_room_with_gap([_ln(C, (-800, 3100), (-800, 2000))])))
-    assert alcove["outline"] == {"closed": True, "gaps": 0, "widest_m": 0.0} and alcove["openings"] == [], alcove["outline"]
-    assert {(-0.8, -3.1), (-0.8, -2.0), (0.0, -3.1), (0.0, -2.0)} <= _corners(alcove), "the alcove is part of the room"
+def test_a_pocket_closed_only_by_missed_walls_is_flagged_for_the_owner_else_the_gap_is_a_passage():
+    """Research 2026-12-21: an alcove or a chimney recess is as narrow as a passage but has a wall close behind it, where
+    a doorway has a room; and a hall glimpsed through a doorway looks just like an alcove (review C2). Where the walls
+    behind a gap close a pocket by missed pieces of wall alone (OUTLINE_JOIN_M), the outline goes round it and its mouth
+    is kept to confirm: what lies behind it is the room's only if the owner says so. Else the gap is a passage."""
+    for p in _each_way(_room_with_gap([])):
+        assert _about(p, 30.0) and p["outline"]["gaps"] == 1 and [o["kind"] for o in p["openings"]] == ["opening"], "nothing behind: a passage"
+    # An alcove's back wall 0.8 m behind, or a hall's far wall 0.9 m behind seen through the gap, its sides missed.
+    for back, area in ((800, 30.88), (900, 30.99)):
+        alcove = PF.parse_plan_file(_dxf(_room_with_gap([_ln(C, (-back, 3100), (-back, 2000))])))
+        assert alcove["outline"] == {"closed": True, "gaps": 0, "widest_m": 0.0, "pockets": 1}, alcove["outline"]
+        assert {(-back / 1000, -3.1), (-back / 1000, -2.0), (0.0, -3.1), (0.0, -2.0)} <= _corners(alcove), "round the pocket"
+        assert alcove["openings"] == [{"kind": "opening", "a_m": [0.0, -3.1], "b_m": [0.0, -2.0], "passage": True, "confirm": True, "pocket": True}]
+        assert any("pocket" in w and "confirm" in w for w in alcove["warnings"])
+        assert [o.get("pocket") for o in RP.plan_frame(alcove)["openings"]] == [True], "placed, the mouth is still the pocket's"
+        for p in _each_way(_room_with_gap([_ln(C, (-back, 3100), (-back, 2000))])):
+            assert _about(p, area) and p["outline"]["gaps"] == 0 and p["outline"].get("pockets") == 1, p["outline"]
     # A hall beyond (review 2026-12-21's probes): its far wall running on past the gap, a metre off and a little past its
-    # ends, a 0.9 m piece of it, one overhanging one end by 0.6 m; and a deep recess no missed piece of wall reaches: each
-    # closes nothing round it, so the gap is a passage, the outline closed across it, never refused.
-    for behind in ([_ln(C, (-1000, 6000), (-1000, -1000))], [_ln(C, (-1000, 3400), (-1000, 1700))], [_ln(C, (-1000, 3000), (-1000, 2100))],
-                   [_ln(C, (-1000, 3700), (-1000, 2000))], [_ln(C, (-1200, 3100), (-1200, 2000))]):
-        p = PF.parse_plan_file(_dxf(_room_with_gap(behind)))
-        assert p["outline"]["gaps"] == 1 and [o["kind"] for o in p["openings"]] == ["opening"], (behind, p["outline"])
-        assert (0.0, -3.1) in _corners(p) and (0.0, -2.0) in _corners(p)
+    # ends, one overhanging one end by 0.6 m, and a deep recess no missed piece of wall reaches: none closes a pocket, so
+    # the gap is a passage, the outline closed across it, never refused.
+    for behind in ([_ln(C, (-1000, 6000), (-1000, -1000))], [_ln(C, (-1000, 3400), (-1000, 1700))], [_ln(C, (-1000, 3700), (-1000, 2000))],
+                   [_ln(C, (-1200, 3100), (-1200, 2000))]):
+        for p in _each_way(_room_with_gap(behind)):
+            assert _about(p, 30.0) and p["outline"]["gaps"] == 1 and not p["outline"].get("pockets"), (behind, p["outline"])
+    # A 0.9 m piece a metre behind: its sides are a missed piece of wall long, give or take the scan's centimetres, so
+    # read either way; never closed silently, the gap's ends on the outline either way.
+    for p in _each_way(_room_with_gap([_ln(C, (-1000, 3000), (-1000, 2100))])):
+        o = p["outline"]
+        assert (o["gaps"], o.get("pockets", 0)) in ((1, 0), (0, 1)), o
+
+
+def test_a_pocket_reaching_into_the_room_is_gone_round_and_one_thinner_than_a_wall_is_no_space():
+    """Review B1: a chimney breast whose sides the scan missed (0.7 m deep): the outline goes round it by missed pieces
+    of wall, never across its front as a passage. A stub of wall standing 0.3 m inside a doorless opening, or outside it:
+    no space between it and the wall's line (thinner on average than a wall, WALL_M), the outline runs along the line,
+    the opening a passage; never pulled in or out to the stub."""
+    base = [((5, 0), (5, 4)), ((5, 4), (0, 4)), ((0, 4), (0, 0))]
+    chimney = base + [((0, 0), (2, 0)), ((2, 0.7), (3.2, 0.7)), ((3.2, 0), (5, 0))]
+    for p in _each_way(_m(chimney)):
+        assert _about(p, 19.16) and p["outline"]["gaps"] == 0 and p["openings"] == [], p["outline"]
+    room = [((0, 0), (6, 0)), ((6, 0), (6, 5)), ((6, 5), (0, 5)), ((0, 5), (0, 3.1)), ((0, 2.0), (0, 0))]
+    for stub in (((0.3, 2.9), (0.3, 2.2)), ((-0.3, 2.9), (-0.3, 2.2))):
+        for p in _each_way(_m(room + [stub])):
+            assert _about(p, 30.0) and p["outline"]["gaps"] == 1 and abs(_widths(p)[0] - 1.1) <= 0.06, (stub, p["outline"])
 
 
 def test_a_corner_the_scan_missed_is_that_corner_never_a_diagonal():
@@ -109,13 +202,24 @@ def test_a_corner_the_scan_missed_is_that_corner_never_a_diagonal():
     p = PF.parse_plan_file(_dxf(walls))
     assert _corners(p) == {(0.0, 0.0), (6.0, 0.0), (6.0, -5.0), (0.0, -5.0)} and p["openings"] == [], _corners(p)
     assert p["outline"] == {"closed": True, "gaps": 0, "widest_m": 0.0, "corners": 1}
+    for p in _each_way(walls):
+        assert _about(p, 30.0) and len(p["rooms"][0]["points_m"]) == 4 and p["outline"].get("corners") == 1 and p["openings"] == [], p["outline"]
+
+
+def test_a_corner_is_closed_only_where_it_extends_both_walls():
+    """Review A1: a 6 x 5 m room with its whole left wall missed and a wall standing 1 m (or 0.5 m) in from it: the
+    lines of the bottom wall and that wall cross behind the bottom wall's end, so no corner is made there, and the 5 m
+    gap is refused as it always was (never closed round the inner wall at 25 m²)."""
+    for x in (0.5, 1.0):
+        for p in _each_way(_m([((0, 0), (6, 0)), ((6, 0), (6, 5)), ((6, 5), (0, 5)), ((x, 4.5), (x, 0.5))])):
+            assert p["rooms"] == [] and p["outline"]["why"] == "gap" and abs(p["outline"]["gap_m"] - 5.0) <= 0.06, p["outline"]
 
 
 def test_a_window_standing_in_a_gap_closes_it_as_glass_not_an_opening():
     win = [_pl("WINDOWS", [(-60, 2000), (60, 2000)]), _pl("WINDOWS", [(-60, 3100), (60, 3100)]), _pl("WINDOWS", [(0, 2000), (0, 3100)])]
-    p = PF.parse_plan_file(_dxf(_room_with_gap(win)))
-    assert len(p["rooms"]) == 1 and p["outline"]["gaps"] == 1
-    assert [o["kind"] for o in p["openings"]] == ["window"], "a full-height window: glass, the outline closed as by a wall"
+    for p in _each_way(_room_with_gap(win)):
+        assert len(p["rooms"]) == 1 and p["outline"]["gaps"] == 1
+        assert [o["kind"] for o in p["openings"]] == ["window"], "a full-height window: glass, the outline closed as by a wall"
 
 
 def test_an_angled_wall_keeps_its_angle_and_a_wall_arriving_twice_is_one_partition():
@@ -125,16 +229,39 @@ def test_an_angled_wall_keeps_its_angle_and_a_wall_arriving_twice_is_one_partiti
                _ln(C, (0, 4000), (0, 0))]
     p = PF.parse_plan_file(_dxf(chamfer))
     assert {(5.0, 0.0), (6.0, -1.0)} <= _corners(p) and (6.0, 0.0) not in _corners(p)
+    for p in _each_way(chamfer):
+        assert _about(p, 23.5) and len(p["rooms"][0]["points_m"]) == 5
     two = [_ln(C, (0, 0), (8000, 0)), _ln(C, (8000, 0), (8000, 4000)), _ln(C, (8000, 4000), (0, 4000)), _ln(C, (0, 4000), (0, 0)),
            _ln(C, (4000, 0), (4000, 4000)), _ln(C, (4100, 4000), (4100, 0))]
     p = PF.parse_plan_file(_dxf(two))
     assert _corners(p) == {(0.0, 0.0), (8.0, 0.0), (8.0, -4.0), (0.0, -4.0)} and p["outline"]["closed"] is True
+    for p in _each_way(two):
+        assert _about(p, 32.0) and len(p["rooms"][0]["points_m"]) == 4
+
+
+def test_walls_meeting_at_a_slight_turn_or_a_curve_keep_every_corner():
+    """Review C1: walls turning under 30 degrees end to end are two walls, never one (a 20 degree kink, never a diagonal
+    cut across it); a curved bay keeps its curve, a round room its round: every corner further from a straight line
+    than a scan's noise (NOISE_M; the bay's 12 pieces and the room's 36 are each under 5 cm off one)."""
+    k = math.radians(20)
+    top = (5 - 2 * math.sin(k), 2 + 2 * math.cos(k))
+    kink = [((0, 0), (5, 0)), ((5, 0), (5, 2)), ((5, 2), top), (top, (0, top[1])), ((0, top[1]), (0, 0))]
+    arc = [(2.5 + 1.5 * math.cos(math.pi + i * math.pi / 12), -1.5 * math.sin(i * math.pi / 12)) for i in range(13)]
+    bay = [((0, 0), (1.0, 0))] + list(zip(arc, arc[1:])) + [((4.0, 0), (5, 0)), ((5, 0), (5, 4)), ((5, 4), (0, 4)), ((0, 4), (0, 0))]
+    ring = [(3 * math.cos(i * math.pi / 18), 3 * math.sin(i * math.pi / 18)) for i in range(37)]
+    for walls, area, corners in ((kink, PF._area([w[0] for w in kink]), 5), (bay, 20 + math.pi * 1.5 ** 2 / 2, 10), (list(zip(ring, ring[1:])), 28.1, 16)):  # noqa: SLF001
+        p = PF.parse_plan_file(_dxf(_m(walls)))
+        assert _about(p, area) and len(p["rooms"][0]["points_m"]) >= corners, (corners, p["rooms"])
+        for p in _each_way(_m(walls)):
+            assert _about(p, area) and len(p["rooms"][0]["points_m"]) >= corners, (corners, len(p["rooms"][0]["points_m"]))
+    p = PF.parse_plan_file(_dxf(_m(kink)))
+    assert (5.0, -2.0) in _corners(p), "the kink is a corner"
 
 
 def test_a_door_standing_in_the_passage_is_that_door_and_no_opening_besides():
-    p = PF.parse_plan_file(_dxf(_open_plan(door=True)))
-    assert len(p["rooms"]) == 1 and p["outline"]["gaps"] == 1
-    assert [o["kind"] for o in p["openings"]] == ["door"], p["openings"]
+    for p in _each_way(_open_plan(door=True)):
+        assert len(p["rooms"]) == 1 and p["outline"]["gaps"] == 1
+        assert [o["kind"] for o in p["openings"]] == ["door"], p["openings"]
 
 
 def test_a_clean_ring_reads_as_before():
@@ -144,6 +271,8 @@ def test_a_clean_ring_reads_as_before():
         assert _corners(p) == {(0.0, 0.0), (9.0, 0.0), (9.0, -7.0), (3.0, -7.0), (3.0, -5.0), (0.0, -5.0)}
         assert p["outline"] == {"closed": True, "gaps": 0, "widest_m": 0.0} and p["openings"] == []
         assert not any("open passage" in w for w in p["warnings"])
+        for q in _each_way(_open_plan(gap=False, stub=stub)):
+            assert _about(q, 57.0) and len(q["rooms"][0]["points_m"]) == 6 and q["outline"]["gaps"] == 0 and q["openings"] == []
     # The ring starts at the file's first wall on it, the way it is drawn: as the old chain read it, point for point.
     assert p["rooms"][0]["points_m"][0] == [9.0, 0.0]
 
@@ -154,19 +283,46 @@ def test_a_gap_wider_than_a_doorway_is_still_refused_and_says_how_wide():
     assert p["rooms"] == [] and p["outline"] == {"closed": False, "why": "gap", "gap_m": 3.0}
     assert p["warnings"] == ["No rooms with a usable outline were found in this file"]
     assert [o for o in p["openings"] if o["kind"] == "opening"] == []
+    for p in _each_way(walls):
+        assert p["rooms"] == [] and p["outline"]["why"] == "gap" and abs(p["outline"]["gap_m"] - 3.0) <= 0.06
 
 
-def test_walls_outside_the_outline_make_it_no_room():
+def test_walls_outside_the_outline_make_it_no_room_and_rooms_apart_are_said():
     """A ring that is one room of a floor whose other rooms lie outside it (more wall outside than STRAY_SHARE) is no
-    room; a floor's inner walls inside its outline are its partitions."""
+    room; a floor's inner walls inside its outline are its partitions. A small room enclosed apart is said, never dropped
+    silently (review B1); a room beside another, each scanned closed on its own, the wall between them twice, is one
+    outline round both."""
     room = [_ln(C, (0, 0), (4000, 0)), _ln(C, (4000, 0), (4000, 3000)), _ln(C, (4000, 3000), (0, 3000)), _ln(C, (0, 3000), (0, 0))]
     far = [_ln(C, (8000, 0), (14000, 0)), _ln(C, (14000, 0), (14000, 5000))]
-    p = PF.parse_plan_file(_dxf(room + far))
-    assert p["rooms"] == [] and p["outline"] == {"closed": False, "why": "stray"}
+    for p in _each_way(room + far):
+        assert p["rooms"] == [] and p["outline"] == {"closed": False, "why": "stray"}
     walls = [_ln(C, (0, 0), (12000, 0)), _ln(C, (12000, 0), (12000, 9000)), _ln(C, (12000, 9000), (0, 9000)), _ln(C, (0, 9000), (0, 0))]
     walls += [_ln(C, (x, 0), (x, 9000)) for x in (3000, 6000, 9000)] + [_ln(C, (0, 4500), (12000, 4500))]
     p = PF.parse_plan_file(_dxf(walls))
     assert _corners(p) == {(0.0, 0.0), (12.0, 0.0), (12.0, -9.0), (0.0, -9.0)}, "the floor's outline, its partitions inside"
+    for p in _each_way(walls):
+        assert _about(p, 108.0) and len(p["rooms"][0]["points_m"]) == 4
+    for p in _each_way(_m(_rect(0, 0, 6, 5) + _rect(7.5, 0, 9, 1.5))):
+        assert _about(p, 30.0) and p["outline"]["apart"] == 1 and any("apart" in w for w in p["warnings"]), p["outline"]
+    for p in _each_way(_m(_rect(0, 0, 6, 5) + _rect(6.12, 0, 8.12, 2.5))):
+        assert _about(p, 30 + 0.12 * 2.5 + 5.0) and not p["outline"].get("apart"), p["outline"]
+
+
+def test_a_whole_floor_is_read_in_bounded_time():
+    """Review B2: the work is bounded by the walls' neighbours, never by every pair of their ends: a floor of 120 rooms
+    (600 walls, each room closed on its own with a doorway, the scan's 2 cm on every end) is read in seconds."""
+    rng = random.Random(4)
+    walls = []
+    for i in range(12):
+        for k in range(10):
+            x0, y0 = i * 4.12, k * 3.62
+            j = lambda x, y: (x + rng.uniform(-0.02, 0.02), y + rng.uniform(-0.02, 0.02))  # noqa: E731
+            walls += [(j(x0, y0), j(x0 + 1.55, y0)), (j(x0 + 2.45, y0), j(x0 + 4, y0)), (j(x0 + 4, y0), j(x0 + 4, y0 + 3.5)),
+                      (j(x0 + 4, y0 + 3.5), j(x0, y0 + 3.5)), (j(x0, y0 + 3.5), j(x0, y0))]
+    t = time.perf_counter()
+    p = PF.parse_plan_file(_dxf(_m(walls)))
+    assert time.perf_counter() - t < 20, "seconds, never minutes"
+    assert _about(p, (12 * 4.12 - 0.12) * (10 * 3.62 - 0.12)), p["outline"]
 
 
 # ═══ several rooms at upload ═══════════════════════════════════════════════════
@@ -530,7 +686,6 @@ def test_a_stale_pointer_undoes_nothing(monkeypatch, tmp_path, disk):  # noqa: F
 def test_a_whole_floor_outline_with_its_partitions_is_no_one_room_whatever_its_lines_order():
     """Review B3: a whole floor's DXF reads as one outline round its partitions (12 x 9 m, eight rooms); it is of several
     rooms, so a single room picked can't take it; and the outline is the floor's whatever order its lines come in."""
-    import random
     walls = [_ln(C, (0, 0), (4000, 0)), _ln(C, (4000, 0), (8000, 0)), _ln(C, (8000, 0), (12000, 0)), _ln(C, (12000, 0), (12000, 9000)),
              _ln(C, (12000, 9000), (0, 9000)), _ln(C, (0, 9000), (0, 0))]
     walls += [_ln(C, (4000, 0), (4000, 9000)), _ln(C, (8000, 0), (8000, 9000)), _ln(C, (0, 4500), (12000, 4500)), _ln(C, (2000, 4500), (2000, 9000))]
@@ -542,3 +697,6 @@ def test_a_whole_floor_outline_with_its_partitions_is_no_one_room_whatever_its_l
         outlines.add(frozenset(_corners(p)))
         assert RP.one_room(RP.plan_frame(p)) is False
     assert outlines == {frozenset({(0.0, 0.0), (12.0, 0.0), (12.0, -9.0), (0.0, -9.0)})}, outlines
+    # And as a real scan gives it (review B1): walls ending where others meet, a few centimetres off.
+    for p in _each_way(walls):
+        assert _about(p, 108.0) and len(p["rooms"][0]["points_m"]) == 4 and RP.one_room(RP.plan_frame(p)) is False, p["outline"]

@@ -258,14 +258,15 @@ function movesBlocks(ctx, pv) {
 
 /** A whole floor's scan (the server's `floor`): how its plans are corrected, and each plan with its tick, its rooms, its
  *  size now and as corrected, and how much of its rooms the scan covers once corrected. Unticked, a plan is left as it
- *  is (asked again without it); the last one ticked can't be unticked. */
+ *  is (asked again without it); the last one ticked can't be unticked. Corrected together, a plan turned or leaning on
+ *  the floor takes one scale (`turned`), said on its row (review 2026-12-21 C4: "by the same amount" was not true of it). */
 function floorBlock(ctx, s, pv) {
   const { el } = ctx.helpers, f = pv.floor, plans = Array.isArray(f && f.plans) ? f.plans : [];
   if (!plans.length) return null;
   const box = el("div", { "data-scanfix": "floor", style: "margin:8px 0" });
   box.appendChild(P(ctx, f.mode === "each" ? t("Each plan is corrected by its own rooms in the scan.")
-    : f.why === "mixed" ? t("Some of the scan's rooms reach over two plans, so the plans are corrected together, by the same amount.")
-      : t("The scan has one outline round rooms on several plans, so it can't tell them apart: the plans are corrected together, by the same amount.")));
+    : f.why === "mixed" ? t("Some of the scan's rooms reach over two plans, so the plans are corrected together, as one floor.")
+      : t("The scan has one outline round rooms on several plans, so it can't tell them apart: the plans are corrected together, as one floor.")));
   const ticked = plans.filter(q => q.used).length;
   const list = el("ul", { style: "margin:4px 0 4px 0;padding:0;list-style:none;font-size:13px;color:#cbd5e1" });
   for (const q of plans) {
@@ -281,8 +282,9 @@ function floorBlock(ctx, s, pv) {
     const said = !q.used ? t("Left as it is.") : q.new && q.now
       ? t("Now {a} by {b}; corrected {c} by {d}. The scan covers {pct}% of its rooms.", { a: L(ctx, q.now[0]), b: L(ctx, q.now[1]), c: L(ctx, q.new[0]), d: L(ctx, q.new[1]),
         pct: Math.round((Number(q.match) || 0) * 100) }) : "";
+    const one = q.used && q.turned ? " " + t("It lies turned on the floor, so it takes the floor's size with one scale both ways, not its stretch.") : "";
     list.appendChild(el("li", { "data-scanfix": "plan-row", style: "display:flex;gap:6px;align-items:flex-start;margin:3px 0" }, [
-      tick, el("span", {}, [el("b", {}, q.plan), ` (${(q.rooms || []).join(", ")}) `, said])]));
+      tick, el("span", {}, [el("b", {}, q.plan), ` (${(q.rooms || []).join(", ")}) `, said + one])]));
   }
   box.appendChild(list);
   return box;
@@ -340,11 +342,12 @@ function drawing(ctx, plan, ov, chosen, height = 220) {
 }
 
 /** A room that could lie either way round (the server's `ways`): both said and drawn side by side, neither picked for
- *  the owner; the correction waits until he picks one. */
+ *  the owner; the correction waits until he picks one. A whole floor's rooms together (`pv.floor`) are asked the same. */
 function waysBlock(ctx, s, pv, plan) {
   const { el } = ctx.helpers;
   const box = el("div", { "data-scanfix": "ways", style: "margin:8px 0" }, [
-    P(ctx, t("This room is nearly square, so the scan could lie either way round on it, and each way gives the plan another size. Which way does it lie? Compare the green outline with the room."), "color:#fbbf24")]);
+    P(ctx, pv.floor ? t("These rooms together are nearly square, so the scan could lie either way round on them, and each way gives the plans another size. Which way does it lie? Compare the green outline with the rooms.")
+      : t("This room is nearly square, so the scan could lie either way round on it, and each way gives the plan another size. Which way does it lie? Compare the green outline with the room."), "color:#fbbf24")]);
   const side = el("div", { style: "display:flex;gap:10px;flex-wrap:wrap" });
   pv.ways.forEach((w, i) => {
     const r = el("input", { type: "radio", name: "scanfix-way", "data-scanfix": "way-" + i });

@@ -472,12 +472,14 @@ export function rescanWords(r) {
 }
 
 /** The question raised after a scan's file was picked (readScan's which_room): why it is asked, and the press that
- *  draws the plan with the room chosen above, or none. */
+ *  draws the plan with the room chosen above, or none. A tie names the rooms of its two places (roomplan_import's
+ *  near_tie): two names, two rooms; more, one place or both is rooms taken together, said so (review 2026-12-21 C6). */
 function roomAsked(ctx, opts, big = false) {
   const { el } = ctx.helpers, s = st(ctx), ask = s.ask;
   if (!ask) return null;
   const box = el("div", { "data-rough": "room-asked", style: "margin:6px 0;padding:8px 10px;border:1px solid #f59e0b;border-radius:8px;background:#1f1a0a" });
-  box.appendChild(P(ctx, ask.tie ? t("Two rooms fit about as well: which room is this?")
+  box.appendChild(P(ctx, ask.tie ? (ask.tie.length > 2 ? t("Two places fit about as well, one or both of them several rooms together: which rooms does the scan cover? Pick one, and tick the others it covers.")
+    : t("Two rooms fit about as well: which room is this?"))
     : t("The scan names this kind of room, so the rooms that match are listed first: which room is this?"), big ? "font-size:16px;margin:0 0 6px" : "font-size:13px;margin:0 0 6px"));
   box.appendChild(row(ctx, [btn(ctx, t("Draw the plan"), () => readScan(ctx, opts, ask.file, { room: true }),
     { primary: true, disabled: s.busy, attrs: { "data-rough": "room-go", ...(big ? { style: BIG } : {}) } })]));
