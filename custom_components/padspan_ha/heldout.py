@@ -20,8 +20,13 @@ points. Both methods are scored on the same spots:
            undetermined-fix gate), with each receiver's path-loss fit redone
            from the held-in points only. The floor is taken as known.
 
-A spot either method could not place counts against its rooms-right share;
-the median error is over the spots it did place. Nothing here writes
+A spot either method could not place counts against its rooms-right share,
+and in the median the two are compared by (median_all_m, better_method): there
+it is the furthest off of all. The median shown (median_error_m) is over the
+spots it did place. Until 2026-12-22 the verdict compared that one, so a method
+that placed fewer spots could look better: on the owner's 96 spots (2026-12-16)
+the spatial solve placed 65, 5.3 m off over those against k-NN's 6.5 m over all
+96, and was called better; over all 96 it was 10.7 m. Nothing here writes
 anything: calibration points and models are read, never changed.
 
 What a spot counts for (2026-11-23, after a house read 4 % rooms right where
@@ -132,6 +137,8 @@ def _summary(errors: list[float], right: int, labelled: int, tested: int) -> dic
         "room_spots": labelled,
         "rooms_right_pc": int(round(100.0 * right / labelled)) if labelled else None,
         "median_error_m": round(errors[len(errors) // 2], 2) if errors else None,
+        # Over every spot tested, one not placed the furthest off of all: None where half or more were not placed.
+        "median_all_m": round(errors[tested // 2], 2) if tested // 2 < len(errors) else None,
     }
 
 
@@ -675,7 +682,8 @@ def evaluate(points: list[dict[str, Any]], *,
 
 
 def better_method(res: dict[str, Any] | None) -> str | None:
-    """"knn", "spatial" or "tie" on held-out spots; None with too little to go on."""
+    """"knn", "spatial" or "tie" on held-out spots; None with too little to go on. A spot a method could not place is
+    a miss for it in both measures: rooms right, and the median over every spot (median_all_m)."""
     if not res:
         return None
     k, s = res.get("knn"), res.get("spatial")
@@ -688,7 +696,9 @@ def better_method(res: dict[str, Any] | None) -> str | None:
         return "knn"
     if sr - kr >= BETTER_ROOM_PP:
         return "spatial"
-    km, sm = k.get("median_error_m"), s.get("median_error_m")
+    km, sm = k.get("median_all_m"), s.get("median_all_m")
+    if (km is None) != (sm is None):        # one placed under half the spots: further off than any distance
+        return "spatial" if km is None else "knn"
     if km is not None and sm is not None:
         if sm - km >= BETTER_MEDIAN_M:
             return "knn"

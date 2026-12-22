@@ -75,7 +75,7 @@ const CALDATA = () => ({
   model: { last_computed: iso(1), loo_accuracy: { mean_error_m: 1.1, room_confusion: {
     rooms: { Kitchen: { point_count: 6, correct: 3, accuracy: 0.5 }, Living: { point_count: 5, correct: 5, accuracy: 1 } },
     confusion_pairs: [{ true_room: "Kitchen", pred_room: "Living", count: 3 }] } } },
-  heldout: { knn: { spots: 11, rooms_right_pc: 64, median_error_m: 2.3 }, spatial: { spots: 11, rooms_right_pc: 55, median_error_m: 2.9 }, better: "knn" },
+  heldout: { knn: { spots: 11, placed: 11, rooms_right_pc: 64, median_error_m: 2.3 }, spatial: { spots: 11, placed: 7, rooms_right_pc: 55, median_error_m: 2.9 }, better: "knn" },
 });
 const text = (n) => n ? n.textContent : "";
 
@@ -90,6 +90,9 @@ const text = (n) => n ? n.textContent : "";
   const acc = text(root.querySelector('[data-cal-results="accuracy"]'));
   check("data: the house's accuracy is the held-out score of the better method",
     acc.includes("64%") && acc.includes("2.3 m") && acc.includes("11calibration points") && acc.includes("Tested on spots it hasn't seen"), acc);
+  // A spot a method could not place is a miss in its verdict (heldout.better_method, 2026-12-22): the line says how many.
+  check("data: the spots a method could not place are said, and only for it",
+    acc.includes("spatial: 55% rooms right, median 2.9 m, 4 of 11 spots not placed at all") && !acc.includes("median 2.3 m, "), acc);
   const rooms = root.querySelectorAll("[data-cal-room]").map(n => n.attributes["data-cal-room"]);
   check("data: rooms that need work first (no points, then the weakest), outside left out",
     JSON.stringify(rooms) === JSON.stringify(["Den", "Kitchen", "Living"]), rooms);

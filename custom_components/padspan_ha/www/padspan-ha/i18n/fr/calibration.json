@@ -147,6 +147,7 @@
 "Full Coverage!": "Couverture complète !",
 "Every zone has calibration data. Check the Model tab to see accuracy estimates.": "Chaque zone a des données d’étalonnage. Consultez l’onglet « Modèle » pour voir les estimations de précision.",
 ", median {m} m": ", médiane {m} m",
+", {n} of {m} spots not placed at all": ", {n} points sur {m} pas placés du tout",
 "{method}: {pct}% rooms right": "{method} : {pct} % de pièces justes",
 "fingerprints": "empreintes",
 "spatial": "spatial",
