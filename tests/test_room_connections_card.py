@@ -63,7 +63,8 @@ def test_the_setting_has_its_row_in_positioning_choices():
     rows = src[src.index('["positioning_pick_better",'):src.index('t("Positioning Choices")')]
     assert rows.index('["positioning_signal_map",') < rows.index('["positioning_room_connections", t("Use the rooms\' connections"),')
     # Its words are in tracking2 (tracking.json is at its budget): the part goes there for the row and back after it.
-    row = rows[rows.index("// i18n part: tracking2"):rows.index("// i18n part: tracking\n")]
+    start = rows.rindex("// i18n part: tracking2", 0, rows.index('["positioning_room_connections",'))
+    row = rows[start:rows.index("// i18n part: tracking\n", start)]
     assert '"positioning_room_connections"' in row
     for lang in ("de", "fr", "nl"):
         words = json.loads((_WWW / "i18n" / lang / "tracking2.json").read_text(encoding="utf-8"))

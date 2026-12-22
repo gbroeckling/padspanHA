@@ -673,7 +673,7 @@ def test_a_poll_on_a_real_house_uses_the_proven_correction_and_the_rooms_rules()
 
 def test_spatial_site_keeps_the_drawn_numbers_while_off():
     coord = SimpleNamespace(hass=SimpleNamespace(data={DOMAIN: {}}), _rf_barriers=[], _scanner_positions={}, _floor_stack_idx={},
-                            _scanner_abs_z={}, _floor_bases={}, _max_range_m=30.0, _wall_fix=None)
+                            _scanner_abs_z={}, _scanner_heights={}, _floor_bases={}, _max_range_m=30.0, _wall_fix=None)
     walls = [{"points_m": [[0, 0], [1, 0]], "attenuation_dbm": 12, "material": "metal", "floor_id": "main"}]
     site = PresenceCoordinator.spatial_site(coord, [], walls=walls)
     assert site.barriers == [{"points": [(0.0, 0.0), (1.0, 0.0)], "attenuation_dbm": 12.0, "floor_id": "main", "material": "metal"}]

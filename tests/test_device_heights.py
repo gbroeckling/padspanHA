@@ -72,7 +72,7 @@ def test_off_the_height_is_the_floors_base_and_the_points_own_or_the_carry_heigh
     assert dh.device_z(site, 3.0, "main", 6.0, 2.0, TAG, None) == 3.0 + 1.3
     assert dh.device_z(site, 3.0, "main", 6.0, 2.0, TAG, 0.1) == 3.0 + 0.1
     on = SpatialSite(positions={}, fit_sources=set(), ref=-59.0, n_exp=2.5, dev_h=1.3,
-                     heights=dh.Heights(GEO, META, 1.3, {}, robots=[TAG]))
+                     shape_heights=dh.Heights(GEO, META, 1.3, {}, robots=[TAG]))
     assert dh.device_z(on, 0.0, "main", 6.0, 2.0, TAG, None) == -0.5 + dh.FLOOR_M
 
 
