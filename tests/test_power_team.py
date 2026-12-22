@@ -800,7 +800,8 @@ def test_a_team_off_with_its_power_left_on_changed_to_cut_the_power_has_it_cut(m
     run(t.turn_off())
     assert h.states["light.dimmer"].state == "on" and not t.is_on
     tasks: list = []
-    m = P.Manager(SimpleNamespace(async_create_task=tasks.append))
+    # (Every Home Assistant has a bus: since 2026-12-21 a manager with teams listens on it for whose switch a light's was.)
+    m = P.Manager(SimpleNamespace(async_create_task=tasks.append, bus=SimpleNamespace(async_listen=lambda *a: (lambda: None))))
     m.teams = {CFG["id"]: t}
     m.reload([{**BCFG, "off": "power"}])                                    # the same team, its off now cuts the power
     assert m.teams[CFG["id"]] is t and len(tasks) == 1
@@ -905,7 +906,8 @@ def test_the_wake_up_runs_once_a_day_across_a_restart(monkeypatch) -> None:
     cfg = {**BCFG, "wake": {"on": True, "time": "06:30", "days": [0], "minutes": 30}}
 
     def house_hass():
-        return SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: st}}, async_create_task=tasks.append, states=SimpleNamespace(get=lambda e: None))
+        return SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: st}}, async_create_task=tasks.append, states=SimpleNamespace(get=lambda e: None),
+                               bus=SimpleNamespace(async_listen=lambda *a: (lambda: None)))
     hass = house_hass()
     m = P.Manager(hass)
     m.reload([cfg])
@@ -1237,7 +1239,8 @@ def test_a_restart_mid_bedtime_puts_a_lit_team_to_sleep_again_once(monkeypatch) 
         async def async_set(self, **kw):
             self.data = {**self.data, **kw}
     tasks: list = []
-    hass = SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: St()}}, async_create_task=tasks.append, states=SimpleNamespace(get=lambda e: None))
+    hass = SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: St()}}, async_create_task=tasks.append, states=SimpleNamespace(get=lambda e: None),
+                           bus=SimpleNamespace(async_listen=lambda *a: (lambda: None)))
     cfg = {**BCFG, "bedtime": {"on": True, "time": "22:30", "days": [6], "minutes": 30}}
     m = P.Manager(hass)
     m.reload([cfg])

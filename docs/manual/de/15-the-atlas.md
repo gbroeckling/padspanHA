@@ -297,6 +297,11 @@ der Karte.
 - **Der Schalter an der Wand funktioniert weiter.** PadSpan sieht den Strom kommen und stellt die
   Birnen ein. Ein Dimmer, der an der Wand niedrig gehalten wird, legt fest, wie hell die Birnen
   werden, während der Dimmer selbst zurück auf voll geht: Smarte Birnen brauchen die ganze Welle.
+- **Was andere ausschalten, bleibt aus.** Schaltet eine Automation, eine Fernbedienung oder die Home
+  Assistant App eine Birne des Teams aus, schaltet das Team sie nie wieder ein, auch nicht in den
+  Sekunden nach seinem eigenen Befehl: Ein Team, dessen Aus die Birnen ausschaltet, geht mit aus, und
+  eines, das den Strom trennt, lässt diese Birne beim Starten aus. Schalten sie eine Birne ein, geht
+  ein Team, dessen Aus die Birnen ausschaltet, mit an, im Licht des Tages.
 - **Follow the day**: kühl und hell am Mittag, warm bei Sonnenaufgang und Sonnenuntergang, gedimmt
   und wärmer durch die Nacht, jede Minute mit einem langsamen Übergang nachgeführt. Wählst du selbst
   eine Farbe oder Helligkeit, hört es auf, bis das Team das nächste Mal eingeschaltet wird oder bis du

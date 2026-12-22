@@ -101,7 +101,9 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         or wake someone, their bulbs by brand and integration; and, team or
         not, how many colour bulbs of each brand and integration the house
         has — words from fixed lists, never a name or an entity id
-        (env.power_teams); and the team card's buttons used (TEAM_CARD_EVENTS)
+        (env.power_teams); and the team card's buttons used (TEAM_CARD_EVENTS);
+        and how often a team let someone else's switch stand that it would
+        once have undone (TEAM_SWITCH_EVENTS)
     robot vacuum room location runs: started, how each ended (the tag
         come off the robot among them), undone, the points a run added in
         buckets, stops at a spot another run's visit shares, stops that
@@ -1805,6 +1807,12 @@ TEAM_CARD_WORDS: tuple[str, ...] = ("opened", "power_cut", "power_on", "day", "s
                                     # 2026-11-22: Sleep in 30 min, a morning skipped, a bedtime or a night light saved
                                     "sleep_now", "wake_skip", "bedtime_saved", "night_saved")
 TEAM_CARD_EVENTS: frozenset[str] = frozenset({f"team_card:{w}" for w in TEAM_CARD_WORDS} | {"team_tap"})
+# A power team letting someone else's switch stand (power_team.py Team._outside, 2026-12-21, the owner: a team should
+# "always let someone else's off stand"), counted where its own echo window would have taken the change for its own
+# and undone it: off_kept, their off turned the team off; on_kept, their on turned it on; bulb_left_off, a team starting
+# up left a light off that they had turned off. Counts only, never which team or light.
+TEAM_SWITCH_WORDS: tuple[str, ...] = ("off_kept", "on_kept", "bulb_left_off")
+TEAM_SWITCH_EVENTS: frozenset[str] = frozenset(f"team_switch:{w}" for w in TEAM_SWITCH_WORDS)
 # Room location runs with the robot vacuum (vacuum_run.py, 2026-11-24): a run started; how it ended (finished, stopped
 # by the owner, failed: the robot refused or went quiet, time_limit: two hours); a run undone; and the points one run
 # added, in buckets. Counts only, never the robot's address, a room or a name.
@@ -2631,7 +2639,8 @@ def event_allowed(name: str) -> bool:
             or name in AI_WIZARD_EVENTS or name in SCALE_NUDGE_EVENTS or name in PLAN_UPLOAD_EVENTS
             or name in WIZARD_DRAW_EVENTS or name in ROUGH_PLAN_EVENTS or name in PLAN_CARRY_EVENTS or name in FIT_SUGGEST_EVENTS
             or name in SCAN_CORRECT_EVENTS or name in SCAN_GUESS_EVENTS
-            or name in TEAM_CARD_EVENTS or name in ROBOT_RUN_EVENTS or name in ALARM_BUTTON_EVENTS or name in ROBOT_WIFI_EVENTS
+            or name in TEAM_CARD_EVENTS or name in TEAM_SWITCH_EVENTS
+            or name in ROBOT_RUN_EVENTS or name in ALARM_BUTTON_EVENTS or name in ROBOT_WIFI_EVENTS
             or name in ROBOT_DRIVER_EVENTS
             or name in ROBOT_LINK_EVENTS
             or name in ROBOT_DWELL_EVENTS

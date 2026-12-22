@@ -615,10 +615,14 @@ def test_a_scheduled_scene_moments_after_our_own_send_is_still_somebody_elses(ha
     for b in ("light.b1", "light.b2"):
         run(t.on_bulb(b, *ha.h.change(b, context=ctx("scene1"), **GREEN)))
     assert t.manual_colour and t._whole and t.want["hs"] == (120.0, 90.0)
-    # Neither kept nor shared: nothing listens.
+    # Neither kept nor shared: what a command asks for is not noted. (A command is heard all the same since 2026-12-21:
+    # whether it switched a team's light, test_power_team_outside_switch.py.)
     ha.commands.clear()
+    m._others.clear()
     m.reload([{**cfg, "keep_colour": False, "colour_only": []}])
-    assert ha.commands == []
+    (name, command), = ha.commands
+    command(SimpleNamespace(data={"domain": "light", "service_data": green}, context=ctx("scene2")))
+    assert m._others == {}
 
 
 def test_a_colour_an_automation_gives_the_pots_as_they_come_on_is_the_teams() -> None:

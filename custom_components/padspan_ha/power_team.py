@@ -50,6 +50,16 @@ it (light.py) and everything goes through that:
   wall    the wall button turning the power on is seen and answered the same
           way; a dimmer held down to a level at the wall is read as "this
           bright", sent to the bulbs, and the dimmer is put back to full
+  theirs  (2026-12-21, the owner: a team should "always let someone else's
+          off stand") a light switched off or on by someone else's command (an
+          automation, a remote, a person) is theirs, also in the moments after
+          the team's own send, when a change is otherwise taken as its echo:
+          Home Assistant shows whose command it was. Their off turns a team
+          whose on and off are its bulbs' off (and a team starting up leaves
+          that light off); their on turns it on. A change no command explains
+          is still ours then (a bulb starting up says what it shows in pieces).
+          Brightness and colour are as before: an automation's own values
+          right after a turn-on give way to the day's light
   day     with `adaptive` on, what is wanted follows the day
           (adaptive_curve.py, adapted from Adaptive Lighting): at each turn
           on, and every ADAPT_EVERY_S while on, with a slow fade. A colour or
@@ -145,6 +155,38 @@ SIGNAL_TEAMS = "padspan_ha_power_teams"
 _ASKS = {**dict.fromkeys(("hs_color", "xy_color", "rgb_color", "rgbw_color", "rgbww_color", "color_name", "color_temp",
                           "color_temp_kelvin", "kelvin", "white", "effect", "profile"), "colour"),
          **dict.fromkeys(("brightness", "brightness_pct", "brightness_step", "brightness_step_pct"), "brightness")}
+
+
+def _switches(service: str, data: Any) -> tuple[bool, bool]:
+    """(can it turn the light off, can it turn it on): what someone else's light command may do to whether it is on. A
+    turn_on that dims to nothing (a brightness of 0, or a step down) is Home Assistant's turn_off; a toggle is either."""
+    if service == "toggle":
+        return True, True
+    if service == "turn_off":
+        return True, False
+    if service != "turn_on":
+        return False, False
+    d = data if isinstance(data, dict) else {}
+
+    def num(k: str) -> float | None:
+        try:
+            v = d.get(k)
+            return None if v is None or isinstance(v, bool) else float(v)    # a template may have made it text
+        except (TypeError, ValueError):
+            return None
+    low = any((v := num(k)) is not None and v <= 0 for k in ("brightness", "brightness_pct")) or any(
+        (v := num(k)) is not None and v < 0 for k in ("brightness_step", "brightness_step_pct"))
+    return low, not low
+
+
+def _targets(data: Any) -> list[str]:
+    """The entity ids a light command names (one, a list, or a comma list; "all" is every one)."""
+    ids = data.get("entity_id") if isinstance(data, dict) else None
+    if isinstance(ids, str):
+        ids = ids.split(",")
+    return [str(e).strip() for e in ids] if isinstance(ids, (list, tuple)) else []
+
+
 _ENTITY = re.compile(r"^(light|switch)\.[a-z0-9_]+$")
 _FALLBACK = {"brightness": 255, "kelvin": 2700}
 
@@ -844,6 +886,15 @@ class Team:
         t0 = self.io.now()
         pending = list(self.cfg["bulbs"])
         while pending and self._gen == g:
+            # A light someone else switched off since this run began stays off: it is not sent on again, as one that
+            # dropped our command is. (A team whose on and off are its bulbs' is off by then: on_bulb.) Looked at just
+            # before each send, so their off is never undone by a send of ours that went out after it.
+            theirs = [b for b in pending if self._outside(b, True, since=t0)]
+            for _ in theirs:
+                self._note("bulb_left_off")
+            pending = [b for b in pending if b not in theirs]
+            if not pending:
+                break
             self._sent_at = self.io.now()
             for b in pending:
                 await self._call(b, True, self._bulb_data(fade))
@@ -933,8 +984,9 @@ class Team:
 
     async def on_bulb(self, eid: str, new: Any, old: Any = None) -> None:
         """A bulb changed. With no power source, one switched from outside is the team switched (an automation's
-        turn-on is answered with the day's light, on all of them; one turned off takes the rest with it). And a
-        colour or brightness that is not ours is someone's hand: the day stops leading."""
+        turn-on is answered with the day's light, on all of them; one turned off takes the rest with it), also in the
+        moments after our own send when someone else's command switched it (_outside). And a colour or brightness that
+        is not ours is someone's hand: the day stops leading."""
         if not new or new.state in ("unavailable", "unknown"):
             return
         now = self.io.now()
@@ -942,7 +994,13 @@ class Team:
             self.io.changed()
             ours = now - self._sent_at < OWN_S
             was = old.state if old else None
+            switched = (ours and was in ("on", "off") and new.state in ("on", "off") and new.state != was
+                        and self._outside(eid, new.state == "off", new))
+            if switched:
+                ours = False                           # theirs, not the echo of our send
             if new.state == "on" and was == "off" and self.phase == "off" and not ours:
+                if switched:
+                    self._note("on_kept")
                 if self._night():
                     self.sleep, self.manual = True, False
                 if self._follows():
@@ -950,6 +1008,8 @@ class Team:
                 await self._go(boot=False)
                 return
             if new.state == "off" and was == "on" and self.phase != "off" and not ours:
+                if switched:
+                    self._note("off_kept")
                 await self.turn_off()
                 return
             if new.state == "on" and was in (None, "unavailable", "unknown") and self.phase == "off" and self._sent_at < 0:
@@ -1034,6 +1094,30 @@ class Team:
         one Home Assistant ran lately and not ours (Manager)."""
         others = getattr(self.io, "others", None) if self._cares else None
         return others(getattr(getattr(st, "context", None), "id", None)) if others is not None else None
+
+    def _outside(self, eid: str, off: bool, st: Any = None, since: float | None = None) -> bool:
+        """Did someone else's command switch this light that way (off, or on)? Home Assistant shows it two ways: the
+        command named the light (Manager notes it as it runs: within OWN_S, after `since` when given), or the state it
+        wrote carries that command's context (a light reached by its area, a group or a scene). Either is theirs, not
+        our echo, however soon after our own send (2026-12-21: a remote's off, three times in a row, was lit again
+        within a second while the team was starting). A command that could not have switched it that way explains
+        nothing: a bulb starting up after the wall's power-on may say "off" while an automation turns it on."""
+        poked = getattr(self.io, "poked", None)
+        p = poked(eid) if poked is not None else None
+        if p and self.io.now() - p[0] < OWN_S and (since is None or p[0] >= since) and (p[1] if off else p[2]):
+            return True
+        if since is not None:
+            return False                               # a state keeps its context until the next change: it may be from before
+        c = getattr(st, "context", None)
+        switch_of = getattr(self.io, "switch_of", None)
+        s = switch_of(getattr(c, "id", None)) if c is not None and switch_of is not None else None
+        return bool(s) and bool(s[0] if off else s[1])
+
+    def _note(self, word: str) -> None:
+        """One of telemetry.TEAM_SWITCH_WORDS, counted for the opt-in report where the house sends one."""
+        noted = getattr(self.io, "noted", None)
+        if noted is not None:
+            noted(word)
 
     def licence_lost(self) -> None:
         """Advanced smart lighting is gone: the lights stay as they are, steady. A fade already sent runs out on the
@@ -1341,10 +1425,14 @@ class Manager:
         self._kept: dict[str, dict] | None = None              # the colours kept for their day, as last noted (None: not looked yet)
         self._kept_wait: Callable[[], None] | None = None      # a write of them still to come
         # The light commands Home Assistant ran lately, by their context: ours, and everyone else's with what each asked
-        # for. A state one of the others changed is a hand's (Team._theirs, _asked). Listened to only while a team keeps a
-        # hand's colour for its day, or shares its own.
+        # for. A state one of the others changed is a hand's (Team._theirs, _asked); what each asked of is noted only
+        # while a team keeps a hand's colour for its day, or shares its own.
         self._ours: deque[str] = deque(maxlen=256)
         self._others: dict[str, set[str]] = {}
+        # Whether each of the others could switch a light off or on (Team._outside): by its context, and for a team's
+        # own lights it names, when (monotonic) and which way. Kept while there is any team.
+        self._switch_of: dict[str, tuple[bool, bool]] = {}
+        self._poked: dict[str, tuple[float, bool, bool]] = {}
 
     def _days(self) -> list[tuple[float, float]]:
         """(sunrise, sunset) of yesterday, today and tomorrow, worked out once a day."""
@@ -1417,9 +1505,14 @@ class Manager:
         def licensed() -> bool:
             from .licence import hass_addon_or_bright  # noqa: PLC0415
             return hass_addon_or_bright(hass, ADDON)
+
+        def noted(word: str) -> None:
+            from .telemetry import bump  # noqa: PLC0415
+            bump(hass, f"team_switch:{word}")
         return SimpleNamespace(call=call, state=hass.states.get, sleep=asyncio.sleep, now=time.monotonic,
                                target=self._target, changed=changed, local=dt_util.now, licensed=licensed,
-                               stays_off=stays_off, others=self._others.get)
+                               stays_off=stays_off, others=self._others.get, switch_of=self._switch_of.get,
+                               poked=self._poked.get, noted=noted)
 
     def reload(self, stored: list[dict]) -> None:
         """The teams as the settings have them now: kept ones keep what they were doing."""
@@ -1500,18 +1593,37 @@ class Manager:
         from datetime import timedelta  # noqa: PLC0415
         self._unsub = [async_track_state_change_event(hass, list({**by_power, **by_bulb}), seen),
                        async_track_time_interval(hass, tick, timedelta(seconds=ADAPT_EVERY_S))]
-        if any(t._cares for t in self.teams.values()):
-            from homeassistant.core import callback  # noqa: PLC0415
+        import time  # noqa: PLC0415
 
-            @callback
-            def command(event: Any) -> None:
-                if event.data.get("domain") != "light" or event.context.id in self._ours:
-                    return
+        from homeassistant.core import callback  # noqa: PLC0415
+        cares = any(t._cares for t in self.teams.values())
+        for e in [e for e in self._poked if e not in by_bulb]:
+            del self._poked[e]                         # (in place: each team's io reads this very dict)
+
+        @callback
+        def command(event: Any) -> None:
+            if event.data.get("domain") != "light" or event.context.id in self._ours:
+                return
+            data = event.data.get("service_data") or {}
+            can = _switches(str(event.data.get("service") or ""), data)
+            if any(can):
+                # One automation's run is one context, whatever it sends: what any of its commands could do counts.
+                had = self._switch_of.get(event.context.id, (False, False))
+                self._switch_of[event.context.id] = (had[0] or can[0], had[1] or can[1])
+                if len(self._switch_of) > 256:
+                    self._switch_of.pop(next(iter(self._switch_of)))
+                now, names = time.monotonic(), _targets(data)
+                for e in (list(by_bulb) if "all" in names else names):
+                    if e in by_bulb:
+                        p = self._poked.get(e)
+                        fresh = p is not None and now - p[0] < OWN_S
+                        self._poked[e] = (now, can[0] or (fresh and p[1]), can[1] or (fresh and p[2]))
+            if cares:
                 asked = self._others.setdefault(event.context.id, set())
-                asked.update(w for k in event.data.get("service_data") or () if (w := _ASKS.get(str(k))))
+                asked.update(w for k in data if (w := _ASKS.get(str(k))))
                 if len(self._others) > 256:
                     self._others.pop(next(iter(self._others)))
-            self._unsub.append(hass.bus.async_listen("call_service", command))
+        self._unsub.append(hass.bus.async_listen("call_service", command))
 
     def _colour_only(self, t: Team, was: Team | None) -> None:
         """The team's colour-only lights as its settings have them: kept ones keep what they were doing, one that is new

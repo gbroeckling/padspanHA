@@ -190,6 +190,17 @@ def test_the_team_card_events_are_allowed_and_counted():
     assert usage["team_card:power_cut"] == 1 and usage["team_tap"] == 3
 
 
+def test_a_team_letting_someone_elses_switch_stand_is_counted():
+    """2026-12-21: where a team's echo window would once have undone someone else's switch (power_team.Team._outside)."""
+    want = {f"team_switch:{w}" for w in ("off_kept", "on_kept", "bulb_left_off")}
+    assert T.TEAM_SWITCH_EVENTS == want and all(T.event_allowed(e) for e in want)
+    assert not T.event_allowed("team_switch:bogus") and not T.event_allowed("team_switch:light.b1")
+    h = _hass()
+    assert T.bump(h, "team_switch:off_kept") and T.bump(h, "team_switch:bulb_left_off", 2)
+    usage = T.build_payload(h)["usage"]
+    assert usage["team_switch:off_kept"] == 1 and usage["team_switch:bulb_left_off"] == 2
+
+
 def _summary():
     spec = importlib.util.spec_from_file_location("telemetry_summary", _ROOT / "server" / "telemetry_summary.py")
     S = importlib.util.module_from_spec(spec)
@@ -200,10 +211,11 @@ def _summary():
 def test_the_summary_totals_the_section_across_installs(monkeypatch):
     S = _summary()
     assert set(S._TEAM_CARD) == T.TEAM_CARD_EVENTS
+    assert set(S._TEAM_SWITCH) == T.TEAM_SWITCH_EVENTS
     assert {k for k, _ in S._TEAM_COUNTS} | {"n", "bulbs"} == set(T.POWER_TEAM_COUNTS)
     assert {k for k, _ in S._TEAM_WORDS} == set(T.POWER_TEAM_WORDS)
     a = T.build_payload(_house(monkeypatch))
-    a["usage"] = {"team_card:opened": 4, "team_tap": 2}
+    a["usage"] = {"team_card:opened": 4, "team_tap": 2, "team_switch:off_kept": 3}
     b = {"install_id": "b", "env": {"power_teams": {"colour_bulbs_by_brand": {"hue": 6, "ikea": 2},
                                                     "colour_bulbs_by_platform": {"hue": 8}}}, "usage": {"team_card:opened": 1}}
     c = {"install_id": "c", "env": {"power_teams": ["not", "a", "dict"]}}       # an untrusted report, skipped
@@ -214,3 +226,5 @@ def test_the_summary_totals_the_section_across_installs(monkeypatch):
     assert "every colour bulb by brand: hue 8 (2 installs)" in text
     assert "wall control run by: control4 1 (1 installs)" in text and "turned off by: " in text
     assert "team_card:opened" in text and " 5 " in text.split("team_card:opened")[1].split("\n")[0]
+    assert "Someone else's switch a team let stand" in text
+    assert " 3 " in text.split("team_switch:off_kept")[1].split("\n")[0] and "team_switch:bulb_left_off" in text
