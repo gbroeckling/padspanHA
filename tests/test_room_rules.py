@@ -136,6 +136,46 @@ def test_every_room_lookup_takes_the_same_rule():
     assert A._room_lookup(snap["rooms"], True)(4, 3, "main") == "Closet"  # noqa: SLF001
 
 
+def test_the_robovacs_own_rooms_floors_and_imported_receivers_follow_the_switch():
+    """robot_names.shares (the robovac's own rooms matched to PadSpan's), robot_floors._room_of (its floor types and
+    photos) and the ESPresense Companion import's receivers name a place by model_store.room_choice: with the switch
+    on, a closet drawn inside its bedroom gets its own floor."""
+    from custom_components.padspan_ha import robot_floors as RFL
+    from custom_components.padspan_ha import robot_names as rn
+    pts = [(x / 10, y / 10) for x in range(31, 50) for y in range(26, 40)]   # all inside the closet
+    ident = [1, 0, 0, 0, 1, 0]
+    assert rn.shares(pts, ident, _NESTED) == ({"Bedroom": len(pts)}, len(pts))
+    assert rn.shares(pts, ident, _NESTED, True) == ({"Closet": len(pts)}, len(pts))
+    assert rn.shares([(1, 1), (6, 1), (9, 9)], ident, _NESTED, True) == ({"Bedroom": 1, "Hall": 1}, 3)
+    rooms = [{"name": n, "pts": g["points_m"], "indoor": True} for n, g in _NESTED.items()]
+    assert RFL._room_of(rooms, 4, 3) == "Bedroom" and RFL._room_of(rooms, 4, 3, True) == "Closet"  # noqa: SLF001
+    assert RFL._room_of(rooms, 1, 1, True) == "Bedroom" and RFL._room_of(rooms, 9, 9, True) is None  # noqa: SLF001
+    rooms[1]["indoor"] = False
+    assert RFL._room_of(rooms, 4, 3, True) == "Bedroom", "an outdoor room is never the robovac's floor"  # noqa: SLF001
+    src = (_ROOT / "custom_components" / "padspan_ha" / "ws_devices.py").read_text(encoding="utf-8")
+    assert "room = mdl.beacon_room_from_geometry(x_m, y_m, fl_id, innermost)" in src and "innermost = innermost_on(hass)" in src
+
+
+def test_the_one_room_rule_has_one_home():
+    """model_store.room_choice is the only place the smallest outline is picked; fabric_refresh is imported where it
+    is used, as everywhere else."""
+    import inspect
+
+    from custom_components.padspan_ha import plan_ai as A
+    from custom_components.padspan_ha import robot_beacon as RB
+    from custom_components.padspan_ha import subzones as SZ
+    assert not hasattr(A, "_first_or_innermost") and "outline_area_m2" not in inspect.getsource(SZ)
+    assert not hasattr(RB, "innermost_on")
+
+
+def test_the_cleanup_check_is_made_again_when_the_walls_correction_changes():
+    from custom_components.padspan_ha import cleanup as CL
+    inp = {"points": [], "positions": {}, "walls": [], "runs": [], "program": [], "innermost": False, "wall_fix": None}
+    st = {"dismissed": {}, "radios_ok": {}}
+    assert CL._key(inp, st) == CL._key(dict(inp), st)  # noqa: SLF001
+    assert CL._key(inp, st) != CL._key({**inp, "wall_fix": {"metal": -3.0}}, st)  # noqa: SLF001
+
+
 def test_the_robovacs_rooms_follow_the_switch():
     """vacuum_import.room_of (where the robovac stood: the truth its readings are scored by) reads the switch."""
     from custom_components.padspan_ha import vacuum_import as vi

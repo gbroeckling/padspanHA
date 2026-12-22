@@ -184,24 +184,20 @@ def room_at(rooms_flat: dict, floor_id: str, x: float, y: float, innermost: bool
     """The fabric room on that floor a point is in. Where outlines overlap, the first stored; with innermost
     (positioning_innermost_room: fabric_refresh.innermost_on), the smallest, as model_store.room_choice names a
     live position's room (equal areas: the first stored)."""
-    if innermost:
-        from .model_store import outline_area_m2  # noqa: PLC0415 - model_store's own area
-    best, best_a = "", math.inf
-    for name, g in (rooms_flat or {}).items():
-        if not isinstance(g, dict) or str(g.get("floor_id") or "") != floor_id:
-            continue
-        if g.get("type") in ("poly", "circle") and (g.get("points_m") or g.get("type") == "circle"):
-            try:
-                if depth_m(g, x, y) < 0:
-                    continue
-                if not innermost:
-                    return str(name)
-                a = outline_area_m2(g)
-            except (KeyError, TypeError, ValueError):
-                continue
-            if a < best_a:
-                best, best_a = str(name), a
-    return best
+    from .model_store import room_choice  # noqa: PLC0415 - the one rule
+    return room_choice(rooms_flat, x, y, floor_id, _holds)[1 if innermost else 0]
+
+
+def _holds(g: Any, x: float, y: float, floor_id: str) -> bool:
+    """room_at's test of a point inside a room's outline: on its edge counts (depth_m)."""
+    if not isinstance(g, dict) or str(g.get("floor_id") or "") != floor_id:
+        return False
+    if g.get("type") in ("poly", "circle") and (g.get("points_m") or g.get("type") == "circle"):
+        try:
+            return depth_m(g, x, y) >= 0
+        except (KeyError, TypeError, ValueError):
+            return False
+    return False
 
 
 def centre_of(zone: dict) -> tuple[float, float]:

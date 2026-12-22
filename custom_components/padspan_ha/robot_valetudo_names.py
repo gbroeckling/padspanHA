@@ -94,14 +94,14 @@ def _rooms_flat(hass) -> dict:
     return fab.rooms_flat() if fab is not None and hasattr(fab, "rooms_flat") else {}
 
 
-def plan_of(vmap: dict, lk: dict, rooms_flat: dict) -> list[dict]:
+def plan_of(vmap: dict, lk: dict, rooms_flat: dict, innermost: bool = False) -> list[dict]:
     """Each of its rooms with its answer (robot_names.plan: one, split, several, none), from its map's segment
-    layers. Pure, for the executor; [] for a map with no rooms."""
+    layers. Pure, for the executor; [] for a map with no rooms. innermost: positioning_innermost_room."""
     ids = {s["id"]: s["name"] for s in vr.segments_of(vmap)}
     got = json_rooms(vmap, ids, True) if ids else None
     if not got:
         return []
-    return rn.plan(got[0], lk["to_m"], floor_rooms(rooms_flat, link_floor(lk)), got[1])
+    return rn.plan(got[0], lk["to_m"], floor_rooms(rooms_flat, link_floor(lk)), got[1], innermost)
 
 
 def _floors(vmap: dict) -> dict[str, set[tuple[int, int]]]:
@@ -138,7 +138,8 @@ async def name_plan(drv: vr.ValetudoRestDriver, lk: Any, vmap: Any) -> list[dict
     where it was linked (vacuum_run.map_check; the card says it moved)."""
     if not linked(lk) or not isinstance(vmap, dict) or vr.map_check(lk, vmap):
         return []
-    return await drv.hass.async_add_executor_job(plan_of, vmap, lk, _rooms_flat(drv.hass))
+    from .fabric_refresh import innermost_on  # noqa: PLC0415
+    return await drv.hass.async_add_executor_job(plan_of, vmap, lk, _rooms_flat(drv.hass), innermost_on(drv.hass))
 
 
 async def setup_block(drv: vr.ValetudoRestDriver, lk: Any, vmap: Any, moved: str | None) -> dict | None:

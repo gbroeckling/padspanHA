@@ -62,7 +62,6 @@ from . import robot_tighten as RT
 from . import vacuum_import as vi
 from . import vacuum_run as vr
 from . import vacuum_use as vu
-from .fabric_refresh import innermost_on
 from .quiet_errors import note as _quiet_error
 from .util import AddressRefused
 from .vacuum_sampler import StopSampler
@@ -1508,6 +1507,7 @@ class BeaconEngine:
 
     def _would_add(self, todo: list, level: str, cal, outing_id: str) -> int:
         """How many of these readings would become points (_points_in's own rule, on a copy of the points)."""
+        from .fabric_refresh import innermost_on  # noqa: PLC0415
         rooms, points, n = self._rooms_flat(), list(cal.list_points()), 0
         me, runs = self._owners(outing_id)
         for r, stop in todo:
@@ -1619,6 +1619,7 @@ class BeaconEngine:
                          backed: bool = False) -> int:
         """The readings that can, into calibration by the slider (decide_stop), after one backup (backed: made
         already). How many went in."""
+        from .fabric_refresh import innermost_on  # noqa: PLC0415
         hass = self.hass
         rooms, added = self._rooms_flat(), 0
         me, runs = self._owners(outing_id)
@@ -1760,6 +1761,7 @@ class BeaconEngine:
     def _grow(self, man: dict, o: dict, lk: dict, ended: str, pct: float) -> None:
         """The manifest after an outing: the raster and the survey (frame ok only), the visits, the reference, the
         last 10 outings."""
+        from .fabric_refresh import innermost_on  # noqa: PLC0415
         fl = o["floor_id"]
         rooms_flat = self._rooms_flat()
         stairs = self._stairs(fl)
@@ -1821,6 +1823,7 @@ class BeaconEngine:
         """What the pick needs, worked out once per outing from the manifest and the records."""
         if o["plan"] is not None:
             return o["plan"]
+        from .fabric_refresh import innermost_on  # noqa: PLC0415
         store = await BS.store_for(self.hass)
         man = store.data
         fl = o["floor_id"]

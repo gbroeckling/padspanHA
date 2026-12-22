@@ -2350,12 +2350,17 @@ def outline_area_m2(geo: dict) -> float:
     return abs(sum(float(pts[i][0]) * float(pts[i - 1][1]) - float(pts[i - 1][0]) * float(pts[i][1]) for i in range(n))) / 2
 
 
-def room_choice(geometry: dict, x_m: float, y_m: float, floor_id: str) -> tuple[str, str]:
+def room_choice(geometry: dict, x_m: float, y_m: float, floor_id: str,
+                holds: Callable[[Any, float, float, str], bool] | None = None) -> tuple[str, str]:
     """(the first stored outline that holds the point, the smallest that does), "" for none. They differ only where
-    outlines overlap (room_from_geometry)."""
+    outlines overlap (room_from_geometry). The one innermost rule (positioning_innermost_room; equal areas: the first
+    stored) every lookup of a place's room takes: the live guess, subzones.room_at, plan_ai's lookups,
+    robot_names.shares, robot_floors._room_of. `holds(geo, x, y, floor_id)` is a lookup's own test of a point inside
+    an outline, model_store's by default; geo carries points_m (or a circle's cx_m, cy_m, r_m) for its area."""
+    holds = holds or _holds
     first, best, best_a = "", "", math.inf
     for room, geo in (geometry or {}).items():
-        if not _holds(geo, x_m, y_m, floor_id):
+        if not holds(geo, x_m, y_m, floor_id):
             continue
         a = outline_area_m2(geo)
         if not first:

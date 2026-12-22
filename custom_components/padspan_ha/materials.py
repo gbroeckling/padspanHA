@@ -28,6 +28,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import math
+import re
 from typing import Any, Callable
 
 from . import radio_model as rm
@@ -85,8 +86,39 @@ def wall_db(material: Any) -> float | None:
 
 
 def is_glass(material: Any) -> bool:
-    """Drawn as a window in 3D (plan_ai._barrier_kind, live_aboard_house.js barrierKind)."""
+    """Drawn as a window in 3D (barrier_kind, live_aboard_house.js barrierKind)."""
     return wall_class(material) == "glass"
+
+
+def barrier_kind(b: dict) -> str:
+    """What the 3D view draws a barrier as (live_aboard_house.js barrierKind): "open", "window" (glass, clear or
+    low-E, or named a window), "door" (named a door or gate, or linked to a door sensor) or "wall"."""
+    m, n = str(b.get("material") or "").lower(), str(b.get("name") or "")
+    if m == "open":
+        return "open"
+    if is_glass(m) or re.search(r"window", n, re.I):
+        return "window"
+    if re.search(r"\b(door|gate)\b", n, re.I) or "door" in str(b.get("linked_entity_id") or "").lower():
+        return "door"
+    return "wall"
+
+
+def opening_open(entity_id: Any, state: Any, position: Any = None, inverted: bool = False) -> bool | None:
+    """Is a door or window open, by the entity linked to it? The panel's openingOpen (views/light_codes.js), the same
+    meaning on both sides: a contact sensor is open while "on", and inverted (the barrier's invert_state, the Map's
+    Invert: a sensor that reads backwards, "on" meaning shut) flips that; a cover (a garage door opener, a motorised
+    window) is open while any part of it is open (its current_position above 0, else its state "open") or while it
+    moves, and is never flipped, since it reports its own position. None when the state says neither (unavailable,
+    unknown, a lock's word): the caller keeps what it had."""
+    if str(entity_id or "").startswith("cover."):
+        if state in ("opening", "closing"):
+            return True
+        if isinstance(position, (int, float)) and not isinstance(position, bool) and math.isfinite(position):
+            return position > 0
+        return True if state == "open" else False if state == "closed" else None
+    if state not in ("on", "off"):
+        return None
+    return (state == "on") != bool(inverted)
 
 
 def _takes(b: dict) -> bool:

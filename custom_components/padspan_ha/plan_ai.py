@@ -2317,10 +2317,11 @@ def refile_candidates(sess: dict, snap: dict) -> dict[str, dict]:
 
 
 def _room_at(snap: dict, fid: str, x: float, y: float) -> str | None:
-    """The first room outline holding the point; the smallest with positioning_innermost_room on (snap["innermost"])."""
-    hits = [name for name, r in snap["rooms"].items()
-            if r["floor_id"] == fid and len(r["points_m"]) >= 3 and _point_in_polygon(x, y, r["points_m"])]
-    return _first_or_innermost(hits, snap["rooms"], snap.get("innermost") is True) or None
+    """The first room outline holding the point; the smallest with positioning_innermost_room on (snap["innermost"]):
+    model_store.room_choice."""
+    from .model_store import room_choice  # noqa: PLC0415
+    return room_choice(snap["rooms"], x, y, fid, lambda r, x_, y_, f: r["floor_id"] == f and len(r["points_m"]) >= 3
+                       and _point_in_polygon(x_, y_, r["points_m"]))[1 if snap.get("innermost") is True else 0] or None
 
 
 def effects(snap: dict, map_id: str, new_t: dict) -> tuple[list[dict], dict[str, Any]]:
@@ -3686,16 +3687,9 @@ def new_rooms_session(u: dict, snap: dict, floor_id: str, ready: dict, map_ids: 
 # ── The proposal (pure; design 5) ───────────────────────────────────────────
 
 def _barrier_kind(b: dict) -> str:
-    """What the 3D view draws a barrier as (live_aboard_house.js barrierKind): glass, clear or low-E, is a window."""
-    from .materials import is_glass  # noqa: PLC0415
-    m, n = str(b.get("material") or "").lower(), str(b.get("name") or "")
-    if m == "open":
-        return "open"
-    if is_glass(m) or re.search(r"window", n, re.I):
-        return "window"
-    if re.search(r"\b(door|gate)\b", n, re.I) or "door" in str(b.get("linked_entity_id") or "").lower():
-        return "door"
-    return "wall"
+    """What the 3D view draws a barrier as (materials.barrier_kind): glass, clear or low-E, is a window."""
+    from .materials import barrier_kind  # noqa: PLC0415
+    return barrier_kind(b)
 
 
 def _cls(kind: str) -> str:
@@ -4079,22 +4073,15 @@ def floor_order_of(snap: dict) -> list[dict]:
 
 def _room_lookup(rooms: dict[str, dict], innermost: bool = False) -> Callable[[float, float, str], str]:
     """model_store.beacon_room_from_geometry over these rooms: the first one a point is inside, or with innermost
-    (positioning_innermost_room) the smallest."""
+    (positioning_innermost_room) the smallest (model_store.room_choice)."""
+    from .model_store import room_choice  # noqa: PLC0415
+
+    def holds(g: dict, x: float, y: float, fl: str) -> bool:
+        return str(g.get("floor_id")) == str(fl) and len(g.get("points_m") or []) >= 3 and G.inside(x, y, g["points_m"])
+
     def at(x: float, y: float, fl: str) -> str:
-        return _first_or_innermost([n for n, g in rooms.items() if str(g.get("floor_id")) == str(fl)
-                                    and len(g.get("points_m") or []) >= 3 and G.inside(x, y, g["points_m"])], rooms, innermost)
+        return room_choice(rooms, x, y, fl, holds)[1 if innermost else 0]
     return at
-
-
-def _first_or_innermost(hits: list[str], rooms: dict[str, dict], innermost: bool) -> str:
-    """Of the rooms holding a point (in stored order), the first, or with innermost the smallest outline
-    (model_store.room_choice's rule; equal areas: the first)."""
-    if not hits:
-        return ""
-    if not innermost:
-        return hits[0]
-    from .model_store import outline_area_m2  # noqa: PLC0415
-    return min(hits, key=lambda n: outline_area_m2(rooms[n]))
 
 
 def rooms_with(rooms_now: dict[str, dict], floor_id: str, outlines: dict[str, list]) -> dict[str, dict]:

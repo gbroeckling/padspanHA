@@ -937,6 +937,34 @@ def room_rules_section(latest: dict[str, dict], reports: list[dict]) -> list[str
     return out
 
 
+# Doors and windows linked to a sensor (2026-12-21: each kind opens, a sensor that reads backwards is read the right way
+# round, a cover opens): what the houses have (env.linked_walls by class, env.inverted_walls, latest report per install)
+# and the days each change made a difference (usage linked_doors:*, telemetry.LINKED_DOOR_EVENTS, windows apart from
+# doors, summed over the window). Counts only.
+def linked_doors_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
+    """Linked doors and windows: how many, by class, how many read backwards, and the days a reading mattered."""
+    out = ["Doors and windows linked to a sensor (what the houses have: latest report per install; days: events over the window)"]
+    n: Counter = Counter()
+    homes: Counter = Counter()
+    for r in latest.values():
+        for w, c in _dicts((r.get("env") or {}).get("linked_walls")):
+            if _num(c):
+                n[str(w)] += int(_num(c))
+                homes[str(w)] += 1
+    out.append("  linked, by kind: " + (", ".join(f"{w} {c} ({homes[w]} installs)" for w, c in n.most_common()) or "none reported"))
+    inv = [int(_num((r.get("env") or {}).get("inverted_walls")) or 0) for r in latest.values()]
+    out.append(f"  sensor reads backwards: {sum(inv)} in {sum(1 for x in inv if x)} installs")
+    use: Counter = Counter()
+    who: dict[str, set] = defaultdict(set)
+    for r in reports:
+        for k, v in (r.get("usage") or {}).items():
+            if k.startswith("linked_doors:") and _num(v):
+                use[k] += int(_num(v))
+                who[k].add(r.get("install_id"))
+    out += [f"    {k:<40} {use[k]:>7}  {len(who[k]):>4} installs" for k in sorted(use)] or ["    no days reported"]
+    return out
+
+
 # Add-ons (the owner's, 2026-11-25). The report's top-level `addons` (custom_components/padspan_ha/addon_report.py: the
 # licence as one word, the add-ons a key carries and their time left, the features that moved from free into one, the
 # ones used, what the house has that an add-on is for) and the funnel in `usage` (telemetry.ADDON_EVENTS: offers by
@@ -1618,6 +1646,9 @@ def main() -> int:
         print(line)
     print()
     for line in room_rules_section(latest, reports):
+        print(line)
+    print()
+    for line in linked_doors_section(latest, reports):
         print(line)
     print()
     for line in addons_section(latest, reports):

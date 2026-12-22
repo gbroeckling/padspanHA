@@ -1584,9 +1584,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._floor_bounds: dict[str, tuple[float, float, float, float]] = {}
         # List of barrier dicts: [{points, attenuation_dbm, map_id}, ...]
         self._rf_barriers: list[dict] = []
-        # {linked_entity_id: (raw_state, consecutive_count, confirmed_state)}
+        # {linked_entity_id: (open as last read, consecutive_count, open as confirmed)}
         # — 2-poll debounce for door/window barrier attenuation overrides.
-        self._door_debounce: dict[str, tuple[str | None, int, str | None]] = {}
+        self._door_debounce: dict[str, tuple[bool | None, int, bool | None]] = {}
         # Phase 2: True when spatial data is in metres (not map fractions)
         self._use_metres: bool = False
 
@@ -2295,6 +2295,10 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         "material": str(b.get("material", "custom")),
                         "floor_id": str(b.get("floor_id", "")),
                         "linked_entity_id": b.get("linked_entity_id"),
+                        # A linked sensor that reads backwards, and what the wall is (a window or a door): read by
+                        # _resolve_door_attenuation.
+                        "invert_state": b.get("invert_state") is True,
+                        "name": str(b.get("name") or ""),
                     }
                     for b in _mb if len(b.get("points_m") or []) >= 2
                 ]
@@ -5001,22 +5005,17 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return is_outdoor_floor(floor_id) or (room in self._outdoor_rooms if room else False)
 
     def _count_room_rules(self) -> None:
-        """The three choices' words for the opt-in report (telemetry.ROOM_RULES_EVENTS), at most once a day each, from
-        the event loop."""
+        """The three choices' words (telemetry.ROOM_RULES_EVENTS) and the linked doors' (LINKED_DOOR_EVENTS) for the
+        opt-in report, at most once a day each, from the event loop."""
         did, self._rules_did = self._rules_did, set()
         if not did:
             return
         from . import vacuum_import as _vi  # noqa: PLC0415
-        if "innermost_on" in did:
-            _vi.count_event_daily(self.hass, "room_rules:innermost_on")
-        if "innermost_decided" in did:
-            _vi.count_event_daily(self.hass, "room_rules:innermost_decided")
-        if "outdoor_on" in did:
-            _vi.count_event_daily(self.hass, "room_rules:outdoor_on")
-        if "outdoor_attributed" in did:
-            _vi.count_event_daily(self.hass, "room_rules:outdoor_attributed")
-        if "walls_used" in did:
-            _vi.count_event_daily(self.hass, "room_rules:walls_used")
+        from .telemetry import LINKED_DOOR_WORDS, ROOM_RULES_WORDS  # noqa: PLC0415
+        for family, words in (("room_rules", ROOM_RULES_WORDS), ("linked_doors", LINKED_DOOR_WORDS)):
+            for w in words:
+                if w in did:
+                    _vi.count_event_daily(self.hass, f"{family}:{w}")
 
     def _room_floor_pick(self, key: str, src_list: list[tuple[str, float, float, float, str]], base: str) -> str:
         """The floor a device's room is named on, decided apart from the solve's floor (the deep dig's fix 1).
@@ -5358,26 +5357,51 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         Debounced across 2 consecutive polls: a flip must be read twice in a
         row before it's applied, so a flapping sensor can't jitter the
         solver right at a transition.
+
+        Open is materials.opening_open, the panel's own meaning: a sensor
+        marked as reading backwards (the barrier's invert_state) is read the
+        right way round, and a cover (a garage door opener) is open while any
+        part of it is or it moves. Before 2026-12-21 the server read only
+        "on"/"off" and never flipped: a door so marked counted open while
+        shut and shut while open, and one linked to a cover never opened. One
+        sensor linked to two walls, one flipped and one not, reads both ways
+        at once and so never confirms: both stay as drawn. Each day a reading
+        made a difference is noted for the opt-in report (LINKED_DOOR_WORDS).
         """
+        from . import materials as _materials  # noqa: PLC0415
         for _bar in self._rf_barriers:
             _eid = _bar.get("linked_entity_id")
             if not _eid:
                 continue
             try:
                 _state = self.hass.states.get(_eid)
-                _raw = _state.state if _state is not None else None
-                if _raw not in ("on", "off"):
+                if _state is None:
                     continue
-                _prev_raw, _count, _confirmed = self._door_debounce.get(
+                _cover = str(_eid).startswith("cover.")
+                _inv = _bar.get("invert_state") is True
+                _open = _materials.opening_open(
+                    _eid, _state.state, (_state.attributes or {}).get("current_position") if _cover else None, _inv)
+                if _open is None:
+                    continue
+                _prev, _count, _confirmed = self._door_debounce.get(
                     _eid, (None, 0, None)
                 )
-                _count = _count + 1 if _raw == _prev_raw else 1
+                _count = _count + 1 if _open == _prev else 1
                 if _count >= 2:
-                    _confirmed = _raw
-                self._door_debounce[_eid] = (_raw, _count, _confirmed)
-                # binary_sensor door/window device_class: "on" == open.
-                if _confirmed == "on":
+                    _confirmed = _open
+                self._door_debounce[_eid] = (_open, _count, _confirmed)
+                if _confirmed is None:
+                    continue
+                _kind = "window" if _materials.barrier_kind(_bar) == "window" else "door"
+                if _inv and not _cover:
+                    self._rules_did.add(f"{_kind}_inverted")
+                if _confirmed:
+                    if float(_bar.get("attenuation_dbm") or 0.0) > 0.0 and \
+                            _materials.wall_class(_bar.get("material")) != "metal":
+                        self._rules_did.add(f"{_kind}_open_nonmetal")
                     _bar["attenuation_dbm"] = 0.0
+                    if _cover:
+                        self._rules_did.add(f"{_kind}_cover_open")
             except Exception as _door_err:
                 _QUIET_COUNTS["presence:resolve_door_attenuation"] += 1
                 _LOGGER.debug("Door attenuation resolve for %s failed: %s", _eid, _door_err)

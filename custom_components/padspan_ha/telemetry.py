@@ -138,6 +138,11 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         (WALL_FIX_EVENTS); the walls by class, the rooms drawn inside another
         and the rooms outdoors by kind (env.wall_classes, env.nested_rooms,
         env.outdoor_rooms); never a room, a wall, a place or a number of dB
+    doors and windows linked to a sensor: a day one not of metal opened, one
+        whose sensor reads backwards was read the right way round, one linked
+        to a cover opened, windows apart from doors (LINKED_DOOR_EVENTS); the
+        linked walls by class and how many are marked as reading backwards
+        (env.linked_walls, env.inverted_walls); never a door, a sensor or a room
     still things stay where they are, only while it is on: how often a move
         was held because the signal had not changed, a device at rest was put
         on another floor, and one was kept where it was after a short gap
@@ -2127,6 +2132,13 @@ ROBOT_TIGHTEN_EVENTS: frozenset[str] = frozenset(f"robot_tighten:{w}" for w in R
 # walls_used a day positioning_wall_materials' proven correction placed devices. Counts only, never a room or a wall.
 ROOM_RULES_WORDS: tuple[str, ...] = ("innermost_on", "innermost_decided", "outdoor_on", "outdoor_attributed", "walls_used")
 ROOM_RULES_EVENTS: frozenset[str] = frozenset(f"room_rules:{w}" for w in ROOM_RULES_WORDS)
+# A door or window linked to its sensor (presence_coordinator._resolve_door_attenuation, 2026-12-21: each kind now
+# opens, a sensor that reads backwards is read the right way round, a cover opens), at most once a day each, a window
+# (materials.barrier_kind) apart from a door: *_open_nonmetal one not of metal was read open and lost its loss,
+# *_inverted one marked as reading backwards was read flipped, *_cover_open one linked to a cover was read open.
+# Counts only, never a door, a window, a sensor or a room.
+LINKED_DOOR_WORDS: tuple[str, ...] = tuple(f"{k}_{w}" for k in ("door", "window") for w in ("open_nonmetal", "inverted", "cover_open"))
+LINKED_DOOR_EVENTS: frozenset[str] = frozenset(f"linked_doors:{w}" for w in LINKED_DOOR_WORDS)
 # The walls' learnt correction (materials.judge via fabric_refresh, only while positioning_wall_materials is on), at
 # most once a day each: what the house's own test said (better, kept, too_few, no_walls), and each class it learnt,
 # in a band of dB: down_big (-4 or less), down (-4 to -1), flat (within 1), up (1 to 4), up_big (4 or more).
@@ -2690,7 +2702,7 @@ def event_allowed(name: str) -> bool:
             or name in LOCATION_EVENTS
             or name in ROBOT_TIGHTEN_EVENTS
             or name in ROBOT_FOUND_EVENTS
-            or name in ROOM_RULES_EVENTS or name in WALL_FIX_EVENTS
+            or name in ROOM_RULES_EVENTS or name in WALL_FIX_EVENTS or name in LINKED_DOOR_EVENTS
             or name in STARTER_HOUSE_EVENTS or name in YESTERDAY_HOME_EVENTS or name in LIGHTS_FOLLOW_EVENTS or name in SHARE_REPLAY_EVENTS
             or name in ROOM_CONTROLS_EVENTS or name in ENERGY_EVENTS or name in ADDON_EVENTS or name in FEATURE_TIP_EVENTS
             or name in TRIAL_END_CARD_EVENTS or name in TELL_EVENTS or name in LICENCE_EVENTS)
@@ -3333,20 +3345,31 @@ def _padspan_device_ids(hass: HomeAssistant) -> dict[str, int]:
 
 
 def _rooms_and_walls(model: Any, barriers: list) -> dict[str, Any]:
-    """env.wall_classes ({class: walls}, materials.wall_class, "open" an open edge), env.nested_rooms (rooms drawn
-    inside a bigger one on their floor: where positioning_innermost_room decides) and env.outdoor_rooms ({kind: rooms}
-    on the house's floors, presence_rules.outdoor_rooms). Counts only, each left out at none."""
+    """env.wall_classes ({class: walls}, materials.wall_class, "open" an open edge), env.linked_walls (the same, of
+    the doors and windows linked to a sensor), env.inverted_walls (how many of those are marked as reading backwards),
+    env.nested_rooms (rooms drawn inside a bigger one on their floor: where positioning_innermost_room decides) and
+    env.outdoor_rooms ({kind: rooms} on the house's floors, presence_rules.outdoor_rooms). Counts only, each left out
+    at none."""
     out: dict[str, Any] = {}
     try:
         from .materials import wall_class  # noqa: PLC0415
         from .presence_rules import nested_rooms  # noqa: PLC0415
         walls: dict[str, int] = {}
+        linked: dict[str, int] = {}
+        inverted = 0
         for b in barriers:
             if isinstance(b, dict):
                 c = wall_class(b.get("material")) or "open"
                 walls[c] = walls.get(c, 0) + 1
+                if b.get("linked_entity_id"):
+                    linked[c] = linked.get(c, 0) + 1
+                    inverted += b.get("invert_state") is True
         if walls:
             out["wall_classes"] = walls
+        if linked:
+            out["linked_walls"] = linked
+        if inverted:
+            out["inverted_walls"] = inverted
         if model is not None and hasattr(model, "outdoor_rooms"):
             nested = nested_rooms(model.room_geometry_m() or {})
             if nested:

@@ -52,21 +52,23 @@ _BUSY = "robot_floors_busy"
 _INDEX = re.compile(r"[?&]index=([0-9]+)")
 
 
-def _room_of(rooms: list[dict], x: float, y: float) -> str | None:
-    for r in rooms:
-        if r.get("indoor", True) and _in_poly(x, y, r["pts"]):
-            return str(r["name"])
-    return None
+def _room_of(rooms: list[dict], x: float, y: float, innermost: bool = False) -> str | None:
+    """The indoor room a point is in: the first stored, or with innermost (positioning_innermost_room) the smallest
+    (model_store.room_choice)."""
+    from .model_store import room_choice  # noqa: PLC0415 - the one rule
+    geo = {str(r["name"]): {"points_m": r["pts"]} for r in rooms if r.get("indoor", True)}
+    return room_choice(geo, x, y, "", lambda g, x_, y_, _f: _in_poly(x_, y_, g["points_m"]))[1 if innermost else 0] or None
 
 
 def _area(pts: list) -> float:
     return abs(sum(pts[i - 1][0] * pts[i][1] - pts[i][0] * pts[i - 1][1] for i in range(len(pts)))) / 2.0
 
 
-def floor_types(attrs: dict[str, Any], to_m: list[float], rooms: list[dict]) -> dict[str, str]:
+def floor_types(attrs: dict[str, Any], to_m: list[float], rooms: list[dict], innermost: bool = False) -> dict[str, str]:
     """{PadSpan room: "tile" | "wood" | "carpet"} from the robot's rooms' floor type (its camera's `rooms`: x, y its
     middle in its units, floor_material its word or number), each through to_m into the PadSpan room it lands in; and a
-    room a carpet of the robot's covers CARPET_ROOM_SHARE of or more (fitted carpet: too big for a rug) is carpet. Pure."""
+    room a carpet of the robot's covers CARPET_ROOM_SHARE of or more (fitted carpet: too big for a rug) is carpet. Pure.
+    innermost: _room_of's."""
     from .robot_furnish import _carpet_corners  # noqa: PLC0415
     out: dict[str, str] = {}
     for c in _carpets(attrs.get("detected_carpets")) + _carpets(attrs.get("carpets")):
@@ -74,7 +76,7 @@ def floor_types(attrs: dict[str, Any], to_m: list[float], rooms: list[dict]) -> 
         if not cc:
             continue
         pts = [apply(to_m, x, y) for x, y in cc]
-        name = _room_of(rooms, sum(p[0] for p in pts) / 4, sum(p[1] for p in pts) / 4)
+        name = _room_of(rooms, sum(p[0] for p in pts) / 4, sum(p[1] for p in pts) / 4, innermost)
         room = next((r for r in rooms if r["name"] == name), None)
         if room and _area(pts) >= CARPET_ROOM_SHARE * max(_area(room["pts"]), 1e-6):
             out[name] = "carpet"
@@ -87,7 +89,7 @@ def floor_types(attrs: dict[str, Any], to_m: list[float], rooms: list[dict]) -> 
             x, y = float(v["x"]), float(v["y"])
         except (KeyError, TypeError, ValueError):
             continue
-        name = _room_of(rooms, *apply(to_m, x, y)) if kind else None
+        name = _room_of(rooms, *apply(to_m, x, y), innermost) if kind else None
         if name and name not in out:
             out[name] = kind
     return out
@@ -107,10 +109,10 @@ def looks_dreame(attrs: dict[str, Any]) -> bool:
         k in attrs for k in ("detected_carpets", "obstacle_picture", "furnitures"))
 
 
-def stills_of(attrs: dict[str, Any], to_m: list[float], rooms: list[dict]) -> list[dict[str, Any]]:
+def stills_of(attrs: dict[str, Any], to_m: list[float], rooms: list[dict], innermost: bool = False) -> list[dict[str, Any]]:
     """The robot's obstacle photos it serves (Tasshack's `obstacle_picture`: {words: url}, the url's index its key in
     `obstacles`, which holds x and y), each in the PadSpan room it was taken in: [{index, room}], at most STILLS_PER_ROOM
-    a room and STILLS_MAX in all, the newest first. Pure."""
+    a room and STILLS_MAX in all, the newest first. Pure. innermost: _room_of's."""
     pics = attrs.get("obstacle_picture")
     obs = attrs.get("obstacles")
     if not isinstance(pics, dict) or not isinstance(obs, dict):
@@ -123,7 +125,7 @@ def stills_of(attrs: dict[str, Any], to_m: list[float], rooms: list[dict]) -> li
         if not isinstance(o, dict):
             continue
         try:
-            room = _room_of(rooms, *apply(to_m, float(o["x"]), float(o["y"])))
+            room = _room_of(rooms, *apply(to_m, float(o["x"]), float(o["y"])), innermost)
         except (KeyError, TypeError, ValueError):
             continue
         if room is None or per.get(room, 0) >= STILLS_PER_ROOM:
@@ -202,8 +204,10 @@ async def ws_house3d_robot_floors(hass: HomeAssistant, connection, msg) -> None:
     attrs, _ = plain_attrs(st.attributes)
     rooms = RF.rooms_for(hass, str(lk.get("floor_id") or ""))
     to_m = [float(v) for v in lk["to_m"]]
-    out["types"] = floor_types(attrs, to_m, rooms)
-    shots = stills_of(attrs, to_m, rooms)
+    from .fabric_refresh import innermost_on  # noqa: PLC0415
+    inner = innermost_on(hass)       # rooms named as live positions name them (positioning_innermost_room)
+    out["types"] = floor_types(attrs, to_m, rooms, inner)
+    shots = stills_of(attrs, to_m, rooms, inner)
     out["photos"] = len(shots)
     settings = getattr(hass.data.get(DOMAIN, {}).get(DATA_SETTINGS), "data", None) or {}
     ai = P.ai_task(hass, with_backup=True)
