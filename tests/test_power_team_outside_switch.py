@@ -260,7 +260,7 @@ def test_a_colour_only_light_never_holds_or_switches() -> None:
     c = P.ColourLight(t, "light.u1", "")
     c.heard("light.u1", "off")
     c.heard("light.u1", "on")
-    assert c._held == set() and c.phase == "off" and spawned == [] and noted == []
+    assert c._held == {} and c.phase == "off" and spawned == [] and noted == []
 
 
 # ── which way a command switches a light ─────────────────────────────────────
@@ -320,7 +320,7 @@ def heard_by(ha):  # noqa: F811 - the fixture
     assert name == "call_service"
     t = m.teams[cfg["id"]]
     told: list = []
-    t.heard = lambda e, way, fade=None: told.append((e, way, fade))
+    t.heard = lambda e, way, fade=None, own_too=False: told.append((e, way, fade) + (("own too",) if own_too else ()))
 
     def send(service: str, data: dict, ctx: str = "auto1", domain: str = "light") -> list:
         told.clear()
@@ -364,3 +364,204 @@ def test_someone_elses_off_through_the_manager_turns_the_team_off_at_once(ha) ->
     assert t.phase == "off" and t._gen > gen and len(ha.tasks) == 1
     run(ha.tasks.pop())
     assert all(ha.h.states[b].state == "off" for b in ("light.b1", "light.b2")) and not t.is_on
+
+
+# ── review round 2 (2026-12-21): the races and the edges ─────────────────────
+def test_their_off_during_the_minutes_send_to_a_missing_bulb_is_not_undone_by_the_rest_of_the_tick() -> None:
+    """Three strings, one never answering: the minute asks it again. Their off lands during that send. The tick must
+    not set the team ready again, nor send the day's move to them all."""
+    h = Strings()
+    t, spawned, noted = _team(h, SCFG)
+    h.drop["light.b3"] = 99
+    run(t.turn_on())
+    assert t.phase == "failed" and t.missing == ["light.b3"]
+    real = h.io.call
+    at = []
+
+    async def call(domain: str, service: str, data: dict) -> None:
+        await real(domain, service, data)
+        if data["entity_id"] == "light.b3" and not at:
+            at.append(h.t)
+            t.heard("light.b1", "off")
+            h.states["light.b1"] = SimpleNamespace(state="off", attributes={})
+    h.io.call = call
+    h.now_target = {"brightness": 90, "kelvin": 3000}       # the day moved: a move would go to every string
+    h.t += 60
+    run(t.tick())
+    assert at and t.phase == "off" and [c for c in h.calls if c[0] >= at[0] and c[2] == "turn_on" and c[1] != "light.b3"] == []
+    _finish(spawned)
+    assert all(h.states[b].state == "off" for b in ("light.b1", "light.b2")) and t.phase == "off"
+
+
+def test_their_on_just_after_their_own_off_stands() -> None:
+    """A remote pressed off and at once on again: the team's off, still being sent, stops; the bulb stays on."""
+    h = Strings()
+    t, spawned, noted = _team(h, CLOSET)
+    run(t.turn_on())
+    h.t += 60
+
+    async def press() -> None:
+        h.io.spawn = asyncio.ensure_future
+        t.heard("light.b1", "off")                          # the remote's off: the team's off starts at once
+        task = t._off_task
+        await asyncio.sleep(0)                              # it sends off, then waits to look again
+        t.heard("light.b1", "on")                           # the remote's on
+        h.states["light.b1"] = SimpleNamespace(state="on", attributes={"brightness": 128})
+        await task
+    run(press())
+    offs = [c for c in h.calls if c[0] >= 60 and c[2] == "turn_off"]
+    assert len(offs) == 1 and h.states["light.b1"].state == "on"
+    # Their on before the team's off even began: none of it is sent.
+    h2 = Strings()
+    t2, spawned2, _ = _team(h2, CLOSET)
+    run(t2.turn_on())
+    h2.t += 60
+    t2.heard("light.b1", "off")
+    t2.heard("light.b1", "on")
+    n = len(h2.calls)
+    _finish(spawned2)
+    assert len(h2.calls) == n
+
+
+def test_kept_and_left_off_are_counted_only_where_the_team_would_have_undone_it() -> None:
+    h = Strings()
+    t, spawned, noted = _team(h, SCFG)
+    run(t.turn_on())
+    h.t += 1
+    t.heard("light.b1", "off", own_too=True)                # the same command turns the team's own light off too
+    _finish(spawned)
+    assert t.phase == "off" and noted == []
+    h2, t2, spawned2, noted2 = _powered()
+    run(t2.turn_on())
+    t2.heard("light.b2", "off")                             # held: counted when a send of the team's is held back...
+    _off(h2, "light.b2")
+    assert noted2 == []
+    h2.now_target = {"brightness": 90, "kelvin": 3000}
+    for _ in range(3):
+        h2.t += 60
+        run(t2.tick())
+    assert noted2 == ["bulb_left_off"]                       # ... once a hold, however many it held back
+    run(t2.turn_off())
+    run(t2.turn_on())
+    t2.heard("light.b2", "off")                             # held again while it is on...
+    h2.t += 60
+    run(t2.tick())
+    assert noted2 == ["bulb_left_off"]                       # ... a minute that sends nothing holds nothing back
+    h2.now_target = {"brightness": 60, "kelvin": 2600}
+    h2.t += 60
+    run(t2.tick())
+    assert noted2 == ["bulb_left_off", "bulb_left_off"]      # the day's move would have lit it: counted
+
+
+def test_a_held_bulb_turned_on_by_any_means_is_led_again() -> None:
+    """The Hue app, or a remote bound to the bulb, turns it back on: no command Home Assistant ran, but the team sees
+    it come on long after its own sends, and lets the hold go."""
+    h, t, spawned, noted = _powered()
+    run(t.turn_on())
+    t.heard("light.b2", "off")
+    _off(h, "light.b2")
+    h.t += 60
+    old = h.states["light.b2"]
+    # Back as it was (a Hue bulb's power-on "previous"): nothing in it is a hand's.
+    h.states["light.b2"] = SimpleNamespace(state="on", attributes={"brightness": 200, "color_temp_kelvin": 4000})
+    run(t.on_bulb("light.b2", h.states["light.b2"], old))
+    assert "light.b2" not in t._held and not t.manual
+    h.now_target = {"brightness": 140, "kelvin": 3200}
+    h.t += 60
+    run(t.tick())
+    assert _lit_after(h, "light.b2", h.t) and h.states["light.b2"].attributes["brightness"] == 140
+    # Seen coming on just after a send of the team's own: still held (that may be its own send's doing).
+    t.heard("light.b1", "off")
+    _off(h, "light.b1")
+    t._sent_at = h.t
+    old = h.states["light.b1"]
+    h.states["light.b1"] = SimpleNamespace(state="on", attributes={})
+    run(t.on_bulb("light.b1", h.states["light.b1"], old))
+    assert "light.b1" in t._held
+
+
+def test_every_send_of_a_team_goes_through_one_guard() -> None:
+    h, t, spawned, noted = _powered()
+    run(t.turn_on())
+    t._held["light.b2"] = False
+    n = len(h.calls)
+    run(t._call("light.b2", True, {"brightness": 9}))       # held: not sent
+    run(t._call("light.b2", False))                         # an off still goes
+    assert [c[1:3] for c in h.calls[n:]] == [("light.b2", "turn_off")] and noted == ["bulb_left_off"]
+    t.phase = "off"
+    n = len(h.calls)
+    run(t._call("light.b1", True, {"brightness": 9}))       # a team that is off lights no bulb
+    run(t._call("light.dimmer", True, {"brightness": 255}))  # its power source is not a bulb: the power-on still goes
+    assert [c[1] for c in h.calls[n:]] == ["light.dimmer"]
+
+
+def test_without_a_way_to_run_its_off_the_team_changes_nothing() -> None:
+    h = Strings()
+    t = P.Team(dict(CLOSET), h.io)
+    run(t.turn_on())
+    phase, gen = t.phase, t._gen
+    with pytest.raises(RuntimeError):
+        t.heard("light.b1", "off")                          # no spawn and no running loop: refused before anything
+    assert (t.phase, t._gen, t._their_off) == (phase, gen, False)
+
+
+def test_home_assistants_own_coercions_for_which_way_a_command_goes() -> None:
+    on = _st("on", 200)
+    assert P._switch("turn_on", {"white": 0}, on) == "off" and P._switch("turn_on", {"white": 80}, on) == "on"
+    assert P._switch("turn_on", {"brightness": 0.4}, on) == "off" and P._switch("turn_on", {"brightness": "120"}, on) == "on"
+    assert P._switch("turn_on", {"brightness_step": -900}, on) == "off"     # clamped to -255: still off
+    assert P._switch("turn_on", {"brightness_step_pct": -500}, on) == "off"
+    assert P._switch("turn_on", {"brightness_step": 900}, _st("off")) == "on"
+
+
+def test_a_light_command_naming_a_group_is_read_by_home_assistant(monkeypatch) -> None:
+    target = types.ModuleType("homeassistant.helpers.target")
+    target.TargetSelection = lambda data: data
+    target.async_extract_referenced_entity_ids = lambda hass, sel: SimpleNamespace(
+        referenced={"group.pots"} | set(P._targets(sel)), indirectly_referenced={"light.b2"})
+    monkeypatch.setitem(sys.modules, "homeassistant.helpers.target", target)
+    assert P._reached("hass", {"entity_id": "group.pots"}, {"light.b1": 1, "light.b2": 2}) == {"light.b2"}
+
+
+def test_a_team_saved_with_its_off_the_other_way_holds_nothing_from_before(ha) -> None:  # noqa: F811 - the fixture
+    cfg = P.sanitize_teams([{**UP, "off": "power", "colour_only": []}])[0]
+    m = ha.manager()
+    m.reload([cfg])
+    t = m.teams[cfg["id"]]
+    t._held["light.b1"] = False
+    m.reload([cfg])                                          # saved again as it was: still held
+    assert m.teams[cfg["id"]] is t and "light.b1" in t._held
+    m.reload([{**cfg, "off": "bulbs"}])
+    assert m.teams[cfg["id"]] is t and t._held == {}
+    for c in ha.tasks:
+        c.close()
+
+
+def test_through_the_manager_their_off_stops_a_team_that_is_really_starting(ha) -> None:  # noqa: F811 - the fixture
+    """The house's case with nothing set by hand: the team is in its own start, between two sends, when Home Assistant
+    runs the remote's off."""
+    cfg = P.sanitize_teams([{**UP, "colour_only": []}])[0]
+    m = ha.manager()
+    m.reload([cfg])
+    for c in ha.tasks:
+        c.close()
+    ha.tasks.clear()
+    (name, command), = ha.commands
+    t = m.teams[cfg["id"]]
+    h = ha.h
+    for b in ("light.b1", "light.b2"):
+        h.states[b] = SimpleNamespace(state="off", attributes={})
+    seen = []
+
+    async def remote_off() -> None:
+        seen.append((h.t, t.phase))
+        command(SimpleNamespace(data={"domain": "light", "service": "turn_off", "service_data": {"entity_id": "light.b1"}},
+                                context=SimpleNamespace(id="remote1", user_id=None, parent_id="01J")))
+    fired = _at_first_wait(h, remote_off)
+    t.io.sleep = h.io.sleep
+    run(t.turn_on())
+    assert fired and seen[0][1] == "starting" and t.phase == "off"
+    assert [c for c in h.calls if c[0] >= fired[0] and c[2] == "turn_on" and c[1].startswith("light.b")] == []
+    assert len(ha.tasks) == 1
+    run(ha.tasks.pop())
+    assert all(h.states[b].state == "off" for b in ("light.b1", "light.b2")) and not t.is_on

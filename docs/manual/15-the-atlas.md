@@ -265,10 +265,11 @@ on the map.
 - **The wall control still works.** PadSpan sees the power come on and sets the bulbs. A dimmer held
   low at the wall sets how bright the bulbs go, while the dimmer itself goes back to full: smart
   bulbs need the whole wave.
-- **Someone else's off stands.** When a Home Assistant automation, script, scene or the app turns one
-  of the team's bulbs off, the team lets it stand, even in the seconds after its own command. A team
-  whose off is its bulbs' goes off with it. A team that cuts its power leaves that bulb off, through
-  its start and the day's changes, until the team is next switched on or someone turns the bulb on.
+- **Someone else's off stands.** When Home Assistant turns one of the team's bulbs off for someone
+  else (an automation, a script, a scene made in Home Assistant, the app), the team lets it stand,
+  even in the seconds after its own command. A team whose off is its bulbs' goes off with it. A team
+  that cuts its power leaves that bulb off, through its start and the day's changes, until the team
+  is next switched on or the bulb comes back on.
 - **Follow the day**: cool and bright at midday, warm at sunrise and sunset, dim and warmer through
   the night, moved every minute with a slow fade. Choose a colour or brightness yourself and it stops
   until the team is next turned on, or until you choose **Follow the day** again. To keep a colour
