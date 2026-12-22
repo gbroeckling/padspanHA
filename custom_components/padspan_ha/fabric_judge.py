@@ -151,13 +151,13 @@ def choose(res: dict[str, dict[str, dict]], current: str) -> tuple[str, str]:
     return current, "kept"
 
 
-def rooms(geometry: dict) -> Callable[[float, float, str], str]:
-    """The room drawn at a place, the lookup the live guess uses."""
+def rooms(geometry: dict, innermost: bool = False) -> Callable[[float, float, str], str]:
+    """The room drawn at a place, the lookup the live guess uses (innermost: positioning_innermost_room's)."""
     from .model_store import room_from_geometry  # noqa: PLC0415
 
     def at(x: float, y: float, fl: str) -> str:
         try:
-            return str(room_from_geometry(geometry, x, y, fl) or "")
+            return str(room_from_geometry(geometry, x, y, fl, innermost) or "")
         except Exception:  # noqa: BLE001 - a broken outline: no room there
             _quiet_error("fabric_judge:rooms")
             return ""

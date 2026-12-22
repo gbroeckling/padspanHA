@@ -21,12 +21,15 @@
 //                  of opening, in the door's own frame
 //   coverAt        a cover's position as how open a door is; coverWords
 //                  and movedWords, what a door's card says of it
+//   isGlass        a wall or door of glass, clear or low-E (wall_materials.js:
+//                  a glass door slides)
 //
-// Imports only outdoor_space.js (the one rule for which rooms are outdoors,
-// which imports nothing) and draws nothing; node runs it as it is. Nothing
-// here writes anything.
+// Imports only outdoor_space.js (the one rule for which rooms are outdoors)
+// and wall_materials.js (what a wall is made of), which import nothing, and
+// draws nothing; node runs it as it is. Nothing here writes anything.
 
 const { outdoorKind } = await import(`./outdoor_space.js${new URL(import.meta.url).search}`);
+export const { isGlass } = await import(`./wall_materials.js${new URL(import.meta.url).search}`);
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 // A room outdoors: as its reader says (outdoor), else by the one rule from
 // its name and its stored kind of space (space: room_meta's, if any).
@@ -137,7 +140,7 @@ export function guessDoorType(pc, rooms, dc = null){
   // (Outside: an outside wall, or with a room on one side only, as the flat Atlas sees a barrier.)
   const outside = pc.cls ? pc.cls === "ext" : !(sides[0] && sides[1]);
   if (dc === "garage_door" || (len > OVERHEAD_MIN_M && outside && sides.some(r => r && GARAGE_NAME.test(r.name)))) return { type: "overhead" };
-  if (pc.mat === "glass" || SLIDE_NAME.test(name)) return { type: "sliding", glass: true };
+  if (isGlass(pc.mat) || SLIDE_NAME.test(name)) return { type: "sliding", glass: true };
   if (sides.some(r => r && CLOSET_NAME.test(r.name))) return { type: "bifold" };
   if (len >= DOUBLE_M[0] && len <= DOUBLE_M[1]) return { type: "double" };
   return { type: len > GARAGE_DOOR_M ? "overhead" : "hinged" };
@@ -153,7 +156,7 @@ export function doorTypeOf(pc, rooms, dc = null){
            slide: DOOR_SLIDES.includes(o.slide) ? o.slide : type === "gate" ? null : "right",
            face: DOOR_FACES.includes(o.face) ? o.face : "in",
            panels: panels ?? (type === "gate" ? 1 : type === "bifold" ? 2 : 2),
-           glass: typeof o.glass === "boolean" ? o.glass : !!(stored ? false : guess.glass) || (!stored && pc && pc.mat === "glass") };
+           glass: typeof o.glass === "boolean" ? o.glass : !!(stored ? false : guess.glass) || (!stored && pc && isGlass(pc.mat)) };
 }
 /** What a link drives: a cover (its position), a contact sensor (open or
  *  shut), or nothing. */

@@ -15,7 +15,8 @@ Held here:
 - the one rule, presence_rules.outdoor_kind, gives the panel's outdoorKind
   answer on a table of rooms (names, floors, stored kinds, the geometric facts);
 - radio is unchanged: positioning, presence, calibration and the report read
-  is_outdoor_floor, never the kind, and no Python reader moved;
+  is_outdoor_floor, never the kind, and no Python reader moved (unless
+  positioning_outdoor_rooms is on: tests/test_room_rules.py);
 - tests/js/outdoor_space.mjs runs the panel's side: the guess, the stored
   kinds, rain, ceiling lights, the porch's roof, the doors, the Rooms page.
 """

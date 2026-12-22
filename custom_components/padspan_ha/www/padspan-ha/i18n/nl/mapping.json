@@ -223,7 +223,6 @@
 "Open (Loft) — no wall": "Open (vide) — geen muur",
 "Material": "Materiaal",
 "Loss through it": "Verlies erdoorheen",
-"These are rough starting points, not measurements of your house. Drywall is about 3 dB, an old plaster wall on wire mesh can be 10+ (pick Metal or Custom). ": "Dit zijn ruwe startwaarden, geen metingen van je huis. Gipsplaat is ongeveer 3 dB, een oude pleistermuur op gaas kan meer dan 10 zijn (kies Metaal of Eigen). ",
 "Which material?": "Welk materiaal?",
 "Undo point": "Punt ongedaan maken",
 "Need at least 2 points for a barrier.": "Een muur heeft minstens 2 punten nodig.",
@@ -487,5 +486,16 @@
 "Showcase needs PadSpan Pro or the Looks pack add-on ({price}).": "Voor Showcase heb je PadSpan Pro of de add-on “Looks-pakket” ({price}) nodig.",
 "A key goes in Settings → Features → PadSpan licence once you have one.": "Een sleutel voer je in bij Instellingen → Functies → PadSpan-licentie zodra je er een hebt.",
 "Placing each light where it really hangs is free. Fixture shapes with their sizes and angles, WLED's Advanced controls and Fit room need {key} or the Advanced smart lighting add-on, and Showcase {key} or the Looks pack add-on. A key goes in Settings → Features → PadSpan licence once you have one.": "Elke lamp plaatsen waar hij echt hangt is gratis. Voor armatuurvormen met hun maten en hoeken, de geavanceerde WLED-bediening en Fit room heb je {key} of de add-on “Geavanceerde slimme verlichting” nodig, en voor Showcase {key} of de add-on “Looks-pakket”. Een sleutel voer je in bij Instellingen → Functies → PadSpan-licentie zodra je er een hebt.",
-"Could not save: {why}": "Niet opgeslagen: {why}"
+"Could not save: {why}": "Niet opgeslagen: {why}",
+"Interior stud wall": "Binnenwand (gipsplaat op stijlen)",
+"interior stud wall": "binnenwand (gipsplaat op stijlen)",
+"Outside wall": "Buitenmuur",
+"outside wall": "buitenmuur",
+"Outside wall, energy-efficient or stucco on mesh": "Buitenmuur, energiezuinig of stucwerk op gaas",
+"outside wall, energy-efficient or stucco on mesh": "buitenmuur, energiezuinig of stucwerk op gaas",
+"Clear glass": "Helder glas",
+"clear glass": "helder glas",
+"Low-E glass": "Low-E-glas (HR-glas)",
+"low-E glass": "low-E-glas (HR-glas)",
+"These are starting points, not measurements of your house. Brick, Concrete, Metal and Custom are PadSpan's own numbers; the others are worked out from published figures, some of them vendors' tables, and the manual says how. With Learn what each kind of wall costs on (Settings → Tracking → Positioning Choices), PadSpan corrects each kind from your own readings where that places devices better. ": "Dit zijn startwaarden, geen metingen van je huis. Baksteen, Beton, Metaal en Eigen zijn PadSpans eigen getallen; de andere zijn afgeleid uit gepubliceerde cijfers, deels uit tabellen van leveranciers, en de handleiding zegt hoe. Met „Leren wat elk soort muur kost” aan (Instellingen → Tracking → Keuzes voor positiebepaling) corrigeert PadSpan elk soort naar je eigen metingen, waar apparaten daarmee beter geplaatst worden. "
 }

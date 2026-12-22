@@ -500,5 +500,17 @@
 "Stop new ones": "Keine neuen mehr",
 "PadSpan takes no more points by itself. The ones you have stay.": "PadSpan nimmt keine Punkte mehr selbst. Die vorhandenen bleiben.",
 "Leave it on": "Eingeschaltet lassen",
-"{n} of them are from beacons that are no longer pinned.": {"one": "1 davon stammt von einem Beacon, der nicht mehr gepinnt ist.", "other": "{n} davon stammen von Beacons, die nicht mehr gepinnt sind."}
+"{n} of them are from beacons that are no longer pinned.": {"one": "1 davon stammt von einem Beacon, der nicht mehr gepinnt ist.", "other": "{n} davon stammen von Beacons, die nicht mehr gepinnt sind."},
+"inside walls": "Innenwände",
+"outside walls": "Außenwände",
+"glass": "Glas",
+"brick and concrete": "Ziegel und Beton",
+"walls with your own number": "Wände mit eigenem Wert",
+"Walls: too few readings cross a wall of any kind to learn what it costs.": "Wände: Zu wenige Messwerte gehen durch eine Wand, um zu lernen, was sie kostet.",
+"Walls: there are too few calibration spots to test a correction.": "Wände: Es gibt zu wenige Kalibrierstellen, um eine Korrektur zu prüfen.",
+"Walls, on {m} spots kept out of the learning: {b} in the right room as drawn, {a} corrected ({corr}).": "Wände, an {m} Stellen, die aus dem Lernen herausgehalten wurden: {b} im richtigen Raum wie gezeichnet, {a} korrigiert ({corr}).",
+"That is clearly better, so PadSpan uses the corrections.": "Das ist deutlich besser, darum nutzt PadSpan die Korrekturen.",
+"That is not clearly better, so the walls stay as drawn.": "Das ist nicht deutlich besser, darum bleiben die Wände wie gezeichnet.",
+"metal": "Metall",
+"Walls: your readings ask no correction of any kind of wall, so the walls stay as drawn.": "Wände: Deine Messwerte verlangen bei keiner Wandart eine Korrektur, darum bleiben die Wände wie gezeichnet."
 }

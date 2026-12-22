@@ -162,9 +162,11 @@ def _stair_dist(stairs: list[list] | None, x: float, y: float) -> float:
 
 # ── Eligibility and candidates ────────────────────────────────────────────────
 
-def eligible(cell_id: str, reached: set, rooms_flat: dict, dock_xy: tuple | None, stairs: list[list]) -> str | None:
+def eligible(cell_id: str, reached: set, rooms_flat: dict, dock_xy: tuple | None, stairs: list[list],
+             innermost: bool = False) -> str | None:
     """None when a pause in this cell is allowed, else the first reason:
-    "unreached", "straddles", "dock" or "stair" (contracts §21.2.1)."""
+    "unreached", "straddles", "dock" or "stair" (contracts §21.2.1). innermost: rooms named by
+    positioning_innermost_room (subzones.room_at), here and in candidates and room_areas."""
     floor_id, cx, cy = cell_centre(cell_id)
     if _raster_ix(cx, cy) not in reached:
         return "unreached"
@@ -172,7 +174,7 @@ def eligible(cell_id: str, reached: set, rooms_flat: dict, dock_xy: tuple | None
     if sum(1 for c in near if c in reached) < REACHED_SHARE * len(near):
         return "unreached"
     h = CELL_M / 2
-    rooms = {room_at(rooms_flat, floor_id, x, y)
+    rooms = {room_at(rooms_flat, floor_id, x, y, innermost)
              for x, y in ((cx, cy), (cx - h, cy - h), (cx + h, cy - h), (cx + h, cy + h), (cx - h, cy + h))}
     if len(rooms) != 1:
         return "straddles"
@@ -183,7 +185,7 @@ def eligible(cell_id: str, reached: set, rooms_flat: dict, dock_xy: tuple | None
     return None
 
 
-def candidates(floor_id: str, reached: set, rooms_flat: dict, dock_xy, stairs) -> list[dict]:
+def candidates(floor_id: str, reached: set, rooms_flat: dict, dock_xy, stairs, innermost: bool = False) -> list[dict]:
     """Every eligible cell of the floor: {"id", "x_m", "y_m", "room"}, sorted by
     id. A cell in no room is a candidate too (room ""), for probes only."""
     reached = {(int(c[0]), int(c[1])) for c in reached}
@@ -194,17 +196,17 @@ def candidates(floor_id: str, reached: set, rooms_flat: dict, dock_xy, stairs) -
     out = []
     for ci, cj in ids:
         cid = f"{floor_id}:{ci}:{cj}"
-        if eligible(cid, reached, rooms_flat, dock_xy, stairs) is None:
+        if eligible(cid, reached, rooms_flat, dock_xy, stairs, innermost) is None:
             _f, x, y = cell_centre(cid)
-            out.append({"id": cid, "x_m": x, "y_m": y, "room": room_at(rooms_flat, floor_id, x, y)})
+            out.append({"id": cid, "x_m": x, "y_m": y, "room": room_at(rooms_flat, floor_id, x, y, innermost)})
     return sorted(out, key=lambda c: c["id"])
 
 
-def room_areas(reached: set, rooms_flat: dict, floor_id: str) -> dict[str, float]:
+def room_areas(reached: set, rooms_flat: dict, floor_id: str, innermost: bool = False) -> dict[str, float]:
     """The reached floor in each room, in m²: the survey's quota (extend_survey)."""
     out: dict[str, float] = {}
     for i, j in reached:
-        room = room_at(rooms_flat, floor_id, (int(i) + 0.5) * RASTER_M, (int(j) + 0.5) * RASTER_M)
+        room = room_at(rooms_flat, floor_id, (int(i) + 0.5) * RASTER_M, (int(j) + 0.5) * RASTER_M, innermost)
         if room:
             out[room] = out.get(room, 0.0) + RASTER_M * RASTER_M
     return {r: round(a, 4) for r, a in sorted(out.items())}

@@ -93,20 +93,52 @@ für gewöhnliche Innenwände.</p>
 <table>
   <tr><th>Material</th><th>Verlust</th><th>Wofür</th></tr>
   <tr><td><b>Offen (Galerie) — keine Wand</b></td><td>0 dB</td><td>Keine Wand: eine Öffnung zur Etage darüber oder darunter, oder eine Raumkante, an der keine Wand ist.</td></tr>
+  <tr><td><b>Innenwand (Gipskarton auf Ständern)</b></td><td>3 dB</td><td>Gipskarton oder Putz auf Holz- oder Metallständern: die meisten Wände in einem Haus.</td></tr>
+  <tr><td><b>Klarglas</b></td><td>3 dB</td><td>Ein gewöhnliches Fenster oder eine Glaswand. Das 3D-Haus zeichnet es als Fenster.</td></tr>
   <tr><td><b>Ziegel</b></td><td>4 dB</td><td>Eine einschalige Wand aus Ziegeln oder Mauersteinen.</td></tr>
   <tr><td><b>Eigene</b></td><td>6 dB, oder was du einstellst</td><td>Alles andere. Eine Wand ohne Material zählt als Eigene mit 6 dB.</td></tr>
+  <tr><td><b>Außenwand</b></td><td>8 dB</td><td>Eine Außenwand gewöhnlicher Bauart: Verkleidung, Beplankung, Dämmung, Gipskarton.</td></tr>
   <tr><td><b>Beton</b></td><td>8 dB</td><td>Gegossener Beton, Fundamentwände.</td></tr>
-  <tr><td><b>Metall</b></td><td>12 dB</td><td>Stahltüren, Metallständer, alukaschierte Dämmung, Putz auf Drahtgeflecht.</td></tr>
+  <tr><td><b>Metall</b></td><td>12 dB</td><td>Stahltüren, Metallständer, ein Garagentor, eine Gerätewand.</td></tr>
+  <tr><td><b>Low-E-Glas (Wärmeschutzglas)</b></td><td>15 dB</td><td>Beschichtetes (metallisiertes) Energiesparglas. Das 3D-Haus zeichnet es als Fenster.</td></tr>
+  <tr><td><b>Außenwand, energieeffizient oder Putz auf Metallgitter</b></td><td>16 dB</td><td>Eine Außenwand mit alukaschierter Dämmung oder metallisiertem Glas, oder Putz auf Streckmetall.</td></tr>
 </table>
 </div>
 <p>Wähle <b>Eigene</b>, und ein Feld <b>Dämpfung</b> erscheint (0 bis 30 dB). Stell es ein, bevor du
 zeichnest.</p>
-<p>Das sind runde Startwerte, keine Messungen deines Hauses. Sie sind absichtlich eher sanft: Bluetooth
-kommt durch Türöffnungen, Spalten und Decken um viele Wände herum, also ist der Verlust, den PadSpan
-sieht, meist kleiner, als die Wand allein kosten würde.</p>
+<p>Das sind Startwerte, keine Messungen deines Hauses. Ziegel, Beton, Metall und Eigene behalten die
+Zahlen, die sie immer hatten: PadSpans eigene. Die anderen sind aus veröffentlichten Werten abgeleitet,
+und keiner ist eine Messung genau dieser Wand in einem Haus:</p>
+<ul>
+<li><b>Innenwand (Gipskarton auf Ständern)</b>: PadSpans Wahl zwischen zwei Werten, der
+Dichte-Näherung des NIST für zwei Gipskartonplatten (etwa 1,6 dB, bei 1,5 GHz) und der Tabelle
+eines Planungsanbieters für eine Trennwand aus Gipskarton (5,4 dB).</li>
+<li><b>Außenwand</b> und <b>Außenwand, energieeffizient oder Putz auf Metallgitter</b>: die Hälfte der
+mittleren Gebäudeeintrittsdämpfung der ITU bei 2,4 GHz für gewöhnliche und für energieeffiziente
+Gebäude (etwa 15 und 31 dB). Die gelten für das ganze Gebäude; eine Wand als die Hälfte davon zu
+nehmen, ist PadSpans eigene Ableitung.</li>
+<li><b>Klarglas</b>: die Mitte einer Herstellertabelle (2–4 dB).</li>
+<li><b>Low-E-Glas (Wärmeschutzglas)</b>: das obere Ende dessen, was eine europäische Studie für
+beschichtetes Glas in ganzen Häusern fand (10–15 dB; eine einzelne Scheibe maß in einer Prüfkammer
+24 dB).</li>
+</ul>
+<p>Sie sind absichtlich eher sanft: Bluetooth kommt durch Türöffnungen, Spalten und Decken um viele
+Wände herum, also ist der Verlust, den PadSpan sieht, meist kleiner, als die Wand allein kosten würde.</p>
+<p>Eine Wand behält die Zahl, mit der sie gezeichnet wurde: Ein neues Material in der Liste oder ein
+neuer Startwert ändert nie eine Wand, die du schon gezeichnet hast.</p>
+<p><b>Lernen, was deine Wände kosten.</b> Wände behalten die Zahl, die du wählst. Ist <b>Lernen, was jede
+Wandart kostet</b> an (<b>Einstellungen → Ortung → Positionierungsoptionen</b>, standardmäßig aus), lernt
+PadSpan außerdem aus deinen Kalibrierpunkten und den Messwerten deines Saugroboters, wie viel mehr
+oder weniger jede Wandart bei dir kostet: Innenwände, Außenwände, Glas, Ziegel und Beton, Metall und
+Wände mit eigenem Wert. Das ist eine Korrektur je Wandart, nie eine je Wand (die Messwerte eines Hauses
+reichen nicht, um jede Wand einzeln zu unterscheiden), höchstens 8 dB in jede Richtung, nach unten nie
+mehr, als die leichteste Wand dieser Art kostet, und gar keine für eine Wandart, durch die zu wenige
+Messwerte gehen. PadSpan prüft sie an deinen eigenen Stellen,
+jede aus dem Lernen herausgehalten, und nutzt sie nur, wo diese damit deutlich besser platziert
+werden; <b>Kalibrierung → Modell</b> zeigt das Ergebnis. Deine Wände und Kalibrierpunkte werden nie
+geändert.</p>
 <p><b>Etagen sind anders.</b> Jede Etage zwischen zwei Orten beginnt mit 10 dB, und PadSpan lernt den
-echten Wert für jedes Etagenpaar aus deinen eigenen Daten, sobald es genug davon hat. Wände werden
-nicht gelernt: Es gilt die Zahl, die du wählst.</p>
+echten Wert für jedes Etagenpaar aus deinen eigenen Daten, sobald es genug davon hat.</p>
 <h2 id="kommt-mein-haus-da-ungefähr-hin">Kommt mein Haus da ungefähr hin?</h2>
 <p>Werte, die oft für die WLAN-Planung bei 2,4 GHz genannt werden, dem Band, das Bluetooth nutzt, geben
 ein Gefühl dafür. Sie schwanken stark mit der Dicke, der Feuchtigkeit und dem, was in der Wand
@@ -158,11 +190,19 @@ dem mit dem eigenen Sensor der Tür folgen.</p>
 <b>Material von Tür/Fenster</b> ihr Material (am Anfang das der Wand).</li>
 <li>Wähle <b>Tür/Fenster anlegen</b>.</li>
 </ol>
-<p>Eine Tür oder ein Fenster aus <b>Metall</b> verliert die 12 dB, solange der Sensor offen meldet, und
-bekommt sie zurück, wenn er zu meldet. PadSpan wartet zwei Messungen hintereinander ab, bevor es
-wechselt, damit ein flackernder Sensor keine Räume springen lässt. Eine Tür aus einem anderen
-Material wird auf den Karten offen oder zu gezeigt und ändert nichts am Signal: Gewöhnliche Türen und
-Glas blockieren Bluetooth so oder so kaum.</p>
+<p>Eine Tür oder ein Fenster verliert ihre Dämpfung, solange der Sensor offen meldet, aus welchem
+Material sie auch ist (eine aus <b>Metall</b> ihre 12 dB, eine Schiebetür aus <b>Low-E-Glas</b> ihre 15 dB),
+und bekommt sie zurück, wenn er zu meldet. PadSpan liest den Sensor bei jeder Aktualisierung und wartet zwei
+Messungen hintereinander ab, bevor es wechselt, damit ein flackernder Sensor keine Räume springen lässt.
+Wände, die mit einem Sensor verknüpft sind, wechseln gemeinsam.</p>
+<ul>
+<li><b>Ein Sensor, der verkehrt herum meldet</b> (er meldet offen, während die Tür zu ist): Drück in der
+Zeile der Tür <b>Umkehren</b>. Dann steht dort <b>Umgekehrt</b>, und die Karte wie die Positionsbestimmung
+lesen den Sensor richtig herum.</li>
+<li><b>Ein Antrieb:</b> Der verknüpfte Sensor kann ein Cover aus Home Assistant sein, etwa ein
+Garagentorantrieb. Die Tür ist offen, solange ein Teil von ihr offen ist oder sie sich bewegt. Ein
+Antrieb meldet seine eigene Stellung, deshalb kehrt <b>Umkehren</b> ihn nie um.</li>
+</ul>
 <h2 id="ein-empfänger-der-die-nachbarn-hört">Ein Empfänger, der die Nachbarn hört</h2>
 <p>Wände helfen nur, wenn sie zwischen dem Handy und dem Empfänger sind. Ein Empfänger an einer
 Außenwand oder auf einer Etage über einem Laden oder einer Wohnung hört auch die Straße und die

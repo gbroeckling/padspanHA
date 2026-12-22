@@ -211,6 +211,14 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # floor and receivers; the room, and so the floor shown, is named on each floor's loudest receiver, a floor
     # taken only on a clear lead held for two polls. Fixes a stairwell's floor above taking the room below.
     "positioning_room_floor": False,
+    # 2026-12-21, each off by default (each can move a device in some house): innermost_room, where room outlines overlap
+    # the smallest holding a point is its room (a closet drawn inside a bedroom); outdoor_rooms, a deck, patio or
+    # balcony of the house counts as outdoors for the radio, as an Outside floor's rooms do (presence_rules.outdoor_rooms);
+    # wall_materials, a correction per class of wall learnt from this house's readings, used only where its own held-out
+    # test finds it clearly better (materials.py).
+    "positioning_innermost_room": False,
+    "positioning_outdoor_rooms": False,
+    "positioning_wall_materials": False,
     # 2026-12-14, two choices of their own. stay_put: while a device's signal has not changed beyond each receiver's own
     # noise, one swing does not move it, and its floor is judged on everything heard since (still_watch.py).
     # floor_choice: a floor is weighed by the calibration and the distances too, only where this house's own held-out

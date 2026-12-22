@@ -246,9 +246,10 @@ async def async_rebuild(hass, vs) -> None:
         # The batches an Undo archived count too: a batch rolled back or undone is not made again from the same
         # readings, and a room they made worse stays held back.
         seen = _seen(store)
-        ho = T.heldout(data, outings, answers, rooms_flat, seen)
+        inner = fabric_refresh.innermost_on(hass)
+        ho = T.heldout(data, outings, answers, rooms_flat, seen, inner)
         store.data["held_back"] = sorted([list(k) for k in T.held_back(ho)])
-        nb = T.build(data, outings, answers, rooms_flat)
+        nb = T.build(data, outings, answers, rooms_flat, inner)
         known = {b.get("hash") for b in seen}
         made = bool(nb["used"]) and nb["hash"] not in known
         if made:
@@ -301,7 +302,7 @@ async def async_status(hass, vs) -> dict:
     ho: dict = {"rooms": {}, "all": None}
     if cur is not None:
         data, outings, answers, rooms_flat, _rev = await _inputs(hass)
-        ho = T.heldout(data, outings, answers, rooms_flat, store.data.get("batches") or [])
+        ho = T.heldout(data, outings, answers, rooms_flat, store.data.get("batches") or [], fabric_refresh.innermost_on(hass))
     back = _back(store)
     rooms = []
     for e in (cur or {}).get("rooms") or ():

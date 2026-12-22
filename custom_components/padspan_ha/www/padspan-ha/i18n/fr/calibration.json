@@ -500,5 +500,17 @@
 "Stop new ones": "Ne plus en prendre",
 "PadSpan takes no more points by itself. The ones you have stay.": "PadSpan ne prend plus de points lui-même. Ceux que vous avez restent.",
 "Leave it on": "Laisser activé",
-"{n} of them are from beacons that are no longer pinned.": {"one": "1 d’entre eux vient d’une balise qui n’est plus épinglée.", "other": "{n} d’entre eux viennent de balises qui ne sont plus épinglées."}
+"{n} of them are from beacons that are no longer pinned.": {"one": "1 d’entre eux vient d’une balise qui n’est plus épinglée.", "other": "{n} d’entre eux viennent de balises qui ne sont plus épinglées."},
+"inside walls": "murs intérieurs",
+"outside walls": "murs extérieurs",
+"glass": "verre",
+"brick and concrete": "brique et béton",
+"walls with your own number": "murs à valeur personnalisée",
+"Walls: too few readings cross a wall of any kind to learn what it costs.": "Murs : trop peu de mesures traversent un mur pour apprendre ce qu'il coûte.",
+"Walls: there are too few calibration spots to test a correction.": "Murs : il y a trop peu de points d’étalonnage pour tester une correction.",
+"Walls, on {m} spots kept out of the learning: {b} in the right room as drawn, {a} corrected ({corr}).": "Murs, sur {m} points tenus à l'écart de l'apprentissage : {b} dans la bonne pièce tels que dessinés, {a} corrigés ({corr}).",
+"That is clearly better, so PadSpan uses the corrections.": "C'est nettement mieux, donc PadSpan utilise les corrections.",
+"That is not clearly better, so the walls stay as drawn.": "Ce n'est pas nettement mieux, donc les murs restent tels que dessinés.",
+"metal": "métal",
+"Walls: your readings ask no correction of any kind of wall, so the walls stay as drawn.": "Murs : vos mesures ne demandent de correction pour aucun type de mur, donc les murs restent tels que dessinés."
 }

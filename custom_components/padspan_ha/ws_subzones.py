@@ -43,7 +43,8 @@ def _with_room(hass: HomeAssistant, zone: dict) -> dict:
         x, y = centre_of(normalise_zone("_", zone))
     except (ZoneError, KeyError, TypeError, ValueError, ZeroDivisionError):
         return zone            # the add itself says what is wrong
-    return {**zone, "room": room_at(fab.rooms_flat() if fab else {}, str(zone.get("floor_id") or ""), x, y)}
+    from .fabric_refresh import innermost_on  # noqa: PLC0415
+    return {**zone, "room": room_at(fab.rooms_flat() if fab else {}, str(zone.get("floor_id") or ""), x, y, innermost_on(hass))}
 
 
 def _payload(hass: HomeAssistant, store) -> dict:

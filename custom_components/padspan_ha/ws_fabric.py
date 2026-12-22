@@ -291,7 +291,10 @@ async def ws_fabric_beacon_position_set(hass: HomeAssistant, connection, msg) ->
         return
     fl = (msg.get("floor_id") or "").strip() or DEFAULT_FLOOR_ID
     x_m, y_m = float(msg["x_m"]), float(msg["y_m"])
-    room = (msg.get("room") or "").strip() or mdl.beacon_room_from_geometry(x_m, y_m, fl)
+    from .fabric_refresh import innermost_on  # noqa: PLC0415
+    # positioning_innermost_room: the smallest outline holding it, as the live guess names rooms.
+    room = (msg.get("room") or "").strip() or (mdl.beacon_room_from_geometry(x_m, y_m, fl, innermost=True)
+                                               if innermost_on(hass) else mdl.beacon_room_from_geometry(x_m, y_m, fl))
     await mdl.async_set_beacon_position_m(
         key, x_m, y_m, fl,
         room=room, kind=(msg.get("kind") or "").strip(),

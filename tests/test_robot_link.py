@@ -355,7 +355,7 @@ def test_keep_rooms_refuses_another_floor_and_a_pasted_map_before_writing(monkey
     h, vs, ms, mdl, fab, counted = _camera_house(monkeypatch, png, cal)
     shown = {"fit": {"origin_x_m": 1.0, "origin_y_m": 2.0, "rotation_rad": 0.5, "score": 0.7, "inside": 0.9, "walls": 0.5,
                      "matches": [], "outline_m": [], "dock_m": None}, "fit_needs": None}
-    monkeypatch.setattr(vi, "fit_robot_map", lambda cand, flat, floor: json.loads(json.dumps(shown)))
+    monkeypatch.setattr(vi, "fit_robot_map", lambda cand, flat, floor, *_a: json.loads(json.dumps(shown)))
     assert _call(wsv.ws_vacuum_import_preview, h, entity_id="camera.robot_map", floor_id="main").error is None
     conn = _call(wsv.ws_vacuum_import_commit, h, floor_id="basement", keep_rooms=True)          # shown for main
     assert conn.error[0] == "no_fit"

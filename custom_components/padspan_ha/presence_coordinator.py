@@ -1571,6 +1571,16 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Per device this poll: the floor its room vote named by the usual threshold ("" none) and whether the stairs
         # gate was in use for it; robot_beacon keeps it beside each Beacon poll for the gate's test (stairs_polls).
         self.vote_floor: dict[str, tuple[str, bool]] = {}
+        # Three choices, all off by default, read once a poll on the event loop (_read_room_rules):
+        # positioning_innermost_room, where outlines overlap the smallest holding a point is its room;
+        # positioning_outdoor_rooms, the house's outdoor rooms (presence_rules.outdoor_rooms, worked out again only
+        # when the house changes; empty while off); positioning_wall_materials, each wall class's correction this
+        # house's test proved (materials.py; None while off or unproven). And their words for the opt-in report.
+        self._innermost = False
+        self._outdoor_rooms: frozenset[str] = frozenset()
+        self._outdoor_of: tuple[str, frozenset[str]] | None = None
+        self._wall_fix: dict[str, float] | None = None
+        self._rules_did: set[str] = set()
         # {room_name: (cx, cy, map_id)} — room centroids (rebuilt each poll)
         self._room_centroids: dict[str, tuple[float, float, str]] = {}
         # RF barrier data for Gaussian scoring penalty (rebuilt each poll)
@@ -1587,9 +1597,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._floor_bounds: dict[str, tuple[float, float, float, float]] = {}
         # List of barrier dicts: [{points, attenuation_dbm, map_id}, ...]
         self._rf_barriers: list[dict] = []
-        # {linked_entity_id: (raw_state, consecutive_count, confirmed_state)}
+        # {linked_entity_id: (its reading, unflipped, as last read, consecutive_count, as confirmed)}
         # — 2-poll debounce for door/window barrier attenuation overrides.
-        self._door_debounce: dict[str, tuple[str | None, int, str | None]] = {}
+        self._door_debounce: dict[str, tuple[bool | None, int, bool | None]] = {}
         # Phase 2: True when spatial data is in metres (not map fractions)
         self._use_metres: bool = False
 
@@ -1855,6 +1865,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _phones.note_poll(self.hass, result, self.is_identified_object)
             self._fusion_nudges = 0
             self._count_stay_put()
+            self._count_room_rules()
             self._maybe_refresh_heldout()
             # Calibration, a receiver or a wall changed: the radio model made again (fabric_refresh.py).
             from . import fabric_refresh as _fr  # noqa: PLC0415
@@ -2272,6 +2283,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _fabric_rooms = set(_geo_all.keys())
             _floor_of_room = {r: str((g or {}).get("floor_id") or "")
                               for r, g in _geo_all.items() if isinstance(g, dict)}
+        self._read_room_rules(_model)
 
         # ── Spatial data from fabric (metre-space, floor-based, no maps) ──
         self._use_metres = False
@@ -2302,9 +2314,18 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         "material": str(b.get("material", "custom")),
                         "floor_id": str(b.get("floor_id", "")),
                         "linked_entity_id": b.get("linked_entity_id"),
+                        # A linked sensor that reads backwards, and what the wall is (a window or a door): read by
+                        # _resolve_door_attenuation.
+                        "invert_state": b.get("invert_state") is True,
+                        "name": str(b.get("name") or ""),
                     }
                     for b in _mb if len(b.get("points_m") or []) >= 2
                 ]
+                if self._wall_fix:
+                    # positioning_wall_materials: each class's proven correction (materials.py), before a linked
+                    # door's state, so an open one still takes nothing.
+                    from . import materials as _materials  # noqa: PLC0415
+                    self._rf_barriers = _materials.corrected(self._rf_barriers, self._wall_fix)
                 self._resolve_door_attenuation()
                 if self._room_centroids or self._scanner_positions:
                     self._use_metres = True
@@ -2321,7 +2342,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # modelled from scanner geometry as the fallback; inactive on a site
         # with no outdoor floor at all. Recomputed only when its inputs move.
         try:
-            self._refresh_coverage_floor(_model, source_to_floor)
+            self._refresh_coverage_floor(_model, source_to_floor, source_to_area)
         except Exception as _cov_err:
             _QUIET_COUNTS["presence:poll_coverage_floor"] += 1
             _LOGGER.debug("Coverage floor: %s", _cov_err)
@@ -3051,7 +3072,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     # ── smoothing helpers ─────────────────────────────────────────────────────
 
-    def _refresh_coverage_floor(self, model: Any, source_to_floor: dict[str, str]) -> None:
+    def _refresh_coverage_floor(self, model: Any, source_to_floor: dict[str, str],
+                                source_to_area: dict[str, str] | None = None) -> None:
         """Learn the coverage floor for this poll, cheaply.
 
         Inactive when nothing on the site is outdoors (no outdoor scanner and
@@ -3065,6 +3087,13 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         rooms_m = model.room_geometry_m() if model else {}
         if not has_outdoors:
             has_outdoors = any(is_outdoor_floor((g or {}).get("floor_id")) for g in rooms_m.values())
+        # positioning_outdoor_rooms: a deck or patio of the house is outdoors too, and the floor is learnt from the
+        # rooms indoors only (_indoor_only). It wakes the rule only through a receiver standing in one, which can hear
+        # a device out there (outdoor_attribution's own test): a deck no receiver is on says nothing of outside.
+        outdoor = self._outdoor_rooms
+        if outdoor:
+            has_outdoors = has_outdoors or any(a in outdoor for a in (source_to_area or {}).values())
+            rooms_m = {r: g for r, g in rooms_m.items() if r not in outdoor}
         if not has_outdoors:
             self._coverage_floor, self._coverage_floor_src, self._coverage_stamp = None, "inactive:no_outdoors", None
             return
@@ -3075,9 +3104,13 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         ref = float(_d.get("ref_power", DEFAULT_REF_POWER))
         n_exp = float(_d.get("path_loss_exp", DEFAULT_PATH_LOSS_EXP))
         stamp = (len(points), tuple(sorted(self._scanner_positions)), ref, n_exp, len(rooms_m))
+        if outdoor:
+            stamp += (tuple(sorted(outdoor)),)
         if stamp == self._coverage_stamp:
             return
         self._coverage_stamp = stamp
+        if outdoor:
+            points = self._indoor_only(points, model, outdoor, self._innermost)
         floor = indoor_coverage_floor(points)
         if floor is not None:
             self._coverage_floor, self._coverage_floor_src = floor, f"measured:{len(points)}pts"
@@ -3085,6 +3118,21 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         floor = modelled_coverage_floor(rooms_m, self._scanner_positions, ref, n_exp, self._floor_stack_idx)
         self._coverage_floor = floor
         self._coverage_floor_src = "modelled" if floor is not None else "inactive:no_data"
+
+    @staticmethod
+    def _indoor_only(points: list[dict], model: Any, outdoor: frozenset[str], innermost: bool = False) -> list[dict]:
+        """The calibration points not in one of the house's outdoor rooms (positioning_outdoor_rooms): a point's room
+        is its label, else the room drawn where it was taken (innermost: positioning_innermost_room's)."""
+        from .model_store import room_from_geometry  # noqa: PLC0415
+        geo = model.room_geometry_m() if model else {}
+        out = []
+        for p in points:
+            room = p.get("room") if isinstance(p, dict) else None
+            if not room and isinstance(p, dict) and isinstance(p.get("x_m"), (int, float)) and isinstance(p.get("y_m"), (int, float)):
+                room = room_from_geometry(geo, float(p["x_m"]), float(p["y_m"]), str(p.get("floor_id") or ""), innermost)
+            if room not in outdoor:
+                out.append(p)
+        return out
 
     @staticmethod
     def _object_floor(room: str | None, solver_floor: str | None,
@@ -3464,7 +3512,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._outside_by_cov[key] = _outside
         _outside_area: str | None = None
         if _outside:
-            _outside_area = outdoor_attribution(_live_fresh, source_to_area, source_to_floor or {})
+            _outside_area = outdoor_attribution(_live_fresh, source_to_area, source_to_floor or {}, self._outdoor_rooms)
+            if _outside_area and _outside_area in self._outdoor_rooms:
+                self._rules_did.add("outdoor_attributed")
             # The verdict is made from `_best_recent`, so that is what this line
             # reports. `_best_live` is a SEPARATE fact — what was heard THIS
             # poll — and it is None whenever nothing was heard inside the
@@ -3795,9 +3845,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                 _est_x, _est_y = _moved
                                 self._spatial_debug[key] += "|tightened"
 
-                            _geo_room = _model.beacon_room_from_geometry(
-                                _est_x, _est_y, _room_fl
-                            )
+                            _geo_room = self._room_at(_model, _est_x, _est_y, _room_fl)
                             _in_building = _fabric_truth.inside_building_footprint(
                                 _est_x, _est_y, self._floor_rooms.get(str(_room_fl or "main"))
                             )
@@ -3908,7 +3956,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 # so outdoor devices aren't forced indoors on initial detection.
                 _cur_confirmed = self._confirmed_room.get(key)
                 _cur_floor_id = _room_to_floor.get(_cur_confirmed, "") if _cur_confirmed else ""
-                if _cur_confirmed and not is_outdoor_floor(_cur_floor_id) and is_outdoor_floor(_room_to_floor.get(_room)):
+                if _cur_confirmed and not self._is_outdoor_room(_cur_confirmed, _cur_floor_id) \
+                        and self._is_outdoor_room(_room, _room_to_floor.get(_room)):
                     _eff_rssi -= 15.0
                 # Keep best per room
                 if _room not in room_scores or _eff_rssi > room_scores[_room]:
@@ -3931,7 +3980,10 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     _hyst = 3.0  # base dBm hysteresis
                     _best_fl = _room_to_floor.get(_best_room, "")
                     _cur_fl = _room_to_floor.get(_cur_confirmed, "")
-                    if _best_fl and _cur_fl and _best_fl != _cur_fl:
+                    if self._outdoor_rooms and _best_fl and _cur_fl and (
+                            self._is_outdoor_room(_best_room, _best_fl) != self._is_outdoor_room(_cur_confirmed, _cur_fl)):
+                        _hyst = 8.0  # indoor↔outdoor, a deck or patio of the house too (positioning_outdoor_rooms)
+                    elif _best_fl and _cur_fl and _best_fl != _cur_fl:
                         if is_outdoor_floor(_best_fl) or is_outdoor_floor(_cur_fl):
                             _hyst = 8.0  # indoor↔outdoor
                         else:
@@ -4122,9 +4174,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     # Room boundary check using fabric geometry (metres)
                     if _knn.get("x_m") is not None and _model:
                         _knn_fl = _knn.get("floor_id", "")
-                        _geo_room = _model.beacon_room_from_geometry(
-                            float(_knn["x_m"]), float(_knn["y_m"]), _knn_fl
-                        )
+                        _geo_room = self._room_at(_model, float(_knn["x_m"]), float(_knn["y_m"]), _knn_fl)
                         if _geo_room:
                             _knn_room = _geo_room
                     # EMA smooth in metre space (floor-based)
@@ -4458,8 +4508,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         _conf_fl = _room_to_floor.get(confirmed, "")
                         _top_fl = _room_to_floor.get(top_room, "")
                         if _conf_fl and _top_fl:
-                            _conf_outside = is_outdoor_floor(_conf_fl)
-                            _top_outside = is_outdoor_floor(_top_fl)
+                            _conf_outside = self._is_outdoor_room(confirmed, _conf_fl)
+                            _top_outside = self._is_outdoor_room(top_room, _top_fl)
                             if _conf_outside != _top_outside:
                                 _is_outdoor_cross = True
 
@@ -4984,8 +5034,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if model is None or floors.get("use") is not True or not self._choice_on("positioning_floor_choice"):
             self._floor_house = self._floor_house_of = None
             return
-        of = (radio.get("made"), hash(repr((model.room_geometry_m(), self._scanner_positions, model.rf_barriers_m()))),
-              self._shape_of)
+        # The wall correction too (positioning_wall_materials, _wall_fix): spatial_site builds the house with it.
+        of = (radio.get("made"), hash(repr((model.room_geometry_m(), self._scanner_positions, model.rf_barriers_m(),
+                                            self._wall_fix))), self._shape_of)
         if of == self._floor_house_of:
             return
         self._floor_house_of = of
@@ -5009,6 +5060,82 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception:
             _QUIET_COUNTS["presence:room_floor_setting"] += 1
             return False
+
+    # ── Innermost rooms, outdoor rooms, wall materials (each off by default) ──
+
+    def _read_room_rules(self, model: Any) -> None:
+        """This poll's positioning_innermost_room, positioning_outdoor_rooms and positioning_wall_materials, read here
+        on the event loop (the object loop may run on the executor). The outdoor rooms are worked out again only when
+        the rooms, their meta or the floors change."""
+        self._innermost = self._choice_on("positioning_innermost_room")
+        rooms: frozenset[str] = frozenset()
+        if model is not None and self._choice_on("positioning_outdoor_rooms"):
+            try:
+                of = repr((model.room_geometry_m(), model.room_meta(), model.floors(), model.floor_base_elevations_m()))
+                if self._outdoor_of is None or self._outdoor_of[0] != of:
+                    self._outdoor_of = (of, frozenset(model.outdoor_rooms()))
+                rooms = self._outdoor_of[1]
+            except Exception:
+                _quiet_error("presence:outdoor_rooms")
+        self._outdoor_rooms = rooms
+        if rooms:
+            self._rules_did.add("outdoor_on")
+        if self._innermost:
+            self._rules_did.add("innermost_on")
+        try:
+            from . import fabric_refresh as _fr, materials as _materials  # noqa: PLC0415
+            self._wall_fix = _materials.in_use(self._choice_on("positioning_wall_materials"), _fr.radio(self.hass))
+        except Exception:
+            _quiet_error("presence:wall_materials")
+            self._wall_fix = None
+        if self._wall_fix:
+            self._rules_did.add("walls_used")
+
+    def _room_at(self, model: Any, x: float, y: float, floor_id: str) -> str:
+        """The drawn room a solved place is in: model.beacon_room_from_geometry, the smallest outline holding it where
+        outlines overlap while positioning_innermost_room is on (noted when that differs from the first stored)."""
+        if not self._innermost:
+            return model.beacon_room_from_geometry(x, y, floor_id)
+        from .model_store import room_choice  # noqa: PLC0415
+        first, inner = room_choice(model.room_geometry_m(), x, y, floor_id)
+        if inner != first:
+            self._rules_did.add("innermost_decided")
+        return inner
+
+    def _is_outdoor_room(self, room: str | None, floor_id: str | None) -> bool:
+        """Outdoors for the radio: a room on an Outside floor, or, with positioning_outdoor_rooms on, one of the
+        house's outdoor rooms (a deck, a patio)."""
+        return is_outdoor_floor(floor_id) or (room in self._outdoor_rooms if room else False)
+
+    def _count_room_rules(self) -> None:
+        """The three choices' words (telemetry.ROOM_RULES_EVENTS) and the linked doors' (LINKED_DOOR_EVENTS) for the
+        opt-in report, at most once a day each, from the event loop."""
+        did, self._rules_did = self._rules_did, set()
+        if not did:
+            return
+        from . import vacuum_import as _vi  # noqa: PLC0415
+        if "innermost_on" in did:
+            _vi.count_event_daily(self.hass, "room_rules:innermost_on")
+        if "innermost_decided" in did:
+            _vi.count_event_daily(self.hass, "room_rules:innermost_decided")
+        if "outdoor_on" in did:
+            _vi.count_event_daily(self.hass, "room_rules:outdoor_on")
+        if "outdoor_attributed" in did:
+            _vi.count_event_daily(self.hass, "room_rules:outdoor_attributed")
+        if "walls_used" in did:
+            _vi.count_event_daily(self.hass, "room_rules:walls_used")
+        if "door_open_nonmetal" in did:
+            _vi.count_event_daily(self.hass, "linked_doors:door_open_nonmetal")
+        if "window_open_nonmetal" in did:
+            _vi.count_event_daily(self.hass, "linked_doors:window_open_nonmetal")
+        if "door_inverted" in did:
+            _vi.count_event_daily(self.hass, "linked_doors:door_inverted")
+        if "window_inverted" in did:
+            _vi.count_event_daily(self.hass, "linked_doors:window_inverted")
+        if "door_cover_open" in did:
+            _vi.count_event_daily(self.hass, "linked_doors:door_cover_open")
+        if "window_cover_open" in did:
+            _vi.count_event_daily(self.hass, "linked_doors:window_cover_open")
 
     def _room_floor_pick(self, key: str, src_list: list[tuple[str, float, float, float, str]], base: str) -> str:
         """The floor a device's room is named on, decided apart from the solve's floor (the deep dig's fix 1).
@@ -5048,7 +5175,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             a = _rt.active(self.hass)
             if not a or self.suspended:
                 return None
-            moved = _rbt.shifted(a["shifts"], model.beacon_room_from_geometry,
+            moved = _rbt.shifted(a["shifts"], lambda x_, y_, f_: self._room_at(model, x_, y_, f_),
                                  self._floor_rooms.get(str(floor_id or "main")), str(floor_id or ""),
                                  float(x), float(y))
             if moved is not None:
@@ -5202,6 +5329,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 import copy as _copy  # noqa: PLC0415
                 from .model_store import room_from_geometry  # noqa: PLC0415
                 room_at = partial(room_from_geometry, _copy.deepcopy(model.room_geometry_m()))
+                if self._innermost:      # positioning_innermost_room: as the live guess names rooms
+                    room_at = partial(room_at, innermost=True)
             except Exception:
                 _quiet_error("presence:heldout_job_rooms")
                 room_at = None
@@ -5214,9 +5343,11 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return partial(_ho.evaluate, pts, excluded=excluded, room_at=room_at, site=site,
                        source_area=dict(self._last_source_to_area))
 
-    def spatial_site(self, fit_sources, walls: list[dict] | None = None, shaped: bool = False):
+    def spatial_site(self, fit_sources, walls: list[dict] | None = None, shaped: bool = False, learned: bool = True):
         """The solver's own inputs as heldout.SpatialSite, copied here on the event loop. walls: the fabric's as drawn
-        (no door's state on them, for a model made from readings of any day); else the walls as they stand now.
+        (no door's state on them, for a model made from readings of any day); else the walls as they stand now. Either
+        way with each class's proven correction while positioning_wall_materials is on (materials.py), as live
+        positions use them; learned=False: walls given are left exactly as drawn (fabric_refresh learns from those).
         shaped: with what positions use of the house's shape (house_shape.py: the floors' holes, the heights), as
         live positions are solved; without it, as the house's own test starts from."""
         from . import heldout as _ho  # noqa: PLC0415
@@ -5230,8 +5361,12 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ref, n_exp, dev_h = DEFAULT_REF_POWER, DEFAULT_PATH_LOSS_EXP, 1.0
         barriers = list(self._rf_barriers) if walls is None else [
             {"points": [(float(p[0]), float(p[1])) for p in b.get("points_m") or ()],
-             "attenuation_dbm": float(b.get("attenuation_dbm", 6)), "floor_id": str(b.get("floor_id", ""))}
+             "attenuation_dbm": float(b.get("attenuation_dbm", 6)), "floor_id": str(b.get("floor_id", "")),
+             "material": str(b.get("material", "custom"))}
             for b in walls if len(b.get("points_m") or ()) >= 2]
+        if walls is not None and learned and self._wall_fix:
+            from . import materials as _materials  # noqa: PLC0415
+            barriers = _materials.corrected(barriers, self._wall_fix)
         site = _ho.SpatialSite(
             positions=dict(self._scanner_positions), fit_sources=set(fit_sources),
             ref=ref, n_exp=n_exp, stack_idx=dict(self._floor_stack_idx),
@@ -5333,40 +5468,76 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     # ── Door/window barrier attenuation (IDEA_DOOR_WINDOW_BARRIERS.md step 4) ──
 
     def _resolve_door_attenuation(self) -> None:
-        """Override a linked steel door/window barrier's live attenuation.
+        """Override a linked door/window barrier's live attenuation, whatever
+        it is made of (a low-E glass slider costs more than a steel door).
 
         Closed leaves the barrier's authored (material) attenuation_dbm
         alone; open drops it to ~0. Resolved here, once, server-side, so the
         solver and the client-side what-if preview — which only ever reads
-        attenuation_dbm — stay correct automatically. A non-metal or
-        unlinked barrier is untouched, unconditionally.
+        attenuation_dbm — stay correct automatically. An unlinked barrier is
+        untouched, unconditionally.
 
-        Debounced across 2 consecutive polls: a flip must be read twice in a
-        row before it's applied, so a flapping sensor can't jitter the
-        solver right at a transition.
+        Debounced across 2 consecutive polls: each linked sensor is read once
+        a poll, and a change must be read twice in a row before it's applied,
+        so a flapping sensor can't jitter the solver right at a transition.
+        The debounce is the sensor's own reading; every wall linked to it then
+        takes the confirmed reading its own way (materials.as_read), so walls
+        sharing a sensor change together, a flipped one and a plain one alike.
+
+        Open is materials.opening_open, the panel's own meaning: a sensor
+        marked as reading backwards (the barrier's invert_state) is read the
+        right way round, and a cover (a garage door opener) is open while any
+        part of it is or it moves. Before 2026-12-21 the server read only
+        "on"/"off" and never flipped: a door so marked counted open while
+        shut and shut while open, and one linked to a cover never opened; and
+        the debounce was stepped once per wall, so a second wall on a sensor
+        changed a poll early and a flipped wall and a plain one on one sensor
+        never changed at all. Each day a reading made a difference is noted
+        for the opt-in report (LINKED_DOOR_WORDS).
         """
+        from . import materials as _materials  # noqa: PLC0415
+        confirmed: dict[str, bool | None] = {}
         for _bar in self._rf_barriers:
             _eid = _bar.get("linked_entity_id")
-            if not _eid or _bar.get("material") != "metal":
+            if not isinstance(_eid, str) or not _eid or _eid in confirmed:
                 continue
+            confirmed[_eid] = None
             try:
                 _state = self.hass.states.get(_eid)
-                _raw = _state.state if _state is not None else None
-                if _raw not in ("on", "off"):
+                if _state is None:
                     continue
-                _prev_raw, _count, _confirmed = self._door_debounce.get(
+                _pos = (_state.attributes or {}).get("current_position") if str(_eid).startswith("cover.") else None
+                _reading = _materials.opening_open(_eid, _state.state, _pos)
+                if _reading is None:
+                    continue
+                _prev, _count, _confirmed = self._door_debounce.get(
                     _eid, (None, 0, None)
                 )
-                _count = _count + 1 if _raw == _prev_raw else 1
+                _count = _count + 1 if _reading == _prev else 1
                 if _count >= 2:
-                    _confirmed = _raw
-                self._door_debounce[_eid] = (_raw, _count, _confirmed)
-                # binary_sensor door/window device_class: "on" == open.
-                if _confirmed == "on":
-                    _bar["attenuation_dbm"] = 0.0
+                    _confirmed = _reading
+                self._door_debounce[_eid] = (_reading, _count, _confirmed)
+                confirmed[_eid] = _confirmed
             except Exception as _door_err:
                 _QUIET_COUNTS["presence:resolve_door_attenuation"] += 1
                 _LOGGER.debug("Door attenuation resolve for %s failed: %s", _eid, _door_err)
+        for _bar in self._rf_barriers:
+            _eid = _bar.get("linked_entity_id")
+            _confirmed = confirmed.get(_eid) if isinstance(_eid, str) else None
+            if _confirmed is None:
+                continue
+            _cover = str(_eid).startswith("cover.")
+            _inv = _bar.get("invert_state") is True
+            _kind = "window" if _materials.barrier_kind(_bar) == "window" else "door"
+            if _inv and not _cover:
+                self._rules_did.add(f"{_kind}_inverted")
+            if _materials.as_read(_eid, _confirmed, _inv):
+                # attenuation_dbm is a float here: the walls were built with float() above.
+                if _bar["attenuation_dbm"] > 0.0 and _materials.wall_class(_bar.get("material")) != "metal":
+                    self._rules_did.add(f"{_kind}_open_nonmetal")
+                _bar["attenuation_dbm"] = 0.0
+                if _cover:
+                    self._rules_did.add(f"{_kind}_cover_open")
 
     # ── Object state cleanup ─────────────────────────────────────────────
 

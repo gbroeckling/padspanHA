@@ -303,10 +303,11 @@ def sign_p(helped: int, hurt: int) -> float:
 
 
 def judge_all(points: list[dict], site: Any, geometry: dict, readings: list[dict], excluded: frozenset[str], kind: str,
-              inp: Inputs, before: dict, cleans: list | None = None) -> tuple[dict[str, Any], Any]:
+              inp: Inputs, before: dict, cleans: list | None = None,
+              room_at: Callable | None = None) -> tuple[dict[str, Any], Any]:
     """Every choice switched on, judged: ({key: answer}, the site with the used ones in it, for the radio model and
-    the floor choice made after it)."""
-    room_at = fj.rooms(geometry)
+    the floor choice made after it). room_at: the room lookup `before` was judged with (fabric_judge.rooms)."""
+    room_at = room_at or fj.rooms(geometry)
     out: dict[str, Any] = {}
     used, base = site, before
     if "floor_loss" in inp.on:

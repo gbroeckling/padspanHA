@@ -394,6 +394,7 @@ presence:maybe_refresh_heldout
 presence:mqtt_publish
 presence:mqtt_publish_one
 presence:note_steadiness
+presence:outdoor_rooms
 presence:pin_compute_thread
 presence:poll_adjacency
 presence:poll_area_registry
@@ -427,6 +428,7 @@ presence:smooth_tighten
 presence:suspend_databases
 presence:unsuspend_databases
 presence:usual_move
+presence:wall_materials
 presence:yesterday_energy
 presence:yesterday_guests
 presence:yesterday_home
@@ -722,6 +724,7 @@ telemetry:payload_presence_cfg
 telemetry:payload_room_footprints
 telemetry:payload_room_walk
 telemetry:payload_rooms_overlap
+telemetry:payload_rooms_walls
 telemetry:payload_store_used_in
 telemetry:payload_vacation
 telemetry:note_moved

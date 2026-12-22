@@ -760,16 +760,17 @@ class DreameDriver(rh.HaVacuumDriver):
         return floor_rooms(rooms, str(lk.get("floor_id") or ""))
 
     def _names_key(self, lk: dict | None) -> str | None:
-        """What its rooms' match is made of: the link, its floor's rooms, and the robot's rooms (ids, names and boxes).
-        None without a link from this robot or a saved map with rooms."""
+        """What its rooms' match is made of: the link, its floor's rooms, the robot's rooms (ids, names and boxes) and
+        positioning_innermost_room. None without a link from this robot or a saved map with rooms."""
         segs = self._segments()
         if not (segs and isinstance(lk, dict) and self.check_link(lk) is None and isinstance(lk.get("to_m"), list)):
             return None
         raw = self._cam().get("rooms")
         boxes = {str(k): [r.get(c) for c in ("x0", "y0", "x1", "y1")]
                  for k, r in (raw.items() if isinstance(raw, dict) else []) if isinstance(r, dict)}
+        from .fabric_refresh import innermost_on  # noqa: PLC0415
         blob = json.dumps({"link": [lk.get("to_m"), lk.get("floor_id"), lk.get("format")], "rooms": self._floor_rooms(lk),
-                           "segments": segs, "boxes": boxes}, sort_keys=True, default=str)
+                           "segments": segs, "boxes": boxes, "innermost": innermost_on(self.hass)}, sort_keys=True, default=str)
         return hashlib.sha1(blob.encode("utf-8")).hexdigest()
 
     def _names_kept(self, lk: dict | None) -> tuple[list[dict], str | None]:
@@ -821,7 +822,9 @@ class DreameDriver(rh.HaVacuumDriver):
         if got is None:
             return [], None
         pts, cell_m2, src = got
-        names = await self.hass.async_add_executor_job(rn.plan, pts, lk["to_m"], self._floor_rooms(lk), cell_m2)
+        from .fabric_refresh import innermost_on  # noqa: PLC0415
+        names = await self.hass.async_add_executor_job(rn.plan, pts, lk["to_m"], self._floor_rooms(lk), cell_m2,
+                                                       innermost_on(self.hass))
         if src == "map_data":
             self.count_daily("names_map_data")
         else:

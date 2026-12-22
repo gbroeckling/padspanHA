@@ -2077,6 +2077,7 @@ def house_snapshot(hass: HomeAssistant) -> dict[str, Any]:
     device positions the line-up looks at, as plain data (the local steps
     are pure). Read only."""
     from .const import DATA_CALIBRATION  # noqa: PLC0415
+    from .fabric_refresh import innermost_on  # noqa: PLC0415
     from .fabric_truth import metre_gauge  # noqa: PLC0415
     dom = hass.data.get(DOMAIN, {})
     model, maps, cal = dom.get(DATA_MODEL), dom.get(DATA_MAPS), dom.get(DATA_CALIBRATION)
@@ -2110,7 +2111,8 @@ def house_snapshot(hass: HomeAssistant) -> dict[str, Any]:
                       for k, v in (model.room_geometry_m() if model is not None else {}).items() if isinstance(v, dict)},
             "scanners": dict(model.scanner_positions_m() if model is not None else {}),
             "beacons": dict(model.beacon_positions_m() if model is not None else {}),
-            "lights": dict(model.light_positions_m() if model is not None else {})}
+            "lights": dict(model.light_positions_m() if model is not None else {}),
+            "innermost": innermost_on(hass)}      # rooms named as live positions name them (_room_at, rooms_gate)
 
 
 def drawn_total(drawn: dict[str, int]) -> int:
@@ -2315,10 +2317,11 @@ def refile_candidates(sess: dict, snap: dict) -> dict[str, dict]:
 
 
 def _room_at(snap: dict, fid: str, x: float, y: float) -> str | None:
-    for name, r in snap["rooms"].items():
-        if r["floor_id"] == fid and len(r["points_m"]) >= 3 and _point_in_polygon(x, y, r["points_m"]):
-            return name
-    return None
+    """The first room outline holding the point; the smallest with positioning_innermost_room on (snap["innermost"]):
+    model_store.room_choice."""
+    from .model_store import room_choice  # noqa: PLC0415
+    return room_choice(snap["rooms"], x, y, fid, lambda r, x_, y_, f: r["floor_id"] == f and len(r["points_m"]) >= 3
+                       and _point_in_polygon(x_, y_, r["points_m"]))[1 if snap.get("innermost") is True else 0] or None
 
 
 def effects(snap: dict, map_id: str, new_t: dict) -> tuple[list[dict], dict[str, Any]]:
@@ -3684,15 +3687,9 @@ def new_rooms_session(u: dict, snap: dict, floor_id: str, ready: dict, map_ids: 
 # ── The proposal (pure; design 5) ───────────────────────────────────────────
 
 def _barrier_kind(b: dict) -> str:
-    """What the 3D view draws a barrier as (live_aboard_house.js barrierKind)."""
-    m, n = str(b.get("material") or "").lower(), str(b.get("name") or "")
-    if m == "open":
-        return "open"
-    if m == "glass" or re.search(r"window", n, re.I):
-        return "window"
-    if re.search(r"\b(door|gate)\b", n, re.I) or "door" in str(b.get("linked_entity_id") or "").lower():
-        return "door"
-    return "wall"
+    """What the 3D view draws a barrier as (materials.barrier_kind): glass, clear or low-E, is a window."""
+    from .materials import barrier_kind  # noqa: PLC0415
+    return barrier_kind(b)
 
 
 def _cls(kind: str) -> str:
@@ -4074,13 +4071,17 @@ def floor_order_of(snap: dict) -> list[dict]:
 
 # ── The gate (design 5, form q12) ────────────────────────────────────────────
 
-def _room_lookup(rooms: dict[str, dict]) -> Callable[[float, float, str], str]:
-    """model_store.beacon_room_from_geometry over these rooms: the first one a point is inside."""
+def _room_lookup(rooms: dict[str, dict], innermost: bool = False) -> Callable[[float, float, str], str]:
+    """model_store.beacon_room_from_geometry over these rooms: the first one a point is inside, or with innermost
+    (positioning_innermost_room) the smallest (model_store.room_choice)."""
+    from .model_store import room_areas, room_choice  # noqa: PLC0415
+    areas = room_areas(rooms)
+
+    def holds(g: dict, x: float, y: float, fl: str) -> bool:
+        return str(g.get("floor_id")) == str(fl) and len(g.get("points_m") or []) >= 3 and G.inside(x, y, g["points_m"])
+
     def at(x: float, y: float, fl: str) -> str:
-        for n, g in rooms.items():
-            if str(g.get("floor_id")) == str(fl) and len(g.get("points_m") or []) >= 3 and G.inside(x, y, g["points_m"]):
-                return n
-        return ""
+        return room_choice(rooms, x, y, fl, holds, areas)[1 if innermost else 0]
     return at
 
 
@@ -4092,7 +4093,8 @@ def rooms_with(rooms_now: dict[str, dict], floor_id: str, outlines: dict[str, li
     return out
 
 
-def rooms_gate(points: list[dict], floor_id: str, rooms_now: dict[str, dict], outlines: dict[str, list], excluded: Any = frozenset()) -> dict[str, Any]:
+def rooms_gate(points: list[dict], floor_id: str, rooms_now: dict[str, dict], outlines: dict[str, list], excluded: Any = frozenset(),
+               innermost: bool = False) -> dict[str, Any]:
     """The room score on the floor's calibration spots, now and with these
     outlines: the share of the spots labelled with a room that lie inside
     it (the 2026-11-10 test's measure: 98 % with his outlines, 97 % with
@@ -4115,8 +4117,10 @@ def rooms_gate(points: list[dict], floor_id: str, rooms_now: dict[str, dict], ou
         out["with"] = round(100 * wth / len(mine), 1)
     try:
         # truth="label": the spots' own rooms are the truth, not the outlines being judged.
-        a = heldout.evaluate(points, excluded=frozenset(excluded or ()), room_at=_room_lookup(rooms_now), floor_id=floor_id, truth="label")
-        b = heldout.evaluate(points, excluded=frozenset(excluded or ()), room_at=_room_lookup(new), floor_id=floor_id, truth="label") if a else None
+        a = heldout.evaluate(points, excluded=frozenset(excluded or ()), room_at=_room_lookup(rooms_now, innermost),
+                             floor_id=floor_id, truth="label")
+        b = heldout.evaluate(points, excluded=frozenset(excluded or ()), room_at=_room_lookup(new, innermost),
+                             floor_id=floor_id, truth="label") if a else None
         ka, kb = (a or {}).get("knn") or {}, (b or {}).get("knn") or {}
         if ka.get("rooms_right_pc") is not None and kb.get("rooms_right_pc") is not None:
             out["held_out"] = {"now": ka["rooms_right_pc"], "with": kb["rooms_right_pc"], "spots": ka.get("room_spots")}

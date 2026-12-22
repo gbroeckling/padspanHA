@@ -217,7 +217,8 @@ async def _fit_preview(hass: HomeAssistant, cand: dict, floor_id: str) -> None:
     from . import roomplan_import as RP  # noqa: PLC0415
     rooms = fab.rooms_flat() if fab is not None and hasattr(fab, "rooms_flat") else {}
     try:
-        got = await hass.async_add_executor_job(vi.fit_robot_map, cand, rooms, floor_id)
+        from .fabric_refresh import innermost_on  # noqa: PLC0415
+        got = await hass.async_add_executor_job(vi.fit_robot_map, cand, rooms, floor_id, None, innermost_on(hass))
     except Exception:  # noqa: BLE001 — a fit that can't be worked out is no fit; the picture still comes in
         _quiet_error("ws_vacuum:fit")
         _LOGGER.debug("PadSpan: no fit for the robot's map", exc_info=True)
@@ -235,7 +236,7 @@ async def _fit_preview(hass: HomeAssistant, cand: dict, floor_id: str) -> None:
     cand["fit"], cand["fit_needs"] = fit, got["fit_needs"]
 
 
-def _kept_fit(cand: dict, floor_id: str, placed: dict | None, rooms_flat: dict) -> dict:
+def _kept_fit(cand: dict, floor_id: str, placed: dict | None, rooms_flat: dict, innermost: bool = False) -> dict:
     """The fit a keep_rooms commit writes (RL, contracts §4.2, §22.3): the one its preview showed for this floor, or
     the placement an administrator moved it to or made by hand over that preview (placed: then its score is None and
     it is adjusted), else RunRefused, before anything is written."""
@@ -243,7 +244,7 @@ def _kept_fit(cand: dict, floor_id: str, placed: dict | None, rooms_flat: dict) 
     fit = cand.get("fit") if floor.get("id") == floor_id else None
     if placed is not None and floor.get("id") == floor_id and floor.get("empty") is False:
         fit = {**placed, "score": None, "adjusted": True}
-        fit["matches"] = vi.fit_matches(cand, fit, rooms_flat, floor_id)
+        fit["matches"] = vi.fit_matches(cand, fit, rooms_flat, floor_id, innermost)
     if not isinstance(fit, dict):
         raise vr.RunRefused("no_fit", "Read the robovac's map again for this floor first: the fit shown is for another "
                                       "floor, or has gone")
@@ -336,7 +337,9 @@ async def commit_candidate(hass: HomeAssistant, vs: vi.VacuumStore, cand: dict, 
     floor_id = (floor_id or DEFAULT_FLOOR_ID).strip() or DEFAULT_FLOOR_ID
     fit = None
     if keep:
-        fit = _kept_fit(cand, floor_id, placed, fab.rooms_flat() if fab and hasattr(fab, "rooms_flat") else {})
+        from .fabric_refresh import innermost_on  # noqa: PLC0415
+        fit = _kept_fit(cand, floor_id, placed, fab.rooms_flat() if fab and hasattr(fab, "rooms_flat") else {},
+                        innermost_on(hass))
     # Rooms and the robot link (its live spot, the walker's points) only on
     # a floor with nothing on it yet; elsewhere the picture alone, to line up,
     # or (keep_rooms) placed and linked where the preview showed it fits.
@@ -805,7 +808,9 @@ async def _kept(hass: HomeAssistant, lk: dict | None, vmap, plan: dict, out: dic
     if not out.get("map_check"):
         out["map_check"] = await vr.frame_moved(hass, lk, vmap)
     fab = hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
-    return vr.padspan_rooms(plan, lk, fab.rooms_flat() if fab is not None and hasattr(fab, "rooms_flat") else {}, None)
+    from .fabric_refresh import innermost_on  # noqa: PLC0415
+    return vr.padspan_rooms(plan, lk, fab.rooms_flat() if fab is not None and hasattr(fab, "rooms_flat") else {}, None,
+                            innermost_on(hass))
 
 
 @websocket_api.websocket_command({
@@ -1213,8 +1218,9 @@ async def ws_vacuum_robot_use_apply(hass: HomeAssistant, connection, msg) -> Non
             if eng.running or eng._starting:
                 raise vr.RunRefused("busy", "Stop the run first")
             from .robot_beacon import clean_owners  # noqa: PLC0415
+            from .fabric_refresh import innermost_on  # noqa: PLC0415
             done = await vu.async_apply(cal, (vs.data.get("runs") or []) + clean_owners(hass),
-                                        fab.rooms_flat() if fab else {}, target, vr.TAG_Z_M, vr.DWELL_S)
+                                        fab.rooms_flat() if fab else {}, target, vr.TAG_Z_M, vr.DWELL_S, innermost_on(hass))
             robot["applied"] = None if msg.get("undo") else {"from": _level_left(robot), "to": target, "backup_id": backup_id, **done}
             robot["level"] = robot["level_left"] = target
             await vs.async_save()
@@ -1289,15 +1295,17 @@ async def _found_now(hass: HomeAssistant, vs: vi.VacuumStore) -> dict:
     if on:
         records = await (await BS.store_for(hass)).async_records()
         barriers = mdl.rf_barriers_m() or []
+    from .fabric_refresh import innermost_on  # noqa: PLC0415
+    inner = innermost_on(hass)     # rooms named as live positions name them (positioning_innermost_room)
     key = (await hass.async_add_executor_job(vf.cache_key, pts, pos, rooms), on,
-           await hass.async_add_executor_job(vf.finding_key, pts, records, barriers))
+           await hass.async_add_executor_job(vf.finding_key, pts, records, barriers), inner)
     kept = dom.get(_FINDINGS_KEPT)
     if kept and kept[0] == key:
         out = kept[1]
     elif on:
-        out = await hass.async_add_executor_job(vf.found, pts, pos, rooms, records, barriers, cal_pts)
+        out = await hass.async_add_executor_job(vf.found, pts, pos, rooms, records, barriers, cal_pts, inner)
     else:
-        out = await hass.async_add_executor_job(vf.find_mistakes, pts, pos, rooms)
+        out = await hass.async_add_executor_job(vf.find_mistakes, pts, pos, rooms, inner)
     dom[_FINDINGS_KEPT] = (key, out)
     # The receivers and suspected points are the Cleanup card's (cleanup.one_check): one check, every card.
     from . import cleanup as cu  # noqa: PLC0415

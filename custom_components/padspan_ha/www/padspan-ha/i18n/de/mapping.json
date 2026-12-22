@@ -223,7 +223,6 @@
 "Open (Loft) — no wall": "Offen (Galerie) — keine Wand",
 "Material": "Material",
 "Loss through it": "Dämpfung",
-"These are rough starting points, not measurements of your house. Drywall is about 3 dB, an old plaster wall on wire mesh can be 10+ (pick Metal or Custom). ": "Das sind grobe Startwerte, keine Messungen deines Hauses. Eine Gipskartonwand hat etwa 3 dB, eine alte Putzwand auf Drahtgeflecht kann über 10 haben (wähle Metall oder Eigene). ",
 "Which material?": "Welches Material?",
 "Undo point": "Punkt zurück",
 "Need at least 2 points for a barrier.": "Eine Wand braucht mindestens 2 Punkte.",
@@ -487,5 +486,16 @@
 "Showcase needs PadSpan Pro or the Looks pack add-on ({price}).": "Für Showcase brauchst du PadSpan Pro oder das Add-on „Looks-Paket“ ({price}).",
 "A key goes in Settings → Features → PadSpan licence once you have one.": "Einen Schlüssel gibst du unter Einstellungen → Funktionen → PadSpan-Lizenz ein, sobald du einen hast.",
 "Placing each light where it really hangs is free. Fixture shapes with their sizes and angles, WLED's Advanced controls and Fit room need {key} or the Advanced smart lighting add-on, and Showcase {key} or the Looks pack add-on. A key goes in Settings → Features → PadSpan licence once you have one.": "Jedes Licht dort zu platzieren, wo es wirklich hängt, ist kostenlos. Für Leuchtenformen mit ihren Größen und Winkeln, die erweiterten WLED-Steuerungen und Fit room brauchst du {key} oder das Add-on „Erweiterte smarte Beleuchtung“, für Showcase {key} oder das Add-on „Looks-Paket“. Einen Schlüssel gibst du unter Einstellungen → Funktionen → PadSpan-Lizenz ein, sobald du einen hast.",
-"Could not save: {why}": "Nicht gespeichert: {why}"
+"Could not save: {why}": "Nicht gespeichert: {why}",
+"Interior stud wall": "Innenwand (Gipskarton auf Ständern)",
+"interior stud wall": "Innenwand (Gipskarton auf Ständern)",
+"Outside wall": "Außenwand",
+"outside wall": "Außenwand",
+"Outside wall, energy-efficient or stucco on mesh": "Außenwand, energieeffizient oder Putz auf Metallgitter",
+"outside wall, energy-efficient or stucco on mesh": "Außenwand, energieeffizient oder Putz auf Metallgitter",
+"Clear glass": "Klarglas",
+"clear glass": "Klarglas",
+"Low-E glass": "Low-E-Glas (Wärmeschutzglas)",
+"low-E glass": "Low-E-Glas (Wärmeschutzglas)",
+"These are starting points, not measurements of your house. Brick, Concrete, Metal and Custom are PadSpan's own numbers; the others are worked out from published figures, some of them vendors' tables, and the manual says how. With Learn what each kind of wall costs on (Settings → Tracking → Positioning Choices), PadSpan corrects each kind from your own readings where that places devices better. ": "Das sind Startwerte, keine Messungen deines Hauses. Ziegel, Beton, Metall und Eigene sind PadSpans eigene Zahlen; die anderen sind aus veröffentlichten Werten abgeleitet, zum Teil aus Herstellertabellen, und das Handbuch sagt, wie. Ist „Lernen, was jede Wandart kostet“ an (Einstellungen → Ortung → Positionierungsoptionen), korrigiert PadSpan jede Wandart nach deinen eigenen Messwerten, wo das Geräte besser platziert. "
 }

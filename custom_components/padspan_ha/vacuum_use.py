@@ -183,11 +183,12 @@ def _xy(p: dict) -> tuple[float, float] | None:
 
 
 def place_weight(level: str | None, stop: dict, points: list[dict], rooms: dict | None = None,
-                 off_m: float | None = None) -> float | None:
+                 off_m: float | None = None, innermost: bool = False) -> float | None:
     """The weight a NEW point at this spot goes in with, by the slider, or None: nothing goes in (the module
     docstring). stop: where the robot stood ("x_m", "y_m", "floor_id", "room"); points: calibration's now, every
     source; off_m: how far PadSpan placed the tag from there while it was read (math.inf: another floor; None: not
-    known, never "off"). Only ever whether one is added: no point already there is read for anything but where it is."""
+    known, never "off"); innermost: a point's room by positioning_innermost_room (subzones.room_at). Only ever whether
+    one is added: no point already there is read for anything but where it is."""
     w = LEVEL_W.get(level or "")
     at = _xy(stop)
     if w is None or at is None:
@@ -206,7 +207,7 @@ def place_weight(level: str | None, stop: dict, points: list[dict], rooms: dict 
         near = min(near, d)
         if is_robot_point(p.get("label")):
             robot_near = min(robot_near, d)
-        pr = str(p.get("room") or "") or room_at(rooms or {}, fl, xy[0], xy[1])
+        pr = str(p.get("room") or "") or room_at(rooms or {}, fl, xy[0], xy[1], innermost)
         if room and pr == room:
             in_room += 1
     gap = near > GAP_M
@@ -697,7 +698,7 @@ def spot_of(points: list[dict], runs: list[dict], run: dict, stop: dict) -> str 
 
 
 def decide_stop(level: str | None, stop: dict, points: list[dict], rooms: dict | None, runs: list[dict], run: dict,
-                off_m: float | None = None) -> float | None:
+                off_m: float | None = None, innermost: bool = False) -> float | None:
     """The weight one stop goes into calibration with, by the slider (the module docstring), or None: kept in the
     record only. A spot another live owner's visit has (spot_of): Heavy and Medium join it at the level's weight
     (async_add_stop then shares it), a clean only up to SPOT_VISITS, Light and Off add nothing there. Anywhere else place_weight decides. runs: the
@@ -711,7 +712,7 @@ def decide_stop(level: str | None, stop: dict, points: list[dict], rooms: dict |
         if run.get("beacon") and sum(1 for p in points if p.get("robot_spot") == spot) >= SPOT_VISITS:
             return None
         return w if level in ("medium", "heavy") else None
-    return place_weight(level, stop, points, rooms, off_m)
+    return place_weight(level, stop, points, rooms, off_m, innermost)
 
 
 def shares(points: list[dict], runs: list[dict], spots: set[str], skip: dict | None = None) -> dict[str, float]:
@@ -885,7 +886,8 @@ async def async_plan_change(runs: list[dict], points: list[dict], rooms: dict, l
             "old_runs": old, "legacy": old_watch, "by_hand": by_hand}
 
 
-async def async_apply(cal, runs: list[dict], rooms: dict, level: str | None, tag_z_m: float, dwell_s: float) -> dict[str, int]:
+async def async_apply(cal, runs: list[dict], rooms: dict, level: str | None, tag_z_m: float, dwell_s: float,
+                      innermost: bool = False) -> dict[str, int]:
     """Earlier room runs by the slider's `level`, only when the owner presses Apply (the owner, 2026-12-11: kept):
     each run on its own points only, every point labelled as the run's out (a restore can have brought some back
     under ids its record no longer lists), then its stops back in by the level (decide_stop, against calibration as
@@ -921,7 +923,7 @@ async def async_apply(cal, runs: list[dict], rooms: dict, level: str | None, tag
     for r in live:
         r["points"] = [p for p in (r.get("points") or []) if p in left]
     for r, s in back:
-        w = decide_stop(level, s, cal.list_points(), rooms, runs, r)
+        w = decide_stop(level, s, cal.list_points(), rooms, runs, r, innermost=innermost)
         if w is None:
             continue
         await async_add_stop(cal, runs, r, s, w, tag_z_m, dwell_s)

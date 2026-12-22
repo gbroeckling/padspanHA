@@ -1658,7 +1658,8 @@ async def rooms_commit(hass: HomeAssistant, store: A.PlanAiStore, house: H.House
 
     # 2. The room score on this floor's calibration spots: kept with the save and counted, never a refusal (2026-11-10:
     #    accuracy is information and a choice per room; a wrong save costs one undo, a refusal costs the tool).
-    gate = await hass.async_add_executor_job(A.rooms_gate, points, fid, snap["rooms"], A.chosen_outlines(prop, ids), _excluded(hass))
+    gate = await hass.async_add_executor_job(A.rooms_gate, points, fid, snap["rooms"], A.chosen_outlines(prop, ids), _excluded(hass),
+                                             snap.get("innermost") is True)
     sess["gate"] = gate
     A._bump(hass, f"plan_build_heldout:{A.gate_event(gate)}")  # noqa: SLF001
 

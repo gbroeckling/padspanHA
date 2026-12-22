@@ -24,7 +24,7 @@ from .const import (
     DEFAULT_FLOOR_ID,
     DATA_DEVICE_REGISTRY,
 )
-from .ws_common import admin_if_enhanced_security, _point_in_polygon, id_text, name_text
+from .ws_common import admin_if_enhanced_security, id_text, name_text
 from .quiet_errors import note as _quiet_error
 from .util import AddressRefused, address_url, async_check_address
 
@@ -341,6 +341,8 @@ async def ws_espresense_companion_import(hass: HomeAssistant, connection, msg) -
 
     positions: dict[str, dict] = {}
     scanners = mdl.data.setdefault("scanners", {})
+    from .fabric_refresh import innermost_on  # noqa: PLC0415
+    innermost = innermost_on(hass)
 
     for nd in nodes_raw:
         if not isinstance(nd, dict):
@@ -374,15 +376,9 @@ async def ws_espresense_companion_import(hass: HomeAssistant, connection, msg) -
         nd_floors = nd.get("floors") or []
         fl_id = nd_floors[0] if isinstance(nd_floors, list) and nd_floors else DEFAULT_FLOOR_ID
 
-        # Determine room from node position (check which room polygon contains the point)
-        room = ""
-        for rm_name, geo in mdl.room_geometry_m().items():
-            if geo.get("floor_id") != fl_id or geo.get("type") != "poly":
-                continue
-            pts = geo.get("points_m") or []
-            if _point_in_polygon(x_m, y_m, pts):
-                room = rm_name
-                break
+        # Determine room from node position: the room outline that holds it, as the live guess names rooms
+        # (the smallest where outlines overlap while positioning_innermost_room is on).
+        room = mdl.beacon_room_from_geometry(x_m, y_m, fl_id, innermost)
 
         # Use ESPresense source naming (matches MQTT topic espresense/rooms/{id})
         source = f"espresense_{nd_id}"

@@ -97,18 +97,23 @@ async def _inputs(hass, vs) -> dict:
         records = []
     # "program": every one of them, for the receiver check, which reads the pauses as a test of their own.
     program = vf.beacon_points(records)
+    from .fabric_refresh import innermost_on  # noqa: PLC0415
     return {"points": points, "positions": mdl.scanner_positions_m() or {}, "rooms": dict(fab.rooms_flat() or {}) if fab else {},
             "walls": mdl.rf_barriers_m() or [], "runs": runs, "pauses": vf.readings_beside(points, program),
-            "program": program, "cleans": frozenset(c["id"] for c in clean_owners(hass))}
+            "program": program, "cleans": frozenset(c["id"] for c in clean_owners(hass)),
+            "innermost": innermost_on(hass),      # rooms named as live positions name them
+            # The walls' proven correction (positioning_wall_materials), which spatial_site adds to the walls judged.
+            "wall_fix": getattr(dom.get("presence_coordinator"), "_wall_fix", None)}
 
 
 def _key(inp: dict, st: dict) -> str:
     """What the check depends on, as one hash: the points (a pinned beacon's copies of one spot don't count each), the
-    receivers' places, the walls, the robot's spots, the owner's answers."""
+    receivers' places, the walls and their learnt correction, the robot's spots, the owner's answers, the room rule."""
     from .fabric_refresh import points_hash  # noqa: PLC0415
     h = hashlib.sha1(points_hash(inp["points"]).encode())
     h.update(json.dumps([inp["positions"], inp["walls"], [(s.get("id"), s.get("x_m"), s.get("y_m")) for s in inp["runs"] + inp["program"]],
-                         st.get("dismissed"), st.get("radios_ok")], sort_keys=True, default=str).encode())
+                         st.get("dismissed"), st.get("radios_ok"), inp["innermost"], inp.get("wall_fix")],
+                        sort_keys=True, default=str).encode())
     return h.hexdigest()[:16]
 
 
@@ -116,7 +121,7 @@ def _work(inp: dict, dismissed: dict, radios_ok: dict, site: Any, kind: str, exc
     from . import radio_check as rc  # noqa: PLC0415
     from . import vacuum_findings as vf  # noqa: PLC0415
     radios = rc.check(inp["points"], inp["positions"], inp["rooms"], inp["runs"], inp["program"], site, kind=kind,
-                      excluded=excluded, cleans=inp["cleans"])
+                      excluded=excluded, cleans=inp["cleans"], innermost=inp["innermost"])
     named = radios["radios"]
     # A receiver the owner said is placed right is no suspect, and is not listed while its verdict stays the same.
     shown = [r for r in named if radios_ok.get(r["source"]) != r["kind"]]
@@ -231,7 +236,7 @@ def _judged(hass, inp: dict, points: list[dict], leave: set[str], moved: dict | 
     site, kind, excluded = _site(hass, inp)
     if site is None:
         return lambda: None
-    rooms = fj.rooms(inp["rooms"])
+    rooms = fj.rooms(inp["rooms"], inp["innermost"])
 
     def work():
         kw = {"readings": inp["pauses"], "kinds": (kind,), "excluded": excluded, "leave": leave}

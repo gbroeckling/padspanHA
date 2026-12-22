@@ -192,7 +192,8 @@ async def async_lineup(hass, vs: vi.VacuumStore, drv, *, compare: dict | None = 
         vs._lineup = None
         return {"done": "make_floor" if _empty_floors(hass) else "no_rooms", "why": None}
     cand = await _read(hass, drv)
-    got = await hass.async_add_executor_job(vi.lineup_fit, cand, _rooms_flat(hass))
+    from .fabric_refresh import innermost_on  # noqa: PLC0415
+    got = await hass.async_add_executor_job(vi.lineup_fit, cand, _rooms_flat(hass), innermost_on(hass))
     lk = _mine(drv, vs.data.get("link"))
     if compare is None and lk and isinstance(lk.get("anchored"), dict) and str(lk.get("robot_map_id") or "") == saved:
         compare = lk

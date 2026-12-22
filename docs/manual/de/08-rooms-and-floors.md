@@ -23,6 +23,14 @@ Für Räume braucht also jeder Raum, den du unterscheiden willst, einen Bereich 
 darin einen Empfänger mit diesem Bereich. Ein Raum, den du nur auf der Karte haben willst (ein
 Abstellraum, ein Flur), braucht einen Bereich und einen Umriss, aber keinen Empfänger.
 
+Ein Schrankraum kann im Umriss seines Schlafzimmers gezeichnet sein. Wo Umrisse sich überlagern, ist
+der Raum eines Geräts der zuerst gezeichnete, sodass der Schrankraum vielleicht nie erscheint. Schalte
+**Ein Raum, der in einem anderen gezeichnet ist, hat Vorrang** ein (**Einstellungen → Ortung →
+Positionierungsoptionen**, standardmäßig aus), dann hat der kleinste Raum um eine Stelle Vorrang,
+überall, wo PadSpan einen Raum benennt: den eines Geräts, eines Kalibrierpunkts, der Stellen des
+Saugroboters. Auch zwei Räume, die sich an einer gemeinsamen Wand um einen schmalen Streifen
+überlappen, ändern sich: Der Streifen gehört zum kleineren.
+
 **Bereiche anlegen** in Home Assistant: **Einstellungen → Bereiche, Labels & Zonen**. Hat Home
 Assistant noch keine Bereiche, sagt die Karte **Wer ist wo** in der Übersicht das.
 
@@ -74,7 +82,7 @@ Farbe (**Room colour, on every map**) und:
 | **Outline** | **Drawn** oder **Not drawn**. **Draw outline** oder **Edit outline** öffnet den Umriss auf seinem Grundriss in Karten. |
 | **Ceiling height (m)** | 1,5 bis 30 m, oder leer für die Höhe der Etage. **Save height**. |
 | **Split level (m up or down)** | Für einen Raum ein paar Stufen höher oder tiefer: bis 3 m höher, 1,5 m tiefer, oder leer für gleiche Höhe mit seiner Etage. |
-| **Kind of space** | Für einen Raum auf einer Etage des Hauses: drinnen, oder eine überdachte oder offene Terrasse. **Work it out** errät es aus dem Haus. |
+| **Kind of space** | Für einen Raum auf einer Etage des Hauses: drinnen, oder eine überdachte oder offene Terrasse. **Work it out** errät es aus dem Haus. Ist **Decks und Terrassen zählen als draußen** an (**Einstellungen → Ortung → Positionierungsoptionen**), ist eine Terrasse auch für die Positionierung draußen, wie die Räume eines Stockwerks „Draußen“; erst ein Empfänger, der dort steht, lässt PadSpan ein nur schwach gehörtes Gerät als draußen zeigen. |
 | **Surface** | Für einen Raum draußen: was die 3D-Ansicht auf seinem Boden zeichnet. |
 | **Receivers** | Die Empfänger darin. **See receivers** öffnet den Bildschirm Empfänger. |
 | **In it now** | Wer gerade darin ist, oder **Nobody**. |

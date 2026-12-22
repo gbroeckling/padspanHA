@@ -6433,7 +6433,7 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
         // like hang in a window, which has no leaf.
         const dc = dl && dl.device_class==="garage" ? "garage_door" : dl && dl.device_class;
         const nm = String(bar.name||""), mat = String(bar.material||"").toLowerCase();
-        if(dc==="window" || ["blind","shade","shutter","curtain","awning"].includes(dc) || (!["door","garage_door","opening"].includes(dc) && (/window/i.test(nm) || mat==="glass" && !/door|slid|patio/i.test(nm)))) return "";
+        if(dc==="window" || ["blind","shade","shutter","curtain","awning"].includes(dc) || (!["door","garage_door","opening"].includes(dc) && (/window/i.test(nm) || DOORS.isGlass(mat) && !/door|slid|patio/i.test(nm)))) return "";
         const a=bpts[0], b=bpts[bpts.length-1], L=Math.hypot(b[0]-a[0], b[1]-a[1]);
         if(!(L > 0.2)) return "";
         const ux=(b[0]-a[0])/L, uy=(b[1]-a[1])/L;

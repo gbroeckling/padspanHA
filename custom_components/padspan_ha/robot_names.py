@@ -51,22 +51,31 @@ def _rooms(rooms: dict[str, dict]) -> list[tuple[str, list[tuple[float, float]],
     return out
 
 
-def shares(points: list[tuple[float, float]], to_m: list[float], rooms: dict[str, dict]) -> tuple[dict[str, int], int]:
+def shares(points: list[tuple[float, float]], to_m: list[float], rooms: dict[str, dict],
+           innermost: bool = False) -> tuple[dict[str, int], int]:
     """How many of a robot room's points (the link's units) lie in each PadSpan room (world metres, through to_m),
-    and how many in all."""
+    and how many in all. A point inside two outlines is the first stored's; with innermost (positioning_innermost_room)
+    the smallest's, by model_store.room_choice, so a closet drawn inside its bedroom gets its own floor."""
+    from .model_store import room_areas, room_choice  # noqa: PLC0415 - the one rule
     a, b, c, d, e, f = (float(v) for v in to_m)
-    polys = _rooms(rooms)
+    geo = {name: {"points_m": poly, "box": box} for name, poly, box in _rooms(rooms)}
+    areas = room_areas(geo)                      # once, not a point at a time
+    pick = 1 if innermost else 0
     step = max(1, math.ceil(len(points) / MAX_POINTS))
     got: dict[str, int] = {}
     n = 0
     for x, y in points[::step]:
         n += 1
-        wx, wy = a * x + b * y + c, d * x + e * y + f
-        for name, poly, (x0, y0, x1, y1) in polys:
-            if x0 <= wx <= x1 and y0 <= wy <= y1 and _in_poly(wx, wy, poly):
-                got[name] = got.get(name, 0) + 1
-                break
+        name = room_choice(geo, a * x + b * y + c, d * x + e * y + f, "", _holds, areas)[pick]
+        if name:
+            got[name] = got.get(name, 0) + 1
     return got, n
+
+
+def _holds(g: dict, x: float, y: float, _floor: str) -> bool:
+    """shares' test of a point inside a room (its outline from _rooms, its box first)."""
+    x0, y0, x1, y1 = g["box"]
+    return x0 <= x <= x1 and y0 <= y <= y1 and _in_poly(x, y, g["points_m"])
 
 
 def _cells(points: list[tuple[float, float]], to_m: list[float]) -> set[tuple[int, int]]:
@@ -127,14 +136,15 @@ def wall_between(ga: dict, gb: dict) -> tuple[tuple[float, float], tuple[float, 
     return best
 
 
-def plan(segments: list[dict[str, Any]], to_m: list[float], rooms: dict[str, dict], cell_m2: float) -> list[dict]:
+def plan(segments: list[dict[str, Any]], to_m: list[float], rooms: dict[str, dict], cell_m2: float,
+         innermost: bool = False) -> list[dict]:
     """Each robot room ({id, name, points}: its points in the link's units, each standing for cell_m2 of floor) with
     its answer: {segment_id, robot_name, room, case, rooms, group, wall, merge}. room: the name proposed ("" for none);
     rooms: the PadSpan rooms it covers, largest first; group: for "several", the robot rooms in that PadSpan room,
     largest first (its numbering); wall: for "split", whether PadSpan has a wall between the two largest parts; merge:
     for "several", whether the group's rooms touch, so the robot can merge them; merge_order: then the group in the
-    order they are merged, each touching what is merged before it."""
-    counted = [(s, *shares(s.get("points") or [], to_m, rooms)) for s in segments]
+    order they are merged, each touching what is merged before it. innermost: shares'."""
+    counted = [(s, *shares(s.get("points") or [], to_m, rooms, innermost)) for s in segments]
     area = {name: abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(p, p[1:] + p[:1]))) / 2
             for name, p, _box in _rooms(rooms)}
     out = []

@@ -321,12 +321,14 @@ def _txy(rec: dict) -> tuple[float, float] | None:
     return None if x is None or y is None else (x, y)
 
 
-def raw_answer(query: dict, refs: list[dict], rooms_flat: dict, until_s: float | None = None) -> dict | None:
+def raw_answer(query: dict, refs: list[dict], rooms_flat: dict, until_s: float | None = None,
+               innermost: bool = False) -> dict | None:
     """The tag's position from its own fingerprint alone: the K nearest of the
     reference records (scorable, never a survey record, never one within
     EXCLUDE_M of the query's truth), by RMS dB over SHARED_MIN or more shared
     receivers, weighted 1/d; the floor most common among them (ties: the
-    nearest), the room by subzones.room_at. {"x_m", "y_m", "floor_id", "room", "n"} or None."""
+    nearest), the room by subzones.room_at (innermost: positioning_innermost_room, as the truth's room is named,
+    vacuum_import.room_of). {"x_m", "y_m", "floor_id", "room", "n"} or None."""
     q = fingerprint(query, until_s)
     qt = _txy(query)
     if len(q) < SHARED_MIN or qt is None:
@@ -355,7 +357,7 @@ def raw_answer(query: dict, refs: list[dict], rooms_flat: dict, until_s: float |
     count = {f: floors.count(f) for f in floors}
     floor = max(floors, key=lambda f: (count[f], -floors.index(f)))
     return {"x_m": round(x, 3), "y_m": round(y, 3), "floor_id": floor,
-            "room": room_at(rooms_flat, str(floor or ""), x, y), "n": len(top)}
+            "room": room_at(rooms_flat, str(floor or ""), x, y, innermost), "n": len(top)}
 
 
 def score(rec: dict, answer: dict) -> dict:
@@ -462,7 +464,7 @@ def _room_order(survey: list[dict]) -> list[str]:
 
 
 def scoreboard(records: list[dict], outings: dict, answers: dict, survey: list[dict], floor_id: str,
-               rooms_flat: dict) -> dict:
+               rooms_flat: dict, innermost: bool = False) -> dict:
     """The card's numbers, from survey cells only (fixture beacon_results.json
     without "cells", "outlines", "truncation", "settle_s", "dock" and the store's
     own counts)."""
@@ -491,7 +493,7 @@ def scoreboard(records: list[dict], outings: dict, answers: dict, survey: list[d
     refs = refs_of(records, outings, answers, survey)
     raw = []
     for _c, rec, _a, _s in scored:
-        ra = raw_answer(rec, refs, rooms_flat)
+        ra = raw_answer(rec, refs, rooms_flat, innermost=innermost)
         if ra is not None:
             raw.append(score(rec, ra)["err_m"])
     return {
@@ -550,12 +552,12 @@ def _dock(records: list[dict], floor_id: str) -> dict:
 
 
 def results(records: list[dict], outings: dict, answers: dict, survey: list[dict], floor_id: str,
-            rooms_flat: dict, dock_xy: Any, manifest: dict | None = None) -> dict:
+            rooms_flat: dict, dock_xy: Any, manifest: dict | None = None, innermost: bool = False) -> dict:
     """The answer of robot_beacon_results (fixture beacon_results.json): the
     scoreboard, the truncation curve, settling, the dock readings, the survey
     cells with their results, the rooms' outlines and the dock. manifest (the
     BeaconStore's) gives "bytes" and "rev"; without it they are 0."""
-    out = scoreboard(records, outings, answers, survey, floor_id, rooms_flat)
+    out = scoreboard(records, outings, answers, survey, floor_id, rooms_flat, innermost)
     cells = _cells(records, outings, answers, survey, floor_id)
     chosen = [(rec, ans) for _c, _v, rec, ans in cells if rec is not None]
     refs = refs_of(records, outings, answers, survey)
@@ -564,7 +566,7 @@ def results(records: list[dict], outings: dict, answers: dict, survey: list[dict
         for s in CUTS:
             pub = [score(rec, a) for rec, _a in chosen if (a := published(rec, s)) is not None]
             raw = [score(rec, a)["err_m"] for rec, _a in chosen
-                   if (a := raw_answer(rec, refs, rooms_flat, until_s=s)) is not None]
+                   if (a := raw_answer(rec, refs, rooms_flat, until_s=s, innermost=innermost)) is not None]
             trunc.append({"s": s, "floor_right": sum(1 for p in pub if p["floor_ok"]),
                           "room_right": sum(1 for p in pub if p["room_ok"]), "n": len(pub),
                           "p50_m": _r(quantile([p["err_m"] for p in pub], 0.5)),

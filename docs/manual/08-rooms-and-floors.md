@@ -20,6 +20,13 @@ So for rooms, every room you want told apart needs an area in Home Assistant, an
 with that area. A room you only want on the map (a closet, a hall) needs an area and an outline, but
 no receiver.
 
+A closet can be drawn inside its bedroom's outline. Where outlines overlap, the room a device is in
+is the one drawn first, so the closet may never show. Turn on **A room drawn inside another wins**
+(**Settings → Tracking → Positioning Choices**, off by default) and the smallest room around a place
+wins instead, wherever PadSpan names a room: a device's, a calibration point's, the robovac's spots.
+Two rooms drawn to overlap by a sliver along a shared wall change too: the sliver goes to the smaller
+one.
+
 **Add areas** in Home Assistant: **Settings → Areas, labels & zones**. If Home Assistant has no
 areas yet, the Overview's **Who's where now** card says so.
 
@@ -67,7 +74,7 @@ map**), and:
 | **Outline** | **Drawn** or **Not drawn**. **Draw outline** or **Edit outline** opens it on its plan in Mapping. |
 | **Ceiling height (m)** | 1.5 to 30 m, or blank for the floor's height. **Save height**. |
 | **Split level (m up or down)** | For a room a few steps up or down: up to 3 m up, 1.5 m down, or blank for level with its floor. |
-| **Kind of space** | For a room on a house floor: indoors, or a covered or open deck or patio. **Work it out** guesses it from the house. |
+| **Kind of space** | For a room on a house floor: indoors, or a covered or open deck or patio. **Work it out** guesses it from the house. With **Decks and patios count as outdoors** on (**Settings → Tracking → Positioning Choices**), a deck or patio is outdoors for positioning too, as an Outside floor's rooms are; a receiver standing on it is what lets PadSpan show a device heard only weakly as outside. |
 | **Surface** | For an outdoor room: what the 3D view draws on its floor. |
 | **Receivers** | The receivers in it. **See receivers** opens the Receivers screen. |
 | **In it now** | Who is in it now, or **Nobody**. |

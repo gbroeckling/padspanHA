@@ -152,10 +152,12 @@ def _floor_rooms(rooms_flat: dict, floor_id: str) -> dict:
             if isinstance(g, dict) and str(g.get("floor_id") or "") == floor_id}
 
 
-def _rows(data: list[dict], outings: dict, answers: dict, rooms_flat: dict) -> list[dict]:
+def _rows(data: list[dict], outings: dict, answers: dict, rooms_flat: dict, innermost: bool = False) -> list[dict]:
     """The readings a correction may use or be judged on: scorable pauses and after-clean dock readings with a
     truth and a guess. Each: {"id", "ts", "outing", "floor_id", "room" (the guess's room), "truth_room", "cell"
-    (the truth's), "tx", "ty", "gx", "gy", "same_floor"}."""
+    (the truth's), "tx", "ty", "gx", "gy", "same_floor"}. innermost: rooms named by positioning_innermost_room
+    (subzones.room_at), as live positions and the truth's room (vacuum_import.room_of) are; build and heldout pass
+    it on."""
     out = []
     for rec in data or ():
         if rec.get("kind") not in KINDS or not S.scorable(rec, outings, answers):
@@ -167,7 +169,7 @@ def _rows(data: list[dict], outings: dict, answers: dict, rooms_flat: dict) -> l
             continue
         fl = str(g["floor_id"] or "")
         out.append({"id": rec.get("id"), "ts": float(rec.get("ts") or 0.0), "outing": rec.get("outing"),
-                    "floor_id": fl, "room": room_at(rooms_flat, fl, g["x_m"], g["y_m"]),
+                    "floor_id": fl, "room": room_at(rooms_flat, fl, g["x_m"], g["y_m"], innermost),
                     "truth_room": str(tr.get("room") or ""), "cell": P.cell_of(str(tr.get("floor_id") or ""), tx, ty),
                     "tx": tx, "ty": ty, "gx": g["x_m"], "gy": g["y_m"],
                     "same_floor": fl == str(tr.get("floor_id") or "")})
@@ -204,11 +206,11 @@ def _room_entry(floor_id: str, room: str, rs: list[dict]) -> dict:
     return e
 
 
-def build(data: list[dict], outings: dict, answers: dict, rooms_flat: dict) -> dict:
+def build(data: list[dict], outings: dict, answers: dict, rooms_flat: dict, innermost: bool = False) -> dict:
     """A batch of room corrections from every usable reading so far: {"until" (the newest reading's ts, so later
     ones are held out), "used" (readings), "hash" (of their ids: the same readings make the same batch),
     "rooms": [room entries, by floor and room]}. Wrong-floor readings are left out."""
-    rows = [r for r in _rows(data, outings, answers, rooms_flat) if r["same_floor"] and r["room"]]
+    rows = [r for r in _rows(data, outings, answers, rooms_flat, innermost) if r["same_floor"] and r["room"]]
     by: dict[tuple[str, str], list[dict]] = {}
     for r in rows:
         by.setdefault((r["floor_id"], r["room"]), []).append(r)
@@ -260,7 +262,8 @@ def shifted(shifts: dict, room_of: Callable[[float, float, str], str | None], fl
     return nx, ny
 
 
-def heldout(data: list[dict], outings: dict, answers: dict, rooms_flat: dict, batches: list[dict]) -> dict:
+def heldout(data: list[dict], outings: dict, answers: dict, rooms_flat: dict, batches: list[dict],
+            innermost: bool = False) -> dict:
     """The corrections judged on readings they never saw: each reading is scored against the newest batch (not
     rolled back) made from older readings only (its "until" before the reading), twice: PadSpan's own guess, and
     the same guess with that batch's correction. Per room corrected, {"n", "without_m", "with_m" (median errors),
@@ -273,7 +276,7 @@ def heldout(data: list[dict], outings: dict, answers: dict, rooms_flat: dict, ba
         return out
     cache: dict[Any, dict] = {}
     per: dict[tuple[str, str], list[tuple[float, float, float, bool, bool]]] = {}
-    for r in _rows(data, outings, answers, rooms_flat):
+    for r in _rows(data, outings, answers, rooms_flat, innermost):
         if not r["room"]:
             continue
         b = next((x for x in reversed(usable) if float(x.get("until") or 0) < r["ts"]), None)
@@ -284,12 +287,12 @@ def heldout(data: list[dict], outings: dict, answers: dict, rooms_flat: dict, ba
         if key not in shifts:
             continue
         fr = _floor_rooms(rooms_flat, r["floor_id"])
-        moved = shifted(shifts, lambda x, y, f: room_at(rooms_flat, f, x, y), fr, r["floor_id"], r["gx"], r["gy"])
+        moved = shifted(shifts, lambda x, y, f: room_at(rooms_flat, f, x, y, innermost), fr, r["floor_id"], r["gx"], r["gy"])
         cx, cy = moved if moved else (r["gx"], r["gy"])
         e0 = math.hypot(r["tx"] - r["gx"], r["ty"] - r["gy"])
         e1 = math.hypot(r["tx"] - cx, r["ty"] - cy)
         ok0 = r["same_floor"] and r["room"] == r["truth_room"]
-        ok1 = r["same_floor"] and room_at(rooms_flat, r["floor_id"], cx, cy) == r["truth_room"]
+        ok1 = r["same_floor"] and room_at(rooms_flat, r["floor_id"], cx, cy, innermost) == r["truth_room"]
         per.setdefault(key, []).append((r["ts"], e0, e1, ok0, ok1))
 
     def summ(v: list[tuple[float, float, float, bool, bool]]) -> dict:
