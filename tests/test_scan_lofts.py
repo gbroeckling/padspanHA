@@ -183,7 +183,7 @@ def test_walked_onto_the_lofts_are_their_own_floors_and_sure():
 @pytest.mark.parametrize("name", ["heights", "polywall"])
 def test_wall_heights_alone_are_a_hint_and_no_loft(name):
     got = _found(name)
-    assert got["lofts"] == [] and got["hints"] == [{"level_m": round(UNDER + 0.3, 2), "why": "wall_heights"}]
+    assert got["lofts"] == [] and got["hints"] == [{"underside_m": UNDER, "why": "wall_heights"}], "the underside the walls stop at, as measured"
     assert got["rises"]["to_m"] == TALL
 
 
@@ -567,7 +567,7 @@ def test_a_cut_holding_another_railing_or_along_tall_walls_is_a_hint():
     # The walls near x = 2 say the loft is east of it: cut so, it would hold the railing at x = 8 too.
     east = [_base((2, 0), (4, 0), "low"), _base((2, 6), (4, 6), "low"), _base((0, 0), (2, 0), "tall"), _base((0, 6), (2, 6), "tall")]
     a, b = _rail(2.0), _rail(8.0)
-    assert LF._outline([a], LOFT, room, east, [a, b]) == {"why": "outline_unsure"}  # noqa: SLF001
+    assert LF._outline([a], LOFT, room, east, [a, b])["why"] == "outline_unsure"  # noqa: SLF001
     assert LF._outline([a], LOFT, room, east, [a])["outline"], "alone at its level, that cut stands"  # noqa: SLF001
     # A railing at x = 3 with low walls west of it, but a tall wall all along the cut's far side (x = 0): it takes in
     # an open part.
@@ -657,6 +657,7 @@ def test_after_a_picture_change_a_kept_loft_still_undoes(monkeypatch, tmp_path, 
     pv = _call(SL.ws_scan_lofts_preview, h, conn, map_id="s9")
     assert [x["state"] for x in pv["lofts"]] == ["kept"]
     assert _call(SL.ws_scan_lofts_undo, h, conn, map_id="s9", loft=1)["ok"] is True and _state(mdl, ms) == before
+    assert "lofts" not in ms.get_map("s9")["scan"] or ms.get_map("s9")["scan"]["lofts"] == [], "nothing left to ask: it goes"
 
 
 @pytest.mark.parametrize("doubt", ["fits_both_ways", "turn_unsure"])
@@ -670,7 +671,9 @@ def test_a_scan_placed_with_a_doubt_waits_for_a_line_up(monkeypatch, tmp_path, d
 
 def test_a_scan_from_a_floor_with_no_rooms_waits_when_the_lofts_floor_has_rooms(monkeypatch, tmp_path, disk):  # noqa: F811
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk, placed=None)
-    assert _call(SL.ws_scan_lofts_preview, h, conn, map_id="s9")["lined_up"] is True, "the upper floor has no rooms: the scan's frame is the house's"
+    assert _call(SL.ws_scan_lofts_preview, h, conn, map_id="s9")["lined_up"] is False, "rooms drawn on its floor's other plans: their frame, not its own"
+    ms.get_map("s9")["room_bounds"] = {n: {"type": "poly", "points": [[0, 0], [1, 0], [1, 1]]} for n in mdl.room_geometry_m()}
+    assert _call(SL.ws_scan_lofts_preview, h, conn, map_id="s9")["lined_up"] is True, "its floor's rooms drawn on it, none upstairs: its frame is the house's"
     _run(mdl.fabric.async_correct_room("upper", "Landing", {"type": "poly", "points_m": [[40, 0], [42, 0], [42, 2], [40, 2]]}))
     pv = _call(SL.ws_scan_lofts_preview, h, conn, map_id="s9")
     assert pv["lined_up"] is False and {x["why"] for x in pv["lofts"]} == {"not_lined_up"}
@@ -726,8 +729,187 @@ def test_the_browser_reads_a_full_dataset_zip_and_sends_only_its_scan():
     assert lines, f"the harness itself failed:\n{res.stderr[-3000:]}"
     out = json.loads(lines[-1])
     assert not out["failures"], json.dumps(out["failures"], indent=1)
-    assert len(out["cases"]) >= 10, out["cases"]
+    assert len(out["cases"]) >= 12, out["cases"]
+    # The scan the browser packed (larger than one upload) reads on the server as the scan it is.
+    p = PF.parse_plan_file(base64.b64decode(out["packed"]))
+    assert p["dataset"] is True and p["file"] == "json" and len(p["walls"]) == 1
     rough = (_WWW / "views" / "rough_plan.js").read_text(encoding="utf-8")
-    assert rough.count("SZ.scanOf(") == 2
-    assert rough.index("file = (SZ && await SZ.scanOf(file, ctx)) || file;") < rough.index("if (file.size > SCAN_MAX_BYTES)")
-    assert rough.index("const f = (SZ && await SZ.scanOf(picked, ctx)) || picked;") < rough.index("if (f.size > SCAN_MAX_BYTES)")
+    assert rough.count("SZ.scanOf(") == 2 and rough.count("z.refused") == 4
+    assert rough.index("const z = SZ && await SZ.scanOf(file, ctx);") < rough.index("if (file.size > SCAN_MAX_BYTES)")
+    assert rough.index("const z = SZ && await SZ.scanOf(picked, ctx);") < rough.index("if (f.size > SCAN_MAX_BYTES)")
+
+
+
+# ═══ after the second review (2026-12-21): the rules, not the examples ═══════
+
+def _plain(a, b, foot, h, profile=None):
+    return {"a_m": list(a), "b_m": list(b), "foot_m": foot, "top_m": foot + h, **({"profile": profile} if profile else {})}
+
+
+def _s3(dA=0.0, dB=0.0, rot=0.0, jit=0.0, B=None):
+    """The scene "below" as heights alone: loft A's railing moved dA, loft B's dB, the walls' step moved jit, the whole
+    turned rot; `B`: loft B's railings instead."""
+    s, h = jit, LOFT + 1.0 - UNDER
+    walls = [_plain((0, 0), (3 + s, 0), 0, UNDER), _plain((3 + s, 0), (7.5 - s, 0), 0, TALL), _plain((7.5 - s, 0), (10, 0), 0, UNDER),
+             _plain((10, 0), (10, 3.5 + s), 0, UNDER), _plain((10, 3.5 + s), (10, 6), 0, TALL), _plain((10, 6), (3 + s, 6), 0, TALL),
+             _plain((3 + s, 6), (0, 6), 0, UNDER), _plain((0, 6), (0, 0), 0, UNDER), _plain((3 + dA, 0), (3 + dA, 6), UNDER, h)]
+    walls += [_plain(a, b, UNDER, h) for a, b in (B or [((7.5 + dB, 0), (7.5 + dB, 3.5 + dB)), ((7.5 + dB, 3.5 + dB), (10, 3.5 + dB))])]
+    floors = [{"points_m": [[0, 0], [10, 0], [10, 6], [0, 6]], "height_m": 0.0}]
+    c, sn = math.cos(rot), math.sin(rot)
+    R = lambda p: [p[0] * c - p[1] * sn, p[0] * sn + p[1] * c]  # noqa: E731
+    for w in walls:
+        w["a_m"], w["b_m"] = R(w["a_m"]), R(w["b_m"])
+    floors[0]["points_m"] = [R(p) for p in floors[0]["points_m"]]
+    return {"walls": walls, "floors": floors, "doors": [], "objects": [], "sections": []}
+
+
+@pytest.mark.parametrize("kw", [{"rot": 0.1}, {"rot": 0.52}, {"rot": 0.785}, {"dA": 0.05}, {"dA": -0.05}, {"dB": 0.05}, {"dB": -0.05},
+                                {"dA": 0.01}, {"jit": 0.05}, {"jit": -0.05}, {"rot": 0.52, "dA": 0.05, "dB": -0.05}],
+                         ids=lambda kw: ",".join(f"{k}{v:+}" for k, v in kw.items()))
+def test_both_lofts_are_found_whichever_way_the_scan_lies_and_wherever_the_railing_stands(kw):
+    """A tall wall that only meets a cut at its corner (where the railing does) runs along nothing: a railing a few cm
+    off the walls' step, or the scene turned, still gives both lofts."""
+    got = LF.find_lofts(_s3(**kw))
+    assert len(got["lofts"]) == 2 and not got["hints"], (got["lofts"], got["hints"])
+    a, b = sorted(lf["area_m2"] for lf in got["lofts"])
+    assert abs(b - 18.0) <= 0.4 and abs(a - 8.8) <= 0.3
+
+
+def _facing(gap: float, rails=True) -> dict:
+    """Two lofts facing each other across a void `gap` wide (x 4 .. 4 + gap) in a room 10 x 6 m."""
+    x1, x2, L, h = 4.0, 4.0 + gap, 10.0, LOFT + 1.0 - UNDER
+    W = [_plain((0, 0), (x1, 0), 0, UNDER), _plain((x1, 0), (x2, 0), 0, TALL), _plain((x2, 0), (L, 0), 0, UNDER), _plain((L, 0), (L, 6), 0, UNDER),
+         _plain((L, 6), (x2, 6), 0, UNDER), _plain((x2, 6), (x1, 6), 0, TALL), _plain((x1, 6), (0, 6), 0, UNDER), _plain((0, 6), (0, 0), 0, UNDER),
+         _plain((x1, 0), (x1, 6), UNDER, h), _plain((x2, 0), (x2, 6), UNDER, h)]
+    return {"walls": W, "floors": [{"points_m": [[0, 0], [L, 0], [L, 6], [0, 6]], "height_m": 0.0}]}
+
+
+@pytest.mark.parametrize("gap", [0.8, 1.2, 1.6, 2.0])
+def test_lofts_facing_across_a_narrow_void_stay_two(gap):
+    """Railings join only where they touch or lie on one line, never by being near: two parallel railings across a void
+    are two lofts, however narrow it is."""
+    got = LF.find_lofts(_facing(gap))
+    assert {frozenset(_ring(lf["outline_m"])) for lf in got["lofts"]} == {
+        frozenset({(0, 0), (4, 0), (4, 6), (0, 6)}), frozenset({(4 + gap, 0), (10, 0), (10, 6), (4 + gap, 6)})}, got
+
+
+@pytest.mark.parametrize("gap", [1.0, 2.0, 3.0])
+def test_a_railing_broken_by_a_stair_gap_is_one_loft(gap):
+    h = LOFT + 1.0 - UNDER
+    W = [_plain((0, 0), (3, 0), 0, UNDER), _plain((3, 0), (10, 0), 0, TALL), _plain((10, 0), (10, 8), 0, TALL), _plain((10, 8), (3, 8), 0, TALL),
+         _plain((3, 8), (0, 8), 0, UNDER), _plain((0, 8), (0, 0), 0, UNDER),
+         _plain((3, 0), (3, 4 - gap / 2), UNDER, h), _plain((3, 4 + gap / 2), (3, 8), UNDER, h)]
+    got = LF.find_lofts({"walls": W, "floors": [{"points_m": [[0, 0], [10, 0], [10, 8], [0, 8]], "height_m": 0.0}]})
+    assert len(got["lofts"]) == 1 and _ring(got["lofts"][0]["outline_m"]) == {(0, 0), (3, 0), (3, 8), (0, 8)}, got
+
+
+def test_a_corner_gap_in_an_l_shaped_railing_is_no_wrong_loft():
+    """Loft B's two railings don't meet (a gap at its corner) nor lie on one line: each alone cuts the room too far, so
+    each is a hint, and loft A beside them stays as it is; never a loft over the open part."""
+    got = LF.find_lofts(_s3(B=[((7.5, 0), (7.5, 2.5)), ((8.5, 3.5), (10, 3.5))]))
+    assert [_ring(lf["outline_m"]) for lf in got["lofts"]] == [{(0, 0), (3, 0), (3, 6), (0, 6)}], got["lofts"]
+    assert {h["why"] for h in got["hints"]} == {"outline_unsure"}
+
+
+def test_two_lofts_that_are_mostly_one_are_one():
+    """A loft whose floor was scanned, and a railing of it standing off that floor (not touching it): their outlines are
+    mostly one, so one loft, its floor's outline."""
+    floor = {"kind": "raised_floor", "w": 5.0, "lvl": LOFT, "g": [(0.0, 0.0), (3.0, 0.0), (3.0, 6.0), (0.0, 6.0)]}
+    rail = {"kind": "railing", "w": 3.0, "lvl": LOFT, "g": ((3.5, 0.0), (3.5, 6.0))}
+    room = [(0.0, 0.0), (10.0, 0.0), (10.0, 6.0), (0.0, 6.0)]
+    below = [_base((0, 0), (3.5, 0), "low"), _base((0, 6), (3.5, 6), "low"), _base((3.5, 0), (10, 0), "tall"), _base((3.5, 6), (10, 6), "tall")]
+    got = LF._lofts_at([floor, rail], LOFT, room, below, [rail])  # noqa: SLF001
+    assert len(got) == 1 and got[0]["confidence"] == "high" and _ring(got[0]["outline"]) == {(0, 0), (3, 0), (3, 6), (0, 6)}, got
+
+
+def test_a_railing_that_cuts_away_the_rest_is_a_hint_never_dropped():
+    room = [(0.0, 0.0), (10.0, 0.0), (10.0, 6.0), (0.0, 6.0)]
+    west = [_base((0, 0), (3, 0), "low"), _base((0, 6), (3, 6), "low")]
+    east = [_base((8, 0), (10, 0), "low"), _base((8, 6), (10, 6), "low")]
+    a, b = _rail(3.0), _rail(8.0)
+    assert LF._outline([a, b], LOFT, room, west + east, [a, b]) == {"why": "outline_unsure"}  # noqa: SLF001
+
+
+def _room_with(objects=(), walls=None):
+    W = walls or [_plain((0, 0), (8, 0), 0, 2.6), _plain((8, 0), (8, 5), 0, 2.6), _plain((8, 5), (0, 5), 0, 2.6), _plain((0, 5), (0, 0), 0, 2.6)]
+    return {"walls": W, "floors": [{"points_m": [[0, 0], [8, 0], [8, 5], [0, 5]], "height_m": 0.0}], "objects": list(objects)}
+
+
+def _stairs(foot, h):
+    return {"category": "stairs", "points_m": [[1, 1], [2, 1], [2, 3], [1, 3]], "base_m": foot, "height_m": h}
+
+
+def test_a_flight_counts_by_its_top_and_alone_is_a_hint():
+    """A flight split at a landing (0.89 m up, rising 1.29 m) reaches 2.18 m: its top is what says a level."""
+    got = LF.find_lofts(_room_with([_stairs(0.89, 1.29)]))
+    assert got["lofts"] == [] and got["hints"] == [{"level_m": 2.18, "why": "stairs"}]
+    assert LF.find_lofts(_room_with([_stairs(0.0, 1.0)]))["hints"] == [], "a few steps reach no level"
+    assert LF.find_lofts(_room_with([_stairs(0.5, 3.0)]))["hints"] == [], "higher than the room's walls: up through its ceiling"
+    below = RP.parse_roomplan(_bytes(scene("below")))["scan3d"]
+    below["objects"] = [o for o in below["objects"] if o["category"] != "stairs"] + [_stairs(0.0, 1.4), _stairs(1.4, LOFT - 1.4)]
+    got = LF.find_lofts(below)
+    assert len(got["lofts"]) == 2 and not got["hints"], "a flight in two reaching the lofts' level supports it"
+
+
+def test_a_wall_whose_top_steps_along_it_is_read_piece_by_piece():
+    """A step of TALL_GAP or more in a wall's top (an iOS 17 polygon wall) is an underside, a hint; a sloped top is no
+    step."""
+    stepped = [(i / 24, 2.4 if i <= 12 else 3.35) for i in range(25)]
+    W = [_plain((0, 0), (8, 0), 0, 3.35, profile=[list(q) for q in stepped]), _plain((8, 0), (8, 5), 0, 2.4),
+         _plain((8, 5), (0, 5), 0, 2.4), _plain((0, 5), (0, 0), 0, 2.4)]
+    assert LF.find_lofts(_room_with(walls=W))["hints"] == [{"underside_m": 2.4, "why": "wall_step"}]
+    # A mono-pitch roof: its two long walls' tops slope from 2.4 m to 4.4 m, its ends 2.4 m and 4.4 m. No step anywhere.
+    sloped = [[i / 24, 2.4 + 2.0 * i / 24] for i in range(25)]
+    W = [_plain((0, 0), (8, 0), 0, 4.4, profile=sloped), _plain((8, 0), (8, 5), 0, 4.4),
+         _plain((0, 5), (8, 5), 0, 4.4, profile=sloped), _plain((0, 5), (0, 0), 0, 2.4)]
+    got = LF.find_lofts(_room_with(walls=W))
+    assert got["hints"] == [] and got["lofts"] == []
+
+
+
+@pytest.mark.parametrize("files", [5, True, "x", {"a": 1}, None])
+def test_a_malformed_manifest_falls_back_to_a_room_json_by_name(files):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("manifest.json", json.dumps({"files": files}))
+        z.writestr("Scan/room.json", json.dumps(scene("below")))
+    p = PF.parse_plan_file(buf.getvalue())
+    assert p["dataset"] is True and len(p["walls"]) == 11
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("manifest.json", "{not json")
+        z.writestr("room.json", json.dumps(scene("below")))
+    assert PF.parse_plan_file(buf.getvalue())["dataset"] is True
+
+
+@pytest.mark.parametrize("change", [{"scale_x_m": 11.3}, {"shear_rad": 0.01}])
+def test_a_line_up_that_only_rescales_or_straightens_the_scan_counts(monkeypatch, tmp_path, disk, change):  # noqa: F811
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk, placed={"fit": True, "room": "Great room", "turn_unsure": True})
+    assert _call(SL.ws_scan_lofts_preview, h, conn, map_id="s9")["lined_up"] is False
+    mdl.data["map_transforms"]["s9"].update(change)
+    assert _call(SL.ws_scan_lofts_preview, h, conn, map_id="s9")["lined_up"] is True
+
+
+def test_an_empty_name_is_refused_never_replaced(monkeypatch, tmp_path, disk):  # noqa: F811
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    out = _keep(h, conn, 1, name="   ")
+    assert out["ok"] is False and out["code"] == "name_empty" and not _backups(tmp_path)
+
+
+@pytest.mark.parametrize("change", [{"rail": "none"}, {"material": "drywall", "attenuation_dbm": 3}, {"name": "Balustrade"}])
+def test_undo_leaves_an_edge_changed_since(monkeypatch, tmp_path, disk, change):  # noqa: F811
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    assert _keep(h, conn, 1)["ok"] is True
+    bar = next(b for b in mdl.fabric.rf_barriers_m() if b["name"] == "Open edge — Kitchen loft")
+    _run(mdl.fabric.async_spatial_update(set_barriers=[{**bar, **change}]))
+    u = _call(SL.ws_scan_lofts_undo, h, conn, map_id="s9", loft=1)
+    assert u["ok"] is True and u["left_as_is"] == 1 and any(b["id"] == bar["id"] for b in mdl.fabric.rf_barriers_m())
+
+
+def test_heights_read_and_nothing_found_is_counted(monkeypatch, tmp_path, disk):  # noqa: F811
+    from tests.test_scale_nudge import _house as nudge_house
+    h, conn, mdl, ms, cal = nudge_house(monkeypatch, tmp_path, disk)
+    ms.maps_dir = tmp_path
+    h.data[DOMAIN][DATA_SETTINGS].data["telemetry_enabled"] = True
+    assert _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=base64.b64encode(_bytes(scene("plain"))).decode("ascii"), name="")["ok"]
+    assert _counts(h) == {"nothing_found": 1}

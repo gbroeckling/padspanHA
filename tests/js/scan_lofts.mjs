@@ -175,6 +175,15 @@ for (const [name, o] of [["a non-administrator", { admin: false }], ["Sample", {
     !!q(loftRow(card, 1), '[data-lofts="undo"]') && all(q(card, '[data-lofts="drawing"]'), "polygon").length === 1);
 }
 
+{
+  const h = house();
+  let root = await open(h);
+  const inp = q(loftRow(q(root, '[data-lofts="card"]'), 1), '[data-lofts="name"]');
+  inp.value = "  "; inp.dispatchEvent({ type: "input" });
+  root = await render(h);
+  check("An emptied name: Keep waits for one", q(loftRow(q(root, '[data-lofts="card"]'), 1), '[data-lofts="keep"]').disabled);
+}
+
 // ── Keep waits: not lined up, no floor at its height; a refusal said ──
 {
   const h = house({ notLinedUp: true });

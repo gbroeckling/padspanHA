@@ -1328,6 +1328,7 @@ function word(kind, k) {
       // Lofts a room scan shows (telemetry.SCAN_LOFTS_EVENTS, 2026-12-21): at the upload, then the card's Keep and Not a loft.
       if (a === "scan_lofts") return `Room scan lofts: ${{ dataset: "a Full Dataset ZIP read (its room.json)", found_1: "a scan with 1 loft found",
         found_2: "a scan with 2 lofts found", found_3up: "a scan with 3 lofts or more found", hint: "a scan hinting at a loft it couldn't outline (none found)",
+        nothing_found: "a scan whose heights were read and showed no loft",
         kept: "a loft kept (Keep)", kept_high: "...one the finder was sure of (its floor scanned)", kept_medium: "...one cut along its railings",
         not_a_loft: "a loft set aside (Not a loft)", not_a_loft_high: "...one the finder was sure of", not_a_loft_medium: "...one cut along its railings",
         undone: "a kept loft undone", refused_not_lined_up: "Keep refused: the scan not lined up yet", refused_no_floor: "Keep refused: no floor at the loft's height",

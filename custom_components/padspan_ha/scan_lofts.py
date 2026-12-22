@@ -64,9 +64,10 @@ _LOGGER = logging.getLogger(__name__)
 # (loft_finder.LEVEL_GAP: two of its estimates further apart are two levels); the room drawn there covering most of the
 # loft (over half: no two rooms can) is the loft; a room below rises when most of it (over half its floor) is open.
 FLOOR_TOL_M = LF.LEVEL_GAP
-EXISTING_SHARE = 0.5
-RISES_SHARE = 0.5
+EXISTING_SHARE = LF.MOST
+RISES_SHARE = LF.MOST
 SAME_EDGE_M = 0.3           # a signal wall whose ends are this near an edge's is that edge already
+BARRIER_SAID = ("name", "material", "attenuation_dbm", "rail", "floor_id")   # an edge changed in any of these since: left
 LOFTS_MAX = 8               # lofts kept on a scan's record
 NAME_MAX = 60
 _LOCK = "scan_lofts_lock"
@@ -116,20 +117,25 @@ def scan_record(parsed: dict[str, Any], frame: dict[str, Any] | None) -> dict[st
     return out
 
 
+POSE_KEYS = ("origin_x_m", "origin_y_m", "rotation_rad", "scale_x_m", "scale_y_m", "shear_rad")
+
+
 def pose(t: Any) -> list[float] | None:
-    """A placement's pose (origin and turn), to tell later whether the scan was lined up since."""
+    """A placement as it stands (origin, turn, scales, lean: every coordinate of it), to tell later whether the scan
+    was lined up since: a line-up may change any of them."""
     try:
-        return [round(float(t.get("origin_x_m") or 0), 4), round(float(t.get("origin_y_m") or 0), 4), round(float(t.get("rotation_rad") or 0), 6)]
+        return [round(float(t.get(k) or 0), 6) for k in POSE_KEYS]
     except (AttributeError, TypeError, ValueError):
         return None
 
 
 def count_import(hass: HomeAssistant, parsed: dict[str, Any], rec: dict[str, Any]) -> None:
     """The usage report at the upload (telemetry.SCAN_LOFTS_EVENTS): a Full Dataset ZIP read, the lofts found (a band),
-    a hint with no loft. Counts only."""
+    a hint with no loft, or a scan whose heights were read and showed neither. Counts only."""
     n = len(rec.get("lofts") or [])
     words = (["dataset"] if parsed.get("dataset") else []) + ([f"found_{n if n < 3 else '3up'}"] if n else []) \
-        + (["hint"] if not n and rec.get("loft_hints") else [])
+        + (["hint"] if not n and rec.get("loft_hints") else []) \
+        + (["nothing_found"] if not n and not rec.get("loft_hints") and isinstance(parsed.get("scan3d"), dict) else [])
     _report(hass, words)
 
 
@@ -165,15 +171,18 @@ def _loft(m: dict[str, Any], n: int) -> dict[str, Any]:
 def _lined_up(m: dict[str, Any], t: Any, rooms_there: bool = False) -> bool:
     """The scan sits where it belongs in the house: moved since its upload (a line-up, a correction); or placed on its
     room at upload with no doubt which way round (not fits_both_ways, not turn_unsure: scan_correct._turn_unsure's
-    question); or brought to a floor with no rooms, its frame then the floor's, while the floor the loft goes to has
-    none either (`rooms_there`). One left where the upload put it with a doubt, or nowhere, is not."""
+    question); or brought to a floor with no rooms, its frame then the floor's, while no rooms are drawn anywhere it
+    would have to line up with (`rooms_there`: on the loft's floor, or on its own floor other than on the scan itself).
+    One left where the upload put it with a doubt, or nowhere, is not."""
     if not isinstance(t, dict) or not all(isinstance(t.get(k), (int, float)) and t[k] > 0 for k in ("scale_x_m", "scale_y_m")):
         return False
     sc, now = m["scan"], pose(t)
-    was = sc.get("lofts_pose") if isinstance(sc.get("lofts_pose"), list) and len(sc["lofts_pose"]) == 3 else [0.0, 0.0, 0.0]
+    was = sc.get("lofts_pose") if isinstance(sc.get("lofts_pose"), list) else None
     if now is None:
         return False
-    if abs(now[0] - was[0]) > 1e-3 or abs(now[1] - was[1]) > 1e-3 or abs(now[2] - was[2]) > 1e-5:
+    if was is None:                                       # never recorded: moved off where a new plan starts
+        was = [0.0, 0.0, 0.0, now[3], now[4], now[5]]
+    if any(abs(a - float(b)) > 1e-5 for a, b in zip(now, was)):
         return True
     placed = sc.get("placed")
     if isinstance(placed, dict):
@@ -276,7 +285,8 @@ def _plan(hass: HomeAssistant, m: dict[str, Any], lf: dict[str, Any], also: set[
     tgt = _target(hass, mdl, floor_id, float(lf["floor_m"]))
     if tgt.get("why"):
         return tgt
-    if not _lined_up(m, t, bool(_poly_rooms(mdl, tgt["floor_id"]))):
+    own = set(m.get("room_bounds") or {})
+    if not _lined_up(m, t, bool(_poly_rooms(mdl, tgt["floor_id"])) or any(n not in own for n in _poly_rooms(mdl, floor_id))):
         return {"why": "not_lined_up"}
     outline = _world(mdl, m["id"], lf["outline"])
     existing = _existing(mdl, tgt["floor_id"], outline)
@@ -380,7 +390,9 @@ async def keep(hass: HomeAssistant, map_id: str, n: int, name: str | None = None
     lf = _loft(m, n)
     if (lf.get("state") or "open") != "open":
         raise Refused("decided", "This loft was already kept or set aside: Undo it first.")
-    named = name is not None and bool(name.strip())
+    if name is not None and not name.strip():
+        raise Refused("name_empty", "Give the loft's room a name.")
+    named = name is not None
     p = _plan(hass, m, lf) if named else (_offers(hass, m, None).get(n) or {"why": "not_lined_up"})
     if p.get("why") == "not_lined_up":
         _report(hass, ["refused_not_lined_up"])
@@ -424,6 +436,7 @@ async def keep(hass: HomeAssistant, map_id: str, n: int, name: str | None = None
         if bars:
             kept["barriers"] = [b["id"] for b in bars]
             kept["barrier_points"] = {b["id"]: b["points_m"] for b in bars}
+            kept["barrier_records"] = {b["id"]: {k: v for k, v in b.items() if k in BARRIER_SAID} for b in bars}
             await fab.async_spatial_update(set_barriers=bars, op="scan_loft_edges")
         if p.get("rises_m"):
             kept["rises_m"] = p["rises_m"]
@@ -456,7 +469,10 @@ async def _put_back(hass: HomeAssistant, kept: dict[str, Any]) -> tuple[int, int
         bar = _barrier(fab, bid)
         if bar is None:
             continue
-        if _same(bar.get("points_m"), (kept.get("barrier_points") or {}).get(bid)):
+        said = (kept.get("barrier_records") or {}).get(bid) or {}
+        if _same(bar.get("points_m"), (kept.get("barrier_points") or {}).get(bid)) and all(
+                bar.get(k) == v for k, v in said.items() if k not in ("points_m", "attenuation_dbm")) and \
+                float(bar.get("attenuation_dbm") or 0) == float(said.get("attenuation_dbm") or 0):
             await fab.async_spatial_update(remove_barrier_ids=[bid], op="scan_loft_edges_undo")
             done += 1
         else:
@@ -532,6 +548,8 @@ async def undo(hass: HomeAssistant, map_id: str, n: int) -> dict[str, Any]:
         _report(hass, ["undone"])
     lf.pop("kept", None)
     lf["state"] = "open"
+    if len(lf.get("outline") or []) < 3:                  # its picture changed since: nothing to ask again, it goes
+        m["scan"]["lofts"] = [x for x in m["scan"].get("lofts") or [] if x is not lf]
     await ms.store.async_save(ms.data)
     return {"ok": True, "put_back": done, "left_as_is": left}
 

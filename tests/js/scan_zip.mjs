@@ -5,8 +5,9 @@
 // A Full Dataset ZIP read in the browser (views/scan_zip.js), on zips made here: one shaped as OpenPlan3D's real export
 // (stored, a manifest.json first naming each file by its original path, camera frames, the scan as payload/file_N.json:
 // nothing named room.json); a deflated one with folder/room.json; one in ZIP64 form; a USDZ-like zip with no scan; a
-// file that is no zip; a scan past the limit. Only the scan comes back, as a .json file of its own, byte for byte; the
-// rest goes on as picked. Counted once (scan_lofts:dataset) where a context is given, in live data only.
+// file that is no zip; a scan past the limit (said plainly); a dataset with no scan (said plainly); a scan larger than one
+// upload (sent packed, as a zip of its room.json, and read back whole). Only the scan comes back, as a file of its own,
+// byte for byte; the rest goes on as picked. Counted once (scan_lofts:dataset) where a context is given, in live data only.
 //
 // usage: scan_zip.mjs <www/padspan-ha dir>
 // prints one JSON line: { cases: {name: ok}, failures: [...] }
@@ -54,7 +55,8 @@ function zip(entries, zip64 = false) {
   return new File([Buffer.concat([...local, cd, ...tail, end])], "Scan-2026-12-21.zip");
 }
 
-const SCAN = Buffer.from(JSON.stringify({ walls: [{ identifier: "W1", dimensions: [4, 2.5, 0] }], floors: [], version: 2 }));
+const SCAN = Buffer.from(JSON.stringify({ walls: [{ identifier: "W1", category: { wall: {} }, dimensions: [4, 2.5, 0],
+  transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 2, -0.2, 0, 1] }], floors: [], version: 2 }));
 const FRAMES = [["payload/file_00000.heic", Buffer.alloc(2000, 7), "frame_00000.heic", "frame-image"],
   ["payload/file_00001.json", Buffer.from('{"t": 1}'), "frame_00000.json", "frame-metadata"],
   ["payload/file_00002.json", SCAN, "room.json", "original-geometry-json"],
@@ -81,12 +83,26 @@ check("A USDZ-like zip with no scan in it goes on as picked", (await SZ.scanOf(z
 check("A file that is no zip goes on as picked", (await SZ.scanOf(new File([Buffer.from('{"walls": []}')], "room.json"))) === null);
 {
   const big = Buffer.alloc(SZ.JSON_MAX + 10, 32);
-  check("A scan past the limit is not read (stored)", (await SZ.scanOf(zip([["room.json", big]]))) === null);
-  check("...nor past it once inflated", (await SZ.scanOf(zip([["room.json", big, true]]))) === null);
+  const r1 = await SZ.scanOf(zip([["room.json", big]])), r2 = await SZ.scanOf(zip([["room.json", big, true]]));
+  check("A scan past the reader's limit is said too large, plainly (stored)", !!r1 && /8\.0 MB: too large to send/.test(r1.refused || ""), r1);
+  check("...and deflated", !!r2 && /too large to send/.test(r2.refused || ""), r2);
 }
+{
+  const r = await SZ.scanOf(zip([["manifest.json", Buffer.from(JSON.stringify({ files: [{ archivePath: "payload/file_00000.heic", originalPath: "frame_00000.heic" }] }))],
+    ["payload/file_00000.heic", Buffer.alloc(100, 1)]]));
+  check("A dataset whose scan is missing is said so, not taken for a 3D photo model", !!r && /no room scan .* can read/.test(r.refused || ""), r);
+}
+// Larger than one upload, under the reader's limit: packed as a zip of its room.json, read back byte for byte (the
+// server reads it the same way: test_scan_lofts.py parses `packed`).
+const LARGE = Buffer.from(JSON.stringify({ ...JSON.parse(SCAN), note: "x".repeat(SZ.UPLOAD_MAX + 1000) }));
+const packed = await SZ.scanOf(zip([["manifest.json", MANIFEST], ...FRAMES.map(([a, b]) => [a, b === SCAN ? LARGE : b])]));
+const back = packed && !packed.refused && await SZ.read(packed, (await SZ.scanMember(packed, await SZ.members(packed))).m);
+check("A scan larger than one upload is sent packed, under the limit, and reads back whole",
+  !!packed && packed.name === "Scan-2026-12-21.zip" && packed.size <= SZ.UPLOAD_MAX && !!back && Buffer.compare(Buffer.from(back), LARGE) === 0, packed && packed.size);
+const packedB64 = packed && !packed.refused ? Buffer.from(await packed.arrayBuffer()).toString("base64") : null;
 {
   const bad = Buffer.from(JSON.stringify({ files: [{ archivePath: "payload/nowhere.json", originalPath: "room.json", role: "original-geometry-json" }] }));
   check("A manifest naming a file the zip lacks: a room.json by name instead", await same(await SZ.scanOf(zip([["manifest.json", bad], ["x/room.json", SCAN]])), SCAN));
 }
 
-console.log(JSON.stringify({ cases, failures }));
+console.log(JSON.stringify({ cases, failures, packed: packedB64 }));

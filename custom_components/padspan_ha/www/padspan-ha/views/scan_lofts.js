@@ -38,7 +38,8 @@ const REFUSED = () => ({ not_lined_up: t("Line the scan up with its plan first, 
   no_floor: t("No floor of the house is at this loft's height."), name_taken: t("There is already a room with that name. Pick another."),
   backup_failed: t("The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again."),
   failed: t("The loft couldn't be kept, so what was written was put back."), decided: t("This loft was already kept or set aside: Undo it first."),
-  not_scan: t("That room scan isn't there any more."), no_loft: t("That loft isn't in this scan."), nothing: t("There is nothing to undo for this loft.") });
+  not_scan: t("That room scan isn't there any more."), no_loft: t("That loft isn't in this scan."), nothing: t("There is nothing to undo for this loft."),
+  name_empty: t("Give the loft's room a name.") });
 const refusedText = (r) => (r && REFUSED()[r.code]) || (r && r.message) || t("Nothing was changed.");
 /** The name offered for a loft's room, in the panel's language (the server makes it unlike every room's). */
 const baseName = (lf) => (lf.over ? t("{room} loft", { room: LABELS()[lf.over] || lf.over }) : t("Loft"));
@@ -167,7 +168,11 @@ function loftBlock(ctx, lf, info, pv) {
       const inp = el("input", { type: "text", value: s.names[lf.n] || info.room || "", maxlength: "60", "data-lofts": "name",
         style: "font-size:12px;padding:4px 6px;min-width:180px" });
       inp.value = s.names[lf.n] || info.room || "";
-      inp.addEventListener("input", () => { s.names[lf.n] = inp.value; });
+      inp.addEventListener("input", () => {
+        const was = !!String(s.names[lf.n] ?? info.room ?? "").trim();
+        s.names[lf.n] = inp.value;
+        if (was !== !!inp.value.trim()) ctx.actions.renderRooms();      // Keep waits for a name
+      });
       box.appendChild(inp);
     }
     if (edges) box.appendChild(MUTED(ctx, t("Its open edges become Open (Loft) signal walls, with a railing where one was seen.")));
@@ -177,7 +182,8 @@ function loftBlock(ctx, lf, info, pv) {
         { rooms: rs.rooms.join(", "), h: height(ctx, rs.to_m) })));
     }
   }
-  const ready = !why && !!info && !s.busy;
+  const named = !info || info.existing || !!String(s.names[lf.n] ?? info.room ?? "").trim();
+  const ready = !why && !!info && !s.busy && named;
   box.appendChild(row(ctx, [
     btn(ctx, s.busy ? t("Working…") : t("Keep"), () => { if (ready) act(ctx, "keep", lf.n); }, { primary: true, disabled: !ready, attrs: { "data-lofts": "keep" } }),
     btn(ctx, t("Not a loft"), () => act(ctx, "not", lf.n), { disabled: s.busy, attrs: { "data-lofts": "not" } })]));

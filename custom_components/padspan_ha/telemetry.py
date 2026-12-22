@@ -1567,9 +1567,10 @@ SCAN_CORRECT_EVENTS: frozenset[str] = frozenset(f"scan_correct:{w}" for w in SCA
 SCAN_GUESS_KINDS: tuple[str, ...] = ("bed", "table", "chair", "storage", "sofa", "other")
 SCAN_GUESS_EVENTS: frozenset[str] = frozenset({"scan_guess:scan"} | {f"scan_guess:{k}" for k in SCAN_GUESS_KINDS})
 # Lofts a room scan shows (scan_lofts.py, 2026-12-21): at the upload, a scanning app's Full Dataset ZIP read (its
-# room.json), the lofts found in bands, or a hint with none; on the card, each Keep and Not a loft with how sure the
-# finder was, a Keep refused by its code, and each Undo of a Keep. Counts only, never a height, a room or a size.
-SCAN_LOFTS_WORDS: tuple[str, ...] = ("dataset", "found_1", "found_2", "found_3up", "hint", "kept", "kept_high", "kept_medium",
+# room.json), the lofts found in bands, a hint with none, or heights read showing neither (nothing_found); on the card,
+# each Keep and Not a loft with how sure the finder was, a Keep refused by its code, and each Undo of a Keep. Counts
+# only, never a height, a room or a size.
+SCAN_LOFTS_WORDS: tuple[str, ...] = ("dataset", "found_1", "found_2", "found_3up", "hint", "nothing_found", "kept", "kept_high", "kept_medium",
                                      "not_a_loft", "not_a_loft_high", "not_a_loft_medium", "undone", "refused_not_lined_up",
                                      "refused_no_floor", "refused_name", "refused_backup_failed", "refused_failed")
 SCAN_LOFTS_EVENTS: frozenset[str] = frozenset(f"scan_lofts:{w}" for w in SCAN_LOFTS_WORDS)

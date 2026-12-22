@@ -159,5 +159,8 @@
 },
 "If the loft is a level of its own, add it as a floor in Home Assistant and give it this height as its Base elevation in Floor Heights (Mapping → Line up floors); then Keep puts it there.": "Ist die Galerie eine eigene Ebene, lege sie in Home Assistant als Etage an und gib ihr diese Höhe als Grundhöhe unter „Etagenhöhen“ (Karten → Etagen ausrichten); dann setzt „Behalten“ sie dorthin.",
 "{room} loft": "Galerie ({room})",
-"Loft": "Galerie"
+"Loft": "Galerie",
+"Give the loft's room a name.": "Gib dem Raum der Galerie einen Namen.",
+"The scan in this ZIP is {mb} MB: too large to send, even packed. Scan fewer rooms at a time.": "Der Scan in dieser ZIP hat {mb} MB: zu groß zum Senden, auch gepackt. Scanne weniger Räume auf einmal.",
+"This ZIP holds no room scan PadSpan can read: its room.json is missing or damaged. In OpenPlan3D, export the Full Dataset ZIP again, or the scan as USDZ.": "Diese ZIP enthält keinen Raumscan, den PadSpan lesen kann: Ihre room.json fehlt oder ist beschädigt. Exportiere in OpenPlan3D die Full Dataset ZIP noch einmal, oder den Scan als USDZ."
 }
