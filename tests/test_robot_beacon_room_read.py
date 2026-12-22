@@ -367,9 +367,9 @@ async def test_a_clean_cut_by_a_restart_still_gives_its_room_reading_its_point(r
 # ── every reader of the records ─────────────────────────────────────────────────────────────────────────────────
 
 async def test_every_reader_of_the_records_takes_a_room_reading_as_it_should(rig):
-    """A room reading is a still with "room_read": where a reading is judged by its room or used as a point, it counts
-    as a still does (the gates, the scores, the raw answer, the tag watch, the location checks, Undo); where an exact
-    standing spot is meant, it is none (the signal map's stands, What the robovac found, the room corrections)."""
+    """A room reading is a still with "room_read": it counts as a still does (the gates, the scores, the raw answer, the
+    tag watch, the location checks, What the robovac found, Undo), but where a reading read standing is meant, it is
+    none (the signal map's stands, the room corrections)."""
     await _clean(rig, 20)
     out = await _home(rig)
     (r,) = await _room_reads(rig)
@@ -388,11 +388,15 @@ async def test_every_reader_of_the_records_takes_a_room_reading_as_it_should(rig
     # The location checks: a "clean" check of the room it was in.
     checks = LT.robovac_checks(recs, lambda ts: datetime.fromtimestamp(ts, timezone.utc).date().isoformat())
     assert any(c["source"] == "clean" and c["room"] == "Pantry" for c in checks)
-    # No exact spot: not a stand of the signal map, not a spot of What the robovac found, never a room correction.
+    # What the robovac found: its spot, as a still's (ws_vacuum leaves a Beacon clean's calibration points to these).
+    (b,) = vf.beacon_points([r, out])
+    assert (b["x_m"], b["y_m"]) == (r["truth"]["x_m"], r["truth"]["y_m"]) and b["label"] == "[robot] beacon Pantry"
+    spots = vf.beacon_points(recs)                              # with the dock reading after the clean
+    assert f"beacon:{r['id']}" in {x["id"] for x in spots} and vf.found([], {}, _house(), recs, [], [])["spots"] == len(spots)
+    # Read moving: not a stand of the signal map (its clean's file has it as the drive it was), never a room correction.
     plain = {k: v for k, v in r.items() if k != "room_read"}
     assert SE.from_stands([r], outings, {FLOOR: 0}, set()) == []
     assert len(SE.from_stands([plain], outings, {FLOOR: 0}, set())) == 1
-    assert vf.beacon_points([r, out]) == [] and len(vf.beacon_points([plain, out])) == 1
     assert "still" not in RBT.KINDS
     # The store counts it with the stills; the download has it as written.
     assert rig.store.data["counts"]["stills"] == 1

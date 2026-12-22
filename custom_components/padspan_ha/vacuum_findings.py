@@ -311,14 +311,13 @@ def readings_beside(points: list[dict], readings: list[dict]) -> list[dict]:
 
 def beacon_points(records: list[dict]) -> list[dict]:
     """The Beacon program's readings as robot points: the robot's exact spot, each receiver's mean RSSI and its
-    packets over the reading. One from after its clean lost the tag is not one (robot_beacon_score.tag_ok), nor a room
-    reading (robot_beacon.ROOM_READ_M2): a whole small room's visit, no exact spot."""
+    packets over the reading. One from after its clean lost the tag is not one (robot_beacon_score.tag_ok)."""
     from . import robot_beacon_score as S  # noqa: PLC0415
     data, outings, answers = S.split(records or [])
     out = []
     for r in data:
         tr = r.get("truth") or {}
-        if r.get("room_read") or not isinstance(tr.get("x_m"), (int, float)) or not isinstance(tr.get("y_m"), (int, float)):
+        if not isinstance(tr.get("x_m"), (int, float)) or not isinstance(tr.get("y_m"), (int, float)):
             continue
         o = outings.get(r.get("outing") or "") or {}
         if (o or r.get("kind") == "pause") and not S.tag_ok(r, outings, answers):
