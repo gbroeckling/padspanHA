@@ -29,6 +29,7 @@ What counts as placed on a plan:
 """
 from __future__ import annotations
 
+import copy
 import logging
 import math
 from datetime import datetime, timezone
@@ -128,6 +129,33 @@ def carry_plan(hass: HomeAssistant, map_id: str) -> dict[str, Any] | None:
     if not isinstance(was.get("stood"), dict):
         return None
     return moves_between(hass, map_id, was, now, note=was)
+
+
+def snapshot(hass: HomeAssistant) -> SimpleNamespace:
+    """Run on the event loop: a copy of everything moves_between reads, standing in for `hass` there, so it can run in
+    the executor while the stores change under it (review 2026-12-21 B3: a whole floor's moves). Deep copies: the rooms,
+    every placement, the receivers, lights, beacons and signal walls, the calibration points, the sub-zones, Live
+    Aboard's furniture and openings, and of each plan what is read of it."""
+    from .const import DATA_SUBZONES  # noqa: PLC0415
+    mdl, ms, cal, _fab = _stores(hass)
+    dom: dict[str, Any] = {}
+    if mdl is not None:
+        took = {k: copy.deepcopy(getattr(mdl, k)()) for k in ("room_geometry_m", "scanner_positions_m", "light_positions_m",
+                                                             "rf_barriers_m", "beacon_positions_m")}
+        moves = copy.deepcopy(mdl.data.get("map_transforms") or {})
+        dom[DATA_MODEL] = SimpleNamespace(data={"map_transforms": moves}, map_transform=moves.get,
+                                          **{k: (lambda v=v: v) for k, v in took.items()})
+    if ms is not None:
+        maps = [{k: copy.deepcopy(m[k]) for k in ("id", "kind", "name", "floor_id", "room_bounds", "receivers") if k in m}
+                for m in ms.data.get("maps") or [] if isinstance(m, dict)]
+        dom[DATA_MAPS] = SimpleNamespace(data={"maps": maps}, get_map=lambda i: next((m for m in maps if m.get("id") == i), None))
+    if cal is not None:
+        dom[DATA_CALIBRATION] = SimpleNamespace(data={"points": copy.deepcopy((getattr(cal, "data", None) or {}).get("points") or [])})
+    zones = copy.deepcopy(_zones(hass))
+    dom[DATA_SUBZONES] = SimpleNamespace(zones=lambda: zones)
+    h3 = getattr(hass.data.get(DOMAIN, {}).get(DATA_HOUSE3D), "data", None) or {}
+    dom[DATA_HOUSE3D] = SimpleNamespace(data={k: copy.deepcopy(h3[k]) for k in ("pieces", "openings") if k in h3})
+    return SimpleNamespace(data={DOMAIN: dom})
 
 
 def moves_between(hass: HomeAssistant, map_id: str, was: dict, now: dict, *, note: dict | None = None, loose: bool = False,

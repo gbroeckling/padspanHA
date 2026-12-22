@@ -444,5 +444,9 @@
 "one": "Sein Umriss wurde über eine Öffnung ohne Tür geschlossen ({w} breit): Prüf, ob es ein offener Durchgang ist und kein Glas.",
 "other": "Sein Umriss wurde über {n} Öffnungen ohne Tür geschlossen (bis {w} breit): Prüf bei jeder, ob es ein offener Durchgang ist und kein Glas."
 },
+"{n} spaces behind openings (up to {w} wide), closed only by walls the scan missed, were kept in the room: an alcove, a bay, or a hall seen through a doorway. Check each is part of the room.": {
+"one": "Ein Bereich hinter einer Öffnung ({w} breit), nur durch Wände geschlossen, die der Scan verpasst hat, wurde dem Raum zugerechnet: eine Nische, ein Erker oder ein Flur, durch eine Türöffnung gesehen. Prüf, ob er zum Raum gehört.",
+"other": "{n} Bereiche hinter Öffnungen (bis {w} breit), nur durch Wände geschlossen, die der Scan verpasst hat, wurden dem Raum zugerechnet: eine Nische, ein Erker oder ein Flur, durch eine Türöffnung gesehen. Prüf bei jedem, ob er zum Raum gehört."
+},
 "One scan covers up to {n} rooms.": "Ein Scan umfasst höchstens {n} Räume."
 }

@@ -340,7 +340,8 @@ the list, the rougher the plan.
    door, up to 1.5 m wide, PadSpan closes its outline across it and keeps the gap as an opening; the
    message after the scan asks you to check it is a passage and not glass. A pocket behind a gap that
    only walls the scan missed close (an alcove, a bay, or a hall seen through a doorway: a scan can't
-   tell them apart) is kept in the room and marked for you to confirm; a chimney breast whose sides
+   tell them apart) is kept in the room, and the message after the scan asks you to check it is part
+   of the room; a chimney breast whose sides
    were missed is gone round. A scan of
    a whole floor whose rooms are traced on several plans corrects each plan by its own rooms, in one go
    with one Undo; where the scan has one outline round them all, the plans are corrected together, as

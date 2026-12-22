@@ -266,11 +266,18 @@ async function readScan(ctx, opts, file, how = null) {
     if (r.placed.fit && sizeOff(r.placed) > SIZE_OFF) tel(ctx, "scan_size_differs");
   }
   // A passage its outline was closed across (no wall, no door there): an open doorway, or glass the phone saw through.
-  const passages = ((r.map && r.map.scan && r.map.scan.passages) || []).filter(q => q && q.confirm);
+  // A pocket's mouth (`pocket`): the outline went round the space behind it, kept in the room, which is the room's only
+  // if the owner says so (plan_file_import's warning; review 2026-12-21 B2).
+  const said = ((r.map && r.map.scan && r.map.scan.passages) || []).filter(q => q && q.confirm);
+  const passages = said.filter(q => !q.pocket), pockets = said.filter(q => q.pocket);
+  const widest = (qs) => PM.lengthText(Math.max(...qs.map(q => Number(q.width_m) || 0)), PM.feetOn(ctx));
   const where = placedWords(ctx, r.placed) + (passages.length ? " " + tn(passages.length,
     "Its outline was closed across an opening with no door ({w} wide): check it is an open passage, not glass.",
     "Its outline was closed across {n} openings with no door (up to {w} wide): check each is an open passage, not glass.",
-    { w: PM.lengthText(Math.max(...passages.map(q => Number(q.width_m) || 0)), PM.feetOn(ctx)) }) : "");
+    { w: widest(passages) }) : "") + (pockets.length ? " " + tn(pockets.length,
+    "A space behind an opening ({w} wide), closed only by walls the scan missed, was kept in the room: an alcove, a bay, or a hall seen through a doorway. Check it is part of the room.",
+    "{n} spaces behind openings (up to {w} wide), closed only by walls the scan missed, were kept in the room: an alcove, a bay, or a hall seen through a doorway. Check each is part of the room.",
+    { w: widest(pockets) }) : "");
   s.room = ""; s.also = [];                    // the next scan of this floor is of another room: asked afresh
   if (walking(ctx)) {                          // the walk-through says so itself, on its last screen
     _forget();

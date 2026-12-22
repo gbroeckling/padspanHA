@@ -444,5 +444,9 @@
 "one": "De omtrek is gesloten over een opening zonder deur ({w} breed): controleer of het een open doorgang is en geen glas.",
 "other": "De omtrek is gesloten over {n} openingen zonder deur (tot {w} breed): controleer bij elke of het een open doorgang is en geen glas."
 },
+"{n} spaces behind openings (up to {w} wide), closed only by walls the scan missed, were kept in the room: an alcove, a bay, or a hall seen through a doorway. Check each is part of the room.": {
+"one": "Een ruimte achter een opening ({w} breed), alleen gesloten door muren die de scan miste, is bij de kamer gehouden: een nis, een erker of een gang gezien door een deuropening. Controleer of die bij de kamer hoort.",
+"other": "{n} ruimtes achter openingen (tot {w} breed), alleen gesloten door muren die de scan miste, zijn bij de kamer gehouden: een nis, een erker of een gang gezien door een deuropening. Controleer bij elke of die bij de kamer hoort."
+},
 "One scan covers up to {n} rooms.": "Eén scan omvat hoogstens {n} kamers."
 }

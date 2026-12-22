@@ -444,5 +444,9 @@
 "one": "Son contour a été fermé à travers une ouverture sans porte ({w} de large) : vérifiez que c'est un passage ouvert, pas du verre.",
 "other": "Son contour a été fermé à travers {n} ouvertures sans porte (jusqu'à {w} de large) : vérifiez que chacune est un passage ouvert, pas du verre."
 },
+"{n} spaces behind openings (up to {w} wide), closed only by walls the scan missed, were kept in the room: an alcove, a bay, or a hall seen through a doorway. Check each is part of the room.": {
+"one": "Un espace derrière une ouverture ({w} de large), fermé seulement par des murs que le scan a manqués, a été gardé dans la pièce : une alcôve, une avancée ou un couloir vu par une porte. Vérifiez qu'il fait partie de la pièce.",
+"other": "{n} espaces derrière des ouvertures (jusqu'à {w} de large), fermés seulement par des murs que le scan a manqués, ont été gardés dans la pièce : une alcôve, une avancée ou un couloir vu par une porte. Vérifiez que chacun fait partie de la pièce."
+},
 "One scan covers up to {n} rooms.": "Un scan couvre au plus {n} pièces."
 }

@@ -436,7 +436,7 @@ function card(ctx, scan, maps, opts) {
   // A poor match or a stretch: said, with its reason; the owner may still correct it (a backup and Undo).
   if (pv.warning) box.appendChild(P(ctx, pv.warning.message || "", "color:#f59e0b"));
   { const c = ROOMS.checkLine(ctx, pv); if (c) box.appendChild(c); }
-  if (ways) box.appendChild(waysBlock(ctx, s, pv, plan));
+  if (ways) box.appendChild(waysBlock(ctx, s, pv, (maps || []).find(m => m.id === (pv.ways_map_id || pv.map_id))));   // the plan asked about
   else box.appendChild(offBlock(ctx, fit));
   { const b = ROOMS.block(ctx, s, pv, () => load(ctx), (w) => tell(ctx, w)); if (b) box.appendChild(b); }
   { const b = floorBlock(ctx, s, pv); if (b) box.appendChild(b); }
