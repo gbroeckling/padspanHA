@@ -211,7 +211,7 @@ async function makeBlank(ctx, opts) {
 async function readScan(ctx, opts, file, how = null) {
   const s = st(ctx);
   if (!file) return;
-  const z = SZ && await SZ.scanOf(file, ctx);           // a Full Dataset ZIP: its scan, or why it can't be read
+  const z = SZ && await SZ.scanOf(file);           // a Full Dataset ZIP: its scan, or why it can't be read
   if (z && z.refused) { tel(ctx, "scan_refused"); s.msg = z.refused; redraw(ctx); return; }
   file = z || file;
   s.refused = "";
@@ -352,7 +352,7 @@ function planFile(ctx, opts) {
   file.addEventListener("change", async () => {
     const picked = file.files && file.files[0];
     if (!picked) return;
-    const z = SZ && await SZ.scanOf(picked, ctx);
+    const z = SZ && await SZ.scanOf(picked);
     if (z && z.refused) { tel(ctx, "file_refused"); s.msg = z.refused; redraw(ctx); return; }
     const f = z || picked;
     if (f.size > SCAN_MAX_BYTES) { tel(ctx, "file_refused"); tel(ctx, "file_refused_size"); s.msg = FILE_CODE().too_large; redraw(ctx); return; }

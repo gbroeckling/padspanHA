@@ -162,5 +162,6 @@
 "Loft": "Tussenverdieping",
 "Give the loft's room a name.": "Geef de kamer van de tussenverdieping een naam.",
 "The scan in this ZIP is {mb} MB: too large to send, even packed. Scan fewer rooms at a time.": "De scan in deze ZIP is {mb} MB: te groot om te versturen, ook ingepakt. Scan minder kamers tegelijk.",
-"This ZIP holds no room scan PadSpan can read: its room.json is missing or damaged. In OpenPlan3D, export the Full Dataset ZIP again, or the scan as USDZ.": "Deze ZIP bevat geen kamerscan die PadSpan kan lezen: de room.json ontbreekt of is beschadigd. Exporteer in OpenPlan3D de Full Dataset ZIP opnieuw, of de scan als USDZ."
+"This ZIP holds no room scan PadSpan can read: its room.json is missing or damaged. In OpenPlan3D, export the Full Dataset ZIP again, or the scan as USDZ.": "Deze ZIP bevat geen kamerscan die PadSpan kan lezen: de room.json ontbreekt of is beschadigd. Exporteer in OpenPlan3D de Full Dataset ZIP opnieuw, of de scan als USDZ.",
+"This browser is too old to unpack and send the scan in this ZIP. Open PadSpan in a current Chrome, Edge, Firefox or Safari and pick the ZIP again, or export the scan from OpenPlan3D as USDZ.": "Deze browser is te oud om de scan in deze ZIP uit te pakken en te verzenden. Open PadSpan in een recente Chrome, Edge, Firefox of Safari en kies de ZIP opnieuw, of exporteer de scan vanuit OpenPlan3D als USDZ."
 }

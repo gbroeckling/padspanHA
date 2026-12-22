@@ -178,10 +178,14 @@ for (const [name, o] of [["a non-administrator", { admin: false }], ["Sample", {
 {
   const h = house();
   let root = await open(h);
-  const inp = q(loftRow(q(root, '[data-lofts="card"]'), 1), '[data-lofts="name"]');
-  inp.value = "  "; inp.dispatchEvent({ type: "input" });
-  root = await render(h);
-  check("An emptied name: Keep waits for one", q(loftRow(q(root, '[data-lofts="card"]'), 1), '[data-lofts="keep"]').disabled);
+  for (const v of ["", "  "]) {
+    const inp = q(loftRow(q(root, '[data-lofts="card"]'), 1), '[data-lofts="name"]');
+    inp.value = v; inp.dispatchEvent({ type: "input" });
+    root = await render(h);
+    const row1 = loftRow(q(root, '[data-lofts="card"]'), 1);
+    check(`An emptied name (${JSON.stringify(v)}): left empty, never refilled, and Keep waits for one`,
+      q(row1, '[data-lofts="name"]').value === v && q(row1, '[data-lofts="keep"]').disabled, q(row1, '[data-lofts="name"]').value);
+  }
 }
 
 // ── Keep waits: not lined up, no floor at its height; a refusal said ──

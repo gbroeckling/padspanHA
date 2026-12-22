@@ -25,14 +25,16 @@ Evidence, strongest first (its weight in W):
   stairs         a flight whose top (its foot plus its rise) is at least LEVEL_MIN up and no  -> support for a level;
                  higher than the room's tallest wall (a flight split at a landing counts)        alone, a hint
   wall heights   the main floor's walls in a low group (under a loft) and a tall one (the     -> which side; rises
-                 open part); an iOS 17 wall whose top steps along it is read piece by piece     (a step alone: a hint)
+                 open part); an iOS 17 wall whose top steps along it is read station by station (a step alone: a hint)
 Kitchen cabinets, TVs and windows are never evidence (cabinets and TVs hang high; clerestory windows sit high).
 
 Conservative: no loft rather than a wrong one. A level needs a railing, a raised wall, door or floor (furniture alone is
 not enough), and a loft needs an outline from its own floor or from a railing with something saying which side of it
 the loft is on; anything less is a hint.
-One loft is what touches: railings joined end to end or lying on one line (a railing broken by a stair gap), the
-floor surfaces they lie on, and the evidence nearest them; two lofts whose outlines are mostly one (MOST) are one.
+One loft is what touches: railings joined end to end and the floor surfaces they lie on; with them the evidence their
+own outline (from them and the walls below alone) holds, or, for a railing the walls can't side, the evidence along or
+behind it (as the walls below speak for a railing); evidence nothing holds is a level of its own. Two lofts whose
+outlines are mostly one (MOST) are one: a railing broken by a stair gap cuts the same outline with each piece.
 A railing's side is said by the walls of the floor below that belong to it (within its span, nearer it than any other
 railing of its level) and by its loft's own evidence. A cut that holds another railing of its level, that a railing
 can't cut, or that runs along a tall wall away from its corners (the open part) is a hint, never a guess. Heights are measured from the scan's own main floor (main_floor_y): a RoomPlan
@@ -67,7 +69,6 @@ LOFT_FURNITURE = frozenset({"bed", "sofa", "chair", "table"})
 HARD = frozenset({"railing", "raised_wall", "raised_floor", "raised_door"})   # what a level needs, at least W 3 of it
 # The words a loft's evidence is said in (the panel says each in its language, views/scan_lofts.js).
 EVIDENCE = ("raised_floor", "railing", "raised_wall", "raised_door", "furniture", "stairs", "wall_heights")
-PROFILE_PIECES = 24     # roomplan_import.PROFILE_STATIONS: a wall's top is known at this many pieces along it
 
 
 # ── The main floor ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -371,38 +372,34 @@ def find_lofts(scan3d: dict[str, Any] | None) -> dict[str, Any]:
 
 def _pieces(w: dict) -> list[dict]:
     """A wall of the floor below as the pieces its top is known at: itself when its top is level, else one piece per
-    stretch of its profile (each its stretch's mean top)."""
+    station of its profile, the stretch nearer that station than any other, at that station's top. Never a mean of two
+    stations: where the top steps between them, no part of the wall is that high (the step falls halfway between)."""
     pr = [(float(t), float(y)) for t, y in (w.get("profile") or []) if 0.0 <= float(t) <= 1.0]
     if len(pr) < 2 or max(y for _t, y in pr) - min(y for _t, y in pr) < 0.05:
         return [w]
     (ax, ay), (bx, by) = w["a"], w["b"]
     at = lambda t: (ax + (bx - ax) * t, ay + (by - ay) * t)  # noqa: E731
-    return [{**w, "a": at(t0), "b": at(t1), "len": w["len"] * (t1 - t0), "top": (y0 + y1) / 2, "profile": []}
-            for (t0, y0), (t1, y1) in zip(pr, pr[1:]) if t1 > t0]
+    cut = [pr[0][0]] + [(t0 + t1) / 2 for (t0, _y0), (t1, _y1) in zip(pr, pr[1:])] + [pr[-1][0]]
+    return [{**w, "a": at(t0), "b": at(t1), "len": w["len"] * (t1 - t0), "top": y, "profile": []}
+            for (_t, y), t0, t1 in zip(pr, cut, cut[1:]) if t1 > t0]
 
 
 def _steps(w: dict) -> list[float]:
-    """Where a wall's top steps along it (from one piece to the next by TALL_GAP or more, the same rise that tells a
-    double height from the walls under a loft): the lower top of each, an underside."""
+    """Where a wall's top steps along it from an ordinary height to a double one, by the rules that tell the walls
+    under a loft from the double-height part (its low top over 1.9 m, its tall one TALL_MIN or more, TALL_GAP or more
+    apart): the low top of each, an underside. A wall running on as a half wall, or one ceiling meeting a slightly
+    higher one, is no step."""
     pr = [float(y) for _t, y in (w.get("profile") or [])]
-    return [min(y0, y1) for y0, y1 in zip(pr, pr[1:]) if abs(y1 - y0) >= TALL_GAP]
-
-
-def _line_dist(p, g) -> float:
-    """How far point p is from the line through the segment g."""
-    (ax, ay), (bx, by) = g
-    L = math.hypot(bx - ax, by - ay) or 1.0
-    return abs((p[0] - ax) * (by - ay) - (p[1] - ay) * (bx - ax)) / L
+    return [lo for lo, hi in (sorted(p) for p in zip(pr, pr[1:]))
+            if lo > 1.9 and lo < TALL_MIN <= hi and hi - lo >= TALL_GAP]
 
 
 def _touch(e: dict, f: dict) -> bool:
-    """Two anchors of one loft: railings that meet end to end or lie on one line (a railing broken by a stair gap); a
-    railing on a floor surface; floor surfaces that overlap or meet."""
+    """Two anchors of one loft: railings that meet end to end; a railing on a floor surface; floor surfaces that overlap
+    or meet. Never railings by lying on one line: two lofts at the two ends of one wall have their fronts so."""
     if e["kind"] == f["kind"] == "railing":
         (a1, b1), (a2, b2) = e["g"], f["g"]
-        if min(math.dist(p, q) for p in (a1, b1) for q in (a2, b2)) <= SPAN_TOL:
-            return True
-        return all(_line_dist(p, e["g"]) <= SPAN_TOL for p in (a2, b2)) and all(_line_dist(p, f["g"]) <= SPAN_TOL for p in (a1, b1))
+        return min(math.dist(p, q) for p in (a1, b1) for q in (a2, b2)) <= SPAN_TOL
     return _gap(e["g"], f["g"]) <= SPAN_TOL
 
 
@@ -415,10 +412,12 @@ def _cover(P: list, Q: list) -> float:
 
 
 def _lofts_at(items: list, lvl: float, room: list | None, on_base: list, rails: list) -> list[dict]:
-    """The lofts at one level: its anchors (railings, floor surfaces) joined where they touch, every other piece of
-    evidence with the anchor nearest it (with none at all, together); each group outlined; two whose outlines are
-    mostly one (MOST of the smaller) merged and outlined again. Each a loft, or {"why"} for a hint (an unsure cut is
-    never merged: one that runs too far would swallow a loft beside it)."""
+    """The lofts at one level: its anchors (railings, floor surfaces) joined where they touch; every other piece of
+    evidence with the group whose own outline (its anchors and the walls below alone) holds it or is within SPAN_TOL of
+    it, else with a group whose railing the walls can't side and that it stands along or behind (_belongs: the rule the
+    walls below follow), else with the rest nothing holds (a level of its own: a hint); each group outlined; two whose
+    outlines are mostly one (MOST of the smaller) merged and outlined again. Each a loft, or {"why"} for a hint (an
+    unsure cut is never merged: one that runs too far would swallow a loft beside it)."""
     anchors = [e for e in items if e["kind"] in ("railing", "raised_floor")]
     parent = list(range(len(anchors)))
 
@@ -437,10 +436,18 @@ def _lofts_at(items: list, lvl: float, room: list | None, on_base: list, rails: 
     rest = [e for e in items if e["kind"] not in ("railing", "raised_floor")]
     if not anchors:
         return [_outline(rest, lvl, room, on_base, rails)] if rest else []
+    own = list(groups.values())
+    alone = [_outline(c, lvl, room, on_base, rails) for c in own]
+    comps, loose = [list(c) for c in own], []
     for e in rest:
-        near = min(range(len(anchors)), key=lambda i: _gap(e["g"], anchors[i]["g"]))
-        groups[root(near)].append(e)
-    comps = list(groups.values())
+        holds = [i for i, o in enumerate(alone) if not o.get("why") and _gap(e["g"], o["outline"]) <= SPAN_TOL] or \
+            [i for i, o in enumerate(alone) if o.get("why") == "side_unknown"
+             and any(_belongs(p, r, rails) for r in own[i] if r["kind"] == "railing" for p in _samples(e["g"], 0.5))]
+        if holds:
+            comps[min(holds, key=lambda i: min(_gap(e["g"], a["g"]) for a in own[i]))].append(e)
+        else:
+            loose.append(e)
+    comps += [loose] if loose else []
     while True:
         outs = [_outline(c, lvl, room, on_base, rails) for c in comps]
         pair = next(((i, j) for i in range(len(comps)) for j in range(i + 1, len(comps))

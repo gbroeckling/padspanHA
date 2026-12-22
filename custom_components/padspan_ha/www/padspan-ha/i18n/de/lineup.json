@@ -162,5 +162,6 @@
 "Loft": "Galerie",
 "Give the loft's room a name.": "Gib dem Raum der Galerie einen Namen.",
 "The scan in this ZIP is {mb} MB: too large to send, even packed. Scan fewer rooms at a time.": "Der Scan in dieser ZIP hat {mb} MB: zu groß zum Senden, auch gepackt. Scanne weniger Räume auf einmal.",
-"This ZIP holds no room scan PadSpan can read: its room.json is missing or damaged. In OpenPlan3D, export the Full Dataset ZIP again, or the scan as USDZ.": "Diese ZIP enthält keinen Raumscan, den PadSpan lesen kann: Ihre room.json fehlt oder ist beschädigt. Exportiere in OpenPlan3D die Full Dataset ZIP noch einmal, oder den Scan als USDZ."
+"This ZIP holds no room scan PadSpan can read: its room.json is missing or damaged. In OpenPlan3D, export the Full Dataset ZIP again, or the scan as USDZ.": "Diese ZIP enthält keinen Raumscan, den PadSpan lesen kann: Ihre room.json fehlt oder ist beschädigt. Exportiere in OpenPlan3D die Full Dataset ZIP noch einmal, oder den Scan als USDZ.",
+"This browser is too old to unpack and send the scan in this ZIP. Open PadSpan in a current Chrome, Edge, Firefox or Safari and pick the ZIP again, or export the scan from OpenPlan3D as USDZ.": "Dieser Browser ist zu alt, um den Scan in dieser ZIP zu entpacken und zu senden. Öffne PadSpan in einem aktuellen Chrome, Edge, Firefox oder Safari und wähle die ZIP noch einmal, oder exportiere den Scan in OpenPlan3D als USDZ."
 }

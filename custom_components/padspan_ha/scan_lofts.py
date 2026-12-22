@@ -10,8 +10,10 @@ kept on the scan's record (maps store, `scan`), in the scan picture's fractions 
   lofts       [{n, outline, floor_m, edges [{a, b, railing_seen}], over, confidence, evidence, area_m2, state}]: state
               "open" (asked), "kept" (with `kept`: what Keep wrote, for its Undo) or "not_a_loft"
   rises       {to_m, outline}: how high the room below rises where no loft covers it
-  loft_hints  [{level_m, why}]: a level the scan suggests but can't outline (nothing is offered for one yet)
-  lofts_pose  [origin_x_m, origin_y_m, rotation_rad]: where the upload left the scan, so a line-up since can be told
+  loft_hints  [{level_m, why}]: a level the scan suggests but can't outline, or [{underside_m, why}]: where its walls
+              stop under something (loft_finder's hints; nothing is offered for one yet)
+  lofts_pose  [origin_x_m, origin_y_m, rotation_rad, scale_x_m, scale_y_m, shear_rad] (POSE_KEYS): where the upload
+              left the scan, so a line-up since can be told
 Nothing is written to the house then. A picture cut, turned or extended since takes the lofts asked or set aside with
 it (maps_store._scan_stale): their places are on the picture. A kept one stays for its Undo. The scan's Library row (views/scan_lofts.js) shows a card for a scan with lofts:
 each drawn over the scan, its height (to check with a tape), Keep and Not a loft.
