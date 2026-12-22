@@ -299,18 +299,23 @@ _EAST = 20.0
 
 
 def _house(monkeypatch, tmp_path, disk, *, placed=True, upper=True, scan="below"):  # noqa: F811
+    """`placed`: True (placed on its room at upload, no doubt), False (not placed: where every new plan starts), a dict
+    (the upload's own `placed`), or None (its floor had no rooms at upload)."""
     from tests.test_plan_carry import _house as carry_house
     h, conn, mdl, ms, cal = carry_house(monkeypatch, tmp_path, disk)
     h.data[DOMAIN][DATA_SETTINGS].data["telemetry_enabled"] = True
     p = RP.parse_roomplan(_bytes(scene(scan)))
     frame = RP.plan_frame(p)
+    at = placed is not False
     sc = {"rooms": [], "corners": [], "heights_m": p["heights_m"], "source": "json", "room_pick": None,
-          "placed": {"fit": True, "room": "Great room"} if placed else {"fit": False, "room": None}, **SL.scan_record(p, frame)}
+          "placed": {"fit": True, "room": "Great room"} if placed is True else {"fit": False, "room": None} if placed is False else placed,
+          **SL.scan_record(p, frame)}
     ms.data["maps"].append({"id": "s9", "name": "Great room scan", "kind": "scan", "floor_id": "main", "image": {"width": 1100, "height": 700},
                             "room_bounds": {}, "receivers": [], "scan": sc})
     x0, y0 = frame["shift_m"]
     mdl.data["map_transforms"]["s9"] = {"scale_x_m": frame["across_m"], "scale_y_m": frame["down_m"], "rotation_rad": 0.0, "floor_id": "main",
-                                        "origin_x_m": x0 + _EAST if placed else 0.0, "origin_y_m": y0 if placed else 0.0, "origin_anchored": True}
+                                        "origin_x_m": x0 + _EAST if at else 0.0, "origin_y_m": y0 if at else 0.0, "origin_anchored": True}
+    sc["lofts_pose"] = SL.pose(mdl.data["map_transforms"]["s9"])          # where the upload left it
     mdl.data["floors"] = [{"id": "main", "name": "Main", "level": 0}] + ([{"id": "upper", "name": "Upper", "level": 1}] if upper else [])
     fab = h.data[DOMAIN][DATA_FABRIC]
     _run(fab.async_correct_room("main", "Great room", {"type": "poly", "points_m": [[20, 0], [30, 0], [30, 6], [20, 6]]}))
@@ -517,3 +522,212 @@ def test_the_card_runs_in_the_mapping_view():
 def test_the_hook_in_the_mapping_view_is_one_line():
     src = (_WWW / "views" / "maps.js").read_text(encoding="utf-8")
     assert src.count("LOFTS.line(ctx, m)") == 1 and src.count("./scan_lofts.js") == 1
+
+
+# ═══ after the independent review (2026-12-21) ════════════════════════════════
+
+def _two_unequal(x1=2.0, x2=5.0, L=12.0, rails=(True, True)):
+    """A room L x 6 m: a loft x 0..x1 and another x x2..L at opposite ends, the open part x x1..x2 between; each loft's
+    railing seen from below where `rails` says."""
+    h = LOFT + 1.0 - UNDER
+    W = [_wall((0, 0), (x1, 0), 0, UNDER), _wall((x1, 0), (x2, 0), 0, TALL), _wall((x2, 0), (L, 0), 0, UNDER), _wall((L, 0), (L, 6), 0, UNDER),
+         _wall((L, 6), (x2, 6), 0, UNDER), _wall((x2, 6), (x1, 6), 0, TALL), _wall((x1, 6), (0, 6), 0, UNDER), _wall((0, 6), (0, 0), 0, UNDER)]
+    W += [_wall((x, 0), (x, 6), UNDER, h) for x, seen in zip((x1, x2), rails) if seen]
+    return _doc(W, [_floor([(0, 0), (L, 0), (L, 6), (0, 6)], 0.0)], [])
+
+
+@pytest.mark.parametrize("x1,x2,L", [(2.0, 5.0, 12.0), (7.0, 10.0, 12.0), (3.0, 5.5, 9.0), (1.5, 9.0, 10.0)])
+def test_two_unequal_lofts_at_opposite_ends_come_back_as_themselves(x1, x2, L):
+    """Each railing's side is said by the walls that belong to it (in its span, nearer it than any other railing of its
+    level) and by its loft's own evidence: a big loft's low walls no longer outvote a small one's, whichever end it is."""
+    got = LF.find_lofts(RP.parse_roomplan(_bytes(_two_unequal(x1, x2, L)))["scan3d"])
+    assert len(got["lofts"]) == 2, got
+    assert {frozenset(_ring(lf["outline_m"])) for lf in got["lofts"]} == {frozenset({(0, 0), (x1, 0), (x1, 6), (0, 6)}),
+                                                                          frozenset({(x2, 0), (L, 0), (L, 6), (x2, 6)})}
+
+
+def test_a_loft_whose_railing_was_not_seen_never_bends_the_other():
+    """Only the small loft's railing seen: the big loft's low walls are all behind it and say "east"; the cut that would
+    make runs along the open part's tall walls, so it is a hint, never a loft over the open part."""
+    got = LF.find_lofts(RP.parse_roomplan(_bytes(_two_unequal(rails=(True, False))))["scan3d"])
+    assert all(_ring(lf["outline_m"]) == {(0, 0), (2, 0), (2, 6), (0, 6)} for lf in got["lofts"]), got["lofts"]
+    assert got["lofts"] or {"level_m": LOFT, "why": "outline_unsure"} in got["hints"]
+
+
+def _rail(x):
+    return {"kind": "railing", "w": 3.0, "lvl": LOFT, "g": ((x, 0.0), (x, 6.0))}
+
+
+def _base(a, b, role):
+    return {"a": a, "b": b, "len": math.dist(a, b), "foot": 0.0, "top": TALL if role == "tall" else UNDER, "role": role}
+
+
+def test_a_cut_holding_another_railing_or_along_tall_walls_is_a_hint():
+    room = [(0.0, 0.0), (12.0, 0.0), (12.0, 6.0), (0.0, 6.0)]
+    # The walls near x = 2 say the loft is east of it: cut so, it would hold the railing at x = 8 too.
+    east = [_base((2, 0), (4, 0), "low"), _base((2, 6), (4, 6), "low"), _base((0, 0), (2, 0), "tall"), _base((0, 6), (2, 6), "tall")]
+    a, b = _rail(2.0), _rail(8.0)
+    assert LF._outline([a], LOFT, room, east, [a, b]) == {"why": "outline_unsure"}  # noqa: SLF001
+    assert LF._outline([a], LOFT, room, east, [a])["outline"], "alone at its level, that cut stands"  # noqa: SLF001
+    # A railing at x = 3 with low walls west of it, but a tall wall all along the cut's far side (x = 0): it takes in
+    # an open part.
+    c = _rail(3.0)
+    west = [_base((0, 0), (3, 0), "low"), _base((0, 6), (3, 6), "low"), _base((3, 0), (5, 0), "tall"), _base((3, 6), (5, 6), "tall")]
+    assert LF._outline([c], LOFT, room, west, [c])["outline"], "west of it, as its walls say"  # noqa: SLF001
+    assert LF._outline([c], LOFT, room, west + [_base((0, 0), (0, 6), "tall")], [c]) == {"why": "outline_unsure"}  # noqa: SLF001
+
+
+def test_an_edge_along_the_lofts_own_wall_is_no_open_edge():
+    floor = {"kind": "raised_floor", "w": 5.0, "lvl": LOFT, "g": [(0.0, 0.0), (3.0, 0.0), (3.0, 6.0), (0.0, 6.0)]}
+    back = {"kind": "raised_wall", "w": 3.0, "lvl": LOFT, "g": ((0.0, 0.0), (0.0, 6.0))}
+    rail = {"kind": "railing", "w": 3.0, "lvl": LOFT, "g": ((3.0, 0.0), (3.0, 6.0))}
+    below = [_base((0, 0), (3, 0), "low"), _base((0, 6), (3, 6), "low")]          # no wall scanned under its back
+    got = LF._outline([floor, back, rail], LOFT, None, below, [rail])  # noqa: SLF001
+    assert [(e["a_m"], e["b_m"], e["railing_seen"]) for e in got["edges"]] == [([3.0, 0.0], [3.0, 6.0], True)]
+
+
+def test_the_rise_is_the_tall_walls_typical_height_not_one_peak():
+    W = [_wall((0, 0), (10, 0), 0, 5.0), _wall((10, 0), (10, 6), 0, 5.0), _wall((10, 6), (0, 6), 0, 5.0), _wall((0, 6), (0, 0), 0, 5.0),
+         _wall((4, 6), (5, 6), 0, 6.2)]                       # one short wall up into a skylight
+    got = LF.find_lofts(RP.parse_roomplan(_bytes(_doc(W, [_floor([(0, 0), (10, 0), (10, 6), (0, 6)], 0.0)], [])))["scan3d"])
+    assert got["rises"]["to_m"] == 5.0
+
+
+def _archive(doc: dict, deflate=False) -> bytes:
+    """A Full Dataset ZIP shaped as the real one: stored, a manifest first naming every file by its original path, the
+    camera frames, and the scan as payload/file_N.json; nothing in it named room.json."""
+    frames = [("payload/file_00000.heic", b"\x00" * 500, "frame_00000.heic", "frame-image"),
+              ("payload/file_00001.json", b'{"t": 1}', "frame_00000.json", "frame-metadata"),
+              ("payload/file_00002.json", json.dumps(doc).encode(), "room.json", "original-geometry-json"),
+              ("payload/file_00003.usdz", b"PK not read", "room.usdz", "original-geometry-model")]
+    manifest = {"archiveProfile": "stored-zip-v1", "format": "openplan3d-scan", "version": 1,
+                "files": [{"archivePath": a, "byteCount": len(b), "originalPath": o, "role": r} for a, b, o, r in frames]}
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED if deflate else zipfile.ZIP_STORED) as z:
+        z.writestr("manifest.json", json.dumps(manifest))
+        for a, b, _o, _r in frames:
+            z.writestr(a, b)
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize("deflate", [False, True], ids=["stored", "deflated"])
+def test_a_real_shaped_dataset_zip_is_read_by_its_manifest(deflate):
+    p = PF.parse_plan_file(_archive(scene("walked"), deflate))
+    assert p["file"] == "json" and p["dataset"] is True and len(LF.find_lofts(p["scan3d"])["lofts"]) == 2
+    assert p["walls"] == PF.parse_plan_file(_bytes(scene("walked")))["walls"]
+
+
+def test_the_heights_never_fail_a_scan_that_read_before(monkeypatch):
+    def broken(_doc):
+        raise ValueError("a malformed element")
+    monkeypatch.setattr(RP, "_scan3d", broken)
+    p = RP.parse_roomplan(_bytes(scene("below")))
+    assert "scan3d" not in p and len(p["walls"]) == 11 and SL.scan_record(p, RP.plan_frame(p)) == {}
+
+
+def test_the_roomplan_import_answer_leaves_the_heights_out():
+    src = (_ROOT / "custom_components" / "padspan_ha" / "ws_floorplan_import.py").read_text(encoding="utf-8")
+    assert 'result.pop("scan3d", None)' in src
+    assert RP.ROOM_JSON_MAX == 8_000_000
+
+
+def test_a_cut_turned_or_extended_picture_takes_the_lofts_asked_and_keeps_the_kept():
+    from custom_components.padspan_ha.maps_store import _scan_stale
+    p = RP.parse_roomplan(_bytes(scene("below")))
+    sc = SL.scan_record(p, RP.plan_frame(p))
+    sc["loft_hints"] = [{"level_m": 2.75, "why": "side_unknown"}]
+    sc["lofts"][0].update(state="kept", kept={"room": "Kitchen loft", "barriers": ["bar_1"]})
+    m = {"kind": "scan", "scan": {**sc, "rooms": [], "corners": []}}
+    _scan_stale(m)
+    assert set(m["scan"]) == {"lofts"} and len(m["scan"]["lofts"]) == 1
+    kept = m["scan"]["lofts"][0]
+    assert kept["state"] == "kept" and kept["kept"]["room"] == "Kitchen loft" and "outline" not in kept and "edges" not in kept
+    sc["lofts"][0]["state"] = "open"
+    m = {"kind": "scan", "scan": dict(sc)}
+    _scan_stale(m)
+    assert "lofts" not in m["scan"] and "rises" not in m["scan"]
+
+
+def test_after_a_picture_change_a_kept_loft_still_undoes(monkeypatch, tmp_path, disk):  # noqa: F811
+    from custom_components.padspan_ha.maps_store import _scan_stale
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    before = _state(mdl, ms)
+    assert _keep(h, conn, 1)["ok"] is True
+    _scan_stale(ms.get_map("s9"))
+    pv = _call(SL.ws_scan_lofts_preview, h, conn, map_id="s9")
+    assert [x["state"] for x in pv["lofts"]] == ["kept"]
+    assert _call(SL.ws_scan_lofts_undo, h, conn, map_id="s9", loft=1)["ok"] is True and _state(mdl, ms) == before
+
+
+@pytest.mark.parametrize("doubt", ["fits_both_ways", "turn_unsure"])
+def test_a_scan_placed_with_a_doubt_waits_for_a_line_up(monkeypatch, tmp_path, disk, doubt):  # noqa: F811
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk, placed={"fit": True, "room": "Great room", doubt: True})
+    pv = _call(SL.ws_scan_lofts_preview, h, conn, map_id="s9")
+    assert pv["lined_up"] is False and _keep(h, conn, 1)["code"] == "not_lined_up"
+    mdl.data["map_transforms"]["s9"]["rotation_rad"] = 0.02                     # lined up by hand since
+    assert _call(SL.ws_scan_lofts_preview, h, conn, map_id="s9")["lined_up"] is True
+
+
+def test_a_scan_from_a_floor_with_no_rooms_waits_when_the_lofts_floor_has_rooms(monkeypatch, tmp_path, disk):  # noqa: F811
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk, placed=None)
+    assert _call(SL.ws_scan_lofts_preview, h, conn, map_id="s9")["lined_up"] is True, "the upper floor has no rooms: the scan's frame is the house's"
+    _run(mdl.fabric.async_correct_room("upper", "Landing", {"type": "poly", "points_m": [[40, 0], [42, 0], [42, 2], [40, 2]]}))
+    pv = _call(SL.ws_scan_lofts_preview, h, conn, map_id="s9")
+    assert pv["lined_up"] is False and {x["why"] for x in pv["lofts"]} == {"not_lined_up"}
+
+
+def test_keep_takes_the_name_shown_and_the_cards_words_for_it(monkeypatch, tmp_path, disk):  # noqa: F811
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    ms.get_map("s9")["scan"]["lofts"][1]["over"] = "Kitchen"
+    pv = _call(SL.ws_scan_lofts_preview, h, conn, map_id="s9", bases={"1": "Galerie (Küche)", "2": "Galerie (Küche)"})
+    assert [x["room"] for x in pv["lofts"]] == ["Galerie (Küche)", "Galerie (Küche) 2"]
+    out = _keep(h, conn, 2)                                        # no name sent: the one the card would show
+    assert out["ok"] is True and out["room"] == "Kitchen loft 2"
+    assert _keep(h, conn, 1, name="Galerie (Küche)")["room"] == "Galerie (Küche)"
+
+
+@pytest.mark.parametrize("change", ["height", "colour", "neighbour", "point"])
+def test_undo_leaves_the_room_once_it_was_changed(monkeypatch, tmp_path, disk, change):  # noqa: F811
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    assert _keep(h, conn, 1)["ok"] is True
+    if change == "height":
+        _run(mdl.async_set_room_height("Kitchen loft", 2.4))
+    elif change == "colour":
+        mdl.data["room_meta"]["Kitchen loft"]["color"] = "#123456"
+    elif change == "neighbour":
+        mdl.data["room_adjacency"]["Kitchen loft"] = ["Landing"]
+    else:
+        cal.data.setdefault("points", []).append({"id": "cp_l", "room": "Kitchen loft", "floor_id": "upper", "x_m": 21, "y_m": 3})
+    u = _call(SL.ws_scan_lofts_undo, h, conn, map_id="s9", loft=1)
+    assert u["ok"] is True and u["left_as_is"] == 1 and "Kitchen loft" in mdl.room_geometry_m(), u
+
+
+def test_an_outdoor_floor_never_takes_a_loft(monkeypatch, tmp_path, disk):  # noqa: F811
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk, upper=False)
+    mdl.data["floors"].append({"id": "outside", "name": "Outside", "level": 0, "base_elevation_m": 2.75})
+    one = _call(SL.ws_scan_lofts_preview, h, conn, map_id="s9")["lofts"][0]
+    assert one["why"] == "no_floor"
+
+
+def test_the_rise_takes_only_rooms_mostly_in_the_open_part(monkeypatch, tmp_path, disk):  # noqa: F811
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    # 37.5 % of the cook's corner is in the open part (x 23..24.5 of 20.5..24.5), the rest under the kitchen loft: no rise.
+    _run(mdl.fabric.async_correct_room("main", "Cook's corner", {"type": "poly", "points_m": [[20.5, 0.5], [24.5, 0.5], [24.5, 1.5], [20.5, 1.5]]}))
+    assert _call(SL.ws_scan_lofts_preview, h, conn, map_id="s9")["rises"]["rooms"] == ["Great room"]
+
+
+@pytest.mark.skipif(_NODE is None, reason="node is not installed")
+def test_the_browser_reads_a_full_dataset_zip_and_sends_only_its_scan():
+    """A real Full Dataset ZIP is hundreds of MB (its camera frames), far past what the upload takes: the panel reads its
+    directory and its scan only (views/scan_zip.js, tests/js/scan_zip.mjs), and the scan upload and the plan file go
+    through it before their size check."""
+    res = subprocess.run([_NODE, str(_ROOT / "tests" / "js" / "scan_zip.mjs"), str(_WWW)], capture_output=True, text=True, encoding="utf-8", timeout=120)
+    lines = [ln for ln in res.stdout.splitlines() if ln.startswith("{")]
+    assert lines, f"the harness itself failed:\n{res.stderr[-3000:]}"
+    out = json.loads(lines[-1])
+    assert not out["failures"], json.dumps(out["failures"], indent=1)
+    assert len(out["cases"]) >= 10, out["cases"]
+    rough = (_WWW / "views" / "rough_plan.js").read_text(encoding="utf-8")
+    assert rough.count("SZ.scanOf(") == 2
+    assert rough.index("file = (SZ && await SZ.scanOf(file, ctx)) || file;") < rough.index("if (file.size > SCAN_MAX_BYTES)")
+    assert rough.index("const f = (SZ && await SZ.scanOf(picked, ctx)) || picked;") < rough.index("if (f.size > SCAN_MAX_BYTES)")

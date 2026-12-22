@@ -1278,13 +1278,6 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
         STAIRS.count_import(hass, info["scan"])
     except Exception:  # noqa: BLE001 — a scan is drawn whatever its stairs
         _quiet_error("ws_maps:scan_create_stairs")
-    try:  # The lofts its heights show (scan_lofts.py): on its record only, nothing written to the house.
-        from . import scan_lofts as LOFTS  # noqa: PLC0415
-        lofts = await hass.async_add_executor_job(LOFTS.scan_record, parsed, frame)
-        info["scan"].update(lofts)
-        LOFTS.count_import(hass, parsed, lofts)
-    except Exception:  # noqa: BLE001 — a scan is drawn whatever the finder makes of it
-        _quiet_error("ws_maps:scan_create_lofts")
     await ms.store.async_save(ms.data)
     ref = {"p1": [0.0, 0.5], "p2": [1.0, 0.5], "distance_m": round(across, 4), "px_per_meter": round(w / across * 100) / 100,
            "angle_deg": 0, "date": _time.strftime("%Y-%m-%d", _time.gmtime()), "source": "scan"}
@@ -1325,6 +1318,23 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
         await ms.store.async_save(ms.data)
     except Exception:  # noqa: BLE001 — the answer still says it; only the record misses it
         _quiet_error("ws_maps:scan_create_placed_kept")
+    try:  # The lofts its heights show (scan_lofts.py), with where the upload left it: on its record only, nothing in the house.
+        from . import scan_lofts as LOFTS  # noqa: PLC0415
+        lofts = await hass.async_add_executor_job(LOFTS.scan_record, parsed, frame)
+        if lofts:
+            rec = ms.get_map(info["id"]) or info
+            rec.setdefault("scan", info["scan"]).update(lofts, lofts_pose=LOFTS.pose(mdl.map_transform(info["id"]) if mdl is not None else None))
+            await ms.store.async_save(ms.data)
+        LOFTS.count_import(hass, parsed, lofts)
+    except Exception:  # noqa: BLE001 — a scan is drawn whatever the finder makes of it
+        _quiet_error("ws_maps:scan_create_lofts")
+    if info["scan"].get("stairs"):        # where the upload left a scan with stairs: lined up is moved since, or sure (scan_stairs)
+        try:
+            from .scan_lofts import pose  # noqa: PLC0415
+            (ms.get_map(info["id"]) or info).setdefault("scan", info["scan"])["stairs_pose"] = pose(mdl.map_transform(info["id"]) if mdl is not None else None)
+            await ms.store.async_save(ms.data)
+        except Exception:  # noqa: BLE001 — without it the stairs wait for a line-up
+            _quiet_error("ws_maps:scan_create_stairs")
     # Its record (scan_history.py, decision D): kept for every scan, and whether it is a new scan of a room or floor
     # scanned before (then its row offers the comparison). Nothing in the house changes.
     history: dict = {}

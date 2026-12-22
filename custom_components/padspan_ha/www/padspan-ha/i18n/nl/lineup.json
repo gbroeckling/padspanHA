@@ -274,5 +274,7 @@
 "This scan shows {n} flights of stairs.": {
 "one": "Deze scan toont een trap.",
 "other": "Deze scan toont {n} trappen."
-}
+},
+"{room} loft": "Tussenverdieping ({room})",
+"Loft": "Tussenverdieping"
 }

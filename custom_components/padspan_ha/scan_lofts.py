@@ -11,7 +11,9 @@ kept on the scan's record (maps store, `scan`), in the scan picture's fractions 
               "open" (asked), "kept" (with `kept`: what Keep wrote, for its Undo) or "not_a_loft"
   rises       {to_m, outline}: how high the room below rises where no loft covers it
   loft_hints  [{level_m, why}]: a level the scan suggests but can't outline (nothing is offered for one yet)
-Nothing is written to the house then. The scan's Library row (views/scan_lofts.js) shows a card for a scan with lofts:
+  lofts_pose  [origin_x_m, origin_y_m, rotation_rad]: where the upload left the scan, so a line-up since can be told
+Nothing is written to the house then. A picture cut, turned or extended since takes the lofts asked or set aside with
+it (maps_store._scan_stale): their places are on the picture. A kept one stays for its Undo. The scan's Library row (views/scan_lofts.js) shows a card for a scan with lofts:
 each drawn over the scan, its height (to check with a tape), Keep and Not a loft.
 
 Keep, for one loft, after a PadSpan backup:
@@ -26,10 +28,13 @@ Keep, for one loft, after a PadSpan backup:
               a signal wall there is left as it is.
   the rise    each room on the scan's floor mostly in the open part (RISES_SHARE of it) gets the height the tall walls
               say (room_meta height_m, Live Aboard's "Rises to"), unless it already has that much.
-Keep needs the scan lined up with the house first (_lined_up): a scan that was placed on its room at upload, moved
-since by a line-up, or that came to a floor with no rooms (its frame is then the floor's). Undo puts back what Keep
-wrote, each thing only while it is still as Keep left it (a room someone put a receiver in, or reshaped, stays and is
-said); the backup is the way back for the rest. Not a loft hides one; its Undo asks again.
+Keep needs the scan lined up with the house first (_lined_up): moved since its upload (a line-up, a correction), or
+placed on its room at upload with no doubt about which way round, or brought to a floor with no rooms (its frame is
+then the floor's) and going to a floor with none either. Undo puts back what Keep wrote, each thing only while it is
+still as Keep left it (a room changed since: reshaped, its settings or neighbours set, a receiver or a calibration point
+put in it, stays and is said); the backup is the way back for the rest. Not a loft hides one; its Undo asks again.
+The room's name is the one the card shows (in the panel's language: the card sends its words for "<room> loft"), made
+unlike every room's and the scan's other lofts'.
 """
 from __future__ import annotations
 
@@ -48,15 +53,19 @@ from homeassistant.core import HomeAssistant
 from . import fabric_truth
 from . import loft_finder as LF
 from . import roomplan_import as RP
-from .const import (DATA_FABRIC, DATA_MAPS, DATA_MODEL, DEFAULT_FLOOR_ID, DOMAIN, FABRIC_STORE_KEY, MAPS_STORE_KEY, MODEL_STORE_KEY,
-                    NOT_LOADED_MESSAGE)
+from .const import (DATA_CALIBRATION, DATA_FABRIC, DATA_MAPS, DATA_MODEL, DEFAULT_FLOOR_ID, DOMAIN, FABRIC_STORE_KEY, MAPS_STORE_KEY,
+                    MODEL_STORE_KEY, NOT_LOADED_MESSAGE)
+from .presence_rules import is_outdoor_floor
 from .quiet_errors import note as _quiet_error
 
 _LOGGER = logging.getLogger(__name__)
 
-FLOOR_TOL_M = 0.35          # a floor of the house whose base is this near the loft's height takes the loft
-EXISTING_SHARE = 0.5        # a room already drawn there over this share of the loft is the loft
-RISES_SHARE = 0.3           # a room below this much in the open part (inside the scan's room, under no loft) rises
+# A floor of the house is at the loft's height when its base is as near as the finder's own resolution of a level
+# (loft_finder.LEVEL_GAP: two of its estimates further apart are two levels); the room drawn there covering most of the
+# loft (over half: no two rooms can) is the loft; a room below rises when most of it (over half its floor) is open.
+FLOOR_TOL_M = LF.LEVEL_GAP
+EXISTING_SHARE = 0.5
+RISES_SHARE = 0.5
 SAME_EDGE_M = 0.3           # a signal wall whose ends are this near an edge's is that edge already
 LOFTS_MAX = 8               # lofts kept on a scan's record
 NAME_MAX = 60
@@ -107,6 +116,14 @@ def scan_record(parsed: dict[str, Any], frame: dict[str, Any] | None) -> dict[st
     return out
 
 
+def pose(t: Any) -> list[float] | None:
+    """A placement's pose (origin and turn), to tell later whether the scan was lined up since."""
+    try:
+        return [round(float(t.get("origin_x_m") or 0), 4), round(float(t.get("origin_y_m") or 0), 4), round(float(t.get("rotation_rad") or 0), 6)]
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
 def count_import(hass: HomeAssistant, parsed: dict[str, Any], rec: dict[str, Any]) -> None:
     """The usage report at the upload (telemetry.SCAN_LOFTS_EVENTS): a Full Dataset ZIP read, the lofts found (a band),
     a hint with no loft. Counts only."""
@@ -145,22 +162,23 @@ def _loft(m: dict[str, Any], n: int) -> dict[str, Any]:
     return lf
 
 
-def _lined_up(m: dict[str, Any], t: Any) -> bool:
-    """The scan sits where it belongs in the house: placed on its room at upload, moved since (a line-up, a
-    correction), or brought to a floor with no rooms (its frame is the floor's). One left where every new plan starts,
-    on a floor that had rooms, is not."""
+def _lined_up(m: dict[str, Any], t: Any, rooms_there: bool = False) -> bool:
+    """The scan sits where it belongs in the house: moved since its upload (a line-up, a correction); or placed on its
+    room at upload with no doubt which way round (not fits_both_ways, not turn_unsure: scan_correct._turn_unsure's
+    question); or brought to a floor with no rooms, its frame then the floor's, while the floor the loft goes to has
+    none either (`rooms_there`). One left where the upload put it with a doubt, or nowhere, is not."""
     if not isinstance(t, dict) or not all(isinstance(t.get(k), (int, float)) and t[k] > 0 for k in ("scale_x_m", "scale_y_m")):
         return False
-    sc = m["scan"]
-    if "placed" in sc and sc["placed"] is None:
-        return True
-    if isinstance(sc.get("placed"), dict) and sc["placed"].get("fit"):
-        return True
-    try:
-        return abs(float(t.get("origin_x_m") or 0)) > 1e-3 or abs(float(t.get("origin_y_m") or 0)) > 1e-3 \
-            or abs(float(t.get("rotation_rad") or 0)) > 1e-6
-    except (TypeError, ValueError):
+    sc, now = m["scan"], pose(t)
+    was = sc.get("lofts_pose") if isinstance(sc.get("lofts_pose"), list) and len(sc["lofts_pose"]) == 3 else [0.0, 0.0, 0.0]
+    if now is None:
         return False
+    if abs(now[0] - was[0]) > 1e-3 or abs(now[1] - was[1]) > 1e-3 or abs(now[2] - was[2]) > 1e-5:
+        return True
+    placed = sc.get("placed")
+    if isinstance(placed, dict):
+        return bool(placed.get("fit")) and not placed.get("fits_both_ways") and not placed.get("turn_unsure")
+    return "placed" in sc and placed is None and not rooms_there
 
 
 def _world(mdl: Any, map_id: str, pts: list) -> list[list[float]]:
@@ -181,7 +199,7 @@ def _target(hass: HomeAssistant, mdl: Any, floor_id: str, floor_m: float) -> dic
     """The floor of the house at the loft's height: {floor_id, floor}; else {why: "no_floor", above: {floor, height_m}
     (the next floor up and how far above the scan's floor it is), or None}."""
     bases = mdl.floor_base_elevations_m() or {}
-    names = {str(f["id"]): str(f.get("name") or f["id"]) for f in _floors(hass)}
+    names = {str(f["id"]): str(f.get("name") or f["id"]) for f in _floors(hass) if not is_outdoor_floor(f["id"])}
     base0 = float(bases.get(floor_id, 0.0))
     want = base0 + float(floor_m)
     near = sorted((abs(float(b) - want), fid) for fid, b in bases.items() if fid != floor_id and fid in names)
@@ -216,10 +234,11 @@ def _taken(mdl: Any) -> set[str]:
     return {str(n).strip().lower() for n in list(mdl.room_geometry_m() or {}) + list(mdl.room_meta() or {})}
 
 
-def _name_for(mdl: Any, lf: dict[str, Any], also: set[str] | None = None) -> str:
-    """A name for the loft's room no room has (nor any in `also`, names offered for the scan's other lofts): "<the
-    scan's label for the room under it> loft", else "Loft"."""
-    base = f"{lf['over']} loft" if lf.get("over") else "Loft"
+def _name_for(mdl: Any, lf: dict[str, Any], also: set[str] | None = None, base: str | None = None) -> str:
+    """A name for the loft's room no room has (nor any in `also`, names offered for the scan's other lofts): `base` (the
+    card's words for it, in the panel's language), else "<the scan's label for the room under it> loft", else "Loft";
+    a number after it where that is taken."""
+    base = " ".join(str(base or "").split())[:NAME_MAX - 3] or (f"{lf['over']} loft" if lf.get("over") else "Loft")
     taken, name, k = _taken(mdl) | {n.lower() for n in also or ()}, base, 1
     while name.lower() in taken:
         k += 1
@@ -244,36 +263,58 @@ def _rises_rooms(mdl: Any, m: dict[str, Any], floor_id: str) -> tuple[float | No
     return float(r["to_m"]), sorted(out)
 
 
-def _plan(hass: HomeAssistant, m: dict[str, Any], lf: dict[str, Any], also: set[str] | None = None) -> dict[str, Any]:
+def _plan(hass: HomeAssistant, m: dict[str, Any], lf: dict[str, Any], also: set[str] | None = None, base: str | None = None) -> dict[str, Any]:
     """What Keep would do with one loft, worked out from the house as it is: {floor_id, floor, room, existing, rises_m,
-    rises_rooms} or {why: "not_lined_up" | "no_floor", above}."""
+    rises_rooms} or {why: "not_lined_up" | "no_floor" | "no_outline", above}."""
     _ms, mdl, _fab = _stores(hass)
     t = mdl.map_transform(m["id"])
     if not _lined_up(m, t):
         return {"why": "not_lined_up"}
+    if len(lf.get("outline") or []) < 3:
+        return {"why": "no_outline"}
     floor_id = str(m.get("floor_id") or DEFAULT_FLOOR_ID)
     tgt = _target(hass, mdl, floor_id, float(lf["floor_m"]))
     if tgt.get("why"):
         return tgt
+    if not _lined_up(m, t, bool(_poly_rooms(mdl, tgt["floor_id"]))):
+        return {"why": "not_lined_up"}
     outline = _world(mdl, m["id"], lf["outline"])
     existing = _existing(mdl, tgt["floor_id"], outline)
     to_m, below = _rises_rooms(mdl, m, floor_id)
     meta = mdl.room_meta() or {}
     rises = [n for n in below if not (isinstance((meta.get(n) or {}).get("height_m"), (int, float)) and meta[n]["height_m"] >= to_m - 0.05)]
-    return {**tgt, "room": existing or _name_for(mdl, lf, also), "existing": bool(existing), "outline_m": outline,
+    return {**tgt, "room": existing or _name_for(mdl, lf, also, base), "existing": bool(existing), "outline_m": outline,
             "rises_m": to_m if rises else None, "rises_rooms": rises}
 
 
-def preview(hass: HomeAssistant, map_id: str) -> dict[str, Any]:
+def _offers(hass: HomeAssistant, m: dict[str, Any], bases: dict | None) -> dict[Any, dict[str, Any]]:
+    """What Keep would do with each loft still asked, by its n, the names offered in order and unlike each other
+    (`bases`: the card's words for each loft's name, by n)."""
+    out: dict[Any, dict[str, Any]] = {}
+    offered: set[str] = set()
+    for lf in m["scan"].get("lofts") or []:
+        if not isinstance(lf, dict) or (lf.get("state") or "open") != "open":
+            continue
+        try:
+            p = _plan(hass, m, lf, offered, (bases or {}).get(str(lf.get("n"))))
+        except Refused as err:
+            p = {"why": err.code}
+        if p.get("room") and not p.get("existing"):
+            offered.add(p["room"])
+        out[lf.get("n")] = p
+    return out
+
+
+def preview(hass: HomeAssistant, map_id: str, bases: dict | None = None) -> dict[str, Any]:
     """The card's facts for one scan's lofts, worked out from the house as it is now: {ok, lined_up, lofts [{n, state,
-    floor, room, existing, why, above, kept}], rises {to_m, rooms}}."""
+    floor, room, existing, why, above, kept}], rises {to_m, rooms}}. `bases`: the card's words for each loft's name."""
     ms, mdl, _fab = _stores(hass)
     if ms is None or mdl is None:
         raise Refused("not_loaded", NOT_LOADED_MESSAGE)
     m = _scan(ms, map_id)
+    offers = _offers(hass, m, bases)
     out = []
     rises: dict[str, Any] | None = None
-    offered: set[str] = set()
     for lf in m["scan"].get("lofts") or []:
         if not isinstance(lf, dict):
             continue
@@ -283,17 +324,13 @@ def preview(hass: HomeAssistant, map_id: str) -> dict[str, Any]:
             row["kept"] = {"room": k.get("room"), "floor": k.get("floor"), "made": bool(k.get("made")), "edges": len(k.get("barriers") or []),
                            "rises": sorted(k.get("heights") or {})}
         elif row["state"] == "open":
-            try:
-                p = _plan(hass, m, lf, offered)
-            except Refused as err:
-                p = {"why": err.code}
+            p = offers.get(lf.get("n")) or {}
             row.update({k: p[k] for k in ("why", "above", "floor", "room", "existing") if k in p})
-            if p.get("room") and not p.get("existing"):
-                offered.add(p["room"])
             if p.get("rises_m") and rises is None:
                 rises = {"to_m": p["rises_m"], "rooms": p["rises_rooms"]}
         out.append(row)
-    return {"ok": True, "lined_up": _lined_up(m, mdl.map_transform(map_id)), "lofts": out, "rises": rises}
+    lined = not any(p.get("why") == "not_lined_up" for p in offers.values()) if offers else _lined_up(m, mdl.map_transform(map_id))
+    return {"ok": True, "lined_up": lined, "lofts": out, "rises": rises}
 
 
 # ── Keep, Not a loft, Undo ──────────────────────────────────────────────────────────────────────────────────────────
@@ -343,15 +380,18 @@ async def keep(hass: HomeAssistant, map_id: str, n: int, name: str | None = None
     lf = _loft(m, n)
     if (lf.get("state") or "open") != "open":
         raise Refused("decided", "This loft was already kept or set aside: Undo it first.")
-    p = _plan(hass, m, lf)
+    named = name is not None and bool(name.strip())
+    p = _plan(hass, m, lf) if named else (_offers(hass, m, None).get(n) or {"why": "not_lined_up"})
     if p.get("why") == "not_lined_up":
         _report(hass, ["refused_not_lined_up"])
         raise Refused("not_lined_up", "Line the scan up with its plan first, so the loft lands where it is in the house.")
+    if p.get("why") == "no_outline":
+        raise Refused("no_loft", "That loft isn't in this scan.")
     if p.get("why"):
         _report(hass, ["refused_no_floor"])
         raise Refused("no_floor", "No floor of the house is at this loft's height.", above=p.get("above"))
     room = p["room"]
-    if not p["existing"] and name is not None and name.strip():
+    if not p["existing"] and named:
         room = " ".join(name.split())[:NAME_MAX]
         if room.lower() in _taken(mdl):
             _report(hass, ["refused_name"])
@@ -370,7 +410,7 @@ async def keep(hass: HomeAssistant, map_id: str, n: int, name: str | None = None
             mdl.data["room_meta"][room]["floor_id"] = fl
             mdl.data.setdefault("room_adjacency", {}).setdefault(room, [])
             await mdl.store.async_save(mdl.data)
-            kept["made"] = True
+            kept["made"], kept["meta"] = True, copy.deepcopy(mdl.data["room_meta"][room])
             res = await fab.async_correct_room(fl, room, {"type": "poly", "points_m": p["outline_m"]}, committed_by="correction")
             if not res.get("ok"):
                 raise RuntimeError(str(res.get("error") or "room"))
@@ -431,13 +471,28 @@ async def _put_back(hass: HomeAssistant, kept: dict[str, Any]) -> tuple[int, int
     room = kept.get("room")
     if kept.get("made") and room:
         geo = (mdl.room_geometry_m() or {}).get(room)
-        in_use = any(isinstance(v, dict) and v.get("room") == room for v in (mdl.data.get("scanners") or {}).values())
-        if geo is None or (_same(geo.get("points_m"), kept.get("outline_m")) and not in_use):
+        if geo is None or not _room_changed(hass, mdl, room, geo, kept):
             await mdl.async_remove_room(room)
             done += 1
         else:
             left += 1
     return done, left
+
+
+def _room_changed(hass: HomeAssistant, mdl: Any, room: str, geo: dict, kept: dict[str, Any]) -> bool:
+    """The room Keep made, changed since: reshaped; its settings (height, colour, floor) or neighbours set; a receiver
+    or a calibration point put in it. Then Undo leaves it."""
+    if not _same(geo.get("points_m"), kept.get("outline_m")):
+        return True
+    if "meta" in kept and (mdl.room_meta() or {}).get(room) != kept["meta"]:
+        return True
+    adj = mdl.data.get("room_adjacency") or {}
+    if adj.get(room) or any(isinstance(v, list) and room in v for k, v in adj.items() if k != room):
+        return True
+    if any(isinstance(v, dict) and v.get("room") == room for v in (mdl.data.get("scanners") or {}).values()):
+        return True
+    cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
+    return any(isinstance(q, dict) and q.get("room") == room for q in ((getattr(cal, "data", None) or {}).get("points") or []))
 
 
 async def not_a_loft(hass: HomeAssistant, map_id: str, n: int) -> dict[str, Any]:
@@ -493,13 +548,14 @@ async def _answer(connection, msg, work) -> None:
     connection.send_result(msg["id"], res)
 
 
-@websocket_api.websocket_command({"type": "padspan_ha/scan_lofts_preview", vol.Required("map_id"): str})
+@websocket_api.websocket_command({"type": "padspan_ha/scan_lofts_preview", vol.Required("map_id"): str,
+                                  vol.Optional("bases"): vol.Schema({vol.All(str, vol.Length(max=4)): vol.All(str, vol.Length(max=120))})})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_scan_lofts_preview(hass: HomeAssistant, connection, msg) -> None:
     """The lofts found in a room scan and what Keep would do with each: the floor it goes on and its room, or why not."""
     async def work() -> dict[str, Any]:
-        return preview(hass, msg["map_id"])
+        return preview(hass, msg["map_id"], msg.get("bases"))
     await _answer(connection, msg, work)
 
 

@@ -387,7 +387,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/scan_history` | – | always | `scan_history.py` | Every room scan's record as its Library row shows it: when it came, from what, the plans corrected from it, and the older scan it is a new… |
 | `padspan_ha/scan_lofts_keep` | `map_id`, `loft`, `name` (optional) | always | `scan_lofts.py` | Keep a loft from a room scan, after a backup: its room on the floor at its height, its open edges, the room below's height. |
 | `padspan_ha/scan_lofts_not` | `map_id`, `loft` | always | `scan_lofts.py` | Set a loft a room scan suggested aside (Not a loft): nothing in the house changes. |
-| `padspan_ha/scan_lofts_preview` | `map_id` | always | `scan_lofts.py` | The lofts found in a room scan and what Keep would do with each: the floor it goes on and its room, or why not. |
+| `padspan_ha/scan_lofts_preview` | `map_id`, `bases` (optional) | always | `scan_lofts.py` | The lofts found in a room scan and what Keep would do with each: the floor it goes on and its room, or why not. |
 | `padspan_ha/scan_lofts_undo` | `map_id`, `loft` | always | `scan_lofts.py` | Undo a loft's Keep (what it wrote, while still as it left it) or its Not a loft. |
 | `padspan_ha/scan_rescan_keep` | `map_id`, `room` | always | `scan_history.py` | Keep a room as drawn against a new scan of it: nothing in the house changes. |
 | `padspan_ha/scan_rescan_preview` | `map_id` | always | `scan_history.py` | A new scan of a room or floor against the older one, in the house's frame: how they line up, what changed, and what each room would take. |

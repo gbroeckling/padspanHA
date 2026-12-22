@@ -440,8 +440,8 @@ geht alles, was unten über den Saugroboter steht, in der Reihenfolge durch, in 
 
 Eine Galerie (ein Loft, eine Empore) über einem offenen Raum zeigt sich in einem Scan, der seine
 Höhen behält. Exportiere den Scan in OpenPlan3D als **Full Dataset ZIP** und gib PadSpan diese ZIP:
-Es liest den Scan darin (`room.json`) mit allen Höhen. (USDZ, RoomPlan-JSON und DXF werden gelesen
-wie bisher.) Scanne den Raum langsam von seinem Boden aus und richte das Handy auch auf Geländer und
+Es liest den Scan darin (`room.json`) mit allen Höhen. Wie groß die ZIP mit ihren Fotos auch ist, gesendet
+wird nur der Scan darin. (USDZ, RoomPlan-JSON und DXF werden gelesen wie bisher.) Scanne den Raum langsam von seinem Boden aus und richte das Handy auch auf Geländer und
 Kante der Galerie; wer auch oben auf der Galerie ihren Boden scannt, macht PadSpan sicherer.
 
 Wo die Höhen eine Galerie zeigen (ein Geländer weit oben, Wände, die auf ihr stehen, ihr eigener
@@ -463,8 +463,8 @@ des Scans.
   umgeformt hast, bleibt). Die Sicherung liegt unter **Verwalten → Daten → Sichern und
   Wiederherstellen**.
 
-„Behalten“ wartet, bis der Scan an seinem Grundriss ausgerichtet ist (beim Hinzufügen auf seinen
-Raum gelegt oder von Hand ausgerichtet, über **Größe des Grundrisses prüfen**), damit die Galerie
+„Behalten“ wartet, bis der Scan an seinem Grundriss ausgerichtet ist (beim Hinzufügen ohne Zweifel,
+wie herum, auf seinen Raum gelegt, oder von Hand ausgerichtet, über **Größe des Grundrisses prüfen**), damit die Galerie
 dort landet, wo sie wirklich ist. Es braucht auch eine Etage in der Höhe der Galerie: PadSpan legt
 nie eine Etage an. Ist die Galerie eine eigene Ebene, lege sie in Home Assistant als Etage an
 (Einstellungen → Bereiche, Labels & Zonen), gib ihr ihre Höhe als **Grundhöhe** unter

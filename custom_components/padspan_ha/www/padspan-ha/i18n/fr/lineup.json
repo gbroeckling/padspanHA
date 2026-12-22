@@ -274,5 +274,7 @@
 "This scan shows {n} flights of stairs.": {
 "one": "Ce scan montre un escalier.",
 "other": "Ce scan montre {n} escaliers."
-}
+},
+"{room} loft": "Mezzanine ({room})",
+"Loft": "Mezzanine"
 }

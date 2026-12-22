@@ -17,7 +17,7 @@ ws_house3d_import.roomplan_piece, a straight flight running along the box's long
 Turn to fix), placed by the scan's own placement. Which floor: stairs belong to the floor they leave going up (as
 Live Aboard and ws_house3d_stairs keep them), so a flight standing on the scan's floor goes on that floor up to the next
 one, and a flight whose top is at the scan's floor (its foot a rise below) on the floor below, up to the scan's.
-Keep waits for the scan to be lined up (scan_lofts._lined_up), for Live Aboard to be on, and for PadSpan Pro or the
+Keep waits for the scan to be lined up (scan_lofts._lined_up, against the pose the upload left it in: stairs_pose), for Live Aboard to be on, and for PadSpan Pro or the
 maps add-on (the 3D house's own rule for a scan's import); each is said, never guessed past. A flight already standing
 there in the 3D house (STAIRS_SAME_M) is said, and not added twice. Undo takes the piece away while it is still as Keep
 left it; Not stairs hides one, its Undo asks again. The usage report counts each in words only (SCAN_STAIRS_EVENTS).
@@ -96,6 +96,12 @@ def _flight(m: dict[str, Any], n: int) -> dict[str, Any]:
     return st
 
 
+def _lined_up(m: dict[str, Any], t: Any) -> bool:
+    """The lofts' own rule (scan_lofts._lined_up), against where the upload left this scan (scan.stairs_pose)."""
+    sc = m["scan"]
+    return SL._lined_up({**m, "scan": {**sc, "lofts_pose": sc.get("stairs_pose", sc.get("lofts_pose"))}}, t)  # noqa: SLF001
+
+
 def _scan(ms: Any, map_id: str) -> dict[str, Any]:
     return SL._scan(ms, map_id)  # noqa: SLF001 — the room scan's record, or "That room scan isn't there any more."
 
@@ -136,7 +142,7 @@ def _plan(hass: HomeAssistant, m: dict[str, Any], st: dict[str, Any]) -> dict[st
     """What Keep would do with one flight: {floor_id, floor, to_floor, piece, already} or {why: not_lined_up | no_floor
     | off | not_allowed}."""
     _ms, mdl, house = _stores(hass)
-    if not SL._lined_up(m, mdl.map_transform(m["id"])):  # noqa: SLF001
+    if not _lined_up(m, mdl.map_transform(m["id"])):
         return {"why": "not_lined_up"}
     floor_id = str(m.get("floor_id") or DEFAULT_FLOOR_ID)
     below, here, above = _floors_round(hass, floor_id)
@@ -194,7 +200,7 @@ async def preview(hass: HomeAssistant, map_id: str) -> dict[str, Any]:
         elif row["state"] == "kept":
             row.update({k: (st.get("kept") or {}).get(k) for k in ("floor", "to_floor")})
         out.append(row)
-    return {"ok": True, "lined_up": SL._lined_up(m, mdl.map_transform(map_id)), "stairs": out}  # noqa: SLF001
+    return {"ok": True, "lined_up": _lined_up(m, mdl.map_transform(map_id)), "stairs": out}
 
 
 # ── Keep, Not stairs, Undo ───────────────────────────────────────────────────────────────────────────────────────────

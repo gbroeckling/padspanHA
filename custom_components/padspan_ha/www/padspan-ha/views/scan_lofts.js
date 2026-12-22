@@ -21,7 +21,10 @@ const { t, tn } = await import(`./i18n.js${V}`);
 const NS = "http://www.w3.org/2000/svg";
 const st = (ctx) => ctx.state._scanLofts || (ctx.state._scanLofts = { open: null, pv: null, busy: false, msg: "", names: {} });
 const allowed = (ctx) => ctx.state.dataMode === "live" && !ctx.state.kioskMode && !(ctx.hass && ctx.hass.user && ctx.hass.user.is_admin === false);
-const loftsOf = (m) => (m && m.kind === "scan" && m.scan && Array.isArray(m.scan.lofts) ? m.scan.lofts.filter(l => l && Array.isArray(l.outline)) : []);
+// A loft kept before its picture was cut, turned or extended has no places on it any more (maps_store._scan_stale): shown
+// for its Undo, not drawn.
+const loftsOf = (m) => (m && m.kind === "scan" && m.scan && Array.isArray(m.scan.lofts)
+  ? m.scan.lofts.filter(l => l && (Array.isArray(l.outline) || l.state === "kept")) : []);
 const height = (ctx, m) => (PM.feetOn(ctx) ? PM.feetText(m) : `${Number(m).toFixed(2)} m`);
 
 // The scan's own names for its rooms (roomplan_import._label_words), in the panel's language.
@@ -37,6 +40,8 @@ const REFUSED = () => ({ not_lined_up: t("Line the scan up with its plan first, 
   failed: t("The loft couldn't be kept, so what was written was put back."), decided: t("This loft was already kept or set aside: Undo it first."),
   not_scan: t("That room scan isn't there any more."), no_loft: t("That loft isn't in this scan."), nothing: t("There is nothing to undo for this loft.") });
 const refusedText = (r) => (r && REFUSED()[r.code]) || (r && r.message) || t("Nothing was changed.");
+/** The name offered for a loft's room, in the panel's language (the server makes it unlike every room's). */
+const baseName = (lf) => (lf.over ? t("{room} loft", { room: LABELS()[lf.over] || lf.over }) : t("Loft"));
 
 async function call(ctx, q) {
   try { return await ctx.actions.callWS(q); } catch (e) { return { ok: false, message: (e && e.message) || t("That didn't work. Try again in a moment.") }; }
@@ -45,7 +50,8 @@ async function call(ctx, q) {
 async function load(ctx) {
   const s = st(ctx);
   s.busy = true; ctx.actions.renderRooms();
-  const r = await call(ctx, { type: "padspan_ha/scan_lofts_preview", map_id: s.open });
+  const bases = Object.fromEntries(loftsOf(s.map).filter(l => (l.state || "open") === "open").map(l => [String(l.n), baseName(l)]));
+  const r = await call(ctx, { type: "padspan_ha/scan_lofts_preview", map_id: s.open, bases });
   s.busy = false; s.pv = r || { ok: false };
   ctx.actions.renderRooms();
 }
@@ -61,7 +67,8 @@ async function act(ctx, kind, n) {
   if (s.busy) return;
   s.busy = true; s.msg = ""; ctx.actions.renderRooms();
   const q = { type: `padspan_ha/scan_lofts_${kind}`, map_id: s.open, loft: n };
-  if (kind === "keep" && s.names[n]) q.name = s.names[n];
+  const shown = ((s.pv && s.pv.lofts) || []).find(x => x.n === n);
+  if (kind === "keep" && shown && !shown.existing) q.name = s.names[n] !== undefined ? s.names[n] : shown.room;   // the name shown, always
   const r = await call(ctx, q);
   s.busy = false;
   if (!r || r.ok === false) { s.msg = refusedText(r); ctx.actions.renderRooms(); return; }
@@ -94,7 +101,7 @@ export function drawing(ctx, map, lofts) {
     svg.appendChild(im);
   }
   const xy = (p) => [(Number(p[0]) * W).toFixed(1), (Number(p[1]) * H).toFixed(1)];
-  for (const lf of lofts) {
+  for (const lf of lofts.filter(l => Array.isArray(l.outline) && l.outline.length >= 3)) {
     const col = lf.state === "kept" ? "#52b788" : lf.state === "not_a_loft" ? "#64748b" : "#fbbf24";
     const poly = document.createElementNS(NS, "polygon");
     poly.setAttribute("points", lf.outline.map(p => xy(p).join(",")).join(" "));
@@ -209,8 +216,8 @@ export function line(ctx, map) {
     el("span", {}, asked ? tn(lofts.length, "This scan shows a loft.", "This scan shows {n} lofts.") : t("Lofts in this scan: each one answered.")),
     btn(ctx, here ? t("Close") : t("Review the lofts"), () => {
       if (here) { Object.assign(s, { open: null, pv: null, msg: "", names: {} }); ctx.actions.renderRooms(); }
-      else { Object.assign(s, { open: map.id, pv: null, msg: "", names: {} }); load(ctx); }
+      else { Object.assign(s, { open: map.id, map, pv: null, msg: "", names: {} }); load(ctx); }
     }, { attrs: { "data-lofts": "open" } })]));
-  if (here) wrap.appendChild(card(ctx, map));
+  if (here) { s.map = map; wrap.appendChild(card(ctx, map)); }
   return wrap;
 }

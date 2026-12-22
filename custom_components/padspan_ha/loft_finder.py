@@ -51,6 +51,9 @@ LEVEL_GAP = 0.35        # two level estimates further apart are different levels
 FOOT_GAP = 0.25         # wall feet further apart than this stand on different floors (main_floor_y)
 ON_FLOOR = 0.3          # a wall whose foot is this near the main floor stands on it
 JOIN = 1.5              # evidence closer than this on the plan belongs to one loft
+STEP = 0.25             # the finder's sampling step along a wall or an edge, and its tolerance for "on it"
+SPAN_TOL = 0.3          # a wall reaching this near a railing's end is within its span (the 0.3 m "touching" of the edges)
+ALONG_TALL = 2 * STEP   # a cut with a tall wall along its edges for more than a corner's touch (one sample) takes in the open part
 MIN_AREA_M2 = 1.5       # an outline smaller than this is no loft
 W = {"raised_floor": 5.0, "railing": 3.0, "raised_wall": 3.0, "raised_door": 2.0, "furniture": 2.0, "stairs": 2.0}
 LOFT_FURNITURE = frozenset({"bed", "sofa", "chair", "table"})
@@ -180,6 +183,25 @@ def _wmean(g: list) -> float:
     return sum(v[0] * v[1] for v in g) / w
 
 
+def _wmedian(g: list) -> float:
+    """The value half the weight lies under (a typical height of a group of walls, by their length, not its one peak)."""
+    vals = sorted(g, key=lambda v: v[0])
+    half, acc = sum(v[1] for v in vals) / 2, 0.0
+    for v in vals:
+        acc += v[1]
+        if acc >= half:
+            return v[0]
+    return vals[-1][0]
+
+
+def _seg_dist(p, a, b) -> float:
+    """How far point p is from the segment a-b."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    L2 = dx * dx + dy * dy
+    t = 0.0 if L2 == 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2))
+    return math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)
+
+
 def _pt(p) -> tuple[float, float]:
     return (float(p[0]), float(p[1]))
 
@@ -196,7 +218,7 @@ def find_lofts(scan3d: dict[str, Any] | None) -> dict[str, Any]:
               None), confidence ("high": its own floor scanned; "medium": cut from the room along its railings),
               evidence [EVIDENCE words], area_m2}]
       rises   {to_m, outline_m (the room on the main floor), open_area_m2 (what the lofts leave of it)} or None
-      hints   [{level_m, why: "wall_heights" | "no_outline" | "side_unknown"}]
+      hints   [{level_m, why: "wall_heights" | "no_outline" | "side_unknown" | "outline_unsure"}]
       normal_top_m, stairs [{outline_m, rises_m}]
     Nothing at all for a scan with no walls."""
     out: dict[str, Any] = {"lofts": [], "rises": None, "hints": [], "normal_top_m": None, "stairs": []}
@@ -232,15 +254,16 @@ def find_lofts(scan3d: dict[str, Any] | None) -> dict[str, Any]:
     # 2. The main floor's walls by height: a low group (under a loft) and a tall one (the double-height part).
     tops = _groups([(w["top"], w["len"], w) for w in on_base if w["top"] > 1.9], TALL_GAP)
     low_top = tall_top = None
-    if len(tops) >= 2 and _wmean(tops[-1]) - _wmean(tops[0]) >= TALL_GAP and _wmean(tops[-1]) >= TALL_MIN:
-        low_top, tall_top = _wmean(tops[0]), max(v[0] for v in tops[-1])
+    tall = [v for g in tops if _wmean(g) >= TALL_MIN for v in g]      # every group of a double height, as one
+    if len(tops) >= 2 and _wmean(tops[0]) < TALL_MIN and _wmean(tops[-1]) - _wmean(tops[0]) >= TALL_GAP and tall:
+        low_top, tall_top = _wmean(tops[0]), _wmedian(tall)
         for v in tops[0]:
             v[2]["role"] = "low"
-        for v in tops[-1]:
+        for v in tall:
             v[2]["role"] = "tall"
-    elif tops and _wmean(tops[-1]) >= TALL_MIN:
-        tall_top = max(v[0] for v in tops[-1])
-        for v in tops[-1]:
+    elif tall:
+        tall_top = _wmedian(tall)
+        for v in tall:
             v[2]["role"] = "tall"
     elif tops:
         low_top = _wmean(tops[0])                         # one ordinary height: nothing stepped
@@ -308,8 +331,9 @@ def find_lofts(scan3d: dict[str, Any] | None) -> dict[str, Any]:
         comps: dict[int, list] = {}
         for i in range(len(items)):
             comps.setdefault(root(i), []).append(items[i])
+        rails_here = [e for e in items if e["kind"] == "railing"]
         for comp in comps.values():
-            lf = _outline(comp, lvl, room, on_base)
+            lf = _outline(comp, lvl, room, on_base, rails_here)
             if lf.get("why"):
                 out["hints"].append({"level_m": round(lvl, 2), "why": lf["why"]})
             else:
@@ -338,8 +362,28 @@ def find_lofts(scan3d: dict[str, Any] | None) -> dict[str, Any]:
     return out
 
 
-def _outline(comp: list, lvl: float, room: list | None, on_base: list) -> dict[str, Any]:
-    """One loft's outline and open edges from its evidence; {"why"} instead where it can't be drawn (a hint)."""
+def _across(p, g) -> float | None:
+    """How far point p is from the railing g's line, where p lies within its span (ends included); None outside it."""
+    (ax, ay), (bx, by) = g
+    L = math.hypot(bx - ax, by - ay) or 1.0
+    ux, uy = (bx - ax) / L, (by - ay) / L
+    t = (p[0] - ax) * ux + (p[1] - ay) * uy
+    return abs((p[0] - ax) * uy - (p[1] - ay) * ux) if -SPAN_TOL <= t <= L + SPAN_TOL else None
+
+
+def _belongs(p, r: dict, level_rails: list) -> bool:
+    """Whether a main-floor wall's point is evidence for railing r: within r's span, and no other railing of the same
+    level, whose span holds it too, is nearer (each point speaks for the railing it stands along or behind, never for
+    a loft further off)."""
+    d = _across(p, r["g"])
+    if d is None:
+        return False
+    return not any(o is not r and (e := _across(p, o["g"])) is not None and e < d for o in level_rails)
+
+
+def _outline(comp: list, lvl: float, room: list | None, on_base: list, level_rails: list | None = None) -> dict[str, Any]:
+    """One loft's outline and open edges from its evidence; {"why"} instead where it can't be drawn (a hint).
+    `level_rails`: every railing at its level, its own and other lofts'."""
     kinds = {e["kind"] for e in comp}
     if {"low", "tall"} <= {w.get("role") for w in on_base}:
         kinds.add("wall_heights")
@@ -362,17 +406,29 @@ def _outline(comp: list, lvl: float, room: list | None, on_base: list) -> dict[s
                     s = _side(p, a, b)
                     if abs(s) > 0.05:
                         score[1 if s > 0 else -1] += e["w"] / len(pts)
-            for w in on_base:                             # the low walls are under it, the tall ones face the open part
-                m = ((w["a"][0] + w["b"][0]) / 2, (w["a"][1] + w["b"][1]) / 2)
-                s = _side(m, a, b)
-                if abs(s) > 0.05 and w.get("role") in ("low", "tall"):
-                    score[1 if s > 0 else -1] += (1 if w["role"] == "low" else -1) * w["len"]
+            for w in on_base:                             # its low walls are under it, its tall ones face the open part
+                if w.get("role") not in ("low", "tall"):
+                    continue
+                for p in _samples((w["a"], w["b"]), STEP):
+                    s = _side(p, a, b)
+                    if abs(s) > 0.05 and _belongs(p, r, level_rails or rails):
+                        score[1 if s > 0 else -1] += (1 if w["role"] == "low" else -1) * STEP
             if abs(score[1] - score[-1]) < 0.5:           # nothing says which side: no loft, a hint
                 return {"why": "side_unknown"}
             Q = _clip(P, a, b, 1 if score[1] > score[-1] else -1)
             if len(Q) >= 3:
                 P = Q
         conf = "medium"
+        # A cut that still holds another loft's railing, or runs along tall walls (the open part), is not one loft.
+        others = [r for r in level_rails or [] if r not in rails]
+        if len(P) >= 3 and any(inside(m, P) and min(_seg_dist(m, p, q) for p, q in zip(P, P[1:] + P[:1])) > STEP
+                               for r in others for m in [((r["g"][0][0] + r["g"][1][0]) / 2, (r["g"][0][1] + r["g"][1][1]) / 2)]):
+            return {"why": "outline_unsure"}
+        if len(P) >= 3:
+            along = max((sum(STEP for p in _samples((w["a"], w["b"]), STEP) if min(_seg_dist(p, a, b) for a, b in zip(P, P[1:] + P[:1])) < STEP)
+                         for w in on_base if w.get("role") == "tall"), default=0.0)    # each wall's own stretch along it
+            if along >= ALONG_TALL:
+                return {"why": "outline_unsure"}
     else:
         return {"why": "no_outline"}
     if len(P) < 3 or area(P) < MIN_AREA_M2:
@@ -383,7 +439,8 @@ def _outline(comp: list, lvl: float, room: list | None, on_base: list) -> dict[s
         if math.hypot(q[0] - p[0], q[1] - p[1]) < 0.3:
             continue
         mid = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
-        if any(_gap(mid, (w["a"], w["b"])) < 0.25 for w in on_base):
-            continue
+        if any(_gap(mid, (w["a"], w["b"])) < 0.25 for w in on_base) or \
+                any(_gap(mid, e["g"]) < 0.25 for e in comp if e["kind"] == "raised_wall"):
+            continue                                      # along a wall of the room below, or one of its own
         edges.append({"a_m": _r2(p), "b_m": _r2(q), "railing_seen": any(_gap(mid, r["g"]) < 0.3 for r in rails)})
     return {"outline": P, "lvl": lvl, "edges": edges, "confidence": conf, "evidence": evidence}

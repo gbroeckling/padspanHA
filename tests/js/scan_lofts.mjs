@@ -120,7 +120,9 @@ for (const [name, o] of [["a non-administrator", { admin: false }], ["Sample", {
   const h = house();
   let root = await open(h);
   const card = q(root, '[data-lofts="card"]');
-  check("Card: opened under the scan's row, the preview asked once", !!card && sent(h, "padspan_ha/scan_lofts_preview").length === 1 && sent(h, "padspan_ha/scan_lofts_preview")[0].map_id === "s9");
+  const pq = sent(h, "padspan_ha/scan_lofts_preview")[0];
+  check("Card: opened under the scan's row, the preview asked once", !!card && sent(h, "padspan_ha/scan_lofts_preview").length === 1 && pq.map_id === "s9");
+  check("Card: the preview carries the panel's words for each loft's name", JSON.stringify(pq.bases) === JSON.stringify({ 1: "Kitchen loft", 2: "Living room loft" }), pq.bases);
   const svg = q(card, '[data-lofts="drawing"]');
   check("Card: each loft drawn over the scan", !!svg && all(svg, "polygon").length === 2 && all(svg, "image").length === 1);
   check("Card: open edges solid where a railing was seen, dashed where not",
@@ -152,6 +154,25 @@ for (const [name, o] of [["a non-administrator", { admin: false }], ["Sample", {
     && (loftRow(q(root, '[data-lofts="card"]'), 2).textContent || "").includes("Set aside: not a loft.") && !!q(loftRow(q(root, '[data-lofts="card"]'), 2), '[data-lofts="undo"]'));
   q(root, '[data-lofts="close"]').click(); root = await render(h);
   check("Close: the card goes", !q(root, '[data-lofts="card"]'));
+}
+
+// ── Keep sends the name shown, untouched; a kept loft whose picture changed is listed, not drawn ──
+{
+  const h = house();
+  let root = await open(h);
+  q(loftRow(q(root, '[data-lofts="card"]'), 2), '[data-lofts="keep"]').click(); await settle();
+  const k = sent(h, "padspan_ha/scan_lofts_keep");
+  check("Keep: the name shown is sent as it is (\"Living room loft\")", k.length === 1 && k[0].loft === 2 && k[0].name === "Living room loft", k);
+}
+{
+  const kept = JSON.parse(JSON.stringify(S9));
+  delete kept.scan.lofts[0].outline; delete kept.scan.lofts[0].edges; kept.scan.lofts[0].state = "kept";
+  const h = house({ maps: [N1, kept, S2] });
+  h.kept[1] = "kept";
+  const root = await open(h);
+  const card = q(root, '[data-lofts="card"]');
+  check("A picture changed since: the kept loft listed with its Undo, only the other drawn",
+    !!q(loftRow(card, 1), '[data-lofts="undo"]') && all(q(card, '[data-lofts="drawing"]'), "polygon").length === 1);
 }
 
 // ── Keep waits: not lined up, no floor at its height; a refusal said ──

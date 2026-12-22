@@ -56,6 +56,7 @@ import zlib
 from typing import Any
 
 from .const import DEFAULT_FLOOR_ID
+from .quiet_errors import note as _quiet_error
 
 # The plan's single level: RoomPlan's world origin is wherever the phone
 # started, so there is no meaningful elevation. A scan of one storey lands on
@@ -490,7 +491,7 @@ def _parse_one(doc: dict, level_id: str = LEVEL_ID) -> dict[str, Any]:
         "source": "roomplan",
         "heights_m": heights,        # the walls' heights: one for a flat ceiling, several under a sloped or stepped one
         **extras,
-        "scan3d": _scan3d(doc),
+        **_heights(doc),
     }
     # Curved walls (_curve_arcs): how many were drawn as their arc, how many as their chord. Only on a scan with one.
     curves = [arc for cap in captures for arc, _cv in _curve_arcs(_list(cap, "walls")).values()]
@@ -599,6 +600,15 @@ def _storeys(doc: dict, stories: list[int], level: str | None) -> dict[str, Any]
             "source": "roomplan", "heights_m": sorted({h for _lv, p in parts for h in p["heights_m"]}),
             "walls": [w for lv, p in parts for w in tag(p["walls"], lv)], "openings": [o for lv, p in parts for o in tag(p["openings"], lv)],
             "objects": [o for lv, p in parts for o in tag(p["objects"], lv)], "storeys": len(parts)}
+
+
+def _heights(doc: dict) -> dict[str, Any]:
+    """{"scan3d": the scan's heights}, or nothing where they can't be read: a file that read before still reads."""
+    try:
+        return {"scan3d": _scan3d(doc)}
+    except Exception:  # noqa: BLE001 — the heights are extra; the plan never fails on them
+        _quiet_error("roomplan_import:scan3d")
+        return {}
 
 
 # ── The scan's heights, kept (the lofts, 2026-12-21: loft_finder.py) ─────────────────────────────────────────────────
@@ -855,36 +865,64 @@ def _face_outline(points: list[list[float]], faces: Any) -> list[tuple[float, fl
 
 
 # ── A scanning app's Full Dataset ZIP (2026-12-21) ──────────────────────────────────────────────────────────────────
-# OpenPlan3D's "Full Dataset" export is a zip holding the raw scan as RoomPlan JSON, "room.json" (in a folder of its
-# own, beside other files), the one export of that app that keeps every height. A zip with a room.json anywhere in it is
-# read by that JSON (the largest, should it hold several, and the warnings say so); any other zip is a USDZ, as before.
-# Only so much of it is ever inflated (ROOM_JSON_MAX), whatever size the zip declares.
-ROOM_JSON_MAX = 30_000_000
+# OpenPlan3D's "Full Dataset" export is a zip holding the raw scan as RoomPlan JSON, "room.json", the one export of
+# that app that keeps every height. Its real archive (2026-12-21, "stored-zip-v1", nothing compressed) names nothing
+# room.json: a manifest.json lists every file as {archivePath "payload/file_01357.json", originalPath "room.json",
+# role "original-geometry-json"}, beside hundreds of camera frames. So the scan is found by the manifest, else by a
+# member named room.json (in a folder or not; the largest, should there be several, and the warnings say so); any other
+# zip is a USDZ, as before. Only so much of it is ever inflated (ROOM_JSON_MAX), whatever size the zip declares. The
+# panel reads such a zip itself and sends only the scan (views/scan_zip.js): a real one is hundreds of MB.
+ROOM_JSON_MAX = 8_000_000
+SCAN_ROLE = "original-geometry-json"
+
+
+def _zip_read(z: zipfile.ZipFile, info: zipfile.ZipInfo, what: str) -> bytes:
+    try:
+        with z.open(info) as fh:
+            raw = fh.read(ROOM_JSON_MAX + 1)
+    except (zipfile.BadZipFile, OSError, RuntimeError, ValueError, EOFError, zlib.error) as exc:
+        raise RoomPlanParseError(f"The {what} in this ZIP could not be read") from exc
+    if len(raw) > ROOM_JSON_MAX:
+        raise RoomPlanParseError(f"The {what} in this ZIP is too large to be a room scan's")
+    return raw
+
+
+def _by_manifest(z: zipfile.ZipFile, infos: list) -> zipfile.ZipInfo | None:
+    """The member a Full Dataset ZIP's manifest.json names as the scan's room.json, or None."""
+    man = next((i for i in infos if i.filename.lower() == "manifest.json"), None)
+    if man is None:
+        return None
+    try:
+        doc = json.loads(_zip_read(z, man, "manifest").decode("utf-8-sig"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return None
+    files = [f for f in (doc.get("files") if isinstance(doc, dict) else None) or [] if isinstance(f, dict) and isinstance(f.get("archivePath"), str)]
+    named = [f for f in files if str(f.get("originalPath") or "").replace("\\", "/").rsplit("/", 1)[-1].lower() == "room.json"]
+    pick = next((f for f in named if f.get("role") == SCAN_ROLE), named[0] if named else None)
+    by_name = {i.filename: i for i in infos}
+    return by_name.get(pick["archivePath"]) if pick else None
 
 
 def parse_zip(data: bytes, level: str | None = None) -> dict[str, Any]:
     """A zip's raw bytes into parse_roomplan's contract: a Full Dataset ZIP by its room.json ("dataset": True on the
     answer), else a USDZ (parse_usdz). Raises RoomPlanParseError as they do."""
     try:
-        infos = zipfile.ZipFile(io.BytesIO(data)).infolist()
+        z = zipfile.ZipFile(io.BytesIO(data))
+        infos = z.infolist()
     except (zipfile.BadZipFile, ValueError, OSError) as exc:
         raise RoomPlanParseError("Not a USDZ file (it could not be opened)") from exc
     scans = [i for i in infos if not i.is_dir() and i.filename.replace("\\", "/").rsplit("/", 1)[-1].lower() == "room.json"]
-    if not scans:
+    pick = _by_manifest(z, infos)
+    if pick is None and not scans:
         return parse_usdz(data, level)
-    pick = max(scans, key=lambda i: i.file_size)
-    try:
-        with zipfile.ZipFile(io.BytesIO(data)).open(pick) as fh:
-            raw = fh.read(ROOM_JSON_MAX + 1)
-    except (zipfile.BadZipFile, OSError, RuntimeError, ValueError, EOFError, zlib.error) as exc:
-        raise RoomPlanParseError("The scan in this ZIP (room.json) could not be read") from exc
-    if len(raw) > ROOM_JSON_MAX:
-        raise RoomPlanParseError("The scan in this ZIP is too large to be a room scan")
+    if pick is None:
+        pick = max(scans, key=lambda i: i.file_size)
+    raw = _zip_read(z, pick, "scan (room.json)")
     if raw[:2] == b"PK":
         raise RoomPlanParseError("Not a valid RoomPlan JSON file (could not read it as JSON)")
     parsed = parse_roomplan(raw, level)
     parsed["dataset"] = True
-    if len(scans) > 1:
+    if len(scans) > 1 and pick in scans:
         parsed["warnings"].append(f"The ZIP holds {len(scans)} scans (room.json); the largest was read")
     return parsed
 

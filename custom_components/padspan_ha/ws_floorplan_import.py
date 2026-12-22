@@ -124,4 +124,5 @@ async def ws_floorplan_import_roomplan(hass: HomeAssistant, connection, msg) -> 
     except RoomPlanParseError as exc:
         connection.send_error(msg["id"], "parse_failed", str(exc))
         return
+    result.pop("scan3d", None)       # the scan's heights (read for its lofts): nothing the candidate shows
     connection.send_result(msg["id"], result)

@@ -815,6 +815,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "scan_correct",                                 # a room scan corrects its floor's plan, and "This plan's size looks wrong"
     "scan_lineup",                                  # a room scan lined up with its plan by hand: laid over it, or tie points
     "scan_lofts",                                   # the lofts a room scan shows: Keep, Not a loft, Undo
+    "scan_zip",                                     # a Full Dataset ZIP read in the browser: only its scan sent
     "scan_rooms",                                   # the scanned rooms a plan's correction learns from, their ticks and disagreement
     "room_snap",                                    # drawing rooms in Edit and Layout: corners that land, Straighten edges
     "person_home", "room_spot",                     # one rule for "is this person home"; where a room-only device stands
