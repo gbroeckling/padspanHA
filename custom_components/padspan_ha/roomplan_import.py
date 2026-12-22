@@ -893,12 +893,18 @@ def _walls_box(walls: list) -> list[tuple[float, float]]:
 
 
 def one_room(frame: dict[str, Any]) -> bool:
-    """Whether a scan is of one room, so a room picked for it can take it: one room's outline, or none and walls that
-    enclose no more than a room (PICK_BOX_M2). A scan of several rooms is placed by autoplace among them, never into
-    one picked."""
+    """Whether a scan is of one room, so a room picked for it can take it: one room's outline with no more partitions
+    inside it than a room has, or none and walls that enclose no more than a room (PICK_BOX_M2). A scan of several rooms
+    is placed by autoplace among them, never into one picked."""
     rooms = [r for r in frame.get("rooms") or [] if len(r.get("points_m") or []) >= 3]
     if rooms:
-        return len(rooms) == 1
+        if len(rooms) > 1:
+            return False
+        # One outline holding partitions (a whole floor's scan read round its outside walls: review 2026-12-21) is of
+        # several rooms: as much wall inside it as plan_file_import calls a floor's.
+        from .plan_file_import import INSIDE_WALLS_M, _walls_inside  # noqa: PLC0415 — plan_file_import imports this module
+        inner = [{"a_m": list(a[:2]), "b_m": list(b[:2])} for a, b in frame.get("walls") or []]
+        return _walls_inside([list(p[:2]) for p in rooms[0]["points_m"]], inner) < INSIDE_WALLS_M
     walls = [(tuple(a[:2]), tuple(b[:2])) for a, b in frame.get("walls") or [] if math.dist(a, b) > 0.05]
     return bool(walls) and _poly_area(_walls_box(walls)) <= PICK_BOX_M2
 
