@@ -573,6 +573,37 @@ def _barrier_ok(b: Any, fl: str) -> bool:
     return isinstance(b, dict) and str(b.get("floor_id") or "") == fl and len(b.get("points_m") or []) >= 2
 
 
+def ways(cs: list[dict]) -> tuple[tuple[float, float], float, list[tuple[str, list[dict]]]]:
+    """One pair of rooms' crossings (crossings(), one floor) as the ways through between them: the boundary's way (along
+    it), how far the crossings spread along it, and ("open_space", all of them) where 2 x CROSS_MIN or more spread
+    OPEN_SPACE_M or more, else ("doorway", the crossings within CROSS_JOIN_M of a group's middle) for each place. The
+    room-connection graph reads the same ways (room_graph.derive)."""
+    # The boundary's way: across the mean way the robot went (each crossing turned to point the same way).
+    ux, uy = cs[0]["b"][0] - cs[0]["a"][0], cs[0]["b"][1] - cs[0]["a"][1]
+    sx = sy = 0.0
+    for c in cs:
+        dx, dy = c["b"][0] - c["a"][0], c["b"][1] - c["a"][1]
+        if dx * ux + dy * uy < 0:
+            dx, dy = -dx, -dy
+        sx, sy = sx + dx, sy + dy
+    n_ = math.hypot(sx, sy) or 1.0
+    vx, vy = -sy / n_, sx / n_                              # along the boundary
+    proj = [c["mid"][0] * vx + c["mid"][1] * vy for c in cs]
+    span = max(proj) - min(proj)
+    if len(cs) >= 2 * CROSS_MIN and span >= OPEN_SPACE_M:
+        return (vx, vy), span, [("open_space", list(cs))]
+    clusters: list[list[dict]] = []
+    for c in cs:
+        for g in clusters:
+            gx, gy = statistics.fmean(q["mid"][0] for q in g), statistics.fmean(q["mid"][1] for q in g)
+            if math.dist((gx, gy), c["mid"]) <= CROSS_JOIN_M:
+                g.append(c)
+                break
+        else:
+            clusters.append([c])
+    return (vx, vy), span, [("doorway", g) for g in clusters]
+
+
 def doors(trks, rooms: dict, barriers: list[dict]) -> list[dict]:
     """Questions about doors and openings, from where the robot crossed between rooms."""
     cx = crossings(trks, rooms)
@@ -581,19 +612,8 @@ def doors(trks, rooms: dict, barriers: list[dict]) -> list[dict]:
     for c in cx:
         pairs.setdefault((c["floor_id"], c["rooms"]), []).append(c)
     for (fl, rms), cs in sorted(pairs.items()):
-        # The boundary's way: across the mean way the robot went (each crossing turned to point the same way).
-        ux, uy = cs[0]["b"][0] - cs[0]["a"][0], cs[0]["b"][1] - cs[0]["a"][1]
-        sx = sy = 0.0
-        for c in cs:
-            dx, dy = c["b"][0] - c["a"][0], c["b"][1] - c["a"][1]
-            if dx * ux + dy * uy < 0:
-                dx, dy = -dx, -dy
-            sx, sy = sx + dx, sy + dy
-        n_ = math.hypot(sx, sy) or 1.0
-        vx, vy = -sy / n_, sx / n_                          # along the boundary
-        proj = [c["mid"][0] * vx + c["mid"][1] * vy for c in cs]
-        span = max(proj) - min(proj)
-        if len(cs) >= 2 * CROSS_MIN and span >= OPEN_SPACE_M:
+        (vx, vy), span, groups = ways(cs)
+        if groups[0][0] == "open_space":
             mx, my = statistics.fmean(c["mid"][0] for c in cs), statistics.fmean(c["mid"][1] for c in cs)
             out.append({"id": _fid("open_space", fl, *rms), "kind": "open_space", "group": "doors", "floor_id": fl,
                         "rooms": list(rms), "at": {"x_m": round(mx, 2), "y_m": round(my, 2)},
@@ -601,16 +621,7 @@ def doors(trks, rooms: dict, barriers: list[dict]) -> list[dict]:
                         "evidence": {"crossings": len(cs), "span_m": round(span, 1),
                                      "cleans": len({c["outing"] for c in cs})}})
             continue
-        clusters: list[list[dict]] = []
-        for c in cs:
-            for g in clusters:
-                gx, gy = statistics.fmean(q["mid"][0] for q in g), statistics.fmean(q["mid"][1] for q in g)
-                if math.dist((gx, gy), c["mid"]) <= CROSS_JOIN_M:
-                    g.append(c)
-                    break
-            else:
-                clusters.append([c])
-        for g in clusters:
+        for _kind, g in groups:
             if len(g) < CROSS_MIN:
                 continue
             mx, my = statistics.fmean(q["mid"][0] for q in g), statistics.fmean(q["mid"][1] for q in g)

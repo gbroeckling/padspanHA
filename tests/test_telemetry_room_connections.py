@@ -121,7 +121,8 @@ def test_the_owner_s_changes_are_counted_and_a_refused_one_never(monkeypatch):
     async def _derive(_h):
         return [dict(derived)]
     monkeypatch.setattr(RC, "async_derive", _derive)
-    mdl = SimpleNamespace(data={}, store=SimpleNamespace(async_save=AsyncMock()), room_geometry_m=lambda: rooms)
+    mdl = SimpleNamespace(data={}, store=SimpleNamespace(async_save=AsyncMock()), room_geometry_m=lambda: rooms,
+                          floor_base_elevations_m=lambda: {"main": 0.0})
     h = MagicMock()
     h.data = {DOMAIN: {DATA_SETTINGS: SimpleNamespace(data={"telemetry_enabled": True}), DATA_MODEL: mdl}}
     conn = MagicMock()

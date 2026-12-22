@@ -67,13 +67,15 @@ def judge(points: list[dict], site: SpatialSite, room_at: Callable[[float, float
           readings: list[dict] | None = None, kinds: tuple[str, ...] = KINDS,
           excluded: frozenset[str] = frozenset(), leave: frozenset[str] | set[str] = frozenset(),
           floor_of: Callable[[dict], str] | None = None,
-          each: Callable[[str, dict, str, str, tuple[float, float] | None, str], None] | None = None) -> dict[str, dict[str, dict]]:
+          each: Callable[[str, dict, str, str, tuple[float, float] | None, str], None] | None = None,
+          pick: Callable[[list[dict]], list[int]] | None = None) -> dict[str, dict[str, dict]]:
     """{"own": {kind: score}, "robot": {kind: score}}. points: calibration's; readings: the robot's spots that are not
     calibration points (vacuum_findings.beacon_points), tested only, never learnt from. leave: points never tested
     (the ones a change is about, so before and after are asked of the same spots).
     floor_of: the floor is guessed too, for the spot (a visit), and a place on a wrong floor is in no right room;
     without it the floor is taken as known. each: told every answer (the set, the visit, its true room, the floor the
-    guess is on, the guess or None, the guess's room)."""
+    guess is on, the guess or None, the guess's room). pick: which of a set's visits are tested (their indexes), where
+    a caller needs other than MAX_SPOTS of them at random (room_graph.judge: whole sittings)."""
     train = rm.visits(points, excluded)
     extra = [v for v in rm.visits(readings or [], excluded) if v["robot"]]
     tests = [(v, "robot" if v["robot"] else "own") for v in train + extra
@@ -81,7 +83,7 @@ def judge(points: list[dict], site: SpatialSite, room_at: Callable[[float, float
     sets: dict[str, list[dict]] = {}
     for name in ("own", "robot"):
         vs = [v for v, n in tests if n == name]
-        sets[name] = [vs[i] for i in _sample(list(range(len(vs))))]
+        sets[name] = [vs[i] for i in (pick(vs) if pick else _sample(list(range(len(vs)))))]
     tm = rm.terms(train, site)
     cells = {"visits": rm.cells(train, tm, lambda i: not train[i]["robot"]), "visits_robot": rm.cells(train, tm)}
     usable = [p for p in points if isinstance(p.get("x_m"), (int, float)) and isinstance(p.get("y_m"), (int, float))]

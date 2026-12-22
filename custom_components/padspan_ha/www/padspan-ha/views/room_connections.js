@@ -9,7 +9,9 @@
 // connections" on, and only where the house's own test finds them better. Its words are group mapping.
 //
 //   createRoomConnectionsCard(host)   {node, open()}: host {callWS(msg), toast(text, bad), errorText(e) (the host's
-//                                     words for a refusal), floors() ([{id, name}], optional: the floors' names, in order)}
+//                                     words for a refusal), floors() ([{id, name}], optional: the floors' names, in order),
+//                                     isAdmin() (optional: false for a user who is no administrator, who sees the list
+//                                     without its switches, as maps.js does Upload)}
 //
 // open() reads room_connections_get; each change is one room_connections_set, and the card is drawn again from the
 // payload it returns.
@@ -97,12 +99,15 @@ export function createRoomConnectionsCard(host){
     draw();
   }
 
+  const canEdit = () => !host.isAdmin || host.isAdmin() !== false;
+
   function item(lk){
     const box = mk("div", S.item);
     box.setAttribute("data-room-conn", "link-" + lk.id);
     box.appendChild(mk("span", "font-size:13px;font-weight:600", `${room(lk.a)} ↔ ${room(lk.b)}`));
-    box.appendChild(mk("span", S.muted, [kindWords(lk.kind), (SOURCE[lk.source] || (() => ""))(), lk.edited ? t("changed by you") : ""]
-      .filter(Boolean).join(" · ")));
+    box.appendChild(mk("span", S.muted, [kindWords(lk.kind), (SOURCE[lk.source] || (() => ""))(), lk.edited ? t("changed by you") : "",
+      !canEdit() && lk.enabled === false ? t("Off") : ""].filter(Boolean).join(" · ")));
+    if (!canEdit()) return box;
     const on = mk("input");
     on.type = "checkbox";
     on.checked = lk.enabled !== false;
@@ -164,6 +169,7 @@ export function createRoomConnectionsCard(host){
       node.appendChild(u);
     }
     // Add a connection: two rooms (the second may be Outside) and a kind. A robovac passage is the robovac's to find.
+    if (!canEdit()) return;
     node.appendChild(mk("div", S.sub, t("Add a connection")));
     const rooms = (d.rooms || []).map(r => [r.name, r.name]);
     const a = select("add-a", rooms);

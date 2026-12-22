@@ -112,9 +112,8 @@ connections**:
   walked);
 - stairs: the room at their foot and the room at their top;
 - a door with no room behind it: a way outdoors;
-- the ways your robovac drove from room to room, on its map and on its tracks;
-- the passages a phone scan's outline was closed across (one the scan was unsure of, glass perhaps,
-  starts off);
+- the ways your robovac drove from room to room: on its map, and, while **Use the rooms'
+  connections** is on, on its tracks (one place it went through in two cleans or more);
 - a room beside a double-height room on the floor below: a loft edge, by the same rule the 3D house
   draws its railing.
 
@@ -126,12 +125,12 @@ too: for that room nothing changes.
 
 **Use the rooms' connections** (Settings → Tracking → Positioning Choices, off by default) lets the
 room vote read them: a move between two rooms on one floor with no way between them needs every
-vote in the window instead of most of them, a move between a loft and the room it looks into needs
-every vote with no help from the solved position, and a change across an open-plan divider waits for
-the vote instead of following one strong reading. Moves to another floor are left to the floor's own
-rules. It is used only where PadSpan's own test, on your calibration spots and the robovac's, finds
-it better than the usual rule (rooms 8 m apart); the row in Room connections says what the test
-found.
+vote in the window instead of most of them (two rooms drawn wall to wall keep the usual rule: they
+may be open to each other), so does a move between a loft and the room it looks into, and a change
+across an open-plan divider waits for the vote instead of following one strong reading. Moves to
+another floor are left to the floor's own rules. It is used only where PadSpan's own test, on your
+calibration spots and the robovac's (the robovac's alone where it has no others), finds it clearly
+better than the usual rule (rooms 8 m apart); the row in Room connections says what the test found.
 
 ## A receiver that hears the neighbours
 

@@ -21,7 +21,9 @@ makes the model again.
 With positioning_floor_choice on the same run also asks what this house should weigh a floor by
 (floor_choice.judge): "floors", beside the rest. Off, that is neither worked out nor kept. With
 positioning_room_connections on it also asks whether the rooms' connections (room_graph.judge) make the room vote better
-than its 8 m rule: "connections", with the links' signature it judged; links changed since are asked about again.
+than its 8 m rule: "connections", with the links' signature it judged; links changed since are asked about again. A
+house with no calibration spots runs too while that is on, for its robovac's spots: the radio model there stays as it
+was (too few), and only the connections are judged.
 
 What is in use is kept in the calibration store beside the points it came from, "radio": {"kind", "sig", "made",
 "since", "visits", "scores", "before"} and, for the visits kinds, "rx", "level" and "house". It is worked out from the
@@ -71,17 +73,10 @@ def floors_on(hass) -> bool:
     return (getattr(st, "data", None) or {}).get("positioning_floor_choice") is True
 
 
-def connections_on(hass) -> bool:
-    st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
-    return (getattr(st, "data", None) or {}).get("positioning_room_connections") is True
-
-
 def _links(hass) -> list[dict] | None:
     """The stored room connections while positioning_room_connections is on, else None."""
-    if not connections_on(hass):
-        return None
-    mdl = hass.data.get(DOMAIN, {}).get(DATA_MODEL)
-    return rg.clean((getattr(mdl, "data", None) or {}).get(rg.KEY))["links"]
+    from . import room_connections as rc  # noqa: PLC0415 - its websocket commands import this module's radio()
+    return rc.stored(hass)["links"] if rc.on(hass) else None
 
 
 def _connections_judged(hass) -> bool:
@@ -142,10 +137,12 @@ def watch(coord: Any) -> None:
             return
         st["looked"] = now
         cal, mdl = dom.get(DATA_CALIBRATION), dom.get(DATA_MODEL)
-        if cal is None or mdl is None or not (cal.data.get("points") or []):
+        points = cal.data.get("points") if cal is not None else None
+        if cal is None or mdl is None or points is None or not (points or _links(hass) is not None):
             return
         sig = signature(st, cal, mdl)
-        if sig == radio(hass).get("sig") and ("floors" in radio(hass) or not floors_on(hass)) and _connections_judged(hass):
+        if (sig == radio(hass).get("sig") and ("floors" in radio(hass) or not floors_on(hass) or not points)
+                and _connections_judged(hass)):
             st["sig"] = sig
             return
         if sig != st.get("sig"):
@@ -194,8 +191,9 @@ def in_use(cal: Any) -> str:
 def work(points: list[dict], site: Any, geometry: dict, readings: list[dict], excluded: frozenset[str], current: str,
          floors: bool = False, links: list[dict] | None = None) -> dict:
     """Judged and made, off the event loop, on copies only. floors: what to weigh a floor by as well. links: the rooms'
-    connections to judge as well (None: not asked)."""
-    res = fj.judge(points, site, fj.rooms(geometry), readings=readings, excluded=excluded)
+    connections to judge as well (None: not asked). No calibration spots: no radio model or floor choice to judge (too
+    few, as it was), the connections still on the robovac's spots."""
+    res = fj.judge(points, site, fj.rooms(geometry), readings=readings, excluded=excluded) if points else {}
     kind, why = fj.choose(res, current)
     out: dict[str, Any] = {"kind": kind, "why": why, "by": fj.deciding(res),
                            "scores": {s: v.get(kind) for s, v in res.items()}, "before": {s: v.get(current) for s, v in res.items()}}
@@ -205,7 +203,7 @@ def work(points: list[dict], site: Any, geometry: dict, readings: list[dict], ex
         model = rm.solve(rm.cells(vs, tm), site)
         out.update(visits=len(vs), rx={s: [*v, rm.r_squared(vs, tm, model, s)] for s, v in model["rx"].items()},
                    level=model["level"], house=model["house"])
-    if floors:
+    if floors and points:
         out["floors"] = fc.judge(points, site, geometry, kind=kind, readings=readings, excluded=excluded)
     if links is not None:
         out["connections"] = rg.judge(points, site, geometry, links, kind=kind, readings=readings, excluded=excluded)
@@ -304,6 +302,6 @@ def summary(hass) -> dict[str, Any] | None:
     out = {k: r.get(k) for k in ("kind", "why", "by", "made", "visits", "scores", "before")}
     if floors_on(hass) and isinstance(r.get("floors"), dict):
         out["floors"] = {k: r["floors"].get(k) for k in ("use", "why", "spots", "today", "house")}
-    if connections_on(hass) and isinstance(r.get("connections"), dict):
+    if _links(hass) is not None and isinstance(r.get("connections"), dict):
         out["connections"] = {k: r["connections"].get(k) for k in ("use", "why", "moves", "before", "after")}
     return out

@@ -48,8 +48,9 @@ PIECES = {
 PASSAGES = [("g", [1, 4, 2, 4]),                 # Hall | Living, where the robovac drove
             ("g", [4, 1.6, 4, 2.4])]             # through the Hall's door: that door, once
 SCANS = [{"floor_id": "g", "a_m": [8, 1], "b_m": [8, 2], "ref": "map1:0", "confirm": True}]
-CROSS = [{"rooms": ("Living", "Atrium"), "floor_id": "g", "a": (7.8, 6), "b": (8.2, 6), "mid": (8, 6)}] * 3 \
-    + [{"rooms": ("Hall", "Atrium"), "floor_id": "g", "a": (3.8, 1), "b": (8.2, 1), "mid": (6, 1)}] * 2
+CROSS = [{"rooms": ("Living", "Atrium"), "floor_id": "g", "a": (7.8, 6), "b": (8.2, 6), "mid": (8, 6), "outing": o}
+         for o in ("clean1", "clean1", "clean2")] \
+    + [{"rooms": ("Hall", "Atrium"), "floor_id": "g", "a": (3.8, 1), "b": (8.2, 1), "mid": (6, 1), "outing": "clean1"}] * 2
 
 
 def _house():
@@ -83,6 +84,17 @@ def test_a_door_with_no_room_beyond_goes_outdoors():
     assert ("exterior", "drawn", frozenset(("Kitchen", rg.OUTSIDE))) in got
     # A map wall named a door is a door: the front door, out to the yard.
     assert got[("exterior", "drawn", frozenset(("Living", "Yard")))]["from"] == "wall:bar_front"
+
+
+def test_an_inside_door_to_a_space_nobody_drew_is_not_outdoors():
+    # Two rooms with an undrawn corridor between them: the door into the corridor is no way out, the one on the far wall is.
+    rooms = {"A": _sq(0, 0, 4, 4, "g"), "B": _sq(6, 0, 10, 4, "g")}
+    house = rg.House(rooms, {"g": {"elev": 0.0, "h": 2.5}})
+    doors = {"door_00000010": {"kind": "door", "floor_id": "g", "a_m": [4, 1.5], "b_m": [4, 2.5]},
+             "door_00000011": {"kind": "door", "floor_id": "g", "a_m": [0, 1.5], "b_m": [0, 2.5]}}
+    links = rg.derive(house, openings=doors)
+    assert [(lk["from"], lk["b"]) for lk in links] == [("opening:door_00000011", rg.OUTSIDE)]
+    assert rg.derive(house, passages=[("g", [4, 1.5, 4, 2.5])]) == []                 # a robovac's way there neither
 
 
 def test_a_window_a_plain_wall_and_a_sofa_are_no_way_through():
@@ -126,6 +138,30 @@ def test_the_robovac_crossing_often_with_nothing_else_there_is_a_passage():
     got = _pairs(_derived())
     assert ("passage", "robovac", frozenset(("Living", "Atrium"))) in got
     assert not any(k[2] == frozenset(("Hall", "Atrium")) for k in got)            # twice is not enough
+
+
+def _cross(n, mid, cleans):
+    return [{"rooms": ("Living", "Atrium"), "floor_id": "g", "a": (mid[0] - 0.2, mid[1]), "b": (mid[0] + 0.2, mid[1]),
+             "mid": mid, "outing": cleans[i % len(cleans)]} for i in range(n)]
+
+
+def test_a_robovac_way_is_one_place_crossed_in_more_than_one_clean():
+    house = _house()
+    passages = lambda cs: [lk for lk in rg.derive(house, crossings=cs) if lk["kind"] == "passage"]   # noqa: E731
+    assert passages(_cross(6, (8, 6), ["clean1"])) == []                          # one clean's back and forth
+    # Three crossings, but each a metre and more from the next: three places once each, no way.
+    assert passages(_cross(1, (8, 5), ["c1"]) + _cross(1, (8, 6.5), ["c2"]) + _cross(1, (8, 8), ["c3"])) == []
+    one = passages(_cross(2, (8, 5), ["c1"]) + _cross(1, (8, 5.3), ["c2"]) + _cross(2, (8, 8.5), ["c3"]))
+    assert len(one) == 1 and round(rg._mid(one[0])[1]) == 5                       # the place crossed in two cleans
+    # Crossings all along a boundary (vacuum_findings' open space): one way.
+    assert len(passages(_cross(3, (8, 5), ["c1", "c2"]) + _cross(3, (8, 8.5), ["c3", "c4"]))) == 1
+    # An unsure scan passage there (off) is no way yet: the robovac's still counts. One turned on is that way.
+    unsure = [{"floor_id": "g", "a_m": [8, 6.5], "b_m": [8, 7.5], "ref": "m:0", "confirm": True}]
+    assert len([lk for lk in rg.derive(house, scan_passages=unsure, crossings=_cross(3, (8, 5), ["c1", "c2"]))
+                if lk["source"] == "robovac"]) == 1
+    sure = [{**unsure[0], "confirm": False}]
+    assert not [lk for lk in rg.derive(house, scan_passages=sure, crossings=_cross(3, (8, 5), ["c1", "c2"]))
+                if lk["source"] == "robovac"]
 
 
 def test_a_loft_is_worked_out_from_heights_where_no_edge_is_drawn():
@@ -227,6 +263,50 @@ def test_the_owners_edits():
     assert "edited" not in back["links"][0]
 
 
+def test_the_owners_links_come_first_wherever_the_cap_cuts():
+    many = [{"id": f"rc_d{i:07d}", "a": f"R{i}", "b": f"R{i + 1}", "kind": "door", "source": "drawn"} for i in range(rg.MAX_LINKS)]
+    his = {"id": "rc_owner0001", "a": "X", "b": "Y", "kind": "door", "source": "owner"}
+    assert his["id"] in {lk["id"] for lk in rg.clean({"links": many + [his]})["links"]}
+    kept, _ = rg.merge({"links": [his]}, many)
+    assert len(kept["links"]) == rg.MAX_LINKS and kept["links"][0]["id"] == his["id"]
+    full, _ = rg.merge(None, many)
+    added, err = rg.edit(full, {"do": "add", "a": "R1", "b": "R5", "kind": "door"}, {f"R{i}": "g" for i in range(9)})
+    assert err is None and rg.merge(added, many)[0]["links"][0]["source"] == "owner"
+
+
+def test_merge_matches_every_exact_id_before_a_near_one():
+    # Two robovac passages between the same rooms 0.8 m apart; the first read again 0.4 m on (a new id), as near the
+    # second as its own: the second, read again as it was, keeps its id, and the moved one takes the first's.
+    p1 = rg._link("passage", "Hall", "Living", "g", "g", "robovac", "robovac:g:3:8", [[1, 4], [2, 4]])
+    p2 = rg._link("passage", "Hall", "Living", "g", "g", "robovac", "robovac:g:5:8", [[1.8, 4], [2.8, 4]])
+    moved = rg._link("passage", "Hall", "Living", "g", "g", "robovac", "robovac:g:4:8", [[1.4, 4], [2.4, 4]])
+    got, _ = rg.merge({"links": [p2, p1]}, [moved, p2])
+    assert {lk["id"]: rg._mid(lk)[0] for lk in got["links"]} == {p1["id"]: 1.9, p2["id"]: 2.3}
+
+
+def test_a_set_that_changes_nothing_leaves_a_derived_link_derived():
+    view, _ = rg.merge(None, _derived())
+    door = next(lk for lk in view["links"] if {lk["a"], lk["b"]} == {"Hall", "Kitchen"})
+    for op in ({}, {"enabled": True}, {"kind": "door"}):
+        same, err = rg.edit(view, {"do": "set", "id": door["id"], **op}, {})
+        assert err is None and "edited" not in next(lk for lk in same["links"] if lk["id"] == door["id"])
+
+
+def test_stairs_he_adds_go_bottom_to_top_and_a_few_steps_are_no_floor_change():
+    rooms, elev = {"Hall": "g", "Office": "u"}, {"g": 0.0, "u": 2.6}
+    view, _ = rg.edit(None, {"do": "add", "a": "Office", "b": "Hall", "kind": "stairs"}, rooms, elev)
+    lk = view["links"][0]
+    assert (lk["a"], lk["a_floor"], lk["b"], lk["b_floor"]) == ("Hall", "g", "Office", "u")
+    assert rg.stairs(view["links"])[0]["bottom"] == "Hall"
+    steps = {"id": "rc_steps", "a": "Hall", "b": "Living", "a_floor": "g", "b_floor": "g", "kind": "stairs", "source": "drawn"}
+    assert rg.stairs([steps]) == [] and _graph([steps]).level("Hall", "Living") == "near"
+
+
+def test_a_newer_padspans_value_is_read_and_never_taken_for_this_ones():
+    assert rg.newer({"version": rg.VERSION + 1, "links": []}) and not rg.newer({"version": rg.VERSION})
+    assert not rg.newer(None) and not rg.newer({"version": True}) and not rg.newer({"version": "9"})
+
+
 def test_a_rename_and_a_removed_room():
     view, _ = rg.merge(None, _derived())
     n = rg.rename(view, "Hall", "Foyer")
@@ -238,7 +318,7 @@ def test_a_rename_and_a_removed_room():
 # ── what a move is ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _graph(links=None):
-    return rg.Graph(rg.merge(None, _derived() if links is None else links)[0]["links"], rg.centres(ROOMS))
+    return rg.Graph(rg.merge(None, _derived() if links is None else links)[0]["links"], rg.centres(ROOMS), ROOMS)
 
 
 def test_levels():
@@ -246,11 +326,29 @@ def test_levels():
     assert g.level("Hall", "Kitchen") == "near"                 # a door
     assert g.level("Hall", "Living") == "near"                  # the robovac drove through
     assert g.level("Hall", "Atrium") == "far"                   # through the living room at least
+    assert g.level("Kitchen", "Atrium") is None                 # drawn touching, no way known: may well be open
     assert g.level("Loft", "Atrium") == "see"                   # seen into, never walked
     assert g.level("Living", "Office") is None                  # the stairs: a floor change is the floor rules' to judge
     assert g.level("Office", "Hall") is None                    # another floor, no stairs between: as before
     assert g.level("Hall", "Hall") is None and g.level(None, "Hall") is None
     assert g.hops("Hall", "Atrium") == 2 and g.hops("Office", "Kitchen") == 2 and g.hops("Office", "Loft") is None
+
+
+def test_stairs_beside_a_loft_never_make_it_a_walk():
+    # A loft link and stairs between the same two rooms on two floors: still only "see", never "near".
+    links = [{"id": "rc_l", "a": "Loft", "b": "Atrium", "a_floor": "u", "b_floor": "g", "kind": "loft", "source": "drawn"},
+             {"id": "rc_s", "a": "Atrium", "b": "Loft", "a_floor": "g", "b_floor": "u", "kind": "stairs", "source": "owner"}]
+    g = _graph(links)
+    assert g.level("Loft", "Atrium") == "see" and g.level("Atrium", "Loft") == "see"
+    assert _graph(links[1:]).level("Atrium", "Loft") is None                       # stairs alone: the floor's rules
+
+
+def test_a_rooms_floor_is_where_it_is_drawn_now():
+    # A link stored while the office was on the ground floor; it has moved up since: no longer a walk on one floor.
+    links = [{"id": "rc_o", "a": "Kitchen", "b": "Office", "a_floor": "g", "b_floor": "g", "kind": "door", "source": "owner"}]
+    assert rg.Graph(links).level("Kitchen", "Office") == "near"                    # the link's own floors
+    assert _graph(links).level("Kitchen", "Office") is None                        # the plan's: another floor
+    assert "Office" not in _graph(links).known
 
 
 def test_a_room_with_no_link_on_its_floor_is_as_before():
@@ -269,7 +367,7 @@ def test_a_link_turned_off_counts_for_nothing():
     view, _ = rg.merge(None, _derived())
     door = next(lk for lk in view["links"] if {lk["a"], lk["b"]} == {"Hall", "Kitchen"})
     view, _ = rg.edit(view, {"do": "set", "id": door["id"], "enabled": False}, {})
-    assert rg.Graph(view["links"]).level("Hall", "Kitchen") == "far"
+    assert rg.Graph(view["links"], geometry=ROOMS).level("Hall", "Kitchen") is None     # as with none: they touch
     assert rg.signature(view["links"]) != rg.signature(rg.merge(None, _derived())[0]["links"])
 
 
@@ -297,7 +395,12 @@ def _spots(n, true_rooms, guesses, who="phone"):
             for i in range(n)], [(f"p{i}", t, g) for i, (t, g) in enumerate(zip(true_rooms, guesses))]
 
 
-def _judge(monkeypatch, own, robot=(), links=None):
+# The atrium a metre off the kitchen and the living room: no wall shared, and its middle still under 8 m from the
+# kitchen's (near by the old rule).
+APART = {**ROOMS, "Atrium": _sq(9, 0, 12, 10, "g")}
+
+
+def _judge(monkeypatch, own, robot=(), links=None, geometry=APART):
     from custom_components.padspan_ha import fabric_judge as fj
 
     pts = [p for p, _r in own] + [p for p, _r in robot]
@@ -308,7 +411,7 @@ def _judge(monkeypatch, own, robot=(), links=None):
             each(name, {"ids": [pid], "sender": "x"}, true, "g", (0, 0), guess)
     monkeypatch.setattr(fj, "judge", fake)
     site = SimpleNamespace(positions={})
-    return rg.judge([p for ps in pts for p in ps], site, ROOMS, links if links is not None else rg.merge(None, _derived())[0]["links"], kind="lines")
+    return rg.judge([p for ps in pts for p in ps], site, geometry, links if links is not None else rg.merge(None, _derived())[0]["links"], kind="lines")
 
 
 def test_judge_uses_the_graph_only_where_it_is_clearly_better(monkeypatch):
@@ -327,6 +430,52 @@ def test_judge_keeps_the_old_rule_where_the_graph_only_slows_real_moves(monkeypa
     true = ["Kitchen"] * 2 + ["Atrium"] * 3 + ["Kitchen"] * 2 + ["Atrium"] * 3
     res = _judge(monkeypatch, [_spots(10, true, true), _spots(10, true, true, "tag")])
     assert res["why"] == "kept" and res["use"] is False and res["lost"] > 0
+
+
+def test_clearly_better_is_an_exact_sign_test():
+    assert not rg._clear(4, 0) and not rg._clear(5, 0) and rg._clear(6, 0)        # 1 in 16, 1 in 32, 1 in 64
+    assert not rg._clear(7, 3) and rg._clear(15, 3) and not rg._clear(3, 3) and not rg._clear(0, 0)
+    assert rg.ODDS == 0.025
+
+
+def test_judge_four_won_none_lost_is_not_enough(monkeypatch):
+    true = ["Kitchen"] * 12
+    guesses = ["Kitchen", "Kitchen", "Atrium"] * 4                                  # four spots only the graph gets
+    res = _judge(monkeypatch, [_spots(12, true, guesses)])
+    assert (res["won"], res["lost"]) == (4, 0) and res["why"] == "kept" and res["use"] is False
+
+
+def test_the_robovacs_spots_are_judged_without_the_links_of_its_own_tracks(monkeypatch):
+    # The atrium is known on its floor only through the robovac's crossings: its own spots cannot judge that link.
+    true, guesses = ["Kitchen"] * 30, ["Kitchen", "Atrium"] * 15
+    links = rg.merge(None, rg.derive(_house(), openings=OPENINGS, crossings=CROSS))[0]["links"]
+    assert any(lk["from"].startswith("crossing:") for lk in links)
+    robot = _judge(monkeypatch, [], robot=[_spots(30, true, guesses, "robot")], links=links)
+    assert robot["by"] == "robot" and robot["won"] == 0 and robot["use"] is False
+    own = _judge(monkeypatch, [_spots(30, true, guesses)], links=links)
+    assert own["by"] == "own" and own["won"] > 0 and own["use"] is True
+
+
+def test_judge_tests_whole_sittings(monkeypatch):
+    from custom_components.padspan_ha import fabric_judge as fj
+    # Four sittings of one phone, an hour apart: 60, 60, 60 and 20 spots.
+    sizes = [60, 60, 60, 20]
+    pts, starts, n = [], [], 0
+    for k, size in enumerate(sizes):
+        starts.append(n)
+        for i in range(size):
+            pts.append({"id": f"p{n}", "device_id": "phone", "collected_at": f"2026-12-01T{10 + k:02d}:{i // 60:02d}:{i % 60:02d}+00:00"})
+            n += 1
+    got = []
+
+    def fake(points, site, room_at, *, pick, **kw):
+        got.extend(pick([{"ids": [p["id"]]} for p in points]))
+    monkeypatch.setattr(fj, "judge", fake)
+    rg.judge(pts, SimpleNamespace(positions={}), ROOMS, [], kind="lines")
+    assert len(got) == fj.MAX_SPOTS and got == sorted(got)
+    for s0, size in zip(starts, sizes):
+        mine = [i for i in got if s0 <= i < s0 + size]
+        assert mine == list(range(s0, s0 + len(mine)))                             # each sitting from its start, unbroken
 
 
 def test_judge_with_too_few_moves_says_so(monkeypatch):
@@ -356,7 +505,10 @@ def test_each_number_is_held_to_its_source():
     assert float(re.search(r"RAIL_H = ([0-9.]+);", js).group(1)) == rg.RAIL_H
     assert (rg.CROSS_MIN, rg.SAME_M, rg.TOUCH_MIN_M) == (vf.CROSS_MIN, vf.CROSS_JOIN_M, vf.DOOR_W[0])
     assert rg.CENTRE_M == pc._VG_ADJACENT_THRESHOLD_M
-    assert (rg.SEQ_GAP_S, rg.SIGMAS) == (fc.SITTING_S, fc.SIGMAS)
+    assert rg.SEQ_GAP_S == fc.SITTING_S
+    import math
+    assert abs(rg.ODDS - 0.5 * math.erfc(fc.SIGMAS / math.sqrt(2))) < 0.003   # floor_choice's bar, made exact
+    assert rg.CLEANS_MIN == vf.NO_ROOM_OUTINGS
     assert fj.OWN_MIN and fj.ROBOT_MIN                  # judge() asks as many spots as the radio model's test
     assert rg.NEED["far"] == rg.NEED["see"] == 2 and rg.NEED["near"] == rg.NEED["divider"] == 1
 

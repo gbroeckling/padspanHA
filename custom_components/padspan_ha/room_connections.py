@@ -7,17 +7,20 @@
 
 - **Gathered** (gather) from the stores that hold what is drawn and recorded: the rooms, their floors and heights and the
   map's walls (the model and fabric stores), Live Aboard's doors, doorways and stairs (house3d, read, never written),
-  each robovac's passages from its map (the vacuum stores) and its tracks from room to room (the Beacon program's
-  records), and a phone scan's passages (the maps store's scan.passages, where a scan has them).
+  each robovac's passages from its map (the vacuum stores) and, while positioning_room_connections is on, its tracks
+  from room to room (the Beacon program's clean records, read again only when that store has changed), and a phone
+  scan's passages (the maps store's scan.passages, where a scan has them).
 - **Kept** in the model store (room_graph.KEY) by async_refresh: derived again and merged beside the owner's edits
   (room_graph.merge, which never changes his). While positioning_room_connections is on, watch() does it every
-  REFRESH_S from the poll; with it off nothing is written unless the owner edits.
+  REFRESH_S from the poll; with it off nothing is written unless the owner edits. A value stored by a newer PadSpan
+  (room_graph.newer) is shown and never written over.
 - **Websocket**: room_connections_get (any user: the stored links merged with what is derived now, the rooms and what
   the house's test said; writes nothing) and room_connections_set (an owner's edit, admin only under Enhanced security).
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from typing import Any
@@ -40,13 +43,29 @@ DATA_STATE = "room_connections"      # hass.data[DOMAIN]: {"from", "looked", "bu
 
 
 def on(hass: HomeAssistant) -> bool:
+    """positioning_room_connections: the one place it is read (the vote, the house's test, the card)."""
     st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
     return (getattr(st, "data", None) or {}).get(SETTING) is True
 
 
-def stored(hass: HomeAssistant) -> dict[str, Any]:
+def _raw(hass: HomeAssistant) -> Any:
     mdl = hass.data.get(DOMAIN, {}).get(DATA_MODEL)
-    return rg.clean((getattr(mdl, "data", None) or {}).get(rg.KEY))
+    return (getattr(mdl, "data", None) or {}).get(rg.KEY)
+
+
+def stored(hass: HomeAssistant) -> dict[str, Any]:
+    return rg.clean(_raw(hass))
+
+
+def usable(hass: HomeAssistant) -> list[dict] | None:
+    """The stored links the room vote reads: while the setting is on and the house's own test (fabric_refresh.py)
+    found these very links better; else None."""
+    if not on(hass):
+        return None
+    from .fabric_refresh import radio  # noqa: PLC0415
+    links = stored(hass)["links"]
+    test = radio(hass).get("connections") or {}
+    return links if test.get("use") is True and test.get("sig") == rg.signature(links) else None
 
 
 def house(mdl: Any) -> rg.House:
@@ -76,19 +95,26 @@ def _passages(hass: HomeAssistant) -> list[tuple[str, list]]:
 
 
 async def _crossings(hass: HomeAssistant, rooms: dict) -> list[dict]:
-    """The robovac's tracks from room to room (vacuum_findings.crossings), where the Beacon program kept any."""
+    """The robovac's tracks from room to room (vacuum_findings.crossings), where the Beacon program kept any: its clean
+    records alone, read again only when that store (its rev) or the rooms changed."""
     try:
         from . import robot_beacon_store as BS  # noqa: PLC0415
         from . import vacuum_findings as vf  # noqa: PLC0415
-        records = await (await BS.store_for(hass)).async_records()
-        return await hass.async_add_executor_job(lambda: vf.crossings(vf.tracks(records), rooms))
+        store = await BS.store_for(hass)
+        key = (id(store), (store.data or {}).get("rev"), rg.link_id(json.dumps(rooms, sort_keys=True, default=str)))
+        st = hass.data.setdefault(DOMAIN, {}).setdefault(DATA_STATE, {"from": time.monotonic()})
+        if (st.get("crossings") or (None,))[0] != key:
+            records = await store.async_records(("outing",))
+            st["crossings"] = (key, await hass.async_add_executor_job(lambda: vf.crossings(vf.tracks(records), rooms)))
+        return list(st["crossings"][1])
     except Exception:  # noqa: BLE001 - the rest of what is drawn
         _quiet_error("room_connections:crossings")
         return []
 
 
 async def async_derive(hass: HomeAssistant) -> list[dict]:
-    """Every link worked out of the house now (room_graph.derive), off the event loop."""
+    """Every link worked out of the house now (room_graph.derive), off the event loop; the robovac's tracks only while
+    the setting is on (nothing reads them otherwise, and the Beacon program's records can be large)."""
     dom = hass.data.get(DOMAIN, {})
     mdl = dom[DATA_MODEL]
     h = house(mdl)
@@ -109,14 +135,17 @@ async def async_derive(hass: HomeAssistant) -> list[dict]:
     from .ws_maps import scan_passages_m  # noqa: PLC0415
     ms = hass.data.get(DOMAIN, {}).get(DATA_MAPS)
     scans = scan_passages_m((getattr(ms, "data", None) or {}).get("maps") or [], mdl)
-    crossings = await _crossings(hass, dict(mdl.room_geometry_m() or {}))
+    crossings = await _crossings(hass, dict(mdl.room_geometry_m() or {})) if on(hass) else []
     return await hass.async_add_executor_job(lambda: rg.derive(h, barriers=barriers, openings=openings, pieces=pieces,
                                                                passages=passages, scan_passages=scans, crossings=crossings))
 
 
-async def async_view(hass: HomeAssistant) -> tuple[dict[str, Any], bool]:
-    """The stored links merged with what is derived now, and whether that differs from what is stored."""
-    return rg.merge(stored(hass), await async_derive(hass))
+async def async_view(hass: HomeAssistant, derived: list[dict] | None = None) -> tuple[dict[str, Any], bool]:
+    """The stored links merged with what is derived now, and whether that differs from what is stored. Derived first,
+    then the store read with no wait between that and the caller's save: an edit made meanwhile is never saved over."""
+    if derived is None:
+        derived = await async_derive(hass)
+    return rg.merge(stored(hass), derived)
 
 
 async def async_save(hass: HomeAssistant, value: dict) -> None:
@@ -126,11 +155,12 @@ async def async_save(hass: HomeAssistant, value: dict) -> None:
 
 
 async def async_refresh(hass: HomeAssistant) -> bool:
-    """Derived again and stored where that changed anything. Whether it did."""
+    """Derived again and stored where that changed anything (never over a newer PadSpan's value). Whether it did."""
     view, changed = await async_view(hass)
-    if changed:
+    if changed and not rg.newer(_raw(hass)):
         await async_save(hass, view)
-    return changed
+        return True
+    return False
 
 
 def watch(coord: Any) -> None:
@@ -169,14 +199,14 @@ def _payload(hass: HomeAssistant, view: dict, changed: bool) -> dict[str, Any]:
     from .fabric_refresh import radio  # noqa: PLC0415
     mdl = hass.data.get(DOMAIN, {})[DATA_MODEL]
     rooms = _rooms(mdl)
-    g = rg.Graph(view["links"])
+    g = rg.Graph(view["links"], geometry=dict(mdl.room_geometry_m() or {}))
     test = radio(hass).get("connections") if on(hass) else None
     return {"version": rg.VERSION, "links": view["links"], "changed": changed, "enabled": on(hass),
             "rooms": [{"name": n, "floor_id": f, "known": n in g.known} for n, f in sorted(rooms.items())],
             "kinds": list(rg.KINDS), "outside": rg.OUTSIDE,
             "test": ({k: test.get(k) for k in ("use", "why", "by", "moves", "before", "after", "changes_before", "changes_after")}
                      if isinstance(test, dict) else None),
-            "in_use": bool(isinstance(test, dict) and test.get("use") and test.get("sig") == rg.signature(view["links"]))}
+            "in_use": usable(hass) is not None}
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/room_connections_get"})
@@ -200,15 +230,21 @@ async def ws_room_connections_get(hass: HomeAssistant, connection, msg) -> None:
 @admin_if_enhanced_security
 async def ws_room_connections_set(hass: HomeAssistant, connection, msg) -> None:
     """A change to one room connection: one added, turned on or off, given another kind, removed or handed back to
-    what is worked out; stored at once."""
-    view, _changed = await async_view(hass)
+    what is worked out (merged with it again at once); stored at once. A newer PadSpan's value is not changed here."""
+    derived = await async_derive(hass)
+    if rg.newer(_raw(hass)):
+        connection.send_error(msg["id"], "newer", "stored by a newer PadSpan")
+        return
+    view, _changed = await async_view(hass, derived)
     op = {k: msg[k] for k in ("do", "a", "b", "kind", "enabled") if k in msg}
     if "link" in msg:
         op["id"] = msg["link"]
-    new, err = rg.edit(view, op, _rooms(hass.data[DOMAIN][DATA_MODEL]))
+    mdl = hass.data[DOMAIN][DATA_MODEL]
+    new, err = rg.edit(view, op, _rooms(mdl), mdl.floor_base_elevations_m() or {})
     if err:
         connection.send_error(msg["id"], err, err.replace("_", " "))
         return
+    new, _changed = rg.merge(new, derived)
     await async_save(hass, new)
     try:
         from .telemetry import bump  # noqa: PLC0415

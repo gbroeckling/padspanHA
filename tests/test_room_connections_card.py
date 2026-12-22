@@ -20,7 +20,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 _WWW = _ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
 _SCRIPT = Path(__file__).parent / "js" / "room_connections.mjs"
 _NODE = shutil.which("node")
-_CASES = ["list", "controls", "test line", "toggle", "kind", "reset", "remove", "add", "refused", "failed", "german"]
+_CASES = ["list", "controls", "test line", "toggle", "kind", "reset", "remove", "add", "refused", "failed", "viewer", "german"]
 
 
 @pytest.fixture(scope="module")

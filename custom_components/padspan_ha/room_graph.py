@@ -28,6 +28,8 @@ OGC IndoorGML 2.0's boundary edge have it:
 
 derive() works the links out of what is drawn and recorded; merge() puts them beside the stored ones and never changes one
 the owner made or edited; edit() is the owner's change. A house without the key has no links: everything is as before.
+A value stored by a newer PadSpan (its version over VERSION) is read as far as this one understands it and never written
+over (newer()): going back a version loses none of it.
 
 **The use** (positioning_room_connections, off by default; presence_coordinator's room vote): Graph.level() says what a
 move between two rooms is, by one rule, the number of walkable links between them (Kim, Kim & Li 2021: the chance of a
@@ -37,13 +39,17 @@ move falls with each door in between, and never reaches zero):
            next door
   divider  near, every link there an open-plan divider: no quick change on a lead alone, since the quick change reads a
            strong lead as a wall now between the device and the room shown, and a divider is no wall
-  far      both rooms have links on their floor, none between them (through another room at least, or no way known):
-           every vote in the window, the step the vote has always asked of a far room
-  see      only a loft link between them (seen into, never walked), or faster than SPEED_MS along the way: every vote,
-           and the solved position no second opinion, since it is what mixes those two rooms up
-  None     the graph knows nothing of a room on its floor: no link known is not no door, so the vote's own rule stands
-           (rooms 8 m apart); and any move to another floor but a loft's: a floor change is the floor's own rules' to
-           judge, the stairs kept here for them (stairs()). The graph never makes a floor change easier.
+  far      both rooms have links on their floor, none between them, and their outlines share less than TOUCH_MIN_M of
+           wall (two rooms drawn touching may well be open to each other, drawn or not): every vote in the window, the
+           step the vote has always asked of a far room
+  see      only a loft link between them (seen into, never walked), or faster than SPEED_MS along the way. The vote takes
+           it as far: what else could set it apart (the solved position no second opinion) is nothing the house's test
+           can measure, so it is not done.
+  None     the graph knows nothing of a room on its floor, or the two rooms touch: no link known is not no door, so the
+           vote's own rule stands (rooms 8 m apart); and any move to another floor but between a loft and the room it
+           looks into ("see"): a floor change is the floor's own rules' to judge, the stairs kept here for them
+           (stairs()). The graph never makes a floor change easier. A room's floor is the one it is drawn on now (the
+           geometry handed to Graph), a link's own saved floors only for a room drawn nowhere.
 
 No room and no house is special-cased: the levels come from the links' kinds and the hops alone, and the steps are the
 vote's own. Whether a house uses it is learnt from that house: judge() replays both rules over its own spots and it is
@@ -75,16 +81,20 @@ PROBES_M = (0.3, TOUCH_M, TOUCH_M + 0.3)   # a door's side: the panel's door pro
 TOUCH_MIN_M = 0.7               # an outline beside another along a door's width at least (vacuum_findings.DOOR_W[0])
 SAME_M = 1.0                    # a robovac's way this near a drawn one between the same rooms is it (vacuum_findings
 #                                 CROSS_JOIN_M: crossings this near are one door)
-CROSS_MIN = 3                   # a robovac's track crossing between two rooms this often is a way (vacuum_findings.CROSS_MIN)
+CROSS_MIN = 3                   # a robovac's track crossing between two rooms this often at one place (crossings within
+#                                 SAME_M, vacuum_findings.ways) is a way (vacuum_findings.CROSS_MIN: a door asked about)...
+CLEANS_MIN = 2                  # ...in this many cleans: one clean's back and forth at a doorway is one look
+#                                 (vacuum_findings.NO_ROOM_OUTINGS: a place with no room drawn counts from two cleans)
 GUARD_DROP_M, RAIL_H = 0.76, 1.0   # a lower room looks up into a floor: the 3D view's railing rule (live_aboard_house
 #                                 looksDown): its floor this far under that floor, its ceiling a railing's height over it
 SPEED_MS = 5.0                  # faster than this along the way between two rooms is no walk (Kim, Kim & Li 2021)
 CENTRE_M = 8.0                  # the vote's own rule, for judge() (presence_coordinator._VG_ADJACENT_THRESHOLD_M)
 SEQ_GAP_S = 1200.0              # one sender's spots this close in time are one sitting (floor_choice.SITTING_S)
-SIGMAS = 2.0                    # clearly better: spots won over spots lost by this many standard errors (floor_choice)
+ODDS = 0.025                    # clearly better: an exact one-sided sign test of spots won against spots lost at this
+#                                 chance or less (the two-sided 5 %; floor_choice's two standard errors stand for 2.3 %,
+#                                 but on a handful of spots that normal bar lets 4 won 0 lost through, a 1 in 16 chance)
 # judge(): spots in a row a move needs, one spot standing for one vote window: the vote's own steps (a majority; every
-# vote in the window). "see" needs what "far" does: what sets it apart in the vote, the solved position not counted as
-# a second opinion, the replay has none of.
+# vote in the window). "see" needs what "far" does, as in the vote.
 NEED = {"near": 1, "divider": 1, "far": 2, "see": 2}
 
 
@@ -142,18 +152,30 @@ def clean_link(d: Any) -> dict[str, Any] | None:
     return out
 
 
+def mine(lk: dict) -> bool:
+    """A link the owner added or changed: kept first wherever MAX_LINKS cuts."""
+    return lk.get("source") == "owner" or lk.get("edited") is True
+
+
 def clean(value: Any) -> dict[str, Any]:
-    """The stored value as it is read: a house without one has none, and anything broken is left out."""
+    """The stored value as it is read: a house without one has none, and anything broken is left out; the owner's
+    links first, so the cap never takes his."""
     out = empty()
     if not isinstance(value, dict):
         return out
     seen: set[str] = set()
-    for d in value.get("links") or ():
-        lk = clean_link(d)
-        if lk and lk["id"] not in seen and len(out["links"]) < MAX_LINKS:
+    for lk in sorted((x for x in map(clean_link, value.get("links") or ()) if x), key=lambda x: not mine(x)):
+        if lk["id"] not in seen and len(out["links"]) < MAX_LINKS:
             seen.add(lk["id"])
             out["links"].append(lk)
     return out
+
+
+def newer(value: Any) -> bool:
+    """Stored by a newer PadSpan (a version over VERSION): read as far as this one understands it, never written over,
+    as clean() would drop what it does not know."""
+    v = value.get("version") if isinstance(value, dict) else None
+    return isinstance(v, int) and not isinstance(v, bool) and v > VERSION
 
 
 def signature(links: list[dict]) -> str:
@@ -164,10 +186,13 @@ def signature(links: list[dict]) -> str:
 
 
 def stairs(links: list[dict]) -> list[dict[str, Any]]:
-    """The stairs, for the floor work: [{"bottom", "bottom_floor", "top", "top_floor", "line_m"?}], the enabled ones."""
+    """The stairs, for the floor work: [{"bottom", "bottom_floor", "top", "top_floor", "line_m"?}], the enabled ones
+    between two floors. A few steps within one floor (a sunk room: a stairs link with both ends on one floor) are no way
+    to another floor: the room vote reads them as any walkable link, and they are left out here."""
     return [{"bottom": lk["a"], "bottom_floor": lk.get("a_floor", ""), "top": lk["b"], "top_floor": lk.get("b_floor", ""),
              **({"line_m": lk["line_m"]} if lk.get("line_m") else {})}
-            for lk in links if lk.get("kind") == "stairs" and lk.get("enabled") is not False]
+            for lk in links if lk.get("kind") == "stairs" and lk.get("enabled") is not False
+            and lk.get("a_floor", "") != lk.get("b_floor", "")]
 
 
 # ── geometry ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -287,6 +312,19 @@ class House:
         L = math.hypot(dx, dy) or 1.0
         return (a[0] + b[0]) / 2 + s * (-dy / L) * d, (a[1] + b[1]) / 2 + s * (dx / L) * d
 
+    def enclosed(self, floor: str, a: list[float], b: list[float], s: int) -> bool:
+        """Whether side s of a line on a floor, with no room drawn there, still lies within the house: straight out from
+        past it, as far as the floor's rooms reach, the way crosses one of their outlines (an inside door to a space
+        nobody drew: a closet, a corridor), so it is not the way outdoors."""
+        from .vacuum_findings import _seg_hit  # noqa: PLC0415 - the robovac's own crossing test
+        polys = [P for fl, P in self.polys.values() if fl == floor]
+        xs, ys = [p[0] for P in polys for p in P], [p[1] for P in polys for p in P]
+        if not xs:
+            return False
+        reach = math.hypot(max(xs) - min(xs), max(ys) - min(ys)) + 1.0
+        start, end = self.probe(a, b, s, PROBES_M[-1]), self.probe(a, b, s, PROBES_M[-1] + reach)
+        return any(_seg_hit(start, end, P + P[:1]) for P in polys)
+
 
 def shared_m(P: list[tuple[float, float]], Q: list[tuple[float, float]], tol: float = TOUCH_M) -> float:
     """How long two outlines run along one wall: edges near parallel, within tol of each other, overlapping."""
@@ -339,7 +377,9 @@ def _link(kind: str, a: str, b: str, a_floor: str, b_floor: str, source: str, re
 
 def _through(house: House, floor: str, a: list[float], b: list[float], kind: str, source: str, ref: str,
              enabled: bool = True) -> dict | None:
-    """A door, doorway or passage on a line: the rooms either side; one side no room on its floor: outdoors."""
+    """A door, doorway or passage on a line: the rooms either side; one side no room on its floor: outdoors (an outdoor
+    room drawn there, else OUTSIDE), unless the house goes on beyond it (House.enclosed): then a space nobody drew, and
+    no link (no link known is not no door)."""
     sd = house.sides(floor, a, b)
     if not sd or not (sd[0] or sd[1]):
         return None
@@ -350,7 +390,10 @@ def _through(house: House, floor: str, a: list[float], b: list[float], kind: str
     inner = r1 or r2
     if is_outdoor(floor):
         return None
-    out = house.outdoor_at(*house.probe(a, b, 1 if not r1 else -1, PROBES_M[-1]))
+    side = 1 if not r1 else -1
+    out = house.outdoor_at(*house.probe(a, b, side, PROBES_M[-1]))
+    if out == OUTSIDE and house.enclosed(floor, a, b, side):
+        return None
     return _link("exterior", inner, out, floor, house.floor_of(out) if out != OUTSIDE else OUTSIDE, source, ref, [a, b], w, enabled)
 
 
@@ -461,7 +504,9 @@ def derive(house: House, *, barriers: Any = (), openings: Any = None, pieces: An
       passages       [(floor_id, [ax, ay, bx, by]), ...]: where a robovac's map shows it drove through a wall's line
       scan_passages  [{"floor_id", "a_m", "b_m", "ref", "confirm"}]: a phone scan's outline closed across a passage; one
                      the scan was unsure of (glass?) is off until the owner turns it on
-      crossings      [{"rooms": (a, b), "floor_id", "a", "b"}]: a robovac's tracks from room to room (vacuum_findings)
+      crossings      [{"rooms": (a, b), "floor_id", "a", "b", "mid", "outing"}]: a robovac's tracks from room to room
+                     (vacuum_findings.crossings): a way where it went through one place CROSS_MIN times in CLEANS_MIN
+                     cleans
 
     and loft edges from the outlines and heights alone: a room of a floor beside (in plan) a lower room open to that
     floor (House.looks_down, the 3D view's railing rule) looks down into it. A robovac's way between two rooms already joined there by a drawn door is
@@ -511,17 +556,25 @@ def derive(house: House, *, barriers: Any = (), openings: Any = None, pieces: An
                           enabled=sp.get("confirm") is not True)
             if lk and not known_way(lk["a"], lk["b"], ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)):
                 out.append(lk)
+    from . import vacuum_findings as vf  # noqa: PLC0415
     by_pair: dict[tuple, list[dict]] = {}
     for c in crossings or ():
         rs = (c or {}).get("rooms")
-        if isinstance(rs, (list, tuple)) and len(rs) == 2 and rs[0] and rs[1] and rs[0] != rs[1]:
+        if (isinstance(rs, (list, tuple)) and len(rs) == 2 and rs[0] and rs[1] and rs[0] != rs[1]
+                and all(_pt(c.get(k)) for k in ("a", "b", "mid"))):
             by_pair.setdefault((str(c.get("floor_id") or ""), *sorted(map(str, rs))), []).append(c)
     for (fl, a, b), cs in sorted(by_pair.items()):
-        if len(cs) < CROSS_MIN or any({lk["a"], lk["b"]} == {a, b} and lk["kind"] in WALK for lk in out):
+        # A way there already (an unsure scan passage, off, is none), else one per place the robovac went through often
+        # enough in more than one clean (vacuum_findings.ways: as vacuum_findings.doors groups them to ask about a door).
+        if any({lk["a"], lk["b"]} == {a, b} and lk["kind"] in WALK and lk["enabled"] for lk in out):
             continue
-        mid = sorted(cs, key=lambda c: (c.get("mid") or (0, 0))[0])[len(cs) // 2]
-        line = [_pt(mid.get("a")), _pt(mid.get("b"))]
-        out.append(_link("passage", a, b, fl, fl, "robovac", f"crossing:{fl}:{a}|{b}", line if all(line) else None))
+        for _kind, g in vf.ways(cs)[2]:
+            if len(g) < CROSS_MIN or len({str(c.get("outing") or "") for c in g}) < CLEANS_MIN:
+                continue
+            mid = sorted(g, key=lambda c: c["mid"][0])[len(g) // 2]
+            mx, my = sum(c["mid"][0] for c in g) / len(g), sum(c["mid"][1] for c in g) / len(g)
+            out.append(_link("passage", a, b, fl, fl, "robovac", f"crossing:{fl}:{a}|{b}:{round(mx)}:{round(my)}",
+                             [_pt(mid["a"]), _pt(mid["b"])]))
     seen_loft = {frozenset((lk["a"], lk["b"])) for lk in out if lk["kind"] == "loft"}
     for up, (fu, P) in sorted(house.polys.items()):
         if house.elev(fu) is None or is_outdoor(fu):
@@ -552,30 +605,37 @@ def merge(stored: Any, derived: list[dict]) -> tuple[dict[str, Any], bool]:
     """The links to keep: each derived one as it is now, unless the owner edited it (then his, untouched); his own; a
     derived one no longer derived from anything goes. A derived link that moved a little (a robovac map read again), or
     whose id changed with a room's name, is matched to the stored one by what it came from and its rooms (and, where it
-    has a place, SAME_M), and keeps its id. (stored, changed)."""
+    has a place, SAME_M), and keeps its id: every one matched by its id first, so a near one never takes another's.
+    The owner's first under MAX_LINKS. (stored, changed)."""
     old = clean(stored)["links"]
     by_id = {lk["id"]: lk for lk in old}
+    ds = [d for d in map(clean_link, derived) if d]
+    match: dict[int, dict] = {}
     used: set[str] = set()
-    keep: list[dict] = []
-    for d in derived:
-        d = clean_link(d)
-        if not d:
+    for i, d in enumerate(ds):
+        if d["id"] in by_id and d["id"] not in used:
+            match[i] = by_id[d["id"]]
+            used.add(d["id"])
+    for i, d in enumerate(ds):
+        if i in match:
             continue
-        s = by_id.get(d["id"]) if d["id"] not in used else None
-        if s is None:
-            m = _mid(d)
-            for o in old:
-                if (o["id"] not in used and o["source"] == d["source"] and _family(o) == _family(d) and {o["a"], o["b"]} == {d["a"], d["b"]}
-                        and ((m is None and _mid(o) is None) or (m is not None and _mid(o) is not None and math.dist(m, _mid(o)) <= SAME_M))):
-                    s = o
-                    break
+        m = _mid(d)
+        for o in old:
+            if (o["id"] not in used and o["source"] == d["source"] and _family(o) == _family(d) and {o["a"], o["b"]} == {d["a"], d["b"]}
+                    and ((m is None and _mid(o) is None) or (m is not None and _mid(o) is not None and math.dist(m, _mid(o)) <= SAME_M))):
+                match[i] = o
+                used.add(o["id"])
+                break
+    keep: list[dict] = []
+    for i, d in enumerate(ds):
+        s = match.get(i)
         if s is not None:
-            used.add(s["id"])
             keep.append(s if s.get("edited") else {**d, "id": s["id"]})
         elif d["id"] not in used:
             used.add(d["id"])
             keep.append(d)
-    keep += [o for o in old if o["id"] not in used and (o["source"] == "owner" or o.get("edited"))]
+    keep += [o for o in old if o["id"] not in used and mine(o)]
+    keep.sort(key=lambda lk: not mine(lk))
     new = {"version": VERSION, "links": keep[:MAX_LINKS]}
     return new, _canon(new["links"]) != _canon(old)
 
@@ -584,13 +644,15 @@ def _canon(links: list[dict]) -> str:
     return repr(sorted(repr(sorted(lk.items())) for lk in links))
 
 
-def edit(stored: Any, op: dict, room_floor: dict[str, str]) -> tuple[dict[str, Any], str | None]:
+def edit(stored: Any, op: dict, room_floor: dict[str, str],
+         floor_elev: dict[str, float | None] | None = None) -> tuple[dict[str, Any], str | None]:
     """The owner's change, or why not (an error code). op["do"]:
-      "add"     {"a", "b", "kind"}: a link of his own (b may be OUTSIDE for an exterior door)
+      "add"     {"a", "b", "kind"}: a link of his own (b may be OUTSIDE for an exterior door); stairs between two floors
+                put bottom to top by the floors' heights (floor_elev), whichever room he picked first
       "set"     {"id", "enabled"?, "kind"?}: on or off, or another kind (an opening as an open-plan divider); a derived
-                link changed so is his from then on
+                link changed so is his from then on (one asked for what it already is stays derived)
       "remove"  {"id"}: his own goes; a derived one is turned off and kept so (it would only be derived again)
-      "reset"   {"id"}: a derived link he changed goes back to what is derived (the next refresh)"""
+      "reset"   {"id"}: a derived link he changed goes back to what is derived (merge() it with the derived links)"""
     data = clean(stored)
     links = data["links"]
     do = op.get("do")
@@ -602,9 +664,12 @@ def edit(stored: Any, op: dict, room_floor: dict[str, str]) -> tuple[dict[str, A
             return data, "bad_room"
         if any(lk["source"] == "owner" and lk["kind"] == kind and {lk["a"], lk["b"]} == {a, b} for lk in links):
             return data, "exists"
-        if len(links) >= MAX_LINKS:
-            return data, "too_many"
+        if sum(1 for lk in links if mine(lk)) >= MAX_LINKS:
+            return data, "too_many"                     # derived ones give way to his (merge(), clean())
         fa, fb = room_floor[a], room_floor.get(b, OUTSIDE)
+        ea, eb = (_num((floor_elev or {}).get(f)) for f in (fa, fb))
+        if kind == "stairs" and ea is not None and eb is not None and ea > eb:
+            a, b, fa, fb = b, a, fb, fa
         links.append({"id": link_id("owner", kind, a, b, len(links)), "a": a, "b": b, "a_floor": fa, "b_floor": fb,
                       "kind": kind, "source": "owner", "enabled": True})
         return data, None
@@ -614,11 +679,12 @@ def edit(stored: Any, op: dict, room_floor: dict[str, str]) -> tuple[dict[str, A
     if do == "set":
         if "kind" in op and op["kind"] not in KINDS:
             return data, "bad_kind"
+        before = (lk["kind"], lk["enabled"])
         if "kind" in op:
             lk["kind"] = op["kind"]
         if "enabled" in op:
             lk["enabled"] = bool(op["enabled"])
-        if lk["source"] != "owner":
+        if lk["source"] != "owner" and (lk["kind"], lk["enabled"]) != before:
             lk["edited"] = True
         return data, None
     if do == "remove":
@@ -662,21 +728,34 @@ def too_fast(path_m: float | None, seconds: float | None) -> bool:
 
 
 class Graph:
-    """The enabled links as the vote reads them. centres: {room: (x, y)} for the way's length (the speed cap)."""
+    """The enabled links as the vote reads them. centres: {room: (x, y)} for the way's length (the speed cap).
+    geometry: the rooms as drawn now ({name: geometry with floor_id}): each room's floor (a link's saved floors only for
+    a room drawn nowhere) and its outline (whether two rooms touch)."""
 
-    def __init__(self, links: list[dict], centres: dict[str, tuple[float, float]] | None = None) -> None:
+    def __init__(self, links: list[dict], centres: dict[str, tuple[float, float]] | None = None,
+                 geometry: dict | None = None) -> None:
         self.walk: dict[str, dict[str, str]] = {}
         self.see: set[frozenset] = set()
         self.floor: dict[str, str] = {}
         self.known: set[str] = set()
         self.length: dict[frozenset, float] = {}
         self.centres = centres or {}
+        self.polys: dict[str, list[tuple[float, float]]] = {}
+        drawn: dict[str, str] = {}
+        for name, geo in (geometry or {}).items():
+            if isinstance(geo, dict):
+                drawn[str(name)] = str(geo.get("floor_id") or "")
+                P = _poly(geo)
+                if P:
+                    self.polys[str(name)] = P
+        self._touch: dict[frozenset, bool] = {}
         for lk in links or ():
             if not isinstance(lk, dict) or lk.get("enabled") is False or lk.get("kind") not in KINDS:
                 continue
             a, b, k = lk["a"], lk["b"], lk["kind"]
-            self.floor.setdefault(a, lk.get("a_floor", ""))
-            self.floor.setdefault(b, lk.get("b_floor", ""))
+            fa, fb = drawn.get(a, lk.get("a_floor", "")), drawn.get(b, lk.get("b_floor", ""))
+            self.floor.setdefault(a, fa)
+            self.floor.setdefault(b, fb)
             if k == "loft":
                 self.see.add(frozenset((a, b)))
                 continue
@@ -684,7 +763,7 @@ class Graph:
                 nb = self.walk.setdefault(x, {})
                 if nb.get(y) in (None, "divider"):
                     nb[y] = k
-            if k != "exterior" and lk.get("a_floor") == lk.get("b_floor") and b != OUTSIDE:
+            if k != "exterior" and fa == fb and b != OUTSIDE:
                 self.known.update((a, b))
             m, ca, cb = _mid(lk), self.centres.get(a), self.centres.get(b)
             if ca and cb:
@@ -726,19 +805,30 @@ class Graph:
                     heapq.heappush(q, (d + L, y))
         return None
 
+    def touch(self, a: str, b: str) -> bool:
+        """Whether two rooms' outlines share TOUCH_MIN_M of wall or more (shared_m); a room drawn nowhere may: True."""
+        pair = frozenset((a, b))
+        if pair not in self._touch:
+            P, Q = self.polys.get(a), self.polys.get(b)
+            self._touch[pair] = P is None or Q is None or shared_m(P, Q) >= TOUCH_MIN_M
+        return self._touch[pair]
+
     def level(self, a: str | None, b: str | None, *, seconds: float | None = None) -> str | None:
-        """What a move from a to b is (LEVELS), or None where the graph knows nothing of either room on their floor.
+        """What a move from a to b is (LEVELS), or None where the graph knows nothing of either room on their floor, or
+        the two touch with no link known between them. Rooms on two floors: "see" where a loft link joins them, else
+        None (the floor's own rules; whatever links there are, stairs too, never make a floor change easier).
         seconds: since the device's last room change; a move faster than SPEED_MS along the way needs it all ("see")."""
         if not a or not b or a == b:
             return None
-        if self.floor.get(a, "") != self.floor.get(b, "") and frozenset((a, b)) not in self.see:
-            return None                       # another floor: the floor's own rules (the stairs are theirs: stairs())
+        pair = frozenset((a, b))
+        if self.floor.get(a, "") != self.floor.get(b, ""):
+            return "see" if pair in self.see else None    # the stairs are the floor rules' (stairs())
         k = self.walk.get(a, {}).get(b)
         if k:
             lvl = "divider" if k == "divider" else "near"
-        elif frozenset((a, b)) in self.see:
+        elif pair in self.see:
             return "see"
-        elif a in self.known and b in self.known and self.floor.get(a) == self.floor.get(b):
+        elif a in self.known and b in self.known and not self.touch(a, b):
             lvl = "far"
         else:
             return None
@@ -789,23 +879,28 @@ def replay(guesses: list[str], level_of: Callable[[str, str], str]) -> list[str]
     return out
 
 
-def _sittings(rows: list[tuple[str, float, str, str]]) -> list[list[tuple[str, str]]]:
-    """rows (sender, time, true room, guessed room) as sittings, each in time order: [(true, guess), ...]."""
+def _runs(rows: list[tuple[str, float, Any]]) -> list[list[Any]]:
+    """rows (sender, time, anything) as sittings: one sender's, in time order, no two in a row SEQ_GAP_S apart."""
     out, by = [], {}
-    for who, t, true, guess in rows:
-        by.setdefault(who, []).append((t, true, guess))
-    for _who, xs in sorted(by.items()):
+    for who, t, x in rows:
+        by.setdefault(who, []).append((t, x))
+    for _who, xs in sorted(by.items(), key=lambda kv: kv[0]):
         xs.sort(key=lambda r: r[0])
         cur, last = [], None
-        for t, true, guess in xs:
+        for t, x in xs:
             if last is not None and t - last > SEQ_GAP_S:
                 out.append(cur)
                 cur = []
-            cur.append((true, guess))
+            cur.append(x)
             last = t
         if cur:
             out.append(cur)
     return out
+
+
+def _sittings(rows: list[tuple[str, float, str, str]]) -> list[list[tuple[str, str]]]:
+    """rows (sender, time, true room, guessed room) as sittings, each in time order: [(true, guess), ...]."""
+    return _runs([(who, t, (true, guess)) for who, t, true, guess in rows])
 
 
 def compare(sittings: list[list[tuple[str, str]]], old: Callable, new: Callable) -> dict[str, int]:
@@ -830,8 +925,10 @@ def compare(sittings: list[list[tuple[str, str]]], old: Callable, new: Callable)
 
 
 def _clear(won: int, lost: int) -> bool:
-    """A sign test: more spots won than lost by SIGMAS standard errors of their difference."""
-    return won > lost and won - lost >= SIGMAS * math.sqrt(won + lost)
+    """An exact one-sided sign test: more spots won than lost, as many or more won no likelier than ODDS were the two
+    rules as good (each spot that differs a coin's toss)."""
+    n = won + lost
+    return won > lost and sum(math.comb(n, k) for k in range(won, n + 1)) <= ODDS * 2 ** n
 
 
 def judge(points: list[dict], site: Any, geometry: dict, links: list[dict], *, kind: str, readings: list[dict] | None = None,
@@ -841,17 +938,23 @@ def judge(points: list[dict], site: Any, geometry: dict, links: list[dict], *, k
     loudest receivers as positions take it), the spots of one sender (a robovac's clean) put in time order, and both
     rules replayed over them. {"use", "why" ("better", "kept", "too_few"), "by", "moves", "before", "after", "won",
     "lost", "changes_before", "changes_after", "sig"}: used only when clearly better on the deciding set (the owner's
-    spots, the robovac's where those are too few) and not clearly worse on the other."""
+    spots, the robovac's where those are too few) and not clearly worse on the other. The robovac's spots are replayed
+    without the links worked out of its own tracks (source robovac, from its crossings): those would only agree with
+    themselves. fabric_judge tests MAX_SPOTS of a set at most: here whole sittings (as many as that holds, the last cut
+    short), since spots picked one by one leave a sitting's neighbours far apart in time, which the replay would take
+    for one vote window after the next."""
+    import random  # noqa: PLC0415
     from datetime import datetime  # noqa: PLC0415
 
     from . import fabric_judge as fj  # noqa: PLC0415
     from .presence_rules import loudest_two  # noqa: PLC0415
     cs = centres(geometry)
-    graph = Graph(links, cs)
     old = old_level(geometry, cs)
 
-    def new(a: str, b: str) -> str:
-        return graph.level(a, b) or old(a, b)
+    def rule(graph: Graph) -> Callable[[str, str], str]:
+        return lambda a, b: graph.level(a, b) or old(a, b)
+    new = {"own": rule(Graph(links, cs, geometry)),
+           "robot": rule(Graph([lk for lk in links if _family(lk) != "crossing"], cs, geometry))}
 
     when: dict[str, tuple[str, float]] = {}
     for src in (points or [], readings or []):
@@ -867,15 +970,28 @@ def judge(points: list[dict], site: Any, geometry: dict, links: list[dict], *, k
         sc = loudest_two([(site.positions[s][2], r) for s, r in v["rx"].items() if s in site.positions and not is_outdoor(site.positions[s][2])])
         return max(sc, key=lambda f: sc[f]) if sc else v["floor_id"]
 
+    def stamp(v: dict) -> tuple[str, float] | None:
+        ts = [when[i] for i in v.get("ids") or () if i in when]
+        return (ts[0][0] or v.get("sender") or "", min(t for _w, t in ts)) if ts else None
+
+    def pick(vs: list[dict]) -> list[int]:
+        runs = _runs([(*st, i) for i, st in ((i, stamp(v)) for i, v in enumerate(vs)) if st])
+        random.Random(fj._SEED).shuffle(runs)
+        out: list[int] = []
+        for r in runs:
+            out += r[:fj.MAX_SPOTS - len(out)]
+        return sorted(out)
+
     rows: dict[str, list] = {"own": [], "robot": []}
 
     def each(name: str, v: dict, true_room: str, _on: str, _got: Any, room: str) -> None:
-        ts = [when[i] for i in v.get("ids") or () if i in when]
-        if ts:
-            rows[name].append((ts[0][0] or v.get("sender") or "", min(t for _w, t in ts), true_room, room))
+        st = stamp(v)
+        if st:
+            rows[name].append((*st, true_room, room))
 
-    fj.judge(points, site, fj.rooms(geometry), readings=readings, kinds=(kind,), excluded=excluded, floor_of=floor_of, each=each)
-    res = {name: compare(_sittings(r), old, new) for name, r in rows.items()}
+    fj.judge(points, site, fj.rooms(geometry), readings=readings, kinds=(kind,), excluded=excluded, floor_of=floor_of,
+             each=each, pick=pick)
+    res = {name: compare(_sittings(r), old, new[name]) for name, r in rows.items()}
     out: dict[str, Any] = {"use": False, "why": "too_few", "by": None, "sig": signature(links)}
     own_min, robot_min = fj.OWN_MIN, fj.ROBOT_MIN       # the radio model's test asks as many of each set
     by = "own" if res["own"]["moves"] >= own_min else "robot" if res["robot"]["moves"] >= robot_min else None

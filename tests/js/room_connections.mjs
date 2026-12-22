@@ -5,7 +5,8 @@
 // The Room connections card (views/room_connections.js), RUN against a fake connection: the list by floor in the
 // house's order, Outside, the kinds and where each came from in words, the rooms with no connection, the house's test
 // in words; each change one room_connections_set (on/off, another kind, remove, back to worked out, add, Outside as a
-// door to outside) and the card drawn again from what it returns; a refusal said in words; a read that fails; German.
+// door to outside) and the card drawn again from what it returns; a refusal said in words; a read that fails; a user
+// who is no administrator sees no switch; German.
 //
 // usage: room_connections.mjs <www/padspan-ha dir>
 // prints one JSON line: { cases: {name: result}, failures: [...] }
@@ -172,6 +173,18 @@ const card = async (h) => { const c = RC.createRoomConnectionsCard(h); await c.o
   const h = host({ room_connections_get: async () => { throw { code: "unknown_command", message: "x" }; } });
   const c = await card(h);
   check("failed", c.node.textContent.includes("The rooms' connections could not be read.") && !byKey(c.node, "add") && !byKey(c.node, "test"), c.node.textContent);
+}
+// A user who is no administrator: the list and the test in words, no switch, kind, button or Add.
+{
+  const h = host();
+  h.isAdmin = () => false;
+  const c = await card(h);
+  check("viewer", byKey(c.node, "link-rc_a") && byKey(c.node, "test") && byKey(c.node, "unknown") && !byKey(c.node, "enabled")
+    && !byKey(c.node, "kind") && !byKey(c.node, "remove") && !byKey(c.node, "reset") && !byKey(c.node, "add") && !byKey(c.node, "add-a")
+    && !c.node.textContent.includes("Add a connection") && byKey(c.node, "link-rc_d").textContent.includes("changed by you · Off")
+    && !byKey(c.node, "link-rc_a").textContent.includes("Off"), c.node.textContent);
+  const admin = await card(Object.assign(host(), { isAdmin: () => true }));
+  check("viewer", byKey(admin.node, "enabled") && byKey(admin.node, "add"), admin.node.textContent);
 }
 // In German.
 {

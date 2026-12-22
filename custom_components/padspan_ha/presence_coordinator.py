@@ -1552,9 +1552,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._heard_now: set[str] | None = None
         # ...and what it did since the last poll's count, a word each (telemetry.STAY_PUT_WORDS).
         self._stay_did: list[str] = []
-        # positioning_room_connections (room_graph.py): the graph the vote reads, with the stored links and the house
-        # test's answer it was made from; and per device the room a move to was last held back for (counted once).
-        self._room_graph: tuple[Any, Any, Any] | None = None
+        # positioning_room_connections (room_graph.py): the graph the vote reads, with what it was made of; and per
+        # device the room a move to was last held back for (counted once until the device moves).
+        self._room_graph: tuple[Any, Any] | None = None
         self._link_held: dict[str, str] = {}
         self._link_did: list[str] = []
         # positioning_floor_choice: what else to weigh a floor by and how (floor_choice.py), where this house's own
@@ -4405,11 +4405,6 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             if _vg_adj and confirmed in _vg_adj:
                                 _is_distant = top_room not in _vg_adj[confirmed]
                             # else: no adjacency data → _is_distant stays False (no gate)
-                        # positioning_room_connections: the house's room-connection graph says what the move is
-                        # instead, where it knows both rooms (room_graph.Graph.level); None: the rule above stands.
-                        _link = self._room_link(confirmed, top_room, _dwell)
-                        if _link is not None:
-                            _is_distant = _link in ("far", "see")
                         # Check 3: indoor↔outdoor transition
                         _is_outdoor_cross = False
                         _conf_fl = _room_to_floor.get(confirmed, "")
@@ -4424,36 +4419,50 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         _is_cross_floor = False
                         if _conf_fl and _top_fl and _conf_fl != _top_fl:
                             _is_cross_floor = True
+                        # positioning_room_connections: the house's room-connection graph says what the move is
+                        # instead, where it knows both rooms (room_graph.Graph.level); None: the rule above stands.
+                        # To another floor only a loft's "see" counts, which asks more, never less: whatever else
+                        # the graph says there (stairs, a link's old floor) never makes a floor change easier.
+                        _link = self._room_link(confirmed, top_room, _dwell)
+                        if _is_cross_floor and _link != "see":
+                            _link = None
+                        _distant_before = _is_distant
+                        if _link is not None:
+                            _is_distant = _link in ("far", "see")
                         # Determine required vote count based on dwell + context.
                         # When spatial centroid agrees with the new room, relax
                         # requirements — geometry-confirmed transitions shouldn't
                         # need unanimous votes to escape the current room.
                         _spatial_confirms_new = (_spatial_candidate == top_room) if _spatial_candidate else False
-                        if _is_outdoor_cross:
-                            _required = len(votes) if not _spatial_confirms_new else vote_threshold
-                        elif _is_cross_floor and _dwell < 60.0:
-                            # Never more votes than the window holds: with a short Room Change
-                            # Delay (one vote) a confirmed move would wait out the minute.
-                            _required = len(votes) if not _spatial_confirms_new else min(len(votes), vote_threshold + 1)
-                        elif _is_rapid or _is_distant:
-                            _required = len(votes) if not _spatial_confirms_new else vote_threshold
-                        elif _is_cross_floor and _dwell < 120.0:
-                            _required = min(len(votes), vote_threshold + 1)
-                        else:
-                            _required = vote_threshold  # normal
-                        if _link == "see":
-                            # Seen into, never walked (a loft and the room below): every vote, as a far room, and the
-                            # solved position no second opinion, as it is the very thing that mixes the two up.
-                            _required = max(_required, len(votes))
-                        # The clear move (above) needs no more, unless it
-                        # is to a far room, another floor or outdoors. A
-                        # move this house usually makes counts as near.
-                        _fast_ok = (_clear_move and not _is_outdoor_cross and not _is_cross_floor
-                                    and (not _is_distant or self._usual_move(confirmed, top_room))
-                                    and _link not in ("divider", "see"))
-                        if not _fast_ok and (top_count < _required or top_count < vote_threshold):
-                            _vg_block = True
-                            if _link is not None:
+
+                        def _gate(distant: bool, link: str | None) -> tuple[bool, int]:
+                            """(held back, votes needed) for a move this far, read with this graph level."""
+                            if _is_outdoor_cross:
+                                need = len(votes) if not _spatial_confirms_new else vote_threshold
+                            elif _is_cross_floor and _dwell < 60.0:
+                                # Never more votes than the window holds: with a short Room Change
+                                # Delay (one vote) a confirmed move would wait out the minute.
+                                need = len(votes) if not _spatial_confirms_new else min(len(votes), vote_threshold + 1)
+                            elif _is_rapid or distant:
+                                need = len(votes) if not _spatial_confirms_new else vote_threshold
+                            elif _is_cross_floor and _dwell < 120.0:
+                                need = min(len(votes), vote_threshold + 1)
+                            else:
+                                need = vote_threshold  # normal
+                            # The clear move (above) needs no more, unless it
+                            # is to a far room, another floor or outdoors. A
+                            # move this house usually makes counts as near; across
+                            # an open-plan divider it waits for the vote.
+                            fast_ok = (_clear_move and not _is_outdoor_cross and not _is_cross_floor
+                                       and (not distant or self._usual_move(confirmed, top_room))
+                                       and link != "divider")
+                            return not fast_ok and (top_count < need or top_count < vote_threshold), need
+
+                        _vg_block, _required = _gate(_is_distant, _link)
+                        if _vg_block:
+                            # Counted for the report only where the graph held it back: the rule without it
+                            # would have let the move through.
+                            if _link is not None and not _gate(_distant_before, None)[0]:
                                 self._link_hold(key, top_room, _link)
                             _LOGGER.debug(
                                 "Velocity gate blocked %s: %s → %s (dwell=%.0fs, rapid=%s, distant=%s, cross_floor=%s, votes=%d/%d need %d)",
@@ -4465,6 +4474,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             "Room confirmed for %s: %s → %s (votes %s, confidence %.0f%%)",
                             key, confirmed, top_room, dict(counts), confidence * 100,
                         )
+                        if self._link_held:
+                            self._link_held.pop(key, None)      # held back no more: a next hold is counted anew
                         # Track room change for alert processing
                         _from_room = confirmed if confirmed is not None else self._room_before_gap.pop(key, None)
                         if _from_room != top_room:
@@ -4827,22 +4838,25 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _room_link(self, a: str | None, b: str | None, seconds: float | None) -> str | None:
         """positioning_room_connections: what a move from a to b is on the house's room-connection graph
         (room_graph.Graph.level: near, divider, far, see), or None: the setting is off, the house's own test has not
-        found the graph better (fabric_refresh.py), the links changed since, or the graph knows neither room there."""
-        if not self._choice_on("positioning_room_connections"):
-            return None
+        found the graph better (fabric_refresh.py), the links changed since, or the graph knows neither room there.
+        The graph is made again when what it is made of changes, by content: the links, the radio model run that judged
+        them (made with the rooms as drawn then), or the rooms' centres (a room redrawn, or moved to another floor)."""
         try:
+            from . import room_connections as _rc  # noqa: PLC0415
+            links = _rc.usable(self.hass)
+            if links is None:
+                return None
             from . import room_graph as _rg  # noqa: PLC0415
             from .fabric_refresh import radio as _radio  # noqa: PLC0415
-            raw = (getattr(self.hass.data.get(DOMAIN, {}).get(DATA_MODEL), "data", None) or {}).get(_rg.KEY)
-            test = _radio(self.hass).get("connections") or {}
+            key = (_rg.signature(links), _radio(self.hass).get("made"), sorted(self._room_centroids.items()), self._use_metres)
             got = self._room_graph
-            if got is None or got[0] is not raw or got[1] != (test.get("use"), test.get("sig")):
-                links = _rg.clean(raw)["links"]
-                g = None
-                if test.get("use") is True and test.get("sig") == _rg.signature(links):
-                    g = _rg.Graph(links, {r: (c[0], c[1]) for r, c in self._room_centroids.items()} if self._use_metres else None)
-                got = self._room_graph = (raw, (test.get("use"), test.get("sig")), g)
-            return got[2].level(a, b, seconds=seconds) if got[2] is not None else None
+            if got is None or got[0] != key:
+                mdl = self.hass.data.get(DOMAIN, {}).get(DATA_MODEL)
+                geometry = dict(mdl.room_geometry_m() or {}) if hasattr(mdl, "room_geometry_m") else None
+                g = _rg.Graph(links, {r: (c[0], c[1]) for r, c in self._room_centroids.items()} if self._use_metres else None,
+                              geometry)
+                got = self._room_graph = (key, g)
+            return got[1].level(a, b, seconds=seconds)
         except Exception:
             _QUIET_COUNTS["presence:room_link"] += 1
             return None

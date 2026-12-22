@@ -13992,7 +13992,8 @@ ${p.x_m.toFixed(2)}, ${p.y_m.toFixed(2)} m — drag to pin`,
   if (RC) {
     if (!mapState._roomConn) {
       mapState._roomConn = RC.createRoomConnectionsCard({ callWS: (m) => ctx.actions.callWS(m), toast: (m, bad) => ctx.toast(m, bad),
-        errorText: (e) => ctx.helpers.errorText(e), floors: () => ctx.state.model?.floors || [] });
+        errorText: (e) => ctx.helpers.errorText(e), floors: () => ctx.state.model?.floors || [],
+        isAdmin: () => ctx.hass?.user?.is_admin !== false });
       mapState._roomConn.open();
     }
     card.appendChild(mapState._roomConn.node);

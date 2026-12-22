@@ -3825,7 +3825,8 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     try:
         from . import room_graph as _rg  # noqa: PLC0415
         from .fabric_refresh import radio as _radio  # noqa: PLC0415
-        _verdict = _radio(hass).get("connections") if settings.get("positioning_room_connections") is True else None
+        from .room_connections import on as _rc_on  # noqa: PLC0415
+        _verdict = _radio(hass).get("connections") if _rc_on(hass) else None
         _rc = _rg.report(mdl.get(_rg.KEY), _verdict)
         if _rc:
             env["room_connections"] = _rc

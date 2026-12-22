@@ -191,3 +191,138 @@ def test_a_removed_room_takes_its_links(monkeypatch):
     _run(m.async_remove_room("Den"))
     assert [lk["id"] for lk in m.data[rg.KEY]["links"]] == ["rc_2"]
     assert m.room_connections()["links"][0]["b"] == "Kitchen"
+
+
+# ── a refresh beside the owner's edits, a newer PadSpan's value, the robovac's tracks ─────────────────────────────────
+
+def test_an_edit_made_while_it_is_worked_out_is_never_saved_over(monkeypatch):
+    hass, mdl = _hass(monkeypatch, on=True)
+    view, _ = _run(RC.async_view(hass))
+    mdl.data[rg.KEY] = view
+    door = next(lk for lk in view["links"] if lk["kind"] == "door" and {lk["a"], lk["b"]} == {"Hall", "Kitchen"})
+    real = RC.async_derive
+
+    async def slow(h):
+        out = await real(h)
+        # The owner turns the door off while the refresh works the links out; something new is derived as well.
+        mdl.data[rg.KEY] = rg.edit(mdl.data[rg.KEY], {"do": "set", "id": door["id"], "enabled": False}, {})[0]
+        return out + [rg._link("opening", "Office", "Loft", "u", "u", "drawn", "opening:new")]
+    monkeypatch.setattr(RC, "async_derive", slow)
+    assert _run(RC.async_refresh(hass)) is True
+    kept = next(lk for lk in mdl.data[rg.KEY]["links"] if lk["id"] == door["id"])
+    assert kept["enabled"] is False and kept["edited"] is True
+    assert any(lk.get("from") == "opening:new" for lk in mdl.data[rg.KEY]["links"])
+
+
+def test_back_to_worked_out_is_what_is_worked_out_at_once(monkeypatch):
+    hass, mdl = _hass(monkeypatch)
+    c = _Conn()
+    _run(RC.ws_room_connections_get(hass, c, {"id": 1}))
+    door = next(lk for lk in c.result["links"] if lk["kind"] == "door" and lk["source"] == "drawn")
+    _run(RC.ws_room_connections_set(hass, _Conn(), {"id": 2, "do": "set", "link": door["id"], "enabled": False}))
+    c = _Conn()
+    _run(RC.ws_room_connections_set(hass, c, {"id": 3, "do": "reset", "link": door["id"]}))
+    back = next(lk for lk in c.result["links"] if lk["id"] == door["id"])
+    assert back["enabled"] is True and "edited" not in back
+    assert next(lk for lk in mdl.data[rg.KEY]["links"] if lk["id"] == door["id"])["enabled"] is True
+
+
+def test_a_newer_padspans_links_are_shown_and_never_written_over(monkeypatch):
+    future = {"version": rg.VERSION + 1, "links": [
+        {"id": "rc_future0001", "a": "Hall", "b": "Kitchen", "kind": "door", "source": "owner", "enabled": False},
+        {"id": "rc_future0002", "a": "Hall", "b": "Living", "kind": "teleporter", "source": "owner", "colour": "red"}]}
+    hass, mdl = _hass(monkeypatch, on=True, stored=copy.deepcopy(future))
+    assert _run(RC.async_refresh(hass)) is False and mdl.saved == 0 and mdl.data[rg.KEY] == future
+    c = _Conn()
+    _run(RC.ws_room_connections_set(hass, c, {"id": 1, "do": "set", "link": "rc_future0001", "enabled": True}))
+    assert c.error[0] == "newer" and mdl.saved == 0 and mdl.data[rg.KEY] == future
+    c = _Conn()
+    _run(RC.ws_room_connections_get(hass, c, {"id": 2}))
+    assert any(lk["id"] == "rc_future0001" for lk in c.result["links"]) and mdl.saved == 0
+
+
+def test_the_robovacs_tracks_are_read_while_on_and_again_only_once_they_change(monkeypatch):
+    real = RC._crossings
+    hass, _mdl = _hass(monkeypatch)
+    monkeypatch.setattr(RC, "_crossings", real)
+    from custom_components.padspan_ha import robot_beacon_store as BS
+    calls = []
+
+    async def records(kinds=None, since=0.0):
+        calls.append(kinds)
+        return []
+    store = SimpleNamespace(data={"rev": 1}, async_records=records)
+
+    async def store_for(_h):
+        return store
+    monkeypatch.setattr(BS, "store_for", store_for)
+    _run(RC.async_view(hass))
+    _run(RC.ws_room_connections_get(hass, _Conn(), {"id": 1}))
+    assert calls == []                                                        # off: never read
+    hass.data[DOMAIN][DATA_SETTINGS].data[RC.SETTING] = True
+    _run(RC.async_view(hass))
+    _run(RC.async_view(hass))
+    assert calls == [("outing",)]                                             # its clean records alone, once
+    store.data["rev"] = 2
+    _run(RC.async_view(hass))
+    assert calls == [("outing",), ("outing",)]
+
+
+def test_in_use_is_what_the_vote_reads(monkeypatch):
+    hass, mdl = _hass(monkeypatch, on=True)
+    view, _ = _run(RC.async_view(hass))
+    stored = {"version": 1, "links": [lk for lk in view["links"] if lk["kind"] != "passage"]}   # one link not stored yet
+    mdl.data[rg.KEY] = stored
+    cal = SimpleNamespace(data={"radio": {"connections": {"use": True, "why": "better", "sig": rg.signature(stored["links"])}}})
+    hass.data[DOMAIN][DATA_CALIBRATION] = cal
+    c = _Conn()
+    _run(RC.ws_room_connections_get(hass, c, {"id": 1}))
+    assert c.result["changed"] is True and c.result["in_use"] is True and RC.usable(hass) == rg.clean(stored)["links"]
+    cal.data["radio"]["connections"]["sig"] = rg.signature(view["links"])     # judged for the view, not what is stored
+    _run(RC.ws_room_connections_get(hass, c, {"id": 2}))
+    assert c.result["in_use"] is False and RC.usable(hass) is None
+    hass.data[DOMAIN][DATA_SETTINGS].data[RC.SETTING] = False
+    assert RC.usable(hass) is None
+
+
+def test_one_reader_of_the_setting():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha"
+    import re
+    read = re.compile(r"""(get|_choice_on)\(\s*["']positioning_room_connections["']""")
+    assert [p.name for p in root.glob("*.py") if read.search(p.read_text(encoding="utf-8"))] == []
+    assert "def connections_on" not in (root / "fabric_refresh.py").read_text(encoding="utf-8")
+    assert 'get(SETTING) is True' in (root / "room_connections.py").read_text(encoding="utf-8")
+
+
+def test_a_house_with_only_its_robovacs_spots_gets_the_connections_judged(monkeypatch):
+    from tests.test_radio_model import _house, _settle
+    for on in (False, True):
+        h = _house([])
+        h.now = 1000.0
+        monkeypatch.setattr(fr.time, "monotonic", lambda h=h: h.now)
+
+        async def _robovac(_hass):
+            return [{"id": "beacon:1"}]
+        monkeypatch.setattr(fr, "_readings", _robovac)
+        from custom_components.padspan_ha import robot_tighten
+        from custom_components.padspan_ha import vacuum_import as vi
+        monkeypatch.setattr(vi, "count_event_daily", lambda hass, w: None)
+
+        async def _told(_hass):
+            return None
+        monkeypatch.setattr(robot_tighten, "async_fabric_changed", _told)
+        judged = []
+        monkeypatch.setattr(rg, "judge", lambda points, site, geo, links, **kw: judged.append((points, kw["readings"])) or {
+            "use": True, "why": "better", "sig": rg.signature(links)})
+        h.hass.data[DOMAIN][DATA_SETTINGS] = SimpleNamespace(data={"positioning_room_connections": on,
+                                                                   "positioning_floor_choice": True})
+        h.cal.data["radio"] = {"kind": "lines"}
+        made = _run(_settle(h, fr.FIRST_S + fr.SETTLE_S + fr.LOOK_S))
+        if not on:
+            assert made == 0 and not judged and h.cal.data["radio"] == {"kind": "lines"}
+            continue
+        r = h.cal.data["radio"]
+        assert made == 1 and judged == [([], [{"id": "beacon:1"}])]
+        assert r["kind"] == "lines" and r["why"] == "too_few" and r["connections"]["use"] is True and "floors" not in r
+        assert _run(_settle(h, 1200)) == 0                                    # judged: not again until something changes
