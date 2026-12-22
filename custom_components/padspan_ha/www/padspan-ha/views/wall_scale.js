@@ -93,6 +93,8 @@ export function wallParams(search, house){
     // Seconds between floors while nobody touches the wall (0: it stays put).
     cycle: Number(h.wall_floor_cycle_s) >= 10 ? Math.min(600, Math.round(Number(h.wall_floor_cycle_s))) : 0,
     fully: !!h.wall_fully,
+    // While the night dim is on, what moves by itself in 3D draws about 10 times a second (off unless set).
+    lowFps: !!h.wall_night_low_fps,
     // This screen's own turn, from its link only (each wall hangs its own way).
     rotate: rotationOf(q.get("wall_rotate")),
   };

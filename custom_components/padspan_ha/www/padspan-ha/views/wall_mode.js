@@ -175,6 +175,9 @@ export function createWallMode(host, opts){
     const p = host.hasAttribute("data-wall") ? opts.params() : null;
     const dim = p ? p.dim : 0;
     const isNight = opts.hass()?.states?.["sun.sun"]?.state === "below_horizon";
+    // While the dim is on, and only where the wall asks for it (wall_night_low_fps, off unless set): the 3D
+    // view's moving things (rain, fans, pulses) draw about 10 times a second (live_aboard.js reads this).
+    if(p && p.lowFps && dim > 0 && isNight) host.setAttribute("data-wall-low-fps", ""); else host.removeAttribute("data-wall-low-fps");
     let d = r.querySelector("#wallDim");
     // Inside Fully Kiosk, with "Use Fully Kiosk" on: the screen itself is
     // turned down (its backlight, darker than any overlay), and its motion

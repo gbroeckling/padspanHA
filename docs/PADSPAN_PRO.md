@@ -144,11 +144,11 @@ across the room, and the controls fade 30 seconds after the last touch.
 
 **What you set:** **Settings → Atlas → Wall screens** sizes a wall from the screen, or for its room
 (the screen's size and how far away people stand, or a preset: desk monitor, kitchen tablet,
-hallway, living-room TV, big TV). It also has **Text size**, **Dim at night**, **Protect against
-burn-in**, **Show each floor**, Fully Kiosk support and a portrait setting, and it builds a link for
+hallway, living-room TV, big TV). It also has **Text size**, **Dim at night**, **Calmer 3D at night**, **Protect
+against burn-in**, **Show each floor**, Fully Kiosk support and a portrait setting, and it builds a link for
 one screen with its own size. The plain wall screen is free: the floors fitted to the screen and sized
-for the room. **Dim at night**, **Protect against burn-in**, **Show each floor** (floors in turn) and
-Fully Kiosk motion wake are Pro's.
+for the room. **Dim at night**, **Calmer 3D at night**, **Protect against burn-in**, **Show each floor**
+(floors in turn) and Fully Kiosk motion wake are Pro's.
 
 The **new layout** is the Atlas with a rail beside the map and **⋯** (Show on this screen). There,
 each screen (a phone, a wall, a laptop) ticks what it shows: people, Audio, whether a tap switches a

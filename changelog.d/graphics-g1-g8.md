@@ -1,5 +1,8 @@
 # Live maps keep moving; lighter drawing
 
+### New
+- **Calmer 3D at night, for wall screens** (Settings → Atlas → Wall screens, Pro, off unless ticked). While a wall's night dim is on, rain, fans and other moving things in the 3D house move about 10 times a second instead of up to 60, which is far less work for the graphics card all night. By day nothing changes, and with it off nothing changes at all.
+
 ### Changed
 - **The maps' blinking radios, motion rings, lamp glows and air bars run on the graphics side.** They were SVG animations that kept the browser's main thread busy every frame for as long as the page was open: an idle Overview with a radio in active scan used about 66 ms of every second, an idle flat Atlas about 143. They now cost a few milliseconds, with the same colours, timing and shapes. On a screen of ordinary pixel density, the Overview map's labels use grey rather than coloured text smoothing while a radio blinks.
 - **Maps hold still on a device set to reduce motion.** With the operating system's reduce-motion setting on, the maps' blinks, rings, glows, pools and bars show a still frame, the blink of a radio in active scan becomes a steady ring, and the alert, leak and motion rings, the loading mark and the Follow page's ring hold their first frame. Screens without that setting are unchanged.

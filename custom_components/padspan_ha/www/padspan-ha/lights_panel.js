@@ -528,7 +528,7 @@ class PadSpanLightsApp extends HTMLElement {
       this.state._atlasLayoutV2 = !!s.atlas_layout_v2;
       this.state._wall = { wall_screen_in: s.wall_screen_in, wall_distance_m: s.wall_distance_m, wall_text_arcmin: s.wall_text_arcmin,
                            wall_night_dim: s.wall_night_dim, wall_pixel_shift: s.wall_pixel_shift,
-                           wall_floor_cycle_s: s.wall_floor_cycle_s, wall_fully: s.wall_fully };
+                           wall_floor_cycle_s: s.wall_floor_cycle_s, wall_fully: s.wall_fully, wall_night_low_fps: s.wall_night_low_fps };
       // Vacation Mode's own state — read here too now that the banner lives
       // in the shared Atlas card (both hosts), not panel.js's global chrome.
       this.state._vacationModeEnabled = !!s.vacation_mode_enabled;

@@ -1497,6 +1497,7 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "wall_pixel_shift": ("Settings → Atlas", "Wall screens", "Protect against burn-in", "Moves the picture a few pixels every few minutes (OLED screens)."),
     "wall_floor_cycle_s": ("Settings → Atlas", "Wall screens", "Show each floor", "Seconds between floors while nobody touches the wall. 0: off."),
     "wall_fully": ("Settings → Atlas", "Wall screens", "On Fully Kiosk tablets", "Dims by the tablet's own brightness, and its motion detection turns the screen on."),
+    "wall_night_low_fps": ("Settings → Atlas", "Wall screens", "Calmer 3D at night", "While the wall is dimmed, rain, fans and other moving things in the 3D house move about 10 times a second."),
     "overview_atlas": ("Settings → Atlas", "Overview — the Atlas as your main map", "Show the Atlas as Overview", "Pro: the Overview shows the Atlas; the classic Overview is under Live Tracker."),
     # Settings → UI Structure
     "advanced_extra_tabs": ("Settings → UI Structure", "UI Structure", "", "Screens moved from More tools into the main list in Advanced and Development mode."),

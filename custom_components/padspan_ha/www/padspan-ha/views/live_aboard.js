@@ -201,6 +201,10 @@ const DOOR_OPEN = 85 * D2R, WINDOW_OPEN = 50 * D2R, SWING_MS = 650;
 // bars) is drawn still, so a house at rest draws nothing at all.
 const AMBIENT_MS = { high: 33, low: 66 };
 const LIVE_MS = 5000;
+// A wall whose night dim is on, where its setting asks for it (Settings → Wall screens, wall_night_low_fps, off
+// unless set; wall_mode.js marks the page data-wall-low-fps): whatever moves by itself, on whichever clock above,
+// draws no oftener than this, about 10 a second. By day, and on any other screen, the clocks are as they are.
+const NIGHT_MS = 100;
 const meanOf = (v) => v.slice(1).reduce((a, x, i) => a + (x + v[i]) / 2, 0) / (v.length - 1);
 const STILL = { active: meanOf(HOUSE.MOTION_PULSE.fill), recent: meanOf(HOUSE.MOTION_RECENT.op) };   // a pulse's, a breath's mean
 const PICK_R = 22;                         // a device's reach for a tap (the Atlas's 44 px target)
@@ -277,10 +281,11 @@ const OWN_WALL_M = 0.5;
 // The wall is the page (the Atlas element carries data-wall), not the card,
 // so it holds when the view leaves the card for the whole screen. Read once
 // per window size (it is asked every frame), and only once the view is on
-// the page: before that it can't see the wall it is in.
-const onWallPage = (el) => {
+// the page: before that it can't see the wall it is in. `attr`: another of
+// the wall's marks on the page (wall_mode.js), such as data-wall-low-fps.
+const onWallPage = (el, attr = "data-wall") => {
   const rn = el && el.getRootNode ? el.getRootNode() : null;
-  return !!(rn && rn.host && rn.host.hasAttribute && rn.host.hasAttribute("data-wall"));
+  return !!(rn && rn.host && rn.host.hasAttribute && rn.host.hasAttribute(attr));
 };
 const wallUiOf = (() => {
   const seen = new Map();   // property -> [key, value]
@@ -5665,8 +5670,10 @@ function createSlot(slotKey){
     // A press's ring and hold, the hover box's grace: timed on frames.
     const more = use ? use.tick(performance.now()) : false;
     if (wallSoft() && !wallMoving()) dirty = true;           // a wall that moved at less: every pixel again
-    // Something moving by itself draws on its own clock (liveRate).
-    const due = dirty || !!quality.measuring || (liveMs > 0 && t - lastAmbient >= liveMs - 4);
+    // Something moving by itself draws on its own clock (liveRate); on a wall dimmed for the night that asks for
+    // it, no oftener than NIGHT_MS.
+    const clock = liveMs > 0 && onWallPage(root, "data-wall-low-fps") ? Math.max(liveMs, NIGHT_MS) : liveMs;
+    const due = dirty || !!quality.measuring || (clock > 0 && t - lastAmbient >= clock - 4);
     if (due) {
       if (freshShow) openBare();
       if (cam.needsFit && (canvas.clientWidth || 0) > 0) { openView(); if (studio) arrive(); }

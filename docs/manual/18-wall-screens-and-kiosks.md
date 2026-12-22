@@ -104,6 +104,9 @@ house and the bars step aside; **☰** or **Escape** brings them back. Double-ta
   on a desk, though both are 4K.
 - **Text size** (Small, Comfortable, Large) moves either one up or down.
 - **Dim at night** darkens the wall between sunset and sunrise (it needs Home Assistant's Sun).
+- **Calmer 3D at night** (off until set): while the wall is dimmed, rain, fans and other moving
+  things in the 3D house move about 10 times a second instead of up to 60, which is less work for the
+  graphics card. By day nothing changes.
 - **Protect against burn-in** moves the picture a couple of pixels every few minutes, for OLED
   screens.
 - **Show each floor** (off until set): every 15 s to 5 min, the wall shows the next floor. It waits
@@ -112,8 +115,8 @@ house and the bars step aside; **☰** or **Escape** brings them back. Double-ta
   screen's own brightness down, and with Fully's **Motion Detection** on, someone walking up wakes a
   sleeping screen. It needs **Enable JavaScript Interface** in Fully's Advanced Web Settings.
 
-**Dim at night**, **Protect against burn-in**, **Show each floor** and **On Fully Kiosk tablets** need
-PadSpan Pro.
+**Dim at night**, **Calmer 3D at night**, **Protect against burn-in**, **Show each floor** and **On Fully
+Kiosk tablets** need PadSpan Pro.
 
 The card's preview shows a 4K screen to scale, with the text's height in centimetres. Walls pick up a
 change within half a minute.
