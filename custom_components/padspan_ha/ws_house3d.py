@@ -229,6 +229,7 @@ async def ws_house3d_edit(hass: HomeAssistant, connection, msg) -> None:
         from .house3d_builders import async_data  # noqa: PLC0415
         await async_data(hass)
     async with store.lock:
+        before = store.data.get("pieces") or {}
         try:
             new = apply_edit(store.data, {k: msg[k] for k in (*EDIT_SECTIONS, "rails_chosen") if k in msg})
         except NewerFile as err:
@@ -240,6 +241,11 @@ async def ws_house3d_edit(hass: HomeAssistant, connection, msg) -> None:
         if not await store.async_write(new):
             connection.send_error(msg["id"], "save_failed", "Could not save Live Aboard. Nothing was changed.")
             return
+        # The usage report: boxes placed from a scan's guess, and whether they held (each piece this Save wrote or removed).
+        from .telemetry import bump  # noqa: PLC0415
+        from .ws_house3d_import import scan_guess_saved  # noqa: PLC0415
+        for word in scan_guess_saved(before, {k: new["pieces"].get(k) for k in msg.get("pieces") or {}}):
+            bump(hass, f"scan_guess:{word}")
         answer = {"data": without_tokens(store.data), "counts": store.counts()}
         if "heights_set" in msg:
             # The file holds them now: only then are they taken off the list.

@@ -1415,9 +1415,12 @@ function word(kind, k) {
         open_gap: "left open: a gap wider than a doorway", open_stray: "left open: more walls outside it than a room has", open_walls: "left open: its walls run round no room",
         picked_several: "several rooms picked for one scan (\"This scan covers\")", placed_several: "a scan placed over several rooms together",
         whole_floor: "a whole floor's scan (its rooms on several plans of the floor)" }[b] || b}`;
-      // A scan's furniture guessed as boxes (a DXF's pieces; telemetry.SCAN_GUESS_EVENTS, 2026-12-20).
+      // A scan's furniture guessed as boxes (a DXF's pieces; telemetry.SCAN_GUESS_EVENTS, 2026-12-20), and whether the
+      // boxes placed in the 3D house held (2026-12-22).
       if (a === "scan_guess") return b === "scan" ? "A room scan brought furniture guessed as boxes"
-        : `A box guessed from a room scan: ${{ bed: "a bed", table: "a table", chair: "a chair", storage: "storage", sofa: "a sofa", other: "a plain box (other)" }[b] || b}`;
+        : { placed: "A box from a scan's guess placed in the 3D house (saved)", changed: "...later changed in kind or size",
+            removed: "...later removed as it was guessed" }[b]
+        || `A box guessed from a room scan: ${{ bed: "a bed", table: "a table", chair: "a chair", storage: "storage", sofa: "a sofa", other: "a plain box (other)" }[b] || b}`;
       // Lofts a room scan shows (telemetry.SCAN_LOFTS_EVENTS, 2026-12-21): at the upload, then the card's Keep and Not a loft.
       if (a === "scan_lofts") return `Room scan lofts: ${{ dataset: "a Full Dataset ZIP read (its room.json)", found_1: "a scan with 1 loft found",
         found_2: "a scan with 2 lofts found", found_3up: "a scan with 3 lofts or more found", hint: "a scan hinting at a loft it couldn't outline (none found)",

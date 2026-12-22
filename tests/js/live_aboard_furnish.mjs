@@ -839,7 +839,8 @@ await tryCase("scan: no button without a scan; Size to the scan sets the measure
 });
 
 // A DXF scan's furniture (2026-12-20): its kind and height guessed on the server (height_guessed). Size to the scan
-// takes its footprint and says the height is guessed, the piece keeping its own; placed, the guess keeps no such mark.
+// takes its footprint and says the height is guessed, the piece keeping its own; placed, the guess keeps no such mark,
+// but its guess as placed (scan_guess, 2026-12-22: the usage report's "changed or removed later").
 await tryCase("scan: a guessed height is said, never taken, and not carried into a placed piece", async () => {
   const name = "scan: a guessed height is said, never taken, and not carried into a placed piece";
   const inSheet = (starts) => buttonsIn("la3d-sheet").find(b => b.textContent.startsWith(starts)) || null;
@@ -863,9 +864,10 @@ await tryCase("scan: a guessed height is said, never taken, and not carried into
   if (fill) fill.click();
   await settle();
   const added = Object.values(draftPieces()).filter(q => q.origin === "import" && q.recipe.kind === "chair");
-  const clean = added.length === 1 && !("height_guessed" in added[0]) && near(added[0].recipe.height_m, 0.85, 1e-3);
+  const clean = added.length === 1 && !("height_guessed" in added[0]) && near(added[0].recipe.height_m, 0.85, 1e-3)
+    && JSON.stringify(added[0].scan_guess) === JSON.stringify({ kind: "chair", width_m: 0.5, depth_m: 0.5, height_m: 0.85 });
   check(name, said && !!sizeB && /keeps its own/.test(title || "") && sized && clean,
-    { said, title, sized, p1: p1.recipe, added: added.map(q => Object.keys(q)), sheet: sheetText().slice(0, 400) });
+    { said, title, sized, p1: p1.recipe, added: added.map(q => [Object.keys(q), q.scan_guess]), sheet: sheetText().slice(0, 400) });
   click("Undo", "la3d-tools"); await settle();
   click("Undo", "la3d-tools"); await settle();
   SCAN = null; slot.reload(); await settle(20);

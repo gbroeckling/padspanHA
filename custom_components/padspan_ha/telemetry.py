@@ -304,7 +304,8 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         refusals by code, the line-up by hand, each correction by how it
         was made, how far off the plan was, the scan's match and the tie
         points' worst miss in bands, and each Undo (SCAN_CORRECT_EVENTS);
-        a scan's furniture guessed as boxes, by kind (SCAN_GUESS_EVENTS);
+        a scan's furniture guessed as boxes, by kind, and each box placed
+        in the 3D house, later changed or removed (SCAN_GUESS_EVENTS);
         a scan's room read from its walls closed across open passages
         (and how many), or left open and why, and scans said or found to
         cover several rooms (SCAN_OUTLINE_EVENTS);
@@ -1638,9 +1639,13 @@ SCAN_CORRECT_EVENTS: frozenset[str] = frozenset(f"scan_correct:{w}" for w in SCA
 # The 3D furniture a scan brought as guessed boxes (a DXF's pieces, their kind and height guessed from the footprint:
 # ws_house3d_import.guess_scan_furniture; counted by ws_maps.ws_maps_scan_create when the scan is saved): a scan that
 # brought some (scan_guess:scan), and each box by the kind guessed (any piece of a bed's or a sofa's size that shows
-# neither, "other"). Counts only, never where or what size.
+# neither, "other"). And whether the guesses held (2026-12-22; ws_house3d.ws_house3d_edit, by
+# ws_house3d_import.scan_guess_saved): each box Furnish's "Place the scan's guess" put in the 3D house, at the Save
+# that kept it (placed), and later, while still as guessed, changed in kind or size (changed) or removed (removed):
+# once a box. Counts only, never where or what size.
 SCAN_GUESS_KINDS: tuple[str, ...] = ("bed", "table", "chair", "storage", "sofa", "other")
-SCAN_GUESS_EVENTS: frozenset[str] = frozenset({"scan_guess:scan"} | {f"scan_guess:{k}" for k in SCAN_GUESS_KINDS})
+SCAN_GUESS_LATER: tuple[str, ...] = ("placed", "changed", "removed")
+SCAN_GUESS_EVENTS: frozenset[str] = frozenset({"scan_guess:scan"} | {f"scan_guess:{k}" for k in SCAN_GUESS_KINDS + SCAN_GUESS_LATER})
 # A scan's room read from its walls (plan_file_import._outline; 2026-12-21, an open-plan living room and kitchen in one
 # scan; counted by ws_maps.ws_maps_scan_create when the scan is saved): closed across open passages (once a scan, and
 # each passage: gaps), or left open and why (a gap wider than a doorway, more walls outside it than a room's, no ring at

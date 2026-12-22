@@ -312,6 +312,7 @@ export function duplicateOf(p, rand){
   out.entity_id = null; out.entity_reg_id = null; out.submission_id = null;
   delete out.updated_at;
   delete out.plan_ai; delete out.plan_ai_pending;     // a copy didn't come from the plan, and only its original is kept through the Plans tool
+  delete out.scan_guess;                              // nor from a scan's guess: it is the owner's own
   return out;
 }
 
