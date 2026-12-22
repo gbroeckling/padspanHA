@@ -851,8 +851,8 @@ def plans_section(latest: dict[str, dict]) -> list[str]:
 _TEAM_CARD = tuple(f"team_card:{w}" for w in ("opened", "power_cut", "power_on", "day", "sleep", "retry",
                                               "wake_saved", "curve_saved", "off_mode_saved", "sleep_now", "wake_skip",
                                               "bedtime_saved", "night_saved")) + ("team_tap",)
-# Someone else's switch a team let stand where its echo window would have undone it (telemetry.TEAM_SWITCH_EVENTS).
-_TEAM_SWITCH = tuple(f"team_switch:{w}" for w in ("off_kept", "on_kept", "bulb_left_off"))
+# Someone else's off a team let stand where it would once have undone it (telemetry.TEAM_SWITCH_EVENTS).
+_TEAM_SWITCH = tuple(f"team_switch:{w}" for w in ("off_kept", "bulb_left_off"))
 _TEAM_COUNTS = (("with_power", "with a wall control"), ("adaptive", "follow the day"), ("curve_changed", "own curve"),
                 ("sun_shifted", "sun times moved"), ("wake_on", "wake-up on"), ("wake_weekend", "weekend wake time"),
                 ("wake_day_times", "own wake time on a weekday"),
@@ -898,7 +898,7 @@ def power_teams_section(latest: dict[str, dict], reports: list[dict]) -> list[st
     out.append("  The team card and taps on the map (events over the window; installs)")
     for k in _TEAM_CARD:
         out.append(f"    {k:<36} {use[k]:>7}  {len(users[k]):>4} installs")
-    out.append("  Someone else's switch a team let stand (events over the window; installs)")
+    out.append("  Someone else's off a team let stand (events over the window; installs)")
     for k in _TEAM_SWITCH:
         out.append(f"    {k:<36} {use[k]:>7}  {len(users[k]):>4} installs")
     return out

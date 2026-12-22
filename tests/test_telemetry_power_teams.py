@@ -190,9 +190,9 @@ def test_the_team_card_events_are_allowed_and_counted():
     assert usage["team_card:power_cut"] == 1 and usage["team_tap"] == 3
 
 
-def test_a_team_letting_someone_elses_switch_stand_is_counted():
-    """2026-12-21: where a team's echo window would once have undone someone else's switch (power_team.Team._outside)."""
-    want = {f"team_switch:{w}" for w in ("off_kept", "on_kept", "bulb_left_off")}
+def test_a_team_letting_someone_elses_off_stand_is_counted():
+    """2026-12-21: where a team would once have undone someone else's off (power_team.Team.heard)."""
+    want = {f"team_switch:{w}" for w in ("off_kept", "bulb_left_off")}
     assert T.TEAM_SWITCH_EVENTS == want and all(T.event_allowed(e) for e in want)
     assert not T.event_allowed("team_switch:bogus") and not T.event_allowed("team_switch:light.b1")
     h = _hass()
@@ -226,5 +226,5 @@ def test_the_summary_totals_the_section_across_installs(monkeypatch):
     assert "every colour bulb by brand: hue 8 (2 installs)" in text
     assert "wall control run by: control4 1 (1 installs)" in text and "turned off by: " in text
     assert "team_card:opened" in text and " 5 " in text.split("team_card:opened")[1].split("\n")[0]
-    assert "Someone else's switch a team let stand" in text
+    assert "Someone else's off a team let stand" in text
     assert " 3 " in text.split("team_switch:off_kept")[1].split("\n")[0] and "team_switch:bulb_left_off" in text

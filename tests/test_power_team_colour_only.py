@@ -616,7 +616,7 @@ def test_a_scheduled_scene_moments_after_our_own_send_is_still_somebody_elses(ha
         run(t.on_bulb(b, *ha.h.change(b, context=ctx("scene1"), **GREEN)))
     assert t.manual_colour and t._whole and t.want["hs"] == (120.0, 90.0)
     # Neither kept nor shared: what a command asks for is not noted. (A command is heard all the same since 2026-12-21:
-    # whether it switched a team's light, test_power_team_outside_switch.py.)
+    # one that switches a team's light off, test_power_team_outside_switch.py.)
     ha.commands.clear()
     m._others.clear()
     m.reload([{**cfg, "keep_colour": False, "colour_only": []}])
@@ -947,7 +947,7 @@ def ha(monkeypatch):
 
         def io(tid: str):
             x = real(tid)
-            return SimpleNamespace(**{**vars(out.h.io), "changed": x.changed, "others": x.others})
+            return SimpleNamespace(**{**vars(out.h.io), "changed": x.changed, "others": x.others, "spawn": x.spawn})
         m._io = io
         return m
     out.manager = manager
