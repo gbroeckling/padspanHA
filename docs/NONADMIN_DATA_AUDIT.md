@@ -45,12 +45,15 @@ While Enhanced security is on, an answer to someone who is not an administrator 
 - `sources`, `scanner_readings`, `per_scanner`, `scanner_best`, `fingerprints`, `advertisements`,
   `source_distances_m`, `manufacturer_data`, `service_data`, `knn_diag`, `debug` and `attributes`
   become empty (a list stays a list, a map a map, so a screen that walks them still works);
-- every MAC (`AA:BB:CC:DD:EE:FF`) becomes `HIDDEN-` and 12 hex digits (upper case, as screens compare
-  addresses), and every IRK after `irk:` or `irk_` and every iBeacon UUID after `ibeacon:` or
+- every MAC becomes `HIDDEN-` and 12 hex digits (upper case, as screens compare addresses): written
+  with colons (`AA:BB:CC:DD:EE:FF`), with dashes (BlueZ's `AA-BB-CC-DD-EE-FF`), or as twelve hex digits
+  with no separator when that is the whole value or follows a colon (ESPresense's `D0C050D1E9C4`, an
+  unnamed ESPresense device's name, `ble:D0C050D1E9C4`). A stand-in sent back turns into the address in
+  the spelling it had. Every IRK after `irk:` or `irk_` and every iBeacon UUID after `ibeacon:` or
   `ibeacon_` becomes `hidden-` and 12 hex digits, in values and in map keys alike. In an entity's
   `unique_id` and a followed object's `tag_id`, addresses spelled with underscores or no separator at
-  all are found too, and in `ingest_rules` the bare UUIDs under `uuids`; the same device has the same
-  stand-in however its address is spelled;
+  all are found too (each the same stand-in as the colon spelling), and in `ingest_rules` the bare UUIDs
+  under `uuids`;
 - a PadSpan ID worked out from a key (an unsaved device's, `device_registry._ephemeral_padspan_id`, and
   a saved one that started that way) could be worked back to the address, so it becomes another
   `ps_` and 12 hex digits. A saved device's random ID stays, so Follow links that name it work;
@@ -59,7 +62,8 @@ While Enhanced security is on, an answer to someone who is not an administrator 
 
 Each stand-in is an HMAC with this install's own secret, made once and kept in PadSpan's internal
 store `.storage/padspan_ha.enhanced_security`. It is no setting: nothing in Settings shows or changes
-it, and backups don't carry it. So a stand-in is the same in every answer and after a restart (a
+it, and PadSpan's own backups don't carry it; a Home Assistant full backup does, as it holds all of
+`.storage`, so a house restored from one keeps its stand-ins. So a stand-in is the same in every answer and after a restart (a
 followed device, Follow's saved device, `?follow=` links, a room's list, Traceback and the Atlas
 still match up) and means nothing outside this house. The real values behind the stand-ins in use are
 remembered; the least used go first after 50,000.
@@ -73,8 +77,15 @@ for among everything the house knows (its settings, devices and the live snapsho
 found is refused with `not_found`, "That device is no longer known here: reload the page", and
 changes nothing.
 
-Every screen polling the same snapshot build gets one trimmed copy, and each address's stand-in is
-worked out once, so the trim is not repeated per screen.
+Every screen polling the same snapshot build gets one trimmed copy (one slot for the slim copy, one
+for the full one), and each address's stand-in is worked out once, so the trim is not repeated per
+screen. The search for a stand-in not remembered runs at most every 10 seconds, whoever asks, and once
+per snapshot build: one still not found stays unknown until the next build.
+
+Stand-ins this house remembers are turned back for every caller, administrators too: a page still
+showing them after the switch went off, or after its user was made an administrator, never saves one
+(into `followed_addrs`, say). No real value has a stand-in's shape, so administrators' answers do not
+change.
 
 An administrator is never trimmed.
 
@@ -171,6 +182,11 @@ queries, capture, factory reset and the rest). A non-admin never reaches them.
   distance. Home Assistant shows entity attributes to every signed-in user. Trimming them would change
   them for administrators and automations too, so this change leaves them; it is a decision for the
   owner.
+- **Entity ids.** A per-receiver distance sensor is named `Distance <receiver source>`
+  (`sensor.py`, `PadSpanScannerDistanceSensor.name`), so Home Assistant makes its entity id from the
+  receiver's MAC (`sensor.<device>_distance_aa_bb_cc_dd_ee_ff`). Home Assistant shows entity ids to
+  every signed-in user, and the panel needs them as they are to read states, so the trim leaves them.
+  This goes with the pending decision on entity attributes.
 - **Bus events.** `padspan_device_arrived`, `padspan_room_change`, `padspan_nfc_identify_result`
   (with `rssi`) and `padspan_phone_autolinked` carry object keys. Home Assistant lets a non-admin
   subscribe only to its own short list of event types, which these are not on.

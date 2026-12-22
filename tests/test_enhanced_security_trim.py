@@ -71,7 +71,9 @@ telemetry_event power_team_sleep radio_area_set screens_join screens_update robo
 tell_send tell_room tell_cancel
 """.split())
 
-_MAC_ANY = re.compile(r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}")
+# A MAC in every spelling a payload may hold: colons, dashes, and twelve hex digits as a whole value or after a
+# colon (a stand-in's own twelve digits follow "HIDDEN-", never a colon).
+_MAC_ANY = re.compile(r"(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}|(?:^|:)[0-9A-Fa-f]{12}(?:$|:)")
 
 
 def _trimmed() -> dict[str, str]:
@@ -294,8 +296,11 @@ def test_unhidden_for_turns_back_only_for_a_trimmed_caller():
     assert hid.startswith("HIDDEN-")
     assert _uf(h, _conn(False), hid) == (_MAC2, True)
     assert _uf(h, _conn(False), hid.lower()) == (_MAC2, True)
-    assert _uf(h, _conn(True), hid) == (hid, True)                       # an admin's message is as it came
-    assert _uf(_house(False), _conn(False), hid) == (hid, True)          # and with the switch off
+    # An administrator, or anyone with the switch off: a stand-in this house remembers is turned back too (a page
+    # left showing one never saves it), and one it never gave out goes as sent.
+    assert _uf(h, _conn(True), hid) == (_MAC2, True)
+    assert _uf(_house(False), _conn(False), hid) == (hid, True)          # a house that never trimmed anything
+    assert _uf(h, _conn(True), "HIDDEN-0123456789AB") == ("HIDDEN-0123456789AB", True)
     assert _uf(h, _conn(False), "hidden-0123456789ab") == ("hidden-0123456789ab", False)
 
 
@@ -600,3 +605,107 @@ def test_the_snapshot_command_names_its_build():
     src = (_ROOT / "custom_components" / "padspan_ha" / "snapshot_builder.py").read_text(encoding="utf-8")
     body = src[src.index("async def ws_live_snapshot"):]
     assert "_build = snap" in body and "connection.trim_same_build(_build, bool(msg.get(\"slim\")))" in body
+
+
+# ── second review (2026-12-21) ───────────────────────────────────────────────
+
+_ESP = "D0C050D1E9C4"                 # ESPresense's address: twelve hex digits, no separator
+
+
+def test_addresses_in_every_spelling_are_hidden():
+    h, conn = _house(True), _conn(False)
+    payload = {"objects": {"list": [
+        {"key": f"ble:{_ESP}", "address": _ESP, "name": _ESP.lower(), "room": "Hall"},       # an unnamed ESPresense device
+        {"key": "ble:AA-BB-CC-00-11-22", "address": "AA-BB-CC-00-11-22", "name": "aa-bb-cc-00-11-22"},   # BlueZ
+        {"key": f"ble:{_MAC1}", "name": "Keys", "best_name": "Phone 2026-12-21"}]},
+        "dates": ["2026-12-21T14:13:20+00:00", "0000feed-0000-1000-8000-00805f9b34fb"], "map_id": "0123456789abcdef"}
+    out = _tf(h, conn, payload)
+    assert not _leaks(out), _leaks(out)
+    a, b, c = out["objects"]["list"]
+    assert a["key"] == "ble:" + a["address"] and a["address"] == a["name"], "one device, one stand-in, however cased"
+    assert b["key"] == "ble:" + b["address"] and b["address"] == b["name"]
+    assert c["best_name"] == "Phone 2026-12-21" and out["dates"] == payload["dates"] and out["map_id"] == "0123456789abcdef"
+    # Sent back, each comes back in the spelling it had.
+    assert _uf(h, conn, a["key"]) == (f"ble:{_ESP}", True)
+    assert _uf(h, conn, b["key"]) == ("ble:AA-BB-CC-00-11-22", True)
+
+
+def test_the_golden_snapshot_in_other_spellings_trims_clean():
+    """The golden house's snapshot with its addresses rewritten the ESPresense and BlueZ ways."""
+    snap = json.loads((_ROOT / "tests" / "golden" / "snapshot" / "builds.json").read_text(encoding="utf-8"))["records"][-1]["snapshot"]
+    raw = json.dumps(snap)
+    macs = sorted(set(re.findall(r"(?<![0-9A-Fa-f])(?:[0-9A-F]{2}:){5}[0-9A-F]{2}(?![0-9A-Fa-f])", raw)))
+    assert len(macs) > 10
+    for i, m in enumerate(macs):
+        raw = raw.replace(m, m.replace(":", "") if i % 2 else m.replace(":", "-"))
+    out = _tf(_house(True), _conn(False), json.loads(raw))
+    assert not _leaks(out), _leaks(out)[:5]
+
+
+def test_a_stand_in_not_remembered_is_searched_for_rarely(monkeypatch):
+    from custom_components.padspan_ha import snapshot_builder as SB
+    from custom_components.padspan_ha.const import DATA_OBJECTS
+    calls = {"snap": 0, "objs": 0}
+    build = {"objects": {"list": []}}
+
+    async def _snap(hass):
+        calls["snap"] += 1
+        return build
+    monkeypatch.setattr(SB, "_live_snapshot", _snap)
+    h, conn = _house(True), _conn(False)
+    h.data[DOMAIN][DATA_OBJECTS] = SimpleNamespace(all=lambda: calls.__setitem__("objs", calls["objs"] + 1) or {})
+    ask = lambda: _uf(h, conn, "HIDDEN-0123456789AB")     # noqa: E731
+    assert ask() == ("HIDDEN-0123456789AB", False)
+    assert ask() == ("HIDDEN-0123456789AB", False)
+    assert calls == {"snap": 1, "objs": 1}, "within 10 s: no second search"
+    monkeypatch.setattr(C, "_LEARN_EVERY_S", 0.0)
+    ask()
+    assert calls == {"snap": 2, "objs": 1}, "the same build: the miss stays a miss"
+    build = {"objects": {"list": []}}                    # a new build
+    ask()
+    assert calls == {"snap": 3, "objs": 2}
+
+
+def test_an_unknown_padspan_id_stand_in_says_reload():
+    h, conn = _house(True), _conn(False)
+    ids = _registry(h, keys_saved=[f"ble:{_MAC2}"])
+    inner = AsyncMock()
+    wrapped = C.trim_if_enhanced_security(inner)
+    _run(wrapped(h, conn, {"id": 1, "padspan_id": "ps_0123456789ab"}))
+    inner.assert_not_awaited()
+    assert conn.send_error.call_args.args[1:] == ("not_found", C.STALE_STAND_IN_MESSAGE)
+    # A saved device's random ID is one this caller was given: it goes through.
+    _run(wrapped(h, conn, {"id": 2, "padspan_id": ids[f"ble:{_MAC2}"]}))
+    assert inner.await_args.args[2]["padspan_id"] == ids[f"ble:{_MAC2}"]
+
+
+@pytest.mark.parametrize("on,admin", [(False, False), (True, True)])
+def test_a_remembered_stand_in_never_reaches_an_untrimmed_command(on, admin):
+    """A page still showing stand-ins after the switch went off, or after its user was made an administrator."""
+    h = _house(True)
+    hid = _tf(h, _conn(False), _MAC1)                    # given out while the switch was on
+    h.data[DOMAIN][DATA_SETTINGS].data["enhanced_security"] = on
+    data = _send(h, _conn(admin), follow_remove=[_MAC2], follow_add=[hid])
+    assert _MAC1 in data["followed_addrs"] and not any("HIDDEN" in a.upper() for a in data["followed_addrs"])
+    # One this house never gave out: as sent (no refusal for an administrator), and nothing else changes.
+    inner = AsyncMock()
+    msg = {"id": 3, "key": "HIDDEN-0123456789AB", "x": f"ble:{_MAC2}"}
+    _run(C.trim_if_enhanced_security(inner)(h, _conn(admin), dict(msg)))
+    assert inner.await_args.args[2] == msg
+
+
+def test_the_slim_and_full_copies_each_keep_their_slot():
+    h = _house(True)
+    build = {"objects": {"list": [{"key": f"ble:{_MAC1}"}]}}
+    sent = {}
+
+    def _go(slim):
+        async def _handler(hass, connection, msg):
+            connection.trim_same_build(build, slim)
+            connection.send_result(msg["id"], {"snapshot": {"slim": slim, **build}})
+        c = _conn(False)
+        _run(C.trim_if_enhanced_security(_handler)(h, c, {"id": 1}))
+        return c.send_result.call_args.args[1]
+    full1, slim1, full2, slim2 = _go(False), _go(True), _go(False), _go(True)
+    assert full1 is full2 and slim1 is slim2 and full1 is not slim1
+    assert full1["snapshot"]["slim"] is False and slim1["snapshot"]["slim"] is True
