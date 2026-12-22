@@ -1913,7 +1913,7 @@ class BeaconEngine:
         ctx = {"floor_id": fl, "rooms_flat": rooms_flat, "room_rw": S.room_rw(data, outings, answers, survey, fl),
                "overlap": P.overlap(rooms_flat, fl), "stairs": stairs, "records_xy": recs_xy,
                "visits": man.get("visits") or {}, "utc_offset_s": off}
-        ref_cell = P.reference_cell(cands, stairs)
+        ref_cell = P.reference_cell([c for c in cands if c["id"] not in aside], stairs)
         was = (man.get("reference") or {}).get(fl) or {}
         # This robot's own cleans of this kind only (robot_fleet.py: the keys are the same for every robot).
         hist = [float(x["cleaning_s"]) for x in man.get("outings") or [] if x.get("key") == o["key"] and self._ours(x)]
@@ -1921,7 +1921,10 @@ class BeaconEngine:
         a_m2 = sum(v for k, v in areas.items() if not o["rooms"] or k in o["rooms"]) or None
         o["forecast_s"] = P.forecast_s(hist, a_m2)
         o["planned"] = P.planned(o["forecast_s"])
+        # survey_clear: every cell, set aside or not, that a pause keeps clear of (a set-aside cell keeps its own
+        # clearance: the switch opens no new spots to pause at round it).
         o["plan"] = {"by_id": {c["id"]: c for c in cands if c["id"] not in aside}, "area": area, "survey": survey,
+                     "survey_clear": cells,
                      "visits": man.get("visits") or {}, "ctx": ctx, "recent": P.recent_xy(man.get("outings") or []),
                      "reference": {"cell": ref_cell, "last": was.get("last") if was.get("cell") == ref_cell else None}
                      if ref_cell else {},
@@ -2042,6 +2045,7 @@ class BeaconEngine:
         st = {"scope": o["scope"], "level": vu.level_picked(self.vs), "now": now, "cleaning_s": o["cleaning_s"],
               "forecast_s": o["forecast_s"],
               "pauses": o["pause_xy"], "recent": plan["recent"], "survey": plan["survey"], "visits": plan["visits"],
+              "survey_clear": plan["survey_clear"],
               "reference": plan["reference"], "area": plan["area"], "ctx": plan["ctx"], "values": plan["values"]}
         res = P.pick(here, st)
         if res.get("stream") is None:
@@ -3082,7 +3086,8 @@ class BeaconEngine:
         back if the switch goes off"). Decided as it is used, the manifest never changed by it: with the switch off every
         cell is back as it was, its visits with it. _grow lays cells by its own rules whatever the switch (cleaner than
         a second rule there: a cell laid in a small room while it is on is set aside the same way, and is there when it
-        goes off, as one laid before). Never raises: where a room can't be named, every cell is kept."""
+        goes off, as one laid before). The plan keeps a set-aside cell's clearance (survey_clear). Never raises: where a
+        room can't be named, every cell is kept."""
         cells = list(cells or [])
         if self.cfg().get("small_rooms") is not True:
             return cells

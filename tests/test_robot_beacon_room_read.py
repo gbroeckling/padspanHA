@@ -14,6 +14,7 @@ each 10 s tick: over the 5 m² Pantry below it makes a first visit of 8 position
 from __future__ import annotations
 
 import asyncio
+import math
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -554,12 +555,23 @@ async def test_a_small_rooms_survey_cell_is_set_aside_everywhere_while_the_switc
     assert PANTRY_CELL not in on[1] and PANTRY_CELL not in on[2]           # no pause planned at it
     assert KITCHEN_CELL in on[1] or KITCHEN_CELL not in off[1]             # the big room's as it was
     assert again == off and rig.store.data["survey"] == {FLOOR: cells}     # back exactly, the manifest as it was
-    # The pick itself: the robot in the set-aside cell is in no cell it may pause at.
+    # The pick itself, given the very cell (the plan's with the switch off) and the plan's own lists with it on: no
+    # pause there, and none within PROBE_CLEAR_M of it; one a little farther still can be (the pick is no empty no).
     from custom_components.padspan_ha import robot_beacon_plan as P
+    await rig.eng.async_set({"small_rooms": False})
+    cell = (await rig.eng._plan_ctx(o, rig.lk))["by_id"][PANTRY_CELL]
     await rig.eng.async_set({"small_rooms": True})
     plan = await rig.eng._plan_ctx(o, rig.lk)
-    assert P.pick(plan["by_id"].get(PANTRY_CELL), {"survey": plan["survey"], "area": plan["area"]}) == \
-        {"stream": None, "why": "no_cell"}
+    st = {"survey": plan["survey"], "survey_clear": plan["survey_clear"], "area": [], "pauses": [], "recent": [],
+          "visits": {}, "reference": {}}
+    assert P.pick(cell, st) == {"stream": None, "why": "spent"}
+    d = {c["id"]: math.hypot(c["x_m"] - cell["x_m"], c["y_m"] - cell["y_m"]) for c in plan["area"]}
+    near = [c for c in plan["area"] if d[c["id"]] < P.PROBE_CLEAR_M]
+    far = [c for c in plan["area"] if P.PROBE_CLEAR_M <= d[c["id"]] < 2.0]
+    assert near and far
+    assert all(P.pick(c, st)["stream"] is None for c in near), [(c["id"], P.pick(c, st)) for c in near]
+    assert any(P.pick(c, st)["stream"] == "probe" for c in far)
+
 
 
 async def test_a_room_reading_by_a_set_aside_cell_becomes_its_point(rig):
@@ -637,6 +649,27 @@ async def test_with_the_switch_off_the_survey_the_refusals_and_the_scores_are_as
     await rig.eng.async_set({"small_rooms": False})
     assert await seen() == (res, counts, why)
     assert rig.store.data["survey"] == {FLOOR: SURVEY}
+
+
+async def test_the_stairwell_reference_cell_goes_on_from_the_cells_not_set_aside(rig, monkeypatch):
+    """A stair drawn in the Pantry, its set-aside cell the eligible one nearest it: with the switch on the reference is
+    the nearest of the others, so the stairwell's reading goes on; off, it is that cell again."""
+    from custom_components.padspan_ha import robot_beacon_plan as P
+    stair = [[[6.5, 0.0], [7.0, 0.0], [7.0, 0.5], [6.5, 0.5]]]
+    monkeypatch.setattr(rig.eng, "_stairs", lambda fl: stair)
+    rig.store.data["survey"] = {FLOOR: [_cell(PANTRY_CELL, "Pantry", 1)]}
+    rig.eng.start()
+    rig.mark()
+    rig.begin()
+    await rig.tick()
+    await rig.drain()
+    o = rig.eng.o
+    refs = {}
+    for on in (False, True, False):
+        await rig.eng.async_set({"small_rooms": on})
+        refs.setdefault(on, []).append((await rig.eng._plan_ctx(o, rig.lk))["reference"].get("cell"))
+    assert refs[False] == [PANTRY_CELL, PANTRY_CELL] and refs[True][0] not in (None, PANTRY_CELL)
+    assert P.reference_cell([c for c in o["plan"]["by_id"].values()], stair) == PANTRY_CELL
 
 
 # ── after a restart ─────────────────────────────────────────────────────────────────────────────────────────────
