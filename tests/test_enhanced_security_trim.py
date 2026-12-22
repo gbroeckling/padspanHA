@@ -709,3 +709,129 @@ def test_the_slim_and_full_copies_each_keep_their_slot():
     full1, slim1, full2, slim2 = _go(False), _go(True), _go(False), _go(True)
     assert full1 is full2 and slim1 is slim2 and full1 is not slim1
     assert full1["snapshot"]["slim"] is False and slim1["snapshot"]["slim"] is True
+
+
+# ── third review (2026-12-21) ────────────────────────────────────────────────
+
+_UUID_RAW = "fda50693-a4e2-4fb1-afcf-c6eb07647825"
+_RAWS = [_MAC1, "AA-BB-CC-00-11-22", _ESP, _IRK, _UUID_RAW]
+
+
+def _flat(text: str) -> str:
+    return re.sub(r"[:\-_ ]", "", text).lower()
+
+
+def _restart(h):
+    """Home Assistant restarted: the same secret (its own store), nothing remembered."""
+    salt = h.data[DOMAIN][C._DATA_HIDDEN]["salt"]
+    h.data[DOMAIN].pop(C._DATA_HIDDEN)
+    return salt
+
+
+@pytest.mark.parametrize("field", ["hidden_map_ids", "follow_add"])
+def test_a_stand_in_moved_out_of_its_place_is_refused_and_never_read_back(field):
+    """A stand-in turned back only where it was given: glued to a hex digit, followed by a letter, or without the
+    prefix it came after, it is refused, and the member never reads the real value back."""
+    h, member = _house(True), _conn(False)
+    given = _tf(h, member, {"mac": f"ble:{_MAC1}", "dash": "ble:AA-BB-CC-00-11-22", "bare": f"ble:{_ESP}",
+                            "irk": f"irk:{_IRK}", "ibeacon": f"ibeacon:{_UUID_RAW}:7:9"})
+    toks = {k: re.search(r"(?i)hidden-[0-9a-f]{12}", v).group(0) for k, v in given.items()}
+    for kind, tok in toks.items():
+        variants = ["a" + tok, tok + "z", tok + "a"]
+        if kind in ("irk", "ibeacon"):
+            variants.append(tok)                                   # the prefix it came after, left out
+        for v in variants:
+            before = json.dumps(h.data[DOMAIN][DATA_SETTINGS].data, sort_keys=True)
+            _send(h, member, **{field: [v]})
+            # Turned back, these would read as something other than the real value's own hidden form (a48:87:…,
+            # D0C050D1E9C4z, a bare IRK or UUID): refused, and nothing changes. The rest either hide again exactly
+            # as sent (48:87:…z, still a MAC followed by a letter) or hold no stand-in at all (…a, a 13th hex
+            # digit): kept as the text they are, and read back hidden again.
+            if v[0] == "a" or (kind == "bare" and v.endswith("z")) or v == tok:
+                assert member.send_error.call_args.args[1:] == ("not_found", C.STALE_STAND_IN_MESSAGE), (kind, v)
+                assert json.dumps(h.data[DOMAIN][DATA_SETTINGS].data, sort_keys=True) == before, (kind, v)
+            seen = _flat(json.dumps(_settings_for(h, member)))
+            for raw in _RAWS:
+                assert _flat(raw) not in seen, (kind, v, raw)
+    # In its place, each still goes through (an address alone is its own place).
+    data = _send(h, member, follow_add=[given["mac"].upper(), given["irk"].upper(), toks["mac"]])
+    member.send_error.assert_not_called()
+    assert f"BLE:{_MAC1}" in data["followed_addrs"] and f"IRK:{_IRK}".upper() in data["followed_addrs"]
+
+
+def test_two_screens_after_a_restart_both_find_their_device(monkeypatch):
+    """The second request arriving while the first one's search runs waits for it, then looks again."""
+    from custom_components.padspan_ha import snapshot_builder as SB
+    h = _house(True)
+    build = {"objects": {"list": [{"key": f"ble:{_MAC1}"}, {"key": "ble:11:22:33:44:55:66"}]}}
+    out = _tf(h, _conn(False), build)
+    k1, k2 = (o["key"] for o in out["objects"]["list"])
+    salt = _restart(h)
+
+    async def _secret(hass):
+        return salt
+    monkeypatch.setattr(C, "_secret", _secret)
+    calls = []
+
+    async def _slow(hass):
+        calls.append(1)
+        await asyncio.sleep(0.1)
+        return build
+    monkeypatch.setattr(SB, "_live_snapshot", _slow)
+    seen = []
+
+    async def _handler(hass, connection, msg):
+        seen.append(msg["key"])
+        connection.send_result(msg["id"], {})
+    wrapped = C.trim_if_enhanced_security(_handler)
+    ca, cb = _conn(False), _conn(False)
+
+    async def _both():
+        a = asyncio.create_task(wrapped(h, ca, {"id": 1, "key": k1}))
+        await asyncio.sleep(0.02)
+        b = asyncio.create_task(wrapped(h, cb, {"id": 2, "key": k2}))
+        await a
+        await b
+    _run(_both())
+    assert sorted(seen) == sorted([f"ble:{_MAC1}", "ble:11:22:33:44:55:66"])
+    ca.send_error.assert_not_called()
+    cb.send_error.assert_not_called()
+    assert len(calls) == 1, "one search, shared"
+
+
+def test_the_search_trims_a_build_only_its_slim_copy_was_made_from(monkeypatch):
+    """The slim copy leaves strangers out: a build only it was made from is still searched."""
+    from custom_components.padspan_ha import snapshot_builder as SB
+    h = _house(True)
+    build = {"objects": {"list": [{"key": f"ble:{_MAC1}"}, {"key": "ble:11:22:33:44:55:66"}]}}
+    k2 = _tf(h, _conn(False), build)["objects"]["list"][1]["key"]
+    salt = _restart(h)
+
+    async def _secret(hass):
+        return salt
+    monkeypatch.setattr(C, "_secret", _secret)
+
+    async def _snap(hass):
+        return build
+    monkeypatch.setattr(SB, "_live_snapshot", _snap)
+
+    async def _slim(hass, connection, msg):                 # a wall screen's slim poll of this build, first
+        connection.trim_same_build(build, True)
+        connection.send_result(msg["id"], {"objects": {"list": [build["objects"]["list"][0]]}})
+    _run(C.trim_if_enhanced_security(_slim)(h, _conn(False), {"id": 1}))
+    assert _uf(h, _conn(False), k2) == ("ble:11:22:33:44:55:66", True)
+
+
+def test_a_refusal_to_a_trimmed_caller_names_no_address():
+    h, conn = _house(True), _conn(False)
+
+    async def _handler(hass, connection, msg):
+        connection.send_error(msg["id"], "unknown_error", f"No profile for ble:{_MAC1}",
+                              translation_placeholders={"device": f"irk:{_IRK}"})
+    _run(C.trim_if_enhanced_security(_handler)(h, conn, {"id": 1}))
+    args, kw = conn.send_error.call_args
+    assert args[:2] == (1, "unknown_error") and _MAC1 not in args[2] and "HIDDEN-" in args[2]
+    assert _IRK not in kw["translation_placeholders"]["device"]
+    admin = _conn(True)
+    _run(C.trim_if_enhanced_security(_handler)(h, admin, {"id": 1}))
+    assert _MAC1 in admin.send_error.call_args.args[2]

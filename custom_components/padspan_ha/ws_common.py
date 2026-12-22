@@ -578,23 +578,20 @@ async def trimmed_for(hass: HomeAssistant, connection, payload: Any) -> Any:
     return _trim(h, payload)
 
 
-def _unhide(h: dict, value: Any, strict: bool = True) -> tuple[Any, bool]:
-    """Stand-ins in what a caller sent, back to the real values. Returns (value, every stand-in was known).
+def _unhide(h: dict, value: Any, strict: bool = True) -> tuple[Any, bool, bool]:
+    """Stand-ins in what a caller sent, back to the real values. Returns (value, every stand-in was known,
+    something was forged).
+
     `strict` (a trimmed caller): a PadSpan ID that is neither a remembered stand-in nor a saved device's random ID
-    is one this caller cannot have been given otherwise, so it counts as unknown."""
-    known = True
+    is one this caller cannot have been given otherwise, so it counts as unknown. And a string is turned back only
+    if hiding the result again gives exactly what was sent (case aside): a stand-in moved out of the place it was
+    given in (an IRK's without its "irk:", a MAC's with a hex digit glued on, a setting that never holds one) would
+    otherwise read back as the real value. Such a string is forged: refused, never searched for."""
+    known, forged = True, False
     back = h["back"]
 
-    def _one(m):
-        nonlocal known
-        real = back.get(m.group(0).lower())
-        if real is None:
-            known = False
-            return m.group(0)
-        return real
-
-    def _walk(v):
-        nonlocal known
+    def _walk(v, ctx=None):
+        nonlocal known, forged
         if isinstance(v, str):
             if len(v) == 15 and _TRIM_PS_RE.fullmatch(v):
                 if v in back:
@@ -602,24 +599,66 @@ def _unhide(h: dict, value: Any, strict: bool = True) -> tuple[Any, bool]:
                 if strict and v not in h["safe"]:
                     known = False
                 return v
-            return _TRIM_HIDDEN_RE.sub(_one, v) if "idden-" in v.lower() else v
+            if "idden-" not in v.lower():
+                return v
+            missing = False
+
+            def _one(m):
+                nonlocal missing
+                real = back.get(m.group(0).lower())
+                if real is None:
+                    missing = True
+                    return m.group(0)
+                return real
+            out = _TRIM_HIDDEN_RE.sub(_one, v)
+            if missing:
+                known = False
+                return v
+            if strict and _hide_text(h, out, ctx).lower() != v.lower():
+                forged = True
+                return v
+            return out
         if isinstance(v, dict):
-            return {_walk(k): _walk(x) for k, x in v.items()}
+            return {_walk(k): _walk(x, k if isinstance(k, str) else None) for k, x in v.items()}
         if isinstance(v, list):
-            return [_walk(x) for x in v]
+            return [_walk(x, ctx) for x in v]
         return v
-    return _walk(value), known
+    return _walk(value), known, forged
+
+
+async def _resolved(hass: HomeAssistant, h: dict, value: Any) -> tuple[Any, bool]:
+    """A trimmed caller's message with its stand-ins turned back, and whether it may go on: every stand-in known
+    (after the search for ones not remembered) and nothing forged."""
+    out, known, forged = _unhide(h, value)
+    if forged:
+        return value, False
+    if not known:
+        await _learn(hass, h)
+        out, known, forged = _unhide(h, value)
+    return out, known and not forged
 
 
 async def _learn(hass: HomeAssistant, h: dict) -> None:
     """The stand-ins of everything this house knows, for one sent back that is not remembered (the page was
     open across a restart, or it went unused for long): its settings, its devices and the live snapshot. On the
-    event loop and not cheap in a big crowd, so at most every _LEARN_EVERY_S whoever asks, and once per snapshot
-    build: a stand-in still not found stays unknown until the next build."""
+    event loop and not cheap in a big crowd, so a NEW search starts at most every _LEARN_EVERY_S whoever asks, and
+    once per snapshot build: a stand-in still not found stays unknown until the next build. One running already
+    is shared: a request arriving meanwhile waits for it and looks again, so two screens after a restart both
+    find their device."""
+    import asyncio  # noqa: PLC0415
+    running = h.get("learning")
+    if running is not None and not running.done():
+        await asyncio.shield(running)
+        return
     now = time.monotonic()
     if h["learned_at"] is not None and now - h["learned_at"] < _LEARN_EVERY_S:
         return
     h["learned_at"] = now
+    task = h["learning"] = asyncio.get_running_loop().create_task(_search(hass, h))
+    await asyncio.shield(task)
+
+
+async def _search(hass: HomeAssistant, h: dict) -> None:
     dom = hass.data.get(DOMAIN, {})
     try:
         from .snapshot_builder import _live_snapshot  # noqa: PLC0415
@@ -635,7 +674,10 @@ async def _learn(hass: HomeAssistant, h: dict) -> None:
         reg = dom.get(DATA_DEVICE_REGISTRY)
         if reg is not None and hasattr(reg, "all_devices"):
             _trim(h, reg.all_devices())
-        if not any(kept[0] is build for kept in h["builds"].values()):     # else its stand-ins are known already
+        # The full copy of this build was made: its stand-ins are known already. (Not the slim copy: it leaves out
+        # strangers a screen may still show.)
+        full = h["builds"].get((False,))
+        if full is None or full[0] is not build:
             _trim(h, build)
     except Exception:  # noqa: BLE001 — what was learned stays
         _quiet_error("ws_common:es_learn")
@@ -649,17 +691,15 @@ async def unhidden_for(hass: HomeAssistant, connection, value: Any) -> tuple[Any
         return _unhide_any(hass, value), True
     h = await _hidden_ready(hass)
     _refresh_safe_ids(hass, h)
-    out, known = _unhide(h, value)
-    if not known:
-        await _learn(hass, h)
-        out, known = _unhide(h, value)
-    return out, known
+    return await _resolved(hass, h, value)
 
 
 def _unhide_any(hass: HomeAssistant, value: Any) -> Any:
     """For a caller who is not trimmed: the stand-ins this house remembers turned back, the rest as sent. A page
     still showing stand-ins after the switch went off, or after its user was made an administrator, then never
-    saves one (into followed_addrs, say). No real value has a stand-in's shape, so nothing else changes."""
+    saves one (into followed_addrs, say). No real address or key has a `hidden-` stand-in's shape; a real
+    PadSpan ID does share a `ps_` one, but only a remembered stand-in is turned back, so an administrator's real
+    IDs go as sent."""
     h = hass.data.get(DOMAIN, {}).get(_DATA_HIDDEN)
     return value if h is None else _unhide(h, value, strict=False)[0]
 
@@ -688,6 +728,13 @@ class _TrimmedConnection:
         gets the one trimmed copy (ws_live_snapshot)."""
         self._build = (build, variant)
 
+    def send_error(self, msg_id, code, message, *args, **kwargs) -> None:
+        """A refusal's words can name a device (an exception's text): hidden as an answer is."""
+        if isinstance(kwargs.get("translation_placeholders"), dict):
+            kwargs["translation_placeholders"] = _trim(self._h, kwargs["translation_placeholders"])
+        self._conn.send_error(msg_id, code, _hide_text(self._h, message) if isinstance(message, str) else message,
+                              *args, **kwargs)
+
     def send_result(self, msg_id, result=None) -> None:
         from .telemetry import bump  # noqa: PLC0415
         bump(self._hass, "nonadmin_trimmed")
@@ -713,10 +760,7 @@ def trim_if_enhanced_security(func):
             return
         h = await _hidden_ready(hass)
         _refresh_safe_ids(hass, h)
-        msg, known = _unhide(h, msg)
-        if not known:
-            await _learn(hass, h)
-            msg, known = _unhide(h, msg)
+        msg, known = await _resolved(hass, h, msg)
         if not known:
             connection.send_error(msg["id"], "not_found", STALE_STAND_IN_MESSAGE)
             return

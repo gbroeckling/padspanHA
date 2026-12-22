@@ -48,8 +48,9 @@ While Enhanced security is on, an answer to someone who is not an administrator 
 - every MAC becomes `HIDDEN-` and 12 hex digits (upper case, as screens compare addresses): written
   with colons (`AA:BB:CC:DD:EE:FF`), with dashes (BlueZ's `AA-BB-CC-DD-EE-FF`), or as twelve hex digits
   with no separator when that is the whole value or follows a colon (ESPresense's `D0C050D1E9C4`, an
-  unnamed ESPresense device's name, `ble:D0C050D1E9C4`). A stand-in sent back turns into the address in
-  the spelling it had. Every IRK after `irk:` or `irk_` and every iBeacon UUID after `ibeacon:` or
+  unnamed ESPresense device's name, `ble:D0C050D1E9C4`). A stand-in sent back turns into the address with
+  the separators it had (colons, dashes or none), in upper case: a lower-case ESPresense name comes back as
+  `D0C050D1E9C4`. Every IRK after `irk:` or `irk_` and every iBeacon UUID after `ibeacon:` or
   `ibeacon_` becomes `hidden-` and 12 hex digits, in values and in map keys alike. In an entity's
   `unique_id` and a followed object's `tag_id`, addresses spelled with underscores or no separator at
   all are found too (each the same stand-in as the colon spelling), and in `ingest_rules` the bare UUIDs
@@ -72,20 +73,30 @@ What stays: rooms, floors, positions (`x_m`, `y_m`, `x_frac`, `y_frac`), confide
 names, saved devices' random `padspan_id`s, kinds, ages and counts.
 
 A stand-in the caller sends back (Follow, "this is me", a Traceback key, a device's "how known",
-Assign) is turned back into the real value before the command runs. One not remembered is looked
-for among everything the house knows (its settings, devices and the live snapshot); one still not
-found is refused with `not_found`, "That device is no longer known here: reload the page", and
-changes nothing.
+Assign) is turned back into the real value before the command runs, but only where it was given:
+the string turned back must hide again into exactly what was sent (case aside). A stand-in moved out
+of its place (an IRK's or iBeacon UUID's without the `irk:` or `ibeacon:` before it, a MAC's with a
+hex digit glued in front, a bare one with a letter after, any of them put in a setting that never
+holds one) would otherwise read back as the real value, so it is refused with `not_found` and never
+searched for. One not remembered is looked for among everything the house knows (its settings,
+devices and the live snapshot); one still not found is refused with `not_found`, "That device is no
+longer known here: reload the page", and changes nothing.
 
 Every screen polling the same snapshot build gets one trimmed copy (one slot for the slim copy, one
 for the full one), and each address's stand-in is worked out once, so the trim is not repeated per
-screen. The search for a stand-in not remembered runs at most every 10 seconds, whoever asks, and once
-per snapshot build: one still not found stays unknown until the next build.
+screen. A new search for a stand-in not remembered starts at most every 10 seconds, whoever asks, and
+once per snapshot build: one still not found stays unknown until the next build. A request arriving
+while a search runs waits for it and looks again, so two screens open across a restart both find
+their devices. The search skips trimming the snapshot only when the full copy of that build was
+made, since the slim copy leaves strangers out.
 
 Stand-ins this house remembers are turned back for every caller, administrators too: a page still
 showing them after the switch went off, or after its user was made an administrator, never saves one
-(into `followed_addrs`, say). No real value has a stand-in's shape, so administrators' answers do not
-change.
+(into `followed_addrs`, say). No real address or key has a `hidden-` stand-in's shape. A real
+PadSpan ID does share a `ps_` one, but only a remembered stand-in is turned back, so administrators'
+real IDs, and their answers, do not change.
+
+A refusal sent to a trimmed caller (an exception's text, say) has its addresses hidden the same way.
 
 An administrator is never trimmed.
 
@@ -186,7 +197,12 @@ queries, capture, factory reset and the rest). A non-admin never reaches them.
   (`sensor.py`, `PadSpanScannerDistanceSensor.name`), so Home Assistant makes its entity id from the
   receiver's MAC (`sensor.<device>_distance_aa_bb_cc_dd_ee_ff`). Home Assistant shows entity ids to
   every signed-in user, and the panel needs them as they are to read states, so the trim leaves them.
-  This goes with the pending decision on entity attributes.
+  Home Assistant's device registry, which every signed-in user can read too, holds the receivers'
+  and PadSpan devices' `connections` (their MACs) and `serial_number`. Both go with the pending
+  decision on entity attributes.
+- **Receiver names.** A receiver named the Shelly way, `shellyplus1pm-a8032abcdef0`, carries its own
+  MAC in the name with neither separators nor a colon before it, so the trim leaves that name as it
+  is (a receiver's MAC, not a person's device); the same MAC written with colons beside it is hidden.
 - **Bus events.** `padspan_device_arrived`, `padspan_room_change`, `padspan_nfc_identify_result`
   (with `rssi`) and `padspan_phone_autolinked` carry object keys. Home Assistant lets a non-admin
   subscribe only to its own short list of event types, which these are not on.
