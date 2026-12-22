@@ -218,7 +218,6 @@
 "Reshape the rooms": "Räume umformen",
 "Upload a plan of this floor": "Einen Plan dieses Stockwerks hochladen",
 "Import a plan from another app": "Einen Plan aus einer anderen App importieren",
-"Easy Floorplan, a DXF drawing or Floorplanner: drawn to scale, its rooms ready to link.": "Easy Floorplan, eine DXF-Zeichnung oder Floorplanner: maßstabsgetreu gezeichnet, die Räume bereit zum Verknüpfen.",
 "Easy Floorplan (the Home Assistant card): edit the card, open its code editor, copy all of it into a text file and save it ending in .yaml.": "Easy Floorplan (die Home-Assistant-Karte): bearbeite die Karte, öffne ihren Code-Editor, kopiere alles in eine Textdatei und speichere sie mit der Endung .yaml.",
 "A drawing from a CAD program: save or export the floor as DXF (as text, not binary; not DWG). Each closed polyline becomes a room's outline, named by the text inside it.": "Eine Zeichnung aus einem CAD-Programm: speichere oder exportiere die Etage als DXF (als Text, nicht binär; nicht DWG). Jede geschlossene Polylinie wird zum Umriss eines Raums, benannt nach dem Text darin.",
 "Floorplanner: export the project (Quick Export, where your project offers it) and pick the .fml file from the zip, or the zip itself.": "Floorplanner: exportiere das Projekt (Quick Export, wo dein Projekt es anbietet) und wähle die .fml-Datei aus dem ZIP oder das ZIP selbst.",
@@ -461,5 +460,13 @@
 "{n} spaces behind openings (up to {w} wide), closed only by walls the scan missed, were kept in the room: an alcove, a bay, or a hall seen through a doorway. Check each is part of the room.": {
 "one": "Ein Bereich hinter einer Öffnung ({w} breit), nur durch Wände geschlossen, die der Scan verpasst hat, wurde dem Raum zugerechnet: eine Nische, ein Erker oder ein Flur, durch eine Türöffnung gesehen. Prüf, ob er zum Raum gehört.",
 "other": "{n} Bereiche hinter Öffnungen (bis {w} breit), nur durch Wände geschlossen, die der Scan verpasst hat, wurden dem Raum zugerechnet: eine Nische, ein Erker oder ein Flur, durch eine Türöffnung gesehen. Prüf bei jedem, ob er zum Raum gehört."
-}
+},
+"Easy Floorplan, a DXF drawing, Floorplanner or Spatial Context: drawn to scale, its rooms ready to link.": "Easy Floorplan, eine DXF-Zeichnung, Floorplanner oder Spatial Context: maßstabsgetreu gezeichnet, die Räume bereit zum Verknüpfen.",
+"Spatial Context (traced in Home Assistant): choose the floor and press Read it from Spatial Context. Its rooms, walls, doors and windows come across to scale; Spatial Context itself isn't changed.": "Spatial Context (in Home Assistant nachgezeichnet): Wähle die Etage und drück Aus Spatial Context lesen. Seine Räume, Wände, Türen und Fenster kommen maßstabsgetreu herüber; Spatial Context selbst wird nicht geändert.",
+"This floor has no scale in Spatial Context, and no doors to judge one by. Set scale on it in Spatial Context, or type the drawing's width above and read it again.": "Diese Etage hat in Spatial Context keinen Maßstab und keine Türen, an denen er sich ablesen ließe. Leg dort mit Maßstab festlegen einen fest oder gib oben die Breite der Zeichnung ein und lies sie erneut.",
+"Spatial Context has no floor traced yet. Trace one there first.": "In Spatial Context ist noch keine Etage nachgezeichnet. Zeichne dort zuerst eine.",
+"Spatial Context couldn't be read. Check it is set up in Home Assistant, and try again.": "Spatial Context konnte nicht gelesen werden. Prüf, ob es in Home Assistant eingerichtet ist, und versuch es erneut.",
+"Read it from Spatial Context": "Aus Spatial Context lesen",
+"Spatial Context is in this Home Assistant: the floor chosen above, as traced there.": "Spatial Context ist in diesem Home Assistant: die oben gewählte Etage, so wie sie dort nachgezeichnet ist.",
+"Spatial Context has no layout for the floor chosen above. Which of its floors is it?": "Spatial Context hat keinen Grundriss für die oben gewählte Etage. Welche seiner Etagen ist es?"
 }

@@ -719,6 +719,97 @@ def test_a_scan_dxf_goes_into_the_room_picked_even_drawn_too_big_with_the_size_g
     assert math.dist(RP._centroid(land), RP._centroid(big)) < 0.1, "centred on the room"
 
 
+# ── Spatial Context (#108: "The link overlay and Spatial Context are still to come") ─────────────────────────────────
+
+def _sc_layout(scale=True, doors=True):
+    """A floor as Spatial Context keeps it (its storage.py, frontend/src/types.ts): editor units, y down; 100 units are
+    5 m by its Set scale. Two rooms, one linked to a Home Assistant area; the outside walls as one polyline and the wall
+    between as another; a door in that wall and a window in the outside one; two placed devices."""
+    return {
+        "rooms": [{"id": "r1", "name": "Cooking", "area_id": "kitchen", "points": [[0, 0], [100, 0], [100, 100], [0, 100]]},
+                  {"id": "r2", "name": "Den", "area_id": None, "points": [[100, 0], [200, 0], [200, 100], [100, 100]]},
+                  {"id": "r3", "name": "Line", "points": [[0, 0], [1, 1]]}],
+        "walls": [{"id": "outer", "material": "brick_veneer", "thickness_cm": 11,
+                   "points": [[0, 0], [200, 0], [200, 100], [0, 100], [0, 0]]},
+                  {"id": "inner", "material": "timber_frame", "points": [[100, 0], [100, 100]]},
+                  {"id": "broken", "points": [[5, 5]]}],
+        "openings": ([{"id": "d1", "wallId": "inner", "type": "door", "x": 100, "y": 50, "width": 17}] if doors else [])
+                    + [{"id": "w1", "wallId": "outer", "type": "window", "x": 50, "y": 0, "width": 30},
+                       {"id": "x1", "wallId": "gone", "type": "door", "x": 1, "y": 1, "width": 10}],
+        "pins": [{"id": "p1", "device_id": "dev_lamp", "x": 50, "y": 50, "room_id": "r1", "height_m": None},
+                 {"id": "p2", "device_id": "dev_switch", "x": 150, "y": 50, "room_id": "r2", "height_m": 1.2}],
+        "scale": {"points": [[0, 0], [100, 0]], "meters": 5.0} if scale else None,
+    }
+
+
+def _sc_doc(**kw) -> dict:
+    return {"format": PF.SC_FORMAT, "version": 1,
+            "floors": [{"floor_id": "main", "name": "Ground Floor", "layout": _sc_layout(**kw)},
+                       {"floor_id": "upstairs", "name": "Top Floor", "layout": {"rooms": [], "walls": [], "scale": None}}]}
+
+
+def test_spatial_context_rooms_walls_doors_and_its_own_scale():
+    p = PF.parse_plan_file(json.dumps(_sc_doc()).encode(), floor_id="main", area_names={"kitchen": "Kitchen"})
+    assert p["file"] == "spatial_context" and p["level"] == "main" and p["scale"] == "file"
+    # The room linked to a Home Assistant area is named as that area; the other keeps its own name; a line is no room.
+    assert [r["name"] for r in p["rooms"]] == ["Kitchen", "Den"]
+    assert _box(p["rooms"][0]["points_m"]) == (5.0, 5.0), "100 units are 5 m by its Set scale"
+    assert len(p["walls"]) == 5 and {"a_m": [5.0, 0.0], "b_m": [5.0, 5.0]} in p["walls"]
+    door = next(o for o in p["openings"] if o["kind"] == "door")
+    assert door["a_m"][0] == door["b_m"][0] == 5.0 and sorted([door["a_m"][1], door["b_m"][1]]) == [2.075, 2.925]
+    win = next(o for o in p["openings"] if o["kind"] == "window")
+    assert sorted([win["a_m"][0], win["b_m"][0]]) == [1.75, 3.25] and win["a_m"][1] == win["b_m"][1] == 0.0
+    # Its placed devices are left out and said; a wall of one point, a room drawn as a line, a door on no wall: bad.
+    assert _skipped(p) == {"devices": 2, "bad": 3}
+
+
+def test_spatial_context_with_no_scale_takes_its_doors_or_the_width_typed_or_asks():
+    p = PF.parse_plan_file(json.dumps(_sc_doc(scale=False)).encode(), floor_id="main")
+    assert p["scale"] == "doors" and _box(p["rooms"][0]["points_m"]) == (5.0, 5.0), "a 17-unit door taken as 0.85 m"
+    p = PF.parse_plan_file(json.dumps(_sc_doc(scale=False)).encode(), floor_id="main", across_m=12.0)
+    assert p["scale"] == "typed" and _box(p["rooms"][0]["points_m"]) == (6.0, 6.0)
+    assert PF.parse_plan_file(json.dumps(_sc_doc()).encode(), floor_id="main", across_m=12.0)["scale"] == "file", "its own scale wins"
+    with pytest.raises(PF.PlanFileError) as e:
+        PF.parse_plan_file(json.dumps(_sc_doc(scale=False, doors=False)).encode(), floor_id="main")
+    assert e.value.code == "need_size" and e.value.why == "sc_no_scale"
+
+
+def test_spatial_context_draws_the_floor_chosen_and_asks_for_one_it_has_no_layout_for():
+    """Its floors are Home Assistant's, as PadSpan's are: the floor chosen is drawn unasked; one Spatial Context has
+    nothing traced on is asked about, never drawn from another floor's layout."""
+    with pytest.raises(PF.PlanFileError) as e:
+        PF.parse_plan_file(json.dumps(_sc_doc()).encode(), floor_id="upstairs")
+    assert e.value.code == "pick_level" and e.value.why == "sc_floor" and [lv["id"] for lv in e.value.levels] == ["main"]
+    assert PF.parse_plan_file(json.dumps(_sc_doc()).encode(), floor_id="upstairs", level="main")["level"] == "main"
+    empty = {"format": PF.SC_FORMAT, "version": 1, "floors": [{"floor_id": "main", "layout": {"rooms": [], "walls": []}}]}
+    with pytest.raises(PF.PlanFileError) as e:
+        PF.parse_plan_file(json.dumps(empty).encode(), floor_id="main")
+    assert e.value.code == "empty"
+
+
+def test_spatial_context_down_the_scan_path_is_a_plan_to_scale(monkeypatch, tmp_path, disk):  # noqa: F811
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    ms.maps_dir = tmp_path
+    n = len(ms.list_maps())
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="upstairs", file_base64=_b64(json.dumps(_sc_doc()).encode()), name="")
+    assert out["ok"] is False and out["code"] == "pick_level" and out["why"] == "sc_floor" and len(ms.list_maps()) == n
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(json.dumps(_sc_doc()).encode()), name="")
+    assert out["ok"] is True and out["file"] == "spatial_context" and out["scale"] == "file" and out["rooms"] == 2
+    m = out["map"]
+    assert m["kind"] == "scan" and m["name"] == "Spatial Context plan" and m["scan"]["source"] == "spatial_context"
+    t = mdl.map_transform(m["id"])
+    assert (t["scale_x_m"], t["scale_y_m"]) == (11.0, 6.0), "10 m by 5 m of walls, half a metre round"
+
+
+def test_the_panel_reads_spatial_context_only_where_it_is_and_never_writes_to_it():
+    rj = (_WWW / "views" / "rough_plan.js").read_text(encoding="utf-8")
+    assert 'ctx.hass.config.components.includes("spatial_context")' in rj and "if (hasSpatialContext(ctx)) {" in rj
+    sent = set(re.findall(r'type: "(spatial_context/[a-z_/]+)"', rj))
+    assert sent == {"spatial_context/list_floors", "spatial_context/get_layout"}, "read only: never a save"
+    assert 'export const SC_FORMAT = "spatial_context.layouts";' in rj and PF.SC_FORMAT == "spatial_context.layouts"
+    assert "await readFile(ctx, opts, null);" in rj[rj.index("async function readSpatialContext"):]
+
+
 # ── The panel: the way to a plan, its words and its counters ────────────────────────────────────────────────────────
 
 def test_the_panel_offers_the_file_way_and_says_each_kind_left_out():

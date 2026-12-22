@@ -991,7 +991,8 @@ SCAN_WORDS: dict[str, str] = {
     "unit_m_in": "This file looks like it is in metres, not inches.",
 }
 # A plan's name when none is given, by the kind of file it was drawn from (plan_file_import's "file").
-SCAN_NAMES: dict[str, str] = {"easy_floorplan": "Easy Floorplan plan", "dxf": "DXF plan", "floorplanner": "Floorplanner plan"}
+SCAN_NAMES: dict[str, str] = {"easy_floorplan": "Easy Floorplan plan", "dxf": "DXF plan", "floorplanner": "Floorplanner plan",
+                              "spatial_context": "Spatial Context plan"}
 SCAN_MAX_M, SCAN_MAX_WALLS, SCAN_MAX_OBJECTS = 200.0, MAX_WALLS, 2000
 SCAN_CORNER_M = 0.35          # a room outline's corner this near a wall end is that wall end
 SCAN_PICK_MAX = 6             # rooms one scan is said to cover at most
@@ -1075,7 +1076,7 @@ def _scan_words(hass: HomeAssistant, prefix: str, words: list[str]) -> None:
 async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
     """{ok, map, rooms, heights_m, warnings, file, skipped, scale} or {ok: false, code, message[, levels]}: nothing is
     written unless the file reads. A room scan, or a plan file from another app (plan_file_import.parse_plan_file:
-    Easy Floorplan, DXF, Floorplanner), down the same path."""
+    Easy Floorplan, DXF, Floorplanner, Spatial Context's layouts), down the same path."""
     from . import plan_ai_write as C  # noqa: PLC0415
     from . import plan_file_import as PF  # noqa: PLC0415
     from . import plan_geom as G  # noqa: PLC0415

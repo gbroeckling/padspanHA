@@ -1586,13 +1586,16 @@ ROUGH_PLAN_SCAN: tuple[str, ...] = ("scan_refused_size", "scan_refused_unreadabl
 # plan drawn from a file and which kind (Easy Floorplan, DXF, Floorplanner), its scale taken from its doors, something
 # left out of it, a file with several floors asked about, one refused and why (too large, no unit and no width typed,
 # not a plan file it knows, nothing to draw), and a room given the outline the file names after it. Words only: never
-# the file, its name, its rooms or a size.
+# the file, its name, its rooms or a size. And Spatial Context's layout read from Home Assistant (2026-12-22).
 ROUGH_PLAN_FILE: tuple[str, ...] = ("file", "file_made", "file_easy_floorplan", "file_dxf", "file_floorplanner", "file_doors_scale",
                                     "file_skipped", "file_levels", "file_refused", "file_refused_size", "file_refused_need_size",
                                     "file_refused_unreadable", "file_refused_empty", "file_room_named",
                                     # 2026-12-20: a DXF that looked drawn in feet or inches (plan_file_import.unit_slip), and
                                     # read so on the person's press (the scan step's scan_unit_slip and scan_unit_fixed too).
-                                    "file_unit_slip", "file_unit_fixed")
+                                    "file_unit_slip", "file_unit_fixed",
+                                    # 2026-12-22 (#108): Read it from Spatial Context pressed, Spatial Context that couldn't be
+                                    # read or had no floor traced, and a plan drawn from its layout.
+                                    "file_sc", "file_sc_failed", "file_spatial_context")
 # Carry-along (views/plan_carry.js, plan_carry.py; 2026-11-16): a moved plan's line shown, its list opened, what was
 # ticked moved (and which kinds), left where it was, or a move refused (no backup). Words only.
 # 2026-12-20, the server's (plan_carry.carry_apply): a move made while a receiver pinned on the plan was held back, standing

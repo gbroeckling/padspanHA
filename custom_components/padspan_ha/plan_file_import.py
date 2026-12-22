@@ -6,7 +6,8 @@ from __future__ import annotations
 
 """
 Plan files from other apps ("More imports", approved by the owner 2026-11-23; free, as all plan making is):
-Easy Floorplan's card YAML, DXF drawings and Floorplanner's FML. Each is read into roomplan_import's contract
+Easy Floorplan's card YAML, DXF drawings and Floorplanner's FML; and Spatial Context's layouts, read from it in Home
+Assistant by the panel (#108, 2026-12-22; see SC_FORMAT). Each is read into roomplan_import's contract
 ({levels, rooms, warnings, source, walls, openings, objects, heights_m}), so Mapping → Upload's "Import a plan from
 another app" goes down the room scan's own path (ws_maps.ws_maps_scan_create: plan_frame, scan_plan_png, the plan
 saved to scale, the file's rooms kept as outlines a Home Assistant room can take). No second pipeline, and nothing
@@ -119,6 +120,9 @@ def parse_plan_file(data: bytes, *, across_m: float | None = None, level: str | 
             doc = None
         if isinstance(doc, dict) and _is_fml(doc):
             return _done(_floorplanner_doc(doc, level=level), "floorplanner")
+        if _is_spatial_context(doc):
+            return _done(parse_spatial_context(doc, across_m=across_m, level=level, floor_id=floor_id, area_names=area_names),
+                         "spatial_context")
         card = _find_card(doc) if doc is not None else None
         if card is not None:
             return _done(_easy_floorplan_card(card, across_m=across_m, level=level, floor_id=floor_id, area_names=area_names), "easy_floorplan")
@@ -474,16 +478,26 @@ def _easy_floorplan_card(card: dict, *, across_m: float | None, level: str | Non
     out.skip("furniture", len(_list(fl, "furniture")))
     out.skip("annotations", len(_list(fl, "texts")) + len(_list(fl, "panels")))
     out.skip("other", len(_list(fl, "roofs")))
+    return _drawn(out, walls_u, rooms_u, openings_u, doors_u, levels, chosen, across_m=across_m, no_size=PlanFileError(
+        "Easy Floorplan drawings have no unit, and this one has no doors to judge one by. "
+        "Type the drawing's width (outside wall to outside wall) and pick the file again.", "need_size"))
 
+
+def _drawn(out: _Out, walls_u: list, rooms_u: list, openings_u: list, doors_u: list, levels: list[dict], chosen: str, *,
+           across_m: float | None, no_size: PlanFileError, unit_m: float | None = None) -> dict[str, Any]:
+    """A drawing read in its own units (walls_u [(a, b)], rooms_u [(name, points)], openings_u [(kind, a, b)], doors_u the
+    doors' widths) into the contract at one scale: unit_m, the drawing's own metres a unit ("file"); else the width typed
+    ("typed"); else its doors, DOOR_M wide ("doors"); else no_size is raised. Easy Floorplan's and Spatial Context's."""
     xs = [p[0] for w in walls_u for p in w] or [p[0] for _n, pts in rooms_u for p in pts]
     width_u = (max(xs) - min(xs)) if xs else 0.0
-    if across_m and width_u > 0:
+    if unit_m:
+        s, scale = unit_m, "file"
+    elif across_m and width_u > 0:
         s, scale = across_m / width_u, "typed"
     elif doors_u:
         s, scale = DOOR_M / sorted(doors_u)[len(doors_u) // 2], "doors"
     else:
-        raise PlanFileError("Easy Floorplan drawings have no unit, and this one has no doors to judge one by. "
-                            "Type the drawing's width (outside wall to outside wall) and pick the file again.", "need_size")
+        raise no_size
     for a, b in walls_u:
         out.wall([a[0] * s, a[1] * s], [b[0] * s, b[1] * s])
     for name, pts in rooms_u:
@@ -495,6 +509,106 @@ def _easy_floorplan_card(card: dict, *, across_m: float | None, level: str | Non
     for kind, a, b in openings_u:
         out.openings.append({"kind": kind, "a_m": [round(a[0] * s, 3), round(a[1] * s, 3)], "b_m": [round(b[0] * s, 3), round(b[1] * s, 3)]})
     return out.result(levels, chosen, scale)
+
+
+# ── Spatial Context ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Spatial Context (the spatial_context integration, github.com/Greminn/ha-spatial-context; #108, 2026-12-22: "The link
+# overlay and Spatial Context are still to come"): a floor plan traced in Home Assistant, one layout a Home Assistant
+# floor. The panel reads it through Spatial Context's own websocket commands, spatial_context/list_floors and
+# spatial_context/get_layout (an administrator's, as this import is; read, never written; views/rough_plan.js), and
+# sends it here as one JSON document, {"format": SC_FORMAT, "version": 1, "floors": [{floor_id, name, layout}]}. A
+# layout, as its storage.py and frontend/src/types.ts keep it (read for this): rooms [{id, name, area_id, points [[x, y]]}],
+# walls [{id, material, thickness_cm, points}] (a polyline), openings [{wallId, type door|window, x, y, width}] (x, y
+# the opening's centre on its wall, width along the wall's segment there: geometry.ts openingEndpoints), pins (placed
+# devices, [{device_id, x, y, room_id, height_m}]) and scale {points [[x, y], [x, y]], meters} (Set scale: two points a
+# known distance apart), all in the editor's own units, y down, as every plan here is. Its floors are Home Assistant's,
+# as PadSpan's are, so the layout of the floor chosen is drawn unasked. A room linked to a Home Assistant area is named
+# as that area, so its outline is offered to that room. Walls keep their line only (their material, thickness and
+# signal loss are Spatial Context's); placed devices are left out and counted, as Easy Floorplan's are.
+SC_FORMAT = "spatial_context.layouts"
+
+
+def _is_spatial_context(doc: Any) -> bool:
+    return isinstance(doc, dict) and doc.get("format") == SC_FORMAT and isinstance(doc.get("floors"), list)
+
+
+def _sc_pt(v: Any) -> tuple[float, float] | None:
+    if isinstance(v, (list, tuple)) and len(v) >= 2:
+        x, y = _num(v[0]), _num(v[1])
+        if x is not None and y is not None:
+            return x, y
+    return None
+
+
+def _sc_unit_m(scale: Any) -> float | None:
+    """Metres a unit from Spatial Context's Set scale (its storage.meters_per_unit), or None where it has none."""
+    pts = [_sc_pt(p) for p in _list(scale, "points")] if isinstance(scale, dict) else []
+    m = _num(scale.get("meters")) if isinstance(scale, dict) else None
+    if len(pts) != 2 or None in pts or not m or m <= 0:
+        return None
+    d = math.dist(pts[0], pts[1])
+    return m / d if d > 0 else None
+
+
+def parse_spatial_context(doc: dict, *, across_m: float | None = None, level: str | None = None, floor_id: str | None = None,
+                          area_names: dict[str, str] | None = None) -> dict[str, Any]:
+    """Spatial Context's layouts (the panel's document, SC_FORMAT) into the contract: the layout of the floor `floor_id`
+    (or `level`, one of its floors); a floor it has no layout for is asked (PlanFileError "pick_level", why "sc_floor")."""
+    floors = [f for f in _list(doc, "floors") if isinstance(f, dict) and isinstance(f.get("layout"), dict) and str(f.get("floor_id") or "")]
+    levels = [{"id": str(f["floor_id"]), "name": str(f.get("name") or f["floor_id"]), "elevation_m": 0.0} for f in floors]
+    by_id = {lv["id"]: f["layout"] for lv, f in zip(levels, floors)}
+    content = [i for i, lay in by_id.items() if _list(lay, "rooms") or _list(lay, "walls")]
+    if not content:
+        raise PlanFileError("Nothing to draw: no walls or rooms were found in this file.", "empty")
+    if level is not None and level in by_id:
+        chosen = level
+    elif level is None and floor_id in content:
+        chosen = str(floor_id)
+    else:
+        raise PlanFileError("Spatial Context has no layout for this floor. Choose which of its floors to draw.", "pick_level",
+                            [lv for lv in levels if lv["id"] in content], why="sc_floor")
+    lay = by_id[chosen]
+    out = _Out("spatial_context")
+    walls_u: list[tuple[tuple[float, float], tuple[float, float]]] = []
+    wall_pts: dict[str, list[tuple[float, float]]] = {}
+    for w in _list(lay, "walls"):
+        pts = [_sc_pt(q) for q in _list(w, "points")] if isinstance(w, dict) else []
+        if len(pts) < 2 or None in pts:
+            out.skip("bad")
+            continue
+        wall_pts[str(w.get("id"))] = pts      # type: ignore[assignment]
+        walls_u += list(zip(pts, pts[1:]))    # type: ignore[arg-type]
+    rooms_u: list[tuple[str | None, list[tuple[float, float]]]] = []
+    for r in _list(lay, "rooms"):
+        pts = [_sc_pt(q) for q in _list(r, "points")] if isinstance(r, dict) else []
+        if len(pts) < 3 or None in pts:
+            out.skip("bad")
+            continue
+        area = str(r.get("area_id") or "")
+        rooms_u.append(((area_names or {}).get(area) or str(r.get("name") or "").strip() or None, pts))   # type: ignore[arg-type]
+    openings_u: list[tuple[str, tuple[float, float], tuple[float, float]]] = []
+    doors_u: list[float] = []
+    for o in _list(lay, "openings"):
+        kind = o.get("type") if isinstance(o, dict) else None
+        c = _sc_pt([o.get("x"), o.get("y")]) if isinstance(o, dict) else None
+        wd = _num(o.get("width")) if isinstance(o, dict) else None
+        wp = wall_pts.get(str(o.get("wallId"))) if isinstance(o, dict) else None
+        if kind not in ("door", "window") or c is None or not wd or wd <= 0 or not wp:
+            out.skip("bad")
+            continue
+        a, b = min(zip(wp, wp[1:]), key=lambda seg: G._seg_dist(c, seg[0], seg[1]))  # noqa: SLF001 — its wall's nearest segment
+        ux, uy = _unit(a, b)
+        if (ux, uy) == (0.0, 0.0):
+            out.skip("bad")
+            continue
+        openings_u.append((kind, (c[0] - ux * wd / 2, c[1] - uy * wd / 2), (c[0] + ux * wd / 2, c[1] + uy * wd / 2)))
+        if kind == "door":
+            doors_u.append(wd)
+    out.skip("devices", len(_list(lay, "pins")))
+    return _drawn(out, walls_u, rooms_u, openings_u, doors_u, levels, chosen, across_m=across_m, unit_m=_sc_unit_m(lay.get("scale")),
+                  no_size=PlanFileError("This floor has no scale in Spatial Context, and no doors to judge one by. Set scale "
+                                        "on it there, or type the drawing's width and read it again.", "need_size", why="sc_no_scale"))
 
 
 # ── DXF ─────────────────────────────────────────────────────────────────────────────────────────────────────────────

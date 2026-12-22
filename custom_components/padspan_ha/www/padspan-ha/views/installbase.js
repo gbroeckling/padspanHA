@@ -1477,6 +1477,7 @@ function word(kind, k) {
         file: "\"import a plan from another app\" opened", file_made: "a plan drawn from another app's file", file_easy_floorplan: "a plan read from Easy Floorplan YAML",
         file_dxf: "a plan read from a DXF", file_floorplanner: "a plan read from Floorplanner FML", file_doors_scale: "a file's scale taken from its doors (no unit, no width typed)",
         file_unit_slip: "a plan file that looked drawn in feet or inches (said, with a press to read it so)", file_unit_fixed: "...read in that unit on the press",
+        file_sc: "\"Read it from Spatial Context\" pressed", file_sc_failed: "Spatial Context couldn't be read, or had no floor traced", file_spatial_context: "a plan drawn from Spatial Context's layout",
         scan_unit_slip: "a scan file that looked drawn in feet or inches", scan_unit_fixed: "...read in that unit on the press",
         file_skipped: "a file with something left out", file_levels: "a file with several floors: which one asked", file_refused: "a plan file refused",
         file_refused_size: "a plan file refused: too large", file_refused_need_size: "a plan file refused: no unit and no width typed",
