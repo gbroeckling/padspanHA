@@ -8,8 +8,9 @@
     tester_preview   the exact JSON a send would carry — sends nothing
     tester_signup    send a sign-up or an update — the person's own button
     tester_withdraw  ask the server to delete it; cleared here once it has
+    tester_leave_preview  what leaving would do to the tester key — changes nothing
 
-All four are admin-only: they read or send contact details a person typed,
+All five are admin-only: they read or send contact details a person typed,
 and choosing to sign a whole Home Assistant up is an administrator's call —
 as is the usage report's switch. Registration stays in websocket.py.
 """
@@ -81,8 +82,23 @@ async def ws_tester_signup(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.async_response
 async def ws_tester_withdraw(hass: HomeAssistant, connection, msg) -> None:
     try:
-        await tester.withdraw(hass)
+        left = await tester.withdraw(hass)
     except tester.TesterError as err:
         connection.send_error(msg["id"], err.code, str(err))
         return
-    connection.send_result(msg["id"], {"ok": True, "status": await tester.status(hass)})
+    # A tester key shortened by leaving early: the licence card and the report's lock read its new end now, not at
+    # tomorrow's daily check.
+    if (left.get("key") or {}).get("change"):
+        from .update_check import _revalidate_license  # noqa: PLC0415
+        hass.async_create_task(_revalidate_license(hass))
+    connection.send_result(msg["id"], {"ok": True, **left, "status": await tester.status(hass)})
+
+
+@websocket_api.websocket_command({"type": "padspan_ha/tester_leave_preview"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_tester_leave_preview(hass: HomeAssistant, connection, msg) -> None:
+    try:
+        connection.send_result(msg["id"], await tester.leave_preview(hass))
+    except tester.TesterError as err:
+        connection.send_error(msg["id"], err.code, str(err))

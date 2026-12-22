@@ -79,7 +79,7 @@ README's <a href="https://github.com/gbroeckling/padspanHA/blob/main/README.md#u
   <tr><td><b>Licence check</b></td><td><code>traks.ca</code></td><td>Once a day, only with a licence key entered</td><td>The key, Home Assistant's instance ID, this home's token, the version, the home's name, whether the usage report is on</td><td>Remove the key</td></tr>
   <tr><td><b>Usage report</b></td><td><code>padspan.traks.ca</code></td><td>At most once a day, only if you opt in</td><td>Counts, versions and flags</td><td>Off unless you turn it on</td></tr>
   <tr><td><b>Tester sign-up</b></td><td><code>padspan.traks.ca</code></td><td>Only when you press <b>Send sign-up</b></td><td>What you type, and the setup lines you leave ticked</td><td>Never sent unless you sign up</td></tr>
-  <tr><td><b>An invite you claim</b></td><td><code>traks.ca</code></td><td>Only when you press <b>Claim</b> or <b>No thanks</b></td><td>The invite's token, and for Claim the email you type</td><td>Do nothing</td></tr>
+  <tr><td><b>An invite you claim</b></td><td><code>traks.ca</code></td><td>Only when you press <b>Claim</b> or <b>No thanks</b></td><td>The invite's token, and for Claim the email you type and Home Assistant's instance ID</td><td>Do nothing</td></tr>
   <tr><td><b>Shared furniture library</b></td><td><code>padspan.traks.ca</code></td><td>Only while it is on, when someone uses it</td><td>Searches, a piece's ID, a shared piece's recipe</td><td>Off by default</td></tr>
   <tr><td><b>AI reads</b></td><td>The AI behind your own AI Task</td><td>Only when someone starts one</td><td>One picture and PadSpan's instructions</td><td>No AI Task picked (the default)</td></tr>
   <tr><td><b>Alerts</b></td><td>Your own notify services (phone app, email)</td><td>When an alert fires</td><td>The alert's words, and the address of the page it opens (for a Follow alert, with the device's PadSpan ID in it, or its Bluetooth address if it has no ID; never a phone's Bluetooth key)</td><td>Don't set up alerts</td></tr>
@@ -142,7 +142,8 @@ anonymous reports are tied to it only if you tick <b>Link my anonymous usage rep
 <p>Now and then the developer invites some installs that send the report to try something, such as a
 free year of Pro. The invite arrives in the reply to that install's report and shows as a card.
 Nothing is sent unless you press a button: <b>Claim</b> sends the token and the email you type, so the
-key can be emailed to you; <b>No thanks</b> sends the token alone.</p>
+key can be emailed to you, and Home Assistant's instance ID (the one the licence check sends), so the
+licence server can count the free offers each home takes; <b>No thanks</b> sends the token alone.</p>
 <h2 id="the-shared-furniture-library">The shared furniture library</h2>
 <p>With Pro, Live Aboard swaps furniture with other PadSpan homes. It is off by default and only an
 administrator can turn it on (<b>Settings → Atlas → Live Aboard → Shared library</b>). While it is on,

@@ -259,6 +259,7 @@ from .ws_tester import (  # noqa: F401  (re-exported: registration, tests, calle
     ws_tester_signup,
     ws_tester_status,
     ws_tester_withdraw,
+    ws_tester_leave_preview,
 )
 from .ws_fabric import (  # noqa: F401  (re-exported: registration, tests, callers)
     ws_fabric_beacon_height_set,
@@ -584,6 +585,7 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_tester_preview)
     websocket_api.async_register_command(hass, ws_tester_signup)
     websocket_api.async_register_command(hass, ws_tester_withdraw)
+    websocket_api.async_register_command(hass, ws_tester_leave_preview)
     # Phase 1: positioning fabric commands
     websocket_api.async_register_command(hass, ws_fabric_scanner_remove)
     websocket_api.async_register_command(hass, ws_fabric_beacon_remove)

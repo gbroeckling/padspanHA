@@ -327,8 +327,9 @@ def test_the_body_is_exactly_what_the_contract_says(monkeypatch):
     _run(tester.sign_up(h, _form(interests=["other", "wled"], interests_other=" Zigbee ", github="@octo-cat")))
     body = w.posts[0][1]
     assert set(body) <= {"schema", "action", "tester_id", "contact", "interests", "interests_other", "setup",
-                         "notes", "timezone", "consent", "link_install_id", "version", "day"}
+                         "notes", "timezone", "consent", "link_install_id", "version", "day", "leave_terms"}
     assert body["schema"] == 1 and body["action"] == "signup" and body["consent"] is True
+    assert body["leave_terms"] == 1, "a first sign-up from this form is made on the early-leave terms it shows"
     assert body["contact"] == {"email": "tester@example.com", "github": "octo-cat", "name": "Octo"}
     assert body["interests"] == ["wled", "other"], "not in the closed list's order"
     assert body["interests_other"] == "Zigbee"
@@ -336,6 +337,7 @@ def test_the_body_is_exactly_what_the_contract_says(monkeypatch):
     w.posts.clear()
     _run(tester.sign_up(h, _form(interests=["wled"], interests_other="left behind", name="", github="")))
     body = w.posts[0][1]
+    assert body["action"] == "update" and "leave_terms" not in body, "an update never asks for terms"
     assert "interests_other" not in body, "Other text went with Other unticked"
     assert body["contact"] == {"email": "tester@example.com"}, "empty optional fields went"
 
@@ -509,7 +511,7 @@ def test_an_oversized_sign_up_is_refused_before_it_is_sent(monkeypatch):
 
 # ═══ 6. the commands ══════════════════════════════════════════════════════════
 
-_COMMANDS = ("tester_status", "tester_preview", "tester_signup", "tester_withdraw")
+_COMMANDS = ("tester_status", "tester_preview", "tester_signup", "tester_withdraw", "tester_leave_preview")
 
 
 def test_the_commands_are_registered_and_admin_only():
@@ -674,6 +676,30 @@ class _Receiver:
         self.log: list[dict] = []
         self.corrupt = False
         self.today, self.now = "2026-09-28", "2026-09-28T12:00:00+00:00"
+        # The licence server as tester.php reaches it (licence_call): (action, fields) -> its answer, or None for no
+        # answer. Its secret readable, the tester offer on; the developer's notes (tester_note) by subject.
+        self.licence = lambda action, fields: None
+        self.asked: list[tuple[str, dict]] = []
+        self.secret, self.offer_on = "s3cret", True
+        self.notes: list[str] = []
+
+    def licence_call(self, action, fields):
+        self.asked.append((action, dict(fields)))
+        return self.licence(action, fields)
+
+    def tester_leave(self, rec, dry):
+        since = rec.get("created", "")
+        email = (rec.get("contact") or {}).get("email", "")
+        if not self.secret or not since or not email:
+            return None
+        ask = {"email": email, "signed_up": since[:10] + " " + since[11:19]}
+        if dry:
+            ask["dry"] = 1
+        a = self.licence_call("tester_leave", ask)
+        if not a or not a.get("ok"):
+            return None
+        return {"change": bool(a.get("change")), "expires_at": "" if a.get("expires_at") is None else str(a["expires_at"]),
+                "why": "" if a.get("why") is None else str(a["why"])}
 
     def setup_value(self, v):
         if isinstance(v, bool):
@@ -698,8 +724,8 @@ class _Receiver:
         return None
 
     def handle(self, raw: bytes, method: str = "POST") -> tuple[int, dict]:
-        def reply(code, why=""):
-            return code, ({"ok": code == 200, "why": why} if why else {"ok": code == 200})
+        def reply(code, why="", extra=None):
+            return code, {**({"ok": code == 200, "why": why} if why else {"ok": code == 200}), **(extra or {})}
         if method != "POST":
             return reply(405, "method")
         if len(raw) > self.max:
@@ -713,18 +739,29 @@ class _Receiver:
         if not (type(r.get("schema")) is int and r["schema"] == 1):
             return reply(400, "schema")
         action = r["action"] if isinstance(r.get("action"), str) else ""
-        if action not in ("signup", "update", "withdraw"):
+        if action not in ("signup", "update", "withdraw", "leave_preview"):
             return reply(400, "action")
         tid = r["tester_id"].lower() if isinstance(r.get("tester_id"), str) else ""
         if not self.uuid.fullmatch(tid):
             return reply(400, "id")
         testers = self.db.setdefault("testers", {})
+        if action == "leave_preview":
+            rec = testers.get(tid) if not self.corrupt and isinstance(testers.get(tid), dict) else None
+            if not rec or not rec.get("leave_terms"):
+                return reply(200, extra={"leave_terms": False})
+            return reply(200, extra={"leave_terms": True, "key": self.tester_leave(rec, True)})
         if action == "withdraw":
             if self.corrupt:
                 return reply(500, "store")
+            gone = None
             if tid in testers:
-                del testers[tid]
+                gone = testers.pop(tid)
                 self.log.append({"tester_id": tid, "withdrawn_at": self.now})
+            if isinstance(gone, dict) and gone.get("leave_terms"):
+                key = self.tester_leave(gone, False)
+                if key is None:
+                    self.notes.append("Tester left: key needs you")
+                return reply(200, extra={"leave_terms": True, "key": key})
             return reply(200)
         if r.get("consent") is not True:
             return reply(400, "consent")
@@ -778,6 +815,12 @@ class _Receiver:
         li = r.get("link_install_id")
         if isinstance(li, str) and self.uuid.fullmatch(li.lower()):
             rec["link_install_id"] = li.lower()
+        if self.corrupt or not isinstance(testers.get(tid), dict):          # tester_record(): none, or unreadable
+            f = self.licence_call("free_offers", {"email": email}) if self.offer_on and self.secret else None
+            if f and f.get("ok") and f.get("allowed") is False:
+                return reply(403, "free_limit")
+        li = r.get("leave_terms")
+        terms_asked = type(li) is int and li == 1
         if self.corrupt:
             return reply(500, "store")
         old = testers.get(tid) if isinstance(testers.get(tid), dict) else None
@@ -793,8 +836,11 @@ class _Receiver:
             self.db["guard"] = g
         rec["created"] = old["created"] if old and "created" in old else self.now
         rec["updated"] = self.now
+        terms = bool(old.get("leave_terms")) if old is not None else terms_asked
+        if terms:
+            rec["leave_terms"] = 1
         testers[tid] = rec
-        return reply(200)
+        return reply(200, extra={"leave_terms": True} if terms else None)
 
 
 @pytest.fixture
@@ -991,6 +1037,135 @@ def test_an_unreadable_server_list_changes_nothing_and_the_sign_up_stays_here(mo
     with pytest.raises(tester.TesterError):
         _run(tester.withdraw(h))
     assert _record(h) == _SIGNUP and server.log == []
+
+
+# ═══ 8b. leaving early, and free offers in a row (the owner, 2026-12-06 and 2026-12-22) ════════════════════════
+
+def _licence(answers: dict):
+    """The licence server: {action: answer dict, or a function (fields) -> answer}; anything else, no answer."""
+    def call(action, fields):
+        a = answers.get(action)
+        return a(fields) if callable(a) else a
+    return call
+
+
+def test_the_early_leave_terms_are_set_by_the_first_sign_up_and_never_moved(monkeypatch, server):
+    h = _house()
+    _wire(monkeypatch, _via(server))
+    _run(tester.sign_up(h, _form()))
+    tid = _record(h)["tester_id"]
+    assert server.db["testers"][tid]["leave_terms"] == 1 and _record(h)["leave_terms"] is True
+    _run(tester.sign_up(h, _form(notes="")))                       # an update: kept as the first sign-up set it
+    assert server.db["testers"][tid]["leave_terms"] == 1 and _record(h)["leave_terms"] is True
+    # A sign-up from before the terms (an older PadSpan sent none) stays on its terms, whatever an update sends.
+    old = _house(_SIGNUP)
+    server.db["testers"][_TESTER_ID] = {"tester_id": _TESTER_ID, "contact": {"email": _EMAIL}, "created": "2026-09-20T10:00:00+00:00"}
+    raw = json.dumps({"schema": 1, "action": "update", "tester_id": _TESTER_ID, "consent": True,
+                      "contact": {"email": _EMAIL}, "leave_terms": 1}).encode()
+    assert server.handle(raw) == (200, {"ok": True}) and "leave_terms" not in server.db["testers"][_TESTER_ID]
+    _run(tester.sign_up(old, _form()))
+    assert "leave_terms" not in server.db["testers"][_TESTER_ID] and "leave_terms" not in _record(old)
+    # Only the number 1 asks for them.
+    for i, odd in enumerate((True, "1", 1.0, 2)):
+        tid2 = f"0b1e3f6e-9c1a-4e0b-8a44-5a8c1f7d2e2{i}"
+        body = {"schema": 1, "action": "signup", "tester_id": tid2, "consent": True, "contact": {"email": "a@example.com"},
+                "leave_terms": odd}
+        assert server.handle(json.dumps(body).encode()) == (200, {"ok": True}), odd
+        assert "leave_terms" not in server.db["testers"][tid2], odd
+
+
+def test_leaving_on_the_terms_says_the_keys_new_end_first_and_shortens_it(monkeypatch, server):
+    h = _house()
+    w = _wire(monkeypatch, _via(server))
+    _run(tester.sign_up(h, _form()))
+    tid = _record(h)["tester_id"]
+    server.licence = _licence({"tester_leave": lambda f: {"ok": True, "change": True, "expires_at": "2027-01-05 12:00:00",
+                                                          "was": "2027-12-22 12:00:00", "why": "within_2_weeks"}})
+    pv = _run(tester.leave_preview(h))
+    assert pv == {"key": {"change": True, "expires_at": "2027-01-05 12:00:00", "why": "within_2_weeks"}}
+    assert server.asked[-1] == ("tester_leave", {"email": "tester@example.com", "signed_up": "2026-09-28 12:00:00", "dry": 1})
+    assert tid in server.db["testers"] and w.posts[-1][1] == {"schema": 1, "action": "leave_preview", "tester_id": tid}
+    left = _run(tester.withdraw(h))
+    assert left == pv and _record(h) == {} and tid not in server.db["testers"]
+    assert server.asked[-1] == ("tester_leave", {"email": "tester@example.com", "signed_up": "2026-09-28 12:00:00"})
+    assert server.notes == [] and server.log == [{"tester_id": tid, "withdrawn_at": server.now}]
+
+
+def test_a_key_that_could_not_be_shortened_never_keeps_the_sign_up(monkeypatch, server):
+    h = _house()
+    _wire(monkeypatch, _via(server))
+    _run(tester.sign_up(h, _form()))
+    tid = _record(h)["tester_id"]
+    assert _run(tester.leave_preview(h)) == {"key": None}, "no answer: the confirm says the rule, not a date"
+    assert _run(tester.withdraw(h)) == {"key": None}
+    assert tid not in server.db["testers"] and _record(h) == {} and server.notes == ["Tester left: key needs you"]
+
+
+def test_a_sign_up_from_before_the_terms_leaves_as_it_always_did(monkeypatch, server):
+    h = _house(_SIGNUP)
+    w = _wire(monkeypatch, _via(server))
+    server.db["testers"] = {_TESTER_ID: {"tester_id": _TESTER_ID, "contact": {"email": _EMAIL}, "created": "2026-09-20T10:00:00+00:00"}}
+    server.licence = _licence({"tester_leave": {"ok": True, "change": True, "expires_at": "2027-01-05 12:00:00"}})
+    assert _run(tester.leave_preview(h)) == {} and w.posts == [], "nothing asked for a sign-up without the terms"
+    assert _run(tester.withdraw(h)) == {} and not [a for a, _ in server.asked if a == "tester_leave"]
+    assert _TESTER_ID not in server.db["testers"]
+    # tester.php's own answer to a preview for it: no terms.
+    raw = json.dumps({"schema": 1, "action": "leave_preview", "tester_id": _TESTER_ID}).encode()
+    assert server.handle(raw) == (200, {"ok": True, "leave_terms": False})
+
+
+def test_a_new_sign_up_past_two_free_offers_is_refused_and_nothing_is_kept(monkeypatch, server):
+    h = _house()
+    _wire(monkeypatch, _via(server))
+    server.licence = _licence({"free_offers": {"ok": True, "in_a_row": 2, "limit": 2, "allowed": False}})
+    with pytest.raises(tester.TesterError) as err:
+        _run(tester.sign_up(h, _form()))
+    assert err.value.code == "free_limit" and server.db.get("testers", {}) == {}
+    assert set(_record(h)) == {"tester_id"}, "only the id kept before the send"
+    assert server.asked == [("free_offers", {"email": "tester@example.com"})]
+    # The offer switched off: no key could go anyway, so it is not asked; no answer: as before.
+    server.offer_on = False
+    _run(tester.sign_up(h, _form()))
+    assert len(server.db["testers"]) == 1 and len(server.asked) == 1
+    server.offer_on, server.licence = True, _licence({})
+    h2 = _house()
+    _run(tester.sign_up(h2, _form(email="other@example.com")))
+    assert len(server.db["testers"]) == 2
+    # An update is never asked.
+    server.licence = _licence({"free_offers": {"ok": True, "allowed": False}})
+    asked = len(server.asked)
+    _run(tester.sign_up(h2, _form(email="other@example.com", notes="")))
+    assert len(server.asked) == asked
+
+
+def test_the_withdrawal_command_says_the_keys_end_and_refreshes_the_licence(monkeypatch, server):
+    from custom_components.padspan_ha import ws_tester as W
+    h = _house()
+    _wire(monkeypatch, _via(server))
+    _run(tester.sign_up(h, _form()))
+    server.licence = _licence({"tester_leave": {"ok": True, "change": True, "expires_at": "2027-01-05 12:00:00", "why": "within_2_weeks"}})
+    sent = {}
+    conn = SimpleNamespace(send_error=lambda i, code, m: sent.update(code=code, message=m),
+                           send_result=lambda i, r: sent.update(result=r))
+    _run(W.ws_tester_leave_preview(h, conn, {"id": 1, "type": "padspan_ha/tester_leave_preview"}))
+    assert sent["result"]["key"]["expires_at"] == "2027-01-05 12:00:00"
+    h.async_create_task.reset_mock()
+    _run(W.ws_tester_withdraw(h, conn, {"id": 2, "type": "padspan_ha/tester_withdraw"}))
+    assert sent["result"]["ok"] is True and sent["result"]["key"]["change"] is True
+    assert sent["result"]["status"]["signed_up"] is False
+    assert h.async_create_task.call_count == 1, "the licence is asked again at once for the new end"
+
+
+def test_tester_php_says_the_terms_and_shortens_only_after_the_delete():
+    src = _php()
+    wd = src[src.index("if ($action === 'withdraw') {"):]
+    assert wd.index("unset($db['testers'][$id]);") < wd.index("tester_leave($gone, false)"), "shortened before the delete"
+    assert "$terms = $old !== null ? !empty($old['leave_terms']) : $terms_asked;" in src
+    assert "$terms_asked = isset($r['leave_terms']) && $r['leave_terms'] === 1;" in src
+    assert "'signed_up' => gmdate('Y-m-d H:i:s', $since)" in src
+    # The licence server is asked the free offers only for a new sign-up, and only while the tester offer is on.
+    pre = src[src.index("if (tester_record($DIR, $id) === null) {"):src.index("$terms_asked =")]
+    assert "licence_call('free_offers'" in pre and "$offers['tester'] === false" in pre and "reply(403, 'free_limit'" in pre
 
 
 # ═══ 9. said where the report is said ═════════════════════════════════════════

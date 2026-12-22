@@ -17,11 +17,25 @@
 //   version           their PadSpan version
 //   link_install_id   ONLY if they ticked "Link my anonymous usage reports"
 //   created, updated  when this server received it (UTC)
+//   leave_terms       1 when the first sign-up came from a PadSpan that showed
+//                     the early-leave terms (it sends leave_terms: 1); kept as
+//                     it was by every update, so nobody moves between terms
 // WHY: to contact them about testing, and to know what they can test on.
 // HOW LONG: until they press "Stop being a tester". That deletes the record
 //   and appends only {tester_id, withdrawn_at} to withdrawals.log — enough to
 //   show it was deleted, nothing that says who. An update replaces the whole
 //   record, so whatever they untick or clear is gone too.
+// LEAVING EARLY (the owner, 2026-12-06 and 2026-12-22), for a record with
+//   leave_terms only: the licence server's tester_leave shortens the tester
+//   key, counted from `created` (2 weeks after leaving within 2 weeks of
+//   signing up, 90 days after within 2 months, from 2 months on no change).
+//   The record is deleted first whatever happens: it is their withdrawal. If
+//   the key could not be shortened, the developer is told (tester_note).
+//   leave_preview asks the same without changing anything, for the panel's
+//   Stop confirm.
+// FREE OFFERS IN A ROW: a new sign-up whose email has had 2 free offers in a
+//   row (the licence server's free_offers) is refused before anything is kept,
+//   while the tester offer is on: no key could go to it.
 // NEVER KEPT: the IP address, the user agent, any other request header, or
 //   any key not listed above (unknown keys are dropped). Never shared or sold.
 //
@@ -61,12 +75,12 @@ $SECRETS = array(
     'a long key or token' => '/(?=[A-Za-z0-9+=_]*[0-9])(?=[A-Za-z0-9+=_]*[A-Za-z])[A-Za-z0-9+=_]{40,}/',
 );
 
-function reply($code, $why = '', $error = '') {
+function reply($code, $why = '', $error = '', $extra = array()) {
     http_response_code($code);
     $out = array('ok' => $code === 200);
     if ($why !== '') { $out['why'] = $why; }
     if ($error !== '') { $out['error'] = $error; }
-    echo json_encode($out);
+    echo json_encode($out + $extra);
     exit;
 }
 
@@ -135,56 +149,56 @@ function with_store($dir, $mutate) {
     @chmod($file, 0640);
     return $result;
 }
-
-// A new tester gets their key at once: the panel promises testers two years
-// of PadSpan Pro while the usage report stays on. The licence server issues
-// it (plan 'tester', emailed to them by the licence server) after being asked
-// what this email already holds, because this form is public:
-//   - a tester or lifetime key already: nothing more (leaving and joining
-//     again never adds more years);
-//   - a paid Pro key: the developer decides by hand;
-//   - nothing, a trial or Bright: the tester key, which upgrades it in place.
-// At most $MAX_KEYS_PER_DAY automatic keys a day across everyone, so nobody
-// can collect keys by script. Past that, or on any failure, the developer is
-// emailed to decide by hand. The developer is told about every key sent.
-// Never makes the sign-up fail. The admin secret is read from the licence
-// server's private config at the moment it is needed, never copied anywhere.
-function tester_note($subject, $body) {
-    @mail('garry@bcmail.net', '[PadSpan] ' . $subject, $body,
-        "From: PadSpan <hello@traks.ca>\r\nContent-Type: text/plain; charset=UTF-8", '-f hello@traks.ca');
-}
-function licence_call($action, $fields, $secret) {
-    $ch = curl_init('https://traks.ca/license/?action=' . $action . '&product=padspan');
-    curl_setopt_array($ch, array(CURLOPT_POST => 1, CURLOPT_RETURNTRANSFER => 1, CURLOPT_TIMEOUT => 8,
-        CURLOPT_HTTPHEADER => array('X-Admin-Secret: ' . $secret), CURLOPT_POSTFIELDS => http_build_query($fields)));
-    $out = curl_exec($ch);
-    curl_close($ch);
-    $d = is_string($out) ? json_decode(ltrim($out, "\xEF\xBB\xBF"), true) : null;
-    return is_array($d) ? $d : null;
-}
-function licence_secret() {
-    // Loaded the way the licence server loads it: private/license-config.php
-    // since 2026-10-30 (license/index.php only requires it now), so any PHP form
-    // of the constant works. The file's text, and index.php where it was before,
-    // are the fallbacks. tester_selfcheck() below says each night if all fail.
-    $cfg = __DIR__ . '/../../../private/license-config.php';
-    if (!defined('ADMIN_SECRET') && is_readable($cfg)) {
-        // In its own scope, its output dropped and any exception or syntax error in
-        // it caught, so a stray byte or a typo there never reaches a reply or quotes
-        // the secret (a fatal error still stops it; the nightly self-check says so).
-        ob_start();
-        try { (static function ($f) { include_once $f; })($cfg); } catch (\Throwable $e) { }
-        ob_end_clean();
-    }
-    if (defined('ADMIN_SECRET') && is_string(constant('ADMIN_SECRET')) && constant('ADMIN_SECRET') !== '') {
-        return constant('ADMIN_SECRET');
-    }
-    foreach (array($cfg, __DIR__ . '/../../license/index.php') as $f) {
-        $src = @file_get_contents($f);
-        if ($src && preg_match("/ADMIN_SECRET\s*=\s*'([^']+)'/", $src, $m)) { return $m[1]; }
-    }
-    return '';
-}
+
+// A new tester gets their key at once: the panel promises testers two years
+// of PadSpan Pro while the usage report stays on. The licence server issues
+// it (plan 'tester', emailed to them by the licence server) after being asked
+// what this email already holds, because this form is public:
+//   - a tester or lifetime key already: nothing more (leaving and joining
+//     again never adds more years);
+//   - a paid Pro key: the developer decides by hand;
+//   - nothing, a trial or Bright: the tester key, which upgrades it in place.
+// At most $MAX_KEYS_PER_DAY automatic keys a day across everyone, so nobody
+// can collect keys by script. Past that, or on any failure, the developer is
+// emailed to decide by hand. The developer is told about every key sent.
+// Never makes the sign-up fail. The admin secret is read from the licence
+// server's private config at the moment it is needed, never copied anywhere.
+function tester_note($subject, $body) {
+    @mail('garry@bcmail.net', '[PadSpan] ' . $subject, $body,
+        "From: PadSpan <hello@traks.ca>\r\nContent-Type: text/plain; charset=UTF-8", '-f hello@traks.ca');
+}
+function licence_call($action, $fields, $secret) {
+    $ch = curl_init('https://traks.ca/license/?action=' . $action . '&product=padspan');
+    curl_setopt_array($ch, array(CURLOPT_POST => 1, CURLOPT_RETURNTRANSFER => 1, CURLOPT_TIMEOUT => 8,
+        CURLOPT_HTTPHEADER => array('X-Admin-Secret: ' . $secret), CURLOPT_POSTFIELDS => http_build_query($fields)));
+    $out = curl_exec($ch);
+    curl_close($ch);
+    $d = is_string($out) ? json_decode(ltrim($out, "\xEF\xBB\xBF"), true) : null;
+    return is_array($d) ? $d : null;
+}
+function licence_secret() {
+    // Loaded the way the licence server loads it: private/license-config.php
+    // since 2026-10-30 (license/index.php only requires it now), so any PHP form
+    // of the constant works. The file's text, and index.php where it was before,
+    // are the fallbacks. tester_selfcheck() below says each night if all fail.
+    $cfg = __DIR__ . '/../../../private/license-config.php';
+    if (!defined('ADMIN_SECRET') && is_readable($cfg)) {
+        // In its own scope, its output dropped and any exception or syntax error in
+        // it caught, so a stray byte or a typo there never reaches a reply or quotes
+        // the secret (a fatal error still stops it; the nightly self-check says so).
+        ob_start();
+        try { (static function ($f) { include_once $f; })($cfg); } catch (\Throwable $e) { }
+        ob_end_clean();
+    }
+    if (defined('ADMIN_SECRET') && is_string(constant('ADMIN_SECRET')) && constant('ADMIN_SECRET') !== '') {
+        return constant('ADMIN_SECRET');
+    }
+    foreach (array($cfg, __DIR__ . '/../../license/index.php') as $f) {
+        $src = @file_get_contents($f);
+        if ($src && preg_match("/ADMIN_SECRET\s*=\s*'([^']+)'/", $src, $m)) { return $m[1]; }
+    }
+    return '';
+}
 // The list is full: switch the tester offer off in private/padspan-offers.json,
 // the same switch pro_invites.py flips, so panels from 0.38.133 stop offering
 // it (the update check's answer) and the developer hears about it. A place
@@ -208,92 +222,99 @@ New sign-ups are refused politely until a place opens; the offer stays off until
     }
 }
 
-function tester_key($email, $dir, $max_per_day) {
-    $hand = "Issue it by hand if it should go (licence API, plan tester).\n\n  email: $email\n";
+// $leave_terms: the sign-up was made on the early-leave terms, so the key's
+// mail says them (the licence server's issue, leave_terms=1).
+function tester_key($email, $dir, $max_per_day, $leave_terms = false) {
+    $hand = "Issue it by hand if it should go (licence API, plan tester).\n\n  email: $email\n";
     // The offer switched off in private/padspan-offers.json ({"tester": false}).
     $offers = json_decode((string)@file_get_contents(__DIR__ . '/../../../private/padspan-offers.json'), true);
     if (is_array($offers) && isset($offers['tester']) && $offers['tester'] === false) {
         tester_note('Tester signed up (offer off)', "A new tester signed up while the tester offer is switched off, so no key went out.\n" . $hand); return;
     }
-    $secret = licence_secret();
-    if ($secret === '') { tester_note('Tester key needs you', "A new tester signed up; the licence secret could not be read.\n" . $hand); return; }
-    $look = licence_call('staff_lookup', array('email' => $email, 'secret' => $secret), $secret);
-    if (!$look || empty($look['ok']) || !isset($look['licenses']) || !is_array($look['licenses'])) {
-        tester_note('Tester key needs you', "A new tester signed up; the licence server did not answer the lookup.\n" . $hand); return;
-    }
-    foreach ($look['licenses'] as $l) {
-        $plan = isset($l['plan']) ? (string)$l['plan'] : '';
-        $live = empty($l['expired']);
-        if ($plan === 'tester' || $plan === 'lifetime') {
-            tester_note('Tester signed up (already keyed)', "A new tester signed up who already holds a $plan key, so nothing more was sent.\n\n  email: $email\n"); return;
-        }
-        if ($plan === 'pro' && $live) {
-            tester_note('Tester key needs you', "A new tester signed up who already has a paid Pro key; no free tester time was added.\n" . $hand); return;
-        }
-    }
-    // The daily cap, counted only for keys actually sent.
-    $cf = $dir . '/autokeys.json';
-    $h = @fopen($cf, 'c+');
-    if (!$h || !flock($h, LOCK_EX)) { tester_note('Tester key needs you', "A new tester signed up; the daily count could not be read.\n" . $hand); return; }
-    $c = json_decode(stream_get_contents($h) ?: '{}', true);
-    $today = gmdate('Y-m-d');
-    if (!is_array($c) || ($c['day'] ?? '') !== $today) { $c = array('day' => $today, 'sent' => 0); }
-    if ((int)$c['sent'] >= $max_per_day) {
-        flock($h, LOCK_UN); fclose($h);
-        tester_note('Tester key needs you', "A new tester signed up after today's $max_per_day automatic keys.\n" . $hand); return;
-    }
-    $r = licence_call('issue', array('email' => $email, 'plan' => 'tester', 'product' => 'padspan', 'email_it' => 1), $secret);
-    if ($r && !empty($r['ok'])) {
-        $c['sent'] = (int)$c['sent'] + 1;
-        ftruncate($h, 0); rewind($h); fwrite($h, json_encode($c)); fflush($h);
-    }
-    flock($h, LOCK_UN); fclose($h);
-    if ($r && !empty($r['ok'])) {
-        tester_note('Tester key sent', "A new tester signed up and their tester key went out automatically.\n\n  email   : $email\n  expires : " . ($r['expires_at'] ?? '?') . "\n");
-    } else {
-        tester_note('Tester key needs you', "A new tester signed up; the licence server refused or failed the key.\n" . $hand);
-    }
-}
-// `php tester.php selfcheck`: the nightly pull (server/pull_padspan_telemetry.sh)
-// runs it on this server as www-data; the web never reaches it (PHP_SAPI is
-// 'cli' only on the command line). Can a key go out right now, and what does
-// each tester hold? One JSON line of yes/no, a count and each tester_id's key
-// status (keyed, pro, none, noemail, error), never an address, a key or the secret.
-// Exit 0 when the key path works, 1 when it does not, 2 on a wrong argument.
-function tester_selfcheck($dir, $args) {
-    if (!isset($args[1]) || $args[1] !== 'selfcheck') { fwrite(STDERR, "usage: php tester.php selfcheck\n"); return 2; }
-    $secret = licence_secret();
-    $lookup = false;
-    if ($secret !== '') {
-        // An address that can hold nothing: an answer proves the lookup works.
-        $probe = licence_call('staff_lookup', array('email' => 'selfcheck@padspan.invalid', 'secret' => $secret), $secret);
-        $lookup = $probe && !empty($probe['ok']) && isset($probe['licenses']) && is_array($probe['licenses']);
-    }
-    $db = json_decode((string)@file_get_contents($dir . '/testers.json'), true);
-    $testers = (is_array($db) && isset($db['testers']) && is_array($db['testers'])) ? $db['testers'] : array();
-    $status = array();
-    foreach ($testers as $id => $rec) {
-        $email = (is_array($rec) && isset($rec['contact']['email']) && is_string($rec['contact']['email'])) ? $rec['contact']['email'] : '';
-        if ($email === '') { $status[$id] = 'noemail'; continue; }
-        $look = $lookup ? licence_call('staff_lookup', array('email' => $email, 'secret' => $secret), $secret) : null;
-        if (!$look || empty($look['ok']) || !isset($look['licenses']) || !is_array($look['licenses'])) { $status[$id] = 'error'; continue; }
-        $s = 'none';
-        foreach ($look['licenses'] as $l) {
-            $plan = isset($l['plan']) ? (string)$l['plan'] : '';
-            if ($plan === 'tester' || $plan === 'lifetime') { $s = 'keyed'; break; }
-            if ($plan === 'pro' && empty($l['expired'])) { $s = 'pro'; }
-        }
-        $status[$id] = $s;
-    }
-    $ok = $secret !== '' && $lookup && !in_array('error', $status, true);
-    echo json_encode(array('ok' => $ok, 'secret' => $secret !== '', 'lookup' => $lookup, 'testers' => count($testers),
-        'status' => $status ? $status : new stdClass())) . "\n";
-    return $ok ? 0 : 1;
-}
-
-// The nightly self-check (tester_selfcheck above); a web request never takes this branch.
-if (PHP_SAPI === 'cli' && !isset($_SERVER['REQUEST_METHOD'])) { exit(tester_selfcheck($DIR, isset($argv) ? $argv : array())); }
-header('Content-Type: application/json');
+    $secret = licence_secret();
+    if ($secret === '') { tester_note('Tester key needs you', "A new tester signed up; the licence secret could not be read.\n" . $hand); return; }
+    $look = licence_call('staff_lookup', array('email' => $email, 'secret' => $secret), $secret);
+    if (!$look || empty($look['ok']) || !isset($look['licenses']) || !is_array($look['licenses'])) {
+        tester_note('Tester key needs you', "A new tester signed up; the licence server did not answer the lookup.\n" . $hand); return;
+    }
+    foreach ($look['licenses'] as $l) {
+        $plan = isset($l['plan']) ? (string)$l['plan'] : '';
+        $live = empty($l['expired']);
+        if ($plan === 'tester' || $plan === 'lifetime') {
+            tester_note('Tester signed up (already keyed)', "A new tester signed up who already holds a $plan key, so nothing more was sent.\n\n  email: $email\n"); return;
+        }
+        if ($plan === 'pro' && $live) {
+            tester_note('Tester key needs you', "A new tester signed up who already has a paid Pro key; no free tester time was added.\n" . $hand); return;
+        }
+    }
+    // The daily cap, counted only for keys actually sent.
+    $cf = $dir . '/autokeys.json';
+    $h = @fopen($cf, 'c+');
+    if (!$h || !flock($h, LOCK_EX)) { tester_note('Tester key needs you', "A new tester signed up; the daily count could not be read.\n" . $hand); return; }
+    $c = json_decode(stream_get_contents($h) ?: '{}', true);
+    $today = gmdate('Y-m-d');
+    if (!is_array($c) || ($c['day'] ?? '') !== $today) { $c = array('day' => $today, 'sent' => 0); }
+    if ((int)$c['sent'] >= $max_per_day) {
+        flock($h, LOCK_UN); fclose($h);
+        tester_note('Tester key needs you', "A new tester signed up after today's $max_per_day automatic keys.\n" . $hand); return;
+    }
+    $ask = array('email' => $email, 'plan' => 'tester', 'product' => 'padspan', 'email_it' => 1);
+    if ($leave_terms) { $ask['leave_terms'] = 1; }
+    $r = licence_call('issue', $ask, $secret);
+    if ($r && !empty($r['ok'])) {
+        $c['sent'] = (int)$c['sent'] + 1;
+        ftruncate($h, 0); rewind($h); fwrite($h, json_encode($c)); fflush($h);
+    }
+    flock($h, LOCK_UN); fclose($h);
+    if ($r && !empty($r['ok'])) {
+        tester_note('Tester key sent', "A new tester signed up and their tester key went out automatically.\n\n  email   : $email\n  expires : " . ($r['expires_at'] ?? '?') . "\n");
+    } elseif ($r && ($r['status'] ?? '') === 'free_offers_used') {
+        tester_note('Tester key needs you', "A new tester signed up whose email has had 2 free offers in a row, so the licence server gave no tester key.\n" .
+            "Issue it by hand with override=1 if it should go anyway (licence API, plan tester).\n\n  email: $email\n");
+    } else {
+        tester_note('Tester key needs you', "A new tester signed up; the licence server refused or failed the key.\n" . $hand);
+    }
+}
+// `php tester.php selfcheck`: the nightly pull (server/pull_padspan_telemetry.sh)
+// runs it on this server as www-data; the web never reaches it (PHP_SAPI is
+// 'cli' only on the command line). Can a key go out right now, and what does
+// each tester hold? One JSON line of yes/no, a count and each tester_id's key
+// status (keyed, pro, none, noemail, error), never an address, a key or the secret.
+// Exit 0 when the key path works, 1 when it does not, 2 on a wrong argument.
+function tester_selfcheck($dir, $args) {
+    if (!isset($args[1]) || $args[1] !== 'selfcheck') { fwrite(STDERR, "usage: php tester.php selfcheck\n"); return 2; }
+    $secret = licence_secret();
+    $lookup = false;
+    if ($secret !== '') {
+        // An address that can hold nothing: an answer proves the lookup works.
+        $probe = licence_call('staff_lookup', array('email' => 'selfcheck@padspan.invalid', 'secret' => $secret), $secret);
+        $lookup = $probe && !empty($probe['ok']) && isset($probe['licenses']) && is_array($probe['licenses']);
+    }
+    $db = json_decode((string)@file_get_contents($dir . '/testers.json'), true);
+    $testers = (is_array($db) && isset($db['testers']) && is_array($db['testers'])) ? $db['testers'] : array();
+    $status = array();
+    foreach ($testers as $id => $rec) {
+        $email = (is_array($rec) && isset($rec['contact']['email']) && is_string($rec['contact']['email'])) ? $rec['contact']['email'] : '';
+        if ($email === '') { $status[$id] = 'noemail'; continue; }
+        $look = $lookup ? licence_call('staff_lookup', array('email' => $email, 'secret' => $secret), $secret) : null;
+        if (!$look || empty($look['ok']) || !isset($look['licenses']) || !is_array($look['licenses'])) { $status[$id] = 'error'; continue; }
+        $s = 'none';
+        foreach ($look['licenses'] as $l) {
+            $plan = isset($l['plan']) ? (string)$l['plan'] : '';
+            if ($plan === 'tester' || $plan === 'lifetime') { $s = 'keyed'; break; }
+            if ($plan === 'pro' && empty($l['expired'])) { $s = 'pro'; }
+        }
+        $status[$id] = $s;
+    }
+    $ok = $secret !== '' && $lookup && !in_array('error', $status, true);
+    echo json_encode(array('ok' => $ok, 'secret' => $secret !== '', 'lookup' => $lookup, 'testers' => count($testers),
+        'status' => $status ? $status : new stdClass())) . "\n";
+    return $ok ? 0 : 1;
+}
+
+// The nightly self-check (tester_selfcheck above); a web request never takes this branch.
+if (PHP_SAPI === 'cli' && !isset($_SERVER['REQUEST_METHOD'])) { exit(tester_selfcheck($DIR, isset($argv) ? $argv : array())); }
+header('Content-Type: application/json');
 header('Cache-Control: no-store');
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') { reply(405, 'method', 'POST only.'); }
 $raw = file_get_contents('php://input', false, null, 0, $MAX + 1);
@@ -302,16 +323,49 @@ if (!(json_decode($raw) instanceof stdClass)) { reply(400, 'json', 'That is not 
 $r = json_decode($raw, true);
 if (!isset($r['schema']) || $r['schema'] !== 1) { reply(400, 'schema', 'Unknown schema.'); }
 $action = (isset($r['action']) && is_string($r['action'])) ? $r['action'] : '';
-if (!in_array($action, array('signup', 'update', 'withdraw'), true)) { reply(400, 'action', 'Unknown action.'); }
+if (!in_array($action, array('signup', 'update', 'withdraw', 'leave_preview'), true)) { reply(400, 'action', 'Unknown action.'); }
 $id = (isset($r['tester_id']) && is_string($r['tester_id'])) ? strtolower($r['tester_id']) : '';
 if (!preg_match($UUID_RX, $id)) { reply(400, 'id', 'The tester ID is not a UUID.'); }
 
+// What leaving does to the tester key of a record on the early-leave terms:
+// the licence server's tester_leave, from the record's `created`. $dry: only
+// say it. array(change, expires_at, why), or null when it could not be asked.
+function tester_leave($rec, $dry) {
+    $secret = licence_secret();
+    $since = strtotime((string)($rec['created'] ?? ''));
+    $email = (string)($rec['contact']['email'] ?? '');
+    if ($secret === '' || $since === false || $email === '') { return null; }
+    $ask = array('email' => $email, 'signed_up' => gmdate('Y-m-d H:i:s', $since));
+    if ($dry) { $ask['dry'] = 1; }
+    $a = licence_call('tester_leave', $ask, $secret);
+    if (!$a || empty($a['ok'])) { return null; }
+    return array('change' => !empty($a['change']), 'expires_at' => isset($a['expires_at']) ? (string)$a['expires_at'] : '',
+                 'why' => isset($a['why']) ? (string)$a['why'] : '');
+}
+function tester_record($dir, $id) {
+    $db = json_decode((string)@file_get_contents($dir . '/testers.json'), true);
+    $rec = (is_array($db) && isset($db['testers'][$id]) && is_array($db['testers'][$id])) ? $db['testers'][$id] : null;
+    return $rec;
+}
+
+// ── What "Stop being a tester" would do to the key (the panel's confirm) ─────
+// Changes nothing. leave_terms false: the record is on the earlier terms (or
+// gone), so leaving changes nothing about the key.
+if ($action === 'leave_preview') {
+    $rec = tester_record($DIR, $id);
+    if (!$rec || empty($rec['leave_terms'])) { reply(200, '', '', array('leave_terms' => false)); }
+    reply(200, '', '', array('leave_terms' => true, 'key' => tester_leave($rec, true)));
+}
+
 // ── Stop being a tester ──────────────────────────────────────────────────────
 // Deleted whole. ok also when there was nothing to delete: the person's goal
-// — no record here — holds either way.
+// — no record here — holds either way. On the early-leave terms, the key is
+// shortened after the delete; a failure there never undoes the delete.
 if ($action === 'withdraw') {
-    $deleted = with_store($DIR, function (&$db) use ($id) {
+    $gone = null;
+    $deleted = with_store($DIR, function (&$db) use ($id, &$gone) {
         if (!isset($db['testers'][$id])) { return array(false, false); }
+        $gone = $db['testers'][$id];
         unset($db['testers'][$id]);
         return array(true, true);
     });
@@ -319,6 +373,15 @@ if ($action === 'withdraw') {
     if ($deleted === true) {
         @file_put_contents($DIR . '/withdrawals.log',
             json_encode(array('tester_id' => $id, 'withdrawn_at' => gmdate('c'))) . "\n", FILE_APPEND | LOCK_EX);
+    }
+    if ($deleted === true && is_array($gone) && !empty($gone['leave_terms'])) {
+        $key = tester_leave($gone, false);
+        if ($key === null) {
+            tester_note('Tester left: key needs you', "A tester on the early-leave terms stopped being a tester, and the licence server could not shorten their key.\n" .
+                "Shorten it by hand (licence API, action tester_leave, the two values below).\n\n  email    : " . ($gone['contact']['email'] ?? '?') .
+                "\n  signed up: " . ($gone['created'] ?? '?') . "\n");
+        }
+        reply(200, '', '', array('leave_terms' => true, 'key' => $key));
     }
     reply(200);
 }
@@ -399,10 +462,27 @@ if (isset($r['link_install_id']) && is_string($r['link_install_id'])
     $rec['link_install_id'] = strtolower($r['link_install_id']);
 }
 
+// A new sign-up while the tester offer is on: refused, and nothing kept, when
+// its email has had 2 free offers in a row (the licence server's free_offers):
+// no tester key could go to it. Not asked, or no answer: as before.
+if (tester_record($DIR, $id) === null) {
+    $offers = json_decode((string)@file_get_contents(__DIR__ . '/../../../private/padspan-offers.json'), true);
+    $on = !(is_array($offers) && isset($offers['tester']) && $offers['tester'] === false);
+    $secret = $on ? licence_secret() : '';
+    $f = $secret !== '' ? licence_call('free_offers', array('email' => $email), $secret) : null;
+    if ($f && !empty($f['ok']) && isset($f['allowed']) && $f['allowed'] === false) {
+        reply(403, 'free_limit', "This email has already had 2 free PadSpan offers in a row (a trial, a tester key or a free year), " .
+            "so it can't get a tester key. Buying any PadSpan key starts the count again. Nothing was kept.");
+    }
+}
+// The early-leave terms: only a first sign-up from a PadSpan that showed them.
+$terms_asked = isset($r['leave_terms']) && $r['leave_terms'] === 1;
+$terms = false;
+
 $today = gmdate('Y-m-d');
 $now = gmdate('c');
 $count = 0;
-$result = with_store($DIR, function (&$db) use ($id, $rec, $today, $now, $MAX_RECORDS, $MAX_NEW_PER_DAY, &$count) {
+$result = with_store($DIR, function (&$db) use ($id, $rec, $today, $now, $MAX_RECORDS, $MAX_NEW_PER_DAY, $terms_asked, &$count, &$terms) {
     $old = (isset($db['testers'][$id]) && is_array($db['testers'][$id])) ? $db['testers'][$id] : null;
     if ($old === null) {
         if (count($db['testers']) >= $MAX_RECORDS) { return array('full', false); }
@@ -414,6 +494,9 @@ $result = with_store($DIR, function (&$db) use ($id, $rec, $today, $now, $MAX_RE
     }
     $rec['created'] = ($old !== null && isset($old['created'])) ? $old['created'] : $now;
     $rec['updated'] = $now;
+    // Kept as the first sign-up set it: an update never moves a tester between terms.
+    $terms = $old !== null ? !empty($old['leave_terms']) : $terms_asked;
+    if ($terms) { $rec['leave_terms'] = 1; }
     $db['testers'][$id] = $rec;   // replaced whole: whatever was left out is gone
     $count = count($db['testers']);
     return array($old === null ? 'new' : 'ok', true);
@@ -427,10 +510,10 @@ if ($result === 'new') {
     // then said "could not reach" for a sign-up that was kept and keyed.
     ignore_user_abort(true);
     http_response_code(200);
-    echo json_encode(array('ok' => true));
+    echo json_encode(array('ok' => true) + ($terms ? array('leave_terms' => true) : array()));
     if (function_exists('fastcgi_finish_request')) { fastcgi_finish_request(); }
-    tester_key($rec['contact']['email'], $DIR, $MAX_KEYS_PER_DAY);
+    tester_key($rec['contact']['email'], $DIR, $MAX_KEYS_PER_DAY, $terms);
     if ($count >= $MAX_RECORDS) { tester_offer_full($count); }
     exit;
 }
-reply(200);
+reply(200, '', '', $terms ? array('leave_terms' => true) : array());
