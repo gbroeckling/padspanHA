@@ -371,6 +371,7 @@ plan_carry:held_back
 plan_carry:write_moves_house3d
 power_team:call
 power_team:power_teams_set
+power_team:target
 power_team:team_tick
 power_team:tick
 presence:beacon_cal_add_point
