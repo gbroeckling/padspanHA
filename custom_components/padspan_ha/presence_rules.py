@@ -485,8 +485,9 @@ def is_carried(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = Non
 # as a car's tag in the drive. So one rule, of three parts, decides what may be
 # moved Outside; a device it is unsure of is left as it was. And a faint spell
 # is a move only for a device that comes and goes (the coordinator's
-# _comes_and_goes: heard well, or back from away, before it went faint): a tag
-# only ever faint is shielded where it is (a metal cabinet, a freezer), not parked.
+# _comes_and_goes: back from away, and not heard well since: a car that drove
+# in and stayed on the driveway). A tag heard well since, or never away, is
+# shielded where it is (a crate, a metal cabinet, a freezer), not parked.
 
 # Fixed-power beacons and tags, as their own broadcast says (device_detail). Not a Find Hub tag: earbuds and
 # headphones send the same Find Hub frame, its flags encrypted, so a tag and a headset there can't be told apart.
@@ -509,12 +510,18 @@ def _beacon_id(uuid: Any, major: Any, minor: Any) -> tuple[str, str, str] | None
 
 
 def phone_app_beacons(sensor_states: Any) -> set[tuple[str, str, str]]:
-    """The iBeacons phones' Companion apps send, from their BLE Transmitter
-    sensors' attributes (id, major, minor), whatever each sensor is called."""
+    """The iBeacons phones' Companion apps send, as their BLE Transmitter
+    sensors give them, whatever each sensor is called: read as Companion
+    discovery reads them (ws_companion.transmitter_ibeacon: UUID / Major /
+    Minor attributes, a combined id, or the state itself)."""
+    from .ws_companion import transmitter_ibeacon  # noqa: PLC0415
     out: set[tuple[str, str, str]] = set()
     for st in sensor_states or ():
-        attrs = getattr(st, "attributes", None) or {}
-        bid = _beacon_id(attrs.get("id"), attrs.get("major"), attrs.get("minor")) if "major" in attrs else None
+        try:
+            uuid, major, minor, _ = transmitter_ibeacon(getattr(st, "attributes", None), getattr(st, "state", ""))
+        except (TypeError, ValueError):
+            continue
+        bid = _beacon_id(uuid, major, minor)
         if bid:
             out.add(bid)
     return out
@@ -539,9 +546,12 @@ def may_be_parked(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = 
         visitors (`guests`: the keys Guests marks, guest_tags.tag_keys);
     (c) placed by nothing else: not a robovac's own beacon tag
         (`placed_by_others`: addresses, upper case, robot_fleet.beacon_tags).
-        Still its own truth beside "comes and goes": a robovac is heard well
-        while it cleans and then docks under a bed, so it does come and go, and
-        where it is is the robovac's own map's to say, not this rule's.
+        Cleaning and then docked faint under a bed, "comes and goes" already
+        leaves it (heard well since). Kept for its own truth: where it is is
+        the robovac's own map's to say, and its Beacon program scores
+        PadSpan's place for the tag against that map; a docked tag that went
+        unheard past the away timeout and is heard faintly again came back
+        from away by its radio alone, and is still in the house.
 
     Then, a safety net only: not named as a phone or a worn thing.
     """

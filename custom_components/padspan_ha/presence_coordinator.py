@@ -1566,9 +1566,10 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # _PARKED_REJUDGE_S, so a person, a carries pick or a guest tag set meanwhile counts (since: when, monotonic).
         self._parked_ok: dict[str, bool] = {}
         self._parked_ok_since = 0.0
-        # The devices that come and go: heard well (above the coverage floor) since PadSpan last saw them arrive, or
-        # back from away. Only for them is a faint spell a move outside; one only ever faint (a tag in a metal cabinet,
-        # a sensor in a freezer) is shielded, not parked, and stays where it is.
+        # The devices that come and go: back from away, and not heard well (above the coverage floor) since. Only for
+        # them is a faint spell a move outside: a car that drove in and stayed on the driveway. One heard well since,
+        # or never away (a tag in a metal cabinet or a crate, a sensor in a freezer, a robovac docked under a bed), is
+        # shielded where it is, not parked, and stays where it is. Not kept over a restart.
         self._comes_and_goes: set[str] = set()
         # {key: "Outside"}: in a house with no outdoor area, the room a parked thing was moved to, so its next room is
         # told as a move from there (positioning_parked_outside). Not _room_before_gap: that one is shown (held_room).
@@ -2437,7 +2438,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             self._room_gap_mono[key] = time.monotonic()
                         if key not in self._prev_present:      # away, not a short gap: back from nowhere, as any
                             self._parked_out.pop(key, None)
-                            if self._parked_room is not None:   # positioning_parked_outside: it came back: it comes and goes
+                            if self._parked_room is not None:   # positioning_parked_outside: it came from away
                                 self._comes_and_goes.add(key)
                         self._adaptive_last_vec.pop(key, None)
                         self._knn_position.pop(key, None)
@@ -3483,10 +3484,11 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._coverage_hist[key] = _cov_hist
         _outside = outside_by_coverage(_best_recent, self._coverage_floor, self._outside_by_cov.get(key, False))
         self._outside_by_cov[key] = _outside
-        # positioning_parked_outside: heard well, so a faint spell from now on is a move, not a shielded spot.
-        if (self._parked_room is not None and _best_live is not None and self._coverage_floor is not None
+        # positioning_parked_outside: heard well, so it is in, and a faint spell from now on is a shielded spot, not a
+        # move, until it is away and comes back.
+        if (_best_live is not None and self._coverage_floor is not None
                 and _best_live > self._coverage_floor + COVERAGE_HYSTERESIS_DB):
-            self._comes_and_goes.add(key)
+            self._comes_and_goes.discard(key)
         _outside_area: str | None = None
         if _outside:
             _outside_area = outdoor_attribution(_live_fresh, source_to_area, source_to_floor or {})
@@ -4187,7 +4189,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self.signal.now.pop(key, None)
 
         # ── Parked things outside (positioning_parked_outside, off by default) ──
-        # Outside by the coverage envelope after it was heard well or came back from away, no outdoor receiver to name
+        # Outside by the coverage envelope after it came back from away and was not heard well since, no outdoor receiver to name
         # an area, a beacon or a tag, and no person carries it: a parked car's tag, heard faintly through the walls, whose nearest room inside is the one place
         # it is not. It is in the house's outdoor area, through the vote as any room; in a house with none, in no room
         # ("Outside" on its entities), at once (the outside verdict took its window already), and that is a room
@@ -4895,9 +4897,10 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         choice is off, or the areas cannot be read) and the devices it may move: of those outside at the last poll and
         not pinned, the ones presence_rules.may_be_parked allows (a steady-signal beacon or tag, carried by nobody,
         placed by nothing else). One just gone outside is left as it was for that poll: it is never moved before that
-        is known. The answers are kept while each stays outside, and all made again every _PARKED_REJUDGE_S. What
-        Home Assistant or Guests could not tell this poll is judged next poll, never kept: a failed read is not
-        "nobody carries it"."""
+        is known. The answers are kept while each stays outside, and all made again every _PARKED_REJUDGE_S: the old
+        ones are dropped only once what the new ones are made from was read, or a failed read would move every parked
+        thing back in for a poll. What Home Assistant or Guests could not tell this poll is judged next poll, never
+        kept: a failed read is not "nobody carries it"."""
         if not self._choice_on("positioning_parked_outside"):
             self._parked_ok = {}
             return None, set()
@@ -4910,11 +4913,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         out = {o["key"]: o for o in objects if isinstance(o, dict) and o.get("key")
                and self._outside_by_cov.get(o["key"]) and o["key"] not in pinned}
         now = time.monotonic()
-        known = self._parked_ok
-        if now - self._parked_ok_since >= _PARKED_REJUDGE_S:
-            known, self._parked_ok_since = {}, now
-        self._parked_ok = {k: known[k] for k in out if k in known}
-        fresh = {k: o for k, o in out.items() if k not in known}
+        rejudge = now - self._parked_ok_since >= _PARKED_REJUDGE_S
+        self._parked_ok = {k: ok for k, ok in self._parked_ok.items() if k in out}
+        fresh = dict(out) if rejudge else {k: o for k, o in out.items() if k not in self._parked_ok}
         context: dict[str, Any] | None = None
         if fresh:
             try:
@@ -4933,6 +4934,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             except Exception:
                 _QUIET_COUNTS["presence:parked_outside_context"] += 1
         if context is not None:
+            if rejudge:                               # read: now the old answers go
+                self._parked_ok, self._parked_ok_since = {}, now
             for key, o in fresh.items():
                 try:
                     self._parked_ok[key] = may_be_parked(self.hass, o, self.data, **context)

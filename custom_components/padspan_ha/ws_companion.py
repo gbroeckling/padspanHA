@@ -10,6 +10,7 @@ Split out of websocket.py; registration stays there.
 from __future__ import annotations
 
 import logging
+import re
 import voluptuous as vol
 from typing import Any
 from homeassistant.components import websocket_api
@@ -31,6 +32,35 @@ def _is_ble_transmitter(entry: Any) -> bool:
     eid = str(getattr(entry, "entity_id", "") or "")
     return (getattr(entry, "platform", None) == "mobile_app"
             and eid.startswith("sensor.") and "ble_transmitter" in eid)
+
+
+def transmitter_ibeacon(attrs: Any, state: Any = "") -> tuple[str, int, int, str]:
+    """The iBeacon a Companion App BLE Transmitter sensor says its phone
+    sends: (UUID as given, Major, Minor, the combined id it was read from).
+
+    The app gives it as separate UUID / Major / Minor attributes (most
+    reliable; capitalised or not), or as one combined "transmitting_id" /
+    "id" attribute, or the state itself. Formats seen in the wild:
+      Dashes:      "XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX-Major-Minor"
+      Underscores: "XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX_Major_Minor"
+    A standard UUID is exactly 36 chars (8-4-4-4-12); if the string is
+    longer, the suffix holds Major/Minor. The UUID is "" when there is none.
+    Separate Major / Minor that are not numbers raise TypeError or
+    ValueError. The one reading of it: companion_discover and
+    presence_rules.phone_app_beacons both use it."""
+    attrs = attrs or {}
+    if attrs.get("UUID") or attrs.get("uuid"):
+        return (str(attrs.get("UUID") or attrs.get("uuid") or ""),
+                int(attrs.get("Major", attrs.get("major", 0))),
+                int(attrs.get("Minor", attrs.get("minor", 0))), "")
+    transmitting_id = str(attrs.get("transmitting_id") or attrs.get("id") or "")
+    if not transmitting_id and state and len(str(state)) > 30:
+        transmitting_id = str(state)
+    tid = transmitting_id.strip()
+    nums = re.findall(r"\d+", tid[36:]) if len(tid) > 36 else []   # e.g. "_100_40004" or "-100-40004"
+    if not nums:
+        return tid, 0, 0, transmitting_id
+    return tid[:36], int(nums[0]), int(nums[1]) if len(nums) > 1 else 0, transmitting_id
 
 
 def _alnum(s: Any) -> str:
@@ -286,69 +316,20 @@ async def ws_companion_discover(hass: HomeAssistant, connection, msg) -> None:
             )
 
             # Companion App stores UUID, Major, Minor in separate attributes
-            # or as a combined "transmitting_id" / "id" / the state itself.
-            uuid_attr = ""
-            major = 0
-            minor = 0
-            transmitting_id = ""
-
-            # Try separate UUID / Major / Minor attributes first (most reliable)
-            if attrs.get("UUID") or attrs.get("uuid"):
-                uuid_attr = str(attrs.get("UUID") or attrs.get("uuid") or "")
-                # One phone's Major/Minor that is not a number (None, "", a
-                # word) used to fail the whole discovery, so no phone was
-                # listed at all. Skip it here, as one with no UUID is (the
-                # later scans list it with no key): read as 0 it would be
-                # followed under a key it never sends.
-                try:
-                    major = int(attrs.get("Major", attrs.get("major", 0)))
-                    minor = int(attrs.get("Minor", attrs.get("minor", 0)))
-                except (TypeError, ValueError):
-                    from .telemetry import bump  # noqa: PLC0415
-                    bump(hass, "companion_ids_unreadable")
-                    _LOGGER.debug("companion_discover: %s — Major/Minor not numbers, skipping", eid)
-                    continue
-            else:
-                # Fall back to combined transmitting_id / id attribute or state
-                transmitting_id = (
-                    attrs.get("transmitting_id")
-                    or attrs.get("id")
-                    or ""
-                )
-                # Also check if the state itself is a UUID-like string
-                if not transmitting_id and state_obj and state_obj.state and len(state_obj.state) > 30:
-                    transmitting_id = state_obj.state
-
-                if transmitting_id:
-                    # Parse UUID, Major, Minor from transmitting_id.
-                    # Formats seen in the wild:
-                    #   Dashes:      "XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX-Major-Minor"
-                    #   Underscores: "XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX_Major_Minor"
-                    # A standard UUID is exactly 36 chars (8-4-4-4-12).
-                    # If the string is longer, the suffix holds Major/Minor.
-                    import re as _re
-                    _tid = transmitting_id.strip()
-                    if len(_tid) > 36:
-                        _uuid_part = _tid[:36]
-                        _suffix = _tid[36:]  # e.g. "_100_40004" or "-100-40004"
-                        _nums = _re.findall(r"\d+", _suffix)
-                        if len(_nums) >= 2:
-                            try:
-                                major = int(_nums[0])
-                                minor = int(_nums[1])
-                                uuid_attr = _uuid_part
-                            except (ValueError, IndexError):
-                                uuid_attr = _tid
-                        elif len(_nums) == 1:
-                            try:
-                                major = int(_nums[0])
-                                uuid_attr = _uuid_part
-                            except (ValueError, IndexError):
-                                uuid_attr = _tid
-                        else:
-                            uuid_attr = _tid
-                    else:
-                        uuid_attr = _tid
+            # or as a combined "transmitting_id" / "id" / the state itself
+            # (transmitter_ibeacon). One phone's Major/Minor that is not a
+            # number (None, "", a word) used to fail the whole discovery, so
+            # no phone was listed at all. Skip it here, as one with no UUID is
+            # (the later scans list it with no key): read as 0 it would be
+            # followed under a key it never sends.
+            try:
+                uuid_attr, major, minor, transmitting_id = transmitter_ibeacon(
+                    attrs, state_obj.state if state_obj else "")
+            except (TypeError, ValueError):
+                from .telemetry import bump  # noqa: PLC0415
+                bump(hass, "companion_ids_unreadable")
+                _LOGGER.debug("companion_discover: %s — Major/Minor not numbers, skipping", eid)
+                continue
 
             # Disabled entities (common on iOS) — show in list so user can enable
             if is_disabled:

@@ -11,9 +11,9 @@ flag cannot be trusted for a carried phone (in a pocket, at night, it is heard
 as faintly from inside), and that is so of any phone, watch or earbuds,
 linked to a person or not (a visitor's), the choice moves only a beacon or a
 tag no person is linked to, never a guest's tag or a robovac's own, and only
-one that comes and goes (heard well, or back from away, before it went faint;
-one only ever faint is shielded where it is, not parked): to the
-house's outdoor area, or to no room in a house with none, where the area
+one that comes and goes (back from away, and not heard well since: a car that
+drove in; one heard well since, or never away, is shielded where it is, not
+parked): to the house's outdoor area, or to no room in a house with none, where the area
 sensor, the tracker, MQTT, the history and the alerts say "Outside". Off, and
 for anything else, it is all as it was.
 """
@@ -49,6 +49,7 @@ LOUNGE, HALL = "AA:00:00:00:00:01", "AA:00:00:00:00:02"
 RADIOS = [{"source": LOUNGE, "area_name": "Lounge"}, {"source": HALL, "area_name": "Hall"}]
 FAINT = {LOUNGE: -88.0, HALL: -93.0}       # through the walls: below the coverage floor
 STRONG = {LOUNGE: -55.0, HALL: -75.0}      # in the lounge
+MID = {LOUNGE: -80.0, HALL: -90.0}         # at the coverage floor: neither outside nor heard well
 CAR, CAR_ADDR = "car", "C0:FF:EE:00:00:01"          # a Tile in a car nobody carries: what the choice moves
 KEYS, KEYS_ADDR = "keys", "C0:FF:EE:00:00:02"        # a Tile on keys, carried when a person is linked to it
 PHONE, PHONE_ADDR = "phone", "C0:FF:EE:00:00:03"     # a visitor's phone: linked to nobody
@@ -90,9 +91,10 @@ class _House:
         self.sensor_reads = 0
         persons = [_person("Sam", ["device_tracker.keys"])] if carried else []
         states = {"device_tracker.keys": _state(user_label="Keys")}
-        # A phone's Companion app sending the iBeacon (its BLE Transmitter sensor), as Home Assistant has it, renamed.
+        # A phone's Companion app sending the iBeacon (its BLE Transmitter sensor), as a phone has it
+        # (test_notify_targets' record), renamed.
         sensors = [SimpleNamespace(entity_id="sensor.handset_beacon", state="Transmitting",
-                                   attributes={"id": UUID, "major": 1, "minor": 2, "transmitting": True})] if app_beacon else []
+                                   attributes={"id": f"{UUID}-1-2", "UUID": UUID, "Major": 1, "Minor": 2})] if app_beacon else []
 
         self.persons_fail = False
 
@@ -112,18 +114,17 @@ class _House:
             self.changes += [tuple(c) for c in self.coord._pending_room_changes]
         self.coord._process_room_alerts = _alerts
 
-    def poll(self, readings: dict[str, float], times: int = 1, *, room: str = "Lounge", car_away: bool = False) -> dict:
-        """`car_away`: the car is gone (unheard an hour) on these polls."""
-        objs = [ble_object(CAR, CAR_ADDR, user_label="Car", manufacturer_data=TILE, room=room,
-                           age_s=3600.0 if car_away else 1.0),
-                ble_object(KEYS, KEYS_ADDR, user_label="Keys", manufacturer_data=TILE, room=room, age_s=1.0),
-                ble_object(PHONE, PHONE_ADDR, user_label="Visitor", manufacturer_data=NEARBY_INFO, room=room, age_s=1.0),
+    def poll(self, readings: dict[str, float], times: int = 1, *, room: str = "Lounge", away: bool = False) -> dict:
+        """`away`: every device is gone (unheard an hour) on these polls."""
+        age = 3600.0 if away else 1.0
+        objs = [ble_object(CAR, CAR_ADDR, user_label="Car", manufacturer_data=TILE, room=room, age_s=age),
+                ble_object(KEYS, KEYS_ADDR, user_label="Keys", manufacturer_data=TILE, room=room, age_s=age),
+                ble_object(PHONE, PHONE_ADDR, user_label="Visitor", manufacturer_data=NEARBY_INFO, room=room, age_s=age),
                 {"key": BEACON, "kind": "ibeacon", "address": BEACON, "all_addresses": [BEACON_ADDR],
                  "ibeacon_uuid": UUID, "ibeacon_major": 1, "ibeacon_minor": 2, "user_label": "Bike", "room": room,
-                 "age_s": 1.0}]
-        ads = [{"address": a, "source": s, "rssi": r, "age_s": 0.0}
-               for a in (CAR_ADDR, KEYS_ADDR, PHONE_ADDR, BEACON_ADDR) for s, r in readings.items()
-               if not (car_away and a == CAR_ADDR)]
+                 "age_s": age}]
+        ads = [] if away else [{"address": a, "source": s, "rssi": r, "age_s": 0.0}
+                               for a in (CAR_ADDR, KEYS_ADDR, PHONE_ADDR, BEACON_ADDR) for s, r in readings.items()]
         snap = snapshot(objs, ads)
         snap["ble"]["radios"] = RADIOS
         registry = SimpleNamespace(async_list_areas=lambda: list(self.areas))
@@ -139,13 +140,18 @@ class _House:
                 result = run_poll(self.coord, snap)
         return result
 
+    def came_back(self, times: int = 25, readings: dict[str, float] = FAINT) -> dict:
+        """Every device gone an hour, then back and heard so `times` polls: a car that drove in."""
+        self.poll(readings, 3, away=True)
+        return self.poll(readings, times)
+
 
 # ── what it moves, and where to ──────────────────────────────────────────────
 
 def test_a_parked_thing_is_in_the_houses_outside_area():
     house = _House(ON)
     house.poll(STRONG, 10)
-    out = house.poll(FAINT, 25)
+    out = house.came_back()
     assert out[CAR]["outside"] is True
     assert out[CAR]["room"] == "Outside"
     assert house.coord._confirmed_room[CAR] == "Outside"
@@ -163,10 +169,12 @@ def test_off_it_is_the_nearest_room_inside_as_before():
 
 
 def _same_with_it_off(key: str, **house) -> tuple[dict, dict]:
-    """The same polls with the choice on and off: the device's result, room and votes alike every time."""
+    """The same polls with the choice on and off: the device's result, room and votes alike every time, also after
+    it came back from away."""
     on, off = _House(ON, **house), _House(**house)
-    for readings, n in ((FAINT, 20), (STRONG, 10), (FAINT, 30)):
-        got_on, got_off = on.poll(readings, n), off.poll(readings, n)
+    for readings, n, away in ((FAINT, 20, False), (STRONG, 10, False), (FAINT, 30, False), (FAINT, 3, True),
+                              (FAINT, 30, False)):
+        got_on, got_off = on.poll(readings, n, away=away), off.poll(readings, n, away=away)
         assert got_on[key] == got_off[key]
         assert on.coord._confirmed_room.get(key) == off.coord._confirmed_room.get(key)
         assert list(on.coord._room_votes.get(key) or []) == list(off.coord._room_votes.get(key) or [])
@@ -191,8 +199,7 @@ def test_a_phone_apps_ibeacon_is_placed_exactly_as_with_the_choice_off():
     """An iBeacon is a tag's, unless a phone's Companion app sends it (its BLE Transmitter sensor)."""
     _same_with_it_off(BEACON, app_beacon=True)
     house = _House(ON)
-    house.poll(STRONG, 10)
-    assert house.poll(FAINT, 25)[BEACON]["room"] == "Outside"
+    assert house.came_back()[BEACON]["room"] == "Outside"
 
 
 def test_a_tag_only_ever_faint_is_shielded_not_parked_and_stays_as_before():
@@ -204,16 +211,39 @@ def test_a_tag_only_ever_faint_is_shielded_not_parked_and_stays_as_before():
     assert CAR in on.coord._parked_things and CAR not in on.coord._comes_and_goes and CAR not in on.coord._parked_now
 
 
-def test_a_tag_heard_well_then_faint_or_back_from_away_and_faint_comes_and_goes():
-    went = _House(ON)
-    went.poll(STRONG, 10)                                       # heard well: in the house
-    assert went.poll(FAINT, 25)[CAR]["room"] == "Outside"
+def test_a_tag_heard_well_inside_then_shielded_stays_as_before():
+    """A dog's collar tag in a crate, a RuuviTag put in the freezer, a bag tag in a metal cabinet: heard well inside,
+    then only faintly, never away. Faint is its spot, not a move: placed exactly as with the choice off."""
+    on, off = _House(ON), _House()
+    for readings, n in ((STRONG, 10), (FAINT, 30)):
+        got_on, got_off = on.poll(readings, n), off.poll(readings, n)
+    assert got_on[CAR] == got_off[CAR] and got_on[CAR]["room"] == "Lounge" and got_on[CAR]["outside"] is True
+    assert CAR in on.coord._parked_things and CAR not in on.coord._comes_and_goes and CAR not in on.coord._parked_now
+
+
+def test_a_tag_that_came_back_from_away_and_stays_faint_is_parked():
+    """A car that drove in and stayed on the driveway: back from away, and not heard well since."""
     came = _House(ON)
     came.poll(FAINT, 30)                                        # only ever faint: stays
-    came.poll(FAINT, 3, car_away=True)                          # gone an hour
+    came.poll(FAINT, 3, away=True)                              # gone an hour
     assert CAR not in came.coord._prev_present
     out = came.poll(FAINT, 25)                                  # back, faint: it arrived, and is parked
     assert CAR in came.coord._comes_and_goes and out[CAR]["room"] == "Outside"
+
+
+def test_the_robovacs_tag_stays_without_a_special_case():
+    """A robovac's tag with nothing saying whose it is (no Beacon program): back from away, heard well while it
+    cleans, then docked under a bed and heard only faintly. Heard well since it came back: it stays where it is."""
+    on, off = _House(ON), _House()
+    on.came_back(2)
+    assert CAR in on.coord._comes_and_goes
+    on.poll(STRONG, 10)                                         # cleaning
+    assert CAR not in on.coord._comes_and_goes
+    off.came_back(2)
+    off.poll(STRONG, 10)
+    got_on, got_off = on.poll(FAINT, 30), off.poll(FAINT, 30)    # docked
+    assert got_on[CAR]["room"] == got_off[CAR]["room"] == "Lounge" and got_on[CAR]["outside"] is True
+    assert CAR not in on.coord._parked_now
 
 
 def test_a_tag_lent_to_a_guest_is_placed_exactly_as_with_the_choice_off():
@@ -222,7 +252,8 @@ def test_a_tag_lent_to_a_guest_is_placed_exactly_as_with_the_choice_off():
 
 
 def test_the_robovacs_own_tag_is_placed_exactly_as_with_the_choice_off():
-    """Its Beacon program scores where PadSpan puts the robovac's tag: the choice never moves it."""
+    """Its Beacon program scores where PadSpan puts the robovac's tag: the choice never moves it, also when the docked
+    tag went unheard past the away timeout and is heard faintly again."""
     _same_with_it_off(CAR, robovac=True)
 
 
@@ -250,20 +281,38 @@ def test_what_could_not_be_read_is_never_kept_as_an_answer():
     house = _House(ON, guest=True)
     store = house.coord.hass.data[DOMAIN][DATA_GUESTS]
     house.coord.hass.data[DOMAIN][DATA_GUESTS] = SimpleNamespace(loaded=False, tags=store.tags)
-    house.poll(STRONG, 10)
-    house.poll(FAINT, 25)
+    house.came_back()
     assert CAR not in house.coord._parked_ok and CAR not in house.coord._parked_now
     house.coord.hass.data[DOMAIN][DATA_GUESTS] = store           # read now: the car is a guest tag
     house.poll(FAINT, 2)
     assert house.coord._parked_ok[CAR] is False and house.coord._parked_ok[KEYS] is True
     other = _House(ON)
     other.persons_fail = True
-    other.poll(STRONG, 10)
-    other.poll(FAINT, 25)
+    other.came_back()
     assert not other.coord._parked_ok and CAR not in other.coord._parked_now
     other.persons_fail = False
     other.poll(FAINT, 2)
-    assert other.coord._parked_ok[CAR] is True
+    assert other.coord._parked_ok[CAR] is True and CAR in other.coord._parked_now
+
+
+def test_a_failed_read_at_the_ten_minute_rejudge_keeps_the_answers():
+    """Every 10 minutes the answers are made again. A read that fails then keeps the old ones until one does: dropped
+    first, every parked thing went back in for a poll (Outside, the lounge, Outside)."""
+    house = _House(ON)
+    house.came_back()
+    assert CAR in house.coord._parked_now and house.coord._confirmed_room[CAR] == "Outside"
+    house.persons_fail = True
+    with patch.object(pc, "_PARKED_REJUDGE_S", 0.0):
+        for _ in range(3):
+            house.poll(FAINT)
+            assert house.coord._parked_ok[CAR] is True and CAR in house.coord._parked_now
+            assert house.coord._confirmed_room[CAR] == "Outside"
+        house.persons_fail = False
+        house.coord.hass.states.async_all.side_effect = lambda domain=None: (
+            [_person("Sam", ["device_tracker.car"])] if domain == "person" else [])
+        house.coord.hass.states.get.side_effect = lambda eid: _state(user_label="Car") if eid == "device_tracker.car" else None
+        house.poll(FAINT)                                       # read: judged anew, and now a person carries it
+    assert house.coord._parked_ok[CAR] is False and CAR not in house.coord._parked_now
 
 
 def test_what_it_is_is_worked_out_once_while_it_stays_outside():
@@ -283,7 +332,7 @@ def test_what_it_is_is_worked_out_once_while_it_stays_outside():
 def test_a_house_with_no_outside_area_has_it_in_no_room_and_its_entities_say_outside():
     house = _House(ON, areas=INDOORS + [_area("shed", "Shed", "outside")])   # a named place outside is not "Outside"
     house.poll(STRONG, 10)
-    out = house.poll(FAINT, 25)
+    out = house.came_back()
     assert out[CAR]["outside"] is True
     assert out[CAR]["room"] == ""               # never the snapshot's nearest receiver's room
     assert out[CAR]["parked_outside"] is True and "parked_outside" not in out[PHONE]
@@ -297,7 +346,7 @@ def test_with_no_outdoor_area_going_outside_and_back_is_in_the_history():
     """Its room is "Outside" in what the poll hands on: the history, Follow's alerts and the tag events say it left
     the lounge and came back from outside, not a first placement from nowhere."""
     house = _House(ON, areas=INDOORS)
-    house.poll(STRONG, 10)
+    house.came_back(10, MID)                                    # drove in: placed in the lounge, not heard well
     house.poll(FAINT, 30)
     house.poll(STRONG, 20)
     assert [c for c in house.changes if c[0] == CAR] == [(CAR, None, "Lounge"), (CAR, "Lounge", "Outside"),
@@ -309,7 +358,7 @@ def test_back_inside_the_room_vote_is_as_ever():
     for areas in (WITH_OUTSIDE, INDOORS):
         house = _House(ON, areas=areas)
         house.poll(STRONG, 10)
-        assert house.poll(FAINT, 25)[CAR]["room"] in ("Outside", "")
+        assert house.came_back()[CAR]["room"] in ("Outside", "")
         out = house.poll(STRONG, 20)
         assert not out[CAR].get("outside")
         assert out[CAR]["room"] == "Lounge", areas
@@ -320,7 +369,7 @@ def test_only_after_one_poll_outside_and_never_a_pinned_thing():
     """Who carries it is read on the event loop before the poll, of the devices outside at the last one: the first
     poll outside is the vote's as before."""
     house = _House(ON)
-    house.poll(STRONG, 10)
+    house.poll(FAINT, 3, away=True)
     for _ in range(40):
         house.poll(FAINT, 1)
         if house.coord._outside_by_cov.get(CAR):
@@ -340,14 +389,17 @@ def test_counted_once_each_time_its_room_becomes_outside():
     for areas, word in ((WITH_OUTSIDE, "parked_outside:area"), (INDOORS, "parked_outside:no_room")):
         house = _House(ON, areas=areas, carried=True, app_beacon=True)   # the car alone: the keys carried, the rest phones'
         house.poll(STRONG, 10)
+        house.came_back(10, MID)                                # drove in: placed in the lounge, not heard well
+        assert house.coord._confirmed_room[CAR] == "Lounge" and CAR in house.coord._comes_and_goes
         house.poll(FAINT, 3)
         assert not [b for b in house.bumped if b[0].startswith("parked_outside:")]
         house.poll(FAINT, 27)
         house.poll(STRONG, 20)
+        house.came_back(10, MID)
         house.poll(FAINT, 30)
         assert [b for b in house.bumped if b[0].startswith("parked_outside:")] == [(word, 1)] * 2, areas
     first = _House(ON, carried=True, app_beacon=True)
-    first.poll(FAINT, 30, car_away=True)
+    first.poll(FAINT, 30, away=True)
     first.poll(FAINT, 30)                                       # first placed back from away: Outside, not a move
     assert first.coord._confirmed_room[CAR] == "Outside"
     assert not [b for b in first.bumped if b[0].startswith("parked_outside:")]
@@ -389,14 +441,20 @@ def test_one_rule_a_steady_signal_carried_by_nobody_placed_by_nothing_else():
                 {"kind": "ibeacon", "manufacturer_data": {"76": _hex(0x02, 0x15, *([0] * 21), 0x10, 0x02, 0x01, 0x18)}}]
     for obj in unsteady:
         assert not may_be_parked(hass, {**obj, "user_label": "Car"}), obj
-    # A phone's Companion app sends it: its BLE Transmitter sensor's id, major and minor, whatever it is called.
-    sent = PR.phone_app_beacons([SimpleNamespace(entity_id="sensor.anything", state="Transmitting",
-                                                 attributes={"id": UUID.upper(), "major": "1", "minor": 2}),
-                                 SimpleNamespace(entity_id="sensor.ble_transmitter_off", state="off", attributes={})])
+    # A phone's Companion app sends it: its BLE Transmitter sensor, whatever it is called, in every shape the app
+    # gives it, read as Companion discovery reads it (ws_companion.transmitter_ibeacon).
     beacon = {"kind": "ibeacon", "ibeacon_uuid": UUID, "ibeacon_major": 1, "ibeacon_minor": 2}
-    assert sent == {(UUID.replace("-", ""), "1", "2")}
-    assert not may_be_parked(hass, beacon, phone_beacons=sent)
-    assert may_be_parked(hass, {**beacon, "ibeacon_minor": 3}, phone_beacons=sent)   # another minor: a tag
+    for attrs, state in (({"id": f"{UUID}-1-2", "UUID": UUID, "Major": 1, "Minor": 2}, "Transmitting"),  # test_notify_targets'
+                         ({"id": f"{UUID.upper()}-1-2"}, "Transmitting"),       # the combined id alone
+                         ({"transmitting_id": f"{UUID}_1_2"}, "Transmitting"),  # with underscores
+                         ({}, f"{UUID}-1-2")):                                  # the state itself
+        sent = PR.phone_app_beacons([
+            SimpleNamespace(entity_id="sensor.anything", state=state, attributes=attrs),
+            SimpleNamespace(entity_id="sensor.ble_transmitter_off", state="off", attributes={}),
+            SimpleNamespace(entity_id="sensor.odd", state="on", attributes={"UUID": UUID, "Major": "a word"})])
+        assert sent == {(UUID.replace("-", ""), "1", "2")}, attrs
+        assert not may_be_parked(hass, beacon, phone_beacons=sent)
+        assert may_be_parked(hass, {**beacon, "ibeacon_minor": 3}, phone_beacons=sent)   # another minor: a tag
     # (b) carried by nobody: a person (People's trackers), or a visitor it is lent to (Guests).
     tile = {"key": CAR, "kind": "ble", "address": CAR_ADDR, "manufacturer_data": TILE, "user_label": "Keys"}
     assert not may_be_parked(_hass(persons=[_person("Sam", ["device_tracker.keys"])],
