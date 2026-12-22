@@ -155,7 +155,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/calibration_health_check` | – | – | `ws_calibration.py` | Analyse calibration data quality for the Health Reminder notification. |
 | `padspan_ha/calibration_relearn_radio` | `source`, `gain_db` | with Enhanced security | `ws_calibration.py` | Shift stored RSSI readings for a scanner after an antenna upgrade/downgrade. |
 | `padspan_ha/calibration_retrain_rf` | – | with Enhanced security | `ws_calibration.py` | Force retrain the Random Forest model (picks up metre-space data). |
-| `padspan_ha/calibration_room_walk_preview` | `room`, `polls` | – | `ws_calibration.py` | Walk a room: the summary shown before Save (room_walk.py). |
+| `padspan_ha/calibration_room_walk_preview` | `room`, `polls` | with Enhanced security | `ws_calibration.py` | Walk a room: the summary shown before Save (room_walk.py). |
 | `padspan_ha/calibration_room_walk_remove` | `room` | with Enhanced security | `ws_calibration.py` | Remove one room's walk (its room_walk points only). |
 | `padspan_ha/calibration_room_walk_save` | `room`, `map_id` (optional), `device_id` (optional), `duration_s` (optional), `polls`, `replace` (optional) | with Enhanced security | `ws_calibration.py` | Save a walk the user confirmed, as room_walk points at the room's centre. |
 | `padspan_ha/calibration_save_point` | `point` | with Enhanced security | `ws_calibration.py` | Save one calibration point (position + per-scanner RSSI readings). |
