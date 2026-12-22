@@ -803,7 +803,8 @@ function createSlot(slotKey){
   let floorSteps = null, floorEls = [], hintCard = null, tipEl = null, narrow = false;
   // A camera kept per floor on this screen (and one for All), as the Atlas
   // keeps each floor's zoom and scroll: left on a floor, it is there again on
-  // coming back (this page load only; saved Views keep theirs). floorKey: the
+  // coming back (this page load; a hand's are kept in this browser too, keptCam;
+  // saved Views keep theirs). floorKey: the
   // floor showing; keepCam: a piece moved a floor in Furnish, the camera stays.
   // selIds: the floor chips' choice (the floor ids at the top, null: All).
   const floorCams = new Map();
@@ -1088,6 +1089,7 @@ function createSlot(slotKey){
       turnBy(HOUSE.northUpTheta(bearingNow()) - cam.theta);
       cam.theta = HOUSE.northUpTheta(bearingNow());
       applyCam();
+      ownCam();
     }));
     // The keyboard's hold: Shift+Enter, the context-menu key or Shift+F10 on the focused compass.
     compass.addEventListener("keydown", guard((e) => {
@@ -1362,7 +1364,8 @@ function createSlot(slotKey){
     // Not yet framed (the floor the host picked as the view opened): there
     // is no view of that floor to keep, only the camera's starting values.
     if (!cam.needsFit) floorCams.set(was, { theta: cam.theta, phi: cam.phi, radius: cam.radius, target: cam.target.toArray() });
-    const c = keepCam || edgecutOn() ? null : floorCams.get(key);   // Edgecut frames the new floor itself (edgeSync)
+    // Edgecut frames the new floor itself (edgeSync); none kept this page load: the one kept in this browser (keptCam).
+    const c = keepCam || edgecutOn() ? null : (floorCams.get(key) || keptCam(key));
     refitFloor = !c && !keepCam;
     closeRoom();                                           // a room open on the floor left closes
     if (c) {
@@ -2659,6 +2662,7 @@ function createSlot(slotKey){
       turnBy(HOUSE.northUpTheta(bearingNow()) - cam.theta);
       cam.theta = HOUSE.northUpTheta(bearingNow());
       applyCam();
+      ownCam();
     }
   }
   /** The press is over; abort puts the needle back where this press found it. */
@@ -4445,6 +4449,7 @@ function createSlot(slotKey){
     turnBy(-2 * Math.PI * dx / h);
     cam.phi = Math.max(MIN_PHI, Math.min(MAX_PHI, cam.phi - 2 * Math.PI * dy / h));
     applyCam();
+    ownCam();
   }
   function panBy(x0, y0, x1, y1){
     moved();
@@ -4457,6 +4462,7 @@ function createSlot(slotKey){
       cam.target.add(_v).add(_v2);
     }
     applyCam();
+    ownCam();
   }
   function zoomAt(clientX, clientY, k){
     moved();
@@ -4467,6 +4473,7 @@ function createSlot(slotKey){
     if (p) cam.target.sub(p).multiplyScalar(f).add(p);     // the point under the fingers stays put
     cam.radius = r1;
     applyCam();
+    ownCam();
   }
   function wirePointer(){
     const pts = camPts;
@@ -4610,6 +4617,7 @@ function createSlot(slotKey){
         mode = planHere(p.x, p.y) ? "planPan" : "orbit"; last = { x: p.x, y: p.y }; pinch = null;
       } else if (!pts.size) {
         mode = null; last = null; pinch = null;
+        writeCam();                                          // the camera as the hand left it
         if (unfollow) unfollow();
         // A pinch ended: zoomed in past the fit, the map alone; out to it, the bars.
         if (pinchR0 !== null) { const r0 = pinchR0; pinchR0 = null; if (!cancelled) afterZoom(cam.radius < r0 - 1e-3); }
@@ -4774,16 +4782,78 @@ function createSlot(slotKey){
       applyCam();
     }
     else fit();
+    if (byHand) ownCam();
     if (byHand && bare) setBare(false, false);
+  }
+  // ── the view kept (the owner, 2026-12-22: "when the atlas house is rotated,
+  // that rotation is lost everytime the browser is restarted, that's not
+  // right", and "Same issue on the 3d view") ───────────────────────────────
+  // The camera as the person last left it by hand (a drag, a pinch, the
+  // wheel, the bar's Iso, Top, ⟳ 90° and Fit, the compass's north up), kept
+  // in this browser (prefs: localStorage) for this screen (its slot: the
+  // Atlas, full screen and on a wall alike, and Mapping's builder) and for
+  // the floor showing, as floorCams keeps them for the page load. A screen
+  // opens on it again (openView); where there is none for that floor, or the
+  // house changed so it would look at nothing, the house is framed whole,
+  // turned as it was left. The sidebar's home with none set
+  // (live_aboard_panel.js) is framed whole at that turn too, so going back
+  // home by itself keeps it; a home set by hand stays as it was set. Only a
+  // hand's move is kept, never PadSpan's own (its fits, Edgecut's framing, a
+  // flight, going home, Follow, the director) nor a walk's: written at most
+  // once a CAM_KEEP_MS while it moves, and as the hand lifts, the page is
+  // hidden or the view leaves.
+  const PREF_CAM = "cam_", CAM_KEEP_MS = 1000, CAM_ON_HOUSE_M = 2;
+  let camSnap = null, camKeptAt = -Infinity;
+  const camKey = () => floorKey || "all";
+  /** What this screen keeps: {theta, phi (the last turn), cams: {floor key: {theta, phi, radius, target}}}, or null. */
+  function keptCams(){
+    try {
+      const k = JSON.parse(prefGet(PREF_CAM + slotKey) || "null");
+      return k && Number.isFinite(k.theta) && Number.isFinite(k.phi) && k.cams && typeof k.cams === "object" ? k : null;
+    } catch (_) { return null; }
+  }
+  /** The turn last left by hand on this screen, {theta, phi}, or null. */
+  function keptTurn(){
+    const k = keptCams();
+    return k ? { theta: k.theta, phi: Math.max(MIN_PHI, Math.min(MAX_PHI, k.phi)) } : null;
+  }
+  /** The camera kept for floor `key`, or null: none, or one looking at a spot off the house as it is drawn now. */
+  function keptCam(key){
+    const k = keptCams(), c = k && k.cams[key];
+    if (!c || ![c.theta, c.phi, c.radius].every(Number.isFinite) || !Array.isArray(c.target) || c.target.length !== 3 || !c.target.every(Number.isFinite)) return null;
+    const b = houseBox, m = CAM_ON_HOUSE_M, [x, y, z] = c.target;       // plan (x, y) is the scene's (x, z); its height the scene's y
+    if (x < b.x0 - m || x > b.x1 + m || z < b.y0 - m || z > b.y1 + m || y < b.z0 - m || y > b.z1 + m) return null;
+    return { theta: c.theta, phi: Math.max(MIN_PHI, Math.min(MAX_PHI, c.phi)), radius: Math.max(MIN_R, Math.min(MAX_R, c.radius)), target: c.target };
+  }
+  /** A hand just moved the camera: kept (soon) as it is now, on the floor showing. Not while walking or flying. */
+  function ownCam(){
+    if (walking() || cam.fly) return;
+    camSnap = { key: camKey(), theta: cam.theta, phi: cam.phi, radius: cam.radius, target: cam.target.toArray() };
+    writeCam(true);
+  }
+  /** Write the hand's last camera: now, or (soon) only if CAM_KEEP_MS has passed since the last write. */
+  function writeCam(soon = false){
+    if (!camSnap) return;
+    const t = performance.now();
+    if (soon && t - camKeptAt < CAM_KEEP_MS) return;
+    const s = camSnap, k = keptCams() || { cams: {} };
+    camSnap = null; camKeptAt = t;
+    k.theta = s.theta; k.phi = s.phi;
+    k.cams[s.key] = { theta: s.theta, phi: s.phi, radius: s.radius, target: s.target };
+    prefSet(PREF_CAM + slotKey, JSON.stringify(k));
   }
   /** The first view: the Atlas's angle, the whole house; on a phone held
    *  upright (not a portrait wall), room scale (about ROOM_SPAN across) at
    *  the middle of the house. */
   const ROOM_SPAN = 9;
   function openView(){
-    if (panel && panel.open()) return;                      // the sidebar opens on its home view
+    if (panel && panel.open()) return;                      // the sidebar opens on its home view (turned as kept: homeGoal)
+    const kept = edgecutOn() ? null : keptCam(camKey());    // as it was left here by hand (Edgecut frames it itself)
+    if (kept) { goTo(kept, false); cam.moved = true; return; }
     preset("iso");
-    if (edgecutOn()) { edgeFrame(false); return; }          // Edgecut, at the Atlas's angle: a phone too
+    const turn = keptTurn();
+    if (turn) fit(turn.theta, turn.phi);                    // none for this floor, or the house changed: whole, turned as it was left
+    if (edgecutOn()) { edgeFrame(false); return; }          // Edgecut, at the Atlas's angle (or the kept turn): a phone too
     if (camera.aspect >= 0.8 || onWallPage(root)) return;   // a portrait wall is not a phone: the whole house
     if (explodeGap()) return;                               // every floor pulled apart: the whole house, on a phone too
     const r = ROOM_SPAN / (2 * Math.tan(FOV / 2 * D2R) * camera.aspect);
@@ -5781,7 +5851,7 @@ function createSlot(slotKey){
       observers.push(() => io.disconnect());
     }
     if (typeof document !== "undefined" && document.addEventListener) {
-      const onVis = guard(() => { if (document.visibilityState !== "hidden" && dirty) requestRender(); peopleClock(); });
+      const onVis = guard(() => { if (document.visibilityState === "hidden") writeCam(); else if (dirty) requestRender(); peopleClock(); });
       document.addEventListener("visibilitychange", onVis);
       observers.push(() => document.removeEventListener("visibilitychange", onVis));
       // Full screen came or went (Escape, or the browser's own way out).
@@ -6414,7 +6484,7 @@ function createSlot(slotKey){
   }
   /** The whole house from the Atlas's angle on the floor showing, as the view opens. */
   function homeGoal(){
-    const a = isoAngle(), g = frameFor(a.theta, a.phi, visiblePoints());
+    const a = keptTurn() || isoAngle(), g = frameFor(a.theta, a.phi, visiblePoints());   // turned as it was left (keptTurn)
     fitR = g.radius;
     // A phone held upright: room scale at the middle of its floor (every floor pulled apart has no middle room: whole).
     if (camera.aspect < 0.8 && !onWallPage(root) && !explodeGap()) g.radius = Math.max(MIN_R, Math.min(g.radius, ROOM_SPAN / (2 * Math.tan(FOV / 2 * D2R) * camera.aspect)));
@@ -7145,7 +7215,7 @@ function createSlot(slotKey){
     /** The 3D file changed elsewhere (Settings → Remove all furniture): read
      *  again now while showing, else when the screen is next shown. */
     reload(){ try { fileLoad = null; if (stage && lastP && !failed) loadFile(lastP); } catch (_) { /* read when next shown */ } },
-    detach(){ try { fileLoad = null; stopWalk(true); freshShow = true; dirty = true; cam.fly = null; roomGo = null; dropPointers(); cancelNorth(); endScreen(); closeRoomPanel(); if (use) use.clear(); if (editor) editor.leave(); showFlat(); peopleClock(); if (fpsUi) fpsUi.sync(false); if (panel) panel.detach(); if (director) director.detach(); } catch (_) { /* nothing to undo */ } },
+    detach(){ try { writeCam(); fileLoad = null; stopWalk(true); freshShow = true; dirty = true; cam.fly = null; roomGo = null; dropPointers(); cancelNorth(); endScreen(); closeRoomPanel(); if (use) use.clear(); if (editor) editor.leave(); showFlat(); peopleClock(); if (fpsUi) fpsUi.sync(false); if (panel) panel.detach(); if (director) director.detach(); } catch (_) { /* nothing to undo */ } },
     /** Something wants this screen to leave 3D (Map picked): with unsaved
      *  3D edits the editor asks first, in the view, and holds (true); `go`
      *  runs once they are saved or discarded. */
@@ -7162,7 +7232,7 @@ function createSlot(slotKey){
     /** ☰'s ◎ Find active while this shows: fly to the Atlas's pick. */
     findDevice(eid){ try { return findDevice(String(eid)); } catch (_) { return false; } },
     /** The feature is off: the flat Atlas back and the GL context given up. */
-    release(){ try { cancelNorth(); endScreen(); showFlat(); teardown(); } catch (_) { /* best effort */ } },
+    release(){ try { writeCam(); cancelNorth(); endScreen(); showFlat(); teardown(); } catch (_) { /* best effort */ } },
     // A window on it, for the harness and for poking at it from the console.
     _state(){
       return { failed, profile: quality.profile, measuring: quality.measuring, measured: { ...quality.measured }, wallMoves, wallCapped, frames, wallMode, topElev,
