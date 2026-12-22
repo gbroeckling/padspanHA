@@ -15,11 +15,18 @@
 - Browser check: real Atlas sidebar over a fake HA (temp page in %TEMP%/claude/compasscard): tap, hold, +10, Save
   -> settings_set {fabric_bearing_deg}, Escape all work. One unexplained 404 in the console (to identify).
 
-## Ask 2: remember the 3D view across browser restarts (to do)
-- Owner: "when the atlas house is rotated, that rotation is lost everytime the browser is restarted".
-- Plan: save cam (theta, phi, radius, target; per floor if floorCams is) to localStorage per house/screen when
-  cam.moved, throttled; restore on load instead of the fit; fall back to the fit when the target is off the house;
-  never fight edgecut / wall rotate / walk / north-up / saved-view flights. Tests, changelog line, manual line.
+## Ask 2: remember the 3D view across browser restarts (done, pushed)
+- Owner: "when the atlas house is rotated, that rotation is lost everytime the browser is restarted" and
+  "Same issue on the 3d view". Only one 3D house exists: live_aboard.js, mounted as slot "atlas" (sidebar Atlas,
+  full screen, wall kiosk) and "builder" (Mapping). Fixed once there, keyed by slot (prefs -> localStorage
+  padspan_la3d_cam_<slot>), per floor: "the view kept" section (PREF_CAM, ownCam, writeCam, keptCam, keptTurn).
+- Only a hand's move is kept (orbitBy/panBy/zoomAt, preset byHand, the two north-up paths); never walking/flying.
+  Throttled 1 s, written at lift, page hidden, detach, release.
+- openView: kept view for the floor (not with Edgecut), else fit at the kept turn. Sidebar: panel.open() home;
+  homeGoal (default home and idle return) uses keptTurn(); a home set by hand wins. followFloor falls back to keptCam.
+- Tests: tests/js/live_aboard_kept_view.mjs + tests/test_live_aboard_kept_view.py (7 cases; they fail on the old code).
+- Changelog + manual (16-live-aboard.md + de) lines added, site pages rebuilt.
 
 ## Left
-- Ask 2; screenshots desktop + phone; push; GitHub CI green; delete this file.
+- Screenshots desktop + phone (temp harness in %TEMP%/claude/compasscard: server.py 8913, atlas.html, shots.py);
+  GitHub CI green; delete this file.
