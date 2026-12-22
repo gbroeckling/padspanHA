@@ -648,3 +648,30 @@ def test_a_held_bulb_turned_on_a_moment_after_the_teams_send_to_the_others_is_le
     h.states["light.b2"] = SimpleNamespace(state="on", attributes={"brightness": 200, "color_temp_kelvin": 4000})
     run(t.on_bulb("light.b2", h.states["light.b2"], old))
     assert "light.b2" not in t._held
+
+
+# ── review round 4 (2026-12-22) ───────────────────────────────────────────────
+def test_their_on_before_the_bulb_ever_showed_off_leaves_the_team_on_and_led() -> None:
+    """A light Home Assistant polls never shows the brief off of a quick off-then-on: no change for on_bulb to see, so
+    the team takes its state from its bulb when their on stops its off."""
+    h = Strings()
+    t, spawned, noted = _team(h, CLOSET)
+    run(t.turn_on())
+    h.t += 120
+    real = h.io.call
+
+    async def call(domain: str, service: str, data: dict) -> None:
+        if service == "turn_off":                            # never shown off: their on comes as the off goes out
+            h.calls.append((h.t, data["entity_id"], service, {}))
+            t.heard("light.b1", "on")
+            return
+        await real(domain, service, data)
+    h.io.call = call
+    t.heard("light.b1", "off")
+    _finish(spawned)
+    assert h.states["light.b1"].state == "on" and t.phase == "ready" and t.is_on
+    h.io.call = real
+    h.now_target = {"brightness": 90, "kelvin": 3000}
+    h.t += 60
+    run(t.tick())
+    assert h.states["light.b1"].attributes["brightness"] == 90               # led by the day again

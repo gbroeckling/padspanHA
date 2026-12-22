@@ -857,6 +857,12 @@ class Team:
                     break
             if left and self._gen == g:
                 _LOGGER.warning("Power team %s: still on after %d s: %s", self.cfg.get("name"), int(BOOT_DEADLINE_S), ", ".join(left))
+            elif theirs and self._their_on and not self._their_off and self.phase == "off" and any(
+                    self._bulb_on(b) for b in self.cfg["bulbs"]):
+                # Their on stopped it (heard) before Home Assistant ever showed a bulb off: no change for on_bulb to see.
+                # The team is as its bulbs are, on, and the day leads it from the next minute.
+                self.phase = "ready"
+                self.io.changed()
             return
         self._power_cmd_at, self._power_cmd_on = self.io.now(), False
         await self._call(self.cfg["power"], False)
