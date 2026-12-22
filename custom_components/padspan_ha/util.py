@@ -55,6 +55,16 @@ def ha_device_config_entries(dev: Any) -> set[str]:
     return set(getattr(dev, "config_entries", None) or ())
 
 
+def mqtt_loaded(hass: Any) -> bool:
+    """Whether Home Assistant has loaded its MQTT integration. Asked before every
+    import of homeassistant.components.mqtt: on a Home Assistant without MQTT set
+    up, that import was the first, so it loaded the package on the event loop and
+    Home Assistant logged "Detected blocking call to listdir ... by integration
+    'mqtt'" at every start. Once MQTT is loaded, Home Assistant has imported it
+    already and the import costs nothing."""
+    return "mqtt" in hass.config.components
+
+
 # ── addresses PadSpan fetches for the owner ─────────────────────────────────
 # A robot vacuum (Valetudo) and the ESPresense Companion live on the home's
 # network, so private addresses (10/8, 172.16/12, 192.168/16, fd00::/8) are

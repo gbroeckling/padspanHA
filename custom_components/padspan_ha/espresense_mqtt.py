@@ -35,6 +35,7 @@ from homeassistant.core import HomeAssistant, callback
 
 from .const import DATA_ESPRESENSE_MQTT, DATA_SETTINGS, DOMAIN
 from .quiet_errors import note as _quiet_error
+from .util import mqtt_loaded
 
 _LOGGER = logging.getLogger(__name__)
 _PRUNE_AGE_S = 14400  # 4 hours — same as bluetooth_live
@@ -127,11 +128,10 @@ class EspresenseMqtt:
     async def async_start(self, topic_prefix: str = "espresense") -> None:
         """Subscribe to ESPresense MQTT topics."""
         self._prefix = topic_prefix.strip().rstrip("/")
-        try:
-            from homeassistant.components.mqtt import async_subscribe  # type: ignore
-        except ImportError:
+        if not mqtt_loaded(self.hass):
             _LOGGER.warning("MQTT integration not available — ESPresense ingestion disabled")
             return
+        from homeassistant.components.mqtt import async_subscribe  # type: ignore
 
         # espresense/devices/{device_id}/{node_id} — BLE advertisement data
         await self._sub(async_subscribe, f"{self._prefix}/devices/#", self._on_device_message)

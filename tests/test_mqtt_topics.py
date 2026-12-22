@@ -37,6 +37,7 @@ def test_characters_a_topic_cannot_carry_are_replaced():
 @pytest.mark.asyncio
 async def test_one_failing_device_does_not_stop_the_rest(monkeypatch):
     hass = MagicMock()
+    hass.config.components = {"mqtt"}
     st = MagicMock()
     st.data = {"mqtt_publish_enabled": True}
     hass.data = {DOMAIN: {DATA_SETTINGS: st}}
@@ -61,6 +62,7 @@ async def test_away_and_distance_match_the_ha_sensors(monkeypatch):
     sensor said not_home, and /distance (advertised in Manage) was never
     sent because nothing set obj["distance"]."""
     hass = MagicMock()
+    hass.config.components = {"mqtt"}
     st = MagicMock()
     st.data = {"mqtt_publish_enabled": True, "ble_away_timeout_s": 900}
     hass.data = {DOMAIN: {DATA_SETTINGS: st}}
@@ -96,8 +98,9 @@ def _mqtt_stub(monkeypatch, sent, connected):
     monkeypatch.setitem(sys.modules, "homeassistant.components.mqtt", mod)
 
 
-def _coord_publishing():
+def _coord_publishing(components=("mqtt",)):
     hass = MagicMock()
+    hass.config.components = set(components)
     st = MagicMock()
     st.data = {"mqtt_publish_enabled": True}
     hass.data = {DOMAIN: {DATA_SETTINGS: st}}
@@ -130,6 +133,60 @@ async def test_mqtt_connected_publishes_every_device(monkeypatch):
     await coord._async_mqtt_publish({"a": {"user_label": "Keys", "room": "Hall"}, "b": {"user_label": "Bag", "room": "Den"}})
     assert "padspan/devices/keys/state" in sent and "padspan/devices/bag/area" in sent
     assert bumped == ["mqtt_publish_ok"]                    # one round that reached the broker, nothing failed
+
+
+def _mqtt_watched(monkeypatch):
+    """homeassistant.components.mqtt as a module that writes down every name taken from it: an import of it."""
+    taken = []
+    mod = types.ModuleType("homeassistant.components.mqtt")
+
+    def _take(name):
+        if not name.startswith("__"):
+            taken.append(name)
+        raise AttributeError(name)
+    mod.__getattr__ = _take
+    monkeypatch.setitem(sys.modules, "homeassistant.components.mqtt", mod)
+    return taken
+
+
+@pytest.mark.asyncio
+async def test_mqtt_not_loaded_is_never_imported(monkeypatch):
+    """A Home Assistant without MQTT, publishing on: PadSpan's import of homeassistant.components.mqtt was the first,
+    so it loaded the package on the event loop and Home Assistant logged "Detected blocking call to listdir ... by
+    integration 'mqtt'" at every start (a test Home Assistant, with 0.38.332, 0.38.360 and 0.38.370). Publishing,
+    ESPresense and Tasmota now ask whether MQTT is loaded before they import it; the round still counts as skipped."""
+    from custom_components.padspan_ha import telemetry
+    from custom_components.padspan_ha.espresense_mqtt import EspresenseMqtt
+    from custom_components.padspan_ha.presence_coordinator import mqtt_ready
+    from custom_components.padspan_ha.tasmota_ble import TasmotaBle
+    bumped = []
+    monkeypatch.setattr(telemetry, "bump", lambda h, name, *a, **k: bumped.append(name))
+    taken = _mqtt_watched(monkeypatch)
+    coord = _coord_publishing(components=("sensor", "mqtt_statestream"))   # not MQTT itself
+    await coord._async_mqtt_publish({"a": {"user_label": "Keys", "room": "Hall"}})
+    await EspresenseMqtt(coord.hass).async_start()
+    await TasmotaBle(coord.hass).async_start()
+    assert taken == []
+    assert bumped == ["mqtt_publish_skipped"]
+    assert mqtt_ready(coord.hass) is False and taken == []
+
+
+@pytest.mark.asyncio
+async def test_mqtt_loaded_the_feeds_subscribe(monkeypatch):
+    subscribed = []
+    mod = types.ModuleType("homeassistant.components.mqtt")
+
+    async def _sub(hass, topic, cb, qos=0):
+        subscribed.append(topic)
+        return lambda: None
+    mod.async_subscribe = _sub
+    monkeypatch.setitem(sys.modules, "homeassistant.components.mqtt", mod)
+    from custom_components.padspan_ha.espresense_mqtt import EspresenseMqtt
+    from custom_components.padspan_ha.tasmota_ble import TasmotaBle
+    hass = _coord_publishing().hass
+    await EspresenseMqtt(hass).async_start()
+    await TasmotaBle(hass).async_start()
+    assert subscribed == ["espresense/devices/#", "espresense/rooms/#", "stat/+/BLE", "tele/+/BLE"]
 
 
 def test_the_skip_is_in_the_report_vocabulary():
