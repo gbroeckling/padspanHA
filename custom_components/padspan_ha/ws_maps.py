@@ -1217,6 +1217,13 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
                     # glass the phone saw through, for the owner to confirm; kept for the rooms' links to come.
                     "passages": [{"a": frac(o["a_m"]), "b": frac(o["b_m"]), "width_m": round(math.dist(o["a_m"], o["b_m"]), 2), "confirm": bool(o.get("confirm"))}
                                  for o in frame["openings"] if o.get("passage")][:40]}
+    try:  # The lofts its heights show (scan_lofts.py): on its record only, nothing written to the house.
+        from . import scan_lofts as LOFTS  # noqa: PLC0415
+        lofts = await hass.async_add_executor_job(LOFTS.scan_record, parsed, frame)
+        info["scan"].update(lofts)
+        LOFTS.count_import(hass, parsed, lofts)
+    except Exception:  # noqa: BLE001 — a scan is drawn whatever the finder makes of it
+        _quiet_error("ws_maps:scan_create_lofts")
     await ms.store.async_save(ms.data)
     ref = {"p1": [0.0, 0.5], "p2": [1.0, 0.5], "distance_m": round(across, 4), "px_per_meter": round(w / across * 100) / 100,
            "angle_deg": 0, "date": _time.strftime("%Y-%m-%d", _time.gmtime()), "source": "scan"}

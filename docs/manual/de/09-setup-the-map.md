@@ -436,6 +436,40 @@ Zwei weitere Wege, im Modus Erweitert, unter **Karten → Aufteilung**:
 gehen weiter. [Mehr aus deinem Saugroboter herausholen, mit PadSpan](https://padspan.traks.ca/guides/robot-vacuum/)
 geht alles, was unten über den Saugroboter steht, in der Reihenfolge durch, in der du darauf triffst.
 
+### Galerien in einem Raumscan
+
+Eine Galerie (ein Loft, eine Empore) über einem offenen Raum zeigt sich in einem Scan, der seine
+Höhen behält. Exportiere den Scan in OpenPlan3D als **Full Dataset ZIP** und gib PadSpan diese ZIP:
+Es liest den Scan darin (`room.json`) mit allen Höhen. (USDZ, RoomPlan-JSON und DXF werden gelesen
+wie bisher.) Scanne den Raum langsam von seinem Boden aus und richte das Handy auch auf Geländer und
+Kante der Galerie; wer auch oben auf der Galerie ihren Boden scannt, macht PadSpan sicherer.
+
+Wo die Höhen eine Galerie zeigen (ein Geländer weit oben, Wände, die auf ihr stehen, ihr eigener
+Boden, Wände, die darunter niedriger sind als daneben), sagt es die Zeile des Scans in **Karten →
+Bibliothek**: **Dieser Scan zeigt 2 Galerien**. **Galerien ansehen** zeichnet jede über den Scan,
+ihre offenen Kanten durchgezogen, wo ein Geländer gesehen wurde, gestrichelt, wo keines, und sagt,
+wie hoch ihr Boden über dem Boden darunter liegt. Miss das mit einem Maßband nach: Es ist das Maß
+des Scans.
+
+- **Behalten** setzt die Galerie ins Haus, nach einer Sicherung. Sie kommt auf die Etage des Hauses
+  in ihrer Höhe (eine Etage, deren Grundhöhe höchstens 0,35 m davon abweicht, wie es unter
+  **Etagenhöhen** steht), als Raum mit einem Namen deiner Wahl, dort, wo der Scan liegt. Ein dort
+  schon gezeichneter Raum gilt als die Galerie. Ihre offenen Kanten werden Signalwände **Offen
+  (Galerie)**, mit Geländer, wo der Scan eines gesehen hat, und der Raum darunter bekommt seine volle
+  Höhe (**Ceiling height**, **Reicht bis**), damit das 3D-Haus den offenen Teil hoch zeichnet.
+- **Keine Galerie** legt sie beiseite; im Haus ändert sich nichts.
+- **Rückgängig** nimmt zurück, was „Behalten“ geschrieben hat, jedes nur, solange es so ist, wie
+  „Behalten“ es hinterlassen hat (ein Raum, in den du seitdem einen Empfänger gesetzt oder den du
+  umgeformt hast, bleibt). Die Sicherung liegt unter **Verwalten → Daten → Sichern und
+  Wiederherstellen**.
+
+„Behalten“ wartet, bis der Scan an seinem Grundriss ausgerichtet ist (beim Hinzufügen auf seinen
+Raum gelegt oder von Hand ausgerichtet, über **Größe des Grundrisses prüfen**), damit die Galerie
+dort landet, wo sie wirklich ist. Es braucht auch eine Etage in der Höhe der Galerie: PadSpan legt
+nie eine Etage an. Ist die Galerie eine eigene Ebene, lege sie in Home Assistant als Etage an
+(Einstellungen → Bereiche, Labels & Zonen), gib ihr ihre Höhe als **Grundhöhe** unter
+**Etagenhöhen**, und „Behalten“ setzt die Galerie dorthin.
+
 ### Die Karte des Saugroboters auf einer Etage mit Räumen
 
 Hat die Etage schon einen Grundriss und Räume, richtet der Import die Karte des Saugroboters an ihnen

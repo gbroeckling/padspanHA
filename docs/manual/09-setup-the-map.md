@@ -388,6 +388,35 @@ Two more ways, in Advanced, on **Mapping → Layout**:
 go further. [Get the most out of your robovac with PadSpan](https://padspan.traks.ca/guides/robot-vacuum/)
 goes through everything below about the robovac in the order you meet it.
 
+### Lofts in a room scan
+
+A loft or a gallery over an open room shows in a scan that keeps its heights. In OpenPlan3D, export
+the scan as its **Full Dataset ZIP** and give PadSpan that ZIP: it reads the scan inside it
+(`room.json`), heights and all. (A USDZ, a RoomPlan JSON or a DXF is read as before.) Scan the room
+from its floor, slowly, pointing the phone up at the loft's railing and edge too; walking up onto the
+loft and scanning its floor makes PadSpan surer.
+
+Where the heights show a loft (a railing up high, walls standing on it, its own floor, walls lower
+under it than beside it), the scan's row in **Mapping → Library** says **This scan shows 2 lofts**.
+**Review the lofts** draws each one over the scan, its open edges solid where a railing was seen and
+dashed where none was, and says how high its floor is above the floor below. Check that with a tape:
+it is the scan's measure.
+
+- **Keep** puts the loft in the house, after a backup. It goes on the floor of the house at its
+  height (a floor whose base is within 0.35 m of it, as **Floor Heights** has it) as a room you name,
+  lying where the scan lies. A room already drawn there is taken as the loft. Its open edges become
+  **Open (Loft)** signal walls, with a railing where the scan saw one, and the room below gets its
+  full height (**Ceiling height**, **Rises to**), so the 3D house draws the open part tall.
+- **Not a loft** sets it aside; nothing in the house changes.
+- **Undo** takes back what Keep wrote, each thing only while it is as Keep left it (a room you have
+  since put a receiver in, or reshaped, stays). The backup is in **Manage → Data → Backup & Restore**.
+
+Keep waits until the scan is lined up with its plan (placed on its room when it was added, or lined
+up by hand with **Check the plan's size**), so the loft lands where it really is. It also needs a
+floor at the loft's height: PadSpan never adds a floor. For a loft that is a level of its own, add
+it as a floor in Home Assistant (Settings → Areas, labels & zones), give it its height as **Base
+elevation** in **Floor Heights**, and Keep puts the loft there.
+
 ### The robovac's map on a floor with rooms
 
 When the floor already has a plan and rooms, the import lines the robovac's map up with them and

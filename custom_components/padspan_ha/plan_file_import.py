@@ -95,7 +95,8 @@ def parse_plan_file(data: bytes, *, across_m: float | None = None, level: str | 
             raise PlanFileError("This is a Sweet Home 3D file. Import it in Mapping → Layout with 📐 Import floorplan.", "not_scan", why="sh3d")
         if any(n.lower().endswith(".fml") for n in names):
             return _done(parse_floorplanner(data, level=level), "floorplanner")
-        return _done(RP.parse_roomplan(data), "usdz")
+        parsed = RP.parse_roomplan(data)                     # a USDZ, or a scanning app's Full Dataset ZIP (its room.json)
+        return _done(parsed, "json" if parsed.get("dataset") else "usdz")
     if data.startswith(b"AutoCAD Binary DXF"):
         raise PlanFileError("This is a binary DXF. Save it again as an ASCII (text) DXF and pick that.", "unreadable", why="binary_dxf")
     if re.match(rb"AC10\d\d", data[:6]):

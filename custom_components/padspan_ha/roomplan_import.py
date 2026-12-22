@@ -333,7 +333,7 @@ def parse_roomplan(data: bytes) -> dict[str, Any]:
     CapturedStructure JSON export.
     """
     if data[:2] == b"PK":
-        return parse_usdz(data)
+        return parse_zip(data)
     try:
         text = data.decode("utf-8-sig")
         # Refuse absurd nesting before parsing: whether json.loads gives up on
@@ -396,7 +396,118 @@ def _parse_doc(doc: dict) -> dict[str, Any]:
         "source": "roomplan",
         "heights_m": heights,        # the walls' heights: one for a flat ceiling, several under a sloped or stepped one
         **extras,
+        "scan3d": _scan3d(doc),
     }
+
+
+# ── The scan's heights, kept (the lofts, 2026-12-21: loft_finder.py) ─────────────────────────────────────────────────
+# Everything above is the plan: walls as their two ends, objects as footprints, every story on one level. The heights
+# are kept beside it, apart ("scan3d"), so nothing the plan's readers get changes: each wall's foot and top and, for an
+# iOS 17 wall that is a polygon, its top along it (the highest point at PROFILE_STATIONS + 1 stations, t 0 to 1 from
+# a_m to b_m); each door's foot and top; each floor surface's outline and height; each object's footprint, base, height
+# and kind (stairs among them); and the scan's room labels where it put them. Heights in metres above the scan's own
+# main floor (loft_finder.main_floor_y: where most of its wall length stands, a floor surface there confirming it),
+# never its zero, which is the phone's height where the scan began. Plan metres as the plan's (world X, Z). A
+# CapturedStructure repeats its rooms' elements at its top: each is taken once, by its identifier.
+PROFILE_STATIONS = 24
+
+
+def _apply3(m: list[float], p: tuple[float, float, float]) -> tuple[float, float, float]:
+    """Local point → world (X, Y, Z)."""
+    return (m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
+            m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14])
+
+
+def _elements(doc: dict) -> dict[str, list[dict]]:
+    """Every wall, door, floor, object and section of a CapturedRoom or CapturedStructure, each once."""
+    out: dict[str, list[dict]] = {k: [] for k in ("walls", "doors", "floors", "objects", "sections")}
+    seen: set = set()
+    for part in [doc, *_list(doc, "rooms")]:
+        for k, got in out.items():
+            for e in _list(part, k):
+                key = e.get("identifier") if isinstance(e.get("identifier"), str) else id(e)
+                if key not in seen:
+                    seen.add(key)
+                    got.append(e)
+    return out
+
+
+def _top_profile(pts: list[tuple[float, float, float]], a: list[float], b: list[float]) -> list[tuple[float, float]]:
+    """A polygon wall's highest point (world Y) at each station along it: [(t 0..1 from a to b, y)]."""
+    ux, uz = b[0] - a[0], b[1] - a[1]
+    L2 = ux * ux + uz * uz or 1.0
+    tv = [(((p[0] - a[0]) * ux + (p[2] - a[1]) * uz) / L2, p[1]) for p in pts]
+    out = []
+    for i in range(PROFILE_STATIONS + 1):
+        t = i / PROFILE_STATIONS
+        ys = []
+        for (t0, y0), (t1, y1) in zip(tv, tv[1:] + tv[:1]):
+            if (t0 - t) * (t1 - t) <= 0 and t0 != t1:
+                ys.append(y0 + (y1 - y0) * (t - t0) / (t1 - t0))
+            elif abs(t0 - t) < 1e-6:
+                ys.append(y0)
+        if ys:
+            out.append((t, max(ys)))
+    return out
+
+
+def _surface3(s: dict) -> dict[str, Any] | None:
+    """A wall or door: its plan ends, its foot and top (world Y), and its top along it when it is a polygon."""
+    seg, ft, m = _segment(s), _foot_top(s), _matrix(s.get("transform"))
+    if not seg or not ft or m is None:
+        return None
+    out: dict[str, Any] = {"a_m": seg[0], "b_m": seg[1], "foot": ft[0], "top": ft[1]}
+    corners = [c for c in (_vec3(v) for v in (s.get("polygonCorners") or [])) if c]
+    if len(corners) >= 3:
+        pts = [_apply3(m, c) for c in corners]
+        out["foot"], out["top"] = min(p[1] for p in pts), max(p[1] for p in pts)
+        out["profile"] = _top_profile(pts, seg[0], seg[1])
+    return out
+
+
+def _floor3(f: dict) -> tuple[list[list[float]], float] | None:
+    """A floor surface's outline (plan metres) and height (world Y: its corners' mean)."""
+    m, ring = _matrix(f.get("transform")), _floor_polygon(f)
+    if m is None or not ring:
+        return None
+    corners = [c for c in (_vec3(v) for v in (f.get("polygonCorners") or [])) if c]
+    if len(corners) < 3:
+        dims = _vec3(f.get("dimensions"))
+        hw, hd = dims[0] / 2, dims[1] / 2                    # _floor_polygon read them
+        corners = [(-hw, -hd, 0.0), (hw, -hd, 0.0), (hw, hd, 0.0), (-hw, hd, 0.0)]
+    return ring, sum(_apply3(m, c)[1] for c in corners) / len(corners)
+
+
+def _scan3d(doc: dict) -> dict[str, Any]:
+    """The scan's heights beside its plan (see above): {walls [{a_m, b_m, foot_m, top_m, profile?}], doors [{a_m, b_m,
+    foot_m, top_m}], floors [{points_m, height_m}], objects [{category, points_m, base_m, height_m}], sections [{label,
+    center_m}], floor_y (the main floor, world Y)}."""
+    from .loft_finder import main_floor_y  # noqa: PLC0415  (pure, and imports nothing of PadSpan's)
+    E = _elements(doc)
+    walls = [s for s in (_surface3(w) for w in E["walls"]) if s]
+    doors = [s for s in (_surface3(d) for d in E["doors"]) if s]
+    floors = [f for f in (_floor3(f) for f in E["floors"]) if f]
+    base = main_floor_y([(w["foot"], w["top"], math.dist(w["a_m"], w["b_m"])) for w in walls], [y for _p, y in floors])
+    base = 0.0 if base is None else base
+    r = lambda y: round(y - base, 3) + 0.0  # noqa: E731
+    out: dict[str, Any] = {"floor_y": round(base, 3), "walls": [], "doors": [], "floors": [], "objects": [], "sections": []}
+    for w in walls:
+        out["walls"].append({"a_m": w["a_m"], "b_m": w["b_m"], "foot_m": r(w["foot"]), "top_m": r(w["top"]),
+                             **({"profile": [[round(t, 3), r(y)] for t, y in w["profile"]]} if w.get("profile") else {})})
+    out["doors"] = [{"a_m": d["a_m"], "b_m": d["b_m"], "foot_m": r(d["foot"]), "top_m": r(d["top"])} for d in doors]
+    out["floors"] = [{"points_m": P, "height_m": r(y)} for P, y in floors]
+    for o in E["objects"]:
+        m, dims = _matrix(o.get("transform")), _vec3(o.get("dimensions"))
+        if m is None or not dims:
+            continue
+        fp = [_apply(m, (sx * dims[0] / 2, 0.0, sz * dims[2] / 2)) for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        out["objects"].append({"category": _enum_name(o.get("category")) or "unknown", "points_m": fp,
+                               "base_m": r(m[13] - dims[1] / 2), "height_m": round(dims[1], 3)})
+    for s in E["sections"]:
+        label, c = _enum_name(s.get("label")), _vec3(s.get("center"))
+        if label and label != "unidentified" and c:
+            out["sections"].append({"label": _label_words(label), "center_m": [round(c[0], 3), round(c[2], 3)]})
+    return out
 
 
 # ── RoomPlan's USDZ (2026-11-16) ─────────────────────────────────────────────────────────────────────────────────────
@@ -534,6 +645,41 @@ def _face_outline(points: list[list[float]], faces: Any) -> list[tuple[float, fl
     return turns if len(turns) >= 3 else None
 
 
+# ── A scanning app's Full Dataset ZIP (2026-12-21) ──────────────────────────────────────────────────────────────────
+# OpenPlan3D's "Full Dataset" export is a zip holding the raw scan as RoomPlan JSON, "room.json" (in a folder of its
+# own, beside other files), the one export of that app that keeps every height. A zip with a room.json anywhere in it is
+# read by that JSON (the largest, should it hold several, and the warnings say so); any other zip is a USDZ, as before.
+# Only so much of it is ever inflated (ROOM_JSON_MAX), whatever size the zip declares.
+ROOM_JSON_MAX = 30_000_000
+
+
+def parse_zip(data: bytes) -> dict[str, Any]:
+    """A zip's raw bytes into parse_roomplan's contract: a Full Dataset ZIP by its room.json ("dataset": True on the
+    answer), else a USDZ (parse_usdz). Raises RoomPlanParseError as they do."""
+    try:
+        infos = zipfile.ZipFile(io.BytesIO(data)).infolist()
+    except (zipfile.BadZipFile, ValueError, OSError) as exc:
+        raise RoomPlanParseError("Not a USDZ file (it could not be opened)") from exc
+    scans = [i for i in infos if not i.is_dir() and i.filename.replace("\\", "/").rsplit("/", 1)[-1].lower() == "room.json"]
+    if not scans:
+        return parse_usdz(data)
+    pick = max(scans, key=lambda i: i.file_size)
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)).open(pick) as fh:
+            raw = fh.read(ROOM_JSON_MAX + 1)
+    except (zipfile.BadZipFile, OSError, RuntimeError, ValueError, EOFError, zlib.error) as exc:
+        raise RoomPlanParseError("The scan in this ZIP (room.json) could not be read") from exc
+    if len(raw) > ROOM_JSON_MAX:
+        raise RoomPlanParseError("The scan in this ZIP is too large to be a room scan")
+    if raw[:2] == b"PK":
+        raise RoomPlanParseError("Not a valid RoomPlan JSON file (could not read it as JSON)")
+    parsed = parse_roomplan(raw)
+    parsed["dataset"] = True
+    if len(scans) > 1:
+        parsed["warnings"].append(f"The ZIP holds {len(scans)} scans (room.json); the largest was read")
+    return parsed
+
+
 def parse_usdz(data: bytes) -> dict[str, Any]:
     """A RoomPlan USDZ's raw bytes into parse_roomplan's contract. Raises RoomPlanParseError for a zip that is not a
     RoomPlan export (a mesh scan, a model from another tool), or one too large to be one."""
@@ -581,7 +727,8 @@ def plan_frame(parsed: dict[str, Any], margin_m: float = 0.5) -> dict[str, Any] 
     """Pure. A scan turned and shifted into a plan's own frame: a scan's axes are wherever the phone pointed when it
     started, so everything is turned until the walls' main direction (by length, modulo a quarter turn) runs along
     the axes, then shifted so its box, `margin_m` round it, starts at 0, 0. {across_m, down_m, walls, openings, rooms
-    [{name, points_m}]}, or None with no wall or room to draw."""
+    [{name, points_m}], turn_rad and shift_m: the turn and then the shift, for anything else of the scan's to be put
+    in the same frame (scan_lofts.py)}, or None with no wall or room to draw."""
     walls = [(w["a_m"], w["b_m"]) for w in parsed.get("walls") or []]
     rooms = [r for r in parsed.get("rooms") or [] if len(r.get("points_m") or []) >= 3]
     edges = walls or [(r["points_m"][i - 1], r["points_m"][i]) for r in rooms for i in range(len(r["points_m"]))]
@@ -601,7 +748,8 @@ def plan_frame(parsed: dict[str, Any], margin_m: float = 0.5) -> dict[str, Any] 
             "objects": [{"category": o.get("category"), "center_m": put(o["center_m"]), "size_m": o["size_m"], "height_m": o.get("height_m"),
                          "angle_deg": round(float(o.get("angle_deg") or 0.0) + math.degrees(turn), 1),
                          **({"marks": o["marks"]} if o.get("marks") else {})}
-                        for o in parsed.get("objects") or [] if o.get("center_m") and o.get("size_m")]}
+                        for o in parsed.get("objects") or [] if o.get("center_m") and o.get("size_m")],
+            "turn_rad": turn, "shift_m": [x0, y0]}
 
 
 def _main_turn(edges: list) -> float:

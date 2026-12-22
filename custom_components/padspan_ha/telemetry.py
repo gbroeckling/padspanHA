@@ -276,7 +276,9 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         a scan's room read from its walls closed across open passages
         (and how many), or left open and why, and scans said or found to
         cover several rooms (SCAN_OUTLINE_EVENTS);
-        never a room, a plan, a size or an id
+        lofts a scan shows: a Full Dataset ZIP read, lofts found in bands,
+        Keep and Not a loft by how sure, refusals by code, Undo
+        (SCAN_LOFTS_EVENTS); never a room, a plan, a size or an id
 
 The reason, in one sentence: the developer has one house to test on, and
 this is how features that only exist elsewhere (an iPhone with an IRK, a
@@ -807,6 +809,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "plan_carry",                                   # a moved plan's line in the Library, and what could move with it
     "scan_correct",                                 # a room scan corrects its floor's plan, and "This plan's size looks wrong"
     "scan_lineup",                                  # a room scan lined up with its plan by hand: laid over it, or tie points
+    "scan_lofts",                                   # the lofts a room scan shows: Keep, Not a loft, Undo
     "scan_rooms",                                   # the scanned rooms a plan's correction learns from, their ticks and disagreement
     "room_snap",                                    # drawing rooms in Edit and Layout: corners that land, Straighten edges
     "person_home", "room_spot",                     # one rule for "is this person home"; where a room-only device stands
@@ -1579,6 +1582,13 @@ SCAN_GUESS_EVENTS: frozenset[str] = frozenset({"scan_guess:scan"} | {f"scan_gues
 SCAN_OUTLINE_WORDS: tuple[str, ...] = ("closed_across", "gaps", "open_gap", "open_recess", "open_stray", "open_walls", "picked_several",
                                        "placed_several", "whole_floor")
 SCAN_OUTLINE_EVENTS: frozenset[str] = frozenset(f"scan_outline:{w}" for w in SCAN_OUTLINE_WORDS)
+# Lofts a room scan shows (scan_lofts.py, 2026-12-21): at the upload, a scanning app's Full Dataset ZIP read (its
+# room.json), the lofts found in bands, or a hint with none; on the card, each Keep and Not a loft with how sure the
+# finder was, a Keep refused by its code, and each Undo of a Keep. Counts only, never a height, a room or a size.
+SCAN_LOFTS_WORDS: tuple[str, ...] = ("dataset", "found_1", "found_2", "found_3up", "hint", "kept", "kept_high", "kept_medium",
+                                     "not_a_loft", "not_a_loft_high", "not_a_loft_medium", "undone", "refused_not_lined_up",
+                                     "refused_no_floor", "refused_name", "refused_backup_failed", "refused_failed")
+SCAN_LOFTS_EVENTS: frozenset[str] = frozenset(f"scan_lofts:{w}" for w in SCAN_LOFTS_WORDS)
 # Align's "Suggest a fit" (views/maps.js; the server's fit_to_floor): a fit shown, or none to suggest.
 FIT_SUGGEST_EVENTS: frozenset[str] = frozenset({"fit_suggest:shown", "fit_suggest:none"})
 ROUGH_PLAN_EVENTS: frozenset[str] = frozenset(f"rough_plan:{k}" for k in ROUGH_PLAN_WORDS + ROUGH_PLAN_WALK + ROUGH_PLAN_SCAN + ROUGH_PLAN_FILE)
@@ -2647,7 +2657,7 @@ def event_allowed(name: str) -> bool:
             or name in CAL_RESULTS_EVENTS or name in SETUP_EVENTS or name in OPEN_EDGE_EVENTS or name in PLANS_TOOL_EVENTS
             or name in AI_WIZARD_EVENTS or name in SCALE_NUDGE_EVENTS or name in PLAN_UPLOAD_EVENTS
             or name in WIZARD_DRAW_EVENTS or name in ROUGH_PLAN_EVENTS or name in PLAN_CARRY_EVENTS or name in FIT_SUGGEST_EVENTS
-            or name in SCAN_CORRECT_EVENTS or name in SCAN_GUESS_EVENTS or name in SCAN_OUTLINE_EVENTS
+            or name in SCAN_CORRECT_EVENTS or name in SCAN_GUESS_EVENTS or name in SCAN_OUTLINE_EVENTS or name in SCAN_LOFTS_EVENTS
             or name in TEAM_CARD_EVENTS or name in ROBOT_RUN_EVENTS or name in ALARM_BUTTON_EVENTS or name in ROBOT_WIFI_EVENTS
             or name in ROBOT_DRIVER_EVENTS
             or name in ROBOT_LINK_EVENTS

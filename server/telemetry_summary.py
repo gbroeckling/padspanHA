@@ -724,13 +724,17 @@ _GFX_OFF = tuple(f"house3d_gfx_off:{w}" for w in ("shown", "back_auto", "back_ta
 # several rooms (telemetry.SCAN_OUTLINE_EVENTS, 2026-12-21).
 _SCAN_OUTLINE = tuple(f"scan_outline:{w}" for w in ("closed_across", "gaps", "open_gap", "open_recess", "open_stray", "open_walls", "picked_several",
                                                      "placed_several", "whole_floor"))
+# Lofts a room scan shows (telemetry.SCAN_LOFTS_EVENTS, 2026-12-21): a Full Dataset ZIP read, lofts found, Keep and Not a loft.
+_SCAN_LOFTS = tuple(f"scan_lofts:{w}" for w in (
+    "dataset", "found_1", "found_2", "found_3up", "hint", "kept", "kept_high", "kept_medium", "not_a_loft", "not_a_loft_high",
+    "not_a_loft_medium", "undone", "refused_not_lined_up", "refused_no_floor", "refused_name", "refused_backup_failed", "refused_failed"))
 
 
 def scan_correct_section(reports: list[dict]) -> list[str]:
-    """The room scan correction's use and success, a scan's guessed boxes, the graphics-off line and a scan's outline
-    from its walls (with scans of several rooms), over the window:
+    """The room scan correction's use and success, a scan's guessed boxes, the graphics-off line, a scan's outline
+    from its walls (with scans of several rooms) and the lofts scans show, over the window:
     events and installs, the words not seen left out; and how many corrections were undone within a day."""
-    keys = set(_SCAN_CORRECT_JS + _SCAN_CORRECT_SERVER + _SCAN_GUESS + _GFX_OFF + _SCAN_OUTLINE)
+    keys = set(_SCAN_CORRECT_JS + _SCAN_CORRECT_SERVER + _SCAN_GUESS + _GFX_OFF + _SCAN_OUTLINE + _SCAN_LOFTS)
     use: Counter = Counter()
     who: dict[str, set] = defaultdict(set)
     for r in reports:
@@ -743,7 +747,8 @@ def scan_correct_section(reports: list[dict]) -> list[str]:
                         ("Room scan correction: corrections made and undone, how far off the plans were (events; installs)", _SCAN_CORRECT_SERVER),
                         ("A room scan's furniture guessed as boxes: scans, then boxes by kind (events; installs)", _SCAN_GUESS),
                         ("Live Aboard's \"graphics switched off\" line (page loads; installs)", _GFX_OFF),
-                        ("A room scan's outline from its walls (closed across open passages, or left open and why) and scans of several rooms (events; installs)", _SCAN_OUTLINE)):
+                        ("A room scan's outline from its walls (closed across open passages, or left open and why) and scans of several rooms (events; installs)", _SCAN_OUTLINE),
+                        ("Lofts a room scan shows: Full Dataset ZIPs, lofts found, Keep and Not a loft (events; installs)", _SCAN_LOFTS)):
         out.append(title)
         out += [f"  {k.split(':', 1)[1]:<36} {use[k]:>7}  {len(who[k]):>4} installs" for k in rows if use[k]] or ["  none reported"]
     # Every correction an Undo can take back: the plan's (fit, points, overlay) and a scan placed on a measured map.
