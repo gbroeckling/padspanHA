@@ -403,7 +403,9 @@ _TRIM_MAC_SPELLED_RE = re.compile(r"(?<![0-9A-Fa-f])(?:[0-9A-Fa-f]{2}_){5}[0-9A-
 _TRIM_IRK_RE = re.compile(r"(?i)(?<=irk[:_])[0-9a-f]{32}(?![0-9a-f])")
 _TRIM_IBEACON_RE = re.compile(r"(?i)(?<=ibeacon[:_])" + _UUID + r"(?![0-9a-f])")
 _TRIM_UUID_RE = re.compile(r"(?i)(?<![0-9a-f])" + _UUID + r"(?![0-9a-f])")
-_TRIM_PS_RE = re.compile(r"ps_[0-9a-f]{12}")
+# A PadSpan ID, in any case: Follow's lists upper-case what they are given (PS_…).
+_TRIM_PS_RE = re.compile(r"(?i)ps_[0-9a-f]{12}")
+_TRIM_PS_TEXT_RE = re.compile(r"(?i)(?<![0-9a-z])ps_[0-9a-f]{12}(?![0-9a-f])")
 _TRIM_HIDDEN_RE = re.compile(r"(?i)hidden-[0-9a-f]{12}(?![0-9a-f])")
 _HIDDEN_MAX = 50000          # stand-ins kept for the way back and memoised; the least used go first
 _DATA_HIDDEN = "_enhanced_security_hidden"
@@ -481,12 +483,33 @@ def _uuid(s: str) -> str:
     return f"{x[:8]}-{x[8:12]}-{x[12:16]}-{x[16:20]}-{x[20:]}"
 
 
+def _plain(s: str, ctx: str | None) -> bool:
+    """Nothing in it can be an address, a key or a PadSpan ID: the quick look that spares most strings."""
+    if ctx == "uuids" or ctx in _TRIM_SPELLED:
+        return False
+    return len(s) < 12 or (":" not in s and "_" not in s and "-" not in s
+                           and not (len(s) == 12 and _TRIM_MAC_BARE_RE.match(s)))
+
+
+def _would_hide(h: dict, s: str, ctx: str | None = None) -> bool:
+    """Whether _hide_text would change this string, worked out without making (or remembering) any stand-in."""
+    if len(s) == 15 and _TRIM_PS_RE.fullmatch(s):
+        return s.lower() not in h["safe"]
+    if _plain(s, ctx):
+        return False
+    if any(m.group(0).lower() not in h["safe"] for m in _TRIM_PS_TEXT_RE.finditer(s)):
+        return True
+    return bool(_TRIM_IRK_RE.search(s) or (_TRIM_UUID_RE if ctx == "uuids" else _TRIM_IBEACON_RE).search(s)
+                or _TRIM_MAC_RE.search(s) or _TRIM_MAC_BARE_RE.search(s)
+                or (ctx in _TRIM_SPELLED and _TRIM_MAC_SPELLED_RE.search(s)))
+
+
 def _hide_text(h: dict, s: str, ctx: str | None = None) -> str:
     if len(s) == 15 and _TRIM_PS_RE.fullmatch(s):
-        return s if s in h["safe"] else _hide(h, s, "ps")
+        low = s.lower()
+        return s if low in h["safe"] else _hide(h, low, "ps")
     spelled = ctx in _TRIM_SPELLED
-    if ctx != "uuids" and not spelled and (len(s) < 12 or (":" not in s and "_" not in s and "-" not in s
-                                                            and not (len(s) == 12 and _TRIM_MAC_BARE_RE.match(s)))):
+    if _plain(s, ctx):
         return s
     memo = (s, ctx if spelled or ctx == "uuids" else None)
     kept = h["text"].get(memo)
@@ -502,7 +525,10 @@ def _hide_text(h: dict, s: str, ctx: str | None = None) -> str:
         used.append((norm, kind))
         return _hide(h, norm, kind)
     # Keys first (an IRK, an iBeacon UUID), so an address-shaped run inside one is never taken for a MAC.
-    done = _TRIM_IRK_RE.sub(lambda m: _one(m.group(0).lower(), "hex"), s)
+    # A PadSpan ID inside longer text (a refusal's words) too, as the whole-value one above.
+    done = _TRIM_PS_TEXT_RE.sub(lambda m: m.group(0) if m.group(0).lower() in h["safe"]
+                                else _one(m.group(0).lower(), "ps"), s)
+    done = _TRIM_IRK_RE.sub(lambda m: _one(m.group(0).lower(), "hex"), done)
     done = (_TRIM_UUID_RE if ctx == "uuids" else _TRIM_IBEACON_RE).sub(lambda m: _one(_uuid(m.group(0)), "hex"), done)
     done = _TRIM_MAC_RE.sub(lambda m: _one(_mac_as_written(m.group(0)), "mac"), done)
     done = _TRIM_MAC_BARE_RE.sub(lambda m: _one(_mac_as_written(m.group(0)), "mac"), done)
@@ -594,12 +620,22 @@ def _unhide(h: dict, value: Any, strict: bool = True) -> tuple[Any, bool, bool]:
         nonlocal known, forged
         if isinstance(v, str):
             if len(v) == 15 and _TRIM_PS_RE.fullmatch(v):
-                if v in back:
-                    return back[v]             # a PadSpan ID's stand-in
-                if strict and v not in h["safe"]:
+                low = v.lower()
+                if low in back:                # a PadSpan ID's stand-in, in any case
+                    real = back[low]
+                    if strict and _hide_text(h, real, ctx).lower() != low:
+                        forged = True
+                        return v
+                    return real
+                if strict and low not in h["safe"]:
                     known = False
                 return v
             if "idden-" not in v.lower():
+                # No stand-in in it. From a trimmed caller, an address (or a key, or a worked-out PadSpan ID) in it
+                # is one they typed, never one they were sent: echoed back hidden, it would tell them which
+                # stand-in a guess has. Refused.
+                if strict and _would_hide(h, v, ctx):
+                    forged = True
                 return v
             missing = False
 
@@ -749,6 +785,18 @@ class _TrimmedConnection:
         self._conn.send_result(msg_id, out)
 
 
+def _hide_exception(h: dict, err: BaseException) -> None:
+    try:
+        err.args = tuple(_hide_text(h, a) if isinstance(a, str) else a for a in err.args)
+        for attr in ("msg", "error_message"):
+            if isinstance(getattr(err, attr, None), str):
+                setattr(err, attr, _hide_text(h, getattr(err, attr)))
+        if isinstance(getattr(err, "translation_placeholders", None), dict):
+            err.translation_placeholders = _trim(h, err.translation_placeholders)
+    except Exception:  # noqa: BLE001 — an exception that will not be changed goes as it is
+        _quiet_error("ws_common:es_hide_exception")
+
+
 def trim_if_enhanced_security(func):
     """trimmed_for() for a whole command's answer, and the way back for the
     stand-ins in its message. Goes directly above the handler's `async def`,
@@ -764,7 +812,13 @@ def trim_if_enhanced_security(func):
         if not known:
             connection.send_error(msg["id"], "not_found", STALE_STAND_IN_MESSAGE)
             return
-        await func(hass, _TrimmedConnection(hass, connection, h), msg)
+        try:
+            await func(hass, _TrimmedConnection(hass, connection, h), msg)
+        except Exception as err:
+            # Home Assistant answers an exception that escapes (async_response → async_handle_exception) with
+            # its text: hidden first, as a refusal's words are.
+            _hide_exception(h, err)
+            raise
     _trimmed.enhanced_security_trimmed = True
     return _trimmed
 

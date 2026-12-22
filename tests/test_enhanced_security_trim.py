@@ -283,10 +283,16 @@ def test_a_stand_in_this_house_never_gave_changes_nothing():
     assert data["followed_addrs"] == before
 
 
-def test_a_real_address_from_a_trimmed_screen_still_works():
+def test_a_real_address_from_a_trimmed_screen_is_refused():
+    """A trimmed screen is never sent a real address, so one in its message was typed: echoed back as a stand-in,
+    it would tell the member which stand-in a guess has (fourth review). Refused, nothing changes."""
     h, conn = _house(True), _conn(False)
+    before = list(h.data[DOMAIN][DATA_SETTINGS].data["followed_addrs"])
     data = _send(h, conn, follow_add=["AA:BB:CC:00:11:22"])
-    conn.send_error.assert_not_called()
+    assert conn.send_error.call_args.args[1:] == ("not_found", C.STALE_STAND_IN_MESSAGE)
+    assert data["followed_addrs"] == before
+    # An administrator types one in as before.
+    data = _send(h, _conn(True), follow_add=["AA:BB:CC:00:11:22"])
     assert "AA:BB:CC:00:11:22" in data["followed_addrs"]
 
 
@@ -835,3 +841,87 @@ def test_a_refusal_to_a_trimmed_caller_names_no_address():
     admin = _conn(True)
     _run(C.trim_if_enhanced_security(_handler)(h, admin, {"id": 1}))
     assert _MAC1 in admin.send_error.call_args.args[2]
+
+
+# ── fourth review (2026-12-21) ───────────────────────────────────────────────
+
+@pytest.mark.parametrize("field", ["follow_add", "hidden_map_ids"])
+@pytest.mark.parametrize("case", [str.lower, str.upper])
+def test_a_padspan_id_stand_in_never_reads_back_as_the_real_id(field, case):
+    """Follow upper-cases what it stores (PS_…): the real ID behind a stand-in, stored that way, is hidden again on
+    the way out, so its address can never be worked back from it."""
+    from custom_components.padspan_ha.device_registry import _ephemeral_padspan_id, _normalize_key
+    h, member = _house(True), _conn(False)
+    real = _ephemeral_padspan_id(_normalize_key(f"ble:{_MAC1}"))
+    shown = _tf(h, member, {"padspan_id": real})["padspan_id"]
+    assert shown != real
+    _send(h, member, **{field: [case(shown)]})
+    member.send_error.assert_not_called()
+    seen = json.dumps(_settings_for(h, member)).lower()
+    assert real not in seen and shown in seen
+    # And a stand-in for one PadSpan ID is never taken for another's: moved, it does not re-hide as sent.
+    assert _uf(h, member, case(shown)) == (real, True)
+
+
+def test_raw_guesses_from_a_trimmed_caller_are_refused():
+    """The guess oracle: raw values written into a setting and read back as stand-ins would match a device's.
+    Every spelling of an address, an IRK, an iBeacon UUID or a worked-out PadSpan ID in a trimmed caller's
+    message, with no stand-in beside it, is refused."""
+    from custom_components.padspan_ha.device_registry import _ephemeral_padspan_id, _normalize_key
+    h, member = _house(True), _conn(False)
+    guesses = [f"ibeacon:{_UUID_RAW}", _MAC1, "AA-BB-CC-00-11-22", _ESP, f"ble:{_ESP}", f"irk:{_IRK}",
+               _ephemeral_padspan_id(_normalize_key(f"ble:{_MAC2}")).upper(), f"see {_MAC2} here"]
+    for field in ("hidden_map_ids", "follow_add", "locate_self_key"):
+        for g in guesses:
+            before = json.dumps(h.data[DOMAIN][DATA_SETTINGS].data, sort_keys=True)
+            _send(h, member, **{field: g if field == "locate_self_key" else [g]})
+            assert member.send_error.call_args.args[1] == "not_found", (field, g)
+            assert json.dumps(h.data[DOMAIN][DATA_SETTINGS].data, sort_keys=True) == before, (field, g)
+    # A stand-in with a raw address beside it is refused too: hidden again, it would not read as sent.
+    tok = _tf(h, member, _MAC1)
+    _send(h, member, follow_add=[f"{tok} {_MAC2}"])
+    assert member.send_error.call_args.args[1] == "not_found"
+    # Ordinary words, and every stand-in the member was given, still go through.
+    data = _send(h, member, hidden_map_ids=["0123456789abcdef", "kitchen-plan"], follow_add=[tok])
+    member.send_error.assert_not_called()
+    assert data["hidden_map_ids"] == ["0123456789abcdef", "kitchen-plan"] and _MAC1 in data["followed_addrs"]
+
+
+def test_an_exception_escaping_a_trimmed_command_names_no_address():
+    from custom_components.padspan_ha.device_registry import _ephemeral_padspan_id, _normalize_key
+    real = _ephemeral_padspan_id(_normalize_key(f"ble:{_MAC1}"))
+
+    async def _boom(hass, connection, msg):
+        raise ValueError(f"no such device ble:{_MAC1} ({real})")
+    h = _house(True)
+    with pytest.raises(ValueError) as err:
+        _run(C.trim_if_enhanced_security(_boom)(h, _conn(False), {"id": 1}))
+    text = str(err.value)
+    assert _MAC1 not in text and real not in text and "HIDDEN-" in text and re.search(r"\(ps_[0-9a-f]{12}\)", text)
+    with pytest.raises(ValueError) as err:
+        _run(C.trim_if_enhanced_security(_boom)(h, _conn(True), {"id": 1}))
+    assert _MAC1 in str(err.value) and real in str(err.value)
+
+
+def test_a_padspan_id_inside_a_refusal_is_hidden():
+    from custom_components.padspan_ha.device_registry import _ephemeral_padspan_id, _normalize_key
+    real = _ephemeral_padspan_id(_normalize_key(f"ble:{_MAC1}"))
+    h, conn = _house(True), _conn(False)
+
+    async def _handler(hass, connection, msg):
+        connection.send_error(msg["id"], "not_found", f"Device {real.upper()} has no profile")
+    _run(C.trim_if_enhanced_security(_handler)(h, conn, {"id": 1}))
+    said = conn.send_error.call_args.args[2]
+    assert real not in said.lower() and re.search(r"Device ps_[0-9a-f]{12} has", said)
+
+
+def test_everything_a_trimmed_caller_was_sent_goes_back_through():
+    """The guess check never refuses what the trim itself gave out: each golden snapshot, whole or one object at
+    a time (a device's "how known"), sent back by the member it was trimmed for, is accepted."""
+    for rec in json.loads((_ROOT / "tests" / "golden" / "snapshot" / "builds.json").read_text(encoding="utf-8"))["records"]:
+        hass, member = _house(True), _conn(False)
+        out = _tf(hass, member, rec["snapshot"])
+        h = hass.data[DOMAIN][C._DATA_HIDDEN]
+        for o in out["objects"]["list"]:
+            assert C._unhide(h, {"type": "padspan_ha/device_how_known", "object": o})[1:] == (True, False), o["key"]
+        assert C._unhide(h, {"x": out})[1:] == (True, False)

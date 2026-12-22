@@ -257,6 +257,15 @@ def test_settings_on_a_mixed_message_from_a_non_admin_changes_nothing():
 @pytest.mark.parametrize("key,value", [("light_theme", True), ("whatsnew_seen_version", "0.38.164"),
                                        ("followed_addrs", ["AA:BB:CC:DD:EE:FF"]), ("overview_iso_zoom", 1.5)])
 def test_settings_on_a_persons_own_view_stays_theirs(key, value):
+    if key == "followed_addrs":
+        # With the switch on, this person's screen has the device's stand-in, never its address
+        # (ws_common.trim_if_enhanced_security; tests/test_enhanced_security_trim.py): that is what it sends.
+        h, conn = _house(True), _conn(False)
+        sent = [_run(C.trimmed_for(h, conn, a)) for a in value]
+        _run(WS.ws_settings_set(h, conn, {"id": 1, key: sent}))
+        conn.send_error.assert_not_called()
+        assert h.data[DOMAIN][DATA_SETTINGS].data[key] == value
+        return
     data, conn = _set(True, False, **{key: value})
     conn.send_error.assert_not_called()
     assert data[key] == value

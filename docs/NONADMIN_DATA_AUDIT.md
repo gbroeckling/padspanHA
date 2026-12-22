@@ -78,7 +78,11 @@ the string turned back must hide again into exactly what was sent (case aside). 
 of its place (an IRK's or iBeacon UUID's without the `irk:` or `ibeacon:` before it, a MAC's with a
 hex digit glued in front, a bare one with a letter after, any of them put in a setting that never
 holds one) would otherwise read back as the real value, so it is refused with `not_found` and never
-searched for. One not remembered is looked for among everything the house knows (its settings,
+searched for. The same goes for a `ps_` stand-in, in any case: Follow upper-cases what it stores, and
+`PS_…` is matched and hidden again like `ps_…`. And a string from a trimmed caller with no stand-in in
+it but an address, key or worked-out PadSpan ID (in any spelling) is refused too: a trimmed screen is
+never sent one, so it was typed, and echoed back as a stand-in it would tell the member which stand-in
+a guess has. One not remembered is looked for among everything the house knows (its settings,
 devices and the live snapshot); one still not found is refused with `not_found`, "That device is no
 longer known here: reload the page", and changes nothing.
 
@@ -96,7 +100,9 @@ showing them after the switch went off, or after its user was made an administra
 PadSpan ID does share a `ps_` one, but only a remembered stand-in is turned back, so administrators'
 real IDs, and their answers, do not change.
 
-A refusal sent to a trimmed caller (an exception's text, say) has its addresses hidden the same way.
+A refusal sent to a trimmed caller, and the text of an exception that escapes a trimmed command (which
+Home Assistant sends as the error), have their addresses and worked-out PadSpan IDs hidden the same
+way.
 
 An administrator is never trimmed.
 
