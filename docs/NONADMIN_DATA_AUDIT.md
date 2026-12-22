@@ -64,7 +64,13 @@ While Enhanced security is on, an answer to someone who is not an administrator 
   `company_name`), the summary's `common_prefixes` is emptied, a default iBeacon name's UUID digits
   ("iBeacon fda50693") and a split beacon's last three bytes ("(00:00:41)") get stand-ins, and so does
   a bare UUID in a value named `state` (a Companion App BLE Transmitter's `UUID-major-minor`) and in
-  Bermuda's iBeacon key (`<uuid>_major_minor`);
+  Bermuda's iBeacon key (`<uuid>_major_minor`). The iBeacon digits are hidden wherever "iBeacon " comes
+  before them ("Kitchen iBeacon fda50693"), and three bytes in brackets with colons or dashes ("Tag
+  (6A-12-99)") too. A name a device advertises itself ("ATC_6A1234", a sensor's last three bytes after
+  an underscore) is its own and stays: it is no more than anyone nearby hears;
+- twelve hex digits standing alone anywhere in text ("D0C050D1E9C4, from its company number.") get a
+  stand-in: not after a dot, a dash or an underscore, and not inside a longer run, so an entity id's
+  tail, a map id (16 digits) and the stand-ins' own digits are left alone;
 - the Entities audit (`ha_entities_audit`) sends no state for a distance sensor (`distance`,
   `scanner_distance`): that state is a reading. The entity and its type are sent.
 
@@ -103,10 +109,18 @@ sent in bulk cannot push the stand-ins other screens use out of memory.
 
 Follow's Test (`notify_test`) and Assign (`radio_area_set`) refuse the same way: a key or receiver
 source that is unknown, forged or a raw guess gets "reload the page" and nothing is sent or changed.
-For Assign, three or more hex bytes in the receiver source beside its stand-ins (`C4-7C:8D-6A:12-34`,
-`C4 7C 8D`, `c4.7c.8d`) count as a guess, since Assign matches receivers by name and by part of a
-name; and a trimmed caller's area is checked before the receiver, so a bad area answers the same
-whether the receiver was found. And `tags_status` gives a trimmed caller a tag id only for a followed
+For Assign, three or more hex bytes in the receiver source beside its stand-ins, with any one
+character or none between them (`C4-7C:8D-6A:12-34`, `C4 7C 8D`, `c4.7c.8d`, `c4/7c/8d`, `c4,7c,8d`),
+count as a guess. A trimmed caller's receiver is matched only by its stand-in (an address) or a Home
+Assistant device's whole name, never by part of a name, so a typed fragment ("c47c8", "a8032abcd")
+finds nothing; an ambiguous name answers as "no device" without naming the devices. A trimmed caller's
+area is checked before the receiver, so a bad area answers the same whether the receiver was found.
+
+A device's "how known" (`device_how_known`) works from fields the screen sends, some of them only
+echoed into its sentence (`company_name`, `service_owner`, `maker_guess`, the names, `address`); for a
+trimmed caller those keep the stand-ins they were sent as, never their real values. A member's Follow
+writes no label: a label makes the device's Home Assistant entities, whose ids and attributes carry its
+address, and labelling is an administrator's while the switch is on. Their Follow works without one. And `tags_status` gives a trimmed caller a tag id only for a followed
 key this house knows: labelled, or in its device registry, which includes devices seen lately (the
 registry's short-lived list of unsaved devices).
 
@@ -224,8 +238,9 @@ queries, capture, factory reset and the rest). A non-admin never reaches them.
 PadSpan's services (`services.yaml`) can be called by any signed-in user (Developer tools is an
 administrator's, but `call_service` over the WebSocket is not). With the switch on, a call from a
 signed-in user who is not an administrator is refused with "Only an admin can change this while
-Enhanced security is on" (`ws_common.refuse_service_if_enhanced`); a call with no user (an
-automation, a script, Home Assistant itself) and every call with the switch off go on as before.
+Enhanced security is on" (`ws_common.refuse_service_if_enhanced`). A call with no user (an automation
+triggered by the house, Home Assistant itself) and every call with the switch off go on as before. A
+script or automation a member starts runs as that member, so it is refused too while the switch is on.
 
 | Service | What it does | With the switch on, for a member |
 |---|---|---|
@@ -264,7 +279,14 @@ automation, a script, Home Assistant itself) and every call with the switch off 
   every signed-in user, and the panel needs them as they are to read states, so the trim leaves them.
   Home Assistant's device registry, which every signed-in user can read too, holds the receivers'
   and PadSpan devices' `connections` (their MACs) and `serial_number`. Both go with the pending
-  decision on entity attributes.
+  decision on entity attributes, and so do these, each visible in Home Assistant itself to every
+  signed-in user, and each sent as it is in PadSpan's answers too, since the panel reads Home
+  Assistant by them:
+  - `linked_entities`: a device's Home Assistant entity ids; Bermuda's spell the device's MAC;
+  - `device.device_id`: the Home Assistant device a PadSpan object belongs to (its registry entry has
+    the connections above);
+  - a Companion App phone's `entity_id`, whose state is its BLE Transmitter id (`UUID-major-minor`);
+  - the entity registry's `unique_id`s for an IRK phone's entities (`padspan_ha__irk_<hex>__tracker`).
 - **Receiver names.** A receiver named the Shelly way, `shellyplus1pm-a8032abcdef0`, carries its own
   MAC in the name with neither separators nor a colon before it, so the trim leaves that name as it
   is (a receiver's MAC, not a person's device); the same MAC written with colons beside it is hidden.

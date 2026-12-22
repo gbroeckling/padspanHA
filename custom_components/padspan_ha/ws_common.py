@@ -434,8 +434,10 @@ _TRIM_HIDDEN_RE = re.compile(r"(?i)hidden-[0-9a-f]{12}(?![0-9a-f])")
 # Parts of an address in a default name: an iBeacon's first 8 UUID digits ("iBeacon fda50693"), a split beacon's
 # last 3 address bytes ("(00:00:41)"); and an address alone in a sentence ("device D0C050D1E9C4 not found").
 _TRIM_IB_FRAG_RE = re.compile(r"(?i)(?<=ibeacon )[0-9a-f]{8}(?![0-9a-f])")
-_TRIM_MAC_TAIL_RE = re.compile(r"(?<=\()[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){2}(?=\))")
-_TRIM_MAC_WORD_RE = re.compile(r"(?<![0-9A-Za-z_-])(?<![Hh][Ii][Dd][Dd][Ee][Nn]-)[0-9A-Fa-f]{12}(?![0-9A-Za-z_-])")
+_TRIM_MAC_TAIL_RE = re.compile(r"(?<=\()[0-9A-Fa-f]{2}([:-])[0-9A-Fa-f]{2}\1[0-9A-Fa-f]{2}(?=\))")
+# Twelve hex digits standing alone anywhere in text ("D0C050D1E9C4, from its company number."). Not after a dot, a
+# dash or an underscore, nor inside a longer run: an entity id's tail, a stand-in's own digits, a ps_ ID, a map id.
+_TRIM_MAC_WORD_RE = re.compile(r"(?<![0-9A-Za-z_.-])[0-9A-Fa-f]{12}(?![0-9A-Za-z_-])")
 _HIDDEN_MAX = 50000          # stand-ins kept for the way back and memoised; the least used go first
 _DATA_HIDDEN = "_enhanced_security_hidden"
 _DATA_HIDDEN_LOCK = "_enhanced_security_hidden_lock"
@@ -518,10 +520,11 @@ def _plain(s: str, ctx: str | None) -> bool:
     """Nothing in it can be an address, a key or a PadSpan ID: the quick look that spares most strings."""
     if ctx in _TRIM_BARE_UUID or ctx in _TRIM_SPELLED or ctx == _TRIM_SENTENCE:
         return False
-    if len(s) >= 16 and s[:8].lower() == "ibeacon ":
+    if len(s) < 10:
+        return True
+    if ":" in s or "_" in s or "-" in s or "ibeacon " in s.lower():
         return False
-    return len(s) < 12 or (":" not in s and "_" not in s and "-" not in s
-                           and not (len(s) == 12 and _TRIM_MAC_BARE_RE.match(s)))
+    return not _TRIM_MAC_WORD_RE.search(s)
 
 
 def _would_hide(h: dict, s: str, ctx: str | None = None) -> bool:
@@ -537,7 +540,7 @@ def _would_hide(h: dict, s: str, ctx: str | None = None) -> bool:
                 or _TRIM_MAC_RE.search(s) or _TRIM_MAC_BARE_RE.search(s)
                 or _TRIM_IB_FRAG_RE.search(s) or _TRIM_MAC_TAIL_RE.search(s)
                 or (ctx in _TRIM_SPELLED and _TRIM_MAC_SPELLED_RE.search(s))
-                or (ctx == _TRIM_SENTENCE and _TRIM_MAC_WORD_RE.search(s)))
+                or _TRIM_MAC_WORD_RE.search(s))
 
 
 def _hide_text(h: dict, s: str, ctx: str | None = None, mint: bool = True) -> str:
@@ -578,8 +581,7 @@ def _hide_text(h: dict, s: str, ctx: str | None = None, mint: bool = True) -> st
     done = _TRIM_MAC_TAIL_RE.sub(lambda m: _one(m.group(0).upper(), "part"), done)
     if spelled:
         done = _TRIM_MAC_SPELLED_RE.sub(lambda m: _one(_mac(m.group(0)), "mac"), done)
-    if ctx == _TRIM_SENTENCE:
-        done = _TRIM_MAC_WORD_RE.sub(lambda m: _one(_mac_as_written(m.group(0)), "mac"), done)
+    done = _TRIM_MAC_WORD_RE.sub(lambda m: _one(_mac_as_written(m.group(0)), "mac"), done)
     if mint and len(s) <= 200:          # names and keys repeat every poll; free text is not kept
         _lru_put(h["text"], memo, (done, tuple(used)))
     return done

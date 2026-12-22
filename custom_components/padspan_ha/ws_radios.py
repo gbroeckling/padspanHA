@@ -34,7 +34,7 @@ from .quiet_errors import note as _quiet_error
 
 _LOGGER = logging.getLogger(__name__)
 # Three or more hex bytes in a row, with or without a separator between them (a whole or partial address typed).
-_TYPED_HEX_RE = re.compile(r"(?i)(?<![0-9a-f])[0-9a-f]{2}(?:[\s:._-]?[0-9a-f]{2}){2,}(?![0-9a-f])")
+_TYPED_HEX_RE = re.compile(r"(?i)(?<![0-9a-f])[0-9a-f]{2}(?:[^0-9a-z]?[0-9a-f]{2}){2,}(?![0-9a-f])")
 
 
 def _area_id(hass: HomeAssistant, area_name: str) -> str | None:
@@ -117,6 +117,11 @@ async def ws_radio_area_set(hass: HomeAssistant, connection, msg) -> None:
     if not dev_id and source:
         try:
             match = RadioDeviceIndex(hass).resolve(source)
+            # A trimmed caller's receiver is found only by its stand-in (an address: "mac") or by a device's whole
+            # name ("name"); never by part of a name ("partial"), which would confirm a typed fragment, and an
+            # ambiguous one names no devices.
+            if trimmed and match.reason not in (("mac", "name") if source != sent_source else ("name",)):
+                match = match._replace(device=None, candidates=[])
             if match.device is not None:
                 dev_id = match.device.id
             ambiguous = match.candidates

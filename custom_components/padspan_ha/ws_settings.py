@@ -34,7 +34,7 @@ from .bluetooth_live import get_bluetooth_live
 from .ws_common import require_admin_if_enhanced, _LIGHT_SHAPE_KINDS, _OBJECT_HISTORY_DAYS_DEFAULT, _OBJECT_HISTORY_DAY_CHOICES, _get_settings, _invalidate_snapshot_cache
 from .quiet_errors import note as _quiet_error
 from .util import address_refusal
-from .ws_common import id_text, name_text, shallow, trim_if_enhanced_security, SETTINGS_LIST_MAX
+from .ws_common import id_text, name_text, shallow, trim_if_enhanced_security, trims_for, SETTINGS_LIST_MAX
 
 # A setting's list or map of ids, addresses or rules: far longer than a home's
 # (its longest holds 14), never nested past ws_common.DEPTH_MAX.
@@ -1244,10 +1244,13 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                 # following alone used to produce no entities and the device never
                 # surfaced outside the panel.  Label = advertised BLE name when we
                 # can see one, else a readable fallback derived from the key.
+                # Not from a caller Enhanced security trims: a label makes the device's Home Assistant entities, whose
+                # ids and attributes carry its address, and labelling is an administrator's while the switch is on.
+                # Their Follow works without one (the list, the Follow screen, Lost & Found go by the key).
                 try:
                     _added_f = set(_new_followed) - _old_followed
                     _obj_store_f = hass.data.get(DOMAIN, {}).get(DATA_OBJECTS)
-                    if _added_f and _obj_store_f:
+                    if _added_f and _obj_store_f and not trims_for(hass, connection):
                         _name_by_mac: dict[str, str] = {}
                         try:
                             _bl_f = get_bluetooth_live(hass)

@@ -318,8 +318,8 @@ def _assign(monkeypatch, on, admin, source_of):
     from custom_components.padspan_ha import ws_radios as R
     seen, updated = [], []
     monkeypatch.setattr(R, "RadioDeviceIndex", lambda hass: SimpleNamespace(
-        resolve=lambda s: seen.append(s) or SimpleNamespace(device=SimpleNamespace(id="dev1") if s == _MAC2 else None,
-                                                             candidates=[])))
+        resolve=lambda s: seen.append(s) or C.RadioMatch(SimpleNamespace(id="dev1") if s == _MAC2 else None,
+                                                         "mac" if s == _MAC2 else "none", [])))
     monkeypatch.setattr(R.area_registry, "async_get", lambda hass: SimpleNamespace(
         async_list_areas=lambda: [SimpleNamespace(name="Kitchen", id="kitchen")]), raising=False)
     monkeypatch.setattr(R.device_registry, "async_get", lambda hass: SimpleNamespace(
@@ -1151,7 +1151,8 @@ def test_assign_checks_the_area_first_for_a_member(monkeypatch):
     answers = []
     for source_of in (lambda h: _tf(h, _conn(False), _MAC2), lambda h: "espresense_nowhere"):
         monkeypatch.setattr(R, "RadioDeviceIndex", lambda hass: SimpleNamespace(
-            resolve=lambda s: SimpleNamespace(device=SimpleNamespace(id="dev1") if s == _MAC2 else None, candidates=[])))
+            resolve=lambda s: C.RadioMatch(SimpleNamespace(id="dev1") if s == _MAC2 else None,
+                                           "mac" if s == _MAC2 else "none", [])))
         monkeypatch.setattr(R.area_registry, "async_get", lambda hass: SimpleNamespace(async_list_areas=lambda: []),
                             raising=False)
         h, conn = _house(True), _conn(False)
@@ -1224,3 +1225,114 @@ def test_other_exceptions_keep_their_kind_and_a_lone_address_in_a_sentence_is_hi
     _run(C.trim_if_enhanced_security(_say)(_house(True), conn, {"id": 1}))
     said = conn.send_error.call_args.args[2]
     assert "D0C050D1E9C4" not in said and said.startswith("Device HIDDEN-")
+
+
+# ── seventh review (2026-12-22) ──────────────────────────────────────────────
+
+def test_how_known_never_turns_a_stand_in_into_its_address():
+    """A device's "how known" echoes some fields into its sentence: a stand-in sent in one stays a stand-in, and an
+    address in any answer's text is hidden (the seventh review's probe23)."""
+    from custom_components.padspan_ha import ws_objects as O
+    h, member = _house(True), _conn(False)
+    st = h.data[DOMAIN][DATA_SETTINGS]
+    st.get = lambda k, d=None: st.data.get(k, d)
+    reals = [f"ble:{_ESP}", "ble:C4-7C-8D-6A-12-35", f"ble:{_MAC1}", f"irk:{_IRK}", _UUID_RAW.replace("-", "") + "_100_1"]
+    shown = _tf(h, member, {"objects": {"list": [{"key": k, "address": k.split(":", 1)[-1] if k.startswith("ble:") else k}
+                                                 for k in reals]}})
+    for row in shown["objects"]["list"]:
+        for value in (row["key"], row["address"]):
+            for field in ("company_name", "maker_guess", "service_owner", "name"):
+                member.reset_mock()
+                _run(O.ws_device_how_known(h, member, {"id": 7, "type": "padspan_ha/device_how_known",
+                                                       "object": {field: value}}))
+                said = _flat(json.dumps(member.send_result.call_args.args[1]))
+                for raw in (_ESP, "C4-7C-8D-6A-12-35", _MAC1, _IRK, _UUID_RAW):
+                    assert _flat(raw) not in said, (value, field, said)
+    # Ordinary words come back as they were sent.
+    member.reset_mock()
+    _run(O.ws_device_how_known(h, member, {"id": 8, "object": {"company_name": "Apple"}}))
+    assert member.send_result.call_args.args[1]["how_known"].startswith("Apple")
+
+
+def test_twelve_hex_digits_alone_in_any_text_are_hidden():
+    out = _tf(_house(True), _conn(False), {"how_known": f"{_ESP}, from its company number.",
+                                           "note": f"seen ({_ESP.lower()}) today", "entity_id": f"device_tracker.{_ESP.lower()}",
+                                           "map_id": "0123456789abcdef", "uid": f"x_{_ESP}"})
+    assert _ESP not in out["how_known"] and out["how_known"].startswith("HIDDEN-")
+    assert _ESP.lower() not in out["note"]
+    assert out["entity_id"] == f"device_tracker.{_ESP.lower()}", "an entity id is Home Assistant's own: kept"
+    assert out["map_id"] == "0123456789abcdef" and out["uid"] == f"x_{_ESP}"
+
+
+def test_a_members_follow_writes_no_label():
+    """A label makes the device's Home Assistant entities (their ids and attributes carry its address), and
+    labelling is an administrator's while the switch is on: a member's Follow labels nothing, and still follows
+    (the seventh review's probe26). An administrator's Follow labels as before."""
+    from custom_components.padspan_ha import ws_settings as WS
+    from custom_components.padspan_ha.const import DATA_OBJECTS
+
+    class _Objects:
+        def __init__(self):
+            self.d = {}
+
+        def get(self, k):
+            return self.d.get(k)
+
+        async def async_set(self, k, label):
+            self.d[k] = {"label": label}
+
+    for admin in (False, True):
+        h, conn = _house(True), _conn(admin)
+        objs = h.data[DOMAIN][DATA_OBJECTS] = _Objects()
+        reals = [f"ble:{_MAC1}", f"ibeacon:{_UUID_RAW}:100:1:C4:00:00:6A:12:99"]
+        sent = [_tf(h, _conn(False), r) for r in reals] if not admin else reals
+        orig = WS.get_bluetooth_live
+        WS.get_bluetooth_live = lambda hass: None
+        try:
+            data = _send(h, conn, follow_add=sent)
+        finally:
+            WS.get_bluetooth_live = orig
+        conn.send_error.assert_not_called()
+        assert all(r.upper() in data["followed_addrs"] for r in reals)
+        assert (objs.d == {}) is (not admin), objs.d
+
+
+@pytest.mark.parametrize("typed", ["c4/7c/8d", "c4,7c,8d,6a,12,34", "c4+7c+8d+6a+12+35", "c47c8", "a8032abcd", "def0"])
+def test_assign_confirms_no_typed_fragment(monkeypatch, typed):
+    """Bytes split by any separator are refused, and a fragment of a name (odd-length hex, a Shelly name's tail)
+    never matches by part: the answer is the same "no device" whether or not one would have matched."""
+    from custom_components.padspan_ha import ws_radios as R
+    devs = {"dev_shelly": "shellyplus1pm-a8032abcdef0", "dev_scanner": f"Kitchen proxy ({_MAC1})"}
+    monkeypatch.setattr(R, "RadioDeviceIndex", lambda hass: SimpleNamespace(
+        resolve=lambda s: C.RadioMatch(SimpleNamespace(id="dev_shelly"), "partial", []) if s and s.lower() in devs["dev_shelly"]
+        else C.RadioMatch(None, "none", [])))
+    monkeypatch.setattr(R.area_registry, "async_get", lambda hass: SimpleNamespace(
+        async_list_areas=lambda: [SimpleNamespace(name="Kitchen", id="kitchen")]), raising=False)
+    updated = []
+    monkeypatch.setattr(R.device_registry, "async_get", lambda hass: SimpleNamespace(
+        async_update_device=lambda dev, area_id: updated.append(dev)), raising=False)
+    monkeypatch.setattr(R, "_invalidate_snapshot_cache", lambda hass: None)
+    h, conn = _house(True), _conn(False)
+    _run(R.ws_radio_area_set(h, conn, {"id": 1, "source": typed, "area_name": "Kitchen"}))
+    assert conn.send_error.call_args.args[1] in ("not_found", "device_not_found") and not updated
+
+
+def test_assign_names_no_devices_to_a_member(monkeypatch):
+    from custom_components.padspan_ha import ws_radios as R
+    monkeypatch.setattr(R, "RadioDeviceIndex", lambda hass: SimpleNamespace(
+        resolve=lambda s: C.RadioMatch(None, "ambiguous", ["Kitchen proxy", "Kitchen proxy 2"])))
+    monkeypatch.setattr(R.area_registry, "async_get", lambda hass: SimpleNamespace(
+        async_list_areas=lambda: [SimpleNamespace(name="Kitchen", id="kitchen")]), raising=False)
+    for admin, code in ((False, "device_not_found"), (True, "device_ambiguous")):
+        h, conn = _house(True), _conn(admin)
+        _run(R.ws_radio_area_set(h, conn, {"id": 1, "source": "kitchen proxy", "area_name": "Kitchen"}))
+        assert conn.send_error.call_args.args[1] == code
+        assert ("Kitchen proxy 2" in json.dumps(conn.send_error.call_args.kwargs)) is admin
+
+
+def test_a_partial_address_in_any_name_is_hidden():
+    out = _tf(_house(True), _conn(False), {"a": f"Kitchen iBeacon {_UUID_RAW[:8]}", "b": "Tag (6A-12-99)",
+                                           "c": "Tag (6A:12:99)", "d": "ATC_6A1234", "e": "Lunch (12:30)"})
+    assert _UUID_RAW[:8] not in out["a"] and "6A-12-99" not in out["b"] and "6A:12:99" not in out["c"]
+    assert out["d"] == "ATC_6A1234", "an advertised name is the device's own (documented)"
+    assert out["e"] == "Lunch (12:30)"
