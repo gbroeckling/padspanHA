@@ -411,6 +411,28 @@ def test_a_roomplan_scans_furniture_and_stairs_come_in_as_candidates():
     assert {r["kind"] for r in out["report"]["pieces"].values()} == {"table", "stairs", "other"}
 
 
+def test_a_scan_of_two_storeys_tags_each_candidate_with_its_own_storey():
+    """Review 2026-12-21: every candidate of a scan of several storeys was tagged with the first storey, so the upper
+    storey's furniture, doors and windows went to the floor picked for the lower one. Each says its own storey now."""
+    from collections import Counter
+
+    from tests.test_roomplan_import import _bytes, _scanned_room, _wall_tf
+    from tests.test_scan_storeys import _two_storeys
+    doc = _two_storeys()
+    doc["rooms"][1]["objects"].append({"identifier": "55555555-5555-5555-5555-555555555555", "category": {"bed": {}},
+                                       "confidence": {"high": {}}, "dimensions": [1.6, 0.5, 2.0],
+                                       "transform": _wall_tf(2.0, 1.5, 0, cy=1.55), "parentIdentifier": None,
+                                       "attributes": {}, "story": 1})
+    out = WI.preview_roomplan(_bytes(doc))
+    assert [lv["id"] for lv in out["levels"]] == ["story_0", "story_1"]
+    rep = out["report"]
+    assert sorted((r["name"], r["level_id"]) for r in rep["pieces"].values()) == [("Bed", "story_1"), ("Table", "story_0"), ("Table", "story_1")]
+    assert Counter(r["level_id"] for r in rep["openings"].values()) == {"story_0": 4, "story_1": 4}
+    # A scan of one storey: its one level, as before.
+    one = WI.preview_roomplan(_bytes(_scanned_room()))
+    assert {r["level_id"] for r in [*one["report"]["pieces"].values(), *one["report"]["openings"].values()]} == {"roomplan"}
+
+
 
 
 # ═══ a scan's doors, windows and openings (item 25) ══════════════════════════

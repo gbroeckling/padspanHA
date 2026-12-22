@@ -7,9 +7,13 @@ cases", build 10: "The void and slab maths assumes the floors line up. Wi-Fi too
 corners.")
 
 Each floor's plans are lined up on their own, so an upper floor can sit a little off the one below and nothing says so.
-For each pair of indoor floors, the lower and the one above it (scan_history.floor_order), one method asks every kind
-of evidence the house holds the same question, where do the upper floor's walls lie best on the lower floor's (a turn
-and a shift: scan_history.fit_lines), and each says where:
+Each indoor floor is checked against the storey directly below it in the house's stack (ModelStore.floor_stack_index:
+Home Assistant's floor level, else the floor's conventional name, else its stored order; the order positioning counts
+slabs by), never by base heights alone: two floors of one storey (equal heights, or none set) are side by side, never
+one over the other, and the floors of the storey below are read together as what the floor stands on. A floor nothing
+places (no level, a name no convention knows) is where that stack puts it; giving it its level in Home Assistant puts
+it right for both. One method asks every kind of evidence the house holds the same question, where do the upper
+floor's walls lie best on the lower floor's (a turn and a shift: scan_history.fit_lines), and each says where:
   scan      a room scan of several storeys (its record's other_storeys): one capture holds both floors in one frame, so
             its other storey's walls, placed through the drawn storey's own placement, are where that floor's walls ARE.
             The strongest evidence: it is a measurement.
@@ -20,17 +24,39 @@ and a shift: scan_history.fit_lines), and each says where:
 A source speaks only when enough of the upper floor's lines lie on the lower floor's once lined up (SUPPORT); it calls
 the floors offset when that move shifts some of the upper floor's lines by at least a wall's thickness (SHIFT_SAID_M)
 and lays on at least half of what lay off (GAIN), else lined up. The pair's answer is the strongest source
-that spoke (scan, then stairs, then outline), and the others are said beside it, a disagreement plainly.
+that spoke (scan, then stairs, then outline), and the others are said beside it, a disagreement plainly. What the
+check reads is copied on the event loop and the fitting runs in the executor.
 
 Nothing changes on its own. "Move <floor>" (the owner's press) moves the upper floor as a whole by the suggested turn and
 shift, after a backup: every plan on it (its placement, so each picture moves with it) and everything stored on that
 floor in metres (rooms, receivers, lights and sensors, fixed beacons, signal walls, sub-zones, calibration points, the
-3D house's furniture, stairs and drawn doors). The robovac's map and the points the robovac recorded stay where they are,
-as a scan's correction leaves them (scan_correct.py: they came from the robovac's own map through its link) and the card
-says so. A ledger (model store "floor_stack_moves") keeps every record as it was; Undo puts each back while it is still
-as the move left it, and is refused once a plan of the floor has been moved again. A doubtful suggestion (sources that
-disagree, or the outline alone with little support) is said, and the move asks for a second press (accept_warning):
-gates inform, they don't block. The usage report counts each in words only (telemetry.FLOOR_STACK_EVENTS).
+3D house's furniture, stairs, drawn doors and Live Aboard's light runs). The robovac moves with it: its map's placement,
+its link (the turn and shift that put its own map's units into the house's metres, with the dock and the link an
+automatic line-up's Undo would put back), the points it recorded (calibration points and its walker's points waiting
+for review) and its Wi-Fi readings. A scan's correction leaves those where they are because it changes a plan's SIZE,
+which a robovac's lidar metres never share (scan_correct.py); a floor's move changes no size, only where the whole
+floor lies, so the robovac's map and everything it recorded, moved alike, still agree with each other, with the floor,
+and with every stop it records next through the moved link. What the robovac's own programs learned in cells (the
+Beacon program's floor reached and its readings) stays: a clean driven under the link before is no longer offered by
+their own rule (another link, another frame), and the floor reached grows again from the next cleans. Pieces a draft
+of Live Aboard holds from the Plans tool (plan_ai_pending) are not in the file to move: the 3D house refuses the note
+on every save (house3d_store._piece), so only the editor's unsaved draft ever holds one.
+
+What other presses left on that floor moves too, so each still answers as it did: a room scan's record (its placement
+as added, which stands in for its plan once deleted, and a Take's outlines and placements its Undo compares with the
+house: scan_history.py), the lofts' and stairs' Keep (the room, edges and piece each wrote, which its Undo takes away
+only while still as left: scan_lofts.py, scan_stairs.py), where each moved scan was left at its upload (lofts_pose,
+stairs_pose: the lofts' and stairs' "lined up without doubt" gate compares it with the scan's placement, so a floor's
+move must not open it), and carry-along's note of where a plan stood before it was moved (plans_moved_from, with where
+everything stood then: plan_carry.py), so an offer still waiting is worked out in the house's new frame. A recorded
+place the thing still stands at is given the thing's new place exactly (_carry), so a comparison to the millimetre
+answers the same after the move.
+
+A ledger (model store "floor_stack_moves": each floor's moves, newest last) keeps every record as it was; Undo puts
+the newest back, each record only while it is still as the move left it, and is refused once a plan of the floor has
+been moved again since. A doubtful suggestion (sources that disagree, or the outline alone with little support) is
+said, and the move asks for a second press (accept_warning): gates inform, they don't block. The usage report counts
+each in words only (telemetry.FLOOR_STACK_EVENTS).
 """
 from __future__ import annotations
 
@@ -49,8 +75,8 @@ from . import fabric_truth
 from . import plan_carry as PC
 from . import roomplan_import as RP
 from . import scan_history as SH
-from .const import (CALIBRATION_STORE_KEY, DEFAULT_FLOOR_ID, DOMAIN, FABRIC_STORE_KEY, HOUSE3D_STORE_KEY, MAPS_STORE_KEY, MODEL_STORE_KEY,
-                    NOT_LOADED_MESSAGE, SUBZONES_STORE_KEY)
+from .const import (CALIBRATION_STORE_KEY, DATA_SCAN_HISTORY, DEFAULT_FLOOR_ID, DOMAIN, FABRIC_STORE_KEY, HOUSE3D_STORE_KEY, MAPS_STORE_KEY,
+                    MODEL_STORE_KEY, NOT_LOADED_MESSAGE, SCAN_HISTORY_STORE_KEY, SUBZONES_STORE_KEY)
 from .quiet_errors import note as _quiet_error
 
 _LOGGER = logging.getLogger(__name__)
@@ -67,7 +93,13 @@ EDGE_PROBE_M = 0.4     # an edge is an outside wall when this far out from it is
                        # leave a gap of a wall's thickness (up to about 0.3 m) between them, which is not outside
 FIT_TURN = math.radians(5)
 FIT_SHIFT_M = 2.0
+# A scan's upload pose is the same as its placement within the lofts' own gate's tolerance (scan_lofts._lined_up: a
+# coordinate differing by more than this is a line-up since): carried as the placement's new pose, the gate answers as
+# before the move.
+POSE_SAME = 1e-5
 _LOCK = "floor_stack_lock"
+RECORDS = "records"              # the ledger's name for the scan records' store (scan_history.async_get_store)
+ROBOVAC = "vacuum:"              # ...and for a robovac's own store, with its robot id (robot_fleet)
 
 
 class Refused(SH.Refused):
@@ -190,6 +222,82 @@ def check_pair(lower: dict[str, Any], upper: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def floors_of(inp: dict[str, Any]) -> list[dict[str, Any]]:
+    """Pure (the executor's half of the check). Each indoor floor as check_pair reads it, with its storey in the house's
+    stack (None: the stack doesn't hold it yet). A scan's other storey is the storey that many above or below its
+    drawn one's, and its walls go to every floor of that storey."""
+    every = SH._records_of(inp["snap"])  # noqa: SLF001
+    on = {}
+    for f in inp["floors"]:
+        if f["storey"] is not None:
+            on.setdefault(f["storey"], []).append(f["id"])
+    out = []
+    for f in inp["floors"]:
+        mine = [r for r in inp["rooms"] if r["floor_id"] == f["id"]]
+        scans = []
+        for rec in every if f["storey"] is not None else []:
+            if rec.get("floor_id") != f["id"] or not rec.get("other_storeys") or not rec.get("level"):
+                continue
+            t = SH._where_s(inp["snap"], rec)  # noqa: SLF001
+            other: dict[str, list] = {}
+            for o in rec["other_storeys"]:
+                there = f["storey"] + int(o.get("n") or 0) - int(rec["level"].get("n") or 0)
+                if there != f["storey"] and on.get(there):
+                    lines = SH._lines_m(rec, t, source=o.get("walls") or [])  # noqa: SLF001
+                    other.update(dict.fromkeys(on[there], lines))
+            if other:
+                scans.append({"map_id": rec.get("map_id"), "other": other})
+        out.append({"id": f["id"], "name": f["name"], "storey": f["storey"], "rooms": [r["points"] for r in mine],
+                    "stairwells": [r["points"] for r in mine if r["stairwell"]], "scans": scans})
+    return out
+
+
+def stack_pairs(floors: list[dict[str, Any]]) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """Pure. Each floor over the storey directly below it in the house's stack, bottom-up: [(lower, upper)]. Floors of
+    one storey are never a pair; several on the storey below are read together (their rooms, stairwells and scans), the
+    first in the stack's order naming the pair. A floor the stack doesn't hold has none."""
+    placed = sorted((f for f in floors if f.get("storey") is not None), key=lambda f: f["storey"])     # a stable sort: the stack's order
+    out = []
+    for up in placed:
+        below = [f for f in placed if f["storey"] < up["storey"]]
+        if not below:
+            continue
+        lows = [f for f in below if f["storey"] == below[-1]["storey"]]
+        lo = lows[0] if len(lows) == 1 else {"id": lows[0]["id"], "name": " + ".join(f["name"] for f in lows), "storey": lows[0]["storey"],
+                                             **{k: [x for f in lows for x in f[k]] for k in ("rooms", "stairwells", "scans")}}
+        out.append((lo, up))
+    return out
+
+
+def _check_all(inp: dict[str, Any]) -> list[dict[str, Any]]:
+    """Pure, in the executor: every pair's row as the check answers it."""
+    pairs = []
+    for lo, up in stack_pairs(floors_of(inp)):
+        p = check_pair(lo, up)
+        row = {"lower": lo["id"], "upper": up["id"], "lower_name": lo["name"], "upper_name": up["name"], "verdict": p["verdict"],
+               "source": p["source"], "disagree": p.get("disagree") or [],
+               "sources": {k: {x: v[x] for x in ("verdict", "moves_m", "score", "before")} for k, v in p["sources"].items()},
+               "missing": [k for k in SOURCES if k not in p["sources"]]}
+        if p.get("suggest"):
+            s = p["suggest"]
+            row["suggest"] = {"shift_m": [round(s["shift"][0], 2), round(s["shift"][1], 2)], "turn_deg": round(math.degrees(s["turn"]), 2),
+                              "moves_m": s["moves_m"]}
+        pairs.append(row)
+    return pairs
+
+
+def _pair_for(inp: dict[str, Any], floor_id: str) -> tuple[dict, tuple, dict]:
+    """Pure, in the executor. The pair whose upper floor is `floor_id`, the move its check suggests, and its lower floor."""
+    pair = next(((lo, up) for lo, up in stack_pairs(floors_of(inp)) if up["id"] == floor_id), None)
+    if pair is None:
+        raise Refused("no_pair", "There is no floor below this one to line it up with.")
+    p = check_pair(*pair)
+    if not p.get("suggest"):
+        raise Refused("nothing", "This floor already sits over the one below as far as the house can tell, so there is nothing to move.")
+    s = p["suggest"]
+    return p, (s["turn"], tuple(s["about"]), tuple(s["shift"])), pair[0]
+
+
 # ══ The house ══════════════════════════════════════════════════════════════════
 def _stores(hass: HomeAssistant) -> dict[str, Any]:
     from .scan_correct import _stores as stores  # noqa: PLC0415 — the same stores by the same names as a scan's correction
@@ -201,65 +309,59 @@ def _is_stairwell(name: str) -> bool:
     return any(_word_kind(w) == "stairs" for w in words_of(name))
 
 
-def floors_for_check(hass: HomeAssistant) -> list[dict[str, Any]]:
-    """Each indoor floor, bottom-up, as check_pair reads it."""
+async def _input(hass: HomeAssistant) -> dict[str, Any]:
+    """On the event loop: what the check reads, copied (the fitting runs in the executor, which must never read a store
+    the loop may be changing): the indoor floors bottom-up with their storeys in the house's stack, their indoor rooms'
+    outlines, and the scan records' snapshot (scan_history._snapshot, its records worked out off the loop)."""
     from .presence_rules import outdoor_kind  # noqa: PLC0415
-    st = _stores(hass)
-    mdl = st["model"]
-    order = SH.floor_order(hass)
+    await SH.async_get_store(hass)
+    mdl = _stores(hass)["model"]
+    stack = mdl.floor_stack_index() or {}
     meta = mdl.room_meta() or {}
-    every = SH.records(hass)
-    ids = [f["id"] for f in order]
-    out = []
-    for f in order:
-        rooms, wells = [], []
-        for name, g in (mdl.room_geometry_m() or {}).items():
-            pts = g.get("points_m") if isinstance(g, dict) else None
-            if str((g or {}).get("floor_id") or DEFAULT_FLOOR_ID) != f["id"] or not isinstance(pts, list) or len(pts) < 3:
-                continue
-            if outdoor_kind(name, f["id"], (meta.get(name) or {}).get("space")) != "indoor":
-                continue
-            P = [[float(p[0]), float(p[1])] for p in pts]
-            rooms.append(P)
-            if _is_stairwell(name):
-                wells.append(P)
-        scans = []
-        for rec in every:
-            if rec.get("floor_id") != f["id"] or not rec.get("other_storeys") or not rec.get("level"):
-                continue
-            t = SH._where(mdl, rec)  # noqa: SLF001
-            other: dict[str, list] = {}
-            for o in rec["other_storeys"]:
-                i = ids.index(f["id"]) + int(o.get("n") or 0) - int(rec["level"].get("n") or 0)
-                if 0 <= i < len(ids) and i != ids.index(f["id"]):
-                    other[ids[i]] = SH._lines_m(rec, t, source=o.get("walls") or [])  # noqa: SLF001
-            if other:
-                scans.append({"map_id": rec.get("map_id"), "other": other})
-        out.append({"id": f["id"], "name": f["name"], "rooms": rooms, "stairwells": wells, "scans": scans})
-    return out
+    rooms = []
+    for name, g in (mdl.room_geometry_m() or {}).items():
+        pts = g.get("points_m") if isinstance(g, dict) else None
+        if not isinstance(pts, list) or len(pts) < 3:
+            continue
+        fl = str(g.get("floor_id") or DEFAULT_FLOOR_ID)
+        if outdoor_kind(name, fl, (meta.get(name) or {}).get("space")) != "indoor":
+            continue
+        rooms.append({"floor_id": fl, "points": [[float(p[0]), float(p[1])] for p in pts], "stairwell": _is_stairwell(name)})
+    return {"floors": [{"id": f["id"], "name": f["name"], "storey": stack.get(f["id"])} for f in SH.floor_order(hass)],
+            "rooms": rooms, "snap": SH._snapshot(hass)}  # noqa: SLF001
 
 
-def check(hass: HomeAssistant) -> dict[str, Any]:
+def _moves(mdl: Any, floor_id: str) -> list[dict[str, Any]]:
+    """The floor's moves in its ledger, oldest first; one kept before moves were listed (a single entry) is a list of
+    one."""
+    led = mdl.data.get(LEDGER) if mdl is not None and isinstance(mdl.data.get(LEDGER), dict) else {}
+    v = led.get(floor_id)
+    return [v] if isinstance(v, dict) else [e for e in v if isinstance(e, dict)] if isinstance(v, list) else []
+
+
+def _said(e: dict[str, Any]) -> dict[str, Any]:
+    """A move as the card lists it."""
+    return {"at": e.get("at"), "lower": e.get("lower"), "lower_name": e.get("lower_name"), "moves_m": e.get("moves_m"),
+            "robovac": bool(e.get("robovac"))}
+
+
+async def check(hass: HomeAssistant) -> dict[str, Any]:
     """The check for every pair of floors: {ok, pairs [{lower, upper, lower_name, upper_name, verdict, source, sources
-    {name: {verdict, moves_m, score}}, suggest {shift_m, turn_deg, moves_m}, disagree}], moved {floor_id: {at}}}."""
+    {name: {verdict, moves_m, score}}, suggest {shift_m, turn_deg, moves_m}, disagree}], moved {floor_id: [{at, lower,
+    lower_name, moves_m, robovac}] oldest first}}."""
     st = _stores(hass)
     if st["model"] is None or st["maps"] is None:
         raise Refused("not_loaded", NOT_LOADED_MESSAGE)
-    floors = floors_for_check(hass)
+    pairs = await hass.async_add_executor_job(_check_all, await _input(hass))
     led = st["model"].data.get(LEDGER) if isinstance(st["model"].data.get(LEDGER), dict) else {}
-    pairs = []
-    for lo, up in zip(floors, floors[1:]):
-        p = check_pair(lo, up)
-        row = {"lower": lo["id"], "upper": up["id"], "lower_name": lo["name"], "upper_name": up["name"], "verdict": p["verdict"],
-               "source": p["source"], "disagree": p.get("disagree") or [],
-               "sources": {k: {x: v[x] for x in ("verdict", "moves_m", "score", "before")} for k, v in p["sources"].items()},
-               "missing": [k for k in SOURCES if k not in p["sources"]]}
-        if p.get("suggest"):
-            s = p["suggest"]
-            row["suggest"] = {"shift_m": [round(s["shift"][0], 2), round(s["shift"][1], 2)], "turn_deg": round(math.degrees(s["turn"]), 2),
-                              "moves_m": s["moves_m"]}
-        pairs.append(row)
-    return {"ok": True, "pairs": pairs, "moved": {k: {"at": v.get("at"), "lower": v.get("lower")} for k, v in led.items() if isinstance(v, dict)}}
+    moved = {k: [_said(e) for e in _moves(st["model"], k)] for k in led}
+    return {"ok": True, "pairs": pairs, "moved": {k: v for k, v in moved.items() if v}}
+
+
+async def _the_move(hass: HomeAssistant, floor_id: str) -> tuple[dict, tuple, dict]:
+    """The pair whose upper floor is `floor_id`, the move its check suggests, and its lower floor (the check's
+    arithmetic off the event loop, as the check's own)."""
+    return await hass.async_add_executor_job(_pair_for, await _input(hass), floor_id)
 
 
 # ══ Move a floor, and its Undo ═════════════════════════════════════════════════
@@ -268,75 +370,124 @@ def _robovac(hass: HomeAssistant, ms: Any) -> set[str]:
     return _robovac_maps(hass, ms)
 
 
-def _what_moves(hass: HomeAssistant, floor: str, move: tuple) -> dict[str, Any]:
-    """Everything on the floor and where the move puts it, in plan_carry's shape, and the plans it carries."""
+def _places(hass: HomeAssistant, floor: str) -> dict[str, Any]:
+    """Where everything on the floor stands now, in the house's metres, by kind (copies): what a move starts from, and
+    what it left (the ledgers' and notes' recorded places are carried against both: _carry). Points as [x, y], outlines
+    and lines as lists of them."""
     from .calibration_store import ROBOT_LABEL  # noqa: PLC0415
+    from .house3d_store import OPENING_ID  # noqa: PLC0415
     st = _stores(hass)
     mdl, ms, cal = st["model"], st["maps"], st["cal"]
     on = lambda v: isinstance(v, dict) and str(v.get("floor_id") or DEFAULT_FLOOR_ID) == floor  # noqa: E731
-    mv = lambda p: SH.moved(p, *move)  # noqa: E731
-    robo = _robovac(hass, ms)
-    plans = [m for m in ms.list_maps() if isinstance(m, dict) and str(m.get("floor_id") or DEFAULT_FLOOR_ID) == floor and m.get("id") not in robo
-             and fabric_truth.placement_is_readable(mdl.map_transform(m["id"]))]
-    out: dict[str, Any] = {"map_id": plans[0]["id"] if plans else "", "name": "", "floor_id": floor, "at": None, "points_hand": 0, "shift_m": 0.0,
-                           **{k: {} for k in (*PC.KINDS, *PC.MORE_KINDS)}}
-    circles: dict[str, dict] = {}
+    at = lambda v: on(v) and v.get("x_m") is not None and v.get("y_m") is not None  # noqa: E731
+    xy = lambda v: [float(v["x_m"]), float(v["y_m"])]  # noqa: E731
+    pts = lambda P: [[float(p[0]), float(p[1])] for p in P]  # noqa: E731
+    out: dict[str, Any] = {k: {} for k in ("rooms", "circles", "receivers", "devices", "walls", "beacons", "zones", "points", "pieces", "openings",
+                                           "runs", "placements")}
     for name, g in (mdl.room_geometry_m() or {}).items():
         if on(g) and isinstance(g.get("points_m"), list) and len(g["points_m"]) >= 3:
-            out["rooms"][name] = [mv(p) for p in g["points_m"]]
+            out["rooms"][name] = pts(g["points_m"])
         elif on(g) and g.get("type") == "circle" and g.get("cx_m") is not None and g.get("cy_m") is not None:
-            x, y = mv((g["cx_m"], g["cy_m"]))                # a room drawn as a circle: its middle moves, its size stays
-            circles[name] = {"type": "circle", "cx_m": x, "cy_m": y, "r_m": g.get("r_m")}
+            out["circles"][name] = {"type": "circle", "cx_m": float(g["cx_m"]), "cy_m": float(g["cy_m"]), "r_m": g.get("r_m")}
     for src, v in (mdl.scanner_positions_m() or {}).items():
-        if on(v) and v.get("x_m") is not None and v.get("y_m") is not None:
-            out["receivers"][src] = mv((v["x_m"], v["y_m"]))
-    for eid, v in (mdl.light_positions_m() or {}).items():
-        if on(v) and v.get("x_m") is not None and v.get("y_m") is not None:
-            out["devices"][eid] = mv((v["x_m"], v["y_m"]))
+        if at(v):
+            out["receivers"][src] = xy(v)
+    lights = mdl.light_positions_m() or {}
+    for eid, v in lights.items():
+        if at(v):
+            out["devices"][eid] = xy(v)
     for b in mdl.rf_barriers_m() or []:
         if on(b) and b.get("id") and len(b.get("points_m") or []) >= 2:
-            out["walls"][str(b["id"])] = [mv(p) for p in b["points_m"]]
+            out["walls"][str(b["id"])] = pts(b["points_m"])
     for key, v in (mdl.beacon_positions_m() or {}).items():
-        if on(v) and v.get("x_m") is not None and v.get("y_m") is not None:
-            out["beacons"][key] = [mv((v["x_m"], v["y_m"]))]
+        if at(v):
+            out["beacons"][key] = xy(v)
     for zid, z in PC._zones(hass).items():  # noqa: SLF001
-        pts = PC._zone_points(z)  # noqa: SLF001
-        if pts and on(z):
-            out["zones"][zid] = [mv(p) for p in pts]
-    robo_points = 0
+        zp = PC._zone_points(z)  # noqa: SLF001
+        if zp and on(z):
+            out["zones"][zid] = pts(zp)
+    out["robovac_points"] = set()
     for p in ((getattr(cal, "data", None) or {}).get("points") or []) if cal is not None else []:
-        if not (on(p) and p.get("id") and p.get("x_m") is not None and p.get("y_m") is not None):
-            continue
-        if str(p.get("label") or "").startswith((ROBOT_LABEL, "[vacuum]")):
-            robo_points += 1
-            continue
-        out["points"][str(p["id"])] = mv((p["x_m"], p["y_m"]))
+        if at(p) and p.get("id"):
+            out["points"][str(p["id"])] = xy(p)
+            if str(p.get("label") or "").startswith((ROBOT_LABEL, "[vacuum]")):
+                out["robovac_points"].add(str(p["id"]))
     h3 = getattr(st["house3d"], "data", None) or {}
-    from .house3d_store import OPENING_ID  # noqa: PLC0415
-    pieces = {}
     for pid, pc in (h3.get("pieces") or {}).items() if isinstance(h3.get("pieces"), dict) else []:
-        if on(pc) and pc.get("x_m") is not None and pc.get("y_m") is not None and not pc.get("plan_ai_pending"):
-            x, y = mv((pc["x_m"], pc["y_m"]))
-            pieces[pid] = {**pc, "x_m": x, "y_m": y, "rotation": round((float(pc.get("rotation") or 0.0) + math.degrees(move[0])) % 360.0, 1) % 360.0}
+        # plan_ai_pending never reaches the file (the module's words); one that did would be refused by the write.
+        if at(pc) and not pc.get("plan_ai_pending"):
+            out["pieces"][pid] = copy.deepcopy(pc)
     for oid, o in (h3.get("openings") or {}).items() if isinstance(h3.get("openings"), dict) else []:
         if on(o) and OPENING_ID.fullmatch(str(oid)) and isinstance(o.get("a_m"), list) and isinstance(o.get("b_m"), list):
-            out["openings"][str(oid)] = [mv(o["a_m"]), mv(o["b_m"])]
-    return {"carry": out, "pieces": pieces, "circles": circles, "plans": plans, "robovac_points": robo_points, "robovac_maps": len([m for m in ms.list_maps()
-            if isinstance(m, dict) and m.get("id") in robo and str(m.get("floor_id") or DEFAULT_FLOOR_ID) == floor])}
+            out["openings"][str(oid)] = [pts([o["a_m"]])[0], pts([o["b_m"]])[0]]
+    for eid, e in (h3.get("lights") or {}).items() if isinstance(h3.get("lights"), dict) else []:
+        run = e.get("run") if isinstance(e, dict) else None
+        # A run's points are on its light's floor (house3d_store: x and y on that floor), unless it is on a piece of
+        # furniture (then they are the piece's own, and move with it).
+        if isinstance(run, dict) and not run.get("piece") and isinstance(run.get("pts"), list) and on(lights.get(eid)):
+            out["runs"][eid] = copy.deepcopy(e)
+    robo = _robovac(hass, ms)
+    out["robovac_maps"] = set()
+    for m in ms.list_maps():
+        t = mdl.map_transform(m["id"]) if isinstance(m, dict) and m.get("id") else None
+        if on(m) and fabric_truth.placement_is_readable(t):
+            out["placements"][m["id"]] = copy.deepcopy(t)
+            if m["id"] in robo:
+                out["robovac_maps"].add(m["id"])
+    return out
 
 
-def _the_move(hass: HomeAssistant, floor_id: str) -> tuple[dict, tuple, dict]:
-    """The pair whose upper floor is `floor_id`, the move its check suggests, and the check's say on it."""
-    floors = floors_for_check(hass)
-    ids = [f["id"] for f in floors]
-    if floor_id not in ids or ids.index(floor_id) == 0:
-        raise Refused("no_pair", "There is no floor below this one to line it up with.")
-    i = ids.index(floor_id)
-    p = check_pair(floors[i - 1], floors[i])
-    if not p.get("suggest"):
-        raise Refused("nothing", "This floor already sits over the one below as far as the house can tell, so there is nothing to move.")
-    s = p["suggest"]
-    return p, (s["turn"], tuple(s["about"]), tuple(s["shift"])), floors[i - 1]
+def _robots(hass: HomeAssistant, floor: str) -> list[tuple[Any, list[list]]]:
+    """Each robovac with something of it on the floor, and what: [(its store, [path in its data])]: its link (on this
+    floor), its walker's points waiting for review, its Wi-Fi readings (each kept with the floor it was read on)."""
+    from . import robot_fleet as RF  # noqa: PLC0415
+    on = lambda v: isinstance(v, dict) and str(v.get("floor_id") or "") == floor and v.get("x_m") is not None and v.get("y_m") is not None  # noqa: E731
+    out = []
+    for vs in RF.loaded(hass):
+        d = getattr(vs, "data", None) or {}
+        lk, wifi = d.get("link"), d.get("wifi") if isinstance(d.get("wifi"), dict) else {}
+        paths = ([["link"]] if isinstance(lk, dict) and str(lk.get("floor_id") or DEFAULT_FLOOR_ID) == floor else []) \
+            + ([["pending"]] if any(on(p) for p in d.get("pending") or []) else []) \
+            + [["wifi", k] for k in ("readings", "moving") if any(on(r) for r in wifi.get(k) or [])]
+        if paths and not getattr(vs, "gone", False):
+            out.append((vs, paths))
+    return out
+
+
+def _what_moves(hass: HomeAssistant, floor: str, move: tuple, was: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Everything on the floor and where the move puts it, in plan_carry's shape, and the plans it carries (a
+    robovac's map last)."""
+    st = _stores(hass)
+    ms = st["maps"]
+    was = was if was is not None else _places(hass, floor)
+    mv = lambda p: SH.moved(p, *move)  # noqa: E731
+    plans = sorted((m for m in ms.list_maps() if isinstance(m, dict) and m.get("id") in was["placements"]),
+                   key=lambda m: m["id"] in was["robovac_maps"])
+    out: dict[str, Any] = {"map_id": plans[0]["id"] if plans else "", "name": "", "floor_id": floor, "at": None, "points_hand": 0, "shift_m": 0.0,
+                           **{k: {} for k in (*PC.KINDS, *PC.MORE_KINDS)}}
+    out["rooms"] = {n: [mv(p) for p in P] for n, P in was["rooms"].items()}
+    for kind in ("receivers", "devices", "points"):
+        out[kind] = {k: mv(p) for k, p in was[kind].items()}
+    out["walls"] = {k: [mv(p) for p in P] for k, P in was["walls"].items()}
+    out["beacons"] = {k: [mv(p)] for k, p in was["beacons"].items()}
+    out["zones"] = {k: [mv(p) for p in P] for k, P in was["zones"].items()}
+    out["openings"] = {k: [mv(a), mv(b)] for k, (a, b) in was["openings"].items()}
+    circles = {}
+    for name, c in was["circles"].items():                     # a room drawn as a circle: its middle moves, its size stays
+        x, y = mv((c["cx_m"], c["cy_m"]))
+        circles[name] = {**c, "cx_m": x, "cy_m": y}
+    pieces = {pid: _moved_piece(pc, move) for pid, pc in was["pieces"].items()}
+    runs = {}
+    for eid, e in was["runs"].items():
+        run = e["run"]
+        runs[eid] = {**{k: e[k] for k in ("z_m", "kind") if k in e}, "run": {**run, "pts": [[*mv(p[:2]), p[2]] for p in run["pts"]]}}
+    return {"carry": out, "pieces": pieces, "circles": circles, "runs": runs, "plans": plans, "robovac_points": len(was["robovac_points"]),
+            "robovac_maps": len(was["robovac_maps"])}
+
+
+def _moved_piece(pc: dict[str, Any], move: tuple) -> dict[str, Any]:
+    x, y = SH.moved((pc["x_m"], pc["y_m"]), *move)
+    return {**pc, "x_m": x, "y_m": y, "rotation": round((float(pc.get("rotation") or 0.0) + math.degrees(move[0])) % 360.0, 1) % 360.0}
 
 
 def _warning(p: dict) -> dict | None:
@@ -347,16 +498,39 @@ def _warning(p: dict) -> dict | None:
     return None
 
 
+def _records_on(hass: HomeAssistant, floor: str) -> tuple[Any, list[str]]:
+    """The scan records' store (loaded by the check: _input) and the ids of its records of scans added to this floor,
+    plan present or not: each record's placement is in the house's frame."""
+    hs = hass.data.get(DOMAIN, {}).get(DATA_SCAN_HISTORY)
+    every = (getattr(hs, "data", None) or {}).get(SH.KEY) if hs is not None else None
+    return hs, [rid for rid, r in (every or {}).items() if isinstance(r, dict) and str(r.get("floor_id") or DEFAULT_FLOOR_ID) == floor]
+
+
+def _kept_maps(ms: Any, floor: str) -> list[str]:
+    """The room scans holding a Keep that wrote onto this floor (a loft's room and edges, a stairs piece), whatever floor
+    the scan is on: a scan of the floor below keeps its loft on this one."""
+    out = []
+    for m in ms.list_maps():
+        sc = m.get("scan") if isinstance(m, dict) and isinstance(m.get("scan"), dict) else {}
+        if any(isinstance(x, dict) and x.get("state") == "kept" and str((x.get("kept") or {}).get("floor_id") or "") == floor for x in sc.get("lofts") or []) \
+                or any(isinstance(x, dict) and x.get("state") == "kept" and str(((x.get("kept") or {}).get("piece") or {}).get("floor_id") or "") == floor
+                       for x in sc.get("stairs") or []):
+            out.append(str(m["id"]))
+    return out
+
+
 async def preview_move(hass: HomeAssistant, floor_id: str) -> dict[str, Any]:
-    """What "Move <floor>" would move: counts, and what stays (the robovac's map and points)."""
+    """What "Move <floor>" would move: counts, the robovac's with them."""
     await _load_more(hass)
-    p, move, lower = await hass.async_add_executor_job(_the_move, hass, floor_id)
+    p, move, lower = await _the_move(hass, floor_id)
     w = _what_moves(hass, floor_id, move)
     c = w["carry"]
-    return {"ok": True, "lower": lower["name"], "plans": len(w["plans"]), "receivers": len(c["receivers"]),
-            "rooms": len(c["rooms"]) + len(w["circles"]), "points": len(c["points"]), "devices": len(c["devices"]), "walls": len(c["walls"]), "beacons": len(c["beacons"]), "zones": len(c["zones"]),
-            "furniture": len(w["pieces"]), "openings": len(c["openings"]), "robovac_points": w["robovac_points"], "robovac_maps": w["robovac_maps"],
-            "warning": _warning(p)}
+    return {"ok": True, "lower": lower["name"], "plans": len(w["plans"]) - w["robovac_maps"], "receivers": len(c["receivers"]),
+            "rooms": len(c["rooms"]) + len(w["circles"]), "points": len(c["points"]) - w["robovac_points"], "devices": len(c["devices"]),
+            "walls": len(c["walls"]), "beacons": len(c["beacons"]), "zones": len(c["zones"]), "furniture": len(w["pieces"]), "openings": len(c["openings"]),
+            "runs": len(w["runs"]), "robovac_points": w["robovac_points"], "robovac_maps": w["robovac_maps"],
+            "robovacs": sum(1 for _vs, paths in _robots(hass, floor_id) if ["link"] in paths), "scans": len(_records_on(hass, floor_id)[1]),
+            "moves": len(_moves(_stores(hass)["model"], floor_id)), "warning": _warning(p)}
 
 
 async def _load_more(hass: HomeAssistant) -> None:
@@ -377,15 +551,200 @@ def _band(m: float) -> str:
     return "shift_lt20" if m < 0.2 else "shift_20_50" if m <= 0.5 else "shift_gt50"
 
 
+# ── What other presses recorded on the floor, carried along ─────────────────────────────────────────────────────────
+def _pt(v: Any) -> bool:
+    return isinstance(v, (list, tuple)) and len(v) >= 2 and isinstance(v[0], (int, float)) and not isinstance(v[0], bool)
+
+
+def _carry(rec: Any, was: Any, now: Any, move: tuple) -> Any:
+    """A place a ledger or a note recorded (a point, or a list of them), carried along by the move: the thing's new place
+    plus the recorded place's own offset from where the thing stood, turned with it. That is the move itself, made
+    exact against the stores' rounding: a record that matched the thing to the millimetre still does, one that didn't
+    still doesn't. Where the thing is gone or reshaped (no point for point), the move's own arithmetic."""
+    one = _pt(rec)
+    R = [rec] if one else rec
+    W = [was] if _pt(was) else was
+    N = [now] if _pt(now) else now
+    c, s = math.cos(move[0]), math.sin(move[0])
+    try:
+        if isinstance(W, list) and isinstance(N, list) and len(R) == len(W) == len(N):
+            out = [[round(float(n[0]) + c * (float(r[0]) - float(w[0])) - s * (float(r[1]) - float(w[1])), 4),
+                    round(float(n[1]) + s * (float(r[0]) - float(w[0])) + c * (float(r[1]) - float(w[1])), 4)] for r, w, n in zip(R, W, N)]
+        else:
+            out = [SH.moved(p, *move) for p in R]
+    except (TypeError, ValueError, IndexError):
+        return rec
+    return out[0] if one else out
+
+
+def _moved_note(note: Any, move: tuple, was: dict[str, Any], now: dict[str, Any]) -> Any:
+    """Carry-along's note of where a plan stood before it was moved (plan_carry.py), moved: that placement by the move,
+    and where each thing of this floor stood then (`stood`) carried along (_carry), so an offer still waiting is worked
+    out in the house's new frame. Another floor's things in it stay."""
+    if not isinstance(note, dict):
+        return note
+    out = SH.compose(note, *move) if fabric_truth.placement_is_readable(note) else dict(note)
+    stood = note.get("stood")
+    if isinstance(stood, dict):
+        out["stood"] = {kind: {k: _carry(v, was[kind][k], now.get(kind, {}).get(k), move) if k in was[kind] else v for k, v in items.items()}
+                        if isinstance(items, dict) and isinstance(was.get(kind), dict) else items for kind, items in stood.items()}
+    return out
+
+
+def _moved_pose(rec: Any, before: Any, now: Any, move: tuple) -> Any:
+    """Where an upload left a scan (scan_lofts.pose), carried along with its placement: the placement's new pose where
+    it was the same (POSE_SAME), so the lofts' and stairs' gate stays as it was; else moved by the move."""
+    from . import scan_lofts as SL  # noqa: PLC0415
+    b, a = SL.pose(before), SL.pose(now)
+    if not isinstance(rec, list) or b is None or a is None:
+        return rec
+    try:
+        if all(abs(float(x) - y) <= POSE_SAME for x, y in zip(rec, b)):
+            return a[:len(rec)]
+        return SL.pose(SH.compose(dict(zip(SL.POSE_KEYS, (float(v) for v in rec))), *move))[:len(rec)]
+    except (TypeError, ValueError):
+        return rec
+
+
+def _carry_scans(ms: Any, floor: str, place: dict[str, Any], was: dict[str, Any], now: dict[str, Any], move: tuple) -> None:
+    """On the room scans' records (maps store): the upload's pose of each scan the move carried (lofts_pose and
+    stairs_pose: B1 of the module's words), and each Keep that wrote onto this floor (a loft's room and edges, a stairs
+    piece), carried along so its Undo still finds them as it left them. Values are replaced, never edited in place."""
+    from . import scan_lofts as SL  # noqa: PLC0415
+    for m in ms.list_maps():
+        sc = m.get("scan") if isinstance(m, dict) and isinstance(m.get("scan"), dict) else None
+        if sc is None:
+            continue
+        mid = str(m.get("id"))
+        if mid in place:
+            before, after = place[mid]["before"], now["placements"].get(mid)
+            if isinstance(sc.get("lofts_pose"), list):
+                sc["lofts_pose"] = _moved_pose(sc["lofts_pose"], before, after, move)
+            elif (b := SL.pose(before)) is not None and all(abs(v) <= POSE_SAME for v in b[:3]) and SL.pose(after) is not None:
+                sc["lofts_pose"] = SL.pose(after)       # never recorded, and where a new plan starts: the gate's own default
+            if isinstance(sc.get("stairs_pose"), list):
+                sc["stairs_pose"] = _moved_pose(sc["stairs_pose"], before, after, move)
+        for lf in sc.get("lofts") or []:
+            k = lf.get("kept") if isinstance(lf, dict) and lf.get("state") == "kept" else None
+            if not isinstance(k, dict) or str(k.get("floor_id") or "") != floor:
+                continue
+            new = dict(k)
+            if isinstance(k.get("outline_m"), list):
+                new["outline_m"] = _carry(k["outline_m"], was["rooms"].get(k.get("room")), now["rooms"].get(k.get("room")), move)
+            if isinstance(k.get("barrier_points"), dict):
+                new["barrier_points"] = {bid: _carry(P, was["walls"].get(bid), now["walls"].get(bid), move) for bid, P in k["barrier_points"].items()}
+            lf["kept"] = new
+        for fl in sc.get("stairs") or []:
+            k = fl.get("kept") if isinstance(fl, dict) and fl.get("state") == "kept" else None
+            pc = (k or {}).get("piece")
+            if not isinstance(pc, dict) or str(pc.get("floor_id") or "") != floor or pc.get("x_m") is None or pc.get("y_m") is None:
+                continue
+            pid, same = k.get("piece_id"), ("floor_id", "x_m", "y_m", "rotation", "recipe")       # scan_stairs._take_away's test
+            w, n = was["pieces"].get(pid), now["pieces"].get(pid)
+            if w is not None and n is not None and all(pc.get(x) == w.get(x) for x in same):
+                fl["kept"] = {**k, "piece": {**pc, **{x: n.get(x) for x in ("x_m", "y_m", "rotation")}}}
+            else:
+                fl["kept"] = {**k, "piece": _moved_piece(pc, move)}
+
+
+def _moved_record(rec: dict[str, Any], move: tuple, was: dict[str, Any], now: dict[str, Any]) -> dict[str, Any]:
+    """A room scan's record of this floor, moved (a new record: an executor may hold the old one): its placement as
+    added, and each Take's outlines, placements and carry-along note its Undo compares with the house or puts back."""
+    new = dict(rec)
+    if fabric_truth.placement_is_readable(rec.get("placement")):
+        new["placement"] = SH.compose(rec["placement"], *move)
+    rooms = (rec.get("proposal") or {}).get("rooms") if isinstance(rec.get("proposal"), dict) else None
+    if isinstance(rooms, dict) and any(isinstance(a, dict) and a.get("state") == "taken" for a in rooms.values()):
+        moved = {}
+        for room, a in rooms.items():
+            if not (isinstance(a, dict) and a.get("state") == "taken"):
+                moved[room] = a
+                continue
+            b = dict(a)
+            if isinstance(a.get("outline_before"), list):
+                b["outline_before"] = [SH.moved(p, *move) for p in a["outline_before"]]
+            if isinstance(a.get("outline_after"), list):
+                b["outline_after"] = _carry(a["outline_after"], was["rooms"].get(room), now["rooms"].get(room), move)
+            for k in ("placement_before", "placement_after"):
+                if fabric_truth.placement_is_readable(a.get(k)):
+                    b[k] = SH.compose(a[k], *move)
+            if isinstance(a.get("note"), dict):
+                b["note"] = _moved_note(a["note"], move, was, now)
+            moved[room] = b
+        new["proposal"] = {**rec["proposal"], "rooms": moved}
+    return new
+
+
+def _moved_affine(aff: list, move: tuple) -> list[float]:
+    """A robovac link's to_m (its own map's units to the house's metres: [a, b, c, d, e, f], vacuum_import._apply)
+    followed by the move: the same rigid move every point of the floor takes."""
+    turn, about, shift = move
+    c, s = math.cos(turn), math.sin(turn)
+    a, b, c0, d, e, f = (float(v) for v in aff)
+    ox, oy = c0 - about[0], f - about[1]
+    return [c * a - s * d, c * b - s * e, c * ox - s * oy + about[0] + shift[0],
+            s * a + c * d, s * b + c * e, s * ox + c * oy + about[1] + shift[1]]
+
+
+def _moved_link(lk: dict[str, Any], move: tuple) -> dict[str, Any]:
+    """A robovac's link on this floor, moved: its to_m, its dock's place in the house and the fit it was made with,
+    and the links it keeps to put back (an anchoring's, an automatic line-up's on this same floor), so each Undo of
+    theirs puts back a link in the house's new frame."""
+    out = dict(lk)
+    if isinstance(lk.get("to_m"), list) and len(lk["to_m"]) == 6:
+        out["to_m"] = _moved_affine(lk["to_m"], move)
+    d = lk.get("dock")
+    if isinstance(d, dict) and d.get("x_m") is not None and d.get("y_m") is not None:
+        x, y = SH.moved((d["x_m"], d["y_m"]), *move)
+        out["dock"] = {**d, "x_m": x, "y_m": y}
+    if isinstance(lk.get("fit"), dict) and lk["fit"].get("origin_x_m") is not None:
+        out["fit"] = SH.compose(lk["fit"], *move)
+    if isinstance(lk.get("before_anchor"), dict):
+        out["before_anchor"] = _moved_link(lk["before_anchor"], move)
+    auto = lk.get("auto_linked")
+    if isinstance(auto, dict) and isinstance(auto.get("before"), dict) \
+            and str(auto["before"].get("floor_id") or DEFAULT_FLOOR_ID) == str(lk.get("floor_id") or DEFAULT_FLOOR_ID):
+        out["auto_linked"] = {**auto, "before": _moved_link(auto["before"], move)}
+    return out
+
+
+def _moved_spots(items: Any, floor: str, move: tuple) -> Any:
+    """A robovac's own records of where it stood (its walker's points, its Wi-Fi readings), those on this floor moved."""
+    if not isinstance(items, list):
+        return items
+    out = []
+    for r in items:
+        if isinstance(r, dict) and str(r.get("floor_id") or "") == floor and r.get("x_m") is not None and r.get("y_m") is not None:
+            x, y = SH.moved((r["x_m"], r["y_m"]), *move)
+            r = {**r, "x_m": x, "y_m": y}
+        out.append(r)
+    return out
+
+
+def _more_stores(hass: HomeAssistant) -> dict[str, Any]:
+    """The stores a floor's move writes beyond a scan's correction's (scan_correct._stores), by the ledger's names:
+    the scan records', each robovac's. Each holds `.data` and saves with async_save()."""
+    from . import robot_fleet as RF  # noqa: PLC0415
+    return {RECORDS: hass.data.get(DOMAIN, {}).get(DATA_SCAN_HISTORY), **{ROBOVAC + str(vs.robot_id): vs for vs in RF.loaded(hass)}}
+
+
+def _backup_keys(robots: list[str]) -> list[str]:
+    """What a move's and an Undo's backups hold: the stores of the scan's correction, the scan records', and each
+    robovac's whose records the move changes (robot ids)."""
+    from .robot_fleet import store_key  # noqa: PLC0415
+    return [MODEL_STORE_KEY, FABRIC_STORE_KEY, MAPS_STORE_KEY, CALIBRATION_STORE_KEY, SUBZONES_STORE_KEY, HOUSE3D_STORE_KEY,
+            SCAN_HISTORY_STORE_KEY, *(store_key(r) for r in robots)]
+
+
 async def move_floor(hass: HomeAssistant, floor_id: str, accept_warning: bool = False) -> dict[str, Any]:
     """Move the upper floor `floor_id` as a whole by its check's suggestion, after a backup (the module's words): {ok,
-    moved: {kind: n}, backup_id}."""
+    moved: {kind: n}, backup_id, lower}."""
     from . import house3d_store as H  # noqa: PLC0415
     from . import scan_correct as SC  # noqa: PLC0415 — its ledger's arithmetic: a copy of each record and its fingerprint
     from .ws_backup import _auto_backup  # noqa: PLC0415
     await _load_more(hass)
-    try:                                              # the check's arithmetic off the event loop, as the check's own
-        p, move, lower = await hass.async_add_executor_job(_the_move, hass, floor_id)
+    try:
+        p, move, lower = await _the_move(hass, floor_id)
     except Refused as err:
         if err.code == "nothing":
             _report(hass, ["refused_nothing"])
@@ -395,19 +754,25 @@ async def move_floor(hass: HomeAssistant, floor_id: str, accept_warning: bool = 
         raise Refused(warn["code"], warn["message"], needs="accept_warning")
     st = _stores(hass)
     mdl, ms, cal = st["model"], st["maps"], st["cal"]
-    w = _what_moves(hass, floor_id, move)
+    was = _places(hass, floor_id)
+    w = _what_moves(hass, floor_id, move, was)
     carry, plans = w["carry"], w["plans"]
+    hs, rec_ids = _records_on(hass, floor_id)
+    robots = _robots(hass, floor_id)
     backup_id = await _auto_backup(hass, "Before moving the floor '" + floor_id + "' over the floor below",
-                                   [MODEL_STORE_KEY, FABRIC_STORE_KEY, MAPS_STORE_KEY, CALIBRATION_STORE_KEY, SUBZONES_STORE_KEY, HOUSE3D_STORE_KEY])
+                                   _backup_keys([str(vs.robot_id) for vs, _paths in robots]))
     if not backup_id:
         _report(hass, ["refused_backup_failed"])
         raise Refused("backup_failed", "The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again.")
-    stores = st
+    stores = {**st, **_more_stores(hass)}
     points = sorted(carry["points"])
     paths: list = []
-    for path in SC._paths({**carry, "rooms": {**carry["rooms"], **w["circles"]}, "furniture": {k: [] for k in w["pieces"]}},
+    for path in SC._paths({**carry, "rooms": {**carry["rooms"], **w["circles"]}, "furniture": {k: [] for k in w["pieces"]}},  # noqa: SLF001
                           carry["map_id"], carry["map_id"], points) \
-            + [("maps", ["maps", {"id": m["id"]}]) for m in plans]:  # noqa: SLF001
+            + [("maps", ["maps", {"id": mid}]) for mid in [m["id"] for m in plans] + _kept_maps(ms, floor_id)] \
+            + [("house3d", ["lights", eid]) for eid in w["runs"]] \
+            + [(RECORDS, [SH.KEY, rid]) for rid in rec_ids] \
+            + [(ROBOVAC + str(vs.robot_id), q) for vs, qs in robots for q in qs]:
         if path not in paths:                         # each record once: a second copy would find the first put back
             paths.append(path)
     before = []
@@ -417,38 +782,67 @@ async def move_floor(hass: HomeAssistant, floor_id: str, accept_warning: bool = 
         before.append({"store": name, "path": path, "before": [] if v is SC._GONE else [copy.deepcopy(v)]})  # noqa: SLF001
     notes = mdl.data.get("plans_moved_from") if isinstance(mdl.data.get("plans_moved_from"), dict) else {}
     place = {m["id"]: {"before": copy.deepcopy(mdl.map_transform(m["id"])), "note": copy.deepcopy(notes.get(m["id"]))} for m in plans}
+    had, prior = LEDGER in mdl.data, mdl.data.get(LEDGER)
     moved: dict[str, int] = {}
     try:
         for m in plans:
             await mdl.async_put_map_placement(m["id"], SH.compose(place[m["id"]]["before"], *move), place[m["id"]]["note"])
-        kinds = [k for k in (*PC.KINDS, "openings")]
-        moved = dict(await PC.write_moves(hass, carry, kinds))
+        moved = dict(await PC.write_moves(hass, carry, [*PC.KINDS, "openings"]))
         for name, geo in w["circles"].items():
             if (await st["fabric"].async_correct_room(floor_id, name, geo)).get("ok"):
                 moved["rooms"] = moved.get("rooms", 0) + 1
         house = st["house3d"]
-        if w["pieces"] and house is not None:
+        if (w["pieces"] or w["runs"]) and house is not None:
             async with house.lock:
-                if await house.async_write(H.apply_edit(house.data, {"pieces": w["pieces"]})):
-                    moved["furniture"] = len(w["pieces"])
+                if await house.async_write(H.apply_edit(house.data, {k: v for k, v in (("pieces", w["pieces"]), ("lights", w["runs"])) if v})):
+                    moved["furniture"], moved["runs"] = len(w["pieces"]), len(w["runs"])
         for m in plans:
             await mdl.async_rederive_map_fracs(m["id"], m)
         if cal is not None:
             for m in plans:
                 await cal.async_remap_from_metres(m["id"])
             await cal.store.async_save(cal.data)
+        # What other presses recorded on this floor, carried along against where everything now stands.
+        now = _places(hass, floor_id)
+        _carry_scans(ms, floor_id, place, was, now, move)
         await ms.store.async_save(ms.data)
+        moved_notes = mdl.data.get("plans_moved_from")
+        for mid, v in place.items():
+            if v["note"] is not None and isinstance(moved_notes, dict):
+                moved_notes[mid] = _moved_note(v["note"], move, was, now)
+        if rec_ids and hs is not None:
+            for rid in rec_ids:
+                hs.data[SH.KEY][rid] = _moved_record(hs.data[SH.KEY][rid], move, was, now)
+            await hs.async_save()
+            moved["scans"] = len(rec_ids)
+        for vs, qs in robots:
+            if ["link"] in qs:
+                vs.data["link"] = _moved_link(vs.data["link"], move)
+            if ["pending"] in qs:
+                vs.data["pending"] = _moved_spots(vs.data.get("pending"), floor_id, move)
+            if any(q[0] == "wifi" for q in qs):
+                vs.data["wifi"] = {**vs.data["wifi"], **{q[1]: _moved_spots(vs.data["wifi"].get(q[1]), floor_id, move) for q in qs if q[0] == "wifi"}}
+            await vs.async_save()
+        moved.update(plans=len(plans) - w["robovac_maps"], robovac_maps=w["robovac_maps"], robovac_points=w["robovac_points"],
+                     robovacs=sum(1 for _vs, qs in robots if ["link"] in qs))
         items = []
         for b in before:
             s_ = stores.get(b["store"])
             items.append({**b, "after": SC._fp(SC._get(getattr(s_, "data", None), b["path"]) if s_ is not None else SC._GONE)})  # noqa: SLF001
-        mdl.data.setdefault(LEDGER, {})[floor_id] = {
-            "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "lower": lower["id"], "backup_id": backup_id, "items": items,
-            "move": {"turn": move[0], "about": list(move[1]), "shift": list(move[2])}, "source": p["source"],
-            "placements": {mid: {**v, "after": SC._fp(mdl.map_transform(mid))} for mid, v in place.items()}}  # noqa: SLF001
+        s = p["suggest"]
+        entry = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "lower": lower["id"], "lower_name": lower["name"], "backup_id": backup_id,
+                 "items": items, "move": {"turn": move[0], "about": list(move[1]), "shift": list(move[2])}, "source": p["source"],
+                 "moves_m": s["moves_m"], "robovac": w["robovac_maps"] + w["robovac_points"] + moved["robovacs"],
+                 "placements": {mid: {**v, "after": SC._fp(mdl.map_transform(mid))} for mid, v in place.items()}}  # noqa: SLF001
+        # The ledger replaced, never edited in place: on a failure below `prior` is what memory goes back to (C5).
+        mdl.data[LEDGER] = {**(prior if isinstance(prior, dict) else {}), floor_id: [*_moves(mdl, floor_id), entry]}
         await mdl.store.async_save(mdl.data)
     except Exception:
         _LOGGER.exception("PadSpan: moving a floor over the one below failed; putting everything back")
+        if had:                                       # memory says no move happened, before any save below writes it
+            mdl.data[LEDGER] = prior
+        else:
+            mdl.data.pop(LEDGER, None)
         await _put_back(hass, before, force=True)
         for mid, v in place.items():
             await mdl.async_put_map_placement(mid, v["before"], v["note"], exact=True)
@@ -462,38 +856,75 @@ async def move_floor(hass: HomeAssistant, floor_id: str, accept_warning: bool = 
 
 
 async def _put_back(hass: HomeAssistant, items: list[dict], force: bool = False) -> tuple[int, int]:
+    """Each record put back while still as the move left it (`force`: a move cut short): a scan's correction's own
+    put-back for its stores, and the same rule here for the scan records' and the robovacs' (whose records are
+    replaced whole, never edited in place)."""
     from . import scan_correct as SC  # noqa: PLC0415 — the same put-back as a scan's correction: each record while still as left
-    return await SC._put_back(hass, items, force=force)  # noqa: SLF001
+    more = _more_stores(hass)
+    mine = [it for it in items if it["store"] == RECORDS or it["store"].startswith(ROBOVAC)]
+    done, left = await SC._put_back(hass, [it for it in items if not (it["store"] == RECORDS or it["store"].startswith(ROBOVAC))], force=force)  # noqa: SLF001
+    touched: dict[str, Any] = {}
+    for it in mine:
+        s_ = more.get(it["store"])
+        data = getattr(s_, "data", None)
+        if data is None:
+            continue
+        if not force and SC._fp(SC._get(data, it["path"])) != it["after"]:  # noqa: SLF001
+            left += 1
+            continue
+        SC._put(data, it["path"], it["before"][0] if it["before"] else SC._GONE)  # noqa: SLF001
+        touched[it["store"]] = s_
+        done += 1
+    for s_ in touched.values():
+        await s_.async_save()
+    return done, left
 
 
 async def undo(hass: HomeAssistant, floor_id: str) -> dict[str, Any]:
-    """Put back everything the floor's last move changed: {ok, put_back, left_as_is}. Refused when a plan of the floor
-    was moved again since (the backup taken before the move is then the way back)."""
+    """Put back everything the floor's newest move changed: {ok, put_back, left_as_is}. Refused when a plan of the floor
+    was moved again since (the backup taken before the move is then the way back). An older move of the floor is then
+    the one its Undo puts back."""
     from . import scan_correct as SC  # noqa: PLC0415
     from .ws_backup import _auto_backup  # noqa: PLC0415
     st = _stores(hass)
     mdl = st["model"]
-    led = ((mdl.data.get(LEDGER) or {}) if mdl is not None else {}).get(floor_id)
-    if not isinstance(led, dict):
+    moves = _moves(mdl, floor_id)
+    if not moves:
         raise Refused("nothing", "There is no move of this floor to undo.")
+    led = moves[-1]
     pl = led.get("placements") or {}
     if any(SC._fp(mdl.map_transform(mid)) != v.get("after") for mid, v in pl.items()):  # noqa: SLF001
         _report(hass, ["undo_refused"])
         raise Refused("moved_since", "A plan of this floor was moved again since, so the move can't be undone here. "
                       "Restore the backup made before it instead (Manage, Data, Backup & Restore).")
     await _load_more(hass)
-    backup_id = await _auto_backup(hass, "Before undoing a floor's move over the floor below",
-                                   [MODEL_STORE_KEY, FABRIC_STORE_KEY, MAPS_STORE_KEY, CALIBRATION_STORE_KEY, SUBZONES_STORE_KEY, HOUSE3D_STORE_KEY])
+    await SH.async_get_store(hass)
+    robots = sorted({it["store"][len(ROBOVAC):] for it in led.get("items") or [] if str(it.get("store") or "").startswith(ROBOVAC)})
+    backup_id = await _auto_backup(hass, "Before undoing a floor's move over the floor below", _backup_keys(robots))
     if not backup_id:
         raise Refused("backup_failed", "The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again.")
-    done, left = await _put_back(hass, led.get("items") or [])
-    for mid, v in pl.items():
-        await mdl.async_put_map_placement(mid, v["before"], v["note"], exact=True)
-    ledger = mdl.data.get(LEDGER) or {}
-    ledger.pop(floor_id, None)
-    if not ledger:
+    try:
+        done, left = await _put_back(hass, led.get("items") or [])
+        for mid, v in pl.items():
+            await mdl.async_put_map_placement(mid, v["before"], v["note"], exact=True)
+    except Exception:
+        # The ledger keeps the move (memory and file as they were): a second Undo puts back what is still as it left.
+        _LOGGER.exception("PadSpan: undoing a floor's move failed part way")
+        _report(hass, ["refused_failed"])
+        raise Refused("undo_failed", "The undo couldn't be finished. Restore the backup made before the move instead "
+                      "(Manage, Data, Backup & Restore).") from None
+    # Done: memory says so, whether or not the file's save below goes through (C5).
+    ledger = {k: v for k, v in (mdl.data.get(LEDGER) or {}).items() if k != floor_id}
+    if len(moves) > 1:
+        ledger[floor_id] = moves[:-1]
+    if ledger:
+        mdl.data[LEDGER] = ledger
+    else:
         mdl.data.pop(LEDGER, None)
-    await mdl.store.async_save(mdl.data)
+    try:
+        await mdl.store.async_save(mdl.data)
+    except Exception:  # noqa: BLE001 — the undo stands; the next save of the model writes its ledger
+        _LOGGER.exception("PadSpan: a floor's move was undone, but its ledger could not be saved")
     _invalidate(hass)
     _report(hass, ["undone"])
     return {"ok": True, "put_back": done, "left_as_is": left, "backup_id": backup_id}
@@ -530,7 +961,7 @@ async def ws_floor_stack_check(hass: HomeAssistant, connection, msg) -> None:
     """Whether each floor sits over the one below, by the house's stairwells, outside walls and scans of several
     storeys, and the move suggested where one is off. Writes nothing."""
     async def work() -> dict[str, Any]:
-        return await hass.async_add_executor_job(check, hass)
+        return await check(hass)
     await _answer(connection, msg, work)
 
 
@@ -541,7 +972,7 @@ _FLOOR = vol.All(str, vol.Length(min=1, max=64))
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_floor_stack_preview(hass: HomeAssistant, connection, msg) -> None:
-    """What moving a floor over the one below would move, and what stays. Writes nothing."""
+    """What moving a floor over the one below would move. Writes nothing."""
     async def work() -> dict[str, Any]:
         return await preview_move(hass, msg["floor_id"])
     await _answer(connection, msg, work)
@@ -552,7 +983,7 @@ async def ws_floor_stack_preview(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_floor_stack_move(hass: HomeAssistant, connection, msg) -> None:
-    """Move a floor as a whole by the check's suggestion, after a backup: its plans and everything on it."""
+    """Move a floor as a whole by the check's suggestion, after a backup: its plans, everything on it and the robovac."""
     async def work() -> dict[str, Any]:
         async with _lock(hass):
             return await move_floor(hass, msg["floor_id"], msg.get("accept_warning", False))
@@ -563,7 +994,7 @@ async def ws_floor_stack_move(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_floor_stack_undo(hass: HomeAssistant, connection, msg) -> None:
-    """Undo a floor's move: each record put back while still as the move left it."""
+    """Undo a floor's newest move: each record put back while still as the move left it."""
     async def work() -> dict[str, Any]:
         async with _lock(hass):
             return await undo(hass, msg["floor_id"])

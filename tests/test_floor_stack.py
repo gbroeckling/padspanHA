@@ -1,7 +1,8 @@
 """The floor-stacking check (research "House mapping hard cases", build 10, 2026-12-21): each floor against the one below,
 by every kind of evidence the house holds (a scan of both storeys, the stairwell drawn on both floors, the outside walls)
 through one method, said plainly; a floor found off moved as a whole only on the owner's press, after a backup, with an
-Undo; the robovac's map and points left where they are; a doubtful suggestion asking a second press.
+Undo; the robovac's map and points moved with it (a floor moved whole changes no size); a doubtful suggestion asking a
+second press.
 
 Held on made-up floors (pure) and on the made-up house of tests/test_plan_carry.py with an upper floor added. No real
 house data.
@@ -158,7 +159,7 @@ def test_move_carries_the_floor_whole_after_a_backup_and_undo_puts_it_back(monke
     now = _upper(mdl, cal, h)
     for k in ("office", "rx", "light", "wall"):
         assert now[k][0] == pytest.approx(was[k][0] - 0.4, abs=0.03) and now[k][1] == pytest.approx(was[k][1], abs=0.03), k
-    assert now["points"]["cp_u"][0] == pytest.approx(2.0, abs=0.03) and now["points"]["cp_r"] == was["points"]["cp_r"], "the robovac's point stays"
+    assert now["points"]["cp_u"][0] == pytest.approx(2.0, abs=0.03) and now["points"]["cp_r"][0] == pytest.approx(2.0, abs=0.03), "the robovac's point too"
     assert now["piece"][0] == pytest.approx(8.0, abs=0.03) and now["piece"][2] == pytest.approx(90.0, abs=0.5) and now["plan"] == pytest.approx(0.0, abs=0.03)
     assert _main(mdl) == main, "the floor below never moves"
     assert _call(FS.ws_floor_stack_check, h, conn)["pairs"][0]["verdict"] == "lined_up"

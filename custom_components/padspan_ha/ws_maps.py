@@ -1138,6 +1138,7 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
     # this floor is drawn unasked.
     try:
         from . import scan_history as SH  # noqa: PLC0415
+        await SH.async_get_store(hass)
         links = SH.storey_links(hass)
     except Exception:  # noqa: BLE001 — no links: the storey is asked
         _quiet_error("ws_maps:scan_create_links")
@@ -1146,8 +1147,9 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
     def read() -> tuple[dict, dict | None, dict | None, list]:
         raw = base64.b64decode(msg["file_base64"])
         said["raw"] = raw
+        said["linked"] = links.get(SH.sha_of(raw)) or {} if links else {}
         parsed = PF.parse_plan_file(raw, across_m=across, level=msg.get("level"), floor_id=floor_id, area_names=names,
-                                    storey_links=links.get(SH.sha_of(raw)) if links else None)
+                                    storey_links=said["linked"] or None)
         if parsed.get("level") and len(parsed.get("levels") or []) > 1:
             # The file's other storeys' walls, kept with its record (scan_history: where they say the floors above and
             # below stand, floor_stack.py).
@@ -1353,7 +1355,10 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
     # The usage report (telemetry.SCAN_STOREY_EVENTS): a storey of a scan of several drawn (asked, or known from the same
     # file drawn before), its other storeys matched to floors, curved walls drawn as arcs or chords, a room's label
     # naming the floor's rooms. Counts only.
-    _scan_words(hass, "scan_storey", [*(["drawn", "picked" if msg.get("level") else "linked"] if lv else []),
+    # Drawn, and how its storey was chosen: picked, or linked from the same file drawn before (a file with one storey
+    # to draw has it drawn as the only one: neither).
+    how = "picked" if msg.get("level") else "linked" if lv and (said.get("linked") or {}).get(lv.get("id")) == floor_id else None
+    _scan_words(hass, "scan_storey", [*(["drawn", *([how] if how else [])] if lv else []),
                                       *(["others_matched"] if any(o.get("floor_id") for o in storeys) else []),
                                       *(["curve_arc"] * int((parsed.get("curves") or {}).get("arc") or 0)),
                                       *(["curve_chord"] * int((parsed.get("curves") or {}).get("chord") or 0)),
@@ -1397,3 +1402,8 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
                                        **({"storeys": {"level": info["scan"].get("level"), "others": storeys}} if lv else {}),
                                        **({"rescan_of": history["rescan_of"]} if history.get("rescan_of") else {}),
                                        "skipped": info["scan"]["skipped"], "scale": parsed.get("scale") or "file"})
+    # After the reply: a later scan's place built on the scans before it (scan_history: off the event loop, kept for its
+    # card), and the lofts its place's scans show together laid on its record.
+    if history.get("rescan_of"):
+        from . import scan_history as SH  # noqa: PLC0415
+        await SH.async_after_upload(hass, info, frame)

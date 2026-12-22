@@ -79,14 +79,16 @@ function house(o = {}) {
         added: { tops: 3, stairs: 2, furniture: 8 }, confirmed: { walls: 14 } },
       { id: "imp_c", name: "Kitchen scan copy", at: "2026-12-21T10:05:00Z", file: "dxf", dropped: false, same_capture_as: "imp_b", added: {}, confirmed: { walls: 14 } }],
       known: { walls: { n: 14, agreed: 14 }, openings: { n: 11, agreed: 0 }, objects: { n: 10, agreed: 0 }, floors: { n: 1, agreed: 0 }, sections: { n: 1, agreed: 0 } },
-      tops: 3, lofts: { n: 1, hints: 0, outlines: [] }, lined_up: { ok: true, moved_m: 0.06 },
-      changes: h.answered ? [] : [{ key: "wall:2:imp_b", kind: "wall_moved", scan: "imp_b", by_m: 0.12, a: [0.9, 0.1], b: [0.9, 0.9], to: [[0.92, 0.1], [0.92, 0.9]] },
-        { key: "object:3:imp_b", kind: "furniture_moved", scan: "imp_b", what: "sofa", a: [0.3, 0.5], b: [0.6, 0.5] }],
+      tops: 3, lofts: { n: 1, hints: 0, outlines: [] }, lined_up: { ok: true, moved_m: 0.06, shift_m: 0.06, turn_deg: 12, ask: true, flip: false, door: false },
+      changes: h.answered ? [] : [{ key: "wall:imp_a#2:imp_b", kind: "wall_moved", scan: "imp_b", by_m: 0.12, a: [0.9, 0.1], b: [0.9, 0.9], to: [[0.92, 0.1], [0.92, 0.9]] },
+        { key: "object:imp_a#3:imp_b", kind: "furniture_moved", scan: "imp_b", what: "sofa", a: [0.3, 0.5], b: [0.6, 0.5] }],
+      answered: h.answered ? [{ key: "wall:imp_a#2:imp_b", kind: "wall_moved", scan: "imp_b", by_m: 0.12, answer: "accepted", a: [0.9, 0.1], b: [0.9, 0.9] }] : [],
       drawing: { walls: [[0.1, 0.1, 0.9, 0.1], [0.9, 0.1, 0.9, 0.9]] },
       rooms: [{ room: "Kitchen", area_drawn: 12, area_new: 12.4, gap_m: 0.12, can_take: true, state: h.rooms.Kitchen || "open" }] }),
     "padspan_ha/scan_place_drop": (p) => { h.dropped = p.drop; return { ok: true, dropped: p.drop ? [p.scan] : [] }; },
-    "padspan_ha/scan_place_change": () => { h.answered = true; return { ok: true }; },
-    "padspan_ha/scan_rescan_take": (p) => { h.rooms[p.room] = "taken"; return { ok: true, room: p.room, backup_id: "bk_2", laid: true }; },
+    "padspan_ha/scan_place_change": (p) => { h.answered = p.answer !== "ask"; return { ok: true }; },
+    "padspan_ha/scan_rescan_take": (p) => { if (!p.accept_turn) return { ok: false, code: "turn", needs: "accept_turn", turn_deg: 12 };
+      h.rooms[p.room] = "taken"; return { ok: true, room: p.room, backup_id: "bk_2", laid: true }; },
     "padspan_ha/scan_rescan_keep": (p) => { h.rooms[p.room] = "kept_drawn"; return { ok: true }; },
     "padspan_ha/scan_rescan_undo": (p) => { delete h.rooms[p.room]; return { ok: true, put_back: 2, left_as_is: 0 }; },
     "padspan_ha/floor_stack_check": () => ({ ok: true, pairs: [pair()], moved: h.moved ? { upper: { at: "2026-12-21", lower: "main" } } : {} }),
@@ -165,18 +167,29 @@ const text = (n) => (n && n.textContent) || "";
   check("Place: each scan with what it added, one capture exported twice counted once",
     text(q(card, '[data-place-scan="imp_b"]')).includes("Added: 3 walls' tops, 2 flights of stairs, 8 pieces of furniture. Confirmed: 14 walls.")
     && text(q(card, '[data-place-scan="imp_b"]')).includes("(this scan)") && text(q(card, '[data-place-scan="imp_c"]')).includes("The same capture as Kitchen scan, exported again: counted once."));
-  check("Place: a wall moved needs the owner, furniture is gentle", text(q(card, '[data-place-change="wall:2:imp_b"]')).includes("A wall stands 12 cm from where the scans before had it.")
-    && text(q(q(card, '[data-place-change="object:3:imp_b"]'), '[data-place="accept"]')).includes("Seen: use where it is now"));
-  q(q(card, '[data-place-change="wall:2:imp_b"]'), '[data-place="accept"]').click(); await settle(); root = await render(h);
+  check("Place: how this scan was lined up, and that Take asks before turning its plan", text(q(card, '[data-rescan="lined"]')).includes("moved 6 cm and turned 12°")
+    && text(q(card, '[data-rescan="lined"]')).includes("Take asks before it turns it"));
+  check("Place: a wall moved needs the owner, furniture is gentle", text(q(card, '[data-place-change="wall:imp_a#2:imp_b"]')).includes("A wall stands 12 cm from where the scans before had it.")
+    && text(q(q(card, '[data-place-change="object:imp_a#3:imp_b"]'), '[data-place="accept"]')).includes("Seen: use where it is now"));
+  q(q(card, '[data-place-change="wall:imp_a#2:imp_b"]'), '[data-place="accept"]').click(); await settle(); root = await render(h);
   const ch = sent(h, "padspan_ha/scan_place_change");
-  check("Place: a change's answer is sent by its key", ch.length === 1 && ch[0].key === "wall:2:imp_b" && ch[0].answer === "accept" && !q(q(root, '[data-rescan="card"]'), "[data-place-change]"));
+  check("Place: a change's answer is sent by its key", ch.length === 1 && ch[0].key === "wall:imp_a#2:imp_b" && ch[0].answer === "accept" && !q(q(root, '[data-rescan="card"]'), "[data-place-change]"));
+  const ans = q(q(root, '[data-rescan="card"]'), '[data-place-answered="wall:imp_a#2:imp_b"]');
+  check("Place: a change answered stays listed, with Ask again", !!ans && text(ans).includes("Answered: the later scan's taken.") && !!q(ans, '[data-place="ask"]'));
+  q(ans, '[data-place="ask"]').click(); await settle(); root = await render(h);
+  check("Place: Ask again sends ask, and the change is asked again", sent(h, "padspan_ha/scan_place_change")[1].answer === "ask"
+    && !!q(q(root, '[data-rescan="card"]'), '[data-place-change="wall:imp_a#2:imp_b"]'));
   q(q(q(root, '[data-rescan="card"]'), '[data-place-scan="imp_a"]'), '[data-place="drop"]').click(); await settle(); root = await render(h);
   const dr = sent(h, "padspan_ha/scan_place_drop");
   check("Place: a scan left out, and said so with its Put it back", dr.length === 1 && dr[0].scan === "imp_a" && dr[0].drop === true
     && text(q(q(root, '[data-rescan="card"]'), '[data-place-scan="imp_a"]')).includes("Left out") && !!q(q(q(root, '[data-rescan="card"]'), '[data-place-scan="imp_a"]'), '[data-place="restore"]'));
   q(q(q(root, '[data-rescan="card"]'), '[data-rescan-room="Kitchen"]'), '[data-rescan="take"]').click(); await settle(); root = await render(h);
-  check("Place: Take sends the room, and is said", sent(h, "padspan_ha/scan_rescan_take").length === 1 && sent(h, "padspan_ha/scan_rescan_take")[0].room === "Kitchen"
-    && text(q(root, '[data-rescan="card"]')).includes("Kitchen now has the new scan's outline."));
+  check("Place: Take turning the plan asks first, nothing taken", sent(h, "padspan_ha/scan_rescan_take").length === 1
+    && text(q(root, '[data-rescan="card"]')).includes("turns its plan by 12°") && !!q(q(root, '[data-rescan="card"]'), '[data-rescan="take-turned"]'));
+  q(q(root, '[data-rescan="card"]'), '[data-rescan="take-turned"]').click(); await settle(); root = await render(h);
+  const tk = sent(h, "padspan_ha/scan_rescan_take");
+  check("Place: Take sends the room, and is said", tk.length === 2 && tk[1].room === "Kitchen" && tk[1].accept_turn === true
+    && text(q(root, '[data-rescan="card"]')).includes("Kitchen now has the outline its scans show together."));
   q(q(root, '[data-rescan="card"]'), '[data-rescan="undo"]').click(); await settle(); root = await render(h);
   q(q(root, '[data-rescan="card"]'), '[data-rescan="keep"]').click(); await settle(); root = await render(h);
   check("Place: Undo and Keep as drawn send", sent(h, "padspan_ha/scan_rescan_undo").length === 1 && sent(h, "padspan_ha/scan_rescan_keep").length === 1
@@ -192,7 +205,7 @@ const text = (n) => (n && n.textContent) || "";
   check("Stack: what it said counted once", h.events.filter(e => e.startsWith("floor_stack:")).join() === "floor_stack:seen_offset");
   q(line, '[data-stack="open"]').click(); await settle(); root = await render(h);
   const card = q(root, '[data-stack="card"]');
-  check("Stack: Review says what moves and what stays", text(card).includes("2 plans, 5 rooms, 3 receivers, 7 calibration points") && text(card).includes("The robovac's map and the points it recorded stay where they are"));
+  check("Stack: Review says what moves and what stays", text(card).includes("2 plans, 5 rooms, 3 receivers, 7 calibration points") && text(card).includes("The robovac's map, its link and the 2 points it recorded move with it"));
   q(card, '[data-stack="move"]').click(); await settle(); root = await render(h);
   check("Stack: Move sends the floor, and is said", sent(h, "padspan_ha/floor_stack_move").length === 1 && sent(h, "padspan_ha/floor_stack_move")[0].floor_id === "upper"
     && text(q(root, '[data-stack="line"]')).includes("Moved: the floor now sits over Main."));

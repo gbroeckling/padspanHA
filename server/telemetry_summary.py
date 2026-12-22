@@ -770,7 +770,8 @@ _SCAN_HISTORY = tuple(f"scan_history:{w}" for w in ("record", "rescan", "place_2
                                                      "added_tops", "added_openings", "added_stairs", "added_furniture", "added_floors",
                                                      "added_lofts", "compared", "lined_up", "not_lined_up", "changes_shown", "change_accepted",
                                                      "change_kept", "change_asked", "dropped", "restored", "taken", "kept_drawn", "undone",
-                                                     "refused_no_outline", "refused_backup_failed", "refused_failed"))
+                                                     "refused_no_outline", "refused_backup_failed", "refused_failed", "left_out_not_lined_up",
+                                                     "left_out_apart", "turn_asked", "taken_turned", "refused_not_lined_up"))
 _FLOOR_STACK = tuple(f"floor_stack:{w}" for w in ("seen_offset", "seen_lined_up", "seen_unsure", "seen_none", "moved", "moved_by_scan",
                                                    "moved_by_stairs", "moved_by_outline", "shift_lt20", "shift_20_50", "shift_gt50", "turned",
                                                    "moved_warned", "undone", "undo_refused", "refused_nothing", "refused_backup_failed",

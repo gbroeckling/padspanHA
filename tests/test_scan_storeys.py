@@ -103,6 +103,39 @@ def test_a_plan_file_asks_which_storey_unless_one_is_said_or_linked():
     assert PF.parse_plan_file(_bytes(only))["levels"] == [{"id": RP.LEVEL_ID, "name": RP.LEVEL_NAME, "elevation_m": 0.0}]
 
 
+def _nothing_to_draw(room: dict) -> dict:
+    """A storey's room left with its table and its label only: no wall, floor, door, window or opening to draw."""
+    for k in ("walls", "floors", "doors", "windows", "openings"):
+        room[k] = []
+    return room
+
+
+def test_a_file_of_several_storeys_with_one_to_draw_reads_that_one_and_says_it(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Review 2026-12-21: such a file was read as every storey together, so its one storey was drawn with no storey said
+    and without its heights (its lofts and stairs); and a storey picked kept the empty ones, each then sent to a floor."""
+    for empty, drawn, name in ((1, "story_0", "Storey 1"), (0, "story_1", "Storey 2")):
+        doc = _two_storeys()
+        _nothing_to_draw(doc["rooms"][empty])
+        p = PF.parse_plan_file(_bytes(doc), floor_id="main")
+        assert p["level"] == drawn and [(lv["id"], lv["name"]) for lv in p["levels"]] == [(drawn, name)]
+        assert {r["level_id"] for r in p["rooms"]} == {drawn} and "scan3d" in p
+    # Three storeys, the top one with nothing to draw: the two that have are asked, and once one is picked only the
+    # other is said.
+    doc = _two_storeys()
+    doc["rooms"].append(_nothing_to_draw(_scanned_room(0.0, 0.0, story=2, below=-4.0)))
+    with pytest.raises(PF.PlanFileError) as e:
+        PF.parse_plan_file(_bytes(doc), floor_id="main")
+    assert [lv["id"] for lv in e.value.levels] == ["story_0", "story_1"]
+    assert [lv["id"] for lv in PF.parse_plan_file(_bytes(doc), level="story_0")["levels"]] == ["story_0", "story_1"]
+    # Uploaded: drawn unasked, said as the storey drawn, with no other storey to send anywhere.
+    h, conn, mdl, ms, cal = _upload_house(monkeypatch, tmp_path, disk)
+    doc = _two_storeys()
+    _nothing_to_draw(doc["rooms"][1])
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(doc), name="")
+    assert out["ok"] is True and out["storeys"]["level"]["id"] == "story_0" and out["storeys"]["others"] == []
+    assert out["map"]["scan"]["level"]["name"] == "Storey 1"
+
+
 # ═══ curved walls ═════════════════════════════════════════════════════════════
 
 def _curved(r=2.0, a0=0.0, a1=math.pi / 2, unit="rad", trust=True) -> dict:
@@ -172,7 +205,7 @@ def test_a_scan_of_two_storeys_asks_draws_the_one_picked_and_says_where_the_othe
     out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_two_storeys()), level="story_0", name="")
     assert out["ok"] is True and out["rooms"] == 1
     assert out["storeys"]["level"]["id"] == "story_0" and [(o["id"], o["floor_id"], o["height_differs"]) for o in out["storeys"]["others"]] == [("story_1", "upper", False)]
-    rec = next(r for r in ms.data[SH.KEY].values() if r["map_id"] == out["map"]["id"])
+    rec = next(r for r in SH._stored(SH._hist(h)).values() if r["map_id"] == out["map"]["id"])  # noqa: SLF001
     assert rec["level"]["id"] == "story_0" and [o["id"] for o in rec["other_storeys"]] == ["story_1"] and len(rec["other_storeys"][0]["walls"]) == 4
     # The same file on the floor above: its storey there drawn unasked.
     again = _call(WM.ws_maps_scan_create, h, conn, floor_id="upper", file_base64=_b64(_two_storeys()), name="")
@@ -268,6 +301,87 @@ def test_a_flight_whose_top_is_at_the_scans_floor_goes_on_the_floor_below(monkey
     mdl.data["map_transforms"]["s9"]["floor_id"] = "upper"
     pv = _call(SS.ws_scan_stairs_preview, h, conn, map_id="s9")
     assert (pv["stairs"][0]["floor"], pv["stairs"][0]["to_floor"]) == ("Main", "Upper")
+
+
+def _where(floors, base, rise, here):
+    on, to, z = SS._where(floors, base, rise, here)  # noqa: SLF001
+    return on and on["id"], to and to["id"], z
+
+
+def test_a_flight_leaves_the_floor_its_middle_stands_over_from_its_landing_where_it_has_one():
+    """Pure. Review 2026-12-21: read by whether its top or its foot was at the scan's floor, a dog-leg down from the
+    scan's floor had its upper flight set on the floor below at floor level (not on its landing), and its lower flight,
+    which reaches only the landing, on the scan's own floor. Main at 0 and Upper 2.8 m up, as the house says them."""
+    main, upper, mid = ({"id": "main", "name": "Main", "base_m": 0.0}, {"id": "upper", "name": "Upper", "base_m": 2.8},
+                        {"id": "mid", "name": "Mid", "base_m": 1.4})
+    from_main = [(main, 0.0, SS.FOOT_TOL_M), (upper, 2.8, SH.FLOOR_HEIGHT_TOL_M)]
+    from_upper = [(main, -2.8, SH.FLOOR_HEIGHT_TOL_M), (upper, 0.0, SS.FOOT_TOL_M)]
+    # A dog-leg scanned on the floor it leaves: the lower flight from the floor, the upper from its landing 1.4 m up.
+    assert _where(from_main, 0.0, 1.4, "main") == ("main", "upper", 0.0)
+    assert _where(from_main, 1.4, 1.4, "main") == ("main", "upper", 1.4)
+    # ...and scanned on the floor it reaches: the same two flights, both leaving the floor below.
+    assert _where(from_upper, -2.8, 1.4, "upper") == ("main", "upper", 0.0)
+    assert _where(from_upper, -1.4, 1.4, "upper") == ("main", "upper", 1.4)
+    # A storey of 3.1 m in a house left at the default 2.8 m: a whole flight down still leaves the floor below, from it.
+    assert _where(from_upper, -3.1, 3.1, "upper") == ("main", "upper", 0.0)
+    # A split level the house has as a floor 1.4 m up: the flight to it goes up to it, the flight from it leaves it.
+    split = [(main, 0.0, SS.FOOT_TOL_M), (mid, 1.4, SH.FLOOR_HEIGHT_TOL_M), (upper, 2.8, SH.FLOOR_HEIGHT_TOL_M)]
+    assert _where(split, 0.0, 1.4, "main") == ("main", "mid", 0.0) and _where(split, 1.4, 1.4, "main") == ("mid", "upper", 0.0)
+    # Two floors at the scan's floor's height: the scan's own. No floor under the flight: none.
+    twin = {"id": "wing", "name": "Wing", "base_m": 0.0}
+    assert _where([(twin, 0.0, SH.FLOOR_HEIGHT_TOL_M), *from_main], 0.0, 2.8, "main") == ("main", "upper", 0.0)
+    assert _where(from_main, -2.8, 2.8, "main") == (None, None, 0.0)
+
+
+def test_a_flight_from_a_landing_is_said_and_kept_from_it(monkeypatch, tmp_path, disk):  # noqa: F811
+    h, conn, mdl, ms, cal = _stairs_house(monkeypatch, tmp_path, disk)
+    m = ms.get_map("s9")
+    st = m["scan"]["stairs"][0]
+    st["base_m"], st["rise_m"] = -1.4, 1.4                 # the upper flight of a dog-leg down from the scan's floor
+    m["floor_id"] = mdl.data["map_transforms"]["s9"]["floor_id"] = "upper"
+    pv = _call(SS.ws_scan_stairs_preview, h, conn, map_id="s9")["stairs"][0]
+    assert (pv["floor"], pv["to_floor"], pv["landing_m"]) == ("Main", "Upper", 1.4)
+    out = _call(SS.ws_scan_stairs_keep, h, conn, map_id="s9", stairs=1)
+    assert out["ok"] is True and (out["floor"], out["to_floor"], out["landing_m"]) == ("Main", "Upper", 1.4)
+    (piece,) = _pieces(h).values()
+    assert piece["floor_id"] == "main" and piece["z_m"] == 1.4 and piece["recipe"]["params"]["to_floor"] == "upper"
+    assert _call(SS.ws_scan_stairs_undo, h, conn, map_id="s9", stairs=1)["put_back"] == 1
+    # A scan of several storeys measured the floor below 2.5 m down (its record's storeys): that height, not the house's
+    # 2.8 m, says how high the landing is.
+    _run(SH.async_get_store(h)).data[SH.KEY]["imp_00000001"] = {
+        "map_id": "s9", "level": {"id": "story_1", "name": "Storey 2", "n": 2, "elevation_m": 2.5, "named": False},
+        "levels": [{"id": "story_0", "name": "Storey 1", "n": 1, "elevation_m": 0.0, "named": False},
+                   {"id": "story_1", "name": "Storey 2", "n": 2, "elevation_m": 2.5, "named": False}]}
+    st["base_m"], st["rise_m"] = -1.2, 1.2
+    pv = _call(SS.ws_scan_stairs_preview, h, conn, map_id="s9")["stairs"][0]
+    assert (pv["floor"], pv["to_floor"], pv["landing_m"]) == ("Main", "Upper", 1.3)
+    # A whole flight from the floor: no landing said.
+    st["base_m"], st["rise_m"] = -2.5, 2.5
+    assert "landing_m" not in _call(SS.ws_scan_stairs_preview, h, conn, map_id="s9")["stairs"][0]
+
+
+def test_a_save_that_fails_leaves_the_stairs_entry_as_the_file_has_it(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Review 2026-12-21: SafeStore answers a write that didn't reach the disk with False, which went unread, so memory
+    said kept or set aside while the file did not."""
+    h, conn, mdl, ms, cal = _stairs_house(monkeypatch, tmp_path, disk)
+    st = ms.get_map("s9")["scan"]["stairs"][0]
+    saves = ms.store.async_save
+
+    async def fails(data):
+        return False
+
+    monkeypatch.setattr(ms.store, "async_save", fails)
+    assert _call(SS.ws_scan_stairs_not, h, conn, map_id="s9", stairs=1)["code"] == "save_failed" and st["state"] == "open"
+    assert _call(SS.ws_scan_stairs_keep, h, conn, map_id="s9", stairs=1)["code"] == "failed"
+    assert st["state"] == "open" and "kept" not in st and _pieces(h) == {}          # and what it wrote put back
+    monkeypatch.setattr(ms.store, "async_save", saves)
+    assert _call(SS.ws_scan_stairs_keep, h, conn, map_id="s9", stairs=1)["ok"] is True
+    monkeypatch.setattr(ms.store, "async_save", fails)
+    assert _call(SS.ws_scan_stairs_undo, h, conn, map_id="s9", stairs=1)["code"] == "save_failed"
+    assert st["state"] == "kept" and st["kept"]["piece_id"] and _pieces(h) == {}     # as the file says; the piece taken away
+    monkeypatch.setattr(ms.store, "async_save", saves)
+    assert _call(SS.ws_scan_stairs_undo, h, conn, map_id="s9", stairs=1) == {"ok": True, "put_back": 0, "left_as_is": 0}
+    assert st["state"] == "open" and "kept" not in st
 
 
 # ═══ the usage report ═════════════════════════════════════════════════════════

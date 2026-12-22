@@ -547,7 +547,10 @@ def preview_roomplan(data: bytes) -> dict[str, Any]:
     come in as stairs, their run along the longer side: a first guess at
     which end is the bottom, for Turn to fix. Its doors, windows and
     openings come in as roomplan_opening makes them, heights measured from
-    the scan's floor. Raises RoomPlanParseError as the room import does."""
+    the scan's floor. Raises RoomPlanParseError as the room import does.
+    A scan of several storeys (roomplan_import._storeys) tags each object and
+    opening with its own storey's level: each candidate says that one, so it
+    goes to the floor picked for its storey (one storey: the scan's level)."""
     parsed = parse_roomplan(data)
     level = parsed["levels"][0]["id"] if parsed.get("levels") else None
     used: set[str] = set()
@@ -565,7 +568,7 @@ def preview_roomplan(data: bytes) -> dict[str, Any]:
             skipped.append({"name": cat, "why": "it has no size"})
             continue
         pieces[pid] = piece
-        rep_p[pid] = {"name": piece["label"], "level_id": level, "word": cat, "kind": piece["recipe"]["kind"]}
+        rep_p[pid] = {"name": piece["label"], "level_id": o.get("level_id") or level, "word": cat, "kind": piece["recipe"]["kind"]}
     for o in parsed.get("openings") or []:
         got = roomplan_opening(o)
         if isinstance(got, str):
@@ -574,7 +577,7 @@ def preview_roomplan(data: bytes) -> dict[str, Any]:
         kind, name, rec = got
         oid = _new_id({"door": "door", "window": "win"}.get(kind, kind), used)
         openings[oid] = rec
-        rep_o[oid] = {"name": name, "level_id": level, "word": o.get("kind"), "kind": kind, "width_m": _mm(float(o["width_m"]))}
+        rep_o[oid] = {"name": name, "level_id": o.get("level_id") or level, "word": o.get("kind"), "kind": kind, "width_m": _mm(float(o["width_m"]))}
     return {"levels": parsed.get("levels") or [], "pieces": pieces, "openings": openings,
             "report": {"pieces": rep_p, "openings": rep_o, "skipped": skipped, "warnings": list(parsed.get("warnings") or [])}}
 

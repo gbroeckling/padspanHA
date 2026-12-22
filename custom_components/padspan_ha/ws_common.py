@@ -51,7 +51,9 @@ from .const import (
     DATA_SUBZONES,
     SUBZONES_STORE_KEY,
     DATA_PLAN_AI,
+    DATA_SCAN_HISTORY,
     PLAN_AI_STORE_KEY,
+    SCAN_HISTORY_STORE_KEY,
     DATA_LOCATION_TRUTH,
     LOCATION_TRUTH_STORE_KEY,
     DATA_SHARED_BEACONS,
@@ -503,6 +505,7 @@ _ALL_STORE_KEYS = [
     SUBZONES_STORE_KEY,
     PLAN_AI_STORE_KEY,
     LOCATION_TRUTH_STORE_KEY,
+    SCAN_HISTORY_STORE_KEY,
     SHARED_BEACONS_STORE_KEY,
     "padspan_ha.vacuum",          # vacuum_import.VACUUM_STORE_KEY: the robot link, walker and review pile
 ]
@@ -549,6 +552,9 @@ _DATA_KEY_MAP = {
     PLAN_AI_STORE_KEY: DATA_PLAN_AI,
     # The daily location checks (location_truth_store.py): no file until there is one to keep.
     LOCATION_TRUTH_STORE_KEY: DATA_LOCATION_TRUTH,
+    # The room scans' records and each place's answers (scan_history.py): no file until a scan is added. Their own file,
+    # not the maps store's: every automatic backup carries the maps store, and the records are the bulk.
+    SCAN_HISTORY_STORE_KEY: DATA_SCAN_HISTORY,
     # The iBeacon ids several beacons send, and which beacon has the marks made on each (shared_beacons.py): no file
     # until one is told apart. A restore joins what is known here (SharedBeacons.data) and never makes a pack one again.
     SHARED_BEACONS_STORE_KEY: DATA_SHARED_BEACONS,
@@ -561,7 +567,7 @@ _DATA_KEY_MAP = {
 # off: an install that never used it has no file, and its backups must carry
 # no entry for it, or a later restore would create the file, or empty one that
 # has furniture in it by then (house3d_store.py).
-_BACKUP_ONLY_ONCE_WRITTEN = frozenset({HOUSE3D_STORE_KEY, SUBZONES_STORE_KEY, PLAN_AI_STORE_KEY, LOCATION_TRUTH_STORE_KEY,
+_BACKUP_ONLY_ONCE_WRITTEN = frozenset({HOUSE3D_STORE_KEY, SUBZONES_STORE_KEY, PLAN_AI_STORE_KEY, LOCATION_TRUTH_STORE_KEY, SCAN_HISTORY_STORE_KEY,
                                        SHARED_BEACONS_STORE_KEY, "padspan_ha.vacuum"})
 
 # "There was no file": what a safety backup taken right before an operation

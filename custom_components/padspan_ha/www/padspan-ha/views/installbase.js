@@ -1360,7 +1360,9 @@ function word(kind, k) {
         change_asked: "a change asked again", dropped: "a scan left out of its place", restored: "a scan put back",
         taken: "a room's outline taken from a scan", kept_drawn: "a room kept as drawn", undone: "an answer undone",
         refused_no_outline: "a take refused: no outline of that room alone", refused_backup_failed: "refused: the safety backup failed",
-        refused_failed: "a take refused: it failed and was put back" }[b] || b}`;
+        refused_failed: "a take refused: it failed and was put back", left_out_not_lined_up: "a later scan left out: it wouldn't line up",
+        left_out_apart: "a later scan left out: it met no wall known yet", turn_asked: "a take asked first: it turns the plan",
+        taken_turned: "...taken turned", refused_not_lined_up: "a take refused: the scan isn't lined up" }[b] || b}`;
       if (a === "floor_stack") return `Floor stacking: ${{ seen_offset: "a floor said to sit off the one below (page loads)", seen_lined_up: "the floors said to line up (page loads)",
         seen_unsure: "the check unsure (page loads)", seen_none: "nothing to check by (page loads)", moved: "a floor moved", moved_by_scan: "...as a scan of both storeys said",
         moved_by_stairs: "...as the stairwells said", moved_by_outline: "...as the outside walls said", shift_lt20: "...by under 20 cm", shift_20_50: "...by 20 to 50 cm",

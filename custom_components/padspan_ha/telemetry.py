@@ -1616,12 +1616,15 @@ SCAN_STAIRS_EVENTS: frozenset[str] = frozenset(f"scan_stairs:{w}" for w in SCAN_
 # area, a floor), how many scans the place then has (bands), one capture exported twice, what kinds of detail it added
 # (walls, wall tops, openings, stairs, furniture, floor surfaces, lofts the scans show together); the place's card
 # opened, the scan lined up on the known walls or not, changes shown, each answered (accepted, kept, asked again); a scan
-# left out or put back; a room's outline taken or kept as drawn, each Undo, a take refused by its code. Counts only.
+# left out or put back; a later scan left out of its place because it wouldn't line up (or met nothing known); a room's
+# outline taken or kept as drawn, a take asked first for its turn and taken turned, each Undo, a take refused by its
+# code. Counts only.
 SCAN_HISTORY_WORDS: tuple[str, ...] = ("record", "rescan", "place_2", "place_3_5", "place_6up", "same_capture", "added_walls", "added_tops",
                                        "added_openings", "added_stairs", "added_furniture", "added_floors", "added_lofts", "compared",
                                        "lined_up", "not_lined_up", "changes_shown", "change_accepted", "change_kept", "change_asked",
                                        "dropped", "restored", "taken", "kept_drawn", "undone", "refused_no_outline", "refused_backup_failed",
-                                       "refused_failed")
+                                       "refused_failed", "left_out_not_lined_up", "left_out_apart", "turn_asked", "taken_turned",
+                                       "refused_not_lined_up")
 SCAN_HISTORY_EVENTS: frozenset[str] = frozenset(f"scan_history:{w}" for w in SCAN_HISTORY_WORDS)
 # The floor-stacking check (floor_stack.py, 2026-12-21): what the Library's line said, once a page (views/floor_stack.js:
 # a floor off, all lined up, unsure, nothing to go on); a floor moved, by the source that said so, by how far in bands,

@@ -75,6 +75,7 @@ DATA_HOUSE3D = "house3d"                     # house3d_store.House3dStore — Li
 DATA_SUBZONES = "subzones"                   # subzones.SubzoneStore — named areas inside rooms; loaded on first use
 DATA_PLAN_AI = "plan_ai"                     # plan_ai.PlanAiStore — the plan AI's suggestions and verdicts (experimental); loaded on first use
 DATA_LOCATION_TRUTH = "location_truth"       # location_truth_store.LocationTruthStore — how often PadSpan was right, day by day; loaded on first use
+DATA_SCAN_HISTORY = "scan_history"           # scan_history.ScanHistoryStore — one record per room scan added, and each place's answers; loaded on first use
 
 # What a refusal says when one of the stores above isn't there (2026-11-21):
 # the integration is still loading it, or it failed to load at start (the log
@@ -124,6 +125,7 @@ EMERGENCY_TEST_STORE_KEY = "padspan_ha.emergency_test"   # emergency_test.py —
 SUBZONES_STORE_KEY = "padspan_ha.subzones"       # subzones.py — sub-zones (bed, couch, desk); no file until one is added
 PLAN_AI_STORE_KEY = "padspan_ha.plan_ai"         # plan_ai.py — what the plan AI suggested and what was said of it; no file until a session runs
 LOCATION_TRUTH_STORE_KEY = "padspan_ha.location_truth"   # location_truth_store.py — the daily location checks; no file until there is a check to keep
+SCAN_HISTORY_STORE_KEY = "padspan_ha.scan_history"   # scan_history.py — the room scans' records and their places' answers; no file until a scan is added
 
 # ── Filesystem / map defaults ─────────────────────────────────────────────────
 DEFAULT_FLOOR_ID = "main"

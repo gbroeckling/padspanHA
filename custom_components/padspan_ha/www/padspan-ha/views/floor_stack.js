@@ -6,9 +6,11 @@
 // Floor stacking (floor_stack.py; research "House mapping hard cases", build 10): does each floor sit over the one below?
 // One line at the top of Mapping → Library, for a house of two indoor floors or more, says what the house's own evidence
 // says (a scan of both storeys, the stairwell drawn on both floors, the outside walls). Where a floor sits off, its card
-// says by how much and which way, what would move, and offers Move <floor> (a backup first; Undo); a doubtful
-// suggestion is said and asks for a second press. Nothing moves on its own. Nothing for a non-admin, in Sample or on a
-// wall screen. Its words are the "lineup" group's.
+// says by how much and which way, what would move (the robovac's map, link and points with the floor: a floor moved
+// whole changes no size), and offers Move <floor> (a backup first). After a move the check runs again and the line says
+// where the floor sits now; its card lists the floor's moves, the newest one Undo away. A doubtful suggestion is said
+// and asks for a second press. Nothing moves on its own. Nothing for a non-admin, in Sample or on a wall screen. Its
+// words are the "lineup" group's.
 
 const V = new URL(import.meta.url).search;
 const PM = await import(`./plan_measure.js${V}`);
@@ -24,9 +26,13 @@ const WHY = () => ({ backup_failed: t("The safety backup couldn't be made, so no
   nothing: t("This floor already sits over the one below as far as the house can tell, so there is nothing to move."),
   no_pair: t("There is no floor below this one to line it up with."),
   moved_since: t("A plan of this floor was moved again since, so the move can't be undone here. Restore the backup made before it instead (Manage, Data, Backup & Restore)."),
+  undo_failed: t("The undo couldn't be finished. Restore the backup made before the move instead (Manage, Data, Backup & Restore)."),
   disagree: t("The house's evidence disagrees on where this floor sits. Check it before you move it."),
   weak: t("Only the outside walls say so, and few of them line up. Check it before you move it.") });
 const refusedText = (r) => (r && WHY()[r.code]) || (r && r.message) || t("Nothing was changed.");
+/** A floor's moves in the check's answer, oldest first (one entry from before moves were listed is a list of one). */
+const movesOf = (moved, floor) => { const v = moved && moved[floor]; return Array.isArray(v) ? v : v ? [v] : []; };
+const dayOf = (at) => { const d = new Date(at || ""); return isNaN(d) ? String(at || "").slice(0, 10) : d.toLocaleDateString(); };
 
 async function call(ctx, q) {
   try { return await ctx.actions.callWS(q); } catch (e) { return { ok: false, message: (e && e.message) || t("That didn't work. Try again in a moment.") }; }
@@ -71,9 +77,14 @@ async function act(ctx, kind, floor, accept = false) {
   s.busy = false;
   if (r && r.ok === false && r.needs === "accept_warning") { s.warned = r.code; ctx.actions.renderRooms(); return; }
   if (!r || r.ok === false) { s.msg = refusedText(r); ctx.actions.renderRooms(); return; }
-  s.msg = kind === "move" ? t("Moved: the floor now sits over {lower}.", { lower: r.lower || "" }) + " " + t("A backup from just before is in Manage → Data → Backup & Restore.")
+  const mv = (r && r.moved) || {}, robovac = mv.robovac_maps || mv.robovac_points || mv.robovacs;
+  s.msg = kind === "move" ? t("Moved: the floor now sits over {lower}.", { lower: r.lower || "" })
+      + " " + t("Moved with it: {plans} plans, {rooms} rooms, {receivers} receivers and {points} calibration points.",
+        { plans: mv.plans || 0, rooms: mv.rooms || 0, receivers: mv.receivers || 0, points: Math.max(0, (mv.points || 0) - (mv.robovac_points || 0)) })
+      + (robovac ? " " + t("The robovac's map, its link and the points it recorded moved too.") : "")
+      + " " + t("A backup from just before is in Manage → Data → Backup & Restore.")
     : r.left_as_is ? tn(r.left_as_is, "Put back as it was, but for 1 thing changed since, left as it is.", "Put back as it was, but for {n} things changed since, left as they are.") : t("Put back as it was.");
-  s.warned = null; s.move = null; s.open = null;          // done: the line says so, its Undo one press away
+  s.warned = null; s.move = null; s.open = null;          // done: the line says where the floor sits now, its Undo one press away
   if (ctx.actions.modelRefresh) await Promise.resolve(ctx.actions.modelRefresh()).catch(() => {});
   if (ctx.actions.mapsRefresh) await Promise.resolve(ctx.actions.mapsRefresh()).catch(() => {});
   s.pv = null;
@@ -92,8 +103,8 @@ function pairWords(ctx, p) {
   return t("{upper} over {lower}: nothing to tell by.", { upper: p.upper_name, lower: p.lower_name });
 }
 
-function moveCard(ctx, p, moved) {
-  const { el } = ctx.helpers, s = st(ctx), m = s.move;
+function moveCard(ctx, p, moves) {
+  const { el } = ctx.helpers, s = st(ctx), m = s.move, moved = moves.length > 0;
   const box = el("div", { "data-stack": "card", style: "margin:6px 0;padding:10px 12px;border:1px solid #1a4228;border-radius:8px;background:#0a1a12" });
   box.appendChild(el("div", { style: "font-weight:700;font-size:14px;color:#e2e8f0" }, t("Move {floor} over {lower}", { floor: p.upper_name, lower: p.lower_name })));
   for (const [k, v] of Object.entries(p.sources || {})) {
@@ -106,8 +117,16 @@ function moveCard(ctx, p, moved) {
   else {
     box.appendChild(P(ctx, t("It moves the floor as a whole: {plans} plans, {rooms} rooms, {receivers} receivers, {points} calibration points, and the lights, sensors, signal walls and 3D furniture on it.",
       { plans: m.plans, rooms: m.rooms, receivers: m.receivers, points: m.points })));
-    if (m.robovac_points || m.robovac_maps) box.appendChild(MUTED(ctx, t("The robovac's map and the points it recorded stay where they are: line the robovac up again afterwards.")));
+    if (m.robovac_points || m.robovac_maps || m.robovacs) box.appendChild(MUTED(ctx, m.robovac_points
+      ? tn(m.robovac_points, "The robovac's map, its link and the 1 point it recorded move with it: a floor moved whole changes no size, so the robovac still lines up with it.",
+        "The robovac's map, its link and the {n} points it recorded move with it: a floor moved whole changes no size, so the robovac still lines up with it.")
+      : t("The robovac's map and its link move with it: a floor moved whole changes no size, so the robovac still lines up with it.")));
     if (m.warning) box.appendChild(P(ctx, WHY()[m.warning.code] || m.warning.message, "color:#f59e0b"));
+  }
+  for (const e of moves) {                                // the floor's moves, oldest first: Undo puts back the newest
+    box.appendChild(MUTED(ctx, e.moves_m != null
+      ? t("Moved on {day} over {lower}, by up to {d}.", { day: dayOf(e.at), lower: e.lower_name || p.lower_name, d: L(ctx, Number(e.moves_m)) })
+      : t("Moved on {day} over {lower}.", { day: dayOf(e.at), lower: e.lower_name || p.lower_name })));
   }
   const ready = !!m && m.ok !== false && !s.busy;
   const warned = !!s.warned;
@@ -139,14 +158,14 @@ export function line(ctx) {
     if (p.verdict === "unsure" || p.verdict === "no_evidence") {
       r.appendChild(el("span", { style: "color:#64748b" }, t("Draw the stairwell as a room on both floors, or scan both storeys in one go, and it can tell.")));
     }
-    const here = s.open === p.upper;
-    if (p.verdict === "offset" || moved[p.upper]) {
+    const here = s.open === p.upper, moves = movesOf(moved, p.upper);
+    if (p.verdict === "offset" || moves.length) {
       r.appendChild(btn(ctx, here ? t("Close") : p.verdict === "offset" ? t("Review") : t("Undo…"), () => {
         if (here) { Object.assign(s, { open: null, move: null, msg: "", warned: null }); ctx.actions.renderRooms(); } else openMove(ctx, p.upper);
       }, { attrs: { "data-stack": "open" } }));
     }
     wrap.appendChild(r);
-    if (here) wrap.appendChild(moveCard(ctx, p, !!moved[p.upper]));
+    if (here) wrap.appendChild(moveCard(ctx, p, moves));
   }
   if (s.msg) wrap.appendChild(P(ctx, s.msg, "color:#fbbf24"));
   return wrap;

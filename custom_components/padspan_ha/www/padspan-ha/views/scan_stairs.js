@@ -6,7 +6,8 @@
 // Stairs a room scan shows (scan_stairs.py; research "House mapping hard cases", build 8). A RoomPlan scan names a
 // staircase as one of its objects; each is kept on the scan's record, and on its row in Mapping → Library one line says
 // so. Opened, the card draws each flight over the scan and says where it would go: Keep puts it in the 3D house as
-// stairs (a backup first, on the floor it leaves going up), Not stairs sets it aside, Undo takes either back. Keep waits
+// stairs (a backup first, on the floor it leaves going up; a flight whose foot is on a landing is said to start from
+// it, that far up), Not stairs sets it aside, Undo takes either back. Keep waits
 // for the scan to be lined up, for Live Aboard to be on, and for PadSpan Pro or Advanced map creation, and says which.
 // Nothing for a scan with no stairs, for a non-admin, in Sample or on a wall screen. Its words are the "lineup" group's.
 
@@ -30,7 +31,10 @@ const WHY = () => ({ not_lined_up: t("Line the scan up with its plan first, so t
   already: t("These stairs are already in the 3D house."),
   backup_failed: t("The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again."),
   failed: t("The stairs couldn't be kept, so what was written was put back."), decided: t("These stairs were already kept or set aside: Undo it first."),
-  not_scan: t("That room scan isn't there any more."), no_stairs: t("Those stairs aren't in this scan."), nothing: t("There is nothing to undo for these stairs.") });
+  not_scan: t("That room scan isn't there any more."), no_stairs: t("Those stairs aren't in this scan."), nothing: t("There is nothing to undo for these stairs."),
+  save_failed: t("The room scan's record couldn't be saved, so it still says what it said before. Check Home Assistant's storage and try again.") });
+// A flight whose foot is on a landing (the upper flight of a dog-leg, stairs from a split level's landing): how far up.
+const landing = (ctx, x) => (x && x.landing_m > 0 ? t("They start from a landing about {h} above {floor}.", { h: height(ctx, x.landing_m), floor: x.floor }) : "");
 const refusedText = (r) => (r && WHY()[r.code]) || (r && r.message) || t("Nothing was changed.");
 
 async function call(ctx, q) {
@@ -55,7 +59,7 @@ async function act(ctx, kind, n) {
   if (!r || r.ok === false) { s.msg = refusedText(r); ctx.actions.renderRooms(); return; }
   if (kind === "keep") {
     s.msg = (r.to_floor ? t("Kept: stairs on {floor}, up to {to}.", { floor: r.floor, to: r.to_floor }) : t("Kept: stairs on {floor}.", { floor: r.floor }))
-      + " " + t("Check which end is the bottom in Live Aboard's Furnish, and turn them if not.")
+      + (r.landing_m ? " " + landing(ctx, r) : "") + " " + t("Check which end is the bottom in Live Aboard's Furnish, and turn them if not.")
       + " " + t("A backup from just before is in Manage → Data → Backup & Restore.");
   } else if (kind === "undo") {
     s.msg = r.left_as_is ? t("The stairs were changed since, so they were left as they are.") : t("Put back as it was.");
@@ -84,6 +88,7 @@ function flightBlock(ctx, f, info) {
   if (info && info.floor) {
     box.appendChild(P(ctx, info.to_floor ? t("Keep puts them on {floor}, leading up to {to}.", { floor: info.floor, to: info.to_floor })
       : t("Keep puts them on {floor}.", { floor: info.floor })));
+    if (info.landing_m) box.appendChild(P(ctx, landing(ctx, info)));
   }
   if (why) box.appendChild(P(ctx, WHY()[why] || why, "color:#f59e0b"));
   if (info && info.already) box.appendChild(MUTED(ctx, WHY().already));

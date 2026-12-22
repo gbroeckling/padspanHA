@@ -129,11 +129,20 @@ def parse_plan_file(data: bytes, *, across_m: float | None = None, level: str | 
 def _roomplan(data: bytes, level: str | None, floor_id: str | None, links: dict[str, str] | None) -> dict[str, Any]:
     """A RoomPlan scan: one storey of it, as every plan here is one floor (roomplan_import._storeys, 2026-12-21). The
     storey asked for; else the only one with anything on it, or the one linked to `floor_id`; else the person is asked
-    (PlanFileError "pick_level", the storeys as its levels)."""
+    (PlanFileError "pick_level", the storeys as its levels).
+    A storey with no wall or room on it (a chair or a flight the phone caught going up the stairs) is none to draw, to
+    ask about or to send to another floor: `levels` is the storeys with walls or rooms, as the question lists them. Review
+    2026-12-21: a file of several storeys only one of which had any was read as every storey together, so that one was
+    drawn with no storey said and its heights (its lofts and stairs) left out; and a storey picked kept the empty ones in
+    `levels`, each then said to go on another floor. Now the one is read alone, as a picked one is, and said as drawn."""
     parsed = RP.parse_roomplan(data, level)
-    levels = parsed.get("levels") or []
-    if len(levels) > 1 and not parsed.get("level"):
-        parsed = RP.parse_roomplan(data, _choose(levels, [lv["id"] for lv in levels], None, floor_id, links))
+    whole = RP.parse_roomplan(data) if parsed.get("level") else parsed      # every storey read: those with anything on them
+    if not whole.get("storeys"):
+        return parsed                                                       # a scan of one storey: as it always was
+    drawable = [lv["id"] for lv in whole["levels"]]
+    if not parsed.get("level"):
+        parsed = RP.parse_roomplan(data, _choose(whole["levels"], drawable, None, floor_id, links))
+    parsed["levels"] = [lv for lv in parsed["levels"] if lv["id"] in drawable or lv["id"] == parsed["level"]]
     return parsed
 
 
