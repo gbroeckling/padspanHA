@@ -33,7 +33,7 @@ from custom_components.padspan_ha import vacuum_import as vi
 from custom_components.padspan_ha import vacuum_use as vu
 from custom_components.padspan_ha import ws_backup
 from custom_components.padspan_ha.const import DATA_CALIBRATION, DATA_FABRIC, DOMAIN
-from tests.robot_beacon_rig import RX, Rig
+from tests.robot_beacon_rig import RX, Rig, rssi_at
 from tests.robot_beacon_world import FLOOR, ROOMS, poly
 from tests.test_robot_calibration_slider import _Cal
 
@@ -573,7 +573,6 @@ async def test_a_small_rooms_survey_cell_is_set_aside_everywhere_while_the_switc
     assert any(P.pick(c, st)["stream"] == "probe" for c in far)
 
 
-
 async def test_a_room_reading_by_a_set_aside_cell_becomes_its_point(rig):
     """The Pantry's survey cell lies 0.35 m from its room reading: kept for the scores with the switch off, a point
     with it on."""
@@ -651,43 +650,137 @@ async def test_with_the_switch_off_the_survey_the_refusals_and_the_scores_are_as
     assert rig.store.data["survey"] == {FLOOR: SURVEY}
 
 
-async def test_the_stairwell_reference_cell_goes_on_from_the_cells_not_set_aside(rig, monkeypatch):
-    """A stair drawn in the Pantry, its set-aside cell the eligible one nearest it: with the switch on the reference is
-    the nearest of the others, so the stairwell's reading goes on; off, it is that cell again."""
-    from custom_components.padspan_ha import robot_beacon_plan as P
-    stair = [[[6.5, 0.0], [7.0, 0.0], [7.0, 0.5], [6.5, 0.5]]]
-    monkeypatch.setattr(rig.eng, "_stairs", lambda fl: stair)
-    rig.store.data["survey"] = {FLOOR: [_cell(PANTRY_CELL, "Pantry", 1)]}
-    rig.eng.start()
-    rig.mark()
-    rig.begin()
-    await rig.tick()
-    await rig.drain()
-    o = rig.eng.o
-    refs = {}
-    for on in (False, True, False):
-        await rig.eng.async_set({"small_rooms": on})
-        refs.setdefault(on, []).append((await rig.eng._plan_ctx(o, rig.lk))["reference"].get("cell"))
-    assert refs[False] == [PANTRY_CELL, PANTRY_CELL] and refs[True][0] not in (None, PANTRY_CELL)
-    assert P.reference_cell([c for c in o["plan"]["by_id"].values()], stair) == PANTRY_CELL
+# ── review round 2 (2026-12-22) ─────────────────────────────────────────────────────────────────────────────────
+
+def _two_rooms(rig: Rig) -> None:
+    """Two 4 m² rooms side by side, A (4-6 m) and B (6-8 m), a hall along them."""
+    _rooms(rig, {"Kitchen": ROOMS["Kitchen"], "A": poly(4, 0, 6, 2), "B": poly(6, 0, 8, 2), "Hall": poly(4, 2, 12, 3)})
 
 
-async def test_a_cell_is_set_aside_while_any_robovac_of_the_house_reads_small_rooms(rig, monkeypatch):
-    """Survey cells and calibration are the house's: robovac 2 with the switch on sets the Pantry's cell aside for
-    robovac 1 too, whose own switch is off; both off, it is back."""
-    from custom_components.padspan_ha import robot_fleet
-    from custom_components.padspan_ha import vacuum_import as VI
-    vs2 = VI.VacuumStore.__new__(VI.VacuumStore)
-    vs2.hass, vs2.data, vs2.robot_id = rig.hass, VI._default_data(), "2"
-    vs2.data["robot"]["beacon"] = {"on": True, "small_rooms": True}
-    monkeypatch.setattr(robot_fleet, "loaded", lambda hass: [rig.vs, vs2])
-    rig.cfg["small_rooms"] = False
-    cells = [_cell(PANTRY_CELL, "Pantry", 1), _cell(KITCHEN_CELL, "Kitchen", 2)]
-    rig.store.data["survey"] = {FLOOR: cells}
-    assert [c["id"] for c in rig.eng.survey_kept(cells, FLOOR)] == [KITCHEN_CELL]
-    assert rb.status_block(rig.hass, rig.vs)["counts"]["survey_total"] == 1
-    vs2.data["robot"]["beacon"]["small_rooms"] = False
-    assert rig.eng.survey_kept(cells, FLOOR) == cells and rb.status_block(rig.hass, rig.vs)["counts"]["survey_total"] == 2
+async def test_straight_from_one_small_room_into_the_next_each_gets_its_whole_visit(rig):
+    """Read every 3 s, A for 42 s then B for 39 s with no step between: B starts from its first place (it lost 15 s
+    and more, and was given up as too short), on A's sampler from half-way between them, and each has its own packets."""
+    _two_rooms(rig)
+    await _start(rig)
+    await _at(rig, 2.0, 1.0, 10.0)
+    for i in range(15):
+        await _at(rig, 4.3 + 0.1 * i, 1.0, 3.0)
+    for i in range(14):
+        await _at(rig, 6.3 + 0.1 * i, 1.0, 3.0)
+    for _ in range(10):
+        await _at(rig, 7.0, 2.5, 3.0)
+    a, b = await _room_reads(rig)
+    assert (a["truth"]["room"], a["truth"]["positions"], a["still_s"]) == ("A", 15, 42.0)
+    assert (b["truth"]["room"], b["truth"]["positions"], b["still_s"]) == ("B", 14, 39.0)
+    assert all(v[0][1] == 30 for v in a["readings"]["rx"].values()), a["readings"]["rx"]       # two a place inside
+    assert all(v[0][1] == 28 for v in b["readings"]["rx"].values()), b["readings"]["rx"]
+    assert "robot_dwell:room_short" not in rig.counted
+
+
+async def test_by_way_of_the_hall_the_next_small_room_starts_at_its_first_place(rig):
+    _two_rooms(rig)
+    await _start(rig)
+    await _at(rig, 2.0, 1.0, 10.0)
+    for i in range(12):
+        await _at(rig, 4.3 + 0.1 * i, 1.0, 3.0)
+    for x in (5.5, 6.5):
+        await _at(rig, x, 2.5, 3.0)                             # the hall, 6 s
+    for i in range(12):
+        await _at(rig, 6.3 + 0.1 * i, 1.0, 3.0)
+    for _ in range(10):
+        await _at(rig, 7.0, 2.5, 3.0)
+    a, b = await _room_reads(rig)
+    assert (a["truth"]["positions"], b["truth"]["positions"]) == (12, 12)
+    assert all(v[0][1] == 24 for r in (a, b) for v in r["readings"]["rx"].values())       # the hall's in neither
+
+
+async def test_a_trip_outside_and_back_leaves_its_packets_out(rig):
+    """16 places inside with a 9 s trip about 2 m into the Hall between them: 32 packets a receiver, two a place, none
+    of the trip's (40 before)."""
+    await _start(rig)
+    await _at(rig, 4.5, 1.5, 10.0)
+    for i in range(10):
+        await _at(rig, 5.8 + 0.2 * i, 0.8, 3.0)
+    for _ in range(4):
+        await _at(rig, 4.2, 2.8, 3.0)
+    for i in range(6):
+        await _at(rig, 6.0 + 0.2 * i, 1.2, 3.0)
+    for _ in range(10):
+        await _at(rig, 4.5, 2.5, 3.0)
+    (r,) = await _room_reads(rig)
+    assert r["truth"]["positions"] == 16 and all(v[0][1] == 32 for v in r["readings"]["rx"].values())
+
+
+async def test_a_room_where_the_tag_was_never_heard_is_no_reading_of_the_outside(rig, monkeypatch):
+    """The tag silent in the Pantry, heard again once it left: nothing of the outside stands in for it (the sampler's
+    samples, uncut, or the buffer), so the reading has no receiver, fails rx3, and becomes no point."""
+    from tests import robot_beacon_rig as RIG
+
+    def poll(self):                                             # a sampler keeping its plain samples too, as the real one
+        x, y = self.rig.tag_xy()
+        for src in RX:
+            if src not in self.rig.silent:
+                for dt in (0.0, 0.5):
+                    self.timed.setdefault(src, []).append((self.rig.m + dt, rssi_at(x, y, src)))
+                    self.samples.setdefault(src, []).append(rssi_at(x, y, src))
+    monkeypatch.setattr(RIG.FakeSampler, "poll", poll)
+    await _start(rig)
+    await _at(rig, 4.5, 1.5, 10.0)
+    rig.silent = set(RX)
+    for i in range(12):
+        await _at(rig, 5.8 + 0.15 * i, 0.8, 3.0)
+    rig.silent = set()
+    for _ in range(8):
+        await _at(rig, 4.2, 2.8, 3.0)
+    out = await _home(rig)
+    (r,) = await _room_reads(rig)
+    assert r["readings"]["rx"] == {} and r["gates"]["rx3"] is False and rig.cal.points == []
+    assert rig.store.data["added"][out["id"]]["why"] == {"rx3": 1}
+
+
+async def test_ended_in_the_room_with_nothing_heard_the_buffer_stands_in_as_ever(rig):
+    """Nothing to cut (it ended in the room): the buffer's samples, as for a still, are the room's."""
+    await _start(rig)
+    await _at(rig, 4.5, 1.5, 10.0)
+    rig.silent = set(RX)                                        # the sampler hears nothing...
+    rig.buffer = lambda: [{"source": s, "rssi_samples": [-60.0] * 10} for s in RX]         # ...the buffer does
+    for i in range(12):
+        await _at(rig, 5.8 + 0.15 * i, 0.8, 3.0)
+    rig.robot.status = "returning"
+    await _at(rig, 6.5, 0.8, 3.0)
+    (r,) = await _room_reads(rig)
+    assert r["readings"]["sampler"] == "buffer" and set(r["readings"]["rx"]) == set(RX)
+
+
+async def test_a_link_changed_while_outside_ends_the_visit_as_an_exit(rig):
+    await _start(rig)
+    await _at(rig, 4.5, 1.5, 10.0)
+    for i in range(15):
+        await _at(rig, 5.8 + 0.1 * i, 0.8, 3.0)
+    await _at(rig, 4.5, 2.5, 3.0)                               # out: its ROOM_OUT_S counting
+    rig.lk = {**rig.lk, "to_m": [1.0, 0, 0.0001, 0, 1.0, 0]}
+    rig.vs.data["link"] = rig.lk
+    await _at(rig, 4.5, 2.5, 3.0)
+    (r,) = await _room_reads(rig)
+    assert r["truth"]["positions"] == 15 and all(v[0][1] == 30 for v in r["readings"]["rx"].values())
+    assert r["truth"]["link"] != rb._h8(rig.lk["to_m"])         # its own link's: by _todo's rule, out while it differs
+
+
+async def test_places_at_the_dock_count_as_outside_for_the_end_and_the_cut(rig):
+    """A closet holding the dock: the robot parked at the dock in it ends the visit ROOM_OUT_S on, and what it heard
+    there is none of the reading."""
+    _rooms(rig, {"Closet": poly(0.0, 4.0, 2.0, 6.0), **ROOMS})
+    await _start(rig)
+    for i in range(12):                                         # moving on, 0.1 m a read: no still
+        await _at(rig, 1.0 + 0.1 * (i % 8), 4.3 + 0.3 * (i // 8), 3.0)
+    k = 0
+    while rig.eng._room is not None:
+        await _at(rig, 0.4, 5.5, 3.0)                           # at the dock
+        k += 1
+        assert k < 10
+    assert k == 6
+    (r,) = await _room_reads(rig)
+    assert r["truth"]["positions"] == 12 and all(v[0][1] == 24 for v in r["readings"]["rx"].values())
 
 
 async def test_a_reading_written_just_before_the_clean_ends_is_in_its_record(rig):
@@ -709,6 +802,46 @@ async def test_a_reading_written_just_before_the_clean_ends_is_in_its_record(rig
     (r,) = await _room_reads(rig)
     (out,) = await rig.records("outing")
     assert r["id"] in out["stills"] and out["tag"][r["id"]] == "proven" and len(rig.cal.points) == 1
+
+
+async def test_a_cell_is_set_aside_while_any_robovac_of_the_house_reads_small_rooms(rig, monkeypatch):
+    """Survey cells and calibration are the house's: robovac 2 with the switch on sets the Pantry's cell aside for
+    robovac 1 too, whose own switch is off; both off, it is back."""
+    from custom_components.padspan_ha import robot_fleet
+    from custom_components.padspan_ha import vacuum_import as VI
+    vs2 = VI.VacuumStore.__new__(VI.VacuumStore)
+    vs2.hass, vs2.data, vs2.robot_id = rig.hass, VI._default_data(), "2"
+    vs2.data["robot"]["beacon"] = {"on": True, "small_rooms": True}
+    monkeypatch.setattr(robot_fleet, "loaded", lambda hass: [rig.vs, vs2])
+    rig.cfg["small_rooms"] = False
+    cells = [_cell(PANTRY_CELL, "Pantry", 1), _cell(KITCHEN_CELL, "Kitchen", 2)]
+    rig.store.data["survey"] = {FLOOR: cells}
+    assert [c["id"] for c in rig.eng.survey_kept(cells, FLOOR)] == [KITCHEN_CELL]
+    assert rb.status_block(rig.hass, rig.vs)["counts"]["survey_total"] == 1
+    vs2.data["robot"]["beacon"]["small_rooms"] = False
+    assert rig.eng.survey_kept(cells, FLOOR) == cells and rb.status_block(rig.hass, rig.vs)["counts"]["survey_total"] == 2
+
+
+async def test_the_stairwell_reference_cell_goes_on_from_the_cells_not_set_aside(rig, monkeypatch):
+    """A stair drawn in the Pantry, its set-aside cell the eligible one nearest it: with the switch on the reference is
+    the nearest of the others, so the stairwell's reading goes on; off, it is that cell again."""
+    from custom_components.padspan_ha import robot_beacon_plan as P
+    stair = [[[6.5, 0.0], [7.0, 0.0], [7.0, 0.5], [6.5, 0.5]]]
+    monkeypatch.setattr(rig.eng, "_stairs", lambda fl: stair)
+    rig.store.data["survey"] = {FLOOR: [_cell(PANTRY_CELL, "Pantry", 1)]}
+    rig.eng.start()
+    rig.mark()
+    rig.begin()
+    await rig.tick()
+    await rig.drain()
+    o = rig.eng.o
+    refs = {}
+    for on in (False, True, False):
+        await rig.eng.async_set({"small_rooms": on})
+        refs.setdefault(on, []).append((await rig.eng._plan_ctx(o, rig.lk))["reference"].get("cell"))
+    assert refs[False] == [PANTRY_CELL, PANTRY_CELL] and refs[True][0] not in (None, PANTRY_CELL)
+    assert P.reference_cell([c for c in o["plan"]["by_id"].values()], stair) == PANTRY_CELL
+
 
 
 # ── after a restart ─────────────────────────────────────────────────────────────────────────────────────────────

@@ -131,8 +131,9 @@ ROOM_READ_MIN_POS = 4
 # the link has an error of its own, and a mop job runs along the walls (review, 2026-12-22: his 2-minute Pantry job
 # with two places 5 cm past its west edge kept 40 s of it). Two in a row, so one stray place never ends it at any read
 # rate; 15 s, about a mop's run along a small room's wall, so a robovac read every ~3 s (a Dreame) is past it after 6
-# places outside and one read at the 10 s tick after 3. Places outside are none of the visit's, and on an exit the
-# packets heard after it left are left out (_room_end, _write_still); its sampler runs on through a step outside.
+# places outside and one read at the 10 s tick after 3. A place at the dock counts as one outside. Places outside are
+# none of the visit's, nor the packets heard while it was out, on a step out and back or after it left (_room_packets);
+# its sampler runs on through a step outside, and on into the next small room where it went straight there.
 ROOM_OUT_S = 15.0
 ROOM_OUT_POS = 2
 ROOM_READ_W = 0.5                    # a room reading's point weighs this share of the slider's weight (the owner's pick)
@@ -3014,17 +3015,17 @@ class BeaconEngine:
             still_s = t1 - t0
             sm = s.get("sampler")
             room_read = "m2" in s
-            got, how, cut = [], "buffer", s.get("cut")
-            if sm is not None and getattr(sm, "timed_on", False) and sm.timed:
-                # A room's visit: every packet of it (the plain samples stop at MAX_SAMPLES, the first seconds of a
-                # long visit with a fast tag), up to when it left where it ended outside (_room_end: cut).
-                got = [{"source": k, "rssi_samples": kept} for k, pairs in sm.timed.items()
-                       if (kept := [v for t, v in pairs if cut is None or t <= cut])]
-                how = sm.mode
-            if not got and sm is not None and sm.samples:
+            got, how = [], "buffer"
+            if room_read and isinstance(s.get("packets"), dict):
+                # A room's visit: every packet heard while it was in the room (_room_end), none from a step outside.
+                got = [{"source": k, "rssi_samples": list(v)} for k, v in s["packets"].items() if v]
+                how = s.get("how") or "buffer"
+            elif sm is not None and sm.samples:
                 got = [{"source": k, "rssi_samples": list(v)} for k, v in sm.samples.items()]
                 how = sm.mode
-            if not got:
+            if not got and not s.get("strict"):
+                # Nothing heard: the buffer's samples, where they can only be the room's (a visit that stepped out
+                # never: they would be the outside's, filed in the room).
                 got = vi.tag_samples(hass, self._tag(), still_s + 2)
                 how = "buffer"
             tr = _truth(s["pos"], lk)
@@ -3115,12 +3116,14 @@ class BeaconEngine:
 
     def _room_step(self, now: float, job: dict, pos: tuple[float, float], lk: dict, new: bool) -> None:
         """With robot.beacon.small_rooms on, fed as natural stills are (_still_step), and never a command: while cleaning
-        and not in a reading, a visit opens at the first fresh position inside a small room (_small_room) and takes
-        every fresh position there through one link; one at the dock is none of it. It ends once it has been outside
-        that room ROOM_OUT_S over ROOM_OUT_POS fresh positions in a row (those are none of its places), or as cleaning
-        stops (_room_end). Mopping, or a clean started outside PadSpan, as a still. One a room a clean, and only where
-        the clean has no reading yet: a pause or a still in that room is read standing, so either one comes first, and
-        a still made there during the visit ends it unwritten (_read_in)."""
+        and not in a reading, a visit opens at the first fresh position inside a small room (_small_room), away from the
+        dock, and takes every fresh position there through one link. It ends once it has been outside that room (or at
+        the dock) ROOM_OUT_S over ROOM_OUT_POS fresh positions in a row, as cleaning stops, or as the link changes under
+        it (_room_end). A step outside is none of its places, nor its packets (its "gaps"). Ended in another small room,
+        that room's visit starts from its first place there, on the same sampler (_room_next). Mopping, or a clean
+        started outside PadSpan, as a still. One a room a clean, and only where the clean has no reading yet: a pause or
+        a still in that room is read standing, so either one comes first, and a still made there during the visit ends
+        it unwritten (_read_in)."""
         o = self.o
         if o is None or self.cfg().get("small_rooms") is not True or self.r is not None:
             self._drop_room()
@@ -3137,41 +3140,68 @@ class BeaconEngine:
         if d is None:
             self._drop_room()
             return
-        if not new or math.dist(pos, d) < DOCK_NEAR_M:
+        if not new:
             return
         if self._room is not None and self._room["lk"].get("to_m") != lk.get("to_m"):
-            self._drop_room()                            # its places through one link only, as a still's
-        v, here = self._room, self._small_room(o["floor_id"], pos)
+            # Its places through one link only, as a still's: a link changed under it ends it there, as on an exit.
+            self._room_write(self._room_end(left=True))
+        at_dock = math.dist(pos, d) < DOCK_NEAR_M
+        v, here, m = self._room, None if at_dock else self._small_room(o["floor_id"], pos), _mono()
         a = (self._pose or {}).get("a")
         if v is not None:
             if here is not None and here[0] == v["room"]:
+                if v["out"]:                             # back from a step outside: its packets none of the visit's
+                    v["gaps"].append(((v["mono"] + v["out"][0][1]) / 2, (v["out"][-1][1] + m) / 2))
                 v["pos"].append((now, pos[0], pos[1], a))
-                v["mono"], v["out"] = _mono(), []
+                v["mono"], v["out"] = m, []
                 self._still_poll(v)
                 return
-            if not v["out"]:
-                v["mono_out"] = _mono()
-            v["out"].append(now)                         # outside: none of its places, its sampler running on
+            v["out"].append((now, m, here, pos, a))      # outside, or at the dock: none of its places, its sampler on
             self._still_poll(v)
-            if len(v["out"]) < ROOM_OUT_POS or now - v["out"][0] < ROOM_OUT_S:
+            if len(v["out"]) < ROOM_OUT_POS or now - v["out"][0][0] < ROOM_OUT_S:
                 return
-            self._room_write(self._room_end())
+            self._room_next(v, lk)
+            return
         if here is not None and here[0] not in o["read_rooms"]:
-            self._room = {"room": here[0], "m2": here[1], "pos": [(now, pos[0], pos[1], a)], "lk": lk,
-                          "mono": _mono(), "out": [], "sampler": self._still_sampler(timed=True)}
+            self._room = {"room": here[0], "m2": here[1], "pos": [(now, pos[0], pos[1], a)], "lk": lk, "mono": m,
+                          "out": [], "gaps": [], "since": None, "sampler": self._still_sampler(timed=True)}
             self._still_poll(self._room)
 
-    def _room_end(self) -> dict | None:
+    def _room_next(self, v: dict, lk: dict) -> None:
+        """A visit ended on an exit: written (_room_end); and where the robot went straight on into another small room
+        with no reading this clean, that room's visit starts from its first place there, as one opened then would
+        have: its places since (the last ones outside the first room, all in that room), and on the same sampler, the
+        packets from half-way to its first place (from the first room's cut, where it went straight there)."""
+        o = self.o
+        run: list = []
+        for p in reversed(v["out"]):
+            if p[2] is None or (run and p[2][0] != run[-1][2][0]):
+                break
+            run.append(p)
+        run.reverse()
+        b = run[0][2] if run else None
+        go_on = b is not None and b[0] != v["room"] and b[0] not in o["read_rooms"]
+        sm = v.get("sampler")
+        self._room_write(self._room_end(hand=go_on))
+        if not go_on:
+            return
+        before = v["mono"] if len(run) == len(v["out"]) else v["out"][-len(run) - 1][1]
+        self._room = {"room": b[0], "m2": b[1], "pos": [(t, xy[0], xy[1], a) for t, _m, _h, xy, a in run], "lk": lk,
+                      "mono": run[-1][1], "out": [], "gaps": [], "since": (before + run[0][1]) / 2, "sampler": sm}
+
+    def _room_end(self, left: bool = False, hand: bool = False) -> dict | None:
         """The visit going is over: it, to be written as its room's reading (_room_write, or the clean's write-up when
         the clean ends in it: _finish_outing), when it lasted ROOM_READ_MIN_S or more over ROOM_READ_MIN_POS positions
         or more, its place (their mean) lies in the room (a room bent round a corner can put it outside), and the clean
-        has no reading in that room yet; its room then has its reading this clean. Else None, given up with its sampler
-        stopped, and counted where it was too short. Ended outside (an exit): the packets heard after it left, half-way
-        from its last place inside to its first outside, are none of it ("cut"). Never raises."""
+        has no reading in that room yet; its room then has its reading this clean. Else None, given up, and counted
+        where it was too short. Its packets are taken there and then (_room_packets): left, it is no longer in its room
+        (a link changed under it), cut at its last place. Its sampler stops, unless hand: it goes on with the next
+        visit (_room_next). Never raises."""
         v, o = self._room, self.o
         self._room = None
         if v is None:
             return None
+        keep = None
         try:
             if o is not None and v["room"] not in o["read_rooms"]:
                 if len(v["pos"]) < ROOM_READ_MIN_POS or v["pos"][-1][0] - v["pos"][0][0] < ROOM_READ_MIN_S:
@@ -3180,12 +3210,32 @@ class BeaconEngine:
                     tr = _truth(v["pos"], v["lk"])
                     if vi.room_of(self.hass, o["floor_id"], tr["x_m"], tr["y_m"]) == v["room"]:
                         o["read_rooms"].add(v["room"])
-                        v["cut"] = (v["mono"] + v["mono_out"]) / 2 if v["out"] else None
-                        return v
+                        self._room_packets(v, left)
+                        keep = v
         except Exception:  # noqa: BLE001 — a small room's reading lost is that, never the clean's observing
             _quiet_error("robot_beacon:room_end")
-        self._stop_sampler(v)
-        return None
+        sm, v["sampler"] = v.get("sampler"), None        # its packets are its own now; the sampler goes on, or stops
+        if not hand:
+            self._stop_sampler({"sampler": sm})
+        return keep
+
+    @staticmethod
+    def _room_packets(v: dict, left: bool) -> None:
+        """A visit's packets, each heard while it was in its room (v["packets"], by receiver): from its start ("since",
+        a visit started on in another's sampler), none in a step outside ("gaps", from half-way before it to half-way
+        after), none after it left ("cut": half-way from its last place inside to its first outside, at its last place
+        where it is left). strict: any of those applied, so nothing else may stand in for them (_write_still)."""
+        sm = v.get("sampler")
+        cut = (v["mono"] + v["out"][0][1]) / 2 if v["out"] else (v["mono"] if left else None)
+        since, gaps = v.get("since"), v.get("gaps") or []
+
+        def inside(t: float) -> bool:
+            return (since is None or t >= since) and (cut is None or t <= cut) and not any(g0 <= t <= g1 for g0, g1 in gaps)
+        timed = getattr(sm, "timed", None) if sm is not None and getattr(sm, "timed_on", False) else None
+        v["packets"] = {str(k): [r for t, r in pairs if inside(float(t))] for k, pairs in timed.items()} \
+            if isinstance(timed, dict) else None
+        v["how"] = getattr(sm, "mode", None) or "buffer"
+        v["strict"] = cut is not None or bool(gaps) or since is not None
 
     def _room_write(self, v: dict | None) -> None:
         """A visit _room_end kept, written as its room's reading of the clean open, the write kept with the clean so its
