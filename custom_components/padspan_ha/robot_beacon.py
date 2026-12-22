@@ -1453,7 +1453,8 @@ class BeaconEngine:
         link = _h8((self.vs.data.get("link") or {}).get("to_m"))
         if told is None and any((r.get("truth") or {}).get("link") != link for r in mine if str(r.get("id")) not in seen):
             vi.count_event(hass, "robot_dwell:link_refused")
-        survey = (man.get("survey") or {}).get(str(o.get("floor_id") or "")) or []
+        fl = str(o.get("floor_id") or "")
+        survey = self.survey_kept((man.get("survey") or {}).get(fl) or [], fl)
         why, todo = self._todo(mine, level, o, outings, answers, survey, seen, pts)
         added = 0
         try:
@@ -1557,7 +1558,8 @@ class BeaconEngine:
                 if came:
                     continue
                 told = {**o, "tag": tag, "came_off": False, "judged": JUDGE_V}
-            survey = (store.data.get("survey") or {}).get(str(o.get("floor_id") or "")) or []
+            fl = str(o.get("floor_id") or "")
+            survey = self.survey_kept((store.data.get("survey") or {}).get(fl) or [], fl)
             _why, todo = self._todo(mine, level, told, {**outings, oid: told}, answers, survey,
                                     set(was.get("recs") or []), set(was.get("pts") or []))
             n = self._would_add(todo, level, cal, str(oid))
@@ -1896,8 +1898,11 @@ class BeaconEngine:
         stairs = self._stairs(fl)
         reached = {(int(c[0]), int(c[1])) for c in (man.get("reached") or {}).get(fl, [])}
         cands = P.candidates(fl, reached, rooms_flat, _dock_xy(lk), stairs, innermost_on(self.hass))
-        area = [c for c in cands if not o["rooms"] or c["room"] in o["rooms"]]
-        survey = (man.get("survey") or {}).get(fl) or []
+        cells = (man.get("survey") or {}).get(fl) or []
+        survey = self.survey_kept(cells, fl)
+        # A survey cell set aside (survey_kept) is no cell to pause at either: the readings there are points now.
+        aside = {c["id"] for c in cells} - {c["id"] for c in survey}
+        area = [c for c in cands if (not o["rooms"] or c["room"] in o["rooms"]) and c["id"] not in aside]
         data, outings, answers = S.split(await store.async_records())
         wob = S.wobble_m([r for r in data if self._ours(r)]).get(self._rid())
         o["moved_m"] = min(MOVED_MAX_M, max(MOVED_IN_PAUSE_M, MOVED_WOBBLE_X * wob)) if wob else MOVED_IN_PAUSE_M
@@ -1916,7 +1921,7 @@ class BeaconEngine:
         a_m2 = sum(v for k, v in areas.items() if not o["rooms"] or k in o["rooms"]) or None
         o["forecast_s"] = P.forecast_s(hist, a_m2)
         o["planned"] = P.planned(o["forecast_s"])
-        o["plan"] = {"by_id": {c["id"]: c for c in cands}, "area": area, "survey": survey,
+        o["plan"] = {"by_id": {c["id"]: c for c in cands if c["id"] not in aside}, "area": area, "survey": survey,
                      "visits": man.get("visits") or {}, "ctx": ctx, "recent": P.recent_xy(man.get("outings") or []),
                      "reference": {"cell": ref_cell, "last": was.get("last") if was.get("cell") == ref_cell else None}
                      if ref_cell else {},
@@ -2800,6 +2805,8 @@ class BeaconEngine:
                 await self.vs.async_save()
         if self.cfg().get("small_rooms") is not True:
             self._drop_room()
+        if "small_rooms" in changes and self.o is not None:
+            self.o["plan"] = None                        # its survey cells set aside or back (survey_kept): planned anew
 
     # ── restart recovery ─────────────────────────────────────────────────────
 
@@ -3066,6 +3073,25 @@ class BeaconEngine:
         except (AttributeError, IndexError, KeyError, TypeError, ValueError):
             return None                                  # an outline that can't be read is no small room
         return (room, round(m2, 2)) if 0.0 < m2 <= ROOM_READ_M2 else None
+
+    def survey_kept(self, cells: list, floor_id: str) -> list:
+        """This floor's survey cells as the program uses them. With robot.beacon.small_rooms on, a cell whose centre lies
+        in a small room (_small_room) is set aside, and while it is it is no survey cell anywhere: not to pause at, not
+        for the points' "survey" rule, not in the scores or the card's counts (the owner, 2026-12-22, by form, "Points
+        win": "While the switch is on, rooms of 6 m² or less get no survey spots. ... set aside, not deleted, and comes
+        back if the switch goes off"). Decided as it is used, the manifest never changed by it: with the switch off every
+        cell is back as it was, its visits with it. _grow lays cells by its own rules whatever the switch (cleaner than
+        a second rule there: a cell laid in a small room while it is on is set aside the same way, and is there when it
+        goes off, as one laid before). Never raises: where a room can't be named, every cell is kept."""
+        cells = list(cells or [])
+        if self.cfg().get("small_rooms") is not True:
+            return cells
+        try:
+            return [c for c in cells if not (isinstance(c.get("x_m"), (int, float)) and isinstance(c.get("y_m"), (int, float))
+                                             and self._small_room(floor_id, (float(c["x_m"]), float(c["y_m"]))))]
+        except Exception:  # noqa: BLE001 — the survey as it is, as with the switch off
+            _quiet_error("robot_beacon:survey_kept")
+            return cells
 
     def _room_step(self, now: float, job: dict, pos: tuple[float, float], lk: dict, new: bool) -> None:
         """With robot.beacon.small_rooms on, fed as natural stills are (_still_step), and never a command: while cleaning
@@ -3357,7 +3383,7 @@ class BeaconEngine:
                     "quiet": x.get("quiet")}
         lk = self.vs.data.get("link") if isinstance(self.vs.data.get("link"), dict) else {}
         fl = str(lk.get("floor_id") or "")
-        survey = (man.get("survey") or {}).get(fl) or []
+        survey = self.survey_kept((man.get("survey") or {}).get(fl) or [], fl)
         visits = man.get("visits") or {}
         counts = self._counts(man)
         return {"on": on, "can": can, "why": self._why(can) if on else None, "outside": b.get("outside") is True,

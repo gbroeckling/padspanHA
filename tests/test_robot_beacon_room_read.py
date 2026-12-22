@@ -508,6 +508,137 @@ async def test_a_room_lookup_that_fails_never_stops_the_clean(rig, monkeypatch):
     assert out["ended_by"] == "docked"
 
 
+# ── survey cells in small rooms set aside while the switch is on (the owner, 2026-12-22, by form: "Points win") ────
+
+def _cell(cid: str, room: str, seq: int) -> dict:
+    """A survey cell as extend_survey lays one: its id, its centre, its room."""
+    from custom_components.padspan_ha import robot_beacon_plan as P
+    _f, x, y = P.cell_centre(cid)
+    return {"id": cid, "x_m": x, "y_m": y, "room": room, "seq": seq, "made": "bo_00000000"}
+
+
+PANTRY_CELL, KITCHEN_CELL = "main:13:2", "main:4:2"         # (6.75, 1.25) in the 5 m² Pantry, (2.25, 1.25) in the Kitchen
+
+
+async def test_a_small_rooms_survey_cell_is_set_aside_everywhere_while_the_switch_is_on(rig):
+    """Not to pause at, not in the card's counts, not in the scores; the Kitchen's (12 m²) as ever; and with the switch
+    off it is all back as it was, the manifest never touched."""
+    import copy
+
+    from custom_components.padspan_ha import ws_robot_beacon as wrb
+    from tests.test_vacuum_run import _ws
+    cells = [_cell(PANTRY_CELL, "Pantry", 1), _cell(KITCHEN_CELL, "Kitchen", 2)]
+    rig.store.data["survey"] = {FLOOR: copy.deepcopy(cells)}
+    await rig.store.async_append({"v": 1, "kind": "pause", "id": "bp_00000001", "ts": rig.t, "outing": "bo_00000000"})
+    rig.eng.start()                                             # a record: the results are scored, not the empty answer
+    rig.mark()
+    rig.begin()
+    await rig.tick()
+    await rig.drain()
+    o = rig.eng.o
+
+    async def seen(on: bool) -> tuple:
+        await rig.eng.async_set({"small_rooms": on})
+        assert o["plan"] is None                                # a switch changed: planned anew
+        plan = await rig.eng._plan_ctx(o, rig.lk)
+        res = (await _ws(wrb.ws_robot_beacon_results, rig.hass)).result
+        counts = rb.status_block(rig.hass, rig.vs)["counts"]
+        return ([c["id"] for c in plan["survey"]], set(plan["by_id"]), {c["id"] for c in plan["area"]},
+                [c["id"] for c in res["cells"]], res["survey"]["total"], counts["survey_total"], res)
+    off = await seen(False)
+    on = await seen(True)
+    again = await seen(False)
+    assert off[0] == [PANTRY_CELL, KITCHEN_CELL] and off[3] == [PANTRY_CELL, KITCHEN_CELL] and off[4] == off[5] == 2
+    assert PANTRY_CELL in off[1] and PANTRY_CELL in off[2]                 # a cell the robot can pause at, with it off
+    assert on[0] == [KITCHEN_CELL] and on[3] == [KITCHEN_CELL] and on[4] == on[5] == 1
+    assert PANTRY_CELL not in on[1] and PANTRY_CELL not in on[2]           # no pause planned at it
+    assert KITCHEN_CELL in on[1] or KITCHEN_CELL not in off[1]             # the big room's as it was
+    assert again == off and rig.store.data["survey"] == {FLOOR: cells}     # back exactly, the manifest as it was
+    # The pick itself: the robot in the set-aside cell is in no cell it may pause at.
+    from custom_components.padspan_ha import robot_beacon_plan as P
+    await rig.eng.async_set({"small_rooms": True})
+    plan = await rig.eng._plan_ctx(o, rig.lk)
+    assert P.pick(plan["by_id"].get(PANTRY_CELL), {"survey": plan["survey"], "area": plan["area"]}) == \
+        {"stream": None, "why": "no_cell"}
+
+
+async def test_a_room_reading_by_a_set_aside_cell_becomes_its_point(rig):
+    """The Pantry's survey cell lies 0.35 m from its room reading: kept for the scores with the switch off, a point
+    with it on."""
+    rig.store.data["survey"] = {FLOOR: [_cell(PANTRY_CELL, "Pantry", 1), _cell(KITCHEN_CELL, "Kitchen", 2)]}
+    await _clean(rig, 45)
+    out = await _home(rig)
+    (r,) = await _room_reads(rig)
+    (p,) = rig.cal.points
+    assert p["label"].startswith(f"[robot] {out['id']} Pantry ") and p["weight"] == 0.5
+    assert rig.store.data["added"][out["id"]]["why"] == {"added": 1}
+    assert [c["id"] for c in rig.store.data["survey"][FLOOR][:2]] == [PANTRY_CELL, KITCHEN_CELL]     # still there
+
+
+@pytest.mark.parametrize("on, points", [(True, 1), (False, 0)])
+async def test_a_still_by_a_small_rooms_survey_cell_is_a_point_only_while_the_switch_is_on(monkeypatch, tmp_path,
+                                                                                          on, points):
+    """A natural still in the Pantry beside its survey cell: on Heavy a point with the switch on (as any still, at the
+    slider's weight), "survey" with it off, as on every house before."""
+    rig = Rig(monkeypatch, tmp_path, beacon={"on": True, "small_rooms": on})
+    _rooms(rig, _house())
+    rig.robot.mode = "mop"
+    rig.vs.data["robot"]["level"] = "heavy"
+    _calibration(rig, monkeypatch)
+    rig.buffer = lambda: [{"source": s, "rssi_samples": [-60.0] * 10} for s in RX]
+    rig.store.data["survey"] = {FLOOR: [_cell(PANTRY_CELL, "Pantry", 1)]}
+    await _clean(rig, 12)
+    for _ in range(3):
+        await rig.tick(move=False)                              # 30 s standing still at (6.75, 0.75)
+        await rig.drain()
+    for _ in range(10):
+        await rig.tick()
+        await rig.drain()
+    out = await _home(rig)
+    (s,) = [x for x in await rig.records("still") if not x.get("room_read")]
+    assert s["truth"]["room"] == "Pantry" and await _room_reads(rig) == []
+    assert len(rig.cal.points) == points
+    assert rig.store.data["added"][out["id"]]["why"] == ({"added": 1} if on else {"survey": 1})
+
+
+async def test_with_the_switch_off_the_survey_the_refusals_and_the_scores_are_as_on_main(monkeypatch, tmp_path):
+    """The scoreboard's scripted house (beacon_results.json), a small Nook drawn round one of its Hall cells: with the
+    switch off the results are what main makes of the manifest's survey (S.results over it), the card counts every
+    cell, and a still by the Nook's cell is refused as "survey"; on, that cell alone is set aside; off again, every
+    number is as before."""
+    from custom_components.padspan_ha import ws_robot_beacon as wrb
+    from tests.test_robot_beacon_score import SURVEY, _scripted
+    from tests.test_vacuum_run import _ws
+    rig = Rig(monkeypatch, tmp_path, beacon={"on": True})
+    nook = poly(6.5, 0.5, 7.0, 1.0)                             # round the Hall cell main:13:1 (6.75, 0.75)
+    rooms = {"Nook": nook, **ROOMS}
+    _rooms(rig, rooms)
+    recs, outs = _scripted()
+    for r in [*recs, *outs.values()]:
+        await rig.store.async_append(r)
+    rig.store.data["survey"] = {FLOOR: [dict(c) for c in SURVEY]}
+    data, outings, answers = S.split(await rig.records())
+    main = S.results(data, outings, answers, SURVEY, FLOOR, rooms, rb._dock_xy(rig.lk), rig.store.data)
+    still = {"kind": "still", "id": "bs_x", "outing": "bo_x", "truth": {"x_m": 6.9, "y_m": 0.9, "floor_id": FLOOR}}
+
+    async def seen() -> tuple:
+        res = (await _ws(wrb.ws_robot_beacon_results, rig.hass)).result
+        kept = rig.eng.survey_kept(rig.store.data["survey"][FLOOR], FLOOR)
+        why = rb.BeaconEngine._point_why(still, "heavy", {}, {}, {}, kept)
+        return res, rb.status_block(rig.hass, rig.vs)["counts"], why
+    res, counts, why = await seen()
+    assert {k: v for k, v in res.items() if k not in ("floor_id", "floors")} == \
+        {k: v for k, v in main.items() if k not in ("floor_id", "floors")}
+    assert counts["survey_total"] == len(SURVEY) and why == "survey"
+    await rig.eng.async_set({"small_rooms": True})
+    on, on_counts, on_why = await seen()
+    assert [c["id"] for c in on["cells"]] == [c["id"] for c in SURVEY if c["id"] != "main:13:1"]
+    assert on["survey"]["total"] == on_counts["survey_total"] == len(SURVEY) - 1 and on_why != "survey"
+    await rig.eng.async_set({"small_rooms": False})
+    assert await seen() == (res, counts, why)
+    assert rig.store.data["survey"] == {FLOOR: SURVEY}
+
+
 # ── after a restart ─────────────────────────────────────────────────────────────────────────────────────────────
 
 async def test_a_clean_cut_by_a_restart_still_gives_its_room_reading_its_point(rig):
