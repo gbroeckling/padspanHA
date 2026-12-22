@@ -28,7 +28,7 @@ from custom_components.padspan_ha import roomplan_import as RP
 from custom_components.padspan_ha import scan_correct as S
 from custom_components.padspan_ha import telemetry as T
 from custom_components.padspan_ha import ws_maps as WM
-from custom_components.padspan_ha.const import DATA_SETTINGS, DOMAIN
+from custom_components.padspan_ha.const import DATA_CALIBRATION, DATA_MODEL, DATA_SETTINGS, DOMAIN
 from tests.test_house3d_edit import disk  # noqa: F401  (the on-disk store fixture)
 from tests.test_house3d_store import _run
 from tests.test_plan_build import _call
@@ -64,23 +64,33 @@ def _corners(p: dict) -> set:
 
 def _noisy(ents: list[list], seed: int, turn: float) -> list[list]:
     """The drawing as a real scan gives it (the owner's rule, review 2026-12-21: every outline test passes noisy too):
-    the whole scene turned by `turn` radians, each wall's ends off by up to 2 cm on their own, a wall over a metre long
-    often in two pieces end to end. Doors and windows are drawn by the app round its walls: turned only."""
+    the whole scene turned by `turn` radians, each wall's ends off by up to 2 cm on their own, every wall over a metre
+    long in two pieces: in turn (by the seed, so each such wall is read both ways over a test's seeds) the two ends
+    where they meet each off on their own, or the pieces overlapping in line, 1 cm past each other, the second 2 cm
+    aside (review B1: each end joined to the other piece, a sliver of a face between). Doors and windows are drawn by
+    the app round its walls: turned only."""
     rng = random.Random(seed)
     c, s = math.cos(turn), math.sin(turn)
 
     def put(x: float, y: float, by: float) -> tuple[float, float]:
         return (round(x * c - y * s + rng.uniform(-by, by), 1), round(x * s + y * c + rng.uniform(-by, by), 1))
-    out = []
+    out, n = [], seed
     for ent in ents:
         wall = (8, C) in ent and (0, "LINE") in ent
         if wall:
             v = dict(ent)
             a, b = (v[10], v[20]), (v[11], v[21])
-            if math.dist(a, b) > 1000 and rng.random() < 0.6:
+            if math.dist(a, b) > 1000:
                 t = rng.uniform(0.3, 0.7)
                 m = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
-                out += [_ln(C, put(*a, 20), put(*m, 20)), _ln(C, put(*m, 20), put(*b, 20))]
+                n += 1
+                if n % 2:
+                    u = ((b[0] - a[0]) / math.dist(a, b), (b[1] - a[1]) / math.dist(a, b))
+                    k = rng.choice((-20, 20))
+                    out += [_ln(C, put(*a, 20), put(m[0] + 10 * u[0], m[1] + 10 * u[1], 0)),
+                            _ln(C, put(m[0] - k * u[1], m[1] + k * u[0], 0), put(b[0] - k * u[1], b[1] + k * u[0], 20))]
+                else:
+                    out += [_ln(C, put(*a, 20), put(*m, 20)), _ln(C, put(*m, 20), put(*b, 20))]
             else:
                 out.append(_ln(C, put(*a, 20), put(*b, 20)))
             continue
@@ -192,6 +202,57 @@ def test_a_pocket_reaching_into_the_room_is_gone_round_and_one_thinner_than_a_wa
     for stub in (((0.3, 2.9), (0.3, 2.2)), ((-0.3, 2.9), (-0.3, 2.2))):
         for p in _each_way(_m(room + [stub])):
             assert _about(p, 30.0) and p["outline"]["gaps"] == 1 and abs(_widths(p)[0] - 1.1) <= 0.06, (stub, p["outline"])
+
+
+def _in_two(a: tuple, b: tuple, side: int = 1) -> list:
+    """A wall (metres) measured in two pieces overlapping in line: the first 1 cm past the middle, the second 2 cm aside."""
+    u = _unit_of(a, b)
+    m, n = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), (-u[1] * 0.02 * side, u[0] * 0.02 * side)
+    return [(a, (m[0] + 0.01 * u[0], m[1] + 0.01 * u[1])), ((m[0] + n[0], m[1] + n[1]), (b[0] + n[0], b[1] + n[1]))]
+
+
+def _unit_of(a: tuple, b: tuple) -> tuple[float, float]:
+    d = math.dist(a, b)
+    return ((b[0] - a[0]) / d, (b[1] - a[1]) / d)
+
+
+def test_a_wall_in_two_overlapping_pieces_is_one_wall():
+    """Review B1: a wall measured in two pieces overlapping in line has each end joined to the other piece, a sliver of a
+    face between: no space, it has no say in what its neighbours are, and the ends inside the wall are no corner a gap
+    runs to. A hall glimpsed through a doorway, its far wall in two such pieces, is still a pocket to confirm; a stub
+    outside a doorway, in two, leaves the passage where it was; a room's own wall in two beside the doorway, a hall
+    behind, still leaves the doorway a passage, never the hall taken in."""
+    room = [((0, 0), (6, 0)), ((6, 0), (6, 5)), ((6, 5), (0, 5)), ((0, 5), (0, 3.1)), ((0, 2.0), (0, 0))]
+    for side in (1, -1):
+        p = PF.parse_plan_file(_dxf(_m(room + _in_two((-0.9, 3.1), (-0.9, 2.0), side))))
+        assert _about(p, 30.99) and p["outline"]["gaps"] == 0 and p["outline"].get("pockets") == 1 and _widths(p, pocket=True) == [1.1], p["outline"]
+        p = PF.parse_plan_file(_dxf(_m(room + _in_two((-0.3, 2.9), (-0.3, 2.2), side))))
+        assert _about(p, 30.0) and p["outline"]["gaps"] == 1 and _widths(p) == [1.1], p["outline"]
+        p = PF.parse_plan_file(_dxf(_m(room[:3] + _in_two((0, 5), (0, 3.1), side) + room[4:] + [((-1, 3.7), (-1, 2.0))])))
+        assert _about(p, 30.0) and p["outline"]["gaps"] == 1 and not p["outline"].get("pockets"), p["outline"]
+
+
+def test_a_wall_drawn_over_and_over_is_read_once_and_a_grid_of_lines_is_refused_in_seconds():
+    """Review B4: walls are counted once each against the limit, and read once each: 1,200 copies of a room's four walls
+    read as the room, in a second (before, 35 s). The work is bounded by the walls' neighbours and their crossings too: a
+    grid of 1,400 centre lines each way (2,802 walls, within the limit) is refused as no floor of a house, never minutes."""
+    p = PF.parse_plan_file(_dxf(_m(_rect(0, 0, 5, 4) * 1200)))
+    assert _corners(p) == {(0.0, 0.0), (5.0, 0.0), (5.0, -4.0), (0.0, -4.0)} and len(p["walls"]) == 4
+    t = time.perf_counter()
+    grid = [((0, k * 30 / 1400), (30, k * 30 / 1400)) for k in range(1401)] + [((k * 30 / 1400, 0), (k * 30 / 1400, 30)) for k in range(1401)]
+    with pytest.raises(PF.PlanFileError) as e:
+        PF.parse_plan_file(_dxf(_m(grid)))
+    assert e.value.code == "too_large" and time.perf_counter() - t < 20
+
+
+def test_a_corner_the_scan_missed_by_more_than_a_doorway_is_said_as_that():
+    """Review C1: an outline that would close only round a corner whose walls stop 2 m short of it is no gap 0.0 m wide:
+    the outline says the corner and how far short, and the correction's words say it."""
+    walls = [((0, 0), (4, 0)), ((6, 2), (6, 5)), ((6, 5), (0, 5)), ((0, 5), (0, 0))]
+    p = PF.parse_plan_file(_dxf(_m(walls)))
+    assert p["rooms"] == [] and p["outline"] == {"closed": False, "why": "gap", "gap_m": 2.0, "corner": True}, p["outline"]
+    words = S._no_outline_words({"scan": {"outline": p["outline"], "source": "dxf"}})  # noqa: SLF001
+    assert "stop 2.0 m short of the corner" in words and "gap" not in words, words
 
 
 def test_a_corner_the_scan_missed_is_that_corner_never_a_diagonal():
@@ -579,6 +640,23 @@ def test_a_whole_floor_scan_with_its_rooms_apart_corrects_each_plan_by_its_own(m
     assert by["n1"]["factor"] == pytest.approx([0.85, 0.8], abs=0.01) and by["g1"]["factor"] == pytest.approx([0.85, 0.8], abs=0.01)
 
 
+def test_a_plan_whose_own_rooms_could_lie_either_way_is_asked_which_way(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Review C6: each plan fitted to its own scanned room, g1's dining room near square (3 x 3 m drawn, 2.55 x 2.4
+    truly): it could lie either way round, so the owner is asked, as for rooms together, never decided for him; the
+    ways drawn on g1, the plan asked about. The way he picks goes to every plan that could lie either way; n1, which
+    can't, is fitted as it lies."""
+    h, conn, mdl, ms, cal = _floor(monkeypatch, tmp_path, disk, rooms=[(None, _RECT(3.4, 2.4)), (None, [[3.4, 0], [5.95, 0], [5.95, 2.4], [3.4, 2.4]])])
+    before = json.loads(_everything(h, mdl, ms, cal))
+    p = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3")
+    assert p["floor"]["mode"] == "each" and p["which_way"] is True and p["turn"] is None and p["ways_map_id"] == "g1", p
+    assert [(w["turn"], w["factor"]) for w in p["ways"]] == [(False, pytest.approx([0.85, 0.8], abs=0.01)), (True, pytest.approx([0.8, 0.85], abs=0.01))]
+    out = _call(S.ws_scan_correct_apply, h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn")
+    assert out["code"] == "which_way" and json.loads(_everything(h, mdl, ms, cal)) == before, out
+    q = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3", turn=True)
+    by = {r["map_id"]: r["factor"] for r in q["floor"]["plans"]}
+    assert q["which_way"] is False and by["g1"] == pytest.approx([0.8, 0.85], abs=0.01) and by["n1"] == pytest.approx([0.85, 0.8], abs=0.01), by
+
+
 def test_a_whole_floor_scan_placed_with_nothing_picked_finds_its_rooms(monkeypatch, tmp_path, disk):  # noqa: F811
     h, conn, mdl, ms, cal = _floor(monkeypatch, tmp_path, disk)
     ms.get_map("s3")["scan"]["room_pick"] = None
@@ -615,6 +693,35 @@ def test_the_rooms_together_are_drawn_in_the_executor_never_on_the_event_loop(mo
     ms.get_map("s3")["scan"]["room_pick"] = None
     mdl.data["map_transforms"]["s3"].update({"origin_x_m": 1.525, "origin_y_m": 1.3})
     assert _call(S.ws_scan_correct_preview, h, conn, scan_id="s3")["ok"] is True
+
+
+def test_a_whole_floors_moves_are_read_from_a_copy_taken_on_the_event_loop(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Review B3: what moves with each plan is read in the executor from a copy of the stores taken on the event loop
+    (plan_carry.snapshot), never from the live stores: a calibration point put down on n1 while it runs, as the event
+    loop may, is no part of this reading, and a change to the live stores leaves the copy as it was."""
+    h, conn, mdl, ms, cal = _floor(monkeypatch, tmp_path, disk)
+    changes = lambda p: {q["map_id"]: q["changes"] for q in p["floor"]["plans"]}  # noqa: E731
+    ref = changes(_call(S.ws_scan_correct_preview, h, conn, scan_id="s3"))
+    real, seen = h.async_add_executor_job, []
+
+    async def ex(fn, *args):
+        if getattr(fn, "__name__", "") == "_floor_moves":
+            seen.append(args[0])
+            cal.data.setdefault("points", []).append({"id": "late", "map_id": "n1", "x_m": 2.0, "y_m": 2.0, "label": "late"})
+            mdl.data["map_transforms"]["n1"]["origin_x_m"] += 1.0
+            try:
+                return await real(fn, *args)
+            finally:
+                cal.data["points"].pop()
+                mdl.data["map_transforms"]["n1"]["origin_x_m"] -= 1.0
+        return await real(fn, *args)
+    h.async_add_executor_job = ex
+    assert changes(_call(S.ws_scan_correct_preview, h, conn, scan_id="s3")) == ref
+    copy_of = seen[0].data[DOMAIN]
+    assert seen[0] is not h and copy_of[DATA_MODEL] is not mdl and copy_of[DATA_CALIBRATION] is not cal
+    was = copy_of[DATA_MODEL].map_transform("n1")["origin_x_m"]
+    mdl.data["map_transforms"]["n1"]["origin_x_m"] += 1.0
+    assert copy_of[DATA_MODEL].map_transform("n1")["origin_x_m"] == was
 
 
 def test_rooms_the_upload_placed_a_scan_over_together_stand_for_a_pick(monkeypatch, tmp_path, disk):  # noqa: F811
@@ -663,7 +770,7 @@ def test_plans_corrected_each_by_their_own_rooms_stay_together(monkeypatch, tmp_
     h, conn, mdl, ms, cal = _floor(monkeypatch, tmp_path, disk, rooms=[(None, _RECT(3.4, 2.4)), (None, [[3.4, 0], [5.95, 0], [5.95, 2.4], [3.4, 2.4]])])
     p = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3")
     assert p["floor"]["mode"] == "each" and all(q["match"] > 0.95 for q in p["floor"]["plans"]), p["floor"]
-    assert _call(S.ws_scan_correct_apply, h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn")["ok"] is True
+    assert _call(S.ws_scan_correct_apply, h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn", turn=False)["ok"] is True
     k = S._on_plan(mdl.map_transform("n1"), ms.get_map("n1")["room_bounds"]["Kitchen"]["points"])  # noqa: SLF001
     d = S._on_plan(mdl.map_transform("g1"), ms.get_map("g1")["room_bounds"]["Dining"]["points"])  # noqa: SLF001
     assert math.dist(k[1], d[0]) < 0.03 and math.dist(k[2], d[3]) < 0.03, (k, d)

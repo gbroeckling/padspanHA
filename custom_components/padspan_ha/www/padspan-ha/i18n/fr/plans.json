@@ -457,5 +457,9 @@
 "It also holds {storeys}, with no floor of the house to go on.": "Il contient aussi {storeys}, sans étage de la maison où les placer.",
 "It is a new scan of {name}: its row in the Library shows what changed, and nothing moves until you say.": "Ce scan refait {name} : sa ligne dans « Bibliothèque » montre ce qui a changé, et rien ne bouge tant que vous ne le dites pas.",
 "an earlier scan": "un scan précédent",
-"One scan covers up to {n} rooms.": "Un scan couvre au plus {n} pièces."
+"One scan covers up to {n} rooms.": "Un scan couvre au plus {n} pièces.",
+"{n} spaces behind openings (up to {w} wide), closed only by walls the scan missed, were kept in the room: an alcove, a bay, or a hall seen through a doorway. Check each is part of the room.": {
+"one": "Un espace derrière une ouverture ({w} de large), fermé seulement par des murs que le scan a manqués, a été gardé dans la pièce : une alcôve, une avancée ou un couloir vu par une porte. Vérifiez qu'il fait partie de la pièce.",
+"other": "{n} espaces derrière des ouvertures (jusqu'à {w} de large), fermés seulement par des murs que le scan a manqués, ont été gardés dans la pièce : une alcôve, une avancée ou un couloir vu par une porte. Vérifiez que chacun fait partie de la pièce."
+}
 }

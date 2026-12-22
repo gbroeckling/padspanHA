@@ -998,6 +998,16 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
     await pick(pr, scanFile(true));
     check("passage: an outline closed across an opening with no door is said, to check it isn't glass",
       px.toasts.some(t => t.includes("closed across an opening with no door (1.1 m wide): check it is an open passage, not glass.")), px.toasts);
+    // A pocket's mouth (review B2): the outline went round the space behind it, kept in the room: asked whether it is
+    // the room's, never as a passage that may be glass.
+    const pk = house({ tab: "upload", passages: [{ a: [0, 0.4], b: [0, 0.5], width_m: 1.1, confirm: true, pocket: true }] });
+    let kr = await render(pk);
+    q(kr, '[data-rough="link"]').click(); kr = await render(pk);
+    q(kr, '[data-rough="kind-scan"]').click(); kr = await render(pk);
+    await pick(kr, scanFile(true));
+    check("pocket: the space behind an opening kept in the room is asked about, not said to be a passage",
+      pk.toasts.some(t => t.includes("A space behind an opening (1.1 m wide), closed only by walls the scan missed, was kept in the room")
+        && t.includes("Check it is part of the room.")) && !pk.toasts.some(t => t.includes("not glass")), pk.toasts);
     check("also covers: placed over them together, said so, the picks gone with the scan made", x.toasts.some(t => t.includes("Kitchen + Living room"))
       && x.state._roughPlan.room === "" && x.state._roughPlan.also.length === 0, [x.toasts, x.state._roughPlan.also]);
     // At the server's limit (review C6): the rest can't be ticked, and it says so.
