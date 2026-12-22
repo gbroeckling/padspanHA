@@ -858,6 +858,7 @@ const W_EVENT = {
   "robot_dwell:earlier_looked": "Looked at earlier cleans: some had points to give", "robot_dwell:earlier_none": "Looked at earlier cleans: none had points to give",
   "robot_dwell:earlier_points_0": "An earlier clean added: no points", "robot_dwell:earlier_points_1_5": "An earlier clean added: 1 to 5 points",
   "robot_dwell:earlier_points_6_20": "An earlier clean added: 6 to 20 points", "robot_dwell:earlier_points_21_up": "An earlier clean added: 21 or more points",
+  "robot_dwell:link_refused": "A clean's beacon readings kept out: recorded on the map as it lined up before a floor's move",
   poll_skipped_busy: "Skipped an update: the last one was still running",
   poll_loop_moved_off: "Moved the per-device work off Home Assistant's loop after a slow update",
   client_screen_seen: "Screens seen", companion_tx_sent: "Phone app set to broadcast (setup wizard)",

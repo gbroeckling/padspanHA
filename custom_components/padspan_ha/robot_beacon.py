@@ -545,6 +545,9 @@ class BeaconEngine:
     def __init__(self, vs: vi.VacuumStore) -> None:
         self.vs, self.hass = vs, vs.hass
         self.o: dict | None = None             # the open outing, in memory (robot.beacon.outing_open is saved)
+        # Outings closed whose write-up is still going (_finish_outing: the dock reading, the record, the floor reached
+        # and survey cells, the points), by id: busy for a floor's move as much as an open one (floor_stack._running).
+        self.closing: set[str] = set()
         self.r: dict | None = None             # the reading going
         self.stuck: dict | None = None         # a reading that ended with the robot not resumed
         self._task = None
@@ -1182,8 +1185,9 @@ class BeaconEngine:
         return RSIG.tail(o["signal"], o, seconds, _now()) if o is not None and o.get("signal") is not None else None
 
     def _close_outing(self, ended_by: str) -> dict:
-        """The outing taken out of memory (its record is written by _finish_outing)."""
+        """The outing taken out of memory (its record is written by _finish_outing, closing until then)."""
         o, self.o = self.o, None
+        self.closing.add(o["id"])
         now = _now()
         if o.get("open_since"):
             o["pauses_s"] += max(0.0, now - o["open_since"])
@@ -1199,14 +1203,16 @@ class BeaconEngine:
         return o
 
     async def _finish_outing(self, o: dict, ended_by: str) -> None:
-        await self._save_signal(o, last=True)
-        frame = o["frame"]
         try:
+            await self._save_signal(o, last=True)
+            frame = o["frame"]
             await self._write_outing(o, ended_by)
             if o["frame"] != frame:                     # the map checked at the clean's end: its file says so too
                 await self._save_signal(o)
         except Exception:  # noqa: BLE001 — an outing not written is lost data, never a robot left anywhere
             _quiet_error("robot_beacon:outing")
+        finally:
+            self.closing.discard(o["id"])               # written up (or given up, or cancelled): no longer busy
 
     async def _write_outing(self, o: dict, ended_by: str) -> None:
         hass = self.hass
@@ -1397,6 +1403,11 @@ class BeaconEngine:
         if was.get("undone"):
             return 0                                     # its points were taken out: never back by an answer
         seen, pts = set(was.get("recs") or []), set(was.get("pts") or [])
+        # The field's word for _todo's rule, at the clean's end (told None) only: a reading not yet decided was recorded
+        # through another link than the robovac's now, so it stays out.
+        link = _h8((self.vs.data.get("link") or {}).get("to_m"))
+        if told is None and any((r.get("truth") or {}).get("link") != link for r in mine if str(r.get("id")) not in seen):
+            vi.count_event(hass, "robot_dwell:link_refused")
         survey = (man.get("survey") or {}).get(str(o.get("floor_id") or "")) or []
         why, todo = self._todo(mine, level, o, outings, answers, survey, seen, pts)
         added = 0

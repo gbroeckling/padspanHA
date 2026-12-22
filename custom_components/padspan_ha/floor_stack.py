@@ -847,16 +847,19 @@ def _put_back_item(it: dict, data: dict, floor: str, move: tuple | None, linked_
 
 def _running(hass: HomeAssistant, stores: list) -> list[str]:
     """The robovacs (of these stores) with a room location run going or starting, or a clean the Beacon program has
-    open (robot_beacon: its outing): each records where it stands through the link of the moment into records no move
-    carries (a run's stops through a copy of its link taken at its start, vacuum_run; the program's pauses and stills
-    in its own store), so a floor's move or Undo under it would leave them in the frame the floor left."""
+    open or is still writing up (robot_beacon: its outing, then `closing` until its dock reading, record, floor reached,
+    survey cells and points are written): each records where it stands through the link of the moment into records no
+    move carries (a run's stops through a copy of its link taken at its start, vacuum_run; the program's pauses,
+    stills, floor reached and survey cells in its own store), so a floor's move or Undo under it would leave them in
+    the frame the floor left."""
     from . import robot_fleet as RF  # noqa: PLC0415
     from .vacuum_run import engine_now  # noqa: PLC0415
     out = []
     for vs in stores:
         eng = engine_now(hass, vs)
+        bk = getattr(vs, "_beacon", None)
         if (eng is not None and (eng.running or getattr(eng, "_starting", False))) \
-                or getattr(getattr(vs, "_beacon", None), "o", None) is not None:
+                or getattr(bk, "o", None) is not None or getattr(bk, "closing", None):
             out.append(RF.name_of(hass, vs))
     return out
 

@@ -28,7 +28,7 @@ def test_every_word_is_counted_somewhere_and_named_on_the_report_page():
     js = "".join(p.read_text(encoding="utf-8") for p in VIEWS.glob("*.js") if p.name != "installbase.js")
     page = (VIEWS / "installbase.js").read_text(encoding="utf-8")
     clean = {f"robot_dwell:{w}" for w in T.ROBOT_DWELL_WORDS if w.startswith("clean_")}
-    for e in sorted(T.LOCATION_EVENTS | T.STAY_PUT_EVENTS | clean):
+    for e in sorted(T.LOCATION_EVENTS | T.STAY_PUT_EVENTS | clean | {"robot_dwell:link_refused"}):
         assert f'"{e}"' in py + js, e
         assert re.search(rf'"{re.escape(e)}": "[^"]+"', page), e
     assert len(clean) == 9

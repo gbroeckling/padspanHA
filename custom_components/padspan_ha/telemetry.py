@@ -2143,6 +2143,8 @@ ROBOT_LINK_EVENTS: frozenset[str] = frozenset(f"robot_link:{w}" for w in ROBOT_L
 # tag_off_dock the after-clean dock reading did not match the tag at the dock, tag_back_on a later clean proved it back
 # on, tag_back_owner "It's back on" pressed, tag_off_notified the phone told once for a clean. 2026-12-14: tag_off_wrong
 # a clean's own live "fell off" undone by the same clean proving the tag rode the robot (nobody pressed "It's back on").
+# 2026-12-22: link_refused a clean's end found a reading not yet decided recorded through another link than the robovac's
+# now (a floor moved, or its move undone, since), which stays out of calibration; at most once a clean.
 # Counts only, never a room, a place, a cell, a heading, an entity, a network name or address.
 ROBOT_DWELL_WORDS: tuple[str, ...] = (
     "on", "outing_padspan", "outing_outside",
@@ -2169,7 +2171,8 @@ ROBOT_DWELL_WORDS: tuple[str, ...] = (
     # Every signal of a clean kept with where the robot was (2026-12-16, robot_signal.py), once a clean.
     "signal_kept",
     "earlier_looked", "earlier_none",
-    "earlier_points_0", "earlier_points_1_5", "earlier_points_6_20", "earlier_points_21_up")
+    "earlier_points_0", "earlier_points_1_5", "earlier_points_6_20", "earlier_points_21_up",
+    "link_refused")
 ROBOT_DWELL_EVENTS: frozenset[str] = frozenset(f"robot_dwell:{w}" for w in ROBOT_DWELL_WORDS)
 # Its tightening (robot_tighten.py, 2026-11-29, both switches off by default): on a day the robot's room corrections
 # were live, applied a day one moved a guess; batch_made a batch of corrections made after a clean, rollback the one

@@ -524,12 +524,51 @@ async def test_readings_recorded_through_a_link_moved_since_never_become_points_
     rig.vs.data["robot"]["level"] = "heavy"
     lk = rig.vs.data["link"]
     rig.vs.data["link"] = {**lk, "to_m": [1.0, 0, 0.4, 0, 1.0, -0.2]}         # a floor's move since: turned and shifted
+    assert "robot_dwell:link_refused" not in rig.counted, "a clean ending on the link it was recorded through"
     assert await rig.eng._add_points_safe(out["id"]) == 0 and cal.points == []
+    assert rig.counted.count("robot_dwell:link_refused") == 1, "the field's word for it"
     store = await rb.BS.store_for(rig.hass)
     assert set(store.data["added"][out["id"]]["why"]) == {"checks"}, store.data["added"][out["id"]]["why"]
     assert (await rig.eng.async_earlier())["cleans"] == [], "nor offered as an earlier clean"
     rig.vs.data["link"] = lk                                                 # the move undone: the link exactly as it was
     assert await rig.eng._add_points_safe(out["id"]) > 0 and cal.points
+    assert rig.counted.count("robot_dwell:link_refused") == 1
+
+
+async def test_a_cleans_write_up_is_busy_for_a_floors_move_until_it_is_done(house, monkeypatch):
+    """Final check B: the outing leaves memory as the clean ends, but its write-up (the dock reading, the record, the
+    floor reached and survey cells, the points) runs on for a minute or so after; a floor's move then would have them
+    written in the frame the floor left. Busy (floor_stack._running) from the close until the write-up is done,
+    failed or not."""
+    import asyncio
+
+    from custom_components.padspan_ha import floor_stack as FS
+    rig, cal, _b, _told = house
+    gate = asyncio.Event()
+    real = rb.BeaconEngine._write_outing
+
+    async def slow(self, o, ended_by):
+        await gate.wait()
+        await real(self, o, ended_by)
+    monkeypatch.setattr(rb.BeaconEngine, "_write_outing", slow)
+    rig.eng.start()
+    rig.mark()
+    rig.begin()
+    await rig.tick()
+    await rig.drain()
+    assert rig.eng.o is not None and FS._running(rig.hass, [rig.vs])
+    await rig.dock()
+    assert rig.eng.o is None and rig.eng.closing and FS._running(rig.hass, [rig.vs]), "written up still: busy"
+    gate.set()
+    await rig.drain()
+    assert not rig.eng.closing and FS._running(rig.hass, [rig.vs]) == []
+
+    async def fails(self, o, ended_by):
+        raise OSError("disk full")
+    monkeypatch.setattr(rb.BeaconEngine, "_write_outing", fails)
+    rig.eng.closing.add("bo_x")
+    await rig.eng._finish_outing({"id": "bo_x", "frame": "ok", "signal": None}, "docked")
+    assert not rig.eng.closing, "a write-up that failed is busy no more"
 
 
 async def test_a_place_worked_out_through_a_link_changed_since_is_never_observed(house):

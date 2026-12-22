@@ -438,6 +438,9 @@ def test_a_robovac_cleaning_with_the_beacon_program_refuses_the_move_and_its_und
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     rv = h.data[DOMAIN][vi.DATA_VACUUM]
     was = _state(h, mdl, ms, cal)
+    rv._beacon = SimpleNamespace(o=None, closing={"bo_0"})                   # a clean ended, its write-up still going
+    out = _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")
+    assert out["ok"] is False and out["code"] == "robovac_running" and _state(h, mdl, ms, cal) == was
     rv._beacon = SimpleNamespace(o={"id": "bo_1"})
     out = _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")
     assert out["ok"] is False and out["code"] == "robovac_running" and out["robovac"] == "Robovac 1" and _state(h, mdl, ms, cal) == was
