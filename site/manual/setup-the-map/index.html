@@ -359,7 +359,16 @@ do. A DXF with no unit can't be read here (there is no width to type): export it
 or give it under <b>Import a plan from another app</b>, where you can type its width.
 <b>Which room is it?</b> is optional. Pick the drawn room the scan is of and it goes into that room,
 turned to its walls and centred, even when the plan's scale is off; leave <b>Let PadSpan work it
-out</b> and it is placed as before. Only a scan of one room goes into a room picked. When the scan
+out</b> and it is placed as before. Only a scan of one room goes into one room picked. For a scan
+round several rooms side by side (an open-plan kitchen and living room), pick one and tick the
+others under <b>It also covers:</b>: it goes over them together, and checking the plan's size fits it
+to them together. Where the scan's walls leave an open passage between two rooms, with no wall or
+door, up to 1.5 m wide, PadSpan closes its outline across it and keeps the gap as an opening; the
+message after the scan asks you to check it is a passage and not glass. A gap with a wall close
+behind it (an alcove, a bay, a chimney recess) is never taken for a passage. A scan of
+a whole floor whose rooms are traced on several plans corrects each plan by its own rooms, in one go
+with one Undo; where the scan has one outline round them all, the plans are corrected together, by
+the same amount, and the check says so. Untick a plan there to leave it as it is. When the scan
 names its own kind of room (a USDZ or RoomPlan JSON from iOS 17 on), or two rooms fit about as well,
 PadSpan asks which room it is before drawing, the matching rooms first. A DXF that looks drawn in
 feet or inches while its header says metres (or the other way round) is said so before anything is
