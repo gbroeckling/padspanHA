@@ -11,9 +11,9 @@ flag cannot be trusted for a carried phone (in a pocket, at night, it is heard
 as faintly from inside), and that is so of any phone, watch or earbuds,
 linked to a person or not (a visitor's), the choice moves only a beacon or a
 tag no person is linked to, never a guest's tag or a robovac's own, and only
-one that comes and goes (back from away, and not heard well since: a car that
-drove in; one heard well since, or never away, is shielded where it is, not
-parked): to the house's outdoor area, or to no room in a house with none, where the area
+one that comes and goes (back from away, and not settled inside since, heard
+well for longer than the coverage window: a car that drove in; one settled
+inside since, or never away, is shielded where it is, not parked): to the house's outdoor area, or to no room in a house with none, where the area
 sensor, the tracker, MQTT, the history and the alerts say "Outside". Off, and
 for anything else, it is all as it was.
 """
@@ -50,6 +50,7 @@ RADIOS = [{"source": LOUNGE, "area_name": "Lounge"}, {"source": HALL, "area_name
 FAINT = {LOUNGE: -88.0, HALL: -93.0}       # through the walls: below the coverage floor
 STRONG = {LOUNGE: -55.0, HALL: -75.0}      # in the lounge
 MID = {LOUNGE: -80.0, HALL: -90.0}         # at the coverage floor: neither outside nor heard well
+PASSING = {LOUNGE: -76.0, HALL: -90.0}     # heard well, for a moment: driving in past the garage's receiver
 CAR, CAR_ADDR = "car", "C0:FF:EE:00:00:01"          # a Tile in a car nobody carries: what the choice moves
 KEYS, KEYS_ADDR = "keys", "C0:FF:EE:00:00:02"        # a Tile on keys, carried when a person is linked to it
 PHONE, PHONE_ADDR = "phone", "C0:FF:EE:00:00:03"     # a visitor's phone: linked to nobody
@@ -222,7 +223,7 @@ def test_a_tag_heard_well_inside_then_shielded_stays_as_before():
 
 
 def test_a_tag_that_came_back_from_away_and_stays_faint_is_parked():
-    """A car that drove in and stayed on the driveway: back from away, and not heard well since."""
+    """A car that drove in and stayed on the driveway: back from away, and not settled inside since."""
     came = _House(ON)
     came.poll(FAINT, 30)                                        # only ever faint: stays
     came.poll(FAINT, 3, away=True)                              # gone an hour
@@ -231,9 +232,29 @@ def test_a_tag_that_came_back_from_away_and_stays_faint_is_parked():
     assert CAR in came.coord._comes_and_goes and out[CAR]["room"] == "Outside"
 
 
+def test_a_car_that_drove_in_past_the_garage_and_stayed_in_the_driveway_is_parked():
+    """The owner's car, its shape (values made up): in the garage, gone an hour, heard well by the garage's receiver
+    for a moment on the way in, then in the driveway heard only faintly. Passing a receiver is not settling inside:
+    it is Outside once the outside verdict is in. Driven into the garage instead, it is heard well for as long as it
+    is there: settled inside, a faint spell after that is a shielded spot, and it stays."""
+    house = _House(ON)
+    house.poll(STRONG, 20)                                      # in the garage
+    house.poll(FAINT, 3, away=True)                             # gone an hour
+    house.poll(MID)                                             # back: heard at the floor
+    house.poll(PASSING, 2)                                      # past the garage's receiver
+    out = house.poll(FAINT, 30)                                 # in the driveway
+    assert CAR in house.coord._comes_and_goes and out[CAR]["room"] == "Outside"
+    house.poll(FAINT, 3, away=True)                             # off again, and back into the garage
+    house.poll(MID)
+    house.poll(STRONG, 20)
+    assert CAR not in house.coord._comes_and_goes and CAR not in house.coord._settling
+    out = house.poll(FAINT, 30)
+    assert out[CAR]["room"] == "Lounge" and CAR not in house.coord._parked_now
+
+
 def test_the_robovacs_tag_stays_without_a_special_case():
     """A robovac's tag with nothing saying whose it is (no Beacon program): back from away, heard well while it
-    cleans, then docked under a bed and heard only faintly. Heard well since it came back: it stays where it is."""
+    cleans, then docked under a bed and heard only faintly. Settled inside since it came back: it stays where it is."""
     on, off = _House(ON), _House()
     on.came_back(2)
     assert CAR in on.coord._comes_and_goes

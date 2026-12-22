@@ -485,8 +485,9 @@ def is_carried(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = Non
 # as a car's tag in the drive. So one rule, of three parts, decides what may be
 # moved Outside; a device it is unsure of is left as it was. And a faint spell
 # is a move only for a device that comes and goes (the coordinator's
-# _comes_and_goes: back from away, and not heard well since: a car that drove
-# in and stayed on the driveway). A tag heard well since, or never away, is
+# _comes_and_goes: back from away, and not settled inside since, heard well
+# for longer than the coverage window: a car that drove in past the garage and
+# stayed on the driveway). A tag settled inside since, or never away, is
 # shielded where it is (a crate, a metal cabinet, a freezer), not parked.
 
 # Fixed-power beacons and tags, as their own broadcast says (device_detail). Not a Find Hub tag: earbuds and
@@ -547,7 +548,7 @@ def may_be_parked(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = 
     (c) placed by nothing else: not a robovac's own beacon tag
         (`placed_by_others`: addresses, upper case, robot_fleet.beacon_tags).
         Cleaning and then docked faint under a bed, "comes and goes" already
-        leaves it (heard well since). Kept for its own truth: where it is is
+        leaves it (settled inside since). Kept for its own truth: where it is is
         the robovac's own map's to say, and its Beacon program scores
         PadSpan's place for the tag against that map; a docked tag that went
         unheard past the away timeout and is heard faintly again came back

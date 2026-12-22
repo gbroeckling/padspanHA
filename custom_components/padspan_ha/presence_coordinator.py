@@ -1566,11 +1566,13 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # _PARKED_REJUDGE_S, so a person, a carries pick or a guest tag set meanwhile counts (since: when, monotonic).
         self._parked_ok: dict[str, bool] = {}
         self._parked_ok_since = 0.0
-        # The devices that come and go: back from away, and not heard well (above the coverage floor) since. Only for
-        # them is a faint spell a move outside: a car that drove in and stayed on the driveway. One heard well since,
-        # or never away (a tag in a metal cabinet or a crate, a sensor in a freezer, a robovac docked under a bed), is
+        # The devices that come and go: back from away, and not settled inside since (heard well, above the coverage
+        # floor, for longer than the coverage window). Only for them is a faint spell a move outside: a car that drove in
+        # and stayed on the driveway. One settled inside since, or never away (a tag in a metal cabinet or a crate, a sensor in a freezer, a robovac docked under a bed), is
         # shielded where it is, not parked, and stays where it is. Not kept over a restart.
         self._comes_and_goes: set[str] = set()
+        # {key: polls}: how long a device that comes and goes has been heard well, to tell it settled inside.
+        self._settling: dict[str, int] = {}
         # {key: "Outside"}: in a house with no outdoor area, the room a parked thing was moved to, so its next room is
         # told as a move from there (positioning_parked_outside). Not _room_before_gap: that one is shown (held_room).
         self._parked_out: dict[str, str] = {}
@@ -2440,6 +2442,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             self._parked_out.pop(key, None)
                             if self._parked_room is not None:   # positioning_parked_outside: it came from away
                                 self._comes_and_goes.add(key)
+                                self._settling.pop(key, None)
                         self._adaptive_last_vec.pop(key, None)
                         self._knn_position.pop(key, None)
                         self._smooth_xy.pop(key, None)
@@ -3476,19 +3479,25 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # rule cannot tell that from the device leaving — see coverage_evidence.
         # The window is a duration; how many polls that is depends on this
         # install's poll rate, which the user can set.
-        _cov_hist, _best_recent = coverage_evidence(
-            self._coverage_hist.get(key), _best_live,
-            window=coverage_window_polls(self.update_interval.total_seconds()
-                                         if self.update_interval else None),
-        )
+        _cov_window = coverage_window_polls(self.update_interval.total_seconds() if self.update_interval else None)
+        _cov_hist, _best_recent = coverage_evidence(self._coverage_hist.get(key), _best_live, window=_cov_window)
         self._coverage_hist[key] = _cov_hist
         _outside = outside_by_coverage(_best_recent, self._coverage_floor, self._outside_by_cov.get(key, False))
         self._outside_by_cov[key] = _outside
-        # positioning_parked_outside: heard well, so it is in, and a faint spell from now on is a shielded spot, not a
-        # move, until it is away and comes back.
-        if (_best_live is not None and self._coverage_floor is not None
-                and _best_live > self._coverage_floor + COVERAGE_HYSTERESIS_DB):
-            self._comes_and_goes.discard(key)
+        # positioning_parked_outside: settled inside, so a faint spell from now on is a shielded spot, not a move, until
+        # it is away and comes back. Settled: heard well (above the coverage floor) on what the receivers sent this
+        # poll, on more polls than the coverage window, and not only faintly between them. A car that drives in past the
+        # garage's receiver is heard well for a moment, then sits in the driveway; a car in the garage, a tag that lives
+        # inside, a robovac cleaning, are heard well for as long as they are there.
+        if key in self._comes_and_goes and _best_live is not None and self._coverage_floor is not None:
+            _well = self._coverage_floor + COVERAGE_HYSTERESIS_DB
+            if _best_live <= _well:
+                self._settling.pop(key, None)
+            elif max(_live_ema.values(), default=_well) > _well:
+                self._settling[key] = self._settling.get(key, 0) + 1
+                if self._settling[key] > _cov_window:
+                    self._comes_and_goes.discard(key)
+                    self._settling.pop(key, None)
         _outside_area: str | None = None
         if _outside:
             _outside_area = outdoor_attribution(_live_fresh, source_to_area, source_to_floor or {})
@@ -4189,7 +4198,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self.signal.now.pop(key, None)
 
         # ── Parked things outside (positioning_parked_outside, off by default) ──
-        # Outside by the coverage envelope after it came back from away and was not heard well since, no outdoor receiver to name
+        # Outside by the coverage envelope after it came back from away and did not settle inside since, no outdoor receiver to name
         # an area, a beacon or a tag, and no person carries it: a parked car's tag, heard faintly through the walls, whose nearest room inside is the one place
         # it is not. It is in the house's outdoor area, through the vote as any room; in a house with none, in no room
         # ("Outside" on its entities), at once (the outside verdict took its window already), and that is a room
@@ -5461,6 +5470,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._parked_out.pop(key, None)
         self._parked_ok.pop(key, None)
         self._comes_and_goes.discard(key)
+        self._settling.pop(key, None)
         # Per-object state is not always a dict. This one is a list, and a
         # removed object left in it is reported as failing forever.
         if key in self._object_failures:
