@@ -2354,7 +2354,7 @@ def room_choice(geometry: dict, x_m: float, y_m: float, floor_id: str,
                 holds: Callable[[Any, float, float, str], bool] | None = None) -> tuple[str, str]:
     """(the first stored outline that holds the point, the smallest that does), "" for none. They differ only where
     outlines overlap (room_from_geometry). The one innermost rule (positioning_innermost_room; equal areas: the first
-    stored) every lookup of a place's room takes: the live guess, subzones.room_at, plan_ai's lookups,
+    stored) every lookup of a place's room takes: the live guess, the robovac's places (room_at), plan_ai's lookups,
     robot_names.shares, robot_floors._room_of. `holds(geo, x, y, floor_id)` is a lookup's own test of a point inside
     an outline, model_store's by default; geo carries points_m (or a circle's cx_m, cy_m, r_m) for its area."""
     holds = holds or _holds

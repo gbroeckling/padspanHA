@@ -5011,11 +5011,28 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not did:
             return
         from . import vacuum_import as _vi  # noqa: PLC0415
-        from .telemetry import LINKED_DOOR_WORDS, ROOM_RULES_WORDS  # noqa: PLC0415
-        for family, words in (("room_rules", ROOM_RULES_WORDS), ("linked_doors", LINKED_DOOR_WORDS)):
-            for w in words:
-                if w in did:
-                    _vi.count_event_daily(self.hass, f"{family}:{w}")
+        if "innermost_on" in did:
+            _vi.count_event_daily(self.hass, "room_rules:innermost_on")
+        if "innermost_decided" in did:
+            _vi.count_event_daily(self.hass, "room_rules:innermost_decided")
+        if "outdoor_on" in did:
+            _vi.count_event_daily(self.hass, "room_rules:outdoor_on")
+        if "outdoor_attributed" in did:
+            _vi.count_event_daily(self.hass, "room_rules:outdoor_attributed")
+        if "walls_used" in did:
+            _vi.count_event_daily(self.hass, "room_rules:walls_used")
+        if "door_open_nonmetal" in did:
+            _vi.count_event_daily(self.hass, "linked_doors:door_open_nonmetal")
+        if "window_open_nonmetal" in did:
+            _vi.count_event_daily(self.hass, "linked_doors:window_open_nonmetal")
+        if "door_inverted" in did:
+            _vi.count_event_daily(self.hass, "linked_doors:door_inverted")
+        if "window_inverted" in did:
+            _vi.count_event_daily(self.hass, "linked_doors:window_inverted")
+        if "door_cover_open" in did:
+            _vi.count_event_daily(self.hass, "linked_doors:door_cover_open")
+        if "window_cover_open" in did:
+            _vi.count_event_daily(self.hass, "linked_doors:window_cover_open")
 
     def _room_floor_pick(self, key: str, src_list: list[tuple[str, float, float, float, str]], base: str) -> str:
         """The floor a device's room is named on, decided apart from the solve's floor (the deep dig's fix 1).
