@@ -218,6 +218,12 @@ async def async_make(coord: Any, store: LocationTruthStore) -> None:
             _quiet_error("location_truth:cleanup")
 
 
+def _shaped(coord: Any, site: Any) -> Any:
+    """The site as live positions are solved: with what they use of the drawn house's shape (house_shape.py)."""
+    from .house_shape import shaped  # noqa: PLC0415
+    return shaped(site, getattr(coord, "_shape", None))
+
+
 def _spots(coord: Any) -> dict[str, Any] | None:
     """What the owner's spots are tested with, copied here on the event loop; None without the solver or any point."""
     from . import fabric_judge as fj  # noqa: PLC0415
@@ -228,7 +234,7 @@ def _spots(coord: Any) -> dict[str, Any] | None:
     if len(points) < LT.SPOTS_MIN or mdl is None or not hasattr(coord, "spatial_site"):
         return None
     floors = fr.radio(coord.hass).get("floors") or {}
-    return {"points": points, "site": coord.spatial_site(list(mdl.scanner_positions_m() or {}), walls=mdl.rf_barriers_m() or []),
+    return {"points": points, "site": _shaped(coord, coord.spatial_site(list(mdl.scanner_positions_m() or {}), walls=mdl.rf_barriers_m() or [])),
             "weighed": (dict(mdl.room_geometry_m() or {}), tuple(floors["weights"])) if fr.floors_on(coord.hass) and floors.get("use") is True else None,
             "room_at": fj.rooms(dict(mdl.room_geometry_m() or {})), "kind": fr.in_use(cal),
             "pinned": sorted(pinned_keys(coord.hass, mdl.beacon_positions_m())), "excluded": cal.excluded_sources()}

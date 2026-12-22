@@ -118,6 +118,7 @@ from .const import (
     DEFAULT_REF_POWER, DEFAULT_PATH_LOSS_EXP,
 )
 from . import fabric_truth as _fabric_truth, still_watch as _still_watch
+from . import house_shape as _house_shape, stairs_gate as _stairs_gate
 from .beacon_drift import compute_drift_m, drift_severity
 from .perf_sampler import record_duration
 from .presence_rules import below_floor as _below_floor
@@ -1558,6 +1559,15 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # {key: dB} — how far the floor picked that way led the next one ("Floor unsure" only where that is close).
         self._floor_lead: dict[str, float] = {}
         self._floor_house_of: tuple | None = None
+        # House shape (house_shape.py: positioning_floor_loss, positioning_heights, positioning_stairs), what this
+        # house's own test chose of them (house_shape.Live, None: nothing), what that was made from, the receivers'
+        # heights with their rooms' raises; per device the stairs gate's state (stairs_gate.py); and what the gate
+        # did since the last poll's count.
+        self._shape: Any = None
+        self._shape_of: tuple | None = None
+        self._shape_abs_z: dict[str, float] = {}
+        self._stairs_state: dict[str, dict] = {}
+        self._shape_did: list[str] = []
         # {room_name: (cx, cy, map_id)} — room centroids (rebuilt each poll)
         self._room_centroids: dict[str, tuple[float, float, str]] = {}
         # RF barrier data for Gaussian scoring penalty (rebuilt each poll)
@@ -1734,6 +1744,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._solve_floor.clear()
         self._still.clear()
         self._floor_lead.clear()
+        self._stairs_state.clear()
         self._co_visible.clear()
         self._adj_learn_polls = 0
         self._adaptive_last_obs.clear()
@@ -1903,6 +1914,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def _count_stay_put(self) -> None:
         """positioning_stay_put's and adaptive learning's counts handed to the opt-in report, from the event loop."""
+        shape_did, self._shape_did = self._shape_did, []
+        if shape_did:
+            _house_shape.count(self.hass, shape_did)
         did, self._stay_did = self._stay_did, []
         if not did:
             return
@@ -2293,6 +2307,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _QUIET_COUNTS["presence:poll_model_geometry"] += 1
             pass
 
+        await self._async_house_shape(_model)
         await self._async_floor_house(_model)
 
         # ── The site's coverage floor (outside attribution) ─────────────────
@@ -3564,6 +3579,20 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     # Assumed device height: carry height above the estimated
                     # floor's walking surface (pocketed phone ~1.0 m).
                     _dev_abs_z = self._floor_bases.get(_best_floor, 0.0) + _dev_h
+                    # House shape (house_shape.py), where this house's test chose it: the floors charged where they
+                    # are and the room's raise, at the device's last place on this floor; its own height class.
+                    _shape = self._shape
+                    _abs_z_of = self._scanner_abs_z
+                    _ref_xy: tuple[float, float] | None = None
+                    if _shape is not None and (_shape.slabs is not None or _shape.heights is not None):
+                        _prev_sp = self._spatial_position.get(key)
+                        if _prev_sp and _prev_sp.get("floor_id") == _best_floor and _prev_sp.get("x_m") is not None:
+                            _ref_xy = (float(_prev_sp["x_m"]), float(_prev_sp["y_m"]))
+                        if _shape.heights is not None:
+                            _abs_z_of = self._shape_abs_z
+                            _dev_abs_z = _shape.heights.device_z(
+                                self._floor_bases.get(_best_floor, 0.0), _best_floor,
+                                _ref_xy[0] if _ref_xy else None, _ref_xy[1] if _ref_xy else None, key, None)
                     # ESPresense nodes publish a node-calibrated distance —
                     # use it directly instead of the global path-loss model.
                     # Slab penalty translates to distance space as a
@@ -3575,12 +3604,19 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     _on_floor: list[tuple[str, float, float, float, float]] = []
                     for _src, _sx, _sy, _rssi, _sf in _src_list:
                         _n_slabs = _slabs_crossed(_sf)
-                        if _src in _es_direct_raw:
-                            _es_direct[_src] = _es_direct_raw[_src] * (_cf_mult ** _n_slabs)
-                        _adj_rssi = _rssi - _SLAB_PENALTY_DB * _n_slabs
+                        if _n_slabs and _shape is not None and _shape.slabs is not None:
+                            _loss = _shape.slabs.loss(_sf, (_sx, _sy, _abs_z_of.get(_src)), _best_floor,
+                                                      (_ref_xy[0] if _ref_xy else None, _ref_xy[1] if _ref_xy else None, _dev_abs_z))
+                            if _src in _es_direct_raw:
+                                _es_direct[_src] = _es_direct_raw[_src] * (10.0 ** (_loss / (10.0 * _n_exp)))
+                        else:
+                            _loss = _SLAB_PENALTY_DB * _n_slabs
+                            if _src in _es_direct_raw:
+                                _es_direct[_src] = _es_direct_raw[_src] * (_cf_mult ** _n_slabs)
+                        _adj_rssi = _rssi - _loss
                         # Vertical offset scanner ↔ device, for slant→horizontal
                         # correction (falls back to the legacy 2.4 m default z).
-                        _dz = self._scanner_abs_z.get(_src, 2.4) - _dev_abs_z
+                        _dz = _abs_z_of.get(_src, 2.4) - _dev_abs_z
                         _entry = (_src, _sx, _sy, _adj_rssi, _dz)
                         _all_scanners.append(_entry)
                         if _n_slabs == 0:
@@ -4299,6 +4335,17 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if _still is not None:
                 _still_watch.vote(_still, candidate)
 
+        # ── The stairs (positioning_stairs, stairs_gate.py) ─────────────────
+        # Where this poll placed it, on the floor it is shown on: at the stairs or not. A poll whose room is on that
+        # floor ends any wait for another.
+        if self._shape is not None and self._shape.stairs is not None:
+            _sg_st = self._stairs_state.setdefault(key, {})
+            _shown_fl = _room_to_floor.get(self._confirmed_room.get(key) or "", "")
+            if _spatial_xy is not None:
+                _stairs_gate.seen(_sg_st, _t_now, _shown_fl, _spatial_xy, self._shape.stairs)
+            if not candidate or _room_to_floor.get(candidate, "") == _shown_fl:
+                _sg_st.pop("since", None)
+
         # ── A clear move ─────────────────────────────────────────────────────
         # This poll's room is a clear move when its strongest scanner leads the
         # shown room's by _CLEAR_LEAD_DB (and the solved position, if there is
@@ -4438,6 +4485,24 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                 key[:30], confirmed, top_room, _dwell,
                                 _is_rapid, _is_distant, _is_cross_floor, top_count, len(votes), _required,
                             )
+                        # The stairs as the way between floors (positioning_stairs, where this house's test chose
+                        # it): away from them, every vote must say the new floor, held (stairs_gate.allows).
+                        if not _vg_block and _is_cross_floor and self._shape is not None and self._shape.stairs is not None:
+                            _sg_st = self._stairs_state.setdefault(key, {})
+                            _sg_ok, _sg_why = _stairs_gate.allows(
+                                _sg_st, _now_mono, _conf_fl, _top_fl, bool(votes) and all(_room_to_floor.get(v) == _top_fl for v in votes),
+                                self._shape.stairs, self._shape.class_of(key), self._shape.window_s)
+                            if not _sg_ok:
+                                _vg_block = True
+                                if _sg_st.get("held_to") != _top_fl:
+                                    _sg_st["held_to"] = _top_fl
+                                    if self.is_identified_object(key):
+                                        self._shape_did.append("held")
+                            else:
+                                _stairs_gate.moved(_sg_st)
+                                _sg_st.pop("held_to", None)
+                                if _sg_why in ("stairs", "lasting") and self.is_identified_object(key):
+                                    self._shape_did.append(_sg_why)
                     if not _vg_block:
                         _LOGGER.debug(
                             "Room confirmed for %s: %s → %s (votes %s, confidence %.0f%%)",
@@ -4872,6 +4937,32 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._floor_lead[key] = scores[best] - max((v for f, v in scores.items() if f != best), default=-math.inf)
         return best
 
+    async def _async_house_shape(self, model: Any) -> None:
+        """What positions use of the drawn house's shape (house_shape.py), made again when the house's test answered
+        anew or what it reads changed. None with every choice off, or none chosen by the test."""
+        st = getattr(self.hass.data.get(DOMAIN, {}).get(DATA_SETTINGS), "data", None) or {}
+        if model is None or not _house_shape.wanted(st):
+            self._shape = self._shape_of = None
+            self._shape_abs_z = {}
+            return
+        cal = self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
+        radio = (getattr(cal, "data", None) or {}).get("radio") or {}
+        of = (radio.get("made"), radio.get("shape"), _house_shape.wanted(st), repr(st.get("device_heights")),
+              st.get("assumed_device_height_m"), st.get("room_change_delay_s"),
+              hash(repr((model.room_geometry_m(), model.room_meta(), self._scanner_positions))))
+        if of == self._shape_of:
+            return
+        self._shape_of = of
+        try:
+            self._shape = _house_shape.live_of(await _house_shape.async_inputs(self.hass, model), radio)
+            self._shape_abs_z = (self._shape.heights.receivers_z(self._scanner_abs_z, self._scanner_positions)
+                                 if self._shape is not None and self._shape.heights is not None else {})
+        except Exception as err:  # noqa: BLE001 - positions go on as before
+            self._shape = None
+            self._shape_abs_z = {}
+            _quiet_error("presence:house_shape")
+            _LOGGER.debug("House shape: %s", err)
+
     async def _async_floor_house(self, model: Any) -> None:
         """What this house's own test says to weigh a floor by besides its loudest receivers (floor_choice.py), made
         ready in the executor when that test was last made again (fabric_refresh.py). None: the loudest two alone."""
@@ -4881,13 +4972,14 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if model is None or floors.get("use") is not True or not self._choice_on("positioning_floor_choice"):
             self._floor_house = self._floor_house_of = None
             return
-        of = (radio.get("made"), hash(repr((model.room_geometry_m(), self._scanner_positions, model.rf_barriers_m()))))
+        of = (radio.get("made"), hash(repr((model.room_geometry_m(), self._scanner_positions, model.rf_barriers_m()))),
+              self._shape_of)
         if of == self._floor_house_of:
             return
         self._floor_house_of = of
         try:
             from .floor_choice import House  # noqa: PLC0415
-            site = self.spatial_site(list(self._scanner_positions), walls=model.rf_barriers_m() or [])
+            site = self.spatial_site(list(self._scanner_positions), walls=model.rf_barriers_m() or [], shaped=True)
             house = await self.hass.async_add_executor_job(
                 House, site, dict(model.room_geometry_m() or {}), list(cal.match_points()), cal.excluded_sources(),
                 {s: (f["rssi_1m"], f["n"]) for s, f in self._pl_fits.items()})
@@ -5101,7 +5193,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             except Exception:
                 _quiet_error("presence:heldout_job_rooms")
                 room_at = None
-        site = self.spatial_site(set(self._pl_fits)) if self._scanner_positions else None
+        site = self.spatial_site(set(self._pl_fits), shaped=True) if self._scanner_positions else None
         try:
             excluded = cal.excluded_sources()
         except Exception:
@@ -5110,9 +5202,11 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return partial(_ho.evaluate, pts, excluded=excluded, room_at=room_at, site=site,
                        source_area=dict(self._last_source_to_area))
 
-    def spatial_site(self, fit_sources, walls: list[dict] | None = None):
+    def spatial_site(self, fit_sources, walls: list[dict] | None = None, shaped: bool = False):
         """The solver's own inputs as heldout.SpatialSite, copied here on the event loop. walls: the fabric's as drawn
-        (no door's state on them, for a model made from readings of any day); else the walls as they stand now."""
+        (no door's state on them, for a model made from readings of any day); else the walls as they stand now.
+        shaped: with what positions use of the house's shape (house_shape.py: the floors' holes, the heights), as
+        live positions are solved; without it, as the house's own test starts from."""
         from . import heldout as _ho  # noqa: PLC0415
         try:
             _d = (getattr(self.hass.data.get(DOMAIN, {}).get(DATA_SETTINGS), "data", None) or {})
@@ -5126,13 +5220,14 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             {"points": [(float(p[0]), float(p[1])) for p in b.get("points_m") or ()],
              "attenuation_dbm": float(b.get("attenuation_dbm", 6)), "floor_id": str(b.get("floor_id", ""))}
             for b in walls if len(b.get("points_m") or ()) >= 2]
-        return _ho.SpatialSite(
+        site = _ho.SpatialSite(
             positions=dict(self._scanner_positions), fit_sources=set(fit_sources),
             ref=ref, n_exp=n_exp, stack_idx=dict(self._floor_stack_idx),
             abs_z=dict(self._scanner_abs_z), floor_bases=dict(self._floor_bases),
             dev_h=dev_h, barriers=barriers, max_range_m=self._max_range_m,
             kind=_ho.model_kind(self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)),
         )
+        return _house_shape.shaped(site, self._shape) if shaped else site
 
     async def async_heldout(self, max_age_s: float = 600.0) -> dict[str, Any] | None:
         """The held-out result, recomputed in the executor when older than
@@ -5312,6 +5407,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._solve_floor.pop(key, None)
         self._still.pop(key, None)
         self._floor_lead.pop(key, None)
+        self._stairs_state.pop(key, None)
         # Cooldowns are kept per alert type ("<key>:room/arrive/depart").
         self._alert_last_sent.pop(key, None)
         for _sfx in ("room", "arrive", "depart"):

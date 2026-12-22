@@ -32,6 +32,8 @@ import math
 import statistics
 from typing import Any, Callable
 
+from . import device_heights as dh
+from . import floor_loss as fl_loss
 from .calibration_store import is_beacon_auto_point, is_robot_point
 from .room_walk import is_walk_point
 
@@ -126,16 +128,19 @@ def row(v: dict, src: str, site: Any) -> tuple[float, float] | None:
     fl = v["floor_id"]
     d_sq = (v["x_m"] - pos[0]) ** 2 + (v["y_m"] - pos[1]) ** 2
     z, base = site.abs_z.get(src), site.floor_bases.get(fl)
-    if z is not None and base is not None:
-        d_sq += (z - (base + (v["h"] if v.get("h") is not None else site.dev_h))) ** 2
+    # The device's height: its floor's, its own (else the carry height); with positioning_heights its room's raise
+    # and its class too (device_heights.py).
+    dev_z = None if base is None else dh.device_z(site, base, fl, v["x_m"], v["y_m"], v.get("sender"), v.get("h"))
+    if z is not None and dev_z is not None:
+        d_sq += (z - dev_z) ** 2
     if d_sq < 0.09:     # under 0.3 m
         return None
     if pos[2] == fl:
         from .presence_coordinator import _barrier_attenuation  # noqa: PLC0415
         loss = _barrier_attenuation(pos[0], pos[1], fl, v["x_m"], v["y_m"], fl, site.barriers) if site.barriers else 0.0
     else:
-        a, b = site.stack_idx.get(pos[2]), site.stack_idx.get(fl)
-        loss = SLAB_DB * (1 if a is None or b is None else abs(a - b))
+        # SLAB_DB a floor between; with positioning_floor_loss only the floors really crossed (floor_loss.py).
+        loss = fl_loss.between(site, pos, z, v["x_m"], v["y_m"], dev_z, fl)
     return 0.5 * math.log10(d_sq), float(v["rx"][src]) + loss
 
 

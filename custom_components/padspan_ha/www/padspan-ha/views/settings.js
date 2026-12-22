@@ -33,6 +33,9 @@ const FOCUS = await import(`./focus.js${new URL(import.meta.url).search}`);
 // A saved key's name and whose it is (Phone Tracking's Add IRK and Auto-detect): the one way every save does it.
 const { personPicker, keyFields, linkKey, linkFailedText } = await import(`./iphone_irk.js${new URL(import.meta.url).search}`)
   .catch(() => ({ personPicker: () => document.createElement("select"), keyFields: null, linkKey: async () => [], linkFailedText: () => "" }));
+// The drawn house's shape in positioning (views/house_shape.js, 2026-12-21): three rows of the Positioning Choices.
+// Optional like the cards above: without it the card keeps its other rows.
+const SHAPE = await import(`./house_shape.js${new URL(import.meta.url).search}`).catch(() => null);
 // The first-run question's answers, changed later here (views/first_question.js). Optional like the cards above.
 const FQ = await import(`./first_question.js${new URL(import.meta.url).search}`).catch(() => null);
 // Optional: why Build from plans isn't offered, in the rooms helper's words (Settings → AI).
@@ -1308,6 +1311,7 @@ function _settingsPresence(ctx, el){
        t("PadSpan picks a device's floor by its loudest receivers. With this on, it also tests, on your own calibration points, whether the calibration and the distances to every receiver pick the floor right more often. It uses them only in a house where they clearly do, and asks again when points, receivers or walls change. Calibration → Model says what it found. Until then nothing changes. Off by default.")],
       ["positioning_signal_map", t("Follow devices on a map of the signal"),
         t("PadSpan learns what each receiver hears at each place of your home, from the cleans of a robovac that carries a beacon and from your calibration points. With this on, it follows each of your devices along its way on that map, instead of guessing its place anew every few seconds. It does so only where enough was measured; everywhere else nothing changes. A robovac fills the map by itself, clean by clean; without one, calibrate one spot in each room to begin with; three or four make it closer.")],
+      ...(SHAPE ? SHAPE.choiceRows() : []),
     ];
     const card = el("div", { class: "card" }, [el("div", { class: "h2" }, t("Positioning Choices"))]);
     for (const [key, label, help] of rows) {

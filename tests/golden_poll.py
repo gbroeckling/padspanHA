@@ -62,7 +62,7 @@ STATE_BY_KEY = (
     "_floor_evidence", "_outside_by_cov", "_coverage_hist", "_last_candidate",
     "_beacon_autocal_last", "_beacon_autocal_buf",
     "_last_room_change_mono", "_room_dwell_start", "_floor_dwell_start", "_device_floor",
-    "_room_floor_state", "_solve_floor", "_still", "_floor_lead",
+    "_room_floor_state", "_solve_floor", "_still", "_floor_lead", "_stairs_state",
     "_adaptive_last_obs", "_adaptive_last_vec", "_adaptive_settled", "_adaptive_look",
     "_room_before_gap", "_room_gap_mono", "_room_alert_held", "_room_alert_reported",
 )
@@ -99,6 +99,9 @@ STATE_LEFT_OUT = {
     "_pin_rooms": "the pins read each poll",
     # positioning_floor_choice, which no scenario turns on: made from the calibration store's own test.
     "_floor_house": "floor choice, off", "_floor_house_of": "floor choice, off",
+    # The drawn house's shape (house_shape.py), which no scenario turns on: made from the house's own test's answers.
+    "_shape": "house shape, off", "_shape_of": "house shape, off", "_shape_abs_z": "house shape, off",
+    "_shape_did": "the opt-in report's counts, replaced after each poll",
     "_stay_did": "the opt-in report's counts, replaced after each poll",
     "_heard_now": "stay put, off; which receivers are on, made each poll",
     # The object as last listed: the same dict the poll returned (recorded as
@@ -732,7 +735,7 @@ _PARTS = {
     "the position and floor state": (
         "_knn_position", "_smooth_xy", "_spatial_position", "_spatial_smooth_xy", "_spatial_debug",
         "_floor_evidence", "_device_floor", "_floor_dwell_start", "_outside_by_cov", "_coverage_hist",
-        "_room_floor_state", "_solve_floor", "_still", "_floor_lead"),
+        "_room_floor_state", "_solve_floor", "_still", "_floor_lead", "_stairs_state"),
 }
 _HEAD = ("room", "room_confidence", "x_m", "y_m", "floor_id")
 _COLUMNS = _HEAD + ("what the poll returned for it",) + tuple(_PARTS) + ("its other state",)

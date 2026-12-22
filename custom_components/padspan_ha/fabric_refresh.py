@@ -19,7 +19,10 @@ being told. A pinned beacon's own points every ten minutes are copies of one spo
 makes the model again.
 
 With positioning_floor_choice on the same run also asks what this house should weigh a floor by
-(floor_choice.judge): "floors", beside the rest. Off, that is neither worked out nor kept.
+(floor_choice.judge): "floors", beside the rest. Off, that is neither worked out nor kept. The same for the floors
+charged only where they are, the rooms' raises and devices' heights, and the stairs as the way between floors
+(house_shape.py: "floor_loss", "heights", "stairs", each only while its choice is on, "shape" what they were worked
+out from); the radio model and the floor choice are then made with the ones the test chose.
 
 What is in use is kept in the calibration store beside the points it came from, "radio": {"kind", "sig", "made",
 "since", "visits", "scores", "before"} and, for the visits kinds, "rx", "level" and "house". It is worked out from the
@@ -39,6 +42,7 @@ from typing import Any
 
 from . import fabric_judge as fj
 from . import floor_choice as fc
+from . import house_shape as hs
 from . import radio_model as rm
 from .calibration_store import is_beacon_auto_point
 from .const import DATA_CALIBRATION, DATA_MODEL, DATA_SETTINGS, DOMAIN
@@ -123,11 +127,14 @@ def watch(coord: Any) -> None:
         if cal is None or mdl is None or not (cal.data.get("points") or []):
             return
         sig = signature(st, cal, mdl)
-        if sig == radio(hass).get("sig") and ("floors" in radio(hass) or not floors_on(hass)):
-            st["sig"] = sig
+        # The house_shape choices switched on: what their answers were worked out from ("" with all of them off).
+        extra = shape_sig(hass, mdl)
+        r = radio(hass)
+        if sig == r.get("sig") and ("floors" in r or not floors_on(hass)) and (not extra or r.get("shape") == extra):
+            st["sig"] = sig + extra
             return
-        if sig != st.get("sig"):
-            st["sig"], st["sig_at"] = sig, now
+        if sig + extra != st.get("sig"):
+            st["sig"], st["sig_at"] = sig + extra, now
             return
         if now - st.setdefault("sig_at", now) < SETTLE_S or now - st.get("failed", -RETRY_S) < RETRY_S:
             return
@@ -163,6 +170,40 @@ async def _readings(hass) -> list[dict]:
         return []
 
 
+def shape_sig(hass, mdl: Any) -> str:
+    """What the house_shape choices switched on are worked out from, cheaply, from the event loop: "" with all off.
+    The 3D file is read only where it is already loaded (house_shape.async_inputs loads it for the run)."""
+    st = getattr(hass.data.get(DOMAIN, {}).get(DATA_SETTINGS), "data", None) or {}
+    on = hs.wanted(st)
+    if not on:
+        return ""
+    try:
+        from .const import DATA_HOUSE3D  # noqa: PLC0415
+        pieces = (getattr(hass.data.get(DOMAIN, {}).get(DATA_HOUSE3D), "data", None) or {}).get("pieces") or {}
+        from .presence_rules import room_change_delay_s  # noqa: PLC0415
+        from .device_heights import clean  # noqa: PLC0415
+        # The same inputs house_shape.async_inputs reads for the run, so the same answer is asked for once.
+        inp = hs.Inputs(geometry={}, room_meta=dict(mdl.room_meta() or {}), bases={}, stack={}, pieces=pieces,
+                        carried_m=hs.carried_m(st), classes=clean(st.get("device_heights")),
+                        robots=hs.robot_tags(hass), window_s=room_change_delay_s(st), on=on)
+        return "." + inp.sig()
+    except Exception:  # noqa: BLE001 - asked again on the next look
+        _quiet_error("fabric_refresh:shape_sig")
+        return ".?"
+
+
+async def _cleans(hass) -> list:
+    """The robovac's cleans as PadSpan showed them (house_shape.stairs_polls), for the stairs gate's test; none
+    without the Beacon program."""
+    try:
+        from . import robot_beacon_store as BS  # noqa: PLC0415
+        records = await (await BS.store_for(hass)).async_records()
+        return await hass.async_add_executor_job(hs.stairs_polls, records)
+    except Exception:  # noqa: BLE001 - nothing to judge the gate on
+        _quiet_error("fabric_refresh:cleans")
+        return []
+
+
 def in_use(cal: Any) -> str:
     """The kind positions use now."""
     k = (cal.data.get("radio") or {}).get("kind")
@@ -170,12 +211,16 @@ def in_use(cal: Any) -> str:
 
 
 def work(points: list[dict], site: Any, geometry: dict, readings: list[dict], excluded: frozenset[str], current: str,
-         floors: bool = False) -> dict:
-    """Judged and made, off the event loop, on copies only. floors: what to weigh a floor by as well."""
+         floors: bool = False, shape: hs.Inputs | None = None, cleans: list | None = None) -> dict:
+    """Judged and made, off the event loop, on copies only. floors: what to weigh a floor by as well; shape: the
+    house_shape choices switched on (None: none), cleans their robovac cleans (house_shape.stairs_polls)."""
     res = fj.judge(points, site, fj.rooms(geometry), readings=readings, excluded=excluded)
     kind, why = fj.choose(res, current)
     out: dict[str, Any] = {"kind": kind, "why": why, "by": fj.deciding(res),
                            "scores": {s: v.get(kind) for s, v in res.items()}, "before": {s: v.get(current) for s, v in res.items()}}
+    if shape is not None and shape.on:
+        got, site = hs.judge_all(points, site, geometry, readings, excluded, kind, shape, res, cleans)
+        out.update(got)
     if kind in VISITS_KINDS and why != "too_few":
         vs = [v for v in rm.visits(points, excluded) if kind == "visits_robot" or not v["robot"]]
         tm = rm.terms(vs, site)
@@ -194,6 +239,10 @@ def moved_on(old: dict, new: dict, geo_changed: bool) -> bool:
         return True
     if bool((old.get("floors") or {}).get("use")) != bool((new.get("floors") or {}).get("use")):
         return True
+    for k in ("floor_loss", "heights"):     # house_shape.py: the solver's heights or floors' loss, used or not
+        a, b = old.get(k) or {}, new.get(k) or {}
+        if bool(a.get("use")) != bool(b.get("use")) or (b.get("use") and a.get("db") != b.get("db")):
+            return True
     a, b = old.get("rx") or {}, new.get("rx") or {}
     for s in set(a) & set(b):
         if max(a[s][2], b[s][2]) >= rm.MIN_SENDER and (
@@ -213,13 +262,17 @@ async def async_make(coord: Any, sig: str | None = None) -> dict:
     site = coord.spatial_site(list(mdl.scanner_positions_m() or {}), walls=mdl.rf_barriers_m() or [])
     points = list(cal.data.get("points") or [])
     geometry = dict(mdl.room_geometry_m() or {})
+    shape = await hs.async_inputs(hass, mdl)
+    cleans = await _cleans(hass) if shape is not None and "stairs" in shape.on else None
     got = await hass.async_add_executor_job(work, points, site, geometry, await _readings(hass), excluded, current,
-                                            floors_on(hass))
+                                            floors_on(hass), shape, cleans)
     if cal.data.get("points") is None or dom.get(DATA_CALIBRATION) is not cal:
         return {}
     geo_changed = bool(old.get("sig")) and str(old["sig"]).split(".")[-1] != sig.split(".")[-1]
     now = time.time()
     new = {**got, "sig": sig, "made": now}
+    if shape is not None:
+        new["shape"] = "." + shape.sig()
     if got["why"] == "too_few":         # as it was: its numbers too
         new.update({k: old[k] for k in ("rx", "level", "house", "visits") if k in old})
     new["since"] = now if moved_on({"kind": current, **old}, new, geo_changed) else old.get("since")
@@ -260,6 +313,7 @@ def _count(hass, got: dict) -> None:
         vi.count_event_daily(hass, "floor_choice:kept")
     elif why == "too_few":
         vi.count_event_daily(hass, "floor_choice:too_few")
+    hs.count_judged(hass, got)
 
 
 def summary(hass) -> dict[str, Any] | None:
@@ -270,4 +324,9 @@ def summary(hass) -> dict[str, Any] | None:
     out = {k: r.get(k) for k in ("kind", "why", "by", "made", "visits", "scores", "before")}
     if floors_on(hass) and isinstance(r.get("floors"), dict):
         out["floors"] = {k: r["floors"].get(k) for k in ("use", "why", "spots", "today", "house")}
+    on = hs.wanted(getattr(hass.data.get(DOMAIN, {}).get(DATA_SETTINGS), "data", None) or {})
+    for k in on:        # house_shape.py, each only while its choice is on
+        if isinstance(r.get(k), dict):
+            out[k] = {f: r[k].get(f) for f in ("use", "why", "db", "learnt", "polls", "before", "after")
+                      if f in r[k]}
     return out

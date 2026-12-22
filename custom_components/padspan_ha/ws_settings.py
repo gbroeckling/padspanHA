@@ -741,6 +741,10 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("positioning_stay_put"): bool,           # no move while the signal has not changed
         vol.Optional("positioning_floor_choice"): bool,       # the floor by more than the loudest receivers, if proven here
         vol.Optional("positioning_signal_map"): bool,         # devices followed on the house's signal map
+        vol.Optional("positioning_floor_loss"): bool,         # a floor charged only where the path crosses one, if proven here
+        vol.Optional("positioning_heights"): bool,            # rooms' raises and devices' heights, if proven here
+        vol.Optional("positioning_stairs"): bool,             # the stairs as the way between floors, if proven here
+        vol.Optional("device_heights"): vol.All(dict, vol.Length(max=500)),   # {object key: height class}
         vol.Optional("robot_build_rugs"): bool,               # Build from the robot's map: its rugs
         vol.Optional("robot_build_furniture"): bool,          # ...and its furniture
         vol.Optional("calibration_room_walk"): bool,          # Calibration's "Walk a room" tab
@@ -1171,9 +1175,13 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                 payload[_hk] = bool(msg.get(_hk))
         if "positioning_room_floor" in msg:
             payload["positioning_room_floor"] = bool(msg.get("positioning_room_floor"))
-        for _pk in ("positioning_stay_put", "positioning_floor_choice", "positioning_signal_map"):
+        for _pk in ("positioning_stay_put", "positioning_floor_choice", "positioning_signal_map",
+                    "positioning_floor_loss", "positioning_heights", "positioning_stairs"):
             if _pk in msg:
                 payload[_pk] = bool(msg.get(_pk))
+        if "device_heights" in msg:
+            from .device_heights import clean as _clean_heights  # noqa: PLC0415
+            payload["device_heights"] = _clean_heights(msg["device_heights"])
         for _rk in ("robot_build_rugs", "robot_build_furniture"):
             if _rk in msg:
                 payload[_rk] = bool(msg.get(_rk))

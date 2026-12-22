@@ -14,7 +14,9 @@ keys and their time left, offers to purchases, use, who could buy each); how man
 one screen on PadSpan 90% of the day or more; the feature tips (each shown, followed,
 put off, dismissed, its feature used after, tips turned off; and each tip's feature in use among the installs that
 have it, the ranking --tips-out writes for server/version.php); a room scan correcting its plan
-(its use, corrections made and undone, how far off in bands); load and
+(its use, corrections made and undone, how far off in bands); the drawn house's shape in positioning (floor loss
+where a floor is, rooms' raises and devices' heights, the stairs between floors: installs with each on, what their
+own test said, the stairs gate's decisions); load and
 hardware (installs by board / CPUs / RAM, and per class how hard Home
 Assistant works and how many installs max out — Raspberry Pi classes
 first); health signals (crypto ok, callback alive, IRKs resolving anywhere,
@@ -743,6 +745,40 @@ def scan_correct_section(reports: list[dict]) -> list[str]:
     if made:
         back = use["scan_correct:undone_within_day"]
         out.append(f"  Corrections that didn't hold: {back} of {made} undone within a day ({100 * back // made}%)")
+    return out
+
+
+# The drawn house's shape in positioning (telemetry.HOUSE_SHAPE_EVENTS, 2026-12-21): each choice switched on (features),
+# what the house's own test said of it once a day, the rooms-right bands, the floor value's bands, and the stairs gate's
+# decisions. Words and bands only.
+_SHAPE_FEATURES = (("floor_loss", "Floor loss where a floor is"), ("room_heights", "Room raises and device heights"),
+                   ("stairs_gate", "Stairs between floors"))
+_SHAPE_JUDGED = ("better", "kept", "too_few", "rooms_down", "rooms_same", "rooms_up")
+_SHAPE_EVENTS = (tuple(f"floor_loss:{w}" for w in (*_SHAPE_JUDGED, "db_lt4", "db_4_7", "db_7_10", "db_ge10"))
+                 + tuple(f"heights:{w}" for w in _SHAPE_JUDGED)
+                 + tuple(f"stairs:{w}" for w in ("better", "kept", "too_few", "robovac_down", "robovac_same", "robovac_up")))
+_SHAPE_DECISIONS = ("stairs:held", "stairs:at_stairs", "stairs:lasting")
+
+
+def house_shape_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
+    """The drawn house's shape in positioning: installs with each choice on, then the test's answers (days; installs)
+    and the stairs gate's decisions (events; installs), the words not seen left out."""
+    out = ["The drawn house's shape in positioning: installs with each choice on"]
+    for key, name in _SHAPE_FEATURES:
+        n = sum(1 for r in latest.values() if ((r.get("features") or {}).get(key) is True))
+        out.append(f"  {name:<36} {n:>4} installs")
+    use: Counter = Counter()
+    who: dict[str, set] = defaultdict(set)
+    keys = set(_SHAPE_EVENTS + _SHAPE_DECISIONS)
+    for r in reports:
+        for k, v in (r.get("usage") or {}).items():
+            if k in keys:
+                use[k] += int(v or 0)
+                who[k].add(r.get("install_id"))
+    for title, rows in (("  What each house's own test said (days; installs)", _SHAPE_EVENTS),
+                        ("  The stairs gate's floor changes (events; installs)", _SHAPE_DECISIONS)):
+        out.append(title)
+        out += [f"    {k:<34} {use[k]:>7}  {len(who[k]):>4} installs" for k in rows if use[k]] or ["    none reported"]
     return out
 
 
@@ -1571,6 +1607,9 @@ def main() -> int:
         print(line)
     print()
     for line in scan_correct_section(reports):
+        print(line)
+    print()
+    for line in house_shape_section(latest, reports):
         print(line)
     print()
     for line in plans_section(latest):

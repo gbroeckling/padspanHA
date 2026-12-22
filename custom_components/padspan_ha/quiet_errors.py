@@ -233,9 +233,13 @@ cleanup:records
 cleanup:schedule
 cleanup:schedule_task
 fabric_judge:rooms
+fabric_refresh:cleans
 fabric_refresh:make
 fabric_refresh:readings
+fabric_refresh:shape_sig
 fabric_refresh:watch
+house_shape:pieces
+house_shape:robot_tags
 capture_store:build_header
 capture_store:retention_days
 device_tracker:guest_attrs
@@ -377,6 +381,7 @@ presence:beacon_cal_add_point
 presence:choice_setting
 presence:excluded_sources
 presence:floor_house
+presence:house_shape
 presence:follow_notify_guest
 presence:follow_notify_service
 presence:fusion_nudge

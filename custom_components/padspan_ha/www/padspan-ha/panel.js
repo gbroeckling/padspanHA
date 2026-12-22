@@ -189,6 +189,11 @@ import(`./views/held_objects.js?b=${BUILD_ID}`)
 import(`./views/device_name.js?b=${BUILD_ID}`)
   .then(m => { DEVICE_NAME = m; })
   .catch(err => console.warn("PadSpan: device_name module failed to load", err));
+// A device's height class in its own window (views/house_shape.js, 2026-12-21); until it lands the window has no row.
+let HOUSE_SHAPE = null;
+import(`./views/house_shape.js?b=${BUILD_ID}`)
+  .then(m => { HOUSE_SHAPE = m; })
+  .catch(err => console.warn("PadSpan: house_shape module failed to load", err));
 
 // The map as text for screen readers (views/map_text.js). Until it lands, or
 // if it never does, the Overview simply has no hidden text.
@@ -5179,6 +5184,12 @@ class PadSpanHaApp extends HTMLElement {
       ]),
       obj.nearest_receiver ? el("div", {class:"muted", style:"font-size:12px;margin-top:4px"}, t("Nearest: {receiver}", { receiver: obj.nearest_receiver })) : null,
     ].filter(Boolean)));
+
+    // How it is kept, for the solver's height (house_shape.js; positioning_heights). Its own row, saved at once.
+    {
+      const hr = HOUSE_SHAPE && HOUSE_SHAPE.heightRow(el, obj, this.state.settings, (payload) => this._ctx().actions.settingsSet(payload));
+      if (hr) body.appendChild(hr);
+    }
 
     // Detection sources table
     const sources = obj.sources || [];

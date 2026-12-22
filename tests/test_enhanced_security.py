@@ -384,7 +384,7 @@ def test_the_card_does_not_promise_whole_home_display_settings():
 # are the home's setup: an admin's while the switch is on.
 _POSITIONING_CHOICES = ("positioning_pick_better", "positioning_unsure", "positioning_sensor_fusion",
                         "positioning_room_floor", "positioning_stay_put", "positioning_floor_choice",
-                        "positioning_signal_map")
+                        "positioning_signal_map", "positioning_floor_loss", "positioning_heights", "positioning_stairs")
 
 
 @pytest.mark.parametrize("key", _POSITIONING_CHOICES)
