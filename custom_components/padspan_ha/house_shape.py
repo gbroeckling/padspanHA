@@ -337,6 +337,21 @@ def _db_band(db: float) -> str:
     return "lt4" if db < 4 else "4_7" if db < 7 else "7_10" if db < 10 else "ge10"
 
 
+# Every word the report can get from here, written out (telemetry.HOUSE_SHAPE_EVENTS; never built from data).
+_JUDGED_WORDS: dict[tuple[str, str], str] = {
+    ("floor_loss", "better"): "floor_loss:better", ("floor_loss", "kept"): "floor_loss:kept",
+    ("floor_loss", "too_few"): "floor_loss:too_few", ("floor_loss", "down"): "floor_loss:rooms_down",
+    ("floor_loss", "same"): "floor_loss:rooms_same", ("floor_loss", "up"): "floor_loss:rooms_up",
+    ("floor_loss", "lt4"): "floor_loss:db_lt4", ("floor_loss", "4_7"): "floor_loss:db_4_7",
+    ("floor_loss", "7_10"): "floor_loss:db_7_10", ("floor_loss", "ge10"): "floor_loss:db_ge10",
+    ("heights", "better"): "heights:better", ("heights", "kept"): "heights:kept", ("heights", "too_few"): "heights:too_few",
+    ("heights", "down"): "heights:rooms_down", ("heights", "same"): "heights:rooms_same", ("heights", "up"): "heights:rooms_up",
+    ("stairs", "better"): "stairs:better", ("stairs", "kept"): "stairs:kept", ("stairs", "too_few"): "stairs:too_few",
+    ("stairs", "down"): "stairs:robovac_down", ("stairs", "same"): "stairs:robovac_same", ("stairs", "up"): "stairs:robovac_up",
+}
+_GATE_WORDS: dict[str, str] = {"held": "stairs:held", "stairs": "stairs:at_stairs", "lasting": "stairs:lasting"}
+
+
 def count_judged(hass, got: dict) -> None:
     """What the house's own test said of each choice switched on, once a day each: its answer, the deciding set's
     rooms right moved down, the same or up, and (floor loss) the value in bands. Never a score, a floor or a room."""
@@ -345,17 +360,20 @@ def count_judged(hass, got: dict) -> None:
         ans = got.get(key)
         if not isinstance(ans, dict) or ans.get("why") not in ("better", "kept", "too_few"):
             continue
-        vi.count_event_daily(hass, f"{key}:{ans['why']}")
+        words = [ans["why"]]
         if key == "stairs":
             if ans.get("polls"):
                 d = (ans["after"] - ans["before"]) / ans["polls"]
-                vi.count_event_daily(hass, f"stairs:robovac_{'up' if d > 0.005 else 'down' if d < -0.005 else 'same'}")
-            continue
-        band = _rooms_band(ans.get("before"), ans.get("after"))
-        if band:
-            vi.count_event_daily(hass, f"{key}:rooms_{band}")
-        if key == "floor_loss" and ans.get("why") != "too_few":
-            vi.count_event_daily(hass, f"floor_loss:db_{_db_band(float(ans.get('db') or 0.0))}")
+                words.append("up" if d > 0.005 else "down" if d < -0.005 else "same")
+        else:
+            band = _rooms_band(ans.get("before"), ans.get("after"))
+            if band:
+                words.append(band)
+            if key == "floor_loss" and ans.get("why") != "too_few":
+                words.append(_db_band(float(ans.get("db") or 0.0)))
+        for w in words:
+            event = _JUDGED_WORDS[(key, w)]
+            vi.count_event_daily(hass, event)
 
 
 def count(hass, did: list[str]) -> None:
@@ -363,6 +381,6 @@ def count(hass, did: list[str]) -> None:
     if not did:
         return
     from .telemetry import bump  # noqa: PLC0415
-    for w in ("held", "stairs", "lasting"):
+    for w, event in _GATE_WORDS.items():
         if w in did:
-            bump(hass, f"stairs:{'at_stairs' if w == 'stairs' else w}", did.count(w))
+            bump(hass, event, did.count(w))
