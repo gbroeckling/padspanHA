@@ -61,7 +61,7 @@ TRIMMED = {
 # entity ids, the caller's own input): sent as they are.
 CARRIES_NONE = set("""
 version vacation_log_get vacation_preview vacation_lights adaptive_status_get bright_import_status
-calibration_room_walk_preview my_apple_devices auto_diagnostics fabric_truth_candidates forensics_stats
+my_apple_devices auto_diagnostics fabric_truth_candidates forensics_stats
 house3d_import_preview house3d_library_search house3d_library_get maps_image_urls notify_services_list
 subzones_list telemetry_preview motion_reconnects emergency_status wled_exact_list
 wled_look_get wled_devices wled_get wled_state wled_backups wled_teams_get power_teams_get rooms_overlap
@@ -74,6 +74,10 @@ tell_send tell_room tell_cancel
 # A MAC in every spelling a payload may hold: colons, dashes, and twelve hex digits as a whole value or after a
 # colon (a stand-in's own twelve digits follow "HIDDEN-", never a colon).
 _MAC_ANY = re.compile(r"(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}|(?:^|:)[0-9A-Fa-f]{12}(?:$|:)")
+# Part of an address: three bytes with a letter among them (C4:00:00, the first three of a MAC; a time such as
+# 14:13:20 has none), or three in brackets (a split beacon's "(00:00:41)").
+_PART_ANY = re.compile(r"(?<![0-9A-Fa-f:])(?=[0-9:]*[A-Fa-f])[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}(?![0-9A-Fa-f])"
+                       r"|\([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){2}\)")
 
 
 def _trimmed() -> dict[str, str]:
@@ -109,7 +113,7 @@ def _leaks(payload) -> list[str]:
     out = []
     for path, key, s in _walk(payload):
         if _MAC_ANY.search(s) or re.search(r"(?i)irk[:_][0-9a-f]{32}", s) \
-                or re.search(r"(?i)ibeacon:[0-9a-f]{8}-", s):
+                or re.search(r"(?i)ibeacon[: ][0-9a-f]{8}", s) or _PART_ANY.search(s):
             out.append(f"{path}: {s[:60]}")
         if key is not None and "rssi" in key.lower() and key not in C._TRIM_KEEP:
             out.append(f"{path}.{key}")
@@ -1074,3 +1078,149 @@ def test_a_shelly_style_name_outside_follow_still_goes_through():
     h, member = _house(True), _conn(False)
     assert _uf(h, member, {"object": {"name": "shellyplus1pm-a8032abcdef0", "room": "Hall"}})[1] is True
     assert _uf(h, member, {"follow_add": ["shellyplus1pm-a8032abcdef0"]})[1] is False
+
+
+# ── sixth review (2026-12-22) ────────────────────────────────────────────────
+
+# Every padspan_ha Home Assistant service (services.yaml), on one side of the switch.
+SERVICES_GATED = {"set_room_tag_map": ("__init__", "_set_map"), "dump_devices": ("__init__", "_dump_devices"),
+                  "reload_screens": ("screens", "_reload"), "announce": ("screens", "_announce")}
+SERVICES_OPEN = {"wled_on", "wled_off"}          # a light switched, as Home Assistant's own light services
+
+
+def _service_user(hass, admin):
+    users = {"u_admin": SimpleNamespace(is_admin=True), "u_member": SimpleNamespace(is_admin=False)}
+    hass.auth = SimpleNamespace(async_get_user=AsyncMock(side_effect=lambda uid: users.get(uid)))
+    return SimpleNamespace(context=SimpleNamespace(user_id=None if admin is None else ("u_admin" if admin else "u_member")),
+                           data={})
+
+
+def test_every_service_is_on_one_side_of_the_switch():
+    import ast
+    names = set(re.findall(r"(?m)^([a-z_]+):\s*$", (_ROOT / "custom_components" / "padspan_ha" / "services.yaml")
+                           .read_text(encoding="utf-8")))
+    assert names == set(SERVICES_GATED) | SERVICES_OPEN, names
+    for service, (mod, fn) in SERVICES_GATED.items():
+        tree = ast.parse((_ROOT / "custom_components" / "padspan_ha" / f"{mod}.py").read_text(encoding="utf-8"))
+        node = next(n for n in ast.walk(tree) if isinstance(n, ast.AsyncFunctionDef) and n.name == fn)
+        assert "await refuse_service_if_enhanced(hass, call)" in ast.unparse(node), service
+
+
+@pytest.mark.parametrize("on,admin,refused", [(True, False, True), (True, True, False), (True, None, False),
+                                              (False, False, False), (None, False, False)])
+def test_a_service_refuses_a_member_only_while_the_switch_is_on(on, admin, refused):
+    """A signed-in member is refused with the switch on; an administrator, an automation (no user) and everyone
+    with the switch off go on as before."""
+    from homeassistant.exceptions import HomeAssistantError
+    h = _house(on)
+    call = _service_user(h, admin)
+    if refused:
+        with pytest.raises(HomeAssistantError, match="Only an admin can change this"):
+            _run(C.refuse_service_if_enhanced(h, call))
+    else:
+        _run(C.refuse_service_if_enhanced(h, call))
+
+
+def test_the_screens_services_refuse_a_member_with_the_switch_on():
+    from homeassistant.exceptions import HomeAssistantError
+    from custom_components.padspan_ha import screens as S
+    h = _house(True)
+    h.data[DOMAIN][DATA_SETTINGS].data["screens_remote_enabled"] = True
+    handlers = {}
+    h.services = SimpleNamespace(async_register=lambda d, name, fn, **kw: handlers.__setitem__(name, fn))
+    S.register_services(h)
+    for name in ("reload_screens", "announce"):
+        member, admin = _service_user(h, False), _service_user(h, True)
+        member.data = admin.data = {"message": "Dinner is ready"}
+        with pytest.raises(HomeAssistantError, match="Only an admin"):
+            _run(handlers[name](member))
+        _run(handlers[name](admin))                             # an administrator's goes on
+
+
+@pytest.mark.parametrize("typed", ["C4 7C 8D 6A 12 34", "c4.7c.8d.6a.12.34", "C47C.8D6A.1234", "c4 7c 8d",
+                                   "c4:7c:8d", "kitchen c4-7c-8d-6a"])
+def test_assign_refuses_a_typed_address_whole_or_part(monkeypatch, typed):
+    seen, updated, conn = _assign(monkeypatch, True, False, lambda h: typed)
+    assert conn.send_error.call_args.args[1:] == ("not_found", C.STALE_STAND_IN_MESSAGE)
+    assert not seen and not updated
+
+
+def test_assign_checks_the_area_first_for_a_member(monkeypatch):
+    """A bad area answers the same whether the receiver was found: no yes/no about the receiver."""
+    from custom_components.padspan_ha import ws_radios as R
+    answers = []
+    for source_of in (lambda h: _tf(h, _conn(False), _MAC2), lambda h: "espresense_nowhere"):
+        monkeypatch.setattr(R, "RadioDeviceIndex", lambda hass: SimpleNamespace(
+            resolve=lambda s: SimpleNamespace(device=SimpleNamespace(id="dev1") if s == _MAC2 else None, candidates=[])))
+        monkeypatch.setattr(R.area_registry, "async_get", lambda hass: SimpleNamespace(async_list_areas=lambda: []),
+                            raising=False)
+        h, conn = _house(True), _conn(False)
+        _run(R.ws_radio_area_set(h, conn, {"id": 1, "source": source_of(h), "area_name": "Nowhere"}))
+        answers.append(conn.send_error.call_args.args[1])
+    assert answers == ["area_not_found", "area_not_found"]
+
+
+def test_no_part_of_an_address_is_left():
+    """An address's first three bytes (prefix, the summary's common_prefixes), a default iBeacon name's UUID digits
+    and a split beacon's last three bytes are hidden or left out."""
+    raw = {"objects": {"list": [{"key": f"ble:{_MAC1}", "prefix": _MAC1[:8], "prefix_count": 2, "company_name": "Apple"},
+                                {"key": f"ibeacon:{_UUID_RAW}:1:2:{_MAC2}", "name": f"iBeacon {_UUID_RAW[:8]} (00:00:41)",
+                                 "best_name": f"iBeacon {_UUID_RAW[:8]}"}],
+                       "summary": {"common_prefixes": {_MAC1[:8]: 3}, "total": 2}},
+           "last_seen": "2026-09-21T14:13:20+00:00"}
+    out = _tf(_house(True), _conn(False), raw)
+    assert _leaks(raw) and not _leaks(out), _leaks(out)
+    a, b = out["objects"]["list"]
+    assert "prefix" not in a and a["company_name"] == "Apple" and out["objects"]["summary"]["common_prefixes"] == {}
+    assert _UUID_RAW[:8] not in json.dumps(out) and "(00:00:41)" not in b["name"] and b["name"].startswith("iBeacon hidden-")
+    assert out["last_seen"] == raw["last_seen"], "a time is no address"
+
+
+def test_a_ble_transmitter_state_has_its_uuid_hidden():
+    row = {"phones": [{"entity_id": "sensor.pixel_ble_transmitter", "state": f"{_UUID_RAW}-100-1",
+                       "ibeacon_key": f"ibeacon:{_UUID_RAW}:100:1"}]}
+    out = _tf(_house(True), _conn(False), row)["phones"][0]
+    assert _UUID_RAW[:8] not in json.dumps(out) and out["state"].endswith("-100-1")
+    assert out["state"].split("-100-1")[0] == out["ibeacon_key"].split(":")[1], "the same stand-in as its key's"
+
+
+@pytest.mark.parametrize("real", [f"ble:IRK:{_IRK.upper()}", "ble:TILE:D0C050D1E9C4",
+                                  "ble:IBEACON:" + _UUID_RAW.upper() + "-100-1", _UUID_RAW.replace("-", "") + "_100_1"])
+def test_espresense_and_bermuda_keys_follow_by_their_stand_in(real):
+    h, member = _house(True), _conn(False)
+    shown = _tf(h, member, {"key": real})["key"]
+    assert _flat(_UUID_RAW) not in _flat(shown) and _IRK not in shown.lower() and "d0c050d1e9c4" not in shown.lower()
+    data = _send(h, member, follow_add=[shown])
+    member.send_error.assert_not_called()
+    assert real.upper() in data["followed_addrs"]
+    assert _uf(h, member, shown) == (real, True), "this-is-me stores the key exactly"
+
+
+def test_only_a_saved_random_padspan_id_goes_out_as_it_is():
+    from custom_components.padspan_ha.device_registry import RANDOM_ID
+    h, member = _house(True), _conn(False)
+    ids = _registry(h, keys_saved=[f"ble:{_MAC1}"], keys_promoted=[f"ble:{_MAC2}"])
+    reg = h.data[DOMAIN][__import__("custom_components.padspan_ha.const", fromlist=["x"]).DATA_DEVICE_REGISTRY]
+    saved, promoted = ids[f"ble:{_MAC1}"], ids[f"ble:{_MAC2}"]
+    assert reg.all_devices()[saved].get(RANDOM_ID) is True and RANDOM_ID not in reg.all_devices()[promoted]
+    # A promoted (worked-out) ID whose key has since moved away, and a device saved before the mark: stand-ins.
+    reg._devices[promoted]["identities"] = [{"kind": "ibeacon", "value": f"ibeacon:{_UUID_RAW}:1:2:{_MAC2}"}]
+    legacy = "ps_0123456789ab"
+    reg._devices[legacy] = {"padspan_id": legacy, "identities": [{"kind": "mac", "value": "AA:BB:CC:00:11:22"}]}
+    out = _tf(h, member, {"a": saved, "b": promoted, "c": legacy})
+    assert out["a"] == saved and out["b"] != promoted and out["c"] != legacy
+
+
+def test_other_exceptions_keep_their_kind_and_a_lone_address_in_a_sentence_is_hidden():
+    async def _boom(hass, connection, msg):
+        raise KeyError(f"device D0C050D1E9C4 not found")
+    with pytest.raises(KeyError) as err:
+        _run(C.trim_if_enhanced_security(_boom)(_house(True), _conn(False), {"id": 1}))
+    assert type(err.value) is KeyError and "D0C050D1E9C4" not in str(err.value)
+
+    async def _say(hass, connection, msg):
+        connection.send_error(msg["id"], "not_found", "Device D0C050D1E9C4 is not a receiver")
+    conn = _conn(False)
+    _run(C.trim_if_enhanced_security(_say)(_house(True), conn, {"id": 1}))
+    said = conn.send_error.call_args.args[2]
+    assert "D0C050D1E9C4" not in said and said.startswith("Device HIDDEN-")

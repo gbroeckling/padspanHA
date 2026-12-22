@@ -349,8 +349,11 @@ def _room_walk_on(hass: HomeAssistant) -> bool:
     }
 )
 @websocket_api.async_response
+@admin_if_enhanced_security
 async def ws_calibration_room_walk_preview(hass: HomeAssistant, connection, msg) -> None:
-    """Walk a room: the summary shown before Save (room_walk.py). Read-only."""
+    """Walk a room: the summary shown before Save (room_walk.py). Read-only, but it answers from the stored
+    readings about whatever receivers it is sent: with Enhanced security on, an administrator's (a trimmed screen
+    has no readings to walk with, and saving the walk is an administrator's too)."""
     from . import room_walk as _rw  # noqa: PLC0415
     if not _room_walk_on(hass):
         connection.send_error(msg["id"], "off", "Walk a room is off in Settings")

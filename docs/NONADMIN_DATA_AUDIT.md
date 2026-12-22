@@ -57,7 +57,14 @@ While Enhanced security is on, an answer to someone who is not an administrator 
   under `uuids`;
 - a PadSpan ID worked out from a key (an unsaved device's, `device_registry._ephemeral_padspan_id`, and
   a saved one that started that way) could be worked back to the address, so it becomes another
-  `ps_` and 12 hex digits. A saved device's random ID stays, so Follow links that name it work;
+  `ps_` and 12 hex digits. Only an ID the device registry made random and marked so (`random_id`, set
+  when such a device is saved) goes out as it is, so Follow links that name it work; a device saved
+  before the mark existed cannot show which kind its ID is, so its ID gets a stand-in too;
+- parts of an address: a device's `prefix` (its first three bytes) is left out (its maker is in
+  `company_name`), the summary's `common_prefixes` is emptied, a default iBeacon name's UUID digits
+  ("iBeacon fda50693") and a split beacon's last three bytes ("(00:00:41)") get stand-ins, and so does
+  a bare UUID in a value named `state` (a Companion App BLE Transmitter's `UUID-major-minor`) and in
+  Bermuda's iBeacon key (`<uuid>_major_minor`);
 - the Entities audit (`ha_entities_audit`) sends no state for a distance sensor (`distance`,
   `scanner_distance`): that state is a reading. The entity and its type are sent.
 
@@ -95,10 +102,17 @@ Shelly way still goes through. The checking works stand-ins out without remember
 sent in bulk cannot push the stand-ins other screens use out of memory.
 
 Follow's Test (`notify_test`) and Assign (`radio_area_set`) refuse the same way: a key or receiver
-source that is unknown, forged or a raw guess gets "reload the page" and nothing is sent or changed. A
-raw receiver address in any spelling Assign would accept (`C4-7C:8D-6A:12-34`) counts as a guess. And
-`tags_status` gives a trimmed caller a tag id only for a followed key this house knows (labelled, or in
-its device registry).
+source that is unknown, forged or a raw guess gets "reload the page" and nothing is sent or changed.
+For Assign, three or more hex bytes in the receiver source beside its stand-ins (`C4-7C:8D-6A:12-34`,
+`C4 7C 8D`, `c4.7c.8d`) count as a guess, since Assign matches receivers by name and by part of a
+name; and a trimmed caller's area is checked before the receiver, so a bad area answers the same
+whether the receiver was found. And `tags_status` gives a trimmed caller a tag id only for a followed
+key this house knows: labelled, or in its device registry, which includes devices seen lately (the
+registry's short-lived list of unsaved devices).
+
+Followed keys from ESPresense (`ble:IRK:hidden-…`, `ble:TILE:HIDDEN-…`, `ble:IBEACON:hidden-…-100-1`) and
+Bermuda (`hidden-…_100_1`) have their own shapes, accepted too; one sent back comes back with its hex in
+the case its key had it.
 
 A stand-in not remembered is looked for among everything the house knows (its settings, devices and
 the live snapshot); one still not found is refused with `not_found`, "That device is no longer known
@@ -173,7 +187,6 @@ Counts, names, rooms, lights, entity ids or the caller's own input only.
 |---|---|---|
 | `version`, `vacation_log_get`, `vacation_preview`, `vacation_lights`, `flood_reset` | websocket | light and sensor entity ids |
 | `adaptive_status_get` | ws_adaptive | counts |
-| `calibration_room_walk_preview` | ws_calibration | sums up the readings the caller sent (and it needs the room walk switched on) |
 | `my_apple_devices` | ws_companion | the caller's own iPhones by name and model |
 | `auto_diagnostics` | ws_diagnostics | checks; `detail` can hold the last error text |
 | `fabric_truth_candidates` | ws_fabric | room shapes for one floor |
@@ -189,19 +202,38 @@ Counts, names, rooms, lights, entity ids or the caller's own input only.
 | `telemetry_preview`, `telemetry_event` | ws_telemetry | the usage report (shared-safe by its own check) |
 | `screens_join`, `screens_update` | screens | a subscription: reload and announce commands only |
 | `motion_reconnects` | motion_reconnects | a subscription: motion sensors' entity ids |
-| `radio_area_set` | ws_radios | the Assign button: stays open to everyone, by the owner's rule; a receiver's stand-in source from a trimmed screen is turned back (`unhidden_for`), so Assign still works; a stale one gets "reload the page" |
+| `radio_area_set` | ws_radios | the Assign button: stays open to everyone, by the owner's rule; a receiver's stand-in source from a trimmed screen is turned back (`unhidden_for`), so Assign still works; a stale one, or hex bytes typed beside it, gets "reload the page", and a trimmed caller's area is checked first |
 
 ### Refused while the switch is on
 
-The 69 commands with `@admin_if_enhanced_security` (`tests/test_enhanced_security.py`, `GATED`) change
+The 70 commands with `@admin_if_enhanced_security` (`tests/test_enhanced_security.py`, `GATED`) change
 the home's shared setup, or read what is an administrator's, and are refused to a non-admin while
 the switch is on. One of them is PadSpan's log, `logs_get`, whose lines can name devices by address
-and say which room they are in. With the switch off they are open as before.
+and say which room they are in. Another is Walk a room's preview, `calibration_room_walk_preview`:
+it answers from the stored calibration readings about whatever receivers it is sent, so it would
+tell a member which addresses are receivers and what they read; a trimmed screen has no readings to
+walk with, and saving a walk is an administrator's too. With the switch off they are open as before.
 
 ### Administrators only, always
 
 176 commands carry Home Assistant's `require_admin` (backups, restores, IRK management, forensics
 queries, capture, factory reset and the rest). A non-admin never reaches them.
+
+## Home Assistant services
+
+PadSpan's services (`services.yaml`) can be called by any signed-in user (Developer tools is an
+administrator's, but `call_service` over the WebSocket is not). With the switch on, a call from a
+signed-in user who is not an administrator is refused with "Only an admin can change this while
+Enhanced security is on" (`ws_common.refuse_service_if_enhanced`); a call with no user (an
+automation, a script, Home Assistant itself) and every call with the switch off go on as before.
+
+| Service | What it does | With the switch on, for a member |
+|---|---|---|
+| `padspan_ha.dump_devices` | returns every tracked device's raw data (addresses, IRK keys, readings) | refused |
+| `padspan_ha.set_room_tag_map` | replaces the home's room map (and its answer would confirm guesses) | refused |
+| `padspan_ha.reload_screens` | reloads every open PadSpan screen (`screens.py`, off by default) | refused |
+| `padspan_ha.announce` | shows a message on every open screen | refused |
+| `padspan_ha.wled_on`, `padspan_ha.wled_off` | switch a light, as Home Assistant's own light services | as before |
 
 ## HTTP views
 
@@ -212,6 +244,14 @@ queries, capture, factory reset and the rest). A non-admin never reaches them.
 
 ## Outside PadSpan's answers (not changed)
 
+- **Home Assistant's tags (Follow + room-change tags).** With "room-change tags" on
+  (`tags_room_events_enabled`, off by default), a followed device's move scans a Home Assistant tag
+  whose id is `padspan_` and its key with every other character an underscore
+  (`tag_integration.py`, `_emit_room_change`): a MAC, IRK or iBeacon UUID in plain sight. Home
+  Assistant lists tags to every signed-in user. The tag id is what automations trigger on, so it is
+  the same however the device came to be followed, and the trim does not change it: with the switch
+  on, a member's Follow (by stand-in) still puts the real key there. Turn room-change tags off where
+  that matters; this goes with the pending decision on entity attributes.
 - **Entity attributes.** The room sensors and trackers PadSpan makes for a labelled device are
   Home Assistant entities, and their attributes include `address`, `rssi`, `sources` (each
   receiver's reading), `all_addresses`, `ibeacon_uuid`; each per-scanner distance sensor's state is a
