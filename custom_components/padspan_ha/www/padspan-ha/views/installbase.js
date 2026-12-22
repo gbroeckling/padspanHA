@@ -687,6 +687,7 @@ const W_FEATURE = {
   ai_plans: "AI map-building research is on (experimental)",
   guest_tags: "Guest tags", room_walk: "Calibration: Walk a room", day_theme: "Day colour theme (Pro)", units_feet: "Lengths in feet and inches",
   fusion: "Combines position and signal for the room",
+  parked_outside: "Parked things outside show as Outside",
   tasmota_ble_enabled: "Tasmota Bluetooth receivers",
   occupancy_hybrid_enabled: "Occupancy from motion + Bluetooth",
   enhanced_security: "Enhanced security",
@@ -833,6 +834,8 @@ const W_EVENT = {
   "stay_put:held": "Still things stay: held a move back, the signal had not changed",
   "stay_put:corrected": "Still things stay: put a resting device on another floor",
   "stay_put:gap_kept": "Still things stay: kept a device where it was after a gap",
+  "parked_outside:area": "Parked things outside: moved a beacon or tag to the outdoor area",
+  "parked_outside:no_room": "Parked things outside: moved a beacon or tag to no room (no outdoor area)",
   "floor_choice:better": "Floor choice: the house's own test says it is better",
   "floor_choice:kept": "Floor choice: no better here, so not used",
   "floor_choice:too_few": "Floor choice: too few spots to test",
@@ -1281,6 +1284,14 @@ function word(kind, k) {
       if (a === "cal_results_action") return `Calibration Results: ${{ scale: "went to measure a floor plan", start: "started calibrating", receiver_heights: "went to receiver heights",
         floor_heights: "went to floor heights", compute: "went to work out the accuracy", room_empty: "went to add points in an empty room",
         room_weak: "went to add points in a weak room", stale: "walked the house again", matrix: "opened Accuracy by spot", guided: "opened Guided calibration" }[b] || b}`;
+      // Calibration → Radio verifier (telemetry.RADIO_VERIFY_EVENTS, 2026-12-21): each check's verdict and what was done there.
+      if (a === "radio_verify") return `Radio verifier: ${{ verified: "verified", double: "double verified", louder: "another receiver louder",
+        few: "too few readings, checked again", deaf: "deaf (others heard the phone)", unheard: "the phone heard by no receiver", too_close: "too close to call",
+        wrong_radio_swapped: "a wrong radio at the dot: two dots swapped", wrong_radio_misplaced: "a wrong radio at the dot: its own dot elsewhere",
+        wrong_radio_unplaced: "a wrong radio at the dot: not on that floor's plan", disabled: "a receiver disabled", reenabled: "a receiver re-enabled",
+        nudged: "a dot nudged", moved: "a dot moved in receiver placement", check_removed: "a check removed", swapped: "two dots swapped",
+        moved_here: "a dot moved to where the phone found it", placed_here: "a receiver placed where the phone found it",
+        taken_off: "a receiver taken off the plan, its dot shared", undone: "an Undo" }[b] || b}`;
       if (a === "starter_house") return `Rough house from Home Assistant's rooms: ${{ offered: "offered (Setup or an empty Mapping)", previewed: "its preview shown",
         nothing: "nothing to make (every floor has a plan or rooms)", made: "made", no_floor: "areas with no floor put on one", reshape: "\"reshape here\" pressed on its note",
         upload: "\"upload a plan\" pressed on its note", replaced: "a box replaced by a traced room", rooms_1: "made with 1 room", rooms_2_3: "made with 2 to 3 rooms",

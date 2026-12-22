@@ -382,6 +382,7 @@ plan_carry:held_back
 plan_carry:write_moves_house3d
 power_team:call
 power_team:power_teams_set
+power_team:target
 power_team:team_tick
 power_team:tick
 presence:beacon_cal_add_point
@@ -400,6 +401,9 @@ presence:maybe_refresh_heldout
 presence:mqtt_publish
 presence:mqtt_publish_one
 presence:note_steadiness
+presence:parked_outside_areas
+presence:parked_outside_context
+presence:parked_outside_device
 presence:pin_compute_thread
 presence:poll_adjacency
 presence:poll_area_registry

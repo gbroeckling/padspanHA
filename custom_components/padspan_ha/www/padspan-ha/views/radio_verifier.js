@@ -1,0 +1,922 @@
+// PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+// Copyright (C) 2026 Garry Broeckling
+// Licensed under the GNU General Public License v3.0
+// See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
+
+// Calibration → Radio verifier (calibration.js loads this file on first use). Every receiver of a floor on its plan,
+// where PadSpan has it. Tap one, hold the phone picked in Beacon and floor right beside it and press Start: for VERIFY_S
+// seconds each receiver's readings of the phone heard since Start are kept (the capture helpers Pin & Listen uses).
+// One evaluation (evaluate) says what they show, and radioChecks reads a saved check back through the same one:
+//   verified     the receiver tapped heard the phone loudest (double verified: PadSpan also placed the phone within
+//                DEAD_ON_M of it); saved as a calibration point at its place, at its height where the owner set
+//                one, else the usual carry height (ownHeight)
+//   too_close    another receiver within TIE_DB of it: too close to call
+//   louder       another receiver louder
+//   wrong_radio  another receiver far louder, at the level of a phone held beside it: the radio at this dot is that
+//                one. Which case it is comes from what PadSpan has (wrongCase): the two dots swapped, the other's dot
+//                elsewhere, or the other not on this floor's plan; each with its fix offered
+//   few          this one heard the phone only once or twice (fewer than MIN_SAMPLES): too few readings, check again.
+//                Never a reason to disable it.
+//   deaf         other receivers heard the phone, this one not once (it can be disabled)
+//   unheard      no receiver heard the phone at all: Bluetooth off, another phone picked, live data gone. Never a
+//                reason to disable anything.
+// The saved point's reading of the receiver held at is contact, not distance: the consumers listed at
+// calibration_store's contact import skip it (receiver_contact.contact), and its check record (receiver_check) keeps
+// it for this view.
+// Every change here is the owner's press, with an Undo: a receiver disabled (Overview's "Disabled"), its dot nudged or
+// moved (fabric_scanners_place, after a backup of the fabric), two dots swapped, a check removed, the checks at a moved
+// receiver's old spot moved with it or removed.
+const _q = new URL(import.meta.url).search;
+const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
+const { t, tn } = await import(`./i18n.js${_q}`)
+  .catch(() => ({ t: _fill, tn: (n, one, other, v) => _fill(n === 1 ? one : other, { n, ...v }) }));
+const { metresToMapFrac, mapFracToMetres } = await import(`./stack_transform.js${_q}`)
+  .catch(() => ({ metresToMapFrac: () => null, mapFracToMetres: () => null }));
+const { maskedSources } = await import(`./status_dot.js${_q}`);
+const { insideRoom, clearance } = await import(`./room_spot.js${_q}`);
+
+export const VERIFY_S = 15;      // long enough for the phone's own placement to settle while it is held still
+export const SILENT_S = 600;     // Health's "not heard from in over 10 minutes"
+export const NEAR_M = 0.5;       // a point this near a receiver's place, on its floor, is a check of that receiver
+export const DEAD_ON_M = 1.0;    // the phone placed this near the receiver, on its floor: double verified
+export const NUDGE_M = 0.1;      // one press of a nudge arrow; a bigger move is Mapping's receiver placement
+export const MIN_SAMPLES = 3;    // calibration_store.MIN_SCANNER_SAMPLES: a receiver with fewer readings is not kept
+export const TIE_DB = 3;         // two receivers this close: too close to call
+export const WRONG_DB = 10;      // another receiver this far above the one tapped, at the level of a phone held beside it
+export const NEAR_FIELD_DB = -50; // that level, at most, before the phone has checks of its own (nearLevel)
+export const EDGE_M = 0.3;       // a dot this near a room's side (a receiver on a wall) is filed under its own room
+export const DEFAULT_Z_M = 2.4;  // the height a receiver's placement writes when the owner gives none (Mapping's field)
+const POLL_MS = 1000;
+const TAP_R = 6;                 // plan units (the plan is 100 wide): a tap this near a dot picks it
+const MOVE_PX = 10;              // a finger moved this far between touchstart and touchend scrolled
+
+const _has = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
+const _num = (x) => typeof x === "number" && isFinite(x);
+// The store's median (calibration_store._median): its mean_rssi.
+const _median = (s) => { const a = [...s].sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+
+/** (x, y) moved NUDGE_M the way an arrow points on the plan as drawn (dir: "left" | "right" | "up" | "down"), its
+ *  turn and lean taken into account. toF / toM: stack_transform's metresToMapFrac / mapFracToMetres. Null without a
+ *  placement. */
+export function nudged(tf, x, y, dir, toF, toM) {
+  const f = toF(tf, x, y), d = 1e-3;
+  if (!f) return null;
+  const [dx, dy] = { left: [-d, 0], right: [d, 0], up: [0, -d], down: [0, d] }[dir] || [0, 0];
+  const a = toM(tf, f[0], f[1]), b = toM(tf, f[0] + dx, f[1] + dy);
+  if (!a || !b) return null;
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (!(len > 0)) return null;
+  return [x + ((b[0] - a[0]) / len) * NUDGE_M, y + ((b[1] - a[1]) / len) * NUDGE_M];
+}
+
+/** The radios PadSpan has placed on floorId: [{source, x_m, y_m, z_m, name, room, heard_s, disabled}], by name.
+ *  radios: the live snapshot's (name, room, last heard); a disabled radio may be missing from it. */
+export function floorRadios(positions, radios, disabled, floorId) {
+  const live = new Map((radios || []).map(r => [r.source, r]));
+  return Object.entries(positions || {})
+    .filter(([, p]) => p && p.floor_id === floorId && _num(p.x_m) && _num(p.y_m))
+    .map(([source, p]) => {
+      const r = live.get(source) || {};
+      return {
+        source, x_m: p.x_m, y_m: p.y_m, z_m: _num(p.z_m) ? p.z_m : null,
+        name: r.display_name || r.name || source, room: r.area_name || "",
+        heard_s: _num(r.last_heard_s) ? r.last_heard_s : null, disabled: _has(disabled, source),
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// How far inside a room's outline (x, y) is: its distance to the nearest side, negative outside; null: no outline.
+function _edge(g, x, y) {
+  if (g.type === "circle") return _num(g.r_m) ? g.r_m - Math.hypot(x - g.cx_m, y - g.cy_m) : null;
+  const P = Array.isArray(g.points_m) ? g.points_m : [];
+  if (P.length < 3) return null;
+  const c = clearance(x, y, P);
+  return insideRoom(x, y, P) ? c : -c;
+}
+const _edges = (geometry, floorId, x, y) => Object.entries(geometry || {})
+  .filter(([, g]) => g && g.floor_id === floorId).map(([room, g]) => [room, _edge(g, x, y)]).filter(([, e]) => e != null);
+
+/** The room a check at (x, y) on floorId is filed under (the model's room_geometry_m), or null: ask the owner. Well
+ *  inside an outline, that room. Near its side (a receiver on a wall: within EDGE_M) or outside every outline, the
+ *  receiver's own room (own) where that has an outline on this floor; else null. Its Home Assistant area alone can
+ *  name a room of another floor. */
+export function roomAt(geometry, floorId, x, y, own) {
+  const rooms = _edges(geometry, floorId, x, y);
+  const inside = rooms.filter(([, e]) => e >= 0).sort((a, b) => b[1] - a[1])[0];
+  if (inside && inside[1] > EDGE_M) return inside[0];
+  if (own && rooms.some(([room]) => room === own)) return own;
+  return null;
+}
+
+/** The rooms of floorId nearest (x, y), the one it is in first: what the owner picks from when roomAt asks. */
+export function roomsNear(geometry, floorId, x, y, k = 4) {
+  return _edges(geometry, floorId, x, y).sort((a, b) => b[1] - a[1]).slice(0, k).map(([room]) => room);
+}
+
+/** Not heard from for SILENT_S, or not at all. */
+export function silent(r) {
+  return r.heard_s == null || r.heard_s > SILENT_S;
+}
+
+/** A receiver's height as the owner set it, or null: none, or the DEFAULT_Z_M every placement writes when none is
+ *  given. A check is saved at this height; with none, without one of its own (the usual carry height, as every
+ *  distance law takes a point without one). */
+export function ownHeight(z) {
+  return _num(z) && Math.abs(z - DEFAULT_Z_M) > 1e-6 ? z : null;
+}
+
+/** How far the phone's placement was from where the check was taken: metres, Infinity on another floor, null with
+ *  none. */
+export function placedOff(point, placed) {
+  if (!placed || !_num(placed.x_m) || !_num(placed.y_m)) return null;
+  if (placed.floor_id !== point.floor_id) return Infinity;
+  return Math.hypot(placed.x_m - point.x_m, placed.y_m - point.y_m);
+}
+
+/** Live readings as the store keeps them (calibration_store._clean_point): {source: {db: their median, n: how many}},
+ *  masked receivers (excluded, lost or disabled: status_dot.maskedSources) left out. readings: {source: {samples}}. */
+export function means(readings, masked) {
+  const out = {};
+  for (const [s, r] of Object.entries(readings || {})) {
+    const xs = (r && Array.isArray(r.samples) ? r.samples : []).filter(_num);
+    if (xs.length && !(masked && masked.has(s))) out[s] = { db: _median(xs), n: xs.length };
+  }
+  return out;
+}
+
+/** A saved point's readings the same way; the receiver it was held at from its check record (receiver_check), which
+ *  keeps that reading even where the store's gate left it out of the point. */
+export function pointMeans(p, masked) {
+  const out = {};
+  for (const r of (p && p.scanner_readings) || []) {
+    if (!r || !_num(r.mean_rssi) || (masked && masked.has(r.source))) continue;
+    out[r.source] = { db: r.mean_rssi, n: _num(r.sample_count) ? r.sample_count : MIN_SAMPLES };
+  }
+  const rc = p && p.receiver_check;
+  if (rc && rc.source) {
+    if (_num(rc.db) && !(masked && masked.has(rc.source))) out[rc.source] = { db: rc.db, n: rc.n || 0 };
+    else delete out[rc.source];
+  }
+  return out;
+}
+
+/** THE evaluation of a check of `source`, a live one and a saved point's alike (the kinds: this file's head). m: means() or pointMeans(); opts:
+ *  {near: the level another receiver must reach to be right here (nearLevel), beside: receivers whose dots are next to
+ *  this one's, never a wrong radio}. A receiver counts with MIN_SAMPLES readings or more, as the store keeps them.
+ *  {kind, db, n, other, other_db, margin}: other is the loudest other receiver, margin db - other_db. */
+export function evaluate(source, m, opts = {}) {
+  const ok = Object.entries(m || {}).filter(([, x]) => x && _num(x.db) && x.n >= MIN_SAMPLES).sort((a, b) => b[1].db - a[1].db);
+  const n = (m && m[source] && m[source].n) || 0;
+  if (!ok.length) return { kind: "unheard", n };
+  const mine = ok.find(([s]) => s === source), other = ok.find(([s]) => s !== source) || null;
+  const out = { db: mine ? mine[1].db : null, n, other: other ? other[0] : null, other_db: other ? other[1].db : null,
+                margin: mine && other ? mine[1].db - other[1].db : null };
+  if (out.margin != null && Math.abs(out.margin) < TIE_DB) return { ...out, kind: "too_close" };
+  if (mine && ok[0][0] === source) return { ...out, kind: "verified" };
+  // Another is loudest. Far louder, at the level of a phone held beside a receiver, and no dot of its own beside this
+  // one: the radio at this dot is that receiver.
+  const top = ok[0], next = ok[1];
+  const far = mine ? -out.margin >= WRONG_DB : !next || top[1].db - next[1].db >= WRONG_DB;
+  if (far && top[1].db >= (_num(opts.near) ? opts.near : NEAR_FIELD_DB) && !(opts.beside && opts.beside.has(top[0]))) {
+    return { ...out, kind: "wrong_radio" };
+  }
+  // Heard only once or twice: too few readings to say it is deaf. Deaf: not once, while others heard the phone.
+  return { ...out, kind: mine ? "louder" : n > 0 ? "few" : "deaf" };
+}
+
+/** The level another receiver must reach to be "right here" (evaluate): what this phone's own checks heard of their
+ *  receivers held beside it, less WRONG_DB, and NEAR_FIELD_DB at most. */
+export function nearLevel(points, deviceId) {
+  const dbs = (points || []).map(p => p && p.device_id === deviceId && p.receiver_check)
+    .filter(rc => rc && _num(rc.db) && (rc.n || 0) >= MIN_SAMPLES).map(rc => rc.db);
+  return dbs.length ? Math.min(NEAR_FIELD_DB, _median(dbs) - WRONG_DB) : NEAR_FIELD_DB;
+}
+
+/** Which wrong radio it is, when the phone held at a's dot was heard loudest by b (evaluate's "wrong_radio"), from what
+ *  PadSpan already has. "unplaced": b has no dot on this floor's plan. "swapped": at b's own dot, a is the one heard
+ *  there (this session's check of b's dot said a, or a point there has a loudest or at the level of a phone held
+ *  beside it). Else "misplaced": b sits here and its dot is elsewhere. session: {source: this session's result}. */
+export function wrongCase(a, b, positions, floorId, points, session, masked, near) {
+  const pb = (positions || {})[b];
+  if (!pb || pb.floor_id !== floorId || !_num(pb.x_m) || !_num(pb.y_m)) return "unplaced";
+  const s = session && session[b];
+  if (s && s.kind === "wrong_radio" && s.other === a) return "swapped";
+  const lev = _num(near) ? near : NEAR_FIELD_DB;
+  for (const p of points || []) {
+    if (!p || p.floor_id !== floorId || !_num(p.x_m) || !_num(p.y_m) || Math.hypot(p.x_m - pb.x_m, p.y_m - pb.y_m) > NEAR_M) continue;
+    const m = pointMeans(p, masked);
+    const top = Object.entries(m).filter(([, x]) => x.n >= MIN_SAMPLES).sort((x, y) => y[1].db - x[1].db)[0];
+    if ((top && top[0] === a) || (m[a] && m[a].n >= MIN_SAMPLES && m[a].db >= lev)) return "swapped";
+  }
+  return "misplaced";
+}
+
+/** Each receiver's newest check: {source: {at, id, double, placed, off_m}}. A point checks a receiver when evaluate
+ *  says "verified" of it (the receiver the verifier held it at, else the point's loudest) and it lies within NEAR_M of
+ *  that receiver on its floor: a receiver moved on the plan since is unverified again (its check was of the old place).
+ *  Double: the verifier's own check, with the phone's beacon placed within DEAD_ON_M of the receiver on its floor. */
+export function radioChecks(points, positions, masked) {
+  const out = {};
+  for (const p of points || []) {
+    if (!p || !_num(p.x_m) || !_num(p.y_m)) continue;
+    const m = pointMeans(p, masked);
+    const rc = p.receiver_check && p.receiver_check.source ? p.receiver_check : null;
+    const src = rc ? rc.source : (Object.entries(m).filter(([, x]) => x.n >= MIN_SAMPLES).sort((a, b) => b[1].db - a[1].db)[0] || [])[0];
+    const at = src && (positions || {})[src];
+    if (!at || at.floor_id !== p.floor_id || Math.hypot(at.x_m - p.x_m, at.y_m - p.y_m) > NEAR_M) continue;
+    if (evaluate(src, m).kind !== "verified") continue;
+    const was = out[src], when = String(p.collected_at || "");
+    if (was && was.at > when) continue;
+    const off = rc ? placedOff(p, rc.placed) : null;
+    out[src] = { at: when, id: p.id, placed: rc ? rc.placed : null, off_m: off, double: off != null && off <= DEAD_ON_M };
+  }
+  return out;
+}
+
+/** Where the phone's own beacon is placed now, from the snapshot's object _findBeaconAds matched: {found, placed:
+ *  {x_m, y_m, floor_id, room, by} or null}. found false: no such object (another phone picked, or not seen at all);
+ *  an object not heard now (_stale) or not placed is found and not placed. */
+export function placedNow(obj) {
+  if (!obj) return { found: false, placed: null };
+  if (obj._stale || !_num(obj.x_m) || !_num(obj.y_m) || !obj.floor_id) return { found: true, placed: null };
+  return { found: true, placed: { x_m: obj.x_m, y_m: obj.y_m, floor_id: obj.floor_id, room: obj.room || "", by: obj.placed_by || "" } };
+}
+
+/** A receiver's place as the place command takes it. */
+function _entry(p) {
+  return { x_m: p.x_m, y_m: p.y_m, floor_id: p.floor_id, ...(_num(p.z_m) ? { z_m: p.z_m } : {}) };
+}
+
+/** The verifier's checks still at a moved receiver's old spot: {items, points, canMove} or null. items: [{source,
+ *  from, to}] (to null: off the plan). They can move with it only on its own floor. */
+export function oldChecks(points, items) {
+  const pts = (points || []).filter(p => p && _num(p.x_m) && _num(p.y_m) && p.receiver_check && items.some(i =>
+    i.from && i.source === p.receiver_check.source && p.floor_id === i.from.floor_id
+    && Math.hypot(p.x_m - i.from.x_m, p.y_m - i.from.y_m) <= NEAR_M));
+  if (!pts.length) return null;
+  const canMove = pts.every(p => { const i = items.find(x => x.source === p.receiver_check.source); return i.to && i.to.floor_id === i.from.floor_id; });
+  return { items, points: pts, canMove, did: null };
+}
+
+const RED = "#dc2626", AMBER = "#f59e0b", GREEN = "#52b788", CYAN = "#22d3ee";
+// Disabled radios flash red, unless the device asks for less motion.
+const _still = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+const _flash = () => (_still() ? "" : `<animate attributeName="opacity" values="1;0.15;1" dur="1s" repeatCount="indefinite"/>`);
+
+/** The status word and colour of a radio on the plan and in the list. */
+function _status(r, done) {
+  if (r.disabled) return [t("Disabled"), RED];
+  if (done[r.source]?.double) return [t("Double verified"), CYAN];
+  if (done[r.source]) return [t("Verified"), GREEN];
+  if (silent(r)) return [r.heard_s == null ? t("Never heard from") : t("Not heard from for {min} min", { min: Math.round(r.heard_s / 60) }), AMBER];
+  return [t("Unverified"), "#e2e8f0"];
+}
+
+const _db = (v) => String(Math.round(v));
+const _cm = (m) => Math.round(m * 100);
+// The opt-in report's counts (telemetry.RADIO_VERIFY_EVENTS): a word, never a receiver; none from the demo house.
+const _count = (ctx, h, k) => { if (ctx.actions.telemetryEvent && h.phase(ctx.state) !== "sample") ctx.actions.telemetryEvent("radio_verify:" + k); };
+
+export function renderVerifier(ctx, el, cs, calData, h) {
+  const wrap = el("div", { style: "display:flex;flex-direction:column;gap:14px" });
+  const v = cs._rv || (cs._rv = { pick: null, phase: "idle", result: null, mapId: null, run: 0, heard: {} });
+
+  if (!cs.deviceId) {
+    wrap.appendChild(el("div", { class: "card", style: `border-color:${AMBER}` }, [
+      el("div", { style: `font-size:13px;color:${AMBER};font-weight:700` }, t("Setup required")),
+      el("div", { class: "muted", style: "font-size:12px;margin-top:4px" },
+        t("Pick the phone or tag you will carry, and the floor, in the Beacon and floor tab first.")),
+      el("button", { class: "btn", style: "margin-top:10px", onclick: () => { cs.tab = "setup"; ctx.actions.renderRooms(); } },
+        t("Go to Beacon and floor")),
+    ]));
+    return wrap;
+  }
+  const tfs = ctx.state.model?.map_transforms || {};
+  const maps = (ctx.state.maps?.list || []).filter(m => tfs[m.id] && m.image?.filename && m.floor_id);
+  if (!maps.length) {
+    wrap.appendChild(el("div", { class: "card", style: `border-color:${AMBER}` }, t("This floor needs a measurement first")));
+    return wrap;
+  }
+  if (!maps.some(m => m.id === v.mapId)) v.mapId = maps.some(m => m.id === cs.mapId) ? cs.mapId : maps[0].id;
+  const mapData = maps.find(m => m.id === v.mapId);
+  const tf = tfs[mapData.id];
+  const positions = ctx.state.model?.scanner_positions_m || {};
+  const masked = maskedSources(ctx.state.settings);
+  // Back from Mapping's receiver placement opened here: a receiver it moved can be undone here, and its checks at
+  // the old spot moved or removed.
+  if (v.placing) {
+    const now = positions[v.placing.source], from = v.placing.from;
+    if (now && _num(now.x_m) && (now.floor_id !== from.floor_id || Math.hypot(now.x_m - from.x_m, now.y_m - from.y_m) > 0.01)) {
+      const item = { source: v.placing.source, from, to: _entry(now) };
+      v.placing = null;
+      v.undo = { places: { [item.source]: from }, sources: [item.source] };
+      v.moved = oldChecks(calData.points, [item]);
+      _count(ctx, h, "moved");
+    }
+  }
+  const list = floorRadios(positions, ctx.state.live?.snapshot?.ble?.radios, ctx.state.settings?.disabled_radios, mapData.floor_id);
+  const done = radioChecks(calData.points, positions, masked);
+  const pick = list.find(r => r.source === v.pick) || null;
+  const choose = (source) => {
+    if (v.phase === "listening" || v.saving || v.busy) return;
+    if (v.nudge && v.nudge.source !== source) v.nudge = null;     // an unsaved nudge of another radio is let go
+    v.pick = source;
+    v.result = null;
+    v.scroll = true;
+    ctx.actions.renderRooms();
+  };
+
+  const card = el("div", { class: "card" });
+  wrap.appendChild(card);
+  card.appendChild(el("div", { class: "h2" }, [t("Radio verifier") + " ", ctx.helpers.helpBtn ? ctx.helpers.helpBtn("calibration_radios") : ""]));
+  card.appendChild(el("div", { style: "font-size:12px;color:#94a3b8;line-height:1.5;margin-bottom:8px" },
+    t("Tap a radio on the plan or in the list. Hold the phone as close to it as you can, press Start and keep the phone still there for {s} seconds.", { s: VERIFY_S })));
+  if (maps.length > 1) {
+    const row = el("div", { style: "display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px" });
+    for (const m of maps) {
+      row.appendChild(el("button", {
+        class: "tab" + (m.id === v.mapId ? " active" : ""),
+        onclick: () => { if (v.phase === "listening" || v.saving || v.busy) return; v.mapId = m.id; v.pick = null; v.result = null; v.nudge = null; ctx.actions.renderRooms(); },
+      }, m.name || m.id));
+    }
+    card.appendChild(row);
+  }
+
+  // The plan, with a dot for each radio where PadSpan has it.
+  const vbH = ((mapData.image.height || 600) / (mapData.image.width || 800)) * 100;
+  const dots = [];
+  for (const r of list) {
+    // A radio being nudged is drawn where the nudge has it, beside a ring where it was.
+    const at = v.nudge && v.nudge.source === r.source ? v.nudge : r;
+    const f = metresToMapFrac(tf, at.x_m, at.y_m);
+    if (!f || !(f[0] >= -0.05 && f[0] <= 1.05 && f[1] >= -0.05 && f[1] <= 1.05)) continue;
+    const g = at !== r ? metresToMapFrac(tf, r.x_m, r.y_m) : null;
+    dots.push({ r, x: f[0] * 100, y: f[1] * vbH, was: g ? [g[0] * 100, g[1] * vbH] : null });
+  }
+  const esc = ctx.helpers.esc;
+  const svg = dots.map(({ r, x, y, was }) => {
+    const [word, colour] = _status(r, done);
+    const ghost = was ? `<circle cx="${was[0]}" cy="${was[1]}" r="3" fill="none" stroke="#94a3b8" stroke-width="0.6" stroke-dasharray="1 1"/>` : "";
+    const ring = ghost + (r.source === v.pick ? `<circle cx="${x}" cy="${y}" r="5.5" fill="none" stroke="#38bdf8" stroke-width="1.2"/>` : "");
+    return `${ring}<circle cx="${x}" cy="${y}" r="3" fill="${colour}" stroke="#0b1410" stroke-width="0.8"><title>${esc(r.name)} · ${esc(word)}</title>${r.disabled ? _flash() : ""}</circle>`;
+  }).join("");
+  const plan = el("div", { style: `position:relative;border-radius:10px;overflow:hidden;border:2px solid #1b3526;aspect-ratio:100 / ${vbH}` });
+  plan.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 ${vbH}" preserveAspectRatio="none" style="width:100%;display:block;cursor:pointer">` +
+    `<image href="${ctx.helpers.mapImageUrl(mapData)}" x="0" y="0" width="100" height="${vbH}" preserveAspectRatio="none"/>${svg}</svg>`;
+  const svgEl = plan.querySelector("svg");
+  if (svgEl) {
+    const onTap = (ev) => {
+      const box = svgEl.getBoundingClientRect();
+      const touch = (ev.changedTouches && ev.changedTouches[0]) || ev;
+      const x = ((touch.clientX - box.left) / box.width) * 100, y = ((touch.clientY - box.top) / box.height) * vbH;
+      let best = null, bd = TAP_R;
+      for (const d of dots) {
+        const dd = Math.hypot(d.x - x, d.y - y);
+        if (dd <= bd) { best = d; bd = dd; }
+      }
+      if (best) choose(best.r.source);
+    };
+    // A finger that scrolled the page past the plan picks nothing where it lifts.
+    let t0 = null;
+    svgEl.addEventListener("click", onTap);
+    svgEl.addEventListener("touchstart", (ev) => { const p = ev.touches && ev.touches[0]; t0 = p ? [p.clientX, p.clientY] : null; }, { passive: true });
+    svgEl.addEventListener("touchend", (ev) => {
+      const p = ev.changedTouches && ev.changedTouches[0];
+      if (!p || !t0 || Math.hypot(p.clientX - t0[0], p.clientY - t0[1]) > MOVE_PX) return;
+      ev.preventDefault();
+      onTap(ev);
+    });
+  }
+  card.appendChild(plan);
+  card.appendChild(el("div", { style: "font-size:11px;color:#78909c;text-align:center;margin-top:6px" },
+    list.length ? tn(list.length, "{done} of 1 radio on this floor verified", "{done} of {n} radios on this floor verified",
+      { done: list.filter(r => done[r.source]).length }) : t("No radio is placed on this floor.")));
+
+  // On a phone: what to press, right under the plan; scrolled into view when a radio is picked.
+  if (pick) {
+    const pc = _pickCard(ctx, el, cs, v, pick, mapData, tf, done, h, calData, masked);
+    wrap.appendChild(pc);
+    if (v.scroll) {
+      v.scroll = false;
+      setTimeout(() => { if (typeof pc.scrollIntoView === "function") pc.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, 0);
+    }
+  }
+
+  // The list: every radio of the floor, also the ones whose dot is off the plan.
+  const rows = el("div", { class: "card", style: "display:flex;flex-direction:column;gap:4px" });
+  for (const r of list) {
+    const [word, colour] = _status(r, done);
+    const state = el("span", { style: `color:${colour};white-space:nowrap;display:flex;align-items:center;gap:6px` });
+    const dot = el("span", {});
+    dot.innerHTML = `<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="${colour}">${r.disabled ? _flash() : ""}</circle></svg>`;
+    state.appendChild(dot);
+    state.appendChild(el("span", {}, word));
+    rows.appendChild(el("button", {
+      class: "btn inline",
+      style: `display:flex;justify-content:space-between;gap:8px;text-align:left;${r.source === v.pick ? "border-color:#38bdf8" : r.disabled ? `border-color:${RED}` : ""}`,
+      onclick: () => choose(r.source),
+    }, [
+      el("span", {}, r.room && r.room !== r.name ? `${r.name} · ${r.room}` : r.name),
+      state,
+    ]));
+  }
+  if (list.length) wrap.appendChild(rows);
+  return wrap;
+}
+
+function _pickCard(ctx, el, cs, v, r, mapData, tf, done, h, calData, masked) {
+  const card = el("div", { class: "card" });
+  const [word, colour] = _status(r, done);
+  card.appendChild(el("div", { style: "display:flex;justify-content:space-between;gap:8px;font-weight:700;font-size:14px" }, [
+    el("span", {}, r.room && r.room !== r.name ? `${r.name} · ${r.room}` : r.name),
+    el("span", { style: `color:${colour}` }, word),
+  ]));
+  const line = (text, colour2) => el("div", { style: `font-size:12px;line-height:1.5;margin-top:6px;color:${colour2 || "#94a3b8"}` }, text);
+  // Two kinds, each fixed where a button is made: btn inline, and btn.main a full-width main action.
+  const btn = (text, onclick) => el("button", { class: "btn inline", style: "flex:1", onclick }, text);
+  btn.main = (text, onclick) => el("button", { class: "btn", style: "flex:1", onclick }, text);
+  const buttons = el("div", { style: "display:flex;gap:8px;margin-top:10px;flex-wrap:wrap" });
+
+  if (v.phase === "listening") {
+    v._countEl = line(t("Keep the phone still: {s} s left", { s: VERIFY_S }), "#e2e8f0");
+    v._loudEl = line("");
+    card.appendChild(v._countEl);
+    card.appendChild(v._loudEl);
+    buttons.appendChild(btn(t("Cancel & discard"), () => { v.run++; v.phase = "idle"; v.result = null; ctx.actions.renderRooms(); }));
+    card.appendChild(buttons);
+    return card;
+  }
+  if (v.saving || v.busy) {
+    card.appendChild(line(t("Saving…"), "#e2e8f0"));
+    return card;
+  }
+  if (r.disabled) {
+    card.style.borderColor = RED;
+    card.appendChild(line(t("{name} is disabled: nothing is placed with it.", { name: r.name }), RED));
+    buttons.appendChild(btn.main(t("Re-enable this radio"), () => _setDisabled(ctx, h, r, false)));
+    card.appendChild(buttons);
+    return card;
+  }
+  const res = v.result && v.result.source === r.source ? v.result : null;
+  // Its place as the fabric has it (its height too): where another receiver goes that the phone found right here.
+  const own = (ctx.state.model?.scanner_positions_m || {})[r.source];
+  const here = own && _num(own.x_m) ? _entry(own) : { x_m: r.x_m, y_m: r.y_m, floor_id: mapData.floor_id, ...(r.z_m != null ? { z_m: r.z_m } : {}) };
+  if (res) _resultLines(ctx, el, cs, v, h, r, mapData, tf, res, here, line, btn, card, buttons, masked);
+  else if (silent(r)) card.appendChild(line(word, AMBER));
+  else {
+    if (done[r.source]?.placed) card.appendChild(_placedLine(ctx, line, done[r.source].placed, done[r.source].off_m));
+    card.appendChild(line(t("Hold your phone as close to {name} as you can, press Start, and keep it still there for {s} seconds.", { name: r.name, s: VERIFY_S })));
+    card.appendChild(line(t("First check that its dot on the plan is where the radio really is: the check is saved at the dot.")));
+  }
+  // Another receiver's dot moved onto this one's (Move its dot here): said, and this one taken off the plan or moved.
+  if (v.shared && v.shared.source === r.source) _sharedBox(ctx, el, v, h, r, mapData, line, btn, card, buttons);
+  // The checks still at the old spot of a receiver moved here, and the Undo of the last move.
+  if (v.moved && (v.moved.on === r.source || v.moved.items.some(i => i.source === r.source))) card.appendChild(_movedBox(ctx, el, v, h, line, btn));
+  if (v.nudge && v.nudge.source === r.source) {
+    card.appendChild(_nudgeBox(ctx, el, v, h, r, mapData, tf, line, btn, calData));
+    return card;
+  }
+  buttons.appendChild(btn.main(res ? t("Check again") : t("Start ({s} s)", { s: VERIFY_S }), () => _listen(ctx, cs, v, r, mapData, tf, h, calData)));
+  if ((res && res.kind === "deaf") || (!res && silent(r))) buttons.appendChild(btn(t("Disable this radio"), () => _setDisabled(ctx, h, r, true)));
+  if (v.undo && v.undo.sources.includes(r.source)) buttons.appendChild(btn(t("Undo move"), () => _undoPlace(ctx, v, h, calData)));
+  // Its dot can be nudged where it looks off, or moved further in Mapping: before a check, and after one.
+  buttons.appendChild(btn(t("Nudge its position"), () => {
+    const p = (ctx.state.model?.scanner_positions_m || {})[r.source];
+    v.nudge = { source: r.source, x_m: r.x_m, y_m: r.y_m, from: p ? _entry(p) : here };
+    ctx.actions.renderRooms();
+  }));
+  buttons.appendChild(btn(t("Bigger move? Open receiver placement"), () => _openPlacement(ctx, v, r, mapData)));
+  card.appendChild(buttons);
+  return card;
+}
+
+// What a check showed, and what can be done about it.
+function _resultLines(ctx, el, cs, v, h, r, mapData, tf, res, here, line, btn, card, buttons, masked) {
+  const other = res.other ? _name(ctx, res.other) : "";
+  const vals = { name: r.name, other, db: res.db != null ? _db(res.db) : "", other_db: res.other_db != null ? _db(res.other_db) : "" };
+  if (res.kind === "verified") {
+    card.appendChild(line(res.other
+      ? t("{name} heard your phone loudest: {db} dB, {margin} dB above {other}.", { ...vals, margin: _db(res.margin) })
+      : t("{name} heard your phone loudest: {db} dB. No other radio heard it.", vals), GREEN));
+    card.appendChild(_placedLine(ctx, line, res.placed, res.off_m, res.found));
+    if (res.ask && !res.saved) {
+      // On a wall, or outside every outline, and its own room not drawn on this floor: the owner says which room.
+      card.appendChild(line(t("Which room is {name} in? The check is filed under it.", vals), AMBER));
+      const rooms = el("div", { style: "display:flex;gap:6px;margin-top:6px;flex-wrap:wrap" });
+      for (const room of res.ask) rooms.appendChild(btn(room, async () => { await _save(ctx, cs, v, r, mapData, tf, room); ctx.actions.renderRooms(); }));
+      card.appendChild(rooms);
+    } else if (res.saved && !res.removed) {
+      card.appendChild(line(t("Saved as a calibration point at this radio.")));
+      card.appendChild(line(ownHeight(r.z_m) != null
+        ? t("Saved at {name}'s height, {z} m.", { ...vals, z: r.z_m.toFixed(2) })
+        : t("Saved at the usual carry height: {name}'s own height was never set (receiver placement sets it).", vals)));
+      buttons.appendChild(btn(t("Remove this check"), () => _removeCheck(ctx, v, h, res)));
+    } else if (res.removed) {
+      card.appendChild(line(t("Check removed.")));
+      buttons.appendChild(btn(t("Undo"), () => _restoreCheck(ctx, v, h, res)));
+    }
+  } else if (res.kind === "too_close") {
+    card.appendChild(line(t("Too close to call: {name} {db} dB, {other} {other_db} dB. Hold the phone right against {name} and check again.", vals), AMBER));
+  } else if (res.kind === "louder") {
+    card.appendChild(line(t("{other} heard your phone louder ({other_db} dB) than {name} ({db} dB).", vals), AMBER));
+    card.appendChild(line(t("Is the phone right next to {name}, and is its dot on the plan where the radio really is?", vals)));
+  } else if (res.kind === "wrong_radio") {
+    card.appendChild(line(t("The radio here sounds like {other}, not {name}.", vals), RED));
+    const positions = ctx.state.model?.scanner_positions_m || {};
+    const pb = positions[res.other];
+    if (res.case === "swapped" && pb) {
+      card.appendChild(line(t("{name} is heard loudest at {other}'s dot: the two dots look swapped.", vals)));
+      buttons.appendChild(btn.main(t("Swap {name} and {other}", vals), () =>
+        _place(ctx, v, h, { [r.source]: _entry(pb), [res.other]: here }, "swapped", r.source)));
+    } else if (res.case === "misplaced") {
+      card.appendChild(line(t("{other}'s dot is elsewhere on the plan. If {name} is at that dot, the two are swapped: check that dot first.", vals)));
+      card.appendChild(line(t("Moving {other}'s dot here leaves {name}'s dot on the same spot: you can then take {name} off the plan or move its dot.", vals)));
+      buttons.appendChild(btn.main(t("Move {other}'s dot here", vals), async () => {
+        if (await _place(ctx, v, h, { [res.other]: here }, "moved_here", r.source)) {
+          v.shared = { source: r.source, other: res.other };
+          ctx.actions.renderRooms();
+        }
+      }));
+    } else {
+      card.appendChild(line(t("{other} is not on this floor's plan.", vals)));
+      buttons.appendChild(btn.main(t("Place {other} here", vals), () => _place(ctx, v, h, { [res.other]: here }, "placed_here", r.source)));
+    }
+  } else if (res.kind === "few") {
+    card.appendChild(line(tn(res.n, "{name} heard your phone only once in {s} seconds: too few readings to tell. Check again.",
+      "{name} heard your phone only {n} times in {s} seconds: too few readings to tell. Check again.", { ...vals, s: VERIFY_S }), AMBER));
+  } else if (res.kind === "deaf") {
+    card.appendChild(line(t("{name} did not hear your phone at all.", vals), AMBER));
+  } else {
+    card.appendChild(line(t("No receiver heard your phone. Is Bluetooth on, and is it the phone picked in Beacon and floor?"), AMBER));
+    if (res.found === false) card.appendChild(_placedLine(ctx, line, null, null, false));
+  }
+}
+
+// The nudge: arrows that move the dot NUDGE_M at a time the way they point on the plan, Save (_place, after a backup),
+// and Mapping's placement for a bigger move.
+function _nudgeBox(ctx, el, v, h, r, mapData, tf, line, btn, calData) {
+  const box = el("div", { style: "margin-top:10px" });
+  const moved = Math.hypot(v.nudge.x_m - r.x_m, v.nudge.y_m - r.y_m);
+  box.appendChild(line(t("Moved {m} m from where it was. Each arrow moves it {cm} cm on the plan.", { m: moved.toFixed(1), cm: _cm(NUDGE_M) })));
+  const pad = el("div", { style: "display:grid;grid-template-columns:repeat(3,44px);gap:6px;justify-content:center;margin:10px 0" });
+  const arrow = (dir, glyph, label) => el("button", {
+    class: "btn inline", style: "height:44px;font-size:18px", "aria-label": label,
+    onclick: () => {
+      const n = nudged(tf, v.nudge.x_m, v.nudge.y_m, dir, metresToMapFrac, mapFracToMetres);
+      if (n) { v.nudge.x_m = n[0]; v.nudge.y_m = n[1]; }
+      ctx.actions.renderRooms();
+    },
+  }, glyph);
+  const gap = () => el("span", {});
+  for (const k of [gap(), arrow("up", "↑", t("Move up")), gap(),
+                   arrow("left", "←", t("Move left")), gap(), arrow("right", "→", t("Move right")),
+                   gap(), arrow("down", "↓", t("Move down")), gap()]) pad.appendChild(k);
+  box.appendChild(pad);
+  const row = el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" });
+  row.appendChild(btn.main(t("Save position"), () => {
+    const nu = v.nudge;
+    v.nudge = null;
+    _place(ctx, v, h, { [r.source]: { ...nu.from, x_m: nu.x_m, y_m: nu.y_m, floor_id: mapData.floor_id } }, "nudged", r.source,
+      moved > NEAR_M ? t("Position saved. It moved more than {cm} cm, so check it again at its new spot.", { cm: _cm(NEAR_M) }) : null);
+  }));
+  row.appendChild(btn(t("Cancel"), () => { v.nudge = null; ctx.actions.renderRooms(); }));
+  box.appendChild(row);
+  box.appendChild(el("button", { class: "btn inline", style: "margin-top:8px;width:100%", onclick: () => _openPlacement(ctx, v, r, mapData) },
+    t("Bigger move? Open receiver placement")));
+  return box;
+}
+
+// A bigger move: Mapping's own placement, opened on this receiver (views/receivers.js openPlacement). What it moves is
+// picked up when the owner is back here (renderVerifier: v.placing).
+async function _openPlacement(ctx, v, r, mapData) {
+  try {
+    const RX = await import(`./receivers.js${_q}`);
+    const row = RX.receiverRows(ctx.state).find(x => x.source === r.source) || { name: r.name, floorId: mapData.floor_id, placed: null };
+    const p = (ctx.state.model?.scanner_positions_m || {})[r.source];
+    v.nudge = null;
+    v.placing = p ? { source: r.source, from: _entry(p) } : null;
+    RX.openPlacement(ctx, row);
+  } catch (e) {
+    ctx.toast(t("Could not open receiver placement: {why}", { why: ctx.helpers.errorText(e) }), true);
+  }
+}
+
+// Receivers put at new places in one write after a backup (ws fabric_scanners_place), by the owner's press: a nudge,
+// a swap, a dot moved or a receiver placed where the phone found it. Their places before are kept for Undo move, and
+// the verifier's checks at their old spots are offered to move with them or go; the toast says which.
+async function _place(ctx, v, h, places, kind, pick, saidMoved, remove = []) {
+  if (v.busy) return false;
+  const spm = ctx.state.model?.scanner_positions_m || {};
+  const before = {};
+  for (const s of [...Object.keys(places), ...remove]) before[s] = spm[s] && _num(spm[s].x_m) ? _entry(spm[s]) : null;
+  v.busy = true;
+  ctx.actions.renderRooms();
+  let ok = false;
+  try {
+    await ctx.actions.wsCall("padspan_ha/fabric_scanners_place",
+      { places, ...(remove.length ? { remove } : {}), note: "Before the Radio verifier moved receivers" });
+    _setLocal(ctx, places, remove);
+    if (ctx.actions.modelRefresh) await Promise.resolve(ctx.actions.modelRefresh()).catch(() => {});
+    _count(ctx, h, kind);
+    // Shown on the card it was pressed on, and on each receiver moved.
+    v.undo = { places: before, sources: [...new Set([pick, ...Object.keys(places), ...remove])] };
+    v.result = null;
+    v.pick = pick;
+    const cal = ctx.state.calibration || {};
+    v.moved = oldChecks(cal.points, [...Object.keys(places).map(s => ({ source: s, from: before[s], to: places[s] })),
+                                     ...remove.map(s => ({ source: s, from: before[s], to: null }))]);
+    if (v.moved) v.moved.on = pick;
+    ctx.toast(v.moved
+      ? tn(v.moved.points.length, "Position saved. {n} check is still at the old spot: move or remove it below.",
+        "Position saved. {n} checks are still at the old spot: move or remove them below.")
+      : saidMoved || t("Position saved."));
+    ok = true;
+  } catch (e) {
+    ctx.toast(t("Could not save the position: {why}", { why: ctx.helpers.errorText(e) }), true);
+  } finally {
+    v.busy = false;
+    ctx.actions.renderRooms();
+  }
+  return ok;
+}
+
+// Two dots on one spot after "Move B's dot here": said on A's card while they still share it, with A taken off the plan
+// (its own Undo move puts it back) or moved in receiver placement, or both kept there, each by the owner's press.
+function _sharedBox(ctx, el, v, h, r, mapData, line, btn, card, buttons) {
+  const spm = ctx.state.model?.scanner_positions_m || {};
+  const a = spm[r.source], b = spm[v.shared.other];
+  if (!a || !b || !_num(a.x_m) || !_num(b.x_m) || a.floor_id !== b.floor_id || Math.hypot(a.x_m - b.x_m, a.y_m - b.y_m) > 0.01) {
+    v.shared = null;
+    return;
+  }
+  const vals = { name: r.name, other: _name(ctx, v.shared.other) };
+  card.appendChild(line(t("{name} and {other} now share this spot on the plan. Where is {name} really?", vals), AMBER));
+  const other = v.shared.other;
+  buttons.appendChild(btn(t("Take {name} off the plan", vals), async () => {
+    if (await _place(ctx, v, h, {}, "taken_off", other, t("{name} is off the plan now. Undo move puts it back.", vals), [r.source])) {
+      v.shared = null;
+      ctx.actions.renderRooms();
+    }
+  }));
+  buttons.appendChild(btn(t("Move {name}'s dot", vals), () => { v.shared = null; _openPlacement(ctx, v, r, mapData); }));
+  buttons.appendChild(btn(t("Keep both here"), () => { v.shared = null; ctx.actions.renderRooms(); }));
+}
+
+// Undo move: the receivers back where they were (one that had no place off the plan again), and its checks moved
+// with it moved back, or removed ones put back, first.
+async function _undoPlace(ctx, v, h, calData) {
+  const u = v.undo;
+  if (!u || v.busy) return;
+  v.busy = true;
+  ctx.actions.renderRooms();
+  try {
+    if (v.moved && v.moved.did) await _undoChecks(ctx, v);
+    const places = Object.fromEntries(Object.entries(u.places).filter(([, p]) => p));
+    const remove = Object.keys(u.places).filter(s => !u.places[s]);
+    await ctx.actions.wsCall("padspan_ha/fabric_scanners_place", { places, remove, note: "Before the Radio verifier put receivers back" });
+    _setLocal(ctx, places, remove);
+    if (ctx.actions.modelRefresh) await Promise.resolve(ctx.actions.modelRefresh()).catch(() => {});
+    _count(ctx, h, "undone");
+    v.undo = null;
+    v.moved = null;
+    v.result = null;
+  } catch (e) {
+    ctx.toast(t("Could not save the position: {why}", { why: ctx.helpers.errorText(e) }), true);
+  } finally {
+    v.busy = false;
+    ctx.actions.renderRooms();
+  }
+}
+
+function _setLocal(ctx, places, remove) {
+  if (!ctx.state.model) return;
+  const spm = (ctx.state.model.scanner_positions_m = { ...(ctx.state.model.scanner_positions_m || {}) });
+  for (const [s, p] of Object.entries(places)) spm[s] = { ...(spm[s] || {}), ...p };
+  for (const s of remove) delete spm[s];
+}
+
+// The checks at a moved receiver's old spot: moved with it (calibration_move_points), removed, or kept there.
+function _movedBox(ctx, el, v, h, line, btn) {
+  const m = v.moved, box = el("div", { style: "margin-top:8px" });
+  const row = el("div", { style: "display:flex;gap:8px;margin-top:6px;flex-wrap:wrap" });
+  const go = (fn) => async () => {
+    if (v.busy) return;
+    v.busy = true;
+    ctx.actions.renderRooms();
+    try { await fn(); } catch (e) {
+      ctx.toast(t("Could not change the checks: {why}", { why: ctx.helpers.errorText(e) }), true);
+    }
+    v.busy = false;
+    ctx.actions.renderRooms();
+  };
+  if (m.did) {
+    box.appendChild(line(m.did === "moved" ? t("Its checks moved with it.") : t("Its checks at the old spot were removed.")));
+    row.appendChild(btn(t("Undo"), go(() => _undoChecks(ctx, v).then(() => _count(ctx, h, "undone")))));
+    box.appendChild(row);
+    return box;
+  }
+  box.appendChild(line(tn(m.points.length, "{n} check is at its old spot.", "{n} checks are at its old spot."), AMBER));
+  if (m.canMove) row.appendChild(btn(t("Move them with it"), go(async () => {
+    const moves = {}, back = {};
+    for (const p of m.points) {
+      const i = m.items.find(x => x.source === p.receiver_check.source);
+      moves[p.id] = [p.x_m + i.to.x_m - i.from.x_m, p.y_m + i.to.y_m - i.from.y_m];
+      back[p.id] = [p.x_m, p.y_m];
+    }
+    await ctx.actions.wsCall("padspan_ha/calibration_move_points", { moves, sources: m.items.map(i => i.source) });
+    m.back = back;
+    m.did = "moved";
+    ctx.state.calibration = await ctx.actions.calibrationGet();
+  })));
+  row.appendChild(btn(t("Remove them"), go(async () => {
+    for (const p of m.points) await ctx.actions.calibrationDeletePoint(p.id);
+    m.did = "removed";
+    _count(ctx, h, "check_removed");
+    ctx.state.calibration = await ctx.actions.calibrationGet();
+  })));
+  row.appendChild(btn(t("Keep them there"), () => { v.moved = null; ctx.actions.renderRooms(); }));
+  box.appendChild(row);
+  return box;
+}
+
+// The checks' change taken back: moved back, or saved again as they were (each with a new id).
+async function _undoChecks(ctx, v) {
+  const m = v.moved;
+  if (m.did === "moved") await ctx.actions.wsCall("padspan_ha/calibration_move_points", { moves: m.back, sources: m.items.map(i => i.source) });
+  else if (m.did === "removed") for (const p of m.points) await ctx.actions.calibrationSavePoint(_resave(p));
+  ctx.state.calibration = await ctx.actions.calibrationGet();
+  v.moved = oldChecks(ctx.state.calibration.points, m.items);
+  if (v.moved) v.moved.on = m.on;
+}
+
+// A stored point as calibration_save_point takes it again (the store gives it a new id; its readings, place, room,
+// label, date and check record as they were).
+function _resave(p) {
+  const { id: _id, ids: _ids, ...rest } = p;
+  return rest;
+}
+
+async function _removeCheck(ctx, v, h, res) {
+  if (v.busy || !res.point) return;
+  v.busy = true;
+  try {
+    await ctx.actions.calibrationDeletePoint(res.point.id);
+    res.removed = true;
+    _count(ctx, h, "check_removed");
+    ctx.state.calibration = await ctx.actions.calibrationGet();
+  } catch (e) {
+    ctx.toast(t("Could not change the checks: {why}", { why: ctx.helpers.errorText(e) }), true);
+  }
+  v.busy = false;
+  ctx.actions.renderRooms();
+}
+
+async function _restoreCheck(ctx, v, h, res) {
+  if (v.busy || !res.point) return;
+  v.busy = true;
+  try {
+    const out = await ctx.actions.calibrationSavePoint(_resave(res.point));
+    res.point = (out && out.point) || res.point;
+    res.removed = false;
+    _count(ctx, h, "undone");
+    ctx.state.calibration = await ctx.actions.calibrationGet();
+  } catch (e) {
+    ctx.toast(t("Could not change the checks: {why}", { why: ctx.helpers.errorText(e) }), true);
+  }
+  v.busy = false;
+  ctx.actions.renderRooms();
+}
+
+// Where the phone's own beacon was placed at the end of a check, beside the radio. found false: the phone was not in
+// the live data at all.
+function _placedLine(ctx, line, placed, off, found) {
+  if (off == null) {
+    return line(found === false ? t("Your phone was not found in the live data. Is it the phone picked in Beacon and floor?")
+      : t("Your phone was not placed while it was held there."), AMBER);
+  }
+  const floor = (ctx.state.model?.floors || []).find(f => f.id === placed.floor_id)?.name || placed.floor_id || "";
+  if (off === Infinity) return line(t("Your phone was placed on {floor}: another floor.", { floor }), AMBER);
+  const where = { room: placed.room || floor, m: off.toFixed(1) };
+  return off <= DEAD_ON_M
+    ? line(t("Double verified: your phone was placed in {room}, {m} m from this radio.", where), CYAN)
+    : line(t("Your phone was placed in {room}, {m} m from this radio.", where), AMBER);
+}
+
+function _name(ctx, source) {
+  const r = (ctx.state.live?.snapshot?.ble?.radios || []).find(x => x.source === source);
+  return (r && (r.display_name || r.name)) || source;
+}
+
+async function _setDisabled(ctx, h, r, on) {
+  try {
+    await ctx.actions.radioDisabledSet(r.source, on);
+    // As radio_disabled_set wrote it, until the settings are next read.
+    const s = ctx.state.settings || (ctx.state.settings = {});
+    const d = { ...(s.disabled_radios || {}) };
+    if (on) d[r.source] = { marked_at: new Date().toISOString() };
+    else delete d[r.source];
+    s.disabled_radios = d;
+    _count(ctx, h, on ? "disabled" : "reenabled");
+  } catch (e) {
+    ctx.toast(t("Could not change the radio: {why}", { why: ctx.helpers.errorText(e) }), true);
+  }
+  ctx.actions.renderRooms();
+}
+
+function _listen(ctx, cs, v, r, mapData, tf, h, calData) {
+  if (v.saving || v.busy || v.phase === "listening") return;
+  if (h.phase(ctx.state) !== "live") {
+    ctx.toast(t("Waiting for live data from Home Assistant — try again in a moment."), true);
+    return;
+  }
+  const run = ++v.run, start = Date.now(), end = start + VERIFY_S * 1000;
+  const readings = {}, last = {};
+  let placed = null, found = false;   // the phone's own placement, its newest during the check; found in the live data
+  v.phase = "listening";
+  v.result = null;
+  v.nudge = null;
+  ctx.actions.renderRooms();
+  const gone = () => v.run !== run || ctx.state.view !== "calibration" || cs.tab !== "radios";
+  const stop = () => { if (v.run === run) { v.phase = "idle"; v.run++; } };
+  // Only the snapshot is fetched each second: the card's two lines are written in place, not the whole view redrawn.
+  const refresh = ctx.actions.refreshSnapshotQuiet || ctx.actions.refreshSnapshot;
+  const loop = async () => {
+    if (gone()) return stop();
+    try { await refresh(); } catch (_) { /* the next poll tries again */ }
+    if (gone()) return stop();
+    const now = Date.now(), snap = h.snap(ctx);
+    const { perRadio, obj } = h.findAds(snap, cs.deviceId);
+    for (const [src, info] of Object.entries(perRadio || {})) {
+      // Heard since Start only: an advertisement up to 10 s old (_acceptCalSample's limit) was heard before the phone
+      // was held here.
+      if (_num(info.age_s) && now - info.age_s * 1000 < start) continue;
+      if (h.accept(last, src, info)) (readings[src] || (readings[src] = { samples: [] })).samples.push(info.rssi);
+    }
+    const pn = placedNow(obj);
+    found = found || pn.found;
+    placed = pn.placed || placed;
+    const left = Math.max(0, Math.ceil((end - now) / 1000));
+    if (v._countEl) v._countEl.textContent = t("Keep the phone still: {s} s left", { s: left });
+    if (v._loudEl) {
+      const best = Object.entries(means(readings)).sort((a, b) => b[1].db - a[1].db)[0];
+      v._loudEl.textContent = best ? t("Loudest so far: {name} ({db} dB)", { name: _name(ctx, best[0]), db: _db(best[1].db) }) : "";
+    }
+    if (now < end) {
+      setTimeout(loop, Math.min(POLL_MS, end - now));
+      return;
+    }
+    v.phase = "idle";
+    await _finish(ctx, cs, v, r, mapData, tf, h, calData, readings, placed, found);
+    if (v.run === run) ctx.actions.renderRooms();
+  };
+  return loop();
+}
+
+// The check's verdict (evaluate: the one a saved check is read back with), counted, and a verified one saved.
+async function _finish(ctx, cs, v, r, mapData, tf, h, calData, readings, placed, found) {
+  const masked = maskedSources(ctx.state.settings);
+  const positions = ctx.state.model?.scanner_positions_m || {};
+  const near = nearLevel(calData.points, cs.deviceId);
+  const beside = new Set(Object.entries(positions).filter(([s, p]) => s !== r.source && p && p.floor_id === mapData.floor_id
+    && _num(p.x_m) && Math.hypot(p.x_m - r.x_m, p.y_m - r.y_m) <= DEAD_ON_M).map(([s]) => s));
+  const res = { ...evaluate(r.source, means(readings, masked), { near, beside }), source: r.source, placed, found, readings,
+                off_m: placedOff({ x_m: r.x_m, y_m: r.y_m, floor_id: mapData.floor_id }, placed) };
+  if (res.kind === "wrong_radio") res.case = wrongCase(r.source, res.other, positions, mapData.floor_id, calData.points, v.heard, masked, near);
+  (v.heard || (v.heard = {}))[r.source] = { kind: res.kind, other: res.other };
+  v.result = res;
+  _count(ctx, h, res.kind === "verified" && res.off_m != null && res.off_m <= DEAD_ON_M ? "double"
+    : res.kind === "wrong_radio" ? "wrong_radio_" + res.case : res.kind);
+  if (res.kind !== "verified") return;
+  const room = roomAt(ctx.state.model?.room_geometry_m, mapData.floor_id, r.x_m, r.y_m, r.room);
+  if (room == null) res.ask = roomsNear(ctx.state.model?.room_geometry_m, mapData.floor_id, r.x_m, r.y_m);
+  if (room != null || !res.ask.length) await _save(ctx, cs, v, r, mapData, tf, room || "");
+}
+
+// The check as a calibration point at the radio's own place and height, with its check record. Once: a second press
+// while it saves does nothing.
+async function _save(ctx, cs, v, r, mapData, tf, room) {
+  const res = v.result;
+  if (v.saving || !res || res.saved || res.source !== r.source) return;
+  v.saving = true;
+  const f = metresToMapFrac(tf, r.x_m, r.y_m) || [0.5, 0.5];
+  const clamp = (x) => Math.max(0, Math.min(1, x));
+  try {
+    const out = await ctx.actions.calibrationSavePoint({
+      map_id: mapData.id, x_frac: clamp(f[0]), y_frac: clamp(f[1]), x_m: r.x_m, y_m: r.y_m,
+      floor_id: mapData.floor_id, room, label: `Radio check · ${r.name}`, device_id: cs.deviceId || "",
+      duration_s: VERIFY_S,
+      // The receiver's height only where the owner set it; else none, so every distance law takes the carry height.
+      ...(ownHeight(r.z_m) != null ? { device_height_m: r.z_m } : {}),
+      receiver_check: { source: r.source, placed: res.placed },
+      scanner_readings: Object.entries(res.readings || {}).map(([source, x]) => ({ source, name: _name(ctx, source), rssi_samples: x.samples })),
+    });
+    res.saved = true;
+    res.point = (out && out.point) || null;
+    ctx.state.calibration = await ctx.actions.calibrationGet();
+  } catch (e) {
+    ctx.toast(t("Could not save the check: {why}", { why: ctx.helpers.errorText(e) }), true);
+  } finally {
+    v.saving = false;
+  }
+}

@@ -230,7 +230,8 @@ ENTITIES: list[dict] = [
         "module": "device_tracker.py", "cls": "PadSpanDeviceTracker", "platform": "device_tracker",
         "entity_id": "device_tracker.<device>",
         "state": "The room it is in, by its Home Assistant name (`Kitchen`). `not_home` once it has gone unheard "
-                 "for the away timeout. Before it has a room: Home Assistant's own `unknown`.",
+                 "for the away timeout. Before it has a room: Home Assistant's own `unknown`. `Outside` for a beacon "
+                 "or tag Parked things outside show as Outside put outside in a house with no outdoor area.",
         "exists": "For each device you named in PadSpan: a Bluetooth address, a phone or watch named through its key "
                   "(IRK), or an iBeacon. Attach it to a person in Home Assistant's Settings → People.",
         "attributes": {
@@ -258,7 +259,9 @@ ENTITIES: list[dict] = [
     {
         "module": "sensor.py", "cls": "PadSpanAreaSensor", "platform": "sensor",
         "entity_id": "sensor.<device>_area",
-        "state": "The room it is in, by its Home Assistant name. `not_home` once away, `unknown` while it has no room.",
+        "state": "The room it is in, by its Home Assistant name. `not_home` once away, `unknown` while it has no room. "
+                 "`Outside` for a beacon or tag Parked things outside show as Outside put outside in a house with no "
+                 "outdoor area.",
         "exists": "For each named device, like the tracker.",
         "attributes": {
             "kind": "`ble` (a Bluetooth address), `private_ble` (a phone or watch named through its key) or `ibeacon`.",
@@ -668,7 +671,7 @@ def _mqtt_block() -> str:
             topics.append(_fstring(node.args[1]).replace("<topic_base>", "padspan/devices/<device>"))
     lines = ["| Topic | Holds |", "|---|---|"]
     holds = {"state": "JSON: " + ", ".join(f"`{k}`" for k in payload),
-             "area": "The room, `not_home` or `unknown`, as on the area sensor.",
+             "area": "The room, `Outside`, `not_home` or `unknown`, as on the area sensor.",
              "distance": "The distance in metres. Not sent while away."}
     for t in topics:
         lines.append(f"| `{t}` | {holds[t.rsplit('/', 1)[-1]]} |")
@@ -827,6 +830,8 @@ def _command_schema(fn) -> ast.Dict | None:
 # missing. Every other command keeps its first sentence. A line here for a
 # command that no longer exists stops the build.
 WS_WHAT: dict[str, str] = {
+    "padspan_ha/calibration_move_points": "Calibration's Radio verifier: moves its own checks of a moved receiver with it (or back, for Undo), after a backup of the calibration points.",
+    "padspan_ha/fabric_scanners_place": "Calibration's Radio verifier: puts receivers at new places (a nudge, two dots swapped, a dot moved where the phone was found) or takes them off the plan, in one write after a backup of the fabric.",
     "padspan_ha/vacuum_robot_start_mode_set": "The robovac card's **New cleans start as**: the mode (vacuum, mop, both, or last used) every clean PadSpan starts sets the robovac to first.",
     "padspan_ha/vacuum_robot_home_set": "The robovac card's switch to send it home on an error also in cleans started outside PadSpan (off until turned on). A clean PadSpan started always goes home on one.",
     "padspan_ha/ai_wizard_check_claude": "Checks that PadSpan's AI Task can answer (an account with credit) before an AI map-building run starts.",
@@ -1380,6 +1385,7 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "positioning_stay_put": (T + "Positioning and calibration", "Positioning Choices", "Still things stay where they are", "While a device's signal has not changed, one swing no longer moves it to another room or floor, and its floor is judged on everything heard since."),
     "positioning_floor_choice": (T + "Positioning and calibration", "Positioning Choices", "Let calibration help pick the floor", "Your calibration and the distances to the receivers help pick the floor, only where PadSpan's own test in this house finds that clearly better than the loudest receivers alone."),
     "positioning_signal_map": (T + "Positioning and calibration", "Positioning Choices", "Follow devices on a map of the signal", "Where a robovac's cleans or your calibration points have measured enough, your devices are followed along their way on a map of what each receiver hears where, instead of placed anew every few seconds."),
+    "positioning_parked_outside": (T + "Positioning and calibration", "Positioning Choices", "Parked things outside show as Outside", "A beacon or tag not linked to a person in Home Assistant (a car's, say) that came back from away and is heard only faintly from inside is in your outdoor area (an area such as Outside or Garden on an outdoor floor), or in no room, instead of the nearest room. A tag heard well inside for over half a minute since it came back, or not away since Home Assistant started, stays where it is. Phones, watches, earbuds, guest tags and the robovac's beacon are placed as before."),
     "calibration_room_walk": (T + "Positioning and calibration", "Walk a Room (Calibration)", 'Add a "Walk a room" tab to Calibration', "Adds Walk a room to Calibration."),
     "ref_power": (T + "Positioning and calibration", "Distance Calibration", "Reference power", "Signal strength in dBm at 1 metre, for the distance sensors."),
     "path_loss_exp": (T + "Positioning and calibration", "Distance Calibration", "Path-loss exponent", "How fast the signal falls with distance, for the distance sensors: about 2 in the open, 2.5 to 3.5 indoors."),

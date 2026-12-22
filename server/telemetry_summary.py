@@ -14,7 +14,8 @@ keys and their time left, offers to purchases, use, who could buy each); how man
 one screen on PadSpan 90% of the day or more; the feature tips (each shown, followed,
 put off, dismissed, its feature used after, tips turned off; and each tip's feature in use among the installs that
 have it, the ranking --tips-out writes for server/version.php); a room scan correcting its plan
-(its use, corrections made and undone, how far off in bands); load and
+(its use, corrections made and undone, how far off in bands); parked things outside shown as Outside
+(installs with it on, things moved); load and
 hardware (installs by board / CPUs / RAM, and per class how hard Home
 Assistant works and how many installs max out — Raspberry Pi classes
 first); health signals (crypto ok, callback alive, IRKs resolving anywhere,
@@ -799,6 +800,48 @@ def scan_history_section(reports: list[dict]) -> list[str]:
     return out
 
 
+# Parked things outside show as Outside (telemetry.PARKED_OUTSIDE_EVENTS, 2026-12-21, only while
+# positioning_parked_outside is on): each time a thing nobody carries went to the house's Outside area, or to no room in
+# a house with none; beside it the installs with the switch on (features.parked_outside).
+_PARKED_OUTSIDE = ("parked_outside:area", "parked_outside:no_room")
+
+
+def parked_outside_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
+    """Parked things outside: the installs with it on (latest report per install), and its moves over the window."""
+    on = sum(1 for r in latest.values() if (r.get("features") or {}).get("parked_outside") is True)
+    use: Counter = Counter()
+    who: dict[str, set] = defaultdict(set)
+    for r in reports:
+        for k, v in (r.get("usage") or {}).items():
+            if k in _PARKED_OUTSIDE:
+                use[k] += int(v or 0)
+                who[k].add(r.get("install_id"))
+    out = [f"Parked things outside show as Outside: on in {on} installs; things moved (events; installs)"]
+    return out + ([f"  {k.split(':', 1)[1]:<36} {use[k]:>7}  {len(who[k]):>4} installs" for k in _PARKED_OUTSIDE if use[k]]
+                  or ["  none reported"])
+
+
+# Calibration → Radio verifier (telemetry.RADIO_VERIFY_EVENTS, 2026-12-21): each check's verdict and what was done there.
+_RADIO_VERIFY = tuple(f"radio_verify:{k}" for k in ("verified", "double", "louder", "few", "deaf", "unheard", "too_close", "wrong_radio_swapped",
+                                                   "wrong_radio_misplaced", "wrong_radio_unplaced", "disabled", "reenabled", "nudged",
+                                                   "moved", "check_removed", "swapped", "moved_here", "placed_here", "taken_off",
+                                                   "undone"))
+
+
+def radio_verify_section(reports: list[dict]) -> list[str]:
+    """The Radio verifier over the window: each verdict and action, events and installs, the words not seen left out."""
+    use: Counter = Counter()
+    who: dict[str, set] = defaultdict(set)
+    for r in reports:
+        for k, v in (r.get("usage") or {}).items():
+            if k in _RADIO_VERIFY:
+                use[k] += int(v or 0)
+                who[k].add(r.get("install_id"))
+    out = ["Radio verifier: verdicts and what was done (events; installs)"]
+    return out + ([f"  {k.split(':', 1)[1]:<36} {use[k]:>7}  {len(who[k]):>4} installs" for k in _RADIO_VERIFY if use[k]]
+                  or ["  none reported"])
+
+
 def _mapping(r: dict) -> dict:
     m = (r.get("env") or {}).get("mapping")
     return m if isinstance(m, dict) else {}
@@ -904,6 +947,8 @@ def plans_section(latest: dict[str, dict]) -> list[str]:
 _TEAM_CARD = tuple(f"team_card:{w}" for w in ("opened", "power_cut", "power_on", "day", "sleep", "retry",
                                               "wake_saved", "curve_saved", "off_mode_saved", "sleep_now", "wake_skip",
                                               "bedtime_saved", "night_saved")) + ("team_tap",)
+# Someone else's off a team let stand where it would once have undone it (telemetry.TEAM_SWITCH_EVENTS).
+_TEAM_SWITCH = tuple(f"team_switch:{w}" for w in ("off_kept", "bulb_left_off"))
 _TEAM_COUNTS = (("with_power", "with a wall control"), ("adaptive", "follow the day"), ("curve_changed", "own curve"),
                 ("sun_shifted", "sun times moved"), ("wake_on", "wake-up on"), ("wake_weekend", "weekend wake time"),
                 ("wake_day_times", "own wake time on a weekday"),
@@ -943,11 +988,14 @@ def power_teams_section(latest: dict[str, dict], reports: list[dict]) -> list[st
     users: dict[str, set] = defaultdict(set)
     for r in reports:
         for k, v in (r.get("usage") or {}).items():
-            if k in _TEAM_CARD and _num(v):
+            if (k in _TEAM_CARD or k in _TEAM_SWITCH) and _num(v):
                 use[k] += int(_num(v))
                 users[k].add(r.get("install_id"))
     out.append("  The team card and taps on the map (events over the window; installs)")
     for k in _TEAM_CARD:
+        out.append(f"    {k:<36} {use[k]:>7}  {len(users[k]):>4} installs")
+    out.append("  Someone else's off a team let stand (events over the window; installs)")
+    for k in _TEAM_SWITCH:
         out.append(f"    {k:<36} {use[k]:>7}  {len(users[k]):>4} installs")
     return out
 
@@ -1627,6 +1675,12 @@ def main() -> int:
         print(line)
     print()
     for line in scan_history_section(reports):
+        print(line)
+    print()
+    for line in radio_verify_section(reports):
+        print(line)
+    print()
+    for line in parked_outside_section(latest, reports):
         print(line)
     print()
     for line in plans_section(latest):

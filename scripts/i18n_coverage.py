@@ -64,7 +64,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
                "views/scan_lofts.js", "views/scan_zip.js",
                # A scan's stairs, its history and its place, and the floor-stacking line (2026-12-21).
                "views/scan_stairs.js", "views/scan_history.js", "views/floor_stack.js"),
-    "calibration": ("views/calibration.js", "views/calibration_results.js", "views/calibration_walk.js"),
+    "calibration": ("views/calibration.js", "views/calibration_results.js", "views/calibration_walk.js", "views/radio_verifier.js"),
     "beacon": ("views/calibration.js#beacon",),
     "screens": ("views/overview.js", "views/location_health.js", "views/whos_where.js", "views/receiver_room.js", "views/map_text.js",
                 "views/follow.js", "views/locate.js", "views/occupancy.js", "views/plan_viewer.js"),

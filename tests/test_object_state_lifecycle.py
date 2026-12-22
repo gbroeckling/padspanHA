@@ -39,7 +39,7 @@ ADDR = "AA:BB:CC:DD:EE:01"
 # Keyed by something that is NOT one object: a scanner id, a room name, a floor.
 # These describe the SITE and must survive everything an object does.
 SITE_STATE: frozenset[str] = frozenset({
-    "_scanner_positions", "_scanner_abs_z", "_scanner_reliability",
+    "_scanner_positions", "_scanner_abs_z", "_scanner_heights", "_scanner_reliability",
     "_scanner_agree", "_room_centroids", "_floor_bounds", "_floor_bases",
     "_floor_rooms", "_floor_stack_idx", "_pl_fits", "_door_debounce",
     "_floor_cache",                     # each receiver's minimum signal, from settings (by scanner)
@@ -74,6 +74,9 @@ OBJECT_STATE: frozenset[str] = frozenset({
     "_room_floor_state", "_solve_floor",  # positioning_room_floor: the room's floor on its own, the solve's own floor
     "_still",                           # positioning_stay_put: how long its signal has been the same (still_watch.py)
     "_floor_lead",                      # positioning_floor_choice: how clear its floor was (floor_choice.py)
+    "_parked_out",                      # positioning_parked_outside: "Outside", the room a parked thing left for
+    "_parked_ok",                       # ...and whether each device outside may be moved, while it stays outside
+    "_settling",                        # ...and how long one that came back has been heard well (settled inside)
 })
 
 # The subset of OBJECT_STATE that says WHERE the object was. An absence breaks

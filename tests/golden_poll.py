@@ -91,7 +91,8 @@ STATE_LEFT_OUT = {
     # The house as the poll reads it from the model each time: an input, the
     # same on every poll of a scenario. What it does shows in every position.
     "_room_centroids": "geometry read each poll", "_scanner_positions": "geometry read each poll",
-    "_scanner_abs_z": "geometry read each poll", "_floor_bases": "geometry read each poll",
+    "_scanner_abs_z": "geometry read each poll", "_scanner_heights": "geometry read each poll",
+    "_floor_bases": "geometry read each poll",
     "_floor_stack_idx": "geometry read each poll", "_max_range_m": "geometry read each poll",
     "_floor_bounds": "geometry read each poll", "_rf_barriers": "geometry read each poll",
     "_floor_rooms": "geometry read each poll", "_pl_fits": "calibration fits read each poll",
@@ -101,6 +102,11 @@ STATE_LEFT_OUT = {
     "_floor_house": "floor choice, off", "_floor_house_of": "floor choice, off",
     "_stay_did": "the opt-in report's counts, replaced after each poll",
     "_heard_now": "stay put, off; which receivers are on, made each poll",
+    # positioning_parked_outside, which no scenario turns on: tests/test_parked_outside.py.
+    "_parked_room": "parked things outside, off", "_parked_things": "parked things outside, off",
+    "_parked_now": "parked things outside, off", "_parked_ok": "parked things outside, off",
+    "_parked_out": "parked things outside, off", "_parked_ok_since": "parked things outside, off",
+    "_comes_and_goes": "parked things outside, off", "_settling": "parked things outside, off",
     # The object as last listed: the same dict the poll returned (recorded as
     # the object's result); only its "_stale" mark is state, recorded as stale.
     "_known_objs": "recorded as result and stale",

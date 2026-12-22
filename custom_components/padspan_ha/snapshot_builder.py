@@ -4568,6 +4568,7 @@ async def ws_live_snapshot(hass: HomeAssistant, connection, msg) -> None:
             _MERGE_KEYS = ("x_m", "y_m", "floor_id", "knn_confidence",
                            "room", "room_confidence", "rssi_margin_confidence",
                            "outside", "_smoothed", "_stale", "room_unsure", "placed_by", "floor_split",
+                           "parked_outside",   # positioning_parked_outside: in no room, but Outside
                            "_pinned", "anchor_true_x_m", "anchor_true_y_m",
                            "anchor_true_floor_id", "anchor_drift_m", "anchor_drift_severity")
             obj_list = (snap.get("objects") or {}).get("list") or []
