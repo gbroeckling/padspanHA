@@ -136,6 +136,9 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         was held because the signal had not changed, a device at rest was put
         on another floor, and one was kept where it was after a short gap
         (STAY_PUT_EVENTS); never a device, a room or a floor
+    parked things outside, only while it is on: how often a beacon or tag
+        nobody carries was moved to the house's Outside area, or to no room in
+        a house with none (PARKED_OUTSIDE_EVENTS); never a device or a room
     the week's location changes: moves learned, flickers and days learning
         was held back; receivers the check named by two tests or one strong
         one, and those only one test doubted; the location line, the
@@ -819,6 +822,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "atlas_fit",                                    # how big the house is drawn on a wall: the arrangement and the check
     "live_aboard_forest",                           # the same theme's trees in Live Aboard
     "calibration_walk",                             # Calibration's Walk a room tab (calibration_room_walk)
+    "radio_verifier",                               # Calibration's Radio verifier tab
     "power_teams",                                  # Settings → Atlas → Power teams (power_team.py)
     "lights_follow",                                # Settings → Tracking → Lights follow people (lights_follow.py)
     "power_team_card",                              # a power team on the map: its card (the dimmer and its bulbs as one)
@@ -1448,6 +1452,18 @@ CAL_RESULTS_ACTIONS: tuple[str, ...] = (
     "room_empty", "room_weak", "stale", "matrix", "guided")
 CAL_RESULTS_EVENTS: frozenset[str] = frozenset(
     {f"cal_results_action:{k}" for k in CAL_RESULTS_ACTIONS} | {"cal_results_opened"})
+# Calibration → Radio verifier (views/radio_verifier.js, 2026-12-21): each check's verdict (verified, double verified,
+# another receiver louder, too few readings, deaf, the phone heard by no receiver, too close to call, and a wrong radio
+# at the dot by its case: two receivers' dots swapped, the other's dot elsewhere, the other not on this floor's plan),
+# a receiver disabled or re-enabled there, a nudge saved, a bigger move made through receiver placement, a check
+# removed, two dots swapped, a dot moved or a receiver placed where the phone found it, a receiver taken off the plan
+# where another's dot was moved onto its own, and an Undo of any of them. Whether checking receivers one by one finds
+# misplaced, swapped and deaf ones. Counts only, never a receiver.
+RADIO_VERIFY_ACTIONS: tuple[str, ...] = (
+    "verified", "double", "louder", "few", "deaf", "unheard", "too_close", "wrong_radio_swapped", "wrong_radio_misplaced",
+    "wrong_radio_unplaced", "disabled", "reenabled", "nudged", "moved", "check_removed", "swapped", "moved_here",
+    "placed_here", "taken_off", "undone")
+RADIO_VERIFY_EVENTS: frozenset[str] = frozenset(f"radio_verify:{k}" for k in RADIO_VERIFY_ACTIONS)
 # The guided Setup (views/setup.js): each step reached (once per page), each
 # step skipped, and the whole sequence finished (once per install, only by a
 # house that used it). Where people stop, beside the two wizards' own funnels.
@@ -1887,6 +1903,12 @@ FLOOR_CHOICE_EVENTS: frozenset[str] = frozenset(f"floor_choice:{w}" for w in FLO
 # short gap. Counts only, never a device, a room or a floor.
 STAY_PUT_WORDS: tuple[str, ...] = ("held", "corrected", "gap_kept")
 STAY_PUT_EVENTS: frozenset[str] = frozenset(f"stay_put:{w}" for w in STAY_PUT_WORDS)
+# Parked things outside show as Outside (presence_coordinator, positioning_parked_outside, 2026-12-21), only while it
+# is on: a beacon or tag of the house's own no person is linked to, outside by the coverage rule with no outdoor
+# receiver to name an area, moved to the house's outdoor area, or to no room in a house with none. Once each time the
+# room shown becomes it (a first placement there is no move); counts only, never a device or a room.
+PARKED_OUTSIDE_WORDS: tuple[str, ...] = ("area", "no_room")
+PARKED_OUTSIDE_EVENTS: frozenset[str] = frozenset(f"parked_outside:{w}" for w in PARKED_OUTSIDE_WORDS)
 # What the week's changes to location do in real houses (2026-12-15, the owner: "think about what needs to be added to
 # review all these changes in opt in"). Beside health's pos_room_changes and env.location_truth, which say whether it got
 # better. adaptive: a move between rooms learned, a flicker told from one, a day on which learning was held back in a room
@@ -2308,6 +2330,8 @@ _FEATURE_ON_ONLY: dict[str, str] = {
     "positioning_stay_put": "stay_put", "positioning_floor_choice": "floor_choice",
     # Devices followed on the house's signal map (signal_locator.py, 2026-12-16, off by default): on only.
     "positioning_signal_map": "signal_map",
+    # Parked things outside show as Outside (2026-12-21, off by default): on only.
+    "positioning_parked_outside": "parked_outside",
     # 0.38.167: Calibration's Walk a room tab (on by default since 2026-11-22).
     "calibration_room_walk": "room_walk",
     # Themes (0.38.157): Light for everyone, Day on Pro; the stored switch,
@@ -2636,7 +2660,7 @@ def event_allowed(name: str) -> bool:
             or name in WEATHER_EVENTS or name in HOUSE3D_EVENTS or name in PHOTO_EVENTS or name in STAIR_EVENTS
             or name in PLAN_AI_EVENTS or name in AI_USAGE_EVENTS or name in PLAN_BUILD_EVENTS
             or name in CLIENT_EVENTS or name in SCREEN_EVENTS or name in OVERVIEW_EVENTS or name in TIP_EVENTS
-            or name in CAL_RESULTS_EVENTS or name in SETUP_EVENTS or name in OPEN_EDGE_EVENTS or name in PLANS_TOOL_EVENTS
+            or name in CAL_RESULTS_EVENTS or name in RADIO_VERIFY_EVENTS or name in SETUP_EVENTS or name in OPEN_EDGE_EVENTS or name in PLANS_TOOL_EVENTS
             or name in AI_WIZARD_EVENTS or name in SCALE_NUDGE_EVENTS or name in PLAN_UPLOAD_EVENTS
             or name in WIZARD_DRAW_EVENTS or name in ROUGH_PLAN_EVENTS or name in PLAN_CARRY_EVENTS or name in FIT_SUGGEST_EVENTS
             or name in SCAN_CORRECT_EVENTS or name in SCAN_GUESS_EVENTS
@@ -2652,6 +2676,7 @@ def event_allowed(name: str) -> bool:
             or name in RADIO_MODEL_EVENTS
             or name in FLOOR_CHOICE_EVENTS
             or name in STAY_PUT_EVENTS
+            or name in PARKED_OUTSIDE_EVENTS
             or name in LOCATION_EVENTS
             or name in ROBOT_TIGHTEN_EVENTS
             or name in ROBOT_FOUND_EVENTS

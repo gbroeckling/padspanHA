@@ -137,7 +137,9 @@ export function viewRows(rows, { sort = "name", dir = 1, problems = false } = {}
 
 // Mapping's placement, opened on this radio: the map it is on (or the map of
 // its floor), Edit → Radios with it selected. In Basic only the Radios tool,
-// its height row included, with a way back here (views/focus.js).
+// its height row included, with a way back here (views/focus.js). Calibration's
+// Radio verifier opens it too, for a move bigger than its nudge (openPlacement).
+export function openPlacement(ctx, row) { _openPlacement(ctx, row); }
 function _openPlacement(ctx, row) {
   const maps = (ctx.state.maps && ctx.state.maps.list) || [];
   const mapId = (row.placed && row.placed.mapId)

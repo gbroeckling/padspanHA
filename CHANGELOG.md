@@ -4,6 +4,29 @@ All notable changes to PadSpan HA are documented here.
 
 ---
 
+## 0.38.366 — Parked things outside show as Outside (2026-12-22)
+
+### New
+- **Parked things outside show as Outside (Settings → Tracking → Positioning Choices, off by default).** A car's tag parked in the driveway is heard only faintly through the walls. PadSpan already knew it was outside, but with no receiver outdoors to name a place, it still showed the car in the nearest room inside. With this on, a beacon or tag not linked to a person in Home Assistant (an iBeacon, an Eddystone beacon, a Tile, a SmartTag, an AirTag and the like) that came back from away and that PadSpan finds outside (a car that drove in and stayed in the driveway, even if a receiver by the garage heard it well for a moment on the way in) is in your outdoor area (an area such as Outside or Garden on an outdoor floor), or in no room if you have none: its area sensor and tracker then read `Outside`, its history and Follow alerts say it went Outside and came back from there, and it is no longer drawn inside the house. Phones, watches and earbuds are placed exactly as before, yours or a visitor's, and so are guest tags, the robovac's own beacon and anything linked to a person: in a pocket a phone can sound just as faint from inside. A device PadSpan can't tell is a tag is left as it was too, and so is a tag heard well inside for over half a minute since it last came back: one heard only faintly after that is shielded where it is (a dog's tag in a crate, a tag in a metal cabinet or a freezer), not parked. After a restart of Home Assistant, or when you first turn this on, a tag already sitting outside stays in its nearest room until it leaves and comes back once. With Things keep their room set, a parked tag keeps its hours like any other thing. When a tag comes back in, it goes to its room as usual.
+
+### Changed
+- Nothing changes while it is off, as it is in every house until you turn it on.
+
+---
+
+## 0.38.365 — The Radio verifier (2026-12-22)
+
+### New
+- **Calibration → Radio verifier: check each receiver where it really is.** Every receiver of a floor is shown on its plan. Tap one, hold your phone as close to it as you can and keep it still for 15 seconds. It is **Verified** when that receiver hears the phone loudest of all, and **Double verified** when PadSpan also places the phone within 1 m of it on its floor. Otherwise it says which receiver heard the phone louder, that two were too close to call, or where the phone was placed. A verified check is saved as a calibration point at the receiver's own spot, at the height you set for it (a receiver whose height was never set: the usual carry height, and the card says so), filed under the room its dot is in (a receiver on a wall goes under its own room, or you pick the room). Remove this check takes it out again, with Undo.
+- **It tells when the wrong radio is at a dot.** When another receiver hears the phone far louder than the one you tapped, as loud as a receiver right beside it, it says "The radio here sounds like B, not A" and works out which case it is: the two dots swapped (A is the one heard at B's dot), B's dot simply somewhere else, or B not on this floor's plan. Each offers its fix: Swap A and B, Move B's dot here, or Place B here. Moving B's dot here leaves A's dot on the same spot: the card says so and offers to take A off the plan or move its dot. Nothing moves until you press it, a backup is taken first, and Undo move puts it back.
+- **Nudge or move a receiver's dot, before a check or after it.** Arrows move its dot 10 cm at a time the way they point on the plan; a bigger move opens the receiver's placement in Mapping. Undo move puts it back. Checks taken at its old spot can be moved with it (after a backup of the calibration points; only the verifier's own checks of that receiver move) or removed, each with Undo, or kept where they were.
+- **A deaf receiver can be disabled from the verifier, and re-enabled there.** A receiver not heard from for 10 minutes, or that did not hear the phone once in the 15 seconds while other receivers did, offers Disable this radio. One that heard it only once or twice says too few readings, check again, and offers nothing to disable. When no receiver heard the phone at all, it says so (Bluetooth off, or another phone picked) and offers nothing to disable. Disabled receivers flash red on the plan and in the list; tap one to re-enable it.
+
+### Fixed
+- **A verifier check no longer pushes phones away from its receiver.** A phone held against a receiver is heard at about -35 dB from a few centimetres. Every placement method took that for a distance of half a metre or more, made the receiver sound far louder than it is, and placed phones away from it on floors with few readings. Such a reading is now contact, not distance, in exactly two cases: the verifier's own check of that receiver, or a reading taken at a known height within 0.3 m of a receiver whose height is known too (a robovac's tag passing a receiver in a socket). Then the signal map, the receivers' distance fits, the radio model, the fingerprint match and Calibration Results' accuracy figures, the receiver placement check and the floor choice leave that one reading out; the verifier keeps it for its own verdict. Pin & Listen points have no height of their own, so they are never contact however close to a receiver: a house without verifier checks places phones as before, apart from a robovac's reading taken within 0.3 m of a receiver whose height is set low (a socket).
+
+---
+
 ## 0.38.364 — The usage report counts the newest features (2026-12-21)
 
 ### Changed

@@ -88,6 +88,10 @@ _PHOTO_TOOLING = {
     # (stack_transform.metresToMapFrac), so the person can see whether they
     # fit. Looking at the picture is the point, as in plan_viewer.js.
     "ai_wizard.js": "the rooms helper — Claude's outlines over the plan picture to check",
+    # Calibration's Radio verifier: each receiver's dot over the floor's plan picture, through the plan's own metres
+    # (stack_transform.metresToMapFrac), so the person can see whether a dot sits where the radio really is in the
+    # room; its nudge arrows move a dot the way they point on that picture. Looking at the picture is the point.
+    "radio_verifier.js": "the Radio verifier — receivers' dots over the plan picture, to check each is where it is",
 }
 
 # Files that still break the rule. SHRINKS ONLY. Never add to this.

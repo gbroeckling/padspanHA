@@ -10,6 +10,7 @@ Split out of websocket.py; registration stays there.
 from __future__ import annotations
 
 import logging
+import math
 import voluptuous as vol
 from typing import Any
 from homeassistant.components import websocket_api
@@ -462,6 +463,52 @@ async def ws_calibration_delete_point(hass: HomeAssistant, connection, msg) -> N
     connection.send_result(msg["id"], {"ok": deleted, "point_id": point_id})
 
 
+@websocket_api.websocket_command(
+    {
+        "type": "padspan_ha/calibration_move_points",
+        vol.Required("moves"): dict,
+        vol.Required("sources"): [str],
+    }
+)
+@websocket_api.async_response
+@admin_if_enhanced_security
+async def ws_calibration_move_points(hass: HomeAssistant, connection, msg) -> None:
+    """Move these points ({point id: [x_m, y_m]}), by the owner's press: the Radio verifier's "move its checks with
+    it" after a receiver was moved, and its Undo (views/radio_verifier.js). Only the verifier's own checks of the
+    receivers named (sources: a point with a receiver_check of one of them) move here; any other point refuses the
+    whole move. A calibration backup is taken first, as Cleanup and carry-along do; without one nothing moves. Only
+    where they are changes (CalibrationStore.async_move_points). How many moved."""
+    moves: dict[str, tuple[float, float]] = {}
+    for pid, to in (msg.get("moves") or {}).items():
+        try:
+            x, y = float(to[0]), float(to[1])
+        except (TypeError, ValueError, IndexError, KeyError):
+            connection.send_error(msg["id"], "invalid", "Each move needs a place in metres.")
+            return
+        if not (math.isfinite(x) and math.isfinite(y)):
+            connection.send_error(msg["id"], "invalid", "Each move needs a place in metres.")
+            return
+        moves[str(pid)[:80]] = (x, y)
+    cal = await _get_cal_store(hass)
+    sources = {str(s) for s in msg.get("sources") or () if str(s)}
+    for p in cal.data.get("points") or ():
+        if not isinstance(p, dict) or str(p.get("id")) not in moves:
+            continue
+        rc = p.get("receiver_check")
+        if not (isinstance(rc, dict) and str(rc.get("source") or "") in sources):
+            connection.send_error(msg["id"], "invalid", "Only the Radio verifier's own checks of the moved receivers move here.")
+            return
+    if not moves:
+        connection.send_result(msg["id"], {"ok": True, "moved": 0})
+        return
+    if not await _auto_backup(hass, "Before the Radio verifier moved its checks", [CALIBRATION_STORE_KEY],
+                              slot="radio_verifier_checks", slot_keep=3):
+        connection.send_error(msg["id"], "backup_failed", "The safety backup couldn't be made, so no check was moved.")
+        return
+    moved = await cal.async_move_points(moves)
+    connection.send_result(msg["id"], {"ok": True, "moved": moved})
+
+
 async def _note_points_seen(hass: HomeAssistant, cal: Any) -> None:
     """A clear on purpose: the report's marker follows it, so the next report
     does not read the cleared points as lost (telemetry calibration_points_vanished)."""
@@ -640,6 +687,11 @@ async def ws_calibration_swap_radio(hass: HomeAssistant, connection, msg) -> Non
             if sr.get("source") == old_source:
                 sr["source"] = new_source
                 updated_readings += 1
+    # The Radio verifier's checks name the receiver held at: the new one now, as its readings are.
+    for pt in cal.data.get("points", []):
+        rc = pt.get("receiver_check")
+        if isinstance(rc, dict) and rc.get("source") == old_source:
+            rc["source"] = new_source
 
     # Re-key model sub-dicts that are keyed by source
     model = cal.data.get("model", {})

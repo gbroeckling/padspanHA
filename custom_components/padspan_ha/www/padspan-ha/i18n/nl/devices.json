@@ -275,5 +275,6 @@
 "Turn it back on": "Weer inschakelen",
 "Keep it off": "Uit laten",
 "{name} stays off. No more reminders until it is switched off again.": "{name} blijft uit. Geen herinnering meer tot hij opnieuw wordt uitgeschakeld.",
-"{name} is back in positioning": "{name} telt weer mee in de plaatsbepaling"
+"{name} is back in positioning": "{name} telt weer mee in de plaatsbepaling",
+"Outside": "Buiten"
 }

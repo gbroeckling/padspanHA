@@ -18,7 +18,7 @@ import bisect
 import math
 from collections.abc import Callable, Iterable
 
-from .calibration_store import is_beacon_auto_point, is_robot_point
+from .calibration_store import contact, is_beacon_auto_point, is_robot_point, receiver_at
 from .robot_beacon_score import dock_ok
 from .signal_map import Evidence
 
@@ -93,10 +93,14 @@ def from_stands(records: Iterable[dict], outings: dict, floors: dict[str, int], 
     return out
 
 
-def from_points(points: Iterable[dict], floors: dict[str, int], now: float, when: Callable[[str], float | None]) -> list[Evidence]:
+def from_points(points: Iterable[dict], floors: dict[str, int], now: float, when: Callable[[str], float | None],
+                positions: dict | None = None) -> list[Evidence]:
     """The owner's own calibration points and a pinned beacon's (the robot's come from its cleans). when: an ISO time as
-    epoch seconds."""
+    epoch seconds; positions: the receivers' places (scanner_positions_m), for the readings taken right at one, which
+    are contact and left out (calibration_store.contact): a point with no height of its own is carried at
+    CARRY_HEIGHT_M here, so the map's own look at its squares cannot tell."""
     out: list[Evidence] = []
+    ats = {str(s): a for s, pos in (positions or {}).items() if (a := receiver_at(pos)) is not None}
     for p in points:
         if not isinstance(p, dict) or is_robot_point(p.get("label")) or p.get("floor_id") not in floors \
                 or not all(isinstance(p.get(k), (int, float)) for k in ("x_m", "y_m")):
@@ -104,7 +108,8 @@ def from_points(points: Iterable[dict], floors: dict[str, int], now: float, when
         q = {}
         for r in p.get("scanner_readings") or ():
             s = r.get("rssi_samples") or []
-            if r.get("source") and isinstance(r.get("mean_rssi"), (int, float)) and not (len(s) >= STALE_N and len(set(s)) == 1):
+            if r.get("source") and isinstance(r.get("mean_rssi"), (int, float)) and not (len(s) >= STALE_N and len(set(s)) == 1) \
+                    and not contact(p, r["source"], ats.get(str(r["source"]))):
                 q[str(r["source"])] = float(r["mean_rssi"])
         if len(q) < 2:
             continue
