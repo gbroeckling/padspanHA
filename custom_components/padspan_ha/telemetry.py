@@ -817,6 +817,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "atlas_fit",                                    # how big the house is drawn on a wall: the arrangement and the check
     "live_aboard_forest",                           # the same theme's trees in Live Aboard
     "calibration_walk",                             # Calibration's Walk a room tab (calibration_room_walk)
+    "radio_verifier",                               # Calibration's Radio verifier tab
     "power_teams",                                  # Settings → Atlas → Power teams (power_team.py)
     "lights_follow",                                # Settings → Tracking → Lights follow people (lights_follow.py)
     "power_team_card",                              # a power team on the map: its card (the dimmer and its bulbs as one)
@@ -1446,6 +1447,17 @@ CAL_RESULTS_ACTIONS: tuple[str, ...] = (
     "room_empty", "room_weak", "stale", "matrix", "guided")
 CAL_RESULTS_EVENTS: frozenset[str] = frozenset(
     {f"cal_results_action:{k}" for k in CAL_RESULTS_ACTIONS} | {"cal_results_opened"})
+# Calibration → Radio verifier (views/radio_verifier.js, 2026-12-21): each check's verdict (verified, double verified,
+# another receiver louder, deaf, the phone heard by no receiver, too close to call, and a wrong radio at the dot by its
+# case: two receivers' dots swapped, the other's dot elsewhere, the other not on this floor's plan), a receiver disabled
+# or re-enabled there, a nudge saved, a bigger move made through receiver placement, a check removed, two dots swapped,
+# a dot moved or a receiver placed where the phone found it, and an Undo of any of them. Whether checking receivers one
+# by one finds misplaced, swapped and deaf ones. Counts only, never a receiver.
+RADIO_VERIFY_ACTIONS: tuple[str, ...] = (
+    "verified", "double", "louder", "deaf", "unheard", "too_close", "wrong_radio_swapped", "wrong_radio_misplaced",
+    "wrong_radio_unplaced", "disabled", "reenabled", "nudged", "moved", "check_removed", "swapped", "moved_here",
+    "placed_here", "undone")
+RADIO_VERIFY_EVENTS: frozenset[str] = frozenset(f"radio_verify:{k}" for k in RADIO_VERIFY_ACTIONS)
 # The guided Setup (views/setup.js): each step reached (once per page), each
 # step skipped, and the whole sequence finished (once per install, only by a
 # house that used it). Where people stop, beside the two wizards' own funnels.
@@ -2627,7 +2639,7 @@ def event_allowed(name: str) -> bool:
             or name in WEATHER_EVENTS or name in HOUSE3D_EVENTS or name in PHOTO_EVENTS or name in STAIR_EVENTS
             or name in PLAN_AI_EVENTS or name in AI_USAGE_EVENTS or name in PLAN_BUILD_EVENTS
             or name in CLIENT_EVENTS or name in SCREEN_EVENTS or name in OVERVIEW_EVENTS or name in TIP_EVENTS
-            or name in CAL_RESULTS_EVENTS or name in SETUP_EVENTS or name in OPEN_EDGE_EVENTS or name in PLANS_TOOL_EVENTS
+            or name in CAL_RESULTS_EVENTS or name in RADIO_VERIFY_EVENTS or name in SETUP_EVENTS or name in OPEN_EDGE_EVENTS or name in PLANS_TOOL_EVENTS
             or name in AI_WIZARD_EVENTS or name in SCALE_NUDGE_EVENTS or name in PLAN_UPLOAD_EVENTS
             or name in WIZARD_DRAW_EVENTS or name in ROUGH_PLAN_EVENTS or name in PLAN_CARRY_EVENTS or name in FIT_SUGGEST_EVENTS
             or name in SCAN_CORRECT_EVENTS or name in SCAN_GUESS_EVENTS

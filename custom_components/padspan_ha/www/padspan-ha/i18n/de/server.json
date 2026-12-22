@@ -276,5 +276,7 @@
 "Only its sender or an administrator can cancel a message": "Nur der Absender oder ein Administrator kann eine Nachricht abbrechen",
 "Only an administrator can change Tell a person": "Nur ein Administrator kann „Nachricht an eine Person“ ändern",
 "That is not a text-to-speech entity": "Das ist keine Sprachausgabe-Entität",
-"PadSpan already has this key as '{name}', for another phone. It stays that phone's.": "PadSpan hat diesen Schlüssel schon als „{name}“, für ein anderes Handy. Er bleibt bei jenem Handy."
+"PadSpan already has this key as '{name}', for another phone. It stays that phone's.": "PadSpan hat diesen Schlüssel schon als „{name}“, für ein anderes Handy. Er bleibt bei jenem Handy.",
+"Each move needs a place in metres.": "Jede Verschiebung braucht einen Ort in Metern.",
+"A receiver's place is not a number.": "Der Ort eines Empfängers ist keine Zahl."
 }

@@ -10,6 +10,7 @@ Split out of websocket.py; registration stays there.
 from __future__ import annotations
 
 import logging
+import math
 import voluptuous as vol
 from typing import Any
 from homeassistant.components import websocket_api
@@ -462,6 +463,34 @@ async def ws_calibration_delete_point(hass: HomeAssistant, connection, msg) -> N
     connection.send_result(msg["id"], {"ok": deleted, "point_id": point_id})
 
 
+@websocket_api.websocket_command(
+    {
+        "type": "padspan_ha/calibration_move_points",
+        vol.Required("moves"): dict,
+    }
+)
+@websocket_api.async_response
+@admin_if_enhanced_security
+async def ws_calibration_move_points(hass: HomeAssistant, connection, msg) -> None:
+    """Move these points ({point id: [x_m, y_m]}), by the owner's press: the Radio verifier's "move its checks with
+    it" after a receiver was moved, and its Undo (views/radio_verifier.js). Only where they are changes
+    (CalibrationStore.async_move_points). How many moved."""
+    moves: dict[str, tuple[float, float]] = {}
+    for pid, to in (msg.get("moves") or {}).items():
+        try:
+            x, y = float(to[0]), float(to[1])
+        except (TypeError, ValueError, IndexError, KeyError):
+            connection.send_error(msg["id"], "invalid", "Each move needs a place in metres.")
+            return
+        if not (math.isfinite(x) and math.isfinite(y)):
+            connection.send_error(msg["id"], "invalid", "Each move needs a place in metres.")
+            return
+        moves[str(pid)[:80]] = (x, y)
+    cal = await _get_cal_store(hass)
+    moved = await cal.async_move_points(moves) if moves else 0
+    connection.send_result(msg["id"], {"ok": True, "moved": moved})
+
+
 async def _note_points_seen(hass: HomeAssistant, cal: Any) -> None:
     """A clear on purpose: the report's marker follows it, so the next report
     does not read the cleared points as lost (telemetry calibration_points_vanished)."""
@@ -640,6 +669,11 @@ async def ws_calibration_swap_radio(hass: HomeAssistant, connection, msg) -> Non
             if sr.get("source") == old_source:
                 sr["source"] = new_source
                 updated_readings += 1
+    # The Radio verifier's checks name the receiver held at: the new one now, as its readings are.
+    for pt in cal.data.get("points", []):
+        rc = pt.get("receiver_check")
+        if isinstance(rc, dict) and rc.get("source") == old_source:
+            rc["source"] = new_source
 
     # Re-key model sub-dicts that are keyed by source
     model = cal.data.get("model", {})

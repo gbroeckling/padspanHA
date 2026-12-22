@@ -32,7 +32,7 @@ from datetime import datetime
 from typing import Any, Callable
 
 from . import radio_model as rm
-from .calibration_store import CalibrationStore, is_beacon_auto_point, is_robot_point
+from .calibration_store import CalibrationStore, _contact_mask, is_beacon_auto_point, is_robot_point
 from .heldout import HELDOUT_RADIUS_M, SpatialSite, _VisitsWithout, sample_spots
 from .presence_rules import is_outdoor_floor, loud_indoors, loudest_two
 from .room_walk import is_walk_point
@@ -114,8 +114,12 @@ class House:
                         a, b = site.stack_idx.get(pf), site.stack_idx.get(f)
                         loss.append(rm.SLAB_DB * (1 if a is None or b is None else abs(a - b)))
                 rows.append((logs, loss))
-        self.points: list[tuple[str, dict[str, float]]] = [
-            (str(p.get("floor_id") or ""), CalibrationStore._readings_to_map(p, excluded)) for p in points]
+        # A reading taken right at its receiver (calibration_store.contact) leaves that point's comparison on both
+        # sides, as in the fingerprint match itself (knn_locate).
+        held = _contact_mask(points, {s: a for s in site.positions if (a := site.at(s)) is not None})
+        self.points: list[tuple[str, dict[str, float], frozenset[str]]] = [
+            (str(p.get("floor_id") or ""), CalibrationStore._readings_to_map(p, excluded), held.get(id(p), frozenset()))
+            for p in points]
         self.use_fits(fits)
 
     @property
@@ -162,10 +166,12 @@ class House:
     def nearest(self, readings: dict[str, float], out: set[int] | frozenset[int] = frozenset()) -> dict[str, float]:
         """Each floor's nearest calibration point, in dB RMS by the fingerprint match's measure. out: left out."""
         best: dict[str, float] = {}
-        for j, (f, fp) in enumerate(self.points):
+        for j, (f, fp, h) in enumerate(self.points):
             if j in out:
                 continue
-            d = CalibrationStore.match_distance(readings, fp)
+            d = CalibrationStore.match_distance({s: v for s, v in readings.items() if s not in h},
+                                                {s: v for s, v in fp.items() if s not in h}) if h \
+                else CalibrationStore.match_distance(readings, fp)
             if d is not None and d[0] < best.get(f, math.inf):
                 best[f] = d[0]
         return {f: math.sqrt(v) for f, v in best.items()}
@@ -291,7 +297,7 @@ def judge(points: list[dict], site: SpatialSite, geometry: dict, *, kind: str, r
     pts, house = spots.pts, spots.house
     if not house.usable:
         return out
-    heard = [spots.placed(fp) for _f, fp in house.points]
+    heard = [spots.placed(fp) for _f, fp, _h in house.points]
     tests = sample_spots(pts, [i for i, p in enumerate(pts) if p.get("floor_id") in house.floors and len(heard[i]) >= MIN_RX
                                and not is_walk_point(p) and not is_robot_point(p.get("label"))], MAX_SPOTS)
     count: dict[str, int] = {}

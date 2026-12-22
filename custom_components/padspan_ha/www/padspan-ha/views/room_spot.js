@@ -30,8 +30,8 @@ export function insideRoom(x, y, P){
   }
   return c;
 }
-/** How far (x, y) is from the nearest side of P. */
-function clearance(x, y, P){
+/** How far (x, y) is from the nearest side of P (the Radio verifier: a dot on a wall). */
+export function clearance(x, y, P){
   let best = Infinity;
   for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
     const [ax, ay] = P[j], [bx, by] = P[i], dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;

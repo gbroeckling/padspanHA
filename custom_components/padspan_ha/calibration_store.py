@@ -82,6 +82,60 @@ def is_beacon_auto_point(label: Any) -> bool:
     return str(label or "").startswith(AUTO_LABEL)
 
 
+# A reading taken right at its own receiver (2026-12-21, the Radio verifier): a phone held against it is heard at about
+# -35 dB from a few centimetres away. Every distance law clamps a distance that small (the signal map at 0.5 m, the
+# fits at 0.3 m) or, a height not known, takes it for a metre or more, so the reading makes its receiver look far
+# louder than it is, and phones are pushed away from it on a floor with few readings. Such a reading is near-field
+# contact, not distance: every position and model consumer of calibration readings skips it (contact()). The verifier
+# keeps the contact result for its own verdict, on the point's receiver_check.
+CONTACT_M = 0.3
+
+
+def receiver_at(pos: Any) -> tuple[float, float, str, float | None] | None:
+    """(x_m, y_m, floor_id, height above its floor or None) of a receiver from its fabric place (scanner_positions_m's
+    entry), or None where it has no place."""
+    if not isinstance(pos, dict) or not all(isinstance(pos.get(k), (int, float)) for k in ("x_m", "y_m")):
+        return None
+    z = pos.get("z_m")
+    return (float(pos["x_m"]), float(pos["y_m"]), str(pos.get("floor_id") or ""),
+            float(z) if isinstance(z, (int, float)) and not isinstance(z, bool) else None)
+
+
+def contact(place: Any, source: Any, at: tuple | None = None) -> bool:
+    """THE near-field rule: was this reading of `source` taken right at that receiver? place: a point (or a radio_model
+    visit, its height "h"); at: the receiver (receiver_at), None for what the place itself says. True where the place
+    says the phone was held at that receiver (the verifier's receiver_check: so even after the receiver is moved), or it
+    lies on the receiver's floor within CONTACT_M of it across and, both heights known, within CONTACT_M up and down.
+    With either height not known, across alone decides: a phone pinned at a receiver may have been held up to it."""
+    if not isinstance(place, dict):
+        return False
+    rc = place.get("receiver_check")
+    if isinstance(rc, dict) and rc.get("source") and str(rc["source"]) == str(source):
+        return True
+    if at is None or str(place.get("floor_id") or "") != str(at[2] or ""):
+        return False
+    x, y = place.get("x_m"), place.get("y_m")
+    if not isinstance(x, (int, float)) or not isinstance(y, (int, float)) or math.hypot(x - at[0], y - at[1]) > CONTACT_M:
+        return False
+    h = place.get("device_height_m", place.get("h"))
+    if not isinstance(h, (int, float)) or isinstance(h, bool) or at[3] is None:
+        return True
+    return abs(float(h) - at[3]) <= CONTACT_M
+
+
+def _contact_mask(points: list[dict[str, Any]], ats: dict[str, tuple]) -> dict[int, frozenset[str]]:
+    """{id(point): the sources its readings of were taken right at (contact())}, only the points that have any."""
+    out: dict[int, frozenset[str]] = {}
+    for p in points or ():
+        if not isinstance(p, dict):
+            continue
+        h = frozenset(str(r["source"]) for r in p.get("scanner_readings") or () if isinstance(r, dict) and r.get("source")
+                      and contact(p, r["source"], ats.get(str(r["source"]))))
+        if h:
+            out[id(p)] = h
+    return out
+
+
 def _loo_cache_key(pts: list[dict[str, Any]], fps: list[dict[str, float]]) -> bytes:
     """Everything the k-NN leave-one-out reads of its points, in their order:
     where each is, its room and weight, and its fingerprint as compared (the
@@ -411,17 +465,24 @@ class CalibrationStore:
         if point.get("robot_spot"):
             clean["robot_spot"] = str(point["robot_spot"])[:120]
             clean["robot_weight"] = max(0.1, min(10.0, _finite(point.get("robot_weight") or clean["weight"], "robot_weight")))
-        # The Radio verifier's check (views/radio_verifier.js, 2026-12-21): which radio the phone was held at, and
-        # where PadSpan placed the phone's beacon at the end of it (None: not placed). Shown by the verifier only.
-        rc = point.get("radio_check")
+        # The Radio verifier's check (views/radio_verifier.js, 2026-12-21): which receiver the phone was held at, where
+        # PadSpan placed the phone's beacon at the end of it (None: not placed), and what that receiver heard of it (its
+        # median and how many readings, from the readings as sent: kept even where the gate above or a masked receiver
+        # leaves the reading itself out). The reading is contact, never distance (contact()): the verifier's own.
+        rc = point.get("receiver_check")
         if isinstance(rc, dict) and str(rc.get("source") or ""):
             pl = rc.get("placed") if isinstance(rc.get("placed"), dict) else None
             ok = pl is not None and all(isinstance(pl.get(k), (int, float)) and math.isfinite(pl[k]) for k in ("x_m", "y_m"))
-            clean["radio_check"] = {
+            held = [float(x) for r in raw_readings if isinstance(r, dict) and str(r.get("source") or "") == str(rc["source"])
+                    for x in (r.get("rssi_samples") if isinstance(r.get("rssi_samples"), list) else [])
+                    if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(float(x))]
+            clean["receiver_check"] = {
                 "source": str(rc["source"])[:200],
                 "placed": {"x_m": round(float(pl["x_m"]), 3), "y_m": round(float(pl["y_m"]), 3),
                            "floor_id": str(pl.get("floor_id") or "")[:80], "room": str(pl.get("room") or "")[:120],
                            "by": str(pl.get("by") or "")[:40]} if ok else None,
+                "db": round(_median(held), 2) if held else None,
+                "n": len(held),
             }
         # Beacon Tune marks its own points, so a hard relocation can replace
         # them without touching points collected by carrying the same device.
@@ -990,10 +1051,12 @@ class CalibrationStore:
         metre_pts = [p for p in pts if p.get("x_m") is not None and p.get("y_m") is not None
                      and not is_walk_point(p)]
         scanner_m = None
+        _at = None
         if metre_pts and self._model is not None:
             _sp = self._model.scanner_positions_m().get(scanner_source)
             if isinstance(_sp, dict) and _sp.get("x_m") is not None:
                 scanner_m = (float(_sp["x_m"]), float(_sp["y_m"]))
+                _at = receiver_at(_sp)
         if scanner_m:
             sx_m, sy_m = scanner_m
             # 3D fit (issue #54): RSSI measures the slant range, so fit
@@ -1014,8 +1077,8 @@ class CalibrationStore:
             # Metres are map-independent — use all metre points, cross-map.
             for pt in metre_pts:
                 for reading in pt.get("scanner_readings", []):
-                    if reading.get("source") != scanner_source:
-                        continue
+                    if reading.get("source") != scanner_source or contact(pt, scanner_source, _at):
+                        continue    # held right at the receiver: contact, not distance
                     d_sq = (float(pt["x_m"]) - sx_m) ** 2 + (float(pt["y_m"]) - sy_m) ** 2
                     # No resolvable floor means no known elevation, so this
                     # point stays 2D rather than being assumed to sit on the
@@ -1028,7 +1091,7 @@ class CalibrationStore:
                     if _sz_abs is not None and _pt_base is not None:
                         d_sq += (_sz_abs - (_pt_base + _h)) ** 2
                     d = math.sqrt(d_sq)
-                    if d < 0.3:   # too close — likely at scanner position itself
+                    if d < CONTACT_M:   # no distance the law can read (another floor, no elevation known)
                         continue
                     # Only a robot's point weighs what it says (the owner's choice, vacuum_use.py); every other point
                     # counts 1, as the fit always did: owner points carry k-NN weights of 1.5-5 that never fed it.
@@ -1222,6 +1285,20 @@ class CalibrationStore:
             kept = self._match_kept = (key, self.match_view(pts))
         return kept[1]
 
+    def receivers_at(self) -> dict[str, tuple]:
+        """Each placed receiver as contact() reads it (receiver_at)."""
+        positions = self._model.scanner_positions_m() if getattr(self, "_model", None) is not None else {}
+        return {s: a for s, p in positions.items() if (a := receiver_at(p)) is not None}
+
+    def _contact_kept(self, pts: list[dict[str, Any]]) -> dict[int, frozenset[str]]:
+        """_contact_mask over the match view, kept until the view or the receivers' places change."""
+        ats = self.receivers_at()
+        key = (id(pts), len(pts), repr(sorted(ats.items())))
+        kept = getattr(self, "_contact_was", None)
+        if kept is None or kept[0] != key:
+            kept = self._contact_was = (key, _contact_mask(pts, ats))
+        return kept[1]
+
     @staticmethod
     def match_view(points: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Points as the fingerprint match takes them: a pinned beacon's automatic copies of one spot as one, every
@@ -1293,9 +1370,19 @@ class CalibrationStore:
             if not query_rssi:
                 return None
 
+        # A point's reading taken right at its receiver (contact()) leaves that point's comparison on BOTH sides, as a
+        # masked receiver does: left in, a phone near the receiver matched the point worse; left out of the point
+        # alone, the missing-receiver penalty pushed it away from the receiver all the same.
+        held = _contact_mask(pts, self.receivers_at()) if points is not None else self._contact_kept(pts)
         scored: list[tuple[float, int, dict[str, Any]]] = []
         for pt in work_pts:
-            near = CalibrationStore.match_distance(query_rssi, self._readings_to_map(pt, _excluded))
+            fp = self._readings_to_map(pt, _excluded)
+            h = held.get(id(pt))
+            if h:
+                near = CalibrationStore.match_distance({s: v for s, v in query_rssi.items() if s not in h},
+                                                       {s: v for s, v in fp.items() if s not in h})
+            else:
+                near = CalibrationStore.match_distance(query_rssi, fp)
             if near is not None:
                 scored.append((near[0], near[1], pt))
 

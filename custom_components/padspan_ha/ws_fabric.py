@@ -527,6 +527,50 @@ async def ws_fabric_scanner_position_set(hass: HomeAssistant, connection, msg) -
     connection.send_result(msg["id"], {"ok": True, "source": source})
 
 
+@websocket_api.websocket_command(
+    {
+        "type": "padspan_ha/fabric_scanners_place",
+        vol.Required("places"): dict,
+        vol.Optional("remove"): [str],
+        vol.Optional("note"): str,
+    }
+)
+@websocket_api.async_response
+@admin_if_enhanced_security
+async def ws_fabric_scanners_place(hass: HomeAssistant, connection, msg) -> None:
+    """Calibration's Radio verifier (views/radio_verifier.js, 2026-12-21): receivers put at places in one write, after a
+    backup of the fabric, each by the owner's press: a nudge, two receivers' dots swapped, a receiver's dot put where the
+    phone found it, and the Undo of each (the places they had). places: {source: {x_m, y_m, z_m, floor_id}}; remove:
+    receivers to take off the plan again (the Undo of placing one that had no place)."""
+    mdl = hass.data.get(DOMAIN, {}).get(DATA_MODEL)
+    fab = getattr(mdl, "fabric", None) if mdl else None
+    if fab is None:
+        connection.send_error(msg["id"], "no_model", NOT_LOADED_MESSAGE)
+        return
+    places: dict[str, dict] = {}
+    for src, p in (msg.get("places") or {}).items():
+        try:
+            x, y, z = float(p["x_m"]), float(p["y_m"]), float(p.get("z_m", 2.4))
+        except (KeyError, TypeError, ValueError):
+            x = y = z = math.nan
+        if not str(src).strip() or not all(math.isfinite(v) for v in (x, y, z)):
+            connection.send_error(msg["id"], "invalid", "A receiver's place is not a number.")
+            return
+        places[str(src).strip()[:200]] = {"x_m": x, "y_m": y, "z_m": z, "map_id": None,
+                                          "floor_id": str(p.get("floor_id") or "").strip()[:80] or DEFAULT_FLOOR_ID}
+    remove = [str(s).strip()[:200] for s in msg.get("remove") or () if str(s).strip() and str(s).strip() not in places]
+    if not places and not remove:
+        connection.send_error(msg["id"], "invalid", "Pick a receiver first.")
+        return
+    backup = await _auto_backup(hass, str(msg.get("note") or "Before the Radio verifier moved receivers")[:200],
+                                [FABRIC_STORE_KEY], slot="radio_verifier", slot_keep=3)
+    if not backup:
+        connection.send_error(msg["id"], "backup_failed", "The safety backup couldn't be made, so no receiver was moved.")
+        return
+    await fab.async_spatial_update(set_scanners=places, remove_scanners=remove, op="scanner_set")
+    connection.send_result(msg["id"], {"ok": True, "placed": len(places), "removed": len(remove), "backup": backup})
+
+
 def plan_rooms_m(maps_list: list[dict], mdl: Any) -> tuple[dict[str, dict], dict[str, str], dict[str, dict[str, dict]]]:
     """Rooms drawn on a floor plan, for "Put my receivers in their rooms" (review 2026-11-13, break 5: a room drawn by
     hand reached the house only through the Setup Wizard's "Put it on the map", after the receivers step, so the button

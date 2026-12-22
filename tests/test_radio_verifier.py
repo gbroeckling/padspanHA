@@ -2,12 +2,15 @@
 # Copyright (C) 2026 Garry Broeckling
 # Licensed under the GNU General Public License v3.0
 """Calibration → Radio verifier (views/radio_verifier.js): every radio of a floor on its plan; the phone held right next
-to one for VERIFY_S seconds; verified when that radio hears it loudest, double verified when the phone's own beacon is
-also placed within DEAD_ON_M of it; a silent or deaf radio can be disabled, and a disabled one flashes red and can be
-re-enabled. The check is saved as a calibration point at the radio (with its radio_check); nothing else is stored."""
+to one for VERIFY_S seconds; one evaluation of what was heard (verified, too close to call, louder, a wrong radio at the
+dot with its case, deaf, heard by no receiver), the same one a saved check is read back with; double verified when the
+phone's own beacon is also placed within DEAD_ON_M of it; a deaf radio can be disabled, a disabled one re-enabled. A
+verified check is saved as a calibration point at the radio (with its receiver_check); every change is the owner's press
+with an Undo."""
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 from pathlib import Path
@@ -43,14 +46,17 @@ def _point(**kw):
 def test_the_check_is_kept_on_the_point_and_cleaned():
     s = _store()
     placed = {"x_m": 1.4, "y_m": 2.3, "floor_id": "upper", "room": "Closet", "by": "map", "extra": "dropped"}
-    c = s._clean_point(_point(radio_check={"source": "AA", "placed": placed, "junk": 1}))
-    assert c["radio_check"] == {"source": "AA", "placed": {"x_m": 1.4, "y_m": 2.3, "floor_id": "upper", "room": "Closet", "by": "map"}}
+    c = s._clean_point(_point(receiver_check={"source": "AA", "placed": placed, "junk": 1}))
+    # The held receiver's own result rides on the check: its median (as the store's) and how many readings.
+    assert c["receiver_check"] == {"source": "AA", "placed": {"x_m": 1.4, "y_m": 2.3, "floor_id": "upper", "room": "Closet", "by": "map"},
+                                   "db": -41.0, "n": 3}
     # Not placed while it was held there: kept as None, so the verifier can say so.
-    c = s._clean_point(_point(radio_check={"source": "AA", "placed": {"x_m": float("nan"), "y_m": 1}}))
-    assert c["radio_check"] == {"source": "AA", "placed": None}
-    # Any other point has none, and a check without a radio is no check.
-    assert "radio_check" not in s._clean_point(_point())
-    assert "radio_check" not in s._clean_point(_point(radio_check={"placed": placed}))
+    c = s._clean_point(_point(receiver_check={"source": "AA", "placed": {"x_m": float("nan"), "y_m": 1}}))
+    assert c["receiver_check"]["placed"] is None
+    # Any other point has none, and a check without a receiver is no check; the old name is not read.
+    assert "receiver_check" not in s._clean_point(_point())
+    assert "receiver_check" not in s._clean_point(_point(receiver_check={"placed": placed}))
+    assert "receiver_check" not in s._clean_point(_point(radio_check={"source": "AA", "placed": placed}))
 
 
 def test_the_tab_and_its_module_load_on_first_use():
@@ -58,18 +64,62 @@ def test_the_tab_and_its_module_load_on_first_use():
     assert 'TABS.push(["radios", t("Radio verifier")]);' in src
     assert 'if (cs.tab === "radios") root.appendChild(_radiosTab(ctx, el, cs, calData));' in src
     assert "import(`./radio_verifier.js${" in src and 'from "./radio_verifier.js' not in src
-    # Disabling is Overview's "Disabled" (radio_disabled_set), not a setting of its own.
+    # _findBeaconAds hands back the object it matched: where the phone was placed is read from that one.
+    assert "return { myAds, perRadio, targetAddr, obj: matched };" in src
     rv = (_WWW / "views" / "radio_verifier.js").read_text(encoding="utf-8")
+    # Disabling is Overview's "Disabled" (radio_disabled_set), not a setting of its own; the masked set is status_dot's.
     assert "ctx.actions.radioDisabledSet(r.source, on)" in rv and "excluded_scanners" not in rv
+    assert "maskedSources(ctx.state.settings)" in rv
+    # A room's outline is room_spot's (one test of inside, one of a wall's distance), not one of its own.
+    assert "insideRoom(x, y, P)" in rv and "clearance(x, y, P)" in rv
+    # Every move goes through one command with a backup; the stored field is receiver_check.
+    assert '"padspan_ha/fabric_scanners_place"' in rv and "fabric_scanner_position_set" not in rv
+    assert "receiver_check: { source: r.source, placed: res.placed }" in rv and "radio_check" not in rv
+
+
+def test_the_counts_are_a_closed_list_with_words_in_the_report():
+    from custom_components.padspan_ha import telemetry as T
+    rv = (_WWW / "views" / "radio_verifier.js").read_text(encoding="utf-8")
+    ib = (_WWW / "views" / "installbase.js").read_text(encoding="utf-8")
+    assert 'ctx.actions.telemetryEvent("radio_verify:" + k)' in rv and 'h.phase(ctx.state) !== "sample"' in rv
+    labels = ib[ib.index('if (a === "radio_verify")'):]
+    labels = labels[:labels.index("}[b] || b}`;")]
+    for k in T.RADIO_VERIFY_ACTIONS:
+        assert f"{k}: " in labels, k
+    # Every word the card counts is on the list: the kinds, the wrong radio's cases, the actions.
+    for k in ("verified", "too_close", "louder", "deaf", "unheard", "double", "wrong_radio_swapped", "wrong_radio_misplaced",
+              "wrong_radio_unplaced", "nudged", "swapped", "moved_here", "placed_here", "moved", "check_removed", "undone",
+              "disabled", "reenabled"):
+        assert k in T.RADIO_VERIFY_ACTIONS, k
+    for k in ("nudged", "swapped", "moved_here", "placed_here", "moved", "check_removed", "undone"):
+        assert f'"{k}"' in rv, k
+
+
+_FILES = ("radio_verifier.js", "status_dot.js", "room_spot.js", "i18n.js")
+
+
+def _run_node(tmp_path: Path, script: str) -> None:
+    """The verifier with the small modules it imports (status_dot, room_spot, i18n), as ES modules beside a script."""
+    for f in _FILES:
+        shutil.copy(_WWW / "views" / f, tmp_path / f)
+    (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
+    (tmp_path / "run.js").write_text(script, encoding="utf-8")
+    r = subprocess.run([_NODE, str(tmp_path / "run.js")], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0 and "ok" in r.stdout, r.stderr + r.stdout
+
+
+_HEAD = r"""
+import { readFileSync } from 'node:fs';
+const V = await import('./radio_verifier.js');
+const ok = (c, m) => { if (!c) { console.error('FAIL ' + m); process.exit(1); } };
+const S = (...xs) => ({ samples: xs });
+"""
 
 
 @pytest.mark.skipif(_NODE is None, reason="node is not installed")
-def test_the_verifier_reads_its_radios_checks_and_verdicts(tmp_path):
-    shutil.copy(_WWW / "views" / "radio_verifier.js", tmp_path / "radio_verifier.mjs")
-    (tmp_path / "run.mjs").write_text(r"""
-const V = await import('./radio_verifier.mjs');
-const ok = (c, m) => { if (!c) { console.error('FAIL ' + m); process.exit(1); } };
-const pos = { A: { x_m: 1, y_m: 1, z_m: 2.2, floor_id: 'upper' }, B: { x_m: 6, y_m: 1, floor_id: 'upper' },
+def test_the_evaluation_rooms_and_cases(tmp_path):
+    _run_node(tmp_path, _HEAD + r"""
+const pos = { A: { x_m: 1, y_m: 1, z_m: 2.2, floor_id: 'upper' }, B: { x_m: 6, y_m: 1, z_m: 2.0, floor_id: 'upper' },
               C: { x_m: 1, y_m: 1, floor_id: 'main' } };
 // The floor's radios, a disabled one too though the snapshot leaves it out.
 const list = V.floorRadios(pos, [{ source: 'A', display_name: 'Closet M5', area_name: 'Spare Closet', last_heard_s: 3 }],
@@ -77,69 +127,313 @@ const list = V.floorRadios(pos, [{ source: 'A', display_name: 'Closet M5', area_
 ok(list.length === 2 && list[0].name === 'B' && list[0].disabled && list[0].heard_s === null, 'list ' + JSON.stringify(list));
 ok(list[1].name === 'Closet M5' && list[1].room === 'Spare Closet' && list[1].z_m === 2.2 && !list[1].disabled, 'radio');
 ok(V.silent({ heard_s: null }) && V.silent({ heard_s: V.SILENT_S + 1 }) && !V.silent({ heard_s: 5 }), 'silent');
-// The verdict: loudest, another louder, or deaf.
-ok(V.verdict('A', { A: { samples: [-40, -42] }, B: { samples: [-70] } }).kind === 'verified', 'verified');
-const v = V.verdict('A', { A: { samples: [-40, -42] }, B: { samples: [-70] } });
-ok(v.db === -41 && v.other === 'B' && v.margin === 29, 'margin ' + JSON.stringify(v));
-ok(V.verdict('A', { A: { samples: [-60] } }).other === null, 'alone');
-ok(V.verdict('A', { A: { samples: [-80] }, B: { samples: [-60] } }).kind === 'louder', 'louder');
-ok(V.verdict('A', { B: { samples: [-60] } }).kind === 'deaf' && V.verdict('A', {}).kind === 'deaf', 'deaf');
-// Checks read from the points: loudest at the radio's own place, on its floor; the newest counts.
-const rd = (a, b) => [{ source: 'A', mean_rssi: a }, { source: 'B', mean_rssi: b }];
-const at = (o) => ({ x_m: 1.2, y_m: 1, floor_id: 'upper', collected_at: '2026-12-21T10:00:00', scanner_readings: rd(-40, -70), ...o });
+// means: the store's median, masked receivers left out.
+const m = V.means({ A: S(-40, -42, -38, -41), B: S(-70), C: S(-60, -61, -62) }, new Set(['C']));
+ok(m.A.db === -40.5 && m.A.n === 4 && m.B.n === 1 && !m.C, 'means ' + JSON.stringify(m));
+// The evaluation.
+const ev = (src, r, o) => V.evaluate(src, V.means(r), o);
+const v1 = ev('A', { A: S(-40, -41, -42), B: S(-70, -70, -71) });
+ok(v1.kind === 'verified' && v1.db === -41 && v1.other === 'B' && v1.margin === 29, 'verified ' + JSON.stringify(v1));
+ok(ev('A', { A: S(-60, -60, -60) }).kind === 'verified' && ev('A', { A: S(-60, -60, -60) }).other === null, 'alone');
+ok(ev('A', { A: S(-50, -50, -50), B: S(-52, -52, -52) }).kind === 'too_close', 'tie above');
+ok(ev('A', { A: S(-52, -52, -52), B: S(-50, -50, -50) }).kind === 'too_close', 'tie below');
+ok(ev('A', { A: S(-60, -60, -60), B: S(-55, -55, -55) }).kind === 'louder', 'louder');
+// Fewer than MIN_SAMPLES readings of a receiver: not counted, as the store keeps none of it.
+ok(ev('A', { A: S(-30, -30), B: S(-60, -60, -60) }).kind === 'deaf', 'too few is deaf');
+ok(ev('A', {}).kind === 'unheard' && ev('A', { A: S(-40), B: S(-50, -50) }).kind === 'unheard', 'unheard');
+// A different receiver right here: far louder than the one tapped, at the level of a phone held beside a receiver.
+const w = ev('A', { A: S(-62, -62, -62), B: S(-36, -36, -36) });
+ok(w.kind === 'wrong_radio' && w.other === 'B', 'wrong ' + JSON.stringify(w));
+ok(ev('A', { B: S(-36, -36, -36), C: S(-70, -70, -70) }).kind === 'wrong_radio', 'wrong, A silent');
+ok(ev('A', { A: S(-72, -72, -72), B: S(-58, -58, -58) }).kind === 'louder', 'far but not near-field: louder');
+ok(ev('A', { B: S(-65, -65, -65), C: S(-75, -75, -75) }).kind === 'deaf', 'A deaf, B 3 m off');
+ok(ev('A', { A: S(-62, -62, -62), B: S(-36, -36, -36) }, { beside: new Set(['B']) }).kind === 'louder', 'B beside A');
+ok(ev('A', { A: S(-75, -75, -75), B: S(-56, -56, -56) }, { near: -58 }).kind === 'wrong_radio', 'a weak phone');
+// The level: from the phone's own checks, NEAR_FIELD_DB at most.
+ok(V.nearLevel([], 'p') === V.NEAR_FIELD_DB, 'near default');
+const chk = (db, dev) => ({ device_id: dev, receiver_check: { source: 'A', db, n: 5 } });
+ok(V.nearLevel([chk(-48, 'p'), chk(-46, 'p'), chk(-30, 'q')], 'p') === -57, 'near weak phone');
+ok(V.nearLevel([chk(-35, 'p')], 'p') === V.NEAR_FIELD_DB, 'near strong phone');
+// Which wrong radio: B not on this floor's plan, swapped (this session, or A loudest at B's dot), else B's dot wrong.
+ok(V.wrongCase('A', 'X', pos, 'upper', [], {}) === 'unplaced' && V.wrongCase('A', 'C', pos, 'upper', [], {}) === 'unplaced', 'unplaced');
+ok(V.wrongCase('A', 'B', pos, 'upper', [], { B: { kind: 'wrong_radio', other: 'A' } }) === 'swapped', 'swapped, session');
+const atB = (rd) => ({ x_m: 6.2, y_m: 1, floor_id: 'upper', scanner_readings: rd });
+ok(V.wrongCase('A', 'B', pos, 'upper', [atB([{ source: 'A', mean_rssi: -40, sample_count: 5 }, { source: 'B', mean_rssi: -66, sample_count: 5 }])], {}) === 'swapped', 'swapped, point');
+ok(V.wrongCase('A', 'B', pos, 'upper', [atB([{ source: 'A', mean_rssi: -70, sample_count: 5 }, { source: 'B', mean_rssi: -40, sample_count: 5 }])], {}) === 'misplaced', 'misplaced');
+ok(V.wrongCase('A', 'B', pos, 'upper', [], {}) === 'misplaced', 'misplaced, nothing known');
+// Checks read from the points through the same evaluation; the newest counts; a moved receiver is unverified again.
+const rd = (a, b) => [{ source: 'A', mean_rssi: a, sample_count: 5 }, { source: 'B', mean_rssi: b, sample_count: 5 }];
+const at = (o) => ({ id: 'p1', x_m: 1.2, y_m: 1, floor_id: 'upper', collected_at: '2026-12-21T10:00:00', scanner_readings: rd(-40, -70), ...o });
 ok(V.radioChecks([at({})], pos).A && !V.radioChecks([at({})], pos).A.double, 'plain point verifies');
 ok(!V.radioChecks([at({ x_m: 3 })], pos).A, 'too far');
 ok(!V.radioChecks([at({ floor_id: 'main' })], pos).A, 'other floor');
 ok(!V.radioChecks([at({ scanner_readings: rd(-70, -40) })], pos).A, 'another loudest');
-const dead = { source: 'A', placed: { x_m: 1.6, y_m: 1.5, floor_id: 'upper', room: 'Spare Closet' } };
-ok(V.radioChecks([at({ radio_check: dead })], pos).A.double, 'double');
-ok(!V.radioChecks([at({ radio_check: { ...dead, placed: { ...dead.placed, x_m: 4 } } })], pos).A.double, 'placed too far');
-ok(V.radioChecks([at({ radio_check: { ...dead, placed: { ...dead.placed, floor_id: 'main' } } })], pos).A.off_m === Infinity, 'placed below');
-ok(V.radioChecks([at({ radio_check: { source: 'A', placed: null } })], pos).A.off_m === null, 'not placed');
-const older = at({ radio_check: dead, collected_at: '2026-12-20T10:00:00' }), newer = at({});
+ok(!V.radioChecks([at({ scanner_readings: rd(-41, -42) })], pos).A, 'too close is no check');
+ok(!V.radioChecks([at({})], pos, new Set(['A'])).A, 'a masked receiver is no check');
+const dead = { source: 'A', placed: { x_m: 1.6, y_m: 1.5, floor_id: 'upper', room: 'Spare Closet' }, db: -38, n: 15 };
+ok(V.radioChecks([at({ receiver_check: dead })], pos).A.double, 'double');
+// The held receiver's own result comes from the record, its reading gated out of the point or not.
+ok(V.radioChecks([at({ receiver_check: dead, scanner_readings: rd(-90, -70).slice(1) })], pos).A, 'record');
+ok(!V.radioChecks([at({ receiver_check: { ...dead, n: 2 } })], pos).A, 'record with too few');
+ok(!V.radioChecks([at({ receiver_check: { ...dead, placed: { ...dead.placed, x_m: 4 } } })], pos).A.double, 'placed too far');
+ok(V.radioChecks([at({ receiver_check: { ...dead, placed: { ...dead.placed, floor_id: 'main' } } })], pos).A.off_m === Infinity, 'placed below');
+ok(V.radioChecks([at({ receiver_check: { ...dead, placed: null } })], pos).A.off_m === null, 'not placed');
+const older = at({ receiver_check: dead, collected_at: '2026-12-20T10:00:00' }), newer = at({});
 ok(!V.radioChecks([newer, older], pos).A.double && !V.radioChecks([older, newer], pos).A.double, 'newest counts');
 ok(V.placedOff({ x_m: 0, y_m: 0, floor_id: 'f' }, { x_m: 3, y_m: 4, floor_id: 'f' }) === 5, 'off');
-// The room a check is filed under: the outline holding the dot on its floor, never the HA area of another floor.
+// Where the phone was placed: not found, found but not heard now (_stale) or not placed, placed.
+ok(!V.placedNow(null).found && V.placedNow({ _stale: true, x_m: 1, y_m: 1, floor_id: 'f' }).placed === null, 'stale');
+ok(V.placedNow({ _stale: true }).found && V.placedNow({ x_m: 1, y_m: 2, floor_id: 'f', room: 'R', placed_by: 'map' }).placed.room === 'R', 'placed');
+// The room a check is filed under: well inside an outline, that room; on a wall or outside, its own room where that is
+// drawn on this floor; else ask (null), the nearest rooms first.
 const geo = { Closet: { floor_id: 'upper', points_m: [[0, 0], [2, 0], [2, 2], [0, 2]] },
+              Hall: { floor_id: 'upper', points_m: [[2, 0], [5, 0], [5, 2], [2, 2]] },
               Garage: { floor_id: 'main', points_m: [[0, 0], [9, 0], [9, 9], [0, 9]] },
               Round: { floor_id: 'upper', type: 'circle', cx_m: 10, cy_m: 10, r_m: 1 } };
-ok(V.roomAt(geo, 'upper', 1, 1) === 'Closet' && V.roomAt(geo, 'main', 1, 1) === 'Garage', 'room');
-ok(V.roomAt(geo, 'upper', 10.5, 10) === 'Round' && V.roomAt(geo, 'upper', 5, 5) === '', 'room circle / none');
+ok(V.roomAt(geo, 'upper', 1, 1, '') === 'Closet' && V.roomAt(geo, 'main', 1, 1, 'Closet') === 'Garage', 'room');
+ok(V.roomAt(geo, 'upper', 10, 10, '') === 'Round', 'circle');
+ok(V.roomAt(geo, 'upper', 1.95, 1, 'Hall') === 'Hall' && V.roomAt(geo, 'upper', 1.95, 1, 'Closet') === 'Closet', 'on a wall: its own');
+ok(V.roomAt(geo, 'upper', 1.95, 1, 'Garage') === null && V.roomAt(geo, 'upper', 1.95, 1, '') === null, 'on a wall: ask');
+ok(V.roomAt(geo, 'upper', 1, -0.2, 'Closet') === 'Closet' && V.roomAt(geo, 'upper', 7, 7, '') === null, 'outside');
+const near = V.roomsNear(geo, 'upper', 1.95, 1);
+ok(near[0] === 'Closet' && near[1] === 'Hall' && !near.includes('Garage'), 'rooms near ' + near);
+// The checks at a moved receiver's old spot; they move with it only on its own floor.
+const ck = (id, x, src, fl) => ({ id, x_m: x, y_m: 1, floor_id: fl || 'upper', receiver_check: { source: src } });
+const pts = [ck('a', 1.1, 'A'), ck('b', 4, 'A'), ck('c', 1, 'B'), ck('d', 1, 'A', 'main')];
+const oc = V.oldChecks(pts, [{ source: 'A', from: pos.A, to: { ...pos.A, x_m: 1.3 } }]);
+ok(oc.points.map(p => p.id).join() === 'a' && oc.canMove, 'old checks ' + JSON.stringify(oc));
+ok(!V.oldChecks(pts, [{ source: 'A', from: pos.A, to: { x_m: 1, y_m: 1, floor_id: 'main' } }]).canMove, 'other floor');
+ok(V.oldChecks(pts, [{ source: 'B', from: pos.B, to: pos.A }]) === null, 'none');
 // A nudge: NUDGE_M the way the arrow points on the plan as drawn, a turned plan too.
 const toF0 = (tf, x, y) => [x / 10, y / 10], toM0 = (tf, fx, fy) => [fx * 10, fy * 10];
-const near = (a, b) => Math.abs(a[0] - b[0]) < 1e-9 && Math.abs(a[1] - b[1]) < 1e-9;
-ok(near(V.nudged({}, 1, 1, 'right', toF0, toM0), [1.1, 1]) && near(V.nudged({}, 1, 1, 'up', toF0, toM0), [1, 0.9]), 'nudge');
-// a plan turned a quarter: the picture's right is the house's +y
+const nearly = (a, b) => Math.abs(a[0] - b[0]) < 1e-9 && Math.abs(a[1] - b[1]) < 1e-9;
+ok(nearly(V.nudged({}, 1, 1, 'right', toF0, toM0), [1.1, 1]) && nearly(V.nudged({}, 1, 1, 'up', toF0, toM0), [1, 0.9]), 'nudge');
 const toF90 = (tf, x, y) => [y / 10, -x / 10], toM90 = (tf, fx, fy) => [-fy * 10, fx * 10];
-ok(near(V.nudged({}, 1, 1, 'right', toF90, toM90), [1, 1.1]) && near(V.nudged({}, 1, 1, 'down', toF90, toM90), [0.9, 1]), 'nudge turned');
+ok(nearly(V.nudged({}, 1, 1, 'right', toF90, toM90), [1, 1.1]) && nearly(V.nudged({}, 1, 1, 'down', toF90, toM90), [0.9, 1]), 'nudge turned');
 ok(V.nudged({}, 1, 1, 'up', () => null, toM0) === null, 'no placement');
-// Every state of the card draws (a tiny el(): the text of the tree).
+console.log('ok');
+""")
+
+
+# A fake panel for the card: a tiny el() (the tree's text and its buttons), a clock the loop's timers move on at once,
+# the actions recorded.
+_PANEL = r"""
+let clock = 1.8e12;
+Date.now = () => clock;
+globalThis.setTimeout = (fn, ms) => { clock += ms || 0; Promise.resolve().then(fn); return 0; };
 const el = (tag, attrs, kids) => ({ tag, attrs: attrs || {}, style: {}, kids: [].concat(kids ?? []), appendChild(k) { this.kids.push(k); },
   addEventListener() {}, querySelector() { return null; }, set innerHTML(v) { this.kids.push(v); } });
 const text = (n) => typeof n === 'string' ? n : (n && n.kids ? n.kids.map(text).join(' ') : '');
-const ctx = { state: { view: 'calibration', settings: { disabled_radios: { B: {} } },
-    model: { map_transforms: { m: {} }, scanner_positions_m: pos, room_geometry_m: geo, floors: [{ id: 'upper', name: 'Upper' }] },
-    maps: { list: [{ id: 'm', name: 'Upper', floor_id: 'upper', image: { filename: 'p.png', width: 800, height: 600 } }] },
-    live: { snapshot: { ble: { radios: [{ source: 'A', display_name: 'Closet M5', last_heard_s: 2 }] } } } },
-  actions: { renderRooms() {} }, helpers: { esc: (s) => s, mapImageUrl: () => 'u', errorText: String }, toast() {} };
-ok(text(V.renderVerifier(ctx, el, {}, { points: [] }, {})).includes('Setup required'), 'needs the phone');
-const cs = { deviceId: 'irk:x', tab: 'radios' };
-let all = text(V.renderVerifier(ctx, el, cs, { points: [] }, {}));
-ok(all.includes('0 of 2 radios on this floor verified') && all.includes('Disabled') && all.includes('Unverified'), 'list ' + all);
-cs._rv.pick = 'A';
-all = text(V.renderVerifier(ctx, el, cs, { points: [] }, {}));
-ok(all.includes('15 seconds') && all.includes('where the radio really is') && !all.includes('Nudge'), 'idle ' + all);
-cs._rv.result = { kind: 'verified', source: 'A', db: -41, other: 'B', other_db: -70, margin: 29, saved: true,
-                  placed: { x_m: 1.5, y_m: 1, floor_id: 'upper', room: 'Closet' }, off_m: 0.5 };
-all = text(V.renderVerifier(ctx, el, cs, { points: [] }, {}));
-ok(all.includes('Double verified: your phone was placed in Closet, 0.5 m') && all.includes('Nudge its position'), 'verified ' + all);
-cs._rv.nudge = { source: 'A', x_m: 1.3, y_m: 1 };
-all = text(V.renderVerifier(ctx, el, cs, { points: [] }, {}));
-ok(all.includes('Moved 0.3 m') && all.includes('Save position') && all.includes('Open receiver placement'), 'nudge ' + all);
-cs._rv = { pick: 'B', phase: 'idle', run: 0 };
-all = text(V.renderVerifier(ctx, el, cs, { points: [] }, {}));
-ok(all.includes('B is disabled') && all.includes('Re-enable this radio') && !all.includes('Start ('), 'disabled ' + all);
+const buttons = (n, out = []) => { if (n && n.tag === 'button') out.push(n); for (const k of (n && n.kids) || []) buttons(k, out); return out; };
+const settle = async () => { for (let i = 0; i < 1500; i++) await new Promise(r => setImmediate(r)); };
+const pos0 = { A: { x_m: 1, y_m: 1, z_m: 2.2, floor_id: 'upper' }, B: { x_m: 6, y_m: 1, z_m: 2.0, floor_id: 'upper' } };
+function panel(o = {}) {
+  const log = { ws: [], saved: [], deleted: [], events: [], toasts: [] };
+  const cs = { deviceId: 'irk:x', tab: 'radios', _rv: { pick: o.pick || 'A', phase: 'idle', run: 0, heard: {} } };
+  const ctx = { state: { view: 'calibration', settings: { disabled_radios: {} },
+      model: { map_transforms: { m: {} }, scanner_positions_m: JSON.parse(JSON.stringify(o.pos || pos0)),
+               room_geometry_m: { Closet: { floor_id: 'upper', points_m: [[0, 0], [3, 0], [3, 3], [0, 3]] } },
+               floors: [{ id: 'upper', name: 'Upper' }] },
+      maps: { list: [{ id: 'm', name: 'Upper', floor_id: 'upper', image: { filename: 'p.png', width: 800, height: 600 } }] },
+      live: { snapshot: { ble: { radios: [{ source: 'A', display_name: 'Closet M5', last_heard_s: 2 },
+                                          { source: 'B', display_name: 'Hall M5', last_heard_s: 2 }] } } },
+      calibration: { points: o.points || [] } },
+    actions: { renderRooms() {}, refreshSnapshotQuiet: async () => { if (o.onRefresh) o.onRefresh(ctx); },
+      wsCall: async (type, data) => { log.ws.push([type, JSON.parse(JSON.stringify(data))]); return { ok: true }; },
+      calibrationSavePoint: async (p) => { log.saved.push(p); const point = { ...p, id: 'cp_' + log.saved.length }; ctx.state.calibration.points.push(point); return { ok: true, point }; },
+      calibrationGet: async () => ctx.state.calibration,
+      calibrationDeletePoint: async (id) => { log.deleted.push(id); ctx.state.calibration.points = ctx.state.calibration.points.filter(p => p.id !== id); },
+      telemetryEvent: (n) => log.events.push(n), modelRefresh: async () => {}, radioDisabledSet: async () => {} },
+    helpers: { esc: (s) => s, mapImageUrl: () => 'u', errorText: String }, toast: (msg) => log.toasts.push(msg) };
+  let polls = 0;
+  const h = { phase: () => 'live', snap: () => ({}), accept: () => true,
+    findAds: () => { polls++; if (o.onPoll) o.onPoll(polls, ctx, cs); return o.ads ? o.ads(polls) : { perRadio: {}, obj: null }; } };
+  const draw = () => V.renderVerifier(ctx, el, cs, ctx.state.calibration, h);
+  const press = async (label) => {
+    const b = buttons(draw()).find(x => text(x).includes(label));
+    ok(b, 'no button ' + label + ' in ' + text(draw()));
+    await b.attrs.onclick();
+    await settle();
+  };
+  return { ctx, cs, h, log, draw, press, all: () => text(draw()), polls: () => polls };
+}
+const fresh = (rssi) => ({ rssi, age_s: 0.5 });
+"""
+
+
+@pytest.mark.skipif(_NODE is None, reason="node is not installed")
+def test_a_check_from_start_to_its_saved_point_and_undo(tmp_path):
+    _run_node(tmp_path, _HEAD + _PANEL + r"""
+// Verified: saved once at the receiver, its height, the room its dot is in, the check record; then removed and put back.
+let P = panel({ ads: (n) => ({ perRadio: { A: fresh(-36 - (n % 3)), B: fresh(-70) }, obj: { x_m: 1.3, y_m: 1.2, floor_id: 'upper', room: 'Closet' } }) });
+let all = P.all();
+ok(all.includes('Start (15 s)') && all.includes('Nudge its position') && all.includes('Bigger move? Open receiver placement'), 'nudge before Start ' + all);
+await P.press('Start (15 s)');
+let res = P.cs._rv.result;
+ok(res && res.kind === 'verified' && res.saved && P.log.saved.length === 1, 'verified ' + JSON.stringify(res && res.kind));
+const pt = P.log.saved[0];
+ok(pt.x_m === 1 && pt.y_m === 1 && pt.device_height_m === 2.2 && pt.room === 'Closet' && pt.floor_id === 'upper', 'where ' + JSON.stringify(pt));
+ok(pt.receiver_check.source === 'A' && pt.receiver_check.placed.room === 'Closet' && pt.label === 'Radio check · Closet M5', 'record');
+ok(pt.scanner_readings.find(r => r.source === 'A').rssi_samples.length >= 10, 'samples');
+ok(P.log.events.includes('radio_verify:double'), 'counted ' + P.log.events);
+all = P.all();
+ok(all.includes('Double verified: your phone was placed in Closet') && all.includes('Remove this check'), 'shown ' + all);
+await P.press('Remove this check');
+ok(P.log.deleted[0] === 'cp_1' && P.all().includes('Check removed.') && P.log.events.includes('radio_verify:check_removed'), 'removed');
+await P.press('Undo');
+ok(P.log.saved.length === 2 && !('id' in P.log.saved[1]) && P.log.saved[1].receiver_check.source === 'A', 'restored');
+ok(P.all().includes('Remove this check'), 'removable again');
+
+// No receiver heard the phone, and the phone is not in the live data: said so, nothing to disable, nothing saved.
+P = panel();
+await P.press('Start (15 s)');
+all = P.all();
+ok(P.cs._rv.result.kind === 'unheard' && all.includes('No receiver heard your phone') && all.includes('not found in the live data'), 'unheard ' + all);
+ok(!all.includes('Disable this radio') && P.log.saved.length === 0 && P.log.events.includes('radio_verify:unheard'), 'no disable');
+
+// Heard before Start: not counted. A's one advertisement was heard 3 s before Start (it only ages), so A heard
+// nothing since Start: deaf.
+let t0 = null;
+P = panel({ ads: () => { if (t0 === null) t0 = clock;
+  return { perRadio: { A: { rssi: -35, age_s: (clock - t0) / 1000 + 3 }, B: fresh(-70) }, obj: { _stale: true, x_m: 1, y_m: 1, floor_id: 'upper' } }; } });
+await P.press('Start (15 s)');
+all = P.all();
+ok(P.cs._rv.result.kind === 'deaf' && all.includes('Disable this radio'), 'before Start ' + all);
+ok(P.cs._rv.result.found === true && P.cs._rv.result.placed === null, 'stale: found, not placed');
+
+// Cancel & discard mid-check: nothing kept.
+P = panel({ ads: () => ({ perRadio: { A: fresh(-36), B: fresh(-70) }, obj: null }),
+            onPoll: (n, ctx, cs) => { if (n === 3) { cs._rv.run++; cs._rv.phase = 'idle'; cs._rv.result = null; } } });
+await P.press('Start (15 s)');
+ok(P.cs._rv.phase === 'idle' && !P.cs._rv.result && P.log.saved.length === 0 && P.polls() === 3, 'cancel');
+
+// The tab left while the snapshot was fetched: the card is not stuck listening.
+P = panel({ ads: () => ({ perRadio: { A: fresh(-36) }, obj: null }), onRefresh: (ctx) => { ctx.state.view = 'overview'; } });
+await P.press('Start (15 s)');
+ok(P.cs._rv.phase === 'idle' && !P.cs._rv.result && P.log.saved.length === 0, 'left');
+P.ctx.state.view = 'calibration';
+ok(P.all().includes('Start (15 s)'), 'startable again');
+
+// While the check saves, the card shows no button to press again; it saves once.
+P = panel({ ads: () => ({ perRadio: { A: fresh(-36), B: fresh(-70) }, obj: null }) });
+let release;
+const slow = P.ctx.actions.calibrationSavePoint;
+P.ctx.actions.calibrationSavePoint = (p) => new Promise(r => { release = () => r(slow(p)); });
+const b = buttons(P.draw()).find(x => text(x).includes('Start (15 s)'));
+b.attrs.onclick();
+await settle();
+ok(P.cs._rv.saving && P.all().includes('Saving…') && !P.all().includes('Check again') && !P.all().includes('Start ('), 'saving');
+release();
+await settle();
+ok(P.log.saved.length === 1 && !P.cs._rv.saving && P.all().includes('Remove this check'), 'saved once');
 console.log('ok');
-""", encoding="utf-8")
-    r = subprocess.run([_NODE, str(tmp_path / "run.mjs")], capture_output=True, text=True, timeout=60)
-    assert r.returncode == 0 and "ok" in r.stdout, r.stderr + r.stdout
+""")
+
+
+@pytest.mark.skipif(_NODE is None, reason="node is not installed")
+def test_a_wrong_radio_at_the_dot_and_its_fixes(tmp_path):
+    _run_node(tmp_path, _HEAD + _PANEL + r"""
+const loudB = () => ({ perRadio: { A: fresh(-62), B: fresh(-36) }, obj: null });
+// Swapped: A is the loudest at B's dot (a point taken there). Swap both dots, then Undo move.
+const atB = { id: 'q', x_m: 6.1, y_m: 1, floor_id: 'upper', collected_at: 'x',
+              scanner_readings: [{ source: 'A', mean_rssi: -38, sample_count: 5 }, { source: 'B', mean_rssi: -66, sample_count: 5 }] };
+let P = panel({ ads: loudB, points: [atB] });
+await P.press('Start (15 s)');
+let all = P.all();
+ok(P.cs._rv.result.kind === 'wrong_radio' && P.cs._rv.result.case === 'swapped', 'case ' + JSON.stringify(P.cs._rv.result));
+ok(all.includes('The radio here sounds like Hall M5, not Closet M5.') && all.includes('look swapped'), 'said ' + all);
+ok(P.log.saved.length === 0 && P.log.events.includes('radio_verify:wrong_radio_swapped'), 'not saved, counted');
+await P.press('Swap Closet M5 and Hall M5');
+let [type, data] = P.log.ws[0];
+ok(type === 'padspan_ha/fabric_scanners_place' && data.places.A.x_m === 6 && data.places.A.z_m === 2.0
+   && data.places.B.x_m === 1 && data.places.B.z_m === 2.2, 'swap ' + JSON.stringify(data));
+ok(P.ctx.state.model.scanner_positions_m.A.x_m === 6 && P.log.events.includes('radio_verify:swapped'), 'swapped');
+await P.press('Undo move');
+[type, data] = P.log.ws[1];
+ok(data.places.A.x_m === 1 && data.places.B.x_m === 6 && data.remove.length === 0, 'undo ' + JSON.stringify(data));
+ok(P.ctx.state.model.scanner_positions_m.B.x_m === 6 && P.log.events.includes('radio_verify:undone'), 'back');
+
+// B's dot simply wrong: move B's dot here (A's place), A stays unverified.
+P = panel({ ads: loudB });
+await P.press('Start (15 s)');
+ok(P.cs._rv.result.case === 'misplaced' && P.all().includes('check that dot first'), 'misplaced');
+await P.press("Move Hall M5's dot here");
+data = P.log.ws[0][1];
+ok(Object.keys(data.places).join() === 'B' && data.places.B.x_m === 1 && data.places.B.z_m === 2.2, 'moved here ' + JSON.stringify(data));
+ok(P.log.events.includes('radio_verify:moved_here') && P.log.events.includes('radio_verify:wrong_radio_misplaced'), 'counted');
+
+// B on no plan at all: place it here; Undo takes it off the plan again.
+P = panel({ ads: loudB, pos: { A: { x_m: 1, y_m: 1, z_m: 2.2, floor_id: 'upper' } } });
+await P.press('Start (15 s)');
+ok(P.cs._rv.result.case === 'unplaced' && P.all().includes("Hall M5 is not on this floor's plan."), 'unplaced');
+await P.press('Place Hall M5 here');
+ok(P.log.ws[0][1].places.B.x_m === 1 && P.ctx.state.model.scanner_positions_m.B, 'placed');
+await P.press('Undo move');
+ok(P.log.ws[1][1].remove.join() === 'B' && !P.ctx.state.model.scanner_positions_m.B, 'unplaced again');
+
+// A nudge saved with a check at the old spot: the toast says it is still there; moved with it, that undone, removed,
+// and Undo move puts back the check and the receiver.
+const chk = { id: 'c1', x_m: 1, y_m: 1, floor_id: 'upper', collected_at: 'x', receiver_check: { source: 'A', db: -36, n: 15 },
+              scanner_readings: [{ source: 'B', mean_rssi: -70, sample_count: 15 }] };
+P = panel({ points: [chk] });
+await P.press('Nudge its position');
+P.cs._rv.nudge.x_m = 1.3;
+await P.press('Save position');
+ok(P.log.ws[0][1].places.A.x_m === 1.3 && P.log.ws[0][1].places.A.z_m === 2.2, 'nudge saved ' + JSON.stringify(P.log.ws[0]));
+ok(P.log.toasts.at(-1).includes('1 check is still at the old spot'), 'toast ' + P.log.toasts);
+ok(P.all().includes('1 check is at its old spot.') && P.log.events.includes('radio_verify:nudged'), 'offer');
+await P.press('Move them with it');
+ok(P.log.ws[1][0] === 'padspan_ha/calibration_move_points' && Math.abs(P.log.ws[1][1].moves.c1[0] - 1.3) < 1e-9, 'moved ' + JSON.stringify(P.log.ws[1]));
+ok(P.all().includes('Its checks moved with it.'), 'said moved');
+await P.press('Undo');
+ok(P.log.ws[2][1].moves.c1[0] === 1 && P.all().includes('1 check is at its old spot.'), 'checks back');
+await P.press('Remove them');
+ok(P.log.deleted.join() === 'c1' && P.all().includes('Its checks at the old spot were removed.'), 'removed');
+await P.press('Undo move');
+ok(P.log.saved.length === 1 && P.log.saved[0].receiver_check.source === 'A' && !('id' in P.log.saved[0])
+   && P.log.ws.at(-1)[1].places.A.x_m === 1, 'all undone');
+
+// A deaf receiver can be disabled, and re-enabled; both counted.
+P = panel({ ads: () => ({ perRadio: { B: fresh(-66), C: fresh(-75) }, obj: null }) });
+await P.press('Start (15 s)');
+await P.press('Disable this radio');
+ok(P.ctx.state.settings.disabled_radios.A && P.log.events.includes('radio_verify:disabled'), 'disabled');
+await P.press('Re-enable this radio');
+ok(!P.ctx.state.settings.disabled_radios.A && P.log.events.includes('radio_verify:reenabled'), 'reenabled');
+console.log('ok');
+""")
+
+
+@pytest.mark.skipif(_NODE is None, reason="node is not installed")
+def test_the_shown_verdict_is_the_saved_points(tmp_path):
+    """One rule for the verdict and the stored point: the live evaluation of a set of readings, and radioChecks on the
+    point the store makes of them (CalibrationStore._clean_point: the median, the 3-sample gate, masked receivers left
+    out, the held receiver's result on its record), agree."""
+    s = _store()
+    s.excluded_sources = lambda: frozenset({"M"})
+    cases = {
+        "verified": {"A": [-36, -37, -35, -36], "B": [-70, -71, -69]},
+        "tie": {"A": [-50, -51, -50], "B": [-49, -49, -50]},
+        "louder": {"A": [-62, -60, -61], "B": [-55, -56, -55]},
+        "few": {"A": [-36, -36], "B": [-70, -70, -70]},
+        "masked": {"A": [-60, -60, -60], "M": [-40, -40, -40]},
+        "even": {"A": [-40, -42], "B": [-70, -70, -70]},
+    }
+    stored = {k: s._clean_point(_point(x_m=1.0, y_m=1.0, receiver_check={"source": "A", "placed": None},
+                                       scanner_readings=[{"source": src, "rssi_samples": xs} for src, xs in r.items()]))
+              for k, r in cases.items()}
+    (tmp_path / "cases.json").write_text(json.dumps({"live": cases, "stored": stored}), encoding="utf-8")
+    _run_node(tmp_path, _HEAD + r"""
+const { live, stored } = JSON.parse(readFileSync(new URL('./cases.json', import.meta.url), 'utf8'));
+const pos = { A: { x_m: 1, y_m: 1, floor_id: 'upper' }, B: { x_m: 5, y_m: 1, floor_id: 'upper' } };
+const masked = new Set(['M']);
+const kinds = [];
+for (const k of Object.keys(live)) {
+  const shown = V.evaluate('A', V.means(Object.fromEntries(Object.entries(live[k]).map(([s, xs]) => [s, { samples: xs }])), masked)).kind;
+  const back = !!V.radioChecks([stored[k]], pos, masked).A;
+  ok((shown === 'verified') === back, k + ': shown ' + shown + ', read back ' + back);
+  kinds.push(shown);
+}
+ok(kinds.join() === 'verified,too_close,louder,deaf,verified,deaf', 'kinds ' + kinds);
+console.log('ok');
+""")

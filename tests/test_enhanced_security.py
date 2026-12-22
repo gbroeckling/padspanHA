@@ -39,14 +39,14 @@ GATED = {
     "websocket": "model_update room_height_set lost_and_found_forget suspend_databases unsuspend_databases logs_get",
     "ws_adaptive": "adaptive_reset",
     "ws_calibration": "calibration_save_point calibration_delete_point calibration_compute_model "
-                      "calibration_retrain_rf calibration_swap_radio calibration_relearn_radio "
+                      "calibration_retrain_rf calibration_swap_radio calibration_relearn_radio calibration_move_points "
                       "calibration_room_walk_save calibration_room_walk_remove calibration_unpinned_auto_remove",
     "ws_companion": "companion_follow companion_unfollow",
     "ws_devices": "device_registry_migrate device_registry_merge device_registry_label_set "
                   "device_registry_add_identity device_registry_delete",
     "ws_fabric": "fabric_scanner_remove fabric_light_position_set fabric_light_height_set fabric_light_remove "
                  "fabric_beacon_position_set fabric_beacon_height_set fabric_beacon_remove fabric_room_add "
-                 "fabric_room_remove fabric_sync_mode_set fabric_scanner_position_set fabric_scanner_z_set "
+                 "fabric_room_remove fabric_sync_mode_set fabric_scanner_position_set fabric_scanners_place fabric_scanner_z_set "
                  "fabric_floor_elevations_set fabric_correct_room fabric_rooms_merge fabric_rooms_reconcile fabric_rf_barrier_set "
                  "fabric_rf_barrier_remove fabric_rf_barrier_rails_stamp fabric_open_edges_apply fabric_resync",
     "ws_follow": "follow_alert_save follow_alert_delete room_tag_purge_missing",

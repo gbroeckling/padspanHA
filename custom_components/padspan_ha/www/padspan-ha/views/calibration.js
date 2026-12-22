@@ -2537,16 +2537,17 @@ function _matrixTab(ctx, el, cs, calData) {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 // ── Find all BLE advertisements for the given device ID ───────────────────────
-// Returns { myAds, perRadio, targetAddr } where perRadio is {source→{name,rssi,age_s}}.
+// Returns { myAds, perRadio, targetAddr, obj } where perRadio is {source→{name,rssi,age_s}} and obj the snapshot's
+// object it matched (null: none; the Radio verifier reads where that object was placed).
 // Handles MAC addresses, entity_id values, canonical_id (private_ble), and iBeacon keys.
 function _findBeaconAds(snap, deviceId) {
-  if (!snap || !deviceId) return { myAds: [], perRadio: {}, targetAddr: "" };
+  if (!snap || !deviceId) return { myAds: [], perRadio: {}, targetAddr: "", obj: null };
   const rawId = String(deviceId).trim();
   const upperId = rawId.toUpperCase();
   const objects = snap?.objects?.list || [];
 
   // Resolve device — collect ALL addresses (handles rotating-MAC private_ble devices)
-  let targetAddr = "";
+  let targetAddr = "", matched = null;
   const targetAddrs = new Set();
 
   // Helper: extract all addresses from an object
@@ -2563,7 +2564,7 @@ function _findBeaconAds(snap, deviceId) {
       (o.address || "").toUpperCase() === upperId ||
       (o.all_addresses || []).some(a => String(a).toUpperCase() === upperId)
     );
-    if (obj) _collectAddrs(obj);
+    if (obj) { matched = obj; _collectAddrs(obj); }
   } else {
     // Try multiple resolution strategies:
     // 1) entity_id match
@@ -2578,6 +2579,7 @@ function _findBeaconAds(snap, deviceId) {
     if (!obj) obj = objects.find(o => (o.address || "") === rawId);
 
     if (obj) {
+      matched = obj;
       targetAddr = (obj.address || "").toUpperCase();
       _collectAddrs(obj);
     }
@@ -2588,6 +2590,7 @@ function _findBeaconAds(snap, deviceId) {
     if (!targetAddrs.size && rawId.includes(".")) {
       for (const o of objects) {
         if ((o.linked_entities || []).includes(rawId)) {
+          matched = o;
           _collectAddrs(o);
           if (!targetAddr && o.address) targetAddr = o.address.toUpperCase();
           break;
@@ -2646,7 +2649,7 @@ function _findBeaconAds(snap, deviceId) {
       };
     }
   }
-  return { myAds, perRadio, targetAddr };
+  return { myAds, perRadio, targetAddr, obj: matched };
 }
 
 // ── Calibration sample quality gate (P0-11.1) ────────────────────────────────

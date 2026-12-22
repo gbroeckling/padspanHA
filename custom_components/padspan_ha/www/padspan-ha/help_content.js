@@ -1070,6 +1070,14 @@ export function helpTexts() { return {
       t("The rooms are the ones drawn on that floor; if none are drawn yet, draw them in Mapping first."),
     ],
   },
+  calibration_radios: {
+    title: t("Radio verifier — Check each receiver where it really is"),
+    body: [
+      t("Calibration → Radio verifier shows every receiver of a floor on its plan. First pick your phone and the floor on the Beacon and floor tab. Tap a receiver, hold the phone right against it, press Start and keep it still for 15 seconds. It needs Live mode."),
+      t("Verified: that receiver heard the phone loudest (Double verified: PadSpan also placed the phone within 1 m of it). The check is saved as a calibration point at the receiver's dot. Its own very loud reading is kept for the verifier only, so it never pushes phones away from the receiver. \"Too close to call\": another receiver was within 3 dB. \"The radio here sounds like B, not A\": B is the one at this dot, and the verifier offers the fix it found: swap the two dots, move B's dot here, or place B here."),
+      t("Nothing changes until you press it. Every move takes a backup first and has Undo move, and Remove this check has Undo. A receiver that did not hear the phone while others did can be disabled; when no receiver heard it, check Bluetooth and the phone picked."),
+    ],
+  },
 
   // ── Forensics ──────────────────────────────────────────────────────────
   forensics: {

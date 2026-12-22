@@ -32,7 +32,7 @@ import math
 import statistics
 from typing import Any, Callable
 
-from .calibration_store import is_beacon_auto_point, is_robot_point
+from .calibration_store import CONTACT_M, contact, is_beacon_auto_point, is_robot_point
 from .room_walk import is_walk_point
 
 CELL_M = 0.5                 # one spot
@@ -70,8 +70,10 @@ def visits(points: list[dict], excluded: frozenset[str] | set[str] = frozenset()
         heard: dict[str, list[float]] = {}
         for p in ps:
             for r in p.get("scanner_readings") or ():
+                # A reading the point says was taken held at its receiver is contact, not distance (contact()): one
+                # visit's median would mix it with the others' there. A place right at a receiver is row()'s to say.
                 if isinstance(r, dict) and r.get("source") and r["source"] not in excluded \
-                        and isinstance(r.get("mean_rssi"), (int, float)):
+                        and isinstance(r.get("mean_rssi"), (int, float)) and not contact(p, r["source"]):
                     heard.setdefault(str(r["source"]), []).append(float(r["mean_rssi"]))
         rx = {s: statistics.median(v) for s, v in heard.items() if len(v) >= HEARD_SHARE * len(ps)}
         if not rx:
@@ -121,14 +123,14 @@ def row(v: dict, src: str, site: Any) -> tuple[float, float] | None:
     """(log10 of the slant distance, the reading with the walls' and floors' loss put back), or None. site: the
     solver's own inputs (heldout.SpatialSite: the receivers' places and heights, the floors, the walls)."""
     pos = site.positions.get(src)
-    if not pos:
+    if not pos or contact(v, src, site.at(src)):        # right at the receiver: contact, not distance
         return None
     fl = v["floor_id"]
     d_sq = (v["x_m"] - pos[0]) ** 2 + (v["y_m"] - pos[1]) ** 2
     z, base = site.abs_z.get(src), site.floor_bases.get(fl)
     if z is not None and base is not None:
         d_sq += (z - (base + (v["h"] if v.get("h") is not None else site.dev_h))) ** 2
-    if d_sq < 0.09:     # under 0.3 m
+    if d_sq < CONTACT_M ** 2:     # no distance the law can read (another floor, no elevation known)
         return None
     if pos[2] == fl:
         from .presence_coordinator import _barrier_attenuation  # noqa: PLC0415

@@ -746,6 +746,26 @@ def scan_correct_section(reports: list[dict]) -> list[str]:
     return out
 
 
+# Calibration → Radio verifier (telemetry.RADIO_VERIFY_EVENTS, 2026-12-21): each check's verdict and what was done there.
+_RADIO_VERIFY = tuple(f"radio_verify:{k}" for k in ("verified", "double", "louder", "deaf", "unheard", "too_close", "wrong_radio_swapped",
+                                                   "wrong_radio_misplaced", "wrong_radio_unplaced", "disabled", "reenabled", "nudged",
+                                                   "moved", "check_removed", "swapped", "moved_here", "placed_here", "undone"))
+
+
+def radio_verify_section(reports: list[dict]) -> list[str]:
+    """The Radio verifier over the window: each verdict and action, events and installs, the words not seen left out."""
+    use: Counter = Counter()
+    who: dict[str, set] = defaultdict(set)
+    for r in reports:
+        for k, v in (r.get("usage") or {}).items():
+            if k in _RADIO_VERIFY:
+                use[k] += int(v or 0)
+                who[k].add(r.get("install_id"))
+    out = ["Radio verifier: verdicts and what was done (events; installs)"]
+    return out + ([f"  {k.split(':', 1)[1]:<36} {use[k]:>7}  {len(who[k]):>4} installs" for k in _RADIO_VERIFY if use[k]]
+                  or ["  none reported"])
+
+
 def _mapping(r: dict) -> dict:
     m = (r.get("env") or {}).get("mapping")
     return m if isinstance(m, dict) else {}
@@ -1571,6 +1591,9 @@ def main() -> int:
         print(line)
     print()
     for line in scan_correct_section(reports):
+        print(line)
+    print()
+    for line in radio_verify_section(reports):
         print(line)
     print()
     for line in plans_section(latest):

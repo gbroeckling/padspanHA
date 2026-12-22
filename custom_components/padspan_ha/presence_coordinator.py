@@ -1565,6 +1565,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._scanner_positions: dict[str, tuple[float, float, str]] = {}
         # 3D positioning (issue #54): absolute scanner heights + floor stack
         self._scanner_abs_z: dict[str, float] = {}
+        self._scanner_heights: dict[str, float | None] = {}     # each receiver's height above its floor as placed, None: not set
         self._floor_bases: dict[str, float] = {}
         self._floor_stack_idx: dict[str, int] = {}
         # Largest distance one RSSI reading may claim; scaled to the site.
@@ -2273,6 +2274,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     self._floor_rooms.setdefault(str((_rg or {}).get("floor_id") or "main"), {})[_rn] = _rg
                 # 3D: absolute scanner heights + floor stack (issue #54)
                 self._scanner_abs_z = _model.scanner_absolute_z_m()
+                from .calibration_store import receiver_at  # noqa: PLC0415
+                self._scanner_heights = {src: (a[3] if (a := receiver_at(pos)) else None)
+                                         for src, pos in _model.scanner_positions_m().items()}
                 self._floor_bases = _model.floor_base_elevations_m()
                 self._floor_stack_idx = _model.floor_stack_index()
                 _mb = _model.rf_barriers_m()
@@ -5129,7 +5133,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return _ho.SpatialSite(
             positions=dict(self._scanner_positions), fit_sources=set(fit_sources),
             ref=ref, n_exp=n_exp, stack_idx=dict(self._floor_stack_idx),
-            abs_z=dict(self._scanner_abs_z), floor_bases=dict(self._floor_bases),
+            abs_z=dict(self._scanner_abs_z), floor_bases=dict(self._floor_bases), heights=dict(self._scanner_heights),
             dev_h=dev_h, barriers=barriers, max_range_m=self._max_range_m,
             kind=_ho.model_kind(self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)),
         )
