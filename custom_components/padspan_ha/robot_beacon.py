@@ -121,7 +121,7 @@ NATURAL_STILL_S = 12.0               # ...within vi.WALK_STILL_M of the first, s
 # bedroom.
 ROOM_READ_M2 = 6.0
 # A visit counts from ROOM_READ_MIN_S inside over ROOM_READ_MIN_POS positions: a robovac drives across a 2.5 m room in
-# under 10 s, so 30 s is no passing through; a robovac read every ~3 s (a Dreame through Home Assistant) gives about 10
+# about 10 s, so 30 s is no passing through; a robovac read every ~3 s (a Dreame through Home Assistant) gives about 10
 # positions by then, and as many polled samples a receiver, past the 8 the tag watch and the rx3 gate compare on; one
 # read only at the 10 s tick gives 4. The Pantry's visit was about 2 minutes.
 ROOM_READ_MIN_S = 30.0
