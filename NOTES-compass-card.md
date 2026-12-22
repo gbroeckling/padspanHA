@@ -28,5 +28,8 @@
 - Changelog + manual (16-live-aboard.md + de) lines added, site pages rebuilt.
 
 ## Left
-- Screenshots desktop + phone (temp harness in %TEMP%/claude/compasscard: server.py 8913, atlas.html, shots.py);
-  GitHub CI green; delete this file.
+- Done: real-browser checks on the Atlas sidebar over a fake HA (temp harness %TEMP%/claude/compasscard: server.py
+  <worktree> 8913, atlas.html, shots.py, kept.py): card desktop + phone, hold ring, +10 preview, Save ->
+  settings_set {fabric_bearing_deg: 20}, Escape; a drag then a page reload keeps the turn (theta 2.2934 both).
+  Screenshots: %TEMP%/claude/compasscard/shot_*.png. Only console error: a plan image 404 (harness has no images).
+- Left: GitHub CI green on the head; delete this file (last commit).
