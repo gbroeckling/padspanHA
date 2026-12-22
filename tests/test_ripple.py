@@ -539,3 +539,15 @@ def test_the_overlay_is_offered_only_where_ripple_is_read_and_drawn_only_when_ti
     assert 'if (settings.ripple.active === true) kids.push(_rippleLinksList(ctx, el));' in st
     assert 'if (settings.ripple && settings.ripple.active === true) {\n    roomPartRow("atlas_ripple_enabled",' in st
     assert '"padspan_ha/ripple_links"' in st and "ripple_links" in (www / "panel.js").read_text(encoding="utf-8")
+
+
+def test_the_overlay_carries_no_zigbee_address():
+    """It goes to anyone as it is (Enhanced security's reads that carry none): names, places and rooms, never an address,
+    even for a sender Home Assistant has no device for, which Ripple names by its address."""
+    import re
+    lines = _lines() + [("binary_sensor.living_from_stranger", LIVING_ZHA.replace(":", ""), "living_zha", "00124b0029ffffff",
+                         "0x00124b0029ffffff")]
+    got = R.link_map(lines, LINK_DEVICES, LINK_ENTITIES, PLACED, ROOMS_M, AREA_NAMES)
+    text = json.dumps(got)
+    assert not re.search(r"(?i)(?:[0-9a-f]{2}:){7}[0-9a-f]{2}|0x[0-9a-f]{16}|[0-9a-f]{16}", text), text
+    assert "Unnamed device" in {lk["b"]["name"] for lk in got["links"]} | {lk["a"]["name"] for lk in got["links"]}

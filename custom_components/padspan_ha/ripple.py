@@ -219,7 +219,9 @@ def link_map(lines: list[tuple], devices: Any, entities_of: dict[str, list[str]]
         v.sort(key=lambda t: t[:2])         # the copy zigbee_twins keeps first: its name is the one said
 
     def end(cands: list[Any], fallback: str) -> dict[str, Any]:
-        name = _name(cands[0]) if cands else (fallback or "?")
+        # Ripple's own name for a sender Home Assistant has no device for; never its address (Ripple names a device it
+        # doesn't know by it), so the answer carries no Zigbee address (Enhanced security sends it to anyone as it is).
+        name = _name(cands[0]) if cands else (fallback if fallback and not zigbee_address(fallback) else "Unnamed device")
         for d in cands:
             for eid in sorted(entities_of.get(str(d.id), ())):
                 p = placed.get(eid)
