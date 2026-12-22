@@ -70,7 +70,10 @@ While Enhanced security is on, an answer to someone who is not an administrator 
   an underscore) is its own and stays: it is no more than anyone nearby hears;
 - twelve hex digits standing alone anywhere in text ("D0C050D1E9C4, from its company number.") get a
   stand-in: not after a dot, a dash or an underscore, and not inside a longer run, so an entity id's
-  tail, a map id (16 digits) and the stand-ins' own digits are left alone;
+  tail, a map id (16 digits) and the stand-ins' own digits are left alone. In text they must include a
+  letter a-f, so a phone or order number ("+447911123456", "202612210040") is left alone; the
+  tradeoff is that an all-digit address in the middle of a sentence is too. As a whole value or after
+  a colon (a key), twelve digits are hidden letters or not;
 - the Entities audit (`ha_entities_audit`) sends no state for a distance sensor (`distance`,
   `scanner_distance`): that state is a reading. The entity and its type are sent.
 
@@ -113,12 +116,17 @@ For Assign, three or more hex bytes in the receiver source beside its stand-ins,
 character or none between them (`C4-7C:8D-6A:12-34`, `C4 7C 8D`, `c4.7c.8d`, `c4/7c/8d`, `c4,7c,8d`),
 count as a guess. A trimmed caller's receiver is matched only by its stand-in (an address) or a Home
 Assistant device's whole name, never by part of a name, so a typed fragment ("c47c8", "a8032abcd")
-finds nothing; an ambiguous name answers as "no device" without naming the devices. A trimmed caller's
+finds nothing; an ambiguous name answers as "no device" without naming the devices. The typed-hex check
+runs on the source's slug too (any run of separators as one), and a whole name typed without a
+stand-in is accepted only if it holds nothing the trim would hide: "Kitchen proxy (C4:7C:…)" is shown
+to a member as "Kitchen proxy (HIDDEN-…)", so typing its real name means guessing the address. A trimmed caller's
 area is checked before the receiver, so a bad area answers the same whether the receiver was found.
 
 A device's "how known" (`device_how_known`) works from fields the screen sends, some of them only
-echoed into its sentence (`company_name`, `service_owner`, `maker_guess`, the names, `address`); for a
-trimmed caller those keep the stand-ins they were sent as, never their real values. A member's Follow
+echoed into its sentence; for a trimmed caller every string in them, at any depth (`service_uuids`,
+`all_addresses`, `device`), keeps the stand-in it was sent as, never its real value, and the raw
+payload bytes (`manufacturer_data`, `service_data`) are left out, as the trimmed screen has them empty
+anyway. A member's Follow
 writes no label: a label makes the device's Home Assistant entities, whose ids and attributes carry its
 address, and labelling is an administrator's while the switch is on. Their Follow works without one. And `tags_status` gives a trimmed caller a tag id only for a followed
 key this house knows: labelled, or in its device registry, which includes devices seen lately (the
@@ -258,6 +266,11 @@ script or automation a member starts runs as that member, so it is refused too w
 | static paths (`panel.py`) | the panel's own files, icons | none needed: shipped files only |
 
 ## Outside PadSpan's answers (not changed)
+
+- **`dump_devices`' notification.** When an administrator or an automation runs
+  `padspan_ha.dump_devices` (without `notify: false`), it posts a Home Assistant persistent
+  notification listing the labelled devices by label and room. Every signed-in user sees persistent
+  notifications, and an administrator's auto-label can be a device's address.
 
 - **Home Assistant's tags (Follow + room-change tags).** With "room-change tags" on
   (`tags_room_events_enabled`, off by default), a followed device's move scans a Home Assistant tag

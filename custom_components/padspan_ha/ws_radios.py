@@ -28,7 +28,7 @@ from .const import (
 )
 from .bluetooth_live import get_bluetooth_live
 from .ws_calibration import _get_cal_store
-from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security, trims_for, unhidden_for, _TRIM_HIDDEN_RE, STALE_STAND_IN_MESSAGE, _invalidate_snapshot_cache, RadioDeviceIndex, finite_float, id_text
+from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security, trims_for, unhidden_for, hider_for, radio_slug, _TRIM_HIDDEN_RE, STALE_STAND_IN_MESSAGE, _invalidate_snapshot_cache, RadioDeviceIndex, finite_float, id_text
 from .util import ha_device_config_entries
 from .quiet_errors import note as _quiet_error
 
@@ -96,7 +96,9 @@ async def ws_radio_area_set(hass: HomeAssistant, connection, msg) -> None:
     # A trimmed screen has each receiver's address as a stand-in, so hex bytes beside them were typed: a whole or
     # partial address in any spelling (C4-7C:8D-6A:12-34, "C4 7C 8D", C4.7C.8D) would still find its device here
     # (RadioDeviceIndex matches names and parts of them), so it is refused.
-    if known and trimmed and _TYPED_HEX_RE.search(_TRIM_HIDDEN_RE.sub(" ", sent_source)):
+    # Checked on the source's slug too: RadioDeviceIndex matches by it, where any run of separators is one "_".
+    _bare = _TRIM_HIDDEN_RE.sub(" ", sent_source)
+    if known and trimmed and (_TYPED_HEX_RE.search(_bare) or _TYPED_HEX_RE.search(radio_slug(_bare))):
         known = False
     if not known:
         connection.send_error(msg["id"], "not_found", STALE_STAND_IN_MESSAGE)
@@ -122,6 +124,13 @@ async def ws_radio_area_set(hass: HomeAssistant, connection, msg) -> None:
             # ambiguous one names no devices.
             if trimmed and match.reason not in (("mac", "name") if source != sent_source else ("name",)):
                 match = match._replace(device=None, candidates=[])
+            # Typed, not a stand-in: a whole name is accepted only when it holds nothing the trim would hide (a name
+            # such as "Kitchen proxy (C4:7C:…)" is shown to them hidden, so typing it means guessing the address).
+            if trimmed and source == sent_source and match.device is not None:
+                _hide = await hider_for(hass, connection)
+                _label = str(getattr(match.device, "name_by_user", None) or getattr(match.device, "name", None) or "")
+                if _hide is not None and _hide(_label) != _label:
+                    match = match._replace(device=None, candidates=[])
             if match.device is not None:
                 dev_id = match.device.id
             ambiguous = match.candidates

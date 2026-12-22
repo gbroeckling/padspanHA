@@ -437,7 +437,9 @@ _TRIM_IB_FRAG_RE = re.compile(r"(?i)(?<=ibeacon )[0-9a-f]{8}(?![0-9a-f])")
 _TRIM_MAC_TAIL_RE = re.compile(r"(?<=\()[0-9A-Fa-f]{2}([:-])[0-9A-Fa-f]{2}\1[0-9A-Fa-f]{2}(?=\))")
 # Twelve hex digits standing alone anywhere in text ("D0C050D1E9C4, from its company number."). Not after a dot, a
 # dash or an underscore, nor inside a longer run: an entity id's tail, a stand-in's own digits, a ps_ ID, a map id.
-_TRIM_MAC_WORD_RE = re.compile(r"(?<![0-9A-Za-z_.-])[0-9A-Fa-f]{12}(?![0-9A-Za-z_-])")
+# With a letter a-f among them: twelve digits alone in text are more often a phone or order number than an address
+# (a digits-only address is still hidden as a whole value or after a colon, _TRIM_MAC_BARE_RE).
+_TRIM_MAC_WORD_RE = re.compile(r"(?<![0-9A-Za-z_.-])(?=[0-9]{0,11}[A-Fa-f])[0-9A-Fa-f]{12}(?![0-9A-Za-z_-])")
 _HIDDEN_MAX = 50000          # stand-ins kept for the way back and memoised; the least used go first
 _DATA_HIDDEN = "_enhanced_security_hidden"
 _DATA_HIDDEN_LOCK = "_enhanced_security_hidden_lock"
@@ -524,7 +526,7 @@ def _plain(s: str, ctx: str | None) -> bool:
         return True
     if ":" in s or "_" in s or "-" in s or "ibeacon " in s.lower():
         return False
-    return not _TRIM_MAC_WORD_RE.search(s)
+    return not (_TRIM_MAC_WORD_RE.search(s) or (len(s) == 12 and _TRIM_MAC_BARE_RE.match(s)))
 
 
 def _would_hide(h: dict, s: str, ctx: str | None = None) -> bool:

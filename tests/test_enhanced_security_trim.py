@@ -1336,3 +1336,70 @@ def test_a_partial_address_in_any_name_is_hidden():
     assert _UUID_RAW[:8] not in out["a"] and "6A-12-99" not in out["b"] and "6A:12:99" not in out["c"]
     assert out["d"] == "ATC_6A1234", "an advertised name is the device's own (documented)"
     assert out["e"] == "Lunch (12:30)"
+
+
+# ── eighth review (2026-12-22) ───────────────────────────────────────────────
+
+def test_how_known_never_hands_describe_a_real_value_at_any_depth(monkeypatch):
+    """Nested fields (service_uuids, all_addresses, device) keep the stand-ins a member sent, and the raw payload
+    bytes are left out (the eighth review's probe29); a member's ordinary object gets the answer it always did."""
+    from custom_components.padspan_ha import ws_objects as O
+    h, member = _house(True), _conn(False)
+    st = h.data[DOMAIN][DATA_SETTINGS]
+    st.get = lambda k, d=None: st.data.get(k, d)
+    tok = _tf(h, member, _MAC1)
+    seen = []
+    real_describe = O._describe
+    monkeypatch.setattr(O, "_describe", lambda obj, *a: seen.append(obj) or real_describe(obj, *a))
+    sent = {"address": tok, "manufacturer_data": {"76": tok}, "service_data": {"fe95": tok}, "service_uuids": [tok],
+            "all_addresses": [tok], "device": {"name": tok, "model": [tok]}, "company_name": "Apple, Inc."}
+    _run(O.ws_device_how_known(h, member, {"id": 1, "object": sent}))
+    member.send_error.assert_not_called()
+    assert _flat(_MAC1) not in _flat(json.dumps(seen[-1])), seen[-1]
+    assert "manufacturer_data" not in seen[-1] and "service_data" not in seen[-1]
+    # An administrator's goes to describe() as sent.
+    admin = _conn(True)
+    _run(O.ws_device_how_known(h, admin, {"id": 2, "object": {"address": _MAC1, "manufacturer_data": {"76": "0x10"}}}))
+    assert seen[-1]["address"] == _MAC1 and seen[-1]["manufacturer_data"] == {"76": "0x10"}
+
+
+@pytest.mark.parametrize("typed", ["Kitchen proxy (C4:7C:8D:6A:12:34)", "kitchen proxy c4 7c 8d 6a 12 34",
+                                   "kitchen proxy c4 - 7c - 8d - 6a - 12 - 34", "kitchen proxy c4  7c  8d  6a  12  34",
+                                   "kitchen proxy c4 - 7c - 8d - 6a - 12 - 35", "Kitchen proxy"])
+def test_assign_never_confirms_a_receiver_named_by_its_address(monkeypatch, typed):
+    """The eighth review's probe30: whatever the separators, a typed name that spells the receiver's address finds
+    nothing, and a name that holds an address is never matched from typing."""
+    from custom_components.padspan_ha import ws_radios as R
+    dev = SimpleNamespace(id="dev_scanner", name=f"Kitchen proxy ({_MAC1})", name_by_user=None)
+
+    def _resolve(s):
+        slug = C.radio_slug(s)
+        if slug == C.radio_slug(dev.name) or slug == "kitchen_proxy":
+            return C.RadioMatch(dev, "name", [])
+        return C.RadioMatch(None, "none", [])
+    monkeypatch.setattr(R, "RadioDeviceIndex", lambda hass: SimpleNamespace(resolve=_resolve))
+    monkeypatch.setattr(R.area_registry, "async_get", lambda hass: SimpleNamespace(
+        async_list_areas=lambda: [SimpleNamespace(name="Kitchen", id="kitchen")]), raising=False)
+    updated = []
+    monkeypatch.setattr(R.device_registry, "async_get", lambda hass: SimpleNamespace(
+        async_update_device=lambda d, area_id: updated.append(d)), raising=False)
+    monkeypatch.setattr(R, "_invalidate_snapshot_cache", lambda hass: None)
+    h, conn = _house(True), _conn(False)
+    _run(R.ws_radio_area_set(h, conn, {"id": 1, "source": typed, "area_name": "Kitchen"}))
+    assert conn.send_error.call_args.args[1] in ("not_found", "device_not_found") and not updated
+    # By the stand-in the member's screen shows, it is found.
+    shown = _tf(h, conn, _MAC1)
+    monkeypatch.setattr(R, "RadioDeviceIndex", lambda hass: SimpleNamespace(
+        resolve=lambda s: C.RadioMatch(dev, "mac", []) if s == _MAC1 else C.RadioMatch(None, "none", [])))
+    conn = _conn(False)
+    _run(R.ws_radio_area_set(h, conn, {"id": 2, "source": shown, "area_name": "Kitchen"}))
+    conn.send_error.assert_not_called()
+    assert updated == ["dev_scanner"]
+
+
+def test_phone_and_order_numbers_in_text_stay():
+    out = _tf(_house(True), _conn(False), {"a": "Call +447911123456 or order 202612210040", "b": "202612210040",
+                                           "c": f"from {_ESP} today", "d": "ble:202612210040"})
+    assert out["a"] == "Call +447911123456 or order 202612210040"
+    assert out["b"].startswith("HIDDEN-") and out["d"].startswith("ble:HIDDEN-"), "a whole value or a key: hidden"
+    assert _ESP not in out["c"]
