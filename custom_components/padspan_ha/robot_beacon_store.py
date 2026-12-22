@@ -186,6 +186,8 @@ class BeaconStore:
             self.data["rev"] = int(self.data.get("rev") or 0) + 1
             await self._save()
 
+    async_save = async_save_manifest       # the stores' common name: a floor's move and its Undo save the survey cells by it
+
     def months(self) -> list[str]:
         return sorted(self.data.get("months") or {})
 

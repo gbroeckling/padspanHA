@@ -36,9 +36,12 @@ automatic line-up's Undo would put back), the points it recorded (calibration po
 for review) and its Wi-Fi readings. A scan's correction leaves those where they are because it changes a plan's SIZE,
 which a robovac's lidar metres never share (scan_correct.py); a floor's move changes no size, only where the whole
 floor lies, so the robovac's map and everything it recorded, moved alike, still agree with each other, with the floor,
-and with every stop it records next through the moved link. What the robovac's own programs learned in cells (the
-Beacon program's floor reached and its readings) stays: a clean driven under the link before is no longer offered by
-their own rule (another link, another frame), and the floor reached grows again from the next cleans. Pieces a draft
+and with every stop it records next through the moved link. The Beacon program's survey cells (its held-out test
+spots, kept per floor in the house's metres) move with the floor, so a still recorded through the moved link is held
+to the spots where they now lie. The rest of what it learned in cells (its floor reached) and its readings stay: a
+reading recorded through another link than the robovac's now never becomes a point (robot_beacon._todo, the rule for
+every way its readings go in), and the floor reached grows again from the next cleans. While a robovac cleans with the
+Beacon program recording, or is on a room location run, a move and an Undo are refused plainly (_running). Pieces a draft
 of Live Aboard holds from the Plans tool (plan_ai_pending) are not in the file to move: the 3D house refuses the note
 on every save (house3d_store._piece), so only the editor's unsaved draft ever holds one.
 
@@ -102,6 +105,7 @@ POSE_SAME = 1e-5
 _LOCK = "floor_stack_lock"
 RECORDS = "records"              # the ledger's name for the scan records' store (scan_history.async_get_store)
 ROBOVAC = "vacuum:"              # ...and for a robovac's own store, with its robot id (robot_fleet)
+BEACON = "beacon"                # ...and for the Beacon program's manifest (robot_beacon_store): its survey cells, per floor
 LINK_FIELDS = (("to_m",), ("dock",), ("fit",), ("before_anchor",), ("auto_linked", "before"))   # what a move changes of a link
 MOVES_KEPT = 5                   # each floor's moves its ledger keeps, the newest: an older one's way back is its backup
 
@@ -712,22 +716,28 @@ def _moved_link(lk: dict[str, Any], move: tuple) -> dict[str, Any]:
     return out
 
 
-def _moved_spots(items: Any, floor: str, move: tuple) -> Any:
-    """A robovac's own records of where it stood (its walker's points, its Wi-Fi readings), those on this floor moved."""
+def _moved_spots(items: Any, floor: str | None, move: tuple) -> Any:
+    """A robovac's own records of where it stood (its walker's points, its Wi-Fi readings), those on this floor moved;
+    floor None: every one (the Beacon program's survey cells, a list of the floor's own)."""
     if not isinstance(items, list):
         return items
     out = []
     for r in items:
-        if isinstance(r, dict) and str(r.get("floor_id") or "") == floor and r.get("x_m") is not None and r.get("y_m") is not None:
+        if _on_spot(r, floor):
             x, y = SH.moved((r["x_m"], r["y_m"]), *move)
             r = {**r, "x_m": x, "y_m": y}
         out.append(r)
     return out
 
 
-def _on_spot(r: Any, floor: str) -> bool:
-    """A robovac's record of where it stood that a move of `floor` moves (_moved_spots' own test)."""
-    return isinstance(r, dict) and str(r.get("floor_id") or "") == floor and r.get("x_m") is not None and r.get("y_m") is not None
+def _on_spot(r: Any, floor: str | None) -> bool:
+    """A record of where a robovac stood that a move of `floor` moves (floor None: a list of the floor's own)."""
+    return isinstance(r, dict) and (floor is None or str(r.get("floor_id") or "") == floor) and r.get("x_m") is not None and r.get("y_m") is not None
+
+
+def _list_floor(store: str, floor: str) -> str | None:
+    """The floor a list's entries are tested for (_on_spot): the Beacon program's survey cells are kept per floor."""
+    return None if store == BEACON else floor
 
 
 def _back(p: Any, move: tuple) -> list[float]:
@@ -747,14 +757,16 @@ def _ledger_item(store: str, path: list, was: Any, now: Any, floor: str, move: t
     """What a move's Undo needs of a scan record or a robovac record it changed, never the whole record (a record's
     details, a robovac's thousands of readings): each field the move changed, as it was, with a fingerprint of how the
     move left it (a record: its placement and each room's Take; a link: LINK_FIELDS); for a list (a robovac's walker
-    points, its Wi-Fi readings) each entry of the floor it moved, by a fingerprint of the entry as left, with where it
-    stood only where turning the move back doesn't give it to the millimetre."""
+    points, its Wi-Fi readings, the Beacon program's survey cells) each entry of the floor it moved, by a fingerprint of
+    the entry as left, with where it stood only where turning the move back doesn't give it to the millimetre. A list's
+    `was` and `now` pair entry for entry: the list as it stood when the move wrote it, and what it wrote (_moved_spots)."""
     from . import scan_correct as SC  # noqa: PLC0415
     item: dict[str, Any] = {"store": store, "path": path}
-    if path[0] in ("pending", "wifi"):
+    if store == BEACON or path[0] in ("pending", "wifi"):
+        fl = _list_floor(store, floor)
         entries = []
         for a, b in zip(was if isinstance(was, list) else [], now if isinstance(now, list) else []):
-            if _on_spot(a, floor) and _on_spot(b, floor):
+            if _on_spot(a, fl) and _on_spot(b, fl):
                 e = [_spot_fp(b)]
                 if json.dumps(_back((b["x_m"], b["y_m"]), move)) != json.dumps([a["x_m"], a["y_m"]]):
                     e += [a["x_m"], a["y_m"]]
@@ -789,30 +801,36 @@ def _with(d: dict, at: list, value: Any) -> dict:
     return out
 
 
-def _put_back_item(it: dict, data: dict, floor: str, move: tuple | None) -> tuple[int, int]:
+def _put_back_item(it: dict, data: dict, floor: str, move: tuple | None, linked_back: bool = False) -> tuple[int, int]:
     """One compact ledger item (_ledger_item) put back on its store's data: each field still as the move left it, each
-    list entry still that, there (the move turned back); (put back, left as changed since). Records are replaced, never
-    edited in place (an executor may be reading them)."""
+    list entry still that, there (the move turned back); (put back, left as changed since). A list's entry of the floor
+    the ledger doesn't hold (recorded, or changed, since the move) is in the frame the move left: turned back with the
+    rest where its robovac's link went back exactly (`linked_back`: what it recorded since went through the moved link),
+    else left and counted. Records are replaced, never edited in place (an executor may be reading them)."""
     from . import scan_correct as SC  # noqa: PLC0415
     cur = SC._get(data, it["path"])  # noqa: SLF001
     done = left = 0
     if "entries" in it:
         if not isinstance(cur, list) or move is None:
             return 0, 0
+        fl = _list_floor(it["store"], floor)
         want: dict[str, list] = {}
         for e in it["entries"]:
             want.setdefault(e[0], []).append(e[1:] or None)
         out = []
         for r in cur:
-            spots = want.get(_spot_fp(r)) if _on_spot(r, floor) else None
-            if spots:
-                was = spots.pop() or _back((r["x_m"], r["y_m"]), move)
-                r = {**r, "x_m": was[0], "y_m": was[1]}
-                done += 1
+            if _on_spot(r, fl):
+                spots = want.get(_spot_fp(r))
+                if spots or linked_back:
+                    was = (spots.pop() if spots else None) or _back((r["x_m"], r["y_m"]), move)
+                    r = {**r, "x_m": was[0], "y_m": was[1]}
+                    done += 1
+                else:
+                    left += 1
             out.append(r)
         if done:
             SC._put(data, it["path"], out)  # noqa: SLF001
-        return done, 0
+        return done, left
     if not isinstance(cur, dict):
         return 0, len(it.get("fields") or [])
     new = cur
@@ -828,30 +846,35 @@ def _put_back_item(it: dict, data: dict, floor: str, move: tuple | None) -> tupl
 
 
 def _running(hass: HomeAssistant, stores: list) -> list[str]:
-    """The robovacs (of these stores) with a room location run going or starting: its stops are worked out through a
-    copy of its link taken at its start (vacuum_run), so a floor's move or Undo under it would leave what it records
-    next in the frame the floor left."""
+    """The robovacs (of these stores) with a room location run going or starting, or a clean the Beacon program has
+    open (robot_beacon: its outing): each records where it stands through the link of the moment into records no move
+    carries (a run's stops through a copy of its link taken at its start, vacuum_run; the program's pauses and stills
+    in its own store), so a floor's move or Undo under it would leave them in the frame the floor left."""
     from . import robot_fleet as RF  # noqa: PLC0415
     from .vacuum_run import engine_now  # noqa: PLC0415
     out = []
     for vs in stores:
         eng = engine_now(hass, vs)
-        if eng is not None and (eng.running or getattr(eng, "_starting", False)):
+        if (eng is not None and (eng.running or getattr(eng, "_starting", False))) \
+                or getattr(getattr(vs, "_beacon", None), "o", None) is not None:
             out.append(RF.name_of(hass, vs))
     return out
 
 
 def _refuse_running(names: list[str]) -> None:
     if names:
-        raise Refused("robovac_running", "The robovac " + ", ".join(names) + " is on a room location run. Let it finish, or stop it on "
-                      "its card, then try again: nothing was changed.", robovac=", ".join(names))
+        raise Refused("robovac_running", "The robovac " + ", ".join(names) + " is cleaning or on a room location run. Let it finish, or "
+                      "stop it on its card, then try again: nothing was changed.", robovac=", ".join(names))
 
 
 def _more_stores(hass: HomeAssistant) -> dict[str, Any]:
     """The stores a floor's move writes beyond a scan's correction's (scan_correct._stores), by the ledger's names:
-    the scan records', each robovac's. Each holds `.data` and saves with async_save()."""
+    the scan records', each robovac's, the Beacon program's manifest once loaded. Each holds `.data` and saves with
+    async_save()."""
+    from . import robot_beacon_store as BS  # noqa: PLC0415
     from . import robot_fleet as RF  # noqa: PLC0415
-    return {RECORDS: hass.data.get(DOMAIN, {}).get(DATA_SCAN_HISTORY), **{ROBOVAC + str(vs.robot_id): vs for vs in RF.loaded(hass)}}
+    dom = hass.data.get(DOMAIN, {})
+    return {RECORDS: dom.get(DATA_SCAN_HISTORY), **{ROBOVAC + str(vs.robot_id): vs for vs in RF.loaded(hass)}, BEACON: dom.get(BS.DATA_STORE)}
 
 
 def _backup_keys(robots: list[str]) -> list[str]:
@@ -885,8 +908,12 @@ async def move_floor(hass: HomeAssistant, floor_id: str, accept_warning: bool = 
     carry, plans = w["carry"], w["plans"]
     hs, rec_ids = _records_on(hass, floor_id)
     robots = _robots(hass, floor_id)
-    # A robovac's room location run going: refused plainly, never ended (its clean and what it records stay whole).
+    # A robovac cleaning with the Beacon program recording, or on a room location run: refused plainly, never ended
+    # (its clean and what it records stay whole).
     _refuse_running(_running(hass, [vs for vs, _paths in robots]))
+    if robots:
+        from . import robot_beacon_store as BS  # noqa: PLC0415
+        await BS.store_for(hass)                      # the Beacon program's survey cells move with the floor (else: as loaded)
     backup_id = await _auto_backup(hass, "Before moving the floor '" + floor_id + "' over the floor below",
                                    _backup_keys([str(vs.robot_id) for vs, _paths in robots]))
     if not backup_id:
@@ -899,8 +926,7 @@ async def move_floor(hass: HomeAssistant, floor_id: str, accept_warning: bool = 
                           carry["map_id"], carry["map_id"], points) \
             + [("maps", ["maps", {"id": mid}]) for mid in [m["id"] for m in plans] + _kept_maps(ms, floor_id)] \
             + [("house3d", ["lights", eid]) for eid in w["runs"]] \
-            + [(RECORDS, [SH.KEY, rid]) for rid in rec_ids] \
-            + [(ROBOVAC + str(vs.robot_id), q) for vs, qs in robots for q in qs]:
+            + [(RECORDS, [SH.KEY, rid]) for rid in rec_ids]:
         if path not in paths:                         # each record once: a second copy would find the first put back
             paths.append(path)
     before = []
@@ -912,6 +938,7 @@ async def move_floor(hass: HomeAssistant, floor_id: str, accept_warning: bool = 
     place = {m["id"]: {"before": copy.deepcopy(mdl.map_transform(m["id"])), "note": copy.deepcopy(notes.get(m["id"]))} for m in plans}
     had, prior = LEDGER in mdl.data, mdl.data.get(LEDGER)
     moved: dict[str, int] = {}
+    written: list[dict] = []                          # the robovacs' and the survey cells' ledger items, as written
     try:
         for m in plans:
             await mdl.async_put_map_placement(m["id"], SH.compose(place[m["id"]]["before"], *move), place[m["id"]]["note"])
@@ -943,25 +970,35 @@ async def move_floor(hass: HomeAssistant, floor_id: str, accept_warning: bool = 
                 hs.data[SH.KEY][rid] = _moved_record(hs.data[SH.KEY][rid], move, was, now)
             await hs.async_save()
             moved["scans"] = len(rec_ids)
-        for vs, qs in robots:
-            _refuse_running(_running(hass, [vs]))     # one started since: everything put back (below), its run whole
-            if ["link"] in qs:
-                vs.data["link"] = _moved_link(vs.data["link"], move)
-            if ["pending"] in qs:
-                vs.data["pending"] = _moved_spots(vs.data.get("pending"), floor_id, move)
-            if any(q[0] == "wifi" for q in qs):
-                vs.data["wifi"] = {**vs.data["wifi"], **{q[1]: _moved_spots(vs.data["wifi"].get(q[1]), floor_id, move) for q in qs if q[0] == "wifi"}}
+        # The robovacs and the Beacon program's survey cells last: a last look at every robovac (one started since
+        # refuses the move, everything put back below, nothing of any robovac yet changed), then each written with no
+        # await from that look to the last write, its ledger item built from what stood there then and what the move
+        # wrote, pair for pair (a reading added or dropped while the rest moved shifts no pair); then saved.
+        robots = _robots(hass, floor_id)
+        _refuse_running(_running(hass, [vs for vs, _qs in robots]))
+        bst = stores.get(BEACON)
+        cells = ((getattr(bst, "data", None) or {}).get("survey") or {}).get(floor_id)
+        for name, data, q in [*((ROBOVAC + str(vs.robot_id), vs.data, q) for vs, qs in robots for q in qs),
+                              *([(BEACON, bst.data, ["survey", floor_id])] if isinstance(cells, list) and cells else [])]:
+            cur = SC._get(data, q)  # noqa: SLF001
+            new = _moved_link(cur, move) if q == ["link"] else _moved_spots(cur, _list_floor(name, floor_id), move)
+            data[q[0]] = new if len(q) == 1 else {**data[q[0]], q[1]: new}       # replaced, never edited in place
+            written.append(_ledger_item(name, q, cur, new, floor_id, move))
+        for vs, _qs in robots:
             await vs.async_save()
+        if any(it["store"] == BEACON for it in written):
+            await bst.async_save()
         moved.update(plans=len(plans) - w["robovac_maps"], robovac_maps=w["robovac_maps"], robovac_points=w["robovac_points"],
                      robovacs=sum(1 for _vs, qs in robots if ["link"] in qs))
         items = []
         for b in before:
             s_ = stores.get(b["store"])
             now_v = SC._get(getattr(s_, "data", None), b["path"]) if s_ is not None else SC._GONE  # noqa: SLF001
-            if b["store"] == RECORDS or b["store"].startswith(ROBOVAC):
+            if b["store"] == RECORDS:
                 items.append(_ledger_item(b["store"], b["path"], b["before"][0] if b["before"] else SC._GONE, now_v, floor_id, move))  # noqa: SLF001
             else:
                 items.append({**b, "after": SC._fp(now_v)})  # noqa: SLF001
+        items += written
         s = p["suggest"]
         entry = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "lower": lower["id"], "lower_name": lower["name"], "backup_id": backup_id,
                  "items": items, "move": {"turn": move[0], "about": list(move[1]), "shift": list(move[2])}, "source": p["source"],
@@ -977,7 +1014,8 @@ async def move_floor(hass: HomeAssistant, floor_id: str, accept_warning: bool = 
             mdl.data[LEDGER] = prior
         else:
             mdl.data.pop(LEDGER, None)
-        await _put_back(hass, before, force=True)
+        # The robovacs only as far as they were written (what they recorded meanwhile with them, _put_back_item).
+        await _put_back(hass, before + written, force=True, floor=floor_id, move={"turn": move[0], "about": list(move[1]), "shift": list(move[2])})
         for mid, v in place.items():
             await mdl.async_put_map_placement(mid, v["before"], v["note"], exact=True)
         if isinstance(err, Refused):
@@ -997,25 +1035,30 @@ async def _put_back(hass: HomeAssistant, items: list[dict], force: bool = False,
     correction's own put-back for its stores; for the scan records' and the robovacs' the ledger's fields and list
     entries one by one (_put_back_item: a robovac's link rewritten by its own work since, or readings added while it
     cleaned, never keep the rest from going back), the robovacs' first and at once, after a last look that none of them
-    has a run going (_running). (put back, left as changed since, the robovacs with something left so, by name)."""
+    has a run going (_running); each robovac's link before its lists, so what it recorded since through the moved link
+    goes back with it where the link went back exactly. (put back, left as changed since, the robovacs with something
+    left so, by name)."""
     from . import robot_fleet as RF  # noqa: PLC0415
     from . import scan_correct as SC  # noqa: PLC0415 — the same put-back as a scan's correction: each record while still as left
     more = _more_stores(hass)
-    is_mine = lambda it: it["store"] == RECORDS or it["store"].startswith(ROBOVAC)  # noqa: E731
-    mine = [it for it in items if is_mine(it)]
+    is_mine = lambda it: it["store"] in (RECORDS, BEACON) or it["store"].startswith(ROBOVAC)  # noqa: E731
+    mine = sorted((it for it in items if is_mine(it)), key=lambda it: it["path"] != ["link"])
     if not force:
         _refuse_running(_running(hass, [more[n] for n in dict.fromkeys(it["store"] for it in mine) if n.startswith(ROBOVAC) and more.get(n) is not None]))
     mv = (float(move["turn"]), tuple(move["about"]), tuple(move["shift"])) if isinstance(move, dict) else None
     done = left = 0
     touched: dict[str, Any] = {}
     names: list[str] = []
+    linked_back: set[str] = set()
     for it in mine:
         s_ = more.get(it["store"])
         data = getattr(s_, "data", None)
         if data is None:
             continue
         if "fields" in it or "entries" in it:
-            d, lf = _put_back_item(it, data, floor, mv)
+            d, lf = _put_back_item(it, data, floor, mv, it["store"] in linked_back)
+            if it["path"] == ["link"] and it["store"].startswith(ROBOVAC) and not lf:
+                linked_back.add(it["store"])
         elif not force and SC._fp(SC._get(data, it["path"])) != it["after"]:  # noqa: SLF001
             d, lf = 0, 1
         else:
@@ -1051,6 +1094,9 @@ async def undo(hass: HomeAssistant, floor_id: str) -> dict[str, Any]:
                       "Restore the backup made before it instead (Manage, Data, Backup & Restore).")
     await _load_more(hass)
     await SH.async_get_store(hass)
+    if any(it.get("store") == BEACON for it in led.get("items") or []):
+        from . import robot_beacon_store as BS  # noqa: PLC0415
+        await BS.store_for(hass)                      # the survey cells the move carried go back too
     robots = sorted({it["store"][len(ROBOVAC):] for it in led.get("items") or [] if str(it.get("store") or "").startswith(ROBOVAC)})
     more = _more_stores(hass)
     _refuse_running(_running(hass, [more[ROBOVAC + r] for r in robots if more.get(ROBOVAC + r) is not None]))

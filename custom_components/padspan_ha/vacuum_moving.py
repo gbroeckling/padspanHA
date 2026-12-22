@@ -98,9 +98,10 @@ class MovingWifi:
         from .telemetry import bump as _b  # noqa: PLC0415
         _b(self.vs.hass, f"robot_wifi:{word}")
 
-    def after_tick(self, t_pos: float | None, xy: tuple[float, float] | None) -> None:
+    def after_tick(self, t_pos: float | None, xy: tuple[float, float] | None, to_m: Any) -> None:
         """The live link has just read the robot: t_pos when it asked Valetudo's map (None: it read
-        a camera), xy where that put the robot in metres. Starts one round, never two at once."""
+        a camera), xy where that put the robot in metres through to_m (the tick's own link: the store's may have
+        changed since, a floor moved under it while the tick saved). Starts one round, never two at once."""
         if not wanted(self.vs):
             return
         if self._on_day != _today():
@@ -108,7 +109,6 @@ class MovingWifi:
             self._bump("moving_on")
         if (self._task is not None and not self._task.done()) or time.monotonic() < self._idle_until:
             return
-        to_m = (self.vs.data.get("link") or {}).get("to_m")     # the link xy was worked out through
         self._task = self.vs.hass.async_create_background_task(
             self._async_round(t_pos, xy, to_m), "padspan_ha robot Wi-Fi while it cleans")
 

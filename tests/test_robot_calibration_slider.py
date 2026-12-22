@@ -512,6 +512,46 @@ async def test_an_earlier_clean_that_must_not_count_is_not_listed(house, why):
     assert (await rig.eng.async_earlier())["cleans"] == [] and cal.points == []
 
 
+async def test_readings_recorded_through_a_link_moved_since_never_become_points_until_it_is_put_back(house):
+    """Final check A1 (2026-12-22): the program records each pause and still with its place in the house's metres
+    through the link of the moment, in its own store no floor's move carries, and turns them into points later (a save
+    as it goes, the clean's end, an earlier clean added). One rule for every way in (_todo): a reading recorded through
+    another link than the robovac's now stays out; the link put back exactly (the move undone), it goes in as recorded."""
+    rig, cal, _b, _told = house
+    rig.vs.data["robot"]["level"] = "off"                                    # recorded, nothing in yet
+    rig.buffer = lambda: [{"source": s, "rssi_samples": [rssi_at(*rig.tag_xy(), s)] * 10} for s in RX]
+    out = await _clean_with_stills(rig)
+    rig.vs.data["robot"]["level"] = "heavy"
+    lk = rig.vs.data["link"]
+    rig.vs.data["link"] = {**lk, "to_m": [1.0, 0, 0.4, 0, 1.0, -0.2]}         # a floor's move since: turned and shifted
+    assert await rig.eng._add_points_safe(out["id"]) == 0 and cal.points == []
+    store = await rb.BS.store_for(rig.hass)
+    assert set(store.data["added"][out["id"]]["why"]) == {"checks"}, store.data["added"][out["id"]]["why"]
+    assert (await rig.eng.async_earlier())["cleans"] == [], "nor offered as an earlier clean"
+    rig.vs.data["link"] = lk                                                 # the move undone: the link exactly as it was
+    assert await rig.eng._add_points_safe(out["id"]) > 0 and cal.points
+
+
+async def test_a_place_worked_out_through_a_link_changed_since_is_never_observed(house):
+    """Final check C1: the store's tick works the robovac's place out through its link and saves (its walker's point)
+    before the program sees it; a floor moved meanwhile leaves the place in the frame the house left: no clean opened
+    or counted on it. Through the link as it is, the clean opens."""
+    rig, cal, _b, _told = house
+    rig.eng.start()
+    rig.mark()
+    rig.begin()
+    rig.vs.data["link"] = {**rig.lk, "to_m": [1.0, 0, 0.4, 0, 1.0, -0.2]}
+    await rig.tick()
+    await rig.drain()
+    assert rig.eng.o is None
+    rig.lk = rig.vs.data["link"]
+    await rig.tick()
+    await rig.drain()
+    assert rig.eng.o is not None
+    await rig.dock()
+    await rig.drain()
+
+
 async def test_an_earlier_clean_with_no_backup_is_left_for_the_next_press(house, monkeypatch):
     rig, cal, _b, _told = house
     old, _store = await _an_old_clean(rig)

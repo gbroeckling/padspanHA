@@ -1301,7 +1301,7 @@ class VacuumStore:
         # Wi-Fi while it cleans (off unless the owner turned it on): the position just read, and when
         # Valetudo was asked for it; a camera's picture is of an unknown moment, so its own map read then.
         from .vacuum_moving import moving_for  # noqa: PLC0415 — it imports this module
-        moving_for(self).after_tick(t_read if lk.get("read") == "url" else None, m)
+        moving_for(self).after_tick(t_read if lk.get("read") == "url" else None, m, to_m)
         # The Beacon improvement program (robot_beacon.py; off unless the owner turned it on): the truth track, natural
         # stills and the pause decision, from the spot just read.
         from .robot_beacon import beacon_for  # noqa: PLC0415 — it imports this module

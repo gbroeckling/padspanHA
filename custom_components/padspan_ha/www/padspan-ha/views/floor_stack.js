@@ -30,7 +30,7 @@ const WHY = () => ({ backup_failed: t("The safety backup couldn't be made, so no
   disagree: t("The house's evidence disagrees on where this floor sits. Check it before you move it."),
   weak: t("Only the outside walls say so, and few of them line up. Check it before you move it.") });
 const refusedText = (r) => (r && r.code === "robovac_running"
-  ? t("The robovac {name} is on a room location run. Let it finish, or stop it on its card, then try again: nothing was changed.", { name: r.robovac || "" })
+  ? t("The robovac {name} is cleaning or on a room location run. Let it finish, or stop it on its card, then try again: nothing was changed.", { name: r.robovac || "" })
   : null) || (r && WHY()[r.code]) || (r && r.message) || t("Nothing was changed.");
 /** A floor's moves in the check's answer, oldest first (one entry from before moves were listed is a list of one). */
 const movesOf = (moved, floor) => { const v = moved && moved[floor]; return Array.isArray(v) ? v : v ? [v] : []; };

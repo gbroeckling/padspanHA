@@ -235,7 +235,7 @@ const text = (n) => (n && n.textContent) || "";
   let root = await render(h);
   q(q(root, '[data-stack="line"]'), '[data-stack="open"]').click(); await settle(); root = await render(h);
   q(q(root, '[data-stack="card"]'), '[data-stack="move"]').click(); await settle(); root = await render(h);
-  check("Stack: a robovac on a run: the move refused plainly, naming it", text(q(root, '[data-stack="line"]')).includes("The robovac Dusty is on a room location run.") && !h.moved);
+  check("Stack: a robovac on a run: the move refused plainly, naming it", text(q(root, '[data-stack="line"]')).includes("The robovac Dusty is cleaning or on a room location run.") && !h.moved);
 }
 {
   const h = house({ left: true });

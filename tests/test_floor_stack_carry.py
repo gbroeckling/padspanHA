@@ -9,9 +9,11 @@ The made-up house of tests/test_floor_stack.py (an upper floor drawn 40 cm east 
 """
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 import math
+from types import SimpleNamespace
 
 import pytest
 
@@ -19,6 +21,7 @@ from custom_components.padspan_ha import fabric_truth
 from custom_components.padspan_ha import floor_stack as FS
 from custom_components.padspan_ha import house3d_store as H
 from custom_components.padspan_ha import plan_carry as PC
+from custom_components.padspan_ha import robot_beacon_store as BS
 from custom_components.padspan_ha import scan_history as SH
 from custom_components.padspan_ha import scan_lofts as SL
 from custom_components.padspan_ha import scan_stairs as SS
@@ -49,8 +52,9 @@ class _Robovac:
 def _house(monkeypatch, tmp_path, disk):  # noqa: F811
     """tests/test_floor_stack.py's house, and on its upper floor: a room scan s1 left where its upload put it with a
     doubt (the lofts' gate closed), a loft and a stairs flight kept from it, its record with a Take of the Office, the
-    record of a scan whose plan was deleted, carry-along's note of where the upper plan stood before, a light run, and a
-    robovac linked to its map rv there with two recorded points, a walker's point waiting and a Wi-Fi reading."""
+    record of a scan whose plan was deleted, carry-along's note of where the upper plan stood before, a light run, a
+    robovac linked to its map rv there with two recorded points, a walker's point waiting and a Wi-Fi reading, and the
+    Beacon program's survey cells on both floors (its manifest as loaded)."""
     h, conn, mdl, ms, cal = stack_house(monkeypatch, tmp_path, disk)
     office = copy.deepcopy(mdl.room_geometry_m()["Office"]["points_m"])
     bar = next(b for b in mdl.rf_barriers_m() if b.get("name") == "Office wall")
@@ -90,6 +94,14 @@ def _house(monkeypatch, tmp_path, disk):  # noqa: F811
                                  "before": {"floor_id": "upper", "map_id": "rv", "to_m": [0.05, 0.0, 0.5, 0.0, 0.05, 0.5]}}},
         "pending": [{"id": "vp_1", "x_m": 3.0, "y_m": 2.0, "floor_id": "upper"}, {"id": "vp_2", "x_m": 3.0, "y_m": 2.0, "floor_id": "main"}],
         "wifi": {"readings": [{"x_m": 3.0, "y_m": 2.5, "floor_id": "upper", "signal": -50}], "robot_ip": ""}, "fleet": []})
+    bst = BS.BeaconStore.__new__(BS.BeaconStore)
+
+    async def _keep(data):
+        pass
+    bst.hass, bst.data, bst._lock, bst.store = h, BS.empty_manifest(), asyncio.Lock(), SimpleNamespace(async_save=_keep)
+    bst.data["survey"] = {"upper": [{"id": "upper:5:4", "x_m": 2.75, "y_m": 2.25, "room": "Office", "seq": 1, "made": "bo_1"}],
+                          "main": [{"id": "main:4:4", "x_m": 2.25, "y_m": 2.25, "room": "Kitchen", "seq": 1, "made": "bo_1"}]}
+    h.data[DOMAIN][BS.DATA_STORE] = bst
     return h, conn, mdl, ms, cal
 
 
@@ -97,7 +109,8 @@ def _state(h, mdl, ms, cal) -> str:
     """Everything a floor's move writes, as text: what an Undo must put back exactly."""
     return json.dumps({"t": mdl.data["map_transforms"], "notes": mdl.data.get("plans_moved_from"), "geo": mdl.room_geometry_m(), "bars": mdl.rf_barriers_m(),
                        "maps": ms.data["maps"], "cal": cal.data["points"], "h3": {k: h.data[DOMAIN][DATA_HOUSE3D].data.get(k) for k in ("pieces", "lights")},
-                       "recs": h.data[DOMAIN]["scan_history"].data[SH.KEY], "robovac": h.data[DOMAIN][vi.DATA_VACUUM].data}, sort_keys=True, default=str)
+                       "recs": h.data[DOMAIN]["scan_history"].data[SH.KEY], "robovac": h.data[DOMAIN][vi.DATA_VACUUM].data,
+                       "survey": (getattr(h.data[DOMAIN].get(BS.DATA_STORE), "data", None) or {}).get("survey")}, sort_keys=True, default=str)
 
 
 def _same(a, b):
@@ -168,6 +181,9 @@ def test_the_robovac_moves_with_its_floor_and_undo_puts_every_part_back(monkeypa
     assert [p["x_m"] for p in vs["pending"]] == [pytest.approx(2.6, abs=0.03), 3.0] and vs["wifi"]["readings"][0]["x_m"] == pytest.approx(2.6, abs=0.03)
     assert mdl.map_transform("rv")["origin_x_m"] == pytest.approx(0.0, abs=0.03)
     assert next(p for p in cal.data["points"] if p["id"] == "cp_r")["x_m"] == pytest.approx(2.0, abs=0.03)
+    survey = h.data[DOMAIN][BS.DATA_STORE].data["survey"]
+    assert (survey["upper"][0]["x_m"], survey["upper"][0]["id"], survey["main"][0]["x_m"]) == (pytest.approx(2.35, abs=0.03), "upper:5:4", 2.25), \
+        "the Beacon program's test spots on the floor move with it, the floor below's stay"
     assert _call(FS.ws_floor_stack_undo, h, conn, floor_id="upper")["left_as_is"] == 0
     assert _state(h, mdl, ms, cal) == was, "everything as it was"
 
@@ -320,7 +336,8 @@ def test_a_robovac_on_a_run_refuses_the_move_and_its_undo_plainly_never_ends_the
 def test_undo_puts_the_robovac_back_field_by_field_and_reading_by_reading(monkeypatch, tmp_path, disk):  # noqa: F811
     """B1: the robovac's link is rewritten by its own work and Wi-Fi readings are added every few seconds while it
     cleans, so whole records are never still as the move left them. Each field the move changed and each reading it
-    moved goes back exactly (a turned move too); what was added since stays."""
+    moved goes back exactly (a turned move too). What it recorded since went through the moved link, which went back
+    exactly: turned back with it (final check B2), so nothing is left in the frame the floor left."""
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     _turned(monkeypatch)
     vs = _cleaned(h)
@@ -333,25 +350,33 @@ def test_undo_puts_the_robovac_back_field_by_field_and_reading_by_reading(monkey
     new = {"kind": "moving", "ts": 9999.0, "x_m": 4.0, "y_m": 3.0, "floor_id": "upper", "room": "Office", "signal": -50}
     vs["wifi"]["moving"].append(new)
     vs["pending"].append({"id": "vp_3", "x_m": 2.2, "y_m": 2.2, "floor_id": "upper"})
+    led = mdl.data[FS.LEDGER]["upper"][-1]["move"]
+    mv = (led["turn"], tuple(led["about"]), tuple(led["shift"]))
     out = _call(FS.ws_floor_stack_undo, h, conn, floor_id="upper")
     assert out["ok"] is True and out["left_as_is"] == 0 and "left_robovac" not in out
     want["robovac"]["link"].update(footprint={"w": 10}, backup={"at": "2026-12-22 01:00", "pending": True})
-    want["robovac"]["wifi"]["moving"].append(new)
-    want["robovac"]["pending"].append({"id": "vp_3", "x_m": 2.2, "y_m": 2.2, "floor_id": "upper"})
-    assert json.loads(_state(h, mdl, ms, cal)) == want, "every part the move moved back to the millimetre, what came since kept"
+    nx, ny = FS._back((4.0, 3.0), mv)  # noqa: SLF001
+    px, py = FS._back((2.2, 2.2), mv)  # noqa: SLF001
+    want["robovac"]["wifi"]["moving"].append({**new, "x_m": nx, "y_m": ny})
+    want["robovac"]["pending"].append({"id": "vp_3", "x_m": px, "y_m": py, "floor_id": "upper"})
+    assert (nx, ny) != (4.0, 3.0)
+    assert json.loads(_state(h, mdl, ms, cal)) == want, "every part the move moved back to the millimetre, what came since turned back with it"
 
 
 def test_a_link_made_again_since_is_left_and_the_robovac_is_named(monkeypatch, tmp_path, disk):  # noqa: F811
     """B1: the link's turn and shift made again since the move (the owner lined the robovac up again): left as it is,
-    and the answer names the robovac; the rest of the link and its readings go back."""
+    and the answer names the robovac; the rest of the link and its readings go back. A reading recorded since through
+    the link made again is left too, counted (final check B2)."""
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     vs = h.data[DOMAIN][vi.DATA_VACUUM].data
     dock = copy.deepcopy(vs["link"]["dock"])
     assert _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")["ok"] is True
     vs["link"] = {**vs["link"], "to_m": [0.05, 0.0, 2.0, 0.0, 0.05, 2.0]}
+    vs["wifi"]["readings"].append({"x_m": 4.0, "y_m": 3.0, "floor_id": "upper", "signal": -48})
     out = _call(FS.ws_floor_stack_undo, h, conn, floor_id="upper")
-    assert out["ok"] is True and out["left_as_is"] == 1 and out["left_robovac"] == "Robovac 1"
+    assert out["ok"] is True and out["left_as_is"] == 2 and out["left_robovac"] == "Robovac 1"
     assert vs["link"]["to_m"] == [0.05, 0.0, 2.0, 0.0, 0.05, 2.0] and vs["link"]["dock"] == dock and vs["wifi"]["readings"][0]["x_m"] == 3.0
+    assert vs["wifi"]["readings"][1] == {"x_m": 4.0, "y_m": 3.0, "floor_id": "upper", "signal": -48}
 
 
 def test_the_ledger_keeps_what_undo_needs_and_only_the_newest_moves(monkeypatch, tmp_path, disk):  # noqa: F811
@@ -391,3 +416,72 @@ def test_a_floors_move_and_its_undo_hold_the_scan_records_lock(monkeypatch, tmp_
     _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")
     _call(FS.ws_floor_stack_undo, h, conn, floor_id="upper")
     assert held == [True, True]
+
+
+# ═══ Final check, 2026-12-22: the Beacon program's clean, the robovac written at once ═══
+
+def _meanwhile(monkeypatch, do):
+    """`do` run while the move is under way: after the plans moved, before anything of the robovac."""
+    real = PC.write_moves
+
+    async def wrapped(*a, **k):
+        do()
+        return await real(*a, **k)
+    monkeypatch.setattr(PC, "write_moves", wrapped)
+
+
+def test_a_robovac_cleaning_with_the_beacon_program_refuses_the_move_and_its_undo_plainly(monkeypatch, tmp_path, disk):  # noqa: F811
+    """A1: the program records each pause and still through the link of the moment into its own store, which no move
+    carries: a move or an Undo under its clean would leave them in the frame the floor left. Refused plainly while its
+    clean is open, never ended; one opening while the move is under way puts everything back, the reading the robovac
+    recorded meanwhile kept (C2: no robovac is written before every one is looked at)."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    rv = h.data[DOMAIN][vi.DATA_VACUUM]
+    was = _state(h, mdl, ms, cal)
+    rv._beacon = SimpleNamespace(o={"id": "bo_1"})
+    out = _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")
+    assert out["ok"] is False and out["code"] == "robovac_running" and out["robovac"] == "Robovac 1" and _state(h, mdl, ms, cal) == was
+    assert rv._beacon.o == {"id": "bo_1"}, "the clean is left going"
+    rv._beacon.o = None
+    new = {"x_m": 4.0, "y_m": 3.0, "floor_id": "upper", "signal": -48}
+
+    def opens():
+        rv.data["wifi"]["readings"].append(dict(new))
+        rv._beacon.o = {"id": "bo_2"}
+    real = PC.write_moves
+    _meanwhile(monkeypatch, opens)
+    out = _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")
+    want = json.loads(was)
+    want["robovac"]["wifi"]["readings"].append(new)
+    assert out["ok"] is False and out["code"] == "robovac_running" and FS.LEDGER not in mdl.data
+    assert json.loads(_state(h, mdl, ms, cal)) == want, "everything put back, the reading recorded meanwhile kept where it was"
+    monkeypatch.setattr(PC, "write_moves", real)
+    rv._beacon.o = None
+    assert _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")["ok"] is True
+    moved = _state(h, mdl, ms, cal)
+    rv._beacon.o = {"id": "bo_3"}
+    out = _call(FS.ws_floor_stack_undo, h, conn, floor_id="upper")
+    assert out["ok"] is False and out["code"] == "robovac_running" and _state(h, mdl, ms, cal) == moved
+    rv._beacon.o = None
+    assert _call(FS.ws_floor_stack_undo, h, conn, floor_id="upper")["left_as_is"] == 0
+    assert json.loads(_state(h, mdl, ms, cal)) == want
+
+
+def test_readings_kept_and_dropped_while_the_floor_moved_each_go_back_to_their_own_spot(monkeypatch, tmp_path, disk):  # noqa: F811
+    """B1: the robovac's Wi-Fi readings on the move are capped, the oldest dropped as each new one comes. One coming
+    while the rest of the floor moved shifts the list by one: the Undo's pairs are made when the robovac is written, so
+    each reading goes back to its own spot, never its neighbour's."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    _turned(monkeypatch)
+    vs = _cleaned(h)
+    want = json.loads(_state(h, mdl, ms, cal))
+
+    def recorded():
+        mv = vs["wifi"]["moving"]
+        mv.append({"kind": "moving", "ts": 2000.0, "x_m": 3.3, "y_m": 2.2, "floor_id": "upper", "room": "Office", "signal": -52})
+        del mv[:1]
+        want["robovac"]["wifi"]["moving"] = copy.deepcopy(mv)
+    _meanwhile(monkeypatch, recorded)
+    assert _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")["ok"] is True
+    assert _call(FS.ws_floor_stack_undo, h, conn, floor_id="upper")["left_as_is"] == 0
+    assert json.loads(_state(h, mdl, ms, cal)) == want, "each reading back on its own spot, to the millimetre"

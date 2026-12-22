@@ -1512,9 +1512,10 @@ def _cleaning(monkeypatch, status="cleaning", wifi=_wifi_status, on=True, bumps=
     return rob, h, vs, saves
 
 
-async def _round(vs, t_pos, xy):
+async def _round(vs, t_pos, xy, to_m=None):
+    """One round after a tick, given the link its xy was worked out through (the store's own as it is, unless said)."""
     mw = vm.moving_for(vs)
-    mw.after_tick(t_pos, xy)
+    mw.after_tick(t_pos, xy, to_m or (vs.data.get("link") or {}).get("to_m"))
     if mw._task is not None:
         await mw._task
     return mw
@@ -1621,17 +1622,30 @@ def test_a_reading_whose_link_changed_while_it_was_read_is_skipped(monkeypatch):
     assert [r["x_m"] for r in vs.data["wifi"]["moving"]] == [1.4]
 
 
+def test_a_tick_whose_link_changed_before_its_round_is_given_the_ticks_own_link(monkeypatch):
+    """Final check C1 (2026-12-22): the store's tick works the robovac's place out through its link, then saves (its
+    walker's point) before the round starts; a floor moved meanwhile. The round is handed the tick's own link, never the
+    one read after: the tick's place is skipped, the next read through the link as it is kept."""
+    bumps: list = []
+    rob, h, vs, _ = _cleaning(monkeypatch, bumps=bumps)
+    old = list(vs.data["link"]["to_m"])
+    vs.data["link"] = {**vs.data["link"], "to_m": [v + (0.4 if i == 2 else 0.0) for i, v in enumerate(old)]}
+    asyncio.run(_round(vs, time.time(), (1.0, 2.0), old))
+    assert [(r["x_m"], r["y_m"]) for r in vs.data["wifi"]["moving"]] == [(7.9, 3.5)] and "robot_wifi:moving_skipped" in bumps
+
+
 def test_a_camera_link_reads_the_map_for_every_reading(monkeypatch):
     rob, h, vs, _ = _cleaning(monkeypatch)
     vs.data["link"]["read"] = "camera_png"
     calls = []
     monkeypatch.setattr(vs, "async_read_payload", AsyncMock(return_value=rob.vmap), raising=False)
-    monkeypatch.setattr(vm.MovingWifi, "after_tick", lambda self, t, xy: calls.append((t, xy)))
+    monkeypatch.setattr(vm.MovingWifi, "after_tick", lambda self, t, xy, to_m: calls.append((t, xy, to_m)))
     asyncio.run(vs.async_tick())
     assert calls and calls[0][0] is None                                     # a camera's picture: no time to pair with
     vs.data["link"]["read"] = "url"
     asyncio.run(vs.async_tick())
     assert isinstance(calls[1][0], float) and abs(calls[1][0] - time.time()) < 5 and calls[1][1] == pytest.approx((7.5, 3.5))
+    assert calls[1][2] == vs.data["link"]["to_m"], "the link the tick worked its place out through"
 
 
 def test_no_reading_during_a_room_location_run(monkeypatch):
@@ -1746,7 +1760,7 @@ def test_stopping_the_link_ends_a_round_going(monkeypatch):
 
     async def go():
         mw = vm.moving_for(vs)
-        mw.after_tick(time.time(), (1.0, 2.0))
+        mw.after_tick(time.time(), (1.0, 2.0), vs.data["link"]["to_m"])
         while not vs.data["wifi"].get("moving"):
             await asyncio.sleep(0)
         task = mw._task

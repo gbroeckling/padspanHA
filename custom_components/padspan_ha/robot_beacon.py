@@ -945,6 +945,10 @@ class BeaconEngine:
             return
         new = self._sample(now, m, spot, fresh)
         job = await self._read_job(tick)
+        if (self.vs.data.get("link") or {}).get("to_m") != lk.get("to_m"):
+            # The link m was worked out through changed since (a floor moved under it while the tick saved, the payload
+            # or the job was read): m is in the frame the house left, so nothing of it is counted, opened or recorded.
+            return
         if job is None:
             # Between reads (a Valetudo robot's camera-less ticks, a read lost): the last one while it is recent.
             if self.o is None or self._job is None or now - self._job_t > 1.5 * vi.TICK_S:
@@ -1413,16 +1417,20 @@ class BeaconEngine:
 
     def _todo(self, mine: list, level: str, o: dict, outings: dict, answers: dict, survey: list, seen: set,
               pts: set) -> tuple[dict[str, str], list]:
-        """A clean's readings: (why each one cannot become a point now, the ones that can, each with its stop)."""
+        """A clean's readings: (why each one cannot become a point now, the ones that can, each with its stop). The one
+        rule for every way readings go in (a clean's end, its saves as it goes, an earlier clean added): a reading
+        recorded through another link than the robovac's now (its place worked out on a map lined up otherwise: a
+        floor moved, or its move undone, since) never becomes a point while that holds."""
         why: dict[str, str] = {}
         todo = []
         gone = self._gone()
+        link = _h8((self.vs.data.get("link") or {}).get("to_m"))
         for r in mine:
             rid = str(r.get("id"))
             if rid in seen:
                 why[rid] = "added" if rid in pts else "covered"
                 continue
-            w = self._point_why(r, level, o, outings, answers, survey)
+            w = "checks" if (r.get("truth") or {}).get("link") != link else self._point_why(r, level, o, outings, answers, survey)
             stop = None
             if w is None:
                 stop = pause_stop(r, top=math.inf) if r.get("kind") == "still" else pause_stop(r)
@@ -1455,10 +1463,10 @@ class BeaconEngine:
     async def _earlier(self, store: BS.BeaconStore, cal, level: str) -> list[dict]:
         """This robot's earlier cleans that still have calibration points to give, judged by today's rules, newest
         first: {"outing", "ended", "readings", "n": how many points, "fell_off": it was told its tag fell off, "told":
-        its outing as it is told now}. Never one today's rules judged already, driven on a map lined up otherwise than
-        now, answered "No" to "is the tag still on?" (asked until 2026-12-15), undone, or whose tag came off by today's rules too."""
+        its outing as it is told now}. Never one today's rules judged already, answered "No" to "is the tag still on?"
+        (asked until 2026-12-15), undone, or whose tag came off by today's rules too; nor its readings driven on a map
+        lined up otherwise than now (_todo's rule)."""
         data, outings, answers = S.split(await store.async_records())
-        link = _h8((self.vs.data.get("link") or {}).get("to_m"))
         by: dict[str, list[dict]] = {}
         for r in data:
             if r.get("outing"):
@@ -1482,8 +1490,7 @@ class BeaconEngine:
             # check through the drive kept no readings to be judged again by.
             lost = bool(o.get("came_off")) and judged_by(o) >= 1 and (answers.get(oid) or {}).get("on") is not True
             if (not mine or not self._ours(o) or o.get("frame") != "ok" or was.get("undone") or (today or lost) and not waits
-                    or (answers.get(oid) or {}).get("on") is False
-                    or any((r.get("truth") or {}).get("link") != link for r in got)):
+                    or (answers.get(oid) or {}).get("on") is False):
                 continue
             end = float(o.get("ts") or 0)
             near = [n for n in nights if 0 <= end - float(n.get("ts") or 0) <= DOCK_REF_DAYS * 86400.0]
@@ -2845,7 +2852,8 @@ class BeaconEngine:
 
     def _still_step(self, now: float, job: dict, pos: tuple[float, float], lk: dict, new: bool) -> None:
         """While cleaning and not in a reading: NATURAL_MIN_POS fresh positions within vi.WALK_STILL_M of the first,
-        spanning NATURAL_STILL_S, make a natural still, written when the robot moves on."""
+        spanning NATURAL_STILL_S, through one link (a still keeps the link its positions were worked out through, and
+        is written with it), make a natural still, written when the robot moves on."""
         if self.r is not None or job.get("status") != "cleaning" or not self._kind_ok(job):
             self._drop_still()
             return
@@ -2857,18 +2865,19 @@ class BeaconEngine:
             return
         s = self._still
         p = self._pose
-        if s is not None and math.hypot(pos[0] - s["x"], pos[1] - s["y"]) <= vi.WALK_STILL_M:
+        if s is not None and s["lk"].get("to_m") == lk.get("to_m") and math.hypot(pos[0] - s["x"], pos[1] - s["y"]) <= vi.WALK_STILL_M:
             s["pos"].append((now, pos[0], pos[1], p.get("a")))
             self._still_poll(s)
             return
         if s is not None and len(s["pos"]) >= NATURAL_MIN_POS and s["pos"][-1][0] - s["pos"][0][0] >= NATURAL_STILL_S:
-            self._side_task(self._write_still(dict(s), lk), "padspan_ha beacon still")   # it stops the sampler
+            self._side_task(self._write_still(dict(s), s["lk"]), "padspan_ha beacon still")   # it stops the sampler
             self._still = None
         self._drop_still()
         # The tag's readings while it stands: the stop sampler a reading uses (its every-packet callback, else each
         # scanner's latest record polled at every fresh position). The sample buffer alone held nothing for a tag
         # that repeats one packet (the owner's P10 tag, 2026-11-29: three stills, no receiver in any of them).
-        self._still = {"x": pos[0], "y": pos[1], "pos": [(now, pos[0], pos[1], p.get("a"))], "sampler": self._still_sampler()}
+        self._still = {"x": pos[0], "y": pos[1], "pos": [(now, pos[0], pos[1], p.get("a"))], "sampler": self._still_sampler(),
+                       "lk": lk}
         self._still_poll(self._still)
 
     def _still_sampler(self) -> StopSampler | None:
