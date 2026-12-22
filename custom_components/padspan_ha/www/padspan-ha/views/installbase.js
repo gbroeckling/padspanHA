@@ -1306,6 +1306,7 @@ function word(kind, k) {
         refused_no_rooms_used: "refused: every room unticked", refused_which_way: "refused: the way round not picked",
         refused_already: "refused: the plan already has that size", refused_pick_outline: "refused: no outline chosen",
         refused_backup_failed: "refused: the safety backup failed", refused_failed: "refused: the correction failed and was put back",
+        refused_no_outline: "refused: the scan has no room outline (lined up by hand instead)", plan_unticked: "a plan unticked (a whole floor's scan)",
         check_agrees: "a later scan agrees with the correction", check_differs: "a later scan says the plan is still off",
         note_shown: "\"This plan's size looks wrong\" shown", note_hidden: "...its Hide pressed",
         hand_opened: "the line-up by hand opened", hand_overlay: "...laid over the plan", hand_points: "...by tie points",
@@ -1314,7 +1315,8 @@ function word(kind, k) {
         applied_fit: "corrected by the automatic fit", applied_points: "corrected by tie points", applied_overlay: "corrected by laying it over the plan",
         placed: "the scan placed on a measured map (no size changed)", anyway_poor_match: "\"Correct it anyway\" past a poor match",
         anyway_stretch: "\"Correct it anyway\" past a stretch (the room picked)", anyway_not_this_room: "\"Correct it anyway\" past a stretch (maybe another room)",
-        pick_used: "corrected from the room picked at upload", rooms_joint: "corrected from several rooms together",
+        pick_used: "corrected from the room picked at upload", pick_several: "...from several rooms picked together (one scan of them all)",
+        plans_each: "a whole floor's scan: its plans corrected each by its own rooms", plans_together: "a whole floor's scan: its plans corrected together (one outline round them)", rooms_joint: "corrected from several rooms together",
         rooms_1: "...learnt from 1 room", rooms_2: "...from 2 rooms", rooms_3up: "...from 3 rooms or more",
         size_lt5: "the plan's size was under 5% off", size_5_15: "...5-15% off", size_15_30: "...15-30% off", size_gt30: "...over 30% off",
         stretch_lt3: "its proportions under 3% off", stretch_3_10: "...3-10% off", stretch_gt10: "...over 10% off",
@@ -1322,6 +1324,12 @@ function word(kind, k) {
         miss_lt10: "the worst tie point under 10 cm off", miss_10_30: "...10-30 cm off", miss_gt30: "...over 30 cm off",
         undone: "a correction undone", undone_within_day: "...within a day of it (it didn't hold)",
         undo_refused: "an Undo refused: the plan moved or measured since" }[b] || b}`;
+      // A scan's room read from its walls, and scans of several rooms (telemetry.SCAN_OUTLINE_EVENTS, 2026-12-21).
+      if (a === "scan_outline") return `A room scan's outline: ${{ closed_across: "closed across an open passage (no wall, no door there)", gaps: "...each passage closed across",
+        open_gap: "left open: a gap wider than a doorway", open_recess: "left open: a gap with a wall close behind (an alcove or a recess)",
+        open_stray: "left open: more walls outside it than a room has", open_walls: "left open: its walls run round no room",
+        picked_several: "several rooms picked for one scan (\"This scan covers\")", placed_several: "a scan placed over several rooms together",
+        whole_floor: "a whole floor's scan (its rooms on several plans of the floor)" }[b] || b}`;
       // A scan's furniture guessed as boxes (a DXF's pieces; telemetry.SCAN_GUESS_EVENTS, 2026-12-20).
       if (a === "scan_guess") return b === "scan" ? "A room scan brought furniture guessed as boxes"
         : `A box guessed from a room scan: ${{ bed: "a bed", table: "a table", chair: "a chair", storage: "storage", sofa: "a sofa", other: "a plain box (other)" }[b] || b}`;
@@ -1337,7 +1345,7 @@ function word(kind, k) {
         phone_first: "\"Scan this room with your iPhone\" shown first (an iPhone or iPad, its person's has LiDAR)", phone_first_go: "\"Scan this room with your iPhone\" pressed",
         walk_resumed: "the walk-through picked up on its file screen, back from scanning", scan_refused_size: "a scan refused: too large", scan_refused_unreadable: "a scan refused: the file wouldn't open",
         scan_refused_not_scan: "a scan refused: it opened, but held no room scan", scan_refused_empty: "a scan refused: no walls to draw",
-        scan_refused_room: "a scan refused: the room picked isn't drawn on that floor", scan_refused_rooms: "a scan refused: a room picked for a scan of several rooms", scan_room_picked: "a scan made with its room picked (\"Which room is it?\")", scan_room_asked: "\"Which room is this?\" asked after the file was picked (its label, or a near tie)", scan_room_tie: "...asked because two rooms fit about as well",
+        scan_refused_room: "a scan refused: the room picked isn't drawn on that floor", scan_refused_rooms: "a scan refused: a room picked for a scan of several rooms", scan_refused_apart: "a scan refused: rooms picked for it that don't touch", scan_room_picked: "a scan made with its room picked (\"Which room is it?\")", scan_room_asked: "\"Which room is this?\" asked after the file was picked (its label, or a near tie)", scan_room_tie: "...asked because two rooms fit about as well",
         scan_refused_no_unit: "a scan refused: a plan file with no unit (a DXF, or an Easy Floorplan card with no doors), its width typeable only as a plan file",
         scan_usdz: "a scan read from a USDZ", scan_json: "a scan read from RoomPlan JSON", scan_dxf: "a scan read from a DXF (OpenPlan3D's export)", scan_walls_1_4: "a scan of 1 to 4 walls (one room)", scan_walls_5_12: "a scan of 5 to 12 walls",
         scan_walls_13_30: "a scan of 13 to 30 walls (a floor)", scan_walls_gt30: "a scan of over 30 walls", scan_named: "a scan whose rooms the phone had named",

@@ -428,5 +428,17 @@
 "Drawn {pct}% too tall for its width: from one room, not yet confirmed.": "Dessiné {pct} % trop haut pour sa largeur : d’après une seule pièce, pas encore confirmé.",
 "Drawn {pct}% too tall for its width.": "Dessiné {pct} % trop haut pour sa largeur.",
 "Drawn {pct}% too wide for its height: from one room, not yet confirmed.": "Dessiné {pct} % trop large pour sa hauteur : d’après une seule pièce, pas encore confirmé.",
-"Drawn {pct}% too wide for its height.": "Dessiné {pct} % trop large pour sa hauteur."
+"Drawn {pct}% too wide for its height.": "Dessiné {pct} % trop large pour sa hauteur.",
+"It also covers:": "Il couvre aussi :",
+"Those rooms don't touch, so one scan can't cover them all. Pick rooms side by side, or let PadSpan work it out.": "Ces pièces ne se touchent pas, un seul scan ne peut donc pas toutes les couvrir. Choisissez des pièces côte à côte, ou laissez PadSpan le trouver.",
+"Corrected: {plan} is now {w} by {h}.": "Corrigé : {plan} fait maintenant {w} sur {h}.",
+"Each plan is corrected by its own rooms in the scan.": "Chaque plan est corrigé d'après ses propres pièces dans le scan.",
+"Some of the scan's rooms reach over two plans, so the plans are corrected together, by the same amount.": "Certaines pièces du scan s'étendent sur deux plans, les plans sont donc corrigés ensemble, de la même quantité.",
+"The scan has one outline round rooms on several plans, so it can't tell them apart: the plans are corrected together, by the same amount.": "Le scan a un seul contour autour de pièces de plusieurs plans, il ne peut donc pas les distinguer : les plans sont corrigés ensemble, de la même quantité.",
+"Left as it is.": "Laissé tel quel.",
+"Now {a} by {b}; corrected {c} by {d}. The scan covers {pct}% of its rooms.": "Maintenant {a} sur {b} ; corrigé {c} sur {d}. Le scan couvre {pct} % de ses pièces.",
+"Its outline was closed across {n} openings with no door (up to {w} wide): check each is an open passage, not glass.": {
+"one": "Son contour a été fermé à travers une ouverture sans porte ({w} de large) : vérifiez que c'est un passage ouvert, pas du verre.",
+"other": "Son contour a été fermé à travers {n} ouvertures sans porte (jusqu'à {w} de large) : vérifiez que chacune est un passage ouvert, pas du verre."
+}
 }

@@ -376,7 +376,18 @@ zuerst. Je weiter unten in der Liste, desto grober der Grundriss.
    **Welcher Raum ist es?** ist freiwillig. Wählst du den gezeichneten Raum, von dem der Scan ist,
    kommt er in diesen Raum, nach seinen Wänden gedreht und mittig, auch wenn der Maßstab des Grundrisses
    nicht stimmt; lässt du **PadSpan soll es herausfinden**, wird er wie bisher platziert. Nur ein Scan
-   von einem Raum kommt in einen gewählten Raum. Nennt der Scan selbst die Art seines Raums (ein USDZ
+   von einem Raum kommt in einen einzelnen gewählten Raum. Bei einem Scan über mehrere nebeneinander
+   liegende Räume (Küche und Wohnzimmer offen ineinander) wählst du einen und hakst die anderen unter
+   **Er umfasst auch:** an: Er kommt über alle zusammen, und die Prüfung der Plangröße passt ihn an
+   sie zusammen an. Lassen die Wände des Scans zwischen zwei Räumen einen offenen Durchgang ohne Wand
+   oder Tür, bis 1,5 m breit, schließt PadSpan den Umriss darüber und behält die Lücke als Öffnung;
+   die Meldung nach dem Scan bittet dich zu prüfen, ob es ein Durchgang ist und kein Glas. Eine Lücke
+   mit einer Wand dicht dahinter (eine Nische, ein Erker, ein Kaminvorsprung) gilt nie als Durchgang.
+   Ein Scan eines ganzen Stockwerks, dessen Räume auf mehreren Grundrissen nachgezeichnet sind,
+   korrigiert jeden Grundriss nach seinen eigenen Räumen, in einem Zug mit einem Rückgängig; hat der
+   Scan einen Umriss um sie alle, werden die Grundrisse zusammen korrigiert, um denselben Betrag, und
+   die Prüfung sagt es. Hak dort einen Grundriss ab, um ihn zu lassen, wie er ist.
+   Nennt der Scan selbst die Art seines Raums (ein USDZ
    oder RoomPlan JSON ab iOS 17), oder passen zwei Räume etwa gleich gut, fragt PadSpan vor dem
    Zeichnen, welcher Raum es ist, die passenden Räume zuerst. Ein DXF, das in Fuß oder Zoll gezeichnet
    scheint, während sein Kopf Meter sagt (oder umgekehrt), wird vor dem Zeichnen so benannt: **In Fuß

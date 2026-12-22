@@ -686,8 +686,8 @@ def test_which_room_is_this_is_a_room_drawn_on_the_floor_kept_on_the_record(monk
         out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_dxf(_scan_dxf())), name="", room=room)
         assert out == {"ok": False, "code": "unknown_room", "message": WM.SCAN_WORDS["room"]} and len(ms.list_maps()) == n, room
     out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_dxf(_scan_dxf())), name="", room="Spare room")
-    assert out["ok"] is True and out["map"]["scan"]["room_pick"] == "Spare room"
-    assert ms.get_map(out["map"]["id"])["scan"]["room_pick"] == "Spare room", "kept on the map's record"
+    assert out["ok"] is True and out["map"]["scan"]["room_pick"] == ["Spare room"], "a list since several rooms can be picked"
+    assert ms.get_map(out["map"]["id"])["scan"]["room_pick"] == ["Spare room"], "kept on the map's record"
 
 
 def test_a_scan_dxf_goes_into_the_room_picked_even_drawn_too_big_with_the_size_gap_said(monkeypatch, tmp_path, disk):  # noqa: F811
@@ -706,7 +706,7 @@ def test_a_scan_dxf_goes_into_the_room_picked_even_drawn_too_big_with_the_size_g
     assert left["placed"]["room"] == "Office" and left["placed"]["picked"] is False, "left to PadSpan: the room of its size"
     out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_dxf(_scan_dxf())), name="", room="SpareBedroom")
     p = out["placed"]
-    assert p["fit"] is True and p["room"] == "SpareBedroom" and p["picked"] is True and out["map"]["scan"]["room_pick"] == "SpareBedroom", p
+    assert p["fit"] is True and p["room"] == "SpareBedroom" and p["picked"] is True and out["map"]["scan"]["room_pick"] == ["SpareBedroom"], p
     assert p["size_ratio_x"] == pytest.approx(1.14, abs=0.02) and p["size_ratio_y"] == pytest.approx(1.33, abs=0.02) and 0 < p["fit_score"] < 1, p
     kept = ms.get_map(out["map"]["id"])["scan"]["placed"]
     assert kept == p and out["map"]["scan"]["placed"] == p, "the answer's placed kept on the record, same keys (scan.placed)"

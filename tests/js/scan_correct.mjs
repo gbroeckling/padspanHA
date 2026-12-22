@@ -82,11 +82,21 @@ function preview(p, o, h) {
     if (o.check) pv.check = { agrees: true, off_pct: 1.5, size: SIZE([1, 0.985]), from: ["Kitchen scan"], at: "2026-12-20T10:00:00Z" };
     if (o.checkOff) pv.check = { agrees: false, off_pct: 6.2, size: SIZE([1, 0.94]), from: ["Kitchen scan"], at: "2026-12-20T10:00:00Z" };
     if (o.pick) pv.pick = { room: "Kitchen", state: o.pick };
+    // A whole floor's scan (scan_correct._floor_said): its plans, each ticked unless left out (`leave_plans`).
+    if (o.floor) {
+      const out = new Set(p.leave_plans || []);
+      pv.floor = { mode: "together", why: "one_outline", plans: [
+        { map_id: "n1", plan: "Main plan", rooms: ["Kitchen"], used: !out.has("n1"), now: [10, 8], new: [8.5, 6.4], factor: [0.85, 0.8], match: 0.97 },
+        { map_id: "b1", plan: "Bare plan", rooms: ["Dining"], used: !out.has("b1"), now: [10, 8], new: [8.5, 6.4], factor: [0.85, 0.8], match: 0.95 }] };
+    }
     return withRooms(pv, p, o);
   }
   return pv;
 }
 function previewOne(p, o, h) {
+  // A scan with no room outline (2026-12-21): what is wrong said, and the floor's maps to line it up with by hand.
+  if (o.noOutline) return { ok: false, code: "no_outline", message: "PadSpan couldn't close this scan's outline: its walls don't run round a room. Line it up by hand instead: lay it over the plan, or tap the same points on both.",
+    maps: FLOOR_MAPS, floor_id: "main" };
   if (o.noRoom) return { ok: true, rooms: [], maps: FLOOR_MAPS, map_id: null, room: null, undo: null, message: "No plan of this floor has a room traced that this scan could be.",
     ...(o.pickGone ? { pick: { room: "Cooking", state: "gone" } } : {}) };
   if (o.noFit) {
@@ -362,7 +372,13 @@ for (const [name, o] of [["a non-administrator", { admin: false }], ["Sample", {
     { type: "padspan_ha/scan_correct_preview", scan_id: "s1", map_id: "n1", room: "Pantry" })
     && !card.textContent.includes("share only") && q(card, '[data-scanfix="apply"]').textContent === "Correct the plan from this scan", pv);
 }
-for (const [name, o] of [["Refused (no fit)", { noFit: true }], ["No room to match", { noRoom: true }]]) {
+// A scan whose walls PadSpan couldn't close into an outline (rooms: [], its walls' ends kept): its row still offers the
+// check, which says what is wrong and offers the line-up by hand (it needs no outline).
+const OPEN = { ...S1, scan: { rooms: [], corners: [[0, 0], [1, 0], [1, 1], [0, 1]] } };
+const NOWALLS = { ...S1, scan: { rooms: [], corners: [] } };
+check("No outline: a scan with walls but no room outline is a scan to check; one with neither is not", SC.scansOn([N1, OPEN], "main").length === 1
+  && SC.scansOn([N1, NOWALLS], "main").length === 0 && SC.scansOn([OPEN, { ...S1, id: "s9", created: "2026-12-01" }], "main")[0].id === "s9", "an outlined scan first");
+for (const [name, o] of [["Refused (no fit)", { noFit: true }], ["No room to match", { noRoom: true }], ["No outline", { noOutline: true, maps: [N1, OPEN, UP, BARE] }]]) {
   const h = house(o);
   let root = await render(h);
   q(rowOf(root, "Kitchen scan"), '[data-scanfix="open"]').click();
@@ -534,6 +550,24 @@ for (const [name, o, said] of [["not on this plan", { pick: "not_here" }, "Kitch
   check("Words: the stretch the server says, not one worked out here", w([0.85, 0.8], 1, { overall: 0.8246, stretch: 1.0625, stretched: false, rooms: 1 }) === "Overall the plan is 21% too big.");
 }
 
+// ── A whole floor's scan: each plan with its tick and its sizes, said how they are corrected; unticked, asked again ──
+{
+  const h = house({ floor: true });
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click(); await settle(); root = await render(h);
+  const fl = q(root, '[data-scanfix="floor"]'), ticks = () => all(root, '[data-scanfix="plan-use"]');
+  check("Whole floor: said corrected together, each plan ticked with its sizes and the scan's cover", !!fl && fl.textContent.includes("corrected together, by the same amount")
+    && ticks().length === 2 && ticks().every(c => c.checked) && fl.textContent.includes("Bare plan") && fl.textContent.includes("The scan covers 95% of its rooms"), fl && fl.textContent);
+  const b1 = ticks()[1]; b1.checked = false; b1.dispatchEvent(new Event("change")); await settle(); root = await render(h);
+  const sentQ = h.calls.filter(c => c.type === "padspan_ha/scan_correct_preview").pop();
+  check("Whole floor: a plan unticked is asked again without it, said left as it is, the last one ticked can't be unticked", JSON.stringify(sentQ.leave_plans) === JSON.stringify(["b1"])
+    && q(root, '[data-scanfix="floor"]').textContent.includes("Left as it is.") && ticks()[0].disabled === true, [sentQ, q(root, '[data-scanfix="floor"]').textContent]);
+  const r = q(root, '[data-scanfix="outline-rectangle"]'); r.checked = true; r.dispatchEvent(new Event("change")); await settle(); root = await render(h);
+  q(root, '[data-scanfix="apply"]').click(); await settle();
+  check("Whole floor: the correction sent without the plan unticked", JSON.stringify(h.calls.filter(c => c.type === "padspan_ha/scan_correct_apply").pop().leave_plans) === JSON.stringify(["b1"]));
+  check("Whole floor: a plan unticked is counted", h.told.includes("scan_correct:plan_unticked"), h.told);
+}
+
 // ── The usage report (telemetry.SCAN_CORRECT_JS): words only, once per check opened; a correction and an Undo the server's ──
 const told = (h) => h.told.map(n => (n.startsWith("scan_correct:") ? n.slice(13) : "!" + n));
 const opens = async (h, row, o = {}) => {
@@ -573,7 +607,8 @@ const pickOutline = async (h, root) => { const r = q(root, '[data-scanfix="outli
   q(root, '[data-scanfix="apply"]').click(); await settle(); await render(h);
   check("Report: a warning shown by its code; correcting anyway is the server's", JSON.stringify(told(h)) === JSON.stringify(["previewed", "warning_poor_match"]), h.told);
 }
-for (const [name, o, row, want] of [["no fit", { noFit: true }, "Kitchen scan", ["refused_no_fit"]], ["no room", { noRoom: true }, "Kitchen scan", ["refused_no_room"]]]) {
+for (const [name, o, row, want] of [["no fit", { noFit: true }, "Kitchen scan", ["refused_no_fit"]], ["no room", { noRoom: true }, "Kitchen scan", ["refused_no_room"]],
+  ["no outline", { noOutline: true, maps: [N1, OPEN, UP, BARE] }, "Kitchen scan", ["refused_no_outline"]]]) {
   const h = house(o);
   await opens(h, row, { twice: true });
   check(`Report: refused (${name}), by its code, once`, JSON.stringify(told(h)) === JSON.stringify(want), h.told);

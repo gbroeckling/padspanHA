@@ -685,6 +685,7 @@ _PLAN_UPLOAD = (tuple(f"plan_upload:{k}" for k in ("picked", "no_file", "ok", "b
                                                     "walk_lidar_yes", "walk_lidar_no", "walk_lidar_unknown", "walk_other_ways",
                                                     "phone_first", "phone_first_go", "walk_resumed",
                                                     "scan_refused_size", "scan_refused_unreadable", "scan_refused_not_scan", "scan_refused_empty", "scan_refused_no_unit", "scan_refused_room", "scan_refused_rooms",
+                                                    "scan_refused_apart",
                                                     "scan_usdz", "scan_json", "scan_dxf", "scan_room_picked", "scan_room_asked", "scan_room_tie", "scan_unit_slip", "scan_unit_fixed", "scan_walls_1_4", "scan_walls_5_12", "scan_walls_13_30", "scan_walls_gt30",
                                                     "scan_named", "scan_phone", "scan_snap", "scan_room_used",
                                                     "scan_placed", "scan_placed_both", "scan_placed_picked", "scan_unplaced", "scan_size_differs",
@@ -707,23 +708,29 @@ _SCALE_NUDGE = tuple(f"scale_nudge:{k}" for k in ("shown", "first_end", "both_en
 # (SCAN_GUESS_EVENTS) and Live Aboard's "graphics switched off" line (HOUSE3D_EVENTS house3d_gfx_off).
 _SCAN_CORRECT_WARNINGS = ("poor_match", "stretch", "not_this_room")
 _SCAN_CORRECT_REFUSALS = ("not_loaded", "not_scan", "not_the_room", "no_room", "no_plan", "no_scale", "measured", "no_fit", "size", "hand", "hand_size",
-                          "hand_empty", "no_map", "close", "no_rooms_used", "which_way", "already", "pick_outline", "backup_failed", "failed")
+                          "hand_empty", "no_map", "close", "no_rooms_used", "which_way", "already", "pick_outline", "backup_failed", "failed",
+                          "no_outline")
 _SCAN_CORRECT_JS = tuple(f"scan_correct:{w}" for w in (
     "previewed", "way_asked", "way_as_is", "way_turned", *(f"warning_{c}" for c in _SCAN_CORRECT_WARNINGS),
     *(f"refused_{c}" for c in _SCAN_CORRECT_REFUSALS), "check_agrees", "check_differs", "note_shown", "note_hidden",
-    "hand_opened", "hand_overlay", "hand_points", "hand_with_plan", "hand_with_robovac", "hand_with_scan", "check_point", "mirror", "room_unticked"))
+    "hand_opened", "hand_overlay", "hand_points", "hand_with_plan", "hand_with_robovac", "hand_with_scan", "check_point", "mirror", "room_unticked", "plan_unticked"))
 _SCAN_CORRECT_SERVER = tuple(f"scan_correct:{w}" for w in (
-    "applied_fit", "applied_points", "applied_overlay", "placed", *(f"anyway_{c}" for c in _SCAN_CORRECT_WARNINGS), "pick_used", "rooms_joint",
+    "applied_fit", "applied_points", "applied_overlay", "placed", *(f"anyway_{c}" for c in _SCAN_CORRECT_WARNINGS), "pick_used", "pick_several", "plans_each", "plans_together", "rooms_joint",
     "rooms_1", "rooms_2", "rooms_3up", "size_lt5", "size_5_15", "size_15_30", "size_gt30", "stretch_lt3", "stretch_3_10", "stretch_gt10",
     "match_lt85", "match_85_95", "match_gt95", "miss_lt10", "miss_10_30", "miss_gt30", "undone", "undone_within_day", "undo_refused"))
 _SCAN_GUESS = ("scan_guess:scan",) + tuple(f"scan_guess:{k}" for k in ("bed", "table", "chair", "storage", "sofa", "other"))
 _GFX_OFF = tuple(f"house3d_gfx_off:{w}" for w in ("shown", "back_auto", "back_tap"))
+# A scan's room read from its walls closed across open passages, or left open and why; scans said or found to cover
+# several rooms (telemetry.SCAN_OUTLINE_EVENTS, 2026-12-21).
+_SCAN_OUTLINE = tuple(f"scan_outline:{w}" for w in ("closed_across", "gaps", "open_gap", "open_recess", "open_stray", "open_walls", "picked_several",
+                                                     "placed_several", "whole_floor"))
 
 
 def scan_correct_section(reports: list[dict]) -> list[str]:
-    """The room scan correction's use and success, a scan's guessed boxes and the graphics-off line, over the window:
+    """The room scan correction's use and success, a scan's guessed boxes, the graphics-off line and a scan's outline
+    from its walls (with scans of several rooms), over the window:
     events and installs, the words not seen left out; and how many corrections were undone within a day."""
-    keys = set(_SCAN_CORRECT_JS + _SCAN_CORRECT_SERVER + _SCAN_GUESS + _GFX_OFF)
+    keys = set(_SCAN_CORRECT_JS + _SCAN_CORRECT_SERVER + _SCAN_GUESS + _GFX_OFF + _SCAN_OUTLINE)
     use: Counter = Counter()
     who: dict[str, set] = defaultdict(set)
     for r in reports:
@@ -735,7 +742,8 @@ def scan_correct_section(reports: list[dict]) -> list[str]:
     for title, rows in (("Room scan correction: the card and the line-up (once per check opened; events; installs)", _SCAN_CORRECT_JS),
                         ("Room scan correction: corrections made and undone, how far off the plans were (events; installs)", _SCAN_CORRECT_SERVER),
                         ("A room scan's furniture guessed as boxes: scans, then boxes by kind (events; installs)", _SCAN_GUESS),
-                        ("Live Aboard's \"graphics switched off\" line (page loads; installs)", _GFX_OFF)):
+                        ("Live Aboard's \"graphics switched off\" line (page loads; installs)", _GFX_OFF),
+                        ("A room scan's outline from its walls (closed across open passages, or left open and why) and scans of several rooms (events; installs)", _SCAN_OUTLINE)):
         out.append(title)
         out += [f"  {k.split(':', 1)[1]:<36} {use[k]:>7}  {len(who[k]):>4} installs" for k in rows if use[k]] or ["  none reported"]
     # Every correction an Undo can take back: the plan's (fit, points, overlay) and a scan placed on a measured map.

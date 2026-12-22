@@ -40,7 +40,7 @@ export const SAME_M = 0.01;    // two plans' sizes this close are the same size.
 export const SHAPE = 0.03;     // ...and two pictures whose proportions differ by more than this are different pictures
 const SKIP = new Set(["scan", "sketch", "blank"]);   // true by making, or said not to scale by the owner
 const st = (ctx) => ctx.state._scanCorrect || (ctx.state._scanCorrect = { open: null, row: null, pv: null, busy: false, msg: "", map_id: null, room: null, outline: null,
-  turn: false, turnPicked: false, hand: null, leaveOut: [], told: new Set(), noted: new Set() });
+  turn: false, turnPicked: false, hand: null, leaveOut: [], leavePlans: [], told: new Set(), noted: new Set() });
 const allowed = (ctx) => ctx.state.dataMode === "live" && !ctx.state.kioskMode && !(ctx.hass && ctx.hass.user && ctx.hass.user.is_admin === false);
 
 // The usage report (telemetry.SCAN_CORRECT_JS, the same words; owner, 2026-12-20: "track there use and success"): what
@@ -48,17 +48,21 @@ const allowed = (ctx) => ctx.state.dataMode === "live" && !ctx.state.kioskMode &
 // per plan a page. Words only: never a room, a plan or a size. A correction made and an Undo are the server's to count.
 export const WARNINGS = Object.freeze(["poor_match", "stretch", "not_this_room"]);
 export const REFUSALS = Object.freeze(["not_loaded", "not_scan", "not_the_room", "no_room", "no_plan", "no_scale", "measured", "no_fit", "size",
-  "hand", "hand_size", "hand_empty", "no_map", "close", "no_rooms_used", "which_way", "already", "pick_outline", "backup_failed", "failed"]);
+  "hand", "hand_size", "hand_empty", "no_map", "close", "no_rooms_used", "which_way", "already", "pick_outline", "backup_failed", "failed",
+  "no_outline"]);
 export const TELL = Object.freeze(["previewed", "way_asked", "way_as_is", "way_turned", ...WARNINGS.map(c => "warning_" + c),
   ...REFUSALS.map(c => "refused_" + c), "check_agrees", "check_differs", "note_shown", "note_hidden",
-  "hand_opened", "hand_overlay", "hand_points", "hand_with_plan", "hand_with_robovac", "hand_with_scan", "check_point", "mirror", "room_unticked"]);
+  "hand_opened", "hand_overlay", "hand_points", "hand_with_plan", "hand_with_robovac", "hand_with_scan", "check_point", "mirror", "room_unticked", "plan_unticked"]);
 const send = (ctx, w) => { if (TELL.includes(w) && ctx.state.dataMode === "live" && ctx.actions.telemetryEvent) ctx.actions.telemetryEvent("scan_correct:" + w); };
 const tell = (ctx, w) => { const s = st(ctx); if (!s.told.has(w)) { s.told.add(w); send(ctx, w); } };
 const L = (ctx, m) => PM.lengthText(m, PM.feetOn(ctx));
-const isScan = (m) => !!(m && m.kind === "scan" && m.scan && Array.isArray(m.scan.rooms) && m.scan.rooms.length);
-/** The room scans on a floor, the newest first. */
+// A scan with a room outline; or with none but its walls (2026-12-21: the check says what is wrong, and the line-up by
+// hand needs no outline).
+const outlined = (m) => !!(m.scan && Array.isArray(m.scan.rooms) && m.scan.rooms.length);
+const isScan = (m) => !!(m && m.kind === "scan" && m.scan && (outlined(m) || (Array.isArray(m.scan.corners) && m.scan.corners.length >= 3)));
+/** The room scans on a floor, those with a room outline first, the newest first. */
 export const scansOn = (maps, floorId) => (maps || []).filter(m => isScan(m) && String(m.floor_id || "main") === String(floorId || "main"))
-  .sort((a, b) => String(b.created || "").localeCompare(String(a.created || "")));
+  .sort((a, b) => (outlined(b) - outlined(a)) || String(b.created || "").localeCompare(String(a.created || "")));
 
 // ── The plan's size looks wrong (pure) ────────────────────────────────────────
 const scaleOf = (tfs, m) => { const tf = (tfs || {})[m.id]; const sx = Number(tf && tf.scale_x_m), sy = Number(tf && tf.scale_y_m);
@@ -120,7 +124,7 @@ function hideNote(ctx, map) {
 }
 
 // ── The check ─────────────────────────────────────────────────────────────────
-const FRESH = { pv: null, msg: "", map_id: null, room: null, outline: null, turn: false, turnPicked: false, hand: null, leaveOut: [] };
+const FRESH = { pv: null, msg: "", map_id: null, room: null, outline: null, turn: false, turnPicked: false, hand: null, leaveOut: [], leavePlans: [] };
 function open(ctx, scanId, rowId) {
   const s = st(ctx);
   Object.assign(s, { open: scanId, row: rowId, ...FRESH, told: new Set() });
@@ -135,6 +139,7 @@ async function load(ctx) {
   if (s.outline) q.outline = s.outline;
   if (s.turnPicked) q.turn = !!s.turn;
   if (s.leaveOut && s.leaveOut.length) q.leave_out = s.leaveOut.slice();
+  if (s.leavePlans && s.leavePlans.length) q.leave_plans = s.leavePlans.slice();
   let r;
   try { r = await ctx.actions.callWS(q); } catch (e) { r = { ok: false, message: (e && e.message) || t("That didn't work. Try again in a moment.") }; }
   s.busy = false; s.pv = r || { ok: false };
@@ -155,12 +160,15 @@ async function corrected(ctx, r) {
       + t("A backup from just before is in Manage → Data → Backup & Restore.");
   } else {
     const n = Object.values(r.moved || {}).reduce((a, b) => a + (Number(b) || 0), 0), size = (r.plan_m && r.plan_m.new) || [];
-    s.msg = t("Corrected: the plan is now {w} by {h}.", { w: L(ctx, size[0]), h: L(ctx, size[1]) }) + " "
+    // A whole floor's correction: each plan's new size (r.plans), else the one plan's.
+    const each = Array.isArray(r.plans) && r.plans.length > 1
+      ? r.plans.map(q => t("Corrected: {plan} is now {w} by {h}.", { plan: q.plan, w: L(ctx, ((q.plan_m || {}).new || [])[0]), h: L(ctx, ((q.plan_m || {}).new || [])[1]) })).join(" ") : "";
+    s.msg = (each || t("Corrected: the plan is now {w} by {h}.", { w: L(ctx, size[0]), h: L(ctx, size[1]) })) + " "
       + tn(n, "1 thing on it moved with it.", "{n} things on it moved with it.") + " "
       + t("A backup from just before is in Manage → Data → Backup & Restore.");
   }
   // The line-up and the old preview go before the house is read again (which redraws): nothing offers it again meanwhile.
-  Object.assign(s, { pv: null, outline: null, turn: false, turnPicked: false, hand: null, leaveOut: [] });
+  Object.assign(s, { pv: null, outline: null, turn: false, turnPicked: false, hand: null, leaveOut: [], leavePlans: [] });
   await refreshHouse(ctx);
   await load(ctx);
 }
@@ -172,6 +180,7 @@ async function apply(ctx) {
   if (s.turnPicked) q.turn = !!s.turn;
   if (pv.warning) q.accept_warning = true;            // pressed as "Correct it anyway", the warning beside it
   if (s.leaveOut && s.leaveOut.length) q.leave_out = s.leaveOut.slice();
+  if (s.leavePlans && s.leavePlans.length) q.leave_plans = s.leavePlans.slice();
   let r;
   try { r = await ctx.actions.callWS(q); }
   catch (e) { r = { ok: false, message: (e && e.message) || t("That didn't work. Try again in a moment.") }; }
@@ -190,7 +199,7 @@ async function undo(ctx, mapId) {
   if (!r || r.ok === false) { s.msg = (r && r.message) || t("Nothing was changed."); ctx.actions.renderRooms(); return; }
   s.msg = r.left_as_is ? tn(r.left_as_is, "Put back as it was, but for 1 thing changed since, left as it is.", "Put back as it was, but for {n} things changed since, left as they are.")
     : t("Put back as it was.");
-  Object.assign(s, { pv: null, outline: null, turn: false, turnPicked: false, hand: null, leaveOut: [] });
+  Object.assign(s, { pv: null, outline: null, turn: false, turnPicked: false, hand: null, leaveOut: [], leavePlans: [] });
   await refreshHouse(ctx);
   await load(ctx);
 }
@@ -245,6 +254,38 @@ function movesBlocks(ctx, pv) {
   if (kept) out.push(MUTED(ctx, tn(kept, "1 point the robovac recorded stays where its own map put it: it was measured by the robovac, not on this picture.",
     "{n} points the robovac recorded stay where its own map put them: they were measured by the robovac, not on this picture.")));
   return out;
+}
+
+/** A whole floor's scan (the server's `floor`): how its plans are corrected, and each plan with its tick, its rooms, its
+ *  size now and as corrected, and how much of its rooms the scan covers once corrected. Unticked, a plan is left as it
+ *  is (asked again without it); the last one ticked can't be unticked. */
+function floorBlock(ctx, s, pv) {
+  const { el } = ctx.helpers, f = pv.floor, plans = Array.isArray(f && f.plans) ? f.plans : [];
+  if (!plans.length) return null;
+  const box = el("div", { "data-scanfix": "floor", style: "margin:8px 0" });
+  box.appendChild(P(ctx, f.mode === "each" ? t("Each plan is corrected by its own rooms in the scan.")
+    : f.why === "mixed" ? t("Some of the scan's rooms reach over two plans, so the plans are corrected together, by the same amount.")
+      : t("The scan has one outline round rooms on several plans, so it can't tell them apart: the plans are corrected together, by the same amount.")));
+  const ticked = plans.filter(q => q.used).length;
+  const list = el("ul", { style: "margin:4px 0 4px 0;padding:0;list-style:none;font-size:13px;color:#cbd5e1" });
+  for (const q of plans) {
+    const tick = el("input", { type: "checkbox", "data-scanfix": "plan-use", "aria-label": q.plan });
+    tick.checked = !!q.used;
+    if (s.busy || (q.used && ticked < 2)) tick.disabled = true;
+    tick.addEventListener("change", () => {
+      const out = new Set(s.leavePlans || []);
+      if (tick.checked) out.delete(q.map_id); else { out.add(q.map_id); tell(ctx, "plan_unticked"); }
+      Object.assign(s, { leavePlans: [...out] });
+      load(ctx);
+    });
+    const said = !q.used ? t("Left as it is.") : q.new && q.now
+      ? t("Now {a} by {b}; corrected {c} by {d}. The scan covers {pct}% of its rooms.", { a: L(ctx, q.now[0]), b: L(ctx, q.now[1]), c: L(ctx, q.new[0]), d: L(ctx, q.new[1]),
+        pct: Math.round((Number(q.match) || 0) * 100) }) : "";
+    list.appendChild(el("li", { "data-scanfix": "plan-row", style: "display:flex;gap:6px;align-items:flex-start;margin:3px 0" }, [
+      tick, el("span", {}, [el("b", {}, q.plan), ` (${(q.rooms || []).join(", ")}) `, said])]));
+  }
+  box.appendChild(list);
+  return box;
 }
 
 /** The room's outline to choose: the scan's rectangle, the scan as it is (with its step), or the outline as traced.
@@ -395,6 +436,7 @@ function card(ctx, scan, maps, opts) {
   if (ways) box.appendChild(waysBlock(ctx, s, pv, plan));
   else box.appendChild(offBlock(ctx, fit));
   { const b = ROOMS.block(ctx, s, pv, () => load(ctx), (w) => tell(ctx, w)); if (b) box.appendChild(b); }
+  { const b = floorBlock(ctx, s, pv); if (b) box.appendChild(b); }
   if (rm.scan && rm.plan) {
     box.appendChild(P(ctx, t("The room by the scan: {a} by {b}. As the plan has it now: {c} by {d}.",
       { a: L(ctx, rm.scan[0]), b: L(ctx, rm.scan[1]), c: L(ctx, rm.plan[0]), d: L(ctx, rm.plan[1]) })));
