@@ -94,7 +94,7 @@ RADAR_ROBOT_M = 0.3            # a robovac this close to a radar's room (its spo
 RADAR_DOCK_M = 0.5             # ...and, its status unknown, out once this far from its dock
 RADAR_LAPSE_S = 60.0           # a refusal (someone left, the robovac passed) lapses this long after, presence kept on
 RADAR_ROBOT_EARLY_S = 20.0     # the robovac is seen in a room up to a live-spot tick (10 s) and a screen's poll after it
-#                                came in
+#                                came in (someone leaving is seen as late, by Bluetooth: radar_refused)
 RADAR_TAG_FADE_S = 15.0        # a tag's say in where on the ring fades out from RADAR_FRESH_S - this to + this
 _ROBOT_OUT = frozenset({"cleaning", "returning", "moving", "manual_control"})   # a robovac's statuses that move it
 _UNIT_M = {"m": 1.0, "cm": 0.01, "mm": 0.001, "in": 0.0254, "ft": 0.3048}
@@ -586,11 +586,11 @@ def radar_spots(radars: dict[str, dict], rooms: dict[str, dict], rows: list[dict
             continue
         # Where on the ring: from the tags heard lately (a watch last heard minutes ago says little), each one's say
         # fading out around RADAR_FRESH_S rather than cut there, so a tag whose age hovers there moves the spot smoothly
-        # (all of them alike when none was heard lately). All of them move.
+        # (the freshest alone when none was heard lately: it is where the fade ends). All of them move.
         w = {i: min(1.0, max(0.0, (RADAR_FRESH_S + RADAR_TAG_FADE_S - _age(rows[i])) / (2 * RADAR_TAG_FADE_S)))
              for i in theirs}
         if not sum(w.values()):
-            w = dict.fromkeys(theirs, 1.0)
+            w = {i: 1.0 if i == min(theirs, key=lambda j: _age(rows[j])) else 0.0 for i in theirs}
         x = sum(float(rows[i]["x_m"]) * w[i] for i in theirs) / sum(w.values())
         y = sum(float(rows[i]["y_m"]) * w[i] for i in theirs) / sum(w.values())
         spot = radar_spot(geo, float(rd["x_m"]), float(rd["y_m"]), reading[0], rd.get("facing_deg"), x, y)
@@ -666,27 +666,28 @@ class SubzoneMonitor:
         on anyone: [(from, to)], from None for "any time before".
 
         - Someone left the room while someone else stayed: a reading measured
-          before then may be theirs. Gone again when the one who left comes
-          back (a Bluetooth gap, not a departure). Someone coming in starts
-          nothing: Bluetooth names the room seconds after they sit down, and a
-          still radar sends no new distance, so the radar's own rule
-          (radar_reading_m: measured since its presence came on) decides.
+          before the poll that saw it may be theirs (they left up to
+          RADAR_ROBOT_EARLY_S or a spell nobody watched before that, and every
+          reading before that poll is refused). Gone again when the one who
+          left comes back (a Bluetooth gap, not a departure); kept through an
+          empty room. Someone coming in starts nothing: Bluetooth names the
+          room seconds after they sit down, and a still radar sends no new
+          distance, so the radar's own rule (radar_reading_m: measured since
+          its presence came on) decides.
         - Bluetooth says the room is empty while the radar still sees someone
           (on_since: when its presence came on, None while off): a Bluetooth
-          gap of whoever is there; the people it held are kept, and so is a
-          refusal. Empty with the radar seeing no one: nobody to put a reading
-          on, and the refusal goes.
+          gap of whoever is there; the people it held are kept.
         - The robovac in the room (blocked: robovac_in): a reading measured
           while it was there (from RADAR_ROBOT_EARLY_S before it was first
           seen) may be its; one from before it came is the person's still. It
           coming back before that has lapsed widens the same window.
         - Either lapses RADAR_LAPSE_S after, once the radar's presence has
           been on for the last RADAR_LAPSE_S and, for a departure, the room
-          holds the same people: the radar has watched the one who stayed.
-        - Not watched for longer than RADAR_LAPSE_S (no screen open): the
-          people it held are kept, so the first look back sees who has left
-          since and refuses until the lapse; windows from then are dropped.
-          First seen (a restart): nothing is known to have left."""
+          has held the same people for that long: the radar has watched them.
+        - A spell nobody watched (no screen open) changes nothing: the first
+          look back compares with who was there last, and a robovac gone
+          since leaves its window from when it was seen. First seen (a
+          restart): nothing is known to have left."""
         on_since = on_since or {}
         out: dict[str, list[tuple[Any, Any]]] = {}
         for rid, rd in radars.items():
@@ -695,18 +696,19 @@ class SubzoneMonitor:
             steady = on is not None and (now - on).total_seconds() >= RADAR_LAPSE_S
             st = self.radar_people.get(rid)
             if st is None:
-                st = {"who": who, "left": None, "robot_in": None, "robot": None}
-            elif (now - st["seen"]).total_seconds() > RADAR_LAPSE_S:
-                st = {"who": st["who"], "left": None, "robot_in": st["robot_in"] if rid in blocked else None, "robot": None}
+                st = {"who": who, "since": now, "left": None, "robot_in": None, "robot": None}
             if not who and on is not None:
                 who = st["who"]                         # a Bluetooth gap: the radar still sees someone
             gone = st["who"] - who
             if gone and who:
                 prev = st["left"][1] if st["left"] else frozenset()
-                st["left"] = (now, prev | gone, who)
-            if not who or (st["left"] and st["left"][1] <= who):
-                st["left"] = None                       # empty, the radar seeing no one; or the one who left is back
-            if st["left"] and (now - st["left"][0]).total_seconds() >= RADAR_LAPSE_S and who == st["left"][2] and steady:
+                st["left"] = (now, prev | gone)
+            if st["left"] and st["left"][1] <= who:
+                st["left"] = None                       # the one who left is back: a gap
+            if who != st["who"]:
+                st["since"] = now
+            if st["left"] and steady and (now - st["left"][0]).total_seconds() >= RADAR_LAPSE_S \
+                    and (now - st["since"]).total_seconds() >= RADAR_LAPSE_S:
                 st["left"] = None
             if rid in blocked:
                 st["robot_in"] = st["robot_in"] or (st["robot"][0] if st["robot"] else
@@ -716,7 +718,7 @@ class SubzoneMonitor:
                 st["robot"], st["robot_in"] = (st["robot_in"], now), None
             if st["robot"] and (now - st["robot"][1]).total_seconds() >= RADAR_LAPSE_S and steady:
                 st["robot"] = None
-            st["who"], st["seen"] = who, now
+            st["who"] = who
             self.radar_people[rid] = st
             out[rid] = ([(None, st["left"][0])] if st["left"] else []) + ([st["robot"]] if st["robot"] else [])
         for rid in [k for k in self.radar_people if k not in radars]:

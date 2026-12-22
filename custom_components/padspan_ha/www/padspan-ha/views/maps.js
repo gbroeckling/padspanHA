@@ -2853,8 +2853,9 @@ function _edit(ctx, map, allMaps, opts){
   const _RD_UNITS = ["m", "cm", "mm", "in", "ft"];
   const _RD_WEATHER = /(^|[^a-z0-9])(snow|rain|precip)/i;
   const _RD_OWN = /ld24\d\d|(detection|moving|still|target)[ _]?(\d[ _])?distance/i;
-  // A presence radar's distance: its own names, or "radar" with a distance (by class or name); never a weather radar's.
-  const _RD_IS_OWN = (text, cls) => !/buienradar|precip/i.test(text) && (_RD_OWN.test(text) || (/radar/i.test(text) && (cls === "distance" || /distance/i.test(text))));
+  // A presence radar's distance: its own names, or "radar" with a distance (by class or name) and no weather word; never
+  // a weather radar's.
+  const _RD_IS_OWN = (text, cls) => !/buienradar|precip/i.test(text) && (_RD_OWN.test(text) || (/radar/i.test(text) && !_RD_WEATHER.test(text) && (cls === "distance" || /distance/i.test(text))));
   const _rdHere = () => (ctx.state.maps._radars || []).filter(r => String(r.floor_id) === _wallFloor());
   // A distance in a length unit, never rain or snow (precipitation, a snow depth, rainfall: a word that starts so, while
   // "training" or "drain" stay); a radar's own first (an ESPHome ld2410's moving, still or detection distance, an

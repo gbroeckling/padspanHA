@@ -628,10 +628,13 @@ def test_an_old_tag_does_not_pull_the_spot():
     alone, _status = _spots(rows[:1], {"person.alex": [0]})
     spots, status = _spots(rows, {"person.alex": [0, 1]})
     assert status == {"rd_1": "placed"} and spots[0] == spots[1] == alone[0]
-    # None heard lately: all of them, as before.
+    # None heard lately: the freshest alone, where the fade ends (no jump as the last one crosses 75 s).
     old = [_row(4, 1.5, age_s=300.0), _row(4, 2.5, label="Alex's watch", age_s=400.0)]
     spots, _status = _spots(old, {"person.alex": [0, 1]})
-    assert _near(spots[0], 3, 2)
+    alone, _status = _spots(old[:1], {"person.alex": [0]})
+    assert spots[0] == spots[1] == alone[0]
+    before, _status = _spots([_row(4, 1.5, age_s=74.9), old[1]], {"person.alex": [0, 1]})
+    assert math.dist(before[0], alone[0]) < 0.01
 
 
 def test_a_phone_and_a_watch_never_take_turns():
@@ -702,6 +705,7 @@ def test_someone_leaving_refuses_older_readings_then_lapses():
     mon = SZ.SubzoneMonitor()
     assert _poll(mon, -60, ["alex", "sam"], -60) == "crowd"
     assert _poll(mon, -30, ["alex"], -40) == "waiting"
+    assert _poll(mon, -30, ["alex"], -45) == "waiting"          # measured up to the early margin before: refused too
     assert _poll(mon, 0, ["alex"], -40) == "waiting"
     assert _poll(mon, 30, ["alex"], -40) == "placed"            # 60 s on, presence on all along, still only Alex
     # A new value after Sam left is fine at once.
@@ -784,12 +788,97 @@ def test_a_bluetooth_gap_of_the_one_who_stayed_keeps_the_refusal(monkeypatch):
         SZ.radar_overlay(hass, rows)
         seen.append((mon.radar_status["rd_1"], "radar_spot" in rows[0]))
     assert seen == [("crowd", False), ("waiting", False), ("waiting", False), ("waiting", False)]
-    # The same gap with the radar seeing no one: the Den really was empty, and the refusal goes.
+    # The same gap while the radar's presence drops (off at -22, on again at -12): the refusal is kept through the empty
+    # room, and lapses only once presence has been on, and the Den has held Alex alone, for 60 s.
     m2 = SZ.SubzoneMonitor()
     _poll(m2, -60, ["alex", "sam"], -60)
     assert _poll(m2, -30, ["alex"], -40) == "waiting"
-    _poll(m2, -20, [], -40, on=None)
-    assert _poll(m2, -10, ["alex"], -40) == "placed"
+    assert _poll(m2, -20, [], -40, on=None) == "waiting"
+    back = NOW - timedelta(seconds=12)
+    assert _poll(m2, -10, ["alex"], -40, on=back) == "waiting"
+    assert _poll(m2, 40, ["alex"], -40, on=back) == "waiting"
+    assert _poll(m2, 50, ["alex"], -40, on=back) == "placed"
+
+
+def _timeline(monkeypatch, steps, dist):
+    """Drive radar_overlay through a timeline with real state objects and the clock moved: steps are (t, rows,
+    (presence state, changed at)); dist a callable t -> the distance state at t. Returns, per step, (status, placed)."""
+    import homeassistant.util.dt as dtu
+    states = {}
+    hass = _radar_hass(monkeypatch, True, {"rd_1": RADAR}, {})
+    hass.states = SimpleNamespace(get=lambda e: states.get(e, STATES.get(e)),
+                                  async_all=lambda d: PEOPLE if d == "person" else [])
+    mon = SZ.get_monitor(hass)
+    out = []
+    for t, rows, (pstate, pchanged) in steps:
+        monkeypatch.setattr(dtu, "utcnow", lambda t=t: NOW + timedelta(seconds=t))
+        at = NOW + timedelta(seconds=pchanged)
+        states.update({"binary_sensor.ld2410_presence": SimpleNamespace(state=pstate, attributes={}, last_changed=at,
+                                                                       last_updated=at),
+                       "sensor.ld2410_detection_distance": dist(t)})
+        rows = [dict(r) for r in rows]                  # each run its own copy: the overlay replaces rows it places
+        SZ.radar_overlay(hass, rows)
+        out.append((mon.radar_status.get("rd_1"), "radar_spot" in rows[0]))
+    return out
+
+
+def _value(measured, reported=None):
+    at = NOW + timedelta(seconds=measured)
+    return SimpleNamespace(state="250", attributes={"unit_of_measurement": "cm"}, last_changed=at, last_updated=at,
+                           last_reported=NOW + timedelta(seconds=reported if reported is not None else measured))
+
+
+def test_sam_s_value_never_lands_on_alex_through_a_gap_and_a_presence_drop(monkeypatch):
+    """Sam leaves; then Alex's phone gaps while the radar's presence drops for a moment; the radar publishes on change
+    only and keeps Sam's value (measured at -5). Alex is never shown at it."""
+    steps = [(-30, [_row(4, 2), _row(1, 1, label="Sam")], ("on", -600)), (0, [_row(4, 2)], ("on", -600)),
+             (10, [_row(4, 2, room=None)], ("off", 8)), (20, [_row(4, 2)], ("on", 15)), (40, [_row(4, 2)], ("on", 15)),
+             (60, [_row(4, 2)], ("on", 15)), (120, [_row(4, 2)], ("on", 15))]
+    seen = _timeline(monkeypatch, steps, lambda t: _value(-5))
+    assert not any(placed for _status, placed in seen), seen
+
+
+def test_a_presence_blip_through_the_real_reading(monkeypatch):
+    """Alex alone and still; the radar's presence drops for a moment. A radar that sends its value again (a
+    full-state message) keeps placing Alex. One that publishes on change only has nothing measured since its presence
+    came back, so a still person is not placed until they move (the release note's known limit)."""
+    steps = [(0, [_row(4, 2)], ("on", -600)), (10, [_row(4, 2)], ("off", 8)), (20, [_row(4, 2)], ("on", 15)),
+             (90, [_row(4, 2)], ("on", 15)), (600, [_row(4, 2)], ("on", 15))]
+    resent = _timeline(monkeypatch, steps, lambda t: _value(-300, reported=t - 1))
+    assert [p for _s, p in resent] == [True, False, True, True, True]
+    kept = _timeline(monkeypatch, steps, lambda t: _value(-300))
+    assert [p for _s, p in kept] == [True, False, False, False, False]
+    moved = _timeline(monkeypatch, steps, lambda t: _value(-300 if t < 90 else 85))
+    assert [p for _s, p in moved][-2:] == [True, True]
+
+
+def test_an_unwatched_blip_still_refuses_then_lapses():
+    """Nobody watching while Sam left and the radar's presence blipped (on again at -30): the first look back sees Sam
+    gone and refuses; it lapses once presence has been on, and the Den held Alex alone, for 60 s."""
+    mon = SZ.SubzoneMonitor()
+    _poll(mon, -900, ["alex", "sam"], -900)
+    blip = NOW - timedelta(seconds=30)
+    assert _poll(mon, 0, ["alex"], -40, on=blip) == "waiting"
+    assert _poll(mon, 30, ["alex"], -40, on=blip) == "waiting"
+    assert _poll(mon, 60, ["alex"], -40, on=blip) == "placed"
+
+
+def test_the_robovac_gone_by_the_next_look():
+    """Seen in the Den at -600, gone at the next look (0): what the radar measured in between may be its; a value from
+    before it came is Alex's."""
+    mon = SZ.SubzoneMonitor()
+    _poll(mon, -610, ["alex"], -900)
+    _poll(mon, -600, ["alex"], -900, blocked=True)
+    assert _poll(mon, 0, ["alex"], -300) == "waiting"           # measured while it was (or may have been) there
+    mon = SZ.SubzoneMonitor()
+    _poll(mon, -610, ["alex"], -900)
+    _poll(mon, -600, ["alex"], -900, blocked=True)
+    assert _poll(mon, 0, ["alex"], -900) == "placed"            # from before it came
+    mon = SZ.SubzoneMonitor()
+    _poll(mon, -610, ["alex"], -900)
+    _poll(mon, -600, ["alex"], -300, blocked=True)
+    _poll(mon, 0, ["alex"], -300)
+    assert _poll(mon, 60, ["alex"], -300) == "placed"           # lapsed
 
 
 def test_after_a_presence_blip_the_refusal_still_lapses():
@@ -1060,7 +1149,8 @@ def test_the_distance_picker_ranks_a_radar_first_and_keeps_out_only_weather():
              ("Still distance", None), ("Target 1 distance", None), ("sensor.ld2450_target_2_distance", None),
              ("sensor.bermuda_alex_phone_distance", "distance"), ("Buienradar rain radar", None),
              ("sensor.buienradar_precipitation_distance", "distance"), ("Rain radar", None), ("Radar snow cover", None),
-             ("Hallway radar distance", None)]
+             ("Hallway radar distance", None), ("Rain radar distance", "distance"), ("sensor.snow_radar_range", "distance"),
+             ("sensor.ld2410_rainbow_room_detection_distance", "distance")]
     js = "\n".join(lines) + "\nconsole.log(JSON.stringify(" + json.dumps(names) + \
         ".map(([n, c]) => [_RD_WEATHER.test(n), _RD_IS_OWN(n, c)])));"
     out = json.loads(subprocess.run([shutil.which("node"), "-e", js], capture_output=True, text=True, encoding="utf-8",
@@ -1070,10 +1160,13 @@ def test_the_distance_picker_ranks_a_radar_first_and_keeps_out_only_weather():
     kept_out = [n for (n, _c), (w, o) in zip(names, out) if w and not o]
     assert weather == ["sensor.rain_gauge", "Snow depth", "sensor.precipitation_today", "sensor.rainfall_today", "Snowfall",
                        "sensor.rain24h", "Buienradar rain radar", "sensor.buienradar_precipitation_distance", "Rain radar",
-                       "Radar snow cover"]
+                       "Radar snow cover", "Rain radar distance", "sensor.snow_radar_range",
+                       "sensor.ld2410_rainbow_room_detection_distance"]
     assert own == ["sensor.ld2410_detection_distance", "Desk radar", "sensor.ld2410_moving_distance", "Still distance",
-                   "Target 1 distance", "sensor.ld2450_target_2_distance", "Hallway radar distance"]
-    assert kept_out == weather, "a weather radar is never let back in"
+                   "Target 1 distance", "sensor.ld2450_target_2_distance", "Hallway radar distance",
+                   "sensor.ld2410_rainbow_room_detection_distance"]
+    # A weather radar is never let back in, whatever its class; an LD2410 in the rainbow room is.
+    assert kept_out == weather[:-1]
 
 
 def test_the_radar_words_say_people_not_tags():
