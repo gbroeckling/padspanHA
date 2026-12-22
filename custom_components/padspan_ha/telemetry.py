@@ -160,7 +160,8 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         one, and those only one test doubted; the location line, the
         switched-off reminder and the automatic points' card shown and their
         buttons pressed; how much of the calibration was taken with other
-        receivers (LOCATION_EVENTS); how many of the house's own devices its
+        receivers; a move a shut door turned far, and a day a door with a
+        sensor had another way beside it (LOCATION_EVENTS); how many of the house's own devices its
         points placed, its receivers placed, its signal map placed, and whose
         floor the first two disagree on (health.placed_by); never a room, a receiver, a point or a device
     robots read through Home Assistant: that a robot's map camera held its
@@ -1951,8 +1952,10 @@ ROOM_CONNECTIONS_EVENTS: frozenset[str] = frozenset(f"room_connections:{w}" for 
 # the daily checks often find wrong. radio_check, once a day each: receivers named because two tests agreed, because one
 # was very strong, and the ones only one test doubted, which are no longer named. location_line, switched_off and
 # auto_points_card: each card shown (once a page load) and which button was pressed. aged_points: how much of the owner's
-# calibration was taken with other receivers, once a page load. Counts and fixed words only, never a room, a receiver, a
-# point or a device.
+# calibration was taken with other receivers, once a page load. closed_doors (closed_doors_are_walls, only while it and
+# positioning_room_connections are on): a move a door read shut turned from near to far, once per device, door and
+# closing (presence_coordinator._door_turn), and a day a door tied to a sensor had another way beside it, so shutting it
+# alone never turns a move far. Counts and fixed words only, never a room, a receiver, a point, a door or a device.
 LOCATION_EVENTS: frozenset[str] = frozenset({
     "adaptive:moved", "adaptive:flicker", "adaptive:held_back",
     "radio_check:named_two", "radio_check:named_strong", "radio_check:one_test",
@@ -1960,6 +1963,7 @@ LOCATION_EVENTS: frozenset[str] = frozenset({
     "switched_off:shown", "switched_off:back_on", "switched_off:keep_off",
     "auto_points_card:shown", "auto_points_card:stop", "auto_points_card:keep",
     "aged_points:none", "aged_points:some", "aged_points:half_up",
+    "closed_doors:held", "closed_doors:not_alone",
 })
 # The house's alarm on the Atlas's emergency button (views/alarm_panel.js, 2026-11-24): its controls shown (once per
 # page load, Bright or Pro, a house with an alarm_control_panel), an arm or a disarm Home Assistant took, and one it
@@ -2413,6 +2417,8 @@ _FEATURE_ON_ONLY: dict[str, str] = {
     "positioning_floor_loss": "floor_loss", "positioning_heights": "room_heights", "positioning_stairs": "stairs_gate",
     # The rooms you can walk between, read by the room vote (room_graph.py, 2026-12-21, off by default): on only.
     "positioning_room_connections": "room_connections",
+    # Closed doors are walls for that vote (room_graph.closed_doors, 2026-12-22, off by default): on only.
+    "closed_doors_are_walls": "closed_doors",
     # 0.38.167: Calibration's Walk a room tab (on by default since 2026-11-22).
     "calibration_room_walk": "room_walk",
     # Themes (0.38.157): Light for everyone, Day on Pro; the stored switch,

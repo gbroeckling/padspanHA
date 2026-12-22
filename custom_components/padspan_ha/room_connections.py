@@ -16,6 +16,9 @@
   (room_graph.newer) is shown and never written over.
 - **Websocket**: room_connections_get (any user: the stored links merged with what is derived now, the rooms and what
   the house's test said; writes nothing) and room_connections_set (an owner's edit, admin only under Enhanced security).
+- **Closed doors** (closed_doors_are_walls, with positioning_room_connections on): each door link's sensor from the map's
+  walls and Live Aboard's doors (door_sensors), and the ones read shut for the owner's delay now (closed_doors), for the
+  room vote (room_graph.closed_doors).
 """
 
 from __future__ import annotations
@@ -30,7 +33,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
 from . import room_graph as rg
-from .const import DATA_MAPS, DATA_MODEL, DATA_SETTINGS, DOMAIN
+from .const import DATA_HOUSE3D, DATA_MAPS, DATA_MODEL, DATA_SETTINGS, DOMAIN
 from .quiet_errors import note as _quiet_error
 from .ws_common import admin_if_enhanced_security
 
@@ -40,6 +43,9 @@ SETTING = "positioning_room_connections"
 REFRESH_S = 600.0
 FIRST_S = 120.0                      # after a start: before the radio model's first look (fabric_refresh.FIRST_S)
 DATA_STATE = "room_connections"      # hass.data[DOMAIN]: {"from", "looked", "busy"}
+# Closed doors are walls (room_graph.closed_doors), off by default: a door read shut this long is a wall.
+CLOSED_SETTING = "closed_doors_are_walls"
+CLOSED_DELAY_S, CLOSED_DELAY_MIN_S, CLOSED_DELAY_MAX_S = 60.0, 10.0, 600.0
 
 
 def on(hass: HomeAssistant) -> bool:
@@ -68,6 +74,41 @@ def usable(hass: HomeAssistant) -> tuple[list[dict], str] | None:
     test = radio(hass).get("connections") or {}
     sig = rg.signature(links)
     return (rg.judged(links, test.get("by")), sig) if test.get("use") is True and test.get("sig") == sig else None
+
+
+def closed_on(hass: HomeAssistant) -> bool:
+    """closed_doors_are_walls, which acts only while positioning_room_connections is on too."""
+    st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+    return on(hass) and (getattr(st, "data", None) or {}).get(CLOSED_SETTING) is True
+
+
+def closed_delay_s(settings: Any) -> float:
+    """closed_doors_delay_s: how long a door reads shut before it is a wall, CLOSED_DELAY_S unless set."""
+    v = (settings or {}).get("closed_doors_delay_s")
+    if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v:
+        return max(CLOSED_DELAY_MIN_S, min(CLOSED_DELAY_MAX_S, float(v)))
+    return CLOSED_DELAY_S
+
+
+def door_sensors(hass: HomeAssistant, links: list[dict]) -> dict[str, tuple[str, bool]]:
+    """room_graph.door_sensors with the map's walls and, where Live Aboard's file is loaded, its doors."""
+    dom = hass.data.get(DOMAIN, {})
+    mdl = dom.get(DATA_MODEL)
+    barriers = list(mdl.rf_barriers_m() or []) if hasattr(mdl, "rf_barriers_m") else []
+    h3 = getattr(dom.get(DATA_HOUSE3D), "data", None) or {}
+    return rg.door_sensors(links, barriers, h3.get("openings") if isinstance(h3, dict) else None)
+
+
+def closed_doors(hass: HomeAssistant, sensors: dict[str, tuple[str, bool]], now: float | None = None) -> dict[str, float]:
+    """room_graph.closed_doors on Home Assistant's states now, with the owner's delay."""
+    def read(eid: str) -> tuple[Any, Any, float] | None:
+        s = hass.states.get(eid)
+        if s is None:
+            return None
+        pos = (s.attributes or {}).get("current_position") if eid.startswith("cover.") else None
+        return s.state, pos, s.last_changed.timestamp()
+    st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+    return rg.closed_doors(sensors, read, time.time() if now is None else now, closed_delay_s(getattr(st, "data", None)))
 
 
 def house(mdl: Any) -> rg.House:

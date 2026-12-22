@@ -112,6 +112,8 @@ STATE_LEFT_OUT = {
     "_stay_did": "the opt-in report's counts, replaced after each poll",
     # positioning_room_connections, which no scenario turns on (tests/test_room_connections_vote.py).
     "_room_graph": "room connections, off", "_link_held": "room connections, off", "_link_did": "room connections, off",
+    # closed_doors_are_walls, which no scenario turns on (tests/test_closed_doors.py).
+    "_doors_shut": "closed doors, off", "_door_turned": "closed doors, off", "_door_did": "closed doors, off",
     "_heard_now": "stay put, off; which receivers are on, made each poll",
     # The object as last listed: the same dict the poll returned (recorded as
     # the object's result); only its "_stale" mark is state, recorded as stale.

@@ -570,7 +570,7 @@ def _sanitize_whole_house_presets(presets_in: Any) -> list[dict[str, Any]]:
 _NUMBER_KEYS = (
     "room_change_delay_s", "away_timeout_m", "thing_away_timeout_h",
     "ref_power", "path_loss_exp", "kalman_q", "kalman_r",
-    "hold_last_room_s", "assumed_device_height_m", "fabric_origin_lat", "fabric_origin_lon",
+    "hold_last_room_s", "closed_doors_delay_s", "assumed_device_height_m", "fabric_origin_lat", "fabric_origin_lon",
     "health_reminder_last_ts", "maps_iso_floor_gap", "maps_iso_horiz_gap", "maps_iso_focus",
     "overview_iso_floor_gap", "overview_iso_horiz_gap", "overview_iso_focus", "overview_iso_zoom",
     "atlas_weather_strength", "wall_screen_in", "wall_distance_m", "wall_text_arcmin", "wall_night_dim",
@@ -749,6 +749,8 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("positioning_stairs"): bool,             # the stairs as the way between floors, if proven here
         vol.Optional("device_heights"): vol.All(dict, vol.Length(max=500)),   # {object key: height class}
         vol.Optional("positioning_room_connections"): bool,   # the room vote by the rooms' connections, if proven here
+        vol.Optional("closed_doors_are_walls"): bool,         # ...with a door read shut a wall
+        vol.Optional("closed_doors_delay_s"): vol.Coerce(float),  # ...once shut this long
         vol.Optional("robot_build_rugs"): bool,               # Build from the robot's map: its rugs
         vol.Optional("robot_build_furniture"): bool,          # ...and its furniture
         vol.Optional("calibration_room_walk"): bool,          # Calibration's "Walk a room" tab
@@ -1180,9 +1182,12 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
         if "positioning_room_floor" in msg:
             payload["positioning_room_floor"] = bool(msg.get("positioning_room_floor"))
         for _pk in ("positioning_stay_put", "positioning_floor_choice", "positioning_signal_map",
-                    "positioning_floor_loss", "positioning_heights", "positioning_stairs", "positioning_room_connections"):
+                    "positioning_floor_loss", "positioning_heights", "positioning_stairs", "positioning_room_connections",
+                    "closed_doors_are_walls"):
             if _pk in msg:
                 payload[_pk] = bool(msg.get(_pk))
+        if "closed_doors_delay_s" in msg:
+            payload["closed_doors_delay_s"] = _clamped(msg["closed_doors_delay_s"], 10, 600, 60.0)
         if "device_heights" in msg:
             from .device_heights import clean as _clean_heights  # noqa: PLC0415
             payload["device_heights"] = _clean_heights(msg["device_heights"])

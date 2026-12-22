@@ -1,0 +1,4 @@
+# Closed doors are walls
+
+### New
+- **Closed doors are walls** (Settings → Tracking → Positioning Choices, off by default). It needs **Use the rooms' connections** on, and acts only where those are in use. A door with a sensor (a contact sensor linked to it on the map, or the sensor or opener a door in Live Aboard follows) that has read shut for longer than a time you pick (60 seconds unless you change it, 10 to 600) counts as a wall: a move between the two rooms it joins needs every vote, as between rooms with no way between them, unless another way joins them. Nothing is held for good: a device that keeps being heard in the other room still moves there. A door with no sensor, or one whose sensor can't be read, counts as open; draw an opening with no door in it as an opening, not a door. A sensor marked Invert and a garage door opener are read as the map reads them.

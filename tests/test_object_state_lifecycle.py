@@ -77,6 +77,7 @@ OBJECT_STATE: frozenset[str] = frozenset({
     "_floor_lead",                      # positioning_floor_choice: how clear its floor was (floor_choice.py)
     "_stairs_state",                    # positioning_stairs: when it was last at the stairs, a floor change waited on
     "_link_held",                       # positioning_room_connections: the room a move was last held back from
+    "_door_turned",                     # closed_doors_are_walls: the closing a door last turned its move far for
 })
 
 # The subset of OBJECT_STATE that says WHERE the object was. An absence breaks

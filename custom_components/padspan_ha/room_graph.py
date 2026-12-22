@@ -51,6 +51,14 @@ move falls with each door in between, and never reaches zero):
            (stairs()). The graph never makes a floor change easier. A room's floor is the one it is drawn on now (the
            geometry handed to Graph), a link's own saved floors only for a room drawn nowhere.
 
+**Closed doors are walls** (closed_doors_are_walls, off by default, read only while positioning_room_connections is
+on): a link is walkable (walkable()) unless it is a loft, or a door whose sensor has read shut for the owner's delay or
+longer (closed_doors(): the sensor tied to the link by what it was derived from, door_sensors(); read through
+materials.opening_open, so Invert and covers count; the delay from the state's last change). A pair whose only walkable
+links are such doors is "far" while they stay shut, touching or not: the vote's own far step, every vote in the window,
+and nothing more, so steady evidence still moves a person through. A door tied to no sensor, or one whose sensor reads
+neither open nor shut (unavailable), stays walkable. Off, level() is what it always was.
+
 No room and no house is special-cased: the levels come from the links' kinds and the hops alone, and the steps are the
 vote's own. Whether a house uses it is learnt from that house: judge() replays both rules over its own spots and it is
 used only where clearly better (fabric_refresh.py asks, as for the floor choice).
@@ -752,6 +760,54 @@ def too_fast(path_m: float | None, seconds: float | None) -> bool:
     return path_m is not None and seconds is not None and path_m > SPEED_MS * max(seconds, 0.0)
 
 
+def walkable(kind: str, link_id: str, shut: Any = ()) -> bool:
+    """Whether a link can be walked through now: not a loft (seen into, never walked), and not a door read shut (shut:
+    the ids closed_doors() gives)."""
+    return kind in WALK and not (kind == "door" and link_id in shut)
+
+
+def door_sensors(links: list[dict], barriers: Any = (), openings: Any = None) -> dict[str, tuple[str, bool]]:
+    """{door link id: (entity id, inverted)}: each enabled door link tied to a sensor by what it was derived from.
+    "wall:<id>": the map wall's linked_entity_id, read with its own invert_state, else the 3D view's link for that wall;
+    "opening:<id>": the Live Aboard door's link. A 3D link is read the way the map reads that sensor (Invert where a wall
+    linked to it is marked so: the panel's sensorInverted). A door added by hand, or one with no sensor, is tied to none
+    and stays walkable."""
+    walls = {str(b.get("id")): b for b in barriers or () if isinstance(b, dict) and b.get("id")}
+    inv = {str(b.get("linked_entity_id")) for b in walls.values() if b.get("linked_entity_id") and b.get("invert_state") is True}
+    ops = openings if isinstance(openings, dict) else {}
+    out: dict[str, tuple[str, bool]] = {}
+    for lk in links or ():
+        if not isinstance(lk, dict) or lk.get("kind") != "door" or lk.get("enabled") is False:
+            continue
+        fam, _, ref = str(lk.get("from") or "").partition(":")
+        b = walls.get(ref) if fam == "wall" else None
+        if b is not None and isinstance(b.get("linked_entity_id"), str) and b["linked_entity_id"]:
+            out[str(lk.get("id"))] = (b["linked_entity_id"], b.get("invert_state") is True)
+            continue
+        link = (ops.get(ref) or {}).get("link") if fam in ("wall", "opening") and isinstance(ops.get(ref), dict) else None
+        if isinstance(link, str) and link:
+            out[str(lk.get("id"))] = (link, link in inv)
+    return out
+
+
+def closed_doors(sensors: dict[str, tuple[str, bool]], read: Callable[[str], Any], now: float,
+                 delay_s: float) -> dict[str, float]:
+    """{door link id: when its sensor last changed}: each tied door (door_sensors()) whose sensor reads shut
+    (materials.opening_open: Invert, covers) and has for delay_s or longer, counted from the state's last change.
+    read(entity id) -> (state, current_position or None, last_changed as a timestamp), or None where there is no such
+    entity. Unavailable, unknown or a lock's word reads neither, and its door stays walkable."""
+    from .materials import opening_open  # noqa: PLC0415
+    out: dict[str, float] = {}
+    for lid, (eid, inverted) in sensors.items():
+        got = read(eid)
+        if not got:
+            continue
+        state, position, since = got
+        if opening_open(eid, state, position, inverted) is False and since is not None and now - since >= delay_s:
+            out[lid] = since
+    return out
+
+
 class Graph:
     """The enabled links as the vote reads them. centres: {room: (x, y)} for the way's length (the speed cap).
     geometry: the rooms as drawn now ({name: geometry with floor_id}): each room's floor (a link's saved floors only for
@@ -760,6 +816,7 @@ class Graph:
     def __init__(self, links: list[dict], centres: dict[str, tuple[float, float]] | None = None,
                  geometry: dict | None = None) -> None:
         self.walk: dict[str, dict[str, str]] = {}
+        self.ways: dict[frozenset, list[tuple[str, str]]] = {}     # each pair's walkable links, (kind, id)
         self.see: set[frozenset] = set()
         self.floor: dict[str, str] = {}
         self.known: set[str] = set()
@@ -788,6 +845,7 @@ class Graph:
                 nb = self.walk.setdefault(x, {})
                 if nb.get(y) in (None, "divider"):
                     nb[y] = k
+            self.ways.setdefault(frozenset((a, b)), []).append((k, str(lk.get("id") or "")))
             if k != "exterior" and fa == fb and b != OUTSIDE:
                 self.known.update((a, b))
             m, ca, cb = _mid(lk), self.centres.get(a), self.centres.get(b)
@@ -838,22 +896,37 @@ class Graph:
             self._touch[pair] = P is None or Q is None or shared_m(P, Q) >= TOUCH_MIN_M
         return self._touch[pair]
 
-    def level(self, a: str | None, b: str | None, *, seconds: float | None = None) -> str | None:
+    def shut_between(self, a: str, b: str, shut: Any) -> list[str]:
+        """The door links between a and b that shut (closed_doors()) takes out of the walk."""
+        return [i for k, i in self.ways.get(frozenset((a, b)), ()) if k == "door" and i in shut]
+
+    def shared_doors(self, ids: Any) -> bool:
+        """Whether any of these door links shares its two rooms with another walkable link, so that shutting it alone
+        never makes a move between them far."""
+        return any(len(w) > 1 and any(k == "door" and i in ids for k, i in w) for w in self.ways.values())
+
+    def level(self, a: str | None, b: str | None, *, seconds: float | None = None, shut: Any = ()) -> str | None:
         """What a move from a to b is (LEVELS), or None where the graph knows nothing of either room on their floor, or
         the two touch with no link known between them. Rooms on two floors: "see" where a loft link joins them, else
         None (the floor's own rules; whatever links there are, stairs too, never make a floor change easier).
-        seconds: since the device's last room change; a move faster than SPEED_MS along the way needs it all ("see")."""
+        seconds: since the device's last room change; a move faster than SPEED_MS along the way needs it all ("see").
+        shut: the door links read shut now (closed_doors()); empty, the level is what it always was."""
         if not a or not b or a == b:
             return None
         pair = frozenset((a, b))
         if self.floor.get(a, "") != self.floor.get(b, ""):
             return "see" if pair in self.see else None    # the stairs are the floor rules' (stairs())
         k = self.walk.get(a, {}).get(b)
+        closed = False
+        if k and shut:
+            left = [kk for kk, i in self.ways.get(pair, ()) if walkable(kk, i, shut)]
+            k = ("divider" if all(kk == "divider" for kk in left) else "near") if left else None
+            closed = not left
         if k:
             lvl = "divider" if k == "divider" else "near"
         elif pair in self.see:
             return "see"
-        elif a in self.known and b in self.known and not self.touch(a, b):
+        elif closed or (a in self.known and b in self.known and not self.touch(a, b)):
             lvl = "far"
         else:
             return None

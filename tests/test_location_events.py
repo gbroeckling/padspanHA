@@ -96,3 +96,25 @@ def test_devices_the_signal_map_placed_are_in_the_report(monkeypatch):
     assert T.build_payload(_hass())["health"]["placed_by"] == {"map": 2}
     monkeypatch.setattr(T, "_positioning_now", lambda _c: {**now, "map": 0, "points": 1})
     assert T.build_payload(_hass())["health"]["placed_by"] == {"points": 1}, "off: as it always was"
+
+
+def test_closed_doors_are_walls_is_reported_on_only_with_its_two_words():
+    """closed_doors_are_walls (room_graph.closed_doors): the setting on, a move a shut door turned far, and a day a door
+    with a sensor had another way beside it. Counted in tests/test_closed_doors.py; never a door, a room or a device."""
+    from custom_components.padspan_ha.const import DATA_SETTINGS, DOMAIN
+    from custom_components.padspan_ha.settings_store import DEFAULT_SETTINGS
+    from tests.test_telemetry import _hass
+    assert DEFAULT_SETTINGS["closed_doors_are_walls"] is False
+    assert T._FEATURE_ON_ONLY["closed_doors_are_walls"] == "closed_doors"  # noqa: SLF001
+    h = _hass()
+    assert "closed_doors" not in T.build_payload(h)["features"]
+    h.data[DOMAIN][DATA_SETTINGS].data["closed_doors_are_walls"] = True
+    assert T.build_payload(h)["features"]["closed_doors"] is True
+    page = (VIEWS / "installbase.js").read_text(encoding="utf-8")
+    assert re.search(r'\n  closed_doors: "[^"]+"', page)
+    assert {"closed_doors:held", "closed_doors:not_alone"} <= T.LOCATION_EVENTS
+    for bad in ("closed_doors:", "closed_doors:rc_0123456789", "closed_doors:Kitchen", "closed_doors:held:dev",
+                "closed_doors:binary_sensor.pantry_door"):
+        assert not T.event_allowed(bad), bad
+    T.assert_shareable({"schema": 1, "install_id": "8f0d0f7e-2c8f-4c8a-9d1c-0f2c3d4e5f60",
+                        "usage": {"closed_doors:held": 3, "closed_doors:not_alone": 1}})

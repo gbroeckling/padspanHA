@@ -1558,6 +1558,11 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._room_graph: tuple[Any, Any] | None = None
         self._link_held: dict[str, str] = {}
         self._link_did: list[str] = []
+        # closed_doors_are_walls (room_graph.closed_doors): the doors read shut this poll, with the graph read for; per
+        # device the closing of each door that last turned a move of its from near to far; and the report's words.
+        self._doors_shut: tuple[Any, dict[str, float]] | None = None
+        self._door_turned: dict[str, dict[str, float]] = {}
+        self._door_did: list[str] = []
         # positioning_floor_choice: what else to weigh a floor by and how (floor_choice.py), where this house's own
         # test says so; and what that was worked out from.
         self._floor_house: tuple[Any, tuple[float, ...]] | None = None
@@ -4535,7 +4540,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         # instead, where it knows both rooms (room_graph.Graph.level); None: the rule above stands.
                         # To another floor only a loft's "see" counts, which asks more, never less: whatever else
                         # the graph says there (stairs, a link's old floor) never makes a floor change easier.
-                        _link = self._room_link(confirmed, top_room, _dwell)
+                        _link = self._room_link(confirmed, top_room, _dwell, key)
                         if _is_cross_floor and _link != "see":
                             _link = None
                         _distant_before = _is_distant
@@ -4963,13 +4968,14 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _QUIET_COUNTS["presence:choice_setting"] += 1
             return False
 
-    def _room_link(self, a: str | None, b: str | None, seconds: float | None) -> str | None:
+    def _room_link(self, a: str | None, b: str | None, seconds: float | None, who: str | None = None) -> str | None:
         """positioning_room_connections: what a move from a to b is on the house's room-connection graph
         (room_graph.Graph.level: near, divider, far, see), or None: the setting is off, the house's own test has not
         found the graph better (fabric_refresh.py), the links changed since, or the graph knows neither room there.
         The graph is made again when what it is made of changes, by content: the links, which spots judged them (and so
         which of them it reads), the radio model run that judged them (made with the rooms as drawn then), or the rooms'
-        centres (a room redrawn, or moved to another floor)."""
+        centres (a room redrawn, or moved to another floor). With closed_doors_are_walls on too, the doors read shut
+        now are walls (_shut_doors); who: the device moving, for the report."""
         try:
             from . import room_connections as _rc  # noqa: PLC0415
             got_links = _rc.usable(self.hass)
@@ -4988,10 +4994,46 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 g = _rg.Graph(links, {r: (c[0], c[1]) for r, c in self._room_centroids.items()} if self._use_metres else None,
                               geometry)
                 got = self._room_graph = (key, g)
-            return got[1].level(a, b, seconds=seconds)
+            g = got[1]
+            shut = self._shut_doors(g, links)
+            lvl = g.level(a, b, seconds=seconds, shut=shut)
+            if shut and lvl in ("far", "see"):
+                self._door_turn(who, g, a, b, seconds, shut)
+            return lvl
         except Exception:
             _QUIET_COUNTS["presence:room_link"] += 1
             return None
+
+    def _shut_doors(self, graph: Any, links: list[dict]) -> dict[str, float]:
+        """closed_doors_are_walls: the door links read shut now (room_graph.closed_doors), read once a poll for the
+        graph in use; {} while it is off."""
+        from . import room_connections as _rc  # noqa: PLC0415
+        if not _rc.closed_on(self.hass):
+            return {}
+        got = self._doors_shut
+        if got is None or got[0] is not graph:
+            sensors = _rc.door_sensors(self.hass, links)
+            shut = _rc.closed_doors(self.hass, sensors)
+            got = self._doors_shut = (graph, shut)
+            # Only the closings still going are remembered: a door opened and shut again is a new closing.
+            self._door_turned = {k: kept for k, v in self._door_turned.items()
+                                 if (kept := {i: t for i, t in v.items() if shut.get(i) == t})}
+            if graph.shared_doors(sensors):
+                self._door_did.append("not_alone")
+        return got[1]
+
+    def _door_turn(self, key: str | None, graph: Any, a: str | None, b: str | None, seconds: float | None,
+                   shut: dict[str, float]) -> None:
+        """A move a shut door turned from near to far, once per device, door and closing (for the opt-in report)."""
+        if not key or not a or not b or not self.is_identified_object(key):
+            return
+        if graph.level(a, b, seconds=seconds) not in ("near", "divider"):
+            return
+        mine = self._door_turned.setdefault(key, {})
+        for i in graph.shut_between(a, b, shut):
+            if mine.get(i) != shut[i]:
+                mine[i] = shut[i]
+                self._door_did.append("held")
 
     def _link_hold(self, key: str, room: str, level: str) -> None:
         """A move held back by the graph, once per device and room it was held back from (for the opt-in report)."""
@@ -5009,6 +5051,16 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             for level in ("far", "see"):
                 if level in did:
                     bump(self.hass, f"room_connections:held_{level}", did.count(level))
+        # closed_doors_are_walls: the doors are read again next poll; a move a shut door turned far, and a day a door
+        # tied to a sensor had another way beside it (so shutting it alone never turns a move far).
+        self._doors_shut = None
+        did, self._door_did = self._door_did, []
+        if "held" in did:
+            from .telemetry import bump  # noqa: PLC0415
+            bump(self.hass, "closed_doors:held", did.count("held"))
+        if "not_alone" in did:
+            from . import vacuum_import as _vi  # noqa: PLC0415
+            _vi.count_event_daily(self.hass, "closed_doors:not_alone")
 
     def _stayed(self, key: str, what: str) -> None:
         """One more for the report, of the house's own devices only."""
@@ -5657,6 +5709,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._unsure_run.pop(key, None)
         self._clear_run.pop(key, None)
         self._link_held.pop(key, None)
+        self._door_turned.pop(key, None)
         self._knn_position.pop(key, None)
         self._smooth_xy.pop(key, None)
         self._spatial_position.pop(key, None)

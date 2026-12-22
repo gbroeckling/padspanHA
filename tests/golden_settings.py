@@ -111,6 +111,8 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
     "device_heights": [("as meant", {_IBEACON: "floor", _TAG: "table"}), ("an unknown class and a long key left out",
                                                                           {_TAG: "pocket", "k" * 201: "floor", _PHONE: "ceiling"})],
     "positioning_room_connections": BOOL,
+    "closed_doors_are_walls": BOOL,
+    "closed_doors_delay_s": one(90),
     "robot_build_rugs": BOOL,
     "robot_build_furniture": BOOL,
     "calibration_room_walk": BOOL,

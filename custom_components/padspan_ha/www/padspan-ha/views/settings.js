@@ -1323,10 +1323,28 @@ function _settingsPresence(ctx, el){
       // i18n part: tracking2   (the next row's words: tracking.json is at its budget)
       ["positioning_room_connections", t("Use the rooms' connections"),
         t("PadSpan works out which rooms you can walk between from the doors, doorways, open edges and stairs you drew, and the ways your robovac drove (Mapping → Layout → Room connections, where you can correct them). With this on, a move between two rooms with no way between them needs every vote (two rooms drawn wall to wall keep the usual rule), a move from a loft to the room it looks down into needs every vote too, and a change across an open-plan divider waits for the vote. It is used only where your house's own test, on your calibration spots, finds it better than the usual 8 m rule; until then nothing changes. Off by default.")],
+      ["closed_doors_are_walls", t("Closed doors are walls"),
+        t("With this on, a door that has a sensor (a contact sensor linked to the door on the map, or the sensor or opener a door in Live Aboard follows) and has read shut for longer than the time below counts as a wall: a move between the two rooms it joins then needs every vote, as a move between rooms with no way between them does, unless another way joins them. It needs Use the rooms' connections on, and acts only where those are in use. A door with no sensor, or one whose sensor can't be read, counts as open. An opening with no door in it must be drawn as an opening (a doorway), not as a door. Off by default."),
+        (() => {
+          const inp = el("input", { type: "number", min: "10", max: "600", step: "10", style: inpStyle,
+            value: String(settings.closed_doors_delay_s != null ? Number(settings.closed_doors_delay_s) : 60) });
+          inp.addEventListener("change", async () => {
+            const v = Math.max(10, Math.min(600, parseFloat(inp.value) || 60));
+            inp.value = String(v);
+            try {
+              await ctx.actions.settingsSet({ closed_doors_delay_s: v });
+              ctx.toast(t("Closed doors: a wall after {v} seconds", { v }));
+            } catch (e) { ctx.toast(t("Failed to save"), true); }
+          });
+          return el("div", { style: "display:flex;align-items:center;gap:8px;margin:6px 0 0;font-size:12px" }, [
+            el("span", { class: "muted" }, t("A door counts as a wall once shut for")), inp,
+            el("span", { class: "muted" }, t("seconds (10 to 600)")),
+          ]);
+        })()],
       // i18n part: tracking
     ];
     const card = el("div", { class: "card" }, [el("div", { class: "h2" }, t("Positioning Choices"))]);
-    for (const [key, label, help] of rows) {
+    for (const [key, label, help, extra] of rows) {
       const id = "hacc_" + key;
       const tg = el("input", { type: "checkbox", id, style: "width:16px;height:16px;accent-color:#52b788;cursor:pointer" });
       tg.checked = settings[key] === true;
@@ -1341,6 +1359,7 @@ function _settingsPresence(ctx, el){
         el("label", { for: id, style: "font-size:13px;color:#e2e8f0;cursor:pointer;font-weight:600" }, label),
       ]));
       card.appendChild(el("div", { class: "muted", style: "font-size:12px" }, help));
+      if (extra) card.appendChild(extra);
     }
     card.appendChild(el("div", { class: "muted", style: "font-size:11px;margin-top:10px" },
       t("All off by default. Off, rooms and positions are worked out exactly as before.")));

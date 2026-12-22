@@ -242,6 +242,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # 2026-12-21, off by default: the room vote reads the house's room-connection graph (room_graph.py: doors, passages,
     # stairs, loft edges, open-plan dividers) instead of its 8 m rule, only where the house's own test finds it better.
     "positioning_room_connections": False,
+    # 2026-12-22, off by default and only with positioning_room_connections on: a door whose sensor has read shut for
+    # closed_doors_delay_s (10-600, 60 unset) is a wall for the room vote (room_graph.closed_doors).
+    "closed_doors_are_walls": False,
     # What "Build furniture from its map" (the robot card) and Furnish's "Place all plain ones" lay out from a robot's
     # map: its rugs, its furniture (beds, sofas, tables, counters). Both on: as it always was. The owner, 2026-12-14:
     # "Add a switch to import rugs in the robovac card and furniture page".
