@@ -428,5 +428,17 @@
 "Drawn {pct}% too tall for its width: from one room, not yet confirmed.": "Für seine Breite {pct}% zu hoch gezeichnet: aus einem Raum, noch nicht bestätigt.",
 "Drawn {pct}% too tall for its width.": "Für seine Breite {pct}% zu hoch gezeichnet.",
 "Drawn {pct}% too wide for its height: from one room, not yet confirmed.": "Für seine Höhe {pct}% zu breit gezeichnet: aus einem Raum, noch nicht bestätigt.",
-"Drawn {pct}% too wide for its height.": "Für seine Höhe {pct}% zu breit gezeichnet."
+"Drawn {pct}% too wide for its height.": "Für seine Höhe {pct}% zu breit gezeichnet.",
+"It also covers:": "Er umfasst auch:",
+"Those rooms don't touch, so one scan can't cover them all. Pick rooms side by side, or let PadSpan work it out.": "Diese Räume grenzen nicht aneinander, darum kann ein Scan nicht alle umfassen. Wähl nebeneinanderliegende Räume, oder lass es PadSpan herausfinden.",
+"Corrected: {plan} is now {w} by {h}.": "Korrigiert: {plan} ist jetzt {w} mal {h}.",
+"Each plan is corrected by its own rooms in the scan.": "Jeder Grundriss wird nach seinen eigenen Räumen im Scan korrigiert.",
+"Some of the scan's rooms reach over two plans, so the plans are corrected together, by the same amount.": "Einige Räume des Scans reichen über zwei Grundrisse, darum werden die Grundrisse zusammen korrigiert, um denselben Betrag.",
+"The scan has one outline round rooms on several plans, so it can't tell them apart: the plans are corrected together, by the same amount.": "Der Scan hat einen Umriss um Räume auf mehreren Grundrissen, darum kann er sie nicht auseinanderhalten: Die Grundrisse werden zusammen korrigiert, um denselben Betrag.",
+"Left as it is.": "Bleibt, wie er ist.",
+"Now {a} by {b}; corrected {c} by {d}. The scan covers {pct}% of its rooms.": "Jetzt {a} mal {b}; korrigiert {c} mal {d}. Der Scan deckt {pct} % seiner Räume.",
+"Its outline was closed across {n} openings with no door (up to {w} wide): check each is an open passage, not glass.": {
+"one": "Sein Umriss wurde über eine Öffnung ohne Tür geschlossen ({w} breit): Prüf, ob es ein offener Durchgang ist und kein Glas.",
+"other": "Sein Umriss wurde über {n} Öffnungen ohne Tür geschlossen (bis {w} breit): Prüf bei jeder, ob es ein offener Durchgang ist und kein Glas."
+}
 }

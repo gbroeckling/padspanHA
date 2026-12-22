@@ -273,6 +273,9 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         was made, how far off the plan was, the scan's match and the tie
         points' worst miss in bands, and each Undo (SCAN_CORRECT_EVENTS);
         a scan's furniture guessed as boxes, by kind (SCAN_GUESS_EVENTS);
+        a scan's room read from its walls closed across open passages
+        (and how many), or left open and why, and scans said or found to
+        cover several rooms (SCAN_OUTLINE_EVENTS);
         never a room, a plan, a size or an id
 
 The reason, in one sentence: the developer has one house to test on, and
@@ -1499,7 +1502,9 @@ ROUGH_PLAN_WORDS: tuple[str, ...] = ("opened", "have", "scan", "vacuum", "sketch
 ROUGH_PLAN_WALK: tuple[str, ...] = ("seen", "walk_link", "walk_2", "walk_3", "walk_4", "walk_5", "walk_6", "walk_closed", "walk_done", "walk_again",
                                     "walk_lidar_yes", "walk_lidar_no", "walk_lidar_unknown", "walk_other_ways",
                                     "phone_first", "phone_first_go", "walk_resumed")
+# 2026-12-21: rooms picked for one scan that don't touch, refused (scan_refused_apart).
 ROUGH_PLAN_SCAN: tuple[str, ...] = ("scan_refused_size", "scan_refused_unreadable", "scan_refused_not_scan", "scan_refused_empty", "scan_refused_no_unit", "scan_refused_room", "scan_refused_rooms",
+                                    "scan_refused_apart",
                                     "scan_usdz", "scan_json", "scan_dxf", "scan_room_picked", "scan_room_asked", "scan_room_tie", "scan_unit_slip", "scan_unit_fixed", "scan_walls_1_4", "scan_walls_5_12", "scan_walls_13_30", "scan_walls_gt30",
                                     "scan_named", "scan_phone", "scan_snap", "scan_room_used",
                                     # Autoplace: put on the room it fits (its outline fitting both ways round or one), or
@@ -1531,17 +1536,20 @@ PLAN_CARRY_EVENTS: frozenset[str] = frozenset(f"plan_carry:{k}" for k in PLAN_CA
 # a later scan's check of a correction, agreeing or not; the line-up by hand opened, by its way (overlay, tie points) and
 # the map it is lined up with (plan, robovac, scan); a check-only tie point; the robovac's map mirrored; a room unticked
 # where several say the plan's size. And the "size looks wrong" note shown (once a plan a page) and Hide pressed.
+# 2026-12-21: refused for a scan with no room outline (no_outline: lined up by hand instead); a plan unticked in a whole
+# floor's correction (plan_unticked).
 SCAN_CORRECT_WARNINGS: tuple[str, ...] = ("poor_match", "stretch", "not_this_room")
 SCAN_CORRECT_REFUSALS: tuple[str, ...] = ("not_loaded", "not_scan", "not_the_room", "no_room", "no_plan", "no_scale", "measured", "no_fit", "size",
                                           "hand", "hand_size", "hand_empty", "no_map", "close", "no_rooms_used", "which_way", "already",
-                                          "pick_outline", "backup_failed", "failed")
+                                          "pick_outline", "backup_failed", "failed", "no_outline")
 SCAN_CORRECT_JS: tuple[str, ...] = ("previewed", "way_asked", "way_as_is", "way_turned", *(f"warning_{c}" for c in SCAN_CORRECT_WARNINGS),
                                     *(f"refused_{c}" for c in SCAN_CORRECT_REFUSALS), "check_agrees", "check_differs", "note_shown", "note_hidden",
                                     "hand_opened", "hand_overlay", "hand_points", "hand_with_plan", "hand_with_robovac", "hand_with_scan",
-                                    "check_point", "mirror", "room_unticked")
+                                    "check_point", "mirror", "room_unticked", "plan_unticked")
 # The server's (scan_correct.report_words), on each correction made: how (the automatic fit, tie points, an overlay, or
 # the scan alone placed on a measured map), a warning accepted ("Correct it anyway", by its code), the room picked at
-# upload used, several rooms together, and in bands: the rooms the fit learnt from, how far off the plan was (its overall
+# upload used (pick_several: rooms picked together, 2026-12-21; plans_each / plans_together: a whole floor's correction,
+# its plans each by its own rooms or together), several rooms together, and in bands: the rooms the fit learnt from, how far off the plan was (its overall
 # size and its stretch), how much of the traced room the scan matched, and the worst tie point's miss. On each Undo: done,
 # done within a day of its correction (a failure signal), or refused because the plan was moved or measured since.
 SCAN_CORRECT_BANDS: dict[str, tuple[str, ...]] = {
@@ -1552,7 +1560,7 @@ SCAN_CORRECT_BANDS: dict[str, tuple[str, ...]] = {
     "miss": ("lt10", "10_30", "gt30"),                # the worst tie point's miss, cm
 }
 SCAN_CORRECT_SERVER: tuple[str, ...] = ("applied_fit", "applied_points", "applied_overlay", "placed", *(f"anyway_{c}" for c in SCAN_CORRECT_WARNINGS),
-                                        "pick_used", "rooms_joint", *(f"{k}_{b}" for k, bands in SCAN_CORRECT_BANDS.items() for b in bands),
+                                        "pick_used", "pick_several", "plans_each", "plans_together", "rooms_joint", *(f"{k}_{b}" for k, bands in SCAN_CORRECT_BANDS.items() for b in bands),
                                         "undone", "undone_within_day", "undo_refused")
 SCAN_CORRECT_WORDS: tuple[str, ...] = SCAN_CORRECT_JS + SCAN_CORRECT_SERVER
 SCAN_CORRECT_EVENTS: frozenset[str] = frozenset(f"scan_correct:{w}" for w in SCAN_CORRECT_WORDS)
@@ -1562,6 +1570,15 @@ SCAN_CORRECT_EVENTS: frozenset[str] = frozenset(f"scan_correct:{w}" for w in SCA
 # neither, "other"). Counts only, never where or what size.
 SCAN_GUESS_KINDS: tuple[str, ...] = ("bed", "table", "chair", "storage", "sofa", "other")
 SCAN_GUESS_EVENTS: frozenset[str] = frozenset({"scan_guess:scan"} | {f"scan_guess:{k}" for k in SCAN_GUESS_KINDS})
+# A scan's room read from its walls (plan_file_import._outline; 2026-12-21, an open-plan living room and kitchen in one
+# scan; counted by ws_maps.ws_maps_scan_create when the scan is saved): closed across open passages (once a scan, and
+# each passage: gaps), or left open and why (a gap wider than a doorway, a gap with a wall close behind it: an alcove or a
+# recess, more walls outside it than a room's, no ring at all);
+# several rooms picked for one scan ("This scan covers: ..."), or found together by autoplace. Counts only.
+# A whole floor's scan (its rooms traced on several plans of the floor, picked or found): whole_floor.
+SCAN_OUTLINE_WORDS: tuple[str, ...] = ("closed_across", "gaps", "open_gap", "open_recess", "open_stray", "open_walls", "picked_several",
+                                       "placed_several", "whole_floor")
+SCAN_OUTLINE_EVENTS: frozenset[str] = frozenset(f"scan_outline:{w}" for w in SCAN_OUTLINE_WORDS)
 # Align's "Suggest a fit" (views/maps.js; the server's fit_to_floor): a fit shown, or none to suggest.
 FIT_SUGGEST_EVENTS: frozenset[str] = frozenset({"fit_suggest:shown", "fit_suggest:none"})
 ROUGH_PLAN_EVENTS: frozenset[str] = frozenset(f"rough_plan:{k}" for k in ROUGH_PLAN_WORDS + ROUGH_PLAN_WALK + ROUGH_PLAN_SCAN + ROUGH_PLAN_FILE)
@@ -2630,7 +2647,7 @@ def event_allowed(name: str) -> bool:
             or name in CAL_RESULTS_EVENTS or name in SETUP_EVENTS or name in OPEN_EDGE_EVENTS or name in PLANS_TOOL_EVENTS
             or name in AI_WIZARD_EVENTS or name in SCALE_NUDGE_EVENTS or name in PLAN_UPLOAD_EVENTS
             or name in WIZARD_DRAW_EVENTS or name in ROUGH_PLAN_EVENTS or name in PLAN_CARRY_EVENTS or name in FIT_SUGGEST_EVENTS
-            or name in SCAN_CORRECT_EVENTS or name in SCAN_GUESS_EVENTS
+            or name in SCAN_CORRECT_EVENTS or name in SCAN_GUESS_EVENTS or name in SCAN_OUTLINE_EVENTS
             or name in TEAM_CARD_EVENTS or name in ROBOT_RUN_EVENTS or name in ALARM_BUTTON_EVENTS or name in ROBOT_WIFI_EVENTS
             or name in ROBOT_DRIVER_EVENTS
             or name in ROBOT_LINK_EVENTS

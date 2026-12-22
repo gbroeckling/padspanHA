@@ -428,5 +428,17 @@
 "Drawn {pct}% too tall for its width: from one room, not yet confirmed.": "Voor zijn breedte {pct}% te hoog getekend: uit één kamer, nog niet bevestigd.",
 "Drawn {pct}% too tall for its width.": "Voor zijn breedte {pct}% te hoog getekend.",
 "Drawn {pct}% too wide for its height: from one room, not yet confirmed.": "Voor zijn hoogte {pct}% te breed getekend: uit één kamer, nog niet bevestigd.",
-"Drawn {pct}% too wide for its height.": "Voor zijn hoogte {pct}% te breed getekend."
+"Drawn {pct}% too wide for its height.": "Voor zijn hoogte {pct}% te breed getekend.",
+"It also covers:": "Hij omvat ook:",
+"Those rooms don't touch, so one scan can't cover them all. Pick rooms side by side, or let PadSpan work it out.": "Die kamers grenzen niet aan elkaar, dus één scan kan ze niet allemaal omvatten. Kies kamers naast elkaar, of laat PadSpan het uitzoeken.",
+"Corrected: {plan} is now {w} by {h}.": "Gecorrigeerd: {plan} is nu {w} bij {h}.",
+"Each plan is corrected by its own rooms in the scan.": "Elke plattegrond wordt gecorrigeerd naar zijn eigen kamers in de scan.",
+"Some of the scan's rooms reach over two plans, so the plans are corrected together, by the same amount.": "Sommige kamers van de scan lopen over twee plattegronden, dus de plattegronden worden samen gecorrigeerd, met dezelfde hoeveelheid.",
+"The scan has one outline round rooms on several plans, so it can't tell them apart: the plans are corrected together, by the same amount.": "De scan heeft één omtrek rond kamers op meerdere plattegronden, dus hij kan ze niet uit elkaar houden: de plattegronden worden samen gecorrigeerd, met dezelfde hoeveelheid.",
+"Left as it is.": "Blijft zoals hij is.",
+"Now {a} by {b}; corrected {c} by {d}. The scan covers {pct}% of its rooms.": "Nu {a} bij {b}; gecorrigeerd {c} bij {d}. De scan dekt {pct}% van zijn kamers.",
+"Its outline was closed across {n} openings with no door (up to {w} wide): check each is an open passage, not glass.": {
+"one": "De omtrek is gesloten over een opening zonder deur ({w} breed): controleer of het een open doorgang is en geen glas.",
+"other": "De omtrek is gesloten over {n} openingen zonder deur (tot {w} breed): controleer bij elke of het een open doorgang is en geen glas."
+}
 }
