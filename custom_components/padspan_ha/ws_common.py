@@ -417,9 +417,11 @@ _TRIM_BARE_UUID = frozenset({"uuids", "state"})
 _TRIM_SENTENCE = "sentence"
 _UUID = r"[0-9a-f]{8}[-_]?[0-9a-f]{4}[-_]?[0-9a-f]{4}[-_]?[0-9a-f]{4}[-_]?[0-9a-f]{12}"
 # A MAC with colons or dashes (BlueZ's AA-BB-…), the same one throughout; and twelve hex digits with no separator
-# (ESPresense's address and its unnamed device's name) as a whole value or after a colon (ble:D0C050D1E9C4).
+# (ESPresense's address and its unnamed device's name) as a whole value or a key's part: after a colon, a bracket or
+# a quote, and up to the end, a space, punctuation or a quote (ble:D0C050D1E9C4, "No device ble:D0C050D1E9C4.",
+# "(D0C050D1E9C4)"). Digits only too: in these places it is an address, not a phone number.
 _TRIM_MAC_RE = re.compile(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{2}([:-])(?:[0-9A-Fa-f]{2}\1){4}[0-9A-Fa-f]{2}(?![0-9A-Fa-f])")
-_TRIM_MAC_BARE_RE = re.compile(r"(?:^|(?<=:))[0-9A-Fa-f]{12}(?=$|:)")
+_TRIM_MAC_BARE_RE = re.compile(r"(?:^|(?<=[:'\"(\[{<]))[0-9A-Fa-f]{12}(?=$|[\s:.,;!?'\")\]}>])")
 _TRIM_MAC_SPELLED_RE = re.compile(r"(?<![0-9A-Fa-f])(?:[0-9A-Fa-f]{2}_){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f])"
                                   r"|(?<![0-9A-Za-z])(?<![Hh][Ii][Dd][Dd][Ee][Nn]-)(?<![Pp][Ss]_)[0-9A-Fa-f]{12}(?![0-9A-Za-z])")
 _TRIM_IRK_RE = re.compile(r"(?i)(?<=irk[:_])[0-9a-f]{32}(?![0-9a-f])")
@@ -526,7 +528,7 @@ def _plain(s: str, ctx: str | None) -> bool:
         return True
     if ":" in s or "_" in s or "-" in s or "ibeacon " in s.lower():
         return False
-    return not (_TRIM_MAC_WORD_RE.search(s) or (len(s) == 12 and _TRIM_MAC_BARE_RE.match(s)))
+    return not (_TRIM_MAC_WORD_RE.search(s) or _TRIM_MAC_BARE_RE.search(s))
 
 
 def _would_hide(h: dict, s: str, ctx: str | None = None) -> bool:

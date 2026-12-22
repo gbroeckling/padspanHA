@@ -21,7 +21,6 @@ from .const import (
     DATA_OBJECTS,
     DATA_OBJECT_HISTORY,
     OBJECT_HISTORY_STORE_KEY,
-    DATA_DEVICE_REGISTRY,
 )
 from .device_detail import describe as _describe
 from .telemetry import bump as _bump

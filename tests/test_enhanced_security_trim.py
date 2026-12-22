@@ -1403,3 +1403,11 @@ def test_phone_and_order_numbers_in_text_stay():
     assert out["a"] == "Call +447911123456 or order 202612210040"
     assert out["b"].startswith("HIDDEN-") and out["d"].startswith("ble:HIDDEN-"), "a whole value or a key: hidden"
     assert _ESP not in out["c"]
+
+
+@pytest.mark.parametrize("text", ["No device ble:202612210040.", "'ble:202612210040'", "(202612210040)"])
+def test_a_digits_only_address_in_a_key_place_is_hidden_up_to_punctuation(text):
+    """As a key's part (after a colon, a bracket or a quote, up to punctuation or a quote), twelve digits are an
+    address even without a letter: hidden."""
+    out = _tf(_house(True), _conn(False), {"t": text})["t"]
+    assert "202612210040" not in out and "HIDDEN-" in out

@@ -72,8 +72,9 @@ While Enhanced security is on, an answer to someone who is not an administrator 
   stand-in: not after a dot, a dash or an underscore, and not inside a longer run, so an entity id's
   tail, a map id (16 digits) and the stand-ins' own digits are left alone. In text they must include a
   letter a-f, so a phone or order number ("+447911123456", "202612210040") is left alone; the
-  tradeoff is that an all-digit address in the middle of a sentence is too. As a whole value or after
-  a colon (a key), twelve digits are hidden letters or not;
+  tradeoff is that an all-digit address in the middle of a sentence is too. As a whole value or a
+  key's part (after a colon, a bracket or a quote, up to the end, a space, punctuation or a quote:
+  "No device ble:202612210040.", "(202612210040)"), twelve digits are hidden letters or not;
 - the Entities audit (`ha_entities_audit`) sends no state for a distance sensor (`distance`,
   `scanner_distance`): that state is a reading. The entity and its type are sent.
 
@@ -119,7 +120,10 @@ Assistant device's whole name, never by part of a name, so a typed fragment ("c4
 finds nothing; an ambiguous name answers as "no device" without naming the devices. The typed-hex check
 runs on the source's slug too (any run of separators as one), and a whole name typed without a
 stand-in is accepted only if it holds nothing the trim would hide: "Kitchen proxy (C4:7C:…)" is shown
-to a member as "Kitchen proxy (HIDDEN-…)", so typing its real name means guessing the address. A trimmed caller's
+to a member as "Kitchen proxy (HIDDEN-…)", so typing its real name means guessing the address. One
+side effect: a member who types a receiver name with three or more hex-looking pairs in it ("Facade",
+"espresense-a1b2c3") is refused too. That is rare, since the panel's Assign sends the receiver's Home
+Assistant device id, not its name. A trimmed caller's
 area is checked before the receiver, so a bad area answers the same whether the receiver was found.
 
 A device's "how known" (`device_how_known`) works from fields the screen sends, some of them only
@@ -269,8 +273,9 @@ script or automation a member starts runs as that member, so it is refused too w
 
 - **`dump_devices`' notification.** When an administrator or an automation runs
   `padspan_ha.dump_devices` (without `notify: false`), it posts a Home Assistant persistent
-  notification listing the labelled devices by label and room. Every signed-in user sees persistent
-  notifications, and an administrator's auto-label can be a device's address.
+  notification listing the labelled devices by label and room, and the unlabelled entity-type objects
+  by name (or, with none, by key). Every signed-in user sees persistent notifications, and an
+  administrator's auto-label can be a device's address.
 
 - **Home Assistant's tags (Follow + room-change tags).** With "room-change tags" on
   (`tags_room_events_enabled`, off by default), a followed device's move scans a Home Assistant tag
