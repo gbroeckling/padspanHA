@@ -79,12 +79,30 @@ of its place (an IRK's or iBeacon UUID's without the `irk:` or `ibeacon:` before
 hex digit glued in front, a bare one with a letter after, any of them put in a setting that never
 holds one) would otherwise read back as the real value, so it is refused with `not_found` and never
 searched for. The same goes for a `ps_` stand-in, in any case: Follow upper-cases what it stores, and
-`PS_…` is matched and hidden again like `ps_…`. And a string from a trimmed caller with no stand-in in
-it but an address, key or worked-out PadSpan ID (in any spelling) is refused too: a trimmed screen is
-never sent one, so it was typed, and echoed back as a stand-in it would tell the member which stand-in
-a guess has. One not remembered is looked for among everything the house knows (its settings,
-devices and the live snapshot); one still not found is refused with `not_found`, "That device is no
-longer known here: reload the page", and changes nothing.
+`PS_…` is matched and hidden again like `ps_…`.
+
+A guess is refused too. A trimmed screen is never sent a real address, so a string from a trimmed
+caller with no stand-in in it, but with something the trim would hide, was typed: echoed back as a
+stand-in, it would tell the member which stand-in a guess has. "Something the trim would hide" is
+checked in every form the settings store or show the string in: as sent, without the spaces around
+it, upper- and lower-cased (Follow upper-cases its keys, and "ﬀ" upper-cases to "FF"), and, for a
+followed key (`follow_add`, `follow_remove`, `followed_addrs`, `locate_self_key`), its Tags id
+(`padspan_` and the key with every other character an underscore), which spells spaced, dotted or
+mixed-separator addresses as one. A followed key with a stand-in in it must be exactly an object key's
+shape (`ble:HIDDEN-…`, `irk:hidden-…`, `ibeacon:hidden-…:major:minor`, a split beacon's `…:HIDDEN-…`).
+The Tags-id check is for followed keys only: elsewhere (a device's "how known") a receiver named the
+Shelly way still goes through. The checking works stand-ins out without remembering any, so raw values
+sent in bulk cannot push the stand-ins other screens use out of memory.
+
+Follow's Test (`notify_test`) and Assign (`radio_area_set`) refuse the same way: a key or receiver
+source that is unknown, forged or a raw guess gets "reload the page" and nothing is sent or changed. A
+raw receiver address in any spelling Assign would accept (`C4-7C:8D-6A:12-34`) counts as a guess. And
+`tags_status` gives a trimmed caller a tag id only for a followed key this house knows (labelled, or in
+its device registry).
+
+A stand-in not remembered is looked for among everything the house knows (its settings, devices and
+the live snapshot); one still not found is refused with `not_found`, "That device is no longer known
+here: reload the page", and changes nothing.
 
 Every screen polling the same snapshot build gets one trimmed copy (one slot for the slim copy, one
 for the full one), and each address's stand-in is worked out once, so the trim is not repeated per
@@ -102,7 +120,8 @@ real IDs, and their answers, do not change.
 
 A refusal sent to a trimmed caller, and the text of an exception that escapes a trimmed command (which
 Home Assistant sends as the error), have their addresses and worked-out PadSpan IDs hidden the same
-way.
+way: a HomeAssistantError is replaced by a new one of its kind with hidden words and placeholders (its
+text is kept once read), and each error of a schema error is hidden in place.
 
 An administrator is never trimmed.
 

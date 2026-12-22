@@ -399,7 +399,7 @@ _UUID = r"[0-9a-f]{8}[-_]?[0-9a-f]{4}[-_]?[0-9a-f]{4}[-_]?[0-9a-f]{4}[-_]?[0-9a-
 _TRIM_MAC_RE = re.compile(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{2}([:-])(?:[0-9A-Fa-f]{2}\1){4}[0-9A-Fa-f]{2}(?![0-9A-Fa-f])")
 _TRIM_MAC_BARE_RE = re.compile(r"(?:^|(?<=:))[0-9A-Fa-f]{12}(?=$|:)")
 _TRIM_MAC_SPELLED_RE = re.compile(r"(?<![0-9A-Fa-f])(?:[0-9A-Fa-f]{2}_){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f])"
-                                  r"|(?<![0-9A-Za-z])(?<![Hh][Ii][Dd][Dd][Ee][Nn]-)[0-9A-Fa-f]{12}(?![0-9A-Za-z])")
+                                  r"|(?<![0-9A-Za-z])(?<![Hh][Ii][Dd][Dd][Ee][Nn]-)(?<![Pp][Ss]_)[0-9A-Fa-f]{12}(?![0-9A-Za-z])")
 _TRIM_IRK_RE = re.compile(r"(?i)(?<=irk[:_])[0-9a-f]{32}(?![0-9a-f])")
 _TRIM_IBEACON_RE = re.compile(r"(?i)(?<=ibeacon[:_])" + _UUID + r"(?![0-9a-f])")
 _TRIM_UUID_RE = re.compile(r"(?i)(?<![0-9a-f])" + _UUID + r"(?![0-9a-f])")
@@ -455,15 +455,17 @@ def _lru_put(d: OrderedDict, k, v) -> None:
         d.popitem(last=False)
 
 
-def _hide(h: dict, norm: str, kind: str) -> str:
+def _hide(h: dict, norm: str, kind: str, mint: bool = True) -> str:
     """The stand-in for a value in its usual spelling (a MAC upper case with colons, an IRK's hex and a UUID lower
-    case, a PadSpan ID): upper case for a MAC, as screens compare addresses."""
+    case, a PadSpan ID): upper case for a MAC, as screens compare addresses. `mint` False: worked out only, nothing
+    remembered (checking what a caller sent: raw values in it never push real stand-ins out of memory)."""
     tok = h["fwd"].get(norm)
     if tok is None:
         digest = hmac.new(h["salt"], f"{kind}:{norm}".encode(), hashlib.sha256).hexdigest()[:12]
         tok = "HIDDEN-" + digest.upper() if kind == "mac" else "ps_" + digest if kind == "ps" else "hidden-" + digest
-    _lru_put(h["fwd"], norm, tok)
-    _lru_put(h["back"], tok.lower(), norm)
+    if mint:
+        _lru_put(h["fwd"], norm, tok)
+        _lru_put(h["back"], tok.lower(), norm)
     return tok
 
 
@@ -504,15 +506,17 @@ def _would_hide(h: dict, s: str, ctx: str | None = None) -> bool:
                 or (ctx in _TRIM_SPELLED and _TRIM_MAC_SPELLED_RE.search(s)))
 
 
-def _hide_text(h: dict, s: str, ctx: str | None = None) -> str:
+def _hide_text(h: dict, s: str, ctx: str | None = None, mint: bool = True) -> str:
     if len(s) == 15 and _TRIM_PS_RE.fullmatch(s):
         low = s.lower()
-        return s if low in h["safe"] else _hide(h, low, "ps")
+        return s if low in h["safe"] else _hide(h, low, "ps", mint)
     spelled = ctx in _TRIM_SPELLED
     if _plain(s, ctx):
         return s
     memo = (s, ctx if spelled or ctx == "uuids" else None)
     kept = h["text"].get(memo)
+    if kept is not None and not mint:
+        return kept[0]
     if kept is not None:
         # Remembered: its stand-ins are in use, so they stay remembered for the way back too.
         for norm, kind in kept[1]:
@@ -523,7 +527,7 @@ def _hide_text(h: dict, s: str, ctx: str | None = None) -> str:
 
     def _one(norm: str, kind: str) -> str:
         used.append((norm, kind))
-        return _hide(h, norm, kind)
+        return _hide(h, norm, kind, mint)
     # Keys first (an IRK, an iBeacon UUID), so an address-shaped run inside one is never taken for a MAC.
     # A PadSpan ID inside longer text (a refusal's words) too, as the whole-value one above.
     done = _TRIM_PS_TEXT_RE.sub(lambda m: m.group(0) if m.group(0).lower() in h["safe"]
@@ -534,9 +538,28 @@ def _hide_text(h: dict, s: str, ctx: str | None = None) -> str:
     done = _TRIM_MAC_BARE_RE.sub(lambda m: _one(_mac_as_written(m.group(0)), "mac"), done)
     if spelled:
         done = _TRIM_MAC_SPELLED_RE.sub(lambda m: _one(_mac(m.group(0)), "mac"), done)
-    if len(s) <= 200:          # names and keys repeat every poll; free text is not kept
+    if mint and len(s) <= 200:          # names and keys repeat every poll; free text is not kept
         _lru_put(h["text"], memo, (done, tuple(used)))
     return done
+
+
+# A followed key as a trimmed screen has it: an object key with its stand-in (ble:HIDDEN-…, irk:hidden-…,
+# ibeacon:hidden-…:major:minor, a split beacon's …:HIDDEN-…), in any case. Follow re-spells what it holds into a tag
+# id (padspan_ + the key with every other character an underscore, websocket.ws_tags_status), so a followed key with
+# a stand-in in it must be exactly this shape: anything glued around it could spell an address there.
+_FOLLOW_CTX = frozenset({"follow_add", "follow_remove", "followed_addrs", "locate_self_key"})
+_FOLLOW_SHAPE = re.compile(r"(?i)(?:(?:ble|irk|ibeacon):)?hidden-[0-9a-f]{12}(?::\d{1,5}:\d{1,5})?(?::hidden-[0-9a-f]{12})?")
+
+
+def _respellings(s: str, ctx: str | None) -> list[tuple[str, str | None]]:
+    """A string as the settings may store or show it, each with the context it is hidden in: as sent, without the
+    spaces around it, upper- and lower-cased (Follow upper-cases its keys; "ﬀ" upper-cases to "FF"), and for a
+    followed key its tag id."""
+    out = [(s, ctx), (s.strip(), ctx), (s.upper(), ctx), (s.lower(), ctx), (s.strip().upper(), ctx)]
+    if ctx in _FOLLOW_CTX:
+        from .tag_integration import _sanitize_tag_id  # noqa: PLC0415 — the tag id Follow's tags carry
+        out += [(_sanitize_tag_id(s), "tag_id"), (_sanitize_tag_id(s.upper()), "tag_id")]
+    return out
 
 
 def _trim(h: dict, value: Any, ctx: str | None = None) -> Any:
@@ -623,7 +646,7 @@ def _unhide(h: dict, value: Any, strict: bool = True) -> tuple[Any, bool, bool]:
                 low = v.lower()
                 if low in back:                # a PadSpan ID's stand-in, in any case
                     real = back[low]
-                    if strict and _hide_text(h, real, ctx).lower() != low:
+                    if strict and _hide_text(h, real, ctx, mint=False).lower() != low:
                         forged = True
                         return v
                     return real
@@ -631,10 +654,10 @@ def _unhide(h: dict, value: Any, strict: bool = True) -> tuple[Any, bool, bool]:
                     known = False
                 return v
             if "idden-" not in v.lower():
-                # No stand-in in it. From a trimmed caller, an address (or a key, or a worked-out PadSpan ID) in it
-                # is one they typed, never one they were sent: echoed back hidden, it would tell them which
-                # stand-in a guess has. Refused.
-                if strict and _would_hide(h, v, ctx):
+                # No stand-in in it. From a trimmed caller, an address (or a key, or a worked-out PadSpan ID) in it,
+                # or in what the settings turn it into, is one they typed, never one they were sent: echoed back
+                # hidden, it would tell them which stand-in a guess has. Refused.
+                if strict and any(_would_hide(h, t, c) for t, c in _respellings(v, ctx)):
                     forged = True
                 return v
             missing = False
@@ -650,7 +673,9 @@ def _unhide(h: dict, value: Any, strict: bool = True) -> tuple[Any, bool, bool]:
             if missing:
                 known = False
                 return v
-            if strict and _hide_text(h, out, ctx).lower() != v.lower():
+            if strict and (any(_hide_text(h, t, c, mint=False).lower() != tv.lower()
+                               for (t, c), (tv, _c) in zip(_respellings(out, ctx)[:5], _respellings(v, ctx)[:5]))
+                           or (ctx in _FOLLOW_CTX and not _FOLLOW_SHAPE.fullmatch(v.strip()))):
                 forged = True
                 return v
             return out
@@ -785,16 +810,46 @@ class _TrimmedConnection:
         self._conn.send_result(msg_id, out)
 
 
-def _hide_exception(h: dict, err: BaseException) -> None:
+def _hide_invalid(h: dict, err: vol.Invalid) -> None:
+    """A schema error's own words (humanize_error reads msg, which is args[0], and error_message), each one of a
+    MultipleInvalid's too. The value quoted after "Got" is the caller's own message."""
+    if isinstance(err, vol.MultipleInvalid):
+        for one in err.errors:
+            _hide_invalid(h, one)
+        return
+    err.args = tuple(_hide_text(h, a) if isinstance(a, str) else a for a in err.args)
+    if isinstance(getattr(err, "_error_message", None), str):
+        err._error_message = _hide_text(h, err._error_message)
+
+
+def _hidden_exception(h: dict, err: BaseException) -> BaseException:
+    """The exception Home Assistant should answer with (async_response → async_handle_exception sends its text):
+    its words hidden as a refusal's are. A HomeAssistantError keeps its text once it has been read (str() caches
+    it), so it is replaced by a new one of its kind; a schema error is changed in place."""
+    if isinstance(err, vol.Invalid):
+        _hide_invalid(h, err)
+        return err
     try:
+        from homeassistant.exceptions import HomeAssistantError  # noqa: PLC0415
+        # Home Assistant's own (and anything shaped like it: a translation key, a cached message).
+        if isinstance(err, HomeAssistantError) or hasattr(err, "translation_key") or hasattr(err, "_message"):
+            if type(err).__name__ == "Unauthorized":          # its words are Home Assistant's own, no device's
+                return err
+            text = _hide_text(h, str(err))
+            placeholders = getattr(err, "translation_placeholders", None)
+            kw = {"translation_domain": getattr(err, "translation_domain", None),
+                  "translation_key": getattr(err, "translation_key", None),
+                  "translation_placeholders": _trim(h, placeholders) if isinstance(placeholders, dict) else None}
+            for make in (lambda: type(err)(text, **kw), lambda: HomeAssistantError(text, **kw),
+                         lambda: HomeAssistantError(text)):
+                try:
+                    return make()
+                except TypeError:
+                    continue
         err.args = tuple(_hide_text(h, a) if isinstance(a, str) else a for a in err.args)
-        for attr in ("msg", "error_message"):
-            if isinstance(getattr(err, attr, None), str):
-                setattr(err, attr, _hide_text(h, getattr(err, attr)))
-        if isinstance(getattr(err, "translation_placeholders", None), dict):
-            err.translation_placeholders = _trim(h, err.translation_placeholders)
     except Exception:  # noqa: BLE001 — an exception that will not be changed goes as it is
         _quiet_error("ws_common:es_hide_exception")
+    return err
 
 
 def trim_if_enhanced_security(func):
@@ -817,8 +872,10 @@ def trim_if_enhanced_security(func):
         except Exception as err:
             # Home Assistant answers an exception that escapes (async_response → async_handle_exception) with
             # its text: hidden first, as a refusal's words are.
-            _hide_exception(h, err)
-            raise
+            hidden = _hidden_exception(h, err)
+            if hidden is err:
+                raise
+            raise hidden from None
     _trimmed.enhanced_security_trimmed = True
     return _trimmed
 

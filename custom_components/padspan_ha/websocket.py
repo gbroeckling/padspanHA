@@ -47,7 +47,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import area_registry
 
-from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security, shallow, ROOMS_MAX
+from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security, trims_for, shallow, ROOMS_MAX
 from .const import (
     refusal,
     NOT_LOADED_MESSAGE,
@@ -1216,12 +1216,21 @@ async def ws_tags_status(hass: HomeAssistant, connection, msg) -> None:
         phone_autolink = settings.get("tags_phone_autolink_enabled", False)
 
         # Build tag_id mappings for followed objects
-        import re
+        from .const import DATA_DEVICE_REGISTRY  # noqa: PLC0415
+        from .tag_integration import _sanitize_tag_id  # noqa: PLC0415
         followed = settings.get("followed_addrs") or []
         obj_store = hass.data.get(DOMAIN, {}).get(DATA_OBJECTS)
+        # Enhanced security on, for someone who is not an administrator: a tag id only for a device this house
+        # knows (labelled, or in the device registry). A tag id re-spells the key, so any other string in the list
+        # could come back as a device's stand-in.
+        _only_known = trims_for(hass, connection)
+        _reg = hass.data.get(DOMAIN, {}).get(DATA_DEVICE_REGISTRY)
         mappings: list[dict[str, str]] = []
         for addr in followed:
-            tag_id = "padspan_" + re.sub(r"[^a-z0-9_]", "_", addr.lower().strip())
+            tag_id = _sanitize_tag_id(addr)
+            if _only_known and not ((obj_store and obj_store.get(addr))
+                                    or (_reg is not None and hasattr(_reg, "resolve") and _reg.resolve(addr))):
+                tag_id = ""
             label = addr
             if obj_store:
                 entry = obj_store.get(addr)

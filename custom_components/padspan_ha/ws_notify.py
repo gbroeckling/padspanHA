@@ -152,12 +152,16 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
     from .alert_link import follow_page, is_up  # noqa: PLC0415
     from .presence_coordinator import FollowNotifyNotSent, async_send_follow_alert  # noqa: PLC0415
     from .telemetry import bump  # noqa: PLC0415
-    from .ws_common import hider_for, unhidden_for  # noqa: PLC0415
+    from .ws_common import STALE_STAND_IN_MESSAGE, hider_for, unhidden_for  # noqa: PLC0415
     email = str(msg.get("email") or "").strip()
     chosen = str(msg.get("service") or "").strip()
     # A screen trimmed by Enhanced security sends the device's stand-in: the real key finds its PadSpan ID, and the
     # link carries only what that screen shows (the ID, or the stand-in), never the address.
-    key, _known = await unhidden_for(hass, connection, str(msg.get("key") or "").strip())
+    key, known = await unhidden_for(hass, connection, str(msg.get("key") or "").strip())
+    if not known:
+        # A stand-in this house never gave out, or a raw address (a guess): the link would name the device it hits.
+        connection.send_error(msg["id"], "not_found", STALE_STAND_IN_MESSAGE)
+        return
     hide = await hider_for(hass, connection)
     try:
         used, to_address, also = await async_send_follow_alert(

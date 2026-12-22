@@ -27,7 +27,7 @@ from .const import (
 )
 from .bluetooth_live import get_bluetooth_live
 from .ws_calibration import _get_cal_store
-from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security, unhidden_for, STALE_STAND_IN_MESSAGE, _invalidate_snapshot_cache, RadioDeviceIndex, finite_float, id_text
+from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security, trims_for, unhidden_for, _norm_mac, STALE_STAND_IN_MESSAGE, _invalidate_snapshot_cache, RadioDeviceIndex, finite_float, id_text
 from .util import ha_device_config_entries
 from .quiet_errors import note as _quiet_error
 
@@ -76,7 +76,12 @@ async def ws_radio_area_set(hass: HomeAssistant, connection, msg) -> None:
     dev_id = (msg.get("device_id") or "").strip()
     # A receiver with no HA device id goes by its source, which a screen trimmed by Enhanced security shows as a
     # stand-in (ws_common.unhidden_for): Assign stays open to everyone, so it is turned back here.
-    source, known = await unhidden_for(hass, connection, (msg.get("source") or "").strip())
+    sent_source = (msg.get("source") or "").strip()
+    source, known = await unhidden_for(hass, connection, sent_source)
+    # A trimmed screen has each receiver's address as a stand-in, so a raw one it sends is typed: one the guess check
+    # (one separator throughout) lets by, such as C4-7C:8D-6A:12-34, would still find its device here (_norm_mac).
+    if known and source == sent_source and trims_for(hass, connection) and _norm_mac(sent_source):
+        known = False
     if not known:
         connection.send_error(msg["id"], "not_found", STALE_STAND_IN_MESSAGE)
         return

@@ -887,20 +887,76 @@ def test_raw_guesses_from_a_trimmed_caller_are_refused():
     assert data["hidden_map_ids"] == ["0123456789abcdef", "kitchen-plan"] and _MAC1 in data["followed_addrs"]
 
 
-def test_an_exception_escaping_a_trimmed_command_names_no_address():
-    from custom_components.padspan_ha.device_registry import _ephemeral_padspan_id, _normalize_key
-    real = _ephemeral_padspan_id(_normalize_key(f"ble:{_MAC1}"))
+class _CachingHAError(Exception):
+    """Home Assistant's HomeAssistantError as shipped (homeassistant/exceptions.py, 2024.2+): a translation key and
+    placeholders, and str() that keeps the text it made the first time."""
+    _message = None
+    generate_message = False
+
+    def __init__(self, *args, translation_domain=None, translation_key=None, translation_placeholders=None):
+        if not args and translation_key and translation_domain:
+            self.generate_message = True
+            args = (translation_key,)
+        super().__init__(*args)
+        self.translation_domain, self.translation_key = translation_domain, translation_key
+        self.translation_placeholders = translation_placeholders
+
+    def __str__(self):
+        if self._message:
+            return self._message
+        self._message = (f"[{self.translation_key}] {self.translation_placeholders}" if self.generate_message
+                         else super().__str__())
+        return self._message
+
+
+def _escaped(make, admin=False, read_first=False):
+    """What Home Assistant would answer with when `make()` escapes a trimmed command (async_handle_exception)."""
+    from voluptuous.humanize import humanize_error
 
     async def _boom(hass, connection, msg):
-        raise ValueError(f"no such device ble:{_MAC1} ({real})")
-    h = _house(True)
-    with pytest.raises(ValueError) as err:
-        _run(C.trim_if_enhanced_security(_boom)(h, _conn(False), {"id": 1}))
-    text = str(err.value)
-    assert _MAC1 not in text and real not in text and "HIDDEN-" in text and re.search(r"\(ps_[0-9a-f]{12}\)", text)
-    with pytest.raises(ValueError) as err:
-        _run(C.trim_if_enhanced_security(_boom)(h, _conn(True), {"id": 1}))
-    assert _MAC1 in str(err.value) and real in str(err.value)
+        err = make()
+        if read_first:
+            str(err)                                   # logged before it was raised: its text is kept
+        raise err
+    noted = []
+    try:
+        _run(C.trim_if_enhanced_security(_boom)(_house(True), _conn(admin), {"id": 1, "type": "x"}))
+    except vol.Invalid as err:
+        return humanize_error({"id": 1, "type": "x"}, err), err
+    except Exception as err:  # noqa: BLE001
+        return str(err), err
+    raise AssertionError("nothing escaped")
+
+
+import voluptuous as vol  # noqa: E402
+
+
+def test_an_exception_escaping_a_trimmed_command_names_no_address(monkeypatch):
+    from custom_components.padspan_ha.device_registry import _ephemeral_padspan_id, _normalize_key
+    from homeassistant.exceptions import HomeAssistantError
+    real = _ephemeral_padspan_id(_normalize_key(f"ble:{_MAC1}"))
+    said = f"no such device ble:{_MAC1} ({real})"
+    noted = []
+    monkeypatch.setattr(C, "_quiet_error", noted.append)
+    cases = {
+        "HomeAssistantError": lambda: HomeAssistantError(said),
+        "cached text": lambda: _CachingHAError(said),
+        "translation": lambda: _CachingHAError(translation_domain="padspan_ha", translation_key="x",
+                                               translation_placeholders={"d": f"ble:{_MAC1}"}),
+        "vol.Invalid": lambda: vol.Invalid(said),
+        "vol.MultipleInvalid": lambda: vol.MultipleInvalid([vol.Invalid(said), vol.Invalid(f"also irk:{_IRK}")]),
+    }
+    for name, make in cases.items():
+        for read_first in (False, True):
+            text, err = _escaped(make, read_first=read_first)
+            assert _MAC1 not in text and real not in text and _IRK not in text, (name, read_first, text)
+            assert "HIDDEN-" in text, (name, text)
+            if isinstance(err, _CachingHAError) and err.translation_placeholders:
+                assert _MAC1 not in json.dumps(err.translation_placeholders)
+            # An administrator's is as it was.
+            text, _err = _escaped(make, admin=True, read_first=read_first)
+            assert _MAC1 in text, (name, text)
+    assert not [n for n in noted if n == "ws_common:es_hide_exception"], "nothing failed to hide, nothing counted"
 
 
 def test_a_padspan_id_inside_a_refusal_is_hidden():
@@ -925,3 +981,96 @@ def test_everything_a_trimmed_caller_was_sent_goes_back_through():
         for o in out["objects"]["list"]:
             assert C._unhide(h, {"type": "padspan_ha/device_how_known", "object": o})[1:] == (True, False), o["key"]
         assert C._unhide(h, {"x": out})[1:] == (True, False)
+
+
+# ── fifth review (2026-12-22) ────────────────────────────────────────────────
+
+def test_follows_test_refuses_a_guess(monkeypatch):
+    """A raw key or a stand-in this house never gave out: refused, and nothing is sent (the link would name the
+    device it hits)."""
+    h, member = _house(True), _conn(False)
+    _registry(h, keys_saved=[f"ble:{_MAC2}"])
+    for guess in (f"ble:{_MAC2}", _MAC2.lower(), "ble:HIDDEN-0123456789AB", f"ble:{_MAC2.replace(':', '-')}"):
+        try:
+            _notify_link(monkeypatch, h, member, guess)
+            sent = True
+        except KeyError:                                    # _notify_link reads the link sent: none was
+            sent = False
+        assert not sent and member.send_error.call_args.args[1:] == ("not_found", C.STALE_STAND_IN_MESSAGE), guess
+        member.reset_mock()
+
+
+# Spellings a followed key's tag id (padspan_ + every other character an underscore) turns into an address.
+_TAG_SPELLINGS = ["C4 7C 8D 6A 12 34", "C4.7C.8D.6A.12.34", "C4_7C_8D_6A_12_34", "c4:7c-8d:6a-12:34", "x c47c8d6a1234",
+                  "C4 7C 8D 6A 12 35", f"ibeacon {_UUID_RAW}", "IBEACON." + _UUID_RAW.replace("-", ".")]
+# Spellings any setting turns into one: spaces stripped after the check, and "ﬀ" (U+FB00) upper-cased to "FF".
+_STORED_SPELLINGS = ["D0C050D1E9C4 ", " d0c050d1e9c4", "\tD0C050D1E9C4", "D0C050D1E9C4\xa0", "C4:7C:8D:6A:12:\ufb00"]
+
+
+@pytest.mark.parametrize("field,guess", [(f, g) for f in ("follow_add", "locate_self_key") for g in _TAG_SPELLINGS]
+                         + [(f, g) for f in ("follow_add", "hidden_map_ids", "locate_self_key") for g in _STORED_SPELLINGS])
+def test_a_guess_in_any_spelling_is_refused(field, guess):
+    """A member's raw guess in any spelling the setting would store or show as an address is refused, and nothing is
+    stored that tags_status or any later read could hand back as a device's stand-in. (The tag-id spellings only for
+    followed keys: other settings never re-spell, so a Shelly-style name elsewhere still goes through.)"""
+    h, member = _house(True), _conn(False)
+    before = json.dumps(h.data[DOMAIN][DATA_SETTINGS].data, sort_keys=True)
+    _send(h, member, **{field: guess if field == "locate_self_key" else [guess]})
+    assert member.send_error.call_args.args[1:] == ("not_found", C.STALE_STAND_IN_MESSAGE), repr(guess)
+    assert json.dumps(h.data[DOMAIN][DATA_SETTINGS].data, sort_keys=True) == before
+
+
+def test_tags_status_gives_a_tag_id_only_for_a_known_device():
+    from custom_components.padspan_ha import websocket as W
+    h = _house(True)
+    _registry(h, keys_saved=[_MAC1])
+    h.data[DOMAIN][DATA_SETTINGS].data["followed_addrs"] = [_MAC1, "C47C.8D6A.1234"]   # the second, an admin's typing
+
+    def _read(admin):
+        c = _conn(admin)
+        _run(W.ws_tags_status(h, c, {"id": 1}))
+        return {m["tag_id"] for m in c.send_result.call_args.args[1]["followed_tag_mappings"]}
+    member = _read(False)
+    assert "" in member and len(member) == 2 and not any(_MAC1.lower().replace(":", "_") in t for t in member)
+    assert _read(True) == {"padspan_" + _MAC1.lower().replace(":", "_"), "padspan_c47c_8d6a_1234"}
+
+
+def test_a_followed_padspan_id_is_hidden_once_in_its_tag_id():
+    from custom_components.padspan_ha.device_registry import _ephemeral_padspan_id, _normalize_key
+    real = _ephemeral_padspan_id(_normalize_key(f"ble:{_MAC1}"))
+    out = _tf(_house(True), _conn(False), {"tag_id": f"padspan_{real}", "unique_id": f"padspan_ha__{real}__tracker",
+                                           "padspan_id": real})
+    stand_in = out["padspan_id"]
+    assert out["tag_id"] == f"padspan_{stand_in}" and out["unique_id"] == f"padspan_ha__{stand_in}__tracker"
+
+
+def test_assign_refuses_a_typed_receiver_address_in_any_spelling(monkeypatch):
+    for typed in ("C4-7C:8D-6A:12-34", "c4:7c:8d:6a:12:34", _MAC2):
+        seen, updated, conn = _assign(monkeypatch, True, False, lambda h, t=typed: t)
+        assert conn.send_error.call_args.args[1:] == ("not_found", C.STALE_STAND_IN_MESSAGE), typed
+        assert not seen and not updated
+    # A receiver named, not addressed (an ESPresense node), still goes by its name.
+    seen, updated, conn = _assign(monkeypatch, True, False, lambda h: "espresense_kitchen")
+    assert seen == ["espresense_kitchen"]
+
+
+def test_checking_a_message_remembers_nothing_new(monkeypatch):
+    """Raw values beside a stand-in are worked out to be refused, never remembered: a flood cannot push the
+    stand-ins other screens use out of memory."""
+    monkeypatch.setattr(C, "_HIDDEN_MAX", 200)
+    h, member = _house(True), _conn(False)
+    mine, other = _tf(h, member, f"ble:{_MAC1}"), _tf(h, member, f"ble:{_MAC2}")
+    hd = h.data[DOMAIN][C._DATA_HIDDEN]
+    before = (len(hd["fwd"]), len(hd["back"]), len(hd["text"]))
+    flood = mine + " " + " ".join(f"02:00:00:00:{i >> 8 & 255:02X}:{i & 255:02X}" for i in range(400))
+    assert _uf(h, member, {"follow_add": [flood]})[1] is False
+    assert (len(hd["fwd"]), len(hd["back"]), len(hd["text"])) == before
+    assert _uf(h, member, other) == (f"ble:{_MAC2}", True)
+
+
+def test_a_shelly_style_name_outside_follow_still_goes_through():
+    """The tag-id spelling check is Follow's alone: a receiver named the Shelly way, sent back in a device's
+    "how known", is not refused."""
+    h, member = _house(True), _conn(False)
+    assert _uf(h, member, {"object": {"name": "shellyplus1pm-a8032abcdef0", "room": "Hall"}})[1] is True
+    assert _uf(h, member, {"follow_add": ["shellyplus1pm-a8032abcdef0"]})[1] is False
