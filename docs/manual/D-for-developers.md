@@ -223,9 +223,9 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/findmy_unlink` | `key`, `address` (optional) | with Enhanced security | `ws_objects.py` | "Not this tag": undo a Find My tag's last address link (findmy.py FindMyBridge.unlink). |
 | `padspan_ha/flood_reset` | `entity_id` | – | `websocket.py` | Resets one leak, smoke, gas or CO alarm (the banner's Reset). |
 | `padspan_ha/floor_stack_check` | – | always | `floor_stack.py` | Whether each floor sits over the one below, by the house's stairwells, outside walls and scans of several storeys, and the move suggested w… |
-| `padspan_ha/floor_stack_move` | `floor_id`, `accept_warning` (optional) | always | `floor_stack.py` | Move a floor as a whole by the check's suggestion, after a backup: its plans and everything on it. |
-| `padspan_ha/floor_stack_preview` | `floor_id` | always | `floor_stack.py` | What moving a floor over the one below would move, and what stays. |
-| `padspan_ha/floor_stack_undo` | `floor_id` | always | `floor_stack.py` | Undo a floor's move: each record put back while still as the move left it. |
+| `padspan_ha/floor_stack_move` | `floor_id`, `accept_warning` (optional) | always | `floor_stack.py` | Move a floor as a whole by the check's suggestion, after a backup: its plans, everything on it and the robovac. |
+| `padspan_ha/floor_stack_preview` | `floor_id` | always | `floor_stack.py` | What moving a floor over the one below would move. |
+| `padspan_ha/floor_stack_undo` | `floor_id` | always | `floor_stack.py` | Undo a floor's newest move: each record put back while still as the move left it. |
 | `padspan_ha/floorplan_import_roomplan` | `roomplan_base64` | always | `ws_floorplan_import.py` | Parse an Apple RoomPlan JSON export into levels + room polygons. |
 | `padspan_ha/floorplan_import_sh3d` | `sh3d_base64` | always | `ws_floorplan_import.py` | Parse a Sweet Home 3D (.sh3d) file into levels + room polygons. |
 | `padspan_ha/follow_alert_delete` | `addr` | with Enhanced security | `ws_follow.py` | Delete a follow-alert configuration for a tracked object. |
@@ -393,7 +393,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/scan_place_drop` | `map_id`, `scan`, `drop` | always | `scan_history.py` | Leave one scan's contribution out of its place's model, or put it back (a backup first): the house is not changed. |
 | `padspan_ha/scan_rescan_keep` | `map_id`, `room` | always | `scan_history.py` | Keep a room as drawn against a new scan of it: nothing in the house changes. |
 | `padspan_ha/scan_rescan_preview` | `map_id` | always | `scan_history.py` | The place a scan belongs to, every scan of it built on the ones before in the house's frame: its scans and what each added, the changes wai… |
-| `padspan_ha/scan_rescan_take` | `map_id`, `room` | always | `scan_history.py` | Take a new scan's outline for one room, after a backup; the new scan laid where it lines up with the older one. |
+| `padspan_ha/scan_rescan_take` | `map_id`, `room`, `accept_turn` (optional) | always | `scan_history.py` | Take the outline a room's scans show together, after a backup; the new scan laid where it lines up with the place (a large turn asked first… |
 | `padspan_ha/scan_rescan_undo` | `map_id`, `room` | always | `scan_history.py` | Undo a room's answer to a new scan: a take put back while still as it left it, a Keep as drawn asked again. |
 | `padspan_ha/scan_stairs_keep` | `map_id`, `stairs` | always | `scan_stairs.py` | Keep stairs a room scan shows as a stairs piece of the 3D house, after a backup. |
 | `padspan_ha/scan_stairs_not` | `map_id`, `stairs` | always | `scan_stairs.py` | Set stairs a room scan suggested aside (Not stairs): nothing in the house changes. |
