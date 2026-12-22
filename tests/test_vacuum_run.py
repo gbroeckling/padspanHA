@@ -925,7 +925,7 @@ def test_findings_move_nothing():
     ws = (CC / "ws_vacuum.py").read_text(encoding="utf-8")
     # The read (2026-11-29: with What the robot found): only padspan_ha/vacuum_found_act, asked, changes anything.
     body = ws[ws.index("async def ws_vacuum_findings"):ws.index("_LATER_S = ")]
-    assert "await hass.async_add_executor_job(vf.find_mistakes, pts, pos, rooms)" in body
+    assert "await hass.async_add_executor_job(vf.find_mistakes, pts, pos, rooms, inner)" in body
     assert "async_set" not in body and "save" not in body
 
 

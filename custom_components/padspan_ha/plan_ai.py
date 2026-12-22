@@ -4129,10 +4129,10 @@ def rooms_gate(points: list[dict], floor_id: str, rooms_now: dict[str, dict], ou
         out["with"] = round(100 * wth / len(mine), 1)
     try:
         # truth="label": the spots' own rooms are the truth, not the outlines being judged.
-        a = heldout.evaluate(points, excluded=frozenset(excluded or ()), room_at=_room_lookup(rooms_now, innermost), floor_id=floor_id,
-                             truth="label")
-        b = heldout.evaluate(points, excluded=frozenset(excluded or ()), room_at=_room_lookup(new, innermost), floor_id=floor_id,
-                             truth="label") if a else None
+        a = heldout.evaluate(points, excluded=frozenset(excluded or ()), room_at=_room_lookup(rooms_now, innermost),
+                             floor_id=floor_id, truth="label")
+        b = heldout.evaluate(points, excluded=frozenset(excluded or ()), room_at=_room_lookup(new, innermost),
+                             floor_id=floor_id, truth="label") if a else None
         ka, kb = (a or {}).get("knn") or {}, (b or {}).get("knn") or {}
         if ka.get("rooms_right_pc") is not None and kb.get("rooms_right_pc") is not None:
             out["held_out"] = {"now": ka["rooms_right_pc"], "with": kb["rooms_right_pc"], "spots": ka.get("room_spots")}
