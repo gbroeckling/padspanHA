@@ -894,9 +894,10 @@ def _by_manifest(z: zipfile.ZipFile, infos: list) -> zipfile.ZipInfo | None:
         return None
     try:
         doc = json.loads(_zip_read(z, man, "manifest").decode("utf-8-sig"))
-    except (UnicodeDecodeError, ValueError, RecursionError):
-        return None
-    files = [f for f in (doc.get("files") if isinstance(doc, dict) else None) or [] if isinstance(f, dict) and isinstance(f.get("archivePath"), str)]
+    except (RoomPlanParseError, UnicodeDecodeError, ValueError, RecursionError):
+        return None                                         # no manifest to go by: a room.json by its name, as the panel
+    listed = doc.get("files") if isinstance(doc, dict) else None
+    files = [f for f in listed if isinstance(f, dict) and isinstance(f.get("archivePath"), str)] if isinstance(listed, list) else []
     named = [f for f in files if str(f.get("originalPath") or "").replace("\\", "/").rsplit("/", 1)[-1].lower() == "room.json"]
     pick = next((f for f in named if f.get("role") == SCAN_ROLE), named[0] if named else None)
     by_name = {i.filename: i for i in infos}

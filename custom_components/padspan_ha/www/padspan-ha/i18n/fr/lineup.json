@@ -318,5 +318,8 @@
 "{n} changes to look at": {
 "one": "1 changement à examiner",
 "other": "{n} changements à examiner"
-}
+},
+"Give the loft's room a name.": "Donnez un nom à la pièce de la mezzanine.",
+"The scan in this ZIP is {mb} MB: too large to send, even packed. Scan fewer rooms at a time.": "Le scan dans ce ZIP fait {mb} Mo : trop grand pour être envoyé, même compressé. Scannez moins de pièces à la fois.",
+"This ZIP holds no room scan PadSpan can read: its room.json is missing or damaged. In OpenPlan3D, export the Full Dataset ZIP again, or the scan as USDZ.": "Ce ZIP ne contient aucun scan de pièce que PadSpan puisse lire : son room.json manque ou est endommagé. Dans OpenPlan3D, exportez à nouveau le Full Dataset ZIP, ou le scan en USDZ."
 }

@@ -12,8 +12,16 @@
 // (the largest); a stored member is sliced as it is, a deflated one inflated (DecompressionStream "deflate-raw"), never
 // past JSON_MAX. Any other zip (a USDZ, a model) goes on as it was picked. roomplan_import.parse_zip reads a zip the same
 // way on the server, for a Full Dataset ZIP small enough to be sent whole.
+// A scan larger than one upload takes (UPLOAD_MAX, rough_plan.js SCAN_MAX_BYTES) is sent packed, as a zip of its one
+// room.json (deflated: a RoomPlan JSON packs to a fraction), which the server reads to the same JSON_MAX: so the
+// limit is the reader's. A dataset ZIP whose scan can't be read, or a scan too large even packed, is said plainly
+// (its own words, not the "not a 3D photo model" of a file that isn't a scan).
+
+const V = new URL(import.meta.url).search;
+const { t } = await import(`./i18n.js${V}`);
 
 export const JSON_MAX = 8_000_000;          // roomplan_import.ROOM_JSON_MAX: no scan's JSON (nor its manifest) is larger
+export const UPLOAD_MAX = 2_800_000;        // rough_plan.js SCAN_MAX_BYTES: what one upload takes (ws_maps.SCAN_MAX_B64)
 export const SCAN_ROLE = "original-geometry-json";
 const TAIL = 65_557;                        // the end of central directory record, and the longest comment after it
 const CD_MAX = 64_000_000;                  // a central directory larger than this is no scan's
@@ -82,36 +90,82 @@ export async function read(file, m, max = JSON_MAX) {
   return out;
 }
 
-/** The member holding the scan: the one the manifest names as room.json (its own role first), else one named room.json. */
+/** The member holding the scan: the one the manifest names as room.json (its own role first), else one named room.json;
+ *  and whether the zip is a scanning app's dataset at all (a manifest listing its files' original paths, or a room.json). */
 export async function scanMember(file, list) {
   const man = list.find(m => m.name.toLowerCase() === "manifest.json");
+  let dataset = list.some(m => base(m.name) === "room.json");
   if (man) {
     try {
       const doc = JSON.parse(new TextDecoder().decode(await read(file, man)));
-      const files = (doc && Array.isArray(doc.files) ? doc.files : []).filter(f => f && typeof f.archivePath === "string" && base(f.originalPath) === "room.json");
+      const listed = doc && Array.isArray(doc.files) ? doc.files.filter(f => f && typeof f.archivePath === "string") : [];
+      if (listed.some(f => typeof f.originalPath === "string")) dataset = true;
+      const files = listed.filter(f => base(f.originalPath) === "room.json");
       const pick = files.find(f => f.role === SCAN_ROLE) || files[0];
       const m = pick && list.find(x => x.name === pick.archivePath);
-      if (m) return m;
+      if (m) return { m, dataset: true };
     } catch (_) { /* no manifest to go by: by name */ }
   }
-  return list.filter(m => base(m.name) === "room.json").sort((a, b) => b.size - a.size)[0] || null;
+  return { m: list.filter(m => base(m.name) === "room.json").sort((a, b) => b.size - a.size)[0] || null, dataset };
 }
 
-/** The scan in a Full Dataset ZIP as a file of its own (its RoomPlan JSON, named after the zip), or null: not a zip, or no
- *  scan in it, and the file goes on as it was picked. `ctx`, when given, counts it (telemetry scan_lofts:dataset). */
+let CRC = null;
+const crc32 = (u8) => {
+  if (!CRC) {
+    CRC = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; CRC[n] = c >>> 0; }
+  }
+  let c = 0xffffffff;
+  for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+};
+
+/** A zip of one deflated room.json holding `json` (the server's parse_zip reads it by that name), or null where the
+ *  browser can't pack. */
+export async function pack(json) {
+  if (typeof CompressionStream === "undefined") return null;
+  const body = new Uint8Array(await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
+  const name = new TextEncoder().encode("room.json"), crc = crc32(json);
+  const head = (sig, n) => { const b = new Uint8Array(n), d = new DataView(b.buffer); d.setUint32(0, sig, true); return [b, d]; };
+  const [lh, l] = head(0x04034b50, 30);
+  l.setUint16(4, 20, true); l.setUint16(8, 8, true); l.setUint32(14, crc, true); l.setUint32(18, body.length, true);
+  l.setUint32(22, json.length, true); l.setUint16(26, name.length, true);
+  const [ch, c] = head(0x02014b50, 46);
+  c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(10, 8, true); c.setUint32(16, crc, true); c.setUint32(20, body.length, true);
+  c.setUint32(24, json.length, true); c.setUint16(28, name.length, true);
+  const [eh, e] = head(0x06054b50, 22);
+  const cdOff = 30 + name.length + body.length;
+  e.setUint16(8, 1, true); e.setUint16(10, 1, true); e.setUint32(12, 46 + name.length, true); e.setUint32(16, cdOff, true);
+  return new Blob([lh, name, body, ch, name, eh]);
+}
+
+const TOO_BIG = (bytes) => t("The scan in this ZIP is {mb} MB: too large to send, even packed. Scan fewer rooms at a time.",
+  { mb: (bytes / 1e6).toFixed(1) });
+const UNREADABLE = () => t("This ZIP holds no room scan PadSpan can read: its room.json is missing or damaged. In OpenPlan3D, export the Full Dataset ZIP again, or the scan as USDZ.");
+
+/** The scan in a Full Dataset ZIP as a file of its own (its RoomPlan JSON, named after the zip; packed as a zip of its
+ *  room.json where it is larger than one upload); {refused: words} for a dataset whose scan can't be read or is too
+ *  large; null for a file that is no zip or no dataset, which goes on as it was picked. `ctx`, when given, counts a
+ *  scan found (telemetry scan_lofts:dataset). */
 export async function scanOf(file, ctx = null) {
   try {
     if (!file || !(Number(file.size) >= 22)) return null;
     const sig = await bytes(file, 0, 4);
     if (u32(sig, 0) !== 0x04034b50) return null;
     const list = await members(file);
-    const m = list && await scanMember(file, list);
-    const json = m && await read(file, m);
-    if (!json) return null;
+    if (!list) return null;
+    const { m, dataset } = await scanMember(file, list);
+    if (!m) return dataset ? { refused: UNREADABLE() } : null;
+    if (m.size > JSON_MAX) return { refused: TOO_BIG(m.size) };
+    const json = await read(file, m);
+    if (!json) return { refused: UNREADABLE() };
     if (ctx && ctx.state && ctx.state.dataMode === "live" && ctx.actions && ctx.actions.telemetryEvent) {
       try { ctx.actions.telemetryEvent("scan_lofts:dataset"); } catch (_) { /* the report never stops a scan */ }
     }
-    return new File([json], String(file.name || "scan").replace(/\.[^.]+$/, "") + ".json", { type: "application/json" });
+    const stem = String(file.name || "scan").replace(/\.[^.]+$/, "");
+    if (json.length <= UPLOAD_MAX) return new File([json], stem + ".json", { type: "application/json" });
+    const packed = await pack(json);
+    return packed && packed.size <= UPLOAD_MAX ? new File([packed], stem + ".zip", { type: "application/zip" }) : { refused: TOO_BIG(json.length) };
   } catch (_) {
     return null;
   }

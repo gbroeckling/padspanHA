@@ -229,7 +229,9 @@ async function makeBlank(ctx, opts) {
 async function readScan(ctx, opts, file, how = null) {
   const s = st(ctx);
   if (!file) return;
-  file = (SZ && await SZ.scanOf(file, ctx)) || file;
+  const z = SZ && await SZ.scanOf(file, ctx);           // a Full Dataset ZIP: its scan, or why it can't be read
+  if (z && z.refused) { tel(ctx, "scan_refused"); s.msg = z.refused; redraw(ctx); return; }
+  file = z || file;
   s.refused = "";
   s.how = how ? { ...(s.how || {}), ...how } : {};
   s.ask = how ? s.ask : null;
@@ -381,7 +383,9 @@ function planFile(ctx, opts) {
   file.addEventListener("change", async () => {
     const picked = file.files && file.files[0];
     if (!picked) return;
-    const f = (SZ && await SZ.scanOf(picked, ctx)) || picked;
+    const z = SZ && await SZ.scanOf(picked, ctx);
+    if (z && z.refused) { tel(ctx, "file_refused"); s.msg = z.refused; redraw(ctx); return; }
+    const f = z || picked;
     if (f.size > SCAN_MAX_BYTES) { tel(ctx, "file_refused"); tel(ctx, "file_refused_size"); s.msg = FILE_CODE().too_large; redraw(ctx); return; }
     s.file = { b64: await opts.toBase64(f), name: String(f.name || "").replace(/\.[^.]+$/, "").slice(0, 120) };
     s.levels = null; s.fileHow = {}; s.fileUnit = null;

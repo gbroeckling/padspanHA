@@ -726,7 +726,7 @@ _SCAN_OUTLINE = tuple(f"scan_outline:{w}" for w in ("closed_across", "gaps", "op
                                                      "placed_several", "whole_floor"))
 # Lofts a room scan shows (telemetry.SCAN_LOFTS_EVENTS, 2026-12-21): a Full Dataset ZIP read, lofts found, Keep and Not a loft.
 _SCAN_LOFTS = tuple(f"scan_lofts:{w}" for w in (
-    "dataset", "found_1", "found_2", "found_3up", "hint", "kept", "kept_high", "kept_medium", "not_a_loft", "not_a_loft_high",
+    "dataset", "found_1", "found_2", "found_3up", "hint", "nothing_found", "kept", "kept_high", "kept_medium", "not_a_loft", "not_a_loft_high",
     "not_a_loft_medium", "undone", "refused_not_lined_up", "refused_no_floor", "refused_name", "refused_backup_failed", "refused_failed"))
 
 
