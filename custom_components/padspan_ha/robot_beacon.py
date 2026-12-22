@@ -1166,8 +1166,9 @@ class BeaconEngine:
             # last clean's alarm stood (_back_on). saved_*: when, and up to which still, its points went in (_save_so_far).
             "came_off_how": None, "known": None, "out": [], "saved_at": now, "saved_stills": 0,
             # The rooms this clean has a reading in (a pause, a still, a room reading): a room reading makes one in
-            # none of them (_room_step). In memory only.
-            "read_rooms": set()}
+            # none of them (_room_step). writing: its stills' and room readings' writes going, awaited before its
+            # record (_finish_outing). In memory only.
+            "read_rooms": set(), "writing": []}
         if isinstance(cfg.get("tag_off"), dict):
             # The last clean lost its tag and nobody has said or shown it is back on: off until then.
             self.o.update(came_off=True, came_off_how="standing", known=[])
@@ -1243,10 +1244,14 @@ class BeaconEngine:
         return o
 
     async def _finish_outing(self, o: dict, ended_by: str, room: dict | None = None) -> None:
-        """room: a small room's visit the clean ended in (_room_end), written as its reading before anything of the
-        clean is, so the clean's record lists it with its tag's word, and the tag watch has it before the clean is
-        written (_write_still never raises, and stops its sampler)."""
+        """The writes of its readings still going finished first (o["writing"]), then room: a small room's visit the
+        clean ended in (_room_end), written as its reading, before anything of the clean is, so the clean's record
+        lists them with their tag's words, and the tag watch has them before the clean is written (_write_still never
+        raises, and stops its sampler)."""
         try:
+            going = [t for t in o.get("writing") or () if t is not None and not t.done()]
+            if going:
+                await asyncio.wait(going)                # a reading decided just before the end: in its record too
             if room is not None:
                 await self._write_still(room, room["lk"], o)
             await self._save_signal(o, last=True)
@@ -2955,7 +2960,7 @@ class BeaconEngine:
             return
         if s is not None and len(s["pos"]) >= NATURAL_MIN_POS and s["pos"][-1][0] - s["pos"][0][0] >= NATURAL_STILL_S:
             self._read_in(s)                              # its room has its reading this clean (_room_step)
-            self._side_task(self._write_still(dict(s), s["lk"]), "padspan_ha beacon still")   # it stops the sampler
+            self.o["writing"].append(self._side_task(self._write_still(dict(s), s["lk"]), "padspan_ha beacon still"))
             self._still = None
         self._drop_still()
         # The tag's readings while it stands: the stop sampler a reading uses (its every-packet callback, else each
@@ -3183,9 +3188,10 @@ class BeaconEngine:
         return None
 
     def _room_write(self, v: dict | None) -> None:
-        """A visit _room_end kept, written as its room's reading of the clean open (_write_still stops its sampler)."""
+        """A visit _room_end kept, written as its room's reading of the clean open, the write kept with the clean so its
+        record waits for it (_finish_outing)."""
         if v is not None:
-            self._side_task(self._write_still(v, v["lk"], self.o), "padspan_ha beacon room reading")
+            self.o["writing"].append(self._side_task(self._write_still(v, v["lk"], self.o), "padspan_ha beacon room reading"))
 
     def _drop_room(self) -> None:
         """The visit going given up (its sampler stopped)."""

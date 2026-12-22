@@ -690,6 +690,27 @@ async def test_a_cell_is_set_aside_while_any_robovac_of_the_house_reads_small_ro
     assert rig.eng.survey_kept(cells, FLOOR) == cells and rb.status_block(rig.hass, rig.vs)["counts"]["survey_total"] == 2
 
 
+async def test_a_reading_written_just_before_the_clean_ends_is_in_its_record(rig):
+    """The visit ends as it heads home, written in a task of its own; the clean ends one tick on, with that write still
+    going (a record's write a real wait): the clean's record waits for it, and lists it with its tag's word."""
+    real = rig.hass.async_add_executor_job
+
+    async def _slow(fn, *a):
+        for _ in range(50 if getattr(fn, "__name__", "") == "_write_sync" else 0):
+            await asyncio.sleep(0)
+        return await real(fn, *a)
+    await _clean(rig, 15)
+    rig.hass.async_add_executor_job = _slow
+    rig.robot.status = "returning"
+    await rig.tick(move=False)
+    rig.robot.status, rig.robot.active = "idle", False
+    await rig.tick(move=False)
+    await rig.drain()
+    (r,) = await _room_reads(rig)
+    (out,) = await rig.records("outing")
+    assert r["id"] in out["stills"] and out["tag"][r["id"]] == "proven" and len(rig.cal.points) == 1
+
+
 # ── after a restart ─────────────────────────────────────────────────────────────────────────────────────────────
 
 async def test_a_clean_cut_by_a_restart_still_gives_its_room_reading_its_point(rig):
