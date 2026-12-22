@@ -79,7 +79,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # PadSpan HA and the Atlas in the sidebar for administrators only (#114): panel.py hands it to Home Assistant, which
     # then neither lists them for anyone else nor opens them at their address. An administrator's choice, always.
     "panels_admin_only": False,
-    "enhanced_security": False,    # ON for a brand-new install (async_load); an existing home keeps what it has
+    "enhanced_security": False,    # off, a new install too (owner, 2026-12-22); an existing home keeps what it has
     "update_check_enabled": True,  # daily version ping to padspan.traks.ca (see README)
     # Opt-in usage report (telemetry.py). OFF until a person turns it on;
     # the id is minted on first enable and can be replaced from Settings.
@@ -245,6 +245,11 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # 2026-12-22, off by default and only with positioning_room_connections on: a door whose sensor has read shut for
     # closed_doors_delay_s (10-600, 60 unset) is a wall for the room vote (room_graph.closed_doors).
     "closed_doors_are_walls": False,
+    # 2026-12-21, off by default: a beacon or tag outside by the coverage rule that no outdoor receiver hears and no
+    # Home Assistant person carries (a parked car's tag) is in the house's Outside area, or in no room, instead of the
+    # nearest room inside (presence_rules.outside_area, may_be_parked). Phones, watches and earbuds, linked or not,
+    # anything carried (a person's, a guest tag) and a robovac's own tag are as they were.
+    "positioning_parked_outside": False,
     # What "Build furniture from its map" (the robot card) and Furnish's "Place all plain ones" lay out from a robot's
     # map: its rugs, its furniture (beds, sofas, tables, counters). Both on: as it always was. The owner, 2026-12-14:
     # "Add a switch to import rugs in the robovac card and furniture page".
@@ -840,10 +845,8 @@ class SettingsStore:
         # reset or a restore writes one too.
         if loaded is None and first_run:
             self.data["iphone_irk_guide"] = True
-            # Enhanced security starts ON for a new install (owner, 2026-11-19):
-            # changes to the home's shared setup need an administrator from the
-            # first day. A home set up before keeps the switch as it has it.
-            self.data["enhanced_security"] = True
+            # Enhanced security starts off, a new install too (owner, 2026-12-22; it
+            # started on from 2026-11-19): an administrator turns it on in Settings.
             self.data["onboarding"] = {"setup_ts": time.time()}
             # PadSpan Bright is the Atlas alone: it has no presence screens to
             # open on, so its mode is left as it always was.

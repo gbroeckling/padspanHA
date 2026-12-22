@@ -119,6 +119,11 @@ STATE_LEFT_OUT = {
     "_door_read": "each linked sensor's confirmed reading this poll and since when: _door_debounce's (recorded), for "
                   "closed doors, off",
     "_heard_now": "stay put, off; which receivers are on, made each poll",
+    # positioning_parked_outside, which no scenario turns on: tests/test_parked_outside.py.
+    "_parked_room": "parked things outside, off", "_parked_things": "parked things outside, off",
+    "_parked_now": "parked things outside, off", "_parked_ok": "parked things outside, off",
+    "_parked_out": "parked things outside, off", "_parked_ok_since": "parked things outside, off",
+    "_comes_and_goes": "parked things outside, off", "_settling": "parked things outside, off",
     # The object as last listed: the same dict the poll returned (recorded as
     # the object's result); only its "_stale" mark is state, recorded as stale.
     "_known_objs": "recorded as result and stale",

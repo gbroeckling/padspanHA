@@ -20,9 +20,9 @@ dort. Ein Haus mit einer Etage braucht überhaupt keine Etagen.
 
 Für das Hochladen eines Grundrisses, das Festlegen seines Maßstabs, den Start des Testzeitraums,
 Backups und alles, was Daten aus dem Haus schickt, braucht es einen **Administrator** von Home
-Assistant. Bei einer neuen Installation ist außerdem **Erweiterte Sicherheit** an: Jede Änderung an
-PadSpans gemeinsamer Einrichtung braucht dann einen Administrator, während der Rest des Haushalts es
-weiter ansehen und nutzen kann.
+Assistant. Ist **Erweiterte Sicherheit** an (aus, bis ein Administrator sie einschaltet), braucht
+außerdem jede Änderung an PadSpans gemeinsamer Einrichtung einen Administrator, während der Rest des
+Haushalts es weiter ansehen und nutzen kann.
 
 ## Der Rechner, auf dem Home Assistant läuft
 

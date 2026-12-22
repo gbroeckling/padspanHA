@@ -333,7 +333,19 @@ the list, the rougher the plan.
    or give it under **Import a plan from another app**, where you can type its width.
    **Which room is it?** is optional. Pick the drawn room the scan is of and it goes into that room,
    turned to its walls and centred, even when the plan's scale is off; leave **Let PadSpan work it
-   out** and it is placed as before. Only a scan of one room goes into a room picked. When the scan
+   out** and it is placed as before. Only a scan of one room goes into one room picked. For a scan
+   round several rooms side by side (an open-plan kitchen and living room), pick one and tick the
+   others under **It also covers:**: it goes over them together, and checking the plan's size fits it
+   to them together. Where the scan's walls leave an open passage between two rooms, with no wall or
+   door, up to 1.5 m wide, PadSpan closes its outline across it and keeps the gap as an opening; the
+   message after the scan asks you to check it is a passage and not glass. A pocket behind a gap that
+   only walls the scan missed close (an alcove, a bay, or a hall seen through a doorway: a scan can't
+   tell them apart) is kept in the room, and the message after the scan asks you to check it is part
+   of the room; a chimney breast whose sides
+   were missed is gone round. A scan of
+   a whole floor whose rooms are traced on several plans corrects each plan by its own rooms, in one go
+   with one Undo; where the scan has one outline round them all, the plans are corrected together, as
+   one floor, and the check says so. Untick a plan there to leave it as it is. When the scan
    names its own kind of room (a USDZ or RoomPlan JSON from iOS 17 on), or two rooms fit about as well,
    PadSpan asks which room it is before drawing, the matching rooms first. A DXF that looks drawn in
    feet or inches while its header says metres (or the other way round) is said so before anything is
@@ -378,6 +390,117 @@ Two more ways, in Advanced, on **Mapping → Layout**:
 [Your robovac's map as your floor plan](https://padspan.traks.ca/guides/robot-vacuum-floor-plan/)
 go further. [Get the most out of your robovac with PadSpan](https://padspan.traks.ca/guides/robot-vacuum/)
 goes through everything below about the robovac in the order you meet it.
+
+### Lofts in a room scan
+
+A loft or a gallery over an open room shows in a scan that keeps its heights. In OpenPlan3D, export
+the scan as its **Full Dataset ZIP** and give PadSpan that ZIP: it reads the scan inside it
+(`room.json`), heights and all. However large the ZIP is with its photos, only the scan in it is sent. (A
+USDZ, a RoomPlan JSON or a DXF is read as before.) Scan the room
+from its floor, slowly, pointing the phone up at the loft's railing and edge too; walking up onto the
+loft and scanning its floor makes PadSpan surer.
+
+Where the heights show a loft (a railing up high, walls standing on it, its own floor, walls lower
+under it than beside it), the scan's row in **Mapping → Library** says **This scan shows 2 lofts**.
+**Review the lofts** draws each one over the scan, its open edges solid where a railing was seen and
+dashed where none was, and says how high its floor is above the floor below. Check that with a tape:
+it is the scan's measure.
+
+- **Keep** puts the loft in the house, after a backup. It goes on the floor of the house at its
+  height (a floor whose base is within 0.35 m of it, as **Floor Heights** has it) as a room you name,
+  lying where the scan lies. A room already drawn there is taken as the loft. Its open edges become
+  **Open (Loft)** signal walls, with a railing where the scan saw one, and the room below gets its
+  full height (**Ceiling height**, **Rises to**), so the 3D house draws the open part tall.
+- **Not a loft** sets it aside; nothing in the house changes.
+- **Undo** takes back what Keep wrote, each thing only while it is as Keep left it (a room you have
+  since put a receiver in, or reshaped, stays). The backup is in **Manage → Data → Backup & Restore**.
+
+Keep waits until the scan is lined up with its plan (placed on its room when it was added with no doubt
+about which way round, or lined up by hand with **Check the plan's size**), so the loft lands where it
+really is. It also needs a
+floor at the loft's height: PadSpan never adds a floor. For a loft that is a level of its own, add
+it as a floor in Home Assistant (Settings → Areas, labels & zones), give it its height as **Base
+elevation** in **Floor Heights**, and Keep puts the loft there.
+
+### A scan of several storeys, curved walls and room labels
+
+A RoomPlan scan taken up a flight of stairs holds more than one storey. Each storey is now a floor of
+its own: when you add such a scan, the scan step asks **This scan has several storeys. Which one is
+the floor chosen above?**, naming each by the scanning app's own name where the file has one (else
+**Storey 1**, **Storey 2**, with its height above the lowest), and draws that storey alone. The
+message after it says which floor each other storey goes on, by your floors' order (the storey above
+goes on the floor above); choose that floor and pick the same file again, and its storey is drawn
+without asking. Where the file's storey heights and your **Floor Heights** disagree by more than
+0.6 m, it says so. A scan of one storey reads as it always did.
+
+A wall the scan saw as curved is drawn as short straight pieces along its curve where both its ends
+meet the walls beside it; otherwise it stays a straight line between its ends, as before. Walls are
+never squared: an angled wall keeps its angle.
+
+A wall whose top slopes or steps along it (a ceiling stepping up over the open part of a room) is
+kept with the scan, top and all. The 3D house holds one height a room, so it isn't drawn there yet.
+
+RoomPlan labels the rooms it recognises (kitchen, bedroom, living room, dining room, bathroom). When
+you draw a room on a scanned plan, a scanned outline whose label names that room is offered for it:
+**Use the outline the scan calls Kitchen for …**. Nothing is renamed.
+
+### Stairs in a room scan
+
+Where a RoomPlan scan names a staircase, its row in **Mapping → Library** says **This scan shows
+stairs**. **Review the stairs** draws each flight over the scan, its rise (check it with a tape), and
+where it goes: stairs belong to the floor they leave going up, so a flight standing on the scan's
+floor goes there, leading up to the floor above, and one whose top is at the scan's floor goes on the
+floor below.
+
+- **Keep** puts the flight in Live Aboard as a straight stairs piece, after a backup, where the scan
+  lies. A scan can't tell which end is the bottom: check it in Live Aboard's **Furnish** and turn it
+  if not. A flight already standing there is not added twice.
+- **Not stairs** sets it aside; nothing changes.
+- **Undo** takes the piece away again while it is as Keep left it.
+
+Keep waits until the scan is lined up with its plan, Live Aboard is on (**Settings → Features**), and
+you have PadSpan Pro or the Advanced map creation add-on, and says which.
+
+### Scan history: every scan of a place builds on the ones before
+
+Each scan you add keeps a record: when, the kind of file, what made it where the file says, the
+floor and rooms it covers, where it was placed, everything it saw (walls with their heights and tops,
+doors, windows and openings with their heights, stairs, furniture, floor surfaces, room labels) and
+the plans corrected from it (**Check the plan's size**). The scan's row shows when and from what in
+one line. The record stays when the scan's plan is deleted. Scans added before this version are read
+from their plans as they are.
+
+A room, an open area or a floor scanned more than once is one place (the same rooms, or outlines that
+mostly cover each other), and its scans build on one another, oldest first:
+
+- Each scan is lined up on the walls already known and their doors, in the house's own frame; the
+  first lies where it was placed, and the house never moves.
+- Each detail is matched by where it is (never by the scanning app's own ids, which change between
+  scans): a wall within a scan's own error (5 cm) of a known wall, a door or window within 0.5 m, a
+  piece of furniture or a stair of the same kind within 0.6 m, a floor surface at the same height, a
+  room label within 1.5 m.
+- What a later scan adds is kept, what it shares is confirmed, and nothing an earlier scan saw is
+  lost because a later one missed it. A wall keeps the most any scan saw of it: its longest stretch,
+  its highest top.
+- Two files exported from one capture (a DXF and the RoomPlan JSON of the same scan) are one scan:
+  their walls line up to the centimetre nearly everywhere, which two separate scans never do.
+
+The scan's row says **A new scan of …**, and **See the place** draws what the scans know together
+over this scan, says how many details two captures or more confirm, lists each scan with what it
+added (one exported twice counted once), and says the lofts the scans show together: the loft finder
+reads them all at once, so a loft each saw only part of is found, and offered on the latest scan's row
+under **Review the lofts**.
+
+- A wall further than 5 cm (and within 0.6 m) from where earlier scans had it, or stairs found
+  elsewhere, is a change: **Take the later scan's** or **Keep what it had**. Furniture found
+  elsewhere is shown too; **Seen: use where it is now** keeps the later place.
+- **Leave it out** takes one scan out of the place (**Put it back** returns it).
+- **Take the new outline** gives a room the new scan's outline, laid on the place, after a backup, on
+  its plan too; **Keep as drawn** leaves it; **Undo** puts it back. Receivers, calibration points,
+  signal walls and furniture stay where they are.
+
+A backup comes before every answer. A scan whose outline covers several rooms (an open plan) still adds
+its details, but can't give one room its outline.
 
 ### The robovac's map on a floor with rooms
 
@@ -1054,6 +1177,33 @@ one sits over the stairwell on the other. This is on **Mapping → Line up floor
 
 PadSpan refuses an alignment that would put more than half of a plan's calibration points off the
 map. **Compare Maps**, in the Library, rates how well your floors line up once you're done.
+
+### Floors stacked: the check
+
+With two indoor floors or more, **Mapping → Library** starts with one line, **Floors stacked**, that
+checks each floor against the one below it by what the house already holds, strongest first:
+
+1. **A scan of both storeys**: one capture measures both floors in one frame, so where its other
+   storey's walls land says where that floor really is.
+2. **The stairwell drawn on both floors**: a room named for stairs (Stairs, Stairwell, Treppe,
+   Escalier, Trap) on both floors is the same hole in both slabs.
+3. **The outside walls**: an upper floor stands on the walls below wherever it doesn't overhang or
+   step back.
+
+Each is asked the same thing: where do the upper floor's lines lie best on the lower floor's, by a
+small turn and shift? It speaks only when at least half of them lie on the lower floor's once lined
+up, and calls the floor off only where the move shifts some of its lines by a wall's thickness
+(15 cm) or more and lays on at least half of what lay off. The line says, for each pair, that the
+floor lines up, that it sits off (by how much, and which way on the plans: left, right, up, down),
+or that there isn't enough to tell, with what would tell it.
+
+Where a floor sits off, **Review** lists what would move and **Move** moves the floor as a whole,
+after a backup: its plans (so each picture moves with it) and everything stored on that floor, rooms,
+receivers, lights and sensors, beacons, signal walls, sub-zones, calibration points and Live Aboard's
+furniture, stairs and doors. The floor below never moves. The robovac's map and the points it
+recorded stay where they are: line the robovac up again afterwards. **Undo the last move** puts
+everything back, until a plan of that floor is moved again. Where the evidence disagrees, or only a
+few outside walls line up, the card says so and **Move it anyway** asks for a second press.
 
 Basic mode has no Line up floors tab: switch the mode button to Advanced to line floors up.
 

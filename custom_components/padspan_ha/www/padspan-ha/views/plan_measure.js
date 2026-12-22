@@ -43,6 +43,8 @@ export function sqftText(m2) {
 }
 /** A length with its unit: feet and inches with the switch on, else as the scale screen says metres. */
 export const lengthText = (m, feet) => (feet ? feetText(m) : `${metresText(m)} m`);
+/** A short length to the centimetre (a wall moved, a floor off by): under a metre in cm, else as lengthText. */
+export const shortLengthText = (m, feet) => (feet || Math.abs(Number(m) || 0) >= 1 ? lengthText(Math.abs(Number(m) || 0), feet) : `${Math.round(Math.abs(Number(m) || 0) * 100)} cm`);
 
 // The bar stuck to the bottom of the screen that keeps a screen's Save in view while it scrolls (the rooms list, the scale).
 export const STICKY_BAR = "position:sticky;bottom:0;z-index:2;background:#0f1a12;border-top:1px solid #1b3526;padding:4px 0;margin-top:8px";

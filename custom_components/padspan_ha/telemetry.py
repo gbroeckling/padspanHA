@@ -101,7 +101,9 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         or wake someone, their bulbs by brand and integration; and, team or
         not, how many colour bulbs of each brand and integration the house
         has — words from fixed lists, never a name or an entity id
-        (env.power_teams); and the team card's buttons used (TEAM_CARD_EVENTS)
+        (env.power_teams); and the team card's buttons used (TEAM_CARD_EVENTS);
+        and how often a team let someone else's off stand that it would
+        once have undone (TEAM_SWITCH_EVENTS)
     robot vacuum room location runs: started, how each ended (the tag
         come off the robot among them), undone, the points a run added in
         buckets, stops at a spot another run's visit shares, stops that
@@ -155,6 +157,14 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         was held because the signal had not changed, a device at rest was put
         on another floor, and one was kept where it was after a short gap
         (STAY_PUT_EVENTS); never a device, a room or a floor
+    a radar's distance, only with a radar linked: how many are linked
+        (env.radars_linked); while a screen is open, a radar that started
+        placing the one person in its room, and one passed over for two or
+        more people in its room (RADAR_DISTANCE_EVENTS); never a radar, a
+        room, a distance or a person
+    parked things outside, only while it is on: how often a beacon or tag
+        nobody carries was moved to the house's Outside area, or to no room in
+        a house with none (PARKED_OUTSIDE_EVENTS); never a device or a room
     the week's location changes: moves learned, flickers and days learning
         was held back; receivers the check named by two tests or one strong
         one, and those only one test doubted; the location line, the
@@ -295,7 +305,17 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         was made, how far off the plan was, the scan's match and the tie
         points' worst miss in bands, and each Undo (SCAN_CORRECT_EVENTS);
         a scan's furniture guessed as boxes, by kind (SCAN_GUESS_EVENTS);
-        never a room, a plan, a size or an id
+        a scan's room read from its walls closed across open passages
+        (and how many), or left open and why, and scans said or found to
+        cover several rooms (SCAN_OUTLINE_EVENTS);
+        lofts a scan shows: a Full Dataset ZIP read, lofts found in bands,
+        Keep and Not a loft by how sure, refusals by code, Undo
+        (SCAN_LOFTS_EVENTS); a scan's storeys asked, drawn and matched, its
+        curved walls and room labels (SCAN_STOREY_EVENTS); stairs a scan
+        shows kept or not (SCAN_STAIRS_EVENTS); a scan's record and a new
+        scan's comparison, rooms taken or kept (SCAN_HISTORY_EVENTS); the
+        floor-stacking check's say and a floor moved or undone, in bands
+        (FLOOR_STACK_EVENTS); never a room, a plan, a size or an id
     the rooms you can walk between (room_graph.py), only from a house with
         some: how many links of each kind, derived and the owner's, edited
         and turned off, in bands, and, only while it is on, the house's own
@@ -679,6 +699,10 @@ EVENTS: frozenset[str] = frozenset({
     "map_deleted", "map_deleted_migrated",
     # 0.38.178: a slim snapshot sent (Optimize for scale) — how many walls use it.
     "snapshot_slim_sent",
+    # Enhanced security on: an answer sent to someone who is not an administrator
+    # without signal readings or device addresses (ws_common.trim_if_enhanced_security),
+    # once per answer: whether the trim ever runs in a real house. Never who or what.
+    "nonadmin_trimmed",
     # 0.38.178, guest tags (guest_tags.py): a tag made a guest tag, a stay
     # started and ended, notices sent / failed / held for quiet hours, an
     # off-limits room entered, a stay ended because its tag went unheard a
@@ -834,6 +858,11 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "plan_carry",                                   # a moved plan's line in the Library, and what could move with it
     "scan_correct",                                 # a room scan corrects its floor's plan, and "This plan's size looks wrong"
     "scan_lineup",                                  # a room scan lined up with its plan by hand: laid over it, or tie points
+    "scan_lofts",                                   # the lofts a room scan shows: Keep, Not a loft, Undo
+    "scan_stairs",                                  # the stairs a room scan shows: Keep, Not stairs, Undo
+    "scan_history",                                 # a scan's history and the place's scans built on one another
+    "floor_stack",                                  # whether each floor sits over the one below: Move, Undo
+    "scan_zip",                                     # a Full Dataset ZIP read in the browser: only its scan sent
     "scan_rooms",                                   # the scanned rooms a plan's correction learns from, their ticks and disagreement
     "room_snap",                                    # drawing rooms in Edit and Layout: corners that land, Straighten edges
     "room_connections",                             # the Room connections card on Mapping → Layout (room_graph.py, 2026-12-21)
@@ -1544,7 +1573,9 @@ ROUGH_PLAN_WORDS: tuple[str, ...] = ("opened", "have", "scan", "vacuum", "sketch
 ROUGH_PLAN_WALK: tuple[str, ...] = ("seen", "walk_link", "walk_2", "walk_3", "walk_4", "walk_5", "walk_6", "walk_closed", "walk_done", "walk_again",
                                     "walk_lidar_yes", "walk_lidar_no", "walk_lidar_unknown", "walk_other_ways",
                                     "phone_first", "phone_first_go", "walk_resumed")
+# 2026-12-21: rooms picked for one scan that don't touch, refused (scan_refused_apart).
 ROUGH_PLAN_SCAN: tuple[str, ...] = ("scan_refused_size", "scan_refused_unreadable", "scan_refused_not_scan", "scan_refused_empty", "scan_refused_no_unit", "scan_refused_room", "scan_refused_rooms",
+                                    "scan_refused_apart",
                                     "scan_usdz", "scan_json", "scan_dxf", "scan_room_picked", "scan_room_asked", "scan_room_tie", "scan_unit_slip", "scan_unit_fixed", "scan_walls_1_4", "scan_walls_5_12", "scan_walls_13_30", "scan_walls_gt30",
                                     "scan_named", "scan_phone", "scan_snap", "scan_room_used",
                                     # Autoplace: put on the room it fits (its outline fitting both ways round or one), or
@@ -1576,17 +1607,20 @@ PLAN_CARRY_EVENTS: frozenset[str] = frozenset(f"plan_carry:{k}" for k in PLAN_CA
 # a later scan's check of a correction, agreeing or not; the line-up by hand opened, by its way (overlay, tie points) and
 # the map it is lined up with (plan, robovac, scan); a check-only tie point; the robovac's map mirrored; a room unticked
 # where several say the plan's size. And the "size looks wrong" note shown (once a plan a page) and Hide pressed.
+# 2026-12-21: refused for a scan with no room outline (no_outline: lined up by hand instead); a plan unticked in a whole
+# floor's correction (plan_unticked).
 SCAN_CORRECT_WARNINGS: tuple[str, ...] = ("poor_match", "stretch", "not_this_room")
 SCAN_CORRECT_REFUSALS: tuple[str, ...] = ("not_loaded", "not_scan", "not_the_room", "no_room", "no_plan", "no_scale", "measured", "no_fit", "size",
                                           "hand", "hand_size", "hand_empty", "no_map", "close", "no_rooms_used", "which_way", "already",
-                                          "pick_outline", "backup_failed", "failed")
+                                          "pick_outline", "backup_failed", "failed", "no_outline")
 SCAN_CORRECT_JS: tuple[str, ...] = ("previewed", "way_asked", "way_as_is", "way_turned", *(f"warning_{c}" for c in SCAN_CORRECT_WARNINGS),
                                     *(f"refused_{c}" for c in SCAN_CORRECT_REFUSALS), "check_agrees", "check_differs", "note_shown", "note_hidden",
                                     "hand_opened", "hand_overlay", "hand_points", "hand_with_plan", "hand_with_robovac", "hand_with_scan",
-                                    "check_point", "mirror", "room_unticked")
+                                    "check_point", "mirror", "room_unticked", "plan_unticked")
 # The server's (scan_correct.report_words), on each correction made: how (the automatic fit, tie points, an overlay, or
 # the scan alone placed on a measured map), a warning accepted ("Correct it anyway", by its code), the room picked at
-# upload used, several rooms together, and in bands: the rooms the fit learnt from, how far off the plan was (its overall
+# upload used (pick_several: rooms picked together, 2026-12-21; plans_each / plans_together: a whole floor's correction,
+# its plans each by its own rooms or together), several rooms together, and in bands: the rooms the fit learnt from, how far off the plan was (its overall
 # size and its stretch), how much of the traced room the scan matched, and the worst tie point's miss. On each Undo: done,
 # done within a day of its correction (a failure signal), or refused because the plan was moved or measured since.
 SCAN_CORRECT_BANDS: dict[str, tuple[str, ...]] = {
@@ -1597,7 +1631,7 @@ SCAN_CORRECT_BANDS: dict[str, tuple[str, ...]] = {
     "miss": ("lt10", "10_30", "gt30"),                # the worst tie point's miss, cm
 }
 SCAN_CORRECT_SERVER: tuple[str, ...] = ("applied_fit", "applied_points", "applied_overlay", "placed", *(f"anyway_{c}" for c in SCAN_CORRECT_WARNINGS),
-                                        "pick_used", "rooms_joint", *(f"{k}_{b}" for k, bands in SCAN_CORRECT_BANDS.items() for b in bands),
+                                        "pick_used", "pick_several", "plans_each", "plans_together", "rooms_joint", *(f"{k}_{b}" for k, bands in SCAN_CORRECT_BANDS.items() for b in bands),
                                         "undone", "undone_within_day", "undo_refused")
 SCAN_CORRECT_WORDS: tuple[str, ...] = SCAN_CORRECT_JS + SCAN_CORRECT_SERVER
 SCAN_CORRECT_EVENTS: frozenset[str] = frozenset(f"scan_correct:{w}" for w in SCAN_CORRECT_WORDS)
@@ -1607,6 +1641,57 @@ SCAN_CORRECT_EVENTS: frozenset[str] = frozenset(f"scan_correct:{w}" for w in SCA
 # neither, "other"). Counts only, never where or what size.
 SCAN_GUESS_KINDS: tuple[str, ...] = ("bed", "table", "chair", "storage", "sofa", "other")
 SCAN_GUESS_EVENTS: frozenset[str] = frozenset({"scan_guess:scan"} | {f"scan_guess:{k}" for k in SCAN_GUESS_KINDS})
+# A scan's room read from its walls (plan_file_import._outline; 2026-12-21, an open-plan living room and kitchen in one
+# scan; counted by ws_maps.ws_maps_scan_create when the scan is saved): closed across open passages (once a scan, and
+# each passage: gaps), or left open and why (a gap wider than a doorway, more walls outside it than a room's, no ring at
+# all);
+# several rooms picked for one scan ("This scan covers: ..."), or found together by autoplace. Counts only.
+# A whole floor's scan (its rooms traced on several plans of the floor, picked or found): whole_floor.
+SCAN_OUTLINE_WORDS: tuple[str, ...] = ("closed_across", "gaps", "open_gap", "open_stray", "open_walls", "picked_several",
+                                       "placed_several", "whole_floor")
+SCAN_OUTLINE_EVENTS: frozenset[str] = frozenset(f"scan_outline:{w}" for w in SCAN_OUTLINE_WORDS)
+# Lofts a room scan shows (scan_lofts.py, 2026-12-21): at the upload, a scanning app's Full Dataset ZIP read (its
+# room.json), the lofts found in bands, a hint with none, or heights read showing neither (nothing_found); on the card,
+# each Keep and Not a loft with how sure the finder was, a Keep refused by its code, and each Undo of a Keep. Counts
+# only, never a height, a room or a size.
+SCAN_LOFTS_WORDS: tuple[str, ...] = ("dataset", "found_1", "found_2", "found_3up", "hint", "nothing_found", "kept", "kept_high", "kept_medium",
+                                     "not_a_loft", "not_a_loft_high", "not_a_loft_medium", "undone", "refused_not_lined_up",
+                                     "refused_no_floor", "refused_name", "refused_backup_failed", "refused_failed")
+SCAN_LOFTS_EVENTS: frozenset[str] = frozenset(f"scan_lofts:{w}" for w in SCAN_LOFTS_WORDS)
+# More of each RoomPlan file read (the RoomPlan reader's _storeys and _curve_arcs, 2026-12-21; counted by ws_maps.ws_maps_scan_create):
+# a scan of several storeys asked which storey the floor is, a storey drawn (picked by the person, or linked by the same
+# file drawn on another floor before), its other storeys matched to floors of the house; each curved wall drawn as its
+# arc, or left its chord; a scanned room whose label names rooms of the floor, and its outline taken by that label
+# (views/rough_plan.js). Counts only, never a storey's name, a height or a room.
+SCAN_STOREY_WORDS: tuple[str, ...] = ("asked", "drawn", "picked", "linked", "others_matched", "curve_arc", "curve_chord", "labels_named",
+                                      "label_used")
+SCAN_STOREY_EVENTS: frozenset[str] = frozenset(f"scan_storey:{w}" for w in SCAN_STOREY_WORDS)
+# Stairs a room scan shows (scan_stairs.py, 2026-12-21): a scan with stairs; each Keep (a stairs piece in the 3D house),
+# Not stairs and Undo; a Keep refused by its code. Counts only.
+SCAN_STAIRS_WORDS: tuple[str, ...] = ("found", "kept", "not_stairs", "undone", "refused_not_lined_up", "refused_no_floor", "refused_off",
+                                      "refused_not_allowed", "refused_already", "refused_backup_failed", "refused_failed")
+SCAN_STAIRS_EVENTS: frozenset[str] = frozenset(f"scan_stairs:{w}" for w in SCAN_STAIRS_WORDS)
+# Scan history (scan_history.py, 2026-12-21, decision D): a scan's record kept; a later scan of a place (a room, an
+# area, a floor), how many scans the place then has (bands), one capture exported twice, what kinds of detail it added
+# (walls, wall tops, openings, stairs, furniture, floor surfaces, lofts the scans show together); the place's card
+# opened, the scan lined up on the known walls or not, changes shown, each answered (accepted, kept, asked again); a scan
+# left out or put back; a later scan left out of its place because it wouldn't line up (or met nothing known); a room's
+# outline taken or kept as drawn, a take asked first for its turn and taken turned, each Undo, a take refused by its
+# code. Counts only.
+SCAN_HISTORY_WORDS: tuple[str, ...] = ("record", "rescan", "place_2", "place_3_5", "place_6up", "same_capture", "added_walls", "added_tops",
+                                       "added_openings", "added_stairs", "added_furniture", "added_floors", "added_lofts", "compared",
+                                       "lined_up", "not_lined_up", "changes_shown", "change_accepted", "change_kept", "change_asked",
+                                       "dropped", "restored", "taken", "kept_drawn", "undone", "refused_no_outline", "refused_backup_failed",
+                                       "refused_failed", "left_out_not_lined_up", "left_out_apart", "turn_asked", "taken_turned",
+                                       "refused_not_lined_up")
+SCAN_HISTORY_EVENTS: frozenset[str] = frozenset(f"scan_history:{w}" for w in SCAN_HISTORY_WORDS)
+# The floor-stacking check (floor_stack.py, 2026-12-21): what the Library's line said, once a page (views/floor_stack.js:
+# a floor off, all lined up, unsure, nothing to go on); a floor moved, by the source that said so, by how far in bands,
+# turned, after a warning; Undo, an Undo refused (moved again since), a move refused by its code. Counts only.
+FLOOR_STACK_WORDS: tuple[str, ...] = ("seen_offset", "seen_lined_up", "seen_unsure", "seen_none", "moved", "moved_by_scan", "moved_by_stairs",
+                                      "moved_by_outline", "shift_lt20", "shift_20_50", "shift_gt50", "turned", "moved_warned", "undone",
+                                      "undo_refused", "refused_nothing", "refused_backup_failed", "refused_failed")
+FLOOR_STACK_EVENTS: frozenset[str] = frozenset(f"floor_stack:{w}" for w in FLOOR_STACK_WORDS)
 # Align's "Suggest a fit" (views/maps.js; the server's fit_to_floor): a fit shown, or none to suggest.
 FIT_SUGGEST_EVENTS: frozenset[str] = frozenset({"fit_suggest:shown", "fit_suggest:none"})
 ROUGH_PLAN_EVENTS: frozenset[str] = frozenset(f"rough_plan:{k}" for k in ROUGH_PLAN_WORDS + ROUGH_PLAN_WALK + ROUGH_PLAN_SCAN + ROUGH_PLAN_FILE)
@@ -1850,6 +1935,13 @@ TEAM_CARD_WORDS: tuple[str, ...] = ("opened", "power_cut", "power_on", "day", "s
                                     # 2026-11-22: Sleep in 30 min, a morning skipped, a bedtime or a night light saved
                                     "sleep_now", "wake_skip", "bedtime_saved", "night_saved")
 TEAM_CARD_EVENTS: frozenset[str] = frozenset({f"team_card:{w}" for w in TEAM_CARD_WORDS} | {"team_tap"})
+# A power team letting someone else's off stand (power_team.py Team.heard, 2026-12-21, the owner: a team should "always
+# let someone else's off stand"), counted where the team would once have undone it: off_kept, their off turned a team
+# whose off is its bulbs' off while it was starting or in the moments after its own send (taken for its echo before);
+# bulb_left_off, a team that cuts its power held a light they turned off while it was on or starting (its next send
+# lit it before). Counts only, never which team or light.
+TEAM_SWITCH_WORDS: tuple[str, ...] = ("off_kept", "bulb_left_off")
+TEAM_SWITCH_EVENTS: frozenset[str] = frozenset(f"team_switch:{w}" for w in TEAM_SWITCH_WORDS)
 # Room location runs with the robot vacuum (vacuum_run.py, 2026-11-24): a run started; how it ended (finished, stopped
 # by the owner, failed: the robot refused or went quiet, time_limit: two hours); a run undone; and the points one run
 # added, in buckets. Counts only, never the robot's address, a room or a name.
@@ -1946,6 +2038,18 @@ HOUSE_SHAPE_EVENTS: frozenset[str] = frozenset(HOUSE_SHAPE_WORDS)
 ROOM_CONNECTIONS_WORDS: tuple[str, ...] = ("better", "kept", "too_few", "held_far", "held_see",
                                            "add", "add_divider", "set", "remove", "reset")
 ROOM_CONNECTIONS_EVENTS: frozenset[str] = frozenset(f"room_connections:{w}" for w in ROOM_CONNECTIONS_WORDS)
+# A radar's distance places the one person in its room (subzones.radar_overlay, 2026-12-21; nothing unless the owner
+# links a radar in Mapping's Sub-zones tool): a radar that started placing someone; one passed over because two or more
+# people were in its room. Seen only while a screen asks for positions (the overlay is the screen's). How many radars
+# are linked is env.radars_linked, read from the store when the report is built. Counts only, never a radar, a room, a
+# distance or a person.
+RADAR_DISTANCE_EVENTS: frozenset[str] = frozenset({"radar_distance:placed", "radar_distance:crowd"})
+# Parked things outside show as Outside (presence_coordinator, positioning_parked_outside, 2026-12-21), only while it
+# is on: a beacon or tag of the house's own no person is linked to, outside by the coverage rule with no outdoor
+# receiver to name an area, moved to the house's outdoor area, or to no room in a house with none. Once each time the
+# room shown becomes it (a first placement there is no move); counts only, never a device or a room.
+PARKED_OUTSIDE_WORDS: tuple[str, ...] = ("area", "no_room")
+PARKED_OUTSIDE_EVENTS: frozenset[str] = frozenset(f"parked_outside:{w}" for w in PARKED_OUTSIDE_WORDS)
 # What the week's changes to location do in real houses (2026-12-15, the owner: "think about what needs to be added to
 # review all these changes in opt in"). Beside health's pos_room_changes and env.location_truth, which say whether it got
 # better. adaptive: a move between rooms learned, a flicker told from one, a day on which learning was held back in a room
@@ -2143,6 +2247,8 @@ ROBOT_LINK_EVENTS: frozenset[str] = frozenset(f"robot_link:{w}" for w in ROBOT_L
 # tag_off_dock the after-clean dock reading did not match the tag at the dock, tag_back_on a later clean proved it back
 # on, tag_back_owner "It's back on" pressed, tag_off_notified the phone told once for a clean. 2026-12-14: tag_off_wrong
 # a clean's own live "fell off" undone by the same clean proving the tag rode the robot (nobody pressed "It's back on").
+# 2026-12-22: link_refused a clean's end found a reading not yet decided recorded through another link than the robovac's
+# now (a floor moved, or its move undone, since), which stays out of calibration; at most once a clean.
 # Counts only, never a room, a place, a cell, a heading, an entity, a network name or address.
 ROBOT_DWELL_WORDS: tuple[str, ...] = (
     "on", "outing_padspan", "outing_outside",
@@ -2169,7 +2275,8 @@ ROBOT_DWELL_WORDS: tuple[str, ...] = (
     # Every signal of a clean kept with where the robot was (2026-12-16, robot_signal.py), once a clean.
     "signal_kept",
     "earlier_looked", "earlier_none",
-    "earlier_points_0", "earlier_points_1_5", "earlier_points_6_20", "earlier_points_21_up")
+    "earlier_points_0", "earlier_points_1_5", "earlier_points_6_20", "earlier_points_21_up",
+    "link_refused")
 ROBOT_DWELL_EVENTS: frozenset[str] = frozenset(f"robot_dwell:{w}" for w in ROBOT_DWELL_WORDS)
 # Its tightening (robot_tighten.py, 2026-11-29, both switches off by default): on a day the robot's room corrections
 # were live, applied a day one moved a guess; batch_made a batch of corrections made after a clean, rollback the one
@@ -2419,6 +2526,8 @@ _FEATURE_ON_ONLY: dict[str, str] = {
     "positioning_room_connections": "room_connections",
     # Closed doors are walls for that vote (room_graph.closed_doors, 2026-12-22, off by default): on only.
     "closed_doors_are_walls": "closed_doors",
+    # Parked things outside show as Outside (2026-12-21, off by default): on only.
+    "positioning_parked_outside": "parked_outside",
     # 0.38.167: Calibration's Walk a room tab (on by default since 2026-11-22).
     "calibration_room_walk": "room_walk",
     # Themes (0.38.157): Light for everyone, Day on Pro; the stored switch,
@@ -2750,8 +2859,10 @@ def event_allowed(name: str) -> bool:
             or name in CAL_RESULTS_EVENTS or name in RADIO_VERIFY_EVENTS or name in SETUP_EVENTS or name in OPEN_EDGE_EVENTS or name in PLANS_TOOL_EVENTS
             or name in AI_WIZARD_EVENTS or name in SCALE_NUDGE_EVENTS or name in PLAN_UPLOAD_EVENTS
             or name in WIZARD_DRAW_EVENTS or name in ROUGH_PLAN_EVENTS or name in PLAN_CARRY_EVENTS or name in FIT_SUGGEST_EVENTS
-            or name in SCAN_CORRECT_EVENTS or name in SCAN_GUESS_EVENTS
-            or name in TEAM_CARD_EVENTS or name in ROBOT_RUN_EVENTS or name in ALARM_BUTTON_EVENTS or name in ROBOT_WIFI_EVENTS
+            or name in SCAN_CORRECT_EVENTS or name in SCAN_GUESS_EVENTS or name in SCAN_OUTLINE_EVENTS or name in SCAN_LOFTS_EVENTS
+            or name in SCAN_STOREY_EVENTS or name in SCAN_STAIRS_EVENTS or name in SCAN_HISTORY_EVENTS or name in FLOOR_STACK_EVENTS
+            or name in TEAM_CARD_EVENTS or name in TEAM_SWITCH_EVENTS
+            or name in ROBOT_RUN_EVENTS or name in ALARM_BUTTON_EVENTS or name in ROBOT_WIFI_EVENTS
             or name in ROBOT_DRIVER_EVENTS
             or name in ROBOT_LINK_EVENTS
             or name in ROBOT_DWELL_EVENTS
@@ -2764,6 +2875,8 @@ def event_allowed(name: str) -> bool:
             or name in HOUSE_SHAPE_EVENTS
             or name in STAY_PUT_EVENTS
             or name in ROOM_CONNECTIONS_EVENTS
+            or name in RADAR_DISTANCE_EVENTS
+            or name in PARKED_OUTSIDE_EVENTS
             or name in LOCATION_EVENTS
             or name in ROBOT_TIGHTEN_EVENTS
             or name in ROBOT_FOUND_EVENTS
@@ -3914,6 +4027,15 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     except Exception:
         _quiet_error("telemetry:payload_house3d")
         pass
+    # Radars linked to a distance (subzones.linked_radars), only from a house
+    # with one: a count from the store, never which radar, room or sensor.
+    try:
+        from .subzones import linked_radars  # noqa: PLC0415
+        _radars = len(linked_radars(hass))
+        if _radars:
+            env["radars_linked"] = _radars
+    except Exception:
+        _quiet_error("telemetry:payload_radars")
     # Quiet mode on only (a panel filter the backend never applies): how much
     # of the house it hides. A quiet-off report is exactly what it was.
     if settings.get("quiet_mode") is True:

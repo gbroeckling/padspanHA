@@ -103,11 +103,20 @@ def test_held_out_spots_keep_todays_height_with_the_choice_off():
 
 
 def test_a_devices_height_is_the_homes_setup_under_enhanced_security():
-    """Set in the device's own window through settings_set: an administrator's while Enhanced security is on."""
-    from tests.test_enhanced_security import WS, _set
+    """Set in the device's own window through settings_set: an administrator's while Enhanced security is on. A caller
+    it trims (ws_common.trim_if_enhanced_security) has the device's stand-in: sent back, the change is refused as the
+    home's setup; a raw key that caller was never sent is refused before that (not_found), as any setting's is."""
+    from custom_components.padspan_ha.const import DATA_SETTINGS, DOMAIN
+    from tests.test_enhanced_security import C, WS, _conn, _house, _run, _set
     assert "device_heights" not in WS._EVERYONE_KEYS
+    h = _house(True)
+    hidden = next(iter(_run(C.trimmed_for(h, _conn(False), {TAG: "floor"}))))
+    assert hidden != TAG
+    conn = _conn(False)
+    _run(WS.ws_settings_set(h, conn, {"id": 1, "device_heights": {hidden: "floor"}}))
+    assert conn.send_error.call_args.args[1] == "admin_only" and not h.data[DOMAIN][DATA_SETTINGS].data.get("device_heights")
     data, conn = _set(True, False, device_heights={TAG: "floor"})
-    assert conn.send_error.call_args.args[1] == "admin_only" and not data.get("device_heights")
+    assert conn.send_error.call_args.args[1] == "not_found" and not data.get("device_heights")
     data, conn = _set(False, False, device_heights={TAG: "floor", "x": "pocket"})
     conn.send_error.assert_not_called()
     assert data["device_heights"] == {TAG: "floor"}

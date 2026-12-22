@@ -472,6 +472,21 @@ async def ws_factory_reset(hass: HomeAssistant, connection, msg) -> None:
         _LOGGER.warning("Factory reset: location_truth — %s", e)
         errors.append("padspan_ha.location_truth")
 
+    # ── 9a2'. The room scans' records and their places' answers (scan_history.py) — only a file that exists, emptied ───
+    try:
+        from .const import DATA_SCAN_HISTORY, SCAN_HISTORY_STORE_KEY  # noqa: PLC0415
+        from .scan_history import empty as _scan_history_empty  # noqa: PLC0415
+        from .ws_common import _store_file_written  # noqa: PLC0415
+        if await _store_file_written(hass, SCAN_HISTORY_STORE_KEY):
+            await _St(hass, 1, SCAN_HISTORY_STORE_KEY).async_save(_scan_history_empty())
+            cleared += 1
+        sh_obj = domain.get(DATA_SCAN_HISTORY)
+        if sh_obj is not None:
+            sh_obj.data = _scan_history_empty()
+    except Exception as e:
+        _LOGGER.warning("Factory reset: scan_history — %s", e)
+        errors.append("padspan_ha.scan_history")
+
     # ── 9a'''. The plan AI's store (plan_ai.py) — only a file that exists, emptied ───
     try:
         from .const import DATA_PLAN_AI, PLAN_AI_STORE_KEY  # noqa: PLC0415

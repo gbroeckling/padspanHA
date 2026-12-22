@@ -308,6 +308,7 @@ export function render(ctx) {
       ]),
       el("div", { class: "bt-head-sub" },
         t("Every scanner this install can see, and every advertisement they have heard recently.")),
+      ctx.helpers.radioDataNote ? ctx.helpers.radioDataNote() : null,
     ]),
     el("div", { class: "bt-kpis" }, [
       stat(radios.length, t("Scanners"), { title: t("BLE scanners reporting to this install") }),

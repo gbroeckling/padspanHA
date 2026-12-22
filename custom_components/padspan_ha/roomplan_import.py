@@ -39,6 +39,8 @@ a guess:
     https://developer.apple.com/documentation/roomplan/capturedroom/section
     https://developer.apple.com/videos/play/wwdc2023/10192/
   - World frame is ARKit's: Y up, metres. The plan uses world X and Z.
+  - Each room and surface says its storey ("story"); a scan of several
+    storeys reads each as a level of its own (_storeys, 2026-12-21).
 
 No real RoomPlan export was available during development; the tests use a
 hand-made fixture in this structure. Treat the first real import as the true
@@ -54,10 +56,11 @@ import zlib
 from typing import Any
 
 from .const import DEFAULT_FLOOR_ID
+from .quiet_errors import note as _quiet_error
 
 # The plan's single level: RoomPlan's world origin is wherever the phone
-# started, so there is no meaningful elevation, and a CapturedStructure's
-# rooms (even several stories of them) all land on this one level.
+# started, so there is no meaningful elevation. A scan of one storey lands on
+# this one level; one of several has a level per storey (_storeys).
 LEVEL_ID = "roomplan"
 LEVEL_NAME = "RoomPlan scan"
 
@@ -150,6 +153,95 @@ def _segment(surface: dict) -> tuple[list[float], list[float]] | None:
     return _apply(m, (-hw, 0.0, 0.0)), _apply(m, (hw, 0.0, 0.0))
 
 
+# ── A curved wall (2026-12-21, research "House mapping hard cases", build 8) ────────────────────────────────────────
+# Since iOS 16 a RoomPlan wall may carry a curve: {radius, startAngle, endAngle}, the angles Swift Measurement<UnitAngle>
+# values ({"value", "unit": {"symbol", "converter": {"coefficient", "constant"}}}, the converter's base the degree); a
+# straight wall's is null. Read as the apps that draw them do: the arc round the wall's own origin, in its local x-z
+# plane, from the start angle to the end one. No real export with a curve was at hand, so the arc is trusted only where
+# both its ends meet another wall's end (CURVE_JOIN_M), on either side of the plane; otherwise the wall stays its chord,
+# as every curve was before. A trusted arc is drawn as short straight pieces (the research: never as one chord), and the
+# curve is kept with the scan's heights (scan3d). Nothing is squared: a wall keeps the angle the scan gave it.
+CURVE_JOIN_M = 0.35
+CURVE_PIECE_M = 0.3
+CURVE_PIECES_MAX = 24
+
+
+def _angle(v: Any) -> float | None:
+    """One of a curve's angles in radians: a Measurement<UnitAngle> as JSONEncoder writes it, or a bare number (radians)."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v) if math.isfinite(v) else None
+    if not isinstance(v, dict) or isinstance(v.get("value"), bool) or not isinstance(v.get("value"), (int, float)) or not math.isfinite(v["value"]):
+        return None
+    val = float(v["value"])
+    unit = v.get("unit") if isinstance(v.get("unit"), dict) else {}
+    sym = str(unit.get("symbol") or "").strip().lower()
+    if sym in ("rad", "radian", "radians"):
+        return val
+    if sym in ("°", "deg", "degree", "degrees"):
+        return math.radians(val)
+    conv = unit.get("converter") if isinstance(unit.get("converter"), dict) else {}
+    coef, const = conv.get("coefficient"), conv.get("constant", 0.0)
+    if all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in (coef, const)):
+        return math.radians(val * coef + const)
+    return val
+
+
+def _curve_of(surface: dict) -> tuple[float, float, float] | None:
+    """A wall's curve as (radius, start, end) in metres and radians, or None for a straight one."""
+    c = surface.get("curve")
+    if not isinstance(c, dict):
+        return None
+    r, a0, a1 = c.get("radius"), _angle(c.get("startAngle")), _angle(c.get("endAngle"))
+    if isinstance(r, bool) or not isinstance(r, (int, float)) or not math.isfinite(r) or not 0.05 <= r <= 100 or a0 is None or a1 is None:
+        return None
+    return (float(r), a0, a1) if 1e-3 <= abs(a1 - a0) <= 2 * math.pi else None
+
+
+def _arc_points(surface: dict, curve: tuple[float, float, float], side: int) -> list[list[float]] | None:
+    m = _matrix(surface.get("transform"))
+    if m is None:
+        return None
+    r, a0, a1 = curve
+    n = max(2, min(CURVE_PIECES_MAX, math.ceil(abs(a1 - a0) * r / CURVE_PIECE_M)))
+    return [_apply(m, (r * math.cos(a0 + (a1 - a0) * i / n), 0.0, side * r * math.sin(a0 + (a1 - a0) * i / n))) for i in range(n + 1)]
+
+
+def _curve_arcs(walls: list[dict]) -> dict[int, tuple[list[list[float]] | None, tuple[float, float, float]]]:
+    """Each curved wall's arc (plan points, or None where it can't be trusted: its chord is drawn) and its curve, by
+    id() of the wall. {} for walls with no curve, which is every wall but a curved one."""
+    curved = [(w, cv) for w in walls for cv in [_curve_of(w)] if cv]
+    if not curved:
+        return {}
+    ends = [e for w in walls if _curve_of(w) is None for seg in [_segment(w)] if seg for e in seg]
+    out: dict[int, tuple[list[list[float]] | None, tuple[float, float, float]]] = {}
+    for w, cv in curved:
+        got = None
+        for side in (1, -1):
+            pts = _arc_points(w, cv, side)
+            if pts and all(any(math.dist(p, e) <= CURVE_JOIN_M for e in ends) for p in (pts[0], pts[-1])):
+                got = pts
+                break
+        out[id(w)] = (got, cv)
+    return out
+
+
+def _wall_lines(walls: list[dict]) -> list[tuple[list[float], list[float]]]:
+    """Walls as plan lines: each its chord (_segment), a curved one whose arc is trusted as its arc's pieces."""
+    arcs = _curve_arcs(walls)
+    out: list[tuple[list[float], list[float]]] = []
+    for w in walls:
+        arc = arcs.get(id(w), (None, None))[0]
+        if arc:
+            out += list(zip(arc, arc[1:]))
+        else:
+            seg = _segment(w)
+            if seg:
+                out.append(seg)
+    return out
+
+
 def _chain(segs: list, join_m: float = _JOIN_M) -> list[tuple] | None:
     """Wall segments in the order they run round a room, end to nearest end, each turned to run the same way; None
     with fewer than three or an end further than join_m from the next."""
@@ -173,8 +265,8 @@ def _chain(segs: list, join_m: float = _JOIN_M) -> list[tuple] | None:
 
 
 def _outline_from_walls(walls: list[dict]) -> list[list[float]] | None:
-    """Chain wall segments end to nearest end into one outline."""
-    chain = _chain([s for s in (_segment(w) for w in walls) if s])
+    """Chain wall segments end to nearest end into one outline (a curved wall as its arc's pieces, _wall_lines)."""
+    chain = _chain(_wall_lines(walls))
     if chain is None:
         return None
     ring = _clean_ring([chain[0][0]] + [b for _a, b in chain])
@@ -231,18 +323,25 @@ def _list(d: dict, key: str) -> list[dict]:
     return [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
 
 
-def _rooms_of(room: dict, label: str, shared_sections: list, warnings: list) -> list[dict]:
-    """One CapturedRoom → candidate room polygon(s)."""
+def _boxed(floor: dict) -> bool:
+    """A floor whose outline is only the rectangle its dimensions span (_floor_polygon's fallback: an iOS 16 export, or a
+    USDZ floor whose mesh didn't close into one ring), not its own shape."""
+    return len([c for c in (_vec3(v) for v in (floor.get("polygonCorners") or [])) if c]) < 3
+
+
+def _rooms_of(room: dict, label: str, shared_sections: list, warnings: list, level_id: str = LEVEL_ID) -> list[dict]:
+    """One CapturedRoom → candidate room polygon(s); `boxed` on one whose floor is only its rectangle (_boxed)."""
     own = _section_points(room.get("sections"))
-    polys = [p for p in (_floor_polygon(f) for f in _list(room, "floors")) if p]
+    polys = [(p, _boxed(f)) for f in _list(room, "floors") for p in [_floor_polygon(f)] if p]
     if not polys:
         outline = _outline_from_walls(_list(room, "walls"))
         if outline is None:
             warnings.append(f"Skipped {label}: no floor outline and its walls don't close into one")
             return []
         warnings.append(f"{label}: no floor outline in the scan — shape inferred from its walls")
-        polys = [outline]
-    return [{"name": _name_for(p, own, shared_sections), "level_id": LEVEL_ID, "points_m": p} for p in polys]
+        polys = [(outline, False)]
+    return [{"name": _name_for(p, own, shared_sections), "level_id": level_id, "points_m": p, **({"boxed": True} if boxed else {})}
+            for p, boxed in polys]
 
 
 def _foot_top(surface: dict) -> tuple[float, float] | None:
@@ -278,10 +377,8 @@ def _extras(captures: list[dict]) -> dict[str, list]:
     for cap, floor in zip(captures, floors):
         if floor is None and known:
             floor = known[len(known) // 2]                  # a room with no walls or floor of its own: the scan's
-        for w in _list(cap, "walls"):
-            seg = _segment(w)
-            if seg:
-                walls.append({"a_m": seg[0], "b_m": seg[1]})
+        for a, b in _wall_lines(_list(cap, "walls")):       # a curved wall as its arc's pieces (_curve_arcs)
+            walls.append({"a_m": a, "b_m": b})
         for key, kind in (("doors", "door"), ("windows", "window"), ("openings", "opening")):
             for s in _list(cap, key):
                 seg = _segment(s)
@@ -320,20 +417,21 @@ _MAX_DEPTH = 200   # a RoomPlan export is a few levels deep
 _TOKENS = re.compile(r'"(?:[^"\\]|\\.)*(?:"|\\?\Z)|[\[\]{}]', re.DOTALL)
 
 
-def parse_roomplan(data: bytes) -> dict[str, Any]:
+def parse_roomplan(data: bytes, level: str | None = None) -> dict[str, Any]:
     """Parse a RoomPlan JSON export's raw bytes into parse_sh3d's contract.
 
     Returns {"levels": [one level], "rooms": [...], "warnings": [...],
     "source": "roomplan", "walls", "openings", "objects"}: rooms as
     {"name", "level_id", "points_m"}, outlines from the floors (or, failing
     that, the walls, with a warning that the shape was inferred), names from
-    the section labels.
+    the section labels. A scan of several storeys has a level for each
+    (_storeys); `level`, one of their ids, reads that storey alone.
 
     Raises RoomPlanParseError for anything that isn't a CapturedRoom or
     CapturedStructure JSON export.
     """
     if data[:2] == b"PK":
-        return parse_usdz(data)
+        return parse_zip(data, level)
     try:
         text = data.decode("utf-8-sig")
         # Refuse absurd nesting before parsing: whether json.loads gives up on
@@ -354,33 +452,37 @@ def parse_roomplan(data: bytes) -> dict[str, Any]:
         raise RoomPlanParseError("Not a valid RoomPlan JSON file (could not read it as JSON)") from exc
     if not isinstance(doc, dict):
         raise RoomPlanParseError("Not a RoomPlan export (expected a JSON object)")
-    return _parse_doc(doc)
+    return _parse_doc(doc, level)
 
 
-def _parse_doc(doc: dict) -> dict[str, Any]:
+def _parse_doc(doc: dict, level: str | None = None) -> dict[str, Any]:
     """A CapturedRoom or CapturedStructure, as a dict, into parse_sh3d's contract (parse_roomplan's and
-    parse_usdz's one body)."""
+    parse_usdz's one body): one storey as it always was (_parse_one), several each its own level (_storeys)."""
+    stories = _stories(doc)
+    if len(stories) <= 1:
+        return _parse_one(doc)
+    return _storeys(doc, stories, level)
+
+
+def _parse_one(doc: dict, level_id: str = LEVEL_ID) -> dict[str, Any]:
+    """One storey's CapturedRoom or CapturedStructure into parse_sh3d's contract, on the level `level_id`."""
     warnings: list[str] = []
     rooms: list[dict[str, Any]] = []
     if isinstance(doc.get("rooms"), list):
         captures = _list(doc, "rooms")
         shared = _section_points(doc.get("sections"))
         for i, room in enumerate(captures):
-            rooms += _rooms_of(room, f"scanned room {i + 1}", shared, warnings)
+            rooms += _rooms_of(room, f"scanned room {i + 1}", shared, warnings, level_id)
         if not rooms and _list(doc, "floors"):
-            rooms = _rooms_of(doc, "the structure", [], warnings)
+            rooms = _rooms_of(doc, "the structure", [], warnings, level_id)
         extras = _extras(captures or [doc])
     elif any(isinstance(doc.get(k), list) for k in ("walls", "floors")):
         captures = [doc]
-        rooms = _rooms_of(doc, "the scanned room", [], warnings)
+        rooms = _rooms_of(doc, "the scanned room", [], warnings, level_id)
         extras = _extras(captures)
     else:
         raise RoomPlanParseError("Not a RoomPlan export (no rooms, walls or floors found)", "not_scan")
 
-    stories = {part.get("story") for cap in captures for part in [cap, *_list(cap, "floors")]
-               if isinstance(part.get("story"), int)}
-    if len(stories) > 1:
-        warnings.append(f"The scan spans {len(stories)} stories; they are all placed on one level")
     if not rooms and not extras["walls"] and not extras["objects"]:
         # A file in some other tool's own layout (seen: an app's "blueprint" JSON, walls as size/position/rotation).
         raise RoomPlanParseError("No walls or rooms were found in this file. It isn't a RoomPlan export (CapturedRoom or CapturedStructure): "
@@ -389,14 +491,249 @@ def _parse_doc(doc: dict) -> dict[str, Any]:
         warnings.append("No rooms with a usable polygon were found in this file")
     heights = sorted({round(d[1], 2) for cap in captures for w in _list(cap, "walls") for d in [_vec3(w.get("dimensions"))] if d and d[1] > 0})
 
-    return {
+    out = {
         "levels": [{"id": LEVEL_ID, "name": LEVEL_NAME, "elevation_m": 0.0}],
         "rooms": rooms,
         "warnings": warnings,
         "source": "roomplan",
         "heights_m": heights,        # the walls' heights: one for a flat ceiling, several under a sloped or stepped one
         **extras,
+        **_heights(doc),
     }
+    # Curved walls (_curve_arcs): how many were drawn as their arc, how many as their chord. Only on a scan with one.
+    curves = [arc for cap in captures for arc, _cv in _curve_arcs(_list(cap, "walls")).values()]
+    if curves:
+        out["curves"] = {"arc": sum(1 for a in curves if a), "chord": sum(1 for a in curves if not a)}
+    return out
+
+
+# ── A scan of several storeys (2026-12-21, research "House mapping hard cases", build 8) ─────────────────────────────
+# RoomPlan numbers the storey each room and surface is on ("story", an integer; a CapturedStructure scanned up a flight
+# of stairs has two or more). They used to be drawn as one level, one storey over the other. Now each storey is a level
+# of its own ("story_<n>", in story order), as OpenPlan3D's own importer splits them so that "clean-up never mixes
+# levels": `level` reads one storey alone, exactly as a one-storey scan is read (_parse_one), and without it every
+# storey is read, each element on its storey's level (the Rooms tab's import and the 3D house's take them so). A storey's
+# name is the app's own where the file has one (OpenPlan3D's "stories": [{index, name}]), else "Storey <n>"; its height
+# (elevation_m) is where its walls stand over the lowest storey's, or None where the file puts every storey on its own
+# zero (an OpenPlan3D handoff) or shows no walls to tell. A room of a CapturedStructure is on its own storey, every
+# surface of it with it; any other element on its own "story", else the file's, else storey 0. A file with one storey
+# reads exactly as it always did.
+STOREY_APART_M = 1.0          # storeys whose walls stand closer than this in height are on their own zeros: no height said
+_STOREY_KEYS = ("walls", "doors", "windows", "openings", "floors", "objects", "sections")
+
+
+def _story(e: Any, default: int) -> int:
+    v = e.get("story") if isinstance(e, dict) else None
+    return v if isinstance(v, int) and not isinstance(v, bool) else default
+
+
+def _room_story(cap: dict, base: int) -> int | None:
+    """A CapturedStructure room's own storey, or None where it says none (its surfaces' then)."""
+    v = cap.get("story")
+    return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+
+def _stories(doc: dict) -> list[int]:
+    """The storeys a scan's elements are on, in order."""
+    base = _story(doc, 0)
+    out = {_story(e, base) for k in _STOREY_KEYS for e in _list(doc, k)}
+    for cap in _list(doc, "rooms"):
+        own = _room_story(cap, base)
+        got = {_story(e, base) for k in _STOREY_KEYS for e in _list(cap, k)}
+        out |= ({own} if own is not None else got) if got else set()      # a room with nothing in it is on no storey
+    return sorted(out) or [base]
+
+
+def _story_doc(doc: dict, s: int) -> dict:
+    """The scan with only storey `s`'s elements (and rooms), in the same layout."""
+    base = _story(doc, 0)
+
+    def keep(cap: dict, own: int | None) -> dict:
+        out = {k: v for k, v in cap.items() if k not in _STOREY_KEYS and k != "rooms"}
+        for k in _STOREY_KEYS:
+            if isinstance(cap.get(k), list):
+                out[k] = [e for e in _list(cap, k) if (own if own is not None else _story(e, base)) == s]
+        return out
+    top = keep(doc, None)
+    if isinstance(doc.get("rooms"), list):
+        top["rooms"] = [r for r in (keep(cap, _room_story(cap, base)) for cap in _list(doc, "rooms")) if any(r.get(k) for k in _STOREY_KEYS)]
+    return top
+
+
+def _storey_levels(doc: dict, stories: list[int]) -> list[dict[str, Any]]:
+    """Each storey as a level: {id, name, elevation_m, n (1 the lowest), named (the app's own name)}."""
+    names: dict[int, str] = {}
+    for x in doc.get("stories") or [] if isinstance(doc.get("stories"), list) else []:
+        if isinstance(x, dict) and isinstance(x.get("index"), int) and isinstance(x.get("name"), str) and x["name"].strip():
+            names[x["index"]] = " ".join(x["name"].split())[:60]
+    ys: dict[int, float] = {}
+    for s in stories:
+        feet = sorted(ft[0] for w in _elements(_story_doc(doc, s))["walls"] for ft in [_foot_top(w)] if ft)
+        if feet:
+            ys[s] = feet[len(feet) // 2]
+    lo = min(ys.values()) if ys else 0.0
+    apart = bool(ys) and max(ys.values()) - lo >= STOREY_APART_M
+    return [{"id": f"story_{s}", "name": names.get(s) or f"Storey {i + 1}",
+             "elevation_m": round(ys[s] - lo, 2) + 0.0 if apart and s in ys else None, "n": i + 1, "named": s in names}
+            for i, s in enumerate(stories)]
+
+
+def _storeys(doc: dict, stories: list[int], level: str | None) -> dict[str, Any]:
+    """A scan of several storeys: `level` (an id of _storey_levels) alone, read as a one-storey scan on that level, with
+    `levels` every storey and `level` the one read; else every storey, each element and room on its own level, the
+    storeys with nothing to draw left out of `levels`."""
+    levels = _storey_levels(doc, stories)
+    ids = [lv["id"] for lv in levels]
+    note = f"The scan has {len(stories)} storeys: each is a level of its own"
+    if level in ids:
+        out = _parse_one(_story_doc(doc, stories[ids.index(level)]), level)
+        out["levels"], out["level"] = levels, level
+        out["warnings"] = [note, *out["warnings"]]
+        return out
+    parts = []
+    for s, lv in zip(stories, levels):
+        try:
+            got = _parse_one(_story_doc(doc, s), lv["id"])
+        except RoomPlanParseError:
+            continue                                     # a storey with nothing in it
+        if got["rooms"] or got["walls"]:
+            parts.append((lv, got))
+    if not parts:
+        raise RoomPlanParseError("No walls or rooms were found in this file. It isn't a RoomPlan export (CapturedRoom or CapturedStructure): "
+                                 "in the scanning app, share the scan as USDZ, or as RoomPlan JSON.", "not_scan")
+    tag = lambda items, lv: [{**x, "level_id": lv["id"]} for x in items]  # noqa: E731
+    warnings = [note] + list(dict.fromkeys(w for _lv, p in parts for w in p["warnings"]))
+    return {"levels": [lv for lv, _p in parts], "rooms": [r for _lv, p in parts for r in p["rooms"]], "warnings": warnings,
+            "source": "roomplan", "heights_m": sorted({h for _lv, p in parts for h in p["heights_m"]}),
+            "walls": [w for lv, p in parts for w in tag(p["walls"], lv)], "openings": [o for lv, p in parts for o in tag(p["openings"], lv)],
+            "objects": [o for lv, p in parts for o in tag(p["objects"], lv)], "storeys": len(parts)}
+
+
+def _heights(doc: dict) -> dict[str, Any]:
+    """{"scan3d": the scan's heights}, or nothing where they can't be read: a file that read before still reads."""
+    try:
+        return {"scan3d": _scan3d(doc)}
+    except Exception:  # noqa: BLE001 — the heights are extra; the plan never fails on them
+        _quiet_error("roomplan_import:scan3d")
+        return {}
+
+
+# ── The scan's heights, kept (the lofts, 2026-12-21: loft_finder.py) ─────────────────────────────────────────────────
+# Everything above is the plan: walls as their two ends, objects as footprints, every story on one level. The heights
+# are kept beside it, apart ("scan3d"), so nothing the plan's readers get changes: each wall's foot and top and, for an
+# iOS 17 wall that is a polygon, its top along it (the highest point at PROFILE_STATIONS + 1 stations, t 0 to 1 from
+# a_m to b_m); each door's foot and top; each floor surface's outline and height; each object's footprint, base, height
+# and kind (stairs among them); and the scan's room labels where it put them. Heights in metres above the scan's own
+# main floor (loft_finder.main_floor_y: where most of its wall length stands, a floor surface there confirming it),
+# never its zero, which is the phone's height where the scan began. Plan metres as the plan's (world X, Z). A
+# CapturedStructure repeats its rooms' elements at its top: each is taken once, by its identifier.
+PROFILE_STATIONS = 24
+
+
+def _apply3(m: list[float], p: tuple[float, float, float]) -> tuple[float, float, float]:
+    """Local point → world (X, Y, Z)."""
+    return (m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
+            m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14])
+
+
+def _elements(doc: dict) -> dict[str, list[dict]]:
+    """Every wall, door, floor, object and section of a CapturedRoom or CapturedStructure, each once."""
+    out: dict[str, list[dict]] = {k: [] for k in ("walls", "doors", "floors", "objects", "sections")}
+    seen: set = set()
+    for part in [doc, *_list(doc, "rooms")]:
+        for k, got in out.items():
+            for e in _list(part, k):
+                key = e.get("identifier") if isinstance(e.get("identifier"), str) else id(e)
+                if key not in seen:
+                    seen.add(key)
+                    got.append(e)
+    return out
+
+
+def _top_profile(pts: list[tuple[float, float, float]], a: list[float], b: list[float]) -> list[tuple[float, float]]:
+    """A polygon wall's highest point (world Y) at each station along it: [(t 0..1 from a to b, y)]."""
+    ux, uz = b[0] - a[0], b[1] - a[1]
+    L2 = ux * ux + uz * uz or 1.0
+    tv = [(((p[0] - a[0]) * ux + (p[2] - a[1]) * uz) / L2, p[1]) for p in pts]
+    out = []
+    for i in range(PROFILE_STATIONS + 1):
+        t = i / PROFILE_STATIONS
+        ys = []
+        for (t0, y0), (t1, y1) in zip(tv, tv[1:] + tv[:1]):
+            if (t0 - t) * (t1 - t) <= 0 and t0 != t1:
+                ys.append(y0 + (y1 - y0) * (t - t0) / (t1 - t0))
+            elif abs(t0 - t) < 1e-6:
+                ys.append(y0)
+        if ys:
+            out.append((t, max(ys)))
+    return out
+
+
+def _surface3(s: dict) -> dict[str, Any] | None:
+    """A wall or door: its plan ends, its foot and top (world Y), and its top along it when it is a polygon."""
+    seg, ft, m = _segment(s), _foot_top(s), _matrix(s.get("transform"))
+    if not seg or not ft or m is None:
+        return None
+    out: dict[str, Any] = {"a_m": seg[0], "b_m": seg[1], "foot": ft[0], "top": ft[1]}
+    corners = [c for c in (_vec3(v) for v in (s.get("polygonCorners") or [])) if c]
+    if len(corners) >= 3:
+        pts = [_apply3(m, c) for c in corners]
+        out["foot"], out["top"] = min(p[1] for p in pts), max(p[1] for p in pts)
+        out["profile"] = _top_profile(pts, seg[0], seg[1])
+    return out
+
+
+def _floor3(f: dict) -> tuple[list[list[float]], float] | None:
+    """A floor surface's outline (plan metres) and height (world Y: its corners' mean)."""
+    m, ring = _matrix(f.get("transform")), _floor_polygon(f)
+    if m is None or not ring:
+        return None
+    corners = [c for c in (_vec3(v) for v in (f.get("polygonCorners") or [])) if c]
+    if len(corners) < 3:
+        dims = _vec3(f.get("dimensions"))
+        hw, hd = dims[0] / 2, dims[1] / 2                    # _floor_polygon read them
+        corners = [(-hw, -hd, 0.0), (hw, -hd, 0.0), (hw, hd, 0.0), (-hw, hd, 0.0)]
+    return ring, sum(_apply3(m, c)[1] for c in corners) / len(corners)
+
+
+def _curve_said(arc: list | None, cv: tuple[float, float, float]) -> dict[str, Any]:
+    """A curved wall's curve as the scan's heights keep it: its radius and angles, and its arc in plan metres where
+    the arc is trusted (_curve_arcs), else None (the plan draws its chord)."""
+    return {"radius_m": round(cv[0], 3), "start_deg": round(math.degrees(cv[1]), 2), "end_deg": round(math.degrees(cv[2]), 2), "arc_m": arc}
+
+
+def _scan3d(doc: dict) -> dict[str, Any]:
+    """The scan's heights beside its plan (see above): {walls [{a_m, b_m, foot_m, top_m, profile?, curve?}], doors [{a_m, b_m,
+    foot_m, top_m}], floors [{points_m, height_m}], objects [{category, points_m, base_m, height_m}], sections [{label,
+    center_m}], floor_y (the main floor, world Y)}."""
+    from .loft_finder import main_floor_y  # noqa: PLC0415  (pure, and imports nothing of PadSpan's)
+    E = _elements(doc)
+    arcs = _curve_arcs(E["walls"])
+    walls = [{**s, **({"curve": arcs[id(w)]} if id(w) in arcs else {})} for w in E["walls"] for s in [_surface3(w)] if s]
+    doors = [s for s in (_surface3(d) for d in E["doors"]) if s]
+    floors = [f for f in (_floor3(f) for f in E["floors"]) if f]
+    base = main_floor_y([(w["foot"], w["top"], math.dist(w["a_m"], w["b_m"])) for w in walls], [y for _p, y in floors])
+    base = 0.0 if base is None else base
+    r = lambda y: round(y - base, 3) + 0.0  # noqa: E731
+    out: dict[str, Any] = {"floor_y": round(base, 3), "walls": [], "doors": [], "floors": [], "objects": [], "sections": []}
+    for w in walls:
+        out["walls"].append({"a_m": w["a_m"], "b_m": w["b_m"], "foot_m": r(w["foot"]), "top_m": r(w["top"]),
+                             **({"profile": [[round(t, 3), r(y)] for t, y in w["profile"]]} if w.get("profile") else {}),
+                             **({"curve": _curve_said(*w["curve"])} if w.get("curve") else {})})
+    out["doors"] = [{"a_m": d["a_m"], "b_m": d["b_m"], "foot_m": r(d["foot"]), "top_m": r(d["top"])} for d in doors]
+    out["floors"] = [{"points_m": P, "height_m": r(y)} for P, y in floors]
+    for o in E["objects"]:
+        m, dims = _matrix(o.get("transform")), _vec3(o.get("dimensions"))
+        if m is None or not dims:
+            continue
+        fp = [_apply(m, (sx * dims[0] / 2, 0.0, sz * dims[2] / 2)) for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        out["objects"].append({"category": _enum_name(o.get("category")) or "unknown", "points_m": fp,
+                               "base_m": r(m[13] - dims[1] / 2), "height_m": round(dims[1], 3)})
+    for s in E["sections"]:
+        label, c = _enum_name(s.get("label")), _vec3(s.get("center"))
+        if label and label != "unidentified" and c:
+            out["sections"].append({"label": _label_words(label), "center_m": [round(c[0], 3), round(c[2], 3)]})
+    return out
 
 
 # ── RoomPlan's USDZ (2026-11-16) ─────────────────────────────────────────────────────────────────────────────────────
@@ -534,7 +871,71 @@ def _face_outline(points: list[list[float]], faces: Any) -> list[tuple[float, fl
     return turns if len(turns) >= 3 else None
 
 
-def parse_usdz(data: bytes) -> dict[str, Any]:
+# ── A scanning app's Full Dataset ZIP (2026-12-21) ──────────────────────────────────────────────────────────────────
+# OpenPlan3D's "Full Dataset" export is a zip holding the raw scan as RoomPlan JSON, "room.json", the one export of
+# that app that keeps every height. Its real archive (2026-12-21, "stored-zip-v1", nothing compressed) names nothing
+# room.json: a manifest.json lists every file as {archivePath "payload/file_01357.json", originalPath "room.json",
+# role "original-geometry-json"}, beside hundreds of camera frames. So the scan is found by the manifest, else by a
+# member named room.json (in a folder or not; the largest, should there be several, and the warnings say so); any other
+# zip is a USDZ, as before. Only so much of it is ever inflated (ROOM_JSON_MAX), whatever size the zip declares. The
+# panel reads such a zip itself and sends only the scan (views/scan_zip.js): a real one is hundreds of MB.
+ROOM_JSON_MAX = 8_000_000
+SCAN_ROLE = "original-geometry-json"
+
+
+def _zip_read(z: zipfile.ZipFile, info: zipfile.ZipInfo, what: str) -> bytes:
+    try:
+        with z.open(info) as fh:
+            raw = fh.read(ROOM_JSON_MAX + 1)
+    except (zipfile.BadZipFile, OSError, RuntimeError, ValueError, EOFError, zlib.error) as exc:
+        raise RoomPlanParseError(f"The {what} in this ZIP could not be read") from exc
+    if len(raw) > ROOM_JSON_MAX:
+        raise RoomPlanParseError(f"The {what} in this ZIP is too large to be a room scan's")
+    return raw
+
+
+def _by_manifest(z: zipfile.ZipFile, infos: list) -> zipfile.ZipInfo | None:
+    """The member a Full Dataset ZIP's manifest.json names as the scan's room.json, or None."""
+    man = next((i for i in infos if i.filename.lower() == "manifest.json"), None)
+    if man is None:
+        return None
+    try:
+        doc = json.loads(_zip_read(z, man, "manifest").decode("utf-8-sig"))
+    except (RoomPlanParseError, UnicodeDecodeError, ValueError, RecursionError):
+        return None                                         # no manifest to go by: a room.json by its name, as the panel
+    listed = doc.get("files") if isinstance(doc, dict) else None
+    files = [f for f in listed if isinstance(f, dict) and isinstance(f.get("archivePath"), str)] if isinstance(listed, list) else []
+    named = [f for f in files if str(f.get("originalPath") or "").replace("\\", "/").rsplit("/", 1)[-1].lower() == "room.json"]
+    pick = next((f for f in named if f.get("role") == SCAN_ROLE), named[0] if named else None)
+    by_name = {i.filename: i for i in infos}
+    return by_name.get(pick["archivePath"]) if pick else None
+
+
+def parse_zip(data: bytes, level: str | None = None) -> dict[str, Any]:
+    """A zip's raw bytes into parse_roomplan's contract: a Full Dataset ZIP by its room.json ("dataset": True on the
+    answer), else a USDZ (parse_usdz). Raises RoomPlanParseError as they do."""
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+        infos = z.infolist()
+    except (zipfile.BadZipFile, ValueError, OSError) as exc:
+        raise RoomPlanParseError("Not a USDZ file (it could not be opened)") from exc
+    scans = [i for i in infos if not i.is_dir() and i.filename.replace("\\", "/").rsplit("/", 1)[-1].lower() == "room.json"]
+    pick = _by_manifest(z, infos)
+    if pick is None and not scans:
+        return parse_usdz(data, level)
+    if pick is None:
+        pick = max(scans, key=lambda i: i.file_size)
+    raw = _zip_read(z, pick, "scan (room.json)")
+    if raw[:2] == b"PK":
+        raise RoomPlanParseError("Not a valid RoomPlan JSON file (could not read it as JSON)")
+    parsed = parse_roomplan(raw, level)
+    parsed["dataset"] = True
+    if len(scans) > 1 and pick in scans:
+        parsed["warnings"].append(f"The ZIP holds {len(scans)} scans (room.json); the largest was read")
+    return parsed
+
+
+def parse_usdz(data: bytes, level: str | None = None) -> dict[str, Any]:
     """A RoomPlan USDZ's raw bytes into parse_roomplan's contract. Raises RoomPlanParseError for a zip that is not a
     RoomPlan export (a mesh scan, a model from another tool), or one too large to be one."""
     try:
@@ -574,14 +975,15 @@ def parse_usdz(data: bytes) -> dict[str, Any]:
     if not doc["walls"] and not doc["floors"]:
         raise RoomPlanParseError("No walls or floors were found in this USDZ. A room scan made with Apple's RoomPlan has them; "
                                  "a mesh scan (a photo-like 3D model) does not. In the scanning app, use its room or floor-plan mode.", "not_scan")
-    return _parse_doc(doc)
+    return _parse_doc(doc, level)
 
 
 def plan_frame(parsed: dict[str, Any], margin_m: float = 0.5) -> dict[str, Any] | None:
     """Pure. A scan turned and shifted into a plan's own frame: a scan's axes are wherever the phone pointed when it
     started, so everything is turned until the walls' main direction (by length, modulo a quarter turn) runs along
     the axes, then shifted so its box, `margin_m` round it, starts at 0, 0. {across_m, down_m, walls, openings, rooms
-    [{name, points_m}]}, or None with no wall or room to draw."""
+    [{name, points_m}], turn_rad and shift_m: the turn and then the shift, for anything else of the scan's to be put
+    in the same frame (scan_lofts.py)}, or None with no wall or room to draw."""
     walls = [(w["a_m"], w["b_m"]) for w in parsed.get("walls") or []]
     rooms = [r for r in parsed.get("rooms") or [] if len(r.get("points_m") or []) >= 3]
     edges = walls or [(r["points_m"][i - 1], r["points_m"][i]) for r in rooms for i in range(len(r["points_m"]))]
@@ -595,12 +997,14 @@ def plan_frame(parsed: dict[str, Any], margin_m: float = 0.5) -> dict[str, Any] 
     put = lambda p: [round(rot(p)[0] - x0, 3), round(rot(p)[1] - y0, 3)]  # noqa: E731
     return {"across_m": round(max(p[0] for p in pts) + margin_m - x0, 3), "down_m": round(max(p[1] for p in pts) + margin_m - y0, 3),
             "walls": [[put(a), put(b)] for a, b in walls],
-            "openings": [{"kind": o.get("kind"), "a_m": put(o["a_m"]), "b_m": put(o["b_m"])} for o in parsed.get("openings") or []],
-            "rooms": [{"name": r.get("name"), "points_m": [put(p) for p in r["points_m"]]} for r in rooms],
+            "openings": [{"kind": o.get("kind"), "a_m": put(o["a_m"]), "b_m": put(o["b_m"]), **{k: True for k in ("passage", "confirm", "pocket") if o.get(k)}}
+                         for o in parsed.get("openings") or []],
+            "rooms": [{"name": r.get("name"), "points_m": [put(p) for p in r["points_m"]], **({"boxed": True} if r.get("boxed") else {})} for r in rooms],
             "objects": [{"category": o.get("category"), "center_m": put(o["center_m"]), "size_m": o["size_m"], "height_m": o.get("height_m"),
                          "angle_deg": round(float(o.get("angle_deg") or 0.0) + math.degrees(turn), 1),
                          **({"marks": o["marks"]} if o.get("marks") else {})}
-                        for o in parsed.get("objects") or [] if o.get("center_m") and o.get("size_m")]}
+                        for o in parsed.get("objects") or [] if o.get("center_m") and o.get("size_m")],
+            "turn_rad": turn, "shift_m": [x0, y0]}
 
 
 def _main_turn(edges: list) -> float:
@@ -650,6 +1054,115 @@ def _stamp(points: list[tuple[float, float]], near_m: float) -> set[tuple[int, i
 PLACE_ROOM_MIN = 0.75         # a scanned room and a drawn one must cover each other this much (area in both / area in either)
 PLACE_TURN = math.radians(15)    # how far from a quarter turn a scanned room may be turned to fit
 PLACE_ROOM_SIZES = (0.55, 1.8)   # ...and be of about one size: the scan's area over the drawn room's
+# A scan of several rooms (2026-12-21, the owner's open-plan living room and kitchen in one scan, one outline round both):
+# laid over drawn rooms that touch, taken together, as well as over each room alone. Rooms touch where their outlines,
+# traced each inside its walls, are no further apart than a wall (PLACE_TOUCH_M). Up to PLACE_UNION_MAX rooms together (a
+# living room, its kitchen and its dining room), of about the scan's size each way, the PLACE_UNIONS likeliest by size:
+# a floor laid out as a grid of rooms has hundreds of sets that touch. Taken together they are scored as one (a spot is in
+# them when it is in one); only the scan's correction needs them as one outline (union_outline).
+PLACE_UNION_MAX = 3
+PLACE_UNIONS = 12
+PLACE_TOUCH_M = 0.35
+UNION_SNAP_M = 0.08           # a merged outline's corner this near a room's own corner is that corner (the grid's half cell out)
+
+
+def _key_names(key: Any) -> list[str]:
+    """The drawn rooms a placing's key stands for: one room's name, or the names of rooms taken together (a tuple)."""
+    return list(key) if isinstance(key, tuple) else [key]
+
+
+def union_outline(polys: list, close: tuple = (PLACE_TOUCH_M,), largest: bool = False) -> list[tuple[float, float]] | None:
+    """Drawn rooms as the one outline they make together (plan_geom.merge_outline: gaps up to PLACE_TOUCH_M closed, a
+    hole between them filled), or None where they don't touch (more than one piece). One room: itself. `close`: the gaps
+    closed, the first that makes one piece; `largest`: where none does, the largest piece (rooms of several plans of a
+    floor, not quite lined up with one another)."""
+    from . import plan_geom as G  # noqa: PLC0415 — plan_geom is a large module, needed only for rooms taken together
+    polys = [[[float(p[0]), float(p[1])] for p in P] for P in polys if len(P) >= 3]
+    if not polys:
+        return None
+    if len(polys) == 1:
+        return [tuple(p) for p in polys[0]]
+    out, pieces = G.merge_outline(polys, close)
+    if (pieces != 1 and not largest) or len(out) < 3:
+        return None
+    # The merge is drawn on a grid (plan_geom.GRID_M) and its outline runs round the cells, half a cell out: each corner
+    # put back on the rooms' own corner it stands for, so the rooms' size together is theirs to the millimetre.
+    corners = [p for P in polys for p in P]
+    near = lambda q: min(corners, key=lambda c: math.dist(c, q))  # noqa: E731
+    snap = [near(q) if math.dist(near(q), q) <= UNION_SNAP_M else q for q in out]
+    ring = _clean_ring([[float(q[0]), float(q[1])] for q in snap])
+    return [(p[0], p[1]) for p in ring] if len(ring) >= 3 and _poly_area(ring) > 0 else [(float(p[0]), float(p[1])) for p in out]
+
+
+def _seg_gap(p: Any, a: Any, b: Any) -> float:
+    """How far the point p is from the segment a-b."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    ln = dx * dx + dy * dy
+    t = 0.0 if ln <= 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / ln))
+    return math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)
+
+
+def _touch(P: list, Q: list) -> bool:
+    """Two drawn rooms touch: a corner of one within PLACE_TOUCH_M of a side of the other, and they share a side's
+    length (not a corner only): at least two such corners, or one side's two ends."""
+    near = [p for A, B in ((P, Q), (Q, P)) for p in A if any(_seg_gap(p, B[i - 1], B[i]) <= PLACE_TOUCH_M for i in range(len(B)))]
+    return len({(round(p[0], 3), round(p[1], 3)) for p in near}) >= 2
+
+
+def rooms_touch(polys: list) -> bool:
+    """Drawn rooms that make one piece together: each touches another of them, all linked (_touch)."""
+    polys = [P for P in polys if len(P) >= 3]
+    if len(polys) < 2:
+        return bool(polys)
+    linked, todo = {0}, [0]
+    while todo:
+        i = todo.pop()
+        for j in range(len(polys)):
+            if j not in linked and _touch(polys[i], polys[j]):
+                linked.add(j)
+                todo.append(j)
+    return len(linked) == len(polys)
+
+
+def _sides(P: list) -> list[float]:
+    """An outline's width and depth along the plan's axes, the shorter first (rooms and scans are laid along them)."""
+    return sorted((max(p[0] for p in P) - min(p[0] for p in P), max(p[1] for p in P) - min(p[1] for p in P)))
+
+
+def _unions(rooms: dict[str, list], S: list) -> dict[tuple, list]:
+    """The drawn rooms that together could be the scan's one outline `S`: 2 to PLACE_UNION_MAX rooms that touch, or the
+    floor's rooms all (a whole floor's scan), of about its size together (PLACE_ROOM_SIZES: its area, and each way the
+    square root of that), the PLACE_UNIONS nearest its size: {names: their outlines}."""
+    area_s, mine = _poly_area(S), _sides(S)
+    names = list(rooms)
+    box = {n: (min(p[0] for p in P) - PLACE_TOUCH_M, min(p[1] for p in P) - PLACE_TOUCH_M,
+               max(p[0] for p in P) + PLACE_TOUCH_M, max(p[1] for p in P) + PLACE_TOUCH_M) for n, P in rooms.items()}
+    near = {n: {o for o in names if o != n and box[o][0] <= box[n][2] and box[n][0] <= box[o][2]
+                and box[o][1] <= box[n][3] and box[n][1] <= box[o][3] and _touch(rooms[n], rooms[o])} for n in names}
+    sets: set[tuple] = set()
+    grow = [(n,) for n in names]
+    for _size in range(2, PLACE_UNION_MAX + 1):
+        grow = list({tuple(sorted({*g, o}, key=names.index)) for g in grow for n in g for o in near[n] if o not in g})
+        sets |= set(grow)
+    if len(names) > PLACE_UNION_MAX:                 # a whole floor's scan (its rooms on several plans): the floor's rooms all
+        sets.add(tuple(names))
+    lo, hi = PLACE_ROOM_SIZES
+    fit = []
+    for g in sets:
+        total = sum(_poly_area(rooms[n]) for n in g)
+        sides = _sides([p for n in g for p in rooms[n]])
+        if total > 0 and lo <= area_s / total <= hi and min(sides) > 0 and all(math.sqrt(lo) <= m / x <= math.sqrt(hi) for m, x in zip(mine, sides)):
+            fit.append((sum(abs(math.log(m / x)) for m, x in zip(mine, sides)) + abs(math.log(area_s / total)), [names.index(n) for n in g], g))
+    return {g: [rooms[n] for n in g] for _d, _i, g in sorted(fit)[:PLACE_UNIONS]}
+
+
+def _in(polys: list, boxes: list, x: float, y: float) -> bool:
+    """A spot is in rooms taken together when it is in one of them (each with its box, to look only where it may be)."""
+    return any(b[0] <= x <= b[1] and b[2] <= y <= b[3] and _inside([x, y], P) for P, b in zip(polys, boxes))
+
+
+def _boxes(polys: list) -> list[tuple[float, float, float, float]]:
+    return [(min(p[0] for p in P), max(p[0] for p in P), min(p[1] for p in P), max(p[1] for p in P)) for P in polys]
 
 
 def _poly_area(P: list) -> float:
@@ -668,7 +1181,10 @@ def _room_samples(S: list) -> list[tuple[float, float]]:
 
 def _place_room(S: list, rooms: dict[str, list], frame: dict[str, Any], openings: list | None,
                 said: dict | None = None) -> dict[str, Any] | None:
-    """autoplace for a scan of one closed room `S` (its outline in the plan's own metres)."""
+    """autoplace for a scan of one closed outline `S` (in the plan's own metres): over each drawn room, and over rooms
+    that touch taken together (_unions: a scan of an open-plan living room and kitchen). Two places fit about as well
+    only where they share no room: a room and the same room with its neighbour are one place, the better of the two
+    taken."""
     area_s = _poly_area(S)
     if area_s < 1.0:
         return None
@@ -679,14 +1195,16 @@ def _place_room(S: list, rooms: dict[str, list], frame: dict[str, Any], openings
         return None
     cx, cy = sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
     cell = area_s / len(pts)
-    found: list[tuple[float, int, float, float, str, float]] = []
-    for name, P in rooms.items():
-        area_r = _poly_area(P)
+    found: list[tuple[float, int, float, float, Any, float]] = []
+    shapes: dict[Any, list] = {**{n: [P] for n, P in rooms.items()}, **_unions(rooms, S)}
+    for name, Ps in shapes.items():
+        area_r = sum(_poly_area(P) for P in Ps)
         if area_r <= 0 or not PLACE_ROOM_SIZES[0] <= area_s / area_r <= PLACE_ROOM_SIZES[1]:
             continue
-        Pl = [list(p) for p in P]
-        bx0, bx1 = min(p[0] for p in P), max(p[0] for p in P)
-        by0, by1 = min(p[1] for p in P), max(p[1] for p in P)
+        Pl = [[list(p) for p in P] for P in Ps]
+        bb = _boxes(Pl)
+        bx0, bx1 = min(b[0] for b in bb), max(b[1] for b in bb)
+        by0, by1 = min(b[2] for b in bb), max(b[3] for b in bb)
 
         def cover(th: float, tx: float, ty: float) -> float:
             c, s = math.cos(th), math.sin(th)
@@ -694,7 +1212,7 @@ def _place_room(S: list, rooms: dict[str, list], frame: dict[str, Any], openings
             for x, y in pts:
                 dx, dy = x - cx, y - cy
                 hx, hy = cx + dx * c - dy * s + tx, cy + dx * s + dy * c + ty
-                if bx0 <= hx <= bx1 and by0 <= hy <= by1 and _inside([hx, hy], Pl):
+                if bx0 <= hx <= bx1 and by0 <= hy <= by1 and _in(Pl, bb, hx, hy):
                     n += 1
             both = n * cell
             return both / (area_s + area_r - both)
@@ -718,12 +1236,14 @@ def _place_room(S: list, rooms: dict[str, list], frame: dict[str, Any], openings
             found.append((best, k, tx, ty, name, th))
     if not found:
         return None
-    found.sort(reverse=True)
+    found.sort(key=lambda f: (f[0], f[1], f[2], f[3], tuple(_key_names(f[4])), f[5]), reverse=True)
     top = found[0]
-    other = next((f for f in found[1:] if f[4] != top[4]), None)
+    apart = lambda f: not set(_key_names(f[4])) & set(_key_names(top[4]))  # noqa: E731 — another place, no room shared
+    other = next((f for f in found[1:] if apart(f)), None)
     if top[0] < PLACE_ROOM_MIN or (other and other[0] > top[0] - PLACE_CLEAR):
         if said is not None and top[0] >= PLACE_ROOM_MIN:   # two rooms fit about as well: said, never guessed
-            said["near_tie"] = [top[4], *[f[4] for f in found[1:] if f[4] != top[4] and f[0] > top[0] - PLACE_CLEAR][:1]]
+            tie = [*_key_names(top[4]), *[n for f in [f for f in found[1:] if apart(f) and f[0] > top[0] - PLACE_CLEAR][:1] for n in _key_names(f[4])]]
+            said["near_tie"] = list(dict.fromkeys(tie))
         return None
     turns = [f for f in found if f[4] == top[4] and f[1] != top[1] and f[0] >= top[0] - PLACE_TIE]
     both_ways = bool(turns)
@@ -737,10 +1257,12 @@ def _place_room(S: list, rooms: dict[str, list], frame: dict[str, Any], openings
         if hits(ranked[0]) > hits(ranked[1]):
             top, both_ways = ranked[0], False
     ox, oy = put_k(top, 0.0, 0.0)
-    P = rooms[top[4]]
+    P = [p for Q in shapes[top[4]] for p in Q]
     wx, wy = x1 - x0, y1 - y0
+    several = isinstance(top[4], tuple)                    # rooms taken together: `rooms` names them, `room` is None
     return {"origin_x_m": round(ox, 3), "origin_y_m": round(oy, 3), "rotation_rad": round(top[5] % (2 * math.pi), 6), "score": round(top[0], 2),
-            "room": top[4], "fits_both_ways": both_ways, "size_scan_m": [round(wy if top[1] % 2 else wx, 2), round(wx if top[1] % 2 else wy, 2)],
+            "room": None if several else top[4], **({"rooms": list(top[4])} if several else {}),
+            "fits_both_ways": both_ways, "size_scan_m": [round(wy if top[1] % 2 else wx, 2), round(wx if top[1] % 2 else wy, 2)],
             "size_room_m": [round(max(p[0] for p in P) - min(p[0] for p in P), 2), round(max(p[1] for p in P) - min(p[1] for p in P), 2)]}
 
 
@@ -757,7 +1279,8 @@ def _place_room(S: list, rooms: dict[str, list], frame: dict[str, Any], openings
 # scan's own frame: when a quarter turn either way covers the room about as well (PLACE_CLEAR), the answer says so
 # (turn_unsure), and size_ratio_x / size_ratio_y are as placed, swapping with that turn (review 2026-12-20).
 # Only a scan of one room is put into one (one_room): a scan of several (a living room and its kitchen) is never forced
-# into a room picked for it.
+# into a room picked for it. Several rooms picked (2026-12-21): the scan goes over them together, the same way, whatever it
+# holds (ws_maps refuses rooms of one plan that don't touch).
 PLACE_LONG = 1.15             # a room or scan this much longer than wide has a long side to match
 PICK_BOX_M2 = 80.0            # a scan with no room outline is of one room when its walls enclose no more than this
 
@@ -773,12 +1296,26 @@ def _walls_box(walls: list) -> list[tuple[float, float]]:
 
 
 def one_room(frame: dict[str, Any]) -> bool:
-    """Whether a scan is of one room, so a room picked for it can take it: one room's outline, or none and walls that
-    enclose no more than a room (PICK_BOX_M2). A scan of several rooms is placed by autoplace among them, never into
-    one picked."""
+    """Whether a scan is of one room, so a room picked for it can take it: one room's outline with no more partitions
+    inside it than a room has, or none and walls that enclose no more than a room (PICK_BOX_M2). A scan of several rooms
+    is placed by autoplace among them, never into one picked."""
     rooms = [r for r in frame.get("rooms") or [] if len(r.get("points_m") or []) >= 3]
     if rooms:
-        return len(rooms) == 1
+        if len(rooms) > 1:
+            return False
+        # One outline holding partitions (a whole floor's scan read round its outside walls: review 2026-12-21) is of
+        # several rooms: as much wall inside it as plan_file_import calls a floor's.
+        from .plan_file_import import INSIDE_WALLS_M, _walls_inside  # noqa: PLC0415 — plan_file_import imports this module
+        P = [list(p[:2]) for p in rooms[0]["points_m"]]
+        if rooms[0].get("boxed"):
+            # Its floor is only the rectangle round it (_boxed: an L-shaped room's USDZ whose floor mesh didn't close), and
+            # its own walls stand inside a rectangle, so they say nothing of partitions (review 2026-12-21 C7): the ring
+            # its walls run round, where they run round one, is its outline here; where they don't, the rectangle.
+            chain = _chain([(list(a[:2]), list(b[:2])) for a, b in frame.get("walls") or []])
+            ring = _clean_ring([chain[0][0]] + [b for _a, b in chain]) if chain else []
+            P = ring if len(ring) >= 3 else P
+        inner = [{"a_m": list(a[:2]), "b_m": list(b[:2])} for a, b in frame.get("walls") or []]
+        return _walls_inside(P, inner) < INSIDE_WALLS_M
     walls = [(tuple(a[:2]), tuple(b[:2])) for a, b in frame.get("walls") or [] if math.dist(a, b) > 0.05]
     return bool(walls) and _poly_area(_walls_box(walls)) <= PICK_BOX_M2
 
@@ -795,19 +1332,26 @@ def _centroid(P: list) -> tuple[float, float]:
     return cx / (3 * a), cy / (3 * a)
 
 
-def _place_picked(S: list, name: str, P: list, frame: dict[str, Any], openings: list | None) -> dict[str, Any] | None:
+def _place_picked(S: list, name: str | None, P: list, frame: dict[str, Any], openings: list | None,
+                  several: bool = False) -> dict[str, Any] | None:
     """autoplace into the one room picked, `name` (outline `P`), for a scan whose outline is `S`: autoplace's answer,
     and picked True, fit_score (the two outlines' cover, area in both over area in either, as placed) and
     size_ratio_x / size_ratio_y (the room's width and depth over the scan's, along the room's own edges: over 1, the
-    room is drawn bigger than the scan measures). None only for a scan with no outline to speak of."""
-    area_s, area_r = _poly_area(S), _poly_area(P)
+    room is drawn bigger than the scan measures). None only for a scan with no outline to speak of. `several`: `P` is
+    the outlines of rooms picked together (a spot is in them when it is in one), seldom a rectangle (an open-plan living
+    room and kitchen round a utility room): where the long sides can't say the turn, the quarter turn covering them best
+    does, rather than the least turn; still said unsure where another covers them about as well."""
+    Ps = [[list(p) for p in Q] for Q in (P if several else [P])]
+    area_s, area_r = _poly_area(S), sum(_poly_area(Q) for Q in Ps)
     pts = _room_samples(S) if area_s >= 1.0 and area_r > 0 else []
     if len(pts) < 12:
         return None
     edges = lambda Q: [(Q[i - 1], Q[i]) for i in range(len(Q))]  # noqa: E731
-    ts, tr = _main_turn(edges(S)), _main_turn(edges(P))
-    cs, cr = _centroid(S), _centroid(P)
-    Pl = [list(p) for p in P]
+    ts, tr = _main_turn(edges(S)), _main_turn([e for Q in Ps for e in edges(Q)])
+    cs = _centroid(S)
+    cr = tuple(sum(_centroid(Q)[k] * _poly_area(Q) for Q in Ps) / area_r for k in (0, 1)) if several else _centroid(P)
+    bb = _boxes(Ps)
+    P = [p for Q in Ps for p in Q]
     turn = lambda q, th: (q[0] * math.cos(th) - q[1] * math.sin(th), q[0] * math.sin(th) + q[1] * math.cos(th))  # noqa: E731
     size = lambda Q, th: (max(turn(q, th)[0] for q in Q) - min(turn(q, th)[0] for q in Q),  # noqa: E731
                           max(turn(q, th)[1] for q in Q) - min(turn(q, th)[1] for q in Q))
@@ -818,7 +1362,7 @@ def _place_picked(S: list, name: str, P: list, frame: dict[str, Any], openings: 
         return cr[0] + dx, cr[1] + dy
 
     def cover(th: float) -> float:
-        n = sum(1 for x, y in pts if _inside(list(put(th, x, y)), Pl))
+        n = sum(1 for x, y in pts if _in(Ps, bb, *put(th, x, y)))
         both = n * area_s / len(pts)
         return both / (area_s + area_r - both)
 
@@ -831,6 +1375,8 @@ def _place_picked(S: list, name: str, P: list, frame: dict[str, Any], openings: 
     decided = len(turns) < 4                                   # the long sides chose: never a quarter turn out
     least = lambda th: abs((th + math.pi) % (2 * math.pi) - math.pi)  # noqa: E731
     th = min(turns, key=least)
+    if several and not decided:
+        th = max(turns, key=lambda q: (round(cover(q), 6), -least(q)))
     back = th + math.pi
     fit, fit_back = cover(th), cover(back)
     if fit_back > fit + PLACE_CLEAR:
@@ -967,7 +1513,7 @@ def fit_to_floor(plan_rooms: dict[str, list], house_rooms: dict[str, list], reac
 
 
 def autoplace(frame: dict[str, Any], house_rooms: dict[str, list], openings: list | None = None,
-              least: float | None = None, clear: float | None = None, room: str | None = None,
+              least: float | None = None, clear: float | None = None, room: str | list[str] | None = None,
               said: dict | None = None) -> dict[str, Any] | None:
     """Where a scan (plan_frame's) belongs among a floor's drawn rooms ({name: [[x_m, y_m], ...]}), or None when it
     fits nowhere well, or as well in two places. {origin_x_m, origin_y_m, rotation_rad: the plan's placement; score:
@@ -978,7 +1524,10 @@ def autoplace(frame: dict[str, Any], house_rooms: dict[str, list], openings: lis
     frame["reached"]: a robot vacuum's map by its reached floor and walls instead (_place_reached). `room`: the
     drawn room the person picked for the scan: it goes there alone, whatever the sizes (_place_picked), its outline
     the scan's one room, else the box round its walls; None when that room isn't among house_rooms, or the scan is of
-    several rooms (one_room). `said`: a dict that gets near_tie, the rooms that fit about as well (none named for a
+    several rooms (one_room). A list of rooms: the rooms the scan covers together (an open-plan living room and kitchen),
+    the scan over them together (a spot is in them when it is in one), the answer's `rooms` naming them and its `room`
+    None; None when one isn't among house_rooms. Unpicked, rooms that touch are tried together too (_unions).
+    `said`: a dict that gets near_tie, the rooms that fit about as well (none named for a
     scan of several rooms), when that is why the answer is None: the person is asked which room it is
     (ws_maps_scan_create), never told a guess."""
     walls = [(tuple(a), tuple(b)) for a, b in frame.get("walls") or [] if math.dist(a, b) > 0.05]
@@ -988,11 +1537,20 @@ def autoplace(frame: dict[str, Any], house_rooms: dict[str, list], openings: lis
     if len(walls) < 3 or not rooms:
         return None
     if room is not None:
-        if room not in rooms or not one_room(frame):
+        names = [room] if isinstance(room, str) else list(dict.fromkeys(room))
+        if not names or any(n not in rooms for n in names) or (len(names) == 1 and not one_room(frame)):
             return None
         one = [r["points_m"] for r in frame.get("rooms") or [] if len(r.get("points_m") or []) >= 3]
-        S = [tuple(p[:2]) for p in one[0]] if one else _walls_box(walls)
-        return _place_picked(S, room, rooms[room], frame, openings)
+        if len(names) == 1:
+            S = [tuple(p[:2]) for p in one[0]] if one else _walls_box(walls)
+            return _place_picked(S, names[0], rooms[names[0]], frame, openings)
+        # Several rooms picked: the scan's outline (its rooms' together, where it holds several) laid over theirs together
+        # (side by side, or a whole floor's on several plans: the upload says which may be picked together).
+        S = union_outline(one) if len(one) > 1 else [tuple(p[:2]) for p in one[0]] if one else None
+        got = _place_picked(S or _walls_box(walls), None, [rooms[n] for n in names], frame, openings, several=True)
+        if got is not None:
+            got["room"], got["rooms"] = None, names
+        return got
     # One closed room in the scan: laid over each drawn room of about its size, scored by how much of the two cover
     # each other. (Walls on drawn edges alone let a small room slide along a neighbour's long wall: on a real house's
     # outlines that placed 10 of 21 right; this places it in its room or not at all.)

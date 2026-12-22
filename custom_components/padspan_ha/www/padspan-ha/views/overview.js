@@ -803,7 +803,7 @@ export function renderClassic(ctx){
               el("span",{style:"color:#f87171;font-size:10px;font-weight:600"},t("Away")),
               o.last_room ? el("span",{}," · " + t("last: {room}", { room: o.last_room })) : null,
             ].filter(Boolean))
-          : (room || "—")),
+          : (room || (o.parked_outside ? t("Outside") : "—"))),
         el("td",{}, rssi ? `${rssi} dBm` : "—"),
         el("td",{}, lastSeen || "—"),
         el("td",{}, pfxCount>=3 ? el("span",{class:"badge warn"}, `${pfxCount}×`) : (pfxCount? String(pfxCount):"")),
@@ -3363,7 +3363,8 @@ export function renderClassic(ctx){
             lines.push(`  position: ${d.spatial_xy}`);
           }
           // Line 4: top scanners
-          const top = (d.scanners || []).map(s => `${s.room}=${s.rssi}[${s.floor}]`).join(", ");
+          // No rssi for a non-admin with Enhanced security on: the room and floor alone.
+          const top = (d.scanners || []).map(s => s.rssi != null ? `${s.room}=${s.rssi}[${s.floor}]` : `${s.room}[${s.floor}]`).join(", ");
           lines.push(`  scanners(${d.ema_count}/${d.ema_with_pos}pos): ${top}`);
           // Line 5: vote window
           if (d.votes && d.votes.length) {

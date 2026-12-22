@@ -63,8 +63,8 @@ takes effect at once, in both directions, without a restart.
 ## Enhanced security
 
 For homes where other people have Home Assistant accounts.
-**Settings → Tracking → Privacy, updates and feedback → Enhanced security.** A new install starts with
-it on; a home set up before November 2026 keeps it off until an administrator turns it on.
+**Settings → Tracking → Privacy, updates and feedback → Enhanced security.** It is off until an
+administrator turns it on, a new install too; a home that already has it on keeps it on.
 
 While it is on, only an administrator can change how PadSpan is set up for the home:
 
@@ -80,7 +80,14 @@ While it is on, only an administrator can change how PadSpan is set up for the h
   settings that change every screen (quiet mode, the Atlas as Overview, the Atlas layout and its
   Showcase theme).
 
-Household members can still view and use everything as above, and give a receiver its room
+Someone who isn't an administrator also gets where people and things are (the room, the floor, the spot
+on the map) without the radio data behind it: no signal strengths, no receiver-by-receiver readings or
+distances, and no device addresses or phone keys. Those show as `HIDDEN-` (`hidden-` for a phone key or an iBeacon UUID) and a code, the same code
+everywhere and after a restart, and the screens that list raw signals say they are for an
+administrator. The attributes of the room sensors and trackers PadSpan makes are Home Assistant's, so
+everyone signed in still sees those.
+
+Household members can still view and use everything else, and give a receiver its room
 (**Set room** on the Overview's **Who's where now**, or **Assign** under **Bluetooth radios**), which
 stays open to everyone on purpose. When they try anything on the list, PadSpan says
 **"Only an admin can change this while Enhanced security is on"**. With it on, only an administrator

@@ -61,7 +61,11 @@ GROUPS: dict[str, tuple[str, ...]] = {
               "views/ai_wizard_offer.js", "views/scan_correct.js"),
     # A room scan lined up by hand, and the rooms a plan's correction learns from (2026-12-20): their own group, as plans
     # is near its budget.
-    "lineup": ("views/scan_lineup.js", "views/scan_rooms.js"),
+    "lineup": ("views/scan_lineup.js", "views/scan_rooms.js",
+               # The lofts a room scan shows (2026-12-21), the scan's third card, and a Full Dataset ZIP read for it.
+               "views/scan_lofts.js", "views/scan_zip.js",
+               # A scan's stairs, its history and its place, and the floor-stacking line (2026-12-21).
+               "views/scan_stairs.js", "views/scan_history.js", "views/floor_stack.js"),
     "calibration": ("views/calibration.js", "views/calibration_results.js", "views/calibration_walk.js", "views/radio_verifier.js"),
     "beacon": ("views/calibration.js#beacon",),
     "screens": ("views/overview.js", "views/location_health.js", "views/whos_where.js", "views/receiver_room.js", "views/map_text.js",

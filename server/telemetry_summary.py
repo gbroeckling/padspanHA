@@ -19,7 +19,8 @@ have it, the ranking --tips-out writes for server/version.php); a room scan corr
 (its use, corrections made and undone, how far off in bands); the drawn house's shape in positioning (floor loss
 where a floor is, rooms' raises and devices' heights, the stairs between floors: installs with each on, what their
 own test said, the stairs gate's decisions); the rooms you can walk between (links by kind, derived or the owner's,
-the house's own test of them, moves they held back, the owner's changes); load and
+the house's own test of them, moves they held back, the owner's changes); parked things outside shown as Outside
+(installs with it on, things moved); load and
 hardware (installs by board / CPUs / RAM, and per class how hard Home
 Assistant works and how many installs max out — Raspberry Pi classes
 first); health signals (crypto ok, callback alive, IRKs resolving anywhere,
@@ -690,6 +691,7 @@ _PLAN_UPLOAD = (tuple(f"plan_upload:{k}" for k in ("picked", "no_file", "ok", "b
                                                     "walk_lidar_yes", "walk_lidar_no", "walk_lidar_unknown", "walk_other_ways",
                                                     "phone_first", "phone_first_go", "walk_resumed",
                                                     "scan_refused_size", "scan_refused_unreadable", "scan_refused_not_scan", "scan_refused_empty", "scan_refused_no_unit", "scan_refused_room", "scan_refused_rooms",
+                                                    "scan_refused_apart",
                                                     "scan_usdz", "scan_json", "scan_dxf", "scan_room_picked", "scan_room_asked", "scan_room_tie", "scan_unit_slip", "scan_unit_fixed", "scan_walls_1_4", "scan_walls_5_12", "scan_walls_13_30", "scan_walls_gt30",
                                                     "scan_named", "scan_phone", "scan_snap", "scan_room_used",
                                                     "scan_placed", "scan_placed_both", "scan_placed_picked", "scan_unplaced", "scan_size_differs",
@@ -712,23 +714,33 @@ _SCALE_NUDGE = tuple(f"scale_nudge:{k}" for k in ("shown", "first_end", "both_en
 # (SCAN_GUESS_EVENTS) and Live Aboard's "graphics switched off" line (HOUSE3D_EVENTS house3d_gfx_off).
 _SCAN_CORRECT_WARNINGS = ("poor_match", "stretch", "not_this_room")
 _SCAN_CORRECT_REFUSALS = ("not_loaded", "not_scan", "not_the_room", "no_room", "no_plan", "no_scale", "measured", "no_fit", "size", "hand", "hand_size",
-                          "hand_empty", "no_map", "close", "no_rooms_used", "which_way", "already", "pick_outline", "backup_failed", "failed")
+                          "hand_empty", "no_map", "close", "no_rooms_used", "which_way", "already", "pick_outline", "backup_failed", "failed",
+                          "no_outline")
 _SCAN_CORRECT_JS = tuple(f"scan_correct:{w}" for w in (
     "previewed", "way_asked", "way_as_is", "way_turned", *(f"warning_{c}" for c in _SCAN_CORRECT_WARNINGS),
     *(f"refused_{c}" for c in _SCAN_CORRECT_REFUSALS), "check_agrees", "check_differs", "note_shown", "note_hidden",
-    "hand_opened", "hand_overlay", "hand_points", "hand_with_plan", "hand_with_robovac", "hand_with_scan", "check_point", "mirror", "room_unticked"))
+    "hand_opened", "hand_overlay", "hand_points", "hand_with_plan", "hand_with_robovac", "hand_with_scan", "check_point", "mirror", "room_unticked", "plan_unticked"))
 _SCAN_CORRECT_SERVER = tuple(f"scan_correct:{w}" for w in (
-    "applied_fit", "applied_points", "applied_overlay", "placed", *(f"anyway_{c}" for c in _SCAN_CORRECT_WARNINGS), "pick_used", "rooms_joint",
+    "applied_fit", "applied_points", "applied_overlay", "placed", *(f"anyway_{c}" for c in _SCAN_CORRECT_WARNINGS), "pick_used", "pick_several", "plans_each", "plans_together", "rooms_joint",
     "rooms_1", "rooms_2", "rooms_3up", "size_lt5", "size_5_15", "size_15_30", "size_gt30", "stretch_lt3", "stretch_3_10", "stretch_gt10",
     "match_lt85", "match_85_95", "match_gt95", "miss_lt10", "miss_10_30", "miss_gt30", "undone", "undone_within_day", "undo_refused"))
 _SCAN_GUESS = ("scan_guess:scan",) + tuple(f"scan_guess:{k}" for k in ("bed", "table", "chair", "storage", "sofa", "other"))
 _GFX_OFF = tuple(f"house3d_gfx_off:{w}" for w in ("shown", "back_auto", "back_tap"))
+# A scan's room read from its walls closed across open passages, or left open and why; scans said or found to cover
+# several rooms (telemetry.SCAN_OUTLINE_EVENTS, 2026-12-21).
+_SCAN_OUTLINE = tuple(f"scan_outline:{w}" for w in ("closed_across", "gaps", "open_gap", "open_stray", "open_walls", "picked_several",
+                                                     "placed_several", "whole_floor"))
+# Lofts a room scan shows (telemetry.SCAN_LOFTS_EVENTS, 2026-12-21): a Full Dataset ZIP read, lofts found, Keep and Not a loft.
+_SCAN_LOFTS = tuple(f"scan_lofts:{w}" for w in (
+    "dataset", "found_1", "found_2", "found_3up", "hint", "nothing_found", "kept", "kept_high", "kept_medium", "not_a_loft", "not_a_loft_high",
+    "not_a_loft_medium", "undone", "refused_not_lined_up", "refused_no_floor", "refused_name", "refused_backup_failed", "refused_failed"))
 
 
 def scan_correct_section(reports: list[dict]) -> list[str]:
-    """The room scan correction's use and success, a scan's guessed boxes and the graphics-off line, over the window:
+    """The room scan correction's use and success, a scan's guessed boxes, the graphics-off line, a scan's outline
+    from its walls (with scans of several rooms) and the lofts scans show, over the window:
     events and installs, the words not seen left out; and how many corrections were undone within a day."""
-    keys = set(_SCAN_CORRECT_JS + _SCAN_CORRECT_SERVER + _SCAN_GUESS + _GFX_OFF)
+    keys = set(_SCAN_CORRECT_JS + _SCAN_CORRECT_SERVER + _SCAN_GUESS + _GFX_OFF + _SCAN_OUTLINE + _SCAN_LOFTS)
     use: Counter = Counter()
     who: dict[str, set] = defaultdict(set)
     for r in reports:
@@ -740,7 +752,9 @@ def scan_correct_section(reports: list[dict]) -> list[str]:
     for title, rows in (("Room scan correction: the card and the line-up (once per check opened; events; installs)", _SCAN_CORRECT_JS),
                         ("Room scan correction: corrections made and undone, how far off the plans were (events; installs)", _SCAN_CORRECT_SERVER),
                         ("A room scan's furniture guessed as boxes: scans, then boxes by kind (events; installs)", _SCAN_GUESS),
-                        ("Live Aboard's \"graphics switched off\" line (page loads; installs)", _GFX_OFF)):
+                        ("Live Aboard's \"graphics switched off\" line (page loads; installs)", _GFX_OFF),
+                        ("A room scan's outline from its walls (closed across open passages, or left open and why) and scans of several rooms (events; installs)", _SCAN_OUTLINE),
+                        ("Lofts a room scan shows: Full Dataset ZIPs, lofts found, Keep and Not a loft (events; installs)", _SCAN_LOFTS)):
         out.append(title)
         out += [f"  {k.split(':', 1)[1]:<36} {use[k]:>7}  {len(who[k]):>4} installs" for k in rows if use[k]] or ["  none reported"]
     # Every correction an Undo can take back: the plan's (fit, points, overlay) and a scan placed on a measured map.
@@ -749,6 +763,67 @@ def scan_correct_section(reports: list[dict]) -> list[str]:
         back = use["scan_correct:undone_within_day"]
         out.append(f"  Corrections that didn't hold: {back} of {made} undone within a day ({100 * back // made}%)")
     return out
+
+
+# More of each RoomPlan file, stairs from a scan, a scan's history and a new scan's comparison, and the floor-stacking
+# check (telemetry.SCAN_STOREY_EVENTS, SCAN_STAIRS_EVENTS, SCAN_HISTORY_EVENTS, FLOOR_STACK_EVENTS; 2026-12-21).
+_SCAN_STOREY = tuple(f"scan_storey:{w}" for w in ("asked", "drawn", "picked", "linked", "others_matched", "curve_arc", "curve_chord",
+                                                   "labels_named", "label_used"))
+_SCAN_STAIRS = tuple(f"scan_stairs:{w}" for w in ("found", "kept", "not_stairs", "undone", "refused_not_lined_up", "refused_no_floor",
+                                                   "refused_off", "refused_not_allowed", "refused_already", "refused_backup_failed",
+                                                   "refused_failed"))
+_SCAN_HISTORY = tuple(f"scan_history:{w}" for w in ("record", "rescan", "place_2", "place_3_5", "place_6up", "same_capture", "added_walls",
+                                                     "added_tops", "added_openings", "added_stairs", "added_furniture", "added_floors",
+                                                     "added_lofts", "compared", "lined_up", "not_lined_up", "changes_shown", "change_accepted",
+                                                     "change_kept", "change_asked", "dropped", "restored", "taken", "kept_drawn", "undone",
+                                                     "refused_no_outline", "refused_backup_failed", "refused_failed", "left_out_not_lined_up",
+                                                     "left_out_apart", "turn_asked", "taken_turned", "refused_not_lined_up"))
+_FLOOR_STACK = tuple(f"floor_stack:{w}" for w in ("seen_offset", "seen_lined_up", "seen_unsure", "seen_none", "moved", "moved_by_scan",
+                                                   "moved_by_stairs", "moved_by_outline", "shift_lt20", "shift_20_50", "shift_gt50", "turned",
+                                                   "moved_warned", "undone", "undo_refused", "refused_nothing", "refused_backup_failed",
+                                                   "refused_failed"))
+
+
+def scan_history_section(reports: list[dict]) -> list[str]:
+    """A scan's storeys, curves and labels, the stairs scans show, scan records and new scans compared, and the
+    floor-stacking check, over the window: events and installs, the words not seen left out."""
+    keys = set(_SCAN_STOREY + _SCAN_STAIRS + _SCAN_HISTORY + _FLOOR_STACK)
+    use: Counter = Counter()
+    who: dict[str, set] = defaultdict(set)
+    for r in reports:
+        for k, v in (r.get("usage") or {}).items():
+            if k in keys:
+                use[k] += int(v or 0)
+                who[k].add(r.get("install_id"))
+    out: list[str] = []
+    for title, rows in (("A room scan's storeys, curved walls and room labels (events; installs)", _SCAN_STOREY),
+                        ("Stairs a room scan shows: found, kept in the 3D house or not (events; installs)", _SCAN_STAIRS),
+                        ("Scan history: records kept, scans of one place built on one another, what later scans added, changes answered (events; installs)", _SCAN_HISTORY),
+                        ("Floor stacking: what the check said (once per page), floors moved and undone (events; installs)", _FLOOR_STACK)):
+        out.append(title)
+        out += [f"  {k.split(':', 1)[1]:<36} {use[k]:>7}  {len(who[k]):>4} installs" for k in rows if use[k]] or ["  none reported"]
+    return out
+
+
+# Parked things outside show as Outside (telemetry.PARKED_OUTSIDE_EVENTS, 2026-12-21, only while
+# positioning_parked_outside is on): each time a thing nobody carries went to the house's Outside area, or to no room in
+# a house with none; beside it the installs with the switch on (features.parked_outside).
+_PARKED_OUTSIDE = ("parked_outside:area", "parked_outside:no_room")
+
+
+def parked_outside_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
+    """Parked things outside: the installs with it on (latest report per install), and its moves over the window."""
+    on = sum(1 for r in latest.values() if (r.get("features") or {}).get("parked_outside") is True)
+    use: Counter = Counter()
+    who: dict[str, set] = defaultdict(set)
+    for r in reports:
+        for k, v in (r.get("usage") or {}).items():
+            if k in _PARKED_OUTSIDE:
+                use[k] += int(v or 0)
+                who[k].add(r.get("install_id"))
+    out = [f"Parked things outside show as Outside: on in {on} installs; things moved (events; installs)"]
+    return out + ([f"  {k.split(':', 1)[1]:<36} {use[k]:>7}  {len(who[k]):>4} installs" for k in _PARKED_OUTSIDE if use[k]]
+                  or ["  none reported"])
 
 
 # The drawn house's shape in positioning (telemetry.HOUSE_SHAPE_EVENTS, 2026-12-21): each choice switched on (features),
@@ -960,6 +1035,8 @@ def plans_section(latest: dict[str, dict]) -> list[str]:
 _TEAM_CARD = tuple(f"team_card:{w}" for w in ("opened", "power_cut", "power_on", "day", "sleep", "retry",
                                               "wake_saved", "curve_saved", "off_mode_saved", "sleep_now", "wake_skip",
                                               "bedtime_saved", "night_saved")) + ("team_tap",)
+# Someone else's off a team let stand where it would once have undone it (telemetry.TEAM_SWITCH_EVENTS).
+_TEAM_SWITCH = tuple(f"team_switch:{w}" for w in ("off_kept", "bulb_left_off"))
 _TEAM_COUNTS = (("with_power", "with a wall control"), ("adaptive", "follow the day"), ("curve_changed", "own curve"),
                 ("sun_shifted", "sun times moved"), ("wake_on", "wake-up on"), ("wake_weekend", "weekend wake time"),
                 ("wake_day_times", "own wake time on a weekday"),
@@ -999,11 +1076,14 @@ def power_teams_section(latest: dict[str, dict], reports: list[dict]) -> list[st
     users: dict[str, set] = defaultdict(set)
     for r in reports:
         for k, v in (r.get("usage") or {}).items():
-            if k in _TEAM_CARD and _num(v):
+            if (k in _TEAM_CARD or k in _TEAM_SWITCH) and _num(v):
                 use[k] += int(_num(v))
                 users[k].add(r.get("install_id"))
     out.append("  The team card and taps on the map (events over the window; installs)")
     for k in _TEAM_CARD:
+        out.append(f"    {k:<36} {use[k]:>7}  {len(users[k]):>4} installs")
+    out.append("  Someone else's off a team let stand (events over the window; installs)")
+    for k in _TEAM_SWITCH:
         out.append(f"    {k:<36} {use[k]:>7}  {len(users[k]):>4} installs")
     return out
 
@@ -1746,10 +1826,16 @@ def main() -> int:
     for line in scan_correct_section(reports):
         print(line)
     print()
+    for line in scan_history_section(reports):
+        print(line)
+    print()
     for line in house_shape_section(latest, reports):
         print(line)
     print()
     for line in radio_verify_section(reports):
+        print(line)
+    print()
+    for line in parked_outside_section(latest, reports):
         print(line)
     print()
     for line in plans_section(latest):

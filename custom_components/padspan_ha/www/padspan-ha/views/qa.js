@@ -378,7 +378,7 @@ export function render(ctx){
           tbl2.appendChild(el("div",{style:"display:grid;grid-template-columns:1fr 50px 55px 45px 55px;gap:4px;padding:3px 0;border-bottom:1px solid #0d1f12"},[
             el("span",{style:"color:#e2e8f0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"}, pl.name),
             el("span",{class:"muted"}, pl.n.toFixed(2)),
-            el("span",{class:"muted"}, pl.rssi_1m.toFixed(1)),
+            el("span",{class:"muted"}, typeof pl.rssi_1m === "number" ? pl.rssi_1m.toFixed(1) : "\u2014"),   // none for a non-admin with Enhanced security on
             el("span",{style:`color:${qColor};font-weight:600`}, pl.r_sq.toFixed(2)),
             el("span",{style:`color:${qColor}`}, pl.quality),
           ]));
@@ -593,7 +593,8 @@ export function render(ctx){
       } else if(totalDevices === 0 && overlaps.length === 0){
         // No overlap with any other radio — could be too far away, not enough data yet
         health = "Unknown"; healthColor = "#94a3b8"; healthIcon = "\u2753";
-        reason = "No advertisements yet \u2014 may be out of range of other radios";
+        const radioNote = ctx.helpers.radioDataNote ? ctx.helpers.radioDataNote() : null;   // Enhanced security: no adverts sent
+        reason = radioNote ? radioNote.textContent : "No advertisements yet \u2014 may be out of range of other radios";
       } else if(totalDevices === 0 && radios.filter(rx => rx.source !== src && (radioDevSets[rx.source]||new Set()).size > 0).length > 0){
         // Has nearby radios with data but hears nothing — likely a problem
         health = "Unhealthy"; healthColor = "#ef5350"; healthIcon = "\uD83D\uDD34";

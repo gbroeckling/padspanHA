@@ -113,6 +113,7 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
     "positioning_room_connections": BOOL,
     "closed_doors_are_walls": BOOL,
     "closed_doors_delay_s": one(90),
+    "positioning_parked_outside": BOOL,
     "robot_build_rugs": BOOL,
     "robot_build_furniture": BOOL,
     "calibration_room_walk": BOOL,

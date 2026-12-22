@@ -50,6 +50,12 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
+# A saved device whose ID is random (_gen_padspan_id), not worked out from a key: Enhanced security sends only these
+# IDs as they are to someone who is not an administrator (ws_common._refresh_safe_ids). Set when such a device is
+# made; a device saved before the mark existed has none, so its ID gets a stand-in.
+RANDOM_ID = "random_id"
+
+
 def _gen_padspan_id() -> str:
     """Generate a stable padspan device ID: ps_ + 12 hex chars."""
     return f"ps_{secrets.token_hex(6)}"
@@ -190,6 +196,7 @@ class DeviceRegistry:
                 "identities": [{"kind": kind, "value": volatile_key}],
                 "merged_from": [],
                 "meta": meta or {},
+                RANDOM_ID: True,
             }
             self._index[nk] = pid
             self._index[volatile_key] = pid
@@ -433,6 +440,7 @@ class DeviceRegistry:
                     "identities": [{"kind": kind, "value": key}],
                     "merged_from": [],
                     "meta": {},
+                    RANDOM_ID: True,
                 }
                 stats["migrated"] += 1
 
@@ -475,6 +483,7 @@ class DeviceRegistry:
                 "identities": identities,
                 "merged_from": [],
                 "meta": {},
+                RANDOM_ID: True,
             }
             stats["migrated"] += 1
             if len(entries) > 1:

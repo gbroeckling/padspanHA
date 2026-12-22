@@ -1342,6 +1342,8 @@ function _settingsPresence(ctx, el){
             el("span", { class: "muted" }, t("seconds (10 to 600, and never less than the Room Change Delay)")),
           ]);
         })()],
+      ["positioning_parked_outside", t("Parked things outside show as Outside"),
+       t("A beacon or tag not linked to a person in Home Assistant, such as a car's, that came back from away and is heard only faintly from inside shows as Outside instead of the nearest room: in your outdoor area (an area such as Outside or Garden on an outdoor floor), otherwise in no room. A tag heard well inside for over half a minute since it came back, or not away since Home Assistant started (in a metal cabinet, say), stays where it is. Phones, watches, earbuds, guest tags and the robovac's beacon are placed as before: in a pocket a phone can sound just as faint from inside. Off by default.")],
       // i18n part: tracking
     ];
     const card = el("div", { class: "card" }, [el("div", { class: "h2" }, t("Positioning Choices"))]);
@@ -1587,6 +1589,8 @@ function _settingsPresence(ctx, el){
     t("Live Aboard edits, sharing to its library and its photo reader"),
     t("PadSpan's log"),
     t("Settings that apply to the whole home (the update check, positioning and the rest)"),
+    // ws_common.trim_if_enhanced_security: what a non-admin is sent, not only what they may change.
+    t("Signal strengths, each receiver's readings and distances, and device addresses: everyone else sees where people and things are, not the radio data behind it"),
   ];
   put("privacy", el("div", { class: "card" }, [
     el("div", { class: "h2" }, t("Enhanced security")),
@@ -1601,7 +1605,7 @@ function _settingsPresence(ctx, el){
       secBtn,
     ]),
     el("div", { class: "muted", style: "font-size:11px;margin-top:8px" },
-      secAdmin ? t("On for a new install; a home set up before November 2026 keeps it as it was. Takes effect at once, no restart needed.") : t("Only an administrator can change this.")
+      secAdmin ? t("Off until an administrator turns it on, a new install too. Takes effect at once, no restart needed.") : t("Only an administrator can change this.")
     ),
   ]));
 
@@ -2832,7 +2836,7 @@ function _settingsPresence(ctx, el){
           el("span",{style:"font-family:monospace;font-size:10px;font-weight:700;color:#52b788;letter-spacing:.04em"}, sid),
           el("span",{style:"font-size:11px;color:#e2e8f0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"}, name),
           el("span",{style:"font-size:10px;color:#94a3b8;white-space:nowrap"}, `${sc.point_count} pt`),
-          el("span",{style:`font-size:10px;color:${rssiColor};font-family:monospace;white-space:nowrap`}, `${sc.mean_rssi} dBm`),
+          el("span",{style:`font-size:10px;color:${rssiColor};font-family:monospace;white-space:nowrap`}, typeof sc.mean_rssi === "number" ? `${sc.mean_rssi} dBm` : "—"),   // none for a non-admin with Enhanced security on
         ]);
         if(anomaly){
           const tipDiv = el("div",{style:"grid-column:1/-1;font-size:10px;color:#fbbf24;padding:2px 0 0 34px"},

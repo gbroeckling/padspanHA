@@ -242,11 +242,15 @@ def test_a_captured_structure_puts_every_room_on_one_level():
     assert len(result["walls"]) == 8 and len(result["objects"]) == 2
 
 
-def test_several_stories_are_one_level_with_a_note():
+def test_several_stories_are_each_a_level_of_their_own():
+    """2026-12-21 (research build 8): a scan of two storeys was drawn as one level, one storey on top of the other. Each
+    storey is its own level now, every room and wall on its own (tests/test_scan_storeys.py holds the rest)."""
     doc = {"rooms": [_room(story=0), _room(x0=4.0, story=1)], "sections": []}
     result = parse_roomplan(_bytes(doc))
-    assert len(result["rooms"]) == 2 and len(result["levels"]) == 1
-    assert any("2 stories" in w for w in result["warnings"])
+    assert [lv["id"] for lv in result["levels"]] == ["story_0", "story_1"]
+    assert [r["level_id"] for r in result["rooms"]] == ["story_0", "story_1"]
+    assert {w["level_id"] for w in result["walls"]} == {"story_0", "story_1"}
+    assert any("2 storeys" in w for w in result["warnings"])
 
 
 # ── refusals ─────────────────────────────────────────────────────────────────

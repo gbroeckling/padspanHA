@@ -412,8 +412,15 @@ def _low(value: Any) -> str:
 
 
 def is_carried(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = None,
-               own_entity_id: str | None = None) -> bool:
-    """Does a Home Assistant person carry this device?
+               own_entity_id: str | None = None, persons: list[Any] | None = None) -> bool:
+    """Does a Home Assistant person carry this device? (carrier_of)"""
+    return carrier_of(hass, obj, data, own_entity_id, persons) is not None
+
+
+def carrier_of(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = None,
+               own_entity_id: str | None = None, persons: list[Any] | None = None) -> str | None:
+    """The Home Assistant person who carries this device (their person.*
+    entity id), or None.
 
     By the links PadSpan already reads to tie a device to a person (Live
     Aboard's People & devices, the people count in ws_occupancy.py):
@@ -424,9 +431,13 @@ def is_carried(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = Non
         tracker whose user_label is this name), an HA entity on the same
         Bluetooth device (linked_entities), or the object's own entity;
       - it is named as the person is, or as one of their trackers is.
+
+    `persons`: Home Assistant's person states, read already by a caller that
+    must know the read worked (positioning_parked_outside keeps the answer);
+    otherwise read here, and a failed read is "nobody carries it".
     """
     if not isinstance(obj, dict):
-        return False
+        return None
     label = _low(obj.get("user_label"))
     key = obj.get("key")
     try:
@@ -435,40 +446,164 @@ def is_carried(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = Non
     except AttributeError:
         carries = None
     if isinstance(carries, dict):
-        for keys in carries.values():
+        for who, keys in carries.items():
             for k in (keys if isinstance(keys, list) else ()):
                 if key and k == key:
-                    return True
+                    return str(who)
                 other = (data or {}).get(k)
                 if label and isinstance(other, dict) and _low(other.get("user_label")) == label:
-                    return True
+                    return str(who)
     mine = {str(e) for e in (obj.get("linked_entities") or [])}
     if obj.get("entity_id"):
         mine.add(str(obj["entity_id"]))
     if own_entity_id:
         mine.add(str(own_entity_id))
-    try:
-        persons = list(hass.states.async_all("person"))
-    except Exception:  # noqa: BLE001 - no states to read: nobody carries it
-        _quiet_error("presence_rules:is_carried_persons")
-        return False
+    if persons is None:
+        try:
+            persons = list(hass.states.async_all("person"))
+        except Exception:  # noqa: BLE001 - no states to read: nobody carries it
+            _quiet_error("presence_rules:is_carried_persons")
+            return None
     for person in persons:
         attrs = getattr(person, "attributes", None) or {}
         trackers = [str(t) for t in (attrs.get("device_trackers") or []) if t]
         if attrs.get("source"):
             trackers.append(str(attrs["source"]))
         names = {_low(attrs.get("friendly_name"))}
+        who = str(getattr(person, "entity_id", None) or "person")
         for t in trackers:
             if t in mine:
-                return True
+                return who
             t_attrs = getattr(hass.states.get(t), "attributes", None) or {}
             if label and _low(t_attrs.get("user_label")) == label:
-                return True
+                return who
             names.add(_low(t_attrs.get("friendly_name")))
             names.add(t.split(".", 1)[-1].replace("_", " ").lower())
         if label and label in names:
-            return True
-    return False
+            return who
+    return None
+
+
+# ── May the outside verdict move it? (positioning_parked_outside) ─────────────
+#
+# The coverage rule says outside when no receiver hears a device well. That is
+# only worth trusting for a device whose own signal level is steady: one that
+# sends at a fixed power from where it was left, not one a body carries and
+# shades. A phone in a pocket inside, a person's or a visitor's, reads as faint
+# as a car's tag in the drive. So one rule, of three parts, decides what may be
+# moved Outside; a device it is unsure of is left as it was. And a faint spell
+# is a move only for a device that comes and goes (the coordinator's
+# _comes_and_goes: back from away, and not settled inside since, heard well
+# for longer than the coverage window: a car that drove in past the garage and
+# stayed on the driveway). A tag settled inside since, or never away, is
+# shielded where it is (a crate, a metal cabinet, a freezer), not parked.
+
+# Fixed-power beacons and tags, as their own broadcast says (device_detail). Not a Find Hub tag: earbuds and
+# headphones send the same Find Hub frame, its flags encrypted, so a tag and a headset there can't be told apart.
+STEADY_KINDS = frozenset({"iBeacon", "Eddystone beacon", "Tile", "Samsung SmartTag", "AirTag", "RuuviTag"})
+_APPLE_TAG_RECORDS = frozenset({0x02, 0x12})     # iBeacon, Find My: anything else Apple sends is an Apple device's own
+# A broadcast that also says worn or audio, whatever tag protocol it speaks too (earbuds with a Tile in them):
+# Fast Pair, LE Audio's services, hearing aids (ASHA) and sensors worn on a body.
+_WORN_SERVICES = frozenset({"fe2c", "fdf0", "180d", "1814", "1822", "1843", "1844", "1845", "1846", "184d", "184e",
+                            "184f", "1850", "1852", "1853", "1854", "1855", "1856"})
+# The safety net only: a phone's or a worn thing's word in a name it was given.
+_WORN = re.compile(r"\b(?:phone|watch|band|buds|earbuds?|air ?pods|beats|head ?phones?|headset|earphones?)\b")
+
+
+def _beacon_id(uuid: Any, major: Any, minor: Any) -> tuple[str, str, str] | None:
+    u = str(uuid or "").replace("-", "").strip().lower()
+    try:
+        return (u, str(int(major)), str(int(minor))) if len(u) == 32 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def phone_app_beacons(hass: Any) -> set[tuple[str, str, str]]:
+    """The iBeacons phones' Companion apps send, as their BLE Transmitter
+    sensors give them: the Companion app's own sensors only (platform
+    mobile_app in the entity registry, whatever each is called), read as
+    Companion discovery reads them (ws_companion.transmitter_ibeacon: UUID /
+    Major / Minor attributes, a combined id, or the state itself). Not any
+    other sensor: Home Assistant's iBeacon Tracker puts the same uuid, major
+    and minor on the sensors of every beacon it hears, a car's tag too."""
+    from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+    from .ws_companion import transmitter_ibeacon  # noqa: PLC0415
+    registry = er.async_get(hass)
+    out: set[tuple[str, str, str]] = set()
+    for st in hass.states.async_all("sensor"):
+        if getattr(registry.async_get(st.entity_id), "platform", None) != "mobile_app":
+            continue
+        try:
+            uuid, major, minor, _ = transmitter_ibeacon(getattr(st, "attributes", None), getattr(st, "state", ""))
+        except (TypeError, ValueError):
+            continue
+        bid = _beacon_id(uuid, major, minor)
+        if bid:
+            out.add(bid)
+    return out
+
+
+def may_be_parked(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = None, *,
+                  phone_beacons: Any = (), guests: Any = (), placed_by_others: Any = (),
+                  persons: list[Any] | None = None) -> bool:
+    """May positioning_parked_outside move this device Outside? All three:
+
+    (a) a steady-signal advertiser, by its own broadcast, never its name or
+        the fields the screens are given (the one place positioning reads what
+        a device is, test_device_detail): what it says it is is one of
+        STEADY_KINDS, and nothing in it says worn or audio (_WORN_SERVICES; no
+        other Apple message beside it: Nearby Info, Handoff, AirDrop, AirPods'
+        pairing ...), not a phone's or watch's own key (private BLE, but for a
+        Find My tag), and not an iBeacon a phone's Companion app sends
+        (`phone_beacons`: (uuid without dashes, major, minor) as its BLE
+        Transmitter sensor's attributes say, phone_app_beacons);
+    (b) carried by nobody: no Home Assistant person or People & devices pick
+        (is_carried, of `persons` when given), and not a guest tag lent to
+        visitors (`guests`: the keys Guests marks, guest_tags.tag_keys);
+    (c) placed by nothing else: not a robovac's own beacon tag
+        (`placed_by_others`: addresses, upper case, robot_fleet.beacon_tags).
+        Cleaning and then docked faint under a bed, "comes and goes" already
+        leaves it (settled inside since). Kept for its own truth: where it is is
+        the robovac's own map's to say, and its Beacon program scores
+        PadSpan's place for the tag against that map; a docked tag that went
+        unheard past the away timeout and is heard faintly again came back
+        from away by its radio alone, and is still in the house.
+
+    Then, a safety net only: not named as a phone or a worn thing.
+    """
+    from .ble_enrichment import _uuid16, apple_records  # noqa: PLC0415
+    from .device_detail import clean_name, what_it_is  # noqa: PLC0415
+    from .findmy import _payload_bytes  # noqa: PLC0415
+    from .phone_report import kind_from_words  # noqa: PLC0415
+    if not isinstance(obj, dict):
+        return False
+    # (a) a steady signal
+    if obj.get("kind") == "private_ble" and not obj.get("findmy"):
+        return False
+    if what_it_is(obj, True)[0] not in STEADY_KINDS:
+        return False
+    manuf = obj.get("manufacturer_data") or {}
+    if {r[0] for r in apple_records(_payload_bytes(manuf.get("76", manuf.get(76))) or b"")} - _APPLE_TAG_RECORDS:
+        return False
+    if {_uuid16(str(u)) for u in [*(obj.get("service_uuids") or ()), *(obj.get("service_data") or {})]} & _WORN_SERVICES:
+        return False
+    if _beacon_id(obj.get("ibeacon_uuid"), obj.get("ibeacon_major"), obj.get("ibeacon_minor")) in set(phone_beacons or ()):
+        return False
+    # (b) carried by nobody
+    if obj.get("key") in set(guests or ()) or is_carried(hass, obj, data, persons=persons):
+        return False
+    # (c) placed by nothing else
+    mine = {str(obj.get("address") or "").upper(), *(str(a).upper() for a in (obj.get("all_addresses") or ()) if a)}
+    if str(obj.get("key") or "").upper().startswith("BLE:"):
+        mine.add(str(obj["key"])[4:].upper())
+    if mine & set(placed_by_others or ()):
+        return False
+    # the safety net
+    for raw in (obj.get("user_label"), obj.get("private_ble_name"), obj.get("name")):
+        name = clean_name(raw).lower()
+        if name and (kind_from_words(name) or _WORN.search(name)):
+            return False
+    return True
 
 
 def device_away_timeout_s(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = None,
@@ -480,7 +615,7 @@ def device_away_timeout_s(hass: Any, obj: dict[str, Any], data: dict[str, Any] |
     goes away after the away timeout too: there is nothing to keep it in."""
     person_s = away_timeout_s(hass)
     thing_s = thing_away_timeout_s(hass)
-    if thing_s <= person_s or not obj.get("room") or is_carried(hass, obj, data, own_entity_id):
+    if thing_s <= person_s or not room_or_outside(obj) or is_carried(hass, obj, data, own_entity_id):
         return person_s
     return thing_s
 
@@ -909,6 +1044,34 @@ def outdoor_attribution(live: dict[str, float], source_to_area: dict[str, str],
         if best_val is None or rssi > best_val:
             best_src, best_val = src, rssi
     return source_to_area.get(best_src) if best_src else None
+
+
+def outside_area(areas: Any) -> str:
+    """The house's own outdoor area, by name, or "" when it has none.
+
+    For positioning_parked_outside: a Home Assistant area on an outdoor floor
+    whose id or name is the outdoors itself (OUTDOOR_FLOOR_NAMES: "Outside",
+    "Garden", ...), not a named place out there ("Shed", "Driveway"). One
+    called Outside before any other.
+    """
+    found = []
+    for a in areas or ():
+        name, aid = str(getattr(a, "name", "") or ""), str(getattr(a, "id", "") or "")
+        if name and is_outdoor_floor(getattr(a, "floor_id", None)) and (is_outdoor_floor(aid) or is_outdoor_floor(name)):
+            found.append(("outside" not in (_low(aid), _low(name)), aid, name))
+    return min(found)[2] if found else ""
+
+
+# The room a parked thing is in when the house has no outdoor area (positioning_parked_outside): what its entities
+# read, and the room its changes are told to and from.
+PARKED_ROOM = "Outside"
+
+
+def room_or_outside(obj: dict[str, Any]) -> str:
+    """The room an entity reads: the object's room; with none, "Outside" for a
+    thing positioning_parked_outside put there (obj["parked_outside"], in a
+    house with no outdoor area); else "". Off, it is the room as it was."""
+    return str(obj.get("room") or "") or (PARKED_ROOM if obj.get("parked_outside") else "")
 
 
 def _distance_params(hass: Any) -> tuple[float, float]:

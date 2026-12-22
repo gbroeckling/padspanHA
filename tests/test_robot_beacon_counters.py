@@ -31,6 +31,18 @@ def test_every_word_has_a_literal_site_and_every_site_a_word():
     assert len(T.ROBOT_DWELL_WORDS) == len(set(T.ROBOT_DWELL_WORDS))
 
 
+def test_link_refused_is_the_one_rules_word_counted_at_a_cleans_end():
+    """Final check (2026-12-22): the field's word for _todo's link rule, counted in _add_points at the clean's end only
+    (told None: never a save as it goes, never an earlier clean added), by the identity _todo has (the link's _h8 of
+    to_m, never rounded)."""
+    assert "link_refused" in T.ROBOT_DWELL_WORDS
+    src = (CC / "robot_beacon.py").read_text(encoding="utf-8")
+    body = src[src.index("    async def _add_points(self"):src.index("    def _todo(self")]
+    assert 'link = _h8((self.vs.data.get("link") or {}).get("to_m"))' in body
+    assert 'if told is None and any((r.get("truth") or {}).get("link") != link for r in mine' in body
+    assert '"robot_dwell:link_refused"' in body
+
+
 def test_on_alone_is_counted_once_a_day():
     src = (CC / "robot_beacon.py").read_text(encoding="utf-8")
     assert re.findall(r'count_event_daily\([^,()]*,\s*"robot_dwell:([a-z0-9_]+)"', src) == ["on"]

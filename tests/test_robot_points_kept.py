@@ -467,8 +467,10 @@ async def _feed(rig, recs):
     o = rig.eng.o
     o["frame"] = "ok"                                                         # its map checked (_gates), and kept for a restart
     rig.eng._keep_open(o)
+    link = rb._h8(rig.vs.data["link"]["to_m"])
     for i, r in enumerate(recs):
         r = {**copy.deepcopy(r), "outing": o["id"], "ts": r["ts"] + R.T0}        # the fixture's clock starts at 0
+        r["truth"] = {**r["truth"], "link": link}                            # recorded through this robovac's link as it is
         await rig.store.async_append(r)
         o["pauses" if r["kind"] == "pause" else "stills"].append(r["id"])
         stop = rb._as_watched(r)

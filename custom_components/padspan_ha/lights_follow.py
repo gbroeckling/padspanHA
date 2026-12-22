@@ -320,14 +320,8 @@ def _quiet(cfg: dict[str, Any], at_local: Any) -> bool:
 def guest_keys(hass: Any, result: dict[str, Any]) -> set[str]:
     """The poll's keys that are a guest tag (marked in Guests, lent or not)."""
     try:
-        from .guest_tags import enabled as _guests_on, store_if_loaded, tag_objects  # noqa: PLC0415
-        st = store_if_loaded(hass)
-        if st is None or not _guests_on(hass):
-            return set()
-        out: set[str] = set()
-        for tag in st.tags().values():
-            out |= {k for k, _o in tag_objects(tag, result)}
-        return out
+        from .guest_tags import tag_keys  # noqa: PLC0415
+        return tag_keys(hass, result) or set()
     except Exception:  # noqa: BLE001
         _quiet_error("lights_follow:guest_keys")
         return set()

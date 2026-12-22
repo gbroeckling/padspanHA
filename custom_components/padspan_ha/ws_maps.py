@@ -14,7 +14,7 @@ from typing import Any
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
-from .ws_common import admin_if_enhanced_security, finite_float, id_text, note_text, shallow, PINS_MAX, ROOMS_MAX
+from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security, finite_float, id_text, note_text, shallow, PINS_MAX, ROOMS_MAX
 from .const import (
     NOT_LOADED_MESSAGE,
     DOMAIN,
@@ -47,6 +47,7 @@ _last_receiver_prune: float = _time.monotonic() + 900
 
 @websocket_api.websocket_command({"type": "padspan_ha/maps_list"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_maps_list(hass: HomeAssistant, connection, msg) -> None:
     """Return all maps.  Auto-prune is deliberately disabled (see v0.6.72 fix)."""
     global _last_receiver_prune
@@ -982,6 +983,7 @@ SCAN_WORDS: dict[str, str] = {
     "width": "Type the drawing's width as a length, for example 12.5 m.",
     "room": "That room isn't drawn on this floor. Pick another, or let PadSpan work it out.",
     "several_rooms": "This scan has several rooms, so it can't go into one. Pick the file again and PadSpan works out where it goes.",
+    "rooms_apart": "Those rooms don't touch, so one scan can't cover them all. Pick rooms side by side, or let PadSpan work it out.",
     "which_room": "Which room is this? Pick it, or let PadSpan work it out.",
     "unit_ft": "This file looks like it is in feet, not metres.",
     "unit_in": "This file looks like it is in inches, not metres.",
@@ -992,6 +994,7 @@ SCAN_WORDS: dict[str, str] = {
 SCAN_NAMES: dict[str, str] = {"easy_floorplan": "Easy Floorplan plan", "dxf": "DXF plan", "floorplanner": "Floorplanner plan"}
 SCAN_MAX_M, SCAN_MAX_WALLS, SCAN_MAX_OBJECTS = 200.0, MAX_WALLS, 2000
 SCAN_CORNER_M = 0.35          # a room outline's corner this near a wall end is that wall end
+SCAN_PICK_MAX = 6             # rooms one scan is said to cover at most
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/maps_fit_suggest", vol.Required("map_id"): str, vol.Required("ref_map_id"): str})
@@ -1024,6 +1027,19 @@ async def ws_maps_fit_suggest(hass: HomeAssistant, connection, msg) -> None:
     connection.send_result(msg["id"], {"fit": fit})
 
 
+_STOREY_KEYS = ("id", "name", "n", "named", "elevation_m")   # a scan's storey as the panel asks for it (roomplan_import._storeys)
+
+
+def _scan_words(hass: HomeAssistant, prefix: str, words: list[str]) -> None:
+    """The usage report's words for a scan (telemetry's closed lists), each once a word as given. Never stops a scan."""
+    try:
+        from .telemetry import bump  # noqa: PLC0415
+        for w in words:
+            bump(hass, f"{prefix}:{w}")
+    except Exception:  # noqa: BLE001 — the report never stops a scan being added
+        _quiet_error("ws_maps:scan_words")
+
+
 @websocket_api.websocket_command(
     {
         "type": "padspan_ha/maps_scan_create",
@@ -1038,6 +1054,10 @@ async def ws_maps_fit_suggest(hass: HomeAssistant, connection, msg) -> None:
         # room_geometry_m, drawn on this floor; empty or left out: PadSpan works it out. Only for a scan of one room
         # (roomplan_import.one_room): a scan of several is refused with it (code several_rooms), nothing written.
         vol.Optional("room", default=""): vol.All(str, vol.Length(max=120)),
+        # "This scan covers: ..." (2026-12-21, an open-plan living room and kitchen in one scan): the rooms the scan
+        # covers together, side by side on this floor, in place of `room`; one alone is `room`. Rooms that don't touch
+        # are refused (code rooms_apart), nothing written.
+        vol.Optional("rooms"): vol.All([vol.All(str, vol.Length(max=120))], vol.Length(max=SCAN_PICK_MAX)),
         # The panel's scan step asks first (2026-12-20): with no room picked, a scan of one room whose own label names
         # a kind of room the floor has, or that fits two rooms about as well, is answered {ok: false, code:
         # "which_room", suggest, suggested[, near_tie: the two rooms]} and nothing is written; sent again with a room,
@@ -1081,7 +1101,8 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
         across = G.parse_length(msg["across"], feet=C.feet_on(hass))
         if across is None or not 0 < across <= SCAN_MAX_M:
             return no("need_size", SCAN_WORDS["width"])
-    pick = str(msg.get("room") or "").strip() or None
+    # The room or rooms the person says the scan covers (`pick`, a list; None: PadSpan works it out).
+    pick = list(dict.fromkeys(n.strip() for n in [*(msg.get("rooms") or []), str(msg.get("room") or "")] if n.strip())) or None
     mdl = hass.data.get(DOMAIN, {}).get(DATA_MODEL)
     house: dict[str, list] = {}
     on_floor = False                                         # any room on the floor, outlined or not (a circle, an empty one)
@@ -1090,8 +1111,18 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
         on_floor, house = bool(here), {n: pts for n, pts in here.items() if len(pts) >= 3}
     except Exception:  # noqa: BLE001 — no rooms read: the scan is drawn and not placed
         _quiet_error("ws_maps:scan_create_rooms")
-    if pick is not None and pick not in house:
+    if pick is not None and any(n not in house for n in pick):
         return no("unknown_room", SCAN_WORDS["room"])
+    # Rooms picked together are side by side, or no scan covers them all; but rooms drawn on several plans of the floor (a
+    # whole floor's scan) may be pages apart, and a hall between them left unpicked: those the scan's correction sorts. The
+    # plans are those a correction may resize (scan_correct._correctable: drawn, with their picture, no robovac's).
+    from .scan_correct import _correctable, _robovac_maps  # noqa: PLC0415
+    robo = _robovac_maps(hass, ms)
+    drawn = [m for m in ms.data.get("maps") or [] if isinstance(m, dict) and _correctable(hass, ms, m, robo)
+             and str(m.get("floor_id") or DEFAULT_FLOOR_ID) == floor_id]
+    on_plans = {next((m.get("id") for m in drawn if n in (m.get("room_bounds") or {})), None) for n in pick or []} - {None}
+    if pick is not None and len(pick) > 1 and len(on_plans) < 2 and not RP.rooms_touch([house[n] for n in pick]):
+        return no("rooms_apart", SCAN_WORDS["rooms_apart"])
     h3 = getattr(hass.data.get(DOMAIN, {}).get(DATA_HOUSE3D), "data", None) or {}
     doors = [[o["a_m"], o["b_m"]] for o in (h3.get("openings") or {}).values()
              if isinstance(o, dict) and str(o.get("floor_id") or DEFAULT_FLOOR_ID) == floor_id and o.get("a_m") and o.get("b_m")] if house else []
@@ -1104,10 +1135,32 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
         names = {}
 
     said: dict = {}
+    # A scan of several storeys whose file was drawn on another floor before (scan_history.storey_links): its storey for
+    # this floor is drawn unasked.
+    try:
+        from . import scan_history as SH  # noqa: PLC0415
+        await SH.async_get_store(hass)
+        links = SH.storey_links(hass)
+    except Exception:  # noqa: BLE001 — no links: the storey is asked
+        _quiet_error("ws_maps:scan_create_links")
+        links = {}
 
     def read() -> tuple[dict, dict | None, dict | None, list]:
         raw = base64.b64decode(msg["file_base64"])
-        parsed = PF.parse_plan_file(raw, across_m=across, level=msg.get("level"), floor_id=floor_id, area_names=names)
+        said["raw"] = raw
+        said["linked"] = links.get(SH.sha_of(raw)) or {} if links else {}
+        parsed = PF.parse_plan_file(raw, across_m=across, level=msg.get("level"), floor_id=floor_id, area_names=names,
+                                    storey_links=said["linked"] or None)
+        if parsed.get("level") and len(parsed.get("levels") or []) > 1:
+            # The file's other storeys' walls, kept with its record (scan_history: where they say the floors above and
+            # below stand, floor_stack.py).
+            said["others"] = []
+            for lv in parsed["levels"]:
+                if lv.get("id") != parsed["level"]:
+                    try:
+                        said["others"].append({**lv, "walls": [[w["a_m"], w["b_m"]] for w in RP.parse_roomplan(raw, lv["id"]).get("walls") or []]})
+                    except RP.RoomPlanParseError:
+                        continue
         if msg.get("unit_fix") in PF.UNIT_FIXES:
             parsed = PF.rescale(parsed, PF.UNIT_FIXES[msg["unit_fix"]])
         else:
@@ -1120,9 +1173,9 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
         frame["objects"] = frame["objects"][:SCAN_MAX_OBJECTS]
         said["one_room"] = RP.one_room(frame)
         fit = None
-        if house and (pick is None or said["one_room"]):
+        if house and (pick is None or len(pick) > 1 or said["one_room"]):
             try:
-                fit = RP.autoplace(frame, house, doors or None, room=pick, said=said)
+                fit = RP.autoplace(frame, house, doors or None, room=pick[0] if pick and len(pick) == 1 else pick, said=said)
             except Exception:  # noqa: BLE001 — not placed, never not drawn
                 _quiet_error("ws_maps:scan_create_place")
         return parsed, frame, fit, scan_furniture(frame)    # its furniture here too: a DXF's is guessed, piece by piece
@@ -1130,9 +1183,12 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
     try:
         parsed, frame, fit, furniture = await hass.async_add_executor_job(read)
     except PF.PlanFileError as err:
+        if err.code == "pick_level" and any(str(lv.get("id") or "").startswith("story_") for lv in err.levels):
+            _scan_words(hass, "scan_storey", ["asked"])          # a scan of several storeys: which one is this floor?
         connection.send_result(msg["id"], {"ok": False, "code": err.code, "message": str(err),
                                            **({"why": err.why} if err.why else {}),
-                                           **({"levels": [{"id": lv["id"], "name": lv["name"]} for lv in err.levels][:40]} if err.levels else {})})
+                                           **({"levels": [{k: lv[k] for k in (_STOREY_KEYS if str(lv.get("id") or "").startswith("story_") else ("id", "name"))
+                                                           if k in lv} for lv in err.levels][:40]} if err.levels else {})})
         return
     except RP.RoomPlanParseError as err:
         return no(err.code, str(err))
@@ -1155,11 +1211,12 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
         connection.send_result(msg["id"], {"ok": False, "code": "unit_slip", "message": SCAN_WORDS["unit_" + slip], "unit_slip": slip})
         return
     one = said["one_room"]
-    if pick is not None and not one:
+    if pick is not None and len(pick) == 1 and not one:
         return no("several_rooms", SCAN_WORDS["several_rooms"])
     suggest, suggested = RP.suggest_rooms([r.get("name") for r in frame["rooms"]], list(house)) if one else ([], None)
     tie = said.get("near_tie") or None                      # the rooms that tie; a tie with none named is not asked
-    if msg.get("ask_room") and pick is None and one and (tie or (suggest and not (fit and fit.get("room") in suggest))):
+    agrees = bool(fit) and bool({fit.get("room"), *(fit.get("rooms") or [])} & set(suggest))
+    if msg.get("ask_room") and pick is None and one and (tie or (suggest and not agrees)):
         connection.send_result(msg["id"], {"ok": False, "code": "which_room", "message": SCAN_WORDS["which_room"],
                                            "suggest": suggest, "suggested": suggested, **({"near_tie": tie} if tie else {})})
         return
@@ -1180,6 +1237,10 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
         e = min(ends, key=lambda q: math.dist(q, p), default=None)
         return e if e is not None and math.dist(e, p) <= SCAN_CORNER_M else p
 
+    # How a scan's room was read from its walls (plan_file_import._outline: closed, across how many open passages; or
+    # why not), else only whether it has one: on every new scan, so its correction can say what is wrong with a scan that
+    # has none (one added before has no such field).
+    outline = parsed["outline"] if isinstance(parsed.get("outline"), dict) else {"closed": bool(frame["rooms"])}
     info["scan"] = {"rooms": [{"name": r.get("name"), "points": [frac(_on_wall(p)) for p in r["points_m"]]} for r in frame["rooms"]][:60],
                     "corners": [frac(e) for e in ends],
                     "heights_m": (parsed.get("heights_m") or [])[:40],
@@ -1191,7 +1252,37 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
                     # out". On every new scan map, None included: a scan's correction reads it (feat/lidar-correct).
                     # It names a room of the model, which may be in no plan's room_bounds (drawn on another plan of the
                     # floor, or on none): whoever reads it looks it up in room_geometry_m.
-                    "room_pick": pick}
+                    # Several rooms (2026-12-21) a list of their keys; one room its key alone, as before, so an
+                    # earlier PadSpan reads it too (scan_correct._pick_names reads both).
+                    "room_pick": pick[0] if pick and len(pick) == 1 else pick, "outline": outline,
+                    # Each passage its outline was closed across (plan_file_import._outline): a doorway with no door, or
+                    # glass the phone saw through, for the owner to confirm; kept for the rooms' links to come. `pocket`:
+                    # the mouth of a pocket kept inside the outline (an alcove, or a hall seen through a doorway), to confirm.
+                    "passages": [{"a": frac(o["a_m"]), "b": frac(o["b_m"]), "width_m": round(math.dist(o["a_m"], o["b_m"]), 2), "confirm": bool(o.get("confirm")),
+                                  **({"pocket": True} if o.get("pocket") else {})}
+                                 for o in frame["openings"] if o.get("passage")][:40]}
+    # The storey drawn, for a scan of several (roomplan_import._storeys); and, for each of the scan's rooms that names one
+    # kind of room (its RoomPlan section label), the floor's rooms that name says (roomplan_import.suggest_rooms): the
+    # plan's room drawing offers that outline for them (views/rough_plan.js scanRoomNamed).
+    lv = next((x for x in parsed.get("levels") or [] if x.get("id") == parsed.get("level")), None) if parsed.get("level") else None
+    if lv:
+        info["scan"]["level"] = {k: lv.get(k) for k in ("id", "name", "n", "named", "elevation_m")}
+    try:
+        meta = mdl.room_meta() if mdl is not None else {}
+        floor_names = list(dict.fromkeys([*house, *(n for n, v in (meta or {}).items() if isinstance(v, dict) and str(v.get("floor_id") or DEFAULT_FLOOR_ID) == floor_id)]))
+        for r in info["scan"]["rooms"]:
+            if r.get("name") and " / " not in r["name"]:
+                got = RP.suggest_rooms([r["name"]], floor_names)[0][:3]
+                if got:
+                    r["suggest"] = got
+    except Exception:  # noqa: BLE001 — names are a suggestion; the scan is drawn without them
+        _quiet_error("ws_maps:scan_create_labels")
+    try:  # The stairs it shows (scan_stairs.py): on its record only, offered on its row.
+        from . import scan_stairs as STAIRS  # noqa: PLC0415
+        info["scan"].update(await hass.async_add_executor_job(STAIRS.scan_record, parsed, frame))
+        STAIRS.count_import(hass, info["scan"])
+    except Exception:  # noqa: BLE001 — a scan is drawn whatever its stairs
+        _quiet_error("ws_maps:scan_create_stairs")
     await ms.store.async_save(ms.data)
     ref = {"p1": [0.0, 0.5], "p2": [1.0, 0.5], "distance_m": round(across, 4), "px_per_meter": round(w / across * 100) / 100,
            "angle_deg": 0, "date": _time.strftime("%Y-%m-%d", _time.gmtime()), "source": "scan"}
@@ -1216,7 +1307,8 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
                 if res.get("ok"):
                     if res.get("map_items_rederived"):
                         await ms.store.async_save(ms.data)
-                    placed = {"fit": True, "room": fit.get("room"), "picked": bool(fit.get("picked")),
+                    placed = {"fit": True, "room": fit.get("room"), **({"rooms": fit["rooms"]} if fit.get("rooms") else {}),
+                              "picked": bool(fit.get("picked")),
                               **{k: fit[k] for k in ("score", "fits_both_ways", "size_scan_m", "fit_score", "size_ratio_x", "size_ratio_y", "turn_unsure") if k in fit},
                               **({"size_room_m": fit["size_room_m"]} if fit.get("size_room_m") else {})}
     except Exception:  # noqa: BLE001 — the plan is saved either way: it is only not placed
@@ -1231,6 +1323,49 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
         await ms.store.async_save(ms.data)
     except Exception:  # noqa: BLE001 — the answer still says it; only the record misses it
         _quiet_error("ws_maps:scan_create_placed_kept")
+    try:  # The lofts its heights show (scan_lofts.py), with where the upload left it: on its record only, nothing in the house.
+        from . import scan_lofts as LOFTS  # noqa: PLC0415
+        lofts = await hass.async_add_executor_job(LOFTS.scan_record, parsed, frame)
+        if lofts:
+            rec = ms.get_map(info["id"]) or info
+            rec.setdefault("scan", info["scan"]).update(lofts, lofts_pose=LOFTS.pose(mdl.map_transform(info["id"]) if mdl is not None else None))
+            await ms.store.async_save(ms.data)
+        LOFTS.count_import(hass, parsed, lofts)
+    except Exception:  # noqa: BLE001 — a scan is drawn whatever the finder makes of it
+        _quiet_error("ws_maps:scan_create_lofts")
+    if info["scan"].get("stairs"):        # where the upload left a scan with stairs: lined up is moved since, or sure (scan_stairs)
+        try:
+            from .scan_lofts import pose  # noqa: PLC0415
+            (ms.get_map(info["id"]) or info).setdefault("scan", info["scan"])["stairs_pose"] = pose(mdl.map_transform(info["id"]) if mdl is not None else None)
+            await ms.store.async_save(ms.data)
+        except Exception:  # noqa: BLE001 — without it the stairs wait for a line-up
+            _quiet_error("ws_maps:scan_create_stairs_pose")
+    # Its record (scan_history.py, decision D): kept for every scan, and whether it is a new scan of a room or floor
+    # scanned before (then its row offers the comparison). Nothing in the house changes.
+    history: dict = {}
+    try:
+        from . import scan_history as SH  # noqa: PLC0415
+        covers = pick or (placed or {}).get("rooms") or ([placed["room"]] if (placed or {}).get("room") else [])
+        history = await SH.async_record_import(hass, raw=said["raw"], parsed=parsed, frame=frame, info=info,
+                                               placed=placed, pick=covers, floor_id=floor_id, others=said.get("others"))
+    except Exception:  # noqa: BLE001 — the scan is drawn either way; only its record misses it
+        _quiet_error("ws_maps:scan_create_history")
+    storeys: list = []
+    try:
+        storeys = SH.other_storeys(hass, parsed, floor_id) if lv else []
+    except Exception:  # noqa: BLE001 — the other storeys unsaid: the scan is drawn either way
+        _quiet_error("ws_maps:scan_create_storeys")
+    # The usage report (telemetry.SCAN_STOREY_EVENTS): a storey of a scan of several drawn (asked, or known from the same
+    # file drawn before), its other storeys matched to floors, curved walls drawn as arcs or chords, a room's label
+    # naming the floor's rooms. Counts only.
+    # Drawn, and how its storey was chosen: picked, or linked from the same file drawn before (a file with one storey
+    # to draw has it drawn as the only one: neither).
+    how = "picked" if msg.get("level") else "linked" if lv and (said.get("linked") or {}).get(lv.get("id")) == floor_id else None
+    _scan_words(hass, "scan_storey", [*(["drawn", *([how] if how else [])] if lv else []),
+                                      *(["others_matched"] if any(o.get("floor_id") for o in storeys) else []),
+                                      *(["curve_arc"] * int((parsed.get("curves") or {}).get("arc") or 0)),
+                                      *(["curve_chord"] * int((parsed.get("curves") or {}).get("chord") or 0)),
+                                      *(["labels_named"] if any(r.get("suggest") for r in info["scan"]["rooms"]) else [])])
     # The usage report (telemetry.SCAN_GUESS_EVENTS): a scan that brought furniture guessed as boxes, and each box by the
     # kind guessed. Counts only.
     guessed = scan_guess_counts(furniture)
@@ -1242,13 +1377,39 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
                 bump(hass, f"scan_guess:{kind}", n)
         except Exception:  # noqa: BLE001 — the report never stops a scan being added
             _quiet_error("ws_maps:scan_guess")
+    # The usage report (telemetry.SCAN_OUTLINE_EVENTS): a scan's room read from its walls closed across open passages
+    # (once a scan, and the passages), or left open and why; several rooms picked for one scan, or found together.
+    try:
+        from .telemetry import bump  # noqa: PLC0415
+        if outline.get("closed") and outline.get("gaps"):
+            bump(hass, "scan_outline:closed_across")
+            bump(hass, "scan_outline:gaps", int(outline["gaps"]))
+        elif outline.get("why"):
+            bump(hass, f"scan_outline:open_{outline['why']}")
+        if pick and len(pick) > 1:
+            bump(hass, "scan_outline:picked_several")
+        if placed and placed.get("rooms"):
+            bump(hass, "scan_outline:placed_several")
+        # A whole floor's scan: the rooms it covers (picked, or found together) traced on two plans of the floor or more.
+        covers = pick if pick and len(pick) > 1 else (placed or {}).get("rooms") or []
+        if len({next((m.get("id") for m in drawn if n in (m.get("room_bounds") or {})), None) for n in covers} - {None}) >= 2:
+            bump(hass, "scan_outline:whole_floor")
+    except Exception:  # noqa: BLE001 — the report never stops a scan being added
+        _quiet_error("ws_maps:scan_outline")
     connection.send_result(msg["id"], {"ok": True, "map": info, "rooms": len(frame["rooms"]), "walls": len(frame["walls"]),
                                        **({"placed": placed} if placed is not None else {}),
                                        "heights_m": info["scan"]["heights_m"], "warnings": parsed.get("warnings") or [],
                                        "file": parsed["file"], "named": any(r.get("name") for r in frame["rooms"]),
                                        **({"suggest": suggest, "suggested": suggested} if suggest else {}),
                                        **({"unit_slip": slip} if slip else {}),
+                                       **({"storeys": {"level": info["scan"].get("level"), "others": storeys}} if lv else {}),
+                                       **({"rescan_of": history["rescan_of"]} if history.get("rescan_of") else {}),
                                        "skipped": info["scan"]["skipped"], "scale": parsed.get("scale") or "file"})
+    # After the reply: a later scan's place built on the scans before it (scan_history: off the event loop, kept for its
+    # card), and the lofts its place's scans show together laid on its record.
+    if history.get("rescan_of"):
+        from . import scan_history as SH  # noqa: PLC0415
+        await SH.async_after_upload(hass, info, frame)
 
 
 def scan_passages_m(maps: list, mdl: Any) -> list[dict]:

@@ -376,7 +376,21 @@ zuerst. Je weiter unten in der Liste, desto grober der Grundriss.
    **Welcher Raum ist es?** ist freiwillig. Wählst du den gezeichneten Raum, von dem der Scan ist,
    kommt er in diesen Raum, nach seinen Wänden gedreht und mittig, auch wenn der Maßstab des Grundrisses
    nicht stimmt; lässt du **PadSpan soll es herausfinden**, wird er wie bisher platziert. Nur ein Scan
-   von einem Raum kommt in einen gewählten Raum. Nennt der Scan selbst die Art seines Raums (ein USDZ
+   von einem Raum kommt in einen einzelnen gewählten Raum. Bei einem Scan über mehrere nebeneinander
+   liegende Räume (Küche und Wohnzimmer offen ineinander) wählst du einen und hakst die anderen unter
+   **Er umfasst auch:** an: Er kommt über alle zusammen, und die Prüfung der Plangröße passt ihn an
+   sie zusammen an. Lassen die Wände des Scans zwischen zwei Räumen einen offenen Durchgang ohne Wand
+   oder Tür, bis 1,5 m breit, schließt PadSpan den Umriss darüber und behält die Lücke als Öffnung;
+   die Meldung nach dem Scan bittet dich zu prüfen, ob es ein Durchgang ist und kein Glas. Eine Tasche
+   hinter einer Lücke, die nur fehlende Wandstücke schließen (eine Nische, ein Erker oder ein durch eine
+   Türöffnung gesehener Flur: ein Scan kann sie nicht unterscheiden), bleibt im Raum, und die Meldung
+   nach dem Scan bittet dich zu prüfen, ob sie zum Raum gehört; um einen Kaminvorsprung mit fehlenden
+   Seiten geht der Umriss herum.
+   Ein Scan eines ganzen Stockwerks, dessen Räume auf mehreren Grundrissen nachgezeichnet sind,
+   korrigiert jeden Grundriss nach seinen eigenen Räumen, in einem Zug mit einem Rückgängig; hat der
+   Scan einen Umriss um sie alle, werden die Grundrisse zusammen korrigiert, als ein Stockwerk, und
+   die Prüfung sagt es. Hak dort einen Grundriss ab, um ihn zu lassen, wie er ist.
+   Nennt der Scan selbst die Art seines Raums (ein USDZ
    oder RoomPlan JSON ab iOS 17), oder passen zwei Räume etwa gleich gut, fragt PadSpan vor dem
    Zeichnen, welcher Raum es ist, die passenden Räume zuerst. Ein DXF, das in Fuß oder Zoll gezeichnet
    scheint, während sein Kopf Meter sagt (oder umgekehrt), wird vor dem Zeichnen so benannt: **In Fuß
@@ -424,6 +438,130 @@ Zwei weitere Wege, im Modus Erweitert, unter **Karten → Aufteilung**:
 [Dein Saugroboter hat deinen Grundriss schon gezeichnet](https://padspan.traks.ca/guides/robot-vacuum-floor-plan/)
 gehen weiter. [Mehr aus deinem Saugroboter herausholen, mit PadSpan](https://padspan.traks.ca/guides/robot-vacuum/)
 geht alles, was unten über den Saugroboter steht, in der Reihenfolge durch, in der du darauf triffst.
+
+### Galerien in einem Raumscan
+
+Eine Galerie (ein Loft, eine Empore) über einem offenen Raum zeigt sich in einem Scan, der seine
+Höhen behält. Exportiere den Scan in OpenPlan3D als **Full Dataset ZIP** und gib PadSpan diese ZIP:
+Es liest den Scan darin (`room.json`) mit allen Höhen. Wie groß die ZIP mit ihren Fotos auch ist, gesendet
+wird nur der Scan darin. (USDZ, RoomPlan-JSON und DXF werden gelesen wie bisher.) Scanne den Raum langsam von seinem Boden aus und richte das Handy auch auf Geländer und
+Kante der Galerie; wer auch oben auf der Galerie ihren Boden scannt, macht PadSpan sicherer.
+
+Wo die Höhen eine Galerie zeigen (ein Geländer weit oben, Wände, die auf ihr stehen, ihr eigener
+Boden, Wände, die darunter niedriger sind als daneben), sagt es die Zeile des Scans in **Karten →
+Bibliothek**: **Dieser Scan zeigt 2 Galerien**. **Galerien ansehen** zeichnet jede über den Scan,
+ihre offenen Kanten durchgezogen, wo ein Geländer gesehen wurde, gestrichelt, wo keines, und sagt,
+wie hoch ihr Boden über dem Boden darunter liegt. Miss das mit einem Maßband nach: Es ist das Maß
+des Scans.
+
+- **Behalten** setzt die Galerie ins Haus, nach einer Sicherung. Sie kommt auf die Etage des Hauses
+  in ihrer Höhe (eine Etage, deren Grundhöhe höchstens 0,35 m davon abweicht, wie es unter
+  **Etagenhöhen** steht), als Raum mit einem Namen deiner Wahl, dort, wo der Scan liegt. Ein dort
+  schon gezeichneter Raum gilt als die Galerie. Ihre offenen Kanten werden Signalwände **Offen
+  (Galerie)**, mit Geländer, wo der Scan eines gesehen hat, und der Raum darunter bekommt seine volle
+  Höhe (**Ceiling height**, **Reicht bis**), damit das 3D-Haus den offenen Teil hoch zeichnet.
+- **Keine Galerie** legt sie beiseite; im Haus ändert sich nichts.
+- **Rückgängig** nimmt zurück, was „Behalten“ geschrieben hat, jedes nur, solange es so ist, wie
+  „Behalten“ es hinterlassen hat (ein Raum, in den du seitdem einen Empfänger gesetzt oder den du
+  umgeformt hast, bleibt). Die Sicherung liegt unter **Verwalten → Daten → Sichern und
+  Wiederherstellen**.
+
+„Behalten“ wartet, bis der Scan an seinem Grundriss ausgerichtet ist (beim Hinzufügen ohne Zweifel,
+wie herum, auf seinen Raum gelegt, oder von Hand ausgerichtet, über **Größe des Grundrisses prüfen**), damit die Galerie
+dort landet, wo sie wirklich ist. Es braucht auch eine Etage in der Höhe der Galerie: PadSpan legt
+nie eine Etage an. Ist die Galerie eine eigene Ebene, lege sie in Home Assistant als Etage an
+(Einstellungen → Bereiche, Labels & Zonen), gib ihr ihre Höhe als **Grundhöhe** unter
+**Etagenhöhen**, und „Behalten“ setzt die Galerie dorthin.
+
+### Ein Scan mehrerer Geschosse, gebogene Wände und Raumnamen
+
+Ein RoomPlan-Scan, der eine Treppe hinauf aufgenommen wurde, hält mehr als ein Geschoss. Jedes
+Geschoss ist jetzt eine eigene Etage: Fügst du so einen Scan hinzu, fragt der Scan-Schritt **Dieser
+Scan hat mehrere Geschosse. Welches ist die oben gewählte Etage?** und nennt jedes mit dem Namen,
+den die Scan-App ihm gibt, wo die Datei einen hat (sonst **Geschoss 1**, **Geschoss 2**, mit seiner
+Höhe über dem untersten), und zeichnet nur dieses Geschoss. Die Meldung danach sagt, auf welche
+Etage jedes andere Geschoss gehört, nach der Reihenfolge deiner Etagen (das Geschoss darüber auf die
+Etage darüber); wähle diese Etage und nimm dieselbe Datei noch einmal, dann wird ihr Geschoss ohne
+Frage gezeichnet. Weichen die Höhen der Geschosse in der Datei um mehr als 0,6 m von deinen
+**Etagenhöhen** ab, sagt sie das. Ein Scan mit einem Geschoss wird gelesen wie immer.
+
+Eine Wand, die der Scan als gebogen gesehen hat, wird als kurze gerade Stücke entlang ihrer Biegung
+gezeichnet, wo beide Enden an die Wände daneben stoßen; sonst bleibt sie eine gerade Linie zwischen
+ihren Enden, wie bisher. Wände werden nie rechtwinklig gemacht: Eine schräge Wand behält ihren
+Winkel.
+
+Eine Wand, deren Oberkante entlang der Wand schräg verläuft oder springt (eine Decke, die über dem
+offenen Teil eines Raums höher springt), bleibt mit ihrer Oberkante beim Scan. Das 3D-Haus hält eine
+Höhe je Raum, also wird sie dort noch nicht gezeichnet.
+
+RoomPlan benennt die Räume, die es erkennt (Küche, Schlafzimmer, Wohnzimmer, Esszimmer, Bad).
+Zeichnest du einen Raum auf einem gescannten Grundriss, wird ein gescannter Umriss, dessen Name
+diesen Raum meint, dafür angeboten: **Den Umriss verwenden, den der Scan Küche nennt, für …**.
+Umbenannt wird nichts.
+
+### Treppen in einem Raumscan
+
+Wo ein RoomPlan-Scan eine Treppe nennt, sagt es seine Zeile in **Karten → Bibliothek**: **Dieser
+Scan zeigt eine Treppe**. **Treppe ansehen** zeichnet jeden Lauf über den Scan, seine Steighöhe
+(miss sie mit einem Maßband nach) und wohin er gehört: Eine Treppe gehört zu der Etage, von der sie
+nach oben führt, also kommt ein Lauf, der auf dem Boden des Scans steht, dorthin und führt zur Etage
+darüber, und einer, dessen oberes Ende auf dem Boden des Scans liegt, auf die Etage darunter.
+
+- **Behalten** setzt den Lauf als gerade Treppe in Live Aboard, nach einer Sicherung, dort, wo der
+  Scan liegt. Ein Scan weiß nicht, welches Ende unten ist: Prüf das in **Einrichten** (Furnish) von Live Aboard
+  und dreh die Treppe, wenn nötig. Ein Lauf, der dort schon steht, wird nicht doppelt angelegt.
+- **Keine Treppe** legt ihn beiseite; nichts ändert sich.
+- **Rückgängig** nimmt das Stück wieder weg, solange es so ist, wie „Behalten“ es hinterlassen hat.
+
+„Behalten“ wartet, bis der Scan an seinem Grundriss ausgerichtet ist, Live Aboard an ist
+(**Einstellungen → Funktionen**) und du PadSpan Pro oder das Add-on Erweiterte Kartenerstellung hast,
+und sagt, was fehlt.
+
+### Scan-Verlauf: Jeder Scan eines Ortes baut auf den früheren auf
+
+Jeder Scan, den du hinzufügst, behält einen Eintrag: wann, welche Art Datei, was ihn gemacht hat, wo
+die Datei es sagt, die Etage und die Räume, die er abdeckt, wo er hingelegt wurde, alles, was er
+gesehen hat (Wände mit ihren Höhen und Oberkanten, Türen, Fenster und Öffnungen mit ihren Höhen,
+Treppen, Möbel, Bodenflächen, Raumnamen) und die Grundrisse, die nach ihm korrigiert wurden
+(**Größe des Grundrisses prüfen**). Die Zeile des Scans zeigt wann und woher in einer Zeile. Der
+Eintrag bleibt, wenn der Grundriss des Scans gelöscht wird. Scans aus früheren Versionen werden aus
+ihren Grundrissen gelesen, wie sie sind.
+
+Ein Raum, ein offener Bereich oder eine Etage, die mehr als einmal gescannt wurde, ist ein Ort
+(dieselben Räume, oder Umrisse, die sich größtenteils decken), und seine Scans bauen aufeinander auf,
+der älteste zuerst:
+
+- Jeder Scan wird an den schon bekannten Wänden und ihren Türen ausgerichtet, im Rahmen des Hauses;
+  der erste liegt, wo er hingelegt wurde, und das Haus bewegt sich nie.
+- Jedes Detail wird nach seiner Lage zugeordnet (nie nach den IDs der Scan-App, die sich von Scan zu
+  Scan ändern): eine Wand innerhalb des eigenen Fehlers eines Scans (5 cm) von einer bekannten Wand,
+  eine Tür oder ein Fenster innerhalb 0,5 m, ein Möbel oder eine Treppe derselben Art innerhalb 0,6 m,
+  eine Bodenfläche in derselben Höhe, ein Raumname innerhalb 1,5 m.
+- Was ein späterer Scan hinzufügt, bleibt, was er teilt, wird bestätigt, und nichts, was ein früherer
+  Scan gesehen hat, geht verloren, weil ein späterer es nicht gesehen hat. Eine Wand behält das
+  Meiste, was ein Scan von ihr gesehen hat: ihr längstes Stück, ihre höchste Oberkante.
+- Zwei Dateien aus einer Aufnahme (ein DXF und das RoomPlan-JSON desselben Scans) sind ein Scan:
+  Ihre Wände liegen fast überall auf den Zentimeter übereinander, was zwei getrennte Scans nie tun.
+
+Die Zeile des Scans sagt **Ein neuer Scan von …**, und **Den Ort ansehen** zeichnet, was die Scans
+zusammen wissen, über diesen Scan, sagt, wie viele Details zwei oder mehr Aufnahmen bestätigen,
+listet jeden Scan mit dem, was er hinzugefügt hat (einer, der doppelt exportiert wurde, zählt einmal),
+und sagt, welche Galerien die Scans zusammen zeigen: Die Galeriesuche liest sie alle auf einmal, so
+wird eine Galerie gefunden, die jeder nur zum Teil gesehen hat, und auf der Zeile des neuesten Scans
+unter **Galerien ansehen** angeboten.
+
+- Eine Wand mehr als 5 cm (und höchstens 0,6 m) neben der Stelle, wo frühere Scans sie hatten, oder
+  eine Treppe an anderer Stelle, ist eine Änderung: **Die des späteren Scans übernehmen** oder **Das
+  Bisherige behalten**. Möbel an anderer Stelle werden auch gezeigt; **Gesehen: wo es jetzt steht**
+  behält die spätere Stelle.
+- **Weglassen** nimmt einen Scan aus dem Ort heraus (**Wieder aufnehmen** holt ihn zurück).
+- **Neuen Umriss übernehmen** gibt einem Raum den Umriss des neuen Scans, auf den Ort gelegt, nach
+  einer Sicherung, auch auf seinem Grundriss; **Wie gezeichnet lassen** lässt ihn; **Rückgängig**
+  setzt ihn zurück. Empfänger, Kalibrierpunkte, Signalwände und Möbel bleiben, wo sie sind.
+
+Vor jeder Antwort wird eine Sicherung angelegt. Ein Scan, dessen Umriss mehrere Räume umfasst (ein
+offener Grundriss), fügt trotzdem seine Details hinzu, kann aber keinem einzelnen Raum seinen Umriss
+geben.
 
 ### Die Karte des Saugroboters auf einer Etage mit Räumen
 
@@ -1205,6 +1343,37 @@ der Karte schieben würde. **Compare Maps** in der Bibliothek bewertet, wie gut 
 
 Der Modus Einfach hat keinen Reiter „Etagen ausrichten“: Stell den Modus-Knopf auf Erweitert, um Etagen
 auszurichten.
+
+### Etagen übereinander: die Prüfung
+
+Mit zwei oder mehr Etagen im Haus beginnt **Karten → Bibliothek** mit einer Zeile, **Etagen
+übereinander**, die jede Etage gegen die darunter prüft, mit dem, was das Haus schon hat, das
+Stärkste zuerst:
+
+1. **Ein Scan beider Geschosse**: Eine Aufnahme misst beide Etagen in einem Rahmen, also sagt die
+   Lage der Wände seines anderen Geschosses, wo diese Etage wirklich ist.
+2. **Das Treppenhaus auf beiden Etagen**: Ein nach der Treppe benannter Raum (Stairs, Stairwell,
+   Treppe, Escalier, Trap) auf beiden Etagen ist dasselbe Loch in beiden Decken.
+3. **Die Außenwände**: Eine obere Etage steht auf den Wänden darunter, wo sie nicht übersteht oder
+   zurückspringt.
+
+Jede Quelle bekommt dieselbe Frage: Wo liegen die Linien der oberen Etage am besten auf denen der
+unteren, mit einer kleinen Drehung und Verschiebung? Sie spricht nur, wenn danach mindestens die
+Hälfte darauf liegt, und nennt die Etage nur dann verschoben, wo die Verschiebung manche ihrer
+Linien um eine Wandstärke (15 cm) oder mehr bewegt und mindestens die Hälfte dessen auflegt, was
+daneben lag. Die Zeile sagt für jedes Paar, ob die Etage passt, verschoben ist (um wie viel und in
+welche Richtung auf den Grundrissen: links, rechts, oben, unten), oder ob es nicht reicht, um es zu
+sagen, und was es sagen würde.
+
+Wo eine Etage verschoben ist, listet **Ansehen**, was sich bewegen würde, und der Knopf **…
+verschieben** (mit dem Namen der Etage) bewegt sie als Ganzes, nach einer Sicherung: ihre Grundrisse (so bewegt sich jedes
+Bild mit) und alles, was auf dieser Etage gespeichert ist, Räume, Empfänger, Lichter und Sensoren,
+Beacons, Signalwände, Unterzonen, Kalibrierpunkte und die Möbel, Treppen und Türen von Live Aboard.
+Die Etage darunter bewegt sich nie. Die Karte des Saugroboters und die Punkte, die er aufgezeichnet
+hat, bleiben, wo sie sind: Richte den Saugroboter danach neu aus. **Letzte Verschiebung rückgängig**
+setzt alles zurück, bis ein Grundriss dieser Etage wieder bewegt wird. Wo die Hinweise sich
+widersprechen oder nur wenige Außenwände passen, sagt die Karte das, und **Trotzdem verschieben**
+verlangt einen zweiten Druck.
 
 ## Später ändern
 

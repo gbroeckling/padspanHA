@@ -14,6 +14,11 @@
 - subzone_from_piece: a sub-zone over a Live Aboard furniture piece's
   footprint (the bed, the couch), read from house3d_store; the piece itself
   is never written.
+- radar_add / radar_update / radar_remove: admin only, refused while off. A
+  radar is a spot in metres on its floor with its presence and distance
+  sensors and an optional facing (subzones.radar_overlay); its room is the
+  fabric room it watches (subzones.radar_room: a little ahead of it when it
+  has a facing), worked out again whenever it is saved.
 """
 
 from __future__ import annotations
@@ -23,7 +28,9 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
 from .const import DATA_FABRIC, DOMAIN
-from .subzones import ZoneError, async_get_store, centre_of, enabled, get_monitor, piece_footprint, room_at
+from .subzones import (
+    ZoneError, async_get_store, centre_of, enabled, get_monitor, normalise_radar, piece_footprint, radar_room, room_at,
+)
 
 OFF_CODE = "subzones_off"
 OFF_MESSAGE = "Sub-zones are off. Turn them on in Manage → HA Entities → Entity Publishing Controls."
@@ -47,11 +54,25 @@ def _with_room(hass: HomeAssistant, zone: dict) -> dict:
     return {**zone, "room": room_at(fab.rooms_flat() if fab else {}, str(zone.get("floor_id") or ""), x, y, innermost_on(hass))}
 
 
+def _radar_room(hass: HomeAssistant, radar: dict) -> dict:
+    fab = hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
+    try:
+        r = normalise_radar("_", radar)
+    except ZoneError:
+        return radar           # the add itself says what is wrong
+    from .fabric_refresh import innermost_on  # noqa: PLC0415
+    return {**radar, "room": radar_room(fab.rooms_flat() if fab else {}, r, innermost_on(hass))}
+
+
 def _payload(hass: HomeAssistant, store) -> dict:
     coord = hass.data.get(DOMAIN, {}).get("presence_coordinator")
-    members = get_monitor(hass).current(hass, coord) if coord is not None else {}
-    return {"enabled": enabled(hass),
-            "zones": [{**z, "people": members.get(zid, [])} for zid, z in store.zones().items()]}
+    mon = get_monitor(hass)
+    members = mon.current(hass, coord) if coord is not None else {}
+    out = {"enabled": enabled(hass),
+           "zones": [{**z, "people": members.get(zid, [])} for zid, z in store.zones().items()]}
+    if store.radars():
+        out["radars"] = [{**r, "status": mon.radar_status.get(rid, "waiting")} for rid, r in store.radars().items()]
+    return out
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/subzones_list"})
@@ -69,21 +90,23 @@ def _own_sensor(hass: HomeAssistant, eid: str) -> bool:
     return bool(ent is not None and getattr(ent, "platform", None) == DOMAIN)
 
 
-async def _write(hass: HomeAssistant, connection, msg, zid: str | None, zone: dict) -> None:
+async def _write(hass: HomeAssistant, connection, msg, zid: str | None, zone: dict, kind: str = "zones") -> None:
     if not enabled(hass):
         connection.send_error(msg["id"], OFF_CODE, OFF_MESSAGE)
         return
-    sensor = str(zone.get("sensor") or "").strip()
-    if sensor and _own_sensor(hass, sensor):
-        connection.send_error(msg["id"], "invalid", "A sub-zone's presence sensor can't be one of PadSpan's own sensors.")
-        return
+    for field in (("sensor",) if kind == "zones" else ("presence", "distance")):
+        sensor = str(zone.get(field) or "").strip()
+        if sensor and _own_sensor(hass, sensor):
+            connection.send_error(msg["id"], "invalid", "A sub-zone's presence sensor can't be one of PadSpan's own sensors."
+                                  if kind == "zones" else "A radar's sensors can't be PadSpan's own sensors.")
+            return
     store = await async_get_store(hass)
     try:
-        z = await store.async_put(zid, _with_room(hass, zone))
+        z = await store.async_put(zid, _with_room(hass, zone) if kind == "zones" else _radar_room(hass, zone), kind)
     except ZoneError as err:
         connection.send_error(msg["id"], "invalid", str(err))
         return
-    connection.send_result(msg["id"], {"zone": z, **_payload(hass, store)})
+    connection.send_result(msg["id"], {"zone" if kind == "zones" else "radar": z, **_payload(hass, store)})
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/subzone_add", vol.Required("zone"): dict})
@@ -159,4 +182,42 @@ async def ws_subzone_from_piece(hass: HomeAssistant, connection, msg) -> None:
         "points_m": piece_footprint(piece), "piece_id": msg["piece_id"]})
 
 
-WS_COMMANDS = (ws_subzones_list, ws_subzone_add, ws_subzone_update, ws_subzone_remove, ws_subzone_from_piece)
+@websocket_api.websocket_command({"type": "padspan_ha/radar_add", vol.Required("radar"): dict})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_radar_add(hass: HomeAssistant, connection, msg) -> None:
+    """Place a distance radar on its floor: its spot, and optionally its sensors and facing."""
+    await _write(hass, connection, msg, None, msg["radar"], "radars")
+
+
+@websocket_api.websocket_command({"type": "padspan_ha/radar_update", vol.Required("radar_id"): str,
+                                  vol.Required("radar"): dict})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_radar_update(hass: HomeAssistant, connection, msg) -> None:
+    """The whole radar, changed fields merged over what is stored."""
+    store = await async_get_store(hass)
+    old = store.radars().get(msg["radar_id"])
+    if old is None:
+        connection.send_error(msg["id"], "not_found", "That radar isn't there any more.")
+        return
+    await _write(hass, connection, msg, msg["radar_id"], {**old, **msg["radar"]}, "radars")
+
+
+@websocket_api.websocket_command({"type": "padspan_ha/radar_remove", vol.Required("radar_id"): str})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_radar_remove(hass: HomeAssistant, connection, msg) -> None:
+    """Take a radar off the plan."""
+    if not enabled(hass):
+        connection.send_error(msg["id"], OFF_CODE, OFF_MESSAGE)
+        return
+    store = await async_get_store(hass)
+    if not await store.async_remove(msg["radar_id"], "radars"):
+        connection.send_error(msg["id"], "not_found", "That radar isn't there any more.")
+        return
+    connection.send_result(msg["id"], {"removed": msg["radar_id"], **_payload(hass, store)})
+
+
+WS_COMMANDS = (ws_subzones_list, ws_subzone_add, ws_subzone_update, ws_subzone_remove, ws_subzone_from_piece,
+               ws_radar_add, ws_radar_update, ws_radar_remove)

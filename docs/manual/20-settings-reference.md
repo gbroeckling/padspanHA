@@ -15,7 +15,7 @@ screens), and a test fails when they and the code disagree.
 - **Most settings save at once** and take effect at the next update, with no restart. The ones that
   need more say so on their card (the Atlas's sidebar entry needs a Home Assistant restart; a newly
   ticked kind of entity needs PadSpan to reload).
-- **With Enhanced security on** (on for a new install), only a Home Assistant administrator can change
+- **With Enhanced security on** (off until an administrator turns it on), only a Home Assistant administrator can change
   PadSpan's shared setup. A few settings are an administrator's whatever it says: Enhanced security
   itself, who sees PadSpan, the usage report, Vacation Mode, guest tags, the AI and the shared furniture library, who
   shows in Live Aboard, and ESPresense Companion's address.
@@ -101,6 +101,7 @@ folding heading on that tab.
 | Positioning Choices: Use the rooms' connections | off | on or off | A move between two rooms with no way between them, worked out from the doors, doorways, open edges and stairs you drew and the ways your robovac drove, needs every vote (two rooms drawn wall to wall keep the usual rule); a move from a loft to the room it looks into needs every vote too. Only where PadSpan's own test in this house finds that better than the usual 8 m rule. | `positioning_room_connections` |
 | Positioning Choices: Closed doors are walls | off | on or off | With the rooms' connections in use, a door with a sensor linked to it on the map (a door drawn in Live Aboard only when its sensor is on a map wall too) that has read shut for longer than the time set below is a wall: a move between the two rooms it joins needs every vote, unless another way joins them. A door with no sensor, or a sensor that can't be read, counts as open; an opening with no door must be drawn as an opening. | `closed_doors_are_walls` |
 | Positioning Choices: A door counts as a wall once shut longer than | 60 | 10 to 600 | Seconds a door must read shut before Closed doors are walls takes it as a wall, counted from when its sensor last changed, and never fewer than the Room Change Delay. | `closed_doors_delay_s` |
+| Positioning Choices: Parked things outside show as Outside | off | on or off | A beacon or tag not linked to a person in Home Assistant (a car's, say) that came back from away and is heard only faintly from inside is in your outdoor area (an area such as Outside or Garden on an outdoor floor), or in no room, instead of the nearest room. A tag heard well inside for over half a minute since it came back, or not away since Home Assistant started, stays where it is. Phones, watches, earbuds, guest tags and the robovac's beacon are placed as before. | `positioning_parked_outside` |
 | Walk a Room (Calibration): Add a "Walk a room" tab to Calibration | on | on or off | Adds Walk a room to Calibration. | `calibration_room_walk` |
 | Distance Calibration: Reference power | -59 | -100 to 0 | Signal strength in dBm at 1 metre, for the distance sensors. | `ref_power` |
 | Distance Calibration: Path-loss exponent | 2.5 | 1 to 4 | How fast the signal falls with distance, for the distance sensors: about 2 in the open, 2.5 to 3.5 indoors. | `path_loss_exp` |
@@ -150,7 +151,7 @@ folding heading on that tab.
 | Card: control | Default | Range or choices | What it does | Key |
 |---|---|---|---|---|
 | Update Check | on | on or off | The daily check for a new version ([chapter 3](03-install-update-uninstall.md)). | `update_check_enabled` |
-| Enhanced security | off | on or off | Only an administrator can change PadSpan's shared setup. On for a new install; a home set up before November 2026 keeps what it had. | `enhanced_security` |
+| Enhanced security | off | on or off | Only an administrator can change PadSpan's shared setup. Off until an administrator turns it on, a new install too. | `enhanced_security` |
 | Who sees PadSpan: Administrators only | off | on or off | PadSpan HA and the Atlas in the sidebar for administrators only, at once ([chapter 21](21-users-and-security.md)). An administrator's choice, always. | `panels_admin_only` |
 | Help improve PadSpan | off | on or off | The opt-in daily usage report. A free licence (trial, tester, free year) keeps it on until the licence ends. | `telemetry_enabled` |
 | Help improve PadSpan: Where you heard of PadSpan | empty |  | Your answer, one word from a fixed list, sent with the report. Empty: not said. | `telemetry_heard` |

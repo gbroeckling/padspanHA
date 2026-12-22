@@ -102,7 +102,8 @@ function preview(p, h) {
   }
   const other = FLOOR.find(m => m.id === p.hand.with), mode = other.kind === "plan" ? "plan" : "place";
   const used = (p.hand.pairs || []).filter(x => x[2] === true).length;
-  const hand = { with: other, mode, ...HAND, corners: { scan: SCAN_CORNERS, other: corners(other.id) }, ...(mode === "plan" ? { overlay: p.hand.overlay || START } : {}) };
+  const hand = { with: other, mode, ...HAND, corners: { scan: SCAN_CORNERS, other: corners(other.id) }, ...(mode === "plan" ? { overlay: p.hand.overlay || START } : {}),
+    ...(h.box ? { box: true } : {}) };
   if (!p.hand.overlay && used < 2) return { ...base, map_id: other.id, room: p.room || null, plan: other.name, hand };
   if (p.hand.pairs) {
     const all = h.misses || [1, 2, 42.5, 3, 1.5, 2.5];
@@ -119,7 +120,7 @@ function preview(p, h) {
 }
 
 function house(o = {}) {
-  const calls = [], h = { calls, saved: o.saved || null, misses: o.misses, told: [] };
+  const calls = [], h = { calls, saved: o.saved || null, misses: o.misses, told: [], box: !!o.box };
   const state = {
     complexity: "advanced", mapsTab: "library", dataMode: "live", view: "maps", kioskMode: false, settings: { setup_progress: {} }, _mapsLoaded: true, _modelLoaded: true,
     calibration: { points: [] }, maps: { list: JSON.parse(JSON.stringify([N1, S1, RV, S2])) },
@@ -169,6 +170,16 @@ async function opened(h) {
   q(root, '[data-scanfix="hand-open"]').click();
   await settle();
   return render(h);
+}
+
+// ── A scan with no room outline (2026-12-21): the box round its walls, a frame over its own picture, not a filled room ──
+{
+  const h = house({ box: true });
+  const root = await opened(h);
+  const poly = q(q(root, '[data-lineup="scan"]'), "polygon"), style = (poly && poly.getAttribute("style")) || "";
+  check("Overlay: a scan with no outline is drawn by its walls' box, a dashed frame", style.includes("fill:none") && style.includes("stroke-dasharray"), style);
+  const plain = q(q(await opened(house()), '[data-lineup="scan"]'), "polygon").getAttribute("style");
+  check("Overlay: a scan with its outline is drawn filled, as before", plain.includes("fill:rgba(82,183,136,0.22)"), plain);
 }
 
 // ── Laid over the plan ──

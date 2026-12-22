@@ -34,7 +34,7 @@ from .bluetooth_live import get_bluetooth_live
 from .ws_common import require_admin_if_enhanced, _LIGHT_SHAPE_KINDS, _OBJECT_HISTORY_DAYS_DEFAULT, _OBJECT_HISTORY_DAY_CHOICES, _get_settings, _invalidate_snapshot_cache
 from .quiet_errors import note as _quiet_error
 from .util import address_refusal
-from .ws_common import id_text, name_text, shallow, SETTINGS_LIST_MAX
+from .ws_common import id_text, name_text, shallow, trim_if_enhanced_security, trims_for, SETTINGS_LIST_MAX
 
 # A setting's list or map of ids, addresses or rules: far longer than a home's
 # (its longest holds 14), never nested past ws_common.DEPTH_MAX.
@@ -684,6 +684,7 @@ _EVERYONE_KEYS = frozenset({
 @websocket_api.websocket_command({"type": "padspan_ha/settings_get"})
 
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
     from .presence_coordinator import PresenceCoordinator  # noqa: PLC0415
     # From the free basics' moment, Live Aboard comes on once with the next read (settings_store.free_basics_3d_once).
@@ -751,6 +752,7 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("positioning_room_connections"): bool,   # the room vote by the rooms' connections, if proven here
         vol.Optional("closed_doors_are_walls"): bool,         # ...with a door read shut a wall
         vol.Optional("closed_doors_delay_s"): vol.Coerce(float),  # ...once shut this long
+        vol.Optional("positioning_parked_outside"): bool,     # things nobody carries, outside: Outside, not the nearest room
         vol.Optional("robot_build_rugs"): bool,               # Build from the robot's map: its rugs
         vol.Optional("robot_build_furniture"): bool,          # ...and its furniture
         vol.Optional("calibration_room_walk"): bool,          # Calibration's "Walk a room" tab
@@ -965,6 +967,7 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
     }
 )
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
     """Persist one or more settings changes.
 
@@ -1183,7 +1186,7 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
             payload["positioning_room_floor"] = bool(msg.get("positioning_room_floor"))
         for _pk in ("positioning_stay_put", "positioning_floor_choice", "positioning_signal_map",
                     "positioning_floor_loss", "positioning_heights", "positioning_stairs", "positioning_room_connections",
-                    "closed_doors_are_walls"):
+                    "closed_doors_are_walls", "positioning_parked_outside"):
             if _pk in msg:
                 payload[_pk] = bool(msg.get(_pk))
         if "closed_doors_delay_s" in msg:
@@ -1262,10 +1265,13 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                 # following alone used to produce no entities and the device never
                 # surfaced outside the panel.  Label = advertised BLE name when we
                 # can see one, else a readable fallback derived from the key.
+                # Not from a caller Enhanced security trims: a label makes the device's Home Assistant entities, whose
+                # ids and attributes carry its address, and labelling is an administrator's while the switch is on.
+                # Their Follow works without one (the list, the Follow screen, Lost & Found go by the key).
                 try:
                     _added_f = set(_new_followed) - _old_followed
                     _obj_store_f = hass.data.get(DOMAIN, {}).get(DATA_OBJECTS)
-                    if _added_f and _obj_store_f:
+                    if _added_f and _obj_store_f and not trims_for(hass, connection):
                         _name_by_mac: dict[str, str] = {}
                         try:
                             _bl_f = get_bluetooth_live(hass)

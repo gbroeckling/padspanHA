@@ -150,7 +150,7 @@ async function ask(ctx, s) {
   if (ov && h.mode === "overlay" && !h.ov) { h.ov = { factor: ov.factor.slice(), turn_rad: ov.turn_rad, at: ov.at.slice() }; h.f0 = ov.at.slice(); }
   if (ov && !h.f0) h.f0 = ov.at.slice();
   // The scan's outline and the traced room, kept from the last answer that had them: a refused line-up still draws.
-  if (r && r.hand && Array.isArray(r.hand.outline_m)) h.shape = { outline_m: r.hand.outline_m, centre_m: r.hand.centre_m, drawn: r.hand.drawn, corners: r.hand.corners };
+  if (r && r.hand && Array.isArray(r.hand.outline_m)) h.shape = { outline_m: r.hand.outline_m, centre_m: r.hand.centre_m, drawn: r.hand.drawn, corners: r.hand.corners, box: !!r.hand.box };
   if (r && r.ok !== false && r.outline && r.outline.chosen) h.outline = r.outline.chosen;
   ctx.actions.renderRooms();
 }
@@ -219,8 +219,10 @@ function overlayStage(ctx, s, opts, scanMap, plan) {
   const scanG = svgEl("g", { transform: pose(L), "data-lineup": "scan", style: "cursor:grab" });
   const surl = ctx.helpers.mapImageUrl ? ctx.helpers.mapImageUrl(scanMap) : null;
   if (surl) scanG.appendChild(svgEl("image", { href: surl, x: 0, y: 0, width: A, height: D, preserveAspectRatio: "none", opacity: "0.55" }));
+  // A scan with no room outline (the server's `box`): the box round its walls, a frame only, the walls drawn inside it.
   scanG.appendChild(svgEl("polygon", { points: hd.outline_m.map(q => q.join(",")).join(" "),
-    style: "fill:rgba(82,183,136,0.22);stroke:#52b788;stroke-width:2.5;vector-effect:non-scaling-stroke" }));
+    style: hd.box ? "fill:none;stroke:#52b788;stroke-width:1.5;stroke-dasharray:4 4;vector-effect:non-scaling-stroke"
+      : "fill:rgba(82,183,136,0.22);stroke:#52b788;stroke-width:2.5;vector-effect:non-scaling-stroke" }));
   svg.appendChild(scanG);
   box.appendChild(svg);
   // A drag: the scan follows the pointer (metres per screen pixel from the drawing's own size), the server is asked

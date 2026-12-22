@@ -1208,6 +1208,16 @@ def _scan_stale(m: dict[str, Any]) -> None:
         sc.pop("furniture", None)
         sc.pop("rooms", None)
         sc.pop("corners", None)
+        # The lofts it shows (scan_lofts.py) are places on the picture too: those asked or set aside go with their rise and
+        # hints; a kept one stays, without its picture places, for its Undo (what Keep wrote is in metres).
+        sc.pop("rises", None)
+        sc.pop("loft_hints", None)
+        kept = [{k: v for k, v in lf.items() if k not in ("outline", "edges")} for lf in sc.get("lofts") or []
+                if isinstance(lf, dict) and lf.get("state") == "kept"]
+        if kept:
+            sc["lofts"] = kept
+        else:
+            sc.pop("lofts", None)
 
 
 # What a plan is, where the person made it plain; no key: a proper, to-scale plan (the default, never asked).

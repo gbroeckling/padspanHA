@@ -317,6 +317,7 @@
 "Keep it as it is": "Le garder tel quel",
 "{room} (suggested)": "{room} (suggérée)",
 "Two rooms fit about as well: which room is this?": "Deux pièces conviennent à peu près aussi bien : quelle pièce est-ce ?",
+"Two places fit about as well, one or both of them several rooms together: which rooms does the scan cover? Pick one, and tick the others it covers.": "Deux emplacements conviennent à peu près aussi bien, l'un ou les deux étant plusieurs pièces ensemble : quelles pièces le scan couvre-t-il ? Choisissez-en une et cochez les autres qu'il couvre.",
 "The scan names this kind of room, so the rooms that match are listed first: which room is this?": "Le scan nomme ce type de pièce, les pièces correspondantes sont donc en tête de liste : quelle pièce est-ce ?",
 "Draw the plan": "Dessiner le plan",
 "Let PadSpan work it out": "Laisser PadSpan le trouver",
@@ -416,6 +417,7 @@
 "The room isn't a rectangle, so its walls can't give each direction its own scale: one scale is used both ways, from its area.": "La pièce n'est pas un rectangle, donc ses murs ne peuvent pas donner à chaque sens sa propre échelle : une seule échelle sert dans les deux sens, d'après sa surface.",
 "The scan now lies where {map} has it: turned {deg}°, moved {d}.": "Le scan est maintenant là où {map} le place : tourné de {deg}°, déplacé de {d}.",
 "This room is nearly square, so the scan could lie either way round on it, and each way gives the plan another size. Which way does it lie? Compare the green outline with the room.": "Cette pièce est presque carrée : le scan peut s’y poser dans un sens ou dans l’autre, et chaque sens donne au plan une autre taille. Dans quel sens est-elle ? Comparez le contour vert à la pièce.",
+"These rooms together are nearly square, so the scan could lie either way round on them, and each way gives the plans another size. Which way does it lie? Compare the green outline with the rooms.": "Ces pièces ensemble sont presque carrées, le scan pourrait donc s'y poser dans un sens ou dans l'autre, et chaque sens donne aux plans une autre taille. Dans quel sens est-il ? Comparez le contour vert avec les pièces.",
 "Turned a quarter": "Tourné d’un quart de tour",
 "As laid": "Tel que posé",
 "This scan was lined up with {map}.": "Ce scan a été aligné sur {map}.",
@@ -428,5 +430,36 @@
 "Drawn {pct}% too tall for its width: from one room, not yet confirmed.": "Dessiné {pct} % trop haut pour sa largeur : d’après une seule pièce, pas encore confirmé.",
 "Drawn {pct}% too tall for its width.": "Dessiné {pct} % trop haut pour sa largeur.",
 "Drawn {pct}% too wide for its height: from one room, not yet confirmed.": "Dessiné {pct} % trop large pour sa hauteur : d’après une seule pièce, pas encore confirmé.",
-"Drawn {pct}% too wide for its height.": "Dessiné {pct} % trop large pour sa hauteur."
+"Drawn {pct}% too wide for its height.": "Dessiné {pct} % trop large pour sa hauteur.",
+"It also covers:": "Il couvre aussi :",
+"Those rooms don't touch, so one scan can't cover them all. Pick rooms side by side, or let PadSpan work it out.": "Ces pièces ne se touchent pas, un seul scan ne peut donc pas toutes les couvrir. Choisissez des pièces côte à côte, ou laissez PadSpan le trouver.",
+"Corrected: {plan} is now {w} by {h}.": "Corrigé : {plan} fait maintenant {w} sur {h}.",
+"Each plan is corrected by its own rooms in the scan.": "Chaque plan est corrigé d'après ses propres pièces dans le scan.",
+"Some of the scan's rooms reach over two plans, so the plans are corrected together, as one floor.": "Certaines pièces du scan s'étendent sur deux plans, les plans sont donc corrigés ensemble, comme un seul étage.",
+"The scan has one outline round rooms on several plans, so it can't tell them apart: the plans are corrected together, as one floor.": "Le scan a un seul contour autour de pièces de plusieurs plans, il ne peut donc pas les distinguer : les plans sont corrigés ensemble, comme un seul étage.",
+"It lies turned on the floor, so it takes the floor's size with one scale both ways, not its stretch.": "Il est tourné sur l'étage : il prend donc la taille de l'étage avec une seule échelle dans les deux sens, pas son étirement.",
+"Left as it is.": "Laissé tel quel.",
+"Now {a} by {b}; corrected {c} by {d}. The scan covers {pct}% of its rooms.": "Maintenant {a} sur {b} ; corrigé {c} sur {d}. Le scan couvre {pct} % de ses pièces.",
+"Its outline was closed across {n} openings with no door (up to {w} wide): check each is an open passage, not glass.": {
+"one": "Son contour a été fermé à travers une ouverture sans porte ({w} de large) : vérifiez que c'est un passage ouvert, pas du verre.",
+"other": "Son contour a été fermé à travers {n} ouvertures sans porte (jusqu'à {w} de large) : vérifiez que chacune est un passage ouvert, pas du verre."
+},
+"Living room": "Salon",
+"Kitchen": "Cuisine",
+"Bedroom": "Chambre",
+"Bathroom": "Salle de bain",
+"Dining room": "Salle à manger",
+"Storey {n}": "Niveau {n}",
+"{name} ({h} up)": "{name} (à {h} de hauteur)",
+"This scan has several storeys. Which one is the floor chosen above?": "Ce scan a plusieurs niveaux. Lequel est l’étage choisi ci-dessus ?",
+"The scan also holds {storeys}: choose {floors} and pick the same file again to draw them there.": "Le scan contient aussi {storeys} : choisissez {floors} et reprenez le même fichier pour les y dessiner.",
+"Its storeys' heights don't match the floors' heights here: check Floor Heights in Mapping → Line up floors.": "Les hauteurs de ses niveaux ne correspondent pas à celles des étages ici : vérifiez « Hauteurs d’étage » dans Plans → Aligner les étages.",
+"It also holds {storeys}, with no floor of the house to go on.": "Il contient aussi {storeys}, sans étage de la maison où les placer.",
+"It is a new scan of {name}: its row in the Library shows what changed, and nothing moves until you say.": "Ce scan refait {name} : sa ligne dans « Bibliothèque » montre ce qui a changé, et rien ne bouge tant que vous ne le dites pas.",
+"an earlier scan": "un scan précédent",
+"One scan covers up to {n} rooms.": "Un scan couvre au plus {n} pièces.",
+"{n} spaces behind openings (up to {w} wide), closed only by walls the scan missed, were kept in the room: an alcove, a bay, or a hall seen through a doorway. Check each is part of the room.": {
+"one": "Un espace derrière une ouverture ({w} de large), fermé seulement par des murs que le scan a manqués, a été gardé dans la pièce : une alcôve, une avancée ou un couloir vu par une porte. Vérifiez qu'il fait partie de la pièce.",
+"other": "{n} espaces derrière des ouvertures (jusqu'à {w} de large), fermés seulement par des murs que le scan a manqués, ont été gardés dans la pièce : une alcôve, une avancée ou un couloir vu par une porte. Vérifiez que chacun fait partie de la pièce."
+}
 }

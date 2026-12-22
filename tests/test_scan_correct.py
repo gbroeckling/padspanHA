@@ -937,3 +937,57 @@ def test_the_panel_line_up_by_hand():
     assert lines, f"the harness itself failed:\n{res.stderr[-3000:]}"
     out = json.loads(lines[-1])
     assert len(out["cases"]) >= 55 and not out["failures"], json.dumps(out["failures"], indent=1)
+
+
+# ═══ review 2026-12-21 ═════════════════════════════════════════════════════════
+
+def test_a_scan_with_no_placement_is_refused_plainly_never_with_a_type_error(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Review C8: the box round a scan's walls needs its size; with no placement it is refused in the module's own words
+    ("This room scan has no size."), as the check and the line-up by hand are."""
+    sm, _t = _scan_map(_BAY)
+    for t in (None, {}, {"scale_x_m": None, "scale_y_m": 2.8}):
+        with pytest.raises(S.Refused) as err:
+            S._walls_box(sm, t)  # noqa: SLF001
+        assert err.value.code == "not_scan" and str(err.value) == "This room scan has no size.", t
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    ms.get_map("s1")["scan"].update(rooms=[], source="dxf")
+    del mdl.data["map_transforms"]["s1"]
+    for p in (_preview(h, conn), _hand_preview(h, conn, {"with": "n1"})):
+        assert p["ok"] is False and p["code"] == "not_scan" and p["message"] == "This room scan has no size.", p
+
+
+def _l_room_usdz(partition: bool = False) -> bytes:
+    """A RoomPlan USDZ of one L-shaped room, 7 x 6 m with a 3.5 x 3 m corner out of it (its notch's two walls, 6.5 m,
+    inside the rectangle round it), whose floor mesh doesn't close into one ring: its floor is only that rectangle.
+    `partition`: a wall across it besides (two rooms)."""
+    import io
+    import zipfile
+
+    from tests.test_roomplan_import import _floor_tf, _surface, _usd_matrix, _usdz, _wall_tf
+    L = [(0, 0), (7, 0), (7, 3), (3.5, 3), (3.5, 6), (0, 6)]
+    edges = [(L[i], L[(i + 1) % len(L)]) for i in range(len(L))] + ([((0, 3), (3.5, 3))] if partition else [])
+    walls = [_surface({"wall": {}}, _wall_tf((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))),
+                      [math.dist(a, b), 2.5, 0]) for a, b in edges]
+    buf = io.BytesIO(_usdz({"walls": walls}, forms=("Parametric",)))
+    pts = ", ".join(f"({x - 3.5}, {y - 3.0}, 0.0)" for x, y in L)
+    with zipfile.ZipFile(buf, "a") as z:
+        z.writestr("assets/Parametric/Floors/Floor0.usda",
+                   '#usda 1.0\ndef Xform "Floor0" (\n    customData = {\n        string Category = "Floor"\n        string UUID = "F-1"\n    }\n)\n{\n'
+                   '    def Mesh "Floor0"\n    {\n        int[] faceVertexIndices = []\n'
+                   f"        point3f[] points = [{pts}]\n        matrix4d xformOp:transform = {_usd_matrix(_floor_tf(3.5, 3.0))}\n    }}\n}}\n")
+    return buf.getvalue()
+
+
+def test_a_picked_l_shaped_room_whose_floor_is_only_its_rectangle_is_one_room():
+    """Review C7: an L-shaped room's USDZ whose floor mesh didn't close has only the rectangle round it for a floor, and
+    its own notch walls stand inside that rectangle: no evidence of partitions, so a room picked for it may take it (its
+    walls' own ring is its outline for the check). A wall across it besides is still two rooms."""
+    from custom_components.padspan_ha import roomplan_import as RP
+    parsed = RP.parse_roomplan(_l_room_usdz())
+    room = parsed["rooms"][0]
+    assert room.get("boxed") is True and len(room["points_m"]) == 4, room
+    frame = RP.plan_frame(parsed)
+    assert frame["rooms"][0]["boxed"] is True and RP.one_room(frame) is True
+    assert RP.one_room({**frame, "rooms": [{k: v for k, v in frame["rooms"][0].items() if k != "boxed"}]}) is False, \
+        "the rectangle as the room's own outline: its notch walls read as partitions"
+    assert RP.one_room(RP.plan_frame(RP.parse_roomplan(_l_room_usdz(partition=True)))) is False

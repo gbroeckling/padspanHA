@@ -28,14 +28,14 @@ def test_every_word_is_counted_somewhere_and_named_on_the_report_page():
     js = "".join(p.read_text(encoding="utf-8") for p in VIEWS.glob("*.js") if p.name != "installbase.js")
     page = (VIEWS / "installbase.js").read_text(encoding="utf-8")
     clean = {f"robot_dwell:{w}" for w in T.ROBOT_DWELL_WORDS if w.startswith("clean_")}
-    for e in sorted(T.LOCATION_EVENTS | T.STAY_PUT_EVENTS | clean):
+    for e in sorted(T.LOCATION_EVENTS | T.STAY_PUT_EVENTS | T.RADAR_DISTANCE_EVENTS | clean | {"robot_dwell:link_refused"}):
         assert f'"{e}"' in py + js, e
         assert re.search(rf'"{re.escape(e)}": "[^"]+"', page), e
     assert len(clean) == 9
 
 
 def test_nothing_of_a_house_gets_through():
-    for e in T.LOCATION_EVENTS:
+    for e in T.LOCATION_EVENTS | T.RADAR_DISTANCE_EVENTS:
         assert T.event_allowed(e) and re.fullmatch(r"[a-z_]+:[a-z_]+", e)
     for bad in ("adaptive:Kitchen", "radio_check:aa:bb:cc:dd:ee:ff", "location_line:", "switched_off:kitchen_receiver", "aged_points:111"):
         assert not T.event_allowed(bad), bad
@@ -118,3 +118,44 @@ def test_closed_doors_are_walls_is_reported_on_only_with_its_two_words():
         assert not T.event_allowed(bad), bad
     T.assert_shareable({"schema": 1, "install_id": "8f0d0f7e-2c8f-4c8a-9d1c-0f2c3d4e5f60",
                         "usage": {"closed_doors:held": 3, "closed_doors:not_alone": 1}})
+
+
+def test_a_radar_s_distance_is_counted_once_each_time_never_per_screen(monkeypatch):
+    """subzones.SubzoneMonitor.note_radars: a radar that starts placing the one person in its room, and one passed over
+    for two or more, once each time it starts, however many screens ask. Nothing else is counted there."""
+    from custom_components.padspan_ha import subzones as SZ
+    got = []
+    monkeypatch.setattr(T, "bump", lambda _h, name, n=1: got.append((name, n)) or True)
+    mon = SZ.SubzoneMonitor()
+    mon.note_radars(None, {"rd_1": "placed", "rd_2": "crowd", "rd_3": "waiting", "rd_4": "robovac"})
+    assert got == [("radar_distance:placed", 1), ("radar_distance:crowd", 1)]
+    got.clear()
+    for _screen in range(3):
+        mon.note_radars(None, {"rd_1": "placed", "rd_2": "crowd", "rd_3": "waiting", "rd_4": "robovac"})
+    assert got == [], "the same answer again counts nothing"
+    mon.note_radars(None, {"rd_1": "waiting", "rd_2": "placed", "rd_3": "crowd"})
+    mon.note_radars(None, {"rd_1": "placed", "rd_2": "placed", "rd_3": "crowd"})
+    assert got == [("radar_distance:placed", 1), ("radar_distance:crowd", 1), ("radar_distance:placed", 1)]
+
+
+def test_radars_linked_is_read_from_the_store_when_the_report_is_built():
+    """env.radars_linked: how many radars have a room and both sensors, sub-zones on; left out with none, so a house
+    without one sends the report it always did. Not counted by any screen, and the same after a restart."""
+    from custom_components.padspan_ha import subzones as SZ
+    from custom_components.padspan_ha.const import DATA_SETTINGS, DATA_SUBZONES, DOMAIN
+    from tests.test_telemetry import _hass
+    hass = _hass()
+    assert "radars_linked" not in T.build_payload(hass)["env"]
+    store = SZ.SubzoneStore.__new__(SZ.SubzoneStore)
+    full = {"floor_id": "main", "room": "Den", "x_m": 0, "y_m": 0, "presence": "binary_sensor.p", "distance": "sensor.d"}
+    store._data = {"zones": {}, "radars": {"rd_1": full, "rd_2": {**full, "distance": None}, "rd_3": {**full, "room": ""},
+                                           "rd_4": full}}
+    hass.data[DOMAIN][DATA_SUBZONES] = store
+    st = hass.data[DOMAIN][DATA_SETTINGS]
+    st.data = {**(st.data or {}), "subzones_enabled": True}
+    assert T.build_payload(hass)["env"]["radars_linked"] == 2
+    st.data = {**st.data, "subzones_enabled": False}
+    assert "radars_linked" not in T.build_payload(hass)["env"]
+    page = (VIEWS / "installbase.js").read_text(encoding="utf-8")
+    assert re.search(r'radars_linked: "[^"]+"', page)
+    assert "radar_distance:linked" not in T.RADAR_DISTANCE_EVENTS

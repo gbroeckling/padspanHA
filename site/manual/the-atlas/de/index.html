@@ -343,6 +343,12 @@ einmal, während sie starten, und sagt, welche Birne nie geantwortet hat.</li>
 <li><b>Der Schalter an der Wand funktioniert weiter.</b> PadSpan sieht den Strom kommen und stellt die
 Birnen ein. Ein Dimmer, der an der Wand niedrig gehalten wird, legt fest, wie hell die Birnen
 werden, während der Dimmer selbst zurück auf voll geht: Smarte Birnen brauchen die ganze Welle.</li>
+<li><b>Was andere ausschalten, bleibt aus.</b> Schaltet Home Assistant eine Birne des Teams für jemand
+anderen aus (eine Automation, ein Skript, eine in Home Assistant angelegte Szene, die App), lässt das
+Team das stehen, auch in den Sekunden nach seinem eigenen Befehl. Ein Team, dessen Aus die Birnen
+ausschaltet, geht mit aus. Ein Team, das den Strom trennt, lässt diese Birne aus, beim Starten und
+bei den Änderungen des Tages, bis das Team das nächste Mal eingeschaltet wird oder die Birne wieder
+angeht.</li>
 <li><b>Follow the day</b>: kühl und hell am Mittag, warm bei Sonnenaufgang und Sonnenuntergang, gedimmt
 und wärmer durch die Nacht, jede Minute mit einem langsamen Übergang nachgeführt. Wählst du selbst
 eine Farbe oder Helligkeit, hört es auf, bis das Team das nächste Mal eingeschaltet wird oder bis du
