@@ -54,6 +54,11 @@ DRIFT_M = 0.1                # the "drift" gate: the robot moved at most this wh
 WOBBLE_Q = 0.9
 WOBBLE_MIN_N = 5
 STILL_MAX_M = 0.3
+# A room reading (robot_beacon.ROOM_READ_M2, "room_read") moves all through it, so its first-to-last drift says nothing;
+# its room bounds it instead. Its drift gate holds while its positions stay within this of their mean: the robovac's
+# centre in a roughly square room of up to 6 m² stays within about 1.5 m of it, where a narrow hall of that size spreads
+# past 2 m along its length, too long a stretch to be one place.
+ROOM_SPREAD_M = 1.75
 DOCK_CLEAR_M = 1.5           # the "dock" gate (robot_beacon_plan.DOCK_CLEAR_M)
 DOCK_NEAR_M = 0.6            # this near the dock is at it (robot_beacon.py)
 RX_MIN_N = 8                 # the "rx3" gate: receivers with this many packets...
@@ -154,6 +159,8 @@ def _drift_ok(rec: dict, limit: float) -> bool:
     drift, spread = _num(tr.get("drift_m")), _num(tr.get("spread_m"))
     if rec.get("kind") == "dock" and drift is None:
         return True
+    if rec.get("room_read"):
+        return spread is not None and spread <= ROOM_SPREAD_M
     return drift is not None and drift <= limit and (spread is None or spread <= limit)
 
 
@@ -161,7 +168,7 @@ def gates(rec: dict, still: float = DRIFT_M) -> dict[str, bool]:
     """DWELL_PLAN §2.6's quality gates, each named, worked out from the record
     itself (the engine writes them into its "gates" when it writes the record):
     fresh (two or more fresh positions while it was read), drift (it moved at
-    most `still`: DRIFT_M, or the robot's own wobble, still_m), dock (1.5 m or more from the dock), frame (the outing's frame
+    most `still`: DRIFT_M, or the robot's own wobble, still_m; a room reading by its spread, ROOM_SPREAD_M), dock (1.5 m or more from the dock), frame (the outing's frame
     check passed), rx3 (3 or more receivers with 8 or more packets from 5 s),
     paused (the status stayed paused), no_error. A dock reading is at the dock
     by design: its fresh, drift and dock gates hold."""

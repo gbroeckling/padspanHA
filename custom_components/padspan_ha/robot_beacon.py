@@ -30,7 +30,8 @@ The parts (contracts §21.6):
 - restart recovery: an open pause found on startup is resumed (within 3 min of its planned end, at the same spot) or
   asked about; an outing open at the restart is written and its readings added;
 - the nightly dock reading at 03:00 (never a command), the after-clean dock listen, natural stills (the robot still
-  12 s or more on its own): recorded;
+  12 s or more on its own) and, with robot.beacon.small_rooms on, room readings (a small room's whole visit as one
+  still, ROOM_READ_M2): recorded;
 - the tag counts as on (the owner, 2026-12-15): a reading is left out for it only after the last one known to be taken
   with it on, in a clean that showed it come off (_tag_words), or that the owner once answered No for;
 - its points go in as it cleans (_save_so_far), its end adding what is left; an error stops its readings only until it
@@ -111,6 +112,21 @@ DOCK_LISTEN_S = 120.0
 AFTER_DOCK_S = 60.0
 NATURAL_MIN_POS = 3                  # a natural still: this many fresh positions...
 NATURAL_STILL_S = 12.0               # ...within vi.WALK_STILL_M of the first, spanning this
+# A room reading (the owner, 2026-12-22: "even on a small job like the pantry, 1 calibration point should be collected",
+# then by form "Read as it cleans"): with robot.beacon.small_rooms on (off on every house until turned on), a small
+# room's whole visit is one reading, recorded as a still with "room_read", with no stop and no command. His Pantry
+# (3.5 m²) had a 2-minute mop job that stood still nowhere and had no room in its 30 % for a pause. Small: the room's
+# outline is ROOM_READ_M2 or less, about the floor one survey spot stands for (robot_beacon_plan.SURVEY_M2, 5 m²) with
+# room for an outline drawn a little generous: a pantry, a walk-in closet, a powder room or a laundry nook, never a
+# bedroom.
+ROOM_READ_M2 = 6.0
+# A visit counts from ROOM_READ_MIN_S inside over ROOM_READ_MIN_POS positions: a robovac drives across a 2.5 m room in
+# under 10 s, so 30 s is no passing through; a robovac read every ~3 s (a Dreame through Home Assistant) gives about 10
+# positions by then, and as many polled samples a receiver, past the 8 the tag watch and the rx3 gate compare on; one
+# read only at the 10 s tick gives 4. The Pantry's visit was about 2 minutes.
+ROOM_READ_MIN_S = 30.0
+ROOM_READ_MIN_POS = 4
+ROOM_READ_W = 0.5                    # a room reading's point weighs this share of the slider's weight (the owner's pick)
 STATE_IDLE_S = 300.0                 # a Valetudo robot read this often with no outing open (for docked_since)
 OWN_CONTEXTS = 50
 SHUTDOWN_S = 10.0
@@ -471,7 +487,9 @@ def _as_watched(rec: dict) -> dict | None:
     """A recorded reading as the tag watch takes it (_watch). A still is kept as one bin a receiver (how many, mean,
     least, most): its samples are spread evenly over its least to most again, about its mean. About the middle of least
     and most, until 2026-12-15, one far-off packet moved a receiver by 2 dB or more in 18 of 100 (the owner's records),
-    so a clean judged again read otherwise than it had live."""
+    so a clean judged again read otherwise than it had live. All of them, as the live stop had them (vu.stop_record
+    keeps the last STOP_SAMPLES_KEPT and its median from all): the first STOP_SAMPLES_KEPT alone are the bin's least,
+    and a room reading's bin holds every packet of its visit."""
     if rec.get("kind") != "still":
         return pause_stop(rec, top=math.inf)
     tr, reads = rec.get("truth") or {}, []
@@ -481,7 +499,7 @@ def _as_watched(rec: dict) -> dict | None:
         vals = [float(r[2]) + (float(r[4]) - float(r[3])) * ((i + 0.5) / int(r[1]) - 0.5) for r in rows or ()
                 if isinstance(r, (list, tuple)) and len(r) >= 5 and r[1] for i in range(int(r[1]))]
         if vals:
-            reads.append({"source": str(src), "rssi_samples": vals[:vu.STOP_SAMPLES_KEPT]})
+            reads.append({"source": str(src), "rssi_samples": vals})
     return vu.stop_record(float(tr["x_m"]), float(tr["y_m"]), str(tr.get("floor_id") or ""), str(tr.get("room") or ""),
                           "", "", reads) if reads else None
 
@@ -567,6 +585,7 @@ class BeaconEngine:
         self._docked_since: float | None = None
         self._prev_clean_t: float | None = None
         self._still: dict | None = None
+        self._room: dict | None = None          # a small room's visit going (a room reading, _room_step)
         self._payload: Any = None
         self._dock_busy = False
         self._dock_r: dict | None = None
@@ -669,6 +688,7 @@ class BeaconEngine:
         try:
             self._unregister()
             self._drop_still()
+            self._drop_room()
             self._live_drop()                                    # the live check's sampler stops with it
             if self.o is not None:                               # its file keeps what was heard up to here
                 self._stop_sampler({"sampler": self.o.get("signal")})
@@ -983,6 +1003,7 @@ class BeaconEngine:
                 return
         ended = self._end_word(job, now)
         if ended:
+            self._room_end()                               # a small room's visit the clean ended in: its reading
             self._side_task(self._finish_outing(self._close_outing(ended), ended), "padspan_ha beacon outing")
             return
         self._account(now, job, pos, lk, new)
@@ -1049,6 +1070,7 @@ class BeaconEngine:
         if job.get("mode"):
             o["mode"] = job["mode"]
         self._still_step(now, job, pos, lk, new)
+        self._room_step(now, job, pos, lk, new)
 
     def _stop(self, o: dict, word: str) -> None:
         o["stopped"] = o.get("stopped") or word
@@ -1131,7 +1153,10 @@ class BeaconEngine:
             "seed_tried": False, "error_since": None, "error_end": -math.inf, "error_saved": False,
             # The tag: known, the readings known good when this clean showed it come off; out, the ones read while the
             # last clean's alarm stood (_back_on). saved_*: when, and up to which still, its points went in (_save_so_far).
-            "came_off_how": None, "known": None, "out": [], "saved_at": now, "saved_stills": 0}
+            "came_off_how": None, "known": None, "out": [], "saved_at": now, "saved_stills": 0,
+            # The rooms this clean has a reading in (a pause, a still, a room reading): a room reading makes one in
+            # none of them (_room_step). In memory only.
+            "read_rooms": set()}
         if isinstance(cfg.get("tag_off"), dict):
             # The last clean lost its tag and nobody has said or shown it is back on: off until then.
             self.o.update(came_off=True, came_off_how="standing", known=[])
@@ -1144,6 +1169,7 @@ class BeaconEngine:
         await self.vs.async_save()
         self._prev_clean_t = None
         self._drop_still()
+        self._drop_room()
         try:
             self.o["versions"] = BS.versions(self.hass, self._pc(), drv)
         except Exception:  # noqa: BLE001 — a record without versions is still a record
@@ -1199,6 +1225,7 @@ class BeaconEngine:
                 u()
         self._outing_unsubs = []
         self._drop_still()
+        self._drop_room()
         self._live_drop()
         self._stop_sampler({"sampler": o.get("signal")})
         o["ended_by"], o["t_end"] = ended_by, now
@@ -1377,7 +1404,7 @@ class BeaconEngine:
         clean (backed: made already). told: the clean as it stands, with no record saying so yet: one going
         (_save_so_far), or an earlier one by today's rules (async_earlier). On Heavy a natural still the clean proved taken with the tag on goes in the same way (2026-12-14: the
         owner's clean of 101 minutes stood still 54 times and added nothing), never one within P.PROBE_CLEAR_M of a
-        survey cell. How many went in."""
+        survey cell; a room reading, a still too, at ROOM_READ_W of the weight. How many went in."""
         level = vu.level_picked(self.vs)
         if level in (None, "off"):
             return 0
@@ -1645,6 +1672,8 @@ class BeaconEngine:
         me, runs = self._owners(outing_id)
         for r, stop in todo:
             w = vu.decide_stop(level, stop, cal.list_points(), rooms, runs, me, pause_off_m(r), innermost_on(hass))
+            if w is not None and r.get("room_read"):
+                w *= ROOM_READ_W                         # a whole room's visit, read moving: half the weight
             if w is not None:
                 if not backed:
                     from .const import CALIBRATION_STORE_KEY  # noqa: PLC0415
@@ -2030,6 +2059,7 @@ class BeaconEngine:
              "cleaning_s0": o["cleaning_s"], "pauses_s0": self._pauses_s(_now())}
         self.r = r
         self._drop_still()
+        self._drop_room()                                # a pause in the room is its reading: read standing, the better
         self._task = _spawn(self.hass, self._reading(r, drv), "padspan_ha beacon reading")
 
     async def _reading(self, r: dict, drv: vr.RobotDriver) -> None:
@@ -2438,6 +2468,7 @@ class BeaconEngine:
             o["recs"].append({"id": r["id"], "kind": "pause", "x": tr["x_m"], "y": tr["y_m"], "a": tr["a0"],
                               "stream": r["stream"], "ts": rec["ts"]})
             if r["settled"] and r["cut"] not in S.NOT_PAUSED_CUTS:
+                o["read_rooms"].add(room)                # a reading of its room: no room reading there (_room_step)
                 readings = [{"source": s, "rssi_samples": [v for _t, v in timed.get(s, [])]} for s in sorted(timed)]
                 stop = vu.stop_record(tr["x_m"], tr["y_m"], fl, room, _iso(r["settled"]), _iso(rec["ts"]), readings,
                                       tr["a0"], str(lk.get("map_id") or ""))
@@ -2624,6 +2655,7 @@ class BeaconEngine:
         if o is None or o.get("came_off_how") != "standing":
             return
         self._drop_still()
+        self._drop_room()
         self._live_drop()
         o["watch"] = vu.TagWatch()
         o["came_off"], o["came_off_how"], o["known"] = False, None, None
@@ -2715,7 +2747,8 @@ class BeaconEngine:
         return held
 
     async def async_set(self, changes: dict) -> None:
-        """robot_beacon_set's keys, in order: on, outside, mop; each saved at once."""
+        """robot_beacon_set's keys, in order: on, outside, mop, small_rooms; each saved at once. small_rooms off: a
+        small room's visit going is given up there and then (its sampler stopped)."""
         if "on" in changes:
             cfg = self._cfgw()
             if changes["on"]:
@@ -2740,10 +2773,12 @@ class BeaconEngine:
                 if self.o is not None and self.r is None:
                     await self._finish_outing(self._close_outing("off"), "off")
                 self._unregister()
-        for k in ("outside", "mop"):
+        for k in ("outside", "mop", "small_rooms"):
             if k in changes:
                 self._cfgw()[k] = bool(changes[k])
                 await self.vs.async_save()
+        if self.cfg().get("small_rooms") is not True:
+            self._drop_room()
 
     # ── restart recovery ─────────────────────────────────────────────────────
 
@@ -2887,6 +2922,7 @@ class BeaconEngine:
             self._still_poll(s)
             return
         if s is not None and len(s["pos"]) >= NATURAL_MIN_POS and s["pos"][-1][0] - s["pos"][0][0] >= NATURAL_STILL_S:
+            s["room"] = self._read_in(s["pos"], s["lk"])          # its room has its reading this clean (_room_step)
             self._side_task(self._write_still(dict(s), s["lk"]), "padspan_ha beacon still")   # it stops the sampler
             self._still = None
         self._drop_still()
@@ -2897,9 +2933,11 @@ class BeaconEngine:
                        "lk": lk}
         self._still_poll(self._still)
 
-    def _still_sampler(self) -> StopSampler | None:
+    def _still_sampler(self, timed: bool = False) -> StopSampler | None:
+        """timed: every packet's (time, RSSI) kept as well, up to its TIMED_MAX (a room's visit: minutes, where the
+        plain samples stop at MAX_SAMPLES a receiver)."""
         try:
-            sm = StopSampler(self.hass, self._tag())
+            sm = StopSampler(self.hass, self._tag(), timed=timed)
             sm.start()
             return sm
         except Exception:  # noqa: BLE001 — no sampler: the buffer's samples, as before
@@ -2926,16 +2964,25 @@ class BeaconEngine:
         self._stop_sampler(self._still)
         self._still = None
 
-    async def _write_still(self, s: dict, lk: dict) -> None:
+    async def _write_still(self, s: dict, lk: dict, o: dict | None = None) -> None:
+        """A natural still, or a small room's visit (_room_end: s has its room and its "m2"), as a still record of the
+        clean o (None: the one open), and from there one path for both: the tag watch, and calibration by the slider
+        (_add_points)."""
         try:
-            o = self.o
+            o = self.o if o is None else o
             if o is None:
                 return
             hass = self.hass
             t0, t1 = s["pos"][0][0], s["pos"][-1][0]
             still_s = t1 - t0
             sm = s.get("sampler")
-            if sm is not None and sm.samples:
+            room_read = "m2" in s
+            if sm is not None and getattr(sm, "timed_on", False) and sm.timed:
+                # A room's visit: every packet of it (the plain samples stop at MAX_SAMPLES, the first seconds of a
+                # long visit with a fast tag).
+                got = [{"source": k, "rssi_samples": [v for _t, v in pairs]} for k, pairs in sm.timed.items() if pairs]
+                how = sm.mode
+            elif sm is not None and sm.samples:
                 got = [{"source": k, "rssi_samples": list(v)} for k, v in sm.samples.items()]
                 how = sm.mode
             else:
@@ -2943,7 +2990,8 @@ class BeaconEngine:
                 how = "buffer"
             tr = _truth(s["pos"], lk)
             fl = o["floor_id"]
-            room = vi.room_of(hass, fl, tr["x_m"], tr["y_m"])
+            # A room's visit is its room's; a still's room was named as it was decided (_read_in), the same way.
+            room = s["room"] if "room" in s else vi.room_of(hass, fl, tr["x_m"], tr["y_m"])
             d = _dock_xy(lk)
             rid = BS.new_id("bs")
             pub = [[round(p[0] - (t0 - o["t_start"]), 1), p[1], p[2], p[3], p[4], None, p[5], p[6], None, *p[7:9]]
@@ -2957,6 +3005,8 @@ class BeaconEngine:
                              "link": _h8(lk.get("to_m")), "frame": o.get("frame") or "ok",
                              "dock_m": round(math.dist((tr["x_m"], tr["y_m"]), d), 2) if d else None},
                    "since": _iso(t0), "still_s": round(still_s, 1),
+                   # A room reading: its room's outline area (m²), its gates' drift by its spread (S.ROOM_SPREAD_M).
+                   **({"room_read": True, "room_m2": s["m2"]} if room_read else {}),
                    "readings": {"t0": t0, "sampler": how, "rx": _buffer_bins(got)},
                    "polls": pub, "versions": o.get("versions"), "tag": "pending"}
             rec["gates"] = S.gates(rec)
@@ -2969,11 +3019,99 @@ class BeaconEngine:
                                   str(lk.get("map_id") or ""))
             stop["rec"] = rid
             self._watch(o, o["watch"].probe(stop))       # a confirmer; a point only on Heavy, once proven (_add_points)
-            vi.count_event(hass, "robot_dwell:natural_still")
+            if room_read:
+                vi.count_event(hass, "robot_dwell:room_read")
+            else:
+                vi.count_event(hass, "robot_dwell:natural_still")
         except Exception:  # noqa: BLE001 — a still not written is a still lost, nothing more
             _quiet_error("robot_beacon:still")
         finally:
             self._stop_sampler(s)
+
+    # ── room readings: a small room's whole visit as one still (never a command) ───────────────────────────────────
+
+    def _small_room(self, floor_id: str, pos: tuple[float, float]) -> tuple[str, float] | None:
+        """(the room this position is in, as every reading names its room (vi.room_of), its outline's area in m²) where
+        that outline is on this floor and ROOM_READ_M2 or less; None otherwise: in no room, or a bigger one."""
+        from .model_store import outline_area_m2  # noqa: PLC0415 - the one area of an outline
+        room = vi.room_of(self.hass, floor_id, pos[0], pos[1])
+        g = self._rooms_flat().get(room) if room else None
+        if not isinstance(g, dict) or str(g.get("floor_id") or "") != floor_id:
+            return None
+        try:
+            m2 = float(outline_area_m2(g))
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+            return None                                  # an outline that can't be read is no small room
+        return (room, round(m2, 2)) if 0.0 < m2 <= ROOM_READ_M2 else None
+
+    def _room_step(self, now: float, job: dict, pos: tuple[float, float], lk: dict, new: bool) -> None:
+        """With robot.beacon.small_rooms on, fed as natural stills are (_still_step), and never a command: while cleaning
+        and not in a reading, a visit opens at the first fresh position inside a small room (_small_room) and takes
+        every fresh position there through one link; one at the dock is none of it. The first fresh position outside
+        that room, or cleaning stopping, ends it (_room_end). Mopping, or a clean started outside PadSpan, as a still.
+        One a room a clean, and only where the clean has no reading yet: a pause or a still in that room is read
+        standing, so either one comes first, and a still made there during the visit ends it unwritten (_read_in)."""
+        o = self.o
+        if o is None or self.cfg().get("small_rooms") is not True or self.r is not None or not self._kind_ok(job):
+            self._drop_room()
+            return
+        if job.get("status") != "cleaning":
+            self._room_end()
+            return
+        d = _dock_xy(lk)
+        if d is None:
+            self._drop_room()
+            return
+        if not new or math.dist(pos, d) < DOCK_NEAR_M:
+            return
+        if self._room is not None and self._room["lk"].get("to_m") != lk.get("to_m"):
+            self._drop_room()                            # its places through one link only, as a still's
+        v, here = self._room, self._small_room(o["floor_id"], pos)
+        a = (self._pose or {}).get("a")
+        if v is not None:
+            if here is not None and here[0] == v["room"]:
+                v["pos"].append((now, pos[0], pos[1], a))
+                self._still_poll(v)
+                return
+            self._room_end()
+        if here is not None and here[0] not in o["read_rooms"]:
+            self._room = {"room": here[0], "m2": here[1], "pos": [(now, pos[0], pos[1], a)], "lk": lk,
+                          "sampler": self._still_sampler(timed=True)}
+            self._still_poll(self._room)
+
+    def _room_end(self) -> None:
+        """The visit going is over: its room's reading (_write_still, of the clean open now) when it lasted
+        ROOM_READ_MIN_S or more over ROOM_READ_MIN_POS positions or more, its place (their mean) lies in the room (a
+        room bent round a corner can put it outside), and the clean has no reading in that room yet. Else given up.
+        Its sampler stops either way."""
+        v, o = self._room, self.o
+        self._room = None
+        if v is None:
+            return
+        tr = _truth(v["pos"], v["lk"])
+        if (o is None or len(v["pos"]) < ROOM_READ_MIN_POS or v["pos"][-1][0] - v["pos"][0][0] < ROOM_READ_MIN_S
+                or v["room"] in o["read_rooms"]
+                or vi.room_of(self.hass, o["floor_id"], tr["x_m"], tr["y_m"]) != v["room"]):
+            self._stop_sampler(v)
+            return
+        o["read_rooms"].add(v["room"])
+        self._side_task(self._write_still(v, v["lk"], o), "padspan_ha beacon room reading")   # it stops the sampler
+
+    def _drop_room(self) -> None:
+        """The visit going given up (its sampler stopped)."""
+        self._stop_sampler(self._room)
+        self._room = None
+
+    def _read_in(self, positions: list[tuple], lk: dict) -> str:
+        """A still about to be written: its room (as _write_still names a still's) has its reading this clean, so no room
+        reading is made there, and a visit going in it is given up: the still is the better reading, read standing."""
+        o = self.o
+        tr = _truth(positions, lk)
+        room = vi.room_of(self.hass, o["floor_id"], tr["x_m"], tr["y_m"])
+        o["read_rooms"].add(room)
+        if self._room is not None and self._room["room"] == room:
+            self._drop_room()
+        return room
 
     def _on_dock_time(self, now: Any = None) -> None:
         """03:00 in Home Assistant's own time zone: the nightly dock reading, when every rule holds."""
@@ -3170,7 +3308,7 @@ class BeaconEngine:
         visits = man.get("visits") or {}
         counts = self._counts(man)
         return {"on": on, "can": can, "why": self._why(can) if on else None, "outside": b.get("outside") is True,
-                "mop": b.get("mop") is True,
+                "mop": b.get("mop") is True, "small_rooms": b.get("small_rooms") is True,
                 "bypass": {"on": isinstance(bp, dict), "next": isinstance(bp, dict) and bp.get("outing") is None},
                 "off_why": b.get("off_why"), "f1": b.get("f1"), "reading": self._reading_block(),
                 "stuck": dict(self.stuck) if self.stuck else None, "outing": outing, "last": last,
@@ -3377,7 +3515,7 @@ def _block(hass, vs, which: str) -> dict | None:
 
 
 def _off_block() -> dict:
-    return {"on": False, "can": False, "why": None, "outside": False, "mop": False,
+    return {"on": False, "can": False, "why": None, "outside": False, "mop": False, "small_rooms": False,
             "bypass": {"on": False, "next": False}, "off_why": None, "f1": None, "reading": None, "stuck": None,
             "outing": None, "last": None,
             "counts": {"pauses": 0, "survey_visited": 0, "survey_total": 0, "docks": 0, "stills": 0},

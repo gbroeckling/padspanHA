@@ -1,0 +1,396 @@
+"""Room readings: a small room's whole visit as one beacon reading, with no stop (robot_beacon.py ROOM_READ_M2,
+_room_step, _room_end).
+
+The owner, 2026-12-22: "even on a small job like the pantry, 1 calibration point should be collected", then by form
+"Read as it cleans": "No stop. In a small room (the Pantry is about 3.5 m²), the robovac's whole time inside counts as
+one reading, filed in that room. No extra time, the 30% untouched, works while mopping. Half weight, like the stills it
+makes on its own." His 2-minute Pantry mop job stood still nowhere and had no room in its 30 % for a pause, so it gave
+no reading from the Pantry at all.
+
+The robot is scripted and the clock is fake (tests/robot_beacon_rig.py). The rig's track runs lanes 0.5 m apart, a step
+each 10 s tick: over the 5 m² Pantry below it makes a first visit of 8 positions (70 s) and, two lanes on, a second of 4.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from custom_components.padspan_ha import location_truth as LT
+from custom_components.padspan_ha import robot_beacon as rb
+from custom_components.padspan_ha import robot_beacon_score as S
+from custom_components.padspan_ha import robot_beacon_tighten as RBT
+from custom_components.padspan_ha import signal_evidence as SE
+from custom_components.padspan_ha import vacuum_findings as vf
+from custom_components.padspan_ha import vacuum_use as vu
+from custom_components.padspan_ha import ws_backup
+from custom_components.padspan_ha.const import DATA_CALIBRATION, DATA_FABRIC, DOMAIN
+from tests.robot_beacon_rig import RX, Rig
+from tests.robot_beacon_world import FLOOR, ROOMS, poly
+from tests.test_robot_calibration_slider import _Cal
+
+CC = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha"
+
+
+def _house(pantry_y1: float = 2.0) -> dict:
+    """The rig's house with a Pantry cut out of the Hall's east end (2.5 m wide, pantry_y1 deep: 2.0 is 5 m²)."""
+    pantry = {"floor_id": FLOOR, "type": "poly", "points_m": [[5.5, 0.0], [8.0, 0.0], [8.0, pantry_y1], [5.5, pantry_y1]]}
+    hall = {"floor_id": FLOOR, "type": "poly",
+            "points_m": [[4.0, 0.0], [5.5, 0.0], [5.5, pantry_y1], [8.0, pantry_y1], [8.0, 3.0], [4.0, 3.0]]}
+    return {"Kitchen": ROOMS["Kitchen"], "Hall": hall, "Pantry": pantry, "Office": ROOMS["Office"]}
+
+
+def _rooms(rig: Rig, rooms: dict) -> None:
+    rig.hass.data[DOMAIN][DATA_FABRIC] = SimpleNamespace(rooms_flat=lambda: rooms)
+
+
+def _calibration(rig: Rig, monkeypatch) -> None:
+    rig.cal, rig.backups = _Cal(), []
+    rig.hass.data[DOMAIN][DATA_CALIBRATION] = rig.cal
+
+    async def _backup(hass, note, keys, **kw):
+        rig.backups.append(kw.get("slot"))
+        return "bk_1"
+    monkeypatch.setattr(ws_backup, "_auto_backup", _backup)
+
+
+@pytest.fixture
+def rig(monkeypatch, tmp_path):
+    """The program on, small rooms on, Heavy, a mop job (which never pauses), and calibration to take points."""
+    rig = Rig(monkeypatch, tmp_path, beacon={"on": True, "small_rooms": True})
+    _rooms(rig, _house())
+    rig.robot.mode = "mop"
+    rig.vs.data["robot"]["level"] = "heavy"
+    _calibration(rig, monkeypatch)
+    return rig
+
+
+async def _clean(rig: Rig, ticks: int) -> None:
+    rig.eng.start()
+    rig.mark()
+    rig.begin()
+    for _ in range(ticks):
+        await rig.tick()
+        await rig.drain()
+
+
+async def _home(rig: Rig) -> dict:
+    await rig.dock()
+    await rig.drain()
+    return (await rig.records("outing"))[-1]
+
+
+async def _room_reads(rig: Rig) -> list[dict]:
+    return [s for s in await rig.records("still") if s.get("room_read")]
+
+
+async def _goto(rig: Rig, x: float, y: float) -> None:
+    """One tick with the robot put at (x, y), cleaning."""
+    rig.robot.x, rig.robot.y = x, y
+    await rig.tick(move=False)
+    await rig.drain()
+
+
+# ── one reading of a small room ─────────────────────────────────────────────────────────────────────────────────
+
+async def test_a_small_room_while_mopping_is_one_reading_filed_in_it_and_a_half_weight_point_on_heavy(rig):
+    await _clean(rig, 45)
+    out = await _home(rig)
+    (r,) = await _room_reads(rig)
+    assert r["kind"] == "still" and r["room_read"] is True and r["room_m2"] == 5.0
+    assert r["truth"]["room"] == "Pantry" and r["outing"] == out["id"] and r["id"] in out["stills"]
+    # The whole first visit, moving all through it: its place the mean, its spread kept, every gate held.
+    assert r["truth"]["positions"] == 8 and r["still_s"] == 70.0 and 0.5 < r["truth"]["spread_m"] <= S.ROOM_SPREAD_M
+    assert (r["truth"]["x_m"], r["truth"]["y_m"]) == (6.5, 1.0)
+    assert all(r["gates"].values()), r["gates"]
+    assert set(r["readings"]["rx"]) == set(RX) and r["readings"]["sampler"] == "every"
+    assert all(v[0][1] == 16 for v in r["readings"]["rx"].values())          # every packet of the visit, as one bin
+    # No stop and no command, in a mop job; its clean's own words as ever.
+    assert rig.commands() == [] and out["quiet"] == "mop" and out["tag"][r["id"]] == "proven"
+    assert rig.counted.count("robot_dwell:room_read") == 1 and "robot_dwell:natural_still" not in rig.counted
+    # On Heavy: one new point, half the slider's weight, at its place, filed in the Pantry, after one backup.
+    (p,) = rig.cal.points
+    assert p["weight"] == vu.HEAVY_W * rb.ROOM_READ_W == 0.5 and p["robot_weight"] == 0.5
+    assert p["label"].startswith(f"[robot] {out['id']} Pantry ") and p["room"] == "Pantry" and p["duration_s"] == 70
+    assert (p["x_m"], p["y_m"]) == (r["truth"]["x_m"], r["truth"]["y_m"]) and rig.backups == ["robot_beacon"]
+    assert "robot_dwell:point_added" in rig.counted
+    # Its clean's Undo takes it out, as any of its points.
+    assert (await rig.eng.async_undo_points(out["id"]))["removed"] == 1 and rig.cal.points == []
+
+
+@pytest.mark.parametrize("level, points", [("heavy", 1), ("medium", 0), ("light", 0), ("off", 0), (None, 0)])
+async def test_it_goes_into_calibration_exactly_when_a_still_would(rig, level, points):
+    """A still: only Heavy adds it (robot_beacon._point_why "level"); the reading is recorded whatever the slider says."""
+    rig.vs.data["robot"]["level"] = level
+    await _clean(rig, 20)
+    await _home(rig)
+    assert len(await _room_reads(rig)) == 1 and len(rig.cal.points) == points
+
+
+@pytest.mark.parametrize("y1, made", [(2.0, 1), (2.4, 1), (2.6, 0)])
+async def test_only_a_room_of_room_read_m2_or_less(rig, y1, made):
+    """5 m² and 6 m² (the limit) are small; 6.5 m² is not. The big rooms never are."""
+    _rooms(rig, _house(y1))
+    await _clean(rig, 45)
+    await _home(rig)
+    got = await _room_reads(rig)
+    assert len(got) == made and all(r["truth"]["room"] == "Pantry" for r in got)
+    assert rig.counted.count("robot_dwell:room_read") == made
+
+
+async def test_a_visit_too_short_makes_none(rig):
+    """A 2 m² closet the track crosses in two positions (10 s) at a time: no reading, from any of its visits."""
+    closet = {"floor_id": FLOOR, "type": "poly", "points_m": [[6.0, 0.0], [7.0, 0.0], [7.0, 2.0], [6.0, 2.0]]}
+    hall = {"floor_id": FLOOR, "type": "poly",
+            "points_m": [[4.0, 0.0], [6.0, 0.0], [6.0, 2.0], [7.0, 2.0], [7.0, 0.0], [8.0, 0.0], [8.0, 3.0], [4.0, 3.0]]}
+    _rooms(rig, {"Kitchen": ROOMS["Kitchen"], "Hall": hall, "Closet": closet, "Office": ROOMS["Office"]})
+    await _clean(rig, 45)
+    opened = sum(1 for s in rig.samplers if s.timed_on)
+    await _home(rig)
+    assert opened >= 3 and await _room_reads(rig) == [] and "robot_dwell:room_read" not in rig.counted
+
+
+@pytest.mark.parametrize("min_s, min_pos, made", [(70.0, 8, 1), (71.0, 8, 0), (70.0, 9, 0)])
+async def test_the_minimum_time_and_positions_inside(rig, monkeypatch, min_s, min_pos, made):
+    monkeypatch.setattr(rb, "ROOM_READ_MIN_S", min_s)
+    monkeypatch.setattr(rb, "ROOM_READ_MIN_POS", min_pos)
+    await _clean(rig, 20)                                       # the first visit alone: 8 positions over 70 s
+    assert len(await _room_reads(rig)) == made
+
+
+async def test_a_second_visit_to_the_same_room_in_one_clean_makes_none(rig):
+    await _clean(rig, 20)                                       # the first visit, written as the robot left
+    assert len(await _room_reads(rig)) == 1 and "Pantry" in rig.eng.o["read_rooms"]
+    for _ in range(25):                                         # two lanes on, through the Pantry again (4 positions)
+        await rig.tick()
+        await rig.drain()
+        assert rig.eng._room is None, rig.ti                    # none opens there: no sampler, nothing read
+    await _home(rig)
+    (r,) = await _room_reads(rig)
+    assert r["truth"]["positions"] == 8 and rig.counted.count("robot_dwell:room_read") == 1
+
+
+async def test_the_next_clean_reads_the_room_again(rig):
+    await _clean(rig, 20)
+    await _home(rig)
+    rig.begin()
+    rig.mark()
+    for _ in range(20):
+        await rig.tick()
+        await rig.drain()
+    await _home(rig)
+    outs = await rig.records("outing")
+    assert [r["outing"] for r in await _room_reads(rig)] == [o["id"] for o in outs] and len(outs) == 2
+
+
+# ── what comes first: a pause, a still ──────────────────────────────────────────────────────────────────────────
+
+async def test_a_still_in_the_room_is_its_reading_and_ends_the_visit_unwritten(rig):
+    """A still is read standing, the better reading: made in the room during the visit, it ends the visit there and
+    then, and no room reading is made of that room in that clean."""
+    rig.eng.start()
+    rig.mark()
+    rig.begin()
+    for _ in range(12):
+        await rig.tick()
+        await rig.drain()
+    v = rig.eng._room
+    assert v is not None and v["room"] == "Pantry"
+    stopped = rig.stopped_samplers
+    for _ in range(3):
+        await rig.tick(move=False)                              # 30 s standing still in the Pantry
+        await rig.drain()
+    await rig.tick()                                            # it moves on: the still is made...
+    await rig.drain()
+    assert rig.eng._room is None and rig.stopped_samplers > stopped     # ...and the visit given up, its sampler stopped
+    for _ in range(32):
+        await rig.tick()
+        await rig.drain()
+    await _home(rig)
+    stills = await rig.records("still")
+    assert [s["truth"]["room"] for s in stills] == ["Pantry"] and not any(s.get("room_read") for s in stills)
+    assert "robot_dwell:natural_still" in rig.counted and "robot_dwell:room_read" not in rig.counted
+
+
+async def test_a_pause_in_the_room_is_its_reading_and_ends_the_visit_unwritten(rig, monkeypatch):
+    """A pause too (here forced into the Pantry): the visit that opened there is given up as the pause begins, and
+    none opens there again in that clean."""
+    rig.robot.mode = "vacuum"
+    monkeypatch.setattr(rb.P, "budget_ok", lambda paused_s, cleaning_s: True)
+    monkeypatch.setattr(rb.P, "pick", lambda here, st: {"stream": "probe", "cell": here["id"], "value": 1.0}
+                        if here and here.get("room") == "Pantry" and not st["pauses"] else {"stream": None})
+    rig.eng.start()
+    rig.mark()
+    rig.begin()
+    await rig.until_reading()
+    assert rig.eng.r is not None and rig.eng._room is None              # the visit given up as the pause began
+    await rig.drain()
+    (p,) = await rig.records("pause")
+    assert p["truth"]["room"] == "Pantry" and "Pantry" in rig.eng.o["read_rooms"]
+    for _ in range(30):
+        await rig.tick()
+        await rig.drain()
+        assert rig.eng._room is None or rig.eng._room["room"] != "Pantry"
+    await _home(rig)
+    assert await _room_reads(rig) == []
+
+
+# ── the switch, the dock, the link ──────────────────────────────────────────────────────────────────────────────
+
+async def test_off_by_default_no_visit_no_sampler_no_reading(monkeypatch, tmp_path):
+    rig = Rig(monkeypatch, tmp_path)                            # the program on, small rooms never turned on
+    _rooms(rig, _house())
+    rig.robot.mode = "mop"
+    assert "small_rooms" not in rig.cfg and rb.status_block(rig.hass, rig.vs)["small_rooms"] is False
+    await _clean(rig, 45)
+    assert rig.eng._room is None and not any(s.timed_on for s in rig.samplers)
+    await _home(rig)
+    assert await _room_reads(rig) == [] and "robot_dwell:room_read" not in rig.counted
+
+
+async def test_turned_off_mid_visit_the_visit_goes_with_its_sampler(rig):
+    await _clean(rig, 12)
+    assert rig.eng._room is not None
+    stopped = rig.stopped_samplers
+    await rig.eng.async_set({"small_rooms": False})
+    assert rig.eng._room is None and rig.stopped_samplers == stopped + 1 and rig.cfg["small_rooms"] is False
+    for _ in range(10):
+        await rig.tick()
+        await rig.drain()
+    await _home(rig)
+    assert await _room_reads(rig) == []
+
+
+async def test_a_position_at_the_dock_is_none_of_a_visit(rig):
+    """A closet holding the dock: positions within DOCK_NEAR_M of it open no visit and, during one, neither count nor
+    end it."""
+    closet = poly(0.0, 4.0, 2.0, 6.0)                           # 4 m², the dock (0.3, 5.6) in it
+    _rooms(rig, {"Closet": closet, **ROOMS})                    # first: its own name where it lies in the Office
+    rig.eng.start()
+    rig.mark()
+    rig.begin()
+    for xy in ((0.5, 5.5), (0.6, 5.3), (0.4, 5.4)):             # leaving the dock: at it still
+        await _goto(rig, *xy)
+        assert rig.eng._room is None
+    for xy in ((1.2, 4.6), (1.5, 4.4), (1.2, 4.2), (0.5, 5.4), (1.6, 4.8), (1.3, 4.3), (1.7, 4.5)):
+        await _goto(rig, *xy)
+        assert rig.eng._room is not None and rig.eng._room["room"] == "Closet"
+    await _goto(rig, 3.0, 4.5)                                  # into the Office: the visit ends
+    (r,) = await _room_reads(rig)
+    assert r["truth"]["room"] == "Closet" and r["truth"]["positions"] == 6 and r["still_s"] == 60.0
+
+
+async def test_a_clean_that_ends_in_the_room_ends_its_visit_as_its_reading(rig):
+    """Stopped there, the clean over at once (idle and not active): the visit so far is the room's reading, of that
+    clean, and becomes its point as the clean is written."""
+    await _clean(rig, 15)                                       # 6 positions in the Pantry, 50 s
+    rig.robot.status, rig.robot.active = "idle", False
+    await rig.tick(move=False)
+    await rig.drain()
+    (r,) = await _room_reads(rig)
+    (out,) = await rig.records("outing")
+    assert r["outing"] == out["id"] and r["truth"]["positions"] == 6 and out["ended_by"] == "idle"
+    (p,) = rig.cal.points
+    assert p["weight"] == 0.5 and p["label"].startswith(f"[robot] {out['id']} Pantry ")
+
+
+async def test_a_visit_through_a_link_changed_since_is_given_up(rig):
+    await _clean(rig, 12)
+    assert rig.eng._room is not None
+    rig.lk = {**rig.lk, "to_m": [1.0, 0, 0.001, 0, 1.0, 0]}
+    rig.vs.data["link"] = rig.lk
+    await rig.tick()
+    await rig.drain()
+    v = rig.eng._room                                           # given up: a new one from here, through the new link
+    assert v is not None and len(v["pos"]) == 1 and v["lk"]["to_m"] == rig.lk["to_m"]
+
+
+async def test_the_switch_is_set_and_shown_as_outside_and_mop_are(monkeypatch, tmp_path):
+    import voluptuous as vol
+
+    from custom_components.padspan_ha import ws_robot_beacon as wrb
+    from tests.test_vacuum_run import _ws
+    rig = Rig(monkeypatch, tmp_path, beacon={})
+    conn = await _ws(wrb.ws_robot_beacon_set, rig.hass, small_rooms=True)
+    assert conn.error is None and conn.result["small_rooms"] is True and rig.cfg["small_rooms"] is True
+    assert conn.result["on"] is False                           # its own switch: the program stays as it was
+    assert (await _ws(wrb.ws_robot_beacon_set, rig.hass, small_rooms=False)).result["small_rooms"] is False
+    rig.licensed = False
+    assert (await _ws(wrb.ws_robot_beacon_set, rig.hass, small_rooms=True)).error[0] == "addon_required"
+    assert (await _ws(wrb.ws_robot_beacon_set, rig.hass, small_rooms=False)).error is None      # off: never refused
+    with pytest.raises(vol.Invalid):
+        vol.Schema(wrb.ws_robot_beacon_set.ws_schema)({"type": "padspan_ha/robot_beacon_set", "small_rooms": "yes"})
+
+
+# ── after a restart ─────────────────────────────────────────────────────────────────────────────────────────────
+
+async def test_a_clean_cut_by_a_restart_still_gives_its_room_reading_its_point(rig):
+    rig.robot.mode = "vacuum"                                   # its map checked as it cleans (gate 11)
+    await _clean(rig, 20)                                       # through the Pantry; the 30 % has no room for a pause yet
+    assert len(await _room_reads(rig)) == 1 and rig.sent("pause") == [] and rig.cfg["outing_open"]["frame"] == "ok"
+    rig.vs._beacon = None                                       # Home Assistant restarted: a new engine, the clean open
+    rig.eng = rb.beacon_for(rig.vs)
+    rig.eng.start()
+    await rig.drain()
+    (o,) = await rig.records("outing")
+    (p,) = rig.cal.points
+    assert o["ended_by"] == "restart" and p["weight"] == 0.5 and p["label"].startswith(f"[robot] {o['id']} Pantry ")
+
+
+# ── every reader of the records ─────────────────────────────────────────────────────────────────────────────────
+
+async def test_every_reader_of_the_records_takes_a_room_reading_as_it_should(rig):
+    """A room reading is a still with "room_read": where a reading is judged by its room or used as a point, it counts
+    as a still does (the gates, the scores, the raw answer, the tag watch, the location checks, Undo); where an exact
+    standing spot is meant, it is none (the signal map's stands, What the robovac found, the room corrections)."""
+    await _clean(rig, 20)
+    out = await _home(rig)
+    (r,) = await _room_reads(rig)
+    recs = await rig.records()
+    data, outings, answers = S.split(recs)
+    assert r in data and S.scorable(r, outings, answers) and S.why_not(r, outings, answers) is None
+    # The drift gate by its spread: moving is no fault, a reading spread along a hall is.
+    assert S.gates({**r, "truth": {**r["truth"], "drift_m": 1.4}})["drift"] is True
+    assert S.gates({**r, "truth": {**r["truth"], "spread_m": 2.0}})["drift"] is False
+    assert S.gates({k: v for k, v in r.items() if k != "room_read"})["drift"] is False      # a still must stand
+    assert r in S.refs_of(recs, outings, answers, [])
+    assert S.results(data, outings, answers, [], FLOOR, _house(), None)["records"] >= 1
+    # The tag watch judges it again as it was watched live.
+    tag, came = rb.judge(recs)
+    assert tag[r["id"]] == "proven" and came is False
+    # The location checks: a "clean" check of the room it was in.
+    checks = LT.robovac_checks(recs, lambda ts: datetime.fromtimestamp(ts, timezone.utc).date().isoformat())
+    assert any(c["source"] == "clean" and c["room"] == "Pantry" for c in checks)
+    # No exact spot: not a stand of the signal map, not a spot of What the robovac found, never a room correction.
+    plain = {k: v for k, v in r.items() if k != "room_read"}
+    assert SE.from_stands([r], outings, {FLOOR: 0}, set()) == []
+    assert len(SE.from_stands([plain], outings, {FLOOR: 0}, set())) == 1
+    assert vf.beacon_points([r, out]) == [] and len(vf.beacon_points([plain, out])) == 1
+    assert "still" not in RBT.KINDS
+    # The store counts it with the stills; the download has it as written.
+    assert rig.store.data["counts"]["stills"] == 1
+    month = rig.store.months()[-1]
+    lines = (await rig.store.async_read_month(month))["lines"]
+    assert any('"room_read":true' in ln and r["id"] in ln for ln in lines)
+    # Its Undo, and the card's row: one reading, one point.
+    row = rb.status_block(rig.hass, rig.vs)["points"]["cleans"][0]
+    assert row["outing"] == out["id"] and row["readings"] == 1 and row["n"] == 1
+    assert (await rig.eng.async_undo_points(out["id"]))["removed"] == 1 and rig.cal.points == []
+
+
+def test_a_long_still_is_judged_again_as_it_was_watched_live():
+    """A room reading's bin holds every packet of its visit: judged again (rb.judge), its middle is the bin's mean, as
+    the live stop's median was, not the least STOP_SAMPLES_KEPT of it."""
+    rec = {"kind": "still", "id": "bs_1", "truth": {"x_m": 1.0, "y_m": 1.0, "floor_id": FLOOR, "room": "Pantry"},
+           "readings": {"rx": {s: [[0, 300, -70.0, -82, -58]] for s in RX}}}
+    stop = rb._as_watched(rec)
+    assert all(abs(x["median"] + 70.0) < 0.1 and x["n"] == 300 for x in stop["readings"])
+
+
+def test_the_card_says_the_limit_the_engine_uses():
+    js = (CC / "www" / "padspan-ha" / "views" / "robovac_beacon.js").read_text(encoding="utf-8")
+    assert f"A room of {rb.ROOM_READ_M2:g} m² or less" in js
+    assert 'call("robot_beacon_set", { small_rooms: !b.small_rooms })' in js

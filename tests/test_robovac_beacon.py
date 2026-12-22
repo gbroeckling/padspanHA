@@ -30,7 +30,9 @@ _CASES = ["off", "on-docked", "reading", "stuck", "restart", "auto-off", "bypass
           "scoreboard", "scoreboard-empty", "results-map", "rev-reread", "download", "wall", "not-admin", "atlas-line",
           "words", "german", "tag_off", "trouble", "points", "alert", "earlier",
           # readings an earlier version held back: no doubt said, Add them (2026-12-16)
-          "held"]
+          "held",
+          # a small room's whole visit as one reading, no stop (2026-12-22), off by default
+          "small-rooms-switch"]
 
 
 @pytest.fixture(scope="module")

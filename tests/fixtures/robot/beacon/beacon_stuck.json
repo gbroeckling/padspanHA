@@ -1,4 +1,4 @@
-{"on": true, "can": true, "why": null, "outside": false, "mop": false,
+{"on": true, "can": true, "why": null, "outside": false, "mop": false, "small_rooms": false,
  "bypass": {"on": false, "next": false}, "off_why": null, "f1": "passed",
  "reading": null,
  "stuck": {"why": "no_resume", "since": "2026-11-28T17:22:48+00:00", "room": "Kitchen"},

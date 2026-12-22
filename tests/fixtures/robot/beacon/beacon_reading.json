@@ -1,4 +1,4 @@
-{"on": true, "can": true, "why": null, "outside": false, "mop": false,
+{"on": true, "can": true, "why": null, "outside": false, "mop": false, "small_rooms": false,
  "bypass": {"on": false, "next": false}, "off_why": null, "f1": "passed",
  "reading": {"n": 2, "of": 3, "left_s": 45, "room": "Kitchen", "stream": "survey", "since": "2026-11-28T17:21:03+00:00"},
  "stuck": null,

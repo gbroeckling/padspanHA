@@ -72,14 +72,15 @@ def from_clean(rec: dict, floor: int, dock: tuple[float, float] | None) -> list[
 
 
 def from_stands(records: Iterable[dict], outings: dict, floors: dict[str, int], whole: set[str]) -> list[Evidence]:
-    """The program's stands. whole: the cleans kept whole, whose stands are in them already."""
+    """The program's stands. whole: the cleans kept whole, whose stands are in them already. A room reading
+    (robot_beacon.ROOM_READ_M2) is a drive round a small room, no stand: its clean's file has it as the drive it was."""
     out: list[Evidence] = []
     for r in records:
         tr, oid = r.get("truth") or {}, str(r.get("outing") or "")
         o = outings.get(oid) or {}
         dock = r.get("kind") == "dock" and dock_ok(r) and not r.get("tag_off")
-        if not dock and (r.get("kind") not in ("pause", "still") or oid in whole or o.get("frame") != "ok" or o.get("came_off")
-                         or float(tr.get("dock_m") or 9.0) < DOCK_M):
+        if not dock and (r.get("kind") not in ("pause", "still") or r.get("room_read") or oid in whole or o.get("frame") != "ok"
+                         or o.get("came_off") or float(tr.get("dock_m") or 9.0) < DOCK_M):
             continue
         if tr.get("floor_id") not in floors or not all(isinstance(tr.get(k), (int, float)) for k in ("x_m", "y_m")):
             continue

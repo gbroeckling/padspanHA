@@ -234,6 +234,8 @@
 "Only cleans PadSpan starts get pauses: Full house and the presets on an Atlas screen, and Start on this card. A clean started in the robovac's own app, or by its schedules, runs as it is.": "Nur Reinigungen, die PadSpan startet, bekommen Pausen: Ganzes Haus und die Presets auf einem Atlas-Bildschirm sowie Starten auf dieser Karte. Eine Reinigung aus der App des Saugroboters oder aus ihren Zeitplänen läuft unverändert.",
 "Also pause cleans started outside PadSpan": "Auch Reinigungen anhalten, die außerhalb von PadSpan gestartet wurden",
 "Someone who started a clean in the robovac's own app may not expect it to stop for a minute and a half.": "Wer eine Reinigung in der App des Saugroboters startet, rechnet vielleicht nicht damit, dass er anderthalb Minuten anhält.",
+"Also read small rooms as it cleans (no stop)": "Auch kleine Räume beim Reinigen messen (ohne Halt)",
+"A room of 6 m² or less, like a pantry: the robovac's whole time inside is one reading, also while it mops.": "Ein Raum von 6 m² oder weniger, etwa eine Speisekammer: die ganze Zeit des Saugroboters darin ist eine Messung, auch beim Wischen.",
 "Sweeping only: a clean that mops makes no pauses.": "Nur beim Saugen: eine Reinigung mit Wischen hält nicht an.",
 "Turn back on": "Wieder einschalten",
 "Beacon readings are on again": "Beacon-Messungen sind wieder an",

@@ -4,7 +4,8 @@
 # See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
 """The Beacon improvement program's commands (robot_beacon.py; contracts §21.7), administrators only.
 
-    padspan_ha/robot_beacon_set      {on?, outside?, mop?}   the switches; turning things off is never refused
+    padspan_ha/robot_beacon_set      {on?, outside?, mop?,   the switches; turning things off is never refused
+                                      small_rooms?}
     padspan_ha/robot_beacon_results  {floor_id?}             the scoreboard and the results map, kept per manifest rev
     padspan_ha/robot_beacon_export   {month?, offset, limit} the readings, a month a page at a time (never refused
                                                              for the add-on: the owner's own data)
@@ -60,6 +61,7 @@ async def _vs(hass: HomeAssistant, msg: dict | None = None) -> vi.VacuumStore:
     vol.Optional("on"): bool,
     vol.Optional("outside"): bool,
     vol.Optional("mop"): bool,
+    vol.Optional("small_rooms"): bool,
 })
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -67,7 +69,7 @@ async def _vs(hass: HomeAssistant, msg: dict | None = None) -> vi.VacuumStore:
 async def ws_robot_beacon_set(hass: HomeAssistant, connection, msg) -> None:
     """The program's switches. The add-on gate first, unless every key sent is false (turning off is never refused)."""
     try:
-        changes = {k: msg[k] for k in ("on", "outside", "mop") if k in msg}
+        changes = {k: msg[k] for k in ("on", "outside", "mop", "small_rooms") if k in msg}
         if any(changes.values()):
             _gate(hass)
         vs = await _vs(hass, msg)
