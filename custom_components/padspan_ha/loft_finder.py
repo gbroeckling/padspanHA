@@ -32,13 +32,16 @@ Conservative: no loft rather than a wrong one. A level needs a railing, a raised
 not enough), and a loft needs an outline from its own floor or from a railing with something saying which side of it
 the loft is on; anything less is a hint.
 One loft is what touches: railings joined end to end and the floor surfaces they lie on; with them the evidence their
-own outline (from them and the walls below alone) holds, or, for a railing the walls can't side, the evidence along or
-behind it (as the walls below speak for a railing); evidence nothing holds is a level of its own. Two lofts whose
-outlines are mostly one (MOST) are one: a railing broken by a stair gap cuts the same outline with each piece.
+own outline (from them and the walls below alone) holds, or, for a railing the walls can't side, the evidence touching
+it (within SPAN_TOL); evidence nothing holds is a level of its own. Two lofts whose outlines are mostly one (MOST) are
+one: a railing broken by a stair gap cuts the same outline with each piece.
 A railing's side is said by the walls of the floor below that belong to it (within its span, nearer it than any other
-railing of its level) and by its loft's own evidence. A cut that holds another railing of its level, that a railing
-can't cut, or that runs along a tall wall away from its corners (the open part) is a hint, never a guess. Heights are measured from the scan's own main floor (main_floor_y): a RoomPlan
-scan's zero is the phone's height where it started, never the floor.
+railing of its level) and by its loft's own evidence. Where the walls can't say it, only evidence touching the railing
+may: a wall or a bed further off, across the void, is as likely another loft's as its own. A cut that holds another
+railing of its level, that a railing can't cut, or that runs along a tall wall away from its corners (the open part) is
+a hint, never a guess.
+Heights are measured from the scan's own main floor (main_floor_y): a RoomPlan scan's zero is the phone's height where
+it started, never the floor.
 
 Ported from the research prototype (detect_lofts.py, 2026-12-21), checked on synthetic scans of an open-plan room with
 two lofts (railings seen from below, walked onto, wall heights only) and on five real scans with no loft.
@@ -53,6 +56,8 @@ LEVEL_MIN = 1.8         # a loft's floor is at least head height over the floor 
 RAIL_MAX_H = 1.6        # a raised "wall" no taller than this is a railing (with its fascia), not a wall
 RAIL_H = 1.0            # a railing's height over its floor (Live Aboard's RAIL_H)
 OBJ_MIN = 1.9           # furniture this high stands on something
+TOP_MIN = 1.9           # a wall of the floor below whose top is lower is no ceiling's (a half wall, a counter): never
+                        # one of the room's heights, nor either side of a step in a wall's top
 TALL_GAP = 0.9          # a main-floor wall this much taller than the low group is double-height
 TALL_MIN = 3.4          # ...and at least this tall
 LEVEL_GAP = 0.35        # two level estimates further apart are different levels
@@ -265,7 +270,7 @@ def find_lofts(scan3d: dict[str, Any] | None) -> dict[str, Any]:
         room = None
 
     # 2. The main floor's walls by height: a low group (under a loft) and a tall one (the double-height part).
-    tops = _groups([(w["top"], w["len"], w) for w in on_base if w["top"] > 1.9], TALL_GAP)
+    tops = _groups([(w["top"], w["len"], w) for w in on_base if w["top"] > TOP_MIN], TALL_GAP)
     low_top = tall_top = None
     tall = [v for g in tops if _wmean(g) >= TALL_MIN for v in g]      # every group of a double height, as one
     if len(tops) >= 2 and _wmean(tops[0]) < TALL_MIN and _wmean(tops[-1]) - _wmean(tops[0]) >= TALL_GAP and tall:
@@ -386,12 +391,12 @@ def _pieces(w: dict) -> list[dict]:
 
 def _steps(w: dict) -> list[float]:
     """Where a wall's top steps along it from an ordinary height to a double one, by the rules that tell the walls
-    under a loft from the double-height part (its low top over 1.9 m, its tall one TALL_MIN or more, TALL_GAP or more
+    under a loft from the double-height part (its low top over TOP_MIN, its tall one TALL_MIN or more, TALL_GAP or more
     apart): the low top of each, an underside. A wall running on as a half wall, or one ceiling meeting a slightly
     higher one, is no step."""
     pr = [float(y) for _t, y in (w.get("profile") or [])]
     return [lo for lo, hi in (sorted(p) for p in zip(pr, pr[1:]))
-            if lo > 1.9 and lo < TALL_MIN <= hi and hi - lo >= TALL_GAP]
+            if lo > TOP_MIN and lo < TALL_MIN <= hi and hi - lo >= TALL_GAP]
 
 
 def _touch(e: dict, f: dict) -> bool:
@@ -414,10 +419,10 @@ def _cover(P: list, Q: list) -> float:
 def _lofts_at(items: list, lvl: float, room: list | None, on_base: list, rails: list) -> list[dict]:
     """The lofts at one level: its anchors (railings, floor surfaces) joined where they touch; every other piece of
     evidence with the group whose own outline (its anchors and the walls below alone) holds it or is within SPAN_TOL of
-    it, else with a group whose railing the walls can't side and that it stands along or behind (_belongs: the rule the
-    walls below follow), else with the rest nothing holds (a level of its own: a hint); each group outlined; two whose
-    outlines are mostly one (MOST of the smaller) merged and outlined again. Each a loft, or {"why"} for a hint (an
-    unsure cut is never merged: one that runs too far would swallow a loft beside it)."""
+    it, else with a group whose railing the walls can't side and that it touches (within SPAN_TOL: further off, across
+    the void, it may be another loft's), else with the rest nothing holds (a level of its own: a hint); each group
+    outlined; two whose outlines are mostly one (MOST of the smaller) merged and outlined again. Each a loft, or {"why"}
+    for a hint (an unsure cut is never merged: one that runs too far would swallow a loft beside it)."""
     anchors = [e for e in items if e["kind"] in ("railing", "raised_floor")]
     parent = list(range(len(anchors)))
 
@@ -441,8 +446,7 @@ def _lofts_at(items: list, lvl: float, room: list | None, on_base: list, rails: 
     comps, loose = [list(c) for c in own], []
     for e in rest:
         holds = [i for i, o in enumerate(alone) if not o.get("why") and _gap(e["g"], o["outline"]) <= SPAN_TOL] or \
-            [i for i, o in enumerate(alone) if o.get("why") == "side_unknown"
-             and any(_belongs(p, r, rails) for r in own[i] if r["kind"] == "railing" for p in _samples(e["g"], 0.5))]
+            [i for i, o in enumerate(alone) if o.get("why") == "side_unknown" and any(_gap(e["g"], a["g"]) <= SPAN_TOL for a in own[i])]
         if holds:
             comps[min(holds, key=lambda i: min(_gap(e["g"], a["g"]) for a in own[i]))].append(e)
         else:

@@ -996,15 +996,21 @@ def test_evidence_of_another_loft_never_joins_a_loft_it_is_not_in(b_walls, beds,
     assert got["lofts"][0]["evidence"] == ["railing", "wall_heights"] and {"level_m": LOFT, "why": "no_outline"} in got["hints"]
 
 
-def test_a_railing_the_walls_cant_side_takes_only_what_stands_along_or_behind_it():
-    """Walls of one height can't say a railing's side: a wall standing on the loft behind the railing (within its span,
-    as the walls below speak for it) says it; one beside its span says nothing, and the railing stays a hint."""
-    plain = [_plain((0, 0), (10, 0), 0, 2.6), _plain((10, 0), (10, 6), 0, 2.6), _plain((10, 6), (0, 6), 0, 2.6), _plain((0, 6), (0, 0), 0, 2.6)]
-    floors = [{"points_m": [[0, 0], [10, 0], [10, 6], [0, 6]], "height_m": 0.0}]
-    behind = LF.find_lofts({"walls": plain + [_plain((5, 0), (5, 6), LOFT, 1.0), _plain((0, 0), (0, 6), LOFT, 2.4)], "floors": floors})
-    assert [_ring(lf["outline_m"]) for lf in behind["lofts"]] == [{(0, 0), (5, 0), (5, 6), (0, 6)}], behind
-    beside = LF.find_lofts({"walls": plain + [_plain((5, 0), (5, 3), LOFT, 1.0), _plain((0, 4.5), (0, 6), LOFT, 2.4)], "floors": floors})
-    assert beside["lofts"] == [] and {h["why"] for h in beside["hints"]} == {"side_unknown", "no_outline"}, beside
+def test_a_railing_the_walls_cant_side_is_sided_only_by_evidence_touching_it():
+    """Walls of one height can't say a railing's side. Evidence touching the railing (within SPAN_TOL: a wall standing
+    on the loft from its end, a bed against it) says it; evidence further off, behind it or across the void (where it
+    is as likely another loft's), says nothing: the railing stays a hint, never a loft over the void."""
+    plain = [_plain((0, 0), (12, 0), 0, 2.6), _plain((12, 0), (12, 6), 0, 2.6), _plain((12, 6), (0, 6), 0, 2.6), _plain((0, 6), (0, 0), 0, 2.6)]
+    floors = [{"points_m": [[0, 0], [12, 0], [12, 6], [0, 6]], "height_m": 0.0}]
+    rail = _plain((4, 0), (4, 6), UNDER, LOFT + 1.0 - UNDER)
+    bed = lambda x0, y0, x1, y1: {"category": "bed", "points_m": [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], "base_m": LOFT, "height_m": 0.5}  # noqa: E731
+    find = lambda walls, objects=(): LF.find_lofts({"walls": plain + [rail] + walls, "floors": floors, "objects": list(objects)})  # noqa: E731
+    for got in (find([_plain((4, 0), (0, 0), LOFT, 2.4)]), find([], [bed(2.0, 2.0, 3.8, 4.0)])):
+        assert [_ring(lf["outline_m"]) for lf in got["lofts"]] == [{(0, 0), (4, 0), (4, 6), (0, 6)}], got
+    for got in (find([_plain((12, 0), (12, 6), LOFT, 2.4)], [bed(9, 1, 11, 3)]),       # across the void: another loft's
+                find([_plain((0, 0), (0, 6), LOFT, 2.4)]),                            # behind it, 4 m off
+                find([_plain((12, 0), (12, 6), LOFT, 2.4), _plain((0, 0), (0, 6), LOFT, 2.4)], [bed(9, 1, 11, 3)])):
+        assert got["lofts"] == [] and {h["why"] for h in got["hints"]} == {"side_unknown", "no_outline"}, got
 
 
 @pytest.mark.parametrize("tall", [5.2, 4.6, 4.2, 3.9])
