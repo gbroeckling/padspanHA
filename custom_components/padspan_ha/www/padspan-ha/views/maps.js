@@ -2852,7 +2852,15 @@ function _edit(ctx, map, allMaps, opts){
   // metres, cm, mm, inches or feet (subzones._UNIT_M).
   const _RD_UNITS = ["m", "cm", "mm", "in", "ft"];
   const _rdHere = () => (ctx.state.maps._radars || []).filter(r => String(r.floor_id) === _wallFloor());
-  const _rdDistances = () => _szPick((eid, a) => eid.startsWith("sensor.") && _RD_UNITS.includes(String(a.unit_of_measurement || "").toLowerCase()));
+  // A distance in a length unit, never rain or snow (precipitation, a snow depth); a radar's own first
+  // (device_class distance, or an ESPHome ld2410's name), the rest after.
+  const _rdDistances = () => {
+    const ok = (eid, a) => eid.startsWith("sensor.") && _RD_UNITS.includes(String(a.unit_of_measurement || "").toLowerCase())
+      && (!a.device_class || a.device_class === "distance") && !/snow|rain|precip/i.test(`${eid} ${a.friendly_name || ""}`);
+    const st = (eid) => ((ctx.hass && ctx.hass.states && ctx.hass.states[eid]) || {}).attributes || {};
+    const first = (eid) => st(eid).device_class === "distance" || /ld24\d\d|radar|target_distance|detection_distance/i.test(eid) ? 0 : 1;
+    return _szPick(ok).sort((a, b) => first(a[0]) - first(b[0]));
+  };
   const _rdCall = async (msg) => {
     try { _szSet(await ctx.actions.callWS(msg)); }
     catch (e) { ctx.toast(t("Could not save the radar: {why}", { why: ctx.helpers.errorText(e) }), true); }
@@ -2869,13 +2877,13 @@ function _edit(ctx, map, allMaps, opts){
     return null;
   };
   const _rdClick = (fx, fy) => {
+    const what = radarClick(ctx.state.maps, _rdHere());
+    if (!what.aim && !what.add) return;
     const tf = _wallTx();
     if (!tf) { ctx.toast(t("Measure this map first (Measure tool) — sub-zones are stored in metres."), true); return; }
     const q = mapFracToMetres(tf, clamp01(fx), clamp01(fy));
     const x_m = Math.round(q[0] * 1000) / 1000, y_m = Math.round(q[1] * 1000) / 1000;
-    const aim = ctx.state.maps._rdAim && _rdHere().find(r => r.id === ctx.state.maps._rdAim);
-    ctx.state.maps._rdPlacing = false;
-    ctx.state.maps._rdAim = null;
+    const aim = what.aim;
     if (aim) {
       const deg = Math.atan2(y_m - Number(aim.y_m), x_m - Number(aim.x_m)) * 180 / Math.PI;
       _rdSave(aim.id, { facing_deg: Math.round(((deg % 360) + 360) % 360 * 10) / 10 });
@@ -3524,6 +3532,8 @@ function _edit(ctx, map, allMaps, opts){
           : !(r.presence && r.distance) ? t("Link both sensors to use it.")
           : r.status === "placed" ? t("Now: showing the one person in {room} at its distance.", { room })
           : r.status === "crowd" ? t("Now: not used, two or more people in {room}.", { room })
+          : r.status === "robovac" ? t("Now: not used, the robovac is in {room} and the radar sees it too.", { room })
+          : r.status === "nearer" ? t("Now: not used, another radar in {room} is nearer to where they are.", { room })
           : t("Now: waiting, it sees no one, its reading is old, or nobody tagged is in {room}.", { room });
         right.appendChild(el("div",{style:"display:flex;gap:8px;align-items:center;margin-top:6px;font-size:12px"},[
           el("div",{style:"flex:1"}, `${t("Radar")} · ${room}`),
@@ -6194,6 +6204,19 @@ function _floorHeights(ctx, w = null){
     }catch(e){ ctx.toast(t("Save failed: {why}", { why: ctx.helpers.errorText(e) }), true); }
   }},t("Save Floor Heights"))));
   return wrap;
+}
+
+// A click in the Sub-zones tool while placing a radar or setting its facing
+// (subzones.py radar_overlay): {aim: the radar whose facing it sets}, {add:
+// true} for a new radar there, or {} (nothing). Either way both modes end, so
+// a facing asked for a radar that has gone since (deleted, another floor) is
+// dropped, never turned into a new radar.
+export function radarClick(mapState, here){
+  const aimId = mapState._rdAim, placing = mapState._rdPlacing;
+  mapState._rdAim = null;
+  mapState._rdPlacing = false;
+  if (aimId) { const aim = (here || []).find(r => r.id === aimId); return aim ? { aim } : {}; }
+  return placing ? { add: true } : {};
 }
 
 // Receivers on the maps that no live BLE scanner matches. Pure: reads only.

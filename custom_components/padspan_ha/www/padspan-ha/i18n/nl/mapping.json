@@ -509,5 +509,7 @@
 "Use the whole ring around it, inside the room.": "De hele ring eromheen gebruiken, binnen de kamer.",
 "All round": "Rondom",
 "Its sensor is already placed on the Atlas: put the radar there.": "Zijn sensor staat al op de Atlas: zet de radar daar.",
-"Use its spot on the Atlas": "Zijn plek op de Atlas gebruiken"
+"Use its spot on the Atlas": "Zijn plek op de Atlas gebruiken",
+"Now: not used, the robovac is in {room} and the radar sees it too.": "Nu: niet gebruikt, de robotstofzuiger is in {room} en de radar ziet hem ook.",
+"Now: not used, another radar in {room} is nearer to where they are.": "Nu: niet gebruikt, een andere radar in {room} is dichter bij waar die persoon is."
 }

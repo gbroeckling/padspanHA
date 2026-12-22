@@ -441,6 +441,9 @@ def test_own_sensors_refused(monkeypatch):
 
 # ── A radar's distance: Bluetooth says who, the radar says how far ───────────
 
+import json  # noqa: E402
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
 from datetime import datetime, timedelta, timezone  # noqa: E402
 
 NOW = datetime(2026, 1, 15, 12, 0, 0, tzinfo=timezone.utc)     # conftest's utcnow
@@ -464,6 +467,10 @@ def _near(spot, x, y):
     return spot is not None and spot[0] == pytest.approx(x, abs=1e-3) and spot[1] == pytest.approx(y, abs=1e-3)
 
 
+def _metres(reading):
+    return None if reading is None else reading[0]
+
+
 def test_ring_nearest_point_all_round():
     assert _near(SZ.ring_spot(DEN, 0, 2, 3, None, 4, 2), 3, 2)          # straight out
     assert _near(SZ.ring_spot(HALL, 5, 5, 2, None, 5, 9), 5, 7)         # the ring's point toward the estimate
@@ -477,6 +484,24 @@ def test_ring_clipped_to_the_room():
     spot = SZ.ring_spot({"type": "circle", "cx_m": 0, "cy_m": 0, "r_m": 3}, 2, 0, 2, None, 5, 0)
     assert spot is not None and (spot[0] ** 2 + spot[1] ** 2) ** 0.5 == pytest.approx(3, abs=1e-3)
     assert abs(spot[1]) == pytest.approx(1.984, abs=1e-3)
+
+
+def test_ring_kept_off_the_walls():
+    """radar_spot keeps the dot RADAR_INSET_M inside where the ring allows, and on the wall only where it can't."""
+    inset = SZ.RADAR_INSET_M
+    # Toward the far wall: where the ring crosses y = 4 - inset.
+    spot = SZ.radar_spot(DEN, 0, 2, 3, None, 1, 3.9)
+    assert _near(spot, (9 - (2 - inset) ** 2) ** 0.5, 4 - inset) and SZ.depth_m(DEN, *spot) == pytest.approx(inset, abs=1e-3)
+    # Straight out, well inside: untouched.
+    assert _near(SZ.radar_spot(DEN, 0, 2, 3, None, 4, 2), 3, 2)
+    # Round a reflex corner (an L-shaped room): every spot is at least inset from every wall.
+    ell = {"type": "poly", "floor_id": "main", "points_m": [[0, 0], [6, 0], [6, 2], [2, 2], [2, 6], [0, 6]]}
+    for px, py in ((5, 5), (3, 3), (6, 6), (1, 7)):
+        spot = SZ.radar_spot(ell, 0.5, 0.5, 2.5, None, px, py)
+        assert spot is not None and SZ.depth_m(ell, *spot) >= inset - 1e-3, (px, py, spot)
+        assert ((spot[0] - 0.5) ** 2 + (spot[1] - 0.5) ** 2) ** 0.5 == pytest.approx(2.5, abs=1e-3)
+    # A ring that only grazes the room near its wall: on the wall rather than nothing.
+    assert SZ.radar_spot(DEN, 0, 2, 5.95, None, 6, 2) is not None
 
 
 def test_ring_clipped_to_the_facing_arc():
@@ -498,21 +523,21 @@ def test_angles_and_cuts():
     (None, "250", None), ("%", "50", None), ("cm", "0", None), ("cm", "unavailable", None), ("m", "40", None),
 ])
 def test_reading_in_the_sensor_s_own_unit(unit, value, metres):
-    got = SZ.radar_reading_m(_st(value, unit), _st("on", changed_s=600), NOW)
+    got = _metres(SZ.radar_reading_m(_st(value, unit), _st("on", changed_s=600), NOW))
     assert got == (pytest.approx(metres) if metres is not None else None)
 
 
 def test_reading_needs_presence_and_freshness():
     on = _st("on", changed_s=300)                           # someone seen since 5 minutes ago
-    assert SZ.radar_reading_m(_st("250", "cm", 10), on, NOW) == pytest.approx(2.5)
+    assert SZ.radar_reading_m(_st("250", "cm", 10), on, NOW) == (pytest.approx(2.5), NOW - timedelta(seconds=10))
     assert SZ.radar_reading_m(_st("250", "cm", 10), _st("off"), NOW) is None
     assert SZ.radar_reading_m(_st("250", "cm", 10), None, NOW) is None
     # Read before this presence began and not since: the last visit's.
     assert SZ.radar_reading_m(_st("250", "cm", 900), on, NOW) is None
     # Sitting still: the radar sent it once, after they came in, and nothing since.
-    assert SZ.radar_reading_m(_st("250", "cm", 200), on, NOW) == pytest.approx(2.5)
-    # Reported again recently (same value): fresh.
-    assert SZ.radar_reading_m(_st("250", "cm", 900, reported_s=5), on, NOW) == pytest.approx(2.5)
+    assert _metres(SZ.radar_reading_m(_st("250", "cm", 200), on, NOW)) == pytest.approx(2.5)
+    # Reported again recently (same value): fresh, and read then.
+    assert SZ.radar_reading_m(_st("250", "cm", 900, reported_s=5), on, NOW)[1] == NOW - timedelta(seconds=5)
 
 
 def test_radar_normalised():
@@ -526,26 +551,107 @@ def test_radar_normalised():
             SZ.normalise_radar("rd_1", bad)
 
 
+def test_a_radar_on_a_wall_watches_the_room_it_faces():
+    """Its spot on the wall between two rooms is in both; the way it faces says which one it watches."""
+    rooms = {"Hall": {"type": "poly", "floor_id": "main", "points_m": [[-4, 0], [0, 0], [0, 4], [-4, 4]]}, "Den": DEN}
+    on_wall = {**RADAR, "x_m": 0.0, "y_m": 2.0}
+    assert SZ.radar_room(rooms, {**on_wall, "facing_deg": 0.0}) == "Den"
+    assert SZ.radar_room(rooms, {**on_wall, "facing_deg": 180.0}) == "Hall"
+    assert SZ.radar_room(rooms, {**on_wall, "facing_deg": None}) == "Hall"      # no facing: the first room its spot is in
+    assert SZ.radar_room(rooms, {**on_wall, "x_m": 3.0, "facing_deg": None}) == "Den"
+
+
 def _row(x, y, label="Alex", room="Den", **kw):
-    return {"key": f"irk:{label}:{x}", "kind": "private_ble", "user_label": label, "room": room, "floor_id": "main",
+    return {"key": f"irk:{label}:{x}:{y}", "kind": "private_ble", "user_label": label, "room": room, "floor_id": "main",
             "x_m": x, "y_m": y, "age_s": 1.0, **kw}
 
 
-def test_one_person_placed_two_skipped():
-    rooms, read = {"Den": DEN}, {"rd_1": 3.0}
-    spots, status = SZ.radar_spots({"rd_1": RADAR}, rooms, [_row(4, 2)], read)
-    assert status == {"rd_1": "placed"} and _near(spots[0], 3, 2)
-    spots, status = SZ.radar_spots({"rd_1": RADAR}, rooms, [_row(4, 2), _row(1, 1, label="Sam")], read)
-    assert status == {"rd_1": "crowd"} and spots == {}
-    # One person carrying two tags under one name is one person; strangers, the away and other rooms don't count.
-    rows = [_row(4, 2), _row(4, 3), _row(2, 2, label="Sam", away=True), _row(2, 2, label="Jo", room="Hall"),
+def _person(eid, name, trackers=()):
+    return SimpleNamespace(entity_id=eid, state="home", attributes={"friendly_name": name, "device_trackers": list(trackers)})
+
+
+PEOPLE = [_person("person.alex", "Alex"), _person("person.sam", "Sam"),
+          _person("person.jo", "Jo", ["device_tracker.jo_watch"])]
+STATES = {"device_tracker.jo_watch": SimpleNamespace(state="home", attributes={"friendly_name": "Jo's watch"})}
+
+
+def _people_hass(states=None, carries=None):
+    hass = SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: SimpleNamespace(data={"atlas_3d_carries": carries or {}})}})
+    st = {**STATES, **(states or {})}
+    hass.states = SimpleNamespace(get=st.get, async_all=lambda domain: PEOPLE if domain == "person" else [])
+    return hass
+
+
+def test_people_not_tags():
+    """One person's phone and watch are one person; keys, a pinned beacon and tags nobody carries are nobody."""
+    rows = [_row(4, 2), _row(4, 2.2, label="Jo's watch"), _row(1, 1, label="Jo"), _row(2, 2, label="Keys"),
+            _row(3, 3, label="Sam", _pinned=True), _row(2, 3, label="Sam", away=True), _row(2, 3, label="Sam", room="Hall"),
             {"key": "ble:x", "kind": "ble", "room": "Den", "floor_id": "main", "x_m": 1, "y_m": 1}]
-    spots, status = SZ.radar_spots({"rd_1": RADAR}, rooms, rows, read)
-    assert status == {"rd_1": "placed"} and sorted(spots) == [0, 1]
+    tagged = SZ.tagged_by_room(rows)
+    assert tagged == {"Den": [0, 1, 2, 3], "Hall": [6]}
+    people = SZ.people_in(_people_hass(), rows, tagged["Den"])
+    assert people == {"person.alex": [0], "person.jo": [1, 2]}
+    # Picked for them in People & devices: the keys are the owner's now.
+    picked = SZ.people_in(_people_hass(carries={"person.alex": [rows[3]["key"]]}), rows, [0, 3])
+    assert picked == {"person.alex": [0, 3]}
+
+
+def _spots(rows, people, reading=3.0, since=None, robots=(), radars=None, rooms=None):
+    read = None if reading is None else (reading, NOW)
+    radars = radars or {"rd_1": RADAR}
+    return SZ.radar_spots(radars, rooms or {"Den": DEN}, rows, {"Den": people}, {rid: read for rid in radars},
+                          since or {}, list(robots))
+
+
+def test_one_person_placed_two_skipped():
+    rows = [_row(4, 2), _row(4, 3), _row(1, 1, label="Sam")]
+    spots, status = _spots(rows, {"person.alex": [0, 1]})
+    assert status == {"rd_1": "placed"} and sorted(spots) == [0, 1] and _near(spots[0], 3, 2)
+    spots, status = _spots(rows, {"person.alex": [0, 1], "person.sam": [2]})
+    assert status == {"rd_1": "crowd"} and spots == {}
     # Nobody, no reading, no spot of their own, or another floor: nothing placed.
-    for rows, read in (([], {"rd_1": 3.0}), ([_row(4, 2)], {"rd_1": None}), ([_row(None, None)], {"rd_1": 3.0}),
-                       ([_row(4, 2, floor_id="up")], {"rd_1": 3.0})):
-        assert SZ.radar_spots({"rd_1": RADAR}, rooms, rows, read) == ({}, {"rd_1": "waiting"})
+    for rows_, people, reading in (([], {}, 3.0), (rows, {"person.alex": [0]}, None),
+                                   ([_row(None, None)], {"person.alex": [0]}, 3.0),
+                                   ([_row(4, 2, floor_id="up")], {"person.alex": [0]}, 3.0)):
+        assert _spots(rows_, people, reading) == ({}, {"rd_1": "waiting"})
+
+
+def test_a_reading_from_before_the_room_held_its_one_person_is_not_used():
+    """Sam left at T; a distance read before T may be Sam's, and is never put on the one left."""
+    rows, alex = [_row(4, 2)], {"person.alex": [0]}
+    left = NOW - timedelta(seconds=20)
+    assert _spots(rows, alex, since={"rd_1": left + timedelta(seconds=30)}) == ({}, {"rd_1": "waiting"})
+    assert _spots(rows, alex, since={"rd_1": left})[1] == {"rd_1": "placed"}
+    # The monitor: since when the room has held who it holds; a new face (or one gone) starts it again.
+    mon = SZ.SubzoneMonitor()
+    radars = {"rd_1": RADAR}
+    t0, t1, t2 = NOW, NOW + timedelta(seconds=10), NOW + timedelta(seconds=20)
+    assert mon.radar_since(radars, {"Den": {"person.alex": [0], "person.sam": [1]}}, t0) == {"rd_1": t0}
+    assert mon.radar_since(radars, {"Den": {"person.alex": [0]}}, t1) == {"rd_1": t1}          # Sam left
+    assert mon.radar_since(radars, {"Den": {"person.alex": [3]}}, t2) == {"rd_1": t1}          # still only Alex
+    assert mon.radar_since({}, {}, t2) == {} and mon.radar_people == {}
+
+
+def test_the_robovac_in_the_room_stops_the_radar():
+    rows, alex = [_row(4, 2)], {"person.alex": [0]}
+    assert _spots(rows, alex, robots=[("main", 3.0, 1.0)]) == ({}, {"rd_1": "robovac"})
+    assert _spots(rows, alex, robots=[("main", 6.1, 1.0)])[1] == {"rd_1": "robovac"}            # at the door: rough spot
+    assert _spots(rows, alex, robots=[("up", 3.0, 1.0), ("main", 9.0, 1.0)])[1] == {"rd_1": "placed"}
+
+
+def test_robovac_spots_are_their_live_spots(monkeypatch):
+    from custom_components.padspan_ha import robot_fleet as RF, vacuum_import as VI
+    a, b = object(), object()
+    monkeypatch.setattr(RF, "loaded", lambda hass: [a, b])
+    monkeypatch.setattr(VI, "live_position", lambda hass, vs: {"x_m": 1.5, "y_m": 2.0, "floor_id": "main"} if vs is a else None)
+    assert SZ.robovac_spots(None) == [("main", 1.5, 2.0)]
+
+
+def test_two_radars_in_one_room_the_nearer_ring_wins():
+    far = {**RADAR, "id": "rd_2", "x_m": 6.0, "y_m": 2.0}
+    spots, status = SZ.radar_spots({"rd_1": RADAR, "rd_2": far}, {"Den": DEN}, [_row(1, 2)], {"Den": {"person.alex": [0]}},
+                                   {"rd_1": (1.2, NOW), "rd_2": (1.0, NOW)}, {}, [])
+    assert status == {"rd_1": "placed", "rd_2": "nearer"} and _near(spots[0], 1.2, 2)
 
 
 def _radar_hass(monkeypatch, on=True, radars=None, states=None):
@@ -554,7 +660,9 @@ def _radar_hass(monkeypatch, on=True, radars=None, states=None):
     store._data = {"zones": {}, **({"radars": radars} if radars is not None else {})}
     hass.data[DOMAIN][DATA_SUBZONES] = store
     hass.data[DOMAIN][DATA_FABRIC] = SimpleNamespace(rooms_flat=lambda: {"Den": DEN})
-    hass.states = SimpleNamespace(get=(states or {}).get)
+    hass.data[DOMAIN][DATA_SETTINGS].data["atlas_3d_carries"] = {}
+    st = {**STATES, **(states or {})}
+    hass.states = SimpleNamespace(get=st.get, async_all=lambda domain: PEOPLE if domain == "person" else [])
     return hass
 
 
@@ -574,13 +682,17 @@ def test_unlinked_leaves_every_row_as_it_was(monkeypatch, on, radars):
     before, first = copy.deepcopy(rows), rows[0]
     SZ.radar_overlay(hass, rows)
     assert rows == before and rows[0] is first
+    assert "subzone_monitor" not in hass.data[DOMAIN], "nothing kept for a house without a radar"
 
 
 def test_overlay_moves_only_the_screen_s_copy(monkeypatch):
     hass = _radar_hass(monkeypatch, True, {"rd_1": RADAR}, LIVE)
-    rows = [_row(4, 2.5)]
+    rows = [_row(4, 2.5), _row(1, 1, label="Keys")]
     first = copy.deepcopy(rows[0])
     shared = rows[0]
+    SZ.radar_overlay(hass, rows)
+    assert rows[0] is shared, "first sight of who is in the room: a reading from before it is not trusted"
+    SZ.get_monitor(hass).radar_people["rd_1"] = (frozenset({"person.alex"}), NOW - timedelta(seconds=60))
     SZ.radar_overlay(hass, rows)
     assert shared == first, "the row it was handed is not changed"
     got = rows[0]
@@ -588,8 +700,10 @@ def test_overlay_moves_only_the_screen_s_copy(monkeypatch):
     assert got["room"] == "Den" and got["floor_id"] == "main"
     assert {k: v for k, v in got.items() if k not in ("x_m", "y_m", "radar_spot")} == \
         {k: v for k, v in first.items() if k not in ("x_m", "y_m")}
+    assert "radar_spot" not in rows[1], "the keys are nobody"
     # A stale reading: nothing moves.
-    hass.states = SimpleNamespace(get={**LIVE, "sensor.ld2410_detection_distance": _st("300", "cm", 900)}.get)
+    hass.states = SimpleNamespace(get={**STATES, **LIVE, "sensor.ld2410_detection_distance": _st("300", "cm", 900)}.get,
+                                  async_all=lambda domain: PEOPLE if domain == "person" else [])
     rows = [_row(4, 2.5)]
     SZ.radar_overlay(hass, rows)
     assert rows == [first]
@@ -612,15 +726,16 @@ def test_radar_commands(monkeypatch):
     reg = SimpleNamespace(async_get=lambda eid: SimpleNamespace(platform=DOMAIN) if "padspan" in eid else None)
     monkeypatch.setattr(er, "async_get", lambda hass: reg, raising=False)
     hass, _ = _hass(monkeypatch, on=True)
-    hass.data[DOMAIN][DATA_FABRIC] = SimpleNamespace(rooms_flat=lambda: {"Den": DEN})
+    hall = {"type": "poly", "floor_id": "main", "points_m": [[-4, 0], [0, 0], [0, 4], [-4, 4]]}
+    hass.data[DOMAIN][DATA_FABRIC] = SimpleNamespace(rooms_flat=lambda: {"Hall": hall, "Den": DEN})
     c = _Conn()
-    _run(WS.ws_radar_add(hass, c, {"id": 1, "radar": {"floor_id": "main", "x_m": 0.2, "y_m": 2}}))
+    _run(WS.ws_radar_add(hass, c, {"id": 1, "radar": {"floor_id": "main", "x_m": 0, "y_m": 2}}))
     rid = c.result["radar"]["id"]
-    assert c.result["radar"]["room"] == "Den" and c.result["radars"][0]["status"] == "waiting"
+    assert c.result["radar"]["room"] == "Hall" and c.result["radars"][0]["status"] == "waiting"   # on the wall
     c = _Conn()
     _run(WS.ws_radar_update(hass, c, {"id": 2, "radar_id": rid, "radar": {
         "presence": "binary_sensor.ld2410_presence", "distance": "sensor.ld2410_detection_distance", "facing_deg": 0}}))
-    assert c.result["radar"]["facing_deg"] == 0.0 and c.result["radar"]["x_m"] == 0.2
+    assert c.result["radar"]["facing_deg"] == 0.0 and c.result["radar"]["room"] == "Den", "it faces into the Den"
     c = _Conn()
     _run(WS.ws_radar_update(hass, c, {"id": 3, "radar_id": rid, "radar": {"x_m": 50}}))
     assert c.result["radar"]["room"] == "", "moved out of every room"
@@ -653,7 +768,30 @@ def test_radar_commands_refused_while_off_and_admin_only(monkeypatch):
 def test_radar_link_in_the_sub_zones_tool():
     js = (ROOT / "www" / "padspan-ha" / "views" / "maps.js").read_text(encoding="utf-8")
     for needle in ('type: "padspan_ha/radar_add"', 'type: "padspan_ha/radar_update"', 'type: "padspan_ha/radar_remove"',
-                   "ctx.state.model.light_positions_m", "ctx.state.maps._radars = (r && r.radars) || [];"):
+                   "ctx.state.model.light_positions_m", "ctx.state.maps._radars = (r && r.radars) || [];",
+                   "const what = radarClick(ctx.state.maps, _rdHere());\n    if (!what.aim && !what.add) return;",
+                   '(!a.device_class || a.device_class === "distance") && !/snow|rain|precip/i'):
         assert needle in js, needle
     assert js.index("const _RD_UNITS") > js.index("const _szOn = () =>")
     assert '["m", "cm", "mm", "in", "ft"]' in js and set(SZ._UNIT_M) == {"m", "cm", "mm", "in", "ft"}
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_a_facing_click_for_a_radar_that_has_gone_adds_nothing():
+    """maps.js radarClick: a stale _rdAim (its radar deleted, or on another floor) is dropped, never a new radar."""
+    from tests.test_maps_stale_receivers import _func
+    src = (ROOT / "www" / "padspan-ha" / "views" / "maps.js").read_text(encoding="utf-8")
+    js = _func(src, "radarClick").replace("export ", "") + r"""
+const here = [{ id: "rd_a" }];
+const out = [];
+for (const st of [{ _rdAim: "rd_gone", _rdPlacing: false }, { _rdAim: "rd_gone", _rdPlacing: true }, { _rdAim: "rd_a" },
+                  { _rdPlacing: true }, {}]) {
+  const what = radarClick(st, here);
+  out.push({ what: what.aim ? "aim:" + what.aim.id : what.add ? "add" : "none", aim: st._rdAim, placing: st._rdPlacing });
+}
+console.log(JSON.stringify(out));
+"""
+    res = json.loads(subprocess.run([shutil.which("node"), "-e", js], capture_output=True, text=True, encoding="utf-8",
+                                    timeout=60, check=True).stdout.strip().splitlines()[-1])
+    assert [r["what"] for r in res] == ["none", "none", "aim:rd_a", "add", "none"]
+    assert all(r["aim"] is None and r["placing"] is False for r in res)

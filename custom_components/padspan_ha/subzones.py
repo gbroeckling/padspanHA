@@ -72,6 +72,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 
 from .const import DATA_FABRIC, DATA_SETTINGS, DATA_SUBZONES, DOMAIN, SUBZONES_STORE_KEY
+from .quiet_errors import note as _quiet_error
 
 MAX_ZONES = 200
 NAME_MAX = 40
@@ -86,6 +87,9 @@ MAX_RADARS = 50
 RADAR_ARC_DEG = 120.0          # an LD2410's field of view: 60° either side of where it faces
 RADAR_FRESH_S = 60.0           # a distance read this recently counts, or one read since its presence came on
 RADAR_MAX_M = 15.0             # past any such radar's reach: a reading further than this is not one
+RADAR_INSET_M = 0.2            # the spot shown keeps this far off the walls where the ring allows
+RADAR_PROBE_M = 0.3            # a radar's room is read this far ahead of it, the way it faces
+RADAR_ROBOT_M = 0.3            # a robovac this close to a radar's room (its spot is rough) is in it
 _UNIT_M = {"m": 1.0, "cm": 0.01, "mm": 0.001, "in": 0.0254, "ft": 0.3048}
 
 
@@ -250,39 +254,59 @@ def _angle_gap(a: float, b: float) -> float:
     return abs((a - b + math.pi) % (2 * math.pi) - math.pi)
 
 
-def _ring_cuts(room: dict, cx: float, cy: float, r: float) -> list[float]:
-    """The directions, from (cx, cy), in which a ring of radius r crosses the room's edge."""
+def _circle_cuts(ox: float, oy: float, big: float, cx: float, cy: float, r: float) -> list[float]:
+    """The directions, from (cx, cy), in which a ring of radius r crosses the circle of radius big around (ox, oy)."""
+    d = math.hypot(ox - cx, oy - cy)
+    if big <= 0 or d <= 0 or d > r + big or d < abs(r - big):
+        return []
+    base, half = math.atan2(oy - cy, ox - cx), math.acos(max(-1.0, min(1.0, (r * r + d * d - big * big) / (2 * r * d))))
+    return [base - half, base + half]
+
+
+def _segment_cuts(ax: float, ay: float, bx: float, by: float, cx: float, cy: float, r: float) -> list[float]:
+    """The directions, from (cx, cy), in which a ring of radius r crosses the segment a-b."""
+    dx, dy, fx, fy = bx - ax, by - ay, ax - cx, ay - cy
+    a, b, c = dx * dx + dy * dy, 2 * (fx * dx + fy * dy), fx * fx + fy * fy - r * r
+    disc = b * b - 4 * a * c
+    if a <= 0 or disc < 0:
+        return []
+    return [math.atan2(fy + t * dy, fx + t * dx)
+            for t in ((-b - math.sqrt(disc)) / (2 * a), (-b + math.sqrt(disc)) / (2 * a)) if -1e-9 <= t <= 1 + 1e-9]
+
+
+def _ring_cuts(room: dict, cx: float, cy: float, r: float, inset: float = 0.0) -> list[float]:
+    """The directions, from (cx, cy), in which a ring of radius r crosses the
+    line `inset` metres inside the room's edge (its edge itself at 0). Inset,
+    that line is made of the edges moved in (both ways are tried: which way is
+    in depends on how the corners run) and arcs around the corners, so every
+    place it crosses is among these; depth_m sorts out which are real."""
     if room.get("type") == "circle":
-        ox, oy, big = float(room["cx_m"]), float(room["cy_m"]), float(room["r_m"])
-        d = math.hypot(ox - cx, oy - cy)
-        if d <= 0 or d > r + big or d < abs(r - big):
-            return []
-        base, half = math.atan2(oy - cy, ox - cx), math.acos(max(-1.0, min(1.0, (r * r + d * d - big * big) / (2 * r * d))))
-        return [base - half, base + half]
+        return _circle_cuts(float(room["cx_m"]), float(room["cy_m"]), float(room["r_m"]) - inset, cx, cy, r)
     out, pts = [], room.get("points_m") or []
     for i in range(len(pts)):
         (ax, ay), (bx, by) = pts[i], pts[(i + 1) % len(pts)]
-        dx, dy, fx, fy = bx - ax, by - ay, ax - cx, ay - cy
-        a, b, c = dx * dx + dy * dy, 2 * (fx * dx + fy * dy), fx * fx + fy * fy - r * r
-        disc = b * b - 4 * a * c
-        if a <= 0 or disc < 0:
+        ln = math.hypot(bx - ax, by - ay)
+        if ln <= 0:
             continue
-        for t in ((-b - math.sqrt(disc)) / (2 * a), (-b + math.sqrt(disc)) / (2 * a)):
-            if -1e-9 <= t <= 1 + 1e-9:
-                out.append(math.atan2(fy + t * dy, fx + t * dx))
+        for k in ((0.0,) if inset <= 0 else (inset, -inset)):
+            nx, ny = -(by - ay) / ln * k, (bx - ax) / ln * k
+            out += _segment_cuts(ax + nx, ay + ny, bx + nx, by + ny, cx, cy, r)
+        if inset > 0:
+            out += _circle_cuts(ax, ay, inset, cx, cy, r)
     return out
 
 
 def ring_spot(room: dict, cx: float, cy: float, r: float, facing_deg: float | None,
-              px: float, py: float) -> tuple[float, float] | None:
-    """The point r metres from a radar at (cx, cy), inside the room and, when
-    it has a facing, within RADAR_ARC_DEG around it, nearest (px, py); None
-    when no part of that ring is. Along a ring, a point is nearer (px, py) the
-    smaller its angle from (px, py)'s own direction, so the answer is that
-    direction when it is allowed, else the allowed direction closest to it,
-    which is an end of the arc or a place the ring crosses the room's edge."""
+              px: float, py: float, inset: float = 0.0) -> tuple[float, float] | None:
+    """The point r metres from a radar at (cx, cy), at least `inset` metres
+    inside the room and, when it has a facing, within RADAR_ARC_DEG around it,
+    nearest (px, py); None when no part of that ring is. Along a ring, a point
+    is nearer (px, py) the smaller its angle from (px, py)'s own direction, so
+    the answer is that direction when it is allowed, else the allowed
+    direction closest to it, which is an end of the arc or a place the ring
+    crosses the line `inset` inside the room's edge (_ring_cuts)."""
     want = math.atan2(py - cy, px - cx) if (px, py) != (cx, cy) else math.radians(facing_deg or 0.0)
-    cands = [want, *_ring_cuts(room, cx, cy, r)]
+    cands = [want, *_ring_cuts(room, cx, cy, r, inset)]
     face, half = math.radians(facing_deg or 0.0), math.radians(RADAR_ARC_DEG / 2)
     if facing_deg is not None:
         cands += [face - half, face + half]
@@ -291,11 +315,30 @@ def ring_spot(room: dict, cx: float, cy: float, r: float, facing_deg: float | No
         if facing_deg is not None and _angle_gap(a, face) > half + 1e-9:
             continue
         x, y = cx + r * math.cos(a), cy + r * math.sin(a)
-        if depth_m(room, x, y) < -1e-6:
+        if depth_m(room, x, y) < inset - 1e-6:
             continue
         if best is None or _angle_gap(a, want) < best[0]:
             best = (_angle_gap(a, want), x, y)
     return (round(best[1], 3), round(best[2], 3)) if best else None
+
+
+def radar_spot(room: dict, cx: float, cy: float, r: float, facing_deg: float | None,
+               px: float, py: float) -> tuple[float, float] | None:
+    """ring_spot RADAR_INSET_M clear of the walls (a dot drawn on a wall reads
+    as in the next room), or on the walls where the ring comes no further in."""
+    return (ring_spot(room, cx, cy, r, facing_deg, px, py, RADAR_INSET_M)
+            or ring_spot(room, cx, cy, r, facing_deg, px, py))
+
+
+def radar_room(rooms_flat: dict, radar: dict) -> str:
+    """The room a radar watches: the one a point RADAR_PROBE_M ahead of it is
+    in when it has a facing (one on a wall faces into its room, and its own
+    spot is on the edge of two), else the one its spot is in."""
+    x, y = float(radar["x_m"]), float(radar["y_m"])
+    f = radar.get("facing_deg")
+    if isinstance(f, (int, float)) and not isinstance(f, bool) and math.isfinite(f):
+        x, y = x + RADAR_PROBE_M * math.cos(math.radians(f)), y + RADAR_PROBE_M * math.sin(math.radians(f))
+    return room_at(rooms_flat, str(radar.get("floor_id") or ""), x, y)
 
 
 # ── Membership ────────────────────────────────────────────────────────────────
@@ -396,13 +439,14 @@ def sensor_assist(zones: dict[str, dict], members: dict[str, list[str]], objects
 
 # ── A radar's distance (radar_overlay) ────────────────────────────────────────
 
-def radar_reading_m(dist: Any, presence: Any, now: Any) -> float | None:
-    """A radar's distance in metres while its presence sensor is on and the
-    reading is fresh: read in the last RADAR_FRESH_S, or since its presence
-    came on (such a radar sends a distance only when it changes, so someone
-    sitting still keeps the one it last sent). In the sensor's own unit
-    (unit_of_measurement: m, cm, mm, in or ft); a reading with no unit or
-    another one, 0 (an LD2410's "no target") or past RADAR_MAX_M is none."""
+def radar_reading_m(dist: Any, presence: Any, now: Any) -> tuple[float, Any] | None:
+    """A radar's distance in metres, and when it was read, while its presence
+    sensor is on and the reading is fresh: read in the last RADAR_FRESH_S, or
+    since its presence came on (such a radar sends a distance only when it
+    changes, so someone sitting still keeps the one it last sent). In the
+    sensor's own unit (unit_of_measurement: m, cm, mm, in or ft); a reading
+    with no unit or another one, 0 (an LD2410's "no target") or past
+    RADAR_MAX_M is none."""
     if presence is None or presence.state != "on" or dist is None:
         return None
     try:
@@ -416,41 +460,103 @@ def radar_reading_m(dist: Any, presence: Any, now: Any) -> float | None:
     read = max(dist.last_updated, getattr(dist, "last_reported", None) or dist.last_updated)
     if (now - read).total_seconds() > RADAR_FRESH_S and dist.last_updated < presence.last_changed:
         return None
-    return metres
+    return metres, read
 
 
-def radar_spots(radars: dict[str, dict], rooms: dict[str, dict], rows: list[dict],
-                readings: dict[str, float | None]) -> tuple[dict[int, tuple[float, float]], dict[str, str]]:
+def linked_radars(hass: HomeAssistant) -> dict[str, dict]:
+    """The radars that can place someone: sub-zones on, a room, and both
+    sensors linked. {} otherwise; reads only what is loaded."""
+    store = hass.data.get(DOMAIN, {}).get(DATA_SUBZONES)
+    if store is None or not enabled(hass):
+        return {}
+    return {rid: r for rid, r in store.radars().items() if r.get("presence") and r.get("distance") and r.get("room")}
+
+
+def tagged_by_room(rows: list[dict]) -> dict[str, list[int]]:
+    """Once per snapshot: in each room, the rows that may be someone: a
+    labelled tag (as sub-zones count them), not away or outside, and not a
+    beacon pinned to its spot."""
+    out: dict[str, list[int]] = {}
+    for i, o in enumerate(rows):
+        if _tracked(o) and not o.get("away") and not o.get("outside") and not o.get("_pinned") and o.get("room"):
+            out.setdefault(str(o["room"]), []).append(i)
+    return out
+
+
+def people_in(hass: HomeAssistant, rows: list[dict], idx: list[int]) -> dict[str, list[int]]:
+    """Those rows by the person who carries each (presence_rules.carrier_of:
+    People & devices' picks, a person's trackers, their names): one person's
+    phone and watch are one person. A tag nobody carries is a thing (keys, a
+    collar, a beacon on a shelf) and is left out."""
+    from .presence_rules import carrier_of  # noqa: PLC0415
+    by_key = {str(r.get("key")): r for r in rows if isinstance(r, dict) and r.get("key")}
+    out: dict[str, list[int]] = {}
+    for i in idx:
+        who = carrier_of(hass, rows[i], by_key)
+        if who is not None:
+            out.setdefault(who, []).append(i)
+    return out
+
+
+def robovac_spots(hass: HomeAssistant) -> list[tuple[str, float, float]]:
+    """Where the house's robovacs are now (their live spots, vacuum_import.live_position): (floor, x_m, y_m)."""
+    from .robot_fleet import loaded  # noqa: PLC0415
+    from .vacuum_import import live_position  # noqa: PLC0415
+    out = []
+    for vs in loaded(hass):
+        live = live_position(hass, vs)
+        if live and isinstance(live.get("x_m"), (int, float)) and isinstance(live.get("y_m"), (int, float)):
+            out.append((str(live.get("floor_id") or ""), float(live["x_m"]), float(live["y_m"])))
+    return out
+
+
+def radar_spots(radars: dict[str, dict], rooms: dict[str, dict], rows: list[dict], people: dict[str, dict[str, list[int]]],
+                readings: dict[str, tuple[float, Any] | None], since: dict[str, Any],
+                robots: list[tuple[str, float, float]]) -> tuple[dict[int, tuple[float, float]], dict[str, str]]:
     """{row index: (x_m, y_m)} for the rows a radar places, and each radar's
-    word: "placed"; "crowd", two or more labelled tags in its room (it can't
-    say whose distance it has); or "waiting": no reading (readings, see
-    radar_reading_m), nobody tagged in its room, or none of its ring in the
-    room. Only the one labelled tag in its room (by its name, as sub-zones
-    count them), on its floor, with a spot of its own to start from, is
-    placed: on the ring, nearest that spot (ring_spot). Reads only."""
-    spots: dict[int, tuple[float, float]] = {}
+    word: "placed"; "crowd", two or more people in its room (people: {room:
+    {person: rows}}), it can't say whose distance it has; "robovac", a robovac
+    in its room (it sees that too); "nearer", another radar in the room has
+    its ring nearer that person's spot and is used; or "waiting": no reading
+    (radar_reading_m), one read before its room came to hold the people it
+    holds now (since: the reading may be someone's who has left), nobody in
+    its room, or none of its ring in the room. The one person's rows on its
+    floor, each with a spot of its own, are placed on the ring, nearest that
+    spot (radar_spot). Reads only."""
+    best: dict[int, tuple[float, str, tuple[float, float]]] = {}
+    able: set[str] = set()
     status: dict[str, str] = {}
     for rid, rd in radars.items():
         status[rid] = "waiting"
-        room, floor, dist = str(rd.get("room") or ""), str(rd.get("floor_id") or ""), readings.get(rid)
+        room, floor, reading = str(rd.get("room") or ""), str(rd.get("floor_id") or ""), readings.get(rid)
         geo = rooms.get(room) if room else None
-        if dist is None or not isinstance(geo, dict) or str(geo.get("floor_id") or "") != floor:
+        if not isinstance(geo, dict) or str(geo.get("floor_id") or "") != floor:
             continue
-        here = [i for i, o in enumerate(rows) if _tracked(o) and not o.get("away") and not o.get("outside")
-                and str(o.get("room") or "") == room]
-        if len({str(rows[i]["user_label"]) for i in here}) >= 2:
+        if any(f == floor and depth_m(geo, x, y) >= -RADAR_ROBOT_M for f, x, y in robots):
+            status[rid] = "robovac"
+            continue
+        who = people.get(room) or {}
+        if len(who) >= 2:
             status[rid] = "crowd"
             continue
-        for i in here:
+        if not who or reading is None or (since.get(rid) is not None and reading[1] < since[rid]):
+            continue
+        for i in next(iter(who.values())):
             x, y = rows[i].get("x_m"), rows[i].get("y_m")
-            if i in spots or str(rows[i].get("floor_id") or "") != floor \
+            if str(rows[i].get("floor_id") or "") != floor \
                     or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (x, y)):
                 continue
-            spot = ring_spot(geo, float(rd["x_m"]), float(rd["y_m"]), dist, rd.get("facing_deg"), float(x), float(y))
-            if spot is not None:
-                spots[i] = spot
-                status[rid] = "placed"
-    return spots, status
+            spot = radar_spot(geo, float(rd["x_m"]), float(rd["y_m"]), reading[0], rd.get("facing_deg"), float(x), float(y))
+            if spot is None:
+                continue
+            able.add(rid)
+            gap = math.hypot(spot[0] - float(x), spot[1] - float(y))
+            if i not in best or gap < best[i][0]:
+                best[i] = (gap, rid, spot)
+    used = {rid for _gap, rid, _spot in best.values()}
+    for rid in able:
+        status[rid] = "placed" if rid in used else "nearer"
+    return {i: spot for i, (_gap, _rid, spot) in best.items()}, status
 
 
 def radar_overlay(hass: HomeAssistant, rows: list[dict]) -> None:
@@ -458,20 +564,29 @@ def radar_overlay(hass: HomeAssistant, rows: list[dict]) -> None:
     after every other overlay): each one a radar places gets that x_m/y_m and
     radar_spot. Its room and floor stay; the coordinator's objects and
     everything that reads them never see this. No radar with both sensors
-    and a room, or sub-zones off: the rows are left exactly as they were."""
-    store = hass.data.get(DOMAIN, {}).get(DATA_SUBZONES)
-    radars = {rid: r for rid, r in (store.radars() if store is not None and enabled(hass) else {}).items()
-              if r.get("presence") and r.get("distance") and r.get("room")}
-    mon = get_monitor(hass)
+    and a room, or sub-zones off: the rows are left exactly as they were, and
+    nothing is kept."""
+    radars = linked_radars(hass)
     if not radars:
-        mon.radar_status = {}
+        mon = hass.data.get(DOMAIN, {}).get(_MONITOR)
+        if isinstance(mon, SubzoneMonitor):
+            mon.radar_status, mon.radar_people = {}, {}
         return
+    mon = get_monitor(hass)
     from homeassistant.util import dt as dt_util  # noqa: PLC0415
     now = dt_util.utcnow()
+    tagged = tagged_by_room(rows)
+    people = {room: people_in(hass, rows, tagged.get(room, [])) for room in {str(r["room"]) for r in radars.values()}}
     readings = {rid: radar_reading_m(hass.states.get(r["distance"]), hass.states.get(r["presence"]), now)
                 for rid, r in radars.items()}
+    try:
+        robots = robovac_spots(hass)
+    except Exception:  # noqa: BLE001 — no robovac read: none in the way
+        _quiet_error("subzones:radar_robovac")
+        robots = []
     fab = hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
-    spots, status = radar_spots(radars, fab.rooms_flat() if fab is not None else {}, rows, readings)
+    since = mon.radar_since(radars, people, now)
+    spots, status = radar_spots(radars, fab.rooms_flat() if fab is not None else {}, rows, people, readings, since, robots)
     for i, (x, y) in spots.items():
         rows[i] = {**rows[i], "x_m": x, "y_m": y, "radar_spot": True}
     mon.note_radars(hass, status)
@@ -488,17 +603,28 @@ class SubzoneMonitor:
         self._at = 0.0
         self._assisted: set[tuple[str, str]] = set()
         self.radar_status: dict[str, str] = {}     # each linked radar's last word (radar_spots)
-        self._radar_day = ""
+        self.radar_people: dict[str, tuple[frozenset, Any]] = {}   # who is in its room, and since when
+
+    def radar_since(self, radars: dict[str, dict], people: dict[str, dict[str, list[int]]], now: Any) -> dict[str, Any]:
+        """Since when each radar's room has held the people it holds now
+        (first seen: now, so a reading from before is not trusted)."""
+        out = {}
+        for rid, rd in radars.items():
+            who = frozenset(people.get(str(rd.get("room") or "")) or ())
+            was = self.radar_people.get(rid)
+            out[rid] = was[1] if was is not None and was[0] == who else now
+            self.radar_people[rid] = (who, out[rid])
+        for rid in [k for k in self.radar_people if k not in radars]:
+            self.radar_people.pop(rid)
+        return out
 
     def note_radars(self, hass: HomeAssistant, status: dict[str, str]) -> None:
-        """The field signal: once a day how many radars are linked; a radar
-        that starts placing someone, and one that starts being passed over
-        for two or more tags in its room, once each time (not per screen)."""
-        from datetime import datetime, timezone  # noqa: PLC0415
+        """The field signal: a radar that starts placing someone, and one that
+        starts being passed over for two or more people in its room, once each
+        time (not per screen). Seen only while a screen asks for positions.
+        How many are linked is read from the store when the report is built
+        (telemetry.py, env.radars_linked)."""
         from .telemetry import bump  # noqa: PLC0415
-        today = datetime.now(timezone.utc).date().isoformat()
-        if self._radar_day != today and bump(hass, "radar_distance:linked", len(status)):
-            self._radar_day = today
 
         placed, crowd = ({rid for rid, w in status.items() if w == word and self.radar_status.get(rid) != word}
                          for word in ("placed", "crowd"))

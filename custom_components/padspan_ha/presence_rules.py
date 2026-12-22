@@ -413,7 +413,14 @@ def _low(value: Any) -> str:
 
 def is_carried(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = None,
                own_entity_id: str | None = None) -> bool:
-    """Does a Home Assistant person carry this device?
+    """Does a Home Assistant person carry this device? (carrier_of)"""
+    return carrier_of(hass, obj, data, own_entity_id) is not None
+
+
+def carrier_of(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = None,
+               own_entity_id: str | None = None) -> str | None:
+    """The Home Assistant person who carries this device (their person.*
+    entity id), or None.
 
     By the links PadSpan already reads to tie a device to a person (Live
     Aboard's People & devices, the people count in ws_occupancy.py):
@@ -426,7 +433,7 @@ def is_carried(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = Non
       - it is named as the person is, or as one of their trackers is.
     """
     if not isinstance(obj, dict):
-        return False
+        return None
     label = _low(obj.get("user_label"))
     key = obj.get("key")
     try:
@@ -435,13 +442,13 @@ def is_carried(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = Non
     except AttributeError:
         carries = None
     if isinstance(carries, dict):
-        for keys in carries.values():
+        for who, keys in carries.items():
             for k in (keys if isinstance(keys, list) else ()):
                 if key and k == key:
-                    return True
+                    return str(who)
                 other = (data or {}).get(k)
                 if label and isinstance(other, dict) and _low(other.get("user_label")) == label:
-                    return True
+                    return str(who)
     mine = {str(e) for e in (obj.get("linked_entities") or [])}
     if obj.get("entity_id"):
         mine.add(str(obj["entity_id"]))
@@ -451,24 +458,25 @@ def is_carried(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = Non
         persons = list(hass.states.async_all("person"))
     except Exception:  # noqa: BLE001 - no states to read: nobody carries it
         _quiet_error("presence_rules:is_carried_persons")
-        return False
+        return None
     for person in persons:
         attrs = getattr(person, "attributes", None) or {}
         trackers = [str(t) for t in (attrs.get("device_trackers") or []) if t]
         if attrs.get("source"):
             trackers.append(str(attrs["source"]))
         names = {_low(attrs.get("friendly_name"))}
+        who = str(getattr(person, "entity_id", None) or "person")
         for t in trackers:
             if t in mine:
-                return True
+                return who
             t_attrs = getattr(hass.states.get(t), "attributes", None) or {}
             if label and _low(t_attrs.get("user_label")) == label:
-                return True
+                return who
             names.add(_low(t_attrs.get("friendly_name")))
             names.add(t.split(".", 1)[-1].replace("_", " ").lower())
         if label and label in names:
-            return True
-    return False
+            return who
+    return None
 
 
 def device_away_timeout_s(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = None,

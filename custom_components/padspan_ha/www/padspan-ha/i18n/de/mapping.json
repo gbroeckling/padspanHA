@@ -509,5 +509,7 @@
 "Use the whole ring around it, inside the room.": "Den ganzen Ring darum nutzen, innerhalb des Raums.",
 "All round": "Rundum",
 "Its sensor is already placed on the Atlas: put the radar there.": "Sein Sensor ist schon im Atlas platziert: Setz das Radar dorthin.",
-"Use its spot on the Atlas": "Seinen Platz im Atlas nutzen"
+"Use its spot on the Atlas": "Seinen Platz im Atlas nutzen",
+"Now: not used, the robovac is in {room} and the radar sees it too.": "Jetzt: nicht genutzt, der Saugroboter ist in {room} und das Radar sieht ihn auch.",
+"Now: not used, another radar in {room} is nearer to where they are.": "Jetzt: nicht genutzt, ein anderes Radar in {room} ist näher an der Stelle, wo die Person ist."
 }

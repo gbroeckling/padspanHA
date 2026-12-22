@@ -17,7 +17,8 @@
 - radar_add / radar_update / radar_remove: admin only, refused while off. A
   radar is a spot in metres on its floor with its presence and distance
   sensors and an optional facing (subzones.radar_overlay); its room is the
-  fabric room its spot is in, worked out again whenever it is saved.
+  fabric room it watches (subzones.radar_room: a little ahead of it when it
+  has a facing), worked out again whenever it is saved.
 """
 
 from __future__ import annotations
@@ -27,7 +28,9 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
 from .const import DATA_FABRIC, DOMAIN
-from .subzones import ZoneError, async_get_store, centre_of, enabled, get_monitor, piece_footprint, room_at
+from .subzones import (
+    ZoneError, async_get_store, centre_of, enabled, get_monitor, normalise_radar, piece_footprint, radar_room, room_at,
+)
 
 OFF_CODE = "subzones_off"
 OFF_MESSAGE = "Sub-zones are off. Turn them on in Manage → HA Entities → Entity Publishing Controls."
@@ -53,10 +56,10 @@ def _with_room(hass: HomeAssistant, zone: dict) -> dict:
 def _radar_room(hass: HomeAssistant, radar: dict) -> dict:
     fab = hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
     try:
-        x, y = float(radar["x_m"]), float(radar["y_m"])
-    except (KeyError, TypeError, ValueError):
+        r = normalise_radar("_", radar)
+    except ZoneError:
         return radar           # the add itself says what is wrong
-    return {**radar, "room": room_at(fab.rooms_flat() if fab else {}, str(radar.get("floor_id") or ""), x, y)}
+    return {**radar, "room": radar_room(fab.rooms_flat() if fab else {}, r)}
 
 
 def _payload(hass: HomeAssistant, store) -> dict:

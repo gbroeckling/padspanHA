@@ -134,10 +134,11 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         was held because the signal had not changed, a device at rest was put
         on another floor, and one was kept where it was after a short gap
         (STAY_PUT_EVENTS); never a device, a room or a floor
-    a radar's distance, only with a radar linked: how many are linked, once
-        a day; a radar that started placing the one tagged person in its
-        room; one passed over for two or more people in its room
-        (RADAR_DISTANCE_EVENTS); never a radar, a room, a distance or a person
+    a radar's distance, only with a radar linked: how many are linked
+        (env.radars_linked); while a screen is open, a radar that started
+        placing the one person in its room, and one passed over for two or
+        more people in its room (RADAR_DISTANCE_EVENTS); never a radar, a
+        room, a distance or a person
     the week's location changes: moves learned, flickers and days learning
         was held back; receivers the check named by two tests or one strong
         one, and those only one test doubted; the location line, the
@@ -1882,13 +1883,12 @@ FLOOR_CHOICE_EVENTS: frozenset[str] = frozenset(f"floor_choice:{w}" for w in FLO
 # short gap. Counts only, never a device, a room or a floor.
 STAY_PUT_WORDS: tuple[str, ...] = ("held", "corrected", "gap_kept")
 STAY_PUT_EVENTS: frozenset[str] = frozenset(f"stay_put:{w}" for w in STAY_PUT_WORDS)
-# A radar's distance places the one tagged person in its room (subzones.radar_overlay, 2026-12-21; nothing unless the
-# owner links a radar in Mapping's Sub-zones tool): how many radars are linked, once a day; a radar that started placing
-# someone; one passed over because two or more tagged people were in its room. Counts only, never a radar, a room, a
+# A radar's distance places the one person in its room (subzones.radar_overlay, 2026-12-21; nothing unless the owner
+# links a radar in Mapping's Sub-zones tool): a radar that started placing someone; one passed over because two or more
+# people were in its room. Seen only while a screen asks for positions (the overlay is the screen's). How many radars
+# are linked is env.radars_linked, read from the store when the report is built. Counts only, never a radar, a room, a
 # distance or a person.
-RADAR_DISTANCE_EVENTS: frozenset[str] = frozenset({
-    "radar_distance:linked", "radar_distance:placed", "radar_distance:crowd",
-})
+RADAR_DISTANCE_EVENTS: frozenset[str] = frozenset({"radar_distance:placed", "radar_distance:crowd"})
 # What the week's changes to location do in real houses (2026-12-15, the owner: "think about what needs to be added to
 # review all these changes in opt in"). Beside health's pos_room_changes and env.location_truth, which say whether it got
 # better. adaptive: a move between rooms learned, a flicker told from one, a day on which learning was held back in a room
@@ -3761,6 +3761,15 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     except Exception:
         _quiet_error("telemetry:payload_house3d")
         pass
+    # Radars linked to a distance (subzones.linked_radars), only from a house
+    # with one: a count from the store, never which radar, room or sensor.
+    try:
+        from .subzones import linked_radars  # noqa: PLC0415
+        _radars = len(linked_radars(hass))
+        if _radars:
+            env["radars_linked"] = _radars
+    except Exception:
+        _quiet_error("telemetry:payload_radars")
     # Quiet mode on only (a panel filter the backend never applies): how much
     # of the house it hides. A quiet-off report is exactly what it was.
     if settings.get("quiet_mode") is True:
