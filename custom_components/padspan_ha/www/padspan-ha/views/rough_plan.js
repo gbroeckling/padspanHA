@@ -31,6 +31,8 @@ const { t, tn } = await import(`./i18n.js${V}`);
 const { starterBoxes, hasAnyRooms } = await import(`./setup_status.js${V}`);
 // An outdoor "floor" (the fabric's __outside__, the registry's "outside", a garden): the panel's one rule, iso_lights.js.
 const { isOutdoorFloorId } = await import(`./iso_lights.js${V}`);
+// A Full Dataset ZIP (hundreds of MB of camera frames beside the scan): only its scan, read in the browser, is sent.
+const SZ = await import(`./scan_zip.js${V}`).catch(() => null);
 
 export const LINK = () => t("No floor plan? Ways to get one");
 export const KINDS = Object.freeze(["have", "file", "scan", "vacuum", "sketch", "blank"]);
@@ -209,6 +211,7 @@ async function makeBlank(ctx, opts) {
 async function readScan(ctx, opts, file, how = null) {
   const s = st(ctx);
   if (!file) return;
+  file = (SZ && await SZ.scanOf(file, ctx)) || file;
   s.refused = "";
   s.how = how ? { ...(s.how || {}), ...how } : {};
   s.ask = how ? s.ask : null;
@@ -345,8 +348,9 @@ function planFile(ctx, opts) {
   const file = el("input", { type: "file", accept: ".yaml,.yml,.json,.dxf,.fml,.zip", "data-rough": "plan-file", style: "font-size:14px;max-width:100%" });
   if (s.busy) file.disabled = true;
   file.addEventListener("change", async () => {
-    const f = file.files && file.files[0];
-    if (!f) return;
+    const picked = file.files && file.files[0];
+    if (!picked) return;
+    const f = (SZ && await SZ.scanOf(picked, ctx)) || picked;
     if (f.size > SCAN_MAX_BYTES) { tel(ctx, "file_refused"); tel(ctx, "file_refused_size"); s.msg = FILE_CODE().too_large; redraw(ctx); return; }
     s.file = { b64: await opts.toBase64(f), name: String(f.name || "").replace(/\.[^.]+$/, "").slice(0, 120) };
     s.levels = null; s.fileHow = {}; s.fileUnit = null;

@@ -406,7 +406,8 @@ goes through everything below about the robovac in the order you meet it.</p>
 <h3 id="lofts-in-a-room-scan">Lofts in a room scan</h3>
 <p>A loft or a gallery over an open room shows in a scan that keeps its heights. In OpenPlan3D, export
 the scan as its <b>Full Dataset ZIP</b> and give PadSpan that ZIP: it reads the scan inside it
-(<code>room.json</code>), heights and all. (A USDZ, a RoomPlan JSON or a DXF is read as before.) Scan the room
+(<code>room.json</code>), heights and all. However large the ZIP is with its photos, only the scan in it is sent. (A
+USDZ, a RoomPlan JSON or a DXF is read as before.) Scan the room
 from its floor, slowly, pointing the phone up at the loft's railing and edge too; walking up onto the
 loft and scanning its floor makes PadSpan surer.</p>
 <p>Where the heights show a loft (a railing up high, walls standing on it, its own floor, walls lower
@@ -424,8 +425,9 @@ full height (<b>Ceiling height</b>, <b>Rises to</b>), so the 3D house draws the 
 <li><b>Undo</b> takes back what Keep wrote, each thing only while it is as Keep left it (a room you have
 since put a receiver in, or reshaped, stays). The backup is in <b>Manage → Data → Backup &amp; Restore</b>.</li>
 </ul>
-<p>Keep waits until the scan is lined up with its plan (placed on its room when it was added, or lined
-up by hand with <b>Check the plan's size</b>), so the loft lands where it really is. It also needs a
+<p>Keep waits until the scan is lined up with its plan (placed on its room when it was added with no doubt
+about which way round, or lined up by hand with <b>Check the plan's size</b>), so the loft lands where it
+really is. It also needs a
 floor at the loft's height: PadSpan never adds a floor. For a loft that is a level of its own, add
 it as a floor in Home Assistant (Settings → Areas, labels &amp; zones), give it its height as <b>Base
 elevation</b> in <b>Floor Heights</b>, and Keep puts the loft there.</p>

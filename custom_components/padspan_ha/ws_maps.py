@@ -1192,13 +1192,6 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
                     # It names a room of the model, which may be in no plan's room_bounds (drawn on another plan of the
                     # floor, or on none): whoever reads it looks it up in room_geometry_m.
                     "room_pick": pick}
-    try:  # The lofts its heights show (scan_lofts.py): on its record only, nothing written to the house.
-        from . import scan_lofts as LOFTS  # noqa: PLC0415
-        lofts = await hass.async_add_executor_job(LOFTS.scan_record, parsed, frame)
-        info["scan"].update(lofts)
-        LOFTS.count_import(hass, parsed, lofts)
-    except Exception:  # noqa: BLE001 — a scan is drawn whatever the finder makes of it
-        _quiet_error("ws_maps:scan_create_lofts")
     await ms.store.async_save(ms.data)
     ref = {"p1": [0.0, 0.5], "p2": [1.0, 0.5], "distance_m": round(across, 4), "px_per_meter": round(w / across * 100) / 100,
            "angle_deg": 0, "date": _time.strftime("%Y-%m-%d", _time.gmtime()), "source": "scan"}
@@ -1238,6 +1231,16 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
         await ms.store.async_save(ms.data)
     except Exception:  # noqa: BLE001 — the answer still says it; only the record misses it
         _quiet_error("ws_maps:scan_create_placed_kept")
+    try:  # The lofts its heights show (scan_lofts.py), with where the upload left it: on its record only, nothing in the house.
+        from . import scan_lofts as LOFTS  # noqa: PLC0415
+        lofts = await hass.async_add_executor_job(LOFTS.scan_record, parsed, frame)
+        if lofts:
+            rec = ms.get_map(info["id"]) or info
+            rec.setdefault("scan", info["scan"]).update(lofts, lofts_pose=LOFTS.pose(mdl.map_transform(info["id"]) if mdl is not None else None))
+            await ms.store.async_save(ms.data)
+        LOFTS.count_import(hass, parsed, lofts)
+    except Exception:  # noqa: BLE001 — a scan is drawn whatever the finder makes of it
+        _quiet_error("ws_maps:scan_create_lofts")
     # The usage report (telemetry.SCAN_GUESS_EVENTS): a scan that brought furniture guessed as boxes, and each box by the
     # kind guessed. Counts only.
     guessed = scan_guess_counts(furniture)

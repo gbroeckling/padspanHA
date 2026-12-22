@@ -382,7 +382,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/scan_correct_undo` | `map_id` | always | `scan_correct.py` | Put back everything the plan's last correction from a room scan changed. |
 | `padspan_ha/scan_lofts_keep` | `map_id`, `loft`, `name` (optional) | always | `scan_lofts.py` | Keep a loft from a room scan, after a backup: its room on the floor at its height, its open edges, the room below's height. |
 | `padspan_ha/scan_lofts_not` | `map_id`, `loft` | always | `scan_lofts.py` | Set a loft a room scan suggested aside (Not a loft): nothing in the house changes. |
-| `padspan_ha/scan_lofts_preview` | `map_id` | always | `scan_lofts.py` | The lofts found in a room scan and what Keep would do with each: the floor it goes on and its room, or why not. |
+| `padspan_ha/scan_lofts_preview` | `map_id`, `bases` (optional) | always | `scan_lofts.py` | The lofts found in a room scan and what Keep would do with each: the floor it goes on and its room, or why not. |
 | `padspan_ha/scan_lofts_undo` | `map_id`, `loft` | always | `scan_lofts.py` | Undo a loft's Keep (what it wrote, while still as it left it) or its Not a loft. |
 | `padspan_ha/scanner_offset_set` | `source`, `offset_db` (optional) | with Enhanced security | `ws_radios.py` | Set (or clear) the RSSI calibration offset for a single Bluetooth scanner. |
 | `padspan_ha/screens_command` | `cmd`, `screens` (optional), `name` (optional), `message` (optional) | always | `screens.py` | Settings' buttons: reload, rename one screen, or a test announcement. |

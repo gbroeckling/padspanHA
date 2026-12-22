@@ -157,5 +157,7 @@
 "one": "La pièce en dessous prend toute sa hauteur, {h} (« Monte jusqu’à ») : {rooms}.",
 "other": "Les pièces en dessous prennent toute leur hauteur, {h} (« Monte jusqu’à ») : {rooms}."
 },
-"If the loft is a level of its own, add it as a floor in Home Assistant and give it this height as its Base elevation in Floor Heights (Mapping → Line up floors); then Keep puts it there.": "Si la mezzanine est un niveau à part, ajoutez-la comme étage dans Home Assistant et donnez-lui cette hauteur comme altitude de base dans « Hauteurs d’étage » (Plans → Aligner les étages) ; « Garder » la placera alors là."
+"If the loft is a level of its own, add it as a floor in Home Assistant and give it this height as its Base elevation in Floor Heights (Mapping → Line up floors); then Keep puts it there.": "Si la mezzanine est un niveau à part, ajoutez-la comme étage dans Home Assistant et donnez-lui cette hauteur comme altitude de base dans « Hauteurs d’étage » (Plans → Aligner les étages) ; « Garder » la placera alors là.",
+"{room} loft": "Mezzanine ({room})",
+"Loft": "Mezzanine"
 }

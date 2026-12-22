@@ -157,5 +157,7 @@
 "one": "De kamer eronder krijgt zijn volle hoogte, {h} (“Reikt tot”): {rooms}.",
 "other": "De kamers eronder krijgen hun volle hoogte, {h} (“Reikt tot”): {rooms}."
 },
-"If the loft is a level of its own, add it as a floor in Home Assistant and give it this height as its Base elevation in Floor Heights (Mapping → Line up floors); then Keep puts it there.": "Is de tussenverdieping een eigen niveau, voeg hem dan als verdieping toe in Home Assistant en geef hem deze hoogte als basishoogte bij “Verdiepingshoogtes” (Kaarten → Verdiepingen uitlijnen); dan zet “Behouden” hem daar."
+"If the loft is a level of its own, add it as a floor in Home Assistant and give it this height as its Base elevation in Floor Heights (Mapping → Line up floors); then Keep puts it there.": "Is de tussenverdieping een eigen niveau, voeg hem dan als verdieping toe in Home Assistant en geef hem deze hoogte als basishoogte bij “Verdiepingshoogtes” (Kaarten → Verdiepingen uitlijnen); dan zet “Behouden” hem daar.",
+"{room} loft": "Tussenverdieping ({room})",
+"Loft": "Tussenverdieping"
 }
