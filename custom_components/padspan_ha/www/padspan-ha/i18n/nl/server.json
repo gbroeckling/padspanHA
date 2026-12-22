@@ -278,5 +278,7 @@
 "That is not a text-to-speech entity": "Dat is geen tekst-naar-spraak-entiteit",
 "PadSpan already has this key as '{name}', for another phone. It stays that phone's.": "PadSpan heeft deze sleutel al als “{name}”, voor een andere telefoon. Hij blijft bij die telefoon.",
 "Each move needs a place in metres.": "Elke verplaatsing heeft een plek in meters nodig.",
-"A receiver's place is not a number.": "De plek van een ontvanger is geen getal."
+"A receiver's place is not a number.": "De plek van een ontvanger is geen getal.",
+"The safety backup couldn't be made, so no check was moved.": "De veiligheidsback-up kon niet worden gemaakt, dus er is geen controle verplaatst.",
+"Only the Radio verifier's own checks of the moved receivers move here.": "Alleen de eigen controles van de Ontvangercontrole bij de verplaatste ontvangers worden hier verplaatst."
 }
