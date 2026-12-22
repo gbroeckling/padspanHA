@@ -562,6 +562,17 @@ def test_a_radar_on_a_wall_watches_the_room_it_faces():
     assert SZ.radar_room(rooms, {**on_wall, "x_m": 3.0, "facing_deg": None}) == "Den"
 
 
+def test_a_radar_s_room_is_named_as_live_positions_name_rooms():
+    """positioning_innermost_room: a radar in a room drawn inside another (a den in a great room) watches the inner one,
+    the room the people it sees are named in; off, the first stored, as it always was. ws_subzones passes the switch."""
+    rooms = {"Great room": HALL, "Den": DEN}
+    inside = {**RADAR, "x_m": 3.0, "y_m": 2.0, "facing_deg": None}
+    assert SZ.radar_room(rooms, inside) == "Great room"
+    assert SZ.radar_room(rooms, inside, True) == "Den"
+    src = (Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "ws_subzones.py").read_text(encoding="utf-8")
+    assert "radar_room(fab.rooms_flat() if fab else {}, r, innermost_on(hass))" in src
+
+
 def _row(x, y, label="Alex", room="Den", **kw):
     return {"key": f"irk:{label}:{x}:{y}", "kind": "private_ble", "user_label": label, "room": room, "floor_id": "main",
             "x_m": x, "y_m": y, "age_s": 1.0, **kw}
