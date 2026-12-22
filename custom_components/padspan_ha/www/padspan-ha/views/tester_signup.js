@@ -20,6 +20,12 @@
  */
 
 const { testerTerm } = await import(`./editions.js${new URL(import.meta.url).search}`);
+// The words this file adds since the early-leave terms (the owner, 2026-12-06 and 2026-12-22), in the panel's language
+// (views/i18n.js; English is the key). The terms themselves are said once, in pro_invite.js; if that file can't load,
+// the section still works, and "Stop being a tester" with it.
+const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`);
+const { testerLeaveTerms } = await import(`./pro_invite.js${new URL(import.meta.url).search}`)
+  .catch(() => ({ testerLeaveTerms: () => "" }));
 
 // The same keys as tester.py INTERESTS and tester.php $INTERESTS.
 export const TESTER_INTERESTS = [
@@ -134,6 +140,38 @@ function _day(iso){
   return isNaN(d.getTime()) ? String(iso || "") : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
 
+// The licence server's "2027-01-05 12:00:00" (UTC) as a day in this browser's words.
+function _keyDay(s){
+  const v = String(s || "");
+  return _day(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(v) ? v.replace(" ", "T") + "Z" : v);
+}
+
+/** The Stop confirm. A sign-up made on the early-leave terms (record.leave_terms) also says what leaving does to the
+ *  tester key, from padspan_ha/tester_leave_preview ({key: {change, expires_at, why}}, key null when the server could
+ *  not say); one from before them says nothing about the key, as it always did. */
+export function testerStopConfirm(rec, preview){
+  const head = t("Stop being a tester?") + "\n\n" +
+    t("This asks padspan.traks.ca to delete your sign-up. It is removed from this Home Assistant once the server confirms.");
+  if (!rec || rec.leave_terms !== true) return head;
+  const k = preview && preview.key;
+  const line = k && k.change && k.expires_at ? t("As agreed when you signed up, your tester key then ends on {date}.", { date: _keyDay(k.expires_at) })
+    : k && k.why === "kept" ? t("You have been a tester for 2 months or more, so your tester key keeps its end date.")
+    : k ? t("Your tester key stays as it is.")
+    : t("As agreed when you signed up, leaving within 2 weeks of signing up ends your tester key 2 weeks from now, and within 2 months, 90 days from now. padspan.traks.ca could not say your date just now.");
+  return head + "\n\n" + line;
+}
+
+/** The toast once the server has deleted the sign-up: the tester key's new end, when it has one. */
+export function testerLeftToast(res){
+  const k = res && res.key;
+  return k && k.change && k.expires_at
+    ? t("You're no longer a tester — your sign-up was deleted. Your tester key now ends on {date}.", { date: _keyDay(k.expires_at) })
+    : t("You're no longer a tester — your sign-up was deleted.");
+}
+
+// tester.php refused a new sign-up: its email has had 2 free offers in a row (tester.py's code free_limit).
+const _freeLimitWords = () => t("This email has already had 2 free PadSpan offers in a row (a trial, a tester key or a free year), so it can't get a tester key, and the sign-up was not kept. Buying any PadSpan key starts the count again.");
+
 function _loadTesterStatus(ctx, st){
   st.loading = true;
   ctx.actions.wsCall("padspan_ha/tester_status").then((r) => {
@@ -247,6 +285,11 @@ function _testerInvite(ctx, s){
       ? el("div", { "data-tester": "pro", style: "font-size:12px;margin-bottom:10px;line-height:1.55;color:#a7f3d0" },
         testerProLine())
       : null,
+    // What leaving early does, said up front as part of the deal.
+    (ctx.state.settings || {}).offer_tester !== false && testerLeaveTerms()
+      ? el("div", { "data-tester": "terms", style: "font-size:12px;margin-bottom:10px;line-height:1.55;color:#cbd5e1" },
+        testerLeaveTerms())
+      : null,
     open,
   ]);
 }
@@ -268,15 +311,22 @@ function _testerSignedUp(ctx, s, reportOn){
     style: "color:#f87171;border-color:rgba(248,113,113,.45)" }, s.busy ? "Stopping…" : "Stop being a tester");
   if (s.busy) { update.disabled = true; stop.disabled = true; }
   stop.addEventListener("click", async () => {
-    if (!confirm("Stop being a tester?\n\nThis asks padspan.traks.ca to delete your sign-up. " +
-                 "It is removed from this Home Assistant once the server confirms.")) return;
+    if (s.busy || s.asking) return;
+    // On the early-leave terms, the confirm says the key's new end first (asked, nothing changed).
+    let preview = null;
+    if (r.leave_terms === true) {
+      s.asking = true;
+      try { preview = await ctx.actions.wsCall("padspan_ha/tester_leave_preview"); } catch (_) { preview = null; }
+      s.asking = false;
+    }
+    if (!confirm(testerStopConfirm(r, preview))) return;
     s.busy = true;
     s.problems = [];
     ctx.actions.renderRooms();
     try {
       const res = await ctx.actions.wsCall("padspan_ha/tester_withdraw");
       s.status = (res && res.status) || { signed_up: false };
-      ctx.toast("You're no longer a tester — your sign-up was deleted.");
+      ctx.toast(testerLeftToast(res));
     } catch (e) {
       s.problems = [`Could not stop: ${_errText(e)} Your sign-up is still on file, so nothing changed here — please try again later.`];
       ctx.toast("Could not stop being a tester: " + _errText(e), true);
@@ -389,6 +439,12 @@ function _testerForm(ctx, s){
   wrap.appendChild(text("timezone", { maxlength: String(TESTER_LIMITS.timezone), placeholder: "America/Vancouver" }));
   wrap.appendChild(hint("Filled in from Home Assistant's time zone."));
 
+  // A new sign-up is made on the early-leave terms: said before the consent box, as part of the deal. An update keeps
+  // the terms its first sign-up had (tester.php), so it is not told new ones.
+  if (!updating && testerLeaveTerms()) {
+    wrap.appendChild(el("div", { "data-tester": "terms", style: "font-size:12px;color:#cbd5e1;margin-top:14px;line-height:1.55" },
+      testerLeaveTerms()));
+  }
   wrap.appendChild(el("div", { style: "margin-top:14px" }, [row(tick(f.consent, (on) => { f.consent = on; },
     { "data-tester": "consent" }),
     "I agree to be contacted about testing PadSpan. This goes to the developer only, is kept until I withdraw, " +
@@ -439,8 +495,9 @@ function _testerForm(ctx, s){
         : "Thank you — you're signed up as a tester.");
     } catch (e) {
       // Nothing is retried by itself: the reason stays on screen with the form.
-      s.problems = ["Not sent: " + _errText(e)];
-      ctx.toast("Tester sign-up not sent: " + _errText(e), true);
+      const why = e && e.code === "free_limit" ? _freeLimitWords() : "Not sent: " + _errText(e);
+      s.problems = [why];
+      ctx.toast(e && e.code === "free_limit" ? why : "Tester sign-up not sent: " + _errText(e), true);
     }
     s.busy = false;
     ctx.actions.renderRooms();

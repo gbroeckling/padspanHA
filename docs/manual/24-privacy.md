@@ -15,7 +15,7 @@ README's [Updates & Privacy](../../README.md#updates--privacy).
 | **Licence check** | `traks.ca` | Once a day, only with a licence key entered | The key, Home Assistant's instance ID, this home's token, the version, the home's name, whether the usage report is on | Remove the key |
 | **Usage report** | `padspan.traks.ca` | At most once a day, only if you opt in | Counts, versions and flags | Off unless you turn it on |
 | **Tester sign-up** | `padspan.traks.ca` | Only when you press **Send sign-up** | What you type, and the setup lines you leave ticked | Never sent unless you sign up |
-| **An invite you claim** | `traks.ca` | Only when you press **Claim** or **No thanks** | The invite's token, and for Claim the email you type | Do nothing |
+| **An invite you claim** | `traks.ca` | Only when you press **Claim** or **No thanks** | The invite's token, and for Claim the email you type and Home Assistant's instance ID | Do nothing |
 | **Shared furniture library** | `padspan.traks.ca` | Only while it is on, when someone uses it | Searches, a piece's ID, a shared piece's recipe | Off by default |
 | **AI reads** | The AI behind your own AI Task | Only when someone starts one | One picture and PadSpan's instructions | No AI Task picked (the default) |
 | **Alerts** | Your own notify services (phone app, email) | When an alert fires | The alert's words, and the address of the page it opens (for a Follow alert, with the device's PadSpan ID in it, or its Bluetooth address if it has no ID; never a phone's Bluetooth key) | Don't set up alerts |
@@ -89,7 +89,8 @@ anonymous reports are tied to it only if you tick **Link my anonymous usage repo
 Now and then the developer invites some installs that send the report to try something, such as a
 free year of Pro. The invite arrives in the reply to that install's report and shows as a card.
 Nothing is sent unless you press a button: **Claim** sends the token and the email you type, so the
-key can be emailed to you; **No thanks** sends the token alone.
+key can be emailed to you, and Home Assistant's instance ID (the one the licence check sends), so the
+licence server can count the free offers each home takes; **No thanks** sends the token alone.
 
 ## The shared furniture library
 

@@ -1,0 +1,5 @@
+# Leaving the testers early, and at most 2 free offers in a row
+
+### Changed
+- **Leaving the testers early shortens the tester key, and the sign-up says so first.** For a new sign-up: stop within 2 weeks of signing up and the tester key ends 2 weeks after you stop; from 2 weeks to 2 months, 90 days after you stop; from 2 months on nothing changes. It never ends later than it would have, and days the key already had (a trial's) are kept. The tester card, the sign-up form and the tester key's email say this before you sign up, and **Stop being a tester** shows the key's new end date before you confirm. A sign-up made before this version keeps its own terms.
+- **An email or a home can take at most 2 free offers in a row.** The free offers are the 90-day trial, a tester key, the free-year invite and a free year given by hand. Buying any PadSpan key, Pro or an add-on, starts the count again. Past 2, the trial card, the invite card, the tester sign-up or the licence card says so in one line. Claiming an invite now sends this Home Assistant's id (the one the daily licence check already sends), so a home's count is checked when the invite is claimed.

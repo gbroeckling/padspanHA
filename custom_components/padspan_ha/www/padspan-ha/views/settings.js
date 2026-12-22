@@ -51,7 +51,8 @@ const { trialOfferFromCtx, trialOfferable, newTabOk } = await import(`./trial_of
 // Optional: free Pro by invite or by testing (pro_invite.js).
 const PRO = await import(`./pro_invite.js${new URL(import.meta.url).search}`)
   .catch(err => { console.warn("PadSpan: pro_invite failed to load", err);
-    return { inviteCard: () => null, inviteHostFromCtx: () => null, testerCardBodyShort: () => "", testerOfferOn: () => false }; });
+    return { inviteCard: () => null, inviteHostFromCtx: () => null, testerCardBodyShort: () => "", testerOfferOn: () => false,
+      freeOffersUsedHome: () => "" }; });
 // Optional as well: only the Atlas weather section's "Automatic — …" labels
 // and warning list need it.
 const WX = await import(`./atlas_weather.js${new URL(import.meta.url).search}`)
@@ -3676,11 +3677,12 @@ const LICENCE_LINES = {
   turnOn: () => t("Turn on Help improve PadSpan"),
 };
 // What a refused activation says: needs_update and busy in the panel's words; a home the key doesn't count, or one past
-// two homes with a report off somewhere, in the licence card's (the server's own names "Settings → Presence"); else the
-// server's own.
+// two homes with a report off somewhere, in the licence card's (the server's own names "Settings → Presence"); a free key
+// on a home that has had 2 free offers in a row (pro_invite.js); else the server's own.
 const refusedWords = (r) => (r && r.status === "needs_update" ? NEEDS_UPDATE() : r && r.status === "busy" ? LICENCE_LINES.busy()
   : r && (r.status === "needs_report" || r.status === "needs_all_reports") ? HOME_REFUSED.needs_report()
   : r && r.status === "activation_rate" ? HOME_REFUSED.activation_rate()
+  : r && r.status === "free_offers_used" ? PRO.freeOffersUsedHome()
   : (r && r.message)) || t("That key was not accepted");
 // A home where Pro stops though the key is valid (editions.js HOME_STOPS), under the licence card's first line: what to
 // do. The reports rule's line (needs_all_reports too, naming the homes whose report is off) has the button to the

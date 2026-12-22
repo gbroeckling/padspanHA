@@ -24,6 +24,24 @@
  * tests/js/pro_invite.mjs drives this file.
  */
 const { tierAtLeast, currentTier, currentEdition, testerTerm } = await import(`./editions.js${new URL(import.meta.url).search}`);
+// The free offers' rules (the owner, 2026-12-06 and 2026-12-22), in the panel's language (views/i18n.js; English is
+// the key): said here once, for the tester card, the sign-up (tester_signup.js), the trial card (trial_offer.js) and
+// the licence card (settings.js).
+const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`);
+
+/** The deal a tester signs up to: what leaving early does to the tester key (the licence server's tester_leave). */
+export function testerLeaveTerms() {
+  return t("If you stop being a tester within 2 weeks of signing up, your tester key ends 2 weeks after you stop; within 2 months, 90 days after you stop. From 2 months on it runs its full time, and days your key already had (a trial's) are kept.");
+}
+/** At most 2 free offers in a row by email and by home: the trial, a tester key, the free-year invite, a year by hand
+ *  (the licence server's free_offers_used). A paid key starts the count again. */
+export function freeOffersUsed() {
+  return t("This email or this home has already had 2 free PadSpan offers in a row (a trial, a tester key or a free year), so it can't take another. Buying any PadSpan key starts the count again.");
+}
+/** The same, for a free key entered on a home that has had them (validate's free_offers_used). */
+export function freeOffersUsedHome() {
+  return t("This home has already had 2 free PadSpan offers in a row (a trial, a tester key or a free year), so this free key can't be added to it. Buying any PadSpan key starts the count again.");
+}
 
 export const INVITE_TITLE = "A free year of PadSpan Pro";
 export const INVITE_BODY = "Thanks for sending the usage report. Houses like yours are what PadSpan gets built against, " +
@@ -39,9 +57,10 @@ const _LATER_KEY = "padspan_pro_invite_later";
 export const TESTER_CARD_TITLE = "Get PadSpan Pro free by testing it";
 // Two years of Pro for a tester until the end of December 15, one year from
 // then (editions.js testerTerm): said when the card is drawn, never cached.
+// What leaving early does is said with it, as part of the deal (testerLeaveTerms).
 export function testerCardBody(now = Date.now()) {
   return "Testers get " + testerTerm(now) + " of PadSpan Pro free. In return the anonymous usage report stays on, " +
-    "and the developer may email you when there's something new for your setup to try.";
+    "and the developer may email you when there's something new for your setup to try. " + testerLeaveTerms();
 }
 export const TESTER_CARD_REPORT_OFF = "It needs the usage report on. Settings shows exactly what it sends before you switch it on.";
 export const TESTER_CARD_BUTTON = "Sign me up";
@@ -185,7 +204,7 @@ export function inviteCard(host, opts = {}) {
     let r = null, why = "";
     try {
       r = await host.callWS("padspan_ha/pro_invite_claim", { email });
-      if (!(r && r.ok)) why = (r && r.message) || "The invite could not be claimed.";
+      if (!(r && r.ok)) why = (r && r.status === "free_offers_used" ? freeOffersUsed() : r && r.message) || "The invite could not be claimed.";
     } catch (e) { why = _errText(e); }
     _claim.busy = false;
     if (why) {

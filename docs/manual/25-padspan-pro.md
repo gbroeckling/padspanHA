@@ -130,6 +130,18 @@ key runs. You give an email and can say what you'd like to test; you see exactly
 anything is sent, and **Stop being a tester** withdraws your sign-up at any time. What is sent and
 kept: [chapter 24](24-privacy.md#becoming-a-tester).
 
+Leaving early is part of the deal, and the card and the sign-up say so before you sign up:
+
+| You stop being a tester | Your tester key ends |
+|---|---|
+| within 2 weeks of signing up | 2 weeks after you stop |
+| from 2 weeks to 2 months after signing up | 90 days after you stop |
+| 2 months or more after signing up | when it was always going to |
+
+It never ends later than it would have, and days your key already had before (a trial's) are kept.
+**Stop being a tester** shows the new end date before you confirm. A sign-up made before these terms
+keeps the terms it was made on.
+
 ## Invites
 
 Now and then, an install that sends the usage report is invited to **a free year of PadSpan Pro**. It
@@ -141,6 +153,13 @@ free year.
 - **No thanks**: final; it won't come back.
 
 Nothing is sent unless you press one of those.
+
+## At most 2 free offers in a row
+
+The free offers are the 90-day trial, a tester's key, an invite's free year and a free year the
+developer gives by hand. An email address can take at most 2 of them in a row, and so can a home
+(one Home Assistant). Buying any PadSpan key, Pro or an add-on, with that email or on that home starts
+the count again. Past 2, the card you used says so in one line, and nothing is issued.
 
 ## Wall screens
 

@@ -599,8 +599,8 @@
    "de": "Oder Pro kostenlos bekommen"
   },
   {
-   "en": "<b>Test it.</b> Testers get a year of PadSpan Pro free, for as long as the anonymous usage report stays on. Sign up in Settings → Tracking → Privacy, updates and feedback → Help improve PadSpan. You see exactly what's sent before anything goes.",
-   "de": "<b>Teste es.</b> Tester bekommen ein Jahr PadSpan Pro kostenlos, solange der anonyme Nutzungsbericht eingeschaltet bleibt. Anmelden unter Einstellungen → Ortung → Datenschutz, Updates und Feedback → Hilf, PadSpan besser zu machen. Du siehst genau, was gesendet wird, bevor irgendetwas rausgeht."
+   "en": "<b>Test it.</b> Testers get a year of PadSpan Pro free, for as long as the anonymous usage report stays on. Sign up in Settings → Tracking → Privacy, updates and feedback → Help improve PadSpan. You see exactly what's sent before anything goes. Stop within 2 weeks of signing up and the tester key ends 2 weeks after you stop; within 2 months, 90 days after you stop; from 2 months on it runs its full year.",
+   "de": "<b>Teste es.</b> Tester bekommen ein Jahr PadSpan Pro kostenlos, solange der anonyme Nutzungsbericht eingeschaltet bleibt. Anmelden unter Einstellungen → Ortung → Datenschutz, Updates und Feedback → Hilf, PadSpan besser zu machen. Du siehst genau, was gesendet wird, bevor irgendetwas rausgeht. Hörst du innerhalb von 2 Wochen nach der Anmeldung auf, endet der Tester-Schlüssel 2 Wochen danach; innerhalb von 2 Monaten 90 Tage danach; ab 2 Monaten läuft er sein volles Jahr."
   },
   {
    "en": "<b>Ask for a year.</b> Until December 31, the first 20 people running PadSpan who email <a href=\"mailto:hello@traks.ca\">hello@traks.ca</a> get a year of Pro free. No card, nothing renews.",
@@ -615,8 +615,8 @@
    "de": "<b>Einladungen.</b> Ab und zu bekommt eine Installation, die den Nutzungsbericht sendet, direkt im Panel eine Einladung für ein kostenloses Jahr."
   },
   {
-   "en": "When a free year ends you go back to free. Anything you made stays.",
-   "de": "Wenn ein kostenloses Jahr endet, bist du wieder in der kostenlosen Version. Alles, was du gemacht hast, bleibt."
+   "en": "When a free year ends you go back to free. Anything you made stays. An email or a home can take at most 2 free offers in a row (the trial, a tester key, a free year); buying any PadSpan key starts the count again.",
+   "de": "Wenn ein kostenloses Jahr endet, bist du wieder in der kostenlosen Version. Alles, was du gemacht hast, bleibt. Eine E-Mail-Adresse oder ein Zuhause bekommt höchstens 2 kostenlose Angebote hintereinander (den Testzeitraum, einen Tester-Schlüssel, ein kostenloses Jahr); der Kauf eines beliebigen PadSpan-Schlüssels setzt die Zählung zurück."
   },
   {
    "en": "Pro",
