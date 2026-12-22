@@ -1299,7 +1299,9 @@ def _default_words(key: str) -> str:
 # The panel's text, for checking a label is really there.
 PLACE_FILES = {
     "Settings": ("views/settings.js", "views/wall_card.js", "views/screens_card.js", "views/power_teams.js", "views/lights_follow.js",
-                 "views/first_question.js", "views/tips.js"),
+                 "views/first_question.js", "views/tips.js", "views/house_shape.js"),
+    # A device's own window (panel.js _showObjectDetail), opened from any screen that lists it.
+    "A device's own window": ("panel.js", "views/house_shape.js"),
     "Manage": ("views/manage.js",),
     "Mapping": ("views/maps.js", "views/lights_map.js", "views/iso_lights.js"),
     "Atlas": ("lights_panel.js", "views/lights_map.js", "views/iso_lights.js", "views/room_controls.js"),
@@ -1379,6 +1381,10 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "positioning_room_floor": (T + "Positioning and calibration", "Positioning Choices", "Decide the room's floor on its own", "The position is worked out as before; the room, and the floor shown, follow each floor's loudest receiver, changing floor only on a clear lead held for two readings."),
     "positioning_stay_put": (T + "Positioning and calibration", "Positioning Choices", "Still things stay where they are", "While a device's signal has not changed, one swing no longer moves it to another room or floor, and its floor is judged on everything heard since."),
     "positioning_floor_choice": (T + "Positioning and calibration", "Positioning Choices", "Let calibration help pick the floor", "Your calibration and the distances to the receivers help pick the floor, only where PadSpan's own test in this house finds that clearly better than the loudest receivers alone."),
+    "positioning_floor_loss": (T + "Positioning and calibration", "Positioning Choices", "Count a floor only where there is one", "A floor between a receiver and a device counts only where the line between them goes through one (not through your drawn stairs or over a room that rises into the floor above), at a value learned from your calibration points; used only where PadSpan's own test in this house finds that clearly better."),
+    "positioning_heights": (T + "Positioning and calibration", "Positioning Choices", "Use room raises and how each device is kept", "A room's raise counts for the devices and receivers in it, and each device's height comes from how it is kept (carried, on the floor, on a table or shelf, on the ceiling); used only where PadSpan's own test in this house finds that clearly better."),
+    "positioning_stairs": (T + "Positioning and calibration", "Positioning Choices", "The stairs are the way between floors", "For now only floor-level devices such as the robovac's tag: one changes to another floor your drawn stairs lead to only once the readings have named the other floor, and not this one, for three Room Change Delays; used only where the robovac's own cleans show it helps."),
+    "device_heights": ("A device's own window", "Height", "", "How each device is kept, for its height: carried (the default), on the floor (a robovac's tag, unless chosen), on a table or shelf, or on the ceiling. Read with Use room raises and how each device is kept on, and by the stairs choice."),
     "positioning_signal_map": (T + "Positioning and calibration", "Positioning Choices", "Follow devices on a map of the signal", "Where a robovac's cleans or your calibration points have measured enough, your devices are followed along their way on a map of what each receiver hears where, instead of placed anew every few seconds."),
     "calibration_room_walk": (T + "Positioning and calibration", "Walk a Room (Calibration)", 'Add a "Walk a room" tab to Calibration', "Adds Walk a room to Calibration."),
     "ref_power": (T + "Positioning and calibration", "Distance Calibration", "Reference power", "Signal strength in dBm at 1 metre, for the distance sensors."),

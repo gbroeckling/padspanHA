@@ -45,6 +45,7 @@ SITE_STATE: frozenset[str] = frozenset({
     "_floor_cache",                     # each receiver's minimum signal, from settings (by scanner)
     "_corr_cache",                      # motion/occupancy per area for sensor fusion (by room)
     "_last_source_to_area",             # the last poll's scanner -> area map (by scanner)
+    "_shape_abs_z",                     # each receiver's height with its room's raise (house_shape.py; by scanner)
 })
 
 # Keyed by an object key or by a resolved address. These belong to one object
@@ -74,6 +75,7 @@ OBJECT_STATE: frozenset[str] = frozenset({
     "_room_floor_state", "_solve_floor",  # positioning_room_floor: the room's floor on its own, the solve's own floor
     "_still",                           # positioning_stay_put: how long its signal has been the same (still_watch.py)
     "_floor_lead",                      # positioning_floor_choice: how clear its floor was (floor_choice.py)
+    "_stairs_state",                    # positioning_stairs: when it was last at the stairs, a floor change waited on
 })
 
 # The subset of OBJECT_STATE that says WHERE the object was. An absence breaks
@@ -85,7 +87,7 @@ LOCATION_STATE: frozenset[str] = frozenset({
     "_smooth_xy", "_spatial_position", "_spatial_smooth_xy",
     "_coverage_hist", "_outside_by_cov", "_floor_evidence", "_device_floor",
     "_adaptive_last_vec", "_room_unsure", "_unsure_run", "_clear_run",
-    "_room_floor_state", "_solve_floor", "_still", "_floor_lead",
+    "_room_floor_state", "_solve_floor", "_still", "_floor_lead", "_stairs_state",
 })
 
 

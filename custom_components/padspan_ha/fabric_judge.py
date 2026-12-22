@@ -96,7 +96,7 @@ def judge(points: list[dict], site: SpatialSite, room_at: Callable[[float, float
             true_room = room_at(t["x_m"], t["y_m"], fl)
             on = floor_of(t) if floor_of else fl
             for k in kinds:
-                got = site.locate(t["rx"], on, _fits(k, near, train, tm, cells, lines, usable, t, site))
+                got = site.locate(t["rx"], on, _fits(k, near, train, tm, cells, lines, usable, t, site), t.get("h"), t["sender"])
                 room = room_at(*got, on) if got else ""
                 if each:
                     each(name, t, true_room, on, got, room)

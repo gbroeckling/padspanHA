@@ -130,6 +130,14 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
     the floor by more than the loudest receivers, only while it is on: what
         the house's own test said of it, once a day each
         (FLOOR_CHOICE_EVENTS); never a score or a floor
+    the drawn house's shape in positioning (floors charged only where they
+        are, rooms' raises and devices' heights, the stairs as the way
+        between floors), each only while it is on: what the house's own test
+        said of it, whether its rooms right went down, stayed or went up,
+        the floor value it learnt in bands, once a day each; and the stairs
+        gate's floor changes held, let through at the stairs or after
+        holding (HOUSE_SHAPE_EVENTS); never a score, a floor, a room or a
+        device
     still things stay where they are, only while it is on: how often a move
         was held because the signal had not changed, a device at rest was put
         on another floor, and one was kept where it was after a short gap
@@ -790,6 +798,7 @@ TAB_EVENTS: frozenset[str] = frozenset(
 UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "device_name",
     "placed",                                       # how a spot was found, in words (the maps and lists, 2026-12-14)
+    "house_shape",                                  # the drawn house's shape in positioning: choices, Height (2026-12-21)
     "held_objects",                                 # a big crowd's older strangers, asked for by Objects and Overview (#91)
     "aged_points",                                  # calibration points taken with other receivers (2026-12-14)
     "switched_off",                                 # the reminder that a receiver switched off in PadSpan still works
@@ -1878,6 +1887,19 @@ FLOOR_CHOICE_EVENTS: frozenset[str] = frozenset(f"floor_choice:{w}" for w in FLO
 # short gap. Counts only, never a device, a room or a floor.
 STAY_PUT_WORDS: tuple[str, ...] = ("held", "corrected", "gap_kept")
 STAY_PUT_EVENTS: frozenset[str] = frozenset(f"stay_put:{w}" for w in STAY_PUT_WORDS)
+# The drawn house's shape in positioning (house_shape.py, 2026-12-21), each only while its choice is on. Once a day each
+# (fabric_refresh's run): what the house's own test said (better, kept, too_few), the deciding set's rooms right moved
+# down, the same (within 2 points) or up, and for the floor loss the value used in bands (dB); for the stairs, the
+# robovac's cleans on their true floor down, the same or up with the gate. Per decision (the poll's count): a floor
+# change the stairs gate held back, one let through at the stairs, one let through once the evidence had held. Counts
+# and bands only, never a score, a floor, a room or a device.
+HOUSE_SHAPE_JUDGED: tuple[str, ...] = ("better", "kept", "too_few", "rooms_down", "rooms_same", "rooms_up")
+HOUSE_SHAPE_WORDS: tuple[str, ...] = (
+    *(f"floor_loss:{w}" for w in HOUSE_SHAPE_JUDGED), *(f"floor_loss:db_{b}" for b in ("lt4", "4_7", "7_10", "ge10")),
+    *(f"heights:{w}" for w in HOUSE_SHAPE_JUDGED),
+    *(f"stairs:{w}" for w in ("better", "kept", "too_few", "robovac_down", "robovac_same", "robovac_up",
+                             "held", "at_stairs", "lasting")))
+HOUSE_SHAPE_EVENTS: frozenset[str] = frozenset(HOUSE_SHAPE_WORDS)
 # What the week's changes to location do in real houses (2026-12-15, the owner: "think about what needs to be added to
 # review all these changes in opt in"). Beside health's pos_room_changes and env.location_truth, which say whether it got
 # better. adaptive: a move between rooms learned, a flicker told from one, a day on which learning was held back in a room
@@ -2299,6 +2321,8 @@ _FEATURE_ON_ONLY: dict[str, str] = {
     "positioning_stay_put": "stay_put", "positioning_floor_choice": "floor_choice",
     # Devices followed on the house's signal map (signal_locator.py, 2026-12-16, off by default): on only.
     "positioning_signal_map": "signal_map",
+    # The drawn house's shape in positioning (house_shape.py, 2026-12-21), each off by default: on only.
+    "positioning_floor_loss": "floor_loss", "positioning_heights": "room_heights", "positioning_stairs": "stairs_gate",
     # 0.38.167: Calibration's Walk a room tab (on by default since 2026-11-22).
     "calibration_room_walk": "room_walk",
     # Themes (0.38.157): Light for everyone, Day on Pro; the stored switch,
@@ -2641,6 +2665,7 @@ def event_allowed(name: str) -> bool:
             or name in ROBOT_CLEANUP_EVENTS
             or name in RADIO_MODEL_EVENTS
             or name in FLOOR_CHOICE_EVENTS
+            or name in HOUSE_SHAPE_EVENTS
             or name in STAY_PUT_EVENTS
             or name in LOCATION_EVENTS
             or name in ROBOT_TIGHTEN_EVENTS

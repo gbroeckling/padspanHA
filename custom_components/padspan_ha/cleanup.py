@@ -168,13 +168,14 @@ def points_listed(hass) -> int:
 
 def _site(hass, inp: dict) -> tuple[Any, str, frozenset]:
     """(the solver's inputs, the kind of radio model in use, the receivers left out), for what is judged by live
-    positions; no site without a running coordinator."""
+    positions; no site without a running coordinator. The site as live positions are solved: with what they use of
+    the drawn house's shape (house_shape.py), so Cleanup and the Radio check judge with what runs."""
     from . import fabric_refresh as fr  # noqa: PLC0415
     dom = hass.data.get(DOMAIN, {})
     coord, cal = dom.get("presence_coordinator"), dom.get(DATA_CALIBRATION)
     if not hasattr(coord, "spatial_site"):
         return None, "visits", frozenset()
-    return coord.spatial_site(list(inp["positions"]), walls=inp["walls"]), fr.in_use(cal), cal.excluded_sources()
+    return coord.spatial_site(list(inp["positions"]), walls=inp["walls"], shaped=True), fr.in_use(cal), cal.excluded_sources()
 
 
 def schedule(hass) -> None:

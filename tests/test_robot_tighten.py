@@ -285,12 +285,12 @@ def test_a_poll_keeps_the_guess_a_correction_moved():
     assert est["from"] == [5.4, 1.0]
     r = {"settled": 100.0, "resume_sent": None, "polls": [], "psm": []}
     rb.BeaconEngine._poll_into(r, est, 150.0)
-    assert r["polls"][0][8] == [5.4, 1.0] and len(r["polls"][0]) == 9
+    assert r["polls"][0][8] == [5.4, 1.0] and len(r["polls"][0]) == 11      # then the vote's floor and the gate
     del pc.data["ble:AA"]["tighten_from"]
     est = rb._estimate(pc, "AA")
     assert "from" not in est
     rb.BeaconEngine._poll_into(r, est, 160.0)
-    assert len(r["polls"][1]) == 8                       # nothing moved: the row as before
+    assert r["polls"][1][8] is None and len(r["polls"][1]) == 11    # nothing moved: no guess before it
 
 
 # ── the commands ──────────────────────────────────────────────────────────────

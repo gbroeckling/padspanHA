@@ -31,6 +31,8 @@ import statistics
 from datetime import datetime
 from typing import Any, Callable
 
+from . import device_heights as dh
+from . import floor_loss as fl_loss
 from . import radio_model as rm
 from .calibration_store import CalibrationStore, is_beacon_auto_point, is_robot_point
 from .heldout import HELDOUT_RADIUS_M, SpatialSite, _VisitsWithout, sample_spots
@@ -101,8 +103,9 @@ class House:
         self._geo: dict[str, list[tuple[list[float], list[float]]]] = {}
         for f in self.floors:
             rows = self._geo[f] = []
-            z0 = site.floor_bases[f] + site.dev_h
             for x, y in cells[f]:
+                # The carry height over the floor; with positioning_heights over the room's own (device_heights.py).
+                z0 = dh.device_z(site, site.floor_bases[f], f, x, y, None, None)
                 logs, loss = [], []
                 for s in self.col:
                     px, py, pf = site.positions[s]
@@ -111,8 +114,8 @@ class House:
                     if pf == f:
                         loss.append(_barrier_attenuation(px, py, f, x, y, f, site.barriers) if site.barriers else 0.0)
                     else:
-                        a, b = site.stack_idx.get(pf), site.stack_idx.get(f)
-                        loss.append(rm.SLAB_DB * (1 if a is None or b is None else abs(a - b)))
+                        # SLAB_DB a floor; with positioning_floor_loss only the floors really crossed (floor_loss.py).
+                        loss.append(fl_loss.between(site, (px, py, pf), site.abs_z.get(s), x, y, z0, f))
                 rows.append((logs, loss))
         self.points: list[tuple[str, dict[str, float]]] = [
             (str(p.get("floor_id") or ""), CalibrationStore._readings_to_map(p, excluded)) for p in points]

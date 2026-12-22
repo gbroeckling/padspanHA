@@ -95,6 +95,9 @@ tuneSavePlanInit({ mapFracToMetres, metresToMapFrac });
 const { renderResults, calTips } = await import(`./calibration_results.js${new URL(import.meta.url).search}`);
 // Basic's links (views/focus.js): which lead out to an expert screen.
 const FOCUS = await import(`./focus.js${new URL(import.meta.url).search}`);
+// What the house's own test said of the drawn house's shape in positioning (views/house_shape.js), only while its
+// choices are on. Optional: without it the Model tab says the rest.
+const SHAPE = await import(`./house_shape.js${new URL(import.meta.url).search}`).catch(() => null);
 // Which points were taken when other receivers were in use (the points list marks them; display only).
 const { agedPoints } = await import(`./aged_points.js${new URL(import.meta.url).search}`);
 const PL = await import(`./placed.js${new URL(import.meta.url).search}`);
@@ -2183,7 +2186,8 @@ function _modelTab(ctx, el, cs, calData) {
     plCard.appendChild(el("div", { style: "font-weight:700;font-size:14px;margin-bottom:10px" }, t("Signal vs distance")));
     plCard.appendChild(el("div", { class: "muted", style: "font-size:12px;margin-bottom:10px" },
       t("RSSI = RSSI_1m − 10 · n · log₁₀(d). n > 3 = heavy attenuation (walls/floors). R² > 0.7 = reliable fit.")));
-    const radioLine = (_radioModelLine(calData.radio) + _floorChoiceLine(calData.radio)).trim();
+    const radioLine = (_radioModelLine(calData.radio) + _floorChoiceLine(calData.radio)
+                       + (SHAPE ? " " + SHAPE.modelLines(calData.radio) : "")).trim();
     if (radioLine) plCard.appendChild(el("div", { style: "font-size:12px;margin-bottom:10px" }, radioLine));
     const tbody = el("tbody");
     for (const [src, fit] of Object.entries(model.path_loss)) {

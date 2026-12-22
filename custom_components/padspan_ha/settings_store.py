@@ -220,6 +220,17 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # 2026-12-16, off by default: devices followed on a map of what each receiver hears where, where enough was measured
     # (signal_locator.py); elsewhere, and off, everything is what it was.
     "positioning_signal_map": False,
+    # 2026-12-21 (House mapping hard cases), three choices of their own, each used only where this house's own test
+    # finds it better (house_shape.py). floor_loss: a floor is charged only where the path crosses one, not through a
+    # stairwell or the space over a room that rises, at this house's own value (floor_loss.py). heights: rooms' raises
+    # and each device's height class in the solver's heights (device_heights.py). stairs: away from the stairs a
+    # device changes floor only on strong evidence, held (stairs_gate.py).
+    "positioning_floor_loss": False,
+    "positioning_heights": False,
+    "positioning_stairs": False,
+    # {object key: "floor" | "table" | "ceiling" | "carried"}: how each device is kept (the device's window; read only
+    # with positioning_heights, and by the stairs gate). None listed: carried, a robovac's tag on the floor.
+    "device_heights": {},
     # What "Build furniture from its map" (the robot card) and Furnish's "Place all plain ones" lay out from a robot's
     # map: its rugs, its furniture (beds, sofas, tables, counters). Both on: as it always was. The owner, 2026-12-14:
     # "Add a switch to import rugs in the robovac card and furniture page".

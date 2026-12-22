@@ -149,9 +149,16 @@ class SpatialSite:
                  dev_h: float = 1.0,
                  barriers: list[dict] | None = None,
                  max_range_m: float = 30.0,
-                 kind: str = "lines") -> None:
+                 kind: str = "lines",
+                 slabs: Any = None,
+                 heights: Any = None) -> None:
         # The kind of radio model in use (fabric_judge.KINDS): the spatial score is of what positions really use.
         self.kind = kind
+        # positioning_floor_loss: the floors' holes and this house's value (floor_loss.Slabs); None: SLAB_DB a floor.
+        self.slabs = slabs
+        # positioning_heights: rooms' raises and devices' classes (device_heights.Heights; abs_z then has each
+        # receiver's room raise in it); None: the floor's base and the carry height.
+        self.heights = heights
         self.positions = positions
         self.fit_sources = set(fit_sources)
         self.ref = ref
@@ -180,6 +187,9 @@ class SpatialSite:
             # The point's own tag height and weight, as CalibrationStore.fit_path_loss reads them (a weight only
             # for a robot's point; every other point counts 1, as before).
             h = float(p["device_height_m"]) if isinstance(p.get("device_height_m"), (int, float)) else self.dev_h
+            if self.heights is not None:    # positioning_heights: its room's raise, and its class where it has no own
+                h = self.heights.device_z(0.0, fl, px, py, p.get("device_id"),
+                                          h if isinstance(p.get("device_height_m"), (int, float)) else None)
             # A stay merged from its copies (radio_model.merged) is as many rows of that fit as there were copies.
             c = len(p.get("ids") or (0,))
             w = float(p.get("weight") or 1.0) if is_robot_point(p.get("label")) else float(c)
@@ -243,30 +253,40 @@ class SpatialSite:
         return fits
 
     def locate(self, readings: dict[str, float], floor_id: str,
-               fits: dict[str, tuple[float, float]]) -> tuple[float, float] | None:
-        """One-shot path-loss fix, the coordinator's Path A without smoothing."""
+               fits: dict[str, tuple[float, float]], h: float | None = None,
+               key: str | None = None) -> tuple[float, float] | None:
+        """One-shot path-loss fix, the coordinator's Path A without smoothing. h: the device's own height (a
+        calibration point's), key: whose it is (its height class); both read only with positioning_heights."""
         from .presence_coordinator import (  # noqa: PLC0415
             _POSITION_MAX_SIGMA_M, _barrier_attenuation, _position_sigma_m,
             _range_weight, _slant_to_horizontal, _wls_refine,
         )
-        slab_db = 10.0
+        from . import device_heights as dh  # noqa: PLC0415
+        from . import floor_loss as fl_loss  # noqa: PLC0415
         dev_idx = self.stack_idx.get(floor_id)
-        dev_z = self.floor_bases.get(floor_id, 0.0) + self.dev_h
-        every: list[tuple[str, float, float, float, float]] = []
-        on_floor: list[tuple[str, float, float, float, float]] = []
-        for src, rssi in readings.items():
-            pos = self.positions.get(src)
-            if not pos:
-                continue
-            if pos[2] == floor_id:
-                slabs = 0
-            else:
+        base = self.floor_bases.get(floor_id, 0.0)
+
+        def entries(at: tuple[float, float] | None):
+            """Every receiver's (source, x, y, reading with the floors' loss put back, height over the device), and
+            those on the device's floor. at: the device's place where known (the floors' holes and its room's raise
+            there, with positioning_floor_loss and positioning_heights), else None."""
+            x, y = at if at else (None, None)
+            dev_z = dh.device_z(self, base, floor_id, x, y, key, h if self.heights is not None else None)
+            every: list[tuple[str, float, float, float, float]] = []
+            on_floor: list[tuple[str, float, float, float, float]] = []
+            for src, rssi in readings.items():
+                pos = self.positions.get(src)
+                if not pos:
+                    continue
                 si = self.stack_idx.get(pos[2])
-                slabs = 1 if si is None or dev_idx is None else abs(si - dev_idx)
-            e = (src, pos[0], pos[1], rssi - slab_db * slabs, self.abs_z.get(src, 2.4) - dev_z)
-            every.append(e)
-            if slabs == 0:
-                on_floor.append(e)
+                same = pos[2] == floor_id or (si is not None and dev_idx is not None and si == dev_idx)
+                loss = 0.0 if same else fl_loss.between(self, pos, self.abs_z.get(src), x, y, dev_z, floor_id)
+                e = (src, pos[0], pos[1], rssi - loss, self.abs_z.get(src, 2.4) - dev_z)
+                every.append(e)
+                if same:
+                    on_floor.append(e)
+            return every, on_floor
+        every, on_floor = entries(None)
         if len(every) < 3:
             return None
         use = on_floor if len(on_floor) >= 3 else every
@@ -295,6 +315,11 @@ class SpatialSite:
         p1 = centroid()
         if not p1:
             return None
+        if self.slabs is not None or self.heights is not None:
+            # The floors' holes and the room's raise where the first look puts it, as the walls are below.
+            every, on_floor = entries(p1)
+            use = on_floor if len(on_floor) >= 3 else every
+            p1 = centroid() or p1
         ex, ey = (centroid(p1) or p1) if self.barriers else p1
         meas = dists((ex, ey) if self.barriers else None)
         rx, ry = _wls_refine(ex, ey, meas)
