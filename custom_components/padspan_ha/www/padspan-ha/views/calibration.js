@@ -124,6 +124,7 @@ function _recordableSnap(ctx) {
 // ── Exports ──────────────────────────────────────────────────────────────────
 export function render(ctx) {
   const { el, radioShortId, scannerStatus } = ctx.helpers;
+  _innermostRooms = ctx.state.settings?.positioning_innermost_room === true;
   const _sid = (source) => radioShortId ? radioShortId(source || "") : "";
   const root = el("section", { id: "calibration" });
   root.className = ctx.state.view === "calibration" ? "" : "hidden";
@@ -1748,6 +1749,23 @@ function _floorChoiceLine(r) {
     + " " + (f.use ? t("That is clearly better, so PadSpan uses them.") : t("That is not clearly better, so PadSpan goes by the loudest receivers."));
 }
 
+// What the house's own test said of correcting each kind of wall (materials.py, only while "Learn what each kind of wall
+// costs" is on): on spots kept out of the learning, rooms right as drawn and corrected, and the corrections in use.
+const _WALL_CLASS_WORDS = () => ({ interior: t("inside walls"), exterior: t("outside walls"), glass: t("glass"),
+                                   masonry: t("brick and concrete"), metal: t("metal"), other: t("walls with your own number") });
+function _wallFixLine(r) {
+  const m = r && r.materials;
+  if (!m) return "";
+  if (m.why === "no_walls") return " " + t("Walls: too few readings cross a wall of any kind to learn what it costs.");
+  if (m.why === "too_few") return " " + t("Walls: there are too few calibration spots to test a correction.");
+  const set = (m.before && m.before.own && m.before.own.room_spots) ? "own" : "robot";
+  const b = (m.before || {})[set] || {}, a = (m.after || {})[set] || {};
+  const words = _WALL_CLASS_WORDS();
+  const corr = Object.entries(m.corr || {}).map(([c, d]) => `${words[c] || c} ${d > 0 ? "+" : ""}${Math.round(d * 2) / 2} dB`).join(", ");
+  return " " + t("Walls, on {m} spots kept out of the learning: {b} in the right room as drawn, {a} corrected ({corr}).", { m: b.room_spots || 0, b: b.rooms_right || 0, a: a.rooms_right || 0, corr })
+    + " " + (m.use ? t("That is clearly better, so PadSpan uses the corrections.") : t("That is not clearly better, so the walls stay as drawn."));
+}
+
 // Held-out accuracy (heldout.py), BESIDE the estimate above, never instead:
 // each method tested on calibration spots it had not seen (every point within
 // 1.5 m held out with the spot). qa.js says the same in one line.
@@ -2183,7 +2201,7 @@ function _modelTab(ctx, el, cs, calData) {
     plCard.appendChild(el("div", { style: "font-weight:700;font-size:14px;margin-bottom:10px" }, t("Signal vs distance")));
     plCard.appendChild(el("div", { class: "muted", style: "font-size:12px;margin-bottom:10px" },
       t("RSSI = RSSI_1m − 10 · n · log₁₀(d). n > 3 = heavy attenuation (walls/floors). R² > 0.7 = reliable fit.")));
-    const radioLine = (_radioModelLine(calData.radio) + _floorChoiceLine(calData.radio)).trim();
+    const radioLine = (_radioModelLine(calData.radio) + _floorChoiceLine(calData.radio) + _wallFixLine(calData.radio)).trim();
     if (radioLine) plCard.appendChild(el("div", { style: "font-size:12px;margin-bottom:10px" }, radioLine));
     const tbody = el("tbody");
     for (const [src, fit] of Object.entries(model.path_loss)) {
@@ -4082,16 +4100,29 @@ function _showPosHelp(ctx) {
   }
 }
 
+// Settings → Positioning Choices → "A room drawn inside another wins" (positioning_innermost_room), read at each render:
+// where outlines overlap, a point's room is the smallest one holding it, as the server names a device's room
+// (model_store.room_from_geometry); off, the first one stored.
+let _innermostRooms = false;
+
 function _detectRoom(x, y, mapData) {
   const bounds = mapData?.room_bounds || {};
+  let best = "", bestA = Infinity;
   for (const [room, b] of Object.entries(bounds)) {
-    if (b.type === "poly" && _pointInPoly(x, y, b.points)) return room;
-    if (b.type === "circle") {
+    let inside = false, a = 0;
+    if (b.type === "poly" && _pointInPoly(x, y, b.points)) {
+      inside = true;
+      a = Math.abs(b.points.reduce((s, p, i) => { const q = b.points[(i + 1) % b.points.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
+    } else if (b.type === "circle") {
       const dx = x - b.cx, dy = y - b.cy;
-      if (Math.sqrt(dx * dx + dy * dy) <= b.r) return room;
+      inside = Math.sqrt(dx * dx + dy * dy) <= b.r;
+      a = Math.PI * b.r * b.r;
     }
+    if (!inside) continue;
+    if (!_innermostRooms) return room;
+    if (a < bestA) { best = room; bestA = a; }
   }
-  return "";
+  return best;
 }
 
 function _roomCentroid(roomName, mapData) {

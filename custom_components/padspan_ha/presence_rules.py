@@ -591,8 +591,9 @@ def is_outdoor_floor(floor_id: Any) -> bool:
 
 # What kind of space a room is (the panel's views/outdoor_space.js
 # outdoorKind is the same rule; tests/test_outdoor_kind.py holds them alike).
-# A drawing matter: positioning, presence and the report read is_outdoor_floor,
-# never this, so a covered patio is as outdoors for radio as it always was.
+# A drawing matter, unless positioning_outdoor_rooms is on (off by default):
+# then outdoor_rooms below tells the radio which rooms of the house are
+# outdoors too; off, positioning reads is_outdoor_floor alone, as it always did.
 OUTDOOR_ROOM_NAME = re.compile(r"\b(deck|patio|porch|balcony|terrace|veranda|yard|garden|lawn|driveway|outside|outdoor)\b", re.I | re.A)
 # room_meta[room]["space"]: as a person chose it; no key, worked out.
 ROOM_SPACES = ("indoor", "open", "covered")
@@ -610,6 +611,137 @@ def outdoor_kind(name: Any, floor_id: Any, stored: Any = None, *, within: bool =
     if not OUTDOOR_ROOM_NAME.search(str(name or "")) or within:
         return "indoor"
     return "covered" if over else "open"
+
+
+# The panel's facts for that rule (views/outdoor_space.js houseFacts and spaceFacts), the same numbers.
+_FLOOR_M = 2.8     # a floor's height when none is set
+_RAIL_M = 1.0      # a railing's height
+_UNDER_N = 16      # the grid underShare counts on
+
+
+def _num(v: Any) -> float | None:
+    if v is None or v == "" or isinstance(v, bool):
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _under_share(p: list, above: list[list]) -> float:
+    """How much of polygon p is under the polygons in above, 0..1, on outdoor_space.js underShare's grid."""
+    if len(p) < 3 or not above:
+        return 0.0
+    xs, ys = [q[0] for q in p], [q[1] for q in p]
+    x0, y0 = min(xs), min(ys)
+    dx, dy = (max(xs) - x0) / _UNDER_N, (max(ys) - y0) / _UNDER_N
+    n = under = 0
+    for i in range(_UNDER_N):
+        for j in range(_UNDER_N):
+            x, y = x0 + (i + 0.5) * dx, y0 + (j + 0.5) * dy
+            if not _point_in_poly(x, y, p):
+                continue
+            n += 1
+            if any(_point_in_poly(x, y, q) for q in above):
+                under += 1
+    return under / n if n else 0.0
+
+
+def _box(p: list) -> tuple[float, float, float, float]:
+    return min(q[0] for q in p), min(q[1] for q in p), max(q[0] for q in p), max(q[1] for q in p)
+
+
+NESTED_SHARE = 0.8     # this much of a room inside a bigger one's outline: drawn inside it
+
+
+def nested_rooms(geometry: dict) -> int:
+    """How many rooms are drawn inside a bigger room on their floor (NESTED_SHARE of the smaller one within the bigger
+    one's outline, on underShare's grid): a closet in a bedroom. Where they are, positioning_innermost_room decides."""
+    polys = []
+    for name, g in (geometry or {}).items():
+        if isinstance(g, dict) and g.get("type") == "poly":
+            pts = [[float(q[0]), float(q[1])] for q in g.get("points_m") or () if isinstance(q, (list, tuple)) and len(q) >= 2]
+            if len(pts) >= 3:
+                area = abs(sum(pts[i][0] * pts[i - 1][1] - pts[i - 1][0] * pts[i][1] for i in range(len(pts)))) / 2
+                polys.append((str(g.get("floor_id") or ""), pts, area, _box(pts)))
+    n = 0
+    for fl, pts, area, (x0, y0, x1, y1) in polys:
+        if any(f2 == fl and a2 > area and x0 >= b2[0] - 1e-6 and y0 >= b2[1] - 1e-6 and x1 <= b2[2] + 1e-6 and y1 <= b2[3] + 1e-6
+               and _under_share(pts, [p2]) >= NESTED_SHARE for f2, p2, a2, b2 in polys):
+            n += 1
+    return n
+
+
+def outdoor_rooms(geometry: dict, room_meta: dict, floors: list, elevations: dict) -> dict[str, str]:
+    """{room: "open" or "covered"}: the rooms on a floor of the house (not an Outside floor) that are outdoors by the one
+    rule, outdoor_kind, with the facts the panel works out for it (outdoor_space.js houseFacts: a room's level is its
+    floor's, ModelStore.floor_base_elevations_m, plus its raise; its height its own or its floor's). For
+    positioning_outdoor_rooms: such a room counts as outdoors for the radio, as an Outside floor's rooms do."""
+    elev: dict[str, float] = {}
+    tall: dict[str, float] = {}
+    run = 0.0
+    for f in floors or ():
+        if not isinstance(f, dict):
+            continue
+        fid = str(f.get("id"))
+        h = _num(f.get("floor_to_floor_m"))
+        h = h if h is not None and h > 0.5 else _FLOOR_M
+        if "~" in fid or is_outdoor_floor(fid):
+            continue
+        e = _num((elevations or {}).get(fid))
+        e = e if e is not None else _num(f.get("base_elevation_m"))
+        e = e if e is not None else run
+        elev[fid], tall[fid] = e, h
+        run = max(run, e + h)
+    rooms: list[dict[str, Any]] = []
+    for name, g in (geometry or {}).items():
+        if not isinstance(g, dict):
+            continue
+        if g.get("type") == "circle":
+            cx, cy = _num(g.get("cx_m")) or 0.0, _num(g.get("cy_m")) or 0.0
+            r = _num(g.get("r_m")) or 0.5
+            pts = [[cx + math.cos(i / 24 * math.pi * 2) * r, cy + math.sin(i / 24 * math.pi * 2) * r] for i in range(24)]
+        else:
+            pts = [[float(q[0]), float(q[1])] for q in g.get("points_m") or () if isinstance(q, (list, tuple)) and len(q) >= 2]
+        if len(pts) < 3:
+            continue
+        fid = str(g.get("floor_id") or "main").split("~")[0]
+        meta = (room_meta or {}).get(name) if isinstance((room_meta or {}).get(name), dict) else {}
+        stored = meta.get("space") if meta.get("space") in ROOM_SPACES else None
+        base = elev.get(fid)
+        base = base if base is not None else _num((elevations or {}).get(fid))
+        rooms.append({"name": str(name), "fid": fid, "pts": pts, "ground": is_outdoor_floor(fid), "stored": stored,
+                      "elev": (base or 0.0) + (_num(meta.get("floor_raise_m")) or 0.0),
+                      "h": max(_num(meta.get("height_m")) or 0.0, tall.get(fid, _FLOOR_M))})
+
+    def named(r: dict) -> bool:
+        return not r["ground"] and bool(OUTDOOR_ROOM_NAME.search(r["name"]))
+
+    def share(a: dict, b: dict) -> bool:
+        return _under_share(a["pts"], [b["pts"]]) > 0 or _under_share(b["pts"], [a["pts"]]) > 0
+
+    outdoor = [outdoor_kind(r["name"], r["fid"], r["stored"]) not in ("indoor",) for r in rooms]
+    within = [False] * len(rooms)
+    for i, r in enumerate(rooms):
+        within[i] = named(r) and any(not outdoor[j] and not R["ground"] and R["elev"] < r["elev"] - 1e-3
+                                     and R["elev"] + R["h"] >= r["elev"] + _RAIL_M and share(R, r) for j, R in enumerate(rooms))
+        if within[i] and not r["stored"]:
+            outdoor[i] = False
+    boxes = [_box(r["pts"]) for r in rooms]
+
+    def meet(a: tuple, b: tuple) -> bool:
+        return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+    out: dict[str, str] = {}
+    for i, r in enumerate(rooms):
+        if r["ground"] or not (outdoor[i] or named(r)):
+            continue
+        ups = [R["pts"] for j, R in enumerate(rooms) if j != i and not R["ground"] and R["elev"] > r["elev"] + 0.5
+               and meet(boxes[j], boxes[i]) and share(R, r)]
+        kind = outdoor_kind(r["name"], r["fid"], r["stored"], within=within[i], over=_under_share(r["pts"], ups) > 0.5)
+        if kind in ("open", "covered"):
+            out[r["name"]] = kind
+    return out
 
 
 def indoor_coverage_floor(points: list[dict[str, Any]], *,
@@ -760,15 +892,17 @@ def outside_by_coverage(best_recent_dbm: float | None, coverage_floor: float | N
 
 
 def outdoor_attribution(live: dict[str, float], source_to_area: dict[str, str],
-                        source_to_floor: dict[str, str]) -> str | None:
+                        source_to_floor: dict[str, str], outdoor_areas: Any = frozenset()) -> str | None:
     """The area of the outdoor scanner that hears the device best, or None.
 
     The rule only ever ADDS an outdoor attribution when there is outdoor
     evidence; with no outdoor scanner hearing the device it changes nothing.
+    A scanner is outdoors on an Outside floor, or in one of outdoor_areas (a
+    deck or patio of the house, positioning_outdoor_rooms: outdoor_rooms).
     """
     best_src, best_val = None, None
     for src, rssi in (live or {}).items():
-        if not is_outdoor_floor(source_to_floor.get(src)):
+        if not (is_outdoor_floor(source_to_floor.get(src)) or source_to_area.get(src) in outdoor_areas):
             continue
         if not source_to_area.get(src):
             continue

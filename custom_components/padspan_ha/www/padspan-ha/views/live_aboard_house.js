@@ -33,7 +33,8 @@ const { stateWordOf, floorIdsOnSlab, doorInvertOf, isFixture } =
 const { roomColor } =
   await import(`./room_color.js${new URL(import.meta.url).search}`);
 // Doors: which way one swings, shared with the flat Atlas (door_types.js).
-const { doorSwing } = await import(`./door_types.js${new URL(import.meta.url).search}`);
+// isGlass: what a wall is made of (wall_materials.js, through door_types.js): glass, clear or low-E, is a window.
+const { doorSwing, isGlass } = await import(`./door_types.js${new URL(import.meta.url).search}`);
 // Its words in the panel's language (views/i18n.js; English is the key); loaded on its own, the English with its
 // {placeholders} filled.
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
@@ -170,8 +171,10 @@ const WALL_EXT = "#d6cfc2", WALL_INT = "#ebe6dd", DOOR_COL = "#8b6a4f", GARAGE_D
 // The walls as drawn before anything is chosen (Furnish's floors and walls start from these).
 export const WALL_COLOURS = Object.freeze({ ext: WALL_EXT, int: WALL_INT });
 const RAIL_COL = "#6a6157", RAIL_GLASS = "#c9d6de", WINDOW_GLASS = "#9fd2f2";
-// rf_barriers_m materials that tint a solid wall (glass and open are openings).
-const MAT_TINT = { metal: "#9eabb6", concrete: "#aaa69d", brick: "#a8644c", stone: "#9d978b", wood: "#a37c58", tile: "#b9b4aa" };
+// rf_barriers_m materials that tint a solid wall (glass and open are openings; an interior stud wall and a
+// traditional outside wall are the plain walls, untinted; an energy-efficient outside wall reads as stucco).
+const MAT_TINT = { metal: "#9eabb6", concrete: "#aaa69d", brick: "#a8644c", stone: "#9d978b", wood: "#a37c58", tile: "#b9b4aa",
+                   exterior_efficient: "#c8bfae" };
 
 // ── Small helpers ────────────────────────────────────────────────────────────
 const num = (v) => (v === null || v === undefined || v === "" || typeof v === "boolean" ? null
@@ -887,13 +890,13 @@ export function settleWalls(floor, pieces, rooms, openAt = null){
 }
 
 // ── The barriers (rf_barriers_m) spliced into the walls ──────────────────────
-// Glass reads as a window, "open" as a gap, a barrier named door or gate as a
-// door; any other material tints that stretch of wall. A barrier along no
-// derived wall stands on its own.
+// Glass (clear or low-E) reads as a window, "open" as a gap, a barrier named
+// door or gate as a door; any other material tints that stretch of wall. A
+// barrier along no derived wall stands on its own.
 export function barrierKind(b){
   const m = String((b && b.material) || "").toLowerCase(), n = String((b && b.name) || "");
   if (m === "open") return "open";
-  if (m === "glass" || /window/i.test(n)) return "window";
+  if (isGlass(m) || /window/i.test(n)) return "window";
   if (/\b(door|gate)\b/i.test(n) || /door/i.test(String((b && b.linked_entity_id) || ""))) return "door";
   return "wall";
 }

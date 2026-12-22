@@ -223,7 +223,6 @@
 "Open (Loft) — no wall": "Ouvert (mezzanine) — pas de mur",
 "Material": "Matériau",
 "Loss through it": "Perte à travers",
-"These are rough starting points, not measurements of your house. Drywall is about 3 dB, an old plaster wall on wire mesh can be 10+ (pick Metal or Custom). ": "Ce sont des valeurs de départ approximatives, pas des mesures de votre maison. Une cloison en plaque de plâtre fait environ 3 dB, un vieux mur en plâtre sur grillage peut dépasser 10 (choisissez Métal ou Personnalisé). ",
 "Which material?": "Quel matériau ?",
 "Undo point": "Annuler le point",
 "Need at least 2 points for a barrier.": "Il faut au moins 2 points pour un mur.",
@@ -487,5 +486,16 @@
 "Showcase needs PadSpan Pro or the Looks pack add-on ({price}).": "Showcase demande PadSpan Pro ou le module « Pack d’apparences » ({price}).",
 "A key goes in Settings → Features → PadSpan licence once you have one.": "Une clé se saisit dans Paramètres → Fonctions → Licence PadSpan dès que vous en avez une.",
 "Placing each light where it really hangs is free. Fixture shapes with their sizes and angles, WLED's Advanced controls and Fit room need {key} or the Advanced smart lighting add-on, and Showcase {key} or the Looks pack add-on. A key goes in Settings → Features → PadSpan licence once you have one.": "Placer chaque lumière là où elle est vraiment suspendue est gratuit. Les formes des luminaires avec leurs tailles et leurs angles, les commandes avancées de WLED et Fit room demandent {key} ou le module « Éclairage intelligent avancé », et Showcase {key} ou le module « Pack de looks ». Une clé se saisit dans Paramètres → Fonctions → Licence PadSpan dès que vous en avez une.",
-"Could not save: {why}": "Non enregistré : {why}"
+"Could not save: {why}": "Non enregistré : {why}",
+"Interior stud wall": "Cloison intérieure (plaques sur montants)",
+"interior stud wall": "cloison intérieure (plaques sur montants)",
+"Outside wall": "Mur extérieur",
+"outside wall": "mur extérieur",
+"Outside wall, energy-efficient or stucco on mesh": "Mur extérieur, isolation performante ou enduit sur grillage",
+"outside wall, energy-efficient or stucco on mesh": "mur extérieur, isolation performante ou enduit sur grillage",
+"Clear glass": "Verre clair",
+"clear glass": "verre clair",
+"Low-E glass": "Verre à faible émissivité",
+"low-E glass": "verre à faible émissivité",
+"These are starting points from published measurements, not measurements of your house. With Learn what each kind of wall costs on (Settings → Tracking → Positioning Choices), PadSpan corrects each kind from your own readings where that places devices better. ": "Ce sont des valeurs de départ tirées de mesures publiées, pas des mesures de votre maison. Avec « Apprendre ce que coûte chaque type de mur » activé (Paramètres → Suivi → Choix de positionnement), PadSpan corrige chaque type d'après vos propres mesures, là où les appareils sont ainsi mieux placés. "
 }

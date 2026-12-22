@@ -3684,11 +3684,12 @@ def new_rooms_session(u: dict, snap: dict, floor_id: str, ready: dict, map_ids: 
 # ── The proposal (pure; design 5) ───────────────────────────────────────────
 
 def _barrier_kind(b: dict) -> str:
-    """What the 3D view draws a barrier as (live_aboard_house.js barrierKind)."""
+    """What the 3D view draws a barrier as (live_aboard_house.js barrierKind): glass, clear or low-E, is a window."""
+    from .materials import is_glass  # noqa: PLC0415
     m, n = str(b.get("material") or "").lower(), str(b.get("name") or "")
     if m == "open":
         return "open"
-    if m == "glass" or re.search(r"window", n, re.I):
+    if is_glass(m) or re.search(r"window", n, re.I):
         return "window"
     if re.search(r"\b(door|gate)\b", n, re.I) or "door" in str(b.get("linked_entity_id") or "").lower():
         return "door"

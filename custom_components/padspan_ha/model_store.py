@@ -1656,9 +1656,15 @@ class ModelStore:
             return
         await fab.async_spatial_update(remove_beacons=[str(key)], op="beacon_remove")
 
-    def beacon_room_from_geometry(self, x_m: float, y_m: float, floor_id: str) -> str:
-        """Determine which room a metre-space point falls in, from the fabric."""
-        return room_from_geometry(self.room_geometry_m(), x_m, y_m, floor_id)
+    def beacon_room_from_geometry(self, x_m: float, y_m: float, floor_id: str, innermost: bool = False) -> str:
+        """Determine which room a metre-space point falls in, from the fabric (innermost: room_from_geometry's)."""
+        return room_from_geometry(self.room_geometry_m(), x_m, y_m, floor_id, innermost)
+
+    def outdoor_rooms(self) -> dict[str, str]:
+        """The rooms of the house's floors that are outdoors, {room: "open" or "covered"} (presence_rules.outdoor_rooms,
+        the panel's rule)."""
+        from .presence_rules import outdoor_rooms  # noqa: PLC0415
+        return outdoor_rooms(self.room_geometry_m(), self.room_meta(), self.floors(), self.floor_base_elevations_m())
 
     # ── Batch spatial save (fabric authority) ────────────────────────────────
 
@@ -2291,36 +2297,69 @@ class ModelStore:
         return self.snapshot()
 
 
-def room_from_geometry(geometry: dict, x_m: float, y_m: float, floor_id: str) -> str:
+def room_from_geometry(geometry: dict, x_m: float, y_m: float, floor_id: str, innermost: bool = False) -> str:
     """The room a metre-space point falls in, from a room -> geometry mapping
     (ModelStore.room_geometry_m(), or a copy of it taken on the event loop
-    for a run in the executor, as heldout does)."""
+    for a run in the executor, as heldout does).
+
+    Where outlines overlap, the first one stored that holds the point; with
+    innermost (positioning_innermost_room), the smallest that holds it, so a
+    closet drawn inside a bedroom is the closet whichever was drawn first
+    (equal areas: the first stored)."""
+    if innermost:
+        return room_choice(geometry, x_m, y_m, floor_id)[1]
     for room, geo in (geometry or {}).items():
-        if not isinstance(geo, dict):
-            continue
-        if geo.get("floor_id") != floor_id:
-            continue
-        gtype = geo.get("type", "")
-        if gtype == "poly":
-            pts = geo.get("points_m") or []
-            if len(pts) < 3:
-                continue
-            # Ray-casting point-in-polygon
-            inside = False
-            n = len(pts)
-            j = n - 1
-            for i in range(n):
-                xi, yi = float(pts[i][0]), float(pts[i][1])
-                xj, yj = float(pts[j][0]), float(pts[j][1])
-                if ((yi > y_m) != (yj > y_m)) and (x_m < (xj - xi) * (y_m - yi) / (yj - yi) + xi):
-                    inside = not inside
-                j = i
-            if inside:
-                return str(room)
-        elif gtype == "circle":
-            cx = float(geo.get("cx_m", 0))
-            cy = float(geo.get("cy_m", 0))
-            r = float(geo.get("r_m", 0))
-            if (x_m - cx) ** 2 + (y_m - cy) ** 2 <= r ** 2:
-                return str(room)
+        if _holds(geo, x_m, y_m, floor_id):
+            return str(room)
     return ""
+
+
+def _holds(geo: Any, x_m: float, y_m: float, floor_id: str) -> bool:
+    if not isinstance(geo, dict) or geo.get("floor_id") != floor_id:
+        return False
+    gtype = geo.get("type", "")
+    if gtype == "poly":
+        pts = geo.get("points_m") or []
+        if len(pts) < 3:
+            return False
+        # Ray-casting point-in-polygon
+        inside = False
+        n = len(pts)
+        j = n - 1
+        for i in range(n):
+            xi, yi = float(pts[i][0]), float(pts[i][1])
+            xj, yj = float(pts[j][0]), float(pts[j][1])
+            if ((yi > y_m) != (yj > y_m)) and (x_m < (xj - xi) * (y_m - yi) / (yj - yi) + xi):
+                inside = not inside
+            j = i
+        return inside
+    if gtype == "circle":
+        cx = float(geo.get("cx_m", 0))
+        cy = float(geo.get("cy_m", 0))
+        r = float(geo.get("r_m", 0))
+        return (x_m - cx) ** 2 + (y_m - cy) ** 2 <= r ** 2
+    return False
+
+
+def outline_area_m2(geo: dict) -> float:
+    """A room outline's area, m² (a circle's, or a polygon's by the shoelace)."""
+    if geo.get("type") == "circle":
+        return math.pi * float(geo.get("r_m", 0)) ** 2
+    pts = geo.get("points_m") or []
+    n = len(pts)
+    return abs(sum(float(pts[i][0]) * float(pts[i - 1][1]) - float(pts[i - 1][0]) * float(pts[i][1]) for i in range(n))) / 2
+
+
+def room_choice(geometry: dict, x_m: float, y_m: float, floor_id: str) -> tuple[str, str]:
+    """(the first stored outline that holds the point, the smallest that does), "" for none. They differ only where
+    outlines overlap (room_from_geometry)."""
+    first, best, best_a = "", "", math.inf
+    for room, geo in (geometry or {}).items():
+        if not _holds(geo, x_m, y_m, floor_id):
+            continue
+        a = outline_area_m2(geo)
+        if not first:
+            first = str(room)
+        if a < best_a:
+            best, best_a = str(room), a
+    return first, best

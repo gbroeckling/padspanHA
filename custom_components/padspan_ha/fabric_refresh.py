@@ -19,7 +19,11 @@ being told. A pinned beacon's own points every ten minutes are copies of one spo
 makes the model again.
 
 With positioning_floor_choice on the same run also asks what this house should weigh a floor by
-(floor_choice.judge): "floors", beside the rest. Off, that is neither worked out nor kept.
+(floor_choice.judge): "floors", beside the rest. Off, that is neither worked out nor kept. With
+positioning_wall_materials on it first asks whether a correction per class of wall places this house better
+(materials.judge, on spots held out of it): "materials". Where it does, the corrected walls are the ones every kind is
+judged and the model is made with, as live positions then use them. Off, the walls are as drawn and nothing is kept.
+With positioning_innermost_room on, a spot's room is the smallest outline holding it, as live positions name it.
 
 What is in use is kept in the calibration store beside the points it came from, "radio": {"kind", "sig", "made",
 "since", "visits", "scores", "before"} and, for the visits kinds, "rx", "level" and "house". It is worked out from the
@@ -39,6 +43,7 @@ from typing import Any
 
 from . import fabric_judge as fj
 from . import floor_choice as fc
+from . import materials as mat
 from . import radio_model as rm
 from .calibration_store import is_beacon_auto_point
 from .const import DATA_CALIBRATION, DATA_MODEL, DATA_SETTINGS, DOMAIN
@@ -66,6 +71,16 @@ def radio(hass) -> dict[str, Any]:
 def floors_on(hass) -> bool:
     st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
     return (getattr(st, "data", None) or {}).get("positioning_floor_choice") is True
+
+
+def materials_on(hass) -> bool:
+    st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+    return (getattr(st, "data", None) or {}).get("positioning_wall_materials") is True
+
+
+def innermost_on(hass) -> bool:
+    st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+    return (getattr(st, "data", None) or {}).get("positioning_innermost_room") is True
 
 
 def since(hass) -> float:
@@ -123,7 +138,8 @@ def watch(coord: Any) -> None:
         if cal is None or mdl is None or not (cal.data.get("points") or []):
             return
         sig = signature(st, cal, mdl)
-        if sig == radio(hass).get("sig") and ("floors" in radio(hass) or not floors_on(hass)):
+        if sig == radio(hass).get("sig") and ("floors" in radio(hass) or not floors_on(hass)) \
+                and ("materials" in radio(hass) or not materials_on(hass)):
             st["sig"] = sig
             return
         if sig != st.get("sig"):
@@ -170,12 +186,19 @@ def in_use(cal: Any) -> str:
 
 
 def work(points: list[dict], site: Any, geometry: dict, readings: list[dict], excluded: frozenset[str], current: str,
-         floors: bool = False) -> dict:
-    """Judged and made, off the event loop, on copies only. floors: what to weigh a floor by as well."""
-    res = fj.judge(points, site, fj.rooms(geometry), readings=readings, excluded=excluded)
+         floors: bool = False, materials: bool = False, innermost: bool = False) -> dict:
+    """Judged and made, off the event loop, on copies only. floors: what to weigh a floor by as well. materials: whether
+    a correction per class of wall is proven first (site: the walls as drawn). innermost: rooms by the smallest outline."""
+    room_at = fj.rooms(geometry, innermost)
+    walls = mat.judge(points, site, room_at, readings=readings, excluded=excluded) if materials else None
+    if walls is not None and walls["use"]:
+        site = mat.with_corrections(site, walls["corr"])
+    res = fj.judge(points, site, room_at, readings=readings, excluded=excluded)
     kind, why = fj.choose(res, current)
     out: dict[str, Any] = {"kind": kind, "why": why, "by": fj.deciding(res),
                            "scores": {s: v.get(kind) for s, v in res.items()}, "before": {s: v.get(current) for s, v in res.items()}}
+    if walls is not None:
+        out["materials"] = walls
     if kind in VISITS_KINDS and why != "too_few":
         vs = [v for v in rm.visits(points, excluded) if kind == "visits_robot" or not v["robot"]]
         tm = rm.terms(vs, site)
@@ -194,6 +217,9 @@ def moved_on(old: dict, new: dict, geo_changed: bool) -> bool:
         return True
     if bool((old.get("floors") or {}).get("use")) != bool((new.get("floors") or {}).get("use")):
         return True
+    a, b = mat.in_use(True, old) or {}, mat.in_use(True, new) or {}
+    if any(abs(a.get(c, 0.0) - b.get(c, 0.0)) >= SHIFT_DB for c in set(a) | set(b)):
+        return True
     a, b = old.get("rx") or {}, new.get("rx") or {}
     for s in set(a) & set(b):
         if max(a[s][2], b[s][2]) >= rm.MIN_SENDER and (
@@ -210,11 +236,14 @@ async def async_make(coord: Any, sig: str | None = None) -> dict:
     sig = sig or signature(dom.setdefault(DATA_STATE, {"from": time.monotonic()}), cal, mdl)
     old, current = dict(cal.data.get("radio") or {}), in_use(cal)
     excluded = cal.excluded_sources()
-    site = coord.spatial_site(list(mdl.scanner_positions_m() or {}), walls=mdl.rf_barriers_m() or [])
+    walls_on = materials_on(hass)
+    # With the wall correction on, the walls exactly as drawn: it is learnt and proven from those (materials.judge).
+    site = (coord.spatial_site(list(mdl.scanner_positions_m() or {}), walls=mdl.rf_barriers_m() or [], learned=False)
+            if walls_on else coord.spatial_site(list(mdl.scanner_positions_m() or {}), walls=mdl.rf_barriers_m() or []))
     points = list(cal.data.get("points") or [])
     geometry = dict(mdl.room_geometry_m() or {})
     got = await hass.async_add_executor_job(work, points, site, geometry, await _readings(hass), excluded, current,
-                                            floors_on(hass))
+                                            floors_on(hass), walls_on, innermost_on(hass))
     if cal.data.get("points") is None or dom.get(DATA_CALIBRATION) is not cal:
         return {}
     geo_changed = bool(old.get("sig")) and str(old["sig"]).split(".")[-1] != sig.split(".")[-1]
@@ -260,6 +289,11 @@ def _count(hass, got: dict) -> None:
         vi.count_event_daily(hass, "floor_choice:kept")
     elif why == "too_few":
         vi.count_event_daily(hass, "floor_choice:too_few")
+    walls = got.get("materials")
+    if isinstance(walls, dict):
+        from .telemetry import wall_fix_words  # noqa: PLC0415
+        for w in wall_fix_words(walls):
+            vi.count_event_daily(hass, w)
 
 
 def summary(hass) -> dict[str, Any] | None:
@@ -270,4 +304,6 @@ def summary(hass) -> dict[str, Any] | None:
     out = {k: r.get(k) for k in ("kind", "why", "by", "made", "visits", "scores", "before")}
     if floors_on(hass) and isinstance(r.get("floors"), dict):
         out["floors"] = {k: r["floors"].get(k) for k in ("use", "why", "spots", "today", "house")}
+    if materials_on(hass) and isinstance(r.get("materials"), dict):
+        out["materials"] = {k: r["materials"].get(k) for k in ("use", "why", "corr", "before", "after")}
     return out

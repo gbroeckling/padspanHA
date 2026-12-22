@@ -500,5 +500,16 @@
 "Stop new ones": "Geen nieuwe meer",
 "PadSpan takes no more points by itself. The ones you have stay.": "PadSpan neemt zelf geen punten meer. De punten die je hebt blijven.",
 "Leave it on": "Aan laten",
-"{n} of them are from beacons that are no longer pinned.": {"one": "1 ervan is van een beacon dat niet meer is vastgezet.", "other": "{n} ervan zijn van beacons die niet meer zijn vastgezet."}
+"{n} of them are from beacons that are no longer pinned.": {"one": "1 ervan is van een beacon dat niet meer is vastgezet.", "other": "{n} ervan zijn van beacons die niet meer zijn vastgezet."},
+"inside walls": "binnenmuren",
+"outside walls": "buitenmuren",
+"glass": "glas",
+"brick and concrete": "baksteen en beton",
+"walls with your own number": "muren met een eigen waarde",
+"Walls: too few readings cross a wall of any kind to learn what it costs.": "Muren: te weinig metingen gaan door een muur om te leren wat die kost.",
+"Walls: there are too few calibration spots to test a correction.": "Muren: er zijn te weinig kalibratieplekken om een correctie te testen.",
+"Walls, on {m} spots kept out of the learning: {b} in the right room as drawn, {a} corrected ({corr}).": "Muren, op {m} plekken die buiten het leren bleven: {b} in de juiste kamer zoals getekend, {a} gecorrigeerd ({corr}).",
+"That is clearly better, so PadSpan uses the corrections.": "Dat is duidelijk beter, dus PadSpan gebruikt de correcties.",
+"That is not clearly better, so the walls stay as drawn.": "Dat is niet duidelijk beter, dus de muren blijven zoals getekend.",
+"metal": "metaal"
 }

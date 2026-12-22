@@ -76,6 +76,8 @@ const ROUGH = await import(`./rough_plan.js${new URL(import.meta.url).search}`)
   .catch(err => { console.warn("PadSpan: rough_plan failed to load", err); return null; });
 // Drawing rooms in Edit and Layout: corners land on other rooms' corners, edges, a grid; Straighten edges (room_snap.js).
 const SNAP = await import(`./room_snap.js${new URL(import.meta.url).search}`);
+// What a signal wall is made of (wall_materials.js, materials.py's twin): each word's dB and its line's colour.
+const WM = await import(`./wall_materials.js${new URL(import.meta.url).search}`);
 // Carry-along (plan_carry.js): a moved plan's line on its Library row, and the list of what could move with it.
 const CARRY = await import(`./plan_carry.js${new URL(import.meta.url).search}`)
   .catch(err => { console.warn("PadSpan: plan_carry failed to load", err); return null; });
@@ -2612,10 +2614,14 @@ function _edit(ctx, map, allMaps, opts){
     const s = SNAP.snapPoint([x * kx, y * ky], { ...SNAP.snapTargets(outlines), tol: SNAP.SNAP_PX * kx / w, grid: k ? SNAP.GRID_M : 0 });
     return [clamp01(s.p[0] / kx), clamp01(s.p[1] / ky)];
   };
-  const _MAT_ATTEN = {metal:12, concrete:8, brick:4, custom:6, open:0};
-  const _MAT_COLORS = {metal:"#ef4444",concrete:"#f97316",brick:"#eab308",custom:"#a855f7",open:"#38bdf8"};
-  const _matWord = (mat) => ({ metal: t("Metal"), concrete: t("Concrete"), brick: t("Brick"), custom: t("Custom"), open: t("Open (Loft)") })[mat] || mat;
-  const _matLower = (mat) => ({ metal: t("metal"), concrete: t("concrete"), brick: t("brick"), custom: t("custom"), open: t("open") })[mat] || mat;
+  const _MAT_ATTEN = Object.fromEntries(Object.entries(WM.WALLS).map(([m, v]) => [m, v[0]]));
+  const _MAT_COLORS = WM.COLOURS;
+  const _matWord = (mat) => ({ metal: t("Metal"), concrete: t("Concrete"), brick: t("Brick"), custom: t("Custom"), open: t("Open (Loft)"),
+    stud: t("Interior stud wall"), exterior: t("Outside wall"), exterior_efficient: t("Outside wall, energy-efficient or stucco on mesh"),
+    glass: t("Clear glass"), glass_low_e: t("Low-E glass") })[mat] || mat;
+  const _matLower = (mat) => ({ metal: t("metal"), concrete: t("concrete"), brick: t("brick"), custom: t("custom"), open: t("open"),
+    stud: t("interior stud wall"), exterior: t("outside wall"), exterior_efficient: t("outside wall, energy-efficient or stucco on mesh"),
+    glass: t("clear glass"), glass_low_e: t("low-E glass") })[mat] || mat;
   // Custom is the one material with a number the user sets (0–30 dB, 6 until
   // they do): an old plaster-and-lath wall, a thick stone one, a glass block.
   const _customDb = () => {
@@ -3448,7 +3454,8 @@ function _edit(ctx, map, allMaps, opts){
       // Material selector
       const matSel = document.createElement("select");
       matSel.className = "select";
-      for(const [mat, atten, label] of [["open",0,t("Open (Loft) — no wall")],["brick",4,null],["concrete",8,null],["metal",12,null],["custom",6,null]]){
+      for(const mat of WM.PICK_ORDER){
+        const atten = _MAT_ATTEN[mat], label = mat === "open" ? t("Open (Loft) — no wall") : null;
         const o = document.createElement("option");
         o.value = mat; o.textContent = label || `${_matWord(mat)} (${atten} dB)`;
         matSel.appendChild(o);
@@ -3467,7 +3474,7 @@ function _edit(ctx, map, allMaps, opts){
           [el("span",{class:"muted"},t("Loss through it")), dbIn, el("span",{class:"muted"},"dB")]));
       }
       right.appendChild(el("div",{class:"muted", style:"margin-top:6px;font-size:11px;line-height:1.4"}, [
-        t("These are rough starting points, not measurements of your house. Drywall is about 3 dB, an old plaster wall on wire mesh can be 10+ (pick Metal or Custom). "),
+        t("These are starting points from published measurements, not measurements of your house. With Learn what each kind of wall costs on (Settings → Tracking → Positioning Choices), PadSpan corrects each kind from your own readings where that places devices better. "),
         el("a",{href:WALLS_GUIDE_URL, target:"_blank", rel:"noopener"}, t("Which material?")),
       ]));
 
@@ -3593,7 +3600,8 @@ function _edit(ctx, map, allMaps, opts){
 
           const dmMatSel = document.createElement("select");
           dmMatSel.className = "select";
-          for(const [mat, atten] of [["metal",12],["concrete",8],["brick",4],["custom",6],["open",0]]){
+          for(const mat of ["metal", ...WM.PICK_ORDER.filter(m => m !== "metal" && m !== "open"), "open"]){
+            const atten = _MAT_ATTEN[mat];
             const o = document.createElement("option");
             o.value = mat; o.textContent = mat === "open" ? t("Open (0 dB)") : `${_matWord(mat)} (${atten} dB)`;
             dmMatSel.appendChild(o);

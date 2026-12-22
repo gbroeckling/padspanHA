@@ -130,6 +130,14 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
     the floor by more than the loudest receivers, only while it is on: what
         the house's own test said of it, once a day each
         (FLOOR_CHOICE_EVENTS); never a score or a floor
+    rooms and walls for the radio: a day the innermost room or the outdoor
+        rooms were on, one the innermost room named a room the first drawn
+        would not have, an outdoor room's receiver named the area outside, the
+        walls' learnt correction was used (ROOM_RULES_EVENTS); what the
+        house's own test said of that correction and each class's in bands
+        (WALL_FIX_EVENTS); the walls by class, the rooms drawn inside another
+        and the rooms outdoors by kind (env.wall_classes, env.nested_rooms,
+        env.outdoor_rooms); never a room, a wall, a place or a number of dB
     still things stay where they are, only while it is on: how often a move
         was held because the signal had not changed, a device at rest was put
         on another floor, and one was kept where it was after a short gap
@@ -874,6 +882,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "share_replay", "gif_encoder", "mp4_remux",     # Traceback's Share a replay: the dialog and clip, its GIF, its plain MP4
     "door_types",                                   # doors: which way one swings, its type, its panels (the flat Atlas and Live Aboard)
     "outdoor_space",                                # outdoor rooms by name, and an outdoor room's surface (every look)
+    "wall_materials",                               # what a signal wall is made of: its dB, its class, glass (Mapping, Live Aboard)
     "atlas_heights",                                # Mapping's Height row and Heights list (Live Aboard's heights)
     "wall_scale", "wall_card",                      # wall screens: the scale, and Settings' Wall screens card
     "wall_mode",                                    # wall screens: what counts as one, the build check, wall mode itself
@@ -2111,6 +2120,38 @@ ROBOT_TIGHTEN_WORDS: tuple[str, ...] = (
     "heldout_worse", "heldout_same", "heldout_closer", "heldout_closer_1m",
     "floor_on", "floor_flip", "floor_apart")
 ROBOT_TIGHTEN_EVENTS: frozenset[str] = frozenset(f"robot_tighten:{w}" for w in ROBOT_TIGHTEN_WORDS)
+# Rooms and walls for the radio (presence_coordinator, 2026-12-21, each switch off by default), at most once a day
+# each: innermost_on / outdoor_on a day positioning_innermost_room / positioning_outdoor_rooms was on (outdoor_on only
+# in a house with an outdoor room), innermost_decided the smallest outline named a room the first stored would not
+# have, outdoor_attributed a receiver in one of the house's outdoor rooms named the area of a device outside,
+# walls_used a day positioning_wall_materials' proven correction placed devices. Counts only, never a room or a wall.
+ROOM_RULES_WORDS: tuple[str, ...] = ("innermost_on", "innermost_decided", "outdoor_on", "outdoor_attributed", "walls_used")
+ROOM_RULES_EVENTS: frozenset[str] = frozenset(f"room_rules:{w}" for w in ROOM_RULES_WORDS)
+# The walls' learnt correction (materials.judge via fabric_refresh, only while positioning_wall_materials is on), at
+# most once a day each: what the house's own test said (better, kept, too_few, no_walls), and each class it learnt,
+# in a band of dB: down_big (-4 or less), down (-4 to -1), flat (within 1), up (1 to 4), up_big (4 or more).
+WALL_FIX_VERDICTS: tuple[str, ...] = ("better", "kept", "too_few", "no_walls")
+WALL_FIX_BANDS: tuple[str, ...] = ("down_big", "down", "flat", "up", "up_big")
+WALL_FIX_CLASSES: tuple[str, ...] = ("interior", "exterior", "glass", "masonry", "metal", "other")   # materials.CLASSES
+WALL_FIX_WORDS: tuple[str, ...] = WALL_FIX_VERDICTS + tuple(f"{c}_{b}" for c in WALL_FIX_CLASSES for b in WALL_FIX_BANDS)
+WALL_FIX_EVENTS: frozenset[str] = frozenset(f"wall_fix:{w}" for w in WALL_FIX_WORDS)
+
+
+def wall_fix_band(db: float) -> str:
+    """A class's correction as a band of WALL_FIX_BANDS."""
+    return "down_big" if db <= -4 else "down" if db <= -1 else "flat" if db < 1 else "up" if db < 4 else "up_big"
+
+
+def wall_fix_words(walls: dict) -> list[str]:
+    """The events for one judgement of the walls' correction (materials.judge's answer): its verdict, and each class it
+    learnt with its band. Words from the closed lists only."""
+    out = []
+    if walls.get("why") in WALL_FIX_VERDICTS:
+        out.append(f"wall_fix:{walls['why']}")
+    for c, d in sorted((walls.get("corr") or {}).items()):
+        if c in WALL_FIX_CLASSES and isinstance(d, (int, float)) and not isinstance(d, bool):
+            out.append(f"wall_fix:{c}_{wall_fix_band(float(d))}")
+    return out
 # What the robot found (ws_vacuum.py, vacuum_findings.found, 2026-11-29, on the robot card only while the Beacon program
 # is on): <group>_shown once a day for each group the card showed (placement, operation, mapping,
 # calibration, doors); <group>_ignored one Ignored; placement_applied / placement_undone a receiver moved where the
@@ -2294,6 +2335,10 @@ _FEATURE_ON_ONLY: dict[str, str] = {
     "positioning_sensor_fusion": "fusion",
     # The room's floor decided on its own (robot_beacon_tighten.py, 2026-11-29, off by default): on only.
     "positioning_room_floor": "room_floor",
+    # Rooms and walls for the radio (2026-12-21, off by default): the smallest outline wins, a deck or patio is outdoors,
+    # the walls' correction learnt by class. On only.
+    "positioning_innermost_room": "innermost_room", "positioning_outdoor_rooms": "outdoor_rooms",
+    "positioning_wall_materials": "wall_materials",
     # Still things stay where they are (still_watch.py) and the floor by the house's own test (floor_choice.py),
     # 2026-12-14, both off by default: on only.
     "positioning_stay_put": "stay_put", "positioning_floor_choice": "floor_choice",
@@ -2645,6 +2690,7 @@ def event_allowed(name: str) -> bool:
             or name in LOCATION_EVENTS
             or name in ROBOT_TIGHTEN_EVENTS
             or name in ROBOT_FOUND_EVENTS
+            or name in ROOM_RULES_EVENTS or name in WALL_FIX_EVENTS
             or name in STARTER_HOUSE_EVENTS or name in YESTERDAY_HOME_EVENTS or name in LIGHTS_FOLLOW_EVENTS or name in SHARE_REPLAY_EVENTS
             or name in ROOM_CONTROLS_EVENTS or name in ENERGY_EVENTS or name in ADDON_EVENTS or name in FEATURE_TIP_EVENTS
             or name in TRIAL_END_CARD_EVENTS or name in TELL_EVENTS or name in LICENCE_EVENTS)
@@ -3286,6 +3332,35 @@ def _padspan_device_ids(hass: HomeAssistant) -> dict[str, int]:
             "same_name": sum(n for name, n in names.items() if name and n > 1)}
 
 
+def _rooms_and_walls(model: Any, barriers: list) -> dict[str, Any]:
+    """env.wall_classes ({class: walls}, materials.wall_class, "open" an open edge), env.nested_rooms (rooms drawn
+    inside a bigger one on their floor: where positioning_innermost_room decides) and env.outdoor_rooms ({kind: rooms}
+    on the house's floors, presence_rules.outdoor_rooms). Counts only, each left out at none."""
+    out: dict[str, Any] = {}
+    try:
+        from .materials import wall_class  # noqa: PLC0415
+        from .presence_rules import nested_rooms  # noqa: PLC0415
+        walls: dict[str, int] = {}
+        for b in barriers:
+            if isinstance(b, dict):
+                c = wall_class(b.get("material")) or "open"
+                walls[c] = walls.get(c, 0) + 1
+        if walls:
+            out["wall_classes"] = walls
+        if model is not None and hasattr(model, "outdoor_rooms"):
+            nested = nested_rooms(model.room_geometry_m() or {})
+            if nested:
+                out["nested_rooms"] = nested
+            kinds: dict[str, int] = {}
+            for k in model.outdoor_rooms().values():
+                kinds[k] = kinds.get(k, 0) + 1
+            if kinds:
+                out["outdoor_rooms"] = kinds
+    except Exception:
+        _quiet_error("telemetry:payload_rooms_walls")
+    return out
+
+
 def _positioning_now(coord) -> dict[str, int]:
     """What the engine did with the house's own objects this poll.
 
@@ -3480,6 +3555,7 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     _rm = mdl.get("room_meta") if isinstance(mdl.get("room_meta"), dict) else {}
     rooms_with_height = sum(1 for v in _rm.values() if isinstance(v, dict) and isinstance(v.get("height_m"), (int, float))
                             and not isinstance(v.get("height_m"), bool))
+    _rooms_walls = _rooms_and_walls(dom.get(DATA_MODEL), fab.get("rf_barriers_m") or [])
     _z_vals = [float(v["z_m"]) for v in (fab.get("scanner_positions_m") or {}).values()
                if isinstance(v, dict) and isinstance(v.get("z_m"), (int, float))
                and not isinstance(v.get("z_m"), bool)]
@@ -3702,6 +3778,7 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
         "calibration_no_floor": cal_no_floor,
         "floors_with_height": floors_with_height,
         "rooms_with_height": rooms_with_height,
+        **_rooms_walls,
         "scanners_with_z": len(_z_vals),
         "irks": _len(settings.get("irk_devices") or []),
         "followed": _len(settings.get("followed_addrs") or []),

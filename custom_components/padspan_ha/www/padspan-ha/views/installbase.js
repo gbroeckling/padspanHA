@@ -679,6 +679,8 @@ const W_FEATURE = {
   room_hold: "Holds the room through a short gap",
   pick_better: "Picks the better of two room guesses (positioning)",
   unsure: "Marks a device unsure instead of guessing",
+  innermost_room: "A room drawn inside another wins (positioning)", outdoor_rooms: "Decks and patios count as outdoors (positioning)",
+  wall_materials: "Learns what each kind of wall costs (positioning)",
   live_colours: "Atlas lights in their live colours", alert_pulse: "Atlas pulses rooms with an alert",
   heatmap: "Atlas heat map", subzones: "Zones inside rooms", plan_scan_import: "Imports a phone room scan",
   wall_fully: "Wall screen: Fully Kiosk support", wall_floor_cycle: "Wall screen: cycles through floors",
@@ -836,6 +838,15 @@ const W_EVENT = {
   "floor_choice:better": "Floor choice: the house's own test says it is better",
   "floor_choice:kept": "Floor choice: no better here, so not used",
   "floor_choice:too_few": "Floor choice: too few spots to test",
+  "room_rules:innermost_on": "A room drawn inside another wins: a day it was on",
+  "room_rules:innermost_decided": "A room drawn inside another wins: a day it named a room the first drawn would not have",
+  "room_rules:outdoor_on": "Decks and patios count as outdoors: a day it was on, in a house with one",
+  "room_rules:outdoor_attributed": "Decks and patios count as outdoors: a receiver out there named where a device outside was",
+  "room_rules:walls_used": "Wall materials: a day the learnt correction placed devices",
+  "wall_fix:better": "Wall materials: the house's own test says the correction is better",
+  "wall_fix:kept": "Wall materials: no better here, so the walls stay as drawn",
+  "wall_fix:too_few": "Wall materials: too few spots to test",
+  "wall_fix:no_walls": "Wall materials: too few readings cross a wall to learn",
   "adaptive:moved": "Adaptive learning: learned a move between rooms",
   "adaptive:flicker": "Adaptive learning: told a flicker from a move",
   "adaptive:held_back": "Adaptive learning: held back in a room often wrong (days)",
@@ -930,6 +941,14 @@ const W_EVENT = {
   cal_results_opened: "Opened Calibration Results",
   rooms_page_edit: "Rooms page: a colour, ceiling height or split level saved",
 };
+// The walls' learnt correction by class, in bands of dB (telemetry.WALL_FIX_CLASSES and WALL_FIX_BANDS hold the same).
+for (const [c, cw] of [["interior", "inside walls"], ["exterior", "outside walls"], ["glass", "glass"], ["masonry", "brick and concrete"],
+                       ["metal", "metal"], ["other", "walls with their own number"]]) {
+  for (const [b, bw] of [["down_big", "4 dB or more below"], ["down", "1 to 4 dB below"], ["flat", "within 1 dB of"], ["up", "1 to 4 dB above"],
+                         ["up_big", "4 dB or more above"]]) {
+    W_EVENT[`wall_fix:${c}_${b}`] = `Wall materials: ${cw} learnt ${bw} what was drawn`;
+  }
+}
 // Whether Claude can read plans (plan_ai.unlock_event): plan_build_unlock and env.ai.claude.
 const W_UNLOCK = { opus: "Claude Opus (unlocked)", fable: "Claude Fable (unlocked)", other: "another Claude tier (unlocked)", not_anthropic: "not Anthropic's integration (locked)", below_opus_5_5: "below Opus 5.5 (locked)", unknown_model: "model unknown (locked)", sources_disagree: "model names disagree (locked)", no_ai_task: "no AI Task (locked)" };
 // Getting to a map (env.mapping, ai_wizard.py): each field's words, and env.ai's Claude words beside them.
@@ -1045,6 +1064,7 @@ const W_FIELD = {
   ble_max_age_s: "Oldest advert the live view takes (s)", object_history_days: "Days an unknown device stays in history",
   calibration_auto_points: "Calibration points PadSpan added itself", coverage_floor_active: "A weakest-signal floor is set",
   floors_with_height: "Floors given a real height", rooms_with_height: "Rooms given their own height", scanners_with_z: "Receivers given a mounting height",
+  wall_classes: "Signal walls, by kind", nested_rooms: "Rooms drawn inside another room", outdoor_rooms: "Decks and patios on the house's floors, open or covered",
   geometry_fault_unplaced: "Plans with no placement", geometry_fault_unreadable: "Plans whose placement can't be read",
   geometry_no_world_frame: "Placements on disk but no scale to draw them", maps_divergent: "Plans whose two room records disagree",
   room_footprint_oversized: "Rooms bigger than their plan", room_footprint_undersized: "Rooms smaller than their plan",

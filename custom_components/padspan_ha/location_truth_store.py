@@ -230,7 +230,7 @@ def _spots(coord: Any) -> dict[str, Any] | None:
     floors = fr.radio(coord.hass).get("floors") or {}
     return {"points": points, "site": coord.spatial_site(list(mdl.scanner_positions_m() or {}), walls=mdl.rf_barriers_m() or []),
             "weighed": (dict(mdl.room_geometry_m() or {}), tuple(floors["weights"])) if fr.floors_on(coord.hass) and floors.get("use") is True else None,
-            "room_at": fj.rooms(dict(mdl.room_geometry_m() or {})), "kind": fr.in_use(cal),
+            "room_at": fj.rooms(dict(mdl.room_geometry_m() or {}), fr.innermost_on(coord.hass)), "kind": fr.in_use(cal),
             "pinned": sorted(pinned_keys(coord.hass, mdl.beacon_positions_m())), "excluded": cal.excluded_sources()}
 
 

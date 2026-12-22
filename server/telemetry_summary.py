@@ -9,7 +9,9 @@ in how many installs; which tabs and tools are used and how much; how well
 the Apple Find My (AirTag) tools follow tags, where they run; how each kind of
 phone is followed (an iPhone's key, the Companion app, an address, GPS only) and
 how well each way works (health.phones); power teams and
-every house's colour bulbs by brand (Hue and the rest); the add-ons (licences,
+every house's colour bulbs by brand (Hue and the rest); rooms and walls for the radio (the innermost room, decks and
+patios outdoors, the walls' learnt correction: installs with each on, their days and verdicts, each class's correction
+in bands, and the walls by kind, rooms drawn inside another and outdoor rooms the houses have); the add-ons (licences,
 keys and their time left, offers to purchases, use, who could buy each); how many houses keep
 one screen on PadSpan 90% of the day or more; the feature tips (each shown, followed,
 put off, dismissed, its feature used after, tips turned off; and each tip's feature in use among the installs that
@@ -899,6 +901,42 @@ def power_teams_section(latest: dict[str, dict], reports: list[dict]) -> list[st
     return out
 
 
+# Rooms and walls for the radio (2026-12-21, each switch off by default): the switches (features.innermost_room,
+# outdoor_rooms, wall_materials, latest report per install), their days and verdicts (usage room_rules:* and wall_fix:*,
+# telemetry.ROOM_RULES_EVENTS and WALL_FIX_EVENTS, summed over the window), and what the houses have (env.wall_classes,
+# env.nested_rooms, env.outdoor_rooms). Counts and bands only.
+_ROOM_RULE_SWITCHES = (("innermost_room", "a room drawn inside another wins"), ("outdoor_rooms", "decks and patios count as outdoors"),
+                       ("wall_materials", "learns what each kind of wall costs"))
+
+
+def room_rules_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
+    """The three choices: on in how many installs, what they did over the window, and the houses' walls and rooms."""
+    out = ["Rooms and walls for the radio (switches: latest report per install; days and verdicts: events over the window; installs)"]
+    for key, words in _ROOM_RULE_SWITCHES:
+        on = sum(1 for r in latest.values() if (r.get("features") or {}).get(key) is True)
+        out.append(f"  {words}: on in {on} installs")
+    use: Counter = Counter()
+    who: dict[str, set] = defaultdict(set)
+    for r in reports:
+        for k, v in (r.get("usage") or {}).items():
+            if (k.startswith("room_rules:") or k.startswith("wall_fix:")) and _num(v):
+                use[k] += int(_num(v))
+                who[k].add(r.get("install_id"))
+    out += [f"    {k:<40} {use[k]:>7}  {len(who[k]):>4} installs" for k in sorted(use)] or ["    no days or verdicts reported"]
+    for field, title in (("wall_classes", "walls by kind"), ("outdoor_rooms", "outdoor rooms on the house's floors")):
+        n: Counter = Counter()
+        homes: Counter = Counter()
+        for r in latest.values():
+            for w, c in _dicts((r.get("env") or {}).get(field)):
+                if _num(c):
+                    n[str(w)] += int(_num(c))
+                    homes[str(w)] += 1
+        out.append(f"  {title}: " + (", ".join(f"{w} {c} ({homes[w]} installs)" for w, c in n.most_common()) or "none reported"))
+    nested = [int(_num((r.get("env") or {}).get("nested_rooms")) or 0) for r in latest.values()]
+    out.append(f"  rooms drawn inside another room: {sum(nested)} in {sum(1 for x in nested if x)} installs")
+    return out
+
+
 # Add-ons (the owner's, 2026-11-25). The report's top-level `addons` (custom_components/padspan_ha/addon_report.py: the
 # licence as one word, the add-ons a key carries and their time left, the features that moved from free into one, the
 # ones used, what the house has that an add-on is for) and the funnel in `usage` (telemetry.ADDON_EVENTS: offers by
@@ -1577,6 +1615,9 @@ def main() -> int:
         print(line)
     print()
     for line in power_teams_section(latest, reports):
+        print(line)
+    print()
+    for line in room_rules_section(latest, reports):
         print(line)
     print()
     for line in addons_section(latest, reports):
