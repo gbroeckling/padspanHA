@@ -115,6 +115,7 @@ STATE_LEFT_OUT = {
     # closed_doors_are_walls, which no scenario turns on (tests/test_closed_doors.py).
     "_doors_shut": "closed doors, off", "_door_turned": "closed doors, off", "_door_did": "closed doors, off",
     "_door_why": "closed doors, off; what the last room link found a shut door did",
+    "_links_now": "room connections, off; the links the vote reads, made again each poll",
     "_door_read": "each linked sensor's confirmed reading this poll and since when: _door_debounce's (recorded), for "
                   "closed doors, off",
     "_heard_now": "stay put, off; which receivers are on, made each poll",

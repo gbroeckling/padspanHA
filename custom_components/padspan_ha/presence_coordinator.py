@@ -1565,6 +1565,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._door_did: list[str] = []
         # ...and what the last _room_link call found a shut door did: (the level without it, the doors, the shut set).
         self._door_why: tuple[str, list[str], dict[str, float]] | None = None
+        # positioning_room_connections: the links the vote reads (room_connections.usable), with what they came from.
+        self._links_now: tuple[Any, tuple, Any] | None = None
         # positioning_floor_choice: what else to weigh a floor by and how (floor_choice.py), where this house's own
         # test says so; and what that was worked out from.
         self._floor_house: tuple[Any, tuple[float, ...]] | None = None
@@ -4997,7 +4999,12 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._door_why = None
         try:
             from . import room_connections as _rc  # noqa: PLC0415
-            got_links = _rc.usable(self.hass)
+            # The links the vote reads, cleaned and hashed once a poll, and again only if what they come from changes.
+            raw, mk = _rc.usable_key(self.hass)
+            memo = self._links_now
+            if memo is None or memo[0] is not raw or memo[1] != mk:
+                memo = self._links_now = (raw, mk, _rc.usable(self.hass))
+            got_links = memo[2]
             if got_links is None:
                 return None
             links, sig = got_links
@@ -5087,6 +5094,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # closed_doors_are_walls: the doors are read again next poll; a move a shut door held back, and a day a door
         # tied to a sensor had another way beside it (so shutting it alone never turns a move far).
         self._doors_shut = None
+        self._links_now = None      # read again next poll (a room deleted or renamed changes the links in place)
         did, self._door_did = self._door_did, []
         if "held" in did:
             from .telemetry import bump  # noqa: PLC0415
@@ -5688,22 +5696,29 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     _confirmed = _reading
                 self._door_debounce[_eid] = (_reading, _count, _confirmed)
                 confirmed[_eid] = _confirmed
-                changed[_eid] = (getattr(_state, "last_changed", None), (_state.attributes or {}).get("device_class"))
+                changed[_eid] = (getattr(_state, "last_changed", None), (_state.attributes or {}).get("device_class"),
+                                 _reading)
             except Exception as _door_err:
                 _QUIET_COUNTS["presence:resolve_door_attenuation"] += 1
                 _LOGGER.debug("Door attenuation resolve for %s failed: %s", _eid, _door_err)
-        # The confirmed readings for closed_doors_are_walls, each with when it began: kept from the last poll while the
-        # same, else the state's last_changed (when the reading now confirmed came in).
+        # The confirmed readings for closed_doors_are_walls, each with when it began: the state's last_changed when the
+        # reading now confirmed came in, moved on to the state's newest last_changed whenever this poll's own reading is
+        # the confirmed one (a quick pass through a door, opened and shut between two polls and so never confirmed
+        # open, is a new closing), and kept only while another reading waits to be confirmed.
         _read: dict[str, tuple[bool, float, Any]] = {}
         for _eid, _confirmed in confirmed.items():
             if _confirmed is None:
                 continue
-            _lc, _dc = changed.get(_eid) or (None, None)
+            _lc, _dc, _raw = changed.get(_eid) or (None, None, None)
+            _lc_ts = _lc.timestamp() if isinstance(_lc, datetime) else None
             _was = self._door_read.get(_eid)
-            _since = _was[1] if _was is not None and _was[0] == _confirmed else (
-                _lc.timestamp() if isinstance(_lc, datetime) else time.time())
+            if _was is not None and _was[0] == _confirmed:
+                _since = max(_was[1], _lc_ts) if _raw == _confirmed and _lc_ts is not None else _was[1]
+            else:
+                _since = _lc_ts if _lc_ts is not None else time.time()
             _read[_eid] = (_confirmed, _since, _dc if isinstance(_dc, str) else None)
         self._door_read = _read
+        self._doors_shut = None             # the doors are read again from these
         for _bar in self._rf_barriers:
             _eid = _bar.get("linked_entity_id")
             _confirmed = confirmed.get(_eid) if isinstance(_eid, str) else None

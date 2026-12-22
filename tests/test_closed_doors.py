@@ -226,12 +226,72 @@ def test_the_doors_read_the_walls_confirmed_reading_and_never_disagree(eid, inve
     assert c.door_confirmed(eid)[1] == (later + timedelta(seconds=30)).timestamp()     # a new closing
 
 
-def test_the_closed_since_time_is_kept_while_the_confirmed_reading_stays():
+def test_a_quick_pass_through_a_shut_door_starts_a_new_closing():
     c = _coord(reads={})
     _poll(c, EID, "off", T0)
     _poll(c, EID, "off", T0)
-    _poll(c, EID, "off", T0 + timedelta(hours=1))           # the state's last_changed moved (an attribute, a restart)
     assert c.door_confirmed(EID) == (False, T0.timestamp(), None)
+    # Opened and shut between two polls: never confirmed open, but the shut it reads now began at its last change.
+    t1 = T0 + timedelta(minutes=30)
+    _poll(c, EID, "off", t1)
+    assert c.door_confirmed(EID)[1] == t1.timestamp()
+    # Seen open for one poll: waiting to be confirmed, the closing it had is kept...
+    _poll(c, EID, "on", t1 + timedelta(seconds=10))
+    assert c.door_confirmed(EID) == (False, t1.timestamp(), None)
+    # ...and shut again: a new closing from then.
+    t2 = t1 + timedelta(seconds=14)
+    _poll(c, EID, "off", t2)
+    assert c.door_confirmed(EID) == (False, t2.timestamp(), None)
+    # Never earlier than it was: a state whose last change is older than the closing kept changes nothing.
+    _poll(c, EID, "off", T0)
+    assert c.door_confirmed(EID)[1] == t2.timestamp()
+
+
+BASE = 1.8e9
+
+
+def _pass_walk(monkeypatch, mode):
+    """A walk from the kitchen to the pantry through the door, polls 5 s apart, the walls' resolver reading the sensor
+    each poll and the report handed over after it, as a poll does. mode: the door open all along, shut all along, or
+    shut and opened for the pass only: between two polls (unseen) or seen open by one poll (seen_once). How many polls
+    until the pantry shows."""
+    c = _coord(reads={})
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(rc, "time", SimpleNamespace(time=lambda: BASE + clock["t"]))
+    t0, walk = clock["t"] - 3600, None
+    opened = {"unseen": (1, 4), "seen_once": (1, 8)}
+
+    def state():
+        t = clock["t"]
+        if mode == "open":
+            return "on", t0
+        if mode == "shut" or walk is None or t < walk + opened[mode][0]:
+            return "off", t0
+        a, b = opened[mode]
+        return ("on", walk + a) if t < walk + b else ("off", walk + b)
+
+    w = V._Walk(c)
+
+    def poll(readings):
+        clock["t"] += 5.0
+        st, lc = state()
+        _poll(c, EID, st, datetime.fromtimestamp(BASE + lc, timezone.utc), device_class="door")
+        return _step(w, readings)
+    for _ in range(40):
+        poll(V.AT_KITCHEN)
+    walk = clock["t"]
+    for n in range(1, 41):
+        if poll(V.AT_PANTRY) == "Pantry":
+            return n
+    return 41
+
+
+def test_a_quick_pass_through_a_door_shut_before_and_after_is_as_quick_as_an_open_door(monkeypatch):
+    _reported(monkeypatch)
+    opened = _pass_walk(monkeypatch, "open")
+    assert _pass_walk(monkeypatch, "shut") > opened
+    assert _pass_walk(monkeypatch, "unseen") == opened
+    assert _pass_walk(monkeypatch, "seen_once") == opened
 
 
 @pytest.mark.parametrize("state", ["unavailable", "unknown", None])
@@ -442,3 +502,17 @@ def test_a_door_with_another_way_beside_it_is_a_daily_word(monkeypatch):
     second = {**V._lk("Pantry", "Kitchen", "door"), "id": "rc_second", "from": "wall:w2"}
     g = _graph(LINKS + [second])
     assert not g.shared_doors({DOOR["id"]: 1, "rc_second": 1}) and g.shared_doors({DOOR["id"]: 1})
+
+
+def test_a_shut_door_to_an_outdoor_room_adds_nothing_to_the_outdoor_rule(monkeypatch):
+    # A move into or out of the outdoors needs every vote whatever the graph says (the vote's outdoor rule, and
+    # room_graph.judge's outdoor= takes it as far by both rules): a shut patio door changes nothing, and is no door hold.
+    got = _reported(monkeypatch)
+
+    def walk(reads):
+        c = _coord(reads=reads)
+        monkeypatch.setattr(c, "_is_outdoor_room", lambda room, floor: room == "Pantry")
+        monkeypatch.setattr(c, "is_identified_object", lambda key: True)
+        return _walk_over(c, V.AT_KITCHEN, "Pantry", V.AT_PANTRY)
+    assert walk(SHUT_LONG) == walk(OPEN) == walk({})
+    assert [g for g in got if g[0] in ("closed_doors:held", "room_connections:held_far")] == []

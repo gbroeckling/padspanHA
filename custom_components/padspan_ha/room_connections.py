@@ -76,6 +76,14 @@ def usable(hass: HomeAssistant) -> tuple[list[dict], str] | None:
     return (rg.judged(links, test.get("by")), sig) if test.get("use") is True and test.get("sig") == sig else None
 
 
+def usable_key(hass: HomeAssistant) -> tuple[Any, tuple]:
+    """What usable() answers from: the stored value itself (compare by identity; a change stores a new one) and the
+    setting and the house's test's answer. The same twice: usable() would answer the same."""
+    from .fabric_refresh import radio  # noqa: PLC0415
+    test = radio(hass).get("connections") or {}
+    return _raw(hass), (on(hass), test.get("use"), test.get("sig"), test.get("by"))
+
+
 def closed_on(hass: HomeAssistant) -> bool:
     """closed_doors_are_walls, which acts only while positioning_room_connections is on too."""
     st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)

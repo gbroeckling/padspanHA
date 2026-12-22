@@ -1954,7 +1954,7 @@ ROOM_CONNECTIONS_EVENTS: frozenset[str] = frozenset(f"room_connections:{w}" for 
 # auto_points_card: each card shown (once a page load) and which button was pressed. aged_points: how much of the owner's
 # calibration was taken with other receivers, once a page load. closed_doors (closed_doors_are_walls, only while it and
 # positioning_room_connections are on): a move a door read shut turned from near to far, once per device, door and
-# closing (presence_coordinator._door_turn), and a day a door tied to a sensor had another way beside it, so shutting it
+# closing (presence_coordinator._door_hold), and a day a door tied to a sensor had another way beside it, so shutting it
 # alone never turns a move far. Counts and fixed words only, never a room, a receiver, a point, a door or a device.
 LOCATION_EVENTS: frozenset[str] = frozenset({
     "adaptive:moved", "adaptive:flicker", "adaptive:held_back",
