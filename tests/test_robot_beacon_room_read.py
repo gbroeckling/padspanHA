@@ -98,6 +98,22 @@ async def _goto(rig: Rig, x: float, y: float) -> None:
     await rig.drain()
 
 
+async def _at(rig: Rig, x: float, y: float, dt: float) -> None:
+    """The robot's place read dt seconds after the last (a Dreame reports one every ~3 s, a tick is 10 s)."""
+    rig._advance(dt)
+    rig.robot.x, rig.robot.y = x, y
+    rig.vs.live = {"x_m": x, "y_m": y, "floor_id": FLOOR, "map_id": "m1", "angle": rig.robot.a, "ts": rig.t}
+    await rig.eng.async_after_tick((x, y), rig.lk, {"x": x, "y": y, "a": rig.robot.a}, {"map": 1})
+    await asyncio.sleep(0)
+    await rig.drain()
+
+
+async def _start(rig: Rig) -> None:
+    rig.eng.start()
+    rig.mark()
+    rig.begin()
+
+
 # ── one reading of a small room ─────────────────────────────────────────────────────────────────────────────────
 
 async def test_a_small_room_while_mopping_is_one_reading_filed_in_it_and_a_half_weight_point_on_heavy(rig):
@@ -169,16 +185,17 @@ async def test_only_a_room_of_room_read_m2_or_less(rig, y1, made):
     assert rig.counted.count("robot_dwell:room_read") == made
 
 
-async def test_a_visit_too_short_makes_none(rig):
-    """A 2 m² closet the track crosses in two positions (10 s) at a time: no reading, from any of its visits."""
-    closet = {"floor_id": FLOOR, "type": "poly", "points_m": [[6.0, 0.0], [7.0, 0.0], [7.0, 2.0], [6.0, 2.0]]}
+async def test_a_visit_too_short_makes_none_and_says_so(rig):
+    """A 1 m² closet the track crosses once, in two positions (10 s): no reading, and the field's word for it."""
+    closet = {"floor_id": FLOOR, "type": "poly", "points_m": [[6.0, 0.0], [7.0, 0.0], [7.0, 1.0], [6.0, 1.0]]}
     hall = {"floor_id": FLOOR, "type": "poly",
-            "points_m": [[4.0, 0.0], [6.0, 0.0], [6.0, 2.0], [7.0, 2.0], [7.0, 0.0], [8.0, 0.0], [8.0, 3.0], [4.0, 3.0]]}
+            "points_m": [[4.0, 0.0], [6.0, 0.0], [6.0, 1.0], [7.0, 1.0], [7.0, 0.0], [8.0, 0.0], [8.0, 3.0], [4.0, 3.0]]}
     _rooms(rig, {"Kitchen": ROOMS["Kitchen"], "Hall": hall, "Closet": closet, "Office": ROOMS["Office"]})
     await _clean(rig, 45)
     opened = sum(1 for s in rig.samplers if s.timed_on)
     await _home(rig)
-    assert opened >= 3 and await _room_reads(rig) == [] and "robot_dwell:room_read" not in rig.counted
+    assert opened == 1 and await _room_reads(rig) == [] and "robot_dwell:room_read" not in rig.counted
+    assert rig.counted.count("robot_dwell:room_short") == 1
 
 
 @pytest.mark.parametrize("min_s, min_pos, made", [(70.0, 8, 1), (71.0, 8, 0), (70.0, 9, 0)])
@@ -306,7 +323,8 @@ async def test_a_position_at_the_dock_is_none_of_a_visit(rig):
     for xy in ((1.2, 4.6), (1.5, 4.4), (1.2, 4.2), (0.5, 5.4), (1.6, 4.8), (1.3, 4.3), (1.7, 4.5)):
         await _goto(rig, *xy)
         assert rig.eng._room is not None and rig.eng._room["room"] == "Closet"
-    await _goto(rig, 3.0, 4.5)                                  # into the Office: the visit ends
+    for xy in ((3.0, 4.5), (3.5, 4.5), (4.0, 4.5)):             # into the Office: the visit ends ROOM_OUT_S on
+        await _goto(rig, *xy)
     (r,) = await _room_reads(rig)
     assert r["truth"]["room"] == "Closet" and r["truth"]["positions"] == 6 and r["still_s"] == 60.0
 
@@ -352,6 +370,77 @@ async def test_the_switch_is_set_and_shown_as_outside_and_mop_are(monkeypatch, t
     with pytest.raises(vol.Invalid):
         vol.Schema(wrb.ws_robot_beacon_set.ws_schema)({"type": "padspan_ha/robot_beacon_set", "small_rooms": "yes"})
 
+
+# ── a step past an edge is no exit (review, 2026-12-22) ────────────────────────────────────────────────────────────
+
+async def test_single_places_just_past_the_edge_do_not_split_the_visit(rig):
+    """The reviewer's probe: the owner's Pantry job, 13 places inside over 2 minutes, with two single places 5 cm past
+    its west edge between them (his P10 wobbles up to 0.27 m, its link has its own error, a mop runs along the walls).
+    One visit, all 13 places, none of the two."""
+    await _start(rig)
+    for xy in ((2.0, 1.5), (4.5, 1.5)):
+        await _at(rig, *xy, 10.0)
+    inside = [(5.8 + 0.3 * (i % 7), 0.4 + 0.25 * (i // 7)) for i in range(13)]
+    plan = inside[:5] + [(5.45, 1.0)] + inside[5:9] + [(5.45, 0.6)] + inside[9:]
+    for xy in plan:
+        await _at(rig, *xy, 10.0)
+        assert rig.eng._room is not None and rig.eng._room["room"] == "Pantry"
+    rig.robot.status = "returning"
+    await _at(rig, 5.9, 0.9, 10.0)
+    (r,) = await _room_reads(rig)
+    assert r["truth"]["positions"] == 13 and r["still_s"] == 140.0
+    assert r["truth"]["x_m"] == round(sum(x for x, _y in inside) / 13, 3), "the places past the edge are none of it"
+    assert "robot_dwell:room_short" not in rig.counted
+
+
+@pytest.mark.parametrize("dt, outside", [(3.0, 2), (10.0, 1)])
+async def test_a_short_step_outside_at_either_read_rate_keeps_the_visit(rig, dt, outside):
+    """Read every ~3 s (a Dreame) two places outside in a row, or one at the 10 s tick, are under ROOM_OUT_S: the visit
+    goes on, its sampler running."""
+    await _start(rig)
+    await _at(rig, 4.5, 1.5, 10.0)
+    for i in range(12):
+        await _at(rig, 5.8 + 0.15 * i, 0.8, dt)
+    v, stops = rig.eng._room, []
+    v["sampler"].stop = lambda: stops.append(1)
+    for _ in range(outside):
+        await _at(rig, 5.4, 0.8, dt)
+    assert rig.eng._room is v and stops == [] and len(v["out"]) == outside
+    await _at(rig, 6.0, 0.9, dt)
+    assert rig.eng._room is v and v["out"] == [] and len(v["pos"]) == 13
+
+
+@pytest.mark.parametrize("dt", [3.0, 10.0])
+async def test_a_real_exit_still_ends_the_visit_and_leaves_its_packets_out(rig, dt):
+    """Out of the room ROOM_OUT_S over ROOM_OUT_POS places or more: the visit is the room's reading, of its places inside
+    alone, and of the packets heard until it left (half-way to its first place outside)."""
+    await _start(rig)
+    await _at(rig, 4.5, 1.5, 10.0)
+    n = 15 if dt == 3.0 else 6
+    for i in range(n):
+        await _at(rig, 5.8 + 1.5 * i / n, 0.8, dt)
+    hall = [(5.2 - 0.3 * k, 2.5) for k in range(10)]
+    k = 0
+    while rig.eng._room is not None:
+        assert k < len(hall), "never ended"
+        await _at(rig, *hall[k], dt)
+        k += 1
+    assert (k - 1) * dt >= rb.ROOM_OUT_S and k >= rb.ROOM_OUT_POS
+    (r,) = await _room_reads(rig)
+    assert r["truth"]["positions"] == n and r["truth"]["room"] == "Pantry"
+    assert all(v[0][1] == 2 * n for v in r["readings"]["rx"].values()), r["readings"]["rx"]     # two a place inside
+
+
+async def test_a_visit_opens_only_at_a_place_inside(rig):
+    await _start(rig)
+    for xy in ((5.45, 1.0), (5.4, 0.6), (5.45, 1.5)):          # just past the Pantry's edge, in the Hall
+        await _at(rig, *xy, 3.0)
+        assert rig.eng._room is None
+    await _at(rig, 5.8, 1.0, 3.0)
+    assert rig.eng._room is not None and len(rig.eng._room["pos"]) == 1
+
+
+# ── the clean ending in the room, a lookup failing ─────────────────────────────────────────────────────────────
 
 async def test_a_clean_ending_in_the_room_lists_its_reading_when_writing_takes_time(rig):
     """A record's write a real wait, as on Home Assistant's executor: the reading of the room the clean ended in is
