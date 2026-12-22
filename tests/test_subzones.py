@@ -536,8 +536,8 @@ def test_reading_needs_presence_and_freshness():
     assert SZ.radar_reading_m(_st("250", "cm", 900), on, NOW) is None
     # Sitting still: the radar sent it once, after they came in, and nothing since.
     assert _metres(SZ.radar_reading_m(_st("250", "cm", 200), on, NOW)) == pytest.approx(2.5)
-    # Reported again recently (same value): fresh, and read then.
-    assert SZ.radar_reading_m(_st("250", "cm", 900, reported_s=5), on, NOW)[1] == NOW - timedelta(seconds=5)
+    # Reported again recently (same value): fresh, but measured when it last changed.
+    assert SZ.radar_reading_m(_st("250", "cm", 900, reported_s=5), on, NOW) == (pytest.approx(2.5), NOW - timedelta(seconds=900))
 
 
 def test_radar_normalised():
@@ -604,13 +604,25 @@ def _spots(rows, people, reading=3.0, since=None, robots=(), radars=None, rooms=
 
 
 def test_one_person_placed_two_skipped():
-    rows = [_row(4, 2, age_s=3.0), _row(4, 3, label="Alex's watch", age_s=1.0), _row(1, 1, label="Sam")]
+    rows = [_row(4, 1.5, age_s=3.0), _row(4, 2.5, label="Alex's watch", age_s=1.0), _row(1, 1, label="Sam")]
     spots, status = _spots(rows, {"person.alex": [0, 1]})
-    # One dot per person: their freshest tag (the watch) goes on the ring; the phone stays where it was.
-    assert status == {"rd_1": "placed"} and list(spots) == [1]
-    assert ((spots[1][0]) ** 2 + (spots[1][1] - 2) ** 2) ** 0.5 == pytest.approx(3.0, abs=1e-3)
+    # One spot per person: the phone and the watch both go to the ring point nearest the middle of their two spots.
+    assert status == {"rd_1": "placed"} and sorted(spots) == [0, 1] and spots[0] == spots[1] and _near(spots[0], 3, 2)
     spots, _status = _spots([_row(4, 2)], {"person.alex": [0]})
     assert _near(spots[0], 3, 2)
+
+
+def test_a_phone_and_a_watch_never_take_turns():
+    """Their adverts arrive in turn, so which tag is freshest swaps every poll; the spot shown never jumps between them."""
+    import random
+    rnd = random.Random(7)
+    seen = set()
+    for _poll in range(20):
+        rows = [_row(4, 1.5, age_s=rnd.uniform(0, 2)), _row(4.4, 3.2, label="Alex's watch", age_s=rnd.uniform(0, 2))]
+        spots, status = _spots(rows, {"person.alex": [0, 1]})
+        assert status == {"rd_1": "placed"} and sorted(spots) == [0, 1] and spots[0] == spots[1]
+        seen.add(spots[0])
+    assert len(seen) == 1, seen
     spots, status = _spots(rows, {"person.alex": [0, 1], "person.sam": [2]})
     assert status == {"rd_1": "crowd"} and spots == {}
     # Nobody, no reading, no spot of their own, or another floor: nothing placed.
@@ -618,6 +630,37 @@ def test_one_person_placed_two_skipped():
                                    ([_row(None, None)], {"person.alex": [0]}, 3.0),
                                    ([_row(4, 2, floor_id="up")], {"person.alex": [0]}, 3.0)):
         assert _spots(rows_, people, reading) == ({}, {"rd_1": "waiting"})
+
+
+def test_the_same_value_sent_again_is_still_the_one_measured_before_someone_left(monkeypatch):
+    """Sam's last distance changed at T-40 as he walked out; Bluetooth had him gone at T-30; at T-2 the radar (a
+    reconnect, Zigbee2MQTT's full-state message) sent the same value again. It is still Sam's: not put on Alex."""
+    t_sam, t_left, t_again = (NOW - timedelta(seconds=s) for s in (40, 30, 2))
+    presence = SimpleNamespace(state="on", attributes={}, last_changed=NOW - timedelta(minutes=10),
+                               last_updated=NOW - timedelta(minutes=10))
+    dist = SimpleNamespace(state="120", attributes={"unit_of_measurement": "cm"}, last_changed=t_sam, last_updated=t_sam,
+                           last_reported=t_again)
+    reading = SZ.radar_reading_m(dist, presence, NOW)
+    assert reading == (pytest.approx(1.2), t_sam)
+    assert SZ.radar_spots({"rd_1": RADAR}, {"Den": DEN}, [_row(4, 2)], {"Den": {"person.alex": [0]}}, {"rd_1": reading},
+                          {"rd_1": t_left}, []) == ({}, {"rd_1": "waiting"})
+    # End to end: Sam and Alex in the Den, Sam leaves, the value comes again unchanged.
+    hass = _radar_hass(monkeypatch, True, {"rd_1": RADAR}, {"binary_sensor.ld2410_presence": presence,
+                                                            "sensor.ld2410_detection_distance": dist})
+    SZ.radar_overlay(hass, [_row(4, 2), _row(1, 1, label="Sam")])
+    rows = [_row(4, 2)]
+    SZ.radar_overlay(hass, rows)
+    assert "radar_spot" not in rows[0] and SZ.get_monitor(hass).radar_status == {"rd_1": "waiting"}
+
+
+def test_the_robovac_leaving_counts_as_someone_leaving():
+    """The radar measured the robovac while it was in the room; once it no longer counts, a reading from before then may
+    still be the robovac's."""
+    mon, radars, alex = SZ.SubzoneMonitor(), {"rd_1": RADAR}, {"Den": {"person.alex": [0]}}
+    t0, t1, t2 = NOW, NOW + timedelta(seconds=10), NOW + timedelta(seconds=20)
+    assert mon.radar_since(radars, alex, t0, {"rd_1"}) == {"rd_1": None}
+    assert mon.radar_since(radars, alex, t1, set()) == {"rd_1": t1}            # the robovac docked, or left the room
+    assert mon.radar_since(radars, alex, t2, set()) == {"rd_1": t1}
 
 
 def test_a_reading_from_before_someone_left_is_not_used():
@@ -857,17 +900,20 @@ def test_the_distance_picker_ranks_a_radar_first_and_keeps_out_only_weather():
     lines = [ln.strip() for ln in src.splitlines() if ln.strip().startswith(("const _RD_WEATHER = ", "const _RD_OWN = "))]
     assert len(lines) == 2
     assert "rank = (eid) => _RD_OWN.test(words(eid, st(eid))) ? 0 : st(eid).device_class === \"distance\" ? 1 : 2" in src
-    names = ["sensor.rain_gauge", "Snow depth", "sensor.precipitation_today", "sensor.training_room_distance",
-             "sensor.drain_level", "Lorraine's phone distance", "sensor.ld2410_detection_distance", "Desk radar",
-             "sensor.ld2410_moving_distance", "Still distance", "sensor.bermuda_alex_phone_distance"]
+    names = ["sensor.rain_gauge", "Snow depth", "sensor.precipitation_today", "sensor.rainfall_today", "Snowfall",
+             "sensor.rain24h", "sensor.training_room_distance", "sensor.drain_level", "Lorraine's phone distance",
+             "sensor.ld2410_detection_distance", "Desk radar", "sensor.ld2410_moving_distance", "Still distance",
+             "Target 1 distance", "sensor.ld2450_target_2_distance", "sensor.bermuda_alex_phone_distance"]
     js = "\n".join(lines) + "\nconsole.log(JSON.stringify(" + json.dumps(names) + \
         ".map(n => [_RD_WEATHER.test(n), _RD_OWN.test(n)])));"
     out = json.loads(subprocess.run([shutil.which("node"), "-e", js], capture_output=True, text=True, encoding="utf-8",
                                     timeout=60, check=True).stdout.strip().splitlines()[-1])
     weather = [n for n, (w, _o) in zip(names, out) if w]
     own = [n for n, (_w, o) in zip(names, out) if o]
-    assert weather == ["sensor.rain_gauge", "Snow depth", "sensor.precipitation_today"]
-    assert own == ["sensor.ld2410_detection_distance", "Desk radar", "sensor.ld2410_moving_distance", "Still distance"]
+    assert weather == ["sensor.rain_gauge", "Snow depth", "sensor.precipitation_today", "sensor.rainfall_today", "Snowfall",
+                       "sensor.rain24h"]
+    assert own == ["sensor.ld2410_detection_distance", "Desk radar", "sensor.ld2410_moving_distance", "Still distance",
+                   "Target 1 distance", "sensor.ld2450_target_2_distance"]
 
 
 def test_the_radar_words_say_people_not_tags():

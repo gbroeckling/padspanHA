@@ -2851,11 +2851,12 @@ function _edit(ctx, map, allMaps, opts){
   // store, drawn only in this tool. Its distance sensor is any sensor in
   // metres, cm, mm, inches or feet (subzones._UNIT_M).
   const _RD_UNITS = ["m", "cm", "mm", "in", "ft"];
-  const _RD_WEATHER = /(^|[^a-z0-9])(snow|rain|precip[a-z]*)(?=$|[^a-z0-9])/i;
-  const _RD_OWN = /ld24\d\d|radar|(detection|moving|still|target)[ _]distance/i;
+  const _RD_WEATHER = /(^|[^a-z0-9])(snow|rain|precip)/i;
+  const _RD_OWN = /ld24\d\d|radar|(detection|moving|still|target)[ _]?(\d[ _])?distance/i;
   const _rdHere = () => (ctx.state.maps._radars || []).filter(r => String(r.floor_id) === _wallFloor());
-  // A distance in a length unit, never rain or snow (precipitation, a snow depth: the whole word, so "training" or
-  // "drain" stay); a radar's own first (an ESPHome ld2410's moving, still or detection distance, anything named radar),
+  // A distance in a length unit, never rain or snow (precipitation, a snow depth, rainfall: a word that starts so, while
+  // "training" or "drain" stay); a radar's own first (an ESPHome ld2410's moving, still or detection distance, an
+  // LD2450's target 1/2/3 distance, anything named radar),
   // then any other device_class distance (a house can have dozens from Bermuda), the rest after.
   const _rdDistances = () => {
     const words = (eid, a) => `${eid} ${a.friendly_name || ""}`;

@@ -442,10 +442,14 @@ def sensor_assist(zones: dict[str, dict], members: dict[str, list[str]], objects
 # ── A radar's distance (radar_overlay) ────────────────────────────────────────
 
 def radar_reading_m(dist: Any, presence: Any, now: Any) -> tuple[float, Any] | None:
-    """A radar's distance in metres, and when it was read, while its presence
-    sensor is on and the reading is fresh: read in the last RADAR_FRESH_S, or
-    since its presence came on (such a radar sends a distance only when it
-    changes, so someone sitting still keeps the one it last sent). In the
+    """A radar's distance in metres, and when that value was measured (its
+    last_updated), while its presence sensor is on and the reading is fresh:
+    reported in the last RADAR_FRESH_S (last_reported counts here only), or
+    measured since its presence came on (such a radar sends a distance only
+    when it changes, so someone sitting still keeps the one it last sent).
+    The measured time is what radar_spots holds against someone leaving: the
+    same value sent again (a reconnect, a full-state message) is still the
+    one measured before, and may be theirs. In the
     sensor's own unit (unit_of_measurement: m, cm, mm, in or ft); a reading
     with no unit or another one, 0 (an LD2410's "no target") or past
     RADAR_MAX_M is none."""
@@ -462,7 +466,7 @@ def radar_reading_m(dist: Any, presence: Any, now: Any) -> tuple[float, Any] | N
     read = max(dist.last_updated, getattr(dist, "last_reported", None) or dist.last_updated)
     if (now - read).total_seconds() > RADAR_FRESH_S and dist.last_updated < presence.last_changed:
         return None
-    return metres, read
+    return metres, dist.last_updated
 
 
 def linked_radars(hass: HomeAssistant) -> dict[str, dict]:
@@ -523,9 +527,9 @@ def robovac_spots(hass: HomeAssistant) -> list[tuple[str, float, float]]:
     return out
 
 
-def _age(row: dict) -> float:
-    age = row.get("age_s")
-    return float(age) if isinstance(age, (int, float)) and not isinstance(age, bool) and math.isfinite(age) else math.inf
+def robovac_in(geo: dict, floor: str, robots: list[tuple[str, float, float]]) -> bool:
+    """A robovac out and about (robovac_spots) in this room, or within RADAR_ROBOT_M of it (its spot is rough)."""
+    return any(f == floor and depth_m(geo, x, y) >= -RADAR_ROBOT_M for f, x, y in robots)
 
 
 def radar_spots(radars: dict[str, dict], rooms: dict[str, dict], rows: list[dict], people: dict[str, dict[str, list[int]]],
@@ -536,13 +540,12 @@ def radar_spots(radars: dict[str, dict], rooms: dict[str, dict], rows: list[dict
     {person: rows}}), it can't say whose distance it has; "robovac", a robovac
     in its room (it sees that too); "nearer", another radar in the room has
     its ring nearer that person's spot and is used; or "waiting": no reading
-    (radar_reading_m), one read before someone last left its room (since:
+    (radar_reading_m), one measured before someone last left its room (since:
     it may be theirs, radar_since), nobody in its room, or none of its ring
-    in the room. The one person's freshest row
-    on its floor with a spot of its own (one dot per person: their other tags
-    stay as they were) is placed on the ring, nearest that spot (radar_spot).
-    Reads only."""
-    best: dict[int, tuple[float, str, tuple[float, float]]] = {}
+    in the room. All the one person's rows on its floor with a spot of their
+    own go to one point of the ring: the one nearest the middle of those
+    spots (radar_spot), so their tags never take turns. Reads only."""
+    best: dict[str, tuple[float, str, tuple[float, float], list[int]]] = {}
     able: set[str] = set()
     status: dict[str, str] = {}
     for rid, rd in radars.items():
@@ -551,7 +554,7 @@ def radar_spots(radars: dict[str, dict], rooms: dict[str, dict], rows: list[dict
         geo = rooms.get(room) if room else None
         if not isinstance(geo, dict) or str(geo.get("floor_id") or "") != floor:
             continue
-        if any(f == floor and depth_m(geo, x, y) >= -RADAR_ROBOT_M for f, x, y in robots):
+        if robovac_in(geo, floor, robots):
             status[rid] = "robovac"
             continue
         who = people.get(room) or {}
@@ -560,22 +563,26 @@ def radar_spots(radars: dict[str, dict], rooms: dict[str, dict], rows: list[dict
             continue
         if not who or reading is None or (since.get(rid) is not None and reading[1] < since[rid]):
             continue
-        # One dot per person: their freshest row with a spot on this floor; their other tags stay where they were.
-        theirs = [i for i in next(iter(who.values())) if str(rows[i].get("floor_id") or "") == floor
+        # One spot per person: all their tags with a spot on this floor go to the ring point nearest where Bluetooth
+        # puts them on average, so a phone and a watch never take turns (nor does one snap back while the other moves).
+        person, idx = next(iter(who.items()))
+        theirs = [i for i in idx if str(rows[i].get("floor_id") or "") == floor
                   and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (rows[i].get("x_m"), rows[i].get("y_m")))]
-        for i in sorted(theirs, key=lambda j: _age(rows[j]))[:1]:
-            x, y = rows[i]["x_m"], rows[i]["y_m"]
-            spot = radar_spot(geo, float(rd["x_m"]), float(rd["y_m"]), reading[0], rd.get("facing_deg"), float(x), float(y))
-            if spot is None:
-                continue
-            able.add(rid)
-            gap = math.hypot(spot[0] - float(x), spot[1] - float(y))
-            if i not in best or gap < best[i][0]:
-                best[i] = (gap, rid, spot)
-    used = {rid for _gap, rid, _spot in best.values()}
+        if not theirs:
+            continue
+        x = sum(float(rows[i]["x_m"]) for i in theirs) / len(theirs)
+        y = sum(float(rows[i]["y_m"]) for i in theirs) / len(theirs)
+        spot = radar_spot(geo, float(rd["x_m"]), float(rd["y_m"]), reading[0], rd.get("facing_deg"), x, y)
+        if spot is None:
+            continue
+        able.add(rid)
+        gap = math.hypot(spot[0] - x, spot[1] - y)
+        if person not in best or gap < best[person][0]:
+            best[person] = (gap, rid, spot, theirs)
+    used = {b[1] for b in best.values()}
     for rid in able:
         status[rid] = "placed" if rid in used else "nearer"
-    return {i: spot for i, (_gap, _rid, spot) in best.items()}, status
+    return {i: spot for _gap, _rid, spot, theirs in best.values() for i in theirs}, status
 
 
 def radar_overlay(hass: HomeAssistant, rows: list[dict]) -> None:
@@ -604,8 +611,11 @@ def radar_overlay(hass: HomeAssistant, rows: list[dict]) -> None:
         _quiet_error("subzones:radar_robovac")
         robots = []
     fab = hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
-    since = mon.radar_since(radars, people, now)
-    spots, status = radar_spots(radars, fab.rooms_flat() if fab is not None else {}, rows, people, readings, since, robots)
+    rooms = fab.rooms_flat() if fab is not None else {}
+    blocked = {rid for rid, r in radars.items() if isinstance(rooms.get(str(r["room"])), dict)
+               and robovac_in(rooms[str(r["room"])], str(r.get("floor_id") or ""), robots)}
+    since = mon.radar_since(radars, people, now, blocked)
+    spots, status = radar_spots(radars, rooms, rows, people, readings, since, robots)
     for i, (x, y) in spots.items():
         rows[i] = {**rows[i], "x_m": x, "y_m": y, "radar_spot": True}
     mon.note_radars(hass, status)
@@ -622,21 +632,27 @@ class SubzoneMonitor:
         self._at = 0.0
         self._assisted: set[tuple[str, str]] = set()
         self.radar_status: dict[str, str] = {}     # each linked radar's last word (radar_spots)
-        self.radar_people: dict[str, tuple[frozenset, Any]] = {}   # who is in its room, and when someone last left it
+        self.radar_people: dict[str, tuple[frozenset, Any, bool]] = {}   # who is in its room, when someone last left it,
+        #                                                                     and whether a robovac was in it
 
-    def radar_since(self, radars: dict[str, dict], people: dict[str, dict[str, list[int]]], now: Any) -> dict[str, Any]:
-        """When someone last left each radar's room (None: nobody since this
-        start). A reading from before then may be theirs, and is never put on
-        whoever stayed. Someone coming in starts nothing: Bluetooth names the
-        room seconds after they sit down, and a still radar sends no new
-        distance, so the radar's own rule (radar_reading_m: read since its
-        presence came on) decides; after a restart too."""
+    def radar_since(self, radars: dict[str, dict], people: dict[str, dict[str, list[int]]], now: Any,
+                    blocked: set[str] | frozenset[str] = frozenset()) -> dict[str, Any]:
+        """When someone (or the robovac) last left each radar's room (None:
+        nobody since this start). A reading measured before then may be
+        theirs, or the robovac's, and is never put on whoever stayed. blocked:
+        the radars with a robovac in their room now (robovac_in); one gone
+        since the last poll counts as someone leaving. Someone coming in starts
+        nothing: Bluetooth names the room seconds after they sit down, and a
+        still radar sends no new distance, so the radar's own rule
+        (radar_reading_m: measured since its presence came on) decides; after
+        a restart too."""
         out = {}
         for rid, rd in radars.items():
             who = frozenset(people.get(str(rd.get("room") or "")) or ())
             was = self.radar_people.get(rid)
-            out[rid] = now if was is not None and was[0] - who else (was[1] if was is not None else None)
-            self.radar_people[rid] = (who, out[rid])
+            left = was is not None and (bool(was[0] - who) or (was[2] and rid not in blocked))
+            out[rid] = now if left else (was[1] if was is not None else None)
+            self.radar_people[rid] = (who, out[rid], rid in blocked)
         for rid in [k for k in self.radar_people if k not in radars]:
             self.radar_people.pop(rid)
         return out
