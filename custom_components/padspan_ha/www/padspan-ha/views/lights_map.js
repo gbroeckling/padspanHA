@@ -3911,6 +3911,45 @@ function _laHasGl(){
     return true;
   } catch (_) { return false; }
 }
+// 3D that stopped for something time can mend is tried again by itself on a later poll (_laHeal, from mount3d), a few
+// times per page load, waiting longer each time, so a wall nobody taps or reloads gets it back: a code download that
+// failed (load), a lost graphics context the browser never gave back (context_lost: the view waited for it first), and
+// on a wall a "too slow" verdict (slow_gpu: one check, on a wall busy at boot or with a GPU that crashed once, is
+// not slow for good; elsewhere a tap tries again, la3dRetry). The first wait (ms); each try doubles it.
+const _LA_HEAL_MS = { load: 30000, context_lost: 60000, slow_gpu: 180000 }, _LA_HEAL_TRIES = 3;
+const _laHeals = new Map();           // "<from>" or "<from>:<slot>" -> {n: tries made, at: when the next is due}
+let _laLoadTry = 0, _laLoadSent = false;   // the code download's tries made (the next asks under &retry=n); its failure counted
+/** A try at `key` (from: a _LA_HEAL_MS kind) due now? The first sight of a failure starts its wait; true takes the try. */
+function _laHealDue(key, from, now = Date.now()){
+  let h = _laHeals.get(key);
+  if (!h) _laHeals.set(key, h = { n: 0, at: now + _LA_HEAL_MS[from] });
+  if (h.n >= _LA_HEAL_TRIES || now < h.at) return false;
+  h.n++;
+  h.at = now + _LA_HEAL_MS[from] * 2 ** h.n;
+  return true;
+}
+/** Forget what was kept (no WebGL, too slow) and make each of `slots`' failed views afresh: a tap (la3dRetry) or by
+ *  itself (_laHeal). The next attach starts it again. */
+function _laAfresh(slots){
+  _laForget();
+  if (_LA) for (const k of slots) if (_LA.liveAboardSlot(k).failed) _LA.releaseLiveAboardSlot(k);
+}
+// A context lost in the view's first seconds (live_aboard.js .lostEarly): the GPU could not cope with the start, so the
+// view starts lighter (p.lighter: Auto on Low) the next time in this browser session, for this build, as too slow is kept.
+const _LA_LIGHTER = "padspan_la3d_lighter";
+const _laLighter = () => { try { return sessionStorage.getItem(_LA_LIGHTER) === _LA_BUILD; } catch (_) { return false; } };
+const _laLostEarly = (s) => { if (s && s.lostEarly && !_laLighter()) { try { sessionStorage.setItem(_LA_LIGHTER, _LA_BUILD); } catch (_) {} } };
+/** The screen's 3D wanted and stopped for something time can mend: tried again once its wait is over (see above). */
+function _laHeal(h3){
+  if (_laLoadFailed) {
+    if (!_laHealDue("load", "load")) return;
+    _laLoadFailed = false; _laLoading = null; _laLoadTry++;
+    return;
+  }
+  const why = _laCannotHere() || (_LA ? _LA.liveAboardSlot(h3.slot).failed : null);
+  const from = why === "context_lost" || (why === "slow_gpu" && h3.kiosk === true) ? why : null;
+  if (from && _laHealDue(`${from}:${h3.slot}`, from)) _laAfresh([h3.slot]);
+}
 function _laLoad(slot, mount, telemetry){
   if (_laLoadFailed) return;
   if (!_laLoading && !_laHasGl()) {
@@ -3922,8 +3961,17 @@ function _laLoad(slot, mount, telemetry){
   }
   _laWaiting.set(slot, mount);
   if (_laLoading) return;
-  _laLoading = import(`./live_aboard.js${new URL(import.meta.url).search}`)
-    .then(m => {
+  // A browser keeps a module that failed as failed: a later try asks under a new address (its modules with it).
+  const q = _LA_BUILD + (_laLoadTry ? `${_LA_BUILD ? "&" : "?"}retry=${_laLoadTry}` : "");
+  _laLoading = import(`./live_aboard.js${q}`)
+    .then(async m => {
+      // That new address's own copy of the words (views/i18n.js) starts in English: it takes the panel's language.
+      if (q !== _LA_BUILD) {
+        try {
+          const [now, own] = await Promise.all([import(`./i18n.js${_LA_BUILD}`), import(`./i18n.js${q}`)]);
+          await own.useLanguage({ language: now.currentLanguage() }, now.wanted());
+        } catch (_) { /* its words stay English */ }
+      }
       _LA = m;
       const waiting = [..._laWaiting.values()];
       _laWaiting.clear();
@@ -3934,8 +3982,8 @@ function _laLoad(slot, mount, telemetry){
       _laLoadFailed = true;
       const waiting = [..._laWaiting.values()];
       _laWaiting.clear();
-      // The one failure no 3D view can count: the module never arrived.
-      try { if (typeof telemetry === "function") telemetry("house3d_fallback:error"); } catch (_) {}
+      // The one failure no 3D view can count: the module never arrived. Once per page load, as the view counts its own.
+      if (!_laLoadSent) { _laLoadSent = true; try { if (typeof telemetry === "function") telemetry("house3d_fallback:error"); } catch (_) {} }
       for (const fn of waiting) { try { fn(); } catch (_) {} }
     });
 }
@@ -4641,6 +4689,8 @@ export function buildLightsMapCard(hostIn){
   la3dPaints.push(cornersMount);
   const mount3d = () => {
     if (!h3) return;
+    if (la3dWant()) _laHeal(h3);
+    if (_LA) _laLostEarly(la3dSlot());
     if (!la3dWant() || _laCannotHere()) { const s = la3dSlot(); if (s) s.detach(); }
     else if (!_LA) _laLoad(h3.slot, mount3d, h3.telemetry);
     else {
@@ -4653,7 +4703,7 @@ export function buildLightsMapCard(hostIn){
           // The Atlas shapes the person set: what a light is drawn as follows them.
           shapeOverrides: h3.settings.light_shapes || null,
           topFloorIds: z === null || z === undefined ? null : floorIdsOnSlab(_frame, host.model, floors, z),
-          quality: h3.settings.atlas_3d_quality, telemetry: h3.telemetry,
+          quality: h3.settings.atlas_3d_quality, lighter: _laLighter(), telemetry: h3.telemetry,
           // The sun (sun.sun, else hass.config) and true north (the GPS
           // Bridge's bearing), from what the host already holds.
           states: h3.states, config: h3.config, bearing: h3.settings.fabric_bearing_deg,
@@ -4821,14 +4871,14 @@ export function buildLightsMapCard(hostIn){
   // Greyed for no WebGL or too slow: a tap tries once more. What was kept is
   // forgotten, and a screen's view that failed is made afresh (its failure
   // is kept for the page load); failing again, the reason is back. An error
-  // or a lost context still says to reload.
+  // still says to reload; a lost context and a failed download are tried again
+  // by themselves (_laHeal).
   // The graphics-off line tapped and the graphics there again: counted (back_tap).
   const la3dRetry = () => {
     const why = la3dWhy();
     if (!_LA_KEEP.includes(why)) return;
     const off = why === "no_webgl" && _laDrawn();
-    _laForget();
-    if (_LA) for (const k of _la3dPickers.keys()) if (_LA.liveAboardSlot(k).failed) _LA.releaseLiveAboardSlot(k);
+    _laAfresh(_la3dPickers.keys());
     pick3d(true);
     if (off && !_laCannotHere()) _laGfxCount("back_tap", h3 && h3.telemetry);
   };

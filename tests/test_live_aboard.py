@@ -131,6 +131,17 @@ def test_a_greyed_3d_button_tries_once_more(card) -> None:
     _case(card, "retry:")
 
 
+def test_3d_heals_itself_on_a_later_poll(card) -> None:
+    """Graphics review 2026-12-05, item 4: what time can mend comes back by itself, a few times per page load, waiting
+    longer each time, so a wall nobody taps or reloads gets its 3D back. A code download that failed is asked for again
+    under &retry=n (its words still in the panel's language); a lost context is waited for (the view keeps its slot and
+    draws nothing), and if the browser never gives it back the flat Atlas shows at the first poll 15 s on and the view is made afresh on
+    a later poll; a loss in the first 20 s means Auto starts on Low next time, a later one never counts; on a wall, a
+    screen kept too slow is timed again after some minutes, elsewhere it still waits for a tap. The restore itself, in
+    a real browser with the whole scene back, is tests/test_gfx_context_loss.py."""
+    _case(card, "heal:")
+
+
 def test_a_browser_whose_graphics_went_off_says_to_restart_it(card) -> None:
     """A browser that has drawn Live Aboard (the view marks it as it opens)
     and has no WebGL2 now has switched its graphics off, as Chrome does after
@@ -171,13 +182,19 @@ def test_an_uncaught_3d_throw_is_attributed_to_its_module() -> None:
 def test_the_3d_module_is_imported_once_behind_the_switch_and_cache_busted() -> None:
     """Off, nothing of it is fetched: the shared card is the only importer,
     with its own .catch, and only from inside the switch's mount — which
-    needs the setting on and the tier at Pro."""
+    needs the setting on and the tier at Pro. Its address is the panel's
+    cache-busting query, and after a failed download (graphics review item 4,
+    _laHeal) the same with &retry=n."""
     want = "import(`./live_aboard.js${new URL(import.meta.url).search}`)"
     importers = sorted(p.name for p in _WWW.rglob("*.js") if "vendor" not in p.parts and want in _js(p))
     assert importers == ["lights_map.js"], importers
     lm = _js(_VIEWS / "lights_map.js").replace("\r\n", "\n")
+    assert "const _LA_BUILD = new URL(import.meta.url).search;" in lm
+    assert 'const q = _LA_BUILD + (_laLoadTry ? `${_LA_BUILD ? "&" : "?"}retry=${_laLoadTry}` : "");' in lm
+    want = "import(`./live_aboard.js${q}`)"
+    assert lm.count(want) == 1
     at = lm.index(want)
-    assert lm[at:at + 400].count(".catch(") == 1, "the import must carry its own .catch"
+    assert lm[at:at + 800].count(".catch(") == 1, "the import must carry its own .catch"
     assert lm.index("function _laLoad(") < at < lm.index("export function buildLightsMapCard(")
     gate = ("const _cardH3 = (host) => (host.house3d && host.house3d.settings && host.house3d.settings.atlas_3d_enabled === true\n"
             '  && tierAtLeast(host.tier, house3dTier(host.house3d.settings)) ? host.house3d : null);')

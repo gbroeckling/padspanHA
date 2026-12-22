@@ -22,7 +22,7 @@
 // three.js never rebuilds a shader), and rebuilds geometry only when the map
 // itself changed. It renders only when something changed, and not at all
 // while the panel is hidden. Any failure — no WebGL, a slow GPU by the
-// frame-time check, a lost GL context, any error — puts the flat Atlas back
+// frame-time check, a lost GL context not given back, any error — puts the flat Atlas back
 // and is counted once (the report's closed words, live_aboard_house.js).
 //
 // What the flat Atlas does, it does here too (part B). Doors, windows and
@@ -616,11 +616,22 @@ function pavingGeometry(shapes, frame, tileM = null){
   return g.rotateX(Math.PI / 2);
 }
 
+// A lost GL context (a driver reset, sleep and wake, a GPU under pressure) is given back by the browser, and three.js
+// uploads the whole scene again by itself: the view waits for that, drawing nothing meanwhile, and falls back to the
+// flat Atlas only at the first poll RESTORE_MS after it went (lights_map.js then makes the view afresh on a later
+// poll). A loss within LOST_EARLY_MS of the view starting means the GPU could not cope with the start itself
+// (.lostEarly): the host keeps that for the browser session, and Auto starts on Low the next time (p.lighter); a later
+// loss never counts. Not on a wall, where High at every pixel comes first (the owner's rule of
+// 0.38.216).
+const RESTORE_MS = 15000, LOST_EARLY_MS = 20000;
+
 function createSlot(slotKey){
   // ── the long-lived element ────────────────────────────────────────────────
   let root = null, canvas = null, bar = null, rose = null, roseDeg = null;
   let renderer = null, scene = null, camera = null;
   let failed = null;                       // the fallback kind, once failed (for this page load)
+  let lost = null, startedAt = 0;          // lost: the context lost, until given back ({at, clear, alpha}); startedAt: start()'s time
+  let lostEarly = false, lighter = false;  // a loss in the first LOST_EARLY_MS; the host's "start lighter" (p.lighter)
   let stage = null;                        // the flat stage hidden while this shows
   let send = null;                         // the host's report sender (closed words only)
   let touchCb = null;                      // the card's "the map was touched" (closes an open drawer)
@@ -902,6 +913,16 @@ function createSlot(slotKey){
     // Nothing of the host's is kept: its card, its data, its callbacks.
     lastP = null; apiOf = null; apiNow = null; lbe = {}; stage = null; send = null; touchCb = null; saveNorthCb = null;
   }
+  // The first error caught in the view ({from: "guard" | "attach", error}), kept beside .failed where the host reads
+  // why 3D stopped, and said once in the console: before, a throw turned 3D off and left no trace of where.
+  let firstError = null;
+  function failOn(from, err){
+    if (!firstError) {
+      firstError = { from, error: err };
+      try { console.warn(`PadSpan: Live Aboard stopped with an error (${from})`, err); } catch (_) { /* no console */ }
+    }
+    fail("error");
+  }
   function fail(kind){
     if (failed) return;
     failed = HOUSE3D_FALLBACK_KINDS.includes(kind) ? kind : "error";
@@ -913,7 +934,7 @@ function createSlot(slotKey){
     showFlat();
     teardown();
   }
-  const guard = (fn) => function(...a){ try { return fn.apply(this, a); } catch (_) { fail("error"); return undefined; } };
+  const guard = (fn) => function(...a){ try { return fn.apply(this, a); } catch (e) { failOn("guard", e); return undefined; } };
   function disposeList(list){
     for (const r of list || []) { try { r.dispose(); } catch (_) { /* best effort */ } }
   }
@@ -1732,9 +1753,31 @@ function createSlot(slotKey){
     renderer = new THREE.WebGLRenderer({ canvas, context: gl });
     renderer.setClearColor(BG, 1);
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    const onLost = () => fail("context_lost");
+    // Lost: three.js has already asked the browser for it back (its own listener, added first, calls preventDefault).
+    // Nothing is drawn until then; the clear colour, which three.js sets anew, is kept to be put back.
+    startedAt = performance.now();
+    const onLost = () => {
+      if (failed || lost) return;
+      const now = performance.now();
+      if (now - startedAt < LOST_EARLY_MS) lostEarly = true;
+      lost = { at: now, clear: renderer.getClearColor(new THREE.Color()), alpha: renderer.getClearAlpha() };
+    };
+    // Given back: three.js has uploaded everything again; the view draws it, and a frame-time check that the loss cut
+    // short starts again.
+    const onRestored = guard(() => {
+      if (!lost || failed) return;
+      renderer.setClearColor(lost.clear, lost.alpha);
+      lost = null;
+      quality.last = 0; quality.t0 = 0; quality.intervals = [];
+      requestRender();
+    });
     canvas.addEventListener("webglcontextlost", onLost);
-    observers.push(() => canvas.removeEventListener("webglcontextlost", onLost));
+    canvas.addEventListener("webglcontextrestored", onRestored);
+    observers.push(() => {
+      canvas.removeEventListener("webglcontextlost", onLost);
+      canvas.removeEventListener("webglcontextrestored", onRestored);
+      lost = null;
+    });
     buildRoot();
     canvas.setAttribute("role", "img");
     canvas.setAttribute("aria-label", t("Live Aboard"));
@@ -4278,6 +4321,8 @@ function createSlot(slotKey){
       else if (next === "budget" && drawnW * drawnH * profileDpr * profileDpr > WALL_PX) wallCapped = true;
       if (wallMoves || wallCapped) delete quality.measured.high;
     }
+    // A context lost early last time (RESTORE_MS above): Auto starts on Low, High not timed. Not on a wall.
+    if (quality.setting === "auto" && quality.measured.high === undefined && !onWallPage(root) && lighter) quality.measured.high = Infinity;
     const step = HOUSE.qualityStep(quality.setting, true, quality.measured);
     // Too slow with the trees: the trees go, and it is timed again without them.
     if (step.fallback && forest) { dropForest(true); quality.measured = {}; decideQuality(); return; }
@@ -5488,13 +5533,13 @@ function createSlot(slotKey){
   }
   function requestRender(){
     dirty = true;
-    if (pending || failed || !renderer) return;
+    if (pending || failed || !renderer || lost) return;      // lost: drawn once it is given back
     pending = true;
     requestAnimationFrame(frame);
   }
   const frame = guard((t) => {
     pending = false;
-    if (failed || !renderer) return;
+    if (failed || !renderer || lost) return;
     if (!shouldDraw()) {                                     // drawn again when it shows
       // A check cut short by hiding starts again: the gap is not a frame.
       quality.last = 0; quality.t0 = 0; quality.intervals = [];
@@ -6967,6 +7012,10 @@ function createSlot(slotKey){
   return {
     get element(){ return root; },
     get failed(){ return failed; },
+    /** The first error caught in the view, {from, error}, or null (see failOn). */
+    get error(){ return firstError; },
+    /** Its context was lost within LOST_EARLY_MS of starting (see RESTORE_MS): the host starts it lighter next time. */
+    get lostEarly(){ return lostEarly; },
     quietAlarmsNow,
     /** Show the 3D house in place of the flat stage `s` (a fresh card's
      *  .lv-stage, already in its card). Never throws: false means the flat
@@ -6999,12 +7048,16 @@ function createSlot(slotKey){
      *  and saveSetting(key, value) → Promise (Show people / Show tags &
      *  scanners from Views ▾; live_aboard_panel.js), goTo(where) (the ⋯
      *  list's links: a key of live_aboard_show.js LINK_WORDS, opened by the
-     *  host; none, no links)}. */
+     *  host; none, no links), lighter (true: a context was lost early last
+     *  time in this browser session, so Auto starts on Low; see RESTORE_MS)}. */
     attach(s, p){
       send = p && p.telemetry;
       touchCb = p && p.onTouch;
       saveNorthCb = p && typeof p.saveNorth === "function" ? p.saveNorth : null;
+      lighter = !!(p && p.lighter === true);
       try {
+        // A lost context not given back by this poll, RESTORE_MS on: the flat Atlas (see RESTORE_MS).
+        if (lost && performance.now() - lost.at >= RESTORE_MS) fail("context_lost");
         if (failed) { showFlat(); return false; }
         if (!s || !s.parentNode || !p) return false;
         if (!renderer && !start(HOUSE.qualitySetting(p.quality))) return false;
@@ -7043,8 +7096,8 @@ function createSlot(slotKey){
         if (panel) panel.attach();
         if (director) director.attach();
         return !failed;
-      } catch (_) {
-        fail("error");
+      } catch (e) {
+        failOn("attach", e);
         return false;
       }
     },
@@ -7073,7 +7126,7 @@ function createSlot(slotKey){
     release(){ try { cancelNorth(); endScreen(); showFlat(); teardown(); } catch (_) { /* best effort */ } },
     // A window on it, for the harness and for poking at it from the console.
     _state(){
-      return { failed, profile: quality.profile, measuring: quality.measuring, measured: { ...quality.measured }, wallMoves, wallCapped, frames, wallMode, topElev,
+      return { failed, error: firstError ? firstError.from : null, lost: !!lost, profile: quality.profile, measuring: quality.measuring, measured: { ...quality.measured }, wallMoves, wallCapped, frames, wallMode, topElev,
                cam: { theta: cam.theta, phi: cam.phi, radius: cam.radius, target: cam.target.toArray(), moved: cam.moved },
                sun: sunNow ? { ...sunNow, intensity: sun.intensity, sky: hemi.intensity, dir: sunDir.toArray() } : null, bearing, rose: roseDeg,
                north: { stored: storedBearing, preview: northPreview, hold: northHold ? northHold.b : null,

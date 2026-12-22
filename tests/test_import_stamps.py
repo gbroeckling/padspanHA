@@ -79,6 +79,10 @@ def _badly_stamped(name: str, src: str) -> list[str]:
 # The one import that takes its stamp from the module that loaded it: the
 # Furnish tool's flows, handed live_aboard.js's own query as `base`.
 _HANDED_DOWN = {"views/live_aboard_furnish.js": ["`./${file}${base}`"]}
+# The 3D code asked again after its download failed (graphics review item 4, G4: lights_map.js _laLoad): a browser keeps
+# a failed module per address, so the retry is asked under `?b=<stamp>&retry=n` on purpose (q), as panel.js does for
+# the sample house, and its own copy of i18n.js is given the panel's language. Only on that failure path.
+_RETRIED = {"views/lights_map.js": ["`./live_aboard.js${q}`", "`./i18n.js${q}`"]}
 
 
 @pytest.mark.parametrize("path", _FILES, ids=_IDS)
@@ -88,7 +92,7 @@ def test_every_import_carries_the_stamp(path: Path) -> None:
     assert _static_imports(src) == [], (
         f"{name} has a static import, which cannot carry the ?b= stamp: write "
         "const { x } = await import(`./file.js${" + _OWN + "}`);")
-    assert _badly_stamped(name, src) == _HANDED_DOWN.get(name, []), (
+    assert _badly_stamped(name, src) == _HANDED_DOWN.get(name, []) + _RETRIED.get(name, []), (
         f"{name} imports a module without passing the stamp on the one way this file must (see this test's header)")
 
 
