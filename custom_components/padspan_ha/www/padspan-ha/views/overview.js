@@ -233,6 +233,9 @@ function _guestPillSvg(cx, cy){
     + `<text x="${cx}" y="${cy+3.5}" text-anchor="middle" fill="#fbbf24" font-size="10" font-weight="600">${_escT(t("Guest"))}</text>`;
 }
 
+// The map's looping marks (an active radio's blink) counted from the page's clock once drawn (iso_motion.js).
+const { keepLoopPhase } = await import(`./iso_motion.js${new URL(import.meta.url).search}`);
+
 export function render(ctx){
   if (atlasHomeOn(ctx)) {
     const atlas = _renderAtlasHome(ctx);
@@ -1687,17 +1690,17 @@ export function renderClassic(ctx){
           const rxOp = isLive ? 1.0 : 0.45;
           s += `<g data-scanner-src="${_esc(sc.source)}" data-tip="${_esc(_rTip)}" opacity="${rxOp}" style="cursor:pointer" ${_annT(Math.round(px), Math.round(py))}>`;
           s += `<circle cx="${Math.round(px)}" cy="${Math.round(py)}" r="15" fill="none" stroke="${rxColor}" stroke-width="1.3" opacity="0.3"/>`;
-          // The blink is a declarative SVG <animate> — the same mechanism
-          // follow.js and iso_lights.js already use. No timer, no extra
-          // render, nothing for the panel to track. Scanner markers are
-          // emitted BEFORE the ISO_OBJECTS_START marker, so they sit in the
-          // static half of the SVG that the 5-second object poll does not
-          // replace: the animation runs uninterrupted rather than restarting
-          // every poll. A non-active radio emits exactly the markup it always
-          // did, so nothing changes for the common case.
+          // The blink is a CSS animation (styles.css lv-blink), which the
+          // compositor runs; as an SVG <animate> it cost the main thread
+          // every frame. No timer, no extra render, nothing for the panel to
+          // track. Scanner markers are emitted BEFORE the ISO_OBJECTS_START
+          // marker, so they sit in the static half of the SVG that the
+          // 5-second object poll does not replace: the animation runs
+          // uninterrupted rather than restarting every poll. A non-active
+          // radio emits exactly the markup it always did, so nothing changes
+          // for the common case. Reduce motion: the red ring, steady.
           s += rxActive
-            ? `<circle cx="${Math.round(px)}" cy="${Math.round(py)}" r="9"  fill="none" stroke="${rxInner}" stroke-width="1.8">`
-              + `<animate attributeName="opacity" values="1;0.15;1" dur="1.6s" repeatCount="indefinite"/></circle>`
+            ? `<circle${prefersStill() ? "" : ` class="lv-blink"`} cx="${Math.round(px)}" cy="${Math.round(py)}" r="9"  fill="none" stroke="${rxInner}" stroke-width="1.8"/>`
             : `<circle cx="${Math.round(px)}" cy="${Math.round(py)}" r="9"  fill="none" stroke="${rxColor}" stroke-width="1.5" opacity="0.6"/>`;
           s += `<circle cx="${Math.round(px)}" cy="${Math.round(py)}" r="4.5" fill="${rxColor}" opacity="0.9"/>`;
           s += `<text x="${Math.round(px)}" y="${Math.round(py)-13}" text-anchor="middle" fill="${rxColor}" font-size="9" style="cursor:pointer" font-weight="700">${_esc(rsid)}</text>`;
@@ -2307,6 +2310,7 @@ export function renderClassic(ctx){
                 const dynPart = html.substring(idx + marker.length);
                 svgEl.innerHTML = staticPart + `<g id="iso-objects">${dynPart}`;
               }
+              keepLoopPhase(svgEl);
             }
             _isoProgressFill.style.transition = "width 0.2s";
             _isoProgressFill.style.width = "100%";
@@ -2366,17 +2370,19 @@ export function renderClassic(ctx){
       // Comparing rendered markup rather than re-deriving the colour keeps
       // buildIsoSVG the single source of truth — there is no second copy of
       // the rule to drift — and leaving an unchanged group untouched is what
-      // preserves a running <animate>.
+      // keeps its blink running (a new one joins in step: keepLoopPhase).
       const freshStatic = fullSvg.substring(0, idx);
       if (freshStatic.includes("data-scanner-src")) {
         const holder = document.createElement("div");
         holder.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg">${freshStatic}</svg>`;
+        let swapped = false;
         for (const fresh of holder.querySelectorAll("[data-scanner-src]")) {
           const src = fresh.getAttribute("data-scanner-src");
           if (!src) continue;
           const live = svgEl.querySelector(`[data-scanner-src="${CSS.escape(src)}"]`);
-          if (live && live.outerHTML !== fresh.outerHTML) live.replaceWith(fresh.cloneNode(true));
+          if (live && live.outerHTML !== fresh.outerHTML) { live.replaceWith(fresh.cloneNode(true)); swapped = true; }
         }
+        if (swapped) keepLoopPhase(svgEl);
       }
     }
 

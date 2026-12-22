@@ -46,6 +46,9 @@ const errorText = (e) => (UI_ERROR && UI_ERROR.errorText) ? UI_ERROR.errorText(e
 // it). Optional: missing, a wall draws with the saved spacing as it did.
 const FIT = await import(`./atlas_fit.js${new URL(import.meta.url).search}`)
   .catch(err => { console.warn("PadSpan: atlas_fit failed to load", err); return null; });
+// The drawing's looping marks (pools, air bars, motion rings) counted from the page's clock once drawn
+// (iso_motion.js keepLoopPhase). Optional: missing, each starts its cycle where it is put in.
+const MOTION = await import(`./iso_motion.js${new URL(import.meta.url).search}`).catch(() => null);
 // Escape, Tab and the focus for the cards and sheets below (dialog_keys.js):
 // Escape does what ✕ does, Tab stays in the card, and the focus goes back to
 // what opened it. Optional: missing, they close with ✕ or a tap outside, as before.
@@ -5264,6 +5267,7 @@ export function buildLightsMapCard(hostIn){
         o.automorphSubtlety, o.underlay ? o.underlay.length : 0, o.focusAlone]) + (o.roomAudio ? JSON.stringify(o.roomAudio) : "")
         + (o.roomEnergy ? JSON.stringify([o.roomEnergy, o.deviceWatts]) : "") }).full;
     } else { isoDiv.innerHTML = svgStr; drawnWhole = true; }
+    if (MOTION) MOTION.keepLoopPhase(isoDiv);
     // People, tags and scanners over it, then the newest positions (while
     // the flat map shows and the page is in sight).
     if (abLive && _AB) {

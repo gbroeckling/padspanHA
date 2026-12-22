@@ -119,6 +119,19 @@ export function prefersStill() {
   catch (_) { return false; }
 }
 
+/** The maps' looping CSS marks (styles.css, the lv-loop-* keyframes) inside
+ *  root, counted from the page's clock: each runs as if it started with the
+ *  page, its own negative animation-delay (a stagger) on top. So a part a poll
+ *  puts in again carries on in step with the rest instead of starting its
+ *  cycle over, as under SMIL's clock (atlas_weather.js anchors its delays to
+ *  the clock the same way). Call it right after the markup goes in. */
+export function keepLoopPhase(root) {
+  if (!root || typeof root.getAnimations !== "function") return;
+  for (const a of root.getAnimations({ subtree: true })) {
+    if (a.startTime !== 0 && String(a.animationName || "").startsWith("lv-loop-")) a.startTime = 0;
+  }
+}
+
 export function mergeObjectLayer(group, freshHTML, opts = {}) {
   const keyAttr = opts.keyAttr || "data-obj-key";
   const anchorAttr = opts.anchorAttr || "data-ann";

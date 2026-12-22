@@ -8,21 +8,20 @@ demo built from this checkout (tools/demo: the real panel over a fake Home Assis
 house; Chrome's own counters, so Chromium only). Its parts and what each gates:
 
   * idle under 10 ms of main-thread work a second on the Overview and the flat Atlas: item 2 (beta
-    G2, looping SVG animations moved from SMIL to CSS). Both fail today (SMIL runs on the main thread
-    every frame: the reviewers measured 15-77 %), so each is a strict xfail naming G2 (the flat Atlas
-    may also need item 3/8, G3: 15v-pipeline-verify measured it over 10 ms/s with no SMIL left);
+    G2, looping SVG animations moved from SMIL to CSS, which the compositor runs; as SMIL they ran on
+    the main thread every frame: 66 and 143 ms a second on the demo before G2, 9 and 2 after);
   * the listeners on window and document don't grow over a tour of the pages: item 12 (beta G8,
     pages that run for weeks). Pure Live adds two window listeners per visit today (its cleanup in
     views/purelive.js never runs), so it is a strict xfail naming G8;
   * no endless animation under prefers-reduced-motion on the Overview, the flat Atlas, Pure Live and
     the 3D Atlas (the harness page, the fixture house as it is): neither SMIL nor CSS loops nor a
     requestAnimationFrame loop (three.js's frames, a canvas; gfx_harness.RAF): item 10 (decision D2;
-    the 2D part ships with G2, Pure Live's and the 3D part with G6). All four fail today, so each is a
-    strict xfail naming D2;
-  * each animation G2 moves to CSS runs on the compositor (settles the reviewers' split over the lamp
-    pools and air bars): MOVED is empty until G2 adds its keyframes, so that check skips naming G2;
-    the trace that decides it (gfx_harness.trace_animations) is held now on a page of its own, as is
-    the listener count (gfx_harness.LISTENERS).
+    the 2D part shipped with G2, Pure Live's and the 3D part ship with G6, so those two are strict
+    xfails naming D2);
+  * each animation G2 moved to CSS runs on the compositor (settles the reviewers' split over the lamp
+    pools and air bars): MOVED names the keyframes each demo page runs (the Overview's active radios
+    blink, the flat Atlas's lamps pool); the trace that decides it (gfx_harness.trace_animations) is
+    held on a page of its own, as is the listener count (gfx_harness.LISTENERS).
 
 The busy figure is the quietest of three 3-second windows, so another program's burst on a shared
 machine doesn't count against a page. The suite's CI has no browser, so this runs on a developer's machine.
@@ -38,17 +37,12 @@ IDLE_MS = 10            # ms of main-thread work per second, at most, with nothi
 RAF_MAX = 5             # requestAnimationFrame callbacks a second, at most, at rest (the 2D pages run 0-2; a loop 60)
 PAGES = {"overview": "page=panel&view=overview", "atlas_flat": "page=atlas", "purelive": "page=panel&view=purelive"}
 TOUR = ["Live Tracker", "Follow", "Mapping", "Training", "Traceback", "Health", "Overview"]
-# The CSS animations G2 moves off SMIL, by page (their keyframe names), each to run on the compositor.
-MOVED: dict[str, list[str]] = {"overview": [], "atlas_flat": []}
+# The CSS animations G2 moved off SMIL (styles.css), by page (their keyframe names, those the demo's page
+# runs), each to run on the compositor.
+MOVED: dict[str, list[str]] = {"overview": ["lv-loop-blink"], "atlas_flat": ["lv-loop-pool"]}
 
 
-@pytest.mark.parametrize("page", [
-    pytest.param("overview", marks=pytest.mark.xfail(strict=True, reason="G2 (item 2): the Overview's radio blink (a radio in active scan, views/overview.js) is SMIL, on the main thread every frame")),
-    pytest.param("atlas_flat", marks=pytest.mark.xfail(strict=True, reason="G2 (item 2) starts it: the flat Atlas's lamp pools breathe in SMIL "
-                                                                          "(views/iso_lights.js), on the main thread every frame. G2 alone may not flip it: "
-                                                                          "15v-pipeline-verify measured 32.5 ms/s with the pools and air bars in CSS and 13 "
-                                                                          "with them gone, so 10 may also need item 3/8 (G3)")),
-])
+@pytest.mark.parametrize("page", ["overview", "atlas_flat"])
 def test_an_idle_page_stays_idle(gfx_demo, page):
     G = gfx_demo.G
     pg, errors = G.open_demo(gfx_demo.browser, gfx_demo.base, PAGES[page])
@@ -83,9 +77,9 @@ def test_listeners_do_not_grow_over_a_tour(gfx_demo):
 
 
 @pytest.mark.parametrize("page", [
-    pytest.param("overview", marks=pytest.mark.xfail(strict=True, reason="D2 (item 10; the 2D part ships with G2): the Overview's radio blink ignores reduce motion")),
-    pytest.param("atlas_flat", marks=pytest.mark.xfail(strict=True, reason="D2 (item 10; the 2D part ships with G2): the flat Atlas's lamp pools ignore reduce motion")),
-    pytest.param("purelive", marks=pytest.mark.xfail(strict=True, reason="D2 (item 10; Pure Live's part ships with G6): its sonar rings and the map's radio blink ignore reduce motion")),
+    "overview",
+    "atlas_flat",
+    pytest.param("purelive", marks=pytest.mark.xfail(strict=True, reason="D2 (item 10; Pure Live's part ships with G6): its sonar rings ignore reduce motion (the map's radio blink follows it since G2)")),
     pytest.param("atlas_3d", marks=pytest.mark.xfail(strict=True, reason="D2 (item 10; the 3D part ships with G6): the Den's ceiling fan still turns under "
                                                                         "reduce motion, so the 3D view draws every frame (60 a second)")),
 ])

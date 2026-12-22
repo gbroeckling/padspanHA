@@ -488,16 +488,21 @@ def trace_animations(browser, pg, action) -> list[dict]:
         raw = browser.stop_tracing()
     ev = json.loads(raw)
     ev = ev["traceEvents"] if isinstance(ev, dict) else ev
-    seen: dict = {}
+    # Chrome reuses a trace id once its animation has ended (an "e" event), so each "b" starts a new
+    # animation and the "n" events after it, until its "e", are that one's (keyed by id alone, a
+    # button's colour transition and a later map blink were one record, failing together).
+    ev = sorted((e for e in ev if e.get("name") == "Animation"), key=lambda e: e.get("ts", 0))
+    out: list[dict] = []
+    live: dict = {}
     for e in ev:
-        if e.get("name") != "Animation":
-            continue
         key = json.dumps(e.get("id2") or e.get("id"))
         d = (e.get("args") or {}).get("data") or {}
-        a = seen.setdefault(key, {"name": None, "node": None, "composited": True, "why": []})
         if e.get("ph") == "b":
-            a["name"], a["node"] = d.get("displayName") or d.get("name"), d.get("nodeName")
-        if d.get("compositeFailed"):
-            a["composited"] = False
-            a["why"] = d.get("unsupportedProperties") or [f"compositeFailed {d['compositeFailed']}"]
-    return [a for a in seen.values() if a["name"]]
+            live[key] = {"name": d.get("displayName") or d.get("name"), "node": d.get("nodeName"), "composited": True, "why": []}
+            out.append(live[key])
+        elif key in live and d.get("compositeFailed"):
+            live[key]["composited"] = False
+            live[key]["why"] = d.get("unsupportedProperties") or [f"compositeFailed {d['compositeFailed']}"]
+        if e.get("ph") == "e":
+            live.pop(key, None)
+    return [a for a in out if a["name"]]

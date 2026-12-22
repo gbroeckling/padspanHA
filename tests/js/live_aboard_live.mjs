@@ -27,6 +27,7 @@
 
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
+import { readFileSync } from "node:fs";
 
 const WWW = process.argv[2];
 if (!WWW) { console.error("usage: live_aboard_live.mjs <www/padspan-ha dir>"); process.exit(2); }
@@ -198,16 +199,24 @@ tryCase("doors: the card is handed the barrier exactly as the Atlas's click buil
 // ── motion ──────────────────────────────────────────────────────────────────
 // What the Atlas draws under a motion marker: the active pulse (1.6 s, the
 // active blue ring), the quiet ring in the colour of how long ago (3 s), or
-// nothing.
+// nothing. The pulse's glow and the quiet ring breathe in CSS (styles.css: a
+// keyframe's opacities, a class's period), the pulse's growing ring in SMIL.
+const CSS = readFileSync(join(WWW, "styles.css"), "utf8");
+const keyOps = (name) => { const m = new RegExp(`@keyframes ${name}\\{0%,100%\\{opacity:([\\d.]+)\\}50%\\{opacity:([\\d.]+)\\}\\}`).exec(CSS);
+  return m ? [m[1], m[2], m[1]].map(Number).join(";") : null; };
+const loopMs = (cls, name) => { const m = new RegExp(`\\.${cls}\\{animation:${name} ([\\d.]+)s linear infinite\\}`).exec(CSS);
+  return m ? Number(m[1]) * 1000 : null; };
 function flatMotion(svg, eid){
   const p = new RegExp(`<g class="lpulse" data-eid="${eid}"[^>]*>([\\s\\S]*?)</g>`).exec(svg);
   if (p) {
     const ring = /stroke="hsl\((\d+),75%,58%\)"/.exec(p[1]);
-    return { active: true, hue: ring ? Number(ring[1]) : null, ms: /dur="1\.6s"/.test(p[1]) ? 1600 : null,
-             fill: (/<animate attributeName="opacity" values="([\d.;]+)" dur="1\.6s"/.exec(p[1]) || [])[1] };
+    const glow = /<circle class="lv-glow"[^>]*fill="url\(#psmotion\)"/.test(p[1]);
+    return { active: true, hue: ring ? Number(ring[1]) : null,
+             ms: /dur="1\.6s"/.test(p[1]) && loopMs("lv-glow", "lv-loop-glow") === 1600 ? 1600 : null,
+             fill: glow ? keyOps("lv-loop-glow") : undefined };
   }
-  const r = new RegExp(`<circle class="lrecent" data-eid="${eid}"[^>]*stroke="hsl\\((\\d+),75%,58%\\)"[^>]*>([\\s\\S]*?)</circle>`).exec(svg);
-  if (r) return { active: false, hue: Number(r[1]), ms: /dur="3s"/.test(r[2]) ? 3000 : null, op: (/values="([\d.;]+)"/.exec(r[2]) || [])[1] };
+  const r = new RegExp(`<circle class="lrecent" data-eid="${eid}"[^>]*stroke="hsl\\((\\d+),75%,58%\\)"[^>]*/>`).exec(svg);
+  if (r) return { active: false, hue: Number(r[1]), ms: loopMs("lrecent", "lv-loop-recent"), op: keyOps("lv-loop-recent") };
   return null;
 }
 tryCase("motion: active, quiet and gone read as the Atlas draws them, on its clocks", () => {
@@ -261,7 +270,7 @@ tryCase("air: the bars' colour, cycle and strength are the Atlas's, room by room
     const svg = draw(lbe);
     for (const eid of ["sensor.kitchen_co2", "sensor.hall_air"]) {
       const a = H.airLook(lbe[eid]);
-      const m = new RegExp(`<g class="lair" data-eid="${eid}"[^>]*fill="hsl\\((\\d+),80%,60%\\)" fill-opacity="([\\d.]+)">[\\s\\S]*?dur="([\\d.]+)s"`).exec(svg);
+      const m = new RegExp(`<g class="lair" data-eid="${eid}"[^>]*fill="hsl\\((\\d+),80%,60%\\)" fill-opacity="([\\d.]+)">[\\s\\S]*?animation-duration:([\\d.]+)s`).exec(svg);
       const same = !a ? !m : !!m && Number(m[1]) === a.hue && Number(m[2]) === a.op && Number(m[3]) === a.dur;
       if (!same) bad.push({ co2, word, eid, a, m: m && m.slice(1) });
     }

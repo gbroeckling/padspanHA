@@ -16,6 +16,8 @@ const PL = await import(`./placed.js${new URL(import.meta.url).search}`);
 const HELD = await import(`./held_objects.js${new URL(import.meta.url).search}`);
 const locateView =
   await import(`./locate.js${new URL(import.meta.url).search}`);
+// Reduce motion: the panel's one check (iso_motion.js).
+const { prefersStill } = await import(`./iso_motion.js${new URL(import.meta.url).search}`);
 
 export function render(ctx) {
   const { el, esc, helpBtn, radioShortId } = ctx.helpers;
@@ -480,13 +482,17 @@ function _buildMapCard(ctx, el, helpBtn, snap, chosen, haAreas, haFloors, radios
       s += `<circle cx="${rx}" cy="${ry}" r="4"  fill="#52b788"/>`;
     });
 
-    // Chosen tag marker — bright pulsing ring
+    // Chosen tag marker — bright pulsing ring (SMIL: it grows its radius under a
+    // 1.5 px line, which the compositor would thicken). Reduce motion: its first frame, held.
     if (isActive) {
       const tx = x + BW / 2, ty = y + BH / 2 + 14;
-      s += `<circle cx="${tx}" cy="${ty}" r="24" fill="none" stroke="#5eead4" stroke-width="1.5" opacity="0.3">`;
-      s += `<animate attributeName="r" values="18;30;18" dur="2s" repeatCount="indefinite"/>`;
-      s += `<animate attributeName="opacity" values="0.4;0.1;0.4" dur="2s" repeatCount="indefinite"/>`;
-      s += `</circle>`;
+      if (prefersStill()) s += `<circle cx="${tx}" cy="${ty}" r="18" fill="none" stroke="#5eead4" stroke-width="1.5" opacity="0.4"/>`;
+      else {
+        s += `<circle cx="${tx}" cy="${ty}" r="24" fill="none" stroke="#5eead4" stroke-width="1.5" opacity="0.3">`;
+        s += `<animate attributeName="r" values="18;30;18" dur="2s" repeatCount="indefinite"/>`;
+        s += `<animate attributeName="opacity" values="0.4;0.1;0.4" dur="2s" repeatCount="indefinite"/>`;
+        s += `</circle>`;
+      }
       s += `<circle cx="${tx}" cy="${ty}" r="13" fill="#5eead4" opacity="0.2"/>`;
       s += `<circle cx="${tx}" cy="${ty}" r="9"  fill="#5eead4" opacity="0.95"/>`;
       s += `<circle cx="${tx}" cy="${ty}" r="4.5" fill="#071008"/>`;

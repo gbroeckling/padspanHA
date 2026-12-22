@@ -1394,6 +1394,30 @@ input.lv-preset-name:focus{border-color:rgba(196,181,253,.7);outline:none}
   .lv-wx-ripples{display:none !important}
   .lv-wx-layer{will-change:auto}}
 
+/* The maps' looping marks (graphics review 2026-12-05, item 2): an active
+   radio's blink (views/overview.js, plan_viewer.js), and on the Atlas a motion
+   pulse's glow, a quiet motion sensor's ring, a lit lamp's pool and the air
+   bars (views/iso_lights.js). Each was an SVG <animate>, which the browser
+   runs on the main thread every frame; as CSS opacity or transform it runs on
+   the compositor. The same values, the same durations, linear as SMIL is.
+   Defined here, not in the page's head: the maps sit in shadow roots, and both
+   link this file. A pool's opacity (--lv-o) and the bars' rise (--lv-rise, one
+   gap), and their durations and phases, are set on each element.
+   iso_motion.keepLoopPhase counts each from the page's clock, as SMIL's
+   clock did, so a part a poll puts in again carries on in step. */
+@keyframes lv-loop-blink{0%,100%{opacity:1}50%{opacity:.15}}
+@keyframes lv-loop-glow{0%,100%{opacity:.55}50%{opacity:.2}}
+@keyframes lv-loop-recent{0%,100%{opacity:.5}50%{opacity:.16}}
+@keyframes lv-loop-pool{0%,100%{opacity:var(--lv-o)}50%{opacity:calc(var(--lv-o) * .9)}}
+@keyframes lv-loop-air{from{transform:translateY(0)}to{transform:translateY(var(--lv-rise))}}
+.lv-blink{animation:lv-loop-blink 1.6s linear infinite}
+.lv-glow{animation:lv-loop-glow 1.6s linear infinite}
+.lrecent{animation:lv-loop-recent 3s linear infinite}
+.lv-pool{animation:lv-loop-pool 6s linear infinite}
+.lv-air{animation:lv-loop-air 4.5s linear infinite}
+/* Reduce motion (the device's own setting): each holds its first frame. */
+@media (prefers-reduced-motion:reduce){.lv-blink,.lv-glow,.lrecent,.lv-pool,.lv-air{animation:none}}
+
 /* ── Layout v2 (2026-09-21) ──────────────────────────────────────────
    Reversible trial, gated entirely by .lv-v2 on .lv-mapcard (host.layoutV2 —
    see layoutTierFor in views/lights_map.js). Nothing here ever applies to
