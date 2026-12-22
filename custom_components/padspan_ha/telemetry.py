@@ -139,6 +139,9 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         placing the one person in its room, and one passed over for two or
         more people in its room (RADAR_DISTANCE_EVENTS); never a radar, a
         room, a distance or a person
+    parked things outside, only while it is on: how often a beacon or tag
+        nobody carries was moved to the house's Outside area, or to no room in
+        a house with none (PARKED_OUTSIDE_EVENTS); never a device or a room
     the week's location changes: moves learned, flickers and days learning
         was held back; receivers the check named by two tests or one strong
         one, and those only one test doubted; the location line, the
@@ -1906,6 +1909,12 @@ STAY_PUT_EVENTS: frozenset[str] = frozenset(f"stay_put:{w}" for w in STAY_PUT_WO
 # are linked is env.radars_linked, read from the store when the report is built. Counts only, never a radar, a room, a
 # distance or a person.
 RADAR_DISTANCE_EVENTS: frozenset[str] = frozenset({"radar_distance:placed", "radar_distance:crowd"})
+# Parked things outside show as Outside (presence_coordinator, positioning_parked_outside, 2026-12-21), only while it
+# is on: a beacon or tag of the house's own no person is linked to, outside by the coverage rule with no outdoor
+# receiver to name an area, moved to the house's outdoor area, or to no room in a house with none. Once each time the
+# room shown becomes it (a first placement there is no move); counts only, never a device or a room.
+PARKED_OUTSIDE_WORDS: tuple[str, ...] = ("area", "no_room")
+PARKED_OUTSIDE_EVENTS: frozenset[str] = frozenset(f"parked_outside:{w}" for w in PARKED_OUTSIDE_WORDS)
 # What the week's changes to location do in real houses (2026-12-15, the owner: "think about what needs to be added to
 # review all these changes in opt in"). Beside health's pos_room_changes and env.location_truth, which say whether it got
 # better. adaptive: a move between rooms learned, a flicker told from one, a day on which learning was held back in a room
@@ -2327,6 +2336,8 @@ _FEATURE_ON_ONLY: dict[str, str] = {
     "positioning_stay_put": "stay_put", "positioning_floor_choice": "floor_choice",
     # Devices followed on the house's signal map (signal_locator.py, 2026-12-16, off by default): on only.
     "positioning_signal_map": "signal_map",
+    # Parked things outside show as Outside (2026-12-21, off by default): on only.
+    "positioning_parked_outside": "parked_outside",
     # 0.38.167: Calibration's Walk a room tab (on by default since 2026-11-22).
     "calibration_room_walk": "room_walk",
     # Themes (0.38.157): Light for everyone, Day on Pro; the stored switch,
@@ -2671,6 +2682,7 @@ def event_allowed(name: str) -> bool:
             or name in FLOOR_CHOICE_EVENTS
             or name in STAY_PUT_EVENTS
             or name in RADAR_DISTANCE_EVENTS
+            or name in PARKED_OUTSIDE_EVENTS
             or name in LOCATION_EVENTS
             or name in ROBOT_TIGHTEN_EVENTS
             or name in ROBOT_FOUND_EVENTS

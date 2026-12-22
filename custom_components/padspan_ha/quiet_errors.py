@@ -389,6 +389,9 @@ presence:maybe_refresh_heldout
 presence:mqtt_publish
 presence:mqtt_publish_one
 presence:note_steadiness
+presence:parked_outside_areas
+presence:parked_outside_context
+presence:parked_outside_device
 presence:pin_compute_thread
 presence:poll_adjacency
 presence:poll_area_registry

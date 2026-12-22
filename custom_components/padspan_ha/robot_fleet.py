@@ -512,6 +512,11 @@ def kept_fleet(hass, data: Any) -> Any:
     return data
 
 
+def beacon_tags(hass) -> set[str]:
+    """Every robot's own beacon tag, its address upper case (the Beacon program's "walker" tag). No I/O."""
+    return {t for t in (str((vs.data.get("walker") or {}).get("tag") or "").strip().upper() for vs in loaded(hass)) if t}
+
+
 def backup_stores(hass) -> dict[str, Any]:
     """The added robots' stores for a backup ({store key: data}), as robot 1's is carried. Their logins never are."""
     return {store_key(rid_of(vs)): vs.data for vs in loaded(hass) if rid_of(vs) != FIRST}
