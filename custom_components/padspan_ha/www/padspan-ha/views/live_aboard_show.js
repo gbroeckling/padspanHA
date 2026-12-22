@@ -79,6 +79,10 @@ export const SHOW_ITEMS = [
   { key: "motion_sensors", group: "motion", get words() { return t("Motion sensors"); }, get hint() { return t("The sensors on the walls and their markers"); }, link: "place" },
   { key: "motion_rooms", group: "motion", get words() { return t("Motion in rooms"); }, get hint() { return t("A room's floor glowing after motion, and the Motion chip"); } },
   { key: "motion_reach", group: "motion", get words() { return t("Motion reach"); }, get hint() { return t("The patch of floor a sensor sees, shown on a trigger or a tap"); } },
+  // Ripple's radio links (ripple_links.js, ripple.py; #108): on the flat Map a line between the two switches of each
+  // Ripple link, bright while it senses motion. Offered only where the host hands it (roomLines: Ripple read for the
+  // house); the flat Map's only (Live Aboard's list leaves it out). Per screen, off unless ticked.
+  { key: "ripple_links", group: "motion", get words() { return t("Ripple's radio links"); }, get hint() { return t("A line on the map between the two switches of each Ripple link, bright while it senses motion; dashed where a switch isn't placed and stands at its room's centre"); }, link: "place", flat: true, dflt: false },
   { key: "readouts", group: "motion", get words() { return t("Temperature and air"); }, get hint() { return t("The chips under room names: temperature, humidity, air"); }, link: "place" },
   // Thermostats in a room's sheet or panel (room_controls.js; the owner, 2026-11-26: "Thermostats in climate and air
   // quality"): the Climate map add-on's, offered only where the host has it (roomLines). Per screen, off unless ticked.

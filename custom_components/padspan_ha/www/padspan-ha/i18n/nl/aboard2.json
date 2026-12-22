@@ -7,5 +7,7 @@
 "Its setting {name} is on: that is what speaks.": "Zijn instelling {name} staat aan: daardoor praat hij.",
 "Turn it off": "Uitzetten",
 "Turned off: {name}": "Uitgezet: {name}",
-"Calibration could not be backed up, so nothing was added.": "Er kon geen back-up van de kalibratie worden gemaakt, dus er is niets toegevoegd."
+"Calibration could not be backed up, so nothing was added.": "Er kon geen back-up van de kalibratie worden gemaakt, dus er is niets toegevoegd.",
+"Ripple's radio links": "Ripples radioverbindingen",
+"A line on the map between the two switches of each Ripple link, bright while it senses motion; dashed where a switch isn't placed and stands at its room's centre": "Een lijn op de kaart tussen de twee schakelaars van elke Ripple-verbinding, fel zolang ze beweging ziet; gestreept waar een schakelaar niet geplaatst is en in het midden van zijn kamer staat"
 }

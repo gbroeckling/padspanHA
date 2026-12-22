@@ -519,5 +519,7 @@
 "Its setting {name} is on: that is what speaks.": "Seine Einstellung {name} ist an: sie ist es, die spricht.",
 "Turn it off": "Ausschalten",
 "Turned off: {name}": "Ausgeschaltet: {name}",
-"Calibration could not be backed up, so nothing was added.": "Die Kalibrierung konnte nicht gesichert werden, darum wurde nichts hinzugefügt."
+"Calibration could not be backed up, so nothing was added.": "Die Kalibrierung konnte nicht gesichert werden, darum wurde nichts hinzugefügt.",
+"Ripple's radio links": "Ripples Funkverbindungen",
+"A line on the map between the two switches of each Ripple link, bright while it senses motion; dashed where a switch isn't placed and stands at its room's centre": "Eine Linie auf der Karte zwischen den beiden Schaltern jeder Ripple-Verbindung, hell, solange sie Bewegung erkennt; gestrichelt, wo ein Schalter nicht platziert ist und in der Mitte seines Raums steht"
 }

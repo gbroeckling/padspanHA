@@ -437,5 +437,7 @@
 "Nothing was heard": "Es wurde nichts gehört",
 "Could not hear: {why}": "Konnte nicht zuhören: {why}",
 "Could not hear": "Konnte nicht zuhören",
-"The microphone is not allowed on this screen": "Das Mikrofon ist auf diesem Bildschirm nicht erlaubt"
+"The microphone is not allowed on this screen": "Das Mikrofon ist auf diesem Bildschirm nicht erlaubt",
+"Ripple has no links to draw yet: its link sensors come with Ripple's firmware 5.0.5 or newer.": "Ripple hat noch keine Verbindungen zum Zeichnen: Seine Verbindungssensoren gibt es ab Ripples Firmware 5.0.5.",
+"No Ripple link can be drawn yet: place the switches at both ends of a link on the map, or put them in a room drawn on it.": "Noch lässt sich keine Ripple-Verbindung zeichnen: Platziere die Schalter an beiden Enden einer Verbindung auf der Karte oder lege sie in einen Raum, der darauf gezeichnet ist."
 }

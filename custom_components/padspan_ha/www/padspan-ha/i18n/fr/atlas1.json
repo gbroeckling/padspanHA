@@ -1,1 +1,4 @@
-{}
+{
+"Ripple has no links to draw yet: its link sensors come with Ripple's firmware 5.0.5 or newer.": "Ripple n’a pas encore de liaisons à dessiner : ses capteurs de liaison arrivent avec le firmware 5.0.5 de Ripple ou plus récent.",
+"No Ripple link can be drawn yet: place the switches at both ends of a link on the map, or put them in a room drawn on it.": "Aucune liaison Ripple ne peut encore être dessinée : placez sur la carte les interrupteurs aux deux bouts d’une liaison, ou mettez-les dans une pièce dessinée dessus."
+}

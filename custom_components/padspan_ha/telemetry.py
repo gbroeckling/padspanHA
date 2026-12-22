@@ -932,6 +932,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "room_controls",                                # room controls: a room's players, shades and thermostats in its sheet, the matching card
     "tell",                                         # Tell a person: its sheet, opened from a person's card on the map
     "energy_map",                                   # Energy on the Atlas: a room's watts by its name, a device's, a room card's Energy
+    "ripple_links",                                 # Ripple's radio links on the Atlas (#108, the link overlay)
     "share_replay", "gif_encoder", "mp4_remux",     # Traceback's Share a replay: the dialog and clip, its GIF, its plain MP4
     "door_types",                                   # doors: which way one swings, its type, its panels (the flat Atlas and Live Aboard)
     "outdoor_space",                                # outdoor rooms by name, and an outdoor room's surface (every look)
@@ -1149,7 +1150,7 @@ STAIR_USE_EVENTS: frozenset[str] = frozenset(
 # (button_tap:light), on a button standing for several (:several), on a room's floor (:room).
 # The list opened from the flat Map's own ⋯ (opened:flat), apart from the 3D look's (opened).
 HOUSE3D_SHOW_ITEMS: tuple[str, ...] = (
-    "lights", "glow", "strips", "fans", "scenes", "light_taps", "light_buttons", "emergency_button", "room_switch", "motion_sensors", "motion_rooms", "motion_reach", "readouts",
+    "lights", "glow", "strips", "fans", "scenes", "light_taps", "light_buttons", "emergency_button", "room_switch", "motion_sensors", "motion_rooms", "motion_reach", "ripple_links", "readouts",
     "room_climate", "doors", "windows", "covers", "locks", "room_shades", "railings", "radios", "tags", "people", "trails", "codes",
     "furniture", "devices", "scan_furniture", "stairs", "room_names", "room_outlines", "room_row", "floor_outlines", "other_floors", "edgecut", "puzzle", "energy", "room_controls", "robot_vacuum", "robot_button", "glass_walls", "roof",
     "rain", "theme", "forest",

@@ -91,6 +91,8 @@ GROUPS: dict[str, tuple[str, ...]] = {
     "traceback": ("views/traceback.js", "views/insights.js", "views/busy_times.js", "views/house_activity.js", "views/share_replay.js"),
     "atlas1": ("lights_panel.js", "views/alarm_panel.js", "views/atlas_aboard.js", "views/atlas_heatmap.js", "views/atlas_screen.js", "views/atlas_heights.js", "views/scene_row.js", "views/light_codes.js", "views/iso_lights.js",
                "views/room_controls.js", "views/energy_map.js",
+               # Ripple's radio links on the Atlas (2026-12-22, #108).
+               "views/ripple_links.js",
                # Tell a person (2026-12-06): its sheet, opened from a person's card on the map.
                "views/tell.js"),
     "atlasmap": ("views/lights_map.js",),

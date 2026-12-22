@@ -3407,8 +3407,44 @@ export function _rippleCard(ctx, el, settings){
   ];
   if (!allowed) kids.push(el("div",{style:"font-size:12px;color:#fbbf24;margin-top:6px"},
     t("Needs {what}. Enter a key in Settings → Features → PadSpan licence.", { what: proOrAddon(addon) })));
+  // The link overlay (ripple.py links, #108), only while Ripple is read: its links as the Atlas draws them.
+  if (settings.ripple.active === true) kids.push(_rippleLinksList(ctx, el));
   return el("div",{class:"card"},kids);
 }
+
+// i18n part: atlas
+/** Settings → Ripple, while Ripple is read: its links as the Atlas draws them (ripple.py links, padspan_ha/ripple_links),
+ *  each pair of switches with the rooms its line crosses, or why it can't be drawn. Reads only. */
+export function _rippleLinksList(ctx, el){
+  const head = el("div",{style:"font-size:13px;font-weight:700;color:#e2e8f0;margin-top:10px"}, t("Links on the map"));
+  const body = el("div",{class:"muted",style:"font-size:12px"}, t("Reading Ripple's links…"));
+  const box = el("div",{"data-settings":"ripple-links"},[head, body]);
+  Promise.resolve().then(()=>ctx.actions.wsCall("padspan_ha/ripple_links", {})).then((r)=>{
+    const links = (r && Array.isArray(r.links)) ? r.links : [], c = (r && r.counts) || {};
+    body.textContent = "";
+    if (!links.length) {
+      body.textContent = t("No Ripple links yet: its link sensors come with Ripple's firmware 5.0.5 or newer.");
+      return;
+    }
+    body.appendChild(el("div",{}, tn(Number(c.pairs) || links.length,
+      "{drawn} of 1 link can be drawn on the Atlas: tick Ripple's radio links in a screen's ⋯ list (on the classic layout, Settings → Atlas → Ripple's radio links). A dashed line has a switch that isn't placed on the map: it stands at its room's centre.",
+      "{drawn} of {n} links can be drawn on the Atlas: tick Ripple's radio links in a screen's ⋯ list (on the classic layout, Settings → Atlas → Ripple's radio links). A dashed line has a switch that isn't placed on the map: it stands at its room's centre.",
+      { drawn: Number(c.drawn) || 0 })));
+    const list = el("ul",{style:"margin:4px 0 0 18px;padding:0"});
+    for (const lk of links.slice(0, 40)) {
+      const names = `${(lk.a && lk.a.name) || "?"} ↔ ${(lk.b && lk.b.name) || "?"}`;
+      const off = [lk.a, lk.b].filter(e => e && e.how === "none").map(e => e.name);
+      const what = lk.drawn ? (Array.isArray(lk.rooms) && lk.rooms.length ? lk.rooms.join(" → ") : t("crosses no room drawn on the map"))
+        : lk.why === "floors" ? t("not drawn: its two switches are on different floors")
+        : t("not drawn: {names} isn't on the map. Place it on the Atlas, or put it in a Home Assistant area drawn as a room.", { names: off.join(", ") });
+      list.appendChild(el("li",{}, `${names}: ${what}`));
+    }
+    body.appendChild(list);
+    if (links.length > 40) body.appendChild(el("div",{}, t("And {n} more.", { n: links.length - 40 })));
+  }, ()=>{ body.textContent = t("Ripple's links couldn't be read just now."); });
+  return box;
+}
+// i18n part: tracking2
 
 // ── Voice: "Which room is Alice in?" (2026-11-21) ──────────────────────────
 // Assist answers it through PadSpan's PadSpanWhereIs intent (intents.py), but
@@ -5788,6 +5824,11 @@ function _settingsAtlas(ctx, el){
   if (addonAllowed(settings, "climate")) {
     roomPartRow("atlas_thermostats_enabled", t("Thermostats"),
       t("Each thermostat with − and + for its setpoint (or heat to and cool to), and the room's temperature and humidity."));
+  }
+  // Ripple's radio links on the map (ripple_links.js): while the house reads Ripple (ripple.py, settings.ripple.active).
+  if (settings.ripple && settings.ripple.active === true) {
+    roomPartRow("atlas_ripple_enabled", t("Ripple's radio links"),
+      t("On the map, a line between the two switches of each Ripple link, bright while it senses motion. Only a drawing: nothing about who is where changes."), "atlas-ripple");
   }
   if (addonAllowed(settings, "energy") && settings.energy_enabled === true) {
     roomPartRow("atlas_energy_enabled", t("Energy"),

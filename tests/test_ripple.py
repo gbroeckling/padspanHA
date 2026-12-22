@@ -491,3 +491,51 @@ def test_the_overlay_command_is_registered_for_anyone_and_the_atlas_switch_is_of
     assert "from .ripple import WS_COMMANDS as _ripple_commands" in src
     assert DEFAULT_SETTINGS[R.ATLAS_SETTING] is False and R.ATLAS_SETTING not in WS._EVERYONE_KEYS
     assert T._FEATURE_ON_ONLY[R.ATLAS_SETTING] == "ripple_links"
+
+
+@pytest.mark.skipif(_NODE is None, reason="node not installed")
+def test_the_atlas_draws_each_link_in_its_state_now():
+    """views/ripple_links.js: a line bright while one of its lines senses motion, faint while none does, grey and dotted
+    while none reads, dashed where an end stands only at its room's centre; a dot at each end, filled where placed."""
+    script = (
+        "import { pathToFileURL } from 'node:url';"
+        f"const m = await import(pathToFileURL({json.dumps(str(_VIEWS / 'ripple_links.js'))}).href);"
+        "const a = {how: 'placed', x_m: 1, y_m: 2}, b = {how: 'room', x_m: 8, y_m: 2};"
+        "const data = {links: [{drawn: true, floor_id: 'main', entities: ['binary_sensor.l1', 'binary_sensor.l2'], a, b},"
+        "  {drawn: true, floor_id: 'main', entities: ['binary_sensor.l3'], a, b: {...b, how: 'placed'}},"
+        "  {drawn: false, why: 'unplaced', entities: ['binary_sensor.l4'], a, b: {how: 'none'}}]};"
+        "const st = {'binary_sensor.l1': {state: 'off'}, 'binary_sensor.l2': {state: 'on'}, 'binary_sensor.l3': {state: 'unavailable'}};"
+        "const u = m.underlayOf(data, st);"
+        "process.stdout.write(JSON.stringify({lines: u.filter(x => !x.closed).map(x => [x.floor_id, x.pts, x.color, x.dash || '']),"
+        " dots: u.filter(x => x.closed).map(x => [x.fill, x.pts.length]),"
+        " states: [m.lineState(['x'], {x: {state: 'off'}}), m.lineState([], {}), m.lineState(['x', 'y'], {y: {state: 'on'}})],"
+        " why: [m.whyNone(null), m.whyNone(data), m.whyNone({links: []}).length > 0, m.whyNone({links: [data.links[2]]}).length > 0]}));"
+    )
+    out = subprocess.run([_NODE, "--input-type=module", "-e", script], capture_output=True, text=True, timeout=60,
+                         encoding="utf-8")
+    assert out.returncode == 0, out.stderr
+    got = json.loads(out.stdout)
+    assert got["lines"] == [["main", [[1, 2], [8, 2]], "#fbbf24", "7,5"],      # one line on: bright; an end near: dashed
+                            ["main", [[1, 2], [8, 2]], "#94a3b8", "2,5"]]      # none reads: grey, dotted
+    assert got["dots"] == [[0.9, 10], [0, 10], [0.9, 10], [0.9, 10]]           # the end only near is a ring
+    assert got["states"] == ["off", "gone", "on"]
+    assert got["why"] == ["", "", True, True]
+
+
+def test_the_overlay_is_offered_only_where_ripple_is_read_and_drawn_only_when_ticked():
+    www = _VIEWS.parent
+    panel = (www / "lights_panel.js").read_text(encoding="utf-8")
+    assert "_rippleHouse(){ return !!RIPPLE && this.state._rippleRead === true; }" in panel
+    assert 'if (s.ripple_enabled !== undefined) this.state._rippleRead = !!(s.ripple && s.ripple.active === true);' in panel
+    assert '...(this._rippleHouse() ? ["ripple_links"] : [])],' in panel
+    assert "ripple: this._rippleHouse() ? this._ripple() : null," in panel and "rippleOn: this.state._rippleAtlas === true," in panel
+    lm = (_VIEWS / "lights_map.js").read_text(encoding="utf-8")
+    assert 'const rippleOn = () => !!host.ripple && (DISPLAY ? flatShow("ripple_links") === true : host.rippleOn === true);' in lm
+    assert "...(rippleOn() ? host.ripple.underlay() : [])]" in lm
+    show = (_VIEWS / "live_aboard_show.js").read_text(encoding="utf-8")
+    assert '{ key: "ripple_links", group: "motion",' in show and 'link: "place", flat: true, dflt: false }' in show
+    assert 'r.key !== "puzzle" && r.key !== "ripple_links"' in (_VIEWS / "live_aboard.js").read_text(encoding="utf-8")
+    st = (_VIEWS / "settings.js").read_text(encoding="utf-8")
+    assert 'if (settings.ripple.active === true) kids.push(_rippleLinksList(ctx, el));' in st
+    assert 'if (settings.ripple && settings.ripple.active === true) {\n    roomPartRow("atlas_ripple_enabled",' in st
+    assert '"padspan_ha/ripple_links"' in st and "ripple_links" in (www / "panel.js").read_text(encoding="utf-8")

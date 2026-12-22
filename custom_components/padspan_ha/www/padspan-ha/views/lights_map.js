@@ -4526,6 +4526,10 @@ export function buildLightsMapCard(hostIn){
   // Energy line, per screen, off unless ticked; the classic layout has no ⋯ list: there the host's energyOn (Settings →
   // Atlas → Energy, house-wide) says it.
   const energyOn = () => !!host.energy && (DISPLAY ? flatShow("energy") === true : host.energyOn === true);
+  // Ripple's radio links (ripple_links.js through host.ripple, handed only where the house reads Ripple): the ⋯ list's
+  // line, per screen, off unless ticked; the classic layout has no ⋯ list: there the host's rippleOn (Settings → Atlas →
+  // Ripple's radio links). Drawn in the underlay, never pressed.
+  const rippleOn = () => !!host.ripple && (DISPLAY ? flatShow("ripple_links") === true : host.rippleOn === true);
   const sceneFlatHidden = () => flatShow("scenes") === false;
   const scenesFlat = () => { sceneRow.hide(sceneFlatHidden()); return scenesNow(); };
   // The drawers' Find active, Zoom and Save / Reset view act on Live Aboard
@@ -5237,9 +5241,11 @@ export function buildLightsMapCard(hostIn){
         automorphHardness: view.automorphLiveHardness !== undefined ? view.automorphLiveHardness : (host.automorphHardness || 0),
         automorphStyle: host.automorphStyle || "glow",
         automorphSubtlety: view.automorphLiveSubtlety !== undefined ? view.automorphLiveSubtlety : (host.automorphSubtlety || 0),
-        // Furnish's furniture (its own Show furniture button), and a scan's (the ⋯ list's "Furniture from scans", off unless ticked).
+        // Furnish's furniture (its own Show furniture button), and a scan's (the ⋯ list's "Furniture from scans", off unless ticked),
+        // and Ripple's radio links (rippleOn).
         underlay: ((u) => (u.length ? u : null))([...(abData && abFurn() ? _AB.underlayOf(abData) : []),
-                   ...(_AB && scanOn() && _AB.scanOf(abSlot) ? _AB.underlayOf({ pieces: _AB.scanOf(abSlot) }) : [])]),
+                   ...(_AB && scanOn() && _AB.scanOf(abSlot) ? _AB.underlayOf({ pieces: _AB.scanOf(abSlot) }) : []),
+                   ...(rippleOn() ? host.ripple.underlay() : [])]),
         // Live Aboard's own hinge, swing, type and Shown for a door, when it is on.
         doorOpenings: abData && abData.openings && typeof abData.openings === "object" ? abData.openings : null,
         // The sidebar Atlas draws a chosen floor alone, as big as the screen; Mapping keeps the others, faded.
@@ -6218,6 +6224,8 @@ export function buildLightsMapCard(hostIn){
               if (s && !s.tiles.length) out.scenes = M.setupLine("scenes", s.admin, typeof s.add === "function", null, s.kiosk);
               if (!tapLights()) out.light_taps = M.setupLine("light_taps", hp.admin === true, typeof hp.goTo === "function", null, hp.kiosk === true);
               if (sortedLevels.length < 2) out.other_floors = M.setupLine("other_floors", hp.admin === true, false, t("This house has one floor: there is nothing to fade."));
+              // Ripple's links once asked for (ticked), where none can be drawn: why, and the way to place the switches.
+              if (host.ripple && host.ripple.why()) out.ripple_links = M.setupLine("ripple_links", hp.admin === true, typeof hp.goTo === "function", host.ripple.why(), hp.kiosk === true);
               return out;
             },
             canGo,
