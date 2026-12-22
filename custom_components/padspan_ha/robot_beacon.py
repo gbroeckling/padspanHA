@@ -3078,6 +3078,15 @@ class BeaconEngine:
             return None                                  # an outline that can't be read is no small room
         return (room, round(m2, 2)) if 0.0 < m2 <= ROOM_READ_M2 else None
 
+    def _small_rooms_on(self) -> bool:
+        """robot.beacon.small_rooms on for any robovac of the house (robot_fleet.loaded, this one's own among them)."""
+        from .robot_fleet import loaded  # noqa: PLC0415 — it imports vacuum_import
+        for vs in [self.vs, *loaded(self.hass)]:
+            b = ((getattr(vs, "data", None) or {}).get("robot") or {}).get("beacon")
+            if isinstance(b, dict) and b.get("small_rooms") is True:
+                return True
+        return False
+
     def survey_kept(self, cells: list, floor_id: str) -> list:
         """This floor's survey cells as the program uses them. With robot.beacon.small_rooms on, a cell whose centre lies
         in a small room (_small_room) is set aside, and while it is it is no survey cell anywhere: not to pause at, not
@@ -3086,12 +3095,13 @@ class BeaconEngine:
         back if the switch goes off"). Decided as it is used, the manifest never changed by it: with the switch off every
         cell is back as it was, its visits with it. _grow lays cells by its own rules whatever the switch (cleaner than
         a second rule there: a cell laid in a small room while it is on is set aside the same way, and is there when it
-        goes off, as one laid before). The plan keeps a set-aside cell's clearance (survey_clear). Never raises: where a
-        room can't be named, every cell is kept."""
+        goes off, as one laid before). The house's cells and calibration are every robovac's, so they are set aside
+        while any robovac of the house has the switch on (_small_rooms_on). The plan keeps a set-aside cell's clearance
+        (survey_clear). Never raises: where a room can't be named, every cell is kept."""
         cells = list(cells or [])
-        if self.cfg().get("small_rooms") is not True:
-            return cells
         try:
+            if not self._small_rooms_on():
+                return cells
             return [c for c in cells if not (isinstance(c.get("x_m"), (int, float)) and isinstance(c.get("y_m"), (int, float))
                                              and self._small_room(floor_id, (float(c["x_m"]), float(c["y_m"]))))]
         except Exception:  # noqa: BLE001 — the survey as it is, as with the switch off

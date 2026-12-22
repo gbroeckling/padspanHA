@@ -672,6 +672,24 @@ async def test_the_stairwell_reference_cell_goes_on_from_the_cells_not_set_aside
     assert P.reference_cell([c for c in o["plan"]["by_id"].values()], stair) == PANTRY_CELL
 
 
+async def test_a_cell_is_set_aside_while_any_robovac_of_the_house_reads_small_rooms(rig, monkeypatch):
+    """Survey cells and calibration are the house's: robovac 2 with the switch on sets the Pantry's cell aside for
+    robovac 1 too, whose own switch is off; both off, it is back."""
+    from custom_components.padspan_ha import robot_fleet
+    from custom_components.padspan_ha import vacuum_import as VI
+    vs2 = VI.VacuumStore.__new__(VI.VacuumStore)
+    vs2.hass, vs2.data, vs2.robot_id = rig.hass, VI._default_data(), "2"
+    vs2.data["robot"]["beacon"] = {"on": True, "small_rooms": True}
+    monkeypatch.setattr(robot_fleet, "loaded", lambda hass: [rig.vs, vs2])
+    rig.cfg["small_rooms"] = False
+    cells = [_cell(PANTRY_CELL, "Pantry", 1), _cell(KITCHEN_CELL, "Kitchen", 2)]
+    rig.store.data["survey"] = {FLOOR: cells}
+    assert [c["id"] for c in rig.eng.survey_kept(cells, FLOOR)] == [KITCHEN_CELL]
+    assert rb.status_block(rig.hass, rig.vs)["counts"]["survey_total"] == 1
+    vs2.data["robot"]["beacon"]["small_rooms"] = False
+    assert rig.eng.survey_kept(cells, FLOOR) == cells and rb.status_block(rig.hass, rig.vs)["counts"]["survey_total"] == 2
+
+
 # ── after a restart ─────────────────────────────────────────────────────────────────────────────────────────────
 
 async def test_a_clean_cut_by_a_restart_still_gives_its_room_reading_its_point(rig):
