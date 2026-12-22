@@ -2421,10 +2421,12 @@ class PadSpanHaApp extends HTMLElement {
     });
   }
 
-  /** The Overview's parts that follow the poll in place: the tilted map's
-   *  markers (_isoUpdateObjects), the Flat map or room grid drawn again
-   *  (_mapRedraw: not within 3 s of a click or a drag on it), Who's where
-   *  and People in building. Never the whole Overview. */
+  /** The Overview's parts that follow the poll in place, each by its own
+   *  updater on its own element (data-padspan-poll, the element's
+   *  _padspanPoll; views/overview.js): the tilted map's markers, the Flat map
+   *  or room grid drawn again (not within 3 s of a click or a drag on it),
+   *  Who's where and People in building. Only those on screen, so no view's
+   *  draw can leave another's updater here. Never the whole Overview. */
   _overviewPolled(){
     // A kiosk Overview: the wall asked again (night dimming follows the sun on a wall nobody touches); a change of
     // wall or not (a tier, a setting) draws the Overview again in the other layout.
@@ -2433,13 +2435,12 @@ class PadSpanHaApp extends HTMLElement {
       this._ovWallOn();
       if (!!this.state._ovWall !== was) this._scheduleRender();
     }
-    // How long since the last press, drag, type or scroll: _mapRedraw holds off
-    // while something on the map keeps the focus only if that was lately.
+    // How long since the last press, drag, type or scroll: a map drawn again
+    // holds off while something on it keeps the focus only if that was lately.
     const quiet = this._lastUserInteraction ? performance.now() - this._lastUserInteraction : Infinity;
-    const busy = quiet < 3000;
-    for (const k of ["_isoUpdateObjects", "_mapRedraw", "_whosWhereUpdate", "_occupancyUpdate"]) {
-      if (k === "_mapRedraw" && busy) continue;
-      if (typeof this.state[k] === "function") { try { if (k === "_mapRedraw") this.state[k](quiet); else this.state[k](); } catch(e) {} }
+    const parts = this.$content ? this.$content.querySelectorAll("[data-padspan-poll]") : [];
+    for (const part of parts) {
+      if (typeof part._padspanPoll === "function") { try { part._padspanPoll(quiet); } catch(e) {} }
     }
   }
 
@@ -2624,7 +2625,7 @@ class PadSpanHaApp extends HTMLElement {
       this._updateBadges();
 
       // Re-render views that show live data.
-      // Overview uses its own efficient _isoUpdateObjects() path (no full rebuild)
+      // Overview uses its own efficient _overviewPolled() path (no full rebuild)
       // so it can safely update every 5s.  Other live views (follow, monitor) do
       // a full DOM rebuild which causes flicker — throttle those to every 35s.
       const _view = this.state.view;
@@ -2633,7 +2634,7 @@ class PadSpanHaApp extends HTMLElement {
       const _SLOW_INTERVAL = 20_000;   // the ~20 s cadence Follow/Monitor have always had in practice
 
       if(_fastViews.has(_view)){
-        // Overview: always re-render (uses _isoUpdateObjects or Preact diffing)
+        // Overview: always re-render (uses _overviewPolled or Preact diffing)
         const stale = this._lastGoodRender && (performance.now() - this._lastGoodRender > 10_000);
         const usePollMode = !stale || _view === "overview";
         this._scheduleRender(usePollMode);
@@ -6079,7 +6080,7 @@ class PadSpanHaApp extends HTMLElement {
     if(fromPoll && this.state.view === "maps" && (this.state.mapsTab === "upload" || this.state.mapsTab === "stack" || this.state.mapsTab === "edit")) return;
     // Overview: on polls, only update object dots (cheap) — don't rebuild the
     // entire isometric SVG which causes flicker + scroll reset.  The overview
-    // view registers state._isoUpdateObjects() during its initial render;
+    // view gives its map its own updater during its render (_overviewPolled);
     // calling it here replaces only the object dot layer while leaving the
     // static room geometry, floor plan image, and scanner markers untouched.
     // Resetting _lastGoodRender prevents the stale-check (10s) from triggering

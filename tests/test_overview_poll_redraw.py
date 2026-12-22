@@ -1,8 +1,8 @@
 # PadSpan HA — BLE Room-Presence Tracking for Home Assistant
 # Copyright (C) 2026 Garry Broeckling
 # Licensed under the GNU General Public License v3.0
-"""The Overview on the poll (panel.js _overviewPolled, views/overview.js
-_mapRedraw and People in building's 30 s).
+"""The Overview on the poll (panel.js _overviewPolled, views/overview.js: each
+part's own updater, the map drawn again and People in building's 30 s).
 
 tests/js/overview_poll_redraw.mjs runs the real Overview under the DOM shim on
 a house with no rooms drawn (the room grid, which does not update in place):
@@ -11,7 +11,9 @@ snapshot; an open Track Your Phone card stays the same node and open;
 occupancy_estimate and companion_discover are not asked again by the poll;
 People in building asks again only once its 30 s are up, and the Overview drawn
 again within them shows the last answer. The Rooms card counts the house's
-rooms, and the ones with a device in them now on the line under it.
+rooms, and the ones with a device in them now on the line under it. Two views
+drawing the same map (Pure Live's, then the Overview tab's): the first map's own
+updater still draws the first map, in its own place.
 """
 
 from __future__ import annotations
@@ -39,7 +41,7 @@ def polled() -> dict:
     return json.loads(lines[-1])
 
 
-@pytest.mark.parametrize("prefix", ["found:", "map:", "cards:", "calls:", "people:", "rooms:"])
+@pytest.mark.parametrize("prefix", ["found:", "map:", "cards:", "calls:", "people:", "rooms:", "own:"])
 def test_the_poll_redraws_only_the_live_parts(polled, prefix) -> None:
     got = [k for k in polled["cases"] if k.startswith(prefix)]
     assert got, (prefix, sorted(polled["cases"]))

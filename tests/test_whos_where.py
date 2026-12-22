@@ -49,8 +49,12 @@ def test_the_overview_shows_it_only_before_any_room_is_drawn() -> None:
     # The fabric is the truth (test_photo_divorce): a room drawn only on a
     # plan's photo (room_bounds) is deliberately not read here.
     assert 'const whosWhere = (dataMode === "live" && liveSnap && _noRoomsDrawn) ? whosWhereCard(ctx) : null;' in ov
-    # Cleared on every render, so a house that has drawn its rooms polls nothing for it.
-    assert ov.count("ctx.state._whosWhereUpdate = null;") == 1
+    # Its updater is the card's own (data-padspan-poll), so a house that has drawn its rooms,
+    # with no card on screen, polls nothing for it; and no other view's draw can take its place.
+    ww = _src(_WWW / "views" / "whos_where.js")
+    assert 'card._padspanPoll = () => { if (card.isConnected !== false) draw(); };' in ww
+    assert 'card.setAttribute("data-padspan-poll", "");' in ww
+    assert "_whosWhereUpdate" not in ov + ww
     # In both layouts, right under the heading.
     assert ov.count("      sampleBanner,\n      whosWhere,\n") == 1
     assert ov.count("    sampleBanner,\n    whosWhere,\n") == 1
@@ -62,7 +66,7 @@ def test_the_poll_keeps_it_current() -> None:
     # one helper does both (and People in building), at every poll site.
     helper = panel[panel.index("  _overviewPolled(){"):]
     helper = helper[:helper.index("\n  }\n")]
-    assert '"_isoUpdateObjects", "_mapRedraw", "_whosWhereUpdate", "_occupancyUpdate"' in helper
+    assert 'this.$content.querySelectorAll("[data-padspan-poll]")' in helper and "part._padspanPoll(quiet)" in helper
     assert panel.count("this._overviewPolled();") == 3
 
 

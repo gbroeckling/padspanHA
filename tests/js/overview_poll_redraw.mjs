@@ -16,6 +16,10 @@
 //            the last answer instead of asking
 //   rooms    the Rooms card counts the house's rooms, with how many have a
 //            device in them now on its own line
+//   own      each part's updater is its own element's (data-padspan-poll):
+//            Pure Live builds its map with this same render, then the
+//            Overview tab draws its own; the first map's updater still draws
+//            the first map, in its own place, and leaves the second alone
 //
 // usage: overview_poll_redraw.mjs <www/padspan-ha dir>
 // prints one JSON line: { cases: {name: result}, failures: [...] }
@@ -115,18 +119,24 @@ try {
   const body = card && card.children[1];
   if (body && body.style.display === "none") hdrText.parentNode.click();
   const map0 = mapOf();
+  // Each part's own updater (data-padspan-poll), as panel.js _overviewPolled finds them on screen.
+  const occCard = nodes().find(n => n.className === "card" && text(n).includes("People in building"));
   const occ0 = count("padspan_ha/occupancy_estimate"), disc0 = count("padspan_ha/companion_discover");
   check("found: the room grid as the map, the Track Your Phone card open, People and phones asked once",
-    !!map0 && !!body && body.style.display === "block" && occ0 === 1 && disc0 === 1 && typeof state._mapRedraw === "function",
-    { map: !!map0, body: body && body.style.display, occ0, disc0, redraw: typeof state._mapRedraw });
+    !!map0 && !!body && body.style.display === "block" && occ0 === 1 && disc0 === 1 && typeof map0._padspanPoll === "function"
+      && map0.hasAttribute("data-padspan-poll") && !!occCard && typeof occCard._padspanPoll === "function"
+      && !("_mapRedraw" in state) && !("_occupancyUpdate" in state) && !("_isoUpdateObjects" in state),
+    { map: !!map0, body: body && body.style.display, occ0, disc0, redraw: map0 && typeof map0._padspanPoll, occ: !!occCard });
 
   // A device new in the snapshot; the poll before 20 s draws nothing again.
   state.live.snapshot = snap([OBJ(1, "Keys", "Kitchen"), OBJ(2, "Wallet", "Den")]);
   now += 10_000;
-  state._mapRedraw(); state._occupancyUpdate(); await flush();
+  mapOf()._padspanPoll(Infinity); occCard._padspanPoll(); await flush();
   check("map: within 20 s the poll leaves the map as it is", mapOf() === map0);
   now += 11_000;
-  state._mapRedraw(); state._occupancyUpdate(); await flush();
+  mapOf()._padspanPoll(2_000); await flush();
+  check("map: within 3 s of a press or a drag the poll leaves the map as it is", mapOf() === map0);
+  mapOf()._padspanPoll(Infinity); occCard._padspanPoll(); await flush();
   const map1 = mapOf();
   check("map: after 20 s the device new in the snapshot shows, in a new map element where the old one was",
     !!map1 && map1 !== map0 && text(map1).includes("Wallet") && !text(map0).includes("Wallet") && !nodes().includes(map0), { has: map1 && text(map1).includes("Wallet") });
@@ -141,9 +151,9 @@ try {
     document.activeElement = knob;
     state.live.snapshot = snap([OBJ(1, "Keys", "Kitchen"), OBJ(2, "Wallet", "Den"), OBJ(3, "Bag", "Den")]);
     now += 21_000;
-    state._mapRedraw(5_000); await flush();
+    m._padspanPoll(5_000); await flush();
     const held = mapOf() === m;
-    state._mapRedraw(130_000); await flush();
+    m._padspanPoll(130_000); await flush();
     const went = mapOf() !== m && text(mapOf()).includes("Bag");
     document.activeElement = was;
     check("map: focus on it, used in the last 2 minutes: the swap waits; left longer: it goes ahead", held && went, { held, went });
@@ -153,10 +163,31 @@ try {
 
   // People in building's own 30 s.
   now += 10_000;
-  state._occupancyUpdate(); await flush();
+  occCard._padspanPoll(); await flush();
   check("people: once its 30 s are up, the poll asks People in building again, once",
     count("padspan_ha/occupancy_estimate") === occ0 + 1, calls);
   // The whole Overview drawn again within the 30 s (a settings save): the last answer, no new ask.
+  // Two views draw the same map: Pure Live's (built with this render, its
+  // map moved into its own viewport), then the Overview tab's. The first
+  // map's own updater draws the first map again, where it is, and leaves the
+  // second as it was: a slot on ctx.state held the second's, so Pure Live's
+  // poll redrew the Overview's map, off screen, and its own stood still.
+  {
+    const live = OV.render(ctx); await flush();
+    const liveMap = [live, ...all(live)].find(n => n.getAttribute && n.getAttribute("data-padspan-map") === "true");
+    const viewport = document.createElement("div");
+    viewport.appendChild(liveMap);
+    const tab = OV.render(ctx); await flush();
+    const tabMap = [tab, ...all(tab)].find(n => n.getAttribute && n.getAttribute("data-padspan-map") === "true");
+    state.live.snapshot = snap([OBJ(4, "Mitts", "Kitchen")]);
+    now += 21_000;
+    liveMap._padspanPoll(); await flush();
+    const liveNow = viewport.firstElementChild;
+    check("own: after the Overview tab draws its map, the first map's updater draws the first map again in its own place, the tab's left alone",
+      liveNow !== liveMap && liveNow.getAttribute("data-padspan-map") === "true" && text(liveNow).includes("Mitts")
+        && !text(tabMap).includes("Mitts") && [tab, ...all(tab)].includes(tabMap) && typeof liveNow._padspanPoll === "function",
+      { swapped: liveNow !== liveMap, has: text(liveNow).includes("Mitts"), tabHas: text(tabMap).includes("Mitts") });
+  }
   const again = OV.render(ctx);
   await flush();
   const people = [again, ...all(again)].find(n => n.className === "card" && text(n).includes("People in building"));

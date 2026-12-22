@@ -43,12 +43,14 @@ let now = 1_000_000;
 globalThis.performance = { now: () => now };
 let dots = 0;                           // round 7: the dots keep moving while the rebuild waits
 const p = {
-  state: { view: "overview", live: { snapshot: { suspended: false } }, _isoUpdateObjects() { dots++; } },
+  state: { view: "overview", live: { snapshot: { suspended: false } } },
   _lastSuspendState: true,              // the banner is showing
   _lastGoodRender: now,
   _lastUserInteraction: now - 1000,     // "Resume Normal" tapped 1 s ago
-  // Past the guards means the full rebuild was reached; stop there.
-  get $content() { throw new Error("rendered"); },
+  // The map on screen, with its own updater (_overviewPolled finds it). Past
+  // the guards means the full rebuild was reached (it checks the content is
+  // still in the page); stop there.
+  $content: { querySelectorAll: () => [{ _padspanPoll() { dots++; } }], get isConnected() { throw new Error("rendered"); } },
   shadowRoot: { querySelector: () => null },
   // 2026-11-13: each render first asks whether Setup is in the menu (owner's D4); not what this test is about.
   _setupInMenu: () => false, _setupMenuShown: false,

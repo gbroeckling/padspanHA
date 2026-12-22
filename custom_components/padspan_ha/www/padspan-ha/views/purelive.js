@@ -381,7 +381,7 @@ function MapViewport({ ctx, children }) {
   };
 
   // Imperative camera API (gap #16, best-in-class roadmap: search + fly-to).
-  // Exposed the SAME way _mapNode/ctx.state._isoUpdateObjects already bridge
+  // Exposed the SAME way _mapNode already bridges
   // out of this Preact tree, rather than prop-drilling a ref through the
   // component that renders the search box — that box lives as a SIBLING of
   // MapViewport in App, not a descendant, so a forwarded ref has nowhere to
@@ -597,12 +597,22 @@ function IsoMap({ ctx }) {
     const modelNow = ctx.state.model && ctx.state.model.room_geometry_m;
     if (_mapNode && _mapModelRef !== modelNow) _mapNode = null;
 
-    // If map is already mounted, update object dots on each poll
-    // (same as overview's _isoUpdateObjects) instead of leaving them stale.
+    // If map is already mounted, update it on each poll by ITS OWN updater
+    // (views/overview.js: the tilted map's dots, or a Flat map or room grid
+    // drawn again), never the Overview tab's: the tab draws its own map with
+    // its own updater, and calling that one moved the dots on a map no longer
+    // on screen, so people here stood still after any visit to the Overview.
     if (_mapNode && _mapNode.isConnected && _mapNode.parentNode === ref.current) {
-      if (typeof ctx.state._isoUpdateObjects === "function") {
+      if (typeof _mapNode._padspanPoll === "function") {
         try {
-          ctx.state._isoUpdateObjects();
+          _mapNode._padspanPoll();
+          // A map drawn again is a new element in the old one's place: hold
+          // that one, its Overview-only parts hidden as the first was.
+          const now = ref.current.firstElementChild;
+          if (now && now !== _mapNode && now.hasAttribute("data-padspan-map")) {
+            _cleanupMapElement(now);
+            _mapNode = now;
+          }
           // Re-apply counter-scaling to new object DOM nodes after swap.
           // Without this, replaced objects render at zoom-scaled size
           // until the next user zoom/pan event.

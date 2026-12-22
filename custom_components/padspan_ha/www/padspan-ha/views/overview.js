@@ -144,9 +144,9 @@ export function atlasHomeOn(ctx){
  *  <padspan-lights-app>), so both are the same screen. ONE element, kept on
  *  ctx.state across redraws: a fresh one per redraw would reload its map and
  *  restart its poll every time. It polls for itself; the panel's poll leaves
- *  it alone (no _isoUpdateObjects), and panel.js hands it each new hass. */
+ *  it alone (nothing in it carries data-padspan-poll), and panel.js hands it
+ *  each new hass. */
 function _renderAtlasHome(ctx){
-  ctx.state._isoUpdateObjects = null;
   let app = ctx.state._overviewAtlas;
   if (!app) {
     app = ctx.state._overviewAtlas = document.createElement("padspan-lights-app");
@@ -269,7 +269,7 @@ export function renderClassic(ctx){
 
   const dataMode = ctx.state.dataMode || "sample";
   // let, not const: the Flat map and the room grid are drawn again from the
-  // newest snapshot on the poll (_mapRedraw below), without the rest.
+  // newest snapshot on the poll (the map's own updater below), without the rest.
   let liveSnap = ctx.state.live?.snapshot || null;
 
   // When live mode is active but snapshot hasn't arrived yet, show placeholder.
@@ -278,16 +278,14 @@ export function renderClassic(ctx){
   const modeKnown = !!ctx.state._dataModeKnown;
   const liveLoading = (dataMode === "live" || !modeKnown) && !liveSnap;
 
-  // Before any room is drawn, who is where comes first; the card registers
-  // its own updater for the panel's poll (cleared here when it isn't shown).
-  ctx.state._whosWhereUpdate = null;
-  // The map's and the People card's poll updaters too: each part registers
-  // its own below when it is drawn. A flat map left the stacked map's
-  // updater from an earlier draw, so the poll moved markers on a map no
-  // longer on screen and never redrew the one that was.
-  ctx.state._isoUpdateObjects = null;
-  ctx.state._occupancyUpdate = null;
-  ctx.state._mapRedraw = null;
+  // Each part that follows the poll in place (the map, Who's where, People in
+  // building) carries its own updater on its own element: data-padspan-poll,
+  // with the updater as the element's _padspanPoll(quietMs). panel.js
+  // _overviewPolled calls those on screen; Pure Live calls its own map's.
+  // They were slots on ctx.state, which every Overview draw overwrote: Pure
+  // Live builds its map with this same render, so after a visit to the
+  // Overview tab its poll moved the dots on the Overview's map, no longer on
+  // screen, and its own people stood still.
   const _noRoomsDrawn = !Object.keys((ctx.state.model || {}).room_geometry_m || {}).length;
   const whosWhere = (dataMode === "live" && liveSnap && _noRoomsDrawn) ? whosWhereCard(ctx) : null;
   // The demo house says so, with the way back, where it can't be missed.
@@ -2382,8 +2380,9 @@ export function renderClassic(ctx){
       }
     }
 
-    // Expose the light updater for poll use
-    ctx.state._isoUpdateObjects = _updateIsoObjects;
+    // This map's own poll updater (the dots only), on its own element.
+    outer._padspanPoll = _updateIsoObjects;
+    outer.setAttribute("data-padspan-poll", "");
 
     // Initial load: show loading placeholder, defer heavy SVG build until DOM is ready
     // Set a flag so the 5s poll doesn't clobber us before the first build finishes
@@ -3237,15 +3236,17 @@ export function renderClassic(ctx){
   // Nothing else on the Overview is drawn again, so no card reloads, closes
   // or loses what is typed in it. It was never drawn again at all, so
   // nothing new showed on it until a click or a reload.
-  if (mapEl && typeof ctx.state._isoUpdateObjects !== "function") {
+  if (mapEl && typeof mapEl._padspanPoll !== "function") {
     let shown = mapEl, drawnAt = Date.now();
-    ctx.state._mapRedraw = (quietMs = Infinity) => {
-      if (!shown.parentNode || shown.isConnected === false || Date.now() - drawnAt < 20000) return;
+    const redraw = (quietMs = Infinity) => {
+      // Not within 3 s of a press or a drag (quietMs: panel.js _overviewPolled;
+      // Pure Live passes none).
+      if (quietMs < 3000 || !shown.parentNode || shown.isConnected === false || Date.now() - drawnAt < 20000) return;
       // Not while something on it has the focus (a slider let go, a box typed
-      // in), as long as it was used in the last 2 minutes (quietMs: panel.js
-      // _overviewPolled): a browser leaves the focus on what was tapped, and a
-      // wall screen tapped once must not stop showing new devices for good. The
-      // panel is in a shadow root, so its own activeElement, not the document's.
+      // in), as long as it was used in the last 2 minutes: a browser leaves
+      // the focus on what was tapped, and a wall screen tapped once must not
+      // stop showing new devices for good. The panel is in a shadow root, so
+      // its own activeElement, not the document's.
       const rootNode = typeof shown.getRootNode === "function" ? shown.getRootNode() : null;
       const focused = (rootNode && rootNode.activeElement) || (typeof document !== "undefined" ? document.activeElement : null);
       if (quietMs < 120000 && focused && focused !== shown && typeof shown.contains === "function" && shown.contains(focused)) return;
@@ -3255,11 +3256,17 @@ export function renderClassic(ctx){
       const next = renderIsoFloorStack();
       if (!next) return;
       next.setAttribute("data-padspan-map", "true");
+      // The new map takes this updater with it, unless it is the tilted map,
+      // drawn now that rooms are (it carries its own, which moves its dots).
+      if (typeof next._padspanPoll !== "function") {
+        next._padspanPoll = redraw;
+        next.setAttribute("data-padspan-poll", "");
+      }
       shown.parentNode.replaceChild(next, shown);
       shown = next;
-      // The rooms got drawn meanwhile: the tilted map updates itself from here on.
-      if (typeof ctx.state._isoUpdateObjects === "function") ctx.state._mapRedraw = null;
     };
+    mapEl._padspanPoll = redraw;
+    mapEl.setAttribute("data-padspan-poll", "");
   }
   if (mapEl && !liveLoading) _ovShown(ctx, isBasic ? [_ovForm, "basic"] : [_ovForm]);
 
@@ -4361,11 +4368,12 @@ export function renderClassic(ctx){
       if (last.res) _fill(last.res);
       if (!last.busy && (!last.res || Date.now() - last.at >= 30000)) _occLoad(true);
     }
-    ctx.state._occupancyUpdate = () => {
+    occCard._padspanPoll = () => {
       const last = _occLast();
       if (occCard.isConnected === false || last.busy || Date.now() - last.at < 30000) return;
       _occLoad(false);
     };
+    occCard.setAttribute("data-padspan-poll", "");
 
     // Click → detail modal
     occCard.addEventListener("click", async () => {

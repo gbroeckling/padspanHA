@@ -28,7 +28,7 @@ const tagOf = (n) => n && n.children && n.children[0] ? String(n.children[0].tag
 const out = {
   proOn: OV.atlasHomeOn(pro), freeOn: OV.atlasHomeOn(ctx("free", true)), proOff: OV.atlasHomeOn(ctx("pro", false)),
   bright: OV.atlasHomeOn(ctx("bright", true)),
-  atlasTag: tagOf(a), sameElement: a.children[0] === b.children[0], noDots: pro.state._isoUpdateObjects === null,
+  atlasTag: tagOf(a), sameElement: a.children[0] === b.children[0], noDots: !(a.querySelectorAll ? a.querySelectorAll("[data-padspan-poll]") : []).length && !("_isoUpdateObjects" in pro.state),
 };
 const sw = OV.liveSwitch(pro);
 const btns = sw.children;
