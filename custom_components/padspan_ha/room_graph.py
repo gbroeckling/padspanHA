@@ -60,7 +60,7 @@ from __future__ import annotations
 
 import hashlib
 import math
-from collections import deque
+from collections import Counter, deque
 from typing import Any, Callable
 
 from .const import OUTDOOR_FLOOR_NAMES
@@ -568,13 +568,16 @@ def derive(house: House, *, barriers: Any = (), openings: Any = None, pieces: An
         # enough in more than one clean (vacuum_findings.ways: as vacuum_findings.doors groups them to ask about a door).
         if any({lk["a"], lk["b"]} == {a, b} and lk["kind"] in WALK and lk["enabled"] for lk in out):
             continue
-        for _kind, g in vf.ways(cs)[2]:
+        along, _span, groups = vf.ways(cs)
+        for kind, g in groups:
             if len(g) < CROSS_MIN or len({str(c.get("outing") or "") for c in g}) < CLEANS_MIN:
                 continue
-            mid = sorted(g, key=lambda c: c["mid"][0])[len(g) // 2]
-            mx, my = sum(c["mid"][0] for c in g) / len(g), sum(c["mid"][1] for c in g) / len(g)
-            out.append(_link("passage", a, b, fl, fl, "robovac", f"crossing:{fl}:{a}|{b}:{round(mx)}:{round(my)}",
-                             [_pt(mid["a"]), _pt(mid["b"])]))
+            # Its line along the boundary, centred on the crossings' mean (vacuum_findings.doorway, as doors() draws
+            # one), so it stays put as crossings are added. An open space is the pair's one way (ways() gives one at
+            # most): its id is the pair's; a doorway's is its place.
+            (mx, my), seg, w = vf.doorway(g, along, kind == "open_space")
+            ref = f"crossing:{fl}:{a}|{b}" + ("" if kind == "open_space" else f":{round(mx)}:{round(my)}")
+            out.append(_link("passage", a, b, fl, fl, "robovac", ref, seg, w))
     seen_loft = {frozenset((lk["a"], lk["b"])) for lk in out if lk["kind"] == "loft"}
     for up, (fu, P) in sorted(house.polys.items()):
         if house.elev(fu) is None or is_outdoor(fu):
@@ -606,7 +609,9 @@ def merge(stored: Any, derived: list[dict]) -> tuple[dict[str, Any], bool]:
     derived one no longer derived from anything goes. A derived link that moved a little (a robovac map read again), or
     whose id changed with a room's name, is matched to the stored one by what it came from and its rooms (and, where it
     has a place, SAME_M), and keeps its id: every one matched by its id first, so a near one never takes another's.
-    The owner's first under MAX_LINKS. (stored, changed)."""
+    A robovac's way is where it was measured to be and moves as more is measured (a doorway's crossings spreading into
+    an open space): where it is the one of its kind between two rooms, stored and derived, it is that one wherever it
+    moved. The owner's first under MAX_LINKS. (stored, changed)."""
     old = clean(stored)["links"]
     by_id = {lk["id"]: lk for lk in old}
     ds = [d for d in map(clean_link, derived) if d]
@@ -616,13 +621,18 @@ def merge(stored: Any, derived: list[dict]) -> tuple[dict[str, Any], bool]:
         if d["id"] in by_id and d["id"] not in used:
             match[i] = by_id[d["id"]]
             used.add(d["id"])
+    def kin(x: dict) -> tuple:
+        return x["source"], _family(x), frozenset((x["a"], x["b"]))
+    n_old, n_new = Counter(map(kin, old)), Counter(map(kin, ds))
     for i, d in enumerate(ds):
         if i in match:
             continue
         m = _mid(d)
+        alone = d["source"] == "robovac" and n_old[kin(d)] == n_new[kin(d)] == 1
         for o in old:
-            if (o["id"] not in used and o["source"] == d["source"] and _family(o) == _family(d) and {o["a"], o["b"]} == {d["a"], d["b"]}
-                    and ((m is None and _mid(o) is None) or (m is not None and _mid(o) is not None and math.dist(m, _mid(o)) <= SAME_M))):
+            if (o["id"] not in used and kin(o) == kin(d)
+                    and (alone or (m is None and _mid(o) is None)
+                         or (m is not None and _mid(o) is not None and math.dist(m, _mid(o)) <= SAME_M))):
                 match[i] = o
                 used.add(o["id"])
                 break
@@ -924,6 +934,14 @@ def compare(sittings: list[list[tuple[str, str]]], old: Callable, new: Callable)
     return out
 
 
+def judged(links: list[dict], by: str | None) -> list[dict]:
+    """The links a set of spots can judge (judge()'s "by"), and so the ones the vote may read on its verdict
+    (room_connections.usable): the robovac's spots never judge the links worked out of the robovac's own driving (source
+    robovac: its map's passages, its tracks from room to room), which would only agree with themselves. Where the
+    robovac's spots decided, those links stay out of the vote until the owner's spots can judge them."""
+    return [lk for lk in links if by != "robot" or lk.get("source") != "robovac"]
+
+
 def _clear(won: int, lost: int) -> bool:
     """An exact one-sided sign test: more spots won than lost, as many or more won no likelier than ODDS were the two
     rules as good (each spot that differs a coin's toss)."""
@@ -939,8 +957,8 @@ def judge(points: list[dict], site: Any, geometry: dict, links: list[dict], *, k
     rules replayed over them. {"use", "why" ("better", "kept", "too_few"), "by", "moves", "before", "after", "won",
     "lost", "changes_before", "changes_after", "sig"}: used only when clearly better on the deciding set (the owner's
     spots, the robovac's where those are too few) and not clearly worse on the other. The robovac's spots are replayed
-    without the links worked out of its own tracks (source robovac, from its crossings): those would only agree with
-    themselves. fabric_judge tests MAX_SPOTS of a set at most: here whole sittings (as many as that holds, the last cut
+    without the links worked out of its own driving (judged()), and where they decide, the vote reads the links without
+    them too. fabric_judge tests MAX_SPOTS of a set at most: here whole sittings (as many as that holds, the last cut
     short), since spots picked one by one leave a sitting's neighbours far apart in time, which the replay would take
     for one vote window after the next."""
     import random  # noqa: PLC0415
@@ -953,8 +971,7 @@ def judge(points: list[dict], site: Any, geometry: dict, links: list[dict], *, k
 
     def rule(graph: Graph) -> Callable[[str, str], str]:
         return lambda a, b: graph.level(a, b) or old(a, b)
-    new = {"own": rule(Graph(links, cs, geometry)),
-           "robot": rule(Graph([lk for lk in links if _family(lk) != "crossing"], cs, geometry))}
+    new = {name: rule(Graph(judged(links, name), cs, geometry)) for name in ("own", "robot")}
 
     when: dict[str, tuple[str, float]] = {}
     for src in (points or [], readings or []):

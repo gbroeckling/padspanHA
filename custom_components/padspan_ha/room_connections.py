@@ -57,15 +57,17 @@ def stored(hass: HomeAssistant) -> dict[str, Any]:
     return rg.clean(_raw(hass))
 
 
-def usable(hass: HomeAssistant) -> list[dict] | None:
-    """The stored links the room vote reads: while the setting is on and the house's own test (fabric_refresh.py)
-    found these very links better; else None."""
+def usable(hass: HomeAssistant) -> tuple[list[dict], str] | None:
+    """The stored links the room vote reads, and their signature: while the setting is on and the house's own test
+    (fabric_refresh.py) found these very links better, the ones that test could judge (room_graph.judged: without the
+    robovac's own where its spots decided); else None."""
     if not on(hass):
         return None
     from .fabric_refresh import radio  # noqa: PLC0415
     links = stored(hass)["links"]
     test = radio(hass).get("connections") or {}
-    return links if test.get("use") is True and test.get("sig") == rg.signature(links) else None
+    sig = rg.signature(links)
+    return (rg.judged(links, test.get("by")), sig) if test.get("use") is True and test.get("sig") == sig else None
 
 
 def house(mdl: Any) -> rg.House:

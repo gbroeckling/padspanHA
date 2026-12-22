@@ -4843,12 +4843,13 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         them (made with the rooms as drawn then), or the rooms' centres (a room redrawn, or moved to another floor)."""
         try:
             from . import room_connections as _rc  # noqa: PLC0415
-            links = _rc.usable(self.hass)
-            if links is None:
+            got_links = _rc.usable(self.hass)
+            if got_links is None:
                 return None
+            links, sig = got_links
             from . import room_graph as _rg  # noqa: PLC0415
             from .fabric_refresh import radio as _radio  # noqa: PLC0415
-            key = (_rg.signature(links), _radio(self.hass).get("made"), sorted(self._room_centroids.items()), self._use_metres)
+            key = (sig, len(links), _radio(self.hass).get("made"), sorted(self._room_centroids.items()), self._use_metres)
             got = self._room_graph
             if got is None or got[0] != key:
                 mdl = self.hass.data.get(DOMAIN, {}).get(DATA_MODEL)

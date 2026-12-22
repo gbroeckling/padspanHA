@@ -141,8 +141,9 @@ Raum, in den sie schaut, und ein Wechsel über eine Grenze im offenen Wohnbereic
 Abstimmung ab, statt einer starken Messung zu folgen. Wechsel in ein anderes
 Stockwerk bleiben den Regeln des Stockwerks. Es wird nur genutzt, wo PadSpans eigener Test auf deinen
 Kalibrierpunkten und denen des Saugroboters (nur denen des Saugroboters, wo es keine anderen gibt) es
-klar besser findet als die übliche Regel (Räume 8 m auseinander); die Zeile unter Raumverbindungen
-sagt, was der Test fand.
+klar besser findet als die übliche Regel (Räume 8 m auseinander); wo nur die Punkte des Saugroboters
+es testen, bleiben die Wege aus seinem eigenen Fahren außen vor, weil seine Punkte sie nicht testen
+können. Die Zeile unter Raumverbindungen sagt, was der Test fand.
 
 ## Ein Empfänger, der die Nachbarn hört
 

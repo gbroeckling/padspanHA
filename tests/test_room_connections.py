@@ -277,12 +277,45 @@ def test_in_use_is_what_the_vote_reads(monkeypatch):
     hass.data[DOMAIN][DATA_CALIBRATION] = cal
     c = _Conn()
     _run(RC.ws_room_connections_get(hass, c, {"id": 1}))
-    assert c.result["changed"] is True and c.result["in_use"] is True and RC.usable(hass) == rg.clean(stored)["links"]
+    assert c.result["changed"] is True and c.result["in_use"] is True
+    assert RC.usable(hass) == (rg.clean(stored)["links"], rg.signature(stored["links"]))
     cal.data["radio"]["connections"]["sig"] = rg.signature(view["links"])     # judged for the view, not what is stored
     _run(RC.ws_room_connections_get(hass, c, {"id": 2}))
     assert c.result["in_use"] is False and RC.usable(hass) is None
     hass.data[DOMAIN][DATA_SETTINGS].data[RC.SETTING] = False
     assert RC.usable(hass) is None
+
+
+def test_where_the_robovacs_spots_decided_the_vote_reads_no_robovac_way(monkeypatch):
+    hass, mdl = _hass(monkeypatch, on=True)
+    view, _ = _run(RC.async_view(hass))
+    mdl.data[rg.KEY] = view
+    assert any(lk["source"] == "robovac" for lk in view["links"])
+    verdict = {"use": True, "why": "better", "sig": rg.signature(view["links"])}
+    hass.data[DOMAIN][DATA_CALIBRATION] = SimpleNamespace(data={"radio": {"connections": {**verdict, "by": "robot"}}})
+    links, sig = RC.usable(hass)
+    assert sig == verdict["sig"] and links == [lk for lk in rg.clean(view)["links"] if lk["source"] != "robovac"]
+    hass.data[DOMAIN][DATA_CALIBRATION].data["radio"]["connections"]["by"] = "own"
+    assert RC.usable(hass)[0] == rg.clean(view)["links"]
+
+
+def test_an_edit_made_while_the_set_command_works_them_out_is_kept(monkeypatch):
+    hass, mdl = _hass(monkeypatch)
+    view, _ = _run(RC.async_view(hass))
+    mdl.data[rg.KEY] = view
+    door = next(lk for lk in view["links"] if lk["kind"] == "door" and {lk["a"], lk["b"]} == {"Hall", "Kitchen"})
+    stairs = next(lk for lk in view["links"] if lk["kind"] == "stairs")
+    real = RC.async_derive
+
+    async def slow(h):
+        out = await real(h)
+        mdl.data[rg.KEY] = rg.edit(mdl.data[rg.KEY], {"do": "set", "id": door["id"], "enabled": False}, {})[0]
+        return out
+    monkeypatch.setattr(RC, "async_derive", slow)
+    c = _Conn()
+    _run(RC.ws_room_connections_set(hass, c, {"id": 1, "do": "set", "link": stairs["id"], "enabled": False}))
+    got = {lk["id"]: lk["enabled"] for lk in mdl.data[rg.KEY]["links"]}
+    assert c.error is None and got[door["id"]] is False and got[stairs["id"]] is False
 
 
 def test_one_reader_of_the_setting():
@@ -293,6 +326,36 @@ def test_one_reader_of_the_setting():
     assert [p.name for p in root.glob("*.py") if read.search(p.read_text(encoding="utf-8"))] == []
     assert "def connections_on" not in (root / "fabric_refresh.py").read_text(encoding="utf-8")
     assert 'get(SETTING) is True' in (root / "room_connections.py").read_text(encoding="utf-8")
+
+
+def test_a_house_with_only_its_robovacs_spots_is_judged_by_the_real_test(monkeypatch):
+    # Nothing stubbed between the radio model's run and room_graph.judge: no calibration spot, one robovac clean.
+    from custom_components.padspan_ha import fabric_judge as fj
+    from custom_components.padspan_ha import robot_tighten
+    from custom_components.padspan_ha import vacuum_import as vi
+    from tests.test_radio_model import _house, _robot, _settle
+    h = _house([])
+    h.now = 1000.0
+    monkeypatch.setattr(fr.time, "monotonic", lambda: h.now)
+    clean = [{**p, "collected_at": f"2026-11-01T10:{i:02d}:00+00:00", "outing": "bo_1"} for i, p in enumerate(_robot(n=40))]
+
+    async def _robovac(_hass):
+        return copy.deepcopy(clean)
+    monkeypatch.setattr(fr, "_readings", _robovac)
+    monkeypatch.setattr(vi, "count_event_daily", lambda hass, w: None)
+
+    async def _told(_hass):
+        return None
+    monkeypatch.setattr(robot_tighten, "async_fabric_changed", _told)
+    links = [rg._link("door", "Kitchen", "Hall", "main", "main", "owner", "o1"),
+             rg._link("door", "Office", "Bedroom", "main", "main", "owner", "o2")]
+    h.hass.data[DOMAIN][DATA_SETTINGS] = SimpleNamespace(data={"positioning_room_connections": True})
+    h.hass.data[DOMAIN][DATA_MODEL].data = {rg.KEY: {"version": 1, "links": links}}
+    assert _run(_settle(h, fr.FIRST_S + fr.SETTLE_S + fr.LOOK_S)) == 1
+    r = h.cal.data["radio"]
+    v = r["connections"]
+    assert r["why"] == "too_few" and v["by"] == "robot" and v["moves"] >= fj.ROBOT_MIN and v["why"] in ("better", "kept")
+    assert v["sig"] == rg.signature(rg.clean({"links": links})["links"])
 
 
 def test_a_house_with_only_its_robovacs_spots_gets_the_connections_judged(monkeypatch):

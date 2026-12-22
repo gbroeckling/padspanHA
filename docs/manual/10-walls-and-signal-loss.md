@@ -130,7 +130,9 @@ may be open to each other), so does a move between a loft and the room it looks 
 across an open-plan divider waits for the vote instead of following one strong reading. Moves to
 another floor are left to the floor's own rules. It is used only where PadSpan's own test, on your
 calibration spots and the robovac's (the robovac's alone where it has no others), finds it clearly
-better than the usual rule (rooms 8 m apart); the row in Room connections says what the test found.
+better than the usual rule (rooms 8 m apart); where only the robovac's spots test it, the ways worked
+out from the robovac's own driving are left out, as its spots cannot test them. The row in Room
+connections says what the test found.
 
 ## A receiver that hears the neighbours
 

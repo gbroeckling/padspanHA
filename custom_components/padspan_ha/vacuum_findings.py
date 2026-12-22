@@ -604,6 +604,19 @@ def ways(cs: list[dict]) -> tuple[tuple[float, float], float, list[tuple[str, li
     return (vx, vy), span, [("doorway", g) for g in clusters]
 
 
+def doorway(g: list[dict], along: tuple[float, float], open_space: bool = False) -> tuple[tuple[float, float], list[list[float]], float]:
+    """Where a group of crossings (ways()) goes through: its middle (the crossings' mean), a line along the boundary
+    centred there, and the line's width: the crossings' spread along the boundary and half a metre, within DOOR_W, for a
+    doorway; the spread itself for an open space."""
+    vx, vy = along
+    mx, my = statistics.fmean(q["mid"][0] for q in g), statistics.fmean(q["mid"][1] for q in g)
+    pr = [q["mid"][0] * vx + q["mid"][1] * vy for q in g]
+    spread = max(pr) - min(pr)
+    w = max(spread, DOOR_W[0]) if open_space else min(DOOR_W[1], max(DOOR_W[0], spread + 0.5))
+    seg = [[round(mx - vx * w / 2, 3), round(my - vy * w / 2, 3)], [round(mx + vx * w / 2, 3), round(my + vy * w / 2, 3)]]
+    return (mx, my), seg, w
+
+
 def doors(trks, rooms: dict, barriers: list[dict]) -> list[dict]:
     """Questions about doors and openings, from where the robot crossed between rooms."""
     cx = crossings(trks, rooms)
@@ -624,10 +637,7 @@ def doors(trks, rooms: dict, barriers: list[dict]) -> list[dict]:
         for _kind, g in groups:
             if len(g) < CROSS_MIN:
                 continue
-            mx, my = statistics.fmean(q["mid"][0] for q in g), statistics.fmean(q["mid"][1] for q in g)
-            pr = [q["mid"][0] * vx + q["mid"][1] * vy for q in g]
-            w = min(DOOR_W[1], max(DOOR_W[0], (max(pr) - min(pr)) + 0.5))
-            seg = [[round(mx - vx * w / 2, 3), round(my - vy * w / 2, 3)], [round(mx + vx * w / 2, 3), round(my + vy * w / 2, 3)]]
+            (mx, my), seg, w = doorway(g, (vx, vy))
             hit = None
             for b in barriers or ():
                 if not _barrier_ok(b, fl) or str(b.get("material") or "").lower() == "open":

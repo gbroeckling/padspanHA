@@ -164,6 +164,36 @@ def test_a_robovac_way_is_one_place_crossed_in_more_than_one_clean():
                 if lk["source"] == "robovac"]
 
 
+def test_a_robovac_way_the_owner_turned_off_stays_off_as_its_crossings_grow():
+    # A north-south boundary (x = 8): the way's line is centred on the crossings' mean whatever their order, and the
+    # owner's "off" holds as one doorway's crossings grow into an open space and on.
+    house = _house()
+
+    def refresh(view, cs):
+        return rg.merge(view, rg.derive(house, crossings=cs))[0]
+    first = _cross(3, (8, 5), ["c1", "c2"])
+    view = refresh(None, first)
+    lk = next(x for x in view["links"] if x["source"] == "robovac")
+    assert rg._mid(lk) == pytest.approx((8, 5)) and lk["line_m"][0][0] == lk["line_m"][1][0] == 8   # along the wall
+    view, _ = rg.edit(view, {"do": "set", "id": lk["id"], "enabled": False}, {})
+    six = first + _cross(3, (8, 7.5), ["c3", "c4"])
+    ten = six + _cross(2, (8, 6), ["c5"]) + _cross(2, (8, 9), ["c6"])
+    for cs in (six, ten, ten[::-1]):
+        view = refresh(view, cs)
+        assert [(x["id"], x["enabled"]) for x in view["links"] if x["source"] == "robovac"] == [(lk["id"], False)]
+    # Not turned off: an open space keeps one id however many crossings it has, in whatever order they come.
+    ids = {x["id"] for cs in (six, ten, ten[::-1]) for x in refresh(None, cs)["links"] if x["source"] == "robovac"}
+    assert len(ids) == 1
+
+
+def test_the_robovacs_spots_never_judge_the_robovacs_own_ways():
+    links = rg.merge(None, _derived())[0]["links"]
+    mine = [lk for lk in links if lk["source"] == "robovac"]
+    assert {lk["from"].split(":")[0] for lk in mine} == {"robovac", "crossing"}       # its map's and its tracks'
+    assert rg.judged(links, "own") == links and rg.judged(links, None) == links
+    assert rg.judged(links, "robot") == [lk for lk in links if lk["source"] != "robovac"]
+
+
 def test_a_loft_is_worked_out_from_heights_where_no_edge_is_drawn():
     links = rg.derive(_house())                       # nothing drawn: outlines and heights alone
     lofts = [lk for lk in links if lk["kind"] == "loft"]

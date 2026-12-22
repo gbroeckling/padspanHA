@@ -40,13 +40,13 @@ def _lk(a, b, kind, fa="g", fb="g"):
 DOORS = [_lk("Kitchen", "Hall", "door"), _lk("Pantry", "Hall", "door")]
 
 
-def _coord(on=True, links=DOORS, use=True, sig=None) -> PresenceCoordinator:
+def _coord(on=True, links=DOORS, use=True, sig=None, by="own") -> PresenceCoordinator:
     hass = MagicMock()
     st = MagicMock()
     st.data = {**DEFAULT_SETTINGS, "positioning_room_connections": on}
     model = SimpleNamespace(data={rg.KEY: {"version": 1, "links": list(links)}}, adjacency=lambda: {},
                             room_geometry_m=lambda: dict(GEO))
-    cal = SimpleNamespace(data={"radio": {"connections": {"use": use, "sig": sig or rg.signature(links)}}})
+    cal = SimpleNamespace(data={"radio": {"connections": {"use": use, "by": by, "sig": sig or rg.signature(links)}}})
     hass.data = {DOMAIN: {DATA_SETTINGS: st, DATA_MODEL: model, DATA_CALIBRATION: cal}}
     c = PresenceCoordinator(hass)
     c.update_interval = timedelta(seconds=5)
@@ -90,6 +90,13 @@ def test_a_move_between_rooms_with_no_way_between_them_waits_for_every_vote():
 def test_a_move_through_a_door_is_as_quick_as_before():
     links = DOORS + [_lk("Kitchen", "Pantry", "door")]
     assert _move(_coord(links=links)) == _move(_coord(on=False, links=links))
+
+
+def test_where_the_robovacs_spots_decided_its_own_ways_stay_out_of_the_vote():
+    robovac = [{**lk, "source": "robovac"} for lk in DOORS]
+    off = _move(_coord(on=False, links=robovac))
+    assert _move(_coord(links=robovac, by="robot")) == off                 # judged without them: read without them
+    assert _move(_coord(links=robovac, by="own")) > off                    # the owner's spots judged them
 
 
 def test_nothing_changes_while_the_house_test_has_not_found_it_better():
