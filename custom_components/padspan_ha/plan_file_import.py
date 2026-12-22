@@ -507,32 +507,43 @@ _CENTRE_WORDS = frozenset({"CNTR", "CENTERLINE", "CENTERLINES", "CENTRELINE", "C
 TOUCH_M = 0.01            # lines of one door, window or piece of furniture meet: this near (two doors' swings may cross)
 OPENING_NEAR_M = 0.2      # a door's or window's points this near a wall's line are in that wall
 OPENING_MIN_M = 0.3       # ...and span at least this along it, or it is no opening
-# A room's outline from imperfect wall segments (the owner's open-plan living room and kitchen, 2026-12-21; the review's
-# "one method, not a stack of rules"), in one decision, _outline's:
-#   1. the ring: the cheapest closed chain of the scanned walls, end to end, no join longer than the widest doorless
-#      opening a house has (PASSAGE_M); of two as cheap, the larger. Walls off it inside are partitions, outside strays.
-#   2. each join by the walls' own geometry (_join): where their lines meet within reach of both ends, a wall the phone
-#      missed, rebuilt along those lines (a corner, a step, one wall measured in two; never squared); else an opening.
-#   3. each opening by what is behind it: where walls behind it close a pocket by joins no longer than a missed piece of
-#      wall (OUTLINE_JOIN_M), the pocket is the room's own (an alcove, a bay, a chimney recess: research 2026-12-21) and the
-#      outline goes round it; else it opens onto another space, a passage, or glass the phone saw through: kept as a
-#      passage to confirm. A door's or window's symbol standing in it names it (glass closes it as a wall).
-# The lengths, from how houses are built:
+# A room's outline from imperfect wall segments (the owner's open-plan living room and kitchen, 2026-12-21; reviews of
+# 2026-12-21: "one method, not a stack of rules", "real scans are noisy"). The room is what the walls enclose, read in
+# one way for every case (_outline, _enclose):
+#   1. an end within a wall's thickness (WALL_M) of another wall stands on it (a scan's ends land a few centimetres off;
+#      two rooms scanned on their own give the wall between them twice): joined to it, at the corner where their lines
+#      cross when they turn, else at its nearest point (a kink, an overlap: never squared);
+#   2. from each end left free to the wall ends nearest it, a wall the scan may have missed (_bridges): between two free
+#      ends round the corner where their walls' lines cross, where it lies ahead of both (it extends both walls; A1);
+#      else straight, end to end (to a corner or junction too, a gap running to it), where that runs on from the walls
+#      ending there and never back along one. Up to a missed piece of wall (OUTLINE_JOIN_M) long, or round a corner, it
+#      is wall; longer, up to the widest doorless opening (PASSAGE_M), a passage;
+#   3. walls and bridges cut the floor into faces (_faces), and the faces they enclose are the room, but for a pocket (a
+#      face less than half of whose edge is scanned wall) the two readings of a gap disagree on: one that meets the
+#      outside only across gaps and the room across a scanned wall (a chimney breast whose sides were missed) is outside,
+#      the outline going round it by walls and missed pieces; one that meets the room only across gaps and the outside
+#      across a scanned wall (an alcove, a bay, a hall glimpsed through a doorway) is the room's only if the owner says
+#      so: kept, its mouth flagged to confirm, unless it is open beyond (a passage out of it). A pocket thinner on
+#      average than a wall is thick is no space either way: the outline runs across its mouth (a stub by a doorway);
+#   4. the outline traced round the faces kept, a corner within a scan's noise of a straight line dropped (NOISE_M);
+#      each passage on it kept as an opening to confirm. Faces enclosed apart from it are said, never dropped silently.
+# The work is bounded: each end looks at its nearest free ends only, every lookup by cells (a whole floor: a second).
+# The lengths, from how houses are built (none from any one scan):
 OUTLINE_JOIN_M = 1.0      # a missed piece of wall, joined as wall: no wider than a single door's opening with its frame
-                          # (a 0.9 m leaf); a doorway the phone saw comes as its own door or opening (the first real scan
-                          # missed a 0.71 m piece)
+                          # (a 0.9 m leaf); a doorway the phone saw comes as its own door or opening
 PASSAGE_M = 1.5           # the widest doorless opening between rooms: a double doorway (two 0.76 m leaves); wider, the
                           # drawing is open or a wall was never seen, and the scan stays without an outline (said why)
-CORNER_ON_M = 0.15        # half an outside wall's thickness (about 0.3 m): an end this near where two walls' lines cross
-                          # is on that corner, and the gap beyond it runs along a wall
+WALL_M = 0.3              # an outside wall's thickness, the thickest a house has: an end this near another wall is on it,
+                          # and a pocket thinner than this on average is inside a wall, no space
+CORNER_ON_M = WALL_M / 2  # half of it: a corner may lie this far behind an end, a bridge start this far back along its
+                          # wall, and still extend it
 STRAY_SHARE = 0.5         # walls outside the outline (a stub, a glimpse of the hall through a doorway) at most this share of
-                          # the outline's own walls: more, and the outline is one room of a floor whose other rooms lie
-                          # outside it. Walls inside it are its rooms' partitions (a wall between two scanned rooms arrives
-                          # from each side: twice)
+                          # its length: more, and the outline is one room of a floor whose other rooms lie outside it
 OPEN_LOOK_M = 6.0         # how wide a gap is looked for to say why an outline stays open (said, never closed)
-_RING_STEPS = 20000       # the ring search's steps at most (a scan's walls: a few dozen; a whole floor's: cut short here)
-_RING_STARTS = 3          # ...from each of this many of the longest walls
-_STEP_M = 0.1             # two walls in line further apart than this across: a step between them, a corner each
+NOISE_M = 0.06            # a scan's noise: each end up to 2 cm off on either axis, so one wall measured in two pieces may
+                          # stand this far apart across (a step under it is no step; a curve's or a kink's corners stand out)
+_NEAR_ENDS = 8            # each free end bridged to this many of its nearest free ends at most (a scan: one or two)
+_EPS_M = 0.002            # points this near are one point of the walls' drawing
 _GRID_M = 1.0             # the cells wall lines are kept in, to look only near a door or window
 _TOUCH_GRID_M = 0.1       # ...and a symbol's lines, to find the lines touching each (a sofa's hatching: thousands in 3 m²)
 _CENTRE_SHARE = 0.25      # centre lines are a file's walls only with at least this share of its wall outlines' length
@@ -793,30 +804,32 @@ def _dxf_by_layer(out: _Out, shapes: list, lines: list, m: Any, outline: bool) -
     if sum(len(segs) for v in by.values() for segs, _ends in v) > MAX_SYMBOL_LINES:
         raise PlanFileError(TOO_BIG, "too_large")
     ring, gaps, why = _outline(lines) if outline else (None, [], None)
-    if ring and _area(ring) < MIN_ROOM_M2:
-        ring, gaps, why = None, [], {"closed": False, "why": "walls"}
+    mouths = (why or {}).pop("pockets", []) if ring else []
     walls = _Cells([_box(e) for e in lines], _GRID_M)
-    across = _Cells([_box(e) for e in gaps], _GRID_M) if gaps else None
+    across = _Cells([_box(e) for e in gaps + mouths], _GRID_M) if gaps or mouths else None
     for role, kind in (("doors", "door"), ("windows", "window"), ("openings", "opening")):
         for group in _touching(by.get(role, [])):
             ab = _opening(group, lines, walls)
             if ab is None and across is not None:     # a door standing in a passage the outline was closed across
-                ab = _opening(group, gaps, across)
+                ab = _opening(group, gaps + mouths, across)
             if ab is None:
                 out.skip("other")
             else:
                 out.openings.append({"kind": kind, "a_m": ab[0], "b_m": ab[1]})
     # Each passage the outline was closed across is an opening (the walls stay what the phone measured), but where a
     # door's or window's symbol already stands in it: kept as a passage (the doorways between rooms, for the rooms' links
-    # to come), wider than a door and so to confirm (it may be glass the phone saw through).
+    # to come), wider than a door and so to confirm (it may be glass the phone saw through). A pocket's mouth inside the
+    # outline (an alcove's, or a doorway's with a hall beyond) too: what lies behind it is the room's only if the owner
+    # says so.
     mids = [((o["a_m"][0] + o["b_m"][0]) / 2, (o["a_m"][1] + o["b_m"][1]) / 2) for o in out.openings]
-    out.openings += [{"kind": "opening", "a_m": [round(a[0], 3) + 0.0, round(a[1], 3) + 0.0], "b_m": [round(b[0], 3) + 0.0, round(b[1], 3) + 0.0],
-                      "passage": True, "confirm": True}
-                     for a, b in gaps if not any(G._seg_dist(m, a, b) <= OPENING_NEAR_M for m in mids)]  # noqa: SLF001
+    out.openings += [{"kind": "opening", "a_m": list(a), "b_m": list(b), "passage": True, "confirm": True, **({"pocket": True} if pocket else {})}
+                     for (a, b), pocket in [*((g, False) for g in gaps), *((g, True) for g in mouths)]
+                     if not any(G._seg_dist(m, a, b) <= OPENING_NEAR_M for m in mids)]  # noqa: SLF001
     out.objects += [_piece(group) for group in _touching(by.get("furniture", []))]
     if outline:
         out.outline = why if why and why.get("closed") is False else \
-            {"closed": True, "gaps": len(gaps), "widest_m": round(max((math.dist(a, b) for a, b in gaps), default=0.0), 2), **(why or {})}
+            {"closed": True, "gaps": len(gaps), "widest_m": round(max((math.dist(a, b) for a, b in gaps), default=0.0), 2),
+             **({"pockets": len(mouths)} if mouths else {}), **{k: v for k, v in (why or {}).items() if v}}
     if ring:
         out.room(None, ring, "dxf")
         out.warnings.append("The file has no room outline: the room's shape was inferred from its walls")
@@ -825,6 +838,11 @@ def _dxf_by_layer(out: _Out, shapes: list, lines: list, m: Any, outline: bool) -
                                 "the outline was closed across each, kept as an opening")
         if out.outline.get("corners"):
             out.warnings.append(f"{out.outline['corners']} corner(s) the scan missed were closed where their walls meet")
+        if mouths:
+            out.warnings.append(f"{len(mouths)} pocket(s) closed only by walls the scan missed (an alcove, a bay, or a hall seen "
+                                "through a doorway) were kept in the room: confirm each, its mouth kept as a passage")
+        if out.outline.get("apart"):
+            out.warnings.append(f"{out.outline['apart']} more room(s) enclosed apart from this one were left out: scan each on its own")
 
 
 def _box(pts: Any, grow: float = 0.0) -> tuple[float, float, float, float]:
@@ -949,160 +967,359 @@ def _marks(segs: list[tuple], box: tuple[float, float, float, float]) -> list[st
     return sorted(out)
 
 
-def _wall_ring(lines: list, gap_m: float, banned: frozenset = frozenset()) -> list[tuple] | None:
-    """The walls a room's outline runs round, in order, each turned to run the same way, each with (its place among the
-    walls, the end it is come to by): from one of the longest walls (_RING_STARTS), end to
-    end, the ring whose joins (from each wall's end to the next one's start) add up to the least, none longer than
-    `gap_m`. A wall whose joins would cost more than the shortcut past it is left off it (a stub of wall standing alone,
-    an island's end). None when no ring closes (or none within _RING_STEPS of looking: a whole floor's walls).
-    `banned`: joins not to make, each the pair of wall ends it would join ({(wall, end), (wall, end)}, ends 0 and 1 of
-    the walls in `lines` as given, those of no length left out of the count)."""
-    segs = [(tuple(a), tuple(b)) for a, b in lines if a != b]
-    if len(segs) < 3:
-        return None
-    cell = lambda p: (math.floor(p[0] / gap_m), math.floor(p[1] / gap_m))  # noqa: E731
-    cells: dict[tuple[int, int], list[tuple[int, int]]] = {}
-    for i, s in enumerate(segs):
-        for k in (0, 1):
-            cells.setdefault(cell(s[k]), []).append((i, k))
-    near: dict[tuple[int, int], list[tuple[float, int, int]]] = {}
-    for i, s in enumerate(segs):
-        for k in (0, 1):
-            cx, cy = cell(s[k])
-            near[(i, k)] = sorted((math.dist(s[k], segs[j][m]), j, m) for dx in (-1, 0, 1) for dy in (-1, 0, 1)
-                                  for j, m in cells.get((cx + dx, cy + dy), ()) if j != i and math.dist(s[k], segs[j][m]) <= gap_m)
-    best: tuple[float, float, list] = (math.inf, 0.0, [])
-    steps = 0
+def _unit(a: Any, b: Any) -> tuple[float, float]:
+    """The unit vector from a to b ((0, 0) where they are one point)."""
+    ln = math.dist(a, b)
+    return ((b[0] - a[0]) / ln, (b[1] - a[1]) / ln) if ln > 0 else (0.0, 0.0)
 
-    def area(path: list) -> float:
-        pts = [q for i, m in path for q in (segs[i][m], segs[i][1 - m])]
-        return abs(sum(pts[q - 1][0] * pts[q][1] - pts[q][0] * pts[q - 1][1] for q in range(len(pts)))) / 2
-    # From each of the longest walls (a wall behind a gap, or another room's, may be the longest): the cheapest ring of all,
-    # of two as cheap the larger (a floor's outline, not one of its rooms, whatever order its lines come in).
-    for start in sorted(range(len(segs)), key=lambda i: -math.dist(*segs[i]))[:_RING_STARTS]:
-        used = {start}
-        path = [(start, 0)]                            # each wall, and the end it is come to by
-        stack = [[start, 1, 0.0, 0]]                   # each wall's end left by, the joins so far, the next of its near ends
-        while stack and steps < _RING_STEPS:
-            steps += 1
-            top = stack[-1]
-            i, k, cost, n = top
-            cand = near[(i, k)]
-            if n >= len(cand) or cost + cand[n][0] > best[0] + 1e-9:    # nearest first: none further on costs less
-                stack.pop()
-                if len(path) > 1:
-                    used.discard(path.pop()[0])
-                continue
-            top[3] = n + 1
-            d, j, m = cand[n]
-            if banned and frozenset(((i, k), (j, m))) in banned:
-                continue
-            if j == start:
-                if m == 0 and len(path) >= 3 and (cost + d < best[0] - 1e-9 or area(path) > best[1] + 1e-9):
-                    best = (cost + d, area(path), list(path))
-                continue
-            if j in used:
-                continue
-            used.add(j)
-            path.append((j, m))
-            stack.append([j, 1 - m, cost + d, 0])
-    if not best[2]:
+
+def _ahead(p: Any, q: Any, u: Any) -> float:
+    """How far q lies ahead of p along u."""
+    return (q[0] - p[0]) * u[0] + (q[1] - p[1]) * u[1]
+
+
+def _cross_at(p: Any, u: Any, q: Any, v: Any) -> tuple[float, float] | None:
+    """Where the line from p along u crosses the line from q along v, where they turn 30 degrees or more."""
+    c = u[0] * v[1] - u[1] * v[0]
+    if abs(c) < 0.5:
         return None
-    # From the file's first wall on it, the way it is drawn: a ring that closed before reads exactly as it did.
-    ring = best[2]
-    first = min(range(len(ring)), key=lambda q: ring[q][0])
-    if ring[first][1] == 1:
-        ring = [(i, 1 - m) for i, m in reversed(ring)]
-        first = len(ring) - 1 - first
-    ring = ring[first:] + ring[:first]
-    return [(segs[i] if m == 0 else (segs[i][1], segs[i][0]), (i, m)) for i, m in ring]
+    k = ((q[0] - p[0]) * v[1] - (q[1] - p[1]) * v[0]) / c
+    return (p[0] + u[0] * k, p[1] + u[1] * k)
+
+
+def _nearest(p: Any, a: Any, b: Any) -> tuple[float, float]:
+    """The point of the segment a-b nearest p."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    n = dx * dx + dy * dy
+    t = 0.0 if n == 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / n))
+    return (a[0] + dx * t, a[1] + dy * t)
+
+
+def _meets(a: Any, b: Any, c: Any, d: Any) -> list[tuple[float, float, tuple]]:
+    """Where the segments a-b and c-d cross or touch (within _EPS_M): (how far along a-b, how far along c-d, 0 to 1, the
+    point). An end touching the other segment is that end itself, on both: one point, never two a hair apart."""
+    out = []
+    for e, (s0, s1), mine in ((c, (a, b), 0), (d, (a, b), 1), (a, (c, d), 2), (b, (c, d), 3)):
+        x = _nearest(e, s0, s1)
+        if math.dist(e, x) <= _EPS_M:
+            n = math.dist(s0, s1)
+            t = math.dist(s0, x) / n if n > 0 else 0.0
+            out.append((t, float(mine), tuple(e)) if mine < 2 else (float(mine - 2), t, tuple(e)))
+    r, s = (b[0] - a[0], b[1] - a[1]), (d[0] - c[0], d[1] - c[1])
+    den = r[0] * s[1] - r[1] * s[0]
+    if not out and abs(den) > 1e-9 * math.hypot(*r) * math.hypot(*s):
+        w = (c[0] - a[0], c[1] - a[1])
+        t, u = (w[0] * s[1] - w[1] * s[0]) / den, (w[0] * r[1] - w[1] * r[0]) / den
+        if 0 < t < 1 and 0 < u < 1:
+            out.append((t, u, (a[0] + r[0] * t, a[1] + r[1] * t)))
+    return out
+
+
+def _bridges(segs: list, reach: float) -> tuple[list[tuple], set[int], dict[int, tuple]]:
+    """Steps 1 and 2: the pieces of the walls' drawing, each (from, to, kind, bridge): the walls and the joins of ends
+    standing on a wall ("W", -1), and the walls the scan may have missed from each end left free, no longer than `reach`
+    ("M" wall, "P" passage; a corner's two legs one bridge). With the bridges that are corners the scan missed (their ends
+    further apart than a missed piece of wall), and each bridge's two ends."""
+    pieces = [(a, b, "W", -1) for a, b in segs]
+    cells = _Cells([_box(s, WALL_M) for s in segs], _GRID_M)
+    on = [[False, False] for _ in segs]
+    for i, (a, b) in enumerate(segs):
+        for j in sorted(cells.near(_box((a, b), WALL_M))):
+            if j == i:
+                continue
+            c, d = segs[j]
+            far = [G._seg_dist(a, c, d), G._seg_dist(b, c, d)]  # noqa: SLF001
+            for k in (0, 1):
+                on[i][k] = on[i][k] or far[k] <= _EPS_M
+            k = 0 if far[0] <= far[1] else 1                    # the end nearer that wall stands on it, never both (a jamb
+                                                                 # piece's far end, by a corner, is still free)
+            if far[k] <= _EPS_M or far[k] > WALL_M:
+                continue
+            on[i][k] = True
+            if _meets(a, b, c, d):                               # it reaches that wall already: an end run past it
+                continue
+            p, u = (a, _unit(b, a)) if k == 0 else (b, _unit(a, b))
+            x = _cross_at(p, u, c, _unit(c, d))
+            if x is not None and math.dist(x, p) <= WALL_M and G._seg_dist(x, c, d) <= WALL_M:  # noqa: SLF001
+                if _ahead(p, x, u) > 0:                           # the corner they meet at (that wall's end comes to it too)
+                    n = _nearest(x, c, d)
+                    pieces += [(p, x, "W", -1)] + ([(x, n, "W", -1)] if math.dist(x, n) > _EPS_M else [])
+                continue                                         # behind this end: that wall's own end comes to this line
+            pieces.append((p, _nearest(p, c, d), "W", -1))      # in line, or a kink: to its nearest point
+    # Each wall's ends, the way its wall runs on past each; a free end is bridged to its nearest ends (another's free
+    # end, or a corner or junction a gap runs to), never back along a wall ending at either.
+    tips = [(p, _unit(q, p), i, not on[i][k]) for i, (a, b) in enumerate(segs) for k, (p, q) in enumerate(((a, b), (b, a)))]
+    far = reach * math.sqrt(2)                              # a corner's two legs, each up to `reach`, at right angles
+    spots = _Cells([_box([t[0]]) for t in tips], max(far, _GRID_M))
+    ways = lambda n: [t[1] for t in (tips[m] for m in spots.near(_box([tips[n][0]], WALL_M))) if math.dist(t[0], tips[n][0]) <= WALL_M]  # noqa: E731
+    pairs = set()
+    for n, (p, _u, i, free) in enumerate(tips):
+        if free:
+            near = sorted((math.dist(p, tips[m][0]), m) for m in spots.near(_box([p], far)) if tips[m][2] != i)
+            pairs.update((min(n, m), max(n, m)) for d, m in near[:_NEAR_ENDS] if d <= far)
+    corners: set[int] = set()
+    ends: dict[int, tuple] = {}
+    for bid, (n, m) in enumerate(sorted(pairs)):
+        (p, u, _i, free_p), (q, v, _j, free_q) = tips[n], tips[m]
+        x = _cross_at(p, u, q, v) if free_p and free_q else None     # a wall ending at a corner already runs on no further
+        if x is not None and max(math.dist(p, x), math.dist(x, q)) <= reach and all(_ahead(p, x, w) >= -CORNER_ON_M for w in ways(n)) \
+                and all(_ahead(q, x, w) >= -CORNER_ON_M for w in ways(m)):
+            # Round the corner where their lines cross, ahead of both ends (it extends both walls): a corner the scan
+            # missed is wall; an end on the corner leaves a gap along the other wall, wall or passage by its length.
+            ln = math.dist(p, x) + math.dist(x, q)
+            kind = "M" if min(_ahead(p, x, u), _ahead(q, x, v)) > CORNER_ON_M or ln <= OUTLINE_JOIN_M else "P"
+            pieces += [(s, t, kind, bid) for s, t in ((p, x), (x, q)) if math.dist(s, t) > _EPS_M]
+            if kind == "M" and math.dist(p, q) > OUTLINE_JOIN_M:
+                corners.add(bid)
+        elif math.dist(p, q) <= reach and all(_ahead(p, q, w) >= -CORNER_ON_M for w in ways(n)) \
+                and all(_ahead(q, p, w) >= -CORNER_ON_M for w in ways(m)):
+            pieces.append((p, q, "M" if math.dist(p, q) <= OUTLINE_JOIN_M else "P", bid))   # on from both, back along neither
+        else:
+            continue
+        ends[bid] = (p, q)
+    return pieces, corners, ends
+
+
+def _faces(pieces: list) -> tuple[list, dict, dict, list]:
+    """Step 3's drawing: the pieces cut where they cross or touch, ends within _EPS_M one point, ends standing alone
+    taken off (a stub, a bridge to nowhere). (its points, each edge's (kind, bridge) by its two points, the face on the
+    left of each edge from one point to the other, the faces as their edges in turn: the bounded ones anticlockwise, of
+    positive area; each part's outside clockwise)."""
+    boxes = [_box((a, b), _EPS_M) for a, b, _k, _n in pieces]
+    cells = _Cells(boxes, _GRID_M)
+    cuts: list[list[tuple]] = [[(0.0, tuple(a)), (1.0, tuple(b))] for a, b, _k, _n in pieces]
+    for i, (a, b, _k, _n) in enumerate(pieces):
+        bi = boxes[i]
+        for j in cells.near(bi):
+            bj = boxes[j]
+            if j > i and bj[0] <= bi[2] and bi[0] <= bj[2] and bj[1] <= bi[3] and bi[1] <= bj[3]:
+                for t, s, x in _meets(a, b, pieces[j][0], pieces[j][1]):
+                    cuts[i].append((t, x))
+                    cuts[j].append((s, x))
+    pts: list[tuple[float, float]] = []
+    keys: dict[tuple[int, int], list[int]] = {}
+
+    def point(p: tuple) -> int:
+        kx, ky = round(p[0] / _EPS_M), round(p[1] / _EPS_M)
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for v in keys.get((kx + dx, ky + dy), ()):
+                    if math.dist(pts[v], p) <= _EPS_M:
+                        return v
+        keys.setdefault((kx, ky), []).append(len(pts))
+        pts.append(p)
+        return len(pts) - 1
+    rank = {"W": 0, "M": 1, "P": 2}                     # where pieces overlap, a wall is a wall
+    kinds: dict[tuple[int, int], tuple[str, int]] = {}
+    for (_a, _b, kind, bid), ts in zip(pieces, cuts):
+        q = [point(x) for _t, x in sorted(ts)]
+        for s, t in zip(q, q[1:]):
+            e = (min(s, t), max(s, t))
+            if s != t and (e not in kinds or rank[kind] < rank[kinds[e][0]]):
+                kinds[e] = (kind, bid)
+    adj: dict[int, set[int]] = {}
+    for s, t in kinds:
+        adj.setdefault(s, set()).add(t)
+        adj.setdefault(t, set()).add(s)
+    lone = [v for v, ns in adj.items() if len(ns) < 2]
+    while lone:
+        v = lone.pop()
+        for w in adj.pop(v, ()):
+            adj[w].discard(v)
+            if len(adj[w]) == 1:
+                lone.append(w)
+    turn = {v: sorted(ns, key=lambda w, v=v: math.atan2(pts[w][1] - pts[v][1], pts[w][0] - pts[v][0])) for v, ns in adj.items()}
+    at = {v: {w: n for n, w in enumerate(ws)} for v, ws in turn.items()}
+    face_of: dict[tuple[int, int], int] = {}
+    cycles: list[list[tuple[int, int]]] = []
+    for v in sorted(turn):
+        for w in turn[v]:
+            h = (v, w)
+            if h in face_of:
+                continue
+            cyc: list[tuple[int, int]] = []
+            while h not in face_of:
+                face_of[h] = len(cycles)
+                cyc.append(h)
+                a, b = h
+                h = (b, turn[b][(at[b][a] - 1) % len(turn[b])])   # the next edge clockwise: this face kept on the left
+            cycles.append(cyc)
+    return pts, kinds, face_of, cycles
+
+
+def _enclose(segs: list, reach: float) -> dict[str, Any] | None:
+    """Steps 1 to 4 with bridges up to `reach`: {ring: the outline (unrounded, its corners as traced), passages: [(a, b)]
+    in its order, corners: missed, pockets: [(a, b)] mouths to confirm, apart: rooms enclosed apart} or None where
+    nothing of a room's size is enclosed."""
+    pieces, corner_ids, ends = _bridges(segs, reach)
+    pts, kinds, face_of, cycles = _faces(pieces)
+    ln = lambda h: math.dist(pts[h[0]], pts[h[1]])  # noqa: E731
+    kind = lambda h: kinds[(min(h), max(h))]  # noqa: E731
+    area = [sum(pts[a][0] * pts[b][1] - pts[b][0] * pts[a][1] for a, b in c) / 2 for c in cycles]
+    room = {f for f, s in enumerate(area) if s > -1e-9}     # each part's outside runs clockwise; a sliver between two
+    if not room:                                             # pieces of one wall is inside, never an outside
+        return None
+    per = [sum(ln(h) for h in c) for c in cycles]
+    main = max(room, key=area.__getitem__)
+    pockets = sorted((f for f in room if f != main and 2 * sum(ln(h) for h in cycles[f] if kind(h)[0] == "W") < per[f]),
+                     key=area.__getitem__)
+    is_pocket = set(pockets)
+    thin = lambda f: area[f] / (per[f] / 2) < WALL_M  # noqa: E731
+    # A part of the drawing standing inside a face of another (a stub's bridges closing round clutter in a room): its
+    # outside is that face, never the house's outside.
+    up: dict[int, int] = {}
+
+    def top(v: int) -> int:
+        while up.get(v, v) != v:
+            up[v] = up.get(up[v], up[v])
+            v = up[v]
+        return v
+    for c in cycles:
+        for a, b in c:
+            up[top(a)] = top(b)
+    host: dict[int, int] = {}
+    outer = [f for f, s in enumerate(area) if s <= -1e-9]
+    if len(outer) > 1:
+        polys = {f: [pts[a] for a, _b in cycles[f]] for f in room}
+        boxes = {f: _box(polys[f]) for f in room}
+        for g in outer:
+            p, part = pts[cycles[g][0][0]], top(cycles[g][0][0])
+            holds = [f for f in room if boxes[f][0] <= p[0] <= boxes[f][2] and boxes[f][1] <= p[1] <= boxes[f][3]
+                     and top(cycles[f][0][0]) != part and G.inside(p[0], p[1], polys[f])]
+            if holds:
+                host[g] = min(holds, key=area.__getitem__)
+    kept = lambda g: g in room or host.get(g) in room  # noqa: E731
+
+    def sides(f: int) -> tuple[set, set, set]:
+        """What a face meets the faces kept across, what it meets the rest across, and those faces."""
+        ins, outs, by = set(), set(), set()
+        for a, b in cycles[f]:
+            g = face_of[(b, a)]
+            if g != f:
+                (ins if kept(g) else outs).add(kind((a, b))[0])
+                by.add(g)
+        return ins, outs, by
+
+    def reaching_out(ins: set, outs: set) -> bool:          # the room reaching out: an alcove, a bay, a hall glimpsed
+        return bool(ins) and "W" not in ins and "W" in outs
+    todo, queued = list(pockets), set(pockets)              # the smallest first; a face's neighbours looked at again
+    while todo:
+        f = todo.pop(0)
+        queued.discard(f)
+        if f not in room:
+            continue
+        ins, outs, by = sides(f)
+        inward = "W" in ins and bool(outs) and "W" not in outs and "P" not in ins   # the outside reaching in: round it
+        if (inward and not thin(f)) or (reaching_out(ins, outs) and (thin(f) or "P" in outs)):
+            room.discard(f)
+            for g in by - queued:
+                if g in is_pocket and g in room:
+                    todo.append(g)
+                    queued.add(g)
+    edge = {h for f in room for h in cycles[f] if not kept(face_of[(h[1], h[0])])}
+    nxt = {c[q]: c[(q + 1) % len(c)] for c in cycles for q in range(len(c))}
+
+    def after(h: tuple) -> tuple:
+        e = nxt[h]
+        while e not in edge:                                 # across a face kept: on round the point
+            e = nxt[(e[1], e[0])]
+        return e
+    loops, seen = [], set()
+    for h in sorted(edge):
+        loop = []
+        while h not in seen:
+            seen.add(h)
+            loop.append(h)
+            h = after(h)
+        if loop:
+            loops.append(loop)
+    size = [sum(pts[a][0] * pts[b][1] - pts[b][0] * pts[a][1] for a, b in lp) / 2 for lp in loops]
+    order = sorted((q for q in range(len(loops)) if size[q] >= MIN_ROOM_M2), key=lambda q: -size[q])
+    if not order:
+        return None
+    best = loops[order[0]]
+    ring = [list(pts[a]) for a, _b in best]
+    apart = sum(1 for q in order[1:] if not RP._inside(list(pts[loops[q][0][0]]), ring))  # noqa: SLF001
+    # The passages on it, each its bridge's two ends, the one come to first first.
+    start = next((q for q, h in enumerate(best) if kind(h)[0] != "P"), 0)
+    passages, corners = [], set()
+    for h in best[start:] + best[:start]:
+        k, bid = kind(h)
+        if bid in corner_ids:
+            corners.add(bid)
+        if k == "P" and bid in ends and not any(b == bid for b, _ab in passages):
+            p, q = ends[bid]
+            passages.append((bid, (p, q) if math.dist(p, pts[h[0]]) <= math.dist(q, pts[h[0]]) else (q, p)))
+    mouths = []
+    for f in pockets:
+        if f in room and reaching_out(*sides(f)[:2]):
+            mouths += [ends[b] for b in sorted({kind(h)[1] for h in cycles[f] if kept(face_of[(h[1], h[0])])
+                                                and face_of[(h[1], h[0])] != f and kind(h)[1] in ends})]
+    keep = {q % len(best) for q, h in enumerate(best) for q in (q, q + 1) if kind(h)[0] == "P"}   # a passage's ends
+    return {"ring": ring, "keep": keep, "passages": [ab for _b, ab in passages], "corners": len(corners), "pockets": mouths,
+            "apart": apart}
+
+
+def _simplified(ring: list, keep: set) -> list[list[float]]:
+    """Step 4's corners: those within NOISE_M of a straight line dropped (Douglas-Peucker between the corners that
+    stay: each passage's ends, and the two furthest apart), the rest kept as measured, never squared."""
+    n = len(ring)
+    mid = (sum(p[0] for p in ring) / n, sum(p[1] for p in ring) / n)
+    a = max(range(n), key=lambda q: math.dist(mid, ring[q]))
+    fixed = sorted(keep | {a, max(range(n), key=lambda q: math.dist(ring[a], ring[q]))})
+    out = []
+    for s, t in zip(fixed, fixed[1:] + [fixed[0] + n]):
+        arc = [ring[q % n] for q in range(s, t + 1)]
+        stay, todo = {0, len(arc) - 1}, [(0, len(arc) - 1)]
+        while todo:
+            i, j = todo.pop()
+            far = max(range(i + 1, j), key=lambda q: G._seg_dist(arc[q], arc[i], arc[j]), default=None)  # noqa: SLF001
+            if far is not None and G._seg_dist(arc[far], arc[i], arc[j]) > NOISE_M:  # noqa: SLF001
+                stay.add(far)
+                todo += [(i, far), (far, j)]
+        out += [arc[q] for q in sorted(stay)][:-1]
+    return out
 
 
 def _outline(lines: list) -> tuple[list[list[float]] | None, list, dict[str, Any] | None]:
-    """The room a scan's walls run round, by the method above (steps 1 to 3). (outline, the passages [(a, b)] it was
-    closed across, {corners: the corners the scan missed, closed where their walls meet} or None) or, where none closes,
-    (None, [], why: {closed: False, why: "gap" (gap_m, the widest a ring would need) | "stray" (more wall outside it than
-    STRAY_SHARE) | "walls" (no ring at all)})."""
-    segs = [(a, b) for a, b in lines if a != b]
-    found = _wall_ring(segs, PASSAGE_M)
-    if found is None:
-        wide = _wall_ring(segs, OPEN_LOOK_M)
+    """The room a scan's walls enclose, by the method above. (outline, the passages [(a, b)] on it, {corners: the corners
+    the scan missed, pockets: the mouths [(a, b)] of pockets kept to confirm, apart: rooms enclosed apart from it}) or,
+    where nothing closes, (None, [], why: {closed: False, why: "gap" (gap_m, the widest stretch a closing would need) |
+    "stray" (more wall outside it than STRAY_SHARE) | "walls" (none at all)})."""
+    segs = [(tuple(a[:2]), tuple(b[:2])) for a, b in lines if math.dist(a[:2], b[:2]) > _EPS_M]
+    got = _enclose(segs, PASSAGE_M) if len(segs) >= 3 else None
+    if got is None:
+        wide = _enclose(segs, OPEN_LOOK_M) if len(segs) >= 3 else None
         if wide is None:
             return None, [], {"closed": False, "why": "walls"}
-        chain = [c for c, _id in wide]
-        gap = max(math.dist(b0, a1) for (_a0, b0), (a1, _b1) in zip(chain, chain[1:] + chain[:1]))
-        return None, [], {"closed": False, "why": "gap", "gap_m": round(gap, 2)}
-    # 3. Each opening: a pocket behind it that closes by missed pieces of wall alone is the room's.
-    for _round in range(4):
-        opened = [(found[q], found[(q + 1) % len(found)]) for q in range(len(found)) if _join(*found[q][0], *found[(q + 1) % len(found)][0])[0] == "passage"]
-        joins = {frozenset(((i, 1 - m), (j, n))) for ((_c0, (i, m)), (_c1, (j, n))) in opened}
-        walls_on = {i for _c, (i, _m) in found}
-        better = None
-        for one in joins:
-            # The ring again with this opening barred and no new join longer than a missed piece of wall.
-            bar = frozenset({one} | {frozenset(((a, e), (b, f))) for a in range(len(segs)) for e in (0, 1) for b in range(len(segs)) for f in (0, 1)
-                                     if a < b and OUTLINE_JOIN_M < math.dist(segs[a][e], segs[b][f]) <= PASSAGE_M} - (joins - {one}))
-            alt = _wall_ring(segs, PASSAGE_M, bar)
-            if alt is not None and walls_on <= {i for _c, (i, _m) in alt} and _area([p for c, _id in alt for p in c]) > _area([p for c, _id in found for p in c]):
-                better = alt
-                break
-        if better is None:
-            break
-        found = better
-    chain = [c for c, _id in found]
-    ring = _corners(chain)
-    if ring is None:
+        return None, [], {"closed": False, "why": "gap", "gap_m": round(max((math.dist(a, b) for a, b in wide["passages"]), default=0.0), 2)}
+    ring = _simplified(got["ring"], got["keep"])
+    if len(ring) < 3 or _area(ring) < MIN_ROOM_M2:
         return None, [], {"closed": False, "why": "walls"}
+    # From the file's first wall on it, the way it is drawn, its end first: a ring that closed before reads as it did.
+    flip = False
+    for a, b in segs:
+        mid, u = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), _unit(a, b)
+        q = min(range(len(ring)), key=lambda q: G._seg_dist(mid, ring[q - 1], ring[q]))  # noqa: SLF001
+        e = _unit(ring[q - 1], ring[q])
+        if G._seg_dist(mid, ring[q - 1], ring[q]) <= NOISE_M and abs(_ahead((0, 0), e, u)) > 0.87:  # noqa: SLF001
+            if _ahead((0, 0), e, u) < 0:
+                ring, flip = ring[::-1], True
+                q = len(ring) - q
+            ring = ring[q % len(ring):] + ring[:q % len(ring)]
+            break
+    ring = [[round(x, 3) + 0.0, round(y, 3) + 0.0] for x, y in ring]
     # Walls outside the outline (beyond its edges by more than INSIDE_CLEAR_M) are no part of these rooms; walls inside it
     # are their partitions, a wall between two scanned rooms arriving from each side.
     edges = [(ring[q - 1], ring[q]) for q in range(len(ring))]
     outside = sum(math.dist(a, b) for a, b in segs if not RP._inside([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], ring)  # noqa: SLF001
                   and min(G._seg_dist([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], e0, e1) for e0, e1 in edges) > INSIDE_CLEAR_M)  # noqa: SLF001
-    if outside > STRAY_SHARE * sum(math.dist(a, b) for a, b in chain):
+    if outside > STRAY_SHARE * _perimeter(ring):
         return None, [], {"closed": False, "why": "stray"}
-    kinds = [(_join(*w0, *w1)[0], w0, w1) for w0, w1 in zip(chain, chain[1:] + chain[:1])]
-    gaps = [(list(w0[1]), list(w1[0])) for kind, w0, w1 in kinds if kind == "passage"]
-    missed = sum(1 for kind, w0, w1 in kinds if kind == "corner" and math.dist(w0[1], w1[0]) > OUTLINE_JOIN_M)
-    return ring, gaps, ({"corners": missed} if missed else None)
-
-
-def _join(a0: Any, b0: Any, a1: Any, b1: Any) -> tuple[str, list[float] | None]:
-    """How two walls in a row of the outline meet (the first a0 -> b0, the next a1 -> b1), by their own lines (step 2):
-    ("corner", where their lines cross: they turn 30 degrees or more and it is within reach of both ends), ("ends", None:
-    a step, both ends kept), ("run", None: one runs on from the other) or ("passage", None: an opening). Within reach: a
-    missed piece of wall (OUTLINE_JOIN_M) for ends that near, as it always was; for ends further apart the widest opening
-    (PASSAGE_M), neither end on the corner (CORNER_ON_M), so a corner the scan missed is that corner, never a diagonal
-    across the room (review 2026-12-21)."""
-    d0, d1 = (b0[0] - a0[0], b0[1] - a0[1]), (b1[0] - a1[0], b1[1] - a1[1])
-    cross = d0[0] * d1[1] - d0[1] * d1[0]
-    turned = abs(cross) >= 0.5 * math.hypot(*d0) * math.hypot(*d1)      # turned 30 degrees or more
-    p = None
-    if turned:
-        k = ((a1[0] - a0[0]) * d1[1] - (a1[1] - a0[1]) * d1[0]) / cross
-        p = [a0[0] + d0[0] * k, a0[1] + d0[1] * k]
-    if math.dist(b0, a1) > OUTLINE_JOIN_M:
-        if p is not None and math.dist(p, b0) <= PASSAGE_M and math.dist(p, a1) <= PASSAGE_M \
-                and min(math.dist(p, b0), math.dist(p, a1)) > CORNER_ON_M:
-            return "corner", p
-        return "passage", None
-    if p is not None:
-        return ("corner", p) if math.dist(p, b0) <= OUTLINE_JOIN_M and math.dist(p, a1) <= OUTLINE_JOIN_M else ("ends", None)
-    if abs((a1[0] - a0[0]) * d0[1] - (a1[1] - a0[1]) * d0[0]) / math.hypot(*d0) > _STEP_M:
-        return "ends", None
-    return "run", None
-
-
-def _corners(chain: list) -> list[list[float]] | None:
-    """The corners of the outline a ring of walls makes (_join's)."""
-    pts: list[list[float]] = []
-    for (a0, b0), (a1, b1) in zip(chain, chain[1:] + chain[:1]):
-        kind, p = _join(a0, b0, a1, b1)
-        if kind == "corner":
-            pts.append(p)
-        elif kind in ("ends", "passage"):
-            pts += [list(b0), list(a1)]
-    ring = _ring([[round(x, 3) + 0.0, round(y, 3) + 0.0] for x, y in pts])
-    return ring if len(ring) >= 3 else None
+    put = lambda p: [round(p[0], 3) + 0.0, round(p[1], 3) + 0.0]  # noqa: E731
+    gaps = [(put(b), put(a)) if flip else (put(a), put(b)) for a, b in got["passages"]]
+    gaps.sort(key=lambda g: min(range(len(ring)), key=lambda q: G._seg_dist(g[0], ring[q - 1], ring[q])))  # noqa: SLF001
+    return ring, gaps, {"corners": got["corners"], "pockets": [(put(a), put(b)) for a, b in got["pockets"]], "apart": got["apart"]}
 
 
 # ── Floorplanner (FML v3.0, JSON) ───────────────────────────────────────────────────────────────────────────────────

@@ -338,11 +338,13 @@ the list, the rougher the plan.
    others under **It also covers:**: it goes over them together, and checking the plan's size fits it
    to them together. Where the scan's walls leave an open passage between two rooms, with no wall or
    door, up to 1.5 m wide, PadSpan closes its outline across it and keeps the gap as an opening; the
-   message after the scan asks you to check it is a passage and not glass. An alcove, bay or chimney
-   recess behind a gap, its short side walls missed, is part of the room. A scan of
+   message after the scan asks you to check it is a passage and not glass. A pocket behind a gap that
+   only walls the scan missed close (an alcove, a bay, or a hall seen through a doorway: a scan can't
+   tell them apart) is kept in the room and marked for you to confirm; a chimney breast whose sides
+   were missed is gone round. A scan of
    a whole floor whose rooms are traced on several plans corrects each plan by its own rooms, in one go
-   with one Undo; where the scan has one outline round them all, the plans are corrected together, by
-   the same amount, and the check says so. Untick a plan there to leave it as it is. When the scan
+   with one Undo; where the scan has one outline round them all, the plans are corrected together, as
+   one floor, and the check says so. Untick a plan there to leave it as it is. When the scan
    names its own kind of room (a USDZ or RoomPlan JSON from iOS 17 on), or two rooms fit about as well,
    PadSpan asks which room it is before drawing, the matching rooms first. A DXF that looks drawn in
    feet or inches while its header says metres (or the other way round) is said so before anything is

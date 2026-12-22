@@ -241,3 +241,138 @@ def test_no_room_ticked_is_refused(monkeypatch, tmp_path, disk):  # noqa: F811
     h, conn, mdl, ms, cal = _two_rooms(monkeypatch, tmp_path, disk)
     p = _preview(h, conn, map_id="n1", room="Kitchen", leave_out=["Kitchen", "Den"])
     assert p["ok"] is False and p["code"] == "no_rooms_used"
+
+
+# ═══ a whole floor, after review (2026-12-21) ═══════════════════════════════════
+# The floor fixture of tests/test_scan_open_outline.py (n1 traces the kitchen, g1 the dining room beside it; one scan),
+# imported where it is used: that file imports this one.
+
+def _floor_house(monkeypatch, tmp_path, disk, rooms=None):  # noqa: F811
+    from tests.test_scan_open_outline import _floor
+    return _floor(monkeypatch, tmp_path, disk, rooms=rooms)
+
+
+def _square_floor(monkeypatch, tmp_path, disk):  # noqa: F811
+    """The kitchen on n1 at [1, 1]-[3, 4.8] of the house, the dining room on g1 (moved to start at x = 3) beside it at
+    [3, 1]-[5, 4.8]: together 4 x 3.8 m as drawn, near square; one scan round both, 3.4 x 3.6 m."""
+    from tests.test_scan_correct_pick import _room
+    h, conn, mdl, ms, cal = _floor_house(monkeypatch, tmp_path, disk, rooms=[(None, _RECT(3.4, 3.6))])
+    mdl.data["map_transforms"]["g1"]["origin_x_m"] = 3.0
+    _trace(ms, "Kitchen", 0.1, 0.125, 0.3, 0.6)
+    _trace(ms, "Dining", 0.0, 1 / 4.8, 2 / 6.4, 1.0, plan="g1")
+    _room(h, "Kitchen", [[1, 1], [3, 1], [3, 4.8], [1, 4.8]])
+    _room(h, "Dining", [[3, 1], [5, 1], [5, 4.8], [3, 4.8]])
+    return h, conn, mdl, ms, cal
+
+
+def test_a_near_square_floor_is_asked_which_way_round_as_one_room_is(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Review B3: rooms together on two plans, near square, fit both ways round (as laid, one scale 0.897; turned a
+    quarter, 0.85 across and 0.947 down). Neither is taken for the owner: both ways are said, the correction waits for
+    his pick, and the way he picks goes to every plan."""
+    h, conn, mdl, ms, cal = _square_floor(monkeypatch, tmp_path, disk)
+    before = json.loads(_everything(h, mdl, ms, cal))
+    p = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3")
+    assert p["ok"] is True and p["floor"]["mode"] == "together", p
+    assert p["which_way"] is True and p["turn"] is None and [w["turn"] for w in p["ways"]] == [False, True], p.get("ways")
+    laid, turned = p["ways"]
+    assert laid["factor"] == pytest.approx([0.897, 0.897], abs=0.002) and turned["factor"] == pytest.approx([0.85, 0.947], abs=0.002)
+    assert all(w["overlay"]["drawn"] and w["overlay"]["scanned"] for w in p["ways"]), "each way drawn on the first plan's picture"
+    out = _call(S.ws_scan_correct_apply, h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn")
+    assert out["code"] == "which_way" and json.loads(_everything(h, mdl, ms, cal)) == before, out
+    q = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3", turn=True)
+    assert q["which_way"] is False and q["turn"] is True and q["fit"]["factor"] == pytest.approx([0.85, 0.947], abs=0.002)
+    by = {r["map_id"]: r for r in q["floor"]["plans"]}
+    assert by["g1"]["factor"] == pytest.approx([0.85, 0.947], abs=0.002), "the way picked, every plan"
+    out = _call(S.ws_scan_correct_apply, h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn", turn=True)
+    assert out["ok"] is True, out
+    t = mdl.map_transform("n1")
+    assert [t["scale_x_m"], t["scale_y_m"]] == pytest.approx([8.5, 8.0 * 3.6 / 3.8], abs=0.02)
+    assert mdl.data[S.LEDGER]["n1"]["turn"] is True, "kept with the correction, as one room's"
+    assert _call(S.ws_scan_correct_undo, h, conn, map_id="g1")["ok"] is True
+    now = json.loads(_everything(h, mdl, ms, cal))
+    assert now == before, [k for k in before if now[k] != before[k]]
+
+
+def test_a_floor_corrected_together_judges_each_plans_stretch_on_its_own_picture(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Review C3. The floor's factors (85 % across, 80 % down) leave a metre 6 % more of a square-pixelled picture one
+    way: nothing said of the floor as a whole. But on g1, whose metre already takes 15 % less of its picture across than
+    down, they would leave 25 %: said, naming g1. The other way round: a floor stretched 31 % (85 %, 65 %) squares two
+    pictures whose metre takes 31 % more of them across than down: no warning, where the floor as a whole said one."""
+    h, conn, mdl, ms, cal = _floor_house(monkeypatch, tmp_path, disk)
+    ms.get_map("g1")["image"]["width"] = 544
+    p = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3")
+    assert p["ok"] is True and p["floor"]["mode"] == "together", p
+    w = p.get("warning") or {}
+    assert w.get("code") == "stretch" and "it would stretch " + ms.get_map("g1")["name"] + ":" in w["message"] and "25%" in w["message"], w
+    ms.get_map("g1")["image"]["width"] = 640
+    assert "warning" not in _call(S.ws_scan_correct_preview, h, conn, scan_id="s3"), "square pixels: nothing to say"
+    ms.data["maps"] = [m for m in ms.data["maps"] if m["id"] != "s3"]
+    _scan(ms, mdl, "s3", "Floor scan", [(None, _RECT(5.95, 1.95))])
+    ms.get_map("s3")["scan"]["room_pick"] = ["Kitchen", "Dining"]
+    ms.get_map("n1")["image"]["width"], ms.get_map("g1")["image"]["width"] = 1308, 837
+    p = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3")
+    assert p["ok"] is True and p["fit"]["factor"] == pytest.approx([0.85, 0.65], abs=0.01) and "warning" not in p, p.get("warning")
+
+
+def _floor_plans(g1_turn_deg: float) -> list[dict]:
+    """n1 as in the floor fixture (10 x 8 m, the kitchen at [1, 1]-[5, 4] of the house), and a plan of the dining room
+    beside it at [5, 1]-[8, 4], its picture turned `g1_turn_deg` on the floor (square pixels either way)."""
+    from custom_components.padspan_ha import fabric_truth
+    n1 = {"origin_x_m": 0.0, "origin_y_m": 0.0, "scale_x_m": 10.0, "scale_y_m": 8.0, "rotation_rad": 0.0}
+    a = math.radians(g1_turn_deg)
+    g1 = {"origin_x_m": 0.0, "origin_y_m": 0.0, "scale_x_m": 4.8, "scale_y_m": 6.4, "rotation_rad": a}
+    at = fabric_truth.placement_metres(g1, 0.5, 0.5)
+    g1.update(origin_x_m=6.5 - at[0], origin_y_m=2.5 - at[1])             # its picture's middle on the dining room's
+    dining = [[5, 1], [8, 1], [8, 4], [5, 4]]
+    return [{"map_id": "n1", "t": n1, "img": (1000, 800), "traced": [[[0.1, 0.125], [0.5, 0.125], [0.5, 0.5], [0.1, 0.5]]], "used": True},
+            {"map_id": "g1", "t": g1, "img": (480, 640), "traced": [[list(S._frac(g1, p)) for p in dining]], "used": True}]  # noqa: SLF001
+
+
+@pytest.mark.parametrize("deg", [90.0, -90.0, 180.0, 88.0])
+def test_a_plan_turned_a_quarter_on_the_floor_takes_the_floors_two_factors_on_its_own_axes(deg):
+    """Review C4: "corrected together, by the same amount" holds for a plan turned a quarter (or half) turn on the floor:
+    its across runs along the floor's down, so it takes the floor's down factor across. Only a plan turned off the
+    floor's axes takes one scale, and says so (`turned`)."""
+    geo = S._floor_geometry(_floor_plans(deg), [(0, _RECT(5.95, 2.4))], 0)  # noqa: SLF001
+    assert geo["mode"] == "together" and geo["whole"]["factor"] == pytest.approx([0.85, 0.8], abs=0.005)
+    g1 = geo["plans"]["g1"]
+    quarter = round(deg / 90) % 2
+    assert g1["fit"]["factor"] == pytest.approx([0.8, 0.85] if quarter else [0.85, 0.8], abs=0.005) and g1["turned"] is False, g1["fit"]["factor"]
+    assert g1["match"] > 0.95 and geo["plans"]["n1"]["fit"]["factor"] == pytest.approx([0.85, 0.8], abs=0.005)
+    off = S._floor_geometry(_floor_plans(deg + 10), [(0, _RECT(5.95, 2.4))], 0)["plans"]["g1"]  # noqa: SLF001
+    assert off["turned"] is True and off["fit"]["factor"][0] == pytest.approx(off["fit"]["factor"][1]), "off the axes: one scale"
+
+
+def test_a_floors_rooms_and_each_plans_moves_are_worked_out_off_the_event_loop(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Review C5: the rooms under a placed scan (each drawn on a 10 cm grid) and each plan's moves (every item against
+    every room of the floor) are worked out in the executor, never on the event loop."""
+    from custom_components.padspan_ha import plan_carry as PC
+    from custom_components.padspan_ha import roomplan_import as RP
+    h, conn, mdl, ms, cal = _floor_house(monkeypatch, tmp_path, disk)
+    ran, inside = [], []
+    real = h.async_add_executor_job
+
+    async def ex(fn, *args):
+        ran.append(getattr(fn, "__name__", ""))
+        inside.append(True)
+        try:
+            return await real(fn, *args)
+        finally:
+            inside.pop()
+    h.async_add_executor_job = ex
+    fill, moves = RP._fill, PC.moves_between  # noqa: SLF001
+
+    def fill_guarded(*a, **k):
+        assert inside, "rooms drawn on a grid on the event loop"
+        return fill(*a, **k)
+
+    def moves_guarded(*a, **k):
+        assert inside, "a plan's moves worked out on the event loop"
+        return moves(*a, **k)
+    monkeypatch.setattr(RP, "_fill", fill_guarded)
+    monkeypatch.setattr(PC, "moves_between", moves_guarded)
+    ms.get_map("s3")["scan"]["room_pick"] = None
+    mdl.data["map_transforms"]["s3"].update({"origin_x_m": 1.525, "origin_y_m": 1.3})      # placed where it truly lies
+    p = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3")
+    assert p["ok"] is True and p["room"] == "Kitchen + Dining" and sum(p["changes"].values()) > 0, p
+    assert {"_rooms_under", "_floor_geometry", "_floor_moves"} <= set(ran), ran

@@ -381,11 +381,13 @@ zuerst. Je weiter unten in der Liste, desto grober der Grundriss.
    **Er umfasst auch:** an: Er kommt über alle zusammen, und die Prüfung der Plangröße passt ihn an
    sie zusammen an. Lassen die Wände des Scans zwischen zwei Räumen einen offenen Durchgang ohne Wand
    oder Tür, bis 1,5 m breit, schließt PadSpan den Umriss darüber und behält die Lücke als Öffnung;
-   die Meldung nach dem Scan bittet dich zu prüfen, ob es ein Durchgang ist und kein Glas. Eine Nische,
-   ein Erker oder ein Kaminvorsprung hinter einer Lücke, deren kurze Seitenwände fehlen, gehört zum Raum.
+   die Meldung nach dem Scan bittet dich zu prüfen, ob es ein Durchgang ist und kein Glas. Eine Tasche
+   hinter einer Lücke, die nur fehlende Wandstücke schließen (eine Nische, ein Erker oder ein durch eine
+   Türöffnung gesehener Flur: ein Scan kann sie nicht unterscheiden), bleibt im Raum und wird dir zum
+   Bestätigen markiert; um einen Kaminvorsprung mit fehlenden Seiten geht der Umriss herum.
    Ein Scan eines ganzen Stockwerks, dessen Räume auf mehreren Grundrissen nachgezeichnet sind,
    korrigiert jeden Grundriss nach seinen eigenen Räumen, in einem Zug mit einem Rückgängig; hat der
-   Scan einen Umriss um sie alle, werden die Grundrisse zusammen korrigiert, um denselben Betrag, und
+   Scan einen Umriss um sie alle, werden die Grundrisse zusammen korrigiert, als ein Stockwerk, und
    die Prüfung sagt es. Hak dort einen Grundriss ab, um ihn zu lassen, wie er ist.
    Nennt der Scan selbst die Art seines Raums (ein USDZ
    oder RoomPlan JSON ab iOS 17), oder passen zwei Räume etwa gleich gut, fragt PadSpan vor dem

@@ -87,7 +87,8 @@ function preview(p, o, h) {
       const out = new Set(p.leave_plans || []);
       pv.floor = { mode: "together", why: "one_outline", plans: [
         { map_id: "n1", plan: "Main plan", rooms: ["Kitchen"], used: !out.has("n1"), now: [10, 8], new: [8.5, 6.4], factor: [0.85, 0.8], match: 0.97 },
-        { map_id: "b1", plan: "Bare plan", rooms: ["Dining"], used: !out.has("b1"), now: [10, 8], new: [8.5, 6.4], factor: [0.85, 0.8], match: 0.95 }] };
+        { map_id: "b1", plan: "Bare plan", rooms: ["Dining"], used: !out.has("b1"), now: [10, 8], new: [8.5, 6.4], factor: [0.85, 0.8], match: 0.95,
+          ...(o.floorTurned ? { turned: true } : {}) }] };
     }
     return withRooms(pv, p, o);
   }
@@ -556,7 +557,8 @@ for (const [name, o, said] of [["not on this plan", { pick: "not_here" }, "Kitch
   let root = await render(h);
   q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click(); await settle(); root = await render(h);
   const fl = q(root, '[data-scanfix="floor"]'), ticks = () => all(root, '[data-scanfix="plan-use"]');
-  check("Whole floor: said corrected together, each plan ticked with its sizes and the scan's cover", !!fl && fl.textContent.includes("corrected together, by the same amount")
+  check("Whole floor: said corrected together, each plan ticked with its sizes and the scan's cover", !!fl && fl.textContent.includes("the plans are corrected together, as one floor.")
+    && !fl.textContent.includes("by the same amount") && !fl.textContent.includes("It lies turned on the floor")
     && ticks().length === 2 && ticks().every(c => c.checked) && fl.textContent.includes("Bare plan") && fl.textContent.includes("The scan covers 95% of its rooms"), fl && fl.textContent);
   const b1 = ticks()[1]; b1.checked = false; b1.dispatchEvent(new Event("change")); await settle(); root = await render(h);
   const sentQ = h.calls.filter(c => c.type === "padspan_ha/scan_correct_preview").pop();
@@ -566,6 +568,29 @@ for (const [name, o, said] of [["not on this plan", { pick: "not_here" }, "Kitch
   q(root, '[data-scanfix="apply"]').click(); await settle();
   check("Whole floor: the correction sent without the plan unticked", JSON.stringify(h.calls.filter(c => c.type === "padspan_ha/scan_correct_apply").pop().leave_plans) === JSON.stringify(["b1"]));
   check("Whole floor: a plan unticked is counted", h.told.includes("scan_correct:plan_unticked"), h.told);
+}
+
+// ── A whole floor after review (2026-12-21): a plan turned on the floor said on its row (C4); the rooms together that
+//    could lie either way round asked as one room is, in the floor's words (B3) ──
+{
+  const h = house({ floor: true, floorTurned: true });
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click(); await settle(); root = await render(h);
+  const rows = all(root, '[data-scanfix="plan-row"]').map(r => r.textContent);
+  const turned = "It lies turned on the floor, so it takes the floor's size with one scale both ways, not its stretch.";
+  check("Whole floor: a plan turned on the floor says it takes one scale, the others nothing", rows.length === 2 && !rows[0].includes(turned) && rows[1].includes(turned), rows);
+  const h2 = house({ floor: true, square: true });
+  root = await render(h2);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click(); await settle(); root = await render(h2);
+  const ways = q(root, '[data-scanfix="ways"]');
+  check("Whole floor: rooms together that could lie either way round asked in the floor's words, both drawn, neither picked", !!ways
+    && ways.textContent.includes("These rooms together are nearly square, so the scan could lie either way round on them") && !ways.textContent.includes("This room is nearly square")
+    && all(ways, '[data-scanfix="drawing"]').length === 2 && !q(root, '[data-scanfix="way-0"]').checked && !q(root, '[data-scanfix="way-1"]').checked
+    && !!q(root, '[data-scanfix="floor"]') && q(root, '[data-scanfix="apply"]').disabled === true, ways && ways.textContent);
+  const w1 = q(root, '[data-scanfix="way-1"]'); w1.checked = true; w1.dispatchEvent(new Event("change")); await settle(); root = await render(h2);
+  const r = q(root, '[data-scanfix="outline-rectangle"]'); r.checked = true; r.dispatchEvent(new Event("change")); await settle(); root = await render(h2);
+  q(root, '[data-scanfix="apply"]').click(); await settle();
+  check("Whole floor: the way picked is sent with the correction", sent(h2, "padspan_ha/scan_correct_apply").pop().turn === true, h2.calls);
 }
 
 // ── The usage report (telemetry.SCAN_CORRECT_JS): words only, once per check opened; a correction and an Undo the server's ──

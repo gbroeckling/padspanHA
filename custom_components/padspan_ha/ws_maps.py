@@ -1217,8 +1217,10 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
                     # earlier PadSpan reads it too (scan_correct._pick_names reads both).
                     "room_pick": pick[0] if pick and len(pick) == 1 else pick, "outline": outline,
                     # Each passage its outline was closed across (plan_file_import._outline): a doorway with no door, or
-                    # glass the phone saw through, for the owner to confirm; kept for the rooms' links to come.
-                    "passages": [{"a": frac(o["a_m"]), "b": frac(o["b_m"]), "width_m": round(math.dist(o["a_m"], o["b_m"]), 2), "confirm": bool(o.get("confirm"))}
+                    # glass the phone saw through, for the owner to confirm; kept for the rooms' links to come. `pocket`:
+                    # the mouth of a pocket kept inside the outline (an alcove, or a hall seen through a doorway), to confirm.
+                    "passages": [{"a": frac(o["a_m"]), "b": frac(o["b_m"]), "width_m": round(math.dist(o["a_m"], o["b_m"]), 2), "confirm": bool(o.get("confirm")),
+                                  **({"pocket": True} if o.get("pocket") else {})}
                                  for o in frame["openings"] if o.get("passage")][:40]}
     await ms.store.async_save(ms.data)
     ref = {"p1": [0.0, 0.5], "p2": [1.0, 0.5], "distance_m": round(across, 4), "px_per_meter": round(w / across * 100) / 100,

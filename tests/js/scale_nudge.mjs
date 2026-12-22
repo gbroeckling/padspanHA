@@ -844,7 +844,10 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
       "Spare bedroom": { floor_id: "main", points_m: [[10, 0], [14, 0], [14, 3], [10, 3]] }, Master: { floor_id: "main", points_m: [[15, 0], [19, 0], [19, 3], [15, 3]] } };
     for (const [name, ask, line] of [["label", { suggest: ["Spare bedroom", "Master"], suggested: "Spare bedroom" }, "The scan names this kind of room"],
                                      ["near tie", { suggest: [], suggested: null, near_tie: ["Loft", "Kitchen"] }, "Two rooms fit about as well: which room is this?"],
-                                     ["empty tie", { suggest: ["Spare bedroom", "Master"], suggested: "Spare bedroom", near_tie: [] }, "The scan names this kind of room"]]) {
+                                     ["empty tie", { suggest: ["Spare bedroom", "Master"], suggested: "Spare bedroom", near_tie: [] }, "The scan names this kind of room"],
+                                     // Review 2026-12-21 C6: a tie between two places of rooms taken together (four rooms), said so.
+                                     ["pairs tie", { suggest: [], suggested: null, near_tie: ["Kitchen", "Loft", "Spare bedroom", "Master"] },
+                                       "Two places fit about as well, one or both of them several rooms together: which rooms does the scan cover?"]]) {
       const x = house({ tab: "upload", ask });
       x.state.model.room_geometry_m = geo;
       let xr = await render(x);
@@ -853,10 +856,12 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
       await pick(xr, scanFile(true)); xr = await render(x);
       const first = x.calls.filter(c => c.type === "padspan_ha/maps_scan_create");
       const opts = q(xr, '[data-rough="room"]').children.map(o => o.textContent);
-      const want = name === "near tie" ? ["Let PadSpan work it out", "Loft", "Kitchen", "Master", "Spare bedroom"] : ["Let PadSpan work it out", "Spare bedroom (suggested)", "Master", "Kitchen", "Loft"];
+      const want = name === "near tie" ? ["Let PadSpan work it out", "Loft", "Kitchen", "Master", "Spare bedroom"]
+        : name === "pairs tie" ? ["Let PadSpan work it out", "Kitchen", "Loft", "Spare bedroom", "Master"] : ["Let PadSpan work it out", "Spare bedroom (suggested)", "Master", "Kitchen", "Loft"];
       check(`which room asked (${name}): raised with its line, its rooms first, nothing chosen, nothing drawn`, first.length === 1 && first[0].ask_room === true
         && !!q(xr, '[data-rough="room-asked"]') && q(xr, '[data-rough="room-asked"]').textContent.includes(line) && JSON.stringify(opts) === JSON.stringify(want)
-        && q(xr, '[data-rough="room"]').value === "" && !x.state.maps.list.length && rough(x).includes("scan_room_asked") && rough(x).includes("scan_room_tie") === (name === "near tie"),
+        && q(xr, '[data-rough="room"]').value === "" && !x.state.maps.list.length && rough(x).includes("scan_room_asked") && rough(x).includes("scan_room_tie") === (name === "near tie" || name === "pairs tie")
+        && q(xr, '[data-rough="room-asked"]').textContent.includes("Two rooms fit about as well") === (name === "near tie"),
         [first, opts, rough(x)]);
       const picks = name !== "near tie";
       if (picks) { const r = q(xr, '[data-rough="room"]'); r.value = "Spare bedroom"; r.dispatchEvent({ type: "change" }); }
