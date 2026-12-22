@@ -43,6 +43,22 @@ export function openTracebackFor(ctx, preset) {
   ctx.actions.renderRooms();
 }
 
+/** Playback stopped: no tick runs again, the animation frame it asked for is cancelled. */
+function _endPlayback(tb) {
+  tb.playing = false;
+  tb._playGen = (tb._playGen || 0) + 1;
+  if (tb._animTimer) { cancelAnimationFrame(tb._animTimer); tb._animTimer = null; }
+}
+
+/** Another view was drawn (panel.js _viewDrawn), however Traceback was left: its playback stops and it no longer
+ *  holds the screen against the poll. */
+export function leave(state) {
+  const tb = state && state._traceback;
+  if (!tb) return;
+  tb.active = false;
+  _endPlayback(tb);
+}
+
 export function render(ctx) {
   const { el, esc: _esc } = ctx.helpers;
   const roomColorFn = ctx.helpers.roomColor;
@@ -1385,9 +1401,7 @@ export function render(ctx) {
   }
 
   function _stopPlayback() {
-    tb.playing = false;
-    tb._playGen = (tb._playGen || 0) + 1;
-    if (tb._animTimer) { cancelAnimationFrame(tb._animTimer); tb._animTimer = null; }
+    _endPlayback(tb);
   }
 
   // ── Export ────────────────────────────────────────────────────────────

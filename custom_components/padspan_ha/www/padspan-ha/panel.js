@@ -4525,15 +4525,6 @@ class PadSpanHaApp extends HTMLElement {
   /** What the screen that is open holds on to, let go before another one opens (id), however it is opened: the menu, a
    *  link inside a screen, a notification's link. */
   _leaveView(id){
-    // Traceback keeps the screen while it is active (_renderCurrentView).
-    if (this.state._traceback && this.state.view === "traceback" && id !== "traceback") {
-      this.state._traceback.active = false;
-      if (this.state._traceback._animTimer) {
-        clearInterval(this.state._traceback._animTimer);
-        this.state._traceback._animTimer = null;
-        this.state._traceback.playing = false;
-      }
-    }
     // Leaving Calibration ends any confirm it had open (Delete radio, an
     // overlapping-map popup): the render guard reads these flags panel-wide,
     // so a pending one kept every other view from rendering.
@@ -6055,12 +6046,28 @@ class PadSpanHaApp extends HTMLElement {
       || (s.view === "maps" && (s.mapsTab === "upload" || s.mapsTab === "stack" || s.mapsTab === "edit")));
   }
 
+  /** A view drawn after another one. Counted as a visit; and the view left lets go of what it holds (its module's
+   *  leave(state): Traceback stops its playback and its hold on the screen), however it was left: the menu, a link,
+   *  the status dot, Locate, a view's own link. Here, where every view change is drawn, and not at each way out:
+   *  Traceback left any way but the menu kept playing into its detached map and, back on Traceback, held the screen
+   *  on the view before it. */
+  _viewDrawn(){
+    const left = this._visitView;
+    if(this.state.view === left) return;
+    this._visitView = this.state.view;
+    this.state._viewVisit = (this.state._viewVisit || 0) + 1;
+    const mod = left ? VIEWS[left] : null;
+    if(mod && typeof mod.leave === "function"){
+      try { mod.leave(this.state); } catch(e){ console.debug("PadSpan: leaving " + left, e); }
+    }
+  }
+
   _renderCurrentView(fromPoll){
     if(this.state._factoryResetInProgress) return;
     if(this._screen) this._screen.view(this.state.view);
     // A visit to a view: counted each time a view is drawn after another one (the rooms helper's "came back later",
     // views/ai_wizard_offer.js stepSeen, means a later visit, not only a reload).
-    if(this.state.view !== this._visitView){ this._visitView = this.state.view; this.state._viewVisit = (this.state._viewVisit || 0) + 1; }
+    this._viewDrawn();
     this._mergeHeldAds();
     // Setup steps into or out of the menu as the house's steps get done (_setupInMenu): the menu follows.
     { const _inMenu = this._setupInMenu(); if(_inMenu !== this._setupMenuShown){ this._setupMenuShown = _inMenu; this._renderNav(); } }
@@ -6075,7 +6082,9 @@ class PadSpanHaApp extends HTMLElement {
     }
     if(this.state.view === "calibration" && (this.state._calibTune?._dragging || this.state._calibBeacon?._dragging || this.state._calibTune?._confirming || this.state._calibBeacon?._confirming)) return;
     if(this.state.maps?._stackDragging || this.state.maps?._editDragging) return;
-    if(this.state._traceback?.active && this.state.view === "traceback") return;
+    // Traceback's playback holds the screen against the poll only: a user's render (a tap, a link, the menu) goes
+    // through, as on every view.
+    if(fromPoll && this.state._traceback?.active && this.state.view === "traceback") return;
     // Maps upload/stack/edit tabs have fragile state (file inputs, drag handles)
     if(fromPoll && this.state.view === "maps" && (this.state.mapsTab === "upload" || this.state.mapsTab === "stack" || this.state.mapsTab === "edit")) return;
     // Overview: on polls, only update object dots (cheap) — don't rebuild the

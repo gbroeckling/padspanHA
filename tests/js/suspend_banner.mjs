@@ -58,6 +58,7 @@ const p = {
   _wifiProbe: () => {},
   // 2026-12-18: and a big crowd's held adverts (_mergeHeldAds, #91); not what this test is about.
   _mergeHeldAds: () => {},
+  _viewDrawn: () => {},   // 2026-12-22: the view left lets go (Traceback's leave()); not this test's business
   _overviewPolled: overviewPolled,
 };
 const poll = () => {
