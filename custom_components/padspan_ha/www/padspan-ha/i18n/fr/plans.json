@@ -440,5 +440,6 @@
 "Its outline was closed across {n} openings with no door (up to {w} wide): check each is an open passage, not glass.": {
 "one": "Son contour a été fermé à travers une ouverture sans porte ({w} de large) : vérifiez que c'est un passage ouvert, pas du verre.",
 "other": "Son contour a été fermé à travers {n} ouvertures sans porte (jusqu'à {w} de large) : vérifiez que chacune est un passage ouvert, pas du verre."
-}
+},
+"One scan covers up to {n} rooms.": "Un scan couvre au plus {n} pièces."
 }

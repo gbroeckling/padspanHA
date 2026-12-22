@@ -440,5 +440,6 @@
 "Its outline was closed across {n} openings with no door (up to {w} wide): check each is an open passage, not glass.": {
 "one": "De omtrek is gesloten over een opening zonder deur ({w} breed): controleer of het een open doorgang is en geen glas.",
 "other": "De omtrek is gesloten over {n} openingen zonder deur (tot {w} breed): controleer bij elke of het een open doorgang is en geen glas."
-}
+},
+"One scan covers up to {n} rooms.": "Eén scan omvat hoogstens {n} kamers."
 }

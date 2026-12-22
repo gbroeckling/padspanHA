@@ -722,7 +722,7 @@ _SCAN_GUESS = ("scan_guess:scan",) + tuple(f"scan_guess:{k}" for k in ("bed", "t
 _GFX_OFF = tuple(f"house3d_gfx_off:{w}" for w in ("shown", "back_auto", "back_tap"))
 # A scan's room read from its walls closed across open passages, or left open and why; scans said or found to cover
 # several rooms (telemetry.SCAN_OUTLINE_EVENTS, 2026-12-21).
-_SCAN_OUTLINE = tuple(f"scan_outline:{w}" for w in ("closed_across", "gaps", "open_gap", "open_recess", "open_stray", "open_walls", "picked_several",
+_SCAN_OUTLINE = tuple(f"scan_outline:{w}" for w in ("closed_across", "gaps", "open_gap", "open_stray", "open_walls", "picked_several",
                                                      "placed_several", "whole_floor"))
 
 

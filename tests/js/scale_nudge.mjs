@@ -995,6 +995,17 @@ for (const [name, o] of [["non-admin", { admin: false }], ["Sample", { dataMode:
       px.toasts.some(t => t.includes("closed across an opening with no door (1.1 m wide): check it is an open passage, not glass.")), px.toasts);
     check("also covers: placed over them together, said so, the picks gone with the scan made", x.toasts.some(t => t.includes("Kitchen + Living room"))
       && x.state._roughPlan.room === "" && x.state._roughPlan.also.length === 0, [x.toasts, x.state._roughPlan.also]);
+    // At the server's limit (review C6): the rest can't be ticked, and it says so.
+    const many = house({ tab: "upload" });
+    many.state.model.room_geometry_m = Object.fromEntries(["A", "B", "C", "D", "E", "F", "G", "H"].map((n, i) => [n, { floor_id: "main", points_m: sq(4 * i) }]));
+    let mr = await render(many);
+    q(mr, '[data-rough="link"]').click(); mr = await render(many);
+    q(mr, '[data-rough="kind-scan"]').click(); mr = await render(many);
+    { const r = q(mr, '[data-rough="room"]'); r.value = "A"; r.dispatchEvent({ type: "change" }); }
+    for (const n of ["B", "C", "D", "E", "F"]) { const b = mr.querySelectorAll('[data-rough="room-also"]').find(x => x.getAttribute("value") === n); b.checked = true; b.dispatchEvent({ type: "change" }); }
+    const left = mr.querySelectorAll('[data-rough="room-also"]').filter(x => !x.checked);
+    check("also covers: at six rooms the rest can't be ticked, and it says so", left.length === 2 && left.every(x => x.disabled)
+      && (q(mr, '[data-rough="room-also-full"]') || {}).textContent === "One scan covers up to 6 rooms.", left.map(x => [x.getAttribute("value"), x.disabled]));
     // Rooms that don't touch: refused plainly, counted, the picks kept to change.
     const w = house({ tab: "upload", apart: true });
     w.state.model.room_geometry_m = geo;

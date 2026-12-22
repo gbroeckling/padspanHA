@@ -1572,11 +1572,11 @@ SCAN_GUESS_KINDS: tuple[str, ...] = ("bed", "table", "chair", "storage", "sofa",
 SCAN_GUESS_EVENTS: frozenset[str] = frozenset({"scan_guess:scan"} | {f"scan_guess:{k}" for k in SCAN_GUESS_KINDS})
 # A scan's room read from its walls (plan_file_import._outline; 2026-12-21, an open-plan living room and kitchen in one
 # scan; counted by ws_maps.ws_maps_scan_create when the scan is saved): closed across open passages (once a scan, and
-# each passage: gaps), or left open and why (a gap wider than a doorway, a gap with a wall close behind it: an alcove or a
-# recess, more walls outside it than a room's, no ring at all);
+# each passage: gaps), or left open and why (a gap wider than a doorway, more walls outside it than a room's, no ring at
+# all);
 # several rooms picked for one scan ("This scan covers: ..."), or found together by autoplace. Counts only.
 # A whole floor's scan (its rooms traced on several plans of the floor, picked or found): whole_floor.
-SCAN_OUTLINE_WORDS: tuple[str, ...] = ("closed_across", "gaps", "open_gap", "open_recess", "open_stray", "open_walls", "picked_several",
+SCAN_OUTLINE_WORDS: tuple[str, ...] = ("closed_across", "gaps", "open_gap", "open_stray", "open_walls", "picked_several",
                                        "placed_several", "whole_floor")
 SCAN_OUTLINE_EVENTS: frozenset[str] = frozenset(f"scan_outline:{w}" for w in SCAN_OUTLINE_WORDS)
 # Align's "Suggest a fit" (views/maps.js; the server's fit_to_floor): a fit shown, or none to suggest.
