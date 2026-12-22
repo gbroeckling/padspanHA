@@ -2861,7 +2861,7 @@ function _edit(ctx, map, allMaps, opts){
   const _rdDistances = () => {
     const words = (eid, a) => `${eid} ${a.friendly_name || ""}`;
     const ok = (eid, a) => eid.startsWith("sensor.") && _RD_UNITS.includes(String(a.unit_of_measurement || "").toLowerCase())
-      && (!a.device_class || a.device_class === "distance") && !_RD_WEATHER.test(words(eid, a));
+      && (!a.device_class || a.device_class === "distance") && (!_RD_WEATHER.test(words(eid, a)) || _RD_OWN.test(words(eid, a)));
     const st = (eid) => ((ctx.hass && ctx.hass.states && ctx.hass.states[eid]) || {}).attributes || {};
     const rank = (eid) => _RD_OWN.test(words(eid, st(eid))) ? 0 : st(eid).device_class === "distance" ? 1 : 2;
     return _szPick(ok).sort((a, b) => rank(a[0]) - rank(b[0]));

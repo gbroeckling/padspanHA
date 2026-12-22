@@ -596,11 +596,11 @@ def test_people_not_tags():
     assert picked == {"person.alex": [0, 3]}
 
 
-def _spots(rows, people, reading=3.0, since=None, robots=(), radars=None, rooms=None):
+def _spots(rows, people, reading=3.0, refused=None, robots=(), radars=None, rooms=None):
     read = None if reading is None else (reading, NOW)
     radars = radars or {"rd_1": RADAR}
     return SZ.radar_spots(radars, rooms or {"Den": DEN}, rows, {"Den": people}, {rid: read for rid in radars},
-                          since or {}, list(robots))
+                          refused or {}, list(robots))
 
 
 def test_one_person_placed_two_skipped():
@@ -609,6 +609,27 @@ def test_one_person_placed_two_skipped():
     # One spot per person: the phone and the watch both go to the ring point nearest the middle of their two spots.
     assert status == {"rd_1": "placed"} and sorted(spots) == [0, 1] and spots[0] == spots[1] and _near(spots[0], 3, 2)
     spots, _status = _spots([_row(4, 2)], {"person.alex": [0]})
+    assert _near(spots[0], 3, 2)
+    # Two people: the radar can't say whose distance it has.
+    spots, status = _spots(rows, {"person.alex": [0, 1], "person.sam": [2]})
+    assert status == {"rd_1": "crowd"} and spots == {}
+    # Nobody, no reading, no spot of their own, or another floor: nothing placed.
+    for rows_, people, reading in (([], {}, 3.0), ([_row(4, 2)], {"person.alex": [0]}, None),
+                                   ([_row(None, None)], {"person.alex": [0]}, 3.0),
+                                   ([_row(4, 2, floor_id="up")], {"person.alex": [0]}, 3.0)):
+        assert _spots(rows_, people, reading) == ({}, {"rd_1": "waiting"})
+
+
+def test_an_old_tag_does_not_pull_the_spot():
+    """A watch last heard 4 minutes ago (still in the room, not away) is moved with the phone, but only the phone's
+    spot, heard just now, says where on the ring."""
+    rows = [_row(5.5, 0.5, age_s=1.0), _row(0.5, 3.5, label="Alex's watch", age_s=240.0)]
+    alone, _status = _spots(rows[:1], {"person.alex": [0]})
+    spots, status = _spots(rows, {"person.alex": [0, 1]})
+    assert status == {"rd_1": "placed"} and spots[0] == spots[1] == alone[0]
+    # None heard lately: all of them, as before.
+    old = [_row(4, 1.5, age_s=300.0), _row(4, 2.5, label="Alex's watch", age_s=400.0)]
+    spots, _status = _spots(old, {"person.alex": [0, 1]})
     assert _near(spots[0], 3, 2)
 
 
@@ -623,13 +644,17 @@ def test_a_phone_and_a_watch_never_take_turns():
         assert status == {"rd_1": "placed"} and sorted(spots) == [0, 1] and spots[0] == spots[1]
         seen.add(spots[0])
     assert len(seen) == 1, seen
-    spots, status = _spots(rows, {"person.alex": [0, 1], "person.sam": [2]})
-    assert status == {"rd_1": "crowd"} and spots == {}
-    # Nobody, no reading, no spot of their own, or another floor: nothing placed.
-    for rows_, people, reading in (([], {}, 3.0), (rows, {"person.alex": [0]}, None),
-                                   ([_row(None, None)], {"person.alex": [0]}, 3.0),
-                                   ([_row(4, 2, floor_id="up")], {"person.alex": [0]}, 3.0)):
-        assert _spots(rows_, people, reading) == ({}, {"rd_1": "waiting"})
+
+
+def test_one_person_in_two_rooms_is_not_told_another_radar_is_nearer():
+    """Alex's phone in the Den, the watch in the Hall, a radar in each: each places its own room's tag."""
+    hall = {"type": "poly", "floor_id": "main", "points_m": [[-6, 0], [0, 0], [0, 4], [-6, 4]]}
+    radars = {"rd_1": RADAR, "rd_2": {**RADAR, "id": "rd_2", "room": "Hall", "x_m": -6.0}}
+    rows = [_row(4, 2), _row(-2, 2, label="Alex's watch", room="Hall")]
+    spots, status = SZ.radar_spots(radars, {"Den": DEN, "Hall": hall}, rows,
+                                   {"Den": {"person.alex": [0]}, "Hall": {"person.alex": [1]}},
+                                   {"rd_1": (3.0, NOW), "rd_2": (3.0, NOW)}, {}, [])
+    assert status == {"rd_1": "placed", "rd_2": "placed"} and sorted(spots) == [0, 1]
 
 
 def test_the_same_value_sent_again_is_still_the_one_measured_before_someone_left(monkeypatch):
@@ -643,7 +668,7 @@ def test_the_same_value_sent_again_is_still_the_one_measured_before_someone_left
     reading = SZ.radar_reading_m(dist, presence, NOW)
     assert reading == (pytest.approx(1.2), t_sam)
     assert SZ.radar_spots({"rd_1": RADAR}, {"Den": DEN}, [_row(4, 2)], {"Den": {"person.alex": [0]}}, {"rd_1": reading},
-                          {"rd_1": t_left}, []) == ({}, {"rd_1": "waiting"})
+                          {"rd_1": [(None, t_left)]}, []) == ({}, {"rd_1": "waiting"})
     # End to end: Sam and Alex in the Den, Sam leaves, the value comes again unchanged.
     hass = _radar_hass(monkeypatch, True, {"rd_1": RADAR}, {"binary_sensor.ld2410_presence": presence,
                                                             "sensor.ld2410_detection_distance": dist})
@@ -653,33 +678,92 @@ def test_the_same_value_sent_again_is_still_the_one_measured_before_someone_left
     assert "radar_spot" not in rows[0] and SZ.get_monitor(hass).radar_status == {"rd_1": "waiting"}
 
 
-def test_the_robovac_leaving_counts_as_someone_leaving():
-    """The radar measured the robovac while it was in the room; once it no longer counts, a reading from before then may
-    still be the robovac's."""
-    mon, radars, alex = SZ.SubzoneMonitor(), {"rd_1": RADAR}, {"Den": {"person.alex": [0]}}
-    t0, t1, t2 = NOW, NOW + timedelta(seconds=10), NOW + timedelta(seconds=20)
-    assert mon.radar_since(radars, alex, t0, {"rd_1"}) == {"rd_1": None}
-    assert mon.radar_since(radars, alex, t1, set()) == {"rd_1": t1}            # the robovac docked, or left the room
-    assert mon.radar_since(radars, alex, t2, set()) == {"rd_1": t1}
+# ── The refusals over time (radar_refused): the review's table ───────────────
+
+T0 = NOW - timedelta(minutes=10)            # the radar's presence came on
 
 
-def test_a_reading_from_before_someone_left_is_not_used():
-    """Sam left at T; a distance read before T may be Sam's, and is never put on the one left."""
-    rows, alex = [_row(4, 2)], {"person.alex": [0]}
-    left = NOW - timedelta(seconds=20)
-    assert _spots(rows, alex, since={"rd_1": left + timedelta(seconds=30)}) == ({}, {"rd_1": "waiting"})
-    assert _spots(rows, alex, since={"rd_1": left})[1] == {"rd_1": "placed"}
-    # The monitor: when someone last left. Coming in starts nothing; leaving, or being replaced, does.
+def _poll(mon, t, who, reading_at, blocked=False, on=T0):
+    """One snapshot at NOW+t seconds: who is in the Den, a reading measured at NOW+reading_at; the radar's word."""
+    now = NOW + timedelta(seconds=t)
+    people = {"Den": {f"person.{n}": [i] for i, n in enumerate(who)}}
+    rows = [_row(4, 2, label=n) for n in who]
+    refused = mon.radar_refused({"rd_1": RADAR}, people, now, {"rd_1"} if blocked else set(), {"rd_1": on})
+    reading = (3.0, NOW + timedelta(seconds=reading_at))
+    robots = [("main", 3.0, 2.0)] if blocked else []
+    return SZ.radar_spots({"rd_1": RADAR}, {"Den": DEN}, rows, people, {"rd_1": reading}, refused, robots)[1]["rd_1"]
+
+
+def test_someone_leaving_refuses_older_readings_then_lapses():
+    """Sam leaves (Bluetooth sees it at -30; the radar's value, -40, may be his), Alex sits still, the value never
+    changes (ESPHome), or is sent again unchanged (Zigbee2MQTT: same measured time): refused, then, the radar having
+    watched Alex alone for RADAR_LAPSE_S, placed."""
     mon = SZ.SubzoneMonitor()
-    radars = {"rd_1": RADAR}
-    t = [NOW + timedelta(seconds=10 * k) for k in range(6)]
-    assert mon.radar_since(radars, {"Den": {}}, t[0]) == {"rd_1": None}
-    assert mon.radar_since(radars, {"Den": {"person.alex": [0]}}, t[1]) == {"rd_1": None}       # walked in
-    assert mon.radar_since(radars, {"Den": {"person.alex": [0], "person.sam": [1]}}, t[2]) == {"rd_1": None}
-    assert mon.radar_since(radars, {"Den": {"person.alex": [0]}}, t[3]) == {"rd_1": t[3]}       # Sam left
-    assert mon.radar_since(radars, {"Den": {"person.alex": [3]}}, t[4]) == {"rd_1": t[3]}       # still only Alex
-    assert mon.radar_since(radars, {"Den": {"person.jo": [0]}}, t[5]) == {"rd_1": t[5]}         # Alex replaced by Jo
-    assert mon.radar_since({}, {}, t[5]) == {} and mon.radar_people == {}
+    assert _poll(mon, -60, ["alex", "sam"], -60) == "crowd"
+    assert _poll(mon, -30, ["alex"], -40) == "waiting"
+    assert _poll(mon, 0, ["alex"], -40) == "waiting"
+    assert _poll(mon, 30, ["alex"], -40) == "placed"            # 60 s on, presence on all along, still only Alex
+    # A new value after Sam left is fine at once.
+    mon = SZ.SubzoneMonitor()
+    _poll(mon, -60, ["alex", "sam"], -60)
+    assert _poll(mon, -30, ["alex"], -29) == "placed"           # measured after he left: not refused
+
+
+def test_the_lapse_needs_presence_kept_on_and_the_same_people():
+    mon = SZ.SubzoneMonitor()
+    _poll(mon, -60, ["alex", "sam"], -60)
+    _poll(mon, -30, ["alex"], -40)
+    assert _poll(mon, 30, ["alex"], -40, on=NOW) == "waiting"   # presence went off and on since: its own rule decides
+    mon = SZ.SubzoneMonitor()
+    _poll(mon, -60, ["alex", "sam", "jo"], -60)
+    _poll(mon, -30, ["alex", "jo"], -40)                        # Sam left: crowd still
+    assert _poll(mon, -20, ["alex"], -40) == "waiting"          # then Jo
+    assert _poll(mon, 20, ["alex"], -40) == "waiting"           # 40 s after Jo left
+    assert _poll(mon, 40, ["alex"], -40) == "placed"
+
+
+def test_a_bluetooth_gap_is_not_a_departure():
+    """Alone in the Den, one poll with nobody and back: the room was left empty, nobody stayed to be misplaced. A still
+    radar's old value is placed throughout. Someone else's gap: they are back, and nothing is refused."""
+    mon = SZ.SubzoneMonitor()
+    assert _poll(mon, -20, ["alex"], -300) == "placed"
+    assert _poll(mon, -10, [], -300) == "waiting"
+    assert _poll(mon, 0, ["alex"], -300) == "placed"
+    assert _poll(mon, 10, ["alex"], -300) == "placed"
+    mon = SZ.SubzoneMonitor()
+    _poll(mon, -20, ["alex", "sam"], -300)
+    _poll(mon, -10, ["alex"], -300)                             # Sam's gap
+    assert _poll(mon, 0, ["alex", "sam"], -300) == "crowd"
+    assert _poll(mon, 5, ["alex"], -300) == "waiting"           # and gone for real now
+
+
+def test_the_robovac_refuses_only_what_it_was_there_for():
+    """Alex sits; the robovac passes through. The radar's value from before it came is Alex's still; one measured while
+    it was in the room may be its, until the lapse."""
+    mon = SZ.SubzoneMonitor()
+    assert _poll(mon, -30, ["alex"], -300) == "placed"
+    assert _poll(mon, -20, ["alex"], -300, blocked=True) == "robovac"
+    assert _poll(mon, -10, ["alex"], -300) == "placed"          # its value predates the robovac
+    mon = SZ.SubzoneMonitor()
+    _poll(mon, -30, ["alex"], -300)
+    _poll(mon, -20, ["alex"], -25, blocked=True)
+    assert _poll(mon, -10, ["alex"], -15) == "waiting"          # measured while the robovac was there
+    assert _poll(mon, 0, ["alex"], -5) == "placed"              # measured after it left
+    mon = SZ.SubzoneMonitor()
+    _poll(mon, -30, ["alex"], -300)
+    _poll(mon, -20, ["alex"], -15, blocked=True)
+    assert _poll(mon, -10, ["alex"], -15) == "waiting"
+    assert _poll(mon, 50, ["alex"], -15) == "placed"            # lapsed: 60 s on, presence kept on
+
+
+def test_not_watched_for_a_while_nobody_is_known_to_have_left():
+    """No screen open while Sam left: on the next snapshot nothing is known about when, and the radar's own rule
+    decides (after a restart the same: a fresh monitor)."""
+    mon = SZ.SubzoneMonitor()
+    _poll(mon, -600, ["alex", "sam"], -700)
+    assert _poll(mon, 0, ["alex"], -300) == "placed"
+    _poll(mon, 1, ["alex"], -300)
+    assert mon.radar_refused({}, {}, NOW) == {} and mon.radar_people == {}
 
 
 def test_someone_who_sits_down_before_bluetooth_names_the_room_is_placed(monkeypatch):
@@ -863,7 +947,7 @@ def test_radar_link_in_the_sub_zones_tool():
     for needle in ('type: "padspan_ha/radar_add"', 'type: "padspan_ha/radar_update"', 'type: "padspan_ha/radar_remove"',
                    "ctx.state.model.light_positions_m", "ctx.state.maps._radars = (r && r.radars) || [];",
                    "const what = radarClick(ctx.state.maps, _rdHere());\n    if (!what.aim && !what.add) return;",
-                   '(!a.device_class || a.device_class === "distance") && !_RD_WEATHER.test(words(eid, a))',
+                   '(!a.device_class || a.device_class === "distance") && (!_RD_WEATHER.test(words(eid, a)) || _RD_OWN.test(words(eid, a)))',
                    'const _modeHint = () => ctx.state.maps._mode === "subzones" && ctx.state.maps._rdAim',
                    'el("span",{class:"muted", style:"font-size:12px"}, _modeHint())', "stage.title = _modeHint();",
                    't("Place it inside a room, or set the way it faces.")',
