@@ -125,7 +125,7 @@ between versions. For automations, use the entities, services and events in
 [chapter 14](14-home-assistant-reference.md). More: [Websocket API](../02_WEBSOCKET_API.md).
 
 <!-- generated:websocket (scripts/build_manual_reference.py) -->
-332 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
+336 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
 
 | Command | Fields | Administrator | Module | What it does (its handler's first sentence, or a line written for this table) |
 |---|---|---|---|---|
@@ -380,6 +380,10 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/scan_correct_hide_note` | `map_id` | always | `scan_correct.py` | Hide a plan's "This plan's size looks wrong" note for good (on the plan's own record, as Later ends its scale nudge). |
 | `padspan_ha/scan_correct_preview` | `scan_id`, `map_id` (optional), `room` (optional), `outline` (optional), `across` (optional), `down` (optional), `turn` (optional), `hand` (optional), `leave_out` (optional) | always | `scan_correct.py` | What correcting a plan from this room scan would do: the room it is of, how far off the plan is, what moves. |
 | `padspan_ha/scan_correct_undo` | `map_id` | always | `scan_correct.py` | Put back everything the plan's last correction from a room scan changed. |
+| `padspan_ha/scan_lofts_keep` | `map_id`, `loft`, `name` (optional) | always | `scan_lofts.py` | Keep a loft from a room scan, after a backup: its room on the floor at its height, its open edges, the room below's height. |
+| `padspan_ha/scan_lofts_not` | `map_id`, `loft` | always | `scan_lofts.py` | Set a loft a room scan suggested aside (Not a loft): nothing in the house changes. |
+| `padspan_ha/scan_lofts_preview` | `map_id` | always | `scan_lofts.py` | The lofts found in a room scan and what Keep would do with each: the floor it goes on and its room, or why not. |
+| `padspan_ha/scan_lofts_undo` | `map_id`, `loft` | always | `scan_lofts.py` | Undo a loft's Keep (what it wrote, while still as it left it) or its Not a loft. |
 | `padspan_ha/scanner_offset_set` | `source`, `offset_db` (optional) | with Enhanced security | `ws_radios.py` | Set (or clear) the RSSI calibration offset for a single Bluetooth scanner. |
 | `padspan_ha/screens_command` | `cmd`, `screens` (optional), `name` (optional), `message` (optional) | always | `screens.py` | Settings' buttons: reload, rename one screen, or a test announcement. |
 | `padspan_ha/screens_join` | `screen_id`, `name` (optional), `page` (optional), `view` (optional), `kiosk` (optional), `build` (optional), `device` (optional) | – | `screens.py` | Subscription: the page is listed until its socket closes; pushes are {"cmd": "reload" \| "announce" \| "rename", ...}. |

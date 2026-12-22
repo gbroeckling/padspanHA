@@ -82,6 +82,9 @@ const CARRY = await import(`./plan_carry.js${new URL(import.meta.url).search}`)
 // A room scan corrects its floor's plan, and the "size looks wrong" note (scan_correct.js): lines on the Library's rows.
 const SCANFIX = await import(`./scan_correct.js${new URL(import.meta.url).search}`)
   .catch(err => { console.warn("PadSpan: scan_correct failed to load", err); return null; });
+// Lofts a room scan shows (scan_lofts.js): a line on the scan's Library row, the card under it.
+const LOFTS = await import(`./scan_lofts.js${new URL(import.meta.url).search}`)
+  .catch(err => { console.warn("PadSpan: scan_lofts failed to load", err); return null; });
 const VACUUM = await import(`./vacuum_import.js${new URL(import.meta.url).search}`)
   .catch(err => { console.warn("PadSpan: vacuum_import failed to load", err); return null; });
 // The 90-day trial card, shared by every paid wall (trial_offer.js).
@@ -769,6 +772,7 @@ function _library(ctx, maps, activeId, helpBtn, isBasic){
       const n = SCANFIX.sizeNote(ctx, m, maps, o); if (n) left.appendChild(n);
       const c = SCANFIX.line(ctx, m, maps, o); if (c) left.appendChild(c);
     }
+    { const f = LOFTS && LOFTS.line(ctx, m); if (f) left.appendChild(f); }
     { const n = _starterNote(ctx, m, false); if (n) left.appendChild(n); }
 
     const actions = el("div",{style:"display:flex;gap:8px;align-items:center;flex-shrink:0;flex-wrap:wrap"});

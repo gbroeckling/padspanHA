@@ -353,6 +353,10 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     from .ws_robot_fleet import WS_COMMANDS as _robot_fleet_commands
     for _cmd in _robot_fleet_commands:
         websocket_api.async_register_command(hass, _cmd)
+    # Lofts a room scan shows (scan_lofts.py): the card's facts, Keep, Not a loft and Undo, for administrators.
+    from .scan_lofts import WS_COMMANDS as _scan_lofts_commands
+    for _cmd in _scan_lofts_commands:
+        websocket_api.async_register_command(hass, _cmd)
     websocket_api.async_register_command(hass, ws_model_get)
     websocket_api.async_register_command(hass, ws_model_update)
     websocket_api.async_register_command(hass, ws_room_height_set)

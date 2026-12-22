@@ -527,6 +527,8 @@ scan_correct:load_more
 scan_correct:map_ident
 scan_correct:report
 scan_correct:robovac_maps
+scan_lofts:invalidate
+scan_lofts:report
 sensor:ha_version
 sensor:room_reason
 sensor:room_reason_hold
@@ -933,6 +935,7 @@ ws_maps:note_map_deleted
 ws_maps:scan_create_model
 ws_maps:scan_create_place
 ws_maps:scan_create_placed_kept
+ws_maps:scan_create_lofts
 ws_maps:scan_create_read
 ws_maps:scan_create_rooms
 ws_maps:scan_guess

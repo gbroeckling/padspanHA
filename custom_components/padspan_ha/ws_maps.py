@@ -1192,6 +1192,13 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
                     # It names a room of the model, which may be in no plan's room_bounds (drawn on another plan of the
                     # floor, or on none): whoever reads it looks it up in room_geometry_m.
                     "room_pick": pick}
+    try:  # The lofts its heights show (scan_lofts.py): on its record only, nothing written to the house.
+        from . import scan_lofts as LOFTS  # noqa: PLC0415
+        lofts = await hass.async_add_executor_job(LOFTS.scan_record, parsed, frame)
+        info["scan"].update(lofts)
+        LOFTS.count_import(hass, parsed, lofts)
+    except Exception:  # noqa: BLE001 — a scan is drawn whatever the finder makes of it
+        _quiet_error("ws_maps:scan_create_lofts")
     await ms.store.async_save(ms.data)
     ref = {"p1": [0.0, 0.5], "p2": [1.0, 0.5], "distance_m": round(across, 4), "px_per_meter": round(w / across * 100) / 100,
            "angle_deg": 0, "date": _time.strftime("%Y-%m-%d", _time.gmtime()), "source": "scan"}
