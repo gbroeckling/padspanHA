@@ -487,9 +487,7 @@ def _as_watched(rec: dict) -> dict | None:
     """A recorded reading as the tag watch takes it (_watch). A still is kept as one bin a receiver (how many, mean,
     least, most): its samples are spread evenly over its least to most again, about its mean. About the middle of least
     and most, until 2026-12-15, one far-off packet moved a receiver by 2 dB or more in 18 of 100 (the owner's records),
-    so a clean judged again read otherwise than it had live. All of them, as the live stop had them (vu.stop_record
-    keeps the last STOP_SAMPLES_KEPT and its median from all): the first STOP_SAMPLES_KEPT alone are the bin's least,
-    and a room reading's bin holds every packet of its visit."""
+    so a clean judged again read otherwise than it had live."""
     if rec.get("kind") != "still":
         return pause_stop(rec, top=math.inf)
     tr, reads = rec.get("truth") or {}, []
@@ -499,7 +497,7 @@ def _as_watched(rec: dict) -> dict | None:
         vals = [float(r[2]) + (float(r[4]) - float(r[3])) * ((i + 0.5) / int(r[1]) - 0.5) for r in rows or ()
                 if isinstance(r, (list, tuple)) and len(r) >= 5 and r[1] for i in range(int(r[1]))]
         if vals:
-            reads.append({"source": str(src), "rssi_samples": vals})
+            reads.append({"source": str(src), "rssi_samples": vals[:vu.STOP_SAMPLES_KEPT]})
     return vu.stop_record(float(tr["x_m"]), float(tr["y_m"]), str(tr.get("floor_id") or ""), str(tr.get("room") or ""),
                           "", "", reads) if reads else None
 

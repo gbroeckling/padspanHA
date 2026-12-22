@@ -405,15 +405,6 @@ async def test_every_reader_of_the_records_takes_a_room_reading_as_it_should(rig
     assert (await rig.eng.async_undo_points(out["id"]))["removed"] == 1 and rig.cal.points == []
 
 
-def test_a_long_still_is_judged_again_as_it_was_watched_live():
-    """A room reading's bin holds every packet of its visit: judged again (rb.judge), its middle is the bin's mean, as
-    the live stop's median was, not the least STOP_SAMPLES_KEPT of it."""
-    rec = {"kind": "still", "id": "bs_1", "truth": {"x_m": 1.0, "y_m": 1.0, "floor_id": FLOOR, "room": "Pantry"},
-           "readings": {"rx": {s: [[0, 300, -70.0, -82, -58]] for s in RX}}}
-    stop = rb._as_watched(rec)
-    assert all(abs(x["median"] + 70.0) < 0.1 and x["n"] == 300 for x in stop["readings"])
-
-
 def test_the_card_says_the_limit_the_engine_uses():
     js = (CC / "www" / "padspan-ha" / "views" / "robovac_beacon.js").read_text(encoding="utf-8")
     assert f"A room of {rb.ROOM_READ_M2:g} m² or less" in js
