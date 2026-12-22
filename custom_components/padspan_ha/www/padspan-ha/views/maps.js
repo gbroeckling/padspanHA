@@ -2852,7 +2852,9 @@ function _edit(ctx, map, allMaps, opts){
   // metres, cm, mm, inches or feet (subzones._UNIT_M).
   const _RD_UNITS = ["m", "cm", "mm", "in", "ft"];
   const _RD_WEATHER = /(^|[^a-z0-9])(snow|rain|precip)/i;
-  const _RD_OWN = /ld24\d\d|radar|(detection|moving|still|target)[ _]?(\d[ _])?distance/i;
+  const _RD_OWN = /ld24\d\d|(detection|moving|still|target)[ _]?(\d[ _])?distance/i;
+  // A presence radar's distance: its own names, or "radar" with a distance (by class or name); never a weather radar's.
+  const _RD_IS_OWN = (text, cls) => !/buienradar|precip/i.test(text) && (_RD_OWN.test(text) || (/radar/i.test(text) && (cls === "distance" || /distance/i.test(text))));
   const _rdHere = () => (ctx.state.maps._radars || []).filter(r => String(r.floor_id) === _wallFloor());
   // A distance in a length unit, never rain or snow (precipitation, a snow depth, rainfall: a word that starts so, while
   // "training" or "drain" stay); a radar's own first (an ESPHome ld2410's moving, still or detection distance, an
@@ -2861,9 +2863,9 @@ function _edit(ctx, map, allMaps, opts){
   const _rdDistances = () => {
     const words = (eid, a) => `${eid} ${a.friendly_name || ""}`;
     const ok = (eid, a) => eid.startsWith("sensor.") && _RD_UNITS.includes(String(a.unit_of_measurement || "").toLowerCase())
-      && (!a.device_class || a.device_class === "distance") && (!_RD_WEATHER.test(words(eid, a)) || _RD_OWN.test(words(eid, a)));
+      && (!a.device_class || a.device_class === "distance") && (!_RD_WEATHER.test(words(eid, a)) || _RD_IS_OWN(words(eid, a), a.device_class));
     const st = (eid) => ((ctx.hass && ctx.hass.states && ctx.hass.states[eid]) || {}).attributes || {};
-    const rank = (eid) => _RD_OWN.test(words(eid, st(eid))) ? 0 : st(eid).device_class === "distance" ? 1 : 2;
+    const rank = (eid) => _RD_IS_OWN(words(eid, st(eid)), st(eid).device_class) ? 0 : st(eid).device_class === "distance" ? 1 : 2;
     return _szPick(ok).sort((a, b) => rank(a[0]) - rank(b[0]));
   };
   const _rdCall = async (msg) => {
