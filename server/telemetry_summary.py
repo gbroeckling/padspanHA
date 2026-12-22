@@ -747,9 +747,10 @@ def scan_correct_section(reports: list[dict]) -> list[str]:
 
 
 # Calibration → Radio verifier (telemetry.RADIO_VERIFY_EVENTS, 2026-12-21): each check's verdict and what was done there.
-_RADIO_VERIFY = tuple(f"radio_verify:{k}" for k in ("verified", "double", "louder", "deaf", "unheard", "too_close", "wrong_radio_swapped",
+_RADIO_VERIFY = tuple(f"radio_verify:{k}" for k in ("verified", "double", "louder", "few", "deaf", "unheard", "too_close", "wrong_radio_swapped",
                                                    "wrong_radio_misplaced", "wrong_radio_unplaced", "disabled", "reenabled", "nudged",
-                                                   "moved", "check_removed", "swapped", "moved_here", "placed_here", "undone"))
+                                                   "moved", "check_removed", "swapped", "moved_here", "placed_here", "taken_off",
+                                                   "undone"))
 
 
 def radio_verify_section(reports: list[dict]) -> list[str]:

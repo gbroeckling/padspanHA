@@ -1448,15 +1448,16 @@ CAL_RESULTS_ACTIONS: tuple[str, ...] = (
 CAL_RESULTS_EVENTS: frozenset[str] = frozenset(
     {f"cal_results_action:{k}" for k in CAL_RESULTS_ACTIONS} | {"cal_results_opened"})
 # Calibration → Radio verifier (views/radio_verifier.js, 2026-12-21): each check's verdict (verified, double verified,
-# another receiver louder, deaf, the phone heard by no receiver, too close to call, and a wrong radio at the dot by its
-# case: two receivers' dots swapped, the other's dot elsewhere, the other not on this floor's plan), a receiver disabled
-# or re-enabled there, a nudge saved, a bigger move made through receiver placement, a check removed, two dots swapped,
-# a dot moved or a receiver placed where the phone found it, and an Undo of any of them. Whether checking receivers one
-# by one finds misplaced, swapped and deaf ones. Counts only, never a receiver.
+# another receiver louder, too few readings, deaf, the phone heard by no receiver, too close to call, and a wrong radio
+# at the dot by its case: two receivers' dots swapped, the other's dot elsewhere, the other not on this floor's plan),
+# a receiver disabled or re-enabled there, a nudge saved, a bigger move made through receiver placement, a check
+# removed, two dots swapped, a dot moved or a receiver placed where the phone found it, a receiver taken off the plan
+# where another's dot was moved onto its own, and an Undo of any of them. Whether checking receivers one by one finds
+# misplaced, swapped and deaf ones. Counts only, never a receiver.
 RADIO_VERIFY_ACTIONS: tuple[str, ...] = (
-    "verified", "double", "louder", "deaf", "unheard", "too_close", "wrong_radio_swapped", "wrong_radio_misplaced",
+    "verified", "double", "louder", "few", "deaf", "unheard", "too_close", "wrong_radio_swapped", "wrong_radio_misplaced",
     "wrong_radio_unplaced", "disabled", "reenabled", "nudged", "moved", "check_removed", "swapped", "moved_here",
-    "placed_here", "undone")
+    "placed_here", "taken_off", "undone")
 RADIO_VERIFY_EVENTS: frozenset[str] = frozenset(f"radio_verify:{k}" for k in RADIO_VERIFY_ACTIONS)
 # The guided Setup (views/setup.js): each step reached (once per page), each
 # step skipped, and the whole sequence finished (once per install, only by a

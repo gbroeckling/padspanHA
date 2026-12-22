@@ -1282,11 +1282,12 @@ function word(kind, k) {
         room_weak: "went to add points in a weak room", stale: "walked the house again", matrix: "opened Accuracy by spot", guided: "opened Guided calibration" }[b] || b}`;
       // Calibration → Radio verifier (telemetry.RADIO_VERIFY_EVENTS, 2026-12-21): each check's verdict and what was done there.
       if (a === "radio_verify") return `Radio verifier: ${{ verified: "verified", double: "double verified", louder: "another receiver louder",
-        deaf: "deaf (others heard the phone)", unheard: "the phone heard by no receiver", too_close: "too close to call",
+        few: "too few readings, checked again", deaf: "deaf (others heard the phone)", unheard: "the phone heard by no receiver", too_close: "too close to call",
         wrong_radio_swapped: "a wrong radio at the dot: two dots swapped", wrong_radio_misplaced: "a wrong radio at the dot: its own dot elsewhere",
         wrong_radio_unplaced: "a wrong radio at the dot: not on that floor's plan", disabled: "a receiver disabled", reenabled: "a receiver re-enabled",
         nudged: "a dot nudged", moved: "a dot moved in receiver placement", check_removed: "a check removed", swapped: "two dots swapped",
-        moved_here: "a dot moved to where the phone found it", placed_here: "a receiver placed where the phone found it", undone: "an Undo" }[b] || b}`;
+        moved_here: "a dot moved to where the phone found it", placed_here: "a receiver placed where the phone found it",
+        taken_off: "a receiver taken off the plan, its dot shared", undone: "an Undo" }[b] || b}`;
       if (a === "starter_house") return `Rough house from Home Assistant's rooms: ${{ offered: "offered (Setup or an empty Mapping)", previewed: "its preview shown",
         nothing: "nothing to make (every floor has a plan or rooms)", made: "made", no_floor: "areas with no floor put on one", reshape: "\"reshape here\" pressed on its note",
         upload: "\"upload a plan\" pressed on its note", replaced: "a box replaced by a traced room", rooms_1: "made with 1 room", rooms_2_3: "made with 2 to 3 rooms",

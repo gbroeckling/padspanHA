@@ -138,8 +138,11 @@ ok(ev('A', { A: S(-60, -60, -60) }).kind === 'verified' && ev('A', { A: S(-60, -
 ok(ev('A', { A: S(-50, -50, -50), B: S(-52, -52, -52) }).kind === 'too_close', 'tie above');
 ok(ev('A', { A: S(-52, -52, -52), B: S(-50, -50, -50) }).kind === 'too_close', 'tie below');
 ok(ev('A', { A: S(-60, -60, -60), B: S(-55, -55, -55) }).kind === 'louder', 'louder');
-// Fewer than MIN_SAMPLES readings of a receiver: not counted, as the store keeps none of it.
-ok(ev('A', { A: S(-30, -30), B: S(-60, -60, -60) }).kind === 'deaf', 'too few is deaf');
+// Fewer than MIN_SAMPLES readings of a receiver: not counted, as the store keeps none of it; heard once or twice is
+// too few readings to tell, never deaf (deaf: not once, while others heard the phone).
+const few = ev('A', { A: S(-30, -30), B: S(-60, -60, -60) });
+ok(few.kind === 'few' && few.n === 2, 'too few is few ' + JSON.stringify(few));
+ok(ev('A', { A: S(-70), B: S(-60, -60, -60) }).kind === 'few', 'once is few');
 ok(ev('A', {}).kind === 'unheard' && ev('A', { A: S(-40), B: S(-50, -50) }).kind === 'unheard', 'unheard');
 // A different receiver right here: far louder than the one tapped, at the level of a phone held beside a receiver.
 const w = ev('A', { A: S(-62, -62, -62), B: S(-36, -36, -36) });
@@ -283,6 +286,18 @@ ok(P.log.deleted[0] === 'cp_1' && P.all().includes('Check removed.') && P.log.ev
 await P.press('Undo');
 ok(P.log.saved.length === 2 && !('id' in P.log.saved[1]) && P.log.saved[1].receiver_check.source === 'A', 'restored');
 ok(P.all().includes('Remove this check'), 'removable again');
+ok(P.all().includes("Saved at Closet M5's height, 2.20 m."), 'height said');
+// A receiver whose height is the placement's default (2.4 m, never set by the owner): saved with no height of its own
+// (the carry height), and said so.
+for (const z of [2.4, undefined]) {
+  const pos = JSON.parse(JSON.stringify(pos0));
+  if (z === undefined) delete pos.A.z_m; else pos.A.z_m = z;
+  P = panel({ pos, ads: (n) => ({ perRadio: { A: fresh(-36 - (n % 3)), B: fresh(-70) }, obj: null }) });
+  await P.press('Start (15 s)');
+  ok(P.log.saved.length === 1 && !('device_height_m' in P.log.saved[0]), 'no owner height ' + JSON.stringify(P.log.saved[0]));
+  ok(P.all().includes("Saved at the usual carry height: Closet M5's own height was never set"), 'carry said ' + P.all());
+}
+ok(V.ownHeight(2.2) === 2.2 && V.ownHeight(2.4) === null && V.ownHeight(null) === null && V.ownHeight(0) === 0, 'ownHeight');
 
 // No receiver heard the phone, and the phone is not in the live data: said so, nothing to disable, nothing saved.
 P = panel();
@@ -290,6 +305,13 @@ await P.press('Start (15 s)');
 all = P.all();
 ok(P.cs._rv.result.kind === 'unheard' && all.includes('No receiver heard your phone') && all.includes('not found in the live data'), 'unheard ' + all);
 ok(!all.includes('Disable this radio') && P.log.saved.length === 0 && P.log.events.includes('radio_verify:unheard'), 'no disable');
+
+// Heard only twice in the 15 s: too few readings, check again; nothing to disable, nothing saved.
+P = panel({ ads: (n) => ({ perRadio: { ...(n === 2 || n === 3 ? { A: fresh(-60 - n) } : {}), B: fresh(-70 - (n % 3)) }, obj: null }) });
+await P.press('Start (15 s)');
+all = P.all();
+ok(P.cs._rv.result.kind === 'few' && all.includes('Closet M5 heard your phone only 2 times in 15 seconds') && all.includes('Check again'), 'few ' + all);
+ok(!all.includes('Disable this radio') && P.log.saved.length === 0 && P.log.events.includes('radio_verify:few'), 'few: no disable');
 
 // Heard before Start: not counted. A's one advertisement was heard 3 s before Start (it only ages), so A heard
 // nothing since Start: deaf.
@@ -361,6 +383,28 @@ await P.press("Move Hall M5's dot here");
 data = P.log.ws[0][1];
 ok(Object.keys(data.places).join() === 'B' && data.places.B.x_m === 1 && data.places.B.z_m === 2.2, 'moved here ' + JSON.stringify(data));
 ok(P.log.events.includes('radio_verify:moved_here') && P.log.events.includes('radio_verify:wrong_radio_misplaced'), 'counted');
+// A's dot is still on that spot: said, with A taken off the plan (counted, Undo move puts it back) or moved.
+all = P.all();
+ok(all.includes('Closet M5 and Hall M5 now share this spot on the plan.') && all.includes("Move Closet M5's dot") && all.includes('Keep both here'), 'shared ' + all);
+await P.press('Take Closet M5 off the plan');
+data = P.log.ws[1][1];
+ok(Object.keys(data.places).length === 0 && data.remove.join() === 'A' && !P.ctx.state.model.scanner_positions_m.A, 'taken off ' + JSON.stringify(data));
+ok(P.log.events.includes('radio_verify:taken_off') && P.cs._rv.pick === 'B' && !P.cs._rv.shared, 'counted, B picked');
+await P.press('Undo move');
+data = P.log.ws[2][1];
+ok(data.places.A.x_m === 1 && data.places.A.z_m === 2.2 && P.ctx.state.model.scanner_positions_m.A.x_m === 1, 'A back ' + JSON.stringify(data));
+// A second press while a move is saving does nothing (_place guards busy).
+P = panel({ ads: loudB });
+await P.press('Start (15 s)');
+let go, calls = 0;
+P.ctx.actions.wsCall = () => { calls++; return new Promise(r => { go = () => r({ ok: true }); }); };
+const mv = buttons(P.draw()).find(x => text(x).includes("Move Hall M5's dot here"));
+mv.attrs.onclick();
+mv.attrs.onclick();
+await settle();
+go();
+await settle();
+ok(calls === 1 && !P.cs._rv.busy, 'one write ' + calls);
 
 // B on no plan at all: place it here; Undo takes it off the plan again.
 P = panel({ ads: loudB, pos: { A: { x_m: 1, y_m: 1, z_m: 2.2, floor_id: 'upper' } } });
@@ -383,10 +427,11 @@ ok(P.log.ws[0][1].places.A.x_m === 1.3 && P.log.ws[0][1].places.A.z_m === 2.2, '
 ok(P.log.toasts.at(-1).includes('1 check is still at the old spot'), 'toast ' + P.log.toasts);
 ok(P.all().includes('1 check is at its old spot.') && P.log.events.includes('radio_verify:nudged'), 'offer');
 await P.press('Move them with it');
-ok(P.log.ws[1][0] === 'padspan_ha/calibration_move_points' && Math.abs(P.log.ws[1][1].moves.c1[0] - 1.3) < 1e-9, 'moved ' + JSON.stringify(P.log.ws[1]));
+ok(P.log.ws[1][0] === 'padspan_ha/calibration_move_points' && Math.abs(P.log.ws[1][1].moves.c1[0] - 1.3) < 1e-9
+   && P.log.ws[1][1].sources.join() === 'A', 'moved ' + JSON.stringify(P.log.ws[1]));
 ok(P.all().includes('Its checks moved with it.'), 'said moved');
 await P.press('Undo');
-ok(P.log.ws[2][1].moves.c1[0] === 1 && P.all().includes('1 check is at its old spot.'), 'checks back');
+ok(P.log.ws[2][1].moves.c1[0] === 1 && P.log.ws[2][1].sources.join() === 'A' && P.all().includes('1 check is at its old spot.'), 'checks back');
 await P.press('Remove them');
 ok(P.log.deleted.join() === 'c1' && P.all().includes('Its checks at the old spot were removed.'), 'removed');
 await P.press('Undo move');
@@ -434,6 +479,6 @@ for (const k of Object.keys(live)) {
   ok((shown === 'verified') === back, k + ': shown ' + shown + ', read back ' + back);
   kinds.push(shown);
 }
-ok(kinds.join() === 'verified,too_close,louder,deaf,verified,deaf', 'kinds ' + kinds);
+ok(kinds.join() === 'verified,too_close,louder,few,verified,few', 'kinds ' + kinds);
 console.log('ok');
 """)

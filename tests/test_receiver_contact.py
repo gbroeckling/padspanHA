@@ -1,12 +1,13 @@
 # PadSpan HA — BLE Room-Presence Tracking for Home Assistant
 # Copyright (C) 2026 Garry Broeckling
 # Licensed under the GNU General Public License v3.0
-"""A reading taken right at its own receiver is contact, not distance (calibration_store.contact, 2026-12-21).
+"""A reading taken right at its own receiver is contact, not distance (receiver_contact.contact, 2026-12-21).
 
 The Radio verifier saves its check at the receiver's own spot: the phone held against it is heard at about -35 dB. Every
 distance law clamps a distance that small, so the reading made the receiver look far louder than it is (simulated: the
 map's reading 1 m from it went from -62.9 to -54.8 dB), and phones were pushed away from it on a floor with few readings.
-One rule, used by every position and model consumer; the verifier keeps the contact result on its check."""
+One rule, narrow so a house with no verifier checks reads every reading as before: the check's own receiver, or the
+point's and the receiver's heights both known and within 0.3 m in 3D. The verifier keeps the contact result on its check."""
 
 from __future__ import annotations
 
@@ -20,8 +21,10 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from custom_components.padspan_ha import calibration_store as CS
+from custom_components.padspan_ha import heldout as HO
 from custom_components.padspan_ha import radio_check as rc
 from custom_components.padspan_ha import radio_model as rm
+from custom_components.padspan_ha import receiver_contact as RC
 from custom_components.padspan_ha import signal_evidence as se
 from custom_components.padspan_ha import signal_map as sm
 from custom_components.padspan_ha import telemetry as T
@@ -69,19 +72,30 @@ def test_the_rule():
     assert receiver_at({"x_m": 1, "y_m": 2, "floor_id": "main"}) == (1.0, 2.0, "main", None)
     assert receiver_at({"x_m": None, "y_m": 2}) is None and receiver_at(None) is None
     near = {"x_m": 1.4, "y_m": 2.4, "floor_id": "upper"}
-    # Across within CONTACT_M, a height unknown: across alone decides (held up to it, perhaps).
-    assert contact(near, "R", AT["R"]) and contact(near, "R", (1.25, 2.25, "upper", None))
-    # Both heights known: up and down counts too.
+    # No height of its own (every Pin & Listen point): never contact by its place, however near.
+    assert not contact(near, "R", AT["R"]) and not contact({**near, "x_m": 1.25, "y_m": 2.25}, "R", AT["R"])
+    # Both heights known: within CONTACT_M in 3D (0.15, 0.15 across and 0.2 up: 0.29 m).
     assert contact({**near, "device_height_m": 1.2}, "R", AT["R"])
     assert not contact({**near, "device_height_m": 1.5}, "R", AT["R"])
     assert contact({**near, "h": 0.8}, "R", AT["R"]) and not contact({**near, "h": 0.1}, "R", AT["R"])   # a visit's "h"
-    # Farther across, another floor, no receiver: none.
-    assert not contact({**near, "x_m": 1.7}, "R", AT["R"])
-    assert not contact({**near, "floor_id": "main"}, "R", AT["R"]) and not contact(near, "R", None)
+    assert contact({**near, "x_m": 1.5, "y_m": 2.25, "h": 1.0}, "R", AT["R"])                           # 0.25 m across
+    assert not contact({**near, "x_m": 1.6, "y_m": 2.25, "h": 1.0}, "R", AT["R"])                       # 0.35 m across
+    # The receiver's height not known: no contact by place either.
+    assert not contact({**near, "device_height_m": 1.0}, "R", (1.25, 2.25, "upper", None))
+    # Farther, another floor, no receiver: none.
+    assert not contact({**near, "x_m": 1.7, "h": 1.0}, "R", AT["R"])
+    assert not contact({**near, "floor_id": "main", "h": 1.0}, "R", AT["R"]) and not contact({**near, "h": 1.0}, "R", None)
     # The verifier's own word holds wherever the receiver is now, and only for the receiver it names.
     held = {"x_m": 9.0, "y_m": 9.0, "floor_id": "main", "receiver_check": {"source": "R"}}
     assert contact(held, "R") and contact(held, "R", AT["R"]) and not contact(held, "B", AT["B"])
-    assert not contact(None, "R", AT["R"]) and CS.CONTACT_M == 0.3
+    assert not contact(None, "R", AT["R"]) and CS.CONTACT_M == RC.CONTACT_M == 0.3
+    assert CS.contact is RC.contact and CS.receiver_at is RC.receiver_at and sm.contact is RC.contact
+
+
+def test_the_rule_needs_no_home_assistant():
+    src = (_ROOT / "custom_components" / "padspan_ha" / "receiver_contact.py").read_text(encoding="utf-8")
+    assert "homeassistant" not in src and "from ." not in src
+    assert "from .receiver_contact import contact" in (_ROOT / "custom_components" / "padspan_ha" / "signal_map.py").read_text(encoding="utf-8")
 
 
 # ── the signal map ───────────────────────────────────────────────────────────
@@ -105,18 +119,27 @@ def test_the_signal_map_a_metre_from_the_receiver_is_the_same_with_a_check_point
     raw = _check()
     raw.pop("receiver_check")
     assert _map(SPOTS + [{**raw, "device_height_m": 1.5}]).mu["R"][c] - plain.mu["R"][c] > 2.0
-    # ...and a point pinned at the receiver (Pin & Listen, no height of its own) is contact by its place alone.
+    # ...and a point pinned at the receiver with no height of its own (Pin & Listen) is read as it always was: no rule
+    # at all (no receiver places given) makes the same map.
     raw.pop("device_height_m")
-    assert abs(_map(SPOTS + [raw]).mu["R"][c] - plain.mu["R"][c]) < 1e-9
+    assert _map(SPOTS + [raw]).mu["R"] == _map(SPOTS + [raw], positions=None).mu["R"]
 
 
 def test_a_tag_carried_past_a_receiver_at_its_own_height_is_left_out_of_the_map():
     cells = sm.cells_of([("Spare", 0, [(0, 0), (6, 0), (6, 4), (0, 4)])])
     rx = {"R": (1.25, 2.25, 0, 0.3)}                                       # a receiver in a socket
     ev = [(x, y, 0, 0.1, {"R": _law("R", x, y)}, 4.0, "bo_1") for x, y in [(2.75, 1.25), (3.75, 3.25), (4.75, 1.25), (5.25, 2.25)]]
-    past = (1.3, 2.3, 0, 0.1, {"R": -30.0}, 4.0, "bo_1")
+    past = (1.3, 2.3, 0, 0.1, {"R": -30.0}, 4.0, "bo_1")                   # 0.21 m from it in 3D
     a, b = sm.SignalMap(cells, rx, ev, [0.0], 0.6), sm.SignalMap(cells, rx, ev + [past], [0.0], 0.6)
     assert all(abs(x - y) < 1e-9 for x, y in zip(a.mu["R"], b.mu["R"])) and a.squares + 1 == b.squares
+    # Beside it but more than 0.3 m away in 3D (0.25 across, 0.2 down: 0.32 m): kept, as before.
+    beside = (1.5, 2.25, 0, 0.1, {"R": -45.0}, 4.0, "bo_1")
+    c = sm.SignalMap(cells, rx, ev + [beside], [0.0], 0.6)
+    assert any(abs(x - y) > 1e-6 for x, y in zip(a.mu["R"], c.mu["R"]))
+    # The owner's points were ruled on before the map (signal_evidence.from_points): a square of one is kept here.
+    mine = (1.3, 2.3, 0, 0.1, {"R": -30.0}, 4.0, "own:p1")
+    d = sm.SignalMap(cells, rx, ev + [mine], [0.0], 0.6)
+    assert any(abs(x - y) > 1e-6 for x, y in zip(a.mu["R"], d.mu["R"]))
 
 
 # ── the path-loss fits ───────────────────────────────────────────────────────
@@ -138,7 +161,7 @@ def _store(points: list[dict]) -> CalibrationStore:
 def test_the_lines_fit_leaves_contact_out():
     raw = _check()
     raw.pop("receiver_check")
-    raw.pop("device_height_m")                    # pinned at the receiver with no height: across alone decides
+    raw.pop("device_height_m")                    # no height: at the carry height, on R: the fit's own clamp, as ever
     assert _store(SPOTS).fit_path_loss("R") == _store(SPOTS + [_check()]).fit_path_loss("R") \
         == _store(SPOTS + [raw]).fit_path_loss("R")
 
@@ -164,9 +187,12 @@ def test_the_radio_model_leaves_contact_out():
     vs = rm.visits([_check()])
     assert set(vs[0]["rx"]) == {"B", "C"}                 # the check's own word, at the visit
     pinned = rm.visits([{**_check(), "receiver_check": None, "device_height_m": None}])[0]
-    assert "R" in pinned["rx"]                            # ...a pinned point's reading reaches row(), which says contact
+    assert "R" in pinned["rx"]                            # ...a pinned point's reading reaches row()
     site = _site()
+    # No height: carried at the site's height, right on R: row()'s own clamp, as it always was.
     assert rm.row(pinned, "R", site) is None and rm.row(pinned, "B", site) is not None
+    held = rm.visits([{**_check(), "receiver_check": None}])[0]           # its height known, 1.0 m: contact
+    assert held["h"] == 1.0 and rm.row(held, "R", site) is None
     far = rm.visits([SPOTS[0]])[0]
     assert rm.row(far, "R", site) is not None
 
@@ -190,7 +216,72 @@ def test_the_changed_test_reads_no_contact_step():
             "scanner_readings": [{"source": s, "mean_rssi": v} for s, v in (("R", -35.0), ("B", -62.0))]}
     assert rc._fp(near) == {"B": -62.0}
     plain = {**near, "receiver_check": None}
-    assert rc._fp(plain) == {"R": -35.0, "B": -62.0} and rc._fp(plain, AT) == {"B": -62.0}
+    # No height of its own: read as before. Its height known, beside R in 3D: contact.
+    assert rc._fp(plain) == {"R": -35.0, "B": -62.0} and rc._fp(plain, AT) == {"R": -35.0, "B": -62.0}
+    assert rc._fp({**plain, "device_height_m": 1.1}, AT) == {"B": -62.0}
+
+
+# ── a house with no verifier checks: nothing changes ─────────────────────────
+
+# Points with no height of their own (Pin & Listen) beside R: 0.45 m and 0.55 m across, and 0.2 m across with R heard
+# loud, as pinned right at it.
+BESIDE = [_pt(1.70, 2.25, "n45"), _pt(1.25, 1.70, "n55"),
+          _pt(1.40, 2.35, "n20", readings={"R": -38.0, "B": _law("B", 1.40, 2.35), "C": _law("C", 1.40, 2.35)})]
+QUERIES = [{"R": -45.0, "B": -70.0, "C": -68.0}, {"R": -60.0, "B": -62.0, "C": -61.0}, {"R": -52.0, "B": -66.0}]
+
+
+def _every_consumer(points: list[dict]) -> dict:
+    m = _map(points)
+    s = _store(points)
+    site = _site()
+    vs = rm.visits(points)
+    return {"map": (m.mu, m.var, m.noise, m.squares), "fits": {src: s.fit_path_loss(src) for src in POS},
+            "knn": [s.knn_locate(q, k=3) for q in QUERIES],
+            "knn_given": [s.knn_locate(q, k=3, points=s.match_points()) for q in QUERIES],
+            "loo": s.loo_accuracy(), "terms": site.fit_terms(points, frozenset()), "visits": vs,
+            "rows": [rm.row(v, src, site) for v in vs for src in POS], "check": [rc._fp(p, AT) for p in points],
+            "held_out": HO.evaluate(points, site=site), "mask": CS._contact_mask(points, AT)}
+
+
+def test_a_house_without_checks_reads_every_reading_as_in_0_38_364(monkeypatch):
+    """A point with no height 0.3-0.6 m across from a dot, or under 0.3 m: every consumer answers exactly as with no
+    contact rule at all (v0.38.364)."""
+    pts = SPOTS + BESIDE
+    now = _every_consumer(pts)
+    assert now["mask"] == {}
+    for mod in (CS, HO, rm, se, sm, rc):
+        monkeypatch.setattr(mod, "contact", lambda *_a, **_k: False)
+    assert _every_consumer(pts) == now
+
+
+# ── Calibration Results: the same mask as the live match ─────────────────────
+
+def test_the_calibration_score_masks_contact_as_the_live_match_does():
+    near = [_pt(2.0, 2.25, "a"), _pt(1.25, 3.0, "b"), _pt(0.75, 1.5, "c")]
+    s = _store(SPOTS + near + [_check()])
+    rows, fps, keys, held = s._loo_inputs(None)[1:]
+    assert held[-1] == frozenset({"R"}) and not any(held[:-1])
+    # Point i left out: its nearest by _loo_knn's distance are knn_locate's own over the others.
+    base = CS._loo_knn(rows, fps, keys, held)
+    assert base == s.loo_accuracy()
+    unmasked = CS._loo_knn(rows, fps, keys)
+    assert base != unmasked                       # the check's contact reading moved the score
+    # The kept answer knows the mask: the same points with the check's word gone are another key.
+    k1 = s._loo_inputs(None)[0]
+    plain = {**_check(), "receiver_check": None, "device_height_m": None}
+    assert _store(SPOTS + near + [plain])._loo_inputs(None)[0] != k1
+
+
+def test_the_held_out_pre_filter_masks_contact_as_the_match_does():
+    pts = SPOTS + [_check()]
+    fps = [CalibrationStore._readings_to_map(p, frozenset()) for p in pts]
+    held = {len(pts) - 1: frozenset({"R"})}
+    q = {"R": -55.0, "B": -68.0, "C": -73.0}
+    got = HO._Fingerprints(fps, held).nearest(q, set(), 3)
+    want = sorted(sorted(range(len(pts)), key=lambda j: (CalibrationStore.match_distance(
+        {k: v for k, v in q.items() if k not in held.get(j, ())}, {k: v for k, v in fps[j].items() if k not in held.get(j, ())})
+        or (math.inf,))[0])[:3])
+    assert got == want and len(pts) - 1 in got
 
 
 # ── the stored check ─────────────────────────────────────────────────────────
@@ -223,20 +314,37 @@ def _bare(fn):
 
 
 async def test_checks_move_by_the_owners_press_and_back(monkeypatch):
+    """Only the verifier's own checks of the receivers named move, after a calibration backup; none, nothing moves."""
     from custom_components.padspan_ha import ws_calibration as W
+    from custom_components.padspan_ha.const import CALIBRATION_STORE_KEY
     cal = MagicMock()
+    cal.data = {"points": [{"id": "chk", "receiver_check": {"source": "R"}}, {"id": "chkB", "receiver_check": {"source": "B"}},
+                           {"id": "plain"}]}
     cal.async_move_points = AsyncMock(return_value=1)
     monkeypatch.setattr(W, "_get_cal_store", AsyncMock(return_value=cal))
+    backup = AsyncMock(return_value="bk1")
+    monkeypatch.setattr(W, "_auto_backup", backup)
     conn = MagicMock()
-    await _bare(W.ws_calibration_move_points)(MagicMock(), conn, {"id": 1, "moves": {"chk": [1.35, 2.25]}})
+    await _bare(W.ws_calibration_move_points)(MagicMock(), conn, {"id": 1, "moves": {"chk": [1.35, 2.25]}, "sources": ["R"]})
     cal.async_move_points.assert_awaited_once_with({"chk": (1.35, 2.25)})
+    assert backup.await_args.args[2] == [CALIBRATION_STORE_KEY]
     assert conn.send_result.call_args.args[1] == {"ok": True, "moved": 1}
-    for bad in ({"chk": [float("nan"), 1]}, {"chk": "here"}, {"chk": [1]}):
+    for bad, src in (({"chk": [float("nan"), 1]}, ["R"]), ({"chk": "here"}, ["R"]), ({"chk": [1]}, ["R"]),
+                     ({"plain": [1, 1]}, ["R"]), ({"chkB": [1, 1]}, ["R"]), ({"chk": [1, 1], "plain": [2, 2]}, ["R"]),
+                     ({"chk": [1, 1]}, [])):
         conn = MagicMock()
         cal.async_move_points.reset_mock()
-        await _bare(W.ws_calibration_move_points)(MagicMock(), conn, {"id": 2, "moves": bad})
+        backup.reset_mock()
+        await _bare(W.ws_calibration_move_points)(MagicMock(), conn, {"id": 2, "moves": bad, "sources": src})
         conn.send_error.assert_called_once()
         cal.async_move_points.assert_not_awaited()
+        backup.assert_not_awaited()
+    # No backup: nothing moves.
+    backup.return_value = None
+    conn = MagicMock()
+    await _bare(W.ws_calibration_move_points)(MagicMock(), conn, {"id": 3, "moves": {"chk": [1, 1]}, "sources": ["R"]})
+    assert conn.send_error.call_args.args[1] == "backup_failed"
+    cal.async_move_points.assert_not_awaited()
     from custom_components.padspan_ha import websocket as WS
     assert "async_register_command(hass, ws_calibration_move_points)" in Path(WS.__file__).read_text(encoding="utf-8")
 

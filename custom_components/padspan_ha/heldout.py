@@ -396,8 +396,11 @@ class _Fingerprints:
     (0.0 where a scanner is missing), a bitmask of the scanners it has, and
     its sums, so a spot's pass over the points is mostly arithmetic."""
 
-    def __init__(self, fps: list[dict[str, float]]) -> None:
+    def __init__(self, fps: list[dict[str, float]], held: dict[int, frozenset[str]] | None = None) -> None:
+        """held: {index: the point's contact readings} (calibration_store._contact_mask), compared as knn_locate
+        compares them: left out on both sides."""
         self.fps = fps
+        self.held = held or {}
         cols = sorted({src for fp in fps for src in fp})
         self.col = {src: c for c, src in enumerate(cols)}
         self.width = len(cols)
@@ -420,7 +423,7 @@ class _Fingerprints:
         (the centred per-scanner MSE plus the missing-scanner penalty), by
         index and in stored order, so knn_locate over them breaks ties as it
         would over every point."""
-        from .calibration_store import MISSING_SCANNER_PENALTY_DB  # noqa: PLC0415
+        from .calibration_store import MISSING_SCANNER_PENALTY_DB, CalibrationStore  # noqa: PLC0415
         pen = MISSING_SCANNER_PENALTY_DB ** 2
         q_row = [0.0] * self.width
         q_mask = 0
@@ -439,9 +442,20 @@ class _Fingerprints:
         mul = operator.mul
         worst = math.inf      # the m-th best so far
         best: list[tuple[float, int]] = []   # max-heap of (-dist, -index)
+        held = self.held
         for j in range(len(rows)):
             pm = masks[j]
-            if pm == q_mask_full:
+            if j in held:
+                # A point with a contact reading: compared without it on both sides (knn_locate's mask), exactly.
+                if j in out_idx:
+                    continue
+                hj = held[j]
+                near = CalibrationStore.match_distance({s: v for s, v in query.items() if s not in hj},
+                                                       {s: v for s, v in fps[j].items() if s not in hj})
+                if near is None:
+                    continue
+                dist = near[0]
+            elif pm == q_mask_full:
                 if j in out_idx:
                     continue
                 # Same scanners on both sides: no missing term, and the sums
@@ -531,8 +545,10 @@ def evaluate(points: list[dict[str, Any]], *,
 
     # Every point read once per run: its fingerprint, and where it sits.
     fps = [CalibrationStore._readings_to_map(p, excluded) for p in pts]
-    prints = _Fingerprints(fps)
     ats = {src: a for src in site.positions if (a := site.at(src)) is not None} if site else {}     # knn_locate's contact mask
+    # The pre-filter of candidates masks contact readings as knn_locate over them does (_HeldIn._contact_kept).
+    mask = _contact_mask(pts, ats)
+    prints = _Fingerprints(fps, {j: mask[id(p)] for j, p in enumerate(pts) if id(p) in mask})
     xy = [(float(p["x_m"]), float(p["y_m"])) for p in pts]
     by_floor: dict[str, list[int]] = {}
     by_dev: dict[str, list[int]] = {}

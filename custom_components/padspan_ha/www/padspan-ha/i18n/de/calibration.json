@@ -566,5 +566,14 @@
 "{other} is not on this floor's plan.": "{other} ist nicht auf dem Plan dieser Etage.",
 "{other}'s dot is elsewhere on the plan. If {name} is at that dot, the two are swapped: check that dot first.": "Der Punkt von {other} liegt woanders auf dem Plan. Ist {name} an diesem Punkt, sind die beiden vertauscht: Prüfe zuerst diesen Punkt.",
 "{n} checks are at its old spot.": {"one": "{n} Prüfung liegt an seiner alten Stelle.", "other": "{n} Prüfungen liegen an seiner alten Stelle."},
-"Position saved. {n} checks are still at the old spot: move or remove them below.": {"one": "Position gespeichert. {n} Prüfung liegt noch an der alten Stelle: Verschiebe oder entferne sie unten.", "other": "Position gespeichert. {n} Prüfungen liegen noch an der alten Stelle: Verschiebe oder entferne sie unten."}
+"Position saved. {n} checks are still at the old spot: move or remove them below.": {"one": "Position gespeichert. {n} Prüfung liegt noch an der alten Stelle: Verschiebe oder entferne sie unten.", "other": "Position gespeichert. {n} Prüfungen liegen noch an der alten Stelle: Verschiebe oder entferne sie unten."},
+"Keep both here": "Beide hier lassen",
+"Move {name}'s dot": "Punkt von {name} verschieben",
+"Moving {other}'s dot here leaves {name}'s dot on the same spot: you can then take {name} off the plan or move its dot.": "Wird der Punkt von {other} hierher verschoben, bleibt der Punkt von {name} an derselben Stelle: Danach kannst du {name} vom Plan nehmen oder seinen Punkt verschieben.",
+"Saved at the usual carry height: {name}'s own height was never set (receiver placement sets it).": "In der üblichen Tragehöhe gespeichert: Die Höhe von {name} wurde nie festgelegt (die Empfänger-Platzierung legt sie fest).",
+"Saved at {name}'s height, {z} m.": "In der Höhe von {name} gespeichert, {z} m.",
+"Take {name} off the plan": "{name} vom Plan nehmen",
+"{name} and {other} now share this spot on the plan. Where is {name} really?": "{name} und {other} teilen sich jetzt diese Stelle auf dem Plan. Wo ist {name} wirklich?",
+"{name} heard your phone only {n} times in {s} seconds: too few readings to tell. Check again.": {"one": "{name} hat dein Handy in {s} Sekunden nur einmal gehört: zu wenige Messwerte für ein Urteil. Prüfe erneut.", "other": "{name} hat dein Handy in {s} Sekunden nur {n}-mal gehört: zu wenige Messwerte für ein Urteil. Prüfe erneut."},
+"{name} is off the plan now. Undo move puts it back.": "{name} ist jetzt vom Plan genommen. „Verschieben rückgängig“ setzt ihn zurück."
 }

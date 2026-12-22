@@ -33,7 +33,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Sequence
 
-from .calibration_store import contact
+from .receiver_contact import contact
 
 CELL_M = 0.5
 REACH_M = 4.0                # evidence this near a cell speaks for it
@@ -125,10 +125,14 @@ class SignalMap:
                      for c, nb in enumerate(near)]
         pairs = _pairs(sq, in_room)
         for rx, (px, py, pf, pz) in receivers.items():
-            # A square right at the receiver (a tag carried past it at its own height) is contact, not distance: it
-            # would make the receiver read far louder everywhere near it (calibration_store.contact, the one rule).
+            # A robovac's square right at the receiver (its tag carried past it, within CONTACT_M in 3D) is contact, not
+            # distance: it would make the receiver read far louder everywhere near it (receiver_contact.contact, the one
+            # rule; the tag's height is known, a receiver with none is put at 2 m and never is). The owner's and a pinned
+            # beacon's points were ruled on already, by their own height or none (signal_evidence.from_points): a point
+            # with none is carried at CARRY_HEIGHT_M here, which is not a height it said.
             heard = [i for i, e in enumerate(sq) if rx in e[4]
-                     and not contact({"x_m": e[0], "y_m": e[1], "floor_id": e[2], "h": e[3]}, rx, (px, py, pf, pz))]
+                     and (str(e[6]).startswith(("own:", "pinned:"))
+                          or not contact({"x_m": e[0], "y_m": e[1], "floor_id": e[2], "h": e[3]}, rx, (px, py, pf, pz)))]
             if len(heard) < RX_SQUARES:
                 continue
             zr = floor_z[pf] + pz

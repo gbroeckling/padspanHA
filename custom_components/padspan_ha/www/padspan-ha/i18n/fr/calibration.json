@@ -566,5 +566,14 @@
 "{other} is not on this floor's plan.": "{other} n'est pas sur le plan de cet étage.",
 "{other}'s dot is elsewhere on the plan. If {name} is at that dot, the two are swapped: check that dot first.": "Le point de {other} est ailleurs sur le plan. Si {name} est à ce point, les deux sont échangés : vérifiez d'abord ce point.",
 "{n} checks are at its old spot.": {"one": "{n} vérification est à son ancien emplacement.", "other": "{n} vérifications sont à son ancien emplacement."},
-"Position saved. {n} checks are still at the old spot: move or remove them below.": {"one": "Position enregistrée. {n} vérification est encore à l'ancien emplacement : déplacez-la ou supprimez-la ci-dessous.", "other": "Position enregistrée. {n} vérifications sont encore à l'ancien emplacement : déplacez-les ou supprimez-les ci-dessous."}
+"Position saved. {n} checks are still at the old spot: move or remove them below.": {"one": "Position enregistrée. {n} vérification est encore à l'ancien emplacement : déplacez-la ou supprimez-la ci-dessous.", "other": "Position enregistrée. {n} vérifications sont encore à l'ancien emplacement : déplacez-les ou supprimez-les ci-dessous."},
+"Keep both here": "Garder les deux ici",
+"Move {name}'s dot": "Déplacer le point de {name}",
+"Moving {other}'s dot here leaves {name}'s dot on the same spot: you can then take {name} off the plan or move its dot.": "Déplacer le point de {other} ici laisse le point de {name} au même endroit : vous pourrez ensuite retirer {name} du plan ou déplacer son point.",
+"Saved at the usual carry height: {name}'s own height was never set (receiver placement sets it).": "Enregistré à la hauteur de port habituelle : la hauteur de {name} n'a jamais été définie (le placement des récepteurs la définit).",
+"Saved at {name}'s height, {z} m.": "Enregistré à la hauteur de {name}, {z} m.",
+"Take {name} off the plan": "Retirer {name} du plan",
+"{name} and {other} now share this spot on the plan. Where is {name} really?": "{name} et {other} partagent maintenant cet endroit sur le plan. Où se trouve vraiment {name} ?",
+"{name} heard your phone only {n} times in {s} seconds: too few readings to tell. Check again.": {"one": "{name} n'a entendu votre téléphone qu'une fois en {s} secondes : trop peu de mesures pour conclure. Vérifiez à nouveau.", "other": "{name} n'a entendu votre téléphone que {n} fois en {s} secondes : trop peu de mesures pour conclure. Vérifiez à nouveau."},
+"{name} is off the plan now. Undo move puts it back.": "{name} est maintenant retiré du plan. « Annuler le déplacement » le remet."
 }
