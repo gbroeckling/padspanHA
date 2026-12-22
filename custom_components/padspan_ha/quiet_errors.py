@@ -658,6 +658,7 @@ snapshot:ws_calibration_status
 snapshot:ws_guest_overlay
 snapshot:ws_label_links
 snapshot:ws_objects_envelope
+snapshot:ws_radar_distance
 snapshot:ws_slim
 snapshot:ws_suspended
 snapshot:ws_vacuum
@@ -665,6 +666,7 @@ shared_beacons:carry
 shared_beacons:load
 shared_beacons:tell_apart
 starter_house:devices
+subzones:radar_robovac
 tag_integration:emit_room_change
 tag_integration:get_phone_room
 tag_integration:ha_tag_name_registry
@@ -714,6 +716,7 @@ telemetry:payload_plans
 telemetry:payload_plans_out_of_shape
 telemetry:payload_power_teams
 telemetry:payload_presence_cfg
+telemetry:payload_radars
 telemetry:payload_room_footprints
 telemetry:payload_room_walk
 telemetry:payload_rooms_overlap

@@ -11,6 +11,7 @@
 //
 //   o.placed_by    "points" | "receivers" | "map"  (presence_coordinator._placed): what placed it
 //   o.floor_split  true: the calibration points say another floor than the receivers do
+//   o.radar_spot   true: a radar's distance set the spot shown, in the room Bluetooth chose (subzones.radar_overlay)
 //
 // Imports nothing but its words.
 
@@ -25,6 +26,7 @@ const colourOf = (pct) => (pct >= 60 ? GOOD : pct >= 30 ? FAIR : POOR);
 export function placedLine(o) {
   if (!o || typeof o.x_m !== "number" || typeof o.y_m !== "number") return { text: "", colour: NONE };
   if (o.floor_split === true) return { text: t("Floor unsure: your calibration points say another floor"), colour: FAIR };
+  if (o.radar_spot === true) return { text: t("Spot set by a radar's distance"), colour: GOOD };
   if (o.placed_by === "points") return { text: t("Matches your calibration points: {pct}%", { pct: pctOf(o) }), colour: colourOf(pctOf(o)) };
   if (o.placed_by === "map") return { text: t("Followed on your home's signal map"), colour: GOOD };
   return { text: o.placed_by === "receivers" ? t("Placed from what the receivers hear") : "", colour: PLAIN };
@@ -34,6 +36,7 @@ export function placedLine(o) {
 export function placedWord(o) {
   if (!o || typeof o.x_m !== "number" || typeof o.y_m !== "number") return { text: t("Room only"), colour: NONE, poor: true };
   if (o.floor_split === true) return { text: t("Floor unsure"), colour: FAIR, poor: true };
+  if (o.radar_spot === true) return { text: t("By radar"), colour: GOOD, poor: false };
   if (o.placed_by === "points") return { text: `${pctOf(o)}%`, colour: colourOf(pctOf(o)), poor: pctOf(o) < 30 };
   return { text: o.placed_by === "map" ? t("By the map") : t("By signal"), colour: PLAIN, poor: false };
 }

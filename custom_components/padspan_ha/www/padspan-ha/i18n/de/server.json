@@ -280,5 +280,7 @@
 "Each move needs a place in metres.": "Jede Verschiebung braucht einen Ort in Metern.",
 "A receiver's place is not a number.": "Der Ort eines Empfängers ist keine Zahl.",
 "The safety backup couldn't be made, so no check was moved.": "Die Sicherheitskopie ließ sich nicht anlegen, daher wurde keine Prüfung verschoben.",
-"Only the Radio verifier's own checks of the moved receivers move here.": "Hier werden nur die eigenen Prüfungen des Empfänger-Checks an den verschobenen Empfängern verschoben."
+"Only the Radio verifier's own checks of the moved receivers move here.": "Hier werden nur die eigenen Prüfungen des Empfänger-Checks an den verschobenen Empfängern verschoben.",
+"That radar isn't there any more.": "Dieses Radar gibt es nicht mehr.",
+"A radar's sensors can't be PadSpan's own sensors.": "Die Sensoren eines Radars können keine eigenen Sensoren von PadSpan sein."
 }
