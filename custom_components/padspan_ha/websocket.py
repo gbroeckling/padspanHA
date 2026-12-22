@@ -416,6 +416,10 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     from .tell import WS_COMMANDS as _tell_commands
     for _cmd in _tell_commands:
         websocket_api.async_register_command(hass, _cmd)
+    # The rooms' connections (room_connections.py): get works for anyone and writes nothing; set is the owner's edit.
+    from .room_connections import WS_COMMANDS as _room_connection_commands
+    for _cmd in _room_connection_commands:
+        websocket_api.async_register_command(hass, _cmd)
     # Sub-zones (ws_subzones.py) — normally off; list works, the rest refuse while off.
     from .ws_subzones import WS_COMMANDS as _subzone_commands
     for _cmd in _subzone_commands:

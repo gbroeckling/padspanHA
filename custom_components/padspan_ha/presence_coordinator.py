@@ -1553,6 +1553,11 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._heard_now: set[str] | None = None
         # ...and what it did since the last poll's count, a word each (telemetry.STAY_PUT_WORDS).
         self._stay_did: list[str] = []
+        # positioning_room_connections (room_graph.py): the graph the vote reads, with what it was made of; and per
+        # device the room a move to was last held back for (counted once until the device moves).
+        self._room_graph: tuple[Any, Any] | None = None
+        self._link_held: dict[str, str] = {}
+        self._link_did: list[str] = []
         # positioning_floor_choice: what else to weigh a floor by and how (floor_choice.py), where this house's own
         # test says so; and what that was worked out from.
         self._floor_house: tuple[Any, tuple[float, ...]] | None = None
@@ -1866,10 +1871,14 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._fusion_nudges = 0
             self._count_stay_put()
             self._count_room_rules()
+            self._count_room_links()
             self._maybe_refresh_heldout()
             # Calibration, a receiver or a wall changed: the radio model made again (fabric_refresh.py).
             from . import fabric_refresh as _fr  # noqa: PLC0415
             _fr.watch(self)
+            # The rooms' connections derived again while positioning_room_connections is on (room_connections.py).
+            from . import room_connections as _rc  # noqa: PLC0415
+            _rc.watch(self)
             # How often PadSpan is right, worked out once a day (location_truth_store.py).
             from . import location_truth_store as _lt  # noqa: PLC0415
             _lt.watch(self)
@@ -2434,6 +2443,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         self._still.pop(key, None)
                         self._floor_lead.pop(key, None)
                         self._stairs_state.pop(key, None)
+                        self._link_held.pop(key, None)
                         # A stale room must not anchor first-poll attribution —
                         # clear the confirmed room and the adaptive novelty vector too.
                         # Back from a short gap (quiet, never away): the room
@@ -4517,30 +4527,51 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         _is_cross_floor = False
                         if _conf_fl and _top_fl and _conf_fl != _top_fl:
                             _is_cross_floor = True
+                        # positioning_room_connections: the house's room-connection graph says what the move is
+                        # instead, where it knows both rooms (room_graph.Graph.level); None: the rule above stands.
+                        # To another floor only a loft's "see" counts, which asks more, never less: whatever else
+                        # the graph says there (stairs, a link's old floor) never makes a floor change easier.
+                        _link = self._room_link(confirmed, top_room, _dwell)
+                        if _is_cross_floor and _link != "see":
+                            _link = None
+                        _distant_before = _is_distant
+                        if _link is not None:
+                            _is_distant = _link in ("far", "see")
                         # Determine required vote count based on dwell + context.
                         # When spatial centroid agrees with the new room, relax
                         # requirements — geometry-confirmed transitions shouldn't
                         # need unanimous votes to escape the current room.
                         _spatial_confirms_new = (_spatial_candidate == top_room) if _spatial_candidate else False
-                        if _is_outdoor_cross:
-                            _required = len(votes) if not _spatial_confirms_new else vote_threshold
-                        elif _is_cross_floor and _dwell < 60.0:
-                            # Never more votes than the window holds: with a short Room Change
-                            # Delay (one vote) a confirmed move would wait out the minute.
-                            _required = len(votes) if not _spatial_confirms_new else min(len(votes), vote_threshold + 1)
-                        elif _is_rapid or _is_distant:
-                            _required = len(votes) if not _spatial_confirms_new else vote_threshold
-                        elif _is_cross_floor and _dwell < 120.0:
-                            _required = min(len(votes), vote_threshold + 1)
-                        else:
-                            _required = vote_threshold  # normal
-                        # The clear move (above) needs no more, unless it
-                        # is to a far room, another floor or outdoors. A
-                        # move this house usually makes counts as near.
-                        _fast_ok = (_clear_move and not _is_outdoor_cross and not _is_cross_floor
-                                    and (not _is_distant or self._usual_move(confirmed, top_room)))
-                        if not _fast_ok and (top_count < _required or top_count < vote_threshold):
-                            _vg_block = True
+
+                        def _gate(distant: bool, link: str | None) -> tuple[bool, int]:
+                            """(held back, votes needed) for a move this far, read with this graph level."""
+                            if _is_outdoor_cross:
+                                need = len(votes) if not _spatial_confirms_new else vote_threshold
+                            elif _is_cross_floor and _dwell < 60.0:
+                                # Never more votes than the window holds: with a short Room Change
+                                # Delay (one vote) a confirmed move would wait out the minute.
+                                need = len(votes) if not _spatial_confirms_new else min(len(votes), vote_threshold + 1)
+                            elif _is_rapid or distant:
+                                need = len(votes) if not _spatial_confirms_new else vote_threshold
+                            elif _is_cross_floor and _dwell < 120.0:
+                                need = min(len(votes), vote_threshold + 1)
+                            else:
+                                need = vote_threshold  # normal
+                            # The clear move (above) needs no more, unless it
+                            # is to a far room, another floor or outdoors. A
+                            # move this house usually makes counts as near; across
+                            # an open-plan divider it waits for the vote.
+                            fast_ok = (_clear_move and not _is_outdoor_cross and not _is_cross_floor
+                                       and (not distant or self._usual_move(confirmed, top_room))
+                                       and link != "divider")
+                            return not fast_ok and (top_count < need or top_count < vote_threshold), need
+
+                        _vg_block, _required = _gate(_is_distant, _link)
+                        if _vg_block:
+                            # Counted for the report only where the graph held it back: the rule without it
+                            # would have let the move through.
+                            if _link is not None and not _gate(_distant_before, None)[0]:
+                                self._link_hold(key, top_room, _link)
                             _LOGGER.debug(
                                 "Velocity gate blocked %s: %s → %s (dwell=%.0fs, rapid=%s, distant=%s, cross_floor=%s, votes=%d/%d need %d)",
                                 key[:30], confirmed, top_room, _dwell,
@@ -4567,6 +4598,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             "Room confirmed for %s: %s → %s (votes %s, confidence %.0f%%)",
                             key, confirmed, top_room, dict(counts), confidence * 100,
                         )
+                        if self._link_held:
+                            self._link_held.pop(key, None)      # held back no more: a next hold is counted anew
                         # Track room change for alert processing
                         _from_room = confirmed if confirmed is not None else self._room_before_gap.pop(key, None)
                         if _from_room != top_room:
@@ -4925,6 +4958,53 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception:
             _QUIET_COUNTS["presence:choice_setting"] += 1
             return False
+
+    def _room_link(self, a: str | None, b: str | None, seconds: float | None) -> str | None:
+        """positioning_room_connections: what a move from a to b is on the house's room-connection graph
+        (room_graph.Graph.level: near, divider, far, see), or None: the setting is off, the house's own test has not
+        found the graph better (fabric_refresh.py), the links changed since, or the graph knows neither room there.
+        The graph is made again when what it is made of changes, by content: the links, which spots judged them (and so
+        which of them it reads), the radio model run that judged them (made with the rooms as drawn then), or the rooms'
+        centres (a room redrawn, or moved to another floor)."""
+        try:
+            from . import room_connections as _rc  # noqa: PLC0415
+            got_links = _rc.usable(self.hass)
+            if got_links is None:
+                return None
+            links, sig = got_links
+            from . import room_graph as _rg  # noqa: PLC0415
+            from .fabric_refresh import radio as _radio  # noqa: PLC0415
+            radio = _radio(self.hass)
+            key = (sig, (radio.get("connections") or {}).get("by"), radio.get("made"), sorted(self._room_centroids.items()),
+                   self._use_metres)
+            got = self._room_graph
+            if got is None or got[0] != key:
+                mdl = self.hass.data.get(DOMAIN, {}).get(DATA_MODEL)
+                geometry = dict(mdl.room_geometry_m() or {}) if hasattr(mdl, "room_geometry_m") else None
+                g = _rg.Graph(links, {r: (c[0], c[1]) for r, c in self._room_centroids.items()} if self._use_metres else None,
+                              geometry)
+                got = self._room_graph = (key, g)
+            return got[1].level(a, b, seconds=seconds)
+        except Exception:
+            _QUIET_COUNTS["presence:room_link"] += 1
+            return None
+
+    def _link_hold(self, key: str, room: str, level: str) -> None:
+        """A move held back by the graph, once per device and room it was held back from (for the opt-in report)."""
+        if level not in ("far", "see") or not self.is_identified_object(key):
+            return
+        if self._link_held.get(key) != room:
+            self._link_did.append(level)
+        self._link_held[key] = room
+
+    def _count_room_links(self) -> None:
+        """positioning_room_connections' held-back moves handed to the opt-in report, from the event loop."""
+        did, self._link_did = self._link_did, []
+        if did:
+            from .telemetry import bump  # noqa: PLC0415
+            for level in ("far", "see"):
+                if level in did:
+                    bump(self.hass, f"room_connections:held_{level}", did.count(level))
 
     def _stayed(self, key: str, what: str) -> None:
         """One more for the report, of the house's own devices only."""
@@ -5572,6 +5652,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._room_unsure.pop(key, None)
         self._unsure_run.pop(key, None)
         self._clear_run.pop(key, None)
+        self._link_held.pop(key, None)
         self._knn_position.pop(key, None)
         self._smooth_xy.pop(key, None)
         self._spatial_position.pop(key, None)

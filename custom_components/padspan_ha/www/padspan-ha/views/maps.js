@@ -109,6 +109,8 @@ function markNotLeakSensor(ctx, eid){
 }
 // Feature tips (views/tips.js): a tip's quiet line on the Atlas builder, where the Atlas is adjusted. Optional.
 const TIPS = await import(`./tips.js${new URL(import.meta.url).search}`).catch(() => null);
+// Room connections (views/room_connections.js): which rooms you can walk between, a card on Layout. Optional: without it, none.
+const RC = await import(`./room_connections.js${new URL(import.meta.url).search}`).catch(() => null);
 
 // ── Maps View ────────────────────────────────────────────────────────────────
 //
@@ -248,6 +250,8 @@ export function render(ctx){
   const activeTab = ctx.state.mapsTab || "library";
   // "Edit outline" is for the Edit tab only: anywhere else it is dropped.
   if (activeTab !== "edit" && ctx.state.maps) ctx.state.maps._openRoom = null;
+  // The Room connections card is kept while Layout is open; leaving it, the next visit reads them anew.
+  if (activeTab !== "rooms" && ctx.state.maps) ctx.state.maps._roomConn = null;
   // The first-scale screen _openMeasure asked for belongs to Edit on that plan: leaving either ends it.
   // It lives through ONE render elsewhere before it is first shown (review 2026-11-11: _openForEdit's mapsSetActive
   // renders at once, still on the Library, before setMapsTab("edit")); once shown, leaving ends it.
@@ -13989,6 +13993,18 @@ ${p.x_m.toFixed(2)}, ${p.y_m.toFixed(2)} m — drag to pin`,
     }
     aCard.appendChild(tbl);
     card.appendChild(aCard);
+  }
+
+  // ── Room connections (room_connections.js): which rooms you can walk between, and the owner's corrections. One card
+  // kept across redraws, so a change shows at once without reading them again.
+  if (RC) {
+    if (!mapState._roomConn) {
+      mapState._roomConn = RC.createRoomConnectionsCard({ callWS: (m) => ctx.actions.callWS(m), toast: (m, bad) => ctx.toast(m, bad),
+        errorText: (e) => ctx.helpers.errorText(e), floors: () => ctx.state.model?.floors || [],
+        isAdmin: () => ctx.hass?.user?.is_admin !== false });
+      mapState._roomConn.open();
+    }
+    card.appendChild(mapState._roomConn.node);
   }
 
   return card;

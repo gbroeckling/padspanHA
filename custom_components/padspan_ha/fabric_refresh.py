@@ -31,6 +31,11 @@ places this house better (materials.judge, on spots held out of it): "materials"
 are the ones every kind is judged and the model is made with (the house's shape judged on top of them), as live
 positions then use them. Off, the walls are as drawn and nothing is kept. With positioning_innermost_room on, a spot's
 room is the smallest outline holding it, as live positions name it.
+With positioning_room_connections on it also asks whether the rooms' connections (room_graph.judge) make the room vote
+better than its 8 m rule: "connections", with the links' signature it judged; links changed since are asked about
+again. A house with no calibration spots runs too while that is on, for its robovac's spots: the radio model there
+stays as it was (too few), the walls' correction, the house's shape and the floor choice are not judged, and only the
+connections are.
 
 What is in use is kept in the calibration store beside the points it came from, "radio": {"kind", "sig", "made",
 "since", "visits", "scores", "before"} and, for the visits kinds, "rx", "level" and "house". It is worked out from the
@@ -53,6 +58,7 @@ from . import floor_choice as fc
 from . import house_shape as hs
 from . import materials as mat
 from . import radio_model as rm
+from . import room_graph as rg
 from .calibration_store import is_beacon_auto_point
 from .const import DATA_CALIBRATION, DATA_MODEL, DATA_SETTINGS, DOMAIN
 from .quiet_errors import note as _quiet_error
@@ -89,6 +95,18 @@ def materials_on(hass) -> bool:
 def innermost_on(hass) -> bool:
     st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
     return (getattr(st, "data", None) or {}).get("positioning_innermost_room") is True
+
+
+def _links(hass) -> list[dict] | None:
+    """The stored room connections while positioning_room_connections is on, else None."""
+    from . import room_connections as rc  # noqa: PLC0415 - its websocket commands import this module's radio()
+    return rc.stored(hass)["links"] if rc.on(hass) else None
+
+
+def _connections_judged(hass) -> bool:
+    """Off, or the links in store are the ones the house's test last judged."""
+    links = _links(hass)
+    return links is None or (radio(hass).get("connections") or {}).get("sig") == rg.signature(links)
 
 
 def since(hass) -> float:
@@ -151,15 +169,18 @@ def watch(coord: Any) -> None:
             return
         st["looked"] = now
         cal, mdl = dom.get(DATA_CALIBRATION), dom.get(DATA_MODEL)
-        if cal is None or mdl is None or not (cal.data.get("points") or []):
+        points = cal.data.get("points") if cal is not None else None
+        if cal is None or mdl is None or points is None or not (points or _links(hass) is not None):
             return
         sig = signature(st, cal, mdl, hass)
         # The house_shape choices switched on: what their answers were worked out from ("" with all of them off).
         extra = shape_sig(hass, mdl)
         r = radio(hass)
-        # The wall correction kept exactly while its switch is on: turned off, the model is made again without it.
-        if sig == r.get("sig") and ("floors" in r or not floors_on(hass)) and (r.get("shape") or "") == extra \
-                and ("materials" in r) == materials_on(hass):
+        # The wall correction kept exactly while its switch is on: turned off, the model is made again without it. A
+        # house with no calibration spots judges neither it nor the floors, only the connections.
+        if (sig == r.get("sig") and ("floors" in r or not floors_on(hass) or not points)
+                and (r.get("shape") or "") == extra and (("materials" in r) == materials_on(hass) or not points)
+                and _connections_judged(hass)):
             st["sig"] = sig + extra
             return
         if sig + extra != st.get("sig"):
@@ -242,23 +263,25 @@ def in_use(cal: Any) -> str:
 
 def work(points: list[dict], site: Any, geometry: dict, readings: list[dict], excluded: frozenset[str], current: str,
          floors: bool = False, shape: hs.Inputs | None = None, cleans: list | None = None, materials: bool = False,
-         innermost: bool = False) -> dict:
+         innermost: bool = False, links: list[dict] | None = None) -> dict:
     """Judged and made, off the event loop, on copies only. floors: what to weigh a floor by as well; shape: the
     house_shape choices switched on (None: none), cleans their robovac cleans (house_shape.stairs_polls). materials:
     whether a correction per class of wall is proven first (site: the walls as drawn). innermost: rooms by the smallest
-    outline."""
+    outline. links: the rooms' connections to judge as well (None: not asked). No calibration spots: no radio model,
+    wall correction, house shape or floor choice to judge (too few, as it was), the connections still on the robovac's
+    spots."""
     room_at = fj.rooms(geometry, innermost)
-    walls = mat.judge(points, site, room_at, readings=readings, excluded=excluded) if materials else None
+    walls = mat.judge(points, site, room_at, readings=readings, excluded=excluded) if materials and points else None
     if walls is not None and walls["use"]:
         site = mat.with_corrections(site, walls["corr"])
-    res = fj.judge(points, site, room_at, readings=readings, excluded=excluded)
+    res = fj.judge(points, site, room_at, readings=readings, excluded=excluded) if points else {}
     kind, why = fj.choose(res, current)
     out: dict[str, Any] = {"kind": kind, "why": why, "by": fj.deciding(res),
                            "scores": {s: v.get(kind) for s, v in res.items()}, "before": {s: v.get(current) for s, v in res.items()}}
     if walls is not None:
         out["materials"] = walls
     shaped = site
-    if shape is not None and shape.on:
+    if shape is not None and shape.on and points:
         got, shaped = hs.judge_all(points, site, geometry, readings, excluded, kind, shape, res, cleans, room_at=room_at)
         out.update(got)
     if kind in VISITS_KINDS and why != "too_few":
@@ -272,12 +295,16 @@ def work(points: list[dict], site: Any, geometry: dict, readings: list[dict], ex
         out.update(visits=len(vs), **made(site))
         if shaped is not site:
             out["shaped"] = made(shaped)
-    if floors:
+    if floors and points:
         # Each judged with the site it goes with: "floors" the plain one, "shaped" the one with the house's shape.
         out["floors"] = fc.judge(points, site, geometry, kind=kind, readings=readings, excluded=excluded)
         if shaped is not site:
             out.setdefault("shaped", {})["floors"] = fc.judge(points, shaped, geometry, kind=kind, readings=readings,
                                                               excluded=excluded)
+    if links is not None:
+        # With the site and the rooms live positions use (the walls' correction, the house's shape, innermost rooms).
+        out["connections"] = rg.judge(points, shaped, geometry, links, kind=kind, readings=readings, excluded=excluded,
+                                      room_at=room_at)
     return out
 
 
@@ -288,6 +315,8 @@ def moved_on(old: dict, new: dict, geo_changed: bool) -> bool:
         return True
     # What positions use: the ones made with the house's shape where that was used ("shaped").
     if bool(hs.floors_answer(old, "shaped" in old).get("use")) != bool(hs.floors_answer(new, "shaped" in new).get("use")):
+        return True
+    if bool((old.get("connections") or {}).get("use")) != bool((new.get("connections") or {}).get("use")):
         return True
     for k in ("floor_loss", "heights"):     # house_shape.py: the solver's heights or floors' loss, used or not
         a, b = old.get(k) or {}, new.get(k) or {}
@@ -322,7 +351,7 @@ async def async_make(coord: Any, sig: str | None = None) -> dict:
     shape = await hs.async_inputs(hass, mdl)
     cleans = await _cleans(hass) if shape is not None and "stairs" in shape.on else None
     got = await hass.async_add_executor_job(work, points, site, geometry, await _readings(hass), excluded, current,
-                                            floors_on(hass), shape, cleans, walls_on, innermost_on(hass))
+                                            floors_on(hass), shape, cleans, walls_on, innermost_on(hass), _links(hass))
     if cal.data.get("points") is None or dom.get(DATA_CALIBRATION) is not cal:
         return {}
     geo_changed = bool(old.get("sig")) and str(old["sig"]).split(".")[-1] != sig.split(".")[-1]
@@ -376,6 +405,13 @@ def _count(hass, got: dict) -> None:
         from .telemetry import wall_fix_words  # noqa: PLC0415
         for w in wall_fix_words(walls):
             vi.count_event_daily(hass, w)
+    why = (got.get("connections") or {}).get("why")
+    if why == "better":
+        vi.count_event_daily(hass, "room_connections:better")
+    elif why == "kept":
+        vi.count_event_daily(hass, "room_connections:kept")
+    elif why == "too_few":
+        vi.count_event_daily(hass, "room_connections:too_few")
 
 
 def summary(hass) -> dict[str, Any] | None:
@@ -395,4 +431,6 @@ def summary(hass) -> dict[str, Any] | None:
                       if f in r[k]}
     if materials_on(hass) and isinstance(r.get("materials"), dict):
         out["materials"] = {k: r["materials"].get(k) for k in ("use", "why", "corr", "before", "after")}
+    if _links(hass) is not None and isinstance(r.get("connections"), dict):
+        out["connections"] = {k: r["connections"].get(k) for k in ("use", "why", "moves", "before", "after")}
     return out

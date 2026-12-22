@@ -239,6 +239,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # {object key: "floor" | "table" | "ceiling" | "carried"}: how each device is kept (the device's window; read only
     # with positioning_heights, and by the stairs gate). None listed: carried, a robovac's tag on the floor.
     "device_heights": {},
+    # 2026-12-21, off by default: the room vote reads the house's room-connection graph (room_graph.py: doors, passages,
+    # stairs, loft edges, open-plan dividers) instead of its 8 m rule, only where the house's own test finds it better.
+    "positioning_room_connections": False,
     # What "Build furniture from its map" (the robot card) and Furnish's "Place all plain ones" lay out from a robot's
     # map: its rugs, its furniture (beds, sofas, tables, counters). Both on: as it always was. The owner, 2026-12-14:
     # "Add a switch to import rugs in the robovac card and furniture page".

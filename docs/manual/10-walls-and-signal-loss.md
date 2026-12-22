@@ -135,6 +135,41 @@ rooms jump. Walls linked to one sensor change together.
   door is open while any part of it is open or while it is moving. An opener reports its own
   position, so **Invert** never flips it.
 
+## Which rooms connect
+
+Which rooms you can walk between is not the same as which rooms hear the same receivers: a loft and
+the room under it hear the same receivers, but nobody walks between them. PadSpan works the ways
+through out of what you have drawn and recorded, and shows them in **Mapping → Layout → Room
+connections**:
+
+- a door or a doorway drawn on a wall, in Live Aboard or on the map (a wall named a door, or with a
+  door sensor);
+- an open edge between two rooms (a doorway), or over a room below (a loft edge: seen into, never
+  walked);
+- stairs: the room at their foot and the room at their top;
+- a door with no room behind it: a way outdoors;
+- the ways your robovac drove from room to room: on its map, and, while **Use the rooms'
+  connections** is on, on its tracks (one place it went through in two cleans or more);
+- a room beside a double-height room on the floor below: a loft edge, by the same rule the 3D house
+  draws its railing.
+
+Each row says what joins two rooms and where it came from. Turn one off where there is no way
+through, change a doorway into an **open-plan divider** where two rooms are one open space, or add
+one that is missing. A change you make is kept as you made it: PadSpan never works it out again over
+your change (**Back to worked out** hands it back). A room with no connection on its floor is listed
+too: for that room nothing changes.
+
+**Use the rooms' connections** (Settings → Tracking → Positioning Choices, off by default) lets the
+room vote read them: a move between two rooms on one floor with no way between them needs every
+vote in the window instead of most of them (two rooms drawn wall to wall keep the usual rule: they
+may be open to each other), so does a move between a loft and the room it looks into, and a change
+across an open-plan divider waits for the vote instead of following one strong reading. Moves to
+another floor are left to the floor's own rules. It is used only where PadSpan's own test, on your
+calibration spots and the robovac's (the robovac's alone where it has no others), finds it clearly
+better than the usual rule (rooms 8 m apart); where only the robovac's spots test it, the ways worked
+out from the robovac's own driving are left out, as its spots cannot test them. The row in Room
+connections says what the test found.
+
 ## A receiver that hears the neighbours
 
 Walls help only when they are between the phone and the receiver. A receiver on an outside wall, or

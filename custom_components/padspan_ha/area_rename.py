@@ -91,6 +91,8 @@ def rename_in_model(data: dict, old: str, new: str) -> int:
         if isinstance(s, dict) and s.get("room") == old:
             s["room"] = new
             n += 1
+    from .room_graph import KEY, rename  # noqa: PLC0415
+    n += rename(data.get(KEY), old, new)
     return n
 
 

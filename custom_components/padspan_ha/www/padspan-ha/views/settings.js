@@ -1320,6 +1320,10 @@ function _settingsPresence(ctx, el){
       ["positioning_signal_map", t("Follow devices on a map of the signal"),
         t("PadSpan learns what each receiver hears at each place of your home, from the cleans of a robovac that carries a beacon and from your calibration points. With this on, it follows each of your devices along its way on that map, instead of guessing its place anew every few seconds. It does so only where enough was measured; everywhere else nothing changes. A robovac fills the map by itself, clean by clean; without one, calibrate one spot in each room to begin with; three or four make it closer.")],
       ...(SHAPE ? SHAPE.choiceRows() : []),
+      // i18n part: tracking2   (the next row's words: tracking.json is at its budget)
+      ["positioning_room_connections", t("Use the rooms' connections"),
+        t("PadSpan works out which rooms you can walk between from the doors, doorways, open edges and stairs you drew, and the ways your robovac drove (Mapping → Layout → Room connections, where you can correct them). With this on, a move between two rooms with no way between them needs every vote (two rooms drawn wall to wall keep the usual rule), a move from a loft to the room it looks down into needs every vote too, and a change across an open-plan divider waits for the vote. It is used only where your house's own test, on your calibration spots, finds it better than the usual 8 m rule; until then nothing changes. Off by default.")],
+      // i18n part: tracking
     ];
     const card = el("div", { class: "card" }, [el("div", { class: "h2" }, t("Positioning Choices"))]);
     for (const [key, label, help] of rows) {

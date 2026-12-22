@@ -109,6 +109,8 @@ STATE_LEFT_OUT = {
     "vote_floor": "each device's room vote this poll, kept for the Beacon program's records; made again each poll and "
                   "read by nothing positions use",
     "_stay_did": "the opt-in report's counts, replaced after each poll",
+    # positioning_room_connections, which no scenario turns on (tests/test_room_connections_vote.py).
+    "_room_graph": "room connections, off", "_link_held": "room connections, off", "_link_did": "room connections, off",
     "_heard_now": "stay put, off; which receivers are on, made each poll",
     # The object as last listed: the same dict the poll returned (recorded as
     # the object's result); only its "_stale" mark is state, recorded as stale.

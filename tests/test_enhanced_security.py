@@ -55,6 +55,7 @@ GATED = {
     "ws_house3d_library": "house3d_library_report house3d_library_share house3d_terms_accept",
     "ws_house3d_photo": "house3d_from_photo",
     "robot_floors": "house3d_robot_floors",   # the robot's floor photos sent to the house's AI Task, as a photo is
+    "room_connections": "room_connections_set",   # the rooms' connections the room vote reads (room_graph.py)
     "ws_house3d_stairs": "house3d_stairs_plans house3d_stairs_read",
     "ws_maps": "maps_update",
     "ws_objects": "object_label_set object_label_delete findmy_unlink label_link_answer label_link_undo label_link_hint_off objects_clear_history",
@@ -76,7 +77,7 @@ house3d_import_preview house3d_library_search house3d_library_get private_ble_st
 maps_list maps_image_urls notify_services_list object_label_list occupancy_estimate
 radio_audit settings_get subzones_list telemetry_preview live_snapshot objects_held adverts_held motion_reconnects emergency_status
 wled_devices wled_get wled_state wled_backups wled_teams_get power_teams_get
-setup_tips rooms_overlap setup_phones lights_follow_get energy_get robot_vacuum_atlas robot_fleet tell_status
+setup_tips rooms_overlap setup_phones room_connections_get lights_follow_get energy_get robot_vacuum_atlas robot_fleet tell_status
 guests_here
 """.split())
 # guests_here (the Atlas's visitors list) never refuses, so a screen polling it shows no "admin only" message: with
@@ -384,7 +385,8 @@ def test_the_card_does_not_promise_whole_home_display_settings():
 # are the home's setup: an admin's while the switch is on.
 _POSITIONING_CHOICES = ("positioning_pick_better", "positioning_unsure", "positioning_sensor_fusion",
                         "positioning_room_floor", "positioning_stay_put", "positioning_floor_choice",
-                        "positioning_signal_map", "positioning_floor_loss", "positioning_heights", "positioning_stairs")
+                        "positioning_signal_map", "positioning_floor_loss", "positioning_heights", "positioning_stairs",
+                        "positioning_room_connections")
 
 
 @pytest.mark.parametrize("key", _POSITIONING_CHOICES)

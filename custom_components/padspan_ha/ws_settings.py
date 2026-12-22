@@ -748,6 +748,7 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("positioning_heights"): bool,            # rooms' raises and devices' heights, if proven here
         vol.Optional("positioning_stairs"): bool,             # the stairs as the way between floors, if proven here
         vol.Optional("device_heights"): vol.All(dict, vol.Length(max=500)),   # {object key: height class}
+        vol.Optional("positioning_room_connections"): bool,   # the room vote by the rooms' connections, if proven here
         vol.Optional("robot_build_rugs"): bool,               # Build from the robot's map: its rugs
         vol.Optional("robot_build_furniture"): bool,          # ...and its furniture
         vol.Optional("calibration_room_walk"): bool,          # Calibration's "Walk a room" tab
@@ -1179,7 +1180,7 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
         if "positioning_room_floor" in msg:
             payload["positioning_room_floor"] = bool(msg.get("positioning_room_floor"))
         for _pk in ("positioning_stay_put", "positioning_floor_choice", "positioning_signal_map",
-                    "positioning_floor_loss", "positioning_heights", "positioning_stairs"):
+                    "positioning_floor_loss", "positioning_heights", "positioning_stairs", "positioning_room_connections"):
             if _pk in msg:
                 payload[_pk] = bool(msg.get(_pk))
         if "device_heights" in msg:
