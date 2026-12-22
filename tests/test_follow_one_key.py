@@ -23,9 +23,12 @@ from tests import golden_settings as gs
 _A, _B, _C = "C0:FF:EE:00:00:01", "C0:FF:EE:00:00:02", "IBEACON:E2C56DB5:5:6"
 
 
-def send(message: dict[str, Any], start: dict[str, Any], during=None, admin: bool = True) -> dict[str, Any]:
+def send(message: dict[str, Any], start: dict[str, Any], during=None, admin: bool = True,
+         as_shown: bool = False) -> dict[str, Any]:
     """Send one message in the stand-in house; `during(st)` runs while the
-    command waits on its follow step (another screen's save landing then)."""
+    command waits on its follow step (another screen's save landing then).
+    `as_shown`: the keys as the caller's screen has them (with Enhanced
+    security on, a non-admin's screen has stand-ins, ws_common.trimmed_for)."""
     box: dict[str, list[str]] = {"effects": []}
     with gs._watched(box):
         hass, conn, st, (written, sent) = gs._house(start, admin, box["effects"])
@@ -37,9 +40,12 @@ def send(message: dict[str, Any], start: dict[str, Any], during=None, admin: boo
                 during(st)
                 await labelled(key, label)
             objs.async_set = _label
+        loop = asyncio.new_event_loop()
+        if as_shown:
+            from custom_components.padspan_ha.ws_common import trimmed_for  # noqa: PLC0415
+            message = loop.run_until_complete(trimmed_for(hass, conn, message))
         ok, msg = gs._through_schema(message)
         assert ok, f"the schema refuses {message!r}"
-        loop = asyncio.new_event_loop()
         try:
             loop.run_until_complete(WS.ws_settings_set(hass, conn, msg))
         finally:
@@ -91,5 +97,6 @@ def test_a_whole_list_is_still_taken_as_sent() -> None:
 
 
 def test_anyone_may_follow_with_enhanced_security_on() -> None:
-    got = send({"follow_add": [_A]}, {"enhanced_security": True}, admin=False)
+    # The non-admin's screen shows the device's stand-in (Enhanced security's trim): the real key is followed.
+    got = send({"follow_add": [_A]}, {"enhanced_security": True}, admin=False, as_shown=True)
     assert got["error"] is None and got["data"]["followed_addrs"] == [_A]
