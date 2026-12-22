@@ -241,7 +241,7 @@ export function createWhereCard(v){
   /** Everything as it is now: a poll, a preview, a Save or its Undo. The field is left alone while it is typed in. */
   function sync(){
     const n = v.north(), b = n.now;
-    if (changed("north", shown(b), n.preview === null, saving)) {
+    if (changed("north", b, n.preview === null, saving)) {
       faces.textContent = facesWords(b);
       setting.textContent = t("North setting: {deg}", { deg: degrees(b) });
       tried.hidden = n.preview === null;

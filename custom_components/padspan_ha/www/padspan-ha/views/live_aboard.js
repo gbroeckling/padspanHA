@@ -4808,11 +4808,13 @@ function createSlot(slotKey){
   // (live_aboard_panel.js) is framed whole at that turn too, so going back
   // home by itself keeps it; a home set by hand stays as it was set. Only a
   // hand's move is kept, never PadSpan's own (its fits, Edgecut's framing, a
-  // flight, going home, Follow, the director) nor a walk's: written at most
-  // once a CAM_KEEP_MS while it moves, and as the hand lifts, the page is
-  // hidden or the view leaves. A wall keeps none (keepsCam).
+  // flight, going home, Follow, the director) nor a walk's. While a hand is
+  // down on the house it is written at most once a CAM_KEEP_MS, and as it
+  // lifts; a move with no lift to wait for (a wheel step, the bar's buttons,
+  // north up) at once; and as the page is hidden or the view leaves. A wall
+  // keeps none (keepsCam).
   const PREF_CAM = "cam_", CAM_KEEP_MS = 1000, CAM_ON_HOUSE_M = 2;
-  let camSnap = null, camKeptAt = -Infinity, camLater = null;
+  let camSnap = null, camKeptAt = -Infinity;
   const camKey = () => floorKey || "all";
   /** Decided 2026-12-22: a wall screen neither keeps nor reads a hand's view.
    *  It rests on its Set as home view, else the Atlas's own angle (homeGoal),
@@ -4839,22 +4841,21 @@ function createSlot(slotKey){
     if (x < b.x0 - m || x > b.x1 + m || z < b.y0 - m || z > b.y1 + m || y < b.z0 - m || y > b.z1 + m) return null;
     return { theta: c.theta, phi: Math.max(MIN_PHI, Math.min(MAX_PHI, c.phi)), radius: Math.max(MIN_R, Math.min(MAX_R, c.radius)), target: c.target };
   }
-  /** A hand just moved the camera: kept (soon) as it is now, on the floor showing. Not while walking or flying, nor on a wall. */
+  /** A hand just moved the camera: kept as it is now, on the floor showing; at
+   *  most once a CAM_KEEP_MS while a hand is down on the house (its lift writes
+   *  the last), else at once: a wheel step or a button has no lift to wait for,
+   *  so the end of a quick move is never left unwritten. Not while walking or
+   *  flying, nor on a wall. */
   function ownCam(){
     if (walking() || cam.fly || !keepsCam()) return;
     camSnap = { key: camKey(), theta: cam.theta, phi: cam.phi, radius: cam.radius, target: cam.target.toArray() };
-    writeCam(true);
+    writeCam(camPts.size > 0);
   }
-  /** Write the hand's last camera: now, or (soon) only if CAM_KEEP_MS has
-   *  passed since the last write, else once as that time ends (a wheel or a
-   *  button has no hand to lift: the end of a quick move is kept too). */
+  /** Write the hand's last camera: now, or (soon) only if CAM_KEEP_MS has passed since the last write. */
   function writeCam(soon = false){
     if (!camSnap) return;
     const t = performance.now();
-    if (soon && t - camKeptAt < CAM_KEEP_MS) {
-      if (camLater === null) camLater = setTimeout(guard(() => { camLater = null; writeCam(); }), CAM_KEEP_MS - (t - camKeptAt));
-      return;
-    }
+    if (soon && t - camKeptAt < CAM_KEEP_MS) return;
     const s = camSnap, k = keptCams() || { cams: {} };
     camSnap = null; camKeptAt = t;
     k.theta = s.theta; k.phi = s.phi;

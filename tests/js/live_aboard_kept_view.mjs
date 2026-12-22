@@ -23,9 +23,9 @@
 //   own       PadSpan's own moves (going home, a flight, Edgecut's framing, a
 //             walk) are never kept; Edgecut opens at the kept turn, framed by
 //             itself
-//   throttle  written at most once a second while a hand moves it, as the
-//             hand lifts, and once more as that second ends (a wheel or a
-//             button has no hand to lift)
+//   throttle  written at most once a second while a hand is down on the
+//             house, and as it lifts; a wheel step or a bar press (no lift to
+//             wait for) as it happens
 //
 // usage: live_aboard_kept_view.mjs <www/padspan-ha dir>
 // prints one JSON line: { cases: {name: result}, failures: [...] }
@@ -330,15 +330,20 @@ await tryCase("own: a walk's camera is never kept; back from it, the view is the
 });
 
 // ── how often it is written ─────────────────────────────────────────────────
-await tryCase("throttle: a quick wheel zoom is written once more as its second ends, with no hand to lift", async () => {
+// The view has one timer only (the live read's clock), so nothing can write "a second later": a move with no lift to
+// wait for is written as it happens, and the browser can be closed at any moment after it.
+await tryCase("throttle: a quick wheel zoom and a bar press, with no hand to lift, are written as they happen", async () => {
   const slot = await load("kept-z", { mapOnly: false });
-  const cv = slot._state().canvas, n0 = writes.filter(k => k === "cam_kept-z").length;
+  const cv = slot._state().canvas, n = () => writes.filter(k => k === "cam_kept-z").length, n0 = n();
   for (let i = 0; i < 4; i++) cv.dispatchEvent({ type: "wheel", clientX: 400, clientY: 300, deltaY: -120, deltaMode: 0, stopPropagation(){}, preventDefault(){} });
-  const zoomed = camOf(slot), first = kept("kept-z");
-  await later(1100, 20);                                       // nothing more happens: the browser could be closed now
-  const n1 = writes.filter(k => k === "cam_kept-z").length - n0, k = kept("kept-z");
-  check("throttle: a quick wheel zoom is written once more as its second ends, with no hand to lift",
-    n0 === 0 && first && !sameCam(first.cams.all, zoomed, 1e-3) && n1 === 2 && sameCam(k.cams.all, zoomed), { n0, n1, first, k, zoomed });
+  const zoomed = camOf(slot), afterWheel = kept("kept-z"), wheelWrites = n() - n0;
+  const turn = slot.element.querySelectorAll("button").find(b => b.textContent === "⟳ 90°");
+  turn.dispatchEvent({ type: "click", detail: 1, stopPropagation(){}, preventDefault(){} });
+  const turned = camOf(slot), afterTurn = kept("kept-z");
+  check("throttle: a quick wheel zoom and a bar press, with no hand to lift, are written as they happen",
+    n0 === 0 && wheelWrites === 4 && sameCam(afterWheel.cams.all, zoomed) && !near(turned.theta, zoomed.theta, 1e-3)
+    && near(afterTurn.theta, turned.theta) && sameCam(afterTurn.cams.all, turned, 1e-6),
+    { n0, wheelWrites, afterWheel, zoomed, turned, afterTurn });
 });
 await tryCase("throttle: written at most once a second while a hand moves it, and as the hand lifts", async () => {
   const slot = await load("kept-t", { mapOnly: false });

@@ -18,7 +18,8 @@ kept view first; a wall keeps none, so going home by itself
 it rests on its Set as home view or the Atlas's angle, never a passer-by's
 turn; going home, flights, Edgecut's framing and a walk are never kept, and
 Edgecut opens at the kept turn; it is written at most once a second while a
-hand moves it, as the hand lifts, and once more as that second ends.
+hand is down on the house and as it lifts, and a wheel step or a bar press
+(no lift to wait for) as it happens.
 
 Held here too: one place for every screen (the view's slot, never a copy per
 host), and the hosts' storage is the browser's.
@@ -77,6 +78,9 @@ def test_one_place_for_every_screen() -> None:
     # flying, and never on a wall (written or read: keepsCam).
     assert la.count("ownCam();") == 5 and "if (byHand) ownCam();" in la
     assert "if (walking() || cam.fly || !keepsCam()) return;" in la[la.index("function ownCam(){"):]
+    # At most once a second only while a hand is down on the house (its lift writes the last): the view has no
+    # timer for a write "a second later" (one timer only, the live read's clock).
+    assert "writeCam(camPts.size > 0);" in la and la.count("setTimeout(") == 1
     assert "if (!keepsCam()) return null;" in la[la.index("function keptCams(){"):] and "const keepsCam = () => !wallScreen();" in la
     # A screen opens on it; the sidebar's home with none set is turned as it was left.
     assert "const a = keptTurn() || isoAngle(), g = frameFor(a.theta, a.phi, visiblePoints());" in la
