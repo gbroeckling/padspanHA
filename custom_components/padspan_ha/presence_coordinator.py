@@ -2400,6 +2400,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         self._solve_floor.pop(key, None)
                         self._still.pop(key, None)
                         self._floor_lead.pop(key, None)
+                        self._link_held.pop(key, None)
                         # A stale room must not anchor first-poll attribution —
                         # clear the confirmed room and the adaptive novelty vector too.
                         # Back from a short gap (quiet, never away): the room
@@ -5355,6 +5356,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._room_unsure.pop(key, None)
         self._unsure_run.pop(key, None)
         self._clear_run.pop(key, None)
+        self._link_held.pop(key, None)
         self._knn_position.pop(key, None)
         self._smooth_xy.pop(key, None)
         self._spatial_position.pop(key, None)

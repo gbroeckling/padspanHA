@@ -135,10 +135,10 @@ def test_the_owner_s_changes_are_counted_and_a_refused_one_never(monkeypatch):
     assert _counters(h) == {}, "a change refused is not counted"
     assert call(do="add", a="Kitchen", b="Living", kind="door")
     assert call(do="add", a="Kitchen", b="Living", kind="divider")
-    assert call(do="set", id=derived["id"], enabled=False)
-    assert call(do="reset", id=derived["id"])
+    assert call(do="set", link=derived["id"], enabled=False)
+    assert call(do="reset", link=derived["id"])
     own = next(lk["id"] for lk in mdl.data[rg.KEY]["links"] if lk["source"] == "owner" and lk["kind"] == "door")
-    assert call(do="remove", id=own)
+    assert call(do="remove", link=own)
     got = {k.split(":", 1)[1]: v for k, v in _counters(h).items()}
     assert got == {"add": 1, "add_divider": 1, "set": 1, "reset": 1, "remove": 1}
     assert {f"room_connections:{w}" for w in got} <= T.ROOM_CONNECTIONS_EVENTS

@@ -75,24 +75,6 @@ def _passages(hass: HomeAssistant) -> list[tuple[str, list]]:
     return out
 
 
-def _scan_passages(hass: HomeAssistant, mdl: Any) -> list[dict]:
-    """A phone scan's passages (maps[*].scan.passages, picture fractions), in metres on its map's floor."""
-    ms = hass.data.get(DOMAIN, {}).get(DATA_MAPS)
-    out = []
-    for m in (getattr(ms, "data", None) or {}).get("maps") or ():
-        scan = m.get("scan") if isinstance(m, dict) else None
-        for i, p in enumerate((scan or {}).get("passages") or () if isinstance(scan, dict) else ()):
-            try:
-                a = mdl.map_frac_to_metres(float(p["a"][0]), float(p["a"][1]), m["id"])
-                b = mdl.map_frac_to_metres(float(p["b"][0]), float(p["b"][1]), m["id"])
-            except (KeyError, TypeError, ValueError, IndexError):
-                continue
-            if a and b:
-                out.append({"floor_id": str(m.get("floor_id") or ""), "a_m": list(a), "b_m": list(b),
-                            "ref": f"{m['id']}:{i}", "confirm": p.get("confirm") is True})
-    return out
-
-
 async def _crossings(hass: HomeAssistant, rooms: dict) -> list[dict]:
     """The robovac's tracks from room to room (vacuum_findings.crossings), where the Beacon program kept any."""
     try:
@@ -124,7 +106,9 @@ async def async_derive(hass: HomeAssistant) -> list[dict]:
     except Exception:  # noqa: BLE001
         _quiet_error("room_connections:passages")
         passages = []
-    scans = _scan_passages(hass, mdl)
+    from .ws_maps import scan_passages_m  # noqa: PLC0415
+    ms = hass.data.get(DOMAIN, {}).get(DATA_MAPS)
+    scans = scan_passages_m((getattr(ms, "data", None) or {}).get("maps") or [], mdl)
     crossings = await _crossings(hass, dict(mdl.room_geometry_m() or {}))
     return await hass.async_add_executor_job(lambda: rg.derive(h, barriers=barriers, openings=openings, pieces=pieces,
                                                                passages=passages, scan_passages=scans, crossings=crossings))
@@ -206,7 +190,7 @@ async def ws_room_connections_get(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.websocket_command({
     "type": "padspan_ha/room_connections_set",
     vol.Required("do"): vol.In(("add", "set", "remove", "reset")),
-    vol.Optional("id"): vol.All(str, vol.Length(max=16)),
+    vol.Optional("link"): vol.All(str, vol.Length(max=16)),       # a link's id ("id" is Home Assistant's own)
     vol.Optional("a"): vol.All(str, vol.Length(max=120)),
     vol.Optional("b"): vol.All(str, vol.Length(max=120)),
     vol.Optional("kind"): vol.In(rg.KINDS),
@@ -215,9 +199,12 @@ async def ws_room_connections_get(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.async_response
 @admin_if_enhanced_security
 async def ws_room_connections_set(hass: HomeAssistant, connection, msg) -> None:
-    """The owner's change to one link (room_graph.edit), on what would be stored now, then stored."""
+    """A change to one room connection: one added, turned on or off, given another kind, removed or handed back to
+    what is worked out; stored at once."""
     view, _changed = await async_view(hass)
-    op = {k: msg[k] for k in ("do", "id", "a", "b", "kind", "enabled") if k in msg}
+    op = {k: msg[k] for k in ("do", "a", "b", "kind", "enabled") if k in msg}
+    if "link" in msg:
+        op["id"] = msg["link"]
     new, err = rg.edit(view, op, _rooms(hass.data[DOMAIN][DATA_MODEL]))
     if err:
         connection.send_error(msg["id"], err, err.replace("_", " "))

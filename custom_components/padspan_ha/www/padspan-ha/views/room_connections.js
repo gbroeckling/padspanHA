@@ -107,18 +107,18 @@ export function createRoomConnectionsCard(host){
     on.type = "checkbox";
     on.checked = lk.enabled !== false;
     on.setAttribute("data-room-conn", "enabled");
-    on.addEventListener("change", () => send({ do: "set", id: lk.id, enabled: !!on.checked }));
+    on.addEventListener("change", () => send({ do: "set", link: lk.id, enabled: !!on.checked }));
     const lab = mk("label", "font-size:12px;display:flex;align-items:center;gap:4px;cursor:pointer");
     lab.append(on, t("On"));
     box.appendChild(lab);
     if (SWITCH.includes(lk.kind) || lk.kind === "passage") {
       const kinds = (lk.kind === "passage" ? ["passage"] : []).concat(SWITCH);
       const ks = select("kind", kinds.map(k => [k, kindWords(k)]), lk.kind);
-      ks.addEventListener("change", () => { if (ks.value !== lk.kind) send({ do: "set", id: lk.id, kind: ks.value }); });
+      ks.addEventListener("change", () => { if (ks.value !== lk.kind) send({ do: "set", link: lk.id, kind: ks.value }); });
       box.appendChild(ks);
     }
-    if (lk.source === "owner") box.appendChild(button(t("Remove"), "remove", () => send({ do: "remove", id: lk.id })));
-    else if (lk.edited) box.appendChild(button(t("Back to worked out"), "reset", () => send({ do: "reset", id: lk.id })));
+    if (lk.source === "owner") box.appendChild(button(t("Remove"), "remove", () => send({ do: "remove", link: lk.id })));
+    else if (lk.edited) box.appendChild(button(t("Back to worked out"), "reset", () => send({ do: "reset", link: lk.id })));
     return box;
   }
 

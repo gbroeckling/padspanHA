@@ -64,7 +64,7 @@ function host(over = {}) {
       const ty = m.type.replace("padspan_ha/", "");
       if (over[ty]) return over[ty](m);
       if (ty === "room_connections_get") return JSON.parse(JSON.stringify(data));
-      const lk = data.links.find(x => x.id === m.id);
+      const lk = data.links.find(x => x.id === m.link);
       if (m.do === "add") data.links.push({ id: "rc_new", a: m.a, b: m.b, a_floor: "main", b_floor: m.b === OUT ? OUT : "main", kind: m.kind, source: "owner", enabled: true });
       else if (m.do === "set") { if ("kind" in m) lk.kind = m.kind; if ("enabled" in m) lk.enabled = m.enabled; if (lk.source !== "owner") lk.edited = true; }
       else if (m.do === "remove") { if (lk.source === "owner") data.links.splice(data.links.indexOf(lk), 1); else { lk.enabled = false; lk.edited = true; } }
@@ -124,17 +124,17 @@ const card = async (h) => { const c = RC.createRoomConnectionsCard(h); await c.o
   const on = inRow("rc_a", "enabled");
   on.checked = false;
   await fire(on, "change");
-  check("toggle", JSON.stringify(sets(h)) === JSON.stringify([{ do: "set", id: "rc_a", enabled: false }]), sets(h));
+  check("toggle", JSON.stringify(sets(h)) === JSON.stringify([{ do: "set", link: "rc_a", enabled: false }]), sets(h));
   check("toggle", inRow("rc_a", "enabled").checked === false && byKey(c.node, "link-rc_a").textContent.includes("changed by you") && inRow("rc_a", "reset"), byKey(c.node, "link-rc_a").textContent);
   const ks = inRow("rc_a", "kind");
   ks.value = "divider";
   await fire(ks, "change");
-  check("kind", JSON.stringify(sets(h).slice(-1)) === JSON.stringify([{ do: "set", id: "rc_a", kind: "divider" }]), sets(h));
+  check("kind", JSON.stringify(sets(h).slice(-1)) === JSON.stringify([{ do: "set", link: "rc_a", kind: "divider" }]), sets(h));
   check("kind", byKey(c.node, "link-rc_a").textContent.includes("open-plan divider · worked out · changed by you") && inRow("rc_a", "kind").value === "divider", byKey(c.node, "link-rc_a").textContent);
   await fire(inRow("rc_a", "reset"), "click");
-  check("reset", JSON.stringify(sets(h).slice(-1)) === JSON.stringify([{ do: "reset", id: "rc_a" }]) && !byKey(c.node, "link-rc_a").textContent.includes("changed by you") && !inRow("rc_a", "reset"), sets(h));
+  check("reset", JSON.stringify(sets(h).slice(-1)) === JSON.stringify([{ do: "reset", link: "rc_a" }]) && !byKey(c.node, "link-rc_a").textContent.includes("changed by you") && !inRow("rc_a", "reset"), sets(h));
   await fire(inRow("rc_up1", "remove"), "click");
-  check("remove", JSON.stringify(sets(h).slice(-1)) === JSON.stringify([{ do: "remove", id: "rc_up1" }]) && !byKey(c.node, "link-rc_up1"), sets(h));
+  check("remove", JSON.stringify(sets(h).slice(-1)) === JSON.stringify([{ do: "remove", link: "rc_up1" }]) && !byKey(c.node, "link-rc_up1"), sets(h));
   // Add: the second room may be Outside, which is a door to outside whatever kind is picked.
   const b = byKey(c.node, "add-b");
   check("add", byKey(c.node, "add-a").children.map(o => o.value).join() === "Den,Hall,Kitchen,Landing,Loft" && b.children.map(o => o.textContent).slice(-1)[0] === "Outside"

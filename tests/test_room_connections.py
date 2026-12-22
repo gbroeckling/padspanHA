@@ -115,6 +115,10 @@ def test_the_owners_edit_is_stored_and_kept(monkeypatch):
     c2 = _Conn()
     _run(RC.ws_room_connections_set(hass, c2, {"id": 2, "do": "add", "a": "Kitchen", "b": "Nowhere", "kind": "door"}))
     assert c2.error[0] == "bad_room" and mdl.saved == 1
+    door = next(lk for lk in stored["links"] if lk["kind"] == "door" and lk["source"] == "drawn")
+    c3 = _Conn()                              # a link is named by "link": "id" is Home Assistant's message number
+    _run(RC.ws_room_connections_set(hass, c3, {"id": 3, "do": "set", "link": door["id"], "enabled": False}))
+    assert c3.error is None and next(lk for lk in mdl.data[rg.KEY]["links"] if lk["id"] == door["id"])["enabled"] is False
 
 
 def test_derived_again_only_while_the_setting_is_on(monkeypatch):
