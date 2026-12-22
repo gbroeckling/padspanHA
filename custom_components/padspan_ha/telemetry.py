@@ -902,6 +902,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "live_aboard_motion",                           # Live Aboard: motion (the ring, the room's glow, markers, coverage, the chip)
     "live_aboard_raised",                           # Live Aboard: what stands on a line, clear of the words
     "live_aboard_show",                             # Live Aboard's ⋯ list: what this screen shows
+    "live_aboard_where",                            # Live Aboard's "Where your house is": a hold on the compass
     "live_aboard_edgecut",                          # Live Aboard's Edgecut: the rooms fill the screen, every button on it
     "live_aboard_walk",                             # Live Aboard's walk-through: eye height, the keys, the stick, stairs
     "live_aboard_looks",                            # Live Aboard's Views ▾ → Look: this screen's look, and one after sunset
@@ -1199,6 +1200,12 @@ HOUSE3D_ROBOT_EVENTS: frozenset[str] = frozenset(
     {f"house3d_robot:{w}" for w in ("shown", "plain", "dismissed", "sized", "saved", "openings", "built")}
     | {f"house3d_robot:picked:{k}" for k in HOUSE3D_ROBOT_KINDS}
 )
+# "Where your house is" (2026-12-22, views/live_aboard_where.js; views/live_aboard_house.js COMPASS_WORDS, the same words),
+# each time: the card a hold on Live Aboard's compass opens, opened; north saved from it; Home Assistant's latitude and
+# longitude copied; its link to Home Assistant's General settings and to Settings' GPS Bridge followed. Whether people
+# find the card and set north there. Never a bearing, a place or a time.
+HOUSE3D_COMPASS_WORDS: tuple[str, ...] = ("opened", "north_saved", "copied", "go_ha", "go_bridge")
+HOUSE3D_COMPASS_EVENTS: frozenset[str] = frozenset(f"house3d_compass:{w}" for w in HOUSE3D_COMPASS_WORDS)
 HOUSE3D_EVENTS: frozenset[str] = frozenset(
     {"house3d_opened", "house3d_wet_window", "house3d_loft_rail", "house3d_mezzanine", "house3d_wall_capped",
      # Furnish, from a phone's room scan (2026-11-16): a piece sized to the scan's, and a room filled with the scan's guess.
@@ -1215,6 +1222,7 @@ HOUSE3D_EVENTS: frozenset[str] = frozenset(
     | HOUSE3D_FINISH_EVENTS
     | {f"house3d_walk:{w}" for w in HOUSE3D_WALK_WAYS}
     | HOUSE3D_ROBOT_EVENTS
+    | HOUSE3D_COMPASS_EVENTS
 )
 # Its photo step (ws_house3d_photo.py), counted by the server once per photo
 # sent: photo_read:ok, :no_ai_task (none chosen, gone, can't read pictures, or

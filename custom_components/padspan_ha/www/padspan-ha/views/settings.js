@@ -929,11 +929,13 @@ function _presenceSections(ctx, el, bins){
   // report's card) and anything that sets state._presenceReveal once.
   const reveal = ctx.state._testerFocus === true ? "privacy" : ctx.state._presenceReveal;
   ctx.state._presenceReveal = null;
+  // And a link that names a card (?part=, Live Aboard's Where your house is): the section it is in.
+  const part = ctx.state._settingsPart;
   const out = [];
   for (const [key, title] of PRESENCE_SECTIONS) {
     const cards = bins[key] || [];
     if (!cards.length) continue;
-    if (reveal === key) _foldSave(key, true);
+    if (reveal === key || (part && cards.some(c => FOCUS.pickPart(c, part)))) _foldSave(key, true);
     const open = !_foldClosed(key);
     const chev = el("span", { style: "display:inline-block;width:14px;color:#52b788;font-size:16px;line-height:1" }, open ? "▾" : "▸");
     // The section's own help (help_content.js settings_tracking_<key>). A
@@ -2673,7 +2675,7 @@ function _settingsPresence(ctx, el){
       ctx.toast(lat == null ? t("GPS bridge disabled") : t("GPS origin saved"));
     } catch (e) { ctx.toast(t("Failed to save setting"), true); }
   });
-  put("integrations", el("div", { class: "card" }, [
+  put("integrations", el("div", { class: "card", "data-focus-part": "gps_bridge" }, [
     el("div", { class: "h2" }, t("GPS Bridge")),
     el("div", { class: "muted", style: "font-size:12px;margin-bottom:14px" },
       t("Anchor the saved layout to a real-world location so tracked objects' device_tracker entities report a real latitude/longitude and plot on Home Assistant's built-in map — in addition to, not instead of, their room-name state. Leave latitude/longitude blank to disable (no GPS is reported, never a guess at (0, 0)). Bearing is the compass direction, clockwise from true north, that the layout's own +Y axis points toward. +Y runs down your floorplan as it is drawn, so a plan drawn north-up is 180.")

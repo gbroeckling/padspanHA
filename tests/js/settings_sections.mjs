@@ -6,7 +6,8 @@
 // RUN rather than read: draws the Presence tab and prints, per section, its
 // key, whether it is open and the titles of the cards in it, plus any card
 // left outside a section. Also draws it with a section folded in
-// localStorage, with a link revealing it, and with "Become a tester" set.
+// localStorage, with a link revealing it, with "Become a tester" set, and
+// with a link naming one of its cards (?part=).
 // The pytest wrapper is tests/test_settings_sections.py.
 //
 // Run:  node tests/js/settings_sections.mjs <repo-root>
@@ -78,6 +79,11 @@ out.revealed = draw({ _presenceReveal: "rooms" });
 out.afterReveal = draw();
 localStorage.setItem("padspan_settings_fold_privacy", "0");
 out.tester = draw({ _testerFocus: true, _testerScrolled: null });
+// A link that names a card (?part=gps_bridge, Live Aboard's Where your house is): its folded section opens.
+localStorage.setItem("padspan_settings_fold_integrations", "0");
+out.partFolded = draw();
+out.partLink = draw({ _settingsPart: "gps_bridge" });
+out.afterPart = draw();
 localStorage.clear();
 out.order = SET.PRESENCE_SECTIONS.map(([k]) => k);
 console.log(JSON.stringify(out));

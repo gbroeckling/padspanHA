@@ -81,7 +81,10 @@ const ROOMS = await import(`./live_aboard_rooms.js${new URL(import.meta.url).sea
 // The Atlas's own word for the air (its room sheet's "Air Good").
 const { airQualityWord, airQualityBadness } = await import(`./light_codes.js${new URL(import.meta.url).search}`);
 // The heights in Live Aboard's file no view reads (out of date: the map's).
-const { withoutGone, isTapLight, roomAggregate, openRoomSheet } = await import(`./lights_map.js${new URL(import.meta.url).search}`);
+const { withoutGone, isTapLight, roomAggregate, openRoomSheet, HOLD_MS } = await import(`./lights_map.js${new URL(import.meta.url).search}`);
+// "Where your house is" (live_aboard_where.js): the card a hold on the compass opens (optional: missing, a hold is a tap).
+const WHERE = await import(`./live_aboard_where.js${new URL(import.meta.url).search}`)
+  .catch(err => { console.warn("PadSpan: live_aboard_where failed to load", err); return null; });
 // The focus back on a menu's button when it closes (dialog_keys.js). Optional.
 const KEYS = await import(`./dialog_keys.js${new URL(import.meta.url).search}`).catch(() => null);
 // P5: furniture that is a device behaves like it (optional too: missing, the
@@ -327,6 +330,12 @@ const CSS = `
   border:1px solid rgba(120,190,155,.26);background:rgba(6,14,9,.86);box-shadow:0 4px 14px rgba(0,0,0,.35);cursor:pointer;
   touch-action:none}
 .la3d-compass svg{display:block;width:100%;height:100%;pointer-events:none}
+/* A press held still on the compass: a ring fills, and turns gold once letting go opens Where your house is (HOLD_MS, the Atlas's hold). */
+.la3d-compass.la3d-held{animation:la3d-hold ${HOLD_MS}ms linear forwards}
+@keyframes la3d-hold{0%{box-shadow:0 0 0 0 rgba(251,191,36,0),0 4px 14px rgba(0,0,0,.35)}
+  99%{box-shadow:0 0 0 4px rgba(251,191,36,.3),0 4px 14px rgba(0,0,0,.35)}
+  100%{border-color:#fbbf24;box-shadow:0 0 0 3px #fbbf24,0 4px 14px rgba(0,0,0,.35)}}
+@media (prefers-reduced-motion:reduce){.la3d-compass.la3d-held{animation-timing-function:steps(1,end)}}
 .la3d .la3d-north{position:absolute;left:10px;top:70px;z-index:3;display:none}
 .la3d .la3d-north.on{display:inline-flex}
 .la3d-toast{position:absolute;left:50%;bottom:64px;z-index:3;transform:translateX(-50%);display:flex;align-items:center;gap:10px;
@@ -652,6 +661,7 @@ function createSlot(slotKey){
   let northPreview = null;                 // the bearing being tried, not saved
   let northHold = null;                    // {b, until}: just saved, until the host catches up
   let spin = null, compassEl = null, pill = null, pillBtns = [], unhookNorth = null, saveNorthCb = null;
+  let whereCard = null, whereKeys = null;  // Where your house is, while open (openWhere), and its keyboard's release
   const camPts = new Map();                // fingers and buttons down on the house itself
   let dropPointers = () => {};             // ends every one of them, as a cancel (wirePointer)
   // Shared, made once per slot.
@@ -1056,11 +1066,12 @@ function createSlot(slotKey){
     coverStyle = d("style");
     root.appendChild(coverStyle);
     // The compass: N is true north (settings.fabric_bearing_deg), and it
-    // turns with the camera. A tap turns the house to north up.
+    // turns with the camera. A tap turns the house to north up; a drag round
+    // it turns north; a hold opens Where your house is.
     const compass = d("button", "la3d-compass");
     compass.type = "button";
-    compass.title = t("North up");
-    compass.setAttribute("aria-label", t("Compass: turn the view to north up"));
+    compass.title = t("Compass: tap for north up, drag round it to turn north, hold for where your house is");
+    compass.setAttribute("aria-label", t("Compass: tap for north up, drag round it to turn north, hold or press Shift+Enter for where your house is"));
     compass.innerHTML = '<svg viewBox="-26 -26 52 52" aria-hidden="true">'
       + '<circle r="23" fill="none" stroke="rgba(226,240,232,.18)" stroke-width="1.2"/>'
       + '<g class="la3d-rose"><path d="M0,-15 L4.6,0 L-4.6,0 Z" fill="#ef5350"/><path d="M0,15 L4.6,0 L-4.6,0 Z" fill="#cfd8d3"/>'
@@ -1077,6 +1088,13 @@ function createSlot(slotKey){
       turnBy(HOUSE.northUpTheta(bearingNow()) - cam.theta);
       cam.theta = HOUSE.northUpTheta(bearingNow());
       applyCam();
+    }));
+    // The keyboard's hold: Shift+Enter, the context-menu key or Shift+F10 on the focused compass.
+    compass.addEventListener("keydown", guard((e) => {
+      if (e.key !== "ContextMenu" && !(e.shiftKey && (e.key === "Enter" || e.key === "F10"))) return;
+      e.preventDefault();
+      e.stopPropagation();
+      openWhere(true);
     }));
     root.appendChild(compass);
     compassEl = compass;
@@ -1125,7 +1143,7 @@ function createSlot(slotKey){
     const rn = root.getRootNode ? root.getRootNode() : null, scope = rn && rn.querySelector ? rn : document;
     const vac = menuOpen() ? scope.querySelector(".lv-mapcard > .lv-vacation") : null;
     dialOn = !!scope.querySelector(".lv-emerg");
-    if (coverStyle) coverStyle.textContent = coverCss(c, dialOn, vac ? cutOut(vac, root.querySelectorAll(".la3d-show, .la3d-menu")) : null);
+    if (coverStyle) coverStyle.textContent = coverCss(c, dialOn, vac ? cutOut(vac, root.querySelectorAll(".la3d-show, .la3d-menu, .la3d-where")) : null);
   }
   /** `el`'s clip-path with each of `over`'s boxes cut out of it (even-odd), or null when none overlaps it. */
   function cutOut(el, over){
@@ -1597,7 +1615,7 @@ function createSlot(slotKey){
     else h.removeAttribute("data-la3d-menu");
     layCover();
   }
-  function menuOpen(){ return !!(menuEl || (showMenu && showMenu.isOpen)); }
+  function menuOpen(){ return !!(menuEl || (showMenu && showMenu.isOpen) || whereCard); }
   /** items: {text, act, on?, del?, dot? (a floor's activity), title?,
    *  swatch? ([background, ground, accent]: a look's), check? (a switch:
    *  on is its tick)}, {head} (a group's small heading), {note} (a plain
@@ -2540,6 +2558,7 @@ function createSlot(slotKey){
     return drawSun(bearingNow(), false);
   }
   function drawSun(b, force){
+    if (whereCard) whereCard.sync();                         // Where your house is: north and the sun as they are now
     const s = sunRead || { ...HOUSE.SUN_DEFAULT, source: "default" };
     // Lit up by a touch (wake): drawn as with the sun WAKE_ELEV up, by how far it has faded back.
     const elev = s.elevation + (Math.max(s.elevation, WAKE_ELEV) - s.elevation) * wakeK, look = HOUSE.sunLight(elev);
@@ -2590,7 +2609,13 @@ function createSlot(slotKey){
   // back. A stray touch on the wall PC cannot move north. A tap, under
   // SPIN_SLOP of movement, turns the view north-up as before; a press while a
   // finger is on the house is that gesture's, never a spin.
+  // A press held still for HOLD_MS (the Atlas's own hold) and let go opens
+  // Where your house is (openWhere) instead, never north up as well: the ring
+  // on the compass fills while it counts and turns gold once letting go opens
+  // it (CSS, no timer of the view's). Held and then dragged, it is a spin.
   const bearingNow = () => (northPreview !== null ? northPreview : northHold ? northHold.b : storedBearing);
+  /** When a pointer event happened: the browser's own stamp (a busy page runs a handler late; lights_map.js HOLD_MS). */
+  const stampOf = (e) => (e && Number.isFinite(e.timeStamp) ? e.timeStamp : performance.now());
   function spinDown(e){
     e.stopPropagation();
     e.preventDefault();
@@ -2599,7 +2624,8 @@ function createSlot(slotKey){
     if (camPts.size) return;                                  // a finger on the house: its gesture
     const r = compassEl.getBoundingClientRect();
     spin = { id: e.pointerId, x0: e.clientX, y0: e.clientY, cx: r.left + r.width / 2, cy: r.top + r.height / 2,
-             moved: false, before: northPreview, unhook: null };
+             moved: false, before: northPreview, unhook: null, t0: stampOf(e) };
+    compassEl.classList.add("la3d-held");
     try { compassEl.setPointerCapture(e.pointerId); } catch (_) { /* the window listeners carry it anyway */ }
     // On the window, so a spin outlives a poll moving the view into a new card.
     const move = guard((ev) => spinMove(ev)), up = guard((ev) => spinUp(ev));
@@ -2616,17 +2642,18 @@ function createSlot(slotKey){
   function spinMove(ev){
     if (!spin || ev.pointerId !== spin.id) return;
     if (!spin.moved && Math.hypot(ev.clientX - spin.x0, ev.clientY - spin.y0) < SPIN_SLOP) return;
-    if (!spin.moved && root) for (const t of root.querySelectorAll(".la3d-toast")) t.remove();   // an old Undo goes
+    const first = !spin.moved;
     spin.moved = true;
+    compassEl.classList.remove("la3d-held");                 // a spin, never a hold
     const a = Math.atan2(ev.clientX - spin.cx, -(ev.clientY - spin.cy)) * 180 / Math.PI;
-    northPreview = HOUSE.normBearing(HOUSE.bearingFromNeedle(a, cam.theta, cam.phi));
-    drawSun(northPreview, false);
+    previewNorth(HOUSE.bearingFromNeedle(a, cam.theta, cam.phi), first);
   }
   function spinUp(ev){
     if (!spin || ev.pointerId !== spin.id) return;
-    const moved = spin.moved;
+    const moved = spin.moved, held = !moved && stampOf(ev) - spin.t0 >= HOLD_MS;
     endSpin(false);
-    if (moved) showPill();
+    if (moved) { if (!whereCard) showPill(); }                // Where your house is open: its own Save and Cancel
+    else if (held && WHERE) openWhere(false);                 // a hold: the card, and nothing else
     else {                                                     // a tap: north up
       cam.moved = true; cam.needsFit = false;
       turnBy(HOUSE.northUpTheta(bearingNow()) - cam.theta);
@@ -2639,21 +2666,35 @@ function createSlot(slotKey){
     const s0 = spin;
     spin = null;
     if (!s0) return;
+    if (compassEl) compassEl.classList.remove("la3d-held");
     if (s0.unhook) s0.unhook();
     try { if (compassEl && compassEl.hasPointerCapture && compassEl.hasPointerCapture(s0.id)) compassEl.releasePointerCapture(s0.id); }
     catch (_) { /* released already */ }
     if (abort && s0.moved) { northPreview = s0.before; drawSun(bearingNow(), true); }
   }
+  /** Try bearing b on the house (the needle, or Where your house is): the sun
+   *  and its shadows turn with it; nothing is saved. fresh: a new try, so an
+   *  old Undo goes. */
+  function previewNorth(b, fresh){
+    if (fresh && root) for (const t of root.querySelectorAll(".la3d-toast")) t.remove();
+    northPreview = HOUSE.normBearing(b);
+    drawSun(northPreview, false);
+  }
   function showPill(){
     if (!pill) return;
     pill.classList.add("on");
     for (const b of pillBtns) b.disabled = false;
+    hookNorth();
+  }
+  /** While the pill or Where your house is shows: Escape, or a tap anywhere
+   *  else, closes them and puts north back. */
+  function hookNorth(){
     if (unhookNorth) return;
     const onKey = guard((e) => { if (e.key === "Escape") cancelNorth(); });
     const onDown = guard((e) => {
       const path = typeof e.composedPath === "function" ? e.composedPath() : [];
       // That touch only puts north back: on the house it presses nothing.
-      if (!path.includes(pill) && !path.includes(compassEl)) { northDismissed = e; cancelNorth(); }
+      if (!path.includes(pill) && !path.includes(compassEl) && !(whereCard && path.includes(whereCard.el))) { northDismissed = e; cancelNorth(); }
     });
     document.addEventListener("keydown", onKey, true);
     document.addEventListener("pointerdown", onDown, true);
@@ -2665,29 +2706,37 @@ function createSlot(slotKey){
   }
   function hidePill(){
     if (pill) pill.classList.remove("on");
-    if (unhookNorth) unhookNorth();
+    if (unhookNorth && !whereCard) unhookNorth();
   }
   function cancelNorth(){
     endSpin(false);
     hidePill();
+    closeWhere();
+    putNorthBack();
+  }
+  /** North as saved, the bearing tried forgotten. */
+  function putNorthBack(){
     if (northPreview === null) return;
     northPreview = null;
     drawSun(bearingNow(), true);
   }
+  /** Save the bearing tried (the pill's Save, or the card's): a Promise, true once the host has it. */
   function saveNorth(){
-    if (northPreview === null) { hidePill(); return; }
+    if (northPreview === null) { hidePill(); return Promise.resolve(false); }
     const b = northPreview, was = northHold ? northHold.b : storedBearing, save = saveNorthCb;
-    if (typeof save !== "function") { cancelNorth(); toast(t("North can't be saved from here"), null); return; }
+    if (typeof save !== "function") { cancelNorth(); toast(t("North can't be saved from here"), null); return Promise.resolve(false); }
     for (const x of pillBtns) x.disabled = true;
-    Promise.resolve().then(() => save(b)).then(guard(() => {
+    return Promise.resolve().then(() => save(b)).then(guard(() => {
       northHold = { b, until: Date.now() + NORTH_HOLD_MS };
       northPreview = null;
       hidePill();
       drawSun(bearingNow(), true);
       toast(t("North saved"), () => undoNorth(was, save));
+      return true;
     }), guard(() => {
       for (const x of pillBtns) x.disabled = false;
       toast(t("Could not save north"), null);
+      return false;
     }));
   }
   function undoNorth(was, save){
@@ -2696,6 +2745,49 @@ function createSlot(slotKey){
       drawSun(bearingNow(), true);
       toast(t("North put back"), null);
     }), guard(() => toast(t("Could not put north back"), null)));
+  }
+  // ── Where your house is (live_aboard_where.js) ────────────────────────────
+  // A hold on the compass, or Shift+Enter on it: north in degrees and in
+  // words, set there with a stepper that turns the house as it goes and kept
+  // only by its Save (saveNorth, the pill's own); Home Assistant's location,
+  // the GPS Bridge, and the sun the house is lit by. It closes as the pill
+  // does (its ✕, Escape, a tap anywhere else), an unsaved north put back. Its
+  // links leave the page, so never on a wall, and only for an administrator
+  // (Home Assistant's General settings and PadSpan's Settings are theirs).
+  function openWhere(byKey){
+    if (!WHERE || !root || whereCard) return;
+    hidePill();
+    const go = !!(houseP && houseP.admin === true) && !wallScreen();
+    whereCard = WHERE.createWhereCard({
+      guard,
+      north: () => ({ now: bearingNow(), preview: northPreview, canSave: typeof saveNorthCb === "function" }),
+      preview: (b) => previewNorth(b, northPreview === null),
+      save: () => saveNorth().then((ok) => { if (ok) showSend("house3d_compass:north_saved"); return ok; }),
+      revert: () => putNorthBack(),
+      close: () => cancelNorth(),
+      config: () => (lastP && lastP.config) || null,
+      states: () => (lastP && lastP.states) || null,
+      sun: () => sunRead || { ...HOUSE.SUN_DEFAULT, source: "default" },
+      settings: () => (lastP && lastP.settings3d && typeof lastP.settings3d === "object" ? lastP.settings3d : null),
+      goHa: go ? () => { cancelNorth(); if (!(SCENES && SCENES.openHaPage("/config/general"))) window.location.assign("/config/general"); } : null,
+      goBridge: go && typeof houseP.goTo === "function" ? () => { cancelNorth(); showGo("gps_bridge"); } : null,
+      count: (w) => showSend(`house3d_compass:${w}`),
+    });
+    root.appendChild(whereCard.el);
+    hookNorth();
+    markMenus();
+    // Opened from the keyboard, the keyboard goes in; closed, it comes back to the compass (dialog_keys.js).
+    whereKeys = KEYS ? KEYS.holdKeys(whereCard.el, { take: byKey === true, focus: byKey === true ? whereCard.first : undefined, opener: compassEl }) : null;
+    showSend("house3d_compass:opened");
+  }
+  function closeWhere(){
+    if (!whereCard) return;
+    const c = whereCard, keys = whereKeys;
+    whereCard = null; whereKeys = null;
+    c.remove();
+    markMenus();
+    if (keys) keys();
+    if (unhookNorth && !(pill && pill.classList.contains("on"))) unhookNorth();
   }
   // A note over the view that fades out by itself (CSS), with an action.
   function toast(text, act, word = t("Undo")){
@@ -7077,7 +7169,7 @@ function createSlot(slotKey){
                cam: { theta: cam.theta, phi: cam.phi, radius: cam.radius, target: cam.target.toArray(), moved: cam.moved },
                sun: sunNow ? { ...sunNow, intensity: sun.intensity, sky: hemi.intensity, dir: sunDir.toArray() } : null, bearing, rose: roseDeg,
                north: { stored: storedBearing, preview: northPreview, hold: northHold ? northHold.b : null,
-                        pill: !!(pill && pill.classList.contains("on")), spinning: !!spin },
+                        pill: !!(pill && pill.classList.contains("on")), spinning: !!spin, where: whereCard ? whereCard.state() : null },
                canvas, gl: renderer ? renderer.getContext() : null, lights: lights.length, floors: floorsUi.length,
                fixtures: lights.map(L => ({ eid: L.eid, kind: L.drawn, guess: L.guess, bulbs: L.refs.bulbs.length, washes: L.refs.washes.length,
                                             house: L.F.houses && L.refs.houses.length ? ((c) => { L.F.houses.getColorAt(L.refs.houses[0].i, c); return "#" + c.getHexString(); })(new THREE.Color()) : null,

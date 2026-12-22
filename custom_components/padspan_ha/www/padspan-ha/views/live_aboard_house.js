@@ -105,11 +105,15 @@ export const ROBOT_KINDS = ["bed", "sofa", "table", "chair", "desk", "dresser", 
   "bath", "wc", "fridge", "washer", "tv", "plant", "bench", "ottoman", "island", "rug", "other"];
 export const ROBOT_EVENTS = [...["shown", "plain", "dismissed", "sized", "saved", "openings", "built"].map(w => `house3d_robot:${w}`),
   ...ROBOT_KINDS.map(k => `house3d_robot:picked:${k}`)];
+// "Where your house is" (2026-12-22, live_aboard_where.js): the card a hold on the compass opens, opened; north saved from
+// it; Home Assistant's latitude and longitude copied; its way to Home Assistant's General settings and to Settings'
+// GPS Bridge followed. Each time; never a bearing, a place or a time.
+export const COMPASS_WORDS = ["opened", "north_saved", "copied", "go_ha", "go_bridge"];
 export const HOUSE3D_EVENTS = ["house3d_opened", ...HOUSE3D_FALLBACK_KINDS.map(k => `house3d_fallback:${k}`), ...GFX_OFF_WORDS.map(w => `house3d_gfx_off:${w}`), ...WALL_DRAW_KINDS.map(k => `house3d_wall_draw:${k}`), "house3d_wet_window",
   "house3d_loft_rail", "house3d_mezzanine", "house3d_wall_capped", "house3d_scan_size", "house3d_scan_fill", ...HOUSE_SIZE_BANDS.map(b => `house3d_fallback_size:${b}`),
   ...STAIR_USE_EVENTS, ...SHOW_EVENTS, ...LOOK_KINDS.map(k => `house3d_look:${k}`), ...ROOM_WAYS.map(w => `house3d_rooms:${w}`), "house3d_room_set",
   ...FIN.FINISH_EVENTS,
-  ...WALK_WAYS.map(w => `house3d_walk:${w}`), ...ROBOT_EVENTS];
+  ...WALK_WAYS.map(w => `house3d_walk:${w}`), ...ROBOT_EVENTS, ...COMPASS_WORDS.map(w => `house3d_compass:${w}`)];
 const _ALLOWED = new Set(HOUSE3D_EVENTS);
 const _counted = new Set();
 /** Count `name` once per page load, and only a name from the closed list. */

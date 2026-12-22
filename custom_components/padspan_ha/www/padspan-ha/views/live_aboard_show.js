@@ -198,6 +198,8 @@ export const GO_TO = {
   furnish: { view: "maps", tab: "furnish" },
   la3d: { view: "settings", tab: "atlas", part: "la3d" }, weather: { view: "settings", tab: "atlas", part: "atlas_weather" },
   atlas: { view: "settings", tab: "atlas" },
+  // Where your house is (live_aboard_where.js): the GPS Bridge card on Settings → Tracking.
+  gps_bridge: { view: "settings", tab: "presence", part: "gps_bridge" },
 };
 /** Where a line, a "Set it up" or "Settings → Atlas ›" goes, from either look (one way, review 2026-11-11): a new
  *  scene through the scene row's own way to Home Assistant (scenes.add); Audio's Set up to its matching card over the

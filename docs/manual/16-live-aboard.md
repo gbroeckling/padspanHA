@@ -49,6 +49,8 @@ out of the way. **☰** (top right) brings the bars back.
 | Turn a quarter | **⟳ 90°** |
 | See all of it | **Fit**, or **Views ▾ → Whole house** |
 | North up | Tap the compass |
+| Line north up with the real sun | Press the compass and drag round it, then **Save north** |
+| See north, Home Assistant's location (GPS), the GPS Bridge and the sun, and set north by number | Hold the compass (**Where your house is**) |
 
 **Walls** (bottom left): **Cut** lowers the walls in front of you; **Up** stands every wall at full
 height (best from outside, and at night); **Down** lays them all low; **Glass** makes the walls in
