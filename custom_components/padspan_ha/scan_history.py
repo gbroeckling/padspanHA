@@ -557,7 +557,8 @@ def _ledger_rows(mdl: Any, ms: Any, map_id: str) -> list[dict[str, Any]]:
         if not isinstance(led, dict) or led.get("with"):
             continue
         rows = led.get("rooms") if isinstance(led.get("rooms"), list) else []
-        if led.get("scan_id") == map_id or any(isinstance(r, dict) and r.get("scan_id") == map_id and r.get("used", True) for r in rows):
+        # A plan's own correction names its scan (scan_id); a whole floor's names it as floor_scan (scan_correct._apply_floor).
+        if map_id in (led.get("scan_id"), led.get("floor_scan")) or any(isinstance(r, dict) and r.get("scan_id") == map_id and r.get("used", True) for r in rows):
             for q in [pid, *[p for p in ((led.get("floor") or {}).get("plans") or []) if p != pid]]:
                 out.append({"map_id": q, "plan": str((ms.get_map(q) or {}).get("name") or ""), "at": led.get("at")})
     return out

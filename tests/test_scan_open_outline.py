@@ -28,6 +28,7 @@ from custom_components.padspan_ha import telemetry as T
 from custom_components.padspan_ha import ws_maps as WM
 from custom_components.padspan_ha.const import DATA_SETTINGS, DOMAIN
 from tests.test_house3d_edit import disk  # noqa: F401  (the on-disk store fixture)
+from tests.test_house3d_store import _run
 from tests.test_plan_build import _call
 from tests.test_plan_file_import import _b64, _door, _dxf, _ln, _pl
 from tests.test_scale_nudge import _house as _upload_house
@@ -80,20 +81,34 @@ def _room_with_gap(behind: list) -> list[list]:
             _ln(C, (0, 2000), (0, 0))] + behind
 
 
-def test_a_gap_with_a_wall_close_behind_is_a_recess_not_a_passage():
+def test_a_pocket_behind_a_gap_closed_by_missed_walls_is_the_rooms_else_it_is_a_passage():
     """Research 2026-12-21 (width is the wrong test): an alcove or a chimney recess is as narrow as a passage but has a
-    wall close behind it, where a doorway has a room."""
+    wall close behind it, where a doorway has a room. One test, no width rule: where the walls behind a gap close a pocket
+    by missed pieces of wall alone (OUTLINE_JOIN_M), the pocket is the room's; else the gap opens onto another space."""
     passage = PF.parse_plan_file(_dxf(_room_with_gap([])))
     assert passage["outline"]["gaps"] == 1 and [o["kind"] for o in passage["openings"]] == ["opening"], "nothing behind: a passage, closed"
-    hall = PF.parse_plan_file(_dxf(_room_with_gap([_ln(C, (-1000, 6000), (-1000, -1000))])))
-    assert hall["outline"]["gaps"] == 1, "a wall behind that runs on past the gap both ways: a hall beyond, still a passage"
     # A shallow alcove, its back wall 0.8 m behind and its two short side walls missed: the outline goes round it.
     alcove = PF.parse_plan_file(_dxf(_room_with_gap([_ln(C, (-800, 3100), (-800, 2000))])))
     assert alcove["outline"] == {"closed": True, "gaps": 0, "widest_m": 0.0} and alcove["openings"] == [], alcove["outline"]
     assert {(-0.8, -3.1), (-0.8, -2.0), (0.0, -3.1), (0.0, -2.0)} <= _corners(alcove), "the alcove is part of the room"
-    # A deep recess (1.2 m), reached only by more gaps: not bridged, the outline left open and said why.
-    deep = PF.parse_plan_file(_dxf(_room_with_gap([_ln(C, (-1200, 3100), (-1200, 2000))])))
-    assert deep["rooms"] == [] and deep["outline"] == {"closed": False, "why": "recess"}, deep["outline"]
+    # A hall beyond (review 2026-12-21's probes): its far wall running on past the gap, a metre off and a little past its
+    # ends, a 0.9 m piece of it, one overhanging one end by 0.6 m; and a deep recess no missed piece of wall reaches: each
+    # closes nothing round it, so the gap is a passage, the outline closed across it, never refused.
+    for behind in ([_ln(C, (-1000, 6000), (-1000, -1000))], [_ln(C, (-1000, 3400), (-1000, 1700))], [_ln(C, (-1000, 3000), (-1000, 2100))],
+                   [_ln(C, (-1000, 3700), (-1000, 2000))], [_ln(C, (-1200, 3100), (-1200, 2000))]):
+        p = PF.parse_plan_file(_dxf(_room_with_gap(behind)))
+        assert p["outline"]["gaps"] == 1 and [o["kind"] for o in p["openings"]] == ["opening"], (behind, p["outline"])
+        assert (0.0, -3.1) in _corners(p) and (0.0, -2.0) in _corners(p)
+
+
+def test_a_corner_the_scan_missed_is_that_corner_never_a_diagonal():
+    """Review 2026-12-21: two walls stopping short of the corner they meet at, a gap wider than a missed piece of wall
+    between their ends: the corner where their lines cross, no passage across the room's corner. A gap running along a
+    wall from a corner is still a passage."""
+    walls = [_ln(C, (0, 0), (6000, 0)), _ln(C, (6000, 0), (6000, 5000)), _ln(C, (6000, 5000), (300, 5000)), _ln(C, (0, 3900), (0, 0))]
+    p = PF.parse_plan_file(_dxf(walls))
+    assert _corners(p) == {(0.0, 0.0), (6.0, 0.0), (6.0, -5.0), (0.0, -5.0)} and p["openings"] == [], _corners(p)
+    assert p["outline"] == {"closed": True, "gaps": 0, "widest_m": 0.0, "corners": 1}
 
 
 def test_a_window_standing_in_a_gap_closes_it_as_glass_not_an_opening():
@@ -226,6 +241,11 @@ def test_several_rooms_picked_are_kept_as_a_list_and_a_rooms_name_alone_still_re
     out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_dxf(_open_plan())), name="", rooms=["Living", "Far"])
     assert out["ok"] is True and out["map"]["scan"]["room_pick"] == ["Living", "Far"], out
     assert h.data[DOMAIN][T._DATA_COUNTERS].get("scan_outline:whole_floor") == 1  # noqa: SLF001
+    # A robovac's own map is no plan to correct (review C5): rooms on it and one plan are one plan's, and must touch.
+    g1 = ms.get_map("g1")
+    g1["image"] = {**(g1.get("image") or {}), "original_filename": "vacuum_map.png"}
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_dxf(_open_plan())), name="", rooms=["Living", "Far"])
+    assert out["code"] == "rooms_apart", out
 
 
 def test_the_outline_words_are_a_closed_list():
@@ -252,7 +272,7 @@ def test_a_correction_fits_the_rooms_picked_together_on_their_plan(monkeypatch, 
     h, conn, mdl, ms, cal = _together(monkeypatch, tmp_path, disk)
     before = json.loads(_everything(h, mdl, ms, cal))
     traced = json.dumps(ms.get_map("n1")["room_bounds"], sort_keys=True)
-    words = S.report_words(S._prepare(h, "s3", None, None, None, None, None), None, False)  # noqa: SLF001
+    words = S.report_words(_run(S._prepare(h, "s3", None, None, None, None, None)), None, False)  # noqa: SLF001
     p = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3")
     assert p["ok"] is True and (p["map_id"], p["room"]) == ("n1", "Kitchen + Dining"), p
     assert p["pick"] == {"room": "Kitchen + Dining", "state": "traced"} and p["rooms"][0]["picked"] is True
@@ -281,8 +301,7 @@ def test_a_scan_with_no_outline_says_what_is_wrong_and_offers_the_line_up(monkey
     for scan, says in (({}, "its walls don't run round a room"),
                        ({"source": "dxf"}, "added by an earlier version"),
                        ({"source": "dxf", "outline": {"closed": False, "why": "gap", "gap_m": 3.0}}, "a gap 3.0 m wide, wider than a doorway (1.5 m at most)"),
-                       ({"source": "dxf", "outline": {"closed": False, "why": "stray"}}, "more of its walls stand outside the outline"),
-                       ({"source": "dxf", "outline": {"closed": False, "why": "recess"}}, "a wall close behind it, as an alcove, a bay or a chimney recess")):
+                       ({"source": "dxf", "outline": {"closed": False, "why": "stray"}}, "more of its walls stand outside the outline")):
         _no_outline(ms, **scan)
         p = _call(S.ws_scan_correct_preview, h, conn, scan_id="s1")
         assert p["ok"] is False and p["code"] == "no_outline" and p["message"].startswith("PadSpan couldn't close this scan's outline: "), p
@@ -363,6 +382,16 @@ def test_a_whole_floor_scan_corrects_each_plan_in_one_go_and_one_undo_puts_both_
     assert _scales(mdl, "n1") == pytest.approx([8.5, 6.4, 0.675, 0.5], abs=0.01)
     assert _scales(mdl, "g1") == pytest.approx([5.44, 3.84, 4.925, 0.5], abs=0.01)
     assert mdl.data[S.LEDGER]["g1"] == {"with": "n1", "room": "Kitchen + Dining", "at": mdl.data[S.LEDGER]["n1"]["at"]}
+    # Each plan corrected is a measured one: its two true lengths kept as Measure keeps them (review B1).
+    for mid in ("n1", "g1"):
+        refs = mdl.map_transform(mid)["reference_measurements"]
+        assert len(refs) == len(before["model"]["map_transforms"][mid].get("reference_measurements") or []) + 2 and refs[-1]["source"] == "scan"
+    # An earlier PadSpan finds no Undo in it (review B4): no scan_id, no "plan" placement it would take for the only one.
+    head = mdl.data[S.LEDGER]["n1"]
+    assert "scan_id" not in head and head["floor_scan"] == "s3" and "plan" not in head["placements"] and {"plan:n1", "plan:g1"} <= set(head["placements"])
+    undo = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3")["undo"]
+    assert undo["map_id"] == "n1" and undo["plan"] == ms.get_map("n1")["name"] + ", " + ms.get_map("g1")["name"], "the Undo names every plan (C10)"
+    assert S._check(mdl, ms, "g1", "s9", {"own": {"factor": [1.0, 1.0]}})["from"] == ["Floor scan"], "a check on the other plan reads its correction (C2)"  # noqa: SLF001
     counted = {k for k in h.data[DOMAIN][T._DATA_COUNTERS] if k.startswith("scan_correct:")}  # noqa: SLF001
     assert {"scan_correct:applied_fit", "scan_correct:pick_used", "scan_correct:pick_several", "scan_correct:plans_together"} <= counted, counted
     # The Undo on either plan puts the whole correction back.
@@ -401,3 +430,115 @@ def test_a_whole_floor_scan_placed_with_nothing_picked_finds_its_rooms(monkeypat
     p = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3")
     assert p["ok"] is True and p["room"] == "Kitchen + Dining" and {q["map_id"] for q in p["floor"]["plans"]} == {"n1", "g1"}, p
     assert "pick" not in p and p["rooms"][0]["suggested"] is True
+
+
+# ═══ review 2026-12-21 ═════════════════════════════════════════════════════════
+
+def test_the_rooms_together_are_drawn_in_the_executor_never_on_the_event_loop(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Review A1: rooms drawn as one outline go on a fine grid, seconds on a floor; a preview's own wait never holds the
+    event loop for it. Finding a floor's rooms under a placed scan draws no outline at all."""
+    h, conn, mdl, ms, cal = _floor(monkeypatch, tmp_path, disk)
+    ran, inside = [], []
+    real = h.async_add_executor_job
+
+    async def ex(fn, *args):
+        ran.append(getattr(fn, "__name__", ""))
+        inside.append(True)
+        try:
+            return await real(fn, *args)
+        finally:
+            inside.pop()
+    h.async_add_executor_job = ex
+    union = RP.union_outline
+
+    def guarded(*a, **k):
+        assert inside, "a union drawn on the event loop"
+        return union(*a, **k)
+    monkeypatch.setattr(RP, "union_outline", guarded)
+    assert _call(S.ws_scan_correct_preview, h, conn, scan_id="s3")["ok"] is True and "_floor_geometry" in ran
+    ms.get_map("s3")["scan"]["room_pick"] = None
+    mdl.data["map_transforms"]["s3"].update({"origin_x_m": 1.525, "origin_y_m": 1.3})
+    assert _call(S.ws_scan_correct_preview, h, conn, scan_id="s3")["ok"] is True
+
+
+def test_rooms_the_upload_placed_a_scan_over_together_stand_for_a_pick(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Review A2: an open-plan scan left to PadSpan, placed over the kitchen and dining room together, is checked against
+    them together, never the kitchen alone (that said [1.0, 1.13], match 1.0, no warning; truly [0.85, 0.8])."""
+    h, conn, mdl, ms, cal = _together(monkeypatch, tmp_path, disk)
+    sm = ms.get_map("s3")
+    sm["scan"]["room_pick"] = None
+    sm["scan"]["placed"] = {"fit": True, "room": None, "rooms": ["Kitchen", "Dining"], "picked": False}
+    p = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3")
+    assert p["ok"] is True and p["room"] == "Kitchen + Dining" and p["fit"]["factor"] == pytest.approx([0.85, 0.8], abs=0.01), p
+    assert "pick" not in p and p["rooms"][0]["picked"] is False, "found by the placing, never said to be the owner's pick"
+    words = S.report_words(_run(S._prepare(h, "s3", None, None, None, None, None)), None, False)  # noqa: SLF001
+    assert "pick_used" not in words and "pick_several" not in words, words
+
+
+@pytest.mark.parametrize("far", [0.0, 20.0])
+@pytest.mark.parametrize("deg", [1.0, 10.0])
+def test_plans_corrected_together_keep_meeting_whatever_their_turn_or_distance(monkeypatch, tmp_path, disk, far, deg):  # noqa: F811
+    """Review A3 (one transform model): a plan turned a little takes the floor's factors on its own axes; turned more,
+    one scale, its rooms' middle where the floor's mapping takes it, never about the house's origin. The two plans still
+    meet where they met (they met within a few cm; the old way pulled them 17-24 cm apart, 0.9 m 20 m from the origin)."""
+    h, conn, mdl, ms, cal = _floor(monkeypatch, tmp_path, disk)
+    for mid in ("n1", "g1"):
+        mdl.data["map_transforms"][mid]["origin_x_m"] += far
+    mdl.data["map_transforms"]["g1"]["rotation_rad"] = math.radians(deg)
+    for n in ("Kitchen", "Dining"):
+        mid = "n1" if n == "Kitchen" else "g1"
+        _room(h, n, S._on_plan(mdl.map_transform(mid), ms.get_map(mid)["room_bounds"][n]["points"]))  # noqa: SLF001
+    def seam() -> float:
+        k = S._on_plan(mdl.map_transform("n1"), ms.get_map("n1")["room_bounds"]["Kitchen"]["points"])  # noqa: SLF001
+        d = S._on_plan(mdl.map_transform("g1"), ms.get_map("g1")["room_bounds"]["Dining"]["points"])  # noqa: SLF001
+        return max(min(math.dist(a, b) for b in (d[0], d[3])) for a in (k[1], k[2]))
+    was = seam()
+    p = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3")
+    assert p["ok"] is True and p["floor"]["mode"] == "together", p
+    out = _call(S.ws_scan_correct_apply, h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn", accept_warning=True)
+    assert out["ok"] is True, out
+    # As far apart as they were, the floor a little smaller: never more than the turned plan's one scale moves a corner.
+    assert seam() < was + 0.05, (deg, far, was, seam())
+
+
+def test_plans_corrected_each_by_their_own_rooms_stay_together(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Review B2: each plan placed from the one scan placement after its own factors, never scaled about its own rooms'
+    middle (that left the two 0.5 m apart); its rooms' cover measured as they end up."""
+    h, conn, mdl, ms, cal = _floor(monkeypatch, tmp_path, disk, rooms=[(None, _RECT(3.4, 2.4)), (None, [[3.4, 0], [5.95, 0], [5.95, 2.4], [3.4, 2.4]])])
+    p = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3")
+    assert p["floor"]["mode"] == "each" and all(q["match"] > 0.95 for q in p["floor"]["plans"]), p["floor"]
+    assert _call(S.ws_scan_correct_apply, h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn")["ok"] is True
+    k = S._on_plan(mdl.map_transform("n1"), ms.get_map("n1")["room_bounds"]["Kitchen"]["points"])  # noqa: SLF001
+    d = S._on_plan(mdl.map_transform("g1"), ms.get_map("g1")["room_bounds"]["Dining"]["points"])  # noqa: SLF001
+    assert math.dist(k[1], d[0]) < 0.03 and math.dist(k[2], d[3]) < 0.03, (k, d)
+    assert _scales(mdl, "n1") == pytest.approx([8.5, 6.4, 0.45, 0.5], abs=0.01), "the first plan as its own fit has it"
+
+
+def test_a_stale_pointer_undoes_nothing(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Review C1: the other plan's pointer is followed only where the correction it points at lists that plan; a plan's
+    correction written over drops what pointed at it."""
+    h, conn, mdl, ms, cal = _floor(monkeypatch, tmp_path, disk)
+    assert _call(S.ws_scan_correct_apply, h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn")["ok"] is True
+    led = mdl.data[S.LEDGER]
+    led["n1"] = {**led["n1"], "floor": {"mode": "together", "plans": ["n1"]}}      # a correction no longer listing g1
+    assert S._led_head(led, "g1") == ("g1", None)  # noqa: SLF001
+    assert _call(S.ws_scan_correct_undo, h, conn, map_id="g1")["code"] == "nothing"
+    S._drop_pointers(led, "n1")  # noqa: SLF001
+    assert "g1" not in led
+
+
+def test_a_whole_floor_outline_with_its_partitions_is_no_one_room_whatever_its_lines_order():
+    """Review B3: a whole floor's DXF reads as one outline round its partitions (12 x 9 m, eight rooms); it is of several
+    rooms, so a single room picked can't take it; and the outline is the floor's whatever order its lines come in."""
+    import random
+    walls = [_ln(C, (0, 0), (4000, 0)), _ln(C, (4000, 0), (8000, 0)), _ln(C, (8000, 0), (12000, 0)), _ln(C, (12000, 0), (12000, 9000)),
+             _ln(C, (12000, 9000), (0, 9000)), _ln(C, (0, 9000), (0, 0))]
+    walls += [_ln(C, (4000, 0), (4000, 9000)), _ln(C, (8000, 0), (8000, 9000)), _ln(C, (0, 4500), (12000, 4500)), _ln(C, (2000, 4500), (2000, 9000))]
+    outlines = set()
+    for seed in range(6):
+        order = walls[:]
+        random.Random(seed).shuffle(order)
+        p = PF.parse_plan_file(_dxf(order))
+        outlines.add(frozenset(_corners(p)))
+        assert RP.one_room(RP.plan_frame(p)) is False
+    assert outlines == {frozenset({(0.0, 0.0), (12.0, 0.0), (12.0, -9.0), (0.0, -9.0)})}, outlines

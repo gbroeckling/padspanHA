@@ -1113,8 +1113,11 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
     if pick is not None and any(n not in house for n in pick):
         return no("unknown_room", SCAN_WORDS["room"])
     # Rooms picked together are side by side, or no scan covers them all; but rooms drawn on several plans of the floor (a
-    # whole floor's scan) may be pages apart, and a hall between them left unpicked: those the scan's correction sorts.
-    drawn = [m for m in ms.data.get("maps") or [] if isinstance(m, dict) and m.get("kind") not in ("scan", "blank")
+    # whole floor's scan) may be pages apart, and a hall between them left unpicked: those the scan's correction sorts. The
+    # plans are those a correction may resize (scan_correct._correctable: drawn, with their picture, no robovac's).
+    from .scan_correct import _correctable, _robovac_maps  # noqa: PLC0415
+    robo = _robovac_maps(hass, ms)
+    drawn = [m for m in ms.data.get("maps") or [] if isinstance(m, dict) and _correctable(hass, ms, m, robo)
              and str(m.get("floor_id") or DEFAULT_FLOOR_ID) == floor_id]
     on_plans = {next((m.get("id") for m in drawn if n in (m.get("room_bounds") or {})), None) for n in pick or []} - {None}
     if pick is not None and len(pick) > 1 and len(on_plans) < 2 and not RP.rooms_touch([house[n] for n in pick]):
@@ -1246,9 +1249,9 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
                     # out". On every new scan map, None included: a scan's correction reads it (feat/lidar-correct).
                     # It names a room of the model, which may be in no plan's room_bounds (drawn on another plan of the
                     # floor, or on none): whoever reads it looks it up in room_geometry_m.
-                    # A list since 2026-12-21 (the rooms a scan covers, one or several side by side); a scan made before
-                    # has the room's name alone, read the same (scan_correct._pick_names).
-                    "room_pick": pick, "outline": outline,
+                    # Several rooms (2026-12-21) a list of their keys; one room its key alone, as before, so an
+                    # earlier PadSpan reads it too (scan_correct._pick_names reads both).
+                    "room_pick": pick[0] if pick and len(pick) == 1 else pick, "outline": outline,
                     # Each passage its outline was closed across (plan_file_import._outline): a doorway with no door, or
                     # glass the phone saw through, for the owner to confirm; kept for the rooms' links to come.
                     "passages": [{"a": frac(o["a_m"]), "b": frac(o["b_m"]), "width_m": round(math.dist(o["a_m"], o["b_m"]), 2), "confirm": bool(o.get("confirm"))}

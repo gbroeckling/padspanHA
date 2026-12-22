@@ -381,8 +381,8 @@ zuerst. Je weiter unten in der Liste, desto grober der Grundriss.
    **Er umfasst auch:** an: Er kommt über alle zusammen, und die Prüfung der Plangröße passt ihn an
    sie zusammen an. Lassen die Wände des Scans zwischen zwei Räumen einen offenen Durchgang ohne Wand
    oder Tür, bis 1,5 m breit, schließt PadSpan den Umriss darüber und behält die Lücke als Öffnung;
-   die Meldung nach dem Scan bittet dich zu prüfen, ob es ein Durchgang ist und kein Glas. Eine Lücke
-   mit einer Wand dicht dahinter (eine Nische, ein Erker, ein Kaminvorsprung) gilt nie als Durchgang.
+   die Meldung nach dem Scan bittet dich zu prüfen, ob es ein Durchgang ist und kein Glas. Eine Nische,
+   ein Erker oder ein Kaminvorsprung hinter einer Lücke, deren kurze Seitenwände fehlen, gehört zum Raum.
    Ein Scan eines ganzen Stockwerks, dessen Räume auf mehreren Grundrissen nachgezeichnet sind,
    korrigiert jeden Grundriss nach seinen eigenen Räumen, in einem Zug mit einem Rückgängig; hat der
    Scan einen Umriss um sie alle, werden die Grundrisse zusammen korrigiert, um denselben Betrag, und

@@ -1326,8 +1326,7 @@ function word(kind, k) {
         undo_refused: "an Undo refused: the plan moved or measured since" }[b] || b}`;
       // A scan's room read from its walls, and scans of several rooms (telemetry.SCAN_OUTLINE_EVENTS, 2026-12-21).
       if (a === "scan_outline") return `A room scan's outline: ${{ closed_across: "closed across an open passage (no wall, no door there)", gaps: "...each passage closed across",
-        open_gap: "left open: a gap wider than a doorway", open_recess: "left open: a gap with a wall close behind (an alcove or a recess)",
-        open_stray: "left open: more walls outside it than a room has", open_walls: "left open: its walls run round no room",
+        open_gap: "left open: a gap wider than a doorway", open_stray: "left open: more walls outside it than a room has", open_walls: "left open: its walls run round no room",
         picked_several: "several rooms picked for one scan (\"This scan covers\")", placed_several: "a scan placed over several rooms together",
         whole_floor: "a whole floor's scan (its rooms on several plans of the floor)" }[b] || b}`;
       // A scan's furniture guessed as boxes (a DXF's pieces; telemetry.SCAN_GUESS_EVENTS, 2026-12-20).

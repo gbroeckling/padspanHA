@@ -35,6 +35,7 @@ const { isOutdoorFloorId } = await import(`./iso_lights.js${V}`);
 export const LINK = () => t("No floor plan? Ways to get one");
 export const KINDS = Object.freeze(["have", "file", "scan", "vacuum", "sketch", "blank"]);
 export const SCAN_MAX_BYTES = 2_800_000;      // the server's cap is on the base64 (ws_maps.SCAN_MAX_B64)
+export const PICK_MAX = 6;                    // rooms one scan is said to cover at most (ws_maps.SCAN_PICK_MAX)
 // The scanning app named in the steps (2026-12-18, the owner's first LiDAR scan: an iPhone 14 Pro, the spare bedroom):
 // OpenPlan3D, a free open-source RoomPlan app. Its export has no USDZ; its CAD Drawing (DXF) reads to scale.
 export const SCAN_APP_URL = "https://apps.apple.com/app/id6759076170";
@@ -234,7 +235,7 @@ async function readScan(ctx, opts, file, how = null) {
   s.busy = true; s.msg = ""; redraw(ctx);
   let r;
   const keys = floorRoomKeys(opts, s.floor), room = s.room && keys.includes(s.room) ? s.room : "";
-  const also = room ? (s.also || []).filter(n => n !== room && keys.includes(n)) : [];    // "It also covers:" ticked
+  const also = room ? (s.also || []).filter(n => n !== room && keys.includes(n)).slice(0, PICK_MAX - 1) : [];    // "It also covers:" ticked
   try { r = await ctx.actions.callWS({ type: "padspan_ha/maps_scan_create", floor_id: s.floor, file_base64: await opts.toBase64(file),
     name: String(file.name || "").replace(/\.[^.]+$/, "").slice(0, 120), ...(room ? (also.length ? { rooms: [room, ...also] } : { room }) : {}), ...(s.how.room ? {} : { ask_room: true }),
     ...(s.how.unit ? {} : { ask_unit: true }), ...(s.how.fix ? { unit_fix: s.how.fix } : {}), ...(s.how.level ? { level: s.how.level } : {}) }); }
@@ -489,12 +490,15 @@ function roomPick(ctx, opts, big = false) {
     const names = floorRoomKeys(opts, s.floor).filter(n => n !== s.room);
     s.also = (s.also || []).filter(n => names.includes(n));
     also.style.display = s.room && names.length ? "flex" : "none";
+    // Up to the server's PICK_MAX rooms in all: at the limit the rest can't be ticked, and it says so.
+    const full = s.also.length >= PICK_MAX - 1;
     also.replaceChildren(el("span", {}, t("It also covers:")), ...names.map(n => {
       const box = el("input", { type: "checkbox", "data-rough": "room-also", value: n });
       box.checked = s.also.includes(n);
-      box.addEventListener("change", () => { s.also = box.checked ? [...new Set([...s.also, n])] : s.also.filter(x => x !== n); if (walking(ctx)) _notePicks(s); });
+      if (full && !box.checked) box.disabled = true;
+      box.addEventListener("change", () => { s.also = box.checked ? [...new Set([...s.also, n])] : s.also.filter(x => x !== n); fillAlso(); if (walking(ctx)) _notePicks(s); });
       return el("label", { style: "display:inline-flex;gap:4px;align-items:center" }, [box, el("span", {}, n)]);
-    }));
+    }), ...(full ? [el("span", { "data-rough": "room-also-full", style: "color:#94a3b8" }, t("One scan covers up to {n} rooms.", { n: PICK_MAX }))] : []));
   };
   const refill = () => {
     const names = floorRoomKeys(opts, s.floor), ask = s.ask || {};

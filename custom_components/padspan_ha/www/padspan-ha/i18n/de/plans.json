@@ -453,5 +453,6 @@
 "Its storeys' heights don't match the floors' heights here: check Floor Heights in Mapping → Line up floors.": "Die Höhen seiner Geschosse passen nicht zu den Etagenhöhen hier: Prüfe „Etagenhöhen“ unter Karten → Etagen ausrichten.",
 "It also holds {storeys}, with no floor of the house to go on.": "Er enthält auch {storeys}, für die es im Haus keine Etage gibt.",
 "It is a new scan of {name}: its row in the Library shows what changed, and nothing moves until you say.": "Das ist ein neuer Scan von {name}: Seine Zeile in der „Bibliothek“ zeigt, was sich geändert hat, und nichts bewegt sich, bevor du es sagst.",
-"an earlier scan": "einem früheren Scan"
+"an earlier scan": "einem früheren Scan",
+"One scan covers up to {n} rooms.": "Ein Scan umfasst höchstens {n} Räume."
 }
