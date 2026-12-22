@@ -210,8 +210,9 @@ export function render(ctx){
       ]));
       root.appendChild(scannerCards);
     } else {
+      const radioNote = ctx.helpers.radioDataNote ? ctx.helpers.radioDataNote() : null;
       root.appendChild(el("div",{class:"card"},[
-        el("div",{class:"muted"},"No BLE scanner data yet. Ensure Bluetooth is enabled in HA."),
+        radioNote || el("div",{class:"muted"},"No BLE scanner data yet. Ensure Bluetooth is enabled in HA."),
       ]));
     }
   }

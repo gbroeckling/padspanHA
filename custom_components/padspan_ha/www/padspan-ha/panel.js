@@ -4580,6 +4580,8 @@ class PadSpanHaApp extends HTMLElement {
         /** The words a toast shows for a failure (views/ui_error.js errorText): PadSpan's own
          *  refusal as it is, a plain line for Home Assistant's machinery or a bug on the page. */
         errorText: (e) => self._errorText(e),
+        /** The note a screen of raw radio data shows to a viewer the backend sends none to, else null (_radioDataNote). */
+        radioDataNote: () => self._radioDataNote(),
         /** What the status dot says now (views/status_dot.js trackIssues): [{id, level, text, go}]. */
         statusIssues: () => (self._statusDotActive || []).slice(),
         roomColor: (n)=>roomColor(n, this.state.model),
@@ -5248,7 +5250,9 @@ class PadSpanHaApp extends HTMLElement {
       return { source: src, name: _friendlySource(src), x_m: p.x_m, y_m: p.y_m, distance_m: dist };
     });
     const _objXY = (typeof obj.x_m === "number" && typeof obj.y_m === "number") ? [obj.x_m, obj.y_m] : null;
-    const evidenceSvg = buildEvidenceSvg({ objXY: _objXY, scanners: _evidenceScanners });
+    const _radioNote = this._radioDataNote();
+    const evidenceSvg = _radioNote ? null : buildEvidenceSvg({ objXY: _objXY, scanners: _evidenceScanners });
+    if (_radioNote) body.appendChild(_radioNote);
     if (evidenceSvg) {
       const diagWrap = el("div", {});
       diagWrap.innerHTML = evidenceSvg;
@@ -6577,6 +6581,15 @@ class PadSpanHaApp extends HTMLElement {
   _errorText(e){
     if (UI_ERROR && UI_ERROR.errorText) return UI_ERROR.errorText(e);
     return (e && typeof e.message === "string" && e.message) || (typeof e === "string" && e) || t("Something went wrong. Try again.");
+  }
+
+  /** Enhanced security on and a viewer who is not an administrator: the backend sends them no signal
+   *  readings or device addresses (ws_common.trim_if_enhanced_security). The line a screen of raw radio
+   *  data shows where its readings would be; null for everyone else. */
+  _radioDataNote(){
+    if (!(this.state.settings?.enhanced_security === true && this._hass?.user?.is_admin === false)) return null;
+    return el("div", { class: "muted", "data-radio-data-note": "1", style: "font-size:12px;margin:6px 0" },
+      t("Signal strengths, each receiver's readings and device addresses are for administrators while Enhanced security is on."));
   }
 
   /** A sentence the backend sent, in the panel's language (views/ui_error.js serverText), or as it came. */

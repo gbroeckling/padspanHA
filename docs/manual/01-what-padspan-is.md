@@ -120,7 +120,7 @@ These need only Home Assistant.
 
 ### Also free
 
-- **Enhanced security** (on for a new install): only administrators change the shared setup, and
+- **Enhanced security** (off until an administrator turns it on): only administrators change the shared setup, and
   everyone in the house can view and use it ([chapter 21](21-users-and-security.md)).
 - **Backups and restore**, and Home Assistant's own backup carries all of PadSpan
   ([chapter 22](22-backup-restore-moving.md)).

@@ -210,13 +210,14 @@ async def ws_my_apple_devices(hass: HomeAssistant, connection, msg) -> None:
     connection.send_result(msg["id"], {"devices": out})
 from .private_ble_resolver import PrivateBLEResolver, get_resolver as _get_ble_resolver
 from .util import ha_device_config_entries, ha_devices
-from .ws_common import admin_if_enhanced_security, _get_settings, _is_rpa_addr, id_text, name_text
+from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security, _get_settings, _is_rpa_addr, id_text, name_text
 
 _LOGGER = logging.getLogger(__name__)
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/companion_discover"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_companion_discover(hass: HomeAssistant, connection, msg) -> None:
     """Discover HA Companion App phones that have BLE Transmitter enabled.
 

@@ -74,6 +74,7 @@ from .presence_rules import away_timeout_s, is_away
 from .util import ha_device_config_entries, ha_devices
 from .ws_common import (
     RadioDeviceIndex,
+    trim_if_enhanced_security,
     radio_display,
     _ALL_ADDR_CAP,
     _DATA_SNAPSHOT_CACHE,
@@ -4501,6 +4502,7 @@ async def _held_adverts_answer(hass: HomeAssistant, recent_ok: bool) -> dict[str
 
 @websocket_api.websocket_command({"type": "padspan_ha/adverts_held"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_adverts_held(hass: HomeAssistant, connection, msg) -> None:
     """The adverts a big crowd's live update leaves out (held_adverts), for a
     screen that lists adverts, when it opens (panel.js _mergeHeldAds)."""
@@ -4510,6 +4512,7 @@ async def ws_adverts_held(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command({"type": "padspan_ha/objects_held"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_objects_held(hass: HomeAssistant, connection, msg) -> None:
     """The strangers a big crowd's live update leaves out (held_objects), for
     the screens that list them, when opened (views/held_objects.js). With the
@@ -4522,6 +4525,7 @@ async def ws_objects_held(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command({"type": "padspan_ha/live_snapshot", vol.Optional("slim"): bool})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_live_snapshot(hass: HomeAssistant, connection, msg) -> None:
     """Return the full live snapshot to the panel, enriched with presence + calibration data.
 
@@ -4532,6 +4536,7 @@ async def ws_live_snapshot(hass: HomeAssistant, connection, msg) -> None:
       4. Attaches calibration status metadata for the Setup tab
     """
     snap = await _live_snapshot(hass)
+    _build = snap          # the cached build this answer is made from (Enhanced security's trimmed copy is per build)
     from .perf_sampler import note_snapshot_request  # noqa: PLC0415
     note_snapshot_request(hass)
 
@@ -4844,4 +4849,8 @@ async def ws_live_snapshot(hass: HomeAssistant, connection, msg) -> None:
         except Exception as err:  # noqa: BLE001 — the full one goes instead
             _quiet_error("snapshot:ws_slim")
             _LOGGER.debug("Slim snapshot not made: %s", err)
+    # A screen Enhanced security trims (ws_common._TrimmedConnection): every one polling this build gets one copy.
+    _same_build = getattr(type(connection), "trim_same_build", None)
+    if _same_build is not None:
+        connection.trim_same_build(_build, bool(msg.get("slim")))
     connection.send_result(msg["id"], {"snapshot": snap})

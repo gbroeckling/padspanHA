@@ -282,5 +282,6 @@
 "The safety backup couldn't be made, so no check was moved.": "La sauvegarde de sécurité n’a pas pu être faite : aucune vérification n’a été déplacée.",
 "Only the Radio verifier's own checks of the moved receivers move here.": "Seules les vérifications faites par la Vérification des récepteurs sur les récepteurs déplacés sont déplacées ici.",
 "That radar isn't there any more.": "Ce radar n’existe plus.",
-"A radar's sensors can't be PadSpan's own sensors.": "Les capteurs d'un radar ne peuvent pas être des capteurs de PadSpan."
+"A radar's sensors can't be PadSpan's own sensors.": "Les capteurs d'un radar ne peuvent pas être des capteurs de PadSpan.",
+"That device is no longer known here: reload the page": "Cet appareil n’est plus connu ici : rechargez la page"
 }

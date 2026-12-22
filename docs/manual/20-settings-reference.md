@@ -15,7 +15,7 @@ screens), and a test fails when they and the code disagree.
 - **Most settings save at once** and take effect at the next update, with no restart. The ones that
   need more say so on their card (the Atlas's sidebar entry needs a Home Assistant restart; a newly
   ticked kind of entity needs PadSpan to reload).
-- **With Enhanced security on** (on for a new install), only a Home Assistant administrator can change
+- **With Enhanced security on** (off until an administrator turns it on), only a Home Assistant administrator can change
   PadSpan's shared setup. A few settings are an administrator's whatever it says: Enhanced security
   itself, who sees PadSpan, the usage report, Vacation Mode, guest tags, the AI and the shared furniture library, who
   shows in Live Aboard, and ESPresense Companion's address.
@@ -141,7 +141,7 @@ folding heading on that tab.
 | Card: control | Default | Range or choices | What it does | Key |
 |---|---|---|---|---|
 | Update Check | on | on or off | The daily check for a new version ([chapter 3](03-install-update-uninstall.md)). | `update_check_enabled` |
-| Enhanced security | off | on or off | Only an administrator can change PadSpan's shared setup. On for a new install; a home set up before November 2026 keeps what it had. | `enhanced_security` |
+| Enhanced security | off | on or off | Only an administrator can change PadSpan's shared setup. Off until an administrator turns it on, a new install too. | `enhanced_security` |
 | Who sees PadSpan: Administrators only | off | on or off | PadSpan HA and the Atlas in the sidebar for administrators only, at once ([chapter 21](21-users-and-security.md)). An administrator's choice, always. | `panels_admin_only` |
 | Help improve PadSpan | off | on or off | The opt-in daily usage report. A free licence (trial, tester, free year) keeps it on until the licence ends. | `telemetry_enabled` |
 | Help improve PadSpan: Where you heard of PadSpan | empty |  | Your answer, one word from a fixed list, sent with the report. Empty: not said. | `telemetry_heard` |

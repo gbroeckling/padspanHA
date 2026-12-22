@@ -246,6 +246,7 @@ def register_ws(hass: HomeAssistant) -> None:
 def register_services(hass: HomeAssistant) -> None:
     """padspan_ha.reload_screens and padspan_ha.announce. Both refuse while
     the switch is off, so an automation says why instead of doing nothing."""
+    from .ws_common import refuse_service_if_enhanced  # noqa: PLC0415
 
     def _check() -> None:
         if not enabled(hass):
@@ -253,6 +254,7 @@ def register_services(hass: HomeAssistant) -> None:
 
     async def _reload(call: ServiceCall) -> dict[str, Any]:
         _check()
+        await refuse_service_if_enhanced(hass, call)   # every screen in the home: an administrator's while it is on
         n = send(hass, {"cmd": "reload"}, call.data.get("screens"))
         if n:
             _bump(hass, "screens_reload_sent")
@@ -260,6 +262,7 @@ def register_services(hass: HomeAssistant) -> None:
 
     async def _announce(call: ServiceCall) -> dict[str, Any]:
         _check()
+        await refuse_service_if_enhanced(hass, call)
         n = send(hass, announcement(dict(call.data)), call.data.get("screens"))
         if n:
             _bump(hass, "screens_announce_sent")

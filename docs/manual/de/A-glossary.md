@@ -84,7 +84,7 @@ ein Licht. PadSpans stehen in [Kapitel 14](14-home-assistant-reference.md).
 
 **Erweiterte Sicherheit.** Einstellungen → Ortung → Datenschutz, Updates und Feedback → Erweiterte
 Sicherheit. Ist sie an, kann nur ein Administrator PadSpans gemeinsame Einrichtung ändern; ansehen und
-benutzen können sie weiterhin alle. Bei einer neuen Installation an.
+benutzen können sie weiterhin alle. Aus, bis ein Administrator sie einschaltet.
 
 **Etage.** Eine Etage in Home Assistant (Einstellungen → Bereiche, Labels & Zonen). Jede Etage kann
 Grundrisse und ihre eigene Höhe haben.

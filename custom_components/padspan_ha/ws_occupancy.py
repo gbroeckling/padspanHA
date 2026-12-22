@@ -51,7 +51,7 @@ from .presence_rules import (
 )
 from .perf_sampler import record_duration
 from .ripple import KEPT_OUT as _RIPPLE_KEPT_OUT, ROOM as _RIPPLE_ROOM, kinds as _ripple_kinds
-from .ws_common import admin_if_enhanced_security, _is_rpa_addr, name_text
+from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security, _is_rpa_addr, name_text
 from .quiet_errors import note as _quiet_error
 
 _LOGGER = logging.getLogger(__name__)
@@ -653,6 +653,7 @@ async def compute_occupancy_estimate(hass: HomeAssistant) -> dict[str, Any]:
 
 @websocket_api.websocket_command({"type": "padspan_ha/occupancy_estimate"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_occupancy_estimate(hass: HomeAssistant, connection, msg) -> None:
     """WS wrapper for occupancy estimation."""
     result = await compute_occupancy_estimate(hass)

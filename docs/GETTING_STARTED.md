@@ -212,7 +212,7 @@ One shared-device note: before Home Assistant 2026.8, a PadSpan sensor that gave
 
 Every Home Assistant user can open PadSpan. Some things always need a Home Assistant administrator: backups and restores, factory reset, adding, removing, testing or looking for IRKs, uploading or deleting floor plans, the usage report, and the Live Aboard switches that let data leave the house.
 
-Everything else is open to every user unless **Settings → Tracking → Enhanced security** is on. A new install starts with it on; a home set up before November 2026 keeps it off until someone turns it on. Only an administrator can turn it on or off. While it is on, only an administrator can change PadSpan's shared setup for the home:
+Everything else is open to every user unless **Settings → Tracking → Enhanced security** is on. It is off until an administrator turns it on, a new install too. Only an administrator can turn it on or off. While it is on, only an administrator can change PadSpan's shared setup for the home:
 
 - devices: merging, deleting, renaming and labelling them
 - calibration points and the calibration model
@@ -224,7 +224,9 @@ Everything else is open to every user unless **Settings → Tracking → Enhance
 - PadSpan's log
 - settings that apply to the whole home, such as the update check
 
-Household members can still view everything, use the lights and the emergency lighting test, send Follow's test notification, change the theme and the choices kept in their own browser (Map or 3D, what the Atlas shows, how much of the menu they see), and assign a Bluetooth radio to a room (Overview → Bluetooth radios → Assign). Display settings that change every screen in the home (Quiet mode, the Atlas as Overview, the Atlas layout and its showcase theme) need an admin while it is on. When they try anything on the list, PadSpan says "Only an admin can change this while Enhanced security is on". More protections will be added to the same switch over time.
+While it is on, someone who is not an administrator also sees where people and things are (the room, the floor, the spot on the map) without the radio data behind it: no signal strengths, no receiver-by-receiver readings or distances, and no device addresses or phone keys, which show as `HIDDEN-` (or, for a phone key or an iBeacon UUID, `hidden-`) and a code instead. The room sensors and trackers PadSpan makes are ordinary Home Assistant entities, so their attributes still show to everyone signed in.
+
+Household members can still view everything else, use the lights and the emergency lighting test, send Follow's test notification, change the theme and the choices kept in their own browser (Map or 3D, what the Atlas shows, how much of the menu they see), and assign a Bluetooth radio to a room (Overview → Bluetooth radios → Assign). Display settings that change every screen in the home (Quiet mode, the Atlas as Overview, the Atlas layout and its showcase theme) need an admin while it is on. When they try anything on the list, PadSpan says "Only an admin can change this while Enhanced security is on". More protections will be added to the same switch over time.
 
 ## What's Next?
 

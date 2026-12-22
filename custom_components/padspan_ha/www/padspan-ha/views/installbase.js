@@ -813,6 +813,7 @@ const W_SHOW_LINE = {
 const W_EVENT = {
   stale_receivers_listed: "Opened the stale-receiver list (Mapping › Line up floors)",
   status_dot_open: "Opened Health from the top bar's status dot",
+  nonadmin_trimmed: "Answered someone who is not an administrator without signal readings or device addresses (Enhanced security)",
   receivers_page_edit: "Saved a height or signal adjustment on the Receivers page",
   preview_open: "Opened Preview a finished house (the sample house)", preview_back: "Went back to their own house from the preview",
   ai_backup_used: "AI read by the backup AI Task (the main one was away)", ai_backup_failed: "The backup AI Task failed too",

@@ -500,5 +500,6 @@
 "Visitors": "Besucher",
 "in the house": "im Haus",
 "Spot set by a radar's distance": "Platz durch die Entfernung eines Radars bestimmt",
-"By radar": "Nach Radar"
+"By radar": "Nach Radar",
+"Signal strengths, each receiver's readings and device addresses are for administrators while Enhanced security is on.": "Signalstärken, die Messwerte der einzelnen Empfänger und Geräteadressen sind Administratoren vorbehalten, solange die erweiterte Sicherheit an ist."
 }
