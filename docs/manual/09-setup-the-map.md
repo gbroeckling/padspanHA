@@ -313,6 +313,13 @@ the list, the rougher the plan.
      any other.
    - **Floorplanner**: export the project (Quick Export, where your project offers it) and pick the
      `.fml` file from the zip, or the zip itself. Its walls, doors, windows and rooms come in.
+   - **Spatial Context** (the Home Assistant integration you trace floor plans in): where Home
+     Assistant has it, choose the floor and press **Read it from Spatial Context** instead of picking
+     a file. The floor as you traced it there comes in: its rooms (a room linked to a Home Assistant
+     area is named after it), walls, doors and windows, at the scale you set there with **Set scale**
+     (without one, the width you type, else its doors). Spatial Context itself isn't changed, and the
+     devices you placed in it are left out. A floor you haven't traced there asks which of its floors
+     this is.
 
    Choose the floor and pick the file (2.8 MB at most). A file with several floors asks which one this
    is; an Easy Floorplan floor linked to the Home Assistant floor you chose is picked by itself. What

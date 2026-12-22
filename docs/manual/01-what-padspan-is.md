@@ -107,7 +107,7 @@ These need only Home Assistant.
 - **A rough house from your Home Assistant rooms**: one box per area on a blank floor, from **Show
   what it will make** and **Make the rough house** ([chapter 9](09-setup-the-map.md#start-with-a-rough-house)).
 - **Any plan you have**: a picture or a photo of a sketch, a PDF, a blank floor of a size you type, a
-  plan file from Easy Floorplan, a DXF or a Floorplanner file, a Sweet Home 3D file, a room scan from
+  plan file from Easy Floorplan, a DXF or a Floorplanner file, Spatial Context's layout, a Sweet Home 3D file, a room scan from
   an iPhone or iPad Pro with LiDAR (drawn to scale, nothing to measure), or a robovac's map
   (experimental). See [chapter 9](09-setup-the-map.md). A LiDAR scan needs Pro or the Advanced map
   creation add-on, and a robovac's map Pro, the Robot vacuum add-on or a

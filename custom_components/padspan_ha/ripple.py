@@ -334,7 +334,8 @@ def report_ok(sec: Any) -> bool:
 @websocket_api.websocket_command({"type": "padspan_ha/ripple_links"})
 @websocket_api.async_response
 async def ws_ripple_links(hass: Any, connection: Any, msg: dict) -> None:
-    """The link overlay (links()): any logged-in user, as the Atlas is; reads only."""
+    """Ripple's links as the Atlas draws them: each pair of switches, where its two ends are on the map and the rooms
+    its line crosses. Any logged-in user, as the Atlas; reads only (links())."""
     connection.send_result(msg["id"], links(hass))
 
 
