@@ -7,3 +7,4 @@
 
 ### Changed
 - **A curved wall is drawn as its curve.** A RoomPlan wall that carries a curve is drawn as short straight pieces along its arc, where both its ends meet the walls beside it, instead of one straight chord; the curve is kept with the scan's heights. A curve that can't be placed that clearly stays its chord, as before. Walls are never squared: an angled wall keeps its angle.
+- **Wall tops that slope or step are kept.** A RoomPlan wall whose top slopes or steps along it (a ceiling stepping up over the open part of a room) keeps that shape with the scan, in what PadSpan reads from the file and on the scan's record; the 3D house holds one height a room, so it is kept, not drawn there yet.

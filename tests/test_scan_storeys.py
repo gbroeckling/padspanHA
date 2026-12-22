@@ -305,7 +305,7 @@ def test_every_word_is_said_somewhere_and_every_simple_word_said_is_on_its_list(
         src = "\n".join((pkg / f).read_text(encoding="utf-8") for f in files)
         for w in lists[prefix]:
             stem = re.sub(r"_(scan|stairs|outline|offset|lined_up|unsure|none|not_lined_up|no_floor|off|not_allowed|already|backup_failed|failed)$", "", w)
-            assert f'"{w}"' in src or f':{w}"' in src or f'"{stem}_' in src or f"{stem}_{{" in src or "refused_" in src and w.startswith("refused_"), (prefix, w)
+            assert f'"{w}"' in src or f':{w}"' in src or f'"{w.split("_")[0]}_{{' in src or f'"{stem}_' in src or f"{stem}_{{" in src or "refused_" in src and w.startswith("refused_"), (prefix, w)
         for words in re.findall(r"_report\(hass, \[([^\]]*)\]\)", src):
             for w in re.findall(r'^\s*"([a-z0-9_]+)"\s*$', words.replace(",", "\n"), re.M):
                 assert w in lists[prefix], (prefix, w)
@@ -327,3 +327,29 @@ def test_the_stairs_history_and_stacking_cards_run_in_the_mapping_view():
     out = json.loads(lines[-1])
     assert not out["failures"], json.dumps(out["failures"], indent=1)
     assert len(out["cases"]) >= 30, out["cases"]
+
+
+# ═══ sloped and stepped wall tops kept (2026-12-21) ═══════════════════════════════════════════════════════════════
+
+def _stepped_room():
+    """A 10 x 6 m room every wall of which steps along its top: 2.45 m over half its length (under something), 5.2 m
+    over the other half (the open part). Each wall's own top is 5.2 m, so by tops alone it is one tall room."""
+    from tests.test_scan_lofts import _doc, _floor, _wall
+    def stepped(a, b):
+        L = math.dist(a, b)
+        lo = 2.45 - 5.2 / 2
+        return _wall(a, b, 0, 5.2, poly=[[-L / 2, -2.6, 0], [L / 2, -2.6, 0], [L / 2, 2.6, 0], [0, 2.6, 0], [0, lo, 0], [-L / 2, lo, 0]])
+    walls = [stepped((0, 0), (10, 0)), stepped((10, 0), (10, 6)), stepped((10, 6), (0, 6)), stepped((0, 6), (0, 0))]
+    return _doc(walls, [_floor([(0, 0), (10, 0), (10, 6), (0, 6)], 0.0)], [])
+
+
+def test_a_scans_record_keeps_its_sloped_and_stepped_wall_tops():
+    from tests.test_scan_lofts import _bytes as lbytes
+    raw = lbytes(_stepped_room())
+    p = PF.parse_plan_file(raw)
+    rec = SH.build_record(raw=raw, parsed=p, frame=RP.plan_frame(p), map_id="s1", name="", floor_id="main", rooms=[], placement=None)
+    walls = rec["s3"]["walls"]
+    assert len(walls) == 4 and all(w["top"] == 5.2 and {y for _t, y in w["profile"]} == {2.45, 5.2} for w in walls)
+    flat = PF.parse_plan_file(_bytes(_room()))
+    assert not any(w.get("profile") for w in SH.build_record(raw=_bytes(_room()), parsed=flat, frame=RP.plan_frame(flat), map_id="s2", name="",
+                                                             floor_id="main", rooms=[], placement=None)["s3"]["walls"])

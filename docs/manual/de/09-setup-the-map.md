@@ -487,6 +487,10 @@ gezeichnet, wo beide Enden an die Wände daneben stoßen; sonst bleibt sie eine 
 ihren Enden, wie bisher. Wände werden nie rechtwinklig gemacht: Eine schräge Wand behält ihren
 Winkel.
 
+Eine Wand, deren Oberkante entlang der Wand schräg verläuft oder springt (eine Decke, die über dem
+offenen Teil eines Raums höher springt), bleibt mit ihrer Oberkante beim Scan. Das 3D-Haus hält eine
+Höhe je Raum, also wird sie dort noch nicht gezeichnet.
+
 RoomPlan benennt die Räume, die es erkennt (Küche, Schlafzimmer, Wohnzimmer, Esszimmer, Bad).
 Zeichnest du einen Raum auf einem gescannten Grundriss, wird ein gescannter Umriss, dessen Name
 diesen Raum meint, dafür angeboten: **Den Umriss verwenden, den der Scan Küche nennt, für …**.
@@ -510,31 +514,51 @@ darüber, und einer, dessen oberes Ende auf dem Boden des Scans liegt, auf die E
 (**Einstellungen → Funktionen**) und du PadSpan Pro oder das Add-on Erweiterte Kartenerstellung hast,
 und sagt, was fehlt.
 
-### Scan-Verlauf und ein neuer Scan eines Raums
+### Scan-Verlauf: Jeder Scan eines Ortes baut auf den früheren auf
 
-Jeder Scan, den du hinzufügst, behält einen Eintrag: wann, welche Art Datei, was ihn gemacht hat,
-wo die Datei es sagt, die Etage und die Räume, die er abdeckt, wo er hingelegt wurde, seine Wände
-und Türen und die Grundrisse, die nach ihm korrigiert wurden (**Größe des Grundrisses prüfen**). Die
-Zeile des Scans zeigt das in einer Zeile. Der Eintrag bleibt, wenn der Grundriss des Scans gelöscht
-wird. Scans aus früheren Versionen werden aus ihren Grundrissen gelesen, wie sie sind.
+Jeder Scan, den du hinzufügst, behält einen Eintrag: wann, welche Art Datei, was ihn gemacht hat, wo
+die Datei es sagt, die Etage und die Räume, die er abdeckt, wo er hingelegt wurde, alles, was er
+gesehen hat (Wände mit ihren Höhen und Oberkanten, Türen, Fenster und Öffnungen mit ihren Höhen,
+Treppen, Möbel, Bodenflächen, Raumnamen) und die Grundrisse, die nach ihm korrigiert wurden
+(**Größe des Grundrisses prüfen**). Die Zeile des Scans zeigt wann und woher in einer Zeile. Der
+Eintrag bleibt, wenn der Grundriss des Scans gelöscht wird. Scans aus früheren Versionen werden aus
+ihren Grundrissen gelesen, wie sie sind.
 
-Ein Scan eines Raums oder einer Etage, die ein früherer Scan schon abgedeckt hat (dieselben Räume,
-oder Umrisse, die sich größtenteils decken), ist ein neuer Scan davon, und seine Zeile sagt **Ein
-neuer Scan von …**. **Was sich geändert hat** legt die Wände des älteren Scans (gestrichelt) über den
-neuen, beide im Rahmen des Hauses: Der neue Scan wird an Wänden und Türen des älteren ausgerichtet,
-Möbel zählen nie, und das Haus selbst bewegt sich nicht. Es sagt, wie weit der neue Scan rücken
-musste, um auf dem alten zu liegen, welche Wände sich um mehr als den eigenen Fehler eines Scans
-(5 cm) bewegt haben, welche Wände und Türen nur in einem der beiden sind, und für jeden Raum seine
-gezeichnete Größe gegen die des neuen Scans.
+Ein Raum, ein offener Bereich oder eine Etage, die mehr als einmal gescannt wurde, ist ein Ort
+(dieselben Räume, oder Umrisse, die sich größtenteils decken), und seine Scans bauen aufeinander auf,
+der älteste zuerst:
 
-- **Neuen Umriss übernehmen** gibt diesem Raum den Umriss des neuen Scans, nach einer Sicherung, auch
-  auf seinem Grundriss, und legt den neuen Scan dorthin, wo er passt. Empfänger, Kalibrierpunkte,
-  Signalwände und Möbel bleiben, wo sie sind.
-- **Wie gezeichnet lassen** lässt den Raum, wie er ist.
-- **Rückgängig** setzt den Raum zurück, solange er so ist, wie das Übernehmen ihn hinterlassen hat.
+- Jeder Scan wird an den schon bekannten Wänden und ihren Türen ausgerichtet, im Rahmen des Hauses;
+  der erste liegt, wo er hingelegt wurde, und das Haus bewegt sich nie.
+- Jedes Detail wird nach seiner Lage zugeordnet (nie nach den IDs der Scan-App, die sich von Scan zu
+  Scan ändern): eine Wand innerhalb des eigenen Fehlers eines Scans (5 cm) von einer bekannten Wand,
+  eine Tür oder ein Fenster innerhalb 0,5 m, ein Möbel oder eine Treppe derselben Art innerhalb 0,6 m,
+  eine Bodenfläche in derselben Höhe, ein Raumname innerhalb 1,5 m.
+- Was ein späterer Scan hinzufügt, bleibt, was er teilt, wird bestätigt, und nichts, was ein früherer
+  Scan gesehen hat, geht verloren, weil ein späterer es nicht gesehen hat. Eine Wand behält das
+  Meiste, was ein Scan von ihr gesehen hat: ihr längstes Stück, ihre höchste Oberkante.
+- Zwei Dateien aus einer Aufnahme (ein DXF und das RoomPlan-JSON desselben Scans) sind ein Scan:
+  Ihre Wände liegen fast überall auf den Zentimeter übereinander, was zwei getrennte Scans nie tun.
 
-Ein Scan, dessen Umriss mehrere Räume umfasst (ein offener Grundriss), zeigt seine Unterschiede,
-kann aber keinem einzelnen Raum seinen Umriss geben.
+Die Zeile des Scans sagt **Ein neuer Scan von …**, und **Den Ort ansehen** zeichnet, was die Scans
+zusammen wissen, über diesen Scan, sagt, wie viele Details zwei oder mehr Aufnahmen bestätigen,
+listet jeden Scan mit dem, was er hinzugefügt hat (einer, der doppelt exportiert wurde, zählt einmal),
+und sagt, welche Galerien die Scans zusammen zeigen: Die Galeriesuche liest sie alle auf einmal, so
+wird eine Galerie gefunden, die jeder nur zum Teil gesehen hat, und auf der Zeile des neuesten Scans
+unter **Galerien ansehen** angeboten.
+
+- Eine Wand mehr als 5 cm (und höchstens 0,6 m) neben der Stelle, wo frühere Scans sie hatten, oder
+  eine Treppe an anderer Stelle, ist eine Änderung: **Die des späteren Scans übernehmen** oder **Das
+  Bisherige behalten**. Möbel an anderer Stelle werden auch gezeigt; **Gesehen: wo es jetzt steht**
+  behält die spätere Stelle.
+- **Weglassen** nimmt einen Scan aus dem Ort heraus (**Wieder aufnehmen** holt ihn zurück).
+- **Neuen Umriss übernehmen** gibt einem Raum den Umriss des neuen Scans, auf den Ort gelegt, nach
+  einer Sicherung, auch auf seinem Grundriss; **Wie gezeichnet lassen** lässt ihn; **Rückgängig**
+  setzt ihn zurück. Empfänger, Kalibrierpunkte, Signalwände und Möbel bleiben, wo sie sind.
+
+Vor jeder Antwort wird eine Sicherung angelegt. Ein Scan, dessen Umriss mehrere Räume umfasst (ein
+offener Grundriss), fügt trotzdem seine Details hinzu, kann aber keinem einzelnen Raum seinen Umriss
+geben.
 
 ### Die Karte des Saugroboters auf einer Etage mit Räumen
 

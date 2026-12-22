@@ -72,10 +72,20 @@ function house(o = {}) {
       s9: { map_id: "s9", at: "2026-12-21T10:00:00Z", file: "dxf", app: "OpenPlan3D", corrected: [{ plan: "Main plan", at: "2026-12-21T11:00:00Z", state: "made" }],
         rescan_of: { name: "Kitchen scan (old)", at: "2026-12-18T09:00:00Z", gone: false }, answered: [] },
       s2: { map_id: "s2", at: null, file: "json", app: null, corrected: [], rescan_of: null, answered: [], backfilled: true } } }),
-    "padspan_ha/scan_rescan_preview": () => ({ ok: true, rescan: true, old: { name: "Kitchen scan (old)", at: "2026-12-18T09:00:00Z", gone: false },
-      lined_up: { ok: true, moved_m: 0.06, turn_deg: 0.4, score: 0.9, before: 0.7 }, counts: { wall_moved: 1, door_new: 1 },
-      drawing: { old: [[0.1, 0.1, 0.9, 0.1], [0.9, 0.1, 0.9, 0.9]], changes: [{ kind: "wall_moved", a: [0.9, 0.1], b: [0.9, 0.9], by_m: 0.12, len_m: 3 }, { kind: "door_new", a: [0.2, 0.9], b: [0.3, 0.9] }] },
+    "padspan_ha/scan_rescan_preview": () => ({ ok: true, rescan: true, place: "imp_a", this: "imp_b",
+      scans: [{ id: "imp_a", name: "Kitchen scan (old)", at: "2026-12-18T09:00:00Z", file: "dxf", app: "OpenPlan3D", dropped: !!h.dropped, lined_up: true,
+        added: { walls: 14, openings: 8 }, confirmed: {} },
+      { id: "imp_b", name: "Kitchen scan", at: "2026-12-21T10:00:00Z", file: "json", app: "RoomPlan", dropped: false, lined_up: true, moved_m: 0.06,
+        added: { tops: 3, stairs: 2, furniture: 8 }, confirmed: { walls: 14 } },
+      { id: "imp_c", name: "Kitchen scan copy", at: "2026-12-21T10:05:00Z", file: "dxf", dropped: false, same_capture_as: "imp_b", added: {}, confirmed: { walls: 14 } }],
+      known: { walls: { n: 14, agreed: 14 }, openings: { n: 11, agreed: 0 }, objects: { n: 10, agreed: 0 }, floors: { n: 1, agreed: 0 }, sections: { n: 1, agreed: 0 } },
+      tops: 3, lofts: { n: 1, hints: 0, outlines: [] }, lined_up: { ok: true, moved_m: 0.06 },
+      changes: h.answered ? [] : [{ key: "wall:2:imp_b", kind: "wall_moved", scan: "imp_b", by_m: 0.12, a: [0.9, 0.1], b: [0.9, 0.9], to: [[0.92, 0.1], [0.92, 0.9]] },
+        { key: "object:3:imp_b", kind: "furniture_moved", scan: "imp_b", what: "sofa", a: [0.3, 0.5], b: [0.6, 0.5] }],
+      drawing: { walls: [[0.1, 0.1, 0.9, 0.1], [0.9, 0.1, 0.9, 0.9]] },
       rooms: [{ room: "Kitchen", area_drawn: 12, area_new: 12.4, gap_m: 0.12, can_take: true, state: h.rooms.Kitchen || "open" }] }),
+    "padspan_ha/scan_place_drop": (p) => { h.dropped = p.drop; return { ok: true, dropped: p.drop ? [p.scan] : [] }; },
+    "padspan_ha/scan_place_change": () => { h.answered = true; return { ok: true }; },
     "padspan_ha/scan_rescan_take": (p) => { h.rooms[p.room] = "taken"; return { ok: true, room: p.room, backup_id: "bk_2", laid: true }; },
     "padspan_ha/scan_rescan_keep": (p) => { h.rooms[p.room] = "kept_drawn"; return { ok: true }; },
     "padspan_ha/scan_rescan_undo": (p) => { delete h.rooms[p.room]; return { ok: true, put_back: 2, left_as_is: 0 }; },
@@ -148,16 +158,28 @@ const text = (n) => (n && n.textContent) || "";
     && !q(rowOf(root, "Den scan"), '[data-rescan="open"]'));
   q(rowOf(root, "Kitchen scan"), '[data-rescan="open"]').click(); await settle(); root = await render(h);
   const card = q(root, '[data-rescan="card"]');
-  check("Compare: the older walls drawn over the new scan, the changes marked", !!card && all(card, '[data-rescan-line="old"]').length === 2
-    && all(card, '[data-rescan-line="wall_moved"]').length === 1 && all(card, '[data-rescan-line="door_new"]').length === 1);
-  check("Compare: how it lined up and what changed, in words", text(card).includes("moves 6 cm and turns 0.4°") && text(card).includes("1 wall moved (12 cm), 1 new door or doorway")
-    && text(card).includes("Drawn 12 m², the new scan 12.4 m²"));
-  q(q(card, '[data-rescan-room="Kitchen"]'), '[data-rescan="take"]').click(); await settle(); root = await render(h);
-  check("Compare: Take sends the room, and is said", sent(h, "padspan_ha/scan_rescan_take").length === 1 && sent(h, "padspan_ha/scan_rescan_take")[0].room === "Kitchen"
+  check("Place: what the scans know together drawn over this scan, the changes marked", !!card && all(card, '[data-rescan-line="known"]').length === 2
+    && all(card, '[data-rescan-line="wall_moved"]').length === 1 && all(card, '[data-rescan-line="furniture_moved:was"]').length === 1);
+  check("Place: what is known together, and the lofts the scans show together", text(card).includes("Known together: 14 walls, 11 doors and windows, 10 pieces of furniture, 1 floor surface, 1 room label.")
+    && text(card).includes("3 walls' tops slope or step.") && text(card).includes("14 details seen by two captures or more.") && text(card).includes("Together the scans show a loft"));
+  check("Place: each scan with what it added, one capture exported twice counted once",
+    text(q(card, '[data-place-scan="imp_b"]')).includes("Added: 3 walls' tops, 2 flights of stairs, 8 pieces of furniture. Confirmed: 14 walls.")
+    && text(q(card, '[data-place-scan="imp_b"]')).includes("(this scan)") && text(q(card, '[data-place-scan="imp_c"]')).includes("The same capture as Kitchen scan, exported again: counted once."));
+  check("Place: a wall moved needs the owner, furniture is gentle", text(q(card, '[data-place-change="wall:2:imp_b"]')).includes("A wall stands 12 cm from where the scans before had it.")
+    && text(q(q(card, '[data-place-change="object:3:imp_b"]'), '[data-place="accept"]')).includes("Seen: use where it is now"));
+  q(q(card, '[data-place-change="wall:2:imp_b"]'), '[data-place="accept"]').click(); await settle(); root = await render(h);
+  const ch = sent(h, "padspan_ha/scan_place_change");
+  check("Place: a change's answer is sent by its key", ch.length === 1 && ch[0].key === "wall:2:imp_b" && ch[0].answer === "accept" && !q(q(root, '[data-rescan="card"]'), "[data-place-change]"));
+  q(q(q(root, '[data-rescan="card"]'), '[data-place-scan="imp_a"]'), '[data-place="drop"]').click(); await settle(); root = await render(h);
+  const dr = sent(h, "padspan_ha/scan_place_drop");
+  check("Place: a scan left out, and said so with its Put it back", dr.length === 1 && dr[0].scan === "imp_a" && dr[0].drop === true
+    && text(q(q(root, '[data-rescan="card"]'), '[data-place-scan="imp_a"]')).includes("Left out") && !!q(q(q(root, '[data-rescan="card"]'), '[data-place-scan="imp_a"]'), '[data-place="restore"]'));
+  q(q(q(root, '[data-rescan="card"]'), '[data-rescan-room="Kitchen"]'), '[data-rescan="take"]').click(); await settle(); root = await render(h);
+  check("Place: Take sends the room, and is said", sent(h, "padspan_ha/scan_rescan_take").length === 1 && sent(h, "padspan_ha/scan_rescan_take")[0].room === "Kitchen"
     && text(q(root, '[data-rescan="card"]')).includes("Kitchen now has the new scan's outline."));
   q(q(root, '[data-rescan="card"]'), '[data-rescan="undo"]').click(); await settle(); root = await render(h);
   q(q(root, '[data-rescan="card"]'), '[data-rescan="keep"]').click(); await settle(); root = await render(h);
-  check("Compare: Undo and Keep as drawn send", sent(h, "padspan_ha/scan_rescan_undo").length === 1 && sent(h, "padspan_ha/scan_rescan_keep").length === 1
+  check("Place: Undo and Keep as drawn send", sent(h, "padspan_ha/scan_rescan_undo").length === 1 && sent(h, "padspan_ha/scan_rescan_keep").length === 1
     && text(q(root, '[data-rescan="card"]')).includes("Kept as drawn."));
 }
 

@@ -766,9 +766,11 @@ _SCAN_STOREY = tuple(f"scan_storey:{w}" for w in ("asked", "drawn", "picked", "l
 _SCAN_STAIRS = tuple(f"scan_stairs:{w}" for w in ("found", "kept", "not_stairs", "undone", "refused_not_lined_up", "refused_no_floor",
                                                    "refused_off", "refused_not_allowed", "refused_already", "refused_backup_failed",
                                                    "refused_failed"))
-_SCAN_HISTORY = tuple(f"scan_history:{w}" for w in ("record", "rescan", "compared", "lined_up", "not_lined_up", "walls_moved", "doors_changed",
-                                                     "taken", "kept_drawn", "undone", "refused_no_outline", "refused_backup_failed",
-                                                     "refused_failed"))
+_SCAN_HISTORY = tuple(f"scan_history:{w}" for w in ("record", "rescan", "place_2", "place_3_5", "place_6up", "same_capture", "added_walls",
+                                                     "added_tops", "added_openings", "added_stairs", "added_furniture", "added_floors",
+                                                     "added_lofts", "compared", "lined_up", "not_lined_up", "changes_shown", "change_accepted",
+                                                     "change_kept", "change_asked", "dropped", "restored", "taken", "kept_drawn", "undone",
+                                                     "refused_no_outline", "refused_backup_failed", "refused_failed"))
 _FLOOR_STACK = tuple(f"floor_stack:{w}" for w in ("seen_offset", "seen_lined_up", "seen_unsure", "seen_none", "moved", "moved_by_scan",
                                                    "moved_by_stairs", "moved_by_outline", "shift_lt20", "shift_20_50", "shift_gt50", "turned",
                                                    "moved_warned", "undone", "undo_refused", "refused_nothing", "refused_backup_failed",
@@ -789,7 +791,7 @@ def scan_history_section(reports: list[dict]) -> list[str]:
     out: list[str] = []
     for title, rows in (("A room scan's storeys, curved walls and room labels (events; installs)", _SCAN_STOREY),
                         ("Stairs a room scan shows: found, kept in the 3D house or not (events; installs)", _SCAN_STAIRS),
-                        ("Scan history: records kept, new scans of a room compared, rooms taken or kept as drawn (events; installs)", _SCAN_HISTORY),
+                        ("Scan history: records kept, scans of one place built on one another, what later scans added, changes answered (events; installs)", _SCAN_HISTORY),
                         ("Floor stacking: what the check said (once per page), floors moved and undone (events; installs)", _FLOOR_STACK)):
         out.append(title)
         out += [f"  {k.split(':', 1)[1]:<36} {use[k]:>7}  {len(who[k]):>4} installs" for k in rows if use[k]] or ["  none reported"]

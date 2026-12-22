@@ -162,6 +162,9 @@ addon_report:market_players
 floor_stack:invalidate
 floor_stack:report
 scan_history:invalidate
+scan_history:lofts
+scan_history:place
+scan_history:place_lofts
 scan_history:report
 scan_stairs:allowed
 scan_stairs:preview_house
@@ -951,6 +954,7 @@ ws_maps:scan_create_lofts
 ws_maps:scan_create_read
 ws_maps:scan_create_rooms
 ws_maps:scan_create_stairs
+ws_maps:scan_create_stairs_pose
 ws_maps:scan_create_storeys
 ws_maps:scan_guess
 ws_maps:scan_outline

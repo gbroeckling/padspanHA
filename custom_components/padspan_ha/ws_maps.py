@@ -1334,7 +1334,7 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
             (ms.get_map(info["id"]) or info).setdefault("scan", info["scan"])["stairs_pose"] = pose(mdl.map_transform(info["id"]) if mdl is not None else None)
             await ms.store.async_save(ms.data)
         except Exception:  # noqa: BLE001 — without it the stairs wait for a line-up
-            _quiet_error("ws_maps:scan_create_stairs")
+            _quiet_error("ws_maps:scan_create_stairs_pose")
     # Its record (scan_history.py, decision D): kept for every scan, and whether it is a new scan of a room or floor
     # scanned before (then its row offers the comparison). Nothing in the house changes.
     history: dict = {}

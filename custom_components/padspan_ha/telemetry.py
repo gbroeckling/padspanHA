@@ -815,6 +815,9 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "scan_correct",                                 # a room scan corrects its floor's plan, and "This plan's size looks wrong"
     "scan_lineup",                                  # a room scan lined up with its plan by hand: laid over it, or tie points
     "scan_lofts",                                   # the lofts a room scan shows: Keep, Not a loft, Undo
+    "scan_stairs",                                  # the stairs a room scan shows: Keep, Not stairs, Undo
+    "scan_history",                                 # a scan's history and the place's scans built on one another
+    "floor_stack",                                  # whether each floor sits over the one below: Move, Undo
     "scan_zip",                                     # a Full Dataset ZIP read in the browser: only its scan sent
     "scan_rooms",                                   # the scanned rooms a plan's correction learns from, their ticks and disagreement
     "room_snap",                                    # drawing rooms in Edit and Layout: corners that land, Straighten edges
@@ -1608,11 +1611,16 @@ SCAN_STOREY_EVENTS: frozenset[str] = frozenset(f"scan_storey:{w}" for w in SCAN_
 SCAN_STAIRS_WORDS: tuple[str, ...] = ("found", "kept", "not_stairs", "undone", "refused_not_lined_up", "refused_no_floor", "refused_off",
                                       "refused_not_allowed", "refused_already", "refused_backup_failed", "refused_failed")
 SCAN_STAIRS_EVENTS: frozenset[str] = frozenset(f"scan_stairs:{w}" for w in SCAN_STAIRS_WORDS)
-# Scan history (scan_history.py, 2026-12-21, decision D): a scan's record kept, a new scan of a room or floor scanned
-# before; its comparison opened, lined up on the older scan's walls or not, walls moved, doors new or gone; a room's
-# outline taken from it or kept as drawn, each Undo, a take refused by its code. Counts only.
-SCAN_HISTORY_WORDS: tuple[str, ...] = ("record", "rescan", "compared", "lined_up", "not_lined_up", "walls_moved", "doors_changed", "taken",
-                                       "kept_drawn", "undone", "refused_no_outline", "refused_backup_failed", "refused_failed")
+# Scan history (scan_history.py, 2026-12-21, decision D): a scan's record kept; a later scan of a place (a room, an
+# area, a floor), how many scans the place then has (bands), one capture exported twice, what kinds of detail it added
+# (walls, wall tops, openings, stairs, furniture, floor surfaces, lofts the scans show together); the place's card
+# opened, the scan lined up on the known walls or not, changes shown, each answered (accepted, kept, asked again); a scan
+# left out or put back; a room's outline taken or kept as drawn, each Undo, a take refused by its code. Counts only.
+SCAN_HISTORY_WORDS: tuple[str, ...] = ("record", "rescan", "place_2", "place_3_5", "place_6up", "same_capture", "added_walls", "added_tops",
+                                       "added_openings", "added_stairs", "added_furniture", "added_floors", "added_lofts", "compared",
+                                       "lined_up", "not_lined_up", "changes_shown", "change_accepted", "change_kept", "change_asked",
+                                       "dropped", "restored", "taken", "kept_drawn", "undone", "refused_no_outline", "refused_backup_failed",
+                                       "refused_failed")
 SCAN_HISTORY_EVENTS: frozenset[str] = frozenset(f"scan_history:{w}" for w in SCAN_HISTORY_WORDS)
 # The floor-stacking check (floor_stack.py, 2026-12-21): what the Library's line said, once a page (views/floor_stack.js:
 # a floor off, all lined up, unsure, nothing to go on); a floor moved, by the source that said so, by how far in bands,

@@ -206,8 +206,6 @@
 "Measure or line up the scan first, so it can be compared with the older one.": "Meet of lijn de scan eerst uit, zodat hij met de oudere kan worden vergeleken.",
 "There is nothing to undo for this room.": "Er is niets ongedaan te maken voor deze kamer.",
 "{room} now has the new scan's outline.": "{room} heeft nu de omtrek van de nieuwe scan.",
-"What changed: {list}.": "Wat er veranderd is: {list}.",
-"No wall or door changed by more than a scan's own error (5 cm).": "Geen muur of deur is meer veranderd dan de eigen foutmarge van een scan (5 cm).",
 "Drawn {a} m², the new scan {b} m²; their outlines are up to {d} apart.": "Getekend {a} m², de nieuwe scan {b} m²; hun omtrekken liggen tot {d} uit elkaar.",
 "The new scan's outline here covers several rooms, so it can't be taken for one.": "De omtrek van de nieuwe scan beslaat hier meerdere kamers, dus hij kan niet voor één kamer worden overgenomen.",
 "The new scan has no outline of this room alone.": "De nieuwe scan heeft geen omtrek van alleen deze kamer.",
@@ -215,38 +213,12 @@
 "Kept as drawn.": "Behouden zoals getekend.",
 "Take the new outline": "Nieuwe omtrek overnemen",
 "Keep as drawn": "Behouden zoals getekend",
-"What changed since the last scan": "Wat er sinds de vorige scan is veranderd",
 "Comparing the two scans…": "De twee scans vergelijken…",
-"Dashed amber: the older scan's walls. Red: moved or gone. Green: new.": "Gestippeld amber: de muren van de oudere scan. Rood: verschoven of weg. Groen: nieuw.",
-"The older scan kept no walls to compare with (it was added before PadSpan kept them): only each room's drawn outline is compared.": "De oudere scan heeft geen muren bewaard om mee te vergelijken (hij is toegevoegd voordat PadSpan ze bewaarde): alleen de getekende omtrek van elke kamer wordt vergeleken.",
-"Lined up on the older scan's walls and doors: the new scan moves {d} and turns {a}° to sit on them. The house itself doesn't move.": "Uitgelijnd op de muren en deuren van de oudere scan: de nieuwe scan schuift {d} op en draait {a}° om erop te liggen. Het huis zelf beweegt niet.",
-"The new scan couldn't be lined up on the older one's walls, so it is compared where it was placed. Check it lies on its room first.": "De nieuwe scan kon niet op de muren van de oudere worden uitgelijnd, dus hij wordt vergeleken waar hij is geplaatst. Controleer eerst of hij op zijn kamer ligt.",
 "Nothing changes until you press. Receivers, calibration points and furniture stay where they are; a backup is taken first, and Undo takes it back.": "Er verandert niets tot je drukt. Ontvangers, kalibratiepunten en meubels blijven waar ze zijn; eerst wordt een back-up gemaakt, en “Ongedaan maken” neemt het terug.",
 "Added {day}": "Toegevoegd op {day}",
 "corrected {plans}": "corrigeerde {plans}",
 "A new scan of {name} ({day}).": "Een nieuwe scan van {name} ({day}).",
 "A new scan of {name}.": "Een nieuwe scan van {name}.",
-"See what changed": "Bekijken wat er veranderd is",
-"{n} walls moved (up to {d})": {
-"one": "1 muur verschoven ({d})",
-"other": "{n} muren verschoven (tot {d})"
-},
-"{n} walls only in the new scan": {
-"one": "1 muur alleen in de nieuwe scan",
-"other": "{n} muren alleen in de nieuwe scan"
-},
-"{n} walls only in the older scan": {
-"one": "1 muur alleen in de oudere scan",
-"other": "{n} muren alleen in de oudere scan"
-},
-"{n} new doors or doorways": {
-"one": "1 nieuwe deur of deuropening",
-"other": "{n} nieuwe deuren of deuropeningen"
-},
-"{n} doors or doorways gone": {
-"one": "1 deur of deuropening weg",
-"other": "{n} deuren of deuropeningen weg"
-},
 "Line the scan up with its plan first, so the stairs land where they are in the house.": "Lijn de scan eerst uit met zijn plattegrond, zodat de trap terechtkomt waar hij in het huis is.",
 "No floor of the house is where these stairs lead.": "Geen verdieping van het huis ligt waar deze trap naartoe leidt.",
 "Live Aboard is off: turn it on in Settings, Features to keep stairs in the 3D house.": "Live Aboard staat uit: zet het aan in Instellingen, Functies om trappen in het 3D-huis te behouden.",
@@ -276,5 +248,75 @@
 "other": "Deze scan toont {n} trappen."
 },
 "{room} loft": "Tussenverdieping ({room})",
-"Loft": "Tussenverdieping"
+"Loft": "Tussenverdieping",
+"(this scan)": "(deze scan)",
+"Left out: what it saw is not in the place.": "Weggelaten: wat hij zag, hoort niet bij de plek.",
+"The same capture as {name}, exported again: counted once.": "Dezelfde opname als {name}, opnieuw geëxporteerd: één keer geteld.",
+"Added: {list}.": "Toegevoegd: {list}.",
+"Added nothing new.": "Niets nieuws toegevoegd.",
+"Confirmed: {list}.": "Bevestigd: {list}.",
+"It couldn't be lined up on the walls already known, so it stands where it was placed.": "Hij kon niet op de al bekende muren worden uitgelijnd, dus hij staat waar hij is geplaatst.",
+"Put it back": "Weer opnemen",
+"Leave it out": "Weglaten",
+"A wall stands {d} from where the scans before had it.": "Een muur staat {d} van de plek waar de eerdere scans hem hadden.",
+"The stairs are somewhere else in a later scan.": "De trap staat in een latere scan ergens anders.",
+"A piece of furniture is somewhere else in a later scan.": "Een meubelstuk staat in een latere scan ergens anders.",
+"Furniture moves: once you've seen it, the later scan's place is the one kept.": "Meubels worden verplaatst: zodra je het hebt gezien, blijft de positie uit de latere scan.",
+"Walls and stairs need you: take the later scan's, or keep what the place had.": "Bij muren en trappen beslis jij: neem die van de latere scan over, of behoud wat de plek had.",
+"Seen: use where it is now": "Gezien: gebruik waar het nu staat",
+"Take the later scan's": "Die van de latere scan overnemen",
+"Keep what it had": "Behouden wat er was",
+"This place's scans, built on one another": "De scans van deze plek, op elkaar voortgebouwd",
+"Green: the walls the scans know together. Amber: where a wall or a piece was; red: where a later scan has it.": "Groen: de muren die de scans samen kennen. Amber: waar een muur of een stuk stond; rood: waar een latere scan het heeft.",
+"Known together: {list}.": "Samen bekend: {list}.",
+"Each detail seen by one capture so far.": "Elk detail is tot nu toe door maar één opname gezien.",
+"See the place": "De plek bekijken",
+"{n} walls": {
+"one": "1 muur",
+"other": "{n} muren"
+},
+"{n} walls' tops": {
+"one": "1 bovenkant van een muur",
+"other": "{n} bovenkanten van muren"
+},
+"{n} doors and windows": {
+"one": "1 deur of raam",
+"other": "{n} deuren en ramen"
+},
+"{n} doors' heights": {
+"one": "1 deurhoogte",
+"other": "{n} deurhoogtes"
+},
+"{n} pieces of furniture": {
+"one": "1 meubelstuk",
+"other": "{n} meubelstukken"
+},
+"{n} flights of stairs": {
+"one": "1 trap",
+"other": "{n} trappen"
+},
+"{n} floor surfaces": {
+"one": "1 vloeroppervlak",
+"other": "{n} vloeroppervlakken"
+},
+"{n} room labels": {
+"one": "1 kamerlabel",
+"other": "{n} kamerlabels"
+},
+"{n} walls' tops slope or step.": {
+"one": "1 bovenkant van een muur loopt schuin of verspringt.",
+"other": "{n} bovenkanten van muren lopen schuin of verspringen."
+},
+"{n} details seen by two captures or more.": {
+"one": "1 detail gezien door twee opnames of meer.",
+"other": "{n} details gezien door twee opnames of meer."
+},
+"Together the scans show {n} lofts: Review the lofts on the latest scan's row.": {
+"one": "Samen tonen de scans een tussenverdieping: “Tussenverdiepingen bekijken” op de regel van de nieuwste scan.",
+"other": "Samen tonen de scans {n} tussenverdiepingen: “Tussenverdiepingen bekijken” op de regel van de nieuwste scan."
+},
+"{n} changes to look at": {
+"one": "1 wijziging om te bekijken",
+"other": "{n} wijzigingen om te bekijken"
+}
 }

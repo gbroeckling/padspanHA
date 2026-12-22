@@ -506,6 +506,9 @@ Frage gezeichnet. Weichen die Höhen der Geschosse in der Datei um mehr als 0,6 
 gezeichnet, wo beide Enden an die Wände daneben stoßen; sonst bleibt sie eine gerade Linie zwischen
 ihren Enden, wie bisher. Wände werden nie rechtwinklig gemacht: Eine schräge Wand behält ihren
 Winkel.</p>
+<p>Eine Wand, deren Oberkante entlang der Wand schräg verläuft oder springt (eine Decke, die über dem
+offenen Teil eines Raums höher springt), bleibt mit ihrer Oberkante beim Scan. Das 3D-Haus hält eine
+Höhe je Raum, also wird sie dort noch nicht gezeichnet.</p>
 <p>RoomPlan benennt die Räume, die es erkennt (Küche, Schlafzimmer, Wohnzimmer, Esszimmer, Bad).
 Zeichnest du einen Raum auf einem gescannten Grundriss, wird ein gescannter Umriss, dessen Name
 diesen Raum meint, dafür angeboten: <b>Den Umriss verwenden, den der Scan Küche nennt, für …</b>.
@@ -526,29 +529,49 @@ und dreh die Treppe, wenn nötig. Ein Lauf, der dort schon steht, wird nicht dop
 <p>„Behalten“ wartet, bis der Scan an seinem Grundriss ausgerichtet ist, Live Aboard an ist
 (<b>Einstellungen → Funktionen</b>) und du PadSpan Pro oder das Add-on Erweiterte Kartenerstellung hast,
 und sagt, was fehlt.</p>
-<h3 id="scan-verlauf-und-ein-neuer-scan-eines-raums">Scan-Verlauf und ein neuer Scan eines Raums</h3>
-<p>Jeder Scan, den du hinzufügst, behält einen Eintrag: wann, welche Art Datei, was ihn gemacht hat,
-wo die Datei es sagt, die Etage und die Räume, die er abdeckt, wo er hingelegt wurde, seine Wände
-und Türen und die Grundrisse, die nach ihm korrigiert wurden (<b>Größe des Grundrisses prüfen</b>). Die
-Zeile des Scans zeigt das in einer Zeile. Der Eintrag bleibt, wenn der Grundriss des Scans gelöscht
-wird. Scans aus früheren Versionen werden aus ihren Grundrissen gelesen, wie sie sind.</p>
-<p>Ein Scan eines Raums oder einer Etage, die ein früherer Scan schon abgedeckt hat (dieselben Räume,
-oder Umrisse, die sich größtenteils decken), ist ein neuer Scan davon, und seine Zeile sagt <b>Ein
-neuer Scan von …</b>. <b>Was sich geändert hat</b> legt die Wände des älteren Scans (gestrichelt) über den
-neuen, beide im Rahmen des Hauses: Der neue Scan wird an Wänden und Türen des älteren ausgerichtet,
-Möbel zählen nie, und das Haus selbst bewegt sich nicht. Es sagt, wie weit der neue Scan rücken
-musste, um auf dem alten zu liegen, welche Wände sich um mehr als den eigenen Fehler eines Scans
-(5 cm) bewegt haben, welche Wände und Türen nur in einem der beiden sind, und für jeden Raum seine
-gezeichnete Größe gegen die des neuen Scans.</p>
+<h3 id="scan-verlauf-jeder-scan-eines-ortes-baut-auf-den-früheren-auf">Scan-Verlauf: Jeder Scan eines Ortes baut auf den früheren auf</h3>
+<p>Jeder Scan, den du hinzufügst, behält einen Eintrag: wann, welche Art Datei, was ihn gemacht hat, wo
+die Datei es sagt, die Etage und die Räume, die er abdeckt, wo er hingelegt wurde, alles, was er
+gesehen hat (Wände mit ihren Höhen und Oberkanten, Türen, Fenster und Öffnungen mit ihren Höhen,
+Treppen, Möbel, Bodenflächen, Raumnamen) und die Grundrisse, die nach ihm korrigiert wurden
+(<b>Größe des Grundrisses prüfen</b>). Die Zeile des Scans zeigt wann und woher in einer Zeile. Der
+Eintrag bleibt, wenn der Grundriss des Scans gelöscht wird. Scans aus früheren Versionen werden aus
+ihren Grundrissen gelesen, wie sie sind.</p>
+<p>Ein Raum, ein offener Bereich oder eine Etage, die mehr als einmal gescannt wurde, ist ein Ort
+(dieselben Räume, oder Umrisse, die sich größtenteils decken), und seine Scans bauen aufeinander auf,
+der älteste zuerst:</p>
 <ul>
-<li><b>Neuen Umriss übernehmen</b> gibt diesem Raum den Umriss des neuen Scans, nach einer Sicherung, auch
-auf seinem Grundriss, und legt den neuen Scan dorthin, wo er passt. Empfänger, Kalibrierpunkte,
-Signalwände und Möbel bleiben, wo sie sind.</li>
-<li><b>Wie gezeichnet lassen</b> lässt den Raum, wie er ist.</li>
-<li><b>Rückgängig</b> setzt den Raum zurück, solange er so ist, wie das Übernehmen ihn hinterlassen hat.</li>
+<li>Jeder Scan wird an den schon bekannten Wänden und ihren Türen ausgerichtet, im Rahmen des Hauses;
+der erste liegt, wo er hingelegt wurde, und das Haus bewegt sich nie.</li>
+<li>Jedes Detail wird nach seiner Lage zugeordnet (nie nach den IDs der Scan-App, die sich von Scan zu
+Scan ändern): eine Wand innerhalb des eigenen Fehlers eines Scans (5 cm) von einer bekannten Wand,
+eine Tür oder ein Fenster innerhalb 0,5 m, ein Möbel oder eine Treppe derselben Art innerhalb 0,6 m,
+eine Bodenfläche in derselben Höhe, ein Raumname innerhalb 1,5 m.</li>
+<li>Was ein späterer Scan hinzufügt, bleibt, was er teilt, wird bestätigt, und nichts, was ein früherer
+Scan gesehen hat, geht verloren, weil ein späterer es nicht gesehen hat. Eine Wand behält das
+Meiste, was ein Scan von ihr gesehen hat: ihr längstes Stück, ihre höchste Oberkante.</li>
+<li>Zwei Dateien aus einer Aufnahme (ein DXF und das RoomPlan-JSON desselben Scans) sind ein Scan:
+Ihre Wände liegen fast überall auf den Zentimeter übereinander, was zwei getrennte Scans nie tun.</li>
 </ul>
-<p>Ein Scan, dessen Umriss mehrere Räume umfasst (ein offener Grundriss), zeigt seine Unterschiede,
-kann aber keinem einzelnen Raum seinen Umriss geben.</p>
+<p>Die Zeile des Scans sagt <b>Ein neuer Scan von …</b>, und <b>Den Ort ansehen</b> zeichnet, was die Scans
+zusammen wissen, über diesen Scan, sagt, wie viele Details zwei oder mehr Aufnahmen bestätigen,
+listet jeden Scan mit dem, was er hinzugefügt hat (einer, der doppelt exportiert wurde, zählt einmal),
+und sagt, welche Galerien die Scans zusammen zeigen: Die Galeriesuche liest sie alle auf einmal, so
+wird eine Galerie gefunden, die jeder nur zum Teil gesehen hat, und auf der Zeile des neuesten Scans
+unter <b>Galerien ansehen</b> angeboten.</p>
+<ul>
+<li>Eine Wand mehr als 5 cm (und höchstens 0,6 m) neben der Stelle, wo frühere Scans sie hatten, oder
+eine Treppe an anderer Stelle, ist eine Änderung: <b>Die des späteren Scans übernehmen</b> oder <b>Das
+Bisherige behalten</b>. Möbel an anderer Stelle werden auch gezeigt; <b>Gesehen: wo es jetzt steht</b>
+behält die spätere Stelle.</li>
+<li><b>Weglassen</b> nimmt einen Scan aus dem Ort heraus (<b>Wieder aufnehmen</b> holt ihn zurück).</li>
+<li><b>Neuen Umriss übernehmen</b> gibt einem Raum den Umriss des neuen Scans, auf den Ort gelegt, nach
+einer Sicherung, auch auf seinem Grundriss; <b>Wie gezeichnet lassen</b> lässt ihn; <b>Rückgängig</b>
+setzt ihn zurück. Empfänger, Kalibrierpunkte, Signalwände und Möbel bleiben, wo sie sind.</li>
+</ul>
+<p>Vor jeder Antwort wird eine Sicherung angelegt. Ein Scan, dessen Umriss mehrere Räume umfasst (ein
+offener Grundriss), fügt trotzdem seine Details hinzu, kann aber keinem einzelnen Raum seinen Umriss
+geben.</p>
 <h3 id="die-karte-des-saugroboters-auf-einer-etage-mit-räumen">Die Karte des Saugroboters auf einer Etage mit Räumen</h3>
 <p>Hat die Etage schon einen Grundriss und Räume, richtet der Import die Karte des Saugroboters an ihnen
 aus und lässt deine Räume, wie sie sind (bei einer Karte von der Adresse oder der Kartenkamera des

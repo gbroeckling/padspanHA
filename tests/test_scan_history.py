@@ -1,8 +1,10 @@
-"""Scan history (research "House mapping hard cases", build 11 and decision D; the owner agreed on 2026-12-21 that this
-adds a record per scan): one record per room scan added, kept when its plan is deleted; a new scan of the same room or
-floor a proposal in the house's frame, lined up on the older scan's walls and doors, its differences said, a room's
-outline taken from it only on the owner's press (a backup first, Undo), and nothing attached to the house's coordinates
-ever moved.
+"""Scan history and the place (research "House mapping hard cases", build 11 and decision D; the owner agreed on
+2026-12-21 that this adds a record per scan, and asked that "every lidar scan of the same place will have a different set
+of details, make sure they build on each other"): one record per room scan added, kept when its plan is deleted; the
+scans of one place (a room, an area, a floor) built into one model in the house's frame, each detail matched by its
+geometry, what a later scan adds kept, what it confirms counted by capture (one capture exported twice counted once), a
+disagreement shown as a change the owner takes or keeps, the lofts found from the scans together; nothing attached to
+the house's coordinates moved; a room's outline taken only on the owner's press (a backup first, Undo).
 
 Held on the made-up house of tests/test_plan_carry.py (a plan of the main floor with Kitchen and Hall, receivers,
 lights, signal walls, beacons and calibration points) and scans made in code in RoomPlan's JSON encoding. No real house
@@ -54,14 +56,97 @@ def test_lines_are_lined_up_by_a_turn_and_a_shift():
     assert SH.fit_lines([], moving) is None and SH.fit_lines(fixed, [[[0, 0], [0, 0.01]]]) is None
 
 
-def test_the_differences_are_walls_moved_walls_and_doors_new_and_gone():
-    old = _square()
-    new = [old[0], old[1], old[2], [[4.0, 3.12], [0.0, 3.12]], [[6.0, 0.0], [6.0, 3.0]]]     # the back wall 12 cm out, a new wall
-    d = SH.differences(old, new, [[[1.0, 0.0], [1.9, 0.0]]], [[[1.0, 0.0], [1.9, 0.0]], [[0.0, 1.0], [0.0, 1.9]]])
-    assert d["counts"] == {"wall_moved": 1, "wall_new": 1, "door_new": 1}
-    assert next(c for c in d["changes"] if c["kind"] == "wall_moved")["by_m"] == 0.12
-    assert SH.differences(old, old, [], [])["counts"] == {}
-    assert SH.differences(old, [*old[:3], [[4.0, 3.03], [0.0, 3.03]]], [], [])["counts"] == {}    # within a scan's own error
+def _place_scan(i, walls, **more):
+    """A scan as build_place reads it: its details in the house's metres."""
+    return {"id": f"s{i}", "name": f"Scan {i}", "at": str(i), "placed": True, "dropped": False, "day": more.pop("day", None),
+            "details": {"walls": [{"line": [list(a), list(b)], **more.get("heights", {})} for a, b in walls],
+                        **{k: v for k, v in more.items() if k != "heights"}}}
+
+
+def _box(x0, y0, x1, y1):
+    return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+
+
+def test_two_scans_of_one_room_build_on_each_other():
+    """The first saw the walls and the stairs; the second looked up and saw a raised floor, and a door the first missed.
+    The model keeps both, confirms the walls they share, and says what each added."""
+    stairs = {"c": "stairs", "poly": _box(1, 1, 1.9, 2.4), "b": 0.0, "h": 2.6}
+    a = _place_scan(1, _square(), objects=[stairs])
+    wider = [[[p[0] + (0.02 if p[0] > 2 else -0.02), p[1]] for p in q] for q in _square()]     # another capture: 4 cm wider, within 5 cm
+    b = _place_scan(2, wider, floors=[{"poly": _box(0, 0, 1.5, 3), "h": 2.7}],
+                    openings=[{"line": [[1.0, 0.0], [1.9, 0.0]], "kind": "door"}])
+    m = SH.build_place([a, b])
+    assert len(m["walls"]) == 4 and all(w["captures"] == 2 and w["seen_by"] == ["s1", "s2"] for w in m["walls"])
+    assert [o["c"] for o in m["objects"]] == ["stairs"] and m["objects"][0]["seen_by"] == ["s1"], "nothing seen before is lost"
+    assert len(m["floors"]) == 1 and len(m["openings"]) == 1 and m["changes"] == []
+    rows = {r["id"]: r for r in m["scans"]}
+    assert rows["s1"]["added"] == {"walls": 4, "stairs": 1} and rows["s2"]["added"] == {"floors": 1, "openings": 1} and rows["s2"]["confirmed"] == {"walls": 4}
+
+
+def test_a_wall_further_off_than_a_scans_own_error_is_a_change_never_merged():
+    a = _place_scan(1, _square())
+    b = _place_scan(2, _square()[:3] + [[[4.0, 3.15], [0.0, 3.15]]])          # the back wall 15 cm further out
+    m = SH.build_place([a, b])
+    (c,) = m["changes"]
+    assert c["kind"] == "wall_moved" and c["by_m"] == 0.15 and c["scan"] == "s2"
+    assert any(w["line"][0][1] == 3.0 and w["line"][1][1] == 3.0 for w in m["walls"]), "the model keeps what it had"
+    took = SH.build_place([a, b], {"accepted": [c["key"]]})
+    assert took["changes"] == [] and any(abs(w["line"][0][1] - 3.15) < 1e-6 for w in took["walls"])
+    assert SH.build_place([a, b], {"kept": [c["key"]]})["changes"] == []
+    assert SH.build_place([a, _place_scan(2, _square()[:3] + [[[4.0, 3.03], [0.0, 3.03]]])])["changes"] == [], "3 cm is a scan's own error"
+
+
+def test_one_capture_exported_twice_counts_once_and_another_day_is_another_capture():
+    a = _place_scan(1, _square(), day="2026-12-21")
+    b = _place_scan(2, _square())                     # the same capture in another file: no day said
+    m = SH.build_place([a, b])
+    assert m["scans"][1]["same_capture_as"] == "s1" and all(w["captures"] == 1 for w in m["walls"])
+    other = SH.build_place([a, _place_scan(2, _square(), day="2026-12-28")])
+    assert "same_capture_as" not in other["scans"][1] and all(w["captures"] == 2 for w in other["walls"])
+    near = SH.build_place([a, _place_scan(2, [[[p[0] + 0.03, p[1]] for p in q] for q in _square()[:2]] + _square()[2:])])
+    assert "same_capture_as" not in near["scans"][1], "3 cm apart: two captures that agree"
+
+
+def test_furniture_found_elsewhere_is_a_gentle_change_the_later_place_kept_once_seen():
+    sofa = lambda x: {"c": "sofa", "poly": _box(x, 1, x + 2, 2), "b": 0.0, "h": 0.8}  # noqa: E731
+    a, b = _place_scan(1, _square(), objects=[sofa(0.2)]), _place_scan(2, _square(), objects=[sofa(1.8)])
+    (c,) = SH.build_place([a, b])["changes"]
+    assert c["kind"] == "furniture_moved" and c["what"] == "sofa"
+    seen = SH.build_place([a, b], {"accepted": [c["key"]]})
+    assert len(seen["objects"]) == 1 and seen["objects"][0]["poly"][0][0] == 1.8
+
+
+def test_a_dropped_scan_adds_nothing_and_put_back_it_does():
+    a, b = _place_scan(1, _square()), _place_scan(2, _square(), floors=[{"poly": _box(0, 0, 1, 1), "h": 2.7}])
+    assert SH.build_place([a, {**b, "dropped": True}])["floors"] == [] and len(SH.build_place([a, b])["floors"]) == 1
+
+
+def test_a_loft_seen_partly_in_two_scans_is_found_from_both_together():
+    """One scan looked along the room and saw the railings, but never up (every wall cut at the lofts' underside): which
+    side the lofts are on, it can't say. The other saw the walls' full heights, but no railing. Each alone is a hint;
+    together, the loft finder (its own input: the place's heights as one scan's) finds the two lofts."""
+    from custom_components.padspan_ha import loft_finder as LF
+    from custom_components.padspan_ha import plan_file_import as PF
+    from custom_components.padspan_ha import roomplan_import as RP
+    from tests.test_scan_lofts import UNDER, _doc, _floor, _objects, _outer, _rails_below, _wall
+    from tests.test_scan_lofts import _bytes as lbytes
+    room = [((0, 0), (3, 0)), ((3, 0), (7.5, 0)), ((7.5, 0), (10, 0)), ((10, 0), (10, 3.5)), ((10, 3.5), (10, 6)), ((10, 6), (3, 6)), ((3, 6), (0, 6)), ((0, 6), (0, 0))]
+    base = [_floor([(0, 0), (10, 0), (10, 6), (0, 6)], 0.0)]
+    looked_along = _doc([_wall(a, b, 0, UNDER) for a, b in room] + _rails_below(), base, _objects(stairs=False, upto=4))
+    looked_up = _doc(_outer(), base, _objects(stairs=False, upto=4))
+    scans = []
+    for i, doc in enumerate((looked_along, looked_up), 1):
+        raw = lbytes(doc)
+        p = PF.parse_plan_file(raw)
+        fr = RP.plan_frame(p)
+        assert LF.find_lofts(p["scan3d"])["lofts"] == [], "alone, no loft"
+        rec = SH.build_record(raw=raw, parsed=p, frame=fr, map_id=f"s{i}", name="", floor_id="main", rooms=[], placement=None)
+        t = {"origin_x_m": fr["shift_m"][0], "origin_y_m": fr["shift_m"][1], "rotation_rad": 0.0, "scale_x_m": fr["across_m"], "scale_y_m": fr["down_m"]}
+        scans.append({"id": f"s{i}", "at": str(i), "placed": True, "dropped": False, "details": SH._house_details(rec, t)})
+    m = SH.build_place(scans)
+    assert m["scans"][1]["added"].get("tops") and m["changes"] == []
+    got = LF.find_lofts(SH.combined_heights(m))
+    assert len(got["lofts"]) == 2 and {lf["confidence"] for lf in got["lofts"]} == {"medium"}
 
 
 def test_the_record_keeps_the_scan_in_its_pictures_fractions_and_what_made_it():
@@ -69,6 +154,9 @@ def test_the_record_keeps_the_scan_in_its_pictures_fractions_and_what_made_it():
     from custom_components.padspan_ha import roomplan_import as RP
     doc = _room()
     doc["coreModel"] = ""
+    for i, k in enumerate(("walls", "doors", "windows", "floors", "objects")):
+        for j, e in enumerate(doc[k]):
+            e["identifier"] = f"00000000-0000-0000-{i:04d}-{j:012d}"
     raw = _bytes(doc)
     p = PF.parse_plan_file(raw)
     frame = RP.plan_frame(p)
@@ -76,6 +164,9 @@ def test_the_record_keeps_the_scan_in_its_pictures_fractions_and_what_made_it():
     assert rec["id"].startswith("imp_") and rec["file"] == "json" and rec["app"] == "RoomPlan" and len(rec["sha"]) == 16
     assert len(rec["walls"]) == 4 and all(0 <= v <= 1 for q in rec["walls"] for v in q) and len(rec["doors"]) == 1 and len(rec["outlines"]) == 1
     assert rec["level"] is None and rec["rescan_of"] is None and rec["corrected"] == [] and rec["placement"] == {"scale_x_m": 5.0}
+    d = rec["s3"]
+    assert len(d["walls"]) == 4 and all(w["top"] == 2.5 and w["foot"] == 0.0 for w in d["walls"]) and [o["kind"] for o in d["openings"]] == ["door", "window"]
+    assert {o["sill"] for o in d["openings"]} == {0.0, 1.0} and [o["c"] for o in d["objects"]] == ["table"] and d["sections"][0]["l"] == "Kitchen"
 
 
 # ═══ the house ════════════════════════════════════════════════════════════════
@@ -122,23 +213,46 @@ def test_each_scan_gets_a_record_and_a_new_scan_of_the_same_room_is_a_rescan(mon
     assert second["rescan_of"]["name"] == first["map"]["name"] and len(ms.data[SH.KEY]) == 2
     rec = next(r for r in ms.data[SH.KEY].values() if r["map_id"] == second["map"]["id"])
     assert rec["rooms"] == ["Kitchen"] and rec["rescan_of"] == next(r["id"] for r in ms.data[SH.KEY].values() if r["map_id"] == first["map"]["id"])
-    assert _counts(h) == {"record": 2, "rescan": 1}
+    assert _counts(h)["record"] == 2 and _counts(h)["rescan"] == 1 and _counts(h)["place_2"] == 1
     hist = _call(SH.ws_scan_history, h, conn)
     assert hist["ok"] is True and hist["scans"][second["map"]["id"]]["rescan_of"]["gone"] is False and hist["scans"][first["map"]["id"]]["rescan_of"] is None
 
 
-def test_the_comparison_lines_the_new_scan_up_on_the_old_and_says_what_changed_writing_nothing(monkeypatch, tmp_path, disk):  # noqa: F811
+def test_the_places_card_lines_the_new_scan_up_and_says_what_it_added_and_changed_writing_nothing(monkeypatch, tmp_path, disk):  # noqa: F811
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
-    _upload(h, conn, _scan())
+    first = _upload(h, conn, _scan())
     second = _upload(h, conn, _scan(4.3, back_door=True))
     before = json.dumps([mdl.data, ms.data, cal.data], sort_keys=True, default=str)
     pv = _call(SH.ws_scan_rescan_preview, h, conn, map_id=second["map"]["id"])
-    assert pv["ok"] is True and pv["rescan"] is True and pv["lined_up"]["ok"] is True and pv["lined_up"]["score"] >= SH.REG_MIN
-    assert pv["counts"].get("wall_moved") and any(c["kind"] == "wall_moved" and c["by_m"] == pytest.approx(0.3, abs=0.03) for c in pv["drawing"]["changes"])
-    assert pv["counts"].get("door_new") and len(pv["drawing"]["old"]) == 4
+    assert pv["ok"] is True and pv["rescan"] is True and pv["lined_up"]["ok"] is True and pv["this"] != pv["place"]
+    assert [x["name"] for x in pv["scans"]] == [first["map"]["name"], second["map"]["name"]] and pv["scans"][1]["added"].get("openings")
+    (c,) = [c for c in pv["changes"] if c["kind"] == "wall_moved"]
+    assert c["by_m"] == pytest.approx(0.3, abs=0.03) and len(c["to"]) == 2
+    assert pv["known"]["walls"]["agreed"] >= 2 and len(pv["drawing"]["walls"]) >= 4
     (room,) = pv["rooms"]
     assert room["room"] == "Kitchen" and room["can_take"] is True and room["area_new"] == pytest.approx(12.9, abs=0.05) and room["state"] == "open"
     assert json.dumps([mdl.data, ms.data, cal.data], sort_keys=True, default=str) == before
+
+
+def test_a_change_answered_and_a_scan_left_out_are_kept_after_a_backup_never_touching_the_house(monkeypatch, tmp_path, disk):  # noqa: F811
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    _upload(h, conn, _scan())
+    sid = _upload(h, conn, _scan(4.3))["map"]["id"]
+    house, n = json.dumps([mdl.room_geometry_m(), _attached(mdl, cal)], sort_keys=True), len(_backups(tmp_path))
+    pv = _call(SH.ws_scan_rescan_preview, h, conn, map_id=sid)
+    key = next(c["key"] for c in pv["changes"] if c["kind"] == "wall_moved")
+    assert _call(SH.ws_scan_place_change, h, conn, map_id=sid, key=key, answer="accept") == {"ok": True}
+    assert not any(c["key"] == key for c in _call(SH.ws_scan_rescan_preview, h, conn, map_id=sid)["changes"])
+    assert _call(SH.ws_scan_place_change, h, conn, map_id=sid, key=key, answer="ask") == {"ok": True}
+    assert any(c["key"] == key for c in _call(SH.ws_scan_rescan_preview, h, conn, map_id=sid)["changes"])
+    first = pv["scans"][0]["id"]
+    assert _call(SH.ws_scan_place_drop, h, conn, map_id=sid, scan=first, drop=True) == {"ok": True, "dropped": [first]}
+    assert _call(SH.ws_scan_rescan_preview, h, conn, map_id=sid)["scans"][0]["dropped"] is True
+    assert _call(SH.ws_scan_place_drop, h, conn, map_id=sid, scan=first, drop=False) == {"ok": True, "dropped": []}
+    assert _call(SH.ws_scan_place_drop, h, conn, map_id=sid, scan="imp_nothere", drop=True)["code"] == "not_in_place"
+    assert len(_backups(tmp_path)) > n and json.dumps([mdl.room_geometry_m(), _attached(mdl, cal)], sort_keys=True) == house
+    assert {k: v for k, v in _counts(h).items() if k in ("change_accepted", "change_asked", "dropped", "restored")} == \
+        {"change_accepted": 1, "change_asked": 1, "dropped": 1, "restored": 1}
 
 
 def test_take_gives_the_room_the_new_outline_after_a_backup_and_nothing_attached_moves(monkeypatch, tmp_path, disk):  # noqa: F811
@@ -188,13 +302,13 @@ def test_keep_as_drawn_writes_nothing_to_the_house_and_undo_asks_again(monkeypat
 def test_a_first_scan_is_no_rescan_and_its_record_outlives_its_plan(monkeypatch, tmp_path, disk):  # noqa: F811
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     first = _upload(h, conn, _scan())
-    assert _call(SH.ws_scan_rescan_preview, h, conn, map_id=first["map"]["id"]) == {"ok": True, "rescan": False}
+    assert _call(SH.ws_scan_rescan_preview, h, conn, map_id=first["map"]["id"])["rescan"] is False
     from tests.test_house3d_store import _run
     _run(ms.async_delete_map(first["map"]["id"]))
     second = _upload(h, conn, _scan(4.3))
     assert second["rescan_of"]["name"] == first["map"]["name"]
     pv = _call(SH.ws_scan_rescan_preview, h, conn, map_id=second["map"]["id"])
-    assert pv["rescan"] is True and pv["old"]["gone"] is True and pv["counts"].get("wall_moved")
+    assert pv["rescan"] is True and len(pv["scans"]) == 2 and any(c["kind"] == "wall_moved" for c in pv["changes"])
 
 
 def test_scans_added_before_records_were_kept_are_read_from_their_plans(monkeypatch, tmp_path, disk):  # noqa: F811
@@ -216,3 +330,29 @@ def test_the_plans_corrected_from_a_scan_are_its_history(monkeypatch, tmp_path, 
     assert got == [{"plan": ms.get_map("n1")["name"], "at": "2026-12-21T10:00:00Z", "state": "made"}]
     mdl.data.pop("scan_corrections")
     assert _call(SH.ws_scan_history, h, conn)["scans"][sid]["corrected"][0]["state"] == "not_last"
+
+
+def test_a_later_scan_gets_the_lofts_its_place_shows_together_on_its_own_record(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Uploaded one after the other on the same room: the first scan saw the railings and never looked up, the second saw
+    the walls' heights and no railing. The second's record gets the lofts the two show together, for its own card (the
+    lofts' Keep); nothing is written to the house."""
+    from tests.test_scan_lofts import UNDER, _doc, _floor, _objects, _outer, _rails_below, _wall
+    from tests.test_scan_lofts import _bytes as lbytes
+    from tests.test_scan_lofts import _house as lofts_house
+    h, conn, mdl, ms, cal = lofts_house(monkeypatch, tmp_path, disk)
+    ms.maps_dir = tmp_path
+    ms.data["maps"] = [m for m in ms.data["maps"] if m.get("id") != "s9"]      # its own scan of the room: these two alone here
+    mdl.data["map_transforms"].pop("s9", None)
+    room = [((0, 0), (3, 0)), ((3, 0), (7.5, 0)), ((7.5, 0), (10, 0)), ((10, 0), (10, 3.5)), ((10, 3.5), (10, 6)), ((10, 6), (3, 6)), ((3, 6), (0, 6)), ((0, 6), (0, 0))]
+    base = [_floor([(0, 0), (10, 0), (10, 6), (0, 6)], 0.0)]
+    along = _doc([_wall(a, b, 0, UNDER) for a, b in room] + _rails_below(), base, _objects(stairs=False, upto=4))
+    up = _doc(_outer(), base, _objects(stairs=False, upto=4))
+    rooms = json.dumps(mdl.room_geometry_m(), sort_keys=True)
+    b64 = lambda d: base64.b64encode(lbytes(d)).decode("ascii")  # noqa: E731
+    one = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=b64(along), name="")
+    two = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=b64(up), name="")
+    assert one["ok"] and two["ok"] and two["rescan_of"]["name"] == one["map"]["name"]
+    assert "lofts" not in ms.get_map(one["map"]["id"])["scan"], "alone, the first shows none"
+    sc = ms.get_map(two["map"]["id"])["scan"]
+    assert len(sc["lofts"]) == 2 and sc["lofts_from"] == 2 and sc["lofts_pose"]
+    assert json.dumps(mdl.room_geometry_m(), sort_keys=True) == rooms and _counts(h).get("added_lofts") == 1

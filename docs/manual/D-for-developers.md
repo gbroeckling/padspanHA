@@ -125,7 +125,7 @@ between versions. For automations, use the entities, services and events in
 [chapter 14](14-home-assistant-reference.md). More: [Websocket API](../02_WEBSOCKET_API.md).
 
 <!-- generated:websocket (scripts/build_manual_reference.py) -->
-349 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
+351 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
 
 | Command | Fields | Administrator | Module | What it does (its handler's first sentence, or a line written for this table) |
 |---|---|---|---|---|
@@ -389,8 +389,10 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/scan_lofts_not` | `map_id`, `loft` | always | `scan_lofts.py` | Set a loft a room scan suggested aside (Not a loft): nothing in the house changes. |
 | `padspan_ha/scan_lofts_preview` | `map_id`, `bases` (optional) | always | `scan_lofts.py` | The lofts found in a room scan and what Keep would do with each: the floor it goes on and its room, or why not. |
 | `padspan_ha/scan_lofts_undo` | `map_id`, `loft` | always | `scan_lofts.py` | Undo a loft's Keep (what it wrote, while still as it left it) or its Not a loft. |
+| `padspan_ha/scan_place_change` | `map_id`, `key`, `answer` | always | `scan_history.py` | Answer a change a later scan shows (a wall moved, furniture or stairs found elsewhere): take the later one, keep what the place had, or ask… |
+| `padspan_ha/scan_place_drop` | `map_id`, `scan`, `drop` | always | `scan_history.py` | Leave one scan's contribution out of its place's model, or put it back (a backup first): the house is not changed. |
 | `padspan_ha/scan_rescan_keep` | `map_id`, `room` | always | `scan_history.py` | Keep a room as drawn against a new scan of it: nothing in the house changes. |
-| `padspan_ha/scan_rescan_preview` | `map_id` | always | `scan_history.py` | A new scan of a room or floor against the older one, in the house's frame: how they line up, what changed, and what each room would take. |
+| `padspan_ha/scan_rescan_preview` | `map_id` | always | `scan_history.py` | The place a scan belongs to, every scan of it built on the ones before in the house's frame: its scans and what each added, the changes wai… |
 | `padspan_ha/scan_rescan_take` | `map_id`, `room` | always | `scan_history.py` | Take a new scan's outline for one room, after a backup; the new scan laid where it lines up with the older one. |
 | `padspan_ha/scan_rescan_undo` | `map_id`, `room` | always | `scan_history.py` | Undo a room's answer to a new scan: a take put back while still as it left it, a Keep as drawn asked again. |
 | `padspan_ha/scan_stairs_keep` | `map_id`, `stairs` | always | `scan_stairs.py` | Keep stairs a room scan shows as a stairs piece of the 3D house, after a backup. |

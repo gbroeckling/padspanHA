@@ -206,8 +206,6 @@
 "Measure or line up the scan first, so it can be compared with the older one.": "Mesurez ou alignez d’abord le scan, pour qu’il puisse être comparé à l’ancien.",
 "There is nothing to undo for this room.": "Il n’y a rien à annuler pour cette pièce.",
 "{room} now has the new scan's outline.": "{room} a maintenant le contour du nouveau scan.",
-"What changed: {list}.": "Ce qui a changé : {list}.",
-"No wall or door changed by more than a scan's own error (5 cm).": "Aucun mur ni aucune porte n’a changé de plus que l’erreur propre d’un scan (5 cm).",
 "Drawn {a} m², the new scan {b} m²; their outlines are up to {d} apart.": "Dessinée : {a} m², nouveau scan : {b} m² ; leurs contours s’écartent jusqu’à {d}.",
 "The new scan's outline here covers several rooms, so it can't be taken for one.": "Le contour du nouveau scan couvre ici plusieurs pièces : il ne peut donc pas être repris pour une seule.",
 "The new scan has no outline of this room alone.": "Le nouveau scan n’a pas de contour de cette seule pièce.",
@@ -215,38 +213,12 @@
 "Kept as drawn.": "Gardée telle que dessinée.",
 "Take the new outline": "Reprendre le nouveau contour",
 "Keep as drawn": "Garder tel que dessiné",
-"What changed since the last scan": "Ce qui a changé depuis le dernier scan",
 "Comparing the two scans…": "Comparaison des deux scans…",
-"Dashed amber: the older scan's walls. Red: moved or gone. Green: new.": "Pointillés ambre : les murs de l’ancien scan. Rouge : déplacé ou disparu. Vert : nouveau.",
-"The older scan kept no walls to compare with (it was added before PadSpan kept them): only each room's drawn outline is compared.": "L’ancien scan n’a gardé aucun mur à comparer (il a été ajouté avant que PadSpan ne les garde) : seul le contour dessiné de chaque pièce est comparé.",
-"Lined up on the older scan's walls and doors: the new scan moves {d} and turns {a}° to sit on them. The house itself doesn't move.": "Aligné sur les murs et les portes de l’ancien scan : le nouveau scan se déplace de {d} et tourne de {a}° pour s’y poser. La maison elle-même ne bouge pas.",
-"The new scan couldn't be lined up on the older one's walls, so it is compared where it was placed. Check it lies on its room first.": "Le nouveau scan n’a pas pu être aligné sur les murs de l’ancien : il est donc comparé là où il a été placé. Vérifiez d’abord qu’il repose sur sa pièce.",
 "Nothing changes until you press. Receivers, calibration points and furniture stay where they are; a backup is taken first, and Undo takes it back.": "Rien ne change tant que vous n’appuyez pas. Les récepteurs, les points d’étalonnage et les meubles restent où ils sont ; une sauvegarde est faite d’abord, et « Annuler » reprend le changement.",
 "Added {day}": "Ajouté le {day}",
 "corrected {plans}": "a corrigé {plans}",
 "A new scan of {name} ({day}).": "Un nouveau scan de {name} ({day}).",
 "A new scan of {name}.": "Un nouveau scan de {name}.",
-"See what changed": "Voir ce qui a changé",
-"{n} walls moved (up to {d})": {
-"one": "1 mur déplacé ({d})",
-"other": "{n} murs déplacés (jusqu’à {d})"
-},
-"{n} walls only in the new scan": {
-"one": "1 mur seulement dans le nouveau scan",
-"other": "{n} murs seulement dans le nouveau scan"
-},
-"{n} walls only in the older scan": {
-"one": "1 mur seulement dans l’ancien scan",
-"other": "{n} murs seulement dans l’ancien scan"
-},
-"{n} new doors or doorways": {
-"one": "1 nouvelle porte ou ouverture",
-"other": "{n} nouvelles portes ou ouvertures"
-},
-"{n} doors or doorways gone": {
-"one": "1 porte ou ouverture disparue",
-"other": "{n} portes ou ouvertures disparues"
-},
 "Line the scan up with its plan first, so the stairs land where they are in the house.": "Alignez d’abord le scan sur son plan, pour que l’escalier se place là où il est dans la maison.",
 "No floor of the house is where these stairs lead.": "Aucun étage de la maison n’est là où mène cet escalier.",
 "Live Aboard is off: turn it on in Settings, Features to keep stairs in the 3D house.": "Live Aboard est désactivé : activez-le dans Paramètres, Fonctions pour garder des escaliers dans la maison 3D.",
@@ -276,5 +248,75 @@
 "other": "Ce scan montre {n} escaliers."
 },
 "{room} loft": "Mezzanine ({room})",
-"Loft": "Mezzanine"
+"Loft": "Mezzanine",
+"(this scan)": "(ce scan)",
+"Left out: what it saw is not in the place.": "Laissé de côté : ce qu’il a vu ne fait pas partie du lieu.",
+"The same capture as {name}, exported again: counted once.": "La même capture que {name}, exportée de nouveau : comptée une fois.",
+"Added: {list}.": "Ajouté : {list}.",
+"Added nothing new.": "Rien de nouveau ajouté.",
+"Confirmed: {list}.": "Confirmé : {list}.",
+"It couldn't be lined up on the walls already known, so it stands where it was placed.": "Il n’a pas pu être aligné sur les murs déjà connus : il reste donc là où il a été placé.",
+"Put it back": "Le réintégrer",
+"Leave it out": "Le laisser de côté",
+"A wall stands {d} from where the scans before had it.": "Un mur se trouve à {d} de l’endroit où les scans précédents le plaçaient.",
+"The stairs are somewhere else in a later scan.": "L’escalier est ailleurs dans un scan plus récent.",
+"A piece of furniture is somewhere else in a later scan.": "Un meuble est ailleurs dans un scan plus récent.",
+"Furniture moves: once you've seen it, the later scan's place is the one kept.": "Les meubles bougent : une fois que vous l’avez vu, c’est l’emplacement du scan plus récent qui est gardé.",
+"Walls and stairs need you: take the later scan's, or keep what the place had.": "Pour les murs et les escaliers, c’est vous qui décidez : reprenez ceux du scan plus récent, ou gardez ce que le lieu avait.",
+"Seen: use where it is now": "Vu : garder sa place actuelle",
+"Take the later scan's": "Reprendre celui du scan plus récent",
+"Keep what it had": "Garder l’existant",
+"This place's scans, built on one another": "Les scans de ce lieu, construits les uns sur les autres",
+"Green: the walls the scans know together. Amber: where a wall or a piece was; red: where a later scan has it.": "Vert : les murs que les scans connaissent ensemble. Ambre : là où se trouvait un mur ou un meuble ; rouge : là où un scan plus récent le place.",
+"Known together: {list}.": "Connu ensemble : {list}.",
+"Each detail seen by one capture so far.": "Chaque détail n’a été vu jusqu’ici que par une seule capture.",
+"See the place": "Voir le lieu",
+"{n} walls": {
+"one": "1 mur",
+"other": "{n} murs"
+},
+"{n} walls' tops": {
+"one": "1 haut de mur",
+"other": "{n} hauts de mur"
+},
+"{n} doors and windows": {
+"one": "1 porte ou fenêtre",
+"other": "{n} portes et fenêtres"
+},
+"{n} doors' heights": {
+"one": "1 hauteur de porte",
+"other": "{n} hauteurs de porte"
+},
+"{n} pieces of furniture": {
+"one": "1 meuble",
+"other": "{n} meubles"
+},
+"{n} flights of stairs": {
+"one": "1 volée d’escalier",
+"other": "{n} volées d’escalier"
+},
+"{n} floor surfaces": {
+"one": "1 surface de sol",
+"other": "{n} surfaces de sol"
+},
+"{n} room labels": {
+"one": "1 nom de pièce",
+"other": "{n} noms de pièce"
+},
+"{n} walls' tops slope or step.": {
+"one": "1 haut de mur est en pente ou en escalier.",
+"other": "{n} hauts de mur sont en pente ou en escalier."
+},
+"{n} details seen by two captures or more.": {
+"one": "1 détail vu par deux captures ou plus.",
+"other": "{n} détails vus par deux captures ou plus."
+},
+"Together the scans show {n} lofts: Review the lofts on the latest scan's row.": {
+"one": "Ensemble, les scans montrent une mezzanine : « Voir les mezzanines » sur la ligne du scan le plus récent.",
+"other": "Ensemble, les scans montrent {n} mezzanines : « Voir les mezzanines » sur la ligne du scan le plus récent."
+},
+"{n} changes to look at": {
+"one": "1 changement à examiner",
+"other": "{n} changements à examiner"
+}
 }

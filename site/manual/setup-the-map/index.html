@@ -452,6 +452,8 @@ without asking. Where the file's storey heights and your <b>Floor Heights</b> di
 <p>A wall the scan saw as curved is drawn as short straight pieces along its curve where both its ends
 meet the walls beside it; otherwise it stays a straight line between its ends, as before. Walls are
 never squared: an angled wall keeps its angle.</p>
+<p>A wall whose top slopes or steps along it (a ceiling stepping up over the open part of a room) is
+kept with the scan, top and all. The 3D house holds one height a room, so it isn't drawn there yet.</p>
 <p>RoomPlan labels the rooms it recognises (kitchen, bedroom, living room, dining room, bathroom). When
 you draw a room on a scanned plan, a scanned outline whose label names that room is offered for it:
 <b>Use the outline the scan calls Kitchen for …</b>. Nothing is renamed.</p>
@@ -470,27 +472,44 @@ if not. A flight already standing there is not added twice.</li>
 </ul>
 <p>Keep waits until the scan is lined up with its plan, Live Aboard is on (<b>Settings → Features</b>), and
 you have PadSpan Pro or the Advanced map creation add-on, and says which.</p>
-<h3 id="scan-history-and-a-new-scan-of-a-room">Scan history and a new scan of a room</h3>
+<h3 id="scan-history-every-scan-of-a-place-builds-on-the-ones-before">Scan history: every scan of a place builds on the ones before</h3>
 <p>Each scan you add keeps a record: when, the kind of file, what made it where the file says, the
-floor and rooms it covers, where it was placed, its walls and doors, and the plans corrected from it
-(<b>Check the plan's size</b>). The scan's row shows it in one line. The record stays when the scan's
-plan is deleted. Scans added before this version are read from their plans as they are.</p>
-<p>A scan of a room or floor that an earlier scan covered (the same rooms, or outlines that mostly cover
-each other) is a new scan of it, and its row says <b>A new scan of …</b>. <b>See what changed</b> lays the
-older scan's walls (dashed) over the new scan, both in the house's own frame: the new scan is lined
-up on the older one's walls and doors, furniture never counted, and the house itself doesn't move.
-It says how far the new scan had to move to sit on the old one, which walls moved by more than a
-scan's own error (5 cm), which walls and doors are only in one of them, and for each room its drawn
-size against the new scan's.</p>
+floor and rooms it covers, where it was placed, everything it saw (walls with their heights and tops,
+doors, windows and openings with their heights, stairs, furniture, floor surfaces, room labels) and
+the plans corrected from it (<b>Check the plan's size</b>). The scan's row shows when and from what in
+one line. The record stays when the scan's plan is deleted. Scans added before this version are read
+from their plans as they are.</p>
+<p>A room, an open area or a floor scanned more than once is one place (the same rooms, or outlines that
+mostly cover each other), and its scans build on one another, oldest first:</p>
 <ul>
-<li><b>Take the new outline</b> gives that room the new scan's outline, after a backup, on its plan too,
-and lays the new scan where it lines up. Receivers, calibration points, signal walls and furniture
-stay where they are.</li>
-<li><b>Keep as drawn</b> leaves the room as it is.</li>
-<li><b>Undo</b> puts the room back while it is as the take left it.</li>
+<li>Each scan is lined up on the walls already known and their doors, in the house's own frame; the
+first lies where it was placed, and the house never moves.</li>
+<li>Each detail is matched by where it is (never by the scanning app's own ids, which change between
+scans): a wall within a scan's own error (5 cm) of a known wall, a door or window within 0.5 m, a
+piece of furniture or a stair of the same kind within 0.6 m, a floor surface at the same height, a
+room label within 1.5 m.</li>
+<li>What a later scan adds is kept, what it shares is confirmed, and nothing an earlier scan saw is
+lost because a later one missed it. A wall keeps the most any scan saw of it: its longest stretch,
+its highest top.</li>
+<li>Two files exported from one capture (a DXF and the RoomPlan JSON of the same scan) are one scan:
+their walls line up to the centimetre nearly everywhere, which two separate scans never do.</li>
 </ul>
-<p>A scan whose outline covers several rooms (an open plan) shows its differences, but can't give one
-room its outline.</p>
+<p>The scan's row says <b>A new scan of …</b>, and <b>See the place</b> draws what the scans know together
+over this scan, says how many details two captures or more confirm, lists each scan with what it
+added (one exported twice counted once), and says the lofts the scans show together: the loft finder
+reads them all at once, so a loft each saw only part of is found, and offered on the latest scan's row
+under <b>Review the lofts</b>.</p>
+<ul>
+<li>A wall further than 5 cm (and within 0.6 m) from where earlier scans had it, or stairs found
+elsewhere, is a change: <b>Take the later scan's</b> or <b>Keep what it had</b>. Furniture found
+elsewhere is shown too; <b>Seen: use where it is now</b> keeps the later place.</li>
+<li><b>Leave it out</b> takes one scan out of the place (<b>Put it back</b> returns it).</li>
+<li><b>Take the new outline</b> gives a room the new scan's outline, laid on the place, after a backup, on
+its plan too; <b>Keep as drawn</b> leaves it; <b>Undo</b> puts it back. Receivers, calibration points,
+signal walls and furniture stay where they are.</li>
+</ul>
+<p>A backup comes before every answer. A scan whose outline covers several rooms (an open plan) still adds
+its details, but can't give one room its outline.</p>
 <h3 id="the-robovacs-map-on-a-floor-with-rooms">The robovac's map on a floor with rooms</h3>
 <p>When the floor already has a plan and rooms, the import lines the robovac's map up with them and
 keeps your rooms as they are (a map read from the robovac's address or its map camera; a map file

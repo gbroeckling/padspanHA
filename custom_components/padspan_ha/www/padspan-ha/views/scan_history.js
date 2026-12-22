@@ -3,12 +3,15 @@
 // Licensed under the GNU General Public License v3.0
 // See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
 //
-// A room scan's history (scan_history.py; research "House mapping hard cases", build 11 and decision D: one record per
-// scan). On each scan's row in Mapping → Library: one quiet line, when it came and from what, and the plans corrected
-// from it. A new scan of a room or floor scanned before says so; opened, its card lays the older scan's walls over the
-// new one, both in the house's frame (lined up on walls and doors, nothing in the house moved), says what changed, and
-// for each room offers Take the new outline (a backup first; Undo) or Keep as drawn. Nothing for a non-admin, in Sample
-// or on a wall screen. Its words are the "lineup" group's.
+// A room scan's history and its place (scan_history.py; research "House mapping hard cases", build 11 and decision D;
+// the owner, 2026-12-21: "every lidar scan of the same place will have a different set of details, make sure they build
+// on each other"). On each scan's row in Mapping → Library: one quiet line, when it came and from what, and the plans
+// corrected from it. A scan of a place scanned before (a room, an open area, a floor) says so; opened, the place's card
+// draws what its scans know together over this scan, lists each scan with what it added (one capture exported twice
+// counted once), says the lofts they show together, lists the changes a later scan shows (a wall moved, furniture or
+// stairs found elsewhere) for the owner to take or keep, lets a scan be left out (or put back), and for each room offers
+// Take the new outline (a backup first; Undo) or Keep as drawn. Nothing in the house moves on its own. Nothing for a
+// non-admin, in Sample or on a wall screen. Its words are the "lineup" group's.
 
 const V = new URL(import.meta.url).search;
 const PM = await import(`./plan_measure.js${V}`);
@@ -51,24 +54,27 @@ async function load(ctx) {
   ctx.actions.renderRooms();
 }
 
-async function act(ctx, kind, room) {
+async function act(ctx, kind, room, extra = {}) {
   const s = st(ctx);
   if (s.busy) return;
   s.busy = true; s.msg = ""; ctx.actions.renderRooms();
-  const r = await call(ctx, { type: `padspan_ha/scan_rescan_${kind}`, map_id: s.open, room });
+  const type = kind === "drop" ? "padspan_ha/scan_place_drop" : kind === "change" ? "padspan_ha/scan_place_change" : `padspan_ha/scan_rescan_${kind}`;
+  const r = await call(ctx, { type, map_id: s.open, ...(room ? { room } : {}), ...extra });
   s.busy = false;
   if (!r || r.ok === false) { s.msg = refusedText(r); ctx.actions.renderRooms(); return; }
   if (kind === "take") s.msg = t("{room} now has the new scan's outline.", { room }) + " " + t("A backup from just before is in Manage → Data → Backup & Restore.");
   else if (kind === "undo") s.msg = r.left_as_is ? tn(r.left_as_is, "Put back as it was, but for 1 thing changed since, left as it is.", "Put back as it was, but for {n} things changed since, left as they are.") : t("Put back as it was.");
   else s.msg = "";
-  if (ctx.actions.modelRefresh) await Promise.resolve(ctx.actions.modelRefresh()).catch(() => {});
-  if (ctx.actions.mapsRefresh) await Promise.resolve(ctx.actions.mapsRefresh()).catch(() => {});
+  if (kind === "take" || kind === "undo") {
+    if (ctx.actions.modelRefresh) await Promise.resolve(ctx.actions.modelRefresh()).catch(() => {});
+    if (ctx.actions.mapsRefresh) await Promise.resolve(ctx.actions.mapsRefresh()).catch(() => {});
+  }
   s.scans = null;
   await load(ctx);
 }
 
-/** The new scan's picture with the older scan's walls over it (amber, dashed) and what changed (red: moved or gone;
- *  green: new), both lined up in the house's frame. */
+/** This scan's picture with what the place's scans know together over it (green) and the changes a later scan shows
+ *  (amber: where it was; red: where the later scan has it). */
 export function drawing(ctx, map, pv) {
   const W = Number(map && map.image && map.image.width) || 1000, H = Number(map && map.image && map.image.height) || 1000;
   const svg = document.createElementNS(NS, "svg");
@@ -78,7 +84,7 @@ export function drawing(ctx, map, pv) {
   const url = ctx.helpers.mapImageUrl ? ctx.helpers.mapImageUrl(map) : null;
   if (url) {
     const im = document.createElementNS(NS, "image");
-    for (const [k, v] of [["href", url], ["x", 0], ["y", 0], ["width", W], ["height", H], ["preserveAspectRatio", "none"], ["opacity", "0.65"]]) im.setAttribute(k, String(v));
+    for (const [k, v] of [["href", url], ["x", 0], ["y", 0], ["width", W], ["height", H], ["preserveAspectRatio", "none"], ["opacity", "0.5"]]) im.setAttribute(k, String(v));
     svg.appendChild(im);
   }
   const line = (a, b, style, mark) => {
@@ -88,24 +94,52 @@ export function drawing(ctx, map, pv) {
     ln.setAttribute("data-rescan-line", mark);
     svg.appendChild(ln);
   };
-  for (const q of (pv.drawing && pv.drawing.old) || []) line([q[0], q[1]], [q[2], q[3]], "stroke:#fbbf24;stroke-width:2;stroke-dasharray:6 4;opacity:0.9", "old");
-  for (const c of (pv.drawing && pv.drawing.changes) || []) {
-    const col = c.kind === "wall_new" || c.kind === "door_new" ? "#52b788" : "#ef4444";
-    line(c.a, c.b, `stroke:${col};stroke-width:5;opacity:0.85`, c.kind);
+  for (const q of (pv.drawing && pv.drawing.walls) || []) line([q[0], q[1]], [q[2], q[3]], "stroke:#52b788;stroke-width:2;opacity:0.9", "known");
+  for (const c of pv.changes || []) {
+    line(c.a, c.b, "stroke:#fbbf24;stroke-width:4;stroke-dasharray:6 4", c.kind + ":was");
+    if (c.to) line(c.to[0], c.to[1], "stroke:#ef4444;stroke-width:4", c.kind);
   }
   return svg;
 }
 
-function changesText(ctx, pv) {
-  const c = pv.counts || {}, ch = (pv.drawing && pv.drawing.changes) || [];
-  const most = Math.max(0, ...ch.filter(x => x.kind === "wall_moved").map(x => Number(x.by_m) || 0));
-  const parts = [];
-  if (c.wall_moved) parts.push(tn(c.wall_moved, "1 wall moved ({d})", "{n} walls moved (up to {d})", { d: L(ctx, most) }));
-  if (c.wall_new) parts.push(tn(c.wall_new, "1 wall only in the new scan", "{n} walls only in the new scan"));
-  if (c.wall_gone) parts.push(tn(c.wall_gone, "1 wall only in the older scan", "{n} walls only in the older scan"));
-  if (c.door_new) parts.push(tn(c.door_new, "1 new door or doorway", "{n} new doors or doorways"));
-  if (c.door_gone) parts.push(tn(c.door_gone, "1 door or doorway gone", "{n} doors or doorways gone"));
-  return parts.length ? t("What changed: {list}.", { list: parts.join(", ") }) : t("No wall or door changed by more than a scan's own error (5 cm).");
+// What a scan added or confirmed, by kind (scan_history.build_place), in the panel's language.
+const KINDS = () => ({ walls: (n) => tn(n, "1 wall", "{n} walls"), tops: (n) => tn(n, "1 wall's top", "{n} walls' tops"),
+  openings: (n) => tn(n, "1 door or window", "{n} doors and windows"), doors: (n) => tn(n, "1 door's height", "{n} doors' heights"),
+  furniture: (n) => tn(n, "1 piece of furniture", "{n} pieces of furniture"), stairs: (n) => tn(n, "1 flight of stairs", "{n} flights of stairs"),
+  floors: (n) => tn(n, "1 floor surface", "{n} floor surfaces"), labels: (n) => tn(n, "1 room label", "{n} room labels") });
+const kindList = (o) => Object.entries(o || {}).filter(([k, n]) => KINDS()[k] && n > 0).map(([k, n]) => KINDS()[k](n)).join(", ");
+
+function scanRow(ctx, pv, x) {
+  const { el } = ctx.helpers, s = st(ctx);
+  const box = el("div", { "data-place-scan": x.id, style: "margin:6px 0;padding:6px 8px;border:1px solid #1b3526;border-radius:6px;font-size:12px;color:#cbd5e1" });
+  const head = [x.name || "", day(x.at), x.file ? (FILES()[x.file] || x.file) : "", x.app || ""].filter(Boolean).join(" · ");
+  box.appendChild(el("div", { style: "font-weight:600;color:#e2e8f0" }, head + (x.id === pv.this ? " " + t("(this scan)") : "")));
+  const twin = (pv.scans || []).find(y => y.id === x.same_capture_as);
+  if (x.dropped) box.appendChild(MUTED(ctx, t("Left out: what it saw is not in the place.")));
+  else if (twin) box.appendChild(MUTED(ctx, t("The same capture as {name}, exported again: counted once.", { name: twin.name || "" })));
+  else {
+    const added = kindList(x.added), confirmed = kindList(x.confirmed);
+    box.appendChild(MUTED(ctx, (added ? t("Added: {list}.", { list: added }) : t("Added nothing new.")) + (confirmed ? " " + t("Confirmed: {list}.", { list: confirmed }) : "")));
+    if (x.lined_up === false) box.appendChild(MUTED(ctx, t("It couldn't be lined up on the walls already known, so it stands where it was placed.")));
+  }
+  box.appendChild(row(ctx, [btn(ctx, x.dropped ? t("Put it back") : t("Leave it out"), () => act(ctx, "drop", null, { scan: x.id, drop: !x.dropped }),
+    { disabled: s.busy, attrs: { "data-place": x.dropped ? "restore" : "drop" } })]));
+  return box;
+}
+
+function changeBlock(ctx, c) {
+  const { el } = ctx.helpers, s = st(ctx);
+  const box = el("div", { "data-place-change": c.key, style: "margin:6px 0;padding:6px 8px;border:1px solid #f59e0b;border-radius:6px;font-size:12px;color:#e2e8f0" });
+  const furniture = c.kind === "furniture_moved";
+  box.appendChild(el("div", {}, c.kind === "wall_moved" ? t("A wall stands {d} from where the scans before had it.", { d: L(ctx, c.by_m) })
+    : c.kind === "stairs_moved" ? t("The stairs are somewhere else in a later scan.") : t("A piece of furniture is somewhere else in a later scan.")));
+  box.appendChild(MUTED(ctx, furniture ? t("Furniture moves: once you've seen it, the later scan's place is the one kept.")
+    : t("Walls and stairs need you: take the later scan's, or keep what the place had.")));
+  box.appendChild(row(ctx, [
+    btn(ctx, furniture ? t("Seen: use where it is now") : t("Take the later scan's"), () => act(ctx, "change", null, { key: c.key, answer: "accept" }),
+      { primary: true, disabled: s.busy, attrs: { "data-place": "accept" } }),
+    btn(ctx, t("Keep what it had"), () => act(ctx, "change", null, { key: c.key, answer: "keep" }), { disabled: s.busy, attrs: { "data-place": "keep" } })]));
+  return box;
 }
 
 function roomBlock(ctx, r) {
@@ -133,19 +167,24 @@ function roomBlock(ctx, r) {
 function card(ctx, map) {
   const { el } = ctx.helpers, s = st(ctx), pv = s.pv;
   const box = el("div", { "data-rescan": "card", style: "margin:6px 0;padding:10px 12px;border:1px solid #1a4228;border-radius:8px;background:#0a1a12" });
-  box.appendChild(el("div", { style: "font-weight:700;font-size:14px;color:#e2e8f0" }, t("What changed since the last scan")));
+  box.appendChild(el("div", { style: "font-weight:700;font-size:14px;color:#e2e8f0" }, t("This place's scans, built on one another")));
   const close = btn(ctx, t("Close"), () => { Object.assign(s, { open: null, pv: null, msg: "" }); ctx.actions.renderRooms(); }, { attrs: { "data-rescan": "close" } });
   if (!pv) { box.appendChild(MUTED(ctx, t("Comparing the two scans…"))); return box; }
   if (pv.ok === false || !pv.rescan) { box.appendChild(P(ctx, pv.ok === false ? refusedText(pv) : t("This scan isn't a new scan of a room scanned before."), "color:#f59e0b")); box.appendChild(row(ctx, [close])); return box; }
   box.appendChild(drawing(ctx, map, pv));
-  box.appendChild(MUTED(ctx, t("Dashed amber: the older scan's walls. Red: moved or gone. Green: new.")));
-  const lu = pv.lined_up || {};
-  if (pv.comparable === false) {
-    box.appendChild(P(ctx, t("The older scan kept no walls to compare with (it was added before PadSpan kept them): only each room's drawn outline is compared."), "color:#f59e0b"));
-  } else box.appendChild(P(ctx, lu.ok
-    ? t("Lined up on the older scan's walls and doors: the new scan moves {d} and turns {a}° to sit on them. The house itself doesn't move.", { d: L(ctx, lu.moved_m), a: Math.abs(Number(lu.turn_deg) || 0).toFixed(1) })
-    : t("The new scan couldn't be lined up on the older one's walls, so it is compared where it was placed. Check it lies on its room first."), lu.ok ? "" : "color:#f59e0b"));
-  if (pv.comparable !== false) box.appendChild(P(ctx, changesText(ctx, pv)));
+  box.appendChild(MUTED(ctx, t("Green: the walls the scans know together. Amber: where a wall or a piece was; red: where a later scan has it.")));
+  const k = pv.known || {};
+  const known = [["walls", "walls"], ["openings", "openings"], ["objects", "furniture"], ["floors", "floors"], ["sections", "labels"]]
+    .filter(([a]) => k[a] && k[a].n).map(([a, b]) => KINDS()[b](k[a].n)).join(", ");
+  if (known) box.appendChild(P(ctx, t("Known together: {list}.", { list: known }) + (pv.tops ? " " + tn(pv.tops, "1 wall's top slopes or steps.", "{n} walls' tops slope or step.") : "")));
+  const agreed = Object.values(k).reduce((a, v) => a + ((v && v.agreed) || 0), 0);
+  box.appendChild(MUTED(ctx, agreed ? tn(agreed, "1 detail seen by two captures or more.", "{n} details seen by two captures or more.") : t("Each detail seen by one capture so far.")));
+  if (pv.lofts && pv.lofts.n) box.appendChild(P(ctx, tn(pv.lofts.n, "Together the scans show a loft: Review the lofts on the latest scan's row.", "Together the scans show {n} lofts: Review the lofts on the latest scan's row."), "color:#52b788"));
+  for (const x of pv.scans || []) box.appendChild(scanRow(ctx, pv, x));
+  if ((pv.changes || []).length) {
+    box.appendChild(el("div", { style: "font-weight:700;font-size:13px;color:#fbbf24;margin-top:8px" }, tn(pv.changes.length, "1 change to look at", "{n} changes to look at")));
+    for (const c of pv.changes) box.appendChild(changeBlock(ctx, c));
+  }
   for (const r of pv.rooms || []) box.appendChild(roomBlock(ctx, r));
   box.appendChild(MUTED(ctx, t("Nothing changes until you press. Receivers, calibration points and furniture stay where they are; a backup is taken first, and Undo takes it back.")));
   if (s.msg) box.appendChild(P(ctx, s.msg, "color:#fbbf24"));
@@ -173,7 +212,7 @@ export function line(ctx, map) {
     const o = h.rescan_of;
     wrap.appendChild(el("div", { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:#94a3b8" }, [
       el("span", {}, o.at ? t("A new scan of {name} ({day}).", { name: o.name || "", day: day(o.at) }) : t("A new scan of {name}.", { name: o.name || "" })),
-      btn(ctx, here ? t("Close") : t("See what changed"), () => {
+      btn(ctx, here ? t("Close") : t("See the place"), () => {
         if (here) { Object.assign(s, { open: null, pv: null, msg: "" }); ctx.actions.renderRooms(); }
         else { Object.assign(s, { open: map.id, pv: null, msg: "" }); load(ctx); }
       }, { attrs: { "data-rescan": "open" } })]));
