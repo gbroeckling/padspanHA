@@ -220,6 +220,26 @@ def test_a_room_drawn_again_or_a_receiver_moved_is_used_at_the_next_poll():
     assert coord._floor_house[0] is not second
 
 
+def test_the_wall_correction_or_the_house_shape_changed_makes_it_again():
+    """spatial_site builds the house with both (positioning_wall_materials' _wall_fix, the house_shape choices'
+    _shape_of): the key the floors' house is made again by holds them."""
+    import asyncio
+    pts = fs.points(fs.THIN)
+    coord = fs.coordinator(fs.THIN, ON, points=pts, radio=_radio(fs.THIN, pts, _judge(fs.THIN, pts)))
+    fs.walk(coord, fs.THIN, [(30, (6.0, 6.0, "main"))])
+    model = coord.hass.data[DOMAIN]["model"]
+    first = coord._floor_house[0]
+    asyncio.run(coord._async_floor_house(model))
+    assert coord._floor_house[0] is first                   # nothing changed: not made again
+    coord._wall_fix = {"brick": 3.0}
+    asyncio.run(coord._async_floor_house(model))
+    second = coord._floor_house[0]
+    assert second is not first
+    coord._shape_of = ("another shape",)
+    asyncio.run(coord._async_floor_house(model))
+    assert coord._floor_house[0] is not second
+
+
 def test_the_refresh_asks_only_while_the_switch_is_on_and_once_it_is_turned_on(monkeypatch):
     pts = fs.points(fs.THIN)
     geo, site = fs.THIN.rooms, fs.THIN.site()

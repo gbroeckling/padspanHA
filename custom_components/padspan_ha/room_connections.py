@@ -70,8 +70,9 @@ def usable(hass: HomeAssistant) -> tuple[list[dict], str] | None:
     return (rg.judged(links, test.get("by")), sig) if test.get("use") is True and test.get("sig") == sig else None
 
 
-def house(mdl: Any) -> rg.House:
-    """The rooms, their floors' heights and room_meta as room_graph reads them."""
+def house(mdl: Any, innermost: bool) -> rg.House:
+    """The rooms, their floors' heights and room_meta as room_graph reads them; a place's room as live positions name
+    it (innermost: positioning_innermost_room), as the robovac's crossings are."""
     elev = mdl.floor_base_elevations_m() or {}
     floors: dict[str, dict] = {}
     for f in mdl.floors() or ():
@@ -79,7 +80,7 @@ def house(mdl: Any) -> rg.House:
             floors[str(f["id"])] = {"elev": elev.get(str(f["id"])), "h": f.get("floor_to_floor_m")}
     for fid, e in elev.items():
         floors.setdefault(str(fid), {"elev": e, "h": None})
-    return rg.House(dict(mdl.room_geometry_m() or {}), floors, mdl.room_meta())
+    return rg.House(dict(mdl.room_geometry_m() or {}), floors, mdl.room_meta(), innermost)
 
 
 def _passages(hass: HomeAssistant) -> list[tuple[str, list]]:
@@ -121,9 +122,10 @@ async def _crossings(hass: HomeAssistant, rooms: dict) -> list[dict]:
 async def async_derive(hass: HomeAssistant) -> list[dict]:
     """Every link worked out of the house now (room_graph.derive), off the event loop; the robovac's tracks only while
     the setting is on (nothing reads them otherwise, and the Beacon program's records can be large)."""
+    from .fabric_refresh import innermost_on  # noqa: PLC0415
     dom = hass.data.get(DOMAIN, {})
     mdl = dom[DATA_MODEL]
-    h = house(mdl)
+    h = house(mdl, innermost_on(hass))
     barriers = list(mdl.rf_barriers_m() or [])
     openings: dict = {}
     pieces: dict = {}

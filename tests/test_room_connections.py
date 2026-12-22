@@ -11,6 +11,7 @@ import asyncio
 import copy
 from types import SimpleNamespace
 
+import pytest
 
 from custom_components.padspan_ha import area_rename
 from custom_components.padspan_ha import fabric_refresh as fr
@@ -389,3 +390,126 @@ def test_a_house_with_only_its_robovacs_spots_gets_the_connections_judged(monkey
         assert made == 1 and judged == [([], [{"id": "beacon:1"}])]
         assert r["kind"] == "lines" and r["why"] == "too_few" and r["connections"]["use"] is True and "floors" not in r
         assert _run(_settle(h, 1200)) == 0                                    # judged: not again until something changes
+
+
+# ── the merged choices together ──────────────────────────────────────────────────────────────────────────────────────
+
+def test_walls_shape_and_connections_together_each_judged_with_what_runs(monkeypatch):
+    # The house's shape on the corrected walls with the same room lookup; the connections on the site the shape made,
+    # with that lookup and the outdoor rooms the vote reads.
+    from custom_components.padspan_ha import fabric_judge as fj
+    from custom_components.padspan_ha import house_shape as hs
+    from custom_components.padspan_ha import materials as mat
+    drawn, corrected, shaped = SimpleNamespace(n="drawn"), SimpleNamespace(n="corrected"), SimpleNamespace(n="shaped")
+    seen = {}
+
+    def room_at(x, y, f):
+        return ""
+    monkeypatch.setattr(fj, "rooms", lambda geo, inner=False: seen.update(innermost=inner) or room_at)
+    monkeypatch.setattr(mat, "judge", lambda pts, site, at, **k: seen.update(walls=(site, at)) or {"use": True, "corr": {"brick": 3.0}})
+    monkeypatch.setattr(mat, "with_corrections", lambda site, corr: corrected if (site, corr) == (drawn, {"brick": 3.0}) else None)
+    monkeypatch.setattr(fj, "judge", lambda pts, site, at, **k: seen.update(kinds=(site, at)) or {})
+    monkeypatch.setattr(fj, "choose", lambda res, current: ("lines", "kept"))
+    monkeypatch.setattr(hs, "judge_all", lambda pts, site, geo, rd, ex, kind, shape, res, cleans, room_at=None: (
+        seen.update(shape=(site, room_at)) or ({"floor_loss": {"use": True}}, shaped)))
+    monkeypatch.setattr(rg, "judge", lambda pts, site, geo, links, **k: seen.update(links=(site, k["room_at"], k["outdoor"])) or {
+        "use": True, "why": "better", "sig": "s"})
+    out = fr.work([{"id": "p"}], drawn, ROOMS, [], frozenset(), "lines", shape=SimpleNamespace(on=("floor_loss",)), cleans=[],
+                  materials=True, innermost=True, links=[{"a": "x"}], outdoor=frozenset({"Yard"}))
+    assert seen == {"innermost": True, "walls": (drawn, room_at), "kinds": (corrected, room_at),
+                    "shape": (corrected, room_at), "links": (shaped, room_at, frozenset({"Yard"}))}
+    assert out["materials"]["use"] and out["floor_loss"] == {"use": True} and out["connections"]["outdoor"] == ["Yard"]
+
+
+def _robovac_house(monkeypatch, settings):
+    """No calibration spot, one owner's link, a robovac spot; the connections' test stubbed (judged: its outdoor rooms)."""
+    from custom_components.padspan_ha import house3d_store
+    from custom_components.padspan_ha import robot_tighten
+    from custom_components.padspan_ha import vacuum_import as vi
+    from tests.test_radio_model import _house, _site
+    h = _house([])
+    h.now = 1000.0
+    monkeypatch.setattr(fr.time, "monotonic", lambda: h.now)
+
+    async def _robovac(_hass):
+        return [{"id": "beacon:1"}]
+    monkeypatch.setattr(fr, "_readings", _robovac)
+
+    async def _nothing(*_a):
+        return []
+    monkeypatch.setattr(fr, "_cleans", _nothing)
+
+    async def h3(_hass):
+        return SimpleNamespace(data={"pieces": {}})
+    monkeypatch.setattr(house3d_store, "async_get_store", h3)
+    monkeypatch.setattr(vi, "count_event_daily", lambda hass, w: None)
+
+    async def _told(_hass):
+        return None
+    monkeypatch.setattr(robot_tighten, "async_fabric_changed", _told)
+    h.judged = []
+    monkeypatch.setattr(rg, "judge", lambda points, site, geo, links, **kw: h.judged.append(kw["outdoor"]) or {
+        "use": True, "why": "better", "sig": rg.signature(links)})
+    h.coord.spatial_site = lambda src, walls=None, learned=True: _site()     # learned=False: the walls as drawn
+    mdl = h.hass.data[DOMAIN][DATA_MODEL]
+    mdl.room_meta, mdl.floor_base_elevations_m, mdl.floor_stack_index = (lambda: {}), (lambda: {"main": 0.0}), (lambda: {"main": 0})
+    mdl.data = {rg.KEY: {"version": 1, "links": [rg._link("door", "Kitchen", "Hall", "main", "main", "owner", "o1")]}}
+    h.hass.data[DOMAIN][DATA_SETTINGS] = SimpleNamespace(data={"positioning_room_connections": True, **settings})
+    return h
+
+
+@pytest.mark.parametrize("switches", [("positioning_wall_materials",),
+                                      ("positioning_floor_loss", "positioning_heights", "positioning_stairs"),
+                                      ("positioning_wall_materials", "positioning_floor_loss", "positioning_heights",
+                                       "positioning_stairs", "positioning_floor_choice")])
+def test_a_house_with_only_its_robovacs_spots_and_the_walls_or_the_shape_on_is_made_once(monkeypatch, switches):
+    # Neither is judged without calibration spots: what the watch compares must be what the run kept, or it would ask
+    # again at every look.
+    from tests.test_radio_model import _settle
+    h = _robovac_house(monkeypatch, {s: True for s in switches})
+    assert _run(_settle(h, fr.FIRST_S + fr.SETTLE_S + fr.LOOK_S)) == 1
+    r = h.cal.data["radio"]
+    assert r["why"] == "too_few" and r["connections"]["use"] is True and len(h.judged) == 1
+    assert "materials" not in r and "floors" not in r and "floor_loss" not in r
+    assert (r.get("shape") or "") == fr.shape_sig(h.hass, h.hass.data[DOMAIN][DATA_MODEL]) != ".?"
+    assert _run(_settle(h, 1200)) == 0                               # made once, then left alone
+
+
+def test_with_the_outdoor_rooms_on_the_connections_test_takes_their_moves_as_the_vote_does(monkeypatch):
+    # Both switches on: the test is given the outdoor rooms the vote reads, keeps them with its answer, and asks again
+    # when they change or the switch goes off.
+    from tests.test_radio_model import _settle
+    h = _robovac_house(monkeypatch, {"positioning_outdoor_rooms": True})
+    outdoor = {"Hall": "open"}
+    h.hass.data[DOMAIN][DATA_MODEL].outdoor_rooms = lambda: dict(outdoor)
+    assert _run(_settle(h, fr.FIRST_S + fr.SETTLE_S + fr.LOOK_S)) == 1
+    assert h.judged == [frozenset({"Hall"})] and h.cal.data["radio"]["connections"]["outdoor"] == ["Hall"]
+    assert _run(_settle(h, 1200)) == 0
+    outdoor["Office"] = "covered"
+    assert _run(_settle(h, fr.SETTLE_S + fr.LOOK_S)) == 1 and h.judged[-1] == frozenset({"Hall", "Office"})
+    h.hass.data[DOMAIN][DATA_SETTINGS].data["positioning_outdoor_rooms"] = False
+    assert _run(_settle(h, fr.SETTLE_S + fr.LOOK_S)) == 1 and h.judged[-1] == frozenset()
+    assert "outdoor" not in h.cal.data["radio"]["connections"]
+    assert _run(_settle(h, 1200)) == 0
+
+
+def test_drawn_links_name_rooms_as_live_positions_do(monkeypatch):
+    # A closet drawn over the bedroom round it, a door in the closet's wall: the room through it is the closet only
+    # while positioning_innermost_room is on, as the vote and the robovac's crossings name it.
+    rooms = {"Bedroom": {"type": "poly", "floor_id": "g", "points_m": [[0, 0], [6, 0], [6, 4], [0, 4]]},
+             "Closet": {"type": "poly", "floor_id": "g", "points_m": [[4, 0], [6, 0], [6, 2], [4, 2]]},
+             "Hall": {"type": "poly", "floor_id": "g", "points_m": [[6, 0], [9, 0], [9, 4], [6, 4]]}}
+    openings = {"door_00000001": {"kind": "door", "floor_id": "g", "a_m": [6, 0.5], "b_m": [6, 1.5]}}
+    hass, mdl = _hass(monkeypatch, on=True)
+    mdl.room_geometry_m = lambda: copy.deepcopy(rooms)
+    from custom_components.padspan_ha import house3d_store
+
+    async def h3(_hass):
+        return SimpleNamespace(data={"openings": copy.deepcopy(openings), "pieces": {}})
+    monkeypatch.setattr(house3d_store, "async_get_store", h3)
+    monkeypatch.setattr(RC, "_passages", lambda _h: [])
+    got = {}
+    for inner in (False, True):
+        hass.data[DOMAIN][DATA_SETTINGS].data["positioning_innermost_room"] = inner
+        got[inner] = {frozenset((lk["a"], lk["b"])) for lk in _run(RC.async_derive(hass)) if lk["kind"] == "door"}
+    assert got == {False: {frozenset(("Bedroom", "Hall"))}, True: {frozenset(("Closet", "Hall"))}}

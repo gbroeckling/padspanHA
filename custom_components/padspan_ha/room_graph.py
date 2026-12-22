@@ -235,9 +235,11 @@ def _centre(P: list[tuple[float, float]]) -> tuple[float, float]:
 
 class House:
     """The rooms as derive() reads them: rooms {name: geometry with floor_id} (ModelStore.room_geometry_m()), floors
-    {floor_id: {"elev": metres, "h": floor-to-floor or None}}, meta room_meta (height_m, floor_raise_m)."""
+    {floor_id: {"elev": metres, "h": floor-to-floor or None}}, meta room_meta (height_m, floor_raise_m). innermost: a
+    place's room as live positions name it (positioning_innermost_room; off, the first stored outline holding it)."""
 
-    def __init__(self, rooms: dict, floors: dict | None = None, meta: dict | None = None) -> None:
+    def __init__(self, rooms: dict, floors: dict | None = None, meta: dict | None = None, innermost: bool = True) -> None:
+        self.innermost = innermost
         self.polys: dict[str, tuple[str, list[tuple[float, float]]]] = {}
         for name, geo in (rooms or {}).items():
             P = _poly(geo)
@@ -252,9 +254,9 @@ class House:
 
     def at(self, floor: str, x: float, y: float) -> str:
         """The room at a place on a floor: the smallest outline holding it (a closet's, not the bedroom round it), by
-        model_store.room_choice, the one innermost rule (equal areas: the first stored)."""
+        model_store.room_choice, the one innermost rule (equal areas: the first stored); not innermost, the first."""
         from .model_store import room_choice  # noqa: PLC0415
-        return room_choice(self.polys, x, y, floor, holds=_holds, areas=self.areas)[1]
+        return room_choice(self.polys, x, y, floor, holds=_holds, areas=self.areas)[1 if self.innermost else 0]
 
     def outdoor_at(self, x: float, y: float) -> str:
         """An outdoor room at the place on any outdoor floor, or OUTSIDE."""
@@ -965,7 +967,8 @@ def _clear(won: int, lost: int) -> bool:
 
 
 def judge(points: list[dict], site: Any, geometry: dict, links: list[dict], *, kind: str, readings: list[dict] | None = None,
-          excluded: frozenset[str] = frozenset(), room_at: Callable[[float, float, str], str] | None = None) -> dict[str, Any]:
+          excluded: frozenset[str] = frozenset(), room_at: Callable[[float, float, str], str] | None = None,
+          outdoor: frozenset[str] | None = None) -> dict[str, Any]:
     """Is the graph better than the 8 m rule in this house? Each spot of the house's own (the owner's, the robovac's)
     is guessed by the solver with a model that never saw it or its neighbours (fabric_judge.judge, the floor by its two
     loudest receivers as positions take it), the spots of one sender (a robovac's clean) put in time order, and both
@@ -975,17 +978,28 @@ def judge(points: list[dict], site: Any, geometry: dict, links: list[dict], *, k
     without the links worked out of its own driving (judged()), and where they decide, the vote reads the links without
     them too. fabric_judge tests MAX_SPOTS of a set at most: here whole sittings (as many as that holds, the last cut
     short), since spots picked one by one leave a sitting's neighbours far apart in time, which the replay would take
-    for one vote window after the next."""
+    for one vote window after the next. outdoor: the house's outdoor rooms the vote reads (positioning_outdoor_rooms;
+    an Outside floor's rooms are outdoors always): a move into or out of the outdoors is far by both rules, as the
+    vote's outdoor rule decides it (every vote) before the graph is asked."""
     import random  # noqa: PLC0415
     from datetime import datetime  # noqa: PLC0415
 
     from . import fabric_judge as fj  # noqa: PLC0415
     from .presence_rules import loudest_two  # noqa: PLC0415
     cs = centres(geometry)
-    old = old_level(geometry, cs)
+    plain = old_level(geometry, cs)
+    floor_at = {str(n): str((g or {}).get("floor_id") or "") for n, g in (geometry or {}).items() if isinstance(g, dict)}
+    out_rooms = frozenset(outdoor or ())
+
+    def crosses(a: str, b: str) -> bool:
+        """presence_coordinator._is_outdoor_room on one side only."""
+        return (a in out_rooms or is_outdoor(floor_at.get(a))) != (b in out_rooms or is_outdoor(floor_at.get(b)))
+
+    def old(a: str, b: str) -> str:
+        return "far" if crosses(a, b) else plain(a, b)
 
     def rule(graph: Graph) -> Callable[[str, str], str]:
-        return lambda a, b: graph.level(a, b) or old(a, b)
+        return lambda a, b: "far" if crosses(a, b) else graph.level(a, b) or plain(a, b)
     new = {name: rule(Graph(judged(links, name), cs, geometry)) for name in ("own", "robot")}
 
     when: dict[str, tuple[str, float]] = {}
