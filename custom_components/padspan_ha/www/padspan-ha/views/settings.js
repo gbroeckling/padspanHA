@@ -1310,7 +1310,7 @@ function _settingsPresence(ctx, el){
         t("PadSpan learns what each receiver hears at each place of your home, from the cleans of a robovac that carries a beacon and from your calibration points. With this on, it follows each of your devices along its way on that map, instead of guessing its place anew every few seconds. It does so only where enough was measured; everywhere else nothing changes. A robovac fills the map by itself, clean by clean; without one, calibrate one spot in each room to begin with; three or four make it closer.")],
       // i18n part: tracking2
       ["positioning_parked_outside", t("Parked things outside show as Outside"),
-       t("A beacon or tag not linked to a person in Home Assistant, such as a car's, heard only faintly from inside, shows as Outside instead of the nearest room: in your outdoor area (an area such as Outside or Garden on an outdoor floor), otherwise in no room. Phones, watches, earbuds, guest tags and the robovac's beacon are placed as before: in a pocket a phone can sound just as faint from inside. Off by default.")],
+       t("A beacon or tag not linked to a person in Home Assistant, such as a car's, heard only faintly from inside after it was heard well or came back, shows as Outside instead of the nearest room: in your outdoor area (an area such as Outside or Garden on an outdoor floor), otherwise in no room. A tag only ever heard faintly (in a metal cabinet, say) stays where it is. Phones, watches, earbuds, guest tags and the robovac's beacon are placed as before: in a pocket a phone can sound just as faint from inside. Off by default.")],
       // i18n part: tracking
     ];
     const card = el("div", { class: "card" }, [el("div", { class: "h2" }, t("Positioning Choices"))]);

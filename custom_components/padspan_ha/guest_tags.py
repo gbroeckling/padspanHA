@@ -268,6 +268,17 @@ def tag_objects(tag: dict, result: dict) -> list[tuple[str, dict]]:
     return out
 
 
+def tag_keys(hass: HomeAssistant, result: dict) -> set[str] | None:
+    """The result's keys that are a guest tag (marked in Guests, lent or not); none while Guests is off. None while
+    Guests is on and its store not read yet: not known. An error is the caller's to see."""
+    if not enabled(hass):
+        return set()
+    st = store_if_loaded(hass)
+    if st is None:
+        return None
+    return {k for tag in st.tags().values() for k, _o in tag_objects(tag, result)}
+
+
 def tag_state(tag: dict, result: dict, present_keys: set[str]) -> tuple[bool, str | None, list[str]]:
     """(present, room, keys) — the room of the freshest present key."""
     objs = tag_objects(tag, result)

@@ -127,6 +127,7 @@ from .presence_rules import (
     indoor_coverage_floor, is_outdoor_floor, modelled_coverage_floor, room_change_delay_s,
     coverage_evidence, coverage_window_polls, loud_indoors, loudest_two, outdoor_attribution,
     outside_by_coverage, away_timeout_s, is_away, may_be_parked, outside_area, room_or_outside, PARKED_ROOM,
+    COVERAGE_HYSTERESIS_DB, phone_app_beacons,
 )
 from .quiet_errors import COUNTS as _QUIET_COUNTS, note as _quiet_error
 
@@ -139,6 +140,8 @@ _SCAN_INTERVAL = timedelta(seconds=10)
 # Home Assistant answering nothing meanwhile). A house's own few hundred
 # devices take a few milliseconds and never get there.
 _LOOP_ON_LOOP_MAX_S = 0.5
+# positioning_parked_outside: how long what each device outside is and who carries it is kept before it is judged again.
+_PARKED_REJUDGE_S = 600.0
 
 # ── Kalman / smoothing constants ─────────────────────────────────────────────
 # Defaults — overridable via Settings → Presence → Signal Filter
@@ -1559,8 +1562,14 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._parked_things: set[str] = set()
         self._parked_now: set[str] = set()
         # {key: may it be moved}: what each device outside is and whether a person carries it, worked out once while
-        # it stays outside (made again each poll from the devices outside then).
+        # it stays outside (made again each poll from the devices outside then), and all of it again every
+        # _PARKED_REJUDGE_S, so a person, a carries pick or a guest tag set meanwhile counts (since: when, monotonic).
         self._parked_ok: dict[str, bool] = {}
+        self._parked_ok_since = 0.0
+        # The devices that come and go: heard well (above the coverage floor) since PadSpan last saw them arrive, or
+        # back from away. Only for them is a faint spell a move outside; one only ever faint (a tag in a metal cabinet,
+        # a sensor in a freezer) is shielded, not parked, and stays where it is.
+        self._comes_and_goes: set[str] = set()
         # {key: "Outside"}: in a house with no outdoor area, the room a parked thing was moved to, so its next room is
         # told as a move from there (positioning_parked_outside). Not _room_before_gap: that one is shown (held_room).
         self._parked_out: dict[str, str] = {}
@@ -2428,6 +2437,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             self._room_gap_mono[key] = time.monotonic()
                         if key not in self._prev_present:      # away, not a short gap: back from nowhere, as any
                             self._parked_out.pop(key, None)
+                            if self._parked_room is not None:   # positioning_parked_outside: it came back: it comes and goes
+                                self._comes_and_goes.add(key)
                         self._adaptive_last_vec.pop(key, None)
                         self._knn_position.pop(key, None)
                         self._smooth_xy.pop(key, None)
@@ -3472,6 +3483,10 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._coverage_hist[key] = _cov_hist
         _outside = outside_by_coverage(_best_recent, self._coverage_floor, self._outside_by_cov.get(key, False))
         self._outside_by_cov[key] = _outside
+        # positioning_parked_outside: heard well, so a faint spell from now on is a move, not a shielded spot.
+        if (self._parked_room is not None and _best_live is not None and self._coverage_floor is not None
+                and _best_live > self._coverage_floor + COVERAGE_HYSTERESIS_DB):
+            self._comes_and_goes.add(key)
         _outside_area: str | None = None
         if _outside:
             _outside_area = outdoor_attribution(_live_fresh, source_to_area, source_to_floor or {})
@@ -4172,13 +4187,14 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self.signal.now.pop(key, None)
 
         # ── Parked things outside (positioning_parked_outside, off by default) ──
-        # Outside by the coverage envelope, no outdoor receiver to name an area, a beacon or a tag, and no person
-        # carries it: a parked car's tag, heard faintly through the walls, whose nearest room inside is the one place
+        # Outside by the coverage envelope after it was heard well or came back from away, no outdoor receiver to name
+        # an area, a beacon or a tag, and no person carries it: a parked car's tag, heard faintly through the walls, whose nearest room inside is the one place
         # it is not. It is in the house's outdoor area, through the vote as any room; in a house with none, in no room
         # ("Outside" on its entities), at once (the outside verdict took its window already), and that is a room
         # change like any. It is not drawn inside, and nothing is learned of it. A phone, watch or earbuds, anyone's,
         # and a device a person carries are left as they were: in a pocket they are heard as faintly from inside.
-        _parked = _outside and not _outside_area and self._parked_room is not None and key in self._parked_things
+        _parked = (_outside and not _outside_area and self._parked_room is not None and key in self._parked_things
+                   and key in self._comes_and_goes)
         if _parked:
             _outside_area = self._parked_room
             candidate = _outside_area or None
@@ -4879,7 +4895,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         choice is off, or the areas cannot be read) and the devices it may move: of those outside at the last poll and
         not pinned, the ones presence_rules.may_be_parked allows (a steady-signal beacon or tag, carried by nobody,
         placed by nothing else). One just gone outside is left as it was for that poll: it is never moved before that
-        is known. Worked out once while it stays outside; a device that cannot be read is left as it was, and only it."""
+        is known. The answers are kept while each stays outside, and all made again every _PARKED_REJUDGE_S. What
+        Home Assistant or Guests could not tell this poll is judged next poll, never kept: a failed read is not
+        "nobody carries it"."""
         if not self._choice_on("positioning_parked_outside"):
             self._parked_ok = {}
             return None, set()
@@ -4891,36 +4909,35 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return None, set()
         out = {o["key"]: o for o in objects if isinstance(o, dict) and o.get("key")
                and self._outside_by_cov.get(o["key"]) and o["key"] not in pinned}
-        known, self._parked_ok = self._parked_ok, {}
+        now = time.monotonic()
+        known = self._parked_ok
+        if now - self._parked_ok_since >= _PARKED_REJUDGE_S:
+            known, self._parked_ok_since = {}, now
+        self._parked_ok = {k: known[k] for k in out if k in known}
         fresh = {k: o for k, o in out.items() if k not in known}
-        context: dict[str, Any] | None = {}
+        context: dict[str, Any] | None = None
         if fresh:
             try:
-                from .lights_follow import guest_keys  # noqa: PLC0415
+                from .guest_tags import tag_keys  # noqa: PLC0415
                 from .robot_fleet import beacon_tags  # noqa: PLC0415
-                context = {
-                    # A phone's Companion app sends an iBeacon of its own (its BLE Transmitter sensor): read only
-                    # while an iBeacon not yet judged is outside.
-                    "phone_beacons": ([" ".join([str(s.state), *(str(v) for v in (s.attributes or {}).values())])
-                                       .lower().replace("-", "")
-                                       for s in self.hass.states.async_all("sensor")
-                                       if "ble_transmitter" in str(s.entity_id or "")]
-                                      if any(o.get("kind") == "ibeacon" for o in fresh.values()) else []),
-                    "guests": guest_keys(self.hass, fresh),
-                    "placed_by_others": beacon_tags(self.hass),
-                }
+                guests = tag_keys(self.hass, fresh)
+                if guests is not None:                # Guests not read yet: judged when it is
+                    context = {
+                        "persons": list(self.hass.states.async_all("person")),
+                        # A phone's Companion app sends an iBeacon of its own: read only while one not yet judged is out.
+                        "phone_beacons": (phone_app_beacons(self.hass.states.async_all("sensor"))
+                                          if any(o.get("kind") == "ibeacon" for o in fresh.values()) else set()),
+                        "guests": guests,
+                        "placed_by_others": beacon_tags(self.hass),
+                    }
             except Exception:
                 _QUIET_COUNTS["presence:parked_outside_context"] += 1
-                context = None                    # what is carried or placed elsewhere unknown: nothing new is moved
-        for key in out:
-            if key in known:
-                self._parked_ok[key] = known[key]
-                continue
-            try:
-                self._parked_ok[key] = context is not None and may_be_parked(self.hass, fresh[key], self.data, **context)
-            except Exception:
-                _QUIET_COUNTS["presence:parked_outside_device"] += 1
-                self._parked_ok[key] = False
+        if context is not None:
+            for key, o in fresh.items():
+                try:
+                    self._parked_ok[key] = may_be_parked(self.hass, o, self.data, **context)
+                except Exception:
+                    _QUIET_COUNTS["presence:parked_outside_device"] += 1
         return room, {k for k, ok in self._parked_ok.items() if ok}
 
     def _still_step(self, key: str, readings: dict[str, float], noise: float) -> dict[str, Any]:
@@ -5440,6 +5457,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._parked_now.discard(key)
         self._parked_out.pop(key, None)
         self._parked_ok.pop(key, None)
+        self._comes_and_goes.discard(key)
         # Per-object state is not always a dict. This one is a list, and a
         # removed object left in it is reported as failing forever.
         if key in self._object_failures:
