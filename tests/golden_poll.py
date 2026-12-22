@@ -114,6 +114,8 @@ STATE_LEFT_OUT = {
     "_room_graph": "room connections, off", "_link_held": "room connections, off", "_link_did": "room connections, off",
     # closed_doors_are_walls, which no scenario turns on (tests/test_closed_doors.py).
     "_doors_shut": "closed doors, off", "_door_turned": "closed doors, off", "_door_did": "closed doors, off",
+    "_door_read": "each linked sensor's confirmed reading this poll and since when: _door_debounce's (recorded), for "
+                  "closed doors, off",
     "_heard_now": "stay put, off; which receivers are on, made each poll",
     # The object as last listed: the same dict the poll returned (recorded as
     # the object's result); only its "_stale" mark is state, recorded as stale.

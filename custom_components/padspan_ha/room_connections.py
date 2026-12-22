@@ -17,8 +17,8 @@
 - **Websocket**: room_connections_get (any user: the stored links merged with what is derived now, the rooms and what
   the house's test said; writes nothing) and room_connections_set (an owner's edit, admin only under Enhanced security).
 - **Closed doors** (closed_doors_are_walls, with positioning_room_connections on): each door link's sensor from the map's
-  walls and Live Aboard's doors (door_sensors), and the ones read shut for the owner's delay now (closed_doors), for the
-  room vote (room_graph.closed_doors).
+  walls and Live Aboard's doors (door_sensors), and the ones the walls' confirmed readings say have been shut for the
+  owner's delay (closed_doors), for the room vote (room_graph.closed_doors).
 """
 
 from __future__ import annotations
@@ -99,16 +99,12 @@ def door_sensors(hass: HomeAssistant, links: list[dict]) -> dict[str, tuple[str,
     return rg.door_sensors(links, barriers, h3.get("openings") if isinstance(h3, dict) else None)
 
 
-def closed_doors(hass: HomeAssistant, sensors: dict[str, tuple[str, bool]], now: float | None = None) -> dict[str, float]:
-    """room_graph.closed_doors on Home Assistant's states now, with the owner's delay."""
-    def read(eid: str) -> tuple[Any, Any, float] | None:
-        s = hass.states.get(eid)
-        if s is None:
-            return None
-        pos = (s.attributes or {}).get("current_position") if eid.startswith("cover.") else None
-        return s.state, pos, s.last_changed.timestamp()
+def closed_doors(hass: HomeAssistant, sensors: dict[str, tuple[str, bool]], confirmed: Any,
+                 now: float | None = None) -> dict[str, float]:
+    """room_graph.closed_doors on the readings the map's walls take (confirmed: the coordinator's door_confirmed), with
+    the owner's delay."""
     st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
-    return rg.closed_doors(sensors, read, time.time() if now is None else now, closed_delay_s(getattr(st, "data", None)))
+    return rg.closed_doors(sensors, confirmed, time.time() if now is None else now, closed_delay_s(getattr(st, "data", None)))
 
 
 def house(mdl: Any) -> rg.House:

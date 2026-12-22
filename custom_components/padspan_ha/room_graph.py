@@ -53,8 +53,10 @@ move falls with each door in between, and never reaches zero):
 
 **Closed doors are walls** (closed_doors_are_walls, off by default, read only while positioning_room_connections is
 on): a link is walkable (walkable()) unless it is a loft, or a door whose sensor has read shut for the owner's delay or
-longer (closed_doors(): the sensor tied to the link by what it was derived from, door_sensors(); read through
-materials.opening_open, so Invert and covers count; the delay from the state's last change). A pair whose only walkable
+longer (closed_doors(): the sensor tied to the link by what it was derived from, door_sensors(); its reading the one the
+map's walls take, confirmed once a poll by the coordinator (_resolve_door_attenuation: materials.opening_open, a 2-poll
+debounce) and turned by the wall's own Invert (materials.as_read; covers never); the delay from when that confirmed
+reading began, the state's last change). A pair whose only walkable
 links are such doors is "far" while they stay shut, touching or not: the vote's own far step, every vote in the window,
 and nothing more, so steady evidence still moves a person through. A door tied to no sensor, or one whose sensor reads
 neither open nor shut (unavailable), stays walkable. Off, level() is what it always was.
@@ -768,42 +770,44 @@ def walkable(kind: str, link_id: str, shut: Any = ()) -> bool:
 
 def door_sensors(links: list[dict], barriers: Any = (), openings: Any = None) -> dict[str, tuple[str, bool]]:
     """{door link id: (entity id, inverted)}: each enabled door link tied to a sensor by what it was derived from.
-    "wall:<id>": the map wall's linked_entity_id, read with its own invert_state, else the 3D view's link for that wall;
-    "opening:<id>": the Live Aboard door's link. A 3D link is read the way the map reads that sensor (Invert where a wall
-    linked to it is marked so: the panel's sensorInverted). A door added by hand, or one with no sensor, is tied to none
-    and stays walkable."""
+    "wall:<id>": the map wall's linked_entity_id, read with that wall's own invert_state. "opening:<id>": the Live Aboard
+    door's link, which has no Invert of its own: read as it reads, and tied to none where a map wall marks that sensor
+    as reading backwards (no Invert is guessed for it). A door added by hand, or one with no sensor, is tied to none and
+    stays walkable; so is one whose sensor the walls do not read (closed_doors())."""
     walls = {str(b.get("id")): b for b in barriers or () if isinstance(b, dict) and b.get("id")}
-    inv = {str(b.get("linked_entity_id")) for b in walls.values() if b.get("linked_entity_id") and b.get("invert_state") is True}
+    backwards = {str(b.get("linked_entity_id")) for b in walls.values() if b.get("linked_entity_id") and b.get("invert_state") is True}
     ops = openings if isinstance(openings, dict) else {}
     out: dict[str, tuple[str, bool]] = {}
     for lk in links or ():
         if not isinstance(lk, dict) or lk.get("kind") != "door" or lk.get("enabled") is False:
             continue
         fam, _, ref = str(lk.get("from") or "").partition(":")
-        b = walls.get(ref) if fam == "wall" else None
-        if b is not None and isinstance(b.get("linked_entity_id"), str) and b["linked_entity_id"]:
-            out[str(lk.get("id"))] = (b["linked_entity_id"], b.get("invert_state") is True)
-            continue
-        link = (ops.get(ref) or {}).get("link") if fam in ("wall", "opening") and isinstance(ops.get(ref), dict) else None
-        if isinstance(link, str) and link:
-            out[str(lk.get("id"))] = (link, link in inv)
+        if fam == "wall":
+            eid = (walls.get(ref) or {}).get("linked_entity_id")
+            if isinstance(eid, str) and eid:
+                out[str(lk.get("id"))] = (eid, walls[ref].get("invert_state") is True)
+        elif fam == "opening" and isinstance(ops.get(ref), dict):
+            eid = ops[ref].get("link")
+            if isinstance(eid, str) and eid and (eid.startswith("cover.") or eid not in backwards):
+                out[str(lk.get("id"))] = (eid, False)
     return out
 
 
-def closed_doors(sensors: dict[str, tuple[str, bool]], read: Callable[[str], Any], now: float,
+def closed_doors(sensors: dict[str, tuple[str, bool]], confirmed: Callable[[str], Any], now: float,
                  delay_s: float) -> dict[str, float]:
-    """{door link id: when its sensor last changed}: each tied door (door_sensors()) whose sensor reads shut
-    (materials.opening_open: Invert, covers) and has for delay_s or longer, counted from the state's last change.
-    read(entity id) -> (state, current_position or None, last_changed as a timestamp), or None where there is no such
-    entity. Unavailable, unknown or a lock's word reads neither, and its door stays walkable."""
-    from .materials import opening_open  # noqa: PLC0415
+    """{door link id: since when it reads shut}: each tied door (door_sensors()) whose sensor's confirmed reading, as
+    the map's walls take it (confirmed(entity id) -> (open, unflipped, from materials.opening_open through the
+    coordinator's 2-poll debounce; since when that reading began) or None), is shut as the door takes it
+    (materials.as_read: its Invert, a cover never flipped) and has been for delay_s or longer. No confirmed reading
+    (unavailable, unknown, a lock's word, a sensor on no map wall): the door stays walkable."""
+    from .materials import as_read  # noqa: PLC0415
     out: dict[str, float] = {}
     for lid, (eid, inverted) in sensors.items():
-        got = read(eid)
+        got = confirmed(eid)
         if not got:
             continue
-        state, position, since = got
-        if opening_open(eid, state, position, inverted) is False and since is not None and now - since >= delay_s:
+        reading, since = got
+        if as_read(eid, reading, inverted) is False and since is not None and now - since >= delay_s:
             out[lid] = since
     return out
 

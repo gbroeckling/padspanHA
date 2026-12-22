@@ -42,6 +42,7 @@ SITE_STATE: frozenset[str] = frozenset({
     "_scanner_positions", "_scanner_abs_z", "_scanner_heights", "_scanner_reliability",
     "_scanner_agree", "_room_centroids", "_floor_bounds", "_floor_bases",
     "_floor_rooms", "_floor_stack_idx", "_pl_fits", "_door_debounce",
+    "_door_read",                       # each linked sensor's confirmed reading and since when (by entity)
     "_floor_cache",                     # each receiver's minimum signal, from settings (by scanner)
     "_corr_cache",                      # motion/occupancy per area for sensor fusion (by room)
     "_last_source_to_area",             # the last poll's scanner -> area map (by scanner)

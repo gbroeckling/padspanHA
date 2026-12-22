@@ -99,7 +99,7 @@ import re
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import voluptuous as vol
@@ -1611,6 +1611,10 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # {linked_entity_id: (its reading, unflipped, as last read, consecutive_count, as confirmed)}
         # — 2-poll debounce for door/window barrier attenuation overrides.
         self._door_debounce: dict[str, tuple[bool | None, int, bool | None]] = {}
+        # {linked_entity_id: (its confirmed reading this poll, unflipped; when that confirmed reading began, the state's
+        # last_changed as a timestamp)}: made again each poll by _resolve_door_attenuation, only for the sensors it
+        # confirmed this poll; read by closed_doors_are_walls (door_confirmed).
+        self._door_read: dict[str, tuple[bool, float]] = {}
         # Phase 2: True when spatial data is in metres (not map fractions)
         self._use_metres: bool = False
 
@@ -5004,6 +5008,11 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _QUIET_COUNTS["presence:room_link"] += 1
             return None
 
+    def door_confirmed(self, eid: str) -> tuple[bool, float] | None:
+        """A linked sensor's reading as the walls take it this poll (unflipped, through the 2-poll debounce of
+        _resolve_door_attenuation) and since when, or None: not on a map wall, unreadable this poll, or not confirmed."""
+        return self._door_read.get(eid)
+
     def _shut_doors(self, graph: Any, links: list[dict]) -> dict[str, float]:
         """closed_doors_are_walls: the door links read shut now (room_graph.closed_doors), read once a poll for the
         graph in use; {} while it is off."""
@@ -5013,7 +5022,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         got = self._doors_shut
         if got is None or got[0] is not graph:
             sensors = _rc.door_sensors(self.hass, links)
-            shut = _rc.closed_doors(self.hass, sensors)
+            shut = _rc.closed_doors(self.hass, sensors, self.door_confirmed)
             got = self._doors_shut = (graph, shut)
             # Only the closings still going are remembered: a door opened and shut again is a new closing.
             self._door_turned = {k: kept for k, v in self._door_turned.items()
@@ -5633,6 +5642,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """
         from . import materials as _materials  # noqa: PLC0415
         confirmed: dict[str, bool | None] = {}
+        changed: dict[str, Any] = {}
         for _bar in self._rf_barriers:
             _eid = _bar.get("linked_entity_id")
             if not isinstance(_eid, str) or not _eid or _eid in confirmed:
@@ -5654,9 +5664,23 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     _confirmed = _reading
                 self._door_debounce[_eid] = (_reading, _count, _confirmed)
                 confirmed[_eid] = _confirmed
+                changed[_eid] = getattr(_state, "last_changed", None)
             except Exception as _door_err:
                 _QUIET_COUNTS["presence:resolve_door_attenuation"] += 1
                 _LOGGER.debug("Door attenuation resolve for %s failed: %s", _eid, _door_err)
+        # The confirmed readings for closed_doors_are_walls, each with when it began: kept from the last poll while the
+        # same, else the state's last_changed (when the reading now confirmed came in).
+        _read: dict[str, tuple[bool, float]] = {}
+        for _eid, _confirmed in confirmed.items():
+            if _confirmed is None:
+                continue
+            _was = self._door_read.get(_eid)
+            if _was is not None and _was[0] == _confirmed:
+                _read[_eid] = _was
+            else:
+                _lc = changed.get(_eid)
+                _read[_eid] = (_confirmed, _lc.timestamp() if isinstance(_lc, datetime) else time.time())
+        self._door_read = _read
         for _bar in self._rf_barriers:
             _eid = _bar.get("linked_entity_id")
             _confirmed = confirmed.get(_eid) if isinstance(_eid, str) else None
