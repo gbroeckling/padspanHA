@@ -19,7 +19,7 @@ const { mapXform, fabricWorldRooms, worldGauge, metresToWorld } =
 // Keyed morph for the current-frame object markers — see its own header for
 // why: without it, every marker teleports to its new spot each frame instead
 // of gliding, the same problem overview.js's iso map had.
-const { mergeObjectLayer } =
+const { mergeObjectLayer, endlessAnimations } =
   await import(`./iso_motion.js${new URL(import.meta.url).search}`);
 // Insights and Busy Times read the same TracebackStore history this tab plays
 // back, so they live here as modes instead of as tabs of their own (the owner,
@@ -331,6 +331,8 @@ export function render(ctx) {
   // If we're re-rendering while a timer is running, kill it so it doesn't
   // write to detached DOM nodes.  We'll restart below if tb.playing is true.
   if (tb._animTimer) { cancelAnimationFrame(tb._animTimer); tb._animTimer = null; }
+  // The endless CSS animations a pause held on this map (_holdStill), to play again on Play.
+  const _heldAnims = new Set();
 
   function _fmtTime(ts) {
     if (!ts) return "--";
@@ -1207,6 +1209,7 @@ export function render(ctx) {
       _regTimer = setTimeout(() => { _regTimer = null; if (_houseActive() && mapDiv.isConnected !== false) _renderHouseFrame(); }, 1500);
     }
     _renderHouseEvents();
+    if (!tb.playing) _holdStill();
   }
 
   // Side list of the house's changes; tap one to jump there. Built once per
@@ -1322,6 +1325,7 @@ export function render(ctx) {
         mergeObjectLayer(_overlayDiv, dynSvg);
       }
     }
+    if (!tb.playing) _holdStill();
   }
 
   // Reset static base when focus/params change
@@ -1369,6 +1373,7 @@ export function render(ctx) {
   function _startPlayback() {
     if (tb._animTimer) cancelAnimationFrame(tb._animTimer);
     tb.playing = true;
+    _holdStill();
     // One playback at a time: a tick of an earlier one ends itself.
     const gen = (tb._playGen = (tb._playGen || 0) + 1);
     tb._playStartTs = performance.now();
@@ -1402,6 +1407,31 @@ export function render(ctx) {
 
   function _stopPlayback() {
     _endPlayback(tb);
+    _holdStill();
+  }
+
+  // Paused, Traceback holds still (graphics review 2026-12-05, D3, the owner's pick). Its trails marched and its
+  // rings pulsed with playback paused or not yet started: 31-44 % of the main thread busy, against 1-2 % held. Now a
+  // playback that is not playing stops every endless animation on its map, Traceback's own and Full house
+  // activity's Atlas frame alike (both are drawn into mapDiv), and Play starts them again; while playing, the look
+  // is as it was. The SVGs' own animations (SMIL) stop with their clock (pauseAnimations: each shows the frame it
+  // was at). Endless CSS animations inside (iso_motion.js endlessAnimations) are paused one by one, and only those
+  // are played again: a glide (a transition) still lands, and a one-shot animation is left as it is. Discovery is not playback
+  // and keeps its pulse. Called on Play and Pause, and after each frame drawn while not playing (a scrub, a jump,
+  // Full house activity's new frame), since a newly drawn map starts out moving. (_heldAnims: declared at the top.)
+  function _holdStill() {
+    const still = tb.mode === "playback" && !tb.playing;
+    for (const svg of mapDiv.querySelectorAll("svg")) {
+      if (typeof svg.pauseAnimations !== "function") continue;
+      if (still) svg.pauseAnimations(); else svg.unpauseAnimations();
+    }
+    if (!still) {
+      for (const a of _heldAnims) { try { a.play(); } catch (_) { /* its element is gone */ } }
+      _heldAnims.clear();
+      return;
+    }
+    for (const a of _heldAnims) if (!a.effect || !a.effect.target || !a.effect.target.isConnected) _heldAnims.delete(a);   // drawn over since
+    for (const a of endlessAnimations(mapDiv)) { a.pause(); _heldAnims.add(a); }
   }
 
   // ── Export ────────────────────────────────────────────────────────────

@@ -132,6 +132,18 @@ export function keepLoopPhase(root) {
   }
 }
 
+/** The endless animations (infinite iterations: CSS keyframes, Web Animations) running under root, its whole subtree
+ *  included: what a view holds still (Traceback paused) or rests (Training under reduce motion). Finite ones are left
+ *  out: a glide (a transition) lands, a one-shot entrance ends where it should. SMIL is not here: an <svg>'s own
+ *  animations stop with its clock (pauseAnimations). Empty where the browser has no getAnimations. */
+export function endlessAnimations(root) {
+  if (!root || typeof root.getAnimations !== "function") return [];
+  return root.getAnimations({ subtree: true }).filter((a) => {
+    const timing = a.effect && a.effect.getTiming ? a.effect.getTiming() : null;
+    return a.playState === "running" && !!timing && timing.iterations === Infinity;
+  });
+}
+
 export function mergeObjectLayer(group, freshHTML, opts = {}) {
   const keyAttr = opts.keyAttr || "data-obj-key";
   const anchorAttr = opts.anchorAttr || "data-ann";

@@ -180,3 +180,96 @@ def test_the_rssi_capture_card_updates_inside_the_panel():
     assert out == {"firstRead": 1, "status": "Recording", "ticking": True, "tickRead": 2, "afterLeave": 2,
                    "cleared": True}, out
     assert "document.body.contains(card))" not in _src("views/health.js")
+
+
+@needs_node
+def test_endless_animations_are_the_running_infinite_ones():
+    """What Traceback holds and Training rests (iso_motion.js endlessAnimations): a running animation with infinite
+    iterations; never a finite one (a glide, a one-shot entrance), nor one already paused or finished."""
+    out = _node("""
+import { pathToFileURL } from 'node:url';
+const M = await import(pathToFileURL(%s).href);
+const a = (name, iterations, playState = "running") => ({ name, playState, effect: { getTiming: () => ({ iterations }) } });
+let asked = null;
+const root = { getAnimations: (o) => { asked = o; return [a("ring", Infinity), a("glide", 1), a("held", Infinity, "paused"),
+  a("done", 3, "finished"), a("pulse", Infinity), { name: "bare", playState: "running" }]; } };
+const out = { got: M.endlessAnimations(root).map(x => x.name), subtree: !!(asked && asked.subtree),
+  none: M.endlessAnimations({}).length + M.endlessAnimations(null).length };
+""" % json.dumps(str(_WWW / "views" / "iso_motion.js")))
+    assert out == {"got": ["ring", "pulse"], "subtree": True, "none": 0}, out
+
+
+# ── Traceback holds still while paused (graphics review 2026-12-05, D3, the owner's pick) ──────────────────────────
+# In a real browser on the public demo built from this checkout (tests/gfx_browser.py; skipped without Playwright and
+# Chrome, as in CI). The demo's fake Home Assistant keeps no history, so the page is handed a short one: three
+# people walking between the house's rooms, placed in metres (the sample house has no metre gauge of its own).
+from tests.gfx_browser import gfx_browser, gfx_demo  # noqa: E402,F401  (the shared browser fixtures)
+
+_TB_HISTORY = """() => {
+  const app = window.__demo.app, m = app.state.model || {}, now = Date.now() / 1000;
+  if (!m.world_gauge) m.world_gauge = { m_per_unit: 0.02 };
+  const spots = Object.entries(m.room_geometry_m || {}).filter(([, g]) => g && g.floor_id && (g.points_m || []).length)
+    .map(([r, g]) => ({ r, f: g.floor_id, x: g.points_m.reduce((a, p) => a + p[0], 0) / g.points_m.length,
+                        y: g.points_m.reduce((a, p) => a + p[1], 0) / g.points_m.length })).slice(0, 4);
+  const frames = Array.from({ length: 120 }, (_, i) => ({ ts: now - 600 + i * 5, o: [0, 1, 2].map(k => {
+    const a = spots[(k + Math.floor(i / 30)) % spots.length], b = spots[(k + Math.floor(i / 30) + 1) % spots.length], u = (i % 30) / 30;
+    return { k: "demo:walker" + k, n: "Walker " + k, r: (u < 0.5 ? a : b).r, f: a.f, x_m: a.x + (b.x - a.x) * u, y_m: a.y + (b.y - a.y) * u };
+  }) }));
+  const own = app._callWS.bind(app);
+  app._callWS = (p) => p.type === "padspan_ha/traceback_get" ? Promise.resolve({ frames, matched: frames.length, range: { start: frames[0].ts, end: now, count: frames.length } })
+    : p.type === "padspan_ha/traceback_objects" ? Promise.resolve({ objects: [], range: { start: frames[0].ts, end: now, count: frames.length } })
+    : p.type === "padspan_ha/model_get" ? own(p).then(r => ({ world_gauge: { m_per_unit: 0.02 }, ...r })) : own(p);
+  return spots.length;
+}"""
+
+# A button by its title (Play, Pause), else by the start of its words.
+_TB_PRESS = """(t) => { const all = [...window.__demo.app.shadowRoot.querySelectorAll('button')];
+  const b = all.find(b => b.title === t) || all.find(b => b.textContent.trim().startsWith(t));
+  if (b) b.click(); return !!b; }"""
+
+
+# Traceback's map: the card (views/traceback.js mapDiv) its own map's <svg> is drawn in, and Full house activity's
+# Atlas frame in its place; looked up afresh each time, as a render may draw the view anew. Whether each <svg> there
+# has its clock held.
+_TB_MAP = """() => { const card = [...window.__demo.app.shadowRoot.querySelectorAll('div')]
+    .find(d => d.style.overflow === 'auto' && d.style.padding === '8px' && d.style.background && d.querySelector(':scope > svg'));
+  return card ? [...card.querySelectorAll(':scope > svg')].map(s => s.animationsPaused()) : []; }"""
+
+
+def _state(G, pg) -> dict:
+    e = G.endless_animations(pg)
+    return {"loops": sum(e["smil"].values()) + sum(e["css"].values()), "held": pg.evaluate(_TB_MAP)}
+
+
+def test_traceback_holds_still_while_paused(gfx_demo):
+    """Paused (or not yet played), Traceback's trails marched and its rings pulsed: 31-44 % of the main thread.
+    Now nothing loops while paused and its map's clock is held, on its own map and on Full house activity's Atlas
+    frame; Play brings the motion back as it was."""
+    G = gfx_demo.G
+    pg, errors = G.open_demo(gfx_demo.browser, gfx_demo.base, "page=panel&view=overview")
+    try:
+        pg.wait_for_timeout(2000)
+        assert pg.evaluate(_TB_HISTORY) >= 2
+        G.nav(pg, "Traceback")
+        pg.wait_for_timeout(2500)
+        got = {"opened": _state(G, pg)}
+        assert pg.evaluate(_TB_PRESS, "Play")
+        pg.wait_for_timeout(1500)
+        got["playing"] = _state(G, pg)
+        assert pg.evaluate(_TB_PRESS, "Pause")
+        pg.wait_for_timeout(500)
+        got["paused"] = _state(G, pg)
+        assert pg.evaluate(_TB_PRESS, "🏠 Full house activity")
+        pg.wait_for_timeout(2500)
+        got["house_paused"] = _state(G, pg)
+        assert pg.evaluate(_TB_PRESS, "Play")
+        pg.wait_for_timeout(1500)
+        got["house_playing"] = _state(G, pg)
+        assert not errors, errors
+        for k in ("opened", "paused", "house_paused"):
+            assert got[k]["loops"] == 0 and got[k]["held"] and all(got[k]["held"]), got
+        for k in ("playing", "house_playing"):
+            assert got[k]["held"] and not any(got[k]["held"]), got
+        assert got["playing"]["loops"] > 0, got
+    finally:
+        pg.context.close()
