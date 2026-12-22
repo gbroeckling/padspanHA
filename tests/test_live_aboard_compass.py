@@ -10,10 +10,14 @@ coordinates? And other related location info".
 tests/js/live_aboard_compass.mjs runs the real 3D view under the DOM shim: a
 tap is still north up, a press held still for the Atlas's hold (HOLD_MS) and
 let go opens the card without turning the view, a drag round is still a spin;
-the card shows north in degrees and words, Home Assistant's home, elevation,
-time zone, the GPS Bridge and the sun; its stepper only previews, its Save is
-the compass's own (the host's saveNorth, then Undo); it closes like the pill,
-and as the view goes home by itself; no host Save means no stepper; a wall
+the card reads where the top of the plan faces, with the North setting's
+number (any step), Home Assistant's home, elevation, time zone, the GPS Bridge
+and the sun, each drawn again only when it changed; its stepper only
+previews, its Save is the compass's own (the host's saveNorth, then Undo),
+and a step made while it saves stays tried; it closes like the pill,
+and as the view goes home by itself; no host Save, or no administrator, means no stepper and a needle's Save that
+asks nothing of the host; a fall back to the flat Atlas leaves nothing behind;
+a wall
 gets no links and no coordinates (only that the location is set, and its
 time zone), saves nothing on a stray touch and saves by the card's own Save;
 the links are an administrator's; what Home Assistant lacks is said so. Held here too: the report's words on both sides and on the install
@@ -80,10 +84,31 @@ def test_one_save_path_and_no_calls_of_its_own() -> None:
     assert la.count("whereCard = WHERE.createWhereCard(") == 1
     assert ("if (!path.includes(pill) && !path.includes(compassEl) && !(whereCard && path.includes(whereCard.el)))"
             " { northDismissed = e; cancelNorth(); }") in la
+    # A Save only where it can work: the host's, and an administrator's (Enhanced security), for the card and the pill.
+    assert "const northSavable = () => typeof saveNorthCb === \"function\" && !!(houseP && houseP.admin === true);" in la
+    assert "canSave: northSavable() }" in la and "if (!northSavable()) { cancelNorth();" in la
     # The hold is the Atlas's own, timed by the browser's stamps (no timer of the view's).
     assert "HOLD_MS } = await import(`./lights_map.js" in la
     assert "held = !moved && stampOf(ev) - spin.t0 >= HOLD_MS;" in la
     assert "else if (held && WHERE) openWhere(false);" in la
+
+
+def test_north_up_and_compass_words_are_written_once() -> None:
+    """A tap and Enter on the compass are one north up (northUp); the plans
+    tool's "1.4 m east" turns the bearing into a direction through
+    fabric_compass.js, as the card's words do, never with its own arithmetic."""
+    la = _js(_VIEWS / "live_aboard.js")
+    assert la.count("function northUp(){") == 1 and la.count("northUp();") == 2
+    assert la.count("HOUSE.northUpTheta(bearingNow())") == 2, "both inside northUp"
+    nu = la[la.index("function northUp(){"):]
+    assert nu.index("ownCam();") < nu.index("\n  }")
+    plans = _js(_VIEWS / "live_aboard_plans.js")
+    mw = plans[plans.index("export function moveWords("):]
+    mw = mw[:mw.index("\n}\n")]
+    assert "COMPASS.compassPoint(COMPASS.azimuthOf([dx, dy], bearing))" in mw and "atan2" not in mw
+    assert "bearing: () => bearingNow()," in la and "compass: () => HOUSE.fabricCompass" not in la
+    where = _js(_VIEWS / "live_aboard_where.js")
+    assert "COMPASS.compassPoint(COMPASS.azimuthOf([0, -1], b))" in where
 
 
 def test_the_links_go_where_they_say() -> None:

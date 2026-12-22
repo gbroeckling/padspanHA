@@ -15,14 +15,17 @@
 //             house framed whole, turned as it was left
 //   floors    a floor's view comes back from this browser when the owner
 //             picks that floor again; kept by the floor's name, so a floor
-//             deleted under it changes nothing and a renamed one has none
+//             deleted under it changes nothing and a renamed one has none; a
+//             flight to another floor (◎ Find, the director) never jumps to
+//             that floor's kept view first
 //   wall      a wall keeps no hand's view: going home by itself it rests on
 //             the Atlas's angle, or its Set as home view
 //   own       PadSpan's own moves (going home, a flight, Edgecut's framing, a
 //             walk) are never kept; Edgecut opens at the kept turn, framed by
 //             itself
-//   throttle  written at most once a second while a hand moves it, and as
-//             the hand lifts
+//   throttle  written at most once a second while a hand moves it, as the
+//             hand lifts, and once more as that second ends (a wheel or a
+//             button has no hand to lift)
 //
 // usage: live_aboard_kept_view.mjs <www/padspan-ha dir>
 // prints one JSON line: { cases: {name: result}, failures: [...] }
@@ -232,6 +235,22 @@ await tryCase("floors: a floor deleted under it: Upper's view still comes back o
     upLeft && !sameCam(main, upLeft, 1e-3) && near(up.theta, upLeft.theta) && near(up.phi, upLeft.phi) && near(up.radius, upLeft.radius) && onHouse(up),
     { upLeft, main, up });
 });
+// ◎ Find, the director and a wet window's flight change the floor themselves (setTopFloor): only the owner's own
+// floor switch puts a kept hand view back, so a flight never ends at an angle it jumped to first.
+await tryCase("floors: a flight to a device on a hidden floor keeps the turn it has; the floor's kept view is not put back first", async () => {
+  const h = floorHouse([["basement", "Basement"], ["main", "Main"], ["upper", "Upper"]]);
+  h.top = "main";                                              // Upper hidden over it
+  const slot = await load("kept-f", { mapOnly: false }, h);
+  slot._look(2.4, 0.7, [5, 3, 2], 25);
+  const before = camOf(slot);
+  const went = slot.findDevice("light.bed_lamp");
+  await settle(); await later(2500, 60);                      // the flight
+  const after = camOf(slot);
+  check("floors: a flight to a device on a hidden floor keeps the turn it has; the floor's kept view is not put back first",
+    upLeft && went === true && h.top === "upper" && near(after.theta, before.theta) && !near(after.theta, upLeft.theta, 1e-3)
+    && !sameCam(after, before, 1e-3),
+    { went, top: h.top, before, after, upLeft });
+});
 await tryCase("floors: a floor renamed is a floor with no view kept: it stays as it is, and the old name's goes on no floor", async () => {
   const h = floorHouse([["basement", "Basement"], ["main", "Main"], ["upper", "Loft"]]);
   const slot = await load("kept-f", { mapOnly: false }, h);
@@ -311,6 +330,16 @@ await tryCase("own: a walk's camera is never kept; back from it, the view is the
 });
 
 // ── how often it is written ─────────────────────────────────────────────────
+await tryCase("throttle: a quick wheel zoom is written once more as its second ends, with no hand to lift", async () => {
+  const slot = await load("kept-z", { mapOnly: false });
+  const cv = slot._state().canvas, n0 = writes.filter(k => k === "cam_kept-z").length;
+  for (let i = 0; i < 4; i++) cv.dispatchEvent({ type: "wheel", clientX: 400, clientY: 300, deltaY: -120, deltaMode: 0, stopPropagation(){}, preventDefault(){} });
+  const zoomed = camOf(slot), first = kept("kept-z");
+  await later(1100, 20);                                       // nothing more happens: the browser could be closed now
+  const n1 = writes.filter(k => k === "cam_kept-z").length - n0, k = kept("kept-z");
+  check("throttle: a quick wheel zoom is written once more as its second ends, with no hand to lift",
+    n0 === 0 && first && !sameCam(first.cams.all, zoomed, 1e-3) && n1 === 2 && sameCam(k.cams.all, zoomed), { n0, n1, first, k, zoomed });
+});
 await tryCase("throttle: written at most once a second while a hand moves it, and as the hand lifts", async () => {
   const slot = await load("kept-t", { mapOnly: false });
   const n0 = writes.filter(k => k === "cam_kept-t").length;
@@ -321,5 +350,5 @@ await tryCase("throttle: written at most once a second while a hand moves it, an
     n0 === 0 && n1 === 2 && sameCam(kept("kept-t").cams.all, left), { n0, n1 });
 });
 
-for (const k of ["kept-a", "kept-b", "kept-c", "kept-e", "kept-f", "kept-t", "kept-w"]) LA.releaseLiveAboardSlot(k);
+for (const k of ["kept-a", "kept-b", "kept-c", "kept-e", "kept-f", "kept-t", "kept-w", "kept-z"]) LA.releaseLiveAboardSlot(k);
 console.log(JSON.stringify({ cases, failures }));

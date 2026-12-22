@@ -9,8 +9,10 @@
 // the house, and also show the gps coordinates? And other related location
 // info". It shows what the page already holds, read again on every sync:
 //
-//   North       the bearing (settings.fabric_bearing_deg) in degrees and in
-//               words, and a stepper that turns the house as it goes. Its
+//   North       where the top of the plan faces, in words (the reading), and
+//               the setting itself (settings.fabric_bearing_deg, the way
+//               down the plan points, so a plan drawn north up is 180), with
+//               a stepper that turns the house as it goes. Its
 //               Save is the compass's own (live_aboard.js saveNorth: the
 //               host's saveNorth, then "North saved · Undo"); nothing is
 //               saved until Save, and nothing else here saves.
@@ -46,8 +48,11 @@ const FACES = [() => t("The top of your plan faces north."), () => t("The top of
                () => t("The top of your plan faces west."), () => t("The top of your plan faces north-west.")];
 
 const num = (v) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
-/** A bearing as shown: whole degrees, or one place where it has them (a spun needle's). */
-export const degrees = (b) => `${Math.round(COMPASS.normBearing(b) * 10) / 10}°`;
+/** A bearing as shown: whole degrees, or one place where it has them (a spun needle's); 359.96 is 0. */
+const shown = (b) => COMPASS.normBearing(Math.round(COMPASS.normBearing(b) * 10) / 10);
+export const degrees = (b) => `${shown(b)}°`;
+/** A number as shown, whole (null: none): what a part's drawing depends on. */
+const whole = (v) => (num(v) === null ? null : Math.round(num(v)));
 /** Where the top of the plan points, in words, for a bearing. */
 export const facesWords = (b) => FACES[COMPASS.compassPoint(COMPASS.azimuthOf([0, -1], b))]();
 /** A compass direction (degrees clockwise from true north) as a word. */
@@ -89,7 +94,7 @@ const CSS = `
 .la3d-where section{break-inside:avoid;padding:2px 0 10px}
 .la3d-where section > i{display:block;font-style:normal;padding:6px 0 4px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#7fb79a}
 .la3d-where p{margin:3px 0}
-.la3d-where .la3d-wbig{font-size:22px;font-weight:800;color:#f3f6f4;margin:0}
+.la3d-where .la3d-wbig{font-size:17px;font-weight:700;color:#f3f6f4;margin:0}
 .la3d-where .la3d-wnote{font-size:12px;color:#94a3b8}
 .la3d-where .la3d-wwarn{color:#fde68a}
 .la3d-where dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:4px 0 0}
@@ -172,16 +177,19 @@ export function createWhereCard(v){
   box.append(css, head, body);
 
   // ── North ──
+  // The reading is where the top of the plan faces; the setting's number is the way down the plan points (a plan
+  // drawn north up is 180), so it is named for what it is, never "North 180°".
   const north = section("north", t("North"));
-  const big = d("p", "la3d-wbig"), faces = d("p", null), tried = d("p", "la3d-wnote la3d-wwarn", t("Not saved yet: the house shows it, Save keeps it."));
-  north.append(big, faces);
+  const faces = d("p", "la3d-wbig"), setting = d("p", "la3d-wnote"), tried = d("p", "la3d-wnote la3d-wwarn", t("Not saved yet: the house shows it, Save keeps it."));
+  north.append(faces, setting);
   let field = null, act = null, saveBtn = null, editing = false;
   if (v.north().canSave) {
     const step = d("div", "la3d-wstep");
     const by = (n) => () => v.preview(Math.round(v.north().now) + n);
     field = d("input");
-    field.type = "number"; field.step = "1"; field.min = "0"; field.max = "359";
-    field.setAttribute("aria-label", t("North's bearing, in degrees clockwise from true north"));
+    // Any step: a spun needle's bearing has one decimal place, which step="1" would mark invalid.
+    field.type = "number"; field.step = "any"; field.min = "0"; field.max = "359.9";
+    field.setAttribute("aria-label", t("North setting"));
     field.addEventListener("focus", () => { editing = true; });
     field.addEventListener("blur", v.guard(() => { editing = false; sync(); }));
     on(field, "input", () => { const b = num(field.value); if (b !== null) v.preview(b); });
@@ -226,26 +234,34 @@ export function createWhereCard(v){
 
   body.append(north, gps, bridge, sun);
 
-  let gpsSig = null;
+  // What each part was last drawn from: the view syncs on every frame its light changes (a touch's glow fading
+  // back, live_aboard.js drawSun), so a part is drawn again only when what it shows changed.
+  const drawn = {};
+  const changed = (part, ...from) => { const k = JSON.stringify(from); if (drawn[part] === k) return false; drawn[part] = k; return true; };
   /** Everything as it is now: a poll, a preview, a Save or its Undo. The field is left alone while it is typed in. */
   function sync(){
     const n = v.north(), b = n.now;
-    big.textContent = degrees(b);
-    faces.textContent = facesWords(b);
-    tried.hidden = n.preview === null;
-    if (act) act.hidden = n.preview === null;
-    if (saveBtn) saveBtn.setAttribute("aria-disabled", String(saving));
-    if (field && !editing) field.value = String(Math.round(COMPASS.normBearing(b) * 10) / 10);
+    if (changed("north", shown(b), n.preview === null, saving)) {
+      faces.textContent = facesWords(b);
+      setting.textContent = t("North setting: {deg}", { deg: degrees(b) });
+      tried.hidden = n.preview === null;
+      if (act) act.hidden = n.preview === null;
+      if (saveBtn) saveBtn.setAttribute("aria-disabled", String(saving));
+    }
+    if (field && !editing && field.value !== String(shown(b))) field.value = String(shown(b));
     const cfg = v.config(), home = homeOf(cfg);
-    const sig = JSON.stringify([home, cfg && cfg.elevation, cfg && cfg.time_zone]);
-    if (sig !== gpsSig) { gpsSig = sig; paintGps(cfg, home); }
+    if (changed("gps", home, cfg && cfg.elevation, cfg && cfg.time_zone)) paintGps(cfg, home);
     const br = bridgeOf(v.settings());
+    if (changed("bridge", br)) paintBridge(br);
+    const s = v.sun(), states = v.states(), a = states && states["sun.sun"] && states["sun.sun"].attributes;
+    if (changed("sun", whole(s && s.azimuth), whole(s && s.elevation), s && s.source, a && a.next_rising, a && a.next_setting, cfg && cfg.time_zone)) paintSun(s, states, cfg);
+  }
+  function paintBridge(br){
     bridgeBody.className = br && br.lat === 0 && br.lon === 0 ? "la3d-wwarn" : "";
     bridgeBody.textContent = !br ? t("Off: tracked devices report their room only, no latitude or longitude.")
       : br.lat === 0 && br.lon === 0 ? t("On, but its origin is 0, 0, which is no house's location: set it there.")
       : v.wall ? t("On: tracked devices report a latitude and longitude too.")
       : t("On: the plan's origin is at {where}, so tracked devices report a latitude and longitude too.", { where: coords(br) });
-    paintSun(v.sun(), v.states(), cfg);
   }
   /** Home Assistant's home and its time zone; the numbers (with Copy) and the elevation only off a wall. */
   function paintGps(cfg, home){
@@ -299,7 +315,7 @@ export function createWhereCard(v){
     first: field || x,
     sync: v.guard(() => sync()),
     remove(){ if (box.parentNode) box.parentNode.removeChild(box); },
-    state(){ return { bearing: big.textContent, faces: faces.textContent, field: field ? field.value : null, tried: !tried.hidden,
+    state(){ return { bearing: degrees(v.north().now), faces: faces.textContent, setting: setting.textContent, field: field ? field.value : null, tried: !tried.hidden,
                       gps: gpsBody.textContent, bridge: bridgeBody.textContent, sun: sunBody.textContent,
                       links: [...box.querySelectorAll("a")].map(a => a.textContent) }; },
   };

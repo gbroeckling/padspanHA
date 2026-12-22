@@ -265,12 +265,12 @@ export function fitSize(w, h, max = TEX_MAX){
   const k = Math.min(1, max / Math.max(1, w, h));
   return [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))];
 }
-/** "1.4 m east": a move in plan metres, in compass words. compass: {north, east}, unit plan vectors. */
-export function moveWords(dx, dy, compass){
+/** "1.4 m east": a move in plan metres, in compass words. bearing: north's (settings.fabric_bearing_deg; null: none),
+ *  turned into a direction by fabric_compass.js as everywhere else. */
+export function moveWords(dx, dy, bearing){
   const L = Math.hypot(dx, dy);
-  if (!compass || L < 0.05) return `${m1(L)} m`;
-  const n = dx * compass.north[0] + dy * compass.north[1], e = dx * compass.east[0] + dy * compass.east[1];
-  const i = Math.round(((Math.atan2(e, n) * 180 / Math.PI) + 360) % 360 / 45) % 8;
+  if (bearing === null || bearing === undefined || L < 0.05) return `${m1(L)} m`;
+  const i = COMPASS.compassPoint(COMPASS.azimuthOf([dx, dy], bearing));
   return `${m1(L)} m ${["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"][i]}`;
 }
 /** The tally a recap says, from each item's pin state. */
@@ -288,6 +288,8 @@ export function tally(states){
 const { roomShapes } = await import(`./plan_room_shapes.js${new URL(import.meta.url).search}`);
 // A failed save in the words every other toast uses.
 const { errorText } = await import(`./ui_error.js${new URL(import.meta.url).search}`);
+// Which way north is (moveWords): the one place a bearing becomes a direction.
+const COMPASS = await import(`./fabric_compass.js${new URL(import.meta.url).search}`);
 
 export const inPolygon = (x, y, pts) => {
   let c = false;
@@ -1779,7 +1781,7 @@ export function createPlans(ctx){
     if (!decided && CUE[s.kind]) sheet.appendChild(d("div", "pl-cue", CUE[s.kind]));
     // What it is, in words at the point of deciding.
     const label = m.target_snap && m.target_snap.label ? m.target_snap.label : "this stair";
-    const t = s.kind === "stairs" ? targetOf(s) : null, mv = t && num(g.x_m) !== null ? moveWords(g.x_m - t.x_m, g.y_m - t.y_m, ctx.compass ? ctx.compass() : null) : `${m1(m.distance_m)} m`;
+    const t = s.kind === "stairs" ? targetOf(s) : null, mv = t && num(g.x_m) !== null ? moveWords(g.x_m - t.x_m, g.y_m - t.y_m, ctx.bearing ? ctx.bearing() : null) : `${m1(m.distance_m)} m`;
     const say = (text) => sheet.appendChild(d("div", "pl-say", text));
     if (st === "stale") say(movedPlan(s.map_id) ? "The plan moved: read it again." : "Changed since you looked.");
     if (st === "queued" || st === "later" || st === "right") {
@@ -1798,7 +1800,7 @@ export function createPlans(ctx){
     const pend = pendingOf(s.id);
     if (moving) {
       const pc = ctx.draft().cur.pieces[moving], dist = pc && num(g.x_m) !== null ? Math.hypot(pc.x_m - g.x_m, pc.y_m - g.y_m) : 0;
-      say(dist >= 0.05 ? `Drag it into place: ${moveWords(pc.x_m - g.x_m, pc.y_m - g.y_m, ctx.compass ? ctx.compass() : null)} from where the AI put it.` : "Drag the stair or its pin into place.");
+      say(dist >= 0.05 ? `Drag it into place: ${moveWords(pc.x_m - g.x_m, pc.y_m - g.y_m, ctx.bearing ? ctx.bearing() : null)} from where the AI put it.` : "Drag the stair or its pin into place.");
       const a = d("div", "pl-v");
       const done = vbtn("Done", "That's where it goes (Enter)", () => moveDone(), "new", "Enter");
       a.append(done, vbtn("Take that back", "Out of your draft: nothing was kept", () => { vTakeBack(s); redraw(); }));

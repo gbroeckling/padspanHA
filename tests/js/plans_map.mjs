@@ -119,7 +119,7 @@ function mount(over = {}) {
   tool = P.createPlans({ root, sheet, guard: (f) => f, host: () => ({ callWS, telemetry: (t) => M.telemetry.push(t), ...(over.host || {}) }), floors: () => floors, hint: (t, bad) => hints.push([t, bad]), redraw,
     DRAFT, draft: () => draft, change: (fn) => { const ok = draft.change(fn); if (ok) redraw(); return ok; }, saving: () => false, save: () => { M.saved = true; },
     stairPiece: (g, fid, lab) => stairPc(`fur_0000000${++n}`, g.x_m, g.y_m, { floor_id: fid, label: lab }), fileWritten: () => {},
-    THREE, PIECES, STOREY, FURN: () => FURN, recipeOf: (p) => p.recipe, canon: (f) => String(f), compass: () => ({ north: [0, -1], east: [1, 0] }),
+    THREE, PIECES, STOREY, FURN: () => FURN, recipeOf: (p) => p.recipe, canon: (f) => String(f), bearing: () => 180,
     scene: () => scene, camera: () => ({ updateMatrixWorld() {} }), rect: () => ({ left: 0, top: 0, width: 800, height: 600 }),
     screenAt: (_F, x, y) => [x * 20 + 100, y * 20 + 100], shellGen: () => M.shell, render: () => { M.renders++; }, redrawHouse: () => {},
     currentFloor: () => floors.find(F => F.fl.id === M.floor), setTopFloor: (fid) => { M.floor = fid; }, picked: () => null,
@@ -147,7 +147,9 @@ const openMap = async (M) => { M.tool.show(true); await settle(); M.redraw(); aw
   const ord = P.orderItems(items, (i) => i.up ?? 0, () => 0).map(i => i.id).join();
   check("orderItems: floor by floor, a hint straight after its stair", ord === "w,x,r,y", ord);
   check("fitSize: at most 1024, never enlarged", P.fitSize(3000, 2000).join() === "1024,683" && P.fitSize(800, 600).join() === "800,600", P.fitSize(3000, 2000).join());
-  check("moveWords: compass words", P.moveWords(1.4, 0, { north: [0, -1], east: [1, 0] }) === "1.4 m east" && P.moveWords(0, 2, { north: [0, -1], east: [1, 0] }) === "2.0 m south", P.moveWords(1.4, 0, { north: [0, -1], east: [1, 0] }));
+  // By north's bearing, through fabric_compass.js: 180 is a plan drawn north up; at 0 its top faces south.
+  const mw = [P.moveWords(1.4, 0, 180), P.moveWords(0, 2, 180), P.moveWords(1.4, 0, 0), P.moveWords(-1, -1, 90), P.moveWords(1.4, 0, null), P.moveWords(0.01, 0, 180)];
+  check("moveWords: compass words", JSON.stringify(mw) === JSON.stringify(["1.4 m east", "2.0 m south", "1.4 m west", "1.4 m south-west", "1.4 m", "0.0 m"]), JSON.stringify(mw));
   const placed = P.spreadPins([[10, 10], [10, 10], null, [100, 100]], 40);
   check("spreadPins: two on one spot both pressable; one alone stays; null stays", Math.hypot(placed[0][0] - placed[1][0], placed[0][1] - placed[1][1]) >= 40 && placed[0][0] === 10 && placed[2] === null && placed[3][0] === 100, JSON.stringify(placed));
   check("dashTriangles: real geometry, six vertices a dash", P.dashTriangles([[0, 0], [1, 0]], false, 0.24, 0.16, 0.05).length % 18 === 0 && P.dashTriangles([[0, 0], [1, 0]], false).length > 0, "");

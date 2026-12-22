@@ -849,7 +849,7 @@ function createSlot(slotKey){
   }
   function teardown(){
     rawP = null;                                             // the Plans tool closing with the view has nothing to draw again
-    try { endSpin(false); hidePill(); dropPointers(); endScreen(); } catch (_) { /* nothing to undo */ }
+    try { endSpin(false); hidePill(); dropPointers(); endScreen(); closeWhere(); } catch (_) { /* nothing to undo */ }
     try { if (use) use.dispose(); } catch (_) { /* gone with the view */ }
     use = null;
     try { if (editor) editor.dispose(); } catch (_) { /* gone with the view */ }
@@ -1084,12 +1084,7 @@ function createSlot(slotKey){
     // it): north up, like a tap. A pointer's own click is the spin's to decide.
     compass.addEventListener("click", guard((e) => {
       e.stopPropagation();
-      if (e.detail !== 0) return;
-      cam.moved = true; cam.needsFit = false;
-      turnBy(HOUSE.northUpTheta(bearingNow()) - cam.theta);
-      cam.theta = HOUSE.northUpTheta(bearingNow());
-      applyCam();
-      ownCam();
+      if (e.detail === 0) northUp();
     }));
     // The keyboard's hold: Shift+Enter, the context-menu key or Shift+F10 on the focused compass.
     compass.addEventListener("keydown", guard((e) => {
@@ -1456,10 +1451,10 @@ function createSlot(slotKey){
     o.wet.matrix.copy(hgt < 0.005 || goneHere(P, e) ? ZERO : compose(P.mx, F.fl.elev + e.z0 - 0.02, P.my, P.yaw, P.len + 0.08, hgt + 0.05, e.thick + 0.08));
     o.wet.matrixWorldNeedsUpdate = true;
   }
-  /** Fly to a wet window: its floor shown, framed with a little of the room. */
+  /** Fly to a wet window: its floor shown (the camera where it is, setFloor), framed with a little of the room. */
   function flyToOpening(r){
     if (!renderer || failed || !camera) return;
-    if (!r.F.group.visible && lastP && typeof lastP.setTopFloor === "function") lastP.setTopFloor(r.F.fl.id);
+    if (!r.F.group.visible) setFloor(r.F.fl.id);
     const F = r.F, x = r.P.mx, y = r.P.my, pts = [];
     for (const dx of [-2.5, 2.5]) for (const dy of [-2.5, 2.5]) pts.push(new THREE.Vector3(x + dx, F.fl.elev, y + dy), new THREE.Vector3(x + dx, F.fl.elev + 1.6, y + dy));
     const g = frameFor(cam.theta, Math.max(0.35, Math.min(cam.phi, 1.05)), pts);
@@ -1610,12 +1605,16 @@ function createSlot(slotKey){
     if (menuKeys) { const k = menuKeys; menuKeys = null; k(); }
   }
   /** The panel's element says whether the ⋯ list or a menu is open, so
-   *  Vacation Mode's banner steps under it (the CSS's data-la3d-menu). */
+   *  Vacation Mode's banner steps under it (the CSS's data-la3d-menu). The
+   *  element marked is kept (markedOn): a view already off the page (a fall
+   *  back to the flat Atlas) still takes its mark off. */
+  let markedOn = null;
   function markMenus(open = menuOpen()){
-    const h = hostEl();
+    const h = hostEl() || markedOn;
     if (!h || !h.setAttribute) return;
     if (open) h.setAttribute("data-la3d-menu", "");
     else h.removeAttribute("data-la3d-menu");
+    markedOn = open ? h : null;
     layCover();
   }
   function menuOpen(){ return !!(menuEl || (showMenu && showMenu.isOpen) || whereCard); }
@@ -1876,7 +1875,7 @@ function createSlot(slotKey){
       loadPlans: () => import(`./live_aboard_plans.js${new URL(import.meta.url).search}`),
       // Its vetting map: stairs drawn at their real rise, a floor by the view's name for it, the flight to an item, north for "1.4 m east".
       recipeOf: (p) => stairRecipe(p), canon: (fid) => (house && house.canon ? house.canon(fid) : String(fid)), flySpot: (F, x, y, span, pad) => flySpot(F, x, y, span, pad),
-      compass: () => HOUSE.fabricCompass(bearingNow()), quiet: (on) => setQuiet(on),
+      bearing: () => bearingNow(), quiet: (on) => setQuiet(on),
       STOREY,                                                // stairs in Furnish: the floor they reach, their rise
       lights: () => lights.map(L => ({ eid: L.eid, F: L.F, drawn: L.drawn, guess: L.guess, label: (deviceInfo(L.eid) || {}).label || L.eid })),
       // The plan alone (a narrow screen): its middle as it shows, not where the hidden 3D view looks.
@@ -2617,6 +2616,9 @@ function createSlot(slotKey){
   // on the compass fills while it counts and turns gold once letting go opens
   // it (CSS, no timer of the view's). Held and then dragged, it is a spin.
   const bearingNow = () => (northPreview !== null ? northPreview : northHold ? northHold.b : storedBearing);
+  /** Can north be saved here: the host hands a Save, and this is an administrator (settings are theirs under
+   *  Enhanced security, as for Show people's switches): nobody else is offered a Save that would always fail. */
+  const northSavable = () => typeof saveNorthCb === "function" && !!(houseP && houseP.admin === true);
   /** When a pointer event happened: the browser's own stamp (a busy page runs a handler late; lights_map.js HOLD_MS). */
   const stampOf = (e) => (e && Number.isFinite(e.timeStamp) ? e.timeStamp : performance.now());
   function spinDown(e){
@@ -2657,13 +2659,16 @@ function createSlot(slotKey){
     endSpin(false);
     if (moved) { if (!whereCard) showPill(); }                // Where your house is open: its own Save and Cancel
     else if (held && WHERE) openWhere(false);                 // a hold: the card, and nothing else
-    else {                                                     // a tap: north up
-      cam.moved = true; cam.needsFit = false;
-      turnBy(HOUSE.northUpTheta(bearingNow()) - cam.theta);
-      cam.theta = HOUSE.northUpTheta(bearingNow());
-      applyCam();
-      ownCam();
-    }
+    else northUp();                                            // a tap
+  }
+  /** North up, as by hand (a tap on the compass, or Enter on it): turned
+   *  about the house's middle (turnBy), and kept as a hand's view (ownCam). */
+  function northUp(){
+    cam.moved = true; cam.needsFit = false;
+    turnBy(HOUSE.northUpTheta(bearingNow()) - cam.theta);
+    cam.theta = HOUSE.northUpTheta(bearingNow());
+    applyCam();
+    ownCam();
   }
   /** The press is over; abort puts the needle back where this press found it. */
   function endSpin(abort){
@@ -2728,12 +2733,14 @@ function createSlot(slotKey){
   function saveNorth(){
     if (northPreview === null) { hidePill(); return Promise.resolve(false); }
     const b = northPreview, was = northHold ? northHold.b : storedBearing, save = saveNorthCb;
-    if (typeof save !== "function") { cancelNorth(); toast(t("North can't be saved from here"), null); return Promise.resolve(false); }
+    if (!northSavable()) { cancelNorth(); toast(t("North can't be saved from here"), null); return Promise.resolve(false); }
     for (const x of pillBtns) x.disabled = true;
     return Promise.resolve().then(() => save(b)).then(guard(() => {
       northHold = { b, until: Date.now() + NORTH_HOLD_MS };
-      northPreview = null;
-      hidePill();
+      // A step made while it saved (Where your house is, a spin) stays tried: only the bearing saved is done.
+      if (northPreview === b) northPreview = null;
+      if (northPreview === null) hidePill();
+      else for (const x of pillBtns) x.disabled = false;
       drawSun(bearingNow(), true);
       toast(t("North saved"), () => undoNorth(was, save));
       return true;
@@ -2766,7 +2773,7 @@ function createSlot(slotKey){
     const wall = wallScreen(), go = !!(houseP && houseP.admin === true) && !wall;
     whereCard = WHERE.createWhereCard({
       guard, wall,
-      north: () => ({ now: bearingNow(), preview: northPreview, canSave: typeof saveNorthCb === "function" }),
+      north: () => ({ now: bearingNow(), preview: northPreview, canSave: northSavable() }),
       preview: (b) => previewNorth(b, northPreview === null),
       save: () => saveNorth().then((ok) => { if (ok) showSend("house3d_compass:north_saved"); return ok; }),
       revert: () => putNorthBack(),
@@ -4805,7 +4812,7 @@ function createSlot(slotKey){
   // once a CAM_KEEP_MS while it moves, and as the hand lifts, the page is
   // hidden or the view leaves. A wall keeps none (keepsCam).
   const PREF_CAM = "cam_", CAM_KEEP_MS = 1000, CAM_ON_HOUSE_M = 2;
-  let camSnap = null, camKeptAt = -Infinity;
+  let camSnap = null, camKeptAt = -Infinity, camLater = null;
   const camKey = () => floorKey || "all";
   /** Decided 2026-12-22: a wall screen neither keeps nor reads a hand's view.
    *  It rests on its Set as home view, else the Atlas's own angle (homeGoal),
@@ -4838,11 +4845,16 @@ function createSlot(slotKey){
     camSnap = { key: camKey(), theta: cam.theta, phi: cam.phi, radius: cam.radius, target: cam.target.toArray() };
     writeCam(true);
   }
-  /** Write the hand's last camera: now, or (soon) only if CAM_KEEP_MS has passed since the last write. */
+  /** Write the hand's last camera: now, or (soon) only if CAM_KEEP_MS has
+   *  passed since the last write, else once as that time ends (a wheel or a
+   *  button has no hand to lift: the end of a quick move is kept too). */
   function writeCam(soon = false){
     if (!camSnap) return;
     const t = performance.now();
-    if (soon && t - camKeptAt < CAM_KEEP_MS) return;
+    if (soon && t - camKeptAt < CAM_KEEP_MS) {
+      if (camLater === null) camLater = setTimeout(guard(() => { camLater = null; writeCam(); }), CAM_KEEP_MS - (t - camKeptAt));
+      return;
+    }
     const s = camSnap, k = keptCams() || { cams: {} };
     camSnap = null; camKeptAt = t;
     k.theta = s.theta; k.phi = s.phi;
@@ -6405,14 +6417,15 @@ function createSlot(slotKey){
     for (const F of area ? floorsUi : []) { const room = F.rooms.find(r => r.name === area); if (room) return { F, room }; }
     return null;
   }
-  /** ◎ Find active: fly to the device the Atlas picked; on a floor the chips
-   *  hide, that floor shows first, as its floor chip would. */
+  /** ◎ Find active (and the director): fly to the device the Atlas picked;
+   *  on a floor the chips hide, that floor shows first, the camera where it
+   *  is (setFloor): a flight never jumps to a view kept by hand first. */
   function findDevice(eid){
     if (!renderer || failed || !house || !camera) return false;
     let w = placeOf(eid);
     if (!w) return false;
-    if (!w.F.group.visible && lastP && typeof lastP.setTopFloor === "function") {
-      lastP.setTopFloor(w.F.fl.id);
+    if (!w.F.group.visible) {
+      setFloor(w.F.fl.id);
       w = placeOf(eid) || w;
     }
     const F = w.F, room = w.room || HOUSE.roomAt(F.rooms, w.v.x, w.v.z), pts = [];
@@ -6479,7 +6492,9 @@ function createSlot(slotKey){
       goHome: () => panel.goHome(),
     });
   }
-  /** That floor at the top (null: All), the camera left where it is. */
+  /** That floor at the top (null: All), the camera left where it is: PadSpan's
+   *  own floor changes (a flight, going home, Follow), never the owner's, so
+   *  no view kept for that floor comes back (followFloor's keepCam). */
   function setFloor(fid){
     if (fid === null) { if (floorSteps && !floorSteps.all) { keepCam = true; try { floorSteps.go(-1); } finally { keepCam = false; } } }
     else if (topCb) topCb(fid);

@@ -13,11 +13,12 @@ view it opens on next time; the Atlas's sidebar opens on its home turned as it
 was left, and a home set by hand stays as set; a view kept looking off the
 house is framed whole at its turn; a floor picked again gets its own back
 (by its name: a floor deleted under it keeps it, a renamed one has none, and
-no floor takes another's); a wall keeps none, so going home by itself
+no floor takes another's), and a flight to another floor never jumps to its
+kept view first; a wall keeps none, so going home by itself
 it rests on its Set as home view or the Atlas's angle, never a passer-by's
 turn; going home, flights, Edgecut's framing and a walk are never kept, and
 Edgecut opens at the kept turn; it is written at most once a second while a
-hand moves it, and as the hand lifts.
+hand moves it, as the hand lifts, and once more as that second ends.
 
 Held here too: one place for every screen (the view's slot, never a copy per
 host), and the hosts' storage is the browser's.
@@ -74,7 +75,7 @@ def test_one_place_for_every_screen() -> None:
     assert "prefSet(PREF_CAM + slotKey, JSON.stringify(k));" in la and la.count("PREF_CAM + slotKey") == 2
     # Only a hand's moves are kept: the gestures, the bar's buttons by hand and north up; never while walking or
     # flying, and never on a wall (written or read: keepsCam).
-    assert la.count("ownCam();") == 6 and "if (byHand) ownCam();" in la
+    assert la.count("ownCam();") == 5 and "if (byHand) ownCam();" in la
     assert "if (walking() || cam.fly || !keepsCam()) return;" in la[la.index("function ownCam(){"):]
     assert "if (!keepsCam()) return null;" in la[la.index("function keptCams(){"):] and "const keepsCam = () => !wallScreen();" in la
     # A screen opens on it; the sidebar's home with none set is turned as it was left.

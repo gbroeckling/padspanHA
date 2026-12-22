@@ -9,18 +9,23 @@
 //             HOLD_MS and let go opens the card and leaves the view where it
 //             was; a press dragged round is a spin (the pill), however long
 //             it was held first; Shift+Enter on the compass opens the card
-//   card      north in degrees and in words, Home Assistant's home to 6
-//             places, elevation, time zone, the GPS Bridge, the sun the house
-//             is lit by with the next sunrise and sunset
+//   card      where the top of the plan faces (the reading) and the North
+//             setting's number, a field any step takes, Home Assistant's home
+//             to 6 places, elevation, time zone, the GPS Bridge, the sun the
+//             house is lit by with the next sunrise and sunset; each part
+//             drawn again only when what it shows changed
 //   save      the stepper only previews; Save goes through the host's
 //             saveNorth (the compass's own path), then "North saved · Undo";
-//             Cancel puts north back and keeps the card; ✕, Escape, a tap
-//             elsewhere and going home by itself close it, an unsaved north
-//             put back, and its listeners go
-//   rules     no Save from the host: no stepper; a wall: no links, no
-//             coordinates and no Copy (the location is set, its time zone),
-//             a stray touch saves nothing and the card's own Save saves;
-//             links only for an administrator
+//             a step made while it saves stays tried; Cancel puts north back
+//             and keeps the card; ✕, Escape, a tap elsewhere and going home
+//             by itself close it, an unsaved north put back, and its
+//             listeners go
+//   rules     no Save from the host, or not an administrator: no stepper,
+//             and the needle's Save asks nothing of the host; a wall: no
+//             links, no coordinates and no Copy (the location is set, its
+//             time zone), a stray touch saves nothing and the card's own Save
+//             saves; links only for an administrator; a fall back to the flat
+//             Atlas leaves no listener, keyboard hold or menu mark
 //   missing   no home location (or 0, 0) is said so; the sun worked out or
 //             the default is said so
 //   report    each count is a word of the closed list
@@ -75,6 +80,7 @@ const HOUSE = await import(url("views/live_aboard_house.js"));
 const WHERE = await import(url("views/live_aboard_where.js"));
 const LM = await import(url("views/lights_map.js"));
 const COMPASS = await import(url("views/fabric_compass.js"));
+const KEYS = await import(url("views/dialog_keys.js"));
 
 const failures = [];
 const cases = {};
@@ -100,7 +106,7 @@ const LBE = Object.fromEntries(LM.gatherLights(STATES0, {}, {}, "pro", {}, {}, {
 const CONFIG = { latitude: 51.5007292, longitude: -0.1246254, elevation: 12, time_zone: "Europe/London", unit_system: { length: "km" } };
 
 // ── the host ────────────────────────────────────────────────────────────────
-const H = { sent: [], saved: [], went: [], fail: false, saveNorth: true, admin: true, goTo: true, kiosk: false,
+const H = { sent: [], saved: [], went: [], fail: false, gate: null, asked: 0, saveNorth: true, admin: true, goTo: true, kiosk: false,
             config: CONFIG, sun: true, settings: { atlas_3d_enabled: true, fabric_origin_lat: null, fabric_origin_lon: null }, bearing: 0 };
 const host = document.createElement("padspan-lights-app");
 const shadow = document.createElement("#shadow-root");
@@ -110,7 +116,7 @@ host.appendChild(shadow);
 const P = () => ({ model: MODEL, floors: MODEL.floors, lightsByEid: LBE, hidden: new Set(), topFloorIds: null, quality: "low",
   telemetry: (name) => H.sent.push(name), onTouch: () => {}, states: { ...STATES0, ...(H.sun ? { "sun.sun": SUN } : {}) }, config: H.config,
   bearing: H.bearing,
-  saveNorth: H.saveNorth ? async (b) => { if (H.fail) throw new Error("refused"); H.saved.push(b); H.bearing = b; return true; } : null,
+  saveNorth: H.saveNorth ? async (b) => { H.asked++; if (H.gate) await H.gate; if (H.fail) throw new Error("refused"); H.saved.push(b); H.bearing = b; return true; } : null,
   useApi: () => null, haStartedMs: 0, load: async () => ({ data: { schema: 1, pieces: {}, lights: {}, openings: {}, devices: {}, figures: {} } }),
   edit: null, furnish: null, mapOnly: true, floorSteps: null,
   showcase: { key: "classic", theme: {} }, look3d: "atlas", atlasLook: { on: false, key: "classic", theme: {} }, codes: { showcase: false },
@@ -219,7 +225,9 @@ await tryCase("card: north in degrees and words, Home Assistant's home, elevatio
   const w = where();
   const tz = new Date(SUN.attributes.next_rising).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit", timeZone: "Europe/London" });
   check("card: north in degrees and words, Home Assistant's home, elevation, time zone, the GPS Bridge and the sun",
-    w && w.bearing === "0°" && w.faces === "The top of your plan faces south." && w.field === "0" && !w.tried
+    w && w.bearing === "0°" && w.faces === "The top of your plan faces south." && w.field === "0" && !w.tried && w.setting === "North setting: 0°"
+    && card().querySelector(".la3d-wbig").textContent === w.faces && card().querySelector("input").getAttribute("aria-label") === "North setting"
+    && card().querySelector("input").step === "any"
     && w.gps.includes("51.500729, -0.124625") && w.gps.includes("12 m") && w.gps.includes("Europe/London")
     && /^Off: tracked devices report their room only/.test(w.bridge)
     && w.sun.includes("214° (south-west), 18° above the horizon") && w.sun.includes(tz) && w.sun.includes("From Home Assistant's Sun (sun.sun)")
@@ -333,6 +341,23 @@ await tryCase("rules: on a wall a stray touch puts north back and saves nothing;
   await closeCard();
   H.kiosk = false; poll(); await settle();
 });
+// Settings are an administrator's under Enhanced security (the Show people switches' own rule): nobody else is offered
+// a Save that would always fail.
+await tryCase("rules: not an administrator: no stepper or Save on the card, and the needle's Save asks nothing of the host", async () => {
+  H.admin = false; poll(); await settle();
+  press({ ms: 700 }); await settle();
+  const input = !!card().querySelector("input"), save = !!button("Save north"), says = card().textContent;
+  await closeCard();
+  const asked = H.asked;
+  press({ ms: 1500, path: [[3, -20], [40, -40], [60, 0]] }); await settle();       // a spin: the pill
+  const pill = S().north.pill;
+  click(q(".la3d-north").querySelectorAll("button").find(b => b.textContent === "Save north")); await settle(20);
+  const toast = qa(".la3d-toast").map(n => n.textContent).join(" | "), st = S().north;
+  H.admin = true; poll(); await settle();
+  check("rules: not an administrator: no stepper or Save on the card, and the needle's Save asks nothing of the host",
+    !input && !save && says.includes("North can't be saved from here") && pill && H.asked === asked && /North can't be saved from here/.test(toast)
+    && st.preview === null && !st.pill, { input, save, pill, asked, now: H.asked, toast, st });
+});
 await tryCase("rules: the links are an administrator's; each goes where it says and is counted", async () => {
   H.admin = false; poll(); await settle();
   press({ ms: 700 }); await settle();
@@ -353,6 +378,37 @@ await tryCase("rules: the links are an administrator's; each goes where it says 
     && went.slice(-1)[0] === "/config/general" && !card()
     && H.sent.slice(sent0).includes("house3d_compass:go_bridge") && H.sent.slice(sent0).includes("house3d_compass:go_ha"),
     { none, bridge, went, sent: H.sent.slice(sent0) });
+});
+
+await tryCase("save: a step made while a Save is on its way stays tried on the house after it", async () => {
+  press({ ms: 700 }); await settle();
+  click(button("+10")); await settle();
+  const b = S().north.preview;
+  let release = null;
+  H.gate = new Promise((r) => { release = r; });
+  click(button("Save north")); await settle();
+  click(button("+1")); await settle();                                            // a step while it saves
+  const during = S().north.preview;
+  release(); H.gate = null; await settle(20);
+  const st = S().north, w = where();
+  check("save: a step made while a Save is on its way stays tried on the house after it",
+    H.saved[H.saved.length - 1] === b && during === b + 1 && st.preview === b + 1 && st.hold === b && S().bearing === b + 1 && !!card() && w.tried,
+    { b, during, saved: H.saved, st, w });
+  await closeCard();
+});
+await tryCase("card: drawn again only where something changed, not on each frame or poll", async () => {
+  press({ ms: 700 }); await settle();
+  const part = (k) => card().querySelectorAll("section").find(n => n.getAttribute("data-where") === k).querySelector("p");
+  const sunP = () => part("sun"), gpsP = () => part("gps");
+  const s0 = sunP(), g0 = gpsP();
+  for (let i = 0; i < 4; i++) { poll(); await settle(4); }                         // each poll draws the sun again
+  click(button("+1")); await settle(); click(button("−1")); await settle();         // so does each step
+  const same = sunP() === s0 && gpsP() === g0;
+  SUN.attributes.azimuth = 230.6; poll(); await settle();                          // the sun moved
+  const moved = sunP() !== s0 && where().sun.includes("231° (south-west)");
+  SUN.attributes.azimuth = 214.3; poll(); await settle();
+  await closeCard();
+  check("card: drawn again only where something changed, not on each frame or poll", !!s0 && !!g0 && same && moved, { s0: !!s0, g0: !!g0, same, moved });
 });
 
 // ── what Home Assistant doesn't have ────────────────────────────────────────
@@ -388,6 +444,24 @@ await tryCase("words: where the top of the plan points, for each bearing", async
   check("words: where the top of the plan points, for each bearing",
     JSON.stringify(got) === JSON.stringify(["south.", "south-west.", "west.", "north-west.", "north.", "north-east.", "east.", "south-east.", "south."]) && az.every(Boolean),
     { got, az });
+});
+await tryCase("rules: falling back to the flat Atlas with the card open leaves no listener, keyboard hold or menu mark behind", async () => {
+  const main = slot, hooks = () => [(lists.document.pointerdown || []).length, (lists.document.keydown || []).length, KEYS.held()].join(",");
+  const base = hooks();
+  slot = LA.liveAboardSlot("compass-f");
+  poll();
+  if (slot.element && !slot.element.getRootNode) slot.element.getRootNode = () => (inTree(slot.element, shadow) ? shadow : slot.element);
+  poll(); await settle(30);
+  compass().dispatchEvent({ type: "keydown", key: "Enter", shiftKey: true, preventDefault(){}, stopPropagation(){} });   // the keyboard goes in
+  await settle();
+  const open = { card: !!card(), hooks: hooks(), mark: host.hasAttribute("data-la3d-menu") };
+  q("canvas").dispatchEvent({ type: "webglcontextlost", preventDefault(){}, stopPropagation(){} });                    // the GPU took it back
+  await settle();
+  const after = { failed: S().failed, hooks: hooks(), mark: host.hasAttribute("data-la3d-menu") };
+  LA.releaseLiveAboardSlot("compass-f");
+  slot = main; poll(); await settle();
+  check("rules: falling back to the flat Atlas with the card open leaves no listener, keyboard hold or menu mark behind",
+    open.card && open.hooks !== base && open.mark && after.failed === "context_lost" && after.hooks === base && !after.mark, { base, open, after });
 });
 await tryCase("report: every count is a word of the closed list", async () => {
   const words = H.sent.filter(n => n.startsWith("house3d_compass:"));
