@@ -165,9 +165,9 @@ function loftBlock(ctx, lf, info, pv) {
     if (info.existing) box.appendChild(P(ctx, t("Keep marks it on {floor}, where it is already drawn: {room}.", { floor: info.floor, room: info.room })));
     else {
       box.appendChild(P(ctx, t("Keep puts it on {floor} as a room named:", { floor: info.floor })));
-      const inp = el("input", { type: "text", value: s.names[lf.n] || info.room || "", maxlength: "60", "data-lofts": "name",
+      const inp = el("input", { type: "text", value: s.names[lf.n] ?? info.room ?? "", maxlength: "60", "data-lofts": "name",
         style: "font-size:12px;padding:4px 6px;min-width:180px" });
-      inp.value = s.names[lf.n] || info.room || "";
+      inp.value = s.names[lf.n] ?? info.room ?? "";
       inp.addEventListener("input", () => {
         const was = !!String(s.names[lf.n] ?? info.room ?? "").trim();
         s.names[lf.n] = inp.value;

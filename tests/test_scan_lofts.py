@@ -732,11 +732,11 @@ def test_the_browser_reads_a_full_dataset_zip_and_sends_only_its_scan():
     assert len(out["cases"]) >= 12, out["cases"]
     # The scan the browser packed (larger than one upload) reads on the server as the scan it is.
     p = PF.parse_plan_file(base64.b64decode(out["packed"]))
-    assert p["dataset"] is True and p["file"] == "json" and len(p["walls"]) == 1
+    assert p["dataset"] is True and p["file"] == "json" and len(p["walls"]) == out["packed_walls"]
     rough = (_WWW / "views" / "rough_plan.js").read_text(encoding="utf-8")
     assert rough.count("SZ.scanOf(") == 2 and rough.count("z.refused") == 4
-    assert rough.index("const z = SZ && await SZ.scanOf(file, ctx);") < rough.index("if (file.size > SCAN_MAX_BYTES)")
-    assert rough.index("const z = SZ && await SZ.scanOf(picked, ctx);") < rough.index("if (f.size > SCAN_MAX_BYTES)")
+    assert rough.index("const z = SZ && await SZ.scanOf(file);") < rough.index("if (file.size > SCAN_MAX_BYTES)")
+    assert rough.index("const z = SZ && await SZ.scanOf(picked);") < rough.index("if (f.size > SCAN_MAX_BYTES)")
 
 
 
@@ -786,7 +786,7 @@ def _facing(gap: float, rails=True) -> dict:
 
 @pytest.mark.parametrize("gap", [0.8, 1.2, 1.6, 2.0])
 def test_lofts_facing_across_a_narrow_void_stay_two(gap):
-    """Railings join only where they touch or lie on one line, never by being near: two parallel railings across a void
+    """Railings join only where they meet end to end, never by being near: two parallel railings across a void
     are two lofts, however narrow it is."""
     got = LF.find_lofts(_facing(gap))
     assert {frozenset(_ring(lf["outline_m"])) for lf in got["lofts"]} == {
@@ -852,12 +852,20 @@ def test_a_flight_counts_by_its_top_and_alone_is_a_hint():
 
 
 def test_a_wall_whose_top_steps_along_it_is_read_piece_by_piece():
-    """A step of TALL_GAP or more in a wall's top (an iOS 17 polygon wall) is an underside, a hint; a sloped top is no
-    step."""
-    stepped = [(i / 24, 2.4 if i <= 12 else 3.35) for i in range(25)]
-    W = [_plain((0, 0), (8, 0), 0, 3.35, profile=[list(q) for q in stepped]), _plain((8, 0), (8, 5), 0, 2.4),
-         _plain((8, 5), (0, 5), 0, 2.4), _plain((0, 5), (0, 0), 0, 2.4)]
-    assert LF.find_lofts(_room_with(walls=W))["hints"] == [{"underside_m": 2.4, "why": "wall_step"}]
+    """A step in a wall's top (an iOS 17 polygon wall) from an ordinary height to a double one, by the rules the wall
+    heights follow (low top over 1.9 m, tall one TALL_MIN or more, TALL_GAP apart), is an underside, a hint; a sloped
+    top, a wall running on as a half wall, or one ceiling meeting a slightly higher one is no step."""
+    def stepped(lo, hi, rest=2.4):
+        prof = [[i / 24, lo if i <= 12 else hi] for i in range(25)]
+        return [_plain((0, 0), (8, 0), 0, max(lo, hi), profile=prof), _plain((8, 0), (8, 5), 0, rest),
+                _plain((8, 5), (0, 5), 0, rest), _plain((0, 5), (0, 0), 0, rest)]
+    assert LF.find_lofts(_room_with(walls=stepped(2.4, 3.6)))["hints"] == [{"underside_m": 2.4, "why": "wall_heights"}], \
+        "its pieces are the walls' low and tall groups, as separate walls would be"
+    assert LF.find_lofts(_room_with(walls=stepped(2.4, 3.6, rest=3.0)))["hints"] == [{"underside_m": 2.4, "why": "wall_step"}], \
+        "the other walls between the two heights: the step along the one wall still says it"
+    assert LF.find_lofts(_room_with(walls=stepped(2.4, 1.0)))["hints"] == [], "a half wall: no ceiling over it"
+    assert LF.find_lofts(_room_with(walls=stepped(2.4, 3.3, rest=3.0)))["hints"] == [], "3.3 m is no double height"
+    assert LF.find_lofts(_room_with(walls=stepped(3.6, 4.8, rest=4.8)))["hints"] == [], "double height both sides"
     # A mono-pitch roof: its two long walls' tops slope from 2.4 m to 4.4 m, its ends 2.4 m and 4.4 m. No step anywhere.
     sloped = [[i / 24, 2.4 + 2.0 * i / 24] for i in range(25)]
     W = [_plain((0, 0), (8, 0), 0, 4.4, profile=sloped), _plain((8, 0), (8, 5), 0, 4.4),
@@ -913,3 +921,107 @@ def test_heights_read_and_nothing_found_is_counted(monkeypatch, tmp_path, disk):
     h.data[DOMAIN][DATA_SETTINGS].data["telemetry_enabled"] = True
     assert _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=base64.b64encode(_bytes(scene("plain"))).decode("ascii"), name="")["ok"]
     assert _counts(h) == {"nothing_found": 1}
+
+
+# ═══ after the third review (2026-12-21): every grouping bounded ═════════════
+
+def _turned(s3: dict, rot: float) -> dict:
+    c, sn = math.cos(rot), math.sin(rot)
+    R = lambda p: [p[0] * c - p[1] * sn, p[0] * sn + p[1] * c]  # noqa: E731
+    for w in s3["walls"]:
+        w["a_m"], w["b_m"] = R(w["a_m"]), R(w["b_m"])
+    for f in s3["floors"]:
+        f["points_m"] = [R(p) for p in f["points_m"]]
+    return s3
+
+
+def _corners(apart: float, b_front: float = 3.0) -> dict:
+    """Two corner lofts at the two ends of one wall (y = 6), `apart` metres between them: loft A x 0..4, loft B x
+    4 + apart .. 8 + apart, each from y 3 (B's front at `b_front`) to the wall; each railed along its front and its side
+    facing the open middle. Their fronts lie on one line when b_front is 3."""
+    h, xb = LOFT + 1.0 - UNDER, 4.0 + apart
+    L = xb + 4.0
+    W = [_plain((0, 0), (L, 0), 0, TALL), _plain((0, 0), (0, 3), 0, TALL), _plain((0, 3), (0, 6), 0, UNDER),
+         _plain((L, 0), (L, b_front), 0, TALL), _plain((L, b_front), (L, 6), 0, UNDER),
+         _plain((0, 6), (4, 6), 0, UNDER), _plain((4, 6), (xb, 6), 0, TALL), _plain((xb, 6), (L, 6), 0, UNDER),
+         _plain((0, 3), (4, 3), UNDER, h), _plain((4, 3), (4, 6), UNDER, h),
+         _plain((xb, b_front), (L, b_front), UNDER, h), _plain((xb, b_front), (xb, 6), UNDER, h)]
+    return {"walls": W, "floors": [{"points_m": [[0, 0], [L, 0], [L, 6], [0, 6]], "height_m": 0.0}]}
+
+
+@pytest.mark.parametrize("apart", [4.0, 8.0])
+@pytest.mark.parametrize("rot", [0.0, 0.4])
+@pytest.mark.parametrize("b_front", [3.0, 3.2])
+def test_two_corner_lofts_whose_fronts_lie_on_one_line_stay_two(apart, rot, b_front):
+    """Railings join only end to end: two lofts at the two ends of one wall, their front railings on one line (or a
+    little off it), are two lofts, never one cut that takes away everything."""
+    got = LF.find_lofts(_turned(_corners(apart, b_front), rot))
+    assert sorted(lf["area_m2"] for lf in got["lofts"]) == sorted([12.0, round(4 * (6 - b_front), 1)]) and not got["hints"], got
+    if rot == 0.0:
+        assert {frozenset(_ring(lf["outline_m"])) for lf in got["lofts"]} == {
+            frozenset({(0, 3), (4, 3), (4, 6), (0, 6)}), frozenset({(4 + apart, b_front), (8 + apart, b_front), (8 + apart, 6), (4 + apart, 6)})}
+
+
+def test_a_corner_lofts_front_broken_by_a_stair_gap_is_one_loft():
+    """Each piece of a front broken by a stair gap cuts the room on its own; the loft is the one the joined railings
+    outline, whole, and the piece standing apart is said as a hint, never a second loft."""
+    h = LOFT + 1.0 - UNDER
+    W = [_plain((0, 0), (10, 0), 0, TALL), _plain((10, 0), (10, 8), 0, TALL), _plain((10, 8), (4, 8), 0, TALL), _plain((4, 8), (0, 8), 0, UNDER),
+         _plain((0, 8), (0, 4), 0, UNDER), _plain((0, 4), (0, 0), 0, TALL),
+         _plain((0, 4), (1.5, 4), UNDER, h), _plain((2.5, 4), (4, 4), UNDER, h), _plain((4, 4), (4, 8), UNDER, h)]
+    got = LF.find_lofts({"walls": W, "floors": [{"points_m": [[0, 0], [10, 0], [10, 8], [0, 8]], "height_m": 0.0}]})
+    assert [_ring(lf["outline_m"]) for lf in got["lofts"]] == [{(0, 4), (4, 4), (4, 8), (0, 8)}], got
+    assert {h["why"] for h in got["hints"]} <= {"outline_unsure"}, got["hints"]
+
+
+def _beside(b_walls: int, beds: int, low_under_b: bool) -> dict:
+    """Loft A (x 0..4, its railing seen at x = 4) and, at its level, loft B at the far end (x 8..12) with no railing
+    seen: only walls standing on it and beds on it."""
+    h, b = LOFT + 1.0 - UNDER, UNDER if low_under_b else TALL
+    W = [_plain((0, 0), (4, 0), 0, UNDER), _plain((4, 0), (8, 0), 0, TALL), _plain((8, 0), (12, 0), 0, b), _plain((12, 0), (12, 6), 0, b),
+         _plain((12, 6), (8, 6), 0, b), _plain((8, 6), (4, 6), 0, TALL), _plain((4, 6), (0, 6), 0, UNDER), _plain((0, 6), (0, 0), 0, UNDER),
+         _plain((4, 0), (4, 6), UNDER, h)]
+    W += [_plain((12, 0), (12, 6), LOFT, 2.4), _plain((8.5, 6), (12, 6), LOFT, 2.4)][:b_walls]
+    bed = lambda x0, y0, x1, y1: {"category": "bed", "points_m": [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], "base_m": LOFT, "height_m": 0.5}  # noqa: E731
+    return {"walls": W, "floors": [{"points_m": [[0, 0], [12, 0], [12, 6], [0, 6]], "height_m": 0.0}],
+            "objects": [bed(9, 1, 11, 3), bed(9, 3.5, 11, 5.5)][:beds]}
+
+
+@pytest.mark.parametrize("b_walls,beds,low_under_b", [(1, 1, True), (2, 2, True), (1, 1, False), (2, 2, False)])
+def test_evidence_of_another_loft_never_joins_a_loft_it_is_not_in(b_walls, beds, low_under_b):
+    """A piece of evidence joins the loft whose own outline holds it, never merely the nearest railing: loft B's walls
+    and beds, far from loft A's outline, never vote A's side; they are a level of their own, a hint."""
+    got = LF.find_lofts(_beside(b_walls, beds, low_under_b))
+    assert [_ring(lf["outline_m"]) for lf in got["lofts"]] == [{(0, 0), (4, 0), (4, 6), (0, 6)}], got["lofts"]
+    assert got["lofts"][0]["evidence"] == ["railing", "wall_heights"] and {"level_m": LOFT, "why": "no_outline"} in got["hints"]
+
+
+def test_a_railing_the_walls_cant_side_is_sided_only_by_evidence_touching_it():
+    """Walls of one height can't say a railing's side. Evidence touching the railing (within SPAN_TOL: a wall standing
+    on the loft from its end, a bed against it) says it; evidence further off, behind it or across the void (where it
+    is as likely another loft's), says nothing: the railing stays a hint, never a loft over the void."""
+    plain = [_plain((0, 0), (12, 0), 0, 2.6), _plain((12, 0), (12, 6), 0, 2.6), _plain((12, 6), (0, 6), 0, 2.6), _plain((0, 6), (0, 0), 0, 2.6)]
+    floors = [{"points_m": [[0, 0], [12, 0], [12, 6], [0, 6]], "height_m": 0.0}]
+    rail = _plain((4, 0), (4, 6), UNDER, LOFT + 1.0 - UNDER)
+    bed = lambda x0, y0, x1, y1: {"category": "bed", "points_m": [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], "base_m": LOFT, "height_m": 0.5}  # noqa: E731
+    find = lambda walls, objects=(): LF.find_lofts({"walls": plain + [rail] + walls, "floors": floors, "objects": list(objects)})  # noqa: E731
+    for got in (find([_plain((4, 0), (0, 0), LOFT, 2.4)]), find([], [bed(2.0, 2.0, 3.8, 4.0)])):
+        assert [_ring(lf["outline_m"]) for lf in got["lofts"]] == [{(0, 0), (4, 0), (4, 6), (0, 6)}], got
+    for got in (find([_plain((12, 0), (12, 6), LOFT, 2.4)], [bed(9, 1, 11, 3)]),       # across the void: another loft's
+                find([_plain((0, 0), (0, 6), LOFT, 2.4)]),                            # behind it, 4 m off
+                find([_plain((12, 0), (12, 6), LOFT, 2.4), _plain((0, 0), (0, 6), LOFT, 2.4)], [bed(9, 1, 11, 3)])):
+        assert got["lofts"] == [] and {h["why"] for h in got["hints"]} == {"side_unknown", "no_outline"}, got
+
+
+@pytest.mark.parametrize("tall", [5.2, 4.6, 4.2, 3.9])
+def test_a_polygon_wall_whose_top_steps_is_never_averaged_across_the_step(tall):
+    """The scene "below" as heights alone, its south side one iOS 17 wall whose top is low under loft A, tall over the
+    open part and low under loft B: each station its own height, so no piece of it is between the two (which would
+    join the low walls and the tall ones in one group at a lower double height)."""
+    h = LOFT + 1.0 - UNDER
+    prof = [[i / 24, tall if 0.3 <= i / 24 <= 0.75 else UNDER] for i in range(25)]
+    W = [_plain((0, 0), (10, 0), 0, tall, prof), _plain((10, 0), (10, 3.5), 0, UNDER), _plain((10, 3.5), (10, 6), 0, tall),
+         _plain((10, 6), (3, 6), 0, tall), _plain((3, 6), (0, 6), 0, UNDER), _plain((0, 6), (0, 0), 0, UNDER),
+         _plain((3, 0), (3, 6), UNDER, h), _plain((7.5, 0), (7.5, 3.5), UNDER, h), _plain((7.5, 3.5), (10, 3.5), UNDER, h)]
+    got = LF.find_lofts({"walls": W, "floors": [{"points_m": [[0, 0], [10, 0], [10, 6], [0, 6]], "height_m": 0.0}]})
+    assert sorted(lf["area_m2"] for lf in got["lofts"]) == [8.8, 18.0] and not got["hints"] and got["rises"]["to_m"] == tall, got

@@ -350,5 +350,6 @@
 "{n} changes answered": {
 "one": "1 Änderung beantwortet",
 "other": "{n} Änderungen beantwortet"
-}
+},
+"This browser is too old to unpack and send the scan in this ZIP. Open PadSpan in a current Chrome, Edge, Firefox or Safari and pick the ZIP again, or export the scan from OpenPlan3D as USDZ.": "Dieser Browser ist zu alt, um den Scan in dieser ZIP zu entpacken und zu senden. Öffne PadSpan in einem aktuellen Chrome, Edge, Firefox oder Safari und wähle die ZIP noch einmal, oder exportiere den Scan in OpenPlan3D als USDZ."
 }
