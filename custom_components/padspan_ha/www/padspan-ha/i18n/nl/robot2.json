@@ -1,6 +1,6 @@
 {
 "Also read small rooms as it cleans (no stop)": "Ook kleine ruimtes meten tijdens het schoonmaken (zonder stop)",
-"A room of 6 m² or less, like a pantry: the robovac's whole time inside is one reading, also while it mops.": "Een ruimte van 6 m² of kleiner, zoals een voorraadkast: de hele tijd dat de robotstofzuiger erin is, is één meting, ook als hij dweilt.",
+"A room of 6 m² or less, like a pantry: the robovac's whole time inside is one reading, also while it mops. While this is on, such rooms have no survey spots.": "Een ruimte van 6 m² of kleiner, zoals een voorraadkast: de hele tijd dat de robotstofzuiger erin is, is één meting, ook als hij dweilt. Zolang dit aan staat, hebben zulke ruimtes geen testpunten.",
 "{n} held back by an earlier version": {"one": "1 achtergehouden door een eerdere versie", "other": "{n} achtergehouden door een eerdere versie"},
 "Nothing more from that clean can be added now.": "Van die schoonmaakbeurt kan nu niets meer worden toegevoegd.",
 "Add them": "Toevoegen",

@@ -263,7 +263,7 @@ export function beaconPart(kit, s, st){
     // A small room's whole visit as one reading, no stop (robot_beacon.ROOM_READ_M2, the 6 m² below; the owner, 2026-12-22).
     box.appendChild(toggle(t("Also read small rooms as it cleans (no stop)"), !!b.small_rooms, "beacon-small-rooms",
       () => call("robot_beacon_set", { small_rooms: !b.small_rooms })));
-    line(t("A room of 6 m² or less, like a pantry: the robovac's whole time inside is one reading, also while it mops."), C.muted);
+    line(t("A room of 6 m² or less, like a pantry: the robovac's whole time inside is one reading, also while it mops. While this is on, such rooms have no survey spots."), C.muted);
     line(t("Sweeping only: a clean that mops makes no pauses."), C.muted);
     if (b.why) line(BEACON_WHY[b.why] ? BEACON_WHY[b.why]() : String(b.why), C.warn);
     const bp = b.bypass || {};

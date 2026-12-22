@@ -208,7 +208,7 @@ const text = () => sheet().textContent;
 {
   const { hass } = await open(status(BK("beacon_docked")));
   check("small-rooms-switch", text().includes("Also read small rooms as it cleans (no stop)")
-    && text().includes("A room of 6 m² or less, like a pantry: the robovac's whole time inside is one reading, also while it mops.")
+    && text().includes("A room of 6 m² or less, like a pantry: the robovac's whole time inside is one reading, also while it mops. While this is on, such rooms have no survey spots.")
     && byKey("beacon-small-rooms").attributes.role === "switch" && byKey("beacon-small-rooms").attributes["aria-checked"] === "false", text());
   await press(byKey("beacon-small-rooms"));
   const set = sentOf(hass, "robot_beacon_set");
