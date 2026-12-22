@@ -5426,12 +5426,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if _inv and not _cover:
                 self._rules_did.add(f"{_kind}_inverted")
             if _materials.as_read(_eid, _confirmed, _inv):
-                try:
-                    if float(_bar.get("attenuation_dbm") or 0.0) > 0.0 and \
-                            _materials.wall_class(_bar.get("material")) != "metal":
-                        self._rules_did.add(f"{_kind}_open_nonmetal")
-                except (TypeError, ValueError):
-                    _QUIET_COUNTS["presence:resolve_door_attenuation"] += 1
+                # attenuation_dbm is a float here: the walls were built with float() above.
+                if _bar["attenuation_dbm"] > 0.0 and _materials.wall_class(_bar.get("material")) != "metal":
+                    self._rules_did.add(f"{_kind}_open_nonmetal")
                 _bar["attenuation_dbm"] = 0.0
                 if _cover:
                     self._rules_did.add(f"{_kind}_cover_open")
