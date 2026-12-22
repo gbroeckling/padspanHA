@@ -5718,7 +5718,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 _since = _lc_ts if _lc_ts is not None else time.time()
             _read[_eid] = (_confirmed, _since, _dc if isinstance(_dc, str) else None)
         self._door_read = _read
-        self._doors_shut = None             # the doors are read again from these
+        self._doors_shut = None             # the doors are read again from these...
+        self._links_now = None              # ...with the links read again too
         for _bar in self._rf_barriers:
             _eid = _bar.get("linked_entity_id")
             _confirmed = confirmed.get(_eid) if isinstance(_eid, str) else None

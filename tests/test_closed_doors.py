@@ -504,9 +504,12 @@ def test_a_door_with_another_way_beside_it_is_a_daily_word(monkeypatch):
     assert not g.shared_doors({DOOR["id"]: 1, "rc_second": 1}) and g.shared_doors({DOOR["id"]: 1})
 
 
-def test_a_shut_door_to_an_outdoor_room_adds_nothing_to_the_outdoor_rule(monkeypatch):
-    # A move into or out of the outdoors needs every vote whatever the graph says (the vote's outdoor rule, and
-    # room_graph.judge's outdoor= takes it as far by both rules): a shut patio door changes nothing, and is no door hold.
+def test_a_shut_door_to_an_outdoor_room_changes_neither_the_moves_time_nor_the_counts(monkeypatch):
+    """A move into or out of the outdoors needs every vote whatever the graph says (the vote's outdoor rule, and
+    room_graph.judge's outdoor= takes it as far by both rules). Checked here: the walk to the patio takes as many polls
+    with its door shut, open or without a sensor, and neither closed_doors:held nor room_connections:held_far is
+    counted. Not checked, and on purpose: on those polls a shut patio door still pins the confidence to the room shown
+    and stops learning (_door_holds), the safe direction."""
     got = _reported(monkeypatch)
 
     def walk(reads):
