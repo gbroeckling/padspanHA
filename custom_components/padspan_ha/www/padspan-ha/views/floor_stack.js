@@ -124,8 +124,8 @@ function moveCard(ctx, p, moved) {
 export function line(ctx) {
   if (!allowed(ctx)) return null;
   const s = st(ctx);
-  // Asked again when a plan's placement changes (a line-up, a correction, a new plan), never on a poll.
-  const key = JSON.stringify((ctx.state.model && ctx.state.model.map_transforms) || {});
+  // Asked again when the rooms in metres change (a floor moved, a line-up carried along, a room redrawn), never on a poll.
+  const key = JSON.stringify((ctx.state.model && ctx.state.model.room_geometry_m) || {});
   if (s.key !== key && !s.loading) { s.key = key; s.pv = null; }
   if (!s.pv) { check(ctx); return null; }
   const pairs = (s.pv.ok && s.pv.pairs) || [];
