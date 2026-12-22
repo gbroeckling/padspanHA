@@ -1001,8 +1001,8 @@ class BeaconEngine:
                 return
         ended = self._end_word(job, now)
         if ended:
-            self._room_end()                               # a small room's visit the clean ended in: its reading
-            self._side_task(self._finish_outing(self._close_outing(ended), ended), "padspan_ha beacon outing")
+            room = self._room_end()                        # a small room's visit the clean ended in: written first
+            self._side_task(self._finish_outing(self._close_outing(ended), ended, room), "padspan_ha beacon outing")
             return
         self._account(now, job, pos, lk, new)
         self._signal_step(self.o, now)
@@ -1229,8 +1229,13 @@ class BeaconEngine:
         o["ended_by"], o["t_end"] = ended_by, now
         return o
 
-    async def _finish_outing(self, o: dict, ended_by: str) -> None:
+    async def _finish_outing(self, o: dict, ended_by: str, room: dict | None = None) -> None:
+        """room: a small room's visit the clean ended in (_room_end), written as its reading before anything of the
+        clean is, so the clean's record lists it with its tag's word, and the tag watch has it before the clean is
+        written (_write_still never raises, and stops its sampler)."""
         try:
+            if room is not None:
+                await self._write_still(room, room["lk"], o)
             await self._save_signal(o, last=True)
             frame = o["frame"]
             await self._write_outing(o, ended_by)
@@ -3056,7 +3061,7 @@ class BeaconEngine:
         if job.get("status") != "cleaning":
             # Before the kind: a job no longer cleaning is no "clean" any more (its kind "other" heading home), and
             # the owner's Pantry job ended so, cleaning there and then returning.
-            self._room_end()
+            self._room_write(self._room_end())
             return
         if not self._kind_ok(job):
             self._drop_room()
@@ -3076,29 +3081,35 @@ class BeaconEngine:
                 v["pos"].append((now, pos[0], pos[1], a))
                 self._still_poll(v)
                 return
-            self._room_end()
+            self._room_write(self._room_end())
         if here is not None and here[0] not in o["read_rooms"]:
             self._room = {"room": here[0], "m2": here[1], "pos": [(now, pos[0], pos[1], a)], "lk": lk,
                           "sampler": self._still_sampler(timed=True)}
             self._still_poll(self._room)
 
-    def _room_end(self) -> None:
-        """The visit going is over: its room's reading (_write_still, of the clean open now) when it lasted
-        ROOM_READ_MIN_S or more over ROOM_READ_MIN_POS positions or more, its place (their mean) lies in the room (a
-        room bent round a corner can put it outside), and the clean has no reading in that room yet. Else given up.
-        Its sampler stops either way."""
+    def _room_end(self) -> dict | None:
+        """The visit going is over: it, to be written as its room's reading (_room_write, or the clean's write-up when
+        the clean ends in it: _finish_outing), when it lasted ROOM_READ_MIN_S or more over ROOM_READ_MIN_POS positions
+        or more, its place (their mean) lies in the room (a room bent round a corner can put it outside), and the clean
+        has no reading in that room yet; its room then has its reading this clean. Else None, given up with its sampler
+        stopped."""
         v, o = self._room, self.o
         self._room = None
         if v is None:
-            return
-        tr = _truth(v["pos"], v["lk"])
-        if (o is None or len(v["pos"]) < ROOM_READ_MIN_POS or v["pos"][-1][0] - v["pos"][0][0] < ROOM_READ_MIN_S
-                or v["room"] in o["read_rooms"]
-                or vi.room_of(self.hass, o["floor_id"], tr["x_m"], tr["y_m"]) != v["room"]):
-            self._stop_sampler(v)
-            return
-        o["read_rooms"].add(v["room"])
-        self._side_task(self._write_still(v, v["lk"], o), "padspan_ha beacon room reading")   # it stops the sampler
+            return None
+        if o is not None and v["room"] not in o["read_rooms"] and len(v["pos"]) >= ROOM_READ_MIN_POS \
+                and v["pos"][-1][0] - v["pos"][0][0] >= ROOM_READ_MIN_S:
+            tr = _truth(v["pos"], v["lk"])
+            if vi.room_of(self.hass, o["floor_id"], tr["x_m"], tr["y_m"]) == v["room"]:
+                o["read_rooms"].add(v["room"])
+                return v
+        self._stop_sampler(v)
+        return None
+
+    def _room_write(self, v: dict | None) -> None:
+        """A visit _room_end kept, written as its room's reading of the clean open (_write_still stops its sampler)."""
+        if v is not None:
+            self._side_task(self._write_still(v, v["lk"], self.o), "padspan_ha beacon room reading")
 
     def _drop_room(self) -> None:
         """The visit going given up (its sampler stopped)."""

@@ -13,6 +13,7 @@ each 10 s tick: over the 5 m² Pantry below it makes a first visit of 8 position
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -347,6 +348,27 @@ async def test_the_switch_is_set_and_shown_as_outside_and_mop_are(monkeypatch, t
     assert (await _ws(wrb.ws_robot_beacon_set, rig.hass, small_rooms=False)).error is None      # off: never refused
     with pytest.raises(vol.Invalid):
         vol.Schema(wrb.ws_robot_beacon_set.ws_schema)({"type": "padspan_ha/robot_beacon_set", "small_rooms": "yes"})
+
+
+async def test_a_clean_ending_in_the_room_lists_its_reading_when_writing_takes_time(rig):
+    """A record's write a real wait, as on Home Assistant's executor: the reading of the room the clean ended in is
+    written first all the same, so the clean's record lists it with its tag's word (written in a task of its own beside
+    the clean's write-up, it was not yet in the clean's list when that was copied)."""
+    real = rig.hass.async_add_executor_job
+
+    async def _slow(fn, *a):
+        for _ in range(50 if getattr(fn, "__name__", "") == "_write_sync" else 0):
+            await asyncio.sleep(0)
+        return await real(fn, *a)
+    rig.hass.async_add_executor_job = _slow
+    await _clean(rig, 15)                                       # 6 places in the Pantry
+    rig.robot.status, rig.robot.active = "idle", False
+    await rig.tick(move=False)
+    await rig.drain()
+    (r,) = await _room_reads(rig)
+    (out,) = await rig.records("outing")
+    assert r["id"] in out["stills"] and out["tag"][r["id"]] == "proven"
+    assert len(rig.cal.points) == 1
 
 
 # ── after a restart ─────────────────────────────────────────────────────────────────────────────────────────────
