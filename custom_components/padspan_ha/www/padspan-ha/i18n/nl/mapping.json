@@ -490,14 +490,11 @@
 "Could not save: {why}": "Niet opgeslagen: {why}",
 "Could not save the radar: {why}": "De radar kon niet worden opgeslagen: {why}",
 "Radar": "Radar",
-"Radars that measure distance (an LD2410, for one): Bluetooth says who, the radar says how far. While the radar sees someone and exactly one tagged person is in its room, that person is shown at the distance it measures. Their room never changes. Nothing changes until you link a radar's two sensors.": "Radars die afstand meten (een LD2410 bijvoorbeeld): Bluetooth zegt wie, de radar zegt hoe ver. Zolang de radar iemand ziet en er precies één persoon met een tag in zijn kamer is, wordt die persoon getoond op de afstand die hij meet. De kamer verandert nooit. Er verandert niets tot je de twee sensoren van een radar koppelt.",
 "Click the map where the radar is (click here to cancel)": "Klik op de kaart waar de radar staat (klik hier om te annuleren)",
 "Place a radar": "Een radar plaatsen",
-"Place it inside a room.": "Plaats hem binnen een kamer.",
 "Link both sensors to use it.": "Koppel beide sensoren om hem te gebruiken.",
 "Now: showing the one person in {room} at its distance.": "Nu: de ene persoon in {room} wordt op zijn afstand getoond.",
 "Now: not used, two or more people in {room}.": "Nu: niet gebruikt, twee of meer personen in {room}.",
-"Now: waiting, it sees no one, its reading is old, or nobody tagged is in {room}.": "Nu: wachten, hij ziet niemand, zijn meting is oud of er is niemand met een tag in {room}.",
 "Remove this radar from the plan?": "Deze radar van de kaart verwijderen?",
 "Its presence (an LD2410's target sensor): the distance is used only while this is on.": "Zijn aanwezigheid (de doelsensor van een LD2410): de afstand wordt alleen gebruikt zolang deze aan staat.",
 "No distance sensor": "Geen afstandssensor",
@@ -511,5 +508,10 @@
 "Its sensor is already placed on the Atlas: put the radar there.": "Zijn sensor staat al op de Atlas: zet de radar daar.",
 "Use its spot on the Atlas": "Zijn plek op de Atlas gebruiken",
 "Now: not used, the robovac is in {room} and the radar sees it too.": "Nu: niet gebruikt, de robotstofzuiger is in {room} en de radar ziet hem ook.",
-"Now: not used, another radar in {room} is nearer to where they are.": "Nu: niet gebruikt, een andere radar in {room} is dichter bij waar die persoon is."
+"Now: not used, another radar in {room} is nearer to where they are.": "Nu: niet gebruikt, een andere radar in {room} is dichter bij waar die persoon is.",
+"Radars that measure distance (an LD2410, for one): Bluetooth says who, the radar says how far. While the radar sees someone and exactly one person (by the phone or tag they carry) is in its room, that person is shown at the distance it measures. Their room never changes. Nothing changes until you link a radar's two sensors.": "Radars die afstand meten (een LD2410 bijvoorbeeld): Bluetooth zegt wie, de radar zegt hoe ver. Zolang de radar iemand ziet en er precies één persoon (herkend aan de telefoon of tag die hij draagt) in zijn kamer is, wordt die persoon getoond op de afstand die hij meet. De kamer verandert nooit. Er verandert niets tot je de twee sensoren van een radar koppelt.",
+"Now: waiting, it sees no one, its reading is old, or nobody is in {room}.": "Nu: wachten, hij ziet niemand, zijn meting is oud of er is niemand in {room}.",
+"Place it inside a room, or set the way it faces.": "Plaats hem binnen een kamer, of stel de richting in.",
+"Click the map where the radar is": "Klik op de kaart waar de radar staat",
+"Click the map where the radar points": "Klik op de kaart waar de radar naartoe wijst"
 }

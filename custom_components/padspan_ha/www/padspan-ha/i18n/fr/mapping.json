@@ -490,14 +490,11 @@
 "Could not save: {why}": "Non enregistré : {why}",
 "Could not save the radar: {why}": "Impossible d'enregistrer le radar : {why}",
 "Radar": "Radar",
-"Radars that measure distance (an LD2410, for one): Bluetooth says who, the radar says how far. While the radar sees someone and exactly one tagged person is in its room, that person is shown at the distance it measures. Their room never changes. Nothing changes until you link a radar's two sensors.": "Radars qui mesurent la distance (un LD2410, par exemple) : le Bluetooth dit qui, le radar dit à quelle distance. Tant que le radar voit quelqu'un et qu'exactement une personne avec un tag est dans sa pièce, cette personne est affichée à la distance mesurée. Sa pièce ne change jamais. Rien ne change tant que vous n'avez pas lié les deux capteurs d'un radar.",
 "Click the map where the radar is (click here to cancel)": "Cliquez sur le plan là où se trouve le radar (cliquez ici pour annuler)",
 "Place a radar": "Placer un radar",
-"Place it inside a room.": "Placez-le à l'intérieur d'une pièce.",
 "Link both sensors to use it.": "Liez les deux capteurs pour l'utiliser.",
 "Now: showing the one person in {room} at its distance.": "Maintenant : la seule personne dans {room} est affichée à sa distance.",
 "Now: not used, two or more people in {room}.": "Maintenant : non utilisé, deux personnes ou plus dans {room}.",
-"Now: waiting, it sees no one, its reading is old, or nobody tagged is in {room}.": "Maintenant : en attente, il ne voit personne, sa mesure est ancienne ou personne avec un tag n'est dans {room}.",
 "Remove this radar from the plan?": "Retirer ce radar du plan ?",
 "Its presence (an LD2410's target sensor): the distance is used only while this is on.": "Sa présence (le capteur de cible d'un LD2410) : la distance n'est utilisée que tant qu'il est actif.",
 "No distance sensor": "Aucun capteur de distance",
@@ -511,5 +508,10 @@
 "Its sensor is already placed on the Atlas: put the radar there.": "Son capteur est déjà placé sur l'Atlas : mettez le radar à cet endroit.",
 "Use its spot on the Atlas": "Utiliser sa place sur l'Atlas",
 "Now: not used, the robovac is in {room} and the radar sees it too.": "Maintenant : non utilisé, le robot aspirateur est dans {room} et le radar le voit aussi.",
-"Now: not used, another radar in {room} is nearer to where they are.": "Maintenant : non utilisé, un autre radar dans {room} est plus proche de l'endroit où se trouve la personne."
+"Now: not used, another radar in {room} is nearer to where they are.": "Maintenant : non utilisé, un autre radar dans {room} est plus proche de l'endroit où se trouve la personne.",
+"Radars that measure distance (an LD2410, for one): Bluetooth says who, the radar says how far. While the radar sees someone and exactly one person (by the phone or tag they carry) is in its room, that person is shown at the distance it measures. Their room never changes. Nothing changes until you link a radar's two sensors.": "Radars qui mesurent la distance (un LD2410, par exemple) : le Bluetooth dit qui, le radar dit à quelle distance. Tant que le radar voit quelqu'un et qu'exactement une personne (reconnue au téléphone ou au tag qu'elle porte) est dans sa pièce, cette personne est affichée à la distance mesurée. Sa pièce ne change jamais. Rien ne change tant que vous n'avez pas lié les deux capteurs d'un radar.",
+"Now: waiting, it sees no one, its reading is old, or nobody is in {room}.": "Maintenant : en attente, il ne voit personne, sa mesure est ancienne ou personne n'est dans {room}.",
+"Place it inside a room, or set the way it faces.": "Placez-le à l'intérieur d'une pièce, ou définissez son orientation.",
+"Click the map where the radar is": "Cliquez sur le plan là où se trouve le radar",
+"Click the map where the radar points": "Cliquez sur le plan là où pointe le radar"
 }

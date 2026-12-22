@@ -604,9 +604,13 @@ def _spots(rows, people, reading=3.0, since=None, robots=(), radars=None, rooms=
 
 
 def test_one_person_placed_two_skipped():
-    rows = [_row(4, 2), _row(4, 3), _row(1, 1, label="Sam")]
+    rows = [_row(4, 2, age_s=3.0), _row(4, 3, label="Alex's watch", age_s=1.0), _row(1, 1, label="Sam")]
     spots, status = _spots(rows, {"person.alex": [0, 1]})
-    assert status == {"rd_1": "placed"} and sorted(spots) == [0, 1] and _near(spots[0], 3, 2)
+    # One dot per person: their freshest tag (the watch) goes on the ring; the phone stays where it was.
+    assert status == {"rd_1": "placed"} and list(spots) == [1]
+    assert ((spots[1][0]) ** 2 + (spots[1][1] - 2) ** 2) ** 0.5 == pytest.approx(3.0, abs=1e-3)
+    spots, _status = _spots([_row(4, 2)], {"person.alex": [0]})
+    assert _near(spots[0], 3, 2)
     spots, status = _spots(rows, {"person.alex": [0, 1], "person.sam": [2]})
     assert status == {"rd_1": "crowd"} and spots == {}
     # Nobody, no reading, no spot of their own, or another floor: nothing placed.
@@ -616,20 +620,52 @@ def test_one_person_placed_two_skipped():
         assert _spots(rows_, people, reading) == ({}, {"rd_1": "waiting"})
 
 
-def test_a_reading_from_before_the_room_held_its_one_person_is_not_used():
+def test_a_reading_from_before_someone_left_is_not_used():
     """Sam left at T; a distance read before T may be Sam's, and is never put on the one left."""
     rows, alex = [_row(4, 2)], {"person.alex": [0]}
     left = NOW - timedelta(seconds=20)
     assert _spots(rows, alex, since={"rd_1": left + timedelta(seconds=30)}) == ({}, {"rd_1": "waiting"})
     assert _spots(rows, alex, since={"rd_1": left})[1] == {"rd_1": "placed"}
-    # The monitor: since when the room has held who it holds; a new face (or one gone) starts it again.
+    # The monitor: when someone last left. Coming in starts nothing; leaving, or being replaced, does.
     mon = SZ.SubzoneMonitor()
     radars = {"rd_1": RADAR}
-    t0, t1, t2 = NOW, NOW + timedelta(seconds=10), NOW + timedelta(seconds=20)
-    assert mon.radar_since(radars, {"Den": {"person.alex": [0], "person.sam": [1]}}, t0) == {"rd_1": t0}
-    assert mon.radar_since(radars, {"Den": {"person.alex": [0]}}, t1) == {"rd_1": t1}          # Sam left
-    assert mon.radar_since(radars, {"Den": {"person.alex": [3]}}, t2) == {"rd_1": t1}          # still only Alex
-    assert mon.radar_since({}, {}, t2) == {} and mon.radar_people == {}
+    t = [NOW + timedelta(seconds=10 * k) for k in range(6)]
+    assert mon.radar_since(radars, {"Den": {}}, t[0]) == {"rd_1": None}
+    assert mon.radar_since(radars, {"Den": {"person.alex": [0]}}, t[1]) == {"rd_1": None}       # walked in
+    assert mon.radar_since(radars, {"Den": {"person.alex": [0], "person.sam": [1]}}, t[2]) == {"rd_1": None}
+    assert mon.radar_since(radars, {"Den": {"person.alex": [0]}}, t[3]) == {"rd_1": t[3]}       # Sam left
+    assert mon.radar_since(radars, {"Den": {"person.alex": [3]}}, t[4]) == {"rd_1": t[3]}       # still only Alex
+    assert mon.radar_since(radars, {"Den": {"person.jo": [0]}}, t[5]) == {"rd_1": t[5]}         # Alex replaced by Jo
+    assert mon.radar_since({}, {}, t[5]) == {} and mon.radar_people == {}
+
+
+def test_someone_who_sits_down_before_bluetooth_names_the_room_is_placed(monkeypatch):
+    """Walk in, sit at T+6 (the radar's last distance: it sends none while they sit still), Bluetooth moves them into
+    the room at T+20: placed at once, and still placed at T+300."""
+    t0 = NOW - timedelta(seconds=300)
+    states = {"binary_sensor.ld2410_presence": SimpleNamespace(state="on", attributes={}, last_changed=t0, last_updated=t0),
+              "sensor.ld2410_detection_distance": SimpleNamespace(state="300", attributes={"unit_of_measurement": "cm"},
+                                                                  last_changed=t0 + timedelta(seconds=6),
+                                                                  last_updated=t0 + timedelta(seconds=6))}
+    hass = _radar_hass(monkeypatch, True, {"rd_1": RADAR}, states)
+    rows = [_row(4, 2.5, room="Hall")]                  # Bluetooth still has them in the hall
+    SZ.radar_overlay(hass, rows)
+    assert "radar_spot" not in rows[0] and SZ.get_monitor(hass).radar_status == {"rd_1": "waiting"}
+    for _poll in range(3):                              # T+20 on: in the Den, sitting still
+        rows = [_row(4, 2.5)]
+        SZ.radar_overlay(hass, rows)
+        assert rows[0].get("radar_spot") is True and SZ.get_monitor(hass).radar_status == {"rd_1": "placed"}
+
+
+def test_after_a_restart_the_one_person_is_placed(monkeypatch):
+    """Home Assistant started again: its states are new, the monitor knows nobody yet. The one person sitting in the
+    Den is placed on the first snapshot."""
+    hass = _radar_hass(monkeypatch, True, {"rd_1": RADAR}, {
+        "binary_sensor.ld2410_presence": _st("on", changed_s=40), "sensor.ld2410_detection_distance": _st("300", "cm", 40)})
+    assert "subzone_monitor" not in hass.data[DOMAIN]
+    rows = [_row(4, 2.5)]
+    SZ.radar_overlay(hass, rows)
+    assert rows[0].get("radar_spot") is True
 
 
 def test_the_robovac_in_the_room_stops_the_radar():
@@ -639,12 +675,23 @@ def test_the_robovac_in_the_room_stops_the_radar():
     assert _spots(rows, alex, robots=[("up", 3.0, 1.0), ("main", 9.0, 1.0)])[1] == {"rd_1": "placed"}
 
 
-def test_robovac_spots_are_their_live_spots(monkeypatch):
+@pytest.mark.parametrize("status,at,dock,counted", [
+    ("docked", (1.5, 2.0), (1.5, 2.0), False),          # on its dock: its live spot comes every tick, it moves nothing
+    ("idle", (1.5, 2.0), None, False),
+    ("cleaning", (1.5, 2.0), (1.5, 2.0), True),
+    ("returning", (3.0, 2.0), (1.5, 2.0), True),
+    ("Cleaning", (3.0, 2.0), None, True),
+    (None, (1.5, 2.1), (1.5, 2.0), False),               # status unknown, on its dock
+    (None, (3.0, 2.0), (1.5, 2.0), True),                # status unknown, off its dock
+    (None, (1.5, 2.0), None, True),                      # nothing known: counted, the radar may see it
+])
+def test_robovac_spots_only_while_it_is_out(monkeypatch, status, at, dock, counted):
     from custom_components.padspan_ha import robot_fleet as RF, vacuum_import as VI
-    a, b = object(), object()
-    monkeypatch.setattr(RF, "loaded", lambda hass: [a, b])
-    monkeypatch.setattr(VI, "live_position", lambda hass, vs: {"x_m": 1.5, "y_m": 2.0, "floor_id": "main"} if vs is a else None)
-    assert SZ.robovac_spots(None) == [("main", 1.5, 2.0)]
+    vs = SimpleNamespace(data={"link": {"dock": {"x_m": dock[0], "y_m": dock[1]}} if dock else {}})
+    monkeypatch.setattr(RF, "loaded", lambda hass: [vs, object()])
+    monkeypatch.setattr(RF, "status_now", lambda hass, v: status)
+    monkeypatch.setattr(VI, "live_position", lambda hass, v: {"x_m": at[0], "y_m": at[1], "floor_id": "main"} if v is vs else None)
+    assert SZ.robovac_spots(None) == ([("main", at[0], at[1])] if counted else [])
 
 
 def test_two_radars_in_one_room_the_nearer_ring_wins():
@@ -691,9 +738,6 @@ def test_overlay_moves_only_the_screen_s_copy(monkeypatch):
     first = copy.deepcopy(rows[0])
     shared = rows[0]
     SZ.radar_overlay(hass, rows)
-    assert rows[0] is shared, "first sight of who is in the room: a reading from before it is not trusted"
-    SZ.get_monitor(hass).radar_people["rd_1"] = (frozenset({"person.alex"}), NOW - timedelta(seconds=60))
-    SZ.radar_overlay(hass, rows)
     assert shared == first, "the row it was handed is not changed"
     got = rows[0]
     assert got["radar_spot"] is True and (got["x_m"] ** 2 + (got["y_m"] - 2) ** 2) ** 0.5 == pytest.approx(3.0, abs=1e-3)
@@ -707,6 +751,12 @@ def test_overlay_moves_only_the_screen_s_copy(monkeypatch):
     rows = [_row(4, 2.5)]
     SZ.radar_overlay(hass, rows)
     assert rows == [first]
+    # Sam was in the Den with Alex and has just left: the reading (5 s old) may be Sam's.
+    hass.states = SimpleNamespace(get={**STATES, **LIVE}.get, async_all=lambda domain: PEOPLE if domain == "person" else [])
+    SZ.radar_overlay(hass, [_row(4, 2.5), _row(1, 1, label="Sam")])
+    rows = [_row(4, 2.5)]
+    SZ.radar_overlay(hass, rows)
+    assert rows == [first] and SZ.get_monitor(hass).radar_status == {"rd_1": "waiting"}
 
 
 def test_radar_in_the_store_and_the_file(monkeypatch):
@@ -770,7 +820,11 @@ def test_radar_link_in_the_sub_zones_tool():
     for needle in ('type: "padspan_ha/radar_add"', 'type: "padspan_ha/radar_update"', 'type: "padspan_ha/radar_remove"',
                    "ctx.state.model.light_positions_m", "ctx.state.maps._radars = (r && r.radars) || [];",
                    "const what = radarClick(ctx.state.maps, _rdHere());\n    if (!what.aim && !what.add) return;",
-                   '(!a.device_class || a.device_class === "distance") && !/snow|rain|precip/i'):
+                   '(!a.device_class || a.device_class === "distance") && !_RD_WEATHER.test(words(eid, a))',
+                   'const _modeHint = () => ctx.state.maps._mode === "subzones" && ctx.state.maps._rdAim',
+                   'el("span",{class:"muted", style:"font-size:12px"}, _modeHint())', "stage.title = _modeHint();",
+                   't("Place it inside a room, or set the way it faces.")',
+                   '_stageLabel(clamp01(at[0]), clamp01(at[1] + 0.035), t("Radar")'):
         assert needle in js, needle
     assert js.index("const _RD_UNITS") > js.index("const _szOn = () =>")
     assert '["m", "cm", "mm", "in", "ft"]' in js and set(SZ._UNIT_M) == {"m", "cm", "mm", "in", "ft"}
@@ -795,3 +849,29 @@ console.log(JSON.stringify(out));
                                     timeout=60, check=True).stdout.strip().splitlines()[-1])
     assert [r["what"] for r in res] == ["none", "none", "aim:rd_a", "add", "none"]
     assert all(r["aim"] is None and r["placing"] is False for r in res)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_the_distance_picker_ranks_a_radar_first_and_keeps_out_only_weather():
+    src = (ROOT / "www" / "padspan-ha" / "views" / "maps.js").read_text(encoding="utf-8")
+    lines = [ln.strip() for ln in src.splitlines() if ln.strip().startswith(("const _RD_WEATHER = ", "const _RD_OWN = "))]
+    assert len(lines) == 2
+    assert "rank = (eid) => _RD_OWN.test(words(eid, st(eid))) ? 0 : st(eid).device_class === \"distance\" ? 1 : 2" in src
+    names = ["sensor.rain_gauge", "Snow depth", "sensor.precipitation_today", "sensor.training_room_distance",
+             "sensor.drain_level", "Lorraine's phone distance", "sensor.ld2410_detection_distance", "Desk radar",
+             "sensor.ld2410_moving_distance", "Still distance", "sensor.bermuda_alex_phone_distance"]
+    js = "\n".join(lines) + "\nconsole.log(JSON.stringify(" + json.dumps(names) + \
+        ".map(n => [_RD_WEATHER.test(n), _RD_OWN.test(n)])));"
+    out = json.loads(subprocess.run([shutil.which("node"), "-e", js], capture_output=True, text=True, encoding="utf-8",
+                                    timeout=60, check=True).stdout.strip().splitlines()[-1])
+    weather = [n for n, (w, _o) in zip(names, out) if w]
+    own = [n for n, (_w, o) in zip(names, out) if o]
+    assert weather == ["sensor.rain_gauge", "Snow depth", "sensor.precipitation_today"]
+    assert own == ["sensor.ld2410_detection_distance", "Desk radar", "sensor.ld2410_moving_distance", "Still distance"]
+
+
+def test_the_radar_words_say_people_not_tags():
+    js = (ROOT / "www" / "padspan-ha" / "views" / "maps.js").read_text(encoding="utf-8")
+    a = js.index("// Radars that measure distance:")
+    b = js.index("right.appendChild(el(\"div\",{class:\"muted\", style:\"font-size:11px\"}, state));", a)
+    assert "tagged" not in js[a:b]
