@@ -1567,7 +1567,7 @@ function _settingsPresence(ctx, el){
       secBtn,
     ]),
     el("div", { class: "muted", style: "font-size:11px;margin-top:8px" },
-      secAdmin ? t("On for a new install; a home set up before November 2026 keeps it as it was. Takes effect at once, no restart needed.") : t("Only an administrator can change this.")
+      secAdmin ? t("Off until an administrator turns it on, a new install too. Takes effect at once, no restart needed.") : t("Only an administrator can change this.")
     ),
   ]));
 

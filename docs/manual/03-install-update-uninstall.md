@@ -49,8 +49,9 @@ An install by hand gets no update offers. You repeat these steps for each new ve
 
 PadSpan adds two entries to the sidebar: **PadSpan HA** (the panel) and **Atlas** (the lighting map;
 it can be switched off). A new install opens on your own house as soon as Home Assistant reports a
-Bluetooth receiver, and shows **Who's where now**. A new install also starts with **Enhanced
-security** on: changes to PadSpan's shared setup need a Home Assistant administrator.
+Bluetooth receiver, and shows **Who's where now**. A new install starts with **Enhanced security**
+off; turn it on in Settings so that changes to PadSpan's shared setup need a Home Assistant
+administrator ([chapter 21](21-users-and-security.md)).
 
 ## Update
 

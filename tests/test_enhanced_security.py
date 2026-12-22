@@ -407,7 +407,7 @@ def test_positioning_choices_are_the_homes_setup(key):
     assert data[key] is True
 
 
-# ── a new install starts with it on (owner, 2026-11-19) ──────────────────────
+# ── a new install starts with it off (owner, 2026-12-22; on from 2026-11-19) ───
 
 def _load(first_run: bool, stored):
     """SettingsStore.async_load over a fake disk: (settings after the load, what was saved)."""
@@ -439,9 +439,11 @@ def _load(first_run: bool, stored):
     return store.data, saved
 
 
-def test_a_brand_new_install_starts_with_enhanced_security_on():
+def test_a_brand_new_install_starts_with_enhanced_security_off():
     data, saved = _load(True, None)
-    assert data["enhanced_security"] is True and saved["enhanced_security"] is True
+    assert data["enhanced_security"] is False and saved["enhanced_security"] is False
+    # The rest of a first run is as it was: the iPhone guide on, its first steps measured.
+    assert data["iphone_irk_guide"] is True and "setup_ts" in data["onboarding"]
 
 
 def test_a_home_already_set_up_keeps_the_switch_as_it_has_it():
@@ -463,10 +465,10 @@ def test_the_docs_and_the_switch_say_when_it_is_on():
 
     root = Path(__file__).resolve().parents[1]
     js = (root / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "views" / "settings.js").read_text(encoding="utf-8")
-    assert "On for a new install; a home set up before November 2026 keeps it as it was." in js
-    assert "Off by default. Takes effect" not in js
-    for name, want in (("README.md", "on for a new install, off in a home set up before November 2026"),
-                       ("docs/GETTING_STARTED.md", "A new install starts with it on")):
+    assert "Off until an administrator turns it on, a new install too." in js
+    assert "On for a new install" not in js
+    for name, want in (("README.md", "off until an administrator turns it on, a new install too"),
+                       ("docs/GETTING_STARTED.md", "It is off until an administrator turns it on, a new install too.")):
         p = root / name
         if p.exists() and not p.read_text(encoding="utf-8").startswith("# PadSpan Bright"):          # the Bright derivation carries neither
             assert want in p.read_text(encoding="utf-8"), name

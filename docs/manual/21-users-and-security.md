@@ -63,8 +63,8 @@ takes effect at once, in both directions, without a restart.
 ## Enhanced security
 
 For homes where other people have Home Assistant accounts.
-**Settings → Tracking → Privacy, updates and feedback → Enhanced security.** A new install starts with
-it on; a home set up before November 2026 keeps it off until an administrator turns it on.
+**Settings → Tracking → Privacy, updates and feedback → Enhanced security.** It is off until an
+administrator turns it on, a new install too; a home that already has it on keeps it on.
 
 While it is on, only an administrator can change how PadSpan is set up for the home:
 

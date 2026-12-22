@@ -72,8 +72,8 @@ earbuds. Also Home Assistant's word for one thing with its entities.
 Bright** (the Atlas alone, for light control without presence).
 
 **Enhanced security.** Settings → Tracking → Privacy, updates and feedback → Enhanced security. When
-on, only an administrator can change PadSpan's shared setup; everyone can still view and use it. On
-for a new install.
+on, only an administrator can change PadSpan's shared setup; everyone can still view and use it. Off
+until an administrator turns it on.
 
 **Entity.** One thing Home Assistant can show and automate: a tracker, a sensor, a light. PadSpan's
 are listed in [chapter 14](14-home-assistant-reference.md).

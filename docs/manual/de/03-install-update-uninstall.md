@@ -45,9 +45,10 @@ neue Version.
 
 PadSpan fügt der Seitenleiste zwei Einträge hinzu: **PadSpan HA** (das Panel) und **Atlas** (die
 Lichtkarte; sie lässt sich abschalten). Eine neue Installation öffnet sich auf deinem eigenen Haus,
-sobald Home Assistant einen Bluetooth-Empfänger meldet, und zeigt **Wer ist wo**. Bei einer neuen
-Installation ist außerdem **Erweiterte Sicherheit** an: Änderungen an PadSpans gemeinsamer
-Einrichtung brauchen einen Administrator von Home Assistant.
+sobald Home Assistant einen Bluetooth-Empfänger meldet, und zeigt **Wer ist wo**. Eine neue
+Installation beginnt mit **Erweiterter Sicherheit** aus; schalte sie in den Einstellungen ein, damit
+Änderungen an PadSpans gemeinsamer Einrichtung einen Administrator von Home Assistant brauchen
+([Kapitel 21](21-users-and-security.md)).
 
 ## Aktualisieren
 

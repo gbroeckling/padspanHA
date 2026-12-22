@@ -51,9 +51,9 @@ niemanden sonst. Es wirkt in beide Richtungen sofort, ohne Neustart.
 ## Erweiterte Sicherheit
 
 Für Haushalte, in denen andere Leute Konten in Home Assistant haben.
-**Einstellungen → Ortung → Datenschutz, Updates und Feedback → Erweiterte Sicherheit.** Eine neue
-Installation beginnt damit eingeschaltet; ein Haus, das vor November 2026 eingerichtet wurde, lässt
-sie aus, bis ein Administrator sie einschaltet.
+**Einstellungen → Ortung → Datenschutz, Updates und Feedback → Erweiterte Sicherheit.** Sie ist aus,
+bis ein Administrator sie einschaltet, auch bei einer neuen Installation; ein Haus, in dem sie schon
+an ist, behält sie an.
 
 Solange sie an ist, kann nur ein Administrator ändern, wie PadSpan für das Haus eingerichtet ist:
 
