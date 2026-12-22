@@ -4791,7 +4791,7 @@ function createSlot(slotKey){
   // The camera as the person last left it by hand (a drag, a pinch, the
   // wheel, the bar's Iso, Top, ⟳ 90° and Fit, the compass's north up), kept
   // in this browser (prefs: localStorage) for this screen (its slot: the
-  // Atlas, full screen and on a wall alike, and Mapping's builder) and for
+  // Atlas, in the sidebar and full screen, and Mapping's builder) and for
   // the floor showing, as floorCams keeps them for the page load. A screen
   // opens on it again (openView); where there is none for that floor, or the
   // house changed so it would look at nothing, the house is framed whole,
@@ -4801,12 +4801,17 @@ function createSlot(slotKey){
   // hand's move is kept, never PadSpan's own (its fits, Edgecut's framing, a
   // flight, going home, Follow, the director) nor a walk's: written at most
   // once a CAM_KEEP_MS while it moves, and as the hand lifts, the page is
-  // hidden or the view leaves.
+  // hidden or the view leaves. A wall keeps none (keepsCam).
   const PREF_CAM = "cam_", CAM_KEEP_MS = 1000, CAM_ON_HOUSE_M = 2;
   let camSnap = null, camKeptAt = -Infinity;
   const camKey = () => floorKey || "all";
-  /** What this screen keeps: {theta, phi (the last turn), cams: {floor key: {theta, phi, radius, target}}}, or null. */
+  /** Decided 2026-12-22: a wall screen neither keeps nor reads a hand's view.
+   *  It rests on its Set as home view, else the Atlas's own angle (homeGoal),
+   *  so a passer-by's turn never changes where it goes back to. */
+  const keepsCam = () => !wallScreen();
+  /** What this screen keeps: {theta, phi (the last turn), cams: {floor key: {theta, phi, radius, target}}}, or null (none, or a wall). */
   function keptCams(){
+    if (!keepsCam()) return null;
     try {
       const k = JSON.parse(prefGet(PREF_CAM + slotKey) || "null");
       return k && Number.isFinite(k.theta) && Number.isFinite(k.phi) && k.cams && typeof k.cams === "object" ? k : null;
@@ -4825,9 +4830,9 @@ function createSlot(slotKey){
     if (x < b.x0 - m || x > b.x1 + m || z < b.y0 - m || z > b.y1 + m || y < b.z0 - m || y > b.z1 + m) return null;
     return { theta: c.theta, phi: Math.max(MIN_PHI, Math.min(MAX_PHI, c.phi)), radius: Math.max(MIN_R, Math.min(MAX_R, c.radius)), target: c.target };
   }
-  /** A hand just moved the camera: kept (soon) as it is now, on the floor showing. Not while walking or flying. */
+  /** A hand just moved the camera: kept (soon) as it is now, on the floor showing. Not while walking or flying, nor on a wall. */
   function ownCam(){
-    if (walking() || cam.fly) return;
+    if (walking() || cam.fly || !keepsCam()) return;
     camSnap = { key: camKey(), theta: cam.theta, phi: cam.phi, radius: cam.radius, target: cam.target.toArray() };
     writeCam(true);
   }
@@ -6484,7 +6489,7 @@ function createSlot(slotKey){
   }
   /** The whole house from the Atlas's angle on the floor showing, as the view opens. */
   function homeGoal(){
-    const a = keptTurn() || isoAngle(), g = frameFor(a.theta, a.phi, visiblePoints());   // turned as it was left (keptTurn)
+    const a = keptTurn() || isoAngle(), g = frameFor(a.theta, a.phi, visiblePoints());   // turned as it was left (keptTurn; a wall: the Atlas's angle)
     fitR = g.radius;
     // A phone held upright: room scale at the middle of its floor (every floor pulled apart has no middle room: whole).
     if (camera.aspect < 0.8 && !onWallPage(root) && !explodeGap()) g.radius = Math.max(MIN_R, Math.min(g.radius, ROOM_SPAN / (2 * Math.tan(FOV / 2 * D2R) * camera.aspect)));

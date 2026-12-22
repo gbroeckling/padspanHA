@@ -13,6 +13,8 @@
 //             and a home set by hand stays as it was set
 //   house     a view kept looking at a spot off the house as it is now: the
 //             house framed whole, turned as it was left
+//   wall      a wall keeps no hand's view: going home by itself it rests on
+//             the Atlas's angle, or its Set as home view
 //   own       PadSpan's own moves (going home, a flight, Edgecut's framing, a
 //             walk) are never kept; Edgecut opens at the kept turn, framed by
 //             itself
@@ -176,6 +178,34 @@ await tryCase("house: a view kept looking off the house as it is now: framed who
     near(c.theta, 1.25) && near(c.phi, 0.7) && c.target[0] > -3 && c.target[0] < 13 && c.target[2] > -3 && c.target[2] < 7 && c.radius > 4, c);
 });
 
+// ── a wall ──────────────────────────────────────────────────────────────────
+// Decided 2026-12-22: a wall rests on its Set as home view, else the Atlas's own angle; a passer-by's turn is never
+// kept there, so it never changes where the wall goes back to, and the same browser's sidebar never opens on it.
+await tryCase("wall: going home by itself after a hand turn: the Atlas's angle, or its Set as home view; nothing kept", async () => {
+  const o = { mapOnly: true, kiosk: true, settings3d: { atlas_3d_enabled: true, atlas_3d_home_idle_s: 60 } };
+  const touch = (slot) => slot.element.dispatchEvent({ type: "pointerdown", stopPropagation(){}, preventDefault(){} });
+  const idleHome = async (slot) => { await later(61000, 20); await later(1500, 60); return camOf(slot); };
+  let slot = await load("kept-w", o);
+  const home0 = camOf(slot);
+  touch(slot); drag(slot, 150, -25);
+  await settle();
+  const left = camOf(slot), back = await idleHome(slot), returns = slot._state().panel.returns;
+  slot = await load("kept-w", o);                             // the wall's browser restarted
+  const reopened = camOf(slot);
+  // Views ▾ → Set as home on the wall: it goes back there, a hand turn since or not.
+  slot._look(2.2, 0.8, reopened.target, reopened.radius * 1.3);
+  slot._panel().setHome();
+  const set = camOf(slot);
+  touch(slot); drag(slot, -120, 15);
+  await settle();
+  const toSet = await idleHome(slot);
+  check("wall: going home by itself after a hand turn: the Atlas's angle, or its Set as home view; nothing kept",
+    !near(left.theta, home0.theta, 1e-3) && returns === 1 && near(back.theta, home0.theta) && near(back.phi, home0.phi)
+    && near(reopened.theta, home0.theta) && near(reopened.phi, home0.phi) && kept("kept-w") === null
+    && near(toSet.theta, set.theta) && near(toSet.radius, set.radius),
+    { home0, left, back, returns, reopened, kept: kept("kept-w"), set, toSet });
+});
+
 // ── PadSpan's own moves ─────────────────────────────────────────────────────
 await tryCase("own: going home by itself, a flight and the harness's own look are never kept", async () => {
   const slot = await load("kept-a", { mapOnly: true });
@@ -224,5 +254,5 @@ await tryCase("throttle: written at most once a second while a hand moves it, an
     n0 === 0 && n1 === 2 && sameCam(kept("kept-t").cams.all, left), { n0, n1 });
 });
 
-for (const k of ["kept-a", "kept-b", "kept-c", "kept-e", "kept-t"]) LA.releaseLiveAboardSlot(k);
+for (const k of ["kept-a", "kept-b", "kept-c", "kept-e", "kept-t", "kept-w"]) LA.releaseLiveAboardSlot(k);
 console.log(JSON.stringify({ cases, failures }));

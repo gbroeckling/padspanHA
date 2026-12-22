@@ -64,7 +64,8 @@ shows them all. Tap a floor's name for its sheet.
 **Set as home** makes the current view the one the sidebar opens on and goes back to.
 The view you leave by hand is kept in this browser, for each screen and floor: the Atlas builder opens
 on it again, and with no home set the sidebar opens on (and goes back to) the whole house turned the
-way you left it.
+way you left it. A wall screen keeps none: it goes back to its **Set as home** view, or the Atlas's
+usual angle.
 **Views ▾ → Look** picks this screen's colours: **Same as Settings**, **Classic**, **Studio**, or a
 Showcase theme. Tick **By the sun** for one look by day and another after sunset. In Classic's colours
 (Classic, or the Atlas's look with Showcase off), a brightly lit surface (a white wall in full sun, a

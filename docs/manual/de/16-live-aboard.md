@@ -68,7 +68,9 @@ Etage für ihr Blatt.
 **Set as home** macht die aktuelle Ansicht zu der, mit der die Seitenleiste öffnet und zu der sie
 zurückgeht. Die Ansicht, die du von Hand hinterlässt, behält dieser Browser für jeden Bildschirm
 und jede Etage: Der Atlas builder öffnet wieder mit ihr, und ohne gesetzte Startansicht öffnet die
-Seitenleiste das ganze Haus so gedreht, wie du es gelassen hast (und kehrt dorthin zurück).
+Seitenleiste das ganze Haus so gedreht, wie du es gelassen hast (und kehrt dorthin zurück). Ein
+Wandbildschirm behält nichts davon: Er kehrt zu seiner **Set as home**-Ansicht zurück, sonst zum
+üblichen Blickwinkel des Atlas.
 **Views ▾ → Look** wählt die Farben dieses Bildschirms: **Same as Settings**,
 **Classic**, **Studio** oder ein Showcase-Thema. Hak **By the sun** an für einen Look am Tag und
 einen anderen nach Sonnenuntergang. In den Farben von Classic (Classic oder der Look des Atlas bei

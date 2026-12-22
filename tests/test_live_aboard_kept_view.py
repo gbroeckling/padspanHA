@@ -11,9 +11,11 @@ tests/js/live_aboard_kept_view.mjs runs the real 3D view, a page load being
 its slot made again over the same storage: a drag on Mapping's builder is the
 view it opens on next time; the Atlas's sidebar opens on its home turned as it
 was left, and a home set by hand stays as set; a view kept looking off the
-house is framed whole at its turn; going home, flights, Edgecut's framing and a
-walk are never kept, and Edgecut opens at the kept turn; it is written at most
-once a second while a hand moves it, and as the hand lifts.
+house is framed whole at its turn; a wall keeps none, so going home by itself
+it rests on its Set as home view or the Atlas's angle, never a passer-by's
+turn; going home, flights, Edgecut's framing and a walk are never kept, and
+Edgecut opens at the kept turn; it is written at most once a second while a
+hand moves it, and as the hand lifts.
 
 Held here too: one place for every screen (the view's slot, never a copy per
 host), and the hosts' storage is the browser's.
@@ -49,7 +51,7 @@ def harness() -> dict:
     return json.loads(lines[-1])
 
 
-@pytest.mark.parametrize("prefix", ["reload:", "house:", "own:", "throttle:"])
+@pytest.mark.parametrize("prefix", ["reload:", "house:", "wall:", "own:", "throttle:"])
 def test_the_kept_view_harness_covers_each_part(harness, prefix) -> None:
     got = {k: v for k, v in harness["cases"].items() if k.startswith(prefix)}
     assert got, f"no {prefix} case ran: {sorted(harness['cases'])}"
@@ -68,9 +70,11 @@ def test_one_place_for_every_screen() -> None:
     la = _js(_VIEWS / "live_aboard.js")
     assert 'const PREF_CAM = "cam_", CAM_KEEP_MS = 1000' in la
     assert "prefSet(PREF_CAM + slotKey, JSON.stringify(k));" in la and la.count("PREF_CAM + slotKey") == 2
-    # Only a hand's moves are kept: the gestures, the bar's buttons by hand and north up; never while walking or flying.
+    # Only a hand's moves are kept: the gestures, the bar's buttons by hand and north up; never while walking or
+    # flying, and never on a wall (written or read: keepsCam).
     assert la.count("ownCam();") == 6 and "if (byHand) ownCam();" in la
-    assert "if (walking() || cam.fly) return;" in la[la.index("function ownCam(){"):]
+    assert "if (walking() || cam.fly || !keepsCam()) return;" in la[la.index("function ownCam(){"):]
+    assert "if (!keepsCam()) return null;" in la[la.index("function keptCams(){"):] and "const keepsCam = () => !wallScreen();" in la
     # A screen opens on it; the sidebar's home with none set is turned as it was left.
     assert "const a = keptTurn() || isoAngle(), g = frameFor(a.theta, a.phi, visiblePoints());" in la
     assert "const kept = edgecutOn() ? null : keptCam(camKey());" in la
