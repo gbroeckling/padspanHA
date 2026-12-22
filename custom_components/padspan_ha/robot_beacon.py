@@ -54,6 +54,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .const import DATA_CALIBRATION, DATA_FABRIC, DATA_HOUSE3D, DATA_SETTINGS, DOMAIN
+from . import device_heights as DH
 from . import robot_beacon_plan as P
 from . import robot_beacon_score as S
 from . import robot_beacon_store as BS
@@ -284,21 +285,19 @@ def _buffer_bins(readings: list[dict]) -> dict[str, list[list]]:
 
 def _estimate(pc: Any, tag: str) -> dict | None:
     """PadSpan's own answer for the tag, read from the coordinator's last poll (pc.data) and nothing else: no
-    confirmed-room memory, no pin (contracts §21.6.8)."""
+    confirmed-room memory, no pin (contracts §21.6.8). Beside it, for the stairs gate's test (house_shape.stairs_polls),
+    the floor the room vote named that poll ("" none) and whether the gate was in use for the tag (pc.vote_floor)."""
     data = getattr(pc, "data", None)
     if not isinstance(data, dict) or not tag:
         return None
-    obj = data.get(f"ble:{tag}")
-    if not isinstance(obj, dict):
-        # Its address as an object's own first (ble:<address> filed otherwise), then among an object's all_addresses:
-        # an iBeacon is kept under ibeacon:<uuid>:<major>:<minor>:<address>, its address there that same name and the
-        # tag's own only in all_addresses (the owner's P10 tag, 2026-11-29: no estimate recorded at all, every polls
-        # list empty, so the scoreboard could never score it).
-        objs = [v for v in data.values() if isinstance(v, dict)]
-        obj = (next((v for v in objs if str(v.get("address") or "").upper() == tag), None)
-               or next((v for v in objs if tag in {str(a).upper() for a in (v.get("all_addresses") or ()) if a}), None))
-    if not isinstance(obj, dict):
+    # Its ble: key, else its address as an object's own, else among an object's all_addresses (device_heights.find,
+    # as positions find a robovac's tag): an iBeacon is kept under ibeacon:<uuid>:<major>:<minor>:<address>, its
+    # address there that same name and the tag's own only in all_addresses (the owner's P10 tag, 2026-11-29: no
+    # estimate recorded at all, every polls list empty, so the scoreboard could never score it).
+    found = DH.find(data, tag)
+    if found is None:
         return None
+    key, obj = found
 
     def num(k: str) -> float | None:
         v = obj.get(k)
@@ -309,11 +308,12 @@ def _estimate(pc: Any, tag: str) -> dict | None:
     fr = obj.get("tighten_from")
     fr = [float(fr[0]), float(fr[1])] if isinstance(fr, (list, tuple)) and len(fr) == 2 and all(
         isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in fr) else None
+    vote = (getattr(pc, "vote_floor", None) or {}).get(key) or ("", False)
     return {"x_m": num("x_m"), "y_m": num("y_m"), "floor_id": obj.get("floor_id") or None,
             "room": str(obj.get("room") or ""), "room_confidence": num("room_confidence"), "src": src,
             "age_s": num("age_s"), "smoothed": {str(k): round(float(v), 1) for k, v in sm.items()
                                                 if isinstance(v, (int, float)) and math.isfinite(v)},
-            **({"from": fr} if fr else {})}
+            **({"from": fr} if fr else {}), "vote": str(vote[0] or ""), "gated": bool(vote[1])}
 
 
 def _truth(positions: list[tuple], lk: dict) -> dict:
@@ -784,7 +784,7 @@ class BeaconEngine:
         now = _now()
         if self.o is not None and len(self.o["published"]) < PUBLISHED_MAX:
             self.o["published"].append([round(now - self.o["t_start"], 1), est["x_m"], est["y_m"], est["floor_id"],
-                                        est["room"], est["src"], est["age_s"]])
+                                        est["room"], est["src"], est["age_s"], est["vote"], int(est["gated"])])
         self._poll_into(self.r, est, now)
 
     def _on_dock_poll(self) -> None:
@@ -795,9 +795,11 @@ class BeaconEngine:
     def _poll_into(r: dict | None, est: dict | None, now: float) -> None:
         if r is not None and est is not None and r.get("settled") and not r.get("resume_sent"):
             t = round(now - r["settled"], 1)
-            # A ninth field only when a robot room correction moved the guess: the guess before it.
+            # The ninth field: the guess before a robot room correction moved it, else None. The tenth and eleventh:
+            # the floor the room vote named ("" none) and 1 where the stairs gate was in use for the tag, else 0
+            # (house_shape.stairs_polls).
             r["polls"].append([t, est["x_m"], est["y_m"], est["floor_id"], est["room"], est["room_confidence"],
-                               est["src"], est["age_s"]] + ([est["from"]] if est.get("from") else []))
+                               est["src"], est["age_s"], est.get("from"), est.get("vote") or "", int(bool(est.get("gated")))])
             r["psm"].append([t, est["smoothed"]])
 
     def _on_call(self, event: Any) -> None:
@@ -2920,7 +2922,7 @@ class BeaconEngine:
             room = vi.room_of(hass, fl, tr["x_m"], tr["y_m"])
             d = _dock_xy(lk)
             rid = BS.new_id("bs")
-            pub = [[round(p[0] - (t0 - o["t_start"]), 1), p[1], p[2], p[3], p[4], None, p[5], p[6]]
+            pub = [[round(p[0] - (t0 - o["t_start"]), 1), p[1], p[2], p[3], p[4], None, p[5], p[6], None, *p[7:9]]
                    for p in o["published"] if t0 - o["t_start"] <= p[0] <= t1 - o["t_start"]]
             rec = {"v": 1, "kind": "still", "id": rid, "ts": _now(), "outing": o["id"],
                    "truth": {"x_m": tr["x_m"], "y_m": tr["y_m"], "spread_m": tr["spread_m"], "drift_m": tr["drift_m"],

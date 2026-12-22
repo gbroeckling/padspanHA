@@ -50,7 +50,7 @@ FLAT_DB = 10.0               # what every floor cost before (radio_model.SLAB_DB
 RISE_TOL_M = 0.3             # a room rises into the floor above when its top passes that floor's base by this
 MIN_ROWS = 20                # readings through a real floor a house needs before its own value is learnt
 GRID_M = 0.1                 # what a floor is at a spot is kept per square this wide
-GRID_MAX = 200_000           # ...at most this many squares kept (then begun again)
+GRID_MAX = 50_000            # ...at most this many squares kept (then begun again): about 12 MB at the most
 
 
 def _inside(x: float, y: float, pts: list) -> bool:

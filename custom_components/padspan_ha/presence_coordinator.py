@@ -1568,6 +1568,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._shape_abs_z: dict[str, float] = {}
         self._stairs_state: dict[str, dict] = {}
         self._shape_did: list[str] = []
+        # Per device this poll: the floor its room vote named by the usual threshold ("" none) and whether the stairs
+        # gate was in use for it; robot_beacon keeps it beside each Beacon poll for the gate's test (stairs_polls).
+        self.vote_floor: dict[str, tuple[str, bool]] = {}
         # {room_name: (cx, cy, map_id)} — room centroids (rebuilt each poll)
         self._room_centroids: dict[str, tuple[float, float, str]] = {}
         # RF barrier data for Gaussian scoring penalty (rebuilt each poll)
@@ -2311,6 +2314,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         await self._async_house_shape(_model)
         await self._async_floor_house(_model)
+        self.vote_floor = {}
 
         # ── The site's coverage floor (outside attribution) ─────────────────
         # Measured from indoor calibration points when there are enough;
@@ -4370,6 +4374,11 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         confirmed = self._confirmed_room.get(key)
         confidence = 0.0
+        # The stairs as the way between floors (positioning_stairs, where this house's test chose it), for now only
+        # for a device kept on the floor (a robovac's tag): the class the test, the robovac's cleans, measures.
+        _sg_on = (self._shape is not None and self._shape.stairs is not None
+                  and self._shape.class_of(key, _house_shape.addresses(self._known_objs.get(key))) == "floor")
+        self.vote_floor[key] = ("", _sg_on)
         if counts:
             # Tie-break: prefer the currently confirmed room over dict order
             top_room = max(counts, key=lambda r: (counts[r], r == confirmed))
@@ -4384,12 +4393,14 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _clear_move = _clear_n >= _fast_n
             if _clear_move:
                 top_room, top_count = candidate, counts.get(candidate, 0)
-            # The stairs (positioning_stairs, stairs_gate.heard): where this poll placed it, and the floor the vote
-            # names by the usual threshold (none: a split vote), as the house's own test replays a poll.
-            if self._shape is not None and self._shape.stairs is not None:
+            # The floor the vote names by the usual threshold ("": none, a split vote), kept for the Beacon program,
+            # and the stairs (stairs_gate.heard): where this poll placed it, and that floor, as the house's own test
+            # replays a poll.
+            _vote_fl = (_room_to_floor.get(top_room) or "") if top_count >= vote_threshold or _clear_move else ""
+            self.vote_floor[key] = (_vote_fl, _sg_on)
+            if _sg_on:
                 _stairs_gate.heard(self._stairs_state.setdefault(key, {}), _t_now,
-                                   _room_to_floor.get(confirmed or "", ""),
-                                   _room_to_floor.get(top_room) if top_count >= vote_threshold or _clear_move else None,
+                                   _room_to_floor.get(confirmed or "", ""), _vote_fl or None,
                                    _spatial_xy, self._shape.stairs)
             # A pinned object's room is its pin's (_async_poll puts it there
             # and reports that change): what the vote says is never a change.
@@ -4485,14 +4496,12 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                 key[:30], confirmed, top_room, _dwell,
                                 _is_rapid, _is_distant, _is_cross_floor, top_count, len(votes), _required,
                             )
-                        # The stairs as the way between floors (positioning_stairs, where this house's test chose
-                        # it): away from them, the vote must have named the new floor for a while (stairs_gate.allows).
-                        if not _vg_block and _is_cross_floor and self._shape is not None and self._shape.stairs is not None:
+                        # The stairs as the way between floors, for a device kept on the floor (_sg_on): the vote
+                        # must have named the new floor for a while (stairs_gate.allows).
+                        if not _vg_block and _is_cross_floor and _sg_on:
                             _sg_st = self._stairs_state.setdefault(key, {})
                             _sg_ok, _sg_why = _stairs_gate.allows(
-                                _sg_st, _now_mono, _conf_fl, _top_fl, self._shape.stairs,
-                                self._shape.class_of(key, _house_shape.addresses(self._known_objs.get(key))),
-                                self._shape.window_s)
+                                _sg_st, _now_mono, _conf_fl, _top_fl, self._shape.stairs, "floor", self._shape.window_s)
                             if not _sg_ok:
                                 _vg_block = True
                                 if _sg_st.get("held_to") != _top_fl:
@@ -4970,7 +4979,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         ready in the executor when that test was last made again (fabric_refresh.py). None: the loudest two alone."""
         cal = self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
         radio = (getattr(cal, "data", None) or {}).get("radio") or {}
-        floors = radio.get("floors") or {}
+        # Judged with the site positions solve with: with the house's shape while that is used ("shaped").
+        floors = _house_shape.floors_answer(radio, _house_shape.in_site(self._shape))
         if model is None or floors.get("use") is not True or not self._choice_on("positioning_floor_choice"):
             self._floor_house = self._floor_house_of = None
             return

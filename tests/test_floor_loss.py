@@ -123,6 +123,21 @@ def test_what_is_kept_of_a_floor_is_the_floor_itself():
     assert len(sl._cells) > 0 and all(k[0] == 0 for k in sl._cells)
 
 
+def test_what_is_kept_of_the_floors_is_begun_again_at_its_limit(monkeypatch):
+    """At most GRID_MAX squares are kept (a few MB at the most): the next square begins it again, and what is asked
+    after that is still what working it out exactly gives."""
+    assert fl.GRID_MAX <= 50_000
+    monkeypatch.setattr(fl, "GRID_MAX", 5)
+    sl = _slabs()
+    xs = [2.05 + 0.1 * i for i in range(5)]
+    for x in xs:
+        sl._cell(0, x, 3.05)
+    assert len(sl._cells) == 5
+    assert sl._cell(0, 7.05, 3.05) == (sl._raise_above(0, 7.05, 3.05), sl.open_at(0, 7.05, 3.05))
+    assert list(sl._cells) == [(0, 70, 30)]
+    assert sl._cell(0, xs[0], 3.05) == (sl._raise_above(0, xs[0], 3.05), sl.open_at(0, xs[0], 3.05)) and len(sl._cells) == 2
+
+
 def test_the_value_learnt_reads_each_reading_through_its_floors_once():
     """learn puts each reading back at no value and at 1 dB a floor, and every other value from those two: the same
     readings as working each value out again."""

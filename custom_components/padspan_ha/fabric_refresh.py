@@ -22,10 +22,11 @@ With positioning_floor_choice on the same run also asks what this house should w
 (floor_choice.judge): "floors", beside the rest. Off, that is neither worked out nor kept. The same for the floors
 charged only where they are, the rooms' raises and devices' heights, and the stairs as the way between floors
 (house_shape.py: "floor_loss", "heights", "stairs", each only while its choice is on, "shape" what they were worked
-out from). The floor choice is then judged with the ones the test chose, and the radio model made with them is kept
-apart, "shaped": {"rx", "level", "house"}: "rx", "level" and "house" stay the model made without them, so a choice
-switched off, or an older PadSpan reading the store, finds the model it solves with (CalibrationStore
-path_loss_by_source(shaped)). A choice switched off makes the model again, as any other change of what it came from.
+out from). The radio model and the floor choice made with the ones the test chose are kept apart, "shaped": {"rx",
+"level", "house", "floors"}: "rx", "level", "house" and "floors" stay the ones made and judged without them, so a choice
+switched off, or an older PadSpan reading the store, finds what goes with the site it solves with (CalibrationStore
+path_loss_by_source(shaped), house_shape.floors_answer). A choice switched off makes the model again, as any other
+change of what it came from.
 
 What is in use is kept in the calibration store beside the points it came from, "radio": {"kind", "sig", "made",
 "since", "visits", "scores", "before"} and, for the visits kinds, "rx", "level" and "house". It is worked out from the
@@ -238,7 +239,11 @@ def work(points: list[dict], site: Any, geometry: dict, readings: list[dict], ex
         if shaped is not site:
             out["shaped"] = made(shaped)
     if floors:
-        out["floors"] = fc.judge(points, shaped, geometry, kind=kind, readings=readings, excluded=excluded)
+        # Each judged with the site it goes with: "floors" the plain one, "shaped" the one with the house's shape.
+        out["floors"] = fc.judge(points, site, geometry, kind=kind, readings=readings, excluded=excluded)
+        if shaped is not site:
+            out.setdefault("shaped", {})["floors"] = fc.judge(points, shaped, geometry, kind=kind, readings=readings,
+                                                              excluded=excluded)
     return out
 
 
@@ -247,14 +252,14 @@ def moved_on(old: dict, new: dict, geo_changed: bool) -> bool:
     offset or slope by much."""
     if geo_changed or old.get("kind") != new.get("kind"):
         return True
-    if bool((old.get("floors") or {}).get("use")) != bool((new.get("floors") or {}).get("use")):
+    # What positions use: the ones made with the house's shape where that was used ("shaped").
+    if bool(hs.floors_answer(old, "shaped" in old).get("use")) != bool(hs.floors_answer(new, "shaped" in new).get("use")):
         return True
     for k in ("floor_loss", "heights"):     # house_shape.py: the solver's heights or floors' loss, used or not
         a, b = old.get(k) or {}, new.get(k) or {}
         if bool(a.get("use")) != bool(b.get("use")) or (b.get("use") and a.get("db") != b.get("db")):
             return True
-    # The model positions solve with: the one made with the house's shape where that is used (work: "shaped").
-    o, n = old.get("shaped") or old, new.get("shaped") or new
+    o, n = hs.made_with(old, True), hs.made_with(new, True)
     a, b = o.get("rx") or {}, n.get("rx") or {}
     for s in set(a) & set(b):
         if max(a[s][2], b[s][2]) >= rm.MIN_SENDER and (
@@ -318,7 +323,7 @@ def _count(hass, got: dict) -> None:
         vi.count_event_daily(hass, "radio_model:lines")
     else:
         vi.count_event_daily(hass, "radio_model:default")
-    why = (got.get("floors") or {}).get("why")
+    why = hs.floors_answer(got, "shaped" in got).get("why")     # the one that goes with the site positions use
     if why == "better":
         vi.count_event_daily(hass, "floor_choice:better")
     elif why == "kept":
@@ -334,12 +339,13 @@ def summary(hass) -> dict[str, Any] | None:
     if not r.get("made"):
         return None
     out = {k: r.get(k) for k in ("kind", "why", "by", "made", "visits", "scores", "before")}
-    if floors_on(hass) and isinstance(r.get("floors"), dict):
-        out["floors"] = {k: r["floors"].get(k) for k in ("use", "why", "spots", "today", "house")}
     on = hs.wanted(getattr(hass.data.get(DOMAIN, {}).get(DATA_SETTINGS), "data", None) or {})
+    floors = hs.floors_answer(r, hs.site_chosen(r, on))     # the one that goes with the site positions use
+    if floors_on(hass) and floors:
+        out["floors"] = {k: floors.get(k) for k in ("use", "why", "spots", "today", "house")}
     for k in on:        # house_shape.py, each only while its choice is on
         if isinstance(r.get(k), dict):
             out[k] = {f: r[k].get(f) for f in ("use", "why", "db", "learnt", "from_fit", "with_floor_loss", "polls",
-                                               "cleans", "days", "fixed", "held", "crossings", "people", "before", "after")
+                                               "cleans", "days", "fixed", "held", "crossings", "before", "after")
                       if f in r[k]}
     return out

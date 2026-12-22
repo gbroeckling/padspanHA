@@ -233,7 +233,8 @@ def _spots(coord: Any) -> dict[str, Any] | None:
     points = list((getattr(cal, "data", None) or {}).get("points") or [])
     if len(points) < LT.SPOTS_MIN or mdl is None or not hasattr(coord, "spatial_site"):
         return None
-    floors = fr.radio(coord.hass).get("floors") or {}
+    from .house_shape import floors_answer, in_site  # noqa: PLC0415
+    floors = floors_answer(fr.radio(coord.hass), in_site(getattr(coord, "_shape", None)))
     return {"points": points, "site": _shaped(coord, coord.spatial_site(list(mdl.scanner_positions_m() or {}), walls=mdl.rf_barriers_m() or [])),
             "weighed": (dict(mdl.room_geometry_m() or {}), tuple(floors["weights"])) if fr.floors_on(coord.hass) and floors.get("use") is True else None,
             "room_at": fj.rooms(dict(mdl.room_geometry_m() or {})), "kind": fr.in_use(cal),

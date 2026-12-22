@@ -51,7 +51,8 @@ STAIRS = sg.Stairs({"fur_00000001": {"recipe": {"kind": "stairs", "params": {"to
 
 
 def _clean(pattern, start=0.0):
-    return [(start + 10.0 * i, f, (8.0, 6.0), "main") for i, f in enumerate(pattern)]
+    """A clean as stairs_polls gives it, its votes as an older record's (the floor shown)."""
+    return [(start + 10.0 * i, f, f, (8.0, 6.0), "main") for i, f in enumerate(pattern)]
 
 
 DAY = 86400.0
@@ -61,7 +62,7 @@ def test_the_stairs_are_judged_on_the_robovacs_cleans():
     flicker = [_clean(["main", "upper", "main"] * 20, start=DAY * c) for c in range(6)]
     got = hs.judge_stairs(flicker, STAIRS, 40.0)
     assert got["use"] is True and got["why"] == "better" and got["after"] > got["before"] and got["polls"] == 360
-    assert got["cleans"] == 6 and got["days"] == 6 and got["fixed"] == 120 and got["held"] == 0 and got["people"] is False
+    assert got["cleans"] == 6 and got["days"] == 6 and got["fixed"] == 120 and got["held"] == 0 and "people" not in got
     assert hs.judge_stairs([_clean(["main"] * 60, start=DAY * c) for c in range(6)], STAIRS, 40.0)["why"] == "kept"
     assert hs.judge_stairs(flicker, sg.Stairs({}, {"main": 0}), 40.0)["why"] == "too_few"
 
@@ -97,8 +98,23 @@ def test_the_cleans_are_what_padspan_showed_each_poll_and_where_the_robovac_was(
                                                   [11.0, None, None, "main", "", None, "knn", 0.1]]},
             {"kind": "outing", "id": "o1"}, {"kind": "still", "id": "b", "outing": "o1", "truth": {"floor_id": "main"},
                                              "readings": {"t0": 50.0}, "polls": [[0.0, 1.0, 1.0, "main", "Room"]]}]
-    assert hs.stairs_polls(recs) == [[(50.0, "main", (1.0, 1.0), "main"), (101.0, "upper", (2.0, 3.0), "main"),
-                                      (111.0, "main", None, "main")]]
+    assert hs.stairs_polls(recs) == [[(50.0, "main", "main", (1.0, 1.0), "main"), (101.0, "upper", "upper", (2.0, 3.0), "main"),
+                                      (111.0, "main", "main", None, "main")]]
+
+
+def test_the_cleans_carry_the_floor_the_vote_named_and_leave_out_the_ones_the_gate_was_in():
+    """A poll keeps the floor the room vote named beside the floor shown (robot_beacon._poll_into: its tenth field,
+    "" for a split vote); an older poll has none and gives the floor shown. A clean with a poll recorded while the gate
+    was in use (its eleventh field) is left out: its floors are the gate's already, so replaying the gate on them would
+    judge the gate by itself."""
+    def poll(t, shown, vote, gated=0):
+        return [t, 1.0, 1.0, shown, "Room", 0.9, "knn", 0.1, None, vote, gated]
+    recs = [{"kind": "pause", "id": "a", "outing": "o1", "truth": {"floor_id": "main"}, "readings": {"t0": 0.0},
+             "polls": [poll(1.0, "main", "upper"), poll(2.0, "main", ""), [3.0, 1.0, 1.0, "upper", "Room", 0.9, "knn", 0.1]]},
+            {"kind": "pause", "id": "b", "outing": "o2", "truth": {"floor_id": "main"}, "readings": {"t0": DAY},
+             "polls": [poll(1.0, "main", "main"), poll(2.0, "main", "upper", 1)]}]
+    assert hs.stairs_polls(recs) == [[(1.0, "main", "upper", (1.0, 1.0), "main"), (2.0, "main", "", (1.0, 1.0), "main"),
+                                      (3.0, "upper", "upper", (1.0, 1.0), "main")]]
 
 
 STAIRS_PIECES = {"fur_00000001": {"recipe": {"kind": "stairs", "params": {}, "width_m": 1, "depth_m": 2, "height_m": 2.8},
@@ -131,7 +147,8 @@ WALKER = "AA:00:00:00:00:52"        # a robovac's walker tag as vacuum_import ke
 ])
 def test_a_robovacs_tag_is_found_under_the_key_and_addresses_live_positions_have(monkeypatch, key, obj):
     """robot_tags gives the walker's bare address; live positions ask by the object's key with its addresses
-    (house_shape.addresses), as robot_beacon._estimate finds the tag's object."""
+    (house_shape.addresses), and robot_beacon._estimate finds the tag's object by the same names (device_heights.find)."""
+    from custom_components.padspan_ha import device_heights as dh
     from types import SimpleNamespace
     monkeypatch.setattr("custom_components.padspan_ha.robot_fleet.loaded",
                         lambda _h: [SimpleNamespace(data={"walker": {"enabled": True, "tag": WALKER}})])
@@ -144,6 +161,8 @@ def test_a_robovacs_tag_is_found_under_the_key_and_addresses_live_positions_have
     assert live.heights.device_z(0.0, "main", None, None, key, None, hs.addresses(obj)) == pytest.approx(0.1)
     other = {**obj, "address": "bb:00:00:00:00:01", "all_addresses": ["bb:00:00:00:00:01"]}
     assert live.class_of(key.replace("aa:", "bb:").replace(":1:2", ":9:9"), hs.addresses(other)) == "carried"
+    assert dh.find({"ble:BB:00:00:00:00:01": other, key: obj}, WALKER) == (key, obj)
+    assert dh.find({"ble:BB:00:00:00:00:01": other}, WALKER) is None
 
 
 def test_the_reports_words_are_all_on_the_closed_list(monkeypatch):
@@ -224,6 +243,64 @@ def test_switched_off_positions_solve_with_the_model_made_without_the_shape_at_o
     assert coord._shape is None and coord._pl_fits["a"] == {"rssi_1m": -59.0, "n": 2.0, "points": 30}
     cal = coord.hass.data[fs.DOMAIN][fs.DATA_CALIBRATION]
     assert cal._radio_fits()["a"]["rssi_1m"] == -59.0           # an older PadSpan's read: "rx"
+    # Calibration → Model shows the model positions use: the shaped one only while the shape is.
+    assert cal.path_loss_shown({})["a"]["rssi_1m"] == -59.0
+    coord.hass.data[fs.DOMAIN][fs.DATA_SETTINGS].data["positioning_floor_loss"] = True
+    assert cal.path_loss_shown({})["a"]["rssi_1m"] == -58.0
+
+
+def test_the_floor_choice_is_judged_with_each_site_and_read_with_the_one_in_use(monkeypatch):
+    """"floors" is judged with the plain site, as a run with every choice off judges it, so a choice switched off (or
+    an older PadSpan) reads the answer that goes with the site it solves with; the one judged with the house's shape is
+    kept under "shaped" and read only while the shape is in use."""
+    from custom_components.padspan_ha import fabric_judge as fj
+    from custom_components.padspan_ha import floor_choice as fc
+    house = fs.NEAREST_ABOVE
+    pts = fs.points(house, per_floor=12, days=3)
+    sites = []
+    real = fc.judge
+    monkeypatch.setattr(fc, "judge", lambda p, s, *a, **k: sites.append(getattr(s, "slabs", None) is not None) or real(p, s, *a, **k))
+    monkeypatch.setattr(fj, "choose", lambda *_a: ("visits", "better"))
+    off = fr.work(pts, house.site(), house.rooms, [], frozenset(), "visits", True)
+    monkeypatch.setattr(hs, "clearly_better", lambda *_a: (True, "better"))
+    on = fr.work(pts, house.site(), house.rooms, [], frozenset(), "visits", True, _inp(house, ("floor_loss",)), [])
+    assert sites == [False, False, True]
+    assert on["floors"] == off["floors"] and on["shaped"]["floors"]
+    assert hs.floors_answer(on, hs.site_chosen(on, ("floor_loss",))) is on["shaped"]["floors"]
+    assert hs.floors_answer(on, hs.site_chosen(on, ())) is on["floors"]           # switched off, before the next run
+    # A shaped answer with no model of its own made (too few spots for one): the plain model is the one there is.
+    plain = {"rx": {"a": [1.0, 2.0, 30, 0.9]}, "house": -60.0, "shaped": {"floors": {"use": True}}}
+    assert hs.made_with(plain, True) is plain
+
+
+def test_switched_off_the_watch_makes_the_model_again_and_the_plain_floors_are_read_meanwhile(monkeypatch):
+    from types import SimpleNamespace
+    from custom_components.padspan_ha.const import DATA_CALIBRATION, DATA_SETTINGS, DOMAIN
+    settings = SimpleNamespace(data={**DEFAULT_SETTINGS, "positioning_floor_loss": True, "positioning_floor_choice": True})
+    floors = {"use": True, "why": "better", "spots": 20, "today": 10, "house": 14, "weights": [1.0]}
+    cal = SimpleNamespace(data={"points": [{"id": "p"}], "radio": {
+        "sig": "s", "shape": ".abc", "kind": "visits", "made": 1.0, "floor_loss": {"use": True, "db": 5.0},
+        "floors": floors, "shaped": {"floors": {**floors, "house": 16}}}}, _rf_changes=0, excluded_sources=lambda: frozenset())
+    hass = SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: settings, DATA_CALIBRATION: cal, fr.DATA_MODEL: object()}})
+    started = []
+    hass.async_create_background_task = lambda coro, name: (started.append(name), coro.close())
+    clock = [1000.0]
+    monkeypatch.setattr(fr.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(fr, "signature", lambda *a: "s")
+    real = fr.shape_sig
+    monkeypatch.setattr(fr, "shape_sig", lambda h, m: ".abc" if hs.wanted(settings.data) else real(h, m))
+    coord = SimpleNamespace(hass=hass)
+
+    def polls(n=40):
+        for _ in range(n):
+            fr.watch(coord)
+            clock[0] += 10.0
+    polls()
+    assert started == [] and fr.summary(hass)["floors"]["house"] == 16    # the shape in use: floors judged with it
+    settings.data["positioning_floor_loss"] = False
+    assert fr.summary(hass)["floors"]["house"] == 14                      # off: the plain answer at once
+    polls(12)
+    assert started == ["padspan_ha radio model"]                          # and the model made again
 
 
 def test_the_floor_value_judged_is_one_chosen_before_the_test(monkeypatch):
@@ -273,11 +350,15 @@ STAIR_WEST = {"fur_00000001": {"recipe": {"kind": "stairs", "params": {"to_floor
                                           "height_m": 2.8}, "floor_id": "main", "x_m": 6.0, "y_m": 0.6, "rotation": 90.0}}
 
 
-def _coord(on: bool):
+def _coord(on: bool, cls: str | None = None):
+    """The made-up house with the stairs gate chosen by its test (on), the device of height class cls (None: as
+    guessed, carried)."""
     from types import SimpleNamespace
     from custom_components.padspan_ha.const import DATA_HOUSE3D, DOMAIN
     from custom_components.padspan_ha.house3d_store import House3dStore
     settings = {"positioning_stairs": True} if on else {}
+    if cls:
+        settings["device_heights"] = {fs.KEY: cls}
     coord = fs.coordinator(LOUD_ABOVE, settings, points=[], radio={"made": 1.0, "stairs": {"use": True}} if on else None)
     store = House3dStore.__new__(House3dStore)
     store._data = {"pieces": copy.deepcopy(STAIR_WEST)}
@@ -290,14 +371,14 @@ def _coord(on: bool):
 def lying_east():
     out = {}
     for on in (False, True):
-        coord, _ns = _coord(on)
+        coord, _ns = _coord(on, "floor")
         rows = fs.walk(coord, LOUD_ABOVE, [(120, (3.0, 4.0, "main")), (1800, (10.5, 4.0, "main"))], seed=7, noise=4.0)
         out[on] = rows[12:]
     return out
 
 
 def test_live_a_device_lying_away_from_the_stairs_is_held_on_its_floor_while_the_vote_swings(lying_east):
-    """It came in on its own floor and lies at the end the floor above hears loudly: shown upstairs nearly all the
+    """A floor-level device came in on its own floor and lies at the end the floor above hears loudly: shown upstairs nearly all the
     time without the gate; with it, the stretches the vote says upstairs for less than the hold stay downstairs. Not
     for ever: a vote that holds upstairs long enough moves it (the next test)."""
     up = {on: sum(1 for r in rows if r.floor == "upper") for on, rows in lying_east.items()}
@@ -306,15 +387,17 @@ def test_live_a_device_lying_away_from_the_stairs_is_held_on_its_floor_while_the
 
 
 def test_live_a_device_upstairs_that_missed_the_stairs_gets_there_through_dropouts():
-    """Carried up away from the drawn stairs and then not heard for a poll every 90 s (less than the hold): a poll
-    with no vote does not start the wait again, so it is shown upstairs about the hold after the vote first says so,
-    not held downstairs for as long as the dropouts go on."""
+    """A floor-level device taken up away from the drawn stairs and then not heard for a poll every 90 s (less than the
+    hold): a poll with no vote does not start the wait again, so it is shown upstairs about the hold after the vote
+    first says so, not held downstairs for as long as the dropouts go on. Each poll's vote is kept for the Beacon
+    program, and that the gate was in use for it."""
     quiet = [(float(t), float(t) + 10.0) for t in range(390, 1260, 90)]
     got = {}
     for on in (False, True):
-        coord, _ns = _coord(on)
+        coord, _ns = _coord(on, "floor")
         rows = fs.walk(coord, LOUD_ABOVE, [(360, (5.0, 4.0, "main")), (900, (9.0, 4.0, "upper"))], seed=3, quiet=quiet)
         got[on] = next((r.t for r in rows if r.floor == "upper" and r.t >= 360), None)
+        assert coord.vote_floor[fs.KEY] == ("upper", on)
     hold = sg.limits(40.0)[1]
     assert got[False] is not None and got[True] is not None, got
     assert got[True] - got[False] <= hold + 40.0, got
@@ -322,7 +405,8 @@ def test_live_a_device_upstairs_that_missed_the_stairs_gets_there_through_dropou
 
 def test_live_a_robovacs_tag_waits_even_at_the_stairs(monkeypatch):
     """The made-up device is an iBeacon (fs.KEY, its address fs.ADDR only in all_addresses): named as a robovac's
-    walker tag, it is class floor live, so taking it past the stairs is no reason to change floor at once."""
+    walker tag, it is class floor live, so taking it past the stairs is no reason to change floor at once; carried, the
+    gate leaves it alone."""
     from types import SimpleNamespace
     path = [(300, (5.0, 4.0, "main")), (60, (6.0, 1.6, "main")), (600, (9.0, 4.0, "upper"))]
     coord, _ns = _coord(True)
@@ -335,14 +419,18 @@ def test_live_a_robovacs_tag_waits_even_at_the_stairs(monkeypatch):
     assert first["robovac"] >= first["carried"] + sg.limits(40.0)[1] - 40.0, first
 
 
-def test_live_a_device_carried_up_the_stairs_changes_floor_and_one_that_missed_them_comes_right():
-    coord, _ns = _coord(True)
-    walked = fs.walk(coord, LOUD_ABOVE, [(300, (5.0, 4.0, "main")), (60, (6.0, 1.6, "main")), (600, (9.0, 4.0, "upper"))], seed=3)
-    coord, _ns = _coord(True)
-    missed = fs.walk(coord, LOUD_ABOVE, [(360, (5.0, 4.0, "main")), (600, (9.0, 4.0, "upper"))], seed=3)
-    first = {name: next(r.t for r in rows if r.floor == "upper" and r.t >= 360) for name, rows in (("walked", walked), ("missed", missed))}
-    assert walked[-1].floor == missed[-1].floor == "upper"
-    assert first["walked"] < first["missed"], first        # at the stairs at once; away from them once it has held
+def test_live_a_carried_devices_floor_change_is_not_gated_even_with_the_switch_on():
+    """For now the gate is only for floor-level devices, the class its test (the robovac's cleans) measures: a
+    carried device lying where the floor above is loud, its vote swinging, is shown on exactly the floors it is shown
+    on without the switch, and no wait is kept for it."""
+    path = [(120, (3.0, 4.0, "main")), (600, (10.5, 4.0, "main"))]
+    got = {}
+    for on in (False, True):
+        coord, _ns = _coord(on)
+        got[on] = [r.floor for r in fs.walk(coord, LOUD_ABOVE, path, seed=7, noise=4.0)]
+    assert coord._shape is not None and coord._shape.stairs is not None and coord._stairs_state == {}
+    assert coord.vote_floor[fs.KEY][1] is False
+    assert "upper" in got[True] and got[True] == got[False]
 
 
 @pytest.mark.parametrize("on", [("heights",), ("stairs",), ("floor_loss", "heights", "stairs")])
@@ -361,13 +449,14 @@ def test_the_watch_and_the_run_agree_on_what_the_answers_came_from(on):
                           floor_base_elevations_m=lambda: {"main": 0.0, "upper": 2.8}, floor_stack_index=lambda: {"main": 0, "upper": 1})
     inp = asyncio.run(hs.async_inputs(hass, mdl))
     assert fr.shape_sig(hass, mdl) == "." + inp.sig() and inp.sig()
-    # A room redrawn, a floor raised or the floors' order changed: asked again where floor loss or heights read them.
+    # A room redrawn or a floor raised: asked again where floor loss or heights read them; the floors' order changed:
+    # also where the stairs read it (which floors a stair joins).
     was = fr.shape_sig(hass, mdl)
-    for change in (dict(room_geometry_m=lambda: {**LOUD_ABOVE.rooms, "main 00": fs.House.rooms.fget(LOUD_ABOVE)["main 01"]}),
-                   dict(floor_base_elevations_m=lambda: {"main": 0.0, "upper": 3.1}),
-                   dict(floor_stack_index=lambda: {"main": 1, "upper": 0})):
+    for reads, change in (({"floor_loss", "heights"}, dict(room_geometry_m=lambda: {**LOUD_ABOVE.rooms, "main 00": fs.House.rooms.fget(LOUD_ABOVE)["main 01"]})),
+                          ({"floor_loss", "heights"}, dict(floor_base_elevations_m=lambda: {"main": 0.0, "upper": 3.1})),
+                          ({"floor_loss", "heights", "stairs"}, dict(floor_stack_index=lambda: {"main": 1, "upper": 0}))):
         other = SimpleNamespace(**{**mdl.__dict__, **change})
-        assert (fr.shape_sig(hass, other) != was) == bool({"floor_loss", "heights"} & set(on)), change
+        assert (fr.shape_sig(hass, other) != was) == bool(reads & set(on)), change
         assert fr.shape_sig(hass, other) == "." + asyncio.run(hs.async_inputs(hass, other)).sig()
     st["positioning_heights"] = st["positioning_stairs"] = st["positioning_floor_loss"] = False
     assert fr.shape_sig(hass, mdl) == "" and asyncio.run(hs.async_inputs(hass, mdl)) is None

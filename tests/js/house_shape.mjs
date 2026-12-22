@@ -34,6 +34,10 @@ check("three_rows", rows.length === 3 && rows.map(r => r[0]).join() === "positio
       rows.map(r => r[0]));
 check("rows_say_off_by_default", rows.every(r => /Off by default\.$/.test(r[2])), rows.map(r => r[2].slice(-30)));
 check("robovac_not_robot", rows.every(r => !/\brobot\b/.test(r[1] + r[2])), "");
+// The stairs gate runs for floor-level devices only, as its test (the robovac's cleans) measures; the wait as it is
+// worked out: the other floor named, and not this one, for three Room Change Delays.
+check("stairs_for_floor_level_devices", rows[2][2].includes("For now only floor-level devices such as the robovac's tag")
+      && rows[2][2].includes("named the other floor, and not this one, for three Room Change Delays") && !/[Pp]eople|person/.test(rows[2][2]), rows[2][2]);
 
 const saved = [];
 const save = async (p) => { saved.push(p); };
@@ -63,9 +67,9 @@ const r = { floor_loss: { use: false, why: "kept", learnt: 2.5, from_fit: true, 
 const words = HS.modelLines(r);
 check("model_words", words.includes("11 in the right room, 10 without it") && words.includes("not clearly better")
       && words.includes("about 2.5 dB") && words.includes("14 in the right room") && words.includes("on its right floor 340 times with it, 300 without"), words);
-// Both sides of the stairs' test, how many cleans and days it rests on, and that people were not tested.
+// Both sides of the stairs' test and how many cleans and days it rests on.
 check("stairs_both_sides", words.includes("in 9 cleans over 5 days") && words.includes("put 52 right and held back 12 that were right")
-      && words.includes("Only the robovac is tested"), words);
+      && !words.includes("person"), words);
 check("heights_judged_with_floor_loss", words.includes("tested together with counting a floor only where there is one"), words);
 // A value that is only the prior is not said to be learnt.
 const prior = HS.modelLines({ floor_loss: { use: false, why: "kept", learnt: 5, from_fit: false, before: own(10), after: own(10) } });

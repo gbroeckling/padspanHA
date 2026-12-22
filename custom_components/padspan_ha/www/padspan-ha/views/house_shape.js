@@ -30,7 +30,7 @@ export function choiceRows() {
     ["positioning_heights", t("Use room raises and how each device is kept"),
      t("PadSpan works out distances as if every device were carried 1 m above its floor, and a raised or sunk room as level with its floor. With this on, a room's raise counts for the devices and receivers in it, and each device's height comes from how it is kept: carried, on the floor (a robovac's tag, unless you choose), on a table or shelf, or on the ceiling. Set that in the device's own window. PadSpan uses it only where its own test on your calibration points finds it clearly better. Off by default.")],
     ["positioning_stairs", t("The stairs are the way between floors"),
-     t("People change floors on the stairs. With this on, a device that was just at the stairs you drew in Live Aboard changes floor as before; one that was not changes floor once the readings have said the other floor for three times Room Change Delay (about three and a half after it moved). It never refuses: a stair it missed is made up for once the readings have held. A robovac's tag climbs no stairs, so it always waits. PadSpan uses it only where the robovac's own cleans show it puts the robovac on its right floor more often. Only the robovac is tested: whether it holds back a person's real floor change is not. Off by default.")],
+     t("With this on, a device changes to another floor your Live Aboard stairs lead to only once the readings have named the other floor, and not this one, for three Room Change Delays (about three and a half after it moved), so a short burst of readings from a loud receiver upstairs no longer moves it. For now only floor-level devices such as the robovac's tag, which climb no stairs. It never refuses: a change that lasts goes through. PadSpan uses it only where the robovac's own cleans show it puts the robovac on its right floor more often. Off by default.")],
   ];
 }
 
@@ -64,7 +64,6 @@ export function modelLines(r) {
     else out.push(t("The stairs between floors, on {n} of the robovac's polls in {c} cleans over {d} days: on its right floor {a} times with it, {b} without; it put {f} right and held back {h} that were right.",
                     { n: s.polls, c: s.cleans, d: s.days, a: s.after, b: s.before, f: s.fixed, h: s.held })
       + " " + (s.use ? t("That is clearly better, so PadSpan uses it.") : t("That is not clearly better, so PadSpan goes on without it.")));
-    out.push(t("Only the robovac is tested: whether it holds back a person's real floor change is not."));
   }
   return out.join(" ");
 }

@@ -1320,7 +1320,17 @@ def test_padspans_answer_is_read_from_the_coordinators_data_alone():
                                "other": {"address": "11:22", "x_m": 9.0}},
                          _confirmed_room={TAG: "Kitchen"}, _known_objs={TAG: {"room": "Kitchen"}})
     assert rb._estimate(pc, TAG) == {"x_m": 1.0, "y_m": 2.0, "floor_id": "main", "room": "Hall",
-                                     "room_confidence": 0.9, "src": "knn", "age_s": 2.0, "smoothed": {"a": -70.0}}
+                                     "room_confidence": 0.9, "src": "knn", "age_s": 2.0, "smoothed": {"a": -70.0},
+                                     "vote": "", "gated": False}
+    # Beside it, for the stairs gate's test: the floor the room vote named this poll and whether the gate was in use
+    # for the tag (the coordinator's vote_floor, by the object's key), kept in each poll's tenth and eleventh fields.
+    pc.vote_floor = {"ble:" + TAG: ("upper", True)}
+    e = rb._estimate(pc, TAG)
+    assert (e["vote"], e["gated"]) == ("upper", True)
+    r = {"settled": 100.0, "polls": [], "psm": []}
+    rb.BeaconEngine._poll_into(r, e, 110.0)
+    assert r["polls"][0][8:] == [None, "upper", 1] and r["polls"][0][3] == "main"
+    del pc.vote_floor
     pc.data = {"x": {"address": TAG.lower(), "x_m": 3.0, "y_m": 4.0, "room": "Office"}}
     e = rb._estimate(pc, TAG)
     assert e["x_m"] == 3.0 and e["src"] == "spatial"

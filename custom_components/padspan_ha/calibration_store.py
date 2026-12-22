@@ -1078,7 +1078,8 @@ class CalibrationStore:
             return None
         if radio.get("kind") == "default":
             return {}
-        made = radio.get("shaped") if shaped and isinstance(radio.get("shaped"), dict) else radio
+        from .house_shape import made_with  # noqa: PLC0415
+        made = made_with(radio, shaped)
         rx, house = made.get("rx"), made.get("house")
         if radio.get("kind") not in ("visits", "visits_robot") or not isinstance(rx, dict) or not isinstance(house, (int, float)):
             return None
@@ -1086,8 +1087,12 @@ class CalibrationStore:
                 for src, v in rx.items() if isinstance(v, (list, tuple)) and len(v) >= 4}
 
     def path_loss_shown(self, lines: dict[str, dict]) -> dict[str, dict]:
-        """The model's path_loss as the panel reads it: what positions use, for the receivers that are placed."""
-        fits = self._radio_fits()
+        """The model's path_loss as the panel reads it: what positions use, for the receivers that are placed (the
+        model made with the house's shape while that is in use: house_shape.site_chosen)."""
+        from .house_shape import site_chosen, wanted  # noqa: PLC0415
+        radio = self.data.get("radio")
+        fits = self._radio_fits(isinstance(radio, dict) and "shaped" in radio and site_chosen(radio, wanted(
+            getattr(self.hass.data.get(DOMAIN, {}).get(DATA_SETTINGS), "data", None) or {})))
         if not fits:
             return lines
         positions = self._model.scanner_positions_m() if self._model else {}
@@ -1111,8 +1116,8 @@ class CalibrationStore:
             # A placed receiver the model has no reading of yet is read at the house's usual strength too, as the
             # model's test reads it (radio_model.fits): beside the others at the settings' own number it sat a house's
             # whole difference nearer or farther.
-            radio = self.data.get("radio") or {}
-            house = ((radio.get("shaped") if shaped and isinstance(radio.get("shaped"), dict) else None) or radio).get("house")
+            from .house_shape import made_with  # noqa: PLC0415
+            house = made_with(self.data.get("radio"), shaped).get("house")
             if out and isinstance(house, (int, float)):
                 n0 = self._default_n()
                 for src in (self._model.scanner_positions_m() if self._model else {}):

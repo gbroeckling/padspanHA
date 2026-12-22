@@ -20,7 +20,8 @@ With positioning_heights on:
 
 A device goes by several names: its object key (ble:<address>, ibeacon:<uuid>:<major>:<minor>, ...), its addresses
 (the object's address and all_addresses), and a calibration point's device_id (a robovac's tag: its bare address). A
-robovac's tag (its walker's, bare) is matched on all of them (names), as robot_beacon._estimate finds its object.
+robovac's tag (its walker's, bare) is matched on all of them (names): its class here, and its object where
+robot_beacon._estimate reads PadSpan's answer for it (find).
 A room's raise is read as Live Aboard keeps it (model_store.room_raise: -1.5 to 3 m).
 
 A calibration point keeps the height it was taken at (its device_height_m); only a point without one takes its
@@ -77,6 +78,26 @@ def names(key: Any, addresses: Any = ()) -> list[str]:
             if n and n not in out:
                 out.append(n)
     return out
+
+
+def addresses(obj: Any) -> tuple[str, ...]:
+    """An object's addresses (its address and all_addresses): an iBeacon's key names no address at all."""
+    if not isinstance(obj, dict):
+        return ()
+    return tuple(str(a) for a in (obj.get("address"), *(obj.get("all_addresses") or ())) if a)
+
+
+def find(objects: Any, tag: str) -> tuple[str, dict] | None:
+    """The object a bare address (a robovac's tag) names among objects ({key: object}): its ble: key first, else one
+    whose key or own address goes by it, else one with it among its all_addresses (names); None where none does."""
+    t = str(tag or "").strip().upper()
+    if not t or not isinstance(objects, dict):
+        return None
+    if isinstance(objects.get(f"ble:{t}"), dict):
+        return f"ble:{t}", objects[f"ble:{t}"]
+    objs = [(k, v) for k, v in objects.items() if isinstance(v, dict)]
+    return (next(((k, v) for k, v in objs if t in names(k, (v.get("address"),))), None)
+            or next(((k, v) for k, v in objs if t in names(k, addresses(v))), None))
 
 
 class Heights:
