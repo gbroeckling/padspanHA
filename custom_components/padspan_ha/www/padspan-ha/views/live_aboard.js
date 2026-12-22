@@ -6676,9 +6676,10 @@ function createSlot(slotKey){
     for (const g of groups) g.rows = g.rows.filter(r => r.key !== "emergency_button" || !!(houseP && Array.isArray(houseP.roomLines) && houseP.roomLines.includes(r.key)));
     // Edgecut on a display screen only (the Atlas tab and its walls), as on the flat Map: the builder edits the whole house.
     for (const g of groups) g.rows = g.rows.filter(r => r.key !== "edgecut" || mapOnly);
-    // Puzzle pieces is the flat Map's layout (lights_map.js): its ⋯ list has it, the 3D look's does not. Ripple's radio
-    // links are drawn on the flat Map only (ripple_links.js), so the same.
-    for (const g of groups) g.rows = g.rows.filter(r => r.key !== "puzzle" && r.key !== "ripple_links");
+    // Puzzle pieces is the flat Map's layout (lights_map.js): its ⋯ list has it, the 3D look's does not.
+    for (const g of groups) g.rows = g.rows.filter(r => r.key !== "puzzle");
+    // Ripple's radio links are drawn on the flat Map only (ripple_links.js): the same.
+    for (const g of groups) g.rows = g.rows.filter(r => r.key !== "ripple_links");
     // The room chips' row only where it can show: a wide screen, not a wall (there it is always Rooms ▾).
     for (const g of groups) g.rows = g.rows.filter(r => r.key !== "room_row" || (!narrow && !wallScreen()));
     for (const g of groups) for (const r of g.rows) {

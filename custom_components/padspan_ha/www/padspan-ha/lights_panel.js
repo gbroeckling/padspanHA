@@ -1565,10 +1565,10 @@ class PadSpanLightsApp extends HTMLElement {
         ...(this._robotCardHouse() && this._isAdmin() ? ["robot_button"] : []),
         // The Test emergency lighting button's line, where it shows for the house (_emergencyLine).
         ...(this._emergencyLine() ? ["emergency_button"] : []),
-        // Energy's line, where the house has Energy turned on and the add-on (_energyHouse).
-        ...(this._energyHouse() ? ["energy"] : []),
         // Ripple's radio links' line, where the house reads Ripple (_rippleHouse).
-        ...(this._rippleHouse() ? ["ripple_links"] : [])],
+        ...(this._rippleHouse() ? ["ripple_links"] : []),
+        // Energy's line, where the house has Energy turned on and the add-on (_energyHouse).
+        ...(this._energyHouse() ? ["energy"] : [])],
       // Energy (views/energy_map.js) where the house has it on: drawn while ticked in the ⋯ list; on the classic layout
       // while Settings → Atlas → Energy is on (energyOn).
       energy: this._energyHouse() ? this._energy() : null,

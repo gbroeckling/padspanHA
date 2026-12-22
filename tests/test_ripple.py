@@ -527,14 +527,14 @@ def test_the_overlay_is_offered_only_where_ripple_is_read_and_drawn_only_when_ti
     panel = (www / "lights_panel.js").read_text(encoding="utf-8")
     assert "_rippleHouse(){ return !!RIPPLE && this.state._rippleRead === true; }" in panel
     assert 'if (s.ripple_enabled !== undefined) this.state._rippleRead = !!(s.ripple && s.ripple.active === true);' in panel
-    assert '...(this._rippleHouse() ? ["ripple_links"] : [])],' in panel
+    assert '...(this._rippleHouse() ? ["ripple_links"] : []),' in panel
     assert "ripple: this._rippleHouse() ? this._ripple() : null," in panel and "rippleOn: this.state._rippleAtlas === true," in panel
     lm = (_VIEWS / "lights_map.js").read_text(encoding="utf-8")
     assert 'const rippleOn = () => !!host.ripple && (DISPLAY ? flatShow("ripple_links") === true : host.rippleOn === true);' in lm
     assert "...(rippleOn() ? host.ripple.underlay() : [])]" in lm
     show = (_VIEWS / "live_aboard_show.js").read_text(encoding="utf-8")
     assert '{ key: "ripple_links", group: "motion",' in show and 'link: "place", flat: true, dflt: false }' in show
-    assert 'r.key !== "puzzle" && r.key !== "ripple_links"' in (_VIEWS / "live_aboard.js").read_text(encoding="utf-8")
+    assert 'g.rows = g.rows.filter(r => r.key !== "ripple_links");' in (_VIEWS / "live_aboard.js").read_text(encoding="utf-8")
     st = (_VIEWS / "settings.js").read_text(encoding="utf-8")
     assert 'if (settings.ripple.active === true) kids.push(_rippleLinksList(ctx, el));' in st
     assert 'if (settings.ripple && settings.ripple.active === true) {\n    roomPartRow("atlas_ripple_enabled",' in st

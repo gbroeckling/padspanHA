@@ -697,7 +697,8 @@ _PLAN_UPLOAD = (tuple(f"plan_upload:{k}" for k in ("picked", "no_file", "ok", "b
                                                     "scan_placed", "scan_placed_both", "scan_placed_picked", "scan_unplaced", "scan_size_differs",
                                                     "file", "file_made", "file_easy_floorplan", "file_dxf", "file_floorplanner", "file_doors_scale",
                                                     "file_skipped", "file_levels", "file_refused", "file_refused_size", "file_refused_need_size", "file_unit_slip", "file_unit_fixed",
-                                                    "file_refused_unreadable", "file_refused_empty", "file_room_named"))
+                                                    "file_refused_unreadable", "file_refused_empty", "file_room_named",
+                                                    "file_sc", "file_sc_failed", "file_spatial_context"))
                 + tuple(f"plan_carry:{k}" for k in ("offered", "opened", "moved", "dismissed", "refused", "moved_rooms", "moved_receivers", "moved_points", "moved_devices", "moved_walls", "moved_beacons", "moved_zones",
                                                     "held_back_receivers"))
                 + ("fit_suggest:shown", "fit_suggest:none"))
