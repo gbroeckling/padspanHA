@@ -121,6 +121,30 @@ async def test_a_small_room_while_mopping_is_one_reading_filed_in_it_and_a_half_
     assert (await rig.eng.async_undo_points(out["id"]))["removed"] == 1 and rig.cal.points == []
 
 
+async def test_the_owners_pantry_job_cleaning_there_then_heading_home_gives_its_reading(rig):
+    """His 2026-12-22 job: a mop job of the Pantry alone, 2 minutes there and back to the dock. It ends by heading home,
+    the job no longer a clean ("returning", its kind "other"), still in the Pantry: the visit is its reading."""
+    rig.eng.start()
+    rig.mark()
+    rig.begin()
+    for xy in ((2.0, 1.5), (4.5, 1.5)):                         # on its way, through the Kitchen and the Hall
+        await _goto(rig, *xy)
+    pantry = [(5.8 + 0.3 * (i % 7), 0.4 + 0.25 * (i // 7)) for i in range(13)]
+    for xy in pantry:                                           # 2 minutes, moving the whole time
+        await _goto(rig, *xy)
+        assert rig.eng._room is not None and rig.eng._room["room"] == "Pantry"
+    rig.robot.status = "returning"                              # done: heading home, still in the Pantry
+    await _goto(rig, 5.9, 0.9)
+    for xy in ((4.5, 2.5), (2.0, 4.0)):
+        await _goto(rig, *xy)
+    out = await _home(rig)
+    (r,) = await _room_reads(rig)
+    assert r["truth"]["room"] == "Pantry" and r["truth"]["positions"] == 13 and r["still_s"] == 120.0
+    assert r["outing"] == out["id"] and rig.commands() == [] and out["quiet"] == "mop"
+    (p,) = rig.cal.points
+    assert p["weight"] == 0.5 and p["label"].startswith(f"[robot] {out['id']} Pantry ")
+
+
 @pytest.mark.parametrize("level, points", [("heavy", 1), ("medium", 0), ("light", 0), ("off", 0), (None, 0)])
 async def test_it_goes_into_calibration_exactly_when_a_still_would(rig, level, points):
     """A still: only Heavy adds it (robot_beacon._point_why "level"); the reading is recorded whatever the slider says."""

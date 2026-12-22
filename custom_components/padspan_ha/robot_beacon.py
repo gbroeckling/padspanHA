@@ -3052,11 +3052,16 @@ class BeaconEngine:
         One a room a clean, and only where the clean has no reading yet: a pause or a still in that room is read
         standing, so either one comes first, and a still made there during the visit ends it unwritten (_read_in)."""
         o = self.o
-        if o is None or self.cfg().get("small_rooms") is not True or self.r is not None or not self._kind_ok(job):
+        if o is None or self.cfg().get("small_rooms") is not True or self.r is not None:
             self._drop_room()
             return
         if job.get("status") != "cleaning":
+            # Before the kind: a job no longer cleaning is no "clean" any more (its kind "other" heading home), and
+            # the owner's Pantry job ended so, cleaning there and then returning.
             self._room_end()
+            return
+        if not self._kind_ok(job):
+            self._drop_room()
             return
         d = _dock_xy(lk)
         if d is None:
