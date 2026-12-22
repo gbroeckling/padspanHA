@@ -420,7 +420,7 @@ def test_their_on_just_after_their_own_off_stands() -> None:
     t2.heard("light.b1", "on")
     n = len(h2.calls)
     _finish(spawned2)
-    assert len(h2.calls) == n
+    assert len(h2.calls) == n and t2.phase == "ready"          # the team is as its bulb is: on
 
 
 def test_kept_and_left_off_are_counted_only_where_the_team_would_have_undone_it() -> None:
@@ -565,3 +565,86 @@ def test_through_the_manager_their_off_stops_a_team_that_is_really_starting(ha) 
     assert len(ha.tasks) == 1
     run(ha.tasks.pop())
     assert all(h.states[b].state == "off" for b in ("light.b1", "light.b2")) and not t.is_on
+
+
+# ── review round 3 (2026-12-22) ───────────────────────────────────────────────
+def test_a_stale_on_after_their_off_is_ours_and_the_team_stays_off() -> None:
+    """A light that reports a state read from before the off: within the team's own echo window it is the team's, as
+    on main, and the off's retry turns it off; it never turns the whole team back on."""
+    h = Strings()
+    t, spawned, noted = _team(h, SCFG)
+    run(t.turn_on())
+    h.t += 120
+
+    async def go() -> None:
+        h.io.spawn = asyncio.ensure_future
+        t.heard("light.b1", "off")
+        task = t._off_task
+        await asyncio.sleep(0)                              # the team's off goes to all three, then it waits
+        old = h.states["light.b2"]
+        h.states["light.b2"] = SimpleNamespace(state="on", attributes={"brightness": 200})
+        await t.on_bulb("light.b2", h.states["light.b2"], old)
+        await task
+    run(go())
+    assert t.phase == "off" and all(h.states[b].state == "off" for b in SCFG["bulbs"])
+
+
+def test_their_on_for_the_room_during_the_teams_off_round_is_never_followed_by_more_offs() -> None:
+    h = Strings()
+    t, spawned, noted = _team(h, SCFG)
+    run(t.turn_on())
+    h.t += 120
+    real = h.io.call
+    on_at = []
+
+    async def call(domain: str, service: str, data: dict) -> None:
+        await real(domain, service, data)
+        if service == "turn_off" and data["entity_id"] == "light.b1" and not on_at:
+            on_at.append(h.t)
+            for b in SCFG["bulbs"]:                         # their on, for the whole room, as our off to b1 goes out
+                t.heard(b, "on")
+                h.states[b] = SimpleNamespace(state="on", attributes={"brightness": 150})
+    h.io.call = call
+    t.heard("light.b1", "off")
+    _finish(spawned)
+    assert on_at and all(h.states[b].state == "on" for b in SCFG["bulbs"])
+    assert [c for c in h.calls if c[0] >= on_at[0] and c[2] == "turn_off" and c[1] != "light.b1"] == []
+    assert set(t._their_on) == set(SCFG["bulbs"])            # each light's report after it is theirs
+    h.io.call = real
+    h.t += 1
+    run(t.on_bulb("light.b2", h.states["light.b2"], SimpleNamespace(state="off", attributes={})))
+    assert t.phase == "ready"                                # their on is the team switched, as an outside on always was
+
+
+def test_their_off_while_the_team_puts_its_dimmer_back_to_full_leaves_it_off_not_starting() -> None:
+    h = House(boot=0.0)
+    t, spawned, noted = _team(h, {**CFG, "off": "bulbs"})
+    run(t.turn_on())
+    real = h.io.call
+
+    async def call(domain: str, service: str, data: dict) -> None:
+        await real(domain, service, data)
+        if data["entity_id"] == "light.dimmer" and service == "turn_on":
+            t.heard("light.b1", "off")                      # their off lands while the dimmer goes back to full
+    h.io.call = call
+    h.states["light.dimmer"] = SimpleNamespace(state="on", attributes={"supported_color_modes": ["brightness"], "brightness": 100})
+    run(t._run(boot=True))                                   # as after a level held at the wall
+    assert t.phase == "off" and len(spawned) == 1
+    _finish(spawned)
+    assert t.phase == "off" and all(h.states[b].state == "off" for b in ("light.b1", "light.b2"))
+
+
+def test_a_held_bulb_turned_on_a_moment_after_the_teams_send_to_the_others_is_let_go() -> None:
+    h, t, spawned, noted = _powered()
+    run(t.turn_on())
+    t.heard("light.b2", "off")
+    _off(h, "light.b2")
+    h.t += 60
+    h.now_target = {"brightness": 140, "kelvin": 3200}
+    run(t.tick())                                            # the minute's move: to b1 only
+    assert t._sent_at == h.t
+    h.t += 1                                                 # the app turns b2 on a second later
+    old = h.states["light.b2"]
+    h.states["light.b2"] = SimpleNamespace(state="on", attributes={"brightness": 200, "color_temp_kelvin": 4000})
+    run(t.on_bulb("light.b2", h.states["light.b2"], old))
+    assert "light.b2" not in t._held

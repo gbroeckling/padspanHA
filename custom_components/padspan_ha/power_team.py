@@ -511,6 +511,8 @@ class Team:
         #                                   (heard; the value: a send was held back, counted once)
         self._their_off = False        # its off now under way is someone else's (heard): their on stops it
         self._off_task: Any = None     # that off, as it runs (a reference kept)
+        self._their_on: dict[str, float] = {}   # a light whose on stopped their own off: when (its report is theirs)
+        self._sent_to: dict[str, float] = {}    # when each light was last sent anything by the team
 
     _HEARS = ("ready",)                # the phases in which a change that is not ours is a hand's
     _GUARDED = True                    # its sends never light a bulb while it is off, or one held off (_call)
@@ -819,12 +821,16 @@ class Team:
         return True
 
     async def turn_off(self, transition: float | None = None, *, theirs: bool = False) -> None:
-        """Off. `theirs`: carrying out someone else's off (heard): their on before or while it is sent stops it, and its
-        sends are not ours to take a change after them for (their next on is theirs)."""
+        """Off. `theirs`: carrying out someone else's off (heard): their on before or while it is sent stops it (heard)."""
         if theirs and not self._their_off:
-            return                                     # their on came first: nothing of their off is left to carry out
+            # Their on came before this began: nothing of their off is left to carry out, and the team is as its bulbs are.
+            self.phase = "ready" if any(self._bulb_on(b) for b in self.cfg["bulbs"]) else "off"
+            self.io.changed()
+            return
         self._gen += 1
         self._their_off = theirs
+        if not theirs:
+            self._their_on.clear()
         self._let_go()
         self.sleep = False                             # Sleep is for now: the next turn-on is the day's (or the night light's)
         self.waking, self._back_at, self._off_at = False, None, None
@@ -839,9 +845,10 @@ class Team:
             left = list(self.cfg["bulbs"])
             fade = _fade(transition)
             while left and self._gen == g:
-                if not theirs:
-                    self._sent_at = self.io.now()
+                self._sent_at = self.io.now()
                 for b in left:
+                    if self._gen != g:
+                        break                          # their on (heard) mid-round: not one more off after it
                     await self._call(b, False, {"transition": fade} if fade else None)
                 self.io.changed()
                 await self.io.sleep(RETRY_S)
@@ -863,6 +870,7 @@ class Team:
                 self._held[eid] = True
                 self._note("bulb_left_off")            # once a hold: its send would have lit it before
             return
+        self._sent_to[eid] = self.io.now()
         try:
             await self.io.call(eid.split(".")[0], "turn_on" if on else "turn_off", {"entity_id": eid, **(data or {})})
         except Exception as err:  # noqa: BLE001 - a bulb still starting refuses; the next send asks again
@@ -942,12 +950,13 @@ class Team:
         if self.phase == "off":
             self._held.clear()
         self._their_off = False
+        self._their_on.clear()
         self._gen += 1
         g = self._gen
         self._quiet_until = self.io.now() + fade + QUIET_S if fade and fade > ADAPT_FADE_S else -1e9
         self._was_fading = self._was_fading or self._quiet_until > 0
-        if not await self._feed():
-            return
+        if not await self._feed() or self._gen != g:
+            return                                     # (switched while its power came on: someone else's off, say)
         self.phase, self.missing = "starting", []
         self.io.changed()
         t0 = self.io.now()
@@ -1053,11 +1062,12 @@ class Team:
         if not new or new.state in ("unavailable", "unknown"):
             return
         now = self.io.now()
-        if eid in self._held and new.state == "on" and old is not None and old.state == "off" and now - self._sent_at >= OWN_S:
+        if (eid in self._held and new.state == "on" and old is not None and old.state == "off"
+                and now - self._sent_to.get(eid, -1e9) >= OWN_S):
             self._held.pop(eid, None)                  # on again, by whatever (the app, a remote bound to it): ours to light
         if self.by_bulbs and not self._power_cut():
             self.io.changed()
-            ours = now - self._sent_at < OWN_S
+            ours = now - self._sent_at < OWN_S and not (new.state == "on" and self._their_on.get(eid, -1e9) >= self._sent_at)
             was = old.state if old else None
             if new.state == "on" and was == "off" and self.phase == "off" and not ours:
                 if self._night():
@@ -1164,9 +1174,11 @@ class Team:
         the same command reaches the team's own light, which turns the team off anyway (not counted as kept)."""
         if way == "on":
             self._held.pop(eid, None)
-            if self.by_bulbs and self.phase == "off" and self._their_off:
-                self._their_off = False
-                self._gen += 1                         # their off, still to be sent or being sent: it stops, their on stands
+            if self.by_bulbs and self.phase == "off" and (self._their_off or self._their_on) and eid in self.cfg["bulbs"]:
+                if self._their_off:
+                    self._their_off = False
+                    self._gen += 1                     # their off, still to be sent or being sent: it stops, their on stands
+                self._their_on[eid] = self.io.now()    # and its report is theirs, not the echo of that off (on_bulb)
             return
         if way != "off" or eid not in self.cfg["bulbs"]:
             return
