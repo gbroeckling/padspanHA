@@ -1584,7 +1584,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._floor_bounds: dict[str, tuple[float, float, float, float]] = {}
         # List of barrier dicts: [{points, attenuation_dbm, map_id}, ...]
         self._rf_barriers: list[dict] = []
-        # {linked_entity_id: (open as last read, consecutive_count, open as confirmed)}
+        # {linked_entity_id: (its reading, unflipped, as last read, consecutive_count, as confirmed)}
         # — 2-poll debounce for door/window barrier attenuation overrides.
         self._door_debounce: dict[str, tuple[bool | None, int, bool | None]] = {}
         # Phase 2: True when spatial data is in metres (not map fractions)
@@ -5371,57 +5371,70 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         attenuation_dbm — stay correct automatically. An unlinked barrier is
         untouched, unconditionally.
 
-        Debounced across 2 consecutive polls: a flip must be read twice in a
-        row before it's applied, so a flapping sensor can't jitter the
-        solver right at a transition.
+        Debounced across 2 consecutive polls: each linked sensor is read once
+        a poll, and a change must be read twice in a row before it's applied,
+        so a flapping sensor can't jitter the solver right at a transition.
+        The debounce is the sensor's own reading; every wall linked to it then
+        takes the confirmed reading its own way (materials.as_read), so walls
+        sharing a sensor change together, a flipped one and a plain one alike.
 
         Open is materials.opening_open, the panel's own meaning: a sensor
         marked as reading backwards (the barrier's invert_state) is read the
         right way round, and a cover (a garage door opener) is open while any
         part of it is or it moves. Before 2026-12-21 the server read only
         "on"/"off" and never flipped: a door so marked counted open while
-        shut and shut while open, and one linked to a cover never opened. One
-        sensor linked to two walls, one flipped and one not, reads both ways
-        at once and so never confirms: both stay as drawn. Each day a reading
-        made a difference is noted for the opt-in report (LINKED_DOOR_WORDS).
+        shut and shut while open, and one linked to a cover never opened; and
+        the debounce was stepped once per wall, so a second wall on a sensor
+        changed a poll early and a flipped wall and a plain one on one sensor
+        never changed at all. Each day a reading made a difference is noted
+        for the opt-in report (LINKED_DOOR_WORDS).
         """
         from . import materials as _materials  # noqa: PLC0415
+        confirmed: dict[str, bool | None] = {}
         for _bar in self._rf_barriers:
             _eid = _bar.get("linked_entity_id")
-            if not _eid:
+            if not isinstance(_eid, str) or not _eid or _eid in confirmed:
                 continue
+            confirmed[_eid] = None
             try:
                 _state = self.hass.states.get(_eid)
                 if _state is None:
                     continue
-                _cover = str(_eid).startswith("cover.")
-                _inv = _bar.get("invert_state") is True
-                _open = _materials.opening_open(
-                    _eid, _state.state, (_state.attributes or {}).get("current_position") if _cover else None, _inv)
-                if _open is None:
+                _pos = (_state.attributes or {}).get("current_position") if str(_eid).startswith("cover.") else None
+                _reading = _materials.opening_open(_eid, _state.state, _pos)
+                if _reading is None:
                     continue
                 _prev, _count, _confirmed = self._door_debounce.get(
                     _eid, (None, 0, None)
                 )
-                _count = _count + 1 if _open == _prev else 1
+                _count = _count + 1 if _reading == _prev else 1
                 if _count >= 2:
-                    _confirmed = _open
-                self._door_debounce[_eid] = (_open, _count, _confirmed)
-                if _confirmed is None:
-                    continue
-                _kind = "window" if _materials.barrier_kind(_bar) == "window" else "door"
-                if _inv and not _cover:
-                    self._rules_did.add(f"{_kind}_inverted")
-                if _confirmed:
-                    if float(_bar.get("attenuation_dbm") or 0.0) > 0.0 and \
-                            _materials.wall_class(_bar.get("material")) != "metal":
-                        self._rules_did.add(f"{_kind}_open_nonmetal")
-                    _bar["attenuation_dbm"] = 0.0
-                    if _cover:
-                        self._rules_did.add(f"{_kind}_cover_open")
+                    _confirmed = _reading
+                self._door_debounce[_eid] = (_reading, _count, _confirmed)
+                confirmed[_eid] = _confirmed
             except Exception as _door_err:
                 _QUIET_COUNTS["presence:resolve_door_attenuation"] += 1
                 _LOGGER.debug("Door attenuation resolve for %s failed: %s", _eid, _door_err)
+        for _bar in self._rf_barriers:
+            _eid = _bar.get("linked_entity_id")
+            _confirmed = confirmed.get(_eid) if isinstance(_eid, str) else None
+            if _confirmed is None:
+                continue
+            _cover = str(_eid).startswith("cover.")
+            _inv = _bar.get("invert_state") is True
+            _kind = "window" if _materials.barrier_kind(_bar) == "window" else "door"
+            if _inv and not _cover:
+                self._rules_did.add(f"{_kind}_inverted")
+            if _materials.as_read(_eid, _confirmed, _inv):
+                try:
+                    if float(_bar.get("attenuation_dbm") or 0.0) > 0.0 and \
+                            _materials.wall_class(_bar.get("material")) != "metal":
+                        self._rules_did.add(f"{_kind}_open_nonmetal")
+                except (TypeError, ValueError):
+                    _QUIET_COUNTS["presence:resolve_door_attenuation"] += 1
+                _bar["attenuation_dbm"] = 0.0
+                if _cover:
+                    self._rules_did.add(f"{_kind}_cover_open")
 
     # ── Object state cleanup ─────────────────────────────────────────────
 

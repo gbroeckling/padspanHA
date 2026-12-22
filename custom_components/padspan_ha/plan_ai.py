@@ -4074,13 +4074,14 @@ def floor_order_of(snap: dict) -> list[dict]:
 def _room_lookup(rooms: dict[str, dict], innermost: bool = False) -> Callable[[float, float, str], str]:
     """model_store.beacon_room_from_geometry over these rooms: the first one a point is inside, or with innermost
     (positioning_innermost_room) the smallest (model_store.room_choice)."""
-    from .model_store import room_choice  # noqa: PLC0415
+    from .model_store import room_areas, room_choice  # noqa: PLC0415
+    areas = room_areas(rooms)
 
     def holds(g: dict, x: float, y: float, fl: str) -> bool:
         return str(g.get("floor_id")) == str(fl) and len(g.get("points_m") or []) >= 3 and G.inside(x, y, g["points_m"])
 
     def at(x: float, y: float, fl: str) -> str:
-        return room_choice(rooms, x, y, fl, holds)[1 if innermost else 0]
+        return room_choice(rooms, x, y, fl, holds, areas)[1 if innermost else 0]
     return at
 
 

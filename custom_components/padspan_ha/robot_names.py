@@ -56,16 +56,17 @@ def shares(points: list[tuple[float, float]], to_m: list[float], rooms: dict[str
     """How many of a robot room's points (the link's units) lie in each PadSpan room (world metres, through to_m),
     and how many in all. A point inside two outlines is the first stored's; with innermost (positioning_innermost_room)
     the smallest's, by model_store.room_choice, so a closet drawn inside its bedroom gets its own floor."""
-    from .model_store import room_choice  # noqa: PLC0415 - the one rule
+    from .model_store import room_areas, room_choice  # noqa: PLC0415 - the one rule
     a, b, c, d, e, f = (float(v) for v in to_m)
     geo = {name: {"points_m": poly, "box": box} for name, poly, box in _rooms(rooms)}
+    areas = room_areas(geo)                      # once, not a point at a time
     pick = 1 if innermost else 0
     step = max(1, math.ceil(len(points) / MAX_POINTS))
     got: dict[str, int] = {}
     n = 0
     for x, y in points[::step]:
         n += 1
-        name = room_choice(geo, a * x + b * y + c, d * x + e * y + f, "", _holds)[pick]
+        name = room_choice(geo, a * x + b * y + c, d * x + e * y + f, "", _holds, areas)[pick]
         if name:
             got[name] = got.get(name, 0) + 1
     return got, n

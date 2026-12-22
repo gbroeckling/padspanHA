@@ -124,8 +124,16 @@ the door's own sensor.
 4. Choose **Create door/window**.
 
 A door or window loses its loss while its sensor says open, whatever it is made of (a **Metal** one
-its 12 dB, a **Low-E glass** slider its 15 dB), and gets it back when shut. PadSpan waits for two
-readings in a row before it changes, so a flickering sensor can't make rooms jump.
+its 12 dB, a **Low-E glass** slider its 15 dB), and gets it back when shut. PadSpan reads the sensor
+at each update and waits for two readings in a row before it changes, so a flickering sensor can't make
+rooms jump. Walls linked to one sensor change together.
+
+- **A sensor that reads backwards** (it says open while the door is shut): press **Invert** on the
+  door's row. It then reads **Inverted**, and both the map and positioning take the sensor the right
+  way round.
+- **An opener:** the linked sensor can be a Home Assistant cover, such as a garage door opener. The
+  door is open while any part of it is open or while it is moving. An opener reports its own
+  position, so **Invert** never flips it.
 
 ## A receiver that hears the neighbours
 

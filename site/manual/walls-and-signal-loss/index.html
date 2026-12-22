@@ -177,8 +177,17 @@ the door's own sensor.</p>
 <li>Choose <b>Create door/window</b>.</li>
 </ol>
 <p>A door or window loses its loss while its sensor says open, whatever it is made of (a <b>Metal</b> one
-its 12 dB, a <b>Low-E glass</b> slider its 15 dB), and gets it back when shut. PadSpan waits for two
-readings in a row before it changes, so a flickering sensor can't make rooms jump.</p>
+its 12 dB, a <b>Low-E glass</b> slider its 15 dB), and gets it back when shut. PadSpan reads the sensor
+at each update and waits for two readings in a row before it changes, so a flickering sensor can't make
+rooms jump. Walls linked to one sensor change together.</p>
+<ul>
+<li><b>A sensor that reads backwards</b> (it says open while the door is shut): press <b>Invert</b> on the
+door's row. It then reads <b>Inverted</b>, and both the map and positioning take the sensor the right
+way round.</li>
+<li><b>An opener:</b> the linked sensor can be a Home Assistant cover, such as a garage door opener. The
+door is open while any part of it is open or while it is moving. An opener reports its own
+position, so <b>Invert</b> never flips it.</li>
+</ul>
 <h2 id="a-receiver-that-hears-the-neighbours">A receiver that hears the neighbours</h2>
 <p>Walls help only when they are between the phone and the receiver. A receiver on an outside wall, or
 on a floor above a shop or a flat, also hears the street and the people downstairs. For that one

@@ -112,13 +112,20 @@ def opening_open(entity_id: Any, state: Any, position: Any = None, inverted: boo
     unknown, a lock's word): the caller keeps what it had."""
     if str(entity_id or "").startswith("cover."):
         if state in ("opening", "closing"):
-            return True
-        if isinstance(position, (int, float)) and not isinstance(position, bool) and math.isfinite(position):
-            return position > 0
-        return True if state == "open" else False if state == "closed" else None
-    if state not in ("on", "off"):
-        return None
-    return (state == "on") != bool(inverted)
+            got = True
+        elif isinstance(position, (int, float)) and not isinstance(position, bool) and math.isfinite(position):
+            got = position > 0
+        else:
+            got = True if state == "open" else False if state == "closed" else None
+    else:
+        got = (state == "on") if state in ("on", "off") else None
+    return None if got is None else as_read(entity_id, got, inverted)
+
+
+def as_read(entity_id: Any, reading: bool, inverted: bool) -> bool:
+    """A linked entity's reading (opening_open with inverted False) as one wall takes it: flipped where the wall is
+    marked Invert, a cover never. One sensor on several walls is read once and each wall takes it its own way."""
+    return reading if str(entity_id or "").startswith("cover.") else reading != bool(inverted)
 
 
 def _takes(b: dict) -> bool:

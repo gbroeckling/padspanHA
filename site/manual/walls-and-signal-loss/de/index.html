@@ -192,8 +192,17 @@ dem mit dem eigenen Sensor der Tür folgen.</p>
 </ol>
 <p>Eine Tür oder ein Fenster verliert ihre Dämpfung, solange der Sensor offen meldet, aus welchem
 Material sie auch ist (eine aus <b>Metall</b> ihre 12 dB, eine Schiebetür aus <b>Low-E-Glas</b> ihre 15 dB),
-und bekommt sie zurück, wenn er zu meldet. PadSpan wartet zwei Messungen hintereinander ab, bevor es
-wechselt, damit ein flackernder Sensor keine Räume springen lässt.</p>
+und bekommt sie zurück, wenn er zu meldet. PadSpan liest den Sensor bei jeder Aktualisierung und wartet zwei
+Messungen hintereinander ab, bevor es wechselt, damit ein flackernder Sensor keine Räume springen lässt.
+Wände, die mit einem Sensor verknüpft sind, wechseln gemeinsam.</p>
+<ul>
+<li><b>Ein Sensor, der verkehrt herum meldet</b> (er meldet offen, während die Tür zu ist): Drück in der
+Zeile der Tür <b>Umkehren</b>. Dann steht dort <b>Umgekehrt</b>, und die Karte wie die Positionsbestimmung
+lesen den Sensor richtig herum.</li>
+<li><b>Ein Antrieb:</b> Der verknüpfte Sensor kann ein Cover aus Home Assistant sein, etwa ein
+Garagentorantrieb. Die Tür ist offen, solange ein Teil von ihr offen ist oder sie sich bewegt. Ein
+Antrieb meldet seine eigene Stellung, deshalb kehrt <b>Umkehren</b> ihn nie um.</li>
+</ul>
 <h2 id="ein-empfänger-der-die-nachbarn-hört">Ein Empfänger, der die Nachbarn hört</h2>
 <p>Wände helfen nur, wenn sie zwischen dem Handy und dem Empfänger sind. Ein Empfänger an einer
 Außenwand oder auf einer Etage über einem Laden oder einer Wohnung hört auch die Straße und die

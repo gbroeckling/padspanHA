@@ -97,6 +97,19 @@ def test_a_house_with_no_rooms_over_each_other_sees_no_change():
         assert room_from_geometry(house, x, y, "main", innermost=True) == room_from_geometry(house, x, y, "main")
 
 
+def test_an_area_is_worked_out_only_where_outlines_overlap_and_once_for_a_bulk_lookup(monkeypatch):
+    from custom_components.padspan_ha import model_store as MS
+    areas = MS.room_areas(_NESTED)
+    assert areas == {"Bedroom": 20.0, "Closet": 3.0, "Hall": 8.0}
+    assert MS.room_areas({"Bad": {"points_m": [["x", 0], [1, 1], [0, 1]]}}) == {"Bad": math.inf}
+
+    def no_area(_geo):
+        raise AssertionError("an area worked out")
+    monkeypatch.setattr(MS, "outline_area_m2", no_area)
+    assert room_choice(_NESTED, 1, 1, "main") == ("Bedroom", "Bedroom") and room_choice(_NESTED, 9, 9, "main") == ("", "")
+    assert room_choice(_NESTED, 4, 3, "main", areas=areas) == ("Bedroom", "Closet"), "the areas given, none worked out"
+
+
 def test_the_judge_and_the_live_guess_name_rooms_the_same_way():
     assert fj.rooms(_NESTED)(4, 3, "main") == "Bedroom"
     assert fj.rooms(_NESTED, innermost=True)(4, 3, "main") == "Closet"

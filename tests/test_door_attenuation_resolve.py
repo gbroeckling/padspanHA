@@ -176,6 +176,37 @@ def test_a_door_linked_to_a_cover_opens_while_open_or_moving():
     assert [poll(coord, bar, "unavailable", {}) for _ in range(3)] == [12.0] * 3, "no reading: as drawn"
 
 
+def poll_all(coord: PresenceCoordinator, bars: list[dict], state: str) -> list[float]:
+    """One poll of several walls on one sensor."""
+    coord._rf_barriers = [dict(b) for b in bars]
+    set_state(coord, bars[0]["linked_entity_id"], state)
+    coord._resolve_door_attenuation()
+    return [b["attenuation_dbm"] for b in coord._rf_barriers]
+
+
+def test_walls_on_one_sensor_change_together_every_poll():
+    """The sensor is read once a poll and its two readings in a row decide for every wall on it: before, the
+    debounce stepped once per wall, so with three walls a first "on" gave 12 / 0 / 0."""
+    coord = make_coordinator()
+    bars = [metal_barrier(), {**metal_barrier(), "points": [(1.0, 0.0), (2.0, 0.0)]},
+            {**metal_barrier(), "points": [(2.0, 0.0), (3.0, 0.0)]}]
+    assert poll_all(coord, bars, "on") == [12.0] * 3
+    assert poll_all(coord, bars, "on") == [0.0] * 3
+    assert poll_all(coord, bars, "off") == [0.0] * 3
+    assert poll_all(coord, bars, "off") == [12.0] * 3
+
+
+def test_a_flipped_wall_and_a_plain_one_on_one_sensor_both_confirm():
+    """One sensor on two walls, one marked Invert: both change after two readings, each its own way (before, the
+    two readings it was stepped with differed every poll and neither ever changed)."""
+    coord = make_coordinator()
+    bars = [metal_barrier(), {**metal_barrier(), "invert_state": True, "points": [(1.0, 0.0), (2.0, 0.0)]}]
+    assert poll_all(coord, bars, "on") == [12.0, 12.0]
+    assert poll_all(coord, bars, "on") == [0.0, 12.0], "on: the plain wall open, the flipped one shut"
+    assert poll_all(coord, bars, "off") == [0.0, 12.0]
+    assert poll_all(coord, bars, "off") == [12.0, 0.0], "off: the plain wall shut, the flipped one open"
+
+
 def test_a_window_is_counted_apart_from_a_door_and_metal_apart_from_the_rest():
     coord = make_coordinator()
     win = {**metal_barrier("binary_sensor.deck_slider"), "material": "glass_low_e", "attenuation_dbm": 15.0,
