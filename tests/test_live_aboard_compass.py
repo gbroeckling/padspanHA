@@ -92,7 +92,7 @@ def test_the_links_go_where_they_say() -> None:
     show = _js(_VIEWS / "live_aboard_show.js")
     assert 'gps_bridge: { view: "settings", tab: "presence", part: "gps_bridge" },' in show
     settings = _js(_VIEWS / "settings.js")
-    assert 'put("integrations", el("div", { class: "card", "data-focus-part": "gps_bridge" }, [' in settings
+    assert 'put("integrations", el("div",{class:"card","data-focus-part":"gps_bridge"}, [' in settings
     assert "if (reveal === key || (part && cards.some(c => FOCUS.pickPart(c, part)))) _foldSave(key, true);" in settings
     lp = _js(_WWW / "lights_panel.js")
     assert "fabric_origin_lat: s.fabric_origin_lat, fabric_origin_lon: s.fabric_origin_lon," in lp

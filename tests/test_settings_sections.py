@@ -126,7 +126,7 @@ def test_a_link_naming_a_card_opens_the_folded_section_it_is_in(drawn):
     assert {s["key"]: s["open"] for s in drawn["partFolded"]["sections"]}["integrations"] is False
     assert {s["key"]: s["open"] for s in drawn["partLink"]["sections"]}["integrations"] is True
     assert {s["key"]: s["open"] for s in drawn["afterPart"]["sections"]}["integrations"] is True
-    assert "data-focus-part\": \"gps_bridge\"" in SETTINGS_JS
+    assert '"data-focus-part":"gps_bridge"' in SETTINGS_JS
 
 
 def test_become_a_tester_opens_the_reports_section(drawn):

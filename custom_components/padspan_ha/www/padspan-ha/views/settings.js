@@ -2675,7 +2675,7 @@ function _settingsPresence(ctx, el){
       ctx.toast(lat == null ? t("GPS bridge disabled") : t("GPS origin saved"));
     } catch (e) { ctx.toast(t("Failed to save setting"), true); }
   });
-  put("integrations", el("div", { class: "card", "data-focus-part": "gps_bridge" }, [
+  put("integrations", el("div",{class:"card","data-focus-part":"gps_bridge"}, [   // (the form live_aboard_show.js's links are held to)
     el("div", { class: "h2" }, t("GPS Bridge")),
     el("div", { class: "muted", style: "font-size:12px;margin-bottom:14px" },
       t("Anchor the saved layout to a real-world location so tracked objects' device_tracker entities report a real latitude/longitude and plot on Home Assistant's built-in map — in addition to, not instead of, their room-name state. Leave latitude/longitude blank to disable (no GPS is reported, never a guess at (0, 0)). Bearing is the compass direction, clockwise from true north, that the layout's own +Y axis points toward. +Y runs down your floorplan as it is drawn, so a plan drawn north-up is 180.")

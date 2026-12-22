@@ -144,7 +144,9 @@ def test_the_floors_work_as_the_atlas_floor_chips_do() -> None:
     assert ("topCb = typeof p.setTopFloor === \"function\" ? (fid) => { keepCam = true; try { p.setTopFloor(fid); } "
             "finally { keepCam = false; } } : null;") in la
     # Edgecut on (2026-11-24): it frames the new floor itself, so no kept camera comes back first.
-    assert "const c = keepCam || edgecutOn() ? null : floorCams.get(key);" in la
+    # (2026-12-22: none kept this page load, the one a hand left on that floor in this browser: keptCam,
+    # tests/test_live_aboard_kept_view.py.)
+    assert "const c = keepCam || edgecutOn() ? null : (floorCams.get(key) || keptCam(key));" in la
     assert "const floorCams = new Map();" in la and "floorCams" not in la[:la.index("export function liveAboardSlot(")]
     assert "PgUp and PgDn change the floor and Home shows them all" in la
     ed = _js(_VIEWS / "live_aboard_edit.js")
