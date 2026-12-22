@@ -868,6 +868,7 @@ WS_WHAT: dict[str, str] = {
     "padspan_ha/telemetry_send_now": "Sends the usage report now.",
     "padspan_ha/tester_signup": "Signs up as a tester, or changes the sign-up.",
     "padspan_ha/tester_status": "The tester sign-up, if there is one.",
+    "padspan_ha/tester_leave_preview": "What leaving would do to the tester key, changing nothing.",
     "padspan_ha/tester_withdraw": "Withdraws the tester sign-up.",
     "padspan_ha/wled_teams_get": "The WLED teams (devices that act as one light).",
     "padspan_ha/wled_teams_set": "Saves the WLED teams.",
