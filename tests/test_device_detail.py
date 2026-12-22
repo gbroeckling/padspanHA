@@ -417,6 +417,15 @@ def test_calibration_and_positioning_read_none_of_it():
     for f in ("calibration_store.py", "ws_calibration.py", "presence_coordinator.py", "presence_rules.py",
               "device_registry.py", "merge_guard.py"):
         src = (base / f).read_text(encoding="utf-8")
+        if f == "presence_rules.py":
+            # The one exception: positioning_parked_outside moves a steady-signal beacon or tag only, and
+            # presence_rules.may_be_parked reads what one is from its own broadcast (what_it_is(obj, ...)),
+            # never a field the screens are given.
+            start = src.index("def may_be_parked(")
+            body = src[start:src.index("\ndef ", start)]
+            assert "what_it_is(obj, True)" in body
+            assert not re.search(r"""["'](?:best_name|what_it_is|how_known|address_kind|name_source|broadcast_name)["']""", body)
+            src = src.replace(body, "")
         assert not re.search(r"best_name|what_it_is|how_known|address_kind|name_source|broadcast_name", src), f
 
 

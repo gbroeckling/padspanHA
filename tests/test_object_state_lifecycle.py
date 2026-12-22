@@ -74,6 +74,8 @@ OBJECT_STATE: frozenset[str] = frozenset({
     "_room_floor_state", "_solve_floor",  # positioning_room_floor: the room's floor on its own, the solve's own floor
     "_still",                           # positioning_stay_put: how long its signal has been the same (still_watch.py)
     "_floor_lead",                      # positioning_floor_choice: how clear its floor was (floor_choice.py)
+    "_parked_out",                      # positioning_parked_outside: "Outside", the room a parked thing left for
+    "_parked_ok",                       # ...and whether each device outside may be moved, while it stays outside
 })
 
 # The subset of OBJECT_STATE that says WHERE the object was. An absence breaks

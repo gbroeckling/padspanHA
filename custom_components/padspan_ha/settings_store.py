@@ -222,8 +222,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "positioning_signal_map": False,
     # 2026-12-21, off by default: a beacon or tag outside by the coverage rule that no outdoor receiver hears and no
     # Home Assistant person carries (a parked car's tag) is in the house's Outside area, or in no room, instead of the
-    # nearest room inside (presence_rules.outside_area, is_carried; phone_report.is_tag_or_beacon). Phones, watches and earbuds,
-    # linked or not, and carried devices are as they were.
+    # nearest room inside (presence_rules.outside_area, may_be_parked). Phones, watches and earbuds, linked or not,
+    # anything carried (a person's, a guest tag) and a robovac's own tag are as they were.
     "positioning_parked_outside": False,
     # What "Build furniture from its map" (the robot card) and Furnish's "Place all plain ones" lay out from a robot's
     # map: its rugs, its furniture (beds, sofas, tables, counters). Both on: as it always was. The owner, 2026-12-14:

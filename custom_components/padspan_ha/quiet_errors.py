@@ -389,6 +389,9 @@ presence:maybe_refresh_heldout
 presence:mqtt_publish
 presence:mqtt_publish_one
 presence:note_steadiness
+presence:parked_outside_areas
+presence:parked_outside_context
+presence:parked_outside_device
 presence:pin_compute_thread
 presence:poll_adjacency
 presence:poll_area_registry
@@ -398,7 +401,6 @@ presence:poll_floor_registry
 presence:poll_held_room_alerts
 presence:poll_interval
 presence:poll_model_geometry
-presence:poll_parked_outside
 presence:poll_path_loss_fits
 presence:poll_pinned_beacons
 presence:poll_scanner_offsets

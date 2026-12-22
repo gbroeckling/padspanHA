@@ -1882,9 +1882,9 @@ FLOOR_CHOICE_EVENTS: frozenset[str] = frozenset(f"floor_choice:{w}" for w in FLO
 STAY_PUT_WORDS: tuple[str, ...] = ("held", "corrected", "gap_kept")
 STAY_PUT_EVENTS: frozenset[str] = frozenset(f"stay_put:{w}" for w in STAY_PUT_WORDS)
 # Parked things outside show as Outside (presence_coordinator, positioning_parked_outside, 2026-12-21), only while it
-# is on: a beacon or tag of the house's own nobody carries, outside by the coverage rule with no outdoor receiver to
-# name an area, moved to the house's Outside area, or to no room in a house with none. Once each time it goes there; counts
-# only, never a device or a room.
+# is on: a beacon or tag of the house's own no person is linked to, outside by the coverage rule with no outdoor
+# receiver to name an area, moved to the house's outdoor area, or to no room in a house with none. Once each time the
+# room shown becomes it (a first placement there is no move); counts only, never a device or a room.
 PARKED_OUTSIDE_WORDS: tuple[str, ...] = ("area", "no_room")
 PARKED_OUTSIDE_EVENTS: frozenset[str] = frozenset(f"parked_outside:{w}" for w in PARKED_OUTSIDE_WORDS)
 # What the week's changes to location do in real houses (2026-12-15, the owner: "think about what needs to be added to
