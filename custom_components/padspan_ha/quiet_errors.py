@@ -159,6 +159,14 @@ addon_report:states
 addon_report:entries
 addon_report:market_emergency
 addon_report:market_players
+presence:room_link
+room_connections:count
+room_connections:crossings
+room_connections:house3d
+room_connections:passages
+room_connections:refresh
+room_connections:watch
+telemetry:payload_room_connections
 trial_end:lights
 trial_end:house3d
 trial_end:exists

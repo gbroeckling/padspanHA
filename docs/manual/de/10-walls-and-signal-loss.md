@@ -108,6 +108,41 @@ wechselt, damit ein flackernder Sensor keine Räume springen lässt. Eine Tür a
 Material wird auf den Karten offen oder zu gezeigt und ändert nichts am Signal: Gewöhnliche Türen und
 Glas blockieren Bluetooth so oder so kaum.
 
+## Welche Räume verbunden sind
+
+Zwischen welchen Räumen man gehen kann, ist nicht dasselbe wie welche Räume dieselben Empfänger
+hören: Eine Galerie und der Raum darunter hören dieselben Empfänger, aber niemand geht von einem in
+den anderen. PadSpan liest die Durchgänge aus dem, was du gezeichnet und aufgezeichnet hast, und zeigt
+sie unter **Karten → Aufteilung → Raumverbindungen**:
+
+- eine Tür oder ein Durchgang auf einer Wand, in Live Aboard oder auf der Karte (eine Wand, die Tür
+  heißt oder einen Türsensor hat);
+- eine offene Kante zwischen zwei Räumen (ein Durchgang) oder über einem Raum darunter (eine
+  Galeriekante: man sieht hinein, geht aber nicht hindurch);
+- eine Treppe: der Raum an ihrem Fuß und der Raum oben;
+- eine Tür ohne Raum dahinter: ein Weg nach draußen;
+- die Wege, die dein Saugroboter von Raum zu Raum gefahren ist, auf seiner Karte und auf seinen
+  Spuren;
+- die Durchgänge, über die der Umriss eines Handy-Scans geschlossen wurde (einer, bei dem der Scan
+  unsicher war, vielleicht Glas, ist zuerst aus);
+- ein Raum neben einem Raum mit doppelter Höhe im Stockwerk darunter: eine Galeriekante, nach
+  derselben Regel, nach der das 3D-Haus sein Geländer zeichnet.
+
+Jede Zeile sagt, was zwei Räume verbindet und woher es kommt. Schalte einen Durchgang aus, wo es
+keinen gibt, mach aus einem Durchgang eine **Grenze im offenen Wohnbereich**, wo zwei Räume ein offener Raum
+sind, oder füge einen fehlenden hinzu. Was du änderst, bleibt so: PadSpan rechnet nie darüber
+(**Zurück zum Ermittelten** gibt es wieder ab). Räume ohne Verbindung auf ihrem Stockwerk stehen auch
+da: für sie ändert sich nichts.
+
+**Die Verbindungen der Räume nutzen** (Einstellungen → Ortung → Positionierungsoptionen, standardmäßig aus) lässt
+die Raumabstimmung sie lesen: Ein Wechsel zwischen zwei Räumen eines Stockwerks ohne Weg dazwischen
+braucht jede Stimme im Fenster statt der meisten, ein Wechsel zwischen einer Galerie und dem Raum, in
+den sie schaut, jede Stimme ohne Hilfe der errechneten Position, und ein Wechsel über eine Grenze im
+offenen Wohnbereich wartet die Abstimmung ab, statt einer starken Messung zu folgen. Wechsel in ein anderes
+Stockwerk bleiben den Regeln des Stockwerks. Es wird nur genutzt, wo PadSpans eigener Test auf deinen
+Kalibrierpunkten und denen des Saugroboters es besser findet als die übliche Regel (Räume 8 m
+auseinander); die Zeile unter Raumverbindungen sagt, was der Test fand.
+
 ## Ein Empfänger, der die Nachbarn hört
 
 Wände helfen nur, wenn sie zwischen dem Handy und dem Empfänger sind. Ein Empfänger an einer

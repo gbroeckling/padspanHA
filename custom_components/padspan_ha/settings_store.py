@@ -220,6 +220,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # 2026-12-16, off by default: devices followed on a map of what each receiver hears where, where enough was measured
     # (signal_locator.py); elsewhere, and off, everything is what it was.
     "positioning_signal_map": False,
+    # 2026-12-21, off by default: the room vote reads the house's room-connection graph (room_graph.py: doors, passages,
+    # stairs, loft edges, open-plan dividers) instead of its 8 m rule, only where the house's own test finds it better.
+    "positioning_room_connections": False,
     # What "Build furniture from its map" (the robot card) and Furnish's "Place all plain ones" lay out from a robot's
     # map: its rugs, its furniture (beds, sofas, tables, counters). Both on: as it always was. The owner, 2026-12-14:
     # "Add a switch to import rugs in the robovac card and furniture page".

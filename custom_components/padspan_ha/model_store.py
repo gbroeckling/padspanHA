@@ -573,6 +573,12 @@ class ModelStore:
         """Return room adjacency map: {room: [neighbor, ...]}."""
         return dict(self.data.get("room_adjacency") or {})
 
+    def room_connections(self) -> dict[str, Any]:
+        """The rooms you can walk between (room_graph.py, beside room_adjacency's rooms heard together):
+        {"version", "links": [...]}, cleaned; empty where none is stored."""
+        from .room_graph import KEY, clean  # noqa: PLC0415
+        return clean(self.data.get(KEY))
+
     def sync_mode(self) -> str:
         """Return fabric sync mode: 'auto' or 'manual'."""
         return self.data.get("fabric_sync_mode", "auto")
@@ -702,6 +708,8 @@ class ModelStore:
                     if isinstance(info, dict) and info.get("room") == room]
         for s in detached:
             scanners.pop(s, None)
+        from .room_graph import KEY, drop_room  # noqa: PLC0415
+        drop_room(self.data.get(KEY), room)       # its connections go with it
         await self.store.async_save(self.data)
         await self.async_remove_adjacency(room)   # saves again; adjacency owns its write
 

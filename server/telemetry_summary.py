@@ -14,7 +14,8 @@ keys and their time left, offers to purchases, use, who could buy each); how man
 one screen on PadSpan 90% of the day or more; the feature tips (each shown, followed,
 put off, dismissed, its feature used after, tips turned off; and each tip's feature in use among the installs that
 have it, the ranking --tips-out writes for server/version.php); a room scan correcting its plan
-(its use, corrections made and undone, how far off in bands); load and
+(its use, corrections made and undone, how far off in bands); the rooms you can walk between (links by kind, derived or
+the owner's, the house's own test of them, moves they held back, the owner's changes); load and
 hardware (installs by board / CPUs / RAM, and per class how hard Home
 Assistant works and how many installs max out — Raspberry Pi classes
 first); health signals (crypto ok, callback alive, IRKs resolving anywhere,
@@ -743,6 +744,55 @@ def scan_correct_section(reports: list[dict]) -> list[str]:
     if made:
         back = use["scan_correct:undone_within_day"]
         out.append(f"  Corrections that didn't hold: {back} of {made} undone within a day ({100 * back // made}%)")
+    return out
+
+
+# The rooms you can walk between (room_graph.py, 2026-12-21; positioning_room_connections, off by default). From each
+# install's latest report, env.room_connections (room_graph.report): the installs with links stored, per kind how many
+# have some and how many in bands, derived against the owner's (and those edited or turned off), and, only from installs
+# with the setting on, the house's own test (clearly better, not, too few spots) with the rooms right before and after in
+# bands. Then the events over the window (telemetry.ROOM_CONNECTIONS_EVENTS): the test's answers, once a day each; moves
+# held back; the owner's changes. Held equal to telemetry.py by tests/test_telemetry_room_connections.py.
+_RC_KINDS = ("door", "opening", "passage", "loft", "stairs", "exterior", "divider")
+_RC_SOURCES = ("derived", "owner", "edited", "off")
+_RC_COUNT_BANDS = ("0", "1_2", "3_5", "6_10", "gt10")
+_RC_ROOM_BANDS = ("lt50", "50_70", "70_85", "85_95", "ge95")
+_RC_TESTS = ("better", "kept", "too_few")
+_ROOM_CONNECTIONS = tuple(f"room_connections:{w}" for w in _RC_TESTS + ("held_far", "held_see", "add", "add_divider", "set", "remove", "reset"))
+
+
+def room_connections_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
+    told = {iid: (r.get("env") or {}).get("room_connections") for iid, r in latest.items()}
+    told = {iid: p for iid, p in told.items() if isinstance(p, dict) and p}
+    out = ["Room connections: the rooms you can walk between (env.room_connections, latest report per install; installs)",
+           f"  installs with links: {len(told)} of {len(latest)}"]
+    some = _RC_COUNT_BANDS[1:]
+    for title, keys in (("  by kind: installs with some, and how many links (bands)", _RC_KINDS),
+                        ("  derived, the owner's, edited, turned off: installs with some, and how many links (bands)", _RC_SOURCES)):
+        rows = []
+        for k in keys:
+            c = Counter(p[k] for p in told.values() if p.get(k) in some)
+            if c:
+                rows.append(f"    {k:<10}{sum(c.values()):>5} installs   " + ", ".join(f"{b} {c[b]}" for b in some if c[b]))
+        if rows:
+            out += [title, *rows]
+    tested = [p for p in told.values() if p.get("test") in _RC_TESTS]
+    out.append(f"  the house's own test (setting on): {len(tested)} installs"
+               + "".join(f", {w} {sum(1 for p in tested if p['test'] == w)}" for w in _RC_TESTS))
+    pairs = Counter((p["test"], p["before"], p["after"]) for p in tested
+                    if p.get("before") in _RC_ROOM_BANDS and p.get("after") in _RC_ROOM_BANDS)
+    for (w, b, a), c in sorted(pairs.items(), key=lambda kv: (_RC_TESTS.index(kv[0][0]), _RC_ROOM_BANDS.index(kv[0][1]),
+                                                              _RC_ROOM_BANDS.index(kv[0][2]))):
+        out.append(f"    {w:<8} rooms right {b} -> {a}: {c} installs")
+    use: Counter = Counter()
+    who: dict[str, set] = defaultdict(set)
+    for r in reports:
+        for k, v in (r.get("usage") or {}).items():
+            if k in _ROOM_CONNECTIONS and _num(v):
+                use[k] += int(_num(v))
+                who[k].add(r.get("install_id"))
+    out.append("  the test's answers (once a day each), moves held back, the owner's changes (events; installs)")
+    out += [f"    {k.split(':', 1)[1]:<14} {use[k]:>7}  {len(who[k]):>4} installs" for k in _ROOM_CONNECTIONS if use[k]] or ["    none reported"]
     return out
 
 
@@ -1574,6 +1624,9 @@ def main() -> int:
         print(line)
     print()
     for line in plans_section(latest):
+        print(line)
+    print()
+    for line in room_connections_section(latest, reports):
         print(line)
     print()
     for line in power_teams_section(latest, reports):

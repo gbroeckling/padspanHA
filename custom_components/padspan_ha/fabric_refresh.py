@@ -19,7 +19,9 @@ being told. A pinned beacon's own points every ten minutes are copies of one spo
 makes the model again.
 
 With positioning_floor_choice on the same run also asks what this house should weigh a floor by
-(floor_choice.judge): "floors", beside the rest. Off, that is neither worked out nor kept.
+(floor_choice.judge): "floors", beside the rest. Off, that is neither worked out nor kept. With
+positioning_room_connections on it also asks whether the rooms' connections (room_graph.judge) make the room vote better
+than its 8 m rule: "connections", with the links' signature it judged; links changed since are asked about again.
 
 What is in use is kept in the calibration store beside the points it came from, "radio": {"kind", "sig", "made",
 "since", "visits", "scores", "before"} and, for the visits kinds, "rx", "level" and "house". It is worked out from the
@@ -40,6 +42,7 @@ from typing import Any
 from . import fabric_judge as fj
 from . import floor_choice as fc
 from . import radio_model as rm
+from . import room_graph as rg
 from .calibration_store import is_beacon_auto_point
 from .const import DATA_CALIBRATION, DATA_MODEL, DATA_SETTINGS, DOMAIN
 from .quiet_errors import note as _quiet_error
@@ -66,6 +69,25 @@ def radio(hass) -> dict[str, Any]:
 def floors_on(hass) -> bool:
     st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
     return (getattr(st, "data", None) or {}).get("positioning_floor_choice") is True
+
+
+def connections_on(hass) -> bool:
+    st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+    return (getattr(st, "data", None) or {}).get("positioning_room_connections") is True
+
+
+def _links(hass) -> list[dict] | None:
+    """The stored room connections while positioning_room_connections is on, else None."""
+    if not connections_on(hass):
+        return None
+    mdl = hass.data.get(DOMAIN, {}).get(DATA_MODEL)
+    return rg.clean((getattr(mdl, "data", None) or {}).get(rg.KEY))["links"]
+
+
+def _connections_judged(hass) -> bool:
+    """Off, or the links in store are the ones the house's test last judged."""
+    links = _links(hass)
+    return links is None or (radio(hass).get("connections") or {}).get("sig") == rg.signature(links)
 
 
 def since(hass) -> float:
@@ -123,7 +145,7 @@ def watch(coord: Any) -> None:
         if cal is None or mdl is None or not (cal.data.get("points") or []):
             return
         sig = signature(st, cal, mdl)
-        if sig == radio(hass).get("sig") and ("floors" in radio(hass) or not floors_on(hass)):
+        if sig == radio(hass).get("sig") and ("floors" in radio(hass) or not floors_on(hass)) and _connections_judged(hass):
             st["sig"] = sig
             return
         if sig != st.get("sig"):
@@ -170,8 +192,9 @@ def in_use(cal: Any) -> str:
 
 
 def work(points: list[dict], site: Any, geometry: dict, readings: list[dict], excluded: frozenset[str], current: str,
-         floors: bool = False) -> dict:
-    """Judged and made, off the event loop, on copies only. floors: what to weigh a floor by as well."""
+         floors: bool = False, links: list[dict] | None = None) -> dict:
+    """Judged and made, off the event loop, on copies only. floors: what to weigh a floor by as well. links: the rooms'
+    connections to judge as well (None: not asked)."""
     res = fj.judge(points, site, fj.rooms(geometry), readings=readings, excluded=excluded)
     kind, why = fj.choose(res, current)
     out: dict[str, Any] = {"kind": kind, "why": why, "by": fj.deciding(res),
@@ -184,6 +207,8 @@ def work(points: list[dict], site: Any, geometry: dict, readings: list[dict], ex
                    level=model["level"], house=model["house"])
     if floors:
         out["floors"] = fc.judge(points, site, geometry, kind=kind, readings=readings, excluded=excluded)
+    if links is not None:
+        out["connections"] = rg.judge(points, site, geometry, links, kind=kind, readings=readings, excluded=excluded)
     return out
 
 
@@ -193,6 +218,8 @@ def moved_on(old: dict, new: dict, geo_changed: bool) -> bool:
     if geo_changed or old.get("kind") != new.get("kind"):
         return True
     if bool((old.get("floors") or {}).get("use")) != bool((new.get("floors") or {}).get("use")):
+        return True
+    if bool((old.get("connections") or {}).get("use")) != bool((new.get("connections") or {}).get("use")):
         return True
     a, b = old.get("rx") or {}, new.get("rx") or {}
     for s in set(a) & set(b):
@@ -214,7 +241,7 @@ async def async_make(coord: Any, sig: str | None = None) -> dict:
     points = list(cal.data.get("points") or [])
     geometry = dict(mdl.room_geometry_m() or {})
     got = await hass.async_add_executor_job(work, points, site, geometry, await _readings(hass), excluded, current,
-                                            floors_on(hass))
+                                            floors_on(hass), _links(hass))
     if cal.data.get("points") is None or dom.get(DATA_CALIBRATION) is not cal:
         return {}
     geo_changed = bool(old.get("sig")) and str(old["sig"]).split(".")[-1] != sig.split(".")[-1]
@@ -260,6 +287,13 @@ def _count(hass, got: dict) -> None:
         vi.count_event_daily(hass, "floor_choice:kept")
     elif why == "too_few":
         vi.count_event_daily(hass, "floor_choice:too_few")
+    why = (got.get("connections") or {}).get("why")
+    if why == "better":
+        vi.count_event_daily(hass, "room_connections:better")
+    elif why == "kept":
+        vi.count_event_daily(hass, "room_connections:kept")
+    elif why == "too_few":
+        vi.count_event_daily(hass, "room_connections:too_few")
 
 
 def summary(hass) -> dict[str, Any] | None:
@@ -270,4 +304,6 @@ def summary(hass) -> dict[str, Any] | None:
     out = {k: r.get(k) for k in ("kind", "why", "by", "made", "visits", "scores", "before")}
     if floors_on(hass) and isinstance(r.get("floors"), dict):
         out["floors"] = {k: r["floors"].get(k) for k in ("use", "why", "spots", "today", "house")}
+    if connections_on(hass) and isinstance(r.get("connections"), dict):
+        out["connections"] = {k: r["connections"].get(k) for k in ("use", "why", "moves", "before", "after")}
     return out

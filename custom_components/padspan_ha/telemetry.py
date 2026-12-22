@@ -274,6 +274,13 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         points' worst miss in bands, and each Undo (SCAN_CORRECT_EVENTS);
         a scan's furniture guessed as boxes, by kind (SCAN_GUESS_EVENTS);
         never a room, a plan, a size or an id
+    the rooms you can walk between (room_graph.py), only from a house with
+        some: how many links of each kind, derived and the owner's, edited
+        and turned off, in bands, and, only while it is on, the house's own
+        test of it with the rooms right before and after in bands
+        (env.room_connections); the test's answer once a day each, moves it
+        held back, and the owner's changes (ROOM_CONNECTIONS_EVENTS); never
+        a room, a place, a link or a device
 
 The reason, in one sentence: the developer has one house to test on, and
 this is how features that only exist elsewhere (an iPhone with an IRK, a
@@ -806,6 +813,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "scan_lineup",                                  # a room scan lined up with its plan by hand: laid over it, or tie points
     "scan_rooms",                                   # the scanned rooms a plan's correction learns from, their ticks and disagreement
     "room_snap",                                    # drawing rooms in Edit and Layout: corners that land, Straighten edges
+    "room_connections",                             # the Room connections card on Mapping → Layout (room_graph.py, 2026-12-21)
     "person_home", "room_spot",                     # one rule for "is this person home"; where a room-only device stands
     "plan_measure", "scale_nudge",                  # the hand measurement (the helper's and the upload's "Set this plan's scale now")
     "atlas_weather", "fabric_compass", "live_aboard", "live_aboard_draft", "live_aboard_edit", "live_aboard_furniture",
@@ -1878,6 +1886,16 @@ FLOOR_CHOICE_EVENTS: frozenset[str] = frozenset(f"floor_choice:{w}" for w in FLO
 # short gap. Counts only, never a device, a room or a floor.
 STAY_PUT_WORDS: tuple[str, ...] = ("held", "corrected", "gap_kept")
 STAY_PUT_EVENTS: frozenset[str] = frozenset(f"stay_put:{w}" for w in STAY_PUT_WORDS)
+# The rooms you can walk between (room_graph.py, 2026-12-21). Only while positioning_room_connections is on: what the
+# house's own test said of it, at most once a day each (fabric_refresh._count): clearly better, not, or too few spots to
+# test; and a move it held back, once per device and room (presence_coordinator._count_room_links): between rooms not next
+# to each other, another room between or no way known (held_far), or only seen into, a loft, or too far apart to walk in
+# the time (held_see). On or off, each of the owner's changes
+# (room_connections.ws_room_connections_set): a link added, an open-plan divider added, one turned on or off or given
+# another kind, one removed, and one put back to what was worked out. Counts only, never a room, a place, a link or a device.
+ROOM_CONNECTIONS_WORDS: tuple[str, ...] = ("better", "kept", "too_few", "held_far", "held_see",
+                                           "add", "add_divider", "set", "remove", "reset")
+ROOM_CONNECTIONS_EVENTS: frozenset[str] = frozenset(f"room_connections:{w}" for w in ROOM_CONNECTIONS_WORDS)
 # What the week's changes to location do in real houses (2026-12-15, the owner: "think about what needs to be added to
 # review all these changes in opt in"). Beside health's pos_room_changes and env.location_truth, which say whether it got
 # better. adaptive: a move between rooms learned, a flicker told from one, a day on which learning was held back in a room
@@ -2299,6 +2317,8 @@ _FEATURE_ON_ONLY: dict[str, str] = {
     "positioning_stay_put": "stay_put", "positioning_floor_choice": "floor_choice",
     # Devices followed on the house's signal map (signal_locator.py, 2026-12-16, off by default): on only.
     "positioning_signal_map": "signal_map",
+    # The rooms you can walk between, read by the room vote (room_graph.py, 2026-12-21, off by default): on only.
+    "positioning_room_connections": "room_connections",
     # 0.38.167: Calibration's Walk a room tab (on by default since 2026-11-22).
     "calibration_room_walk": "room_walk",
     # Themes (0.38.157): Light for everyone, Day on Pro; the stored switch,
@@ -2642,6 +2662,7 @@ def event_allowed(name: str) -> bool:
             or name in RADIO_MODEL_EVENTS
             or name in FLOOR_CHOICE_EVENTS
             or name in STAY_PUT_EVENTS
+            or name in ROOM_CONNECTIONS_EVENTS
             or name in LOCATION_EVENTS
             or name in ROBOT_TIGHTEN_EVENTS
             or name in ROBOT_FOUND_EVENTS
@@ -3796,6 +3817,21 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     except Exception:
         _quiet_error("telemetry:payload_room_walk")
         pass
+    # The rooms you can walk between (room_graph.py), only from a house with
+    # some links stored: each kind, derived and the owner's, edited and off,
+    # as count bands; and, only while positioning_room_connections is on, the
+    # house's own test of it (fabric_refresh's last answer, rooms right as
+    # bands). Never a room, a place or an id.
+    try:
+        from . import room_graph as _rg  # noqa: PLC0415
+        from .fabric_refresh import radio as _radio  # noqa: PLC0415
+        _verdict = _radio(hass).get("connections") if settings.get("positioning_room_connections") is True else None
+        _rc = _rg.report(mdl.get(_rg.KEY), _verdict)
+        if _rc:
+            env["room_connections"] = _rc
+    except Exception:
+        _quiet_error("telemetry:payload_room_connections")
+        pass
     _age = install_age_word(settings.get("first_seen_ts"), time.time())
     if _age:
         env["install_age"] = _age
@@ -4366,6 +4402,14 @@ def _check_load_sections(payload: dict[str, Any]) -> None:
         words = {"walks": WALKS_BUCKETS, "change": CHANGE_WORDS}
         if not isinstance(rw, dict) or not all(k in words and v in words[k] for k, v in rw.items()):
             raise ValueError("env.room_walk not in the vocabulary")
+    if isinstance(env, dict) and "room_connections" in env:
+        from .heldout import COUNT_BUCKETS, ROOM_BUCKETS  # noqa: PLC0415
+        from .room_graph import KINDS  # noqa: PLC0415
+        rc = env["room_connections"]
+        words = {**{k: COUNT_BUCKETS for k in (*KINDS, "derived", "owner", "edited", "off")},
+                 "test": ("better", "kept", "too_few"), "before": ROOM_BUCKETS, "after": ROOM_BUCKETS}
+        if not isinstance(rc, dict) or not all(k in words and v in words[k] for k, v in rc.items()):
+            raise ValueError("env.room_connections not in the vocabulary")
     if isinstance(env, dict) and "install_age" in env and env["install_age"] not in INSTALL_AGE_WORDS:
         raise ValueError("env.install_age not in the vocabulary")
     if isinstance(env, dict) and "heard_from" in env and env["heard_from"] not in HEARD_WORDS:

@@ -53,7 +53,9 @@ TN_RE = re.compile(r"(?<![\w.$])tn\(\s*[^,()]+,\s*" + _JS_STR + r"\s*,\s*" + _JS
 # of a file (Part); "views/maps.js" is then that file without its named parts.
 GROUPS: dict[str, tuple[str, ...]] = {
     "setup": ("views/setup.js", "views/setup_status.js", "views/iphone_irk.js"),
-    "mapping": ("views/maps.js",),
+    "mapping": ("views/maps.js",
+                # Mapping → Layout's Room connections card (2026-12-21).
+                "views/room_connections.js"),
     "stack": ("views/maps.js#stack",),
     "plans": ("views/scale_nudge.js", "views/plan_measure.js", "views/wizard_build.js", "views/rough_plan.js",
               "views/ai_wizard_offer.js", "views/scan_correct.js"),
