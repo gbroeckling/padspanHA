@@ -1110,6 +1110,13 @@ Reinigung, die dafür zu kurz ist, hält nicht an.
 - **Nur beim Saugen:** eine Reinigung mit Wischen, oder mit Saugen und Wischen, hält nicht an, und
   ebenso wenig eine Reinigung mit angebautem Wischmopp bei einem Saugroboter, der immer wischt, wenn er
   einen hat.
+- **Kleine Räume:** Ist **Auch kleine Räume beim Reinigen messen (ohne Halt)** an (bis du es
+  einschaltest, ist es aus), bekommt ein Raum von 6 m² oder weniger auf PadSpans Plan, etwa eine
+  Speisekammer, eine Messung aus der ganzen Zeit, die der Saugroboter darin ist, ohne Halt: auch bei
+  einer Reinigung mit Wischen oder einer, die außerhalb von PadSpan gestartet wurde. Ein Raum bekommt
+  eine solche Messung pro Reinigung, und keine, wo diese Reinigung in ihm schon gehalten oder
+  stillgestanden hat. In die Kalibrierung geht sie wie die Momente, in denen der Saugroboter von selbst
+  stillstand: nur auf Stark, mit halbem Gewicht.
 - **Beacon-Verbesserungsprogramm umgehen,** auf der Karte des Saugroboters und auf der Saugroboterkarte im
   Atlas, für jeden am Bildschirm: die nächste Reinigung (oder die laufende) hält nicht an, und danach
   läuft das Programm von selbst weiter. **Wieder einschalten** nimmt es vorher zurück.
