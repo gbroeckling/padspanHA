@@ -433,7 +433,9 @@ function _pickCard(ctx, el, cs, v, r, mapData, tf, done, h, calData, masked) {
     el("span", { style: `color:${colour}` }, word),
   ]));
   const line = (text, colour2) => el("div", { style: `font-size:12px;line-height:1.5;margin-top:6px;color:${colour2 || "#94a3b8"}` }, text);
-  const btn = (text, onclick, primary) => el("button", { class: "btn" + (primary ? "" : " inline"), style: "flex:1", onclick }, text);
+  // Two kinds, each fixed where a button is made: btn inline, and btn.main a full-width main action.
+  const btn = (text, onclick) => el("button", { class: "btn inline", style: "flex:1", onclick }, text);
+  btn.main = (text, onclick) => el("button", { class: "btn", style: "flex:1", onclick }, text);
   const buttons = el("div", { style: "display:flex;gap:8px;margin-top:10px;flex-wrap:wrap" });
 
   if (v.phase === "listening") {
@@ -452,7 +454,7 @@ function _pickCard(ctx, el, cs, v, r, mapData, tf, done, h, calData, masked) {
   if (r.disabled) {
     card.style.borderColor = RED;
     card.appendChild(line(t("{name} is disabled: nothing is placed with it.", { name: r.name }), RED));
-    buttons.appendChild(btn(t("Re-enable this radio"), () => _setDisabled(ctx, h, r, false), true));
+    buttons.appendChild(btn.main(t("Re-enable this radio"), () => _setDisabled(ctx, h, r, false)));
     card.appendChild(buttons);
     return card;
   }
@@ -475,7 +477,7 @@ function _pickCard(ctx, el, cs, v, r, mapData, tf, done, h, calData, masked) {
     card.appendChild(_nudgeBox(ctx, el, v, h, r, mapData, tf, line, btn, calData));
     return card;
   }
-  buttons.appendChild(btn(res ? t("Check again") : t("Start ({s} s)", { s: VERIFY_S }), () => _listen(ctx, cs, v, r, mapData, tf, h, calData), true));
+  buttons.appendChild(btn.main(res ? t("Check again") : t("Start ({s} s)", { s: VERIFY_S }), () => _listen(ctx, cs, v, r, mapData, tf, h, calData)));
   if ((res && res.kind === "deaf") || (!res && silent(r))) buttons.appendChild(btn(t("Disable this radio"), () => _setDisabled(ctx, h, r, true)));
   if (v.undo && v.undo.sources.includes(r.source)) buttons.appendChild(btn(t("Undo move"), () => _undoPlace(ctx, v, h, calData)));
   // Its dot can be nudged where it looks off, or moved further in Mapping: before a check, and after one.
@@ -525,20 +527,20 @@ function _resultLines(ctx, el, cs, v, h, r, mapData, tf, res, here, line, btn, c
     const pb = positions[res.other];
     if (res.case === "swapped" && pb) {
       card.appendChild(line(t("{name} is heard loudest at {other}'s dot: the two dots look swapped.", vals)));
-      buttons.appendChild(btn(t("Swap {name} and {other}", vals), () =>
-        _place(ctx, v, h, { [r.source]: _entry(pb), [res.other]: here }, "swapped", r.source), true));
+      buttons.appendChild(btn.main(t("Swap {name} and {other}", vals), () =>
+        _place(ctx, v, h, { [r.source]: _entry(pb), [res.other]: here }, "swapped", r.source)));
     } else if (res.case === "misplaced") {
       card.appendChild(line(t("{other}'s dot is elsewhere on the plan. If {name} is at that dot, the two are swapped: check that dot first.", vals)));
       card.appendChild(line(t("Moving {other}'s dot here leaves {name}'s dot on the same spot: you can then take {name} off the plan or move its dot.", vals)));
-      buttons.appendChild(btn(t("Move {other}'s dot here", vals), async () => {
+      buttons.appendChild(btn.main(t("Move {other}'s dot here", vals), async () => {
         if (await _place(ctx, v, h, { [res.other]: here }, "moved_here", r.source)) {
           v.shared = { source: r.source, other: res.other };
           ctx.actions.renderRooms();
         }
-      }, true));
+      }));
     } else {
       card.appendChild(line(t("{other} is not on this floor's plan.", vals)));
-      buttons.appendChild(btn(t("Place {other} here", vals), () => _place(ctx, v, h, { [res.other]: here }, "placed_here", r.source), true));
+      buttons.appendChild(btn.main(t("Place {other} here", vals), () => _place(ctx, v, h, { [res.other]: here }, "placed_here", r.source)));
     }
   } else if (res.kind === "few") {
     card.appendChild(line(tn(res.n, "{name} heard your phone only once in {s} seconds: too few readings to tell. Check again.",
@@ -572,12 +574,12 @@ function _nudgeBox(ctx, el, v, h, r, mapData, tf, line, btn, calData) {
                    gap(), arrow("down", "↓", t("Move down")), gap()]) pad.appendChild(k);
   box.appendChild(pad);
   const row = el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" });
-  row.appendChild(btn(t("Save position"), () => {
+  row.appendChild(btn.main(t("Save position"), () => {
     const nu = v.nudge;
     v.nudge = null;
     _place(ctx, v, h, { [r.source]: { ...nu.from, x_m: nu.x_m, y_m: nu.y_m, floor_id: mapData.floor_id } }, "nudged", r.source,
       moved > NEAR_M ? t("Position saved. It moved more than {cm} cm, so check it again at its new spot.", { cm: _cm(NEAR_M) }) : null);
-  }, true));
+  }));
   row.appendChild(btn(t("Cancel"), () => { v.nudge = null; ctx.actions.renderRooms(); }));
   box.appendChild(row);
   box.appendChild(el("button", { class: "btn inline", style: "margin-top:8px;width:100%", onclick: () => _openPlacement(ctx, v, r, mapData) },
