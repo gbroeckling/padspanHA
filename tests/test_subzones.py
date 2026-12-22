@@ -635,6 +635,11 @@ def test_an_old_tag_does_not_pull_the_spot():
     assert spots[0] == spots[1] == alone[0]
     before, _status = _spots([_row(4, 1.5, age_s=74.9), old[1]], {"person.alex": [0, 1]})
     assert math.dist(before[0], alone[0]) < 0.01
+    # Two equally old: the same one, whichever row comes first.
+    tie = [_row(4, 1.5, age_s=300.0), _row(4, 2.5, label="Alex's watch", age_s=300.0)]
+    a1, _s = _spots(tie, {"person.alex": [0, 1]})
+    a2, _s = _spots(tie[::-1], {"person.alex": [0, 1]})
+    assert a1[0] == a2[0]
 
 
 def test_a_phone_and_a_watch_never_take_turns():

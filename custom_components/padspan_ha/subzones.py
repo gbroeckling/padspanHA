@@ -556,8 +556,10 @@ def radar_spots(radars: dict[str, dict], rooms: dict[str, dict], rows: list[dict
     robovac's), nobody in its room, or none of its ring in the room. All the
     one person's rows on its floor with a spot of their own go to one point
     of the ring, so their tags never take turns: the one nearest the middle
-    of the spots of those heard in the last RADAR_FRESH_S (all of them when
-    none is; radar_spot). Reads only."""
+    of their spots, each weighted by how lately it was heard (full up to
+    RADAR_FRESH_S - RADAR_TAG_FADE_S, none from RADAR_FRESH_S +
+    RADAR_TAG_FADE_S; the freshest alone, ties by key, when none was heard
+    lately; radar_spot). Reads only."""
     best: dict[tuple[str, str], tuple[float, str, tuple[float, float], list[int]]] = {}
     able: set[str] = set()
     status: dict[str, str] = {}
@@ -590,7 +592,8 @@ def radar_spots(radars: dict[str, dict], rooms: dict[str, dict], rows: list[dict
         w = {i: min(1.0, max(0.0, (RADAR_FRESH_S + RADAR_TAG_FADE_S - _age(rows[i])) / (2 * RADAR_TAG_FADE_S)))
              for i in theirs}
         if not sum(w.values()):
-            w = {i: 1.0 if i == min(theirs, key=lambda j: _age(rows[j])) else 0.0 for i in theirs}
+            first = min(theirs, key=lambda j: (_age(rows[j]), str(rows[j].get("key") or "")))   # ties: by key, not order
+            w = {i: 1.0 if i == first else 0.0 for i in theirs}
         x = sum(float(rows[i]["x_m"]) * w[i] for i in theirs) / sum(w.values())
         y = sum(float(rows[i]["y_m"]) * w[i] for i in theirs) / sum(w.values())
         spot = radar_spot(geo, float(rd["x_m"]), float(rd["y_m"]), reading[0], rd.get("facing_deg"), x, y)
