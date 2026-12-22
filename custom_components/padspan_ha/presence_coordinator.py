@@ -1559,10 +1559,12 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._link_held: dict[str, str] = {}
         self._link_did: list[str] = []
         # closed_doors_are_walls (room_graph.closed_doors): the doors read shut this poll, with the graph read for; per
-        # device the closing of each door that last turned a move of its from near to far; and the report's words.
+        # device the closing of each door that last held a move of its back; and the report's words.
         self._doors_shut: tuple[Any, dict[str, float]] | None = None
         self._door_turned: dict[str, dict[str, float]] = {}
         self._door_did: list[str] = []
+        # ...and what the last _room_link call found a shut door did: (the level without it, the doors, the shut set).
+        self._door_why: tuple[str, list[str], dict[str, float]] | None = None
         # positioning_floor_choice: what else to weigh a floor by and how (floor_choice.py), where this house's own
         # test says so; and what that was worked out from.
         self._floor_house: tuple[Any, tuple[float, ...]] | None = None
@@ -1612,9 +1614,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # — 2-poll debounce for door/window barrier attenuation overrides.
         self._door_debounce: dict[str, tuple[bool | None, int, bool | None]] = {}
         # {linked_entity_id: (its confirmed reading this poll, unflipped; when that confirmed reading began, the state's
-        # last_changed as a timestamp)}: made again each poll by _resolve_door_attenuation, only for the sensors it
-        # confirmed this poll; read by closed_doors_are_walls (door_confirmed).
-        self._door_read: dict[str, tuple[bool, float]] = {}
+        # last_changed as a timestamp; its device_class)}: made again each poll by _resolve_door_attenuation, only for
+        # the sensors it confirmed this poll; read by closed_doors_are_walls (door_confirmed).
+        self._door_read: dict[str, tuple[bool, float, Any]] = {}
         # Phase 2: True when spatial data is in metres (not map fractions)
         self._use_metres: bool = False
 
@@ -4447,6 +4449,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         confirmed = self._confirmed_room.get(key)
         confidence = 0.0
+        _door_held = False      # closed_doors_are_walls held a move back this poll
         # The stairs as the way between floors (positioning_stairs, where this house's test chose it), for now only
         # for a device kept on the floor (a robovac's tag): the class the test, the robovac's cleans, measures.
         _sg_on = (self._shape is not None and self._shape.stairs is not None
@@ -4544,7 +4547,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         # instead, where it knows both rooms (room_graph.Graph.level); None: the rule above stands.
                         # To another floor only a loft's "see" counts, which asks more, never less: whatever else
                         # the graph says there (stairs, a link's old floor) never makes a floor change easier.
-                        _link = self._room_link(confirmed, top_room, _dwell, key)
+                        _link = self._room_link(confirmed, top_room, _dwell)
                         if _is_cross_floor and _link != "see":
                             _link = None
                         _distant_before = _is_distant
@@ -4580,10 +4583,16 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             return not fast_ok and (top_count < need or top_count < vote_threshold), need
 
                         _vg_block, _required = _gate(_is_distant, _link)
+                        _door = self._door_why if _link is not None else None
                         if _vg_block:
                             # Counted for the report only where the graph held it back: the rule without it
-                            # would have let the move through.
-                            if _link is not None and not _gate(_distant_before, None)[0]:
+                            # would have let the move through. A shut door's hold is its own (closed_doors_are_walls):
+                            # through it the move would have gone, so nothing is learned this poll either.
+                            if _door is not None:
+                                if not _gate(False, _door[0])[0]:
+                                    _door_held = True
+                                    self._door_hold(key, _door[1], _door[2])
+                            elif _link is not None and not _gate(_distant_before, None)[0]:
                                 self._link_hold(key, top_room, _link)
                             _LOGGER.debug(
                                 "Velocity gate blocked %s: %s → %s (dwell=%.0fs, rapid=%s, distant=%s, cross_floor=%s, votes=%d/%d need %d)",
@@ -4639,11 +4648,16 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             self._device_floor[key] = _new_fl
                         confirmed = top_room
 
-        # positioning_stay_put: while the votes say another room than the one shown, the confidence is the shown one's.
-        if _still is not None and counts and confirmed and top_room != confirmed:
+        # closed_doors_are_walls: a shut door holds a move back for as long as what is heard says the room beyond it,
+        # also on the polls the vote does not reach the gate.
+        if not _door_held and _said and confirmed and _said != confirmed and self._door_holds(confirmed, _said):
+            _door_held = True
+        # positioning_stay_put, and a move a shut door held back: while the votes say another room than the one shown,
+        # the confidence is the shown one's...
+        if (_still is not None or _door_held) and counts and confirmed and top_room != confirmed:
             confidence = round(counts.get(confirmed, 0) / vote_window, 2)
         # ...and nothing is learned of a room while what is heard says another.
-        if _still is not None and _said and _said != confirmed:
+        if (_still is not None and _said and _said != confirmed) or _door_held:
             _adaptive_on = False
         self._confirmed_room[key] = confirmed
         self._room_confidence[key] = confidence
@@ -4972,14 +4986,15 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _QUIET_COUNTS["presence:choice_setting"] += 1
             return False
 
-    def _room_link(self, a: str | None, b: str | None, seconds: float | None, who: str | None = None) -> str | None:
+    def _room_link(self, a: str | None, b: str | None, seconds: float | None) -> str | None:
         """positioning_room_connections: what a move from a to b is on the house's room-connection graph
         (room_graph.Graph.level: near, divider, far, see), or None: the setting is off, the house's own test has not
         found the graph better (fabric_refresh.py), the links changed since, or the graph knows neither room there.
         The graph is made again when what it is made of changes, by content: the links, which spots judged them (and so
         which of them it reads), the radio model run that judged them (made with the rooms as drawn then), or the rooms'
         centres (a room redrawn, or moved to another floor). With closed_doors_are_walls on too, the doors read shut
-        now are walls (_shut_doors); who: the device moving, for the report."""
+        now are walls (_shut_doors), and where one turned the move from near to far, _door_why says so."""
+        self._door_why = None
         try:
             from . import room_connections as _rc  # noqa: PLC0415
             got_links = _rc.usable(self.hass)
@@ -5001,16 +5016,20 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             g = got[1]
             shut = self._shut_doors(g, links)
             lvl = g.level(a, b, seconds=seconds, shut=shut)
-            if shut and lvl in ("far", "see"):
-                self._door_turn(who, g, a, b, seconds, shut)
+            if shut and lvl in ("far", "see") and a and b:
+                ids = g.shut_between(a, b, shut)
+                was = g.level(a, b, seconds=seconds) if ids else None
+                if was in ("near", "divider"):
+                    self._door_why = (was, ids, shut)
             return lvl
         except Exception:
             _QUIET_COUNTS["presence:room_link"] += 1
             return None
 
-    def door_confirmed(self, eid: str) -> tuple[bool, float] | None:
+    def door_confirmed(self, eid: str) -> tuple[bool, float, Any] | None:
         """A linked sensor's reading as the walls take it this poll (unflipped, through the 2-poll debounce of
-        _resolve_door_attenuation) and since when, or None: not on a map wall, unreadable this poll, or not confirmed."""
+        _resolve_door_attenuation), since when, and its device_class; None: not on a map wall, unreadable this poll, or
+        not confirmed."""
         return self._door_read.get(eid)
 
     def _shut_doors(self, graph: Any, links: list[dict]) -> dict[str, float]:
@@ -5031,15 +5050,20 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._door_did.append("not_alone")
         return got[1]
 
-    def _door_turn(self, key: str | None, graph: Any, a: str | None, b: str | None, seconds: float | None,
-                   shut: dict[str, float]) -> None:
-        """A move a shut door turned from near to far, once per device, door and closing (for the opt-in report)."""
-        if not key or not a or not b or not self.is_identified_object(key):
-            return
-        if graph.level(a, b, seconds=seconds) not in ("near", "divider"):
+    def _door_holds(self, a: str, b: str) -> bool:
+        """closed_doors_are_walls: whether a shut door is all that makes a move from a to b far (False while it is off)."""
+        from . import room_connections as _rc  # noqa: PLC0415
+        if not _rc.closed_on(self.hass):
+            return False
+        self._room_link(a, b, None)
+        return self._door_why is not None
+
+    def _door_hold(self, key: str, ids: list[str], shut: dict[str, float]) -> None:
+        """A move a shut door held back, once per device, door and closing (for the opt-in report)."""
+        if not self.is_identified_object(key):
             return
         mine = self._door_turned.setdefault(key, {})
-        for i in graph.shut_between(a, b, shut):
+        for i in ids:
             if mine.get(i) != shut[i]:
                 mine[i] = shut[i]
                 self._door_did.append("held")
@@ -5060,7 +5084,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             for level in ("far", "see"):
                 if level in did:
                     bump(self.hass, f"room_connections:held_{level}", did.count(level))
-        # closed_doors_are_walls: the doors are read again next poll; a move a shut door turned far, and a day a door
+        # closed_doors_are_walls: the doors are read again next poll; a move a shut door held back, and a day a door
         # tied to a sensor had another way beside it (so shutting it alone never turns a move far).
         self._doors_shut = None
         did, self._door_did = self._door_did, []
@@ -5664,22 +5688,21 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     _confirmed = _reading
                 self._door_debounce[_eid] = (_reading, _count, _confirmed)
                 confirmed[_eid] = _confirmed
-                changed[_eid] = getattr(_state, "last_changed", None)
+                changed[_eid] = (getattr(_state, "last_changed", None), (_state.attributes or {}).get("device_class"))
             except Exception as _door_err:
                 _QUIET_COUNTS["presence:resolve_door_attenuation"] += 1
                 _LOGGER.debug("Door attenuation resolve for %s failed: %s", _eid, _door_err)
         # The confirmed readings for closed_doors_are_walls, each with when it began: kept from the last poll while the
         # same, else the state's last_changed (when the reading now confirmed came in).
-        _read: dict[str, tuple[bool, float]] = {}
+        _read: dict[str, tuple[bool, float, Any]] = {}
         for _eid, _confirmed in confirmed.items():
             if _confirmed is None:
                 continue
+            _lc, _dc = changed.get(_eid) or (None, None)
             _was = self._door_read.get(_eid)
-            if _was is not None and _was[0] == _confirmed:
-                _read[_eid] = _was
-            else:
-                _lc = changed.get(_eid)
-                _read[_eid] = (_confirmed, _lc.timestamp() if isinstance(_lc, datetime) else time.time())
+            _since = _was[1] if _was is not None and _was[0] == _confirmed else (
+                _lc.timestamp() if isinstance(_lc, datetime) else time.time())
+            _read[_eid] = (_confirmed, _since, _dc if isinstance(_dc, str) else None)
         self._door_read = _read
         for _bar in self._rf_barriers:
             _eid = _bar.get("linked_entity_id")

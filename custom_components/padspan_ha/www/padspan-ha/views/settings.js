@@ -1329,7 +1329,8 @@ function _settingsPresence(ctx, el){
           const inp = el("input", { type: "number", min: "10", max: "600", step: "10", style: inpStyle,
             value: String(settings.closed_doors_delay_s != null ? Number(settings.closed_doors_delay_s) : 60) });
           inp.addEventListener("change", async () => {
-            const v = Math.max(10, Math.min(600, parseFloat(inp.value) || 60));
+            const n = parseFloat(inp.value);
+            const v = Number.isFinite(n) ? Math.max(10, Math.min(600, n)) : 60;
             inp.value = String(v);
             try {
               await ctx.actions.settingsSet({ closed_doors_delay_s: v });
@@ -1337,8 +1338,8 @@ function _settingsPresence(ctx, el){
             } catch (e) { ctx.toast(t("Failed to save"), true); }
           });
           return el("div", { style: "display:flex;align-items:center;gap:8px;margin:6px 0 0;font-size:12px" }, [
-            el("span", { class: "muted" }, t("A door counts as a wall once shut for")), inp,
-            el("span", { class: "muted" }, t("seconds (10 to 600)")),
+            el("span", { class: "muted" }, t("A door counts as a wall once shut longer than")), inp,
+            el("span", { class: "muted" }, t("seconds (10 to 600, and never less than the Room Change Delay)")),
           ]);
         })()],
       // i18n part: tracking

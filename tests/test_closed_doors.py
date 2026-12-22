@@ -29,16 +29,19 @@ WALL = {"id": "w1", "name": "Pantry door", "floor_id": "g", "points_m": [[2.5, -
         "linked_entity_id": EID}
 
 
-def _coord(on=True, rooms_on=True, links=LINKS, reads=None, delay=None, wall=WALL):
-    """reads: {entity id: (open, unflipped; seconds since that reading began)}, as the walls' resolver confirmed them."""
+def _coord(on=True, rooms_on=True, links=LINKS, reads=None, delay=None, wall=WALL, rcd=None):
+    """reads: {entity id: (open, unflipped; seconds since that reading began)}, as the walls' resolver confirmed them
+    (a door contact sensor)."""
     c = V._coord(on=rooms_on, links=links)
     st = c.hass.data[DOMAIN][DATA_SETTINGS]
     st.data["closed_doors_are_walls"] = on
     if delay is not None:
         st.data["closed_doors_delay_s"] = delay
+    if rcd is not None:
+        st.data["room_change_delay_s"] = rcd
     c.hass.data[DOMAIN][DATA_MODEL].rf_barriers_m = lambda: [dict(wall)]
     reads = SHUT_LONG if reads is None else reads
-    c._door_read = {e: (r, time.time() - ago) for e, (r, ago) in reads.items()}
+    c._door_read = {e: (r, time.time() - ago, "door") for e, (r, ago) in reads.items()}
     c.hass.states.get = lambda eid: pytest.fail(f"read {eid} again: the walls' confirmed reading is the one used")
     return c
 
@@ -128,10 +131,24 @@ def _confirmed(table):
 
 def test_the_delay_counts_from_when_the_confirmed_reading_began():
     sensors = {"d": (EID, False)}
-    assert rg.closed_doors(sensors, _confirmed({EID: (False, 1000.0)}), 1059.0, 60.0) == {}
-    assert rg.closed_doors(sensors, _confirmed({EID: (False, 1000.0)}), 1060.0, 60.0) == {"d": 1000.0}
-    assert rg.closed_doors(sensors, _confirmed({EID: (False, 1000.0)}), 1010.0, 10.0) == {"d": 1000.0}
-    assert rg.closed_doors(sensors, _confirmed({EID: (True, 0.0)}), 1e9, 60.0) == {}              # open
+    assert rg.closed_doors(sensors, _confirmed({EID: (False, 1000.0, "door")}), 1060.0, 60.0) == {}   # longer than
+    assert rg.closed_doors(sensors, _confirmed({EID: (False, 1000.0, "door")}), 1060.5, 60.0) == {"d": 1000.0}
+    assert rg.closed_doors(sensors, _confirmed({EID: (False, 1000.0, "door")}), 1011.0, 10.0) == {"d": 1000.0}
+    assert rg.closed_doors(sensors, _confirmed({EID: (True, 0.0, "door")}), 1e9, 60.0) == {}              # open
+
+
+@pytest.mark.parametrize("eid,device_class,door", [
+    ("binary_sensor.d", None, True), ("binary_sensor.d", "door", True), ("binary_sensor.d", "opening", True),
+    ("binary_sensor.d", "garage_door", True), ("binary_sensor.d", "window", True),
+    ("binary_sensor.d", "motion", False), ("binary_sensor.d", "occupancy", False),
+    ("cover.d", "door", True), ("cover.d", "garage", True), ("cover.d", "gate", True),
+    ("cover.d", "blind", False), ("cover.d", "shade", False), ("cover.d", "curtain", False), ("cover.d", None, False),
+    ("switch.d", None, False), ("input_boolean.d", None, False),
+])
+def test_only_a_contact_sensor_or_a_door_cover_stands_for_a_door(eid, device_class, door):
+    assert rg.door_like(eid, device_class) is door
+    got = rg.closed_doors({"d": (eid, False)}, _confirmed({eid: (False, 0.0, device_class)}), 1e9, 10.0)
+    assert bool(got) is door
 
 
 def test_no_confirmed_reading_leaves_the_door_walkable():
@@ -148,7 +165,8 @@ def test_no_confirmed_reading_leaves_the_door_walkable():
     ("cover.garage", True, True, False),
 ])
 def test_each_door_takes_the_reading_its_own_way(eid, inverted, reading, shut):
-    got = rg.closed_doors({"d": (eid, inverted)}, _confirmed({eid: (reading, 0.0)}), 1e9, 10.0)
+    dc = "garage" if eid.startswith("cover.") else "door"
+    got = rg.closed_doors({"d": (eid, inverted)}, _confirmed({eid: (reading, 0.0, dc)}), 1e9, 10.0)
     assert bool(got) is shut
 
 
@@ -178,8 +196,8 @@ T0 = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(hours=2)   # 
 @pytest.mark.parametrize("eid,inverted,shut_state,open_state,attrs", [
     (EID, False, "off", "on", {}),
     (EID, True, "on", "off", {}),
-    ("cover.garage", False, "closed", "open", {}),
-    ("cover.garage", True, "closed", "opening", {}),          # moving: open; Invert means nothing to a cover
+    ("cover.garage", False, "closed", "open", {"device_class": "garage"}),
+    ("cover.garage", True, "closed", "opening", {"device_class": "garage"}),   # moving: open; Invert: nothing to a cover
 ])
 def test_the_doors_read_the_walls_confirmed_reading_and_never_disagree(eid, inverted, shut_state, open_state, attrs):
     wall = {**WALL, "linked_entity_id": eid, "invert_state": inverted}
@@ -213,7 +231,7 @@ def test_the_closed_since_time_is_kept_while_the_confirmed_reading_stays():
     _poll(c, EID, "off", T0)
     _poll(c, EID, "off", T0)
     _poll(c, EID, "off", T0 + timedelta(hours=1))           # the state's last_changed moved (an attribute, a restart)
-    assert c.door_confirmed(EID) == (False, T0.timestamp())
+    assert c.door_confirmed(EID) == (False, T0.timestamp(), None)
 
 
 @pytest.mark.parametrize("state", ["unavailable", "unknown", None])
@@ -248,7 +266,10 @@ def test_in_the_vote_a_shut_door_is_far_and_an_open_one_near():
     assert _coord(reads=SHUT_LONG)._room_link("Kitchen", "Pantry", 999.0) == "far"
     assert _coord(reads=OPEN)._room_link("Kitchen", "Pantry", 999.0) == "near"
     assert _coord(reads={EID: (False, 30)})._room_link("Kitchen", "Pantry", 999.0) == "near"       # not yet 60 s
-    assert _coord(reads={EID: (False, 30)}, delay=20)._room_link("Kitchen", "Pantry", 999.0) == "far"
+    assert _coord(reads={EID: (False, 30)}, delay=20)._room_link("Kitchen", "Pantry", 999.0) == "near"   # RCD 40
+    assert _coord(reads={EID: (False, 30)}, delay=20, rcd=10)._room_link("Kitchen", "Pantry", 999.0) == "far"
+    assert _coord(reads={EID: (False, 90)}, delay=60, rcd=120)._room_link("Kitchen", "Pantry", 999.0) == "near"
+    assert _coord(reads={EID: (False, 130)}, delay=60, rcd=120)._room_link("Kitchen", "Pantry", 999.0) == "far"
     assert _coord(reads={})._room_link("Kitchen", "Pantry", 999.0) == "near"
     inv = _coord(reads={EID: (True, 3600)}, wall={**WALL, "invert_state": True})
     assert inv._room_link("Kitchen", "Pantry", 999.0) == "far"
@@ -306,38 +327,110 @@ def _reported(monkeypatch):
     return got
 
 
-def test_a_turned_move_is_counted_once_per_device_door_and_closing(monkeypatch):
+def _step(w, readings):
+    """One poll of the walk, and the report's hand-over after it, as the coordinator does after each poll."""
+    room = w.poll(readings)
+    w.c._count_room_links()
+    return room
+
+
+def _walk_over(c, start, to, readings, most=20, w=None):
+    """Settled at start, then polls until shown in to: how many. w: a walk to go on with (its clock runs on)."""
+    w = w or V._Walk(c)
+    for _ in range(40):
+        _step(w, start)
+    for n in range(1, most + 1):
+        if _step(w, readings) == to:
+            return n
+    return most + 1
+
+
+def test_a_held_move_is_counted_once_per_device_door_and_closing(monkeypatch):
     got = _reported(monkeypatch)
     c = _coord(reads=SHUT_LONG)
     monkeypatch.setattr(c, "is_identified_object", lambda key: True)
-    for _ in range(3):
-        assert c._room_link("Kitchen", "Pantry", 999.0, "dev") == "far"
-        assert c._room_link("Kitchen", "Pantry", 999.0, "other") == "far"
-        c._count_room_links()
-    assert [g for g in got if g[0] == "closed_doors:held"] == [("closed_doors:held", 2)]
-    c._door_read[EID] = (False, time.time() - 120)                                  # opened and shut again
-    c._room_link("Kitchen", "Pantry", 999.0, "dev")
-    c._count_room_links()
-    assert [g for g in got if g[0] == "closed_doors:held"] == [("closed_doors:held", 2), ("closed_doors:held", 1)]
-    assert set(c._door_turned) == {"dev"}                        # the other device's closing is over
+    w = V._Walk(c)
+    n = _walk_over(c, V.AT_KITCHEN, "Pantry", V.AT_PANTRY, w=w)
+    assert 1 < n <= 20
+    assert [g for g in got if g[0] == "closed_doors:held"] == [("closed_doors:held", 1)]
+    assert not [g for g in got if g[0].startswith("room_connections:held")]      # a door's hold is its own word
+    c._door_read[EID] = (False, time.time() - 120, "door")                        # opened and shut again
+    _walk_over(c, V.AT_PANTRY, "Kitchen", V.AT_KITCHEN, w=w)
+    assert [g for g in got if g[0] == "closed_doors:held"] == [("closed_doors:held", 1), ("closed_doors:held", 1)]
+    assert set(c._door_turned) == {"dev"}
     c._evict_object("dev")
     assert c._door_turned == {}
 
 
-def test_a_move_far_anyway_or_a_stranger_is_not_counted(monkeypatch):
+def test_a_door_that_held_nothing_or_a_stranger_is_not_counted(monkeypatch):
     got = _reported(monkeypatch)
     c = _coord(reads=SHUT_LONG)
-    monkeypatch.setattr(c, "is_identified_object", lambda key: key == "dev")
-    c._room_link("Kitchen", "Hall", 999.0, "dev")                 # through another door: near
-    c._room_link("Kitchen", "Pantry", 999.0, "stranger")
+    monkeypatch.setattr(c, "is_identified_object", lambda key: False)
+    _walk_over(c, V.AT_KITCHEN, "Pantry", V.AT_PANTRY)                            # not one of the house's own
+    c = _coord(reads=SHUT_LONG)
+    monkeypatch.setattr(c, "is_identified_object", lambda key: True)
+    c._room_link("Kitchen", "Pantry", 999.0)                                      # far, but no move was held
     c._count_room_links()
-    assert got == []
+    assert [g for g in got if g[0] == "closed_doors:held"] == []
+
+
+def test_a_door_opening_or_shutting_in_the_middle_of_a_walk(monkeypatch):
+    _reported(monkeypatch)
+    opened, shut = _walk_over(_coord(reads=OPEN), V.AT_KITCHEN, "Pantry", V.AT_PANTRY), \
+        _walk_over(_coord(reads=SHUT_LONG), V.AT_KITCHEN, "Pantry", V.AT_PANTRY)
+    assert opened < shut
+    # Shut while the walk to the pantry is held back... then opened: the next poll reads it open, and the move is as
+    # quick as through an open door from there.
+    c = _coord(reads=SHUT_LONG)
+    w = V._Walk(c)
+    for _ in range(40):
+        _step(w, V.AT_KITCHEN)
+    assert _step(w, V.AT_PANTRY) == "Kitchen"
+    c._door_read[EID] = (True, time.time(), "door")
+    rest = 1
+    while _step(w, V.AT_PANTRY) != "Pantry":
+        rest += 1
+    assert rest < shut
+    # Open at the start, shut just now: not yet a wall (the delay), so the walk goes through as through an open door.
+    c = _coord(reads=OPEN)
+    w = V._Walk(c)
+    for _ in range(40):
+        _step(w, V.AT_KITCHEN)
+    c._door_read[EID] = (False, time.time(), "door")
+    n = 1
+    while _step(w, V.AT_PANTRY) != "Pantry":
+        n += 1
+    assert n == opened
+
+
+def test_nothing_is_learned_while_a_shut_door_holds_a_move(monkeypatch):
+    _reported(monkeypatch)
+    learned = []
+    for reads in (SHUT_LONG, OPEN):
+        c = _coord(reads=reads)
+        c.hass.data[DOMAIN][DATA_SETTINGS].data["adaptive_learning_enabled"] = True
+        monkeypatch.setattr(c, "is_identified_object", lambda key: True)
+        monkeypatch.setattr(c, "_adaptive_move", lambda key, room, t, _r=reads: learned.append((_r is SHUT_LONG, room)))
+        w = V._Walk(c)
+        for _ in range(40):
+            _step(w, V.AT_KITCHEN)
+        mark = len(learned)
+        held = []
+        while _step(w, V.AT_PANTRY) != "Pantry":
+            votes = list(c._room_votes["dev"])
+            held.append((c._room_confidence["dev"], round(votes.count("Kitchen") / len(votes), 2)))
+        # Held back: the kitchen shown is never learned from the pantry's readings, and its confidence is its own share
+        # of the votes, not the pantry's.
+        if reads is SHUT_LONG:
+            assert all(room != "Kitchen" for _s, room in learned[mark:]), learned[mark:]
+            assert held and all(got == own for got, own in held), held
+    assert any(not s and room == "Kitchen" for s, room in learned)                # learning itself goes on
 
 
 def test_a_door_with_another_way_beside_it_is_a_daily_word(monkeypatch):
     got = _reported(monkeypatch)
     c = _coord(links=LINKS + [V._lk("Kitchen", "Pantry", "opening")])
-    assert c._room_link("Kitchen", "Pantry", 999.0, "dev") == "near"
+    assert c._room_link("Kitchen", "Pantry", 999.0) == "near"
     c._count_room_links()
     assert got == [("closed_doors:not_alone", "day")]
     got.clear()
@@ -345,3 +438,7 @@ def test_a_door_with_another_way_beside_it_is_a_daily_word(monkeypatch):
     c._room_link("Kitchen", "Pantry", 999.0)
     c._count_room_links()
     assert ("closed_doors:not_alone", "day") not in got
+    # Two doors between them, each with its sensor: shutting both makes the move far, so neither is "not alone".
+    second = {**V._lk("Pantry", "Kitchen", "door"), "id": "rc_second", "from": "wall:w2"}
+    g = _graph(LINKS + [second])
+    assert not g.shared_doors({DOOR["id"]: 1, "rc_second": 1}) and g.shared_doors({DOOR["id"]: 1})

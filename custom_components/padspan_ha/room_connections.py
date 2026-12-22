@@ -102,9 +102,12 @@ def door_sensors(hass: HomeAssistant, links: list[dict]) -> dict[str, tuple[str,
 def closed_doors(hass: HomeAssistant, sensors: dict[str, tuple[str, bool]], confirmed: Any,
                  now: float | None = None) -> dict[str, float]:
     """room_graph.closed_doors on the readings the map's walls take (confirmed: the coordinator's door_confirmed), with
-    the owner's delay."""
-    st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
-    return rg.closed_doors(sensors, confirmed, time.time() if now is None else now, closed_delay_s(getattr(st, "data", None)))
+    the owner's delay, never shorter than the Room Change Delay: a door shut just after a person went through is no wall
+    before the vote could have moved them."""
+    from .presence_rules import room_change_delay_s  # noqa: PLC0415
+    data = getattr(hass.data.get(DOMAIN, {}).get(DATA_SETTINGS), "data", None) or {}
+    delay = max(closed_delay_s(data), room_change_delay_s(data))
+    return rg.closed_doors(sensors, confirmed, time.time() if now is None else now, delay)
 
 
 def house(mdl: Any) -> rg.House:

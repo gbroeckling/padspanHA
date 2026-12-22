@@ -52,14 +52,15 @@ move falls with each door in between, and never reaches zero):
            geometry handed to Graph), a link's own saved floors only for a room drawn nowhere.
 
 **Closed doors are walls** (closed_doors_are_walls, off by default, read only while positioning_room_connections is
-on): a link is walkable (walkable()) unless it is a loft, or a door whose sensor has read shut for the owner's delay or
-longer (closed_doors(): the sensor tied to the link by what it was derived from, door_sensors(); its reading the one the
-map's walls take, confirmed once a poll by the coordinator (_resolve_door_attenuation: materials.opening_open, a 2-poll
-debounce) and turned by the wall's own Invert (materials.as_read; covers never); the delay from when that confirmed
-reading began, the state's last change). A pair whose only walkable
-links are such doors is "far" while they stay shut, touching or not: the vote's own far step, every vote in the window,
-and nothing more, so steady evidence still moves a person through. A door tied to no sensor, or one whose sensor reads
-neither open nor shut (unavailable), stays walkable. Off, level() is what it always was.
+on): a link is walkable (walkable()) unless it is a loft, or a door whose sensor has read shut for longer than the
+owner's delay, never shorter than the Room Change Delay (closed_doors(): the sensor tied to the link by what it was
+derived from, door_sensors(); its reading the one the map's walls take, confirmed once a poll by the coordinator
+(_resolve_door_attenuation: materials.opening_open, a 2-poll debounce) and turned by the wall's own Invert
+(materials.as_read; covers never); the delay from when that confirmed reading began, the state's last change; only a
+contact sensor or a door, garage door or gate cover, door_like()). A pair whose only walkable links are such doors is
+"far" while they stay shut, touching or not: the vote's own far step, every vote in the window, and nothing more, so
+steady evidence still moves a person through; while it holds a move back nothing is learned. A door tied to no sensor,
+or one whose sensor reads neither open nor shut (unavailable), stays walkable. Off, level() is what it always was.
 
 No room and no house is special-cased: the levels come from the links' kinds and the hops alone, and the steps are the
 vote's own. Whether a house uses it is learnt from that house: judge() replays both rules over its own spots and it is
@@ -793,21 +794,36 @@ def door_sensors(links: list[dict], barriers: Any = (), openings: Any = None) ->
     return out
 
 
+# What can stand for a door: a contact sensor (binary_sensor of these classes, or none) or a cover of these. A blind,
+# a shade, a curtain or a motion sensor never does.
+DOOR_CONTACT_CLASSES = frozenset({"door", "opening", "garage_door", "window"})
+DOOR_COVER_CLASSES = frozenset({"door", "garage", "gate"})
+
+
+def door_like(entity_id: str, device_class: Any) -> bool:
+    """Whether a linked entity can say a door is shut: a contact sensor or a door, garage door or gate cover."""
+    if entity_id.startswith("binary_sensor."):
+        return device_class is None or device_class in DOOR_CONTACT_CLASSES
+    return entity_id.startswith("cover.") and device_class in DOOR_COVER_CLASSES
+
+
 def closed_doors(sensors: dict[str, tuple[str, bool]], confirmed: Callable[[str], Any], now: float,
                  delay_s: float) -> dict[str, float]:
     """{door link id: since when it reads shut}: each tied door (door_sensors()) whose sensor's confirmed reading, as
     the map's walls take it (confirmed(entity id) -> (open, unflipped, from materials.opening_open through the
-    coordinator's 2-poll debounce; since when that reading began) or None), is shut as the door takes it
-    (materials.as_read: its Invert, a cover never flipped) and has been for delay_s or longer. No confirmed reading
-    (unavailable, unknown, a lock's word, a sensor on no map wall): the door stays walkable."""
+    coordinator's 2-poll debounce; since when that reading began; its device_class) or None), is shut as the door takes
+    it (materials.as_read: its Invert, a cover never flipped) and has been for longer than delay_s. No confirmed reading
+    (unavailable, unknown, a lock's word, a sensor on no map wall), or a sensor that is no door (door_like): the door
+    stays walkable."""
     from .materials import as_read  # noqa: PLC0415
     out: dict[str, float] = {}
     for lid, (eid, inverted) in sensors.items():
         got = confirmed(eid)
         if not got:
             continue
-        reading, since = got
-        if as_read(eid, reading, inverted) is False and since is not None and now - since >= delay_s:
+        reading, since, device_class = got
+        if (door_like(eid, device_class) and as_read(eid, reading, inverted) is False and since is not None
+                and now - since > delay_s):
             out[lid] = since
     return out
 
@@ -905,9 +921,10 @@ class Graph:
         return [i for k, i in self.ways.get(frozenset((a, b)), ()) if k == "door" and i in shut]
 
     def shared_doors(self, ids: Any) -> bool:
-        """Whether any of these door links shares its two rooms with another walkable link, so that shutting it alone
-        never makes a move between them far."""
-        return any(len(w) > 1 and any(k == "door" and i in ids for k, i in w) for w in self.ways.values())
+        """Whether any of these door links (the ones tied to a sensor) shares its two rooms with a walkable link that
+        is none of them, so that shutting the doors never makes a move between them far."""
+        return any(any(k == "door" and i in ids for k, i in w) and any(not (k == "door" and i in ids) for k, i in w)
+                   for w in self.ways.values())
 
     def level(self, a: str | None, b: str | None, *, seconds: float | None = None, shut: Any = ()) -> str | None:
         """What a move from a to b is (LEVELS), or None where the graph knows nothing of either room on their floor, or
