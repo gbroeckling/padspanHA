@@ -87,6 +87,10 @@ nicht „küche“.</li>
 <p>Für Räume braucht also jeder Raum, den du unterscheiden willst, einen Bereich in Home Assistant und
 darin einen Empfänger mit diesem Bereich. Ein Raum, den du nur auf der Karte haben willst (ein
 Abstellraum, ein Flur), braucht einen Bereich und einen Umriss, aber keinen Empfänger.</p>
+<p>Ein Schrankraum kann im Umriss seines Schlafzimmers gezeichnet sein. Wo Umrisse sich überlagern, ist
+der Raum eines Geräts der zuerst gezeichnete, sodass der Schrankraum vielleicht nie erscheint. Schalte
+<b>Ein Raum, der in einem anderen gezeichnet ist, hat Vorrang</b> ein (<b>Einstellungen → Ortung →
+Positionierungsoptionen</b>, standardmäßig aus), dann hat der kleinste Raum um ein Gerät Vorrang.</p>
 <p><b>Bereiche anlegen</b> in Home Assistant: <b>Einstellungen → Bereiche, Labels &amp; Zonen</b>. Hat Home
 Assistant noch keine Bereiche, sagt die Karte <b>Wer ist wo</b> in der Übersicht das.</p>
 <p><b>Einen aus PadSpan anlegen.</b> Zeichnest du Räume in <b>Karten → Bearbeiten</b> und hat die Etage des
@@ -129,7 +133,7 @@ Farbe (<b>Room colour, on every map</b>) und:</p>
   <tr><td><b>Outline</b></td><td><b>Drawn</b> oder <b>Not drawn</b>. <b>Draw outline</b> oder <b>Edit outline</b> öffnet den Umriss auf seinem Grundriss in Karten.</td></tr>
   <tr><td><b>Ceiling height (m)</b></td><td>1,5 bis 30 m, oder leer für die Höhe der Etage. <b>Save height</b>.</td></tr>
   <tr><td><b>Split level (m up or down)</b></td><td>Für einen Raum ein paar Stufen höher oder tiefer: bis 3 m höher, 1,5 m tiefer, oder leer für gleiche Höhe mit seiner Etage.</td></tr>
-  <tr><td><b>Kind of space</b></td><td>Für einen Raum auf einer Etage des Hauses: drinnen, oder eine überdachte oder offene Terrasse. <b>Work it out</b> errät es aus dem Haus.</td></tr>
+  <tr><td><b>Kind of space</b></td><td>Für einen Raum auf einer Etage des Hauses: drinnen, oder eine überdachte oder offene Terrasse. <b>Work it out</b> errät es aus dem Haus. Ist <b>Decks und Terrassen zählen als draußen</b> an (<b>Einstellungen → Ortung → Positionierungsoptionen</b>), ist eine Terrasse auch für die Positionierung draußen, wie die Räume eines Stockwerks „Draußen“.</td></tr>
   <tr><td><b>Surface</b></td><td>Für einen Raum draußen: was die 3D-Ansicht auf seinem Boden zeichnet.</td></tr>
   <tr><td><b>Receivers</b></td><td>Die Empfänger darin. <b>See receivers</b> öffnet den Bildschirm Empfänger.</td></tr>
   <tr><td><b>In it now</b></td><td>Wer gerade darin ist, oder <b>Nobody</b>.</td></tr>

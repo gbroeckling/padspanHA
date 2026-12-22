@@ -30,20 +30,41 @@ Each material is one number, in dB: more dB, more signal lost going through it.
 | Material | Loss | What it's for |
 |---|---|---|
 | **Open (Loft) — no wall** | 0 dB | No wall: an opening to the floor above or below, or a room edge with no wall on it. |
+| **Interior stud wall** | 3 dB | Drywall or plaster on wood or metal studs: most walls inside a house. |
+| **Clear glass** | 3 dB | An ordinary window or glass wall. The 3D house draws it as a window. |
 | **Brick** | 4 dB | A single brick or block wall. |
 | **Custom** | 6 dB, or what you set | Anything else. A wall with no material counts as Custom 6 dB. |
+| **Outside wall** | 8 dB | An outside wall of ordinary build: siding or veneer, sheathing, insulation, drywall. |
 | **Concrete** | 8 dB | Poured concrete, foundation walls. |
-| **Metal** | 12 dB | Steel doors, metal studs, foil-backed insulation, plaster on wire mesh. |
+| **Metal** | 12 dB | Steel doors, metal studs, a garage door, an appliance wall. |
+| **Low-E glass** | 15 dB | Energy-saving coated (metallised) glass. The 3D house draws it as a window. |
+| **Outside wall, energy-efficient or stucco on mesh** | 16 dB | An outside wall with foil-backed insulation or metallised glass, or stucco on metal lath. |
 
 Pick **Custom** and a **Loss through it** box appears (0 to 30 dB). Set it before you draw.
 
-These are round starting numbers, not measurements of your house. They are on the gentle side on
-purpose: Bluetooth gets round a lot of walls through doorways, gaps and ceilings, so the loss
-PadSpan sees is usually less than the wall alone would cost.
+These are starting numbers, not measurements of your house. Brick, Concrete, Metal and Custom keep
+the numbers they always had. The others come from published measurements at 2.4 GHz: an interior
+stud wall between NIST's figure for two sheets of drywall and a planning vendor's for a drywall
+partition; the two outside walls from the ITU's building entry loss for ordinary and
+energy-efficient buildings; the glass from vendor tables and a European study of coated glass in
+whole houses. They are on the gentle side on purpose: Bluetooth gets round a lot of walls through
+doorways, gaps and ceilings, so the loss PadSpan sees is usually less than the wall alone would cost.
+
+A wall keeps the number it was drawn with: a new material in the list, or a new starting number,
+never changes a wall you already drew.
+
+**Learning what your walls cost.** Walls keep the number you pick. With **Learn what each kind of
+wall costs** on (**Settings → Tracking → Positioning Choices**, off by default), PadSpan also learns,
+from your calibration points and your robovac's readings, how much more or less each kind of wall
+costs in your house: inside walls, outside walls, glass, brick and concrete, metal, and walls with
+your own number. That is one correction per kind, never one per wall (a house's readings are too few
+to tell each wall apart), at most 8 dB either way, and none at all for a kind too few readings
+cross. PadSpan tests it on your own spots, each kept out of the learning, and uses it only where
+they are placed clearly better with it; **Calibration → Model** says what it found. Your walls and
+calibration points are never changed.
 
 **Floors are different.** Each floor between two places starts at 10 dB, and PadSpan learns the
-real figure for each pair of floors from your own data once it has enough. Walls aren't learned:
-it is the number you pick.
+real figure for each pair of floors from your own data once it has enough.
 
 ## Is my house anywhere near that?
 

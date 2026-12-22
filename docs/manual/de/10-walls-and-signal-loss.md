@@ -32,21 +32,44 @@ Jedes Material ist eine Zahl, in dB: mehr dB, mehr Signal geht beim Durchgang ve
 | Material | Verlust | Wofür |
 |---|---|---|
 | **Offen (Galerie) — keine Wand** | 0 dB | Keine Wand: eine Öffnung zur Etage darüber oder darunter, oder eine Raumkante, an der keine Wand ist. |
+| **Innenwand (Gipskarton auf Ständern)** | 3 dB | Gipskarton oder Putz auf Holz- oder Metallständern: die meisten Wände in einem Haus. |
+| **Klarglas** | 3 dB | Ein gewöhnliches Fenster oder eine Glaswand. Das 3D-Haus zeichnet es als Fenster. |
 | **Ziegel** | 4 dB | Eine einschalige Wand aus Ziegeln oder Mauersteinen. |
 | **Eigene** | 6 dB, oder was du einstellst | Alles andere. Eine Wand ohne Material zählt als Eigene mit 6 dB. |
+| **Außenwand** | 8 dB | Eine Außenwand gewöhnlicher Bauart: Verkleidung, Beplankung, Dämmung, Gipskarton. |
 | **Beton** | 8 dB | Gegossener Beton, Fundamentwände. |
-| **Metall** | 12 dB | Stahltüren, Metallständer, alukaschierte Dämmung, Putz auf Drahtgeflecht. |
+| **Metall** | 12 dB | Stahltüren, Metallständer, ein Garagentor, eine Gerätewand. |
+| **Low-E-Glas (Wärmeschutzglas)** | 15 dB | Beschichtetes (metallisiertes) Energiesparglas. Das 3D-Haus zeichnet es als Fenster. |
+| **Außenwand, energieeffizient oder Putz auf Metallgitter** | 16 dB | Eine Außenwand mit alukaschierter Dämmung oder metallisiertem Glas, oder Putz auf Streckmetall. |
 
 Wähle **Eigene**, und ein Feld **Dämpfung** erscheint (0 bis 30 dB). Stell es ein, bevor du
 zeichnest.
 
-Das sind runde Startwerte, keine Messungen deines Hauses. Sie sind absichtlich eher sanft: Bluetooth
-kommt durch Türöffnungen, Spalten und Decken um viele Wände herum, also ist der Verlust, den PadSpan
-sieht, meist kleiner, als die Wand allein kosten würde.
+Das sind Startwerte, keine Messungen deines Hauses. Ziegel, Beton, Metall und Eigene behalten die
+Zahlen, die sie immer hatten. Die anderen stammen aus veröffentlichten Messungen bei 2,4 GHz: die
+Innenwand zwischen dem Wert des NIST für zwei Gipskartonplatten und dem eines Planungsanbieters für
+eine Trennwand; die beiden Außenwände aus der Gebäudeeintrittsdämpfung der ITU für gewöhnliche und
+energieeffiziente Gebäude; das Glas aus Herstellertabellen und einer europäischen Studie über
+beschichtetes Glas in ganzen Häusern. Sie sind absichtlich eher sanft: Bluetooth kommt durch
+Türöffnungen, Spalten und Decken um viele Wände herum, also ist der Verlust, den PadSpan sieht, meist
+kleiner, als die Wand allein kosten würde.
+
+Eine Wand behält die Zahl, mit der sie gezeichnet wurde: Ein neues Material in der Liste oder ein
+neuer Startwert ändert nie eine Wand, die du schon gezeichnet hast.
+
+**Lernen, was deine Wände kosten.** Wände behalten die Zahl, die du wählst. Ist **Lernen, was jede
+Wandart kostet** an (**Einstellungen → Ortung → Positionierungsoptionen**, standardmäßig aus), lernt
+PadSpan außerdem aus deinen Kalibrierpunkten und den Messwerten deines Saugroboters, wie viel mehr
+oder weniger jede Wandart bei dir kostet: Innenwände, Außenwände, Glas, Ziegel und Beton, Metall und
+Wände mit eigenem Wert. Das ist eine Korrektur je Wandart, nie eine je Wand (die Messwerte eines Hauses
+reichen nicht, um jede Wand einzeln zu unterscheiden), höchstens 8 dB in jede Richtung, und gar keine
+für eine Wandart, durch die zu wenige Messwerte gehen. PadSpan prüft sie an deinen eigenen Stellen,
+jede aus dem Lernen herausgehalten, und nutzt sie nur, wo diese damit deutlich besser platziert
+werden; **Kalibrierung → Modell** zeigt das Ergebnis. Deine Wände und Kalibrierpunkte werden nie
+geändert.
 
 **Etagen sind anders.** Jede Etage zwischen zwei Orten beginnt mit 10 dB, und PadSpan lernt den
-echten Wert für jedes Etagenpaar aus deinen eigenen Daten, sobald es genug davon hat. Wände werden
-nicht gelernt: Es gilt die Zahl, die du wählst.
+echten Wert für jedes Etagenpaar aus deinen eigenen Daten, sobald es genug davon hat.
 
 ## Kommt mein Haus da ungefähr hin?
 
