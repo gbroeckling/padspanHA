@@ -1341,6 +1341,27 @@ function word(kind, k) {
         undone: "a kept loft undone", refused_not_lined_up: "Keep refused: the scan not lined up yet", refused_no_floor: "Keep refused: no floor at the loft's height",
         refused_name: "Keep refused: the name already a room's", refused_backup_failed: "Keep refused: the safety backup failed",
         refused_failed: "Keep refused: it failed and was put back" }[b] || b}`;
+      // More of each RoomPlan file, a scan's stairs, scan history and the floor-stacking check (2026-12-21).
+      if (a === "scan_storey") return `A room scan's storeys: ${{ asked: "a scan of several storeys asked which is this floor", drawn: "a storey of such a scan drawn",
+        picked: "...the storey picked when asked", linked: "...known from the same file drawn on another floor", others_matched: "its other storeys matched to floors",
+        curve_arc: "a curved wall drawn as its arc", curve_chord: "a curved wall left as its chord (its arc couldn't be placed)",
+        labels_named: "a scan whose room labels name rooms of the floor", label_used: "a scanned outline taken by its label" }[b] || b}`;
+      if (a === "scan_stairs") return `Stairs a room scan shows: ${{ found: "a scan with stairs", kept: "stairs kept in the 3D house", not_stairs: "set aside (Not stairs)",
+        undone: "a Keep undone", refused_not_lined_up: "Keep refused: the scan not lined up yet", refused_no_floor: "Keep refused: no floor where they lead",
+        refused_off: "Keep refused: Live Aboard off", refused_not_allowed: "Keep refused: no Pro or Advanced map creation",
+        refused_already: "Keep refused: already in the 3D house", refused_backup_failed: "Keep refused: the safety backup failed",
+        refused_failed: "Keep refused: it failed and was put back" }[b] || b}`;
+      if (a === "scan_history") return `Scan history: ${{ record: "a scan's record kept", rescan: "a new scan of a room or floor scanned before", compared: "a new scan's comparison opened",
+        lined_up: "...lined up on the older scan's walls", not_lined_up: "...not lined up on them", walls_moved: "...walls moved", doors_changed: "...doors new or gone",
+        taken: "a room's outline taken from the new scan", kept_drawn: "a room kept as drawn", undone: "an answer undone",
+        refused_no_outline: "a take refused: no outline of that room alone", refused_backup_failed: "a take refused: the safety backup failed",
+        refused_failed: "a take refused: it failed and was put back" }[b] || b}`;
+      if (a === "floor_stack") return `Floor stacking: ${{ seen_offset: "a floor said to sit off the one below (page loads)", seen_lined_up: "the floors said to line up (page loads)",
+        seen_unsure: "the check unsure (page loads)", seen_none: "nothing to check by (page loads)", moved: "a floor moved", moved_by_scan: "...as a scan of both storeys said",
+        moved_by_stairs: "...as the stairwells said", moved_by_outline: "...as the outside walls said", shift_lt20: "...by under 20 cm", shift_20_50: "...by 20 to 50 cm",
+        shift_gt50: "...by over 50 cm", turned: "...turned too", moved_warned: "...after a warning", undone: "a move undone",
+        undo_refused: "an Undo refused (a plan moved again since)", refused_nothing: "a move refused: nothing to move",
+        refused_backup_failed: "a move refused: the safety backup failed", refused_failed: "a move refused: it failed and was put back" }[b] || b}`;
       if (a === "rough_plan") return `No floor plan: ${{ opened: "the ways to get one opened", have: "\"a drawing you already have\" opened", scan: "the LiDAR room scan opened",
         vacuum: "the robovac's map opened", sketch: "\"draw it yourself\" opened", blank: "the blank floor opened", walk: "the phone's walk-through started",
         sketch_upload: "\"I have my sketch\" pressed", scan_made: "a plan drawn from a room scan", scan_refused: "a scan file refused",

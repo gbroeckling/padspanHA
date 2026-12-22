@@ -134,10 +134,12 @@ def test_the_copies_are_gone_and_radio_reads_floors_only() -> None:
     holders = sorted(p.name for p in views.glob("*.js") if words in p.read_text(encoding="utf-8"))
     assert holders == ["outdoor_space.js"], holders
     assert "outdoors?)" in (views / "atlas_heatmap.js").read_text(encoding="utf-8")
-    # No Python radio reader calls the kind: only the command that refuses it on an Outside floor, and the robot
-    # vacuum map's furniture (robot_furnish.rooms_for: an outdoor room's shapes are never offered as furniture).
+    # No Python radio reader calls the kind: only the command that refuses it on an Outside floor, the robot
+    # vacuum map's furniture (robot_furnish.rooms_for: an outdoor room's shapes are never offered as furniture), and the
+    # floor-stacking check's drawing of a floor's outside walls (floor_stack.floors_for_check: a deck is no wall of the
+    # floor; 2026-12-21). None of them place a device.
     callers = sorted(p.name for p in _PKG.glob("*.py") if "outdoor_kind(" in p.read_text(encoding="utf-8"))
-    assert callers == ["presence_rules.py", "robot_furnish.py", "websocket.py"], callers
+    assert callers == ["floor_stack.py", "presence_rules.py", "robot_furnish.py", "websocket.py"], callers
     src = inspect.getsource(PR.is_outdoor_floor)
     assert "OUTDOOR_FLOOR_NAMES" in src and "kind" not in src
 

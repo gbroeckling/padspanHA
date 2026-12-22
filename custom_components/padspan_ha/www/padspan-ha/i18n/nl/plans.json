@@ -440,5 +440,18 @@
 "Its outline was closed across {n} openings with no door (up to {w} wide): check each is an open passage, not glass.": {
 "one": "De omtrek is gesloten over een opening zonder deur ({w} breed): controleer of het een open doorgang is en geen glas.",
 "other": "De omtrek is gesloten over {n} openingen zonder deur (tot {w} breed): controleer bij elke of het een open doorgang is en geen glas."
-}
+},
+"Living room": "Woonkamer",
+"Kitchen": "Keuken",
+"Bedroom": "Slaapkamer",
+"Bathroom": "Badkamer",
+"Dining room": "Eetkamer",
+"Storey {n}": "Bouwlaag {n}",
+"{name} ({h} up)": "{name} (op {h} hoogte)",
+"This scan has several storeys. Which one is the floor chosen above?": "Deze scan heeft meerdere bouwlagen. Welke is de verdieping die hierboven gekozen is?",
+"The scan also holds {storeys}: choose {floors} and pick the same file again to draw them there.": "De scan bevat ook {storeys}: kies {floors} en kies hetzelfde bestand opnieuw om ze daar te tekenen.",
+"Its storeys' heights don't match the floors' heights here: check Floor Heights in Mapping → Line up floors.": "De hoogtes van zijn bouwlagen kloppen niet met de verdiepingshoogtes hier: controleer “Verdiepingshoogtes” in Kaarten → Verdiepingen uitlijnen.",
+"It also holds {storeys}, with no floor of the house to go on.": "Hij bevat ook {storeys}, waarvoor het huis geen verdieping heeft.",
+"It is a new scan of {name}: its row in the Library shows what changed, and nothing moves until you say.": "Het is een nieuwe scan van {name}: zijn regel in de “Bibliotheek” toont wat er veranderd is, en er verschuift niets tot jij het zegt.",
+"an earlier scan": "een eerdere scan"
 }

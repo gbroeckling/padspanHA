@@ -440,5 +440,18 @@
 "Its outline was closed across {n} openings with no door (up to {w} wide): check each is an open passage, not glass.": {
 "one": "Son contour a été fermé à travers une ouverture sans porte ({w} de large) : vérifiez que c'est un passage ouvert, pas du verre.",
 "other": "Son contour a été fermé à travers {n} ouvertures sans porte (jusqu'à {w} de large) : vérifiez que chacune est un passage ouvert, pas du verre."
-}
+},
+"Living room": "Salon",
+"Kitchen": "Cuisine",
+"Bedroom": "Chambre",
+"Bathroom": "Salle de bain",
+"Dining room": "Salle à manger",
+"Storey {n}": "Niveau {n}",
+"{name} ({h} up)": "{name} (à {h} de hauteur)",
+"This scan has several storeys. Which one is the floor chosen above?": "Ce scan a plusieurs niveaux. Lequel est l’étage choisi ci-dessus ?",
+"The scan also holds {storeys}: choose {floors} and pick the same file again to draw them there.": "Le scan contient aussi {storeys} : choisissez {floors} et reprenez le même fichier pour les y dessiner.",
+"Its storeys' heights don't match the floors' heights here: check Floor Heights in Mapping → Line up floors.": "Les hauteurs de ses niveaux ne correspondent pas à celles des étages ici : vérifiez « Hauteurs d’étage » dans Plans → Aligner les étages.",
+"It also holds {storeys}, with no floor of the house to go on.": "Il contient aussi {storeys}, sans étage de la maison où les placer.",
+"It is a new scan of {name}: its row in the Library shows what changed, and nothing moves until you say.": "Ce scan refait {name} : sa ligne dans « Bibliothèque » montre ce qui a changé, et rien ne bouge tant que vous ne le dites pas.",
+"an earlier scan": "un scan précédent"
 }

@@ -125,7 +125,7 @@ between versions. For automations, use the entities, services and events in
 [chapter 14](14-home-assistant-reference.md). More: [Websocket API](../02_WEBSOCKET_API.md).
 
 <!-- generated:websocket (scripts/build_manual_reference.py) -->
-336 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
+349 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
 
 | Command | Fields | Administrator | Module | What it does (its handler's first sentence, or a line written for this table) |
 |---|---|---|---|---|
@@ -222,6 +222,10 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/factory_reset` | `confirm` | always | `ws_factory_reset.py` | Erase every PadSpan HA persistent store and reset to factory defaults. |
 | `padspan_ha/findmy_unlink` | `key`, `address` (optional) | with Enhanced security | `ws_objects.py` | "Not this tag": undo a Find My tag's last address link (findmy.py FindMyBridge.unlink). |
 | `padspan_ha/flood_reset` | `entity_id` | – | `websocket.py` | Resets one leak, smoke, gas or CO alarm (the banner's Reset). |
+| `padspan_ha/floor_stack_check` | – | always | `floor_stack.py` | Whether each floor sits over the one below, by the house's stairwells, outside walls and scans of several storeys, and the move suggested w… |
+| `padspan_ha/floor_stack_move` | `floor_id`, `accept_warning` (optional) | always | `floor_stack.py` | Move a floor as a whole by the check's suggestion, after a backup: its plans and everything on it. |
+| `padspan_ha/floor_stack_preview` | `floor_id` | always | `floor_stack.py` | What moving a floor over the one below would move, and what stays. |
+| `padspan_ha/floor_stack_undo` | `floor_id` | always | `floor_stack.py` | Undo a floor's move: each record put back while still as the move left it. |
 | `padspan_ha/floorplan_import_roomplan` | `roomplan_base64` | always | `ws_floorplan_import.py` | Parse an Apple RoomPlan JSON export into levels + room polygons. |
 | `padspan_ha/floorplan_import_sh3d` | `sh3d_base64` | always | `ws_floorplan_import.py` | Parse a Sweet Home 3D (.sh3d) file into levels + room polygons. |
 | `padspan_ha/follow_alert_delete` | `addr` | with Enhanced security | `ws_follow.py` | Delete a follow-alert configuration for a tracked object. |
@@ -380,10 +384,19 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/scan_correct_hide_note` | `map_id` | always | `scan_correct.py` | Hide a plan's "This plan's size looks wrong" note for good (on the plan's own record, as Later ends its scale nudge). |
 | `padspan_ha/scan_correct_preview` | `scan_id`, `map_id` (optional), `room` (optional), `outline` (optional), `across` (optional), `down` (optional), `turn` (optional), `hand` (optional), `leave_out` (optional), `leave_plans` (optional) | always | `scan_correct.py` | What correcting a plan from this room scan would do: the room it is of, how far off the plan is, what moves. |
 | `padspan_ha/scan_correct_undo` | `map_id` | always | `scan_correct.py` | Put back everything the plan's last correction from a room scan changed. |
+| `padspan_ha/scan_history` | – | always | `scan_history.py` | Every room scan's record as its Library row shows it: when it came, from what, the plans corrected from it, and the older scan it is a new… |
 | `padspan_ha/scan_lofts_keep` | `map_id`, `loft`, `name` (optional) | always | `scan_lofts.py` | Keep a loft from a room scan, after a backup: its room on the floor at its height, its open edges, the room below's height. |
 | `padspan_ha/scan_lofts_not` | `map_id`, `loft` | always | `scan_lofts.py` | Set a loft a room scan suggested aside (Not a loft): nothing in the house changes. |
 | `padspan_ha/scan_lofts_preview` | `map_id` | always | `scan_lofts.py` | The lofts found in a room scan and what Keep would do with each: the floor it goes on and its room, or why not. |
 | `padspan_ha/scan_lofts_undo` | `map_id`, `loft` | always | `scan_lofts.py` | Undo a loft's Keep (what it wrote, while still as it left it) or its Not a loft. |
+| `padspan_ha/scan_rescan_keep` | `map_id`, `room` | always | `scan_history.py` | Keep a room as drawn against a new scan of it: nothing in the house changes. |
+| `padspan_ha/scan_rescan_preview` | `map_id` | always | `scan_history.py` | A new scan of a room or floor against the older one, in the house's frame: how they line up, what changed, and what each room would take. |
+| `padspan_ha/scan_rescan_take` | `map_id`, `room` | always | `scan_history.py` | Take a new scan's outline for one room, after a backup; the new scan laid where it lines up with the older one. |
+| `padspan_ha/scan_rescan_undo` | `map_id`, `room` | always | `scan_history.py` | Undo a room's answer to a new scan: a take put back while still as it left it, a Keep as drawn asked again. |
+| `padspan_ha/scan_stairs_keep` | `map_id`, `stairs` | always | `scan_stairs.py` | Keep stairs a room scan shows as a stairs piece of the 3D house, after a backup. |
+| `padspan_ha/scan_stairs_not` | `map_id`, `stairs` | always | `scan_stairs.py` | Set stairs a room scan suggested aside (Not stairs): nothing in the house changes. |
+| `padspan_ha/scan_stairs_preview` | `map_id` | always | `scan_stairs.py` | The stairs a room scan shows and where Keep would put each in the 3D house, or why not. |
+| `padspan_ha/scan_stairs_undo` | `map_id`, `stairs` | always | `scan_stairs.py` | Undo a Keep of a scan's stairs (the piece taken away while still as it was left) or its Not stairs. |
 | `padspan_ha/scanner_offset_set` | `source`, `offset_db` (optional) | with Enhanced security | `ws_radios.py` | Set (or clear) the RSSI calibration offset for a single Bluetooth scanner. |
 | `padspan_ha/screens_command` | `cmd`, `screens` (optional), `name` (optional), `message` (optional) | always | `screens.py` | Settings' buttons: reload, rename one screen, or a test announcement. |
 | `padspan_ha/screens_join` | `screen_id`, `name` (optional), `page` (optional), `view` (optional), `kiosk` (optional), `build` (optional), `device` (optional) | – | `screens.py` | Subscription: the page is listed until its socket closes; pushes are {"cmd": "reload" \| "announce" \| "rename", ...}. |

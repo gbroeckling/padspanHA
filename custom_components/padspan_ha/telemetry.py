@@ -278,7 +278,12 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         cover several rooms (SCAN_OUTLINE_EVENTS);
         lofts a scan shows: a Full Dataset ZIP read, lofts found in bands,
         Keep and Not a loft by how sure, refusals by code, Undo
-        (SCAN_LOFTS_EVENTS); never a room, a plan, a size or an id
+        (SCAN_LOFTS_EVENTS); a scan's storeys asked, drawn and matched, its
+        curved walls and room labels (SCAN_STOREY_EVENTS); stairs a scan
+        shows kept or not (SCAN_STAIRS_EVENTS); a scan's record and a new
+        scan's comparison, rooms taken or kept (SCAN_HISTORY_EVENTS); the
+        floor-stacking check's say and a floor moved or undone, in bands
+        (FLOOR_STACK_EVENTS); never a room, a plan, a size or an id
 
 The reason, in one sentence: the developer has one house to test on, and
 this is how features that only exist elsewhere (an iPhone with an IRK, a
@@ -1589,6 +1594,32 @@ SCAN_LOFTS_WORDS: tuple[str, ...] = ("dataset", "found_1", "found_2", "found_3up
                                      "not_a_loft", "not_a_loft_high", "not_a_loft_medium", "undone", "refused_not_lined_up",
                                      "refused_no_floor", "refused_name", "refused_backup_failed", "refused_failed")
 SCAN_LOFTS_EVENTS: frozenset[str] = frozenset(f"scan_lofts:{w}" for w in SCAN_LOFTS_WORDS)
+# More of each RoomPlan file read (the RoomPlan reader's _storeys and _curve_arcs, 2026-12-21; counted by ws_maps.ws_maps_scan_create):
+# a scan of several storeys asked which storey the floor is, a storey drawn (picked by the person, or linked by the same
+# file drawn on another floor before), its other storeys matched to floors of the house; each curved wall drawn as its
+# arc, or left its chord; a scanned room whose label names rooms of the floor, and its outline taken by that label
+# (views/rough_plan.js). Counts only, never a storey's name, a height or a room.
+SCAN_STOREY_WORDS: tuple[str, ...] = ("asked", "drawn", "picked", "linked", "others_matched", "curve_arc", "curve_chord", "labels_named",
+                                      "label_used")
+SCAN_STOREY_EVENTS: frozenset[str] = frozenset(f"scan_storey:{w}" for w in SCAN_STOREY_WORDS)
+# Stairs a room scan shows (scan_stairs.py, 2026-12-21): a scan with stairs; each Keep (a stairs piece in the 3D house),
+# Not stairs and Undo; a Keep refused by its code. Counts only.
+SCAN_STAIRS_WORDS: tuple[str, ...] = ("found", "kept", "not_stairs", "undone", "refused_not_lined_up", "refused_no_floor", "refused_off",
+                                      "refused_not_allowed", "refused_already", "refused_backup_failed", "refused_failed")
+SCAN_STAIRS_EVENTS: frozenset[str] = frozenset(f"scan_stairs:{w}" for w in SCAN_STAIRS_WORDS)
+# Scan history (scan_history.py, 2026-12-21, decision D): a scan's record kept, a new scan of a room or floor scanned
+# before; its comparison opened, lined up on the older scan's walls or not, walls moved, doors new or gone; a room's
+# outline taken from it or kept as drawn, each Undo, a take refused by its code. Counts only.
+SCAN_HISTORY_WORDS: tuple[str, ...] = ("record", "rescan", "compared", "lined_up", "not_lined_up", "walls_moved", "doors_changed", "taken",
+                                       "kept_drawn", "undone", "refused_no_outline", "refused_backup_failed", "refused_failed")
+SCAN_HISTORY_EVENTS: frozenset[str] = frozenset(f"scan_history:{w}" for w in SCAN_HISTORY_WORDS)
+# The floor-stacking check (floor_stack.py, 2026-12-21): what the Library's line said, once a page (views/floor_stack.js:
+# a floor off, all lined up, unsure, nothing to go on); a floor moved, by the source that said so, by how far in bands,
+# turned, after a warning; Undo, an Undo refused (moved again since), a move refused by its code. Counts only.
+FLOOR_STACK_WORDS: tuple[str, ...] = ("seen_offset", "seen_lined_up", "seen_unsure", "seen_none", "moved", "moved_by_scan", "moved_by_stairs",
+                                      "moved_by_outline", "shift_lt20", "shift_20_50", "shift_gt50", "turned", "moved_warned", "undone",
+                                      "undo_refused", "refused_nothing", "refused_backup_failed", "refused_failed")
+FLOOR_STACK_EVENTS: frozenset[str] = frozenset(f"floor_stack:{w}" for w in FLOOR_STACK_WORDS)
 # Align's "Suggest a fit" (views/maps.js; the server's fit_to_floor): a fit shown, or none to suggest.
 FIT_SUGGEST_EVENTS: frozenset[str] = frozenset({"fit_suggest:shown", "fit_suggest:none"})
 ROUGH_PLAN_EVENTS: frozenset[str] = frozenset(f"rough_plan:{k}" for k in ROUGH_PLAN_WORDS + ROUGH_PLAN_WALK + ROUGH_PLAN_SCAN + ROUGH_PLAN_FILE)
@@ -2658,6 +2689,7 @@ def event_allowed(name: str) -> bool:
             or name in AI_WIZARD_EVENTS or name in SCALE_NUDGE_EVENTS or name in PLAN_UPLOAD_EVENTS
             or name in WIZARD_DRAW_EVENTS or name in ROUGH_PLAN_EVENTS or name in PLAN_CARRY_EVENTS or name in FIT_SUGGEST_EVENTS
             or name in SCAN_CORRECT_EVENTS or name in SCAN_GUESS_EVENTS or name in SCAN_OUTLINE_EVENTS or name in SCAN_LOFTS_EVENTS
+            or name in SCAN_STOREY_EVENTS or name in SCAN_STAIRS_EVENTS or name in SCAN_HISTORY_EVENTS or name in FLOOR_STACK_EVENTS
             or name in TEAM_CARD_EVENTS or name in ROBOT_RUN_EVENTS or name in ALARM_BUTTON_EVENTS or name in ROBOT_WIFI_EVENTS
             or name in ROBOT_DRIVER_EVENTS
             or name in ROBOT_LINK_EVENTS

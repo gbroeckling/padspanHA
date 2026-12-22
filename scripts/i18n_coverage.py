@@ -61,7 +61,9 @@ GROUPS: dict[str, tuple[str, ...]] = {
     # is near its budget.
     "lineup": ("views/scan_lineup.js", "views/scan_rooms.js",
                # The lofts a room scan shows (2026-12-21), the scan's third card.
-               "views/scan_lofts.js"),
+               "views/scan_lofts.js",
+               # A scan's stairs, its history and a new scan's comparison, and the floor-stacking line (2026-12-21).
+               "views/scan_stairs.js", "views/scan_history.js", "views/floor_stack.js"),
     "calibration": ("views/calibration.js", "views/calibration_results.js", "views/calibration_walk.js"),
     "beacon": ("views/calibration.js#beacon",),
     "screens": ("views/overview.js", "views/location_health.js", "views/whos_where.js", "views/receiver_room.js", "views/map_text.js",

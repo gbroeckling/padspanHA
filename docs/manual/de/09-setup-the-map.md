@@ -470,6 +470,72 @@ nie eine Etage an. Ist die Galerie eine eigene Ebene, lege sie in Home Assistant
 (Einstellungen → Bereiche, Labels & Zonen), gib ihr ihre Höhe als **Grundhöhe** unter
 **Etagenhöhen**, und „Behalten“ setzt die Galerie dorthin.
 
+### Ein Scan mehrerer Geschosse, gebogene Wände und Raumnamen
+
+Ein RoomPlan-Scan, der eine Treppe hinauf aufgenommen wurde, hält mehr als ein Geschoss. Jedes
+Geschoss ist jetzt eine eigene Etage: Fügst du so einen Scan hinzu, fragt der Scan-Schritt **Dieser
+Scan hat mehrere Geschosse. Welches ist die oben gewählte Etage?** und nennt jedes mit dem Namen,
+den die Scan-App ihm gibt, wo die Datei einen hat (sonst **Geschoss 1**, **Geschoss 2**, mit seiner
+Höhe über dem untersten), und zeichnet nur dieses Geschoss. Die Meldung danach sagt, auf welche
+Etage jedes andere Geschoss gehört, nach der Reihenfolge deiner Etagen (das Geschoss darüber auf die
+Etage darüber); wähle diese Etage und nimm dieselbe Datei noch einmal, dann wird ihr Geschoss ohne
+Frage gezeichnet. Weichen die Höhen der Geschosse in der Datei um mehr als 0,6 m von deinen
+**Etagenhöhen** ab, sagt sie das. Ein Scan mit einem Geschoss wird gelesen wie immer.
+
+Eine Wand, die der Scan als gebogen gesehen hat, wird als kurze gerade Stücke entlang ihrer Biegung
+gezeichnet, wo beide Enden an die Wände daneben stoßen; sonst bleibt sie eine gerade Linie zwischen
+ihren Enden, wie bisher. Wände werden nie rechtwinklig gemacht: Eine schräge Wand behält ihren
+Winkel.
+
+RoomPlan benennt die Räume, die es erkennt (Küche, Schlafzimmer, Wohnzimmer, Esszimmer, Bad).
+Zeichnest du einen Raum auf einem gescannten Grundriss, wird ein gescannter Umriss, dessen Name
+diesen Raum meint, dafür angeboten: **Den Umriss verwenden, den der Scan Küche nennt, für …**.
+Umbenannt wird nichts.
+
+### Treppen in einem Raumscan
+
+Wo ein RoomPlan-Scan eine Treppe nennt, sagt es seine Zeile in **Karten → Bibliothek**: **Dieser
+Scan zeigt eine Treppe**. **Treppe ansehen** zeichnet jeden Lauf über den Scan, seine Steighöhe
+(miss sie mit einem Maßband nach) und wohin er gehört: Eine Treppe gehört zu der Etage, von der sie
+nach oben führt, also kommt ein Lauf, der auf dem Boden des Scans steht, dorthin und führt zur Etage
+darüber, und einer, dessen oberes Ende auf dem Boden des Scans liegt, auf die Etage darunter.
+
+- **Behalten** setzt den Lauf als gerade Treppe in Live Aboard, nach einer Sicherung, dort, wo der
+  Scan liegt. Ein Scan weiß nicht, welches Ende unten ist: Prüf das in **Einrichten** (Furnish) von Live Aboard
+  und dreh die Treppe, wenn nötig. Ein Lauf, der dort schon steht, wird nicht doppelt angelegt.
+- **Keine Treppe** legt ihn beiseite; nichts ändert sich.
+- **Rückgängig** nimmt das Stück wieder weg, solange es so ist, wie „Behalten“ es hinterlassen hat.
+
+„Behalten“ wartet, bis der Scan an seinem Grundriss ausgerichtet ist, Live Aboard an ist
+(**Einstellungen → Funktionen**) und du PadSpan Pro oder das Add-on Erweiterte Kartenerstellung hast,
+und sagt, was fehlt.
+
+### Scan-Verlauf und ein neuer Scan eines Raums
+
+Jeder Scan, den du hinzufügst, behält einen Eintrag: wann, welche Art Datei, was ihn gemacht hat,
+wo die Datei es sagt, die Etage und die Räume, die er abdeckt, wo er hingelegt wurde, seine Wände
+und Türen und die Grundrisse, die nach ihm korrigiert wurden (**Größe des Grundrisses prüfen**). Die
+Zeile des Scans zeigt das in einer Zeile. Der Eintrag bleibt, wenn der Grundriss des Scans gelöscht
+wird. Scans aus früheren Versionen werden aus ihren Grundrissen gelesen, wie sie sind.
+
+Ein Scan eines Raums oder einer Etage, die ein früherer Scan schon abgedeckt hat (dieselben Räume,
+oder Umrisse, die sich größtenteils decken), ist ein neuer Scan davon, und seine Zeile sagt **Ein
+neuer Scan von …**. **Was sich geändert hat** legt die Wände des älteren Scans (gestrichelt) über den
+neuen, beide im Rahmen des Hauses: Der neue Scan wird an Wänden und Türen des älteren ausgerichtet,
+Möbel zählen nie, und das Haus selbst bewegt sich nicht. Es sagt, wie weit der neue Scan rücken
+musste, um auf dem alten zu liegen, welche Wände sich um mehr als den eigenen Fehler eines Scans
+(5 cm) bewegt haben, welche Wände und Türen nur in einem der beiden sind, und für jeden Raum seine
+gezeichnete Größe gegen die des neuen Scans.
+
+- **Neuen Umriss übernehmen** gibt diesem Raum den Umriss des neuen Scans, nach einer Sicherung, auch
+  auf seinem Grundriss, und legt den neuen Scan dorthin, wo er passt. Empfänger, Kalibrierpunkte,
+  Signalwände und Möbel bleiben, wo sie sind.
+- **Wie gezeichnet lassen** lässt den Raum, wie er ist.
+- **Rückgängig** setzt den Raum zurück, solange er so ist, wie das Übernehmen ihn hinterlassen hat.
+
+Ein Scan, dessen Umriss mehrere Räume umfasst (ein offener Grundriss), zeigt seine Unterschiede,
+kann aber keinem einzelnen Raum seinen Umriss geben.
+
 ### Die Karte des Saugroboters auf einer Etage mit Räumen
 
 Hat die Etage schon einen Grundriss und Räume, richtet der Import die Karte des Saugroboters an ihnen
@@ -1250,6 +1316,37 @@ der Karte schieben würde. **Compare Maps** in der Bibliothek bewertet, wie gut 
 
 Der Modus Einfach hat keinen Reiter „Etagen ausrichten“: Stell den Modus-Knopf auf Erweitert, um Etagen
 auszurichten.
+
+### Etagen übereinander: die Prüfung
+
+Mit zwei oder mehr Etagen im Haus beginnt **Karten → Bibliothek** mit einer Zeile, **Etagen
+übereinander**, die jede Etage gegen die darunter prüft, mit dem, was das Haus schon hat, das
+Stärkste zuerst:
+
+1. **Ein Scan beider Geschosse**: Eine Aufnahme misst beide Etagen in einem Rahmen, also sagt die
+   Lage der Wände seines anderen Geschosses, wo diese Etage wirklich ist.
+2. **Das Treppenhaus auf beiden Etagen**: Ein nach der Treppe benannter Raum (Stairs, Stairwell,
+   Treppe, Escalier, Trap) auf beiden Etagen ist dasselbe Loch in beiden Decken.
+3. **Die Außenwände**: Eine obere Etage steht auf den Wänden darunter, wo sie nicht übersteht oder
+   zurückspringt.
+
+Jede Quelle bekommt dieselbe Frage: Wo liegen die Linien der oberen Etage am besten auf denen der
+unteren, mit einer kleinen Drehung und Verschiebung? Sie spricht nur, wenn danach mindestens die
+Hälfte darauf liegt, und nennt die Etage nur dann verschoben, wo die Verschiebung manche ihrer
+Linien um eine Wandstärke (15 cm) oder mehr bewegt und mindestens die Hälfte dessen auflegt, was
+daneben lag. Die Zeile sagt für jedes Paar, ob die Etage passt, verschoben ist (um wie viel und in
+welche Richtung auf den Grundrissen: links, rechts, oben, unten), oder ob es nicht reicht, um es zu
+sagen, und was es sagen würde.
+
+Wo eine Etage verschoben ist, listet **Ansehen**, was sich bewegen würde, und der Knopf **…
+verschieben** (mit dem Namen der Etage) bewegt sie als Ganzes, nach einer Sicherung: ihre Grundrisse (so bewegt sich jedes
+Bild mit) und alles, was auf dieser Etage gespeichert ist, Räume, Empfänger, Lichter und Sensoren,
+Beacons, Signalwände, Unterzonen, Kalibrierpunkte und die Möbel, Treppen und Türen von Live Aboard.
+Die Etage darunter bewegt sich nie. Die Karte des Saugroboters und die Punkte, die er aufgezeichnet
+hat, bleiben, wo sie sind: Richte den Saugroboter danach neu aus. **Letzte Verschiebung rückgängig**
+setzt alles zurück, bis ein Grundriss dieser Etage wieder bewegt wird. Wo die Hinweise sich
+widersprechen oder nur wenige Außenwände passen, sagt die Karte das, und **Trotzdem verschieben**
+verlangt einen zweiten Druck.
 
 ## Später ändern
 

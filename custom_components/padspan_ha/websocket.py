@@ -357,6 +357,13 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     from .scan_lofts import WS_COMMANDS as _scan_lofts_commands
     for _cmd in _scan_lofts_commands:
         websocket_api.async_register_command(hass, _cmd)
+    # Stairs a room scan shows (scan_stairs.py), a scan's history and a new scan's comparison (scan_history.py), and the
+    # floor-stacking check (floor_stack.py), for administrators.
+    from .floor_stack import WS_COMMANDS as _floor_stack_commands
+    from .scan_history import WS_COMMANDS as _scan_history_commands
+    from .scan_stairs import WS_COMMANDS as _scan_stairs_commands
+    for _cmd in (*_scan_stairs_commands, *_scan_history_commands, *_floor_stack_commands):
+        websocket_api.async_register_command(hass, _cmd)
     websocket_api.async_register_command(hass, ws_model_get)
     websocket_api.async_register_command(hass, ws_model_update)
     websocket_api.async_register_command(hass, ws_room_height_set)

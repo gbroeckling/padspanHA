@@ -85,6 +85,14 @@ const SCANFIX = await import(`./scan_correct.js${new URL(import.meta.url).search
 // Lofts a room scan shows (scan_lofts.js): a line on the scan's Library row, the card under it.
 const LOFTS = await import(`./scan_lofts.js${new URL(import.meta.url).search}`)
   .catch(err => { console.warn("PadSpan: scan_lofts failed to load", err); return null; });
+// Stairs a room scan shows (scan_stairs.js) and its history with a new scan's comparison (scan_history.js): lines on the
+// scan's Library row; whether the floors sit over one another (floor_stack.js): a line at the top of the Library.
+const STAIRS = await import(`./scan_stairs.js${new URL(import.meta.url).search}`)
+  .catch(err => { console.warn("PadSpan: scan_stairs failed to load", err); return null; });
+const RESCAN = await import(`./scan_history.js${new URL(import.meta.url).search}`)
+  .catch(err => { console.warn("PadSpan: scan_history failed to load", err); return null; });
+const STACK = await import(`./floor_stack.js${new URL(import.meta.url).search}`)
+  .catch(err => { console.warn("PadSpan: floor_stack failed to load", err); return null; });
 const VACUUM = await import(`./vacuum_import.js${new URL(import.meta.url).search}`)
   .catch(err => { console.warn("PadSpan: vacuum_import failed to load", err); return null; });
 // The 90-day trial card, shared by every paid wall (trial_offer.js).
@@ -637,6 +645,7 @@ function _library(ctx, maps, activeId, helpBtn, isBasic){
   }
 
   const libSnap = (ctx.state.live && ctx.state.live.snapshot) || null;
+  { const f = STACK && STACK.line(ctx); if (f) wrap.appendChild(f); }
 
   // Undo migration banner — shown after a migrate+delete, lets user revert if things look bad
   const _mig = ctx.state._lastMapMigration;
@@ -773,6 +782,8 @@ function _library(ctx, maps, activeId, helpBtn, isBasic){
       const c = SCANFIX.line(ctx, m, maps, o); if (c) left.appendChild(c);
     }
     { const f = LOFTS && LOFTS.line(ctx, m); if (f) left.appendChild(f); }
+    { const f = STAIRS && STAIRS.line(ctx, m); if (f) left.appendChild(f); }
+    { const f = RESCAN && RESCAN.line(ctx, m); if (f) left.appendChild(f); }
     { const n = _starterNote(ctx, m, false); if (n) left.appendChild(n); }
 
     const actions = el("div",{style:"display:flex;gap:8px;align-items:center;flex-shrink:0;flex-wrap:wrap"});
@@ -3907,6 +3918,19 @@ function _edit(ctx, map, allMaps, opts){
               renderAll(); refreshList(); renderTools();
               _wizKeep(ctx);
             }}, t("Use the outline the file gives {room}", { room })),
+          ]));
+        }
+        // A room scan's own label for one of its rooms ("Kitchen") naming the room chosen: that outline offered (2026-12-21).
+        const labelled = !named && room && !ctx.state.maps._drawing && ROUGH.scanRoomLabelled ? ROUGH.scanRoomLabelled(map, room) : null;
+        if(labelled){
+          right.appendChild(el("div",{"data-scan-rooms":"labelled", style:"margin-top:6px"},[
+            el("button",{class:"btn inline", "data-scan-rooms":"use-labelled", style:"font-size:11px;padding:2px 10px", onclick:()=>{
+              ctx.state.maps._scanPick = false;
+              ctx.state.maps._draftRoomBounds[room] = { type:"poly", points: labelled.points.map(p=>[clamp01(p[0]), clamp01(p[1])]) };
+              ROUGH.labelUsed(ctx);
+              renderAll(); refreshList(); renderTools();
+              _wizKeep(ctx);
+            }}, t("Use the outline the scan calls {label} for {room}", { label: labelled.label, room })),
           ]));
         }
       }

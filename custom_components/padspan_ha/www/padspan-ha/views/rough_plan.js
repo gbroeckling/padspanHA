@@ -130,6 +130,20 @@ export function scanRoomNamed(map, room) {
   const hit = want ? scanRooms(map).find(r => String(r.name || "").trim().toLowerCase() === want) : null;
   return hit ? hit.points.map(p => [p[0], p[1]]) : null;
 }
+/** The scanned outline whose own label (a RoomPlan section: "Kitchen", "Bedroom") names `room` first among the floor's
+ *  rooms (the server's `suggest`, roomplan_import.suggest_rooms, 2026-12-21), when no outline is named after it:
+ *  {points, label} or null. A label naming the room only after another room is no suggestion for it. */
+// RoomPlan's own room labels (roomplan_import._label_words), in the panel's language.
+const SCAN_LABELS = () => ({ "Living room": t("Living room"), "Kitchen": t("Kitchen"), "Bedroom": t("Bedroom"), "Bathroom": t("Bathroom"),
+  "Dining room": t("Dining room") });
+export function scanRoomLabelled(map, room) {
+  if (!room || scanRoomNamed(map, room)) return null;
+  const hit = scanRooms(map).find(r => Array.isArray(r.suggest) && r.suggest[0] === room);
+  const label = hit ? String(hit.name || "") : "";
+  return hit ? { points: hit.points.map(p => [p[0], p[1]]), label: SCAN_LABELS()[label] || label } : null;
+}
+/** Counted: a scanned outline taken by its label. */
+export const labelUsed = (ctx) => { if (ctx.state.dataMode === "live" && ctx.actions.telemetryEvent) ctx.actions.telemetryEvent("scan_storey:label_used"); };
 /** Counted: a room given the outline its plan file names after it. */
 export const fileRoomNamed = (ctx) => tel(ctx, "file_room_named");
 // What a plan file had that PadSpan left out, by kind (plan_file_import.SKIP_KINDS), in the panel's language.
@@ -190,7 +204,7 @@ export function link(ctx) {
 }
 export const isOpen = (ctx) => st(ctx).open;
 /** A file's questions left standing ("Which room is this?", a unit slip) dropped: the step or the guide closed. */
-const dropAsked = (s) => Object.assign(s, { ask: null, unit: null, how: {}, fileUnit: null });
+const dropAsked = (s) => Object.assign(s, { ask: null, unit: null, how: {}, fileUnit: null, storeys: null });
 
 async function makeBlank(ctx, opts) {
   const s = st(ctx);
@@ -223,9 +237,15 @@ async function readScan(ctx, opts, file, how = null) {
   const also = room ? (s.also || []).filter(n => n !== room && keys.includes(n)) : [];    // "It also covers:" ticked
   try { r = await ctx.actions.callWS({ type: "padspan_ha/maps_scan_create", floor_id: s.floor, file_base64: await opts.toBase64(file),
     name: String(file.name || "").replace(/\.[^.]+$/, "").slice(0, 120), ...(room ? (also.length ? { rooms: [room, ...also] } : { room }) : {}), ...(s.how.room ? {} : { ask_room: true }),
-    ...(s.how.unit ? {} : { ask_unit: true }), ...(s.how.fix ? { unit_fix: s.how.fix } : {}) }); }
+    ...(s.how.unit ? {} : { ask_unit: true }), ...(s.how.fix ? { unit_fix: s.how.fix } : {}), ...(s.how.level ? { level: s.how.level } : {}) }); }
   catch (e) { r = { ok: false, message: (e && e.message) || t("That didn't work. Try again in a moment.") }; }
   s.busy = false;
+  s.storeys = null;
+  // A scan of several storeys (roomplan_import._storeys): which one is the floor chosen above? Asked, the file kept.
+  if (r && r.ok === false && r.code === "pick_level" && Array.isArray(r.levels) && r.levels.length) {
+    s.storeys = { file, levels: r.levels };
+    redraw(ctx); return;
+  }
   if (r && r.ok === false && UNIT_WORDS()[r.unit_slip]) {  // drawn in feet or inches? Said, and read so only on a press
     s.unit = { file, key: r.unit_slip, only: r.code !== "unit_slip" };
     tel(ctx, "scan_unit_slip");
@@ -269,7 +289,7 @@ async function readScan(ctx, opts, file, how = null) {
   const where = placedWords(ctx, r.placed) + (passages.length ? " " + tn(passages.length,
     "Its outline was closed across an opening with no door ({w} wide): check it is an open passage, not glass.",
     "Its outline was closed across {n} openings with no door (up to {w} wide): check each is an open passage, not glass.",
-    { w: PM.lengthText(Math.max(...passages.map(q => Number(q.width_m) || 0)), PM.feetOn(ctx)) }) : "");
+    { w: PM.lengthText(Math.max(...passages.map(q => Number(q.width_m) || 0)), PM.feetOn(ctx)) }) : "") + storeyWords(ctx, r) + rescanWords(r);
   s.room = ""; s.also = [];                    // the next scan of this floor is of another room: asked afresh
   if (walking(ctx)) {                          // the walk-through says so itself, on its last screen
     _forget();
@@ -401,6 +421,45 @@ function scanUnit(ctx, opts, big = false) {
   const s = st(ctx), u = s.unit;
   return u ? unitBox(ctx, u.key, () => readScan(ctx, opts, u.file, { unit: true, fix: u.key }),
     u.only ? null : () => readScan(ctx, opts, u.file, { unit: true }), big) : null;
+}
+
+/** A storey of a scan of several (roomplan_import._storeys: {id, name, n, named, elevation_m}) as the person reads it:
+ *  the scanning app's own name, else "Storey 2"; its height over the lowest where the file says. Any other file's floor
+ *  (a DXF's, an Easy Floorplan's) by its own name. */
+export function storeyName(ctx, lv) {
+  if (!lv) return "";
+  const name = lv.named || !lv.n ? String(lv.name || lv.id) : t("Storey {n}", { n: lv.n });
+  return typeof lv.elevation_m === "number" && lv.elevation_m > 0 ? t("{name} ({h} up)", { name, h: PM.lengthText(lv.elevation_m, PM.feetOn(ctx)) }) : name;
+}
+
+/** "This scan has several storeys": which one is the floor chosen above (readScan's pick_level), each a press that
+ *  draws that storey. */
+function storeyAsked(ctx, opts, big = false) {
+  const { el } = ctx.helpers, s = st(ctx), q = s.storeys;
+  if (!q) return null;
+  const box = el("div", { "data-rough": "storey-asked", style: "margin:6px 0;padding:8px 10px;border:1px solid #f59e0b;border-radius:8px;background:#1f1a0a" });
+  box.appendChild(P(ctx, t("This scan has several storeys. Which one is the floor chosen above?"), big ? "font-size:16px;margin:0 0 6px" : "font-size:13px;margin:0 0 6px"));
+  box.appendChild(row(ctx, q.levels.map(lv => btn(ctx, storeyName(ctx, lv), () => { if (!s.busy) readScan(ctx, opts, q.file, { level: lv.id }); },
+    { disabled: s.busy, attrs: { "data-rough": "storey", ...(big ? { style: BIG } : {}) } }))));
+  return box;
+}
+
+/** What came of a scan of several storeys: its other storeys and the floors they go on (the server's `storeys`). */
+export function storeyWords(ctx, r) {
+  const others = (r && r.storeys && Array.isArray(r.storeys.others) ? r.storeys.others : []);
+  if (!others.length) return "";
+  const go = others.filter(o => o.floor_id), none = others.filter(o => !o.floor_id);
+  let out = go.length ? " " + t("The scan also holds {storeys}: choose {floors} and pick the same file again to draw them there.",
+    { storeys: go.map(o => storeyName(ctx, o)).join(", "), floors: [...new Set(go.map(o => o.floor))].join(", ") }) : "";
+  if (go.some(o => o.height_differs)) out += " " + t("Its storeys' heights don't match the floors' heights here: check Floor Heights in Mapping → Line up floors.");
+  if (none.length) out += " " + t("It also holds {storeys}, with no floor of the house to go on.", { storeys: none.map(o => storeyName(ctx, o)).join(", ") });
+  return out;
+}
+
+/** A new scan of a room or floor scanned before (scan_history.py): said, and where to see what changed. */
+export function rescanWords(r) {
+  const o = r && r.rescan_of;
+  return o ? " " + t("It is a new scan of {name}: its row in the Library shows what changed, and nothing moves until you say.", { name: o.name || t("an earlier scan") }) : "";
 }
 
 /** The question raised after a scan's file was picked (readScan's which_room): why it is asked, and the press that
@@ -657,6 +716,7 @@ export function walk(ctx, opts) {
     rp = roomPick(ctx, opts, true);
     card.appendChild(row(ctx, [el("span", { style: "font-size:16px;color:#cbd5e1" }, t("The room, if you know it:")), rp.sel]));
     card.appendChild(rp.also);
+    { const asked = storeyAsked(ctx, opts, true); if (asked) card.appendChild(asked); }
     { const asked = roomAsked(ctx, opts, true); if (asked) card.appendChild(asked); }
     { const unit = scanUnit(ctx, opts, true); if (unit) card.appendChild(unit); }
     card.appendChild(row(ctx, [el("span", { style: "font-size:16px;color:#cbd5e1" }, s.busy ? t("Reading the scan…") : t("The scan file:")), scanFile(ctx, opts)]));
@@ -691,6 +751,7 @@ function body(ctx, kind, opts) {
     rp = roomPick(ctx, opts);
     wrap.appendChild(row(ctx, [el("span", { style: "font-size:13px;color:#cbd5e1" }, t("Which room is it?")), rp.sel]));
     wrap.appendChild(rp.also);
+    { const asked = storeyAsked(ctx, opts); if (asked) wrap.appendChild(asked); }
     { const asked = roomAsked(ctx, opts); if (asked) wrap.appendChild(asked); }
     { const unit = scanUnit(ctx, opts); if (unit) wrap.appendChild(unit); }
     wrap.appendChild(row(ctx, [el("span", { style: "font-size:13px;color:#cbd5e1" }, s.busy ? t("Reading the scan…") : t("The scan file (.dxf, .usdz or .json):")), scanFile(ctx, opts)]));
@@ -720,7 +781,7 @@ function body(ctx, kind, opts) {
     wrap.appendChild(row(ctx, [el("span", { style: "font-size:13px;color:#cbd5e1" }, s.busy ? t("Reading the file…") : t("The plan file (.yaml, .dxf, .fml or .zip):")), planFile(ctx, opts)]));
     if (Array.isArray(s.levels) && s.levels.length && s.file) {
       wrap.appendChild(row(ctx, [el("span", { style: "font-size:13px;color:#e2e8f0" }, t("This file has several floors. Which one is the floor chosen above?")),
-        ...s.levels.map(lv => btn(ctx, String(lv.name || lv.id), () => { if (!s.busy) readFile(ctx, opts, lv.id); }, { disabled: s.busy, attrs: { "data-rough": "file-level" } }))]));
+        ...s.levels.map(lv => btn(ctx, storeyName(ctx, lv), () => { if (!s.busy) readFile(ctx, opts, lv.id); }, { disabled: s.busy, attrs: { "data-rough": "file-level" } }))]));
     }
   } else if (kind === "sketch") {
     wrap.appendChild(row(ctx, [btn(ctx, t("I have my sketch: upload it"), () => { tel(ctx, "sketch_upload"); s.open = false; opts.onSketch(); }, { attrs: { "data-rough": "sketch-go" } })]));

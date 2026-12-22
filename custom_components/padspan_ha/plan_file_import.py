@@ -81,11 +81,13 @@ class PlanFileError(RP.RoomPlanParseError):
 # ── Choosing the format ─────────────────────────────────────────────────────────────────────────────────────────────
 
 def parse_plan_file(data: bytes, *, across_m: float | None = None, level: str | None = None, floor_id: str | None = None,
-                    area_names: dict[str, str] | None = None) -> dict[str, Any]:
+                    area_names: dict[str, str] | None = None, storey_links: dict[str, str] | None = None) -> dict[str, Any]:
     """Any plan file Mapping → Upload takes, by its bytes: a RoomPlan scan (USDZ or JSON), Easy Floorplan YAML, a DXF
     or Floorplanner's FML (or its zip). `across_m`: the drawing's width, for a file with no unit. `level`: which of
     the file's floors (an id from PlanFileError.levels); unsaid, the one linked to `floor_id`, else the only one.
-    `area_names`: Home Assistant's {area id: name}, to name an Easy Floorplan room by the area it is linked to."""
+    `area_names`: Home Assistant's {area id: name}, to name an Easy Floorplan room by the area it is linked to.
+    `storey_links`: a RoomPlan scan's storeys already linked to floors of the house ({level id: floor id}: the same
+    file drawn on another floor before, scan_history.storey_links), so its storey for `floor_id` is drawn unasked."""
     if data[:2] == b"PK":
         try:
             names = zipfile.ZipFile(io.BytesIO(data)).namelist()
@@ -95,7 +97,7 @@ def parse_plan_file(data: bytes, *, across_m: float | None = None, level: str | 
             raise PlanFileError("This is a Sweet Home 3D file. Import it in Mapping → Layout with 📐 Import floorplan.", "not_scan", why="sh3d")
         if any(n.lower().endswith(".fml") for n in names):
             return _done(parse_floorplanner(data, level=level), "floorplanner")
-        parsed = RP.parse_roomplan(data)                     # a USDZ, or a scanning app's Full Dataset ZIP (its room.json)
+        parsed = _roomplan(data, level, floor_id, storey_links)   # a USDZ, or a scanning app's Full Dataset ZIP (its room.json)
         return _done(parsed, "json" if parsed.get("dataset") else "usdz")
     if data.startswith(b"AutoCAD Binary DXF"):
         raise PlanFileError("This is a binary DXF. Save it again as an ASCII (text) DXF and pick that.", "unreadable", why="binary_dxf")
@@ -109,7 +111,7 @@ def parse_plan_file(data: bytes, *, across_m: float | None = None, level: str | 
         if re.search(r"<(project|design|floorplanner)\b", head):
             raise PlanFileError("This is Floorplanner's older XML form of FML, which PadSpan doesn't read. "
                                 "Export the project again (Quick Export) for the newer JSON form.", "unreadable", why="fml_xml")
-        return _done(RP.parse_roomplan(data), "json")         # not JSON either: RoomPlan's reader says so
+        return _done(_roomplan(data, level, floor_id, storey_links), "json")   # not JSON either: RoomPlan's reader says so
     if head.startswith(("{", "[")):
         try:
             doc = json.loads(text)
@@ -120,8 +122,19 @@ def parse_plan_file(data: bytes, *, across_m: float | None = None, level: str | 
         card = _find_card(doc) if doc is not None else None
         if card is not None:
             return _done(_easy_floorplan_card(card, across_m=across_m, level=level, floor_id=floor_id, area_names=area_names), "easy_floorplan")
-        return _done(RP.parse_roomplan(data), "json")
+        return _done(_roomplan(data, level, floor_id, storey_links), "json")
     return _done(parse_easy_floorplan(text, across_m=across_m, level=level, floor_id=floor_id, area_names=area_names), "easy_floorplan")
+
+
+def _roomplan(data: bytes, level: str | None, floor_id: str | None, links: dict[str, str] | None) -> dict[str, Any]:
+    """A RoomPlan scan: one storey of it, as every plan here is one floor (roomplan_import._storeys, 2026-12-21). The
+    storey asked for; else the only one with anything on it, or the one linked to `floor_id`; else the person is asked
+    (PlanFileError "pick_level", the storeys as its levels)."""
+    parsed = RP.parse_roomplan(data, level)
+    levels = parsed.get("levels") or []
+    if len(levels) > 1 and not parsed.get("level"):
+        parsed = RP.parse_roomplan(data, _choose(levels, [lv["id"] for lv in levels], None, floor_id, links))
+    return parsed
 
 
 def _done(parsed: dict[str, Any], file: str) -> dict[str, Any]:

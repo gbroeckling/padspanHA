@@ -39,6 +39,8 @@ a guess:
     https://developer.apple.com/documentation/roomplan/capturedroom/section
     https://developer.apple.com/videos/play/wwdc2023/10192/
   - World frame is ARKit's: Y up, metres. The plan uses world X and Z.
+  - Each room and surface says its storey ("story"); a scan of several
+    storeys reads each as a level of its own (_storeys, 2026-12-21).
 
 No real RoomPlan export was available during development; the tests use a
 hand-made fixture in this structure. Treat the first real import as the true
@@ -56,8 +58,8 @@ from typing import Any
 from .const import DEFAULT_FLOOR_ID
 
 # The plan's single level: RoomPlan's world origin is wherever the phone
-# started, so there is no meaningful elevation, and a CapturedStructure's
-# rooms (even several stories of them) all land on this one level.
+# started, so there is no meaningful elevation. A scan of one storey lands on
+# this one level; one of several has a level per storey (_storeys).
 LEVEL_ID = "roomplan"
 LEVEL_NAME = "RoomPlan scan"
 
@@ -150,6 +152,95 @@ def _segment(surface: dict) -> tuple[list[float], list[float]] | None:
     return _apply(m, (-hw, 0.0, 0.0)), _apply(m, (hw, 0.0, 0.0))
 
 
+# ── A curved wall (2026-12-21, research "House mapping hard cases", build 8) ────────────────────────────────────────
+# Since iOS 16 a RoomPlan wall may carry a curve: {radius, startAngle, endAngle}, the angles Swift Measurement<UnitAngle>
+# values ({"value", "unit": {"symbol", "converter": {"coefficient", "constant"}}}, the converter's base the degree); a
+# straight wall's is null. Read as the apps that draw them do: the arc round the wall's own origin, in its local x-z
+# plane, from the start angle to the end one. No real export with a curve was at hand, so the arc is trusted only where
+# both its ends meet another wall's end (CURVE_JOIN_M), on either side of the plane; otherwise the wall stays its chord,
+# as every curve was before. A trusted arc is drawn as short straight pieces (the research: never as one chord), and the
+# curve is kept with the scan's heights (scan3d). Nothing is squared: a wall keeps the angle the scan gave it.
+CURVE_JOIN_M = 0.35
+CURVE_PIECE_M = 0.3
+CURVE_PIECES_MAX = 24
+
+
+def _angle(v: Any) -> float | None:
+    """One of a curve's angles in radians: a Measurement<UnitAngle> as JSONEncoder writes it, or a bare number (radians)."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v) if math.isfinite(v) else None
+    if not isinstance(v, dict) or isinstance(v.get("value"), bool) or not isinstance(v.get("value"), (int, float)) or not math.isfinite(v["value"]):
+        return None
+    val = float(v["value"])
+    unit = v.get("unit") if isinstance(v.get("unit"), dict) else {}
+    sym = str(unit.get("symbol") or "").strip().lower()
+    if sym in ("rad", "radian", "radians"):
+        return val
+    if sym in ("°", "deg", "degree", "degrees"):
+        return math.radians(val)
+    conv = unit.get("converter") if isinstance(unit.get("converter"), dict) else {}
+    coef, const = conv.get("coefficient"), conv.get("constant", 0.0)
+    if all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in (coef, const)):
+        return math.radians(val * coef + const)
+    return val
+
+
+def _curve_of(surface: dict) -> tuple[float, float, float] | None:
+    """A wall's curve as (radius, start, end) in metres and radians, or None for a straight one."""
+    c = surface.get("curve")
+    if not isinstance(c, dict):
+        return None
+    r, a0, a1 = c.get("radius"), _angle(c.get("startAngle")), _angle(c.get("endAngle"))
+    if isinstance(r, bool) or not isinstance(r, (int, float)) or not math.isfinite(r) or not 0.05 <= r <= 100 or a0 is None or a1 is None:
+        return None
+    return (float(r), a0, a1) if 1e-3 <= abs(a1 - a0) <= 2 * math.pi else None
+
+
+def _arc_points(surface: dict, curve: tuple[float, float, float], side: int) -> list[list[float]] | None:
+    m = _matrix(surface.get("transform"))
+    if m is None:
+        return None
+    r, a0, a1 = curve
+    n = max(2, min(CURVE_PIECES_MAX, math.ceil(abs(a1 - a0) * r / CURVE_PIECE_M)))
+    return [_apply(m, (r * math.cos(a0 + (a1 - a0) * i / n), 0.0, side * r * math.sin(a0 + (a1 - a0) * i / n))) for i in range(n + 1)]
+
+
+def _curve_arcs(walls: list[dict]) -> dict[int, tuple[list[list[float]] | None, tuple[float, float, float]]]:
+    """Each curved wall's arc (plan points, or None where it can't be trusted: its chord is drawn) and its curve, by
+    id() of the wall. {} for walls with no curve, which is every wall but a curved one."""
+    curved = [(w, cv) for w in walls for cv in [_curve_of(w)] if cv]
+    if not curved:
+        return {}
+    ends = [e for w in walls if _curve_of(w) is None for seg in [_segment(w)] if seg for e in seg]
+    out: dict[int, tuple[list[list[float]] | None, tuple[float, float, float]]] = {}
+    for w, cv in curved:
+        got = None
+        for side in (1, -1):
+            pts = _arc_points(w, cv, side)
+            if pts and all(any(math.dist(p, e) <= CURVE_JOIN_M for e in ends) for p in (pts[0], pts[-1])):
+                got = pts
+                break
+        out[id(w)] = (got, cv)
+    return out
+
+
+def _wall_lines(walls: list[dict]) -> list[tuple[list[float], list[float]]]:
+    """Walls as plan lines: each its chord (_segment), a curved one whose arc is trusted as its arc's pieces."""
+    arcs = _curve_arcs(walls)
+    out: list[tuple[list[float], list[float]]] = []
+    for w in walls:
+        arc = arcs.get(id(w), (None, None))[0]
+        if arc:
+            out += list(zip(arc, arc[1:]))
+        else:
+            seg = _segment(w)
+            if seg:
+                out.append(seg)
+    return out
+
+
 def _chain(segs: list, join_m: float = _JOIN_M) -> list[tuple] | None:
     """Wall segments in the order they run round a room, end to nearest end, each turned to run the same way; None
     with fewer than three or an end further than join_m from the next."""
@@ -173,8 +264,8 @@ def _chain(segs: list, join_m: float = _JOIN_M) -> list[tuple] | None:
 
 
 def _outline_from_walls(walls: list[dict]) -> list[list[float]] | None:
-    """Chain wall segments end to nearest end into one outline."""
-    chain = _chain([s for s in (_segment(w) for w in walls) if s])
+    """Chain wall segments end to nearest end into one outline (a curved wall as its arc's pieces, _wall_lines)."""
+    chain = _chain(_wall_lines(walls))
     if chain is None:
         return None
     ring = _clean_ring([chain[0][0]] + [b for _a, b in chain])
@@ -231,7 +322,7 @@ def _list(d: dict, key: str) -> list[dict]:
     return [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
 
 
-def _rooms_of(room: dict, label: str, shared_sections: list, warnings: list) -> list[dict]:
+def _rooms_of(room: dict, label: str, shared_sections: list, warnings: list, level_id: str = LEVEL_ID) -> list[dict]:
     """One CapturedRoom → candidate room polygon(s)."""
     own = _section_points(room.get("sections"))
     polys = [p for p in (_floor_polygon(f) for f in _list(room, "floors")) if p]
@@ -242,7 +333,7 @@ def _rooms_of(room: dict, label: str, shared_sections: list, warnings: list) -> 
             return []
         warnings.append(f"{label}: no floor outline in the scan — shape inferred from its walls")
         polys = [outline]
-    return [{"name": _name_for(p, own, shared_sections), "level_id": LEVEL_ID, "points_m": p} for p in polys]
+    return [{"name": _name_for(p, own, shared_sections), "level_id": level_id, "points_m": p} for p in polys]
 
 
 def _foot_top(surface: dict) -> tuple[float, float] | None:
@@ -278,10 +369,8 @@ def _extras(captures: list[dict]) -> dict[str, list]:
     for cap, floor in zip(captures, floors):
         if floor is None and known:
             floor = known[len(known) // 2]                  # a room with no walls or floor of its own: the scan's
-        for w in _list(cap, "walls"):
-            seg = _segment(w)
-            if seg:
-                walls.append({"a_m": seg[0], "b_m": seg[1]})
+        for a, b in _wall_lines(_list(cap, "walls")):       # a curved wall as its arc's pieces (_curve_arcs)
+            walls.append({"a_m": a, "b_m": b})
         for key, kind in (("doors", "door"), ("windows", "window"), ("openings", "opening")):
             for s in _list(cap, key):
                 seg = _segment(s)
@@ -320,20 +409,21 @@ _MAX_DEPTH = 200   # a RoomPlan export is a few levels deep
 _TOKENS = re.compile(r'"(?:[^"\\]|\\.)*(?:"|\\?\Z)|[\[\]{}]', re.DOTALL)
 
 
-def parse_roomplan(data: bytes) -> dict[str, Any]:
+def parse_roomplan(data: bytes, level: str | None = None) -> dict[str, Any]:
     """Parse a RoomPlan JSON export's raw bytes into parse_sh3d's contract.
 
     Returns {"levels": [one level], "rooms": [...], "warnings": [...],
     "source": "roomplan", "walls", "openings", "objects"}: rooms as
     {"name", "level_id", "points_m"}, outlines from the floors (or, failing
     that, the walls, with a warning that the shape was inferred), names from
-    the section labels.
+    the section labels. A scan of several storeys has a level for each
+    (_storeys); `level`, one of their ids, reads that storey alone.
 
     Raises RoomPlanParseError for anything that isn't a CapturedRoom or
     CapturedStructure JSON export.
     """
     if data[:2] == b"PK":
-        return parse_zip(data)
+        return parse_zip(data, level)
     try:
         text = data.decode("utf-8-sig")
         # Refuse absurd nesting before parsing: whether json.loads gives up on
@@ -354,33 +444,37 @@ def parse_roomplan(data: bytes) -> dict[str, Any]:
         raise RoomPlanParseError("Not a valid RoomPlan JSON file (could not read it as JSON)") from exc
     if not isinstance(doc, dict):
         raise RoomPlanParseError("Not a RoomPlan export (expected a JSON object)")
-    return _parse_doc(doc)
+    return _parse_doc(doc, level)
 
 
-def _parse_doc(doc: dict) -> dict[str, Any]:
+def _parse_doc(doc: dict, level: str | None = None) -> dict[str, Any]:
     """A CapturedRoom or CapturedStructure, as a dict, into parse_sh3d's contract (parse_roomplan's and
-    parse_usdz's one body)."""
+    parse_usdz's one body): one storey as it always was (_parse_one), several each its own level (_storeys)."""
+    stories = _stories(doc)
+    if len(stories) <= 1:
+        return _parse_one(doc)
+    return _storeys(doc, stories, level)
+
+
+def _parse_one(doc: dict, level_id: str = LEVEL_ID) -> dict[str, Any]:
+    """One storey's CapturedRoom or CapturedStructure into parse_sh3d's contract, on the level `level_id`."""
     warnings: list[str] = []
     rooms: list[dict[str, Any]] = []
     if isinstance(doc.get("rooms"), list):
         captures = _list(doc, "rooms")
         shared = _section_points(doc.get("sections"))
         for i, room in enumerate(captures):
-            rooms += _rooms_of(room, f"scanned room {i + 1}", shared, warnings)
+            rooms += _rooms_of(room, f"scanned room {i + 1}", shared, warnings, level_id)
         if not rooms and _list(doc, "floors"):
-            rooms = _rooms_of(doc, "the structure", [], warnings)
+            rooms = _rooms_of(doc, "the structure", [], warnings, level_id)
         extras = _extras(captures or [doc])
     elif any(isinstance(doc.get(k), list) for k in ("walls", "floors")):
         captures = [doc]
-        rooms = _rooms_of(doc, "the scanned room", [], warnings)
+        rooms = _rooms_of(doc, "the scanned room", [], warnings, level_id)
         extras = _extras(captures)
     else:
         raise RoomPlanParseError("Not a RoomPlan export (no rooms, walls or floors found)", "not_scan")
 
-    stories = {part.get("story") for cap in captures for part in [cap, *_list(cap, "floors")]
-               if isinstance(part.get("story"), int)}
-    if len(stories) > 1:
-        warnings.append(f"The scan spans {len(stories)} stories; they are all placed on one level")
     if not rooms and not extras["walls"] and not extras["objects"]:
         # A file in some other tool's own layout (seen: an app's "blueprint" JSON, walls as size/position/rotation).
         raise RoomPlanParseError("No walls or rooms were found in this file. It isn't a RoomPlan export (CapturedRoom or CapturedStructure): "
@@ -389,7 +483,7 @@ def _parse_doc(doc: dict) -> dict[str, Any]:
         warnings.append("No rooms with a usable polygon were found in this file")
     heights = sorted({round(d[1], 2) for cap in captures for w in _list(cap, "walls") for d in [_vec3(w.get("dimensions"))] if d and d[1] > 0})
 
-    return {
+    out = {
         "levels": [{"id": LEVEL_ID, "name": LEVEL_NAME, "elevation_m": 0.0}],
         "rooms": rooms,
         "warnings": warnings,
@@ -398,6 +492,113 @@ def _parse_doc(doc: dict) -> dict[str, Any]:
         **extras,
         "scan3d": _scan3d(doc),
     }
+    # Curved walls (_curve_arcs): how many were drawn as their arc, how many as their chord. Only on a scan with one.
+    curves = [arc for cap in captures for arc, _cv in _curve_arcs(_list(cap, "walls")).values()]
+    if curves:
+        out["curves"] = {"arc": sum(1 for a in curves if a), "chord": sum(1 for a in curves if not a)}
+    return out
+
+
+# ── A scan of several storeys (2026-12-21, research "House mapping hard cases", build 8) ─────────────────────────────
+# RoomPlan numbers the storey each room and surface is on ("story", an integer; a CapturedStructure scanned up a flight
+# of stairs has two or more). They used to be drawn as one level, one storey over the other. Now each storey is a level
+# of its own ("story_<n>", in story order), as OpenPlan3D's own importer splits them so that "clean-up never mixes
+# levels": `level` reads one storey alone, exactly as a one-storey scan is read (_parse_one), and without it every
+# storey is read, each element on its storey's level (the Rooms tab's import and the 3D house's take them so). A storey's
+# name is the app's own where the file has one (OpenPlan3D's "stories": [{index, name}]), else "Storey <n>"; its height
+# (elevation_m) is where its walls stand over the lowest storey's, or None where the file puts every storey on its own
+# zero (an OpenPlan3D handoff) or shows no walls to tell. A room of a CapturedStructure is on its own storey, every
+# surface of it with it; any other element on its own "story", else the file's, else storey 0. A file with one storey
+# reads exactly as it always did.
+STOREY_APART_M = 1.0          # storeys whose walls stand closer than this in height are on their own zeros: no height said
+_STOREY_KEYS = ("walls", "doors", "windows", "openings", "floors", "objects", "sections")
+
+
+def _story(e: Any, default: int) -> int:
+    v = e.get("story") if isinstance(e, dict) else None
+    return v if isinstance(v, int) and not isinstance(v, bool) else default
+
+
+def _room_story(cap: dict, base: int) -> int | None:
+    """A CapturedStructure room's own storey, or None where it says none (its surfaces' then)."""
+    v = cap.get("story")
+    return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+
+def _stories(doc: dict) -> list[int]:
+    """The storeys a scan's elements are on, in order."""
+    base = _story(doc, 0)
+    out = {_story(e, base) for k in _STOREY_KEYS for e in _list(doc, k)}
+    for cap in _list(doc, "rooms"):
+        own = _room_story(cap, base)
+        got = {_story(e, base) for k in _STOREY_KEYS for e in _list(cap, k)}
+        out |= ({own} if own is not None else got) if got else set()      # a room with nothing in it is on no storey
+    return sorted(out) or [base]
+
+
+def _story_doc(doc: dict, s: int) -> dict:
+    """The scan with only storey `s`'s elements (and rooms), in the same layout."""
+    base = _story(doc, 0)
+
+    def keep(cap: dict, own: int | None) -> dict:
+        out = {k: v for k, v in cap.items() if k not in _STOREY_KEYS and k != "rooms"}
+        for k in _STOREY_KEYS:
+            if isinstance(cap.get(k), list):
+                out[k] = [e for e in _list(cap, k) if (own if own is not None else _story(e, base)) == s]
+        return out
+    top = keep(doc, None)
+    if isinstance(doc.get("rooms"), list):
+        top["rooms"] = [r for r in (keep(cap, _room_story(cap, base)) for cap in _list(doc, "rooms")) if any(r.get(k) for k in _STOREY_KEYS)]
+    return top
+
+
+def _storey_levels(doc: dict, stories: list[int]) -> list[dict[str, Any]]:
+    """Each storey as a level: {id, name, elevation_m, n (1 the lowest), named (the app's own name)}."""
+    names: dict[int, str] = {}
+    for x in doc.get("stories") or [] if isinstance(doc.get("stories"), list) else []:
+        if isinstance(x, dict) and isinstance(x.get("index"), int) and isinstance(x.get("name"), str) and x["name"].strip():
+            names[x["index"]] = " ".join(x["name"].split())[:60]
+    ys: dict[int, float] = {}
+    for s in stories:
+        feet = sorted(ft[0] for w in _elements(_story_doc(doc, s))["walls"] for ft in [_foot_top(w)] if ft)
+        if feet:
+            ys[s] = feet[len(feet) // 2]
+    lo = min(ys.values()) if ys else 0.0
+    apart = bool(ys) and max(ys.values()) - lo >= STOREY_APART_M
+    return [{"id": f"story_{s}", "name": names.get(s) or f"Storey {i + 1}",
+             "elevation_m": round(ys[s] - lo, 2) + 0.0 if apart and s in ys else None, "n": i + 1, "named": s in names}
+            for i, s in enumerate(stories)]
+
+
+def _storeys(doc: dict, stories: list[int], level: str | None) -> dict[str, Any]:
+    """A scan of several storeys: `level` (an id of _storey_levels) alone, read as a one-storey scan on that level, with
+    `levels` every storey and `level` the one read; else every storey, each element and room on its own level, the
+    storeys with nothing to draw left out of `levels`."""
+    levels = _storey_levels(doc, stories)
+    ids = [lv["id"] for lv in levels]
+    note = f"The scan has {len(stories)} storeys: each is a level of its own"
+    if level in ids:
+        out = _parse_one(_story_doc(doc, stories[ids.index(level)]), level)
+        out["levels"], out["level"] = levels, level
+        out["warnings"] = [note, *out["warnings"]]
+        return out
+    parts = []
+    for s, lv in zip(stories, levels):
+        try:
+            got = _parse_one(_story_doc(doc, s), lv["id"])
+        except RoomPlanParseError:
+            continue                                     # a storey with nothing in it
+        if got["rooms"] or got["walls"]:
+            parts.append((lv, got))
+    if not parts:
+        raise RoomPlanParseError("No walls or rooms were found in this file. It isn't a RoomPlan export (CapturedRoom or CapturedStructure): "
+                                 "in the scanning app, share the scan as USDZ, or as RoomPlan JSON.", "not_scan")
+    tag = lambda items, lv: [{**x, "level_id": lv["id"]} for x in items]  # noqa: E731
+    warnings = [note] + list(dict.fromkeys(w for _lv, p in parts for w in p["warnings"]))
+    return {"levels": [lv for lv, _p in parts], "rooms": [r for _lv, p in parts for r in p["rooms"]], "warnings": warnings,
+            "source": "roomplan", "heights_m": sorted({h for _lv, p in parts for h in p["heights_m"]}),
+            "walls": [w for lv, p in parts for w in tag(p["walls"], lv)], "openings": [o for lv, p in parts for o in tag(p["openings"], lv)],
+            "objects": [o for lv, p in parts for o in tag(p["objects"], lv)], "storeys": len(parts)}
 
 
 # ── The scan's heights, kept (the lofts, 2026-12-21: loft_finder.py) ─────────────────────────────────────────────────
@@ -478,13 +679,20 @@ def _floor3(f: dict) -> tuple[list[list[float]], float] | None:
     return ring, sum(_apply3(m, c)[1] for c in corners) / len(corners)
 
 
+def _curve_said(arc: list | None, cv: tuple[float, float, float]) -> dict[str, Any]:
+    """A curved wall's curve as the scan's heights keep it: its radius and angles, and its arc in plan metres where
+    the arc is trusted (_curve_arcs), else None (the plan draws its chord)."""
+    return {"radius_m": round(cv[0], 3), "start_deg": round(math.degrees(cv[1]), 2), "end_deg": round(math.degrees(cv[2]), 2), "arc_m": arc}
+
+
 def _scan3d(doc: dict) -> dict[str, Any]:
-    """The scan's heights beside its plan (see above): {walls [{a_m, b_m, foot_m, top_m, profile?}], doors [{a_m, b_m,
+    """The scan's heights beside its plan (see above): {walls [{a_m, b_m, foot_m, top_m, profile?, curve?}], doors [{a_m, b_m,
     foot_m, top_m}], floors [{points_m, height_m}], objects [{category, points_m, base_m, height_m}], sections [{label,
     center_m}], floor_y (the main floor, world Y)}."""
     from .loft_finder import main_floor_y  # noqa: PLC0415  (pure, and imports nothing of PadSpan's)
     E = _elements(doc)
-    walls = [s for s in (_surface3(w) for w in E["walls"]) if s]
+    arcs = _curve_arcs(E["walls"])
+    walls = [{**s, **({"curve": arcs[id(w)]} if id(w) in arcs else {})} for w in E["walls"] for s in [_surface3(w)] if s]
     doors = [s for s in (_surface3(d) for d in E["doors"]) if s]
     floors = [f for f in (_floor3(f) for f in E["floors"]) if f]
     base = main_floor_y([(w["foot"], w["top"], math.dist(w["a_m"], w["b_m"])) for w in walls], [y for _p, y in floors])
@@ -493,7 +701,8 @@ def _scan3d(doc: dict) -> dict[str, Any]:
     out: dict[str, Any] = {"floor_y": round(base, 3), "walls": [], "doors": [], "floors": [], "objects": [], "sections": []}
     for w in walls:
         out["walls"].append({"a_m": w["a_m"], "b_m": w["b_m"], "foot_m": r(w["foot"]), "top_m": r(w["top"]),
-                             **({"profile": [[round(t, 3), r(y)] for t, y in w["profile"]]} if w.get("profile") else {})})
+                             **({"profile": [[round(t, 3), r(y)] for t, y in w["profile"]]} if w.get("profile") else {}),
+                             **({"curve": _curve_said(*w["curve"])} if w.get("curve") else {})})
     out["doors"] = [{"a_m": d["a_m"], "b_m": d["b_m"], "foot_m": r(d["foot"]), "top_m": r(d["top"])} for d in doors]
     out["floors"] = [{"points_m": P, "height_m": r(y)} for P, y in floors]
     for o in E["objects"]:
@@ -653,7 +862,7 @@ def _face_outline(points: list[list[float]], faces: Any) -> list[tuple[float, fl
 ROOM_JSON_MAX = 30_000_000
 
 
-def parse_zip(data: bytes) -> dict[str, Any]:
+def parse_zip(data: bytes, level: str | None = None) -> dict[str, Any]:
     """A zip's raw bytes into parse_roomplan's contract: a Full Dataset ZIP by its room.json ("dataset": True on the
     answer), else a USDZ (parse_usdz). Raises RoomPlanParseError as they do."""
     try:
@@ -662,7 +871,7 @@ def parse_zip(data: bytes) -> dict[str, Any]:
         raise RoomPlanParseError("Not a USDZ file (it could not be opened)") from exc
     scans = [i for i in infos if not i.is_dir() and i.filename.replace("\\", "/").rsplit("/", 1)[-1].lower() == "room.json"]
     if not scans:
-        return parse_usdz(data)
+        return parse_usdz(data, level)
     pick = max(scans, key=lambda i: i.file_size)
     try:
         with zipfile.ZipFile(io.BytesIO(data)).open(pick) as fh:
@@ -673,14 +882,14 @@ def parse_zip(data: bytes) -> dict[str, Any]:
         raise RoomPlanParseError("The scan in this ZIP is too large to be a room scan")
     if raw[:2] == b"PK":
         raise RoomPlanParseError("Not a valid RoomPlan JSON file (could not read it as JSON)")
-    parsed = parse_roomplan(raw)
+    parsed = parse_roomplan(raw, level)
     parsed["dataset"] = True
     if len(scans) > 1:
         parsed["warnings"].append(f"The ZIP holds {len(scans)} scans (room.json); the largest was read")
     return parsed
 
 
-def parse_usdz(data: bytes) -> dict[str, Any]:
+def parse_usdz(data: bytes, level: str | None = None) -> dict[str, Any]:
     """A RoomPlan USDZ's raw bytes into parse_roomplan's contract. Raises RoomPlanParseError for a zip that is not a
     RoomPlan export (a mesh scan, a model from another tool), or one too large to be one."""
     try:
@@ -720,7 +929,7 @@ def parse_usdz(data: bytes) -> dict[str, Any]:
     if not doc["walls"] and not doc["floors"]:
         raise RoomPlanParseError("No walls or floors were found in this USDZ. A room scan made with Apple's RoomPlan has them; "
                                  "a mesh scan (a photo-like 3D model) does not. In the scanning app, use its room or floor-plan mode.", "not_scan")
-    return _parse_doc(doc)
+    return _parse_doc(doc, level)
 
 
 def plan_frame(parsed: dict[str, Any], margin_m: float = 0.5) -> dict[str, Any] | None:

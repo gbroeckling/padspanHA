@@ -759,6 +759,43 @@ def scan_correct_section(reports: list[dict]) -> list[str]:
     return out
 
 
+# More of each RoomPlan file, stairs from a scan, a scan's history and a new scan's comparison, and the floor-stacking
+# check (telemetry.SCAN_STOREY_EVENTS, SCAN_STAIRS_EVENTS, SCAN_HISTORY_EVENTS, FLOOR_STACK_EVENTS; 2026-12-21).
+_SCAN_STOREY = tuple(f"scan_storey:{w}" for w in ("asked", "drawn", "picked", "linked", "others_matched", "curve_arc", "curve_chord",
+                                                   "labels_named", "label_used"))
+_SCAN_STAIRS = tuple(f"scan_stairs:{w}" for w in ("found", "kept", "not_stairs", "undone", "refused_not_lined_up", "refused_no_floor",
+                                                   "refused_off", "refused_not_allowed", "refused_already", "refused_backup_failed",
+                                                   "refused_failed"))
+_SCAN_HISTORY = tuple(f"scan_history:{w}" for w in ("record", "rescan", "compared", "lined_up", "not_lined_up", "walls_moved", "doors_changed",
+                                                     "taken", "kept_drawn", "undone", "refused_no_outline", "refused_backup_failed",
+                                                     "refused_failed"))
+_FLOOR_STACK = tuple(f"floor_stack:{w}" for w in ("seen_offset", "seen_lined_up", "seen_unsure", "seen_none", "moved", "moved_by_scan",
+                                                   "moved_by_stairs", "moved_by_outline", "shift_lt20", "shift_20_50", "shift_gt50", "turned",
+                                                   "moved_warned", "undone", "undo_refused", "refused_nothing", "refused_backup_failed",
+                                                   "refused_failed"))
+
+
+def scan_history_section(reports: list[dict]) -> list[str]:
+    """A scan's storeys, curves and labels, the stairs scans show, scan records and new scans compared, and the
+    floor-stacking check, over the window: events and installs, the words not seen left out."""
+    keys = set(_SCAN_STOREY + _SCAN_STAIRS + _SCAN_HISTORY + _FLOOR_STACK)
+    use: Counter = Counter()
+    who: dict[str, set] = defaultdict(set)
+    for r in reports:
+        for k, v in (r.get("usage") or {}).items():
+            if k in keys:
+                use[k] += int(v or 0)
+                who[k].add(r.get("install_id"))
+    out: list[str] = []
+    for title, rows in (("A room scan's storeys, curved walls and room labels (events; installs)", _SCAN_STOREY),
+                        ("Stairs a room scan shows: found, kept in the 3D house or not (events; installs)", _SCAN_STAIRS),
+                        ("Scan history: records kept, new scans of a room compared, rooms taken or kept as drawn (events; installs)", _SCAN_HISTORY),
+                        ("Floor stacking: what the check said (once per page), floors moved and undone (events; installs)", _FLOOR_STACK)):
+        out.append(title)
+        out += [f"  {k.split(':', 1)[1]:<36} {use[k]:>7}  {len(who[k]):>4} installs" for k in rows if use[k]] or ["  none reported"]
+    return out
+
+
 def _mapping(r: dict) -> dict:
     m = (r.get("env") or {}).get("mapping")
     return m if isinstance(m, dict) else {}
@@ -1584,6 +1621,9 @@ def main() -> int:
         print(line)
     print()
     for line in scan_correct_section(reports):
+        print(line)
+    print()
+    for line in scan_history_section(reports):
         print(line)
     print()
     for line in plans_section(latest):
