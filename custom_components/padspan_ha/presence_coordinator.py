@@ -4839,8 +4839,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """positioning_room_connections: what a move from a to b is on the house's room-connection graph
         (room_graph.Graph.level: near, divider, far, see), or None: the setting is off, the house's own test has not
         found the graph better (fabric_refresh.py), the links changed since, or the graph knows neither room there.
-        The graph is made again when what it is made of changes, by content: the links, the radio model run that judged
-        them (made with the rooms as drawn then), or the rooms' centres (a room redrawn, or moved to another floor)."""
+        The graph is made again when what it is made of changes, by content: the links, which spots judged them (and so
+        which of them it reads), the radio model run that judged them (made with the rooms as drawn then), or the rooms'
+        centres (a room redrawn, or moved to another floor)."""
         try:
             from . import room_connections as _rc  # noqa: PLC0415
             got_links = _rc.usable(self.hass)
@@ -4849,7 +4850,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             links, sig = got_links
             from . import room_graph as _rg  # noqa: PLC0415
             from .fabric_refresh import radio as _radio  # noqa: PLC0415
-            key = (sig, len(links), _radio(self.hass).get("made"), sorted(self._room_centroids.items()), self._use_metres)
+            radio = _radio(self.hass)
+            key = (sig, (radio.get("connections") or {}).get("by"), radio.get("made"), sorted(self._room_centroids.items()),
+                   self._use_metres)
             got = self._room_graph
             if got is None or got[0] != key:
                 mdl = self.hass.data.get(DOMAIN, {}).get(DATA_MODEL)

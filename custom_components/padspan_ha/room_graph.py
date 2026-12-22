@@ -179,8 +179,9 @@ def newer(value: Any) -> bool:
 
 
 def signature(links: list[dict]) -> str:
-    """What the vote reads of the links (judge() is asked again when it changes)."""
-    rows = sorted((lk["a"], lk["b"], lk["kind"], lk.get("a_floor", ""), lk.get("b_floor", ""))
+    """What the vote reads of the links (judge() is asked again when it changes): with whether each is the robovac's
+    own, which judged() leaves out where the robovac's spots decided."""
+    rows = sorted((lk["a"], lk["b"], lk["kind"], lk.get("a_floor", ""), lk.get("b_floor", ""), lk.get("source") == "robovac")
                   for lk in links if isinstance(lk, dict) and lk.get("enabled") is not False)
     return hashlib.sha1(repr(rows).encode("utf-8")).hexdigest()[:12]
 
@@ -611,7 +612,8 @@ def merge(stored: Any, derived: list[dict]) -> tuple[dict[str, Any], bool]:
     has a place, SAME_M), and keeps its id: every one matched by its id first, so a near one never takes another's.
     A robovac's way is where it was measured to be and moves as more is measured (a doorway's crossings spreading into
     an open space): where it is the one of its kind between two rooms, stored and derived, it is that one wherever it
-    moved. The owner's first under MAX_LINKS. (stored, changed)."""
+    moved; where one he changed splits into several (an open space back into doorways), the nearest is it and the
+    others take his change too, rather than coming back on. The owner's first under MAX_LINKS. (stored, changed)."""
     old = clean(stored)["links"]
     by_id = {lk["id"]: lk for lk in old}
     ds = [d for d in map(clean_link, derived) if d]
@@ -636,10 +638,21 @@ def merge(stored: Any, derived: list[dict]) -> tuple[dict[str, Any], bool]:
                 match[i] = o
                 used.add(o["id"])
                 break
+    his = {kin(o): o for o in old if o["source"] == "robovac" and o.get("edited")}
+    split = [i for i, d in enumerate(ds) if i not in match and kin(d) in his]
+    for i in sorted(split, key=lambda i: math.dist(_mid(ds[i]) or (0, 0), _mid(his[kin(ds[i])]) or (0, 0))):
+        o = his[kin(ds[i])]
+        if o["id"] not in used:
+            match[i] = o
+            used.add(o["id"])
     keep: list[dict] = []
     for i, d in enumerate(ds):
         s = match.get(i)
-        if s is not None:
+        if s is None and i in split:
+            o = his[kin(d)]
+            keep.append({**d, "kind": o["kind"], "enabled": o["enabled"], "edited": True})
+            used.add(d["id"])
+        elif s is not None:
             keep.append(s if s.get("edited") else {**d, "id": s["id"]})
         elif d["id"] not in used:
             used.add(d["id"])

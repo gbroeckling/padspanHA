@@ -99,6 +99,14 @@ def test_where_the_robovacs_spots_decided_its_own_ways_stay_out_of_the_vote():
     assert _move(_coord(links=robovac, by="own")) > off                    # the owner's spots judged them
 
 
+def test_the_vote_reads_anew_when_other_spots_judged_the_same_links():
+    robovac = [{**lk, "source": "robovac"} for lk in DOORS]
+    c = _coord(links=robovac, by="own")
+    assert c._room_link("Kitchen", "Pantry", 999.0) == "far"
+    c.hass.data[DOMAIN][DATA_CALIBRATION].data["radio"]["connections"]["by"] = "robot"   # same links, same run
+    assert c._room_link("Kitchen", "Pantry", 999.0) is None
+
+
 def test_nothing_changes_while_the_house_test_has_not_found_it_better():
     off = _move(_coord(on=False))
     assert _move(_coord(use=False)) == off

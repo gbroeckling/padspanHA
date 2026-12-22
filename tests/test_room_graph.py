@@ -186,6 +186,28 @@ def test_a_robovac_way_the_owner_turned_off_stays_off_as_its_crossings_grow():
     assert len(ids) == 1
 
 
+def test_an_open_space_he_turned_off_that_splits_into_doorways_stays_off():
+    house = _house()
+
+    def refresh(view, cs):
+        return rg.merge(view, rg.derive(house, crossings=cs))[0]
+    view = refresh(None, _cross(3, (8, 5), ["c1", "c2"]) + _cross(3, (8, 7.5), ["c3", "c4"]))   # an open space
+    space = next(x for x in view["links"] if x["source"] == "robovac")
+    view, _ = rg.edit(view, {"do": "set", "id": space["id"], "enabled": False}, {})
+    view = refresh(view, _cross(3, (8, 5), ["c1", "c2"]) + _cross(3, (8, 6.5), ["c3", "c4"]))   # two doorways now
+    robo = [x for x in view["links"] if x["source"] == "robovac"]
+    assert len(robo) == 2 and all(x["enabled"] is False and x["edited"] is True for x in robo)
+    assert space["id"] in {x["id"] for x in robo}
+    assert len([x for x in refresh(None, _cross(3, (8, 5), ["c1", "c2"]) + _cross(3, (8, 6.5), ["c3", "c4"]))["links"]
+                if x["source"] == "robovac" and x["enabled"]]) == 2                  # not his: both on, as derived
+
+
+def test_the_signature_tells_the_robovacs_own_links_apart():
+    lk = {"a": "Hall", "b": "Living", "kind": "passage", "a_floor": "g", "b_floor": "g", "source": "drawn"}
+    assert rg.signature([lk]) != rg.signature([{**lk, "source": "robovac"}])
+    assert rg.signature([lk]) == rg.signature([{**lk, "source": "scan"}])
+
+
 def test_the_robovacs_spots_never_judge_the_robovacs_own_ways():
     links = rg.merge(None, _derived())[0]["links"]
     mine = [lk for lk in links if lk["source"] == "robovac"]
