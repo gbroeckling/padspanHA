@@ -982,7 +982,9 @@ far, and a clean too short for that makes none.
   whole time inside it, with no stop: also in a clean that mops or one started outside PadSpan. One
   room gets one such reading a clean, and none where that clean already stopped or stood still in it.
   It goes into calibration as the moments the robovac stood still on its own do: on Heavy only, at
-  half the weight.
+  half the weight. While it is on, such rooms have no survey spots: theirs are set aside, so readings
+  there can become points, and **The robovac's tag at rest** scores only the rooms over 6 m². Turn it
+  off and they are back as they were.
 - **Bypass beacon improvement program,** on the robovac's card and on the Atlas's robovac card, for
   anyone at the screen: the next clean (or the one going) makes no stops, and after it the program
   carries on by itself. **Turn back on** undoes it before then.
