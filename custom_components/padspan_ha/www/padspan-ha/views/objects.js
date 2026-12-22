@@ -884,6 +884,7 @@ export function render(ctx){
       summary ? _mkFilterBadge(t("{n} entities", { n: summary.entities||0 }), "", "entity", "all") : null,
       awayCount ? _mkFilterBadge(t("{n} away", { n: awayCount }), "background:#3a0a0a;color:#f87171;border-color:#7f1d1d", "all", "away") : null,
     ].filter(Boolean)),
+    ctx.helpers.radioDataNote ? ctx.helpers.radioDataNote() : null,
     el("div",{class:"toolbar"},[objSearchInput, objKindSel, objStatusSel,
       el("div",{style:"display:flex;align-items:center;gap:6px"},
         [el("span",{class:"muted",style:"font-size:12px;white-space:nowrap"}, t("History:")), objAgeSlider, objAgeLabel]),

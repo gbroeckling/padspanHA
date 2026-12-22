@@ -125,7 +125,7 @@ between versions. For automations, use the entities, services and events in
 [chapter 14](14-home-assistant-reference.md). More: [Websocket API](../02_WEBSOCKET_API.md).
 
 <!-- generated:websocket (scripts/build_manual_reference.py) -->
-353 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
+356 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
 
 | Command | Fields | Administrator | Module | What it does (its handler's first sentence, or a line written for this table) |
 |---|---|---|---|---|
@@ -156,7 +156,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/calibration_move_points` | `moves`, `sources` | with Enhanced security | `ws_calibration.py` | Calibration's Radio verifier: moves its own checks of a moved receiver with it (or back, for Undo), after a backup of the calibration points. |
 | `padspan_ha/calibration_relearn_radio` | `source`, `gain_db` | with Enhanced security | `ws_calibration.py` | Shift stored RSSI readings for a scanner after an antenna upgrade/downgrade. |
 | `padspan_ha/calibration_retrain_rf` | – | with Enhanced security | `ws_calibration.py` | Force retrain the Random Forest model (picks up metre-space data). |
-| `padspan_ha/calibration_room_walk_preview` | `room`, `polls` | – | `ws_calibration.py` | Walk a room: the summary shown before Save (room_walk.py). |
+| `padspan_ha/calibration_room_walk_preview` | `room`, `polls` | with Enhanced security | `ws_calibration.py` | Walk a room: the summary shown before Save (room_walk.py). |
 | `padspan_ha/calibration_room_walk_remove` | `room` | with Enhanced security | `ws_calibration.py` | Remove one room's walk (its room_walk points only). |
 | `padspan_ha/calibration_room_walk_save` | `room`, `map_id` (optional), `device_id` (optional), `duration_s` (optional), `polls`, `replace` (optional) | with Enhanced security | `ws_calibration.py` | Save a walk the user confirmed, as room_walk points at the room's centre. |
 | `padspan_ha/calibration_save_point` | `point` | with Enhanced security | `ws_calibration.py` | Save one calibration point (position + per-scanner RSSI readings). |
@@ -354,6 +354,9 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/pro_invite_decline` | – | always | `pro_invite.py` | No thanks: final. |
 | `padspan_ha/propagation_health` | – | – | `ws_diagnostics.py` | Compute comprehensive propagation model health analysis. |
 | `padspan_ha/quiet_errors` | – | always | `ws_diagnostics.py` | Errors PadSpan handled quietly since Home Assistant started (quiet_errors.py): each site that fired, its count, and its last error with the… |
+| `padspan_ha/radar_add` | `radar` | always | `ws_subzones.py` | Place a distance radar on its floor: its spot, and optionally its sensors and facing. |
+| `padspan_ha/radar_remove` | `radar_id` | always | `ws_subzones.py` | Take a radar off the plan. |
+| `padspan_ha/radar_update` | `radar_id`, `radar` | always | `ws_subzones.py` | The whole radar, changed fields merged over what is stored. |
 | `padspan_ha/radio_area_set` | `device_id` (optional), `source` (optional), `area_name` (optional) | – | `ws_radios.py` | Assign a BLE scanner to an HA area. |
 | `padspan_ha/radio_audit` | – | – | `ws_radios.py` | Cross-reference BLE radios with ESPHome devices and fabric scanners. |
 | `padspan_ha/radio_disabled_set` | `source`, `disabled` | with Enhanced security | `ws_radios.py` | Mark or unmark a BLE radio as 'disabled' (intentionally excluded from location math). |

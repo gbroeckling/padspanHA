@@ -15,7 +15,7 @@ import voluptuous as vol
 from typing import Any
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
-from .ws_common import admin_if_enhanced_security
+from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security
 from .telemetry import bump as _bump
 from .const import (
     DOMAIN,
@@ -43,6 +43,7 @@ _LOGGER = logging.getLogger(__name__)
 
 @websocket_api.websocket_command({"type": "padspan_ha/calibration_health_check"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_calibration_health_check(hass: HomeAssistant, connection, msg) -> None:
     """Analyse calibration data quality for the Health Reminder notification.
 
@@ -211,6 +212,7 @@ async def _get_cal_store(hass: HomeAssistant) -> CalibrationStore:
 
 @websocket_api.websocket_command({"type": "padspan_ha/calibration_get"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_calibration_get(hass: HomeAssistant, connection, msg) -> None:
     """Return all calibration points and the cached model stats."""
     cal = await _get_cal_store(hass)
@@ -348,8 +350,11 @@ def _room_walk_on(hass: HomeAssistant) -> bool:
     }
 )
 @websocket_api.async_response
+@admin_if_enhanced_security
 async def ws_calibration_room_walk_preview(hass: HomeAssistant, connection, msg) -> None:
-    """Walk a room: the summary shown before Save (room_walk.py). Read-only."""
+    """Walk a room: the summary shown before Save (room_walk.py). Read-only, but it answers from the stored
+    readings about whatever receivers it is sent: with Enhanced security on, an administrator's (a trimmed screen
+    has no readings to walk with, and saving the walk is an administrator's too)."""
     from . import room_walk as _rw  # noqa: PLC0415
     if not _room_walk_on(hass):
         connection.send_error(msg["id"], "off", "Walk a room is off in Settings")
@@ -813,6 +818,7 @@ async def ws_calibration_relearn_radio(hass: HomeAssistant, connection, msg) -> 
 
 @websocket_api.websocket_command({"type": "padspan_ha/calibration_beacon_profiles"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_calibration_beacon_profiles(hass: HomeAssistant, connection, msg) -> None:
     """Compute per-beacon signal profiles grouped by model.
 

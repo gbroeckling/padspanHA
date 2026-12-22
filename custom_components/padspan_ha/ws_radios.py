@@ -10,6 +10,7 @@ Split out of websocket.py; registration stays there.
 from __future__ import annotations
 
 import logging
+import re
 import voluptuous as vol
 from typing import Any
 from homeassistant.components import websocket_api
@@ -27,11 +28,24 @@ from .const import (
 )
 from .bluetooth_live import get_bluetooth_live
 from .ws_calibration import _get_cal_store
-from .ws_common import admin_if_enhanced_security, _invalidate_snapshot_cache, RadioDeviceIndex, finite_float, id_text
+from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security, trims_for, unhidden_for, hider_for, radio_slug, _TRIM_HIDDEN_RE, STALE_STAND_IN_MESSAGE, _invalidate_snapshot_cache, RadioDeviceIndex, finite_float, id_text
 from .util import ha_device_config_entries
 from .quiet_errors import note as _quiet_error
 
 _LOGGER = logging.getLogger(__name__)
+# Three or more hex bytes in a row, with or without a separator between them (a whole or partial address typed).
+_TYPED_HEX_RE = re.compile(r"(?i)(?<![0-9a-f])[0-9a-f]{2}(?:[^0-9a-z]?[0-9a-f]{2}){2,}(?![0-9a-f])")
+
+
+def _area_id(hass: HomeAssistant, area_name: str) -> str | None:
+    """The id of Home Assistant's area with this name (case aside), or None."""
+    try:
+        for a in area_registry.async_get(hass).async_list_areas():
+            if a.name.casefold() == area_name.casefold():
+                return a.id
+    except Exception:
+        _quiet_error("ws_radios:area_set_areas")
+    return None
 
 
 @websocket_api.websocket_command({
@@ -74,8 +88,27 @@ async def ws_radio_area_set(hass: HomeAssistant, connection, msg) -> None:
     it hears the loudest.  Pass area_name='' to clear the assignment.
     """
     dev_id = (msg.get("device_id") or "").strip()
-    source = (msg.get("source") or "").strip()
+    # A receiver with no HA device id goes by its source, which a screen trimmed by Enhanced security shows as a
+    # stand-in (ws_common.unhidden_for): Assign stays open to everyone, so it is turned back here.
+    sent_source = (msg.get("source") or "").strip()
+    source, known = await unhidden_for(hass, connection, sent_source)
+    trimmed = trims_for(hass, connection)
+    # A trimmed screen has each receiver's address as a stand-in, so hex bytes beside them were typed: a whole or
+    # partial address in any spelling (C4-7C:8D-6A:12-34, "C4 7C 8D", C4.7C.8D) would still find its device here
+    # (RadioDeviceIndex matches names and parts of them), so it is refused.
+    # Checked on the source's slug too: RadioDeviceIndex matches by it, where any run of separators is one "_".
+    _bare = _TRIM_HIDDEN_RE.sub(" ", sent_source)
+    if known and trimmed and (_TYPED_HEX_RE.search(_bare) or _TYPED_HEX_RE.search(radio_slug(_bare))):
+        known = False
+    if not known:
+        connection.send_error(msg["id"], "not_found", STALE_STAND_IN_MESSAGE)
+        return
     area_name = (msg.get("area_name") or "").strip()
+    area_id = _area_id(hass, area_name) if area_name else None
+    # For a trimmed caller the area is checked first: a bad one answers the same whether the receiver was found.
+    if trimmed and area_name and not area_id:
+        connection.send_error(msg["id"], "area_not_found", **refusal("There's no area called {area} in Home Assistant.", area=area_name))
+        return
 
     # Resolve device_id from the source string if not provided directly.
     #
@@ -86,6 +119,18 @@ async def ws_radio_area_set(hass: HomeAssistant, connection, msg) -> None:
     if not dev_id and source:
         try:
             match = RadioDeviceIndex(hass).resolve(source)
+            # A trimmed caller's receiver is found only by its stand-in (an address: "mac") or by a device's whole
+            # name ("name"); never by part of a name ("partial"), which would confirm a typed fragment, and an
+            # ambiguous one names no devices.
+            if trimmed and match.reason not in (("mac", "name") if source != sent_source else ("name",)):
+                match = match._replace(device=None, candidates=[])
+            # Typed, not a stand-in: a whole name is accepted only when it holds nothing the trim would hide (a name
+            # such as "Kitchen proxy (C4:7C:…)" is shown to them hidden, so typing it means guessing the address).
+            if trimmed and source == sent_source and match.device is not None:
+                _hide = await hider_for(hass, connection)
+                _label = str(getattr(match.device, "name_by_user", None) or getattr(match.device, "name", None) or "")
+                if _hide is not None and _hide(_label) != _label:
+                    match = match._replace(device=None, candidates=[])
             if match.device is not None:
                 dev_id = match.device.id
             ambiguous = match.candidates
@@ -104,21 +149,10 @@ async def ws_radio_area_set(hass: HomeAssistant, connection, msg) -> None:
         connection.send_error(msg["id"], "device_not_found", "Home Assistant has no device for this receiver, so its room can't be set here: set its area in Home Assistant.")
         return
 
-    # Resolve area_id from area_name (blank → clear area assignment)
-    area_id: str | None = None
-    if area_name:
-        try:
-            ar_r = area_registry.async_get(hass)
-            for a in ar_r.async_list_areas():
-                if a.name.casefold() == area_name.casefold():
-                    area_id = a.id
-                    break
-        except Exception:
-            _quiet_error("ws_radios:area_set_areas")
-            pass
-        if not area_id:
-            connection.send_error(msg["id"], "area_not_found", **refusal("There's no area called {area} in Home Assistant.", area=area_name))
-            return
+    # area_id from area_name (blank → clear area assignment)
+    if area_name and not area_id:
+        connection.send_error(msg["id"], "area_not_found", **refusal("There's no area called {area} in Home Assistant.", area=area_name))
+        return
 
     try:
         dr_u = device_registry.async_get(hass)
@@ -284,6 +318,7 @@ def live_radios(hass: HomeAssistant) -> list[dict[str, Any]]:
 
 @websocket_api.websocket_command({"type": "padspan_ha/radio_audit"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_radio_audit(hass: HomeAssistant, connection, msg) -> None:
     """Cross-reference BLE radios with ESPHome devices and fabric scanners.
 

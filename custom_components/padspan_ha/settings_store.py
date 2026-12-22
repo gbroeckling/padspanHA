@@ -79,7 +79,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # PadSpan HA and the Atlas in the sidebar for administrators only (#114): panel.py hands it to Home Assistant, which
     # then neither lists them for anyone else nor opens them at their address. An administrator's choice, always.
     "panels_admin_only": False,
-    "enhanced_security": False,    # ON for a brand-new install (async_load); an existing home keeps what it has
+    "enhanced_security": False,    # off, a new install too (owner, 2026-12-22); an existing home keeps what it has
     "update_check_enabled": True,  # daily version ping to padspan.traks.ca (see README)
     # Opt-in usage report (telemetry.py). OFF until a person turns it on;
     # the id is minted on first enable and can be replaced from Settings.
@@ -820,10 +820,8 @@ class SettingsStore:
         # reset or a restore writes one too.
         if loaded is None and first_run:
             self.data["iphone_irk_guide"] = True
-            # Enhanced security starts ON for a new install (owner, 2026-11-19):
-            # changes to the home's shared setup need an administrator from the
-            # first day. A home set up before keeps the switch as it has it.
-            self.data["enhanced_security"] = True
+            # Enhanced security starts off, a new install too (owner, 2026-12-22; it
+            # started on from 2026-11-19): an administrator turns it on in Settings.
             self.data["onboarding"] = {"setup_ts": time.time()}
             # PadSpan Bright is the Atlas alone: it has no presence screens to
             # open on, so its mode is left as it always was.

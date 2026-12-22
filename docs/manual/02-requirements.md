@@ -19,9 +19,9 @@ Your rooms are Home Assistant's **areas**, and your floors are its **floors**. S
 one floor needs no floors at all.
 
 Uploading a floor plan, setting its scale, starting the trial, backups and anything that sends data
-out of the house need a Home Assistant **administrator**. A new install also has **Enhanced
-security** on: every change to PadSpan's shared setup then needs an administrator, while the rest of
-the household can still look and use it.
+out of the house need a Home Assistant **administrator**. With **Enhanced security** on (off until an
+administrator turns it on), every change to PadSpan's shared setup needs an administrator too, while
+the rest of the household can still look and use it.
 
 ## The machine Home Assistant runs on
 

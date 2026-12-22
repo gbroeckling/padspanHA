@@ -17,7 +17,7 @@ der Code nicht übereinstimmen.
   Aktualisierung, ohne Neustart. Die, die mehr brauchen, sagen das auf ihrer Karte (der Eintrag des
   Atlas in der Seitenleiste braucht einen Neustart von Home Assistant; eine neu angehakte Art von
   Entität braucht ein Neuladen von PadSpan).
-- **Mit eingeschalteter erweiterter Sicherheit** (bei einer neuen Installation an) kann nur ein
+- **Mit eingeschalteter erweiterter Sicherheit** (aus, bis ein Administrator sie einschaltet) kann nur ein
   Administrator von Home Assistant PadSpans gemeinsame Einrichtung ändern. Ein paar Einstellungen
   ändert immer nur ein Administrator, egal wie die erweiterte Sicherheit steht: die erweiterte
   Sicherheit selbst, wer PadSpan sieht, der Nutzungsbericht, der Urlaubsmodus, Gast-Tags, die KI und die gemeinsame

@@ -331,9 +331,12 @@ function _buildStatus(ctx, el, helpBtn, chosen, haAreas, haFloors, ads, dataMode
     return "badge err";
   };
 
+  // Enhanced security on, for someone who is not an administrator: no adverts reach this screen
+  // (ws_common.trim_if_enhanced_security), so the device's own age says when it was last heard.
+  const radioNote = ctx.helpers.radioDataNote ? ctx.helpers.radioDataNote() : null;
   const lastSeen = (() => {
-    if (!seenBy.length) return null;
-    const s = seenBy[0].age_s;
+    if (!seenBy.length && !radioNote) return null;
+    const s = seenBy.length ? seenBy[0].age_s : obj.age_s;
     if (s == null) return null;
     const v = Math.max(0, Math.round(Number(s)));
     if (v < 60) return t("{n}s ago", { n: v });
@@ -382,7 +385,7 @@ function _buildStatus(ctx, el, helpBtn, chosen, haAreas, haFloors, ads, dataMode
           `${_sid(a.source||"")}${_sid(a.source||"")?" ":""}${ctx.helpers.radioName(a.source||"")||(a.source||"?")} ${a.rssi != null ? a.rssi + " dBm" : ""}`
         ))
       )
-    : el("div", { class: "muted", style: "margin-top:4px;font-size:12px" }, t("No active detections"));
+    : (radioNote || el("div", { class: "muted", style: "margin-top:4px;font-size:12px" }, t("No active detections")));
 
   return el("div", { class: "card", style: "margin-bottom:10px" }, [
     el("div", { style: "display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px" }, [

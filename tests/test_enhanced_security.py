@@ -38,7 +38,7 @@ _CC = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha"
 GATED = {
     "websocket": "model_update room_height_set lost_and_found_forget suspend_databases unsuspend_databases logs_get",
     "ws_adaptive": "adaptive_reset",
-    "ws_calibration": "calibration_save_point calibration_delete_point calibration_compute_model "
+    "ws_calibration": "calibration_room_walk_preview calibration_save_point calibration_delete_point calibration_compute_model "
                       "calibration_retrain_rf calibration_swap_radio calibration_relearn_radio calibration_move_points "
                       "calibration_room_walk_save calibration_room_walk_remove calibration_unpinned_auto_remove",
     "ws_companion": "companion_follow companion_unfollow",
@@ -69,7 +69,7 @@ READ = set("""
 status version model_get movement_history_get lost_and_found_get traceback_get traceback_objects insights_get
 vacation_log_get vacation_preview vacation_lights tags_status wled_exact_list wled_look_get adaptive_status_get adaptive_fingerprints_get
 bright_import_status calibration_health_check calibration_get calibration_beacon_profiles companion_discover my_apple_devices
-calibration_room_walk_preview device_how_known
+device_how_known
 device_registry_list auto_diagnostics positioning_diag propagation_health system_critics ha_entities_audit
 fabric_truth_candidates fabric_health room_tags follow_alert_get forensics_stats house3d_get
 house3d_import_preview house3d_library_search house3d_library_get private_ble_status
@@ -257,6 +257,15 @@ def test_settings_on_a_mixed_message_from_a_non_admin_changes_nothing():
 @pytest.mark.parametrize("key,value", [("light_theme", True), ("whatsnew_seen_version", "0.38.164"),
                                        ("followed_addrs", ["AA:BB:CC:DD:EE:FF"]), ("overview_iso_zoom", 1.5)])
 def test_settings_on_a_persons_own_view_stays_theirs(key, value):
+    if key == "followed_addrs":
+        # With the switch on, this person's screen has the device's stand-in, never its address
+        # (ws_common.trim_if_enhanced_security; tests/test_enhanced_security_trim.py): that is what it sends.
+        h, conn = _house(True), _conn(False)
+        sent = [_run(C.trimmed_for(h, conn, a)) for a in value]
+        _run(WS.ws_settings_set(h, conn, {"id": 1, key: sent}))
+        conn.send_error.assert_not_called()
+        assert h.data[DOMAIN][DATA_SETTINGS].data[key] == value
+        return
     data, conn = _set(True, False, **{key: value})
     conn.send_error.assert_not_called()
     assert data[key] == value
@@ -398,7 +407,7 @@ def test_positioning_choices_are_the_homes_setup(key):
     assert data[key] is True
 
 
-# ── a new install starts with it on (owner, 2026-11-19) ──────────────────────
+# ── a new install starts with it off (owner, 2026-12-22; on from 2026-11-19) ───
 
 def _load(first_run: bool, stored):
     """SettingsStore.async_load over a fake disk: (settings after the load, what was saved)."""
@@ -430,9 +439,11 @@ def _load(first_run: bool, stored):
     return store.data, saved
 
 
-def test_a_brand_new_install_starts_with_enhanced_security_on():
+def test_a_brand_new_install_starts_with_enhanced_security_off():
     data, saved = _load(True, None)
-    assert data["enhanced_security"] is True and saved["enhanced_security"] is True
+    assert data["enhanced_security"] is False and saved["enhanced_security"] is False
+    # The rest of a first run is as it was: the iPhone guide on, its first steps measured.
+    assert data["iphone_irk_guide"] is True and "setup_ts" in data["onboarding"]
 
 
 def test_a_home_already_set_up_keeps_the_switch_as_it_has_it():
@@ -454,10 +465,10 @@ def test_the_docs_and_the_switch_say_when_it_is_on():
 
     root = Path(__file__).resolve().parents[1]
     js = (root / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "views" / "settings.js").read_text(encoding="utf-8")
-    assert "On for a new install; a home set up before November 2026 keeps it as it was." in js
-    assert "Off by default. Takes effect" not in js
-    for name, want in (("README.md", "on for a new install, off in a home set up before November 2026"),
-                       ("docs/GETTING_STARTED.md", "A new install starts with it on")):
+    assert "Off until an administrator turns it on, a new install too." in js
+    assert "On for a new install" not in js
+    for name, want in (("README.md", "off until an administrator turns it on, a new install too"),
+                       ("docs/GETTING_STARTED.md", "It is off until an administrator turns it on, a new install too.")):
         p = root / name
         if p.exists() and not p.read_text(encoding="utf-8").startswith("# PadSpan Bright"):          # the Bright derivation carries neither
             assert want in p.read_text(encoding="utf-8"), name

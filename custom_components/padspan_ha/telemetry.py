@@ -136,6 +136,11 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         was held because the signal had not changed, a device at rest was put
         on another floor, and one was kept where it was after a short gap
         (STAY_PUT_EVENTS); never a device, a room or a floor
+    a radar's distance, only with a radar linked: how many are linked
+        (env.radars_linked); while a screen is open, a radar that started
+        placing the one person in its room, and one passed over for two or
+        more people in its room (RADAR_DISTANCE_EVENTS); never a radar, a
+        room, a distance or a person
     parked things outside, only while it is on: how often a beacon or tag
         nobody carries was moved to the house's Outside area, or to no room in
         a house with none (PARKED_OUTSIDE_EVENTS); never a device or a room
@@ -665,6 +670,10 @@ EVENTS: frozenset[str] = frozenset({
     "map_deleted", "map_deleted_migrated",
     # 0.38.178: a slim snapshot sent (Optimize for scale) — how many walls use it.
     "snapshot_slim_sent",
+    # Enhanced security on: an answer sent to someone who is not an administrator
+    # without signal readings or device addresses (ws_common.trim_if_enhanced_security),
+    # once per answer: whether the trim ever runs in a real house. Never who or what.
+    "nonadmin_trimmed",
     # 0.38.178, guest tags (guest_tags.py): a tag made a guest tag, a stay
     # started and ended, notices sent / failed / held for quiet hours, an
     # off-limits room entered, a stay ended because its tag went unheard a
@@ -1974,6 +1983,12 @@ FLOOR_CHOICE_EVENTS: frozenset[str] = frozenset(f"floor_choice:{w}" for w in FLO
 # short gap. Counts only, never a device, a room or a floor.
 STAY_PUT_WORDS: tuple[str, ...] = ("held", "corrected", "gap_kept")
 STAY_PUT_EVENTS: frozenset[str] = frozenset(f"stay_put:{w}" for w in STAY_PUT_WORDS)
+# A radar's distance places the one person in its room (subzones.radar_overlay, 2026-12-21; nothing unless the owner
+# links a radar in Mapping's Sub-zones tool): a radar that started placing someone; one passed over because two or more
+# people were in its room. Seen only while a screen asks for positions (the overlay is the screen's). How many radars
+# are linked is env.radars_linked, read from the store when the report is built. Counts only, never a radar, a room, a
+# distance or a person.
+RADAR_DISTANCE_EVENTS: frozenset[str] = frozenset({"radar_distance:placed", "radar_distance:crowd"})
 # Parked things outside show as Outside (presence_coordinator, positioning_parked_outside, 2026-12-21), only while it
 # is on: a beacon or tag of the house's own no person is linked to, outside by the coverage rule with no outdoor
 # receiver to name an area, moved to the house's outdoor area, or to no room in a house with none. Once each time the
@@ -2751,6 +2766,7 @@ def event_allowed(name: str) -> bool:
             or name in RADIO_MODEL_EVENTS
             or name in FLOOR_CHOICE_EVENTS
             or name in STAY_PUT_EVENTS
+            or name in RADAR_DISTANCE_EVENTS
             or name in PARKED_OUTSIDE_EVENTS
             or name in LOCATION_EVENTS
             or name in ROBOT_TIGHTEN_EVENTS
@@ -3859,6 +3875,15 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     except Exception:
         _quiet_error("telemetry:payload_house3d")
         pass
+    # Radars linked to a distance (subzones.linked_radars), only from a house
+    # with one: a count from the store, never which radar, room or sensor.
+    try:
+        from .subzones import linked_radars  # noqa: PLC0415
+        _radars = len(linked_radars(hass))
+        if _radars:
+            env["radars_linked"] = _radars
+    except Exception:
+        _quiet_error("telemetry:payload_radars")
     # Quiet mode on only (a panel filter the backend never applies): how much
     # of the house it hides. A quiet-off report is exactly what it was.
     if settings.get("quiet_mode") is True:

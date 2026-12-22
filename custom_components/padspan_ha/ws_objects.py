@@ -21,13 +21,12 @@ from .const import (
     DATA_OBJECTS,
     DATA_OBJECT_HISTORY,
     OBJECT_HISTORY_STORE_KEY,
-    DATA_DEVICE_REGISTRY,
 )
 from .device_detail import describe as _describe
 from .telemetry import bump as _bump
 from .beacon_identity import own_address
 from .shared_beacons import is_shared_id, other_names_of
-from .ws_common import admin_if_enhanced_security, _DEFAULT_IBEACON_UUIDS, _invalidate_snapshot_cache, id_text, name_text
+from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security, trimmed_for, trims_for, _DEFAULT_IBEACON_UUIDS, _invalidate_snapshot_cache, id_text, name_text
 from .quiet_errors import note as _quiet_error
 
 _LOGGER = logging.getLogger(__name__)
@@ -362,6 +361,7 @@ async def ws_object_label_delete(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command({"type": "padspan_ha/object_label_list"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_object_label_list(hass: HomeAssistant, connection, msg) -> None:
     """Return all stored object labels from ObjectStore + DeviceRegistry."""
     obj_store = hass.data.get(DOMAIN, {}).get(DATA_OBJECTS)
@@ -468,11 +468,21 @@ _HOW_KNOWN_FIELDS: dict[str, type] = {
 
 @websocket_api.websocket_command({"type": "padspan_ha/device_how_known", vol.Required("object"): dict})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_device_how_known(hass: HomeAssistant, connection, msg) -> None:
     """The device window's "How we know": left off the snapshot, which goes to every
     screen every 5 s, and worked out from the fields the window already has."""
     st = hass.data[DOMAIN].get(DATA_SETTINGS)
     obj = {k: v for k, v in msg["object"].items() if isinstance(v, _HOW_KNOWN_FIELDS.get(k, ()))}
+    # Enhanced security: a trimmed caller's message had its stand-ins turned back, and these fields are only echoed
+    # into the sentence ("<maker>, from its company number."), so a stand-in put in one would come back as the real
+    # value. Theirs are kept as the stand-ins they sent.
+    # The same for every string at any depth (service_uuids, all_addresses, device), and the raw payload bytes are
+    # left out: a trimmed screen is sent them empty, so the answer is the one it would have had.
+    if trims_for(hass, connection):
+        obj = await trimmed_for(hass, connection, obj)
+        obj.pop("manufacturer_data", None)
+        obj.pop("service_data", None)
     connection.send_result(msg["id"], {"how_known": _describe(obj, bool(st and st.get("apple_auto_classify")))["how_known"]})
 
 

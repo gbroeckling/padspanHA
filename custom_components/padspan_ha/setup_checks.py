@@ -28,6 +28,7 @@ from homeassistant.core import HomeAssistant
 from .const import DATA_FABRIC, DATA_HOUSE3D, DATA_MAPS, DATA_MODEL, DATA_OBJECTS, DATA_SETTINGS, DOMAIN
 from .presence_rules import is_outdoor_floor
 from .quiet_errors import note as _quiet_error
+from .ws_common import trim_if_enhanced_security
 
 TIPS: tuple[str, ...] = ("floor_heights", "receiver_heights", "scale", "plan_shape")
 # The guided Setup's steps, in order (views/setup.js SETUP_STEPS, held equal
@@ -301,6 +302,7 @@ def phones_tracked(irk_devices: Any, labels: Any, followed: Any, transmitters: A
 
 @websocket_api.websocket_command({"type": "padspan_ha/setup_phones"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_setup_phones(hass: HomeAssistant, connection, msg) -> None:
     """Setup's "Track your phone or watch" step: the phones and watches PadSpan follows as someone's
     (phones_tracked), {phones: [{name, how}]}. Reads and writes nothing else, so anyone may ask."""

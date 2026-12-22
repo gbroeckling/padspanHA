@@ -51,9 +51,9 @@ niemanden sonst. Es wirkt in beide Richtungen sofort, ohne Neustart.
 ## Erweiterte Sicherheit
 
 Für Haushalte, in denen andere Leute Konten in Home Assistant haben.
-**Einstellungen → Ortung → Datenschutz, Updates und Feedback → Erweiterte Sicherheit.** Eine neue
-Installation beginnt damit eingeschaltet; ein Haus, das vor November 2026 eingerichtet wurde, lässt
-sie aus, bis ein Administrator sie einschaltet.
+**Einstellungen → Ortung → Datenschutz, Updates und Feedback → Erweiterte Sicherheit.** Sie ist aus,
+bis ein Administrator sie einschaltet, auch bei einer neuen Installation; ein Haus, in dem sie schon
+an ist, behält sie an.
 
 Solange sie an ist, kann nur ein Administrator ändern, wie PadSpan für das Haus eingerichtet ist:
 
@@ -69,7 +69,14 @@ Solange sie an ist, kann nur ein Administrator ändern, wie PadSpan für das Hau
   Rest), und Anzeigeeinstellungen, die jeden Bildschirm ändern (den Ruhigen Modus, den Atlas als
   Übersicht, das Layout des Atlas und sein Showcase-Design).
 
-Haushaltsmitglieder können weiter alles wie oben ansehen und nutzen und einem Empfänger seinen Raum
+Wer kein Administrator ist, bekommt außerdem, wo Personen und Dinge sind (den Raum, die Etage, die
+Stelle auf der Karte), aber nicht die Funkdaten dahinter: keine Signalstärken, keine Messwerte oder
+Entfernungen je Empfänger und keine Geräteadressen oder Handy-Schlüssel. Diese erscheinen als `HIDDEN-` (`hidden-` bei einem Handy-Schlüssel oder einer iBeacon-UUID)
+mit einem Code, überall derselbe, auch nach einem Neustart, und die Bildschirme, die rohe Signale
+auflisten, sagen, dass sie einem Administrator vorbehalten sind. Die Attribute der Raumsensoren und
+Tracker, die PadSpan anlegt, gehören zu Home Assistant; die sieht weiterhin jeder, der angemeldet ist.
+
+Haushaltsmitglieder können weiter alles andere wie oben ansehen und nutzen und einem Empfänger seinen Raum
 geben (**Raum festlegen** auf der Karte **Wer ist wo** der Übersicht, oder **Zuweisen** unter
 **Bluetooth-Funkempfänger**), was mit Absicht für alle offen bleibt. Versuchen sie etwas von der
 Liste, sagt PadSpan **„Solange die erweiterte Sicherheit an ist, kann das nur ein Admin ändern“**.

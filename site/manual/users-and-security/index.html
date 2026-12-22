@@ -121,8 +121,8 @@ Assistant entities, so everyone signed in can still see those on dashboards and 
 </ul>
 <h2 id="enhanced-security">Enhanced security</h2>
 <p>For homes where other people have Home Assistant accounts.
-<b>Settings → Tracking → Privacy, updates and feedback → Enhanced security.</b> A new install starts with
-it on; a home set up before November 2026 keeps it off until an administrator turns it on.</p>
+<b>Settings → Tracking → Privacy, updates and feedback → Enhanced security.</b> It is off until an
+administrator turns it on, a new install too; a home that already has it on keeps it on.</p>
 <p>While it is on, only an administrator can change how PadSpan is set up for the home:</p>
 <ul>
 <li>devices: merging, deleting, renaming and labelling them;</li>
@@ -137,7 +137,13 @@ it on; a home set up before November 2026 keeps it off until an administrator tu
 settings that change every screen (quiet mode, the Atlas as Overview, the Atlas layout and its
 Showcase theme).</li>
 </ul>
-<p>Household members can still view and use everything as above, and give a receiver its room
+<p>Someone who isn't an administrator also gets where people and things are (the room, the floor, the spot
+on the map) without the radio data behind it: no signal strengths, no receiver-by-receiver readings or
+distances, and no device addresses or phone keys. Those show as <code>HIDDEN-</code> (<code>hidden-</code> for a phone key or an iBeacon UUID) and a code, the same code
+everywhere and after a restart, and the screens that list raw signals say they are for an
+administrator. The attributes of the room sensors and trackers PadSpan makes are Home Assistant's, so
+everyone signed in still sees those.</p>
+<p>Household members can still view and use everything else, and give a receiver its room
 (<b>Set room</b> on the Overview's <b>Who's where now</b>, or <b>Assign</b> under <b>Bluetooth radios</b>), which
 stays open to everyone on purpose. When they try anything on the list, PadSpan says
 <b>"Only an admin can change this while Enhanced security is on"</b>. With it on, only an administrator

@@ -520,6 +520,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.async_create_task(_background_init())
 
     async def _set_map(call: ServiceCall) -> None:
+        # The home's shared room map: an administrator's while Enhanced security is on (ws_common).
+        from .ws_common import refuse_service_if_enhanced  # noqa: PLC0415
+        await refuse_service_if_enhanced(hass, call)
         coord: PadSpanCoordinator | None = hass.data.get(DOMAIN, {}).get("coordinator")
         if not coord:
             coord = PadSpanCoordinator()
@@ -547,6 +550,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     async def _dump_devices(call: ServiceCall) -> dict | None:
         """Return all tracked BLE devices — equivalent to Bermuda's dump_devices."""
+        # Every device's raw data (addresses, IRK keys, readings): an administrator's while Enhanced security is on.
+        from .ws_common import refuse_service_if_enhanced  # noqa: PLC0415
+        await refuse_service_if_enhanced(hass, call)
         presence_coord = hass.data.get(DOMAIN, {}).get("presence_coordinator")
         data: dict[str, Any] = dict((presence_coord.data or {}) if presence_coord else {})
         data = {k: v for k, v in data.items() if not str(k).startswith("__")}   # internal keys

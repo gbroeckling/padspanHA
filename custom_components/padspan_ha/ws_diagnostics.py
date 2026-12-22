@@ -34,6 +34,7 @@ from .const import (
 )
 from .bluetooth_live import get_bluetooth_live
 from .quiet_errors import listing as _quiet_listing, note as _quiet_error
+from .ws_common import trim_if_enhanced_security, trims_for
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -118,6 +119,7 @@ async def ws_auto_diagnostics(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command({"type": "padspan_ha/positioning_diag"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_positioning_diag(hass: HomeAssistant, connection, msg) -> None:
     """Return detailed positioning diagnostics for all labelled devices."""
     pc = hass.data.get(DOMAIN, {}).get("presence_coordinator")
@@ -226,6 +228,7 @@ async def ws_positioning_diag(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command({"type": "padspan_ha/propagation_health"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_propagation_health(hass: HomeAssistant, connection, msg) -> None:
     """Compute comprehensive propagation model health analysis.
 
@@ -623,6 +626,7 @@ async def ws_location_health(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command({"type": "padspan_ha/system_critics"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_system_critics(hass: HomeAssistant, connection, msg) -> None:
     """Phase 4: unified system self-diagnosis.
 
@@ -999,6 +1003,7 @@ async def ws_system_critics(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command({"type": "padspan_ha/ha_entities_audit"})
 @websocket_api.async_response
+@trim_if_enhanced_security
 async def ws_ha_entities_audit(hass: HomeAssistant, connection, msg) -> None:
     """Return every PadSpan entity with live state, health, and automation usage."""
     er = entity_registry.async_get(hass)
@@ -1056,6 +1061,9 @@ async def ws_ha_entities_audit(hass: HomeAssistant, connection, msg) -> None:
         "scanner_distance": "Build micro-zones — trigger per-scanner when distance < 1.2 m for room-within-room control.",
     }
 
+    # Enhanced security on and a caller who is not an administrator: a distance sensor's state is a reading
+    # (to its nearest receiver, or to one named receiver), so it is not sent; the entity and its type are.
+    _no_readings = trims_for(hass, connection)
     for entry in er.entities.values():
         if entry.platform != DOMAIN:
             continue
@@ -1121,7 +1129,7 @@ async def ws_ha_entities_audit(hass: HomeAssistant, connection, msg) -> None:
             "unique_id": uid,
             "type": etype,
             "device_label": dev_label,
-            "state": state_val,
+            "state": None if _no_readings and etype in ("distance", "scanner_distance") else state_val,
             "last_changed": last_changed,
             "last_updated": last_updated,
             "disabled_by": str(entry.disabled_by) if entry.disabled_by else None,

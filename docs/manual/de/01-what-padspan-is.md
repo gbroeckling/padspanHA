@@ -133,7 +133,7 @@ Dafür brauchst du nur Home Assistant.
 
 ### Außerdem kostenlos
 
-- **Erweiterte Sicherheit** (bei einer neuen Installation an): Nur Administratoren ändern die
+- **Erweiterte Sicherheit** (aus, bis ein Administrator sie einschaltet): Nur Administratoren ändern die
   gemeinsame Einrichtung, und alle im Haus können sie ansehen und benutzen
   ([Kapitel 21](21-users-and-security.md)).
 - **Sicherungen und Wiederherstellen**, und die eigene Sicherung von Home Assistant enthält ganz

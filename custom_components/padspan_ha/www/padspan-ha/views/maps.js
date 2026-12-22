@@ -2817,7 +2817,7 @@ function _edit(ctx, map, allMaps, opts){
   // and Walls tools never see a half-drawn sub-zone.
   const _szOn = () => ctx.state.settings?.subzones_enabled === true;
   const _szHere = () => (ctx.state.maps._subzones || []).filter(z => String(z.floor_id) === _wallFloor());
-  const _szSet = (r) => { ctx.state.maps._subzones = (r && r.zones) || []; renderAll(); renderTools(); };
+  const _szSet = (r) => { ctx.state.maps._subzones = (r && r.zones) || []; ctx.state.maps._radars = (r && r.radars) || []; renderAll(); renderTools(); };
   const _szLoad = async () => {
     try { _szSet(await ctx.actions.callWS({ type: "padspan_ha/subzones_list" })); }
     catch (e) { _szSet(null); }
@@ -2840,12 +2840,80 @@ function _edit(ctx, map, allMaps, opts){
     try { _szSet(await ctx.actions.callWS({ type: "padspan_ha/subzone_update", zone_id: id, zone: { sensor } })); }
     catch (e) { ctx.toast(t("Could not save the sensor: {why}", { why: ctx.helpers.errorText(e) }), true); }
   };
-  const _szSensors = () => Object.entries((ctx.hass && ctx.hass.states) || {})
-    .filter(([eid, st]) => eid.startsWith("binary_sensor.") && ["presence", "occupancy"].includes(st && st.attributes && st.attributes.device_class))
+  const _szPick = (keep) => Object.entries((ctx.hass && ctx.hass.states) || {})
+    .filter(([eid, st]) => keep(eid, (st && st.attributes) || {}))
     // Never PadSpan's own (a sub-zone's occupied sensor would hold itself on).
     .filter(([eid]) => !(ctx.hass.entities && ctx.hass.entities[eid] && ctx.hass.entities[eid].platform === "padspan_ha"))
     .map(([eid, st]) => [eid, (st.attributes && st.attributes.friendly_name) || eid])
     .sort((a, b) => a[1].localeCompare(b[1]));
+  const _szSensors = () => _szPick((eid, a) => eid.startsWith("binary_sensor.") && ["presence", "occupancy"].includes(a.device_class));
+  // A pick list: "" first (none), then the choices; one stored but not offered now is kept, by its id.
+  const _szSelect = (none, opts, value, title, onPick) => {
+    const sel = document.createElement("select");
+    sel.className = "select";
+    sel.style.cssText = "width:100%;font-size:12px";
+    sel.title = title;
+    const all = [["", none], ...opts];
+    if (value && !opts.some(([eid]) => eid === value)) all.push([value, value]);
+    for (const [eid, label] of all) { const o = document.createElement("option"); o.value = eid; o.textContent = label; sel.appendChild(o); }
+    sel.value = value || "";
+    sel.addEventListener("change", () => onPick(sel.value));
+    return sel;
+  };
+  // A radar that measures distance (subzones.py radar_overlay): a spot on this
+  // floor (a click while placing), its presence and distance sensors, and the
+  // way it faces (a click where it points) or all round. In the sub-zones'
+  // store, drawn only in this tool. Its distance sensor is any sensor in
+  // metres, cm, mm, inches or feet (subzones._UNIT_M).
+  const _RD_UNITS = ["m", "cm", "mm", "in", "ft"];
+  const _RD_WEATHER = /(^|[^a-z0-9])(snow|rain|precip)/i;
+  const _RD_OWN = /ld24\d\d|(detection|moving|still|target)[ _]?(\d[ _])?distance/i;
+  // A presence radar's distance: its own names, or "radar" with a distance (by class or name) and no weather word; never
+  // a weather radar's.
+  const _RD_IS_OWN = (text, cls) => !/buienradar|precip/i.test(text) && (_RD_OWN.test(text) || (/radar/i.test(text) && !_RD_WEATHER.test(text) && (cls === "distance" || /distance/i.test(text))));
+  const _rdHere = () => (ctx.state.maps._radars || []).filter(r => String(r.floor_id) === _wallFloor());
+  // A distance in a length unit, never rain or snow (precipitation, a snow depth, rainfall: a word that starts so, while
+  // "training" or "drain" stay); a radar's own first (an ESPHome ld2410's moving, still or detection distance, an
+  // LD2450's target 1/2/3 distance, anything named radar),
+  // then any other device_class distance (a house can have dozens from Bermuda), the rest after.
+  const _rdDistances = () => {
+    const words = (eid, a) => `${eid} ${a.friendly_name || ""}`;
+    const ok = (eid, a) => eid.startsWith("sensor.") && _RD_UNITS.includes(String(a.unit_of_measurement || "").toLowerCase())
+      && (!a.device_class || a.device_class === "distance") && (!_RD_WEATHER.test(words(eid, a)) || _RD_IS_OWN(words(eid, a), a.device_class));
+    const st = (eid) => ((ctx.hass && ctx.hass.states && ctx.hass.states[eid]) || {}).attributes || {};
+    const rank = (eid) => _RD_IS_OWN(words(eid, st(eid)), st(eid).device_class) ? 0 : st(eid).device_class === "distance" ? 1 : 2;
+    return _szPick(ok).sort((a, b) => rank(a[0]) - rank(b[0]));
+  };
+  const _rdCall = async (msg) => {
+    try { _szSet(await ctx.actions.callWS(msg)); }
+    catch (e) { ctx.toast(t("Could not save the radar: {why}", { why: ctx.helpers.errorText(e) }), true); }
+  };
+  const _rdSave = (id, radar) => _rdCall({ type: "padspan_ha/radar_update", radar_id: id, radar });
+  // Where its presence or distance sensor already stands on the Atlas (light_positions_m), on this floor.
+  const _rdAtlasSpot = (r) => {
+    const pos = (ctx.state.model && ctx.state.model.light_positions_m) || {};
+    for (const eid of [r.presence, r.distance]) {
+      const p = eid && pos[eid];
+      if (p && String(p.floor_id) === String(r.floor_id) && Number.isFinite(Number(p.x_m)) && Number.isFinite(Number(p.y_m))
+          && Math.hypot(Number(p.x_m) - Number(r.x_m), Number(p.y_m) - Number(r.y_m)) > 0.05) return { eid, x_m: Number(p.x_m), y_m: Number(p.y_m) };
+    }
+    return null;
+  };
+  const _rdClick = (fx, fy) => {
+    const what = radarClick(ctx.state.maps, _rdHere());
+    if (!what.aim && !what.add) return;
+    const tf = _wallTx();
+    if (!tf) { ctx.toast(t("Measure this map first (Measure tool) — sub-zones are stored in metres."), true); return; }
+    const q = mapFracToMetres(tf, clamp01(fx), clamp01(fy));
+    const x_m = Math.round(q[0] * 1000) / 1000, y_m = Math.round(q[1] * 1000) / 1000;
+    const aim = what.aim;
+    if (aim) {
+      const deg = Math.atan2(y_m - Number(aim.y_m), x_m - Number(aim.x_m)) * 180 / Math.PI;
+      _rdSave(aim.id, { facing_deg: Math.round(((deg % 360) + 360) % 360 * 10) / 10 });
+    } else {
+      _rdCall({ type: "padspan_ha/radar_add", radar: { floor_id: _wallFloor(), x_m, y_m } });
+    }
+  };
   const _szRemove = async (id) => {
     try { _szSet(await ctx.actions.callWS({ type: "padspan_ha/subzone_remove", zone_id: id })); }
     catch (e) { ctx.toast(t("Could not remove sub-zone: {why}", { why: ctx.helpers.errorText(e) }), true); }
@@ -2921,6 +2989,10 @@ function _edit(ctx, map, allMaps, opts){
   // --- Right panel (tools) ---
   const right = el("div",{class:"card", style:"margin-top:10px"},[]);
   const _modeHelp = {"receivers":t("Double-click map to place receiver; drag to reposition"),"rooms":t("Click map to add points; double-click to finish"),"barriers":t("Click to draw wall segments; double-click to finish"),"measure":t("Click two points you know the real distance between"),"subzones":t("Click points around the bed, couch or desk; double-click to finish")};
+  // The line beside the tools: in Sub-zones, while a radar is being placed or aimed, what the next click does.
+  const _modeHint = () => ctx.state.maps._mode === "subzones" && ctx.state.maps._rdAim ? t("Click the map where the radar points")
+    : ctx.state.maps._mode === "subzones" && ctx.state.maps._rdPlacing ? t("Click the map where the radar is")
+    : (_modeHelp[ctx.state.maps._mode] || "");
   // Built each time renderTools draws, so the lit tool and the hint follow the
   // tool in use. A tool's own tint goes while it is lit: as an inline style it
   // would hide .primary.
@@ -2930,8 +3002,8 @@ function _edit(ctx, map, allMaps, opts){
     _toolOk("rooms") ? el("button",{class:"btn inline"+(ctx.state.maps._mode==="rooms"?" primary":""), "data-edit-tool":"rooms", onclick:()=>{ ctx.state.maps._mode="rooms"; ctx.state.maps._selectedRxId=null; renderAll(); renderTools(); }}, t("Rooms")) : null,
     _toolOk("receivers") ? el("button",{class:"btn inline"+(ctx.state.maps._mode==="receivers"?" primary":""), "data-edit-tool":"receivers", onclick:()=>{ ctx.state.maps._mode="receivers"; ctx.state.maps._drawing=null; renderAll(); renderTools(); }}, t("Receivers")) : null,
     _toolOk("barriers") ? el("button",{class:"btn inline"+(ctx.state.maps._mode==="barriers"?" primary":""), "data-edit-tool":"barriers", style:ctx.state.maps._mode==="barriers"?"":"background:#1a0a0a;border-color:#7f1d1d;color:#fca5a5", onclick:()=>{ ctx.state.maps._mode="barriers"; ctx.state.maps._selectedRxId=null; ctx.state.maps._drawing=null; ctx.state.maps._openEdgeTap=false; renderAll(); renderTools(); }}, t("Signal walls")) : null,
-    ...(_szOn() ? [el("button",{class:"btn inline"+(ctx.state.maps._mode==="subzones"?" primary":""), "data-edit-tool":"subzones", onclick:()=>{ ctx.state.maps._mode="subzones"; ctx.state.maps._selectedRxId=null; ctx.state.maps._drawing=null; ctx.state.maps._szDrawing=null; _szLoad(); }}, t("Sub-zones"))] : []).filter(() => _toolOk("subzones")),
-    el("span",{class:"muted", style:"font-size:12px"}, _modeHelp[ctx.state.maps._mode] || ""),
+    ...(_szOn() ? [el("button",{class:"btn inline"+(ctx.state.maps._mode==="subzones"?" primary":""), "data-edit-tool":"subzones", onclick:()=>{ ctx.state.maps._mode="subzones"; ctx.state.maps._selectedRxId=null; ctx.state.maps._drawing=null; ctx.state.maps._szDrawing=null; ctx.state.maps._rdPlacing=false; ctx.state.maps._rdAim=null; _szLoad(); }}, t("Sub-zones"))] : []).filter(() => _toolOk("subzones")),
+    el("span",{class:"muted", style:"font-size:12px"}, _modeHint()),
     helpBtn("maps_edit"),
   ]);
 
@@ -3158,6 +3230,28 @@ function _edit(ctx, map, allMaps, opts){
         svg.appendChild(pg);
         _stageLabel(clamp01(pts.reduce((a,p)=>a+p[0],0)/pts.length), clamp01(pts.reduce((a,p)=>a+p[1],0)/pts.length), z.name, "#5eead4");
       }
+      // Radars: a dot, and the arc it sees (60° either side of its facing) or a ring all round, 1 m out.
+      for(const r of (tf ? _rdHere() : [])){
+        const cx = Number(r.x_m), cy = Number(r.y_m), f = r.facing_deg == null ? null : Number(r.facing_deg) * Math.PI / 180;
+        const ring = f == null ? Array.from({length: 32}, (_, i) => [cx + Math.cos(i * Math.PI / 16), cy + Math.sin(i * Math.PI / 16)])
+          : [[cx, cy], ...Array.from({length: 13}, (_, i) => [cx + Math.cos(f - Math.PI / 3 + i * Math.PI / 18), cy + Math.sin(f - Math.PI / 3 + i * Math.PI / 18)])];
+        const pts = ring.map(p => metresToMapFrac(tf, p[0], p[1])).filter(Boolean), at = metresToMapFrac(tf, cx, cy);
+        if(!at || pts.length < 3) continue;
+        const pg = document.createElementNS("http://www.w3.org/2000/svg","polygon");
+        pg.setAttribute("points", pts.map(p=>`${p[0]},${p[1]}`).join(" "));
+        pg.setAttribute("fill", r.status === "placed" ? "rgba(251,191,36,0.22)" : "rgba(251,191,36,0.08)");
+        pg.setAttribute("stroke","#fbbf24");
+        pg.setAttribute("stroke-width","0.003");
+        pg.setAttribute("stroke-dasharray","0.006 0.006");
+        pg.style.pointerEvents = "none";
+        svg.appendChild(pg);
+        const dot = document.createElementNS("http://www.w3.org/2000/svg","circle");
+        dot.setAttribute("cx", at[0]); dot.setAttribute("cy", at[1]); dot.setAttribute("r", "0.006");
+        dot.setAttribute("fill", "#fbbf24");
+        dot.style.pointerEvents = "none";
+        svg.appendChild(dot);
+        _stageLabel(clamp01(at[0]), clamp01(at[1] + 0.035), t("Radar"), "#fbbf24");      // below its dot, not on it
+      }
       const dpts = ctx.state.maps._szDrawing || [];
       if(dpts.length){
         const ln = document.createElementNS("http://www.w3.org/2000/svg","polyline");
@@ -3255,7 +3349,7 @@ function _edit(ctx, map, allMaps, opts){
     right.innerHTML = "";
     right.appendChild(modeRow());
     if(_toolFocused) right.querySelector(`[data-edit-tool="${_toolFocused}"]`)?.focus({preventScroll:true});
-    stage.title = _modeHelp[ctx.state.maps._mode] || "";
+    stage.title = _modeHint();
 
     // ── Suggest Placement button ──────────────────────────────────────────────
     if(!_focused && ctx.state.maps._mode!=="measure"){
@@ -3444,18 +3538,47 @@ function _edit(ctx, map, allMaps, opts){
           el("button",{class:"btn tiny", onclick:()=>{ if(confirm(t("Delete sub-zone \"{name}\" and its two sensors?", { name: z.name }))) _szRemove(z.id); }}, t("Delete")),
         ]));
         // Its presence sensor: "Bluetooth says who, the sensor says when".
-        const sel = document.createElement("select");
-        sel.className = "select";
-        sel.style.cssText = "width:100%;font-size:12px";
-        sel.title = t("While this sensor is on, a tagged person in {room} counts as in {name} even before their position gets there.", { room: z.room || t("its room"), name: z.name });
-        const sensorOpts = [["", t("No presence sensor")], ...szSensors];
-        if (z.sensor && !szSensors.some(([eid]) => eid === z.sensor)) sensorOpts.push([z.sensor, z.sensor]);
-        for (const [eid, label] of sensorOpts) { const o = document.createElement("option"); o.value = eid; o.textContent = label; sel.appendChild(o); }
-        sel.value = z.sensor || "";
+        const sel = _szSelect(t("No presence sensor"), szSensors, z.sensor,
+          t("While this sensor is on, a tagged person in {room} counts as in {name} even before their position gets there.", { room: z.room || t("its room"), name: z.name }),
+          (v) => _szSetSensor(z.id, v));
         sel.disabled = !z.room;
-        sel.addEventListener("change", () => _szSetSensor(z.id, sel.value));
         right.appendChild(el("div",{style:"margin:2px 0 0 0"}, [sel]));
         if (!z.room) right.appendChild(el("div",{class:"muted", style:"font-size:11px"}, t("Draw it inside a room to give it a presence sensor.")));
+      }
+      // Radars that measure distance: "Bluetooth says who, the radar says how far".
+      right.appendChild(el("div",{class:"muted", style:"margin-top:12px;font-size:12px"},
+        t("Radars that measure distance (an LD2410, for one): Bluetooth says who, the radar says how far. While the radar sees someone and exactly one person (by the phone or tag they carry) is in its room, that person is shown at the distance it measures. Their room never changes. Nothing changes until you link a radar's two sensors.")));
+      right.appendChild(el("button",{class:"btn tiny"+(ctx.state.maps._rdPlacing ? " primary" : ""), style:"margin-top:6px",
+        onclick:()=>{ ctx.state.maps._rdPlacing = !ctx.state.maps._rdPlacing; ctx.state.maps._rdAim = null; renderTools(); }},
+        ctx.state.maps._rdPlacing ? t("Click the map where the radar is (click here to cancel)") : t("Place a radar")));
+      const rdList = _rdHere();
+      const rdPresence = rdList.length ? _szSensors() : [], rdDistances = rdList.length ? _rdDistances() : [];
+      for(const r of rdList){
+        const room = r.room || t("no room");
+        const state = !r.room ? t("Place it inside a room, or set the way it faces.")
+          : !(r.presence && r.distance) ? t("Link both sensors to use it.")
+          : r.status === "placed" ? t("Now: showing the one person in {room} at its distance.", { room })
+          : r.status === "crowd" ? t("Now: not used, two or more people in {room}.", { room })
+          : r.status === "robovac" ? t("Now: not used, the robovac is in {room} and the radar sees it too.", { room })
+          : r.status === "nearer" ? t("Now: not used, another radar in {room} is nearer to where they are.", { room })
+          : t("Now: waiting, it sees no one, its reading is old, or nobody is in {room}.", { room });
+        right.appendChild(el("div",{style:"display:flex;gap:8px;align-items:center;margin-top:6px;font-size:12px"},[
+          el("div",{style:"flex:1"}, `${t("Radar")} · ${room}`),
+          el("button",{class:"btn tiny", onclick:()=>{ if(confirm(t("Remove this radar from the plan?"))) _rdCall({ type: "padspan_ha/radar_remove", radar_id: r.id }); }}, t("Delete")),
+        ]));
+        right.appendChild(el("div",{style:"margin:2px 0 0 0"}, [_szSelect(t("No presence sensor"), rdPresence, r.presence,
+          t("Its presence (an LD2410's target sensor): the distance is used only while this is on."), (v) => _rdSave(r.id, { presence: v }))]));
+        right.appendChild(el("div",{style:"margin:2px 0 0 0"}, [_szSelect(t("No distance sensor"), rdDistances, r.distance,
+          t("Its moving, still or detection distance, in the unit the sensor gives (m, cm, mm, in or ft)."), (v) => _rdSave(r.id, { distance: v }))]));
+        const atlas = _rdAtlasSpot(r);
+        right.appendChild(el("div",{style:"display:flex;gap:6px;flex-wrap:wrap;margin-top:2px"},[
+          el("button",{class:"btn tiny"+(ctx.state.maps._rdAim === r.id ? " primary" : ""), title:t("Then click the map where it points. A radar sees about 60° either side of that."),
+            onclick:()=>{ ctx.state.maps._rdAim = ctx.state.maps._rdAim === r.id ? null : r.id; ctx.state.maps._rdPlacing = false; renderTools(); }},
+            ctx.state.maps._rdAim === r.id ? t("Click where it points") : r.facing_deg == null ? t("Set the way it faces") : t("Change the way it faces")),
+          r.facing_deg == null ? null : el("button",{class:"btn tiny", title:t("Use the whole ring around it, inside the room."), onclick:()=>_rdSave(r.id, { facing_deg: null })}, t("All round")),
+          atlas ? el("button",{class:"btn tiny", title:t("Its sensor is already placed on the Atlas: put the radar there."), onclick:()=>_rdSave(r.id, { x_m: atlas.x_m, y_m: atlas.y_m })}, t("Use its spot on the Atlas")) : null,
+        ].filter(Boolean)));
+        right.appendChild(el("div",{class:"muted", style:"font-size:11px"}, state));
       }
     } else if(ctx.state.maps._mode==="barriers"){
       right.appendChild(el("div",{class:"muted", style:"margin-top:10px;font-size:12px"}, t("Signal wall tools")));
@@ -4327,6 +4450,11 @@ function _edit(ctx, map, allMaps, opts){
     if(ctx.state.maps._mode==="subzones"){
       if(!_szOn()) return;
       const rect = overlay.getBoundingClientRect();
+      if(ctx.state.maps._rdPlacing || ctx.state.maps._rdAim){
+        _rdClick((ev.clientX - rect.left) / rect.width, (ev.clientY - rect.top) / rect.height);
+        renderAll(); renderTools();
+        return;
+      }
       (ctx.state.maps._szDrawing ||= []).push([clamp01((ev.clientX - rect.left) / rect.width), clamp01((ev.clientY - rect.top) / rect.height)]);
       renderAll(); renderTools();
       return;
@@ -6116,6 +6244,19 @@ function _floorHeights(ctx, w = null){
     }catch(e){ ctx.toast(t("Save failed: {why}", { why: ctx.helpers.errorText(e) }), true); }
   }},t("Save Floor Heights"))));
   return wrap;
+}
+
+// A click in the Sub-zones tool while placing a radar or setting its facing
+// (subzones.py radar_overlay): {aim: the radar whose facing it sets}, {add:
+// true} for a new radar there, or {} (nothing). Either way both modes end, so
+// a facing asked for a radar that has gone since (deleted, another floor) is
+// dropped, never turned into a new radar.
+export function radarClick(mapState, here){
+  const aimId = mapState._rdAim, placing = mapState._rdPlacing;
+  mapState._rdAim = null;
+  mapState._rdPlacing = false;
+  if (aimId) { const aim = (here || []).find(r => r.id === aimId); return aim ? { aim } : {}; }
+  return placing ? { add: true } : {};
 }
 
 // Receivers on the maps that no live BLE scanner matches. Pure: reads only.
