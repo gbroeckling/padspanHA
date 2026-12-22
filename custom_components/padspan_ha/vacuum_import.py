@@ -1280,6 +1280,8 @@ class VacuumStore:
         if not isinstance(to_m, list) or len(to_m) != 6:
             return
         m = _apply(to_m, spot["x"], spot["y"])
+        if (self.data.get("link") or {}).get("to_m") != to_m:
+            return                 # its link changed while it was read (a floor moved under it): this spot is in the frame left
         self.live = {"x_m": round(m[0], 3), "y_m": round(m[1], 3), "floor_id": lk.get("floor_id"),
                      "map_id": lk["map_id"],
                      "angle": spot.get("a"), "entity_id": lk.get("vacuum_entity") or "", "ts": time.time()}

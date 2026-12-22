@@ -393,7 +393,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/scan_place_drop` | `map_id`, `scan`, `drop` | always | `scan_history.py` | Leave one scan's contribution out of its place's model, or put it back (a backup first): the house is not changed. |
 | `padspan_ha/scan_rescan_keep` | `map_id`, `room` | always | `scan_history.py` | Keep a room as drawn against a new scan of it: nothing in the house changes. |
 | `padspan_ha/scan_rescan_preview` | `map_id` | always | `scan_history.py` | The place a scan belongs to, every scan of it built on the ones before in the house's frame: its scans and what each added, the changes wai… |
-| `padspan_ha/scan_rescan_take` | `map_id`, `room`, `accept_turn` (optional) | always | `scan_history.py` | Take the outline a room's scans show together, after a backup; the new scan laid where it lines up with the place (a large turn asked first… |
+| `padspan_ha/scan_rescan_take` | `map_id`, `room`, `accept_turn` (optional), `turn_deg` (optional) | always | `scan_history.py` | Take the outline a room's scans show together, after a backup; the new scan laid where it lines up with the place (a large turn asked first… |
 | `padspan_ha/scan_rescan_undo` | `map_id`, `room` | always | `scan_history.py` | Undo a room's answer to a new scan: a take put back while still as it left it, a Keep as drawn asked again. |
 | `padspan_ha/scan_stairs_keep` | `map_id`, `stairs` | always | `scan_stairs.py` | Keep stairs a room scan shows as a stairs piece of the 3D house, after a backup. |
 | `padspan_ha/scan_stairs_not` | `map_id`, `stairs` | always | `scan_stairs.py` | Set stairs a room scan suggested aside (Not stairs): nothing in the house changes. |

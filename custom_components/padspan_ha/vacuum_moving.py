@@ -108,8 +108,9 @@ class MovingWifi:
             self._bump("moving_on")
         if (self._task is not None and not self._task.done()) or time.monotonic() < self._idle_until:
             return
+        to_m = (self.vs.data.get("link") or {}).get("to_m")     # the link xy was worked out through
         self._task = self.vs.hass.async_create_background_task(
-            self._async_round(t_pos, xy), "padspan_ha robot Wi-Fi while it cleans")
+            self._async_round(t_pos, xy, to_m), "padspan_ha robot Wi-Fi while it cleans")
 
     def cancel(self) -> None:
         if self._task is not None and not self._task.done():
@@ -119,7 +120,7 @@ class MovingWifi:
     async def _get(self, path: str) -> Any:
         return await vr.robot_call(self.vs.hass, vr.robot_base(self.vs), "GET", path, auth=self.vs.basic_auth())
 
-    async def _async_round(self, t_pos: float | None, xy: tuple[float, float] | None) -> None:
+    async def _async_round(self, t_pos: float | None, xy: tuple[float, float] | None, to_m: Any = None) -> None:
         t0 = time.monotonic()
         try:
             st = vr.robot_state(await self._get(vr.ATTRS_PATH))
@@ -130,16 +131,19 @@ class MovingWifi:
         if st["status"] not in ACTIVE:
             self._idle_until = time.monotonic() + IDLE_CHECK_S
             return
-        await self._sample(t_pos, xy)
+        await self._sample(t_pos, xy, to_m)
         left = SAMPLE_EVERY_S - (time.monotonic() - t0)
         if left > 0:
             await asyncio.sleep(left)
         if wanted(self.vs):
             await self._sample(None, None)
 
-    async def _sample(self, t_pos: float | None, xy: tuple[float, float] | None) -> None:
-        """One reading: the Wi-Fi, and the map's position unless the tick's is given."""
+    async def _sample(self, t_pos: float | None, xy: tuple[float, float] | None, to_m: Any = None) -> None:
+        """One reading: the Wi-Fi, and the map's position unless the tick's is given (worked out through to_m). One
+        whose link was changed while it was read (a floor moved under it, floor_stack.py) is skipped: its place is in
+        the frame the floor left, and no move or Undo would ever carry it."""
         lk = self.vs.data.get("link") or {}
+        to_m = lk.get("to_m") if to_m is None else to_m
         try:
             a = time.time()
             status = await self._get(vr.WIFI_PATH)
@@ -147,13 +151,15 @@ class MovingWifi:
             if t_pos is None:
                 t_pos = time.time()            # Valetudo answers with the map as it is when asked
                 spot = vi.robot_spot("valetudo", await self._get(vr.MAP_PATH))
-                xy = vi._apply(lk["to_m"], spot["x"], spot["y"]) if spot else None
+                to_m = lk["to_m"]
+                xy = vi._apply(to_m, spot["x"], spot["y"]) if spot else None
         except Exception:  # noqa: BLE001 — a read lost on Wi-Fi: this reading skipped
             _quiet_error("vacuum_moving:read")
             self._bump("moving_failed")
             return
         w = vr.wifi_of(status)
-        if xy is None or not w or w["signal"] is None or abs(t_wifi - t_pos) > FRESH_S:
+        if xy is None or not w or w["signal"] is None or abs(t_wifi - t_pos) > FRESH_S \
+                or (self.vs.data.get("link") or {}).get("to_m") != to_m:
             self._bump("moving_skipped")
             return
         self._keep(status, w, t_wifi, xy, str(lk.get("floor_id") or ""))

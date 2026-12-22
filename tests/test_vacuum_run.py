@@ -1607,6 +1607,20 @@ def test_a_position_not_fresh_beside_its_wifi_is_skipped(monkeypatch):
     assert [r["x_m"] for r in vs.data["wifi"]["moving"]] == [7.5, 2.0]
 
 
+def test_a_reading_whose_link_changed_while_it_was_read_is_skipped(monkeypatch):
+    """A floor moved (floor_stack.py) while a reading was on its way: its place was worked out through the link the
+    floor left, and no move or Undo would carry it, so it is skipped; through the link as it is, kept."""
+    bumps: list = []
+    rob, h, vs, _ = _cleaning(monkeypatch, bumps=bumps)
+    mw = vm.moving_for(vs)
+    old = list(vs.data["link"]["to_m"])
+    vs.data["link"] = {**vs.data["link"], "to_m": [v + (0.4 if i == 2 else 0.0) for i, v in enumerate(old)]}
+    asyncio.run(mw._sample(time.time(), (1.0, 2.0), old))
+    assert not vs.data["wifi"].get("moving") and "robot_wifi:moving_skipped" in bumps
+    asyncio.run(mw._sample(time.time(), (1.4, 2.0), list(vs.data["link"]["to_m"])))
+    assert [r["x_m"] for r in vs.data["wifi"]["moving"]] == [1.4]
+
+
 def test_a_camera_link_reads_the_map_for_every_reading(monkeypatch):
     rob, h, vs, _ = _cleaning(monkeypatch)
     vs.data["link"]["read"] = "camera_png"

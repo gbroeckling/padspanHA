@@ -66,7 +66,7 @@ async function act(ctx, kind, room, extra = {}) {
   s.busy = false;
   s.askTurn = null;
   if (r && r.needs === "accept_turn") {
-    s.askTurn = room;
+    s.askTurn = room; s.askDeg = r.turn_deg;            // "Take it, turned" goes ahead only on this turn (scan_history.take)
     s.msg = t("Lining this scan up turns its plan by {deg}°. Check the drawing, then take it again to go ahead.", { deg: Math.round(Math.abs(r.turn_deg || 0)) });
     ctx.actions.renderRooms(); return;
   }
@@ -193,7 +193,7 @@ function roomBlock(ctx, r) {
   const asked = s.askTurn === r.room;
   box.appendChild(row(ctx, [
     btn(ctx, s.busy ? t("Working…") : asked ? t("Take it, turned") : t("Take the new outline"),
-      () => { if (r.can_take && !s.busy) act(ctx, "take", r.room, asked ? { accept_turn: true } : {}); },
+      () => { if (r.can_take && !s.busy) act(ctx, "take", r.room, asked ? { accept_turn: true, turn_deg: s.askDeg } : {}); },
       { primary: true, disabled: !r.can_take || s.busy, attrs: { "data-rescan": asked ? "take-turned" : "take" } }),
     btn(ctx, t("Keep as drawn"), () => act(ctx, "keep", r.room), { disabled: s.busy, attrs: { "data-rescan": "keep" } })]));
   return box;
@@ -227,6 +227,10 @@ function card(ctx, map) {
     for (const c of pv.answered) box.appendChild(answeredBlock(ctx, c));
   }
   for (const r of pv.rooms || []) box.appendChild(roomBlock(ctx, r));
+  if ((pv.rooms || []).some(r => r.can_take)) {
+    box.appendChild(MUTED(ctx, t("Take gives a room the outline of all its scans together, the older ones too: where a room really got smaller, Leave out the older scan first.")
+      + " " + t("A wall or a piece of furniture taken away, with nothing new beside it, isn't listed as a change.")));
+  }
   box.appendChild(MUTED(ctx, t("Nothing changes until you press. Receivers, calibration points and furniture stay where they are; a backup is taken first, and Undo takes it back.")));
   if (s.msg) box.appendChild(P(ctx, s.msg, "color:#fbbf24"));
   box.appendChild(row(ctx, [close]));

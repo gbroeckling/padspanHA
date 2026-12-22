@@ -351,5 +351,9 @@
 "one": "1 Änderung beantwortet",
 "other": "{n} Änderungen beantwortet"
 },
-"This browser is too old to unpack and send the scan in this ZIP. Open PadSpan in a current Chrome, Edge, Firefox or Safari and pick the ZIP again, or export the scan from OpenPlan3D as USDZ.": "Dieser Browser ist zu alt, um den Scan in dieser ZIP zu entpacken und zu senden. Öffne PadSpan in einem aktuellen Chrome, Edge, Firefox oder Safari und wähle die ZIP noch einmal, oder exportiere den Scan in OpenPlan3D als USDZ."
+"This browser is too old to unpack and send the scan in this ZIP. Open PadSpan in a current Chrome, Edge, Firefox or Safari and pick the ZIP again, or export the scan from OpenPlan3D as USDZ.": "Dieser Browser ist zu alt, um den Scan in dieser ZIP zu entpacken und zu senden. Öffne PadSpan in einem aktuellen Chrome, Edge, Firefox oder Safari und wähle die ZIP noch einmal, oder exportiere den Scan in OpenPlan3D als USDZ.",
+"The robovac {name} is on a room location run. Let it finish, or stop it on its card, then try again: nothing was changed.": "Der Saugroboter {name} ist auf einer Raumortungsfahrt. Lass sie zu Ende laufen oder halte sie auf seiner Karte an und versuche es dann noch einmal: Es wurde nichts geändert.",
+"Among them: some of the robovac {name}'s records.": "Darunter: einige Aufzeichnungen des Saugroboters {name}.",
+"Take gives a room the outline of all its scans together, the older ones too: where a room really got smaller, Leave out the older scan first.": "Übernehmen gibt einem Raum den Umriss aller seiner Scans zusammen, auch der älteren: Ist ein Raum wirklich kleiner geworden, lass zuerst den älteren Scan weg (Weglassen).",
+"A wall or a piece of furniture taken away, with nothing new beside it, isn't listed as a change.": "Eine entfernte Wand oder ein entferntes Möbelstück, neben dem nichts Neues steht, wird nicht als Änderung aufgeführt."
 }

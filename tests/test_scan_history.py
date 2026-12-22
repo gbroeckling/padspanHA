@@ -412,6 +412,19 @@ def test_a_door_less_room_is_never_turned_round_by_its_own_symmetry():
         assert m["scans"][1]["lined_up"] is True and abs(m["scans"][1]["turn_deg"]) < 5, m["scans"][1]
 
 
+def test_a_wide_search_turn_is_said_as_the_least_turn_never_most_of_a_full_turn():
+    """B2: walls lying at 40 degrees, a scan of them at 50 placed by nothing: the wide search's quarter-turn starts run
+    up to nearly a full turn, so the line-up was found as 350 degrees, and the least-turn choice between it and its
+    half-turn twin (the room is the same turned half round) took the 170 degree flip. Said as -10, it is no flip."""
+    known = _moved_lines(_square(), (math.radians(40), (2.0, 1.5), (0.0, 0.0)))
+    scan = _moved_lines(_square(), (math.radians(50), (2.0, 1.5), (0.0, 0.0)))
+    row = SH.build_place([_place_scan(1, known), _place_scan(2, scan, placed=False)])["scans"][1]
+    assert row["lined_up"] is True and row["turn_deg"] == pytest.approx(-10.0, abs=1.0) and row["flip"] is False and row["ask"] is True, row
+    fit = SH.fit_lines(known, scan, turn_max=0.1, shift_max=0.5, starts=[(math.radians(350), (0.0, 0.0))])
+    assert fit["turn"] == pytest.approx(math.radians(-10), abs=0.02), "what fit_lines returns is the least turn too"
+    assert SH.wrap(math.pi) == pytest.approx(math.pi) and SH.wrap(-math.pi) == pytest.approx(math.pi) and SH.wrap(math.radians(-370)) == pytest.approx(math.radians(-10))
+
+
 def test_a_scan_lined_up_by_hand_is_only_refined_where_it_stands():
     """A2 (hand-lined): its placement is no longer the one it came with, so the owner lined it up: looked for near there
     only (never the wide search, which could turn it round or carry it metres)."""
@@ -419,6 +432,12 @@ def test_a_scan_lined_up_by_hand_is_only_refined_where_it_stands():
     t1 = {**t0, "origin_x_m": 0.4}
     assert SH._placed({"placement": t0}, {"fit": False}, t1) == "hand"
     assert SH._placed({"placement": t0}, {"fit": False}, t0) is False and SH._placed({"placement": t0}, {"fit": True}, t0) == "upload"
+    # Fitted by its upload, then nudged by hand: the owner's (the change asked first, to the millimetre, not the
+    # agreement predicate's 20 cm), so the wide search never runs on it; the stores' rounding is not a nudge.
+    for nudged in ({**t0, "origin_x_m": 0.03}, {**t0, "rotation_rad": math.radians(0.5)}, {**t0, "scale_x_m": 4.01}):
+        assert SH._placed({"placement": t0}, {"fit": True}, nudged) == "hand", nudged
+    assert SH._placed({"placement": t0}, {"fit": True}, {**t0, "origin_x_m": 0.00004}) == "upload"
+    assert SH._placed({"placement": None}, {"fit": True}, t0) == "hand", "placed since a record with none"
     door = [{"line": [[1.0, 3.0], [1.9, 3.0]], "kind": "door"}]
     known = _place_scan(1, _square(), openings=door)
     far = _moved_lines(_square(), (0.0, (2.0, 1.5), (1.6, 1.2)))
@@ -555,8 +574,14 @@ def test_take_asks_before_turning_a_plan_round(monkeypatch, tmp_path, disk):  # 
     r = _call(SH.ws_scan_rescan_take, h, conn, map_id=sid, room="Kitchen")
     assert r["ok"] is False and r["code"] == "turn" and r["needs"] == "accept_turn"
     assert mdl.map_transform(sid) == turned, "nothing changed"
-    ok = _call(SH.ws_scan_rescan_take, h, conn, map_id=sid, room="Kitchen", accept_turn=True)
-    assert ok["ok"] is True and ok["laid"] is True and _counts(h)["turn_asked"] == 1
+    assert r["turn_deg"] == lu["turn_deg"], "the turn asked about is the one the card shows"
+    # "Take it, turned" goes ahead only on the turn the owner was shown: another turn (the line-up changed since), or
+    # none said, is asked again, nothing changed.
+    for said in ({}, {"turn_deg": r["turn_deg"] + 5.0}):
+        again = _call(SH.ws_scan_rescan_take, h, conn, map_id=sid, room="Kitchen", accept_turn=True, **said)
+        assert again["ok"] is False and again["code"] == "turn" and again["turn_deg"] == r["turn_deg"] and mdl.map_transform(sid) == turned
+    ok = _call(SH.ws_scan_rescan_take, h, conn, map_id=sid, room="Kitchen", accept_turn=True, turn_deg=r["turn_deg"])
+    assert ok["ok"] is True and ok["laid"] is True and _counts(h)["turn_asked"] == 3
 
 
 def test_take_keeps_what_an_earlier_scan_saw_and_writes_every_plan_the_room_is_on(monkeypatch, tmp_path, disk):  # noqa: F811

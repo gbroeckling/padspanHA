@@ -29,7 +29,9 @@ const WHY = () => ({ backup_failed: t("The safety backup couldn't be made, so no
   undo_failed: t("The undo couldn't be finished. Restore the backup made before the move instead (Manage, Data, Backup & Restore)."),
   disagree: t("The house's evidence disagrees on where this floor sits. Check it before you move it."),
   weak: t("Only the outside walls say so, and few of them line up. Check it before you move it.") });
-const refusedText = (r) => (r && WHY()[r.code]) || (r && r.message) || t("Nothing was changed.");
+const refusedText = (r) => (r && r.code === "robovac_running"
+  ? t("The robovac {name} is on a room location run. Let it finish, or stop it on its card, then try again: nothing was changed.", { name: r.robovac || "" })
+  : null) || (r && WHY()[r.code]) || (r && r.message) || t("Nothing was changed.");
 /** A floor's moves in the check's answer, oldest first (one entry from before moves were listed is a list of one). */
 const movesOf = (moved, floor) => { const v = moved && moved[floor]; return Array.isArray(v) ? v : v ? [v] : []; };
 const dayOf = (at) => { const d = new Date(at || ""); return isNaN(d) ? String(at || "").slice(0, 10) : d.toLocaleDateString(); };
@@ -83,7 +85,8 @@ async function act(ctx, kind, floor, accept = false) {
         { plans: mv.plans || 0, rooms: mv.rooms || 0, receivers: mv.receivers || 0, points: Math.max(0, (mv.points || 0) - (mv.robovac_points || 0)) })
       + (robovac ? " " + t("The robovac's map, its link and the points it recorded moved too.") : "")
       + " " + t("A backup from just before is in Manage → Data → Backup & Restore.")
-    : r.left_as_is ? tn(r.left_as_is, "Put back as it was, but for 1 thing changed since, left as it is.", "Put back as it was, but for {n} things changed since, left as they are.") : t("Put back as it was.");
+    : r.left_as_is ? tn(r.left_as_is, "Put back as it was, but for 1 thing changed since, left as it is.", "Put back as it was, but for {n} things changed since, left as they are.")
+        + (r.left_robovac ? " " + t("Among them: some of the robovac {name}'s records.", { name: r.left_robovac }) : "") : t("Put back as it was.");
   s.warned = null; s.move = null; s.open = null;          // done: the line says where the floor sits now, its Undo one press away
   if (ctx.actions.modelRefresh) await Promise.resolve(ctx.actions.modelRefresh()).catch(() => {});
   if (ctx.actions.mapsRefresh) await Promise.resolve(ctx.actions.mapsRefresh()).catch(() => {});

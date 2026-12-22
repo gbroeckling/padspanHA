@@ -351,5 +351,9 @@
 "one": "1 wijziging beantwoord",
 "other": "{n} wijzigingen beantwoord"
 },
-"This browser is too old to unpack and send the scan in this ZIP. Open PadSpan in a current Chrome, Edge, Firefox or Safari and pick the ZIP again, or export the scan from OpenPlan3D as USDZ.": "Deze browser is te oud om de scan in deze ZIP uit te pakken en te verzenden. Open PadSpan in een recente Chrome, Edge, Firefox of Safari en kies de ZIP opnieuw, of exporteer de scan vanuit OpenPlan3D als USDZ."
+"This browser is too old to unpack and send the scan in this ZIP. Open PadSpan in a current Chrome, Edge, Firefox or Safari and pick the ZIP again, or export the scan from OpenPlan3D as USDZ.": "Deze browser is te oud om de scan in deze ZIP uit te pakken en te verzenden. Open PadSpan in een recente Chrome, Edge, Firefox of Safari en kies de ZIP opnieuw, of exporteer de scan vanuit OpenPlan3D als USDZ.",
+"The robovac {name} is on a room location run. Let it finish, or stop it on its card, then try again: nothing was changed.": "De robotstofzuiger {name} is bezig met een kamerlocatierit. Laat die afmaken, of stop hem op zijn kaart, en probeer het dan opnieuw: er is niets veranderd.",
+"Among them: some of the robovac {name}'s records.": "Daaronder: enkele gegevens van de robotstofzuiger {name}.",
+"Take gives a room the outline of all its scans together, the older ones too: where a room really got smaller, Leave out the older scan first.": "Overnemen geeft een kamer de omtrek van al zijn scans samen, ook de oudere: is een kamer echt kleiner geworden, laat dan eerst de oudere scan weg (Weglaten).",
+"A wall or a piece of furniture taken away, with nothing new beside it, isn't listed as a change.": "Een weggehaalde muur of een weggehaald meubel, zonder iets nieuws ernaast, wordt niet als wijziging getoond."
 }

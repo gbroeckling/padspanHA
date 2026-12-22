@@ -62,6 +62,8 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import hashlib
+import json
 import logging
 import math
 import time
@@ -100,6 +102,8 @@ POSE_SAME = 1e-5
 _LOCK = "floor_stack_lock"
 RECORDS = "records"              # the ledger's name for the scan records' store (scan_history.async_get_store)
 ROBOVAC = "vacuum:"              # ...and for a robovac's own store, with its robot id (robot_fleet)
+LINK_FIELDS = (("to_m",), ("dock",), ("fit",), ("before_anchor",), ("auto_linked", "before"))   # what a move changes of a link
+MOVES_KEPT = 5                   # each floor's moves its ledger keeps, the newest: an older one's way back is its backup
 
 
 class Refused(SH.Refused):
@@ -721,6 +725,128 @@ def _moved_spots(items: Any, floor: str, move: tuple) -> Any:
     return out
 
 
+def _on_spot(r: Any, floor: str) -> bool:
+    """A robovac's record of where it stood that a move of `floor` moves (_moved_spots' own test)."""
+    return isinstance(r, dict) and str(r.get("floor_id") or "") == floor and r.get("x_m") is not None and r.get("y_m") is not None
+
+
+def _back(p: Any, move: tuple) -> list[float]:
+    """Where SH.moved's point stood before the move: the move turned back, to the millimetre the stores keep."""
+    turn, about, shift = move
+    c, s = math.cos(turn), math.sin(turn)
+    x, y = float(p[0]) - shift[0] - about[0], float(p[1]) - shift[1] - about[1]
+    return [round(about[0] + x * c + y * s, 3), round(about[1] - x * s + y * c, 3)]
+
+
+def _spot_fp(r: dict) -> str:
+    """One robovac record (a walker's point, a Wi-Fi reading), as a move left it: whether it is still that, there."""
+    return hashlib.sha256(json.dumps(r, sort_keys=True, default=str).encode()).hexdigest()[:12]
+
+
+def _ledger_item(store: str, path: list, was: Any, now: Any, floor: str, move: tuple) -> dict[str, Any]:
+    """What a move's Undo needs of a scan record or a robovac record it changed, never the whole record (a record's
+    details, a robovac's thousands of readings): each field the move changed, as it was, with a fingerprint of how the
+    move left it (a record: its placement and each room's Take; a link: LINK_FIELDS); for a list (a robovac's walker
+    points, its Wi-Fi readings) each entry of the floor it moved, by a fingerprint of the entry as left, with where it
+    stood only where turning the move back doesn't give it to the millimetre."""
+    from . import scan_correct as SC  # noqa: PLC0415
+    item: dict[str, Any] = {"store": store, "path": path}
+    if path[0] in ("pending", "wifi"):
+        entries = []
+        for a, b in zip(was if isinstance(was, list) else [], now if isinstance(now, list) else []):
+            if _on_spot(a, floor) and _on_spot(b, floor):
+                e = [_spot_fp(b)]
+                if json.dumps(_back((b["x_m"], b["y_m"]), move)) != json.dumps([a["x_m"], a["y_m"]]):
+                    e += [a["x_m"], a["y_m"]]
+                entries.append(e)
+        item["entries"] = entries
+        return item
+    if store == RECORDS:
+        rooms = {**(((was if isinstance(was, dict) else {}).get("proposal") or {}).get("rooms") or {}),
+                 **(((now if isinstance(now, dict) else {}).get("proposal") or {}).get("rooms") or {})}
+        fields = [["placement"], *(["proposal", "rooms", r] for r in rooms)]
+    else:
+        fields = [list(f) for f in LINK_FIELDS]
+    item["fields"] = []
+    for at in fields:
+        a = SC._get(was, at) if isinstance(was, dict) else SC._GONE  # noqa: SLF001
+        b = SC._get(now, at) if isinstance(now, dict) else SC._GONE  # noqa: SLF001
+        if SC._fp(a) != SC._fp(b):  # noqa: SLF001
+            item["fields"].append({"at": at, "before": [] if a is SC._GONE else [copy.deepcopy(a)], "after": SC._fp(b)})  # noqa: SLF001
+    return item
+
+
+def _with(d: dict, at: list, value: Any) -> dict:
+    """`d` with the field at `at` set to `value` (removed: _GONE), as a new dict down to it, never edited in place."""
+    from . import scan_correct as SC  # noqa: PLC0415
+    out = dict(d)
+    if len(at) > 1:
+        out[at[0]] = _with(d.get(at[0]) if isinstance(d.get(at[0]), dict) else {}, at[1:], value)
+    elif value is SC._GONE:  # noqa: SLF001
+        out.pop(at[0], None)
+    else:
+        out[at[0]] = copy.deepcopy(value)
+    return out
+
+
+def _put_back_item(it: dict, data: dict, floor: str, move: tuple | None) -> tuple[int, int]:
+    """One compact ledger item (_ledger_item) put back on its store's data: each field still as the move left it, each
+    list entry still that, there (the move turned back); (put back, left as changed since). Records are replaced, never
+    edited in place (an executor may be reading them)."""
+    from . import scan_correct as SC  # noqa: PLC0415
+    cur = SC._get(data, it["path"])  # noqa: SLF001
+    done = left = 0
+    if "entries" in it:
+        if not isinstance(cur, list) or move is None:
+            return 0, 0
+        want: dict[str, list] = {}
+        for e in it["entries"]:
+            want.setdefault(e[0], []).append(e[1:] or None)
+        out = []
+        for r in cur:
+            spots = want.get(_spot_fp(r)) if _on_spot(r, floor) else None
+            if spots:
+                was = spots.pop() or _back((r["x_m"], r["y_m"]), move)
+                r = {**r, "x_m": was[0], "y_m": was[1]}
+                done += 1
+            out.append(r)
+        if done:
+            SC._put(data, it["path"], out)  # noqa: SLF001
+        return done, 0
+    if not isinstance(cur, dict):
+        return 0, len(it.get("fields") or [])
+    new = cur
+    for f in it.get("fields") or []:
+        if SC._fp(SC._get(new, f["at"])) != f["after"]:  # noqa: SLF001
+            left += 1
+            continue
+        new = _with(new, f["at"], f["before"][0] if f["before"] else SC._GONE)  # noqa: SLF001
+        done += 1
+    if new is not cur:
+        SC._put(data, it["path"], new)  # noqa: SLF001
+    return done, left
+
+
+def _running(hass: HomeAssistant, stores: list) -> list[str]:
+    """The robovacs (of these stores) with a room location run going or starting: its stops are worked out through a
+    copy of its link taken at its start (vacuum_run), so a floor's move or Undo under it would leave what it records
+    next in the frame the floor left."""
+    from . import robot_fleet as RF  # noqa: PLC0415
+    from .vacuum_run import engine_now  # noqa: PLC0415
+    out = []
+    for vs in stores:
+        eng = engine_now(hass, vs)
+        if eng is not None and (eng.running or getattr(eng, "_starting", False)):
+            out.append(RF.name_of(hass, vs))
+    return out
+
+
+def _refuse_running(names: list[str]) -> None:
+    if names:
+        raise Refused("robovac_running", "The robovac " + ", ".join(names) + " is on a room location run. Let it finish, or stop it on "
+                      "its card, then try again: nothing was changed.", robovac=", ".join(names))
+
+
 def _more_stores(hass: HomeAssistant) -> dict[str, Any]:
     """The stores a floor's move writes beyond a scan's correction's (scan_correct._stores), by the ledger's names:
     the scan records', each robovac's. Each holds `.data` and saves with async_save()."""
@@ -759,6 +885,8 @@ async def move_floor(hass: HomeAssistant, floor_id: str, accept_warning: bool = 
     carry, plans = w["carry"], w["plans"]
     hs, rec_ids = _records_on(hass, floor_id)
     robots = _robots(hass, floor_id)
+    # A robovac's room location run going: refused plainly, never ended (its clean and what it records stay whole).
+    _refuse_running(_running(hass, [vs for vs, _paths in robots]))
     backup_id = await _auto_backup(hass, "Before moving the floor '" + floor_id + "' over the floor below",
                                    _backup_keys([str(vs.robot_id) for vs, _paths in robots]))
     if not backup_id:
@@ -816,6 +944,7 @@ async def move_floor(hass: HomeAssistant, floor_id: str, accept_warning: bool = 
             await hs.async_save()
             moved["scans"] = len(rec_ids)
         for vs, qs in robots:
+            _refuse_running(_running(hass, [vs]))     # one started since: everything put back (below), its run whole
             if ["link"] in qs:
                 vs.data["link"] = _moved_link(vs.data["link"], move)
             if ["pending"] in qs:
@@ -828,17 +957,22 @@ async def move_floor(hass: HomeAssistant, floor_id: str, accept_warning: bool = 
         items = []
         for b in before:
             s_ = stores.get(b["store"])
-            items.append({**b, "after": SC._fp(SC._get(getattr(s_, "data", None), b["path"]) if s_ is not None else SC._GONE)})  # noqa: SLF001
+            now_v = SC._get(getattr(s_, "data", None), b["path"]) if s_ is not None else SC._GONE  # noqa: SLF001
+            if b["store"] == RECORDS or b["store"].startswith(ROBOVAC):
+                items.append(_ledger_item(b["store"], b["path"], b["before"][0] if b["before"] else SC._GONE, now_v, floor_id, move))  # noqa: SLF001
+            else:
+                items.append({**b, "after": SC._fp(now_v)})  # noqa: SLF001
         s = p["suggest"]
         entry = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "lower": lower["id"], "lower_name": lower["name"], "backup_id": backup_id,
                  "items": items, "move": {"turn": move[0], "about": list(move[1]), "shift": list(move[2])}, "source": p["source"],
                  "moves_m": s["moves_m"], "robovac": w["robovac_maps"] + w["robovac_points"] + moved["robovacs"],
                  "placements": {mid: {**v, "after": SC._fp(mdl.map_transform(mid))} for mid, v in place.items()}}  # noqa: SLF001
         # The ledger replaced, never edited in place: on a failure below `prior` is what memory goes back to (C5).
-        mdl.data[LEDGER] = {**(prior if isinstance(prior, dict) else {}), floor_id: [*_moves(mdl, floor_id), entry]}
+        mdl.data[LEDGER] = {**(prior if isinstance(prior, dict) else {}), floor_id: [*_moves(mdl, floor_id), entry][-MOVES_KEPT:]}
         await mdl.store.async_save(mdl.data)
-    except Exception:
-        _LOGGER.exception("PadSpan: moving a floor over the one below failed; putting everything back")
+    except Exception as err:
+        if not isinstance(err, Refused):
+            _LOGGER.exception("PadSpan: moving a floor over the one below failed; putting everything back")
         if had:                                       # memory says no move happened, before any save below writes it
             mdl.data[LEDGER] = prior
         else:
@@ -846,6 +980,8 @@ async def move_floor(hass: HomeAssistant, floor_id: str, accept_warning: bool = 
         await _put_back(hass, before, force=True)
         for mid, v in place.items():
             await mdl.async_put_map_placement(mid, v["before"], v["note"], exact=True)
+        if isinstance(err, Refused):
+            raise
         _report(hass, ["refused_failed"])
         raise Refused("failed", "The move couldn't be finished, so everything was put back as it was.") from None
     _invalidate(hass)
@@ -855,29 +991,45 @@ async def move_floor(hass: HomeAssistant, floor_id: str, accept_warning: bool = 
     return {"ok": True, "moved": moved, "backup_id": backup_id, "lower": lower["name"]}
 
 
-async def _put_back(hass: HomeAssistant, items: list[dict], force: bool = False) -> tuple[int, int]:
-    """Each record put back while still as the move left it (`force`: a move cut short): a scan's correction's own
-    put-back for its stores, and the same rule here for the scan records' and the robovacs' (whose records are
-    replaced whole, never edited in place)."""
+async def _put_back(hass: HomeAssistant, items: list[dict], force: bool = False, floor: str = "",
+                    move: dict | None = None) -> tuple[int, int, list[str]]:
+    """Each record put back while still as the move left it (`force`: a move cut short, from whole copies): a scan's
+    correction's own put-back for its stores; for the scan records' and the robovacs' the ledger's fields and list
+    entries one by one (_put_back_item: a robovac's link rewritten by its own work since, or readings added while it
+    cleaned, never keep the rest from going back), the robovacs' first and at once, after a last look that none of them
+    has a run going (_running). (put back, left as changed since, the robovacs with something left so, by name)."""
+    from . import robot_fleet as RF  # noqa: PLC0415
     from . import scan_correct as SC  # noqa: PLC0415 — the same put-back as a scan's correction: each record while still as left
     more = _more_stores(hass)
-    mine = [it for it in items if it["store"] == RECORDS or it["store"].startswith(ROBOVAC)]
-    done, left = await SC._put_back(hass, [it for it in items if not (it["store"] == RECORDS or it["store"].startswith(ROBOVAC))], force=force)  # noqa: SLF001
+    is_mine = lambda it: it["store"] == RECORDS or it["store"].startswith(ROBOVAC)  # noqa: E731
+    mine = [it for it in items if is_mine(it)]
+    if not force:
+        _refuse_running(_running(hass, [more[n] for n in dict.fromkeys(it["store"] for it in mine) if n.startswith(ROBOVAC) and more.get(n) is not None]))
+    mv = (float(move["turn"]), tuple(move["about"]), tuple(move["shift"])) if isinstance(move, dict) else None
+    done = left = 0
     touched: dict[str, Any] = {}
+    names: list[str] = []
     for it in mine:
         s_ = more.get(it["store"])
         data = getattr(s_, "data", None)
         if data is None:
             continue
-        if not force and SC._fp(SC._get(data, it["path"])) != it["after"]:  # noqa: SLF001
-            left += 1
-            continue
-        SC._put(data, it["path"], it["before"][0] if it["before"] else SC._GONE)  # noqa: SLF001
-        touched[it["store"]] = s_
-        done += 1
+        if "fields" in it or "entries" in it:
+            d, lf = _put_back_item(it, data, floor, mv)
+        elif not force and SC._fp(SC._get(data, it["path"])) != it["after"]:  # noqa: SLF001
+            d, lf = 0, 1
+        else:
+            SC._put(data, it["path"], it["before"][0] if it["before"] else SC._GONE)  # noqa: SLF001
+            d, lf = 1, 0
+        done, left = done + d, left + lf
+        if d:
+            touched[it["store"]] = s_
+        if lf and it["store"].startswith(ROBOVAC) and RF.name_of(hass, s_) not in names:
+            names.append(RF.name_of(hass, s_))
+    d, lf = await SC._put_back(hass, [it for it in items if not is_mine(it)], force=force)  # noqa: SLF001
     for s_ in touched.values():
         await s_.async_save()
-    return done, left
+    return done + d, left + lf, names
 
 
 async def undo(hass: HomeAssistant, floor_id: str) -> dict[str, Any]:
@@ -900,13 +1052,17 @@ async def undo(hass: HomeAssistant, floor_id: str) -> dict[str, Any]:
     await _load_more(hass)
     await SH.async_get_store(hass)
     robots = sorted({it["store"][len(ROBOVAC):] for it in led.get("items") or [] if str(it.get("store") or "").startswith(ROBOVAC)})
+    more = _more_stores(hass)
+    _refuse_running(_running(hass, [more[ROBOVAC + r] for r in robots if more.get(ROBOVAC + r) is not None]))
     backup_id = await _auto_backup(hass, "Before undoing a floor's move over the floor below", _backup_keys(robots))
     if not backup_id:
         raise Refused("backup_failed", "The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again.")
     try:
-        done, left = await _put_back(hass, led.get("items") or [])
+        done, left, names = await _put_back(hass, led.get("items") or [], floor=floor_id, move=led.get("move"))
         for mid, v in pl.items():
             await mdl.async_put_map_placement(mid, v["before"], v["note"], exact=True)
+    except Refused:
+        raise                                         # a run started since: nothing was put back
     except Exception:
         # The ledger keeps the move (memory and file as they were): a second Undo puts back what is still as it left.
         _LOGGER.exception("PadSpan: undoing a floor's move failed part way")
@@ -927,7 +1083,7 @@ async def undo(hass: HomeAssistant, floor_id: str) -> dict[str, Any]:
         _LOGGER.exception("PadSpan: a floor's move was undone, but its ledger could not be saved")
     _invalidate(hass)
     _report(hass, ["undone"])
-    return {"ok": True, "put_back": done, "left_as_is": left, "backup_id": backup_id}
+    return {"ok": True, "put_back": done, "left_as_is": left, "backup_id": backup_id, **({"left_robovac": ", ".join(names)} if names else {})}
 
 
 def _invalidate(hass: HomeAssistant) -> None:
@@ -983,9 +1139,10 @@ async def ws_floor_stack_preview(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_floor_stack_move(hass: HomeAssistant, connection, msg) -> None:
-    """Move a floor as a whole by the check's suggestion, after a backup: its plans, everything on it and the robovac."""
+    """Move a floor as a whole by the check's suggestion, after a backup: its plans, everything on it and the robovac.
+    The scan records' lock held too: a Take or a scan's answer meanwhile would work on the floor where it was."""
     async def work() -> dict[str, Any]:
-        async with _lock(hass):
+        async with _lock(hass), SH._lock(hass):  # noqa: SLF001
             return await move_floor(hass, msg["floor_id"], msg.get("accept_warning", False))
     await _answer(connection, msg, work)
 
@@ -996,7 +1153,7 @@ async def ws_floor_stack_move(hass: HomeAssistant, connection, msg) -> None:
 async def ws_floor_stack_undo(hass: HomeAssistant, connection, msg) -> None:
     """Undo a floor's newest move: each record put back while still as the move left it."""
     async def work() -> dict[str, Any]:
-        async with _lock(hass):
+        async with _lock(hass), SH._lock(hass):  # noqa: SLF001 — the scan records' lock too, as for the move
             return await undo(hass, msg["floor_id"])
     await _answer(connection, msg, work)
 

@@ -122,6 +122,12 @@ def compose(t: dict, turn: float, about: tuple[float, float], shift: tuple[float
             "rotation_rad": round(float(t.get("rotation_rad", 0.0)) + turn, 6)}
 
 
+def wrap(turn: float) -> float:
+    """A turn as the least one that is the same, in (-pi, pi]: -10 degrees, never 350 (what the card says, and the
+    least-turn choice between a turn and its half-turn twin, read it so)."""
+    return math.pi - (math.pi - turn) % (2 * math.pi)
+
+
 def moved(p: Any, turn: float, about: tuple[float, float], shift: tuple[float, float]) -> list[float]:
     """A point moved as compose moves a placement."""
     c, s = math.cos(turn), math.sin(turn)
@@ -243,7 +249,7 @@ def fit_lines(fixed: list, moving: list, *, turn_max: float = math.radians(4), s
                         v = score(nth, ndx, ndy)
                         if v > best + 1e-9:
                             best, th, dx, dy, better = v, nth, ndx, ndy, True
-        found.append((exact(th, dx, dy), th, dx, dy))
+        found.append((exact(th, dx, dy), wrap(th), dx, dy))
     found.sort(key=lambda f: -f[0])
     hits = lambda f: sum(1 for p in placed(f[1], f[2], f[3], marks) if min(math.dist(p, q) for q in fmarks) <= 0.4) if marks else 0  # noqa: E731
     # Starts that score about the same are told apart by the doors (a door can't slide along a wall or turn round with
@@ -984,6 +990,11 @@ REG_GLOBAL = (math.radians(6), 3.0)   # a scan not placed by its upload: looked 
 REG_LOCAL = (math.radians(4), 1.0)    # ...one placed (by its upload or by hand): this far from where it stands
 REG_TURN_ASK = REG_LOCAL[0]           # a line-up turning a scan more than a placement's own uncertainty is asked first
 FLIP = math.radians(45)               # ...and one of a quarter turn or more is a flip: said whether a door confirms it
+TURN_SHOWN_DEG = 0.05                 # "Take it, turned" goes ahead only on the turn the owner was shown (the card's own
+                                      # rounding, 0.1 degree): a line-up that turns it otherwise now is asked again
+HAND_SAME_M = 0.002                   # a scan's placement within this of where it was added (at every corner of its
+                                      # picture) is still that one: the stores' rounding, never a hand's nudge (as
+                                      # floor_stack.POSE_SAME for the lofts' gate); further is a line-up since
 SAME_CAPTURE_M = 0.01       # two files of one capture: their walls this near one another, lined up ...
 SAME_CAPTURE_SHARE = 0.95   # ... along this share of their length, and the same total length within 1 %
 OBJECT_SAME_M = 0.6         # an object of the same kind this near is the same (a chair nudged is still that chair)
@@ -1011,7 +1022,7 @@ def _starts(known: list, walls: list, placed: bool) -> tuple[list, float, float]
     # _main_turn lays a set of lines' main direction on the axes: a scan's turned onto the known walls' is the
     # difference of the two, at each quarter turn.
     base = RP._main_turn([(tuple(a[:2]), tuple(b[:2])) for a, b in walls]) - RP._main_turn([(tuple(a[:2]), tuple(b[:2])) for a, b in known])  # noqa: SLF001
-    starts += [(base + k * math.pi / 2, (ox - nx, oy - ny)) for k in range(4)]
+    starts += [(wrap(base + k * math.pi / 2), (ox - nx, oy - ny)) for k in range(4)]
     return starts, REG_GLOBAL[0], REG_GLOBAL[1]
 
 
@@ -1350,12 +1361,17 @@ def _place_scans(rec: dict, every: list[dict]) -> tuple[str, list[dict]]:
 
 
 def _placed(rec: dict, m: dict, t: Any) -> str | bool:
-    """How a scan stands: "upload" (its upload placed it on what the house knew; a scan read from its plan counts so
-    too), "hand" (its placement is no longer the one it came with: lined up since, by the owner), or False."""
+    """How a scan stands: "hand" (its placement is no longer the one it came with, by more than HAND_SAME_M: lined up
+    since, by the owner, whatever its upload did), else "upload" (its upload placed it on what the house knew; a scan
+    read from its plan counts so too), or False. Asked in that order: a scan its upload fitted and the owner then
+    nudged is the owner's, so only refined near where it stands, never carried or turned round."""
+    was = rec.get("placement")
+    if fabric_truth.placement_is_readable(t):
+        gap = fabric_truth.placement_disagreement_m(t, was) if fabric_truth.placement_is_readable(was) else None
+        if gap is None or gap > HAND_SAME_M:
+            return "hand"
     if m.get("fit") or rec.get("backfilled"):
         return "upload"
-    if fabric_truth.placement_is_readable(t) and not (rec.get("placement") and fabric_truth.placements_agree(t, rec["placement"])):
-        return "hand"
     return False
 
 
@@ -1524,11 +1540,12 @@ def _same(a: Any, b: Any) -> bool:
         return False
 
 
-async def take(hass: HomeAssistant, map_id: str, room: str, accept_turn: bool = False) -> dict[str, Any]:
+async def take(hass: HomeAssistant, map_id: str, room: str, accept_turn: bool = False, turn_deg: float | None = None) -> dict[str, Any]:
     """Take the outline the place's scans show together for one room, after a backup: the room's outline (in the
     house's metres, and on every plan it is traced on) becomes that, and the new scan is laid where the line-up put it
-    (shown on the card; a turn past a placement's own uncertainty, or a quarter turn, asked first: accept_turn). Nothing
-    else moves. {ok, room, backup_id, laid}."""
+    (shown on the card; a turn past a placement's own uncertainty, or a quarter turn, asked first: accept_turn with
+    turn_deg, the turn the owner was shown, asked again when the line-up turns it otherwise now). Nothing else moves.
+    {ok, room, backup_id, laid}."""
     from .ws_backup import _auto_backup  # noqa: PLC0415
     ms, mdl, fab = _stores(hass)
     if fab is None or ms is None or mdl is None:
@@ -1544,7 +1561,8 @@ async def take(hass: HomeAssistant, map_id: str, room: str, accept_turn: bool = 
     if row is None or "outline_m" not in row:
         _report(hass, ["refused_no_outline"])
         raise Refused("no_outline", "This scan has no outline of that room alone to take.")
-    if w["ask"] and w["moved_m"] >= 0.01 and not accept_turn:
+    shown = accept_turn and turn_deg is not None and abs(float(turn_deg) - w["turn_deg"]) <= TURN_SHOWN_DEG
+    if w["ask"] and w["moved_m"] >= 0.01 and not shown:
         _report(hass, ["turn_asked"])
         raise Refused("turn", "Lining this scan up turns its plan by %.0f°. Check the drawing, then take it again to go ahead." % abs(w["turn_deg"]),
                       needs="accept_turn", turn_deg=w["turn_deg"], flip=w["flip"], door=w["door"])
@@ -1781,15 +1799,15 @@ _ROOM = vol.All(str, vol.Length(min=1, max=120))
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/scan_rescan_take", vol.Required("map_id"): str, vol.Required("room"): _ROOM,
-                                  vol.Optional("accept_turn", default=False): bool})
+                                  vol.Optional("accept_turn", default=False): bool, vol.Optional("turn_deg"): vol.Coerce(float)})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_scan_rescan_take(hass: HomeAssistant, connection, msg) -> None:
     """Take the outline a room's scans show together, after a backup; the new scan laid where it lines up with the
-    place (a large turn asked first: accept_turn)."""
+    place (a large turn asked first: accept_turn, with turn_deg the turn the owner was shown)."""
     async def work() -> dict[str, Any]:
         async with _lock(hass):
-            return await take(hass, msg["map_id"], msg["room"], msg.get("accept_turn", False))
+            return await take(hass, msg["map_id"], msg["room"], msg.get("accept_turn", False), msg.get("turn_deg"))
     await _answer(connection, msg, work)
 
 

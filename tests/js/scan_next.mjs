@@ -96,9 +96,10 @@ function house(o = {}) {
       walls: 1, beacons: 0, zones: 0, furniture: 4, openings: 0, robovac_points: 2, robovac_maps: 1, warning: o.warn ? { code: "weak", message: "w" } : null }),
     "padspan_ha/floor_stack_move": (p) => {
       if (o.warn && !p.accept_warning) { h.warned++; return { ok: false, code: "weak", message: "w", needs: "accept_warning" }; }
+      if (o.running) return { ok: false, code: "robovac_running", message: "x", robovac: "Dusty" };
       h.moved = true; return { ok: true, moved: { rooms: 5 }, backup_id: "bk_3", lower: "Main" };
     },
-    "padspan_ha/floor_stack_undo": () => { h.moved = false; return { ok: true, put_back: 20, left_as_is: 0 }; },
+    "padspan_ha/floor_stack_undo": () => { h.moved = false; return o.left ? { ok: true, put_back: 20, left_as_is: 2, left_robovac: "Dusty" } : { ok: true, put_back: 20, left_as_is: 0 }; },
     "padspan_ha/plan_carry_list": () => ({ plans: [] }),
   };
   const actions = {
@@ -184,10 +185,13 @@ const text = (n) => (n && n.textContent) || "";
   check("Place: a scan left out, and said so with its Put it back", dr.length === 1 && dr[0].scan === "imp_a" && dr[0].drop === true
     && text(q(q(root, '[data-rescan="card"]'), '[data-place-scan="imp_a"]')).includes("Left out") && !!q(q(q(root, '[data-rescan="card"]'), '[data-place-scan="imp_a"]'), '[data-place="restore"]'));
   q(q(q(root, '[data-rescan="card"]'), '[data-rescan-room="Kitchen"]'), '[data-rescan="take"]').click(); await settle(); root = await render(h);
+  check("Place: the card says Take merges older outlines and what isn't flagged", text(q(root, '[data-rescan="card"]')).includes("where a room really got smaller, Leave out the older scan first.")
+    && text(q(root, '[data-rescan="card"]')).includes("with nothing new beside it, isn't listed as a change."));
   check("Place: Take turning the plan asks first, nothing taken", sent(h, "padspan_ha/scan_rescan_take").length === 1
     && text(q(root, '[data-rescan="card"]')).includes("turns its plan by 12°") && !!q(q(root, '[data-rescan="card"]'), '[data-rescan="take-turned"]'));
   q(q(root, '[data-rescan="card"]'), '[data-rescan="take-turned"]').click(); await settle(); root = await render(h);
   const tk = sent(h, "padspan_ha/scan_rescan_take");
+  check("Place: Take it, turned sends the turn the owner was shown", tk.length === 2 && tk[1].turn_deg === 12);
   check("Place: Take sends the room, and is said", tk.length === 2 && tk[1].room === "Kitchen" && tk[1].accept_turn === true
     && text(q(root, '[data-rescan="card"]')).includes("Kitchen now has the outline its scans show together."));
   q(q(root, '[data-rescan="card"]'), '[data-rescan="undo"]').click(); await settle(); root = await render(h);
@@ -225,6 +229,22 @@ const text = (n) => (n && n.textContent) || "";
   again.click(); await settle();
   const m = sent(h, "padspan_ha/floor_stack_move");
   check("Stack: the second press sends accept_warning", m.length === 2 && m[1].accept_warning === true && h.moved === true);
+}
+{
+  const h = house({ running: true, left: true });
+  let root = await render(h);
+  q(q(root, '[data-stack="line"]'), '[data-stack="open"]').click(); await settle(); root = await render(h);
+  q(q(root, '[data-stack="card"]'), '[data-stack="move"]').click(); await settle(); root = await render(h);
+  check("Stack: a robovac on a run: the move refused plainly, naming it", text(q(root, '[data-stack="line"]')).includes("The robovac Dusty is on a room location run.") && !h.moved);
+}
+{
+  const h = house({ left: true });
+  let root = await render(h);
+  q(q(root, '[data-stack="line"]'), '[data-stack="open"]').click(); await settle(); root = await render(h);
+  q(q(root, '[data-stack="card"]'), '[data-stack="move"]').click(); await settle(); root = await render(h);
+  q(root, '[data-stack="open"]').click(); await settle(); root = await render(h);
+  q(q(root, '[data-stack="card"]'), '[data-stack="undo"]').click(); await settle(); root = await render(h);
+  check("Stack: Undo with the robovac's records changed since names it", text(q(root, '[data-stack="line"]')).includes("but for 2 things changed since, left as they are. Among them: some of the robovac Dusty's records."));
 }
 for (const [name, o] of [["a non-administrator", { admin: false }], ["Sample", { dataMode: "sample" }], ["a wall screen", { kiosk: true }]]) {
   const h = house(o);
