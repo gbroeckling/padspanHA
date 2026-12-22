@@ -1055,6 +1055,9 @@ _DATA_SNAPSHOT_CACHE = "snapshot_cache"
 
 
 _DATA_SNAPSHOT_CACHE_LOCK = "snapshot_cache_lock"
+# A new object each time the cache is dropped: a build that was running then
+# read the house from before, and is not kept (snapshot_builder._live_snapshot).
+_DATA_SNAPSHOT_CACHE_GEN = "snapshot_cache_gen"
 
 
 def _invalidate_snapshot_cache(hass: HomeAssistant) -> None:
@@ -1062,9 +1065,12 @@ def _invalidate_snapshot_cache(hass: HomeAssistant) -> None:
 
     Called by mutating handlers whose effect the panel re-reads immediately
     (labels, radio areas, settings) — without this, a rename could appear to
-    do nothing until the cache TTL expires.
+    do nothing until the cache TTL expires. A build running meanwhile is not
+    kept either: it may have read the house before the change.
     """
-    hass.data.get(DOMAIN, {}).pop(_DATA_SNAPSHOT_CACHE, None)
+    dom = hass.data.get(DOMAIN, {})
+    dom.pop(_DATA_SNAPSHOT_CACHE, None)
+    dom[_DATA_SNAPSHOT_CACHE_GEN] = object()
 
 
 _ALL_STORE_KEYS = [
@@ -1446,7 +1452,9 @@ class RadioDeviceIndex:
     registry for every radio, and resolving one at a time would do the same.
     """
 
-    def __init__(self, hass: HomeAssistant) -> None:
+    def __init__(self, hass: HomeAssistant | None = None, devices: list | None = None) -> None:
+        """Over Home Assistant's device registry, or over `devices` (its
+        entries, as the snapshot build took them on the loop: #118)."""
         self._by_slug: dict[str, list] = {}
         self._by_mac: dict[str, list] = {}
         self._by_shelly_bt: dict[str, list] = {}   # _shelly_bluetooth_mac
@@ -1461,12 +1469,13 @@ class RadioDeviceIndex:
         seen_slug: dict[str, set[int]] = {}
         seen_mac: dict[str, set[int]] = {}
         seen_bt: dict[str, set[int]] = {}
-        try:
-            from homeassistant.helpers import device_registry  # noqa: PLC0415
-            devices = ha_devices(device_registry.async_get(hass))
-        except Exception:
-            _quiet_error("ws_common:init")
-            devices = []
+        if devices is None:
+            try:
+                from homeassistant.helpers import device_registry  # noqa: PLC0415
+                devices = ha_devices(device_registry.async_get(hass))
+            except Exception:
+                _quiet_error("ws_common:init")
+                devices = []
         # Sorted by id so a run is reproducible. Ties are refused rather than
         # broken, but determinism means the same install answers the same way.
         for dev in sorted(devices, key=lambda d: str(getattr(d, "id", ""))):

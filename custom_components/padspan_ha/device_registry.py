@@ -86,6 +86,25 @@ def _normalize_key(key: str) -> str:
     return k
 
 
+class _NotedOrder(OrderedDict):
+    """A copy of the ephemeral cache (DeviceRegistry.frozen) that notes each
+    key it was asked for (moved to the end) or given, with its id, in order."""
+
+    def __init__(self, source: OrderedDict) -> None:
+        self.noted: list[tuple[str, str]] | None = None
+        super().__init__(source)
+        self.noted = []
+
+    def __setitem__(self, key: str, value: str) -> None:
+        super().__setitem__(key, value)
+        if self.noted is not None:
+            self.noted.append((key, value))
+
+    def move_to_end(self, key: str, last: bool = True) -> None:
+        super().move_to_end(key, last)
+        self.noted.append((key, self[key]))
+
+
 class DeviceRegistry:
     """Stable device identity registry for PadSpan HA.
 
@@ -246,6 +265,34 @@ class DeviceRegistry:
         self._ephemeral.pop(nk, None)
         self._ephemeral.pop(volatile_key, None)
         return pid
+
+    def frozen(self) -> "DeviceRegistry":
+        """A copy to read off the event loop (the snapshot build, #118): the
+        index, the ephemeral ids and each device's record as they are now (a
+        record is copied too: a label is set in it in place). It answers as
+        this registry would; what its ephemeral cache was asked for and made
+        is noted (its _ephemeral.noted), for remember_ephemeral here, on the
+        loop. Nothing is saved from it."""
+        twin = DeviceRegistry.__new__(DeviceRegistry)
+        twin.hass = twin._store = None
+        twin._devices = {pid: dict(dev) if isinstance(dev, dict) else dev for pid, dev in self._devices.items()}
+        twin._index = dict(self._index)
+        twin._ephemeral = _NotedOrder(self._ephemeral)
+        twin._dirty = False
+        return twin
+
+    def remember_ephemeral(self, twin: "DeviceRegistry") -> None:
+        """The ephemeral ids a copy of this registry (frozen) used and made,
+        in that order, each made the newest here as resolve() and
+        resolve_or_create() make it; then held to _EPHEMERAL_MAX as they hold
+        it. Keeps the id of a device on the screen for when someone names it
+        (async_set_label)."""
+        cache = self._ephemeral
+        for key, pid in getattr(twin._ephemeral, "noted", None) or ():
+            cache[key] = pid
+            cache.move_to_end(key)
+        while len(cache) > _EPHEMERAL_MAX:
+            cache.popitem(last=False)
 
     def index_keys(self) -> list[str]:
         """Every key resolve() finds a saved device by (the ephemeral cache's

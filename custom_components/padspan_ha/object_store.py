@@ -69,3 +69,11 @@ class ObjectStore:
     def all(self) -> dict[str, dict[str, Any]]:
         """Return a copy of all label entries."""
         return dict(self._data)
+
+    def frozen(self) -> "ObjectStore":
+        """A copy to read off the event loop (the snapshot build, #118): the
+        labels as they are now. async_set gives an address a new entry and
+        never changes one, so copying the dict is all it takes. Never saved."""
+        twin = ObjectStore.__new__(ObjectStore)
+        twin.hass, twin._store, twin._data = None, None, dict(self._data)
+        return twin

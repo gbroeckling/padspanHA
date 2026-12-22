@@ -57,6 +57,19 @@ class MergeGuard:
         self._named: set[str] | None = None    # _named_keys(); None until asked
         self._named_ok = False
 
+    @classmethod
+    def frozen(cls, hass: Any, labels: Any, registry: Any) -> "MergeGuard":
+        """A guard to ask off the event loop (the snapshot build, #118): the
+        pins, the followed and the calibration points read now, on the loop,
+        and the label store and the device registry as the copies given
+        (ObjectStore.frozen, DeviceRegistry.frozen)."""
+        guard = cls(hass)
+        if guard._ready:
+            guard._kept_keys()
+            guard._labels, guard._registry = labels, registry
+        guard._calibration = guard._model = guard._settings = None
+        return guard
+
     def _kept_keys(self) -> set[str]:
         """Every key a pin or a calibration point is stored under, and every one
         being followed. Built when the first merge of a build asks, so a house

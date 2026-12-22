@@ -43,6 +43,7 @@ import it.
 from __future__ import annotations
 
 import sys
+import threading
 import time
 from collections import defaultdict
 from typing import Any
@@ -58,6 +59,7 @@ REPORT_MORE = "more"             # the report's one other key: how many sites we
 COUNTS: defaultdict[str, int] = defaultdict(int)
 # site -> (time.time(), the error's type name, its text cut to TEXT_MAX).
 _LAST: dict[str, tuple[float, str, str]] = {}
+_LOCK = threading.RLock()   # an error text that counts one of its own cannot lock itself out
 # site -> the count the last usage report took, so each report says what is new;
 # and what that was before it, for a report that then fails to send.
 _REPORTED: dict[str, int] = {}
@@ -71,17 +73,19 @@ def note(site: str, err: BaseException | None = None) -> None:
     error being handled. Every call is counted; the kept error is replaced at
     most once every KEEP_EVERY_S. It never raises.
     """
+    if err is None:
+        err = sys.exc_info()[1]
     try:
-        if site not in COUNTS and len(COUNTS) >= MAX_SITES:
-            site = OVERFLOW
-        COUNTS[site] += 1
-        now = time.time()
-        last = _LAST.get(site)
-        if last is not None and 0 <= now - last[0] < KEEP_EVERY_S:
-            return      # a handler firing in a loop: every one is counted, one error a second is kept
-        if err is None:
-            err = sys.exc_info()[1]
-        _LAST[site] = (now, type(err).__name__, str(err)[:TEXT_MAX])
+        # The snapshot build counts from a worker thread (#118): one at a time.
+        with _LOCK:
+            if site not in COUNTS and len(COUNTS) >= MAX_SITES:
+                site = OVERFLOW
+            COUNTS[site] += 1
+            now = time.time()
+            last = _LAST.get(site)
+            if last is not None and 0 <= now - last[0] < KEEP_EVERY_S:
+                return      # a handler firing in a loop: every one is counted, one error a second is kept
+            _LAST[site] = (now, type(err).__name__, str(err)[:TEXT_MAX])
     except Exception:  # noqa: BLE001 - counting an error must never add one
         pass
 
@@ -236,6 +240,7 @@ ble:seed_scanner_iteration
 ble:setup_callbacks
 ble:setup_public_store
 ble:snapshot
+ble:snapshot_rows
 ble:snapshot_scanner_list
 ble:snapshot_settings
 ble:unload
@@ -629,6 +634,7 @@ snapshot:areas
 snapshot:bermuda_area_devices
 snapshot:bermuda_ignore
 snapshot:ble
+snapshot:ble_read
 snapshot:cache_bermuda_drop
 snapshot:cache_bermuda_state
 snapshot:config_entries
@@ -650,6 +656,7 @@ snapshot:entities
 snapshot:entity_address
 snapshot:entity_entry
 snapshot:espresense
+snapshot:espresense_read
 snapshot:excluded_sources
 snapshot:findmy_bridge
 snapshot:findmy_bridge_step
@@ -660,6 +667,9 @@ snapshot:held_count
 snapshot:held_heard
 snapshot:held_row
 snapshot:held_split
+snapshot:hand_over_counts
+snapshot:hand_over_history
+snapshot:hand_over_ids
 snapshot:held_summary
 snapshot:ibeacon
 snapshot:ingest_policy
@@ -687,6 +697,12 @@ snapshot:scanner_health
 snapshot:scanner_offsets
 snapshot:snapshot_ttl_s
 snapshot:tasmota
+snapshot:tasmota_read
+snapshot:view_areas
+snapshot:view_devices
+snapshot:view_entities
+snapshot:view_entries
+snapshot:view_states
 snapshot:ws_away
 snapshot:ws_calibration_status
 snapshot:ws_guest_overlay

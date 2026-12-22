@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import pytest
 
+from custom_components.padspan_ha import snapshot_builder as SB
 from tests import golden_snapshot as gsn
 from tests import golden_tools as gt
 
@@ -100,3 +101,105 @@ def test_the_house_takes_the_builder_through_what_it_is_there_for(builds) -> Non
     assert first["ble:" + gsn.DOG]["padspan_id"] == "ps_00000000d06c"
     assert first["ble:" + gsn.DOG]["room"] == "Kitchen"
     assert snaps[0]["scanner_health"][gsn.KITCHEN]["polls"] == 30
+
+
+# ── Off the event loop (#118) ───────────────────────────────────────────────
+
+def _watch(record, what, fn):
+    def watched(*a, **kw):
+        record(what)
+        return fn(*a, **kw)
+    return watched
+
+
+def test_the_build_works_off_the_loop_and_reads_the_house_only_on_it(monkeypatch) -> None:
+    """The six builds again, with every way into Home Assistant and PadSpan's
+    own state watched: hass itself (its data, states and config entries),
+    the label store and the device registry, Bluetooth's cache, the IRK
+    resolver, the Find My bridge, the shared beacon ids and the name links.
+    Each is touched only on the thread the event loop runs in, and the
+    build's own work (snapshot_builder._build) runs in another. The output
+    is the stored output still."""
+    import threading
+    from types import SimpleNamespace as NS
+    from custom_components.padspan_ha import beacon_identity as BI
+    from custom_components.padspan_ha.const import DATA_DEVICE_REGISTRY, DATA_OBJECTS, DOMAIN
+
+    loop_thread = threading.get_ident()     # gsn.run() runs its loop here
+    touched: list[tuple[str, int]] = []
+    built_in: list[int] = []
+
+    def record(what):
+        touched.append((what, threading.get_ident()))
+
+    class _Watched(dict):
+        """hass.data, and hass.data[DOMAIN]: each read and write noted."""
+
+    for name in ("__getitem__", "__setitem__", "__contains__", "__iter__", "get", "setdefault", "pop", "update",
+                 "items", "keys", "values"):
+        setattr(_Watched, name, _watch(record, f"data.{name}", getattr(dict, name)))
+
+    real_house = gsn._house
+
+    def _house():
+        hass, stores = real_house()
+        dom = _Watched(hass.data[DOMAIN])
+        for key in (DATA_OBJECTS, DATA_DEVICE_REGISTRY):
+            store = dict.__getitem__(dom, key)
+            for meth in ("get", "get_label", "all", "resolve", "resolve_or_create", "index_keys", "get_label_by_key",
+                         "all_labeled", "frozen", "remember_ephemeral"):
+                if hasattr(store, meth):
+                    setattr(store, meth, _watch(record, f"{key}.{meth}", getattr(store, meth)))
+        hass.data = _Watched({DOMAIN: dom})
+        hass.states = NS(**{n: _watch(record, f"states.{n}", getattr(hass.states, n)) for n in ("async_all", "get")})
+        hass.config_entries = NS(async_entries=_watch(record, "config_entries", hass.config_entries.async_entries))
+        return hass, stores
+
+    monkeypatch.setattr(gsn, "_house", _house)
+    for cls, meths in ((gsn._bl.BluetoothLive, ("take_snapshot", "get_snapshot", "known_type", "known_type_now")),
+                       (gsn.PrivateBLEResolver, ("resolve_address", "count_rpas", "has_devices")),
+                       (gsn.F.FindMyBridge, ("step", "identity_of", "addresses_of", "to_state")),
+                       (gsn.LF.LabelLinks, ("step", "needs_row", "has_notes", "to_state")),
+                       (BI.SharedBeacons, ("tick", "hear", "id_of", "key_for", "is_shared", "moved", "in_use_together"))):
+        for meth in meths:
+            monkeypatch.setattr(cls, meth, _watch(record, f"{cls.__name__}.{meth}", getattr(cls, meth)))
+    real_advance = SB._advance
+
+    def advance(*a):
+        built_in.append(threading.get_ident())
+        return real_advance(*a)
+
+    monkeypatch.setattr(SB, "_advance", advance)
+    builds = gsn.run()
+
+    off_the_loop = sorted({what for what, at in touched if at != loop_thread})
+    assert not off_the_loop, f"read or changed off the event loop: {off_the_loop}"
+    assert {w for w, _t in touched} >= {"states.async_all", "BluetoothLive.take_snapshot", "FindMyBridge.step",
+                                        "LabelLinks.step", "SharedBeacons.hear", f"{DATA_OBJECTS}.frozen",
+                                        "data.get"}, "the watch saw too little to mean anything"
+    assert built_in and loop_thread not in built_in, "the build's own work ran on the event loop"
+    gt.check_whole("snapshot", "builds", builds, gsn.label)
+
+
+def test_only_the_steps_on_the_loop_ever_name_hass() -> None:
+    """snapshot_builder._build has no `hass`: only the functions it hands to the
+    loop do (their first parameter), so nothing in the worker thread can
+    reach Home Assistant or hass.data by accident."""
+    import ast
+    import inspect
+    tree = ast.parse(inspect.getsource(SB._build))
+    outside: list[int] = []
+
+    def walk(node: ast.AST, in_step: bool) -> None:
+        for child in ast.iter_child_nodes(node):
+            step = in_step
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                step = in_step or (bool(child.args.args) and child.args.args[0].arg == "hass")
+            if isinstance(child, ast.Name) and child.id == "hass" and not in_step:
+                outside.append(child.lineno)
+            walk(child, step)
+
+    fn = tree.body[0]
+    assert isinstance(fn, ast.FunctionDef) and fn.name == "_build" and not fn.args.args
+    walk(fn, False)
+    assert not outside, f"_build names hass outside a step on the loop (lines {outside} of the function)"

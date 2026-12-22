@@ -1,0 +1,144 @@
+# PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+# Copyright (C) 2026 Garry Broeckling
+# Licensed under the GNU General Public License v3.0
+"""The live snapshot is built off the event loop (#118), and the loop goes on
+meanwhile: a Clear history, a rename, a label taken off a device can land
+while a build runs. The build works on its own copies and hands back only
+what it changed, so each of those stands, as it would have between builds.
+
+On the golden house (tests/golden_snapshot.py): each change is made on the
+loop just before the build hands its work over (_TakenHistory.hand_over),
+when the build has read everything it reads.
+"""
+
+from __future__ import annotations
+
+import asyncio
+
+from custom_components.padspan_ha import snapshot_builder as SB
+from custom_components.padspan_ha.const import DATA_OBJECT_HISTORY, DOMAIN
+from custom_components.padspan_ha.ws_common import _DATA_SNAPSHOT_CACHE, _invalidate_snapshot_cache
+from tests import golden_snapshot as gsn
+from tests import golden_tools as gt
+
+pytestmark = gt.FULL_EDITION_ONLY
+
+SPARE = "ble:C4:00:00:00:00:99"     # the labelled tag from the history file, never heard
+
+
+def _with_hand_over_hook(monkeypatch, hook) -> list[dict]:
+    """The golden house's six builds; hook(build number, hass) runs on the
+    loop as each build is about to hand its work over."""
+    real = SB._TakenHistory.hand_over
+    n = [0]
+
+    def hand_over(self, hass, *a, **kw):
+        hook(n[0], hass)
+        n[0] += 1
+        return real(self, hass, *a, **kw)
+
+    monkeypatch.setattr(SB._TakenHistory, "hand_over", hand_over)
+    return gsn.run()
+
+
+def test_a_history_cleared_during_a_build_stays_cleared(monkeypatch) -> None:
+    def clear(n, hass):
+        if n == 2:      # Clear history (ws_objects_clear_history), with nothing kept
+            dom = hass.data[DOMAIN]
+            dom[DATA_OBJECT_HISTORY].clear()
+            SB.forget_history_memos(dom)
+
+    builds = _with_hand_over_hook(monkeypatch, clear)
+    kept = [b["kept_for_the_next_build"]["object_history"] for b in builds]
+    assert kept[2] == {}, "the build put back rows a Clear history took while it ran"
+    # The next build lists what it hears again, as it would after any clear.
+    assert kept[3] and SPARE not in kept[3]
+    assert builds[3]["snapshot"]["objects"]["list"]
+
+
+def test_a_row_changed_on_the_loop_during_a_build_keeps_the_change(monkeypatch) -> None:
+    """A label taken off (ws_objects' label delete pops the row's flags in
+    place) on a row the build left alone stays off."""
+    def unlabel(n, hass):
+        if n == 1:
+            row = hass.data[DOMAIN][DATA_OBJECT_HISTORY][SPARE]
+            row.pop("identified", None)
+            row.pop("user_label", None)
+
+    builds = _with_hand_over_hook(monkeypatch, unlabel)
+    row = builds[1]["kept_for_the_next_build"]["object_history"][SPARE]
+    assert "user_label" not in row and "identified" not in row
+    assert builds[0]["kept_for_the_next_build"]["object_history"][SPARE]["user_label"] == "Spare tag"
+
+
+def test_a_change_that_drops_the_cache_during_a_build_is_not_shared(monkeypatch) -> None:
+    """A rename or a setting drops the cached snapshot (_invalidate_snapshot_cache).
+    A build that was running then read the house from before: it answers the
+    poll that asked for it and is not kept for the next one."""
+    built = [0]
+    real_build = SB._build_live_snapshot
+
+    async def counted(hass):
+        built[0] += 1
+        return await real_build(hass)
+
+    monkeypatch.setattr(SB, "_build_live_snapshot", counted)
+    monkeypatch.setattr(SB, "snapshot_ttl_s", lambda _h: 3600.0)
+    hass, _stores = gsn._house()
+    real_take = SB._take_history
+    drops = [True]
+
+    async def take(h):
+        if drops[0]:
+            drops[0] = False
+            _invalidate_snapshot_cache(h)       # a rename, while the build runs
+        return await real_take(h)
+
+    monkeypatch.setattr(SB, "_take_history", take)
+    loop = asyncio.new_event_loop()
+    try:
+        with gsn._pinned(gsn.sim.Clock(), gsn.sim.FakeManager([]), [], [None], [gsn.PrivateBLEResolver(hass)]):
+            first = loop.run_until_complete(SB._live_snapshot(hass))
+            assert _DATA_SNAPSHOT_CACHE not in hass.data[DOMAIN], "a build from before the rename was kept"
+            again = loop.run_until_complete(SB._live_snapshot(hass))
+            assert built[0] == 2 and again is not first
+            assert loop.run_until_complete(SB._live_snapshot(hass)) is again and built[0] == 2
+    finally:
+        loop.close()
+
+
+def _containers(snap: dict) -> dict[int, str]:
+    """Every dict and list an object of the snapshot holds (its fields' values), by id."""
+    return {id(v): f'{o.get("key")}.{k}' for o in snap["objects"]["list"] for k, v in o.items()
+            if isinstance(v, (dict, list))}
+
+
+def test_no_build_shares_a_list_or_dict_with_the_snapshot_before_it(monkeypatch) -> None:
+    """The last build's snapshot is served (and read by the presence poll) on
+    the loop while the next one is built, and its objects share their lists
+    and dicts with the history's rows. What the next build takes from a row
+    (a device replayed from the history, a field it lacks this time) is a
+    copy, so the merges it then makes change nothing the loop can see."""
+    # A device whose maker data stops coming after the first build: its field
+    # is the history's from then on.
+    quiet = "C4:00:00:00:00:E1"
+    heard = [gsn._h(t, quiet, {gsn.KITCHEN: -60}, name="Quiet", manuf={117: bytes.fromhex("420401802060")} if t < 0 else {})
+             for t in (-4.0, 17.0, 86.0, 146.0, 396.0, 1296.0)]
+    monkeypatch.setattr(gsn, "HEARD", sorted(gsn.HEARD + heard, key=lambda h: (h["t"], h["address"])))
+    real = SB._build_live_snapshot
+    snaps: list[tuple[dict, dict[int, str]]] = []
+
+    async def keep(hass):
+        snap = await real(hass)
+        snaps.append((snap, _containers(snap)))
+        return snap
+
+    monkeypatch.setattr(SB, "_build_live_snapshot", keep)
+    gsn.run()
+    assert len(snaps) == len(gsn.BUILD_AT)
+    quiet_obj = next(o for o in snaps[-1][0]["objects"]["list"] if o["key"] == "ble:" + quiet)
+    assert quiet_obj["manufacturer_data"], "the history's maker data was not taken: the test sees nothing"
+    for n in range(1, len(snaps)):
+        before = snaps[n - 1][1]        # its snapshot is still held here, so no id is reused
+        shared = sorted(before[i] for i in snaps[n][1] if i in before)
+        assert not shared, f"build {n} holds lists or dicts of build {n - 1}'s snapshot: {shared[:5]}"

@@ -398,8 +398,9 @@ class TestSnapshotBuildDiagnostics:
         monkeypatch.setattr(SB, "record_duration", lambda h, m, ms: seen.append((m, ms)))
         await house.poll(0, [])
         # 0.38.133: inside "ha", its parts and its CPU time.
+        # #118: and how long the build held the event loop, last.
         assert [m for m, _ in seen if m.startswith("snap_")] == ["snap_ble", "snap_ha_areas", "snap_ha_tags", "snap_ha", "snap_ha_cpu",
-                                        "snap_ha_radios", "snap_objects", "snap_enrich"]
+                                        "snap_ha_radios", "snap_objects", "snap_enrich", "snap_loop"]
         assert all(ms >= 0 for _, ms in seen)
 
 
@@ -477,8 +478,9 @@ class TestBermudaTagAddresses:
         calls.clear()
         snap = await __import__("custom_components.padspan_ha.snapshot_builder",
                                 fromlist=["x"])._build_live_snapshot(house.hass)
-        # the main pass + ONE shared fuzzy pass, not one per missing tag
-        assert len(calls) == 2
+        # Every state read once, on the loop (_HaView, #118); the main pass and
+        # ONE shared fuzzy pass walk that, never one walk per missing tag.
+        assert len(calls) == 1
         tags = {t["entity_id"] for t in snap["tags"]}
         assert "sensor.my_cat_room_sensor" in tags               # fuzzy match still found
         assert snap["raw_counts"]["saved_entities_missing"] == 3   # dog, keys, fox

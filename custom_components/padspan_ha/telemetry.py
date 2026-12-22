@@ -2708,6 +2708,11 @@ PERF_METRICS: dict[str, tuple[str, tuple[str, ...]]] = {
     "snap_ha_areas_ms": ("snap_ha_areas", ("p50", "p95")),
     "snap_ha_tags_ms": ("snap_ha_tags", ("p50", "p95")),
     "snap_ha_radios_ms": ("snap_ha_radios", ("p50", "p95")),
+    # #118: the build runs off the event loop but for its steps that must be
+    # on it (the receivers' caches, Home Assistant's registries, the stores);
+    # how long those held the loop, a build at a time. Next to snap: whether
+    # a slow build still stalls Home Assistant.
+    "snap_loop_ms": ("snap_loop", ("p50", "p95", "max")),
     # HA's registries (devices, entity rows) and the most devices sharing one
     # name: the receiver match was quadratic in that (4,000 → 1.5 s a build,
     # fixed 0.38.136); whether that shape is what slows the "ha" phase.

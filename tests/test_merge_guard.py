@@ -59,6 +59,10 @@ class _Labels:
     def all(self):
         return {k: {"label": v} for k, v in self.labels.items()}
 
+    def frozen(self):
+        """What the build reads off the loop: this, as nothing changes it during a test."""
+        return self
+
 
 class _Registry:
     """Saved ids answer get(); an unsaved one only resolve()s, like the real one's ephemeral cache."""
@@ -74,6 +78,10 @@ class _Registry:
 
     def get(self, pid):
         return {"padspan_id": pid} if pid in self.saved.values() else None
+
+    def frozen(self):
+        """What the build reads off the loop: this, as nothing changes it during a test."""
+        return self
 
     def get_label(self, pid):
         return None
@@ -120,6 +128,8 @@ def build(monkeypatch):
         bl = SimpleNamespace(get_snapshot=lambda max_ads=5000, max_age_s=14400: {
             "radios": [{"source": "s1", "name": "s1"}],
             "advertisements": [dict(a) for a in ads], "diag": {"ok": True, "errors": []}})
+        # The build reads the cache on the loop and makes the snapshot after (#118).
+        bl.take_snapshot = lambda **kw: (lambda: bl.get_snapshot(**kw))
         resolver = PrivateBLEResolver(hass)
 
         async def _res(_h):
