@@ -510,14 +510,21 @@ def _beacon_id(uuid: Any, major: Any, minor: Any) -> tuple[str, str, str] | None
         return None
 
 
-def phone_app_beacons(sensor_states: Any) -> set[tuple[str, str, str]]:
+def phone_app_beacons(hass: Any) -> set[tuple[str, str, str]]:
     """The iBeacons phones' Companion apps send, as their BLE Transmitter
-    sensors give them, whatever each sensor is called: read as Companion
-    discovery reads them (ws_companion.transmitter_ibeacon: UUID / Major /
-    Minor attributes, a combined id, or the state itself)."""
+    sensors give them: the Companion app's own sensors only (platform
+    mobile_app in the entity registry, whatever each is called), read as
+    Companion discovery reads them (ws_companion.transmitter_ibeacon: UUID /
+    Major / Minor attributes, a combined id, or the state itself). Not any
+    other sensor: Home Assistant's iBeacon Tracker puts the same uuid, major
+    and minor on the sensors of every beacon it hears, a car's tag too."""
+    from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
     from .ws_companion import transmitter_ibeacon  # noqa: PLC0415
+    registry = er.async_get(hass)
     out: set[tuple[str, str, str]] = set()
-    for st in sensor_states or ():
+    for st in hass.states.async_all("sensor"):
+        if getattr(registry.async_get(st.entity_id), "platform", None) != "mobile_app":
+            continue
         try:
             uuid, major, minor, _ = transmitter_ibeacon(getattr(st, "attributes", None), getattr(st, "state", ""))
         except (TypeError, ValueError):

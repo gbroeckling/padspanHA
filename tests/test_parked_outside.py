@@ -50,7 +50,7 @@ RADIOS = [{"source": LOUNGE, "area_name": "Lounge"}, {"source": HALL, "area_name
 FAINT = {LOUNGE: -88.0, HALL: -93.0}       # through the walls: below the coverage floor
 STRONG = {LOUNGE: -55.0, HALL: -75.0}      # in the lounge
 MID = {LOUNGE: -80.0, HALL: -90.0}         # at the coverage floor: neither outside nor heard well
-PASSING = {LOUNGE: -76.0, HALL: -90.0}     # heard well, for a moment: driving in past the garage's receiver
+PASSING = {LOUNGE: -62.0, HALL: -90.0}     # heard loud, for a moment: driving in past the garage's receiver
 CAR, CAR_ADDR = "car", "C0:FF:EE:00:00:01"          # a Tile in a car nobody carries: what the choice moves
 KEYS, KEYS_ADDR = "keys", "C0:FF:EE:00:00:02"        # a Tile on keys, carried when a person is linked to it
 PHONE, PHONE_ADDR = "phone", "C0:FF:EE:00:00:03"     # a visitor's phone: linked to nobody
@@ -76,6 +76,12 @@ INDOORS = [_area("lounge", "Lounge", "ground"), _area("hall", "Hall", "ground")]
 WITH_OUTSIDE = INDOORS + [_area("shed", "Shed", "outside"), _area("outside", "Outside", "outside")]
 
 
+def _entities(platforms: dict[str, str]) -> SimpleNamespace:
+    """The entity registry: each entity's integration (platform)."""
+    return SimpleNamespace(async_get=lambda eid: SimpleNamespace(entity_id=eid, platform=platforms[eid])
+                           if eid in platforms else None)
+
+
 class _House:
     """A coordinator polled by hand: two receivers inside, the coverage floor held at -80 dBm."""
 
@@ -92,10 +98,14 @@ class _House:
         self.sensor_reads = 0
         persons = [_person("Sam", ["device_tracker.keys"])] if carried else []
         states = {"device_tracker.keys": _state(user_label="Keys")}
-        # A phone's Companion app sending the iBeacon (its BLE Transmitter sensor), as a phone has it
-        # (test_notify_targets' record), renamed.
-        sensors = [SimpleNamespace(entity_id="sensor.handset_beacon", state="Transmitting",
-                                   attributes={"id": f"{UUID}-1-2", "UUID": UUID, "Major": 1, "Minor": 2})] if app_beacon else []
+        # Home Assistant's iBeacon Tracker hears the beacon too, and its sensor says the same uuid, major and minor.
+        sensors = [SimpleNamespace(entity_id="sensor.bike_estimated_distance", state="2",
+                                   attributes={"uuid": UUID, "major": 1, "minor": 2, "source": HALL})]
+        self.platforms = {"sensor.bike_estimated_distance": "ibeacon"}
+        if app_beacon:  # a phone's Companion app sending the iBeacon (its BLE Transmitter sensor), renamed
+            sensors.append(SimpleNamespace(entity_id="sensor.handset_beacon", state="Transmitting",
+                                           attributes={"id": f"{UUID}-1-2"}))
+            self.platforms["sensor.handset_beacon"] = "mobile_app"
 
         self.persons_fail = False
 
@@ -135,6 +145,7 @@ class _House:
         with patch.object(type(self.coord), "_refresh_coverage_floor", lambda self, *a, **k: None), \
                 patch.object(pc, "_LOOP_ON_LOOP_MAX_S", float("inf")), \
                 patch.object(pc.ar, "async_get", lambda _hass: registry), \
+                patch.object(pc.er, "async_get", lambda _hass: _entities(self.platforms), create=True), \
                 patch.object(T, "bump", lambda _h, ev, n=1: self.bumped.append((ev, n)) or True):
             for _ in range(times):
                 self.coord._coverage_floor = -80.0
@@ -350,6 +361,19 @@ def test_what_it_is_is_worked_out_once_while_it_stays_outside():
     assert house.sensor_reads == 5
 
 
+def test_turned_off_the_marks_go_so_turned_on_again_nothing_moves_on_an_old_one():
+    house = _House(ON)
+    house.came_back()
+    assert CAR in house.coord._comes_and_goes and CAR in house.coord._parked_now
+    settings = house.coord.hass.data[DOMAIN][DATA_SETTINGS].data
+    settings["positioning_parked_outside"] = False
+    house.poll(STRONG, 2)
+    assert not house.coord._comes_and_goes and not house.coord._settling
+    settings["positioning_parked_outside"] = True               # on again, the car never away since: it stays
+    out = house.poll(FAINT, 30)
+    assert out[CAR]["room"] == "Lounge" and CAR not in house.coord._parked_now
+
+
 def test_a_house_with_no_outside_area_has_it_in_no_room_and_its_entities_say_outside():
     house = _House(ON, areas=INDOORS + [_area("shed", "Shed", "outside")])   # a named place outside is not "Outside"
     house.poll(STRONG, 10)
@@ -462,20 +486,30 @@ def test_one_rule_a_steady_signal_carried_by_nobody_placed_by_nothing_else():
                 {"kind": "ibeacon", "manufacturer_data": {"76": _hex(0x02, 0x15, *([0] * 21), 0x10, 0x02, 0x01, 0x18)}}]
     for obj in unsteady:
         assert not may_be_parked(hass, {**obj, "user_label": "Car"}), obj
-    # A phone's Companion app sends it: its BLE Transmitter sensor, whatever it is called, in every shape the app
-    # gives it, read as Companion discovery reads it (ws_companion.transmitter_ibeacon).
+    # A phone's Companion app sends it: its BLE Transmitter sensor, a Companion app (mobile_app) sensor whatever it is
+    # called, in every shape the app gives it, read as Companion discovery reads it (ws_companion.transmitter_ibeacon).
+    # Not iBeacon Tracker's sensor of a beacon it hears: the same uuid, major and minor, a tag's.
     beacon = {"kind": "ibeacon", "ibeacon_uuid": UUID, "ibeacon_major": 1, "ibeacon_minor": 2}
-    for attrs, state in (({"id": f"{UUID}-1-2", "UUID": UUID, "Major": 1, "Minor": 2}, "Transmitting"),  # test_notify_targets'
-                         ({"id": f"{UUID.upper()}-1-2"}, "Transmitting"),       # the combined id alone
+    tracker = SimpleNamespace(entity_id="sensor.car_estimated_distance", state="2",
+                              attributes={"uuid": UUID, "major": 1, "minor": 3, "source": LOUNGE})
+
+    def _sent(*states):
+        platforms = {st.entity_id: ("ibeacon" if st is tracker else "mobile_app") for st in states}
+        ha = SimpleNamespace(states=SimpleNamespace(async_all=lambda domain=None: list(states)))
+        with patch.object(pc.er, "async_get", lambda _h: _entities(platforms), create=True):
+            return PR.phone_app_beacons(ha)
+    for attrs, state in (({"id": f"{UUID}-1-2"}, "Transmitting"),                # as an Android phone has it
+                         ({"id": f"{UUID}-1-2", "UUID": UUID, "Major": 1, "Minor": 2}, "Transmitting"),  # test_notify_targets'
+                         ({"id": f"{UUID.upper()}-1-2"}, "Transmitting"),
                          ({"transmitting_id": f"{UUID}_1_2"}, "Transmitting"),  # with underscores
                          ({}, f"{UUID}-1-2")):                                  # the state itself
-        sent = PR.phone_app_beacons([
-            SimpleNamespace(entity_id="sensor.anything", state=state, attributes=attrs),
-            SimpleNamespace(entity_id="sensor.ble_transmitter_off", state="off", attributes={}),
-            SimpleNamespace(entity_id="sensor.odd", state="on", attributes={"UUID": UUID, "Major": "a word"})])
+        sent = _sent(SimpleNamespace(entity_id="sensor.anything", state=state, attributes=attrs), tracker,
+                     SimpleNamespace(entity_id="sensor.ble_transmitter_off", state="off", attributes={}),
+                     SimpleNamespace(entity_id="sensor.odd", state="on", attributes={"UUID": UUID, "Major": "a word"}))
         assert sent == {(UUID.replace("-", ""), "1", "2")}, attrs
         assert not may_be_parked(hass, beacon, phone_beacons=sent)
-        assert may_be_parked(hass, {**beacon, "ibeacon_minor": 3}, phone_beacons=sent)   # another minor: a tag
+        assert may_be_parked(hass, {**beacon, "ibeacon_minor": 3}, phone_beacons=sent)   # the tracker's: a tag
+    assert _sent(tracker) == set()
     # (b) carried by nobody: a person (People's trackers), or a visitor it is lent to (Guests).
     tile = {"key": CAR, "kind": "ble", "address": CAR_ADDR, "manufacturer_data": TILE, "user_label": "Keys"}
     assert not may_be_parked(_hass(persons=[_person("Sam", ["device_tracker.keys"])],

@@ -3485,15 +3485,16 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         _outside = outside_by_coverage(_best_recent, self._coverage_floor, self._outside_by_cov.get(key, False))
         self._outside_by_cov[key] = _outside
         # positioning_parked_outside: settled inside, so a faint spell from now on is a shielded spot, not a move, until
-        # it is away and comes back. Settled: heard well (above the coverage floor) on what the receivers sent this
-        # poll, on more polls than the coverage window, and not only faintly between them. A car that drives in past the
+        # it is away and comes back. Settled: heard well (above the coverage floor) in what the receivers sent this
+        # poll, not the smoothed estimate that fades for polls after a loud pass, on more polls than the coverage
+        # window, and not only faintly between them. A car that drives in past the
         # garage's receiver is heard well for a moment, then sits in the driveway; a car in the garage, a tag that lives
         # inside, a robovac cleaning, are heard well for as long as they are there.
         if key in self._comes_and_goes and _best_live is not None and self._coverage_floor is not None:
             _well = self._coverage_floor + COVERAGE_HYSTERESIS_DB
             if _best_live <= _well:
                 self._settling.pop(key, None)
-            elif max(_live_ema.values(), default=_well) > _well:
+            elif max(live_srcs.values(), default=_well) > _well:
                 self._settling[key] = self._settling.get(key, 0) + 1
                 if self._settling[key] > _cov_window:
                     self._comes_and_goes.discard(key)
@@ -4912,6 +4913,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         kept: a failed read is not "nobody carries it"."""
         if not self._choice_on("positioning_parked_outside"):
             self._parked_ok = {}
+            self._comes_and_goes.clear()       # turned on again later, nothing is moved on a mark from before
+            self._settling.clear()
             return None, set()
         try:
             room = outside_area(ar.async_get(self.hass).async_list_areas())
@@ -4935,7 +4938,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     context = {
                         "persons": list(self.hass.states.async_all("person")),
                         # A phone's Companion app sends an iBeacon of its own: read only while one not yet judged is out.
-                        "phone_beacons": (phone_app_beacons(self.hass.states.async_all("sensor"))
+                        "phone_beacons": (phone_app_beacons(self.hass)
                                           if any(o.get("kind") == "ibeacon" for o in fresh.values()) else set()),
                         "guests": guests,
                         "placed_by_others": beacon_tags(self.hass),
