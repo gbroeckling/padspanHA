@@ -102,6 +102,8 @@ STATE_LEFT_OUT = {
     # The drawn house's shape (house_shape.py), which no scenario turns on: made from the house's own test's answers.
     "_shape": "house shape, off", "_shape_of": "house shape, off", "_shape_abs_z": "house shape, off",
     "_shape_did": "the opt-in report's counts, replaced after each poll",
+    "vote_floor": "each device's room vote this poll, kept for the Beacon program's records; made again each poll and "
+                  "read by nothing positions use",
     "_stay_did": "the opt-in report's counts, replaced after each poll",
     "_heard_now": "stay put, off; which receivers are on, made each poll",
     # The object as last listed: the same dict the poll returned (recorded as
