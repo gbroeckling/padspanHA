@@ -238,11 +238,11 @@ def test_a_wall_drawn_over_and_over_is_read_once_and_a_grid_of_lines_is_refused_
     grid of 1,400 centre lines each way (2,802 walls, within the limit) is refused as no floor of a house, never minutes."""
     p = PF.parse_plan_file(_dxf(_m(_rect(0, 0, 5, 4) * 1200)))
     assert _corners(p) == {(0.0, 0.0), (5.0, 0.0), (5.0, -4.0), (0.0, -4.0)} and len(p["walls"]) == 4
-    t = time.perf_counter()
+    t = time.process_time()     # this process's CPU time, not the wall clock: a busy CI runner runs many times slower
     grid = [((0, k * 30 / 1400), (30, k * 30 / 1400)) for k in range(1401)] + [((k * 30 / 1400, 0), (k * 30 / 1400, 30)) for k in range(1401)]
     with pytest.raises(PF.PlanFileError) as e:
         PF.parse_plan_file(_dxf(_m(grid)))
-    assert e.value.code == "too_large" and time.perf_counter() - t < 20
+    assert e.value.code == "too_large" and time.process_time() - t < 20
 
 
 def test_a_corner_the_scan_missed_by_more_than_a_doorway_is_said_as_that():
@@ -380,9 +380,9 @@ def test_a_whole_floor_is_read_in_bounded_time():
             j = lambda x, y: (x + rng.uniform(-0.02, 0.02), y + rng.uniform(-0.02, 0.02))  # noqa: E731
             walls += [(j(x0, y0), j(x0 + 1.55, y0)), (j(x0 + 2.45, y0), j(x0 + 4, y0)), (j(x0 + 4, y0), j(x0 + 4, y0 + 3.5)),
                       (j(x0 + 4, y0 + 3.5), j(x0, y0 + 3.5)), (j(x0, y0 + 3.5), j(x0, y0))]
-    t = time.perf_counter()
+    t = time.process_time()     # this process's CPU time, not the wall clock: a busy CI runner runs many times slower
     p = PF.parse_plan_file(_dxf(_m(walls)))
-    assert time.perf_counter() - t < 20, "seconds, never minutes"
+    assert time.process_time() - t < 20, "seconds, never minutes"
     assert _about(p, (12 * 4.12 - 0.12) * (10 * 3.62 - 0.12)), p["outline"]
 
 

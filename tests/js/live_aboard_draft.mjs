@@ -209,7 +209,9 @@ tryCase("runs: a near-upright wall's pieces leaning either way are one run", () 
 tryCase("runs: a big floor's pieces, in any order, are joined in one pass", () => {
   // A 40 x 40 grid of 3 m rooms' walls, every wall in 3 m pieces, shuffled
   // (the order a hand-drawn map gives): 82 straight walls, each one run end
-  // to end, worked out in milliseconds (it was cubic: over a second).
+  // to end, worked out in milliseconds (it was cubic: over a second). Timed on
+  // this process's CPU time, not the clock: a CI runner busy with the rest of
+  // the suite (-n auto) runs many times slower than the work takes.
   const pcs = [];
   for (let i = 0; i <= 40; i++) for (let j = 0; j < 40; j++) {
     pcs.push({ x0: j * 3, y0: i * 3, x1: j * 3 + 3, y1: i * 3, kind: "wall", thick: 0.12 });
@@ -218,7 +220,7 @@ tryCase("runs: a big floor's pieces, in any order, are joined in one pass", () =
   let seed = 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let i = pcs.length - 1; i > 0; i--) { const k = Math.floor(rnd() * (i + 1)); [pcs[i], pcs[k]] = [pcs[k], pcs[i]]; }
-  const t0 = performance.now(), runs = D.wallRuns(pcs), ms = performance.now() - t0;
+  const t0 = process.cpuUsage(), runs = D.wallRuns(pcs), cpu = process.cpuUsage(t0), ms = (cpu.user + cpu.system) / 1000;
   check("runs: a big floor's pieces, in any order, are joined in one pass",
     pcs.length === 3280 && runs.length === 82 && runs.every(r => r.pcs.length === 40 && near(r.t0, 0, 1e-9) && near(r.t1, 120, 1e-9))
     && ms < 300, { pieces: pcs.length, runs: runs.length, ms: Math.round(ms) });

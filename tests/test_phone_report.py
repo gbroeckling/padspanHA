@@ -495,9 +495,9 @@ def test_classifying_a_big_crowd_stays_cheap(house):
         objs[f"ble:{mac}"] = {"key": f"ble:{mac}", "kind": "ble", "address": mac, "age_s": 5.0, "room": "Hall",
                               "identified": i < 5000, "name": f"Bermuda device {i}", "address_type": "random",
                               "manufacturer_data": {"76": "0x10 0x05 0x01 0x18 0x44 0x55 0x66"} if i % 3 == 0 else {}}
-    t0 = _t.perf_counter()
+    t0 = _t.process_time()      # this process's CPU time, not the wall clock: a busy CI runner runs many times slower
     known = P.classify(house, objs, _mine(objs))
-    took = _t.perf_counter() - t0
+    took = _t.process_time() - t0
     # Someone's Apple devices sending Nearby Info are "other_apple" devices followed by a fixed address;
     # the strangers are nobody's.
     assert {(t.kind, t.way) for t in known.tracks.values()} >= {("other_apple", "addr_fixed")}
@@ -508,9 +508,9 @@ def test_classifying_a_big_crowd_stays_cheap(house):
     real = P._Counter.count
     try:
         P._Counter.count = lambda self, hass, w, t, *a: (counted.append(t.key), real(self, hass, w, t, *a))
-        t0 = _t.perf_counter()
+        t0 = _t.process_time()
         _poll(house, objs, 5.0)
-        took = _t.perf_counter() - t0
+        took = _t.process_time() - t0
     finally:
         P._Counter.count = real
     followed = house.data[DOMAIN][P._DATA].known.tracks

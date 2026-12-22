@@ -37,7 +37,9 @@ def fit() -> dict:
     dump = os.environ.get("PADSPAN_FIT_DUMP", "")       # a real house's model_get, to hold it there too
     if dump:
         args.append(dump)
-    res = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", timeout=300)
+    # timeout: only a guard against a hang (the harness times nothing). About 40 s alone on the developer's PC; on a
+    # machine busy with the whole suite (-n auto) it ran past the 300 s this was.
+    res = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", timeout=1200)
     lines = [ln for ln in res.stdout.strip().splitlines() if ln.startswith("{")]
     assert lines, f"the harness itself failed:\n{res.stderr[-3000:]}"
     return json.loads(lines[-1])

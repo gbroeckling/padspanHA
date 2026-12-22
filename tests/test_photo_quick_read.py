@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import errno
 import re
+import selectors
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -33,6 +34,7 @@ from custom_components.padspan_ha import house3d_builders as B
 from custom_components.padspan_ha import telemetry as T
 from custom_components.padspan_ha import ws_house3d_photo as P
 from custom_components.padspan_ha.const import DATA_SETTINGS, DOMAIN
+from tests import test_house3d_photo as HP
 from tests.test_house3d_edit import disk  # noqa: F401  (disk is a fixture)
 from tests.test_house3d_photo import _AI, _SOFA, _leftovers, _photo, _ready
 
@@ -83,6 +85,47 @@ def _setup(monkeypatch, tmp_path, answers, delays=None):
 
 def _quick(counted):
     return [e for e in counted if e.startswith("photo_quick:")]
+
+
+class _Clock(selectors.DefaultSelector):
+    """An event loop's selector whose clock moves only when the loop has
+    nothing left to do but wait for its next timer, and then straight to it."""
+
+    now = 0.0
+
+    def select(self, timeout=None):
+        if timeout:                    # 0: something is ready; None: nothing timed (never here)
+            self.now += timeout
+            timeout = 0
+        return super().select(timeout)
+
+
+class _ClockLoop(asyncio.SelectorEventLoop):
+    def __init__(self):
+        self.clock = _Clock()
+        super().__init__(self.clock)
+
+    def time(self):
+        return self.clock.now
+
+
+def _on_the_clock(coro):
+    loop = _ClockLoop()
+    try:
+        return loop.run_until_complete(coro)
+    finally:
+        loop.close()
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """_photo on an event loop whose clock the fake AI Task's pauses move:
+    each pause, each read's timeout and the photo's budget (both on the loop's
+    clock) come due in exactly their order, however busy the machine, and a
+    pause takes no real time. On the machine's own clock a CI runner busy with
+    the rest of the suite (-n auto) ran a 0.85 s pause past the 1 s its read
+    had (2026-12-22)."""
+    monkeypatch.setattr(HP, "_run", _on_the_clock)
 
 
 # ═══ the quick look is enough ════════════════════════════════════════════════
@@ -158,7 +201,7 @@ def test_a_quick_look_that_times_out_or_cant_reach_the_ai_is_not_followed_by_a_f
     assert _quick(counted) == [] and "photo_read:error" in counted and _leftovers(media) == []
 
 
-def test_each_read_keeps_photo_timeout_s(monkeypatch, tmp_path, disk):
+def test_each_read_keeps_photo_timeout_s(monkeypatch, tmp_path, disk, clock):
     """A slow quick look times out at PHOTO_TIMEOUT_S, plainly, and no full read
     makes the wait longer; a slow kind read the same."""
     monkeypatch.setattr(P, "PHOTO_TIMEOUT_S", 0.05)
@@ -193,10 +236,9 @@ def _budget(monkeypatch, timeout=0.2, budget=0.3, read_min=0.05):
     monkeypatch.setattr(P, "READ_MIN_S", read_min)
 
 
-def test_a_later_read_gets_only_the_time_left(monkeypatch, tmp_path, disk):
+def test_a_later_read_gets_only_the_time_left(monkeypatch, tmp_path, disk, clock):
     """The kind's read would fit in PHOTO_TIMEOUT_S on its own, but not in
     what the quick look left of the budget."""
-    # Whole seconds: on a loaded machine a tenth of a second can pass before a read starts.
     _budget(monkeypatch, timeout=2.0, budget=2.5, read_min=0.1)
     h, conn, ai, media, counted = _setup(monkeypatch, tmp_path, [{"what_it_is": "sofa"}, dict(_SOFA)],
                                          delays=[1.5, 1.8])
@@ -205,7 +247,7 @@ def test_a_later_read_gets_only_the_time_left(monkeypatch, tmp_path, disk):
     assert _leftovers(media) == []
 
 
-def test_too_little_left_skips_the_full_read_and_keeps_the_best_answer(monkeypatch, tmp_path, disk):
+def test_too_little_left_skips_the_full_read_and_keeps_the_best_answer(monkeypatch, tmp_path, disk, clock):
     _budget(monkeypatch, timeout=1.0, budget=1.2, read_min=0.4)
     # The kind's read came back unusable with too little left: that answer stands, no full read.
     h, conn, ai, media, counted = _setup(monkeypatch, tmp_path, [{"what_it_is": "sofa"}, "no idea"],

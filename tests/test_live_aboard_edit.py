@@ -38,8 +38,10 @@ _NODE = shutil.which("node")
 def editor() -> dict:
     if _NODE is None:
         pytest.skip("node is not installed")
+    # timeout: only a guard against a hang. About 12 s alone on the developer's PC, many times that on a machine
+    # busy with the whole suite (-n auto).
     res = subprocess.run([_NODE, str(Path(__file__).parent / "js" / "live_aboard_edit.mjs"), str(_WWW)],
-                         capture_output=True, text=True, encoding="utf-8", timeout=300)
+                         capture_output=True, text=True, encoding="utf-8", timeout=600)
     lines = [ln for ln in res.stdout.strip().splitlines() if ln.startswith("{")]
     assert lines, f"the harness itself failed:\n{res.stderr[-3000:]}"
     return json.loads(lines[-1])

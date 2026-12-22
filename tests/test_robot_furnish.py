@@ -416,6 +416,6 @@ def test_a_big_grid_is_quick() -> None:
         for i in range(w):
             cells[j * w + i] = src["cells"][(j % FX.H) * FX.W + (i % FX.W)]
     rooms = [{"name": "Living Room", "pts": [[0, 0], [19.5, 0], [19.5, 19.5], [0, 19.5]], "indoor": True}]
-    t0 = time.perf_counter()
+    t0 = time.process_time()    # this process's CPU time, not the wall clock: a busy CI runner runs many times slower
     RF.extract({"w": w, "h": h, "cells": cells, "cell_px": 1}, FX.TO_WORLD, rooms)
-    assert time.perf_counter() - t0 < 4.0
+    assert time.process_time() - t0 < 4.0

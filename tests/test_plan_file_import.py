@@ -445,14 +445,16 @@ def test_a_layered_file_too_big_for_a_house_is_refused_before_its_openings_and_a
                 ents.append(_pl("FURNITURE", [(i * 4000 + 1500, j * 4000 + 1500), (i * 4000 + 2500, j * 4000 + 1500), (i * 4000 + 2500, j * 4000 + 2500)], closed=True))
         return [[(c, {"DOORS": "A-DOOR"}.get(v, v) if c == 8 else v) for c, v in e] for e in ents]
 
-    t = time.monotonic()
+    # This process's CPU time, not the wall clock: a CI runner busy with the rest of the suite (-n auto) runs many times
+    # slower than the work takes (0.2 s and 0.5 s on the developer's PC).
+    t = time.process_time()
     with pytest.raises(PF.PlanFileError) as e:
         PF.parse_plan_file(_dxf(house(38) + [_ln("A-WALL", (0, -9000), (k * 10 + 5, -9000 - k)) for k in range(200)]))
-    assert e.value.code == "too_large" and str(e.value) == PF.TOO_BIG and time.monotonic() - t < 2.0
+    assert e.value.code == "too_large" and str(e.value) == PF.TOO_BIG and time.process_time() - t < 2.0
     big = _dxf(house(37), units=4)                             # 2,812 walls, 1,406 doors, 1,369 boxes
-    t = time.monotonic()
+    t = time.process_time()
     p = PF.parse_plan_file(big)
-    took = time.monotonic() - t
+    took = time.process_time() - t
     assert len(p["walls"]) == 2812 and len(p["openings"]) == 1406 and len(p["objects"]) == 1369
     assert took < 2.5, f"{took:.2f} s"
     # The limit counts walls, not lines: rooms drawn on the walls layer share their edges (27 x 27 rooms of 4 m: 2,916
@@ -482,13 +484,15 @@ def test_a_layered_file_with_a_point_at_infinity_or_a_sofa_of_hatching_is_too_bi
             x, y = round(2000 + rnd.random() * 3000, 1), round(2000 + rnd.random() * 1000, 1)
             out.append(_ln("FURNITURE", (x, y), (x + 40, y + 40)))
         return out
-    t = time.monotonic()
+    # This process's CPU time, not the wall clock (0.3 s and 0.9 s on the developer's PC; 55 s refused before).
+    t = time.process_time()
     with pytest.raises(PF.PlanFileError) as e:
         PF.parse_plan_file(_dxf(walls + sofa(PF.MAX_SYMBOL_LINES + 1), units=4))
-    assert e.value.code == "too_large" and str(e.value) == PF.TOO_BIG and time.monotonic() - t < 3.0
-    t = time.monotonic()
+    assert e.value.code == "too_large" and str(e.value) == PF.TOO_BIG and time.process_time() - t < 3.0
+    t = time.process_time()
     p = PF.parse_plan_file(_dxf(walls + sofa(10000), units=4))
-    assert len(p["walls"]) == 4 and p["objects"] and time.monotonic() - t < 3.0, f"{time.monotonic() - t:.2f} s"
+    took = time.process_time() - t
+    assert len(p["walls"]) == 4 and p["objects"] and took < 3.0, f"{took:.2f} s"
 
 
 def test_a_stray_centre_line_leaves_the_walls_to_the_walls_layer():
@@ -925,9 +929,9 @@ def test_a_big_furniture_layer_is_guessed_quickly_and_off_the_event_loop():
              [_o(1.6, 2.0, (i * 2.5, 0)) for i in range(500)] + [_o(0.5, 0.5, (i * 0.9, 5)) for i in range(1500)],
              [_o(30, 30, (i * 0.01, 0)) for i in range(2000)]]
     for objs in cases:
-        t0 = time.perf_counter()
+        t0 = time.process_time()    # this process's CPU time, not the wall clock: a busy CI runner runs many times slower
         HI.scan_furniture({"across_m": 200.0, "down_m": 200.0, "objects": objs})
-        assert time.perf_counter() - t0 < 2.0
+        assert time.process_time() - t0 < 2.0
     assert len(HI.guess_scan_furniture(cases[1])) <= HI.SCAN_GUESS_MAX
     src = (_WWW.parents[1] / "ws_maps.py").read_text(encoding="utf-8")
     body = src[src.index("    def read() -> tuple[dict, dict | None, dict | None, list]:"):src.index("    try:\n        parsed, frame, fit, furniture = await hass.async_add_executor_job(read)")]

@@ -1062,10 +1062,11 @@ async def _read_furniture(hass: HomeAssistant, ai: dict[str, Any], raw: bytes, m
     read, the kind's unusable answer stands (or the failure); with too little
     for its kind's read, the full read's answer. The backup is counted on the
     first read only (count=False after), so once per photo."""
-    t0 = time.monotonic()
+    now = asyncio.get_running_loop().time    # the clock each read's asyncio.timeout runs on
+    t0 = now()
 
     def left() -> float:
-        return min(PHOTO_TIMEOUT_S, PHOTO_BUDGET_S - (time.monotonic() - t0))
+        return min(PHOTO_TIMEOUT_S, PHOTO_BUDGET_S - (now() - t0))
 
     kind, best, failed = None, None, None
     try:

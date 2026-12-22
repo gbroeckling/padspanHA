@@ -414,7 +414,12 @@ async def test_on_a_real_event_loop_the_reads_run_off_the_loop(monkeypatch):
     h.async_add_executor_job = lambda fn, *a: loop.run_in_executor(None, fn, *a)
     h.async_create_background_task = lambda coro, name: loop.create_task(coro)
     ps.async_start(h)
-    await asyncio.sleep(0.2)
+    # Until two readings make a CPU share (about 40 ms), not a fixed 0.2 s: a CI
+    # runner busy with the rest of the suite can starve the loop and the executor.
+    for _ in range(500):
+        if ps.window(h).hists["cpu"].n >= 1:
+            break
+        await asyncio.sleep(0.02)
     ps.async_stop(h)
     n = ps.window(h).samples
     assert n >= 2 and threads and threading.get_ident() not in threads
