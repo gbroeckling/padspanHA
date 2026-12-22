@@ -1068,7 +1068,11 @@ class BeaconEngine:
         if job.get("mode"):
             o["mode"] = job["mode"]
         self._still_step(now, job, pos, lk, new)
-        self._room_step(now, job, pos, lk, new)
+        try:
+            self._room_step(now, job, pos, lk, new)
+        except Exception:  # noqa: BLE001 — a small room's reading lost is that, never the clean's observing
+            _quiet_error("robot_beacon:room")
+            self._drop_room()
 
     def _stop(self, o: dict, word: str) -> None:
         o["stopped"] = o.get("stopped") or word
@@ -2925,7 +2929,7 @@ class BeaconEngine:
             self._still_poll(s)
             return
         if s is not None and len(s["pos"]) >= NATURAL_MIN_POS and s["pos"][-1][0] - s["pos"][0][0] >= NATURAL_STILL_S:
-            s["room"] = self._read_in(s["pos"], s["lk"])          # its room has its reading this clean (_room_step)
+            self._read_in(s)                              # its room has its reading this clean (_room_step)
             self._side_task(self._write_still(dict(s), s["lk"]), "padspan_ha beacon still")   # it stops the sampler
             self._still = None
         self._drop_still()
@@ -3092,17 +3096,20 @@ class BeaconEngine:
         the clean ends in it: _finish_outing), when it lasted ROOM_READ_MIN_S or more over ROOM_READ_MIN_POS positions
         or more, its place (their mean) lies in the room (a room bent round a corner can put it outside), and the clean
         has no reading in that room yet; its room then has its reading this clean. Else None, given up with its sampler
-        stopped."""
+        stopped. Never raises."""
         v, o = self._room, self.o
         self._room = None
         if v is None:
             return None
-        if o is not None and v["room"] not in o["read_rooms"] and len(v["pos"]) >= ROOM_READ_MIN_POS \
-                and v["pos"][-1][0] - v["pos"][0][0] >= ROOM_READ_MIN_S:
-            tr = _truth(v["pos"], v["lk"])
-            if vi.room_of(self.hass, o["floor_id"], tr["x_m"], tr["y_m"]) == v["room"]:
-                o["read_rooms"].add(v["room"])
-                return v
+        try:
+            if o is not None and v["room"] not in o["read_rooms"] and len(v["pos"]) >= ROOM_READ_MIN_POS \
+                    and v["pos"][-1][0] - v["pos"][0][0] >= ROOM_READ_MIN_S:
+                tr = _truth(v["pos"], v["lk"])
+                if vi.room_of(self.hass, o["floor_id"], tr["x_m"], tr["y_m"]) == v["room"]:
+                    o["read_rooms"].add(v["room"])
+                    return v
+        except Exception:  # noqa: BLE001 — a small room's reading lost is that, never the clean's observing
+            _quiet_error("robot_beacon:room_end")
         self._stop_sampler(v)
         return None
 
@@ -3116,16 +3123,20 @@ class BeaconEngine:
         self._stop_sampler(self._room)
         self._room = None
 
-    def _read_in(self, positions: list[tuple], lk: dict) -> str:
-        """A still about to be written: its room (as _write_still names a still's) has its reading this clean, so no room
-        reading is made there, and a visit going in it is given up: the still is the better reading, read standing."""
-        o = self.o
-        tr = _truth(positions, lk)
-        room = vi.room_of(self.hass, o["floor_id"], tr["x_m"], tr["y_m"])
-        o["read_rooms"].add(room)
-        if self._room is not None and self._room["room"] == room:
-            self._drop_room()
-        return room
+    def _read_in(self, s: dict) -> None:
+        """A still about to be written: its room, named here as _write_still names a still's (s["room"]), has its reading
+        this clean, so no room reading is made there, and a visit going in it is given up: the still is the better
+        reading, read standing. Never raises: a room not named here is named as the still is written, as ever."""
+        try:
+            o = self.o
+            tr = _truth(s["pos"], s["lk"])
+            room = vi.room_of(self.hass, o["floor_id"], tr["x_m"], tr["y_m"])
+            o["read_rooms"].add(room)
+            s["room"] = room
+            if self._room is not None and self._room["room"] == room:
+                self._drop_room()
+        except Exception:  # noqa: BLE001 — the still is written all the same
+            _quiet_error("robot_beacon:read_in")
 
     def _on_dock_time(self, now: Any = None) -> None:
         """03:00 in Home Assistant's own time zone: the nightly dock reading, when every rule holds."""

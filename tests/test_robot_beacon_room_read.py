@@ -14,6 +14,7 @@ each 10 s tick: over the 5 m² Pantry below it makes a first visit of 8 position
 from __future__ import annotations
 
 import asyncio
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,11 +22,13 @@ from types import SimpleNamespace
 import pytest
 
 from custom_components.padspan_ha import location_truth as LT
+from custom_components.padspan_ha import quiet_errors as Q
 from custom_components.padspan_ha import robot_beacon as rb
 from custom_components.padspan_ha import robot_beacon_score as S
 from custom_components.padspan_ha import robot_beacon_tighten as RBT
 from custom_components.padspan_ha import signal_evidence as SE
 from custom_components.padspan_ha import vacuum_findings as vf
+from custom_components.padspan_ha import vacuum_import as vi
 from custom_components.padspan_ha import vacuum_use as vu
 from custom_components.padspan_ha import ws_backup
 from custom_components.padspan_ha.const import DATA_CALIBRATION, DATA_FABRIC, DOMAIN
@@ -369,6 +372,33 @@ async def test_a_clean_ending_in_the_room_lists_its_reading_when_writing_takes_t
     (out,) = await rig.records("outing")
     assert r["id"] in out["stills"] and out["tag"][r["id"]] == "proven"
     assert len(rig.cal.points) == 1
+
+
+async def test_a_room_lookup_that_fails_never_stops_the_clean(rig, monkeypatch):
+    """Naming a room raising (a fabric reloading, say) as a still is decided in the room: noted, never into the
+    observing, and the clean goes on and is written."""
+    real, boom = vi.room_of, {"on": False}
+
+    def room_of(*a, **k):
+        if boom["on"] and sys._getframe(1).f_code.co_filename.endswith("robot_beacon.py"):     # the engine's lookups
+            raise ValueError("no rooms just now")
+        return real(*a, **k)
+    monkeypatch.setattr(vi, "room_of", room_of)
+    before = {k: Q.COUNTS.get(k, 0) for k in ("robot_beacon:read_in", "robot_beacon:room")}
+    await _clean(rig, 12)
+    for _ in range(3):
+        await rig.tick(move=False)                              # standing still in the Pantry
+        await rig.drain()
+    boom["on"] = True
+    await rig.tick()                                            # it moves on: the still is decided here
+    boom["on"] = False
+    await rig.drain()
+    assert {k: Q.COUNTS.get(k, 0) - n for k, n in before.items()} == {"robot_beacon:read_in": 1, "robot_beacon:room": 1}
+    for _ in range(10):
+        await rig.tick()
+        await rig.drain()
+    out = await _home(rig)
+    assert out["ended_by"] == "docked"
 
 
 # ── after a restart ─────────────────────────────────────────────────────────────────────────────────────────────

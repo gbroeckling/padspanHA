@@ -500,6 +500,9 @@ robot_beacon:seed
 robot_beacon:shutdown
 robot_beacon:start
 robot_beacon:status
+robot_beacon:read_in
+robot_beacon:room
+robot_beacon:room_end
 robot_beacon:still
 robot_beacon:still_sampler
 robot_beacon:still_sampler_stop
