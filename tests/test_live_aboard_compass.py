@@ -12,10 +12,11 @@ tap is still north up, a press held still for the Atlas's hold (HOLD_MS) and
 let go opens the card without turning the view, a drag round is still a spin;
 the card shows north in degrees and words, Home Assistant's home, elevation,
 time zone, the GPS Bridge and the sun; its stepper only previews, its Save is
-the compass's own (the host's saveNorth, then Undo); it closes like the pill;
-no host Save means no stepper, a wall gets no links and saves nothing on a
-stray touch, the links are an administrator's; what Home Assistant lacks is
-said so. Held here too: the report's words on both sides and on the install
+the compass's own (the host's saveNorth, then Undo); it closes like the pill,
+and as the view goes home by itself; no host Save means no stepper; a wall
+gets no links and no coordinates (only that the location is set, and its
+time zone), saves nothing on a stray touch and saves by the card's own Save;
+the links are an administrator's; what Home Assistant lacks is said so. Held here too: the report's words on both sides and on the install
 base page and the summary, one save path, the GPS Bridge link's way in.
 """
 

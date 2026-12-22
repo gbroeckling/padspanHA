@@ -13,6 +13,9 @@
 //             and a home set by hand stays as it was set
 //   house     a view kept looking at a spot off the house as it is now: the
 //             house framed whole, turned as it was left
+//   floors    a floor's view comes back from this browser when the owner
+//             picks that floor again; kept by the floor's name, so a floor
+//             deleted under it changes nothing and a renamed one has none
 //   wall      a wall keeps no hand's view: going home by itself it rests on
 //             the Atlas's angle, or its Set as home view
 //   own       PadSpan's own moves (going home, a flight, Edgecut's framing, a
@@ -101,8 +104,9 @@ const P = (o) => ({ model: MODEL, floors: MODEL.floors, lightsByEid: LBE, hidden
   showcase: { key: "classic", theme: {} }, look3d: "atlas", atlasLook: { on: false, key: "classic", theme: {} }, codes: { showcase: false },
   settings3d: { atlas_3d_enabled: true }, admin: true, ...o });
 function inTree(n, top){ for (let x = n; x; x = x.parentNode) if (x === top) return true; return false; }
-/** A page load: the screen's slot made again over the same storage, shown, and drawn. */
-async function load(key, o = {}){
+/** A page load: the screen's slot made again over the same storage, shown, and drawn. house: floorHouse's, its
+ *  floors and floor chips as the host has them at each poll. */
+async function load(key, o = {}, house = null){
   LA.releaseLiveAboardSlot(key);
   const slot = LA.liveAboardSlot(key);
   const poll = () => {
@@ -110,8 +114,9 @@ async function load(key, o = {}){
     c.appendChild(stage);
     const content = shadow.children.find(n => n.className === "content") || shadow.appendChild(Object.assign(document.createElement("div"), { className: "content" }));
     content.replaceChildren(c);
-    return slot.attach(stage, P(o));
+    return slot.attach(stage, P({ ...o, ...(house ? house.o() : {}) }));
   };
+  if (house) house.poll = poll;
   poll();
   if (slot.element && !slot.element.getRootNode) slot.element.getRootNode = () => (inTree(slot.element, shadow) ? shadow : slot.element);
   poll();
@@ -176,6 +181,68 @@ await tryCase("house: a view kept looking off the house as it is now: framed who
   const c = camOf(slot);
   check("house: a view kept looking off the house as it is now: framed whole, turned as it was left",
     near(c.theta, 1.25) && near(c.phi, 0.7) && c.target[0] > -3 && c.target[0] < 13 && c.target[2] > -3 && c.target[2] < 7 && c.radius > 4, c);
+});
+
+// ── floors ──────────────────────────────────────────────────────────────────
+// Each floor's view is kept by the floor's name (live_aboard.js followFloor: a floor deleted renumbers the levels).
+const FLOOR_ROOMS = { Den: rect("basement", 0, 0, 10, 4), Kitchen: rect("main", 0, 0, 6, 4), Hall: rect("main", 6, 0, 10, 4), Bed: rect("upper", 0, 0, 6, 4) };
+const LAMP = { "light.bed_lamp": { entity_id: "light.bed_lamp", state: "on", attributes: { friendly_name: "Bed lamp", brightness: 200 } } };
+const LBE_UP = Object.fromEntries(LM.gatherLights(LAMP, {}, {}, "pro", {}, {}, {}, {}, Date.now()).map(l => [l.entity_id, l]));
+/** A house of `floors` ([id, name], lowest first) and the host's floor chips; top: the floor at the top (null: All). */
+function floorHouse(floors){
+  const h = { top: null, poll: null };
+  const fl = floors.map(([id, name], level) => ({ id, name, level, floor_to_floor_m: 3 })), ids = fl.map(f => f.id);
+  const model = { floors: fl, room_geometry_m: Object.fromEntries(Object.entries(FLOOR_ROOMS).filter(([, g]) => ids.includes(g.floor_id))),
+    light_positions_m: ids.includes("upper") ? { "light.bed_lamp": { x_m: 3, y_m: 2, floor_id: "upper" } } : {},
+    rf_barriers_m: [], scanner_positions_m: {}, scanners: {} };
+  h.o = () => ({ model, floors: fl, lightsByEid: LBE_UP, states: LAMP, topFloorIds: h.top === null ? null : [h.top],
+    // The floor chips (the owner's own switch), and the view asking for a floor (setTopFloor: a flight's).
+    floorSteps: { names: fl.map(f => f.name), zs: fl.map(f => String(f.level)), at: h.top === null ? fl.length - 1 : ids.indexOf(h.top),
+                  all: h.top === null, go: (i) => { h.top = i < 0 ? null : ids[i]; h.poll(); } },
+    setTopFloor: (fid) => { h.top = String(fid); h.poll(); } });
+  h.chip = (id) => h.o().floorSteps.go(id === null ? -1 : ids.indexOf(id));
+  return h;
+}
+const onHouse = (c) => c.target[0] > -3 && c.target[0] < 13 && c.target[2] > -3 && c.target[2] < 7;
+let upLeft = null;
+await tryCase("floors: a floor's view left by hand comes back from this browser when the owner picks that floor again", async () => {
+  const h = floorHouse([["basement", "Basement"], ["main", "Main"], ["upper", "Upper"]]);
+  let slot = await load("kept-f", { mapOnly: false }, h);
+  h.chip("upper"); await settle();
+  drag(slot, 130, -20); await settle();
+  upLeft = camOf(slot);
+  const k = kept("kept-f");
+  h.chip(null); await settle();
+  slot = await load("kept-f", { mapOnly: false }, h);           // a restart, on All
+  const opened = camOf(slot);
+  h.chip("upper"); await settle();                             // the floor chips: Upper
+  const back = camOf(slot);
+  check("floors: a floor's view left by hand comes back from this browser when the owner picks that floor again",
+    k && k.cams["floor:Upper"] && sameCam(k.cams["floor:Upper"], upLeft) && !sameCam(opened, upLeft, 1e-3) && sameCam(back, upLeft),
+    { upLeft, k, opened, back });
+});
+await tryCase("floors: a floor deleted under it: Upper's view still comes back on Upper, and no floor takes another's", async () => {
+  const h = floorHouse([["main", "Main"], ["upper", "Upper"]]);    // the basement deleted: Upper is the second level now
+  const slot = await load("kept-f", { mapOnly: false }, h);
+  h.chip("main"); await settle();
+  const main = camOf(slot);
+  h.chip("upper"); await settle();
+  const up = camOf(slot);
+  check("floors: a floor deleted under it: Upper's view still comes back on Upper, and no floor takes another's",
+    upLeft && !sameCam(main, upLeft, 1e-3) && near(up.theta, upLeft.theta) && near(up.phi, upLeft.phi) && near(up.radius, upLeft.radius) && onHouse(up),
+    { upLeft, main, up });
+});
+await tryCase("floors: a floor renamed is a floor with no view kept: it stays as it is, and the old name's goes on no floor", async () => {
+  const h = floorHouse([["basement", "Basement"], ["main", "Main"], ["upper", "Loft"]]);
+  const slot = await load("kept-f", { mapOnly: false }, h);
+  const opened = camOf(slot);
+  h.chip("upper"); await settle();
+  const loft = camOf(slot);
+  h.chip("basement"); await settle();
+  const low = camOf(slot);
+  check("floors: a floor renamed is a floor with no view kept: it stays as it is, and the old name's goes on no floor",
+    upLeft && sameCam(loft, opened) && !sameCam(loft, upLeft, 1e-3) && !sameCam(low, upLeft, 1e-3) && onHouse(loft),
+    { upLeft, opened, loft, low });
 });
 
 // ── a wall ──────────────────────────────────────────────────────────────────
@@ -254,5 +321,5 @@ await tryCase("throttle: written at most once a second while a hand moves it, an
     n0 === 0 && n1 === 2 && sameCam(kept("kept-t").cams.all, left), { n0, n1 });
 });
 
-for (const k of ["kept-a", "kept-b", "kept-c", "kept-e", "kept-t", "kept-w"]) LA.releaseLiveAboardSlot(k);
+for (const k of ["kept-a", "kept-b", "kept-c", "kept-e", "kept-f", "kept-t", "kept-w"]) LA.releaseLiveAboardSlot(k);
 console.log(JSON.stringify({ cases, failures }));

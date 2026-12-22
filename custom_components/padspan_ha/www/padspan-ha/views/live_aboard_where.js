@@ -18,6 +18,11 @@
 //               elevation, time zone, and where they are set.
 //   GPS Bridge  on or off (settings.fabric_origin_lat / _lon, the server's
 //               own rule: on with both set), and where it is set.
+//
+// On a wall screen, which anyone passing can read, the card says the home
+// location is set (or not) and its time zone, never the numbers: no
+// latitude, longitude or elevation, no Copy, no GPS Bridge origin (decided
+// 2026-12-22).
 //   The sun     as the 3D house lights it (live_aboard_house.js readSun:
 //               sun.sun, else worked out from hass.config, else due south),
 //               and the next sunrise and sunset sun.sun gives.
@@ -113,6 +118,7 @@ const CSS = `
  * The card, built off the page: the view puts .el in its element, and takes
  * it out with .remove(). v = {
  *   guard(fn)     the view's (a throw falls back to the flat Atlas, counted)
+ *   wall          a wall screen: whether a location is set, never its numbers
  *   north()       {now: the bearing drawn, preview: the one being tried or
  *                 null, canSave: the host hands a Save}
  *   preview(b)    try bearing b on the house; nothing is saved
@@ -237,27 +243,34 @@ export function createWhereCard(v){
     bridgeBody.className = br && br.lat === 0 && br.lon === 0 ? "la3d-wwarn" : "";
     bridgeBody.textContent = !br ? t("Off: tracked devices report their room only, no latitude or longitude.")
       : br.lat === 0 && br.lon === 0 ? t("On, but its origin is 0, 0, which is no house's location: set it there.")
+      : v.wall ? t("On: tracked devices report a latitude and longitude too.")
       : t("On: the plan's origin is at {where}, so tracked devices report a latitude and longitude too.", { where: coords(br) });
     paintSun(v.sun(), v.states(), cfg);
   }
+  /** Home Assistant's home and its time zone; the numbers (with Copy) and the elevation only off a wall. */
   function paintGps(cfg, home){
     gpsBody.replaceChildren();
-    if (!home) { gpsBody.appendChild(d("p", "la3d-wwarn", t("Home Assistant has no home location set."))); return; }
-    const row = d("p");
-    const c = d("span", "la3d-wcoord", coords(home));
-    const copy = button("la3d-wcopy", t("Copy"), t("Copy the latitude and longitude"), () => {
-      Promise.resolve(copyText(coords(home))).catch(() => false).then(v.guard((ok) => {
-        copy.textContent = ok ? t("Copied") : t("Couldn't copy: select the numbers");
-        if (ok) v.count("copied");
-      }));
-    });
-    row.append(c, copy);
     const dl = d("dl");
-    const elev = num(cfg && cfg.elevation), tz = cfg && typeof cfg.time_zone === "string" && cfg.time_zone ? cfg.time_zone : null;
-    dl.append(d("dt", null, t("Elevation")),
-              d("dd", null, elev === null ? t("not set") : elev === 0 ? t("0 m (Home Assistant's default, so maybe never set)") : `${Math.round(elev)} m`),
-              d("dt", null, t("Time zone")), d("dd", null, tz || t("not set")));
-    gpsBody.append(row, dl);
+    if (!home) gpsBody.appendChild(d("p", "la3d-wwarn", t("Home Assistant has no home location set.")));
+    else if (v.wall) gpsBody.appendChild(d("p", null, t("Location set")));
+    else {
+      const row = d("p");
+      const c = d("span", "la3d-wcoord", coords(home));
+      const copy = button("la3d-wcopy", t("Copy"), t("Copy the latitude and longitude"), () => {
+        Promise.resolve(copyText(coords(home))).catch(() => false).then(v.guard((ok) => {
+          copy.textContent = ok ? t("Copied") : t("Couldn't copy: select the numbers");
+          if (ok) v.count("copied");
+        }));
+      });
+      row.append(c, copy);
+      gpsBody.appendChild(row);
+      const elev = num(cfg && cfg.elevation);
+      dl.append(d("dt", null, t("Elevation")),
+                d("dd", null, elev === null ? t("not set") : elev === 0 ? t("0 m (Home Assistant's default, so maybe never set)") : `${Math.round(elev)} m`));
+    }
+    const tz = cfg && typeof cfg.time_zone === "string" && cfg.time_zone ? cfg.time_zone : null;
+    dl.append(d("dt", null, t("Time zone")), d("dd", null, tz || t("not set")));
+    gpsBody.appendChild(dl);
   }
   function paintSun(s, states, cfg){
     sunBody.replaceChildren();

@@ -2757,13 +2757,15 @@ function createSlot(slotKey){
   // the GPS Bridge, and the sun the house is lit by. It closes as the pill
   // does (its ✕, Escape, a tap anywhere else), an unsaved north put back. Its
   // links leave the page, so never on a wall, and only for an administrator
-  // (Home Assistant's General settings and PadSpan's Settings are theirs).
+  // (Home Assistant's General settings and PadSpan's Settings are theirs). On
+  // a wall, which anyone passing can read, it says the location is set,
+  // never where (decided 2026-12-22).
   function openWhere(byKey){
     if (!WHERE || !root || whereCard) return;
     hidePill();
-    const go = !!(houseP && houseP.admin === true) && !wallScreen();
+    const wall = wallScreen(), go = !!(houseP && houseP.admin === true) && !wall;
     whereCard = WHERE.createWhereCard({
-      guard,
+      guard, wall,
       north: () => ({ now: bearingNow(), preview: northPreview, canSave: typeof saveNorthCb === "function" }),
       preview: (b) => previewNorth(b, northPreview === null),
       save: () => saveNorth().then((ok) => { if (ok) showSend("house3d_compass:north_saved"); return ok; }),
@@ -6442,8 +6444,9 @@ function createSlot(slotKey){
       go: (g, smooth) => (edgecutOn() ? edgeFrame(smooth, edgeGoal(g.theta, g.phi)) : goTo(g, smooth)),
       flying: () => !!cam.fly,
       // bars: true the bars back; "aside" the map alone, as the sidebar opens (going back by itself:
-      // nobody is there, so less on the screen); false as they are.
-      closeAll: (bars) => { closeMenu(); if (use) use.clear(); if (bars === "aside") openBareNow(); else if (bars && bare) setBare(false, false); },
+      // nobody is there, so less on the screen); false as they are. Where your house is and the
+      // needle's pill close too, an unsaved north put back (cancelNorth).
+      closeAll: (bars) => { closeMenu(); cancelNorth(); if (use) use.clear(); if (bars === "aside") openBareNow(); else if (bars && bare) setBare(false, false); },
       tracked: () => tracked,
       toPerson: (key) => flyToPerson(key),
       showCard: (key) => { const T = tracked && tracked.pickable().find(x => x.key === key); if (T && use) use.show({ kind: T.kind, key: T.key, anchor: T.at, live: T.live, label: T.label, card: panel ? panel.cardOf(T.key, T.card) : T.card }); },

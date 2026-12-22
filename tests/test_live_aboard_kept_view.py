@@ -11,7 +11,9 @@ tests/js/live_aboard_kept_view.mjs runs the real 3D view, a page load being
 its slot made again over the same storage: a drag on Mapping's builder is the
 view it opens on next time; the Atlas's sidebar opens on its home turned as it
 was left, and a home set by hand stays as set; a view kept looking off the
-house is framed whole at its turn; a wall keeps none, so going home by itself
+house is framed whole at its turn; a floor picked again gets its own back
+(by its name: a floor deleted under it keeps it, a renamed one has none, and
+no floor takes another's); a wall keeps none, so going home by itself
 it rests on its Set as home view or the Atlas's angle, never a passer-by's
 turn; going home, flights, Edgecut's framing and a walk are never kept, and
 Edgecut opens at the kept turn; it is written at most once a second while a
@@ -51,7 +53,7 @@ def harness() -> dict:
     return json.loads(lines[-1])
 
 
-@pytest.mark.parametrize("prefix", ["reload:", "house:", "wall:", "own:", "throttle:"])
+@pytest.mark.parametrize("prefix", ["reload:", "house:", "floors:", "wall:", "own:", "throttle:"])
 def test_the_kept_view_harness_covers_each_part(harness, prefix) -> None:
     got = {k: v for k, v in harness["cases"].items() if k.startswith(prefix)}
     assert got, f"no {prefix} case ran: {sorted(harness['cases'])}"

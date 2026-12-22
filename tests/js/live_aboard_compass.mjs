@@ -14,11 +14,13 @@
 //             is lit by with the next sunrise and sunset
 //   save      the stepper only previews; Save goes through the host's
 //             saveNorth (the compass's own path), then "North saved · Undo";
-//             Cancel puts north back and keeps the card; ✕, Escape and a tap
-//             elsewhere close it, an unsaved north put back, and its
-//             listeners go
-//   rules     no Save from the host: no stepper; a wall: no links, and a
-//             stray touch saves nothing; links only for an administrator
+//             Cancel puts north back and keeps the card; ✕, Escape, a tap
+//             elsewhere and going home by itself close it, an unsaved north
+//             put back, and its listeners go
+//   rules     no Save from the host: no stepper; a wall: no links, no
+//             coordinates and no Copy (the location is set, its time zone),
+//             a stray touch saves nothing and the card's own Save saves;
+//             links only for an administrator
 //   missing   no home location (or 0, 0) is said so; the sun worked out or
 //             the default is said so
 //   report    each count is a word of the closed list
@@ -52,8 +54,8 @@ document.addEventListener = Dc.add; document.removeEventListener = Dc.remove;
 const fire = (key, type, e) => { for (const fn of [...(lists[key][type] || [])]) fn({ type, preventDefault(){}, stopPropagation(){}, ...e }); };
 installStubGL();
 // The frames' clock is the harness's own: on the machine's, a busy machine reads as a slow screen and the view falls
-// back to the flat Atlas mid-case (tests/test_live_aboard_view.py). It never moves here.
-const clockOff = 0;
+// back to the flat Atlas mid-case (tests/test_live_aboard_view.py). It moves only by later(), for the wait to go home.
+let clockOff = 0;
 const clock0 = performance.now(), date0 = Date.now();
 performance.now = () => clock0 + clockOff;
 Date.now = () => date0 + clockOff;
@@ -65,6 +67,7 @@ globalThis.CustomEvent = class { constructor(type, o){ this.type = type; this.de
 globalThis.dispatchEvent = () => true;
 
 const settle = async (rounds = 14) => { await shim.flush(rounds); await new Promise(r => globalThis._realSetTimeout(r, 0)); };
+async function later(ms, rounds = 8){ clockOff += ms; await settle(rounds); }
 
 const url = (p) => pathToFileURL(join(WWW, p)).href;
 const LA = await import(url("views/live_aboard.js"));
@@ -265,6 +268,20 @@ await tryCase("save: ✕, Escape and a tap elsewhere close the card, an unsaved 
     outs.every(o => o.tried === 21 && !o.open && o.preview === null && o.bearing === 11) && H.saved.length === 1
     && hooks() === base, { outs, base, now: hooks() });
 });
+await tryCase("save: going home by itself closes the card and puts an unsaved north back, saving nothing", async () => {
+  H.settings = { ...H.settings, atlas_3d_home_idle_s: 30 }; poll(); await settle();
+  slot.element.dispatchEvent({ type: "pointerdown", stopPropagation(){}, preventDefault(){} });      // someone was here
+  press({ ms: 700 }); await settle();
+  click(button("+10")); await settle();
+  const tried = S().north.preview, open = !!card(), saved = H.saved.length;
+  await later(31000, 20); await later(1500, 60);                  // nobody there for the wait: back home by itself
+  const st = S();
+  H.settings = { ...H.settings, atlas_3d_home_idle_s: 0 }; poll(); await settle();
+  check("save: going home by itself closes the card and puts an unsaved north back, saving nothing",
+    open && tried === 21 && st.panel && st.panel.returns === 1 && !card() && st.north.where === null && st.north.preview === null
+    && st.bearing === 11 && H.saved.length === saved,
+    { open, tried, returns: st.panel && st.panel.returns, card: !!card(), north: st.north, bearing: st.bearing });
+});
 await tryCase("save: a Save the host refuses says so and keeps the bearing tried", async () => {
   press({ ms: 700 }); await settle();
   click(button("−1")); await settle();
@@ -287,15 +304,33 @@ await tryCase("rules: no Save from the host: no stepper, and the card says north
   await closeCard();
   H.saveNorth = true; poll(); await settle();
 });
-await tryCase("rules: on a wall no link leaves the page, and a stray touch saves nothing", async () => {
+// Anyone passing can read a wall (decided 2026-12-22): it says the location is set, never where.
+await tryCase("rules: on a wall the card has no links, no coordinates and no Copy: the location is set, and its time zone", async () => {
+  H.kiosk = true; H.settings = { ...H.settings, fabric_origin_lat: 51.5, fabric_origin_lon: -0.12 }; poll(); await settle();
+  press({ ms: 700 }); await settle();
+  const w = where(), text = card().textContent, copy = !!button("Copy");
+  await closeCard();
+  H.kiosk = false; H.settings = { ...H.settings, fabric_origin_lat: null, fabric_origin_lon: null }; poll(); await settle();
+  check("rules: on a wall the card has no links, no coordinates and no Copy: the location is set, and its time zone",
+    w.links.length === 0 && !copy && w.gps.startsWith("Location set") && w.gps.includes("Europe/London") && !w.gps.includes("Elevation")
+    && w.bridge === "On: tracked devices report a latitude and longitude too." && !/51\.5|0\.12|12 m/.test(text),
+    { w, copy });
+});
+await tryCase("rules: on a wall a stray touch puts north back and saves nothing; the card's own Save still saves it", async () => {
   H.kiosk = true; poll(); await settle();
   press({ ms: 700 }); await settle();
-  const links = where().links;
   click(button("+10")); await settle();
   fire("document", "pointerdown", { composedPath: () => [q("canvas"), slot.element] }); await settle();
-  check("rules: on a wall no link leaves the page, and a stray touch saves nothing",
-    links.length === 0 && !card() && S().north.preview === null && H.saved.length === 1 && card() === null,
-    { links, saved: H.saved });
+  const stray = { open: !!card(), preview: S().north.preview, saved: H.saved.length };
+  press({ ms: 700 }); await settle();
+  click(button("+10")); await settle();
+  click(button("Save north")); await settle(20);
+  const toast = qa(".la3d-toast").map(n => n.textContent).join(" | "), st = S().north;
+  check("rules: on a wall a stray touch puts north back and saves nothing; the card's own Save still saves it",
+    !stray.open && stray.preview === null && stray.saved === 1 && JSON.stringify(H.saved) === JSON.stringify([11, 21])
+    && st.preview === null && st.hold === 21 && /North saved/.test(toast),
+    { stray, saved: H.saved, toast, st });
+  await closeCard();
   H.kiosk = false; poll(); await settle();
 });
 await tryCase("rules: the links are an administrator's; each goes where it says and is counted", async () => {
@@ -339,8 +374,8 @@ await tryCase("missing: no home location (or 0, 0) is said so plainly; the sun's
   await closeCard();
   H.settings = { ...H.settings, fabric_origin_lat: null, fabric_origin_lon: null }; poll(); await settle();
   check("missing: no home location (or 0, 0) is said so plainly; the sun's source is said",
-    out.zero.gps === "Home Assistant has no home location set." && !out.zero.gps.includes("0.000000")
-    && out.none.gps === "Home Assistant has no home location set." && out.none.sun.includes("lit from due south, 45° up") && !/above the horizon/.test(out.none.sun)
+    out.zero.gps === "Home Assistant has no home location set.Time zonenot set" && !out.zero.gps.includes("0.000000")
+    && out.none.gps === "Home Assistant has no home location set.Time zonenot set" && out.none.sun.includes("lit from due south, 45° up") && !/above the horizon/.test(out.none.sun)
     && out.computed.sun.includes("Worked out from Home Assistant's location") && /the horizon/.test(out.computed.sun) && !out.computed.sun.includes("Next sunrise")
     && out.bridge.startsWith("On: the plan's origin is at 51.500000, -0.120000") && out.zeroBridge.startsWith("On, but its origin is 0, 0"),
     out);
