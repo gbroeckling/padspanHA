@@ -252,7 +252,7 @@ class SignalLocator:
         self._files = {f["outing"]: self._files[f["outing"]] for f in files}
         outs = {str(r.get("id")): r for r in records if r.get("kind") == "outing"}
         whole = {f["outing"] for f in files if self._files[f["outing"]][1]}
-        ev += SE.from_stands(records, outs, ix, whole) + SE.from_points(points, ix, now, _when)
+        ev += SE.from_stands(records, outs, ix, whole) + SE.from_points(points, ix, now, _when, pos)
         if excluded or adjusted:
             ev = [(*e[:4], {r: v for r, v in e[4].items() if r not in excluded and not (r in adjusted and e[6].startswith("pinned:"))},
                    *e[5:]) for e in ev]

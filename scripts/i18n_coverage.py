@@ -60,7 +60,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
     # A room scan lined up by hand, and the rooms a plan's correction learns from (2026-12-20): their own group, as plans
     # is near its budget.
     "lineup": ("views/scan_lineup.js", "views/scan_rooms.js"),
-    "calibration": ("views/calibration.js", "views/calibration_results.js", "views/calibration_walk.js"),
+    "calibration": ("views/calibration.js", "views/calibration_results.js", "views/calibration_walk.js", "views/radio_verifier.js"),
     "beacon": ("views/calibration.js#beacon",),
     "screens": ("views/overview.js", "views/location_health.js", "views/whos_where.js", "views/receiver_room.js", "views/map_text.js",
                 "views/follow.js", "views/locate.js", "views/occupancy.js", "views/plan_viewer.js"),

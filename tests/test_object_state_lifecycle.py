@@ -39,7 +39,7 @@ ADDR = "AA:BB:CC:DD:EE:01"
 # Keyed by something that is NOT one object: a scanner id, a room name, a floor.
 # These describe the SITE and must survive everything an object does.
 SITE_STATE: frozenset[str] = frozenset({
-    "_scanner_positions", "_scanner_abs_z", "_scanner_reliability",
+    "_scanner_positions", "_scanner_abs_z", "_scanner_heights", "_scanner_reliability",
     "_scanner_agree", "_room_centroids", "_floor_bounds", "_floor_bases",
     "_floor_rooms", "_floor_stack_idx", "_pl_fits", "_door_debounce",
     "_floor_cache",                     # each receiver's minimum signal, from settings (by scanner)

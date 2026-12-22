@@ -33,6 +33,8 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Sequence
 
+from .receiver_contact import contact
+
 CELL_M = 0.5
 REACH_M = 4.0                # evidence this near a cell speaks for it
 ELL_M = 1.4                  # how fast what a receiver hears stops being alike, beyond the distance law
@@ -123,7 +125,14 @@ class SignalMap:
                      for c, nb in enumerate(near)]
         pairs = _pairs(sq, in_room)
         for rx, (px, py, pf, pz) in receivers.items():
-            heard = [i for i, e in enumerate(sq) if rx in e[4]]
+            # A robovac's square right at the receiver (its tag carried past it, within CONTACT_M in 3D) is contact, not
+            # distance: it would make the receiver read far louder everywhere near it (receiver_contact.contact, the one
+            # rule; the tag's height is known, a receiver with none is put at 2 m and never is). The owner's and a pinned
+            # beacon's points were ruled on already, by their own height or none (signal_evidence.from_points): a point
+            # with none is carried at CARRY_HEIGHT_M here, which is not a height it said.
+            heard = [i for i, e in enumerate(sq) if rx in e[4]
+                     and (str(e[6]).startswith(("own:", "pinned:"))
+                          or not contact({"x_m": e[0], "y_m": e[1], "floor_id": e[2], "h": e[3]}, rx, (px, py, pf, pz)))]
             if len(heard) < RX_SQUARES:
                 continue
             zr = floor_z[pf] + pz
@@ -142,7 +151,8 @@ class SignalMap:
                 add, v = _solve(nb, sq, in_room, res, noise) if nb else (0.0, SPREAD_DB ** 2)
                 mu[c], var[c] = base + add, v
             self.mu[rx], self.var[rx] = mu, var
-            d = [sq[i][4][rx][0] - sq[j][4][rx][0] for i, j in pairs if rx in sq[i][4] and rx in sq[j][4]]
+            ok = set(heard)
+            d = [sq[i][4][rx][0] - sq[j][4][rx][0] for i, j in pairs if i in ok and j in ok]
             if len(d) >= PAIRS:
                 self.noise[rx] = min(READ_MAX, max(READ_MIN, math.sqrt(sum(x * x for x in d) / len(d) / 2)))
 
