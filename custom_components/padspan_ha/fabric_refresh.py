@@ -32,10 +32,11 @@ are the ones every kind is judged and the model is made with (the house's shape 
 positions then use them. Off, the walls are as drawn and nothing is kept. With positioning_innermost_room on, a spot's
 room is the smallest outline holding it, as live positions name it.
 With positioning_room_connections on it also asks whether the rooms' connections (room_graph.judge) make the room vote
-better than its 8 m rule: "connections", with the links' signature it judged; links changed since are asked about
-again. A house with no calibration spots runs too while that is on, for its robovac's spots: the radio model there
-stays as it was (too few), the walls' correction, the house's shape and the floor choice are not judged, and only the
-connections are.
+better than its 8 m rule: "connections", with the links' signature it judged (and the house's outdoor rooms, while
+positioning_outdoor_rooms is on: the vote's outdoor rule decides a move into or out of them); links or outdoor rooms
+changed since are asked about again. A house with no calibration spots runs too while that is on, for its robovac's
+spots: the radio model there stays as it was (too few), the walls' correction, the house's shape and the floor choice
+are not judged, and only the connections are.
 
 What is in use is kept in the calibration store beside the points it came from, "radio": {"kind", "sig", "made",
 "since", "visits", "scores", "before"} and, for the visits kinds, "rx", "level" and "house". It is worked out from the
@@ -97,6 +98,19 @@ def innermost_on(hass) -> bool:
     return (getattr(st, "data", None) or {}).get("positioning_innermost_room") is True
 
 
+def outdoor_rooms(hass, mdl: Any) -> frozenset[str]:
+    """The house's outdoor rooms the live vote reads while positioning_outdoor_rooms is on (presence_coordinator
+    _read_room_rules); none while off, or where they cannot be worked out (as there)."""
+    st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+    if mdl is None or (getattr(st, "data", None) or {}).get("positioning_outdoor_rooms") is not True:
+        return frozenset()
+    try:
+        return frozenset(mdl.outdoor_rooms())
+    except Exception:  # noqa: BLE001
+        _quiet_error("fabric_refresh:outdoor_rooms")
+        return frozenset()
+
+
 def _links(hass) -> list[dict] | None:
     """The stored room connections while positioning_room_connections is on, else None."""
     from . import room_connections as rc  # noqa: PLC0415 - its websocket commands import this module's radio()
@@ -104,9 +118,13 @@ def _links(hass) -> list[dict] | None:
 
 
 def _connections_judged(hass) -> bool:
-    """Off, or the links in store are the ones the house's test last judged."""
+    """Off, or the links in store and the outdoor rooms are the ones the house's test last judged with."""
     links = _links(hass)
-    return links is None or (radio(hass).get("connections") or {}).get("sig") == rg.signature(links)
+    if links is None:
+        return True
+    v = radio(hass).get("connections") or {}
+    return v.get("sig") == rg.signature(links) and (v.get("outdoor") or []) == sorted(
+        outdoor_rooms(hass, hass.data.get(DOMAIN, {}).get(DATA_MODEL)))
 
 
 def since(hass) -> float:
@@ -263,11 +281,12 @@ def in_use(cal: Any) -> str:
 
 def work(points: list[dict], site: Any, geometry: dict, readings: list[dict], excluded: frozenset[str], current: str,
          floors: bool = False, shape: hs.Inputs | None = None, cleans: list | None = None, materials: bool = False,
-         innermost: bool = False, links: list[dict] | None = None) -> dict:
+         innermost: bool = False, links: list[dict] | None = None, outdoor: frozenset[str] = frozenset()) -> dict:
     """Judged and made, off the event loop, on copies only. floors: what to weigh a floor by as well; shape: the
     house_shape choices switched on (None: none), cleans their robovac cleans (house_shape.stairs_polls). materials:
     whether a correction per class of wall is proven first (site: the walls as drawn). innermost: rooms by the smallest
-    outline. links: the rooms' connections to judge as well (None: not asked). No calibration spots: no radio model,
+    outline. links: the rooms' connections to judge as well (None: not asked), outdoor the house's outdoor rooms the
+    vote reads (outdoor_rooms), kept with the answer. No calibration spots: no radio model,
     wall correction, house shape or floor choice to judge (too few, as it was), the connections still on the robovac's
     spots."""
     room_at = fj.rooms(geometry, innermost)
@@ -303,8 +322,11 @@ def work(points: list[dict], site: Any, geometry: dict, readings: list[dict], ex
                                                               excluded=excluded)
     if links is not None:
         # With the site and the rooms live positions use (the walls' correction, the house's shape, innermost rooms).
+        # And its outdoor rule: a move into or out of the outdoors is decided before the graph is asked.
         out["connections"] = rg.judge(points, shaped, geometry, links, kind=kind, readings=readings, excluded=excluded,
-                                      room_at=room_at)
+                                      room_at=room_at, outdoor=outdoor)
+        if outdoor:
+            out["connections"]["outdoor"] = sorted(outdoor)
     return out
 
 
@@ -351,7 +373,8 @@ async def async_make(coord: Any, sig: str | None = None) -> dict:
     shape = await hs.async_inputs(hass, mdl)
     cleans = await _cleans(hass) if shape is not None and "stairs" in shape.on else None
     got = await hass.async_add_executor_job(work, points, site, geometry, await _readings(hass), excluded, current,
-                                            floors_on(hass), shape, cleans, walls_on, innermost_on(hass), _links(hass))
+                                            floors_on(hass), shape, cleans, walls_on, innermost_on(hass), _links(hass),
+                                            outdoor_rooms(hass, mdl))
     if cal.data.get("points") is None or dom.get(DATA_CALIBRATION) is not cal:
         return {}
     geo_changed = bool(old.get("sig")) and str(old["sig"]).split(".")[-1] != sig.split(".")[-1]

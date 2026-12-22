@@ -452,7 +452,7 @@ def _spots(n, true_rooms, guesses, who="phone"):
 APART = {**ROOMS, "Atrium": _sq(9, 0, 12, 10, "g")}
 
 
-def _judge(monkeypatch, own, robot=(), links=None, geometry=APART):
+def _judge(monkeypatch, own, robot=(), links=None, geometry=APART, outdoor=None):
     from custom_components.padspan_ha import fabric_judge as fj
 
     pts = [p for p, _r in own] + [p for p, _r in robot]
@@ -463,7 +463,8 @@ def _judge(monkeypatch, own, robot=(), links=None, geometry=APART):
             each(name, {"ids": [pid], "sender": "x"}, true, "g", (0, 0), guess)
     monkeypatch.setattr(fj, "judge", fake)
     site = SimpleNamespace(positions={})
-    return rg.judge([p for ps in pts for p in ps], site, geometry, links if links is not None else rg.merge(None, _derived())[0]["links"], kind="lines")
+    return rg.judge([p for ps in pts for p in ps], site, geometry, links if links is not None else rg.merge(None, _derived())[0]["links"], kind="lines",
+                    outdoor=outdoor)
 
 
 def test_judge_uses_the_graph_only_where_it_is_clearly_better(monkeypatch):
@@ -482,6 +483,22 @@ def test_judge_keeps_the_old_rule_where_the_graph_only_slows_real_moves(monkeypa
     true = ["Kitchen"] * 2 + ["Atrium"] * 3 + ["Kitchen"] * 2 + ["Atrium"] * 3
     res = _judge(monkeypatch, [_spots(10, true, true), _spots(10, true, true, "tag")])
     assert res["why"] == "kept" and res["use"] is False and res["lost"] > 0
+
+
+def test_judge_takes_a_move_into_or_out_of_the_outdoors_as_the_vote_does(monkeypatch):
+    # A deck of the house (positioning_outdoor_rooms) 4 m off the hall, no wall shared, its door to the living room; the
+    # phone sits in the hall and one spot in two is guessed on the deck. The vote's outdoor rule takes that move before
+    # the graph is asked (every vote): the graph is credited with nothing there.
+    geometry = {"Hall": _sq(0, 0, 4, 4, "g"), "Deck": _sq(-3, 0, -1, 4, "g"), "Living": _sq(-3, 4, 4, 10, "g")}
+    links = [rg._link("door", "Hall", "Living", "g", "g", "owner", "o1"), rg._link("door", "Deck", "Living", "g", "g", "owner", "o2")]
+    spots = [_spots(30, ["Hall"] * 30, ["Hall", "Deck"] * 15)]
+    plain = _judge(monkeypatch, spots, links=links, geometry=geometry)
+    assert plain["use"] is True and (plain["won"], plain["lost"]) == (15, 0)          # the deck taken for a room
+    res = _judge(monkeypatch, spots, links=links, geometry=geometry, outdoor=frozenset({"Deck"}))
+    assert res["use"] is False and res["won"] == res["lost"] == 0 and res["before"] == res["after"] == res["moves"] == 29
+    # A room on an Outside floor is outdoors always: another floor, far by both rules as it was.
+    yard = {**geometry, "Deck": _sq(-3, 0, -1, 4, "__outside__")}
+    assert _judge(monkeypatch, spots, links=links, geometry=yard)["won"] == 0
 
 
 def test_clearly_better_is_an_exact_sign_test():

@@ -243,6 +243,7 @@ cleanup:schedule_task
 fabric_judge:rooms
 fabric_refresh:cleans
 fabric_refresh:make
+fabric_refresh:outdoor_rooms
 fabric_refresh:readings
 fabric_refresh:shape_sig
 fabric_refresh:watch
