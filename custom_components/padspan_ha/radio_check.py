@@ -266,14 +266,15 @@ def _search(misfit, inside, box) -> tuple[float, float, float] | None:
 
 def check(cal_points: list[dict], positions: dict, rooms: dict | None, run_points: list[dict], pause_points: list[dict],
           site: Any = None, *, kind: str = "visits", excluded: frozenset[str] = frozenset(),
-          cleans: frozenset[str] = frozenset()) -> dict[str, Any]:
+          cleans: frozenset[str] = frozenset(), innermost: bool = False) -> dict[str, Any]:
     """Every receiver two of the three tests doubt, or one very strongly: {"radios": [{"source", "name", "kind" (KINDS),
     "agree" (the tests that said it), "placed", "found" (where its signal fits, or None), "since" (changed between, or
     None), "live" (fabric_judge.compared with it there, or None), "tests": each test's own numbers}], "doubted": every
     source any test doubts, "spots": {"runs", "pauses", "points"}}. cal_points: calibration's; rooms: the fabric's
     geometry; run_points: the robovac's points in calibration and its runs' kept stops; pause_points: all the Beacon
     program's readings (vacuum_findings.beacon_points); cleans: the program's cleans that added points; site: the
-    solver's inputs (heldout.SpatialSite), None: no place test. Pure."""
+    solver's inputs (heldout.SpatialSite), None: no place test; innermost: rooms named by positioning_innermost_room
+    (fabric_judge.rooms). Pure."""
     from .vacuum_findings import readings_beside  # noqa: PLC0415
     from .vacuum_use import owner_of  # noqa: PLC0415
     rooms = rooms or {}
@@ -284,7 +285,7 @@ def check(cal_points: list[dict], positions: dict, rooms: dict | None, run_point
     robot = runs + beside
     names = {str(r.get("source")): str(r["name"]) for p in [*(cal_points or ()), *robot] if isinstance(p, dict)
              for r in p.get("scanner_readings") or () if isinstance(r, dict) and r.get("name") and r["name"] != r.get("source")}
-    at = fj.rooms(rooms)
+    at = fj.rooms(rooms, innermost)
     fits: dict[str, dict | None] = {}
     pauses: dict[str, dict | None] = {}
     if site is not None:

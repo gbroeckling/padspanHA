@@ -3474,7 +3474,7 @@ function _edit(ctx, map, allMaps, opts){
           [el("span",{class:"muted"},t("Loss through it")), dbIn, el("span",{class:"muted"},"dB")]));
       }
       right.appendChild(el("div",{class:"muted", style:"margin-top:6px;font-size:11px;line-height:1.4"}, [
-        t("These are starting points from published measurements, not measurements of your house. With Learn what each kind of wall costs on (Settings → Tracking → Positioning Choices), PadSpan corrects each kind from your own readings where that places devices better. "),
+        t("These are starting points, not measurements of your house. Brick, Concrete, Metal and Custom are PadSpan's own numbers; the others are worked out from published figures, some of them vendors' tables, and the manual says how. With Learn what each kind of wall costs on (Settings → Tracking → Positioning Choices), PadSpan corrects each kind from your own readings where that places devices better. "),
         el("a",{href:WALLS_GUIDE_URL, target:"_blank", rel:"noopener"}, t("Which material?")),
       ]));
 

@@ -511,5 +511,6 @@
 "Walls, on {m} spots kept out of the learning: {b} in the right room as drawn, {a} corrected ({corr}).": "Muren, op {m} plekken die buiten het leren bleven: {b} in de juiste kamer zoals getekend, {a} gecorrigeerd ({corr}).",
 "That is clearly better, so PadSpan uses the corrections.": "Dat is duidelijk beter, dus PadSpan gebruikt de correcties.",
 "That is not clearly better, so the walls stay as drawn.": "Dat is niet duidelijk beter, dus de muren blijven zoals getekend.",
-"metal": "metaal"
+"metal": "metaal",
+"Walls: your readings ask no correction of any kind of wall, so the walls stay as drawn.": "Muren: je metingen vragen voor geen enkele soort muur een correctie, dus de muren blijven zoals getekend."
 }

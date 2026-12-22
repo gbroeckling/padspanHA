@@ -920,7 +920,7 @@ def _floor_fits(cand: dict[str, Any], rooms_flat: dict, floor_id: str | None) ->
     return fits, reached, mine
 
 
-def lineup_fit(cand: dict[str, Any], rooms_flat: dict) -> dict[str, Any]:
+def lineup_fit(cand: dict[str, Any], rooms_flat: dict, innermost: bool = False) -> dict[str, Any]:
     """Pure (an executor job): the robot card's line-up (robot_lineup.py), the import preview's fit tried on every
     floor that has rooms at once, the best kept. {floor_id: the floor that fits best (None: none fits), fit and
     fit_needs: fit_robot_map's for that floor, second: the best score of any other floor (None: no other fits),
@@ -930,11 +930,12 @@ def lineup_fit(cand: dict[str, Any], rooms_flat: dict) -> dict[str, Any]:
     if not scored:
         return {"floor_id": None, "fit": None, "fit_needs": None, "second": None, "floors": len(fits)}
     best = scored[0][1]
-    got = fit_robot_map(cand, rooms_flat, best, _done=(fits, reached, mine))
+    got = fit_robot_map(cand, rooms_flat, best, _done=(fits, reached, mine), innermost=innermost)
     return {"floor_id": best, **got, "second": scored[1][0] if len(scored) > 1 else None, "floors": len(fits)}
 
 
-def fit_robot_map(cand: dict[str, Any], rooms_flat: dict, floor_id: str, _done: tuple | None = None) -> dict[str, Any]:
+def fit_robot_map(cand: dict[str, Any], rooms_flat: dict, floor_id: str, _done: tuple | None = None,
+                  innermost: bool = False) -> dict[str, Any]:
     """Pure (an executor job): where a robot's map belongs on a floor that already has rooms, for the import preview
     to show and an administrator to confirm. Placed by roomplan_import.fit_to_floor on the floor it reached and the
     walls it saw (reached_of), so a map with no rooms of its own (an unsaved map) fits too. Every floor with rooms is
@@ -962,22 +963,24 @@ def fit_robot_map(cand: dict[str, Any], rooms_flat: dict, floor_id: str, _done: 
     put = lambda x, y: [round(v, 3) for v in fit_point(fit, x, y)]  # noqa: E731
     dock = cand.get("dock")
     return {"fit": {**{k: fit.get(k) for k in ("origin_x_m", "origin_y_m", "rotation_rad", "score", "inside", "walls")},
-                    "matches": fit_matches(cand, fit, rooms_flat, floor_id),
+                    "matches": fit_matches(cand, fit, rooms_flat, floor_id, innermost),
                     "outline_m": [put(x, y) for x, y in (reached or {}).get("outline") or []],
                     "dock_m": put(dock["x_m"], dock["y_m"]) if dock else None},
             "fit_needs": None}
 
 
-def fit_matches(cand: dict[str, Any], fit: dict, rooms_flat: dict, floor_id: str) -> list[dict[str, Any]]:
+def fit_matches(cand: dict[str, Any], fit: dict, rooms_flat: dict, floor_id: str,
+                innermost: bool = False) -> list[dict[str, Any]]:
     """Each of the robot map's rooms and the PadSpan room its middle lands in through the fit ("" between rooms):
-    [{segment_id, robot_name, room}], the link's room_match."""
+    [{segment_id, robot_name, room}], the link's room_match. innermost: positioning_innermost_room (subzones.room_at)."""
     from .subzones import room_at  # noqa: PLC0415
     out = []
     for r in cand.get("rooms") or []:
         pts = r.get("points_m") or []
         if len(pts) >= 3:
             x, y = fit_point(fit, sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
-            out.append({"segment_id": r.get("segment_id"), "robot_name": r["name"], "room": room_at(rooms_flat, floor_id, x, y)})
+            out.append({"segment_id": r.get("segment_id"), "robot_name": r["name"],
+                        "room": room_at(rooms_flat, floor_id, x, y, innermost)})
     return out
 
 
@@ -1001,16 +1004,6 @@ def robot_spot(source: str, payload: Any) -> dict | None:
             a = v.get("a")
             return {"x": xy[0], "y": xy[1], "a": float(a) if isinstance(a, (int, float)) else None}
     return None
-
-
-def room_of(hass, floor_id: str, x_m: float, y_m: float) -> str:
-    """The PadSpan room this point is in on that floor ("" when none, or no fabric): subzones.room_at on the fabric's
-    rooms. The one "which PadSpan room is this point in" helper (robot contracts §3.1)."""
-    fab = hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
-    if fab is None or not hasattr(fab, "rooms_flat"):
-        return ""
-    from .subzones import room_at  # noqa: PLC0415
-    return room_at(fab.rooms_flat(), str(floor_id or ""), x_m, y_m)
 
 
 # ── the store: link, walker, review pile ────────────────────────────────────
@@ -1470,12 +1463,13 @@ def valetudo_map_url(url: str) -> str:
 
 def room_of(hass, floor_id: str, x_m: float, y_m: float) -> str:
     """The PadSpan room on that floor a point in world metres is in, "" in none (and without a fabric): the one
-    "which room is this" helper for a robot's places (contracts §3.1), subzones.room_at on the fabric's rooms."""
-    from .const import DATA_FABRIC  # noqa: PLC0415
+    "which room is this" helper for a robot's places (contracts §3.1), subzones.room_at on the fabric's rooms, by
+    positioning_innermost_room as live positions name rooms."""
+    from .fabric_refresh import innermost_on  # noqa: PLC0415
     from .subzones import room_at  # noqa: PLC0415
     fab = hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
     rooms = fab.rooms_flat() if fab is not None and hasattr(fab, "rooms_flat") else None
-    return room_at(rooms, str(floor_id or ""), x_m, y_m) if rooms else ""
+    return room_at(rooms, str(floor_id or ""), x_m, y_m, innermost_on(hass)) if rooms else ""
 
 
 def live_position(hass, vs=None) -> dict | None:

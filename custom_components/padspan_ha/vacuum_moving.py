@@ -159,6 +159,7 @@ class MovingWifi:
         self._keep(status, w, t_wifi, xy, str(lk.get("floor_id") or ""))
 
     def _keep(self, status: Any, w: dict, ts: float, xy: tuple[float, float], floor_id: str) -> None:
+        from .fabric_refresh import innermost_on  # noqa: PLC0415
         from .subzones import room_at  # noqa: PLC0415
         fab = self.vs.hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
         rooms = fab.rooms_flat() if fab and hasattr(fab, "rooms_flat") else {}
@@ -169,7 +170,7 @@ class MovingWifi:
         mv = wifi.setdefault("moving", [])
         mv.append({"kind": "moving", "weight": vr.MOVING_WEIGHT, "ts": round(ts, 1),
                    "x_m": round(xy[0], 3), "y_m": round(xy[1], 3), "floor_id": floor_id,
-                   "room": room_at(rooms, floor_id, xy[0], xy[1]) if rooms else "", **w})
+                   "room": room_at(rooms, floor_id, xy[0], xy[1], innermost_on(self.vs.hass)) if rooms else "", **w})
         del mv[:max(0, len(mv) - vr.MOVING_KEPT)]
         self.vs.schedule_save()
         day, n = self._reads

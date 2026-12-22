@@ -103,12 +103,20 @@ interior walls.</p>
 </div>
 <p>Pick <b>Custom</b> and a <b>Loss through it</b> box appears (0 to 30 dB). Set it before you draw.</p>
 <p>These are starting numbers, not measurements of your house. Brick, Concrete, Metal and Custom keep
-the numbers they always had. The others come from published measurements at 2.4 GHz: an interior
-stud wall between NIST's figure for two sheets of drywall and a planning vendor's for a drywall
-partition; the two outside walls from the ITU's building entry loss for ordinary and
-energy-efficient buildings; the glass from vendor tables and a European study of coated glass in
-whole houses. They are on the gentle side on purpose: Bluetooth gets round a lot of walls through
-doorways, gaps and ceilings, so the loss PadSpan sees is usually less than the wall alone would cost.</p>
+the numbers they always had, which are PadSpan's own. The others are worked out from published
+figures, and none is a measurement of that wall in a house:</p>
+<ul>
+<li><b>Interior stud wall</b>: PadSpan's pick between two figures, NIST's density fit for two sheets of
+drywall (about 1.6 dB, at 1.5 GHz) and a planning vendor's table for a drywall partition (5.4 dB).</li>
+<li><b>Outside wall</b> and <b>Outside wall, energy-efficient or stucco on mesh</b>: half of the ITU's median
+building entry loss at 2.4 GHz for ordinary and for energy-efficient buildings (about 15 and 31 dB).
+Those are for the whole building; taking one wall as half of it is PadSpan's own inference.</li>
+<li><b>Clear glass</b>: the middle of a vendor's table (2–4 dB).</li>
+<li><b>Low-E glass</b>: the top of what a European study found for coated glass over whole houses
+(10–15 dB; one pane alone measured 24 dB in a test chamber).</li>
+</ul>
+<p>They are on the gentle side on purpose: Bluetooth gets round a lot of walls through doorways, gaps
+and ceilings, so the loss PadSpan sees is usually less than the wall alone would cost.</p>
 <p>A wall keeps the number it was drawn with: a new material in the list, or a new starting number,
 never changes a wall you already drew.</p>
 <p><b>Learning what your walls cost.</b> Walls keep the number you pick. With <b>Learn what each kind of
@@ -116,8 +124,8 @@ wall costs</b> on (<b>Settings → Tracking → Positioning Choices</b>, off by 
 from your calibration points and your robovac's readings, how much more or less each kind of wall
 costs in your house: inside walls, outside walls, glass, brick and concrete, metal, and walls with
 your own number. That is one correction per kind, never one per wall (a house's readings are too few
-to tell each wall apart), at most 8 dB either way, and none at all for a kind too few readings
-cross. PadSpan tests it on your own spots, each kept out of the learning, and uses it only where
+to tell each wall apart), at most 8 dB either way, never down by more than the lightest wall of
+that kind costs, and none at all for a kind too few readings cross. PadSpan tests it on your own spots, each kept out of the learning, and uses it only where
 they are placed clearly better with it; <b>Calibration → Model</b> says what it found. Your walls and
 calibration points are never changed.</p>
 <p><b>Floors are different.</b> Each floor between two places starts at 10 dB, and PadSpan learns the
@@ -168,10 +176,9 @@ the door's own sensor.</p>
 <b>Door/window material</b> (it starts as the wall's own).</li>
 <li>Choose <b>Create door/window</b>.</li>
 </ol>
-<p>A <b>Metal</b> door or window loses its 12 dB while its sensor says open, and gets it back when shut.
-PadSpan waits for two readings in a row before it changes, so a flickering sensor can't make rooms
-jump. A door of any other material is shown open or shut on the maps and changes nothing for the
-signal: ordinary doors and glass hardly block Bluetooth either way.</p>
+<p>A door or window loses its loss while its sensor says open, whatever it is made of (a <b>Metal</b> one
+its 12 dB, a <b>Low-E glass</b> slider its 15 dB), and gets it back when shut. PadSpan waits for two
+readings in a row before it changes, so a flickering sensor can't make rooms jump.</p>
 <h2 id="a-receiver-that-hears-the-neighbours">A receiver that hears the neighbours</h2>
 <p>Walls help only when they are between the phone and the receiver. A receiver on an outside wall, or
 on a floor above a shop or a flat, also hears the street and the people downstairs. For that one

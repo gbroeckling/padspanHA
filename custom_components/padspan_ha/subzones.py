@@ -180,18 +180,28 @@ def normalise_zone(zid: str, z: Any) -> dict[str, Any]:
             "sensor": sensor or None}
 
 
-def room_at(rooms_flat: dict, floor_id: str, x: float, y: float) -> str:
-    """The fabric room on that floor a point is in, for the label only."""
+def room_at(rooms_flat: dict, floor_id: str, x: float, y: float, innermost: bool = False) -> str:
+    """The fabric room on that floor a point is in. Where outlines overlap, the first stored; with innermost
+    (positioning_innermost_room: fabric_refresh.innermost_on), the smallest, as model_store.room_choice names a
+    live position's room (equal areas: the first stored)."""
+    if innermost:
+        from .model_store import outline_area_m2  # noqa: PLC0415 - model_store's own area
+    best, best_a = "", math.inf
     for name, g in (rooms_flat or {}).items():
         if not isinstance(g, dict) or str(g.get("floor_id") or "") != floor_id:
             continue
         if g.get("type") in ("poly", "circle") and (g.get("points_m") or g.get("type") == "circle"):
             try:
-                if depth_m(g, x, y) >= 0:
+                if depth_m(g, x, y) < 0:
+                    continue
+                if not innermost:
                     return str(name)
+                a = outline_area_m2(g)
             except (KeyError, TypeError, ValueError):
                 continue
-    return ""
+            if a < best_a:
+                best, best_a = str(name), a
+    return best
 
 
 def centre_of(zone: dict) -> tuple[float, float]:

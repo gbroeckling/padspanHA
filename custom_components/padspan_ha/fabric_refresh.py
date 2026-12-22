@@ -105,23 +105,31 @@ def points_hash(points: list[dict]) -> str:
     return h.hexdigest()[:12]
 
 
-def _geo_hash(mdl: Any, excluded: frozenset[str]) -> str:
+def _geo_hash(mdl: Any, excluded: frozenset[str], materials: bool = False, innermost: bool = False) -> str:
+    """The receivers, the walls and what is left out. materials (positioning_wall_materials): each wall's material too,
+    so one relabelled learns its class again; innermost (positioning_innermost_room): the rooms spots are judged in
+    change, so turning it on or off makes the model again. Both off: the hash it always was."""
     pos = {s: (v.get("x_m"), v.get("y_m"), v.get("z_m"), v.get("floor_id"))
            for s, v in (mdl.scanner_positions_m() or {}).items() if isinstance(v, dict)}
-    walls = sorted(repr((b.get("id"), b.get("points_m"), b.get("attenuation_dbm"), b.get("floor_id")))
+    walls = sorted(repr((b.get("id"), b.get("points_m"), b.get("attenuation_dbm"), b.get("floor_id"))
+                        + ((b.get("material"),) if materials else ()))
                    for b in (mdl.rf_barriers_m() or []) if isinstance(b, dict))
-    return hashlib.sha1(repr((sorted(pos.items()), walls, sorted(excluded))).encode()).hexdigest()[:12]
+    key: tuple = (sorted(pos.items()), walls, sorted(excluded))
+    if innermost:
+        key += ("innermost",)
+    return hashlib.sha1(repr(key).encode()).hexdigest()[:12]
 
 
-def signature(st: dict, cal: Any, mdl: Any) -> str:
-    """What the model is made from, as "<points>.<geometry>". The points are read again only when the store says they
-    changed."""
+def signature(st: dict, cal: Any, mdl: Any, hass: Any = None) -> str:
+    """What the model is made from, as "<points>.<geometry>" (the geometry with the choices that change it, from hass).
+    The points are read again only when the store says they changed."""
     changes = getattr(cal, "_rf_changes", 0)
     kept = st.get("points")
     points = cal.data.get("points") or []
     if not kept or kept[0] != (changes, len(points)):
         kept = st["points"] = ((changes, len(points)), points_hash(points))
-    return f"{kept[1]}.{_geo_hash(mdl, cal.excluded_sources())}"
+    on = (materials_on(hass), innermost_on(hass)) if hass is not None else (False, False)
+    return f"{kept[1]}.{_geo_hash(mdl, cal.excluded_sources(), *on)}"
 
 
 def watch(coord: Any) -> None:
@@ -137,9 +145,10 @@ def watch(coord: Any) -> None:
         cal, mdl = dom.get(DATA_CALIBRATION), dom.get(DATA_MODEL)
         if cal is None or mdl is None or not (cal.data.get("points") or []):
             return
-        sig = signature(st, cal, mdl)
+        sig = signature(st, cal, mdl, hass)
+        # The wall correction kept exactly while its switch is on: turned off, the model is made again without it.
         if sig == radio(hass).get("sig") and ("floors" in radio(hass) or not floors_on(hass)) \
-                and ("materials" in radio(hass) or not materials_on(hass)):
+                and ("materials" in radio(hass)) == materials_on(hass):
             st["sig"] = sig
             return
         if sig != st.get("sig"):
@@ -233,7 +242,7 @@ async def async_make(coord: Any, sig: str | None = None) -> dict:
     hass = coord.hass
     dom = hass.data[DOMAIN]
     cal, mdl = dom[DATA_CALIBRATION], dom[DATA_MODEL]
-    sig = sig or signature(dom.setdefault(DATA_STATE, {"from": time.monotonic()}), cal, mdl)
+    sig = sig or signature(dom.setdefault(DATA_STATE, {"from": time.monotonic()}), cal, mdl, hass)
     old, current = dict(cal.data.get("radio") or {}), in_use(cal)
     excluded = cal.excluded_sources()
     walls_on = materials_on(hass)

@@ -25,6 +25,8 @@
 // cache-buster propagates (see docs/06_UI_CACHE_BUSTING.md).
 const { fabricWorldScanners, fabricWorldBarriers } =
   await import(`./stack_transform.js${new URL(import.meta.url).search}`);
+// A wall line's colour by its material: the Map's own (wall_materials.js COLOURS).
+const { COLOURS: WALL_COLOURS } = await import(`./wall_materials.js${new URL(import.meta.url).search}`);
 
 const GRID_RES = 42;       // 42x42 interpolation grid (1764 cells) for 2D
 const IDW_POWER = 2.5;     // IDW exponent (higher = more local, sharper near barriers)
@@ -924,9 +926,8 @@ export function modelFloorHeatmapSVG(floorMaps, mapPtFns, w2v, wBB, settings, al
 
   // Barrier lines — open/loft barriers render thin + dotted (no wall);
   // solid walls render thicker in proportion to their dB attenuation.
-  const matColors = { metal: "#f87171", concrete: "#fb923c", brick: "#fbbf24", custom: "#94a3b8", open: "#38bdf8" };
   for (const bar of worldBarriers) {
-    const color = matColors[bar.material] || matColors.custom;
+    const color = WALL_COLOURS[bar.material] || WALL_COLOURS.custom;
     const d = bar.points.map((p, i) => { const [vx, vy] = w2v(p[0], p[1]); return `${i === 0 ? "M" : "L"}${f(vx)},${f(vy)}`; }).join(" ");
     if (bar.material === "open") {
       s += `<path d="${d}" fill="none" stroke="${color}" stroke-width="0.002" stroke-dasharray="0.004,0.008" opacity="0.5"/>`;
@@ -1053,9 +1054,8 @@ export function floorHeatmapSVG(calPoints, floorMaps, mapPtFns, w2v, wBB, scanne
 
   // ── 4. Barrier lines in view coords ────────────────────────────────────────
   // Open/loft: thin dotted (no wall). Solid walls: thickness ∝ attenuation dB.
-  const matColors = { metal: "#f87171", concrete: "#fb923c", brick: "#fbbf24", custom: "#94a3b8", open: "#38bdf8" };
   for (const bar of worldBarriers) {
-    const color = matColors[bar.material] || matColors.custom;
+    const color = WALL_COLOURS[bar.material] || WALL_COLOURS.custom;
     const d = bar.points.map((p, i) => {
       const [vx, vy] = w2v(p[0], p[1]);
       return `${i === 0 ? "M" : "L"}${f(vx)},${f(vy)}`;

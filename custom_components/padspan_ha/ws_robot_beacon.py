@@ -114,8 +114,9 @@ async def ws_robot_beacon_results(hass: HomeAssistant, connection, msg) -> None:
             data, outings, answers = S.split(records)
             fab = dom.get(DATA_FABRIC)
             rooms_flat = fab.rooms_flat() if fab is not None and hasattr(fab, "rooms_flat") else {}
+            from .fabric_refresh import innermost_on  # noqa: PLC0415
             out = S.results(data, outings, answers, (man.get("survey") or {}).get(floor_id) or [], floor_id,
-                            rooms_flat, rb._dock_xy(lk), man)
+                            rooms_flat, rb._dock_xy(lk), man, innermost_on(hass))
             out["floor_id"], out["floors"] = floor_id, floors
     except Exception:  # noqa: BLE001 — the card shows the empty scoreboard, never a failure
         _quiet_error("ws_robot_beacon:results")

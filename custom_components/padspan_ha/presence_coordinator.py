@@ -2317,7 +2317,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # modelled from scanner geometry as the fallback; inactive on a site
         # with no outdoor floor at all. Recomputed only when its inputs move.
         try:
-            self._refresh_coverage_floor(_model, source_to_floor)
+            self._refresh_coverage_floor(_model, source_to_floor, source_to_area)
         except Exception as _cov_err:
             _QUIET_COUNTS["presence:poll_coverage_floor"] += 1
             _LOGGER.debug("Coverage floor: %s", _cov_err)
@@ -3046,7 +3046,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     # ── smoothing helpers ─────────────────────────────────────────────────────
 
-    def _refresh_coverage_floor(self, model: Any, source_to_floor: dict[str, str]) -> None:
+    def _refresh_coverage_floor(self, model: Any, source_to_floor: dict[str, str],
+                                source_to_area: dict[str, str] | None = None) -> None:
         """Learn the coverage floor for this poll, cheaply.
 
         Inactive when nothing on the site is outdoors (no outdoor scanner and
@@ -3060,11 +3061,12 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         rooms_m = model.room_geometry_m() if model else {}
         if not has_outdoors:
             has_outdoors = any(is_outdoor_floor((g or {}).get("floor_id")) for g in rooms_m.values())
-        # positioning_outdoor_rooms: a deck or patio of the house is outdoors too. It makes the rule active, and the
-        # floor is learnt from the rooms indoors only (_indoor_only).
+        # positioning_outdoor_rooms: a deck or patio of the house is outdoors too, and the floor is learnt from the
+        # rooms indoors only (_indoor_only). It wakes the rule only through a receiver standing in one, which can hear
+        # a device out there (outdoor_attribution's own test): a deck no receiver is on says nothing of outside.
         outdoor = self._outdoor_rooms
         if outdoor:
-            has_outdoors = True
+            has_outdoors = has_outdoors or any(a in outdoor for a in (source_to_area or {}).values())
             rooms_m = {r: g for r, g in rooms_m.items() if r not in outdoor}
         if not has_outdoors:
             self._coverage_floor, self._coverage_floor_src, self._coverage_stamp = None, "inactive:no_outdoors", None
@@ -3082,7 +3084,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
         self._coverage_stamp = stamp
         if outdoor:
-            points = self._indoor_only(points, model, outdoor)
+            points = self._indoor_only(points, model, outdoor, self._innermost)
         floor = indoor_coverage_floor(points)
         if floor is not None:
             self._coverage_floor, self._coverage_floor_src = floor, f"measured:{len(points)}pts"
@@ -3092,16 +3094,16 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._coverage_floor_src = "modelled" if floor is not None else "inactive:no_data"
 
     @staticmethod
-    def _indoor_only(points: list[dict], model: Any, outdoor: frozenset[str]) -> list[dict]:
+    def _indoor_only(points: list[dict], model: Any, outdoor: frozenset[str], innermost: bool = False) -> list[dict]:
         """The calibration points not in one of the house's outdoor rooms (positioning_outdoor_rooms): a point's room
-        is its label, else the room drawn where it was taken."""
+        is its label, else the room drawn where it was taken (innermost: positioning_innermost_room's)."""
         from .model_store import room_from_geometry  # noqa: PLC0415
         geo = model.room_geometry_m() if model else {}
         out = []
         for p in points:
             room = p.get("room") if isinstance(p, dict) else None
             if not room and isinstance(p, dict) and isinstance(p.get("x_m"), (int, float)) and isinstance(p.get("y_m"), (int, float)):
-                room = room_from_geometry(geo, float(p["x_m"]), float(p["y_m"]), str(p.get("floor_id") or ""))
+                room = room_from_geometry(geo, float(p["x_m"]), float(p["y_m"]), str(p.get("floor_id") or ""), innermost)
             if room not in outdoor:
                 out.append(p)
         return out
@@ -4925,7 +4927,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if model is None or floors.get("use") is not True or not self._choice_on("positioning_floor_choice"):
             self._floor_house = self._floor_house_of = None
             return
-        of = (radio.get("made"), hash(repr((model.room_geometry_m(), self._scanner_positions, model.rf_barriers_m()))))
+        # The wall correction too (positioning_wall_materials, _wall_fix): spatial_site builds the house with it.
+        of = (radio.get("made"), hash(repr((model.room_geometry_m(), self._scanner_positions, model.rf_barriers_m(),
+                                            self._wall_fix))))
         if of == self._floor_house_of:
             return
         self._floor_house_of = of
@@ -5342,13 +5346,14 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     # ── Door/window barrier attenuation (IDEA_DOOR_WINDOW_BARRIERS.md step 4) ──
 
     def _resolve_door_attenuation(self) -> None:
-        """Override a linked steel door/window barrier's live attenuation.
+        """Override a linked door/window barrier's live attenuation, whatever
+        it is made of (a low-E glass slider costs more than a steel door).
 
         Closed leaves the barrier's authored (material) attenuation_dbm
         alone; open drops it to ~0. Resolved here, once, server-side, so the
         solver and the client-side what-if preview — which only ever reads
-        attenuation_dbm — stay correct automatically. A non-metal or
-        unlinked barrier is untouched, unconditionally.
+        attenuation_dbm — stay correct automatically. An unlinked barrier is
+        untouched, unconditionally.
 
         Debounced across 2 consecutive polls: a flip must be read twice in a
         row before it's applied, so a flapping sensor can't jitter the
@@ -5356,7 +5361,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """
         for _bar in self._rf_barriers:
             _eid = _bar.get("linked_entity_id")
-            if not _eid or _bar.get("material") != "metal":
+            if not _eid:
                 continue
             try:
                 _state = self.hass.states.get(_eid)

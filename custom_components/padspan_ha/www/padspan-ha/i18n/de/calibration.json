@@ -511,5 +511,6 @@
 "Walls, on {m} spots kept out of the learning: {b} in the right room as drawn, {a} corrected ({corr}).": "Wände, an {m} Stellen, die aus dem Lernen herausgehalten wurden: {b} im richtigen Raum wie gezeichnet, {a} korrigiert ({corr}).",
 "That is clearly better, so PadSpan uses the corrections.": "Das ist deutlich besser, darum nutzt PadSpan die Korrekturen.",
 "That is not clearly better, so the walls stay as drawn.": "Das ist nicht deutlich besser, darum bleiben die Wände wie gezeichnet.",
-"metal": "Metall"
+"metal": "Metall",
+"Walls: your readings ask no correction of any kind of wall, so the walls stay as drawn.": "Wände: Deine Messwerte verlangen bei keiner Wandart eine Korrektur, darum bleiben die Wände wie gezeichnet."
 }

@@ -6,7 +6,7 @@
 // What a signal wall is made of, for every view: each material word with the
 // dB a new wall of it starts at and its class. materials.py WALLS is the same
 // list for the server, with where each number comes from
-// (tests/test_wall_materials.py holds them alike). A wall keeps its own dB once
+// (tests/test_room_rules.py holds them alike). A wall keeps its own dB once
 // drawn; the word says what it is and how the 3D house draws it (glass is a
 // window). The Map's wall tools offer these (maps.js), Live Aboard reads them
 // (live_aboard_house.js barrierKind), the doors too (door_types.js).

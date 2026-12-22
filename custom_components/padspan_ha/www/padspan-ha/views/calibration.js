@@ -1758,6 +1758,7 @@ function _wallFixLine(r) {
   if (!m) return "";
   if (m.why === "no_walls") return " " + t("Walls: too few readings cross a wall of any kind to learn what it costs.");
   if (m.why === "too_few") return " " + t("Walls: there are too few calibration spots to test a correction.");
+  if (!Object.keys(m.corr || {}).length) return " " + t("Walls: your readings ask no correction of any kind of wall, so the walls stay as drawn.");
   const set = (m.before && m.before.own && m.before.own.room_spots) ? "own" : "robot";
   const b = (m.before || {})[set] || {}, a = (m.after || {})[set] || {};
   const words = _WALL_CLASS_WORDS();

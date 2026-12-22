@@ -85,8 +85,10 @@ with that area. A room you only want on the map (a closet, a hall) needs an area
 no receiver.</p>
 <p>A closet can be drawn inside its bedroom's outline. Where outlines overlap, the room a device is in
 is the one drawn first, so the closet may never show. Turn on <b>A room drawn inside another wins</b>
-(<b>Settings → Tracking → Positioning Choices</b>, off by default) and the smallest room around a device
-wins instead.</p>
+(<b>Settings → Tracking → Positioning Choices</b>, off by default) and the smallest room around a place
+wins instead, wherever PadSpan names a room: a device's, a calibration point's, the robovac's spots.
+Two rooms drawn to overlap by a sliver along a shared wall change too: the sliver goes to the smaller
+one.</p>
 <p><b>Add areas</b> in Home Assistant: <b>Settings → Areas, labels &amp; zones</b>. If Home Assistant has no
 areas yet, the Overview's <b>Who's where now</b> card says so.</p>
 <p><b>Add one from PadSpan.</b> When you draw rooms in <b>Mapping → Edit</b> and the plan's floor has no
@@ -125,7 +127,7 @@ map</b>), and:</p>
   <tr><td><b>Outline</b></td><td><b>Drawn</b> or <b>Not drawn</b>. <b>Draw outline</b> or <b>Edit outline</b> opens it on its plan in Mapping.</td></tr>
   <tr><td><b>Ceiling height (m)</b></td><td>1.5 to 30 m, or blank for the floor's height. <b>Save height</b>.</td></tr>
   <tr><td><b>Split level (m up or down)</b></td><td>For a room a few steps up or down: up to 3 m up, 1.5 m down, or blank for level with its floor.</td></tr>
-  <tr><td><b>Kind of space</b></td><td>For a room on a house floor: indoors, or a covered or open deck or patio. <b>Work it out</b> guesses it from the house. With <b>Decks and patios count as outdoors</b> on (<b>Settings → Tracking → Positioning Choices</b>), a deck or patio is outdoors for positioning too, as an Outside floor's rooms are.</td></tr>
+  <tr><td><b>Kind of space</b></td><td>For a room on a house floor: indoors, or a covered or open deck or patio. <b>Work it out</b> guesses it from the house. With <b>Decks and patios count as outdoors</b> on (<b>Settings → Tracking → Positioning Choices</b>), a deck or patio is outdoors for positioning too, as an Outside floor's rooms are; a receiver standing on it is what lets PadSpan show a device heard only weakly as outside.</td></tr>
   <tr><td><b>Surface</b></td><td>For an outdoor room: what the 3D view draws on its floor.</td></tr>
   <tr><td><b>Receivers</b></td><td>The receivers in it. <b>See receivers</b> opens the Receivers screen.</td></tr>
   <tr><td><b>In it now</b></td><td>Who is in it now, or <b>Nobody</b>.</td></tr>

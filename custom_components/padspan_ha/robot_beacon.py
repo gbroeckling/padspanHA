@@ -62,6 +62,7 @@ from . import robot_tighten as RT
 from . import vacuum_import as vi
 from . import vacuum_run as vr
 from . import vacuum_use as vu
+from .fabric_refresh import innermost_on
 from .quiet_errors import note as _quiet_error
 from .util import AddressRefused
 from .vacuum_sampler import StopSampler
@@ -1510,7 +1511,7 @@ class BeaconEngine:
         rooms, points, n = self._rooms_flat(), list(cal.list_points()), 0
         me, runs = self._owners(outing_id)
         for r, stop in todo:
-            w = vu.decide_stop(level, stop, points, rooms, runs, me, pause_off_m(r))
+            w = vu.decide_stop(level, stop, points, rooms, runs, me, pause_off_m(r), innermost_on(self.hass))
             if w is not None:
                 points.append({**vu.stop_point(outing_id, stop, w, "", vr.TAG_Z_M, 0.0),
                                "robot_spot": vu.spot_of(points, runs, me, stop)})
@@ -1622,7 +1623,7 @@ class BeaconEngine:
         rooms, added = self._rooms_flat(), 0
         me, runs = self._owners(outing_id)
         for r, stop in todo:
-            w = vu.decide_stop(level, stop, cal.list_points(), rooms, runs, me, pause_off_m(r))
+            w = vu.decide_stop(level, stop, cal.list_points(), rooms, runs, me, pause_off_m(r), innermost_on(hass))
             if w is not None:
                 if not backed:
                     from .const import CALIBRATION_STORE_KEY  # noqa: PLC0415
@@ -1772,10 +1773,10 @@ class BeaconEngine:
                 # Cells this clean's own track reached are no longer only the seeding's (async_unseed keeps them).
                 drove = P.raster_add(set(), track)
                 seed["cells"] = [c for c in seed["cells"] if (int(c[0]), int(c[1])) not in drove]
-            cands = P.candidates(fl, reached, rooms_flat, _dock_xy(lk), stairs)
+            cands = P.candidates(fl, reached, rooms_flat, _dock_xy(lk), stairs, innermost_on(self.hass))
             others = [(r["x"], r["y"]) for r in o["recs"] if r["stream"] != "survey"] + list(o.get("others_xy") or [])
             man.setdefault("survey", {})[fl] = P.extend_survey(
-                (man.get("survey") or {}).get(fl) or [], cands, others, P.room_areas(reached, rooms_flat, fl), o["id"])
+                (man.get("survey") or {}).get(fl) or [], cands, others, P.room_areas(reached, rooms_flat, fl, innermost_on(self.hass)), o["id"])
             ref = P.reference_cell(cands, stairs)
             if ref:
                 was = (man.setdefault("reference", {}).get(fl) or {})
@@ -1826,7 +1827,7 @@ class BeaconEngine:
         rooms_flat = self._rooms_flat()
         stairs = self._stairs(fl)
         reached = {(int(c[0]), int(c[1])) for c in (man.get("reached") or {}).get(fl, [])}
-        cands = P.candidates(fl, reached, rooms_flat, _dock_xy(lk), stairs)
+        cands = P.candidates(fl, reached, rooms_flat, _dock_xy(lk), stairs, innermost_on(self.hass))
         area = [c for c in cands if not o["rooms"] or c["room"] in o["rooms"]]
         survey = (man.get("survey") or {}).get(fl) or []
         data, outings, answers = S.split(await store.async_records())
@@ -1843,7 +1844,7 @@ class BeaconEngine:
         was = (man.get("reference") or {}).get(fl) or {}
         # This robot's own cleans of this kind only (robot_fleet.py: the keys are the same for every robot).
         hist = [float(x["cleaning_s"]) for x in man.get("outings") or [] if x.get("key") == o["key"] and self._ours(x)]
-        areas = P.room_areas(reached, rooms_flat, fl)
+        areas = P.room_areas(reached, rooms_flat, fl, innermost_on(self.hass))
         a_m2 = sum(v for k, v in areas.items() if not o["rooms"] or k in o["rooms"]) or None
         o["forecast_s"] = P.forecast_s(hist, a_m2)
         o["planned"] = P.planned(o["forecast_s"])

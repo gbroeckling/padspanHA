@@ -3,12 +3,14 @@
 # Licensed under the GNU General Public License v3.0
 """Door/window barrier project, step 4: live attenuation resolution.
 
-docs/IDEA_DOOR_WINDOW_BARRIERS.md step 4 — a linked STEEL barrier's
+docs/IDEA_DOOR_WINDOW_BARRIERS.md step 4 — a linked barrier's
 attenuation_dbm is overridden server-side, once, in
 `PresenceCoordinator._resolve_door_attenuation`: closed keeps the authored
 value, open drops to ~0, debounced across 2 consecutive polls so a flapping
-sensor can't jitter the solver right at a transition. An unlinked or
-non-metal door/window must be left exactly as authored, always.
+sensor can't jitter the solver right at a transition. Since 2026-12-21 that is
+whatever the door is made of (the door picker offers every material, and a
+low-E glass slider costs more than a steel door); before, only a metal one.
+An unlinked door/window must be left exactly as authored, always.
 """
 
 from __future__ import annotations
@@ -94,7 +96,7 @@ def test_closing_again_needs_two_more_consecutive_readings():
     assert coord._rf_barriers[0]["attenuation_dbm"] == 12.0
 
 
-# ── scope: only a linked, metal barrier is ever touched ─────────────────────
+# ── scope: only a linked barrier is ever touched, of any material ────────────
 
 def test_an_unlinked_barrier_is_left_exactly_as_authored():
     coord = make_coordinator()
@@ -109,17 +111,17 @@ def test_an_unlinked_barrier_is_left_exactly_as_authored():
     coord.hass.states.get.assert_not_called()
 
 
-def test_a_non_metal_linked_door_is_left_exactly_as_authored():
-    coord = make_coordinator()
-    bar = metal_barrier()
-    bar["material"] = "custom"
-    coord._rf_barriers = [bar]
-    set_state(coord, "binary_sensor.front_door", "on")
-
-    coord._resolve_door_attenuation()
-
-    assert coord._rf_barriers[0]["attenuation_dbm"] == 12.0
-    coord.hass.states.get.assert_not_called()
+def test_a_linked_door_of_any_material_opens():
+    for material, db in (("custom", 12.0), ("glass_low_e", 15.0), ("concrete", 8.0)):
+        coord = make_coordinator()
+        bar = {**metal_barrier(), "material": material, "attenuation_dbm": db}
+        coord._rf_barriers = [bar]
+        set_state(coord, "binary_sensor.front_door", "on")
+        coord._resolve_door_attenuation()
+        assert coord._rf_barriers[0]["attenuation_dbm"] == db, "one open reading is not enough"
+        coord._rf_barriers = [{**bar}]
+        coord._resolve_door_attenuation()
+        assert coord._rf_barriers[0]["attenuation_dbm"] == 0.0, material
 
 
 def test_a_missing_or_unknown_ha_state_leaves_attenuation_untouched():

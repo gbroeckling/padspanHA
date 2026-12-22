@@ -450,17 +450,17 @@ async def frame_moved(hass, lk: dict, vmap: Any = None) -> str | None:
         return "map_unknown"
 
 
-def padspan_rooms(plan: dict, lk: dict, rooms_flat: dict, room: str | None) -> dict:
+def padspan_rooms(plan: dict, lk: dict, rooms_flat: dict, room: str | None, innermost: bool = False) -> dict:
     """A plan on a link made onto a floor's kept rooms (RL, contracts §8.5), in PadSpan's room names: each spot's room
     is the PadSpan room it lands in through the link, and a spot in none is dropped; rooms the names in spot order;
     small the PadSpan rooms with no spot that the plan found too small, by the robot's name for them (link.room_match)
     or by their own (a plan on PadSpan's rooms), never one the robot did not map. room, a PadSpan name: its spots
-    only."""
+    only. innermost: rooms named by positioning_innermost_room (subzones.room_at)."""
     from .subzones import room_at  # noqa: PLC0415
     fid = str(lk.get("floor_id") or "")
     spots = []
     for s in plan.get("spots") or []:
-        name = room_at(rooms_flat, fid, *vi._apply(lk["to_m"], s["x"], s["y"]))
+        name = room_at(rooms_flat, fid, *vi._apply(lk["to_m"], s["x"], s["y"]), innermost)
         if name:
             spots.append({**s, "room": name})
     if room:
@@ -1383,7 +1383,9 @@ class RunEngine:
         plan = await drv.plan(lk, vmap, None if kept else room)
         if kept:                                  # the robot's room names are not PadSpan's (contracts §8.5)
             fab = hass.data.get(DOMAIN, {}).get(DATA_FABRIC)
-            plan = padspan_rooms(plan, lk, fab.rooms_flat() if fab and hasattr(fab, "rooms_flat") else {}, room or None)
+            from .fabric_refresh import innermost_on  # noqa: PLC0415
+            plan = padspan_rooms(plan, lk, fab.rooms_flat() if fab and hasattr(fab, "rooms_flat") else {}, room or None,
+                                 innermost_on(hass))
         if not plan["spots"]:
             raise RunRefused("no_spots", "No room on the robovac's map has a spot clear of its walls")
         # A Valetudo timer about to fire (research S10): said on the card, never a reason not to run.
@@ -1569,9 +1571,10 @@ class RunEngine:
             drv.count("arrived_other")
 
     def _in_room(self, pos: dict, room: str, lk: dict) -> bool:
+        from .fabric_refresh import innermost_on  # noqa: PLC0415
         from .subzones import room_at  # noqa: PLC0415
         x, y = vi._apply(lk["to_m"], pos["x"], pos["y"])
-        return bool(self._rooms) and room_at(self._rooms, str(lk.get("floor_id") or ""), x, y) == room
+        return bool(self._rooms) and room_at(self._rooms, str(lk.get("floor_id") or ""), x, y, innermost_on(self.hass)) == room
 
     async def _listen(self, sampler: StopSampler, seconds: float, drv: RobotDriver | None, wifi: list,
                       wifi_at: list) -> bool:
@@ -1651,7 +1654,8 @@ class RunEngine:
         """One stop already in the run's record, by the slider's level (vacuum_use.decide_stop): into calibration at
         its weight, or kept in the record only. The caller holds the engine's lock."""
         owners = self._owners()
-        w = vu.decide_stop(level, stop, cal.list_points(), self._rooms, owners, run)
+        from .fabric_refresh import innermost_on  # noqa: PLC0415
+        w = vu.decide_stop(level, stop, cal.list_points(), self._rooms, owners, run, innermost=innermost_on(self.hass))
         if w is None:
             run["kept"] += 1
             return

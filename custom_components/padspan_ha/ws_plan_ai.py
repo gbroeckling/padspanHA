@@ -1329,7 +1329,7 @@ async def ws_plan_build_rooms_check(hass: HomeAssistant, connection, msg) -> Non
         return
     snap, _house, points, _barriers = await A.rooms_inputs(hass)
     gate = await hass.async_add_executor_job(A.rooms_gate, points, sess["floor_id"], snap["rooms"], A.chosen_outlines(prop, msg["items"]),
-                                             C._excluded(hass))  # noqa: SLF001
+                                             C._excluded(hass), snap.get("innermost") is True)  # noqa: SLF001
     connection.send_result(msg["id"], {"gate": gate})
 
 

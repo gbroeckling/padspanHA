@@ -138,7 +138,8 @@ def cache_key(points: list[dict], positions: dict, rooms: dict) -> tuple:
     return pts, pos, rms
 
 
-def find_mistakes(points: list[dict], positions: dict[str, dict], rooms: dict | None = None) -> dict[str, Any]:
+def find_mistakes(points: list[dict], positions: dict[str, dict], rooms: dict | None = None,
+                  innermost: bool = False) -> dict[str, Any]:
     """The findings from the robot runs' points. positions: model.scanner_positions_m;
     rooms: fabric's rooms_flat. Pure: nothing is changed."""
     rooms = rooms or {}
@@ -174,7 +175,7 @@ def find_mistakes(points: list[dict], positions: dict[str, dict], rooms: dict | 
         pf, px, py = str(pos.get("floor_id") or ""), float(pos["x_m"]), float(pos["y_m"])
         dz = (float(pos["z_m"]) if isinstance(pos.get("z_m"), (int, float)) else RX_Z_M) - TAG_Z_M
         name = names.get(src) or src
-        placed = {"x_m": round(px, 2), "y_m": round(py, 2), "floor_id": pf, "room": room_at(rooms, pf, px, py)}
+        placed = {"x_m": round(px, 2), "y_m": round(py, 2), "floor_id": pf, "room": room_at(rooms, pf, px, py, innermost)}
         for fl in floors:
             spots = [(x, y, v) for f, x, y, v, _k in heard[src] if f == fl]
             keys = [k for f, _x, _y, _v, k in heard[src] if f == fl]
@@ -193,7 +194,7 @@ def find_mistakes(points: list[dict], positions: dict[str, dict], rooms: dict | 
 
             def where(best: tuple[float, float]) -> dict:
                 return {"x_m": round(best[0], 2), "y_m": round(best[1], 2), "floor_id": fl,
-                        "room": room_at(rooms, fl, best[0], best[1])}
+                        "room": room_at(rooms, fl, best[0], best[1], innermost)}
 
             if pf and fl and pf != fl:
                 # Placed on another floor, yet heard here about as strongly as this floor's own receivers.
@@ -387,7 +388,8 @@ def _relative(points: list[dict], positions: dict) -> dict[str, list[tuple[float
     return out
 
 
-def operation(points: list[dict], positions: dict, rooms: dict, skip: set[str] | None = None) -> list[dict]:
+def operation(points: list[dict], positions: dict, rooms: dict, skip: set[str] | None = None,
+              innermost: bool = False) -> list[dict]:
     """Receivers far weaker than their distance (everywhere or on one side), and ones never heard near their spot."""
     skip = skip or set()
     out = []
@@ -403,7 +405,7 @@ def operation(points: list[dict], positions: dict, rooms: dict, skip: set[str] |
         vals = [v for _x, _y, v in rows]
         med = statistics.median(vals)
         placed = {"x_m": round(float(pos["x_m"]), 2), "y_m": round(float(pos["y_m"]), 2), "floor_id": fl,
-                  "room": room_at(rooms, fl, float(pos["x_m"]), float(pos["y_m"]))}
+                  "room": room_at(rooms, fl, float(pos["x_m"]), float(pos["y_m"]), innermost)}
         if med <= -WEAK_DB and sum(1 for v in vals if v <= -WEAK_DB / 2) >= WEAK_SHARE * len(vals):
             out.append({"id": _fid("weak", src), "kind": "weak", "group": "operation", "source": src, "placed": placed,
                         "confidence": "high" if len(rows) >= 2 * MIN_SPOTS else "medium",
@@ -412,7 +414,7 @@ def operation(points: list[dict], positions: dict, rooms: dict, skip: set[str] |
         weak = [r for r in rows if r[2] <= -WEAK_DB]
         fine = [r for r in rows if abs(r[2]) <= SIDE_OK_DB]
         if len(weak) >= 3 and len(fine) >= 3:
-            where = [room_at(rooms, fl, x, y) for x, y, _v in weak]
+            where = [room_at(rooms, fl, x, y, innermost) for x, y, _v in weak]
             names = [n for n, _c in Counter(w for w in where if w).most_common(2)]
             out.append({"id": _fid("weak_side", src), "kind": "weak_side", "group": "operation", "source": src,
                         "placed": placed, "confidence": "medium" if len(weak) >= MIN_SPOTS else "low",
@@ -430,7 +432,7 @@ def operation(points: list[dict], positions: dict, rooms: dict, skip: set[str] |
         if len(near) >= MIN_SPOTS and heard <= SILENT_SHARE * len(near):
             out.append({"id": _fid("silent", src), "kind": "silent", "group": "operation", "source": src,
                         "placed": {"x_m": round(float(pos["x_m"]), 2), "y_m": round(float(pos["y_m"]), 2), "floor_id": fl,
-                                   "room": room_at(rooms, fl, float(pos["x_m"]), float(pos["y_m"]))},
+                                   "room": room_at(rooms, fl, float(pos["x_m"]), float(pos["y_m"]), innermost)},
                         "confidence": "high", "evidence": {"spots": len(near), "heard": heard}})
     return out
 
@@ -550,14 +552,14 @@ def _seg_hit(a, b, pts) -> bool:
     return any(_cross(a, b, pts[i], pts[i + 1]) for i in range(len(pts) - 1))
 
 
-def crossings(trks, rooms: dict) -> list[dict]:
+def crossings(trks, rooms: dict, innermost: bool = False) -> list[dict]:
     """Each time the robot went from one room into another (through no room for a step or two, as between two
     rooms drawn a wall apart): where, which way, from which clean."""
     out = []
     for oid, fl, pts in trks:
         last = None                                          # (room, x, y)
         for x, y in pts:
-            r = room_at(rooms, fl, x, y)
+            r = room_at(rooms, fl, x, y, innermost)
             if not r:
                 if last and math.dist(last[1:], (x, y)) > STEP_MAX_M:
                     last = None
@@ -573,9 +575,9 @@ def _barrier_ok(b: Any, fl: str) -> bool:
     return isinstance(b, dict) and str(b.get("floor_id") or "") == fl and len(b.get("points_m") or []) >= 2
 
 
-def doors(trks, rooms: dict, barriers: list[dict]) -> list[dict]:
+def doors(trks, rooms: dict, barriers: list[dict], innermost: bool = False) -> list[dict]:
     """Questions about doors and openings, from where the robot crossed between rooms."""
-    cx = crossings(trks, rooms)
+    cx = crossings(trks, rooms, innermost)
     out = []
     pairs: dict[tuple, list[dict]] = {}
     for c in cx:
@@ -639,7 +641,7 @@ def doors(trks, rooms: dict, barriers: list[dict]) -> list[dict]:
     visits: dict[tuple[str, str], set[str]] = {}
     for oid, fl, pts in trks:
         for x, y in pts[:: max(1, len(pts) // 400)]:
-            r = room_at(rooms, fl, x, y)
+            r = room_at(rooms, fl, x, y, innermost)
             if r:
                 visits.setdefault((fl, r), set()).add(oid)
     for b in barriers or ():
@@ -655,7 +657,8 @@ def doors(trks, rooms: dict, barriers: list[dict]) -> list[dict]:
             continue
         mx, my = (p[0] + q[0]) / 2, (p[1] + q[1]) / 2
         nx, ny = -(q[1] - p[1]) / L, (q[0] - p[0]) / L
-        a, c = room_at(rooms, fl, mx + nx * 0.4, my + ny * 0.4), room_at(rooms, fl, mx - nx * 0.4, my - ny * 0.4)
+        a, c = (room_at(rooms, fl, mx + nx * 0.4, my + ny * 0.4, innermost),
+                room_at(rooms, fl, mx - nx * 0.4, my - ny * 0.4, innermost))
         if not a or not c or a == c:
             continue
         both = visits.get((fl, a), set()) & visits.get((fl, c), set())
@@ -801,7 +804,7 @@ def cleanup_points(cal_points: list[dict], robot: list[dict], suspects: set[str]
     return {"points": out, "by_radio": by_radio}
 
 
-def calibration(cal_points: list[dict], robot: list[dict], rooms: dict) -> list[dict]:
+def calibration(cal_points: list[dict], robot: list[dict], rooms: dict, innermost: bool = False) -> list[dict]:
     """Calibration points whose room is not the one drawn where they lie, where the robot stood too. Listed by id, never
     changed. The points the robot's readings contradict are the Cleanup card's (cleanup_points, cleanup.one_check)."""
     cal = [p for p in cal_points or () if isinstance(p, dict) and isinstance(p.get("x_m"), (int, float))
@@ -810,11 +813,11 @@ def calibration(cal_points: list[dict], robot: list[dict], rooms: dict) -> list[
     groups: dict[tuple, list[str]] = {}
     for p in cal:
         fl, lab = str(p.get("floor_id") or ""), str(p.get("room") or "")
-        drawn = room_at(rooms, fl, float(p["x_m"]), float(p["y_m"]))
+        drawn = room_at(rooms, fl, float(p["x_m"]), float(p["y_m"]), innermost)
         if not lab or not drawn or lab == drawn:
             continue
         if any(str(s.get("floor_id") or "") == fl and math.dist((s["x_m"], s["y_m"]), (p["x_m"], p["y_m"])) <= CAL_NEAR_M
-               and room_at(rooms, fl, s["x_m"], s["y_m"]) == drawn for s in robot):
+               and room_at(rooms, fl, s["x_m"], s["y_m"], innermost) == drawn for s in robot):
             groups.setdefault((fl, lab, drawn), []).append(str(p.get("id")))
     for (fl, lab, drawn), ids in sorted(groups.items()):
         out.append({"id": _fid("cal_label", fl, lab, drawn), "kind": "cal_label", "group": "calibration", "floor_id": fl,
@@ -824,13 +827,14 @@ def calibration(cal_points: list[dict], robot: list[dict], rooms: dict) -> list[
 
 
 def found(points: list[dict], positions: dict, rooms: dict | None, records: list[dict] | None,
-          barriers: list[dict] | None, cal_points: list[dict] | None) -> dict[str, Any]:
+          barriers: list[dict] | None, cal_points: list[dict] | None, innermost: bool = False) -> dict[str, Any]:
     """Everything the robot found, ranked: find_mistakes' answer, and "found", each finding with its id, group,
     confidence and numbers. points: the runs' robot points and calibration's (as find_mistakes reads them);
-    records: the Beacon program's; barriers: the walls (fabric rf_barriers_m). Pure."""
+    records: the Beacon program's; barriers: the walls (fabric rf_barriers_m); innermost: rooms named by
+    positioning_innermost_room (subzones.room_at). Pure."""
     rooms = rooms or {}
     bp = beacon_points(records or [])
-    base = find_mistakes(list(points or []) + bp, positions or {}, rooms)
+    base = find_mistakes(list(points or []) + bp, positions or {}, rooms, innermost)
     robot = [p for p in list(points or []) + bp if isinstance(p, dict) and is_robot_point(p.get("label"))
              and isinstance(p.get("x_m"), (int, float)) and isinstance(p.get("y_m"), (int, float))]
     items = []
@@ -842,11 +846,11 @@ def found(points: list[dict], positions: dict, rooms: dict | None, records: list
         items.append({**f, "id": _fid(f["kind"], f["source"]), "group": "placement", "confidence": sure})
     flagged = {f["source"] for f in base["findings"]}
     trks = tracks(records or [])
-    items += operation(robot, positions or {}, rooms, flagged)
+    items += operation(robot, positions or {}, rooms, flagged, innermost)
     items += packets(robot, positions or {})
-    items += doors(trks, rooms, barriers or [])
+    items += doors(trks, rooms, barriers or [], innermost)
     items += mapping(trks, rooms)
-    items += calibration(cal_points or [], robot, rooms)
+    items += calibration(cal_points or [], robot, rooms, innermost)
     items.sort(key=lambda f: (SURE.get(f["confidence"], 3), GROUPS.index(f["group"]), f["id"]))
     return {**base, "found": items, "spots": len(robot), "cleans": len(trks)}
 

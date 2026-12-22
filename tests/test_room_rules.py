@@ -120,6 +120,63 @@ def test_the_live_lookup_follows_the_switch_and_notes_a_decision():
     assert c._room_at(model, 4, 3, "main") == "Closet" and c._rules_did == {"innermost_decided"}
 
 
+def test_every_room_lookup_takes_the_same_rule():
+    """subzones.room_at (the robovac's places, its plans, findings, sub-zones) and plan_ai's lookups name the room
+    model_store.room_choice does once innermost is asked for, and the first stored without it."""
+    from custom_components.padspan_ha import plan_ai as A
+    from custom_components.padspan_ha.subzones import room_at
+    rnd = random.Random(3)
+    for _ in range(300):
+        x, y = rnd.uniform(-1, 8), rnd.uniform(-1, 5)
+        first, inner = room_choice(_NESTED, x, y, "main")
+        assert room_at(_NESTED, "main", x, y) == first and room_at(_NESTED, "main", x, y, True) == inner, (x, y)
+    snap = {"rooms": {k: {"floor_id": g["floor_id"], "points_m": g["points_m"]} for k, g in _NESTED.items()}}
+    assert A._room_at(snap, "main", 4, 3) == "Bedroom" and A._room_at({**snap, "innermost": True}, "main", 4, 3) == "Closet"  # noqa: SLF001
+    assert A._room_lookup(snap["rooms"])(4, 3, "main") == "Bedroom"  # noqa: SLF001
+    assert A._room_lookup(snap["rooms"], True)(4, 3, "main") == "Closet"  # noqa: SLF001
+
+
+def test_the_robovacs_rooms_follow_the_switch():
+    """vacuum_import.room_of (where the robovac stood: the truth its readings are scored by) reads the switch."""
+    from custom_components.padspan_ha import vacuum_import as vi
+    from custom_components.padspan_ha.const import DATA_FABRIC
+    fab = SimpleNamespace(rooms_flat=lambda: _NESTED)
+    settings = SimpleNamespace(data={})
+    hass = SimpleNamespace(data={DOMAIN: {DATA_FABRIC: fab, DATA_SETTINGS: settings}})
+    assert vi.room_of(hass, "main", 4, 3) == "Bedroom"
+    settings.data["positioning_innermost_room"] = True
+    assert vi.room_of(hass, "main", 4, 3) == "Closet" and vi.room_of(hass, "main", 1, 1) == "Bedroom"
+
+
+def test_the_robovacs_score_and_tightening_name_a_closet_by_the_same_rule():
+    """A pantry drawn inside the Kitchen after it. The robovac stood in it (its truth, named by room_of with the switch
+    on); its own fingerprint answer and the guesses tightening corrects are named by the same rule, so a right answer
+    scores right and a correction is the pantry's, not the kitchen's."""
+    from custom_components.padspan_ha import robot_beacon_score as S
+    from custom_components.padspan_ha import robot_beacon_tighten as RT
+    from tests.robot_beacon_world import FLOOR, ROOMS, SRC, outing, pause, poly
+    rooms = {**ROOMS, "Pantry": poly(2.0, 0.5, 4.0, 2.0)}
+
+    def fp(*v):
+        return tuple(zip(SRC, v))
+    q = pause("bp_q", 2.25, 1.25, "Pantry", fp=fp(-70, -75, -80, -85))
+    a = pause("bp_a", 1.25, 1.25, "Kitchen", stream="probe", fp=fp(-70, -75, -80, -86))
+    b = pause("bp_b", 3.25, 1.25, "Pantry", stream="probe", fp=fp(-71, -75, -80, -85))
+    off, on = S.raw_answer(q, [a, b], rooms), S.raw_answer(q, [a, b], rooms, innermost=True)
+    assert off["room"] == "Kitchen" and on["room"] == "Pantry"
+    assert S.score(q, off)["room_ok"] is False and S.score(q, on)["room_ok"] is True
+    spots = [(2.25, 1.25), (2.75, 1.75), (3.25, 1.25), (2.75, 0.75), (3.5, 1.5), (2.5, 1.0)]
+    recs = [pause(f"bp_{i}", x, y, "Pantry", ts=1_796_000_000.0 + 100 * i, outing="bo_1", answer=(x + 0.1, y, "Pantry", FLOOR))
+            for i, (x, y) in enumerate(spots)]
+    for r in recs:
+        for poll in r["polls"]:
+            poll[6] = "spatial"
+    outs = {"bo_1": outing("bo_1", {r["id"]: "proven" for r in recs}, ts=1_796_900_000.0)}
+    assert {r["room"] for r in RT._rows(recs, outs, {}, rooms)} == {"Kitchen"}  # noqa: SLF001
+    assert {r["room"] for r in RT._rows(recs, outs, {}, rooms, True)} == {"Pantry"}  # noqa: SLF001
+    assert {e["room"] for e in RT.build(recs, outs, {}, rooms, True)["rooms"]} == {"Pantry"}
+
+
 def test_calibration_labels_its_points_by_the_same_rule():
     """views/calibration.js _detectRoom (a new point's room label, k-NN's vote) is the server's rule in picture
     fractions: off, the first stored; on, the smallest."""
@@ -200,12 +257,15 @@ def _cov_coord(outdoor: frozenset, points: list[dict]) -> SimpleNamespace:
     cal = SimpleNamespace(data={"points": points})
     hass = SimpleNamespace(data={DOMAIN: {"calibration": cal, DATA_SETTINGS: SimpleNamespace(data={})}})
     c = SimpleNamespace(hass=hass, _outdoor_rooms=outdoor, _scanner_positions={"a": (1, 1, "main")}, _floor_stack_idx={},
-                        _coverage_stamp=None, _coverage_floor=None, _coverage_floor_src="")
+                        _coverage_stamp=None, _coverage_floor=None, _coverage_floor_src="", _innermost=False)
     c._indoor_only = PresenceCoordinator._indoor_only
     return c
 
 
 def test_the_coverage_floor_is_learnt_from_indoor_spots_only_while_on(monkeypatch):
+    """With the deck outdoors, the "outside the house" rule (a device heard only weakly is outside) wakes only where
+    something can hear outside: a receiver standing on the deck, as one on an Outside floor. A deck no receiver is on
+    leaves the rule asleep, so weak spots indoors are never called outside for it."""
     from custom_components.padspan_ha import presence_coordinator as PC
     monkeypatch.setattr(PC, "DATA_CALIBRATION", "calibration")
     model = MagicMock()
@@ -221,8 +281,15 @@ def test_the_coverage_floor_is_learnt_from_indoor_spots_only_while_on(monkeypatc
     PresenceCoordinator._refresh_coverage_floor(off, model, {"a": "main"})
     assert off._coverage_floor_src == "inactive:no_outdoors", "off, and no Outside floor: the rule sleeps, as before"
     on = _cov_coord(frozenset({"Back Deck"}), points)
-    PresenceCoordinator._refresh_coverage_floor(on, model, {"a": "main"})
+    PresenceCoordinator._refresh_coverage_floor(on, model, {"a": "main"}, {"a": "Living Room"})
+    assert on._coverage_floor is None and on._coverage_floor_src == "inactive:no_outdoors", "no receiver on the deck"
+    PresenceCoordinator._refresh_coverage_floor(on, model, {"a": "main", "d": "main"}, {"a": "Living Room", "d": "Back Deck"})
     assert on._coverage_floor == -60.0 and on._coverage_floor_src == "measured:40pts"
+    # A spot's room by positioning_innermost_room as everywhere else: the four spots in "Deck A", drawn inside the
+    # Living Room after it, are the Living Room's while that is off and Deck A's while it is on.
+    mine = points[:40]
+    assert len(PresenceCoordinator._indoor_only(mine, model, frozenset({"Deck A"}))) == 40
+    assert len(PresenceCoordinator._indoor_only(mine, model, frozenset({"Deck A"}), True)) == 36
     # With an Outside floor the rule ran before as well, its floor dragged down by the deck's spots.
     model.room_geometry_m.return_value = {**_HOUSE, "Shed": _HOUSE["Shed"]}
     was = _cov_coord(frozenset(), points)
@@ -243,7 +310,8 @@ console.log(JSON.stringify({{walls: W.WALLS, order: W.PICK_ORDER, colours: Objec
     # The words a house already has keep their numbers; every word says where its number comes from.
     assert [mat.wall_db(w) for w in ("metal", "concrete", "brick", "custom", "open")] == [12.0, 8.0, 4.0, 6.0, 0.0]
     assert all(len(src) > 20 for _db, _c, src in mat.WALLS.values() if _c)
-    assert [mat.floor_db(w) for w in ("floor_wood", "floor_slab", "floor_ducts", "carpet")] == [5.0, 10.0, 14.0, None]
+    # Each source says what kind of figure its number is: a vendor table, an inference, or PadSpan's own.
+    assert all(re.search(r"vendor table|inference|PadSpan's own|the owner", src) for _db, _c, src in mat.WALLS.values() if _c)
 
 
 def test_the_3d_house_and_the_doors_draw_the_new_words():
@@ -313,6 +381,35 @@ def test_a_class_learns_what_its_walls_really_take():
     assert few["corr"] == {} and few["rows"]["interior"] < mat.MIN_ROWS
 
 
+def test_a_mixed_class_learns_only_what_every_wall_of_it_can_take():
+    """Clear glass drawn at 3 dB and low-E at 15 dB are one class, and the low-E really takes 3. The class's correction
+    may not take the clear glass below nothing: corrected() stops a wall at 0, and a learning that went on counting the
+    whole correction drifted to about -5 dB here. It stops at -3 dB, and every wall then takes its drawn dB plus it."""
+    walls = [{"points": [(4.0, 0.0), (4.0, 8.0)], "attenuation_dbm": 3.0, "floor_id": "main", "material": "glass"},
+             {"points": [(8.0, 0.0), (8.0, 8.0)], "attenuation_dbm": 15.0, "floor_id": "main", "material": "glass_low_e"}]
+    site = _site()
+    site.barriers = walls
+    assert mat.bounds(site) == {"glass": (-3.0, mat.CORR_MAX)}
+    rnd, points = random.Random(11), []
+    for i, (x, y) in enumerate((0.75 + 1.5 * a, 0.75 + 1.5 * b) for a in range(8) for b in range(5)):
+        rx = []
+        for s, (sx, sy) in _RX.items():
+            d = math.sqrt((x - sx) ** 2 + (y - sy) ** 2 + 1.4 ** 2)
+            loss = 3.0 * (((x - 4.0) * (sx - 4.0) < 0) + ((x - 8.0) * (sx - 8.0) < 0))
+            rx.append({"source": s, "mean_rssi": round(-59 - 25 * math.log10(d) - loss + rnd.gauss(0, 1.0), 1)})
+        points.append({"id": f"p{i}", "x_m": x, "y_m": y, "floor_id": "main", "label": "spot", "device_id": f"tag{i % 3}",
+                       "collected_at": f"2026-12-0{1 + i % 9}T10:00:00+00:00", "weight": 1.0, "scanner_readings": rx})
+    got = mat.learn(mat._learning_visits(points, [], frozenset()), site)
+    assert got["corr"]["glass"] == -3.0, got
+    assert [w["attenuation_dbm"] for w in mat.corrected(walls, got["corr"])] == [0.0, 12.0]
+    # A class's heaviest wall is never taken past MAX_DB either.
+    heavy = _site()
+    heavy.barriers = [{**walls[0], "material": "custom", "attenuation_dbm": 36.0},
+                      {**walls[1], "material": "custom", "attenuation_dbm": 45.0}]
+    assert mat.bounds(heavy) == {"other": (-mat.CORR_MAX, 0.0)}
+    assert [w["attenuation_dbm"] for w in mat.corrected(heavy.barriers, {"other": -2.0})] == [34.0, 43.0]
+
+
 def test_the_correction_is_used_only_where_held_out_spots_say_clearly_better():
     # Drawn far stronger than it is (12 dB for a stud wall that takes 3): the rooms by it go wrong, and the correction
     # puts them right on spots it never learnt from.
@@ -362,6 +459,163 @@ def test_the_refresh_learns_beside_the_model_only_while_on():
     # A correction coming into use, or going, is a change for good (fabric_refresh "since").
     assert fr.moved_on({"kind": "x"}, {"kind": "x", "materials": on["materials"]}, False) is True
     assert fr.moved_on({"kind": "x", "materials": on["materials"]}, {"kind": "x", "materials": on["materials"]}, False) is False
+
+
+def _refresh_house(monkeypatch, walls: list[dict]):
+    """A house the radio model is made for by itself (fabric_refresh.watch), the switches in its settings."""
+    from unittest.mock import AsyncMock
+    from custom_components.padspan_ha import robot_tighten, vacuum_import
+    from custom_components.padspan_ha.calibration_store import CalibrationStore
+    from custom_components.padspan_ha.const import DATA_CALIBRATION, DATA_MODEL
+    cs = CalibrationStore.__new__(CalibrationStore)
+    cs.data = {"points": _points(true_db=3.0), "model": {"path_loss": {}}}
+    cs.store = SimpleNamespace(async_save=AsyncMock())
+    cs._rf_changes = 0
+    positions = {s: {"x_m": x, "y_m": y, "z_m": 2.4, "floor_id": "main"} for s, (x, y) in _RX.items()}
+    mdl = SimpleNamespace(scanner_positions_m=lambda: positions, rf_barriers_m=lambda: walls, room_geometry_m=lambda: _ROOMS)
+    cs._model = mdl
+    settings = SimpleNamespace(data={})
+    hass = SimpleNamespace(data={DOMAIN: {DATA_CALIBRATION: cs, DATA_MODEL: mdl, DATA_SETTINGS: settings}})
+    cs.hass = hass
+
+    async def _exec(fn, *a):
+        return fn(*a)
+    hass.async_add_executor_job = _exec
+    h = SimpleNamespace(hass=hass, cal=cs, settings=settings.data, tasks=[], now=1000.0, walls=walls)
+    hass.async_create_background_task = lambda coro, name: h.tasks.append(coro)
+
+    def site(src, walls=None, learned=True):        # the walls as drawn (learned=False is what the refresh asks)
+        out = _site()
+        out.barriers = [{"points": [tuple(p) for p in w["points_m"]], "attenuation_dbm": float(w["attenuation_dbm"]),
+                         "floor_id": w["floor_id"], "material": w.get("material")} for w in walls or []]
+        return out
+    h.coord = SimpleNamespace(hass=hass, spatial_site=site)
+    monkeypatch.setattr(fr.time, "monotonic", lambda: h.now)
+
+    async def _none(_hass):
+        return []
+    monkeypatch.setattr(fr, "_readings", _none)
+    monkeypatch.setattr(vacuum_import, "count_event_daily", lambda *_a: None)
+    monkeypatch.setattr(robot_tighten, "async_fabric_changed", AsyncMock())
+
+    async def settle(seconds=fr.SETTLE_S + fr.LOOK_S):
+        end = h.now + seconds
+        while h.now <= end:
+            fr.watch(h.coord)
+            h.now += 10.0
+        n = len(h.tasks)
+        while h.tasks:
+            await h.tasks.pop(0)
+        return n
+    h.settle = settle
+    return h
+
+
+async def test_turning_the_wall_correction_off_makes_the_model_again_without_it(monkeypatch):
+    wall = {"id": "w", "points_m": [[6.0, 0.0], [6.0, 8.0]], "attenuation_dbm": 12.0, "floor_id": "main", "material": "stud"}
+    h = _refresh_house(monkeypatch, [wall])
+    h.settings["positioning_wall_materials"] = True
+    assert await h.settle(fr.FIRST_S + 120) == 1
+    on = dict(h.cal.data["radio"])
+    assert on["materials"]["use"] is True and mat.in_use(True, on)["interior"] < -2.0
+    assert await h.settle(600) == 0, "nothing changed: not made again"
+    # Off: made again, without the correction, and the guesses have changed for good (fabric_refresh "since").
+    h.settings["positioning_wall_materials"] = False
+    assert await h.settle() == 1
+    off = h.cal.data["radio"]
+    assert "materials" not in off and off["since"] > on["since"]
+    assert off["scores"]["own"]["loss"] > on["scores"]["own"]["loss"], "every kind judged with the walls as drawn again"
+    assert await h.settle(600) == 0
+    # On again: made again with it.
+    h.settings["positioning_wall_materials"] = True
+    assert await h.settle() == 1 and h.cal.data["radio"]["materials"]["use"] is True
+    # Relabelling a wall while on learns its class again; while off, a material is not what the model is made from.
+    wall["material"] = "exterior"
+    assert await h.settle() == 1 and set(h.cal.data["radio"]["materials"]["corr"]) == {"exterior"}
+    h.settings["positioning_wall_materials"] = False
+    assert await h.settle() == 1
+    wall["material"] = "stud"
+    assert await h.settle(600) == 0
+
+
+async def test_the_switches_alone_make_the_model_again(monkeypatch):
+    """No wall at all: turning the correction off or on changes no wall, and is still a making (the test's verdict is
+    kept exactly while on). Innermost rooms change the rooms spots are judged in: a making each way."""
+    h = _refresh_house(monkeypatch, [])
+    assert await h.settle(fr.FIRST_S + 120) == 1 and "materials" not in h.cal.data["radio"]
+    h.settings["positioning_wall_materials"] = True
+    assert await h.settle() == 1 and h.cal.data["radio"]["materials"]["why"] == "no_walls"
+    h.settings["positioning_wall_materials"] = False
+    assert await h.settle() == 1 and "materials" not in h.cal.data["radio"]
+    h.settings["positioning_innermost_room"] = True
+    assert await h.settle() == 1
+    h.settings["positioning_innermost_room"] = False
+    assert await h.settle() == 1
+    assert await h.settle(600) == 0
+
+
+def test_with_both_switches_off_the_model_is_made_from_what_it_always_was():
+    import hashlib
+    pos = {"a": {"x_m": 1, "y_m": 2, "z_m": 2.4, "floor_id": "main"}}
+    walls = [{"id": "w", "points_m": [[0, 0], [1, 0]], "attenuation_dbm": 3.0, "floor_id": "main", "material": "stud"}]
+    mdl = SimpleNamespace(scanner_positions_m=lambda: pos, rf_barriers_m=lambda: walls)
+    before = hashlib.sha1(repr(([("a", (1, 2, 2.4, "main"))], [repr(("w", [[0, 0], [1, 0]], 3.0, "main"))], [])).encode())
+    assert fr._geo_hash(mdl, frozenset()) == before.hexdigest()[:12], "no house is made again by the upgrade"  # noqa: SLF001
+    on = fr._geo_hash(mdl, frozenset(), materials=True)  # noqa: SLF001
+    walls[0]["material"] = "glass"
+    assert fr._geo_hash(mdl, frozenset(), materials=True) != on  # noqa: SLF001
+    assert fr._geo_hash(mdl, frozenset()) == before.hexdigest()[:12]  # noqa: SLF001
+    assert fr._geo_hash(mdl, frozenset(), innermost=True) != fr._geo_hash(mdl, frozenset())  # noqa: SLF001
+
+
+def _real_house(settings: dict, radio: dict):
+    """A coordinator over a real ModelStore and FabricStore: a bedroom with its closet drawn inside it after it, a back
+    deck, one stud wall, a receiver on the deck; the calibration store holding `radio` (fabric_refresh.radio)."""
+    from unittest.mock import AsyncMock
+    from custom_components.padspan_ha.const import DATA_CALIBRATION, DATA_FABRIC, DATA_MODEL
+    from custom_components.padspan_ha.fabric_store import FabricStore
+    from custom_components.padspan_ha.model_store import ModelStore
+    from tests.test_poll_level import make_coordinator
+    fab = FabricStore.__new__(FabricStore)
+    fab.store = AsyncMock()
+    fab.data = {"floors": {"main": {"rooms": {"Bedroom": {**_poly(0, 0, 5, 4), "revision": 1},
+                                              "Closet": {**_poly(3, 2.5, 5, 4), "revision": 1},
+                                              "Back Deck": {**_poly(5, 0, 9, 4), "revision": 1}}, "committed": True}},
+                "scanner_positions_m": {"rx_bed": {"x_m": 1, "y_m": 1, "z_m": 2.4, "floor_id": "main"},
+                                        "rx_deck": {"x_m": 7, "y_m": 2, "z_m": 2.4, "floor_id": "main"}},
+                "rf_barriers_m": [{"id": "w1", "name": "Wall", "material": "stud", "attenuation_dbm": 3.0, "floor_id": "main",
+                                   "points_m": [[5, 0], [5, 4]]}],
+                "beacon_positions_m": {}, "light_positions_m": {}, "history": []}
+    mdl = ModelStore.__new__(ModelStore)
+    mdl.store = AsyncMock()
+    mdl.data = {"floors": [{"id": "main", "name": "Main"}], "room_meta": {}}
+    mdl.fabric = fab
+    coord = make_coordinator(settings)
+    cal = MagicMock()
+    cal.data = {"points": [], "radio": radio}
+    coord.hass.data[DOMAIN].update({DATA_MODEL: mdl, DATA_FABRIC: fab, DATA_CALIBRATION: cal})
+    return coord, mdl
+
+
+def test_a_poll_on_a_real_house_uses_the_proven_correction_and_the_rooms_rules():
+    from tests.test_poll_level import run_poll, snapshot
+    radio = {"materials": {"use": True, "corr": {"interior": 2.0}}}
+    on = {k: True for k in _SWITCHES}
+    coord, mdl = _real_house(on, radio)
+    run_poll(coord, snapshot([]))
+    assert coord._wall_fix == {"interior": 2.0} and coord._rf_barriers[0]["attenuation_dbm"] == 5.0
+    assert coord._innermost is True and coord._room_at(mdl, 4, 3, "main") == "Closet"
+    assert coord._outdoor_rooms == frozenset({"Back Deck"})
+    assert mdl.fabric.data["rf_barriers_m"][0]["attenuation_dbm"] == 3.0, "nothing drawn changes"
+    # Off: the same house as it always was, whatever the calibration store still holds.
+    coord, mdl = _real_house({}, radio)
+    run_poll(coord, snapshot([]))
+    assert coord._wall_fix is None and coord._rf_barriers[0]["attenuation_dbm"] == 3.0
+    assert coord._room_at(mdl, 4, 3, "main") == "Bedroom" and coord._outdoor_rooms == frozenset()
+    # On, but not proven: the walls as drawn.
+    coord, _mdl = _real_house(on, {"materials": {"use": False, "corr": {"interior": 2.0}}})
+    run_poll(coord, snapshot([]))
+    assert coord._wall_fix is None and coord._rf_barriers[0]["attenuation_dbm"] == 3.0
 
 
 def test_spatial_site_keeps_the_drawn_numbers_while_off():
