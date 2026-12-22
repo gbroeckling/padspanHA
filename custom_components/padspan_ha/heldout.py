@@ -47,7 +47,7 @@ import operator
 import random
 from typing import Any, Callable
 
-from .calibration_store import is_robot_point
+from .calibration_store import CONTACT_M, _contact_mask, contact, is_robot_point
 from .room_walk import is_walk_point
 from .quiet_errors import note as _quiet_error
 
@@ -107,14 +107,18 @@ def held_in(points: list[dict[str, Any]], i: int,
 class _HeldIn:
     """Just enough of a CalibrationStore for knn_locate to run over a subset."""
 
-    def __init__(self, points: list[dict[str, Any]], excluded: frozenset[str]) -> None:
+    def __init__(self, points: list[dict[str, Any]], excluded: frozenset[str], ats: dict[str, tuple] | None = None) -> None:
         from .calibration_store import CalibrationStore  # noqa: PLC0415
         self.data = {"points": points}
         self._excluded = excluded
+        self._ats = ats or {}
         self._readings_to_map = CalibrationStore._readings_to_map
 
     def excluded_sources(self) -> frozenset[str]:
         return self._excluded
+
+    def _contact_kept(self, pts: list[dict[str, Any]]) -> dict[int, frozenset[str]]:
+        return _contact_mask(pts, self._ats)
 
     def match_points(self) -> list[dict[str, Any]]:
         return self.data["points"]          # stays already (evaluate)
@@ -151,13 +155,17 @@ class SpatialSite:
                  max_range_m: float = 30.0,
                  kind: str = "lines",
                  slabs: Any = None,
-                 heights: Any = None) -> None:
+                 shape_heights: Any = None,
+                 heights: dict[str, float | None] | None = None) -> None:
         # The kind of radio model in use (fabric_judge.KINDS): the spatial score is of what positions really use.
         self.kind = kind
         # positioning_floor_loss: the floors' holes and this house's value (floor_loss.Slabs); None: SLAB_DB a floor.
         self.slabs = slabs
         # positioning_heights: rooms' raises and devices' classes (device_heights.Heights; abs_z then has each
         # receiver's room raise in it); None: the floor's base and the carry height.
+        self.shape_heights = shape_heights
+        # Each receiver's height above its floor as placed (None: not set; abs_z has the usual one there): what
+        # contact() compares a point's own height with. None given: read back from abs_z.
         self.heights = heights
         self.positions = positions
         self.fit_sources = set(fit_sources)
@@ -170,6 +178,18 @@ class SpatialSite:
         self.barriers = barriers or []
         self.max_range_m = max_range_m
 
+    def at(self, src: str) -> tuple[float, float, str, float | None] | None:
+        """A receiver as contact() reads it (calibration_store.receiver_at): its place here, a moved one's too."""
+        pos = self.positions.get(src)
+        if not pos:
+            return None
+        if self.heights is not None:
+            h = self.heights.get(src)
+        else:
+            z, base = self.abs_z.get(src), self.floor_bases.get(pos[2])
+            h = z - base if z is not None and base is not None else None
+        return float(pos[0]), float(pos[1]), str(pos[2] or ""), h
+
     def fit_terms(self, points: list[dict[str, Any]], excluded: frozenset[str]):
         """Per receiver, each point's (log10 slant distance, rssi) — the terms
         CalibrationStore.fit_path_loss regresses — keyed by point index, with
@@ -177,6 +197,7 @@ class SpatialSite:
         use = {src for src in self.fit_sources
                if self.positions.get(src) and src not in excluded}
         terms: dict[str, dict[int, tuple[float, float]]] = {src: {} for src in use}
+        ats = {src: self.at(src) for src in use}
         dz_sq: dict[tuple[str, str, float], float] = {}   # (receiver, floor, tag height) height term
         log10 = math.log10
         for j, p in enumerate(points):
@@ -187,16 +208,16 @@ class SpatialSite:
             # The point's own tag height and weight, as CalibrationStore.fit_path_loss reads them (a weight only
             # for a robot's point; every other point counts 1, as before).
             h = float(p["device_height_m"]) if isinstance(p.get("device_height_m"), (int, float)) else self.dev_h
-            if self.heights is not None:    # positioning_heights: its room's raise, and its class where it has no own
-                h = self.heights.device_z(0.0, fl, px, py, p.get("device_id"),
-                                          h if isinstance(p.get("device_height_m"), (int, float)) else None)
+            if self.shape_heights is not None:    # positioning_heights: its room's raise, and its class where it has no own
+                h = self.shape_heights.device_z(0.0, fl, px, py, p.get("device_id"),
+                                                h if isinstance(p.get("device_height_m"), (int, float)) else None)
             # A stay merged from its copies (radio_model.merged) is as many rows of that fit as there were copies.
             c = len(p.get("ids") or (0,))
             w = float(p.get("weight") or 1.0) if is_robot_point(p.get("label")) else float(c)
             for r in p.get("scanner_readings", []):
                 src = r.get("source")
-                if src not in use:
-                    continue
+                if src not in use or contact(p, src, ats[src]):
+                    continue        # held right at the receiver: contact, not distance
                 pos = self.positions[src]
                 dz = dz_sq.get((src, fl, h))
                 if dz is None:
@@ -205,7 +226,7 @@ class SpatialSite:
                     dz = (sz - (base + h)) ** 2                         if sz is not None and base is not None else 0.0
                     dz_sq[(src, fl, h)] = dz
                 d_sq = (px - pos[0]) ** 2 + (py - pos[1]) ** 2 + dz
-                if d_sq < 0.09:     # under 0.3 m
+                if d_sq < CONTACT_M ** 2:     # no distance a fit can read (another floor, no elevation known)
                     continue
                 terms[src][j] = (0.5 * log10(d_sq), float(r["mean_rssi"]), w, c)
         out = {}
@@ -271,7 +292,7 @@ class SpatialSite:
             those on the device's floor. at: the device's place where known (the floors' holes and its room's raise
             there, with positioning_floor_loss and positioning_heights), else None."""
             x, y = at if at else (None, None)
-            dev_z = dh.device_z(self, base, floor_id, x, y, key, h if self.heights is not None else None)
+            dev_z = dh.device_z(self, base, floor_id, x, y, key, h if self.shape_heights is not None else None)
             every: list[tuple[str, float, float, float, float]] = []
             on_floor: list[tuple[str, float, float, float, float]] = []
             for src, rssi in readings.items():
@@ -315,7 +336,7 @@ class SpatialSite:
         p1 = centroid()
         if not p1:
             return None
-        if self.slabs is not None or self.heights is not None:
+        if self.slabs is not None or self.shape_heights is not None:
             # The floors' holes and the room's raise where the first look puts it, as the walls are below.
             every, on_floor = entries(p1)
             use = on_floor if len(on_floor) >= 3 else every
@@ -400,8 +421,11 @@ class _Fingerprints:
     (0.0 where a scanner is missing), a bitmask of the scanners it has, and
     its sums, so a spot's pass over the points is mostly arithmetic."""
 
-    def __init__(self, fps: list[dict[str, float]]) -> None:
+    def __init__(self, fps: list[dict[str, float]], held: dict[int, frozenset[str]] | None = None) -> None:
+        """held: {index: the point's contact readings} (calibration_store._contact_mask), compared as knn_locate
+        compares them: left out on both sides."""
         self.fps = fps
+        self.held = held or {}
         cols = sorted({src for fp in fps for src in fp})
         self.col = {src: c for c, src in enumerate(cols)}
         self.width = len(cols)
@@ -424,7 +448,7 @@ class _Fingerprints:
         (the centred per-scanner MSE plus the missing-scanner penalty), by
         index and in stored order, so knn_locate over them breaks ties as it
         would over every point."""
-        from .calibration_store import MISSING_SCANNER_PENALTY_DB  # noqa: PLC0415
+        from .calibration_store import MISSING_SCANNER_PENALTY_DB, CalibrationStore  # noqa: PLC0415
         pen = MISSING_SCANNER_PENALTY_DB ** 2
         q_row = [0.0] * self.width
         q_mask = 0
@@ -443,9 +467,20 @@ class _Fingerprints:
         mul = operator.mul
         worst = math.inf      # the m-th best so far
         best: list[tuple[float, int]] = []   # max-heap of (-dist, -index)
+        held = self.held
         for j in range(len(rows)):
             pm = masks[j]
-            if pm == q_mask_full:
+            if j in held:
+                # A point with a contact reading: compared without it on both sides (knn_locate's mask), exactly.
+                if j in out_idx:
+                    continue
+                hj = held[j]
+                near = CalibrationStore.match_distance({s: v for s, v in query.items() if s not in hj},
+                                                       {s: v for s, v in fps[j].items() if s not in hj})
+                if near is None:
+                    continue
+                dist = near[0]
+            elif pm == q_mask_full:
                 if j in out_idx:
                     continue
                 # Same scanners on both sides: no missing term, and the sums
@@ -535,7 +570,10 @@ def evaluate(points: list[dict[str, Any]], *,
 
     # Every point read once per run: its fingerprint, and where it sits.
     fps = [CalibrationStore._readings_to_map(p, excluded) for p in pts]
-    prints = _Fingerprints(fps)
+    ats = {src: a for src in site.positions if (a := site.at(src)) is not None} if site else {}     # knn_locate's contact mask
+    # The pre-filter of candidates masks contact readings as knn_locate over them does (_HeldIn._contact_kept).
+    mask = _contact_mask(pts, ats)
+    prints = _Fingerprints(fps, {j: mask[id(p)] for j, p in enumerate(pts) if id(p) in mask})
     xy = [(float(p["x_m"]), float(p["y_m"])) for p in pts]
     by_floor: dict[str, list[int]] = {}
     by_dev: dict[str, list[int]] = {}
@@ -599,7 +637,7 @@ def evaluate(points: list[dict[str, Any]], *,
             counted.add(true_room)
 
         cand = prints.nearest(query, out_idx, KNN_K + _KNN_SPARE)
-        k = CalibrationStore.knn_locate(_HeldIn([pts[j] for j in cand], excluded), query) \
+        k = CalibrationStore.knn_locate(_HeldIn([pts[j] for j in cand], excluded, ats), query) \
             if cand else None
         if k and k.get("x_m") is not None:
             k_err.append(math.hypot(float(k["x_m"]) - tx, float(k["y_m"]) - ty))

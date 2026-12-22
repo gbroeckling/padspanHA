@@ -125,7 +125,7 @@ between versions. For automations, use the entities, services and events in
 [chapter 14](14-home-assistant-reference.md). More: [Websocket API](../02_WEBSOCKET_API.md).
 
 <!-- generated:websocket (scripts/build_manual_reference.py) -->
-332 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
+334 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
 
 | Command | Fields | Administrator | Module | What it does (its handler's first sentence, or a line written for this table) |
 |---|---|---|---|---|
@@ -153,6 +153,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/calibration_delete_point` | `point_id` | with Enhanced security | `ws_calibration.py` | Delete a single calibration point by ID. |
 | `padspan_ha/calibration_get` | – | – | `ws_calibration.py` | Return all calibration points and the cached model stats. |
 | `padspan_ha/calibration_health_check` | – | – | `ws_calibration.py` | Analyse calibration data quality for the Health Reminder notification. |
+| `padspan_ha/calibration_move_points` | `moves`, `sources` | with Enhanced security | `ws_calibration.py` | Calibration's Radio verifier: moves its own checks of a moved receiver with it (or back, for Undo), after a backup of the calibration points. |
 | `padspan_ha/calibration_relearn_radio` | `source`, `gain_db` | with Enhanced security | `ws_calibration.py` | Shift stored RSSI readings for a scanner after an antenna upgrade/downgrade. |
 | `padspan_ha/calibration_retrain_rf` | – | with Enhanced security | `ws_calibration.py` | Force retrain the Random Forest model (picks up metre-space data). |
 | `padspan_ha/calibration_room_walk_preview` | `room`, `polls` | – | `ws_calibration.py` | Walk a room: the summary shown before Save (room_walk.py). |
@@ -217,6 +218,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/fabric_scanner_position_set` | `source`, `x_m`, `y_m`, `z_m` (optional), `floor_id` (optional) | with Enhanced security | `ws_fabric.py` | Set a scanner's real-world position in metres. |
 | `padspan_ha/fabric_scanner_remove` | `source` | with Enhanced security | `ws_fabric.py` | Remove a scanner from the positioning fabric. |
 | `padspan_ha/fabric_scanner_z_set` | `source`, `z_m` | with Enhanced security | `ws_fabric.py` | Set only a scanner's mounting height (z stays through map syncs). |
+| `padspan_ha/fabric_scanners_place` | `places`, `remove` (optional), `note` (optional) | with Enhanced security | `ws_fabric.py` | Calibration's Radio verifier: puts receivers at new places (a nudge, two dots swapped, a dot moved where the phone was found) or takes them off the plan, in one write after a backup of the fabric. |
 | `padspan_ha/fabric_sync_mode_set` | `mode` | with Enhanced security | `ws_fabric.py` | Switch fabric sync mode: 'auto' (sync from HA) or 'manual' (standalone). |
 | `padspan_ha/fabric_truth_candidates` | `floor_id` | – | `ws_fabric.py` | Read-only preview of every form of truth a floor's layout can come from, so the user can compare and pick the most accurate one BEFORE anyt… |
 | `padspan_ha/factory_reset` | `confirm` | always | `ws_factory_reset.py` | Erase every PadSpan HA persistent store and reset to factory defaults. |

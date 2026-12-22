@@ -180,6 +180,7 @@ export function render(ctx) {
   const _walkOn = ctx.state.settings?.calibration_room_walk === true;
   if (_walkOn) TABS.push(["walk", t("Walk a room")]);
   else if (cs.tab === "walk") cs.tab = "tune";
+  TABS.push(["radios", t("Radio verifier")]);
   // A tab asked for from elsewhere (?view=calibration&tab=…, the Overview's
   // accuracy tip, Mapping's "Go to Calibration"), whether or not Calibration
   // was opened before; an id that is no tab here is ignored.
@@ -239,8 +240,23 @@ export function render(ctx) {
   if (cs.tab === "tune")  root.appendChild(_tuneTab(ctx, el, cs, calData));
   if (cs.tab === "beacon") root.appendChild(_beaconTuneTab(ctx, el, cs, calData));
   if (cs.tab === "walk" && _walkOn) root.appendChild(_walkTab(ctx, el, cs, calData));
+  if (cs.tab === "radios") root.appendChild(_radiosTab(ctx, el, cs, calData));
 
   return root;
+}
+
+// ── Radio verifier (views/radio_verifier.js, loaded on first use) ────────────
+let _RV = null;
+function _radiosTab(ctx, el, cs, calData) {
+  if (!_RV) {
+    import(`./radio_verifier.js${new URL(import.meta.url).search}`)
+      .then(m => { _RV = m; ctx.actions.renderRooms(); })
+      .catch(e => ctx.toast(t("Could not load the Radio verifier: {why}", { why: ctx.helpers.errorText(e) }), true));
+    return el("div", { class: "muted" }, t("Loading…"));
+  }
+  return _RV.renderVerifier(ctx, el, cs, calData, {
+    findAds: _findBeaconAds, accept: _acceptCalSample, snap: _recordableSnap, phase: tuneLivePhase,
+  });
 }
 
 // ── Walk a room (views/calibration_walk.js, loaded on first use) ─────────────
@@ -2544,16 +2560,17 @@ function _matrixTab(ctx, el, cs, calData) {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 // ── Find all BLE advertisements for the given device ID ───────────────────────
-// Returns { myAds, perRadio, targetAddr } where perRadio is {source→{name,rssi,age_s}}.
+// Returns { myAds, perRadio, targetAddr, obj } where perRadio is {source→{name,rssi,age_s}} and obj the snapshot's
+// object it matched (null: none; the Radio verifier reads where that object was placed).
 // Handles MAC addresses, entity_id values, canonical_id (private_ble), and iBeacon keys.
 function _findBeaconAds(snap, deviceId) {
-  if (!snap || !deviceId) return { myAds: [], perRadio: {}, targetAddr: "" };
+  if (!snap || !deviceId) return { myAds: [], perRadio: {}, targetAddr: "", obj: null };
   const rawId = String(deviceId).trim();
   const upperId = rawId.toUpperCase();
   const objects = snap?.objects?.list || [];
 
   // Resolve device — collect ALL addresses (handles rotating-MAC private_ble devices)
-  let targetAddr = "";
+  let targetAddr = "", matched = null;
   const targetAddrs = new Set();
 
   // Helper: extract all addresses from an object
@@ -2570,7 +2587,7 @@ function _findBeaconAds(snap, deviceId) {
       (o.address || "").toUpperCase() === upperId ||
       (o.all_addresses || []).some(a => String(a).toUpperCase() === upperId)
     );
-    if (obj) _collectAddrs(obj);
+    if (obj) { matched = obj; _collectAddrs(obj); }
   } else {
     // Try multiple resolution strategies:
     // 1) entity_id match
@@ -2585,6 +2602,7 @@ function _findBeaconAds(snap, deviceId) {
     if (!obj) obj = objects.find(o => (o.address || "") === rawId);
 
     if (obj) {
+      matched = obj;
       targetAddr = (obj.address || "").toUpperCase();
       _collectAddrs(obj);
     }
@@ -2595,6 +2613,7 @@ function _findBeaconAds(snap, deviceId) {
     if (!targetAddrs.size && rawId.includes(".")) {
       for (const o of objects) {
         if ((o.linked_entities || []).includes(rawId)) {
+          matched = o;
           _collectAddrs(o);
           if (!targetAddr && o.address) targetAddr = o.address.toUpperCase();
           break;
@@ -2653,7 +2672,7 @@ function _findBeaconAds(snap, deviceId) {
       };
     }
   }
-  return { myAds, perRadio, targetAddr };
+  return { myAds, perRadio, targetAddr, obj: matched };
 }
 
 // ── Calibration sample quality gate (P0-11.1) ────────────────────────────────

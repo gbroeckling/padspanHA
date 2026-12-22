@@ -328,11 +328,11 @@ def test_heights_are_judged_on_top_of_the_floor_loss_that_is_used(monkeypatch):
     before = fj.judge(pts, site, fj.rooms(house.rooms), kinds=("visits",))
     seen = []
     real = fj.judge
-    monkeypatch.setattr(fj, "judge", lambda p, s, *a, **k: seen.append((s.slabs is not None, s.heights is not None)) or real(p, s, *a, **k))
+    monkeypatch.setattr(fj, "judge", lambda p, s, *a, **k: seen.append((s.slabs is not None, s.shape_heights is not None)) or real(p, s, *a, **k))
     monkeypatch.setattr(hs, "clearly_better", lambda *_a: (True, "better"))
     got, used = hs.judge_all(pts, site, house.rooms, [], frozenset(), "visits", _inp(house, ("floor_loss", "heights")), before)
     assert seen == [(True, False), (True, True)] and got["heights"]["with_floor_loss"] is True
-    assert used.slabs is not None and used.heights is not None
+    assert used.slabs is not None and used.shape_heights is not None
 
 
 def test_moving_on_counts_a_floor_value_or_heights_newly_used():

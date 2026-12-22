@@ -38,6 +38,7 @@ from .const import CALIBRATION_STORE_KEY, DATA_SETTINGS, DOMAIN
 from .safe_store import async_load_readable, wrap_store
 from .random_forest import MISSING_RSSI, RandomForestLocator
 from .quiet_errors import note as _quiet_error
+from .receiver_contact import CONTACT_M, contact, receiver_at
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -82,13 +83,40 @@ def is_beacon_auto_point(label: Any) -> bool:
     return str(label or "").startswith(AUTO_LABEL)
 
 
-def _loo_cache_key(pts: list[dict[str, Any]], fps: list[dict[str, float]]) -> bytes:
+# A reading taken right at its own receiver (2026-12-21, the Radio verifier) is near-field contact, not distance: the
+# one rule is receiver_contact.contact (a check's own receiver, or both heights known and within CONTACT_M in 3D; a point
+# with no height of its own never is). These skip such a reading: the signal map (signal_evidence.from_points, and
+# signal_map for the robovac's squares), the receivers' distance fits (fit_path_loss, heldout.SpatialSite.fit_terms),
+# the radio model (radio_model.visits and row), the fingerprint match on both sides (knn_locate, and Calibration
+# Results' leave-one-out and held-out scores the same way), the receiver placement check (radio_check) and the floor
+# choice (floor_choice). Everything else reads it as before (the random forest among them). The verifier keeps the
+# contact result for its own verdict, on the point's receiver_check. CONTACT_M, contact and receiver_at are imported
+# above, from there.
+
+
+def _contact_mask(points: list[dict[str, Any]], ats: dict[str, tuple]) -> dict[int, frozenset[str]]:
+    """{id(point): the sources its readings of were taken right at (contact())}, only the points that have any."""
+    out: dict[int, frozenset[str]] = {}
+    for p in points or ():
+        if not isinstance(p, dict):
+            continue
+        h = frozenset(str(r["source"]) for r in p.get("scanner_readings") or () if isinstance(r, dict) and r.get("source")
+                      and contact(p, r["source"], ats.get(str(r["source"]))))
+        if h:
+            out[id(p)] = h
+    return out
+
+
+def _loo_cache_key(pts: list[dict[str, Any]], fps: list[dict[str, float]],
+                   held: list[frozenset[str]] | None = None) -> bytes:
     """Everything the k-NN leave-one-out reads of its points, in their order:
-    where each is, its room and weight, and its fingerprint as compared (the
-    masked scanners already out), written out exactly (repr) and digested, so
-    a kept answer costs 16 bytes of key, not a copy of every point."""
-    text = repr([(p.get("x_m"), p.get("y_m"), p.get("room"), p.get("weight"), list(fp.items()))
-                 for p, fp in zip(pts, fps)])
+    where each is, its room and weight, its fingerprint as compared (the
+    masked scanners already out) and its contact readings (held), written out
+    exactly (repr) and digested, so a kept answer costs 16 bytes of key, not a
+    copy of every point."""
+    held = held or [frozenset()] * len(pts)
+    text = repr([(p.get("x_m"), p.get("y_m"), p.get("room"), p.get("weight"), list(fp.items()), sorted(h))
+                 for p, fp, h in zip(pts, fps, held)])
     return hashlib.blake2b(text.encode("utf-8", "backslashreplace"), digest_size=16).digest()
 
 
@@ -411,6 +439,25 @@ class CalibrationStore:
         if point.get("robot_spot"):
             clean["robot_spot"] = str(point["robot_spot"])[:120]
             clean["robot_weight"] = max(0.1, min(10.0, _finite(point.get("robot_weight") or clean["weight"], "robot_weight")))
+        # The Radio verifier's check (views/radio_verifier.js, 2026-12-21): which receiver the phone was held at, where
+        # PadSpan placed the phone's beacon at the end of it (None: not placed), and what that receiver heard of it (its
+        # median and how many readings, from the readings as sent: kept even where the gate above or a masked receiver
+        # leaves the reading itself out). The reading is contact, never distance (contact()): the verifier's own.
+        rc = point.get("receiver_check")
+        if isinstance(rc, dict) and str(rc.get("source") or ""):
+            pl = rc.get("placed") if isinstance(rc.get("placed"), dict) else None
+            ok = pl is not None and all(isinstance(pl.get(k), (int, float)) and math.isfinite(pl[k]) for k in ("x_m", "y_m"))
+            held = [float(x) for r in raw_readings if isinstance(r, dict) and str(r.get("source") or "") == str(rc["source"])
+                    for x in (r.get("rssi_samples") if isinstance(r.get("rssi_samples"), list) else [])
+                    if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(float(x))]
+            clean["receiver_check"] = {
+                "source": str(rc["source"])[:200],
+                "placed": {"x_m": round(float(pl["x_m"]), 3), "y_m": round(float(pl["y_m"]), 3),
+                           "floor_id": str(pl.get("floor_id") or "")[:80], "room": str(pl.get("room") or "")[:120],
+                           "by": str(pl.get("by") or "")[:40]} if ok else None,
+                "db": round(_median(held), 2) if held else None,
+                "n": len(held),
+            }
         # Beacon Tune marks its own points, so a hard relocation can replace
         # them without touching points collected by carrying the same device.
         if point.get("source") == BEACON_TUNE_SOURCE:
@@ -978,10 +1025,12 @@ class CalibrationStore:
         metre_pts = [p for p in pts if p.get("x_m") is not None and p.get("y_m") is not None
                      and not is_walk_point(p)]
         scanner_m = None
+        _at = None
         if metre_pts and self._model is not None:
             _sp = self._model.scanner_positions_m().get(scanner_source)
             if isinstance(_sp, dict) and _sp.get("x_m") is not None:
                 scanner_m = (float(_sp["x_m"]), float(_sp["y_m"]))
+                _at = receiver_at(_sp)
         if scanner_m:
             sx_m, sy_m = scanner_m
             # 3D fit (issue #54): RSSI measures the slant range, so fit
@@ -1002,8 +1051,8 @@ class CalibrationStore:
             # Metres are map-independent — use all metre points, cross-map.
             for pt in metre_pts:
                 for reading in pt.get("scanner_readings", []):
-                    if reading.get("source") != scanner_source:
-                        continue
+                    if reading.get("source") != scanner_source or contact(pt, scanner_source, _at):
+                        continue    # held right at the receiver: contact, not distance
                     d_sq = (float(pt["x_m"]) - sx_m) ** 2 + (float(pt["y_m"]) - sy_m) ** 2
                     # No resolvable floor means no known elevation, so this
                     # point stays 2D rather than being assumed to sit on the
@@ -1016,7 +1065,7 @@ class CalibrationStore:
                     if _sz_abs is not None and _pt_base is not None:
                         d_sq += (_sz_abs - (_pt_base + _h)) ** 2
                     d = math.sqrt(d_sq)
-                    if d < 0.3:   # too close — likely at scanner position itself
+                    if d < CONTACT_M:   # no distance the law can read (another floor, no elevation known)
                         continue
                     # Only a robot's point weighs what it says (the owner's choice, vacuum_use.py); every other point
                     # counts 1, as the fit always did: owner points carry k-NN weights of 1.5-5 that never fed it.
@@ -1219,6 +1268,21 @@ class CalibrationStore:
             kept = self._match_kept = (key, self.match_view(pts))
         return kept[1]
 
+    def receivers_at(self) -> dict[str, tuple]:
+        """Each placed receiver as contact() reads it (receiver_at)."""
+        positions = self._model.scanner_positions_m() if getattr(self, "_model", None) is not None else {}
+        return {s: a for s, p in positions.items() if (a := receiver_at(p)) is not None}
+
+    def _contact_kept(self, pts: list[dict[str, Any]]) -> dict[int, frozenset[str]]:
+        """_contact_mask over the match view, kept until the view or the receivers' places change. Kept by the list
+        itself (held here, so its id is never another list's), its length and the places."""
+        ats = self.receivers_at()
+        key = (len(pts), repr(sorted(ats.items())))
+        kept = getattr(self, "_contact_was", None)
+        if kept is None or kept[0] is not pts or kept[1] != key:
+            kept = self._contact_was = (pts, key, _contact_mask(pts, ats))
+        return kept[2]
+
     @staticmethod
     def match_view(points: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Points as the fingerprint match takes them: a pinned beacon's automatic copies of one spot as one, every
@@ -1290,9 +1354,19 @@ class CalibrationStore:
             if not query_rssi:
                 return None
 
+        # A point's reading taken right at its receiver (contact()) leaves that point's comparison on BOTH sides, as a
+        # masked receiver does: left in, a phone near the receiver matched the point worse; left out of the point
+        # alone, the missing-receiver penalty pushed it away from the receiver all the same.
+        held = _contact_mask(pts, self.receivers_at()) if points is not None else self._contact_kept(pts)
         scored: list[tuple[float, int, dict[str, Any]]] = []
         for pt in work_pts:
-            near = CalibrationStore.match_distance(query_rssi, self._readings_to_map(pt, _excluded))
+            fp = self._readings_to_map(pt, _excluded)
+            h = held.get(id(pt))
+            if h:
+                near = CalibrationStore.match_distance({s: v for s, v in query_rssi.items() if s not in h},
+                                                       {s: v for s, v in fp.items() if s not in h})
+            else:
+                near = CalibrationStore.match_distance(query_rssi, fp)
             if near is not None:
                 scored.append((near[0], near[1], pt))
 
@@ -1520,11 +1594,11 @@ class CalibrationStore:
         prep = self._loo_inputs(map_id)
         if prep is None:
             return None
-        cache_key, rows, fps, keysets = prep
+        cache_key, rows, fps, keysets, held = prep
         cache = self._loo_cache_dict()
         if cache_key in cache:
             return copy.deepcopy(cache[cache_key])
-        return self._loo_keep(cache_key, _loo_knn(rows, fps, keysets))
+        return self._loo_keep(cache_key, _loo_knn(rows, fps, keysets, held))
 
     async def async_loo_accuracy(
         self, map_id: str | None = None, algorithm: str = "knn"
@@ -1539,11 +1613,11 @@ class CalibrationStore:
         prep = self._loo_inputs(map_id)
         if prep is None:
             return None
-        cache_key, rows, fps, keysets = prep
+        cache_key, rows, fps, keysets, held = prep
         cache = self._loo_cache_dict()
         if cache_key in cache:
             return copy.deepcopy(cache[cache_key])
-        result = await self.hass.async_add_executor_job(_loo_knn, rows, fps, keysets)
+        result = await self.hass.async_add_executor_job(_loo_knn, rows, fps, keysets, held)
         return self._loo_keep(cache_key, result)
 
     async def async_prepare_model(self) -> None:
@@ -1588,7 +1662,10 @@ class CalibrationStore:
         fps = [self._readings_to_map(p, _loo_excluded) for p in pts]
         keysets = [set(fp.keys()) for fp in fps]
         rows = [(p["x_m"], p["y_m"], p.get("room"), p.get("weight")) for p in pts]
-        return _loo_cache_key(pts, fps), rows, fps, keysets
+        # Each point's contact readings (contact()), left out of its comparison on both sides as knn_locate does.
+        mask = _contact_mask(pts, self.receivers_at())
+        held = [mask.get(id(p), frozenset()) for p in pts]
+        return _loo_cache_key(pts, fps, held), rows, fps, keysets, held
     def _rf_oob_accuracy(self, map_id: str | None = None) -> dict[str, Any] | None:
         """Out-of-bag validation accuracy for the trained Random Forest.
 
@@ -1936,10 +2013,13 @@ class CalibrationStore:
         }
 
 
-def _loo_knn(rows: list[tuple], fps: list[dict[str, float]], keysets: list[set[str]]) -> dict[str, Any] | None:
+def _loo_knn(rows: list[tuple], fps: list[dict[str, float]], keysets: list[set[str]],
+             held: list[frozenset[str]] | None = None) -> dict[str, Any] | None:
     """The k-NN leave-one-out over what CalibrationStore._loo_inputs copied:
     rows[i] = (x_m, y_m, room, weight) as stored, fps[i] its fingerprint,
-    keysets[i] its scanners. Reads nothing else, so it can run in the executor."""
+    keysets[i] its scanners, held[i] its contact readings (left out of a
+    comparison with it on both sides, as knn_locate does). Reads nothing else,
+    so it can run in the executor."""
     errors_m: list[float] = []
     room_pairs: list[tuple[str, str]] = []
     for i, pt in enumerate(rows):
@@ -1954,6 +2034,9 @@ def _loo_knn(rows: list[tuple], fps: list[dict[str, float]], keysets: list[set[s
                 continue
             fp = fps[j]
             shared = qkeys & keysets[j]
+            hj = held[j] if held else None
+            if hj:
+                shared = shared - hj
             if not shared:
                 continue
             # Same metric as knn_locate: per-point mean-centered
@@ -1966,7 +2049,7 @@ def _loo_knn(rows: list[tuple], fps: list[dict[str, float]], keysets: list[set[s
             sq_sum = sum([
                 ((query[s] - q_mean) - (fp[s] - p_mean)) ** 2 for s in shared
             ])
-            missing = max(0, len(query) - len(shared))
+            missing = max(0, (len(qkeys - hj) if hj else len(query)) - len(shared))
             dist_sq = (sq_sum + missing * MISSING_SCANNER_PENALTY_DB ** 2) / (
                 len(shared) + missing
             )

@@ -63,7 +63,7 @@ from typing import Any
 
 from . import fabric_judge as fj
 from . import radio_model as rm
-from .calibration_store import is_beacon_auto_point, is_owner_point, is_robot_point
+from .calibration_store import contact, is_beacon_auto_point, is_owner_point, is_robot_point, receiver_at
 
 NEAR_M = 1.0                 # "the same spot": a robot spot this near a calibration point
 STEP_DB = 6.0                # a receiver's centred reading stepped by this much at a date
@@ -97,9 +97,13 @@ def _ts(v: Any) -> float | None:
         return None
 
 
-def _fp(p: dict) -> dict[str, float]:
+def _fp(p: dict, ats: dict | None = None) -> dict[str, float]:
+    """A spot's readings; ats: the receivers' places, a reading taken right at its receiver left out (contact, not a
+    reading of that place: beside a robovac spot a metre off it read as a receiver changed)."""
+    ats = ats or {}
     return {str(r["source"]): float(r["mean_rssi"]) for r in p.get("scanner_readings") or () if isinstance(r, dict)
-            and r.get("source") and isinstance(r.get("mean_rssi"), (int, float)) and math.isfinite(r["mean_rssi"])}
+            and r.get("source") and isinstance(r.get("mean_rssi"), (int, float)) and math.isfinite(r["mean_rssi"])
+            and not contact(p, r["source"], ats.get(str(r["source"])))}
 
 
 def sender(p: dict) -> str:
@@ -108,18 +112,19 @@ def sender(p: dict) -> str:
     return "robot" if is_robot_point(lab) else "auto" if is_beacon_auto_point(lab) else "owner"
 
 
-def changed(old: list[dict], new: list[dict]) -> dict[str, dict]:
+def changed(old: list[dict], new: list[dict], ats: dict | None = None) -> dict[str, dict]:
     """The "changed" test: source -> {"step_db", "before", "after", "pairs_before", "pairs_after", "since": {"after",
     "before"} (ISO dates: changed after the one, before the other)}, for each receiver whose centred reading steps at a
     date. old: calibration points (any sender but the robot's), each with "collected_at"; new: robot spots (calibration
-    robot points, kept stops, the Beacon program's readings), each with "collected_at"."""
+    robot points, kept stops, the Beacon program's readings), each with "collected_at"; ats: the receivers' places
+    (calibration_store.receiver_at), for the readings taken right at one (contact())."""
     pairs: dict[str, list[tuple[float, float]]] = {}          # source -> [(the old point's time, its centred change)]
-    news = [(s, _ts(s.get("collected_at")), _fp(s)) for s in new or () if isinstance(s, dict)]
+    news = [(s, _ts(s.get("collected_at")), _fp(s, ats)) for s in new or () if isinstance(s, dict)]
     for p in old or ():
         if not isinstance(p, dict) or is_robot_point(p.get("label")):
             continue
         tp = _ts(p.get("collected_at"))
-        fp = _fp(p)
+        fp = _fp(p, ats)
         if tp is None or len(fp) < MIN_SHARED or not isinstance(p.get("x_m"), (int, float)):
             continue
         for s, ts, fs in news:
@@ -296,7 +301,8 @@ def check(cal_points: list[dict], positions: dict, rooms: dict | None, run_point
     days: dict[str, list[dict]] = {}
     for p in raw:
         days.setdefault(str(p.get("collected_at") or "")[:10], []).append(p)
-    moved = changed([p for d in days.values() for p in rm.merged(d)], robot)
+    ats = {str(s): a for s, pos in (positions or {}).items() if (a := receiver_at(pos)) is not None}
+    moved = changed([p for d in days.values() for p in rm.merged(d)], robot, ats)
 
     kw = {"readings": beside, "kinds": (kind,), "excluded": excluded}
     now: list[dict] = []                                              # as it is, worked out once, when a place is asked about

@@ -91,7 +91,8 @@ STATE_LEFT_OUT = {
     # The house as the poll reads it from the model each time: an input, the
     # same on every poll of a scenario. What it does shows in every position.
     "_room_centroids": "geometry read each poll", "_scanner_positions": "geometry read each poll",
-    "_scanner_abs_z": "geometry read each poll", "_floor_bases": "geometry read each poll",
+    "_scanner_abs_z": "geometry read each poll", "_scanner_heights": "geometry read each poll",
+    "_floor_bases": "geometry read each poll",
     "_floor_stack_idx": "geometry read each poll", "_max_range_m": "geometry read each poll",
     "_floor_bounds": "geometry read each poll", "_rf_barriers": "geometry read each poll",
     "_floor_rooms": "geometry read each poll", "_pl_fits": "calibration fits read each poll",

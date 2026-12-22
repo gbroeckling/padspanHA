@@ -181,7 +181,7 @@ def device_z(site: Any, base: float, floor_id: str, x: float | None, y: float | 
              own: float | None) -> float:
     """The solver's height of a device: as before (its floor's base and its own height, else the carry height)
     where the site carries no Heights, else Heights.device_z."""
-    hs = getattr(site, "heights", None)
+    hs = getattr(site, "shape_heights", None)
     if hs is None:
         return base + (own if own is not None else site.dev_h)
     return hs.device_z(base, floor_id, x, y, key, own)

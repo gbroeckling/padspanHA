@@ -277,5 +277,9 @@
 "Only an administrator can change Tell a person": "Seul un administrateur peut modifier Message à une personne",
 "That is not a text-to-speech entity": "Ce n’est pas une entité de synthèse vocale",
 "PadSpan already has this key as '{name}', for another phone. It stays that phone's.": "PadSpan a déjà cette clé sous « {name} », pour un autre téléphone. Elle reste à ce téléphone.",
-"stored by a newer PadSpan": "enregistré par une version plus récente de PadSpan"
+"stored by a newer PadSpan": "enregistré par une version plus récente de PadSpan",
+"Each move needs a place in metres.": "Chaque déplacement a besoin d’un emplacement en mètres.",
+"A receiver's place is not a number.": "L’emplacement d’un récepteur n’est pas un nombre.",
+"The safety backup couldn't be made, so no check was moved.": "La sauvegarde de sécurité n’a pas pu être faite : aucune vérification n’a été déplacée.",
+"Only the Radio verifier's own checks of the moved receivers move here.": "Seules les vérifications faites par la Vérification des récepteurs sur les récepteurs déplacés sont déplacées ici."
 }

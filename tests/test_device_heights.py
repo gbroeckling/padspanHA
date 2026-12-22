@@ -87,7 +87,7 @@ def test_the_radio_model_reads_the_rooms_raise_only_with_the_choice_on():
               abs_z={"r": 5.8}, floor_bases={"main": 0.0, "upper": 3.0}, dev_h=1.0)
     off = rm.row(v, "r", SpatialSite(**kw))
     assert off[0] == 0.5 * __import__("math").log10((5.8 - 4.0) ** 2)
-    on = rm.row(v, "r", SpatialSite(**kw, heights=dh.Heights(GEO, META, 1.0, {}, ())))
+    on = rm.row(v, "r", SpatialSite(**kw, shape_heights=dh.Heights(GEO, META, 1.0, {}, ())))
     assert on[0] == 0.5 * __import__("math").log10((5.8 - 4.75) ** 2)
 
 
@@ -98,7 +98,7 @@ def test_held_out_spots_keep_todays_height_with_the_choice_off():
     s = SpatialSite(**kw)
     rd = {"a": -70.0, "b": -75.0, "c": -72.0}
     assert s.locate(rd, "main", {}) == s.locate(rd, "main", {}, 0.1, TAG)
-    on = SpatialSite(**kw, heights=dh.Heights({}, {}, 1.0, {}, robots=[TAG]))
+    on = SpatialSite(**kw, shape_heights=dh.Heights({}, {}, 1.0, {}, robots=[TAG]))
     assert on.locate(rd, "main", {}, None, TAG) != s.locate(rd, "main", {})
 
 

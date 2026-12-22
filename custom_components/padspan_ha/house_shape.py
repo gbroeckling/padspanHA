@@ -216,7 +216,7 @@ def judge_heights(points: list[dict], site: Any, room_at: Callable, readings: li
     """Rooms' raises and devices' height classes on top of site (what would be used without them), judged against
     before (the test's answer for that site) as judge_floor_loss is."""
     s = with_heights(site, inp.heights())
-    out: dict[str, Any] = {"use": False, "why": "too_few", "raised": s.heights.raised, "before": _scores(before, kind),
+    out: dict[str, Any] = {"use": False, "why": "too_few", "raised": s.shape_heights.raised, "before": _scores(before, kind),
                            "after": None, "with_floor_loss": getattr(site, "slabs", None) is not None}
     if fj.deciding(before) is None:
         return out
@@ -229,7 +229,7 @@ def judge_heights(points: list[dict], site: Any, room_at: Callable, readings: li
 def with_heights(site: Any, heights: dh.Heights) -> Any:
     """The site with the heights in it: each receiver lifted by its room's raise."""
     s = copy.copy(site)
-    s.heights = heights
+    s.shape_heights = heights
     s.abs_z = heights.receivers_z(site.abs_z, site.positions)
     return s
 

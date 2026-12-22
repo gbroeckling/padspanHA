@@ -141,6 +141,7 @@ from .ws_calibration import (  # noqa: F401  (re-exported: registration, tests, 
     ws_calibration_room_walk_save,
     ws_calibration_save_point,
     ws_calibration_swap_radio,
+    ws_calibration_move_points,
     ws_object_evict,
 )
 from .ws_radios import (  # noqa: F401  (re-exported: registration, tests, callers)
@@ -283,6 +284,7 @@ from .ws_fabric import (  # noqa: F401  (re-exported: registration, tests, calle
     ws_fabric_room_remove,
     ws_fabric_rooms_reconcile,
     ws_fabric_scanner_position_set,
+    ws_fabric_scanners_place,
     ws_receivers_to_rooms,
     ws_fabric_scanner_remove,
     ws_fabric_scanner_z_set,
@@ -383,6 +385,7 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_calibration_compute_model)
     websocket_api.async_register_command(hass, ws_calibration_retrain_rf)
     websocket_api.async_register_command(hass, ws_calibration_swap_radio)
+    websocket_api.async_register_command(hass, ws_calibration_move_points)
     websocket_api.async_register_command(hass, ws_calibration_relearn_radio)
     websocket_api.async_register_command(hass, ws_calibration_beacon_profiles)
     websocket_api.async_register_command(hass, ws_calibration_health_check)
@@ -583,6 +586,7 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_fabric_sync_mode_set)
     # Phase 2: real-world spatial model commands
     websocket_api.async_register_command(hass, ws_fabric_scanner_position_set)
+    websocket_api.async_register_command(hass, ws_fabric_scanners_place)
     websocket_api.async_register_command(hass, ws_receivers_to_rooms)
     websocket_api.async_register_command(hass, ws_fabric_floor_elevations_set)
     websocket_api.async_register_command(hass, ws_fabric_scanner_z_set)
