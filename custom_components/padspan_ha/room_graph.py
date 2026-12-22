@@ -342,6 +342,22 @@ class House:
         return any(_seg_hit(start, end, P + P[:1]) for P in polys)
 
 
+def along(house: House, floor: str, a: Any, b: Any, step: float) -> list[str]:
+    """The rooms a straight line on a floor passes through, from a to b in order, each once for each stretch of the line
+    inside it: House.at, the one rule for a place's room, read every `step` metres (at most 4000 looks). A gap between
+    two outlines (a wall) is in no room and leaves nothing in the list. Ripple's links (ripple.py) are read so."""
+    pa, pb = _pt(a), _pt(b)
+    if not pa or not pb or not step or step <= 0:
+        return []
+    n = min(4000, max(1, int(math.ceil(math.dist(pa, pb) / step))))
+    out: list[str] = []
+    for i in range(n + 1):
+        r = house.at(floor, pa[0] + (pb[0] - pa[0]) * i / n, pa[1] + (pb[1] - pa[1]) * i / n)
+        if r and (not out or out[-1] != r):
+            out.append(r)
+    return out
+
+
 def shared_m(P: list[tuple[float, float]], Q: list[tuple[float, float]], tol: float = TOUCH_M) -> float:
     """How long two outlines run along one wall: edges near parallel, within tol of each other, overlapping."""
     total = 0.0

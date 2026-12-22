@@ -188,7 +188,7 @@ def test_the_add_on_is_one_constant(monkeypatch):
     monkeypatch.setattr(R, "RIPPLE_ADDON", "audio")
     assert R.active(_reg_hass(RIPPLE_STATES, settings={**_addon_key("audio"), R.SETTING: True})) is True
     assert R.active(_reg_hass(RIPPLE_STATES, settings=ON)) is False
-    assert R.panel_state(_reg_hass(RIPPLE_STATES)) == {"addon": "audio"}
+    assert R.panel_state(_reg_hass(RIPPLE_STATES)) == {"addon": "audio", "active": False}
     assert R.panel_state(_reg_hass(RIPPLE_STATES, components=("zha",))) is None
 
 
@@ -288,7 +288,7 @@ def test_the_settings_payload_names_the_add_on_only_in_a_house_with_ripple():
     from custom_components.padspan_ha.ws_common import _get_settings
     h = _reg_hass([], settings={})
     h.data[DOMAIN][DATA_SETTINGS].store = None
-    assert _get_settings(h)["ripple"] == {"addon": R.RIPPLE_ADDON}
+    assert _get_settings(h)["ripple"] == {"addon": R.RIPPLE_ADDON, "active": False}
     h.config.components = {"zha"}
     assert "ripple" not in _get_settings(h)
 
@@ -303,7 +303,10 @@ def test_the_report_counts_rooms_switches_and_lines_and_nothing_else(monkeypatch
     for settings in (ON, {}):
         h = _reg_hass(RIPPLE_STATES + [unmapped], settings=settings)
         rep = R.report(h, lambda eid: ws_occupancy._entity_area_name(h, eid))
-        assert rep == {"rooms": 2, "rooms_used": 1, "rooms_unused": 1, "devices": 1, "lines": 1}
+        base = {k: v for k, v in rep.items() if not k.startswith("links_")}
+        assert base == {"rooms": 2, "rooms_used": 1, "rooms_unused": 1, "devices": 1, "lines": 1}
+        # The link overlay's counts only while Ripple is read (here its registry has no device list: nothing drawn).
+        assert set(rep) - set(base) == ({f"links_{k}" for k in R.LINK_KEYS} if settings is ON else set())
     T.assert_shareable({"install_id": "", "env": {"ripple": rep}})
     with pytest.raises(ValueError):
         T.assert_shareable({"install_id": "", "env": {"ripple": {"rooms": "Kitchen"}}})
@@ -353,3 +356,138 @@ def test_the_settings_card_is_shown_only_with_ripple_and_saves_its_switch():
     assert "const allowed = addonAllowed(settings, addon);" in card and "toggle.disabled = !allowed;" in card
     assert "settingsSet({ ripple_enabled: toggle.checked })" in card
     assert "proOrAddon(addon)" in card and '"insights"' not in card      # the add-on comes from the server only
+
+
+# ── the link overlay (#108: "The link overlay and Spatial Context are still to come") ──────────────────────────────
+
+KITCHEN_ZHA, LIVING_ZHA = "00:12:4b:00:29:a1:b2:c3", "00:12:4b:00:29:d4:e5:f6"
+DEN_ZHA, UPPER_ZHA = "00:12:4b:00:29:00:00:01", "00:12:4b:00:29:00:00:02"
+ROOMS_M = {
+    "Kitchen": {"type": "poly", "floor_id": "main", "points_m": [[0, 0], [4, 0], [4, 4], [0, 4]]},
+    "Hall": {"type": "poly", "floor_id": "main", "points_m": [[4.1, 0], [6, 0], [6, 4], [4.1, 4]]},
+    "Living Room": {"type": "poly", "floor_id": "main", "points_m": [[6.1, 0], [10, 0], [10, 4], [6.1, 4]]},
+    "Bedroom": {"type": "poly", "floor_id": "upper", "points_m": [[0, 0], [4, 0], [4, 4], [0, 4]]},
+}
+
+
+def _dev(did, idents=(), area=None, name=None, conns=()):
+    return SimpleNamespace(id=did, identifiers=set(idents), connections=set(conns), area_id=area, name=name or did,
+                           name_by_user=None, disabled_by=None, via_device_id="coordinator")
+
+
+def _line_uid(rx, tx):
+    return f"{R.DOMAIN}_{rx}_line_{tx}"
+
+
+LINK_DEVICES = [
+    _dev("kitchen_zha", {("zha", KITCHEN_ZHA)}, "kitchen", "Kitchen switch (ZHA)"),
+    _dev("kitchen_z2m", {("mqtt", "zigbee2mqtt_0x00124b0029a1b2c3")}, "kitchen", "Kitchen switch"),
+    _dev("living_zha", {("zha", LIVING_ZHA)}, "living_room", "Living room switch"),
+    _dev("den_zha", {("zha", DEN_ZHA)}, None, "Den switch"),
+    _dev("upper_zha", {("zha", UPPER_ZHA)}, None, "Bedroom switch"),
+]
+LINK_ENTITIES = {"kitchen_z2m": ["light.kitchen_switch"], "kitchen_zha": ["light.kitchen_switch_zha"],
+                 "living_zha": ["light.living_switch"], "den_zha": ["light.den"], "upper_zha": ["light.bedroom"]}
+PLACED = {"light.kitchen_switch": {"x_m": 1.0, "y_m": 2.0, "floor_id": "main"},
+          "light.bedroom": {"x_m": 2.0, "y_m": 2.0, "floor_id": "upper"}}
+AREA_NAMES = {"kitchen": "Kitchen", "living_room": "living room"}
+
+
+def _lines():
+    return [
+        # On the living-room switch: motion from the kitchen switch; and the other way round, on the kitchen switch.
+        ("binary_sensor.living_from_kitchen", LIVING_ZHA.replace(":", ""), "living_zha", KITCHEN_ZHA.replace(":", ""), "Kitchen switch"),
+        ("binary_sensor.kitchen_from_living", KITCHEN_ZHA.replace(":", ""), "kitchen_zha", LIVING_ZHA.replace(":", ""), "Living room switch"),
+        ("binary_sensor.living_from_den", LIVING_ZHA.replace(":", ""), "living_zha", DEN_ZHA.replace(":", ""), "Den switch"),
+        ("binary_sensor.kitchen_from_bedroom", KITCHEN_ZHA.replace(":", ""), "kitchen_zha", UPPER_ZHA.replace(":", ""), "Bedroom switch"),
+    ]
+
+
+def test_a_line_is_known_by_the_unique_id_ripple_gives_it_even_unavailable():
+    """Unavailable, a line writes no attributes; its unique id (ripple_presence_<receiver>_line_<sender>) still says it."""
+    e = SimpleNamespace(platform=R.DOMAIN, unique_id=_line_uid(LIVING_ZHA, KITCHEN_ZHA))
+    assert R.line_ends(e) == (LIVING_ZHA.replace(":", ""), KITCHEN_ZHA.replace(":", ""))
+    assert R.kind_of(e, SimpleNamespace(identifiers={("zha", LIVING_ZHA)}), {}) == R.LINE
+    # A switch's own motion (key "motion"), another integration's entity with that shape, nonsense: none is a line.
+    assert R.line_ends(SimpleNamespace(platform=R.DOMAIN, unique_id=f"{R.DOMAIN}_{LIVING_ZHA}_motion")) is None
+    assert R.line_ends(SimpleNamespace(platform="zha", unique_id=_line_uid(LIVING_ZHA, KITCHEN_ZHA))) is None
+    assert R.line_ends(SimpleNamespace(platform=R.DOMAIN, unique_id=_line_uid("kitchen", "den"))) is None
+    assert R.kind_of(SimpleNamespace(platform=R.DOMAIN, unique_id=f"{R.DOMAIN}_{LIVING_ZHA}_motion"), None, {}) == R.DEVICE
+
+
+def test_the_overlay_draws_each_pair_once_with_the_rooms_it_crosses():
+    got = R.link_map(_lines(), LINK_DEVICES, LINK_ENTITIES, PLACED, ROOMS_M, AREA_NAMES)
+    by = {tuple(sorted((lk["a"]["name"], lk["b"]["name"]))): lk for lk in got["links"]}
+    assert len(got["links"]) == 3
+    # Both ways between the kitchen and the living room: one pair, both lines on it. The kitchen switch is the
+    # Zigbee2MQTT copy (zigbee_twins keeps it), placed on the map; the living-room switch is in no place, so it stands at
+    # its area's room's centre (the area's name matched as rooms are), only near.
+    lk = by[("Kitchen switch", "Living room switch")]
+    assert lk["entities"] == ["binary_sensor.kitchen_from_living", "binary_sensor.living_from_kitchen"]
+    assert lk["drawn"] is True and lk["floor_id"] == "main" and lk["why"] is None
+    ends = {e["name"]: e for e in (lk["a"], lk["b"])}
+    assert ends["Kitchen switch"]["how"] == "placed" and (ends["Kitchen switch"]["x_m"], ends["Kitchen switch"]["room"]) == (1.0, "Kitchen")
+    assert ends["Living room switch"]["how"] == "room" and ends["Living room switch"]["room"] == "Living Room"
+    # The rooms the line crosses, in order from a to b: never just the receiver's.
+    rooms = lk["rooms"] if lk["a"]["name"] == "Kitchen switch" else lk["rooms"][::-1]
+    assert rooms == ["Kitchen", "Hall", "Living Room"]
+    # The den's switch is on no map (no place, no area): listed, not drawn. The bedroom's is upstairs: not drawn.
+    assert by[("Den switch", "Living room switch")]["why"] == "unplaced"
+    assert by[("Bedroom switch", "Kitchen switch")]["why"] == "floors"
+    assert got["counts"] == {"pairs": 3, "drawn": 1, "near": 1, "unplaced": 1, "floors": 1}
+
+
+def test_an_end_placed_by_any_copy_of_its_device_and_nothing_placed_means_nothing_drawn():
+    got = R.link_map(_lines()[:1], LINK_DEVICES, LINK_ENTITIES, {}, ROOMS_M, AREA_NAMES)
+    lk = got["links"][0]
+    assert {lk["a"]["how"], lk["b"]["how"]} == {"room"} and lk["drawn"] is True     # both at their rooms' centres
+    assert R.link_map(_lines()[:1], LINK_DEVICES, LINK_ENTITIES, {}, {}, AREA_NAMES)["counts"]["unplaced"] == 1
+    assert R.link_map([], LINK_DEVICES, LINK_ENTITIES, PLACED, ROOMS_M, AREA_NAMES) == {
+        "links": [], "counts": {"pairs": 0, "drawn": 0, "near": 0, "unplaced": 0, "floors": 0}}
+
+
+def test_the_rooms_along_a_line_are_the_rooms_live_positions_name():
+    from custom_components.padspan_ha import room_graph as rg
+    rooms = {**ROOMS_M, "Pantry": {"type": "poly", "floor_id": "main", "points_m": [[1, 1], [2, 1], [2, 3], [1, 3]]}}
+    h = rg.House(rooms, None, None, True)
+    assert rg.along(h, "main", [0.5, 2], [9, 2], 0.1) == ["Kitchen", "Pantry", "Kitchen", "Hall", "Living Room"]
+    assert rg.along(rg.House(rooms, None, None, False), "main", [0.5, 2], [9, 2], 0.1) == ["Kitchen", "Hall", "Living Room"]
+    assert rg.along(h, "upper", [0.5, 2], [9, 2], 0.1) == ["Bedroom"]
+    assert rg.along(h, "main", None, [9, 2], 0.1) == [] and rg.along(h, "main", [0, 0], [1, 1], 0) == []
+
+
+def test_the_overlay_is_nothing_while_ripple_is_not_read(monkeypatch):
+    _Reg(_ripple_entries()).install(monkeypatch)
+    empty = {"links": [], "counts": dict.fromkeys(R.LINK_KEYS, 0)}
+    for settings in ({}, {R.SETTING: True}, _addon_key(R.RIPPLE_ADDON)):
+        assert R.links(_reg_hass(RIPPLE_STATES, settings=settings)) == empty
+    assert R.links(_reg_hass(RIPPLE_STATES, components=("zha",))) == empty
+
+
+def test_the_overlay_reads_home_assistant_while_ripple_is_read(monkeypatch):
+    line = _state("binary_sensor.living_room_wall_2", "unavailable", device_class="motion")
+    entries = [_entry(RIPPLE_ROOM, "dev_ripple_kitchen"), _entry(RIPPLE_SWITCH, "dev_living_switch"),
+               _entry(line, "dev_living_switch", unique_id=_line_uid(LIVING_ZHA, KITCHEN_ZHA))]
+    devices = {**DEVICES, "dev_kitchen_switch": ("kitchen", {("zha", KITCHEN_ZHA)})}
+    reg = _Reg(entries, devices).install(monkeypatch)
+    from homeassistant.helpers import device_registry as dr
+    dev_reg = dr.async_get(None)
+    dev_reg.devices = {d: SimpleNamespace(id=d, area_id=a, identifiers=i, connections=set(), name=d, name_by_user=None,
+                                          disabled_by=None, via_device_id="c") for d, (a, i) in reg.devices.items()}
+    h = _reg_hass([RIPPLE_ROOM, RIPPLE_SWITCH, line])
+    got = R.links(h)
+    assert got["counts"] == {"pairs": 1, "drawn": 0, "near": 0, "unplaced": 1, "floors": 0}    # no map in this house
+    assert got["links"][0]["entities"] == [line.entity_id]
+    rep = R.report(h, lambda eid: None)
+    assert rep["lines"] == 1 and rep["links_pairs"] == 1 and rep["links_unplaced"] == 1 and R.report_ok(rep)
+    assert "links_pairs" not in R.report(_reg_hass([RIPPLE_ROOM, RIPPLE_SWITCH, line], settings={}), lambda eid: None)
+
+
+def test_the_overlay_command_is_registered_for_anyone_and_the_atlas_switch_is_off_by_default():
+    from custom_components.padspan_ha.settings_store import DEFAULT_SETTINGS
+    from custom_components.padspan_ha import ws_settings as WS
+    assert R.ws_ripple_links in R.WS_COMMANDS and not getattr(R.ws_ripple_links, "_ws_require_admin", False)
+    src = (Path(R.__file__).parent / "websocket.py").read_text(encoding="utf-8")
+    assert "from .ripple import WS_COMMANDS as _ripple_commands" in src
+    assert DEFAULT_SETTINGS[R.ATLAS_SETTING] is False and R.ATLAS_SETTING not in WS._EVERYONE_KEYS
+    assert T._FEATURE_ON_ONLY[R.ATLAS_SETTING] == "ripple_links"

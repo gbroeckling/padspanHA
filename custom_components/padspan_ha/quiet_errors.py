@@ -484,6 +484,7 @@ resolver:status_registry
 resolver:system_irks_file
 resolver:system_irks_scan
 ripple:kinds
+ripple:links
 robot_beacon:act
 robot_beacon:cancel
 robot_beacon:dock

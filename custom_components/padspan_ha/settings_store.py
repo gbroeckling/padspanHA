@@ -486,6 +486,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "screens_remote_enabled": False,       # open screens listed, reloaded and spoken to from HA (screens.py)
     "bermuda_ignore": False,  # experimental: ignore all Bermuda integration data
     "ripple_enabled": False,  # Ripple's Zigbee motion read as Ripple (ripple.py): its add-on (ripple.RIPPLE_ADDON) and on
+    "atlas_ripple_enabled": False,  # Atlas, the classic layout: Ripple's radio links on the map (ripple.links), as the ⋯ list's line does per screen
     # HA Tags integration
     "tags_room_events_enabled": False,     # emit tag_scanned on room changes
     "tags_nfc_identify_enabled": False,    # NFC tap-to-identify BLE objects

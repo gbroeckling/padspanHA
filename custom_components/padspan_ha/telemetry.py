@@ -2506,6 +2506,8 @@ _FEATURE_ON_ONLY: dict[str, str] = {
     "tell_enabled": "tell",
     # Ripple's Zigbee motion read as Ripple (ripple.py, 2026-11-29, off by default): on only.
     "ripple_enabled": "ripple",
+    # Ripple's radio links on the classic layout's Atlas (ripple.py, 2026-12-22, off by default): on only.
+    "atlas_ripple_enabled": "ripple_links",
     # 0.38.165's positioning settings, all off by default.
     "positioning_pick_better": "pick_better", "positioning_unsure": "unsure",
     "positioning_sensor_fusion": "fusion",

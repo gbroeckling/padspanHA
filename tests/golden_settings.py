@@ -149,6 +149,7 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
     "atlas_thermostats_enabled": BOOL,
     "energy_enabled": BOOL,
     "atlas_energy_enabled": BOOL,
+    "atlas_ripple_enabled": BOOL,
     "energy_empty_after_min": one(30),
     "energy_always_on": one(["sensor.fridge_energy", " SENSOR.Rack_Energy ", "not an entity", "sensor.fridge_energy"]),
     "energy_spikes_enabled": BOOL,
