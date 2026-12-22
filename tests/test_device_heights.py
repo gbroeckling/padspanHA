@@ -35,6 +35,20 @@ def test_each_device_has_a_class_and_a_robovacs_tag_is_on_the_floor():
     assert chose.class_of(TAG) == "carried"                      # the owner's word beats the default
 
 
+def test_a_device_is_one_whatever_name_it_goes_by():
+    """A robovac's walker tag is a bare address; live positions name the device by its object key and addresses."""
+    h = dh.Heights(GEO, META, 1.0, {"ble:c0:ff:ee:00:00:09": "ceiling"}, robots=["AA:00:00:00:00:52"])
+    assert h.class_of("ble:aa:00:00:00:00:52") == "floor" and h.class_of("aa:00:00:00:00:52") == "floor"
+    assert h.class_of("ibeacon:0a1b:1:2", ["ibeacon:0a1b:1:2", "aa:00:00:00:00:52"]) == "floor"
+    assert h.class_of("ibeacon:0a1b:1:2") == "carried"
+    assert h.class_of("C0:FF:EE:00:00:09") == "ceiling"          # a point's bare device_id, the owner's choice by key
+
+
+def test_a_rooms_raise_is_read_as_live_aboard_keeps_it():
+    h = dh.Heights(GEO, {"Study": {"floor_raise_m": 9.0}, "Den": {"floor_raise_m": -4.0}}, 1.0)
+    assert h.raise_at("upper", 1.0, 1.0) == 3.0 and h.raise_at("main", 5.0, 1.0) == -1.5
+
+
 def test_a_class_is_a_height_and_the_ceiling_is_its_rooms():
     h = dh.Heights(GEO, META, 1.2, {}, (), floor_gaps={"main": 2.7})
     assert h.height("carried") == 1.2 and h.height("floor") == dh.FLOOR_M and h.height("table") == dh.TABLE_M

@@ -3,10 +3,12 @@
 # Licensed under the GNU General Public License v3.0
 """The stairs are the way between floors: a soft gate on a device's floor (stairs_gate.py; positioning_stairs).
 
-A device that was at the drawn stairs on the floor it is shown on changes floor as before; one that was not needs every
-vote of the window to say the other floor, held for three vote windows (the house's Room Change Delay). Never refused:
-the evidence holding is enough. A robovac's tag (class floor) climbs no stairs and always waits. Floors no stair
-joins are as before. Nothing here is anybody's house.
+A device that was at the drawn stairs on the floor it is shown on changes floor as before; one that was not changes
+floor once the room vote has named the other floor, by the usual threshold, for three vote windows (the house's Room
+Change Delay). A poll with no vote (a dropout, a split vote) neither ends nor restarts the wait; a vote for the shown
+floor ends it. Never refused. A robovac's tag (class floor) climbs no stairs and always waits. Floors joined by any
+chain of stairs are joined; floors no stair joins are as before. Live positions and the replay take the same calls.
+Nothing here is anybody's house.
 """
 
 from __future__ import annotations
@@ -30,16 +32,35 @@ MEMORY, HOLD = sg.limits(W)
 
 
 def _stairs():
-    return sg.Stairs(PIECES, list(STACK), STACK)
+    return sg.Stairs(PIECES, STACK)
 
 
 def test_the_drawn_stairs_join_their_floors_and_their_landings_are_at_the_stairs():
     st = _stairs()
     assert st.joins("main", "upper") and st.joins("upper", "main") and st.joins("basement", "main")
-    assert not st.joins("basement", "upper") and len(st.flights) == 2
+    assert len(st.flights) == 2
     assert st.near("main", 1.0, 2.0) and st.near("upper", 1.0, 2.0)              # its footprint, on both floors
     assert st.near("main", 1.0, 2.0 + 1.5 + sg.NEAR_M - 0.05)                    # its landing
     assert not st.near("main", 6.0, 6.0) and not st.near("basement", 1.0, 2.0)
+
+
+def test_two_flights_join_the_floors_at_their_ends_and_the_stairs_lead_on_through():
+    """Basement to upper goes up two flights: they are joined, and so gated, as one flight's floors are. At the
+    basement's stair a device may come out on either floor above; at main's stair up, not in the basement."""
+    st = _stairs()
+    assert st.joins("basement", "upper") and st.joins("upper", "basement")
+    assert sg.allows({}, 1.0, "basement", "upper", st, window_s=W) == (False, "held")
+    assert st.near("basement", 9.0, 9.0) == {STACK["main"], STACK["upper"]}
+    assert st.near("main", 1.0, 2.0) == {STACK["upper"]}
+
+
+def test_a_split_level_is_one_place_in_the_floor_order():
+    """Two floors of one storey share a place (model_store.floor_stack_index): a stair from either joins both to the
+    floor above, as floor_loss.stairs_between reads it; outdoors is joined to nothing."""
+    stack = {"main": 0, "garage": 0, "__outside__": 0, "upper": 1}
+    st = sg.Stairs({"s": PIECES["fur_00000001"]}, stack, outdoor=lambda f: f == "__outside__")
+    assert st.joins("garage", "upper") and st.joins("main", "upper") and not st.joins("main", "garage")
+    assert not st.joins("upper", "__outside__")
 
 
 def test_the_times_are_the_houses_room_change_delay():
@@ -49,39 +70,44 @@ def test_the_times_are_the_houses_room_change_delay():
 
 def test_at_the_stairs_a_floor_changes_as_before():
     st, s = _stairs(), {}
-    sg.seen(s, 100.0, "main", (1.2, 2.5, "main"), st)
-    assert sg.allows(s, 100.0 + MEMORY, "main", "upper", False, st, window_s=W) == (True, "stairs")
+    sg.heard(s, 100.0, "main", None, (1.2, 2.5, "main"), st)
+    sg.heard(s, 100.0 + MEMORY, "main", "upper", None, st)
+    assert sg.allows(s, 100.0 + MEMORY, "main", "upper", st, window_s=W) == (True, "stairs")
     # Placed by a solve on the other floor, it says nothing about where on its own floor it was.
     s2 = {}
-    sg.seen(s2, 100.0, "main", (1.2, 2.5, "upper"), st)
-    assert sg.allows(s2, 101.0, "main", "upper", False, st, window_s=W) == (False, "held")
+    sg.heard(s2, 100.0, "main", "upper", (1.2, 2.5, "upper"), st)
+    assert sg.allows(s2, 101.0, "main", "upper", st, window_s=W) == (False, "held")
 
 
-def test_away_from_the_stairs_a_floor_change_waits_for_every_vote_held_and_then_goes():
+def test_away_from_the_stairs_a_floor_change_waits_for_the_vote_held_and_then_goes():
     st, s = _stairs(), {}
-    sg.seen(s, 0.0, "main", (8.0, 8.0, "main"), st)
-    assert sg.allows(s, 10.0, "main", "upper", False, st, window_s=W) == (False, "held")
-    assert sg.allows(s, 20.0, "main", "upper", True, st, window_s=W) == (False, "held")
-    assert sg.allows(s, 20.0 + HOLD - 1, "main", "upper", True, st, window_s=W) == (False, "held")
-    assert sg.allows(s, 20.0 + HOLD, "main", "upper", True, st, window_s=W) == (True, "lasting")
+    sg.heard(s, 0.0, "main", "upper", (8.0, 8.0, "main"), st)
+    assert sg.allows(s, 0.0, "main", "upper", st, window_s=W) == (False, "held")
+    assert sg.allows(s, HOLD - 1, "main", "upper", st, window_s=W) == (False, "held")
+    assert sg.allows(s, HOLD, "main", "upper", st, window_s=W) == (True, "lasting")
 
 
-def test_a_vote_for_the_old_floor_starts_the_wait_again():
+def test_a_vote_for_the_old_floor_starts_the_wait_again_and_no_vote_does_not():
     st, s = _stairs(), {}
-    assert sg.allows(s, 0.0, "main", "upper", True, st, window_s=W) == (False, "held")
-    assert sg.allows(s, HOLD / 2, "main", "upper", False, st, window_s=W) == (False, "held")
-    assert sg.allows(s, HOLD / 2 + 1, "main", "upper", True, st, window_s=W) == (False, "held")
-    assert sg.allows(s, HOLD + 1, "main", "upper", True, st, window_s=W) == (False, "held")
-    assert sg.allows(s, HOLD / 2 + 1 + HOLD, "main", "upper", True, st, window_s=W) == (True, "lasting")
+    sg.heard(s, 0.0, "main", "upper", None, st)
+    sg.heard(s, HOLD / 2, "main", None, None, st)               # a dropout, a split vote: the wait goes on
+    assert sg.allows(s, HOLD, "main", "upper", st, window_s=W) == (True, "lasting")
+    s = {}
+    sg.heard(s, 0.0, "main", "upper", None, st)
+    s["held_to"] = "upper"                                       # what the coordinator counted of this wait
+    sg.heard(s, HOLD / 2, "main", "main", None, st)              # the vote is back on the shown floor: it ends
+    assert "held_to" not in s and "since" not in s
+    sg.heard(s, HOLD / 2 + 1, "main", "upper", None, st)
+    assert sg.allows(s, HOLD + 1, "main", "upper", st, window_s=W) == (False, "held")
+    assert sg.allows(s, HOLD / 2 + 1 + HOLD, "main", "upper", st, window_s=W) == (True, "lasting")
 
 
 def test_a_robovacs_tag_climbs_no_stairs_and_floors_no_stair_joins_are_as_before():
     st, s = _stairs(), {}
-    sg.seen(s, 0.0, "main", (1.0, 2.0, "main"), st)
-    assert sg.allows(s, 1.0, "main", "upper", False, st, "floor", W) == (False, "held")
-    assert sg.allows({}, 1.0, "main", "__outside__", False, st, window_s=W) == (True, "no_stairs")
-    assert sg.allows({}, 1.0, "basement", "upper", False, st, window_s=W) == (True, "no_stairs")
-    assert sg.allows({}, 1.0, "main", "upper", False, sg.Stairs({}, list(STACK), STACK), window_s=W) == (True, "no_stairs")
+    sg.heard(s, 0.0, "main", "upper", (1.0, 2.0, "main"), st)
+    assert sg.allows(s, 1.0, "main", "upper", st, "floor", W) == (False, "held")
+    assert sg.allows({}, 1.0, "main", "__outside__", st, window_s=W) == (True, "no_stairs")
+    assert sg.allows({}, 1.0, "main", "upper", sg.Stairs({}, STACK), window_s=W) == (True, "no_stairs")
 
 
 def test_replayed_a_flicker_away_from_the_stairs_is_held_and_a_lasting_change_goes_through():
@@ -93,3 +119,13 @@ def test_replayed_a_flicker_away_from_the_stairs_is_held_and_a_lasting_change_go
     assert got[5:5 + int(HOLD / 10)] == ["main"] * int(HOLD / 10) and got[-1] == "upper"
     walked_up = [(t * 10.0, "main" if t < 5 else "upper", (1.2, 2.5) if t < 5 else (1.2, 3.0)) for t in range(10)]
     assert sg.replay(walked_up, st, W, "carried")[5] == "upper"
+
+
+def test_replayed_a_dropout_does_not_start_the_wait_again():
+    """Polls with no floor (the device not heard) in the middle of a lasting change: it goes through on time, as
+    live, where a poll with no vote is the same call (heard with no floor)."""
+    st = _stairs()
+    polls = [(t * 10.0, "main" if t < 5 else ("" if t % 4 == 0 else "upper"), None) for t in range(40)]
+    got = sg.replay(polls, st, W, "carried")
+    assert got[5 + int(HOLD / 10)] == "upper"
+    assert got[5 + int(HOLD / 10) - 1] == "main"

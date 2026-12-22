@@ -2102,7 +2102,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             _calib_pl = self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
             if _calib_pl and hasattr(_calib_pl, "path_loss_by_source"):
-                self._pl_fits = _calib_pl.path_loss_by_source() or {}
+                # With the house's shape in use (house_shape.py), the radio model made with it.
+                _shp = self._shape is not None and (self._shape.slabs is not None or self._shape.heights is not None)
+                self._pl_fits = (_calib_pl.path_loss_by_source(True) if _shp else _calib_pl.path_loss_by_source()) or {}
             else:
                 self._pl_fits = {}
         except Exception:
@@ -3593,7 +3595,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             _abs_z_of = self._shape_abs_z
                             _dev_abs_z = _shape.heights.device_z(
                                 self._floor_bases.get(_best_floor, 0.0), _best_floor,
-                                _ref_xy[0] if _ref_xy else None, _ref_xy[1] if _ref_xy else None, key, None)
+                                _ref_xy[0] if _ref_xy else None, _ref_xy[1] if _ref_xy else None, key, None,
+                                _house_shape.addresses(self._known_objs.get(key)))
                     # ESPresense nodes publish a node-calibrated distance —
                     # use it directly instead of the global path-loss model.
                     # Slab penalty translates to distance space as a
@@ -4336,17 +4339,6 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if _still is not None:
                 _still_watch.vote(_still, candidate)
 
-        # ── The stairs (positioning_stairs, stairs_gate.py) ─────────────────
-        # Where this poll placed it, on the floor it is shown on: at the stairs or not. A poll whose room is on that
-        # floor ends any wait for another.
-        if self._shape is not None and self._shape.stairs is not None:
-            _sg_st = self._stairs_state.setdefault(key, {})
-            _shown_fl = _room_to_floor.get(self._confirmed_room.get(key) or "", "")
-            if _spatial_xy is not None:
-                _stairs_gate.seen(_sg_st, _t_now, _shown_fl, _spatial_xy, self._shape.stairs)
-            if not candidate or _room_to_floor.get(candidate, "") == _shown_fl:
-                _sg_st.pop("since", None)
-
         # ── A clear move ─────────────────────────────────────────────────────
         # This poll's room is a clear move when its strongest scanner leads the
         # shown room's by _CLEAR_LEAD_DB (and the solved position, if there is
@@ -4392,6 +4384,13 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _clear_move = _clear_n >= _fast_n
             if _clear_move:
                 top_room, top_count = candidate, counts.get(candidate, 0)
+            # The stairs (positioning_stairs, stairs_gate.heard): where this poll placed it, and the floor the vote
+            # names by the usual threshold (none: a split vote), as the house's own test replays a poll.
+            if self._shape is not None and self._shape.stairs is not None:
+                _stairs_gate.heard(self._stairs_state.setdefault(key, {}), _t_now,
+                                   _room_to_floor.get(confirmed or "", ""),
+                                   _room_to_floor.get(top_room) if top_count >= vote_threshold or _clear_move else None,
+                                   _spatial_xy, self._shape.stairs)
             # A pinned object's room is its pin's (_async_poll puts it there
             # and reports that change): what the vote says is never a change.
             if (top_count >= vote_threshold or _clear_move) and key not in self._pin_rooms:
@@ -4487,12 +4486,13 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                 _is_rapid, _is_distant, _is_cross_floor, top_count, len(votes), _required,
                             )
                         # The stairs as the way between floors (positioning_stairs, where this house's test chose
-                        # it): away from them, every vote must say the new floor, held (stairs_gate.allows).
+                        # it): away from them, the vote must have named the new floor for a while (stairs_gate.allows).
                         if not _vg_block and _is_cross_floor and self._shape is not None and self._shape.stairs is not None:
                             _sg_st = self._stairs_state.setdefault(key, {})
                             _sg_ok, _sg_why = _stairs_gate.allows(
-                                _sg_st, _now_mono, _conf_fl, _top_fl, bool(votes) and all(_room_to_floor.get(v) == _top_fl for v in votes),
-                                self._shape.stairs, self._shape.class_of(key), self._shape.window_s)
+                                _sg_st, _now_mono, _conf_fl, _top_fl, self._shape.stairs,
+                                self._shape.class_of(key, _house_shape.addresses(self._known_objs.get(key))),
+                                self._shape.window_s)
                             if not _sg_ok:
                                 _vg_block = True
                                 if _sg_st.get("held_to") != _top_fl:
@@ -4501,7 +4501,6 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                         self._shape_did.append("held")
                             else:
                                 _stairs_gate.moved(_sg_st)
-                                _sg_st.pop("held_to", None)
                                 if _sg_why in ("stairs", "lasting") and self.is_identified_object(key):
                                     self._shape_did.append(_sg_why)
                     if not _vg_block:
@@ -4948,9 +4947,11 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
         cal = self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
         radio = (getattr(cal, "data", None) or {}).get("radio") or {}
+        # The rooms, their raises, the floors and the stairs are in radio["shape"] (house_shape.Inputs.sig): nothing of
+        # them is worked out again here each poll. The receivers' places and heights are compared as they are.
         of = (radio.get("made"), radio.get("shape"), _house_shape.wanted(st), repr(st.get("device_heights")),
-              st.get("assumed_device_height_m"), st.get("room_change_delay_s"),
-              hash(repr((model.room_geometry_m(), model.room_meta(), self._scanner_positions))))
+              st.get("assumed_device_height_m"), st.get("room_change_delay_s"), self._scanner_positions,
+              self._scanner_abs_z)
         if of == self._shape_of:
             return
         self._shape_of = of

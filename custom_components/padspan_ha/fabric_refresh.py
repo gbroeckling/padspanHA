@@ -22,7 +22,10 @@ With positioning_floor_choice on the same run also asks what this house should w
 (floor_choice.judge): "floors", beside the rest. Off, that is neither worked out nor kept. The same for the floors
 charged only where they are, the rooms' raises and devices' heights, and the stairs as the way between floors
 (house_shape.py: "floor_loss", "heights", "stairs", each only while its choice is on, "shape" what they were worked
-out from); the radio model and the floor choice are then made with the ones the test chose.
+out from). The floor choice is then judged with the ones the test chose, and the radio model made with them is kept
+apart, "shaped": {"rx", "level", "house"}: "rx", "level" and "house" stay the model made without them, so a choice
+switched off, or an older PadSpan reading the store, finds the model it solves with (CalibrationStore
+path_loss_by_source(shaped)). A choice switched off makes the model again, as any other change of what it came from.
 
 What is in use is kept in the calibration store beside the points it came from, "radio": {"kind", "sig", "made",
 "since", "visits", "scores", "before"} and, for the visits kinds, "rx", "level" and "house". It is worked out from the
@@ -130,7 +133,7 @@ def watch(coord: Any) -> None:
         # The house_shape choices switched on: what their answers were worked out from ("" with all of them off).
         extra = shape_sig(hass, mdl)
         r = radio(hass)
-        if sig == r.get("sig") and ("floors" in r or not floors_on(hass)) and (not extra or r.get("shape") == extra):
+        if sig == r.get("sig") and ("floors" in r or not floors_on(hass)) and (r.get("shape") or "") == extra:
             st["sig"] = sig + extra
             return
         if sig + extra != st.get("sig"):
@@ -183,7 +186,8 @@ def shape_sig(hass, mdl: Any) -> str:
         from .presence_rules import room_change_delay_s  # noqa: PLC0415
         from .device_heights import clean  # noqa: PLC0415
         # The same inputs house_shape.async_inputs reads for the run, so the same answer is asked for once.
-        inp = hs.Inputs(geometry={}, room_meta=dict(mdl.room_meta() or {}), bases={}, stack={}, pieces=pieces,
+        inp = hs.Inputs(geometry=mdl.room_geometry_m() or {}, room_meta=dict(mdl.room_meta() or {}),
+                        bases=dict(mdl.floor_base_elevations_m() or {}), stack=dict(mdl.floor_stack_index() or {}), pieces=pieces,
                         carried_m=hs.carried_m(st), classes=clean(st.get("device_heights")),
                         robots=hs.robot_tags(hass), window_s=room_change_delay_s(st), on=on)
         return "." + inp.sig()
@@ -218,17 +222,23 @@ def work(points: list[dict], site: Any, geometry: dict, readings: list[dict], ex
     kind, why = fj.choose(res, current)
     out: dict[str, Any] = {"kind": kind, "why": why, "by": fj.deciding(res),
                            "scores": {s: v.get(kind) for s, v in res.items()}, "before": {s: v.get(current) for s, v in res.items()}}
+    shaped = site
     if shape is not None and shape.on:
-        got, site = hs.judge_all(points, site, geometry, readings, excluded, kind, shape, res, cleans)
+        got, shaped = hs.judge_all(points, site, geometry, readings, excluded, kind, shape, res, cleans)
         out.update(got)
     if kind in VISITS_KINDS and why != "too_few":
         vs = [v for v in rm.visits(points, excluded) if kind == "visits_robot" or not v["robot"]]
-        tm = rm.terms(vs, site)
-        model = rm.solve(rm.cells(vs, tm), site)
-        out.update(visits=len(vs), rx={s: [*v, rm.r_squared(vs, tm, model, s)] for s, v in model["rx"].items()},
-                   level=model["level"], house=model["house"])
+
+        def made(s: Any) -> dict[str, Any]:
+            tm = rm.terms(vs, s)
+            model = rm.solve(rm.cells(vs, tm), s)
+            return {"rx": {src: [*v, rm.r_squared(vs, tm, model, src)] for src, v in model["rx"].items()},
+                    "level": model["level"], "house": model["house"]}
+        out.update(visits=len(vs), **made(site))
+        if shaped is not site:
+            out["shaped"] = made(shaped)
     if floors:
-        out["floors"] = fc.judge(points, site, geometry, kind=kind, readings=readings, excluded=excluded)
+        out["floors"] = fc.judge(points, shaped, geometry, kind=kind, readings=readings, excluded=excluded)
     return out
 
 
@@ -243,10 +253,12 @@ def moved_on(old: dict, new: dict, geo_changed: bool) -> bool:
         a, b = old.get(k) or {}, new.get(k) or {}
         if bool(a.get("use")) != bool(b.get("use")) or (b.get("use") and a.get("db") != b.get("db")):
             return True
-    a, b = old.get("rx") or {}, new.get("rx") or {}
+    # The model positions solve with: the one made with the house's shape where that is used (work: "shaped").
+    o, n = old.get("shaped") or old, new.get("shaped") or new
+    a, b = o.get("rx") or {}, n.get("rx") or {}
     for s in set(a) & set(b):
         if max(a[s][2], b[s][2]) >= rm.MIN_SENDER and (
-                abs(a[s][0] + old["house"] - b[s][0] - new["house"]) >= SHIFT_DB or abs(a[s][1] - b[s][1]) >= SHIFT_N):
+                abs(a[s][0] + o["house"] - b[s][0] - n["house"]) >= SHIFT_DB or abs(a[s][1] - b[s][1]) >= SHIFT_N):
             return True
     return False
 
@@ -327,6 +339,7 @@ def summary(hass) -> dict[str, Any] | None:
     on = hs.wanted(getattr(hass.data.get(DOMAIN, {}).get(DATA_SETTINGS), "data", None) or {})
     for k in on:        # house_shape.py, each only while its choice is on
         if isinstance(r.get(k), dict):
-            out[k] = {f: r[k].get(f) for f in ("use", "why", "db", "learnt", "polls", "before", "after")
+            out[k] = {f: r[k].get(f) for f in ("use", "why", "db", "learnt", "from_fit", "with_floor_loss", "polls",
+                                               "cleans", "days", "fixed", "held", "crossings", "people", "before", "after")
                       if f in r[k]}
     return out

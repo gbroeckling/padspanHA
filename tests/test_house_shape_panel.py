@@ -32,7 +32,8 @@ def ran() -> dict:
 
 @pytest.mark.parametrize("case", ["three_rows", "rows_say_off_by_default", "robovac_not_robot", "height_select", "height_note_off",
                                   "height_saves_whole_map", "height_back_to_default_removes_it", "height_note_on",
-                                  "no_row_for_a_light", "model_words", "model_words_none", "model_words_too_few"])
+                                  "no_row_for_a_light", "model_words", "model_words_none", "model_words_too_few",
+                                  "stairs_both_sides", "heights_judged_with_floor_loss", "prior_not_learnt"])
 def test_the_module_runs(ran, case):
     assert ran[case]["ok"], ran[case]["detail"]
 

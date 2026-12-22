@@ -303,7 +303,7 @@ async def test_the_preview_says_what_live_positions_would_do_by_the_one_test(hom
     from custom_components.padspan_ha import fabric_judge as fj
     seen = []
     site = SimpleNamespace(positions={s: (*xy, "main") for s, xy in RX.items()}, abs_z={}, floor_bases={})
-    home.hass.data[DOMAIN]["presence_coordinator"] = SimpleNamespace(spatial_site=lambda src, walls=None: site)
+    home.hass.data[DOMAIN]["presence_coordinator"] = SimpleNamespace(spatial_site=lambda src, walls=None, shaped=False: site)
 
     def _judge(points, s, at, **kw):
         seen.append((len(points), s.positions["e"][:2], kw.get("leave")))

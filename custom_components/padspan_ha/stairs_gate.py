@@ -9,10 +9,15 @@ The owner, 2026-12-21 (House mapping hard cases, build 2). A floor change was he
 been in its room. People change floors on the stairs, so with positioning_stairs on:
 
   at the stairs   a device placed within NEAR_M of a stair's footprint, on the floor it is shown on, within the last
-                  MEMORY_WINDOWS vote windows, changes floor as it always did
-  anywhere else   a change to a floor the stairs lead to waits until every vote in the window says that floor, and has
-                  said it for HOLD_WINDOWS vote windows. Never refused: a missed stair, a restart, a device carried
-                  while PadSpan was not listening, all come right once the evidence has held
+                  MEMORY_WINDOWS vote windows, changes floor as it always did (to any floor that stair leads to, also
+                  through the floors beyond it)
+  anywhere else   a change to a floor the stairs lead to waits until the room vote has named that floor, by the house's
+                  usual threshold, for HOLD_WINDOWS vote windows. A poll whose vote names no room (a dropout, a split
+                  vote) neither ends nor restarts the wait; only a vote for the floor it is shown on ends it. As the
+                  usual vote names a new floor about half a window after a move, a change away from the stairs shows
+                  about HOLD_WINDOWS and a half windows after it. Never refused: a missed stair, a restart, a device
+                  carried while PadSpan was not listening, a device no solve places, all come right once the vote has
+                  held
   on the floor    a device whose height class is "floor" (device_heights.py: a robovac's tag) climbs no stairs: being
                   near them is no reason, it always waits
 
@@ -20,17 +25,22 @@ The rule and where its numbers come from (one rule for every house; nothing here
 
   - Kim, Kim & Li 2021 (a room-state filter whose moves follow the building): a move the building does not offer gets a
     probability "much smaller than" a connected one, never zero. Here the connected move is a floor change at the
-    stairs, and it needs what a floor change always needed. A floor change elsewhere needs every vote of a window,
-    HOLD_WINDOWS windows in a row: three times the evidence, held, instead of a majority once.
+    stairs, and it needs what a floor change always needed. A floor change elsewhere needs the same vote held
+    HOLD_WINDOWS windows in a row instead of once.
   - The times are the house's own: one vote window is its Room Change Delay (room_change_delay_s), the time a room
     change takes to be believed there. MEMORY_WINDOWS: from the last place at the stairs, a floor change has that many
     windows to show (one to climb and be heard on the new floor, one to be voted in, one spare for a missed poll).
   - NEAR_M: a stair's footprint and its landing. Building codes ask for a landing at least as deep as the stair is
     wide, 36 in (0.91 m) at the least (IRC R311.7.6); 1.2 m is a usual one.
 
-Floors no drawn stair joins (outdoors, or a house with no stairs drawn) are as before. The stairs are Live Aboard's
-(house3d pieces, recipe kind "stairs"): a stair stands on its floor and reaches to_floor (none: the next one up); its
-footprint is at the stairs on both. Nothing here is stored beyond each device's last few minutes.
+The stairs are Live Aboard's (house3d pieces, recipe kind "stairs"), read in the floor order floor_loss.stairs_between
+reads them: a stair joins places in the floor stack (the floors of one storey are one place), from the floor it stands
+on to to_floor (none: the next one up); its footprint is at the stairs on both. Two floors are joined where any chain
+of stairs goes between them. Floors no drawn stair joins (outdoors, or a house with no stairs drawn) are as before.
+
+Live positions (presence_coordinator) and the house's own test (replay) take each poll through the same two calls:
+heard (where the poll placed it, and the floor the vote names) and, where the vote would change the floor, allows.
+Nothing here is stored beyond each device's last few minutes.
 """
 
 from __future__ import annotations
@@ -38,11 +48,9 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from .subzones import piece_footprint
-
 NEAR_M = 1.2                 # a stair's landing: this close to its footprint is at the stairs
 MEMORY_WINDOWS = 3           # ...and counts for this many vote windows after
-HOLD_WINDOWS = 3             # a floor change away from the stairs: every vote has said it this many windows
+HOLD_WINDOWS = 3             # a floor change away from the stairs: the vote has named it this many windows
 MIN_WINDOW_S = 20.0          # a vote window shorter than this (a Room Change Delay of a poll or two) counts as this
 
 
@@ -71,61 +79,87 @@ def _dist_to_poly(x: float, y: float, pts: list) -> float:
 
 
 class Stairs:
-    """Each stair's footprint and the floors it joins."""
+    """Each stair's footprint and the places in the floor stack it joins (floor_loss.stairs_between). outdoor: a
+    floor_id -> bool; an outdoor floor is joined to none."""
 
-    def __init__(self, pieces: Any, floors: list[str] | tuple[str, ...], stack_idx: dict[str, int]) -> None:
-        order = sorted((f for f in floors if f in stack_idx), key=lambda f: (stack_idx[f], f))
-        self.flights: list[tuple[str, str, list[list[float]]]] = []
-        items = pieces.values() if isinstance(pieces, dict) else (pieces or ())
-        for p in items:
-            r = (p or {}).get("recipe") if isinstance(p, dict) else None
-            if not isinstance(r, dict) or r.get("kind") != "stairs":
-                continue
-            lo = str(p.get("floor_id") or "")
-            to = str((r.get("params") or {}).get("to_floor") or "") if isinstance(r.get("params"), dict) else ""
-            if not to and lo in stack_idx:
-                to = next((f for f in order if stack_idx[f] == stack_idx[lo] + 1), "")
-            if not lo or not to or to == lo:
-                continue
-            try:
-                self.flights.append((lo, to, piece_footprint(p)))
-            except (TypeError, ValueError):
-                continue
+    def __init__(self, pieces: Any, stack_idx: dict[str, int], outdoor: Any = None) -> None:
+        from .floor_loss import stairs_between  # noqa: PLC0415
+        out = outdoor or (lambda _f: False)
+        self.stack: dict[str, int] = {str(f): int(i) for f, i in (stack_idx or {}).items() if not out(f)}
+        self.flights: list[tuple[int, int, list[list[float]]]] = stairs_between(pieces, self.stack)
+        self._next: dict[int, set[int]] = {}
+        for lo, hi, _f in self.flights:
+            self._next.setdefault(lo, set()).add(hi)
+            self._next.setdefault(hi, set()).add(lo)
+
+    def _beyond(self, start: int, without: int | None = None) -> set[int]:
+        """The places a chain of stairs reaches from start (start among them), never passing through without."""
+        seen_, todo = {start}, [start]
+        while todo:
+            for j in self._next.get(todo.pop(), ()):
+                if j not in seen_ and j != without:
+                    seen_.add(j)
+                    todo.append(j)
+        return seen_
+
+    def place(self, floor_id: str) -> int | None:
+        return self.stack.get(str(floor_id or ""))
 
     def joins(self, a: str, b: str) -> bool:
-        """Whether a drawn stair goes between these two floors."""
-        return any({lo, to} == {a, b} for lo, to, _f in self.flights)
+        """Whether a drawn stair, or a chain of them, goes between these two floors."""
+        ia, ib = self.place(a), self.place(b)
+        return ia is not None and ib is not None and ia != ib and ib in self._beyond(ia)
 
-    def near(self, floor_id: str, x: float, y: float) -> set[str]:
-        """The floors a stair at (x, y) on this floor leads to (at either of its ends); empty: not at the stairs."""
-        return {to if floor_id == lo else lo for lo, to, foot in self.flights
-                if floor_id in (lo, to) and _dist_to_poly(x, y, foot) <= NEAR_M}
+    def near(self, floor_id: str, x: float, y: float) -> set[int]:
+        """The places a stair at (x, y) on this floor leads to (at either of its ends, and on through the stairs
+        beyond it); empty: not at the stairs."""
+        i = self.place(floor_id)
+        out: set[int] = set()
+        if i is None:
+            return out
+        for lo, hi, foot in self.flights:
+            if i in (lo, hi) and _dist_to_poly(x, y, foot) <= NEAR_M:
+                out |= self._beyond(hi if i == lo else lo, without=i)
+        return out
 
 
-def seen(state: dict, now: float, shown_floor: str, place: tuple[float, float, str] | None, stairs: Stairs) -> None:
-    """One poll: the device's place this poll (x, y, floor) or None. Only a place on the floor it is shown on counts:
-    a solve on another floor says nothing about where on its own floor it was."""
+def _end(state: dict) -> None:
+    for k in ("to", "since", "held_to"):
+        state.pop(k, None)
+
+
+def heard(state: dict, now: float, shown_floor: str, vote_floor: str | None,
+          place: tuple[float, float, str] | None, stairs: Stairs) -> None:
+    """One poll. place: where it placed the device (x, y, floor) or None; only a place on the floor it is shown on
+    counts (a solve on another floor says nothing about where on its own floor it was). vote_floor: the floor the room
+    vote names by the house's usual threshold, None where it names none (a dropout, a split vote): the wait goes on
+    as it was. A vote for the shown floor ends any wait (and what was counted of it, held_to); one for another floor
+    starts the wait for it, or keeps it."""
     if place is not None and place[2] == shown_floor:
         for to in stairs.near(place[2], place[0], place[1]):
             state.setdefault("near", {})[to] = now
+    if not vote_floor:
+        return
+    if vote_floor == shown_floor:
+        _end(state)
+    elif state.get("to") != vote_floor:
+        _end(state)
+        state["to"], state["since"] = vote_floor, now
 
 
-def allows(state: dict, now: float, shown_floor: str, new_floor: str, all_votes: bool, stairs: Stairs,
-           cls: str = "carried", window_s: float = 40.0) -> tuple[bool, str]:
-    """Whether a change from shown_floor to new_floor may go through now, and why: "no_stairs" (no stair joins them:
-    as before), "stairs" (it was at the stairs lately), "held" (not yet: strong evidence must hold), "lasting" (away
-    from the stairs, every vote has said the new floor long enough). all_votes: every vote in the window names a room
-    on new_floor; window_s: the house's vote window (limits). The state keeps when that began."""
+def allows(state: dict, now: float, shown_floor: str, new_floor: str, stairs: Stairs, cls: str = "carried",
+           window_s: float = 40.0) -> tuple[bool, str]:
+    """Whether a change from shown_floor to new_floor, the floor the vote names (heard first), may go through now, and
+    why: "no_stairs" (no stair joins them: as before), "stairs" (it was at the stairs lately), "held" (not yet),
+    "lasting" (away from the stairs, the vote has named the new floor long enough). window_s: the house's vote window
+    (limits)."""
     if not shown_floor or not new_floor or shown_floor == new_floor or not stairs.joins(shown_floor, new_floor):
-        state.pop("since", None)
         return True, "no_stairs"
     memory_s, hold_s = limits(window_s)
-    if cls != "floor" and now - float((state.get("near") or {}).get(new_floor, -math.inf)) <= memory_s:
+    if cls != "floor" and now - float((state.get("near") or {}).get(stairs.place(new_floor), -math.inf)) <= memory_s:
         return True, "stairs"
-    if not all_votes:
-        state.pop("since", None)
-        return False, "held"
     if state.get("to") != new_floor or "since" not in state:
+        _end(state)
         state["to"], state["since"] = new_floor, now
     if now - float(state["since"]) >= hold_s:
         return True, "lasting"
@@ -134,29 +168,24 @@ def allows(state: dict, now: float, shown_floor: str, new_floor: str, all_votes:
 
 def moved(state: dict) -> None:
     """The floor changed: what was being waited for is done."""
-    state.pop("since", None)
-    state.pop("to", None)
+    _end(state)
 
 
 def replay(polls: list[tuple[float, str, tuple[float, float] | None]], stairs: Stairs, window_s: float, cls: str,
            start: str | None = None) -> list[str]:
-    """A device's published floors (time, floor, place or None), in order, with the gate on top: the floor it would
-    have been shown on at each. The first poll's floor (or start) is where it begins. For the house's own test of the
-    gate (stairs_judge) and the owner's offline check."""
+    """A device's published floors (time, floor or "" for a poll with none, place or None), in order, with the gate
+    on top: the floor it would have been shown on at each. A published floor is the room vote's (by the usual
+    threshold) as the gate reads it live. It begins on start, else the first poll's floor. For the house's own test of
+    the gate (house_shape.judge_stairs) and the owner's offline check."""
     st: dict[str, Any] = {}
-    shown = start if start is not None else (polls[0][1] if polls else "")
+    shown = start if start is not None else next((f for _t, f, _xy in polls if f), "")
     out: list[str] = []
-    last: list[tuple[float, str]] = []
     for t, fl, xy in polls:
-        last = [(a, f) for a, f in last if t - a < max(MIN_WINDOW_S, window_s)] + [(t, fl)]
-        if xy is not None:
-            seen(st, t, shown, (xy[0], xy[1], fl), stairs)
+        heard(st, t, shown, fl or None, (xy[0], xy[1], fl) if xy is not None and fl else None, stairs)
         if fl and fl != shown:
-            ok, _why = allows(st, t, shown, fl, all(f == fl for _a, f in last), stairs, cls, window_s)
+            ok, _why = allows(st, t, shown, fl, stairs, cls, window_s)
             if ok:
                 shown = fl
                 moved(st)
-        elif fl == shown:
-            st.pop("since", None)
         out.append(shown)
     return out

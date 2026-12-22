@@ -18,6 +18,11 @@ With positioning_heights on:
              window): carried (the house's carry height, the default), floor (a robovac's tag: the default for every
              robovac's tag), table (on a table or shelf) or ceiling (just under its room's ceiling)
 
+A device goes by several names: its object key (ble:<address>, ibeacon:<uuid>:<major>:<minor>, ...), its addresses
+(the object's address and all_addresses), and a calibration point's device_id (a robovac's tag: its bare address). A
+robovac's tag (its walker's, bare) is matched on all of them (names), as robot_beacon._estimate finds its object.
+A room's raise is read as Live Aboard keeps it (model_store.room_raise: -1.5 to 3 m).
+
 A calibration point keeps the height it was taken at (its device_height_m); only a point without one takes its
 device's class. Nothing here is stored and no point is changed.
 """
@@ -54,6 +59,26 @@ def _num(v: Any) -> float | None:
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
 
 
+def raise_of(meta: Any) -> float:
+    """A room's raise (room_meta floor_raise_m) as Live Aboard keeps it (model_store.room_raise), 0 where none."""
+    from .model_store import room_raise  # noqa: PLC0415
+    return (room_raise(meta.get("floor_raise_m")) or 0.0) if isinstance(meta, dict) else 0.0
+
+
+def names(key: Any, addresses: Any = ()) -> list[str]:
+    """Every name a device goes by, upper case, its key's first: the key, each address, and each of them bare and
+    as a ble: key ("BLE:AA:.." and "AA:.." are the same device)."""
+    out: list[str] = []
+    for a in (key, *(addresses or ())):
+        a = str(a or "").strip().upper()
+        if not a:
+            continue
+        for n in (a, a[4:] if a.startswith("BLE:") else "BLE:" + a):
+            if n and n not in out:
+                out.append(n)
+    return out
+
+
 class Heights:
     """The house's raised rooms, and each device's class. carried_m: the house's carry height; classes: the owner's
     choices (device_heights); robots: the robovacs' tags (their class is floor unless the owner chose)."""
@@ -62,7 +87,7 @@ class Heights:
                  robots: Any = (), floor_gaps: dict[str, float] | None = None) -> None:
         self.carried_m = float(carried_m)
         self.classes = {str(k).upper(): c for k, c in clean(classes).items()}
-        self.robots = {str(k).upper() for k in robots or () if k}
+        self.robots = {n for k in robots or () for n in names(k)}
         self.gaps = dict(floor_gaps or {})
         meta = room_meta if isinstance(room_meta, dict) else {}
         self._rooms: dict[str, list[tuple[dict, float, float | None]]] = {}
@@ -70,8 +95,7 @@ class Heights:
             if not isinstance(g, dict):
                 continue
             m = meta.get(name) if isinstance(meta.get(name), dict) else {}
-            self._rooms.setdefault(str(g.get("floor_id") or ""), []).append(
-                (g, _num(m.get("floor_raise_m")) or 0.0, _num(m.get("height_m"))))
+            self._rooms.setdefault(str(g.get("floor_id") or ""), []).append((g, raise_of(m), _num(m.get("height_m"))))
 
     @property
     def raised(self) -> bool:
@@ -92,11 +116,14 @@ class Heights:
         r = self._room(floor_id, x, y)
         return r[1] if r else 0.0
 
-    def class_of(self, key: str | None) -> str:
-        k = str(key or "").upper()
-        if k in self.classes:
-            return self.classes[k]
-        return "floor" if k and (k in self.robots or k == "ROBOT") else DEFAULT
+    def class_of(self, key: str | None, addresses: Any = ()) -> str:
+        """A device's class: the owner's choice under any of its names (names), else floor for a robovac's tag,
+        else carried. addresses: the object's (its address and all_addresses), where it is an object."""
+        ns = names(key, addresses)
+        for n in ns:
+            if n in self.classes:
+                return self.classes[n]
+        return "floor" if any(n in self.robots or n == "ROBOT" for n in ns) else DEFAULT
 
     def height(self, cls: str, floor_id: str = "", x: float | None = None, y: float | None = None) -> float:
         """A class's height above its room's floor."""
@@ -111,10 +138,10 @@ class Heights:
         return self.carried_m
 
     def device_z(self, base: float, floor_id: str, x: float | None, y: float | None, key: str | None = None,
-                 own: float | None = None) -> float:
+                 own: float | None = None, addresses: Any = ()) -> float:
         """A device's height above the house's zero: its floor's base, its room's raise, and its own height (own: a
         calibration point's, kept as it was taken), else its class's."""
-        h = own if own is not None else self.height(self.class_of(key), floor_id, x, y)
+        h = own if own is not None else self.height(self.class_of(key, addresses), floor_id, x, y)
         return base + self.raise_at(floor_id, x, y) + h
 
     def receivers_z(self, abs_z: dict[str, float], positions: dict[str, tuple]) -> dict[str, float]:

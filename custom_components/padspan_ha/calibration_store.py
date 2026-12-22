@@ -1069,15 +1069,17 @@ class CalibrationStore:
                 out[src] = {**fit, "scanner_name": src}
         return out
 
-    def _radio_fits(self) -> dict[str, dict] | None:
+    def _radio_fits(self, shaped: bool = False) -> dict[str, dict] | None:
         """The radio model's numbers per receiver where the house's test chose it (fabric_refresh.py), {} where the test
-        chose none, or None: the lines are in use."""
+        chose none, or None: the lines are in use. shaped: positions solve with the house's shape (house_shape.py),
+        so the model made with it where there is one ("shaped"); else the one made without it."""
         radio = self.data.get("radio")
         if not isinstance(radio, dict) or radio.get("why") == "too_few" and not radio.get("rx"):
             return None
         if radio.get("kind") == "default":
             return {}
-        rx, house = radio.get("rx"), radio.get("house")
+        made = radio.get("shaped") if shaped and isinstance(radio.get("shaped"), dict) else radio
+        rx, house = made.get("rx"), made.get("house")
         if radio.get("kind") not in ("visits", "visits_robot") or not isinstance(rx, dict) or not isinstance(house, (int, float)):
             return None
         return {src: {"rssi_1m": round(house + v[0], 1), "n": float(v[1]), "points": int(v[2]), "r_squared": float(v[3])}
@@ -1092,7 +1094,7 @@ class CalibrationStore:
         return {src: {"n": f["n"], "rssi_1m": f["rssi_1m"], "r_squared": f["r_squared"], "point_count": f["points"],
                       "units": "m", "scanner_name": src} for src, f in fits.items() if src in positions}
 
-    def path_loss_by_source(self) -> dict[str, dict]:
+    def path_loss_by_source(self, shaped: bool = False) -> dict[str, dict]:
         """Physical per-scanner path-loss parameters from metre-space fits.
 
         Reads the fits stored per source by compute_model() and returns
@@ -1100,15 +1102,17 @@ class CalibrationStore:
         metre-unit fits with >= 5 points and sane values
         (rssi_1m in [-90, -30] dBm, n in [1.5, 4.5]).
         Consumed by the presence coordinator for distance conversion.
-        Where the house's own test chose the radio model (or none), that.
+        Where the house's own test chose the radio model (or none), that. shaped: positions solve with the house's
+        shape (house_shape.py, the coordinator's), so the model made with it (_radio_fits).
         """
-        fits = self._radio_fits()
+        fits = self._radio_fits(shaped)
         if fits is not None:
             out = {src: {"rssi_1m": f["rssi_1m"], "n": f["n"], "points": f["points"]} for src, f in fits.items()}
             # A placed receiver the model has no reading of yet is read at the house's usual strength too, as the
             # model's test reads it (radio_model.fits): beside the others at the settings' own number it sat a house's
             # whole difference nearer or farther.
-            house = (self.data.get("radio") or {}).get("house")
+            radio = self.data.get("radio") or {}
+            house = ((radio.get("shaped") if shaped and isinstance(radio.get("shaped"), dict) else None) or radio).get("house")
             if out and isinstance(house, (int, float)):
                 n0 = self._default_n()
                 for src in (self._model.scanner_positions_m() if self._model else {}):

@@ -23,10 +23,13 @@ An Open (Loft) edge needs nothing of its own: PadSpan draws a drop behind one on
 
 A path from a receiver to a device crosses each floor between them at one spot: where the straight line between the
 two reaches that floor's height (the room's raise above it counted). The floor is charged there unless the spot is
-over a hole. A place not known (the first look of a solve) is charged every floor, at the house's value.
+over a hole. A place not known (the first look of a solve) is charged every floor, at the house's value. What each
+floor is at a spot is worked out once per GRID_M square (at its middle) and kept, for live positions ask it for every
+receiver of every device each poll; away from every hole nothing is worked out at all.
 
 How much (learn): the house's own calibration visits (radio_model.visits) are fitted again with each value from
-DB_MIN to DB_MAX, and the value whose fit explains the readings best, leaning on PRIOR_DB as PRIOR_SD_DB of spread
+DB_MIN to DB_MAX (the floors each reading crosses worked out once: the loss is the value times them), and the value
+whose fit explains the readings best, leaning on PRIOR_DB as PRIOR_SD_DB of spread
 would, is this house's. Too few readings through a real floor (MIN_ROWS): the prior. Nothing here is stored, and no
 point is changed: fabric_refresh.py keeps the value beside the radio model, and fabric_judge.py decides whether
 positions use it at all.
@@ -46,6 +49,8 @@ DB_MIN, DB_MAX, DB_STEP = 2.0, 15.0, 0.5
 FLAT_DB = 10.0               # what every floor cost before (radio_model.SLAB_DB)
 RISE_TOL_M = 0.3             # a room rises into the floor above when its top passes that floor's base by this
 MIN_ROWS = 20                # readings through a real floor a house needs before its own value is learnt
+GRID_M = 0.1                 # what a floor is at a spot is kept per square this wide
+GRID_MAX = 200_000           # ...at most this many squares kept (then begun again)
 
 
 def _inside(x: float, y: float, pts: list) -> bool:
@@ -102,6 +107,7 @@ class Slabs:
 
     def __init__(self, geometry: dict, room_meta: dict, floor_bases: dict[str, float], stack_idx: dict[str, int],
                  pieces: Any = None, db: float = PRIOR_DB, outdoor: Any = None) -> None:
+        from .device_heights import raise_of  # noqa: PLC0415
         self.db = float(db)
         self.stack_idx = dict(stack_idx or {})
         out = outdoor or (lambda f: False)
@@ -122,7 +128,7 @@ class Slabs:
             if i is None or out(fl) or fl not in bases:
                 continue
             m = meta.get(name) if isinstance(meta.get(name), dict) else {}
-            rz = _num(m.get("floor_raise_m")) or 0.0
+            rz = raise_of(m)
             h = _num(m.get("height_m"))
             rooms.append((i, g, rz, bases[fl] + rz + h if h is not None else math.inf))
         # Over each floor (k: the floor between place k and k + 1): the rooms standing on it, and the rooms below
@@ -135,8 +141,24 @@ class Slabs:
             self.upper[k] = [(g, rz) for i, g, rz, _t in rooms if i == k + 1]
             self.rises[k] = [g for i, g, _rz, top in rooms if i <= k and math.isfinite(top) and top >= level[k + 1] + RISE_TOL_M]
         self.stairs = stairs_between(pieces, self.stack_idx)
+        self._raised = {k: any(rz for _g, rz in ups) for k, ups in self.upper.items()}
+        # Per floor (k), the box round its holes: a spot outside it is under a real floor, worked out at once.
+        self._box: dict[int, tuple[float, float, float, float]] = {}
+        for k in self.upper:
+            pts = [p for lo, hi, foot in self.stairs if lo <= k < hi for p in foot]
+            for g in self.rises.get(k, ()):
+                if g.get("type") == "circle":
+                    cx, cy, r = float(g.get("cx_m") or 0.0), float(g.get("cy_m") or 0.0), float(g.get("r_m") or 0.0)
+                    pts += [(cx - r, cy - r), (cx + r, cy + r)]
+                else:
+                    pts += list(g.get("points_m") or ())
+            if pts:
+                self._box[k] = (min(float(p[0]) for p in pts), min(float(p[1]) for p in pts),
+                                max(float(p[0]) for p in pts), max(float(p[1]) for p in pts))
+        self._cells: dict[tuple[int, int, int], tuple[float, bool]] = {}
 
     def with_db(self, db: float) -> "Slabs":
+        """The same floors at another value (what is kept of them shared: it does not depend on the value)."""
         s = copy.copy(self)
         s.db = float(db)
         return s
@@ -146,8 +168,30 @@ class Slabs:
         """Whether this house has a hole in any floor at all."""
         return bool(self.stairs) or any(self.rises.values())
 
+    def _cell(self, k: int, x: float, y: float) -> tuple[float, bool]:
+        """(the raise of the room above at (x, y), whether the floor has a hole there) for the floor between place k
+        and k + 1, kept per GRID_M square (at its middle); outside the box round its holes, at once."""
+        ix, iy = math.floor(x / GRID_M), math.floor(y / GRID_M)
+        got = self._cells.get((k, ix, iy))
+        if got is None:
+            cx, cy = (ix + 0.5) * GRID_M, (iy + 0.5) * GRID_M
+            got = (self._raise_above(k, cx, cy), self.open_at(k, cx, cy))
+            if len(self._cells) >= GRID_MAX:
+                self._cells.clear()
+            self._cells[(k, ix, iy)] = got
+        return got
+
+    def _open(self, k: int, x: float, y: float) -> bool:
+        b = self._box.get(k)
+        if b is None or not (b[0] - GRID_M <= x <= b[2] + GRID_M and b[1] - GRID_M <= y <= b[3] + GRID_M):
+            return False
+        return self._cell(k, x, y)[1]
+
+    def _above(self, k: int, x: float, y: float) -> float:
+        return self._cell(k, x, y)[0] if self._raised.get(k) else 0.0
+
     def open_at(self, k: int, x: float, y: float) -> bool:
-        """Whether the floor between place k and k + 1 has a hole at (x, y)."""
+        """Whether the floor between place k and k + 1 has a hole at (x, y), worked out exactly."""
         for lo, hi, foot in self.stairs:
             if lo <= k < hi and _inside(x, y, foot):
                 return True
@@ -182,10 +226,10 @@ class Slabs:
                 n += 1.0
                 continue
             x, y = self._spot(k, (ax, ay, az), (bx, by, bz), self.level[k + 1])
-            rz = self._raise_above(k, x, y)
+            rz = self._above(k, x, y)
             if rz:
                 x, y = self._spot(k, (ax, ay, az), (bx, by, bz), self.level[k + 1] + rz)
-            if not self.open_at(k, x, y):
+            if not self._open(k, x, y):
                 n += 1.0
         return n
 
@@ -273,12 +317,18 @@ def learn(vs: list[dict], site: Any) -> dict[str, Any]:
     if real < MIN_ROWS:
         return out
     s = copy.copy(site)
+    # The floors each reading crosses, worked out once: its loss is the value times them (Slabs.loss), so a reading
+    # put back at no value and at 1 dB a floor gives it at every value.
+    s.slabs = slabs.with_db(0.0)
+    t0 = rm.terms(vs, s)
+    s.slabs = slabs.with_db(1.0)
+    t1 = rm.terms(vs, s)
     fits: list[tuple[float, float, float]] = []
     steps = int(round((DB_MAX - DB_MIN) / DB_STEP))
     for i in range(steps + 1):
         db = DB_MIN + i * DB_STEP
         s.slabs = slabs.with_db(db)
-        tm = rm.terms(vs, s)
+        tm = [[(src, x, y0 + db * (y1 - y0)) for (src, x, y0), (_s, _x, y1) in zip(r0, r1)] for r0, r1 in zip(t0, t1)]
         model = rm.solve(rm.cells(vs, tm), s)
         sse, w = _sse(vs, tm, model)
         fits.append((db, sse, w))

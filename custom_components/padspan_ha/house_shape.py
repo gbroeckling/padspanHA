@@ -15,11 +15,22 @@ calibration store's "radio"). Positions use a choice only where its answer is "b
 
   floor_loss, heights   fabric_judge.judge on the house's spots held out with their neighbours, as the radio model's
                         kinds are judged; used only where the deciding set is clearly better (fabric_judge.MARGIN) and
-                        the other set no worse by as much (fabric_judge.choose's rule)
+                        the other set no worse by as much (fabric_judge.choose's rule). One candidate each, chosen
+                        before the test: the house's own floor value where it has enough readings, else the prior.
+                        In a fixed order: floor loss against today, then heights against what would be used without
+                        them (floor loss in it where that is used), so what runs together was judged together
   stairs                a gate on time cannot be judged on spots one at a time. It is judged on the robovac's cleans
-                        (the Beacon program's records: what PadSpan showed each poll, where the robovac truly was):
-                        its floors with the gate on top against without, used only where at least STAIRS_MIN_POLLS
-                        polls say it puts the robovac on its true floor more often by STAIRS_BETTER of them
+                        (the Beacon program's records: what PadSpan showed each poll, where the robovac truly was),
+                        replayed from what was shown, with the gate on top against without. Both sides are counted:
+                        the polls it puts on the true floor that were not (fixed), and the ones it holds on a wrong
+                        floor that were right (held: a genuine change it held back). Polls come in long runs (one
+                        wrong stretch is many polls in a row), so a clean is the unit: it is used only where
+                        STAIRS_MIN_CLEANS cleans over STAIRS_MIN_DAYS days and STAIRS_MIN_POLLS polls are there, the
+                        cleans it put more polls right in outnumber the ones it put more wrong in by more than chance
+                        would (a sign test, one-sided, at STAIRS_SIGN_P: five to none at the least), and STAIRS_BETTER
+                        more polls are right with it.
+                        The robovac's tag is the only device whose true floor the house knows: people's floor
+                        changes are not in this test (the panel says so)
 
 Too few spots or polls to judge: not used, as floor_choice.py. No calibration point is changed anywhere here.
 
@@ -31,6 +42,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import math
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -44,7 +56,10 @@ from .quiet_errors import note as _quiet_error
 SWITCHES: dict[str, str] = {"floor_loss": "positioning_floor_loss", "heights": "positioning_heights",
                             "stairs": "positioning_stairs"}
 STAIRS_MIN_POLLS = 100        # robovac polls the gate's test needs
-STAIRS_BETTER = 0.01          # ...and the share of them it must put right besides
+STAIRS_MIN_CLEANS = 5         # ...in this many cleans
+STAIRS_MIN_DAYS = 3           # ...over this many days
+STAIRS_SIGN_P = 0.05          # cleans it helps against cleans it hurts: a sign test at this
+STAIRS_BETTER = 0.01          # ...and the share of the polls it must put right besides
 
 
 def wanted(settings: dict | None) -> tuple[str, ...]:
@@ -80,12 +95,17 @@ class Inputs:
         return dh.Heights(self.geometry, self.room_meta, self.carried_m, self.classes, self.robots, gaps)
 
     def stairs(self) -> sg.Stairs:
-        return sg.Stairs(self.pieces, list(self.stack), self.stack)
+        from .presence_rules import is_outdoor_floor  # noqa: PLC0415
+        return sg.Stairs(self.pieces, self.stack, outdoor=is_outdoor_floor)
 
     def sig(self) -> str:
-        """What the answers were worked out from beyond the radio model's own inputs: "" with every choice off."""
+        """What the answers were worked out from beyond the radio model's own inputs (the receivers' places and heights,
+        the walls: fabric_refresh's): "" with every choice off. With floor loss or heights on, the rooms' outlines,
+        the floors' heights and their order too."""
         if not self.on:
             return ""
+        shape = repr((sorted((str(k), repr(v)) for k, v in (self.geometry or {}).items()), sorted(self.bases.items()),
+                      sorted(self.stack.items()))) if {"floor_loss", "heights"} & set(self.on) else ""
         # The stairs only where a choice reads them (async_inputs reads the 3D file only then).
         stairs = sorted(repr((p.get("floor_id"), p.get("x_m"), p.get("y_m"), p.get("rotation"), p.get("recipe")))
                         for p in (self.pieces.values() if isinstance(self.pieces, dict) else self.pieces or ())
@@ -93,11 +113,20 @@ class Inputs:
                         ) if {"floor_loss", "stairs"} & set(self.on) else []
         meta = sorted((str(k), repr(sorted(v.items()))) for k, v in (self.room_meta or {}).items() if isinstance(v, dict))
         return hashlib.sha1(repr((self.on, stairs, meta, sorted(self.classes.items()), sorted(self.robots),
-                                  self.carried_m, self.window_s)).encode()).hexdigest()[:10]
+                                  self.carried_m, self.window_s, shape)).encode()).hexdigest()[:10]
+
+
+def addresses(obj: Any) -> tuple[str, ...]:
+    """An object's addresses (its address and all_addresses), for Live.class_of: a robovac's tag is matched on them
+    (an iBeacon's key names no address at all)."""
+    if not isinstance(obj, dict):
+        return ()
+    return tuple(str(a) for a in (obj.get("address"), *(obj.get("all_addresses") or ())) if a)
 
 
 def robot_tags(hass) -> tuple[str, ...]:
-    """Every robovac's tag (its walker's), upper case."""
+    """Every robovac's tag (its walker's), upper case: a bare address (device_heights.names matches it to an object's
+    key and addresses)."""
     try:
         from .robot_fleet import loaded  # noqa: PLC0415
         return tuple(sorted({str((vs.data.get("walker") or {}).get("tag") or "").strip().upper()
@@ -161,10 +190,11 @@ def clearly_better(before: dict, after: dict, kind: str) -> tuple[bool, str]:
 
 
 def judge_floor_loss(points: list[dict], site: Any, room_at: Callable, readings: list[dict], excluded: frozenset[str],
-                     kind: str, inp: Inputs, before: dict) -> dict[str, Any]:
-    """The floors charged only where they are: this house's value learnt (floor_loss.learn), then the holes at that
-    value and at the old FLAT_DB each judged; the better of the two is the answer, used only where clearly better
-    than today (before: fabric_judge.judge's answer for today, kind among its kinds)."""
+                     kind: str, inp: Inputs, before: dict) -> tuple[dict[str, Any], dict | None]:
+    """The floors charged only where they are, at one value chosen before the test: this house's own
+    (floor_loss.learn) where it has enough readings through a floor, else the prior. Used only where clearly better
+    than today (before: fabric_judge.judge's answer for today, kind among its kinds). (answer, the test's own
+    answer with it, for what is judged on top of it)."""
     slabs = inp.slabs()
     s = copy.copy(site)
     s.slabs = slabs
@@ -174,28 +204,21 @@ def judge_floor_loss(points: list[dict], site: Any, room_at: Callable, readings:
                            "from_fit": learnt["learnt"], "rows": learnt["rows"], "open": learnt["open"],
                            "holes": slabs.holes, "before": _scores(before, kind), "after": None}
     if fj.deciding(before) is None:
-        return out
-    best: tuple[float, float, dict] | None = None
-    for db in sorted({float(learnt["db"]), fl.FLAT_DB}):
-        s.slabs = slabs.with_db(db)
-        res = fj.judge(points, s, room_at, readings=readings, excluded=excluded, kinds=(kind,))
-        by = fj.deciding(res) or "own"
-        loss = (res.get(by) or {}).get(kind, {}).get("loss")
-        if loss is not None and (best is None or loss < best[1]):
-            best = (db, loss, res)
-    if best is None:
-        return out
-    use, why = clearly_better(before, best[2], kind)
-    out.update(use=use, why=why, db=best[0], after=_scores(best[2], kind))
-    return out
+        return out, None
+    s.slabs = slabs.with_db(float(learnt["db"]))
+    res = fj.judge(points, s, room_at, readings=readings, excluded=excluded, kinds=(kind,))
+    use, why = clearly_better(before, res, kind)
+    out.update(use=use, why=why, after=_scores(res, kind))
+    return out, res
 
 
 def judge_heights(points: list[dict], site: Any, room_at: Callable, readings: list[dict], excluded: frozenset[str],
                   kind: str, inp: Inputs, before: dict) -> dict[str, Any]:
-    """Rooms' raises and devices' height classes, judged as judge_floor_loss is."""
+    """Rooms' raises and devices' height classes on top of site (what would be used without them), judged against
+    before (the test's answer for that site) as judge_floor_loss is."""
     s = with_heights(site, inp.heights())
     out: dict[str, Any] = {"use": False, "why": "too_few", "raised": s.heights.raised, "before": _scores(before, kind),
-                           "after": None}
+                           "after": None, "with_floor_loss": getattr(site, "slabs", None) is not None}
     if fj.deciding(before) is None:
         return out
     res = fj.judge(points, s, room_at, readings=readings, excluded=excluded, kinds=(kind,))
@@ -231,24 +254,45 @@ def stairs_polls(records: list[dict]) -> list[list[tuple[float, str, tuple[float
 
 
 def judge_stairs(cleans: list[list[tuple]], stairs: sg.Stairs, window_s: float) -> dict[str, Any]:
-    """The gate on the robovac's cleans: {"use", "why", "polls", "before" (on the true floor as shown), "after" (with
-    the gate)}. The robovac's class is floor: the gate's strict side is what is tested."""
-    n = a = b = 0
+    """The gate on the robovac's cleans, each replayed from what PadSpan showed at its first poll (stairs_gate.replay:
+    the code live positions run): {"use", "why", "polls", "cleans", "days", "before" (polls on the true floor as
+    shown), "after" (with the gate), "fixed" (polls it put on the true floor that were not), "held" (polls it kept
+    off the true floor that were on it: a genuine change held back), "helped" / "hurt" (cleans with more polls right
+    / wrong with it), "crossings" (true floor changes in the cleans), "people": False (no carried device's floor
+    changes are in it)}. The robovac's class is floor: the gate's strict side is what is tested."""
+    n = a = b = fixed = held = helped = hurt = crossings = used = 0
+    days: set[int] = set()
     for polls in cleans:
         if not polls:
             continue
-        gated = sg.replay([(t, f, xy) for t, f, xy, _tf in polls], stairs, window_s, "floor", start=polls[0][3])
-        for (_t, f, _xy, tf), g in zip(polls, gated):
+        used += 1
+        days.add(int(polls[0][0] // 86400))
+        gated = sg.replay([(t, f, xy) for t, f, xy, _tf in polls], stairs, window_s, "floor")
+        d = 0
+        for i, ((_t, f, _xy, tf), g) in enumerate(zip(polls, gated)):
             n += 1
             a += f == tf
             b += g == tf
-    out: dict[str, Any] = {"use": False, "why": "too_few", "polls": n, "before": a, "after": b,
-                           "flights": len(stairs.flights)}
-    if n < STAIRS_MIN_POLLS or not stairs.flights:
+            fixed += f != tf and g == tf
+            held += f == tf and g != tf
+            d += (g == tf) - (f == tf)
+            crossings += i > 0 and tf != polls[i - 1][3]
+        helped += d > 0
+        hurt += d < 0
+    out: dict[str, Any] = {"use": False, "why": "too_few", "polls": n, "cleans": used, "days": len(days), "before": a,
+                           "after": b, "fixed": fixed, "held": held, "helped": helped, "hurt": hurt,
+                           "crossings": crossings, "flights": len(stairs.flights), "people": False}
+    if n < STAIRS_MIN_POLLS or used < STAIRS_MIN_CLEANS or len(days) < STAIRS_MIN_DAYS or not stairs.flights:
         return out
-    better = b - a >= STAIRS_BETTER * n
+    better = sign_p(helped, hurt) <= STAIRS_SIGN_P and b - a >= STAIRS_BETTER * n
     out.update(use=better, why="better" if better else "kept")
     return out
+
+
+def sign_p(helped: int, hurt: int) -> float:
+    """How likely at least `helped` of helped + hurt cleans go one way by chance (each way even): 1 with none."""
+    n = helped + hurt
+    return sum(math.comb(n, k) for k in range(helped, n + 1)) / 2 ** n if n else 1.0
 
 
 def judge_all(points: list[dict], site: Any, geometry: dict, readings: list[dict], excluded: frozenset[str], kind: str,
@@ -257,18 +301,20 @@ def judge_all(points: list[dict], site: Any, geometry: dict, readings: list[dict
     the floor choice made after it)."""
     room_at = fj.rooms(geometry)
     out: dict[str, Any] = {}
-    used = site
+    used, base = site, before
     if "floor_loss" in inp.on:
-        out["floor_loss"] = judge_floor_loss(points, site, room_at, readings, excluded, kind, inp, before)
+        out["floor_loss"], res = judge_floor_loss(points, site, room_at, readings, excluded, kind, inp, before)
+        if out["floor_loss"]["use"] and res is not None:
+            used = copy.copy(used)
+            used.slabs = inp.slabs(out["floor_loss"]["db"])
+            base = res
     if "heights" in inp.on:
-        out["heights"] = judge_heights(points, site, room_at, readings, excluded, kind, inp, before)
+        # On top of the floor loss where that is used: what runs together is judged together.
+        out["heights"] = judge_heights(points, used, room_at, readings, excluded, kind, inp, base)
+        if out["heights"]["use"]:
+            used = with_heights(used, inp.heights())
     if "stairs" in inp.on:
         out["stairs"] = judge_stairs(cleans or [], inp.stairs(), inp.window_s)
-    if (out.get("floor_loss") or {}).get("use"):
-        used = copy.copy(used)
-        used.slabs = inp.slabs(out["floor_loss"]["db"])
-    if (out.get("heights") or {}).get("use"):
-        used = with_heights(used, inp.heights())
     return out, used
 
 
@@ -287,8 +333,10 @@ class Live:
     def any(self) -> bool:
         return self.slabs is not None or self.heights is not None or self.stairs is not None
 
-    def class_of(self, key: str | None) -> str:
-        return (self.kinds or self.heights).class_of(key) if (self.kinds or self.heights) else dh.DEFAULT
+    def class_of(self, key: str | None, addrs: Any = ()) -> str:
+        """A device's height class by its key and its object's addresses (addresses)."""
+        hs_ = self.kinds or self.heights
+        return hs_.class_of(key, addrs) if hs_ else dh.DEFAULT
 
 
 def shaped(site: Any, live: Live | None) -> Any:

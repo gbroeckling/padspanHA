@@ -57,12 +57,19 @@ check("height_note_on", text(row2).includes("own test"), text(row2));
 check("no_row_for_a_light", HS.heightRow(el, { key: "light.x", kind: "entity" }, {}, save) === null, "");
 
 const own = (right) => ({ own: { spots: 30, room_spots: 25, rooms_right: right }, robot: { spots: 5 } });
-const r = { floor_loss: { use: false, why: "kept", learnt: 2.5, before: own(10), after: own(11) },
-            heights: { use: true, why: "better", before: own(10), after: own(14) },
-            stairs: { use: true, why: "better", polls: 400, before: 300, after: 340 } };
+const r = { floor_loss: { use: false, why: "kept", learnt: 2.5, from_fit: true, before: own(10), after: own(11) },
+            heights: { use: true, why: "better", with_floor_loss: true, before: own(10), after: own(14) },
+            stairs: { use: true, why: "better", polls: 400, cleans: 9, days: 5, before: 300, after: 340, fixed: 52, held: 12 } };
 const words = HS.modelLines(r);
 check("model_words", words.includes("11 in the right room, 10 without it") && words.includes("not clearly better")
       && words.includes("about 2.5 dB") && words.includes("14 in the right room") && words.includes("on its right floor 340 times with it, 300 without"), words);
+// Both sides of the stairs' test, how many cleans and days it rests on, and that people were not tested.
+check("stairs_both_sides", words.includes("in 9 cleans over 5 days") && words.includes("put 52 right and held back 12 that were right")
+      && words.includes("Only the robovac is tested"), words);
+check("heights_judged_with_floor_loss", words.includes("tested together with counting a floor only where there is one"), words);
+// A value that is only the prior is not said to be learnt.
+const prior = HS.modelLines({ floor_loss: { use: false, why: "kept", learnt: 5, from_fit: false, before: own(10), after: own(10) } });
+check("prior_not_learnt", prior.includes("usual 5 dB") && !prior.includes("by your calibration points"), prior);
 check("model_words_none", HS.modelLines({}) === "" && HS.modelLines(null) === "", "");
 check("model_words_too_few", HS.modelLines({ stairs: { why: "too_few" }, heights: { why: "too_few" } }).includes("too few"), "");
 console.log(JSON.stringify(results));

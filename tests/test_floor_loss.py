@@ -11,6 +11,7 @@ number is what it was. Nothing here is anybody's house.
 
 from __future__ import annotations
 
+import copy
 import math
 import random
 
@@ -106,6 +107,36 @@ def _visits(true_db: float, seed: int = 4, n: int = 60) -> list[dict]:
             rd.append({"source": s, "mean_rssi": round(r, 1)})
         pts.append({"id": f"p{i}", "device_id": f"tag{i % 3}", "x_m": x, "y_m": y, "floor_id": f, "scanner_readings": rd})
     return rm.visits(pts)
+
+
+def test_what_is_kept_of_a_floor_is_the_floor_itself():
+    """Live positions ask the floors for every receiver of every device each poll, so what a floor is at a spot is
+    kept per square: away from an edge it is what working it out exactly gives."""
+    sl = _slabs()
+    rng = random.Random(2)
+    for _ in range(2000):
+        x, y = rng.uniform(-1.0, 11.0), rng.uniform(-1.0, 7.0)
+        near_edge = min(abs(x - v) for v in (0.0, 2.0, 4.0, 8.5, 9.5, 10.0)) < fl.GRID_M or \
+            min(abs(y - v) for v in (0.0, 2.5, 5.5, 6.0)) < fl.GRID_M
+        if not near_edge:
+            assert sl._open(0, x, y) == sl.open_at(0, x, y), (x, y)
+    assert len(sl._cells) > 0 and all(k[0] == 0 for k in sl._cells)
+
+
+def test_the_value_learnt_reads_each_reading_through_its_floors_once():
+    """learn puts each reading back at no value and at 1 dB a floor, and every other value from those two: the same
+    readings as working each value out again."""
+    vs = _visits(6.0)
+    site = _house_site(_slabs(pieces={}, meta={}))
+    s = copy.copy(site)
+    s.slabs = site.slabs.with_db(0.0)
+    t0 = rm.terms(vs, s)
+    s.slabs = site.slabs.with_db(1.0)
+    t1 = rm.terms(vs, s)
+    s.slabs = site.slabs.with_db(7.5)
+    t75 = rm.terms(vs, s)
+    for r0, r1, r in zip(t0, t1, t75):
+        assert [(a, x, pytest.approx(y0 + 7.5 * (y1 - y0))) for (a, x, y0), (_a, _x, y1) in zip(r0, r1)] == r
 
 
 @pytest.mark.parametrize("true_db", [4.0, 9.0])
