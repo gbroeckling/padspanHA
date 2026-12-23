@@ -10,7 +10,9 @@ PadSpan's own screens. With the switch on, an entity's attributes are cut to the
 @shown_to_everyone, the ones safe for anyone: where a thing is, when it was heard, how sure PadSpan is, and names.
 Everything else is left out, so an attribute added later stays out until somebody lists it, and
 tests/test_entity_attributes_secure.py fails until each one is listed or named as left out. A name "x.y" lets
-attribute x through holding only its key y: of a dict, or of each dict in a list.
+attribute x through holding only its key y: of a dict, or of each dict in a list; "x.*.y" lets each value of dict
+x through holding only its key y (a dict by room, say). An attribute holding dicts is listed by its keys, so a key
+added to them later stays out the same way.
 
 The state is never touched (a room, or a distance), and with the switch off every attribute goes out as it always
 did. Attributes are worked out again at each write, so an entity follows the switch at its next update; the
@@ -46,18 +48,23 @@ def shown_to_everyone(*names: str) -> Callable[[Callable[[Any], dict[str, Any]]]
 
 def only(attrs: dict[str, Any], allowed: frozenset[str]) -> dict[str, Any]:
     """`attrs` with only the names `allowed` lists (see above); a new dict, `attrs` is left as it is."""
+    return _cut(attrs, {tuple(n.split(".")) for n in allowed})
+
+
+def _cut(value: dict[str, Any], paths: set[tuple[str, ...]]) -> dict[str, Any]:
+    """`value`'s keys that `paths` name ("*" any key), each whole when a path ends there, else cut by the rest
+    of its paths: a dict as `value` is, a list as each dict in it. Anything else where keys are named is left out."""
     out: dict[str, Any] = {}
-    for name, value in attrs.items():
-        if name in allowed:
-            out[name] = value
+    for k, v in value.items():
+        rest = {p[1:] for p in paths if p[0] in (k, "*")}
+        if not rest:
             continue
-        keys = {n.split(".", 1)[1] for n in allowed if n.startswith(name + ".")}
-        if not keys:
-            continue
-        if isinstance(value, dict):
-            out[name] = {k: v for k, v in value.items() if k in keys}
-        elif isinstance(value, list):
-            out[name] = [{k: v for k, v in item.items() if k in keys} for item in value if isinstance(item, dict)]
+        if () in rest:
+            out[k] = v
+        elif isinstance(v, dict):
+            out[k] = _cut(v, rest)
+        elif isinstance(v, list):
+            out[k] = [_cut(item, rest) for item in v if isinstance(item, dict)]
     return out
 
 

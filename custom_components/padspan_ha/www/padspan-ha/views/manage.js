@@ -1256,9 +1256,9 @@ function _haEntityLibrary(ctx, el){
     badgeColor: "#8b5cf6",
     state: t("The Home Assistant room (area) name when home (e.g. \"Kitchen\"), \"not_home\" when away beyond timeout."),
     attrs: [
-      ["address", t("BLE MAC or iBeacon UUID")],
-      ["padspan_id", t("PadSpan's own ID for the device; it stays the same when the Bluetooth address changes")],
-      ["rssi", t("Latest smoothed RSSI (dBm), null when away")],
+      ["address", t("BLE MAC or iBeacon UUID"), true],
+      ["padspan_id", t("PadSpan's own ID for the device; it stays the same when the Bluetooth address changes"), true],
+      ["rssi", t("Latest smoothed RSSI (dBm), null when away"), true],
       ["age_s", t("Seconds since last advertisement")],
       ["user_label", t("Friendly name assigned in PadSpan")],
       ["home", t("Boolean — true when seen within away timeout")],
@@ -1291,13 +1291,13 @@ function _haEntityLibrary(ctx, el){
       ["room_confidence", t("0.0–1.0 — fraction of vote window agreeing on this room (PadSpan-unique)")],
       ["rssi_margin_confidence", t("0.0–1.0 — how much stronger the winning room's signal is vs runner-up (PadSpan-unique)")],
       ["kind", t("\"ble\", \"private_ble\", or \"ibeacon\"")],
-      ["address", t("BLE MAC address")],
-      ["rssi", t("Kalman-smoothed RSSI (dBm), null when away")],
+      ["address", t("BLE MAC address"), true],
+      ["rssi", t("Kalman-smoothed RSSI (dBm), null when away"), true],
       ["age_s", t("Seconds since last BLE advertisement")],
-      ["sources", t("List of scanner names currently hearing this device")],
+      ["sources", t("List of scanner names currently hearing this device"), true],
       ["home", t("Boolean — true when within away timeout")],
-      ["ibeacon_uuid", t("iBeacon UUID (only for iBeacon devices)")],
-      ["all_addresses", t("All MAC addresses seen for this device (rotating BLE)")],
+      ["ibeacon_uuid", t("iBeacon UUID (only for iBeacon devices)"), true],
+      ["all_addresses", t("All MAC addresses seen for this device (rotating BLE)"), true],
     ],
     examples: [
       {
@@ -1418,8 +1418,8 @@ content: >-
     badgeColor: "#f59e0b",
     state: t("Distance in metres to nearest scanner (float, e.g. 2.3). Unavailable when away."),
     attrs: [
-      ["rssi", t("Kalman-smoothed RSSI used for distance calculation")],
-      ["tx_power", t("Advertised TX power (dBm) from the BLE device, if available")],
+      ["rssi", t("Kalman-smoothed RSSI used for distance calculation"), true],
+      ["tx_power", t("Advertised TX power (dBm) from the BLE device, if available"), true],
       ["age_s", t("Seconds since last advertisement")],
       ["room", t("Current room assignment")],
     ],
@@ -1469,8 +1469,8 @@ content: >-
     badgeColor: "#06b6d4",
     state: t("Distance in metres from this specific scanner to the device. Unavailable when not heard."),
     attrs: [
-      ["scanner", t("Name of the ESPresense / Bluetooth Proxy node")],
-      ["rssi", t("Kalman-smoothed RSSI from this specific scanner")],
+      ["scanner", t("Name of the ESPresense / Bluetooth Proxy node"), true],
+      ["rssi", t("Kalman-smoothed RSSI from this specific scanner"), true],
       ["age_s", t("Seconds since this scanner last heard the device")],
       ["room", t("Current room assignment (from global scoring, not this scanner alone)")],
     ],
@@ -1545,14 +1545,16 @@ function _entityCard(el, cfg){
     el("div",{style:"font-size:12px;color:#94a3b8"},cfg.state),
   ]));
 
-  // Attributes table
+  // Attributes table. An attribute's third item, true: Enhanced security on leaves it out (entity_attributes.py's
+  // @shown_to_everyone; tests/test_entity_attributes_secure.py holds the marks to the code).
   if(cfg.attrs && cfg.attrs.length){
     card.appendChild(el("div",{style:"font-weight:600;font-size:12px;margin-bottom:4px"},t("Attributes")));
     const tbody = el("tbody");
-    for(const [name, desc] of cfg.attrs){
+    for(const [name, desc, leftOut] of cfg.attrs){
       tbody.appendChild(el("tr",{},[
         el("td",{style:"font-family:monospace;font-size:11px;color:#5eead4;white-space:nowrap;padding-right:12px"},name),
-        el("td",{style:"font-size:11px;color:#94a3b8"},desc),
+        el("td",{style:"font-size:11px;color:#94a3b8"}, leftOut ? [desc, " ",
+          el("span",{style:"font-size:10px;color:#f59e0b;white-space:nowrap"},t("(not shown with Enhanced security on)"))] : desc),
       ]));
     }
     card.appendChild(el("table",{style:"width:100%;margin-bottom:10px;border-collapse:collapse"},[tbody]));

@@ -134,7 +134,7 @@ class PadSpanGuestHome(BinarySensorEntity):
         return anyone_guest_home(self.hass)
 
     @property
-    @shown_to_everyone("guests")
+    @shown_to_everyone("guests.name", "guests.tag", "guests.home", "guests.room")
     def extra_state_attributes(self) -> dict:
         from .guest_tags import store_if_loaded  # noqa: PLC0415
         st = store_if_loaded(self.hass)

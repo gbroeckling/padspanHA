@@ -167,5 +167,12 @@
 "one": "{name} neu gelernt: {db} dB — {n} Punkt aktualisiert.",
 "other": "{name} neu gelernt: {db} dB — {n} Punkte aktualisiert."
 },
-"Graphite, Ocean, Dusk and Day come with {what} ({path}). Night, Light and High contrast are in every edition.": "Graphit, Ozean, Dämmerung und Tag gibt es mit {what} ({path}). Nacht, Hell und Hoher Kontrast gibt es in jeder Edition."
+"Graphite, Ocean, Dusk and Day come with {what} ({path}). Night, Light and High contrast are in every edition.": "Graphit, Ozean, Dämmerung und Tag gibt es mit {what} ({path}). Nacht, Hell und Hoher Kontrast gibt es in jeder Edition.",
+"What everyone signed in to Home Assistant still sees:": "Was alle, die in Home Assistant angemeldet sind, weiterhin sehen:",
+"Entity unique IDs and device identifiers, made from each device's key: for a phone added by its key (IRK), that key itself; for an iBeacon, its UUID; for another device, its Bluetooth address or PadSpan ID": "Die eindeutigen IDs der Entitäten und die Kennungen der Geräte, gebildet aus dem Schlüssel jedes Geräts: bei einem Handy, das über seinen Schlüssel (IRK) hinzugefügt wurde, dieser Schlüssel selbst; bei einem iBeacon seine UUID; bei jedem anderen Gerät seine Bluetooth-Adresse oder PadSpan-ID",
+"The device list, which keeps each device's Bluetooth address and PadSpan ID": "Die Geräteliste, die die Bluetooth-Adresse und die PadSpan-ID jedes Geräts behält",
+"A distance sensor for one receiver, named after that receiver, often by its address": "Einen Entfernungssensor für einen einzelnen Empfänger, nach diesem Empfänger benannt, oft nach seiner Adresse",
+"A device followed with no name of its own, labelled with its address, which then names its entities": "Ein Gerät, dem gefolgt wird und das keinen eigenen Namen hat: Es wird nach seiner Adresse benannt, und nach ihr heißen dann seine Entitäten",
+"What Home Assistant's history already recorded, which stays there until it is purged (10 days unless set otherwise)": "Was der Verlauf von Home Assistant schon aufgezeichnet hat; es bleibt dort, bis es gelöscht wird (nach 10 Tagen, wenn nichts anderes eingestellt ist)",
+"MQTT Publishing and Room-change tag events, both off by default, are outside it too: turned on, MQTT still sends each device's signal strength and distance, and each tag's ID is made from the device's key.": "MQTT-Veröffentlichung und Tag-Ereignisse bei Raumwechsel, beide standardmäßig aus, liegen ebenfalls außerhalb: Eingeschaltet sendet MQTT weiterhin Signalstärke und Entfernung jedes Geräts, und die ID jedes Tags wird aus dem Schlüssel des Geräts gebildet."
 }

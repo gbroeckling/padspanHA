@@ -147,8 +147,8 @@ every attribute is there.
 | `confidence` | How sure the estimate is. | no | yes |
 | `known` | People placed by their own named devices. | yes | yes |
 | `unknown` | People counted from phones nobody named and from sensors. | yes | yes |
-| `people` | Each known person: `name`, `room` and `kind`. | yes | yes |
-| `rooms` | Each room's evidence: `people`, `phones`, `occupancy` and `motion`. | no | yes |
+| `people` | Each known person: `name`, `room` and `kind`. | yes | only `name`, `room`, `kind` |
+| `rooms` | Each room's evidence: `people`, `phones`, `occupancy` and `motion`. | no | only `people`, `phones`, `occupancy`, `motion` of each |
 
 ### `sensor.padspan_<sub-zone>_who`
 
@@ -222,7 +222,7 @@ every attribute is there.
 
 | Attribute | What it is | In HA's history | With Enhanced security on |
 |---|---|---|---|
-| `guests` | Each guest staying now: `name`, `tag`, `home` (`true` while heard) and `room`. | yes | yes |
+| `guests` | Each guest staying now: `name`, `tag`, `home` (`true` while heard) and `room`. | yes | only `name`, `tag`, `home`, `room` |
 
 ### `light.<power team>`
 
@@ -247,7 +247,7 @@ every attribute is there.
 | `fading` | `true` while a wake-up's slow fade is still running. | yes | yes |
 | `brightness_follows` | `true` while the day leads its brightness (`false` once a brightness was set by hand, or in Sleep). | yes | yes |
 | `going_off` | `true` while a bedtime (or Sleep in 30 min) is fading it to Sleep and will turn it off at the end. | yes | yes |
-| `colour_only` | The lights that share its colour and keep their own on and off: for each, `light`, `power` (the plug or switch that feeds it, or `null`), `phase` (as above) and `own_colour` (`true` while it keeps a colour set on it alone). | yes | yes |
+| `colour_only` | The lights that share its colour and keep their own on and off: for each, `light`, `power` (the plug or switch that feeds it, or `null`), `phase` (as above) and `own_colour` (`true` while it keeps a colour set on it alone). | yes | only `light`, `power`, `phase`, `own_colour` |
 <!-- /generated:entities -->
 
 ## Services

@@ -216,8 +216,8 @@ und <code>&lt;sub-zone&gt;</code> für den Namen der Teilzone.</p>
   <tr><td><code>confidence</code></td><td>How sure the estimate is.</td><td>no</td><td>yes</td></tr>
   <tr><td><code>known</code></td><td>People placed by their own named devices.</td><td>yes</td><td>yes</td></tr>
   <tr><td><code>unknown</code></td><td>People counted from phones nobody named and from sensors.</td><td>yes</td><td>yes</td></tr>
-  <tr><td><code>people</code></td><td>Each known person: <code>name</code>, <code>room</code> and <code>kind</code>.</td><td>yes</td><td>yes</td></tr>
-  <tr><td><code>rooms</code></td><td>Each room's evidence: <code>people</code>, <code>phones</code>, <code>occupancy</code> and <code>motion</code>.</td><td>no</td><td>yes</td></tr>
+  <tr><td><code>people</code></td><td>Each known person: <code>name</code>, <code>room</code> and <code>kind</code>.</td><td>yes</td><td>only <code>name</code>, <code>room</code>, <code>kind</code></td></tr>
+  <tr><td><code>rooms</code></td><td>Each room's evidence: <code>people</code>, <code>phones</code>, <code>occupancy</code> and <code>motion</code>.</td><td>no</td><td>only <code>people</code>, <code>phones</code>, <code>occupancy</code>, <code>motion</code> of each</td></tr>
 </table>
 </div>
 <h3 id="sensorpadspan_sub-zone_who"><code>sensor.padspan_&lt;sub-zone&gt;_who</code></h3>
@@ -299,7 +299,7 @@ und <code>&lt;sub-zone&gt;</code> für den Namen der Teilzone.</p>
 <div style="overflow-x:auto">
 <table>
   <tr><th>Attribute</th><th>What it is</th><th>In HA's history</th><th>With Enhanced security on</th></tr>
-  <tr><td><code>guests</code></td><td>Each guest staying now: <code>name</code>, <code>tag</code>, <code>home</code> (<code>true</code> while heard) and <code>room</code>.</td><td>yes</td><td>yes</td></tr>
+  <tr><td><code>guests</code></td><td>Each guest staying now: <code>name</code>, <code>tag</code>, <code>home</code> (<code>true</code> while heard) and <code>room</code>.</td><td>yes</td><td>only <code>name</code>, <code>tag</code>, <code>home</code>, <code>room</code></td></tr>
 </table>
 </div>
 <h3 id="lightpower-team"><code>light.&lt;power team&gt;</code></h3>
@@ -326,7 +326,7 @@ und <code>&lt;sub-zone&gt;</code> für den Namen der Teilzone.</p>
   <tr><td><code>fading</code></td><td><code>true</code> while a wake-up's slow fade is still running.</td><td>yes</td><td>yes</td></tr>
   <tr><td><code>brightness_follows</code></td><td><code>true</code> while the day leads its brightness (<code>false</code> once a brightness was set by hand, or in Sleep).</td><td>yes</td><td>yes</td></tr>
   <tr><td><code>going_off</code></td><td><code>true</code> while a bedtime (or Sleep in 30 min) is fading it to Sleep and will turn it off at the end.</td><td>yes</td><td>yes</td></tr>
-  <tr><td><code>colour_only</code></td><td>The lights that share its colour and keep their own on and off: for each, <code>light</code>, <code>power</code> (the plug or switch that feeds it, or <code>null</code>), <code>phase</code> (as above) and <code>own_colour</code> (<code>true</code> while it keeps a colour set on it alone).</td><td>yes</td><td>yes</td></tr>
+  <tr><td><code>colour_only</code></td><td>The lights that share its colour and keep their own on and off: for each, <code>light</code>, <code>power</code> (the plug or switch that feeds it, or <code>null</code>), <code>phase</code> (as above) and <code>own_colour</code> (<code>true</code> while it keeps a colour set on it alone).</td><td>yes</td><td>only <code>light</code>, <code>power</code>, <code>phase</code>, <code>own_colour</code></td></tr>
 </table>
 </div>
 <h2 id="dienste">Dienste</h2>

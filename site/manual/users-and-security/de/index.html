@@ -143,10 +143,24 @@ in PadSpan. Jede Entität behält ihren Zustand (den Raum oder eine Entfernung) 
 Attribute; <a href="/manual/home-assistant-reference/de/#entitäten">Kapitel 14</a> sagt, welche, Attribut für Attribut. Es wirkt
 sofort, ohne Neustart. Eine Automation, die eines der weggelassenen Attribute liest, bekommt dafür
 nichts, solange der Schalter an ist.</p>
-<p>Zwei Dinge bleiben in Home Assistant selbst, wie sie sind: Seine Geräteliste enthält die
-Bluetooth-Adresse und die PadSpan-ID (als Seriennummer) eines PadSpan-Geräts, und ein
-Entfernungssensor für einen einzelnen Empfänger ist nach diesem Empfänger benannt, oft nach seiner
-Adresse (<code>sensor.keys_distance_c4_7c_8d_6a_12_34</code>).</p>
+<p>Einiges bleibt in Home Assistant selbst, wie es ist, und alle, die angemeldet sind, sehen es weiterhin:</p>
+<ul>
+<li>Die eindeutigen IDs der Entitäten und die Kennungen der Geräte werden aus dem Schlüssel jedes
+Geräts gebildet: bei einem Handy, das über seinen Schlüssel (IRK) hinzugefügt wurde, dieser
+Schlüssel selbst; bei einem iBeacon seine UUID; bei jedem anderen Gerät seine Bluetooth-Adresse
+oder PadSpan-ID.</li>
+<li>Die Geräteliste behält die Bluetooth-Adresse und die PadSpan-ID (als Seriennummer) eines
+PadSpan-Geräts.</li>
+<li>Ein Entfernungssensor für einen einzelnen Empfänger ist nach diesem Empfänger benannt, oft nach
+seiner Adresse (<code>sensor.keys_distance_c4_7c_8d_6a_12_34</code>).</li>
+<li>Ein Gerät, dem du folgst und das keinen eigenen Namen hat, wird nach seiner Adresse benannt, und
+nach ihr heißen dann seine Entitäten.</li>
+<li>Was der Verlauf von Home Assistant schon aufgezeichnet hat, bleibt dort, bis es gelöscht wird (nach
+10 Tagen, wenn nichts anderes eingestellt ist).</li>
+</ul>
+<p>Zwei Optionen, die standardmäßig aus sind, liegen ebenfalls außerhalb des Schalters: Eingeschaltet
+sendet <b>MQTT-Veröffentlichung</b> weiterhin Signalstärke und Entfernung jedes Geräts, und
+<b>Tag-Ereignisse bei Raumwechsel</b> bilden die ID jedes Tags aus dem Schlüssel des Geräts.</p>
 <p>Haushaltsmitglieder können weiter alles andere wie oben ansehen und nutzen und einem Empfänger seinen Raum
 geben (<b>Raum festlegen</b> auf der Karte <b>Wer ist wo</b> der Übersicht, oder <b>Zuweisen</b> unter
 <b>Bluetooth-Funkempfänger</b>), was mit Absicht für alle offen bleibt. Versuchen sie etwas von der

@@ -234,11 +234,16 @@ def _shown_to_everyone(cls: ast.ClassDef, mixin: ast.ClassDef | None) -> list[st
 
 
 def _with_security(attribute: str, shown: list[str]) -> str:
-    """The "With Enhanced security on" cell: the attribute whole, only some of its keys, or none of it."""
+    """The "With Enhanced security on" cell: the attribute whole, only some of its keys, or none of it. A key
+    under "*" is each value's ("rooms.*.people": each room's `people`)."""
     if attribute in shown:
         return "yes"
     keys = [n.split(".", 1)[1] for n in shown if n.startswith(attribute + ".")]
-    return "only " + ", ".join(f"`{k}`" for k in keys) if keys else "no"
+    if not keys:
+        return "no"
+    if all(k.startswith("*.") for k in keys):
+        return "only " + ", ".join(f"`{k[2:]}`" for k in keys) + " of each"
+    return "only " + ", ".join(f"`{k}`" for k in keys)
 
 
 # ── entities: what the code can't say ───────────────────────────────────────

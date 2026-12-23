@@ -151,7 +151,8 @@ class PadSpanTeamLight(LightEntity):
 
     @property
     @shown_to_everyone("padspan_power_team", "team_id", "power", "bulbs", "phase", "missing", "follows_the_day",
-                       "turns_off", "waking", "fading", "brightness_follows", "going_off", "colour_only")
+                       "turns_off", "waking", "fading", "brightness_follows", "going_off",
+                       "colour_only.light", "colour_only.power", "colour_only.phase", "colour_only.own_colour")
     def extra_state_attributes(self) -> dict[str, Any]:
         t = self._team
         if not t:

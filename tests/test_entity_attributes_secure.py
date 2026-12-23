@@ -13,9 +13,11 @@ fails here until somebody puts it on one side.
 
 from __future__ import annotations
 
-import ast
 import asyncio
 import enum
+import importlib
+import pkgutil
+import re
 import sys
 import types
 from pathlib import Path
@@ -61,7 +63,8 @@ REASON = {"votes_won": 3, "votes_needed": 3, "vote_window": 5, "gate_active": Fa
 # What must never show with the switch on: the addresses, the PadSpan ID, the iBeacon id, the receiver, the signal.
 RADIO = (ADDR, ADDR2, PSID, UUID, SRC, "-61.5", "-70.25", "-59", "best=")
 
-# class -> (what passes with the switch on, what it leaves out). "x.y": key y of attribute x.
+# class -> (what passes with the switch on, what it leaves out). "x.y": key y of attribute x; "x.*.y": key y of each
+# value of attribute x. An attribute holding dicts is listed by its keys.
 EXPECTED: dict[str, tuple[set[str], set[str]]] = {
     "PadSpanAreaSensor": (
         {"kind", "age_s", "home", "last_room", "room_confidence", "rssi_margin_confidence", "room_unsure",
@@ -72,7 +75,11 @@ EXPECTED: dict[str, tuple[set[str], set[str]]] = {
     ),
     "PadSpanDistanceSensor": ({"age_s", "room"}, {"rssi", "tx_power"}),
     "PadSpanScannerDistanceSensor": ({"age_s", "room"}, {"scanner", "rssi"}),
-    "PadSpanOccupancySensor": ({"minimum", "maximum", "confidence", "known", "unknown", "people", "rooms"}, set()),
+    "PadSpanOccupancySensor": (
+        {"minimum", "maximum", "confidence", "known", "unknown", "people.name", "people.room", "people.kind",
+         "rooms.*.people", "rooms.*.phones", "rooms.*.occupancy", "rooms.*.motion"},
+        set(),
+    ),
     "PadSpanSubzoneWhoSensor": ({"people", "count", "room", "floor_id", "subzone_id"}, set()),
     "PadSpanSubzoneOccupied": ({"people", "count", "room", "floor_id", "subzone_id"}, set()),
     "PadSpanDeviceTracker": (
@@ -86,10 +93,11 @@ EXPECTED: dict[str, tuple[set[str], set[str]]] = {
          "last_off_by"},
         set(),
     ),
-    "PadSpanGuestHome": ({"guests"}, set()),
+    "PadSpanGuestHome": ({"guests.name", "guests.tag", "guests.home", "guests.room"}, set()),
     "PadSpanTeamLight": (
         {"padspan_power_team", "team_id", "power", "bulbs", "phase", "missing", "follows_the_day", "turns_off",
-         "waking", "fading", "brightness_follows", "going_off", "colour_only"},
+         "waking", "fading", "brightness_follows", "going_off",
+         "colour_only.light", "colour_only.power", "colour_only.phase", "colour_only.own_colour"},
         set(),
     ),
 }
@@ -154,17 +162,33 @@ def _entity(name: str, hass: MagicMock):
     return ent
 
 
-def _written(name: str, attrs: dict) -> set[str]:
-    """The names an entity wrote, with "x.y" for each key of an attribute its lists name by key."""
+def _leaves(name: str, attrs: dict) -> list[tuple[str, object]]:
+    """(name, value) of what an entity wrote, each as its lists name it: an attribute they name by key is its keys,
+    "x.y" (of a dict, or of each dict in a list), and "x.*.y" for each value's keys where they name it by "*"."""
     listed = EXPECTED[name][0] | EXPECTED[name][1]
-    out: set[str] = set()
-    for k, v in attrs.items():
-        if not any(n.startswith(k + ".") for n in listed):
-            out.add(k)
-        else:
-            items = v if isinstance(v, list) else [v]
-            out |= {f"{k}.{ik}" for item in items if isinstance(item, dict) for ik in item}
-    return out
+
+    def walk(value: dict, prefix: str) -> list[tuple[str, object]]:
+        star = any(n.startswith(prefix + "*.") or n == prefix + "*" for n in listed)
+        out: list[tuple[str, object]] = []
+        for k, v in value.items():
+            here = prefix + ("*" if star else k)
+            if not any(n.startswith(here + ".") for n in listed):
+                out.append((here, v))
+                continue
+            for item in (v if isinstance(v, list) else [v]):
+                if isinstance(item, dict):
+                    out += walk(item, here + ".")
+        return out
+    return walk(attrs, "")
+
+
+def _written(name: str, attrs: dict) -> set[str]:
+    """The names an entity wrote, as its lists name them (_leaves)."""
+    return {n for n, _v in _leaves(name, attrs)}
+
+
+def _holds_dicts(value: object) -> bool:
+    return isinstance(value, dict) or (isinstance(value, list) and any(isinstance(i, dict) for i in value))
 
 
 def _attributes(name: str, on: bool | None) -> dict:
@@ -173,15 +197,41 @@ def _attributes(name: str, on: bool | None) -> dict:
 
 # ── every entity is decided on ──────────────────────────────────────────────
 
+PKG = "custom_components.padspan_ha"
+
+
+def _entity_classes() -> dict[str, type]:
+    """Every entity class in the package, found at run time: each module imported, each class of its own that is a
+    Home Assistant entity (the entity bases the platforms build on, as this suite's stand-ins give them;
+    tests_ha/test_entity_attributes.py does the same with Home Assistant's own Entity)."""
+    import custom_components.padspan_ha as pkg
+    entity = tuple(b for b in (sensor.CoordinatorEntity, sensor.SensorEntity, device_tracker.TrackerEntity,
+                               binary_sensor.BinarySensorEntity, light.LightEntity) if isinstance(b, type))
+    found: dict[str, type] = {}
+    for m in pkgutil.walk_packages(pkg.__path__, PKG + "."):
+        mod = importlib.import_module(m.name)
+        for c in vars(mod).values():
+            if isinstance(c, type) and c.__module__ == mod.__name__ and issubclass(c, entity):
+                found[c.__name__] = c
+    return found
+
+
 def test_every_entity_class_is_listed_here():
-    """Read from the source: an entity class added to a platform has to be decided on here."""
-    root = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha"
-    seen = set()
-    for f in ("sensor.py", "binary_sensor.py", "device_tracker.py", "light.py"):
-        for node in ast.walk(ast.parse((root / f).read_text(encoding="utf-8"))):
-            if isinstance(node, ast.ClassDef) and any("Entity" in ast.unparse(b) for b in node.bases):
-                seen.add(node.name)
-    assert seen == set(EXPECTED) == set(CLASSES)
+    """An entity class added anywhere in the package has to be decided on here."""
+    assert set(_entity_classes()) == set(EXPECTED) == set(CLASSES)
+
+
+def test_every_entity_class_writes_its_attributes_through_the_list():
+    """Home Assistant writes state_attributes and capability_attributes too, and _attr_extra_state_attributes
+    instead of the property: none of the package's may bypass @shown_to_everyone."""
+    for name, cls in _entity_classes().items():
+        assert getattr(cls.extra_state_attributes.fget, "shown_to_everyone", None) is not None, name
+        for k in cls.__mro__:
+            if k.__module__.startswith(PKG):
+                assert not {"state_attributes", "capability_attributes", "_attr_extra_state_attributes"} & set(vars(k)), \
+                    (name, k.__name__)
+    root = ROOT / "custom_components" / "padspan_ha"
+    assert not [p.name for p in root.rglob("*.py") if "_attr_extra_state_attributes" in p.read_text(encoding="utf-8")]
 
 
 @pytest.mark.parametrize("name", sorted(EXPECTED))
@@ -195,11 +245,15 @@ def test_each_class_lets_through_exactly_its_list(name):
 def test_every_attribute_is_listed_as_shown_or_left_out(name):
     shown, left_out = EXPECTED[name]
     assert not shown & left_out
-    written = _written(name, _attributes(name, False))
+    leaves = _leaves(name, _attributes(name, False))
+    written = {n for n, _v in leaves}
     undecided = written - shown - left_out
     assert not undecided, f"{name} writes {sorted(undecided)}: add each to its @shown_to_everyone or to the left out here"
     assert left_out <= written, f"{name} never writes {sorted(left_out - written)}"
-    assert {n for n in shown if "." not in n} <= written, "a name on the list the entity never writes"
+    assert shown <= written, f"{name} never writes {sorted(shown - written)}"
+    # Shown whole, an attribute holding dicts would let a key added to them later through: list it by its keys.
+    whole = sorted(n for n, v in leaves if n in shown and _holds_dicts(v))
+    assert not whole, f"{name} shows {whole} whole, holding dicts: list each key ('x.y', or 'x.*.y' for each value)"
 
 
 # ── on, off, and the switch between ─────────────────────────────────────────
@@ -209,8 +263,9 @@ def test_with_it_on_only_the_list_passes(name):
     shown, left_out = EXPECTED[name]
     off, on = _attributes(name, False), _attributes(name, True)
     assert _written(name, on) <= shown and not _written(name, on) & left_out
-    # What passes passes as it is.
+    # What passes passes as it is; a class that leaves nothing out writes the same either way, its keys and all.
     assert all(on[k] == off[k] for k in on if not any(n.startswith(k + ".") for n in shown))
+    assert on == off or left_out
     text = repr(on)
     assert not [r for r in RADIO if r in text], f"{name} still carries radio data with the switch on: {on}"
 
@@ -269,6 +324,15 @@ def test_only_cuts_a_dict_and_each_dict_of_a_list_by_key():
     attrs = {"a": [1], "b": {"x": 1, "y": 2}, "c": [{"x": 1, "y": 2}, "loose", {"y": 3}], "d": 4}
     assert EA.only(attrs, allowed) == {"a": [1], "b": {"x": 1}, "c": [{"x": 1}, {}]}
     assert attrs["b"] == {"x": 1, "y": 2}, "what the entity built is left as it was"
+
+
+def test_only_cuts_each_value_of_a_dict_by_key_and_new_keys_stay_out():
+    """"x.*.y": a dict by room, each room cut to the keys listed. A key added later passes nowhere until listed."""
+    allowed = frozenset({"rooms.*.people", "rooms.*.phones", "people.name", "deep.a.b"})
+    attrs = {"rooms": {"Kitchen": {"people": ["Alex"], "phones": 1, "rssi": -60}, "Hall": {"phones": 0}, "Den": 3},
+             "people": [{"name": "Alex", "address": ADDR}], "deep": {"a": {"b": 1, "c": 2}, "z": 3}}
+    assert EA.only(attrs, allowed) == {"rooms": {"Kitchen": {"people": ["Alex"], "phones": 1}, "Hall": {"phones": 0}},
+                                       "people": [{"name": "Alex"}], "deep": {"a": {"b": 1}}}
 
 
 # ── the owner's press: every entity at once ─────────────────────────────────
@@ -333,8 +397,40 @@ def test_the_card_says_what_the_entities_carry_and_what_stays_in_home_assistant(
     card = src[src.index("// ── Enhanced security"):src.index("// ── Help improve PadSpan")]
     assert "in PadSpan's screens everyone else sees where people and things are" in card
     assert "The entities PadSpan makes in Home Assistant, for everyone, automations too: their attributes leave out" in card
-    assert "Their state stays: the room, or a distance." in card
-    assert "Home Assistant's own device list still holds a device's Bluetooth address and PadSpan ID" in card
+    assert "Their state stays: the room, or a distance" in card
+    # What it leaves as it is, said plainly: the ids from the key (an IRK phone's is its IRK), the device list, the
+    # receivers' sensors, a follow with no name, the history kept, and MQTT and the tags.
+    for words in ("What everyone signed in to Home Assistant still sees:",
+                  "Entity unique IDs and device identifiers, made from each device's key: for a phone added by its key "
+                  "(IRK), that key itself; for an iBeacon, its UUID",
+                  "The device list, which keeps each device's Bluetooth address and PadSpan ID",
+                  "A distance sensor for one receiver, named after that receiver, often by its address",
+                  "A device followed with no name of its own, labelled with its address",
+                  "stays there until it is purged (10 days unless set otherwise)",
+                  "MQTT Publishing and Room-change tag events, both off by default, are outside it too"):
+        assert words in card, words
+
+
+# The Entity Type Library's cards (manage.js), by the class each describes.
+LIBRARY = {"device_tracker.{label}": "PadSpanDeviceTracker", "sensor.{label}_area": "PadSpanAreaSensor",
+           "sensor.{label}_distance": "PadSpanDistanceSensor", "sensor.{label}_distance_{scanner}": "PadSpanScannerDistanceSensor"}
+
+
+def test_the_entity_type_library_marks_what_the_switch_leaves_out():
+    """Every attribute a card lists is marked (its third item, true) exactly when its class leaves it out."""
+    src = (ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "views" / "manage.js").read_text(encoding="utf-8")
+    lib = src[src.index("function _haEntityLibrary("):src.index("function _entityCard(")]
+    seen = set()
+    for card in lib.split("_entityCard(el, {")[1:]:
+        cid = re.search(r'id: "([^"]+)"', card).group(1)
+        shown, left_out = EXPECTED[LIBRARY[cid]]
+        rows = re.findall(r'\["(\w+)", t\("(?:[^"\\]|\\.)*"\)(, true)?\]', card[:card.index("examples:")])
+        assert rows, cid
+        for attr, mark in rows:
+            assert attr in shown | left_out, (cid, attr, "an attribute the class doesn't write")
+            assert bool(mark) == (attr in left_out), (cid, attr, "marked" if mark else "not marked")
+        seen.add(cid)
+    assert seen == set(LIBRARY)
 
 
 @pytest.mark.parametrize("name", ["SECURITY.md", "docs/GETTING_STARTED.md", "docs/manual/21-users-and-security.md",

@@ -181,5 +181,6 @@
 "{n} entities are actively used in automations — nice!": {
 "one": "{n} entité est activement utilisée dans des automatisations — bravo !",
 "other": "{n} entités sont activement utilisées dans des automatisations — bravo !"
-}
+},
+"(not shown with Enhanced security on)": "(non affiché avec la Sécurité renforcée activée)"
 }

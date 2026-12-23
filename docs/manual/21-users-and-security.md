@@ -96,9 +96,22 @@ distance) and its other attributes; [chapter 14](14-home-assistant-reference.md#
 attribute. It takes effect at once, with no restart. An automation that reads one of the attributes
 left out gets nothing for it while the switch is on.
 
-Two things stay as they are in Home Assistant itself: its device list holds a PadSpan device's
-Bluetooth address and PadSpan ID (as its serial number), and a distance sensor for one receiver is
-named after that receiver, often by its address (`sensor.keys_distance_c4_7c_8d_6a_12_34`).
+Some things stay as they are in Home Assistant itself, and everyone signed in still sees them:
+
+- The entities' unique IDs and the devices' identifiers are made from each device's key: for a phone
+  added by its key (IRK), that key itself; for an iBeacon, its UUID; for any other device, its
+  Bluetooth address or PadSpan ID.
+- The device list keeps a PadSpan device's Bluetooth address and PadSpan ID (as its serial number).
+- A distance sensor for one receiver is named after that receiver, often by its address
+  (`sensor.keys_distance_c4_7c_8d_6a_12_34`).
+- A device you follow that has no name of its own is labelled with its address, so its entities are
+  named after it.
+- What Home Assistant's history already recorded stays there until it is purged (10 days unless set
+  otherwise).
+
+Two choices that are off by default are outside the switch too: turned on, **MQTT Publishing** still
+sends each device's signal strength and distance, and **Room-change tag events** make each tag's ID
+from the device's key.
 
 Household members can still view and use everything else, and give a receiver its room
 (**Set room** on the Overview's **Who's where now**, or **Assign** under **Bluetooth radios**), which

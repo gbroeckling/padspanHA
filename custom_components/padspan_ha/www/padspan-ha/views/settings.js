@@ -1595,9 +1595,24 @@ function _settingsPresence(ctx, el){
     // ws_common.trim_if_enhanced_security: what a non-admin is sent, not only what they may change.
     t("Signal strengths, each receiver's readings and distances, and device addresses: in PadSpan's screens everyone else sees where people and things are, not the radio data behind it"),
     // entity_attributes.py: what PadSpan's entities carry, for everyone, as Home Assistant shows them to everyone.
-    t("The entities PadSpan makes in Home Assistant, for everyone, automations too: their attributes leave out signal strengths, receivers, device addresses and PadSpan IDs; an administrator still sees them in PadSpan. Their state stays: the room, or a distance. Home Assistant's own device list still holds a device's Bluetooth address and PadSpan ID, and a distance sensor for one receiver is named after that receiver, often by its address"),
+    t("The entities PadSpan makes in Home Assistant, for everyone, automations too: their attributes leave out signal strengths, receivers, device addresses and PadSpan IDs; an administrator still sees them in PadSpan. Their state stays: the room, or a distance"),
     // i18n part: tracking
   ];
+  // i18n part: -   (the card's words since its second round, 2026-12-22: tracking2.json is near its budget too)
+  // What the switch leaves as it is. The ids: sensor.py _stable_uid_key keeps irk:/ibeacon: keys, entity_identity's
+  // kept_device_info; the device list: connections and serial_number; a receiver's sensor: its name; a follow with no
+  // name: ws_settings' auto-label; the recorder's history, unchanged on purpose; MQTT (presence_coordinator) and the
+  // tags (tag_integration), both off by default.
+  const secStaysTitle = t("What everyone signed in to Home Assistant still sees:");
+  const secStays = [
+    t("Entity unique IDs and device identifiers, made from each device's key: for a phone added by its key (IRK), that key itself; for an iBeacon, its UUID; for another device, its Bluetooth address or PadSpan ID"),
+    t("The device list, which keeps each device's Bluetooth address and PadSpan ID"),
+    t("A distance sensor for one receiver, named after that receiver, often by its address"),
+    t("A device followed with no name of its own, labelled with its address, which then names its entities"),
+    t("What Home Assistant's history already recorded, which stays there until it is purged (10 days unless set otherwise)"),
+  ];
+  const secOutside = t("MQTT Publishing and Room-change tag events, both off by default, are outside it too: turned on, MQTT still sends each device's signal strength and distance, and each tag's ID is made from the device's key.");
+  // i18n part: tracking
   put("privacy", el("div", { class: "card" }, [
     el("div", { class: "h2" }, t("Enhanced security")),
     el("div", { class: "muted", style: "font-size:12px;margin-bottom:8px;line-height:1.55" },
@@ -1606,6 +1621,10 @@ function _settingsPresence(ctx, el){
     el("div", { style: "font-size:12px;color:#cbd5e1;margin-bottom:4px" }, t("What it covers now:")),
     el("ul", { style: "font-size:12px;color:#94a3b8;margin:0 0 12px 18px;padding:0;line-height:1.55" },
       secCovers.map(c => el("li", {}, c))),
+    el("div", { style: "font-size:12px;color:#cbd5e1;margin-bottom:4px" }, secStaysTitle),
+    el("ul", { style: "font-size:12px;color:#94a3b8;margin:0 0 8px 18px;padding:0;line-height:1.55" },
+      secStays.map(c => el("li", {}, c))),
+    el("div", { class: "muted", style: "font-size:12px;margin-bottom:12px;line-height:1.55" }, secOutside),
     el("div", { style: rowStyle }, [
       el("div", { style: "font-size:13px;color:#a7f3d0;min-width:130px" }, t("Enhanced security")),
       secBtn,

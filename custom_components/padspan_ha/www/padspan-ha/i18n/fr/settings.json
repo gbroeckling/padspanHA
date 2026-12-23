@@ -167,5 +167,12 @@
 "one": "{name} réappris : {db} dB — {n} point mis à jour.",
 "other": "{name} réappris : {db} dB — {n} points mis à jour."
 },
-"Graphite, Ocean, Dusk and Day come with {what} ({path}). Night, Light and High contrast are in every edition.": "Graphite, Océan, Crépuscule et Jour sont inclus avec {what} ({path}). Nuit, Clair et Contraste élevé sont dans toutes les éditions."
+"Graphite, Ocean, Dusk and Day come with {what} ({path}). Night, Light and High contrast are in every edition.": "Graphite, Océan, Crépuscule et Jour sont inclus avec {what} ({path}). Nuit, Clair et Contraste élevé sont dans toutes les éditions.",
+"What everyone signed in to Home Assistant still sees:": "Ce que voit toujours toute personne connectée à Home Assistant :",
+"Entity unique IDs and device identifiers, made from each device's key: for a phone added by its key (IRK), that key itself; for an iBeacon, its UUID; for another device, its Bluetooth address or PadSpan ID": "Les ID uniques des entités et les identifiants des appareils, faits à partir de la clé de chaque appareil : pour un téléphone ajouté par sa clé (IRK), cette clé elle-même ; pour un iBeacon, son UUID ; pour un autre appareil, son adresse Bluetooth ou son ID PadSpan",
+"The device list, which keeps each device's Bluetooth address and PadSpan ID": "La liste des appareils, qui garde l’adresse Bluetooth et l’ID PadSpan de chaque appareil",
+"A distance sensor for one receiver, named after that receiver, often by its address": "Un capteur de distance pour un seul récepteur, qui porte le nom de ce récepteur, souvent son adresse",
+"A device followed with no name of its own, labelled with its address, which then names its entities": "Un appareil suivi sans nom à lui, nommé d’après son adresse, qui donne ensuite leur nom à ses entités",
+"What Home Assistant's history already recorded, which stays there until it is purged (10 days unless set otherwise)": "Ce que l’historique de Home Assistant a déjà enregistré, qui y reste jusqu’à sa purge (10 jours sauf réglage contraire)",
+"MQTT Publishing and Room-change tag events, both off by default, are outside it too: turned on, MQTT still sends each device's signal strength and distance, and each tag's ID is made from the device's key.": "La Publication MQTT et les Événements de tag au changement de pièce, tous deux désactivés par défaut, restent aussi en dehors : une fois activée, la publication MQTT envoie toujours la puissance de signal et la distance de chaque appareil, et l’ID de chaque tag est fait à partir de la clé de l’appareil."
 }

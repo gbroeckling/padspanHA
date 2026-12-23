@@ -6,14 +6,19 @@
 A labelled device's entities as every signed-in user reads them (get_states):
 with the switch off they carry its address, PadSpan ID and signal as always;
 the administrator's press takes those out at once, with no poll and no
-restart, and the room stays; pressed off again, they are back.
+restart, and the room stays; pressed off again, they are back. And every
+entity class in the package, found as Home Assistant's own Entity, writes its
+attributes only through its @shown_to_everyone list.
 """
 
 from __future__ import annotations
 
 import asyncio
+import importlib
+import pkgutil
 
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.entity import Entity
 
 from custom_components.padspan_ha.const import DATA_DEVICE_REGISTRY
 
@@ -77,3 +82,26 @@ async def test_the_switch_takes_the_radio_data_out_of_the_entities_at_once(hass,
     assert (await call(admin, {"type": "padspan_ha/settings_set", "enhanced_security": False}))["success"]
     off = await _seen_by(member, ids)
     assert off["area"]["attributes"]["address"] == ADDR and off["receiver"]["attributes"]["rssi"] == -61.5
+
+
+def test_every_entity_class_in_the_package_writes_its_attributes_through_its_list():
+    """Each module of the package imported, each class of its own that is a Home Assistant Entity: its
+    extra_state_attributes carries @shown_to_everyone (entity_attributes.py), and none of the package's classes
+    writes state_attributes, capability_attributes or _attr_extra_state_attributes past it.
+    tests/test_entity_attributes_secure.py holds what each one's list lets through."""
+    import custom_components.padspan_ha as pkg
+
+    found: dict[str, type] = {}
+    for m in pkgutil.walk_packages(pkg.__path__, pkg.__name__ + "."):
+        mod = importlib.import_module(m.name)
+        for c in vars(mod).values():
+            if isinstance(c, type) and c.__module__ == mod.__name__ and issubclass(c, Entity):
+                found[c.__name__] = c
+    assert {"PadSpanAreaSensor", "PadSpanDeviceTracker", "PadSpanTeamLight", "PadSpanGuestHome"} <= set(found), found
+    for name, cls in found.items():
+        prop = next(vars(k)["extra_state_attributes"] for k in cls.__mro__ if "extra_state_attributes" in vars(k))
+        assert getattr(getattr(prop, "fget", None), "shown_to_everyone", None) is not None, name
+        for k in cls.__mro__:
+            if k.__module__.startswith(pkg.__name__):
+                assert not {"state_attributes", "capability_attributes", "_attr_extra_state_attributes"} & set(vars(k)), \
+                    (name, k.__name__)

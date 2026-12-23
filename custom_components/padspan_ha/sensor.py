@@ -658,7 +658,9 @@ class PadSpanOccupancySensor(CoordinatorEntity["PadSpanOccupancyCoordinator"], S
         return "people"
 
     @property
-    @shown_to_everyone("minimum", "maximum", "confidence", "known", "unknown", "people", "rooms")
+    @shown_to_everyone("minimum", "maximum", "confidence", "known", "unknown",
+                       "people.name", "people.room", "people.kind",
+                       "rooms.*.people", "rooms.*.phones", "rooms.*.occupancy", "rooms.*.motion")
     def extra_state_attributes(self) -> dict[str, Any]:
         d = self.coordinator.data or {}
         # Rooms carry evidence, not a second headcount: who is placed there,

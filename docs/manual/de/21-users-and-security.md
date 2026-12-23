@@ -87,10 +87,24 @@ Attribute; [Kapitel 14](14-home-assistant-reference.md#entitäten) sagt, welche,
 sofort, ohne Neustart. Eine Automation, die eines der weggelassenen Attribute liest, bekommt dafür
 nichts, solange der Schalter an ist.
 
-Zwei Dinge bleiben in Home Assistant selbst, wie sie sind: Seine Geräteliste enthält die
-Bluetooth-Adresse und die PadSpan-ID (als Seriennummer) eines PadSpan-Geräts, und ein
-Entfernungssensor für einen einzelnen Empfänger ist nach diesem Empfänger benannt, oft nach seiner
-Adresse (`sensor.keys_distance_c4_7c_8d_6a_12_34`).
+Einiges bleibt in Home Assistant selbst, wie es ist, und alle, die angemeldet sind, sehen es weiterhin:
+
+- Die eindeutigen IDs der Entitäten und die Kennungen der Geräte werden aus dem Schlüssel jedes
+  Geräts gebildet: bei einem Handy, das über seinen Schlüssel (IRK) hinzugefügt wurde, dieser
+  Schlüssel selbst; bei einem iBeacon seine UUID; bei jedem anderen Gerät seine Bluetooth-Adresse
+  oder PadSpan-ID.
+- Die Geräteliste behält die Bluetooth-Adresse und die PadSpan-ID (als Seriennummer) eines
+  PadSpan-Geräts.
+- Ein Entfernungssensor für einen einzelnen Empfänger ist nach diesem Empfänger benannt, oft nach
+  seiner Adresse (`sensor.keys_distance_c4_7c_8d_6a_12_34`).
+- Ein Gerät, dem du folgst und das keinen eigenen Namen hat, wird nach seiner Adresse benannt, und
+  nach ihr heißen dann seine Entitäten.
+- Was der Verlauf von Home Assistant schon aufgezeichnet hat, bleibt dort, bis es gelöscht wird (nach
+  10 Tagen, wenn nichts anderes eingestellt ist).
+
+Zwei Optionen, die standardmäßig aus sind, liegen ebenfalls außerhalb des Schalters: Eingeschaltet
+sendet **MQTT-Veröffentlichung** weiterhin Signalstärke und Entfernung jedes Geräts, und
+**Tag-Ereignisse bei Raumwechsel** bilden die ID jedes Tags aus dem Schlüssel des Geräts.
 
 Haushaltsmitglieder können weiter alles andere wie oben ansehen und nutzen und einem Empfänger seinen Raum
 geben (**Raum festlegen** auf der Karte **Wer ist wo** der Übersicht, oder **Zuweisen** unter
