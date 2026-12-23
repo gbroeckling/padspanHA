@@ -249,7 +249,8 @@ function panel(o = {}) {
       telemetryEvent: (n) => log.events.push(n), modelRefresh: async () => {}, radioDisabledSet: async () => {} },
     helpers: { esc: (s) => s, mapImageUrl: () => 'u', errorText: String }, toast: (msg) => log.toasts.push(msg) };
   let polls = 0;
-  const h = { phase: () => 'live', snap: () => ({}), accept: () => true,
+  // age: calibration.js _readingAgeS on a snapshot built just now (its reading's own age). o.snap: the snapshot itself.
+  const h = { phase: () => 'live', snap: () => (o.snap || {}), accept: () => true, age: (info) => (typeof info.age_s === 'number' ? info.age_s : 0),
     findAds: () => { polls++; if (o.onPoll) o.onPoll(polls, ctx, cs); return o.ads ? o.ads(polls) : { perRadio: {}, obj: null }; } };
   const draw = () => V.renderVerifier(ctx, el, cs, ctx.state.calibration, h);
   const press = async (label) => {
@@ -322,6 +323,18 @@ await P.press('Start (15 s)');
 all = P.all();
 ok(P.cs._rv.result.kind === 'deaf' && all.includes('Disable this radio'), 'before Start ' + all);
 ok(P.cs._rv.result.found === true && P.cs._rv.result.placed === null, 'stale: found, not placed');
+
+// Heard during a build that began before Start: not counted either. The answer's age counts from when its build
+// finished; the build read the receivers up to its own time before that (_buildS, 8 s here), so an advertisement
+// 0.5 s old in it was heard up to 8.5 s earlier. Of a poll a second for 15 s (16), all but the first count (its
+// advertisement was heard 0.5 s before Start: 15), and with the build's 8 s only those from 8.5 s on (7).
+const samplesOfA = async (snap) => {
+  const Q = panel({ snap, ads: () => ({ perRadio: { A: fresh(-36), B: fresh(-70) }, obj: null }) });
+  await Q.press('Start (15 s)');
+  return Q.cs._rv.result.readings.A.samples.length;
+};
+const slowBuild = await samplesOfA({ _buildS: 8 }), quickBuild = await samplesOfA({ _buildS: 0 }), unsaid = await samplesOfA({});
+ok(slowBuild === 7 && quickBuild === 15 && unsaid === 15, 'heard during a slow build ' + [slowBuild, quickBuild, unsaid]);
 
 // Cancel & discard mid-check: nothing kept.
 P = panel({ ads: () => ({ perRadio: { A: fresh(-36), B: fresh(-70) }, obj: null }),

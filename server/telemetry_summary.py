@@ -369,6 +369,8 @@ def snapshot_section(latest: dict[str, dict]) -> list[str]:
         line = (f"  {iid[:8]} v{r.get('version')} {hw.get('board', '?')}/{hw.get('cpus', '?')}cpu"
                 f" build p95 {p95:g} | ble {pp(r, 'snap_ble_ms')} ha {pp(r, 'snap_ha_ms')}"
                 f" objects {pp(r, 'snap_objects_ms')} enrich {pp(r, 'snap_enrich_ms')}")
+        if _perf_stat(r, "snap_loop_ms", "p50") is not None:
+            line += f" on the loop {pp(r, 'snap_loop_ms')}"
         if _perf_stat(r, "snap_ha_cpu_ms", "p50") is not None:
             line += (f" || ha cpu {pp(r, 'snap_ha_cpu_ms')}: areas {pp(r, 'snap_ha_areas_ms')}"
                      f" tags {pp(r, 'snap_ha_tags_ms')} radios {pp(r, 'snap_ha_radios_ms')}")

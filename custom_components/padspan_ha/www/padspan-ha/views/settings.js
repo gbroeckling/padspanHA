@@ -1214,7 +1214,9 @@ function _settingsPresence(ctx, el){
 
   // ── Room change delay ──────────────────────────────────────────────────────
   const currentDelay = (settings.room_change_delay_s != null ? Number(settings.room_change_delay_s) : 40);
-  const _pollInt = (settings.presence_poll_interval_s != null ? Number(settings.presence_poll_interval_s) : 5);
+  // The poll as it runs: Low-power refresh (#118) makes it no more often than that.
+  const _pollInt = Math.max(settings.presence_poll_interval_s != null ? Number(settings.presence_poll_interval_s) : 5,
+                            Number(settings.low_power_refresh_s) || 0);
   const polls = Math.max(1, Math.round(currentDelay / _pollInt));
   const delayInp = el("input", {
     type: "number", min: "0", max: "300", step: "5", value: String(currentDelay), style: inpStyle,
@@ -1426,6 +1428,36 @@ function _settingsPresence(ctx, el){
     currentPoll === 10 ? el("div", { class: "muted", style: "font-size:11px;margin-top:6px;color:#fbbf24" },
       t("10 s was the default before PadSpan 0.21. At 5 s a room change needs half the wait for the same Room Change Delay. Keep 10 s if you chose it for a slow machine.")) : null,
   ]));
+
+  // ── Low-power refresh (#118) ────────────────────────────────────────────────
+  // i18n part: tracking2   (tracking.json is at its budget)
+  const lowPower = Number(settings.low_power_refresh_s) || 0;
+  const lowSel = el("select", { class: "select", style: "width:auto" });
+  for (const v of [0, 10, 15, 30, 60]) {
+    const opt = el("option", { value: String(v) }, v ? t("Every {seconds} s", { seconds: v }) : t("Off"));
+    if (v === lowPower) opt.selected = true;
+    lowSel.appendChild(opt);
+  }
+  lowSel.addEventListener("change", async () => {
+    const v = Number(lowSel.value) || 0;
+    try {
+      await ctx.actions.settingsSet({ low_power_refresh_s: v });
+      ctx.toast(v ? t("Low-power refresh: every {seconds} s", { seconds: v }) : t("Low-power refresh off"));
+    } catch(e) { ctx.toast(t("Failed to save setting"), true); }
+  });
+  put("performance", el("div", { class: "card" }, [
+    el("div", { class: "h2" }, t("Low-power refresh")),
+    el("div", { class: "muted", style: "font-size:12px;margin-bottom:14px" },
+      t("For a small machine, such as a Raspberry Pi or a Home Assistant Green. PadSpan works out its devices and rooms at most once in this time, and every screen and the room updates share that. A room can change up to about twice that much later. Off: as often as the poll interval.")
+    ),
+    el("div", { style: rowStyle }, [
+      el("div", { style: "font-size:13px;color:#a7f3d0;min-width:130px" }, t("How often")),
+      lowSel,
+    ]),
+    el("div", { class: "muted", style: "font-size:11px;margin-top:8px" },
+      t("Applies from the next update — no restart needed."))
+  ]));
+  // i18n part: tracking
 
   // ── CPU Mode ───────────────────────────────────────────────────────────────
   const cpuMode = (settings.cpu_mode || "shared").toLowerCase();

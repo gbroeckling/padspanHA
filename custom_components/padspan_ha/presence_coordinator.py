@@ -121,6 +121,7 @@ from . import fabric_truth as _fabric_truth, still_watch as _still_watch
 from . import house_shape as _house_shape, stairs_gate as _stairs_gate
 from .beacon_drift import compute_drift_m, drift_severity
 from .perf_sampler import record_duration
+from .settings_store import low_power_refresh_s
 from .presence_rules import below_floor as _below_floor
 from .ripple import KEPT_OUT as _RIPPLE_KEPT_OUT, kinds as _ripple_kinds
 from .telemetry import enabled as _telemetry_on
@@ -2029,7 +2030,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             _st_pi = self.hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
             _pi = int((_st_pi.data if _st_pi else {}).get("presence_poll_interval_s") or 5)
-            _pi = max(1, min(60, _pi))
+            # Low-power refresh (#118): never more often than the snapshot is built.
+            _pi = max(1, min(60, _pi), low_power_refresh_s(_st_pi.data if _st_pi else None))
             _new_interval = timedelta(seconds=_pi)
             if self.update_interval != _new_interval:
                 self.update_interval = _new_interval

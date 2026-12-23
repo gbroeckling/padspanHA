@@ -192,6 +192,8 @@ class House:
             get_snapshot=lambda max_ads=5000, max_age_s=14400: {
                 "radios": [{"source": s, "name": s, "area_name": r} for s, r in self.rooms.items()],
                 "advertisements": self.heard(max_age_s), "diag": {"ok": True, "errors": []}})
+        # The build reads the cache on the loop and makes the snapshot after (#118).
+        bl.take_snapshot = lambda **kw: (lambda: bl.get_snapshot(**kw))
         self.monkeypatch.setattr(SB, "get_bluetooth_live", lambda _h: bl)
         self.monkeypatch.setattr(SB, "_get_ble_resolver", _res)
 

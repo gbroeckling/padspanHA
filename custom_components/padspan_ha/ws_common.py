@@ -229,6 +229,10 @@ def _get_settings(hass: HomeAssistant, connection=None) -> dict:
     # Whether a trial ran here: the trial is one per home, so the panel offers none again (views/trial_offer.js).
     out.pop("license_trial_had", None)
     out["trial_had"] = _trial_had(st.data)
+    # Low-power refresh as it is in use: a stored number its card does not offer reads as the nearest it does.
+    from .settings_store import low_power_refresh_s as _low_power  # noqa: PLC0415
+    if "low_power_refresh_s" in out:
+        out["low_power_refresh_s"] = _low_power(st.data)
     # The key's reference for the licence server's Buy link (licence.pay_ref), never the key: the panel's buy links
     # carry it (views/editions.js buyLink, buyUrl). None without a key.
     from .licence import addons_running as _running, pay_ref as _pay_ref  # noqa: PLC0415
@@ -860,6 +864,10 @@ class _TrimmedConnection:
         kept = self._h["builds"].get(self._build[1]) if self._build is not None else None
         if kept is not None and kept[0] is self._build[0]:
             out = kept[1]
+            # How old the build is now (ws_live_snapshot's built_s_ago) is this answer's own, never the kept
+            # copy's: a calibration capture ages its readings by it (#118). A number: it names nothing.
+            if isinstance(result, dict) and "built_s_ago" in result:
+                out = {**out, "built_s_ago": result["built_s_ago"]}
         else:
             out = _trim(self._h, result)
             if self._build is not None:
@@ -1055,7 +1063,14 @@ _SNAPSHOT_CACHE_TTL_S = 2.0
 _DATA_SNAPSHOT_CACHE = "snapshot_cache"
 
 
-_DATA_SNAPSHOT_CACHE_LOCK = "snapshot_cache_lock"
+# The build running now, a task every caller waits for (snapshot_builder._live_snapshot).
+_DATA_SNAPSHOT_BUILD = "snapshot_build"
+# The last build to finish, kept or not: (time.monotonic() then, its snapshot, how long it took in seconds), for the
+# answer's built_s_ago and build_s (snapshot_builder.ws_live_snapshot).
+_DATA_SNAPSHOT_BUILT = "snapshot_built"
+# A new object each time the cache is dropped: a build that was running then
+# read the house from before, and is not kept (snapshot_builder._live_snapshot).
+_DATA_SNAPSHOT_CACHE_GEN = "snapshot_cache_gen"
 
 
 def _invalidate_snapshot_cache(hass: HomeAssistant) -> None:
@@ -1063,9 +1078,12 @@ def _invalidate_snapshot_cache(hass: HomeAssistant) -> None:
 
     Called by mutating handlers whose effect the panel re-reads immediately
     (labels, radio areas, settings) — without this, a rename could appear to
-    do nothing until the cache TTL expires.
+    do nothing until the cache TTL expires. A build running meanwhile is not
+    kept either: it may have read the house before the change.
     """
-    hass.data.get(DOMAIN, {}).pop(_DATA_SNAPSHOT_CACHE, None)
+    dom = hass.data.get(DOMAIN, {})
+    dom.pop(_DATA_SNAPSHOT_CACHE, None)
+    dom[_DATA_SNAPSHOT_CACHE_GEN] = object()
 
 
 _ALL_STORE_KEYS = [
@@ -1447,7 +1465,9 @@ class RadioDeviceIndex:
     registry for every radio, and resolving one at a time would do the same.
     """
 
-    def __init__(self, hass: HomeAssistant) -> None:
+    def __init__(self, hass: HomeAssistant | None = None, devices: list | None = None) -> None:
+        """Over Home Assistant's device registry, or over `devices` (its
+        entries, as the snapshot build took them on the loop: #118)."""
         self._by_slug: dict[str, list] = {}
         self._by_mac: dict[str, list] = {}
         self._by_shelly_bt: dict[str, list] = {}   # _shelly_bluetooth_mac
@@ -1462,12 +1482,13 @@ class RadioDeviceIndex:
         seen_slug: dict[str, set[int]] = {}
         seen_mac: dict[str, set[int]] = {}
         seen_bt: dict[str, set[int]] = {}
-        try:
-            from homeassistant.helpers import device_registry  # noqa: PLC0415
-            devices = ha_devices(device_registry.async_get(hass))
-        except Exception:
-            _quiet_error("ws_common:init")
-            devices = []
+        if devices is None:
+            try:
+                from homeassistant.helpers import device_registry  # noqa: PLC0415
+                devices = ha_devices(device_registry.async_get(hass))
+            except Exception:
+                _quiet_error("ws_common:init")
+                devices = []
         # Sorted by id so a run is reproducible. Ties are refused rather than
         # broken, but determinism means the same install answers the same way.
         for dev in sorted(devices, key=lambda d: str(getattr(d, "id", ""))):

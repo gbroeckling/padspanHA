@@ -255,7 +255,7 @@ function _radiosTab(ctx, el, cs, calData) {
     return el("div", { class: "muted" }, t("Loading…"));
   }
   return _RV.renderVerifier(ctx, el, cs, calData, {
-    findAds: _findBeaconAds, accept: _acceptCalSample, snap: _recordableSnap, phase: tuneLivePhase,
+    findAds: _findBeaconAds, accept: _acceptCalSample, age: _readingAgeS, snap: _recordableSnap, phase: tuneLivePhase,
   });
 }
 
@@ -1413,8 +1413,8 @@ function _startCollection(ctx, cs, _snap, _mapData) {
   const loop = async () => {
     if (gone()) return;
 
-    // Poll snapshot
-    try { await ctx.actions.refreshSnapshot(); } catch (_) { /**/ }
+    // Poll snapshot: a fresh build, Low-power refresh or not (#118)
+    try { await ctx.actions.refreshSnapshot({ fresh: true }); } catch (_) { /**/ }
     if (gone()) return;
     cs._pollCount = (cs._pollCount || 0) + 1;
     const snap = _recordableSnap(ctx);
@@ -1424,7 +1424,7 @@ function _startCollection(ctx, cs, _snap, _mapData) {
     // The real per-radio RSSI also lives in snap.ble.advertisements, one entry per {device,radio}.
     const { perRadio } = _findBeaconAds(snap, cs.deviceId);
     for (const [src, info] of Object.entries(perRadio)) {
-      if (!_acceptCalSample(cs._lastSample, src, info)) continue;
+      if (!_acceptCalSample(cs._lastSample, src, info, snap)) continue;
       if (!cs.readings[src]) {
         cs.readings[src] = { name: info.name || src, samples: [] };
       } else if (info.name && info.name !== src) {
@@ -2683,18 +2683,35 @@ function _findBeaconAds(snap, deviceId) {
 // without a gate it contributes 15-60 identical stale samples per point.
 const _CAL_MAX_AGE_S = 10;
 
-// Decide whether info ({rssi, age_s}) is a NEW usable sample for radio `src`.
-// lastMap tracks the previously accepted/seen {rssi, age_s} per radio.
-// Rejects: non-numeric rssi; readings older than _CAL_MAX_AGE_S; and repeats
-// of the same cached ad (rssi identical while age_s only grows between polls).
-function _acceptCalSample(lastMap, src, info) {
+// How old a reading of `snap` is now, in seconds: its age when the snapshot was
+// built (age_s; none known counts as 0) plus the time since that build finished,
+// on this screen's clock (_builtAtMs, panel.js _getLiveSnapshot). A snapshot can
+// be shared for up to a minute with Low-power refresh on (#118), so age_s alone
+// let a reading from before the phone reached its spot pass as fresh. The
+// build's own seconds are not counted (a slow build on a small machine would
+// leave a capture nothing): only a check that a reading was heard after some
+// moment adds them (_buildS, views/radio_verifier.js). null when the snapshot's
+// own age is unknown.
+function _readingAgeS(info, snap) {
+  const built = snap && snap._builtAtMs;
+  if (typeof built !== "number" || !isFinite(built)) return null;
+  const at = (typeof info.age_s === "number" && isFinite(info.age_s)) ? info.age_s : 0;
+  return at + Math.max(0, (performance.now() - built) / 1000);
+}
+
+// Decide whether info ({rssi, age_s}), a reading of `snap`, is a NEW usable
+// sample for radio `src`. lastMap tracks the previously accepted/seen
+// {rssi, age_s} per radio, age_s as _readingAgeS counts it.
+// Rejects: non-numeric rssi; a reading whose age is unknown or older than
+// _CAL_MAX_AGE_S; and repeats of the same cached ad (rssi identical while its
+// age only grows between polls).
+function _acceptCalSample(lastMap, src, info, snap) {
   if (typeof info.rssi !== "number") return false;
-  const age = (typeof info.age_s === "number") ? info.age_s : null;
-  if (age != null && age > _CAL_MAX_AGE_S) return false;
+  const age = _readingAgeS(info, snap);
+  if (age == null || age > _CAL_MAX_AGE_S) return false;
   const prev = lastMap[src];
   lastMap[src] = { rssi: info.rssi, age_s: age };
-  if (prev && prev.rssi === info.rssi &&
-      age != null && prev.age_s != null && age >= prev.age_s) {
+  if (prev && prev.rssi === info.rssi && age >= prev.age_s) {
     // Same rssi and age did not reset since last tick → same cached ad.
     return false;
   }
@@ -5551,7 +5568,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
     // 1s poll loop — accumulate RSSI samples
     const poll = async () => {
       if (!bs._liveTimers[bkId]) return;
-      try { await ctx.actions.refreshSnapshotQuiet(); } catch (_) { /**/ }
+      try { await ctx.actions.refreshSnapshotQuiet({ fresh: true }); } catch (_) { /**/ }
       const snap2 = _recordableSnap(ctx);
 
       // Try to update known addresses from refreshed snapshot (picks up rotated MACs)
@@ -5585,7 +5602,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
         }
         const _last = entry._lastSample || (entry._lastSample = {});
         for (const [src, info] of Object.entries(perRadio)) {
-          if (!_acceptCalSample(_last, src, info)) continue;
+          if (!_acceptCalSample(_last, src, info, snap2)) continue;
           if (!entry.readings[src]) {
             entry.readings[src] = { name: info.name || src, samples: [] };
           } else if (info.name && info.name !== src) {
@@ -6862,7 +6879,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
     async function _guidePoll() {
       if (!bs._guideCapturing) return;
       try {
-        await ctx.actions.refreshSnapshotQuiet();
+        await ctx.actions.refreshSnapshotQuiet({ fresh: true });
         const snap2 = _recordableSnap(ctx);
         const ads = snap2?.ble?.advertisements || [];
         // Pick the freshest matching ad per radio (lowest age_s), then gate
@@ -6886,7 +6903,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
           }
         }
         for (const [src, info] of Object.entries(perRadio)) {
-          if (!_acceptCalSample(bs._guideLastSample, src, info)) continue;
+          if (!_acceptCalSample(bs._guideLastSample, src, info, snap2)) continue;
           if (!bs._guideReadings[src]) {
             const radioName = (snap2?.ble?.radios || []).find(r => r.source === src)?.name || src;
             bs._guideReadings[src] = { name: radioName, samples: [] };
@@ -7060,8 +7077,9 @@ function _beaconTuneTab(ctx, el, cs, calData) {
     async function _poll() {
       if (!rc.sampling) return;
       try {
-        await ctx.actions.refreshSnapshotQuiet();
-        const ads = _recordableSnap(ctx)?.ble?.advertisements || [];
+        await ctx.actions.refreshSnapshotQuiet({ fresh: true });
+        const snap2 = _recordableSnap(ctx);
+        const ads = snap2?.ble?.advertisements || [];
         // Freshest matching ad from THIS receiver (lowest age_s), then gate
         // through the age filter + stale-ad dedup (same as guide capture).
         let best = null;
@@ -7075,7 +7093,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
             best = { rssi: ad.rssi, age_s: ad.age_s };
           }
         }
-        if (best && _acceptCalSample(rc.lastSample, src, best)) rc.samples.push(best.rssi);
+        if (best && _acceptCalSample(rc.lastSample, src, best, snap2)) rc.samples.push(best.rssi);
       } catch (e) { /* ignore poll errors */ }
       _refreshRefCard();
       if (rc.sampling) rc.pollId = setTimeout(_poll, 1000);

@@ -46,7 +46,7 @@ class MergeGuard:
     """
 
     def __init__(self, hass: Any) -> None:
-        dom = hass.data.get(DOMAIN, {})
+        dom = hass.data.get(DOMAIN, {}) if hass is not None else {}
         self._labels = dom.get(DATA_OBJECTS)
         self._registry = dom.get(DATA_DEVICE_REGISTRY)
         self._calibration = dom.get(DATA_CALIBRATION)
@@ -56,6 +56,25 @@ class MergeGuard:
         self._kept: set[str] | None = None
         self._named: set[str] | None = None    # _named_keys(); None until asked
         self._named_ok = False
+
+    @classmethod
+    def unready(cls) -> "MergeGuard":
+        """A guard over no stores: it guards everything, as one does before
+        they have loaded. A build's when its stores could not be read (#118)."""
+        return cls(None)
+
+    @classmethod
+    def frozen(cls, hass: Any, labels: Any, registry: Any) -> "MergeGuard":
+        """A guard to ask off the event loop (the snapshot build, #118): the
+        pins, the followed and the calibration points read now, on the loop,
+        and the label store and the device registry as the copies given
+        (ObjectStore.frozen, DeviceRegistry.frozen)."""
+        guard = cls(hass)
+        if guard._ready:
+            guard._kept_keys()
+            guard._labels, guard._registry = labels, registry
+        guard._calibration = guard._model = guard._settings = None
+        return guard
 
     def _kept_keys(self) -> set[str]:
         """Every key a pin or a calibration point is stored under, and every one

@@ -843,15 +843,19 @@ function _listen(ctx, cs, v, r, mapData, tf, h, calData) {
   const refresh = ctx.actions.refreshSnapshotQuiet || ctx.actions.refreshSnapshot;
   const loop = async () => {
     if (gone()) return stop();
-    try { await refresh(); } catch (_) { /* the next poll tries again */ }
+    // A fresh build, Low-power refresh or not (#118): readings from where the phone is now.
+    try { await refresh({ fresh: true }); } catch (_) { /* the next poll tries again */ }
     if (gone()) return stop();
     const now = Date.now(), snap = h.snap(ctx);
     const { perRadio, obj } = h.findAds(snap, cs.deviceId);
     for (const [src, info] of Object.entries(perRadio || {})) {
       // Heard since Start only: an advertisement up to 10 s old (_acceptCalSample's limit) was heard before the phone
-      // was held here.
-      if (_num(info.age_s) && now - info.age_s * 1000 < start) continue;
-      if (h.accept(last, src, info)) (readings[src] || (readings[src] = { samples: [] })).samples.push(info.rssi);
+      // was held here. Its age counts from when it was heard, the snapshot's own age with it (calibration.js _readingAgeS),
+      // and the build's own time too (_buildS, panel.js): the build read the receivers up to that much earlier.
+      const age = h.age(info, snap);
+      const own = snap && typeof snap._buildS === "number" && isFinite(snap._buildS) ? snap._buildS : 0;
+      if (age != null && now - (age + own) * 1000 < start) continue;
+      if (h.accept(last, src, info, snap)) (readings[src] || (readings[src] = { samples: [] })).samples.push(info.rssi);
     }
     const pn = placedNow(obj);
     found = found || pn.found;

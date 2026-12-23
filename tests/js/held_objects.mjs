@@ -435,7 +435,7 @@ const views = src.match(/const HELD_AD_VIEWS = (new Set\([^)]*\));/)[1];
 const leavingS = Number(src.match(/const HELD_AD_LEAVING_S = (\d+);/)[1]);
 // The panel's poll (_getLiveSnapshot: every update, Live mode) and what it does with the held adverts.
 const Panel = new Function("HELD_AD_VIEWS", "HELD_AD_LEAVING_S", "HELD_OBJECTS", "SAMPLE_SNAPSHOT",
-  `return class { ${lift("\n  async _getLiveSnapshot(){")} ${lift("\n  _mergeHeldAds(){")} };`)(eval(views), leavingS, HELD, {});
+  `return class { ${lift("\n  async _getLiveSnapshot(opts){")} ${lift("\n  _mergeHeldAds(){")} };`)(eval(views), leavingS, HELD, {});
 {
   const scannerStatus = new Function("t", `${lift("function scannerStatus(radio, ads){")}; return scannerStatus;`)((s) => s);
   const SD = await V("status_dot.js");

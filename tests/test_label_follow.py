@@ -39,6 +39,7 @@ from custom_components.padspan_ha.const import (
 from custom_components.padspan_ha.merge_guard import MergeGuard
 from custom_components.padspan_ha.presence_coordinator import PresenceCoordinator
 from custom_components.padspan_ha.private_ble_resolver import PrivateBLEResolver
+from tests.conftest import executor_job
 
 A, B, C = "4A:00:00:00:00:01", "5B:00:00:00:00:02", "6C:00:00:00:00:03"
 PLACE = {"kit": -50.0, "off": -70.0, "hall": -82.0}
@@ -954,6 +955,10 @@ class _Labels:
     def all(self):
         return {k: {"label": v} for k, v in self.labels.items()}
 
+    def frozen(self):
+        """What the build reads off the loop: this, as nothing changes it during a test."""
+        return self
+
 
 class _Registry:
     def __init__(self):
@@ -976,6 +981,10 @@ class _Registry:
 
     def all_labeled(self):
         return {}
+
+    def frozen(self):
+        """What the build reads off the loop: this, as nothing changes it during a test."""
+        return self
 
 
 class _Store:
@@ -1002,7 +1011,8 @@ def _house(monkeypatch, *, links=None, labels=None, followed=(), points=(), pins
     settings = {"followed_addrs": list(followed), "mac_rotation_bridging": False}
     clock = {"t": NOON}
     hass = SimpleNamespace(data={}, states=SimpleNamespace(async_all=lambda *a: [], get=lambda e: None),
-                           config_entries=SimpleNamespace(async_entries=lambda *a: []))
+                           config_entries=SimpleNamespace(async_entries=lambda *a: []),
+                           async_add_executor_job=executor_job)
     hass.data[DOMAIN] = {
         DATA_SETTINGS: SimpleNamespace(data=settings, get=lambda k, d=None: settings.get(k, d)),
         DATA_OBJECTS: _Labels({A: "My Car"} if labels is None else labels),
@@ -1019,6 +1029,8 @@ def _house(monkeypatch, *, links=None, labels=None, followed=(), points=(), pins
         "radios": [{"source": s, "name": s} for s in PLACE],
         "advertisements": sorted([dict(a) for a in live["ads"]], key=lambda a: a["age_s"]),
         "diag": {"ok": True, "errors": []}})
+    # The build reads the cache on the loop and makes the snapshot after (#118).
+    bl.take_snapshot = lambda **kw: (lambda: bl.get_snapshot(**kw))
     resolver = PrivateBLEResolver(hass)
 
     async def _res(_h):

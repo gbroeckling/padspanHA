@@ -424,7 +424,7 @@ def test_an_advert_of_a_held_ibeacon_keeps_its_ids(big):
     row = {"key": "ibeacon:u1:1:2", "kind": "ibeacon", "name": "iBeacon u1", "ibeacon_uuid": "u1",
            "ibeacon_major": 1, "ibeacon_minor": 2}
     ad = {"address": "C4:66:00:00:00:01", "source": gsn.OFFICE, "age_s": 4000.0, "rssi": -80}
-    SB._enrich_adverts(big[-1]["hass"], [ad], {ad["address"]: row}, False, lambda a, s=None: None, {id(row)})
+    SB._enrich_adverts(big[-1]["hass"].data[DOMAIN], [ad], {ad["address"]: row}, False, lambda a, s=None: None, {id(row)})
     assert ad["_xref"] == {"key": row["key"], "kind": "ibeacon", "label": "iBeacon u1", "ibeacon_uuid": "u1",
                            "ibeacon_major": 1, "ibeacon_minor": 2}
 
