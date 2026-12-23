@@ -35,6 +35,7 @@ from .const import (
     DATA_COORDINATOR,
     DATA_CALIBRATION,
     DATA_TRACEBACK,
+    DATA_LABEL_LINKS,
     DATA_LOST_AND_FOUND,
     DATA_ESPRESENSE_MQTT,
     DATA_DEVICE_REGISTRY,
@@ -71,7 +72,7 @@ from .device_detail import (
 from . import device_tables as _device_tables
 from . import low_memory as _low_memory
 from .espresense_mqtt import random_kind_id as _espresense_random_kind
-from .merge_guard import MergeGuard
+from .merge_guard import MergeGuard, looked_after
 from .perf_sampler import record_duration
 from .presence_rules import away_timeout_s, is_away
 from .util import ha_device_config_entries, ha_devices
@@ -121,7 +122,7 @@ async def _findmy_bridge(hass: HomeAssistant):
     return bridge
 
 
-_LABEL_LINKS = "label_links"
+_LABEL_LINKS = DATA_LABEL_LINKS
 _LABEL_LINKS_STORE = "label_links_store"
 # hass.data[DOMAIN]: the MAC rotation bridge's fingerprints, between builds.
 _BRIDGE_CACHE = "rotation_bridge_cache"
@@ -1175,10 +1176,10 @@ class _StoresView:
     """PadSpan's own stores as a build reads them once its steps on the loop
     have run (the Find My bridge, the shared beacon ids, the name links),
     taken on the event loop (#118): the labels and the device registry as
-    copies (ObjectStore.frozen, DeviceRegistry.frozen), the guessing merges'
-    guard over those copies (MergeGuard.frozen), the name links' addresses
-    and the rows they keep, the history's limits, and what the radios said of
-    each address's type."""
+    copies (ObjectStore.frozen, DeviceRegistry.frozen), the answer to "does
+    someone look after this device" over those copies and every other store
+    that can say so (MergeGuard.frozen), whether the name links have loaded,
+    the history's limits, and what the radios said of each address's type."""
 
     def __init__(self, hass: HomeAssistant) -> None:
         dom = hass.data.get(DOMAIN, {})
@@ -1190,24 +1191,8 @@ class _StoresView:
         except Exception:  # noqa: BLE001 — the guessing merges held back this build, as before the stores load
             _quiet_error("snapshot:merge_guard")
             self.guard = MergeGuard.unready()
-        links = dom.get(_LABEL_LINKS)
-        self.links_on = links is not None
-        # The addresses the name links follow or ask about (label_follow.py):
-        # a named device's, whatever kind of address it moved to. And the
-        # rows they keep (LabelLinks.needs_row).
-        self.linked_addrs: set[str] = set()
-        self.rows_needed: frozenset[str] = frozenset()
-        try:
-            if links is not None:
-                for _root, _link in (links.links or {}).items():
-                    self.linked_addrs.add(str(_root).upper())
-                    self.linked_addrs.update(str((_p or {}).get("a") or "").upper()
-                                             for _p in (_link or {}).get("path") or ())
-                for _root, _ask in (links.asks or {}).items():
-                    self.linked_addrs.update((str(_root).upper(), str((_ask or {}).get("a") or "").upper()))
-                self.rows_needed = frozenset(links.links or ()) | frozenset(links.asks or ())
-        except Exception:
-            _quiet_error("snapshot:nrpa_linked")
+        # The name links' addresses are in the guard's answer (merge_guard._name_links).
+        self.links_on = dom.get(_LABEL_LINKS) is not None
         self.espresense = dom.get(DATA_ESPRESENSE_MQTT) is not None
         self.history_ttl_s = _object_history_ttl_s(hass)
         self.history_max = _low_memory.history_max(hass)
@@ -3368,15 +3353,9 @@ def _build() -> Generator[Any, Any, dict]:
                 return True
             return False
 
-        # The addresses the name links follow or ask about (_StoresView).
-        _linked_addrs = _stores.linked_addrs
-
         def _nrpa_stranger(obj: dict[str, Any]) -> bool:
-            """A non-resolvable private address nobody looks after (#91): not
-            labelled, followed, pinned, linked or named by a name link."""
-            return (_non_resolvable_private(obj)
-                    and str(obj.get("address") or "").upper() not in _linked_addrs
-                    and not _merge_guard(obj))
+            """A non-resolvable private address nobody looks after (#91)."""
+            return _non_resolvable_private(obj) and not _merge_guard.keeps_listed(obj)
 
         def _mergeable(group: list) -> list:
             """The group without anything the guard protects, the one to lead first:
@@ -3384,7 +3363,7 @@ def _build() -> Generator[Any, Any, dict]:
             pass below learned this first). Anything heard in the last minute
             counts as equally fresh, then the strongest: exact freshness made a
             row flip each poll between two live addresses, its room with it."""
-            free = [o for o in group if not _merge_guard(o)]
+            free = [o for o in group if not _merge_guard.looks_after(o)]
             _merge_counts["merge_held"] += len(group) - len(free)
 
             def _rank(o: dict[str, Any]) -> tuple:
@@ -3984,7 +3963,8 @@ def _build() -> Generator[Any, Any, dict]:
         except Exception:
             _quiet_error("snapshot:nrpa_history_evict")
 
-        cap_object_history(_cache, _stores.history_max, _current_keys, keep=_row_has_label)
+        cap_object_history(_cache, _stores.history_max, _current_keys,
+                           keep=lambda row: _row_has_label(row) or looked_after(row, _merge_guard.listed))
 
         # A big crowd (#91, HOLD_STRANGERS_OVER): a stranger not heard for
         # _AROUND_NOW_S stays in the history but out of this update, whether
@@ -4016,11 +3996,7 @@ def _build() -> Generator[Any, Any, dict]:
             _held); one listed but about to be is noted in _held_band."""
             if not isinstance(age, (int, float)) or age <= _AROUND_NOW_S - 120.0:
                 return False
-            kind = row.get("kind")
-            if kind not in _HOLD_KINDS or row.get("identified") or row.get("user_label"):
-                return False
-            if (str(row.get("address") or "").upper() in _linked_addrs
-                    or key[4:] in _stores.rows_needed or _merge_guard.quick(row)):
+            if row.get("kind") not in _HOLD_KINDS or _merge_guard.keeps_listed(row):
                 return False
             ts = seen_ts if isinstance(seen_ts, (int, float)) else _now_ts
             if age <= _AROUND_NOW_S:
@@ -4028,13 +4004,6 @@ def _build() -> Generator[Any, Any, dict]:
                 return False
             _held[key] = ts
             return True
-
-        def _someones(obj: dict[str, Any]) -> bool:
-            """A held device the merges gave something someone looks after
-            (a member's id a store names, its label, device or links, or a
-            name link's address): listed, as such a row is (_hold_back)."""
-            return _merge_guard.quick(obj) or any(
-                str(a or "").upper() in _linked_addrs for a in (obj.get("address"), *(obj.get("all_addresses") or ())))
 
         _merge_memo: dict[str, tuple[dict, bool]] = {}
         _held_ent: set[str] = set()
@@ -4126,10 +4095,13 @@ def _build() -> Generator[Any, Any, dict]:
                     cached_obj.pop("user_label", None)
                     is_identified = False
             # Tagged/identified objects never expire from history
-            # ... nor one whose name follows a new address, or has a question open,
-            # nor one with a label its row does not show (asked only now,
-            # for a row about to go).
-            if not is_identified and stale_s > _HISTORY_TTL and key[4:] not in _stores.rows_needed:
+            # ... nor one someone looks after (followed, pinned, an alert, a
+            # name link's address or open question: merge_guard.looked_after),
+            # nor one with a label its row does not show (asked only now, for
+            # a row about to go). An entity's row by its label alone, as
+            # _row_has_label says.
+            if (not is_identified and stale_s > _HISTORY_TTL
+                    and (cached_obj.get("kind") == "entity" or not looked_after(cached_obj, _merge_guard.listed))):
                 if _labelled is None:
                     _labelled = _row_has_label(cached_obj)
                 if not _labelled:
@@ -4290,7 +4262,8 @@ def _build() -> Generator[Any, Any, dict]:
         _counted = objects
         if _hold:
             try:
-                _hs = _held_state(objects, _held, _held_plain, _held_order, _cache, _now_ts, _someones)
+                _hs = _held_state(objects, _held, _held_plain, _held_order, _cache, _now_ts,
+                                  _merge_guard.keeps_listed)
                 _hs["snap"] = snapshot
                 objects = _hs.pop("listed")
                 _counted = [*objects, *_hs["rows"], *_hs["plain"]]
@@ -4663,21 +4636,18 @@ _LF_PRUNED = "_lost_and_found_strangers_pruned"
 
 def _prune_lost_and_found_strangers(hass: HomeAssistant, lf: Any, objects: list) -> None:
     """Once per start: drop the Lost & Found records of plain-MAC objects that
-    nobody labelled, followed or registered — the strangers that versions
-    before 0.38.106 recorded (lost_and_found_store.record). Every other key
-    (iBeacon, IRK, a Find My identity, an entity) is kept, whatever it is.
-    Waits until the label stores are loaded: without them a labelled tag
-    would look like a stranger."""
+    nobody looks after (MergeGuard) — the strangers that versions before
+    0.38.106 recorded (lost_and_found_store.record). Every other key (iBeacon,
+    IRK, a Find My identity, an entity) is kept, whatever it is. Waits until
+    the stores are loaded: without them a labelled tag would look like a
+    stranger."""
     dom = hass.data.get(DOMAIN, {})
-    dev_reg = dom.get(DATA_DEVICE_REGISTRY)
-    obj_store = dom.get(DATA_OBJECTS)
-    if dom.get(_LF_PRUNED) or dev_reg is None or obj_store is None:
+    guard = MergeGuard(hass)
+    if dom.get(_LF_PRUNED) or not guard.ready:
         return
     dom[_LF_PRUNED] = True
-    from .presence_coordinator import obj_is_identified  # noqa: PLC0415
-    st = dom.get(DATA_SETTINGS)
-    followed = {str(f).upper() for f in ((st.data if st else {}).get("followed_addrs") or [])}
-    ident_now = {o.get("key") for o in objects if isinstance(o, dict) and obj_is_identified(o)}
+    dev_reg = dom[DATA_DEVICE_REGISTRY]
+    ident_now = {o.get("key") for o in objects if isinstance(o, dict) and guard.looks_after(o)}
 
     def keep(key: str, rec: dict[str, Any]) -> bool:
         if rec.get("identified"):
@@ -4685,13 +4655,8 @@ def _prune_lost_and_found_strangers(hass: HomeAssistant, lf: Any, objects: list)
         mac = key[4:].upper() if key.startswith("ble:") else ""
         if len(mac) != 17 or mac.count(":") != 5:
             return True
-        return bool(
-            key in ident_now or mac in followed or key.upper() in followed
-            or obj_store.get_label(mac)
-            or dev_reg.get_label_by_key(key) or dev_reg.get_label_by_key(mac)
-            or dev_reg.get(str(rec.get("padspan_id") or ""))
-            or dev_reg.get(dev_reg.resolve(key) or "")
-        )
+        return bool(key in ident_now or guard.looks_after({"key": key, "address": mac})
+                    or dev_reg.get(str(rec.get("padspan_id") or "")))     # the saved device it was recorded for
 
     try:
         n = lf.prune(keep)
@@ -5052,11 +5017,16 @@ async def ws_live_snapshot(hass: HomeAssistant, connection, msg) -> None:
     # and `away` says so outright. Anything that reads `room` is now correct by
     # construction, including code not written yet.
     try:
-        from .presence_coordinator import obj_is_identified  # noqa: PLC0415
+        from .merge_guard import kept_keys  # noqa: PLC0415
         _away_s = away_timeout_s(hass)
         _lost_and_found = hass.data.get(DOMAIN, {}).get(DATA_LOST_AND_FOUND)
-        _lf_st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
-        _lf_followed = {str(f).upper() for f in ((_lf_st.data if _lf_st else {}).get("followed_addrs") or [])}
+        # Only someone's object is recorded: its row says so, or a store names it.
+        _lf_kept: frozenset[str] = frozenset()
+        if _lost_and_found:
+            try:
+                _lf_kept = kept_keys(hass)
+            except Exception:  # noqa: BLE001 — recorded by the row's own flags, as before
+                _quiet_error("snapshot:lost_found_kept")
         if _lost_and_found:
             _prune_lost_and_found_strangers(hass, _lost_and_found,
                                             (snap.get("objects") or {}).get("list") or [])
@@ -5078,11 +5048,9 @@ async def ws_live_snapshot(hass: HomeAssistant, connection, msg) -> None:
                             label=_obj.get("user_label") or _obj.get("name"),
                             padspan_id=_obj.get("padspan_id"),
                             seen_at=time.time() - float(_obj.get("age_s") or 0),
-                            # Followed counts too: the Follow button needs
-                            # no label, and the prune keeps followed devices.
-                            identified=(obj_is_identified(_obj)
-                                        or str(_obj.get("address") or "").upper() in _lf_followed
-                                        or _key.upper() in _lf_followed),
+                            # Followed counts too (the Follow button needs no
+                            # label), and an alert: what the prune keeps.
+                            identified=looked_after(_obj, _lf_kept),
                         )
             _obj["room"] = ""
             _obj["away"] = True

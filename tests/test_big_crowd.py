@@ -32,7 +32,7 @@ from custom_components.padspan_ha import snapshot_builder as SB
 from custom_components.padspan_ha import telemetry as T
 from custom_components.padspan_ha.const import DATA_OBJECT_HISTORY, DOMAIN
 from custom_components.padspan_ha.device_registry import DeviceRegistry
-from custom_components.padspan_ha.merge_guard import MergeGuard
+from custom_components.padspan_ha.merge_guard import MergeGuard, looked_after
 from custom_components.padspan_ha.object_store import ObjectStore
 from tests import golden_snapshot as gsn
 from tests import golden_tools as gt
@@ -763,7 +763,7 @@ def test_the_memo_lets_go_of_rows_that_left_the_history():
     assert set(memo) == set(_nrpa_rows())
 
 
-# ── MergeGuard.quick: the same answer, quicker ───────────────────────────────
+# ── MergeGuard.looks_after: the stores' answer, at once ──────────────────────
 
 def _guard_house(rnd: random.Random):
     macs = ["%02X:%02X:00:00:00:%02X" % (rnd.choice((0xC4, 0x10, 0x4A)), i % 7, i) for i in range(60)]
@@ -795,7 +795,10 @@ def _guard_house(rnd: random.Random):
     return hass, objs
 
 
-def test_quick_gives_the_guards_answer_for_every_spelling():
+def test_the_quick_answer_is_the_stores_answer_for_every_spelling():
+    """looks_after answers a stranger from the keys the stores list, written
+    loosely; asked of the stores one by one (_asked, with the kept keys), the
+    answer is the same."""
     from custom_components.padspan_ha import const as C
     assert (C.DATA_OBJECTS, C.DATA_DEVICE_REGISTRY, C.DATA_SETTINGS, C.DATA_CALIBRATION, C.DATA_MODEL) == (
         "objects", "device_registry", "settings", "calibration", "model")
@@ -805,17 +808,17 @@ def test_quick_gives_the_guards_answer_for_every_spelling():
         guard = MergeGuard(hass)
         assert guard.ready
         for o in objs:
-            want = guard(o)
-            assert guard.quick(o) == want, (seed, o)
+            want = looked_after(o, guard._kept_keys()) or guard._asked(o)
+            assert guard.looks_after(o) == want, (seed, o)
             trues += want
     assert trues > 500                    # the stores did name a good share of them
 
 
-def test_quick_asks_the_guard_when_a_store_cannot_list_its_keys():
+def test_the_stores_are_asked_one_by_one_when_one_cannot_list_its_keys():
     asked = []
     store = NS(get=lambda k: None)                      # no all(): no quick no
     reg = NS(resolve=lambda k: asked.append(k), get=lambda p: None)
     hass = NS(data={DOMAIN: {"objects": store, "device_registry": reg, "settings": NS(data={}),
                              "calibration": NS(data={}), "model": NS(beacon_positions_m=dict)}})
-    assert MergeGuard(hass).quick({"key": "ble:C4:00:00:00:00:01", "address": "C4:00:00:00:00:01"}) is False
+    assert MergeGuard(hass).looks_after({"key": "ble:C4:00:00:00:00:01", "address": "C4:00:00:00:00:01"}) is False
     assert asked

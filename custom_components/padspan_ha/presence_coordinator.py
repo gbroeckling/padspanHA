@@ -120,6 +120,7 @@ from .const import (
 from . import fabric_truth as _fabric_truth, still_watch as _still_watch
 from . import house_shape as _house_shape, stairs_gate as _stairs_gate
 from .beacon_drift import compute_drift_m, drift_severity
+from .merge_guard import kept_keys, looked_after
 from .perf_sampler import record_duration
 from .settings_store import low_power_refresh_s
 from .presence_rules import below_floor as _below_floor
@@ -295,23 +296,18 @@ def obj_is_identified(obj: dict) -> bool:
     )
 
 
-def is_background_object(obj: dict, pinned: Any, followed: set[str]) -> bool:
+def is_background_object(obj: dict, kept: frozenset[str] | None) -> bool:
     """An object the per-object pipeline skips (see _BACKGROUND_AGE_S): a BLE
-    or iBeacon object nobody has identified, pinned or followed, not heard
+    or iBeacon object nobody looks after (merge_guard.looked_after over
+    `kept`, merge_guard.kept_keys: pinned, followed, an alert, ...), not heard
     for _BACKGROUND_AGE_S. No age — an entity tracker, a test object — is
-    never background."""
-    if obj.get("kind") not in ("ble", "ibeacon") or obj_is_identified(obj):
+    never background; nor anything while `kept` could not be read (None)."""
+    if obj.get("kind") not in ("ble", "ibeacon") or kept is None:
         return False
     age = obj.get("age_s")
     if not isinstance(age, (int, float)) or age < _BACKGROUND_AGE_S:
         return False
-    key = str(obj.get("key") or "")
-    if key in pinned:
-        return False
-    if followed and (key.upper() in followed
-                     or str(obj.get("address") or "").upper() in followed):
-        return False
-    return True
+    return not looked_after(obj, kept)
 
 # ── Velocity gate ────────────────────────────────────────────────────────────
 # Prevents "teleportation" — objects jumping to non-adjacent rooms faster than
@@ -2404,10 +2400,13 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _QUIET_COUNTS["presence:poll_coverage_floor"] += 1
             _LOGGER.debug("Coverage floor: %s", _cov_err)
 
-        # Followed objects are never background (is_background_object). Read
-        # here, on the event loop: the loop below may run on the executor.
-        _st_bg = self.hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
-        _followed_bg = {str(f).upper() for f in ((_st_bg.data if _st_bg else {}).get("followed_addrs") or [])}
+        # What someone looks after is never background (is_background_object).
+        # Read here, on the event loop: the loop below may run on the executor.
+        try:
+            _kept_bg: frozenset[str] | None = kept_keys(self.hass)
+        except Exception:  # noqa: BLE001 — this poll smooths every object, as for someone's
+            _QUIET_COUNTS["presence:poll_kept_keys"] += 1
+            _kept_bg = None
         _counts = {"smoothed": 0, "background": 0}
 
         # The poll's scanner -> area map, kept for the held-out test (heldout.py).
@@ -2450,7 +2449,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 try:
 
                     # ── Background objects: listed as they are (issue #91) ───────────
-                    if is_background_object(obj, _pinned, _followed_bg):
+                    if is_background_object(obj, _kept_bg):
                         if key in self._known_objs:
                             self._evict_object(key)
                         _counts["background"] += 1

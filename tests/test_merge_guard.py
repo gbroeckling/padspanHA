@@ -147,14 +147,14 @@ def build(monkeypatch):
 # ── The guard, on its own ───────────────────────────────────────────────────
 
 def test_the_guard_leaves_an_ordinary_object_free() -> None:
-    assert MergeGuard(_hass())({"key": f"ble:{A}", "address": A}) is False
+    assert MergeGuard(_hass()).looks_after({"key": f"ble:{A}", "address": A}) is False
 
 
 @pytest.mark.parametrize("obj", [
     {"user_label": "Keys"}, {"identified": True}, {"device": {"device_id": "x"}}, {"linked_entities": ["sensor.x"]},
 ])
 def test_the_guard_reads_the_object(obj) -> None:
-    assert MergeGuard(_hass())({"key": f"ble:{A}", "address": A, **obj}) is True
+    assert MergeGuard(_hass()).looks_after({"key": f"ble:{A}", "address": A, **obj}) is True
 
 
 @pytest.mark.parametrize("hass_kw", [
@@ -169,23 +169,23 @@ def test_the_guard_reads_the_object(obj) -> None:
     {"points": [{"device_id": f"ble:{A}"}]},
 ])
 def test_the_guard_asks_the_stores(hass_kw) -> None:
-    assert MergeGuard(_hass(**hass_kw))({"key": f"ble:{A}", "address": A}) is True
+    assert MergeGuard(_hass(**hass_kw)).looks_after({"key": f"ble:{A}", "address": A}) is True
 
 
 def test_the_guard_checks_every_address_the_object_has_held() -> None:
     guard = MergeGuard(_hass(points=[{"device_id": B}]))
-    assert guard({"key": f"ble:{A}", "address": A, "all_addresses": [A, B]}) is True
+    assert guard.looks_after({"key": f"ble:{A}", "address": A, "all_addresses": [A, B]}) is True
 
 
 def test_an_unsaved_id_from_the_ephemeral_cache_doesnt_count_as_saved() -> None:
-    assert MergeGuard(_hass(saved=["SOMETHING ELSE"]))({"key": f"ble:{A}", "address": A}) is False
+    assert MergeGuard(_hass(saved=["SOMETHING ELSE"])).looks_after({"key": f"ble:{A}", "address": A}) is False
 
 
 @pytest.mark.parametrize("missing", [DATA_OBJECTS, DATA_DEVICE_REGISTRY, DATA_CALIBRATION, DATA_MODEL])
 def test_until_the_stores_have_loaded_nothing_is_merged(missing) -> None:
     hass = _hass()
     del hass.data[DOMAIN][missing]
-    assert MergeGuard(hass)({"key": f"ble:{A}", "address": A}) is True
+    assert MergeGuard(hass).looks_after({"key": f"ble:{A}", "address": A}) is True
 
 
 # ── Through a real build ────────────────────────────────────────────────────

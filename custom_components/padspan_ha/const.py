@@ -76,6 +76,7 @@ DATA_SUBZONES = "subzones"                   # subzones.SubzoneStore — named a
 DATA_PLAN_AI = "plan_ai"                     # plan_ai.PlanAiStore — the plan AI's suggestions and verdicts (experimental); loaded on first use
 DATA_LOCATION_TRUTH = "location_truth"       # location_truth_store.LocationTruthStore — how often PadSpan was right, day by day; loaded on first use
 DATA_SCAN_HISTORY = "scan_history"           # scan_history.ScanHistoryStore — one record per room scan added, and each place's answers; loaded on first use
+DATA_LABEL_LINKS = "label_links"             # label_follow.LabelLinks — the name links; loaded by the first snapshot build
 
 # What a refusal says when one of the stores above isn't there (2026-11-21):
 # the integration is still loading it, or it failed to load at start (the log
