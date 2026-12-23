@@ -508,7 +508,6 @@
 "Stop being a tester?": "Stoppen als tester?",
 "This asks padspan.traks.ca to delete your sign-up. It is removed from this Home Assistant once the server confirms.": "Dit vraagt padspan.traks.ca je aanmelding te verwijderen. Ze wordt van deze Home Assistant gehaald zodra de server het bevestigt.",
 "As agreed when you signed up, your tester key then ends on {date}.": "Zoals bij je aanmelding afgesproken, eindigt je testersleutel dan op {date}.",
-"You have been a tester for 2 months or more, so your tester key keeps its end date.": "Je bent al 2 maanden of langer tester, dus je testersleutel houdt zijn einddatum.",
 "Your tester key stays as it is.": "Je testersleutel blijft zoals hij is.",
 "As agreed when you signed up, leaving within 2 weeks of signing up ends your tester key 2 weeks from now, and within 2 months, 90 days from now. padspan.traks.ca could not say your date just now.": "Zoals bij je aanmelding afgesproken: stop je binnen 2 weken na je aanmelding, dan eindigt je testersleutel over 2 weken, en binnen 2 maanden over 90 dagen. padspan.traks.ca kon je datum net niet noemen.",
 "You're no longer a tester — your sign-up was deleted. Your tester key now ends on {date}.": "Je bent geen tester meer — je aanmelding is verwijderd. Je testersleutel eindigt nu op {date}.",

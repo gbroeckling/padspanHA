@@ -508,7 +508,6 @@
 "Stop being a tester?": "Nicht mehr Tester sein?",
 "This asks padspan.traks.ca to delete your sign-up. It is removed from this Home Assistant once the server confirms.": "Damit wird padspan.traks.ca gebeten, deine Anmeldung zu löschen. Sie wird aus diesem Home Assistant entfernt, sobald der Server es bestätigt.",
 "As agreed when you signed up, your tester key then ends on {date}.": "Wie bei der Anmeldung vereinbart, endet dein Tester-Schlüssel dann am {date}.",
-"You have been a tester for 2 months or more, so your tester key keeps its end date.": "Du bist seit 2 Monaten oder länger Tester, deshalb behält dein Tester-Schlüssel sein Enddatum.",
 "Your tester key stays as it is.": "Dein Tester-Schlüssel bleibt, wie er ist.",
 "As agreed when you signed up, leaving within 2 weeks of signing up ends your tester key 2 weeks from now, and within 2 months, 90 days from now. padspan.traks.ca could not say your date just now.": "Wie bei der Anmeldung vereinbart: Hörst du innerhalb von 2 Wochen nach der Anmeldung auf, endet dein Tester-Schlüssel in 2 Wochen, innerhalb von 2 Monaten in 90 Tagen. padspan.traks.ca konnte dein Datum gerade nicht nennen.",
 "You're no longer a tester — your sign-up was deleted. Your tester key now ends on {date}.": "Du bist kein Tester mehr — deine Anmeldung wurde gelöscht. Dein Tester-Schlüssel endet jetzt am {date}.",

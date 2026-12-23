@@ -139,9 +139,13 @@ address, and optionally a GitHub username, a name, notes, a time zone) plus the
 anonymous reports are tied to it only if you tick <b>Link my anonymous usage reports</b>.
 <b>Stop being a tester</b> deletes your sign-up from the server. Signing up needs an administrator.</p>
 <p>padspan.traks.ca passes your email and a random reference for your sign-up to the licence server at
-traks.ca, which issues your tester key. <b>Stop being a tester</b> passes that reference and your
-sign-up time, so that only the key your sign-up got is shortened when you leave early
-(<a href="/manual/padspan-pro/">chapter 25</a>).</p>
+traks.ca, which issues your tester key, and keeps that reference and the licence server's number for
+your key with your sign-up, until you stop being a tester. <b>Stop being a tester</b> passes the
+reference, the key's number, your sign-up time and when you left, so that only the key your sign-up
+got is shortened when you leave early (<a href="/manual/padspan-pro/">chapter 25</a>). Before it asks you to
+confirm, it asks padspan.traks.ca what leaving would do; to keep those questions few, the server
+counts them for the day, for each sign-up and each internet address, under a one-way code made with
+a new random key every day, so it never keeps the address itself.</p>
 <h2 id="invites">Invites</h2>
 <p>Now and then the developer invites some installs that send the report to try something, such as a
 free year of Pro. The invite arrives in the reply to that install's report and shows as a card.

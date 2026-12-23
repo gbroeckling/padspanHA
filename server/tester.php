@@ -37,17 +37,27 @@
 //   got no key of its own, such as one by an email that already held a tester
 //   key, changes no key and is told nothing about one), counted from `created`
 //   (2 weeks after leaving within 2 weeks of signing up, 90 days after within
-//   2 months, from 2 months on no change). It is sent the reference, the grant
-//   and `created`, never the email. The record is deleted first whatever
-//   happens: it is their withdrawal. If the key could not be shortened, the
-//   developer is told how to do it by hand (tester_note). leave_preview asks
-//   the same without changing anything, for the panel's Stop confirm.
+//   2 months, from 2 months on no change). It is sent the reference, the grant,
+//   `created` and when they left, never the email. The record is deleted first
+//   whatever happens: it is their withdrawal. If the key could not be
+//   shortened, the developer is told how to do it by hand (tester_note). One
+//   withdrawn before its key went out is shortened as soon as the key is issued
+//   (tester_key), from when they left (their line in withdrawals.log); one whose
+//   key was held back for the developer tells him how to shorten it if he
+//   issues it. leave_preview asks the same without changing anything, for the
+//   panel's Stop confirm, at most $MAX_PREVIEWS_PER_DAY times a UTC day for a
+//   sign-up and $MAX_PREVIEWS_PER_IP_DAY from one address (preview_allowed).
+//   The panel is told only whether the key changes and, if it does, its new
+//   end: never why not, nor any other date.
 // FREE OFFERS IN A ROW: a sign-up whose email has had 2 free offers in a row
 //   is kept and answered as any other (the answer never says what an email
 //   has had); the licence server refuses its tester key and the developer is
 //   told, as for every key that does not go out by itself.
 // NEVER KEPT: the IP address, the user agent, any other request header, or
 //   any key not listed above (unknown keys are dropped). Never shared or sold.
+//   previews.json, leave_preview's counts, holds only the current UTC day's
+//   counts per sign-up and per address, each under hash_hmac with a random key
+//   for that day that is replaced with them, never an address itself.
 //
 // Refused with a clear error and not stored: free text that looks like a
 // secret — a PadSpan licence key, a 32+ digit hex string, a JWT, a long
@@ -67,6 +77,8 @@ $MAX = 4096;
 $MAX_RECORDS = 30;              // 2026-10-16: no more than 30 testers for now (each gets two years of Pro)
 $MAX_NEW_PER_DAY = 100;
 $MAX_KEYS_PER_DAY = 5;           // automatic tester keys a day (tester_key below)
+$MAX_PREVIEWS_PER_DAY = 20;      // leave_preview asks a UTC day, for one sign-up (preview_allowed below)
+$MAX_PREVIEWS_PER_IP_DAY = 60;   // and from one address, whatever the sign-up
 
 $INTERESTS = array('findmy', 'wled', 'floors', 'calibration', 'iphone_irk', 'bermuda', 'esphome_proxies', 'other');
 $SETUP_KEYS = array('ha_version', 'padspan_version', 'edition', 'tier', 'scanners', 'floors', 'rooms',
@@ -128,7 +140,9 @@ function setup_value($v) {
 // the list by reference and returns array(result, changed). A file that cannot
 // be read as JSON is never overwritten, nor truncated for a list that could
 // not be encoded: null, and nothing changes.
-function with_store($dir, $mutate) {
+// $after, when given, runs once the changed list is in place and before the lock is let go (withdraw's line in
+// withdrawals.log: there before anyone reads the list without the record).
+function with_store($dir, $mutate, $after = null) {
     if (!is_dir($dir) && !@mkdir($dir, 0750, true)) { return null; }
     $file = $dir . '/testers.json';
     // The lock is its own file, and the list is replaced by a rename: a write
@@ -153,6 +167,7 @@ function with_store($dir, $mutate) {
             @unlink($tmp);
             flock($h, LOCK_UN); fclose($h); return null;
         }
+        if ($after) { $after($result); }
     }
     flock($h, LOCK_UN);
     fclose($h);
@@ -236,7 +251,11 @@ New sign-ups are refused politely until a place opens; the offer stays off until
 // (else ''): the key is asked for with leave_terms=1 (its mail says them) and
 // signup=$ref, and the grant number in the answer is kept on record $id. A
 // key issued by hand for it takes the same two, so leaving can find it.
-function tester_key($email, $dir, $max_per_day, $id = '', $ref = '') {
+// $created: the record's `created`. A sign-up withdrawn while its key was going
+// out (the reply goes first, so Stop can come before the key): withdraw found
+// no key to shorten, so it is shortened here as soon as it is issued, counted
+// from when they left (tester_left_at).
+function tester_key($email, $dir, $max_per_day, $id = '', $ref = '', $created = '') {
     $terms = $ref !== '' ? ", leave_terms=1, signup=$ref" : '';
     $hand = "Issue it by hand if it should go (licence API, plan tester$terms).\n\n  email: $email\n";
     // The offer switched off in private/padspan-offers.json ({"tester": false}).
@@ -280,17 +299,35 @@ function tester_key($email, $dir, $max_per_day, $id = '', $ref = '') {
     }
     flock($h, LOCK_UN); fclose($h);
     if ($r && !empty($r['ok'])) {
-        // The grant this sign-up got, on its record (unless it was withdrawn
-        // meanwhile). Not kept: leaving still finds it by signup_ref.
+        // The grant this sign-up got, on its record. Not kept (no number in the
+        // answer): leaving still finds it by signup_ref. The record gone, or
+        // another sign-up's now (withdrawn, then signed up again): they left
+        // while it was going out, so it is shortened now, from when they left.
         $grant = isset($r['grant']) && is_int($r['grant']) ? $r['grant'] : null;
-        if ($ref !== '' && $grant !== null) {
-            with_store($dir, function (&$db) use ($id, $ref, $grant) {
-                if (!isset($db['testers'][$id]['signup_ref']) || $db['testers'][$id]['signup_ref'] !== $ref) { return array(false, false); }
-                $db['testers'][$id]['grant'] = $grant;
-                return array(true, true);
+        $left = '';
+        if ($ref !== '') {
+            $left = with_store($dir, function (&$db) use ($id, $ref, $grant, $dir, $created) {
+                if (isset($db['testers'][$id]['signup_ref']) && $db['testers'][$id]['signup_ref'] === $ref) {
+                    if ($grant === null) { return array('', false); }
+                    $db['testers'][$id]['grant'] = $grant;
+                    return array('', true);
+                }
+                return array(tester_left_at($dir, $id, $created), false);
             });
         }
-        tester_note('Tester key sent', "A new tester signed up and their tester key went out automatically.\n\n  email   : $email\n  expires : " . ($r['expires_at'] ?? '?') . "\n");
+        $after = '';
+        if (is_string($left) && $left !== '') {
+            $gone = array('created' => $created, 'signup_ref' => $ref) + ($grant !== null ? array('grant' => $grant) : array());
+            $k = tester_leave($gone, false, $left);
+            $after = $k === null
+                ? "\nThey stopped being a tester at $left UTC, before it went out, and the licence server could not shorten it.\n" .
+                  "Shorten it by hand: licence API, action tester_leave, with signup, grant (when known), signed_up and left_at as below.\n\n" .
+                  "  signup   : $ref\n  grant    : " . ($grant !== null ? $grant : '(not known: leave it out)') .
+                  "\n  signed_up: " . tester_utc($created) . "\n  left_at  : $left\n"
+                : "\nThey stopped being a tester at $left UTC, before it went out, so it was shortened at once: " .
+                  ($k['change'] ? 'it now ends ' . $k['expires_at'] : 'it stays as it is (' . $k['why'] . ')') . ".\n";
+        }
+        tester_note('Tester key sent', "A new tester signed up and their tester key went out automatically.\n\n  email   : $email\n  expires : " . ($r['expires_at'] ?? '?') . "\n" . $after);
     } elseif ($r && ($r['status'] ?? '') === 'free_offers_used') {
         tester_note('Tester key needs you', "A new tester signed up whose email has had 2 free offers in a row, so the licence server gave no tester key.\n" .
             "Their sign-up was kept and answered as any other: nothing told them. Email them, or issue it by hand with\n" .
@@ -353,21 +390,52 @@ if (!preg_match($UUID_RX, $id)) { reply(400, 'id', 'The tester ID is not a UUID.
 
 // What leaving does to the tester key of a record on the early-leave terms:
 // the licence server's tester_leave for the key this sign-up got (its
-// signup_ref, and its grant when known), from the record's `created`. $dry:
-// only say it. array(change, expires_at, why), or null when it could not be
-// asked. A sign-up that got no key of its own: why not_this_signup, no date.
-function tester_leave($rec, $dry) {
+// signup_ref, and its grant when known), from the record's `created`, and
+// from $left (UTC "Y-m-d H:i:s": when they left) when given. $dry: only say
+// it. array(change, expires_at, why), or null when it could not be asked; the
+// date only when the key changes. A sign-up that got no key of its own: why
+// not_this_signup, no date. `why` is for this file's notes: the panel is told
+// only what tester_said() keeps.
+function tester_leave($rec, $dry, $left = '') {
     $secret = licence_secret();
     $since = strtotime((string)($rec['created'] ?? ''));
     $ref = isset($rec['signup_ref']) && is_string($rec['signup_ref']) ? $rec['signup_ref'] : '';
     if ($secret === '' || $since === false || $ref === '') { return null; }
     $ask = array('signup' => $ref, 'signed_up' => gmdate('Y-m-d H:i:s', $since));
     if (isset($rec['grant']) && is_int($rec['grant'])) { $ask['grant'] = $rec['grant']; }
+    if ($left !== '') { $ask['left_at'] = $left; }
     if ($dry) { $ask['dry'] = 1; }
     $a = licence_call('tester_leave', $ask, $secret);
     if (!$a || empty($a['ok'])) { return null; }
-    return array('change' => !empty($a['change']), 'expires_at' => isset($a['expires_at']) ? (string)$a['expires_at'] : '',
+    $change = !empty($a['change']);
+    return array('change' => $change, 'expires_at' => ($change && isset($a['expires_at'])) ? (string)$a['expires_at'] : '',
                  'why' => isset($a['why']) ? (string)$a['why'] : '');
+}
+// What the panel is told of the key: only whether it changes and, when it
+// does, its new end ("your key would end on X"), never why it would not.
+function tester_said($k) {
+    if ($k === null) { return null; }
+    return array('change' => $k['change']) + ($k['change'] && $k['expires_at'] !== '' ? array('expires_at' => $k['expires_at']) : array());
+}
+// A record's `created` as the licence server takes it (UTC "Y-m-d H:i:s"), or '?'.
+function tester_utc($created) {
+    $t = strtotime((string)$created);
+    return $t === false ? '?' : gmdate('Y-m-d H:i:s', $t);
+}
+// When sign-up $id, made at $created, left: its first line in withdrawals.log
+// from then on (withdraw writes it while the list is locked, so a record found
+// gone has its line). UTC "Y-m-d H:i:s"; now when no line can be read (they
+// had left by now).
+function tester_left_at($dir, $id, $created) {
+    $from = strtotime((string)$created);
+    $lines = @file($dir . '/withdrawals.log', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+    foreach (is_array($lines) ? $lines : array() as $ln) {
+        $w = json_decode($ln, true);
+        if (!is_array($w) || ($w['tester_id'] ?? '') !== $id) { continue; }
+        $t = strtotime((string)($w['withdrawn_at'] ?? ''));
+        if ($t !== false && $from !== false && $t >= $from) { return gmdate('Y-m-d H:i:s', $t); }
+    }
+    return gmdate('Y-m-d H:i:s');
 }
 function tester_record($dir, $id) {
     $db = json_decode((string)@file_get_contents($dir . '/testers.json'), true);
@@ -375,13 +443,48 @@ function tester_record($dir, $id) {
     return $rec;
 }
 
+// leave_preview asks the licence server each time, so it is counted: at most
+// $per_id a UTC day for one sign-up and $per_ip for one address, in
+// previews.json, which holds that day's counts only. The address is never
+// kept: it is counted under hash_hmac with a key made at random for the day
+// and replaced with the counts when the day changes, so once a day is over
+// none of its counts can be traced back to an address. False: past a limit;
+// null: the counts could not be read.
+function preview_allowed($dir, $id, $per_id, $per_ip) {
+    $xff = isset($_SERVER['HTTP_X_FORWARDED_FOR']) ? trim(explode(',', (string)$_SERVER['HTTP_X_FORWARDED_FOR'])[0]) : '';
+    $ip = (string)($_SERVER['HTTP_CF_CONNECTING_IP'] ?? ($xff !== '' ? $xff : ($_SERVER['REMOTE_ADDR'] ?? '')));
+    if (!is_dir($dir) && !@mkdir($dir, 0750, true)) { return null; }
+    $h = @fopen($dir . '/previews.json', 'c+');
+    if (!$h || !flock($h, LOCK_EX)) { if ($h) { fclose($h); } return null; }
+    $c = json_decode(stream_get_contents($h) ?: '{}', true);
+    $today = gmdate('Y-m-d');
+    if (!is_array($c) || ($c['day'] ?? '') !== $today || !is_string($c['key'] ?? null) || !is_array($c['id'] ?? null) || !is_array($c['ip'] ?? null)) {
+        $c = array('day' => $today, 'key' => bin2hex(random_bytes(16)), 'id' => array(), 'ip' => array());
+    }
+    $hid = hash_hmac('sha256', $id, $c['key']);
+    $hip = hash_hmac('sha256', $ip, $c['key']);
+    $ok = (int)($c['id'][$hid] ?? 0) < $per_id && (int)($c['ip'][$hip] ?? 0) < $per_ip;
+    if ($ok) {
+        $c['id'][$hid] = (int)($c['id'][$hid] ?? 0) + 1;
+        $c['ip'][$hip] = (int)($c['ip'][$hip] ?? 0) + 1;
+        ftruncate($h, 0); rewind($h); fwrite($h, json_encode($c)); fflush($h);
+    }
+    flock($h, LOCK_UN); fclose($h);
+    @chmod($dir . '/previews.json', 0640);
+    return $ok;
+}
+
 // ── What "Stop being a tester" would do to the key (the panel's confirm) ─────
 // Changes nothing. leave_terms false: the record is on the earlier terms (or
-// gone), so leaving changes nothing about the key.
+// gone), so leaving changes nothing about the key. Past the day's checks, a
+// 429: the panel's confirm then says the rule without a date.
 if ($action === 'leave_preview') {
+    $allowed = preview_allowed($DIR, $id, $MAX_PREVIEWS_PER_DAY, $MAX_PREVIEWS_PER_IP_DAY);
+    if ($allowed === null) { reply(500, 'store', 'The server could not check that right now - please try again later.'); }
+    if (!$allowed) { reply(429, 'busy', 'Too many checks today. Please try again tomorrow.'); }
     $rec = tester_record($DIR, $id);
     if (!$rec || empty($rec['leave_terms'])) { reply(200, '', '', array('leave_terms' => false)); }
-    reply(200, '', '', array('leave_terms' => true, 'key' => tester_leave($rec, true)));
+    reply(200, '', '', array('leave_terms' => true, 'key' => tester_said(tester_leave($rec, true))));
 }
 
 // ── Stop being a tester ──────────────────────────────────────────────────────
@@ -390,29 +493,37 @@ if ($action === 'leave_preview') {
 // shortened after the delete; a failure there never undoes the delete.
 if ($action === 'withdraw') {
     $gone = null;
+    $at = time();   // when they left: the log's withdrawn_at and the key's left_at, one moment kept for both
     $deleted = with_store($DIR, function (&$db) use ($id, &$gone) {
         if (!isset($db['testers'][$id])) { return array(false, false); }
         $gone = $db['testers'][$id];
         unset($db['testers'][$id]);
         return array(true, true);
+    }, function ($done) use ($DIR, $id, $at) {
+        @file_put_contents($DIR . '/withdrawals.log',
+            json_encode(array('tester_id' => $id, 'withdrawn_at' => gmdate('c', $at))) . "\n", FILE_APPEND | LOCK_EX);
     });
     if ($deleted === null) { reply(500, 'store', 'The server could not open its list. Nothing was changed - please try again later.'); }
-    if ($deleted === true) {
-        @file_put_contents($DIR . '/withdrawals.log',
-            json_encode(array('tester_id' => $id, 'withdrawn_at' => gmdate('c'))) . "\n", FILE_APPEND | LOCK_EX);
-    }
     if ($deleted === true && is_array($gone) && !empty($gone['leave_terms'])) {
-        $left = gmdate('Y-m-d H:i:s');
-        $key = tester_leave($gone, false);
+        $left = gmdate('Y-m-d H:i:s', $at);
+        $key = tester_leave($gone, false, $left);
+        $values = "\n\n  email    : " . ($gone['contact']['email'] ?? '?') . "\n  signup   : " . ($gone['signup_ref'] ?? '?') .
+            "\n  grant    : " . (isset($gone['grant']) ? $gone['grant'] : '(not known: leave it out)') .
+            "\n  signed_up: " . tester_utc($gone['created'] ?? '') . "\n  left_at  : $left\n";
         if ($key === null) {
-            $since = strtotime((string)($gone['created'] ?? ''));
             tester_note('Tester left: key needs you', "A tester on the early-leave terms stopped being a tester, and the licence server could not shorten their key.\n" .
                 "Shorten it by hand: licence API, action tester_leave, with signup, grant (when known), signed_up and left_at as below\n" .
-                "(left_at is when they left: the key ends counted from then).\n\n  email    : " . ($gone['contact']['email'] ?? '?') .
-                "\n  signup   : " . ($gone['signup_ref'] ?? '?') . "\n  grant    : " . (isset($gone['grant']) ? $gone['grant'] : '(not known: leave it out)') .
-                "\n  signed_up: " . ($since === false ? '?' : gmdate('Y-m-d H:i:s', $since)) . "\n  left_at  : $left\n");
+                "(left_at is when they left: the key ends counted from then)." . $values);
+        } elseif ($key['why'] === 'not_this_signup' && !isset($gone['grant'])) {
+            // No key of their own yet: one still going out is shortened as it goes (tester_key); one held back (the day's
+            // automatic keys used, a key to decide by hand) is the owner's, so he is told how to shorten it if he issues it.
+            tester_note('Tester left before their key', "A tester on the early-leave terms stopped being a tester before a tester key of their own went out\n" .
+                "(held back for you, still going out, or none was due: their email already had one). A key still going out is\n" .
+                "shortened as it goes (its \"Tester key sent\" mail says so). If you issue one by hand\n" .
+                "(licence API, plan tester, leave_terms=1, signup as below), shorten it at once: action tester_leave, with signup,\n" .
+                "grant (the issue's answer), signed_up and left_at as below (left_at is when they left: the key ends counted from then)." . $values);
         }
-        reply(200, '', '', array('leave_terms' => true, 'key' => $key));
+        reply(200, '', '', array('leave_terms' => true, 'key' => tester_said($key)));
     }
     reply(200);
 }
@@ -537,7 +648,7 @@ if ($result === 'new') {
     http_response_code(200);
     echo json_encode(array('ok' => true) + ($terms ? array('leave_terms' => true) : array()));
     if (function_exists('fastcgi_finish_request')) { fastcgi_finish_request(); }
-    tester_key($rec['contact']['email'], $DIR, $MAX_KEYS_PER_DAY, $id, $terms ? $ref : '');
+    tester_key($rec['contact']['email'], $DIR, $MAX_KEYS_PER_DAY, $id, $terms ? $ref : '', $now);
     if ($count >= $MAX_RECORDS) { tester_offer_full($count); }
     exit;
 }

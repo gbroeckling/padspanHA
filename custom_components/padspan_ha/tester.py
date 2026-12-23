@@ -527,8 +527,9 @@ async def sign_up(hass: HomeAssistant, form: dict[str, Any]) -> str:
 async def withdraw(hass: HomeAssistant) -> dict[str, Any]:
     """Ask the server to delete the sign-up; clear it here only once it has.
     Returns what the server said of the tester key ({} when nothing): on the
-    early-leave terms {"key": {"change", "expires_at", "why"}}, key None when
-    it could not be shortened (the developer is told)."""
+    early-leave terms {"key": {"change", "expires_at"}}, expires_at only when
+    change is true ("" else), key None when it could not be shortened (the
+    developer is told)."""
     st = _settings(hass)
     rec = record(hass)
     tester_id = str(rec.get("tester_id") or "")
@@ -540,11 +541,12 @@ async def withdraw(hass: HomeAssistant) -> dict[str, Any]:
 
 
 def _key_answer(k: Any) -> dict[str, Any] | None:
-    """The licence server's word on the tester key, as tester.php passes it on: only its three fields."""
+    """The licence server's word on the tester key, as tester.php passes it on: whether it changes and, only when it
+    does, its new end ("" else). Nothing about why not."""
     if not isinstance(k, dict):
         return None
-    return {"change": k.get("change") is True, "expires_at": _one_line(k.get("expires_at"))[:19],
-            "why": _one_line(k.get("why"))[:24]}
+    change = k.get("change") is True
+    return {"change": change, "expires_at": _one_line(k.get("expires_at"))[:19] if change else ""}
 
 
 async def leave_preview(hass: HomeAssistant) -> dict[str, Any]:

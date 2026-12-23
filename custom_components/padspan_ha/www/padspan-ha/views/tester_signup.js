@@ -149,15 +149,14 @@ function _keyDay(s){
 }
 
 /** The Stop confirm. A sign-up made on the early-leave terms (record.leave_terms) also says what leaving does to the
- *  tester key, from padspan_ha/tester_leave_preview ({key: {change, expires_at, why}}, key null when the server could
- *  not say); one from before them says nothing about the key, as it always did. */
+ *  tester key, from padspan_ha/tester_leave_preview ({key: {change, expires_at}}, the date only when it changes, key
+ *  null when the server could not say); one from before them says nothing about the key, as it always did. */
 export function testerStopConfirm(rec, preview){
   const head = t("Stop being a tester?") + "\n\n" +
     t("This asks padspan.traks.ca to delete your sign-up. It is removed from this Home Assistant once the server confirms.");
   if (!rec || rec.leave_terms !== true) return head;
   const k = preview && preview.key;
   const line = k && k.change && k.expires_at ? t("As agreed when you signed up, your tester key then ends on {date}.", { date: _keyDay(k.expires_at) })
-    : k && k.why === "kept" ? t("You have been a tester for 2 months or more, so your tester key keeps its end date.")
     : k ? t("Your tester key stays as it is.")
     : t("As agreed when you signed up, leaving within 2 weeks of signing up ends your tester key 2 weeks from now, and within 2 months, 90 days from now. padspan.traks.ca could not say your date just now.");
   return head + "\n\n" + line;

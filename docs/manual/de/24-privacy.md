@@ -93,9 +93,14 @@ anonymen Berichte werden nur damit verknüpft, wenn du **Link my anonymous usage
 **Stop being a tester** löscht deine Anmeldung vom Server. Die Anmeldung braucht einen Administrator.
 
 padspan.traks.ca gibt deine E-Mail-Adresse und eine zufällige Kennung deiner Anmeldung an den
-Lizenzserver auf traks.ca weiter, der deinen Tester-Schlüssel ausstellt. **Stop being a tester** gibt
-diese Kennung und den Zeitpunkt deiner Anmeldung weiter, damit nur der Schlüssel gekürzt wird, den
-deine Anmeldung bekommen hat, wenn du früher aufhörst ([Kapitel 25](25-padspan-pro.md)).
+Lizenzserver auf traks.ca weiter, der deinen Tester-Schlüssel ausstellt, und bewahrt diese Kennung und
+die Nummer, die der Lizenzserver deinem Schlüssel gibt, mit deiner Anmeldung auf, bis du kein Tester
+mehr bist. **Stop being a tester** gibt die Kennung, die Nummer des Schlüssels, den Zeitpunkt deiner
+Anmeldung und den deines Aufhörens weiter, damit nur der Schlüssel gekürzt wird, den deine Anmeldung
+bekommen hat, wenn du früher aufhörst ([Kapitel 25](25-padspan-pro.md)). Bevor du bestätigst, fragt es
+padspan.traks.ca, was das Aufhören bewirken würde; damit diese Fragen wenige bleiben, zählt der Server
+sie für den Tag, für jede Anmeldung und jede Internetadresse, unter einem Einweg-Code mit einem jeden
+Tag neuen Zufallsschlüssel, sodass er die Adresse selbst nie aufbewahrt.
 
 ## Einladungen
 

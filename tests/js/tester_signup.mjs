@@ -363,7 +363,7 @@ await check("a confirmed withdraw clears it, and with the report off the section
 
 // ── leaving early, and free offers in a row (the owner, 2026-12-06 and 2026-12-22) ────────────────────────────
 const ON_TERMS = { ...SIGNED, record: { ...SIGNED.record, leave_terms: true } };
-const NEW_END = { change: true, expires_at: "2027-01-05 12:00:00", why: "within_2_weeks" };
+const NEW_END = { change: true, expires_at: "2027-01-05 12:00:00" };
 async function stopWith(h, status) {
   const said = [];
   const real = globalThis.confirm;
@@ -407,10 +407,10 @@ await check("on the terms, Cancel at the confirm withdraws nothing", async () =>
   assert(!h.calls.some(c => c.type === "padspan_ha/tester_withdraw") && h.ctx.state._tester.status.signed_up === true, JSON.stringify(h.calls));
 });
 await check("on the terms, each answer the confirm can get", async () => {
-  const cases = [[{ key: { change: false, expires_at: "2027-12-22 00:00:00", why: "kept" } }, /2 months or more, so your tester key keeps its end date/],
-    [{ key: { change: false, expires_at: "", why: "ends_sooner" } }, /Your tester key stays as it is\./],
-    // A sign-up that got no key of its own (the licence server's not_this_signup): no date, nothing about any key.
-    [{ key: { change: false, expires_at: "", why: "not_this_signup" } }, /Your tester key stays as it is\./],
+  // The server says only whether the key changes and, if it does, its new end (round 3, B2): a key that stays (2 months
+  // or more, a sign-up that got no key of its own, anything else) reads alike, with no date.
+  const cases = [[{ key: { change: false, expires_at: "" } }, /Your tester key stays as it is\./],
+    [{ key: { change: false, expires_at: "2027-12-22 00:00:00" } }, /Your tester key stays as it is\./],
     [null, /could not say your date just now/]];
   for (const [answer, words] of cases) {
     const h = makeCtx({ answers: { "padspan_ha/tester_leave_preview": () => { if (!answer) throw { code: "network", message: "x" }; return answer; } } });

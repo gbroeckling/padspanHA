@@ -157,8 +157,8 @@ anmeldest:
 
 Er endet nie später, als er geendet hätte, und Tage, die dein Schlüssel vorher schon hatte (die eines
 Testzeitraums), bleiben erhalten. **Stop being a tester** zeigt das neue Enddatum, bevor du
-bestätigst. Eine Anmeldung von vor diesen Bedingungen behält die Bedingungen, unter denen sie gemacht
-wurde.
+bestätigst, und die E-Mail-Adresse des Schlüssels bekommt es in einer Zeile mitgeteilt. Eine Anmeldung
+von vor diesen Bedingungen behält die Bedingungen, unter denen sie gemacht wurde.
 
 ## Einladungen
 

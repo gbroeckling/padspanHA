@@ -29,6 +29,8 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import hashlib
+import hmac
 import inspect
 import json
 import os
@@ -670,7 +672,10 @@ class _Receiver:
         self.max_records = int(re.search(r"\$MAX_RECORDS = (\d+);", src).group(1))
         self.max_new = int(re.search(r"\$MAX_NEW_PER_DAY = (\d+);", src).group(1))
         self.max_keys = int(re.search(r"\$MAX_KEYS_PER_DAY = (\d+);", src).group(1))
+        self.max_previews = int(re.search(r"\$MAX_PREVIEWS_PER_DAY = (\d+);", src).group(1))
+        self.max_previews_ip = int(re.search(r"\$MAX_PREVIEWS_PER_IP_DAY = (\d+);", src).group(1))
         self.keys = {"day": "", "sent": 0}            # autokeys.json
+        self.previews: dict = {}                      # previews.json
         full = lambda name: re.compile(_php_anchored(_php_string(src, name)))
         self.email, self.github = full("EMAIL_RX"), full("GITHUB_RX")
         self.tz, self.uuid = full("TIMEZONE_RX"), full("UUID_RX")
@@ -696,7 +701,7 @@ class _Receiver:
         self.notes.append(subject)
         self.note_bodies.append(body)
 
-    def tester_key(self, email, tid, ref):
+    def tester_key(self, email, tid, ref, created=""):
         terms = f", leave_terms=1, signup={ref}" if ref else ""
         hand = f"Issue it by hand if it should go (licence API, plan tester{terms}).\n\n  email: {email}\n"
         if not self.offer_on:
@@ -724,15 +729,32 @@ class _Receiver:
             self.keys["sent"] = int(self.keys["sent"]) + 1
             grant = r.get("grant") if type(r.get("grant")) is int else None
             rec = self.db.get("testers", {}).get(tid)
-            if ref and grant is not None and isinstance(rec, dict) and rec.get("signup_ref") == ref:
-                rec["grant"] = grant
-            return self.tester_note("Tester key sent", f"  email   : {email}\n")
+            left = ""
+            if ref:
+                if isinstance(rec, dict) and rec.get("signup_ref") == ref:
+                    if grant is not None:
+                        rec["grant"] = grant
+                else:                                  # withdrawn while it went out: shortened now, from when they left
+                    left = self.tester_left_at(tid, created)
+            after = ""
+            if left:
+                k = self.tester_leave({"created": created, "signup_ref": ref, **({"grant": grant} if grant is not None else {})}, False, left)
+                after = (f"\nThey stopped being a tester at {left} UTC, before it went out, and the licence server could not shorten it.\n"
+                         f"  signup   : {ref}\n  grant    : {grant if grant is not None else '(not known: leave it out)'}\n"
+                         f"  signed_up: {self.utc(created)}\n  left_at  : {left}\n" if k is None else
+                         f"\nThey stopped being a tester at {left} UTC, before it went out, so it was shortened at once: " +
+                         (f"it now ends {k['expires_at']}" if k["change"] else f"it stays as it is ({k['why']})") + ".\n")
+            return self.tester_note("Tester key sent", f"  email   : {email}\n" + after)
         if r and r.get("status") == "free_offers_used":
             return self.tester_note("Tester key needs you", "2 free offers in a row. Their sign-up was kept and answered as any other: "
                                     f"nothing told them. override=1 (licence API, plan tester{terms}).\n\n  email: {email}\n")
         return self.tester_note("Tester key needs you", hand)
 
-    def tester_leave(self, rec, dry):
+    @staticmethod
+    def utc(created):
+        return created[:10] + " " + created[11:19] if created else "?"
+
+    def tester_leave(self, rec, dry, left=""):
         since = rec.get("created", "")
         ref = rec["signup_ref"] if isinstance(rec.get("signup_ref"), str) else ""
         if not self.secret or not since or not ref:
@@ -740,13 +762,40 @@ class _Receiver:
         ask = {"signup": ref, "signed_up": since[:10] + " " + since[11:19]}
         if type(rec.get("grant")) is int:
             ask["grant"] = rec["grant"]
+        if left:
+            ask["left_at"] = left
         if dry:
             ask["dry"] = 1
         a = self.licence_call("tester_leave", ask)
         if not a or not a.get("ok"):
             return None
-        return {"change": bool(a.get("change")), "expires_at": "" if a.get("expires_at") is None else str(a["expires_at"]),
+        change = bool(a.get("change"))
+        return {"change": change, "expires_at": str(a["expires_at"]) if change and a.get("expires_at") is not None else "",
                 "why": "" if a.get("why") is None else str(a["why"])}
+
+    @staticmethod
+    def tester_said(k):
+        if k is None:
+            return None
+        return {"change": k["change"], **({"expires_at": k["expires_at"]} if k["change"] and k["expires_at"] else {})}
+
+    def tester_left_at(self, tid, created):
+        for w in self.log:                            # withdrawals.log, oldest first
+            if w.get("tester_id") == tid and created and w.get("withdrawn_at", "") >= created:
+                return self.utc(w["withdrawn_at"])
+        return self.utc(self.now)
+
+    def preview_allowed(self, tid, ip):
+        c = self.previews
+        if c.get("day") != self.today or not isinstance(c.get("key"), str):
+            c = self.previews = {"day": self.today, "key": secrets.token_hex(16), "id": {}, "ip": {}}
+        hid = hmac.new(c["key"].encode(), tid.encode(), hashlib.sha256).hexdigest()
+        hip = hmac.new(c["key"].encode(), ip.encode(), hashlib.sha256).hexdigest()
+        ok = c["id"].get(hid, 0) < self.max_previews and c["ip"].get(hip, 0) < self.max_previews_ip
+        if ok:
+            c["id"][hid] = c["id"].get(hid, 0) + 1
+            c["ip"][hip] = c["ip"].get(hip, 0) + 1
+        return ok
 
     def setup_value(self, v):
         if isinstance(v, bool):
@@ -770,7 +819,7 @@ class _Receiver:
             return out
         return None
 
-    def handle(self, raw: bytes, method: str = "POST") -> tuple[int, dict]:
+    def handle(self, raw: bytes, method: str = "POST", ip: str = "192.0.2.10") -> tuple[int, dict]:
         def reply(code, why="", extra=None):
             return code, {**({"ok": code == 200, "why": why} if why else {"ok": code == 200}), **(extra or {})}
         if method != "POST":
@@ -793,27 +842,31 @@ class _Receiver:
             return reply(400, "id")
         testers = self.db.setdefault("testers", {})
         if action == "leave_preview":
+            if not self.preview_allowed(tid, ip):
+                return reply(429, "busy")
             rec = testers.get(tid) if not self.corrupt and isinstance(testers.get(tid), dict) else None
             if not rec or not rec.get("leave_terms"):
                 return reply(200, extra={"leave_terms": False})
-            return reply(200, extra={"leave_terms": True, "key": self.tester_leave(rec, True)})
+            return reply(200, extra={"leave_terms": True, "key": self.tester_said(self.tester_leave(rec, True))})
         if action == "withdraw":
             if self.corrupt:
                 return reply(500, "store")
             gone = None
+            at = self.now                             # one moment for the log line and the key's left_at
             if tid in testers:
                 gone = testers.pop(tid)
-                self.log.append({"tester_id": tid, "withdrawn_at": self.now})
+                self.log.append({"tester_id": tid, "withdrawn_at": at})
             if isinstance(gone, dict) and gone.get("leave_terms"):
-                left = self.now[:10] + " " + self.now[11:19]
-                key = self.tester_leave(gone, False)
+                left = self.utc(at)
+                key = self.tester_leave(gone, False, left)
+                values = (f"  email    : {(gone.get('contact') or {}).get('email', '?')}\n  signup   : {gone.get('signup_ref', '?')}\n"
+                          f"  grant    : {gone['grant'] if 'grant' in gone else '(not known: leave it out)'}\n"
+                          f"  signed_up: {self.utc(gone.get('created', ''))}\n  left_at  : {left}\n")
                 if key is None:
-                    since = gone.get("created", "")
-                    self.tester_note("Tester left: key needs you",
-                                     f"  email    : {(gone.get('contact') or {}).get('email', '?')}\n  signup   : {gone.get('signup_ref', '?')}\n"
-                                     f"  grant    : {gone['grant'] if 'grant' in gone else '(not known: leave it out)'}\n"
-                                     f"  signed_up: {since[:10] + ' ' + since[11:19] if since else '?'}\n  left_at  : {left}\n")
-                return reply(200, extra={"leave_terms": True, "key": key})
+                    self.tester_note("Tester left: key needs you", values)
+                elif key["why"] == "not_this_signup" and "grant" not in gone:
+                    self.tester_note("Tester left before their key", values)
+                return reply(200, extra={"leave_terms": True, "key": self.tester_said(key)})
             return reply(200)
         if r.get("consent") is not True:
             return reply(400, "consent")
@@ -895,7 +948,7 @@ class _Receiver:
         testers[tid] = rec
         out = reply(200, extra={"leave_terms": True} if terms else None)
         if old is None:                               # answered first, then the key (tester_key)
-            self.tester_key(email, tid, ref)
+            self.tester_key(email, tid, ref, rec["created"])
         return out
 
 
@@ -931,9 +984,22 @@ def test_the_port_is_held_to_the_php_source_and_to_tester_py():
 def test_the_server_keeps_no_ip_no_agent_and_nothing_of_the_report():
     src = _php()
     code = "\n".join(ln for ln in src.splitlines() if not ln.lstrip().startswith("//"))
+    # The one place an address is read: preview_allowed, which counts leave_preview asks (C6) under hash_hmac with a
+    # random key for the day and keeps only that hash. Nothing else reads one; the address itself is never written.
+    m = re.search(r"function preview_allowed\(\$dir, \$id, \$per_id, \$per_ip\) \{(.*?)\n\}", code, re.S)
+    assert m, "preview_allowed() is gone from tester.php"
+    fn, rest = m.group(1), code.replace(m.group(0), "")
     for banned in ("REMOTE_ADDR", "HTTP_USER_AGENT", "HTTP_X_FORWARDED", "getallheaders",
-                   "apache_request_headers", "HTTP_CLIENT_IP", "padspan-telemetry", "installs.json"):
-        assert banned not in code, f"tester.php reaches for {banned}"
+                   "apache_request_headers", "HTTP_CLIENT_IP", "HTTP_CF_CONNECTING_IP", "padspan-telemetry", "installs.json"):
+        assert banned not in rest, f"tester.php reaches for {banned}"
+    for banned in ("HTTP_USER_AGENT", "getallheaders", "apache_request_headers", "HTTP_CLIENT_IP"):
+        assert banned not in fn, f"preview_allowed reaches for {banned}"
+    assert set(re.findall(r"\$_SERVER\['(\w+)'\]", fn)) == {"HTTP_X_FORWARDED_FOR", "HTTP_CF_CONNECTING_IP", "REMOTE_ADDR"}
+    assert len(re.findall(r"\$ip\b", fn)) == 2 and "$hip = hash_hmac('sha256', $ip, $c['key']);" in fn, "the address used unhashed"
+    assert len(re.findall(r"\$xff\b", fn)) == 3, "the forwarded address used some other way"
+    assert "'key' => bin2hex(random_bytes(16))" in fn and "($c['day'] ?? '') !== $today" in fn, "the key is not the day's own"
+    assert fn.count("fwrite(") == 1 and "fwrite($h, json_encode($c));" in fn
+    assert set(re.findall(r"\$c\['(id|ip)'\]\[(\$\w+)\]", fn)) == {("id", "$hid"), ("ip", "$hip")}, "a count kept under something else"
     assert "$DIR = __DIR__ . '/../../../private/padspan-testers';" in code
     assert "flock($h, LOCK_EX)" in code and "$dir . '/testers.json'" in code
     # A withdrawal leaves exactly the id and the time behind — nothing that says who.
@@ -1207,7 +1273,7 @@ def test_leaving_shortens_only_the_key_this_sign_up_got(monkeypatch, server):
     _run(tester.sign_up(stranger, _form(terms_shown=True, name="Not Octo", github="")))
     assert server.notes.count("Tester signed up (already keyed)") == 2 and len(keys.grants) == 1
     _run(tester.sign_up(first, _form(email="someone-else@example.com")))          # an update changes the email
-    nothing = {"key": {"change": False, "expires_at": "", "why": "not_this_signup"}}
+    nothing = {"key": {"change": False, "expires_at": ""}}
     for h in (second_home, stranger):
         o = server.db["testers"][_record(h)["tester_id"]]
         assert o["signup_ref"] != ref and "grant" not in o
@@ -1215,8 +1281,9 @@ def test_leaving_shortens_only_the_key_this_sign_up_got(monkeypatch, server):
         assert _run(tester.withdraw(h)) == nothing
     assert _run(tester.leave_preview(first))["key"]["change"] is True
     assert server.asked[-1] == ("tester_leave", {"signup": ref, "grant": grant, "signed_up": "2026-09-28 12:00:00", "dry": 1})
-    assert _run(tester.withdraw(first)) == {"key": {"change": True, "expires_at": "2027-01-05 12:00:00", "why": "within_2_weeks"}}
-    assert server.asked[-1] == ("tester_leave", {"signup": ref, "grant": grant, "signed_up": "2026-09-28 12:00:00"})
+    assert _run(tester.withdraw(first)) == {"key": {"change": True, "expires_at": "2027-01-05 12:00:00"}}
+    assert server.asked[-1] == ("tester_leave", {"signup": ref, "grant": grant, "signed_up": "2026-09-28 12:00:00",
+                                                 "left_at": "2026-09-28 12:00:00"})
     # Signing up again after leaving: already keyed, so no key of its own; leaving again changes nothing.
     _run(tester.sign_up(first, _form(terms_shown=True)))
     again = server.db["testers"][_record(first)["tester_id"]]
@@ -1224,6 +1291,8 @@ def test_leaving_shortens_only_the_key_this_sign_up_got(monkeypatch, server):
     assert _run(tester.leave_preview(first)) == nothing and _run(tester.withdraw(first)) == nothing
     leaves = [f for a, f in server.asked if a == "tester_leave"]
     assert len(leaves) == 8 and not [f for f in leaves if "email" in f], leaves
+    # Each that left without a key of its own told the developer, in case one goes out by hand later.
+    assert server.notes.count("Tester left before their key") == 3
 
 
 def test_leaving_on_the_terms_says_the_keys_new_end_first_and_shortens_it(monkeypatch, server):
@@ -1234,12 +1303,13 @@ def test_leaving_on_the_terms_says_the_keys_new_end_first_and_shortens_it(monkey
     tid = _record(h)["tester_id"]
     ref = server.db["testers"][tid]["signup_ref"]
     pv = _run(tester.leave_preview(h))
-    assert pv == {"key": {"change": True, "expires_at": "2027-01-05 12:00:00", "why": "within_2_weeks"}}
+    assert pv == {"key": {"change": True, "expires_at": "2027-01-05 12:00:00"}}
     assert server.asked[-1] == ("tester_leave", {"signup": ref, "grant": 1, "signed_up": "2026-09-28 12:00:00", "dry": 1})
     assert tid in server.db["testers"] and w.posts[-1][1] == {"schema": 1, "action": "leave_preview", "tester_id": tid}
     left = _run(tester.withdraw(h))
     assert left == pv and _record(h) == {} and tid not in server.db["testers"]
-    assert server.asked[-1] == ("tester_leave", {"signup": ref, "grant": 1, "signed_up": "2026-09-28 12:00:00"})
+    assert server.asked[-1] == ("tester_leave", {"signup": ref, "grant": 1, "signed_up": "2026-09-28 12:00:00",
+                                                 "left_at": "2026-09-28 12:00:00"})
     assert server.notes == ["Tester key sent"] and server.log == [{"tester_id": tid, "withdrawn_at": server.now}]
 
 
@@ -1258,6 +1328,123 @@ def test_a_key_that_could_not_be_shortened_never_keeps_the_sign_up_and_says_how_
     for line in ("email    : tester@example.com", f"signup   : {ref}", "grant    : 7", "signed_up: 2026-09-28 12:00:00",
                  "left_at  : 2026-09-28 12:00:00"):
         assert line in body, body
+
+
+def _withdraw_raw(tid: str) -> bytes:
+    return json.dumps({"schema": 1, "action": "withdraw", "tester_id": tid}).encode()
+
+
+def test_a_tester_who_leaves_while_the_key_goes_out_still_gets_the_shorter_key(server):
+    """Round 3, B1: tester.php answers first and asks for the key after, so Stop can come before the key went out. The
+    withdrawal then finds no key of its own; the key, once issued, finds the sign-up gone (or another sign-up's in its
+    place) and is shortened at once, counted from when they left (their line in withdrawals.log), not two years on."""
+    tid = "0b1e3f6e-9c1a-4e0b-8a44-5a8c1f7d2e51"
+    keys, stop = _Keys(), []
+
+    def licence(action, f):
+        if action == "issue" and stop:
+            stop.pop()()                              # "Stop being a tester" while the key goes out
+        return keys(action, f)
+    server.licence = licence
+    said = {}
+
+    def leave():
+        server.now = "2026-09-28T12:05:00+00:00"
+        said["stop"] = server.handle(_withdraw_raw(tid))
+    stop.append(leave)
+    assert server.handle(_signup_raw(tid, "early@example.com")) == (200, {"ok": True, "leave_terms": True})
+    assert said["stop"] == (200, {"ok": True, "leave_terms": True, "key": {"change": False}}), "the withdrawal found no key"
+    assert tid not in server.db["testers"] and server.log == [{"tester_id": tid, "withdrawn_at": "2026-09-28T12:05:00+00:00"}]
+    ref = keys.grants[1]
+    leaves = [f for a, f in server.asked if a == "tester_leave"]
+    assert leaves == [{"signup": ref, "signed_up": "2026-09-28 12:00:00", "left_at": "2026-09-28 12:05:00"},
+                      {"signup": ref, "signed_up": "2026-09-28 12:00:00", "grant": 1, "left_at": "2026-09-28 12:05:00"}], leaves
+    assert server.notes == ["Tester left before their key", "Tester key sent"]
+    assert "so it was shortened at once: it now ends 2027-01-05 12:00:00." in server.note_bodies[1]
+    # Withdrawn and signed up again on the same Home Assistant while the first key went out: the record is another
+    # sign-up's now, so the first one's key is shortened all the same, and the new sign-up keeps none of it.
+    server.now, server.log, server.notes = "2026-09-28T12:00:00+00:00", [], []
+    tid2 = "0b1e3f6e-9c1a-4e0b-8a44-5a8c1f7d2e52"
+
+    def again():
+        server.now = "2026-09-28T12:07:00+00:00"
+        server.handle(_withdraw_raw(tid2))
+        server.offer_on = False                       # the new sign-up's own key is no part of this
+        server.handle(_signup_raw(tid2, "again@example.com"))
+    stop.append(again)
+    server.handle(_signup_raw(tid2, "again@example.com"))
+    rec = server.db["testers"][tid2]
+    first = keys.grants[2]
+    assert rec["signup_ref"] != first and rec.get("grant") != 2
+    assert [f for a, f in server.asked if a == "tester_leave"][-1] == {"signup": first, "signed_up": "2026-09-28 12:00:00", "grant": 2,
+                                                                       "left_at": "2026-09-28 12:07:00"}
+
+
+def test_a_tester_who_leaves_before_a_held_key_tells_the_developer_how_to_shorten_it(server):
+    """Round 3, B1: past the day's automatic keys (or any key held back for the developer), a tester who leaves before
+    it is issued by hand: the note gives the values to shorten it with if it is."""
+    tid = "0b1e3f6e-9c1a-4e0b-8a44-5a8c1f7d2e53"
+    server.licence = _Keys()
+    server.keys = {"day": server.today, "sent": server.max_keys}
+    server.handle(_signup_raw(tid, "capped@example.com"))
+    ref = server.db["testers"][tid]["signup_ref"]
+    assert server.notes == ["Tester key needs you"] and f"leave_terms=1, signup={ref}" in server.note_bodies[0]
+    server.now = "2026-09-29T08:30:00+00:00"
+    assert server.handle(_withdraw_raw(tid)) == (200, {"ok": True, "leave_terms": True, "key": {"change": False}})
+    assert server.notes[-1] == "Tester left before their key"
+    for line in ("email    : capped@example.com", f"signup   : {ref}", "grant    : (not known: leave it out)",
+                 "signed_up: 2026-09-28 12:00:00", "left_at  : 2026-09-29 08:30:00"):
+        assert line in server.note_bodies[-1], server.note_bodies[-1]
+    # tester.php's own words for it say to shorten one issued by hand, with left_at.
+    code = "\n".join(ln for ln in _php().splitlines() if not ln.lstrip().startswith("//"))
+    note = code[code.index("tester_note('Tester left before their key'"):]
+    note = note[:note.index("$values);")]
+    assert "If you issue one by hand" in note and "action tester_leave" in note and "left_at" in note
+
+
+def test_the_panel_hears_only_whether_the_key_changes_and_its_new_end(monkeypatch, server):
+    """Round 3, B2: the preview and the withdrawal say whether the key changes and, only if it does, its new end; never
+    why not, nor the key's end now, whatever the licence server answers."""
+    tid = "0b1e3f6e-9c1a-4e0b-8a44-5a8c1f7d2e54"
+    answer = {"ok": True, "change": False, "why": "kept", "expires_at": "2028-09-28 12:00:00", "was": "2028-09-28 12:00:00"}
+    server.licence = _licence({"staff_lookup": {"ok": True, "licenses": []}, "issue": {"ok": True, "grant": 3},
+                               "tester_leave": lambda f: answer})
+    server.handle(_signup_raw(tid, "said@example.com"))
+    preview = json.dumps({"schema": 1, "action": "leave_preview", "tester_id": tid}).encode()
+    assert server.handle(preview) == (200, {"ok": True, "leave_terms": True, "key": {"change": False}})
+    answer.update(change=True, why="within_2_weeks", expires_at="2026-10-12 12:00:00")
+    assert server.handle(preview) == (200, {"ok": True, "leave_terms": True, "key": {"change": True, "expires_at": "2026-10-12 12:00:00"}})
+    # And the integration keeps only those two, whatever reaches it.
+    h = _house()
+    _wire(monkeypatch, lambda url, raw: (200, {"ok": True, "leave_terms": True,
+                                              "key": {"change": False, "expires_at": "2028-09-28 12:00:00", "why": "kept"}}))
+    _run(tester.sign_up(h, _form(terms_shown=True)))
+    assert _run(tester.leave_preview(h)) == {"key": {"change": False, "expires_at": ""}}
+    assert _run(tester.withdraw(h)) == {"key": {"change": False, "expires_at": ""}}
+    src = _php()
+    assert "'key' => tester_said(tester_leave($rec, true))" in src and "'key' => tester_said($key)" in src
+
+
+def test_leave_previews_are_counted_for_each_sign_up_and_each_address(server):
+    """Round 3, C6: a preview asks the licence server, so at most $MAX_PREVIEWS_PER_DAY a UTC day for one sign-up and
+    $MAX_PREVIEWS_PER_IP_DAY from one address, counted before anything else; the counts are kept under a keyed hash,
+    never the id or the address, and start again each day."""
+    assert (server.max_previews, server.max_previews_ip) == (20, 60)
+    ask = lambda tid, ip: server.handle(json.dumps({"schema": 1, "action": "leave_preview", "tester_id": tid}).encode(), ip=ip)
+    one = "0b1e3f6e-9c1a-4e0b-8a44-5a8c1f7d2e55"
+    assert [ask(one, "203.0.113.1")[0] for _ in range(20)] == [200] * 20
+    assert ask(one, "203.0.113.2") == (429, {"ok": False, "why": "busy"}), "the 21st for one sign-up, from anywhere"
+    ids = [f"00000000-0000-4000-8055-{i:012d}" for i in range(61)]
+    assert [ask(t, "203.0.113.3")[0] for t in ids[:60]] == [200] * 60
+    assert ask(ids[60], "203.0.113.3")[0] == 429 and ask(ids[60], "203.0.113.4")[0] == 200
+    kept = json.dumps(server.previews)
+    assert "203.0.113" not in kept and one not in kept and re.fullmatch(r"[0-9a-f]{32}", server.previews["key"])
+    key = server.previews["key"]
+    server.today = "2026-09-29"
+    assert ask(one, "203.0.113.1")[0] == 200 and server.previews["key"] != key, "a new day: new counts, a new key"
+    src = "\n".join(ln for ln in _php().splitlines() if not ln.lstrip().startswith("//"))
+    block = src[src.index("if ($action === 'leave_preview') {"):]
+    assert block.index("preview_allowed(") < block.index("tester_record("), "a preview read before it was counted"
 
 
 def test_a_sign_up_from_before_the_terms_leaves_as_it_always_did(monkeypatch, server):
@@ -1328,11 +1515,11 @@ def test_tester_php_says_the_terms_and_shortens_only_after_the_delete():
     src = _php()
     code = "\n".join(ln for ln in src.splitlines() if not ln.lstrip().startswith("//"))
     wd = code[code.index("if ($action === 'withdraw') {"):]
-    assert wd.index("unset($db['testers'][$id]);") < wd.index("tester_leave($gone, false)"), "shortened before the delete"
+    assert wd.index("unset($db['testers'][$id]);") < wd.index("tester_leave($gone, false, $left)"), "shortened before the delete"
     assert "$terms = $old !== null ? !empty($old['leave_terms']) : $terms_asked;" in code
     assert "$terms_asked = isset($r['leave_terms']) && $r['leave_terms'] === 1;" in code
     # The leave names the sign-up's own grant, never the email; the sign-up never asks what an email has had.
-    leave = re.search(r"function tester_leave\(\$rec, \$dry\) \{(.*?)\n\}", code, re.S).group(1)
+    leave = re.search(r"function tester_leave\(\$rec, \$dry, \$left = ''\) \{(.*?)\n\}", code, re.S).group(1)
     assert "$ask = array('signup' => $ref, 'signed_up' => gmdate('Y-m-d H:i:s', $since));" in leave and "email" not in leave
     assert "free_offers'" not in code and "free_limit" not in code
     assert "$rec['signup_ref'] = ($old !== null && isset($old['signup_ref'])" in code and "$rec['grant'] = $old['grant'];" in code

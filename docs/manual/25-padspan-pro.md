@@ -139,8 +139,8 @@ Leaving early is part of the deal, and the card and the sign-up say so before yo
 | 2 months or more after signing up | when it was always going to |
 
 It never ends later than it would have, and days your key already had before (a trial's) are kept.
-**Stop being a tester** shows the new end date before you confirm. A sign-up made before these terms
-keeps the terms it was made on.
+**Stop being a tester** shows the new end date before you confirm, and the key's email gets a
+one-line note of it. A sign-up made before these terms keeps the terms it was made on.
 
 ## Invites
 

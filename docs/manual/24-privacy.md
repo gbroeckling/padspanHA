@@ -85,9 +85,13 @@ anonymous reports are tied to it only if you tick **Link my anonymous usage repo
 **Stop being a tester** deletes your sign-up from the server. Signing up needs an administrator.
 
 padspan.traks.ca passes your email and a random reference for your sign-up to the licence server at
-traks.ca, which issues your tester key. **Stop being a tester** passes that reference and your
-sign-up time, so that only the key your sign-up got is shortened when you leave early
-([chapter 25](25-padspan-pro.md)).
+traks.ca, which issues your tester key, and keeps that reference and the licence server's number for
+your key with your sign-up, until you stop being a tester. **Stop being a tester** passes the
+reference, the key's number, your sign-up time and when you left, so that only the key your sign-up
+got is shortened when you leave early ([chapter 25](25-padspan-pro.md)). Before it asks you to
+confirm, it asks padspan.traks.ca what leaving would do; to keep those questions few, the server
+counts them for the day, for each sign-up and each internet address, under a one-way code made with
+a new random key every day, so it never keeps the address itself.
 
 ## Invites
 

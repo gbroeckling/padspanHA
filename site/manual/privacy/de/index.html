@@ -148,9 +148,14 @@ wahlweise einen GitHub-Benutzernamen, einen Namen, Notizen, eine Zeitzone), dazu
 anonymen Berichte werden nur damit verknüpft, wenn du <b>Link my anonymous usage reports</b> anhakst.
 <b>Stop being a tester</b> löscht deine Anmeldung vom Server. Die Anmeldung braucht einen Administrator.</p>
 <p>padspan.traks.ca gibt deine E-Mail-Adresse und eine zufällige Kennung deiner Anmeldung an den
-Lizenzserver auf traks.ca weiter, der deinen Tester-Schlüssel ausstellt. <b>Stop being a tester</b> gibt
-diese Kennung und den Zeitpunkt deiner Anmeldung weiter, damit nur der Schlüssel gekürzt wird, den
-deine Anmeldung bekommen hat, wenn du früher aufhörst (<a href="/manual/padspan-pro/de/">Kapitel 25</a>).</p>
+Lizenzserver auf traks.ca weiter, der deinen Tester-Schlüssel ausstellt, und bewahrt diese Kennung und
+die Nummer, die der Lizenzserver deinem Schlüssel gibt, mit deiner Anmeldung auf, bis du kein Tester
+mehr bist. <b>Stop being a tester</b> gibt die Kennung, die Nummer des Schlüssels, den Zeitpunkt deiner
+Anmeldung und den deines Aufhörens weiter, damit nur der Schlüssel gekürzt wird, den deine Anmeldung
+bekommen hat, wenn du früher aufhörst (<a href="/manual/padspan-pro/de/">Kapitel 25</a>). Bevor du bestätigst, fragt es
+padspan.traks.ca, was das Aufhören bewirken würde; damit diese Fragen wenige bleiben, zählt der Server
+sie für den Tag, für jede Anmeldung und jede Internetadresse, unter einem Einweg-Code mit einem jeden
+Tag neuen Zufallsschlüssel, sodass er die Adresse selbst nie aufbewahrt.</p>
 <h2 id="einladungen">Einladungen</h2>
 <p>Hin und wieder lädt der Entwickler einige Installationen, die den Bericht schicken, ein, etwas
 auszuprobieren, etwa ein Jahr Pro kostenlos. Die Einladung kommt in der Antwort auf den Bericht
