@@ -3008,7 +3008,10 @@ def _build() -> Generator[Any, Any, dict]:
                 "connectable": rec.get("connectable"),
                 "prefix": prefix or None,
                 "prefix_count": prefix_counts.get(prefix, 0),
-                "identified": bool(pg["device"] or pg["all_linked"]),
+                # Found through a saved key (an IRK the owner gave PadSpan or Home Assistant):
+                # the key proves who it is, more surely than a device link by address. A
+                # bridge's guess is no identity (below).
+                "identified": True,
                 "linked_entities": sorted(pg["all_linked"]),
                 "device": pg["device"],
             }
