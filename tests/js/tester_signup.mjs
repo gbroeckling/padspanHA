@@ -468,6 +468,25 @@ await check("a sign-up says it showed the early-leave terms; an update, or a for
   const upd = u.calls.find(c => c.type === "padspan_ha/tester_signup");
   assert(upd && upd.terms_shown === false, JSON.stringify(upd));
   assert(T.testerMessage({ ...GOOD }, LINES).terms_shown === false, "a form that never drew the terms says it did");
+  // The same views without pro_invite.js, as when it fails to load: no terms drawn, so the sign-up is on the old terms.
+  const { mkdtempSync, readdirSync, copyFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const dir = mkdtempSync(join(tmpdir(), "tester-no-invite-"));
+  try {
+    for (const f of readdirSync(VIEWS)) if (f.endsWith(".js") && f !== "pro_invite.js") copyFileSync(join(VIEWS, f), join(dir, f));
+    const T2 = await import(pathToFileURL(join(dir, "tester_signup.js")).href);
+    const n = makeCtx({ answers: { "padspan_ha/tester_signup": () => ({ ok: true, action: "signup", status: SIGNED }) } });
+    n.ctx.state._tester = { status: NOT_SIGNED, loading: false, loadError: "", open: false, form: null, preview: null, problems: [], busy: false };
+    find(T2.testerSection(n.ctx, true), "open").click();
+    box = T2.testerSection(n.ctx, true);
+    assert(!find(box, "terms"), "terms drawn without pro_invite.js");
+    type(box, "email", "tester@example.com");
+    setBox(box, "consent", true);
+    find(box, "send").click();
+    await settle();
+    const alone = n.calls.find(c => c.type === "padspan_ha/tester_signup");
+    assert(alone && alone.terms_shown === false, JSON.stringify(alone));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 // ── inside the report's card ─────────────────────────────────────────────────
