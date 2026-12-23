@@ -1048,7 +1048,7 @@ class _HaView:
         # build's sections reading it always took it.
         self.areas: list = []
         self.entries: list[tuple[str, str]] = []
-        self.devices: list = []
+        self.device_entries: list = []
         self.entities: dict[str, Any] = {}
         self.states: list = []
         self.sensors: list = []
@@ -1062,7 +1062,7 @@ class _HaView:
         except Exception:
             _quiet_error("snapshot:view_entries")
         try:
-            self.devices = list(ha_devices(device_registry.async_get(hass)))
+            self.device_entries = list(ha_devices(device_registry.async_get(hass)))
         except Exception:
             _quiet_error("snapshot:view_devices")
         try:
@@ -1384,7 +1384,7 @@ def _build() -> Generator[Any, Any, dict]:
     # --- Receivers (devices belonging to Bermuda entries) ---
     try:
         receivers: list[dict[str, Any]] = []
-        for dev in ha.devices:
+        for dev in ha.device_entries:
             if bermuda_entry_ids and not bermuda_entry_ids.isdisjoint(ha_device_config_entries(dev)):
                 receivers.append(
                     {
@@ -1756,7 +1756,7 @@ def _build() -> Generator[Any, Any, dict]:
     # and report one. It carries the reason only, never the colliding names.
     try:
         area_names = {a.id: a.name for a in ha.areas}
-        index = RadioDeviceIndex(devices=ha.devices)
+        index = RadioDeviceIndex(devices=ha.device_entries)
         # The registries' size, and the most devices sharing one name: the
         # match above was quadratic in that (fixed 0.38.136), and a slow "ha"
         # phase on some Bermuda houses is still unexplained (opt-in report).
@@ -1946,7 +1946,7 @@ def _build() -> Generator[Any, Any, dict]:
     # from MAC rotation, multi-protocol broadcasts, and Apple continuity noise.
     try:
         # Main devices by id (see util.ha_devices for why not the registry's async_get).
-        dev_by_id = {dev.id: dev for dev in ha.devices}
+        dev_by_id = {dev.id: dev for dev in ha.device_entries}
 
         # Build a quick map of Bluetooth address -> HA device (device_registry)
         addr_to_device: dict[str, dict[str, Any]] = {}
