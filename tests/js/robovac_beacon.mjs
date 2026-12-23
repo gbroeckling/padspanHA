@@ -204,6 +204,23 @@ const text = () => sheet().textContent;
   check("outside-switch", sentOf(h2, "robot_beacon_set")[0].outside === false, h2.sent);
 }
 
+// Also read small rooms as it cleans (no stop): off by default, its line, each press its own value; none while off.
+{
+  const { hass } = await open(status(BK("beacon_docked")));
+  check("small-rooms-switch", text().includes("Also read small rooms as it cleans (no stop)")
+    && text().includes("A room of 6 m² or less, like a pantry: the robovac's whole time inside is one reading, also while it mops. While this is on, such rooms have no survey spots.")
+    && byKey("beacon-small-rooms").attributes.role === "switch" && byKey("beacon-small-rooms").attributes["aria-checked"] === "false", text());
+  await press(byKey("beacon-small-rooms"));
+  const set = sentOf(hass, "robot_beacon_set");
+  check("small-rooms-switch", set.length === 1 && set[0].small_rooms === true && Object.keys(set[0]).join() === "type,small_rooms", set);
+  const { hass: h2 } = await open(status({ ...BK("beacon_docked"), small_rooms: true }));
+  check("small-rooms-switch", byKey("beacon-small-rooms").attributes["aria-checked"] === "true", byKey("beacon-small-rooms").attributes);
+  await press(byKey("beacon-small-rooms"));
+  check("small-rooms-switch", sentOf(h2, "robot_beacon_set")[0].small_rooms === false, h2.sent);
+  await open(status(BK("beacon_off")));
+  check("small-rooms-switch", !byKey("beacon-small-rooms"), text());
+}
+
 // The scoreboard: coverage, right floor and right room with their intervals, the error, per room, too few, the tag line.
 {
   const RS = { ...D.room_score, on: true, rooms: [{ room: "Kitchen", pc: 94, n: 312 }, { room: "Hall", pc: 70, n: 88 }] };

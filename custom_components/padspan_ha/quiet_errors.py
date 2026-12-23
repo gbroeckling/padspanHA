@@ -502,9 +502,14 @@ robot_beacon:seed
 robot_beacon:shutdown
 robot_beacon:start
 robot_beacon:status
+robot_beacon:read_in
+robot_beacon:room
+robot_beacon:room_end
 robot_beacon:still
 robot_beacon:still_sampler
 robot_beacon:still_sampler_stop
+robot_beacon:survey_kept
+robot_beacon:survey_near
 robot_beacon:tick
 robot_beacon:unseed
 robot_beacon:versions

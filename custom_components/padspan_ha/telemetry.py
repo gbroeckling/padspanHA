@@ -2269,14 +2269,16 @@ ROBOT_LINK_EVENTS: frozenset[str] = frozenset(f"robot_link:{w}" for w in ROBOT_L
 # on, tag_back_owner "It's back on" pressed, tag_off_notified the phone told once for a clean. 2026-12-14: tag_off_wrong
 # a clean's own live "fell off" undone by the same clean proving the tag rode the robot (nobody pressed "It's back on").
 # 2026-12-22: link_refused a clean's end found a reading not yet decided recorded through another link than the robovac's
-# now (a floor moved, or its move undone, since), which stays out of calibration; at most once a clean.
+# now (a floor moved, or its move undone, since), which stays out of calibration; at most once a clean. 2026-12-22:
+# room_read a small room's whole visit recorded as one reading (robot.beacon.small_rooms, off by default), room_short
+# a visit to one given up as too short (under 30 s or 4 places inside).
 # Counts only, never a room, a place, a cell, a heading, an entity, a network name or address.
 ROBOT_DWELL_WORDS: tuple[str, ...] = (
     "on", "outing_padspan", "outing_outside",
     "pause_made", "pause_resumed", "pause_failed", "resume_failed", "resume_after_restart", "restart_asked",
     "landed_on_return", "skip_pressed", "cut_by_owner", "bypass_on", "f1_passed", "f1_failed", "auto_off",
     "skip_outside", "skip_mop", "skip_battery", "skip_frame", "skip_not_heard", "skip_budget", "skip_error",
-    "tag_off", "dock_reading", "natural_still",
+    "tag_off", "dock_reading", "natural_still", "room_read", "room_short",
     # A mapping run PadSpan started (Map this floor, 2026-11-30): its outing opened, and a resume it did not carry on.
     "mapping_outing", "mapping_resume_failed",
     # A floor's reached floor seeded from the robot's saved map (2026-12-01), once a map.

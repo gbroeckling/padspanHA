@@ -1,4 +1,4 @@
-{"on": true, "can": false, "why": "no_pause_resume", "outside": false, "mop": false,
+{"on": true, "can": false, "why": "no_pause_resume", "outside": false, "mop": false, "small_rooms": false,
  "bypass": {"on": false, "next": false}, "off_why": null, "f1": null,
  "reading": null, "stuck": null, "outing": null, "last": null,
  "counts": {"pauses": 0, "survey_visited": 0, "survey_total": 0, "docks": 1, "stills": 4},

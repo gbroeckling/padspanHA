@@ -467,6 +467,8 @@ def pick(here: dict | None, st: dict) -> dict:
          "pauses": [{"x_m", "y_m", "stream", "new": bool}]   this outing's, in order
          "recent": [[x, y], ...]          pauses of the last RECENT_OUTINGS outings,
          "survey": [survey cell, ...]     this floor's,
+         "survey_clear": [cell, ...]      optional, the cells a probe keeps PROBE_CLEAR_M clear of (default: survey;
+                                          the engine's survey less the cells set aside, these every one),
          "visits": {cell_id: [visit]}     the manifest's,
          "reference": {"cell", "last"}    this floor's reference cell, or {},
          "area": [candidate, ...]         the eligible cells in the clean's area,
@@ -487,8 +489,9 @@ def pick(here: dict | None, st: dict) -> dict:
         return {"stream": None, "why": "apart"}
     survey = list(st.get("survey") or ())
     survey_ids = {c["id"] for c in survey}
+    clear = list(st["survey_clear"]) if st.get("survey_clear") is not None else survey
     heading = here.get("a")
-    stream = _stream_of(here, st, float(heading) if heading is not None else None, survey_ids, survey)
+    stream = _stream_of(here, st, float(heading) if heading is not None else None, survey_ids, clear)
     if stream is None:
         return {"stream": None, "why": "spent"}
     if stream not in ("reference", "revisit") and any(
@@ -496,7 +499,7 @@ def pick(here: dict | None, st: dict) -> dict:
         return {"stream": None, "why": "recent"}
 
     area = [c for c in st.get("area") or () if c["id"] != here["id"]] + [here]
-    avail = {c["id"]: _stream_of(c, st, None, survey_ids, survey, check_heading=False) for c in area}
+    avail = {c["id"]: _stream_of(c, st, None, survey_ids, clear, check_heading=False) for c in area}
     visits = st.get("visits") or {}
     here_new = not _pause_visits(visits, here["id"])
     area_new = any(s is not None and not _pause_visits(visits, cid) for cid, s in avail.items())

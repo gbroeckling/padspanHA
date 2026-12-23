@@ -19,6 +19,7 @@
 //   beaconPart(kit, s, st)   the block, in this order: the switch and its line;
 //                            why it turned itself off; while on, which cleans,
 //                            "Also pause cleans started outside PadSpan",
+//                            "Also read small rooms as it cleans (no stop)",
 //                            sweeping only, what it still needs, Bypass; this
 //                            clean so far or the last clean; the
 //                            scoreboard "The robot's tag at rest" and its
@@ -259,6 +260,10 @@ export function beaconPart(kit, s, st){
     box.appendChild(toggle(t("Also pause cleans started outside PadSpan"), !!b.outside, "beacon-outside",
       () => call("robot_beacon_set", { outside: !b.outside })));
     line(t("Someone who started a clean in the robovac's own app may not expect it to stop for a minute and a half."), C.muted);
+    // A small room's whole visit as one reading, no stop (robot_beacon.ROOM_READ_M2, the 6 m² below; the owner, 2026-12-22).
+    box.appendChild(toggle(t("Also read small rooms as it cleans (no stop)"), !!b.small_rooms, "beacon-small-rooms",
+      () => call("robot_beacon_set", { small_rooms: !b.small_rooms })));
+    line(t("A room of 6 m² or less, like a pantry: the robovac's whole time inside is one reading, also while it mops. While this is on, such rooms have no survey spots."), C.muted);
     line(t("Sweeping only: a clean that mops makes no pauses."), C.muted);
     if (b.why) line(BEACON_WHY[b.why] ? BEACON_WHY[b.why]() : String(b.why), C.warn);
     const bp = b.bypass || {};

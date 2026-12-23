@@ -4,7 +4,8 @@
 # See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
 """The Beacon improvement program's commands (robot_beacon.py; contracts §21.7), administrators only.
 
-    padspan_ha/robot_beacon_set      {on?, outside?, mop?}   the switches; turning things off is never refused
+    padspan_ha/robot_beacon_set      {on?, outside?, mop?,   the switches; turning things off is never refused
+                                      small_rooms?}
     padspan_ha/robot_beacon_results  {floor_id?}             the scoreboard and the results map, kept per manifest rev
     padspan_ha/robot_beacon_export   {month?, offset, limit} the readings, a month a page at a time (never refused
                                                              for the add-on: the owner's own data)
@@ -60,6 +61,7 @@ async def _vs(hass: HomeAssistant, msg: dict | None = None) -> vi.VacuumStore:
     vol.Optional("on"): bool,
     vol.Optional("outside"): bool,
     vol.Optional("mop"): bool,
+    vol.Optional("small_rooms"): bool,
 })
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -67,7 +69,7 @@ async def _vs(hass: HomeAssistant, msg: dict | None = None) -> vi.VacuumStore:
 async def ws_robot_beacon_set(hass: HomeAssistant, connection, msg) -> None:
     """The program's switches. The add-on gate first, unless every key sent is false (turning off is never refused)."""
     try:
-        changes = {k: msg[k] for k in ("on", "outside", "mop") if k in msg}
+        changes = {k: msg[k] for k in ("on", "outside", "mop", "small_rooms") if k in msg}
         if any(changes.values()):
             _gate(hass)
         vs = await _vs(hass, msg)
@@ -102,7 +104,10 @@ async def ws_robot_beacon_results(hass: HomeAssistant, connection, msg) -> None:
     floors = sorted({floor_id, *((man.get("survey") or {}).keys()), *((man.get("reached") or {}).keys())} - {""}) \
         or [floor_id]
     dom = hass.data.setdefault(DOMAIN, {})
-    key = (int(man.get("rev") or 0), floor_id, getattr(vs, "robot_id", "1"))     # its dock is the robot's
+    # The floor's survey cells as the program uses them: with small rooms read, theirs are set aside (survey_kept).
+    survey = rb.beacon_for(vs).survey_kept((man.get("survey") or {}).get(floor_id) or [], floor_id)
+    key = (int(man.get("rev") or 0), floor_id, getattr(vs, "robot_id", "1"),     # its dock is the robot's
+           tuple(str(c.get("id")) for c in survey))
     kept = dom.get(RESULTS_CACHE)
     if isinstance(kept, dict) and kept.get("key") == key:
         connection.send_result(msg["id"], kept["answer"])
@@ -115,8 +120,8 @@ async def ws_robot_beacon_results(hass: HomeAssistant, connection, msg) -> None:
             fab = dom.get(DATA_FABRIC)
             rooms_flat = fab.rooms_flat() if fab is not None and hasattr(fab, "rooms_flat") else {}
             from .fabric_refresh import innermost_on  # noqa: PLC0415
-            out = S.results(data, outings, answers, (man.get("survey") or {}).get(floor_id) or [], floor_id,
-                            rooms_flat, rb._dock_xy(lk), man, innermost_on(hass))
+            out = S.results(data, outings, answers, survey, floor_id, rooms_flat, rb._dock_xy(lk), man,
+                            innermost_on(hass))
             out["floor_id"], out["floors"] = floor_id, floors
     except Exception:  # noqa: BLE001 — the card shows the empty scoreboard, never a failure
         _quiet_error("ws_robot_beacon:results")

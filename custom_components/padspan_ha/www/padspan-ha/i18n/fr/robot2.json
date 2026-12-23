@@ -1,4 +1,6 @@
 {
+"Also read small rooms as it cleans (no stop)": "Mesurer aussi les petites pièces pendant le nettoyage (sans arrêt)",
+"A room of 6 m² or less, like a pantry: the robovac's whole time inside is one reading, also while it mops. While this is on, such rooms have no survey spots.": "Une pièce de 6 m² ou moins, comme un cellier: tout le temps que le robot aspirateur y passe fait une seule mesure, même quand il lave. Tant que c'est activé, ces pièces n'ont pas de points de test.",
 "{n} held back by an earlier version": {"one": "1 retenue par une version précédente", "other": "{n} retenues par une version précédente"},
 "Nothing more from that clean can be added now.": "Rien de plus de ce nettoyage ne peut être ajouté pour l’instant.",
 "Add them": "Les ajouter",
