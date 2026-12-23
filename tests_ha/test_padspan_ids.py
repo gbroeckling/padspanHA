@@ -146,7 +146,7 @@ async def test_an_old_registry_goes_by_the_padspan_id_and_keeps_the_rest(recorde
     # A second run finds nothing to do.
     from custom_components.padspan_ha.entity_identity import move_to_padspan_ids
     assert move_to_padspan_ids(hass, hass.data[DOMAIN][DATA_DEVICE_REGISTRY]) == {
-        "renamed": 0, "aside": 0, "devices": 0, "devices_left": 0}
+        "renamed": 0, "aside": 0, "devices": 0}
     assert _padspan_entities(hass) == after_heard
 
 

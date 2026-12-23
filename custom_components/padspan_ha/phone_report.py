@@ -478,7 +478,7 @@ def classify(hass: Any, objects: Any, is_identified: Callable[[str], bool] | Non
     which beat unknown, and are kept for a thing whose object is missing now."""
     from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
     from .device_tracker import tracker_unique_id  # noqa: PLC0415
-    from .entity_identity import stable_uid_key  # noqa: PLC0415
+    from .entity_identity import alternates_of, stable_uid_key  # noqa: PLC0415
     objects = objects if isinstance(objects, dict) else {}
     kinds = kinds or {}
     dom = hass.data.get(DOMAIN, {})
@@ -547,7 +547,9 @@ def classify(hass: Any, objects: Any, is_identified: Callable[[str], bool] | Non
             mine.add(str(obj["entity_id"]))
         if own_trackers:
             try:
-                tracker = own_trackers.get(tracker_unique_id(stable_uid_key(hass, str(key), obj)))
+                # Under any name the tracker platform finds it by (pick_uid_key): its PadSpan ID, or one it kept.
+                tracker = next((t for u in (stable_uid_key(hass, str(key), obj), *alternates_of(hass, str(key), obj))
+                                if (t := own_trackers.get(tracker_unique_id(u)))), None)
             except Exception:  # noqa: BLE001 — PadSpan's device registry not ready: its tracker not matched
                 _quiet_error("phone_report:own_tracker")
                 tracker = None

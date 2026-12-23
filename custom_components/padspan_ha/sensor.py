@@ -25,7 +25,6 @@ Automation example:
 from __future__ import annotations
 
 import logging
-import time
 from datetime import timedelta
 from typing import Any
 
@@ -103,13 +102,11 @@ async def async_setup_entry(
     # always prefers the coordinator entry with the lowest age_s (freshest
     # data), on the theory that whichever key is currently reporting live
     # data is the one still attached to the real device.
-    _since = time.monotonic()
-
     @callback
     def _check_new() -> None:
         if not coordinator.data:
             return
-        if not registry_ready(hass, _since):
+        if not registry_ready(hass):
             return   # its saved ids decide the unique_ids (entity_identity)
         st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
         _sd = (st.data or {}) if st else {}
@@ -129,7 +126,7 @@ async def async_setup_entry(
         told_apart = {o["user_label"] for _k, o in items if o.get("ibeacon_shared")}
         for key, obj in items:
             by_label.setdefault(obj["user_label"], []).append((key, stable_uid_key(hass, key, obj)))
-            alt_label.setdefault(obj["user_label"], []).extend(alternates_of(key, obj))
+            alt_label.setdefault(obj["user_label"], []).extend(alternates_of(hass, key, obj))
 
         def _fresher(key: str, obj: dict[str, Any], cur_key: str) -> bool:
             if key == cur_key:

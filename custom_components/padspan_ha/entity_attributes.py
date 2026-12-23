@@ -16,7 +16,8 @@ added to them later stays out the same way.
 
 The state is never touched (a room, or a distance), and with the switch off every attribute goes out as it always
 did. Attributes are worked out again at each write, so an entity follows the switch at its next update; the
-owner's press writes every PadSpan entity at once (rewrite_all, from ws_settings).
+owner's press, a restore or a factory reset that changes the switch writes every PadSpan entity at once
+(rewrite_if_switched).
 """
 from __future__ import annotations
 
@@ -66,6 +67,14 @@ def _cut(value: dict[str, Any], paths: set[tuple[str, ...]]) -> dict[str, Any]:
         elif isinstance(v, list):
             out[k] = [_cut(item, rest) for item in v if isinstance(item, dict)]
     return out
+
+
+def rewrite_if_switched(hass: Any, was_on: bool) -> None:
+    """rewrite_all when the Enhanced security switch is no longer `was_on`, as it was before a press in Settings, a
+    restore or a factory reset: each changes what every PadSpan entity shows (a distance sensor for one receiver is
+    unavailable with it on), and Home Assistant shows it at once."""
+    if enhanced_security_on(hass) != was_on:
+        rewrite_all(hass)
 
 
 def rewrite_all(hass: Any) -> None:

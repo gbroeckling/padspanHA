@@ -23,7 +23,6 @@ Person link:        Settings → People → Alice → add device_tracker.alice_p
 from __future__ import annotations
 
 import logging
-import time
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -71,7 +70,6 @@ async def async_setup_entry(
     created: set[str] = set()
     # label → entity instance (for key migration on MAC rotation)
     label_entity: dict[str, PadSpanDeviceTracker] = {}
-    _since = time.monotonic()
 
     @callback
     def _check_new() -> None:
@@ -89,7 +87,7 @@ async def async_setup_entry(
         """
         if not coordinator.data:
             return
-        if not registry_ready(hass, _since):
+        if not registry_ready(hass):
             return   # its saved ids decide the unique_ids (entity_identity)
         st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
         _tracker_on = ((st.data or {}) if st else {}).get("ha_entity_tracker_enabled", True)
@@ -150,7 +148,7 @@ async def async_setup_entry(
                 uid = pick_uid_key(
                     hass, "device_tracker", lambda u: [f"padspan_ha__{uid_safe(u)}__tracker"],
                     [c for c, (_k, o) in zip(_uids, _same) if o.get("kind") in ("ble", "private_ble", "ibeacon")],
-                    [u for _k, u in _uids] + [a for k, o in _same for a in alternates_of(k, o)],
+                    [u for _k, u in _uids] + [a for k, o in _same for a in alternates_of(hass, k, o)],
                     plain_first=any(o.get("ibeacon_shared") for _k, o in _same))
                 entity = PadSpanDeviceTracker(coordinator, key, uid)
                 new.append(entity)

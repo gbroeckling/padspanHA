@@ -66,7 +66,7 @@ ALLOWED: dict[tuple[str, str, str], tuple[str, str | None, str]] = {
          "the owner's choice (2026-12-22): a label's own padspan_ha entities go by their PadSpan ID, not a key; only "
          "their unique_id changes, never another integration's entity"),
     ("entity_identity.py", "move_to_padspan_ids", "registry.async_update_device"):
-        (OWN, 'i[0] == DOMAIN and _KEY.fullmatch(str(i[1]))',
+        (OWN, 'i[0] == DOMAIN and moved(str(i[1]))',
          "the same for a PadSpan device: only its own padspan_ha identifiers that are a key give way to its PadSpan ID"),
     ("ws_settings.py", "ws_settings_set", "registry.async_update_entity"):
         (OWN, "_entry.platform != DOMAIN",

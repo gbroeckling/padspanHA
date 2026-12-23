@@ -425,6 +425,8 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
     selected_keys = msg.get("store_keys")  # None = restore all
     restored = 0
     wled_touched = False
+    from .ws_common import enhanced_security_on  # noqa: PLC0415
+    secure_before = enhanced_security_on(hass)
 
     # ── Maps and Model are ONE fact in two files ─────────────────────────
     #
@@ -719,6 +721,9 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
         # What a backup has on an iBeacon id several beacons send goes to the beacon it belongs to, as it did here.
         from .shared_beacons import after_restore  # noqa: PLC0415
         after_restore(hass)
+        # Enhanced security switched by the settings restored: every PadSpan entity shows it at once, as for a press.
+        from . import entity_attributes  # noqa: PLC0415
+        entity_attributes.rewrite_if_switched(hass, secure_before)
 
     if wled_touched:
         # The hold / reconnect / team-follow listener tracks the restored

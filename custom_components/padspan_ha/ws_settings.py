@@ -2064,9 +2064,8 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
 
         # ── Enhanced security switched → every PadSpan entity shows its attributes as they now are, at once
         # (entity_attributes.py): with it on, none of their radio data.
-        if (st.data.get("enhanced_security") is True) != _secure_before:
-            from . import entity_attributes  # noqa: PLC0415
-            entity_attributes.rewrite_all(hass)
+        from . import entity_attributes  # noqa: PLC0415
+        entity_attributes.rewrite_if_switched(hass, _secure_before)
 
         # ── A leak choice saved: "Not a leak sensor" ends its alarm at once,
         # quietly; a sensor now counted while wet latches (flood_latch.py). The
