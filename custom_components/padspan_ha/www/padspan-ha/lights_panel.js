@@ -513,6 +513,8 @@ class PadSpanLightsApp extends HTMLElement {
           atlas_3d_director_people: s.atlas_3d_director_people,
           // The GPS Bridge's origin: Live Aboard's Where your house is says whether it is on (live_aboard_where.js).
           fabric_origin_lat: s.fabric_origin_lat, fabric_origin_lon: s.fabric_origin_lon,
+          // Whether north may be saved from the compass by anyone (live_aboard.js northSavable): only on is an admin's.
+          enhanced_security: s.enhanced_security,
           // A linked robot vacuum is drawn on the map while Robot Vacuum Import is on (lights_map.js abLive).
           vacuum_import_enabled: s.vacuum_import_enabled,
           // The 3D house's rung (editions.js house3dTier).

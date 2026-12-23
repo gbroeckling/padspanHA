@@ -20,8 +20,9 @@
 //             and keeps the card; ✕, Escape, a tap elsewhere and going home
 //             by itself close it, an unsaved north put back, and its
 //             listeners go
-//   rules     no Save from the host, or not an administrator: no stepper,
-//             and the needle's Save asks nothing of the host; a wall: no
+//   rules     no Save from the host: no stepper; Enhanced security off:
+//             anyone saves north, card and needle; on: only an
+//             administrator, nobody else offered a Save (card or pill); a wall: no
 //             links, no coordinates and no Copy (the location is set, its
 //             time zone), a stray touch saves nothing and the card's own Save
 //             saves; links only for an administrator; a fall back to the flat
@@ -341,22 +342,39 @@ await tryCase("rules: on a wall a stray touch puts north back and saves nothing;
   await closeCard();
   H.kiosk = false; poll(); await settle();
 });
-// Settings are an administrator's under Enhanced security (the Show people switches' own rule): nobody else is offered
-// a Save that would always fail.
-await tryCase("rules: not an administrator: no stepper or Save on the card, and the needle's Save asks nothing of the host", async () => {
-  H.admin = false; poll(); await settle();
+// Who saves north is the server's own rule (ws_common.py require_admin_if_enhanced): anyone while Enhanced security is
+// off, as in Settings and in 0.38.360; with it on, an administrator, and nobody else is offered a Save that would fail.
+const pillButton = (text) => q(".la3d-north").querySelectorAll("button").find(b => b.textContent === text) || null;
+/** The card's Save (a step, then Save north) and the needle's (a spin, then the pill's Save, or Cancel where none shows). */
+async function whoSaves(admin, enhanced){
+  H.admin = admin; H.settings = { ...H.settings, enhanced_security: enhanced }; poll(); await settle();
+  const asked = H.asked, saved = H.saved.length;
   press({ ms: 700 }); await settle();
-  const input = !!card().querySelector("input"), save = !!button("Save north"), says = card().textContent;
+  const input = !!card().querySelector("input"), cardSave = !!button("Save north"), says = card().textContent;
+  if (cardSave) { click(button("+10")); await settle(); click(button("Save north")); await settle(20); }
+  const byCard = H.saved.length - saved;
   await closeCard();
-  const asked = H.asked;
   press({ ms: 1500, path: [[3, -20], [40, -40], [60, 0]] }); await settle();       // a spin: the pill
-  const pill = S().north.pill;
-  click(q(".la3d-north").querySelectorAll("button").find(b => b.textContent === "Save north")); await settle(20);
-  const toast = qa(".la3d-toast").map(n => n.textContent).join(" | "), st = S().north;
-  H.admin = true; poll(); await settle();
-  check("rules: not an administrator: no stepper or Save on the card, and the needle's Save asks nothing of the host",
-    !input && !save && says.includes("North can't be saved from here") && pill && H.asked === asked && /North can't be saved from here/.test(toast)
-    && st.preview === null && !st.pill, { input, save, pill, asked, now: H.asked, toast, st });
+  const pill = S().north.pill, save = pillButton("Save north"), cancel = pillButton("Cancel");
+  const pillSave = !!save && !save.hidden, pillCancel = !!cancel && !cancel.hidden;
+  click(pillSave ? save : cancel); await settle(20);
+  const out = { input, cardSave, says, byCard, pill, pillSave, pillCancel, asked: H.asked - asked, saved: H.saved.length - saved, st: S().north };
+  H.admin = true; H.settings = { ...H.settings, enhanced_security: false }; poll(); await settle();
+  return out;
+}
+await tryCase("rules: Enhanced security off: anyone, administrator or not, saves north from the card and the needle", async () => {
+  const o = await whoSaves(false, false);
+  check("rules: Enhanced security off: anyone, administrator or not, saves north from the card and the needle",
+    o.input && o.cardSave && o.byCard === 1 && o.pill && o.pillSave && o.pillCancel && o.asked === 2 && o.saved === 2
+    && o.st.preview === null && !o.st.pill, o);
+});
+await tryCase("rules: Enhanced security on: no stepper or Save for anyone else, card or needle, and the host is never asked", async () => {
+  const o = await whoSaves(false, true), admin = await whoSaves(true, true);
+  check("rules: Enhanced security on: no stepper or Save for anyone else, card or needle, and the host is never asked",
+    !o.input && !o.cardSave && o.says.includes("North can't be saved from here") && o.pill && !o.pillSave && o.pillCancel
+    && o.asked === 0 && o.saved === 0 && o.st.preview === null && !o.st.pill
+    && admin.input && admin.cardSave && admin.byCard === 1 && admin.pillSave && admin.asked === 2 && admin.saved === 2,
+    { o, admin });
 });
 await tryCase("rules: the links are an administrator's; each goes where it says and is counted", async () => {
   H.admin = false; poll(); await settle();
@@ -395,6 +413,17 @@ await tryCase("save: a step made while a Save is on its way stays tried on the h
     H.saved[H.saved.length - 1] === b && during === b + 1 && st.preview === b + 1 && st.hold === b && S().bearing === b + 1 && !!card() && w.tried,
     { b, during, saved: H.saved, st, w });
   await closeCard();
+});
+await tryCase("card: the sun just below the horizon is said so, never left above it", async () => {
+  SUN.attributes.elevation = 0.4; poll(); await settle();
+  press({ ms: 700 }); await settle();
+  const above = where().sun;
+  SUN.attributes.elevation = -0.4; poll(); await settle();                      // rounds to 0° as 0.4° does
+  const below = where().sun;
+  await closeCard();
+  SUN.attributes.elevation = 18.2; poll(); await settle();
+  check("card: the sun just below the horizon is said so, never left above it",
+    above.includes("0° above the horizon") && below.includes("0° below the horizon"), { above, below });
 });
 await tryCase("card: drawn again only where something changed, not on each frame or poll", async () => {
   press({ ms: 700 }); await settle();

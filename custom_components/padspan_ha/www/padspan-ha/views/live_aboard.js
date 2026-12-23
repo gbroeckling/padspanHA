@@ -338,6 +338,7 @@ const CSS = `
 @media (prefers-reduced-motion:reduce){.la3d-compass.la3d-held{animation-timing-function:steps(1,end)}}
 .la3d .la3d-north{position:absolute;left:10px;top:70px;z-index:3;display:none}
 .la3d .la3d-north.on{display:inline-flex}
+.la3d .la3d-north button[hidden]{display:none}
 .la3d-toast{position:absolute;left:50%;bottom:64px;z-index:3;transform:translateX(-50%);display:flex;align-items:center;gap:10px;
   padding:6px 7px 6px 14px;border-radius:12px;background:rgba(6,14,9,.95);border:1px solid rgba(120,190,155,.26);
   color:#e2e8f0;font-size:13px;white-space:nowrap;box-shadow:0 12px 32px rgba(0,0,0,.5);animation:la3d-toast 6s ease forwards;pointer-events:none}
@@ -2605,8 +2606,9 @@ function createSlot(slotKey){
   // view, in any view (the needle's angle and the camera give the bearing
   // through fabric_compass.js's inverse). The sun and its shadows follow as it
   // turns, so north can be lined up with the real shadows; nothing is saved.
-  // On release a "Save north · Cancel" pill: Save writes the bearing alone
-  // through the host (settings.fabric_bearing_deg, the GPS Bridge's own), then
+  // On release a "Save north · Cancel" pill (Cancel alone where north can't
+  // be saved, northSavable): Save writes the bearing alone through the host
+  // (settings.fabric_bearing_deg, the GPS Bridge's own), then
   // "North saved · Undo"; Cancel, Escape or a tap anywhere else puts it all
   // back. A stray touch on the wall PC cannot move north. A tap, under
   // SPIN_SLOP of movement, turns the view north-up as before; a press while a
@@ -2616,9 +2618,11 @@ function createSlot(slotKey){
   // on the compass fills while it counts and turns gold once letting go opens
   // it (CSS, no timer of the view's). Held and then dragged, it is a spin.
   const bearingNow = () => (northPreview !== null ? northPreview : northHold ? northHold.b : storedBearing);
-  /** Can north be saved here: the host hands a Save, and this is an administrator (settings are theirs under
-   *  Enhanced security, as for Show people's switches): nobody else is offered a Save that would always fail. */
-  const northSavable = () => typeof saveNorthCb === "function" && !!(houseP && houseP.admin === true);
+  /** Can north be saved here: the host hands a Save, and this is an administrator or Enhanced security is off (the
+   *  server's own rule for fabric_bearing_deg, ws_common.py require_admin_if_enhanced; Settings' North is anyone's
+   *  too). Under Enhanced security nobody else is offered a Save that would always fail. */
+  const northSavable = () => typeof saveNorthCb === "function" && !!houseP
+    && (houseP.admin === true || !(houseP.settings3d && houseP.settings3d.enhanced_security === true));
   /** When a pointer event happened: the browser's own stamp (a busy page runs a handler late; lights_map.js HOLD_MS). */
   const stampOf = (e) => (e && Number.isFinite(e.timeStamp) ? e.timeStamp : performance.now());
   function spinDown(e){
@@ -2693,6 +2697,7 @@ function createSlot(slotKey){
     if (!pill) return;
     pill.classList.add("on");
     for (const b of pillBtns) b.disabled = false;
+    pillBtns[0].hidden = !northSavable();                      // Cancel alone where north can't be saved
     hookNorth();
   }
   /** While the pill or Where your house is shows: Escape, or a tap anywhere
@@ -7181,7 +7186,8 @@ function createSlot(slotKey){
      *  {triggered_at}}, flood_latch.py's), codes ({showcase}: codes shown,
      *  or null while "Hide device codes" is on), onZoom(pct) (the ⚙ zoom
      *  label: the zoom against the whole-house fit, on every change),
-     *  settings3d (the settings: who carries what, going back home), admin
+     *  settings3d (the settings: who carries what, going back home, whether
+     *  Enhanced security is on), admin
      *  and saveSetting(key, value) → Promise (Show people / Show tags &
      *  scanners from Views ▾; live_aboard_panel.js), goTo(where) (the ⋯
      *  list's links: a key of live_aboard_show.js LINK_WORDS, opened by the

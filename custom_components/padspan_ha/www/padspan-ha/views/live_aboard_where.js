@@ -125,7 +125,9 @@ const CSS = `
  *   guard(fn)     the view's (a throw falls back to the flat Atlas, counted)
  *   wall          a wall screen: whether a location is set, never its numbers
  *   north()       {now: the bearing drawn, preview: the one being tried or
- *                 null, canSave: the host hands a Save}
+ *                 null, canSave: north can be saved here (the host hands a
+ *                 Save, and this is an administrator or Enhanced security
+ *                 is off): else no stepper and no Save}
  *   preview(b)    try bearing b on the house; nothing is saved
  *   save()        → Promise<boolean>: the compass's Save of the bearing tried
  *   revert()      put north back as saved, the card staying open
@@ -253,8 +255,9 @@ export function createWhereCard(v){
     if (changed("gps", home, cfg && cfg.elevation, cfg && cfg.time_zone)) paintGps(cfg, home);
     const br = bridgeOf(v.settings());
     if (changed("bridge", br)) paintBridge(br);
-    const s = v.sun(), states = v.states(), a = states && states["sun.sun"] && states["sun.sun"].attributes;
-    if (changed("sun", whole(s && s.azimuth), whole(s && s.elevation), s && s.source, a && a.next_rising, a && a.next_setting, cfg && cfg.time_zone)) paintSun(s, states, cfg);
+    const s = v.sun(), el = num(s && s.elevation), states = v.states(), a = states && states["sun.sun"] && states["sun.sun"].attributes;
+    // el >= 0 too: 0.4° and -0.4° round alike, but one is above the horizon and the other below.
+    if (changed("sun", whole(s && s.azimuth), whole(el), el >= 0, s && s.source, a && a.next_rising, a && a.next_setting, cfg && cfg.time_zone)) paintSun(s, states, cfg);
   }
   function paintBridge(br){
     bridgeBody.className = br && br.lat === 0 && br.lon === 0 ? "la3d-wwarn" : "";

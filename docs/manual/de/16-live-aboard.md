@@ -53,7 +53,7 @@ Leisten der Seite sind aus dem Weg. **☰** (oben rechts) holt die Leisten zurü
 | Alles sehen | **Fit**, oder **Views ▾ → Whole house** |
 | Norden oben | Auf den Kompass tippen |
 | Norden an der echten Sonne ausrichten | Den Kompass gedrückt im Kreis ziehen, dann **Norden speichern** |
-| Norden, den Standort von Home Assistant (GPS), die GPS-Brücke und die Sonne sehen, Norden als Zahl setzen | Den Kompass gedrückt halten (**Wo dein Haus steht**) |
+| Norden, den Standort von Home Assistant (GPS), die GPS-Brücke und die Sonne sehen, Norden als Zahl setzen | Den Kompass gedrückt halten (**Wo dein Haus steht**). Ein Wandbildschirm zeigt nur **Standort festgelegt** und die Zeitzone |
 
 **Walls** (unten links): **Cut** senkt die Wände vor dir; **Up** stellt jede Wand in voller Höhe auf
 (am besten von außen, und nachts); **Down** legt sie alle niedrig; **Glass** macht die Wände vor dir

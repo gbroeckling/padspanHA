@@ -15,8 +15,10 @@ number (any step), Home Assistant's home, elevation, time zone, the GPS Bridge
 and the sun, each drawn again only when it changed; its stepper only
 previews, its Save is the compass's own (the host's saveNorth, then Undo),
 and a step made while it saves stays tried; it closes like the pill,
-and as the view goes home by itself; no host Save, or no administrator, means no stepper and a needle's Save that
-asks nothing of the host; a fall back to the flat Atlas leaves nothing behind;
+and as the view goes home by itself; no host Save means no stepper; north is
+anyone's to save while Enhanced security is off (as in Settings, and the
+server's rule), and under it an administrator's, nobody else offered a Save on
+the card or the needle's pill; a fall back to the flat Atlas leaves nothing behind;
 a wall
 gets no links and no coordinates (only that the location is set, and its
 time zone), saves nothing on a stray touch and saves by the card's own Save;
@@ -84,9 +86,14 @@ def test_one_save_path_and_no_calls_of_its_own() -> None:
     assert la.count("whereCard = WHERE.createWhereCard(") == 1
     assert ("if (!path.includes(pill) && !path.includes(compassEl) && !(whereCard && path.includes(whereCard.el)))"
             " { northDismissed = e; cancelNorth(); }") in la
-    # A Save only where it can work: the host's, and an administrator's (Enhanced security), for the card and the pill.
-    assert "const northSavable = () => typeof saveNorthCb === \"function\" && !!(houseP && houseP.admin === true);" in la
+    # A Save only where it can work, for the card and the pill: the host's, and anyone's unless Enhanced security is on
+    # (then an administrator's), as the server holds it (ws_common.require_admin_if_enhanced) and as in Settings.
+    assert ("const northSavable = () => typeof saveNorthCb === \"function\" && !!houseP\n"
+            "    && (houseP.admin === true || !(houseP.settings3d && houseP.settings3d.enhanced_security === true));") in la
     assert "canSave: northSavable() }" in la and "if (!northSavable()) { cancelNorth();" in la
+    assert "pillBtns[0].hidden = !northSavable();" in la and ".la3d .la3d-north button[hidden]{display:none}" in la
+    # The sidebar hands the view the switch (Mapping hands it every setting).
+    assert "enhanced_security: s.enhanced_security," in _js(_WWW / "lights_panel.js")
     # The hold is the Atlas's own, timed by the browser's stamps (no timer of the view's).
     assert "HOLD_MS } = await import(`./lights_map.js" in la
     assert "held = !moved && stampOf(ev) - spin.t0 >= HOLD_MS;" in la
