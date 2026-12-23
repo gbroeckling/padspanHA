@@ -11,8 +11,10 @@ the owner's calibration points, and a disagreement about the floor is said first
 from __future__ import annotations
 
 import json
+import math
 import shutil
 import subprocess
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -41,8 +43,8 @@ def test_the_server_says_what_placed_it_and_when_the_two_disagree_on_the_floor()
     assert _placed(knn, None, "knn") == {"placed_by": "points"}
     assert _placed(None, up, "spatial") == {"placed_by": "receivers"}
     assert _placed(knn, down, "spatial") == {"placed_by": "receivers"}
-    assert _placed(knn, up, "spatial") == {"placed_by": "receivers", "floor_split": True}
-    assert _placed(knn, up, "knn") == {"placed_by": "points", "floor_split": True}
+    assert _placed(knn, up, "spatial") == {"placed_by": "receivers", "floor_split": True, "points_split": True}
+    assert _placed(knn, up, "knn") == {"placed_by": "points", "floor_split": True, "points_split": True}
     # A match worth little says nothing about the floor, and neither does one where the solve's floor has no points:
     # every match is then on another floor.
     assert "floor_split" not in _placed({"floor_id": "main", "confidence": 0.2}, up, "spatial")
@@ -61,8 +63,9 @@ def test_where_the_points_have_had_their_say_in_the_floor_only_a_close_call_is_u
 def _blind_coord(pos, used="map", heard=None):
     """A coordinator whose signal map measured the Entry and never the office over it, and the Garage and never the
     workshop under it nor the loft over it (signal_locator.unmeasured). heard: this poll's loudest two of each floor's
-    receivers (_floor_heard); None: fewer than three heard it."""
+    receivers (_floor_heard); None: fewer than three heard it. Polled every 5 s (presence_poll_interval_s's default)."""
     c = object.__new__(Coordinator)
+    c.update_interval = timedelta(seconds=5)
     c._floor_house, c._floor_lead, c._floor_unsure, c._floor_unsure_flips = None, {}, {}, 0
     c._suspend_permanent, c._suspend_until = False, 0.0
     c._known_objs = {"k": {"key": "k", "identified": True}}
@@ -107,6 +110,25 @@ def test_a_room_the_map_measured_under_rooms_it_never_did_is_floor_unsure_where_
         [{"floor_id": "upper", "room": "Loft"}], "each floor by its own receivers"
     assert _blind(spot, "Garage", heard={"main": -75.0, "upper": -74.0, "basement": -70.0})["floor_or"] == \
         [{"floor_id": "basement", "room": "Workshop"}, {"floor_id": "upper", "room": "Loft"}]
+
+
+def test_the_report_counts_the_points_and_the_receivers_disagreeing_with_or_without_the_rooms_it_may_be_in():
+    """health.placed_by.floor_split (telemetry._positioning_now) counts the points and the solve on different floors,
+    as before the signal map's Floor unsure: in the owner's upstairs office, where the map did not place the phone,
+    both are said at once, and the count once left it out. Floor unsure where the map never measured alone is not
+    counted there (floor_unsure:unmeasured counts it)."""
+    from custom_components.padspan_ha import telemetry as T
+    spot, up = {"x_m": 1.0, "y_m": 1.0, "floor_id": "main"}, {"main": -80.0, "upper": -71.5}
+
+    def counted(knn):
+        c = _blind_coord(spot, "receivers", up)
+        c._knn_position = {"k": knn}
+        c._placed("k", spot, "Entry", 1000.0)
+        got = c._placed("k", spot, "Entry", 1000.0 + pc._FLOOR_UNSURE_ON_S)
+        assert got["floor_or"] == [{"floor_id": "upper", "room": "Office"}]
+        return T._positioning_now(SimpleNamespace(data={"k": {**spot, **got}}, is_identified_object=lambda _k: True))
+    assert counted({"floor_id": "upper", "confidence": 0.5})["floor_split"] == 1, "both"
+    assert counted({"floor_id": "main", "confidence": 0.5})["floor_split"] == 0, "the rooms it may be in alone"
 
 
 def test_never_while_it_cannot_be_said():
@@ -160,8 +182,8 @@ def test_the_floor_a_robovac_s_link_names_is_read_for_its_beacon_however_it_is_k
 
 def test_it_comes_after_the_other_floor_has_been_heard_as_well_for_a_while_and_goes_a_minute_after():
     """Shown at once and gone at once, on the owner's week it came or went 478 times, 199 of the 251 times it showed for
-    a minute only. Held as the map's own answer is (signal_locator.Voice): on after _ON_S of it without a break, in one
-    room, and off _OFF_S after the last poll with it; each change counted for the house's own devices."""
+    a minute only. Held: on after _ON_S of it poll after poll, in one room, and off at the first poll without it _OFF_S
+    or more after the last one with it; each change counted for the house's own devices."""
     on_s, off_s = pc._FLOOR_UNSURE_ON_S, pc._FLOOR_UNSURE_OFF_S
     spot, tie, no = {"x_m": 1.0, "y_m": 1.0, "floor_id": "main"}, {"main": -80.0, "upper": -71.5}, {"main": -70.0, "upper": -80.0}
     c = _blind_coord(spot)
@@ -191,6 +213,42 @@ def test_it_comes_after_the_other_floor_has_been_heard_as_well_for_a_while_and_g
     for s in range(0, int(on_s) + 10, 10):
         poll(t1 + 200 + s, tie)
     assert c._floor_unsure["k"]["shown"] and c._floor_unsure_flips == flips
+
+
+@pytest.mark.parametrize("poll_s", [5.0, 30.0, 60.0])
+def test_it_holds_the_same_at_every_poll_interval(poll_s):
+    """The owner can poll every 1 to 60 s (presence_poll_interval_s, 5 by default). Judged by seconds alone, a poll a
+    minute came _OFF_S after the last one with it every time, so it never showed, and polls 30 to 59 s apart lost it at
+    one poll without it and showed it again a poll or two later. Gone is said only at a poll without it; a poll with it
+    starts over only where nothing placed the device for longer than _OFF_S and a poll."""
+    on_s, off_s = pc._FLOOR_UNSURE_ON_S, pc._FLOOR_UNSURE_OFF_S
+    spot, tie, no = {"x_m": 1.0, "y_m": 1.0, "floor_id": "main"}, {"main": -80.0, "upper": -71.5}, {"main": -70.0, "upper": -80.0}
+    first, ends = math.ceil(on_s / poll_s), math.ceil(off_s / poll_s)       # polls into it / without it
+
+    def run(steps, late=0.0):
+        """steps: (polls since the one before, heard): what each poll shows, every poll `late` s late."""
+        c = _blind_coord(spot)
+        c.update_interval = timedelta(seconds=poll_s)
+        t, out = 1000.0, []
+        for n, heard in steps:
+            t += n * (poll_s + late)
+            c._floor_heard = {"k": heard}
+            out.append(bool(c._placed("k", spot, "Entry", t).get("floor_or")))
+        return out, c._floor_unsure_flips
+    for late in (0.0, 0.05):
+        assert run([(1, tie)] * (first + 3), late) == ([False] * first + [True] * 3, 1), \
+            ("shown at the first poll _ON_S into it", late)
+    shown, flips = run([(1, tie)] * (first + 1) + [(1, no)] + [(1, tie)] * 3)
+    if poll_s < off_s:
+        assert shown == [False] * first + [True] * 5 and flips == 1, "one poll without it, under _OFF_S: held"
+    else:
+        assert shown == [False] * first + [True, False, False, True, True] and flips == 3, \
+            "a poll a minute: one without it is _OFF_S without it, and it starts over"
+    assert run([(1, tie)] * (first + 1) + [(1, no)] * ends)[0][first:] == [True] * ends + [False], \
+        "gone at the first poll without it _OFF_S or more after the last one with it"
+    gap = math.ceil((off_s + poll_s) / poll_s)
+    assert run([(1, tie)] * (first + 1) + [(gap, tie)] + [(1, tie)] * first)[0][first:] == [True] + [False] * first + [True], \
+        "nothing placed it for longer than _OFF_S and a poll: from the start"
 
 
 def test_the_floors_with_points_follow_the_points():

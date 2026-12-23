@@ -80,7 +80,8 @@ def test_the_receivers_check_says_how_sure_it_was(monkeypatch, radios, one, want
 
 
 def test_what_placed_the_house_s_own_devices():
-    data = {"a": {"x_m": 1.0, "y_m": 1.0, "placed_by": "points"}, "b": {"x_m": 1.0, "y_m": 1.0, "placed_by": "receivers", "floor_split": True},
+    data = {"a": {"x_m": 1.0, "y_m": 1.0, "placed_by": "points"},
+            "b": {"x_m": 1.0, "y_m": 1.0, "placed_by": "receivers", "floor_split": True, "points_split": True},
             "c": {"room": "Den"}, "street": {"x_m": 1.0, "y_m": 1.0, "placed_by": "points"}}
     now = T._positioning_now(SimpleNamespace(data=data, is_identified_object=lambda k: k != "street"))
     assert now == {"positioned": 2, "outside": 0, "points": 1, "receivers": 1, "floor_split": 1}
@@ -90,6 +91,10 @@ def test_what_placed_the_house_s_own_devices():
                  "floor_or": [{"floor_id": "upper", "room": "Office"}]}
     now = T._positioning_now(SimpleNamespace(data=data, is_identified_object=lambda k: k != "street"))
     assert now == {"positioned": 3, "outside": 0, "points": 1, "receivers": 2, "floor_split": 1}
+    # Both at once (_placed's points_split): the points and the receivers disagreeing, counted.
+    data["e"] = {**data["d"], "points_split": True}
+    now = T._positioning_now(SimpleNamespace(data=data, is_identified_object=lambda k: k != "street"))
+    assert now == {"positioned": 4, "outside": 0, "points": 1, "receivers": 3, "floor_split": 2}
 
 
 def test_floor_unsure_where_the_map_never_measured_is_counted_against_every_placed_poll(monkeypatch):
