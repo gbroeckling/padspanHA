@@ -32,6 +32,7 @@ OBJ = {
     "room": "Kitchen", "room_confidence": 0.8, "rssi_margin_confidence": 0.6,
     "room_unsure": "few_scanners", "ibeacon_uuid": "u", "ibeacon_major": 1, "ibeacon_minor": 2,
     "all_addresses": ["AA:BB:CC:DD:EE:01"], "room_scores": {"Kitchen": 0.7, "Hall": 0.3},
+    "floor_split": True, "floor_or": [{"floor_id": "upper", "room": "Office"}],
 }
 
 
@@ -75,7 +76,8 @@ def _attrs(cls) -> set[str]:
 # class → (changes every poll: must be unrecorded, slow: must be recorded)
 EXPECTED = {
     sensor.PadSpanAreaSensor: (
-        {"rssi", "age_s", "sources", "room_confidence", "rssi_margin_confidence", "room_unsure", "room_reason"},
+        {"rssi", "age_s", "sources", "room_confidence", "rssi_margin_confidence", "room_unsure", "room_reason",
+         "floor_unsure", "floor_unsure_or"},
         {"kind", "address", "padspan_id", "home", "last_room", "ibeacon_uuid", "ibeacon_major",
          "ibeacon_minor", "num_addresses", "all_addresses"},
     ),

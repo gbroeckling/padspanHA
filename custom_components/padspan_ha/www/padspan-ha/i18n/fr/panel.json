@@ -1,5 +1,9 @@
 {
 "Floor unsure: your calibration points say another floor": "Étage incertain : vos points d'étalonnage indiquent un autre étage",
+"Floor unsure: {room} or {other}": "Étage incertain : {room} ou {other}",
+"Floor unsure: {room}, {other} or {third}": "Étage incertain : {room}, {other} ou {third}",
+"Floor unsure: maybe {other}": "Étage incertain : peut-être {other}",
+"Floor unsure: maybe {other} or {third}": "Étage incertain : peut-être {other} ou {third}",
 "Matches your calibration points: {pct}%": "Correspond à vos points d'étalonnage : {pct} %",
 "Followed on your home's signal map": "Suivi sur la carte du signal de votre maison",
 "By the map": "Par la carte",

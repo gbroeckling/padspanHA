@@ -166,6 +166,15 @@ ADAPTIVE_MOVE_ASK_S: float = 30.0
 ADAPTIVE_BOUNCE_S: float = 45.0
 # The calibration points' match says something about a floor from here (it may overrule a room from here too).
 _KNN_SAYS: float = 0.30
+# "Floor unsure" where the signal map never measured (_placed), held as the map's own answer is (signal_locator.Voice):
+# shown once the other floor's receivers have heard a device as well as its own floor's for _ON_S in a row, in one room,
+# and until _OFF_S after they last did. Measured on one house's week (2026-12-22, 51,082 placed minutes, a reading a
+# minute): shown at once and gone at once, it came or went 478 times, and 199 of the 251 times it showed it lasted one
+# minute, 0.95 % of placed minutes in all. Held so, 85 or 103 times, 9 or 22 of them one minute long, 0.55 or 0.46 % of
+# placed minutes, and 16 or 14 of the 16 minutes a phone was in the room over the one shown (15 not held): the first
+# where one reading without it is not yet a minute without it, the second where it is (a reading a minute cannot tell).
+_FLOOR_UNSURE_ON_S: float = 45.0
+_FLOOR_UNSURE_OFF_S: float = 60.0
 
 # ── Floor selection ──────────────────────────────────────────────────────────
 # A floor decision needs the same temporal discipline the other two stages
@@ -1639,6 +1648,16 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._floor_house: tuple[Any, tuple[float, ...]] | None = None
         # {key: dB} — how far the floor picked that way led the next one ("Floor unsure" only where that is close).
         self._floor_lead: dict[str, float] = {}
+        # {key: {floor: dBm}} — this poll's loudest_two per floor of the positioned receivers that hear it, as smoothed
+        # (_smooth_room's _src_list, the floor pick's own), for _placed's "Floor unsure" in a room the signal map measured
+        # under or over rooms it never did. Only while that can be said (_floor_unsure_on), and none where fewer than
+        # three of them hear it.
+        self._floor_heard: dict[str, dict[str, float]] = {}
+        # {key: {"room", "since", "last", "shown"}} — that "Floor unsure", held (_floor_unsure_hold): the room it is for,
+        # since when the other floor has been heard as well without a break, when it last was, and what is shown.
+        self._floor_unsure: dict[str, dict[str, Any]] = {}
+        # How often that "Floor unsure" came or went for the house's own devices this poll (the opt-in report).
+        self._floor_unsure_flips = 0
         self._floor_house_of: tuple | None = None
         # House shape (house_shape.py: positioning_floor_loss, positioning_heights, positioning_stairs), what this
         # house's own test chose of them (house_shape.Live, None: nothing), what that was made from, the receivers'
@@ -1843,6 +1862,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._solve_floor.clear()
         self._still.clear()
         self._floor_lead.clear()
+        self._floor_heard.clear()
+        self._floor_unsure.clear()
         self._stairs_state.clear()
         self._co_visible.clear()
         self._adj_learn_polls = 0
@@ -1950,6 +1971,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             from . import phone_report as _phones  # noqa: PLC0415
             _phones.note_poll(self.hass, result, self.is_identified_object)
             self._fusion_nudges = 0
+            self._floor_unsure_flips = 0
             self._count_stay_put()
             self._count_room_rules()
             self._count_room_links()
@@ -2012,6 +2034,19 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if _d.get("positioning_sensor_fusion") is True:
                 for _ in range(min(self._fusion_nudges, 1000)):
                     record_duration(self.hass, "fusion_chg", 1.0)
+            # Floor unsure in a room the signal map measured, under or over rooms it never did (_placed), while that can
+            # be said (_floor_unsure_on): the house's own devices with a spot this poll, how many of them so, and how
+            # often it came or went for them.
+            if self._floor_unsure_on():
+                from .telemetry import bump  # noqa: PLC0415
+                ours = [obj for key, obj in result.items()
+                        if isinstance(obj, dict) and obj.get("x_m") is not None and self.is_identified_object(key)]
+                if ours:
+                    bump(self.hass, "floor_unsure:placed", len(ours))
+                    if blind := sum(1 for obj in ours if obj.get("floor_or")):
+                        bump(self.hass, "floor_unsure:unmeasured", blind)
+                if self._floor_unsure_flips:
+                    bump(self.hass, "floor_unsure:changed", self._floor_unsure_flips)
         except Exception:
             _QUIET_COUNTS["presence:note_steadiness"] += 1
             pass
@@ -2473,6 +2508,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.signal.rest()
         else:
             await self.signal.async_poll(self._signal_devices(objects, addr_src_rssi, _pinned, _rpa_map) if self.signal.on() else {})
+        # "Floor unsure" where the map never measured (_placed): each linked robovac's beacon and the floor its link
+        # names, read here, on the event loop.
+        _linked = self._linked_floors(objects) if self._floor_unsure_on() else {}
 
         # positioning_parked_outside: the house's Outside area and the things it may move, read here, on the event loop,
         # as they come from Home Assistant's areas and people.
@@ -2540,6 +2578,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         self._solve_floor.pop(key, None)
                         self._still.pop(key, None)
                         self._floor_lead.pop(key, None)
+                        self._floor_heard.pop(key, None)
+                        self._floor_unsure.pop(key, None)
                         self._stairs_state.pop(key, None)
                         self._link_held.pop(key, None)
                         # A stale room must not anchor first-poll attribution —
@@ -2625,7 +2665,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         if key in self._room_unsure:
                             obj["room_unsure"] = self._room_unsure[key]
                         if _pos:
-                            obj.update(self._placed(key, _pos))
+                            obj.update(self._placed(key, _pos, None if key in _pinned else obj.get("room"), now,
+                                                    _linked.get(key)))
                             # Metres only: where the thing is, not where it lands
                             # on some photo. Drawing that is the panel's job.
                             obj["knn_confidence"] = _pos.get("confidence")
@@ -2688,7 +2729,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         if key in self._room_unsure:
                             obj["room_unsure"] = self._room_unsure[key]
                         if _pos_ib:
-                            obj.update(self._placed(key, _pos_ib))
+                            obj.update(self._placed(key, _pos_ib, None if key in _pinned else obj.get("room"), now,
+                                                    _linked.get(key)))
                             obj["knn_confidence"] = _pos_ib.get("confidence")
                             if _pos_ib.get("x_m") is not None:
                                 obj["x_m"] = _pos_ib["x_m"]
@@ -3396,6 +3438,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # _scanners_per_floor loop below.
         source_to_floor = source_to_floor or {}
         _t_now = time.monotonic() if now is None else float(now)
+        self._floor_heard.pop(key, None)        # this poll's only
         # Phase 1/2: resolve ModelStore for fabric adjacency + metre thresholds
         _model = self.hass.data.get(DOMAIN, {}).get(DATA_MODEL)
 
@@ -3704,6 +3747,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if len(_src_list) < 3:
                     self._spatial_debug[key] = f"need_3_pos_scanners:got_{len(_src_list)}_of_{len(ema)}_ema"
                 if len(_src_list) >= 3:
+                    if self._floor_unsure_on():
+                        self._floor_heard[key] = loudest_two((_sf, _rssi) for _src, _sx, _sy, _rssi, _sf in _src_list)
                     _fl_sticky = self._device_floor.get(key) or _room_to_floor.get(_cur_confirmed or "", "")
                     # The room's floor decided on its own (positioning_room_floor, off by default): the solve then
                     # holds its OWN last floor, not the room's, so it picks its receivers as it always did.
@@ -5508,24 +5553,100 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _QUIET_COUNTS["presence:smooth_tighten"] += 1
             return None
 
-    def _placed(self, key: str, pos: dict[str, Any]) -> dict[str, Any]:
-        """What placed a device, for the words the panel shows (views/placed.js): {"placed_by": "points" (its
-        calibration points' match) | "receivers" (the solve from their places), "floor_split": True where the two
-        answers are on different floors}. knn_confidence is whichever one's own, so it is only a match where "points".
-        The points say another floor only with a match worth something (_KNN_SAYS) and points on the solve's floor too:
-        on a floor nobody has calibrated, every match is on another one. Where this house's own test lets the points
-        have their say in the floor (_floor_house), they have had it: only a close call is still in doubt."""
+    def _placed(self, key: str, pos: dict[str, Any], room: str | None = None, now: float | None = None,
+                linked: str | None = None) -> dict[str, Any]:
+        """What placed a device, for the words the panel shows (views/placed.js): {"placed_by": "map" (the signal
+        map's own answer, signal_locator) | "points" (its calibration points' match) | "receivers" (the solve from
+        their places), "floor_split": True where its floor is unsure}. knn_confidence is whichever one's own, so it is
+        only a match where "points".
+
+        Unsure where the points and the solve put it on different floors, where the map did not place it. The points
+        say another floor only with a match worth something (_KNN_SAYS) and points on the solve's floor too: on a floor
+        nobody has calibrated, every match is on another one. Where this house's own test lets the points have their
+        say in the floor (_floor_house), they have had it: only a close call is still in doubt.
+
+        Unsure too, with "floor_or": [{"floor_id", "room"}], where `room`, the room it is shown in, is one the signal map
+        measured and most of it lies under or over rooms of the next floor that it never did (signal_locator.unmeasured;
+        the owner's pick, 2026-12-22): the map can only name a place it measured, so a device in one of those is named
+        this room. Each such room only where its floor's receivers hear the device as well as the room's own floor's
+        or better, by the loudest two of each (_floor_heard: loudest_two, the score the receivers' floor pick goes by),
+        and only where both floors hear it. From its own floor a device is heard best: the other floor's receivers have
+        a floor between them and it (signal_map.LAW: 9 dB where nothing else is known). Where they hear it as well, its
+        readings no longer say which of the two it is on. How much fainter a floor makes it is what nobody knows of a
+        floor the map never measured, so no margin short of the tie is allowed. Measured on one house's week
+        (2026-12-22, 51,082 placed minutes, reading by reading): at the tie, 15 of the 16 minutes of a phone in the room
+        over the one shown, and 1.6 % of phones' minutes in rooms with nothing above them; the other floor allowed 3 or
+        6 dB fainter found no wrong floor more and marked 5 and 18 % of a robovac's minutes. Held as the map's own
+        answer is (_floor_unsure_hold, now: this poll's time), and never while it cannot be said (_floor_unsure_on).
+        Never for a robovac's beacon shown on the floor its link names (`linked`, _linked_floors): the link says which
+        floor the robovac cleans.
+
+        The room and its floor stay as they are; this says what else they may be. room None: a pinned beacon's, which
+        is where the owner put it."""
         if pos is self._map_says(key):
-            return {"placed_by": "map"}
-        knn, spatial = self._knn_position.get(key), self._spatial_position.get(key)
-        out: dict[str, Any] = {"placed_by": "points" if pos is knn else "receivers"}
-        a, b = (knn or {}).get("floor_id"), (spatial or {}).get("floor_id")
-        if a and b and a != b and float((knn or {}).get("confidence") or 0.0) >= _KNN_SAYS:
-            cal = self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
-            sure = self._floor_house is not None and self._floor_lead.get(key, 0.0) >= _FLOOR_STICKY_DB + _FLOOR_SWITCH_DB
-            if cal is not None and b in cal.point_floors() and not sure:
-                out["floor_split"] = True
+            out: dict[str, Any] = {"placed_by": "map"}
+        else:
+            knn, spatial = self._knn_position.get(key), self._spatial_position.get(key)
+            out = {"placed_by": "points" if pos is knn else "receivers"}
+            a, b = (knn or {}).get("floor_id"), (spatial or {}).get("floor_id")
+            if a and b and a != b and float((knn or {}).get("confidence") or 0.0) >= _KNN_SAYS:
+                cal = self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
+                sure = self._floor_house is not None and self._floor_lead.get(key, 0.0) >= _FLOOR_STICKY_DB + _FLOOR_SWITCH_DB
+                if cal is not None and b in cal.point_floors() and not sure:
+                    out["floor_split"] = True
+        if not self._floor_unsure_on():
+            self._floor_unsure.pop(key, None)
+            return out
+        alts, own = self.signal.unmeasured(room), self._room_floor_of(room)
+        heard = self._floor_heard.get(key) or {}
+        tie = [a for a in alts if heard.get(a["floor_id"], -math.inf) >= heard[own]] \
+            if own in heard and own != linked else []
+        if shown := self._floor_unsure_hold(key, room, tie, time.monotonic() if now is None else now):
+            out["floor_split"], out["floor_or"] = True, [dict(a) for a in shown]
         return out
+
+    def _floor_unsure_on(self) -> bool:
+        """Whether "Floor unsure" where the map never measured can be said (_placed): the signal map has a map, and the
+        databases are not suspended (its own answer is silent then: signal_locator.rest)."""
+        return getattr(getattr(self, "signal", None), "map", None) is not None and not self.suspended
+
+    def _floor_unsure_hold(self, key: str, room: str | None, tie: list[dict[str, str]],
+                           now: float) -> list[dict[str, str]]:
+        """What "Floor unsure" shows for a device after this poll (_placed), held as the map's own answer is
+        (signal_locator.Voice): on once the other floor's receivers have heard it as well as its own floor's (tie:
+        the rooms they have, this poll) for _FLOOR_UNSURE_ON_S without a break, off once they have not for
+        _FLOOR_UNSURE_OFF_S; in one room: shown in another, it starts over. Each time it comes or goes for one of the
+        house's own devices is counted (_floor_unsure_flips, the opt-in report)."""
+        st = self._floor_unsure.get(key)
+        was = bool(st and st["shown"])
+        if st is not None and (st["room"] != room or now - st["last"] >= _FLOOR_UNSURE_OFF_S):
+            st = None                                   # another room, or so long without it: from the start
+        if tie:
+            since = now if st is None or st["since"] is None else st["since"]
+            shown = tie if (st is not None and st["shown"]) or now - since >= _FLOOR_UNSURE_ON_S else None
+            st = self._floor_unsure[key] = {"room": room, "since": since, "last": now, "shown": shown}
+        elif st is not None:
+            st["since"] = None                          # broken: what is shown stays until _OFF_S after the last
+        else:
+            self._floor_unsure.pop(key, None)
+        if was != bool(st and st["shown"]) and self.is_identified_object(key):
+            self._floor_unsure_flips += 1
+        return (st["shown"] or []) if st is not None else []
+
+    def _linked_floors(self, objects: list[dict[str, Any]]) -> dict[str, str]:
+        """{key: floor_id} — each linked robovac's beacon among this poll's objects and the floor its link names
+        (robot_fleet.beacon_floors), its object found as positions find a robovac's tag (device_heights.find)."""
+        try:
+            from .robot_fleet import beacon_floors  # noqa: PLC0415
+            tags = beacon_floors(self.hass)
+            if not tags:
+                return {}
+            from .device_heights import find  # noqa: PLC0415
+            objs = {str(o["key"]): o for o in objects if isinstance(o, dict) and o.get("key")}
+            return {got[0]: floor for tag, floor in tags.items() if (got := find(objs, tag)) is not None}
+        except Exception:
+            _QUIET_COUNTS["presence:linked_floors"] += 1
+            return {}
 
     def _map_says(self, key: str) -> dict[str, Any] | None:
         """This poll's answer of the signal map for a device, where it has one that stands (signal_locator.speaks)."""
@@ -5937,6 +6058,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._solve_floor.pop(key, None)
         self._still.pop(key, None)
         self._floor_lead.pop(key, None)
+        self._floor_heard.pop(key, None)
+        self._floor_unsure.pop(key, None)
         self._stairs_state.pop(key, None)
         # Cooldowns are kept per alert type ("<key>:room/arrive/depart").
         self._alert_last_sent.pop(key, None)

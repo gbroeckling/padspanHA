@@ -419,6 +419,7 @@ presence:heldout_job_excluded
 presence:heldout_job_settings
 presence:immediate_cal_add_point
 presence:init
+presence:linked_floors
 presence:maybe_refresh_heldout
 presence:mqtt_publish
 presence:mqtt_publish_one

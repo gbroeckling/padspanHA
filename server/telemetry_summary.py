@@ -848,6 +848,30 @@ def parked_outside_section(latest: dict[str, dict], reports: list[dict]) -> list
                   or ["  none reported"])
 
 
+# Floor unsure where the signal map never measured (telemetry.LOCATION_EVENTS floor_unsure:*, 2026-12-22), each poll
+# while the map has a map: the house's own devices with a spot, those of them shown "Floor unsure" so, and each time that
+# came or went for one of them (how steady it is).
+_FLOOR_UNSURE = (("floor_unsure:placed", "devices with a spot, a poll each"),
+                 ("floor_unsure:unmeasured", "of them Floor unsure there, a poll each"),
+                 ("floor_unsure:changed", "times it came or went"))
+
+
+def floor_unsure_section(reports: list[dict]) -> list[str]:
+    """Floor unsure where the map never measured, over the window: each count, its installs, and the share shown."""
+    use: Counter = Counter()
+    who: dict[str, set] = defaultdict(set)
+    words = dict(_FLOOR_UNSURE)
+    for r in reports:
+        for k, v in (r.get("usage") or {}).items():
+            if k in words and _num(v):
+                use[k] += int(_num(v))
+                who[k].add(r.get("install_id"))
+    rows = [f"  {name:<40} {use[k]:>9}  {len(who[k]):>4} installs" for k, name in _FLOOR_UNSURE if use[k]]
+    if use["floor_unsure:placed"]:
+        rows.append(f"  shown so: {100 * use['floor_unsure:unmeasured'] / use['floor_unsure:placed']:.2f} % of placed polls")
+    return ["Floor unsure where the signal map never measured (events; installs)"] + (rows or ["  none reported"])
+
+
 # The drawn house's shape in positioning (telemetry.HOUSE_SHAPE_EVENTS, 2026-12-21): each choice switched on (features),
 # what the house's own test said of it once a day, the rooms-right bands, the floor value's bands, and the stairs gate's
 # decisions. Words and bands only.
@@ -1884,6 +1908,9 @@ def main() -> int:
         print(line)
     print()
     for line in parked_outside_section(latest, reports):
+        print(line)
+    print()
+    for line in floor_unsure_section(reports):
         print(line)
     print()
     for line in plans_section(latest):

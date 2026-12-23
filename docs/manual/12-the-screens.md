@@ -162,7 +162,11 @@ Where one person or thing is right now: a phone, a key fob, a tag, anything Blue
    followed devices, so the Overview draws it as an amber marker.
 2. The card below says which room it is in now, its floor, and when a receiver last heard it. A
    badge says how its spot was found: **Matches your calibration points** with a percentage, **Placed from
-   what the receivers hear**, or **Floor unsure** when the two put it on different floors. The Overview's
+   what the receivers hear**, or **Floor unsure** when the two put it on different floors. With the signal
+   map on, it also says **Floor unsure** with both rooms (**Floor unsure: Entry or Office**) where its room
+   lies under or over rooms the map never measured and the receivers on that floor have heard it as well as
+   those on its own for 45 seconds: there, a device on either floor reads alike. It goes a minute after that
+   ends, and a robovac's beacon on the floor its robovac is linked to never says it. The Overview's
    maps say the same in a word under each device you follow.
 3. The **Location map** draws every room as a box, the tag a pulsing dot in its room. It is a room
    diagram, not your floor plan.
