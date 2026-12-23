@@ -210,7 +210,8 @@ await tryCase("off: a beacon's look shows only inside Show beacons", async () =>
   const offLooks3d = card({ house3d: H3(true), more: { showBeacons: false, beacons: B(LOOK) } });
   const onPlain = card({ more: { showBeacons: true, beacons: B(null) } });
   const onLook = card({ more: { showBeacons: true, beacons: B(LOOK) } });
-  const dot = 'r="4.5" fill="#5eead4"';
+  // The plain dot as the Atlas draws it round its own spot, at its size on the screen (iso_lights.js beaconLayerSVG).
+  const dot = 'r="6" fill="#5eead4"';
   check("off: a beacon's look shows only inside Show beacons",
     ser(offLooks.c) === ser(absent.c) && ser(offLooks3d.c, isSwitch) === ser(absent.c) && offLooks.svg === absent.svg
     && onPlain.svg.includes(dot) && !absent.svg.includes(dot) && !onLook.svg.includes(dot)
