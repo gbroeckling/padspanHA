@@ -127,12 +127,26 @@ an ist, behält sie an.</p>
 Rest), und Anzeigeeinstellungen, die jeden Bildschirm ändern (den Ruhigen Modus, den Atlas als
 Übersicht, das Layout des Atlas und sein Showcase-Design).</li>
 </ul>
-<p>Wer kein Administrator ist, bekommt außerdem, wo Personen und Dinge sind (den Raum, die Etage, die
-Stelle auf der Karte), aber nicht die Funkdaten dahinter: keine Signalstärken, keine Messwerte oder
-Entfernungen je Empfänger und keine Geräteadressen oder Handy-Schlüssel. Diese erscheinen als <code>HIDDEN-</code> (<code>hidden-</code> bei einem Handy-Schlüssel oder einer iBeacon-UUID)
+<p>Wer kein Administrator ist, bekommt außerdem in den Bildschirmen von PadSpan, wo Personen und Dinge
+sind (den Raum, die Etage, die Stelle auf der Karte), aber nicht die Funkdaten dahinter: keine
+Signalstärken, keine Messwerte oder Entfernungen je Empfänger und keine Geräteadressen oder
+Handy-Schlüssel. Diese erscheinen als <code>HIDDEN-</code> (<code>hidden-</code> bei einem Handy-Schlüssel oder einer iBeacon-UUID)
 mit einem Code, überall derselbe, auch nach einem Neustart, und die Bildschirme, die rohe Signale
-auflisten, sagen, dass sie einem Administrator vorbehalten sind. Die Attribute der Raumsensoren und
-Tracker, die PadSpan anlegt, gehören zu Home Assistant; die sieht weiterhin jeder, der angemeldet ist.</p>
+auflisten, sagen, dass sie einem Administrator vorbehalten sind.</p>
+<p>Die Entitäten, die PadSpan in Home Assistant anlegt, folgen dem Schalter auch. Home Assistant zeigt die
+Attribute einer Entität allen, die angemeldet sind, und jeder Automation und jedem Dashboard; solange
+er an ist, fehlen sie deshalb für alle, auch für einen Administrator: die Signalstärke (<code>rssi</code>), die
+Sendeleistung, die Empfänger, die ein Gerät hören, und der Messwert jedes einzelnen, seine
+Bluetooth-Adressen, seine PadSpan-ID, UUID, Major und Minor eines iBeacons, und in <b>Warum dieser Raum</b>
+die Messwerte hinter dem Schritt, der den Raum gewählt hat. Ein Administrator sieht das alles weiterhin
+in PadSpan. Jede Entität behält ihren Zustand (den Raum oder eine Entfernung) und ihre übrigen
+Attribute; <a href="/manual/home-assistant-reference/de/#entitäten">Kapitel 14</a> sagt, welche, Attribut für Attribut. Es wirkt
+sofort, ohne Neustart. Eine Automation, die eines der weggelassenen Attribute liest, bekommt dafür
+nichts, solange der Schalter an ist.</p>
+<p>Zwei Dinge bleiben in Home Assistant selbst, wie sie sind: Seine Geräteliste enthält die
+Bluetooth-Adresse und die PadSpan-ID (als Seriennummer) eines PadSpan-Geräts, und ein
+Entfernungssensor für einen einzelnen Empfänger ist nach diesem Empfänger benannt, oft nach seiner
+Adresse (<code>sensor.keys_distance_c4_7c_8d_6a_12_34</code>).</p>
 <p>Haushaltsmitglieder können weiter alles andere wie oben ansehen und nutzen und einem Empfänger seinen Raum
 geben (<b>Raum festlegen</b> auf der Karte <b>Wer ist wo</b> der Übersicht, oder <b>Zuweisen</b> unter
 <b>Bluetooth-Funkempfänger</b>), was mit Absicht für alle offen bleibt. Versuchen sie etwas von der

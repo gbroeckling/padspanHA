@@ -221,6 +221,26 @@ def _attributes(module: str, cls: ast.ClassDef, mixin: ast.ClassDef | None) -> l
     return []
 
 
+def _shown_to_everyone(cls: ast.ClassDef, mixin: ast.ClassDef | None) -> list[str] | None:
+    """The names the entity's @shown_to_everyone lets through with Enhanced security on (entity_attributes.py), in
+    its order; None for an entity with no attributes of its own."""
+    for c in (cls, mixin):
+        if c is not None and (m := _method(c, "extra_state_attributes")) is not None:
+            for d in m.decorator_list:
+                if isinstance(d, ast.Call) and getattr(d.func, "id", getattr(d.func, "attr", "")) == "shown_to_everyone":
+                    return [a.value for a in d.args if isinstance(a, ast.Constant) and isinstance(a.value, str)]
+            raise ReferenceError_(f"{cls.name}: extra_state_attributes has no @shown_to_everyone (entity_attributes.py)")
+    return None
+
+
+def _with_security(attribute: str, shown: list[str]) -> str:
+    """The "With Enhanced security on" cell: the attribute whole, only some of its keys, or none of it."""
+    if attribute in shown:
+        return "yes"
+    keys = [n.split(".", 1)[1] for n in shown if n.startswith(attribute + ".")]
+    return "only " + ", ".join(f"`{k}`" for k in keys) if keys else "no"
+
+
 # ── entities: what the code can't say ───────────────────────────────────────
 
 # One entry per entity class. "attributes" gives every attribute the code can
@@ -453,6 +473,7 @@ def _entities_block() -> str:
                 f"{e['cls']} ({e['module']}): attributes in the code with no meaning in {SCRIPT}: {unknown}; "
                 f"meanings for attributes the code no longer has: {gone}")
         unrecorded = _class_value(cls, "_unrecorded_attributes") or frozenset()
+        shown = _shown_to_everyone(cls, mixin) or []
         unit = _class_value(cls, "_attr_native_unit_of_measurement")
         dclass = _class_value(cls, "_attr_device_class")
         lines += [f"### `{e['entity_id']}`", "", "| | |", "|---|---|",
@@ -464,12 +485,12 @@ def _entities_block() -> str:
             lines.append(f"| Device class | `{dclass}` |")
         lines += [f"| State | {e['state']} |", f"| There | {e['exists']} |", ""]
         if attrs_in_code or e.get("also"):
-            lines += ["| Attribute | What it is | In HA's history |", "|---|---|---|"]
+            lines += ["| Attribute | What it is | In HA's history | With Enhanced security on |", "|---|---|---|---|"]
             for a in attrs_in_code:
-                lines.append(f"| `{a}` | {meanings[a]} | {'no' if a in unrecorded else 'yes'} |")
+                lines.append(f"| `{a}` | {meanings[a]} | {'no' if a in unrecorded else 'yes'} | {_with_security(a, shown)} |")
             for a, text in (e.get("also") or {}).items():
                 names = ", ".join(f"`{n.strip()}`" for n in a.split(","))
-                lines.append(f"| {names} | Home Assistant's own. {text} | yes |")
+                lines.append(f"| {names} | Home Assistant's own. {text} | yes | yes |")
             lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
@@ -1427,7 +1448,7 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "bermuda_ignore": (T + "Home Assistant and integrations", "Ignore Bermuda", "Ignore all Bermuda integration data", "Experimental: PadSpan uses nothing from the Bermuda integration."),
     "ripple_enabled": (T + "Home Assistant and integrations", "Ripple", "Read Ripple's rooms, switches and links", "Shown only with the Ripple integration. Each Ripple room in a Home Assistant area is that room's motion; Ripple's switch and link sensors stay out of the room they hang in, as they can be someone in the next room. Off: they are motion sensors like any other. Needs Pro or the add-on named on its card."),
     "update_check_enabled": (T + "Privacy, updates and feedback", "Update Check", "Update check", "The daily check for a new version ([chapter 3](03-install-update-uninstall.md))."),
-    "enhanced_security": (T + "Privacy, updates and feedback", "Enhanced security", "", "Only an administrator can change PadSpan's shared setup. Off until an administrator turns it on, a new install too."),
+    "enhanced_security": (T + "Privacy, updates and feedback", "Enhanced security", "", "Only an administrator can change PadSpan's shared setup, everyone else gets no radio data, and PadSpan's entities carry none for anyone ([chapter 21](21-users-and-security.md)). Off for a new install; on from the start in a home first set up on PadSpan 0.38.270 to 0.38.367."),
     "panels_admin_only": (T + "Privacy, updates and feedback", "Who sees PadSpan", "Administrators only", "PadSpan HA and the Atlas in the sidebar for administrators only, at once ([chapter 21](21-users-and-security.md)). An administrator's choice, always."),
     "telemetry_enabled": (T + "Privacy, updates and feedback", "Help improve PadSpan", "", "The opt-in daily usage report. A free licence (trial, tester, free year) keeps it on until the licence ends."),
     "telemetry_heard": (T + "Privacy, updates and feedback", "Help improve PadSpan", "Where you heard of PadSpan", "Your answer, one word from a fixed list, sent with the report. Empty: not said."),

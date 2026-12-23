@@ -151,7 +151,7 @@ folding heading on that tab.
 | Card: control | Default | Range or choices | What it does | Key |
 |---|---|---|---|---|
 | Update Check | on | on or off | The daily check for a new version ([chapter 3](03-install-update-uninstall.md)). | `update_check_enabled` |
-| Enhanced security | off | on or off | Only an administrator can change PadSpan's shared setup. Off until an administrator turns it on, a new install too. | `enhanced_security` |
+| Enhanced security | off | on or off | Only an administrator can change PadSpan's shared setup, everyone else gets no radio data, and PadSpan's entities carry none for anyone ([chapter 21](21-users-and-security.md)). Off for a new install; on from the start in a home first set up on PadSpan 0.38.270 to 0.38.367. | `enhanced_security` |
 | Who sees PadSpan: Administrators only | off | on or off | PadSpan HA and the Atlas in the sidebar for administrators only, at once ([chapter 21](21-users-and-security.md)). An administrator's choice, always. | `panels_admin_only` |
 | Help improve PadSpan | off | on or off | The opt-in daily usage report. A free licence (trial, tester, free year) keeps it on until the licence ends. | `telemetry_enabled` |
 | Help improve PadSpan: Where you heard of PadSpan | empty |  | Your answer, one word from a fixed list, sent with the report. Empty: not said. | `telemetry_heard` |

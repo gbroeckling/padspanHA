@@ -29,6 +29,12 @@ ones that change with every poll (about every 5 seconds), such as `rssi` and `ag
 of the database to keep it small. They are still on the entity, so automations and templates can
 read them.
 
+"With Enhanced security on" says whether the attribute is still there while **Enhanced security** is
+on ([chapter 21](21-users-and-security.md#enhanced-security)). Home Assistant shows attributes to
+everyone signed in, so while it is on PadSpan leaves out the signal, the receivers, the addresses and
+the PadSpan ID for everyone, automations too. The state and the other attributes stay. With it off,
+every attribute is there.
+
 `<device>` stands for the device's id part, `<receiver>` for the receiver as PadSpan names it, and
 `<sub-zone>` for the sub-zone's name.
 
@@ -44,23 +50,23 @@ read them.
 | State | The room it is in, by its Home Assistant name (`Kitchen`). `not_home` once it has gone unheard for the away timeout. Before it has a room: Home Assistant's own `unknown`. `Outside` for a beacon or tag Parked things outside show as Outside put outside in a house with no outdoor area. |
 | There | For each device you named in PadSpan: a Bluetooth address, a phone or watch named through its key (IRK), or an iBeacon. Attach it to a person in Home Assistant's Settings → People. |
 
-| Attribute | What it is | In HA's history |
-|---|---|---|
-| `address` | The Bluetooth address it was last heard on. | yes |
-| `padspan_id` | PadSpan's own id for the device, the same across address changes. | yes |
-| `rssi` | Its smoothed signal strength in dBm at the receiver that hears it best. Empty while away. | no |
-| `age_s` | Seconds since it was last heard. | no |
-| `user_label` | The name you gave it in PadSpan. | yes |
-| `home` | `true` while it has been heard within the away timeout. | yes |
-| `last_room` | The last room it was placed in. It stays once the state is `not_home`. | yes |
-| `guest_session` | Only while it is a guest tag lent to someone: the stay's id. | yes |
-| `guest_name` | Only while lent: the guest's name. | yes |
-| `guest_since` | Only while lent: when the stay started (UTC). | yes |
-| `guest_until` | Only while lent: when the stay is planned to end (UTC), or empty. | yes |
-| `guest_off_limits` | Only while lent: the rooms the guest was asked to keep out of. | yes |
-| `guest_in_off_limits` | Only while lent: `true` while the tag is in one of those rooms. | yes |
-| `source_type` | Home Assistant's own. `bluetooth_le`. | yes |
-| `latitude`, `longitude`, `gps_accuracy` | Home Assistant's own. Only when the house has a GPS origin set (it is off unless set): the device's position turned into latitude and longitude, so Home Assistant's map can draw it. | yes |
+| Attribute | What it is | In HA's history | With Enhanced security on |
+|---|---|---|---|
+| `address` | The Bluetooth address it was last heard on. | yes | no |
+| `padspan_id` | PadSpan's own id for the device, the same across address changes. | yes | no |
+| `rssi` | Its smoothed signal strength in dBm at the receiver that hears it best. Empty while away. | no | no |
+| `age_s` | Seconds since it was last heard. | no | yes |
+| `user_label` | The name you gave it in PadSpan. | yes | yes |
+| `home` | `true` while it has been heard within the away timeout. | yes | yes |
+| `last_room` | The last room it was placed in. It stays once the state is `not_home`. | yes | yes |
+| `guest_session` | Only while it is a guest tag lent to someone: the stay's id. | yes | yes |
+| `guest_name` | Only while lent: the guest's name. | yes | yes |
+| `guest_since` | Only while lent: when the stay started (UTC). | yes | yes |
+| `guest_until` | Only while lent: when the stay is planned to end (UTC), or empty. | yes | yes |
+| `guest_off_limits` | Only while lent: the rooms the guest was asked to keep out of. | yes | yes |
+| `guest_in_off_limits` | Only while lent: `true` while the tag is in one of those rooms. | yes | yes |
+| `source_type` | Home Assistant's own. `bluetooth_le`. | yes | yes |
+| `latitude`, `longitude`, `gps_accuracy` | Home Assistant's own. Only when the house has a GPS origin set (it is off unless set): the device's position turned into latitude and longitude, so Home Assistant's map can draw it. | yes | yes |
 
 ### `sensor.<device>_area`
 
@@ -71,25 +77,25 @@ read them.
 | State | The room it is in, by its Home Assistant name. `not_home` once away, `unknown` while it has no room. `Outside` for a beacon or tag Parked things outside show as Outside put outside in a house with no outdoor area. |
 | There | For each named device, like the tracker. |
 
-| Attribute | What it is | In HA's history |
-|---|---|---|
-| `kind` | `ble` (a Bluetooth address), `private_ble` (a phone or watch named through its key) or `ibeacon`. | yes |
-| `address` | The Bluetooth address it was last heard on. | yes |
-| `padspan_id` | PadSpan's own id for the device, the same across address changes. | yes |
-| `rssi` | Its smoothed signal strength in dBm at the receiver that hears it best. Empty while away. | no |
-| `age_s` | Seconds since it was last heard. | no |
-| `sources` | The receivers hearing it now. Empty while away. | no |
-| `home` | `true` while it has been heard within the away timeout. | yes |
-| `last_room` | The last room it was placed in. It stays once the state is `not_home`. | yes |
-| `room_confidence` | 0 to 1: how much of the recent room vote agrees on this room. | no |
-| `rssi_margin_confidence` | 0 to 1: how far the winning room's signal is ahead of the next room's. | no |
-| `room_unsure` | Only with **Mark a room as unsure when the signal is thin** on, and only while unsure: `few_scanners` (fewer than 3 receivers hear it) or `far_fingerprint` (no calibration point matches it well). The room is the one it had. | no |
-| `ibeacon_uuid` | An iBeacon's UUID. | yes |
-| `ibeacon_major` | An iBeacon's major number. | yes |
-| `ibeacon_minor` | An iBeacon's minor number. | yes |
-| `num_addresses` | For a device whose address changes: how many addresses PadSpan has seen it use. | yes |
-| `all_addresses` | For a device whose address changes: the first five of those addresses. | yes |
-| `room_reason` | Only with **Why This Room (Sensor Attribute)** on: why it is in this room. `votes_won`, `votes_needed` and `vote_window` (the room vote), `gate_active` (a jump to another room is held back until more polls agree), `current_room_bias` (the room was kept although another read slightly stronger), `source` (which step chose the room), `positioning` (that step's note), `top_room_scores` (the three best rooms) and `room_held` (shown through a short gap). | no |
+| Attribute | What it is | In HA's history | With Enhanced security on |
+|---|---|---|---|
+| `kind` | `ble` (a Bluetooth address), `private_ble` (a phone or watch named through its key) or `ibeacon`. | yes | yes |
+| `address` | The Bluetooth address it was last heard on. | yes | no |
+| `padspan_id` | PadSpan's own id for the device, the same across address changes. | yes | no |
+| `rssi` | Its smoothed signal strength in dBm at the receiver that hears it best. Empty while away. | no | no |
+| `age_s` | Seconds since it was last heard. | no | yes |
+| `sources` | The receivers hearing it now. Empty while away. | no | no |
+| `home` | `true` while it has been heard within the away timeout. | yes | yes |
+| `last_room` | The last room it was placed in. It stays once the state is `not_home`. | yes | yes |
+| `room_confidence` | 0 to 1: how much of the recent room vote agrees on this room. | no | yes |
+| `rssi_margin_confidence` | 0 to 1: how far the winning room's signal is ahead of the next room's. | no | yes |
+| `room_unsure` | Only with **Mark a room as unsure when the signal is thin** on, and only while unsure: `few_scanners` (fewer than 3 receivers hear it) or `far_fingerprint` (no calibration point matches it well). The room is the one it had. | no | yes |
+| `ibeacon_uuid` | An iBeacon's UUID. | yes | no |
+| `ibeacon_major` | An iBeacon's major number. | yes | no |
+| `ibeacon_minor` | An iBeacon's minor number. | yes | no |
+| `num_addresses` | For a device whose address changes: how many addresses PadSpan has seen it use. | yes | yes |
+| `all_addresses` | For a device whose address changes: the first five of those addresses. | yes | no |
+| `room_reason` | Only with **Why This Room (Sensor Attribute)** on: why it is in this room. `votes_won`, `votes_needed` and `vote_window` (the room vote), `gate_active` (a jump to another room is held back until more polls agree), `current_room_bias` (the room was kept although another read slightly stronger), `source` (which step chose the room), `positioning` (that step's note), `top_room_scores` (the three best rooms) and `room_held` (shown through a short gap). | no | only `votes_won`, `votes_needed`, `vote_window`, `gate_active`, `current_room_bias`, `source`, `room_held` |
 
 ### `sensor.<device>_distance`
 
@@ -101,12 +107,12 @@ read them.
 | State | Its estimated distance in metres from the receiver that hears it best. Empty while away. |
 | There | For each named device, like the tracker. |
 
-| Attribute | What it is | In HA's history |
-|---|---|---|
-| `rssi` | Its smoothed signal strength in dBm. | no |
-| `tx_power` | The transmit power the device advertises, if it does. | yes |
-| `age_s` | Seconds since it was last heard. | no |
-| `room` | The room it is in. | yes |
+| Attribute | What it is | In HA's history | With Enhanced security on |
+|---|---|---|---|
+| `rssi` | Its smoothed signal strength in dBm. | no | no |
+| `tx_power` | The transmit power the device advertises, if it does. | yes | no |
+| `age_s` | Seconds since it was last heard. | no | yes |
+| `room` | The room it is in. | yes | yes |
 
 ### `sensor.<device>_distance_<receiver>`
 
@@ -118,12 +124,12 @@ read them.
 | State | Its estimated distance in metres from that one receiver. Empty while away or while that receiver does not hear it. |
 | There | One for each named device and receiver, made the first time that receiver hears it. |
 
-| Attribute | What it is | In HA's history |
-|---|---|---|
-| `scanner` | The receiver. | yes |
-| `rssi` | Its signal strength in dBm at that receiver. | no |
-| `age_s` | Seconds since it was last heard. | no |
-| `room` | The room it is in (decided by all receivers, not this one alone). | yes |
+| Attribute | What it is | In HA's history | With Enhanced security on |
+|---|---|---|---|
+| `scanner` | The receiver. | yes | no |
+| `rssi` | Its signal strength in dBm at that receiver. | no | no |
+| `age_s` | Seconds since it was last heard. | no | yes |
+| `room` | The room it is in (decided by all receivers, not this one alone). | yes | yes |
 
 ### `sensor.padspan_occupancy_occupancy`
 
@@ -134,15 +140,15 @@ read them.
 | State | How many people PadSpan thinks are in the house, worked out every 30 seconds. |
 | There | Only with `sensor.padspan_occupancy_occupancy` ticked in Manage → HA Entities → Entity Publishing Controls (off unless ticked), after PadSpan reloads. |
 
-| Attribute | What it is | In HA's history |
-|---|---|---|
-| `minimum` | The fewest people the evidence allows. | yes |
-| `maximum` | The most people the evidence allows. | yes |
-| `confidence` | How sure the estimate is. | no |
-| `known` | People placed by their own named devices. | yes |
-| `unknown` | People counted from phones nobody named and from sensors. | yes |
-| `people` | Each known person: `name`, `room` and `kind`. | yes |
-| `rooms` | Each room's evidence: `people`, `phones`, `occupancy` and `motion`. | no |
+| Attribute | What it is | In HA's history | With Enhanced security on |
+|---|---|---|---|
+| `minimum` | The fewest people the evidence allows. | yes | yes |
+| `maximum` | The most people the evidence allows. | yes | yes |
+| `confidence` | How sure the estimate is. | no | yes |
+| `known` | People placed by their own named devices. | yes | yes |
+| `unknown` | People counted from phones nobody named and from sensors. | yes | yes |
+| `people` | Each known person: `name`, `room` and `kind`. | yes | yes |
+| `rooms` | Each room's evidence: `people`, `phones`, `occupancy` and `motion`. | no | yes |
 
 ### `sensor.padspan_<sub-zone>_who`
 
@@ -153,13 +159,13 @@ read them.
 | State | The names of the named devices in the sub-zone, separated by commas, or `none`. |
 | There | For each sub-zone (a bed, a couch, a desk drawn in Mapping → Edit → Sub-zones), with sub-zones switched on in Manage → HA Entities → Entity Publishing Controls. |
 
-| Attribute | What it is | In HA's history |
-|---|---|---|
-| `people` | The names of the named devices in it. | yes |
-| `count` | How many. | yes |
-| `room` | The room it was drawn in. | yes |
-| `floor_id` | Its floor. | yes |
-| `subzone_id` | PadSpan's id for the sub-zone. | yes |
+| Attribute | What it is | In HA's history | With Enhanced security on |
+|---|---|---|---|
+| `people` | The names of the named devices in it. | yes | yes |
+| `count` | How many. | yes | yes |
+| `room` | The room it was drawn in. | yes | yes |
+| `floor_id` | Its floor. | yes | yes |
+| `subzone_id` | PadSpan's id for the sub-zone. | yes | yes |
 
 ### `binary_sensor.padspan_<sub-zone>_occupied`
 
@@ -171,13 +177,13 @@ read them.
 | State | `on` while any named device is in the sub-zone. |
 | There | With the sub-zone's `who` sensor. |
 
-| Attribute | What it is | In HA's history |
-|---|---|---|
-| `people` | The names of the named devices in it. | yes |
-| `count` | How many. | yes |
-| `room` | The room it was drawn in. | yes |
-| `floor_id` | Its floor. | yes |
-| `subzone_id` | PadSpan's id for the sub-zone. | yes |
+| Attribute | What it is | In HA's history | With Enhanced security on |
+|---|---|---|---|
+| `people` | The names of the named devices in it. | yes | yes |
+| `count` | How many. | yes | yes |
+| `room` | The room it was drawn in. | yes | yes |
+| `floor_id` | Its floor. | yes | yes |
+| `subzone_id` | PadSpan's id for the sub-zone. | yes | yes |
 
 ### `binary_sensor.padspan_vacation_mode`
 
@@ -188,22 +194,22 @@ read them.
 | State | `on` while Vacation Mode runs. |
 | There | Always. |
 
-| Attribute | What it is | In HA's history |
-|---|---|---|
-| `since` | When this vacation started (UTC). Empty while off. | yes |
-| `routine` | Which routine it switches lights by: `own` (learned for this trip), `resumed` (the last trip's, turned back on within three weeks), `standin` (the last one learned, while this trip's is not built yet) or `none`. Empty while off. | yes |
-| `source` | Where each day's routine comes from: `last_week` (the same day last week) or `month` (that weekday's average over the last month). | yes |
-| `paused_someone_home` | `true` while it waits because someone is home. | yes |
-| `ends` | When the trip ends by itself (UTC), or empty. | yes |
-| `intensity` | 5 to 100: how much of the usual lighting it switches. | yes |
-| `after_dark_only` | `true` when lights go on only after sunset. | yes |
-| `pause_when_home` | `true` when it waits while anyone is home. | yes |
-| `bedtime` | The time lights go off (HH:MM), or empty. | yes |
-| `max_on_minutes` | The longest a light it turned on stays on, or empty. | yes |
-| `max_lights_at_once` | The most lights on at once, or empty. | yes |
-| `anchor_lights` | Lights held on through the evening, or empty. | yes |
-| `last_off` | When it was last turned off (UTC). | yes |
-| `last_off_by` | Who or what turned it off last: the person's name, or `end_date` or `reset`. | yes |
+| Attribute | What it is | In HA's history | With Enhanced security on |
+|---|---|---|---|
+| `since` | When this vacation started (UTC). Empty while off. | yes | yes |
+| `routine` | Which routine it switches lights by: `own` (learned for this trip), `resumed` (the last trip's, turned back on within three weeks), `standin` (the last one learned, while this trip's is not built yet) or `none`. Empty while off. | yes | yes |
+| `source` | Where each day's routine comes from: `last_week` (the same day last week) or `month` (that weekday's average over the last month). | yes | yes |
+| `paused_someone_home` | `true` while it waits because someone is home. | yes | yes |
+| `ends` | When the trip ends by itself (UTC), or empty. | yes | yes |
+| `intensity` | 5 to 100: how much of the usual lighting it switches. | yes | yes |
+| `after_dark_only` | `true` when lights go on only after sunset. | yes | yes |
+| `pause_when_home` | `true` when it waits while anyone is home. | yes | yes |
+| `bedtime` | The time lights go off (HH:MM), or empty. | yes | yes |
+| `max_on_minutes` | The longest a light it turned on stays on, or empty. | yes | yes |
+| `max_lights_at_once` | The most lights on at once, or empty. | yes | yes |
+| `anchor_lights` | Lights held on through the evening, or empty. | yes | yes |
+| `last_off` | When it was last turned off (UTC). | yes | yes |
+| `last_off_by` | Who or what turned it off last: the person's name, or `end_date` or `reset`. | yes | yes |
 
 ### `binary_sensor.padspan_guest_home`
 
@@ -214,9 +220,9 @@ read them.
 | State | `on` while a guest's tag is heard in the house. |
 | There | From the first time guest tags are switched on. |
 
-| Attribute | What it is | In HA's history |
-|---|---|---|
-| `guests` | Each guest staying now: `name`, `tag`, `home` (`true` while heard) and `room`. | yes |
+| Attribute | What it is | In HA's history | With Enhanced security on |
+|---|---|---|---|
+| `guests` | Each guest staying now: `name`, `tag`, `home` (`true` while heard) and `room`. | yes | yes |
 
 ### `light.<power team>`
 
@@ -227,21 +233,21 @@ read them.
 | State | `on` or `off`: the team's power. Turning it on switches the power on, then sends the bulbs their colour once they answer. Colour temperature 2000 to 6500 K, or a colour, and a fade (`transition`) of any length. |
 | There | For each power team (a wall dimmer or switch and the smart bulbs it feeds). Effects `Adaptive` (follows the day) and `Sleep`, for a team set to follow the day. |
 
-| Attribute | What it is | In HA's history |
-|---|---|---|
-| `padspan_power_team` | Always `true`: this light is a PadSpan power team. | yes |
-| `team_id` | PadSpan's id for the team. | yes |
-| `power` | The switch or dimmer that powers the bulbs, or empty for a team of bulbs only. | yes |
-| `bulbs` | The bulbs in the team. | yes |
-| `phase` | `off`, `starting` (the bulbs are waking), `ready` or `failed` (some never answered). | yes |
-| `missing` | The bulbs that did not answer. | yes |
-| `follows_the_day` | `true` while its effect is `Adaptive`. | yes |
-| `turns_off` | `power` (off cuts the power) or `bulbs` (off turns the bulbs off and leaves the power on). | yes |
-| `waking` | `true` while the light is the team's wake-up: its slow fade, then its brightness and colour. | yes |
-| `fading` | `true` while a wake-up's slow fade is still running. | yes |
-| `brightness_follows` | `true` while the day leads its brightness (`false` once a brightness was set by hand, or in Sleep). | yes |
-| `going_off` | `true` while a bedtime (or Sleep in 30 min) is fading it to Sleep and will turn it off at the end. | yes |
-| `colour_only` | The lights that share its colour and keep their own on and off: for each, `light`, `power` (the plug or switch that feeds it, or `null`), `phase` (as above) and `own_colour` (`true` while it keeps a colour set on it alone). | yes |
+| Attribute | What it is | In HA's history | With Enhanced security on |
+|---|---|---|---|
+| `padspan_power_team` | Always `true`: this light is a PadSpan power team. | yes | yes |
+| `team_id` | PadSpan's id for the team. | yes | yes |
+| `power` | The switch or dimmer that powers the bulbs, or empty for a team of bulbs only. | yes | yes |
+| `bulbs` | The bulbs in the team. | yes | yes |
+| `phase` | `off`, `starting` (the bulbs are waking), `ready` or `failed` (some never answered). | yes | yes |
+| `missing` | The bulbs that did not answer. | yes | yes |
+| `follows_the_day` | `true` while its effect is `Adaptive`. | yes | yes |
+| `turns_off` | `power` (off cuts the power) or `bulbs` (off turns the bulbs off and leaves the power on). | yes | yes |
+| `waking` | `true` while the light is the team's wake-up: its slow fade, then its brightness and colour. | yes | yes |
+| `fading` | `true` while a wake-up's slow fade is still running. | yes | yes |
+| `brightness_follows` | `true` while the day leads its brightness (`false` once a brightness was set by hand, or in Sleep). | yes | yes |
+| `going_off` | `true` while a bedtime (or Sleep in 30 min) is fading it to Sleep and will turn it off at the end. | yes | yes |
+| `colour_only` | The lights that share its colour and keep their own on and off: for each, `light`, `power` (the plug or switch that feeds it, or `null`), `phase` (as above) and `own_colour` (`true` while it keeps a colour set on it alone). | yes | yes |
 <!-- /generated:entities -->
 
 ## Services

@@ -81,11 +81,24 @@ While it is on, only an administrator can change how PadSpan is set up for the h
   Showcase theme).
 
 Someone who isn't an administrator also gets where people and things are (the room, the floor, the spot
-on the map) without the radio data behind it: no signal strengths, no receiver-by-receiver readings or
-distances, and no device addresses or phone keys. Those show as `HIDDEN-` (`hidden-` for a phone key or an iBeacon UUID) and a code, the same code
+on the map) in PadSpan's screens without the radio data behind it: no signal strengths, no
+receiver-by-receiver readings or distances, and no device addresses or phone keys. Those show as `HIDDEN-` (`hidden-` for a phone key or an iBeacon UUID) and a code, the same code
 everywhere and after a restart, and the screens that list raw signals say they are for an
-administrator. The attributes of the room sensors and trackers PadSpan makes are Home Assistant's, so
-everyone signed in still sees those.
+administrator.
+
+The entities PadSpan makes in Home Assistant follow the switch too. Home Assistant shows an entity's
+attributes to everyone signed in, and to every automation and dashboard, so while it is on they are
+left out for everyone, an administrator too: the signal strength (`rssi`), the transmit power, the
+receivers that hear a device and each one's reading, its Bluetooth addresses, its PadSpan ID, an
+iBeacon's UUID, major and minor, and in **Why This Room** the readings behind the step that chose the
+room. An administrator still sees all of it in PadSpan. Each entity keeps its state (the room, or a
+distance) and its other attributes; [chapter 14](14-home-assistant-reference.md#entities) says which, attribute by
+attribute. It takes effect at once, with no restart. An automation that reads one of the attributes
+left out gets nothing for it while the switch is on.
+
+Two things stay as they are in Home Assistant itself: its device list holds a PadSpan device's
+Bluetooth address and PadSpan ID (as its serial number), and a distance sensor for one receiver is
+named after that receiver, often by its address (`sensor.keys_distance_c4_7c_8d_6a_12_34`).
 
 Household members can still view and use everything else, and give a receiver its room
 (**Set room** on the Overview's **Who's where now**, or **Assign** under **Bluetooth radios**), which

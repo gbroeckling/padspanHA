@@ -1591,8 +1591,12 @@ function _settingsPresence(ctx, el){
     t("Live Aboard edits, sharing to its library and its photo reader"),
     t("PadSpan's log"),
     t("Settings that apply to the whole home (the update check, positioning and the rest)"),
+    // i18n part: tracking2   (the card's words since 2026-12-22: tracking.json is at its budget)
     // ws_common.trim_if_enhanced_security: what a non-admin is sent, not only what they may change.
-    t("Signal strengths, each receiver's readings and distances, and device addresses: everyone else sees where people and things are, not the radio data behind it"),
+    t("Signal strengths, each receiver's readings and distances, and device addresses: in PadSpan's screens everyone else sees where people and things are, not the radio data behind it"),
+    // entity_attributes.py: what PadSpan's entities carry, for everyone, as Home Assistant shows them to everyone.
+    t("The entities PadSpan makes in Home Assistant, for everyone, automations too: their attributes leave out signal strengths, receivers, device addresses and PadSpan IDs; an administrator still sees them in PadSpan. Their state stays: the room, or a distance. Home Assistant's own device list still holds a device's Bluetooth address and PadSpan ID, and a distance sensor for one receiver is named after that receiver, often by its address"),
+    // i18n part: tracking
   ];
   put("privacy", el("div", { class: "card" }, [
     el("div", { class: "h2" }, t("Enhanced security")),
@@ -1607,7 +1611,8 @@ function _settingsPresence(ctx, el){
       secBtn,
     ]),
     el("div", { class: "muted", style: "font-size:11px;margin-top:8px" },
-      secAdmin ? t("Off until an administrator turns it on, a new install too. Takes effect at once, no restart needed.") : t("Only an administrator can change this.")
+      // A new install starts off; from 0.38.270 to 0.38.367 the first run turned it on (settings_store.py).
+      secAdmin ? t("Off for a new install. A home first set up on PadSpan 0.38.270 to 0.38.367 (November 19 to December 22, 2026) started with it on. Takes effect at once, no restart needed.") : t("Only an administrator can change this.")
     ),
   ]));
 

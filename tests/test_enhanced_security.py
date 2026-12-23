@@ -468,7 +468,8 @@ def test_the_docs_and_the_switch_say_when_it_is_on():
 
     root = Path(__file__).resolve().parents[1]
     js = (root / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "views" / "settings.js").read_text(encoding="utf-8")
-    assert "Off until an administrator turns it on, a new install too." in js
+    # The card, exactly: a new install starts off, and the homes first set up while it started on are named.
+    assert "Off for a new install. A home first set up on PadSpan 0.38.270 to 0.38.367 (November 19 to December 22, 2026) started with it on." in js
     assert "On for a new install" not in js
     for name, want in (("README.md", "off until an administrator turns it on, a new install too"),
                        ("docs/GETTING_STARTED.md", "It is off until an administrator turns it on, a new install too.")):

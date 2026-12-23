@@ -321,3 +321,30 @@ def test_a_member_s_refused_press_writes_nothing(monkeypatch):
     monkeypatch.setattr(EA, "rewrite_all", lambda hass: calls.append(hass))
     asyncio.run(WS.ws_settings_set(_house(True), _conn(False), {"id": 1, "enhanced_security": False}))
     assert calls == []
+
+
+# ── the words ───────────────────────────────────────────────────────────────
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_the_card_says_what_the_entities_carry_and_what_stays_in_home_assistant():
+    src = (ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "views" / "settings.js").read_text(encoding="utf-8")
+    card = src[src.index("// ── Enhanced security"):src.index("// ── Help improve PadSpan")]
+    assert "in PadSpan's screens everyone else sees where people and things are" in card
+    assert "The entities PadSpan makes in Home Assistant, for everyone, automations too: their attributes leave out" in card
+    assert "Their state stays: the room, or a distance." in card
+    assert "Home Assistant's own device list still holds a device's Bluetooth address and PadSpan ID" in card
+
+
+@pytest.mark.parametrize("name", ["SECURITY.md", "docs/GETTING_STARTED.md", "docs/manual/21-users-and-security.md",
+                                  "docs/manual/de/21-users-and-security.md", "docs/NONADMIN_DATA_AUDIT.md"])
+def test_no_doc_says_the_entities_are_outside_the_switch(name):
+    p = ROOT / name
+    if not p.exists():
+        pytest.skip("not in this build")
+    text = " ".join(p.read_text(encoding="utf-8").split())
+    for old in ("still show to every signed-in user", "their attributes still show to everyone",
+                "so everyone signed in still sees those", "die sieht weiterhin jeder, der angemeldet ist",
+                "so this change leaves them; it is a decision for the owner"):
+        assert old not in text, (name, old)
