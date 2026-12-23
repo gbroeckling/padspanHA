@@ -738,11 +738,13 @@ class FollowNotifyNotSent(Exception):
     """A Follow alert (or Follow's Test) was not sent. `code` is why:
     not_found (the chosen target is not in HA), send_failed (its call
     failed), no_notify (nothing chosen and nothing to pick), not_allowed
-    (not a kind of target the picker offers)."""
+    (not a kind of target the picker offers), unavailable (`target`, the one
+    it would go to, can't take anything now: _async_notify)."""
 
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(self, code: str, message: str, target: str = "") -> None:
         super().__init__(message)
         self.code = code
+        self.target = target
 
 
 def follow_target_allowed(target: str) -> bool:
@@ -761,8 +763,15 @@ def follow_target_allowed(target: str) -> bool:
 
 async def _async_notify(hass: HomeAssistant, svc: str, target: str, payload: dict[str, Any], link: str, **call: Any) -> None:
     """One call to a notify service, with `link` where its target can carry
-    one (alert_link.carry). target: the service's name, or the entity's id."""
-    from .alert_link import _bump, carry  # noqa: PLC0415
+    one (alert_link.carry). target: the service's name, or the entity's id.
+    Every send to a notify target comes here, and here alone it is asked
+    whether the target can take it (alert_link.is_up): Home Assistant skips
+    an unavailable entity without a word, so a send to one went nowhere and
+    was counted as sent. One that can't is not sent to, and raises
+    FollowNotifyNotSent("unavailable"): nobody has it."""
+    from .alert_link import _bump, carry, is_up  # noqa: PLC0415
+    if not is_up(hass, target):
+        raise FollowNotifyNotSent("unavailable", f"{target} is unavailable in Home Assistant", target)
     linked = await carry(hass, svc, target, payload, link)
     if linked and linked[0] != svc:
         # A phone picked as its entity, sent to through its own service. That
@@ -933,19 +942,19 @@ async def async_send_follow_alert(
     leaves the alert to the old pick (async_send_follow_notify), and one Home
     Assistant doesn't know gets the old pick too (a typo). The form says which
     (address_route)."""
-    from .alert_link import is_up  # noqa: PLC0415
     reach, known = _address_targets(hass, email) if email and not preferred else ([], False)
     there = await _async_to_address(hass, reach, title, message, link, context)
     if there and known:
         return there, True, ""
     try:
         picked = await async_send_follow_notify(hass, preferred, email, title, message, context, link=link)
-    except Exception:
+    except Exception as err:
         if not there:
             raise
-        _quiet_error("presence:address_also")
+        if getattr(err, "code", "") != "unavailable":     # the old pick away is no error: the form says so
+            _quiet_error("presence:address_also")
         picked = ""
-    return (there, True, picked if is_up(hass, picked) else "") if there else (picked, False, "")
+    return (there, True, picked) if there else (picked, False, "")
 
 
 def _told_by(hass: HomeAssistant, label: str, email: str) -> set[str]:
@@ -968,11 +977,20 @@ def _told_by(hass: HomeAssistant, label: str, email: str) -> set[str]:
 
 
 async def async_send_follow_notice(
-    hass: HomeAssistant, targets: list[tuple[str, str]], title: str, message: str, what: str, link: str = "",
-) -> bool:
+    hass: HomeAssistant, targets: list[tuple[str, str]], title: str, message: str, what: str, link: str = "", *,
+    notification_id: str,
+) -> str:
     """A notice that isn't about one device (an alarm, the robovac's beacon,
-    Vacation Mode) to Follow's saved targets; True if one went. `what`: what it
-    is, for the log. Everybody who got it when the address was never looked at
+    Vacation Mode) to Follow's saved targets: "sent" if a target took it,
+    "shown" if none did and Home Assistant's own notification shows it, ""
+    if not even that. `what`: what it is, for the log.
+    Such a notice is about the house and is said once, so it is never lost:
+    when every target is away, refused it or is gone, or there is none, Home
+    Assistant's own notification (`notification_id`, so a later one replaces
+    it) shows it. Only the house's own people see that one, so nobody new is
+    told, and nothing else stands in. A notice to one chosen target (a Follow
+    alert, a guest's, Yesterday at home, Tell a person) reaches that target or
+    nobody, and its sender says which. Everybody who got it when the address was never looked at
     still gets it: a target with an address and none chosen goes to the old
     pick, and to the address AS WELL, and to nobody else. After the others, at
     the same moment; the pick only when it hasn't had this very notice, the
@@ -1000,7 +1018,16 @@ async def async_send_follow_notice(
             if label:
                 sent = True
                 told |= {_typed_address(email), *(_told_by(hass, label, "") if label.startswith("notify.") else ())}
-    return sent
+    if sent:
+        return "sent"
+    try:
+        from homeassistant.components.persistent_notification import async_create  # noqa: PLC0415
+        from .alert_link import in_notification  # noqa: PLC0415
+        async_create(hass, in_notification(message, link), title=title, notification_id=notification_id)
+        return "shown"
+    except Exception:  # noqa: BLE001
+        _quiet_error("presence:notice_shown")
+        return ""
 
 
 def _old_pick(hass: HomeAssistant) -> str:
@@ -1029,7 +1056,8 @@ async def async_send_follow_notify(
     its log (Tell a person, tell.py); alerts are sent as they always were.
     `link`: the page the alert is about, a path in Home Assistant, carried as
     the target can (alert_link.carry). Not with `blocking`: see _async_notify.
-    Returns what it was sent through; raises FollowNotifyNotSent."""
+    Returns what it was sent through, a target that could take it; raises
+    FollowNotifyNotSent, "unavailable" when the one it goes to can't."""
     services = hass.services.async_services().get("notify", {})
     has_send_message = "send_message" in services
     entity_ids = [s.entity_id for s in hass.states.async_all("notify")]
@@ -1053,6 +1081,8 @@ async def async_send_follow_notify(
                 # email filled in as well failed every alert to the entity.
                 await _async_notify(hass, "send_message", preferred, {**alert_data, "entity_id": preferred}, link, context=context, **wait)
                 return preferred
+            except FollowNotifyNotSent:
+                raise                                   # away: nothing stands in, a service of its name neither
             except Exception as err:  # noqa: BLE001 — reported below
                 last_err = err
         if slug and slug != "send_message" and slug in services:
@@ -1091,7 +1121,12 @@ async def async_send_follow_notify(
         try:
             await _async_notify(hass, svc_name, label, {**alert_data, **data}, link, context=context, **wait)
             return label
-        except Exception as err:  # noqa: BLE001 — the next one is tried
+        except FollowNotifyNotSent:
+            # The pick is away. What comes after it may be a public channel or
+            # another person's phone, so it never stands in (an alert has
+            # people's names in it): nobody has it, and the sender says so.
+            raise
+        except Exception as err:  # noqa: BLE001 — the next one is tried, as it always was
             last_auto_err = err
     raise FollowNotifyNotSent("send_failed", f"auto-detect: {last_auto_err}")
 

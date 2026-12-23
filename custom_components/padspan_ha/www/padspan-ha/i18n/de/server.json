@@ -172,6 +172,7 @@
 "No notify services found in HA. You need to set up a notification integration first (e.g. SMTP email, Mobile App, Pushover). Go to HA Settings → Devices & Services → Add Integration → search for your notification provider.": "In HA wurden keine Benachrichtigungsdienste gefunden. Richte zuerst eine Benachrichtigungs-Integration ein (z. B. SMTP-E-Mail, Mobile App, Pushover). Geh in HA zu Einstellungen → Geräte & Dienste → Integration hinzufügen → und such deinen Anbieter.",
 "{target} is not a notification target: pick where to send from the list.": "{target} ist kein Benachrichtigungsziel: Wähle aus der Liste, wohin gesendet wird.",
 "{target} was not found in Home Assistant (renamed or removed?). Follow alerts to it are not sent either: pick where to send again.": "{target} wurde in Home Assistant nicht gefunden (umbenannt oder entfernt?). Follow-Hinweise dorthin werden auch nicht gesendet: Wähle neu, wohin gesendet wird.",
+"{target} is unavailable in Home Assistant now, so nobody got the test. Follow alerts to it are not sent either until it is back.": "{target} ist in Home Assistant gerade nicht verfügbar, darum hat niemand den Test bekommen. Follow-Hinweise dorthin werden auch nicht gesendet, bis es wieder da ist.",
 "Address is required": "Eine Adresse ist nötig",
 "Label is required": "Ein Name ist nötig",
 "That isn't the address PadSpan links to this tag now — nothing was changed": "Das ist nicht die Adresse, die PadSpan jetzt mit diesem Tag verbindet — es wurde nichts geändert",

@@ -11,7 +11,9 @@ Auto-detect took the first mail target Home Assistant has and never looked at th
 
 Nobody else ever gets one: no target stands in for a pick that is away. The address is handed only to SMTP's and Google
 Mail's own services, which mail the recipient they are told. Where none can, everything goes out as before, and the form
-and the Test's answer say so, also when that reaches nobody. With no address typed nothing changes.
+and the Test's answer say so, also when that reaches nobody. With no address typed nothing changes. A target that is
+unavailable is not sent to and is never counted as sent; a notice that reached nobody shows in Home Assistant's own
+notifications.
 """
 from __future__ import annotations
 
@@ -71,7 +73,8 @@ def ent(entity_id):
 
 
 # the house -> a Follow alert's calls; what the form and the Test say (service, to_address, also, then nobody if so); the
-# old pick; an alarm's calls
+# old pick (AWAY_PICK: it is unavailable, so it is not sent to and nothing stands in for it); an alarm's calls
+AWAY_PICK = None
 CASES = {
     "the service is set up for them": (dict(services={"mobile_app_pixel": PHONE, "smtp_home": mail(ME)}),
                                        [("smtp_home", TO)], ("smtp_home", True, ""), ("smtp_home", {}), [("smtp_home", {})]),
@@ -95,10 +98,10 @@ CASES = {
                                         ent("notify.home_alex"), [ent("notify.home_alex")]),
     "the old pick is unavailable, a public channel beside it": (
         dict(services={"village": ("telegram", None)}, entities=E_ALEX, down=("notify.home_alex",)),
-        [ent("notify.home_alex")], ("notify.home_alex", False, "", True), ent("notify.home_alex"), [ent("notify.home_alex")]),
+        [], ("notify.home_alex", False, "", True), AWAY_PICK, []),
     "the old pick is unavailable, the address can be mailed": (
         dict(services={"letters": mail("office@example.com")}, entities={"notify.mail_alex": E_ALEX["notify.home_alex"]}, down=("notify.mail_alex",)),
-        [("letters", TO), ent("notify.mail_alex")], ("letters", True, ""), ent("notify.mail_alex"), [ent("notify.mail_alex"), ("letters", TO)]),
+        [("letters", TO)], ("letters", True, ""), AWAY_PICK, [("letters", TO)]),
     "a mail service by its integration, not its name": (dict(services={"letters": mail(ME), "mail_to_telegram": ("telegram", None)}),
                                                         [("letters", TO)], ("letters", True, ""), ("mail_to_telegram", {}),
                                                         [("mail_to_telegram", {}), ("letters", TO)]),
@@ -154,8 +157,8 @@ async def test_a_follow_alert_goes_to_the_address_and_to_the_old_pick_when_it_is
     made, calls, _says, _pick, _alarm = CASES[case]
     h = house(monkeypatch, **made)
     await _alert(h, f" {ME} ")
-    assert _sent(h) == calls and h.counted.count("follow_alert_sent") == 1
-    assert "Keys arrived (Hall)" in h.calls[0][2]["message"]
+    assert _sent(h) == calls and h.counted.count("follow_alert_sent") == (1 if calls else 0), "sent only when it reached someone"
+    assert not calls or "Keys arrived (Hall)" in h.calls[0][2]["message"]
 
 
 @pytest.mark.parametrize("case", CASES)
@@ -172,6 +175,16 @@ async def test_the_test_and_the_form_say_where_it_goes(monkeypatch, case):
 async def test_with_no_address_typed_a_follow_alert_is_as_it_was(monkeypatch, case):
     made, _calls, _says, pick, _alarm = CASES[case]
     h = house(monkeypatch, **made)
+    if pick is AWAY_PICK:
+        # Unavailable: not sent to, nothing stands in, and it is not counted as sent; the Test says so.
+        (away,) = made["down"]
+        with pytest.raises(PC.FollowNotifyNotSent) as e:
+            await PC.async_send_follow_alert(h.hass, "", "", "PadSpan", "Keys arrived")
+        assert e.value.code == "unavailable" and e.value.target == away
+        conn = await _test(h)
+        assert _sent(h) == [] and conn.send_error.call_args.args[1] == "unavailable" and not conn.send_result.called
+        assert f"{away} is unavailable in Home Assistant now, so nobody got the test." in conn.send_error.call_args.kwargs["message"]
+        return
     assert (await PC.async_send_follow_alert(h.hass, "", "", "PadSpan", "Keys arrived"))[1:] == (False, "")
     await _test(h)
     assert _sent(h) == [pick] * 2
@@ -198,13 +211,19 @@ async def test_a_name_the_companion_app_had_first_is_no_mail_service(monkeypatch
 
 
 async def test_an_alert_never_goes_to_a_target_nobody_picked(monkeypatch):
-    """It has somebody's name in it: "Keys left" went to a public ntfy topic while the mail entity was starting."""
+    """It has somebody's name in it: "Keys left" went to a public ntfy topic while the mail entity was starting. The
+    pick that is away is not sent to either (Home Assistant would skip it), and the house's notices, said once, show in
+    Home Assistant's own notifications instead: only the house's own people see those."""
     h = house(monkeypatch, entities={**E_ALEX, "notify.ntfy_village": ("ntfy", None, "Village")}, down=("notify.home_alex",))
     await _alert(h, ME)
+    assert h.notes == [] and "follow_alert_sent" not in h.counted, "a Follow alert reaches its target or nobody"
     h.alerts_to(("", ME))
-    for send in NOTICES.values():
+    for kind, send in NOTICES.items():
+        h.notes.clear(), h.note_ids.clear()
         await send(h)
-    assert _sent(h) == [ent("notify.home_alex")] * (1 + len(NOTICES))
+        # One notification (Vacation Mode shows its own as ever: the same one, so it is not there twice).
+        assert len(h.notes) == (2 if kind == "vacation" else 1) and len(set(h.note_ids)) == 1, kind
+    assert _sent(h) == []
 
 
 @pytest.mark.parametrize("typed,is_one", [("o'brien@example.com", True), ("Jordan@Example.COM", True), ("not an address", False),
@@ -260,12 +279,14 @@ async def test_a_notice_goes_to_the_address_as_well_never_instead(monkeypatch, k
     h = house(monkeypatch, **made)
     h.alerts_to(("", ME))
     await NOTICES[kind](h)
-    assert _sent(h) == alarm and alarm[0] == pick, "the old pick, and then the address"
+    assert _sent(h) == alarm and (pick is AWAY_PICK or alarm[0] == pick), "the old pick, and then the address"
+    assert len(h.notes) - (kind == "vacation") == (0 if alarm else 1), "Home Assistant shows it only when nobody took it"
 
 
 @pytest.mark.parametrize("kind", NOTICES)
 async def test_a_notice_with_no_address_typed_goes_as_it_always_did(monkeypatch, kind):
-    """The same targets in the same order, and nothing looked up for an address there isn't."""
+    """The same targets in the same order, and nothing looked up for an address there isn't. The one that is
+    unavailable is not sent to: Home Assistant would skip it."""
     asked = MagicMock(return_value=[])
     for name in ("address_targets", "_told_by", "_old_pick"):
         monkeypatch.setattr(PC, name, asked)
@@ -273,7 +294,7 @@ async def test_a_notice_with_no_address_typed_goes_as_it_always_did(monkeypatch,
               {"notify.ntfy_hall": ("ntfy", None, "Hall")}, down=("notify.ntfy_hall",))
     h.alerts_to(("notify.pushover", ""), ("notify.mobile_app_pixel", ""), ("notify.ntfy_hall", ""), ("notify.smtp_home", ME))
     await NOTICES[kind](h)
-    assert _sent(h) == [("pushover", {}), ("mobile_app_pixel", {}), ent("notify.ntfy_hall"), ("smtp_home", TO)]
+    assert _sent(h) == [("pushover", {}), ("mobile_app_pixel", {}), ("smtp_home", TO)]
     h.calls.clear()
     h.alerts_to()                                             # nothing saved in Follow: Auto-detect's pick, but for Vacation Mode
     await NOTICES[kind](h)
@@ -300,7 +321,7 @@ SEVERAL = {
                              [ent("notify.home_jordan"), ("smtp_home", {})]),
     "their mailbox chosen, and unavailable": (dict(services={"smtp_home": mail(ALEX)}, entities=E_ME, down=("notify.home_jordan",)),
                                               [("", ME), ("notify.home_jordan", "")],
-                                              [ent("notify.home_jordan"), ("smtp_home", {}), ("smtp_home", TO)]),
+                                              [("smtp_home", {}), ("smtp_home", TO)]),
     "the old pick chosen too": (dict(services={"pushover": OTHER}), [("", ME), ("", ALEX), ("notify.pushover", "")], [("pushover", {})]),
     "the old pick chosen, told something else beside it": (dict(services={"telegram": ("telegram", None)}),
                                                            [("notify.telegram", ME), ("", ME)], [("telegram", TO), ("telegram", {})]),
@@ -341,10 +362,11 @@ async def test_a_refused_send_leaves_the_rest_as_they_were(monkeypatch, kind):
         assert _sent(h) == want and (kind == "beacon" or got)
 
 
-async def test_nothing_to_send_with_is_logged_and_the_latch_is_told(monkeypatch, caplog):
+async def test_nothing_to_send_with_is_logged_and_shown_in_home_assistant(monkeypatch, caplog):
     h = house(monkeypatch)
     h.alerts_to(("", ME), ("notify.mobile_app_old", ""))
-    assert await NOTICES["leak"](h) is False and h.calls == []
+    assert await NOTICES["leak"](h) is True and h.calls == []
+    assert [t for t, _m in h.notes] == ["PadSpan: Leak alarm"] and h.note_ids == ["padspan_ha_alarm_binary_sensor.sink"]
     for who in ("notify.mobile_app_old", ME):
         assert f"Emergency alarm notice not sent via {who}" in caplog.text
 
@@ -367,10 +389,81 @@ async def test_an_error_on_the_way_never_costs_an_alarm_or_an_alert(monkeypatch,
     assert ("smtp_home", {}) in _sent(h)
 
 
+# ── a target that can't take it ─────────────────────────────────────────────
+# Home Assistant skips an unavailable notify entity without a word: an alarm "sent" to one reached nobody and the latch
+# counted it as told. Every way to a target now asks first (presence_coordinator._async_notify), so nothing that went
+# nowhere is counted as sent. Then one rule: a notice of the house (an alarm, the robovac's beacon, Vacation Mode) shows
+# in Home Assistant's own notifications; a notice to one chosen target reaches it or nobody, and its sender says so.
+# Nothing else stands in for the target that is away, in either case.
+
+JORDAN = "notify.home_jordan"
+
+
+def _away(monkeypatch, down=True):
+    """Jordan's mail entity, unavailable unless down=False, and a Pushover beside it that nobody picked."""
+    return house(monkeypatch, {"pushover": OTHER}, {JORDAN: E_ME[JORDAN]}, down=(JORDAN,) if down else ())
+
+
+@pytest.mark.parametrize("down", [True, False], ids=["away", "up"])
+@pytest.mark.parametrize("saved", [[(JORDAN, "")], []], ids=["chosen", "nothing saved, so the pick"])
+@pytest.mark.parametrize("kind", NOTICES)
+async def test_a_notice_of_the_house_that_reached_nobody_shows_in_home_assistant(monkeypatch, kind, saved, down):
+    h = _away(monkeypatch, down)
+    h.alerts_to(*saved)
+    got = await NOTICES[kind](h)
+    reached = [] if down or (kind == "vacation" and not saved) else [ent(JORDAN)]   # Vacation Mode has no pick
+    assert _sent(h) == reached, "the target that is away is not called, and Pushover never stands in"
+    own = int(kind == "vacation")                                                    # Vacation Mode's own, as ever
+    assert len(h.notes) == own + (not reached) and len(set(h.note_ids)) <= 1
+    assert all(title.startswith("PadSpan: ") for title, _m in h.notes)
+    if kind == "vacation":
+        assert got is bool(reached), "True only when a target took it (vacation_off_notified)"
+    elif kind == "beacon":
+        assert h.counted.count("robot_dwell:tag_off_notified") == len(reached)
+    else:
+        assert got is True, "someone can see it: the latch's notified is true"
+
+
+@pytest.mark.parametrize("down", [True, False], ids=["away", "up"])
+async def test_a_notice_to_one_chosen_target_reaches_it_or_nobody_and_says_which(monkeypatch, down):
+    from custom_components.padspan_ha import guest_tags as G
+    from custom_components.padspan_ha import tell as TL
+    from tests.test_alert_links import _yesterday
+    h = _away(monkeypatch, down)
+    coord = _make_coordinator({TAG: {"on_arrive": True, "notify_service": JORDAN}})
+    h.hass.data[DOMAIN] = {**coord.hass.data[DOMAIN], DATA_SETTINGS: NS(data=h.settings)}
+    coord.hass = h.hass
+    await coord._run_automations({f"ble:{TAG}"}, set(), {f"ble:{TAG}": {"user_label": "Keys", "room": "Hall", "address": TAG}}, now=1000.0)
+    assert h.counted.count("follow_alert_sent") == (not down)
+    conn = await _test(h, service=JORDAN)
+    assert conn.send_error.called is down and conn.send_result.called is not down, "a Test that passes is an alert that arrives"
+    if down:
+        assert conn.send_error.call_args.args[1] == "unavailable"
+    stay = {"id": "gs_1", "opts": {"notify_target": JORDAN}}
+    assert await G._async_notify(h.hass, stay, "PadSpan: Sam arrived", "Sam arrived.") is not down
+    assert await TL._async_phone(h.hass, JORDAN, "Kim", "Dinner is ready") is not down
+    assert _sent(h) == ([] if down else [ent(JORDAN)] * 4) and h.notes == [], "nothing stands in, not even Home Assistant's own"
+    y, _page = await _yesterday(monkeypatch, JORDAN, services=("pushover",), entities={JORDAN: ("smtp", "j")}, down=(JORDAN,) if down else ())
+    assert ("yesterday_home:failed" in y.counted) is down and y.notes == [] and len(y.calls) == (not down)
+
+
+async def test_every_way_to_a_target_asks_whether_it_can_take_it(monkeypatch):
+    """The chosen entity, the pick, and the address's own mailbox: one question, in one place."""
+    for how in ("chosen", "picked"):
+        h = _away(monkeypatch)
+        with pytest.raises(PC.FollowNotifyNotSent) as e:
+            await PC.async_send_follow_notify(h.hass, JORDAN if how == "chosen" else "", "", "PadSpan", "x")
+        assert (e.value.code, e.value.target) == ("unavailable", JORDAN) and h.calls == [], how
+    h = _away(monkeypatch)
+    assert await PC._async_to_address(h.hass, [("send_message", JORDAN, {"entity_id": JORDAN}), ("pushover", "pushover", TO)], "PadSpan", "x", "") == "pushover"
+    assert _sent(h) == [("pushover", TO)], "the next way to the same address"
+
+
 # ── before and after, over made-up houses ───────────────────────────────────
 # Who gets an alarm from the RELEASED code (0.38.356, its sender copied here) and who gets it now. The reviews ran it over
 # 16,000 houses, and 2,800 in a real Home Assistant; the same rules here over fewer. Nobody who was told is left out, and
-# nobody is told who was not, but at the address typed.
+# nobody is told who was not, but at the address typed. An alarm that reached nobody shows in Home Assistant's own
+# notifications, which only the house's own people see.
 
 MADE = {"smtp_home": mail(ME), "smtp_office": mail("office@example.com", "root@[10.0.0.5]"), "email": mail(ALEX, "sam@example.com"),
         "letters": mail("nan@example.com"), "jordan_example_com": ("google_mail", None), "mailgun": ("mailgun", None),
@@ -476,12 +569,18 @@ async def test_nobody_is_left_out_of_an_alarm_and_nobody_else_is_told(monkeypatc
         addresses = {e.lower() for p, e in made["saved"] if e and not p}
         assert not set(before) - set(now), (made, _sent(runs[0]), _sent(runs[1]))
         assert not set(now) - set(before) - addresses, (made, _sent(runs[0]), _sent(runs[1]))
+        # Never lost: when no call went (as far as Home Assistant answers), Home Assistant's own notification shows it,
+        # and only then.
+        went = bool(runs[1].calls) or any(s in made["silent"] and s not in made["raises"] for _d, s, _x in runs[1].refused)
+        assert len(runs[1].notes) == (0 if went else 1), (made, _sent(runs[1]))
         if typed:
             typed_houses += 1
             twice += [made] if any(v > max(1, before[k]) for k, v in now.items()) else []
         else:
-            # The same calls in the same order: a phone's has its link, and one picked as its entity goes to its own service.
-            same = [(s, d) if s != "send_message" or d["entity_id"] != "notify.pixel" else "pixel" for s, d in _sent(runs[0])]
+            # The same calls in the same order: a phone's has its link, and one picked as its entity goes to its own
+            # service. One that is unavailable is not called at all (Home Assistant skipped it).
+            same = [(s, d) if s != "send_message" or d["entity_id"] != "notify.pixel" else "pixel" for s, d in _sent(runs[0])
+                    if s != "send_message" or d["entity_id"] not in made["down"]]
             assert same == ["pixel" if s == "mobile_app_pixel" and same[i:i + 1] == ["pixel"] else (s, d) if d.get("entity_id") != "notify.pixel" else "pixel"
                             for i, (s, d) in enumerate(_sent(runs[1]))], made
         odd.update(k for k, has in {"a group called like a phone": any(s.startswith("mobile_app_") and MADE[s][0] == "group" for s in made["services"]),

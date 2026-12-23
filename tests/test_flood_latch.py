@@ -469,6 +469,56 @@ async def test_nothing_in_home_assistant_sends_nothing_and_the_latch_still_holds
     assert "Emergency alarm notice not sent via auto-detect" in caplog.text
 
 
+@pytest.fixture
+def shown(monkeypatch):
+    """Home Assistant's own notifications, as (notification_id, title); .fails makes the next ones raise."""
+    out = SimpleNamespace(made=[], fails=False)
+
+    def _create(_h, message, title=None, notification_id=None):
+        if out.fails:
+            raise RuntimeError("not loaded")
+        out.made.append((notification_id, title))
+    pn = types.ModuleType("homeassistant.components.persistent_notification")
+    pn.async_create = _create
+    monkeypatch.setitem(sys.modules, "homeassistant.components.persistent_notification", pn)
+    return out
+
+
+@pytest.mark.parametrize("why", ["unavailable", "send_failed", "not_found", "no_notify"])
+async def test_an_alarm_no_target_took_shows_in_home_assistant_and_counts_as_told(notices, shown, monkeypatch, why) -> None:
+    """Every Follow target away, refused, gone, or none at all: the alarm is shown in Home Assistant's own
+    notifications, once per sensor (a later notice of it replaces it), and only then."""
+    async def _send(hass, preferred, email, title, message, context=None, link=""):
+        raise PC.FollowNotifyNotSent(why, "x", preferred)
+    monkeypatch.setattr(PC, "async_send_follow_notify", _send)
+    st = _live_store()
+    await FL._async_latch(_hass_live(st), _EID)
+    assert shown.made == [(f"padspan_ha_alarm_{_EID}", "PadSpan: Leak alarm")]
+    assert st.data["flood_latches"][_EID]["notified"] is True, "someone can see it"
+
+
+async def test_a_target_that_took_it_leaves_home_assistant_alone(notices, shown) -> None:
+    await FL._async_latch(_hass_live(_live_store()), _EID)
+    assert len(notices.sent) == 2 and shown.made == []
+
+
+async def test_an_alarm_nobody_can_see_is_not_recorded_as_told(notices, shown, monkeypatch) -> None:
+    """Not even Home Assistant's own notification took it: "notified" is taken back, so no clear is said for an alarm
+    nobody was told of. The latch itself holds as ever."""
+    async def _send(hass, preferred, email, title, message, context=None, link=""):
+        notices.sent.append((preferred, email, title, message))
+        raise PC.FollowNotifyNotSent("unavailable", "x", preferred)
+    monkeypatch.setattr(PC, "async_send_follow_notify", _send)
+    shown.fails = True
+    st = _live_store()
+    hass = _hass_live(st)
+    await FL._async_latch(hass, _EID)
+    rec = st.data["flood_latches"][_EID]
+    assert "notified" not in rec and is_active(rec) and rec["end_said"] is False
+    notices.sent.clear()
+    assert await FL.async_reset_latch(hass, _EID) is True and notices.sent == []
+
+
 async def test_off_sends_nothing_and_marks_nothing(notices) -> None:
     st = _live_store(on=False)
     hass = _hass_live(st)
