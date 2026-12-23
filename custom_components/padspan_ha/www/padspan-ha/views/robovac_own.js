@@ -43,12 +43,18 @@
 // the robot's volume at 0, and its cleaning mode is his to change).
 
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
-const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`)
+// The page's stamp: a copy reached through a 3D view's heal asks for the panel's files without its &retry=n,
+// and again under its own address only if the page's failed (lights_map.js _laQ).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
+const { t } = await import(`./i18n.js${_shared}`)
+  .catch(() => import(`./i18n.js${new URL(import.meta.url).search}`))
   .catch(() => ({ t: _fill }));
 // The link's drawing and transforms (one path: the Mapping block's fit preview draws the same way).
-const L = await import(`./robovac_link.js${new URL(import.meta.url).search}`).catch(() => null);
+const L = await import(`./robovac_link.js${_shared}`)
+  .catch(() => import(`./robovac_link.js${new URL(import.meta.url).search}`)).catch(() => null);
 // The robot's vacuum or mop choice (robovac_mode.js): its setting leads the Mopping group. Optional.
-const M = await import(`./robovac_mode.js${new URL(import.meta.url).search}`).catch(() => null);
+const M = await import(`./robovac_mode.js${_shared}`)
+  .catch(() => import(`./robovac_mode.js${new URL(import.meta.url).search}`)).catch(() => null);
 
 export const MAP_EVERY_MS = 10000;
 export const VIEW_KEY = "padspan_ha.robot_map_view";

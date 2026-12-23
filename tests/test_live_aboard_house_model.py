@@ -110,8 +110,12 @@ def test_it_imports_nothing_keeps_no_clock_and_writes_nothing() -> None:
     assert re.findall(r"\bimport\b[^;]*", src) == ["import.meta.url).search.replace(/[?&]retry=\\d+/, \"\")",
                                                     "import(`./door_types.js${_shared}`)\n"
                                                     "  .catch(() => import(`./door_types.js${new URL(import.meta.url).search}`))"]
-    assert re.findall(r"\bimport\b[^;]*", doors) == ["import(`./outdoor_space.js${new URL(import.meta.url).search}`)",
-                                                      "import(`./wall_materials.js${new URL(import.meta.url).search}`)"]
+    # door_types.js the same way, as a module a 3D heal can reach (tests/test_import_stamps.py).
+    assert re.findall(r"\bimport\b[^;]*", doors) == ["import.meta.url).search.replace(/[?&]retry=\\d+/, \"\")",
+                                                      "import(`./outdoor_space.js${_shared}`)\n"
+                                                      "  .catch(() => import(`./outdoor_space.js${new URL(import.meta.url).search}`))",
+                                                      "import(`./wall_materials.js${_shared}`)\n"
+                                                      "  .catch(() => import(`./wall_materials.js${new URL(import.meta.url).search}`))"]
     assert not re.search(r"\bimport\b", _code(_VIEWS / "outdoor_space.js"))
     assert not re.search(r"\bimport\b", _code(_VIEWS / "wall_materials.js"))
     for bad in ("setInterval(", "setTimeout(", "requestAnimationFrame(", "callWS(", "callService(", "subscribe", "fetch(",

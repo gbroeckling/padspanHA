@@ -37,12 +37,18 @@
 // kept by the server but not drawn in this beta (after the wet-pad check).
 
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
-const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
+// The page's stamp: a copy reached through a 3D view's heal asks for the panel's files without its &retry=n,
+// and again under its own address only if the page's failed (lights_map.js _laQ).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
+const { t, tn } = await import(`./i18n.js${_shared}`)
+  .catch(() => import(`./i18n.js${new URL(import.meta.url).search}`))
   .catch(() => ({ t: _fill, tn: (n, one, other, v) => _fill(n === 1 ? one : other, { n, ...v }) }));
 // The line module through the view's own ?v= stamp, as every view import (a static re-export can't carry it).
-const L = await import(`./robovac_beacon_line.js${new URL(import.meta.url).search}`);
+const L = await import(`./robovac_beacon_line.js${_shared}`)
+  .catch(() => import(`./robovac_beacon_line.js${new URL(import.meta.url).search}`));
 // Its tightening (robovac_tighten.js, group robot): drawn at the block's end. Optional: without it the block is as before.
-const TG = await import(`./robovac_tighten.js${new URL(import.meta.url).search}`).catch(() => null);
+const TG = await import(`./robovac_tighten.js${_shared}`)
+  .catch(() => import(`./robovac_tighten.js${new URL(import.meta.url).search}`)).catch(() => null);
 export const headline = (b) => L.headline(b);
 export const statusLine = (kit, b, o) => L.statusLine(kit, b, o);
 export const troubleWords = (x) => L.troubleWords(x);

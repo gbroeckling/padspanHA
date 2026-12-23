@@ -68,13 +68,13 @@ def test_it_calls_only_the_setup_command_and_never_the_robot():
     assert set(wrs.ACTIONS) == {"map", "names", "backup", "restore", "lineup", "link", "make_floor", "undo"}
     assert "segment_id: id(g), name: want" in src and 'msg.splits = splits' in src and 'msg.merges = merges' in src
     # Its only imports: its words, the robot's other parts (for the step link) and the line-up's drawing, all optional.
-    assert re.findall(r"import\(`\./([a-z0-9_]+)\.js", src) == ["i18n", "robovac_works", "robovac_link"]
+    assert re.findall(r"(?<!=> )import\(`\./([a-z0-9_]+)\.js", src) == ["i18n", "robovac_works", "robovac_link"]
     assert "\nimport " not in src
 
 
 def test_the_card_draws_it_only_where_the_status_has_one():
     card = _src("robovac_card.js")
-    assert "const S = await import(`./robovac_setup.js${new URL(import.meta.url).search}`).catch(() => null);" in card
+    assert "const S = await import(`./robovac_setup.js${_shared}`)\n  .catch(() => import(`./robovac_setup.js${new URL(import.meta.url).search}`)).catch(() => null);" in card
     assert card.count("S.setupPart(") == 1 and "if (S && drv && drv.setup) sheet.appendChild(S.setupPart(kit, s, st));" in card
     # After What works and after the wall's early return, so a wall and a non-administrator never get it.
     render = card[card.index("  function render(){"):]

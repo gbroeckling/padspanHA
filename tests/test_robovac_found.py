@@ -39,7 +39,7 @@ def _src(name: str) -> str:
 
 def test_the_section_is_optional_on_the_card_and_calls_only_its_two_commands():
     card = _src("robovac_card.js")
-    assert "const F = await import(`./robovac_found.js${new URL(import.meta.url).search}`).catch(() => null);" in card
+    assert "const F = await import(`./robovac_found.js${_shared}`)\n  .catch(() => import(`./robovac_found.js${new URL(import.meta.url).search}`)).catch(() => null);" in card
     assert "if (F) { const fp = F.foundPart(kit, s, st); if (fp) sheet.appendChild(fp); }" in card
     src = _src("robovac_found.js")
     assert set(re.findall(r'call\("([a-z_]+)"', src)) == {"vacuum_findings", "vacuum_found_act"}

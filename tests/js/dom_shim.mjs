@@ -170,6 +170,19 @@ class Node {
   // Selector support is deliberately shallow: id, class and tag. A view that
   // needs more gets null, which is the same thing it gets in a browser when
   // the node is not there yet, and every view already handles that.
+  // matches: a comma list of tags, tag:not([attr=value]) and :active (held down: a test sets _active), as Traceback's
+  // poll asks of the control with the focus. An attribute set as a property (input.type = "range") counts, as a
+  // browser reflects it. Anything else throws, so a test never passes on a selector it can't read.
+  matches(sel) {
+    return String(sel).split(",").some((part) => {
+      const p = part.trim();
+      if (p === ":active") return !!this._active;
+      const m = /^([a-z][\w-]*)(?::not\(\[([\w-]+)=["']?([^\]"']*)["']?\]\))?$/i.exec(p);
+      if (!m) throw new Error(`dom_shim: matches("${p}") is not supported`);
+      const v = m[2] ? (this.getAttribute(m[2]) ?? (this[m[2]] == null ? null : String(this[m[2]]))) : null;
+      return this.localName === m[1].toLowerCase() && (!m[2] || v !== m[3]);
+    });
+  }
   querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
   querySelectorAll(sel) {
     const s = String(sel || "").trim().split(/\s*,\s*/)[0];

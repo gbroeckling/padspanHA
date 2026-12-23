@@ -28,7 +28,9 @@ So there is one way to write an import, by where the file sits:
   Asked for under the retry, each of those would run a second copy. One the
   page may not hold yet, and the 3D file needs, has one fallback: asked for
   again under the file's own address if the page's failed (tests/js_imports.py
-  HEAL), the only copy then, so a retry heals it too.
+  HEAL), the only copy then, so a retry heals it too. A module a heal can
+  reach, and what it imports in turn, asks for the panel's modules the same
+  way, so a healed copy never passes the retry on.
 
 lib/ (Preact, as published) and vendor/ are third-party builds: what they
 import among themselves is theirs. What imports THEM is held to the rule.
@@ -301,3 +303,57 @@ def test_a_panel_module_a_3d_file_needs_is_healed_by_a_retry() -> None:
             held = set(re.findall(r"\bconst\s+([\w$]+)\s*=\s*" + re.escape(_OWN) + r"\s*;", src))
             for _, again in heals(src):
                 assert any(again.endswith("${" + n + "}`") for n in held | {_OWN}), (f, again)
+
+
+def _reached_through_a_heal(own: set[str]) -> set[str]:
+    """Every panel module a heal can run under a 3D file's address (&retry=n): each a heal asks for again there, in a
+    3D file or in one of these, and everything those import, at load or later (any of it may be the copy that failed,
+    and asked for again the same way)."""
+    from tests.js_imports import rel, target  # noqa: PLC0415
+    reached: set[str] = set()
+    todo = [f for f in own if "vendor" not in f]
+    seen = set(todo)
+    while todo:
+        f = todo.pop()
+        p = _WWW / f
+        src = p.read_text(encoding="utf-8")
+        nxt = [rel(t) for _, again in heals(src) if (t := target(p, again)) and t.is_file()]
+        if f not in own:
+            nxt += [t for t, _ in _imports_named(f)]
+        for t in nxt:
+            if t not in own and t not in seen:
+                seen.add(t)
+                reached.add(t)
+                todo.append(t)
+    return reached
+
+
+def test_a_module_a_heal_reaches_asks_for_the_panels_under_the_pages_stamp() -> None:
+    """The re-review's B2: a panel module healed (asked for again under a 3D file's own address, &retry=n, once the
+    page's copy failed) passed that address on to what it imported: atlas_screen.js healed asked for i18n.js under
+    &retry=n too, a second copy that never got the panel's language ("Live Aboard" on a German page). Every module a
+    heal can reach, and what those import in turn, asks for the panel's modules as a 3D file does: under the page's
+    stamp, and again under its own address only if that failed."""
+    own = _three_d_own()
+    reached = _reached_through_a_heal(own)
+    assert {"views/atlas_screen.js", "views/i18n.js", "views/live_aboard_photo.js", "views/ui_error.js",
+            "views/robovac_card.js", "views/robovac_works.js", "views/cleanup_card.js", "views/atlas_weather.js",
+            "views/door_types.js", "views/wall_materials.js"} <= reached, reached
+    assert not reached & {"views/lights_map.js", "views/dialog_keys.js"}, reached
+    wrong = []
+    for f in sorted(reached):
+        src = (_WWW / f).read_text(encoding="utf-8")
+        pairs = heals(src)
+        firsts, fallbacks = {a for a, _ in pairs}, {b for _, b in pairs}
+        for t, arg in _imports_named(f):
+            if arg in fallbacks:
+                continue
+            if t in own or arg not in firsts:
+                wrong.append(f"{f} -> {t}: {arg}")
+        if pairs:
+            assert "const _shared = " + _OWN + _NO_RETRY + ";" in src, f
+            held = set(re.findall(r"\bconst\s+([\w$]+)\s*=\s*" + re.escape(_OWN) + r"\s*;", src))
+            for _, again in pairs:
+                assert any(again.endswith("${" + n + "}`") for n in held | {_OWN}), (f, again)
+    assert wrong == [], wrong
+

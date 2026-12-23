@@ -78,11 +78,11 @@ def test_the_card_asks_and_acts_only_through_its_host_and_imports_only_its_words
     for bad in ("location.", "history.", "window.open", "href", "location-changed", "hass-more-info"):
         assert bad not in src, bad
     # ...and, since 2026-12-01, the robots' shared helper (robovac_fleet.js: tabs, which robot), with no request either.
-    assert re.findall(r"import\(`\./([a-z0-9_]+\.js)", src) == ["i18n.js", "robovac_beacon_line.js", "robovac_fleet.js", "robovac_mode.js"]
+    assert re.findall(r"(?<!=> )import\(`\./([a-z0-9_]+\.js)", src) == ["i18n.js", "robovac_beacon_line.js", "robovac_fleet.js", "robovac_mode.js"]
     mode = _code("views/robovac_mode.js")
     assert "type:" not in mode and "fetch(" not in mode and "callWS" not in mode and "location." not in mode
     assert re.findall(r"callService\(([^)]*)\)", mode) == ['"select", "select_option", { entity_id: mode.eid, option: mode.opts[kind] }']
-    assert re.findall(r"import\(`\./([a-z0-9_]+\.js)", mode) == ["i18n.js"]
+    assert re.findall(r"(?<!=> )import\(`\./([a-z0-9_]+\.js)", mode) == ["i18n.js"]
     fleet = _code("views/robovac_fleet.js")
     assert "type:" not in fleet and "fetch(" not in fleet and "callWS" not in fleet and "location." not in fleet
     assert 'count("cancelled")' in src

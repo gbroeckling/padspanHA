@@ -17,11 +17,17 @@
 // moves anything.
 
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
-const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
+// The page's stamp: a copy reached through a 3D view's heal asks for the panel's files without its &retry=n,
+// and again under its own address only if the page's failed (lights_map.js _laQ).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
+const { t, tn } = await import(`./i18n.js${_shared}`)
+  .catch(() => import(`./i18n.js${new URL(import.meta.url).search}`))
   .catch(() => ({ t: _fill, tn: (n, one, other, v) => _fill(n === 1 ? one : other, { n, ...v }) }));
-const { SHEET: C } = await import(`./robovac_card.js${new URL(import.meta.url).search}`);
+const { SHEET: C } = await import(`./robovac_card.js${_shared}`)
+  .catch(() => import(`./robovac_card.js${new URL(import.meta.url).search}`));
 // The receivers' words are the Cleanup card's (one check, every card: cleanup.one_check): a question, never where it is.
-const CU = await import(`./cleanup_card.js${new URL(import.meta.url).search}`).catch(() => null);
+const CU = await import(`./cleanup_card.js${_shared}`)
+  .catch(() => import(`./cleanup_card.js${new URL(import.meta.url).search}`)).catch(() => null);
 
 let _open = null;
 
