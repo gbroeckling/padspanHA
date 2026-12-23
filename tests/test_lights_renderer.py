@@ -2710,7 +2710,8 @@ def test_the_looping_marks_run_in_css_and_hold_their_first_frame_under_reduce_mo
     values on each element. What stays SMIL (the pulse's growing ring, the leak
     ring, the loading placeholder, the drop pin) drops its <animate> under
     reduce motion (opts.still; the device's own setting in a browser) and holds
-    its first frame; the CSS ones hold theirs by styles.css's reduce rule."""
+    its first frame, the leak ring its half-way one (the next test); the CSS
+    ones hold theirs by styles.css's reduce rule."""
     model = {
         "room_geometry_m": {"Hall": {"type": "poly", "floor_id": "main", "points_m": [[0, 0], [8, 0], [8, 4], [0, 4]]}},
         "light_positions_m": {
@@ -2751,7 +2752,7 @@ def test_the_looping_marks_run_in_css_and_hold_their_first_frame_under_reduce_mo
         "  stillLoops:(still.match(/repeatCount=\"indefinite\"/g)||[]).length + (stillL.match(/repeatCount=\"indefinite\"/g)||[]).length,\n"
         "  stillRing:/<circle cx=\"[\\d.]+\" cy=\"[\\d.]+\" fill=\"none\" stroke=\"hsl\\(240,75%,58%\\)\" stroke-width=\"1.6\" vector-effect=\"non-scaling-stroke\" r=\"([\\d.]+)\" opacity=\"0.8\"\\/>/.exec(pulse(still)),\n"
         "  liveRingFrom:(/<animate attributeName=\"r\" values=\"([\\d.]+);/.exec(pulse(live))||[])[1],\n"
-        "  stillFlood:/<g class=\"lflood\"[^>]*><g><path [^>]*opacity=\"0.85\" transform=\"scale\\([\\d.]+\\)\"\\/><\\/g><\\/g>/.test(still),\n"
+        "  stillFlood:/<g class=\"lflood\"[^>]*><g>(<path [^>]*opacity=\"[\\d.]+\" transform=\"scale\\([\\d.]+\\)\"\\/>){3}<\\/g><\\/g>/.test(still),\n"
         "  stillLoading:/<polygon [^>]*opacity=\"0.25\"\\/>/.test(stillL),\n"
         "  stillPin:/data-role=\"dropmarker\"[\\s\\S]*?stroke-width=\"6\" stroke-opacity=\"0.15\"\\/>/.test(still),\n"
         "  stillKeepsCss:/class=\"lv-glow\"/.test(still) && /class=\"lv-pool\"/.test(still) && /class=\"lv-air\"/.test(still),\n"
@@ -2766,6 +2767,55 @@ def test_the_looping_marks_run_in_css_and_hold_their_first_frame_under_reduce_mo
     assert out["stillFlood"] and out["stillLoading"] and out["stillPin"], out
     assert out["stillKeepsCss"], "the CSS marks keep their markup; styles.css stills them"
 
+
+
+def test_a_held_leak_or_alert_ring_shows_half_the_rooms_reach(tmp_path):
+    """Graphics review 2026-12-05, D2 (the review's A2): under reduce motion the leak ring was held on its first
+    frame, scale(rMax*0.03): 1 to 6 px, under the sensor's own marker, so a leak (and the amber Alert ring, a
+    window open in the rain or left open) showed nothing on a wall with animations off or over remote desktop.
+    Held now half-way through its cycle, as the 3D view holds its ripples: the lead ring at half the room's reach
+    or more (rMax: where the moving ring grows to), at 0.55; a live leak's or a rain Alert's three at their
+    staggered places, a third of a cycle apart, each fading outward."""
+    model = {
+        "room_geometry_m": {"Hall": {"type": "poly", "floor_id": "main", "points_m": [[0, 0], [8, 0], [8, 4], [0, 4]]},
+                            "Den": {"type": "poly", "floor_id": "main", "points_m": [[0, 4], [8, 4], [8, 9], [0, 9]]}},
+        "light_positions_m": {"binary_sensor.leak": {"x_m": 7.0, "y_m": 3.0, "floor_id": "main"},
+                              "binary_sensor.dry": {"x_m": 1.0, "y_m": 1.0, "floor_id": "main"}},
+        "rf_barriers_m": [{"id": "w1", "floor_id": "main", "material": "glass", "points_m": [[2, 9], [4, 9]],
+                           "linked_entity_id": "binary_sensor.win_rain"},
+                          {"id": "w2", "floor_id": "main", "material": "glass", "points_m": [[0, 1], [0, 3]],
+                           "linked_entity_id": "binary_sensor.win_left"}],
+    }
+    lbe = {"binary_sensor.leak": {"entity_id": "binary_sensor.leak", "state": "on", "code": "L01", "isFlood": True},
+           "binary_sensor.dry": {"entity_id": "binary_sensor.dry", "state": "off", "code": "L02", "isFlood": True}}
+    out = _run_js(tmp_path, (
+        "import * as M from './iso_lights.mjs';\n"
+        f"const MODEL={json.dumps(model)};\n"
+        f"const LBE={json.dumps(lbe)};\n"
+        "const FLOORS=[{id:'main',name:'Main',level:0}];\n"
+        "const opts={nowMs:1700000000000, floodLatches:{'binary_sensor.dry':{held:true}},\n"
+        "  alertOpenings:{'binary_sensor.win_rain':'rain_open','binary_sensor.win_left':'left_open'}};\n"
+        "const mk=(o)=>M.buildIsoSVG(MODEL,{},new Set(),null,150,0,LBE,false,FLOORS,{...opts,...o});\n"
+        "const live=mk({}), still=mk({still:true});\n"
+        "const group=(s,eid)=>(new RegExp('<g class=\"l(?:flood|alert)\" data-eid=\"'+eid+'\"[\\\\s\\\\S]*?</g></g>').exec(s)||[''])[0];\n"
+        "const ring=(eid)=>{\n"
+        "  const reach=Number((/values=\"[\\d.]+;([\\d.]+)\"/.exec(group(live,eid))||[])[1]);\n"
+        "  const held=[...group(still,eid).matchAll(/opacity=\"([\\d.]+)\" transform=\"scale\\(([\\d.]+)\\)\"/g)].map(m=>[Number(m[1]),Number(m[2])/reach]);\n"
+        "  return {reach, held, moving:/<animate/.test(group(still,eid))};\n"
+        "};\n"
+        "console.log(JSON.stringify({leak:ring('binary_sensor.leak'), latched:ring('binary_sensor.dry'),\n"
+        "  rain:ring('binary_sensor.win_rain'), left:ring('binary_sensor.win_left')}));\n"
+    ))
+    for name, n in (("leak", 3), ("latched", 1), ("rain", 3), ("left", 1)):
+        r = out[name]
+        assert (r["reach"] or 0) > 0 and not r["moving"] and len(r["held"]) == n, (name, r)
+        lead = r["held"][0]
+        assert lead[1] >= 0.5 and lead[0] == 0.55, f"{name}: the held ring is at least half the room's reach: {r}"
+        if n == 3:
+            # A third of a cycle apart, each fading as it grows: half-way, a sixth, five sixths.
+            sizes = sorted(f for _, f in r["held"])
+            assert all(abs(f - want) < 0.02 for f, want in zip(sizes, (0.19, 0.515, 0.84))), (name, r)
+            assert [o for o, _ in sorted(r["held"], key=lambda h: h[1])] == sorted((o for o, _ in r["held"]), reverse=True)
 
 def test_the_css_loops_keep_the_smil_values(tmp_path):
     """styles.css holds the values each SMIL loop had: the same opacities and

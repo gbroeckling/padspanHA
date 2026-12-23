@@ -298,10 +298,12 @@ export function render(ctx) {
   // With no key (?view=traceback&from=&to=, Yesterday at home's link): every
   // object over that window.
   const _preset = ctx.state._tracebackPreset;
+  let _fromPreset = false;
   if (_preset) {
     delete ctx.state._tracebackPreset;
     const s0 = Number(_preset.start_ms), s1 = Number(_preset.end_ms);
     if (Number.isFinite(s0) && Number.isFinite(s1)) {
+      _fromPreset = true;
       tb.mode = "playback";
       tb.playing = false;
       tb.frameIdx = 0;
@@ -313,6 +315,10 @@ export function render(ctx) {
       tb.rangePreset = Math.round(tb.endTs - tb.startTs);
     }
   }
+  // What a load reads the history for: the time window (a fixed one, or the last so many seconds), the object
+  // filter and Full house activity. A load that worked keeps it (tb._loadedKey), so a redraw can tell whether the
+  // frames it has are still the ones asked for.
+  const _loadKey = () => JSON.stringify([tb.startTs, tb.endTs, tb.rangePreset, tb.filterKey || null, !!tb.house.on]);
   // PadSpan Pro or the Full house activity add-on — without either the switch is not offered at all.
   const _houseOK = addonAllowed(ctx.state.settings, "timetravel");
   const _houseActive = () => _houseOK && tb.house.on && tb.mode === "playback";
@@ -355,7 +361,10 @@ export function render(ctx) {
   // window together, once, after its last await — so history landing
   // mid-load can never be merged into a half-loaded list, nor a merged list
   // be mistaken for the raw one (re-review round 3). tb.frames is only ever
-  // written by _applyHouseFrames. A newer load supersedes an older one.
+  // written by _applyHouseFrames. A newer load supersedes an older one. The
+  // playhead keeps its moment in the new frames (_applyHouseFrames): a load
+  // used to put it back on the first frame. A load that fails (a blip on the
+  // link) keeps the frames there are: it emptied the timeline.
   // The load in flight, whichever view started it: 💡 Devices waits for it
   // before switching — tapped during a new view's own first load, the whole
   // house's history was fetched for the old window too (review round 19).
@@ -368,6 +377,7 @@ export function render(ctx) {
   }
   async function _loadTracebackDataNow() {
     const seq = (tb._loadSeq = (tb._loadSeq || 0) + 1);
+    const key = _loadKey();
     let frames = [], matched = 0, range = null, autoExpanded = false, objKeys = tb.objKeys || [];
     const now = Date.now() / 1000;
     const startTs = tb.startTs || (now - tb.rangePreset);
@@ -405,9 +415,10 @@ export function render(ctx) {
       range = objRes.range || range;
     } catch (e) {
       console.error("Traceback load error:", e);
-      frames = [];
+      return;
     }
     if (seq !== tb._loadSeq) return;          // a newer load owns the timeline
+    tb._loadedKey = key;
     tb.range = range || { start: 0, end: 0, count: 0 };
     tb.objKeys = objKeys;
     tb._autoExpanded = autoExpanded;
@@ -416,7 +427,6 @@ export function render(ctx) {
     // the beacon carry's bound scales with it (house_activity.mergeHouseFrames).
     tb._rawThinFactor = frames.length ? Math.max(1, matched / frames.length) : 1;
     tb.rawFrames = frames;
-    tb.frameIdx = 0;
     tb._staticKeys = null;
     tb._colorMap = null;
     tb._scannerSet = null;
@@ -2474,13 +2484,20 @@ export function render(ctx) {
   outer.appendChild(discoCard);
   outer.appendChild(analyticsPane);
 
+  // The view drawn again while it is on screen (tb.active: not left since; anything but a poll draws it again, the
+  // window getting the focus back, a phone app returning, a tap): the frames it has are the ones asked for, so it
+  // draws them where the playhead is. It read the whole history again and put the playhead on the first frame. A new
+  // visit, a preset, another window, filter or Full house activity, or no load that worked yet: read again.
+  const _onScreen = tb.active === true;
+  const _redraw = _onScreen && !_fromPreset && tb._loadedKey === _loadKey();
+
   // Mark traceback as active to suppress poll re-renders (panel.js checks this)
   tb.active = true;
 
   // Auto-load data on tab open
   const _wasPlaying = tb.playing;
   if (tb.mode === "playback") {
-    _loadTracebackData().then(() => {
+    (_redraw ? Promise.resolve().then(_applyHouseFrames) : _loadTracebackData()).then(() => {
       _buildControls();
       _renderFrame();
       // Restart playback if it was interrupted by a re-render
@@ -2587,15 +2604,19 @@ export function render(ctx) {
       return [(t.origin_x_m||0)+dx,(t.origin_y_m||0)+dy];
     };
 
-    async function _loadDist() {
+    // reuse: the view drawn again while on screen (_onScreen) shows the last read of the same window again, as
+    // the playback does: it read up to 4000 frames again on every redraw.
+    async function _loadDist(reuse) {
       distResults.innerHTML = "";
       distResults.appendChild(el("div",{style:"text-align:center;color:#94a3b8;padding:12px"},t("Loading\u2026")));
       try {
         const now = Date.now() / 1000;
         const mins = ctx.state._distWindow || 240;
-        const res = await ctx.actions.wsCall("padspan_ha/traceback_get", {
+        const kept = ctx.state._distRead;
+        const res = reuse && kept && kept.mins === mins ? kept.res : await ctx.actions.wsCall("padspan_ha/traceback_get", {
           start_ts: now - mins * 60, end_ts: now, max_frames: 4000,
         });
+        ctx.state._distRead = { mins, res };
         const frames = res.frames || [];
         distResults.innerHTML = "";
 
@@ -2812,7 +2833,7 @@ export function render(ctx) {
     }
 
     // Auto-load after a short delay (ensures DOM is mounted)
-    setTimeout(_loadDist, 200);
+    setTimeout(() => _loadDist(_onScreen), 200);
 
     outer.appendChild(distCard);
     _distCardRef = distCard;

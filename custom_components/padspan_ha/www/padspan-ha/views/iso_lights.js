@@ -3644,9 +3644,20 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
     const DUR=liveWet?2.6:4.2;
     const ring=`<path d="${FLOOD_WAVE_PATH}" fill="none" stroke="${alert ? ALERT_AMBER : FLOOD_BORDER}" stroke-width="3" `+
       `vector-effect="non-scaling-stroke" `;
-    // Reduce motion: the first frame, held — the lead ripple at its start
-    // (the others have not begun then), not turning.
-    let ripples=STILL ? ring+`opacity="0.85" transform="scale(${(rMax*0.03).toFixed(1)})"/>` : "";
+    // Reduce motion: the ripples held half-way through their cycle, not
+    // turning, as the 3D view holds its own (live_aboard_marks.js step): the
+    // lead one half-way out, at about half the room's reach, and a live
+    // leak's other two where the stagger has them then, a third of a cycle
+    // either side. Each fades as a moving one does (0.85 at the sensor to
+    // none at the edge), an eighth brighter: a still ring has no motion to
+    // catch the eye. Held on its first frame instead, the ring sat at 3 % of
+    // the reach, a few pixels under the sensor's own marker, and no leak or
+    // Alert showed at all.
+    let ripples="";
+    for(let k=0;k<N && STILL;k++){
+      const p=((0.5-k/N)%1+1)%1, s=rMax*0.03+rMax*0.97*p;
+      ripples+=ring+`opacity="${(0.85*(1-p)+0.125).toFixed(2)}" transform="scale(${s.toFixed(1)})"/>`;
+    }
     for(let k=0;k<N && !STILL;k++){
       const begin=(k*DUR/N).toFixed(2);
       ripples+=ring+`opacity="0">`+

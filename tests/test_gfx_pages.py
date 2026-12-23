@@ -95,7 +95,10 @@ out.noTick = tb.frameIdx === f0;
 
 
 def test_traceback_holds_the_screen_against_the_poll_only():
-    """The guard read only "active and on Traceback": a user's render (the menu, a tap, a link) was refused too."""
+    """The guard read only "active and on Traceback": a user's render (the menu, a tap, a link) was refused too.
+    Every render but a poll's goes through now, the panel's wake-up too (_wakeUp: the window getting the focus back,
+    the page shown again, a phone app returning), so drawing Traceback again must keep its playhead and read nothing
+    (the next test)."""
     panel = _src("panel.js")
     render = _method(panel, "_renderCurrentView(fromPoll)")
     assert 'if(fromPoll && this.state._traceback?.active && this.state.view === "traceback") return;' in render
@@ -104,6 +107,50 @@ def test_traceback_holds_the_screen_against_the_poll_only():
     assert render.index("this._viewDrawn();") < render.index("_traceback?.active")
     # No per-exit copies left: the menu's _leaveView no longer reaches into Traceback's state.
     assert "_traceback" not in _method(panel, "_leaveView(id)")
+    # The wake-up draws the view as a user's render does (not a poll's), so the guard lets it through.
+    assert "this._scheduleRender();" in _method(panel, "_wakeUp(source)")
+
+
+@needs_node
+def test_traceback_drawn_again_keeps_its_playhead_and_reads_nothing():
+    """Drawn again while on screen (the wake-up's render), Traceback read the whole history again and put the
+    playhead back on the first frame: 20 -> 0, the backend's reads 2 -> 4 (the review's probe), and its Distance
+    Traveled card read its window again. Now a render with the same window, object and Full house activity draws the
+    frames it has where the playhead is; another window reads again and keeps the playhead at its moment; a read that
+    fails keeps the frames; a new visit reads again."""
+    out = _node(_TB_PRELUDE + """
+const { ctx, calls } = H.makeCtx({ wsCall });
+H.TB.render(ctx);
+await settle();
+const tb = ctx.state._traceback;
+const reads = () => calls.filter(c => c.type.startsWith("padspan_ha/traceback_")).length;
+out.first = [tb.frames.length, tb.frameIdx, reads()];
+tb.frameIdx = 20;
+let again = H.TB.render(ctx);                                   // drawn again, not a poll
+await settle();
+const scrub = all(again).find(n => n.id === "tb-scrubber");
+out.redraw = [tb.frameIdx, reads(), scrub ? String(scrub.value) : null];
+tb.rangePreset = 900;                                           // another window: read again, at the same moment
+H.TB.render(ctx);
+await settle();
+out.window = [tb.frameIdx, reads()];
+const ws = ctx.actions.wsCall;
+ctx.actions.wsCall = async () => { throw new Error("a blip"); };
+tb.rangePreset = 1800;                                          // a read that fails
+H.TB.render(ctx);
+await settle();
+out.failed = [tb.frames.length, tb.frameIdx];
+ctx.actions.wsCall = ws;
+tb.rangePreset = 900;
+H.TB.leave(ctx.state);                                          // left, then a new visit
+H.TB.render(ctx);
+await settle();
+out.visit = [tb.frameIdx, reads()];
+""")
+    # Reads: the playback's two (the frames, the objects) and the Distance Traveled card's one, which keeps its
+    # last read of the same window for a redraw too.
+    assert out == {"first": [40, 0, 3], "redraw": [20, 3, "20"], "window": [20, 5], "failed": [40, 20],
+                   "visit": [20, 8]}, out
 
 
 def test_traceback_playback_is_cancelled_as_an_animation_frame():
