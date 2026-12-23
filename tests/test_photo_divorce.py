@@ -209,3 +209,141 @@ def test_a_house_with_no_photographs_is_still_a_house():
         "these views refuse to draw when no photo has been uploaded: {}\n"
         "A house with rooms, floors and scanners in the fabric is a house.".format(refuses)
     )
+
+
+# ── The picture rule (the owner, 2026-12-22) ─────────────────────────────────
+# A plan's picture (an uploaded floor plan: a scanned blueprint, a photo, a PDF page) is for setting up and lining up
+# ONLY: uploading and managing it, tracing rooms, setting its scale, lining it up (Line up floors, Point Align), the
+# LiDAR scan's correction and line-up, and an AI reading a plan. Every other screen draws the house from its traced
+# rooms in metres, and nothing may depend on a floor having a picture: a picture covers only part of a floor.
+#
+# The checks above are about deriving the building from a plan; they let a screen SHOW a picture, and the Radio
+# verifier (0.38.365) did, copying Calibration's own picture screens, which no list had named. So this is per
+# FUNCTION: every reference to a plan's picture, in every frontend file, must sit in a function named below with
+# its reason. A new screen (a new function) that reaches for a picture fails here, in whichever file it is written.
+# Adding a line here is a deliberate act to argue for in review, for setup or alignment only.
+_PICTURE = {
+    "mapImageUrl":    r"\bmapImageUrl\b",                      # the one helper that hands out a plan picture's link
+    "image.filename": r"\bimage\??\.filename\b",               # a plan record's picture
+    "<image":         r"<image\b",                             # an SVG picture
+    "svg image":      r"createElementNS\([^)]*[\"']image[\"']",  # the same, built as an element
+    "image_urls":     r"\b(?:maps_)?image_urls\b",             # the plan pictures' signed links, fetched
+}
+
+_PICTURE_SETUP = {
+    "panel.js": {
+        "mapImageUrl": "the helper itself: a plan picture's signed, versioned link (test_map_image_url.py)",
+        "_ctx": "hands the helper to the views as ctx.helpers.mapImageUrl",
+        "_getMapsList": "keeps the links that come with the plan list",
+        "_renewMapImageUrls": "renews the signed links before they run out",
+        "_sampleKind": "Sample mode's list of read-only commands names maps_image_urls",
+    },
+    "sample_house.js": {
+        "createSampleHouse": "the Sample house answers maps_image_urls for its plans, for Mapping in Sample mode",
+    },
+    "views/maps.js": {
+        "_edit": "Mapping → Edit: tracing rooms and placing receivers on a plan",
+        "_libraryThumb": "Mapping → Library: each uploaded plan's thumbnail, to manage the uploads",
+        "_export": "Mapping → Export: the plan picture downloaded and backed up as uploaded, and restored",
+        "_combinedMapPng": "Mapping → Export: a plan picture with its traced rooms, downloaded",
+        "_stack": "Mapping → Line up floors: lining plans up, Point Align and Bake",
+        "_roomsTab": "Mapping → Rooms: a plan ghosted at its placement, to judge and fix its alignment",
+    },
+    "views/manage.js": {"render": "Manage → Maps: each uploaded plan's file name, to delete an upload"},
+    "views/plan_measure.js": {"planFrame": "setting a plan's scale: the plan under the measuring layer"},
+    "views/ai_wizard.js": {"textInset": "Let Claude draw your rooms: the printed length it read, cut from the plan, to check"},
+    "views/live_aboard_plans.js": {"loadUrls": "Add data via plans: what the AI read on a plan, vetted over that plan"},
+    "views/scan_correct.js": {"drawing": "a LiDAR scan correcting its plan: the scan over the plan"},
+    "views/scan_lineup.js": {"overlayStage": "a LiDAR scan lined up with its plan by hand"},
+    "views/scan_history.js": {"drawing": "a LiDAR scan's history: what its scans know together, over the scan, to take or keep"},
+    "views/scan_lofts.js": {"drawing": "a LiDAR scan's lofts, over the scan, to keep or set aside"},
+    # Pictures that are not a plan's.
+    "views/radio_map.js": {"isoStoreyHeatmapSVG": "its own heat map, computed and placed as one picture: no plan"},
+    "views/wifi.js": {"floorSVG": "its own Wi-Fi coverage, computed and placed as one picture over the rooms: no plan"},
+    "views/robovac_link.js": {"svg": "the robovac's own map picture, lined up with the floor's rooms"},
+    "views/robovac_own.js": {"drawing": "the robovac's own map picture on its card (the owner asked to see it)"},
+}
+
+# The function a line is in: the nearest declaration above it of a named function (any depth), a class method (the
+# panel's class, two spaces in) or a top-level const arrow. Deterministic, so a name here always means one place.
+_DECL = (
+    re.compile(r"^\s*(?:export\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\("),
+    re.compile(r"^  (?:async\s+)?(?!(?:if|for|while|switch|catch|return)\b)([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*\{\s*$"),
+    re.compile(r"^(?:export\s+)?(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>"),
+)
+
+
+def _picture_uses(src: str) -> list[tuple[int, str, str]]:
+    """(line, function, pattern) for every plan-picture reference outside a comment line."""
+    out, fn = [], "(top level)"
+    for n, line in enumerate(src.splitlines(), 1):
+        s = line.strip()
+        if s.startswith(("//", "/*", "*")):
+            continue
+        for rx in _DECL:
+            m = rx.match(line)
+            if m:
+                fn = m.group(1)
+                break
+        out += [(n, fn, name) for name, pat in _PICTURE.items() if re.search(pat, line)]
+    return out
+
+
+def _frontend_files() -> dict:
+    return {p.relative_to(_WWW).as_posix(): p for p in sorted(_WWW.rglob("*.js"))
+            if "vendor" not in p.parts and "lib" not in p.parts}
+
+
+def test_the_picture_guard_can_actually_fail():
+    """Every pattern trips on a line it must, the function finder names the right place, and allowed code is left."""
+    samples = {
+        "mapImageUrl":    "const u = ctx.helpers.mapImageUrl(mapData);",
+        "image.filename": "if (!mapData?.image?.filename) return;",
+        "<image":         '`<image href="${u}" x="0" y="0" width="100" height="${vbH}"/>`',
+        "svg image":      'const im = document.createElementNS(NS, "image");',
+        "image_urls":     'call("maps_image_urls").then((r) => { urls = r.image_urls; });',
+    }
+    assert set(samples) == set(_PICTURE), "a pattern has no proof sample"
+    for name, line in samples.items():
+        assert re.search(_PICTURE[name], line), f"pattern {name} matches nothing"
+    for line in ("const imageUrls = {};", "el('img', { src: '/padspan_ha_static/padspan-ha/assets/mark.svg' })",
+                 "const has_image = !!m.image_count;", "const im = new Image(); im.src = blobUrl;"):
+        assert not [n for n, p in _PICTURE.items() if re.search(p, line)], line
+    src = ("function outer(ctx) {\n  const u = ctx.helpers.mapImageUrl(m);\n  function inner() {\n"
+           "    return `<image href=\"x\"/>`;\n  }\n}\n// a comment with mapImageUrl\nexport const arrow = (m) => m.image.filename;\n"
+           "class A {\n  async method(x) {\n    return this.image_urls;\n  }\n}\n")
+    assert _picture_uses(src) == [(2, "outer", "mapImageUrl"), (4, "inner", "<image"), (8, "arrow", "image.filename"),
+                                  (11, "method", "image_urls")], _picture_uses(src)
+
+
+def test_no_screen_shows_a_plan_picture_outside_setup():
+    """The owner's rule as a check: a plan's picture only where something is set up or lined up, named function by
+    function. The Radio verifier, Calibration's Pin & Listen, Roam and Model, Settings → Scanner Map and Overview's
+    flat map drew one; each draws the floor's traced rooms now, and is named nowhere below."""
+    files = _frontend_files()
+    assert len(files) >= 150, f"the sweep found only {len(files)} files: the glob is wrong"
+    stray = []
+    for rel, path in files.items():
+        allowed = _PICTURE_SETUP.get(rel, {})
+        stray += [f"{rel}:{n} {fn}() {name}" for n, fn, name in _picture_uses(path.read_text(encoding="utf-8"))
+                  if fn not in allowed]
+    assert not stray, (
+        "a plan's picture outside setup and alignment (tests/test_photo_divorce.py _PICTURE_SETUP):\n  "
+        + "\n  ".join(stray)
+        + "\nDraw the floor from its traced rooms in metres (robovac_link.js houseSvg, as the Radio verifier and "
+          "Calibration do) instead. Only setting up or lining up a plan may use its picture.")
+    for name in ("views/radio_verifier.js", "views/calibration.js", "views/settings.js", "views/plan_viewer.js"):
+        assert name not in _PICTURE_SETUP and not _picture_uses(files[name].read_text(encoding="utf-8")), name
+
+
+def test_the_picture_allow_list_names_only_what_uses_a_picture():
+    """It only shrinks: a function that no longer uses a plan's picture leaves the list, so it can't quietly start
+    again; and every entry says why it is setup or alignment."""
+    files = _frontend_files()
+    gone = []
+    for rel, fns in _PICTURE_SETUP.items():
+        assert rel in files, f"{rel} is no frontend file"
+        used = {fn for _, fn, _ in _picture_uses(files[rel].read_text(encoding="utf-8"))}
+        gone += [f"{rel} {fn}()" for fn in fns if fn not in used]
+        assert all(isinstance(why, str) and len(why) > 15 for why in fns.values()), rel
+    assert not gone, f"these no longer use a plan's picture: take them off _PICTURE_SETUP: {gone}"
