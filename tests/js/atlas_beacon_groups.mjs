@@ -75,7 +75,7 @@ const apartNames = (L) => L.labels.every((n, i) => L.labels.every((m, j) => j <=
 // ── apart ────────────────────────────────────────────────────────────────────
 await tryCase("apart: two beacons 1.5 m apart at the usual size are two dots, two readable names, not on each other", async () => {
   // 1.5 m apart, side by side on the screen (along the drawing's width), long names.
-  const B = [tag("a", "Utility Trailer", 4, 5), tag("b", "Nicole's iPhone", 4 + 1.06, 5 - 1.06)];
+  const B = [tag("a", "Utility Trailer", 4, 5), tag("b", "Sam's iPhone", 4 + 1.06, 5 - 1.06)];
   const svg = draw(B, USUAL), S = shown(svg), L = layoutOf(B, USUAL);
   const readable = S.names.length === 2 && S.names.every(n => n.font >= 11 && Math.abs(n.scale - 1 / USUAL) < 1e-3);
   check("apart: two beacons 1.5 m apart at the usual size are two dots, two readable names, not on each other",
@@ -85,7 +85,7 @@ await tryCase("apart: two beacons 1.5 m apart at the usual size are two dots, tw
 
 await tryCase("apart: Traceback's coloured beacons too: two dots, two name plates, a room plate only where it is clear", async () => {
   const B = [{ ...tag("a", "Utility Trailer", 4, 5), color: "#f472b6", room: "Living Room" },
-             { ...tag("b", "Nicole's iPhone", 4 + 1.06, 5 - 1.06), color: "#60a5fa", room: "Living Room" }];
+             { ...tag("b", "Sam's iPhone", 4 + 1.06, 5 - 1.06), color: "#60a5fa", room: "Living Room" }];
   const svg = draw(B, USUAL), L = layoutOf(B, USUAL);
   const plates = [...svg.matchAll(/<text data-beacon-name="([^"]+)" y="4"[^>]*font-size="11"[^>]*fill="(#[0-9a-f]{6})">/g)].map(m => [m[1], m[2]]);
   const rooms = L.labels.filter(n => n.kind === "room");
@@ -124,7 +124,7 @@ await tryCase("house: the owner's four living-room tags at the usual size: only 
   // As far apart as they were (12-22, 20:30): the trailer's tag and the Pixel 0.32 m, the robovac 1.7 m from the
   // trailer's, the phone 2.35 m from the Pixel. They were one list of four at every zoom.
   const B = [tag("trailer", "Utility Trailer", 6.644, 4.433), tag("pixel", "Pixel 8 Pro", 6.329, 4.465),
-             tag("robovac", "Robovac", 7.111, 6.108), tag("phone", "Nicole's iPhone", 3.979, 4.21)];
+             tag("robovac", "Robovac", 7.111, 6.108), tag("phone", "Sam's iPhone", 3.979, 4.21)];
   const S = shown(draw(B, USUAL)), L = layoutOf(B, USUAL);
   const [pt, pp] = [frame.iso(6.644, 4.433, Z), frame.iso(6.329, 4.465, Z)];
   const overlapPx = Math.hypot(pt[0] - pp[0], pt[1] - pp[1]) * USUAL < 2 * 6;     // their 6 px dots meet on the screen?
