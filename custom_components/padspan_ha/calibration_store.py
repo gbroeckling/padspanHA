@@ -213,6 +213,24 @@ def _summarize_room_confusion(pairs: list[tuple[str, str]]) -> dict[str, Any]:
     }
 
 
+def plan_quality(model: dict[str, Any] | None, maps_data: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """Each plan's calibration points checked against each other (compute_model's coverage_by_map: its leave-one-out,
+    in metres; no plan's picture), one row a plan: {map_id, map_name, point_count, mean_error_m, max_error_m}, the
+    errors None until there is an answer. Health → Map Calibration Quality and Calibration → Model show these rows."""
+    names = {m.get("id", ""): m.get("name", m.get("id", "")) for m in maps_data or []}
+    rows: list[dict[str, Any]] = []
+    for mid, cov in ((model or {}).get("coverage_by_map") or {}).items():
+        loo = cov.get("loo_accuracy")
+        rows.append({
+            "map_id": mid,
+            "map_name": names.get(mid, mid),
+            "point_count": cov.get("point_count", 0),
+            "mean_error_m": loo["mean_error_m"] if loo else None,
+            "max_error_m": loo["max_error_m"] if loo else None,
+        })
+    return rows
+
+
 class NoScaleError(ValueError):
     """A calibration point on a floor with no metre scale: it has no position."""
 

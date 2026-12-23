@@ -890,25 +890,7 @@ function _renderCritics(ctx, container, data) {
       t("How far off PadSpan is when it checks each plan's calibration points against each other, on average and at worst. Lower is better.")
     ));
 
-    const tbl = el("div",{style:"display:grid;grid-template-columns:1fr auto auto auto;gap:4px 10px;font-size:11px;align-items:center"});
-    for (const h of [t("Map"),t("Points"),t("Average"),t("Worst")]) {
-      tbl.appendChild(el("div",{style:"font-weight:600;color:#94a3b8;font-size:10px;text-transform:uppercase"},h));
-    }
-    for (const m of per_map_quality || []) {
-      // Thresholds in metres, matching CRITIC_*_ERROR_M in const.py.
-      const errM = m.mean_error_m;
-      const errColor = errM == null ? "#94a3b8" :
-        errM >= 2.25 ? "#f87171" : errM >= 1.2 ? "#f59e0b" : "#52b788";
-      tbl.appendChild(el("div",{style:"overflow:hidden;text-overflow:ellipsis;white-space:nowrap"}, m.map_name || m.map_id));
-      tbl.appendChild(el("div",{style:"text-align:right"}, String(m.point_count)));
-      tbl.appendChild(el("div",{style:`color:${errColor};text-align:right`},
-        errM != null ? `${errM.toFixed(2)}m` : "\u2014"
-      ));
-      tbl.appendChild(el("div",{class:"muted",style:"text-align:right"},
-        m.max_error_m != null ? `${m.max_error_m.toFixed(2)}m` : "\u2014"
-      ));
-    }
-    if (per_map_quality && per_map_quality.length) mqCard.appendChild(tbl);
+    if (per_map_quality && per_map_quality.length) mqCard.appendChild(planQualityTable(el, per_map_quality));
     if (metresOnly) {
       mqCard.appendChild(el("div",{class:"muted","data-metres-only":String(metresOnly),style:"font-size:11px;margin-top:8px;line-height:1.5"},
         tn(metresOnly, "1 calibration point is kept in metres only, on no plan, so it is in no row here. Calibration → Model shows it on its floor.",
@@ -925,6 +907,31 @@ function _renderCritics(ctx, container, data) {
     _fetchAndRenderCritics(ctx, container);
   });
   container.appendChild(refreshBtn);
+}
+
+/** Each plan's calibration points checked against each other, a row a plan (calibration_store.plan_quality's rows:
+ *  in metres, from no plan's picture): its name, points, average and worst error. Health → Map Calibration Quality,
+ *  and Calibration → Model under each floor for that floor's plans. */
+export function planQualityTable(el, rows) {
+  const tbl = el("div",{"data-plan-quality":"1",style:"display:grid;grid-template-columns:1fr auto auto auto;gap:4px 10px;font-size:11px;align-items:center"});
+  for (const h of [t("Map"),t("Points"),t("Average"),t("Worst")]) {
+    tbl.appendChild(el("div",{style:"font-weight:600;color:#94a3b8;font-size:10px;text-transform:uppercase"},h));
+  }
+  for (const m of rows) {
+    // Thresholds in metres, matching CRITIC_*_ERROR_M in const.py.
+    const errM = m.mean_error_m;
+    const errColor = errM == null ? "#94a3b8" :
+      errM >= 2.25 ? "#f87171" : errM >= 1.2 ? "#f59e0b" : "#52b788";
+    tbl.appendChild(el("div",{style:"overflow:hidden;text-overflow:ellipsis;white-space:nowrap"}, m.map_name || m.map_id));
+    tbl.appendChild(el("div",{style:"text-align:right"}, String(m.point_count)));
+    tbl.appendChild(el("div",{style:`color:${errColor};text-align:right`},
+      errM != null ? `${errM.toFixed(2)}m` : "\u2014"
+    ));
+    tbl.appendChild(el("div",{class:"muted",style:"text-align:right"},
+      m.max_error_m != null ? `${m.max_error_m.toFixed(2)}m` : "\u2014"
+    ));
+  }
+  return tbl;
 }
 
 function _escHtml(str) {

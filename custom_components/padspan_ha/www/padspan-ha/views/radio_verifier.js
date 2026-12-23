@@ -4,9 +4,10 @@
 // See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
 
 // Calibration → Radio verifier (calibration.js loads this file on first use). Every receiver of a floor where PadSpan
-// has it, on the floor drawn whole from its traced rooms in metres (model room_geometry_m, robovac_link.js houseSvg: the
-// one floor drawing), never a plan's picture: a picture is for setting up and lining up only, and covers only part of a
-// floor (the owner, 2026-12-22). Floors are picked by floor id, every floor with traced rooms or a placed receiver.
+// has it, on the floor drawn whole from its traced rooms in metres (model room_geometry_m and those traced only on its
+// plans, _floorGeo; robovac_link.js houseSvg: the one floor drawing), never a plan's picture: a picture is for setting
+// up and lining up only, and covers only part of a floor (the owner, 2026-12-22). Floors are picked by floor id, every
+// floor with traced rooms or a placed receiver.
 // Tap one, hold the phone picked in Beacon and floor right beside it and press Start: for VERIFY_S
 // seconds each receiver's readings of the phone heard since Start are kept (the capture helpers Pin & Listen uses).
 // One evaluation (evaluate) says what they show, and radioChecks reads a saved check back through the same one:
@@ -122,6 +123,11 @@ export function roomAt(geometry, floorId, x, y, own) {
 export function roomsNear(geometry, floorId, x, y, k = 4) {
   return _edges(geometry, floorId, x, y).sort((a, b) => b[1] - a[1]).slice(0, k).map(([room]) => room);
 }
+
+/** The floor's traced rooms in metres, as roomShapes and roomAt take them: the map of the house's, and those traced only
+ *  on the floor's plans (h.floorRooms: calibration.js's, plan_viewer.js floorRooms), so a room not yet put on the map
+ *  of the house is drawn and a check in it filed under it. Their traces only, never a plan's picture. */
+const _floorGeo = (ctx, h, floorId) => (h.floorRooms ? h.floorRooms(ctx, floorId) : ctx.state.model?.room_geometry_m);
 
 /** Not heard from for SILENT_S, or not at all. */
 export function silent(r) {
@@ -357,7 +363,7 @@ export function renderVerifier(ctx, el, cs, calData, h) {
   // The floor drawn whole from its traced rooms, in metres, with a dot for each radio where PadSpan has it (a radio
   // being nudged where the nudge has it, beside a ring where it was). Every dot is inside the drawing: its box holds
   // them all.
-  const rooms = roomShapes(ctx.state.model?.room_geometry_m, floorId);
+  const rooms = roomShapes(_floorGeo(ctx, h, floorId), floorId);
   const dots = list.map(r => {
     const at = v.nudge && v.nudge.source === r.source ? v.nudge : r;
     return { r, x: at.x_m, y: at.y_m, was: at !== r ? [r.x_m, r.y_m] : null };
@@ -907,8 +913,9 @@ async function _finish(ctx, cs, v, r, floorId, h, calData, readings, placed, fou
   _count(ctx, h, res.kind === "verified" && res.off_m != null && res.off_m <= DEAD_ON_M ? "double"
     : res.kind === "wrong_radio" ? "wrong_radio_" + res.case : res.kind);
   if (res.kind !== "verified") return;
-  const room = roomAt(ctx.state.model?.room_geometry_m, floorId, r.x_m, r.y_m, r.room);
-  if (room == null) res.ask = roomsNear(ctx.state.model?.room_geometry_m, floorId, r.x_m, r.y_m);
+  const geo = _floorGeo(ctx, h, floorId);
+  const room = roomAt(geo, floorId, r.x_m, r.y_m, r.room);
+  if (room == null) res.ask = roomsNear(geo, floorId, r.x_m, r.y_m);
   if (room != null || !res.ask.length) await _save(ctx, cs, v, r, floorId, h, room || "");
 }
 

@@ -262,6 +262,9 @@ woraus es berechnet wurde und wie es abgeschnitten hat. Kein Kalibrierpunkt wird
   aus als die Wirklichkeit.
 - **Genauigkeit je Raum**, jeweils mit dem Raum, mit dem er am häufigsten verwechselt wird
   (**Verwechselt mit**).
+- Jede Etage, aus ihren Räumen gezeichnet, mit ihrer Abdeckung und ihren Punkten. Darunter jeder
+  Plan der Etage mit seinen Punkten und ihrem Fehler, **Mittel** und **Schlimmster**, in Metern, wie
+  **Zustand → Kalibrierqualität der Karten** sie zeigt.
 - **Abdeckung je Empfänger**: wie stark jeder Empfänger deine Punkte hört.
 - Jeder Kalibrierpunkt, jeder mit seinem eigenen Löschen. Punkte mit dem Hinweis **mit anderen
   Empfängern aufgenommen** stammen aus einer Zeit, in der ein guter Teil der Empfänger andere waren.

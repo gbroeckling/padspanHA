@@ -98,6 +98,14 @@ const POINTS = [
   { id: "p4", map_id: "Electrical", x_frac: 0.8, y_frac: 0.2, floor_id: "main", room: "Kitchen", label: "", scanner_readings: READ(-62, -70) },
   { id: "p5", map_id: "Upper", x_frac: 0.3, y_frac: 0.3, x_m: 3.6, y_m: 2.7, floor_id: "upper", room: "Den", label: "", scanner_readings: READ(-70, -85) },
 ];
+// Each plan's points checked against each other (calibration_get's plan_quality, Health's rows): Model shows a floor's
+// plans under it; a plan with no point on any floor shown (Gone) is under none.
+const PLAN_QUALITY = [
+  { map_id: "Electrical", map_name: "Electrical.jpg", point_count: 2, mean_error_m: 0.8, max_error_m: 1.9 },
+  { map_id: "Valance1", map_name: "Valance1.jpg", point_count: 1, mean_error_m: null, max_error_m: null },
+  { map_id: "Upper", map_name: "Upper.jpg", point_count: 1, mean_error_m: 2.5, max_error_m: 3.1 },
+  { map_id: "Gone", map_name: "Gone.jpg", point_count: 3, mean_error_m: 1.0, max_error_m: 1.5 },
+];
 const URLS = Object.fromEntries(MAPS.map(m => [m.id, `${SENT}/${m.id}.jpg`]));
 const SNAP = {
   rooms: [{ name: "Kitchen" }, { name: "Garage" }], tags: [], data_mode: "live",
@@ -111,7 +119,7 @@ const SNAP = {
 const STATE = () => structuredClone({
   dataMode: "live", timing: {}, buildId: "npp", appVersion: "0", _modelLoaded: true, complexity: "advanced",
   settings: { data_mode: "live", overview_2d_mode: true, hidden_map_ids: [], calibration_room_walk: true, radio_map_enabled: false },
-  model: MODEL, maps: { list: MAPS }, live: { snapshot: SNAP }, calibration: { points: POINTS, model: {} },
+  model: MODEL, maps: { list: MAPS }, live: { snapshot: SNAP }, calibration: { points: POINTS, model: {}, plan_quality: PLAN_QUALITY },
   roomTagMap: {}, _2dFocusIdx: 0, _ctx: {},
 });
 

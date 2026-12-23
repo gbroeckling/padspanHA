@@ -419,6 +419,12 @@ def test_no_screen_draws_a_plan_picture_when_rendered(drawn):
     assert ">Den</text>" in html["settings:scannermap"] and ">Nook</text>" in html["settings:scannermap"]
     assert "1 point on this floor is kept in metres only, on no plan" in shown["settings:scannermap"]["text"]
     assert "Main · 2 receivers" in shown["calibration:model"]["text"] and "? · " not in shown["calibration:model"]["text"]
+    # Model's per-plan lines (the owner, 2026-12-23: "Keep Model's per-plan lines"): each floor's plans with their
+    # points checked against each other, Health's rows in metres, under that floor; a plan with no point here under none.
+    model = shown["calibration:model"]["text"]
+    main, upper = model.index("Main4 pts"), model.index("Upper1 pts")
+    assert main < model.index("Electrical.jpg20.80m1.90m") < model.index("Valance1.jpg1——") < upper
+    assert upper < model.index("Upper.jpg12.50m3.10m") and "Gone.jpg" not in model
 
 
 def test_the_rendered_picture_check_finds_one(drawn):
