@@ -5,10 +5,10 @@
 //
 // THE PLAN VIEWER — the experimental 2D flat map.
 //
-// This is the one view whose subject IS the photograph. It draws the uploaded
-// plan images and lays rooms over them in image coordinates, which is the
-// sanctioned use: an uploaded plan is something you trace once and look at
-// when you ask to look at it.
+// It draws no plan's picture: a picture is for setting up and lining up only
+// (the owner, 2026-12-22). Its "Map" layer, which drew the uploaded plan images
+// under the rooms in Overview, is gone. What is left of the plans here is how
+// it frames a floor: by its plans' placements (stack_transform.mapXform).
 //
 // It lives here rather than in overview.js for one reason. A file is the unit
 // the photo guard can reason about, and while this sat inside the house view
@@ -110,12 +110,9 @@ const { mapXform, fabricWorldRooms, worldGauge } =
 
     const imgW = isStitched ? 800 : (activeMap.image?.width || 800);
     const imgH = isStitched ? Math.round(800 * wH / wW) : (activeMap.image?.height || 600);
-    const imgUrl = ctx.helpers.mapImageUrl(activeMap);
 
-    // Filter state (persists within session)
-    if(ctx.state._2dFilters === undefined) ctx.state._2dFilters = { scanners: true, tagged: true, unknown: false, rooms: true, mapImg: false, radioMap: false, distortion: false };
-    // Maps are setup tools only — never show floor plan images in overview
-    ctx.state._2dFilters.mapImg = false;
+    // Filter state (persists within session). No plan picture layer: a plan's picture is for setting up only.
+    if(ctx.state._2dFilters === undefined) ctx.state._2dFilters = { scanners: true, tagged: true, unknown: false, rooms: true, radioMap: false, distortion: false };
     const F = ctx.state._2dFilters;
 
     // Radio map state (must be declared before buildSVG closure captures them)
@@ -210,28 +207,6 @@ const { mapXform, fabricWorldRooms, worldGauge } =
     const buildSVG = () => {
       let s = `<svg viewBox="0 0 1 ${_f(vAspect)}" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="${isStitched ? "xMidYMid meet" : "none"}" width="100%" height="100%" style="display:block">`;
       s += `<rect x="0" y="0" width="1" height="${_f(vAspect)}" fill="#0d1f12"/>`;
-
-      // ── Map images ──────────────────────────────────────────────────────
-      if (F.mapImg) {
-        for (const m of renderMaps) {
-          const mUrl = ctx.helpers.mapImageUrl(m);
-          if (!mUrl) continue;
-          if (isStitched) {
-            // Project the 4 corners to get positioned image via SVG transform
-            const [vTL_x, vTL_y] = _pt(m, 0, 0);
-            const [vTR_x, vTR_y] = _pt(m, 1, 0);
-            const [vBL_x, vBL_y] = _pt(m, 0, 1);
-            // Compute affine transform from unit square to view quadrilateral
-            // For SVG image: use x, y, width, height + transform
-            const dx = vTR_x - vTL_x, dy = vTR_y - vTL_y;
-            const ex = vBL_x - vTL_x, ey = vBL_y - vTL_y;
-            // SVG matrix(a,b,c,d,e,f): maps (x,y) → (a*x+c*y+e, b*x+d*y+f)
-            s += `<image href="${mUrl}" x="0" y="0" width="1" height="1" preserveAspectRatio="none" opacity="0.65" transform="matrix(${_f(dx)},${_f(dy)},${_f(ex)},${_f(ey)},${_f(vTL_x)},${_f(vTL_y)})"/>`;
-          } else {
-            s += `<image href="${mUrl}" x="0" y="0" width="1" height="1" preserveAspectRatio="none" opacity="0.75"/>`;
-          }
-        }
-      }
 
       // ── Radio Map heatmap layer ─────────────────────────────────────────
       if (F.radioMap && _radioMapMod && _calPoints && _calPoints.length && _radioMapMod.floorHeatmapSVG) {
@@ -490,8 +465,7 @@ const { mapXform, fabricWorldRooms, worldGauge } =
     sepView.style.cssText = "width:1px;height:16px;background:#334155;margin:0 2px";
     filterBar.appendChild(sepView);
 
-    // Layer toggles (map image off by default — setup tool only) + room lines
-    filterBar.appendChild(makeFilterBtn("mapImg", t("Map"), "#a78bfa"));
+    // Layer toggles: room lines
     filterBar.appendChild(makeFilterBtn("rooms", t("Rooms"), "#60a5fa"));
     // Separator
     const sep2d = document.createElement("span");
