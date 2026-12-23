@@ -26,6 +26,8 @@ const VIEW_PATHS = Object.fromEntries([...between("const _VIEW_PATHS = {", "};")
 const LOAD = between("    // ── URL deep-link", "    this.$(\"#complexityToggle\")");
 // Whether this browser was sent off to scan by the room scan's walk-through (its note: views/rough_plan.js resumeNote).
 const SCAN_WAITING = new Function("return " + between("function _scanWalkWaiting() {", "\n}\n") + "\n}")();
+// Traceback's own leave(), as panel.js calls it once another view is drawn.
+const TRACEBACK = await import(pathToFileURL(join(WWW, "views", "traceback.js")).href + "?b=1");
 
 // The browser: one entry per navigation, each with its own state.
 const entries = [{ url: "/padspan-ha", state: null }];
@@ -40,10 +42,12 @@ const make = (settings = {}) => {
   const p = { opened: [], state: { view: "overview", mapsTab: "lights", maps: {}, settings: { guest_tags_enabled: true, ...settings }, model: null },
     _settingsLoaded: true, _addon: () => false, _openUrlTargets() {}, _leaveKeySteps() {}, drawer: 0, _closeDrawer() { this.drawer += 1; },
     _telemetryEvent(w) { if (w.startsWith("tab:")) this.opened.push(w.slice(4)); }, _renderNav() {},
-    // As _renderCurrentView: Traceback keeps the screen while it is active, and takes a link's window when it is drawn.
-    _scheduleRender() {
+    // As _renderCurrentView: the view left lets go (_viewDrawn, Traceback's own leave()), Traceback keeps the screen
+    // from the poll while it is active, and takes a link's window when it is drawn.
+    _scheduleRender(fromPoll = false) {
+      this._viewDrawn();
       const tb = this.state._traceback;
-      if (tb && tb.active && this.state.view === "traceback") return;
+      if (fromPoll && tb && tb.active && this.state.view === "traceback") return;
       this.shown = this.state.view;
       if (this.shown === "traceback") { this.state._traceback = { ...tb, active: true, day: (this.state._tracebackPreset || tb || {}).start_ms ?? (tb || {}).day }; this.state._tracebackPreset = null; }
     } };
@@ -53,6 +57,7 @@ const make = (settings = {}) => {
     p[head.slice(0, head.indexOf("("))] = new Function(head.slice(head.indexOf("(") + 1, -1), method(head));
   }
   p._keepsLinkedView = new Function("EDITIONS", "view", method("_keepsLinkedView(view)")).bind(p, null);
+  p._viewDrawn = new Function("VIEWS", method("_viewDrawn()")).bind(p, { traceback: TRACEBACK });
   p._urlLinks = new Function("_VIEW_PATHS", method("_urlLinks()")).bind(p, VIEW_PATHS);
   p.load = new Function("_VIEW_PATHS", "_scanWalkWaiting", LOAD).bind(p, VIEW_PATHS, SCAN_WAITING);
   return p;

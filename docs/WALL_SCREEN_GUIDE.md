@@ -74,7 +74,11 @@ for larger text. A screen opened with its own link ignores the house setting.
 On a wall, the controls over the map fade out 30 seconds after the last touch, mouse move or key,
 and come back with the next one.
 
-Two more options in **Settings → Atlas → 📺 Wall screens**, both off until you set them:
+Three more options in **Settings → Atlas → 📺 Wall screens**, all off until you set them:
+
+- **Calmer 3D at night**: while the wall is dimmed, rain, fans and other moving things in the 3D
+  house move about 10 times a second instead of up to 60, which is less work for the graphics card.
+  By day nothing changes.
 
 - **Show each floor**: every 15 s to 5 min the wall shows the next floor (All, then each floor on
   its own), flat map and Live Aboard alike. It waits while someone is using the wall.
@@ -84,8 +88,8 @@ Two more options in **Settings → Atlas → 📺 Wall screens**, both off until
   up turns a sleeping screen back on. Needs **Enable JavaScript Interface** in Fully's Advanced
   Web Settings.
 
-**Dim at night**, **Protect against burn-in**, **Show each floor** and **On Fully Kiosk tablets** need
-PadSpan Pro.
+**Dim at night**, **Calmer 3D at night**, **Protect against burn-in**, **Show each floor** and **On Fully
+Kiosk tablets** need PadSpan Pro.
 
 ## Making the map fill the screen
 

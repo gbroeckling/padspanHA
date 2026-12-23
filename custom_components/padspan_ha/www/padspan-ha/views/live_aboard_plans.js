@@ -1160,7 +1160,7 @@ export function createPlans(ctx){
         geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array([cs[0][0], y, cs[0][1], cs[1][0], y, cs[1][1], cs[2][0], y, cs[2][1], cs[3][0], y, cs[3][1]]), 3));
         geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array([0, 1, 1, 1, 1, 0, 0, 0]), 2));
         geo.setIndex([0, 2, 1, 0, 3, 2]);
-        const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+        const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
         planMesh = new THREE.Mesh(geo, mat);
         planMesh.renderOrder = 1; planMesh.visible = planOn; planMesh.frustumCulled = false;
         if (group) group.add(planMesh);
@@ -1172,7 +1172,7 @@ export function createPlans(ctx){
   }
 
   // ── ghosts: the real builders, outside the draft ──────────────────────────
-  const dashMat = (colour = DASH_COL) => new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
+  const dashMat = (colour = DASH_COL) => new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
   function dashMesh(tris, y, colour){
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(tris, 3));
@@ -1239,7 +1239,7 @@ export function createPlans(ctx){
     for (let i = 0; i < 16; i++) ring.push([x + Math.cos(i * Math.PI / 8) * R, y + Math.sin(i * Math.PI / 8) * R]);
     const geo = new THREE.CircleGeometry(0.17, 24);
     geo.rotateX(-Math.PI / 2);
-    const mat = new THREE.MeshBasicMaterial({ color: DASH_COL, transparent: true, opacity: id === cur ? fade : GHOST, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
+    const mat = new THREE.MeshBasicMaterial({ color: DASH_COL, transparent: true, opacity: id === cur ? fade : GHOST, depthTest: false, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
     const disc = new THREE.Mesh(geo, mat), root = new THREE.Group();
     disc.renderOrder = 6;
     root.name = `plan-ghost:${id}`;
@@ -2312,7 +2312,7 @@ let luOff = null;                                    // no Line up or Rooms tab:
     geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array([cs[0][0], y, cs[0][1], cs[1][0], y, cs[1][1], cs[2][0], y, cs[2][1], cs[3][0], y, cs[3][1]]), 3));
     geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array([0, 1, 1, 1, 1, 0, 0, 0]), 2));
     geo.setIndex([0, 2, 1, 0, 3, 2]);
-    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide,
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
     m.renderOrder = 2; m.frustumCulled = false;
     return m;

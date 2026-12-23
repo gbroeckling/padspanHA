@@ -119,6 +119,9 @@ zurück. Tipp doppelt auf einen Raum, um auf ihn zu zoomen.
 - **Text size** (Small, Comfortable, Large) verschiebt beides nach oben oder unten.
 - **Dim at night** dunkelt die Wand zwischen Sonnenuntergang und Sonnenaufgang ab (dafür braucht es
   die Sonne von Home Assistant).
+- **Calmer 3D at night** (aus, bis du es einstellst): Solange die Wand gedimmt ist, bewegen sich Regen,
+  Ventilatoren und alles andere, was sich im 3D-Haus bewegt, etwa 10-mal pro Sekunde statt bis zu 60,
+  das ist weniger Arbeit für die Grafikkarte. Tagsüber ändert sich nichts.
 - **Protect against burn-in** verschiebt das Bild alle paar Minuten um ein, zwei Pixel, für
   OLED-Bildschirme.
 - **Show each floor** (aus, bis du es einstellst): Alle 15 s bis 5 min zeigt die Wand die nächste
@@ -128,8 +131,8 @@ zurück. Tipp doppelt auf einen Raum, um auf ihn zu zoomen.
   weckt jemand, der herantritt, einen schlafenden Bildschirm. Dafür braucht es
   **Enable JavaScript Interface** in Fullys Advanced Web Settings.
 
-**Dim at night**, **Protect against burn-in**, **Show each floor** und **On Fully Kiosk tablets**
-brauchen PadSpan Pro.
+**Dim at night**, **Calmer 3D at night**, **Protect against burn-in**, **Show each floor** und **On Fully
+Kiosk tablets** brauchen PadSpan Pro.
 
 Die Vorschau der Karte zeigt einen 4K-Bildschirm maßstabsgetreu, mit der Höhe der Schrift in
 Zentimetern. Wände übernehmen eine Änderung innerhalb einer halben Minute.

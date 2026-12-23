@@ -30,6 +30,7 @@ import pytest
 
 from custom_components.padspan_ha import house3d_store as HS
 from custom_components.padspan_ha import telemetry as T
+from tests.js_imports import together
 
 _ROOT = Path(__file__).resolve().parents[1]
 _WWW = _ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
@@ -130,11 +131,12 @@ def test_the_furnish_modules_load_only_with_the_3d_view() -> None:
     builders module: every piece a box); nothing else names them. The tool
     imports nothing of its own but its optional flows, each behind
     import().catch, so a missing one only hides its button."""
-    la = _js(_VIEWS / "live_aboard.js")
-    for want in ("await import(`./live_aboard_pieces.js${new URL(import.meta.url).search}`)",
-                 "await import(`./live_aboard_furnish.js${new URL(import.meta.url).search}`)",
-                 "await import(`./live_aboard_furniture.js${new URL(import.meta.url).search}`).catch(() => null)"):
-        assert want in la, want
+    # Its imports start together (graphics review item 9): each name with its import (tests/js_imports.py together).
+    pairs = [(p, i) for p, i, _ in together("views/live_aboard.js")]
+    for want in (("PIECES", "import(`./live_aboard_pieces.js${new URL(import.meta.url).search}`)"),
+                 ("FURNISH", "import(`./live_aboard_furnish.js${new URL(import.meta.url).search}`)"),
+                 ("FURN", "import(`./live_aboard_furniture.js${new URL(import.meta.url).search}`).catch(() => null)")):
+        assert want in pairs, want
     for name in ("live_aboard_pieces.js", "live_aboard_furnish.js", "live_aboard_furniture.js"):
         importers = sorted(p.name for p in _WWW.rglob("*.js") if "vendor" not in p.parts and f"./{name}" in _code(p))
         # The flat Atlas's Show furniture (atlas_aboard.js, 2026-10-05) draws each
@@ -142,9 +144,10 @@ def test_the_furnish_modules_load_only_with_the_3d_view() -> None:
         want = ["atlas_aboard.js", "live_aboard.js"] if name == "live_aboard_pieces.js" else ["live_aboard.js"]
         assert importers == want, (name, importers)
     fur = _code(_VIEWS / "live_aboard_furnish.js")
-    # Two imports: the flows, loaded when wanted, and the panel's translator (views/i18n.js: its words).
-    assert "await import(`./i18n.js${new URL(import.meta.url).search}`)" in fur
-    assert fur.count("import(") == 2 and "await import(`./${file}${base}`).catch(() => null);" in fur
+    # Two imports: the flows, loaded when wanted, and the panel's translator (views/i18n.js: its words), the
+    # panel's own copy (_shared: never a retry's second one, the review's B1).
+    assert "await import(`./i18n.js${_shared}`)" in fur
+    assert fur.count("import(") == 2 and "await import(`./${file}${stamp}`).catch(() => null);" in fur
     for flow in ('"live_aboard_photo.js", "photoFlow"', '"live_aboard_library.js", "libraryFlow"', '"live_aboard_import.js", "importFlow"',
                  '"live_aboard_people.js", "peopleFlow"'):
         assert flow in fur, flow

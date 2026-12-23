@@ -24,12 +24,16 @@
 // is cut only where the free stretch is narrower. One on no wall of the house
 // is left out, and the summary counts them.
 
+// What is not the 3D view's own (the panel's modules: its words, the Atlas's code, the cards it shares) is asked for
+// under the page's stamp, never this view's &retry=n: after a failed download only the 3D view's own files are
+// asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
 const HOUSE = await import(`./live_aboard_house.js${new URL(import.meta.url).search}`);
 const DRAFT = await import(`./live_aboard_draft.js${new URL(import.meta.url).search}`);
 // Its words in the panel's language (views/i18n.js; English is the key); loaded on its own, the English with its
 // {placeholders} filled.
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
-const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
+const { t, tn } = await import(`./i18n.js${_shared}`)
   .catch(() => ({ t: _fill, tn: (n, one, other, v) => _fill(n === 1 ? one : other, { n, ...v }) }));
 
 export const PREVIEW_TYPE = "padspan_ha/house3d_import_preview";

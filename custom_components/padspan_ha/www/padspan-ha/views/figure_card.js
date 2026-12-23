@@ -32,13 +32,19 @@
 // without a page (tests/js/figure_card.mjs runs both).
 
 const _q = new URL(import.meta.url).search;
+// What is not the 3D view's own (the panel's modules: its words, the Atlas's code, the cards it shares) is asked for
+// under the page's stamp, never this view's &retry=n: after a failed download only the 3D view's own files are
+// asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
 const PE = await import(`./live_aboard_people.js${_q}`);
-const { el } = await import(`./live_aboard_photo.js${_q}`);
-const { SHEET: C } = await import(`./robovac_card.js${_q}`);
+const { el } = await import(`./live_aboard_photo.js${_shared}`).catch(() => import(`./live_aboard_photo.js${_q}`));
+const { SHEET: C } = await import(`./robovac_card.js${_shared}`).catch(() => import(`./robovac_card.js${_q}`));
+// prefers-reduced-motion: the panel's one check (it imports nothing itself).
+const { prefersStill } = await import(`./iso_motion.js${_shared}`).catch(() => import(`./iso_motion.js${_q}`));
 // Its words in the panel's language (views/i18n.js; English is the key); loaded on its own, the English with its
 // {placeholders} filled.
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
-const { t } = await import(`./i18n.js${_q}`).catch(() => ({ t: _fill }));
+const { t } = await import(`./i18n.js${_shared}`).catch(() => ({ t: _fill }));
 
 /** A choice's own word, by its setting ("long" is a haircut and a sleeve). */
 const WORDS = {
@@ -154,7 +160,7 @@ export function openFigureCard(o){
   const preview = PE.makePreview(F, PW, PH, true);
   // The editor's own frame for it (live_aboard_people.js .prev), which this card's page does not carry.
   preview.el.style.cssText = `width:${PW}px;height:${PH}px;border-radius:10px;background:linear-gradient(#69727c,#3b4148);display:flex;align-items:center;justify-content:center`;
-  const still = typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const still = prefersStill();
   const st = { key: o.key, m, overlay, sheet, preview, saving: false, error: null, sure: false, walk: !still, raf: 0, t0: 0,
                esc: (e) => { if (e.key === "Escape") closeFigureCard(); } };
   _open = st;

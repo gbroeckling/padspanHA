@@ -306,6 +306,19 @@ def test_the_vocabularies_agree():
     assert js_list("CLIENT_HEAP") == T.CLIENT_HEAP
     assert js_list("CLIENT_DEV") == T.CLIENT_DEV
     assert js_list("CLIENT_SCREEN") == T.CLIENT_SCREEN
+    # The graphics review's page words (2026-12-22, decision D4)
+    assert js_list("CLIENT_PAGES") == T.CLIENT_PAGES
+    assert js_list("CLIENT_BUSY") == T.CLIENT_BUSY
+    assert js_list("ATLAS_POLL_MS") == T.ATLAS_POLL_MS
+    first = (_JS.parent / "first_open.js").read_text(encoding="utf-8")
+    for name, want in (("CLIENT_LOAD_ENTRIES", T.CLIENT_LOAD_ENTRIES), ("CLIENT_LOAD", T.CLIENT_LOAD)):
+        body = re.search(rf"export const {name} = \[(.*?)\];", first, re.S).group(1)
+        assert tuple(re.findall(r'"([^"]+)"', body)) == want, name
+    assert all(T.event_allowed(e) for e in ("client_fps_view:overview_house:lt10", "client_busy:atlas_3d:60up",
+                                            "client_dev:engine_webkit", "client_dev:gpu_software", "client_load:overview:6up"))
+    for bad in ("client_fps_view:kitchen:lt10", "client_busy:other:73", "client_dev:gpu_GeForce RTX 3060",
+                "client_dev:gpu_unknown", "client_dev:engine_safari", "client_fps_view:/padspan-ha?view=overview:lt10"):
+        assert not T.event_allowed(bad), bad
     assert T.event_allowed("client_screen:res_4k") and T.event_allowed("client_screen_seen")
     assert not T.event_allowed("client_screen:3840x2160")
     assert all(T.event_allowed(e) for e in ("client_fps:sim:lt10", "client_heap:atlas:1g_up", "client_dev:mem_2g"))

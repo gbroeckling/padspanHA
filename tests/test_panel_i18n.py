@@ -36,7 +36,7 @@ _T_RE = re.compile(r"(?<![\w.$])t\(\s*" + _JS_STR)
 _TN_RE = re.compile(r"(?<![\w.$])tn\(\s*[^,()]+,\s*" + _JS_STR + r"\s*,\s*" + _JS_STR)
 _PH_RE = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}")
 _PLURAL_CATS = {"zero", "one", "two", "few", "many", "other"}
-_HELPER_BUDGET = 4066        # bytes, comments included, the product's name not
+_HELPER_BUDGET = 4106        # bytes, comments included, the product's name not (4066 before wanted(), graphics review item 4)
 _GROUP_BUDGET = 60 * 1024    # bytes per language group file
 # The help group is the exception: its keys are whole English paragraphs
 # (~60 KB on their own) beside the translation, so one language is ~120-130 KB

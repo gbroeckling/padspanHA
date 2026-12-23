@@ -85,9 +85,9 @@ def test_a_screens_own_link_wins_over_the_house():
     got = _node("console.log(JSON.stringify([wallParams('?kiosk=1&wall_in=65&wall_m=3', {wall_screen_in: 55, wall_distance_m: 2, wall_text_arcmin: 22}),"
                 " wallParams('?kiosk=1', {wall_screen_in: 55, wall_distance_m: 2, wall_text_arcmin: 22, wall_night_dim: 0.9, wall_pixel_shift: true}),"
                 " wallParams('?kiosk=1', null)]))")
-    assert got[0] == {"inches": 65, "meters": 3, "arcmin": 22, "dim": 0, "shift": False, "cycle": 0, "fully": False, "rotate": 0}
-    assert got[1] == {"inches": 55, "meters": 2, "arcmin": 22, "dim": 0.7, "shift": True, "cycle": 0, "fully": False, "rotate": 0}, "night dim kept to 70%"
-    assert got[2] == {"inches": 0, "meters": 2.5, "arcmin": 20, "dim": 0, "shift": False, "cycle": 0, "fully": False, "rotate": 0}
+    assert got[0] == {"inches": 65, "meters": 3, "arcmin": 22, "dim": 0, "shift": False, "cycle": 0, "fully": False, "lowFps": False, "rotate": 0}
+    assert got[1] == {"inches": 55, "meters": 2, "arcmin": 22, "dim": 0.7, "shift": True, "cycle": 0, "fully": False, "lowFps": False, "rotate": 0}, "night dim kept to 70%"
+    assert got[2] == {"inches": 0, "meters": 2.5, "arcmin": 20, "dim": 0, "shift": False, "cycle": 0, "fully": False, "lowFps": False, "rotate": 0}
 
 
 def test_kiosk_turns_it_on_and_only_on_the_sidebar_atlas():
@@ -299,6 +299,42 @@ def test_the_card_and_the_server_carry_the_new_wall_settings():
     assert "save({ wall_floor_cycle_s: v.cycle }" in card and "save({ wall_fully: want }" in card
     lp = _src("lights_panel.js")
     assert "wall_floor_cycle_s: s.wall_floor_cycle_s, wall_fully: s.wall_fully" in lp
+
+
+def test_calmer_3d_at_night_is_off_by_default_and_marks_the_page_only_while_dimmed():
+    """Calmer 3D at night (graphics review 2026-12-05, D1 as the owner chose it: a wall setting, off by
+    default): stored as its siblings are, and the page carries data-wall-low-fps (the 3D view's frame clock
+    reads it, live_aboard.js NIGHT_MS) only on a wall with the setting on, the dim set and the sun down."""
+    got = _node_mod("console.log(JSON.stringify([W.wallParams('', {}).lowFps, W.wallParams('', {wall_night_low_fps: true}).lowFps]))")
+    assert got == [False, True], got
+    from custom_components.padspan_ha.settings_store import DEFAULT_SETTINGS
+    assert DEFAULT_SETTINGS["wall_night_low_fps"] is False, "off unless set: other walls keep today's motion"
+    ws = (Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "ws_settings.py").read_text(encoding="utf-8")
+    assert 'vol.Optional("wall_night_low_fps"): bool' in ws and '"wall_fully", "wall_night_low_fps",' in ws, "in the bool allowlist"
+    card = _src("views/wall_card.js")
+    assert "lowFps: !!s.wall_night_low_fps," in card and "save({ wall_night_low_fps: want }" in card
+    pro = card[card.index("  } else {\n    card.appendChild(slider(\"Dim at night\""):card.index("    const shiftRow")]
+    assert "lowCb" in pro, "beside the dim, Pro's as night dimming is"
+    assert "wall_fully: s.wall_fully, wall_night_low_fps: s.wall_night_low_fps" in _src("lights_panel.js")
+    if _NODE is None:
+        pytest.skip("node is not installed")
+    url = (_WWW / "views" / "wall_mode.js").resolve().as_uri()
+    js = ("globalThis.window = globalThis; globalThis.document = { createElement: () => ({ style: {} }) };"
+          f"import({json.dumps(url)}).then(({{ createWallMode }}) => {{"
+          " const out = [];"
+          " for (const [wall, low, dim, sun] of [[1,0,0.4,'below_horizon'], [1,1,0.4,'below_horizon'], [1,1,0.4,'above_horizon'],"
+          "                                       [1,1,0,'below_horizon'], [0,1,0.4,'below_horizon']]) {"
+          "   const attrs = new Set(wall ? ['data-wall'] : []);"
+          "   const host = { hasAttribute: (a) => attrs.has(a), setAttribute: (a) => attrs.add(a), removeAttribute: (a) => attrs.delete(a),"
+          "                  shadowRoot: { querySelector: () => null, appendChild() {}, children: [] } };"
+          "   const wm = createWallMode(host, { walls: {}, params: () => ({ dim, lowFps: !!low, fully: false }),"
+          "                                     hass: () => ({ states: { 'sun.sun': { state: sun } } }) });"
+          "   attrs.add('data-wall-low-fps'); wm.night(); out.push(attrs.has('data-wall-low-fps'));"
+          " }"
+          " console.log(JSON.stringify(out)); });")
+    res = subprocess.run([_NODE, "--input-type=module", "-e", js], capture_output=True, text=True, timeout=30)
+    assert res.returncode == 0, res.stderr
+    assert json.loads(res.stdout) == [False, True, False, False, False], res.stdout
 
 
 def test_the_wake_tap_only_eats_a_tap_on_a_hidden_control():

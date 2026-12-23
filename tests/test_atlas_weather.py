@@ -312,9 +312,13 @@ def test_every_import_of_the_module_is_optional_and_cache_busted() -> None:
     lm = (_VIEWS / "lights_map.js").read_text(encoding="utf-8")
     assert "const wxSlot = WX && host.weather && host.weather.settings ?" in lm
     assert "} catch (_) { /* attach counts its own failures; the map never sees one */ }" in lm
-    # It imports nothing itself: nothing it depends on can take it down.
-    wx = (_VIEWS / "atlas_weather.js").read_text(encoding="utf-8")
-    assert not re.search(r"^\s*import\b|\bimport\s*\(", wx, re.M)
+    # It imports nothing itself but the panel's one reduced-motion check (iso_motion.js, which imports nothing),
+    # behind its own .catch: nothing it depends on can take it down.
+    wx = (_VIEWS / "atlas_weather.js").read_text(encoding="utf-8").replace("\r\n", "\n")
+    assert re.findall(r"^\s*import\b|\bimport\s*\(", wx, re.M) == ["import("]
+    assert ("const { prefersStill } = await import(`./iso_motion.js${new URL(import.meta.url).search}`)\n"
+            "  .catch(() => ({ prefersStill: () => false }));") in wx
+    assert not re.search(r"^\s*import\b|\bimport\s*\(", (_VIEWS / "iso_motion.js").read_text(encoding="utf-8"), re.M)
 
 
 def test_the_renderer_is_untouched() -> None:

@@ -44,14 +44,18 @@
 // then stop: at rest it draws nothing. Imports no three.js: the view hands
 // it in. Reads nothing of Home Assistant: the states the host passes.
 
+// What is not the 3D view's own (the panel's modules: its words, the Atlas's code, the cards it shares) is asked for
+// under the page's stamp, never this view's &retry=n: after a failed download only the 3D view's own files are
+// asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
 const HOUSE = await import(`./live_aboard_house.js${new URL(import.meta.url).search}`);
 // Its words in the panel's language (views/i18n.js; English is the key); loaded on its own, the English with its
 // {placeholders} filled.
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
-const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`)
+const { t } = await import(`./i18n.js${_shared}`)
   .catch(() => ({ t: _fill }));
-const { computeMotionOccupancyPairs } = await import(`./lights_map.js${new URL(import.meta.url).search}`);
-const { deviceClassOf, healthOf } = await import(`./light_codes.js${new URL(import.meta.url).search}`);
+const { computeMotionOccupancyPairs } = await import(`./lights_map.js${_shared}`);
+const { deviceClassOf, healthOf } = await import(`./light_codes.js${_shared}`);
 
 /** The onset ring: how long (ms), how often at most per sensor (ms), its
  *  width at the start and the end (m), its strength at the start. */
@@ -433,10 +437,13 @@ export function createMotionLayer(ctx){
   const markGlow = (S) => (S.own && (S.own.none || S.own.stuck) ? S.own : S.give);
   const shown = (S) => !!(S.F && S.F.group && S.F.group.visible);
   const playing = (S) => S.ringT !== null || S.flashT !== null;
-  function clear(){
+  // A rebuild hands what it throws away to the view (ctx.retire), which lets it go once the new one is drawn, so the
+  // GPU programs carry over; dispose() lets go at once.
+  function clear(now = false){
     for (const S of sensors) { if (S.group && S.group.parent) S.group.parent.remove(S.group); }
     for (const P of patches) { if (P.group && P.group.parent) P.group.parent.remove(P.group); }
-    for (const r of res) { try { r.dispose(); } catch (_) { /* best effort */ } }
+    if (!now && typeof ctx.retire === "function") ctx.retire(res);
+    else for (const r of res) { try { r.dispose(); } catch (_) { /* best effort */ } }
     sensors = []; patches = []; res = []; camKey = null;
   }
   // ── the sensor itself ─────────────────────────────────────────────────────
@@ -533,7 +540,7 @@ export function createMotionLayer(ctx){
     const line = new THREE.Line(lg, lm);
     const rg = new THREE.RingGeometry(STEM.ring * 0.62, STEM.ring, 32).rotateX(-Math.PI / 2);
     const rm = new THREE.MeshBasicMaterial({ color: QUIET_INK, transparent: true, opacity: STEM.a, depthWrite: false, side: THREE.DoubleSide,
-      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 });
+      forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 });
     const ring = new THREE.Mesh(rg, rm);
     line.renderOrder = 4; ring.renderOrder = 4;
     line.visible = false; ring.visible = false;
@@ -559,7 +566,7 @@ export function createMotionLayer(ctx){
                 uFan: { value: Array.from({ length: MAX_S }, () => new THREE.Vector4(0, 0, 0, 0)) },
                 uFanDir: { value: Array.from({ length: MAX_S }, () => new THREE.Vector4(0, 0, 0, 0)) } };
     const mat = new THREE.ShaderMaterial({ uniforms: u, vertexShader: FLOOR_VS, fragmentShader: FLOOR_FS, transparent: true,
-      depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+      depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.renderOrder = 2;
     mesh.visible = false;
@@ -582,7 +589,7 @@ export function createMotionLayer(ctx){
         bg.setAttribute("aE", new THREE.BufferAttribute(st.e, 1));
         const bu = { uColor: { value: new THREE.Color(ACTIVE) }, uBand: { value: 0 }, uLine: { value: 0 }, uHatch: { value: 0 } };
         const bm = new THREE.ShaderMaterial({ uniforms: bu, vertexShader: BAND_VS, fragmentShader: BAND_FS, transparent: true,
-          depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -5 });
+          depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -5 });
         const bmesh = new THREE.Mesh(bg, bm);
         bmesh.renderOrder = 3;
         bmesh.visible = false;
@@ -738,7 +745,8 @@ export function createMotionLayer(ctx){
         S.own = r.own; S.give = r.give;
         const dim = !!(ctx.dim && ctx.dim(S.eid));
         if (dim !== S.dim) { S.dim = dim; changed = true; for (const P of patches) P.key = null; }
-        if (r.rang) { S.ringT = h.t; S.flashT = h.t; S.lastRing = h.t; changed = true; }
+        // Reduced motion (the OS asks for it): no ring spreading, no flash fading; the room's glow says it.
+        if (r.rang) { if (!HOUSE.prefersStill()) { S.ringT = h.t; S.flashT = h.t; } S.lastRing = h.t; changed = true; }
         const k = markerLook(markGlow(S));
         const mkey = JSON.stringify(k);
         if (mkey !== S.mkey) { S.mkey = mkey; S.look = k; drawMarker(S, k); changed = true; camKey = null; }
@@ -906,7 +914,7 @@ export function createMotionLayer(ctx){
     },
     get count(){ return sensors.length; },
     clear(){ clear(); want = null; pairKey = null; },
-    dispose(){ clear(); want = null; pairKey = null; seen.clear(); },
+    dispose(){ clear(true); want = null; pairKey = null; seen.clear(); },
   };
 }
 /** An outside sensor's own name, without "motion" and the like. */

@@ -21,6 +21,26 @@ const BUILD_ID = "20261222T180424Z";
 // the two ask for every file under two addresses and run two copies of each
 // (see docs/06_UI_CACHE_BUSTING.md).
 const STAMP = ((b) => (b ? `?b=${b}` : ""))(new URL(import.meta.url).searchParams.get("b"));
+// The flat Atlas's files, named up front (first_open.js): the browser asks for the whole tree this page is drawn with
+// at once, instead of finding each file only after the one that imports it has arrived and run. The list is what this
+// page loads before its first draw (the 3D view names its own, views/live_aboard.js); tests/test_first_open.py works
+// it out from the imports and holds it equal. Asked for before anything is awaited; nothing waits for it, and if it
+// fails to load every file is still fetched, as before.
+const _FIRST_OPEN = [
+  "views/i18n.js", "views/light_codes.js", "views/lights_map.js", "views/editions.js", "views/alarm_panel.js",
+  "views/room_controls.js", "views/energy_map.js", "views/robovac_atlas.js", "views/ripple_links.js", "views/atlas_visitors.js",
+  "views/dialog_keys.js", "views/push_subscription.js", "views/screens_client.js", "views/wall_scale.js",
+  "ha_sidebar.js", "views/tips.js", "views/trial_offer.js", "views/ui_error.js", "views/wall_mode.js",
+  "views/iso_lights.js", "views/atlas_weather.js", "views/atlas_screen.js", "views/atlas_fit.js",
+  "views/iso_motion.js", "views/power_team_card.js", "views/zigbee_twins.js", "views/scene_row.js", "views/robovac_beacon_line.js",
+  "views/robovac_fleet.js", "views/robovac_mode.js", "views/focus.js", "views/pro_invite.js", "views/door_types.js",
+  "views/atlas_heatmap.js", "views/outdoor_space.js", "views/room_color.js", "views/marker_groups.js",
+  "views/wall_geom.js", "views/wall_materials.js",
+];
+// And this page's start, for how long its first screen took (first_open.js loadWord: client_load).
+const _OPENED_AT = Date.now();
+let FIRST_OPEN = null;
+import(`./first_open.js${STAMP}`).then(m => { FIRST_OPEN = m; m.preloadFiles(_FIRST_OPEN); m.notePageStart(_OPENED_AT); }).catch(() => {});
 // Its words in the panel's language (views/i18n.js; English is the key). The same module the views import (the same
 // stamp), so the language this page loads in set hass is the one they all speak.
 const I18N = await import(`./views/i18n.js${STAMP}`);
@@ -381,8 +401,11 @@ class PadSpanLightsApp extends HTMLElement {
     const emergEvery = (emerg && emerg.available && emergShown) ? 10000 : 300000;
     if(Date.now() - (this._emergTs || 0) > emergEvery) await this._loadEmergency();
     this._pollRender = true;
+    const t0 = performance.now();
     try { this._render(); }   // registry staleness handled inside _buildUI
     finally { this._pollRender = false; }
+    // How long the poll's redraw took (atlas_poll: the minute's middle, client_perf.js).
+    if(this._clientPerf && this._clientPerf.notePoll) this._clientPerf.notePoll(performance.now() - t0);
   }
 
   async _loadModel(){
@@ -541,7 +564,7 @@ class PadSpanLightsApp extends HTMLElement {
       this.state._atlasLayoutV2 = !!s.atlas_layout_v2;
       this.state._wall = { wall_screen_in: s.wall_screen_in, wall_distance_m: s.wall_distance_m, wall_text_arcmin: s.wall_text_arcmin,
                            wall_night_dim: s.wall_night_dim, wall_pixel_shift: s.wall_pixel_shift,
-                           wall_floor_cycle_s: s.wall_floor_cycle_s, wall_fully: s.wall_fully };
+                           wall_floor_cycle_s: s.wall_floor_cycle_s, wall_fully: s.wall_fully, wall_night_low_fps: s.wall_night_low_fps };
       // Vacation Mode's own state — read here too now that the banner lives
       // in the shared Atlas card (both hosts), not panel.js's global chrome.
       this.state._vacationModeEnabled = !!s.vacation_mode_enabled;
@@ -581,6 +604,7 @@ class PadSpanLightsApp extends HTMLElement {
           free_basics: s.free_basics,
           telemetry_enabled: !!s.telemetry_enabled };
         this.state._telemetryOn = !!s.telemetry_enabled;
+        this._loadSay();
       }
       // Hidden-map ids are read only to stay consistent with the Mapping tab
       const savedIds = s.hidden_map_ids;
@@ -1421,6 +1445,21 @@ class PadSpanLightsApp extends HTMLElement {
     layChildren(root, parts);
     if(back && !KEYS.deepActive()){ back.root=$c; KEYS.refocus(back); }
     if(this._emergCard) this._emergCard.refresh();
+    // The map card's first time on the page: how long the flat Atlas took to open (client_load:atlas_flat), if
+    // the page opened on it (this element came before any press: first_open.js untouched).
+    if(this._loadArmed === undefined) this._loadArmed = !FIRST_OPEN || FIRST_OPEN.untouched();
+    if(this._loadArmed && FIRST_OPEN && $c.querySelector(".lv-mapcard")){
+      this._loadArmed = false;
+      this._loadWord = FIRST_OPEN.loadWord("atlas_flat");
+      this._loadSay();
+    }
+  }
+  /** The first-open word, once the report's switch is known (the map can draw before the settings are in). */
+  _loadSay(){
+    if(!this._loadWord || this.state._telemetryOn === undefined) return;
+    const w = this._loadWord;
+    this._loadWord = null;
+    if(this.state._telemetryOn && this._hass) Promise.resolve(this._ws({ type:"padspan_ha/telemetry_event", event:w })).catch(()=>{});
   }
 
   _tipText(){
@@ -2100,6 +2139,8 @@ class PadSpanLightsApp extends HTMLElement {
       // light, and a poll landing mid-hold cut the dim short. The release is
       // heard first on the way down too, so no handler can leave it stuck.
       this.addEventListener("pointerdown", ()=>{ this._pointerDown = true; this._pointerDownAt = Date.now(); }, true);
+      // A press or a click (a key on a button too) ends a first open (first_open.js noteTouched: client_load).
+      for(const kind of ["pointerdown", "click"]) this.addEventListener(kind, ()=>{ if(FIRST_OPEN) FIRST_OPEN.noteTouched(); }, true);
       // A release that never arrives (a context menu, the window left mid-hold)
       // must not stop the updates: leaving the window ends the hold.
       window.addEventListener("blur", ()=>{ this._pointerDown = false; });
@@ -2139,6 +2180,9 @@ class PadSpanLightsApp extends HTMLElement {
             const screen = extra && typeof extra.screen === "string" ? { screen: extra.screen } : {};
             Promise.resolve(this._ws({ type:"padspan_ha/telemetry_event", event:name, ...screen })).catch(()=>{});
           },
+          // The page words (flat or 3D by the 3D house's canvas); inside the
+          // panel's Overview the panel says the page, so it counts once.
+          page: ()=>this._embedded ? null : { page:"atlas" },
         });
       }).catch(()=>{ this._clientPerfLoading = null; });
     }

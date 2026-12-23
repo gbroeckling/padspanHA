@@ -146,7 +146,8 @@ const card = WW.whosWhereCard(ctx);
 document.body.appendChild(card);
 const text = () => card.textContent;
 check("the card names rooms and people", /Who's where now/.test(text()) && /Kitchen/.test(text()) && /Anna's iPhone/.test(text()) && /2 other Bluetooth devices/.test(text()), text());
-check("it registered its updater", typeof ctx.state._whosWhereUpdate === "function");
+check("it carries its own updater, for the poll to find on screen", typeof card._padspanPoll === "function" && card.hasAttribute("data-padspan-poll")
+  && ctx.state._whosWhereUpdate === undefined);
 await tick();
 await tick();
 check("it asked Home Assistant's phones and PadSpan's labels once", calls.filter(c => c[0] === "padspan_ha/private_ble_status").length === 1
@@ -164,15 +165,15 @@ check("Track follows it", followed.has("IRK:AA"));
 check("Track says what it did", toasts.some(([m, e]) => !e && /Tracking Anna's iPhone/.test(m)), toasts);
 
 // Nothing changed: the updater leaves the buttons where they are.
-ctx.state._whosWhereUpdate();            // takes in the Track above
+card._padspanPoll();            // takes in the Track above
 const rowOf = () => [...card.querySelectorAll("div")].find(d => d.firstChild && d.firstChild.textContent === "Kitchen");
 const sameRow = rowOf();
-ctx.state._whosWhereUpdate();
+card._padspanPoll();
 check("an unchanged house is not redrawn", !!sameRow && rowOf() === sameRow);
 
 // The updater redraws from the newest snapshot.
 ctx.state.live.snapshot = snapOf(radios, [{ kind: "ble", address: "99:99", user_label: "Dog", room: "Office", age_s: 1 }]);
-ctx.state._whosWhereUpdate();
+card._padspanPoll();
 check("the updater shows the new snapshot", /Dog/.test(text()) && !/Anna's iPhone<|2 other Bluetooth devices/.test(text()), text());
 
 // Footer buttons.
@@ -197,7 +198,7 @@ check("a failed Track says why and comes back", toasts.some(([m, e]) => e && /un
 card.isConnected = false;
 const before = text();
 ctx.state.live.snapshot = snapOf(radios, [{ kind: "ble", address: "99:98", user_label: "Cat", room: "Office", age_s: 1 }]);
-ctx.state._whosWhereUpdate();
+card._padspanPoll();
 check("a detached card is left alone", text() === before);
 
 // Counts change in place: the Track buttons stay.
@@ -208,7 +209,7 @@ document.body.appendChild(card4);
 const btn4 = [...card4.querySelectorAll("button")].find(b => b.textContent === "Track");
 const more = objects.concat([{ kind: "ble", address: "34:34", room: "Kitchen", age_s: 1 }]);
 ctx4.state.live.snapshot = snapOf(radios, more);
-ctx4.state._whosWhereUpdate();
+card4._padspanPoll();
 check("a new stranger updates the count and keeps the buttons",
   [...card4.querySelectorAll("button")].includes(btn4) && /3 other Bluetooth devices/.test(card4.textContent), card4.textContent);
 
@@ -276,7 +277,7 @@ check("guess: from the display name too, accents aside", RR.guessArea({ name: "e
   const p2 = pick("CC");
   p2.value = "Hall"; p2.dispatchEvent(new Event("change"));
   cx.state.live.snapshot = { ...sn, objects: { list: [{ kind: "ble", address: "99:01", user_label: "Dog", room: "Kitchen", age_s: 1 }] } };
-  cx.state._whosWhereUpdate();
+  c._padspanPoll();
   check("card: someone moving rooms doesn't redraw the pickers under the pointer", pick("CC") === p2 && p2.value === "Hall" && /Dog/.test(c.textContent));
   cx.actions.radioAreaSet = async () => { throw new Error("This radio's name matches more than one HA device (a, b). Rename them so none is contained in another, then try again."); };
   c.querySelector('[data-receiver-room-set="CC"]').click();

@@ -101,20 +101,32 @@ def test_the_motion_numbers_are_the_atlas_own(live) -> None:
     assert c["MOTION_HOLD_MS"] == hold == 5 * 60 * 1000
     assert c["MOTION_RECENT_MS"] == _js_num(_const(iso, "MOTION_RECENT_MS"))
     assert c["MOTION_BOOT_GRACE_MS"] == _js_num(_const(iso, "BOOT_GRACE_MS"))
-    # The pulse and the ring as the SVG animates them.
+    # The pulse and the ring as the Atlas animates them: the glow and the
+    # quiet ring breathe in CSS (styles.css), the growing ring in SMIL.
+    css = (_WWW / "styles.css").read_text(encoding="utf-8")
     pulse = iso[iso.index("const motionPulseSvg="):iso.index("const motionActive=")]
-    assert f'values="{";".join(_n(v) for v in c["MOTION_PULSE"]["fill"])}" dur="1.6s"' in pulse
+    a, b, a2 = c["MOTION_PULSE"]["fill"]
+    assert a == a2 and f"@keyframes lv-loop-glow{{0%,100%{{opacity:{_css(a)}}}50%{{opacity:{_css(b)}}}}}" in css
+    assert ".lv-glow{animation:lv-loop-glow 1.6s linear infinite}" in css and 'class="lv-glow"' in pulse
     assert c["MOTION_PULSE"]["ms"] == 1600
     lo, hi = c["MOTION_PULSE"]["ringR"]
     assert f"(r0*{_n(lo)})" in pulse and f"(r0*{_n(hi)})" in pulse
     assert f'values="{";".join(_n(v) for v in c["MOTION_PULSE"]["ringA"])}" dur="1.6s"' in pulse
     recent = iso[iso.index("const motionRecentPulseSvg="):iso.index("const LOCATE_R")]
-    assert f'values="{";".join(_n(v) for v in c["MOTION_RECENT"]["op"])}" dur="3s"' in recent
+    a, b, a2 = c["MOTION_RECENT"]["op"]
+    assert a == a2 and f"@keyframes lv-loop-recent{{0%,100%{{opacity:{_css(a)}}}50%{{opacity:{_css(b)}}}}}" in css
+    assert ".lrecent{animation:lv-loop-recent 3s linear infinite}" in css and 'class="lrecent"' in recent
     assert c["MOTION_RECENT"]["ms"] == 3000
 
 
 def _n(v: float) -> str:
     return str(int(v)) if float(v).is_integer() else str(v)
+
+
+def _css(v: float) -> str:
+    """A number as styles.css writes it: .55, not 0.55."""
+    s = _n(v)
+    return s[1:] if s.startswith("0.") else s
 
 
 def test_the_readout_and_badge_numbers_are_the_atlas_own(live) -> None:
@@ -144,7 +156,7 @@ def test_the_readings_reuse_the_atlas_functions() -> None:
     head = house[:house.index("// ── Small helpers")]
     for name in ("barrierNoReading", "fabricFrame", "floorIdAtLevel", "floorNameAtLevel"):
         assert re.search(rf"\b{name}\b", head[head.index("iso_lights.js") - 200:head.index("iso_lights.js")]), name
-    assert "await import(`./lights_map.js${new URL(import.meta.url).search}`)" in head
+    assert "await import(`./lights_map.js${_shared}`)" in head
     for name in ("stateWordOf", "floorIdsOnSlab", "airQualityBadness"):
         assert re.search(rf"\b{name}\b", head), name
     body = house[house.index("// ── The live parts: doors"):house.index("// ── Reading it all")]

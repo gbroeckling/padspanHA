@@ -113,10 +113,42 @@ function _flush(node) {
  * opts.fadeMs     — fade in/out duration                     (default 300)
  * opts.maxGlidePx — snap instead of glide beyond this        (default 400)
  */
-/** True when the browser asks for reduced motion (prefers-reduced-motion). */
+/** True when the browser asks for reduced motion (prefers-reduced-motion). The query is made once and kept: its
+ *  .matches follows the setting as it changes. The 3D view asks every frame, and each matchMedia call made a new
+ *  query (and parsed it). Made again only if the page's matchMedia itself is another one. */
 export function prefersStill() {
-  try { return !!(globalThis.matchMedia && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches); }
-  catch (_) { return false; }
+  try {
+    const mm = globalThis.matchMedia;
+    if (typeof mm !== "function") return false;
+    if (mm !== _stillOf) { _stillOf = mm; _stillQuery = null; _stillQuery = globalThis.matchMedia("(prefers-reduced-motion: reduce)"); }
+    return !!(_stillQuery && _stillQuery.matches);
+  } catch (_) { return false; }
+}
+let _stillOf = null, _stillQuery = null;   // the matchMedia the query was made with, and the query
+
+/** The maps' looping CSS marks (styles.css, the lv-loop-* keyframes) inside
+ *  root, counted from the page's clock: each runs as if it started with the
+ *  page, its own negative animation-delay (a stagger) on top. So a part a poll
+ *  puts in again carries on in step with the rest instead of starting its
+ *  cycle over, as under SMIL's clock (atlas_weather.js anchors its delays to
+ *  the clock the same way). Call it right after the markup goes in. */
+export function keepLoopPhase(root) {
+  if (!root || typeof root.getAnimations !== "function") return;
+  for (const a of root.getAnimations({ subtree: true })) {
+    if (a.startTime !== 0 && String(a.animationName || "").startsWith("lv-loop-")) a.startTime = 0;
+  }
+}
+
+/** The endless animations (infinite iterations: CSS keyframes, Web Animations) running under root, its whole subtree
+ *  included: what a view holds still (Traceback paused) or rests (Training under reduce motion). Finite ones are left
+ *  out: a glide (a transition) lands, a one-shot entrance ends where it should. SMIL is not here: an <svg>'s own
+ *  animations stop with its clock (pauseAnimations). Empty where the browser has no getAnimations. */
+export function endlessAnimations(root) {
+  if (!root || typeof root.getAnimations !== "function") return [];
+  return root.getAnimations({ subtree: true }).filter((a) => {
+    const timing = a.effect && a.effect.getTiming ? a.effect.getTiming() : null;
+    return a.playState === "running" && !!timing && timing.iterations === Infinity;
+  });
 }
 
 export function mergeObjectLayer(group, freshHTML, opts = {}) {
@@ -218,6 +250,28 @@ export function mergeObjectLayer(group, freshHTML, opts = {}) {
 
 function _xy(anchor) {
   return anchor ? { x: anchor[0], y: anchor[1] } : { x: null, y: null };
+}
+
+// ── What a redraw moved ──────────────────────────────────────────────────────
+// The Flat map and the room grid are not merged: the poll draws them anew
+// (overview.js). What moved there is read from the drawings themselves:
+// every marker, receiver and ring is a circle, so a centre drawn now that
+// was not drawn before is a marker somewhere new (a device that moved or
+// came). Concentric rings share one centre and count once.
+
+/** The distinct centres ("cx cy") of every circle drawn under `el`. */
+export function drawnSpots(el) {
+  const out = new Set();
+  if (!el || typeof el.querySelectorAll !== "function") return out;
+  for (const c of el.querySelectorAll("circle")) out.add(`${c.getAttribute("cx")} ${c.getAttribute("cy")}`);
+  return out;
+}
+
+/** How many of `after`'s centres `before` did not have. */
+export function spotsMoved(before, after) {
+  let n = 0;
+  for (const s of after || []) if (!before || !before.has(s)) n++;
+  return n;
 }
 
 // ── Breadcrumb trails ────────────────────────────────────────────────────────

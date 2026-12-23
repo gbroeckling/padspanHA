@@ -201,7 +201,8 @@ def test_the_rules_are_shared_not_copied() -> None:
     house = (_VIEWS / "live_aboard_house.js").read_text(encoding="utf-8")
     want = "import(`./door_types.js${new URL(import.meta.url).search}`)"
     assert want in iso and ".catch(" in iso[iso.index(want):iso.index(want) + 120]
-    assert want in house and "return doorSwing(pc, rooms, stored);" in house
+    # The 3D house asks for the panel's copy (its _shared stamp: never a retry's second one, the review's B1).
+    assert "import(`./door_types.js${_shared}`)" in house and "return doorSwing(pc, rooms, stored);" in house
     assert "DOORS.doorSwing(pc, rooms, pc.override)" in iso
     # The card hands the flat map Live Aboard's own file's openings only when it has read them.
     lm = (_VIEWS / "lights_map.js").read_text(encoding="utf-8")

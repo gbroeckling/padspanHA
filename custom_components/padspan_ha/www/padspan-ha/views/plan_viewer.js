@@ -29,6 +29,8 @@ const MG = await import(`./marker_groups.js${new URL(import.meta.url).search}`);
 const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`);
 const { mapXform, fabricWorldRooms, worldGauge, mapFracToMetres, metresToMapFrac } =
   await import(`./stack_transform.js${new URL(import.meta.url).search}`);
+// Reduce motion: the panel's one check (iso_motion.js).
+const { prefersStill } = await import(`./iso_motion.js${new URL(import.meta.url).search}`);
 
 // ── A floor's rooms in metres, with those traced only on its plans ───────────
 // For drawing a floor whole (Calibration's floors, Settings → Scanner Map): the map of the house's rooms
@@ -465,9 +467,9 @@ export function floorRooms(model, maps, floorId) {
             // Compact: small radio glyph + 2-3 char id; full name on hover (title).
             s += `<g data-scanner-src="${rxSrc2d}" style="cursor:pointer"><title>${_esc(rxFull)} ${isOnline?"● online":"○ offline"}${_esc(rxMode)}</title>`;
             s += `<circle cx="${_f(px)}" cy="${_f(py)}" r="${_mkR*1.8}" fill="none" stroke="${rxColor}" stroke-width="${_sw*0.5}" opacity="0.3"/>`;
+            // The blink: CSS (styles.css lv-blink), as on the Tilted map; reduce motion, the red ring steady.
             s += rxActive
-              ? `<circle cx="${_f(px)}" cy="${_f(py)}" r="${_mkR}" fill="none" stroke="${rxInner}" stroke-width="${_sw*0.9}">`
-                + `<animate attributeName="opacity" values="1;0.15;1" dur="1.6s" repeatCount="indefinite"/></circle>`
+              ? `<circle${prefersStill() ? "" : ` class="lv-blink"`} cx="${_f(px)}" cy="${_f(py)}" r="${_mkR}" fill="none" stroke="${rxInner}" stroke-width="${_sw*0.9}"/>`
               : `<circle cx="${_f(px)}" cy="${_f(py)}" r="${_mkR}" fill="none" stroke="${rxColor}" stroke-width="${_sw*0.7}" opacity="0.6"/>`;
             s += `<circle cx="${_f(px)}" cy="${_f(py)}" r="${_mkR*0.5}" fill="${rxColor}" opacity="0.9"/>`;
             s += `<text x="${_f(px)}" y="${_f(py - _mkR*2.4)}" text-anchor="middle" fill="${rxColor}" font-size="${_fsScan*0.85}" font-weight="700">${rxShort}</text>`;

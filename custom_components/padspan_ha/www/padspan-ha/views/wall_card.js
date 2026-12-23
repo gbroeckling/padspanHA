@@ -67,6 +67,7 @@ export function wallCard(ctx, el, settings){
     shift: !!s.wall_pixel_shift,
     cycle: Number(s.wall_floor_cycle_s) >= 10 ? Number(s.wall_floor_cycle_s) : 0,
     fully: !!s.wall_fully,
+    lowFps: !!s.wall_night_low_fps,
   };
   const note = el("div", { style: "font-size:11px;color:#94a3b8;margin-top:10px" }, "Saves as soon as you change it. Wall screens follow within half a minute.");
   // "Just make a link": the size, distance and text then build a link for
@@ -180,6 +181,15 @@ export function wallCard(ctx, el, settings){
       card.appendChild(el("div", { style: "font-size:11px;color:#fbbf24;margin:-2px 0 4px 142px" },
         "Night dimming goes by sun.sun, which this Home Assistant doesn't have (Settings → Devices & services → Sun)."));
     }
+    // With the dim on: the 3D house's moving things at about 10 frames a second (live_aboard.js NIGHT_MS). Off unless ticked.
+    const lowRow = el("label", { style: "display:flex;align-items:center;gap:8px;cursor:pointer;margin:8px 0 0" });
+    const lowCb = el("input", { type: "checkbox" });
+    lowCb.checked = v.lowFps;
+    lowCb.addEventListener("change", () => { const want = lowCb.checked; v.lowFps = want; save({ wall_night_low_fps: want }, () => { lowCb.checked = !want; v.lowFps = !want; }); });
+    lowRow.appendChild(lowCb);
+    lowRow.appendChild(el("span", { style: "color:#e2e8f0;font-size:13px" },
+      t("Calmer 3D at night: while the wall is dimmed, rain, fans and other moving things in the 3D house move about 10 times a second (less work for the graphics card)")));
+    card.appendChild(lowRow);
     const shiftRow = el("label", { style: "display:flex;align-items:center;gap:8px;cursor:pointer;margin:8px 0 0" });
     const shiftCb = el("input", { type: "checkbox" });
     shiftCb.checked = v.shift;

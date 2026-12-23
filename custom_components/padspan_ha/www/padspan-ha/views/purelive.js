@@ -20,6 +20,9 @@ const { useState, useEffect, useRef, useMemo } = await import(`../lib/preact-bun
 // into the exact same SVG-space point Overview's own renderer used.
 const { fabricFrame } =
   await import(`./iso_lights.js${new URL(import.meta.url).search}`);
+// The one reduce-motion check the views share: a fly-to jumps instead of gliding.
+const { prefersStill } =
+  await import(`./iso_motion.js${new URL(import.meta.url).search}`);
 
 // ── Persistent state ─────────────────────────────────────────────────────────
 let _mapNode = null;
@@ -174,6 +177,21 @@ function injectStyles(root) {
 
     @keyframes padspan-suspend-pulse{0%,100%{box-shadow:0 0 8px rgba(251,191,36,.3)}50%{box-shadow:0 0 18px rgba(251,191,36,.7)}}
     @keyframes padspan-suspend-dot{0%,100%{opacity:1}50%{opacity:0.3}}
+
+    .pl-susp{animation:padspan-suspend-pulse 2s ease-in-out infinite}
+    .pl-susp-dot{animation:padspan-suspend-dot 1s ease-in-out infinite}
+
+    /* The endless animations (the poll bar, the scanners' sonar rings, a followed device's glow, the
+       Suspended banner) stop where the screen's OS asks for reduced motion, each on its resting look. They
+       run everywhere else, a browser that doesn't know the setting too (an old Android WebView, Fully Kiosk):
+       a rule only for "no-preference" stopped them there. The one-shot ones (a move's ghost, a new feed
+       line, the odometer) are as they were. */
+    @media (prefers-reduced-motion: reduce){
+      .pl-poll,.pl-sonar::before,.pl-sonar::after,.pl-tracked-chip,.pl-susp,.pl-susp-dot{animation:none}
+      .pl-sonar::before,.pl-sonar::after{transform:scale(.6);opacity:.5}
+      .pl-tracked-chip{box-shadow:0 0 6px rgba(251,191,36,.3)}
+      .pl-susp{box-shadow:0 0 8px rgba(251,191,36,.3)}
+    }
 
     /* Compact controls bar */
     .pl-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:4px 10px;
@@ -337,6 +355,12 @@ function _counterScaleSVG(container, scale) {
 // tween had gotten to, exactly like it already does for any other s.tx/ty
 // write).
 function _tweenCamera(state, target, applyFn, durationMs) {
+  // Reduced motion (the screen's OS asks for it): there at once, no glide.
+  if (prefersStill()) {
+    state.tx = target.tx; state.ty = target.ty; state.scale = target.scale;
+    applyFn();
+    return;
+  }
   const from = { tx: state.tx, ty: state.ty, scale: state.scale };
   const delta = { tx: target.tx - from.tx, ty: target.ty - from.ty, scale: target.scale - from.scale };
   const t0 = (typeof performance !== "undefined" ? performance.now() : Date.now());
@@ -381,7 +405,7 @@ function MapViewport({ ctx, children }) {
   };
 
   // Imperative camera API (gap #16, best-in-class roadmap: search + fly-to).
-  // Exposed the SAME way _mapNode/ctx.state._isoUpdateObjects already bridge
+  // Exposed the SAME way _mapNode already bridges
   // out of this Preact tree, rather than prop-drilling a ref through the
   // component that renders the search box — that box lives as a SIBLING of
   // MapViewport in App, not a descendant, so a forwarded ref has nowhere to
@@ -597,12 +621,25 @@ function IsoMap({ ctx }) {
     const modelNow = ctx.state.model && ctx.state.model.room_geometry_m;
     if (_mapNode && _mapModelRef !== modelNow) _mapNode = null;
 
-    // If map is already mounted, update object dots on each poll
-    // (same as overview's _isoUpdateObjects) instead of leaving them stale.
+    // If map is already mounted, update it on each poll by ITS OWN updater
+    // (views/overview.js: the tilted map's dots, or a Flat map or room grid
+    // drawn again), never the Overview tab's: the tab draws its own map with
+    // its own updater, and calling that one moved the dots on a map no longer
+    // on screen, so people here stood still after any visit to the Overview.
     if (_mapNode && _mapNode.isConnected && _mapNode.parentNode === ref.current) {
-      if (typeof ctx.state._isoUpdateObjects === "function") {
+      if (typeof _mapNode._padspanPoll === "function") {
         try {
-          ctx.state._isoUpdateObjects();
+          const moved = _mapNode._padspanPoll();
+          // Markers it moved: overview_live:purelive:moved, once a page load.
+          const word = window.__PADSPAN_VIEWS?.overview?.liveMovedWord?.("purelive", moved);
+          if (word && ctx.actions.telemetryOnce) ctx.actions.telemetryOnce(word);
+          // A map drawn again is a new element in the old one's place: hold
+          // that one, its Overview-only parts hidden as the first was.
+          const now = ref.current.firstElementChild;
+          if (now && now !== _mapNode && now.hasAttribute("data-padspan-map")) {
+            _cleanupMapElement(now);
+            _mapNode = now;
+          }
           // Re-apply counter-scaling to new object DOM nodes after swap.
           // Without this, replaced objects render at zoom-scaled size
           // until the next user zoom/pan event.
@@ -611,7 +648,10 @@ function IsoMap({ ctx }) {
             const scaleMatch = viewport.style.transform?.match(/scale\(([\d.]+)\)/);
             if (scaleMatch) _counterScaleSVG(viewport, parseFloat(scaleMatch[1]));
           }
-        } catch (_) {}
+        } catch (e) {
+          // Went on from, as always; counted (ui_error_kind:patch).
+          if (ctx.actions.patchError) ctx.actions.patchError(e);
+        }
       }
       return;
     }
@@ -1106,16 +1146,15 @@ function App({ ctx }) {
           </div>
         </div>
         ${_isSusp && html`
-          <div style=${{
+          <div className="pl-susp" style=${{
             position:"absolute",top:"8px",left:"50%",transform:"translateX(-50%)",zIndex:100,
             display:"flex",alignItems:"center",gap:"8px",
             padding:"6px 16px",borderRadius:"8px",
             background:"linear-gradient(135deg,#78350f,#92400e)",
             border:"1px solid #b45309",
-            animation:"padspan-suspend-pulse 2s ease-in-out infinite",
             whiteSpace:"nowrap",
           }}>
-            <span style=${{fontSize:"14px",animation:"padspan-suspend-dot 1s ease-in-out infinite"}}>\u26a0</span>
+            <span className="pl-susp-dot" style=${{fontSize:"14px"}}>\u26a0</span>
             <span style=${{color:"#fbbf24",fontWeight:700,fontSize:"12px"}}>SUSPENDED</span>
             <span style=${{color:"#fde68a",fontSize:"11px"}}>${_suspTime}</span>
             <button style=${{
@@ -1150,6 +1189,9 @@ let _container = null;
 
 export function render(ctx) {
   if (!_container || !_container.isConnected) {
+    // The page left behind is unmounted first: its effects' cleanups run (the map's window mousemove and mouseup
+    // listeners among them), so a Pure Live left and opened again for weeks keeps one set, not one per visit.
+    if (_container) preactRender(null, _container);
     _container = document.createElement("div");
     // Kiosk mode zeroes the .main padding, so there's nothing to bleed into
     _container.style.cssText = ctx.state.kioskMode ? "margin:0;" : "margin:-14px;";

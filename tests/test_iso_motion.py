@@ -214,3 +214,47 @@ def test_trail_svg_prunes_aged_points_before_drawing(tmp_path):
     ))
     assert out["svg"] == "", "a trail whose points have all aged out draws nothing"
     assert out["remaining"] == 0, out
+
+
+# ── keepLoopPhase / reduce motion (graphics review 2026-12-05, items 2 and 10) ─
+
+def test_keep_loop_phase_counts_only_the_maps_loops_from_the_page_clock(tmp_path):
+    """The maps' CSS loops (styles.css lv-loop-*) run from the page's clock
+    (startTime 0), as SMIL's did, so a part a poll puts in again carries on in
+    step; any other animation is left alone, as is one already counted."""
+    out = _run(tmp_path, (
+        "const mk = (name, startTime) => ({ animationName: name, startTime });\n"
+        "const list = [mk('lv-loop-pool', 1234.5), mk('lv-loop-blink', null), mk('lv-wx-fall', 99), mk('lv-loop-air', 0), {}];\n"
+        "const root = { getAnimations: (o) => (o && o.subtree ? list : []) };\n"
+        "IM.keepLoopPhase(root); IM.keepLoopPhase(null); IM.keepLoopPhase({});\n"
+        "console.log(JSON.stringify(list.map(a => a.startTime === undefined ? 'none' : a.startTime)));\n"
+    ))
+    assert out == [0, 0, 99, 0, "none"], out
+
+
+def test_the_follow_ring_holds_its_first_frame_under_reduce_motion():
+    """Follow's ring stays SMIL (it grows its radius under a 1.5 px line, which
+    the compositor would thicken); when the device asks for reduced motion it
+    is drawn still at its first frame (r 18, opacity 0.4), by the panel's one
+    check, iso_motion.js prefersStill."""
+    src = (_VIEWS / "follow.js").read_text(encoding="utf-8")
+    assert "const { prefersStill } = await import(`./iso_motion.js${new URL(import.meta.url).search}`);" in src
+    still = src[src.index("if (prefersStill()) s += "):]
+    assert still.startswith('if (prefersStill()) s += `<circle cx="${tx}" cy="${ty}" r="18" fill="none" stroke="#5eead4" stroke-width="1.5" opacity="0.4"/>`;')
+    assert '<animate attributeName="r" values="18;30;18"' in src and '<animate attributeName="opacity" values="0.4;0.1;0.4"' in src
+
+
+def test_calibrations_endless_loops_hold_still_under_reduce_motion():
+    """D2 (follow the OS everywhere): Calibration's endless SMIL (the live
+    timer's ring, the guided walk's target and its capture ring) is left out
+    under the panel's one check, iso_motion.js prefersStill, each ring held at
+    its first frame (the target's disc at r 24, the rings unturned)."""
+    src = (_VIEWS / "calibration.js").read_text(encoding="utf-8").replace("\r\n", "\n")
+    assert "const { prefersStill } = await import(`./iso_motion.js${new URL(import.meta.url).search}`);" in src
+    assert 'const _loop = (tag) => (prefersStill() ? "" : tag);' in src
+    lines = src.split("\n")
+    loops = [i for i, ln in enumerate(lines) if 'repeatCount="indefinite"' in ln]
+    assert len(loops) == 5, loops
+    for i in loops:
+        assert "_loop(`<animate" in lines[i] or "(prefersStill() ? " in lines[i - 1], lines[i].strip()[:120]
+    assert '(prefersStill() ? `<circle cx="${tx}" cy="${ty}" r="24" fill="rgba(59,130,246,.12)"/>`' in src

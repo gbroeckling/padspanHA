@@ -17,9 +17,9 @@
 // it can never give a room, and (2026-11-21) its room can be picked right here
 // (views/receiver_room.js: its Home Assistant area, guessed from its name).
 //
-// The card keeps itself current: it registers state._whosWhereUpdate, which
-// the panel's poll calls (panel.js _render, fromPoll), so it never goes stale
-// the way the static room grid does.
+// The card keeps itself current: its own updater (data-padspan-poll, the
+// card's _padspanPoll), which the panel's poll calls (panel.js
+// _overviewPolled), so it never goes stale the way the static room grid did.
 
 const { deviceName } = await import(`./device_name.js${new URL(import.meta.url).search}`);
 // Its words in the panel's language (views/i18n.js; English is the key).
@@ -284,6 +284,7 @@ export function whosWhereCard(ctx){
 
   draw();
   // Only isConnected === false is detached: the views' shared convention.
-  ctx.state._whosWhereUpdate = () => { if (card.isConnected !== false) draw(); };
+  card._padspanPoll = () => { if (card.isConnected !== false) draw(); };
+  card.setAttribute("data-padspan-poll", "");
   return card;
 }

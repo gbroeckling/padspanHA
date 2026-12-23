@@ -60,7 +60,7 @@ def test_every_overview_case_passes(ov) -> None:
 
 
 def test_one_rule_for_every_view_that_places_by_room() -> None:
-    want = "await import(`./room_spot.js${"
+    want = "import(`./room_spot.js${"      # awaited as the file loads (the Overview's with its others: Promise.all)
     users = sorted(p.name for p in _VIEWS.glob("*.js") if want in p.read_text(encoding="utf-8"))
     # The Radio verifier reads room_spot's inside and wall-distance tests for the room a check is filed under.
     assert users == ["house_activity.js", "live_aboard_tracked.js", "overview.js", "radio_verifier.js"], users

@@ -2133,6 +2133,30 @@ def test_perimeter_automorph_render_is_deterministic(tmp_path):
     assert out["equal"], "a perimeter-plus-Automorph render must be reproducible from the fabric alone"
 
 
+def test_automorph_rings_are_kept_by_outline_never_stale(tmp_path):
+    """Automorph's inset rings are worked out once per outline and margin and
+    kept (graphics review item 8): a room drawn again after its outline or a
+    light's margin changed draws exactly what a first drawing of the new house
+    draws, in a process that never saw the old one."""
+    moved = json.loads(json.dumps(_PERIM_MODEL))
+    moved["room_geometry_m"]["Kitchen"]["points_m"] = [[0, 0], [7, 0], [7, 3], [5, 5], [0, 5]]
+    moved["light_positions_m"]["light.cove"]["margin_cm"] = 80
+    head = (
+        "import * as M from './iso_lights.mjs';\n"
+        f"const OLD={json.dumps(_PERIM_MODEL)};\n"
+        f"const NEW={json.dumps(moved)};\n"
+        f"const FLOORS={json.dumps(_PERIM_FLOORS)};\n"
+        f"const LBE={json.dumps(_PERIM_LBE)};\n"
+        f"const BYROOM={json.dumps(_PERIM_BYROOM)};\n"
+        "const o={nowMs:1700000000000, automorph:true, automorphRoomPct:70, automorphHardness:-40, automorphStyle:'glow'};\n"
+        "const draw=(m)=>M.buildIsoSVG(m,BYROOM,new Set(),null,150,0,LBE,false,FLOORS,o);\n"
+    )
+    after = _run_js(tmp_path, head + "const a=draw(OLD); const b=draw(NEW); console.log(JSON.stringify({b, again: draw(NEW)===b, differs: a!==b}));\n")
+    fresh = _run_js(tmp_path, head + "console.log(JSON.stringify({b: draw(NEW)}));\n")
+    assert after["differs"] and after["again"], "the new outline draws differently, and the same each time"
+    assert after["b"] == fresh["b"], "a kept ring from the old outline leaked into the new drawing"
+
+
 def test_motion_sensor_pulses_blue_while_triggered_and_fans_do_not_pool(tmp_path):
     """The owner: "a blue pulsing glow around motion sensors when activated".
     The pulse draws in BOTH modes (it is live status, not presentation),
@@ -2664,7 +2688,7 @@ def test_poor_air_draws_faded_bars_rising_through_the_room(tmp_path):
         "  good:grp('sensor.co2_good'), outside:grp('sensor.co2_outside'), unplaced:grp('sensor.co2_unplaced'),\n"
         "  bathPoor:grp('sensor.bath_air'), bathPoorHue:hue(grp('sensor.bath_air')), bathOk:grp('sensor.bath_air_ok'),\n"
         "  clips:(svg.match(/<clipPath id=\"psclip_/g)||[]).length,\n"
-        "  rises:/<animateTransform attributeName=\"transform\" type=\"translate\" from=\"0 0\" to=\"0 -[\\d.]+\"/.test(svg),\n"
+        "  rises:/<g class=\"lv-air\" style=\"--lv-rise:-[\\d.]+px;animation-duration:[\\d.]+s\">/.test(svg),\n"
         "  markerGlyph:/data-eid=\"sensor\\.co2_poor\"/.test(svg),\n"
         "}));\n"
     ))
@@ -2676,8 +2700,152 @@ def test_poor_air_draws_faded_bars_rising_through_the_room(tmp_path):
     assert out["badHue"] == 0, f"4000 ppm is 0.9 bad — the motion RED step: {out}"
     assert out["good"] is None and out["outside"] is None and out["unplaced"] is None, out
     assert out["clips"] == 3, f"the room clips must be emitted on the plain working map when bars need them: {out}"
-    assert out["rises"], "the bars must translate upward, looping"
+    assert out["rises"], "the bars must translate upward, looping (styles.css lv-air: up one gap a cycle)"
     assert out["markerGlyph"], "the sensor's own marker is still drawn"
+
+
+def test_the_looping_marks_run_in_css_and_hold_their_first_frame_under_reduce_motion(tmp_path):
+    """Graphics review 2026-12-05, items 2 and 10: the pulse's glow, the quiet
+    motion ring, the lamp pools and the air bars loop in CSS (styles.css, run by
+    the compositor), not SMIL (the main thread every frame), with the same
+    values on each element. What stays SMIL (the pulse's growing ring, the leak
+    ring, the loading placeholder, the drop pin) drops its <animate> under
+    reduce motion (opts.still; the device's own setting in a browser) and holds
+    its first frame, the leak ring its half-way one (the next test); the CSS
+    ones hold theirs by styles.css's reduce rule."""
+    model = {
+        "room_geometry_m": {"Hall": {"type": "poly", "floor_id": "main", "points_m": [[0, 0], [8, 0], [8, 4], [0, 4]]}},
+        "light_positions_m": {
+            "light.lamp":              {"x_m": 1.0, "y_m": 1.0, "floor_id": "main"},
+            "binary_sensor.pir_on":    {"x_m": 2.5, "y_m": 2.0, "floor_id": "main"},
+            "binary_sensor.pir_quiet": {"x_m": 4.0, "y_m": 2.0, "floor_id": "main"},
+            "sensor.co2":              {"x_m": 5.5, "y_m": 2.0, "floor_id": "main"},
+            "binary_sensor.leak":      {"x_m": 7.0, "y_m": 3.0, "floor_id": "main"},
+        },
+    }
+    now = 1700000000000
+    lbe = {
+        "light.lamp": {"entity_id": "light.lamp", "state": "on", "code": "A01", "shape": "circle", "brightness": 200},
+        "binary_sensor.pir_on": {"entity_id": "binary_sensor.pir_on", "state": "on", "code": "M01", "shape": "motion", "isMotion": True},
+        "binary_sensor.pir_quiet": {"entity_id": "binary_sensor.pir_quiet", "state": "off", "code": "M02", "shape": "motion", "isMotion": True,
+                                    "last_changed": "2023-11-14T22:03:20Z"},
+        "sensor.co2": {"entity_id": "sensor.co2", "state": "1450", "code": "Q01", "shape": "airquality", "isAir": True,
+                       "device_class": "carbon_dioxide", "air_value": 1450, "air_unit": "ppm"},
+        "binary_sensor.leak": {"entity_id": "binary_sensor.leak", "state": "on", "code": "L01", "isFlood": True},
+    }
+    out = _run_js(tmp_path, (
+        "import * as M from './iso_lights.mjs';\n"
+        f"const MODEL={json.dumps(model)};\n"
+        f"const LBE={json.dumps(lbe)};\n"
+        "const FLOORS=[{id:'main',name:'Main',level:0}];\n"
+        f"const mk=(o,loading)=>M.buildIsoSVG(MODEL,{{}},new Set(),null,150,0,LBE,!!loading,FLOORS,{{nowMs:{now},showcase:true,dropMarker:true,...o}});\n"
+        "const live=mk({}), still=mk({still:true}), liveL=mk({},true), stillL=mk({still:true},true);\n"
+        "const pulse=(s)=>(/<g class=\"lpulse\"[^>]*>([\\s\\S]*?)<\\/g>/.exec(s)||[])[1]||'';\n"
+        "const pool=/<ellipse [^>]*opacity=\"([\\d.]+)\" pointer-events=\"none\" class=\"lv-pool\" style=\"--lv-o:([\\d.]+);/.exec(live);\n"
+        "console.log(JSON.stringify({\n"
+        "  glow:/<circle class=\"lv-glow\"[^>]*fill=\"url\\(#psmotion\\)\" opacity=\"0.55\"\\/>/.test(live),\n"
+        "  ringLoops:/<animate attributeName=\"r\"/.test(pulse(live)),\n"
+        "  recent:/<circle class=\"lrecent\" [^>]*opacity=\"0.5\"[^>]*\\/>/.test(live),\n"
+        "  poolOp:pool&&pool[1], poolVar:pool&&pool[2],\n"
+        "  air:/<g class=\"lv-air\" style=\"--lv-rise:-[\\d.]+px;animation-duration:[\\d.]+s\">/.test(live),\n"
+        "  flood:/<g class=\"lflood\"[^>]*>[\\s\\S]*?<animateTransform/.test(live), loading:/<polygon [^>]*><animate/.test(liveL),\n"
+        "  smilOnCss:/<(circle class=\"lv-glow\"|circle class=\"lrecent\"|g class=\"lv-air\")[^>]*>\\s*<animate/.test(live) || /lv-pool[^>]*><animate/.test(live),\n"
+        "  stillLoops:(still.match(/repeatCount=\"indefinite\"/g)||[]).length + (stillL.match(/repeatCount=\"indefinite\"/g)||[]).length,\n"
+        "  stillRing:/<circle cx=\"[\\d.]+\" cy=\"[\\d.]+\" fill=\"none\" stroke=\"hsl\\(240,75%,58%\\)\" stroke-width=\"1.6\" vector-effect=\"non-scaling-stroke\" r=\"([\\d.]+)\" opacity=\"0.8\"\\/>/.exec(pulse(still)),\n"
+        "  liveRingFrom:(/<animate attributeName=\"r\" values=\"([\\d.]+);/.exec(pulse(live))||[])[1],\n"
+        "  stillFlood:/<g class=\"lflood\"[^>]*><g>(<path [^>]*opacity=\"[\\d.]+\" transform=\"scale\\([\\d.]+\\)\"\\/>){3}<\\/g><\\/g>/.test(still),\n"
+        "  stillLoading:/<polygon [^>]*opacity=\"0.25\"\\/>/.test(stillL),\n"
+        "  stillPin:/data-role=\"dropmarker\"[\\s\\S]*?stroke-width=\"6\" stroke-opacity=\"0.15\"\\/>/.test(still),\n"
+        "  stillKeepsCss:/class=\"lv-glow\"/.test(still) && /class=\"lv-pool\"/.test(still) && /class=\"lv-air\"/.test(still),\n"
+        "}));\n"
+    ))
+    assert out["glow"] and out["recent"] and out["air"], out
+    assert out["poolOp"] and out["poolOp"] == out["poolVar"], f"the pool breathes from its own opacity: {out}"
+    assert not out["smilOnCss"], f"a mark that loops in CSS still carries an <animate>: {out}"
+    assert out["ringLoops"] and out["flood"] and out["loading"], f"the growing ring, the leak ring and the placeholder stay SMIL: {out}"
+    assert out["stillLoops"] == 0, f"reduce motion: no endless SMIL left: {out}"
+    assert out["stillRing"] and out["stillRing"][1] == out["liveRingFrom"], f"the growing ring held at its first radius: {out}"
+    assert out["stillFlood"] and out["stillLoading"] and out["stillPin"], out
+    assert out["stillKeepsCss"], "the CSS marks keep their markup; styles.css stills them"
+
+
+
+def test_a_held_leak_or_alert_ring_shows_half_the_rooms_reach(tmp_path):
+    """Graphics review 2026-12-05, D2 (the review's A2): under reduce motion the leak ring was held on its first
+    frame, scale(rMax*0.03): 1 to 6 px, under the sensor's own marker, so a leak (and the amber Alert ring, a
+    window open in the rain or left open) showed nothing on a wall with animations off or over remote desktop.
+    Held now half-way through its cycle, as the 3D view holds its ripples: the lead ring at half the room's reach
+    or more (rMax: where the moving ring grows to), at 0.55; a live leak's or a rain Alert's three at their
+    staggered places, a third of a cycle apart, each fading outward."""
+    model = {
+        "room_geometry_m": {"Hall": {"type": "poly", "floor_id": "main", "points_m": [[0, 0], [8, 0], [8, 4], [0, 4]]},
+                            "Den": {"type": "poly", "floor_id": "main", "points_m": [[0, 4], [8, 4], [8, 9], [0, 9]]}},
+        "light_positions_m": {"binary_sensor.leak": {"x_m": 7.0, "y_m": 3.0, "floor_id": "main"},
+                              "binary_sensor.dry": {"x_m": 1.0, "y_m": 1.0, "floor_id": "main"}},
+        "rf_barriers_m": [{"id": "w1", "floor_id": "main", "material": "glass", "points_m": [[2, 9], [4, 9]],
+                           "linked_entity_id": "binary_sensor.win_rain"},
+                          {"id": "w2", "floor_id": "main", "material": "glass", "points_m": [[0, 1], [0, 3]],
+                           "linked_entity_id": "binary_sensor.win_left"}],
+    }
+    lbe = {"binary_sensor.leak": {"entity_id": "binary_sensor.leak", "state": "on", "code": "L01", "isFlood": True},
+           "binary_sensor.dry": {"entity_id": "binary_sensor.dry", "state": "off", "code": "L02", "isFlood": True}}
+    out = _run_js(tmp_path, (
+        "import * as M from './iso_lights.mjs';\n"
+        f"const MODEL={json.dumps(model)};\n"
+        f"const LBE={json.dumps(lbe)};\n"
+        "const FLOORS=[{id:'main',name:'Main',level:0}];\n"
+        "const opts={nowMs:1700000000000, floodLatches:{'binary_sensor.dry':{held:true}},\n"
+        "  alertOpenings:{'binary_sensor.win_rain':'rain_open','binary_sensor.win_left':'left_open'}};\n"
+        "const mk=(o)=>M.buildIsoSVG(MODEL,{},new Set(),null,150,0,LBE,false,FLOORS,{...opts,...o});\n"
+        "const live=mk({}), still=mk({still:true});\n"
+        "const group=(s,eid)=>(new RegExp('<g class=\"l(?:flood|alert)\" data-eid=\"'+eid+'\"[\\\\s\\\\S]*?</g></g>').exec(s)||[''])[0];\n"
+        "const ring=(eid)=>{\n"
+        "  const reach=Number((/values=\"[\\d.]+;([\\d.]+)\"/.exec(group(live,eid))||[])[1]);\n"
+        "  const held=[...group(still,eid).matchAll(/opacity=\"([\\d.]+)\" transform=\"scale\\(([\\d.]+)\\)\"/g)].map(m=>[Number(m[1]),Number(m[2])/reach]);\n"
+        "  return {reach, held, moving:/<animate/.test(group(still,eid))};\n"
+        "};\n"
+        "console.log(JSON.stringify({leak:ring('binary_sensor.leak'), latched:ring('binary_sensor.dry'),\n"
+        "  rain:ring('binary_sensor.win_rain'), left:ring('binary_sensor.win_left')}));\n"
+    ))
+    for name, n in (("leak", 3), ("latched", 1), ("rain", 3), ("left", 1)):
+        r = out[name]
+        assert (r["reach"] or 0) > 0 and not r["moving"] and len(r["held"]) == n, (name, r)
+        lead = r["held"][0]
+        assert lead[1] >= 0.5 and lead[0] == 0.55, f"{name}: the held ring is at least half the room's reach: {r}"
+        if n == 3:
+            # A third of a cycle apart, each fading as it grows: half-way, a sixth, five sixths.
+            sizes = sorted(f for _, f in r["held"])
+            assert all(abs(f - want) < 0.02 for f, want in zip(sizes, (0.19, 0.515, 0.84))), (name, r)
+            assert [o for o, _ in sorted(r["held"], key=lambda h: h[1])] == sorted((o for o, _ in r["held"]), reverse=True)
+
+def test_the_css_loops_keep_the_smil_values(tmp_path):
+    """styles.css holds the values each SMIL loop had: the same opacities and
+    periods, linear (SMIL's), the bars rising one gap (their own --lv-rise), a
+    pool breathing to 0.9 of its own opacity (--lv-o); and one reduce-motion
+    rule stills them all."""
+    css = (_VIEWS.parent / "styles.css").read_text(encoding="utf-8")
+    for rule in ("@keyframes lv-loop-blink{0%,100%{opacity:1}50%{opacity:.15}}",
+                 "@keyframes lv-loop-glow{0%,100%{opacity:.55}50%{opacity:.2}}",
+                 "@keyframes lv-loop-recent{0%,100%{opacity:.5}50%{opacity:.16}}",
+                 "@keyframes lv-loop-pool{0%,100%{opacity:var(--lv-o)}50%{opacity:calc(var(--lv-o) * .9)}}",
+                 "@keyframes lv-loop-air{from{transform:translateY(0)}to{transform:translateY(var(--lv-rise))}}",
+                 ".lv-blink{animation:lv-loop-blink 1.6s linear infinite}",
+                 ".lv-glow{animation:lv-loop-glow 1.6s linear infinite}",
+                 ".lrecent{animation:lv-loop-recent 3s linear infinite}",
+                 ".lv-pool{animation:lv-loop-pool 6s linear infinite}",
+                 ".lv-air{animation:lv-loop-air 4.5s linear infinite}",
+                 "@media (prefers-reduced-motion:reduce){.lv-blink,.lv-glow,.lrecent,.lv-pool,.lv-air{animation:none}}"):
+        assert rule in css, rule
+
+
+def test_the_light_index_paints_on_its_own():
+    """Graphics review item 8: the Atlas's light index card is contained
+    (layout and paint), so a repaint of the map beside it no longer records the
+    whole table again; the rule names the index alone, never the Mapping cards
+    that share .lv-tablecard."""
+    css = (_VIEWS.parent / "styles.css").read_text(encoding="utf-8")
+    assert ".lv-tablecard.lv-index{contain:layout paint}" in css
+    assert not re.search(r"(^|[},\s])\.lv-tablecard\{[^}]*contain", css), "contain on every .lv-tablecard reaches the Mapping cards"
 
 
 def test_motion_and_air_share_one_legend_key_in_smaller_type(tmp_path):
@@ -3056,7 +3224,7 @@ def test_showcase_pool_physics_kelvin_clip_beam_breathe(tmp_path):
         "const on=mk({showcase:true});\n"
         "out.hasClipDef=/<clipPath id=\"psclip_0\"><polygon /.test(on);\n"
         "out.poolClipped=/<g clip-path=\"url\\(#psclip_0\\)\">/.test(on);\n"
-        "out.breathes=/<ellipse[^>]*fill=\"url\\(#psglow_0\\)\"[^>]*><animate attributeName=\"opacity\"/.test(on);\n"
+        "out.breathes=/<ellipse[^>]*fill=\"url\\(#psglow_0\\)\"[^>]*class=\"lv-pool\" style=\"--lv-o:[\\d.]+;animation-duration:\\d+s;animation-delay:-\\d+s\"\\/>/.test(on);\n"
         "const LBE3=JSON.parse(JSON.stringify(LBE));\n"
         "LBE3['light.lit'].shape='triangle';\n"
         "const spot=M.buildIsoSVG(MODEL,{},new Set(),null,150,0,LBE3,false,FLOORS,{showcase:true});\n"
@@ -3064,7 +3232,7 @@ def test_showcase_pool_physics_kelvin_clip_beam_breathe(tmp_path):
         "const rxOf=(s)=>{const e=/<ellipse cx=\"0\" cy=\"[-0-9.]+\" rx=\"([0-9.]+)\"[^>]*fill=\"url\\(#psglow_0\\)\"/.exec(s); return e?Number(e[1]):null;};\n"
         "out.downCy=cyOf(on); out.spotCy=cyOf(spot);\n"
         "out.downRx=rxOf(on); out.spotRx=rxOf(spot);\n"
-        "out.workInert=!/clip-path=\"url\\(#psclip_|<animate attributeName=\"opacity\" values=/.test(mk({}));\n"
+        "out.workInert=!/clip-path=\"url\\(#psclip_|lv-pool/.test(mk({}));\n"
     ))
     assert out["kelvinStop"] == "#ffa860", out["kelvinStop"]
     assert out["hasClipDef"], "no room clipPath was defined"

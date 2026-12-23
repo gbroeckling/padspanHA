@@ -182,7 +182,7 @@ def test_it_loads_only_the_house_and_its_rules_and_only_live_aboard_loads_it() -
             at = code.index("live_aboard_import")
             # Named inline with its own .catch, or (the Furnish tab) in a table of
             # flows that one loader imports, that loader carrying the .catch.
-            shared = re.search(r"await import\(`\./\$\{file\}\$\{base\}`\)\.catch\(", code)
+            shared = re.search(r"await import\(`\./\$\{file\}\$\{stamp\}`\)\.catch\(", code)
             assert ".catch(" in code[at:at + 300] or shared, f"{p.name}: the import must carry its own .catch"
 
 

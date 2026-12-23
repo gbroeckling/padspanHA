@@ -31,7 +31,12 @@
 // Coordinates are PadSpan's plan metres (x, y down the plan); heights are
 // metres. Nothing here writes anything. three.js is handed in (the layer);
 // the only import is the doors' shared rules.
-const DOORS = await import(`./door_types.js${new URL(import.meta.url).search}`);
+// What is not the 3D view's own (the panel's modules: its words, the Atlas's code, the cards it shares) is asked for
+// under the page's stamp, never this view's &retry=n: after a failed download only the 3D view's own files are
+// asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
+const DOORS = await import(`./door_types.js${_shared}`)
+  .catch(() => import(`./door_types.js${new URL(import.meta.url).search}`));
 export const { DOOR_SHOWN, DOOR_ANGLE_DEG, GARAGE_DOOR_M, doorShown, DOOR_TYPES, DOOR_TYPE_NAMES, DOOR_TYPE_OPTIONS, DOOR_SLIDES,
                DOOR_FACES, DOOR_PANELS, LIFT_AJAR, COVER_TRAVEL_MS, COVER_STEP_MS, guessDoorType, doorTypeOf, linkKind, coverAt,
                coverWords, movedWords, coverIsDoor, doorPanels, shownAt, PANEL_COLOURS, panelColour, moveMs } = DOORS;
@@ -666,9 +671,25 @@ export function stairsSignature(pieces){
  * fade(want, now) moves the roof toward shown (or gone) over ROOF_FADE_MS:
  * {moving}; at rest nothing moves, so nothing asks for a frame.
  */
+// The house's storeys as last worked out (houseModel rasterises each one, closes it and traces its outline: the
+// slowest part of a rebuild), by everything they are made from, the last MODELS_KEPT of them: going between All and
+// one floor (Explode on: the floors' heights change) and back finds the one it had (graphics review item 7).
+const MODELS_KEPT = 4;
+const modelKey = (h, cuts) => JSON.stringify([(h.floors || []).map(f => [f.id, f.elev, f.h, f.parent || null, !!f.outdoor]),
+  (h.rooms || []).map(r => [r.floor ? r.floor.id : null, r.h ?? null, !!r.outdoor, r.pts || null]), cuts ? [...cuts] : null]);
 export function createStoreyLayer(ctx){
   const { THREE } = ctx, slabT = num(ctx.slabT) ?? 0.15;
   let model = null, slabs = [], roofs = [], k = null, want = false, last = 0, moving = false, nightK = 0;
+  const models = new Map();
+  const modelOf = (h, cuts) => {
+    const key = modelKey(h, cuts);
+    let m = models.get(key);
+    if (m) models.delete(key);                               // the newest last
+    else m = houseModel(h, cuts);
+    models.set(key, m);
+    if (models.size > MODELS_KEPT) models.delete(models.keys().next().value);
+    return m;
+  };
   const mats = {}, roofCol = new THREE.Color("#6f6660");
   // Readable at night, as the rooms' floors are: the roof keeps a little of its own colour.
   const glow = (m) => { m.emissive.copy(roofCol).multiplyScalar(0.5 * nightK); };
@@ -703,7 +724,7 @@ export function createStoreyLayer(ctx){
     build(h, floorsUi, cuts, look){
       const free = [];
       slabs = []; roofs = [];
-      model = houseModel(h, cuts);
+      model = modelOf(h, cuts);
       const L = look || {};
       const cTop = new THREE.Color(L.slab || "#cfc8b9"), cSide = new THREE.Color(L.slabSide || "#c8b18c");
       const cRoof = new THREE.Color(L.roof || "#6f6660"), cFascia = new THREE.Color(L.fascia || "#e6e0d6");
@@ -820,6 +841,6 @@ export function createStoreyLayer(ctx){
       const s = model && model.storeys.find(q => Math.abs(q.elev - elev) <= 1e-3);
       return !!s && s.shapes.some(sh => inside(x, y, sh.outer) && !sh.holes.some(hh => inside(x, y, hh)));
     },
-    dispose(){ for (const m of Object.values(mats)) m.dispose(); slabs = []; roofs = []; model = null; },
+    dispose(){ for (const m of Object.values(mats)) m.dispose(); slabs = []; roofs = []; model = null; models.clear(); },
   };
 }

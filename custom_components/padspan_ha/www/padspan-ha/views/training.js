@@ -10,6 +10,9 @@
 // Its words in the panel's language (views/i18n.js; English is the key). The lists below (walkthroughs,
 // Quick Start, Full Manual) hold getters, read at render time.
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
+// The views' one reduce-motion check, and the endless animations a still screen rests.
+const { prefersStill, endlessAnimations } =
+  await import(`./iso_motion.js${new URL(import.meta.url).search}`);
 
 // ─── Animated SVG Builders ────────────────────────────────────────────────────
 
@@ -2160,6 +2163,12 @@ function _renderWalkthroughs(ctx, el, ts) {
   const svgWrap = el("div", { style: "margin-bottom:14px;border-radius:8px;overflow:hidden" });
   svgWrap.innerHTML = step.svg();
   card.appendChild(svgWrap);
+  // Reduced motion (the screen's OS asks for it): the diagram's endless loops rest on the frame they open on, the
+  // one a screen without the setting shows first. The one-shot entrances (a pin dropping in, a row sliding in) still
+  // end where they should. A frame later, once the step is on the page and its animations exist.
+  if (prefersStill()) requestAnimationFrame(() => {
+    for (const a of endlessAnimations(svgWrap)) { a.pause(); a.currentTime = 0; }
+  });
 
   // Step text
   card.appendChild(el("div", { style: "font-size:13px;line-height:1.75;color:#94a3b8;margin-bottom:16px" }, step.text()));

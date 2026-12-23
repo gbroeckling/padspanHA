@@ -49,6 +49,11 @@
 // weather entity says it is wet the sensor is believed again. A gauge, and
 // an on/off sensor a helper makes, keep their rules: what they caught fell.
 
+// prefers-reduced-motion: the panel's one check (it imports nothing itself). Behind its own .catch, so nothing
+// this module loads can take the Atlas's weather down: should it fail, the weather moves as it did.
+const { prefersStill } = await import(`./iso_motion.js${new URL(import.meta.url).search}`)
+  .catch(() => ({ prefersStill: () => false }));
+
 // ── Vocabulary ───────────────────────────────────────────────────────────────
 export const WET_CONDITIONS = ["rainy", "pouring", "snowy", "snowy-rainy", "hail", "lightning-rainy"];
 const SNOW_CONDITIONS = new Set(["snowy", "snowy-rainy"]);
@@ -712,10 +717,6 @@ export function maskSupported(){
   try { return C.supports("mask-image", "url(#m)") || C.supports("-webkit-mask-image", "url(#m)"); }
   catch (_) { return true; }
 }
-function reducedMotion(){
-  try { return !!(globalThis.matchMedia && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches); }
-  catch (_) { return false; }
-}
 
 const _slots = new Map();
 /** One overlay per surface ("atlas" — the sidebar; "builder" — Mapping). */
@@ -958,7 +959,7 @@ function createSlot(slotKey){
         root.style.opacity = String(Math.round(((Number.isFinite(k) ? k : 1) / BAKE) * 1000) / 1000);
         // Free, and prefers-reduced-motion: the same weather, still — no
         // motion of any kind, no ripples.
-        const still = !p.animate || reducedMotion();
+        const still = !p.animate || prefersStill();
         root.classList.toggle("still", still);
         paintLayers(now);
         // Out of the old stage (a removed element's animations restart —

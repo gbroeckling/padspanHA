@@ -33,10 +33,14 @@
 // This file draws and reads; it calls nothing of Home Assistant's and writes
 // nothing: the view (v below) does what its buttons ask.
 
+// What is not the 3D view's own (the panel's modules) is asked for under the page's stamp, never this view's &retry=n
+// (live_aboard.js _shared): one the page may not hold yet is asked for again under this file's own address.
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
-const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`).catch(() => ({ t: _fill }));
+const { t } = await import(`./i18n.js${_shared}`).catch(() => ({ t: _fill }));
 const COMPASS = await import(`./fabric_compass.js${new URL(import.meta.url).search}`);
-const { copyText } = await import(`./device_name.js${new URL(import.meta.url).search}`);
+const { copyText } = await import(`./device_name.js${_shared}`)
+  .catch(() => import(`./device_name.js${new URL(import.meta.url).search}`));
 
 // The eight compass points, by fabric_compass.js compassPoint's number.
 const POINTS = [() => t("north"), () => t("north-east"), () => t("east"), () => t("south-east"),

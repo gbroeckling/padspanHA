@@ -486,6 +486,7 @@ await tryCase("rules: falling back to the flat Atlas with the card open leaves n
   const open = { card: !!card(), hooks: hooks(), mark: host.hasAttribute("data-la3d-menu") };
   q("canvas").dispatchEvent({ type: "webglcontextlost", preventDefault(){}, stopPropagation(){} });                    // the GPU took it back
   await settle();
+  await later(16000); poll(); await settle();          // not given back by a poll 15 s on (live_aboard.js RESTORE_MS): the flat Atlas
   const after = { failed: S().failed, hooks: hooks(), mark: host.hasAttribute("data-la3d-menu") };
   LA.releaseLiveAboardSlot("compass-f");
   slot = main; poll(); await settle();

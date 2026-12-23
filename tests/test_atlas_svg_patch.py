@@ -7,7 +7,8 @@ Every poll builds the sidebar's card afresh. The map's SVG is still made as
 one string, but the last tick's <svg> moves into the new card and only the
 parts whose markup changed (a marker switched, motion, a reading) are
 replaced; the floor plates, rooms and walls stay. Another floor, the gaps,
-zoom, a setting or a new map: a full rebuild, as before. The markup is always
+a zoom across 100% (the codes come or go), a setting or a new map: a full
+rebuild; a zoom that leaves the codes as they are patches. The markup is always
 what a full rebuild makes. The Mapping tab's builder does not patch.
 
 tests/js/atlas_svg_patch.mjs runs the modules for real; the wiring is held here.

@@ -28,6 +28,9 @@
 //   frames    while it shows the view draws on its own clock, capped: rain at
 //             most 30 a second on Low and 60 on High, snow 30; it stops when
 //             the weather does; prefers-reduced-motion draws it once, still
+//   night     on a wall dimmed for the night whose setting asks for it
+//             (wall_night_low_fps: the page marked data-wall-low-fps), about
+//             10 a second, whatever the clock; unmarked, as before
 //
 // usage: live_aboard_weather.mjs <www/padspan-ha dir>
 // prints one JSON line: { cases: {name: result}, failures: [...] }
@@ -433,6 +436,26 @@ await tryCase("frames: rain draws on its own clock, at most 30 a second on Low a
     out.rainLow.liveMs === 36 && out.rainLow.profile === "low" && ok(out.rainLow, 30)
     && out.rainHigh.liveMs === 19 && out.rainHigh.profile === "high" && ok(out.rainHigh, 60)
     && out.snowHigh.liveMs === 36 && out.snowHigh.shown === "snow" && ok(out.snowHigh, 30), out);
+});
+await tryCase("night: on a wall dimmed for the night that asks for it, rain draws about 10 a second; by day as before", async () => {
+  // The page a wall marks (wall_mode.js night(): data-wall-low-fps, only with wall_night_low_fps on, the dim set
+  // and the sun down): the view's root in that page's shadow root.
+  const slot = LA.liveAboardSlot("wx-night");
+  card(slot, rain("pouring", { quality: "high" }));
+  await later(10000, 60);
+  const host = document.createElement("div"), shadow = { host };
+  slot.element.getRootNode = () => shadow;                   // the view beside its stage, in the page
+  const day = await display(slot, 3, 60);
+  host.setAttribute("data-wall-low-fps", "");
+  const night = await display(slot, 3, 60), night144 = await display(slot, 2, 144);
+  host.removeAttribute("data-wall-low-fps");
+  const morning = await display(slot, 3, 60), s = slot._state();
+  check("night: on a wall dimmed for the night that asks for it, rain draws about 10 a second; by day as before",
+    s.profile === "high" && s.liveMs === 19 && !!slot.element && day >= 162 && day <= 181
+    && night >= 28 && night <= 31 && night144 >= 19 && night144 <= 21 && morning >= 162 && morning <= 181,
+    { liveMs: s.liveMs, profile: s.profile, day, night, night144, morning });
+  LA.releaseLiveAboardSlot("wx-night");
+  await settle();
 });
 await tryCase("frames: when the rain stops the view rests again", async () => {
   const slot = LA.liveAboardSlot("wx-stop");

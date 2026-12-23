@@ -66,6 +66,7 @@ const url = (p) => pathToFileURL(join(WWW, p)).href;
 const LA = await import(url("views/live_aboard.js"));
 const SHOW = await import(url("views/live_aboard_show.js"));
 const HOUSE = await import(url("views/live_aboard_house.js"));
+const FO = await import(url("first_open.js"));
 const LM = await import(url("views/lights_map.js"));
 
 const failures = [];
@@ -497,7 +498,9 @@ await tryCase("reset: Back to house defaults forgets every tick, trails and roof
 
 // ── the report ──────────────────────────────────────────────────────────────
 await tryCase("report: every count sent is a word of the closed list", async () => {
-  const all = new Set(HOUSE.HOUSE3D_EVENTS);
+  // The 3D view's closed list: its words, its graphics counters (GFX_EVENTS), and how long it took to open
+  // (client_load:atlas_3d, first_open.js), all on the backend's.
+  const all = new Set([...HOUSE.HOUSE3D_EVENTS, ...HOUSE.GFX_EVENTS, ...FO.CLIENT_LOAD.map(b => `client_load:atlas_3d:${b}`)]);
   const sent = [...new Set(SENT)];
   check("report: every count sent is a word of the closed list",
     SHOW.SHOW_EVENTS.every(e => all.has(e)) && SENT.every(n => all.has(n)) && SENT.length > 10, { bad: sent.filter(n => !all.has(n)) });

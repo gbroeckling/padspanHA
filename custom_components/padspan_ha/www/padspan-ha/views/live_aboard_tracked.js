@@ -46,15 +46,21 @@
 // knows, a zone at home, or "unknown" while their own device is placed here.
 
 const _q = new URL(import.meta.url).search;
-const { middleOf, roomStagger, spotIn } = await import(`./room_spot.js${_q}`);
+// What is not the 3D view's own (the panel's modules: its words, the Atlas's code, the cards it shares) is asked for
+// under the page's stamp, never this view's &retry=n: after a failed download only the 3D view's own files are
+// asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
+const { middleOf, roomStagger, spotIn } = await import(`./room_spot.js${_shared}`)
+  .catch(() => import(`./room_spot.js${_q}`));
 // Its words in the panel's language (views/i18n.js; English is the key); loaded on its own, the English with its
 // {placeholders} filled.
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
-const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
+const { t, tn } = await import(`./i18n.js${_shared}`)
   .catch(() => ({ t: _fill, tn: (n, one, other, v) => _fill(n === 1 ? one : other, { n, ...v }) }));
 const { homeZones, knownRooms, personIsHome } = await import(`./person_home.js${_q}`);
 // "Floor unsure" in the words every screen uses (placed.js).
-const { placedLine } = await import(`./placed.js${_q}`);
+const { placedLine } = await import(`./placed.js${_shared}`)
+  .catch(() => import(`./placed.js${_q}`));
 export { roomStagger };
 
 /** How often someone walking is drawn (ms), by profile. */
@@ -548,7 +554,7 @@ export function createTrackedLayer(ctx){
         disc: new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2),
         discMat: new THREE.MeshBasicMaterial({ color: TAG, transparent: true, opacity: 0.13, depthWrite: false }),
         rim: new THREE.RingGeometry(0.95, 1, 48).rotateX(-Math.PI / 2),
-        rimMat: new THREE.MeshBasicMaterial({ color: TAG, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide }),
+        rimMat: new THREE.MeshBasicMaterial({ color: TAG, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }),
         stemMat: new THREE.LineBasicMaterial({ color: TAG, transparent: true, opacity: 0.55, depthWrite: false }),
       };
     }
@@ -651,7 +657,10 @@ export function createTrackedLayer(ctx){
     const far = I.F !== F || I.at.distanceTo(I.to) > JUMP_M || !I.placed;
     if (I.F !== F) { if (I.root.parent) I.root.parent.remove(I.root); F.group.add(I.root); I.F = F; }
     const was = I.walking;
-    if (far) { I.at.copy(I.to); I.walking = false; I.placed = true; I.way = []; }
+    // Reduced motion (ctx.still: the OS asks for it): placed where they are, as from afar: no walk, no sitting down,
+    // no idle moment.
+    const jump = far || !!(ctx.still && ctx.still());
+    if (jump) { I.at.copy(I.to); I.walking = false; I.placed = true; I.way = []; }
     else I.walking = I.at.distanceTo(I.to) > 0.02;
     if (I.walking && !was) I.walked = 0;                      // a new walk starts from standing
     // No longer a lifelike figure (changed on its card, or gone): on its feet, no seat, no moment.
@@ -662,13 +671,13 @@ export function createTrackedLayer(ctx){
     // off, or the seat moved or gone: they get up first (tick), and keep getting up through every update meanwhile.
     if (I.seat) {
       const there = seatThere(I);
-      if (far) { I.seat = null; I.mode = "stand"; I.sitK = 0; }
+      if (jump) { I.seat = null; I.mode = "stand"; I.sitK = 0; }
       else if (there && Math.hypot(I.to.x - I.seat.x, I.to.z - I.seat.wz) <= SIT_KEEP_M) I.walking = I.mode === "toSeat";
       else if (I.mode === "toSeat") { I.seat = null; I.mode = "stand"; }
       else if (I.mode !== "rising") { I.mode = "rising"; I.modeAt = null; I.walking = false; }
       else I.walking = false;
     }
-    if (I.walking || far) { I.stillReads = 0; I.idle = null; I.noSeat = false; I.seatDue = false; I.idleDue = false; }
+    if (I.walking || jump) { I.stillReads = 0; I.idle = null; I.noSeat = false; I.seatDue = false; I.idleDue = false; }
     else if (I.kind === "person" && !I.seat && readNew) {
       // Placed where they stand again by a new read of the live map: a seat looked for once they have stood a while,
       // an idle moment now and then (High). A view update with the same read counts for nothing.
@@ -767,7 +776,7 @@ export function createTrackedLayer(ctx){
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 4));
-    if (!trailMat) trailMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    if (!trailMat) trailMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
     const m = new THREE.Mesh(geo, trailMat);
     m.renderOrder = 1; m.name = "trail"; m.userData.trail = true;
     return m;

@@ -59,6 +59,7 @@ function panel(lastInteraction) {
     _setupInMenu: () => false, _setupMenuShown: false,
     _wifiProbe: () => {},   // 2026-11-22: whether UniFi Utopia's Wi-Fi survey is there; not this test's business
     _mergeHeldAds: () => {},   // 2026-12-18: a big crowd's held adverts (#91); not this test's business
+    _viewDrawn: () => {},   // 2026-12-22: the view left lets go (Traceback's leave()); not this test's business
   };
 }
 

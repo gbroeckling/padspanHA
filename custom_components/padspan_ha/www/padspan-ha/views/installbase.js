@@ -511,7 +511,7 @@ function renderUnlocked(ctx, root) {
     const ovScreens = Object.fromEntries(Object.entries(ovMap).filter(([k]) => /^screens?(_listed)?:/.test(k)));
     // Things people did, things PadSpan did by itself, and what the panel saw of its screen.
     const _auto = /^(irk_resolved|irk_unresolved_rpa|irk_cache_cleared|scan_mode_flip|lost_and_found|tagged_(arrived|departed)|findmy_|label_link_(linked|asked|held|old_back|wrong_after_undo|capped)|mqtt_publish_failed|proxy_rate_drops|vacation_resumed|bermuda_history_purged|merge_addresses_capped|merge_nrpa_kept_apart|nrpa_history_(purged|dropped)|nrpa_espresense_pruned|shared_beacon_|beacon_address_change_|poll_skipped_busy|poll_loop_moved_off|house3d_fallback|map_placement_refused|weather_note|weather_source|weather_shown|wall_reload|view_link|ui_error_while|leak_skipped_|alarm_still_wet_kept)/;
-    const _screen = /^(client_|wall_screen:|overview_shown:|house3d_wall_draw:)/;
+    const _screen = /^(client_|wall_screen:|overview_shown:|house3d_wall_draw:|overview_live:|atlas_poll:|house3d_(context_restored|retry|frame|quality|rebuild|ambient)\b)/;
     const usePeople = {}, useAuto = {}, useScreen = {};
     for (const [k, v] of Object.entries(s.usage || {})) (_screen.test(k) ? useScreen : _auto.test(k) ? useAuto : usePeople)[k] = v;
     section("Usage", `What people actually use, over the last ${W} days. The first number is how many times; the person icon is how many installs.`, [
@@ -686,6 +686,7 @@ const W_FEATURE = {
   live_colours: "Atlas lights in their live colours", alert_pulse: "Atlas pulses rooms with an alert",
   heatmap: "Atlas heat map", subzones: "Zones inside rooms", plan_scan_import: "Imports a phone room scan",
   wall_fully: "Wall screen: Fully Kiosk support", wall_floor_cycle: "Wall screen: cycles through floors",
+  wall_night_low_fps: "Wall screen: calmer 3D at night",
   director: "3D house: camera flies to events", scale: "Optimize for several wall screens",
   ai_backup: "AI: a backup AI Task is set",
   ai_plans: "AI map-building research is on (experimental)",
@@ -794,7 +795,25 @@ const W_DEV = {
   webgl2_yes: "3D graphics supported", webgl2_no: "No 3D graphics (WebGL 2)",
   touch_yes: "Touch screen", touch_no: "No touch screen",
   lastrep_yes: "Sensor freshness reaches the panel", lastrep_no: "Sensor freshness doesn't reach the panel",
+  engine_chromium: "Browser engine: Chromium (Chrome, Edge, HA app on Android)", engine_webkit: "Browser engine: WebKit (Safari, any iPhone or iPad browser)",
+  engine_gecko: "Browser engine: Gecko (Firefox)",
+  gpu_intel: "Graphics chip: Intel", gpu_amd: "Graphics chip: AMD", gpu_nvidia: "Graphics chip: NVIDIA", gpu_apple: "Graphics chip: Apple",
+  gpu_mali: "Graphics chip: Arm Mali", gpu_adreno: "Graphics chip: Qualcomm Adreno",
+  gpu_software: "Graphics chip: none (drawn by the processor)", gpu_other: "Graphics chip: another maker",
 };
+// The graphics review's words (2026-12-22, telemetry.py CLIENT_PAGES, CLIENT_BUSY, CLIENT_LOAD, GFX_FIX_EVENTS).
+const W_PAGE = {
+  overview_house: "the Overview's house drawing", overview_flat: "the Overview's flat map", overview_grid: "the Overview's room grid",
+  purelive: "Live Tracker", training: "Training", traceback: "Traceback", calibration: "Calibration",
+  atlas_flat: "the flat Atlas", atlas_3d: "the 3D house", mapping: "Mapping", other: "other tabs",
+  overview: "the Overview",
+};
+const W_BUSY = { lt10: "under 10 %", "10_30": "10–30 %", "30_60": "30–60 %", "60up": "60 % or more" };
+const W_LIVE_FORM = { house: "Overview's house drawing", flat: "Overview's flat map", room_grid: "Overview's room grid", purelive: "Live Tracker's map" };
+const W_GFX_MS = { lt17: "under 17 ms", "17_34": "17–34 ms", "34_67": "34–67 ms", "67up": "67 ms or more",
+  lt20: "under 20 ms", "20_50": "20–50 ms", "50_100": "50–100 ms", "100up": "100 ms or more",
+  lt100: "under 100 ms", "100_250": "100–250 ms", "250_500": "250–500 ms", "500up": "500 ms or more" };
+const W_GFX_TIME = { lt1: "under 1", "1_3": "1–3", "3_6": "3–6", "6up": "6 or more", "1_10": "1–10", "10_60": "10–60", "60up": "60 or more" };
 const W_CLIENT_SCREEN = {
   ...Object.fromEntries(Object.entries(W_SCREEN).filter(([k]) => /^(res|kind)_/.test(k))),
   orient_land: "Landscape", orient_port: "Portrait",
@@ -971,6 +990,9 @@ const W_EVENT = {
   "house3d_wall_draw:high_capped": "Wall: about 1440p, always",
   "house3d_wall_draw:low": "Wall: Low quality",
   "house3d_fallback:context_lost": "3D house fell back: the browser dropped 3D graphics",
+  "house3d_fallback:load": "3D house fell back: its files didn't load",
+  house3d_context_restored: "3D house: graphics given back after the browser took them",
+  "ui_error_kind:patch": "Panel error: a live map's update threw and was caught (its dots stood still)",
   irk_added: "Added a phone key (IRK)", irk_cache_cleared: "Phone keys reloaded after a change",
   irk_resolved: "A phone's changing address recognised", irk_unresolved_rpa: "A changing address no key recognised",
   irk_validate: "Checked a phone key", light_placed: "Placed a light", lights_tour_opened: "Opened the Atlas tour",
@@ -1189,6 +1211,16 @@ function word(kind, k) {
       if (a === "client_fps") return `Smoothness on ${W_VIEWS_PERF[b] || b}: ${W_BUCKET[c] || c}`;
       if (a === "client_heap") return `Browser memory on ${W_VIEWS_PERF[b] || b}: ${W_BUCKET[c] || c}`;
       if (a === "client_dev") return W_DEV[b] || tidy(b);
+      if (a === "client_fps_view") return `Smoothness on ${W_PAGE[b] || b}: ${W_BUCKET[c] || c}`;
+      if (a === "client_busy") return `Main thread busy on ${W_PAGE[b] || b}: ${W_BUSY[c] || c}`;
+      if (a === "client_load") return `${W_PAGE[b] || b} first drawn in ${W_GFX_TIME[c] || c} s`;
+      if (a === "overview_live") return `A poll moved a marker on the ${W_LIVE_FORM[b] || b}`;
+      if (a === "atlas_poll") return `Atlas poll (${b === "3d" ? "3D" : "flat"}), each minute's median: ${W_GFX_MS[c] || c}`;
+      if (a === "house3d_retry") return `3D house tried again after ${{ context_lost: "losing its graphics", slow_gpu: "being too slow", load: "its files failed" }[b] || b}: ${{ ok: "it worked", fail: "it failed" }[c] || c}`;
+      if (a === "house3d_frame") return `3D house, median frame of a drawing run: ${W_GFX_MS[b] || b}`;
+      if (a === "house3d_quality") return `3D house quality Auto chose: ${{ high_fast: "High (frames of 20 ms or less)", high: "High", low: "Low", flat: "the flat Atlas" }[b] || b}`;
+      if (a === "house3d_rebuild") return `3D house rebuilt, its longest block: ${W_GFX_MS[b] || b}`;
+      if (a === "house3d_ambient") return `3D house ${{ rain: "rain", snow: "snow", fan: "fans", people: "walking people", pulse: "motion pulses" }[b] || b} kept moving for ${W_GFX_TIME[c] || c} min`;
       if (a === "client_screen") return W_CLIENT_SCREEN[b] || tidy(b);
       if (a === "overview_shown") return (W_SCREEN[b] || tidy(b)) + " (drawn)";
       if (a === "trial_offer_shown") return `Free trial offered on ${W_SURFACE[b] || b}`;

@@ -122,7 +122,7 @@ def test_a_hold_on_the_robot_in_3d_opens_its_card():
     act = use[use.index("function act(p, r){"):use.index("function arm(p, t){")]
     hold = act.index('if (isVacuum(tgt.key) && r === "open") {')
     assert hold < act.index('if (tgt.kind === "tag" || tgt.kind === "scanner" || tgt.kind === "person") { showCard(tgt); return; }')
-    assert "import(`./robovac_card.js${new URL(import.meta.url).search}`)" in act
+    assert "import(`./robovac_card.js${_shared}`)" in act
     # live_aboard.js itself is not touched for it: the target it picks already carries the key "vacuum".
     assert "robovac" not in _src("live_aboard.js")
 

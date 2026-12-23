@@ -40,6 +40,7 @@ export function currentLanguage() { return _lang; }
 
 /** Group g loaded for the language now in use. */
 export const loaded = (g) => _groups.has(g);
+export const wanted = () => [..._want];
 
 /** Load `groups` and every group asked for before in hass's language. English
  *  or one not shipped loads nothing; a group that fails stays English (none

@@ -1827,6 +1827,46 @@ def test_overview_shown_words_match_the_panel():
     assert all(T.event_allowed(f"overview_shown:{w}") for w in T.OVERVIEW_SHOWN)
 
 
+def test_overview_live_forms_match_the_panel():
+    """overview_live:<form>:moved (the graphics review's G1): the panel's list of live map forms is the backend's."""
+    js = (ROOT / "custom_components/padspan_ha/www/padspan-ha/views/overview.js").read_text(encoding="utf-8")
+    m = re.search(r"export const OVERVIEW_LIVE_FORMS = \[([^\]]*)\]", js)
+    assert m and tuple(re.findall(r'"([a-z_0-9]+)"', m.group(1))) == T.OVERVIEW_LIVE_FORMS
+    assert all(T.event_allowed(f"overview_live:{w}:moved") for w in T.OVERVIEW_LIVE_FORMS)
+
+
+def test_the_graphics_fix_counters_are_appendix_e_s_words():
+    """The graphics review's fix counters (2026-12-22, decision D4, its appendix E), on the allow-list before any
+    screen sends them; counts and buckets only."""
+    want = ({f"overview_live:{f}:moved" for f in ("house", "flat", "room_grid", "purelive")}
+            | {f"atlas_poll:{k}:{b}" for k in ("flat", "3d") for b in ("lt20", "20_50", "50_100", "100up")}
+            | {"house3d_context_restored"}
+            | {f"house3d_retry:{f}:{r}" for f in ("context_lost", "slow_gpu", "load") for r in ("ok", "fail")}
+            | {f"house3d_frame:{b}" for b in ("lt17", "17_34", "34_67", "67up")}
+            | {f"house3d_quality:{w}" for w in ("high_fast", "high", "low", "flat")}
+            | {f"house3d_rebuild:{b}" for b in ("lt100", "100_250", "250_500", "500up")}
+            | {f"house3d_ambient:{k}:{b}" for k in ("rain", "snow", "fan", "people", "pulse")
+               for b in ("lt1", "1_10", "10_60", "60up")})
+    assert T.GFX_FIX_EVENTS == want
+    assert all(T.event_allowed(e) for e in want)
+    assert T.event_allowed("ui_error_kind:patch")
+    assert {f"client_load:{e}:{b}" for e in ("overview", "atlas_flat", "atlas_3d") for b in ("lt1", "1_3", "3_6", "6up")} <= T.CLIENT_EVENTS
+    for bad in ("overview_live:house:3", "atlas_poll:flat:37", "house3d_frame:16.7", "house3d_ambient:rain:Kitchen",
+                "house3d_retry:context_lost:maybe", "house3d_quality:ultra", "client_loaf:overview_house:0"):
+        assert not T.event_allowed(bad), bad
+    # The fix counters are a set of their own (the 3D view's are live_aboard_house.js GFX_EVENTS, held equal by
+    # tests/test_gfx_report_words.py); the files that never arrived are a fallback kind (HOUSE3D_EVENTS), from G4 on.
+    assert not (T.GFX_FIX_EVENTS & T.HOUSE3D_EVENTS)
+    assert "house3d_fallback:load" in T.HOUSE3D_EVENTS and T.event_allowed("house3d_fallback:load")
+
+
+def test_calmer_3d_at_night_is_reported_on_only():
+    """D1's wall setting (off by default) is reported as its sibling wall settings are: only when on."""
+    assert T._FEATURE_ON_ONLY["wall_night_low_fps"] == "wall_night_low_fps"  # noqa: SLF001
+    ib = (ROOT / "custom_components/padspan_ha/www/padspan-ha/views/installbase.js").read_text(encoding="utf-8")
+    assert 'wall_night_low_fps: "Wall screen: calmer 3D at night"' in ib
+
+
 def test_screens_are_listed_only_from_two_up_and_never_by_id():
     h = _hass()
     h.data[DOMAIN][DATA_SETTINGS].data["telemetry_enabled"] = True

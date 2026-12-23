@@ -40,6 +40,8 @@ const { t, tn } = await import(`./i18n.js${_q}`)
 const { roomShapes, viewBox, houseSvg, tapMetres, fitToWindow, q } = await import(`./robovac_link.js${_q}`);
 const { maskedSources } = await import(`./status_dot.js${_q}`);
 const { insideRoom, clearance } = await import(`./room_spot.js${_q}`);
+// prefers-reduced-motion: the panel's one check (it imports nothing itself).
+const { prefersStill } = await import(`./iso_motion.js${_q}`);
 
 export const VERIFY_S = 15;      // long enough for the phone's own placement to settle while it is held still
 export const SILENT_S = 600;     // Health's "not heard from in over 10 minutes"
@@ -285,8 +287,7 @@ export function oldChecks(points, items) {
 
 const RED = "#dc2626", AMBER = "#f59e0b", GREEN = "#52b788", CYAN = "#22d3ee";
 // Disabled radios flash red, unless the device asks for less motion.
-const _still = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-const _flash = () => (_still() ? "" : `<animate attributeName="opacity" values="1;0.15;1" dur="1s" repeatCount="indefinite"/>`);
+const _flash = () => (prefersStill() ? "" : `<animate attributeName="opacity" values="1;0.15;1" dur="1s" repeatCount="indefinite"/>`);
 
 /** The status word and colour of a radio on the plan and in the list. */
 function _status(r, done) {

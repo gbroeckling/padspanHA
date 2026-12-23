@@ -167,6 +167,7 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
     "wall_pixel_shift": BOOL,
     "wall_floor_cycle_s": one(45),
     "wall_fully": BOOL,
+    "wall_night_low_fps": BOOL,
     "atlas_3d_enabled": BOOL,
     "atlas_3d_quality": one("LOW"),
     "atlas_3d_people": BOOL,

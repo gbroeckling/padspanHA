@@ -113,7 +113,7 @@ def wx() -> dict:
     return _harness("live_aboard_weather.mjs", _WWW)
 
 
-@pytest.mark.parametrize("prefix", ["spawn:", "budget:", "layers:", "decision:", "dry:", "mask:", "frames:", "still:", "release:"])
+@pytest.mark.parametrize("prefix", ["spawn:", "budget:", "layers:", "decision:", "dry:", "mask:", "frames:", "night:", "still:", "release:"])
 def test_the_weather_harness_covers_each_part(wx, prefix) -> None:
     """spawn: nothing ever falls inside an indoor room on any floor, decks
     catch what falls on them; budget: Low a few thousand at most; decision:
@@ -121,8 +121,9 @@ def test_the_weather_harness_covers_each_part(wx, prefix) -> None:
     mask: the house kept dry on screen, floor to ceiling, whatever stands in
     front, faces out, none under the roof, low with the walls down; frames:
     rain at most 30 a second on Low and 60 on High, snow 30,
-    at 60, 120 and 144 Hz; still: reduced motion draws once; release: it
-    goes with the view."""
+    at 60, 120 and 144 Hz; night: about 10 a second on a wall dimmed for
+    the night that asks for it, as before unmarked; still: reduced motion
+    draws once; release: it goes with the view."""
     _case(wx, prefix)
 
 
@@ -156,7 +157,7 @@ def test_the_decision_is_the_flat_atlases_never_a_copy() -> None:
     atlas_weather.js; none of its rules or words are written again here."""
     src = (_VIEWS / "live_aboard_weather.js").read_text(encoding="utf-8")
     code = _code(_VIEWS / "live_aboard_weather.js")
-    assert "const AW = await import(`./atlas_weather.js${new URL(import.meta.url).search}`);" in src
+    assert "const AW = await import(`./atlas_weather.js${_shared}`)\n" in src.replace("\r\n", "\n")
     for use in ("AW.weatherSettingsFrom(", "AW.decideAtlasWeather(", "AW.holdVisual(", "AW.weatherColourOf(", "AW.seededRandom("):
         assert use in code, use
     for copy in ("pouring", "snowy", "rainy", "WET_CONDITIONS", "SNOW_AT_OR_BELOW", "env_canada", "warning", "HOLD_MS", "rainReading"):
@@ -204,7 +205,8 @@ def test_the_view_draws_it_on_its_own_live_clock() -> None:
     rate = la[la.index("  function liveRate(now){"):la.index("  /** The frame: the Atlas's clocks, played")]
     # (P5 and P6: what devices and people do joins it, on its own capped clock.)
     assert "const wxMs = wx ? wx.frameMs() : 0" in rate and rate.rstrip().endswith("return slow;\n  }")
-    assert "slow = wxMs && dvMs ? Math.min(wxMs, dvMs) : wxMs || dvMs;" in rate or "[wxMs, devices ? devices.rate() : 0," in rate
+    # (2026-12-22, the report's D4: each clock is asked once, and what moves is kept for house3d_ambient's runs.)
+    assert "const rates = [wxMs, devMs, walkMs, fans," in rate and "devMs = devices ? devices.rate() : 0" in rate
     anim = la[la.index("  function animateLive(t){"):la.index("  // Readouts keep to a size you can read")]
     assert "if (wx) wx.tick(t);" in anim and anim.index("if (wx) wx.tick(t);") < anim.index("liveMs = liveRate(t);")
     upd = la[la.index("  function update(p){"):la.index("  function place(s){")]

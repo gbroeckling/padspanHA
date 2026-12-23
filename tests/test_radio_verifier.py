@@ -95,12 +95,12 @@ def test_the_counts_are_a_closed_list_with_words_in_the_report():
         assert f'"{k}"' in rv, k
 
 
-_FILES = ("radio_verifier.js", "status_dot.js", "room_spot.js", "i18n.js", "robovac_link.js")
+_FILES = ("radio_verifier.js", "status_dot.js", "room_spot.js", "i18n.js", "robovac_link.js", "iso_motion.js")
 
 
 def _run_node(tmp_path: Path, script: str) -> None:
-    """The verifier with the small modules it imports (status_dot, room_spot, i18n, robovac_link: the floor drawing), as
-    ES modules beside a script."""
+    """The verifier with the small modules it imports (status_dot, room_spot, i18n, robovac_link: the floor drawing,
+    iso_motion), as ES modules beside a script."""
     for f in _FILES:
         shutil.copy(_WWW / "views" / f, tmp_path / f)
     (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")

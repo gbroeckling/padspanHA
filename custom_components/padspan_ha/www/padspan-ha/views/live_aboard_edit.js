@@ -56,7 +56,11 @@ const PICK_OPENING = 8;                           // px round an opening's own o
 // Its words in the panel's language (views/i18n.js; English is the key); loaded on its own, the English with its
 // {placeholders} filled.
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
-const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
+// What is not the 3D view's own (the panel's modules: its words, the Atlas's code, the cards it shares) is asked for
+// under the page's stamp, never this view's &retry=n: after a failed download only the 3D view's own files are
+// asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
+const { t, tn } = await import(`./i18n.js${_shared}`)
   .catch(() => ({ t: _fill, tn: (n, one, other, v) => _fill(n === 1 ? one : other, { n, ...v }) }));
 const COL = { window: "#60a5fa", door: "#f59e0b", doorway: "#c084fc", stop: "#ef4444", map: "#a3e635", arc: "#fbbf24" };
 // What each kind drawn on a wall is called, and the words for drawing one.
@@ -301,9 +305,9 @@ export function createEditor(ctx){
   const lineMat = new THREE.MeshBasicMaterial({ color: COL.window, transparent: true, opacity: 0.62, depthTest: false, depthWrite: false });
   const line = new THREE.Mesh(box, lineMat);
   line.matrixAutoUpdate = false; line.renderOrder = 30; line.visible = false; line.frustumCulled = false;
-  const arcMat = new THREE.MeshBasicMaterial({ color: COL.arc, transparent: true, opacity: 0.9, side: THREE.DoubleSide,
+  const arcMat = new THREE.MeshBasicMaterial({ color: COL.arc, transparent: true, opacity: 0.9, side: THREE.DoubleSide, forceSinglePass: true,
     depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 });
-  const fillMat = new THREE.MeshBasicMaterial({ color: COL.arc, transparent: true, opacity: 0.22, side: THREE.DoubleSide,
+  const fillMat = new THREE.MeshBasicMaterial({ color: COL.arc, transparent: true, opacity: 0.22, side: THREE.DoubleSide, forceSinglePass: true,
     depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 });
   let arcs = [];
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
@@ -1142,9 +1146,13 @@ export function createEditor(ctx){
     ctx.render();
   }
   /** Every frame: the ends, the length and the picked device's ring, where
-   *  they are on screen now. */
+   *  they are on screen now. With no tool open, once all of it is hidden:
+   *  nothing (no layout read, no style written, each frame). */
+  let laidOut = true;
   function layout(){
     const on = active();
+    if (!on && !laidOut) return;
+    laidOut = on;
     if (fur && furnishing()) fur.layout();
     if (strip && stripping()) strip.layout();
     if (planning()) plans.layout();

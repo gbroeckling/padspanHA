@@ -42,8 +42,9 @@ export function moduleName(path) {
 const _FRAME_LINE = /\/padspan_ha_static\/padspan-ha\/([A-Za-z0-9_./-]+?)\.m?js(?:\?[^:)\s]*)?:(\d{1,5}):\d+/g;
 // The kind of error, from the error's own constructor name; a rejected
 // promise without an Error (a Home Assistant websocket error object) is a
-// rejection.
-export const UI_ERROR_KINDS = ["type", "reference", "range", "syntax", "rejection", "other"];
+// rejection. "patch": a live map's poll update that threw and was caught
+// (reportPatchError), whatever its constructor.
+export const UI_ERROR_KINDS = ["type", "reference", "range", "syntax", "rejection", "other", "patch"];
 
 /** "type" for a TypeError, "rejection" for a rejected promise that was not an Error, … */
 export function uiErrorKind(ev) {
@@ -202,9 +203,10 @@ function _seen() {
  * always the module that threw (a helper, the panel shell). At most once per
  * module per minute: a throw inside a render loop fires as fast as the loop
  * does, and the signal worth having is "maps threw today". Never throws.
- * Returns the module name it counted, or null.
+ * Returns the module name it counted, or null. `kind` names the kind instead
+ * of the error's constructor (reportPatchError's "patch").
  */
-export function reportUiError(ev, openView, send, now = Date.now()) {
+export function reportUiError(ev, openView, send, now = Date.now(), kind = null) {
   try {
     const mod = uiErrorModule(ev);
     if (!mod) return null;
@@ -216,11 +218,22 @@ export function reportUiError(ev, openView, send, now = Date.now()) {
     if (_NAME.test(view)) send("ui_error_while:" + view);
     // Beside them (0.38.177), so a throw can be found in the code: its kind,
     // and the file and line it came from. Never the message.
-    send("ui_error_kind:" + uiErrorKind(ev));
+    send("ui_error_kind:" + (kind || uiErrorKind(ev)));
     const at = uiErrorAt(ev);
     if (at && /^[a-z0-9_]{1,40}:[1-9][0-9]{0,4}$/.test(at)) send("ui_error_at:" + at);
     return mod;
   } catch (_e) {
     return null;   // the error reporter must never be the error
   }
+}
+
+/**
+ * A live map's poll update that threw and was caught so the page went on
+ * (panel.js _overviewPolled, Pure Live's map: the graphics review's G1):
+ * its dots stood still for that poll and nothing on screen said so. Counted
+ * as reportUiError counts a throw (the module, the tab, the line, once a
+ * minute per module), with the kind "patch". Never throws.
+ */
+export function reportPatchError(err, openView, send, now = Date.now()) {
+  return reportUiError({ type: "error", error: err }, openView, send, now, "patch");
 }

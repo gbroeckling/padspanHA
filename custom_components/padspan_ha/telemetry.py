@@ -85,7 +85,11 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         ends and the worst minutes since the last report, kept on disk so a
         run that ran out of memory still reports (health.runs); and the
         panels' frame rate and heap by view, and their device class, in
-        buckets (CLIENT_EVENTS)
+        buckets; the frame rate and the main thread's busy share by the
+        page on screen, the browser's engine and the graphics chip's maker
+        family (CLIENT_EVENTS); whether the live maps followed the poll, and
+        the Atlas's and the 3D house's own timings and recoveries
+        (GFX_FIX_EVENTS)
     wall screens: whether a screen is opened with ?kiosk=1, fills the
         screen untouched or in use, or is an ordinary window; whether a
         wall screen's reload after an update landed on the new build; and
@@ -971,7 +975,10 @@ UI_ERROR_SHELLS: frozenset[str] = frozenset({"panel", "atlas_panel", "lib", "oth
 # 0.38.177: beside each, the kind of error (views/ui_error.js UI_ERROR_KINDS)
 # and the line it came from, ui_error_at:<module>:<line> — a line in
 # PadSpan's own file, checked by ui_error_at_allowed.
-UI_ERROR_KINDS: tuple[str, ...] = ("type", "reference", "range", "syntax", "rejection", "other")
+# "patch" (2026-12-22, the graphics review's G1): a live map's poll update that
+# threw and was caught so the page went on (views/ui_error.js reportPatchError:
+# panel.js _overviewPolled, Pure Live's map), counted with its module and line.
+UI_ERROR_KINDS: tuple[str, ...] = ("type", "reference", "range", "syntax", "rejection", "other", "patch")
 UI_ERRORS: frozenset[str] = frozenset(
     {f"ui_error:{m}" for m in VIEWS | UI_ERROR_HELPERS | UI_ERROR_SHELLS}
     | {f"ui_error_while:{v}" for v in VIEWS | {"atlas"}}
@@ -1119,7 +1126,11 @@ WEATHER_EVENTS: frozenset[str] = frozenset(
 #                             context_lost, error
 # Nothing is sent while the feature is off (settings.atlas_3d_enabled) or the
 # tier is below Pro: the shared card draws no 3D at all then.
-HOUSE3D_FALLBACK_KINDS: tuple[str, ...] = ("no_webgl", "slow_gpu", "context_lost", "error")
+# load (2026-12-22, the graphics review's G4): the 3D house's own files never
+# arrived (views/lights_map.js _laLoad). From that build on, error means the
+# view's guard alone (a throw while the house was built, attached or drawn:
+# live_aboard.js failOn); before it, error counted both.
+HOUSE3D_FALLBACK_KINDS: tuple[str, ...] = ("no_webgl", "slow_gpu", "context_lost", "error", "load")
 # house3d_gfx_off:<word> (2026-12-20, views/lights_map.js): the "graphics switched off" line, a no_webgl on a browser
 # that has drawn Live Aboard before, shown; and the graphics back, found by the re-check on a page load (back_auto)
 # or after a tap on it (back_tap). Each once per page load, as house3d_fallback is.
@@ -2418,7 +2429,11 @@ CLIENT_DEV: tuple[str, ...] = ("mem_lt1g", "mem_1g", "mem_2g", "mem_4g", "mem_8g
                                "webgl2_yes", "webgl2_no", "touch_yes", "touch_no",
                                # Do sensor states reach the panel with last_reported? (a steady
                                # room's temperature stays fresh by it, 0.38.126)
-                               "lastrep_yes", "lastrep_no")
+                               "lastrep_yes", "lastrep_no",
+                               # The engine and the graphics chip's family (the page words, below)
+                               "engine_chromium", "engine_webkit", "engine_gecko",
+                               "gpu_intel", "gpu_amd", "gpu_nvidia", "gpu_apple", "gpu_mali", "gpu_adreno",
+                               "gpu_software", "gpu_other")
 # The screen a panel runs on (client_perf.js CLIENT_SCREEN, held equal by
 # tests/test_perf_memory.py): resolution by its long side in device pixels,
 # orientation, pixel density, kind of screen, one monitor or more. Buckets
@@ -2428,12 +2443,78 @@ CLIENT_SCREEN: tuple[str, ...] = ("res_lt720", "res_720", "res_1080", "res_1440"
                                   "orient_land", "orient_port", "dpr_1", "dpr_1_5", "dpr_2", "dpr_3_up",
                                   "kind_phone", "kind_tablet", "kind_desktop", "kind_large",
                                   "screens_1", "screens_2up", "screens_unknown")
+# The page words (2026-12-22, the graphics review's decision D4; client_perf.js
+# CLIENT_PAGES and CLIENT_BUSY, held equal by tests/test_perf_memory.py). Once a
+# minute, from the same 3 s window as client_fps (which keeps its meaning), by
+# the page the screen shows: client_fps_view:<page>:<fps bucket>, and
+# client_busy:<page>:<bucket>, the share of the main thread taken (from how
+# late a 10 ms timer ran, so every engine). Once per page load, two more
+# client_dev words: the browser's engine (engine_*, by feature tests) and the
+# graphics chip's maker family (gpu_*, from the WebGL renderer string mapped to
+# the family; software = drawn by the processor; nothing when there is no
+# WebGL or the browser won't say). Never a GPU model, a browser string or a
+# page address.
+CLIENT_PAGES: tuple[str, ...] = ("overview_house", "overview_flat", "overview_grid", "purelive", "training", "traceback",
+                                 "calibration", "atlas_flat", "atlas_3d", "mapping", "other")
+CLIENT_BUSY: tuple[str, ...] = ("lt10", "10_30", "30_60", "60up")
+# client_load:<entry>:<s> (the graphics review's G7): how long a first screen
+# took to draw (the Overview's map, the flat Atlas's map card, the 3D house's
+# first frame), from navigation or from when PadSpan's page began, once per page
+# load and only for the screen the page opened on (first_open.js
+# CLIENT_LOAD_ENTRIES and CLIENT_LOAD).
+CLIENT_LOAD_ENTRIES: tuple[str, ...] = ("overview", "atlas_flat", "atlas_3d")
+CLIENT_LOAD: tuple[str, ...] = ("lt1", "1_3", "3_6", "6up")
 CLIENT_EVENTS: frozenset[str] = frozenset(
     {f"client_fps:{v}:{b}" for v in CLIENT_VIEWS for b in CLIENT_FPS}
     | {f"client_heap:{v}:{b}" for v in CLIENT_VIEWS for b in CLIENT_HEAP}
     | {f"client_dev:{d}" for d in CLIENT_DEV}
     | {f"client_screen:{w}" for w in CLIENT_SCREEN}
     | {"client_screen_seen"}
+    | {f"client_fps_view:{p}:{b}" for p in CLIENT_PAGES for b in CLIENT_FPS}
+    | {f"client_busy:{p}:{b}" for p in CLIENT_PAGES for b in CLIENT_BUSY}
+    | {f"client_load:{e}:{b}" for e in CLIENT_LOAD_ENTRIES for b in CLIENT_LOAD}
+)
+
+# The graphics review's fix counters (2026-12-22, decision D4, its appendix E),
+# each sent only from the screen it measures. Counts only: nothing names a
+# device, a room, a page address or a GPU model.
+#   overview_live:<form>:moved      a poll moved a marker on that live map, once per page load: the
+#                                   Overview's tilted map (house), Flat map (flat) or room grid
+#                                   (room_grid), or Pure Live's map (purelive). views/overview.js
+#                                   OVERVIEW_LIVE_FORMS, held equal by tests/test_telemetry.py
+#   atlas_poll:<look>:<ms>          the median of each minute's Atlas polls (lights_panel.js _poll, its
+#                                   redraw timed), flat or 3d by the 3D house on screen: lt20, 20_50,
+#                                   50_100, 100up ms (client_perf.js ATLAS_POLL_MS)
+#   house3d_context_restored        the 3D house got its graphics back after the browser took them,
+#                                   once per page load
+# The house3d_ words here are views/live_aboard_house.js GFX_EVENTS (held equal by tests/test_gfx_report_words.py).
+#   house3d_retry:<from>:<result>   each (capped) retry after context_lost, slow_gpu or load: ok, fail
+#   house3d_frame:<ms>              the median frame of each drawing run of 30 frames or more: lt17,
+#                                   17_34, 34_67, 67up ms
+#   house3d_quality:<w>             what Auto chose, once per page load: high_fast (frames of 20 ms or
+#                                   less), high, low, flat
+#   house3d_rebuild:<ms>            the longest block of a full rebuild: lt100, 100_250, 250_500, 500up ms
+#   house3d_ambient:<kind>:<min>    how long a run of moving things lasted (rain, snow, fan, people,
+#                                   pulse), at its end: lt1, 1_10, 10_60, 60up min
+OVERVIEW_LIVE_FORMS: tuple[str, ...] = ("house", "flat", "room_grid", "purelive")
+ATLAS_POLL_LOOKS: tuple[str, ...] = ("flat", "3d")
+ATLAS_POLL_MS: tuple[str, ...] = ("lt20", "20_50", "50_100", "100up")
+HOUSE3D_RETRY_FROM: tuple[str, ...] = ("context_lost", "slow_gpu", "load")
+HOUSE3D_RETRY_RESULTS: tuple[str, ...] = ("ok", "fail")
+HOUSE3D_FRAME_MS: tuple[str, ...] = ("lt17", "17_34", "34_67", "67up")
+HOUSE3D_QUALITY: tuple[str, ...] = ("high_fast", "high", "low", "flat")
+HOUSE3D_REBUILD_MS: tuple[str, ...] = ("lt100", "100_250", "250_500", "500up")
+HOUSE3D_AMBIENT_KINDS: tuple[str, ...] = ("rain", "snow", "fan", "people", "pulse")
+HOUSE3D_AMBIENT_MIN: tuple[str, ...] = ("lt1", "1_10", "10_60", "60up")
+GFX_FIX_EVENTS: frozenset[str] = frozenset(
+    {f"overview_live:{f}:moved" for f in OVERVIEW_LIVE_FORMS}
+    | {f"atlas_poll:{k}:{b}" for k in ATLAS_POLL_LOOKS for b in ATLAS_POLL_MS}
+    | {"house3d_context_restored"}
+    | {f"house3d_retry:{f}:{r}" for f in HOUSE3D_RETRY_FROM for r in HOUSE3D_RETRY_RESULTS}
+    | {f"house3d_frame:{b}" for b in HOUSE3D_FRAME_MS}
+    | {f"house3d_quality:{w}" for w in HOUSE3D_QUALITY}
+    | {f"house3d_rebuild:{b}" for b in HOUSE3D_REBUILD_MS}
+    | {f"house3d_ambient:{k}:{b}" for k in HOUSE3D_AMBIENT_KINDS for b in HOUSE3D_AMBIENT_MIN}
 )
 
 # Wall screens (panel.js, and lights_panel.js: the sidebar Atlas), once per
@@ -2525,6 +2606,8 @@ _FEATURE_ON_ONLY: dict[str, str] = {
     "screens_remote_enabled": "screens_remote",
     "room_reason_attribute": "room_reason", "roomplan_import_enabled": "plan_scan_import",
     "wall_fully": "wall_fully", "hold_last_room_s": "room_hold",
+    # Calmer 3D at night (2026-12-22, the graphics review's D1, off by default): on only.
+    "wall_night_low_fps": "wall_night_low_fps",
     "wall_floor_cycle_s": "wall_floor_cycle", "atlas_3d_director": "director",
     "enhanced_security": "enhanced_security",
     # A backup AI Task is set (Settings → AI): yes only, never which one.
@@ -2902,7 +2985,7 @@ def event_allowed(name: str) -> bool:
             or name in ROBOT_ATLAS_EVENTS
             or name in WEATHER_EVENTS or name in HOUSE3D_EVENTS or name in PHOTO_EVENTS or name in STAIR_EVENTS
             or name in PLAN_AI_EVENTS or name in AI_USAGE_EVENTS or name in PLAN_BUILD_EVENTS
-            or name in CLIENT_EVENTS or name in SCREEN_EVENTS or name in OVERVIEW_EVENTS or name in TIP_EVENTS
+            or name in CLIENT_EVENTS or name in GFX_FIX_EVENTS or name in SCREEN_EVENTS or name in OVERVIEW_EVENTS or name in TIP_EVENTS
             or name in CAL_RESULTS_EVENTS or name in RADIO_VERIFY_EVENTS or name in SETUP_EVENTS or name in OPEN_EDGE_EVENTS or name in PLANS_TOOL_EVENTS
             or name in AI_WIZARD_EVENTS or name in SCALE_NUDGE_EVENTS or name in PLAN_UPLOAD_EVENTS
             or name in WIZARD_DRAW_EVENTS or name in ROUGH_PLAN_EVENTS or name in PLAN_CARRY_EVENTS or name in FIT_SUGGEST_EVENTS

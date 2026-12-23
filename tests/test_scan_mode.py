@@ -117,18 +117,24 @@ def test_the_map_marker_uses_scan_mode_not_connectable(view: str) -> None:
 
 @pytest.mark.parametrize("view", ["views/overview.js", "views/plan_viewer.js"])
 def test_only_the_active_marker_carries_the_animation(view: str) -> None:
-    """The blink is a declarative SVG <animate>, matching follow.js and
-    iso_lights.js. A passive or unknown radio must emit the markup it always
-    did — no animation node, nothing for the browser to run. Every radio on a
-    normal install is passive, so the common path has to stay free."""
+    """The blink is a CSS animation (styles.css lv-blink, which the compositor
+    runs; as an SVG <animate> it cost the main thread every frame), left out
+    when the device asks for reduced motion. A passive or unknown radio must
+    emit the markup it always did — no animation, nothing for the browser to
+    run. Every radio on a normal install is passive, so the common path has to
+    stay free."""
     src = (_WWW / view).read_text(encoding="utf-8")
     block = re.search(r"s \+= rxActive\s*\?(.+?);\n", src, re.S)
     assert block, f"{view}: the active/inactive ring branch is gone"
-    active_arm, _, passive_arm = block.group(1).partition(": `")
-    assert "<animate" in active_arm, f"{view}: the active ring no longer blinks"
-    assert "<animate" not in passive_arm, (
-        f"{view}: a non-active radio emits an <animate> node — every radio on a "
+    active_arm, passive_arm = re.split(r"\n\s*: `", block.group(1), maxsplit=1)
+    assert '${prefersStill() ? "" : ` class="lv-blink"`}' in active_arm, f"{view}: the active ring no longer blinks"
+    assert "<animate" not in active_arm, f"{view}: the blink is SMIL again, on the main thread every frame"
+    assert "<animate" not in passive_arm and "lv-blink" not in passive_arm, (
+        f"{view}: a non-active radio carries an animation — every radio on a "
         "normal install is passive, so this would animate the whole map")
+    css = (_WWW / "styles.css").read_text(encoding="utf-8")
+    assert ".lv-blink{animation:lv-loop-blink 1.6s linear infinite}" in css
+    assert "@keyframes lv-loop-blink{0%,100%{opacity:1}50%{opacity:.15}}" in css
 
 
 # ── the markup itself, not the source text ──────────────────────────────────

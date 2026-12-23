@@ -1002,7 +1002,6 @@ function _renderCapture(ctx, container) {
   if (_capTimer) { clearInterval(_capTimer); _capTimer = null; }
 
   const refresh = async () => {
-    if (!document.body.contains(card)) { clearInterval(_capTimer); _capTimer = null; return; }
     let st;
     try { st = await ctx.actions.callWS({type:"padspan_ha/capture_status"}); }
     catch { return; }
@@ -1054,7 +1053,14 @@ function _renderCapture(ctx, container) {
   });
 
   refresh();
-  _capTimer = setInterval(refresh, 5000);
+  // Ends once the card has left the page. isConnected (false only when detached), not document.body.contains(card):
+  // the panel draws inside its shadow root, which contains() does not look into, so the card counted as gone from
+  // the first read and never updated. Asked at each tick, not in that first read: it runs while the view is still
+  // being built, before the card is on the page.
+  const timer = _capTimer = setInterval(() => {
+    if (card.isConnected === false) { clearInterval(timer); if (_capTimer === timer) _capTimer = null; return; }
+    refresh();
+  }, 5000);
 }
 
 async function _capList(ctx, host) {

@@ -595,7 +595,8 @@ await tryCase("report: a Look's kind and the way to a room are counted each time
   await pickLook(slot, "Same as Settings (the Atlas's look)");
   await openLook(slot);
   click(menuBtns(slot).find(b => b.textContent === "By the sun: another look after sunset")); await settle(4);
-  const looks = sent.splice(0);
+  // A Look draws the house again (house3d_rebuild, the report's own counter): the Look's words are the ones here.
+  const pickedSent = sent.splice(0), looks = pickedSent.filter(n => n.startsWith("house3d_look:"));
   // Rooms ▾ (the default), then a chip on a screen with the row ticked.
   click(slot.element.querySelector("[data-la3d-rooms]")); await settle(2);
   click(menuBtns(slot).find(x => x.textContent === "Kitchen")); await later(900, 30);
@@ -604,7 +605,7 @@ await tryCase("report: a Look's kind and the way to a room are counted each time
   click(row.element.querySelector('[data-la3d-rchip="main|Den"]')); await later(900, 30);
   LA.releaseLiveAboardSlot("rp-chip");
   const rooms = sent.filter(n => n.startsWith("house3d_rooms:"));
-  const named = [...looks, ...sent].filter(n => /aurora|kitchen|den/i.test(n));
+  const named = [...pickedSent, ...sent].filter(n => /aurora|kitchen|den/i.test(n));
   check("report: a Look's kind and the way to a room are counted each time, never a theme's or a room's name",
     J(looks) === J(["house3d_look:classic", "house3d_look:studio", "house3d_look:theme", "house3d_look:theme", "house3d_look:sun"])
     && J(rooms) === J(["house3d_rooms:list", "house3d_rooms:chip"]) && !named.length && looks.every(n => LA.HOUSE3D_EVENTS.includes(n))

@@ -1394,6 +1394,30 @@ input.lv-preset-name:focus{border-color:rgba(196,181,253,.7);outline:none}
   .lv-wx-ripples{display:none !important}
   .lv-wx-layer{will-change:auto}}
 
+/* The maps' looping marks (graphics review 2026-12-05, item 2): an active
+   radio's blink (views/overview.js, plan_viewer.js), and on the Atlas a motion
+   pulse's glow, a quiet motion sensor's ring, a lit lamp's pool and the air
+   bars (views/iso_lights.js). Each was an SVG <animate>, which the browser
+   runs on the main thread every frame; as CSS opacity or transform it runs on
+   the compositor. The same values, the same durations, linear as SMIL is.
+   Defined here, not in the page's head: the maps sit in shadow roots, and both
+   link this file. A pool's opacity (--lv-o) and the bars' rise (--lv-rise, one
+   gap), and their durations and phases, are set on each element.
+   iso_motion.keepLoopPhase counts each from the page's clock, as SMIL's
+   clock did, so a part a poll puts in again carries on in step. */
+@keyframes lv-loop-blink{0%,100%{opacity:1}50%{opacity:.15}}
+@keyframes lv-loop-glow{0%,100%{opacity:.55}50%{opacity:.2}}
+@keyframes lv-loop-recent{0%,100%{opacity:.5}50%{opacity:.16}}
+@keyframes lv-loop-pool{0%,100%{opacity:var(--lv-o)}50%{opacity:calc(var(--lv-o) * .9)}}
+@keyframes lv-loop-air{from{transform:translateY(0)}to{transform:translateY(var(--lv-rise))}}
+.lv-blink{animation:lv-loop-blink 1.6s linear infinite}
+.lv-glow{animation:lv-loop-glow 1.6s linear infinite}
+.lrecent{animation:lv-loop-recent 3s linear infinite}
+.lv-pool{animation:lv-loop-pool 6s linear infinite}
+.lv-air{animation:lv-loop-air 4.5s linear infinite}
+/* Reduce motion (the device's own setting): each holds its first frame. */
+@media (prefers-reduced-motion:reduce){.lv-blink,.lv-glow,.lrecent,.lv-pool,.lv-air{animation:none}}
+
 /* ── Layout v2 (2026-09-21) ──────────────────────────────────────────
    Reversible trial, gated entirely by .lv-v2 on .lv-mapcard (host.layoutV2 —
    see layoutTierFor in views/lights_map.js). Nothing here ever applies to
@@ -1596,6 +1620,12 @@ input.lv-preset-name:focus{border-color:rgba(196,181,253,.7);outline:none}
 .lv-tablecard{background:linear-gradient(180deg,#101d14 0%,#0d1811 100%);
   border:1px solid rgba(120,190,155,.18);border-radius:16px;padding:12px;
   box-shadow:0 1px 0 rgba(255,255,255,.03) inset}
+/* The Atlas's light index (thousands of nodes in a big house) is painted on its
+   own: a repaint of the map beside it (a poll, a loop) no longer walks and
+   records the whole table again. Nothing in a row reaches past the card (its
+   hints are native titles, its menus native selects). The index only: about
+   ten Mapping cards share .lv-tablecard. */
+.lv-tablecard.lv-index{contain:layout paint}
 .lv-tbl-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px}
 .lv-tbl-title{font-weight:700;font-size:13px;letter-spacing:.01em;color:#e2e8f0}
 /* The index header stays on one line; the builder's light inspector reuses

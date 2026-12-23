@@ -22,7 +22,7 @@
 // three.js never rebuilds a shader), and rebuilds geometry only when the map
 // itself changed. It renders only when something changed, and not at all
 // while the panel is hidden. Any failure — no WebGL, a slow GPU by the
-// frame-time check, a lost GL context, any error — puts the flat Atlas back
+// frame-time check, a lost GL context not given back, any error — puts the flat Atlas back
 // and is counted once (the report's closed words, live_aboard_house.js).
 //
 // What the flat Atlas does, it does here too (part B). Doors, windows and
@@ -33,131 +33,205 @@
 // Something moving by itself (a pulse, a flash, a door swinging) draws on
 // a steady clock, slower on Low; nothing moving, nothing is drawn.
 
-const THREE = await import(`../vendor/three/three.module.min.js${new URL(import.meta.url).search}`);
-const HOUSE = await import(`./live_aboard_house.js${new URL(import.meta.url).search}`);
-const USE = await import(`./live_aboard_use.js${new URL(import.meta.url).search}`);
-// Its words in the panel's language (views/i18n.js; English is the key).
-const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
-// Part C: the 3D file's rules (doors and windows drawn in 3D, a barrier's
-// hinge, swing, sill and head, device heights), read through the host.
-const DRAFT = await import(`./live_aboard_draft.js${new URL(import.meta.url).search}`);
-// The 3D editor (Door, Window, Heights), for those who may place lights.
-const EDIT = await import(`./live_aboard_edit.js${new URL(import.meta.url).search}`);
-const HEIGHTS = await import(`./atlas_heights.js${new URL(import.meta.url).search}`);
-// P2 Furnish: furniture's rules, the pieces drawn and the Furnish tool, and
-// the builders that draw each piece (missing or broken: every piece a box).
-const PIECES = await import(`./live_aboard_pieces.js${new URL(import.meta.url).search}`);
-const FURNISH = await import(`./live_aboard_furnish.js${new URL(import.meta.url).search}`);
-const FURN = await import(`./live_aboard_furniture.js${new URL(import.meta.url).search}`).catch(() => null);
-// The Strip tool: where a strip or a string of lights really goes (its runs),
-// and the tool itself in the editor.
-const RUNS = await import(`./live_aboard_runs.js${new URL(import.meta.url).search}`);
-const STRIP = await import(`./live_aboard_strip.js${new URL(import.meta.url).search}`);
+// The files the 3D view is drawn with, asked for all at once (graphics review item 9, faster first open): each was
+// awaited before the next was even asked for, one round trip after another, about forty in a row before the first
+// frame. Each keeps the ?b= of this file's own address (docs/06_UI_CACHE_BUSTING.md) and its own way of failing: one
+// with a .catch is optional, as it always was; any other one failing fails this module (and the Atlas stays flat), as
+// before. The pattern and the list go in the same order (tests/test_first_open.py holds each pair to the file's
+// exports). The whole tree below this file is named up front as well (first_open.js): what the 3D view loads beyond
+// what the flat Atlas has already, so the files two and three levels down are not found one level at a time either.
+// Only from here, so only where 3D really opens; tests/test_first_open.py works the list out from the imports.
+const _FIRST_OPEN = [
+  "vendor/three/three.module.min.js", "views/live_aboard_house.js", "views/live_aboard_use.js",
+  "views/live_aboard_draft.js", "views/live_aboard_edit.js", "views/atlas_heights.js",
+  "views/live_aboard_pieces.js", "views/live_aboard_furnish.js", "views/live_aboard_furniture.js",
+  "views/live_aboard_runs.js", "views/live_aboard_strip.js", "views/live_aboard_weather.js",
+  "views/live_aboard_showcase.js", "views/view_tone.js", "views/live_aboard_studio.js",
+  "views/live_aboard_looks.js", "views/live_aboard_rooms.js", "views/live_aboard_where.js", "views/live_aboard_devices.js",
+  "views/live_aboard_tracked.js", "views/people_trails.js", "views/live_aboard_marks.js",
+  "views/live_aboard_motion.js", "views/live_aboard_raised.js", "views/live_aboard_panel.js",
+  "views/live_aboard_show.js", "views/live_aboard_edgecut.js", "views/live_aboard_director.js",
+  "views/person_home.js", "views/live_aboard_fps.js", "views/live_aboard_walk.js", "views/live_aboard_storey.js",
+  "views/live_aboard_finish.js", "views/fabric_compass.js", "views/figure_body.js", "views/device_name.js",
+  "views/room_spot.js", "views/placed.js",
+];
+// What is not the 3D view's own (the panel's modules: its words, the Atlas's code, the cards it shares) is asked for
+// under the page's stamp, never this view's &retry=n: after a failed download only the 3D view's own files are
+// asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad). One of those that failed is asked
+// for under this view's own address instead, so a retry heals it as well (lights_map.js _laQ).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
+// And how long the 3D view took to open on a page that opened on it (first_open.js loadWord: client_load).
+let FIRST_OPEN = null;
+import(`../first_open.js${_shared}`).then(m => { FIRST_OPEN = m; m.preloadFiles(_FIRST_OPEN); }).catch(() => {});
+const [
+  THREE,
+  HOUSE,
+  USE,
+  { t, tn },
+  DRAFT,
+  EDIT,
+  HEIGHTS,
+  PIECES,
+  FURNISH,
+  FURN,
+  RUNS,
+  STRIP,
+  AW,
+  WEATHER,
+  LOOKS,
+  TONE,
+  STUDIO,
+  LOOKPICK,
+  ROOMS,
+  { airQualityWord, airQualityBadness },
+  { withoutGone, isTapLight, roomAggregate, openRoomSheet, HOLD_MS },
+  WHERE,
+  KEYS,
+  DEVICES,
+  TRACKED,
+  TRAILS,
+  SCREEN,
+  MARKS,
+  MOTION,
+  RAISED,
+  PANEL,
+  SHOW,
+  EDGE,
+  SCENES,
+  DIRECTOR,
+  PERSON_HOME,
+  FPS,
+  WALK,
+  STOREY,
+  SURF,
+  FIN,
+] = await Promise.all([
+  import(`../vendor/three/three.module.min.js${new URL(import.meta.url).search}`),
+  import(`./live_aboard_house.js${new URL(import.meta.url).search}`),
+  import(`./live_aboard_use.js${new URL(import.meta.url).search}`),
+  // Its words in the panel's language (views/i18n.js; English is the key).
+  import(`./i18n.js${_shared}`).catch(() => import(`./i18n.js${new URL(import.meta.url).search}`)),
+  // Part C: the 3D file's rules (doors and windows drawn in 3D, a barrier's
+  // hinge, swing, sill and head, device heights), read through the host.
+  import(`./live_aboard_draft.js${new URL(import.meta.url).search}`),
+  // The 3D editor (Door, Window, Heights), for those who may place lights.
+  import(`./live_aboard_edit.js${new URL(import.meta.url).search}`),
+  import(`./atlas_heights.js${new URL(import.meta.url).search}`),
+  // P2 Furnish: furniture's rules, the pieces drawn and the Furnish tool, and
+  // the builders that draw each piece (missing or broken: every piece a box).
+  import(`./live_aboard_pieces.js${new URL(import.meta.url).search}`),
+  import(`./live_aboard_furnish.js${new URL(import.meta.url).search}`),
+  import(`./live_aboard_furniture.js${new URL(import.meta.url).search}`).catch(() => null),
+  // The Strip tool: where a strip or a string of lights really goes (its runs),
+  // and the tool itself in the editor.
+  import(`./live_aboard_runs.js${new URL(import.meta.url).search}`),
+  import(`./live_aboard_strip.js${new URL(import.meta.url).search}`),
+  // P8 atmosphere: rain and snow (the flat Atlas's own weather, drawn here).
+  // Optional: a module that fails to load leaves the house as it was.
+  // The flat Atlas's rain decision, for the open-window alert (optional too).
+  import(`./atlas_weather.js${_shared}`).catch(() => null),
+  import(`./live_aboard_weather.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_weather failed to load", err); return null; }),
+  // And the Atlas's Showcase look as this view's lighting (optional too).
+  import(`./live_aboard_showcase.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_showcase failed to load", err); return null; }),
+  // The Studio look (atlas_3d_look "studio"): a sky, a stage and soft light
+  // round Live Aboard's own colours (optional too: missing, Studio is its own look).
+  // Classic's highlights rolled off, lit surfaces only (view_tone.js); without it, Classic as it always was.
+  import(`./view_tone.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: view_tone failed to load", err); return null; }),
+  import(`./live_aboard_studio.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_studio failed to load", err); return null; }),
+  // Views ▾ → Look (live_aboard_looks.js): this screen's own look over Settings',
+  // and another after sunset (optional too: missing, Settings' look as ever).
+  import(`./live_aboard_looks.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_looks failed to load", err); return null; }),
+  // The room chips along the top and a room's panel beside the house
+  // (live_aboard_rooms.js; optional too: missing, no chips, and a room opens the Atlas's sheet).
+  import(`./live_aboard_rooms.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_rooms failed to load", err); return null; }),
+  // The Atlas's own word for the air (its room sheet's "Air Good").
+  import(`./light_codes.js${_shared}`),
+  // The heights in Live Aboard's file no view reads (out of date: the map's).
+  import(`./lights_map.js${_shared}`),
+  // "Where your house is" (live_aboard_where.js): the card a hold on the compass opens (optional: missing, a hold is a tap).
+  import(`./live_aboard_where.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_where failed to load", err); return null; }),
+  // The focus back on a menu's button when it closes (dialog_keys.js). Optional.
+  import(`./dialog_keys.js${_shared}`).catch(() => null),
+  // P5: furniture that is a device behaves like it (optional too: missing, the
+  // pieces are only furniture and the fixtures stay where they are).
+  import(`./live_aboard_devices.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_devices failed to load", err); return null; }),
+  // P6: beacons, scanners and people where PadSpan tracks them (optional too).
+  import(`./live_aboard_tracked.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_tracked failed to load", err); return null; }),
+  // Trails: where each person and tag went in the last half hour, from
+  // Traceback's own history (optional too: missing, no Trails in the menu).
+  import(`./people_trails.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: people_trails failed to load", err); return null; }),
+  // The screen's rules, shared with the flat Atlas (the map alone, full screen).
+  import(`./atlas_screen.js${_shared}`).catch(() => import(`./atlas_screen.js${new URL(import.meta.url).search}`)),
+  // The Atlas's other devices (leak sensors, locks), its codes and its class
+  // chips (optional too: missing, the house is as it was).
+  import(`./live_aboard_marks.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_marks failed to load", err); return null; }),
+  // Motion (live_aboard_motion.js): the ring, the room's glow, the sensor, its
+  // marker and coverage, the Motion chip (optional: missing, motion is drawn
+  // as it was).
+  import(`./live_aboard_motion.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_motion failed to load", err); return null; }),
+  // What stands on a line keeps clear of the words (live_aboard_raised.js)
+  // (optional: missing, each stands at its real height).
+  import(`./live_aboard_raised.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_raised failed to load", err); return null; }),
+  // The wall panel (live_aboard_panel.js): a home view it goes back to, Follow,
+  // the People chip, the two switches in Views ▾ (optional: missing, as it was).
+  import(`./live_aboard_panel.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_panel failed to load", err); return null; }),
+  // The ⋯ list, "Show on this screen" (live_aboard_show.js): what this screen
+  // draws, item by item (optional: missing, everything shows as it was).
+  import(`./live_aboard_show.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_show failed to load", err); return null; }),
+  // Edgecut (live_aboard_edgecut.js): the ⋯ list's line, the rooms filling the
+  // screen edge to edge (optional: missing, the house is framed as ever).
+  import(`./live_aboard_edgecut.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_edgecut failed to load", err); return null; }),
+  // The scene row (scene_row.js): the host's scenes and one-floor presets as
+  // small maps along the top of the bottom bar (optional: missing, no row).
+  import(`./scene_row.js${_shared}`)
+    .catch(err => { console.warn("PadSpan: scene_row failed to load", err); return null; }),
+  // The director (live_aboard_director.js): on the sidebar, the camera flies to
+  // a doorbell, door or alarm that went off (optional: missing, nothing does).
+  import(`./live_aboard_director.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_director failed to load", err); return null; }),
+  // Is a person home (person_home.js): the director's "Arrived home" asks it
+  // with the rooms and zones this view knows (missing: the director's own).
+  import(`./person_home.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: person_home failed to load", err); return null; }),
+  // The frame-rate readout (live_aboard_fps.js), Settings → Live Aboard →
+  // Frame rate, this browser only (optional: missing, there is no readout).
+  import(`./live_aboard_fps.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_fps failed to load", err); return null; }),
+  // Walk-through (live_aboard_walk.js): the house at eye height, walked with the
+  // keys or a stick, walls and closed doors in the way, stairs between floors
+  // (optional: missing, there is no Walk).
+  import(`./live_aboard_walk.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_walk failed to load", err); return null; }),
+  // The house itself (live_aboard_storey.js): a solid floor under each storey,
+  // the roof, the openings stairs cut, how a door with no sensor stands
+  // (optional: missing, the house is drawn as it was).
+  import(`./live_aboard_storey.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_storey failed to load", err); return null; }),
+  // An outdoor room's surface (outdoor_space.js): grey paving tiles, laid from its own corner.
+  import(`./outdoor_space.js${_shared}`)
+    .catch(err => { console.warn("PadSpan: outdoor_space failed to load", err); return null; }),
+  // Floors and walls chosen in Furnish (live_aboard_finish.js): a room's floor
+  // material and wall colours, a floor's outside walls; drawn in Classic and
+  // Studio. The draft's module loads it too, so it is never missing here.
+  import(`./live_aboard_finish.js${new URL(import.meta.url).search}`),
+]);
 const NO_FILE = DRAFT.ownedOf(null);
-// P8 atmosphere: rain and snow (the flat Atlas's own weather, drawn here).
-// Optional: a module that fails to load leaves the house as it was.
-// The flat Atlas's rain decision, for the open-window alert (optional too).
-const AW = await import(`./atlas_weather.js${new URL(import.meta.url).search}`).catch(() => null);
-const WEATHER = await import(`./live_aboard_weather.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_weather failed to load", err); return null; });
-// And the Atlas's Showcase look as this view's lighting (optional too).
-const LOOKS = await import(`./live_aboard_showcase.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_showcase failed to load", err); return null; });
-// The Studio look (atlas_3d_look "studio"): a sky, a stage and soft light
-// round Live Aboard's own colours (optional too: missing, Studio is its own look).
-// Classic's highlights rolled off, lit surfaces only (view_tone.js); without it, Classic as it always was.
-const TONE = await import(`./view_tone.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: view_tone failed to load", err); return null; });
-const STUDIO = await import(`./live_aboard_studio.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_studio failed to load", err); return null; });
-// Views ▾ → Look (live_aboard_looks.js): this screen's own look over Settings',
-// and another after sunset (optional too: missing, Settings' look as ever).
-const LOOKPICK = await import(`./live_aboard_looks.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_looks failed to load", err); return null; });
-// The room chips along the top and a room's panel beside the house
-// (live_aboard_rooms.js; optional too: missing, no chips, and a room opens the Atlas's sheet).
-const ROOMS = await import(`./live_aboard_rooms.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_rooms failed to load", err); return null; });
-// The Atlas's own word for the air (its room sheet's "Air Good").
-const { airQualityWord, airQualityBadness } = await import(`./light_codes.js${new URL(import.meta.url).search}`);
-// The heights in Live Aboard's file no view reads (out of date: the map's).
-const { withoutGone, isTapLight, roomAggregate, openRoomSheet, HOLD_MS } = await import(`./lights_map.js${new URL(import.meta.url).search}`);
-// "Where your house is" (live_aboard_where.js): the card a hold on the compass opens (optional: missing, a hold is a tap).
-const WHERE = await import(`./live_aboard_where.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_where failed to load", err); return null; });
-// The focus back on a menu's button when it closes (dialog_keys.js). Optional.
-const KEYS = await import(`./dialog_keys.js${new URL(import.meta.url).search}`).catch(() => null);
-// P5: furniture that is a device behaves like it (optional too: missing, the
-// pieces are only furniture and the fixtures stay where they are).
-const DEVICES = await import(`./live_aboard_devices.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_devices failed to load", err); return null; });
-// P6: beacons, scanners and people where PadSpan tracks them (optional too).
-const TRACKED = await import(`./live_aboard_tracked.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_tracked failed to load", err); return null; });
-// Trails: where each person and tag went in the last half hour, from
-// Traceback's own history (optional too: missing, no Trails in the menu).
-const TRAILS = await import(`./people_trails.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: people_trails failed to load", err); return null; });
-// The screen's rules, shared with the flat Atlas (the map alone, full screen).
-const SCREEN = await import(`./atlas_screen.js${new URL(import.meta.url).search}`);
-// The Atlas's other devices (leak sensors, locks), its codes and its class
-// chips (optional too: missing, the house is as it was).
-const MARKS = await import(`./live_aboard_marks.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_marks failed to load", err); return null; });
-// Motion (live_aboard_motion.js): the ring, the room's glow, the sensor, its
-// marker and coverage, the Motion chip (optional: missing, motion is drawn
-// as it was).
-const MOTION = await import(`./live_aboard_motion.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_motion failed to load", err); return null; });
-// What stands on a line keeps clear of the words (live_aboard_raised.js)
-// (optional: missing, each stands at its real height).
-const RAISED = await import(`./live_aboard_raised.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_raised failed to load", err); return null; });
-// The wall panel (live_aboard_panel.js): a home view it goes back to, Follow,
-// the People chip, the two switches in Views ▾ (optional: missing, as it was).
-const PANEL = await import(`./live_aboard_panel.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_panel failed to load", err); return null; });
-// The ⋯ list, "Show on this screen" (live_aboard_show.js): what this screen
-// draws, item by item (optional: missing, everything shows as it was).
-const SHOW = await import(`./live_aboard_show.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_show failed to load", err); return null; });
-// Edgecut (live_aboard_edgecut.js): the ⋯ list's line, the rooms filling the
-// screen edge to edge (optional: missing, the house is framed as ever).
-const EDGE = await import(`./live_aboard_edgecut.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_edgecut failed to load", err); return null; });
-// The scene row (scene_row.js): the host's scenes and one-floor presets as
-// small maps along the top of the bottom bar (optional: missing, no row).
-const SCENES = await import(`./scene_row.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: scene_row failed to load", err); return null; });
-// The director (live_aboard_director.js): on the sidebar, the camera flies to
-// a doorbell, door or alarm that went off (optional: missing, nothing does).
-const DIRECTOR = await import(`./live_aboard_director.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_director failed to load", err); return null; });
-// Is a person home (person_home.js): the director's "Arrived home" asks it
-// with the rooms and zones this view knows (missing: the director's own).
-const PERSON_HOME = await import(`./person_home.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: person_home failed to load", err); return null; });
-// The frame-rate readout (live_aboard_fps.js), Settings → Live Aboard →
-// Frame rate, this browser only (optional: missing, there is no readout).
-const FPS = await import(`./live_aboard_fps.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_fps failed to load", err); return null; });
-// Walk-through (live_aboard_walk.js): the house at eye height, walked with the
-// keys or a stick, walls and closed doors in the way, stairs between floors
-// (optional: missing, there is no Walk).
-const WALK = await import(`./live_aboard_walk.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_walk failed to load", err); return null; });
-// The house itself (live_aboard_storey.js): a solid floor under each storey,
-// the roof, the openings stairs cut, how a door with no sensor stands
-// (optional: missing, the house is drawn as it was).
-const STOREY = await import(`./live_aboard_storey.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_storey failed to load", err); return null; });
-// An outdoor room's surface (outdoor_space.js): grey paving tiles, laid from its own corner.
-const SURF = await import(`./outdoor_space.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: outdoor_space failed to load", err); return null; });
-// Floors and walls chosen in Furnish (live_aboard_finish.js): a room's floor
-// material and wall colours, a floor's outside walls; drawn in Classic and
-// Studio. The draft's module loads it too, so it is never missing here.
-const FIN = await import(`./live_aboard_finish.js${new URL(import.meta.url).search}`);
 
 // West Coast Forest's trees (live_aboard_forest.js): fetched the first time a
 // view follows the Atlas with that theme on (syncForest); otherwise never.
@@ -167,7 +241,7 @@ export const HOUSE3D_EVENTS = HOUSE.HOUSE3D_EVENTS;
 export const HOUSE3D_FALLBACK_KINDS = HOUSE.HOUSE3D_FALLBACK_KINDS;
 /** Add data via plans with no 3D on this device: the list, in `box` (live_aboard_plans.js, loaded on this one click). */
 export async function openPlansList(box, host){
-  const PLANS = await import(`./live_aboard_plans.js${new URL(import.meta.url).search}`);
+  const PLANS = await import(`./live_aboard_plans.js${_shared}`);
   return PLANS.openPlansList(box, { ...host, DRAFT, PIECES, FURN });
 }
 
@@ -204,6 +278,10 @@ const DOOR_OPEN = 85 * D2R, WINDOW_OPEN = 50 * D2R, SWING_MS = 650;
 // bars) is drawn still, so a house at rest draws nothing at all.
 const AMBIENT_MS = { high: 33, low: 66 };
 const LIVE_MS = 5000;
+// A wall whose night dim is on, where its setting asks for it (Settings → Wall screens, wall_night_low_fps, off
+// unless set; wall_mode.js marks the page data-wall-low-fps): whatever moves by itself, on whichever clock above,
+// draws no oftener than this, about 10 a second. By day, and on any other screen, the clocks are as they are.
+const NIGHT_MS = 100;
 const meanOf = (v) => v.slice(1).reduce((a, x, i) => a + (x + v[i]) / 2, 0) / (v.length - 1);
 const STILL = { active: meanOf(HOUSE.MOTION_PULSE.fill), recent: meanOf(HOUSE.MOTION_RECENT.op) };   // a pulse's, a breath's mean
 const PICK_R = 22;                         // a device's reach for a tap (the Atlas's 44 px target)
@@ -280,10 +358,11 @@ const OWN_WALL_M = 0.5;
 // The wall is the page (the Atlas element carries data-wall), not the card,
 // so it holds when the view leaves the card for the whole screen. Read once
 // per window size (it is asked every frame), and only once the view is on
-// the page: before that it can't see the wall it is in.
-const onWallPage = (el) => {
+// the page: before that it can't see the wall it is in. `attr`: another of
+// the wall's marks on the page (wall_mode.js), such as data-wall-low-fps.
+const onWallPage = (el, attr = "data-wall") => {
   const rn = el && el.getRootNode ? el.getRootNode() : null;
-  return !!(rn && rn.host && rn.host.hasAttribute && rn.host.hasAttribute("data-wall"));
+  return !!(rn && rn.host && rn.host.hasAttribute && rn.host.hasAttribute(attr));
 };
 const wallUiOf = (() => {
   const seen = new Map();   // property -> [key, value]
@@ -520,6 +599,24 @@ const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vect
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _white = new THREE.Color(1, 1, 1);
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+/** What some piece of work was last done from, as a list of numbers: begin(), put() each, then changed() says whether
+ *  they differ from the last time (and keeps them). Kept between frames, so a frame that checks makes no garbage. */
+function changeKey(){
+  let now = new Float64Array(256), was = new Float64Array(256), n = 0, wasN = -1;
+  return {
+    begin(){ n = 0; },
+    put(v){ if (n === now.length) { const a = new Float64Array(n * 2); a.set(now); now = a; } now[n++] = v; },
+    putMatrix(m){ const e = m.elements; for (let i = 0; i < 16; i++) this.put(e[i]); },
+    changed(){
+      let same = n === wasN;
+      for (let i = 0; same && i < n; i++) same = now[i] === was[i];
+      if (same) return false;
+      const t = was; was = now; now = t; wasN = n;
+      return true;
+    },
+    forget(){ wasN = -1; },
+  };
+}
 function compose(x, y, z, yaw, sx, sy, sz){
   _q.setFromAxisAngle(Y_AXIS, yaw); _p.set(x, y, z); _s.set(sx, sy, sz);
   return _m.compose(_p, _q, _s);
@@ -626,16 +723,34 @@ function pavingGeometry(shapes, frame, tileM = null){
   return g.rotateX(Math.PI / 2);
 }
 
+// A lost GL context (a driver reset, sleep and wake, a GPU under pressure) is given back by the browser, and three.js
+// uploads the whole scene again by itself: the view waits for that, drawing nothing meanwhile, and falls back to the
+// flat Atlas only at the first poll RESTORE_MS after it went (lights_map.js then makes the view afresh on a later
+// poll). A loss within LOST_EARLY_MS of the view starting means the GPU could not cope with the start itself
+// (.lostEarly): the host keeps that for the browser session, and Auto starts on Low the next time (p.lighter); a later
+// loss never counts. Not on a wall, where High at every pixel comes first (the owner's rule of
+// 0.38.216).
+const RESTORE_MS = 15000, LOST_EARLY_MS = 20000;
+
 function createSlot(slotKey){
   // ── the long-lived element ────────────────────────────────────────────────
   let root = null, canvas = null, bar = null, rose = null, roseDeg = null;
   let renderer = null, scene = null, camera = null;
   let failed = null;                       // the fallback kind, once failed (for this page load)
+  let lost = null, startedAt = 0;          // lost: the context lost, until given back ({at, clear, alpha}); startedAt: start()'s time
+  let lostEarly = false, lighter = false;  // a loss in the first LOST_EARLY_MS; the host's "start lighter" (p.lighter)
   let stage = null;                        // the flat stage hidden while this shows
   let send = null;                         // the host's report sender (closed words only)
   let touchCb = null;                      // the card's "the map was touched" (closes an open drawer)
   let observers = [];
   let frames = 0, pending = false, dirty = true, visible = true, drawnW = 0, drawnH = 0;
+  // The report's graphics counters (live_aboard_house.js GFX_EVENTS): each display frame's number (rafN) for the runs
+  // of frames drawn back to back, what moves by itself now (liveKinds, liveRate) for its runs, a full rebuild's own
+  // block until the frame that draws it (rebuildMs), the try this view was made for (retryFrom: lights_map.js
+  // _laHeal, p.retry), and whether the page opened on it (loadArmed: client_load:atlas_3d at its first frame).
+  let rafN = 0, rebuildMs = null, retryFrom = null, loadArmed = false, liveKinds = {};
+  const count3d = (name) => HOUSE.countHouse3d(name, send);
+  const frameRun = HOUSE.frameRuns(count3d), ambient = HOUSE.ambientRuns(count3d);
   let fpsUi = null;                        // the frame-rate readout, while this screen has it on
   // The house, as drawn: shell (floors, rooms, walls) and fixtures.
   let shellSig = null, lightsSig = null, house = null, floorsUi = [], lights = [];
@@ -850,6 +965,7 @@ function createSlot(slotKey){
   }
   function teardown(){
     rawP = null;                                             // the Plans tool closing with the view has nothing to draw again
+    try { frameRun.end(); ambient.end(performance.now()); } catch (_) { /* the report must never be the error */ }
     try { endSpin(false); hidePill(); dropPointers(); endScreen(); closeWhere(); } catch (_) { /* nothing to undo */ }
     try { if (use) use.dispose(); } catch (_) { /* gone with the view */ }
     use = null;
@@ -888,7 +1004,7 @@ function createSlot(slotKey){
     layer = null; furnishP = null; topCb = null; plansP = null;
     for (const o of observers) { try { o(); } catch (_) { /* gone */ } }
     observers = [];
-    disposeList(shellRes); disposeList(lightRes); disposeList(sensorRes); disposeList(audioRes);
+    disposeList(shellRes); disposeList(lightRes); disposeList(sensorRes); disposeList(audioRes); letGo(true);
     shellRes = []; lightRes = []; sensorRes = []; audioRes = []; audioUi = []; audioKey = null;
     // three.js gives every sprite (a readout, a room's name) one geometry for
     // the whole page, and each renderer that drew one hangs a listener on it
@@ -914,6 +1030,16 @@ function createSlot(slotKey){
     // Nothing of the host's is kept: its card, its data, its callbacks.
     lastP = null; apiOf = null; apiNow = null; lbe = {}; stage = null; send = null; touchCb = null; saveNorthCb = null;
   }
+  // The first error caught in the view ({from: "guard" | "attach", error}), kept beside .failed where the host reads
+  // why 3D stopped, and said once in the console: before, a throw turned 3D off and left no trace of where.
+  let firstError = null;
+  function failOn(from, err){
+    if (!firstError) {
+      firstError = { from, error: err };
+      try { console.warn(`PadSpan: Live Aboard stopped with an error (${from})`, err); } catch (_) { /* no console */ }
+    }
+    fail("error");
+  }
   function fail(kind){
     if (failed) return;
     failed = HOUSE3D_FALLBACK_KINDS.includes(kind) ? kind : "error";
@@ -922,12 +1048,30 @@ function createSlot(slotKey){
     // can be told from a very big house in the report.
     const nRooms = Object.keys((lastP && lastP.model && lastP.model.room_geometry_m) || {}).length;
     HOUSE.countHouse3dOnce(`house3d_fallback_size:${nRooms < 20 ? "lt20" : nRooms < 60 ? "20_60" : nRooms < 150 ? "60_150" : "gt150"}`, send);
+    // A try made for this view (lights_map.js _laHeal) that stopped again.
+    if (retryFrom) { count3d(`house3d_retry:${retryFrom}:fail`); retryFrom = null; }
     showFlat();
     teardown();
   }
-  const guard = (fn) => function(...a){ try { return fn.apply(this, a); } catch (_) { fail("error"); return undefined; } };
+  const guard = (fn) => function(...a){ try { return fn.apply(this, a); } catch (e) { failOn("guard", e); return undefined; } };
   function disposeList(list){
     for (const r of list || []) { try { r.dispose(); } catch (_) { /* best effort */ } }
+  }
+  // What a rebuild throws away (a floor chosen, All again, a light added) is let go only once the new house has been
+  // drawn (frame): three.js deletes a GPU program when the last material using it goes, so letting the old ones go
+  // first made the new house compile the same programs again (12 a floor switch, a freeze of up to half a second).
+  // Drawn first, the new materials take the programs over. Its materials (small; the geometries and pictures go at
+  // once) are kept one rebuild longer, so going back (All, then a floor, then All) finds the programs only the other
+  // view uses still there. teardown (all) lets go of everything at once.
+  let retired = [], held = [];
+  function retire(list){ for (const r of list || []) retired.push(r); }
+  function letGo(all = false){
+    if (!retired.length && !all) return;
+    const was = retired;
+    retired = [];
+    disposeList(held);
+    held = all ? [] : was.filter(r => r && r.isMaterial);
+    disposeList(all ? was : was.filter(r => !(r && r.isMaterial)));
   }
 
   // ── start: WebGL or nothing ───────────────────────────────────────────────
@@ -1753,9 +1897,34 @@ function createSlot(slotKey){
     renderer = new THREE.WebGLRenderer({ canvas, context: gl });
     renderer.setClearColor(BG, 1);
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    const onLost = () => fail("context_lost");
+    renderer.shadowMap.autoUpdate = false;                   // drawn again only when it can have changed (shadowsNow)
+    // Lost: three.js has already asked the browser for it back (its own listener, added first, calls preventDefault).
+    // Nothing is drawn until then; the clear colour, which three.js sets anew, is kept to be put back.
+    startedAt = performance.now();
+    const onLost = () => {
+      if (failed || lost) return;
+      const now = performance.now();
+      if (now - startedAt < LOST_EARLY_MS) lostEarly = true;
+      lost = { at: now, clear: renderer.getClearColor(new THREE.Color()), alpha: renderer.getClearAlpha() };
+    };
+    // Given back: three.js has uploaded everything again; the view draws it, and a frame-time check that the loss cut
+    // short starts again.
+    const onRestored = guard(() => {
+      if (!lost || failed) return;
+      renderer.setClearColor(lost.clear, lost.alpha);
+      shadowKey.forget();                                    // the shadow map's picture went with the context
+      lost = null;
+      HOUSE.countHouse3dOnce("house3d_context_restored", send);
+      quality.last = 0; quality.t0 = 0; quality.intervals = [];
+      requestRender();
+    });
     canvas.addEventListener("webglcontextlost", onLost);
-    observers.push(() => canvas.removeEventListener("webglcontextlost", onLost));
+    canvas.addEventListener("webglcontextrestored", onRestored);
+    observers.push(() => {
+      canvas.removeEventListener("webglcontextlost", onLost);
+      canvas.removeEventListener("webglcontextrestored", onRestored);
+      lost = null;
+    });
     buildRoot();
     canvas.setAttribute("role", "img");
     canvas.setAttribute("aria-label", t("Live Aboard"));
@@ -1763,6 +1932,7 @@ function createSlot(slotKey){
     scene = new THREE.Scene();
     scene.background = new THREE.Color(BG);
     scene.fog = new THREE.Fog(BG, 140, 420);
+    scene.onBeforeRender = shadowsNow;                       // three.js calls it with the house's matrices up to date
     camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 700);
     makeShared();
     hemi = new THREE.HemisphereLight(0xe6edf6, 0x3a342c, 1.6);
@@ -1821,13 +1991,13 @@ function createSlot(slotKey){
       seats: (F) => (PIECES && PIECES.seatSpots ? PIECES.seatSpots(piecesNow(viewData().pieces), F.fl.id, (f) => (house && house.canon ? house.canon(f) : String(f))) : []),
       canon: (fid) => (house && house.canon ? house.canon(fid) : String(fid)),
       canonAt: (fid, x, y) => (house && house.canonAt ? house.canonAt(fid, x, y) : (house && house.canon ? house.canon(fid) : String(fid))),
-      quality: () => (profileOf().pbr ? "high" : "low"), floorAbove,
+      quality: () => (profileOf().pbr ? "high" : "low"), floorAbove, still: HOUSE.prefersStill,
       fadeOf: TRAILS ? TRAILS.fadeOf : null, colourOf: TRAILS ? TRAILS.trailColour : null }) : null;
-    marks = MARKS ? MARKS.createMarkLayer({ THREE, quality: () => (profileOf().pbr ? "high" : "low") }) : null;
+    marks = MARKS ? MARKS.createMarkLayer({ THREE, quality: () => (profileOf().pbr ? "high" : "low"), retire }) : null;
     // Under the roof while it shows is hidden too (a marker, a code).
     const hidden = (v) => blocked(v) || !!(storeyL && storeyL.hides(v.x, v.z, v.y));
     codes = MARKS ? MARKS.createCodeLayer({ THREE, behind: hidden }) : null;
-    motionL = MOTION ? MOTION.createMotionLayer({ THREE, quality: () => (profileOf().pbr ? "high" : "low"), behind: hidden,
+    motionL = MOTION ? MOTION.createMotionLayer({ THREE, quality: () => (profileOf().pbr ? "high" : "low"), behind: hidden, retire,
       dim: (eid) => dimOf(eid), dimK: MARKS ? MARKS.DIM_K : 0.22, floorAbove,
       bare: (F, room) => { const i = F.rooms.indexOf(room); return F.bare && i >= 0 ? F.bare[i] : 0; },
       built: () => { if (raisedL) raisedL.forget(); },
@@ -1873,7 +2043,7 @@ function createSlot(slotKey){
       FIN,                                                   // Furnish's floors and walls (live_aboard_finish.js)
       STRIP, RUNS,                                           // the Strip tool (lights laid out along their runs)
       // Add data via plans (live_aboard_plans.js, experimental): loaded only when the editor asks (the master switch on).
-      loadPlans: () => import(`./live_aboard_plans.js${new URL(import.meta.url).search}`),
+      loadPlans: () => import(`./live_aboard_plans.js${_shared}`),
       // Its vetting map: stairs drawn at their real rise, a floor by the view's name for it, the flight to an item, north for "1.4 m east".
       recipeOf: (p) => stairRecipe(p), canon: (fid) => (house && house.canon ? house.canon(fid) : String(fid)), flySpot: (F, x, y, span, pad) => flySpot(F, x, y, span, pad),
       bearing: () => bearingNow(), quiet: (on) => setQuiet(on),
@@ -1942,8 +2112,12 @@ function createSlot(slotKey){
       ringGeo: new THREE.RingGeometry(0.93, 1, 48).rotateX(-Math.PI / 2),
       barsTex: barsTexture(),
       poolGeo: new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2),
+      // Every flat see-through surface seen from both sides (a pool, a wash, a ring, paving, a finish, the contact
+      // shade, a tint, a mark; in every module) is drawn once: forceSinglePass. Otherwise three.js draws such a
+      // material twice a frame, back faces then front, working out its GPU settings each time; that order matters
+      // only inside a closed shape (the storey's shell, live_aboard_storey.js, keeps it). Same picture.
       poolMat: new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }),
+        side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }),
       haloMats: {},
       // A wash: a quad from its line (y = 0) out to y = 1.
       washGeo: new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0),
@@ -1952,7 +2126,7 @@ function createSlot(slotKey){
     };
     for (const [k, map] of [["fade", washTexture(false)], ["scallop", washTexture(true)], ["round", glowTex]]) {
       shared.washMats[k] = new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+        side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
     }
     for (const k of Object.keys(HALO)) {
       shared.haloMats[k] = new THREE.PointsMaterial({ size: HALO[k] / Math.tan(FOV / 2 * D2R), map: glowTex, vertexColors: true,
@@ -2011,7 +2185,7 @@ function createSlot(slotKey){
   function floorMarkMat(){
     return shared.floorMark || (shared.floorMark = { geo: new THREE.RingGeometry(0.55, 1, 24).rotateX(-Math.PI / 2),
       mat: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide,
-                                         polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }) });
+                                         forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }) });
   }
   /** The paving's joints and texture: one small repeating picture made here
    *  (nothing downloaded), clear but for a thin line along two edges of each
@@ -2028,7 +2202,7 @@ function createSlot(slotKey){
     const t = new THREE.CanvasTexture(c);
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
     return (shared.pavingMat = new THREE.MeshLambertMaterial({ map: t, color: SURF.PAVER_JOINT, transparent: true, depthWrite: false,
-      side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -3 }));
+      side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -3 }));
   }
   /** A floor material's lines (live_aboard_finish.js MATERIALS), drawn here in
    *  code like the paving's, no picture fetched: clear but for its joints in
@@ -2059,7 +2233,7 @@ function createSlot(slotKey){
     const t = new THREE.CanvasTexture(c);
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
     return (shared[key] = new THREE.MeshLambertMaterial({ map: t, color: M.joint, transparent: true, depthWrite: false,
-      side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -3 }));
+      side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -3 }));
   }
   /** A painted wall's two colours as its box takes them (HOUSE.wallElements'
    *  pos, neg, out; front: the box's +z face is on the wall's normal side):
@@ -2095,7 +2269,7 @@ function createSlot(slotKey){
     if (use && !use.pressing) use.clear();            // what it marked is gone
     for (const F of floorsUi) scene.remove(F.group);
     if (ground) { scene.remove(ground); scene.remove(gridLines); ground = null; gridLines = null; }
-    disposeList(shellRes); shellRes = [];
+    retire(shellRes); shellRes = [];
     clearLights();
     floorsUi = [];
   }
@@ -2292,7 +2466,7 @@ function createSlot(slotKey){
         const eg = edgeRibbons(per.rooms, fl.elev + 0.012, atlas);
         if (eg) {
           const edgeMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthWrite: false,
-                                                        side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 });
+                                                        side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 });
           shellRes.push(eg, edgeMat);
           F.edges = new THREE.Mesh(eg, edgeMat);
           F.edges.visible = false;
@@ -2854,7 +3028,7 @@ function createSlot(slotKey){
     g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(idx);
     const m = new THREE.MeshBasicMaterial({ color: 0x000000, map: shared.aoTex, transparent: true, depthWrite: false,
-      side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+      side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
     shellRes.push(g, m);
     const mesh = new THREE.Mesh(g, m);
     mesh.renderOrder = 1;
@@ -3114,7 +3288,7 @@ function createSlot(slotKey){
   // ── the lights ────────────────────────────────────────────────────────────
   function clearLights(){
     for (const F of floorsUi) { if (F.lightGroup) F.group.remove(F.lightGroup); F.lightGroup = null; for (const P of F.pieces) P.lights = []; }
-    disposeList(lightRes); lightRes = [];
+    retire(lightRes); lightRes = [];
     lights = [];
   }
   function buildLights(h){
@@ -3330,7 +3504,7 @@ function createSlot(slotKey){
   /** Turn the fans that run, on the clock (t: performance.now()). */
   let fanLast = null;
   function turnFans(t){
-    const now = lights.filter(L => L.spin && L.spin.rps > 0 && L.F.group.visible && L.F.houses);
+    const now = HOUSE.prefersStill() ? [] : lights.filter(L => L.spin && L.spin.rps > 0 && L.F.group.visible && L.F.houses);   // reduced motion: they stand
     if (!now.length) { fanLast = null; return; }               // starting again: no leap for the time at rest
     const dt = fanLast === null ? 0 : Math.min(0.25, Math.max(0, (t - fanLast) / 1000));
     fanLast = t;
@@ -3511,7 +3685,7 @@ function createSlot(slotKey){
   // by its type (deviceZ — part C's 3D file replaces it per device).
   function clearSensors(){
     for (const F of floorsUi) { if (F.sensorGroup) F.group.remove(F.sensorGroup); F.sensorGroup = null; }
-    disposeList(sensorRes); sensorRes = [];
+    retire(sensorRes); sensorRes = [];
     sensorsUi = []; tints = []; readouts = []; chips = []; heats = [];
     if (motionL) motionL.clear();
   }
@@ -3578,7 +3752,7 @@ function createSlot(slotKey){
     const geo = new THREE.ShapeGeometry(new THREE.Shape(room.pts.map(p => new THREE.Vector2(p[0], p[1]))));
     geo.rotateX(Math.PI / 2).translate(0, F.fl.elev + 0.007, 0);
     const mat = new THREE.MeshBasicMaterial({ color: "#22c55e", transparent: true, opacity: HEAT_A, depthWrite: false, side: THREE.DoubleSide,
-      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+      forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.renderOrder = 1;
     mesh.visible = false;
@@ -3620,7 +3794,7 @@ function createSlot(slotKey){
     geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
     geo.rotateX(Math.PI / 2).translate(0, y, 0);                       // plan (x, y) -> world (x, ·, y)
     sensorRes.push(geo);
-    const flat = { transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true,
+    const flat = { transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true,
                    polygonOffsetFactor: -1, polygonOffsetUnits: -3 };
     T.fillMat = new THREE.MeshBasicMaterial({ ...flat, color: SENSOR_ON });
     const fill = new THREE.Mesh(geo, T.fillMat);
@@ -3796,37 +3970,47 @@ function createSlot(slotKey){
   /** How often something moving by itself, on a floor that shows, is drawn
    *  (ms; 0: nothing, the view rests). Only while a door or window swings,
    *  and for a pulse's or a lock's flash's first LIVE_MS. A floor the chips
-   *  hide costs no frames. */
+   *  hide costs no frames. With reduced motion (the OS asks for it) nothing
+   *  here plays: fans stand, a flash and a pulse show their still look. */
   function liveRate(now){
+    const still = HOUSE.prefersStill();
     // Rain and snow draw on their own capped clock (live_aboard_weather.js frameMs).
     // A fan turning, a washer running (P5): on their own capped clock too.
     const wxMs = wx ? wx.frameMs() : 0, own = AMBIENT_MS[quality.profile || quality.measuring || "low"];
     // Someone walking (P6) too.
     // A ceiling fan turning, as a Furnish fan does.
-    const fans = DEVICES && lights.some(L => L.spin && L.spin.rps > 0 && L.F.group.visible)
+    const fans = DEVICES && !still && lights.some(L => L.spin && L.spin.rps > 0 && L.F.group.visible)
       ? DEVICES.DEVICE_MS[quality.profile === "high" ? "high" : "low"] : 0;
-    const rates = [wxMs, devices ? devices.rate() : 0, tracked ? tracked.rate() : 0, fans, marks ? marks.rate() : 0,
-                   motionL ? motionL.rate() : 0, panel ? panel.rate() : 0, raisedL ? raisedL.rate() : 0].filter(Boolean);
+    const devMs = devices ? devices.rate() : 0, walkMs = tracked ? tracked.rate() : 0, motMs = motionL ? motionL.rate() : 0;
+    const pulsing = !still && tints.some(T => T.act && T.F.group.visible && now < T.liveUntil);
+    // What is moving by itself now, for its runs (house3d_ambient, animateLive).
+    const falling = wxMs && wx.fallingKinds ? wx.fallingKinds() : [];
+    liveKinds = { rain: falling.includes("rain"), snow: falling.includes("snow"), fan: !!(fans || devMs),
+                  people: !!walkMs, pulse: !!(motMs || pulsing) };
+    const rates = [wxMs, devMs, walkMs, fans, marks ? marks.rate() : 0,
+                   motMs, panel ? panel.rate() : 0, raisedL ? raisedL.rate() : 0].filter(Boolean);
     const slow = rates.length ? Math.min(...rates) : 0;
     const fast = slow ? Math.min(own, slow) : own;
     if (storeyL && storeyL.moving) return fast;                // the roof lifting away or coming back
     for (const { F, P } of openings) {
       const o = P.open;
-      if (F.group.visible && (o.at !== o.to || ((o.state === "unlocked" || o.lockState === "unlocked") && now < o.liveUntil))) return fast;
+      if (F.group.visible && (o.at !== o.to || (!still && (o.state === "unlocked" || o.lockState === "unlocked") && now < o.liveUntil))) return fast;
     }
-    for (const T of tints) if (T.act && T.F.group.visible && now < T.liveUntil) return fast;
+    if (pulsing) return fast;
     return slow;
   }
   /** The frame: the Atlas's clocks, played (t: performance.now()). */
   function animateLive(t){
+    // Reduced motion (the OS asks for it): a swing is at its end at once, a flash and a pulse show their still look.
+    const still = HOUSE.prefersStill();
     let flashing = false, flashLive = false;
     for (const { F, P } of openings) {
       const o = P.open;
-      if (o.state === "unlocked" || o.lockState === "unlocked") { flashing = true; if (t < o.liveUntil) flashLive = true; }
+      if (o.state === "unlocked" || o.lockState === "unlocked") { flashing = true; if (t < o.liveUntil && !still) flashLive = true; }
       if (o.at === o.to) continue;
       // On the clock, not by frames: a slow screen swings it as fast (a
       // door that lifts, or a cover travelling, takes its own time: o.ms).
-      const k = Math.min(1, Math.max(0, (t - o.t0) / (o.ms || SWING_MS)));
+      const k = still ? 1 : Math.min(1, Math.max(0, (t - o.t0) / (o.ms || SWING_MS)));
       o.at = k >= 1 ? o.to : o.from + (o.to - o.from) * k;
       placePiece(F, P, !!P.cut);
     }
@@ -3841,7 +4025,7 @@ function createSlot(slotKey){
       // A pulse plays for its first LIVE_MS, then shows still, as a room
       // breathing after motion does; the air's bars stand still.
       // A room open: the other rooms' motion and air colours fade with their floors.
-      const m = T.mLook, play = !!(T.act && t < T.liveUntil), rk = level === "room" && !(openRoom && T.F === openRoom.F && T.room === openRoom.r) ? ROOM_FADE : 1;
+      const m = T.mLook, play = !!(T.act && t < T.liveUntil && !still), rk = level === "room" && !(openRoom && T.F === openRoom.F && T.room === openRoom.r) ? ROOM_FADE : 1;
       T.fillMat.opacity = (!m ? 0 : play ? HOUSE.cycleAt(P0.fill, P0.ms, t) * FILL_K
         : m.active ? STILL.active * FILL_K : STILL.recent * RECENT_K) * tintK(T.motion) * rk;
       for (const R of T.rings) {
@@ -3861,6 +4045,7 @@ function createSlot(slotKey){
     if (tracked) tracked.tick(t);                             // people walking
     if (panel) panel.tick(t);                                 // the camera after someone followed
     liveMs = liveRate(t);
+    ambient.note(t, liveKinds);                               // runs of what moves by itself (house3d_ambient)
   }
   // Readouts keep to a size you can read, and so do the rooms' names, whatever the zoom.
   function sizeSprites(){
@@ -3869,21 +4054,40 @@ function createSlot(slotKey){
   }
   /** The names (and each room's chip under its name) for camera `c` over a view `H` px high. */
   const _v2 = new THREE.Vector3();
+  // Whether a name is behind a wall or under a floor (its ray, and Explode's search of its room's corners) is worked
+  // out only for a name that could show, or whose readout chip or speaker badge could, and kept until what decides it
+  // changes (namesNow: the eye, the walls standing, the floors shown, the roof, Explode, a rebuild). A frame drawn for
+  // rain, a fan or a pulse, or at whole-house level (no names), casts no ray.
+  const namesKey = changeKey();
+  let namesGen = 0;
+  function namesNow(c){
+    namesKey.begin();
+    namesKey.put(c.position.x); namesKey.put(c.position.y); namesKey.put(c.position.z);
+    namesKey.put(work.shells); namesKey.put(explodeGap()); namesKey.put(storeyL && storeyL.covering ? 1 : 0);
+    for (const F of floorsUi) {
+      namesKey.put(F.group.visible ? 1 : 0); namesKey.put(F.tiles && F.tiles.visible ? 1 : 0);
+      namesKey.put(F.solid ? F.solid.instanceMatrix.version : -1); namesKey.put(F.solid ? F.solid.count : -1);
+    }
+    if (namesKey.changed()) namesGen++;
+    return namesGen;
+  }
   function sizeNames(c, H){
     const xGapNow = explodeGap();
     const persp = !!c.isPerspectiveCamera, k = persp ? 2 * Math.tan((c.fov || FOV) / 2 * D2R) / H : (c.top - c.bottom) / H;   // (walking: a wider view)
     const mppAt = (v) => (persp ? c.position.distanceTo(v) * k : k);           // metres per px there
+    const gen = persp ? namesNow(c) : -1;
     // Drawn over the fixtures, a name must still not show through a wall
     // standing in front of it or a floor above it: one ray from the eye.
     // A split level's own floor never hides its names with its floor (open
     // over a sunken room), nor with its walls round the level's own rooms (a
     // sunken garage's name stands just under Main's floor, among them); the
     // floor's other walls still do (2026-10-29).
-    const walled = persp ? floorsUi.filter(G => G.group.visible && G.solid) : [];
-    const above = (F) => (persp ? walled.filter(G => G.fl.id !== F.fl.parent).map(G => G.solid)
+    let walledNow = null;
+    const walled = () => walledNow || (walledNow = floorsUi.filter(G => G.group.visible && G.solid));
+    const above = (F) => (persp ? walled().filter(G => G.fl.id !== F.fl.parent).map(G => G.solid)
       .concat(floorsUi.filter(G => G !== F && G.group.visible && !G.fl.outdoor && G.tiles
                               && G.fl.elev > F.fl.elev + 0.5 && G.fl.id !== F.fl.parent).map(G => G.tiles)) : []);
-    const parentWalls = (F) => (persp && F && F.fl.parent ? walled.filter(G => G.fl.id === F.fl.parent).map(G => G.solid) : []);
+    const parentWalls = (F) => (persp && F && F.fl.parent ? walled().filter(G => G.fl.id === F.fl.parent).map(G => G.solid) : []);
     const ownEdge = (F, x, y) => F.rooms.some(r => Array.isArray(r.pts) && r.pts.some((a, i) => {
       const b = r.pts[(i + 1) % r.pts.length];
       return HOUSE.segDist(x, y, a[0], a[1], b[0], b[1])[0] <= OWN_WALL_M;
@@ -3898,26 +4102,40 @@ function createSlot(slotKey){
       if (occ.length && _hit.intersectObjects(occ, false).length > 0) return true;
       return pw.length > 0 && _hit.intersectObjects(pw, false).some(hp => !ownEdge(F, hp.point.x, hp.point.z));
     };
-    const wallK = wallUiOf(root);
+    const wallK = wallUiOf(root), can = !quiet && level !== "house", names = shownHere("room_names");
+    // What hangs on each name: its readout chip (1), its speaker badge (2).
+    for (const F of floorsUi) for (const l of F.labels) l.userData.hangs = 0;
+    for (const C of chips) if (C.label && C.parts) C.label.userData.hangs |= 1;
+    for (const sp of audioUi) sp.userData.label.userData.hangs |= 2;
     for (const F of floorsUi) {
       if (!F.group.visible) continue;
-      const occ = above(F);
+      let occ = null;
       F.labels.forEach((lbl, li) => {
         const u = lbl.userData;
         if (!u.home) u.home = lbl.position.clone();
         lbl.position.copy(u.home);
         const mpp = mppAt(lbl.position), roomPx = u.ext / mpp;
         const letters = Math.max(NAME_PX[0] * wallK, Math.min(NAME_PX[1] * wallK, roomPx / 9)), hPx = letters / u.letters, wPx = hPx * u.aspect;
-        if (persp) u.behind = !u.covered && (underRoof(F, lbl.position) || behind(lbl.position, occ, F));
-        // Exploded, a storey above can hang over a room's middle while the
-        // rest of it shows: the name moves toward a corner that is in view.
-        if (persp && u.behind && xGapNow && F.rooms[li]) {
-          for (const q of F.rooms[li].pts) {
-            _v2.set(u.home.x + (q[0] - u.home.x) * 0.55, u.home.y, u.home.z + (q[1] - u.home.z) * 0.55);
-            if (!underRoof(F, _v2) && !behind(_v2, occ, F)) { lbl.position.copy(_v2); u.behind = false; break; }
-          }
+        const fits = wPx - 28 * hPx / 68 <= roomPx * 1.15;
+        if (persp) {
+          const test = !u.covered && ((u.hangs & 2) || (can && ((u.hangs & 1) || (names && fits))));
+          if (test && u.seen !== gen) {
+            if (!occ) occ = above(F);
+            u.hid = underRoof(F, lbl.position) || behind(lbl.position, occ, F);
+            // Exploded, a storey above can hang over a room's middle while the
+            // rest of it shows: the name moves toward a corner that is in view.
+            if (u.hid && xGapNow && F.rooms[li]) {
+              for (const q of F.rooms[li].pts) {
+                _v2.set(u.home.x + (q[0] - u.home.x) * 0.55, u.home.y, u.home.z + (q[1] - u.home.z) * 0.55);
+                if (!underRoof(F, _v2) && !behind(_v2, occ, F)) { lbl.position.copy(_v2); u.hid = false; break; }
+              }
+            }
+            (u.spot || (u.spot = new THREE.Vector3())).copy(lbl.position);
+            u.seen = gen;
+          } else if (test) lbl.position.copy(u.spot);
+          u.behind = test && u.hid;
         }
-        lbl.visible = !quiet && level !== "house" && shownHere("room_names") && !u.covered && !(persp && u.behind) && wPx - 28 * hPx / 68 <= roomPx * 1.15;   // the plan: no wall stands in front
+        lbl.visible = can && names && !u.covered && !(persp && u.behind) && fits;   // the plan: no wall stands in front
         // A room open: the other rooms' names fade with their floors.
         const op = (u.op ?? 1) * (level === "room" && !isOpen(F, li) ? ROOM_FADE : 1);
         if (lbl.material.opacity !== op) lbl.material.opacity = op;
@@ -3934,7 +4152,16 @@ function createSlot(slotKey){
       C.sprite.scale.set(hPx * READ_W / READ_C * k, hPx * k, 1);
       C.px = hPx;
       centreChip(C);
-      if (persp && !C.label) C.behind = underRoof(C.F, C.sprite.position) || behind(C.sprite.position, above(C.F), C.F);
+      if (persp && !C.label) {
+        // Its own spot, tested only while it could show, again once that spot or what decides it changes.
+        const test = can && !!C.parts;
+        if (test && (C.seen !== gen || !C.spot.equals(C.sprite.position))) {
+          C.hid = underRoof(C.F, C.sprite.position) || behind(C.sprite.position, above(C.F), C.F);
+          (C.spot || (C.spot = new THREE.Vector3())).copy(C.sprite.position);
+          C.seen = gen;
+        }
+        C.behind = test && C.hid;
+      }
       C.sprite.visible = !quiet && level !== "house" && !!C.parts && !(C.label ? C.label.userData.covered || (persp && C.label.userData.behind) : persp && C.behind);
       // A room open: the other rooms' readouts fade (over what the class chips leave of them).
       C.fk = level === "room" && !(openRoom && C.F === openRoom.F && C.room === openRoom.r) ? ROOM_FADE : 1;
@@ -4360,6 +4587,32 @@ function createSlot(slotKey){
     const px = profileOf().dpr !== "device" || wallCapped ? WALL_PX : wallMoves && wallMoving() ? WALL_MOVE_PX : 0;
     return px ? Math.max(0.5, Math.min(profileDpr, Math.sqrt(px / (w * h)))) : profileDpr;
   }
+  // The sun's shadow map is drawn again only on a frame where something it is made from differs from the frame it
+  // was last drawn on: each shadow caster shown (which, where, its material, its geometry, a batch's instances), the
+  // sun and its shadow box, and the shadow settings. A door swinging, a fan turning, a person walking, a vacuum going round,
+  // furniture, a rebuild, Cut, the floors shown, a sun step, the roof, a profile change or Studio's shadow type each
+  // draw it again, with no list of triggers to keep up; a frame drawn for rain, a pulse or a turn of the view never
+  // does (the shadow box fits the house, not the camera: placeSun). Before, it was drawn again on every frame.
+  const shadowKey = changeKey();
+  const putCaster = (o) => {
+    if (!o.castShadow || !(o.isMesh || o.isLine || o.isPoints)) return;
+    shadowKey.put(o.id); shadowKey.putMatrix(o.matrixWorld);
+    const g = o.geometry, pos = g && g.attributes.position;
+    shadowKey.put(g ? g.id : -1); shadowKey.put(pos ? pos.version : -1);
+    if (o.isInstancedMesh) { shadowKey.put(o.count); shadowKey.put(o.instanceMatrix.version); }
+    // Which material, not its version: a see-through one drawn in two passes (the roof) bumps that every frame.
+    const m = o.material;
+    if (Array.isArray(m)) for (let i = 0; i < m.length; i++) { shadowKey.put(m[i].id); shadowKey.put(m[i].visible ? 1 : 0); }
+    else if (m) { shadowKey.put(m.id); shadowKey.put(m.visible ? 1 : 0); }
+  };
+  function shadowsNow(){
+    const sm = renderer.shadowMap;
+    shadowKey.begin();
+    shadowKey.put(sm.enabled ? 1 : 0); shadowKey.put(sm.type); shadowKey.put(sun.castShadow ? 1 : 0);
+    shadowKey.putMatrix(sun.matrixWorld); shadowKey.putMatrix(sun.target.matrixWorld); shadowKey.putMatrix(sun.shadow.camera.projectionMatrix);
+    scene.traverseVisible(putCaster);
+    if (shadowKey.changed()) sm.needsUpdate = true;
+  }
   function applyProfile(name){
     const Q = HOUSE.QUALITY_PROFILES[name];
     if (!Q || !renderer) return;
@@ -4367,6 +4620,8 @@ function createSlot(slotKey){
     renderer.setPixelRatio(ratioFor(root ? root.clientWidth : 0, root ? root.clientHeight : 0));
     renderer.shadowMap.enabled = !!Q.shadows;
     sun.castShadow = !!Q.shadows;
+    // No shadows (Low): their map's GPU memory goes too; three.js makes it again when they come back.
+    if (!Q.shadows && sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
     lampPool.forEach((l, i) => { l.visible = i < Q.lamps; });
     scene.traverse((o) => {
       if (o.userData && o.userData.spec) o.material = mat(o.userData.spec);
@@ -4388,9 +4643,12 @@ function createSlot(slotKey){
       else if (next === "budget" && drawnW * drawnH * profileDpr * profileDpr > WALL_PX) wallCapped = true;
       if (wallMoves || wallCapped) delete quality.measured.high;
     }
+    // A context lost early last time (RESTORE_MS above): Auto starts on Low, High not timed. Not on a wall.
+    if (quality.setting === "auto" && quality.measured.high === undefined && !onWallPage(root) && lighter) quality.measured.high = Infinity;
     const step = HOUSE.qualityStep(quality.setting, true, quality.measured);
     // Too slow with the trees: the trees go, and it is timed again without them.
     if (step.fallback && forest) { dropForest(true); quality.measured = {}; decideQuality(); return; }
+    if (step.fallback && quality.setting === "auto") HOUSE.countHouse3dOnce(`house3d_quality:${HOUSE.qualityWord(null)}`, send);
     if (step.fallback) { fail(step.fallback); return; }
     if (step.measure) {
       quality.measuring = step.measure; quality.intervals = []; quality.t0 = 0; quality.last = 0;
@@ -4402,6 +4660,9 @@ function createSlot(slotKey){
     }
     quality.measuring = null;
     quality.profile = step.use;
+    // What Auto chose (once per page load), and a try made for this view that drew it.
+    if (quality.setting === "auto") HOUSE.countHouse3dOnce(`house3d_quality:${HOUSE.qualityWord(step.use, quality.measured.high)}`, send);
+    if (retryFrom) { count3d(`house3d_retry:${retryFrom}:ok`); retryFrom = null; }
     if (step.use !== "high") wallMoves = wallCapped = false; // it went to Low after all: that has its own budget
     applyProfile(step.use);
     HOUSE.countHouse3dOnce("house3d_opened", send);
@@ -4889,7 +5150,7 @@ function createSlot(slotKey){
    *  and the camera still counts as untouched (the house is fitted again as before). */
   function arrive(){
     if (!studio || !studio.takeArrival()) return;
-    if (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (HOUSE.prefersStill()) return;
     const to = { target: cam.target.clone(), radius: cam.radius, theta: cam.theta, phi: cam.phi };
     const A = STUDIO.STUDIO_ARRIVAL;
     const from = { target: cam.target.clone(), radius: cam.radius * A.radius, theta: cam.theta - A.turn, phi: Math.max(MIN_PHI, cam.phi - A.rise) };
@@ -5106,7 +5367,8 @@ function createSlot(slotKey){
   function stepFly(now){
     const f = cam.fly;
     if (!f) return;
-    const u = Math.min(1, Math.max(0, (now - f.t0) / (f.ms || FLY_MS))), k = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+    // Reduced motion (the OS asks for it): every flight is at its end at once.
+    const u = HOUSE.prefersStill() ? 1 : Math.min(1, Math.max(0, (now - f.t0) / (f.ms || FLY_MS))), k = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
     cam.target.lerpVectors(f.from.target, f.to.target, k);
     cam.radius = f.from.radius + (f.to.radius - f.from.radius) * k;
     cam.theta = f.from.theta + f.dTh * k;
@@ -5675,14 +5937,16 @@ function createSlot(slotKey){
   }
   function requestRender(){
     dirty = true;
-    if (pending || failed || !renderer) return;
+    if (pending || failed || !renderer || lost) return;      // lost: drawn once it is given back
     pending = true;
     requestAnimationFrame(frame);
   }
   const frame = guard((t) => {
     pending = false;
-    if (failed || !renderer) return;
+    rafN++;
+    if (failed || !renderer || lost) return;
     if (!shouldDraw()) {                                     // drawn again when it shows
+      frameRun.end(); ambient.end(performance.now());        // nothing is drawn while hidden: the runs end
       // A check cut short by hiding starts again: the gap is not a frame.
       quality.last = 0; quality.t0 = 0; quality.intervals = [];
       if (liveMs || wallSoft()) dirty = true;                // what moves carries on when it shows
@@ -5696,9 +5960,12 @@ function createSlot(slotKey){
     // A press's ring and hold, the hover box's grace: timed on frames.
     const more = use ? use.tick(performance.now()) : false;
     if (wallSoft() && !wallMoving()) dirty = true;           // a wall that moved at less: every pixel again
-    // Something moving by itself draws on its own clock (liveRate).
-    const due = dirty || !!quality.measuring || (liveMs > 0 && t - lastAmbient >= liveMs - 4);
+    // Something moving by itself draws on its own clock (liveRate); on a wall dimmed for the night that asks for
+    // it, no oftener than NIGHT_MS.
+    const clock = liveMs > 0 && onWallPage(root, "data-wall-low-fps") ? Math.max(liveMs, NIGHT_MS) : liveMs;
+    const due = dirty || !!quality.measuring || (clock > 0 && t - lastAmbient >= clock - 4);
     if (due) {
+      const drawFrom = performance.now();
       if (freshShow) openBare();
       if (cam.needsFit && (canvas.clientWidth || 0) > 0) { openView(); if (studio) arrive(); }
       if (wallMoves) { const pr = ratioFor(drawnW, drawnH); if (renderer.getPixelRatio() !== pr) renderer.setPixelRatio(pr); }
@@ -5733,10 +6000,19 @@ function createSlot(slotKey){
         renderer.setScissorTest(false);
         renderer.setViewport(0, 0, drawnW, drawnH);
       }
+      letGo();                                               // the house drawn: what a rebuild threw away can go
+      // A full rebuild's longest block: its build (update), or this frame that first draws it.
+      if (rebuildMs !== null) { count3d(`house3d_rebuild:${HOUSE.rebuildBucket(Math.max(rebuildMs, performance.now() - drawFrom))}`); rebuildMs = null; }
       paintCompass();
       if (use) { if (rehoverDue) { rehoverDue = false; use.rehover(); } use.layout(); }
       if (editor) editor.layout();
       frames++;
+      frameRun.drawn(rafN, t);
+      if (loadArmed) {
+        loadArmed = false;
+        const w = FIRST_OPEN ? FIRST_OPEN.loadWord("atlas_3d") : null;
+        try { if (w && typeof send === "function") send(w); } catch (_) { /* the report must never be the error */ }
+      }
       dirty = false;
       if (quality.measuring) {
         if (quality.last) quality.intervals.push(t - quality.last);
@@ -6204,7 +6480,7 @@ function createSlot(slotKey){
   const AUDIO_PX = 64, AUDIO_D = 1.1;   // its canvas; on screen a little taller than a readout chip's pill
   function clearAudio(){
     for (const sp of audioUi) if (sp.parent) sp.parent.remove(sp);
-    disposeList(audioRes);
+    retire(audioRes);
     audioRes = []; audioUi = []; audioKey = null;
   }
   function speakerTexture(color, look, made){
@@ -6357,7 +6633,7 @@ function createSlot(slotKey){
     const line = new THREE.Line(lg, lm);
     const rg = new THREE.RingGeometry(0.08, 0.13, 32).rotateX(-Math.PI / 2);
     const rm = new THREE.MeshBasicMaterial({ color: "#fbbf24", transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide,
-      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 });
+      forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 });
     const ring = new THREE.Mesh(rg, rm);
     line.renderOrder = 4; ring.renderOrder = 4; line.frustumCulled = false;
     line.visible = false; ring.visible = false;
@@ -6472,7 +6748,7 @@ function createSlot(slotKey){
       onTop: (w) => onTop(w),
       target: () => cam.target.toArray(),
       setTarget: (a) => { cam.target.fromArray(a); applyCam(); },
-      quality: () => (profileOf().pbr ? "high" : "low"),
+      quality: () => (profileOf().pbr ? "high" : "low"), still: HOUSE.prefersStill,
       toast: (t) => toast(t), render: () => requestRender(),
     });
   }
@@ -6614,7 +6890,7 @@ function createSlot(slotKey){
     if (!want) { dropForest(false); return; }
     if (!FOREST) {
       if (!forestImport) {
-        forestImport = import(`./live_aboard_forest.js${new URL(import.meta.url).search}`)
+        forestImport = import(`./live_aboard_forest.js${_shared}`)
           .then((m) => { FOREST = m; }, (err) => { console.warn("PadSpan: live_aboard_forest failed to load", err); });
       }
       forestImport.then(() => { if (FOREST) redraw(); else forestFailed = true; });
@@ -6679,7 +6955,7 @@ function createSlot(slotKey){
     const w = WEATHER && p.weather3d !== false && p.weather && p.weather.settings ? p.weather : null;
     if (!w) { if (wx) { wx.dispose(); wx = null; requestRender(); } return; }
     try {
-      if (!wx) wx = WEATHER.createWeather(THREE, { scene, renderer, camera, shell: rainShell });
+      if (!wx) wx = WEATHER.createWeather(THREE, { scene, renderer, camera, shell: rainShell, retire });
       const changed = wx.update({ settings: w.settings, states: w.states, entities: w.entities, telemetry: w.telemetry,
         // What falls: the flat Atlas's colour for the Showcase theme this view
         // wears (Classic: white), or the look's own where that would not show
@@ -7093,6 +7369,7 @@ function createSlot(slotKey){
     const lSig = mlSig + DRAFT.heightsSignature(vd, "lights") + RUNS.runsSignature(vd);
     const xSig = mxSig + DRAFT.heightsSignature(vd, "devices");
     let rebuilt = false;
+    const buildFrom = performance.now();
     if (sSig !== shellSig || lSig !== lightsSig || xSig !== sensorsSig) {
       // The map is read again only when it changed; the 3D file's doors and
       // windows are cut into a copy of its walls.
@@ -7108,6 +7385,7 @@ function createSlot(slotKey){
         for (const L of lights) L.key = null;
       }
       if (shell || xSig !== sensorsSig) { buildSensors(house); sensorsSig = xSig; }
+      if (shell) rebuildMs = Math.max(rebuildMs || 0, performance.now() - buildFrom);   // counted once drawn (frame)
       requestRender();
     }
     // Furniture (P2): each piece on its floor, from the draft while editing.
@@ -7160,6 +7438,10 @@ function createSlot(slotKey){
   return {
     get element(){ return root; },
     get failed(){ return failed; },
+    /** The first error caught in the view, {from, error}, or null (see failOn). */
+    get error(){ return firstError; },
+    /** Its context was lost within LOST_EARLY_MS of starting (see RESTORE_MS): the host starts it lighter next time. */
+    get lostEarly(){ return lostEarly; },
     quietAlarmsNow,
     /** Show the 3D house in place of the flat stage `s` (a fresh card's
      *  .lv-stage, already in its card). Never throws: false means the flat
@@ -7193,14 +7475,23 @@ function createSlot(slotKey){
      *  and saveSetting(key, value) → Promise (Show people / Show tags &
      *  scanners from Views ▾; live_aboard_panel.js), goTo(where) (the ⋯
      *  list's links: a key of live_aboard_show.js LINK_WORDS, opened by the
-     *  host; none, no links)}. */
+     *  host; none, no links), lighter (true: a context was lost early last
+     *  time in this browser session, so Auto starts on Low; see RESTORE_MS)}. */
     attach(s, p){
       send = p && p.telemetry;
       touchCb = p && p.onTouch;
       saveNorthCb = p && typeof p.saveNorth === "function" ? p.saveNorth : null;
+      lighter = !!(p && p.lighter === true);
       try {
+        // A lost context not given back by this poll, RESTORE_MS on: the flat Atlas (see RESTORE_MS).
+        if (lost && performance.now() - lost.at >= RESTORE_MS) fail("context_lost");
         if (failed) { showFlat(); return false; }
         if (!s || !s.parentNode || !p) return false;
+        if (!renderer) {
+          // A fresh view: the try it was made for, and whether the page opened on it (nothing pressed yet).
+          retryFrom = HOUSE.RETRY_FROM.includes(p.retry) ? p.retry : null;
+          loadArmed = !!FIRST_OPEN && FIRST_OPEN.untouched();
+        }
         if (!renderer && !start(HOUSE.qualitySetting(p.quality))) return false;
         loadFile(p);
         if (editor) editor.setEdit(typeof p.edit === "function" ? editSave : null);
@@ -7237,8 +7528,8 @@ function createSlot(slotKey){
         if (panel) panel.attach();
         if (director) director.attach();
         return !failed;
-      } catch (_) {
-        fail("error");
+      } catch (e) {
+        failOn("attach", e);
         return false;
       }
     },
@@ -7247,7 +7538,7 @@ function createSlot(slotKey){
     /** The 3D file changed elsewhere (Settings → Remove all furniture): read
      *  again now while showing, else when the screen is next shown. */
     reload(){ try { fileLoad = null; if (stage && lastP && !failed) loadFile(lastP); } catch (_) { /* read when next shown */ } },
-    detach(){ try { fileLoad = null; writeCam(); stopWalk(true); freshShow = true; dirty = true; cam.fly = null; roomGo = null; dropPointers(); cancelNorth(); endScreen(); closeRoomPanel(); if (use) use.clear(); if (editor) editor.leave(); showFlat(); peopleClock(); if (fpsUi) fpsUi.sync(false); if (panel) panel.detach(); if (director) director.detach(); } catch (_) { /* nothing to undo */ } },
+    detach(){ try { fileLoad = null; frameRun.end(); ambient.end(performance.now()); writeCam(); stopWalk(true); freshShow = true; dirty = true; cam.fly = null; roomGo = null; dropPointers(); cancelNorth(); endScreen(); closeRoomPanel(); if (use) use.clear(); if (editor) editor.leave(); showFlat(); peopleClock(); if (fpsUi) fpsUi.sync(false); if (panel) panel.detach(); if (director) director.detach(); } catch (_) { /* nothing to undo */ } },
     /** Something wants this screen to leave 3D (Map picked): with unsaved
      *  3D edits the editor asks first, in the view, and holds (true); `go`
      *  runs once they are saved or discarded. */
@@ -7267,7 +7558,7 @@ function createSlot(slotKey){
     release(){ try { writeCam(); cancelNorth(); endScreen(); showFlat(); teardown(); } catch (_) { /* best effort */ } },
     // A window on it, for the harness and for poking at it from the console.
     _state(){
-      return { failed, profile: quality.profile, measuring: quality.measuring, measured: { ...quality.measured }, wallMoves, wallCapped, frames, wallMode, topElev,
+      return { failed, error: firstError ? firstError.from : null, lost: !!lost, profile: quality.profile, measuring: quality.measuring, measured: { ...quality.measured }, wallMoves, wallCapped, frames, wallMode, topElev,
                cam: { theta: cam.theta, phi: cam.phi, radius: cam.radius, target: cam.target.toArray(), moved: cam.moved },
                sun: sunNow ? { ...sunNow, intensity: sun.intensity, sky: hemi.intensity, dir: sunDir.toArray() } : null, bearing, rose: roseDeg,
                north: { stored: storedBearing, preview: northPreview, hold: northHold ? northHold.b : null,

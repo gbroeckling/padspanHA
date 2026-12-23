@@ -36,6 +36,7 @@ from pathlib import Path
 import pytest
 
 from custom_components.padspan_ha import telemetry as T
+from tests.js_imports import together
 
 _ROOT = Path(__file__).resolve().parents[1]
 _WWW = _ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
@@ -84,7 +85,7 @@ def test_it_asks_nothing_of_home_assistant_and_the_view_alone_imports_it() -> No
     assert users == ["live_aboard.js"], users
     # Optional: missing, the view has no Walk and is otherwise as it was.
     la = (_VIEWS / "live_aboard.js").read_text(encoding="utf-8")
-    assert 'const WALK = await import(`./live_aboard_walk.js${new URL(import.meta.url).search}`)\n  .catch(' in la
+    assert ("WALK", "import(`./live_aboard_walk.js${new URL(import.meta.url).search}`)\n    .catch(") in [(p, i[:i.index(".catch(") + 7]) for p, i, _ in together("views/live_aboard.js") if ".catch(" in i]
     assert "const walkB = WALK ? seg(null" in la and "...(WALK ? [null, { text: t(\"Walk\")" in la
     assert "live_aboard_walk" in T.UI_ERROR_HELPERS and T.event_allowed("ui_error:live_aboard_walk")
 

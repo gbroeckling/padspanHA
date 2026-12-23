@@ -16,7 +16,8 @@
 //             one without as a soft marker; no tags, no plain scanners
 //   walk      someone moving walks there (facing the way they go) on the
 //             capped clock, and stops; at rest, 0 frames; far, or another
-//             floor, they are there at once
+//             floor, they are there at once; with reduced motion, there at
+//             once too, on no clock
 //   reads     read through the host no more often than it says (and never
 //             under 5 s); switched off, what was drawn goes
 //   tags      Show tags & scanners alone: every tag the flat Atlas shows,
@@ -163,6 +164,27 @@ await tryCase("walk: someone moving walks there, facing the way, on the capped c
     start.g.walking && start.liveMs === TR.WALK_MS.low && mid.at[0] > 3.2 && mid.at[0] < 5.8 && Math.abs(mid.yaw - Math.PI / 2) < 1e-3
     && !end.walking && end.at[0] === 6 && f1 - f0 >= 20 && f1 - f0 <= 42 && st().frames === f1 && st().liveMs === 0 && pendingFrames() === 0,
     { start, mid, end, frames: f1 - f0, after: st().frames - f1 });
+});
+// Reduced motion (the OS asks for it: live_aboard_house.js prefersStill, handed to the layer as ctx.still): placed
+// where they are, as from afar, and no clock runs for them.
+await tryCase("walk: with reduced motion someone moving is there at once, on no clock", async () => {
+  const realMM = globalThis.matchMedia;
+  globalThis.matchMedia = (q) => ({ matches: /reduce/.test(String(q)), addEventListener() {}, removeEventListener() {} });
+  try {
+    const before = item("person.alex"), f0 = st().frames;
+    snap = SNAP({ pixel: { x_m: 3, y_m: 3 } });              // three metres back west
+    poll();
+    await settle(4);
+    const now = { g: item("person.alex"), liveMs: st().liveMs };
+    await later(5000, 12);
+    const frames = st().frames - f0, rest = pendingFrames();
+    snap = SNAP({ pixel: { x_m: 6, y_m: 3 } });              // back where the next case starts from, at once
+    poll(); await settle(4);
+    const back = item("person.alex");
+    check("walk: with reduced motion someone moving is there at once, on no clock",
+      before && before.at[0] === 6 && !now.g.walking && now.g.at[0] === 3 && now.liveMs === 0 && frames <= 2 && rest === 0
+      && back && !back.walking && back.at[0] === 6 && st().liveMs === 0, { before, now, frames, rest, back });
+  } finally { globalThis.matchMedia = realMM; }
 });
 // A lifelike figure walks on its legs: the stride moves on with the distance walked (never with the clock), its joints
 // turn while it walks, and standing again it is as it was built. Drawn no more often than a simple one.

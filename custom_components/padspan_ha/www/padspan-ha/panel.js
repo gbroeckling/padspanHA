@@ -40,6 +40,29 @@ const BUILD_ID = (() => {
   }
 })();
 const CHANNEL = "beta";
+// The first screen's files, named up front (first_open.js): the browser asks for the whole tree the Overview is drawn
+// with at once, instead of finding each file only after the one that imports it has arrived and run. The list is what
+// this page loads before its first draw, the Overview and Follow with it, and not its later views (they load after
+// the first draw, _afterFirstDraw); tests/test_first_open.py works it out from the imports and holds it equal. Asked
+// for before anything is awaited; nothing waits for it, and if it fails to load every file is still fetched, as before.
+const _FIRST_OPEN = [
+  "views/wall_mode.js", "views/wall_scale.js", "views/editions.js", "views/trial_offer.js", "views/pro_invite.js",
+  "views/ai_wizard_offer.js", "views/c4local.js", "views/trial_end.js", "views/first_question.js",
+  "views/setup_status.js", "views/tips.js", "views/focus.js", "ha_sidebar.js", "views/ui_error.js",
+  "views/status_dot.js", "views/alarm_panel.js", "views/light_codes.js", "views/held_objects.js",
+  "views/device_name.js", "views/house_shape.js", "views/map_text.js", "views/dialog_keys.js", "sample_data.js",
+  "help_content.js", "views/overview.js", "views/follow.js", "views/room_color.js", "views/placed.js",
+  "views/evidence_diagram.js", "views/push_subscription.js", "views/screens_client.js", "views/i18n.js",
+  "views/iso_lights.js", "views/room_controls.js", "views/atlas_fit.js", "views/plan_viewer.js",
+  "views/iso_motion.js", "views/iphone_irk.js", "views/whos_where.js", "views/location_health.js",
+  "views/room_spot.js", "views/marker_groups.js", "views/switched_off.js", "views/locate.js",
+  "views/door_types.js", "views/atlas_heatmap.js", "views/outdoor_space.js", "views/wall_geom.js",
+  "views/stack_transform.js", "views/receiver_room.js", "views/wall_materials.js",
+];
+// And this page's start, for how long its first screen took (first_open.js loadWord: client_load).
+const _OPENED_AT = Date.now();
+let FIRST_OPEN = null;
+import(`./first_open.js?b=${BUILD_ID}`).then(m => { FIRST_OPEN = m; m.preloadFiles(_FIRST_OPEN); m.notePageStart(_OPENED_AT); }).catch(() => {});
 
 // ── Editions and tiers ───────────────────────────────────────────────────────
 // Which surfaces this build shows (views/editions.js). Loaded with the same
@@ -323,7 +346,11 @@ const _criticalPromise = Promise.allSettled([
   });
 });
 
-// Phase 2: remaining views — loaded in background after first paint
+// Phase 2: remaining views — loaded in background once the first view is drawn (_renderCurrentView calls
+// _afterFirstDraw). They used to start as soon as the critical modules were in, before the first
+// draw, and some thirty files (Mapping's 820 KB among them) then queued ahead of what that draw still asked for
+// (graphics review item 9: asking for every later view early made the Overview slower). A view opened before they
+// are in loads on its own, as it always did (_loadView).
 const _deferredViewIds = Object.keys(_VIEW_PATHS).filter(id => id !== "overview" && id !== "follow");
 let _deferredStarted = false;
 function _startDeferredLoads() {
@@ -337,6 +364,13 @@ function _startDeferredLoads() {
         .catch(err => console.warn("PadSpan: deferred view", id, "failed:", err))
     )
   );
+}
+/** After a view's first real draw: the deferred views, once the browser has laid that draw out and asked for what it
+ *  shows (its style sheet, its pictures), so they queue behind it, not ahead of it. */
+function _afterFirstDraw() {
+  if (_deferredStarted) return;
+  if (typeof requestAnimationFrame === "function" && !document.hidden) requestAnimationFrame(() => setTimeout(_startDeferredLoads, 0));
+  else setTimeout(_startDeferredLoads, 0);
 }
 
 // Backwards compat: anything that awaits _viewsPromise still works
@@ -724,20 +758,25 @@ function scannerStatus(radio, ads){
   return { label:t("idle"), cls:"badge warn", title:t("No recent BLE data — may be offline, rebooting, or in a quiet area") };
 }
 
-// Room colour lives in views/room_color.js — ONE implementation, shared with
-// the lights renderer. panel.js hands it to every view as ctx.helpers.roomColor.
-const { roomColor, roomColorAlpha } =
-  await import(`./views/room_color.js?b=${BUILD_ID}`);
-// How a device's spot was found, in words: one for every screen (views/placed.js).
-const { placedLine } =
-  await import(`./views/placed.js?b=${BUILD_ID}`);
-// The object detail modal's "why is it here" evidence diagram (gap #2,
-// best-in-class roadmap) — a pure string builder, see its own header.
-const { buildEvidenceSvg, roomScoreBars } =
-  await import(`./views/evidence_diagram.js?b=${BUILD_ID}`);
-// A push subscription kept across HA restarts (motion_reconnects, below).
-const { keepSubscribed } =
-  await import(`./views/push_subscription.js?b=${BUILD_ID}`);
+// Four helpers this page needs before it can be defined, asked for together (graphics review item 9): each was awaited
+// before the next was asked for. The pattern and the list go in the same order (tests/test_first_open.py).
+const [
+  { roomColor, roomColorAlpha },
+  { placedLine },
+  { buildEvidenceSvg, roomScoreBars },
+  { keepSubscribed },
+] = await Promise.all([
+  // Room colour lives in views/room_color.js — ONE implementation, shared with
+  // the lights renderer. panel.js hands it to every view as ctx.helpers.roomColor.
+  import(`./views/room_color.js?b=${BUILD_ID}`),
+  // How a device's spot was found, in words: one for every screen (views/placed.js).
+  import(`./views/placed.js?b=${BUILD_ID}`),
+  // The object detail modal's "why is it here" evidence diagram (gap #2,
+  // best-in-class roadmap) — a pure string builder, see its own header.
+  import(`./views/evidence_diagram.js?b=${BUILD_ID}`),
+  // A push subscription kept across HA restarts (motion_reconnects, below).
+  import(`./views/push_subscription.js?b=${BUILD_ID}`),
+]);
 // This page as an open screen (screens.py, off by default). Optional: if it
 // fails to load, the page simply isn't listed.
 let SCREENS = null;
@@ -903,9 +942,8 @@ class PadSpanHaApp extends HTMLElement {
     if(!this._booted){
       this._booted = true;
       // Wait for critical view modules (overview + follow), then render immediately.
-      // Deferred views load in background after first paint.
+      // Deferred views load in background after the first draw (_afterFirstDraw).
       _criticalPromise.then(() => {
-        _startDeferredLoads();
         // Keep-alive/watchdog starts immediately so recovery works even if
         // the first refresh hangs on a dead WS connection.
         this._startKeepAlive();
@@ -1156,10 +1194,12 @@ class PadSpanHaApp extends HTMLElement {
     // initial press to that point, or a long-press that never moves at
     // all — exactly the gap the reported flakiness lived in.
     const _markInteraction = () => { this._lastUserInteraction = performance.now(); };
-    this.$content.addEventListener("pointerdown", _markInteraction, true);
+    // A press or a click is also the end of a first open (first_open.js noteTouched: client_load).
+    const _markPress = () => { _markInteraction(); if (FIRST_OPEN) FIRST_OPEN.noteTouched(); };
+    this.$content.addEventListener("pointerdown", _markPress, true);
     this.$content.addEventListener("input", _markInteraction, true);
     this.$content.addEventListener("change", _markInteraction, true);
-    this.$content.addEventListener("click", _markInteraction, true);
+    this.$content.addEventListener("click", _markPress, true);
     this.$content.addEventListener("focusin", _markInteraction, true);
     this.$content.addEventListener("scroll", _markInteraction, true);
     // A drag held down (a Flat-map pan longer than 3 s): each move with a button pressed counts too.
@@ -1267,7 +1307,6 @@ class PadSpanHaApp extends HTMLElement {
         this.$content.appendChild(lo);
       }
       _criticalPromise.then(() => {
-        _startDeferredLoads();
         const statusEl = this.$content?.querySelector("#padspan-load-status");
         if(statusEl) statusEl.textContent = t("Connecting\u2026");
         this._renderNav();       // rebuild nav after complexity may have been restored
@@ -2421,10 +2460,12 @@ class PadSpanHaApp extends HTMLElement {
     });
   }
 
-  /** The Overview's parts that follow the poll in place: the tilted map's
-   *  markers (_isoUpdateObjects), the Flat map or room grid drawn again
-   *  (_mapRedraw: not within 3 s of a click or a drag on it), Who's where
-   *  and People in building. Never the whole Overview. */
+  /** The Overview's parts that follow the poll in place, each by its own
+   *  updater on its own element (data-padspan-poll, the element's
+   *  _padspanPoll; views/overview.js): the tilted map's markers, the Flat map
+   *  or room grid drawn again (not within 3 s of a click or a drag on it),
+   *  Who's where and People in building. Only those on screen, so no view's
+   *  draw can leave another's updater here. Never the whole Overview. */
   _overviewPolled(){
     // A kiosk Overview: the wall asked again (night dimming follows the sun on a wall nobody touches); a change of
     // wall or not (a tier, a setting) draws the Overview again in the other layout.
@@ -2433,14 +2474,54 @@ class PadSpanHaApp extends HTMLElement {
       this._ovWallOn();
       if (!!this.state._ovWall !== was) this._scheduleRender();
     }
-    // How long since the last press, drag, type or scroll: _mapRedraw holds off
-    // while something on the map keeps the focus only if that was lately.
+    // How long since the last press, drag, type or scroll: a map drawn again
+    // holds off while something on it keeps the focus only if that was lately.
     const quiet = this._lastUserInteraction ? performance.now() - this._lastUserInteraction : Infinity;
-    const busy = quiet < 3000;
-    for (const k of ["_isoUpdateObjects", "_mapRedraw", "_whosWhereUpdate", "_occupancyUpdate"]) {
-      if (k === "_mapRedraw" && busy) continue;
-      if (typeof this.state[k] === "function") { try { if (k === "_mapRedraw") this.state[k](quiet); else this.state[k](); } catch(e) {} }
+    const parts = this.$content ? this.$content.querySelectorAll("[data-padspan-poll]") : [];
+    for (const part of parts) {
+      if (typeof part._padspanPoll !== "function") continue;
+      try {
+        // A map says how many markers the poll moved; its element carries its
+        // form (views/overview.js). Pure Live showing the classic Overview is Pure Live's.
+        const moved = part._padspanPoll(quiet);
+        const form = this.state.view === "purelive" ? "purelive" : part.getAttribute("data-padspan-poll");
+        const word = VIEWS.overview && VIEWS.overview.liveMovedWord ? VIEWS.overview.liveMovedWord(form, moved) : null;
+        if (word) this._telemetryOnce(word);
+      } catch(e) { this._patchError(e); }
     }
+  }
+
+  /** How long the Overview took to open (client_load:overview, first_open.js loadWord): to when the first draw that
+   *  has its map has it drawn, when every draw before it was the Overview too (the page opened on it); another view
+   *  drawn first ends it, as a person went there. The tilted map is drawn a few frames after it is on the page
+   *  (overview.js _padspanDrawn), so the time runs to then: it stopped at its "Drawing the tilted map…". The map
+   *  waited for is the latest one drawn (_loadMap): the Overview drawn again before its map was in replaces it, and
+   *  the time runs to the new one. It was done at the first map, which was gone, so nothing was ever sent. Done
+   *  (_loadDone) once the time is sent or another view is drawn. */
+  _loadNote(v){
+    if (this._loadDone) return;
+    if (v !== "overview") { this._loadDone = true; this._loadMap = null; return; }
+    const map = FIRST_OPEN ? this.$content.querySelector("[data-padspan-map]") : null;
+    if (!map || map === this._loadMap) return;
+    this._loadMap = map;
+    const say = () => {
+      if (this._loadDone || this._loadMap !== map || map.isConnected === false) return;
+      this._loadDone = true;
+      this._loadMap = null;
+      const w = FIRST_OPEN.loadWord("overview");
+      if (w) this._telemetryEvent(w);
+    };
+    if (map._padspanDrawn) map._padspanDrawn.then(say); else say();
+  }
+
+  /** A poll update that threw and was gone on from (a live map's updater):
+   *  its dots stood still for that poll and nothing showed it. Counted as an
+   *  uncaught throw is, by the module that threw, of the kind "patch"
+   *  (views/ui_error.js reportPatchError). Never throws. */
+  _patchError(e){
+    try {
+      if (UI_ERROR && UI_ERROR.reportPatchError) UI_ERROR.reportPatchError(e, this.state.view, (name)=>this._telemetryEvent(name));
+    } catch(_e) { /* the error reporter must never be the error */ }
   }
 
   // Unified wake-up handler — called by all recovery triggers
@@ -2490,8 +2571,21 @@ class PadSpanHaApp extends HTMLElement {
         enabled: () => !!this.state.settings?.telemetry_enabled,
         send: (name, extra) => this._telemetryEvent(name, extra),
         states: () => this._hass && this._hass.states,
+        page: () => this._perfPage(),
       });
     }).catch(() => { this._clientPerfLoading = null; });
+  }
+
+  /** What the screen shows, for the report's page words (client_perf.js
+   *  pageWord): the view; the Atlas wherever it is the page (Mapping → Atlas,
+   *  the Atlas as Overview); on the Overview, the form of the map on screen
+   *  (its element says it: views/overview.js). */
+  _perfPage(){
+    const v = this.state.view;
+    const atlasHome = v === "overview" && VIEWS.overview && VIEWS.overview.atlasHomeOn && VIEWS.overview.atlasHomeOn({ state: this.state });
+    if ((v === "maps" && this.state.mapsTab === "lights") || atlasHome) return { page: "atlas" };
+    const map = v === "overview" && this.$content ? this.$content.querySelector("[data-padspan-map][data-padspan-poll]") : null;
+    return { page: v, form: map ? map.getAttribute("data-padspan-poll") : "" };
   }
 
   _stopClientPerf(){
@@ -2626,7 +2720,7 @@ class PadSpanHaApp extends HTMLElement {
       this._updateBadges();
 
       // Re-render views that show live data.
-      // Overview uses its own efficient _isoUpdateObjects() path (no full rebuild)
+      // Overview uses its own efficient _overviewPolled() path (no full rebuild)
       // so it can safely update every 5s.  Other live views (follow, monitor) do
       // a full DOM rebuild which causes flicker — throttle those to every 35s.
       const _view = this.state.view;
@@ -2635,7 +2729,7 @@ class PadSpanHaApp extends HTMLElement {
       const _SLOW_INTERVAL = 20_000;   // the ~20 s cadence Follow/Monitor have always had in practice
 
       if(_fastViews.has(_view)){
-        // Overview: always re-render (uses _isoUpdateObjects or Preact diffing)
+        // Overview: always re-render (uses _overviewPolled or Preact diffing)
         const stale = this._lastGoodRender && (performance.now() - this._lastGoodRender > 10_000);
         const usePollMode = !stale || _view === "overview";
         this._scheduleRender(usePollMode);
@@ -2664,6 +2758,10 @@ class PadSpanHaApp extends HTMLElement {
         let changed = false;
         try { changed = this.state._calibLiveChanged(); } catch(e){}
         if(changed) this._scheduleRender(true);
+      } else if(_view === "traceback" && typeof this.state._tracebackPolled === "function"){
+        // Traceback holds the screen against the poll; a rolling window ("last 15 min") whose read went stale is
+        // read again in place by the view's hook, so its live edge moves (views/traceback.js _tracebackPolled).
+        try { this.state._tracebackPolled(); } catch(e){ console.warn("PadSpan: Traceback refresh failed", e); }
       }
     } catch(e){
       // Non-fatal — snapshot is preserved from last good fetch.
@@ -3257,6 +3355,11 @@ class PadSpanHaApp extends HTMLElement {
     // `extra` only ever carries this browser's screen id (client_perf.js).
     const screen = extra && typeof extra.screen === "string" ? { screen: extra.screen } : {};
     this._callWS({ type: "padspan_ha/telemetry_event", event: String(name), ...screen }).catch(() => {});
+  }
+  /** Count one event once a page load (a card drawn again is not shown again). */
+  _telemetryOnce(name){
+    const said = this._telemetrySaid || (this._telemetrySaid = new Set());
+    if (!said.has(name)) { said.add(name); this._telemetryEvent(name); }
   }
   // Called whenever settings land. Counts the view that was already open
   // once — it was set directly, never through setView — then releases
@@ -4536,15 +4639,6 @@ class PadSpanHaApp extends HTMLElement {
   /** What the screen that is open holds on to, let go before another one opens (id), however it is opened: the menu, a
    *  link inside a screen, a notification's link. */
   _leaveView(id){
-    // Traceback keeps the screen while it is active (_renderCurrentView).
-    if (this.state._traceback && this.state.view === "traceback" && id !== "traceback") {
-      this.state._traceback.active = false;
-      if (this.state._traceback._animTimer) {
-        clearInterval(this.state._traceback._animTimer);
-        this.state._traceback._animTimer = null;
-        this.state._traceback.playing = false;
-      }
-    }
     // Leaving Calibration ends any confirm it had open (Delete radio, an
     // overlapping-map popup): the render guard reads these flags panel-wide,
     // so a pending one kept every other view from rendering.
@@ -4834,10 +4928,9 @@ class PadSpanHaApp extends HTMLElement {
         // Opt-in usage report: count one allow-listed event. A no-op unless the
         // person turned the report on — no traffic leaves the browser otherwise.
         telemetryEvent: (name, extra) => this._telemetryEvent(name, extra),
-        telemetryOnce: (name) => {          // once a page load: a card drawn again is not shown again
-          const said = this._telemetrySaid || (this._telemetrySaid = new Set());
-          if (!said.has(name)) { said.add(name); this._telemetryEvent(name); }
-        },
+        telemetryOnce: (name) => this._telemetryOnce(name),   // once a page load: a card drawn again is not shown again
+        // A live map's poll update that threw and was gone on from (Pure Live's map): ui_error_kind:patch.
+        patchError: (e) => this._patchError(e),
         // Open another screen from inside one (the guided Setup's steps):
         // highlighted like a menu pick, loaded if the background load has not
         // reached it yet.
@@ -6067,12 +6160,28 @@ class PadSpanHaApp extends HTMLElement {
       || (s.view === "maps" && (s.mapsTab === "upload" || s.mapsTab === "stack" || s.mapsTab === "edit")));
   }
 
+  /** A view drawn after another one. Counted as a visit; and the view left lets go of what it holds (its module's
+   *  leave(state): Traceback stops its playback and its hold on the screen), however it was left: the menu, a link,
+   *  the status dot, Locate, a view's own link. Here, where every view change is drawn, and not at each way out:
+   *  Traceback left any way but the menu kept playing into its detached map and, back on Traceback, held the screen
+   *  on the view before it. */
+  _viewDrawn(){
+    const left = this._visitView;
+    if(this.state.view === left) return;
+    this._visitView = this.state.view;
+    this.state._viewVisit = (this.state._viewVisit || 0) + 1;
+    const mod = left ? VIEWS[left] : null;
+    if(mod && typeof mod.leave === "function"){
+      try { mod.leave(this.state); } catch(e){ console.debug("PadSpan: leaving " + left, e); }
+    }
+  }
+
   _renderCurrentView(fromPoll){
     if(this.state._factoryResetInProgress) return;
     if(this._screen) this._screen.view(this.state.view);
     // A visit to a view: counted each time a view is drawn after another one (the rooms helper's "came back later",
     // views/ai_wizard_offer.js stepSeen, means a later visit, not only a reload).
-    if(this.state.view !== this._visitView){ this._visitView = this.state.view; this.state._viewVisit = (this.state._viewVisit || 0) + 1; }
+    this._viewDrawn();
     this._mergeHeldAds();
     // Setup steps into or out of the menu as the house's steps get done (_setupInMenu): the menu follows.
     { const _inMenu = this._setupInMenu(); if(_inMenu !== this._setupMenuShown){ this._setupMenuShown = _inMenu; this._renderNav(); } }
@@ -6087,12 +6196,14 @@ class PadSpanHaApp extends HTMLElement {
     }
     if(this.state.view === "calibration" && (this.state._calibTune?._dragging || this.state._calibBeacon?._dragging || this.state._calibTune?._confirming || this.state._calibBeacon?._confirming)) return;
     if(this.state.maps?._stackDragging || this.state.maps?._editDragging) return;
-    if(this.state._traceback?.active && this.state.view === "traceback") return;
+    // Traceback's playback holds the screen against the poll only: a user's render (a tap, a link, the menu) goes
+    // through, as on every view.
+    if(fromPoll && this.state._traceback?.active && this.state.view === "traceback") return;
     // Maps upload/stack/edit tabs have fragile state (file inputs, drag handles)
     if(fromPoll && this.state.view === "maps" && (this.state.mapsTab === "upload" || this.state.mapsTab === "stack" || this.state.mapsTab === "edit")) return;
     // Overview: on polls, only update object dots (cheap) — don't rebuild the
     // entire isometric SVG which causes flicker + scroll reset.  The overview
-    // view registers state._isoUpdateObjects() during its initial render;
+    // view gives its map its own updater during its render (_overviewPolled);
     // calling it here replaces only the object dot layer while leaving the
     // static room geometry, floor plan image, and scanner markers untouched.
     // Resetting _lastGoodRender prevents the stale-check (10s) from triggering
@@ -6549,8 +6660,12 @@ class PadSpanHaApp extends HTMLElement {
       // ── Swap: clear old content and append new content atomically ────────
       this.$content.innerHTML = "";
       this.$content.appendChild(frag);
+      // A card or guide in the old content that held the keyboard lets go of it (views/dialog_keys.js prune).
+      if(DIALOG_KEYS && DIALOG_KEYS.prune) DIALOG_KEYS.prune();
       this._lastGoodRender = performance.now();
       this._renderFailCount = 0;
+      _afterFirstDraw();
+      this._loadNote(v);
       if(v === "overview") this._lastSuspendState = !!(this.state.live?.snapshot?.suspended);
       if(_refocus && !DIALOG_KEYS.deepActive()){ _refocus.root = this.$content; DIALOG_KEYS.refocus(_refocus); }
 

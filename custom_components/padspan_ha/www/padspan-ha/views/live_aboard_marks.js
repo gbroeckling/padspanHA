@@ -35,10 +35,14 @@
 // shows; nothing alarming, nothing is drawn. Imports no three.js: the view
 // hands it in.
 
+// What is not the 3D view's own (the panel's modules: its words, the Atlas's code, the cards it shares) is asked for
+// under the page's stamp, never this view's &retry=n: after a failed download only the 3D view's own files are
+// asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
 const HOUSE = await import(`./live_aboard_house.js${new URL(import.meta.url).search}`);
-const { classMatches } = await import(`./lights_map.js${new URL(import.meta.url).search}`);
+const { classMatches } = await import(`./lights_map.js${_shared}`);
 const { deviceClassOf, LOCK_BORDER, FLOOD_BORDER, emergencyKind, emergencyWord, floodLatchActive, leakNotCounted } =
-  await import(`./light_codes.js${new URL(import.meta.url).search}`);
+  await import(`./light_codes.js${_shared}`);
 
 /** Each kind's height above its floor (m) until Heights sets one. */
 export const MARK_Z = { flood: 0.02, lock: 1.0 };
@@ -168,7 +172,8 @@ void main(){
 
 /**
  * ctx = {THREE, quality() ("low" | "high"), behind(v) (is world point v
- *        behind a wall or under a floor showing, from the eye)}
+ *        behind a wall or under a floor showing, from the eye), retire(list)?
+ *        (what a rebuild throws away: the view lets it go once it drew again)}
  */
 export function createMarkLayer(ctx){
   const { THREE } = ctx;
@@ -177,9 +182,12 @@ export function createMarkLayer(ctx){
 
   const shown = (M) => !!(M.F && M.F.group && M.F.group.visible);
   const alarming = (M) => !!(M.look && M.look.alarm);
-  function clear(){
+  // A rebuild hands what it throws away to the view (ctx.retire), which lets it go once the new marks are drawn, so
+  // their GPU programs carry over; dispose() lets go at once.
+  function clear(now = false){
     for (const M of marks) if (M.group && M.group.parent) M.group.parent.remove(M.group);
-    for (const r of res) { try { r.dispose(); } catch (_) { /* best effort */ } }
+    if (!now && typeof ctx.retire === "function") ctx.retire(res);
+    else for (const r of res) { try { r.dispose(); } catch (_) { /* best effort */ } }
     marks = []; res = [];
   }
   function pill(text){
@@ -218,7 +226,7 @@ export function createMarkLayer(ctx){
     const u = { uC: { value: new THREE.Vector2(M.x, M.y) }, uR: { value: r0 }, uN: { value: 1 }, uPh: { value: 0 }, uA: { value: 0 },
                 uTint: { value: TINT }, uK: { value: 1 }, uOn: { value: 0 }, uW: { value: RING_W }, uColor: { value: new THREE.Color(FLOOD_BORDER) } };
     const mat = new THREE.ShaderMaterial({ uniforms: u, vertexShader: RIPPLE_VS, fragmentShader: RIPPLE_FS, transparent: true,
-      depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+      depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
     const floor = new THREE.Mesh(geo, mat);
     floor.renderOrder = 2;
     floor.visible = false;
@@ -310,10 +318,12 @@ export function createMarkLayer(ctx){
     if (dim) for (const m of M.mats) m.color.lerp(bg ? _c.copy(bg) : _c.set("#0c110f"), 1 - DIM_K);
     return true;
   }
-  /** One step of the ripples (t: performance.now()). */
+  /** One step of the ripples (t: performance.now()). Reduced motion (the OS
+   *  asks for it): the ripples held at half a period, a still alarm. */
   function step(M, t){
     if (!M.ripple || !alarming(M) || !M.look.ripple) return;
     const r = M.look.ripple;
+    if (HOUSE.prefersStill()) t = r.ms / 2;
     M.ripple.u.uPh.value = (t % r.ms) / r.ms;
     M.ripple.u.uA.value = (t % r.spinMs) / r.spinMs * Math.PI * 2;
     // The pill breathes with the first ripple.
@@ -355,6 +365,7 @@ export function createMarkLayer(ctx){
     },
     /** How often to draw while an alarm shows (ms), or 0. */
     rate(){
+      if (HOUSE.prefersStill()) return 0;
       for (const M of marks) if (alarming(M) && shown(M)) return MARK_MS[ctx.quality() === "high" ? "high" : "low"];
       return 0;
     },
@@ -399,7 +410,7 @@ export function createMarkLayer(ctx){
         badge: M.badge ? { on: M.badge.sprite.visible, word: M.badge.word, onTop: !M.badge.sprite.material.depthTest } : null }));
     },
     get cls(){ return cls; },
-    dispose(){ clear(); sig = null; },
+    dispose(){ clear(true); sig = null; },
   };
 }
 
@@ -455,7 +466,10 @@ export function createCodeLayer(ctx){
       const want = new Map();
       for (const d of list || []) if (d && d.look && d.F) want.set(d.eid, d);
       let changed = false;
-      for (const eid of [...chips.keys()]) if (!want.has(eid) || chips.get(eid).F !== want.get(eid).F) { drop(eid); changed = true; }
+      // A device still drawn keeps its chip when its floor was built again (a floor chosen, All again): the chip moves
+      // to the new floor below (its picture is its look's, not its floor's), so nothing is drawn or uploaded again and
+      // its GPU program carries over (graphics review item 7).
+      for (const eid of [...chips.keys()]) if (!want.has(eid)) { drop(eid); changed = true; }
       for (const [eid, d] of want) {
         let C = chips.get(eid);
         if (!C) { C = make(eid); chips.set(eid, C); changed = true; }

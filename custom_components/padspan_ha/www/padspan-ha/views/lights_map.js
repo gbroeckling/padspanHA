@@ -46,6 +46,9 @@ const errorText = (e) => (UI_ERROR && UI_ERROR.errorText) ? UI_ERROR.errorText(e
 // it). Optional: missing, a wall draws with the saved spacing as it did.
 const FIT = await import(`./atlas_fit.js${new URL(import.meta.url).search}`)
   .catch(err => { console.warn("PadSpan: atlas_fit failed to load", err); return null; });
+// The drawing's looping marks (pools, air bars, motion rings) counted from the page's clock once drawn
+// (iso_motion.js keepLoopPhase). Optional: missing, each starts its cycle where it is put in.
+const MOTION = await import(`./iso_motion.js${new URL(import.meta.url).search}`).catch(() => null);
 // Escape, Tab and the focus for the cards and sheets below (dialog_keys.js):
 // Escape does what ✕ does, Tab stays in the card, and the focus goes back to
 // what opened it. Optional: missing, they close with ✕ or a tap outside, as before.
@@ -3787,10 +3790,12 @@ function buildShapeLegend(el, lights){
 // pointer move. One clock and one set of listeners for the page, on the newest sidebar card's stage; the map still
 // scrolls and pans with its bars hidden. Mapping's map keeps its bars: someone is working there.
 export const BARS_IDLE_MS = 5 * 60 * 1000;
+// The stage is held weakly: a card the page has dropped (the panel's Overview as Atlas, left) is not kept for the
+// clock's sake, with the whole Atlas under it.
 const _bars = { last: Date.now(), stage: null, wired: false, timer: null };
 export function barsQuiet(now, last) { return now - last >= BARS_IDLE_MS; }
 function _barsPaint() {
-  const st = _bars.stage;
+  const st = _bars.stage && typeof _bars.stage.deref === "function" ? _bars.stage.deref() : _bars.stage;
   if (!st || !st.classList || typeof st.classList.toggle !== "function") return;
   st.classList.toggle("lv-quietbars", barsQuiet(Date.now(), _bars.last));
 }
@@ -3804,8 +3809,20 @@ if (typeof document !== "undefined" && document.addEventListener) {
   if (typeof setInterval === "function") { _bars.timer = setInterval(_barsPaint, 30000); if (_bars.timer && _bars.timer.unref) _bars.timer.unref(); }
 }
 function _barsWatch(stage) {
-  _bars.stage = stage;
+  _bars.stage = typeof WeakRef === "function" && stage ? new WeakRef(stage) : stage;
   _barsPaint();
+}
+/** A surface's card has left the page for good (Mapping left: views/maps.js leave). What this module keeps per
+ *  surface for its newest card (the 3D switch, a 3D view waiting to mount, a redraw once a picture lands) and the
+ *  weather overlay sitting in its stage let go of it, so the old Atlas, some 11k page parts, can go. Each was
+ *  replaced only by the next card for that surface, so leaving one kept the last copy for as long as the page stayed
+ *  open. The next card sets each anew; the weather carries on where it was (its state is the slot's, not the
+ *  stage's). */
+export function releaseCard(slot) {
+  const k = String(slot || "atlas");
+  _laWaiting.delete(k); _la3dPickers.delete(k); _abRedraw.delete(k); _forestRedraw.delete(k);
+  if (WX && WX.atlasWeatherSlot) { try { WX.atlasWeatherSlot(k).detach(); } catch (_) { /* nothing mounted */ } }
+  if (_puzzleStage && _puzzleStage.isConnected === false) _puzzleStage = null;
 }
 const _LA_PICK = "padspan_lv_3d_";
 const _la3dPicked = (slot) => { try { return localStorage.getItem(_LA_PICK + slot) === "1"; } catch (_) { return false; } };
@@ -3908,6 +3925,74 @@ function _laHasGl(){
     return true;
   } catch (_) { return false; }
 }
+// 3D that stopped for something time can mend is tried again by itself on a later poll (_laHeal, from mount3d), a few
+// times per page load, waiting longer each time, so a wall nobody taps or reloads gets it back: a code download that
+// failed (load), a lost graphics context the browser never gave back (context_lost: the view waited for it first), and
+// on a wall a "too slow" verdict (slow_gpu: one check, on a wall busy at boot or with a GPU that crashed once, is
+// not slow for good; elsewhere a tap tries again, la3dRetry). The first wait (ms); each try doubles it.
+const _LA_HEAL_MS = { load: 30000, context_lost: 60000, slow_gpu: 180000 }, _LA_HEAL_TRIES = 3;
+const _laHeals = new Map();           // "<from>" or "<from>:<slot>" -> {n: tries made, at: when the next is due}
+// A screen whose 3D view then runs an hour without stopping (_LA_HEAL_LASTS) gets its tries back: a wall left on for
+// weeks is not held flat for good by a few bad nights. A wall that really is too slow never runs that long, so it
+// stays at its few tries a page load (on a wall: the 3D view for a moment, then flat again, about 3, 9 and 21 minutes in).
+const _LA_HEAL_LASTS = 3600000;
+const _laWorking = new Map();         // slot -> since when (ms) its 3D view has been seen working, poll after poll
+// A slot made afresh by a try (context_lost, slow_gpu), until its next attach hands the view what the try was for: the
+// view counts how it went (house3d_retry:<from>:ok when it is drawn, :fail when it stops again; live_aboard.js).
+const _laRetryFor = new Map();
+let _laLoadTry = 0, _laLoadSent = false;   // the code download's tries made (the next asks under &retry=n); its failure counted
+/** The 3D code's address now. A browser keeps a module that failed as failed, so a later try asks under a new one:
+ *  &retry=n on live_aboard.js and the files that are the 3D view's own only, each passing it on to the next; what
+ *  they import of the panel's (its words, this file, the dialogs' keys) they ask for under the page's stamp, so the
+ *  page never runs a second copy of those (each with its own listeners, timers and language). One the page may not
+ *  hold yet, and the 3D file needs, is asked for again under that file's own address if the page's failed
+ *  (`.catch(() => import(own))`): the only copy then, so a retry heals it too (tests/test_import_stamps.py). */
+const _laQ = () => _LA_BUILD + (_laLoadTry ? `${_LA_BUILD ? "&" : "?"}retry=${_laLoadTry}` : "");
+/** A try at `key` (from: a _LA_HEAL_MS kind) due now? The first sight of a failure starts its wait; true takes the try. */
+function _laHealDue(key, from, now = Date.now()){
+  let h = _laHeals.get(key);
+  if (!h) _laHeals.set(key, h = { n: 0, at: now + _LA_HEAL_MS[from] });
+  if (h.n >= _LA_HEAL_TRIES || now < h.at) return false;
+  h.n++;
+  h.at = now + _LA_HEAL_MS[from] * 2 ** h.n;
+  return true;
+}
+/** Forget what was kept (no WebGL, too slow) and make each of `slots`' failed views afresh: a tap (la3dRetry) or by
+ *  itself (_laHeal). The next attach starts it again. */
+function _laAfresh(slots){
+  _laForget();
+  if (_LA) for (const k of slots) if (_LA.liveAboardSlot(k).failed) _LA.releaseLiveAboardSlot(k);
+}
+// A context lost in the view's first seconds (live_aboard.js .lostEarly): the GPU could not cope with the start, so the
+// view starts lighter (p.lighter: Auto on Low) the next time in this browser session, for this build, as too slow is kept.
+const _LA_LIGHTER = "padspan_la3d_lighter";
+const _laLighter = () => { try { return sessionStorage.getItem(_LA_LIGHTER) === _LA_BUILD; } catch (_) { return false; } };
+const _laLostEarly = (s) => { if (s && s.lostEarly && !_laLighter()) { try { sessionStorage.setItem(_LA_LIGHTER, _LA_BUILD); } catch (_) {} } };
+/** The screen's 3D wanted and stopped for something time can mend: tried again once its wait is over (see above). */
+function _laHeal(h3){
+  if (_laLoadFailed) {
+    if (!_laHealDue("load", "load")) return;
+    _laLoadFailed = false; _laLoading = null; _laLoadTry++;
+    return;
+  }
+  const why = _laCannotHere() || (_LA ? _LA.liveAboardSlot(h3.slot).failed : null);
+  if (_LA && !why) { _laLasts(h3.slot); return; }
+  _laWorking.delete(h3.slot);
+  const from = why === "context_lost" || (why === "slow_gpu" && h3.kiosk === true) ? why : null;
+  if (from && _laHealDue(`${from}:${h3.slot}`, from)) { _laAfresh([h3.slot]); _laRetryFor.set(h3.slot, from); }
+}
+/** The slot's 3D view seen working on this poll: an hour of it gives back the slot's tries (the code, once it has
+ *  arrived, is never asked for again). */
+function _laLasts(slot, now = Date.now()){
+  const since = _laWorking.get(slot);
+  if (since === undefined) { _laWorking.set(slot, now); return; }
+  if (now - since < _LA_HEAL_LASTS) return;
+  _laHeals.delete(`context_lost:${slot}`);
+  _laHeals.delete(`slow_gpu:${slot}`);
+}
+function _laRetryTake(slot){ const r = _laRetryFor.get(slot) || null; _laRetryFor.delete(slot); return r; }
+/** One report word through the card's sender; a try at the download that worked is counted in _laLoad's .then. */
+function _laSay(telemetry, word){ try { if (typeof telemetry === "function") telemetry(word); } catch (_) { /* the report must never be the error */ } }
 function _laLoad(slot, mount, telemetry){
   if (_laLoadFailed) return;
   if (!_laLoading && !_laHasGl()) {
@@ -3919,9 +4004,10 @@ function _laLoad(slot, mount, telemetry){
   }
   _laWaiting.set(slot, mount);
   if (_laLoading) return;
-  _laLoading = import(`./live_aboard.js${new URL(import.meta.url).search}`)
+  _laLoading = import(`./live_aboard.js${_laQ()}`)
     .then(m => {
       _LA = m;
+      if (_laLoadTry) _laSay(telemetry, "house3d_retry:load:ok");
       const waiting = [..._laWaiting.values()];
       _laWaiting.clear();
       for (const fn of waiting) { try { fn(); } catch (_) { /* each mount counts its own failures */ } }
@@ -3931,8 +4017,10 @@ function _laLoad(slot, mount, telemetry){
       _laLoadFailed = true;
       const waiting = [..._laWaiting.values()];
       _laWaiting.clear();
-      // The one failure no 3D view can count: the module never arrived.
-      try { if (typeof telemetry === "function") telemetry("house3d_fallback:error"); } catch (_) {}
+      // The one failure no 3D view can count: the module never arrived (load; error is the view's own guard). Once
+      // per page load, as the view counts its own; and each try at it (_laHeal) that failed too.
+      if (!_laLoadSent) { _laLoadSent = true; _laSay(telemetry, "house3d_fallback:load"); }
+      if (_laLoadTry) _laSay(telemetry, "house3d_retry:load:fail");
       for (const fn of waiting) { try { fn(); } catch (_) {} }
     });
 }
@@ -3956,7 +4044,7 @@ export { _exactBrightness, _tellProblems };
 // string, as ever; the last tick's <svg> moves into the new stage and only the
 // parts whose markup changed are replaced. What is left is what a full rebuild
 // would have made: the same markup, part for part. A different <svg> tag
-// (size, viewBox), another key (floor, gaps, zoom, settings, map), a stage
+// (size, viewBox), another key (floor, gaps, codes shown, settings, map), a stage
 // that already holds something, or anything that does not split cleanly:
 // the full rebuild, as before.
 
@@ -4162,8 +4250,13 @@ const _noting = (el, notes) => (tag, attrs, kids) => {
   return el(tag, attrs, kids);
 };
 
-/** The Plans list there, from the 3D module (no GL asked of it): only ever on a press in that tab. */
-export const la3dPlansList = async (box, host) => (await import(`./live_aboard.js${new URL(import.meta.url).search}`)).openPlansList(box, host);
+/** The Plans list there, from the 3D module (no GL asked of it): only ever on a press in that tab. The module the
+ *  Atlas has (or is loading), else asked for at the address a load asks for now (_laQ): after a failed download and
+ *  a retry that worked, it asked for the address that had failed. */
+export const la3dPlansList = async (box, host) => {
+  if (!_LA && _laLoading) await _laLoading;
+  return (_LA || await import(`./live_aboard.js${_laQ()}`)).openPlansList(box, host);
+};
 /** Mapping → Layout's Save corrections (maps.js _carryOpenings): the doors and windows drawn in Live Aboard that go with
  *  the rooms it saved, from the 3D file as house3d_get gave it (live_aboard_draft.js carryOpenings), and whether this
  *  version may write that file. The rules are fetched only on that Save, only while Live Aboard is on. */
@@ -4652,6 +4745,9 @@ export function buildLightsMapCard(hostIn){
   la3dPaints.push(cornersMount);
   const mount3d = () => {
     if (!h3) return;
+    if (la3dWant()) _laHeal(h3);
+    else _laWorking.delete(h3.slot);           // Map picked: the 3D view is not running, nor lasting
+    if (_LA) _laLostEarly(la3dSlot());
     if (!la3dWant() || _laCannotHere()) { const s = la3dSlot(); if (s) s.detach(); }
     else if (!_LA) _laLoad(h3.slot, mount3d, h3.telemetry);
     else {
@@ -4664,7 +4760,9 @@ export function buildLightsMapCard(hostIn){
           // The Atlas shapes the person set: what a light is drawn as follows them.
           shapeOverrides: h3.settings.light_shapes || null,
           topFloorIds: z === null || z === undefined ? null : floorIdsOnSlab(_frame, host.model, floors, z),
-          quality: h3.settings.atlas_3d_quality, telemetry: h3.telemetry,
+          quality: h3.settings.atlas_3d_quality, lighter: _laLighter(), telemetry: h3.telemetry,
+          // The try this slot was made afresh for (_laHeal), handed once: the view counts how it went.
+          retry: _laRetryTake(h3.slot),
           // The sun (sun.sun, else hass.config) and true north (the GPS
           // Bridge's bearing), from what the host already holds.
           states: h3.states, config: h3.config, bearing: h3.settings.fabric_bearing_deg,
@@ -4832,14 +4930,14 @@ export function buildLightsMapCard(hostIn){
   // Greyed for no WebGL or too slow: a tap tries once more. What was kept is
   // forgotten, and a screen's view that failed is made afresh (its failure
   // is kept for the page load); failing again, the reason is back. An error
-  // or a lost context still says to reload.
+  // still says to reload; a lost context and a failed download are tried again
+  // by themselves (_laHeal).
   // The graphics-off line tapped and the graphics there again: counted (back_tap).
   const la3dRetry = () => {
     const why = la3dWhy();
     if (!_LA_KEEP.includes(why)) return;
     const off = why === "no_webgl" && _laDrawn();
-    _laForget();
-    if (_LA) for (const k of _la3dPickers.keys()) if (_LA.liveAboardSlot(k).failed) _LA.releaseLiveAboardSlot(k);
+    _laAfresh(_la3dPickers.keys());
     pick3d(true);
     if (off && !_laCannotHere()) _laGfxCount("back_tap", h3 && h3.telemetry);
   };
@@ -5043,6 +5141,7 @@ export function buildLightsMapCard(hostIn){
     const r = isoDiv.getBoundingClientRect();
     return { x0: r.left, y0: r.top, x1: r.right, y1: Math.min(r.bottom, window.innerHeight || r.bottom) };
   };
+  let fillBest = null;   // {frame, key, best}: checkFill's last search
   const checkFill = () => {
     if (!FIT || fillAsked) return;
     fillAsked = true;
@@ -5056,11 +5155,18 @@ export function buildLightsMapCard(hostIn){
       const whole = getFocusZ(view.focusIdx) === null;
       // The size it is drawn at, at 100%, against the size this stage allows (the best arrangement for its real size).
       const drawnAt100 = () => (svg.getBoundingClientRect().width / vb.width) / (view.zoom || 1);
-      let best = null;
-      try {
-        const shapes = FIT.floorShapes(_frame, view.floorGap, view.horizGap);
-        best = shapes.length >= 2 ? FIT.bestLayout(shapes, sw, sh) : { px: FIT.unitPx(FIT.drawingBox(shapes, view.floorGap, view.horizGap), sw, sh, 32) };
-      } catch (_) { best = null; }
+      // The best arrangement for this stage depends only on the frame, the gaps and the stage's size: worked out
+      // once for each (bestLayout is a 37 x 53 search with point-in-shape tests, 30-55 ms), as _fitMemo does.
+      const fillKey = `${view.floorGap}|${view.horizGap}|${Math.round(sw)}x${Math.round(sh)}`;
+      if (!fillBest || fillBest.frame !== _frame || fillBest.key !== fillKey) {
+        let best = null;
+        try {
+          const shapes = FIT.floorShapes(_frame, view.floorGap, view.horizGap);
+          best = shapes.length >= 2 ? FIT.bestLayout(shapes, sw, sh) : { px: FIT.unitPx(FIT.drawingBox(shapes, view.floorGap, view.horizGap), sw, sh, 32) };
+        } catch (_) { best = null; }
+        fillBest = { frame: _frame, key: fillKey, best };
+      }
+      const best = fillBest.best;
       const short = FIT.shortfall(drawnAt100(), best && best.px);
       let closer = isoDiv.dataset.fillCloser === "1";
       if (short.known && short.low && whole && view.fitted && (view.zoom || 1) === 1 && !view.zoomByHand && !edgecutOn()) {
@@ -5196,8 +5302,36 @@ export function buildLightsMapCard(hostIn){
   }
 
   let drawnWhole = false;   // the last rebuildISO drew a new <svg> (not patched)
+  // Live Aboard covering this stage (it hides the stage while it shows, live_aboard.js place): the flat map under it
+  // is not drawn, only marked out of date (flatStale) and drawn as soon as the stage shows again, whichever way (the
+  // Map button, a fallback to flat, the view let go: flatWatch), and the loops still SMIL in the drawing it holds are
+  // paused (the CSS ones do not run in a hidden stage). Drawing it every poll was 12-28 ms of work, the people layer
+  // and the weather mounted, and its loops restyled the hidden drawing 480 times a second, on every 3D screen.
+  let flatStale = false, flatWatch = null;
+  const flatCovered = () => !!h3 && isoDiv.style.display === "none" && la3dOn();
+  const holdLoops = (hold) => {
+    const svg = isoDiv.querySelector("svg");
+    if (!svg || typeof svg.pauseAnimations !== "function") return;
+    if (hold) svg.pauseAnimations();
+    else if (svg.animationsPaused()) svg.unpauseAnimations();
+  };
+  // Covered: its loops held, and a watch for the stage showing again (let go once it has).
+  const coverFlat = () => {
+    holdLoops(true);
+    if (flatWatch || typeof MutationObserver !== "function") return;
+    flatWatch = new MutationObserver(() => {
+      if (isoDiv.style.display === "none") return;
+      flatWatch.disconnect();
+      flatWatch = null;
+      if (flatStale && isoDiv.isConnected) rebuildISO();
+      else { holdLoops(false); if (MOTION) MOTION.keepLoopPhase(isoDiv); }
+    });
+    flatWatch.observe(isoDiv, { attributes: true, attributeFilter: ["style"] });
+  };
   const rebuildISO = () => {
     if (puzzleView(isoDiv)) _frame = frameOfView();     // Puzzle pieces ticked, unticked, or a stage of another size
+    if (flatCovered()) { flatStale = true; drawnWhole = false; coverFlat(); mount3d(); return; }
+    flatStale = false;
     // The map may hide MORE than the index does — "Hide untouched" is a view
     // filter on the drawing, not the persisted hidden set, so the table still
     // lists every light and stays the way to reach one that is filtered out.
@@ -5280,16 +5414,20 @@ export function buildLightsMapCard(hostIn){
     abNames = isoOpts.labelSpots;
     // The sidebar's poll patches the last drawing (drawStageSvg above); the
     // key is what makes it a different drawing: the floor shown, the gaps,
-    // zoom, the wall, the settings that shape it, and the map itself.
+    // the wall, the settings that shape it, and the map itself. Not the zoom:
+    // the drawing reads it only through hideCodes (codesVisibleAtZoom), which
+    // is in the key; the zoom itself is the SVG's CSS width (applyZoom).
     if (host.patchSvg) {
       const o = isoOpts;
       drawnWhole = drawStageSvg(isoDiv, svgStr, view, { model: hostIn.model, floors: hostIn.floors, text: JSON.stringify([
-        getFocusZ(view.focusIdx), view.floorGap, view.horizGap, view.turn || 0, view.place || null, view.zoom, V2, WALL, o.showcase, o.showcaseTheme, o.liveColours,
+        getFocusZ(view.focusIdx), view.floorGap, view.horizGap, view.turn || 0, view.place || null, V2, WALL, o.showcase, o.showcaseTheme, o.liveColours,
         o.fitRooms, o.isolux, o.sceneField, o.codeChip, o.hideCodes, o.classFilter, o.hitHalo, o.collapseUnplaced, o.dropMarker,
         o.labelScale, o.heatmap, o.barrierHit, o.automorph, o.automorphRoomPct, o.automorphHardness, o.automorphStyle,
         o.automorphSubtlety, o.underlay ? o.underlay.length : 0, o.focusAlone]) + (o.roomAudio ? JSON.stringify(o.roomAudio) : "")
         + (o.roomEnergy ? JSON.stringify([o.roomEnergy, o.deviceWatts]) : "") }).full;
     } else { isoDiv.innerHTML = svgStr; drawnWhole = true; }
+    holdLoops(false);
+    if (MOTION) MOTION.keepLoopPhase(isoDiv);
     // People, tags and scanners over it, then the newest positions (while
     // the flat map shows and the page is in sight).
     if (abLive && _AB) {
@@ -5308,6 +5446,7 @@ export function buildLightsMapCard(hostIn){
     isoDiv._psLightTaps = DISPLAY ? () => flatShow("light_taps") !== false : null;
     host.onHexesBuilt(isoDiv, rebuildISO);
     if (h3) mount3d();
+    if (flatCovered()) coverFlat();   // covered just now: its loops held at once
   };
   // Pinch on the drawing zooms about the fingers; one finger pans (the stage
   // scrolls). Wired once per card — the stage element outlives rebuilds.

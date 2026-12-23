@@ -8,21 +8,24 @@ demo built from this checkout (tools/demo: the real panel over a fake Home Assis
 house; Chrome's own counters, so Chromium only). Its parts and what each gates:
 
   * idle under 10 ms of main-thread work a second on the Overview and the flat Atlas: item 2 (beta
-    G2, looping SVG animations moved from SMIL to CSS). Both fail today (SMIL runs on the main thread
-    every frame: the reviewers measured 15-77 %), so each is a strict xfail naming G2 (the flat Atlas
-    may also need item 3/8, G3: 15v-pipeline-verify measured it over 10 ms/s with no SMIL left);
+    G2, looping SVG animations moved from SMIL to CSS, which the compositor runs; as SMIL they ran on
+    the main thread every frame: 66 and 143 ms a second on the demo before G2, 9 and 2 after);
   * the listeners on window and document don't grow over a tour of the pages: item 12 (beta G8,
-    pages that run for weeks). Pure Live adds two window listeners per visit today (its cleanup in
-    views/purelive.js never runs), so it is a strict xfail naming G8;
+    pages that run for weeks). Pure Live added two window listeners per visit (its cleanup in
+    views/purelive.js never ran); G8 unmounts the page it leaves behind, so this holds;
   * no endless animation under prefers-reduced-motion on the Overview, the flat Atlas, Pure Live and
     the 3D Atlas (the harness page, the fixture house as it is): neither SMIL nor CSS loops nor a
-    requestAnimationFrame loop (three.js's frames, a canvas; gfx_harness.RAF): item 10 (decision D2;
-    the 2D part ships with G2, Pure Live's and the 3D part with G6). All four fail today, so each is a
-    strict xfail naming D2;
-  * each animation G2 moves to CSS runs on the compositor (settles the reviewers' split over the lamp
-    pools and air bars): MOVED is empty until G2 adds its keyframes, so that check skips naming G2;
-    the trace that decides it (gfx_harness.trace_animations) is held now on a page of its own, as is
-    the listener count (gfx_harness.LISTENERS).
+    requestAnimationFrame loop (three.js's frames, a canvas; gfx_harness.RAF): item 10 (decision D2,
+    follow the OS everywhere: the 2D part shipped with G2, Pure Live's and the 3D part with D2; the 3D
+    view stills its fans, pulses, ripples, walking, swings and flights through iso_motion.prefersStill);
+  * each animation G2 moved to CSS runs on the compositor (settles the reviewers' split over the lamp
+    pools and air bars): MOVED names the keyframes each demo page runs (the Overview's active radios
+    blink, the flat Atlas's lamps pool); the trace that decides it (gfx_harness.trace_animations) is
+    held on a page of its own, as is the listener count (gfx_harness.LISTENERS).
+
+  * polls that redo no work (items 3 and 8, beta G3): under the 3D Atlas the hidden flat map is not
+    drawn (its stage untouched, its SMIL paused) and is drawn as it is now when the Map button brings it
+    back; a flat wall's poll does not search its fit again (atlas_fit.bestLayout, 30-55 ms a poll).
 
 The busy figure is the quietest of three 3-second windows, so another program's burst on a shared
 machine doesn't count against a page. The suite's CI has no browser, so this runs on a developer's machine.
@@ -38,17 +41,12 @@ IDLE_MS = 10            # ms of main-thread work per second, at most, with nothi
 RAF_MAX = 5             # requestAnimationFrame callbacks a second, at most, at rest (the 2D pages run 0-2; a loop 60)
 PAGES = {"overview": "page=panel&view=overview", "atlas_flat": "page=atlas", "purelive": "page=panel&view=purelive"}
 TOUR = ["Live Tracker", "Follow", "Mapping", "Training", "Traceback", "Health", "Overview"]
-# The CSS animations G2 moves off SMIL, by page (their keyframe names), each to run on the compositor.
-MOVED: dict[str, list[str]] = {"overview": [], "atlas_flat": []}
+# The CSS animations G2 moved off SMIL (styles.css), by page (their keyframe names, those the demo's page
+# runs), each to run on the compositor.
+MOVED: dict[str, list[str]] = {"overview": ["lv-loop-blink"], "atlas_flat": ["lv-loop-pool"]}
 
 
-@pytest.mark.parametrize("page", [
-    pytest.param("overview", marks=pytest.mark.xfail(strict=True, reason="G2 (item 2): the Overview's radio blink (a radio in active scan, views/overview.js) is SMIL, on the main thread every frame")),
-    pytest.param("atlas_flat", marks=pytest.mark.xfail(strict=True, reason="G2 (item 2) starts it: the flat Atlas's lamp pools breathe in SMIL "
-                                                                          "(views/iso_lights.js), on the main thread every frame. G2 alone may not flip it: "
-                                                                          "15v-pipeline-verify measured 32.5 ms/s with the pools and air bars in CSS and 13 "
-                                                                          "with them gone, so 10 may also need item 3/8 (G3)")),
-])
+@pytest.mark.parametrize("page", ["overview", "atlas_flat"])
 def test_an_idle_page_stays_idle(gfx_demo, page):
     G = gfx_demo.G
     pg, errors = G.open_demo(gfx_demo.browser, gfx_demo.base, PAGES[page])
@@ -61,8 +59,6 @@ def test_an_idle_page_stays_idle(gfx_demo, page):
         pg.context.close()
 
 
-@pytest.mark.xfail(strict=True, reason="G8 (item 12, pages that run for weeks): Pure Live adds two window listeners per visit "
-                                       "(its cleanup never runs: render() drops the old container without preactRender(null, old))")
 def test_listeners_do_not_grow_over_a_tour(gfx_demo):
     G = gfx_demo.G
     pg, errors = G.open_demo(gfx_demo.browser, gfx_demo.base, PAGES["overview"], init=G.LISTENERS)
@@ -83,11 +79,10 @@ def test_listeners_do_not_grow_over_a_tour(gfx_demo):
 
 
 @pytest.mark.parametrize("page", [
-    pytest.param("overview", marks=pytest.mark.xfail(strict=True, reason="D2 (item 10; the 2D part ships with G2): the Overview's radio blink ignores reduce motion")),
-    pytest.param("atlas_flat", marks=pytest.mark.xfail(strict=True, reason="D2 (item 10; the 2D part ships with G2): the flat Atlas's lamp pools ignore reduce motion")),
-    pytest.param("purelive", marks=pytest.mark.xfail(strict=True, reason="D2 (item 10; Pure Live's part ships with G6): its sonar rings and the map's radio blink ignore reduce motion")),
-    pytest.param("atlas_3d", marks=pytest.mark.xfail(strict=True, reason="D2 (item 10; the 3D part ships with G6): the Den's ceiling fan still turns under "
-                                                                        "reduce motion, so the 3D view draws every frame (60 a second)")),
+    "overview",
+    "atlas_flat",
+    "purelive",
+    "atlas_3d",
 ])
 def test_no_endless_animation_under_reduce_motion(request, page):
     if page == "atlas_3d":
@@ -155,5 +150,54 @@ def test_each_moved_animation_runs_on_the_compositor(gfx_demo, page):
         off = [a for a in anims if a["name"] in MOVED[page] and not a["composited"]]
         assert not off, f"{page}: moved animations on the main thread: {off}"
         assert set(MOVED[page]) <= seen, f"{page}: {sorted(set(MOVED[page]) - seen)} never ran (seen: {sorted(seen)})"
+    finally:
+        ctx.close()
+
+
+# The demo's Atlas stage, wherever its shadow roots put it (a page has one Atlas).
+_STAGE = """() => { const roots = [document], walk = (r) => { for (const e of r.querySelectorAll('*')) if (e.shadowRoot) { roots.push(e.shadowRoot); walk(e.shadowRoot); } };
+  walk(document); for (const r of roots) { const s = r.querySelector('.lv-stage'); if (s) return s; } return null; }"""
+
+
+def test_the_flat_map_under_3d_is_not_drawn_until_it_shows(gfx_demo):
+    """Item 3 (G3): while Live Aboard covers the stage, a poll draws nothing into the flat map under it and its
+    SMIL is paused; the Map button shows it drawn as the house is now, its loops running."""
+    G = gfx_demo.G
+    pg, errors = G.open_demo(gfx_demo.browser, gfx_demo.base, "page=atlas3d")
+    try:
+        pg.wait_for_timeout(6000)
+        st = pg.evaluate(f"""() => {{ const s = ({_STAGE})(); window.__gfxStage = s; window.__gfxMut = 0;
+          if (s) new MutationObserver((ms) => {{ window.__gfxMut += ms.length; }}).observe(s, {{ subtree: true, childList: true, characterData: true }});
+          const svg = s && s.querySelector('svg');
+          return {{ stage: !!s, hidden: !!s && s.style.display === 'none', paused: !!svg && svg.animationsPaused() }}; }}""")
+        if st["stage"] and not st["hidden"]:
+            pytest.skip("Live Aboard did not start on this machine (the flat map shows)")
+        cpu = G.cpu_ms(pg, 11000, ["buildIsoSVG", "drawStageSvg"])       # two polls at least
+        mut = pg.evaluate("() => window.__gfxMut")
+        assert st["paused"] and mut == 0 and cpu["buildIsoSVG"] == 0, f"the hidden flat map was drawn: {st}, {mut} changes, {cpu}"
+        ok = pg.evaluate("""() => { const roots = [document], walk = (r) => { for (const e of r.querySelectorAll('*')) if (e.shadowRoot) { roots.push(e.shadowRoot); walk(e.shadowRoot); } };
+          walk(document); for (const r of roots) for (const b of r.querySelectorAll('button')) if (b.textContent.trim() === 'Map') { b.click(); return true; } return false; }""")
+        pg.wait_for_timeout(1500)
+        back = pg.evaluate("""() => { const s = window.__gfxStage, svg = s.querySelector('svg');
+          return { shown: s.style.display !== 'none', drawn: window.__gfxMut, paused: svg.animationsPaused(), markers: s.querySelectorAll('.lhex').length }; }""")
+        assert not errors, errors
+        assert ok and back["shown"] and back["drawn"] > 0 and not back["paused"] and back["markers"] > 0, back
+    finally:
+        pg.context.close()
+
+
+def test_a_flat_wall_poll_does_not_search_its_fit_again(gfx_demo):
+    """Item 8 (G3): the wall's fill check (lights_map checkFill) keeps its best arrangement for the frame, the gaps
+    and the stage's size; a poll no longer runs atlas_fit.bestLayout's search (30-55 ms a poll before)."""
+    G = gfx_demo.G
+    ctx = gfx_demo.browser.new_context(viewport={"width": 1280, "height": 720}, device_scale_factor=1.5, locale="en-US")
+    pg = ctx.new_page()
+    try:
+        pg.goto(gfx_demo.base + "index.html?page=atlas&kiosk=1")
+        pg.wait_for_selector("html[data-demo-ready]", timeout=30000)
+        pg.wait_for_timeout(6000)
+        cpu = G.cpu_ms(pg, 11000, ["bestLayout", "buildIsoSVG"])
+        assert cpu["buildIsoSVG"] > 0, f"no poll drew the wall in 11 s: {cpu}"
+        assert cpu["bestLayout"] == 0, f"a poll searched the wall's fit again: {cpu}"
     finally:
         ctx.close()

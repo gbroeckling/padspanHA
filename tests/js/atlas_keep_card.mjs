@@ -428,10 +428,15 @@ await tryCase("card: kept across ticks of lights, people and weather, always wha
 await tryCase("card: zoom kept, the drawing patched where it is", async () => {
   const P = pair();
   const [a] = await P.tick(CBASE);
-  P.view.zoom = 1.6;      // the zoom buttons and a pinch change it in place
-  // Panned: the new drawing empties the stage a moment (a browser takes the
-  // pan to 0 then); the pan is put back, as a new card puts it back.
+  const svg1 = stageOf(a).childNodes.find(n => n.localName === "svg");
+  // Zoomed (the zoom buttons and a pinch change it in place) and panned there:
+  // the stage is scrolled where the view says, as a browser has it. The drawing
+  // reads the zoom only through the codes, which 160% leaves as they are, so
+  // the next poll patches the same drawing where it is: the stage is never
+  // emptied (a full drawing would take the pan to 0 a moment: modelled below).
+  P.view.zoom = 1.6;
   P.view.scrollLeft = 300; P.view.scrollTop = 120;
+  stageOf(a).scrollLeft = 300; stageOf(a).scrollTop = 120;
   const panned = () => stageOf(a).scrollLeft === 300 && stageOf(a).scrollTop === 120;
   const _ih2 = Object.getOwnPropertyDescriptor(proto, "innerHTML");
   Object.defineProperty(stageOf(a), "innerHTML", { configurable: true, get() { return _ih2.get.call(this); },
@@ -442,9 +447,28 @@ await tryCase("card: zoom kept, the drawing patched where it is", async () => {
   const svg2 = stageOf(b).childNodes.find(n => n.localName === "svg"), eqB = kser(b) === f;
   clock += 6000;
   const [c, f2] = await P.tick(flip(CBASE, "light.den"));
-  check("card: zoom kept, the drawing patched where it is", b === a && c === a && !!svg2 && eqB && kser(c) === f2 && panKept
+  check("card: zoom kept, the drawing patched where it is", b === a && c === a && !!svg2 && svg2 === svg1 && eqB && kser(c) === f2 && panKept
     && stageOf(c).childNodes.includes(svg2) && stageOf(c).childNodes.filter(n => n.localName === "svg").length === 1,
-    { kept: b === a, c: c === a, b: eqB, cc: kser(c) === f2, panKept });
+    { kept: b === a, c: c === a, b: eqB, cc: kser(c) === f2, panKept, sameSvg: svg2 === svg1 });
+});
+await tryCase("card: a zoom across 100% draws anew, the pan put back", async () => {
+  const P = pair();
+  const [a] = await P.tick(CBASE);
+  const svg1 = stageOf(a).childNodes.find(n => n.localName === "svg");
+  // Below 100% the codes leave the drawing: a new drawing, which empties the
+  // stage a moment (a browser takes the pan to 0 then); the pan is put back,
+  // as a new card puts it back.
+  P.view.zoom = 0.6;
+  P.view.scrollLeft = 300; P.view.scrollTop = 120;
+  const _ih3 = Object.getOwnPropertyDescriptor(proto, "innerHTML");
+  Object.defineProperty(stageOf(a), "innerHTML", { configurable: true, get() { return _ih3.get.call(this); },
+    set(v) { this.scrollLeft = 0; this.scrollTop = 0; _ih3.set.call(this, v); } });
+  clock += 6000;
+  const [b, f] = await P.tick(flip(CBASE, "light.hall"));
+  const svg2 = stageOf(b).childNodes.find(n => n.localName === "svg");
+  check("card: a zoom across 100% draws anew, the pan put back", b === a && !!svg2 && svg2 !== svg1 && kser(b) === f
+    && stageOf(b).scrollLeft === 300 && stageOf(b).scrollTop === 120,
+    { kept: b === a, anew: svg2 !== svg1, equal: kser(b) === f, pan: [stageOf(b).scrollLeft, stageOf(b).scrollTop] });
 });
 await tryCase("card: what the card is built from changing builds a new one, kept again after", async () => {
   const out = {};

@@ -28,6 +28,7 @@ from pathlib import Path
 import pytest
 
 from custom_components.padspan_ha import telemetry as T
+from tests.js_imports import together
 
 _ROOT = Path(__file__).resolve().parents[1]
 _WWW = _ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
@@ -131,6 +132,17 @@ def test_a_greyed_3d_button_tries_once_more(card) -> None:
     _case(card, "retry:")
 
 
+def test_3d_heals_itself_on_a_later_poll(card) -> None:
+    """Graphics review 2026-12-05, item 4: what time can mend comes back by itself, a few times per page load, waiting
+    longer each time, so a wall nobody taps or reloads gets its 3D back. A code download that failed is asked for again
+    under &retry=n (only the 3D view's own files: one copy of the panel's, its words included); a lost context is waited for (the view keeps its slot and
+    draws nothing), and if the browser never gives it back the flat Atlas shows at the first poll 15 s on and the view is made afresh on
+    a later poll; a loss in the first 20 s means Auto starts on Low next time, a later one never counts; on a wall, a
+    screen kept too slow is timed again after some minutes, elsewhere it still waits for a tap. The restore itself, in
+    a real browser with the whole scene back, is tests/test_gfx_context_loss.py."""
+    _case(card, "heal:")
+
+
 def test_a_browser_whose_graphics_went_off_says_to_restart_it(card) -> None:
     """A browser that has drawn Live Aboard (the view marks it as it opens)
     and has no WebGL2 now has switched its graphics off, as Chrome does after
@@ -158,8 +170,11 @@ def test_every_card_case_passes(card) -> None:
 def test_the_card_sends_only_a_listed_word() -> None:
     """The one word the card sends itself (the module never arrived)."""
     lm = _js(_VIEWS / "lights_map.js")
-    assert 'telemetry("house3d_fallback:error")' in lm
-    assert "house3d_fallback:error" in T.HOUSE3D_EVENTS
+    # 2026-12-22 (the graphics review's G4): the module never arriving is load; error is the view's own guard.
+    assert '_laSay(telemetry, "house3d_fallback:load")' in lm and 'house3d_fallback:error' not in lm.split("function _laLoad(", 1)[1].split("\n}\n", 1)[0]
+    # and each try at the download, by how it went (house3d_retry, live_aboard_card.mjs heal)
+    assert '_laSay(telemetry, "house3d_retry:load:ok")' in lm and '_laSay(telemetry, "house3d_retry:load:fail")' in lm
+    assert "house3d_fallback:load" in T.HOUSE3D_EVENTS and "house3d_fallback:error" in T.HOUSE3D_EVENTS
 
 
 def test_an_uncaught_3d_throw_is_attributed_to_its_module() -> None:
@@ -171,13 +186,20 @@ def test_an_uncaught_3d_throw_is_attributed_to_its_module() -> None:
 def test_the_3d_module_is_imported_once_behind_the_switch_and_cache_busted() -> None:
     """Off, nothing of it is fetched: the shared card is the only importer,
     with its own .catch, and only from inside the switch's mount — which
-    needs the setting on and the tier at Pro."""
-    want = "import(`./live_aboard.js${new URL(import.meta.url).search}`)"
+    needs the setting on and the tier at Pro. Its address is the panel's
+    cache-busting query, and after a failed download (graphics review item 4,
+    _laHeal) the same with &retry=n. The Plans list (la3dPlansList) uses the
+    module the Atlas has, else asks at the same address (the review's B1)."""
+    want = "import(`./live_aboard.js$"
     importers = sorted(p.name for p in _WWW.rglob("*.js") if "vendor" not in p.parts and want in _js(p))
     assert importers == ["lights_map.js"], importers
     lm = _js(_VIEWS / "lights_map.js").replace("\r\n", "\n")
-    at = lm.index(want)
-    assert lm[at:at + 400].count(".catch(") == 1, "the import must carry its own .catch"
+    assert "const _LA_BUILD = new URL(import.meta.url).search;" in lm
+    assert 'const _laQ = () => _LA_BUILD + (_laLoadTry ? `${_LA_BUILD ? "&" : "?"}retry=${_laLoadTry}` : "");' in lm
+    want = "import(`./live_aboard.js${_laQ()}`)"
+    assert lm.count(want) == 2 and lm.count("import(`./live_aboard.js$") == 2
+    at = lm.index("_laLoading = " + want)
+    assert lm[at:at + 800].count(".catch(") == 1, "the import must carry its own .catch"
     assert lm.index("function _laLoad(") < at < lm.index("export function buildLightsMapCard(")
     gate = ("const _cardH3 = (host) => (host.house3d && host.house3d.settings && host.house3d.settings.atlas_3d_enabled === true\n"
             '  && tierAtLeast(host.tier, house3dTier(host.house3d.settings)) ? host.house3d : null);')
@@ -211,8 +233,7 @@ def test_three_is_the_bundled_core_build_only() -> None:
     """three.js is the only outside code, used as a library through the
     bundled core build: no addons (the camera, merging and cut-away are
     PadSpan's own), never a CDN."""
-    la = _js(_VIEWS / "live_aboard.js")
-    assert "await import(`../vendor/three/three.module.min.js${new URL(import.meta.url).search}`)" in la
+    assert ("THREE", "import(`../vendor/three/three.module.min.js${new URL(import.meta.url).search}`)") in [(p, i) for p, i, _ in together("views/live_aboard.js")]
     for p in _WWW.rglob("*.js"):
         if "vendor" in p.parts:
             continue

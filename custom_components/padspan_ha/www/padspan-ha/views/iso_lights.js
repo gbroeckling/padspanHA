@@ -41,6 +41,12 @@ const HEATMAP = await import(`./atlas_heatmap.js${new URL(import.meta.url).searc
 // An outdoor room's surface (outdoor_space.js): paved, a pattern of grey
 // tiles at true scale. Optional the same way: missing, every room as before.
 const SURF = await import(`./outdoor_space.js${new URL(import.meta.url).search}`).catch(() => null);
+// Reduce motion: the panel's one check (iso_motion.js prefersStill). Optional the same way: missing, never still.
+const MOTION = await import(`./iso_motion.js${new URL(import.meta.url).search}`).catch(() => null);
+
+// Automorph's inset rings by outline and margin (buildIsoSVG automorphInsetRing): a few hundred in a big house;
+// cleared whole past INSET_RINGS_MAX, so an outline edited many times over a long session never piles up.
+const _insetRings = new Map(), INSET_RINGS_MAX = 2000;
 
 function escSVG(s){ return String(s??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;"); }
 
@@ -3086,6 +3092,11 @@ export function deviceWattsSvg(x, y, fs, label){
 
 export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGap, lightsByEid={}, lightsLoading=false, floors=[], opts={}){
   const SHOW = !!opts.showcase;
+  // Reduce motion (the device's own setting, or opts.still): the loops that
+  // are still SMIL (the pulse's growing ring, the leak and Alert rings, the
+  // loading placeholder, the drop pin) hold their first frame, as the CSS ones
+  // do by styles.css's reduce-motion rule.
+  const STILL = opts.still != null ? !!opts.still : !!(MOTION && MOTION.prefersStill());
   // A wall screen sized for its room (lights_map, wall mode): room names grow
   // past what the drawing's own width gives them. 1 everywhere else.
   const LS = Number(opts.labelScale) > 1 ? Math.min(6, Number(opts.labelScale)) : 1;
@@ -3818,10 +3829,10 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
     }
     const dur=(4.5-2*Math.min(1,badness)).toFixed(2);
     const op=(0.14+0.10*Math.min(1,badness)).toFixed(2);
+    // The rise is a CSS animation (styles.css lv-air): up one gap per cycle.
     return `<g class="lair" data-eid="${escSVG(eid)}" data-class="air" clip-path="url(#${cid})" pointer-events="none" `+
       `fill="hsl(${airHue(badness)},80%,60%)" fill-opacity="${op}">`+
-      `<g><animateTransform attributeName="transform" type="translate" from="0 0" to="0 ${(-gap).toFixed(1)}" `+
-      `dur="${dur}s" repeatCount="indefinite"/>${bars}</g></g>`;
+      `<g class="lv-air" style="--lv-rise:${(-gap).toFixed(1)}px;animation-duration:${dur}s">${bars}</g></g>`;
   };
   // The flood ripple: a scalloped, wavy red outline — water, not a status
   // dot — that grows from the sensor's own placed point out to the room's
@@ -3852,11 +3863,25 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
     }
     const N=liveWet?3:1;
     const DUR=liveWet?2.6:4.2;
+    const ring=`<path d="${FLOOD_WAVE_PATH}" fill="none" stroke="${alert ? ALERT_AMBER : FLOOD_BORDER}" stroke-width="3" `+
+      `vector-effect="non-scaling-stroke" `;
+    // Reduce motion: the ripples held half-way through their cycle, not
+    // turning, as the 3D view holds its own leak ripples: the
+    // lead one half-way out, at about half the room's reach, and a live
+    // leak's other two where the stagger has them then, a third of a cycle
+    // either side. Each fades as a moving one does (0.85 at the sensor to
+    // none at the edge), an eighth brighter: a still ring has no motion to
+    // catch the eye. Held on its first frame instead, the ring sat at 3 % of
+    // the reach, a few pixels under the sensor's own marker, and no leak or
+    // Alert showed at all.
     let ripples="";
-    for(let k=0;k<N;k++){
+    for(let k=0;k<N && STILL;k++){
+      const p=((0.5-k/N)%1+1)%1, s=rMax*0.03+rMax*0.97*p;
+      ripples+=ring+`opacity="${(0.85*(1-p)+0.125).toFixed(2)}" transform="scale(${s.toFixed(1)})"/>`;
+    }
+    for(let k=0;k<N && !STILL;k++){
       const begin=(k*DUR/N).toFixed(2);
-      ripples+=`<path d="${FLOOD_WAVE_PATH}" fill="none" stroke="${alert ? ALERT_AMBER : FLOOD_BORDER}" stroke-width="3" `+
-        `vector-effect="non-scaling-stroke" opacity="0">`+
+      ripples+=ring+`opacity="0">`+
         `<animateTransform attributeName="transform" type="scale" values="${(rMax*0.03).toFixed(1)};${rMax.toFixed(1)}" `+
         `dur="${DUR}s" begin="${begin}s" repeatCount="indefinite"/>`+
         `<animate attributeName="opacity" values="0.85;0" dur="${DUR}s" begin="${begin}s" repeatCount="indefinite"/>`+
@@ -3866,7 +3891,7 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
     return (alert ? `<g class="lalert" data-eid="${escSVG(eid)}" data-class="door" data-alert="${alert}" `
       : `<g class="lflood" data-eid="${escSVG(eid)}" data-class="flood" data-latched="${liveWet?0:1}" `)+
       `clip-path="url(#${cid})" pointer-events="none" transform="translate(${cx.toFixed(1)},${cy.toFixed(1)})">`+
-      `<g><animateTransform attributeName="transform" type="rotate" from="0 0 0" to="360 0 0" dur="${spin}s" repeatCount="indefinite"/>${ripples}</g></g>`;
+      `<g>${STILL ? "" : `<animateTransform attributeName="transform" type="rotate" from="0 0 0" to="360 0 0" dur="${spin}s" repeatCount="indefinite"/>`}${ripples}</g></g>`;
   };
   // The legend strip's own stop offsets (2026-09-08: "make sure
   // that's actually aligned with what is happening on the map" — the
@@ -4795,12 +4820,25 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
     // frame.scale px depending on direction — so the cap takes the
     // conservative floor: whichever direction a spike happens to point, 85%
     // of the projected gap is the most it can ever spend.
+    //
+    // The ring depends only on the outline (metres) and the margin, so each is
+    // worked out once and kept (_insetRings): smoothing, offsetting and
+    // containing every lit light's cell again on every poll was 7-11 ms of a
+    // poll with Automorph on. The kept points are read, never changed.
     const automorphInsetRing=(rawPts, baseMarginM)=>{
-      const targetPts=chaikinSmooth(densifyRing(rawPts, 0.1), 2);
-      const marginM=Math.max(0, Math.min(baseMarginM, roomHalfMinDim(targetPts)*0.85));
-      const coarsePts=resamplePolygonRing(targetPts, 64);
-      const insetPts=pruneRingFolds(containRingInside(
-        pruneRingFolds(offsetPolygonInward(coarsePts, marginM)), coarsePts, marginM*0.9));
+      const key=baseMarginM+"|"+rawPts.map(p=>p[0]+","+p[1]).join(";");
+      let kept=_insetRings.get(key);
+      if(!kept){
+        const targetPts=chaikinSmooth(densifyRing(rawPts, 0.1), 2);
+        const marginM=Math.max(0, Math.min(baseMarginM, roomHalfMinDim(targetPts)*0.85));
+        const coarsePts=resamplePolygonRing(targetPts, 64);
+        const insetPts=pruneRingFolds(containRingInside(
+          pruneRingFolds(offsetPolygonInward(coarsePts, marginM)), coarsePts, marginM*0.9));
+        if(_insetRings.size>=INSET_RINGS_MAX) _insetRings.clear();
+        kept={insetPts, marginM};
+        _insetRings.set(key, kept);
+      }
+      const {insetPts, marginM}=kept;
       const hardCapPx=marginM*frame.scale*Math.SQRT1_2*0.85;
       return {insetPts, hardCapPx};
     };
@@ -6018,14 +6056,17 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
     const motionPulseSvg=(hx,hy,eid,degSweep)=>{
       const r0=HEX_R*1.15;
       const col=`hsl(${degSweep.toFixed(0)},75%,58%)`;
+      // The glow breathes in CSS (styles.css lv-glow); the growing ring stays
+      // SMIL (its line would thicken as it grows on the compositor), held at
+      // its first frame under reduce motion.
+      const ring=`<circle cx="${hx.toFixed(1)}" cy="${hy.toFixed(1)}" fill="none" stroke="${col}" stroke-width="1.6" vector-effect="non-scaling-stroke" `;
       return `<g class="lpulse" data-eid="${escSVG(eid)}" pointer-events="none" ${onFloor(hx,hy)}>`+
-        `<circle cx="${hx.toFixed(1)}" cy="${hy.toFixed(1)}" r="${(r0*1.6).toFixed(1)}" fill="url(#psmotion)" opacity="0.55">`+
-        `<animate attributeName="opacity" values="0.55;0.2;0.55" dur="1.6s" repeatCount="indefinite"/>`+
-        `</circle>`+
-        `<circle cx="${hx.toFixed(1)}" cy="${hy.toFixed(1)}" r="${r0.toFixed(1)}" fill="none" stroke="${col}" stroke-width="1.6" vector-effect="non-scaling-stroke">`+
-        `<animate attributeName="r" values="${(r0*0.7).toFixed(1)};${(r0*2.4).toFixed(1)}" dur="1.6s" repeatCount="indefinite"/>`+
-        `<animate attributeName="opacity" values="0.8;0" dur="1.6s" repeatCount="indefinite"/>`+
-        `</circle></g>`;
+        `<circle class="lv-glow" cx="${hx.toFixed(1)}" cy="${hy.toFixed(1)}" r="${(r0*1.6).toFixed(1)}" fill="url(#psmotion)" opacity="0.55"/>`+
+        (STILL ? ring+`r="${(r0*0.7).toFixed(1)}" opacity="0.8"/></g>`
+          : ring+`r="${r0.toFixed(1)}">`+
+            `<animate attributeName="r" values="${(r0*0.7).toFixed(1)};${(r0*2.4).toFixed(1)}" dur="1.6s" repeatCount="indefinite"/>`+
+            `<animate attributeName="opacity" values="0.8;0" dur="1.6s" repeatCount="indefinite"/>`+
+            `</circle></g>`);
     };
 
     // The ONE shared answer to "is this motion sensor active right now":
@@ -6053,7 +6094,8 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
     };
     // Calmer than the active pulse on purpose — a single breathing ring, no
     // expanding radar sweep, slower — it is a memory of activity, not a
-    // claim that something is happening right now.
+    // claim that something is happening right now. It breathes in CSS
+    // (styles.css .lrecent, 3 s).
     // Named degSweep, not the shorter, more obvious word for it: a guard
     // test greps views/*.js for an inline HSL string built from a variable
     // spelled that way, because that shape is what a second, drifting copy
@@ -6065,9 +6107,7 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
       const col=`hsl(${degSweep.toFixed(0)},75%,58%)`;
       return `<circle class="lrecent" data-eid="${escSVG(eid)}" pointer-events="none" `+
         `cx="${hx.toFixed(1)}" cy="${hy.toFixed(1)}" `+
-        `r="${r0.toFixed(1)}" fill="none" stroke="${col}" stroke-width="1.3" opacity="0.5" vector-effect="non-scaling-stroke" ${onFloor(hx,hy)}>`+
-        `<animate attributeName="opacity" values="0.5;0.16;0.5" dur="3s" repeatCount="indefinite"/>`+
-        `</circle>`;
+        `r="${r0.toFixed(1)}" fill="none" stroke="${col}" stroke-width="1.3" opacity="0.5" vector-effect="non-scaling-stroke" ${onFloor(hx,hy)}/>`;
     };
 
     // "Choose an item in the list, make it easy to find" — one slow ring,
@@ -6116,7 +6156,8 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
       // A very slow breathe, Showcase only — light is never as static as a
       // print. Amplitude rides brightness so a dim lamp barely stirs, and the
       // phase is staggered off the entity id so the house doesn't pulse in
-      // lockstep like a hazard beacon.
+      // lockstep like a hazard beacon. In CSS (styles.css lv-pool): the
+      // pool's opacity, period and phase ride on the element.
       // Daylight mutes every pool together: at noon a lit lamp is a detail on
       // a bright plan, not a beacon on a black one.
       const op=(0.4+0.45*b)*(1-0.5*AMB);
@@ -6133,10 +6174,8 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
       const pool=`<g transform="translate(${hx.toFixed(1)},${hy.toFixed(1)})`+
         `${rot?` rotate(${rot.toFixed(1)})`:""}"><ellipse cx="0" cy="${fwd?(-fwd*0.577).toFixed(1):"0"}" `+
         `rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" fill="url(#${glowIds.get(col)||"psshade"})" `+
-        `opacity="${op.toFixed(2)}" pointer-events="none">`+
-        `<animate attributeName="opacity" values="${op.toFixed(2)};${(op*0.9).toFixed(2)};${op.toFixed(2)}" `+
-        `dur="${6+ph}s" begin="-${ph}s" repeatCount="indefinite"/>`+
-        `</ellipse></g>`;
+        `opacity="${op.toFixed(2)}" pointer-events="none" class="lv-pool" `+
+        `style="--lv-o:${op.toFixed(2)};animation-duration:${6+ph}s;animation-delay:-${ph}s"/></g>`;
       // The pool stops at the room's walls; the fixture, its marker and its
       // label do not — only the light is clipped, so a fixture dropped on a
       // boundary still shows whole. The blur sits OUTSIDE the clip so the cut
@@ -6509,9 +6548,9 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
         // single pulsing placeholder instead of blocking the whole map on
         // a multi-MB registry fetch; real hexes replace it once it lands.
         if(lightsLoading){
-          s+=`<polygon points="${hexPts(ccx,ccy,HEX_R)}" fill="#374151" stroke="#60a5fa" stroke-width="2" opacity="0.5">`+
-            `<animate attributeName="opacity" values="0.25;0.65;0.25" dur="1.2s" repeatCount="indefinite"/>`+
-            `</polygon>`;
+          s+=`<polygon points="${hexPts(ccx,ccy,HEX_R)}" fill="#374151" stroke="#60a5fa" stroke-width="2" `+
+            (STILL ? `opacity="0.25"/>`
+              : `opacity="0.5"><animate attributeName="opacity" values="0.25;0.65;0.25" dur="1.2s" repeatCount="indefinite"/></polygon>`);
           return;
         }
         // Hexagon cluster for this room's unplaced lights — a light with a
@@ -7326,10 +7365,11 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
     s+=`<g class="ldropmarker" data-role="dropmarker" style="cursor:grab" pointer-events="all">`+
       `<title>${escSVG(t("Drag onto the map to place the selected light"))}</title>`+
       `<circle cx="${dx}" cy="${dy}" r="17" fill="#1b0f24" fill-opacity="0.92" stroke="#e879f9" stroke-width="2"/>`+
-      `<circle cx="${dx}" cy="${dy}" r="17" fill="none" stroke="#e879f9" stroke-width="6" stroke-opacity="0.18">`+
-        `<animate attributeName="stroke-opacity" values="0.15;0.6;0.15" dur="1.4s" repeatCount="indefinite"/>`+
-        `<animate attributeName="r" values="17;23;17" dur="1.4s" repeatCount="indefinite"/>`+
-      `</circle>`+
+      (STILL ? `<circle cx="${dx}" cy="${dy}" r="17" fill="none" stroke="#e879f9" stroke-width="6" stroke-opacity="0.15"/>`
+        : `<circle cx="${dx}" cy="${dy}" r="17" fill="none" stroke="#e879f9" stroke-width="6" stroke-opacity="0.18">`+
+          `<animate attributeName="stroke-opacity" values="0.15;0.6;0.15" dur="1.4s" repeatCount="indefinite"/>`+
+          `<animate attributeName="r" values="17;23;17" dur="1.4s" repeatCount="indefinite"/>`+
+          `</circle>`)+
       `<line x1="${dx-7}" y1="${dy}" x2="${dx+7}" y2="${dy}" stroke="#f0abfc" stroke-width="2.2" stroke-linecap="round"/>`+
       `<line x1="${dx}" y1="${dy-7}" x2="${dx}" y2="${dy+7}" stroke="#f0abfc" stroke-width="2.2" stroke-linecap="round"/>`+
       `</g>`;

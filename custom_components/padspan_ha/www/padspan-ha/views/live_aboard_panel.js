@@ -40,14 +40,19 @@
 // The view (live_aboard.js) hands in what this needs of it (createPanel's v);
 // nothing here imports three.js or reads the house itself.
 
+// What is not the 3D view's own (the panel's modules: its words, the Atlas's code, the cards it shares) is asked for
+// under the page's stamp, never this view's &retry=n: after a failed download only the 3D view's own files are
+// asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
 // The words a failed save is shown with (ui_error.js errorText, as every other toast).
-const { errorText } = await import(`./ui_error.js${new URL(import.meta.url).search}`);
+const { errorText } = await import(`./ui_error.js${_shared}`)
+  .catch(() => import(`./ui_error.js${new URL(import.meta.url).search}`));
 
 /** The choices for going back to the home view (s; 0: never). */
 // Its words in the panel's language (views/i18n.js; English is the key); loaded on its own, the English with its
 // {placeholders} filled.
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
-const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
+const { t, tn } = await import(`./i18n.js${_shared}`)
   .catch(() => ({ t: _fill, tn: (n, one, other, v) => _fill(n === 1 ? one : other, { n, ...v }) }));
 export const IDLE_CHOICES = [0, 30, 60, 300];
 export const IDLE_DEFAULT_S = 60;
@@ -175,6 +180,7 @@ const CSS = `
  *   onTop(where)      does their floor show at the top?
  *   target(), setTarget([x, y, z])   the camera's middle
  *   quality(), toast(text), render()
+ *   still()           reduced motion (the OS asks for it): the camera is with them at once, no glide
  * }
  */
 export function createPanel(v){
@@ -337,7 +343,7 @@ export function createPanel(v){
     if (d < NEAR) { if (d > 0) v.setTarget(goal); gliding = false; lastStep = null; return; }
     const dt = lastStep === null ? 1000 / 30 : Math.min(250, Math.max(0, t - lastStep));
     lastStep = t;
-    const k = 1 - Math.exp(-dt / FOLLOW_TAU_MS), next = cur.map((c, i) => c + (goal[i] - c) * k);
+    const k = v.still && v.still() ? 1 : 1 - Math.exp(-dt / FOLLOW_TAU_MS), next = cur.map((c, i) => c + (goal[i] - c) * k);
     gliding = dist(goal, next) >= NEAR;
     v.setTarget(gliding ? next : goal);
   }

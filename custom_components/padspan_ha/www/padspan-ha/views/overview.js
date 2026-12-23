@@ -3,29 +3,77 @@
 // Licensed under the GNU General Public License v3.0
 // See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
 
-// Shared stack transform (P2-5); query inherited from our own module URL so
-// the ?b= cache-buster propagates (see docs/06_UI_CACHE_BUSTING.md).
-// The metric frame the lights map draws with. Metres in, screen out, no photo
-// anywhere in it — the 3D map below uses THIS, and the stack_transform import
-// above survives only for the experimental 2D map, which is swept next.
-const { deviceName, deviceWhat, listWhat, addressBadge, fadeFor, groupRows, firstFew, serviceWords, serviceHow } =
-  await import(`./device_name.js${new URL(import.meta.url).search}`);
-const { fabricFrame, barrierNoReading } =
-  await import(`./iso_lights.js${new URL(import.meta.url).search}`);
-// How big the house is drawn on a screen (atlas_fit.js, the Atlas wall's own rule): Fit to screen, and the floors'
-// arrangement on a wall. Optional: without it, Fit to screen does nothing and a wall keeps the saved Gap and L/R.
-const FIT = await import(`./atlas_fit.js${new URL(import.meta.url).search}`).catch(() => null);
-// The plan viewer — the one view whose subject IS the photograph.
-const { render2DMap } =
-  await import(`./plan_viewer.js${new URL(import.meta.url).search}`);
-// Keyed morph + breadcrumb trails for the object layer — see its own header
-// for why this exists: without it, every tracked dot teleports each poll.
-const { mergeObjectLayer, trailPush, trailSvg, prefersStill } =
-  await import(`./iso_motion.js${new URL(import.meta.url).search}`);
-const { tierAtLeast: _ovTierAtLeast, surfacesForEdition: _ovSurfaces } =
-  await import(`./editions.js${new URL(import.meta.url).search}`);
-// A big crowd's strangers not heard for 15 minutes, asked for when the list opens with the slider past 15 minutes.
-const HELD = await import(`./held_objects.js${new URL(import.meta.url).search}`);
+// The files the Overview is drawn with, asked for all at once (graphics review item 9, faster first open): each was
+// awaited before the next was even asked for, one round trip after another, and the first map waited for all of them.
+// Each keeps the ?b= of this file's own address (docs/06_UI_CACHE_BUSTING.md) and its own way of failing: one with a
+// .catch is optional, as it always was; any other one failing fails this module, as before. The pattern on the left
+// and the list on the right go in the same order (tests/test_first_open.py holds each pair to the file's exports).
+const [
+  { deviceName, deviceWhat, listWhat, addressBadge, fadeFor, groupRows, firstFew, serviceWords, serviceHow },
+  { fabricFrame, barrierNoReading },
+  FIT,
+  { render2DMap },
+  { mergeObjectLayer, trailPush, trailSvg, prefersStill, keepLoopPhase, drawnSpots, spotsMoved },
+  { tierAtLeast: _ovTierAtLeast, surfacesForEdition: _ovSurfaces },
+  HELD,
+  { iphoneGuideOn, isApplePhone, iphoneRowMeta, iphoneRowButton, iphoneKeyHelp, keyFields, linkKey, linkFailedText, irkAdd, noPhonesText, helpNoteText, transmitterAdvice },
+  { t, tn },
+  { whosWhereCard },
+  { locationHealthLine },
+  { middleOf, spotIn },
+  MG,
+  PL,
+  { switchedOffLines },
+] = await Promise.all([
+  // Shared stack transform (P2-5); query inherited from our own module URL so
+  // the ?b= cache-buster propagates (see docs/06_UI_CACHE_BUSTING.md).
+  import(`./device_name.js${new URL(import.meta.url).search}`),
+  // The metric frame the lights map draws with. Metres in, screen out, no photo
+  // anywhere in it — the 3D map below uses THIS, and the stack_transform import
+  // above survives only for the experimental 2D map, which is swept next.
+  import(`./iso_lights.js${new URL(import.meta.url).search}`),
+  // How big the house is drawn on a screen (atlas_fit.js, the Atlas wall's own rule): Fit to screen, and the floors'
+  // arrangement on a wall. Optional: without it, Fit to screen does nothing and a wall keeps the saved Gap and L/R.
+  import(`./atlas_fit.js${new URL(import.meta.url).search}`).catch(() => null),
+  // The plan viewer — the one view whose subject IS the photograph.
+  import(`./plan_viewer.js${new URL(import.meta.url).search}`),
+  // Keyed morph + breadcrumb trails for the object layer — see its own header
+  // for why this exists: without it, every tracked dot teleports each poll.
+  // keepLoopPhase: the map's looping marks (an active radio's blink) counted from the page's clock once drawn.
+  import(`./iso_motion.js${new URL(import.meta.url).search}`),
+  import(`./editions.js${new URL(import.meta.url).search}`),
+  // A big crowd's strangers not heard for 15 minutes, asked for when the list opens with the slider past 15 minutes.
+  import(`./held_objects.js${new URL(import.meta.url).search}`),
+  // The iPhone setup path (#69): an iPhone's row is told about its key, never the Android-only BLE Transmitter, and
+  // its Setup opens the key reader's steps (iphoneRowButton); with iphone_irk_guide on, the card's own lines say so too.
+  // keyFields and linkKey: a key saved from a row gets a name and a person, as every save does.
+  // If it can't load, the Overview goes on as it always was (the guide reads as off).
+  // transmitterAdvice: an Android phone's row says when its BLE Transmitter is
+  // set too weak to be heard well.
+  import(`./iphone_irk.js${new URL(import.meta.url).search}`)
+    .catch(() => ({ iphoneGuideOn: () => false, isApplePhone: () => false, iphoneRowMeta: () => "", iphoneRowButton: (c, p, b) => b,
+                    iphoneKeyHelp: () => "", keyFields: null, linkKey: async () => [], linkFailedText: () => "", irkAdd: null,
+                    noPhonesText: () => "", helpNoteText: () => "", transmitterAdvice: () => "" })),
+  // The panel's words in its language (views/i18n.js; English is the key).
+  import(`./i18n.js${new URL(import.meta.url).search}`),
+  // "Who's where now" (whos_where.js): a house with no rooms drawn yet sees who
+  // is in which room from its scanners' Home Assistant areas. If it can't
+  // load, the Overview goes on as it always was.
+  import(`./whos_where.js${new URL(import.meta.url).search}`)
+    .catch(() => ({ whosWhereCard: () => null })),
+  // How often PadSpan was right this week, and the one thing to do about it (location_health.js). Optional.
+  import(`./location_health.js${new URL(import.meta.url).search}`)
+    .catch(() => ({ locationHealthLine: () => null })),
+  // Where a device known only by its room stands in it (room_spot.js, Live
+  // Aboard's own rule): inside the room, and apart from the others there.
+  import(`./room_spot.js${new URL(import.meta.url).search}`),
+  // One device's marker never hides another's (marker_groups.js): markers that would
+  // touch become one group with every name on one plate.
+  import(`./marker_groups.js${new URL(import.meta.url).search}`),
+  import(`./placed.js${new URL(import.meta.url).search}`),
+  // The reminder that a receiver switched off in PadSpan still works (views/switched_off.js).
+  import(`./switched_off.js${new URL(import.meta.url).search}`),
+]);
 
 // "No rooms yet" names one next step everywhere on the Overview (2026-11-21): Setup's Draw the rooms step, the step
 // Setup and Getting started name, in every mode. It named three places for the same fix (Mapping → Layout, Mapping →
@@ -36,17 +84,6 @@ function _drawRoomsBtn(ctx) {
   return ctx.helpers.el("button", { class: "btn inline", "data-draw-rooms": "", style: "font-size:11px;padding:2px 10px",
     onclick: () => ctx.actions.openSetupStep("rooms") }, t("Draw the rooms"));
 }
-// The iPhone setup path (#69): an iPhone's row is told about its key, never the Android-only BLE Transmitter, and
-// its Setup opens the key reader's steps (iphoneRowButton); with iphone_irk_guide on, the card's own lines say so too.
-// keyFields and linkKey: a key saved from a row gets a name and a person, as every save does.
-// If it can't load, the Overview goes on as it always was (the guide reads as off).
-// transmitterAdvice: an Android phone's row says when its BLE Transmitter is
-// set too weak to be heard well.
-const { iphoneGuideOn, isApplePhone, iphoneRowMeta, iphoneRowButton, iphoneKeyHelp, keyFields, linkKey, linkFailedText, irkAdd, noPhonesText, helpNoteText, transmitterAdvice } =
-  await import(`./iphone_irk.js${new URL(import.meta.url).search}`)
-    .catch(() => ({ iphoneGuideOn: () => false, isApplePhone: () => false, iphoneRowMeta: () => "", iphoneRowButton: (c, p, b) => b,
-                    iphoneKeyHelp: () => "", keyFields: null, linkKey: async () => [], linkFailedText: () => "", irkAdd: null,
-                    noPhonesText: () => "", helpNoteText: () => "", transmitterAdvice: () => "" }));
 // A key typed on an Apple row (both cards): its name and whose it is, saved and linked as every save is, and tied to
 // this phone (irk_add device_id) so its row reads tracked by its key, and followed on the map. Any other row saves
 // exactly as it always did.
@@ -62,8 +99,6 @@ async function _rowKeySave(ctx, phone, f, irk, force, tie = false) {
     ...(phone.device_id ? { device_id: phone.device_id, ...(tie ? { tie: true } : {}) } : {}) });
   return r && r.canonical_id ? linkFailedText(await linkKey(ctx, r.canonical_id, name, f.person(), "overview")) : "";
 }
-// The panel's words in its language (views/i18n.js; English is the key).
-const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
 // An Android phone's Setup button (both Track Your Phone cards): the Companion app's steps.
 function androidSetupAlert(){
   return t("To enable phone tracking:") + "\n\n" + [
@@ -75,27 +110,6 @@ function androidSetupAlert(){
   ].map((s, i) => `${i + 1}. ${s}`).join("\n") + "\n\n" + t("The BLE Transmitter sensor must be registered with HA before PadSpan can track the phone.");
 }
 
-// "Who's where now" (whos_where.js): a house with no rooms drawn yet sees who
-// is in which room from its scanners' Home Assistant areas. If it can't
-// load, the Overview goes on as it always was.
-const { whosWhereCard } =
-  await import(`./whos_where.js${new URL(import.meta.url).search}`)
-    .catch(() => ({ whosWhereCard: () => null }));
-// How often PadSpan was right this week, and the one thing to do about it (location_health.js). Optional.
-const { locationHealthLine } =
-  await import(`./location_health.js${new URL(import.meta.url).search}`)
-    .catch(() => ({ locationHealthLine: () => null }));
-// Where a device known only by its room stands in it (room_spot.js, Live
-// Aboard's own rule): inside the room, and apart from the others there.
-const { middleOf, spotIn } =
-  await import(`./room_spot.js${new URL(import.meta.url).search}`);
-// One device's marker never hides another's (marker_groups.js): markers that would
-// touch become one group with every name on one plate.
-const MG = await import(`./marker_groups.js${new URL(import.meta.url).search}`);
-const PL = await import(`./placed.js${new URL(import.meta.url).search}`);
-// The reminder that a receiver switched off in PadSpan still works (views/switched_off.js).
-const { switchedOffLines } = await import(`./switched_off.js${new URL(import.meta.url).search}`);
-
 // What the Overview tab actually drew, for the opt-in report (telemetry.py
 // OVERVIEW_SHOWN, held equal by tests/test_telemetry.py): the classic screen
 // changes with how far a house got through setup, which settings can't tell.
@@ -105,6 +119,17 @@ const { switchedOffLines } = await import(`./switched_off.js${new URL(import.met
 // a word is sent again at most once an hour; without one, once per page.
 export const OVERVIEW_SHOWN = ["house", "house_empty", "floor_plan", "room_grid",
                                "flat", "atlas", "atlas_3d", "basic"];
+// A live map that followed the poll, for the opt-in report (telemetry.py
+// OVERVIEW_LIVE_FORMS, held equal by tests/test_telemetry.py; the graphics
+// review's G1): overview_live:<form>:moved, once per page load, when a poll
+// moved a marker on that map. Each map's updater returns how many it moved
+// and its element says its form (data-padspan-poll); panel.js _overviewPolled
+// and Pure Live's map send the word. Pure Live counts as itself, whatever its map's form.
+export const OVERVIEW_LIVE_FORMS = ["house", "flat", "room_grid", "purelive"];
+/** overview_live:<form>:moved when `moved` markers is any, else null. */
+export function liveMovedWord(form, moved) {
+  return moved > 0 && OVERVIEW_LIVE_FORMS.includes(form) ? `overview_live:${form}:moved` : null;
+}
 const _ovShownAt = new Map();      // word -> when it was last sent (0: for good)
 function _ovScreenId(){
   try {
@@ -144,9 +169,9 @@ export function atlasHomeOn(ctx){
  *  <padspan-lights-app>), so both are the same screen. ONE element, kept on
  *  ctx.state across redraws: a fresh one per redraw would reload its map and
  *  restart its poll every time. It polls for itself; the panel's poll leaves
- *  it alone (no _isoUpdateObjects), and panel.js hands it each new hass. */
+ *  it alone (nothing in it carries data-padspan-poll), and panel.js hands it
+ *  each new hass. */
 function _renderAtlasHome(ctx){
-  ctx.state._isoUpdateObjects = null;
   let app = ctx.state._overviewAtlas;
   if (!app) {
     app = ctx.state._overviewAtlas = document.createElement("padspan-lights-app");
@@ -269,7 +294,7 @@ export function renderClassic(ctx){
 
   const dataMode = ctx.state.dataMode || "sample";
   // let, not const: the Flat map and the room grid are drawn again from the
-  // newest snapshot on the poll (_mapRedraw below), without the rest.
+  // newest snapshot on the poll (the map's own updater below), without the rest.
   let liveSnap = ctx.state.live?.snapshot || null;
 
   // When live mode is active but snapshot hasn't arrived yet, show placeholder.
@@ -278,16 +303,14 @@ export function renderClassic(ctx){
   const modeKnown = !!ctx.state._dataModeKnown;
   const liveLoading = (dataMode === "live" || !modeKnown) && !liveSnap;
 
-  // Before any room is drawn, who is where comes first; the card registers
-  // its own updater for the panel's poll (cleared here when it isn't shown).
-  ctx.state._whosWhereUpdate = null;
-  // The map's and the People card's poll updaters too: each part registers
-  // its own below when it is drawn. A flat map left the stacked map's
-  // updater from an earlier draw, so the poll moved markers on a map no
-  // longer on screen and never redrew the one that was.
-  ctx.state._isoUpdateObjects = null;
-  ctx.state._occupancyUpdate = null;
-  ctx.state._mapRedraw = null;
+  // Each part that follows the poll in place (the map, Who's where, People in
+  // building) carries its own updater on its own element: data-padspan-poll,
+  // with the updater as the element's _padspanPoll(quietMs). panel.js
+  // _overviewPolled calls those on screen; Pure Live calls its own map's.
+  // They were slots on ctx.state, which every Overview draw overwrote: Pure
+  // Live builds its map with this same render, so after a visit to the
+  // Overview tab its poll moved the dots on the Overview's map, no longer on
+  // screen, and its own people stood still.
   const _noRoomsDrawn = !Object.keys((ctx.state.model || {}).room_geometry_m || {}).length;
   const whosWhere = (dataMode === "live" && liveSnap && _noRoomsDrawn) ? whosWhereCard(ctx) : null;
   // The demo house says so, with the way back, where it can't be missed.
@@ -908,6 +931,7 @@ export function renderClassic(ctx){
       if(liveSnap && liveSnap.floor_plan) return renderFloorPlan(liveSnap.floor_plan);
       return renderRoomGrid();
     }
+    _ovForm = "house";      // again on a redraw: a room grid's map drawn as the house once rooms are
 
     const TILE=220, CX=380, CY=590, W=760, BASE_H=940;
     // Annotations — room labels, scanner and beacon markers, badges — are
@@ -1709,17 +1733,17 @@ export function renderClassic(ctx){
           const rxOp = isLive ? 1.0 : 0.45;
           s += `<g data-scanner-src="${_esc(sc.source)}" data-tip="${_esc(_rTip)}" opacity="${rxOp}" style="cursor:pointer" ${_annT(Math.round(px), Math.round(py))}>`;
           s += `<circle cx="${Math.round(px)}" cy="${Math.round(py)}" r="15" fill="none" stroke="${rxColor}" stroke-width="1.3" opacity="0.3"/>`;
-          // The blink is a declarative SVG <animate> — the same mechanism
-          // follow.js and iso_lights.js already use. No timer, no extra
-          // render, nothing for the panel to track. Scanner markers are
-          // emitted BEFORE the ISO_OBJECTS_START marker, so they sit in the
-          // static half of the SVG that the 5-second object poll does not
-          // replace: the animation runs uninterrupted rather than restarting
-          // every poll. A non-active radio emits exactly the markup it always
-          // did, so nothing changes for the common case.
+          // The blink is a CSS animation (styles.css lv-blink), which the
+          // compositor runs; as an SVG <animate> it cost the main thread
+          // every frame. No timer, no extra render, nothing for the panel to
+          // track. Scanner markers are emitted BEFORE the ISO_OBJECTS_START
+          // marker, so they sit in the static half of the SVG that the
+          // 5-second object poll does not replace: the animation runs
+          // uninterrupted rather than restarting every poll. A non-active
+          // radio emits exactly the markup it always did, so nothing changes
+          // for the common case. Reduce motion: the red ring, steady.
           s += rxActive
-            ? `<circle cx="${Math.round(px)}" cy="${Math.round(py)}" r="9"  fill="none" stroke="${rxInner}" stroke-width="1.8">`
-              + `<animate attributeName="opacity" values="1;0.15;1" dur="1.6s" repeatCount="indefinite"/></circle>`
+            ? `<circle${prefersStill() ? "" : ` class="lv-blink"`} cx="${Math.round(px)}" cy="${Math.round(py)}" r="9"  fill="none" stroke="${rxInner}" stroke-width="1.8"/>`
             : `<circle cx="${Math.round(px)}" cy="${Math.round(py)}" r="9"  fill="none" stroke="${rxColor}" stroke-width="1.5" opacity="0.6"/>`;
           s += `<circle cx="${Math.round(px)}" cy="${Math.round(py)}" r="4.5" fill="${rxColor}" opacity="0.9"/>`;
           s += `<text x="${Math.round(px)}" y="${Math.round(py)-13}" text-anchor="middle" fill="${rxColor}" font-size="9" style="cursor:pointer" font-weight="700">${_esc(rsid)}</text>`;
@@ -2371,7 +2395,9 @@ export function renderClassic(ctx){
                 const dynPart = html.substring(idx + marker.length);
                 svgEl.innerHTML = staticPart + `<g id="iso-objects">${dynPart}`;
               }
+              keepLoopPhase(svgEl);
             }
+            if (_drawn) { _drawn(); _drawn = null; }
             _isoProgressFill.style.transition = "width 0.2s";
             _isoProgressFill.style.width = "100%";
             _isoProgressFill.style.background = "#52b788";
@@ -2396,27 +2422,28 @@ export function renderClassic(ctx){
       setTimeout(doBuild, 150);
     }
 
-    /** Light update: only rebuilds object dots (cheap — used for 5s polls) */
+    /** Light update: only rebuilds object dots (cheap — used for 5s polls).
+     *  Returns how many markers glided somewhere new (liveMovedWord). */
     function _updateIsoObjects() {
       const svgEl = isoDiv.querySelector("svg");
       const objGroup = svgEl && svgEl.querySelector("#iso-objects");
-      if (!svgEl || !objGroup) return; // no static base yet, skip
+      if (!svgEl || !objGroup) return 0; // no static base yet, skip
       // Build the full SVG and extract just the objects portion. skipOverlays:
       // the heat/warp markup this builds lands entirely before the marker
       // below and is discarded, so there is no reason to pay for it here.
       const fullSvg = buildIsoSVG(_getFocusZ(ctx.state._overviewIsoFocusIdx), { skipOverlays: true });
       const marker = "<!-- ISO_OBJECTS_START -->";
       const idx = fullSvg.indexOf(marker);
-      if (idx < 0) return;
+      if (idx < 0) return 0;
       const endSvg = fullSvg.lastIndexOf("</svg>");
-      if (endSvg < 0) return;
+      if (endSvg < 0) return 0;
       const dynHtml = fullSvg.substring(idx + marker.length, endSvg);
       // Keyed morph, not destroy-and-rebuild: an object keeps its own DOM
       // node across polls and GLIDES from its old anchor to its new one
       // (mergeObjectLayer, iso_motion.js) instead of teleporting. Trail
       // lines and other unkeyed markup still get the plain swap they
       // always had.
-      mergeObjectLayer(objGroup, dynHtml);
+      const merged = mergeObjectLayer(objGroup, dynHtml);
       // In a host that zooms the map itself (Pure Live), the new markers at the size it keeps every annotation at,
       // k / zoom (purelive.js _counterScaleSVG), as the layout above measured them; as built here on the Overview.
       const zoom = _hostZoom();
@@ -2434,22 +2461,30 @@ export function renderClassic(ctx){
       // Comparing rendered markup rather than re-deriving the colour keeps
       // buildIsoSVG the single source of truth — there is no second copy of
       // the rule to drift — and leaving an unchanged group untouched is what
-      // preserves a running <animate>.
+      // keeps its blink running (a new one joins in step: keepLoopPhase).
       const freshStatic = fullSvg.substring(0, idx);
       if (freshStatic.includes("data-scanner-src")) {
         const holder = document.createElement("div");
         holder.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg">${freshStatic}</svg>`;
+        let swapped = false;
         for (const fresh of holder.querySelectorAll("[data-scanner-src]")) {
           const src = fresh.getAttribute("data-scanner-src");
           if (!src) continue;
           const live = svgEl.querySelector(`[data-scanner-src="${CSS.escape(src)}"]`);
-          if (live && live.outerHTML !== fresh.outerHTML) live.replaceWith(fresh.cloneNode(true));
+          if (live && live.outerHTML !== fresh.outerHTML) { live.replaceWith(fresh.cloneNode(true)); swapped = true; }
         }
+        if (swapped) keepLoopPhase(svgEl);
       }
+      return merged.moved;
     }
 
-    // Expose the light updater for poll use
-    ctx.state._isoUpdateObjects = _updateIsoObjects;
+    // This map's own poll updater (the dots only), on its own element, with its form.
+    outer._padspanPoll = _updateIsoObjects;
+    outer.setAttribute("data-padspan-poll", _ovForm);
+    // Drawn: its first build is in (two frames after it is on the page; until then it says "Drawing the tilted
+    // map…"). What a first open's time runs to (panel.js _loadNote, client_load:overview).
+    let _drawn = null;
+    outer._padspanDrawn = new Promise((r) => { _drawn = r; });
 
     // Initial load: show loading placeholder, defer heavy SVG build until DOM is ready
     // Set a flag so the 5s poll doesn't clobber us before the first build finishes
@@ -3319,29 +3354,41 @@ export function renderClassic(ctx){
   // Nothing else on the Overview is drawn again, so no card reloads, closes
   // or loses what is typed in it. It was never drawn again at all, so
   // nothing new showed on it until a click or a reload.
-  if (mapEl && typeof ctx.state._isoUpdateObjects !== "function") {
+  if (mapEl && typeof mapEl._padspanPoll !== "function") {
     let shown = mapEl, drawnAt = Date.now();
-    ctx.state._mapRedraw = (quietMs = Infinity) => {
-      if (!shown.parentNode || shown.isConnected === false || Date.now() - drawnAt < 20000) return;
+    // Returns how many markers the new drawing put somewhere new (liveMovedWord).
+    const redraw = (quietMs = Infinity) => {
+      // Not within 3 s of a press or a drag (quietMs: panel.js _overviewPolled;
+      // Pure Live passes none).
+      if (quietMs < 3000 || !shown.parentNode || shown.isConnected === false || Date.now() - drawnAt < 20000) return 0;
       // Not while something on it has the focus (a slider let go, a box typed
-      // in), as long as it was used in the last 2 minutes (quietMs: panel.js
-      // _overviewPolled): a browser leaves the focus on what was tapped, and a
-      // wall screen tapped once must not stop showing new devices for good. The
-      // panel is in a shadow root, so its own activeElement, not the document's.
+      // in), as long as it was used in the last 2 minutes: a browser leaves
+      // the focus on what was tapped, and a wall screen tapped once must not
+      // stop showing new devices for good. The panel is in a shadow root, so
+      // its own activeElement, not the document's.
       const rootNode = typeof shown.getRootNode === "function" ? shown.getRootNode() : null;
       const focused = (rootNode && rootNode.activeElement) || (typeof document !== "undefined" ? document.activeElement : null);
-      if (quietMs < 120000 && focused && focused !== shown && typeof shown.contains === "function" && shown.contains(focused)) return;
+      if (quietMs < 120000 && focused && focused !== shown && typeof shown.contains === "function" && shown.contains(focused)) return 0;
       drawnAt = Date.now();
       liveSnap = ctx.state.live?.snapshot || null;
       radios = (liveSnap && liveSnap.ble && Array.isArray(liveSnap.ble.radios)) ? liveSnap.ble.radios : [];
       const next = renderIsoFloorStack();
-      if (!next) return;
+      if (!next) return 0;
       next.setAttribute("data-padspan-map", "true");
+      // The new map takes this updater with it, unless it is the tilted map,
+      // drawn now that rooms are (it carries its own, which moves its dots).
+      const same = typeof next._padspanPoll !== "function";
+      if (same) {
+        next._padspanPoll = redraw;
+        next.setAttribute("data-padspan-poll", _ovForm);
+      }
+      const moved = same ? spotsMoved(drawnSpots(shown), drawnSpots(next)) : 0;
       shown.parentNode.replaceChild(next, shown);
       shown = next;
-      // The rooms got drawn meanwhile: the tilted map updates itself from here on.
-      if (typeof ctx.state._isoUpdateObjects === "function") ctx.state._mapRedraw = null;
+      return moved;
     };
+    mapEl._padspanPoll = redraw;
+    mapEl.setAttribute("data-padspan-poll", _ovForm);
   }
   if (mapEl && !liveLoading) _ovShown(ctx, isBasic ? [_ovForm, "basic"] : [_ovForm]);
 
@@ -4443,11 +4490,12 @@ export function renderClassic(ctx){
       if (last.res) _fill(last.res);
       if (!last.busy && (!last.res || Date.now() - last.at >= 30000)) _occLoad(true);
     }
-    ctx.state._occupancyUpdate = () => {
+    occCard._padspanPoll = () => {
       const last = _occLast();
       if (occCard.isConnected === false || last.busy || Date.now() - last.at < 30000) return;
       _occLoad(false);
     };
+    occCard.setAttribute("data-padspan-poll", "");
 
     // Click → detail modal
     occCard.addEventListener("click", async () => {
