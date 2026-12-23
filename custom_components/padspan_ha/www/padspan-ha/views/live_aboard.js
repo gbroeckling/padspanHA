@@ -360,9 +360,14 @@ const OWN_WALL_M = 0.5;
 // per window size (it is asked every frame), and only once the view is on
 // the page: before that it can't see the wall it is in. `attr`: another of
 // the wall's marks on the page (wall_mode.js), such as data-wall-low-fps.
+// The PadSpan iPhone app's page (lights_panel.js _app: data-app beside
+// data-wall) is laid out as a wall, full screen, but it is a phone in a
+// hand: never a wall here (2026-12-23 review), so it frames, keeps and draws
+// as a phone does. Its look is the wall's (the :host([data-wall]) rules).
 const onWallPage = (el, attr = "data-wall") => {
   const rn = el && el.getRootNode ? el.getRootNode() : null;
-  return !!(rn && rn.host && rn.host.hasAttribute && rn.host.hasAttribute(attr));
+  const h = rn && rn.host;
+  return !!(h && h.hasAttribute && h.hasAttribute(attr) && !h.hasAttribute("data-app"));
 };
 const wallUiOf = (() => {
   const seen = new Map();   // property -> [key, value]
@@ -1534,8 +1539,9 @@ function createSlot(slotKey){
     const i = s.at + d;
     if (i >= 0 && i < s.names.length && (i !== s.at || s.all)) s.go(i);
   }
-  /** A wall screen (?kiosk=1, or the page says it is a wall). */
-  const wallScreen = () => !!(lastP && lastP.kiosk === true) || onWallPage(root);
+  /** A wall screen (?kiosk=1, or the page says it is a wall). Not the iPhone app's page (app): nothing on it leads
+   *  off the page (kiosk), but it is a phone in a hand. */
+  const wallScreen = () => !!(lastP && lastP.kiosk === true && lastP.app !== true) || onWallPage(root);
   /** Explode as this screen has it: as this browser set it, else on for the
    *  sidebar (not a wall) and off anywhere else. */
   function explodeOn(){
@@ -2949,7 +2955,7 @@ function createSlot(slotKey){
   function openWhere(byKey){
     if (!WHERE || !root || whereCard) return;
     hidePill();
-    const wall = wallScreen(), go = !!(houseP && houseP.admin === true) && !wall;
+    const wall = wallScreen(), go = !!(houseP && houseP.admin === true) && !wall && !(lastP && lastP.kiosk === true);
     whereCard = WHERE.createWhereCard({
       guard, wall,
       north: () => ({ now: bearingNow(), preview: northPreview, canSave: northSavable() }),

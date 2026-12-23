@@ -282,8 +282,9 @@ class PadSpanLightsApp extends HTMLElement {
    *  the panel's Overview (_embedded): the panel is the screen there. */
   _screenSync(){
     if(!SCREENS || this._embedded) return;
+    // The iPhone app's page is the app's, not a wall (Settings' open screens say so).
     if(!this._screen) this._screen = SCREENS.createScreen("atlas",
-      () => ({ build: BUILD_ID, kiosk: this._kiosk(), view: "atlas" }), keepSubscribed);
+      () => ({ build: BUILD_ID, kiosk: this._kiosk() && !this._app(), view: this._app() ? "app" : "atlas" }), keepSubscribed);
     this._screen.sync(this.isConnected && this._hass ? this._hass.connection : null, this._screensOn === true);
   }
 
@@ -324,6 +325,8 @@ class PadSpanLightsApp extends HTMLElement {
   _screenReport(){
     if(_screenReported || !this._hass || !this.state._telemetryOn) return;
     _screenReported = true;
+    // The iPhone app's page fills its phone's screen, and is no wall: the report's walls are counted without it.
+    if(this._app()) return;
     let kiosk = false;
     try { kiosk = new URLSearchParams(location.search).get("kiosk") === "1"; } catch(_) {}
     const send = (name, screen)=>{ Promise.resolve(this._ws({ type:"padspan_ha/telemetry_event", event:name, ...(screen || {}) })).catch(()=>{}); };
@@ -333,7 +336,7 @@ class PadSpanLightsApp extends HTMLElement {
     send("wall_screen:atlas:" + screenKind(kiosk), /^[0-9a-f]{16}$/.test(sid || "") ? { screen: sid } : null);
     // Wall mode (_wallOn): the scale it runs at, and whether the screen is
     // kept awake (Wake Lock needs HTTPS or localhost).
-    if(this.hasAttribute("data-wall") && !this._app()){
+    if(this.hasAttribute("data-wall")){
       const s = this._wallMode.ui || 1;
       send("wall_ui:" + (s < 1.25 ? "1" : s < 1.75 ? "1.5" : s < 2.5 ? "2" : s < 3.5 ? "3" : s < 5 ? "4" : "6"));
       send("wall_fit:" + (this._wallMode.fit === "room" ? "room" : "auto"));
@@ -1348,6 +1351,8 @@ class PadSpanLightsApp extends HTMLElement {
       hass:this._hass, lightsByEid, lights, controlsFor,
       // A wall (?kiosk=1): cards opened from the map (the robot's) leave nothing to navigate away to.
       kiosk:this._kiosk(),
+      // The iPhone app's page (_app): kiosk as a wall is, but a phone in a hand (a room's sheet at a phone's size).
+      app:this._app(),
       // The Atlas's own yes-or-no box (the robot's full card asks there before a preset starts a clean).
       ask:confirmAsk,
       // Whether this screen shows people (Show people, and its ⋯ People line): the room sheet names no one otherwise.
@@ -1856,6 +1861,8 @@ class PadSpanLightsApp extends HTMLElement {
           try { window.location.assign(`/padspan-ha?${q.toString()}`); } catch (_) { /* stays here */ }
         },
         kiosk,
+        // The iPhone app's page (_app): kiosk, but not a wall (live_aboard.js wallScreen, lights_map.js).
+        app: this._app(),
         // Furniture that is a device (P5): renames followed through the
         // registry already read above, and the emergency lights while a
         // test runs (the status this panel already keeps).
@@ -2254,9 +2261,12 @@ class PadSpanLightsApp extends HTMLElement {
     // fitted, no header and no table under it) on every tier, its controls never faded (data-wall-active stays), and
     // none of the rest of a wall: no Wake Lock, no night dimming, no burn-in shift, no floors in turn, Home Assistant's
     // sidebar left as it is (views/wall_mode.js is never turned on). One drawing: the Atlas's own, as on a wall.
+    // data-app beside data-wall says it is a phone in a hand: what a wall does for being a wall (Live Aboard's
+    // framing, kept view, quality, hints; a sheet's size) reads it and does as a phone does (2026-12-23 review).
     if(this._app()){
       this.setAttribute("data-wall", "");
       this.setAttribute("data-wall-active", "");
+      this.setAttribute("data-app", "");
       return;
     }
     let kiosk = false;

@@ -1339,8 +1339,11 @@ if (Cls) {
       await el._boot(); await flush(); await flush();
       el._render(); await flush();
       const fitted = el.shadowRoot.querySelector("#content")._all().some(n => n.classList && n.classList.contains("lv-wall"));
+      let apiApp;
+      try { apiApp = el._useApi({}, []).app; } catch (e) { apiApp = "error: " + e; }
       app[name] = { wall: el.hasAttribute("data-wall"), active: el.hasAttribute("data-wall-active"), kiosk: el._kiosk(), fitted,
-                    awake: asked, ui: el.style && el.style.getPropertyValue ? el.style.getPropertyValue("--wall-ui") || null : null };
+                    awake: asked, ui: el.style && el.style.getPropertyValue ? el.style.getPropertyValue("--wall-ui") || null : null,
+                    mark: el.hasAttribute("data-app"), apiApp };
       el.disconnectedCallback();
     }
   } catch (e) { fail("app", "lifecycle", e); }

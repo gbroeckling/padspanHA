@@ -1667,9 +1667,10 @@ export function openAggregateSheet(api, spec, o = {}){
     if (o && typeof o.onClose === "function") o.onClose(); };
   if (overlay) overlay.addEventListener("click", e => { if (e.target === overlay) close(); });
   const sheet = mk("div", into ? _S.inPanel : _S.sheet + (desktop ? ";border-radius:16px" : ""));
-  // On a wall (api.kiosk) the card is read from across the room: larger, every part of it alike.
+  // On a wall (api.kiosk) the card is read from across the room: larger, every part of it alike. Not on the iPhone
+  // app's page (api.app): a phone in a hand.
   // Its height cap is zoomed too: divided back, so the card's top and bottom stay on the screen (it ran off a 1080p wall).
-  if (!into && api && api.kiosk) { sheet.style.zoom = "1.35"; sheet.style.setProperty("max-height", "calc(78vh / 1.35)"); }
+  if (!into && api && api.kiosk && !api.app) { sheet.style.zoom = "1.35"; sheet.style.setProperty("max-height", "calc(78vh / 1.35)"); }
   const greyed = ";opacity:.45;cursor:default";
   let drawn = null;
   // before / after (room controls, room_controls.js, only while a screen has them on): {sig, draw()} parts drawn
@@ -3978,7 +3979,7 @@ function _laHeal(h3){
   const why = _laCannotHere() || (_LA ? _LA.liveAboardSlot(h3.slot).failed : null);
   if (_LA && !why) { _laLasts(h3.slot); return; }
   _laWorking.delete(h3.slot);
-  const from = why === "context_lost" || (why === "slow_gpu" && h3.kiosk === true) ? why : null;
+  const from = why === "context_lost" || (why === "slow_gpu" && h3.kiosk === true && h3.app !== true) ? why : null;
   if (from && _laHealDue(`${from}:${h3.slot}`, from)) { _laAfresh([h3.slot]); _laRetryFor.set(h3.slot, from); }
 }
 /** The slot's 3D view seen working on this poll: an hour of it gives back the slot's tries (the code, once it has
@@ -4024,7 +4025,7 @@ function _laLoad(slot, mount, telemetry){
       for (const fn of waiting) { try { fn(); } catch (_) {} }
     });
 }
-// kiosk: a wall (?kiosk=1), where the graphics switched off get one line more.
+// kiosk: a wall (?kiosk=1, not the iPhone app's page), where the graphics switched off get one line more.
 const _LA_WHY = {
   no_webgl: (kiosk) => (!_laDrawn() ? t("This screen can't draw Live Aboard (no WebGL). Tap to try again")
     : t("This browser has switched its graphics off (it does that after a graphics crash). Restart the browser to get Live Aboard back.")
@@ -4651,7 +4652,7 @@ export function buildLightsMapCard(hostIn){
   const la3dWhyNot = () => {
     const why = la3dWhy();
     _laGfxCount(why === "no_webgl" && _laDrawn() ? "shown" : null, h3 && h3.telemetry);
-    return why ? (_LA_WHY[why] || _LA_WHY.error)(!!h3 && h3.kiosk === true) : "";
+    return why ? (_LA_WHY[why] || _LA_WHY.error)(!!h3 && h3.kiosk === true && h3.app !== true) : "";
   };
   // The 3D house's basics on the free rung (editions.js house3dTier): no longer called experimental.
   const la3dBasics = () => !!h3 && house3dTier(h3.settings) === "free";
