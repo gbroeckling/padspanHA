@@ -173,7 +173,8 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         receivers; a move a shut door turned far, and a day a door with a
         sensor had another way beside it; with the signal map, the house's own devices
         placed and those of them shown "Floor unsure" because the rooms right above or below
-        theirs were never measured, a poll each (LOCATION_EVENTS); how many of the house's own devices its
+        theirs were never measured and that floor's receivers hear them as well, a poll each
+        (LOCATION_EVENTS); how many of the house's own devices its
         points placed, its receivers placed, its signal map placed, and whose
         floor the first two disagree on (health.placed_by); never a room, a receiver, a point or a device
     robots read through Home Assistant: that a robot's map camera held its
@@ -2063,7 +2064,8 @@ PARKED_OUTSIDE_EVENTS: frozenset[str] = frozenset(f"parked_outside:{w}" for w in
 # closing (presence_coordinator._door_hold), and a day a door tied to a sensor had another way beside it, so shutting it
 # alone never turns a move far. floor_unsure (2026-12-22, the owner's pick), each poll while the signal map has a map:
 # the house's own devices with a spot, and those of them shown "Floor unsure" because most of their room lies under or
-# over rooms of the next floor that the map never measured (presence_coordinator._placed): how often, of placed polls.
+# over rooms of the next floor that the map never measured, and that floor's receivers hear them as well as their own
+# floor's (presence_coordinator._placed): how often, of placed polls.
 # Counts and fixed words only, never a room, a receiver, a point, a door or a device.
 LOCATION_EVENTS: frozenset[str] = frozenset({
     "adaptive:moved", "adaptive:flicker", "adaptive:held_back",

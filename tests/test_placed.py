@@ -56,25 +56,44 @@ def test_where_the_points_have_had_their_say_in_the_floor_only_a_close_call_is_u
     assert "floor_split" not in _placed({"floor_id": "upper", "confidence": 0.5}, up, "spatial", lead=2.0)
 
 
-def _blind(pos, room, used="map"):
-    """_placed where the signal map measured the Entry and never the office over it (signal_locator.unmeasured)."""
+def _blind(pos, room, used="map", heard=None):
+    """_placed where the signal map measured the Entry and never the office over it, and the Garage and never the
+    workshop under it nor the loft over it (signal_locator.unmeasured). heard: this poll's loudest two of each floor's
+    receivers (_floor_heard); None: fewer than three heard it."""
     c = object.__new__(Coordinator)
     c._floor_house, c._floor_lead = None, {}
+    c._floor_heard = {} if heard is None else {"k": heard}
+    c._floor_rooms = {"main": {"Entry", "Kitchen", "Garage"}, "upper": {"Office", "Loft"}, "basement": {"Workshop"}}
     c.hass = SimpleNamespace(data={DOMAIN: {DATA_CALIBRATION: SimpleNamespace(point_floors=lambda: frozenset({"main"}))}})
     c._knn_position, c._spatial_position = {}, ({"k": pos} if used == "receivers" else {})
-    c.signal = SimpleNamespace(now={"k": pos} if used == "map" else {},
-                               unmeasured=lambda r: [{"floor_id": "upper", "room": "Office"}] if r == "Entry" else [])
+    blind = {"Entry": [{"floor_id": "upper", "room": "Office"}],
+             "Garage": [{"floor_id": "basement", "room": "Workshop"}, {"floor_id": "upper", "room": "Loft"}]}
+    c.signal = SimpleNamespace(now={"k": pos} if used == "map" else {}, unmeasured=lambda r: blind.get(r, []))
     return c._placed("k", pos, room)
 
 
-def test_a_room_the_map_measured_under_rooms_it_never_did_is_floor_unsure_whatever_placed_it():
+def test_a_room_the_map_measured_under_rooms_it_never_did_is_floor_unsure_where_that_floor_hears_it_as_well():
     """The owner's pick, 2026-12-22: a phone upstairs read as one in the room under it, the only floor a robovac had
-    measured, and the map named that room as if it were sure. The same flag, the room it may be in as well."""
+    measured, and the map named that room as if it were sure. Floor unsure, with the room it may be in as well, where
+    the receivers of that floor hear it as well as the room's own floor's or better, by the loudest two of each: an
+    unmeasured floor alone is no sign of anything (in the owner's house it marked 74 % of every placed minute, as the
+    basement lies under the whole main floor; this, 1.2 %, and 15 of the 16 minutes the owner's phone was upstairs)."""
     spot, alt = {"x_m": 1.0, "y_m": 1.0, "floor_id": "main"}, [{"floor_id": "upper", "room": "Office"}]
-    assert _blind(spot, "Entry") == {"placed_by": "map", "floor_split": True, "floor_or": alt}
-    assert _blind(spot, "Entry", "receivers") == {"placed_by": "receivers", "floor_split": True, "floor_or": alt}
-    assert _blind(spot, "Kitchen") == {"placed_by": "map"}, "nothing unmeasured over or under it"
-    assert _blind(spot, None) == {"placed_by": "map"}, "a pinned beacon is where the owner put it"
+    up = {"main": -80.0, "upper": -71.5}
+    assert _blind(spot, "Entry", heard=up) == {"placed_by": "map", "floor_split": True, "floor_or": alt}
+    assert _blind(spot, "Entry", "receivers", heard=up) == {"placed_by": "receivers", "floor_split": True, "floor_or": alt}
+    assert _blind(spot, "Entry", heard={"main": -80.0, "upper": -80.0})["floor_or"] == alt, "as well: a tie"
+    assert _blind(spot, "Entry", heard={"main": -80.0, "upper": -80.5}) == {"placed_by": "map"}, \
+        "fainter upstairs: a floor's loss, as from a device on this floor"
+    assert _blind(spot, "Entry", heard={"main": -80.0, "basement": -60.0}) == {"placed_by": "map"}, "nobody upstairs heard it"
+    assert _blind(spot, "Entry", heard={"upper": -95.0})["floor_or"] == alt, "only upstairs did"
+    assert _blind(spot, "Entry") == {"placed_by": "map"}, "fewer than three receivers this poll: nothing to go by"
+    assert _blind(spot, "Kitchen", heard=up) == {"placed_by": "map"}, "nothing unmeasured over or under it"
+    assert _blind(spot, None, heard=up) == {"placed_by": "map"}, "a pinned beacon is where the owner put it"
+    assert _blind(spot, "Garage", heard={"main": -75.0, "upper": -74.0, "basement": -90.0})["floor_or"] == \
+        [{"floor_id": "upper", "room": "Loft"}], "each floor by its own receivers"
+    assert _blind(spot, "Garage", heard={"main": -75.0, "upper": -74.0, "basement": -70.0})["floor_or"] == \
+        [{"floor_id": "basement", "room": "Workshop"}, {"floor_id": "upper", "room": "Loft"}]
 
 
 def test_the_floors_with_points_follow_the_points():
@@ -162,22 +181,24 @@ def test_the_room_sensor_says_floor_unsure_and_where_else_and_keeps_it_out_of_th
 
 
 def test_the_room_its_vote_and_its_history_stay_exactly_as_they_were():
-    """Real polls over a made-up two-floor house (tests/floor_sim.py), every main-floor room under one never measured,
-    and the same polls without that: the room and floor shown, the vote's confidence, the spot, every room change
-    recorded and the room sensor's state and recorded attributes are the same, poll for poll. Only the words differ."""
+    """Real polls over a made-up two-floor house (tests/floor_sim.py), every room under or over one never measured, and
+    the same polls without that: the room and floor shown, the vote's confidence, the spot, every room change recorded
+    and the room sensor's state and recorded attributes are the same, poll for poll. Only the words differ, and only
+    on the polls where the other floor's receivers heard the device as well as its room's own floor's."""
     from tests import floor_sim as fs
     stays = [(120.0, (2.0, 2.0, "main")), (120.0, (10.0, 6.0, "main")), (120.0, (2.0, 6.0, "upper")), (120.0, (6.0, 2.0, "main"))]
+    other = {"main": "upper", "upper": "main"}
 
     def run(blind):
         coord = fs.coordinator(fs.EVEN)
         if blind:
-            coord.signal.unmeasured = lambda r: [{"floor_id": "upper", "room": "upper" + r[4:]}] if str(r or "").startswith("main") else []
+            coord.signal.unmeasured = lambda r: [{"floor_id": other[r.split()[0]], "room": other[r.split()[0]] + " " + r.split()[1]}] if r else []
         moves, said, real = [], [], coord._placed
 
         async def record(_result):
             moves.append(list(coord._pending_room_changes))
         coord._record_movement = record
-        coord._placed = lambda key, pos, room=None: said.append(got := real(key, pos, room)) or got
+        coord._placed = lambda key, pos, room=None: said.append((got := real(key, pos, room), room, dict(coord._floor_heard.get(key) or {}))) or got
         rows = [(r.t, r.room, r.floor, r.x, r.confidence) for r in fs.walk(coord, fs.EVEN, stays)]
         from custom_components.padspan_ha.sensor import PadSpanAreaSensor
         s = PadSpanAreaSensor.__new__(PadSpanAreaSensor)
@@ -186,10 +207,15 @@ def test_the_room_its_vote_and_its_history_stay_exactly_as_they_were():
         kept = {k: v for k, v in s.extra_state_attributes.items() if k not in PadSpanAreaSensor._unrecorded_attributes}
         return rows, moves, s.native_value, kept, said
     rows, moves, state, kept, said = run(False)
-    assert len({r[1] for r in rows}) >= 3 and moves and not any("floor_or" in x for x in said)
+    assert len({r[1] for r in rows}) >= 3 and moves and not any("floor_or" in x for x, _r, _h in said)
     rows2, moves2, state2, kept2, said2 = run(True)
     assert (rows2, moves2, state2, kept2) == (rows, moves, state, kept)
-    assert any(x.get("floor_or") for x in said2) and len(said2) == len(said)
+    assert len(said2) == len(said)
+    flagged = [bool(x.get("floor_or")) for x, _r, _h in said2]
+    assert any(flagged) and not all(flagged), "some polls, not every one"
+    for (x, room, heard), f in zip(said2, flagged, strict=True):
+        alt = other[room.split()[0]] if room else ""
+        assert f == (alt in heard and heard[alt] >= heard.get(room.split()[0], float("-inf"))), (room, heard, x)
 
 
 def test_no_screen_says_calibrated_for_a_position_any_more():

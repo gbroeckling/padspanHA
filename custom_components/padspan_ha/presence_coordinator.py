@@ -1596,6 +1596,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._floor_house: tuple[Any, tuple[float, ...]] | None = None
         # {key: dB} — how far the floor picked that way led the next one ("Floor unsure" only where that is close).
         self._floor_lead: dict[str, float] = {}
+        # {key: {floor: dBm}} — this poll's loudest_two of the receivers its floor was picked from (_smooth_room), for
+        # _placed's "Floor unsure" where the signal map never measured; none where fewer than three were heard.
+        self._floor_heard: dict[str, dict[str, float]] = {}
         self._floor_house_of: tuple | None = None
         # House shape (house_shape.py: positioning_floor_loss, positioning_heights, positioning_stairs), what this
         # house's own test chose of them (house_shape.Live, None: nothing), what that was made from, the receivers'
@@ -1800,6 +1803,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._solve_floor.clear()
         self._still.clear()
         self._floor_lead.clear()
+        self._floor_heard.clear()
         self._stairs_state.clear()
         self._co_visible.clear()
         self._adj_learn_polls = 0
@@ -2503,6 +2507,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         self._solve_floor.pop(key, None)
                         self._still.pop(key, None)
                         self._floor_lead.pop(key, None)
+                        self._floor_heard.pop(key, None)
                         self._stairs_state.pop(key, None)
                         self._link_held.pop(key, None)
                         # A stale room must not anchor first-poll attribution —
@@ -3361,6 +3366,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # _scanners_per_floor loop below.
         source_to_floor = source_to_floor or {}
         _t_now = time.monotonic() if now is None else float(now)
+        self._floor_heard.pop(key, None)        # this poll's only
         # Phase 1/2: resolve ModelStore for fabric adjacency + metre thresholds
         _model = self.hass.data.get(DOMAIN, {}).get(DATA_MODEL)
 
@@ -3684,6 +3690,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if len(_src_list) < 3:
                     self._spatial_debug[key] = f"need_3_pos_scanners:got_{len(_src_list)}_of_{len(ema)}_ema"
                 if len(_src_list) >= 3:
+                    self._floor_heard[key] = loudest_two((_sf, _rssi) for _src, _sx, _sy, _rssi, _sf in _src_list)
                     _fl_sticky = self._device_floor.get(key) or _room_to_floor.get(_cur_confirmed or "", "")
                     # The room's floor decided on its own (positioning_room_floor, off by default): the solve then
                     # holds its OWN last floor, not the room's, so it picks its receivers as it always did.
@@ -5530,9 +5537,19 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         "floor_split" too, with "floor_or": [{"floor_id", "room"}], where `room`, the room it is shown in, is one the
         signal map measured and most of it lies under or over rooms of the next floor that it never did
-        (signal_locator.unmeasured; the owner's pick, 2026-12-22): a device in one of those reads as one in this room,
-        and nothing measured tells the two apart. The room and its floor stay as they are; this says what else they may
-        be. room None: a pinned beacon's, which is where the owner put it."""
+        (signal_locator.unmeasured; the owner's pick, 2026-12-22): the map can only name a place it measured, so a
+        device in one of those is named this room. Each such floor only where its receivers hear the device this poll
+        as well as the room's own floor's or better, by the loudest two of each (_floor_heard: loudest_two, the score
+        the receivers' own floor pick goes by). A device is heard best from its own floor: the floor itself lies
+        between it and the other floor's receivers and costs them what a floor costs (signal_map.LAW: 9 dB where
+        nothing else is known). The tie is where the readings stop saying this floor, whatever a floor costs, and what
+        one costs is what nobody knows of a floor the map never measured: short of it, the other side is fainter, as
+        it is from a device on this one. Measured on one house's week (2026-12-22, 51,082 placed minutes): at the tie,
+        15 of 16 minutes of a phone in the room over the one shown, 0.4 % of a docked robovac's and 1.6 % of phones'
+        in rooms with nothing above; letting the other floor be 3 or 6 dB fainter found no wrong floor more and marked
+        5 and 18 % of the robovac's.
+        The room and its floor stay as they are; this says what else they may be. room None: a pinned beacon's, which
+        is where the owner put it."""
         if pos is self._map_says(key):
             out: dict[str, Any] = {"placed_by": "map"}
         else:
@@ -5546,7 +5563,10 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     out["floor_split"] = True
         signal = getattr(self, "signal", None)
         if alts := (signal.unmeasured(room) if signal is not None else []):
-            out["floor_split"], out["floor_or"] = True, alts
+            heard = self._floor_heard.get(key) or {}
+            own = heard.get(self._room_floor_of(room), -math.inf)
+            if alts := [a for a in alts if a["floor_id"] in heard and heard[a["floor_id"]] >= own]:
+                out["floor_split"], out["floor_or"] = True, alts
         return out
 
     def _map_says(self, key: str) -> dict[str, Any] | None:
@@ -5959,6 +5979,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._solve_floor.pop(key, None)
         self._still.pop(key, None)
         self._floor_lead.pop(key, None)
+        self._floor_heard.pop(key, None)
         self._stairs_state.pop(key, None)
         # Cooldowns are kept per alert type ("<key>:room/arrive/depart").
         self._alert_last_sent.pop(key, None)

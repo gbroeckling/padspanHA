@@ -279,8 +279,9 @@ ENTITIES: list[dict] = [
                            "point matches it well). The room is the one it had.",
             "floor_unsure": "`true` only while its floor is unsure (the screens' **Floor unsure**): the calibration "
                             "points put it on another floor than the receivers do, or, with the signal map on, most "
-                            "of its room lies under or over rooms of the next floor that the map never measured. The "
-                            "room is the one it has.",
+                            "of its room lies under or over rooms of the next floor that the map never measured and "
+                            "the receivers on that floor hear it as well as those on its own. The room is the one it "
+                            "has.",
             "floor_unsure_or": "With `floor_unsure`, where the signal map never measured: the rooms right above or "
                                "below its room, each `floor_id` and `room`, that it may be in as well.",
             "ibeacon_uuid": "An iBeacon's UUID.",

@@ -916,7 +916,7 @@ const W_EVENT = {
   "closed_doors:held": "Closed doors are walls: a shut door turned a move between rooms from next door to far (once per device, door and closing)",
   "closed_doors:not_alone": "Closed doors are walls: a day a door with a sensor had another way beside it, so shutting it changes nothing (days)",
   "floor_unsure:placed": "Floor unsure: the house's own devices with a spot, a poll each (with the signal map)",
-  "floor_unsure:unmeasured": "Floor unsure: of those, shown in a room under or over rooms the signal map never measured, a poll each",
+  "floor_unsure:unmeasured": "Floor unsure: of those, shown in a room under or over rooms the signal map never measured whose floor's receivers hear them as well, a poll each",
   "robot_dwell:clean_stops_0": "A clean with no beacon stop", "robot_dwell:clean_stops_1_3": "A clean with 1 to 3 beacon stops",
   "robot_dwell:clean_stops_4_8": "A clean with 4 to 8 beacon stops", "robot_dwell:clean_stops_9_up": "A clean with 9 or more beacon stops",
   "robot_dwell:clean_points_0": "A clean that added no calibration point", "robot_dwell:clean_points_1_5": "A clean that added 1 to 5 calibration points",
