@@ -1,0 +1,8 @@
+# Calibration and the Scanner Map draw your floors, never a plan's picture
+
+### Fixed
+- **The Radio verifier draws your traced rooms instead of an old plan picture, and works on a floor with no picture.** It drew its receivers over a scanned plan and offered only floors whose plan had a picture and a scale. It now picks floors, not plans, and draws each floor whole from the rooms on the map of your house, every receiver at its place in metres; a tap picks the nearest receiver, and the nudge arrows move it the way they point on that drawing. A plan's picture is for setting up and lining up only, and covers only part of a floor.
+- **Calibration's Pin & Listen, Roam and Model draw your traced rooms instead of the plan picture, and work on floors with no picture.** Pin & Listen places a point where you tap on the floor's rooms, in metres; Roam's coverage and next target and Model's coverage, points and room mix-ups are drawn on the floor's rooms, one drawing per floor. Beacon and floor lists every floor with rooms, and a capture waits for the floor's rooms to be drawn, not for a plan's scale. Points are saved in metres as before. Model's per-plan cross-validation line went with its plan picker; the house's accuracy stays in its Summary.
+- **Settings → Scanner Map draws your traced rooms instead of the plan pictures.** Where PadSpan thinks each scanner is, per floor, on the floor's rooms in metres. Clearing a plan's calibration points stays, one row per plan.
+- **Overview's experimental flat map has no plan picture layer.** Its Map button drew the uploaded plans under the rooms.
+- **A test keeps a plan's picture out of every screen but setting up and lining up.** Any new screen that shows one fails the build.
