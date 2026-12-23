@@ -42,7 +42,7 @@ import statistics
 import time
 from typing import Any
 
-from .calibration_store import is_owner_point, is_robot_point
+from .calibration_store import is_lidar_walk_point, is_owner_point, is_robot_point
 from .const import DATA_CALIBRATION, DATA_FABRIC, DATA_MODEL, DOMAIN
 from .quiet_errors import note as _quiet_error
 
@@ -55,6 +55,7 @@ NEAR_M = 5.0                            # the robot's readings this near a point
 CHECK_MAX = 40                          # at most this many readings in one check
 LESS = 0.5                              # Count it less: its weight halved...
 LESS_MIN = 0.1                          # ...never below calibration's own floor
+LIDAR_WALK = "lidar_walk"               # a row that is a LiDAR walk (lidar_walk.walks_of): the owner's to remove
 
 
 class CleanupRefused(Exception):
@@ -159,8 +160,10 @@ async def async_check(hass, force: bool = False) -> dict:
         _count(hass, out)
     else:
         out = kept[1]
-    return {**out, "undo": [{k: u.get(k) for k in ("id", "at", "kind", "action", "label", "n", "source", "done")}
-                            for u in reversed(st["undo"])][:UNDO_KEPT]}
+    from .lidar_walk import walks_of  # noqa: PLC0415
+    return {**out, "walks": walks_of(inp["points"]),
+            "undo": [{k: u.get(k) for k in ("id", "at", "kind", "action", "label", "n", "source", "done", "walk")}
+                     for u in reversed(st["undo"])][:UNDO_KEPT]}
 
 
 def points_listed(hass) -> int:
@@ -196,10 +199,13 @@ def schedule(hass) -> None:
         _quiet_error("cleanup:schedule_task")
 
 
-def _find(out: dict, pid: str) -> dict:
-    p = next((x for x in out.get("points") or [] if x["id"] == pid), None)
+def _find(out: dict, pid: str, action: str | None = None) -> dict:
+    """A listed row: a suspected point, or a LiDAR walk (lidar_walk.walks_of), which only Delete it takes."""
+    p = next((x for x in [*(out.get("points") or []), *(out.get("walks") or [])] if x["id"] == pid), None)
     if p is None:
         raise CleanupRefused("not_listed", "That point is no longer on the Cleanup list")
+    if action is not None and p.get("kind") == LIDAR_WALK and action != "delete":
+        raise CleanupRefused("bad_action", "Unknown change")
     return p
 
 
@@ -274,7 +280,7 @@ async def async_preview(hass, pid: str, action: str) -> dict:
     if action not in ("less", "move", "delete"):
         raise CleanupRefused("bad_action", "Unknown change")
     out = await async_check(hass)
-    row = _find(out, pid)
+    row = _find(out, pid, action)
     cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
     inp = await _inputs(hass, _vs(hass))
     points = _members(inp["points"], row)
@@ -297,7 +303,8 @@ async def async_preview(hass, pid: str, action: str) -> dict:
     return {"action": action, "point": {k: row.get(k) for k in ("id", "label", "room", "floor_id", "x_m", "y_m", "weight", "collected_at")},
             "n": len(points), "to": ({"x_m": changed[0]["x_m"], "y_m": changed[0]["y_m"]} if action == "move" else None),
             "weight_to": (changed[0]["weight"] if action == "less" else None),
-            "owner": any(is_owner_point(p.get("label")) for p in points), "live": lv,
+            # Placed by hand: the owner's own, but not a LiDAR walk's (where the phone's AR session was).
+            "owner": any(is_owner_point(p.get("label")) and not is_lidar_walk_point(p) for p in points), "live": lv,
             "checked": len(spots), "before": {"right": b_right, "median_m": b_med},
             "after": {"right": a_right, "median_m": a_med}, "worse": a_right < b_right or bool(lv and lv["worse"])}
 
@@ -331,7 +338,8 @@ async def async_act(hass, pid: str, action: str) -> dict:
     vs = _vs(hass)
     st = state(vs)
     out = await async_check(hass)
-    row = _find(out, pid)
+    row = _find(out, pid, action)
+    walk = row.get("kind") == LIDAR_WALK
     if action == "keep":
         uid = _answered(st, {"kind": "point", "action": "keep", "row": pid, "label": row.get("label") or "",
                              "was": st["dismissed"].get(pid)})
@@ -353,10 +361,11 @@ async def async_act(hass, pid: str, action: str) -> dict:
         vi.count_event(hass, "robot_cleanup:point_moved")
     else:
         await cal.async_delete_points({str(p["id"]) for p in snaps})
-        vi.count_event(hass, "robot_cleanup:point_deleted")
+        if not walk:
+            vi.count_event(hass, "robot_cleanup:point_deleted")
     uid = f"cu_{os.urandom(4).hex()}"
     st["undo"].append({"id": uid, "at": time.time(), "kind": "point", "action": action, "label": row.get("label") or "",
-                       "n": len(snaps), "points": snaps, "done": False})
+                       "n": len(snaps), "points": snaps, "done": False, **({"walk": True} if walk else {})})
     st["undo"] = st["undo"][-UNDO_KEPT:]
     await vs.async_save()
     hass.data.get(DOMAIN, {}).pop(DATA_KEPT, None)

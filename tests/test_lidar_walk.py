@@ -424,3 +424,80 @@ def test_a_walk_needs_a_placed_scan_of_the_app_and_a_device_padspan_hears(monkey
     other.user = SimpleNamespace(is_admin=True, name="Sam", id="u2")
     assert _call(LW.ws_walk_start, h, other, map_id=up["map"]["id"], device_id=PHONE)["error"] == "busy"
     assert _call(LW.ws_walk_pose, h, other, walk_id=second["walk_id"], t=1.0, x=0, y=0, z=0, yaw=0)["error"] == "not_found"
+
+
+# ═══ 3. the Cleanup card and the house test ═══════════════════════════════════
+
+from unittest.mock import MagicMock  # noqa: E402
+
+from custom_components.padspan_ha import cleanup as cu  # noqa: E402
+from custom_components.padspan_ha import vacuum_import as vi  # noqa: E402
+from custom_components.padspan_ha import ws_cleanup as WC  # noqa: E402
+from tests.test_cleanup import home  # noqa: E402,F401  (the Cleanup card's made-up house)
+
+
+def _walk_points(walk_id="lw_t1", spots=((2.0, 2.0, "Kitchen"), (3.2, 2.1, "Kitchen"), (6.5, 3.0, "Hall"))):
+    from tests.test_radio_check import _point
+    out = []
+    for i, (x, y, room) in enumerate(spots):
+        p = _point(500 + i, x, y, "owner", 41)
+        p.update(id=f"cp_w{walk_id}{i}", label=f"[lidar] {room}", room=room, source="lidar_walk", walk_id=walk_id,
+                 device_id="irk:test-phone", weight=1.0)
+        out.append(p)
+    return out
+
+
+async def test_the_card_lists_each_walk_and_removes_it_whole_after_its_backup_with_an_undo(home, monkeypatch):  # noqa: F811
+    """A walk is one row: its rooms, its points. Removed without the Robot vacuum add-on (a walk is the owner's, not the
+    robot's evidence), after the card's own backup; its Undo puts every point back exactly; a suspect's change still
+    needs the add-on."""
+    walk = _walk_points()
+    home.cal.data["points"] += copy.deepcopy(walk)
+    out = await cu.async_check(home.hass)
+    (row,) = out["walks"]
+    assert row["id"] == "lw_t1" and row["n"] == 3 and row["rooms"] == ["Hall", "Kitchen"] and row["sender"] == "lidar"
+    assert sorted(row["ids"]) == sorted(p["id"] for p in walk)
+    pv = await cu.async_preview(home.hass, "lw_t1", "delete")
+    assert pv["n"] == 3 and pv["owner"] is False, "its points were not placed by hand"
+    for action in ("less", "move", "keep"):
+        with pytest.raises(cu.CleanupRefused) as e:
+            await cu.async_act(home.hass, "lw_t1", action)
+        assert e.value.code == "bad_action"
+    monkeypatch.setattr(vi, "licensed", lambda h: False)
+    conn = MagicMock()
+    await WC.ws_cleanup_act(home.hass, conn, {"id": 1, "point": "owner_bad", "action": "delete"})
+    assert conn.send_error.call_args[0][1] == "addon_required"
+    conn = MagicMock()
+    await WC.ws_cleanup_act(home.hass, conn, {"id": 2, "point": "lw_t1", "action": "delete"})
+    done = conn.send_result.call_args[0][1]
+    assert done["done"] == "delete" and home.backups[-1][2] == "cleanup"
+    assert not [p for p in home.cal.data["points"] if p.get("source") == "lidar_walk"]
+    assert "robot_cleanup:point_deleted" not in home.counted, "a walk's removal is not counted as a suspect's"
+    listed = await cu.async_check(home.hass)
+    assert listed["walks"] == [] and listed["undo"][0]["walk"] is True and listed["undo"][0]["label"] == "Hall, Kitchen"
+    await cu.async_undo(home.hass, done["undo"])
+    back = [p for p in home.cal.data["points"] if p.get("source") == "lidar_walk"]
+    assert sorted(back, key=lambda p: p["id"]) == sorted(walk, key=lambda p: p["id"]), "every point back exactly"
+
+
+def test_a_walk_point_is_its_own_sender():
+    from custom_components.padspan_ha.radio_check import sender
+    p = _walk_points()[0]
+    assert sender(p) == "lidar" and sender({**p, "source": None, "label": "By the sofa"}) == "owner"
+
+
+def test_the_house_test_reads_walk_points_as_any_point_the_owner_took():
+    """The held-out test and the one test of the fabric: a LiDAR walk's points are test spots and visits like the
+    owner's own, where a room walk's (at the room's middle) are neither."""
+    from custom_components.padspan_ha import heldout as H
+    from custom_components.padspan_ha import radio_model as RM
+    from tests.test_heldout_fair import _spread, room_at
+    pts = _spread("West", 0.0, 4.0, 9) + _spread("East", 4.5, 9.5, 9)
+    as_walk = [dict(p, source="lidar_walk", walk_id="lw_1", label="[lidar] " + p["room"]) if p["room"] == "East" else p for p in pts]
+    as_room_walk = [dict(p, source="room_walk", walk_id="rw_1", label="[walk] " + p["room"]) if p["room"] == "East" else p for p in pts]
+    for p in pts + as_walk + as_room_walk:
+        for r in p["scanner_readings"]:
+            r.setdefault("rssi_samples", [r["mean_rssi"]] * 3)
+    spots = lambda ps: H.evaluate(ps, room_at=room_at)["knn"]["spots"]  # noqa: E731
+    assert spots(as_walk) == spots(pts) > spots(as_room_walk)
+    assert len(RM.visits(as_walk)) == len(RM.visits(pts)) > len(RM.visits(as_room_walk))

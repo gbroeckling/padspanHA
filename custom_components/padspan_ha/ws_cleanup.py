@@ -4,13 +4,15 @@
 # See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
 """The Cleanup card's commands (cleanup.py; the robot's card and Calibration), administrators only.
 
-    padspan_ha/cleanup_get        {force?}            suspected bad points and receivers, the last changes
+    padspan_ha/cleanup_get        {force?}            suspected bad points and receivers, the LiDAR walks, the last changes
     padspan_ha/cleanup_preview    {point, action}     what a change does, before anything is written
-    padspan_ha/cleanup_act        {point, action}     keep, less, move or delete one point (each with a backup, an Undo)
+    padspan_ha/cleanup_act        {point, action}     keep, less, move or delete one point, or delete a LiDAR walk (each
+                                                      with a backup, an Undo)
     padspan_ha/cleanup_radio_act  {source, action}    move, aside or right for one receiver
     padspan_ha/cleanup_undo       {undo}              one change put back exactly
 
-A change needs the Robot vacuum add-on (the evidence is the robot's); reading the list and every Undo never does.
+A change needs the Robot vacuum add-on (the evidence is the robot's), but a LiDAR walk's removal; reading the list and
+every Undo never does.
 Every refusal is a closed code (cleanup.CleanupRefused).
 """
 
@@ -22,6 +24,7 @@ from homeassistant.core import HomeAssistant
 
 from . import cleanup as cu
 from . import vacuum_import as vi
+from .lidar_walk import WALK_ID_PREFIX
 from .ws_common import id_text
 
 CODES = ("not_ready", "not_listed", "bad_action", "no_place", "no_date", "backup_failed", "not_found", "undone",
@@ -68,7 +71,8 @@ async def ws_cleanup_preview(hass: HomeAssistant, connection, msg) -> None:
 async def ws_cleanup_act(hass: HomeAssistant, connection, msg) -> None:
     """Keep, count less, move or delete a listed point, calibration backed up first."""
     async def go():
-        if msg["action"] != "keep":
+        # A LiDAR walk's removal needs no add-on: its points are the owner's walk, not the robot's evidence.
+        if msg["action"] != "keep" and not msg["point"].startswith(WALK_ID_PREFIX):
             _gate(hass)
         return await cu.async_act(hass, msg["point"], msg["action"])
     await _answer(connection, msg, go())
