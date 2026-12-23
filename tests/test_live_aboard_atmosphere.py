@@ -205,7 +205,8 @@ def test_the_view_draws_it_on_its_own_live_clock() -> None:
     rate = la[la.index("  function liveRate(now){"):la.index("  /** The frame: the Atlas's clocks, played")]
     # (P5 and P6: what devices and people do joins it, on its own capped clock.)
     assert "const wxMs = wx ? wx.frameMs() : 0" in rate and rate.rstrip().endswith("return slow;\n  }")
-    assert "slow = wxMs && dvMs ? Math.min(wxMs, dvMs) : wxMs || dvMs;" in rate or "[wxMs, devices ? devices.rate() : 0," in rate
+    # (2026-12-22, the report's D4: each clock is asked once, and what moves is kept for house3d_ambient's runs.)
+    assert "const rates = [wxMs, devMs, walkMs, fans," in rate and "devMs = devices ? devices.rate() : 0" in rate
     anim = la[la.index("  function animateLive(t){"):la.index("  // Readouts keep to a size you can read")]
     assert "if (wx) wx.tick(t);" in anim and anim.index("if (wx) wx.tick(t);") < anim.index("liveMs = liveRate(t);")
     upd = la[la.index("  function update(p){"):la.index("  function place(s){")]

@@ -50,7 +50,7 @@ const p = {
   // The map on screen, with its own updater (_overviewPolled finds it). Past
   // the guards means the full rebuild was reached (it checks the content is
   // still in the page); stop there.
-  $content: { querySelectorAll: () => [{ _padspanPoll() { dots++; } }], get isConnected() { throw new Error("rendered"); } },
+  $content: { querySelectorAll: () => [{ _padspanPoll() { dots++; return 0; }, getAttribute: () => "house" }], get isConnected() { throw new Error("rendered"); } },
   shadowRoot: { querySelector: () => null },
   // 2026-11-13: each render first asks whether Setup is in the menu (owner's D4); not what this test is about.
   _setupInMenu: () => false, _setupMenuShown: false,
@@ -60,7 +60,11 @@ const p = {
   _mergeHeldAds: () => {},
   _viewDrawn: () => {},   // 2026-12-22: the view left lets go (Traceback's leave()); not this test's business
   _overviewPolled: overviewPolled,
+  // 2026-12-22 (the report's D4): a poll that moved a marker is counted once, an update that threw as a patch error;
+  // here nothing moves, and a throw is this test's failure.
+  _telemetryOnce: () => {}, _patchError: (e) => { throw e; }, _loadNote: () => {},
 };
+globalThis.VIEWS = { overview: { liveMovedWord: () => null } };   // panel.js's own module table, as the poll reads it
 const poll = () => {
   try { render.call(p, true); return "skipped"; }
   catch (e) { if (e.message === "rendered") return "rebuilt"; throw e; }

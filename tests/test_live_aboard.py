@@ -170,8 +170,11 @@ def test_every_card_case_passes(card) -> None:
 def test_the_card_sends_only_a_listed_word() -> None:
     """The one word the card sends itself (the module never arrived)."""
     lm = _js(_VIEWS / "lights_map.js")
-    assert 'telemetry("house3d_fallback:error")' in lm
-    assert "house3d_fallback:error" in T.HOUSE3D_EVENTS
+    # 2026-12-22 (the graphics review's G4): the module never arriving is load; error is the view's own guard.
+    assert '_laSay(telemetry, "house3d_fallback:load")' in lm and 'house3d_fallback:error' not in lm.split("function _laLoad(", 1)[1].split("\n}\n", 1)[0]
+    # and each try at the download, by how it went (house3d_retry, live_aboard_card.mjs heal)
+    assert '_laSay(telemetry, "house3d_retry:load:ok")' in lm and '_laSay(telemetry, "house3d_retry:load:fail")' in lm
+    assert "house3d_fallback:load" in T.HOUSE3D_EVENTS and "house3d_fallback:error" in T.HOUSE3D_EVENTS
 
 
 def test_an_uncaught_3d_throw_is_attributed_to_its_module() -> None:

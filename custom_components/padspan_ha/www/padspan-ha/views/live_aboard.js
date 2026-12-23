@@ -54,7 +54,9 @@ const _FIRST_OPEN = [
   "views/person_home.js", "views/live_aboard_fps.js", "views/live_aboard_walk.js", "views/live_aboard_storey.js",
   "views/live_aboard_finish.js", "views/fabric_compass.js", "views/figure_body.js", "views/room_spot.js",
 ];
-import(`../first_open.js${new URL(import.meta.url).search}`).then(m => m.preloadFiles(_FIRST_OPEN)).catch(() => {});
+// And how long the 3D view took to open on a page that opened on it (first_open.js loadWord: client_load).
+let FIRST_OPEN = null;
+import(`../first_open.js${new URL(import.meta.url).search}`).then(m => { FIRST_OPEN = m; m.preloadFiles(_FIRST_OPEN); }).catch(() => {});
 const [
   THREE,
   HOUSE,
@@ -725,6 +727,13 @@ function createSlot(slotKey){
   let touchCb = null;                      // the card's "the map was touched" (closes an open drawer)
   let observers = [];
   let frames = 0, pending = false, dirty = true, visible = true, drawnW = 0, drawnH = 0;
+  // The report's graphics counters (live_aboard_house.js GFX_EVENTS): each display frame's number (rafN) for the runs
+  // of frames drawn back to back, what moves by itself now (liveKinds, liveRate) for its runs, a full rebuild's own
+  // block until the frame that draws it (rebuildMs), the try this view was made for (retryFrom: lights_map.js
+  // _laHeal, p.retry), and whether the page opened on it (loadArmed: client_load:atlas_3d at its first frame).
+  let rafN = 0, rebuildMs = null, retryFrom = null, loadArmed = false, liveKinds = {};
+  const count3d = (name) => HOUSE.countHouse3d(name, send);
+  const frameRun = HOUSE.frameRuns(count3d), ambient = HOUSE.ambientRuns(count3d);
   let fpsUi = null;                        // the frame-rate readout, while this screen has it on
   // The house, as drawn: shell (floors, rooms, walls) and fixtures.
   let shellSig = null, lightsSig = null, house = null, floorsUi = [], lights = [];
@@ -937,6 +946,7 @@ function createSlot(slotKey){
   }
   function teardown(){
     rawP = null;                                             // the Plans tool closing with the view has nothing to draw again
+    try { frameRun.end(); ambient.end(performance.now()); } catch (_) { /* the report must never be the error */ }
     try { endSpin(false); hidePill(); dropPointers(); endScreen(); } catch (_) { /* nothing to undo */ }
     try { if (use) use.dispose(); } catch (_) { /* gone with the view */ }
     use = null;
@@ -1019,6 +1029,8 @@ function createSlot(slotKey){
     // can be told from a very big house in the report.
     const nRooms = Object.keys((lastP && lastP.model && lastP.model.room_geometry_m) || {}).length;
     HOUSE.countHouse3dOnce(`house3d_fallback_size:${nRooms < 20 ? "lt20" : nRooms < 60 ? "20_60" : nRooms < 150 ? "60_150" : "gt150"}`, send);
+    // A try made for this view (lights_map.js _laHeal) that stopped again.
+    if (retryFrom) { count3d(`house3d_retry:${retryFrom}:fail`); retryFrom = null; }
     showFlat();
     teardown();
   }
@@ -1874,6 +1886,7 @@ function createSlot(slotKey){
       renderer.setClearColor(lost.clear, lost.alpha);
       shadowKey.forget();                                    // the shadow map's picture went with the context
       lost = null;
+      HOUSE.countHouse3dOnce("house3d_context_restored", send);
       quality.last = 0; quality.t0 = 0; quality.intervals = [];
       requestRender();
     });
@@ -3851,8 +3864,14 @@ function createSlot(slotKey){
     // A ceiling fan turning, as a Furnish fan does.
     const fans = DEVICES && !still && lights.some(L => L.spin && L.spin.rps > 0 && L.F.group.visible)
       ? DEVICES.DEVICE_MS[quality.profile === "high" ? "high" : "low"] : 0;
-    const rates = [wxMs, devices ? devices.rate() : 0, tracked ? tracked.rate() : 0, fans, marks ? marks.rate() : 0,
-                   motionL ? motionL.rate() : 0, panel ? panel.rate() : 0, raisedL ? raisedL.rate() : 0].filter(Boolean);
+    const devMs = devices ? devices.rate() : 0, walkMs = tracked ? tracked.rate() : 0, motMs = motionL ? motionL.rate() : 0;
+    const pulsing = !still && tints.some(T => T.act && T.F.group.visible && now < T.liveUntil);
+    // What is moving by itself now, for its runs (house3d_ambient, animateLive).
+    const falling = wxMs && wx.fallingKinds ? wx.fallingKinds() : [];
+    liveKinds = { rain: falling.includes("rain"), snow: falling.includes("snow"), fan: !!(fans || devMs),
+                  people: !!walkMs, pulse: !!(motMs || pulsing) };
+    const rates = [wxMs, devMs, walkMs, fans, marks ? marks.rate() : 0,
+                   motMs, panel ? panel.rate() : 0, raisedL ? raisedL.rate() : 0].filter(Boolean);
     const slow = rates.length ? Math.min(...rates) : 0;
     const fast = slow ? Math.min(own, slow) : own;
     if (storeyL && storeyL.moving) return fast;                // the roof lifting away or coming back
@@ -3860,7 +3879,7 @@ function createSlot(slotKey){
       const o = P.open;
       if (F.group.visible && (o.at !== o.to || (!still && (o.state === "unlocked" || o.lockState === "unlocked") && now < o.liveUntil))) return fast;
     }
-    for (const T of tints) if (!still && T.act && T.F.group.visible && now < T.liveUntil) return fast;
+    if (pulsing) return fast;
     return slow;
   }
   /** The frame: the Atlas's clocks, played (t: performance.now()). */
@@ -3909,6 +3928,7 @@ function createSlot(slotKey){
     if (tracked) tracked.tick(t);                             // people walking
     if (panel) panel.tick(t);                                 // the camera after someone followed
     liveMs = liveRate(t);
+    ambient.note(t, liveKinds);                               // runs of what moves by itself (house3d_ambient)
   }
   // Readouts keep to a size you can read, and so do the rooms' names, whatever the zoom.
   function sizeSprites(){
@@ -4511,6 +4531,7 @@ function createSlot(slotKey){
     const step = HOUSE.qualityStep(quality.setting, true, quality.measured);
     // Too slow with the trees: the trees go, and it is timed again without them.
     if (step.fallback && forest) { dropForest(true); quality.measured = {}; decideQuality(); return; }
+    if (step.fallback && quality.setting === "auto") HOUSE.countHouse3dOnce(`house3d_quality:${HOUSE.qualityWord(null)}`, send);
     if (step.fallback) { fail(step.fallback); return; }
     if (step.measure) {
       quality.measuring = step.measure; quality.intervals = []; quality.t0 = 0; quality.last = 0;
@@ -4522,6 +4543,9 @@ function createSlot(slotKey){
     }
     quality.measuring = null;
     quality.profile = step.use;
+    // What Auto chose (once per page load), and a try made for this view that drew it.
+    if (quality.setting === "auto") HOUSE.countHouse3dOnce(`house3d_quality:${HOUSE.qualityWord(step.use, quality.measured.high)}`, send);
+    if (retryFrom) { count3d(`house3d_retry:${retryFrom}:ok`); retryFrom = null; }
     if (step.use !== "high") wallMoves = wallCapped = false; // it went to Low after all: that has its own budget
     applyProfile(step.use);
     HOUSE.countHouse3dOnce("house3d_opened", send);
@@ -5725,8 +5749,10 @@ function createSlot(slotKey){
   }
   const frame = guard((t) => {
     pending = false;
+    rafN++;
     if (failed || !renderer || lost) return;
     if (!shouldDraw()) {                                     // drawn again when it shows
+      frameRun.end(); ambient.end(performance.now());        // nothing is drawn while hidden: the runs end
       // A check cut short by hiding starts again: the gap is not a frame.
       quality.last = 0; quality.t0 = 0; quality.intervals = [];
       if (liveMs || wallSoft()) dirty = true;                // what moves carries on when it shows
@@ -5745,6 +5771,7 @@ function createSlot(slotKey){
     const clock = liveMs > 0 && onWallPage(root, "data-wall-low-fps") ? Math.max(liveMs, NIGHT_MS) : liveMs;
     const due = dirty || !!quality.measuring || (clock > 0 && t - lastAmbient >= clock - 4);
     if (due) {
+      const drawFrom = performance.now();
       if (freshShow) openBare();
       if (cam.needsFit && (canvas.clientWidth || 0) > 0) { openView(); if (studio) arrive(); }
       if (wallMoves) { const pr = ratioFor(drawnW, drawnH); if (renderer.getPixelRatio() !== pr) renderer.setPixelRatio(pr); }
@@ -5780,10 +5807,18 @@ function createSlot(slotKey){
         renderer.setViewport(0, 0, drawnW, drawnH);
       }
       letGo();                                               // the house drawn: what a rebuild threw away can go
+      // A full rebuild's longest block: its build (update), or this frame that first draws it.
+      if (rebuildMs !== null) { count3d(`house3d_rebuild:${HOUSE.rebuildBucket(Math.max(rebuildMs, performance.now() - drawFrom))}`); rebuildMs = null; }
       paintCompass();
       if (use) { if (rehoverDue) { rehoverDue = false; use.rehover(); } use.layout(); }
       if (editor) editor.layout();
       frames++;
+      frameRun.drawn(rafN, t);
+      if (loadArmed) {
+        loadArmed = false;
+        const w = FIRST_OPEN ? FIRST_OPEN.loadWord("atlas_3d") : null;
+        try { if (w && typeof send === "function") send(w); } catch (_) { /* the report must never be the error */ }
+      }
       dirty = false;
       if (quality.measuring) {
         if (quality.last) quality.intervals.push(t - quality.last);
@@ -7134,6 +7169,7 @@ function createSlot(slotKey){
     const lSig = mlSig + DRAFT.heightsSignature(vd, "lights") + RUNS.runsSignature(vd);
     const xSig = mxSig + DRAFT.heightsSignature(vd, "devices");
     let rebuilt = false;
+    const buildFrom = performance.now();
     if (sSig !== shellSig || lSig !== lightsSig || xSig !== sensorsSig) {
       // The map is read again only when it changed; the 3D file's doors and
       // windows are cut into a copy of its walls.
@@ -7149,6 +7185,7 @@ function createSlot(slotKey){
         for (const L of lights) L.key = null;
       }
       if (shell || xSig !== sensorsSig) { buildSensors(house); sensorsSig = xSig; }
+      if (shell) rebuildMs = Math.max(rebuildMs || 0, performance.now() - buildFrom);   // counted once drawn (frame)
       requestRender();
     }
     // Furniture (P2): each piece on its floor, from the draft while editing.
@@ -7249,6 +7286,11 @@ function createSlot(slotKey){
         if (lost && performance.now() - lost.at >= RESTORE_MS) fail("context_lost");
         if (failed) { showFlat(); return false; }
         if (!s || !s.parentNode || !p) return false;
+        if (!renderer) {
+          // A fresh view: the try it was made for, and whether the page opened on it (nothing pressed yet).
+          retryFrom = HOUSE.RETRY_FROM.includes(p.retry) ? p.retry : null;
+          loadArmed = !!FIRST_OPEN && FIRST_OPEN.untouched();
+        }
         if (!renderer && !start(HOUSE.qualitySetting(p.quality))) return false;
         loadFile(p);
         if (editor) editor.setEdit(typeof p.edit === "function" ? editSave : null);
@@ -7295,7 +7337,7 @@ function createSlot(slotKey){
     /** The 3D file changed elsewhere (Settings → Remove all furniture): read
      *  again now while showing, else when the screen is next shown. */
     reload(){ try { fileLoad = null; if (stage && lastP && !failed) loadFile(lastP); } catch (_) { /* read when next shown */ } },
-    detach(){ try { fileLoad = null; stopWalk(true); freshShow = true; dirty = true; cam.fly = null; roomGo = null; dropPointers(); cancelNorth(); endScreen(); closeRoomPanel(); if (use) use.clear(); if (editor) editor.leave(); showFlat(); peopleClock(); if (fpsUi) fpsUi.sync(false); if (panel) panel.detach(); if (director) director.detach(); } catch (_) { /* nothing to undo */ } },
+    detach(){ try { fileLoad = null; frameRun.end(); ambient.end(performance.now()); stopWalk(true); freshShow = true; dirty = true; cam.fly = null; roomGo = null; dropPointers(); cancelNorth(); endScreen(); closeRoomPanel(); if (use) use.clear(); if (editor) editor.leave(); showFlat(); peopleClock(); if (fpsUi) fpsUi.sync(false); if (panel) panel.detach(); if (director) director.detach(); } catch (_) { /* nothing to undo */ } },
     /** Something wants this screen to leave 3D (Map picked): with unsaved
      *  3D edits the editor asks first, in the view, and holds (true); `go`
      *  runs once they are saved or discarded. */

@@ -57,6 +57,7 @@ const SC = await import(url("views/scene_row.js"));
 const LA = await import(url("views/live_aboard.js"));
 const SHOW = await import(url("views/live_aboard_show.js"));
 const HOUSE = await import(url("views/live_aboard_house.js"));
+const FO = await import(url("first_open.js"));
 const LM = await import(url("views/lights_map.js"));
 const FURN = await import(url("views/live_aboard_furniture.js"));
 const THREE = await import(url("vendor/three/three.module.min.js"));
@@ -399,7 +400,9 @@ await tryCase("rails: Railings takes the stair's rails too, and stair rails make
     { ready, before, after, again, c: [count(g0), count(g1), count(g2)] });
 });
 await tryCase("report: every count sent is a word of the closed list, the row's own words too", async () => {
-  const all = new Set(HOUSE.HOUSE3D_EVENTS);
+  // The 3D view's closed list: its words, its graphics counters (GFX_EVENTS), and how long it took to open
+  // (client_load:atlas_3d, first_open.js), all on the backend's.
+  const all = new Set([...HOUSE.HOUSE3D_EVENTS, ...HOUSE.GFX_EVENTS, ...FO.CLIENT_LOAD.map(b => `client_load:atlas_3d:${b}`)]);
   check("report: every count sent is a word of the closed list, the row's own words too",
     SC.SCENE_EVENTS.every(e => all.has(e) && SHOW.SHOW_EVENTS.includes(e)) && SENT.every(n => all.has(n)),
     { bad: [...new Set(SENT)].filter(n => !all.has(n)), missing: SC.SCENE_EVENTS.filter(e => !all.has(e)) });

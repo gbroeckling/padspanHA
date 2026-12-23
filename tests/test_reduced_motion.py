@@ -56,7 +56,9 @@ def test_the_merge_is_still_only_with_the_preference():
 
 def test_the_overview_skips_its_crossfade_only_with_the_preference():
     ov = _src(_VIEWS / "overview.js")
-    assert "{ mergeObjectLayer, trailPush, trailSvg, prefersStill, keepLoopPhase }" in [p for p, _, f in together("views/overview.js") if f.name == "iso_motion.js"]
+    # (2026-12-22, the report's D4: drawnSpots and spotsMoved say what a redrawn map moved.)
+    assert "{ mergeObjectLayer, trailPush, trailSvg, prefersStill, keepLoopPhase, drawnSpots, spotsMoved }" in [
+        p for p, _, f in together("views/overview.js") if f.name == "iso_motion.js"]
     assert ("      if (!_isoRebuiltOnce || prefersStill()) {\n        _isoRebuiltOnce = true;\n        doBuild();\n        return;\n      }\n"
             '      isoDiv.style.transition = "opacity 150ms ease";') in ov
 

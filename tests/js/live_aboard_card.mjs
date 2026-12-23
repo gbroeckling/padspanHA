@@ -525,7 +525,7 @@ await tryCase("heal: a code download that failed is asked for again by itself un
   failLoad = /\/views\/live_aboard\.js\?page=heal1(&retry=[12])?$/;     // the first three downloads fail
   try {
     const one = cardAt(t0, 0, { house3d: H3(true, "atlas"), M });
-    const counted = await waitFor(() => sent.includes("house3d_fallback:error"));
+    const counted = await waitFor(() => sent.includes("house3d_fallback:load"));
     await sleep(20);
     const at = {};
     for (const s of [1, 29, 31, 60, 91, 205, 211, 400, 10000]) {
@@ -541,7 +541,10 @@ await tryCase("heal: a code download that failed is asked for again by itself un
       && JSON.stringify(at[29]) === JSON.stringify([build]) && JSON.stringify(at[31]) === JSON.stringify([build, `${build}&retry=1`])
       && at[60].length === 2 && at[91].length === 3 && at[205].length === 3 && at[211].length === 4 && at[10000].length === 4
       && at[211][3] === `${build}&retry=3` && shown
-      && JSON.stringify(sent.filter(n => n.startsWith("house3d_fallback:"))) === JSON.stringify(["house3d_fallback:error"]),
+      // The download that never arrived is load (error is the view's own guard), once; each try is counted, and how it went.
+      && JSON.stringify(sent.filter(n => n.startsWith("house3d_fallback:"))) === JSON.stringify(["house3d_fallback:load"])
+      && JSON.stringify(sent.filter(n => n.startsWith("house3d_retry:"))) === JSON.stringify(
+        ["house3d_retry:load:fail", "house3d_retry:load:fail", "house3d_retry:load:ok"]),
       { counted, at, shown, sent: [...sent] });
     mapBtn(last.c).click();
   } finally {
@@ -620,8 +623,19 @@ await tryCase("heal: a lost context waits; never given back, the flat Atlas, the
   const after = cardAt(t0, 90000 + 5000, { house3d: H3(true, "atlas"), M });
   check("heal: a loss long after the start never counts; given back, the view carries on",
     lostLate.lost === true && lostLate.early === false && sessionStorage.getItem("padspan_la3d_lighter") === null
-    && fresh.failed === null && fresh._state().lost === false && shows3d(after),
-    { lostLate, lighter: sessionStorage.getItem("padspan_la3d_lighter"), failed: fresh.failed, lost: fresh._state().lost });
+    && fresh.failed === null && fresh._state().lost === false && shows3d(after)
+    // Given back: counted once (house3d_context_restored).
+    && sent.filter(n => n === "house3d_context_restored").length === 1,
+    { lostLate, lighter: sessionStorage.getItem("padspan_la3d_lighter"), failed: fresh.failed, lost: fresh._state().lost, sent: [...sent] });
+  // The view made afresh by the try draws its frames and picks its quality: the try counted as one that worked.
+  let at = 0;
+  for (let i = 0; i < 80 && !sent.includes("house3d_retry:context_lost:ok"); i++) {
+    for (const fn of rafQueue.splice(0, rafQueue.length).filter(Boolean)) fn(at += 16);
+    await sleep(0);
+  }
+  check("heal: a try after a lost context that draws again is counted as one that worked",
+    sent.includes("house3d_retry:context_lost:ok") && !sent.includes("house3d_retry:context_lost:fail"),
+    { sent: [...sent], state: { profile: fresh._state().profile, measuring: fresh._state().measuring } });
   mapBtn(after.c).click();
   NodeCls.prototype.getContext = realGetContext;
   localStorage.removeItem(PICK("atlas"));
@@ -765,6 +779,48 @@ async function drawUntil(done, rounds = 80){
 }
 const mapOf = (c) => c._all().find(n => isSwitch(n) && n.classList.contains("lv-zoomseg")).children.find(b => b.textContent === "Map");
 const sessionKept = () => JSON.parse(sessionStorage.getItem(FAILED) || "null");
+// The graphics review's 3D counters (2026-12-22, D4): what Auto chose, a full build's longest block, and how long the
+// 3D view took to open on a page that opened on it (client_load), each from the view as it draws.
+await tryCase("report: a view that draws counts what Auto chose, its build's longest block and its first open", async () => {
+  rafQueue.length = 0;
+  NodeCls.prototype.getContext = glWorks;
+  sent.length = 0;
+  delete globalThis.__padspanLoadSent; delete globalThis.__padspanTouched;
+  localStorage.setItem(PICK("atlas"), "1"); localStorage.removeItem(FAILED); sessionStorage.removeItem(FAILED);
+  sessionStorage.removeItem("padspan_la3d_lighter");
+  const M = await reload("?page=report3d");
+  const one = card({ house3d: H3(true, "atlas"), M });
+  const shown = await waitFor(() => one.stage.style.display === "none");
+  const drawn = await drawUntil(() => sent.some(n => n.startsWith("house3d_quality:")) && sent.some(n => n.startsWith("client_load:")));
+  const words = (pre) => sent.filter(n => n.startsWith(pre));
+  check("report: a view that draws counts what Auto chose, its build's longest block and its first open",
+    // As often as house3d_opened, its sibling once per page load (each from the one drawing that decided).
+    shown && drawn && words("house3d_quality:").length === words("house3d_opened").length
+    && words("house3d_quality:").every(w => /^house3d_quality:(high_fast|high|low)$/.test(w))
+    && words("house3d_rebuild:").length >= 1 && words("client_load:").length === 1 && /^client_load:atlas_3d:(lt1|1_3|3_6|6up)$/.test(words("client_load:")[0]),
+    { shown, drawn, sent: [...sent] });
+  mapOf(one.c).click();
+  NodeCls.prototype.getContext = realGetContext;
+  localStorage.removeItem(PICK("atlas"));
+});
+await tryCase("report: a 3D view a person asked for after the page opened is no first open", async () => {
+  rafQueue.length = 0;
+  NodeCls.prototype.getContext = glWorks;
+  sent.length = 0;
+  delete globalThis.__padspanLoadSent;
+  globalThis.__padspanTouched = true;                    // something on the page was pressed first
+  localStorage.setItem(PICK("atlas"), "1"); localStorage.removeItem(FAILED); sessionStorage.removeItem(FAILED);
+  const M = await reload("?page=report3d2");
+  const one = card({ house3d: H3(true, "atlas"), M });
+  await waitFor(() => one.stage.style.display === "none");
+  await drawUntil(() => sent.some(n => n.startsWith("house3d_quality:")));
+  check("report: a 3D view a person asked for after the page opened is no first open",
+    !sent.some(n => n.startsWith("client_load:")), { sent: [...sent] });
+  mapOf(one.c).click();
+  delete globalThis.__padspanTouched;
+  NodeCls.prototype.getContext = realGetContext;
+  localStorage.removeItem(PICK("atlas"));
+});
 await tryCase("graphics off: a browser that never drew keeps today's words, kept for the browser; the view that opens marks it", async () => {
   rafQueue.length = 0;                                   // the frames earlier cards asked for are theirs: none is drawn here
   NodeCls.prototype.getContext = glNone;

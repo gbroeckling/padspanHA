@@ -109,6 +109,31 @@ def test_each_error_says_its_kind_and_the_line_in_padspans_own_file(result) -> N
         assert not T.event_allowed(bad), bad
 
 
+def test_a_caught_poll_update_error_is_counted_as_a_patch(result) -> None:
+    """2026-12-22 (the graphics review's G1, decision D4): a live map's poll
+    update that throws is caught so the page goes on, and its dots stand
+    still for that poll with nothing on screen to say so. It is counted the
+    way a throw is (the module, the tab, the line, once a minute per module),
+    with the kind "patch"; a throw in no PadSpan file still counts nothing."""
+    p = result["patch"]
+    assert p["counted"] == "overview"
+    assert p["sent"] == ["ui_error:overview", "ui_error_while:purelive", "ui_error_kind:patch", "ui_error_at:overview:10"]
+    assert p["again_30s"] is None and p["foreign"] is None and p["no_error"] is None
+    assert tuple(p["kinds"]) == T.UI_ERROR_KINDS, "the panel's kinds are the backend's"
+    for ev in p["sent"]:
+        assert T.event_allowed(ev), ev
+
+
+def test_the_panel_and_pure_live_count_what_their_poll_updates_swallow() -> None:
+    panel = (_WWW / "panel.js").read_text(encoding="utf-8")
+    body = panel[panel.index("  _overviewPolled(){"):panel.index("  _patchError(e){")]
+    assert "catch(e) { this._patchError(e); }" in body and "catch(e) {}" not in body
+    assert "UI_ERROR.reportPatchError(e, this.state.view" in panel
+    assert "patchError: (e) => this._patchError(e)" in panel
+    pl = (_WWW / "views" / "purelive.js").read_text(encoding="utf-8")
+    assert "ctx.actions.patchError(e)" in pl
+
+
 def test_the_summary_keeps_old_whole_page_counts_apart(tmp_path) -> None:
     """server/telemetry_summary.py: a report with ui_error:* but no
     ui_error_while:* is from a build that counted every error on the page."""

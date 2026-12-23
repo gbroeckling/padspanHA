@@ -631,7 +631,10 @@ function IsoMap({ ctx }) {
     if (_mapNode && _mapNode.isConnected && _mapNode.parentNode === ref.current) {
       if (typeof _mapNode._padspanPoll === "function") {
         try {
-          _mapNode._padspanPoll();
+          const moved = _mapNode._padspanPoll();
+          // Markers it moved: overview_live:purelive:moved, once a page load.
+          const word = window.__PADSPAN_VIEWS?.overview?.liveMovedWord?.("purelive", moved);
+          if (word && ctx.actions.telemetryOnce) ctx.actions.telemetryOnce(word);
           // A map drawn again is a new element in the old one's place: hold
           // that one, its Overview-only parts hidden as the first was.
           const now = ref.current.firstElementChild;
@@ -647,7 +650,10 @@ function IsoMap({ ctx }) {
             const scaleMatch = viewport.style.transform?.match(/scale\(([\d.]+)\)/);
             if (scaleMatch) _counterScaleSVG(viewport, parseFloat(scaleMatch[1]));
           }
-        } catch (_) {}
+        } catch (e) {
+          // Went on from, as always; counted (ui_error_kind:patch).
+          if (ctx.actions.patchError) ctx.actions.patchError(e);
+        }
       }
       return;
     }

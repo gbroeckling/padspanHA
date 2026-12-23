@@ -176,6 +176,7 @@ def test_no_new_report_word_and_the_new_file_is_credited() -> None:
     an uncaught throw in the new file is credited to it."""
     assert set(T.HOUSE3D_EVENTS) == {"house3d_scan_size", "house3d_scan_fill", "house3d_opened", "house3d_fallback:no_webgl", "house3d_fallback:slow_gpu",
                                      "house3d_fallback:context_lost", "house3d_fallback:error",
+                                     "house3d_fallback:load",   # 2026-12-22: the 3D files never arrived (G4)
                                      # 2026-12-20: the "graphics switched off" line shown, and gone by itself or after a tap
                                      *(f"house3d_gfx_off:{w}" for w in ("shown", "back_auto", "back_tap")),
                                      "house3d_wet_window",   # 0.38.127: the open-window-in-the-rain alert showed

@@ -64,8 +64,10 @@ export const { prefersStill } = await import(`./iso_motion.js${new URL(import.me
 // house3d_opened: the 3D view showed on a screen. house3d_fallback:<kind>: it
 // could not, and the flat Atlas showed instead. Counted once per page load per
 // name, and only ever while the feature is on (the host passes no sender
-// otherwise). Words only: never an entity id, a room or a floor.
-export const HOUSE3D_FALLBACK_KINDS = ["no_webgl", "slow_gpu", "context_lost", "error"];
+// otherwise). Words only: never an entity id, a room or a floor. load (the
+// graphics review's G4): the view's own files never arrived (lights_map.js
+// _laLoad), so error is the view's guard alone (failOn).
+export const HOUSE3D_FALLBACK_KINDS = ["no_webgl", "slow_gpu", "context_lost", "error", "load"];
 // house3d_gfx_off:<word> (2026-12-20, sent by lights_map.js itself, once per page load each): the "graphics switched
 // off" line (no WebGL2 in a browser that drew Live Aboard before) shown, and the graphics back by the re-check on a
 // page load (back_auto) or after a tap on it (back_tap).
@@ -113,7 +115,64 @@ export const HOUSE3D_EVENTS = ["house3d_opened", ...HOUSE3D_FALLBACK_KINDS.map(k
   ...STAIR_USE_EVENTS, ...SHOW_EVENTS, ...LOOK_KINDS.map(k => `house3d_look:${k}`), ...ROOM_WAYS.map(w => `house3d_rooms:${w}`), "house3d_room_set",
   ...FIN.FINISH_EVENTS,
   ...WALK_WAYS.map(w => `house3d_walk:${w}`), ...ROBOT_EVENTS];
-const _ALLOWED = new Set(HOUSE3D_EVENTS);
+// The graphics review's 3D counters (2026-12-22, decision D4; telemetry.py GFX_FIX_EVENTS's house3d_ words, held
+// equal by tests/test_gfx_report_words.py). Counts and buckets only.
+//   house3d_context_restored        the graphics given back after the browser took them, once per page load
+//   house3d_retry:<from>:<result>   each try the view makes by itself (lights_map.js _laHeal, capped there) after
+//                                   context_lost, slow_gpu or load, and how it went
+//   house3d_frame:<ms>              the median of a run of 30 or more frames drawn back to back (one each display
+//                                   frame: a flight, a walk, a drag), when the run ends
+//   house3d_quality:<w>             what Auto chose, once per page load: high_fast (High at 20 ms a frame or less),
+//                                   high, low, flat (too slow: the flat Atlas)
+//   house3d_rebuild:<ms>            each full rebuild's longest block: the build, or the frame that first draws it
+//   house3d_ambient:<kind>:<min>    how long a run of something moving by itself lasted while drawn, at its end
+export const RETRY_FROM = ["context_lost", "slow_gpu", "load"];
+export const RETRY_RESULTS = ["ok", "fail"];
+export const FRAME_MS = ["lt17", "17_34", "34_67", "67up"];
+export const QUALITY_WORDS = ["high_fast", "high", "low", "flat"];
+export const REBUILD_MS = ["lt100", "100_250", "250_500", "500up"];
+export const AMBIENT_KINDS = ["rain", "snow", "fan", "people", "pulse"];
+export const AMBIENT_MIN = ["lt1", "1_10", "10_60", "60up"];
+export const GFX_EVENTS = ["house3d_context_restored",
+  ...RETRY_FROM.flatMap(f => RETRY_RESULTS.map(r => `house3d_retry:${f}:${r}`)),
+  ...FRAME_MS.map(b => `house3d_frame:${b}`), ...QUALITY_WORDS.map(w => `house3d_quality:${w}`),
+  ...REBUILD_MS.map(b => `house3d_rebuild:${b}`),
+  ...AMBIENT_KINDS.flatMap(k => AMBIENT_MIN.map(b => `house3d_ambient:${k}:${b}`))];
+export const frameBucket = (ms) => (ms < 17 ? "lt17" : ms < 34 ? "17_34" : ms < 67 ? "34_67" : "67up");
+export const rebuildBucket = (ms) => (ms < 100 ? "lt100" : ms < 250 ? "100_250" : ms < 500 ? "250_500" : "500up");
+export const ambientBucket = (ms) => { const m = ms / 60000; return m < 1 ? "lt1" : m < 10 ? "1_10" : m < 60 ? "10_60" : "60up"; };
+/** house3d_quality's word for what Auto chose: `use` its profile ("high", "low"), or null for the flat Atlas;
+ *  `highMs` High's measured frame. */
+export const qualityWord = (use, highMs) => (!use ? "flat" : use !== "high" ? "low" : highMs <= 20 ? "high_fast" : "high");
+/** A run of each kind of thing moving by itself (AMBIENT_KINDS): note(now, {kind: on}) on each frame that plays them;
+ *  a kind's run starts when it goes on and is counted (count(word)) when it goes off, or at end(now). */
+export function ambientRuns(count){
+  const since = new Map();
+  const close = (k, now) => { const t0 = since.get(k); since.delete(k); count(`house3d_ambient:${k}:${ambientBucket(now - t0)}`); };
+  return {
+    note(now, on){
+      for (const k of AMBIENT_KINDS) {
+        if (on && on[k]) { if (!since.has(k)) since.set(k, now); }
+        else if (since.has(k)) close(k, now);
+      }
+    },
+    end(now){ for (const k of [...since.keys()]) close(k, now); },
+  };
+}
+/** Frames drawn back to back (one each display frame, `n` its number) and their gaps: a run of 30 or more is counted
+ *  (count(word), house3d_frame) by its median gap when a frame that is not the next one, or end(), closes it. */
+export function frameRuns(count){
+  let last = -2, at = 0, gaps = [];
+  const close = () => { if (gaps.length >= 30) count(`house3d_frame:${frameBucket(frameMs(gaps, 0))}`); gaps = []; };
+  return {
+    drawn(n, t){
+      if (n === last + 1) gaps.push(t - at); else close();
+      last = n; at = t;
+    },
+    end(){ close(); last = -2; },
+  };
+}
+const _ALLOWED = new Set([...HOUSE3D_EVENTS, ...GFX_EVENTS]);
 const _counted = new Set();
 /** Count `name` once per page load, and only a name from the closed list. */
 export function countHouse3dOnce(name, send){

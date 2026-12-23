@@ -59,7 +59,10 @@ const _FIRST_OPEN = [
   "views/door_types.js", "views/atlas_heatmap.js", "views/outdoor_space.js", "views/wall_geom.js",
   "views/stack_transform.js", "views/receiver_room.js", "views/wall_materials.js",
 ];
-import(`./first_open.js?b=${BUILD_ID}`).then(m => m.preloadFiles(_FIRST_OPEN)).catch(() => {});
+// And this page's start, for how long its first screen took (first_open.js loadWord: client_load).
+const _OPENED_AT = Date.now();
+let FIRST_OPEN = null;
+import(`./first_open.js?b=${BUILD_ID}`).then(m => { FIRST_OPEN = m; m.preloadFiles(_FIRST_OPEN); m.notePageStart(_OPENED_AT); }).catch(() => {});
 
 // ── Editions and tiers ───────────────────────────────────────────────────────
 // Which surfaces this build shows (views/editions.js). Loaded with the same
@@ -1191,10 +1194,12 @@ class PadSpanHaApp extends HTMLElement {
     // initial press to that point, or a long-press that never moves at
     // all — exactly the gap the reported flakiness lived in.
     const _markInteraction = () => { this._lastUserInteraction = performance.now(); };
-    this.$content.addEventListener("pointerdown", _markInteraction, true);
+    // A press or a click is also the end of a first open (first_open.js noteTouched: client_load).
+    const _markPress = () => { _markInteraction(); if (FIRST_OPEN) FIRST_OPEN.noteTouched(); };
+    this.$content.addEventListener("pointerdown", _markPress, true);
     this.$content.addEventListener("input", _markInteraction, true);
     this.$content.addEventListener("change", _markInteraction, true);
-    this.$content.addEventListener("click", _markInteraction, true);
+    this.$content.addEventListener("click", _markPress, true);
     this.$content.addEventListener("focusin", _markInteraction, true);
     this.$content.addEventListener("scroll", _markInteraction, true);
     // A drag held down (a Flat-map pan longer than 3 s): each move with a button pressed counts too.
@@ -2474,8 +2479,38 @@ class PadSpanHaApp extends HTMLElement {
     const quiet = this._lastUserInteraction ? performance.now() - this._lastUserInteraction : Infinity;
     const parts = this.$content ? this.$content.querySelectorAll("[data-padspan-poll]") : [];
     for (const part of parts) {
-      if (typeof part._padspanPoll === "function") { try { part._padspanPoll(quiet); } catch(e) {} }
+      if (typeof part._padspanPoll !== "function") continue;
+      try {
+        // A map says how many markers the poll moved; its element carries its
+        // form (views/overview.js). Pure Live showing the classic Overview is Pure Live's.
+        const moved = part._padspanPoll(quiet);
+        const form = this.state.view === "purelive" ? "purelive" : part.getAttribute("data-padspan-poll");
+        const word = VIEWS.overview && VIEWS.overview.liveMovedWord ? VIEWS.overview.liveMovedWord(form, moved) : null;
+        if (word) this._telemetryOnce(word);
+      } catch(e) { this._patchError(e); }
     }
+  }
+
+  /** How long the Overview took to open (client_load:overview, first_open.js loadWord): at the first draw that has
+   *  its map, when every draw before it was the Overview too (the page opened on it); another view drawn first
+   *  ends it, as a person went there. */
+  _loadNote(v){
+    if (this._loadDone) return;
+    if (v !== "overview") { this._loadDone = true; return; }
+    if (!FIRST_OPEN || !this.$content.querySelector("[data-padspan-map]")) return;
+    this._loadDone = true;
+    const w = FIRST_OPEN.loadWord("overview");
+    if (w) this._telemetryEvent(w);
+  }
+
+  /** A poll update that threw and was gone on from (a live map's updater):
+   *  its dots stood still for that poll and nothing showed it. Counted as an
+   *  uncaught throw is, by the module that threw, of the kind "patch"
+   *  (views/ui_error.js reportPatchError). Never throws. */
+  _patchError(e){
+    try {
+      if (UI_ERROR && UI_ERROR.reportPatchError) UI_ERROR.reportPatchError(e, this.state.view, (name)=>this._telemetryEvent(name));
+    } catch(_e) { /* the error reporter must never be the error */ }
   }
 
   // Unified wake-up handler — called by all recovery triggers
@@ -2523,8 +2558,21 @@ class PadSpanHaApp extends HTMLElement {
         enabled: () => !!this.state.settings?.telemetry_enabled,
         send: (name, extra) => this._telemetryEvent(name, extra),
         states: () => this._hass && this._hass.states,
+        page: () => this._perfPage(),
       });
     }).catch(() => { this._clientPerfLoading = null; });
+  }
+
+  /** What the screen shows, for the report's page words (client_perf.js
+   *  pageWord): the view; the Atlas wherever it is the page (Mapping → Atlas,
+   *  the Atlas as Overview); on the Overview, the form of the map on screen
+   *  (its element says it: views/overview.js). */
+  _perfPage(){
+    const v = this.state.view;
+    const atlasHome = v === "overview" && VIEWS.overview && VIEWS.overview.atlasHomeOn && VIEWS.overview.atlasHomeOn({ state: this.state });
+    if ((v === "maps" && this.state.mapsTab === "lights") || atlasHome) return { page: "atlas" };
+    const map = v === "overview" && this.$content ? this.$content.querySelector("[data-padspan-map][data-padspan-poll]") : null;
+    return { page: v, form: map ? map.getAttribute("data-padspan-poll") : "" };
   }
 
   _stopClientPerf(){
@@ -3290,6 +3338,11 @@ class PadSpanHaApp extends HTMLElement {
     // `extra` only ever carries this browser's screen id (client_perf.js).
     const screen = extra && typeof extra.screen === "string" ? { screen: extra.screen } : {};
     this._callWS({ type: "padspan_ha/telemetry_event", event: String(name), ...screen }).catch(() => {});
+  }
+  /** Count one event once a page load (a card drawn again is not shown again). */
+  _telemetryOnce(name){
+    const said = this._telemetrySaid || (this._telemetrySaid = new Set());
+    if (!said.has(name)) { said.add(name); this._telemetryEvent(name); }
   }
   // Called whenever settings land. Counts the view that was already open
   // once — it was set directly, never through setView — then releases
@@ -4847,10 +4900,9 @@ class PadSpanHaApp extends HTMLElement {
         // Opt-in usage report: count one allow-listed event. A no-op unless the
         // person turned the report on — no traffic leaves the browser otherwise.
         telemetryEvent: (name, extra) => this._telemetryEvent(name, extra),
-        telemetryOnce: (name) => {          // once a page load: a card drawn again is not shown again
-          const said = this._telemetrySaid || (this._telemetrySaid = new Set());
-          if (!said.has(name)) { said.add(name); this._telemetryEvent(name); }
-        },
+        telemetryOnce: (name) => this._telemetryOnce(name),   // once a page load: a card drawn again is not shown again
+        // A live map's poll update that threw and was gone on from (Pure Live's map): ui_error_kind:patch.
+        patchError: (e) => this._patchError(e),
         // Open another screen from inside one (the guided Setup's steps):
         // highlighted like a menu pick, loaded if the background load has not
         // reached it yet.
@@ -6585,6 +6637,7 @@ class PadSpanHaApp extends HTMLElement {
       this._lastGoodRender = performance.now();
       this._renderFailCount = 0;
       _afterFirstDraw();
+      this._loadNote(v);
       if(v === "overview") this._lastSuspendState = !!(this.state.live?.snapshot?.suspended);
       if(_refocus && !DIALOG_KEYS.deepActive()){ _refocus.root = this.$content; DIALOG_KEYS.refocus(_refocus); }
 

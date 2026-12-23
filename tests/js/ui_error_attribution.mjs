@@ -83,4 +83,17 @@ const ats = {
   rejection_ours: M.uiErrorAt(cases.rejection_ours),
   foreign: M.uiErrorAt(cases.ha_frontend),
 };
-console.log(JSON.stringify({ cases: out, report, kinds, ats }));
+// A live map's poll update that threw and was caught (reportPatchError, the
+// graphics review's G1): counted as a throw is, of the kind "patch".
+const patchSent = [];
+const toPatch = (n) => patchSent.push(n);
+const tp = t0 + 10_000_000;
+const patch = {
+  counted: M.reportPatchError({ stack: chrome(`${S}/views/overview.js?b=abc`, `${S}/panel.js?b=abc`) }, "purelive", toPatch, tp),
+  again_30s: M.reportPatchError({ stack: chrome(`${S}/views/overview.js?b=abc`) }, "overview", toPatch, tp + 30_000),
+  foreign: M.reportPatchError({ stack: chrome(`${HOST}/frontend_latest/app.js`) }, "overview", toPatch, tp),
+  no_error: M.reportPatchError(undefined, "overview", toPatch, tp),
+  kinds: M.UI_ERROR_KINDS,
+  sent: patchSent,
+};
+console.log(JSON.stringify({ cases: out, report, kinds, ats, patch }));

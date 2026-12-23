@@ -3932,6 +3932,9 @@ function _laHasGl(){
 // not slow for good; elsewhere a tap tries again, la3dRetry). The first wait (ms); each try doubles it.
 const _LA_HEAL_MS = { load: 30000, context_lost: 60000, slow_gpu: 180000 }, _LA_HEAL_TRIES = 3;
 const _laHeals = new Map();           // "<from>" or "<from>:<slot>" -> {n: tries made, at: when the next is due}
+// A slot made afresh by a try (context_lost, slow_gpu), until its next attach hands the view what the try was for: the
+// view counts how it went (house3d_retry:<from>:ok when it is drawn, :fail when it stops again; live_aboard.js).
+const _laRetryFor = new Map();
 let _laLoadTry = 0, _laLoadSent = false;   // the code download's tries made (the next asks under &retry=n); its failure counted
 /** A try at `key` (from: a _LA_HEAL_MS kind) due now? The first sight of a failure starts its wait; true takes the try. */
 function _laHealDue(key, from, now = Date.now()){
@@ -3962,8 +3965,11 @@ function _laHeal(h3){
   }
   const why = _laCannotHere() || (_LA ? _LA.liveAboardSlot(h3.slot).failed : null);
   const from = why === "context_lost" || (why === "slow_gpu" && h3.kiosk === true) ? why : null;
-  if (from && _laHealDue(`${from}:${h3.slot}`, from)) _laAfresh([h3.slot]);
+  if (from && _laHealDue(`${from}:${h3.slot}`, from)) { _laAfresh([h3.slot]); _laRetryFor.set(h3.slot, from); }
 }
+function _laRetryTake(slot){ const r = _laRetryFor.get(slot) || null; _laRetryFor.delete(slot); return r; }
+/** One report word through the card's sender; a try at the download that worked is counted in _laLoad's .then. */
+function _laSay(telemetry, word){ try { if (typeof telemetry === "function") telemetry(word); } catch (_) { /* the report must never be the error */ } }
 function _laLoad(slot, mount, telemetry){
   if (_laLoadFailed) return;
   if (!_laLoading && !_laHasGl()) {
@@ -3987,6 +3993,7 @@ function _laLoad(slot, mount, telemetry){
         } catch (_) { /* its words stay English */ }
       }
       _LA = m;
+      if (_laLoadTry) _laSay(telemetry, "house3d_retry:load:ok");
       const waiting = [..._laWaiting.values()];
       _laWaiting.clear();
       for (const fn of waiting) { try { fn(); } catch (_) { /* each mount counts its own failures */ } }
@@ -3996,8 +4003,10 @@ function _laLoad(slot, mount, telemetry){
       _laLoadFailed = true;
       const waiting = [..._laWaiting.values()];
       _laWaiting.clear();
-      // The one failure no 3D view can count: the module never arrived. Once per page load, as the view counts its own.
-      if (!_laLoadSent) { _laLoadSent = true; try { if (typeof telemetry === "function") telemetry("house3d_fallback:error"); } catch (_) {} }
+      // The one failure no 3D view can count: the module never arrived (load; error is the view's own guard). Once
+      // per page load, as the view counts its own; and each try at it (_laHeal) that failed too.
+      if (!_laLoadSent) { _laLoadSent = true; _laSay(telemetry, "house3d_fallback:load"); }
+      if (_laLoadTry) _laSay(telemetry, "house3d_retry:load:fail");
       for (const fn of waiting) { try { fn(); } catch (_) {} }
     });
 }
@@ -4718,6 +4727,8 @@ export function buildLightsMapCard(hostIn){
           shapeOverrides: h3.settings.light_shapes || null,
           topFloorIds: z === null || z === undefined ? null : floorIdsOnSlab(_frame, host.model, floors, z),
           quality: h3.settings.atlas_3d_quality, lighter: _laLighter(), telemetry: h3.telemetry,
+          // The try this slot was made afresh for (_laHeal), handed once: the view counts how it went.
+          retry: _laRetryTake(h3.slot),
           // The sun (sun.sun, else hass.config) and true north (the GPS
           // Bridge's bearing), from what the host already holds.
           states: h3.states, config: h3.config, bearing: h3.settings.fabric_bearing_deg,

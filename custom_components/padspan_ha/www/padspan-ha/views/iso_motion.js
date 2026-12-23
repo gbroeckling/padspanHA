@@ -245,6 +245,28 @@ function _xy(anchor) {
   return anchor ? { x: anchor[0], y: anchor[1] } : { x: null, y: null };
 }
 
+// ── What a redraw moved ──────────────────────────────────────────────────────
+// The Flat map and the room grid are not merged: the poll draws them anew
+// (overview.js). What moved there is read from the drawings themselves:
+// every marker, receiver and ring is a circle, so a centre drawn now that
+// was not drawn before is a marker somewhere new (a device that moved or
+// came). Concentric rings share one centre and count once.
+
+/** The distinct centres ("cx cy") of every circle drawn under `el`. */
+export function drawnSpots(el) {
+  const out = new Set();
+  if (!el || typeof el.querySelectorAll !== "function") return out;
+  for (const c of el.querySelectorAll("circle")) out.add(`${c.getAttribute("cx")} ${c.getAttribute("cy")}`);
+  return out;
+}
+
+/** How many of `after`'s centres `before` did not have. */
+export function spotsMoved(before, after) {
+  let n = 0;
+  for (const s of after || []) if (!before || !before.has(s)) n++;
+  return n;
+}
+
 // ── Breadcrumb trails ────────────────────────────────────────────────────────
 // A small per-object ring buffer of recent anchor points, and the fading
 // polyline drawn from it. Pure data + string helpers so they are testable

@@ -119,9 +119,13 @@ const P = Promise.allSettled([import(`./f.js${q}`)]);
 
 def test_the_pages_name_their_files_before_they_await_anything() -> None:
     for page, call in [
-        ("panel.js", "import(`./first_open.js?b=${BUILD_ID}`).then(m => m.preloadFiles(_FIRST_OPEN)).catch(() => {});"),
-        ("lights_panel.js", "import(`./first_open.js${STAMP}`).then(m => m.preloadFiles(_FIRST_OPEN)).catch(() => {});"),
-        ("views/live_aboard.js", "import(`../first_open.js${" + _OWN + "}`).then(m => m.preloadFiles(_FIRST_OPEN)).catch(() => {});"),
+        # 2026-12-22 (the report's client_load): each page keeps the module, and the two pages say when they began.
+        ("panel.js", "import(`./first_open.js?b=${BUILD_ID}`).then(m => { FIRST_OPEN = m; m.preloadFiles(_FIRST_OPEN); "
+                     "m.notePageStart(_OPENED_AT); }).catch(() => {});"),
+        ("lights_panel.js", "import(`./first_open.js${STAMP}`).then(m => { FIRST_OPEN = m; m.preloadFiles(_FIRST_OPEN); "
+                            "m.notePageStart(_OPENED_AT); }).catch(() => {});"),
+        ("views/live_aboard.js", "import(`../first_open.js${" + _OWN + "}`).then(m => { FIRST_OPEN = m; m.preloadFiles(_FIRST_OPEN); })"
+                                 ".catch(() => {});"),
     ]:
         src = _COMMENTS.sub("", (_WWW / page).read_text(encoding="utf-8"))
         assert src.count(call) == 1, f"{page} doesn't name its first screen's files: {call}"

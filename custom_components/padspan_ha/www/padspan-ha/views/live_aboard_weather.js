@@ -698,6 +698,13 @@ export function createWeather(THREE, host){
       }
       return ms;
     },
+    /** What frameMs draws for: "rain", "snow" (falling or settled), both or none (the report's house3d_ambient). */
+    fallingKinds(){
+      if (still || broken) return [];
+      const out = new Set();
+      for (const n of NAMES) if (L[n].obj) out.add(n === "settle" ? "snow" : LAYERS[n].kind);
+      return [...out];
+    },
     dispose(){ dropAll(true); house = null; area = null; areaKey = null; },
     get shown(){ return shown; },
     /** For the harness. */

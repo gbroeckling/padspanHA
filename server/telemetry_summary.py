@@ -348,6 +348,72 @@ def memory_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
     return out
 
 
+# The graphics review's words (2026-12-22, decision D4; telemetry.py CLIENT_PAGES, CLIENT_BUSY, GFX_FIX_EVENTS):
+# frame rate and the main thread's busy share by the page on screen (minutes), the browsers' engines and graphics
+# chip families (page loads), and the fix counters. client_fps (above) keeps its three classes.
+_GFX_PAGES = ("overview_house", "overview_flat", "overview_grid", "purelive", "training", "traceback", "calibration",
+              "atlas_flat", "atlas_3d", "mapping", "other")
+_GFX_FPS = ("lt10", "10_24", "24_45", "45up")
+_GFX_BUSY = ("lt10", "10_30", "30_60", "60up")
+# Each fix counter's family, said in words: the word's first part (and the rest is its bucket).
+_GFX_FIX = (("overview_live:", "a poll moved a marker on this live map (page loads)"),
+            ("ui_error_kind:patch", "a live map's poll update threw and was caught (dots stood still)"),
+            ("atlas_poll:", "the Atlas's poll, each minute's median (look:ms)"),
+            ("client_load:", "navigation to first drawing (page:s)"),
+            ("house3d_context_restored", "3D graphics given back after the browser took them"),
+            ("house3d_retry:", "3D retries (after:result)"),
+            ("house3d_fallback:load", "3D house files failed to load (error is then the guard alone)"),
+            ("house3d_frame:", "3D median frame per drawing run (ms)"),
+            ("house3d_quality:", "what Auto chose for 3D"),
+            ("house3d_rebuild:", "3D full rebuild, longest block (ms)"),
+            ("house3d_ambient:", "3D moving things, how long a run lasted (kind:min)"))
+
+
+def graphics_section(reports: list[dict]) -> list[str]:
+    """Which page is slow, on which engine and graphics chip family, and
+    whether the graphics fixes did their work (summed over every report)."""
+    fps: dict[str, Counter] = defaultdict(Counter)
+    busy: dict[str, Counter] = defaultdict(Counter)
+    dev: Counter = Counter()
+    fix: Counter = Counter()
+    ins: dict[str, set] = defaultdict(set)
+    for r in reports:
+        for k, c in (r.get("usage") or {}).items():
+            c = _num(c)
+            if c is None:
+                continue
+            k = str(k)
+            parts = k.split(":")
+            if parts[0] == "client_fps_view" and len(parts) == 3:
+                fps[parts[1]][parts[2]] += int(c)
+            elif parts[0] == "client_busy" and len(parts) == 3:
+                busy[parts[1]][parts[2]] += int(c)
+            elif parts[0] == "client_dev" and len(parts) == 2 and parts[1].startswith(("engine_", "gpu_")):
+                dev[parts[1]] += int(c)
+            elif k.startswith(tuple(w for w, _ in _GFX_FIX)):
+                fix[k] += int(c)
+                ins[k].add(r.get("install_id"))
+    out = ["Graphics: minutes by frame rate and by main-thread busy share, per page (all reports in the window):"]
+    pages = [p for p in _GFX_PAGES if fps[p] or busy[p]] + sorted(p for p in set(fps) | set(busy) if p not in _GFX_PAGES)
+    for p in pages:
+        out.append(f"  {p:<15} fps " + (", ".join(f"{b} {fps[p][b]}" for b in _GFX_FPS if fps[p][b]) or "-")
+                   + " | busy " + (", ".join(f"{b}% {busy[p][b]}" for b in _GFX_BUSY if busy[p][b]) or "-"))
+    if not pages:
+        out.append("  none yet")
+    for head, pre in (("engines", "engine_"), ("graphics chips", "gpu_")):
+        out.append(f"  {head} (page loads): " + (", ".join(f"{k[len(pre):]} {v}" for k, v in sorted(dev.items())
+                                                           if k.startswith(pre)) or "-"))
+    out.append("  fixes (count, installs):")
+    for pre, said in _GFX_FIX:
+        rows = sorted((k, v) for k, v in fix.items() if k.startswith(pre))
+        if rows:
+            out.append(f"    {said}")
+            out.extend(f"      {k:<40} {v:>7}  {len(ins[k]):>4} installs" for k, v in rows)
+    if not fix:
+        out.append("    none yet")
+    return out
+
+
 def snapshot_section(latest: dict[str, dict]) -> list[str]:
     """Where each slow install's snapshot build goes (health.perf snap_*):
     the phases, and inside "ha" its CPU time and its three parts (0.38.133+).
@@ -2099,6 +2165,10 @@ def main() -> int:
     print()
 
     for line in memory_section(latest, reports):
+        print(line)
+    print()
+
+    for line in graphics_section(reports):
         print(line)
     print()
 

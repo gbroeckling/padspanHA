@@ -13,7 +13,7 @@ const [
   { fabricFrame, barrierNoReading },
   FIT,
   { render2DMap },
-  { mergeObjectLayer, trailPush, trailSvg, prefersStill, keepLoopPhase },
+  { mergeObjectLayer, trailPush, trailSvg, prefersStill, keepLoopPhase, drawnSpots, spotsMoved },
   { tierAtLeast: _ovTierAtLeast, surfacesForEdition: _ovSurfaces },
   HELD,
   { iphoneGuideOn, isApplePhone, iphoneRowMeta, iphoneRowButton, iphoneKeyHelp, keyFields, linkKey, linkFailedText, irkAdd, noPhonesText, helpNoteText, transmitterAdvice },
@@ -119,6 +119,17 @@ function androidSetupAlert(){
 // a word is sent again at most once an hour; without one, once per page.
 export const OVERVIEW_SHOWN = ["house", "house_empty", "floor_plan", "room_grid",
                                "flat", "atlas", "atlas_3d", "basic"];
+// A live map that followed the poll, for the opt-in report (telemetry.py
+// OVERVIEW_LIVE_FORMS, held equal by tests/test_telemetry.py; the graphics
+// review's G1): overview_live:<form>:moved, once per page load, when a poll
+// moved a marker on that map. Each map's updater returns how many it moved
+// and its element says its form (data-padspan-poll); panel.js _overviewPolled
+// and Pure Live's map send the word. Pure Live counts as itself, whatever its map's form.
+export const OVERVIEW_LIVE_FORMS = ["house", "flat", "room_grid", "purelive"];
+/** overview_live:<form>:moved when `moved` markers is any, else null. */
+export function liveMovedWord(form, moved) {
+  return moved > 0 && OVERVIEW_LIVE_FORMS.includes(form) ? `overview_live:${form}:moved` : null;
+}
 const _ovShownAt = new Map();      // word -> when it was last sent (0: for good)
 function _ovScreenId(){
   try {
@@ -920,6 +931,7 @@ export function renderClassic(ctx){
       if(liveSnap && liveSnap.floor_plan) return renderFloorPlan(liveSnap.floor_plan);
       return renderRoomGrid();
     }
+    _ovForm = "house";      // again on a redraw: a room grid's map drawn as the house once rooms are
 
     const TILE=220, CX=380, CY=590, W=760, BASE_H=940;
     // Annotations — room labels, scanner and beacon markers, badges — are
@@ -2347,27 +2359,28 @@ export function renderClassic(ctx){
       setTimeout(doBuild, 150);
     }
 
-    /** Light update: only rebuilds object dots (cheap — used for 5s polls) */
+    /** Light update: only rebuilds object dots (cheap — used for 5s polls).
+     *  Returns how many markers glided somewhere new (liveMovedWord). */
     function _updateIsoObjects() {
       const svgEl = isoDiv.querySelector("svg");
       const objGroup = svgEl && svgEl.querySelector("#iso-objects");
-      if (!svgEl || !objGroup) return; // no static base yet, skip
+      if (!svgEl || !objGroup) return 0; // no static base yet, skip
       // Build the full SVG and extract just the objects portion. skipOverlays:
       // the heat/warp markup this builds lands entirely before the marker
       // below and is discarded, so there is no reason to pay for it here.
       const fullSvg = buildIsoSVG(_getFocusZ(ctx.state._overviewIsoFocusIdx), { skipOverlays: true });
       const marker = "<!-- ISO_OBJECTS_START -->";
       const idx = fullSvg.indexOf(marker);
-      if (idx < 0) return;
+      if (idx < 0) return 0;
       const endSvg = fullSvg.lastIndexOf("</svg>");
-      if (endSvg < 0) return;
+      if (endSvg < 0) return 0;
       const dynHtml = fullSvg.substring(idx + marker.length, endSvg);
       // Keyed morph, not destroy-and-rebuild: an object keeps its own DOM
       // node across polls and GLIDES from its old anchor to its new one
       // (mergeObjectLayer, iso_motion.js) instead of teleporting. Trail
       // lines and other unkeyed markup still get the plain swap they
       // always had.
-      mergeObjectLayer(objGroup, dynHtml);
+      const merged = mergeObjectLayer(objGroup, dynHtml);
 
       // ── Scanner markers ────────────────────────────────────────────────
       // They are emitted BEFORE the marker above, so everything up to it was
@@ -2395,11 +2408,12 @@ export function renderClassic(ctx){
         }
         if (swapped) keepLoopPhase(svgEl);
       }
+      return merged.moved;
     }
 
-    // This map's own poll updater (the dots only), on its own element.
+    // This map's own poll updater (the dots only), on its own element, with its form.
     outer._padspanPoll = _updateIsoObjects;
-    outer.setAttribute("data-padspan-poll", "");
+    outer.setAttribute("data-padspan-poll", _ovForm);
 
     // Initial load: show loading placeholder, defer heavy SVG build until DOM is ready
     // Set a flag so the 5s poll doesn't clobber us before the first build finishes
@@ -3255,10 +3269,11 @@ export function renderClassic(ctx){
   // nothing new showed on it until a click or a reload.
   if (mapEl && typeof mapEl._padspanPoll !== "function") {
     let shown = mapEl, drawnAt = Date.now();
+    // Returns how many markers the new drawing put somewhere new (liveMovedWord).
     const redraw = (quietMs = Infinity) => {
       // Not within 3 s of a press or a drag (quietMs: panel.js _overviewPolled;
       // Pure Live passes none).
-      if (quietMs < 3000 || !shown.parentNode || shown.isConnected === false || Date.now() - drawnAt < 20000) return;
+      if (quietMs < 3000 || !shown.parentNode || shown.isConnected === false || Date.now() - drawnAt < 20000) return 0;
       // Not while something on it has the focus (a slider let go, a box typed
       // in), as long as it was used in the last 2 minutes: a browser leaves
       // the focus on what was tapped, and a wall screen tapped once must not
@@ -3266,24 +3281,27 @@ export function renderClassic(ctx){
       // its own activeElement, not the document's.
       const rootNode = typeof shown.getRootNode === "function" ? shown.getRootNode() : null;
       const focused = (rootNode && rootNode.activeElement) || (typeof document !== "undefined" ? document.activeElement : null);
-      if (quietMs < 120000 && focused && focused !== shown && typeof shown.contains === "function" && shown.contains(focused)) return;
+      if (quietMs < 120000 && focused && focused !== shown && typeof shown.contains === "function" && shown.contains(focused)) return 0;
       drawnAt = Date.now();
       liveSnap = ctx.state.live?.snapshot || null;
       radios = (liveSnap && liveSnap.ble && Array.isArray(liveSnap.ble.radios)) ? liveSnap.ble.radios : [];
       const next = renderIsoFloorStack();
-      if (!next) return;
+      if (!next) return 0;
       next.setAttribute("data-padspan-map", "true");
       // The new map takes this updater with it, unless it is the tilted map,
       // drawn now that rooms are (it carries its own, which moves its dots).
-      if (typeof next._padspanPoll !== "function") {
+      const same = typeof next._padspanPoll !== "function";
+      if (same) {
         next._padspanPoll = redraw;
-        next.setAttribute("data-padspan-poll", "");
+        next.setAttribute("data-padspan-poll", _ovForm);
       }
+      const moved = same ? spotsMoved(drawnSpots(shown), drawnSpots(next)) : 0;
       shown.parentNode.replaceChild(next, shown);
       shown = next;
+      return moved;
     };
     mapEl._padspanPoll = redraw;
-    mapEl.setAttribute("data-padspan-poll", "");
+    mapEl.setAttribute("data-padspan-poll", _ovForm);
   }
   if (mapEl && !liveLoading) _ovShown(ctx, isBasic ? [_ovForm, "basic"] : [_ovForm]);
 
