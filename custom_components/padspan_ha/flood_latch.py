@@ -190,8 +190,23 @@ async def _async_latch(hass: HomeAssistant, entity_id: str, state: Any = None) -
             await _async_latch(hass, entity_id, state)
         return
     if rec.get("notified"):
-        await _async_say(hass, entity_id, "latched", now)
+        await _async_first_notice(hass, entity_id, rec)
     _schedule_end(hass, entity_id, rec)
+
+
+async def _async_first_notice(hass: HomeAssistant, entity_id: str, rec: dict[str, Any]) -> None:
+    """The alarm's first notice. "notified" says someone can see it, so it is taken back when nobody can (not even Home
+    Assistant's own notification took it): no clear is said for an alarm nobody was told of."""
+    if await _async_say(hass, entity_id, "latched", rec["triggered_at"]):
+        return
+    dom = hass.data[DOMAIN]
+    st = dom[DATA_SETTINGS]
+    async with dom.setdefault(_DATA_LOCK, asyncio.Lock()):
+        latches = dict(st.data.get("flood_latches") or {})
+        now = latches.get(entity_id)
+        if isinstance(now, dict) and now.get("triggered_at") == rec["triggered_at"] and now.get("notified"):
+            latches[entity_id] = {k: v for k, v in now.items() if k != "notified"}
+            await st.async_set(flood_latches=latches)
 
 
 # ── The phone notification (emergency_notify, on by default, 2026-11-22) ────
@@ -204,9 +219,11 @@ async def _async_latch(hass: HomeAssistant, entity_id: str, state: Any = None) -
 # alerts go (alert_store.follow_alert_targets), through the same dispatch
 # (presence_coordinator.async_send_follow_notice); with no Follow target set,
 # the auto-pick a Follow alert with no target uses: a mail notify first, else
-# the first notify target Home Assistant has; with none at all, nothing is
-# sent and the log says so. The latch record keeps "notified" (the first
-# notice went) and "end_said" (the clear went), so a restart says nothing twice.
+# the first notify target Home Assistant has. When none of them could take it
+# (unavailable, refused, gone, or none at all), Home Assistant's own
+# notification shows it, and the log says why. The latch record keeps
+# "notified" (someone can see the first notice: taken back when not even that
+# went) and "end_said" (the clear went), so a restart says nothing twice.
 
 _DATA_TIMERS = "_flood_latch_timers"
 _ALARM_WORD = {"moisture": "Leak alarm", "smoke": "Smoke alarm", "gas": "Gas alarm",
@@ -261,14 +278,16 @@ def notice(hass: HomeAssistant, entity_id: str, what: str, ts: float, rec: Any =
 
 
 async def _async_say(hass: HomeAssistant, entity_id: str, what: str, ts: float, rec: Any = None) -> bool:
-    """Send one notice to every Follow alert target; True if one went."""
+    """Send one notice to every Follow alert target, else to Home Assistant's own notifications; True if someone can
+    see it."""
     try:
         title, message = notice(hass, entity_id, what, ts, rec)
         from .alert_link import atlas_page  # noqa: PLC0415
         from .alert_store import follow_alert_targets  # noqa: PLC0415
         from .presence_coordinator import async_send_follow_notice  # noqa: PLC0415
-        return await async_send_follow_notice(hass, follow_alert_targets(hass) or [("", "")], title, message,
-                                              "Emergency alarm notice", atlas_page(hass))
+        return bool(await async_send_follow_notice(hass, follow_alert_targets(hass) or [("", "")], title, message,
+                                                   "Emergency alarm notice", atlas_page(hass),
+                                                   notification_id=f"padspan_ha_alarm_{entity_id}"))
     except Exception:  # noqa: BLE001 — a notice must never stop the latch
         _quiet_error("flood_latch:notify")
         return False
@@ -382,7 +401,7 @@ async def _async_ended(hass: HomeAssistant, entity_id: str, triggered_at: Any, *
         await _async_say(hass, entity_id, say, time.time())
     if new_rec is not None:
         if new_rec.get("notified"):
-            await _async_say(hass, entity_id, "latched", new_rec["triggered_at"])
+            await _async_first_notice(hass, entity_id, new_rec)
         _schedule_end(hass, entity_id, new_rec)
 
 

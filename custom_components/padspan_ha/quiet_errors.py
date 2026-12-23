@@ -198,6 +198,7 @@ presence:address_targets
 presence:alert_link_refused
 presence:alert_link_phone
 presence:notice_picked
+presence:notice_shown
 presence:notice_told
 ai_usage:bump
 ai_usage:check_warning
