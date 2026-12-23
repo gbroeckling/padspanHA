@@ -476,7 +476,7 @@ def test_the_verifier_never_shows_a_plan_picture():
     assert "const floors = verifierFloors(ctx.state.model);" in rv and "m.image" not in code
     # It reads no plan at all: where a saved check also lands on its floor's measured plan is calibration.js's.
     assert "stack_transform" not in code and "map_transforms" not in code
-    assert "const onPlan = h.planFrac ? h.planFrac(ctx, cs.mapId, floorId, r.x_m, r.y_m) : null;" in rv
+    assert "const onPlan = h.planFrac ? h.planFrac(ctx, cs.mapId, floorId, r.x_m, r.y_m, room) : null;" in rv
     cal = (_WWW / "views" / "calibration.js").read_text(encoding="utf-8")
     assert "phase: tuneLivePhase, planFrac: _planFrac," in cal
 

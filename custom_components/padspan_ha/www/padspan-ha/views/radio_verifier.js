@@ -914,9 +914,8 @@ async function _save(ctx, cs, v, r, floorId, h, room) {
   const res = v.result;
   if (v.saving || !res || res.saved || res.source !== r.source) return;
   v.saving = true;
-  // Where it also lands on its floor's measured plan, as every calibration point keeps it beside its metres
-  // (calibration.js _planFrac); none without one.
-  const onPlan = h.planFrac ? h.planFrac(ctx, cs.mapId, floorId, r.x_m, r.y_m) : null;
+  // The plan whose picture holds it, and where on it (calibration.js _planFrac); none: saved in metres alone.
+  const onPlan = h.planFrac ? h.planFrac(ctx, cs.mapId, floorId, r.x_m, r.y_m, room) : null;
   try {
     const out = await ctx.actions.calibrationSavePoint({
       ...(onPlan ? { map_id: onPlan.id, x_frac: onPlan.x, y_frac: onPlan.y } : {}), x_m: r.x_m, y_m: r.y_m,

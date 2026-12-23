@@ -364,19 +364,22 @@ function _floorPlan(ctx, floorId, extra) {
 /** A spot in metres as a fraction of the floor's drawing (F: _floorPlan's), as the coverage grid takes it. */
 const _drawingFrac = (F, x, y) => ({ x_frac: (x - F.vb[0]) / F.vb[2], y_frac: (y - F.vb[1]) / F.vb[3] });
 
-/** Where a point at (x, y) m on floorId also lands on its floor's measured plan, which every calibration point keeps
- *  beside its metres (x_frac, y_frac: what the plan editor draws, what the server's coverage of a plan counts): the
- *  plan picked in Beacon and floor where it is this floor's and measured, else the floor's first measured plan.
- *  {id, x, y} (on the plan), or null: no measured plan on this floor, and the point is saved in metres alone. Pin &
- *  Listen, Roam and the Radio verifier save with it. */
-function _planFrac(ctx, mapId, floorId, x, y) {
+/** The plan a point at (x, y) m on floorId is also kept on (map_id, x_frac, y_frac: what the plan editor draws, a
+ *  plan's Clear deletes, carry-along moves, a plan's coverage and its scale check count), and where on it: only a plan
+ *  whose picture holds the spot. Of the floor's measured plans (never a LiDAR scan's, kind "scan"): first one with the
+ *  point's room traced on it, then the plan picked in Beacon and floor, then any; the first of those the spot is on
+ *  (0..1 both ways). {id, x, y}, or null: no plan holds it, and the point is saved in metres alone (map_id none), as
+ *  the robovac's and pinned beacons' points are. Never pulled to a plan's edge. Pin & Listen, Roam and the Radio
+ *  verifier save with it. */
+function _planFrac(ctx, mapId, floorId, x, y, room) {
   const tfs = ctx.state.model?.map_transforms || {};
-  const plans = (ctx.state.maps?.list || []).filter(m => m && tfs[m.id] && String(m.floor_id || "main") === floorId);
-  const plan = plans.find(m => m.id === mapId) || plans[0];
-  if (!plan) return null;
-  const f = metresToMapFrac(tfs[plan.id], x, y) || [0.5, 0.5];
-  const c = (v) => Math.max(0, Math.min(1, v));
-  return { id: plan.id, x: c(f[0]), y: c(f[1]) };
+  const plans = (ctx.state.maps?.list || []).filter(m => m && m.kind !== "scan" && tfs[m.id] && String(m.floor_id || "main") === floorId);
+  const hasRoom = (m) => !!room && !!m.room_bounds && Object.prototype.hasOwnProperty.call(m.room_bounds, room);
+  for (const plan of [...plans.filter(hasRoom), ...plans.filter(m => m.id === mapId), ...plans]) {
+    const f = metresToMapFrac(tfs[plan.id], x, y);
+    if (f && f[0] >= 0 && f[0] <= 1 && f[1] >= 0 && f[1] <= 1) return { id: plan.id, x: f[0], y: f[1] };
+  }
+  return null;
 }
 
 /** The house's held-out room scoreboard (loo_accuracy.room_confusion) for the rooms drawn on this floor (F). */
@@ -1547,7 +1550,7 @@ function _buildSavePanel(ctx, el, cs, calData, floorId) {
           name: rd.name || source,
           rssi_samples: rd.samples,
         }));
-        const onPlan = _planFrac(ctx, cs.mapId, floorId, cs.pinX, cs.pinY);
+        const onPlan = _planFrac(ctx, cs.mapId, floorId, cs.pinX, cs.pinY, cs.pinRoom);
         await ctx.actions.calibrationSavePoint({
           ...(onPlan ? { map_id: onPlan.id, x_frac: onPlan.x, y_frac: onPlan.y } : {}),
           x_m:       cs.pinX,

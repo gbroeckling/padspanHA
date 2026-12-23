@@ -265,6 +265,22 @@ def test_save_puts_the_walk_at_the_fabric_rooms_middle_and_never_waits_on_a_rete
     coord.async_heldout.assert_not_called()             # and is never waited for
 
 
+def test_a_walk_off_the_picked_plans_picture_is_kept_in_metres_alone():
+    """A room beyond the plan picked in Beacon and floor (a floor of several plans): the walk keeps no plan, never that
+    plan with its place pulled to the picture's edge (the store clamps a fraction to 0..1)."""
+    class _Wide(_Model):
+        def room_geometry_m(self):
+            return {**super().room_geometry_m(),
+                    "Porch": {"type": "circle", "floor_id": "ground", "cx_m": 14.0, "cy_m": 1.0, "r_m": 1.0}}
+    hass, cal = _house(True)
+    hass.data[DOMAIN][DATA_MODEL] = _Wide()
+    conn = _conn()
+    _run(WC.ws_calibration_room_walk_save(hass, conn, _save_msg(room="Porch")))
+    assert conn.send_result.call_args.args[1]["ok"] and cal.data["points"][:3] == EXISTING
+    new = cal.data["points"][3:]
+    assert new and all((p["map_id"], p["x_m"], p["y_m"], p["floor_id"]) == ("", 14.0, 1.0, "ground") for p in new)
+
+
 def test_a_room_with_no_fabric_shape_is_refused():
     hass, cal = _house(True)
     conn = _conn()

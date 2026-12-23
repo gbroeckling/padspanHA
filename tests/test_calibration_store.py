@@ -1375,6 +1375,20 @@ class TestPositionlessPointsAreRefused:
         })
         assert saved["x_m"] == 1.5 and saved["y_m"] == 2.5
 
+    async def test_a_point_no_plan_holds_is_kept_in_metres_alone(self):
+        """Pin & Listen, Roam and the Radio verifier send no map_id and no fractions for a spot on no plan's picture
+        (calibration.js _planFrac null): it is kept in metres with no plan, as the robovac's points are."""
+        store = _make_store()
+        store._model = None
+        store._async_train_rf = AsyncMock()
+
+        saved = await store.async_add_point({
+            "x_m": 12.0, "y_m": -3.5, "floor_id": "main", "room": "Garage",
+            "scanner_readings": self._readings(),
+        })
+        assert saved["map_id"] == "" and saved["x_m"] == 12.0 and saved["y_m"] == -3.5 and saved["floor_id"] == "main"
+        assert store.data["points"] == [saved]
+
 
 # ---------------------------------------------------------------------------
 # A point is on a floor: the room's, else the plan's, never blank by default

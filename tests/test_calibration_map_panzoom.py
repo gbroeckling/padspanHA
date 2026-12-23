@@ -142,11 +142,26 @@ ok(F.rooms.map(r => r.name).join() === 'Den,Hall' && F.vb[0] < 0 && F.vb[0] + F.
 ok(_detectRoom(5, 1, F.rb) === 'Hall' && _detectRoom(1, 1, F.rb) === 'Den' && _detectRoom(8, 1, F.rb) === '', 'rooms in metres');
 const fr = _drawingFrac(F, F.vb[0] + F.vb[2] / 2, F.vb[1]);
 ok(near(fr.x_frac, 0.5) && near(fr.y_frac, 0), 'drawing fraction');
-// Where a point also lands on the floor's measured plan: the picked plan if measured, else the floor's first measured.
+// The plan a point is also kept on: a measured plan whose picture holds the spot (p1 has no scale), else none.
 let f = _planFrac(ctx, 'p1', 'upper', 2, 3);
 ok(f && f.id === 'p2' && near(f.x, 0.2) && near(f.y, 0.3), 'plan frac ' + JSON.stringify(f));
-ok(_planFrac(ctx, 'p2', 'upper', 50, -5).x === 1 && _planFrac(ctx, 'p2', 'upper', 50, -5).y === 0, 'on the plan');
+// Off every plan's picture: no plan, the point in metres alone; never pulled to the plan's edge (it was 1, 0 there).
+ok(_planFrac(ctx, 'p2', 'upper', 50, -5) === null, 'off the plan: ' + JSON.stringify(_planFrac(ctx, 'p2', 'upper', 50, -5)));
 ok(_planFrac(ctx, 'p1', 'main', 1, 1) === null, 'no measured plan: metres alone');
+// Two measured plans side by side on one floor (A 0..10 m across, B 10..20 m), a third (C) over A's left half with the
+// Pantry traced on it, and a LiDAR scan (S) over all of it: the owner's main floor has three plans, each part of it.
+const sq = (ox, w) => ({ origin_x_m: ox, origin_y_m: 0, scale_x_m: w, scale_y_m: 10, rotation_rad: 0, shear_rad: 0 });
+const two = { state: { model: { room_geometry_m: geo, map_transforms: { A: sq(0, 10), B: sq(10, 10), C: sq(0, 5), S: sq(-5, 40) } },
+  maps: { list: [{ id: 'S', floor_id: 'main', kind: 'scan', room_bounds: { Pantry: {} } }, { id: 'A', floor_id: 'main' },
+                 { id: 'B', floor_id: 'main' }, { id: 'C', floor_id: 'main', room_bounds: { Pantry: { type: 'poly', points: [] } } }] } } };
+// A spot on plan B is kept on B, though A was picked (it was A's, at A's right edge).
+f = _planFrac(two, 'A', 'main', 15, 5, 'Garage');
+ok(f && f.id === 'B' && near(f.x, 0.5) && near(f.y, 0.5), 'on plan B: ' + JSON.stringify(f));
+// On A and C: the picked plan, unless the point's room is traced on the other; never the scan.
+ok(_planFrac(two, 'A', 'main', 2, 5, 'Den').id === 'A' && _planFrac(two, 'A', 'main', 2, 5, 'Pantry').id === 'C', 'room plan first');
+ok(_planFrac(two, 'C', 'main', 7, 5, 'Pantry').id === 'A', 'the room plan only where it holds the spot');
+// Beyond A and B, only the scan covers it: no plan; the point is saved in metres alone.
+ok(_planFrac(two, 'A', 'main', 25, 5, 'Deck') === null && _planFrac(two, 'S', 'main', -2, 5) === null, 'no plan holds it');
 // The house's room scoreboard, for this floor's rooms.
 const rc = { rooms: { Den: { accuracy: 0.5, point_count: 3 }, Kitchen: { accuracy: 0.1, point_count: 4 } },
              confusion_pairs: [{ true_room: 'Den', pred_room: 'Hall', count: 2 }, { true_room: 'Kitchen', pred_room: 'Den', count: 1 }] };

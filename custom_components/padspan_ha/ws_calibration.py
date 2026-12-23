@@ -400,6 +400,10 @@ async def ws_calibration_room_walk_save(hass: HomeAssistant, connection, msg) ->
     frac = None
     if mdl and msg["map_id"] and hasattr(mdl, "metres_to_map_frac"):
         frac = mdl.metres_to_map_frac(centre[0], centre[1], msg["map_id"])
+        # Only a plan whose picture holds the room's middle keeps the walk (calibration.js _planFrac's rule); else it
+        # is kept in metres alone, never on that plan with its place pulled to the picture's edge.
+        if frac and not (0 <= frac[0] <= 1 and 0 <= frac[1] <= 1):
+            frac = None
     slices = _rw.slice_readings(polls)
     per_s = max(5, int(msg["duration_s"]) // max(1, len(slices)))
     pts = [{
