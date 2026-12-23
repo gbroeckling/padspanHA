@@ -25,7 +25,8 @@ const st = (ctx) => ctx.state._scanHistory || (ctx.state._scanHistory = { scans:
 const allowed = (ctx) => ctx.state.dataMode === "live" && !ctx.state.kioskMode && !(ctx.hass && ctx.hass.user && ctx.hass.user.is_admin === false);
 const L = (ctx, m) => PM.shortLengthText(m, PM.feetOn(ctx));
 const day = (at) => (at ? String(at).slice(0, 10) : "");
-const FILES = () => ({ json: t("RoomPlan JSON"), usdz: t("USDZ"), dxf: t("DXF"), easy_floorplan: t("Easy Floorplan"), floorplanner: t("Floorplanner") });
+const FILES = () => ({ json: t("RoomPlan JSON"), usdz: t("USDZ"), dxf: t("DXF"), easy_floorplan: t("Easy Floorplan"), floorplanner: t("Floorplanner"),
+  spatial_context: t("Spatial Context") });
 const WHY = () => ({ backup_failed: t("The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again."),
   failed: t("The outline couldn't be taken, so what was written was put back."), decided: t("This room was already answered: Undo it first."),
   no_outline: t("This scan has no outline of that room alone to take."), not_rescan: t("This scan isn't a new scan of a room scanned before."),

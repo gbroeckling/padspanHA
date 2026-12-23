@@ -515,6 +515,21 @@ def test_a_scan_is_linked_to_every_earlier_scan_of_its_place():
     assert [r["id"] for r in SH._linked(recs, recs[2], snap)] == ["imp_1", "imp_2"]
 
 
+def test_a_plan_from_another_app_is_no_scans_older_twin_spatial_context_included():
+    """Review B1 (#108): every kind of plan file plan_file_import reads but DXF (which a LiDAR scan may be exported as) is a
+    drawing, never linked into a place's scans, Spatial Context's layouts too; and the scans' list names each kind."""
+    from pathlib import Path
+    assert set(WM.SCAN_NAMES) - {"dxf"} <= set(SH.PLAN_FILES) and "spatial_context" in SH.PLAN_FILES
+    snap = {"stored": {}, "maps": {}, "t": {}, "places": {}, "cache": {}}
+    recs = [{"id": f"imp_{i}", "map_id": f"m{i}", "at": f"2026-12-2{i}", "floor_id": "main", "rooms": ["Kitchen"], "file": f}
+            for i, f in ((1, "json"), (2, "spatial_context"), (3, "usdz"))]
+    assert SH._linked(recs, recs[1], snap) == [], "a Spatial Context plan is linked to the scans before it"
+    assert [r["id"] for r in SH._linked(recs, recs[2], snap)] == ["imp_1"], "a scan is linked to a Spatial Context plan"
+    js = (Path(SH.__file__).parent / "www" / "padspan-ha" / "views" / "scan_history.js").read_text(encoding="utf-8")
+    words = js[js.index("const FILES = () => ({"):js.index("});", js.index("const FILES = () => ({"))]
+    assert all(f"{kind}: t(" in words for kind in WM.SCAN_NAMES) and 'spatial_context: t("Spatial Context")' in words
+
+
 def test_a_places_model_is_built_once_for_the_same_scans_and_answers():
     """B6: the card, Take, Keep and the upload read one model, rebuilt only when a record, placement or answer differs."""
     t = {"origin_x_m": 0.0, "origin_y_m": 0.0, "rotation_rad": 0.0, "scale_x_m": 4.0, "scale_y_m": 3.0}
