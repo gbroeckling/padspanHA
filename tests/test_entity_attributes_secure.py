@@ -395,6 +395,46 @@ def test_settings_set_writes_the_entities_when_the_switch_changes(monkeypatch, s
     assert len(calls) == rewrites and all(c is h for c in calls)
 
 
+@pytest.mark.parametrize("start,restored,rewrites", [(False, True, 1), (True, False, 1), (True, True, 0)])
+def test_a_restore_that_changes_the_switch_writes_the_entities_at_once(monkeypatch, tmp_path, start, restored,
+                                                                        rewrites):
+    """As a press does: a distance sensor for one receiver is unavailable from that moment, not from its next poll."""
+    import homeassistant.helpers.storage as hs
+    from custom_components.padspan_ha import ws_backup
+    from custom_components.padspan_ha.const import SETTINGS_STORE_KEY
+    from tests.test_backup_store_locks import _restore_msg
+    from tests.test_house3d_store import _FakeStore, _house
+
+    _FakeStore.saved, _FakeStore.events = {}, []
+    monkeypatch.setattr(hs, "Store", _FakeStore)
+    calls = []
+    monkeypatch.setattr(EA, "rewrite_all", lambda hass: calls.append(hass))
+    h = _house(tmp_path)
+    h.data[DOMAIN][DATA_SETTINGS].data["enhanced_security"] = start
+    asyncio.run(ws_backup.ws_store_backup_restore(h, MagicMock(), _restore_msg(
+        monkeypatch, {SETTINGS_STORE_KEY: {"enhanced_security": restored}})))
+    assert h.data[DOMAIN][DATA_SETTINGS].data["enhanced_security"] is restored
+    assert len(calls) == rewrites and all(c is h for c in calls)
+
+
+@pytest.mark.parametrize("start,rewrites", [(True, 1), (False, 0)])
+def test_a_factory_reset_that_turns_the_switch_off_writes_the_entities_at_once(monkeypatch, start, rewrites):
+    import homeassistant.helpers.storage as hs
+    from custom_components.padspan_ha.ws_factory_reset import ws_factory_reset
+    from tests.test_house3d_store import _FakeStore
+    from tests.test_telemetry import _hass
+
+    _FakeStore.saved, _FakeStore.events = {}, []
+    monkeypatch.setattr(hs, "Store", _FakeStore)
+    calls = []
+    monkeypatch.setattr(EA, "rewrite_all", lambda hass: calls.append(hass))
+    h = _hass()
+    h.data[DOMAIN][DATA_SETTINGS].data["enhanced_security"] = start
+    asyncio.run(ws_factory_reset(h, MagicMock(), {"id": 1, "confirm": "FACTORY RESET"}))
+    assert h.data[DOMAIN][DATA_SETTINGS].data.get("enhanced_security") is not True
+    assert len(calls) == rewrites
+
+
 def test_a_member_s_refused_press_writes_nothing(monkeypatch):
     from custom_components.padspan_ha import ws_settings as WS
     from tests.test_enhanced_security import _conn, _house

@@ -636,10 +636,33 @@ def test_the_report_says_how_the_question_went_only_from_a_home_asked():
         "  kept it on 1, turned it off 1, not answered yet 1"]
 
 
-def test_the_card_asks_an_administrator_once():
+@pytest.fixture(scope="module")
+def ask_card() -> dict:
+    """tests/js/security_ask.mjs: the card's method lifted out of panel.js and run under the DOM shim."""
+    import json
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    res = subprocess.run([node, str(Path(__file__).parent / "js" / "security_ask.mjs"), str(_WWW)],
+                         capture_output=True, text=True, encoding="utf-8", timeout=120)
+    lines = [ln for ln in res.stdout.strip().splitlines() if ln.startswith("{")]
+    assert lines, f"the harness itself failed:\n{res.stderr[-3000:]}"
+    return json.loads(lines[-1])
+
+
+@pytest.mark.parametrize("prefix,least", [("shown:", 2), ("hidden:", 1), ("keep:", 1), ("off:", 1), ("refused:", 1)])
+def test_the_card_asks_an_administrator_once(ask_card: dict, prefix: str, least: int):
+    """Shown to an administrator in a home whose question is due, full and compact; never to anyone else, on a wall
+    screen, once answered or with the switch off. Keep it on and Turn it off each save their answer, say so, and end
+    the card; a save refused says so and keeps it."""
+    got = {k: v for k, v in ask_card["cases"].items() if k.startswith(prefix)}
+    assert len(got) >= least, f"{prefix} ran {len(got)} of {least}: {sorted(ask_card['cases'])}"
+    bad = [f for f in ask_card["failures"] if f["name"].startswith(prefix)]
+    assert all(got.values()) and not bad, bad[:4]
+
+
+def test_the_card_is_on_the_overview_and_in_the_bar():
     js = (_WWW / "panel.js").read_text(encoding="utf-8")
-    card = js[js.index("  _securityAskCard(compact){"):js.index("  _telemetryAskCard(compact){")]
-    assert 'st.enhanced_security_ask !== "due" || st.enhanced_security !== true' in card
-    assert "this.state.kioskMode || !(this._hass && this._hass.user && this._hass.user.is_admin)" in card
-    assert 'enhanced_security_ask: word' in card and 'answer("kept")' in card and 'answer("off")' in card
     assert js.count("this._securityAskCard(") == 2

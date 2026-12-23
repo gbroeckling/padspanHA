@@ -182,8 +182,8 @@ def move_to_padspan_ids(hass: Any, dev_reg: Any) -> dict[str, int]:
     the platforms (registry_ready), so no entity is made beside its old one. A second run finds nothing to do.
 
     Only those ids change. The entity_id stays, and with it its name, icon, area, hidden or disabled state, every
-    other customisation and the history Home Assistant recorded under it. An entity running already (made in a start
-    where the device list was reloaded) is left for the next start.
+    other customisation and the history Home Assistant recorded under it. An entity running already (run again once
+    the platforms are up) is left as it is.
 
     Two entries for one thing's same entity: an older version run after this one named a NEW one after the key
     beside the renamed one (device_tracker.phone_2), or the thing was named twice long ago. The one the platforms

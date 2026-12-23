@@ -346,9 +346,10 @@ async def _ensure_deferred_stores(hass: HomeAssistant) -> None:
         _LOGGER.warning("Deferred store init error: %s", err)
     # The label entities wait for PadSpan's device list, however late (entity_identity.registry_ready). It did not
     # load: they are made without it this start, rather than not at all.
-    if DATA_DEVICE_REGISTRY not in hass.data[DOMAIN]:
+    dom = hass.data.setdefault(DOMAIN, {})
+    if DATA_DEVICE_REGISTRY not in dom:
         from .entity_identity import DEVICE_LIST_FAILED  # noqa: PLC0415
-        hass.data[DOMAIN][DEVICE_LIST_FAILED] = True
+        dom[DEVICE_LIST_FAILED] = True
         _LOGGER.warning("PadSpan's device list could not be loaded. Its entities are made without it until the next "
                         "start: a device already named after its PadSpan ID gets a second set of entities, which "
                         "the next start sets aside")

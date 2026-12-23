@@ -94,16 +94,17 @@ neu, wenn ihn zwei Minuten lang niemand berührt hat, damit er nie alten Code we
 
 PadSpan benennt seine Entitäten in Home Assistant nach der PadSpan-ID jedes Geräts, nie nach dem
 Schlüssel des Geräts: Home Assistant zeigt diese verborgenen eindeutigen IDs allen, die angemeldet
-sind, und der Schlüssel eines Handys ist sein IRK. Ältere Versionen benannten die Entitäten eines
-Handys, das über seinen Schlüssel hinzugefügt wurde, und eines iBeacons nach diesem Schlüssel.
-Der erste Start nach dem Update benennt sie um; ihre Entitäts-IDs, Namen, Symbole, Bereiche und ihr
-Verlauf bleiben, wie sie sind.
+sind, und der Schlüssel eines Handys ist sein IRK. Ältere Versionen benannten manche Entitäten nach
+einem Schlüssel: die eines Handys, das über seinen Schlüssel hinzugefügt wurde (sein IRK), eines
+iBeacons (seine UUID), eines Geräts, das PadSpan noch nicht gespeichert hatte (seine
+Bluetooth-Adresse), und eines Geräts aus Bermuda (seine Entität). Der erste Start nach dem Update
+benennt sie um; ihre Entitäts-IDs, Namen, Symbole, Bereiche und ihr Verlauf bleiben, wie sie sind.
 
-Eine ältere Version, wieder installiert, kennt die neuen Namen nicht. Für diese Geräte legt sie einen
-zweiten Satz Entitäten an, mit `_2` hinter ihren Entitäts-IDs, und die Entitäten, die deine
-Automationen nutzen, bleiben nicht verfügbar, bis du wieder aktualisierst. Nach dem nächsten Update
-gehören die ersten wieder zum Gerät; die mit `_2` bleiben nicht verfügbar, PadSpan stellt sie nicht
-mehr bereit, und du kannst sie unter **Einstellungen → Geräte & Dienste → Entitäten** löschen.
+Eine ältere Version, wieder installiert, kennt die neuen Namen nicht. Für diese Geräte kann sie einen
+zweiten Satz Entitäten anlegen, mit `_2` hinter ihren Entitäts-IDs, und die Entitäten, die deine
+Automationen nutzen, bleiben dann nicht verfügbar, bis du wieder aktualisierst. Nach dem nächsten
+Update gehören die ersten wieder zum Gerät; die mit `_2` bleiben nicht verfügbar, PadSpan stellt sie
+nicht mehr bereit, und du kannst sie unter **Einstellungen → Geräte & Dienste → Entitäten** löschen.
 
 ### PadSpans eigener Update-Hinweis
 
