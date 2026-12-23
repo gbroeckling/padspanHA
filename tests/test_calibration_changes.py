@@ -1,14 +1,15 @@
 # PadSpan HA — BLE Room-Presence Tracking for Home Assistant
 # Copyright (C) 2026 Garry Broeckling
 # Licensed under the GNU General Public License v3.0
-"""Calibration points removed or moved by a press go one way: CalibrationStore.async_change_points.
+"""Calibration points changed by a press: CalibrationStore.async_change_points, and the table of every other place.
 
 The review of 2026-12-22 found the backup before a change of points written at each button, and two of the Radio
 verifier's buttons ("Remove them", "Remove this check") without one: they called the plain single delete, and their Undo
-lived in the open tab, saving each point again with a new id and without the readings of a receiver disabled since. The
-rule now lives in the store: a calibration backup first, nothing changed without one; the change in one save, with its
-Undo record beside the points; the Undo puts back exactly what was stored (the same ids, every reading, the weight),
-from the server, whatever became of the tab."""
+lived in the open tab, saving each point again with a new id and without the readings of a receiver disabled since.
+The verifier now goes through the store: a calibration backup first, nothing changed without one; the change in one
+save, with its Undo record beside the points; the Undo puts back exactly what was stored (the same ids, every reading,
+the weight), from the server, whatever became of the tab. Every other place that changes points is walked from the code
+and must say in CalibrationStore.CHANGERS how it is kept safe. Calibration's own backups have a slot of their own."""
 
 from __future__ import annotations
 
@@ -178,6 +179,100 @@ def test_the_verifier_changes_points_only_through_the_one_way():
         assert f"async_register_command(hass, {name})" in ws, name
 
 
+# ── Every place that changes points, walked from the code, is in CalibrationStore's table (CS.CHANGERS) ────────────
+
+def _own(fn) -> list:
+    """The nodes of one function, without the functions and classes inside it."""
+    import ast
+    out, todo = [], list(ast.iter_child_nodes(fn))
+    while todo:
+        n = todo.pop()
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        out.append(n)
+        todo.extend(ast.iter_child_nodes(n))
+    return out
+
+
+def _store_writers() -> set[str]:
+    """CalibrationStore's public methods that save the store, themselves or through another of its methods."""
+    import ast
+    tree = ast.parse((_CC / "calibration_store.py").read_text(encoding="utf-8"))
+    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "CalibrationStore")
+    meths = {f.name: f for f in cls.body if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))}
+
+    def calls(f) -> set[str]:
+        return {n.func.attr for n in _own(f) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                and ast.unparse(n.func.value) in ("self", "self.store")}
+    out = {m for m, f in meths.items() if "async_save" in calls(f)}
+    while more := {m for m, f in meths.items() if m not in out and calls(f) & out}:
+        out |= more
+    return {m for m in out if not m.startswith("_")}
+
+
+_CAL_NAMES = {"cal", "cal_store", "_cal"}
+_CAL_WORDS = _CAL_NAMES | {"DATA_CALIBRATION", "_get_cal_store", "CALIBRATION_STORE_KEY"}
+
+
+def _changers() -> dict[str, int]:
+    """Every place outside calibration_store.py that changes stored calibration points, as "file.py:function:what":
+    a call of one of the store's writers (what: its name), or a function that writes the store's data itself or saves a
+    store other than its own where calibration is at hand (what: "direct")."""
+    import ast
+    writers, sites = _store_writers(), {}
+
+    def fns(node, qual):
+        for ch in ast.iter_child_nodes(node):
+            if isinstance(ch, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                q = f"{qual}.{ch.name}" if qual else ch.name
+                if not isinstance(ch, ast.ClassDef):
+                    yield q, ch
+                yield from fns(ch, q)
+            else:
+                yield from fns(ch, qual)
+    for path in sorted(_CC.glob("*.py")):
+        if path.name == "calibration_store.py":
+            continue
+        for q, f in fns(ast.parse(path.read_text(encoding="utf-8")), ""):
+            nodes = _own(f)
+            for n in nodes:
+                if isinstance(n, ast.Call):
+                    name = n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", None)
+                    if name in writers:
+                        sites.setdefault(f"{path.name}:{q}:{name}", n.lineno)
+            words = {n.id for n in nodes if isinstance(n, ast.Name)} | {n.value for n in nodes if isinstance(n, ast.Constant) and n.value == "cal"}
+            saves = any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "async_save"
+                        and isinstance(n.func.value, ast.Attribute) and n.func.value.attr == "store"
+                        and ast.unparse(n.func.value.value) != "self" for n in nodes)
+            targets = [ast.unparse(t) for n in nodes if isinstance(n, (ast.Assign, ast.AugAssign))
+                       for t in (n.targets if isinstance(n, ast.Assign) else [n.target])]
+            if (saves and words & _CAL_WORDS) or any(t.split(".")[0] in _CAL_NAMES and ".data" in t for t in targets):
+                sites.setdefault(f"{path.name}:{q}:direct", f.lineno)
+    return sites
+
+
+def test_every_place_that_changes_points_is_in_the_table_and_says_how_it_is_kept_safe():
+    """Walked from the code, not typed by hand: every caller of the store's writers and every direct write is in
+    CalibrationStore.CHANGERS, as the one way, a backup first by a route it names, the owner's single delete, no
+    backup needed (with why), or no backup by the owner's decision pending. A new one in neither fails here."""
+    sites = _changers()
+    assert len(sites) > 40 and {"async_delete_points", "async_move_points", "async_clear_map"} <= _store_writers()
+    assert set(sites) - set(CS.CHANGERS) == set(), "a new place changes calibration points: say in CS.CHANGERS how"
+    assert set(CS.CHANGERS) - set(sites) == set(), "listed in CS.CHANGERS but no longer in the code"
+    for key, (kind, why) in CS.CHANGERS.items():
+        assert kind in (CS.ONE_WAY, CS.BACKUP, CS.SINGLE, CS.NONE, CS.PENDING) and why.strip(), key
+        what = key.rsplit(":", 1)[1]
+        assert (kind == CS.ONE_WAY) == (what in ("async_change_points", "async_undo_change")), key
+        if kind == CS.BACKUP and not why.startswith("by its caller"):
+            src = (_CC / key.split(":")[0]).read_text(encoding="utf-8")
+            assert any(r in src for r in ("async_backup_first", "_auto_backup", "_backup(")), key
+    assert {k for k, (kind, _) in CS.CHANGERS.items() if kind == CS.SINGLE} == {
+        "ws_calibration.py:ws_calibration_delete_point:async_delete_point"}
+    # The owner's to decide (the review of 2026-12-22): deleting a map, and a robovac clean's Undo. No more, silently.
+    assert {k for k, (kind, _) in CS.CHANGERS.items() if kind == CS.PENDING} == {
+        "ws_maps.py:ws_maps_delete:async_clear_map", "vacuum_use.py:async_take_out:async_delete_points"}
+
+
 # ── The writers that changed points by a press with no backup at all (found while listing every writer) ────────────
 
 def _bare(fn):
@@ -191,7 +286,7 @@ def _walk(pid: str, room: str) -> dict:
 
 
 @pytest.mark.parametrize("case", ["swap", "relearn", "walk_remove", "walk_replace", "radio_reset"])
-async def test_every_press_that_rewrites_or_removes_points_takes_the_backup_first(backups, monkeypatch, case):
+async def test_the_five_presses_found_without_a_backup_take_one_now(backups, monkeypatch, case):
     """Replace a receiver's readings with another's, shift them after an antenna change, remove or replace a room's
     walk, reset a receiver: each changes the owner's points, and each took no backup. Now each takes calibration's
     backup first; without one, nothing at all is changed."""
