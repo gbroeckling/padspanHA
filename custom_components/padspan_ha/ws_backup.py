@@ -38,6 +38,7 @@ from .const import (
     WLED_LOOKS_STORE_KEY,
     DATA_LOST_AND_FOUND,
     LOST_AND_FOUND_STORE_KEY,
+    OBJECT_HISTORY_STORE_KEY,
 )
 from .build_info import BUILD_VERSION
 from .ws_common import note_text
@@ -554,6 +555,12 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
                 st = _St(hass, 1, store_key)
                 await st.async_save(data)
                 restored += 1
+                if store_key == OBJECT_HISTORY_STORE_KEY:
+                    # The history is replaced: in place below, or by its first read of the file just written. A
+                    # snapshot build running now hands none of the rows it took before back over it, nor what it
+                    # remembered of them (snapshot_builder._TakenHistory.hand_over), as after a Clear history.
+                    from .snapshot_builder import forget_history_memos  # noqa: PLC0415
+                    forget_history_memos(hass.data.setdefault(DOMAIN, {}))
                 # Reload in-memory store object
                 data_key = _DATA_KEY_MAP.get(store_key)
                 if data_key:

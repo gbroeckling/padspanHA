@@ -595,8 +595,14 @@ def _own(value: Any) -> Any:
 def _replayed(row: dict[str, Any], stale_s: float) -> dict[str, Any]:
     """A history row not heard this build, as the list shows it: a copy, each
     of its dicts and lists copied too (_own), its age and each receiver's age
-    grown by the time since (they were frozen when it was stored)."""
-    obj_copy = {k: _own(v) for k, v in row.items()}
+    grown by the time since (they were frozen when it was stored).
+
+    The row is copied whole before anything else (dict(row), one step the
+    event loop cannot come between): the build replays the history's own
+    rows off the loop (#118), and a label taken off on the loop meanwhile
+    (ws_objects' label delete) changed the row's size under a walk over it,
+    and the whole build listed nothing."""
+    obj_copy = {k: _own(v) for k, v in dict(row).items()}
     # Not heard this cycle: it has no live address (a Find My tag's
     # cached current_address would steer the room tracker onto an
     # address that may be someone else's now — round 10).
@@ -1084,9 +1090,11 @@ class _HaView:
         return self.entities.get(entity_id)
 
     def state(self, entity_id: str) -> Any:
+        """As Home Assistant's own hass.states.get: the id as given, else in
+        lower case (a saved tag can be written with capitals)."""
         if self._by_id is None:
             self._by_id = {s.entity_id: s for s in self.states}
-        return self._by_id.get(entity_id)
+        return self._by_id.get(entity_id) or self._by_id.get(entity_id.lower())
 
 
 class _StoresView:

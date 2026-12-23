@@ -144,6 +144,136 @@ def test_no_build_shares_a_list_or_dict_with_the_snapshot_before_it(monkeypatch)
         assert not shared, f"build {n} holds lists or dicts of build {n - 1}'s snapshot: {shared[:5]}"
 
 
+def _objects(builds: list[dict]) -> list[int]:
+    return [len(b["snapshot"]["objects"]["list"]) for b in builds]
+
+
+def test_a_row_the_loop_changes_while_the_worker_copies_it(monkeypatch) -> None:
+    """The reviewer's stress, made exact. The worker replays a history row the
+    list did not hear (_replayed) while the loop takes the label off that very
+    row (ws_objects' label delete pops its flags in place): here the loop does
+    it between two of the worker's steps over the row, the worst place. The
+    row is copied whole first, so the build lists every object as before (a
+    walk over the row itself raised "dictionary changed size during
+    iteration", and the whole build listed nothing); and the label stays off."""
+    import threading
+
+    baseline = _objects(gsn.run())
+    real_take, real_replayed, real_own = SB._take_history, SB._replayed, SB._own
+    seen: dict = {"loop": None, "loop_thread": None, "live": None, "row": None, "interleaved": 0}
+
+    async def take(h):
+        seen["loop"], seen["loop_thread"] = asyncio.get_running_loop(), threading.get_ident()
+        seen["live"] = h.data[DOMAIN].get(DATA_OBJECT_HISTORY)
+        return await real_take(h)
+
+    def replayed(row, stale_s):
+        live = seen["live"]
+        if live is not None and not seen["interleaved"] and live.get(SPARE) is row:
+            seen["row"] = row
+        try:
+            return real_replayed(row, stale_s)
+        finally:
+            seen["row"] = None
+
+    def label_off(row) -> None:            # as ws_object_label_delete does to the history's rows
+        row.pop("identified", None)
+        row.pop("user_label", None)
+
+    async def on_the_loop(row) -> None:
+        label_off(row)
+
+    def own(value):
+        row = seen["row"]
+        if row is not None:
+            seen["row"], seen["interleaved"] = None, threading.get_ident()
+            if seen["interleaved"] == seen["loop_thread"]:
+                label_off(row)              # a build on the loop's own thread: asserted against below
+            else:                           # the worker waits while the loop takes the label off
+                asyncio.run_coroutine_threadsafe(on_the_loop(row), seen["loop"]).result(5)
+        return real_own(value)
+
+    monkeypatch.setattr(SB, "_take_history", take)
+    monkeypatch.setattr(SB, "_replayed", replayed)
+    monkeypatch.setattr(SB, "_own", own)
+    builds = gsn.run()
+    assert seen["interleaved"], "the loop never came between: the test saw nothing"
+    assert seen["interleaved"] != seen["loop_thread"], "the replay ran on the loop's own thread"
+    n = next(i for i, b in enumerate(builds) if "user_label" not in b["kept_for_the_next_build"]["object_history"][SPARE])
+    assert _objects(builds)[n] == baseline[n], "the build lost its objects to the label taken off meanwhile"
+    assert all(_objects(builds)), _objects(builds)
+    later = [b["kept_for_the_next_build"]["object_history"][SPARE] for b in builds[n:]]
+    assert all("user_label" not in r and "identified" not in r for r in later), "the label came back"
+
+
+def test_a_saved_tag_written_with_capitals_is_found() -> None:
+    """The build reads Home Assistant's states through its own copy
+    (_HaView), which answers as hass.states.get does: the id as given, else in
+    lower case. A room's saved tag written with capitals is the device's."""
+    from types import SimpleNamespace as NS
+    from custom_components.padspan_ha.const import DATA_COORDINATOR
+    real_house = gsn._house
+
+    def house():
+        hass, stores = real_house()
+        hass.data[DOMAIN][DATA_COORDINATOR] = NS(room_tag_map={"Kitchen": ["sensor.Dog_Collar_Area"]})
+        return hass, stores
+
+    with __import__("unittest.mock").mock.patch.object(gsn, "_house", house):
+        snap = gsn.run()[0]["snapshot"]
+    saved = [t for t in snap["tags"] if t.get("source") == "saved_map"]
+    assert [(t["entity_id"], t["state"], t.get("missing")) for t in saved] == [("sensor.Dog_Collar_Area", "Kitchen", None)]
+
+
+def test_a_restore_during_a_build_stands(monkeypatch) -> None:
+    """A restore from a backup (ws_store_backup_restore) refills the history
+    in place, the same dict. A build that took the history before hands
+    none of its rows back over the restored ones, and the next build starts
+    from the restored house."""
+    import copy
+    import sys
+    from unittest.mock import MagicMock
+    from custom_components.padspan_ha import ws_backup
+    from custom_components.padspan_ha.const import OBJECT_HISTORY_STORE_KEY
+
+    kept_key = "ble:C4:00:00:00:00:B1"
+    restored = {kept_key: {"key": kept_key, "kind": "ble", "address": kept_key[4:], "name": "Restored tag",
+                           "user_label": "Restored tag", "identified": True, "_last_seen_ts": 1_789_999_000.0}}
+    backup = {"backups": [{"id": "bk1", "created_at": "2026-12-22T00:00:00+00:00", "version": "0.38.370", "note": "",
+                           "map_images": {}, "stores": {OBJECT_HISTORY_STORE_KEY: restored}}]}
+
+    async def load(_hass):
+        return copy.deepcopy(backup)
+
+    class _File:
+        def __init__(self, *_a, **_kw) -> None:
+            pass
+
+        async def async_save(self, _data) -> None:
+            pass
+
+    monkeypatch.setattr(ws_backup, "_load_backups", load)
+    monkeypatch.setattr(sys.modules["homeassistant.helpers.storage"], "Store", _File)
+    real_take, n, answers = SB._take_history, [0], []
+
+    async def take(h):
+        taken = await real_take(h)
+        n[0] += 1
+        if n[0] == 3:           # the third build, with a history in memory to restore over
+            conn = MagicMock()
+            await ws_backup.ws_store_backup_restore(h, conn, {"id": 1, "backup_id": "bk1"})
+            answers.append(conn.send_result.call_args[0][1])
+        return taken
+
+    monkeypatch.setattr(SB, "_take_history", take)
+    builds = gsn.run()
+    assert answers and answers[0]["restored"] == 1, answers
+    kept = builds[2]["kept_for_the_next_build"]["object_history"]
+    assert set(kept) == {kept_key}, f"the build wrote rows from before the restore into it: {sorted(kept)[:5]}"
+    nxt = builds[3]["kept_for_the_next_build"]["object_history"]
+    assert kept_key in nxt and SPARE not in nxt, "the next build did not start from the restored history"
+
+
 # ── Settings → Low-power refresh (#118) ──────────────────────────────────────
 
 def _ttl(settings: dict) -> float:
