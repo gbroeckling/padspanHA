@@ -10,6 +10,7 @@ Split out of websocket.py; registration stays there.
 from __future__ import annotations
 
 import contextlib
+import time
 import logging
 import asyncio
 from pathlib import Path
@@ -604,6 +605,10 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
                             # a backup taken on a new install's first day must not ask an older one.
                             from .settings_store import purpose_ask_kept
                             data["purpose_ask"] = purpose_ask_kept(store_obj.data or {}, data)
+                            # Enhanced security's record of changes and its one question are this install's too; a
+                            # switch the backup turns on or off is recorded as the restore's (security_record_kept).
+                            from .settings_store import security_record_kept
+                            data.update(security_record_kept(store_obj.data or {}, data, "restore", time.time()))
                             # And the feature tips' ranking is today's too (update_check._keep_tips).
                             data["server_tips_rank"] = (store_obj.data or {}).get("server_tips_rank") or []
                             # Nor bring back the trial milestone card, or restart

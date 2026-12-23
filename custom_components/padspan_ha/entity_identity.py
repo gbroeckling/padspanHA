@@ -93,32 +93,35 @@ def stable_uid_key(hass: Any, key: str, obj: dict[str, Any]) -> str:
 
 
 def _saved_spellings(dev_reg: Any) -> dict[str, str]:
-    """{spelling, lower case: saved PadSpan ID} for every key the device list holds, as an entity's unique_id spells
-    it (uid_safe) and as a device identifier holds it, and for the ID worked out from it (what an unsaved thing's
-    entities were named after); a saved ID is itself."""
-    out: dict[str, str] = {}
+    """{spelling: saved PadSpan ID} for every key the device list holds, as an entity's unique_id spells it
+    (uid_safe) and as a device identifier holds it, and for the ID worked out from it (what an unsaved thing's
+    entities were named after); a saved ID is itself. Each also in lower case, where only one device spells it so."""
+    exact: dict[str, str] = {}
+    lower: dict[str, str] = {}
     for key in dev_reg.index_keys():
         pid = dev_reg.resolve(key)
         if pid and dev_reg.get(pid):
             for spelt in (uid_safe(key), key, key_padspan_id(key)):
-                out[spelt.lower()] = pid
+                exact[spelt] = pid
+                lower[spelt.lower()] = pid if lower.get(spelt.lower(), pid) == pid else ""   # "": two devices
     for pid in dev_reg.all_devices():
-        out[str(pid).lower()] = str(pid)
-    return out
+        exact[str(pid)] = str(pid)
+    return {**{k: v for k, v in lower.items() if v}, **exact}
 
 
-def _padspan_id_for(saved: dict[str, str], spelt: str) -> str | None:
-    """The PadSpan ID a label's entity spelt `spelt` in its unique_id goes by now: its key's saved one, else (a
-    thing PadSpan no longer saves) the one worked out from the key, as stable_uid_key names it. None for a spelling
-    no key can be read back from."""
-    pid = saved.get(spelt.lower())
-    if pid:
-        return pid
-    m = _SPELT_KEY.fullmatch(spelt)
-    if not m:
-        return None
-    key = f"{m[1]}:{m[2].replace('_', ':')}" if m[1] else spelt.replace("_", ":")
-    return saved.get(key.lower()) or key_padspan_id(key)
+def _padspan_id_for(dev_reg: Any, saved: dict[str, str], spelt: str, key: str | None = None) -> str | None:
+    """The PadSpan ID an entity whose unique_id spelt `spelt` (or a device holding the identifier `key`) goes by
+    now: its key's saved one, found as stable_uid_key finds it (dev_reg.resolve: the snapshot names the entity after
+    that one, never after another device that spells the key in another case); else a saved one spelt so (an entity's
+    key, a worked-out ID); else, for a thing PadSpan no longer saves, the one worked out from its key. None when no
+    key can be read back from it and no saved device has it."""
+    if key is None:
+        m = _SPELT_KEY.fullmatch(spelt)
+        key = (f"{m[1]}:{m[2].replace('_', ':')}" if m[1] else spelt.replace("_", ":")) if m else None
+    pid = dev_reg.resolve(key) if key else None
+    if pid and dev_reg.get(pid):
+        return str(pid)
+    return saved.get(spelt) or saved.get(spelt.lower()) or (key_padspan_id(key) if key else None)
 
 
 def move_to_padspan_ids(hass: Any, dev_reg: Any) -> dict[str, int]:
@@ -154,7 +157,7 @@ def move_to_padspan_ids(hass: Any, dev_reg: Any) -> dict[str, int]:
     groups: dict[tuple[str, str], list[Any]] = {}
     for entry in list(ents.entities.values()):
         m = _LABEL_UID.fullmatch(str(entry.unique_id or "")) if entry.platform == DOMAIN else None
-        pid = _padspan_id_for(saved, m[1]) if m else None
+        pid = _padspan_id_for(dev_reg, saved, m[1]) if m else None
         if not pid or entry.entity_id in live:
             continue
         new = f"padspan_ha__{uid_safe(pid)}__{m[2]}"
@@ -182,7 +185,7 @@ def move_to_padspan_ids(hass: Any, dev_reg: Any) -> dict[str, int]:
         keys = {i for i in device.identifiers if i[0] == DOMAIN and _KEY.fullmatch(str(i[1]))}
         if not keys:
             continue
-        pids = {saved.get(str(v).lower()) or key_padspan_id(str(v)) for _d, v in keys}
+        pids = {_padspan_id_for(dev_reg, saved, str(v), str(v)) for _d, v in keys}
         others = {p for p in pids if (d := devs.async_get_device(identifiers={(DOMAIN, p)})) and d.id != device.id}
         new_ids = (set(device.identifiers) - keys) | {(DOMAIN, p) for p in pids - others}
         if not any(i[0] == DOMAIN for i in new_ids):

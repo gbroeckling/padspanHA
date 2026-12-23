@@ -334,3 +334,21 @@ def test_the_start_moves_them_before_the_platforms_see_the_device_list():
     assert "await" not in body[body.index("move_to_padspan_ids(hass, dev_reg)"):]
     rest = src[src.index("data_key, store, msg = await _init_device_registry()"):]
     assert rest.index("hass.data[DOMAIN][data_key] = store") < rest.index("await", len("data_key, store, msg = await"))
+
+
+def test_a_key_saved_twice_in_two_cases_goes_by_the_device_the_snapshot_names_it_after(monkeypatch):
+    """The label store held a beacon's key in capitals too (IBEACON:...), and the start's backfill saved that as a
+    device of its own under another name. The snapshot finds the beacon's own device by its key (stable_uid_key,
+    dev_reg.resolve), so its entities go by that one, never the other: else the next poll makes new ones beside them
+    (the real Home Assistant upgrade test caught it, sensor.example_companion_area)."""
+    from custom_components.padspan_ha.entity_identity import stable_uid_key
+    saved = {_PHONE: ["ibeacon:u:1:2"], _TAG: ["IBEACON:U:1:2"]}
+    ents, _devs, run = _move(monkeypatch, [("device_tracker.beacon", "padspan_ha__ibeacon_u_1_2__tracker"),
+                                           ("sensor.beacon_area", "padspan_ha__IBEACON_U_1_2__area")], saved=saved)
+    run()
+    reg = _padspan_list(saved)
+    house = MagicMock(data={DOMAIN: {DATA_DEVICE_REGISTRY: reg}})
+    named = stable_uid_key(house, "ibeacon:u:1:2", {"padspan_id": reg.resolve("ibeacon:u:1:2")})
+    assert named == _PHONE
+    assert ents.uids() == {"device_tracker.beacon": f"padspan_ha__{_PHONE}__tracker",
+                           "sensor.beacon_area": f"padspan_ha__{_TAG}__area"}

@@ -151,7 +151,7 @@ folding heading on that tab.
 | Card: control | Default | Range or choices | What it does | Key |
 |---|---|---|---|---|
 | Update Check | on | on or off | The daily check for a new version ([chapter 3](03-install-update-uninstall.md)). | `update_check_enabled` |
-| Enhanced security | off | on or off | Only an administrator can change PadSpan's shared setup, everyone else gets no radio data, and PadSpan's entities carry none for anyone ([chapter 21](21-users-and-security.md)). Off for a new install; on from the start in a home first set up on PadSpan 0.38.270 to 0.38.367. | `enhanced_security` |
+| Enhanced security | off |  | Only an administrator can change PadSpan's shared setup, everyone else gets no radio data, and PadSpan's entities carry none for anyone ([chapter 21](21-users-and-security.md)). Off for a new install; on from the start in a home first set up on PadSpan 0.38.270 to 0.38.367. | `enhanced_security` |
 | Who sees PadSpan: Administrators only | off | on or off | PadSpan HA and the Atlas in the sidebar for administrators only, at once ([chapter 21](21-users-and-security.md)). An administrator's choice, always. | `panels_admin_only` |
 | Help improve PadSpan | off | on or off | The opt-in daily usage report. A free licence (trial, tester, free year) keeps it on until the licence ends. | `telemetry_enabled` |
 | Help improve PadSpan: Where you heard of PadSpan | empty |  | Your answer, one word from a fixed list, sent with the report. Empty: not said. | `telemetry_heard` |
@@ -376,6 +376,8 @@ itself (when it last checked, what it has asked, what it has learned). You never
 | `telemetry_asked` | off | on or off | The panel has asked about the usage report once. |
 | `telemetry_heard_ask` | empty |  | Whether the where-did-you-hear question is due, or done. |
 | `purpose_ask` | empty |  | Whether the first-run question is due (a new install only), answered (`done`) or `skipped`. |
+| `enhanced_security_presses` | empty |  | Each change of Enhanced security since PadSpan records them (the last 20): when, on or off, and how (`settings`, `card`, `restore` or `reset`). |
+| `enhanced_security_ask` | empty |  | Whether the one question about Enhanced security is due (a home whose first run turned it on) or answered (`kept`, `off`). |
 | `telemetry_install_id` | empty |  | The usage report's random install id (Settings → Tracking → Privacy, updates and feedback → Help improve PadSpan replaces it). |
 | `telemetry_last_day` | empty |  | The day the last usage report was sent. |
 | `yesterday_home_sent_day` | empty |  | The day Yesterday at home last told, so it is never told twice. |

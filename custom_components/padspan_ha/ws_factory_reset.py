@@ -182,6 +182,9 @@ async def ws_factory_reset(hass: HomeAssistant, connection, msg) -> None:
             if _live.get("purpose_ask") in _ASK_WORDS:
                 _reset["purpose_ask"] = _live["purpose_ask"]
             _reset["purpose"] = _purpose_keys(_live.get("purpose"))
+            # Enhanced security's record and its one question stay too, and the reset's turning it off is recorded.
+            from .settings_store import security_record_kept
+            _reset.update(security_record_kept(_live, _reset, "reset", _vac_now))
         # A free licence that holds the usage report on keeps it on through a
         # reset (settings_store.report_locked_until).
         from .settings_store import report_locked_until as _locked_until

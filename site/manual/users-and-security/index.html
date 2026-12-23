@@ -123,6 +123,13 @@ Assistant entities, so everyone signed in can still see those on dashboards and 
 <p>For homes where other people have Home Assistant accounts.
 <b>Settings → Tracking → Privacy, updates and feedback → Enhanced security.</b> It is off until an
 administrator turns it on, a new install too; a home that already has it on keeps it on.</p>
+<p>PadSpan 0.38.270 to 0.38.367 turned it on by itself at a new install's first run. In a home first set
+up then, which still has it on and where nobody has changed it since, the administrator sees one card
+on the Overview, <b>Enhanced security was turned on at setup</b>, with <b>Keep it on</b> and <b>Turn it off</b>.
+Either answer is kept and the card does not come back; changing the switch in Settings answers it too.
+From now on PadSpan notes each change of the switch: when, on or off, and how (the Settings card, that
+question, a restored backup or a factory reset). With the usage report on, the report says only how
+the question was answered (<code>kept</code>, <code>off</code>, or not yet).</p>
 <p>While it is on, only an administrator can change how PadSpan is set up for the home:</p>
 <ul>
 <li>devices: merging, deleting, renaming and labelling them;</li>

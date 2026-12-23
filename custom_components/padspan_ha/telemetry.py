@@ -19,6 +19,9 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         of onboarding.PURPOSE_KEYS they ticked (env.purpose); and, only from
         an install that was asked, how the question went: due, done or
         skipped (env.purpose_ask)
+    only from a home whose first run turned Enhanced security on (0.38.270
+        to 0.38.367), how its administrator answered the one question about
+        it: due, kept or off (env.security_ask)
     how many leak, smoke, gas and CO alarms are placed on the map, only
         from a house with one (env.emergency_count)
     which store keeps this copy up to date (the Marketplace, HACS, or
@@ -4139,6 +4142,10 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     from .onboarding import PURPOSE_ASK_WORDS as _ASK_WORDS  # noqa: PLC0415
     if settings.get("purpose_ask") in _ASK_WORDS:
         env["purpose_ask"] = settings["purpose_ask"]
+    # Enhanced security turned on by such a first run: its one question, only from a home asked it (settings_store).
+    from .settings_store import SECURITY_ASK_WORDS as _SEC_WORDS  # noqa: PLC0415
+    if settings.get("enhanced_security_ask") in _SEC_WORDS:
+        env["security_ask"] = settings["enhanced_security_ask"]
     # Which store keeps this copy up to date, and how many automations and
     # scripts use PadSpan (report_context.py): one word and two counts.
     try:
@@ -4715,6 +4722,10 @@ def _check_load_sections(payload: dict[str, Any]) -> None:
         from .onboarding import PURPOSE_ASK_WORDS  # noqa: PLC0415
         if env["purpose_ask"] not in PURPOSE_ASK_WORDS:
             raise ValueError("env.purpose_ask not in the vocabulary")
+    if isinstance(env, dict) and "security_ask" in env:
+        from .settings_store import SECURITY_ASK_WORDS  # noqa: PLC0415
+        if env["security_ask"] not in SECURITY_ASK_WORDS:
+            raise ValueError("env.security_ask not in the vocabulary")
     if isinstance(env, dict) and "emergency_count" in env:
         ec = env["emergency_count"]
         if isinstance(ec, bool) or not isinstance(ec, int) or ec < 1:

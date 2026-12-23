@@ -55,6 +55,16 @@ Für Haushalte, in denen andere Leute Konten in Home Assistant haben.
 bis ein Administrator sie einschaltet, auch bei einer neuen Installation; ein Haus, in dem sie schon
 an ist, behält sie an.
 
+PadSpan 0.38.270 bis 0.38.367 hat sie beim ersten Start einer neuen Installation von selbst
+eingeschaltet. In einem Haus, das damals zum ersten Mal eingerichtet wurde, in dem sie noch an ist und
+seitdem niemand sie geändert hat, sieht der Administrator auf der Übersicht eine Karte, **Erweiterte
+Sicherheit wurde bei der Einrichtung eingeschaltet**, mit **An lassen** und **Ausschalten**. Beide
+Antworten bleiben gespeichert, und die Karte kommt nicht wieder; den Schalter in den Einstellungen zu
+ändern, beantwortet sie auch. Von jetzt an notiert PadSpan jede Änderung des Schalters: wann, an oder
+aus, und wie (die Karte in den Einstellungen, diese Frage, eine wiederhergestellte Sicherung oder ein
+Zurücksetzen auf Werkseinstellungen). Mit eingeschaltetem Nutzungsbericht sagt der Bericht nur, wie
+die Frage beantwortet wurde (`kept`, `off` oder noch nicht).
+
 Solange sie an ist, kann nur ein Administrator ändern, wie PadSpan für das Haus eingerichtet ist:
 
 - Geräte: sie zusammenführen, löschen, umbenennen und benennen;

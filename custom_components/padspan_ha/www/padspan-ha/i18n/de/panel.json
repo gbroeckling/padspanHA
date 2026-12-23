@@ -501,5 +501,11 @@
 "in the house": "im Haus",
 "Spot set by a radar's distance": "Platz durch die Entfernung eines Radars bestimmt",
 "By radar": "Nach Radar",
-"Signal strengths, each receiver's readings and device addresses are for administrators while Enhanced security is on.": "Signalstärken, die Messwerte der einzelnen Empfänger und Geräteadressen sind Administratoren vorbehalten, solange die erweiterte Sicherheit an ist."
+"Signal strengths, each receiver's readings and device addresses are for administrators while Enhanced security is on.": "Signalstärken, die Messwerte der einzelnen Empfänger und Geräteadressen sind Administratoren vorbehalten, solange die erweiterte Sicherheit an ist.",
+"Enhanced security was turned on at setup": "Erweiterte Sicherheit wurde bei der Einrichtung eingeschaltet",
+"PadSpan 0.38.270 to 0.38.367 turned it on by itself when it was first set up, and this home was set up then. While it is on, only an administrator can change how PadSpan is set up, and everyone else sees where people and things are but no signal strengths or device addresses. Keep it on?": "PadSpan 0.38.270 bis 0.38.367 hat sie bei der ersten Einrichtung von selbst eingeschaltet, und dieses Haus wurde damals eingerichtet. Solange sie an ist, kann nur ein Administrator ändern, wie PadSpan eingerichtet ist, und alle anderen sehen, wo Personen und Dinge sind, aber keine Signalstärken oder Geräteadressen. An lassen?",
+"Keep it on": "An lassen",
+"Turn it off": "Ausschalten",
+"Enhanced security is off. Settings → Tracking turns it on again.": "Erweiterte Sicherheit ist aus. Unter Einstellungen → Ortung schaltest du sie wieder ein.",
+"Enhanced security stays on.": "Erweiterte Sicherheit bleibt an."
 }

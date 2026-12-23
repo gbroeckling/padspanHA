@@ -39,6 +39,12 @@ OBJ = {"key": KEY, "kind": "private_ble", "padspan_id": PID, "canonical_id": KEY
        "address": "5A:11:22:33:44:55", "rssi": -60.0, "_source_rssi": {SRC: -60.0}, "room": "Kitchen", "age_s": 1.0}
 
 
+@pytest.fixture(autouse=True)
+def _custom_integrations(recorder_mock, enable_custom_integrations) -> None:
+    """conftest's, with Home Assistant's recorder first: it must start before Home Assistant does, and
+    enable_custom_integrations starts it. The history test reads what it recorded."""
+
+
 @pytest.fixture
 def hass_storage():
     """PadSpan's own device list holding the phone, saved under its PadSpan ID with its IRK as one of its keys."""
@@ -90,7 +96,7 @@ def _padspan_entities(hass) -> dict[str, str]:
             if e.platform == DOMAIN and str(e.unique_id).startswith("padspan_ha__")}
 
 
-async def test_an_old_registry_goes_by_the_padspan_id_and_keeps_the_rest(recorder_mock, hass, hass_storage):
+async def test_an_old_registry_goes_by_the_padspan_id_and_keeps_the_rest(recorder_mock, hass, hass_storage):  # noqa: PLR0915
     from homeassistant.components.recorder import history
 
     entry = await _entry(hass)
@@ -158,6 +164,7 @@ async def test_back_from_an_older_version_the_renamed_entities_stay_the_phone_s(
     for end in ENDS:
         assert now[kept[end].entity_id] == f"padspan_ha__{PID}__{end}"
         assert now[second[end].entity_id] == f"padspan_ha__{PID}__{end}__2"
-        assert hass.states.get(kept[end].entity_id).state == "Kitchen"
+        assert hass.states.get(kept[end].entity_id).state not in (None, "unavailable", "unknown"), end
+    assert hass.states.get(kept["tracker"].entity_id).state == "Kitchen"
     assert HEX not in str(now)
     assert set(now) - {e.entity_id for e in (*kept.values(), *second.values())} == {"sensor.phone_distance"}

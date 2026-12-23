@@ -934,10 +934,10 @@ def test_the_panel_asks_in_both_places_and_only_until_answered():
     # gone after any answer, never shown to someone already opted in, and not
     # before settings have loaded (tests/js/whats_new_card.mjs runs it)
     assert 'if (!st || !("telemetry_enabled" in st) || st.telemetry_enabled || st.telemetry_asked) return null;' in panel
-    # inside the setup checklist …
-    assert "const _ask = this._telemetryAskCard(true);\n        if (_ask) bar.appendChild(_ask);" in panel
+    # inside the setup checklist … (after the one question about Enhanced security, when that is due: one at a time)
+    assert "const _ask = this._securityAskCard(true) || this._telemetryAskCard(true);\n        if (_ask) bar.appendChild(_ask);" in panel
     # … and on Overview once the checklist is gone
-    assert "const _ask = this._telemetryAskCard(false);\n        if (_ask) frag.appendChild(_ask);" in panel
+    assert "const _ask = this._securityAskCard(false) || this._telemetryAskCard(false);\n        if (_ask) frag.appendChild(_ask);" in panel
     # both answers record that the question was asked; only yes turns it on
     assert "{ telemetry_enabled: true, telemetry_asked: true }" in panel
     assert ": { telemetry_asked: true }" in panel
