@@ -824,14 +824,17 @@ def scan_history_section(reports: list[dict]) -> list[str]:
 
 
 # Parked things outside show as Outside (telemetry.PARKED_OUTSIDE_EVENTS, 2026-12-21, only while
-# positioning_parked_outside is on): each time a thing nobody carries went to the house's Outside area, or to no room in
-# a house with none; beside it the installs with the switch on (features.parked_outside).
+# positioning_parked_outside is on): each time a thing the owner chose went to the house's Outside area, or to no room
+# in a house with none; beside it the installs with the switch on (features.parked_outside), and of them those with
+# something chosen (env.parked_things: with nothing chosen the switch moves nothing).
 _PARKED_OUTSIDE = ("parked_outside:area", "parked_outside:no_room")
 
 
 def parked_outside_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
     """Parked things outside: the installs with it on (latest report per install), and its moves over the window."""
     on = sum(1 for r in latest.values() if (r.get("features") or {}).get("parked_outside") is True)
+    chose = sum(1 for r in latest.values() if (r.get("features") or {}).get("parked_outside") is True
+                and (r.get("env") or {}).get("parked_things"))
     use: Counter = Counter()
     who: dict[str, set] = defaultdict(set)
     for r in reports:
@@ -839,7 +842,8 @@ def parked_outside_section(latest: dict[str, dict], reports: list[dict]) -> list
             if k in _PARKED_OUTSIDE:
                 use[k] += int(v or 0)
                 who[k].add(r.get("install_id"))
-    out = [f"Parked things outside show as Outside: on in {on} installs; things moved (events; installs)"]
+    out = [f"Parked things outside show as Outside: on in {on} installs, {chose} with things chosen; things moved "
+           "(events; installs)"]
     return out + ([f"  {k.split(':', 1)[1]:<36} {use[k]:>7}  {len(who[k]):>4} installs" for k in _PARKED_OUTSIDE if use[k]]
                   or ["  none reported"])
 

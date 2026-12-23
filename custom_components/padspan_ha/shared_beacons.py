@@ -55,9 +55,10 @@ _STORE = "shared_beacons_store"
 _SAVE_DELAY_S = 5
 # Settings that name a device by its key: who carries it, whom the sidebar's
 # Live Aboard flies to ("beacon:<key>"), "this is me" on the Locate tab, the
-# arrive and leave rules, the saved room list, its model, its height, and the
-# ones left out of tuning. One list with the answer to "does someone look after
-# this device" (merge_guard.KEYED_SETTINGS).
+# arrive and leave rules, the saved room list, its model, its height, the
+# ones left out of tuning, and the things chosen as parked things. One list
+# with the answer to "does someone look after this device"
+# (merge_guard.KEYED_SETTINGS).
 _KEYED_SETTINGS = KEYED_SETTINGS
 
 

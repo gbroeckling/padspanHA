@@ -162,9 +162,10 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         placing the one person in its room, and one passed over for two or
         more people in its room (RADAR_DISTANCE_EVENTS); never a radar, a
         room, a distance or a person
-    parked things outside, only while it is on: how often a beacon or tag
-        nobody carries was moved to the house's Outside area, or to no room in
-        a house with none (PARKED_OUTSIDE_EVENTS); never a device or a room
+    parked things outside, only while it is on: how many things the owner
+        chose as parked things (env.parked_things), and how often one was
+        moved to the house's Outside area, or to no room in a house with none
+        (PARKED_OUTSIDE_EVENTS); never a device, a name or a room
     the week's location changes: moves learned, flickers and days learning
         was held back; receivers the check named by two tests or one strong
         one, and those only one test doubted; the location line, the
@@ -851,6 +852,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "device_name",
     "placed",                                       # how a spot was found, in words (the maps and lists, 2026-12-14)
     "house_shape",                                  # the drawn house's shape in positioning: choices, Height (2026-12-21)
+    "parked_things",                                # the things chosen as parked things, under Parked things outside (2026-12-22)
     "held_objects",                                 # a big crowd's older strangers, asked for by Objects and Overview (#91)
     "aged_points",                                  # calibration points taken with other receivers (2026-12-14)
     "switched_off",                                 # the reminder that a receiver switched off in PadSpan still works
@@ -2069,9 +2071,10 @@ ROOM_CONNECTIONS_EVENTS: frozenset[str] = frozenset(f"room_connections:{w}" for 
 # distance or a person.
 RADAR_DISTANCE_EVENTS: frozenset[str] = frozenset({"radar_distance:placed", "radar_distance:crowd"})
 # Parked things outside show as Outside (presence_coordinator, positioning_parked_outside, 2026-12-21), only while it
-# is on: a beacon or tag of the house's own no person is linked to, outside by the coverage rule with no outdoor
-# receiver to name an area, moved to the house's outdoor area, or to no room in a house with none. Once each time the
-# room shown becomes it (a first placement there is no move); counts only, never a device or a room.
+# is on: a thing of the house's own the owner chose as a parked thing (parked_things.py), outside by the coverage rule
+# with no outdoor receiver to name an area, moved to the house's outdoor area, or to no room in a house with none. Once
+# each time the room shown becomes it (a first placement there is no move). How many things are chosen is
+# env.parked_things, read from the settings when the report is built. Counts only, never a device, a name or a room.
 PARKED_OUTSIDE_WORDS: tuple[str, ...] = ("area", "no_room")
 PARKED_OUTSIDE_EVENTS: frozenset[str] = frozenset(f"parked_outside:{w}" for w in PARKED_OUTSIDE_WORDS)
 # What the week's changes to location do in real houses (2026-12-15, the owner: "think about what needs to be added to
@@ -4071,6 +4074,13 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
             env["radars_linked"] = _radars
     except Exception:
         _quiet_error("telemetry:payload_radars")
+    # Parked things outside, only while it is on and something is chosen: how many things the owner chose
+    # (parked_things.clean), a count, never which.
+    if settings.get("positioning_parked_outside") is True:
+        from .parked_things import clean as _parked_clean  # noqa: PLC0415
+        _parked_n = len(_parked_clean(settings.get("parked_things")))
+        if _parked_n:
+            env["parked_things"] = _parked_n
     # Quiet mode on only (a panel filter the backend never applies): how much
     # of the house it hides. A quiet-off report is exactly what it was.
     if settings.get("quiet_mode") is True:

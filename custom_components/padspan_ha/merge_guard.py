@@ -49,7 +49,7 @@ from .const import (
 # keeps its own order: shared_beacons._move_follow). shared_beacons moves these
 # to a beacon's own key when a shared iBeacon id is told apart, from this list.
 KEYED_SETTINGS = ("atlas_3d_carries", "atlas_3d_director_people", "beacon_group_overrides", "beacon_tune_disabled",
-                  "device_heights", "locate_self_key", "padspan_automations", "room_tag_map")
+                  "device_heights", "locate_self_key", "padspan_automations", "parked_things", "room_tag_map")
 
 
 def _loose(key: Any) -> str:

@@ -753,7 +753,8 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("positioning_room_connections"): bool,   # the room vote by the rooms' connections, if proven here
         vol.Optional("closed_doors_are_walls"): bool,         # ...with a door read shut a wall
         vol.Optional("closed_doors_delay_s"): vol.Coerce(float),  # ...once shut this long
-        vol.Optional("positioning_parked_outside"): bool,     # things nobody carries, outside: Outside, not the nearest room
+        vol.Optional("positioning_parked_outside"): bool,     # the things chosen below, outside: Outside, not the nearest room
+        vol.Optional("parked_things"): vol.All(dict, vol.Length(max=100)),    # {object key: PadSpan ID or ""}
         vol.Optional("robot_build_rugs"): bool,               # Build from the robot's map: its rugs
         vol.Optional("robot_build_furniture"): bool,          # ...and its furniture
         vol.Optional("calibration_room_walk"): bool,          # Calibration's "Walk a room" tab
@@ -1197,6 +1198,9 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
         if "device_heights" in msg:
             from .device_heights import clean as _clean_heights  # noqa: PLC0415
             payload["device_heights"] = _clean_heights(msg["device_heights"])
+        if "parked_things" in msg:
+            from .parked_things import clean as _clean_parked  # noqa: PLC0415
+            payload["parked_things"] = _clean_parked(msg["parked_things"])
         for _rk in ("positioning_innermost_room", "positioning_outdoor_rooms", "positioning_wall_materials"):
             if _rk in msg:
                 payload[_rk] = bool(msg.get(_rk))

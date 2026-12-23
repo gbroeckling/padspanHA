@@ -301,6 +301,7 @@ from .ws_occupancy import (  # noqa: F401  (re-exported: registration, tests, ca
 from .ws_devices import (  # noqa: F401  (re-exported: registration, tests, callers)
     ws_device_registry_add_identity,
     ws_device_registry_delete,
+    ws_parked_things,
     ws_device_registry_label_set,
     ws_device_registry_list,
     ws_device_registry_merge,
@@ -632,6 +633,7 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_device_registry_label_set)
     websocket_api.async_register_command(hass, ws_device_registry_add_identity)
     websocket_api.async_register_command(hass, ws_device_registry_delete)
+    websocket_api.async_register_command(hass, ws_parked_things)
     websocket_api.async_register_command(hass, ws_espresense_companion_import)
     # Forensics (opt-in time-window presence queries; Pro licence gated)
     websocket_api.async_register_command(hass, ws_forensics_query)
