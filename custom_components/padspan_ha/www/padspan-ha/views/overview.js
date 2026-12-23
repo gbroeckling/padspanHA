@@ -35,7 +35,7 @@ const [
   // How big the house is drawn on a screen (atlas_fit.js, the Atlas wall's own rule): Fit to screen, and the floors'
   // arrangement on a wall. Optional: without it, Fit to screen does nothing and a wall keeps the saved Gap and L/R.
   import(`./atlas_fit.js${new URL(import.meta.url).search}`).catch(() => null),
-  // The plan viewer — the one view whose subject IS the photograph.
+  // The plan viewer (plan_viewer.js): the experimental flat map, and how a floor is framed by its plans' placements.
   import(`./plan_viewer.js${new URL(import.meta.url).search}`),
   // Keyed morph + breadcrumb trails for the object layer — see its own header
   // for why this exists: without it, every tracked dot teleports each poll.
