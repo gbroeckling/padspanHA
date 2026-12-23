@@ -539,3 +539,21 @@ def test_a_slow_build_ages_its_readings_from_when_it_finished(monkeypatch) -> No
         got = answer(60.5, fresh=True)      # a capture's own: a new build, aged from its end
         assert (_ad(got["snapshot"])["rssi"], _ad(got["snapshot"])["age_s"], got["built_s_ago"], got["build_s"]) \
             == (-50, 1.5, 0.0, 8.0)
+
+
+def test_the_slim_copy_is_given_whenever_asked_and_counted_only_with_the_setting(monkeypatch) -> None:
+    """The PadSpan iPhone app asks for the slim snapshot (2026-12-23: its phone picker and markers draw only phones and
+    placed things) whatever Optimize for scale says, and gets it; the panels ask only with the setting on, so nothing
+    changes for them, and the report's count of slim snapshots (the walls') goes up only then."""
+    from custom_components.padspan_ha import telemetry as T
+    from custom_components.padspan_ha.const import DATA_SETTINGS
+    bumped: list = []
+    monkeypatch.setattr(T, "bump", lambda h, k, *a, **kw: bumped.append(k))
+    hass, _stores = gsn._house()
+    with _listening(hass, gsn.sim.Clock()) as (heard, snap, answer):
+        heard(0.0, -70)
+        got = answer(1.0, slim=True)["snapshot"]
+        assert got["slim"]["objects_total"] >= got["slim"]["objects_kept"] and got["ble"]["advertisements"] == []
+        assert bumped == [] and "slim" not in answer(1.0)["snapshot"], "asked without slim: the whole one, as before"
+        hass.data[DOMAIN][DATA_SETTINGS].data["optimize_for_scale"] = True
+        assert "slim" in answer(1.5, slim=True)["snapshot"] and bumped == ["snapshot_slim_sent"]

@@ -295,8 +295,8 @@ CHANGERS: dict[str, tuple[str, str]] = {
                                                                             "async_add_room_walk, before a walk is replaced"),
     "ws_calibration.py:ws_calibration_room_walk_remove:async_remove_room_walk": (BACKUP, "async_backup_first, in the "
                                                                                  "store's async_remove_room_walk"),
-    "lidar_walk.py:_async_save:async_add_lidar_walk": (BACKUP, "async_backup_first, in the store's async_add_lidar_walk, "
-                                                       "before a LiDAR walk's points are added"),
+    "lidar_walk.py:ws_walk_stop:async_add_lidar_walk": (BACKUP, "async_backup_first, in the store's async_add_lidar_walk, "
+                                                        "before a LiDAR walk's points are added"),
     # Other routes, each a backup of its own before the change.
     "cleanup.py:async_act:async_set_weights": (BACKUP, "Cleanup's slot (cleanup._backup), its Undo in Cleanup's list"),
     "cleanup.py:async_act:async_move_points": (BACKUP, "Cleanup's slot (cleanup._backup), its Undo in Cleanup's list"),

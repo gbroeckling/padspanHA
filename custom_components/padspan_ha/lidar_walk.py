@@ -9,10 +9,14 @@ on the Cleanup card, judged by the house test that holds points back).
 The app scans a room with RoomPlan (maps_scan_create; its answer's `arkit` says how the scan's own world sits in the
 house) and, in the same AR session, records the phone's pose twice a second. PadSpan tracks the same phone by its IRK.
 
+  padspan_ha/scan_arkit {map_id}                    a scan's arkit as its placement stands now (read only)
   padspan_ha/walk_start {map_id, device_id}         the phone's readings sampled live from now on, every POLL_S
                                                     (vacuum_sampler.DeviceSampler): the buffer keeps 32 readings an
-                                                    address, gone long before a walk ends
-  padspan_ha/walk_pose  {walk_id, t, x, y, z, yaw}  one pose of that AR session, t on the phone's clock (unix s)
+                                                    address, gone long before a walk ends. device_id: the padspan_id
+                                                    the live snapshot gives the phone (ps_…), never a key; an
+                                                    address it uses now is taken too (the app's first builds)
+  padspan_ha/walk_pose  {walk_id, t, x, y, z, yaw}  one pose of that AR session, t on the phone's clock (unix s);
+                        {walk_id, t, lost: true}    or none while ARKit's tracking is limited: the app is there
   padspan_ha/walk_stop  {walk_id}                   the walk paired, laid on the house and saved
 
 The pairing (pair: pure, off the event loop):
@@ -22,27 +26,38 @@ The pairing (pair: pure, off the event loop):
     are no more than GAP_POSES of the walk's own pose interval apart (none missing between them); else it has none;
   - a pose's (X, Z) goes on the house through the scan's placement as it stands at the stop (scan_history.arkit), its
     height Y over the scan's floor (floor_y_m);
-  - its floor: a pose under the scan's floor, or as high as the next floor up (the house's own floor heights; with no
-    floor above, the top of the scan's highest wall) is off the scan's floor, and nothing heard there is kept. A walk
-    stays on its scan's floor: a floor change needs a scan there;
+  - its floor goes by the feet, not the phone: the walk is carried at one height (carry_of: the phone's height over
+    the floor where the walk starts, right after its scan, and wherever else it is on that floor), so the feet are that
+    much under the phone. A pose is off the scan's floor where its feet are nearer another floor's walking surface than this
+    one's (surfaces: the house's floor heights and each room's raise there; with no floor above or below, one a storey
+    away, the scan's own walls' height), and nothing heard there is kept. A walk stays on its scan's floor: a floor
+    change needs a scan there;
+  - its height is the phone's over the floor of the room it is in (a raised or sunk room's own), as every calibration
+    point keeps it (device_heights: the solver adds the room's raise);
   - points spaced as the robovac's walker spaces its own (vacuum_import.VacuumStore.async_walk): a spot at least
     WALK_APART_M from every other spot of its room (two sides of a wall are two spots), seeded along the walk; each
-    packet goes to the nearest spot of its room. A spot is kept where WALK_MIN_SOURCES receivers or more heard it
-    MIN_SCANNER_SAMPLES times each, as there. Its point is where its packets were heard (their medians), with that
-    height above the floor.
+    packet goes to the nearest spot of its room round it, else starts one there. A spot is kept where WALK_MIN_SOURCES
+    receivers or more heard it MIN_SCANNER_SAMPLES times each, as there. Its point is where its packets were heard
+    (their medians), with that height.
 
-Saved (_async_save, CalibrationStore.async_add_lidar_walk): one save after a calibration backup (async_backup_first:
+Saved (walk_stop, CalibrationStore.async_add_lidar_walk): one save after a calibration backup (async_backup_first:
 none, nothing added), each point source lidar_walk at its spot and floor; then the held-out test runs again, as after
-Walk a room. Safe if the app goes: a walk with no pose for SILENT_POSES of its own intervals ends there, its sampling
-stopped and nothing saved; none samples longer than WALK_MAX_S. Administrators only, as the scan is. A key is never
-logged, printed or answered: a device goes by the id the app sent, written nowhere but the points' device_id, as every
-point of a phone is.
+Walk a room. Only the owner's Stop saves, and nothing is thrown away by silence: the app sends no pose while its
+tracking is limited (its keep-alive then: lost), nor after the camera is interrupted (a call, the screen locked), nor
+while its connection is gone. After SILENT_S without a word from it, sampling pauses (what was heard kept) and starts
+again with its next word; a walk is kept for its Stop until HOLD_S after the app was last heard, and none samples
+longer than WALK_MAX_S. A stop that can't save (no backup, the scan not placed, PadSpan still loading) keeps the walk
+as it was, for a Stop again. Administrators only, as the scan is. A key is never logged, printed or answered: a device
+goes by the id the app sent, written nowhere but the points' device_id (its object's key, as every point of a phone
+keeps it).
 """
 
 from __future__ import annotations
 
 import asyncio
 import bisect
+import contextlib
+import copy
 import logging
 import math
 import os
@@ -57,7 +72,7 @@ from homeassistant.core import HomeAssistant
 
 from . import device_heights as DH
 from .calibration_store import LIDAR_WALK_SOURCE, MIN_SCANNER_SAMPLES, PointsChangeRefused, is_lidar_walk_point
-from .const import DATA_CALIBRATION, DATA_FABRIC, DATA_MAPS, DATA_MODEL, DOMAIN
+from .const import DATA_CALIBRATION, DATA_DEVICE_REGISTRY, DATA_FABRIC, DATA_MAPS, DATA_MODEL, DOMAIN
 from .quiet_errors import note as _quiet_error
 from .vacuum_import import WALK_APART_M, WALK_MIN_SOURCES
 from .vacuum_sampler import POLL_S, DeviceSampler
@@ -68,35 +83,53 @@ _LOGGER = logging.getLogger(__name__)
 SOURCE = LIDAR_WALK_SOURCE
 WALK_ID_PREFIX = "lw_"
 DATA_WALKS = "lidar_walks"            # hass.data[DOMAIN]: {walk_id: Walk} under way
-DATA_ENDED = "lidar_walks_ended"      # ...{walk_id: {"reason", "answer"?}} of the last ENDED_KEPT that ended
+DATA_ENDED = "lidar_walks_ended"      # ...{walk_id: {"reason", "user_id", "why"?, "answer"?}} of the last ENDED_KEPT
 ENDED_KEPT = 8
 APP_POSE_S = 0.5                      # the app's pose interval (2 Hz, its PoseRecorder) until a walk's own poses say
 GAP_POSES = 1.5                       # two poses further apart than this many intervals: one is missing between them
-# No pose for this many of the walk's intervals: the app is gone. Its reconnect waits 0, 1, 2, 3, 4 and 5 s (its
-# README), 15 s over the first six tries: at its 2 Hz, 30 poses. Poses it held back meanwhile arrive late and pair.
-SILENT_POSES = 30
+# How long sampling waits for the app: its own longest wait for an answer before it takes its connection for gone
+# (HTTP.requestTimeout, 60 s) and its longest wait before it tries again (reconnectDelay, 5 s). The poses it held back
+# meanwhile arrive late and pair by their own time, so the packets of that time are kept until then.
+APP_ANSWER_S = 60.0
+APP_RECONNECT_S = 5.0
+SILENT_S = APP_ANSWER_S + APP_RECONNECT_S
 WALK_MAX_S = 3600.0                   # sampled for an hour at most (the app's walk design: an hour is ~7,200 poses)
+HOLD_S = WALK_MAX_S                   # a quiet walk kept for its Stop this long after the app was last heard
+POSES_MAX = int(4 * WALK_MAX_S / APP_POSE_S)   # four times an hour of the app's poses: no client fills memory faster
 COORD_MAX_M = 10_000.0                # an AR session's metres: anything further from its start is no pose
+ARKIT_KEYS = ("frame", "map_id", "floor_id", "placed", "floor_y_m", "turn_rad", "shift_m", "size_m", "to_house",
+              "reference_origins")    # maps_scan_create's arkit, the same in walk_start's and scan_arkit's answers
 CODES = ("no_scan_world", "not_placed", "unknown_device", "busy", "not_found", "ended", "stopping", "saved", "too_long",
-         "backup_failed", "not_ready")
+         "backup_failed", "not_ready", "invalid_format")
 WORDS = {
     "no_scan_world": "This plan is not a room scan PadSpan can walk on: scan the room with the PadSpan app first.",
-    "not_placed": "This scan isn't placed among the house's rooms yet: line it up first.",
+    "not_placed": "This scan isn't placed among the house's rooms yet: line it up first, then stop the walk again.",
     "unknown_device": "PadSpan doesn't hear that device now.",
     "busy": "That device is walking for someone else now.",
     "not_found": "There is no such walk.",
-    "ended": "This walk has ended: no pose came for a while, so nothing of it was saved.",
+    "ended": "This walk has ended, and nothing of it was saved.",
     "stopping": "This walk is being saved.",
     "saved": "This walk was saved: start a new one to walk again.",
-    "too_long": "This walk is an hour long, the most a walk samples: stop it to save it.",
-    "backup_failed": "The safety backup couldn't be made, so no calibration point was added.",
-    "not_ready": "PadSpan is still loading.",
+    "too_long": "This walk has had all a walk takes (an hour of sampling): stop it to save it.",
+    "backup_failed": "The safety backup couldn't be made, so no calibration point was added. The walk is kept: stop it "
+                     "again to try once more.",
+    "not_ready": "PadSpan is still loading. The walk is kept: stop it again in a moment.",
+    "invalid_format": "A pose needs x, y, z and yaw, or lost: true.",
+}
+# Why a walk ended unsaved (the `ended` refusal's words).
+ENDED = {
+    "silent": "This walk has ended: PadSpan heard nothing from the app for an hour, so nothing of it was saved.",
+    "replaced": "This walk has ended: a new walk of the same phone was started, so nothing of this one was saved.",
+    "unloaded": "This walk has ended: PadSpan was reloaded, so nothing of it was saved.",
+    "failed": "This walk has ended: saving it failed partway. Its points may be on the Cleanup card: look there before "
+              "walking again.",
 }
 # Why something was not saved, for the answer (its skipped counts).
 WHY = {
-    "poses_below_floor": "lower than the scan's floor: a walk stays on its scan's floor; scan a room there to walk it",
-    "poses_above_floor": "as high as the floor above, or above the scan's walls: a walk stays on its scan's floor; scan a "
-                         "room there to walk it",
+    "poses_below_floor": "nearer a floor below the scan's than the scan's own, by where the feet were: a walk stays on "
+                         "its scan's floor; scan a room there to walk it",
+    "poses_above_floor": "nearer a floor above the scan's, or a storey up, than the scan's own, by where the feet were: "
+                         "a walk stays on its scan's floor; scan a room there to walk it",
     "readings_without_pose": "heard when the phone's place wasn't known (before the first pose, after the last, or "
                              "with a pose missing around it)",
     "readings_off_floor": "heard while the phone was off the scan's floor",
@@ -134,26 +167,97 @@ def clock_offset(arrivals: list[tuple[float, float]]) -> float | None:
     return min((a - t for a, t in arrivals), default=None)
 
 
+# ── the floors round a place (pure) ───────────────────────────────────────────────────────────────────────────────────
+
+def _levels(bases: dict[str, float], floor_id: str, storey_m: float | None) -> list[tuple[str | None, float]]:
+    """The other walking surfaces, each [(floor, its base over this floor's)]: every floor of another storey (floors of
+    one storey share a base, ModelStore.floor_base_elevations_m, and are one surface), and where none is above (below),
+    one a storey up (down) with no floor (None): storey_m, the scan's own walls' height, else a room's of unknown
+    height (device_heights.CEILING_M)."""
+    here = float(bases.get(floor_id) or 0.0)
+    out: list[tuple[str | None, float]] = [(g, float(b) - here) for g, b in bases.items()
+                                           if g != floor_id and isinstance(b, (int, float)) and float(b) != here]
+    st = float(storey_m) if isinstance(storey_m, (int, float)) and storey_m > 0 else DH.CEILING_M
+    if not any(d > 0 for _g, d in out):
+        out.append((None, st))
+    if not any(d < 0 for _g, d in out):
+        out.append((None, -st))
+    return out
+
+
+def surfaces(bases: dict[str, float], floor_id: str, raise_at: Callable[[str, float, float], float],
+             scan_raise: float = 0.0, storey_m: float | None = None) -> Callable[[float, float], tuple[float, list[float]]]:
+    """For pair: at (x_m, y_m), (the scan's floor's walking surface there, [every other one there]), each in metres over
+    the scan's own floor surface (the floor of the room it was taken in: its raise, scan_raise, over the floor's base).
+    raise_at(floor_id, x, y): a room's raise there (device_heights.Heights.raise_at, the solver's). _levels' surfaces."""
+    others = _levels(bases, floor_id, storey_m)
+
+    def at(x: float, y: float) -> tuple[float, list[float]]:
+        return (raise_at(floor_id, x, y) - scan_raise,
+                [d + (raise_at(g, x, y) if g is not None else 0.0) - scan_raise for g, d in others])
+    return at
+
+
+def floor_band(bases: dict[str, float], floor_id: str, scan_raise: float = 0.0,
+               storey_m: float | None = None) -> list[float | None]:
+    """[low, high]: the feet's heights over the scan's floor that count as on it, in the scan's own room (halfway to
+    the nearest surface below and above, None where none is; a raised or sunk room elsewhere moves it there)."""
+    ds = [d - scan_raise for _g, d in _levels(bases, floor_id, storey_m)]
+    lo, hi = max((d for d in ds if d < 0), default=None), min((d for d in ds if d > 0), default=None)
+    return [round(lo / 2, 3) if lo is not None else None, round(hi / 2, 3) if hi is not None else None]
+
+
+def carry_of(heights: list[float], gaps: list[tuple[float, float]]) -> float:
+    """The height the walk is carried at: the median of the phone's height over the floor, over the poses on the floor
+    its first pose is on (a walk starts where its scan was taken, on the scan's floor): those within halfway to the
+    next walking surface either way of the first one's height (the floor guard's own rule, round the first pose).
+    heights: each pose's over the floor where it is, in order; gaps: (the next surface down, up) from there, each pose's.
+    0 with no pose."""
+    if not heights:
+        return 0.0
+    first = heights[0]
+    keep = [h for h, (dn, up) in zip(heights, gaps) if dn / 2 < h - first < up / 2]
+    return statistics.median(keep or [first])
+
+
 # ── the pairing (pure) ────────────────────────────────────────────────────────────────────────────────────────────────
 
 def pair(poses: list[tuple[float, float, float, float]], timed: dict[str, list[tuple[float, float]]], *, offset: float,
-         to_house: dict, floor_y: float, up_m: float | None, floor_id: str, room_at: Callable[[float, float], str],
+         to_house: dict, floor_y: float, floor_id: str, room_at: Callable[[float, float], str],
+         surface: Callable[[float, float], tuple[float, list[float]]] | None = None,
          excluded: frozenset[str] = frozenset()) -> dict[str, Any]:
     """Pure (and off the loop: a walk is thousands of packets). poses: (t, X, Y, Z) of the AR session, t on the phone's
     clock; timed: {receiver: [(unix time on Home Assistant's clock, RSSI)]}; offset: Home Assistant's clock less the
-    phone's; to_house: {a, b} (scan_history.arkit); floor_y: the scan's floor in the session; up_m: how high over it a
-    pose is off it (None: no bound above); room_at(x_m, y_m): the drawn room there, "" none. The module's words.
-    {points: [the points to store, without their plan], skipped: {why: n}, poses, readings, receivers, cadence_s}."""
+    phone's; to_house: {a, b} (scan_history.arkit); floor_y: the scan's floor in the session; room_at(x_m, y_m): the
+    drawn room there, "" none; surface: the walking surfaces there (surfaces; None: one flat floor, a storey of
+    device_heights.CEILING_M each way). The module's words. {points: [the points to store, without their plan],
+    skipped: {why: n}, poses, readings, receivers, cadence_s, carry_m}."""
     a, b = to_house["a"], to_house["b"]
+    at = surface or surfaces({}, floor_id, lambda _f, _x, _y: 0.0)
     ps = sorted({p[0]: p for p in poses}.values())
     ts = [p[0] for p in ps]
     gap = GAP_POSES * cadence(ts)
-    house = [(a[0][0] * p[1] + a[0][1] * p[3] + b[0], a[1][0] * p[1] + a[1][1] * p[3] + b[1], p[2] - floor_y) for p in ps]
-    on = [h >= 0.0 and (up_m is None or h < up_m) for _x, _y, h in house]
-    skipped = {"poses_below_floor": sum(1 for _x, _y, h in house if h < 0.0),
-               "poses_above_floor": sum(1 for _x, _y, h in house if h >= 0.0 and up_m is not None and h >= up_m),
+    xy = [(a[0][0] * p[1] + a[0][1] * p[3] + b[0], a[1][0] * p[1] + a[1][1] * p[3] + b[1]) for p in ps]
+    hs = [p[2] - floor_y for p in ps]                      # the phone over the scan's own floor surface
+    heres = [at(x, y) for x, y in xy]
+    drawn = [room_at(x, y) for x, y in xy]
+    carry = carry_of([h - here for h, (here, _o) in zip(hs, heres)],
+                     [(max((o - here for o in others if o < here), default=-math.inf),
+                       min((o - here for o in others if o > here), default=math.inf)) for here, others in heres])
+
+    def side(h: float, here: float, others: list[float]) -> int:
+        """0: on the scan's floor (its feet nearest this floor's surface, or as near as any); -1 a floor below, 1 above."""
+        feet = h - carry
+        near = min(others, key=lambda o: abs(feet - o), default=None)
+        if near is None or abs(feet - near) >= abs(feet - here):
+            return 0
+        return -1 if near < here else 1
+
+    sides = [side(h, e[0], e[1]) for h, e in zip(hs, heres)]
+    on = [s == 0 for s in sides]
+    skipped = {"poses_below_floor": sides.count(-1), "poses_above_floor": sides.count(1),
                "readings_without_pose": 0, "readings_off_floor": 0, "spots_too_few_readings": 0}
-    rooms = [room_at(x, y) if ok else "" for (x, y, _h), ok in zip(house, on)]
+    rooms = [r if ok else "" for r, ok in zip(drawn, on)]
     # The spots, seeded along the walk as the walker does: a pose on the floor at least WALK_APART_M from every spot of
     # its room. Kept per room in WALK_APART_M squares, so the nearest spot is looked for only round a packet.
     spots: list[dict] = []
@@ -162,13 +266,11 @@ def pair(poses: list[tuple[float, float, float, float]], timed: dict[str, list[t
     def cell(x: float, y: float) -> tuple[int, int]:
         return math.floor(x / WALK_APART_M), math.floor(y / WALK_APART_M)
 
-    def nearest(room: str, x: float, y: float, near_only: bool = True) -> int | None:
-        """The nearest spot of the room: among those within two squares, or (near_only False) any of the room's."""
+    def nearest(room: str, x: float, y: float) -> int | None:
+        """The nearest spot of the room among those within two squares."""
         cx, cy = cell(x, y)
-        ids = (j for dx in range(-2, 3) for dy in range(-2, 3) for j in cells.get((room, cx + dx, cy + dy), ())) if near_only \
-            else (j for j, s in enumerate(spots) if s["room"] == room)
         best, bd = None, math.inf
-        for i in ids:
+        for i in (j for dx in range(-2, 3) for dy in range(-2, 3) for j in cells.get((room, cx + dx, cy + dy), ())):
             d = math.hypot(spots[i]["x"] - x, spots[i]["y"] - y)
             if d < bd:
                 best, bd = i, d
@@ -180,7 +282,7 @@ def pair(poses: list[tuple[float, float, float, float]], timed: dict[str, list[t
         cells.setdefault((room, cx, cy), []).append(len(spots) - 1)
         return len(spots) - 1
 
-    for (x, y, _h), ok, room in zip(house, on, rooms):
+    for (x, y), ok, room in zip(xy, on, rooms):
         if ok:
             i = nearest(room, x, y)
             if i is None or math.hypot(spots[i]["x"] - x, spots[i]["y"] - y) >= WALK_APART_M:
@@ -195,23 +297,22 @@ def pair(poses: list[tuple[float, float, float, float]], timed: dict[str, list[t
                 skipped["readings_without_pose"] += 1
                 continue
             f = (tau - ts[k]) / (ts[k + 1] - ts[k])
-            (x0, y0, h0), (x1, y1, h1) = house[k], house[k + 1]
-            x, y, h = x0 + f * (x1 - x0), y0 + f * (y1 - y0), h0 + f * (h1 - h0)
-            if h < 0.0 or (up_m is not None and h >= up_m):
+            (x0, y0), (x1, y1) = xy[k], xy[k + 1]
+            x, y, h = x0 + f * (x1 - x0), y0 + f * (y1 - y0), hs[k] + f * (hs[k + 1] - hs[k])
+            here, others = at(x, y)
+            if side(h, here, others):
                 skipped["readings_off_floor"] += 1
                 continue
             room = rooms[k] if on[k] and on[k + 1] and rooms[k] == rooms[k + 1] else room_at(x, y)
             i = nearest(room, x, y)
-            if i is None:
-                i = nearest(room, x, y, near_only=False)
-            if i is None:                                  # heard in a room no pose stood in (a corner crossed between two)
+            if i is None:                                  # no spot of its room round it (a corner crossed between two)
                 i = seed(room, x, y)
             s = spots[i]
             s["by"].setdefault(str(src), []).append(float(rssi))
             s["at"].append(w)
             s["xs"].append(x)
             s["ys"].append(y)
-            s["hs"].append(h)
+            s["hs"].append(h - here)                       # over the floor of the room it is in
     points = []
     for s in spots:
         if not s["at"]:
@@ -225,21 +326,14 @@ def pair(poses: list[tuple[float, float, float, float]], timed: dict[str, list[t
                        "collected_at": _iso(min(s["at"])), "duration_s": max(s["at"]) - min(s["at"]),
                        "scanner_readings": [{"source": src, "rssi_samples": v} for src, v in sorted(s["by"].items())]})
     return {"points": points, "skipped": skipped, "poses": len(ps), "readings": readings, "receivers": len(timed),
-            "cadence_s": round(cadence(ts), 3)}
-
-
-def up_from(bases: dict[str, float], floor_id: str, top_m: float | None) -> float | None:
-    """How high over a floor a pose is off it: up to the next floor's walking surface (the house's floor heights,
-    ModelStore.floor_base_elevations_m; floors of one storey share a base), else the top of the scan's own walls."""
-    here = bases.get(floor_id)
-    above = [v - here for v in bases.values() if here is not None and v > here]
-    return min(above) if above else top_m
+            "cadence_s": round(cadence(ts), 3), "carry_m": round(carry, 2)}
 
 
 # ── a walk under way ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 class Walk:
-    """One walk: the device's packets sampled, the poses kept as they come, until its stop or its silence."""
+    """One walk: the device's packets sampled, the poses kept as they come, until its Stop saves it (the module's
+    words on silence: sampling pauses, nothing is thrown away until HOLD_S)."""
 
     def __init__(self, hass: HomeAssistant, walk_id: str, user_id: str | None, key: str, scan: dict) -> None:
         self.hass, self.id, self.user_id, self.key, self.scan = hass, walk_id, user_id, key, scan
@@ -247,39 +341,48 @@ class Walk:
         self.sampler = DeviceSampler(hass, lambda: DH.addresses((getattr(coord, "data", None) or {}).get(key)))
         self.poses: list[tuple[float, float, float, float]] = []
         self.arrivals: list[tuple[float, float]] = []       # (arrival on Home Assistant's clock, the pose's own time)
-        self.t0 = self.last = time.monotonic()
-        self.full = False
+        self.t0 = self.last = time.monotonic()              # last: when the app was last heard (a pose, lost, a stop)
+        self.full = False                                   # sampling over for good (WALK_MAX_S, or it failed)
+        self.saving = False
         self.task: asyncio.Task | None = None
 
-    def silent_s(self) -> float:
-        return SILENT_POSES * cadence(sorted(p[0] for p in self.poses[-64:]))
+    def heard(self) -> None:
+        self.last = time.monotonic()
 
     def add(self, t: float, x: float, y: float, z: float) -> None:
         self.poses.append((t, x, y, z))
         self.arrivals.append((time.time(), t))
-        self.last = time.monotonic()
+        self.heard()
 
     def step(self) -> bool:
-        """One tick: the device sampled; the walk ended, nothing saved, once the app has gone silent (False then)."""
-        self.sampler.tick()
+        """One tick: the device sampled while the app is heard, paused after SILENT_S without it; the walk ended,
+        nothing saved, HOLD_S after the app was last heard (False then)."""
         now = time.monotonic()
-        if now - self.last > self.silent_s():
-            _end(self.hass, self, "ended")
+        if now - self.last > HOLD_S and not self.saving:
+            _end(self.hass, self, "ended", why="silent")
             return False
-        if not self.full and now - self.t0 > WALK_MAX_S:
+        if self.full:
+            return True
+        if now - self.t0 > WALK_MAX_S:
             self.full = True
             self.sampler.stop()
+        elif now - self.last > SILENT_S:
+            self.sampler.pause()
+        else:
+            self.sampler.tick()
         return True
 
     async def run(self) -> None:
-        try:
-            while self.step():
-                await asyncio.sleep(POLL_S)
-        except asyncio.CancelledError:
-            raise
-        except Exception:  # noqa: BLE001 — a walk whose sampling fails ends, nothing saved
-            _quiet_error("lidar_walk:tick")
-            _end(self.hass, self, "ended")
+        while True:
+            try:
+                if not self.step():
+                    return
+            except Exception:  # noqa: BLE001 — sampling that fails stops there; what it took is kept for its Stop
+                _quiet_error("lidar_walk:tick")
+                self.full = True
+                with contextlib.suppress(Exception):
+                    self.sampler.stop()
+            await asyncio.sleep(POLL_S)
 
     def stop(self) -> None:
         if self.task is not None and self.task is not asyncio.current_task():
@@ -295,12 +398,14 @@ def _ended(hass: HomeAssistant) -> dict[str, dict]:
     return hass.data.setdefault(DOMAIN, {}).setdefault(DATA_ENDED, {})
 
 
-def _end(hass: HomeAssistant, walk: Walk, reason: str, answer: dict | None = None) -> None:
-    """A walk over: its sampling stopped, out of the walks under way, its end kept (the last ENDED_KEPT)."""
+def _end(hass: HomeAssistant, walk: Walk, reason: str, answer: dict | None = None, why: str | None = None) -> None:
+    """A walk over (reason saved, or ended with its why): its sampling stopped, out of the walks under way, its end kept
+    for its user (the last ENDED_KEPT)."""
     walk.stop()
     _walks(hass).pop(walk.id, None)
     ended = _ended(hass)
-    ended[walk.id] = {"reason": reason, **({"answer": answer} if answer is not None else {})}
+    ended[walk.id] = {"reason": reason, "user_id": walk.user_id, **({"why": why} if why else {}),
+                      **({"answer": answer} if answer is not None else {})}
     for k in list(ended)[:-ENDED_KEPT]:
         ended.pop(k, None)
 
@@ -308,7 +413,7 @@ def _end(hass: HomeAssistant, walk: Walk, reason: str, answer: dict | None = Non
 def async_stop_all(hass: HomeAssistant) -> None:
     """PadSpan is being unloaded: every walk ends, nothing saved."""
     for w in list(_walks(hass).values()):
-        _end(hass, w, "ended")
+        _end(hass, w, "ended", why="unloaded")
 
 
 def _user(connection) -> str | None:
@@ -316,15 +421,32 @@ def _user(connection) -> str | None:
     return getattr(u, "id", None)
 
 
-def _mine(hass: HomeAssistant, connection, walk_id: str) -> tuple[Walk | None, str | None]:
-    """The walk this user may send to, or the code of why not."""
+def _mine(hass: HomeAssistant, connection, walk_id: str) -> tuple[Walk | None, tuple]:
+    """The walk this user may send to, else (None, (code, words or None)). Another user's walk, under way or over, is
+    not found."""
+    user = _user(connection)
     w = _walks(hass).get(walk_id)
-    if w is not None and w.user_id == _user(connection):
-        return w, None
+    if w is not None:
+        return (w, ()) if w.user_id == user else (None, ("not_found",))
     done = _ended(hass).get(walk_id)
-    if done is not None and w is None:
-        return None, done["reason"] if done["reason"] in ("stopping", "saved") else "ended"
-    return None, "not_found"
+    if done is not None and done.get("user_id") == user:
+        return None, ("saved",) if done["reason"] == "saved" else ("ended", ENDED.get(done.get("why")))
+    return None, ("not_found",)
+
+
+def _device_key(dom: dict, device_id: str) -> str | None:
+    """The device a walk samples, by its object's key: the padspan_id the live snapshot gives it (ps_…:
+    snapshot_builder.padspan_id_of, so the app never sends a key), else an address it uses now or its key
+    (device_heights.find). None: PadSpan doesn't hear it now."""
+    objs = getattr(dom.get("presence_coordinator"), "data", None) or {}
+    did = str(device_id).strip()
+    reg = dom.get(DATA_DEVICE_REGISTRY)
+    if did.startswith("ps_") and reg is not None:
+        from .snapshot_builder import padspan_id_of  # noqa: PLC0415
+        return next((k for k, o in objs.items() if isinstance(o, dict)
+                     and padspan_id_of(reg, {**o, "key": o.get("key") or k}) == did), None)
+    found = DH.find(objs, did)
+    return found[0] if found else None
 
 
 def walks_of(points: list[dict]) -> list[dict[str, Any]]:
@@ -348,8 +470,32 @@ def walks_of(points: list[dict]) -> list[dict[str, Any]]:
 
 # ── the commands ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def _no(connection, msg, code: str) -> None:
-    connection.send_error(msg["id"], code, WORDS[code])
+def _no(connection, msg, code: str, words: str | None = None) -> None:
+    connection.send_error(msg["id"], code, words or WORDS[code])
+
+
+def _arkit(scan: dict) -> dict[str, Any]:
+    return {k: scan.get(k) for k in ARKIT_KEYS}
+
+
+def _scan_raise(mdl: Any, scan: dict) -> float:
+    """The raise of the room the scan was taken in (the first it was added to), over its floor's base: its floor is the
+    scan's (device_heights.raise_of). 0: none named."""
+    rooms = scan.get("rooms") or []
+    return DH.raise_of((mdl.room_meta() or {}).get(rooms[0])) if rooms else 0.0
+
+
+@websocket_api.websocket_command({"type": "padspan_ha/scan_arkit", vol.Required("map_id"): id_text})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_scan_arkit(hass: HomeAssistant, connection, msg) -> None:
+    """A room scan's arkit as its placement stands now, the block maps_scan_create answers (scan_history.arkit), so
+    the app's AR view reads it again after a line-up; reads only. {ok, arkit}."""
+    from . import scan_history as SH  # noqa: PLC0415
+    scan = await SH.async_arkit_now(hass, msg["map_id"])
+    if scan is None:
+        return _no(connection, msg, "no_scan_world")
+    connection.send_result(msg["id"], {"ok": True, "arkit": _arkit(scan)})
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/walk_start", vol.Required("map_id"): id_text,
@@ -358,7 +504,7 @@ def _no(connection, msg, code: str) -> None:
 @websocket_api.async_response
 async def ws_walk_start(hass: HomeAssistant, connection, msg) -> None:
     """Start a walk on a placed room scan: the device's readings sampled live from now on. {ok, walk_id, map_id,
-    floor_id, poll_s, silent_poses, silent_s, max_s, addresses, sampler, floor_band_m, arkit}."""
+    floor_id, poll_s, silent_s, hold_s, max_s, addresses, sampler, floor_band_m, arkit}."""
     from . import scan_history as SH  # noqa: PLC0415
     scan = await SH.async_arkit_now(hass, msg["map_id"])
     if scan is None:
@@ -366,47 +512,56 @@ async def ws_walk_start(hass: HomeAssistant, connection, msg) -> None:
     if not scan["placed"]:
         return _no(connection, msg, "not_placed")
     dom = hass.data.get(DOMAIN, {})
-    found = DH.find(getattr(dom.get("presence_coordinator"), "data", None) or {}, msg["device_id"])
-    if found is None:
+    key = _device_key(dom, msg["device_id"])
+    if key is None:
         return _no(connection, msg, "unknown_device")
-    key = found[0]
     user = _user(connection)
     for w in list(_walks(hass).values()):
         if w.key == key:
             if w.user_id != user:
                 return _no(connection, msg, "busy")
-            _end(hass, w, "ended")                     # the same person starting again: the walk before ends unsaved
+            if w.saving:
+                return _no(connection, msg, "stopping")
+            _end(hass, w, "ended", why="replaced")    # the same person starting again: the walk before ends unsaved
     mdl = dom.get(DATA_MODEL)
-    bases = mdl.floor_base_elevations_m() if mdl is not None else {}
-    up = up_from(bases, scan["floor_id"], scan.get("top_m"))
+    band = floor_band(mdl.floor_base_elevations_m() if mdl is not None else {}, scan["floor_id"],
+                      _scan_raise(mdl, scan) if mdl is not None else 0.0, scan.get("top_m"))
     walk = Walk(hass, WALK_ID_PREFIX + os.urandom(4).hex(), user, key, scan)
     walk.sampler.tick()                                # its addresses' samplers on now, before the answer
     _walks(hass)[walk.id] = walk
     walk.task = hass.async_create_background_task(walk.run(), "padspan_ha LiDAR walk")
     connection.send_result(msg["id"], {"ok": True, "walk_id": walk.id, "map_id": scan["map_id"], "floor_id": scan["floor_id"],
-                                       "poll_s": POLL_S, "silent_poses": SILENT_POSES, "silent_s": walk.silent_s(),
-                                       "max_s": WALK_MAX_S, "addresses": walk.sampler.addresses, "sampler": walk.sampler.mode,
-                                       "floor_band_m": [0.0, up], "arkit": {k: scan[k] for k in (
-                                           "frame", "floor_y_m", "to_house", "placed", "map_id", "floor_id")}})
+                                       "poll_s": POLL_S, "silent_s": SILENT_S, "hold_s": HOLD_S, "max_s": WALK_MAX_S,
+                                       "addresses": walk.sampler.addresses, "sampler": walk.sampler.mode,
+                                       "floor_band_m": band, "arkit": _arkit(scan)})
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/walk_pose", vol.Required("walk_id"): id_text,
                                   vol.Required("t"): vol.All(vol.Coerce(float), _finite),
-                                  vol.Required("x"): vol.All(vol.Coerce(float), _coord),
-                                  vol.Required("y"): vol.All(vol.Coerce(float), _coord),
-                                  vol.Required("z"): vol.All(vol.Coerce(float), _coord),
-                                  vol.Required("yaw"): vol.All(vol.Coerce(float), _finite)})
+                                  vol.Optional("x"): vol.All(vol.Coerce(float), _coord),
+                                  vol.Optional("y"): vol.All(vol.Coerce(float), _coord),
+                                  vol.Optional("z"): vol.All(vol.Coerce(float), _coord),
+                                  vol.Optional("yaw"): vol.All(vol.Coerce(float), _finite),
+                                  vol.Optional("lost", default=False): bool})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_walk_pose(hass: HomeAssistant, connection, msg) -> None:
     """One pose of the walk's AR session (t: the phone's clock, unix seconds; x, y, z: the session's world, metres; yaw:
-    radians about +Y). {ok, poses}."""
+    radians about +Y), or lost: ARKit's tracking limited, no place to give: the app is there, and nothing is placed. {ok,
+    poses}."""
     w, why = _mine(hass, connection, msg["walk_id"])
     if w is None:
-        return _no(connection, msg, why)
-    if w.full:
-        w.last = time.monotonic()                      # the app is there: the walk waits for its stop
-        return _no(connection, msg, "too_long")
+        return _no(connection, msg, *why)
+    if w.saving:
+        return _no(connection, msg, "stopping")
+    w.heard()                                          # the app is there, whatever this pose is
+    if msg.get("lost"):
+        connection.send_result(msg["id"], {"ok": True, "poses": len(w.poses)})
+        return
+    if any(k not in msg for k in ("x", "y", "z", "yaw")):
+        return _no(connection, msg, "invalid_format")
+    if w.full or len(w.poses) >= POSES_MAX:
+        return _no(connection, msg, "too_long")        # the walk waits for its Stop
     w.add(msg["t"], msg["x"], msg["y"], msg["z"])
     connection.send_result(msg["id"], {"ok": True, "poses": len(w.poses)})
 
@@ -417,39 +572,63 @@ async def ws_walk_pose(hass: HomeAssistant, connection, msg) -> None:
 async def ws_walk_stop(hass: HomeAssistant, connection, msg) -> None:
     """End a walk and save it: its readings paired with its poses, laid on the house, and saved as calibration points
     marked as a LiDAR walk, at each spot and floor, after a backup. {ok, walk_id, saved, rooms, points, skipped, why,
-    poses, readings, receivers, cadence_s, clock_offset_s, floor_band_m, backup_id, heldout_before, heldout_seq}.
-    Asked again after it was saved: the same answer."""
+    poses, readings, receivers, cadence_s, carry_m, clock_offset_s, floor_id, floor_band_m, backup_id, heldout_seq}.
+    Asked again by its walker after it was saved: the same answer. Refused before anything is written (no_scan_world,
+    not_placed, not_ready, backup_failed): the walk kept as it was, for a Stop again."""
     done = _ended(hass).get(msg["walk_id"])
-    if done is not None and done.get("answer") is not None and msg["walk_id"] not in _walks(hass):
+    if done is not None and done.get("answer") is not None and done.get("user_id") == _user(connection) \
+            and msg["walk_id"] not in _walks(hass):
         connection.send_result(msg["id"], {**done["answer"], "again": True})
         return
     w, why = _mine(hass, connection, msg["walk_id"])
     if w is None:
-        return _no(connection, msg, why)
-    _end(hass, w, "stopping")
+        return _no(connection, msg, *why)
+    if w.saving:
+        return _no(connection, msg, "stopping")
+    w.saving = True
+    w.heard()
     try:
-        answer = await _async_save(hass, w)
+        ready = await _async_pair(hass, w)
+    except _Refused as e:
+        w.saving = False
+        return _no(connection, msg, e.code)
+    except Exception:
+        w.saving = False
+        _quiet_error("lidar_walk:pair")
+        raise
+    cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
+    try:
+        res = await cal.async_add_lidar_walk(ready["points"], w.id)
     except PointsChangeRefused:
-        _ended(hass)[w.id] = {"reason": "ended"}
+        w.saving = False
         return _no(connection, msg, "backup_failed")
-    except _NotReady:
-        _ended(hass)[w.id] = {"reason": "ended"}
-        return _no(connection, msg, "not_ready")
     except Exception:
         _quiet_error("lidar_walk:save")
-        _ended(hass)[w.id] = {"reason": "ended"}
+        _end(hass, w, "ended", why="failed")        # it may be written in part: never saved again over it
         raise
-    _ended(hass)[w.id] = {"reason": "saved", "answer": answer}
+    # Saved: from here a stop again hears so, whatever comes next.
+    answer: dict[str, Any] = {"ok": True, "walk_id": w.id, "saved": res["added"], "backup_id": res["backup_id"]}
+    _end(hass, w, "saved", answer)
+    try:
+        coord = hass.data.get(DOMAIN, {}).get("presence_coordinator")
+        seq = coord.heldout_rerun() if res["added"] and coord is not None and hasattr(coord, "heldout_rerun") else None
+        answer = _answer(w, ready, res, seq)
+        _ended(hass)[w.id]["answer"] = answer
+    except Exception:  # noqa: BLE001 — saved all the same: the short answer says so
+        _quiet_error("lidar_walk:answer")
     connection.send_result(msg["id"], answer)
 
 
-class _NotReady(Exception):
-    pass
+class _Refused(Exception):
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
 
 
-async def _async_save(hass: HomeAssistant, w: Walk) -> dict[str, Any]:
-    """The walk paired off the loop, each point put on a plan of its floor too (room_walk.plan_frac, as a room walk's:
-    never a scan), and saved in one go by CalibrationStore.async_add_lidar_walk, whose async_backup_first comes first."""
+async def _async_pair(hass: HomeAssistant, w: Walk) -> dict[str, Any]:
+    """The walk paired off the loop on the scan as it is placed now (refused, nothing written, where it no longer is),
+    each point put on a plan of its floor too (room_walk.plan_frac, as a room walk's: never a scan). {points, got, scan,
+    offset, band}."""
     from . import room_walk as RW  # noqa: PLC0415
     from . import scan_history as SH  # noqa: PLC0415
     from .fabric_refresh import innermost_on  # noqa: PLC0415
@@ -457,17 +636,24 @@ async def _async_save(hass: HomeAssistant, w: Walk) -> dict[str, Any]:
     dom = hass.data.get(DOMAIN, {})
     cal, mdl, fab = dom.get(DATA_CALIBRATION), dom.get(DATA_MODEL), dom.get(DATA_FABRIC)
     if cal is None or mdl is None:
-        raise _NotReady
-    scan = await SH.async_arkit_now(hass, w.scan["map_id"]) or w.scan     # the placement as it stands now, else at its start
+        raise _Refused("not_ready")
+    scan = await SH.async_arkit_now(hass, w.scan["map_id"])
+    if scan is None:
+        raise _Refused("no_scan_world")
+    if not scan["placed"]:
+        raise _Refused("not_placed")
     fl = scan["floor_id"]
-    up = up_from(mdl.floor_base_elevations_m(), fl, scan.get("top_m"))
+    bases, scan_raise = dict(mdl.floor_base_elevations_m() or {}), _scan_raise(mdl, scan)
+    heights = DH.Heights(copy.deepcopy(mdl.room_geometry_m() or {}), copy.deepcopy(mdl.room_meta() or {}))
+    at = surfaces(bases, fl, heights.raise_at, scan_raise, scan.get("top_m"))
     rooms = dict(fab.rooms_flat() or {}) if fab is not None and hasattr(fab, "rooms_flat") else {}
     inner, excluded = innermost_on(hass), cal.excluded_sources()
     offset = clock_offset(w.arrivals)
+    w.sampler.drain()                                  # the last second's packets too
     poses, timed = list(w.poses), {k: list(v) for k, v in w.sampler.timed.items()}
     got = await hass.async_add_executor_job(lambda: pair(
-        poses, timed, offset=offset or 0.0, to_house=scan["to_house"], floor_y=float(scan["floor_y_m"]), up_m=up, floor_id=fl,
-        room_at=lambda x, y: room_at(rooms, fl, x, y, inner) if rooms else "", excluded=excluded))
+        poses, timed, offset=offset or 0.0, to_house=scan["to_house"], floor_y=float(scan["floor_y_m"]), floor_id=fl,
+        room_at=lambda x, y: room_at(rooms, fl, x, y, inner) if rooms else "", surface=at, excluded=excluded))
     ms = dom.get(DATA_MAPS)
     maps = ms.list_maps() if ms is not None and hasattr(ms, "list_maps") else []
     pts = []
@@ -475,18 +661,22 @@ async def _async_save(hass: HomeAssistant, w: Walk) -> dict[str, Any]:
         on_plan = RW.plan_frac(maps, mdl.metres_to_map_frac, fl, p["x_m"], p["y_m"], p["room"]) if hasattr(mdl, "metres_to_map_frac") else None
         pts.append({**p, "device_id": w.key, "map_id": on_plan[0] if on_plan else "",
                     "x_frac": on_plan[1] if on_plan else 0.5, "y_frac": on_plan[2] if on_plan else 0.5})
-    coord = dom.get("presence_coordinator")
-    before = getattr(coord, "_heldout", None)
-    res = await cal.async_add_lidar_walk(pts, w.id)
-    seq = coord.heldout_rerun() if res["added"] and coord is not None and hasattr(coord, "heldout_rerun") else None
+    return {"points": pts, "got": got, "scan": scan, "offset": offset,
+            "band": floor_band(bases, fl, scan_raise, scan.get("top_m"))}
+
+
+def _answer(w: Walk, ready: dict, res: dict, seq: Any) -> dict[str, Any]:
+    """walk_stop's whole answer (the module's words). The held-out test's new run (heldout_seq) is its own: a walk's
+    points are test spots too, so its score is not set against the one before."""
+    got, pts, offset = ready["got"], ready["points"], ready["offset"]
     skipped = {k: v for k, v in got["skipped"].items() if v}
     return {"ok": True, "walk_id": w.id, "saved": res["added"], "rooms": sorted({p["room"] for p in pts} - {""}),
             "points": [{"x_m": p["x_m"], "y_m": p["y_m"], "room": p["room"], "device_height_m": p["device_height_m"],
                         "receivers": len(p["scanner_readings"])} for p in pts],
             "skipped": skipped, "why": {k: WHY[k] for k in skipped}, "poses": got["poses"], "readings": got["readings"],
-            "receivers": got["receivers"], "cadence_s": got["cadence_s"],
-            "clock_offset_s": round(offset, 3) if offset is not None else None, "floor_id": fl, "floor_band_m": [0.0, up],
-            "backup_id": res["backup_id"], "heldout_before": before, "heldout_seq": seq}
+            "receivers": got["receivers"], "cadence_s": got["cadence_s"], "carry_m": got["carry_m"],
+            "clock_offset_s": round(offset, 3) if offset is not None else None, "floor_id": ready["scan"]["floor_id"],
+            "floor_band_m": ready["band"], "backup_id": res["backup_id"], "heldout_seq": seq}
 
 
-WS_COMMANDS = (ws_walk_start, ws_walk_pose, ws_walk_stop)
+WS_COMMANDS = (ws_scan_arkit, ws_walk_start, ws_walk_pose, ws_walk_stop)

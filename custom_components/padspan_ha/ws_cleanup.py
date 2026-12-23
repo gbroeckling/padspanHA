@@ -24,7 +24,6 @@ from homeassistant.core import HomeAssistant
 
 from . import cleanup as cu
 from . import vacuum_import as vi
-from .lidar_walk import WALK_ID_PREFIX
 from .ws_common import id_text
 
 CODES = ("not_ready", "not_listed", "bad_action", "no_place", "no_date", "backup_failed", "not_found", "undone",
@@ -70,12 +69,8 @@ async def ws_cleanup_preview(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.async_response
 async def ws_cleanup_act(hass: HomeAssistant, connection, msg) -> None:
     """Keep, count less, move or delete a listed point, calibration backed up first."""
-    async def go():
-        # A LiDAR walk's removal needs no add-on: its points are the owner's walk, not the robot's evidence.
-        if msg["action"] != "keep" and not msg["point"].startswith(WALK_ID_PREFIX):
-            _gate(hass)
-        return await cu.async_act(hass, msg["point"], msg["action"])
-    await _answer(connection, msg, go())
+    # The add-on is asked for by the listed row's kind (cleanup.async_act): a LiDAR walk's removal needs none.
+    await _answer(connection, msg, cu.async_act(hass, msg["point"], msg["action"], gate=lambda: _gate(hass)))
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/cleanup_radio_act", vol.Required("source"): id_text,

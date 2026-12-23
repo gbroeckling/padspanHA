@@ -328,9 +328,11 @@ async def _backup(hass, note: str, keys: list[str]) -> str | None:
     return await _auto_backup(hass, note, keys, slot="cleanup", slot_keep=5)
 
 
-async def async_act(hass, pid: str, action: str) -> dict:
+async def async_act(hass, pid: str, action: str, gate=None) -> dict:
     """The owner's change to one listed point (after the card's preview and confirm): keep, less, move or delete,
-    each after a calibration backup, each with its Undo."""
+    each after a calibration backup, each with its Undo. gate(): the Robot vacuum add-on's (ws_cleanup), asked for a
+    change to a suspected point (its evidence is the robot's), never for keep or a LiDAR walk's removal (the owner's
+    own walk): told by the listed row's kind."""
     from .const import CALIBRATION_STORE_KEY  # noqa: PLC0415
     from . import vacuum_import as vi  # noqa: PLC0415
     if action not in ACTIONS:
@@ -340,6 +342,8 @@ async def async_act(hass, pid: str, action: str) -> dict:
     out = await async_check(hass)
     row = _find(out, pid, action)
     walk = row.get("kind") == LIDAR_WALK
+    if gate is not None and action != "keep" and not walk:
+        gate()
     if action == "keep":
         uid = _answered(st, {"kind": "point", "action": "keep", "row": pid, "label": row.get("label") or "",
                              "was": st["dismissed"].get(pid)})

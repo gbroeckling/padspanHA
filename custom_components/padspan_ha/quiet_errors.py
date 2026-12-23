@@ -305,6 +305,8 @@ guest_tags:refresh
 heldout:room_of
 house3d_heights:move_heights
 licence_homes:machine_id
+lidar_walk:answer
+lidar_walk:pair
 lidar_walk:save
 lidar_walk:tick
 lights_follow:area_entities
