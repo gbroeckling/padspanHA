@@ -2969,7 +2969,7 @@ class BeaconEngine:
             return
         if s is not None and len(s["pos"]) >= NATURAL_MIN_POS and s["pos"][-1][0] - s["pos"][0][0] >= NATURAL_STILL_S:
             self._read_in(s)                              # its room has its reading this clean (_room_step)
-            self.o["writing"].append(self._side_task(self._write_still(dict(s), s["lk"]), "padspan_ha beacon still"))
+            self.o["writing"].append(self._side_task(self._write_still(dict(s), s["lk"], self.o), "padspan_ha beacon still"))
             self._still = None
         self._drop_still()
         # The tag's readings while it stands: the stop sampler a reading uses (its every-packet callback, else each

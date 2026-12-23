@@ -922,6 +922,19 @@ def test_pauses_and_bigger_rooms_keep_clear_of_every_kept_cell(rig):
 
 # ── review round 3 (2026-12-22) ─────────────────────────────────────────────────────────────────────────────────
 
+def _robovac_2(rig: Rig, monkeypatch, beacon: dict, engine=None):
+    """A second robovac in the house (robot_fleet.loaded), its program's settings these."""
+    from custom_components.padspan_ha import robot_fleet
+    from custom_components.padspan_ha import vacuum_import as VI
+    vs2 = VI.VacuumStore.__new__(VI.VacuumStore)
+    vs2.hass, vs2.data, vs2.robot_id = rig.hass, VI._default_data(), "2"
+    vs2.data["robot"]["beacon"] = dict(beacon)
+    if engine is not None:
+        vs2._beacon = engine
+    monkeypatch.setattr(robot_fleet, "loaded", lambda hass: [rig.vs, vs2])
+    return vs2
+
+
 async def test_the_stairwell_reference_keeps_its_cadence_when_its_nearest_cell_is_set_aside(rig, monkeypatch):
     """A stair in the Pantry, its set-aside cell the nearest: the plan and the clean's write-up both take the nearest
     kept cell as the reference, so its time is stamped on the cell read, and the next clean finds it read (no reference
@@ -994,19 +1007,6 @@ def test_a_packet_at_the_boundary_of_two_rooms_counts_in_the_first_alone():
     assert a["packets"] == {"rx1": [-60.0, -61.0]} and b["packets"] == {"rx1": [-62.0]}
 
 
-def _robovac_2(rig: Rig, monkeypatch, beacon: dict, engine=None):
-    """A second robovac in the house (robot_fleet.loaded), its program's settings these."""
-    from custom_components.padspan_ha import robot_fleet
-    from custom_components.padspan_ha import vacuum_import as VI
-    vs2 = VI.VacuumStore.__new__(VI.VacuumStore)
-    vs2.hass, vs2.data, vs2.robot_id = rig.hass, VI._default_data(), "2"
-    vs2.data["robot"]["beacon"] = dict(beacon)
-    if engine is not None:
-        vs2._beacon = engine
-    monkeypatch.setattr(robot_fleet, "loaded", lambda hass: [rig.vs, vs2])
-    return vs2
-
-
 async def test_a_robovac_whose_program_is_off_sets_no_cell_aside(rig, monkeypatch):
     """The card shows "Also read small rooms" only while the program is on: one left on in a program turned off sets
     nothing aside for the house."""
@@ -1039,6 +1039,33 @@ async def test_a_switch_changed_on_one_robovac_replans_every_robovacs_open_clean
     rig.eng.o["plan"] = {"by_id": {}}
     await rig.eng.async_set({"small_rooms": False})
     assert rig.eng.o["plan"] is None and other.o["plan"] is None
+
+
+async def test_a_still_decided_on_a_cleans_last_tick_is_in_its_record_when_writing_takes_time(monkeypatch, tmp_path):
+    """Small rooms off, as on every house: a natural still decided on the clean's last tick, the clean over at once (no
+    dock listen), the still's write a real wait: the clean's record waits for it (origin/main's lists it only when the
+    write is done at once: tests/test_robot_beacon_switch_off.py)."""
+    rig = Rig(monkeypatch, tmp_path)
+    rig.robot.mode = "mop"
+    rig.buffer = lambda: [{"source": s, "rssi_samples": [rssi_at(*rig.tag_xy(), s)] * 10} for s in RX]
+    await _clean(rig, 12)
+    for _ in range(3):
+        await rig.tick(move=False)
+        await rig.drain()
+    real = rig.hass.async_add_executor_job
+
+    async def _slow(fn, *a):
+        for _ in range(50 if getattr(fn, "__name__", "") == "_write_sync" else 0):
+            await asyncio.sleep(0)
+        return await real(fn, *a)
+    rig.hass.async_add_executor_job = _slow
+    await rig.tick()                                            # it moves on: the still is decided
+    rig.robot.status, rig.robot.active = "idle", False
+    await rig.tick(move=False)                                  # the clean over one tick on
+    await rig.drain()
+    (s,) = await rig.records("still")
+    (o,) = await rig.records("outing")
+    assert s["id"] in o["stills"] and o["tag"][s["id"]] == "proven" and o["ended_by"] == "idle"
 
 
 # ── after a restart ─────────────────────────────────────────────────────────────────────────────────────────────
