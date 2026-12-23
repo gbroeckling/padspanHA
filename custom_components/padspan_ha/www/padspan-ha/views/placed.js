@@ -15,7 +15,8 @@
 //   o.placed_by    "points" | "receivers" | "map"  (presence_coordinator._placed): what placed it
 //   o.floor_split  true: its floor is unsure: the calibration points say another one than the receivers, or o.floor_or
 //   o.floor_or     [{floor_id, room}]: the rooms right above and below its room that the signal map never measured,
-//                  where that floor's receivers hear it as well as its own floor's
+//                  where that floor's receivers hear it as well as its own floor's (held: shown after 45 s of it, gone
+//                  a minute after it ends; presence_coordinator._floor_unsure_hold)
 //   o.radar_spot   true: a radar's distance set the spot shown, in the room Bluetooth chose (subzones.radar_overlay)
 //
 // Imports nothing but its words.
@@ -29,7 +30,10 @@ const colourOf = (pct) => (pct >= 60 ? GOOD : pct >= 30 ? FAIR : POOR);
 
 function unsureLine(o) {
   const alt = (Array.isArray(o.floor_or) ? o.floor_or : []).map((a) => a && a.room).filter(Boolean);
-  if (!alt.length || !o.room) return t("Floor unsure: your calibration points say another floor");
+  if (!alt.length) return t("Floor unsure: your calibration points say another floor");
+  // The rooms the map never measured, with no room of its own to name beside them: only where else it may be.
+  if (!o.room) return alt.length === 1 ? t("Floor unsure: maybe {other}", { other: alt[0] })
+    : t("Floor unsure: maybe {other} or {third}", { other: alt[0], third: alt[1] });
   return alt.length === 1 ? t("Floor unsure: {room} or {other}", { room: o.room, other: alt[0] })
     : t("Floor unsure: {room}, {other} or {third}", { room: o.room, other: alt[0], third: alt[1] });
 }

@@ -2,6 +2,8 @@
 "Floor unsure: your calibration points say another floor": "Verdieping onzeker: je kalibratiepunten zeggen een andere verdieping",
 "Floor unsure: {room} or {other}": "Verdieping onzeker: {room} of {other}",
 "Floor unsure: {room}, {other} or {third}": "Verdieping onzeker: {room}, {other} of {third}",
+"Floor unsure: maybe {other}": "Verdieping onzeker: misschien {other}",
+"Floor unsure: maybe {other} or {third}": "Verdieping onzeker: misschien {other} of {third}",
 "Matches your calibration points: {pct}%": "Past bij je kalibratiepunten: {pct}%",
 "Followed on your home's signal map": "Gevolgd op de signaalkaart van je huis",
 "By the map": "Via de kaart",

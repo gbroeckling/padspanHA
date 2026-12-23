@@ -173,8 +173,8 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         receivers; a move a shut door turned far, and a day a door with a
         sensor had another way beside it; with the signal map, the house's own devices
         placed and those of them shown "Floor unsure" because the rooms right above or below
-        theirs were never measured and that floor's receivers hear them as well, a poll each
-        (LOCATION_EVENTS); how many of the house's own devices its
+        theirs were never measured and that floor's receivers hear them as well, a poll each,
+        and how often that came or went (LOCATION_EVENTS); how many of the house's own devices its
         points placed, its receivers placed, its signal map placed, and whose
         floor the first two disagree on (health.placed_by); never a room, a receiver, a point or a device
     robots read through Home Assistant: that a robot's map camera held its
@@ -2062,10 +2062,11 @@ PARKED_OUTSIDE_EVENTS: frozenset[str] = frozenset(f"parked_outside:{w}" for w in
 # calibration was taken with other receivers, once a page load. closed_doors (closed_doors_are_walls, only while it and
 # positioning_room_connections are on): a move a door read shut turned from near to far, once per device, door and
 # closing (presence_coordinator._door_hold), and a day a door tied to a sensor had another way beside it, so shutting it
-# alone never turns a move far. floor_unsure (2026-12-22, the owner's pick), each poll while the signal map has a map:
-# the house's own devices with a spot, and those of them shown "Floor unsure" because most of their room lies under or
-# over rooms of the next floor that the map never measured, and that floor's receivers hear them as well as their own
-# floor's (presence_coordinator._placed): how often, of placed polls.
+# alone never turns a move far. floor_unsure (2026-12-22, the owner's pick), each poll while the signal map has a map
+# and the databases are not suspended: the house's own devices with a spot, those of them shown "Floor unsure" because
+# most of their room lies under or over rooms of the next floor that the map never measured, and that floor's receivers
+# hear them as well as their own floor's (presence_coordinator._placed): how often, of placed polls; and each time that
+# came or went for one of them (changed, presence_coordinator._floor_unsure_hold): how steady it is.
 # Counts and fixed words only, never a room, a receiver, a point, a door or a device.
 LOCATION_EVENTS: frozenset[str] = frozenset({
     "adaptive:moved", "adaptive:flicker", "adaptive:held_back",
@@ -2075,7 +2076,7 @@ LOCATION_EVENTS: frozenset[str] = frozenset({
     "auto_points_card:shown", "auto_points_card:stop", "auto_points_card:keep",
     "aged_points:none", "aged_points:some", "aged_points:half_up",
     "closed_doors:held", "closed_doors:not_alone",
-    "floor_unsure:placed", "floor_unsure:unmeasured",
+    "floor_unsure:placed", "floor_unsure:unmeasured", "floor_unsure:changed",
 })
 # The house's alarm on the Atlas's emergency button (views/alarm_panel.js, 2026-11-24): its controls shown (once per
 # page load, Bright or Pro, a house with an alarm_control_panel), an arm or a disarm Home Assistant took, and one it
@@ -3602,7 +3603,9 @@ def _positioning_now(coord) -> dict[str, int]:
             out["map"] = out.get("map", 0) + 1
         if v.get("placed_by") in ("points", "receivers"):
             out[v["placed_by"]] += 1
-            out["floor_split"] += v.get("floor_split") is True
+            # The points and the receivers on different floors only: "Floor unsure" where the signal map never measured
+            # (floor_or) is counted on its own (LOCATION_EVENTS floor_unsure:unmeasured).
+            out["floor_split"] += v.get("floor_split") is True and not v.get("floor_or")
     return out
 
 

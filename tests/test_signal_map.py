@@ -301,3 +301,29 @@ def test_any_floor_over_or_under_the_basement_too_where_most_of_the_room_is_stac
     m = _book(rooms, {"Suite"}, [0, 1, 2, 1])
     assert m.unmeasured_stacked(0.5, 0.5) == {"Suite": [(1, "Den")]}, "a measured basement: the room over it"
     assert _book(rooms, set(), [0, 1, 2, 1]).unmeasured_stacked(0.5, 0.5) == {}, "nothing measured: nothing to say"
+
+
+def _box(x0, x1, y0=0, y1=5):
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
+def test_over_a_room_is_what_the_nearest_storey_with_anything_there_has_over_each_part_of_it():
+    """A hall two storeys high: over most of it the loft, a storey further up; a gallery over the rest of it is the
+    nearest storey there. Each cell looks as far as the first storey with anything drawn over it."""
+    rooms = [("Hall", 0, _box(0, 8)), ("Gallery", 1, _box(0, 2)), ("Loft", 2, _box(0, 8))]
+    m = _book(rooms, {"Hall", "Gallery"}, [0, 1, 2])
+    assert m.unmeasured_stacked(0.5, 0.5) == {"Hall": [(2, "Loft")], "Gallery": [(2, "Loft")]}
+    m = _book(rooms, {"Hall"}, [0, 1, 2])
+    assert m.unmeasured_stacked(0.5, 0.5) == {"Hall": [(2, "Loft")]}, "the gallery unmeasured too, the loft over more"
+    m = _book([("Hall", 0, _box(0, 8)), ("Gallery", 1, _box(0, 6)), ("Loft", 2, _box(0, 8))], {"Hall", "Gallery"}, [0, 1, 2])
+    assert m.unmeasured_stacked(0.5, 0.5) == {"Gallery": [(2, "Loft")]}, \
+        "a measured gallery over most of the hall: only a quarter of it has the loft as the nearest thing over it"
+
+
+def test_a_part_of_a_room_counts_once_whatever_floors_share_the_storey_over_it():
+    """A garden on the main floor's storey, its patio drawn where the den is: a basement suite under both counts each
+    of its cells once. Den and patio cover three eighths of it, the kitchen (measured) the rest: not most of it."""
+    rooms = [("Suite", 0, _box(0, 8)), ("Den", 1, _box(0, 3)), ("Kitchen", 1, _box(3, 8)), ("Patio", 2, _box(0, 3))]
+    assert _book(rooms, {"Suite", "Kitchen"}, [0, 1, 1]).unmeasured_stacked(0.5, 0.5) == {}
+    m = _book(rooms, {"Suite"}, [0, 1, 1])
+    assert m.unmeasured_stacked(0.5, 0.5) == {"Suite": [(1, "Kitchen")]}, "the room over the most of it"

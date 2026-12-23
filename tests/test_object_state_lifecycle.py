@@ -77,6 +77,7 @@ OBJECT_STATE: frozenset[str] = frozenset({
     "_still",                           # positioning_stay_put: how long its signal has been the same (still_watch.py)
     "_floor_lead",                      # positioning_floor_choice: how clear its floor was (floor_choice.py)
     "_floor_heard",                     # this poll's loudest two per floor, for Floor unsure (presence_coordinator._placed)
+    "_floor_unsure",                    # ...and that Floor unsure, held (presence_coordinator._floor_unsure_hold)
     "_stairs_state",                    # positioning_stairs: when it was last at the stairs, a floor change waited on
     "_link_held",                       # positioning_room_connections: the room a move was last held back from
     "_door_turned",                     # closed_doors_are_walls: the closing a door last turned its move far for
@@ -96,6 +97,7 @@ LOCATION_STATE: frozenset[str] = frozenset({
     "_adaptive_last_vec", "_room_unsure", "_unsure_run", "_clear_run",
     "_room_floor_state", "_solve_floor", "_still", "_floor_lead", "_stairs_state",
     "_link_held",                       # positioning_room_connections: the room a move was last held back from
+    "_floor_unsure",                    # Floor unsure where the map never measured: which floor's receivers heard it
 })
 
 

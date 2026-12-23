@@ -84,11 +84,18 @@ def test_what_placed_the_house_s_own_devices():
             "c": {"room": "Den"}, "street": {"x_m": 1.0, "y_m": 1.0, "placed_by": "points"}}
     now = T._positioning_now(SimpleNamespace(data=data, is_identified_object=lambda k: k != "street"))
     assert now == {"positioned": 2, "outside": 0, "points": 1, "receivers": 1, "floor_split": 1}
+    # Floor unsure where the signal map never measured (floor_or) is not the points and the receivers disagreeing:
+    # floor_unsure:unmeasured counts it.
+    data["d"] = {"x_m": 1.0, "y_m": 1.0, "placed_by": "receivers", "floor_split": True,
+                 "floor_or": [{"floor_id": "upper", "room": "Office"}]}
+    now = T._positioning_now(SimpleNamespace(data=data, is_identified_object=lambda k: k != "street"))
+    assert now == {"positioned": 3, "outside": 0, "points": 1, "receivers": 2, "floor_split": 1}
 
 
 def test_floor_unsure_where_the_map_never_measured_is_counted_against_every_placed_poll(monkeypatch):
-    """presence_coordinator._note_steadiness, each poll while the signal map has a map: the house's own devices with a
-    spot, and those of them shown "Floor unsure" under or over rooms it never measured (floor_or)."""
+    """presence_coordinator._note_steadiness, each poll while the signal map has a map and the databases are not
+    suspended: the house's own devices with a spot, those of them shown "Floor unsure" under or over rooms it never
+    measured (floor_or), and how often that came or went for them (_floor_unsure_hold's count, handed over each poll)."""
     from custom_components.padspan_ha import presence_coordinator as pc
     got = []
     monkeypatch.setattr(T, "bump", lambda _h, name, n=1: got.append((name, n)) or True)
@@ -98,13 +105,47 @@ def test_floor_unsure_where_the_map_never_measured_is_counted_against_every_plac
     alt = [{"floor_id": "upper", "room": "Office"}]
     result = {"a": {"x_m": 1.0, "y_m": 1.0, "room": "Entry", "floor_or": alt}, "b": {"x_m": 2.0, "y_m": 1.0, "room": "Den"},
               "c": {"room": "Den"}, "street": {"x_m": 1.0, "y_m": 1.0, "room": "Entry", "floor_or": alt}}
+    coord._floor_unsure_flips = 3
     coord._note_steadiness(result)
     assert got == [], "no map: nothing"
     coord.signal.map = object()
     coord._note_steadiness(result)
-    assert got == [("floor_unsure:placed", 2), ("floor_unsure:unmeasured", 1)]
+    assert got == [("floor_unsure:placed", 2), ("floor_unsure:unmeasured", 1), ("floor_unsure:changed", 3)]
+    coord._floor_unsure_flips = 0
     coord._note_steadiness({k: v for k, v in result.items() if k != "a"})
-    assert got[2:] == [("floor_unsure:placed", 1)]
+    assert got[3:] == [("floor_unsure:placed", 1)]
+    coord._suspend_permanent = True
+    coord._note_steadiness(result)
+    assert got[4:] == [], "suspended: it is not said, so not counted either"
+
+
+def test_how_often_floor_unsure_came_or_went_is_handed_over_once():
+    """The count is the poll's: after it is handed over (or the report is off), the next poll starts from none."""
+    coord = fs.coordinator(fs.EVEN, {})
+    coord._floor_unsure_flips = 4
+    fs.walk(coord, fs.EVEN, [(10.0, (2.0, 2.0, "main"))])
+    assert coord._floor_unsure_flips == 0
+
+
+def test_the_report_page_and_the_summary_name_floor_unsure_s_three_counts():
+    import importlib.util
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location("telemetry_summary", root / "server" / "telemetry_summary.py")
+    summ = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(summ)
+    words = {e for e in T.LOCATION_EVENTS if e.startswith("floor_unsure:")}
+    assert {k for k, _name in summ._FLOOR_UNSURE} == words == {"floor_unsure:placed", "floor_unsure:unmeasured",
+                                                                "floor_unsure:changed"}
+    lines = summ.floor_unsure_section([
+        {"install_id": "a", "usage": {"floor_unsure:placed": 400, "floor_unsure:unmeasured": 6, "floor_unsure:changed": 2}},
+        {"install_id": "b", "usage": {"floor_unsure:placed": 600}}])
+    assert lines[0].startswith("Floor unsure") and any(ln.split()[-3:] == ["1000", "2", "installs"] for ln in lines)
+    assert any("came or went" in ln and ln.split()[-3:] == ["2", "1", "installs"] for ln in lines)
+    assert lines[-1] == "  shown so: 0.60 % of placed polls"
+    assert summ.floor_unsure_section([]) == ["Floor unsure where the signal map never measured (events; installs)",
+                                             "  none reported"]
+    T.assert_shareable({"schema": 1, "install_id": "8f0d0f7e-2c8f-4c8a-9d1c-0f2c3d4e5f60",
+                        "usage": {w: 1 for w in words}})
 
 
 def test_devices_the_signal_map_placed_are_in_the_report(monkeypatch):
