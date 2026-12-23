@@ -1214,7 +1214,7 @@ def _build() -> Generator[Any, Any, dict]:
     # a no-op while it is off). The whole build has been timed since 0.38.103,
     # and a third of the installs reporting take 1.4-18 s for it, all of them
     # with Bermuda — this says which part. Noted here, handed over at the end
-    # (_handover), as are the report's counts (_bumps).
+    # (_hand_over), as are the report's counts (_bumps).
     _timings: list[tuple[str, float]] = []
     _bumps: list[tuple[str, int]] = []
 
@@ -1222,8 +1222,8 @@ def _build() -> Generator[Any, Any, dict]:
         """A count for the opt-in report (telemetry.bump), handed over at the end."""
         _bumps.append((event, n))
 
-    # What the last step puts in hass.data[DOMAIN] (_handover), by key.
-    _handover: dict[str, Any] = {}
+    # What the last step (_hand_over) puts in hass.data[DOMAIN], by key.
+    _to_dom: dict[str, Any] = {}
     _phase_t = [time.perf_counter()]
     # The "ha" phase never stops for the loop, so this thread's CPU time over
     # it is PadSpan's own work: next to its wall time it says whether a slow
@@ -2231,7 +2231,7 @@ def _build() -> Generator[Any, Any, dict]:
             if settings.get("mac_rotation_bridging"):
                 # {fingerprint_str: {"canonical": canonical_id, "addr": last_addr, "ts": timestamp}}
                 _bridge_cache, _obj_store_br = yield _bridge_inputs
-                _handover[_BRIDGE_CACHE] = _bridge_cache
+                _to_dom[_BRIDGE_CACHE] = _bridge_cache
 
                 import time as _time_mod
                 _now_ts = _time_mod.time()
@@ -4509,7 +4509,7 @@ def _build() -> Generator[Any, Any, dict]:
             _quiet_error("snapshot:scanner_health")
             pass
         dom = hass.data.setdefault(DOMAIN, {})
-        dom.update(_handover)
+        dom.update(_to_dom)
         try:
             if _taken is not None:
                 _taken.hand_over(hass, _rows_set, _rows_gone, _save_history)
