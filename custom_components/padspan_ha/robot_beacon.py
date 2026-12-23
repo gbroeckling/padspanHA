@@ -1853,7 +1853,9 @@ class BeaconEngine:
             others = [(r["x"], r["y"]) for r in o["recs"] if r["stream"] != "survey"] + list(o.get("others_xy") or [])
             man.setdefault("survey", {})[fl] = P.extend_survey(
                 (man.get("survey") or {}).get(fl) or [], cands, others, P.room_areas(reached, rooms_flat, fl, innermost_on(self.hass)), o["id"])
-            ref = P.reference_cell(cands, stairs)
+            # The reference cell the plan reads (_plan_ctx), never a set-aside one: its time is that cell's.
+            aside = self._aside(man["survey"][fl], fl)
+            ref = P.reference_cell([c for c in cands if c["id"] not in aside], stairs)
             if ref:
                 was = (man.setdefault("reference", {}).get(fl) or {})
                 last = was.get("last") if was.get("cell") == ref else None
@@ -1908,7 +1910,7 @@ class BeaconEngine:
         cells = (man.get("survey") or {}).get(fl) or []
         survey = self.survey_kept(cells, fl)
         # A survey cell set aside (survey_kept) is no cell to pause at either: the readings there are points now.
-        aside = {c["id"] for c in cells} - {c["id"] for c in survey}
+        aside = self._aside(cells, fl)
         area = [c for c in cands if (not o["rooms"] or c["room"] in o["rooms"]) and c["id"] not in aside]
         data, outings, answers = S.split(await store.async_records())
         wob = S.wobble_m([r for r in data if self._ours(r)]).get(self._rid())
@@ -3117,6 +3119,11 @@ class BeaconEngine:
         except Exception:  # noqa: BLE001 — every cell kept clear of, as with the switch off
             _quiet_error("robot_beacon:survey_near")
             return survey
+
+    def _aside(self, cells: list, floor_id: str) -> set:
+        """The ids of this floor's survey cells set aside now (survey_kept): none to pause at, nor the stairwell's
+        reference (_plan_ctx and _grow alike, so a reference reading's time is the cell's it was read at)."""
+        return {c.get("id") for c in cells or ()} - {c.get("id") for c in self.survey_kept(cells, floor_id)}
 
     def survey_kept(self, cells: list, floor_id: str) -> list:
         """This floor's survey cells as the program uses them. With robot.beacon.small_rooms on, a cell whose centre lies

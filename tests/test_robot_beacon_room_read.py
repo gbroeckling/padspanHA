@@ -920,6 +920,40 @@ def test_pauses_and_bigger_rooms_keep_clear_of_every_kept_cell(rig):
     assert rig.eng._survey_near({"kind": "still", "truth": pantry}, cells) == cells
 
 
+# ── review round 3 (2026-12-22) ─────────────────────────────────────────────────────────────────────────────────
+
+async def test_the_stairwell_reference_keeps_its_cadence_when_its_nearest_cell_is_set_aside(rig, monkeypatch):
+    """A stair in the Pantry, its set-aside cell the nearest: the plan and the clean's write-up both take the nearest
+    kept cell as the reference, so its time is stamped on the cell read, and the next clean finds it read (no reference
+    pause again for REFERENCE_DAYS), where before every clean read it anew."""
+    from custom_components.padspan_ha import robot_beacon_plan as P
+    stair = [[[6.5, 0.0], [7.0, 0.0], [7.0, 0.5], [6.5, 0.5]]]
+    monkeypatch.setattr(rig.eng, "_stairs", lambda fl: stair)
+    rig.store.data["survey"] = {FLOOR: [_cell(PANTRY_CELL, "Pantry", 1)]}
+    rig.robot.mode = "vacuum"
+    monkeypatch.setattr(rb.P, "budget_ok", lambda paused_s, cleaning_s: True)
+    refs: list = []
+
+    def pick(here, st):                                         # a reading only where the reference is due, by its rule
+        refs.append(dict(st["reference"]))
+        due = here and P._stream_of(here, st, None, set(), [], check_heading=False) == "reference"
+        return {"stream": "reference", "cell": here["id"], "value": 1.0} if due else {"stream": None}
+    monkeypatch.setattr(rb.P, "pick", pick)
+    await _clean(rig, 30)
+    await _home(rig)
+    (p,) = await rig.records("pause")
+    ref = rig.store.data["reference"][FLOOR]
+    assert p["stream"] == "reference" and ref == {"cell": p["cell"], "last": p["ts"]} and p["cell"] != PANTRY_CELL
+    refs.clear()
+    rig.begin()
+    rig.mark()
+    for _ in range(30):
+        await rig.tick()
+        await rig.drain()
+    assert refs and all(r == {"cell": p["cell"], "last": p["ts"]} for r in refs)
+    assert len(rig.sent("pause")) == 1, "no reference reading due again"
+
+
 # ── after a restart ─────────────────────────────────────────────────────────────────────────────────────────────
 
 async def test_a_clean_cut_by_a_restart_still_gives_its_room_reading_its_point(rig):
