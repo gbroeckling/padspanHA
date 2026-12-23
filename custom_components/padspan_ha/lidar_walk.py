@@ -77,7 +77,7 @@ GAP_POSES = 1.5                       # two poses further apart than this many i
 SILENT_POSES = 30
 WALK_MAX_S = 3600.0                   # sampled for an hour at most (the app's walk design: an hour is ~7,200 poses)
 COORD_MAX_M = 10_000.0                # an AR session's metres: anything further from its start is no pose
-CODES = ("no_scan_world", "not_placed", "unknown_device", "busy", "not_found", "ended", "stopping", "too_long",
+CODES = ("no_scan_world", "not_placed", "unknown_device", "busy", "not_found", "ended", "stopping", "saved", "too_long",
          "backup_failed", "not_ready")
 WORDS = {
     "no_scan_world": "This plan is not a room scan PadSpan can walk on: scan the room with the PadSpan app first.",
@@ -87,6 +87,7 @@ WORDS = {
     "not_found": "There is no such walk.",
     "ended": "This walk has ended: no pose came for a while, so nothing of it was saved.",
     "stopping": "This walk is being saved.",
+    "saved": "This walk was saved: start a new one to walk again.",
     "too_long": "This walk is an hour long, the most a walk samples: stop it to save it.",
     "backup_failed": "The safety backup couldn't be made, so no calibration point was added.",
     "not_ready": "PadSpan is still loading.",
@@ -322,7 +323,7 @@ def _mine(hass: HomeAssistant, connection, walk_id: str) -> tuple[Walk | None, s
         return w, None
     done = _ended(hass).get(walk_id)
     if done is not None and w is None:
-        return None, "stopping" if done["reason"] == "stopping" else "ended" if done["reason"] == "ended" else "not_found"
+        return None, done["reason"] if done["reason"] in ("stopping", "saved") else "ended"
     return None, "not_found"
 
 

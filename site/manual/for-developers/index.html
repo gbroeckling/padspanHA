@@ -198,7 +198,7 @@ packets are sampled live from then on, on every address it uses. Answers <code>w
 Refused: <code>no_scan_world</code>, <code>not_placed</code>, <code>unknown_device</code>, <code>busy</code>.</li>
 <li><code>padspan_ha/walk_pose {walk_id, t, x, y, z, yaw}</code>: one pose, <code>t</code> on the phone's clock in unix seconds, <code>x y z</code>
 in the session's world in metres, <code>yaw</code> in radians about +Y. Answers <code>poses</code>. Send them as they are taken:
-the clocks' difference is taken from when they arrive. Refused: <code>not_found</code>, <code>ended</code>, <code>too_long</code>.</li>
+the clocks' difference is taken from when they arrive. Refused: <code>not_found</code>, <code>ended</code>, <code>saved</code>, <code>too_long</code>.</li>
 <li><code>padspan_ha/walk_stop {walk_id}</code>: answers <code>saved</code>, <code>rooms</code>, <code>points</code> (each <code>x_m</code>, <code>y_m</code>, <code>room</code>,
 <code>device_height_m</code>, <code>receivers</code>), <code>skipped</code> and <code>why</code> (<code>poses_below_floor</code>, <code>poses_above_floor</code>,
 <code>readings_without_pose</code>, <code>readings_off_floor</code>, <code>spots_too_few_readings</code>), <code>poses</code>, <code>readings</code>, <code>receivers</code>,

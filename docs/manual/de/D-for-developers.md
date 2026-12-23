@@ -152,7 +152,7 @@ PadSpan. Ihre Befehle sind nur für Administratoren, wie ein Raumscan.
   - `padspan_ha/walk_pose {walk_id, t, x, y, z, yaw}`: eine Pose, `t` auf der Uhr des Handys in Unix-Sekunden,
     `x y z` in der Welt der Sitzung in Metern, `yaw` in Radiant um +Y. Antwortet mit `poses`. Schick sie, sobald
     sie aufgenommen sind: Der Unterschied der Uhren wird daraus genommen, wann sie ankommen. Abgelehnt:
-    `not_found`, `ended`, `too_long`.
+    `not_found`, `ended`, `saved`, `too_long`.
   - `padspan_ha/walk_stop {walk_id}`: antwortet mit `saved`, `rooms`, `points` (je `x_m`, `y_m`, `room`,
     `device_height_m`, `receivers`), `skipped` und `why` (`poses_below_floor`, `poses_above_floor`,
     `readings_without_pose`, `readings_off_floor`, `spots_too_few_readings`), `poses`, `readings`, `receivers`,

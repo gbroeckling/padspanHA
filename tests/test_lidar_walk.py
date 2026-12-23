@@ -369,6 +369,8 @@ def test_a_walk_is_saved_after_a_backup_as_lidar_points_at_their_spots_and_floor
     assert reruns == [1] and out["heldout_seq"] == 1 and out["heldout_before"] == {"knn": {"rooms_right_pc": 60}}
     again = _call(LW.ws_walk_stop, h, conn, walk_id=start["walk_id"])
     assert again == {**out, "again": True} and len(cal.data["points"]) == len(before) + out["saved"], "never saved twice"
+    late = _call(LW.ws_walk_pose, h, conn, walk_id=start["walk_id"], t=poses[-1][0] + 0.5, x=0, y=0, z=0, yaw=0)
+    assert late["error"] == "saved", "a pose after the stop: the walk was saved"
 
 
 def test_a_walk_whose_app_goes_away_ends_with_nothing_saved(monkeypatch, tmp_path, disk):  # noqa: F811

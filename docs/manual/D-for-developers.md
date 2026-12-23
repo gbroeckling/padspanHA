@@ -141,7 +141,7 @@ Its commands are administrators' only, as a room scan is.
     Refused: `no_scan_world`, `not_placed`, `unknown_device`, `busy`.
   - `padspan_ha/walk_pose {walk_id, t, x, y, z, yaw}`: one pose, `t` on the phone's clock in unix seconds, `x y z`
     in the session's world in metres, `yaw` in radians about +Y. Answers `poses`. Send them as they are taken:
-    the clocks' difference is taken from when they arrive. Refused: `not_found`, `ended`, `too_long`.
+    the clocks' difference is taken from when they arrive. Refused: `not_found`, `ended`, `saved`, `too_long`.
   - `padspan_ha/walk_stop {walk_id}`: answers `saved`, `rooms`, `points` (each `x_m`, `y_m`, `room`,
     `device_height_m`, `receivers`), `skipped` and `why` (`poses_below_floor`, `poses_above_floor`,
     `readings_without_pose`, `readings_off_floor`, `spots_too_few_readings`), `poses`, `readings`, `receivers`,
