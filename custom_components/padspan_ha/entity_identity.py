@@ -154,25 +154,28 @@ def kept_entry(entity_ids: list[str], told_apart: bool) -> str:
     return min(entity_ids, key=lambda e: (len(e), e)) if told_apart else entity_ids[0]
 
 
-def _worked_out_saved(dev_reg: Any) -> dict[str, str]:
-    """{ID worked out from a key: that key's saved PadSpan ID}, for every key the device list holds: an entity named
-    after a worked-out ID before its thing was saved goes by the saved one."""
+def _saved_names(dev_reg: Any) -> dict[str, str]:
+    """{name: saved PadSpan ID} for every key the device list holds: a key of a moved kind as an entity's unique_id
+    spells it (uid_safe: one spelt so is that key's, whatever it held besides ":"), and the ID worked out from any
+    key (an entity named after it before its thing was saved goes by the saved one)."""
     out: dict[str, str] = {}
     for key in dev_reg.index_keys():
         pid = dev_reg.resolve(key)
         if pid and dev_reg.get(pid):
             out[key_padspan_id(key)] = str(pid)
+            if moved(key):
+                out[uid_safe(key)] = str(pid)
     return out
 
 
-def _padspan_id_for(dev_reg: Any, worked: dict[str, str], spelt: str) -> str | None:
-    """The PadSpan ID an entity whose unique_id spells `spelt` goes by now, or None to leave it as it is: for a key of
-    a moved kind, the one its thing goes by (padspan_id_of, the same answer alternates_of looks for); for an ID worked
-    out from a key that is saved now, the saved one."""
+def _padspan_id_for(dev_reg: Any, saved: dict[str, str], spelt: str) -> str | None:
+    """The PadSpan ID an entity whose unique_id spells `spelt` goes by now, or None to leave it as it is: a saved one
+    named so (_saved_names), else for a key of a moved kind the one its thing goes by (padspan_id_of, the same answer
+    alternates_of looks for)."""
     key = _key_of(spelt)
-    if key is not None:
-        return padspan_id_of(dev_reg, key) if moved(key) else None
-    return worked.get(spelt)
+    if key is not None and not moved(key):
+        return None
+    return saved.get(spelt) or (padspan_id_of(dev_reg, key) if key is not None else None)
 
 
 def move_to_padspan_ids(hass: Any, dev_reg: Any) -> dict[str, int]:
@@ -197,14 +200,14 @@ def move_to_padspan_ids(hass: Any, dev_reg: Any) -> dict[str, int]:
     from homeassistant.helpers import device_registry as dr  # noqa: PLC0415
     from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
     from .util import ha_devices  # noqa: PLC0415
-    worked = _worked_out_saved(dev_reg)
+    saved = _saved_names(dev_reg)
     out = {"renamed": 0, "aside": 0, "devices": 0}
     live = running_entities(hass)
     ents = er.async_get(hass)
     groups: dict[tuple[str, str], list[tuple[Any, str]]] = {}
     for entry in list(ents.entities.values()):
         m = _LABEL_UID.fullmatch(str(entry.unique_id or "")) if entry.platform == DOMAIN else None
-        pid = _padspan_id_for(dev_reg, worked, m[1]) if m else None
+        pid = _padspan_id_for(dev_reg, saved, m[1]) if m else None
         if not pid or entry.entity_id in live:
             continue
         new = f"padspan_ha__{uid_safe(pid)}__{m[2]}"

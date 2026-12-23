@@ -276,6 +276,18 @@ def test_a_thing_no_longer_saved_goes_by_the_id_worked_out_from_its_key(monkeypa
     assert run2()["renamed"] == 1 and ents2.uids() == {"device_tracker.phone": f"padspan_ha__{_PHONE}__tracker"}
 
 
+def test_a_saved_key_whose_spelling_reads_back_wrong_goes_by_its_own_device(monkeypatch):
+    """uid_safe turns a " " or "/" into "_" too, so a key that held one reads back with ":" there. A saved key spelt
+    as the unique_id spells it is that key's, as the platforms find it (alternates_of, by the key itself)."""
+    from custom_components.padspan_ha.entity_identity import alternates_of
+    key = "ble:name:hall tag"
+    ents, _devs, run = _move(monkeypatch, [("sensor.hall_tag_area", "padspan_ha__ble_name_hall_tag__area")],
+                             saved={_TAG: [key]})
+    assert run()["renamed"] == 1 and ents.uids() == {"sensor.hall_tag_area": f"padspan_ha__{_TAG}__area"}
+    house = MagicMock(data={DOMAIN: {DATA_DEVICE_REGISTRY: _padspan_list({_TAG: [key]})}})
+    assert _TAG in alternates_of(house, key, {"kind": "ble"})
+
+
 def test_back_from_an_older_version_its_second_entity_is_set_aside_not_deleted(monkeypatch):
     """Going back to a version before this one: it names the phone's entities after its IRK again, finds none, and
     makes a second set (device_tracker.phone_2) while the renamed ones stay unavailable. Updating again, the one on
