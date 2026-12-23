@@ -2031,12 +2031,6 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
         _secure_before = st.data.get("enhanced_security") is True
         await st.async_set(**payload)
 
-        # ── Enhanced security switched → every PadSpan entity shows its attributes as they now are, at once
-        # (entity_attributes.py): with it on, none of their radio data.
-        if (st.data.get("enhanced_security") is True) != _secure_before:
-            from . import entity_attributes  # noqa: PLC0415
-            entity_attributes.rewrite_all(hass)
-
         # ── Live Aboard turned on → its heights join the placement records
         # (house3d_heights.py: a no-op when there is nothing left to move).
         if msg.get("atlas_3d_enabled") is True:
@@ -2051,6 +2045,12 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                 await async_setup_panel(hass)
             except Exception as err:
                 _LOGGER.warning("The sidebar could not be changed: %s. Restart Home Assistant for the new choice to take effect", err)
+
+        # ── Enhanced security switched → every PadSpan entity shows its attributes as they now are, at once
+        # (entity_attributes.py): with it on, none of their radio data.
+        if (st.data.get("enhanced_security") is True) != _secure_before:
+            from . import entity_attributes  # noqa: PLC0415
+            entity_attributes.rewrite_all(hass)
 
         # ── A leak choice saved: "Not a leak sensor" ends its alarm at once,
         # quietly; a sensor now counted while wet latches (flood_latch.py). The
