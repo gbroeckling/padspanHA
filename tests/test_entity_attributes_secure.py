@@ -124,9 +124,9 @@ def _hass(on: bool | None) -> MagicMock:
 def _the_rest_of_the_house(monkeypatch):
     """A guest tag lent now, a guest staying, a power team: so every attribute shows."""
     monkeypatch.setattr(guest_tags, "tracker_attributes", lambda hass, obj: {
-        "guest_session": "s1", "guest_name": "Jennie", "guest_since": "2026-12-20T18:00:00+00:00",
+        "guest_session": "s1", "guest_name": "Robin", "guest_since": "2026-12-20T18:00:00+00:00",
         "guest_until": None, "guest_off_limits": ["Office"], "guest_in_off_limits": False})
-    guest_store = SimpleNamespace(active=lambda: [{"name": "Jennie", "pid": "p1", "live": {"present": True, "room": "Den"}}],
+    guest_store = SimpleNamespace(active=lambda: [{"name": "Robin", "pid": "p1", "live": {"present": True, "room": "Den"}}],
                                   tags=lambda: {"p1": {"label": "Guest tag"}})
     monkeypatch.setattr(guest_tags, "store_if_loaded", lambda hass: guest_store)
     colour = SimpleNamespace(view=lambda: {"light": "light.lamp", "power": None, "phase": "ready", "own_colour": False})
