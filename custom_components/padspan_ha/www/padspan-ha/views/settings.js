@@ -1612,7 +1612,7 @@ function _settingsPresence(ctx, el){
     ]),
     el("div", { class: "muted", style: "font-size:11px;margin-top:8px" },
       // A new install starts off; from 0.38.270 to 0.38.367 the first run turned it on (settings_store.py).
-      secAdmin ? t("Off for a new install. A home first set up on PadSpan 0.38.270 to 0.38.367 (November 19 to December 22, 2026) started with it on. Takes effect at once, no restart needed.") : t("Only an administrator can change this.")
+      secAdmin ? t("Off for a new install. A home first set up on PadSpan 0.38.270 to 0.38.367 (released from November 19, 2026) started with it on. Takes effect at once, no restart needed.") : t("Only an administrator can change this.")
     ),
   ]));
 
