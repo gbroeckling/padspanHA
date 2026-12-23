@@ -277,6 +277,12 @@ ENTITIES: list[dict] = [
             "room_unsure": "Only with **Mark a room as unsure when the signal is thin** on, and only while unsure: "
                            "`few_scanners` (fewer than 3 receivers hear it) or `far_fingerprint` (no calibration "
                            "point matches it well). The room is the one it had.",
+            "floor_unsure": "`true` only while its floor is unsure (the screens' **Floor unsure**): the calibration "
+                            "points put it on another floor than the receivers do, or, with the signal map on, most "
+                            "of its room lies under or over rooms of the next floor that the map never measured. The "
+                            "room is the one it has.",
+            "floor_unsure_or": "With `floor_unsure`, where the signal map never measured: the rooms right above or "
+                               "below its room, each `floor_id` and `room`, that it may be in as well.",
             "ibeacon_uuid": "An iBeacon's UUID.",
             "ibeacon_major": "An iBeacon's major number.",
             "ibeacon_minor": "An iBeacon's minor number.",
