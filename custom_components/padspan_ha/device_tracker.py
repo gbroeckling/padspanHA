@@ -35,6 +35,7 @@ from .const import DOMAIN, DATA_SETTINGS, DATA_DEVICE_REGISTRY
 from .geo_bridge import accuracy_from_confidence, metres_to_latlon
 from .presence_coordinator import PresenceCoordinator
 from .entity_identity import alternates_of, kept_device_info, pick_uid_key, registry_ready, uid_safe
+from .entity_attributes import shown_to_everyone
 from .presence_rules import device_away_timeout_s, is_away, room_or_outside
 from .quiet_errors import note as _quiet_error
 
@@ -344,7 +345,11 @@ class PadSpanDeviceTracker(CoordinatorEntity["PresenceCoordinator"], TrackerEnti
         # valid persistent state, not an error condition.
         return bool(self.coordinator.last_update_success and self.coordinator.data is not None)
 
+    # With Enhanced security on (entity_attributes.py): no address, PadSpan ID or signal. Home Assistant's own
+    # position attributes (latitude, longitude, gps_accuracy) are where it is, and stay.
     @property
+    @shown_to_everyone("age_s", "user_label", "home", "last_room", "guest_session", "guest_name", "guest_since",
+                       "guest_until", "guest_off_limits", "guest_in_off_limits")
     def extra_state_attributes(self) -> dict[str, Any]:
         obj = self._obj
         age = obj.get("age_s")

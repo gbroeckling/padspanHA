@@ -278,6 +278,7 @@ energy:stats
 energy:stop
 energy:tick
 energy:trace
+entity_attributes:rewrite
 entity_identity:kept_device_info
 entity_identity:pick_uid_key
 espresense_mqtt:on_device_message

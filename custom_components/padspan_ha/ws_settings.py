@@ -2028,7 +2028,14 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
             payload["followed_addrs"] = _follow_merge(st.data.get("followed_addrs") or [])
         _tel_before = bool(st.data.get("telemetry_enabled"))
         _admins_before = bool(st.data.get("panels_admin_only"))
+        _secure_before = st.data.get("enhanced_security") is True
         await st.async_set(**payload)
+
+        # ── Enhanced security switched → every PadSpan entity shows its attributes as they now are, at once
+        # (entity_attributes.py): with it on, none of their radio data.
+        if (st.data.get("enhanced_security") is True) != _secure_before:
+            from . import entity_attributes  # noqa: PLC0415
+            entity_attributes.rewrite_all(hass)
 
         # ── Live Aboard turned on → its heights join the placement records
         # (house3d_heights.py: a no-op when there is nothing left to move).

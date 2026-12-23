@@ -44,6 +44,7 @@ from .const import (
 from .presence_coordinator import PresenceCoordinator
 from .presence_rules import away_timeout_s, calc_distance as _calc_distance, device_away_timeout_s, room_or_outside
 from .entity_identity import alternates_of, kept_device_info, pick_uid_key, registry_ready, uid_safe
+from .entity_attributes import shown_to_everyone
 from .subzones import SubzoneEntityMixin, async_setup_entities as _subzone_entities
 from .quiet_errors import note as _quiet_error
 
@@ -336,7 +337,14 @@ class PadSpanAreaSensor(CoordinatorEntity[PresenceCoordinator], SensorEntity):
         # "not_home" is a valid state — going unavailable would break automations.
         return bool(self.coordinator.last_update_success and self.coordinator.data is not None)
 
+    # With Enhanced security on (entity_attributes.py): no address, PadSpan ID, iBeacon id, signal or receivers;
+    # of room_reason, its vote and which step chose the room, not that step's readings.
     @property
+    @shown_to_everyone("kind", "age_s", "home", "last_room", "room_confidence", "rssi_margin_confidence",
+                       "room_unsure", "num_addresses",
+                       "room_reason.votes_won", "room_reason.votes_needed", "room_reason.vote_window",
+                       "room_reason.gate_active", "room_reason.current_room_bias", "room_reason.source",
+                       "room_reason.room_held")
     def extra_state_attributes(self) -> dict[str, Any]:
         obj = self._obj
         age = obj.get("age_s")
@@ -474,6 +482,7 @@ class PadSpanDistanceSensor(CoordinatorEntity[PresenceCoordinator], SensorEntity
         return bool(self.coordinator.last_update_success and self.coordinator.data is not None)
 
     @property
+    @shown_to_everyone("age_s", "room")     # Enhanced security on: no signal, no transmit power
     def extra_state_attributes(self) -> dict[str, Any]:
         obj = self._obj
         age = obj.get("age_s")
@@ -565,6 +574,7 @@ class PadSpanScannerDistanceSensor(CoordinatorEntity[PresenceCoordinator], Senso
         return bool(self.coordinator.last_update_success and self.coordinator.data is not None)
 
     @property
+    @shown_to_everyone("age_s", "room")     # Enhanced security on: no signal, nor the receiver (often its address)
     def extra_state_attributes(self) -> dict[str, Any]:
         obj = self._obj
         rssi = (obj.get("_source_rssi") or {}).get(self._source)
@@ -648,6 +658,7 @@ class PadSpanOccupancySensor(CoordinatorEntity["PadSpanOccupancyCoordinator"], S
         return "people"
 
     @property
+    @shown_to_everyone("minimum", "maximum", "confidence", "known", "unknown", "people", "rooms")
     def extra_state_attributes(self) -> dict[str, Any]:
         d = self.coordinator.data or {}
         # Rooms carry evidence, not a second headcount: who is placed there,

@@ -35,7 +35,7 @@ from unittest.mock import MagicMock, patch
 
 import voluptuous as vol
 
-from custom_components.padspan_ha import guest_tags, perf_sampler, tell, vacation_mode
+from custom_components.padspan_ha import entity_attributes, guest_tags, perf_sampler, tell, vacation_mode
 from custom_components.padspan_ha import telemetry as T
 from custom_components.padspan_ha import ws_settings as WS
 from custom_components.padspan_ha.calibration_store import CalibrationStore
@@ -638,6 +638,7 @@ def _watched(box: dict[str, list[str]]) -> Iterator[None]:
             (vacation_mode, "refresh_status", note("Vacation Mode status entity re-read")),
             (guest_tags, "refresh", note("guest tags re-read")),
             (tell, "async_clear", note_async("Tell a person: what waited deleted")),
+            (entity_attributes, "rewrite_all", note("PadSpan's entities written again")),
             (WS, "entity_registry", fake_registry),
             (WS, "_invalidate_snapshot_cache", _invalidate),
             (WS, "get_bluetooth_live", lambda _hass: live),

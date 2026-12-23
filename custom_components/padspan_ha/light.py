@@ -17,6 +17,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .entity_attributes import shown_to_everyone
 from .power_team import EFFECT_ADAPTIVE, EFFECT_SLEEP, SIGNAL_TEAMS, Team, async_setup_power_teams, manager
 
 
@@ -149,6 +150,8 @@ class PadSpanTeamLight(LightEntity):
         return t.effect if t else None
 
     @property
+    @shown_to_everyone("padspan_power_team", "team_id", "power", "bulbs", "phase", "missing", "follows_the_day",
+                       "turns_off", "waking", "fading", "brightness_follows", "going_off", "colour_only")
     def extra_state_attributes(self) -> dict[str, Any]:
         t = self._team
         if not t:
