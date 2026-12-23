@@ -954,6 +954,46 @@ async def test_the_stairwell_reference_keeps_its_cadence_when_its_nearest_cell_i
     assert len(rig.sent("pause")) == 1, "no reference reading due again"
 
 
+async def test_the_next_small_room_has_the_samplers_whole_room_after_a_long_first_visit(rig, monkeypatch):
+    """A sampler keeps at most TIMED_MAX packets a receiver (40 here): the first room's long visit fills it, and the
+    next room's visit, on the same sampler, still gets its own (none before: it failed rx3)."""
+    from custom_components.padspan_ha import vacuum_sampler as VS
+    from tests import robot_beacon_rig as RIG
+    monkeypatch.setattr(VS, "TIMED_MAX", 40)
+
+    def poll(self):                                             # the real sampler's cap (vacuum_sampler.StopSampler._add)
+        x, y = self.rig.tag_xy()
+        for src in RX:
+            tt = self.timed.setdefault(src, [])
+            for dt in (0.0, 0.5):
+                if len(tt) < VS.TIMED_MAX:
+                    tt.append((self.rig.m + dt, rssi_at(x, y, src)))
+    monkeypatch.setattr(RIG.FakeSampler, "poll", poll)
+    _two_rooms(rig)
+    await _start(rig)
+    await _at(rig, 2.0, 1.0, 10.0)
+    for i in range(24):                                         # 24 places, 48 packets a receiver heard: 40 kept
+        await _at(rig, 4.2 + 0.07 * i, 1.0, 3.0)
+    for i in range(14):
+        await _at(rig, 6.3 + 0.1 * i, 1.0, 3.0)
+    for _ in range(10):
+        await _at(rig, 7.0, 2.5, 3.0)
+    a, b = await _room_reads(rig)
+    assert all(v[0][1] == 40 for v in a["readings"]["rx"].values())
+    # Its first 6 places (A's ROOM_OUT_S) heard nothing more, the sampler full; the 8 after it hand-over, two each.
+    assert b["truth"]["positions"] == 14 and all(v[0][1] == 16 for v in b["readings"]["rx"].values())
+    assert b["gates"]["rx3"] is True
+
+
+def test_a_packet_at_the_boundary_of_two_rooms_counts_in_the_first_alone():
+    sm = SimpleNamespace(timed_on=True, mode="every", timed={"rx1": [(10.0, -60.0), (11.5, -61.0), (13.0, -62.0)]})
+    a = {"sampler": sm, "mono": 10.0, "out": [(0.0, 13.0, None, (0.0, 0.0), None)], "gaps": [], "since": None}
+    b = {"sampler": sm, "mono": 13.0, "out": [], "gaps": [], "since": 11.5}              # A's cut: half-way, 11.5
+    rb.BeaconEngine._room_packets(a, False)
+    rb.BeaconEngine._room_packets(b, False)
+    assert a["packets"] == {"rx1": [-60.0, -61.0]} and b["packets"] == {"rx1": [-62.0]}
+
+
 # ── after a restart ─────────────────────────────────────────────────────────────────────────────────────────────
 
 async def test_a_clean_cut_by_a_restart_still_gives_its_room_reading_its_point(rig):

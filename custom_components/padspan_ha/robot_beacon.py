@@ -3218,8 +3218,15 @@ class BeaconEngine:
         if not go_on:
             return
         before = v["mono"] if len(run) == len(v["out"]) else v["out"][-len(run) - 1][1]
+        since = (before + run[0][1]) / 2
+        timed = getattr(sm, "timed", None)
+        if isinstance(timed, dict):
+            # The first room's packets are its own now (_room_end): the sampler keeps only the next room's, so they
+            # have its whole TIMED_MAX a receiver (a long first visit with a fast tag fills it).
+            for k in list(timed):
+                timed[k] = [pt for pt in timed[k] if pt[0] > since]
         self._room = {"room": b[0], "m2": b[1], "pos": [(t, xy[0], xy[1], a) for t, _m, _h, xy, a in run], "lk": lk,
-                      "mono": run[-1][1], "out": [], "gaps": [], "since": (before + run[0][1]) / 2, "sampler": sm}
+                      "mono": run[-1][1], "out": [], "gaps": [], "since": since, "sampler": sm}
 
     def _room_end(self, left: bool = False, hand: bool = False) -> dict | None:
         """The visit going is over: it, to be written as its room's reading (_room_write, or the clean's write-up when
@@ -3253,8 +3260,8 @@ class BeaconEngine:
 
     @staticmethod
     def _room_packets(v: dict, left: bool) -> None:
-        """A visit's packets, each heard while it was in its room (v["packets"], by receiver): from its start ("since",
-        a visit started on in another's sampler), none in a step outside ("gaps", from half-way before it to half-way
+        """A visit's packets, each heard while it was in its room (v["packets"], by receiver): after its start ("since",
+        a visit started on in another's sampler, whose own end, "cut", takes a packet at the very boundary), none in a step outside ("gaps", from half-way before it to half-way
         after), none after it left ("cut": half-way from its last place inside to its first outside, at its last place
         where it is left). strict: any of those applied, so nothing else may stand in for them (_write_still)."""
         sm = v.get("sampler")
@@ -3262,7 +3269,7 @@ class BeaconEngine:
         since, gaps = v.get("since"), v.get("gaps") or []
 
         def inside(t: float) -> bool:
-            return (since is None or t >= since) and (cut is None or t <= cut) and not any(g0 <= t <= g1 for g0, g1 in gaps)
+            return (since is None or t > since) and (cut is None or t <= cut) and not any(g0 <= t <= g1 for g0, g1 in gaps)
         timed = getattr(sm, "timed", None) if sm is not None and getattr(sm, "timed_on", False) else None
         v["packets"] = {str(k): [r for t, r in pairs if inside(float(t))] for k, pairs in timed.items()} \
             if isinstance(timed, dict) else None
