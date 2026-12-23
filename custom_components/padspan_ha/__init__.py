@@ -897,8 +897,12 @@ async def async_remove_config_entry_device(hass: HomeAssistant, entry: ConfigEnt
     from .entity_identity import stable_uid_key  # noqa: PLC0415
     coord = hass.data.get(DOMAIN, {}).get("presence_coordinator")
     for key, obj in ((getattr(coord, "data", None) or {}) if coord else {}).items():
-        if isinstance(obj, dict) and obj.get("user_label") and stable_uid_key(hass, key, obj) in ids:
-            return False
+        if isinstance(obj, dict) and obj.get("user_label"):
+            # The id its entities name their device by now, or one the device held from before (kept_device_info).
+            held = (obj.get("padspan_id") or obj.get("canonical_id") or obj.get("address")
+                    or obj.get("entity_id") or key)
+            if {stable_uid_key(hass, key, obj), held} & ids:
+                return False
     return True
 
 
