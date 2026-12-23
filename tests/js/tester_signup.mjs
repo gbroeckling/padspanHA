@@ -361,6 +361,134 @@ await check("a confirmed withdraw clears it, and with the report off the section
   assert(T.testerSection(h.ctx, false) === null, "section still shown with the report off");
 });
 
+// ── leaving early, and free offers in a row (the owner, 2026-12-06 and 2026-12-22) ────────────────────────────
+const ON_TERMS = { ...SIGNED, record: { ...SIGNED.record, leave_terms: true } };
+const NEW_END = { change: true, expires_at: "2027-01-05 12:00:00" };
+async function stopWith(h, status) {
+  const said = [];
+  const real = globalThis.confirm;
+  globalThis.confirm = (m) => { said.push(String(m)); return h.yes !== false; };
+  try {
+    h.ctx.state._tester = { status, loading: false, loadError: "", open: false, form: null, preview: null, problems: [], busy: false };
+    find(T.testerSection(h.ctx, false), "withdraw").click();
+    await settle();
+  } finally { globalThis.confirm = real; }
+  return said;
+}
+await check("the deal is said before signing up: on the invite and above the consent, never on an update", () => {
+  const h = makeCtx({});
+  h.ctx.state._tester = { status: NOT_SIGNED, loading: false, loadError: "", open: false, form: null, preview: null, problems: [], busy: false };
+  const invite = T.testerSection(h.ctx, true);
+  assert(/within 2 weeks of signing up, your tester key ends 2 weeks after you stop/.test(text(find(invite, "terms"))), "no terms on the invite");
+  const form = openForm(makeCtx({}));
+  const terms = find(form, "terms");
+  assert(terms && /90 days after you stop/.test(text(terms)), "no terms in the form");
+  const all = [...form.querySelectorAll("[data-tester]")].map(n => n.getAttribute("data-tester"));
+  assert(all.indexOf("terms") < all.indexOf("consent"), "the terms come after the consent box");
+  assert(!find(openForm(makeCtx({}), SIGNED), "terms"), "new terms shown to an update");
+  const off = makeCtx({});
+  off.ctx.state.settings.offer_tester = false;
+  off.ctx.state._tester = { status: NOT_SIGNED, loading: false, loadError: "", open: false, form: null, preview: null, problems: [], busy: false };
+  assert(!find(T.testerSection(off.ctx, true), "terms"), "terms shown with the offer off");
+});
+await check("on the terms, Stop says the key's new end first, and the toast says it after", async () => {
+  const h = makeCtx({ reportOn: false, signedFlag: true, answers: {
+    "padspan_ha/tester_leave_preview": () => ({ key: NEW_END }),
+    "padspan_ha/tester_withdraw": () => ({ ok: true, key: NEW_END, status: { signed_up: false, record: null, setup: LINES } }) } });
+  const said = await stopWith(h, ON_TERMS);
+  assert(JSON.stringify(h.calls.map(c => c.type)) === '["padspan_ha/tester_leave_preview","padspan_ha/tester_withdraw"]', JSON.stringify(h.calls));
+  assert(said.length === 1 && /^Stop being a tester\?/.test(said[0]) && /your tester key then ends on .*2027/.test(said[0]), said[0]);
+  assert(h.toasts.some(t => /no longer a tester/.test(t.m) && /now ends on .*2027/.test(t.m) && !t.err), JSON.stringify(h.toasts));
+});
+await check("on the terms, Cancel at the confirm withdraws nothing", async () => {
+  const h = makeCtx({ answers: { "padspan_ha/tester_leave_preview": () => ({ key: NEW_END }) } });
+  h.yes = false;
+  await stopWith(h, ON_TERMS);
+  assert(!h.calls.some(c => c.type === "padspan_ha/tester_withdraw") && h.ctx.state._tester.status.signed_up === true, JSON.stringify(h.calls));
+});
+await check("on the terms, each answer the confirm can get", async () => {
+  // The server says only whether the key changes and, if it does, its new end (round 3, B2): a key that stays (2 months
+  // or more, a sign-up that got no key of its own, anything else) reads alike, with no date.
+  const cases = [[{ key: { change: false, expires_at: "" } }, /Your tester key stays as it is\./],
+    [{ key: { change: false, expires_at: "2027-12-22 00:00:00" } }, /Your tester key stays as it is\./],
+    [null, /could not say your date just now/]];
+  for (const [answer, words] of cases) {
+    const h = makeCtx({ answers: { "padspan_ha/tester_leave_preview": () => { if (!answer) throw { code: "network", message: "x" }; return answer; } } });
+    h.yes = false;
+    const said = await stopWith(h, ON_TERMS);
+    assert(words.test(said[0]), said[0]);
+  }
+});
+await check("a sign-up from before the terms: Stop asks nothing first and says nothing of the key", async () => {
+  const h = makeCtx({ answers: { "padspan_ha/tester_withdraw": () => ({ ok: true, status: { signed_up: false, record: null, setup: LINES } }) } });
+  const said = await stopWith(h, SIGNED);
+  assert(h.calls.length === 1 && !/tester key/.test(said[0]), said[0]);
+  assert(h.toasts.some(t => t.m === "You're no longer a tester — your sign-up was deleted."), JSON.stringify(h.toasts));
+});
+await check("Stop waits while it asks what leaving does: busy, and a second press asks nothing more", async () => {
+  let release;
+  const pending = new Promise(r => { release = r; });
+  const h = makeCtx({ answers: { "padspan_ha/tester_leave_preview": () => pending.then(() => ({ key: NEW_END })) } });
+  const said = [];
+  const real = globalThis.confirm;
+  globalThis.confirm = (m) => { said.push(String(m)); return false; };
+  try {
+    h.ctx.state._tester = { status: ON_TERMS, loading: false, loadError: "", open: false, form: null, preview: null, problems: [], busy: false };
+    const first = find(T.testerSection(h.ctx, false), "withdraw");
+    first.click();
+    await settle();
+    const box = T.testerSection(h.ctx, false);
+    const stop = find(box, "withdraw");
+    assert(stop.disabled === true && /Checking/.test(text(stop)) && find(box, "update").disabled === true, text(stop));
+    assert(h.renders() >= 1, "not drawn busy");
+    first.click();                                        // pressed again while it asks
+    await settle();
+    release();
+    await settle();
+    assert(h.calls.filter(c => c.type === "padspan_ha/tester_leave_preview").length === 1, JSON.stringify(h.calls));
+    assert(said.length === 1 && /2027/.test(said[0]), JSON.stringify(said));
+    const after = find(T.testerSection(h.ctx, false), "withdraw");
+    assert(after.disabled !== true && text(after) === "Stop being a tester", text(after));
+  } finally { globalThis.confirm = real; }
+});
+await check("a sign-up says it showed the early-leave terms; an update, or a form without them, never does", async () => {
+  const h = makeCtx({ answers: { "padspan_ha/tester_signup": () => ({ ok: true, action: "signup", status: SIGNED }) } });
+  let box = openForm(h);
+  type(box, "email", "tester@example.com");
+  setBox(box, "consent", true);
+  find(box, "send").click();
+  await settle();
+  const sent = h.calls.find(c => c.type === "padspan_ha/tester_signup");
+  assert(sent && sent.terms_shown === true, JSON.stringify(sent));
+  const u = makeCtx({ answers: { "padspan_ha/tester_signup": () => ({ ok: true, action: "update", status: SIGNED }) } });
+  box = openForm(u, SIGNED);
+  setBox(box, "consent", true);
+  find(box, "send").click();
+  await settle();
+  const upd = u.calls.find(c => c.type === "padspan_ha/tester_signup");
+  assert(upd && upd.terms_shown === false, JSON.stringify(upd));
+  assert(T.testerMessage({ ...GOOD }, LINES).terms_shown === false, "a form that never drew the terms says it did");
+  // The same views without pro_invite.js, as when it fails to load: no terms drawn, so the sign-up is on the old terms.
+  const { mkdtempSync, readdirSync, copyFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const dir = mkdtempSync(join(tmpdir(), "tester-no-invite-"));
+  try {
+    for (const f of readdirSync(VIEWS)) if (f.endsWith(".js") && f !== "pro_invite.js") copyFileSync(join(VIEWS, f), join(dir, f));
+    const T2 = await import(pathToFileURL(join(dir, "tester_signup.js")).href);
+    const n = makeCtx({ answers: { "padspan_ha/tester_signup": () => ({ ok: true, action: "signup", status: SIGNED }) } });
+    n.ctx.state._tester = { status: NOT_SIGNED, loading: false, loadError: "", open: false, form: null, preview: null, problems: [], busy: false };
+    find(T2.testerSection(n.ctx, true), "open").click();
+    box = T2.testerSection(n.ctx, true);
+    assert(!find(box, "terms"), "terms drawn without pro_invite.js");
+    type(box, "email", "tester@example.com");
+    setBox(box, "consent", true);
+    find(box, "send").click();
+    await settle();
+    const alone = n.calls.find(c => c.type === "padspan_ha/tester_signup");
+    assert(alone && alone.terms_shown === false, JSON.stringify(alone));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 // ── inside the report's card ─────────────────────────────────────────────────
 function settingsCtx({ reportOn, signedFlag, admin }) {
   const h = makeCtx({ admin, reportOn, signedFlag, answers: { "padspan_ha/tester_status": () => NOT_SIGNED } });

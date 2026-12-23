@@ -29,6 +29,7 @@ Starting a trial, entering a key and signing up as a tester need a Home Assistan
 - [When a key or a trial ends](#when-a-key-or-a-trial-ends)
 - [Get Pro free by testing it](#get-pro-free-by-testing-it)
 - [Invites](#invites)
+- [At most 2 free offers in a row](#at-most-2-free-offers-in-a-row)
 - [Kiosk screens](#kiosk-screens)
 - [Just want one thing? The add-ons](#just-want-one-thing-the-add-ons)
 
@@ -330,6 +331,18 @@ what goes, and **Stop being a tester** withdraws your sign-up at any time. The R
 [Become a tester](../README.md#become-a-tester-separate-from-the-usage-report) section explains
 exactly what is sent and kept.
 
+Leaving early is part of the deal, and the card and the sign-up say so before you sign up:
+
+| You stop being a tester | Your tester key ends |
+|---|---|
+| within 2 weeks of signing up | 2 weeks after you stop |
+| from 2 weeks to 2 months after signing up | 90 days after you stop |
+| 2 months or more after signing up | when it was always going to |
+
+It never ends later than it would have, and days your key already had before (a trial's) are kept.
+**Stop being a tester** shows the new end date before you confirm, and the key's email gets a
+one-line note of it. A sign-up made before these terms keeps the terms it was made on.
+
 ## Invites
 
 Now and then, an install that sends the usage report gets an invite to **a free year of PadSpan
@@ -342,6 +355,19 @@ stays on for the free year: it can't be turned off while the year runs. The choi
 
 Nothing is sent unless you press one of those buttons. The website lists the other ways to get a
 free year: [padspan.traks.ca/#pro-free](https://padspan.traks.ca/#pro-free).
+
+## At most 2 free offers in a row
+
+The free offers are the 90-day trial, a tester's key, an invite's free year, and a free year the
+developer gives by hand. An email address can take at most 2 of them in a row, and so can a home
+(one Home Assistant). Buying any PadSpan key, Pro or an add-on, with that email or on that home starts
+the count again. Past 2, the trial card, the invite card or the licence card says so in one line, and
+nothing is issued. A tester sign-up past 2 is kept and answered like any other, but its tester key does
+not go out by itself: the developer decides, and writes to you.
+
+To count them, the licence server keeps a record of each free offer and each paid key: the email, the
+licence ID, the home (a one-way hash of Home Assistant's instance ID) and the dates, for as long as it
+keeps the licence records.
 
 ## Kiosk screens
 

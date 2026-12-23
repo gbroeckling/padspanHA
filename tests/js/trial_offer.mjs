@@ -245,6 +245,29 @@ await check("the server says no: the reason stays, the form stays, counted as fa
   assert(h.started() === 0, "onStarted called on a refusal");
 });
 
+await check("a free_offers_used refusal in the panel's words; without pro_invite.js the card still works, in the server's", async () => {
+  const words = async (TM) => {
+    const h = makeHost({ answer: { ok: false, status: "free_offers_used", message: "The server's own words." } });
+    const card = TM.trialOfferCard(h.host, "settings", { buy: false });
+    type(card, "someone@example.com");
+    find(card, "start").click();
+    await settle();
+    return find(TM.trialOfferCard(h.host, "settings", { buy: false }), "error").textContent;
+  };
+  const said = await words(T);
+  assert(/already had 2 free PadSpan offers in a row/.test(said), said);
+  // The same views without pro_invite.js, as when it fails to load: the card loads and works.
+  const { mkdtempSync, readdirSync, copyFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const dir = mkdtempSync(join(tmpdir(), "trial-no-invite-"));
+  try {
+    for (const f of readdirSync(VIEWS)) if (f.endsWith(".js") && f !== "pro_invite.js") copyFileSync(join(VIEWS, f), join(dir, f));
+    const T2 = await import(pathToFileURL(join(dir, "trial_offer.js")).href);
+    const alone = await words(T2);
+    assert(alone === "The server's own words.", alone);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 await check("a network failure is a failure too, and nothing retries by itself", async () => {
   const h = makeHost({ answer: () => { throw { code: "network", message: "Could not reach the licence server." }; } });
   const card = T.trialOfferCard(h.host, "placement");

@@ -34,6 +34,17 @@ only the ticked ones go.
 Withdrawing sends {action: "withdraw", tester_id}; the record here is cleared
 only once the server says it has deleted its copy, so the id that can reach
 the server's copy is never lost while that copy may still exist.
+
+Leaving early (the owner, 2026-12-06 and 2026-12-22): a first sign-up says
+leave_terms: 1 only when its form says it showed the terms (terms_shown: a
+tester key ends 2 weeks after leaving within 2 weeks of signing up, 90 days
+after within 2 months). A tab opened before them, or a form whose terms could
+not load, sends none, so its sign-up is on the old terms. tester.php keeps them
+with the sign-up for good and says so (leave_terms in its answer), and this
+record keeps that. "Stop being a tester"
+on those terms first asks what leaving does to the key (leave_preview, which
+changes nothing), so the confirm can say its new end; the withdrawal's answer
+says the end it got.
 """
 
 from __future__ import annotations
@@ -361,6 +372,7 @@ def clean_form(form: dict[str, Any], known_setup: Iterable[str]) -> tuple[dict[s
         "interests_other": other, "notes": notes, "timezone": timezone,
         "setup_keys": setup_keys, "setup_off": [k for k in known if k not in setup_keys],
         "consent": form.get("consent") is True, "link_reports": bool(form.get("link_reports")),
+        "terms_shown": form.get("terms_shown") is True,
     }
     return clean, problems
 
@@ -389,6 +401,10 @@ def build_body(hass: HomeAssistant, clean: dict[str, Any], *, action: str, teste
         body["notes"] = clean["notes"]
     if clean.get("timezone"):
         body["timezone"] = clean["timezone"]
+    if action == "signup" and clean.get("terms_shown") is True:
+        # The form drew the early-leave terms (tester_signup.js says so): a first sign-up is made on them. Without its
+        # word (an older open tab, or terms that could not load) it is made on the old terms.
+        body["leave_terms"] = 1
     if clean.get("link_reports"):
         st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
         install_id = str(((st.data if st else {}) or {}).get("telemetry_install_id") or "")
@@ -401,9 +417,10 @@ def _encode(body: dict[str, Any]) -> bytes:
     return json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
-async def _post(hass: HomeAssistant, body: dict[str, Any]) -> None:
+async def _post(hass: HomeAssistant, body: dict[str, Any]) -> dict[str, Any]:
     """One POST to TESTER_URL, and only there. Raises TesterError unless the
-    server answered {"ok": true}. Never retried, never queued."""
+    server answered {"ok": true}; returns that answer. Never retried, never
+    queued."""
     data = _encode(body)
     if len(data) > MAX_BYTES:
         raise TesterError("too_long", "That is too long to send (over 4 KB) — please shorten your notes.")
@@ -424,7 +441,7 @@ async def _post(hass: HomeAssistant, body: dict[str, Any]) -> None:
         raise TesterError("network", "Could not reach padspan.traks.ca. Nothing is retried by itself — "
                                      "try again later.") from None
     if 200 <= status < 300 and isinstance(reply, dict) and reply.get("ok") is True:
-        return
+        return reply
     said = reply.get("error") if isinstance(reply, dict) else None
     said = _one_line(said)[:200] if isinstance(said, str) else ""
     raise TesterError("refused", f"padspan.traks.ca did not accept it ({said or f'HTTP {status}'}).")
@@ -492,7 +509,7 @@ async def sign_up(hass: HomeAssistant, form: dict[str, Any]) -> str:
         await st.async_set(**{SETTINGS_KEY: {**rec, "tester_id": tester_id}})
     action = "update" if signed_up(rec) else "signup"
     body = build_body(hass, clean, action=action, tester_id=tester_id, lines=lines)
-    await _post(hass, body)
+    reply = await _post(hass, body)
     now = _now_iso()
     await st.async_set(**{SETTINGS_KEY: {
         "tester_id": tester_id,
@@ -501,15 +518,44 @@ async def sign_up(hass: HomeAssistant, form: dict[str, Any]) -> str:
         "notes": clean["notes"], "timezone": clean["timezone"],
         "setup_off": clean["setup_off"], "linked": "link_install_id" in body,
         "signed_up_at": rec.get("signed_up_at") or now, "updated_at": now,
+        # The early-leave terms, as the server keeps them with the sign-up (never moved by an update).
+        **({"leave_terms": True} if reply.get("leave_terms") is True or rec.get("leave_terms") is True else {}),
     }})
     return action
 
 
-async def withdraw(hass: HomeAssistant) -> None:
-    """Ask the server to delete the sign-up; clear it here only once it has."""
+async def withdraw(hass: HomeAssistant) -> dict[str, Any]:
+    """Ask the server to delete the sign-up; clear it here only once it has.
+    Returns what the server said of the tester key ({} when nothing): on the
+    early-leave terms {"key": {"change", "expires_at"}}, expires_at only when
+    change is true ("" else), key None when it could not be shortened (the
+    developer is told)."""
     st = _settings(hass)
     rec = record(hass)
     tester_id = str(rec.get("tester_id") or "")
+    reply: dict[str, Any] = {}
     if _UUID_RE.fullmatch(tester_id):
-        await _post(hass, {"schema": SCHEMA, "action": "withdraw", "tester_id": tester_id})
+        reply = await _post(hass, {"schema": SCHEMA, "action": "withdraw", "tester_id": tester_id})
     await st.async_set(**{SETTINGS_KEY: {}})
+    return {"key": _key_answer(reply.get("key"))} if reply.get("leave_terms") is True else {}
+
+
+def _key_answer(k: Any) -> dict[str, Any] | None:
+    """The licence server's word on the tester key, as tester.php passes it on: whether it changes and, only when it
+    does, its new end ("" else). Nothing about why not."""
+    if not isinstance(k, dict):
+        return None
+    change = k.get("change") is True
+    return {"change": change, "expires_at": _one_line(k.get("expires_at"))[:19] if change else ""}
+
+
+async def leave_preview(hass: HomeAssistant) -> dict[str, Any]:
+    """What "Stop being a tester" would do to the tester key, changing nothing:
+    {"key": ...} as withdraw() returns it. A sign-up from before the terms asks
+    nothing ({}): leaving changes nothing about its key."""
+    rec = record(hass)
+    tester_id = str(rec.get("tester_id") or "")
+    if not (signed_up(rec) and rec.get("leave_terms") is True and _UUID_RE.fullmatch(tester_id)):
+        return {}
+    reply = await _post(hass, {"schema": SCHEMA, "action": "leave_preview", "tester_id": tester_id})
+    return {"key": _key_answer(reply.get("key"))} if reply.get("leave_terms") is True else {}

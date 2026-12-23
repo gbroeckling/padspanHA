@@ -501,5 +501,16 @@
 "in the house": "im Haus",
 "Spot set by a radar's distance": "Platz durch die Entfernung eines Radars bestimmt",
 "By radar": "Nach Radar",
-"Signal strengths, each receiver's readings and device addresses are for administrators while Enhanced security is on.": "Signalstärken, die Messwerte der einzelnen Empfänger und Geräteadressen sind Administratoren vorbehalten, solange die erweiterte Sicherheit an ist."
+"Signal strengths, each receiver's readings and device addresses are for administrators while Enhanced security is on.": "Signalstärken, die Messwerte der einzelnen Empfänger und Geräteadressen sind Administratoren vorbehalten, solange die erweiterte Sicherheit an ist.",
+"If you stop being a tester within 2 weeks of signing up, your tester key ends 2 weeks after you stop; within 2 months, 90 days after you stop. From 2 months on it runs its full time, and days your key already had (a trial's) are kept.": "Hörst du innerhalb von 2 Wochen nach der Anmeldung als Tester auf, endet dein Tester-Schlüssel 2 Wochen danach; innerhalb von 2 Monaten 90 Tage danach. Ab 2 Monaten läuft er seine volle Zeit, und Tage, die dein Schlüssel schon hatte (die einer Testphase), bleiben erhalten.",
+"This email or this home has already had 2 free PadSpan offers in a row (a trial, a tester key or a free year), so it can't take another. Buying any PadSpan key starts the count again.": "Diese E-Mail-Adresse oder dieser Haushalt hatte schon 2 kostenlose PadSpan-Angebote hintereinander (eine Testphase, einen Tester-Schlüssel oder ein Gratisjahr), deshalb geht kein weiteres. Der Kauf eines beliebigen PadSpan-Schlüssels setzt die Zählung zurück.",
+"This home has already had 2 free PadSpan offers in a row (a trial, a tester key or a free year), so this free key can't be added to it. Buying any PadSpan key starts the count again.": "Dieser Haushalt hatte schon 2 kostenlose PadSpan-Angebote hintereinander (eine Testphase, einen Tester-Schlüssel oder ein Gratisjahr), deshalb kann dieser kostenlose Schlüssel hier nicht dazukommen. Der Kauf eines beliebigen PadSpan-Schlüssels setzt die Zählung zurück.",
+"Stop being a tester?": "Nicht mehr Tester sein?",
+"This asks padspan.traks.ca to delete your sign-up. It is removed from this Home Assistant once the server confirms.": "Damit wird padspan.traks.ca gebeten, deine Anmeldung zu löschen. Sie wird aus diesem Home Assistant entfernt, sobald der Server es bestätigt.",
+"As agreed when you signed up, your tester key then ends on {date}.": "Wie bei der Anmeldung vereinbart, endet dein Tester-Schlüssel dann am {date}.",
+"Your tester key stays as it is.": "Dein Tester-Schlüssel bleibt, wie er ist.",
+"As agreed when you signed up, leaving within 2 weeks of signing up ends your tester key 2 weeks from now, and within 2 months, 90 days from now. padspan.traks.ca could not say your date just now.": "Wie bei der Anmeldung vereinbart: Hörst du innerhalb von 2 Wochen nach der Anmeldung auf, endet dein Tester-Schlüssel in 2 Wochen, innerhalb von 2 Monaten in 90 Tagen. padspan.traks.ca konnte dein Datum gerade nicht nennen.",
+"You're no longer a tester — your sign-up was deleted. Your tester key now ends on {date}.": "Du bist kein Tester mehr — deine Anmeldung wurde gelöscht. Dein Tester-Schlüssel endet jetzt am {date}.",
+"You're no longer a tester — your sign-up was deleted.": "Du bist kein Tester mehr — deine Anmeldung wurde gelöscht.",
+"Checking…": "Wird geprüft…"
 }
