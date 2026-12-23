@@ -287,6 +287,7 @@ energy:trace
 entity_attributes:rewrite
 entity_identity:kept_device_info
 entity_identity:live
+entity_identity:mark
 entity_identity:pick_uid_key
 espresense_mqtt:on_device_message
 espresense_mqtt:on_room_message

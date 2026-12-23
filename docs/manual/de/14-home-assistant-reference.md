@@ -42,6 +42,7 @@ Zustand ist der Messwert dieses Empfängers in Metern. Ist sie aus, ist jedes At
 `<device>` steht für den ID-Teil des Geräts, `<id>` für die ID, unter der seine Entitäten laufen (bei
 einem Handy, das über seinen privaten Schlüssel hinzugefügt wurde, seine PadSpan-ID, `ps_` und 12
 Buchstaben und Ziffern, nie der Schlüssel; bei einem iBeacon seine UUID, Major und Minor; bei einem
+Gerät, das eine ältere Version aus Bermuda übernahm, `entity_` und seine Entitäts-ID; bei einem
 anderen Gerät seine PadSpan-ID oder seine Bluetooth-Adresse), `<receiver>` für den Empfänger, wie
 PadSpan ihn nennt, und `<sub-zone>` für den Namen der Teilzone.
 

@@ -132,7 +132,7 @@ def test_nfc_identify_uses_the_tag_name_from_its_entity(monkeypatch):
 async def test_the_tags_card_lists_the_id_each_room_change_is_sent_under(followed, key, obj):
     """The HA Tags Integration card made each followed device's tag id from what is followed, its address: a BLE
     device then read padspan_aa_bb_..., while its room changes go out as padspan_ble_aa_bb_..., and a phone followed
-    by its address under its key's id. The card asks tag_integration.followed_tag_id, the room change's own."""
+    by its address under its key's id. The card asks tag_integration.followed_tag_ids, the room change's own."""
     from custom_components.padspan_ha import websocket as W
     tags, hass = _tags([followed])
     await tags.async_emit_room_changes([(key, "Hall", "Kitchen")], {key: obj})
@@ -145,7 +145,27 @@ async def test_the_tags_card_lists_the_id_each_room_change_is_sent_under(followe
     assert fired and listed == fired, (listed, fired)
 
 
-def test_a_followed_address_not_heard_now_is_listed_as_a_ble_device_sends_it():
-    from custom_components.padspan_ha.tag_integration import followed_tag_id
-    assert followed_tag_id(ADDR, {}) == "padspan_ble_aa_bb_cc_dd_ee_ff"
-    assert followed_tag_id("IBEACON:U:1:2", {}) == "padspan_ibeacon_u_1_2"
+@pytest.mark.asyncio
+async def test_the_card_lists_every_id_a_follow_is_sent_under_and_none_it_cannot_know():
+    """A follow two devices answer to (a phone and the BLE device on its address, say) sends under both ids: both are
+    listed. One not heard now by a bare address may be a BLE device's or a phone's: no id until it is heard, and the
+    card says so; an iBeacon or a key followed as it is has its id all the same."""
+    from custom_components.padspan_ha import websocket as W
+    from custom_components.padspan_ha.tag_integration import followed_tag_ids
+    two = {"irk:" + "ab" * 16: {"address": ADDR, "kind": "private_ble"}, f"ble:{ADDR}": {"address": ADDR}}
+    assert followed_tag_ids(ADDR, two) == ["padspan_irk_" + "ab" * 16, "padspan_ble_aa_bb_cc_dd_ee_ff"]
+    assert followed_tag_ids(ADDR, {}) == []
+    assert followed_tag_ids("IBEACON:U:1:2", {}) == ["padspan_ibeacon_u_1_2"]
+    assert followed_tag_ids("irk:" + "ab" * 16, {}) == ["padspan_irk_" + "ab" * 16]
+    _tags_, hass = _tags([ADDR, "11:22:33:44:55:66"])
+    hass.data[DOMAIN]["presence_coordinator"] = SimpleNamespace(data=two)
+    hass.config.components = {"tag"}
+    conn = MagicMock()
+    await W.ws_tags_status(hass, conn, {"id": 1})
+    rows = [(m["object_key"], m["tag_id"], m["id_known"]) for m in conn.send_result.call_args.args[1]["followed_tag_mappings"]]
+    assert rows == [(ADDR, "padspan_irk_" + "ab" * 16, True), (ADDR, "padspan_ble_aa_bb_cc_dd_ee_ff", True),
+                    ("11:22:33:44:55:66", "", False)]
+    from pathlib import Path
+    js = (Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "views"
+          / "settings.js").read_text(encoding="utf-8")
+    assert 'm.id_known === false ? `${m.label} \\u2192 ${t("tag_id shown once it is heard")}`' in js

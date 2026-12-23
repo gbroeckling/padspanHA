@@ -1652,7 +1652,7 @@ function _settingsPresence(ctx, el){
   // tags (tag_integration), both off by default.
   const secStaysTitle = t("What everyone signed in to Home Assistant still sees:");
   const secStays = [
-    t("Entity unique IDs and device identifiers: an iBeacon's ID or a Bluetooth address as before, which the device broadcasts openly, but never a phone's private key (its IRK), as a phone goes by its PadSpan ID"),
+    t("Entity unique IDs and device identifiers: an iBeacon's ID or a Bluetooth address as before, which the device broadcasts openly, but never a phone's private key (its IRK), as a phone added by its private key goes by its PadSpan ID"),
     t("The device list, which keeps each device's Bluetooth address and PadSpan ID"),
     t("A distance sensor for one receiver, named after that receiver, often by its address"),
     t("A device followed with no name of its own, labelled with its address, which then names its entities"),
@@ -3350,8 +3350,11 @@ function _settingsPresence(ctx, el){
           mappingsDiv.appendChild(el("div",{style:"font-size:12px;font-weight:600;color:#94a3b8;margin-bottom:4px"},
             tn(maps.length, "Tag ID for {n} followed object:", "Tag IDs for {n} followed objects:")));
           for (const m of maps.slice(0, 10)) {
+            // tags_status: one line per id a room change is sent under; for one not heard yet by an address that may
+            // be a BLE device's or a phone's, no id until it is heard.
             mappingsDiv.appendChild(el("div",{style:"font-size:11px;color:#64748b;padding:2px 0"},
-              `${m.label} \u2192 tag_id: "${m.tag_id}"`));
+              m.id_known === false ? `${m.label} \u2192 ${t("tag_id shown once it is heard")}`
+                                   : `${m.label} \u2192 tag_id: "${m.tag_id}"`));
           }
           mappingsDiv.appendChild(el("div",{style:"font-size:11px;color:#64748b;margin-top:4px"},
             t("Use these tag_ids in HA Automations to trigger actions on room changes.")));

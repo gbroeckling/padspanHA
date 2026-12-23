@@ -154,9 +154,11 @@ sendet sie offen aus; die Entitäten aller anderen Geräte bleiben also unberüh
 <p>Eine ältere Version, wieder installiert, kennt die neuen Namen eines Handys nicht. Für ein Handy, das
 über seinen privaten Schlüssel hinzugefügt wurde, legt sie einen zweiten Satz Entitäten an, mit <code>_2</code>
 hinter ihren Entitäts-IDs, und die Entitäten des Handys, die deine Automationen nutzen, bleiben nicht
-verfügbar, bis du wieder aktualisierst. Nach dem nächsten Update gehören die ersten wieder zum Handy;
-die mit <code>_2</code> bleiben nicht verfügbar, PadSpan stellt sie nicht mehr bereit, und du kannst sie unter
-<b>Einstellungen → Geräte &amp; Dienste → Entitäten</b> löschen.</p>
+verfügbar, bis du wieder aktualisierst. Sie kann auch ein zweites Home-Assistant-Gerät für das Handy
+anlegen, mit den <code>_2</code>-Entitäten darauf. Nach dem nächsten Update gehören die ersten wieder zum Handy;
+die mit <code>_2</code> bleiben nicht verfügbar, PadSpan stellt sie nicht mehr bereit, und das zweite Gerät trägt
+die PadSpan-ID des Handys mit <code>__2</code> dahinter. Die <code>_2</code>-Entitäten kannst du unter <b>Einstellungen →
+Geräte &amp; Dienste → Entitäten</b> löschen, das zweite Gerät unter <b>Geräte</b>.</p>
 <h3 id="padspans-eigener-update-hinweis">PadSpans eigener Update-Hinweis</h3>
 <p>Einmal am Tag fragt PadSpan bei <code>padspan.traks.ca</code> nach, ob es eine neuere stabile Version gibt. Die
 Anfrage enthält nur die installierte Versionsnummer. Gibt es eine, zeigt Home Assistant eine

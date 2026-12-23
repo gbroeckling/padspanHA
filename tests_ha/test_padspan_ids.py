@@ -143,6 +143,10 @@ async def test_an_old_registry_goes_by_the_padspan_id_and_keeps_the_rest(recorde
         lambda: history.state_changes_during_period(hass, start, None, entity_id=area_eid))
     assert [s.state for s in hist[area_eid]][:1] == ["Hall"] and "Kitchen" in [s.state for s in hist[area_eid]]
 
+    # Each carries this version's mark in its own registry options: the renamed ones, and the one made new.
+    assert all(ents.async_get(eid).options.get(DOMAIN, {}).get("padspan_id_naming") for eid in after_heard), \
+        {eid: dict(ents.async_get(eid).options) for eid in after_heard}
+
     # A second run finds nothing to do.
     from custom_components.padspan_ha.entity_identity import move_to_padspan_ids
     assert move_to_padspan_ids(hass, hass.data[DOMAIN][DATA_DEVICE_REGISTRY]) == {
@@ -151,11 +155,13 @@ async def test_an_old_registry_goes_by_the_padspan_id_and_keeps_the_rest(recorde
 
 
 async def test_back_from_an_older_version_the_renamed_entities_stay_the_phone_s(hass, hass_storage):
-    """This version renamed them; an older one, run after it, made a second set named after the IRK
-    (device_tracker.phone_2 ...). Back on this version: the renamed ones are the phone's, live; the second set keeps
-    its entity_ids, no longer provided, under the PadSpan ID with a number after it. Nothing is deleted."""
+    """This version renamed them (and marked them so); an older one, run after it, made a second set named after the
+    IRK (device_tracker.phone_2 ...). Back on this version: the renamed ones are the phone's, live; the second set
+    keeps its entity_ids, no longer provided, under the PadSpan ID with a number after it. Nothing is deleted."""
     entry = await _entry(hass)
     kept = _register(hass, entry, lambda end: f"padspan_ha__{PID}__{end}", {(DOMAIN, PID)})
+    for e in kept.values():                         # as this version left them
+        er.async_get(hass).async_update_entity_options(e.entity_id, DOMAIN, {"padspan_id_naming": True})
     second = {end: er.async_get(hass).async_get_or_create(
         domain, DOMAIN, f"padspan_ha__irk_{HEX}__{end}", suggested_object_id=obj, config_entry=entry,
         device_id=kept[end].device_id, has_entity_name=True) for end, (domain, obj) in ENDS.items()}
@@ -171,3 +177,24 @@ async def test_back_from_an_older_version_the_renamed_entities_stay_the_phone_s(
     assert hass.states.get(kept["tracker"].entity_id).state == "Kitchen"
     assert HEX not in str(now)
     assert set(now) - {e.entity_id for e in (*kept.values(), *second.values())} == {"sensor.phone_distance"}
+
+
+async def test_one_an_older_version_named_by_the_padspan_id_gives_way_to_the_one_it_ran(hass, hass_storage):
+    """0.38.370 named a phone it knew only by its address after that address's saved PadSpan ID (device_tracker.phone
+    ...), then, once it knew the phone's IRK, a second set after the IRK (device_tracker.phone_2 ...), the one it ran
+    and automations use. Neither carries this version's mark: the second set takes the PadSpan ID and stays live,
+    and the address-era set is set aside, kept. Nothing is deleted."""
+    entry = await _entry(hass)
+    early = _register(hass, entry, lambda end: f"padspan_ha__{PID}__{end}", {(DOMAIN, PID)})
+    ran = {end: er.async_get(hass).async_get_or_create(
+        domain, DOMAIN, f"padspan_ha__irk_{HEX}__{end}", suggested_object_id=obj, config_entry=entry,
+        device_id=early[end].device_id, has_entity_name=True) for end, (domain, obj) in ENDS.items()}
+
+    await _start(hass, entry)
+    await _hear_the_phone(hass)
+    now = _padspan_entities(hass)
+    for end in ENDS:
+        assert now[ran[end].entity_id] == f"padspan_ha__{PID}__{end}", end
+        assert now[early[end].entity_id] == f"padspan_ha__{PID}__{end}__2", end
+        assert hass.states.get(ran[end].entity_id).state not in (None, "unavailable", "unknown"), end
+    assert HEX not in str(now)

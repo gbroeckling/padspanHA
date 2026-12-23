@@ -462,7 +462,8 @@ def test_the_card_says_what_the_entities_carry_and_what_stays_in_home_assistant(
     # name, the history kept, and MQTT and the tags, whose ids show the device's key in Home Assistant's Tags list.
     for words in ("What everyone signed in to Home Assistant still sees:",
                   "Entity unique IDs and device identifiers: an iBeacon's ID or a Bluetooth address as before, which the "
-                  "device broadcasts openly, but never a phone's private key (its IRK), as a phone goes by its PadSpan ID",
+                  "device broadcasts openly, but never a phone's private key (its IRK), as a phone added by its private "
+                  "key goes by its PadSpan ID",
                   "The device list, which keeps each device's Bluetooth address and PadSpan ID",
                   "A distance sensor for one receiver, named after that receiver, often by its address",
                   "A device followed with no name of its own, labelled with its address",
@@ -479,14 +480,17 @@ _IDS_WORDS = {
     "changelog.d/enhanced-security-entities.md": (
         "Only phones' private keys move: an iBeacon's UUID and a Bluetooth address stay in the IDs as they were",
         "Home Assistant's Tags list shows each tag under the device's key, a phone's private key (IRK) too",
-        "For a phone added by its private key, it makes a second set of entities"),
+        "For a phone added by its private key, it makes a second set of entities",
+        "the second device holds the phone's PadSpan ID with `__2` after it"),
     "docs/manual/03-install-update-uninstall.md": (
         "Only phones' private keys move: an iBeacon's UUID and a Bluetooth address stay in the IDs as they were",
-        "For a phone added by its private key it makes a second set of entities"),
+        "For a phone added by its private key it makes a second set of entities",
+        "the second device holds the phone's PadSpan ID with `__2` after it"),
     "docs/manual/de/03-install-update-uninstall.md": (
         "Nur die privaten Schlüssel von Handys ändern sich: Die UUID eines iBeacons und eine Bluetooth-Adresse "
         "bleiben in den IDs, wie sie waren",
-        "Für ein Handy, das über seinen privaten Schlüssel hinzugefügt wurde, legt sie einen zweiten Satz Entitäten an"),
+        "Für ein Handy, das über seinen privaten Schlüssel hinzugefügt wurde, legt sie einen zweiten Satz Entitäten an",
+        "das zweite Gerät trägt die PadSpan-ID des Handys mit `__2` dahinter"),
     "docs/manual/21-users-and-security.md": (
         "An iBeacon's UUID and a Bluetooth address stay in them as they were",
         "Home Assistant's Tags list shows that key to everyone signed in, a phone's private key (IRK) too"),
@@ -494,7 +498,10 @@ _IDS_WORDS = {
         "Die UUID eines iBeacons und eine Bluetooth-Adresse bleiben darin, wie sie waren",
         "zeigt die Tags-Liste von Home Assistant diesen Schlüssel allen, die angemeldet sind, auch den privaten "
         "Schlüssel (IRK) eines Handys"),
+    "docs/NONADMIN_DATA_AUDIT.md": ("Home Assistant keeps each renamed entity's old unique_id in its entity registry file "
+                                    "as `previous_unique_id`",),
     "SECURITY.md": ("Entity unique IDs and device identifiers never hold a phone's private key (IRK)",
+                    "a start whose device list cannot be loaded keeps an older version's IDs, IRK and all",
                     "which Home Assistant's Tags list shows to every signed-in user, a phone's IRK too"),
     "docs/GETTING_STARTED.md": ("never hold a phone's private key (IRK",
                                 "which Home Assistant's Tags list shows to everyone signed in, a phone's IRK too"),
