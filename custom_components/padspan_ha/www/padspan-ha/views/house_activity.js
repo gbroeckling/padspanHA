@@ -22,7 +22,9 @@
  */
 
 const _q = new URL(import.meta.url).search;
-const { buildIsoSVG, fabricFrame, floorNameAtLevel, pointInPolygon } = await import(`./iso_lights.js${_q}`);
+const { buildIsoSVG, fabricFrame, floorNameAtLevel, pointInPolygon, relayBeacons } = await import(`./iso_lights.js${_q}`);
+// The frame's beacons, laid out again for the size they show at once it is on the screen (Traceback, after each frame).
+export { relayBeacons };
 const { gatherLights, ensureLightsRegistry, lightIsTouched, atlasLookFromSettings, atlasIsoLookOpts, lightsHostForTier,
         sunElevationDeg, ambientFromElevation, sunAmbient, withoutZigbeeDuplicates } = await import(`./lights_map.js${_q}`);
 const { airQualityBadness, airQualityWord, AIR_QUALITY_CLASSES, isAirQualityEntity, readingNeedsPlacement } =

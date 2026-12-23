@@ -13,7 +13,7 @@
 
 const { buildIsoSVG, shapeSvg, fabricFrame, floorIdAtLevel, floorNameAtLevel, sampleSceneField, pointInPolygon, offsetPolygonInward,
         lightClassOf, SHOWCASE_THEMES, AUTOMORPH_STYLE_LABELS, barrierNoReading,
-        isOutdoorFloorId } =
+        isOutdoorFloorId, relayBeacons } =
   await import(`./iso_lights.js${new URL(import.meta.url).search}`);
 const { assignLightCodes, resolveLightShape, LIGHT_SHAPES, LIGHT_TYPE_OVERRIDES, lightShapes, lightTypeOverrides,
         TEMP_BORDER, healthOf,
@@ -4920,6 +4920,8 @@ export function buildLightsMapCard(hostIn){
       // scanners' squares, technical markers like the codes, go with them.
       scanners: !host.hideDeviceCodes,
       carries: abSet.atlas_3d_carries || null, names: abNames,
+      // A wall's label scale (as the room names'): the tags' names as big (atlas_aboard.js clearNames).
+      labelScale: WALL && host.wallLabel ? host.wallLabel() : 1,
       // Tell a person (views/tell.js) on a person's card: the host's, only while the house has it on.
       tell: host.house3d.tell || null,
       // A hold on the robot vacuum opens its card through this map's use api (atlas_aboard.js, robovac_card.js).
@@ -4992,6 +4994,8 @@ export function buildLightsMapCard(hostIn){
     // The weather overlay takes the same width and centring as the SVG.
     if (wxSlot) wxSlot.fit(view.zoom, V2, wallW);
     if (forestSlot()) forestSlot().fit(view.zoom, V2, wallW);
+    // The beacons keep their size on the screen at any zoom (iso_lights.js beaconLayerSVG): laid out again for it.
+    relayBeacons(isoDiv);
     if (host.codeChip && codesShown !== null && codesShown !== codesVisibleAtZoom(view.zoom)) rebuildISO();
   };
   // Zoom about a point (pinch midpoint / wheel): keep what is under the

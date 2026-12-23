@@ -2829,6 +2829,202 @@ function beaconLookSVG(bx, by, look){
   return `<g opacity="0.95" pointer-events="none">${g}</g>`;
 }
 
+// ── The beacons, laid out for the size they show at ─────────────────────────
+// The owner, 2026-12-22: "In a large room with lots of space for individual location spotting of beacons, you code
+// grabs a bunch and puts them together. Kinda killing the purpose of the software. You need an in between step where
+// beacons not right on top of each other still can be displayed". Beacons whose NAMES would touch used to be one
+// group, judged in drawing units as if the map were never zoomed, and a group's list grew with every name on it and
+// took in the next beacon too: four tags metres apart in his living room were one list, at every zoom. Now:
+//   a beacon    its own dot at its own spot, a steady size on the screen at any zoom (a map marker's way), so
+//               zooming in gives beacons room and zooming out runs them together
+//   its name    beside its dot; where names would meet, one steps to another side, or further out with a thin line
+//               back to its dot (marker_groups.js placeNames, the placer the Atlas's room names use)
+//   a group     only beacons whose dots would overlap on the screen: one chip with how many, which a tap opens into
+//               its members round it (each with its name and a line to its own spot); a tap on its middle closes it
+// Where PadSpan has placed a beacon is never changed: this is the drawing only. A drawing knows its size on the screen
+// once it is on it: buildIsoSVG lays its beacons out for opts.beaconPx (screen pixels per drawing unit, 1 unless
+// said) and relayBeacons lays them out again for the size they show at (lights_map.js after each drawing and each
+// zoom, Traceback after each frame).
+// Sizes on the screen, in pixels: a beacon's dot (r), one with a look, a group's chip, the name; Traceback's (tb*).
+const BEACON_PX = { r: 6, look: 9, chip: 9, font: 12, tbR: 11, tbChip: 12 };
+// The groups a tap opened, by their members (MG.groupKey): open until tapped again, through every redraw.
+const _openBeaconGroups = new Set();
+
+/** The beacons on one floor as they show at ppu screen pixels per drawing unit (pure). list: [{key, x, y (drawing
+ *  units), label, named (its name is shown), color/room (Traceback's), guest, look}]; opts.ls the wall's label scale,
+ *  opts.over [[x0, y0, x1, y1]] what names keep clear of (the room names), opts.open the open groups' keys.
+ *  {u (drawing units per pixel), ls, dots: [{key, b, x, y, r, leg}], chips: [{key, n, x, y, r, open, ms}],
+ *   labels: [{key, b, kind ("name" | "room"), x, y, hw, hh, leader}]}. */
+export function beaconLayout(list, ppu, opts = {}){
+  const u = 1 / (ppu > 0 ? ppu : 1), ls = Number(opts.ls) > 1 ? Math.min(6, Number(opts.ls)) : 1;
+  const open = opts.open instanceof Set ? opts.open : _openBeaconGroups;
+  const rOf = (b) => (b.color ? BEACON_PX.tbR : b.look ? BEACON_PX.look : BEACON_PX.r) * u;
+  const marks = (Array.isArray(list) ? list : []).filter(b => b && Number.isFinite(b.x) && Number.isFinite(b.y))
+    .map((b, i) => ({ key: String(b.key || b.label || i), x: b.x, y: b.y, radius: rOf(b), b }));
+  const chipR = (ms) => (ms[0].b.color ? BEACON_PX.tbChip : BEACON_PX.chip) * u;
+  // Touching dots, and a chip that would touch the next dot, are one group (groupUntilApart, round: by their radii).
+  const groups = MG ? MG.groupUntilApart(marks, 1, (ms) => ({ radius: ms.length > 1 ? chipR(ms) : ms[0].radius }))
+                    : marks.map(m => ({ members: [m], cx: m.x, cy: m.y }));
+  const dots = [], chips = [];
+  for (const g of groups) {
+    if (g.members.length < 2) { const m = g.members[0]; dots.push({ key: m.key, b: m.b, x: m.x, y: m.y, r: m.radius, leg: null }); continue; }
+    const ms = MG.orderMembers(g.members, () => false, (m) => String(m.b.label || ""));
+    const c = { key: MG.groupKey(ms.map(m => m.key)), n: ms.length, x: g.cx, y: g.cy, r: chipR(ms), ms };
+    c.open = open.has(c.key);
+    chips.push(c);
+    if (!c.open) continue;
+    // Opened: each member round the chip, far enough from the next for its dot to show whole, a line to its own spot.
+    const R = Math.max(2.6 * c.r, ms.length * (2 * ms[0].radius + 4 * u) / (2 * Math.PI));
+    ms.forEach((m, i) => {
+      const a = -Math.PI / 2 + 2 * Math.PI * i / ms.length, x = c.x + R * Math.cos(a), y = c.y + R * Math.sin(a);
+      dots.push({ key: m.key, b: m.b, x, y, r: m.radius, leg: [m.x, m.y, x, y] });
+    });
+  }
+  // The names: each beside its own dot, none on another, none on a dot or a chip, none on a room's name. Traceback's
+  // room plates after them, under the dot where they always were, and only where that is clear.
+  const over = [...dots.map(d => ({ x0: d.x - d.r - u, y0: d.y - d.r - u, x1: d.x + d.r + u, y1: d.y + d.r + u })),
+                ...chips.map(c => ({ x0: c.x - c.r, y0: c.y - c.r, x1: c.x + c.r, y1: c.y + c.r })),
+                ...(Array.isArray(opts.over) ? opts.over : []).filter(o => Array.isArray(o) && o.length >= 4)
+                  .map(o => ({ x0: o[0], y0: o[1], x1: o[2], y1: o[3] }))];
+  const want = [];
+  for (const d of dots) {
+    const b = d.b;
+    if (!b.label || b.named === false) continue;
+    let hw, hh, gap;
+    if (b.color) { hw = Math.min(String(b.label).slice(0, 16).length * 7 + 14, 130) * ls / 2 * u; hh = 8.5 * ls * u; gap = 3 * u; }
+    else { const f = BEACON_PX.font * ls; hw = (String(b.label).slice(0, 20).length * f * 0.3 + 2) * u; hh = f * 0.62 * u; gap = 2 * u; }
+    want.push({ key: d.key, b, d, kind: "name", hw, hh,
+                spots: MG ? MG.nameSpots(d.x, d.y, d.r, hw, hh, gap) : [[d.x, d.y - d.r - gap - hh, 0]] });
+  }
+  for (const d of dots) {
+    if (!d.b.color || !d.b.room) continue;
+    const hw = Math.min(String(d.b.room).slice(0, 18).length * 6 + 10, 120) * ls / 2 * u, hh = 7 * ls * u;
+    want.push({ key: d.key, b: d.b, d, kind: "room", hw, hh, spots: [[d.x, d.y + d.r + 3 * u + hh, 0]] });
+  }
+  const placed = MG ? MG.placeNames(want, over) : want.map(N => ({ i: 0, at: N.spots[0], under: 0 }));
+  const labels = [];
+  want.forEach((N, n) => {
+    const p = placed[n];
+    if (!p.at || (N.kind === "room" && p.under > 0)) return;
+    const [x, y, step] = p.at;
+    labels.push({ key: N.key, b: N.b, kind: N.kind, x, y, hw: N.hw, hh: N.hh,
+                  leader: step > 0 && MG ? MG.leaderOf(N.d.x, N.d.y, N.d.r, x, y, N.hw, N.hh) : null });
+  });
+  return { u, ls, dots, chips, labels };
+}
+
+/** One floor's beacons drawn at ppu screen pixels per drawing unit (beaconLayout), as SVG, each glyph in screen
+ *  pixels round its own spot: part "dots" the dots (where beacons were always drawn, under the room names and the
+ *  markers), part "top" the rest over them (a group's lines and chip, the names and their lines back to their dots). */
+export function beaconLayerSVG(list, ppu, opts = {}, part = "top"){
+  const L = beaconLayout(list, ppu, opts), u = L.u, ls = L.ls;
+  const f1 = (v) => v.toFixed(1), su = u.toFixed(4);
+  const at = (x, y) => `transform="translate(${f1(x)} ${f1(y)}) scale(${su})"`;
+  const line = (p, col, extra) => `<line x1="${f1(p[0])}" y1="${f1(p[1])}" x2="${f1(p[2])}" y2="${f1(p[3])}" stroke="${col}" `+
+    `stroke-width="${(0.9 * u).toFixed(3)}" stroke-opacity="0.7" stroke-linecap="round"${extra || ""}/>`;
+  const dot = (d) => {
+    const b = d.b;
+    let g;
+    if (b.color) {
+      const col = escSVG(b.color);
+      g = `<circle r="18" fill="${col}" opacity="0.14"/><circle r="11" fill="${col}" stroke="#071008" stroke-width="2" opacity="0.95"/>`+
+        `<circle r="3.5" fill="#071008" opacity="0.7"/>`;
+    } else {
+      // Live Aboard (P6): a beacon with a look (a tag made in Furnish) wears a small drawing of it; the rest, the dot.
+      g = b.look ? `<g transform="scale(1.2)">${beaconLookSVG(0, 0, b.look)}</g>`
+                 : `<circle r="${BEACON_PX.r}" fill="#5eead4" stroke="#0a1a12" stroke-width="1.5" opacity="0.9"/>`;
+      // A tag lent to a guest (maps.js sets guest): an amber ring around it.
+      if (b.guest) g += `<circle r="${BEACON_PX.r + 4.5}" fill="none" stroke="#fbbf24" stroke-width="2" opacity="0.9"/>`;
+    }
+    return `<g data-beacon="${escSVG(d.key)}" ${at(d.x, d.y)}>${g}</g>`;
+  };
+  // An opened group's members stand over the markers with their chip (their legs under them); every other dot under.
+  if (part === "dots") return L.dots.filter(d => !d.leg).map(dot).join("");
+  let s = "";
+  for (const d of L.dots) if (d.leg) s += line(d.leg, d.b.color ? escSVG(d.b.color) : "#5eead4", ` stroke-dasharray="${f1(3 * u)},${f1(2 * u)}"`);
+  for (const n of L.labels) if (n.leader) s += line(n.leader, n.b.color ? escSVG(n.b.color) : "#5eead4", ` data-beacon-leader="${escSVG(n.key)}"`);
+  for (const d of L.dots) if (d.leg) s += dot(d);
+  for (const c of L.chips) {
+    const col = c.ms[0].b.color ? escSVG(c.ms[0].b.color) : "#5eead4", r = c.r / u;
+    const names = c.ms.map(m => String(m.b.label || "?")).join(", ");
+    const say = c.open ? t("Tap to put them back together")
+      : t("{n} beacons too close to show apart: {names}. Tap to show each one, or zoom in.", { n: c.n, names });
+    s += `<g data-group="${c.n}" data-group-key="${escSVG(c.key)}" role="button" tabindex="0" aria-label="${escSVG(say)}" `+
+      `pointer-events="all" style="cursor:pointer" ${at(c.x, c.y)}><title>${escSVG(say)}</title>`+
+      (c.open
+        ? `<circle r="${f1(r)}" fill="#071008" stroke="${col}" stroke-width="1.5" opacity="0.95"/>`+
+          `<text y="4" text-anchor="middle" font-family="system-ui,sans-serif" font-size="11" font-weight="800" fill="${col}">${c.n}</text>`
+        : `<circle r="${f1(r + 6)}" fill="${col}" opacity="0.16"/>`+
+          `<circle r="${f1(r)}" fill="${col}" stroke="#071008" stroke-width="1.5" opacity="0.97"/>`+
+          `<text y="4" text-anchor="middle" font-family="system-ui,sans-serif" font-size="11" font-weight="800" fill="#071008">${c.n}</text>`)+
+      `</g>`;
+  }
+  for (const n of L.labels) {
+    const b = n.b;
+    if (n.kind === "room") {
+      const rl = String(b.room).slice(0, 18), rw = Math.min(rl.length * 6 + 10, 120);
+      s += `<g pointer-events="none" ${at(n.x, n.y)}><g transform="scale(${ls})"><rect x="${-rw / 2}" y="-7" width="${rw}" height="14" rx="3" fill="#071008" opacity="0.75"/>`+
+        `<text y="3.5" text-anchor="middle" font-family="system-ui,sans-serif" font-size="10" fill="#94a3b8">${escSVG(rl)}</text></g></g>`;
+    } else if (b.color) {
+      const lbl = String(b.label).slice(0, 16), w = Math.min(lbl.length * 7 + 14, 130), col = escSVG(b.color);
+      s += `<g pointer-events="none" ${at(n.x, n.y)}><g transform="scale(${ls})"><rect x="${-w / 2}" y="-8.5" width="${w}" height="17" rx="4" fill="#071008" stroke="${col}" stroke-width="1" opacity="0.9"/>`+
+        `<text data-beacon-name="${escSVG(n.key)}" y="4" text-anchor="middle" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="${col}">${escSVG(lbl)}</text></g></g>`;
+    } else {
+      const f = BEACON_PX.font * ls;
+      s += `<g pointer-events="none" ${at(n.x, n.y)}><text data-beacon-name="${escSVG(n.key)}" y="${f1(f * 0.35)}" text-anchor="middle" `+
+        `font-family="system-ui,sans-serif" font-size="${f1(f)}" font-weight="600" fill="#5eead4" paint-order="stroke" stroke="#0a1a12" `+
+        `stroke-width="${f1(2.6 * ls)}" stroke-linejoin="round" opacity="0.92">${escSVG(String(b.label).slice(0, 20))}</text></g>`;
+    }
+  }
+  return s;
+}
+
+/** Lay out every beacon layer under root again for the size it shows at now (beaconLayerSVG), and let a tap open or
+ *  close a group. Cheap when nothing changed: a layer already laid out for this size is left as it is. A drawing not
+ *  on the screen yet is tried once more on the next frame. */
+export function relayBeacons(root, again = false){
+  if (!root || typeof root.querySelectorAll !== "function") return;
+  let later = false;
+  for (const L of root.querySelectorAll('g[data-role="beacons"]')) {
+    const svg = L.ownerSVGElement, ctm = typeof L.getScreenCTM === "function" ? L.getScreenCTM() : null;
+    const w = svg && typeof svg.getBoundingClientRect === "function" ? svg.getBoundingClientRect().width : 0;
+    const ppu = ctm && w > 0 ? Math.hypot(ctm.a, ctm.b) : 0;
+    if (!(ppu > 0)) { later = true; continue; }
+    wireBeaconTaps(L);
+    const was = L._psPpu || Number(L.getAttribute("data-px")) || 0;
+    if (Math.abs(was - ppu) > ppu * 0.02) drawBeaconLayer(L, ppu);
+  }
+  if (later && !again && typeof requestAnimationFrame === "function") requestAnimationFrame(() => relayBeacons(root, true));
+}
+function drawBeaconLayer(L, ppu){
+  if (!L._psData) { try { L._psData = JSON.parse(L.getAttribute("data-beacons") || "{}"); } catch (_) { L._psData = {}; } }
+  L._psPpu = ppu;
+  const D = L._psData, opts = { ls: D.ls, over: D.over };
+  const dots = L.ownerSVGElement && L.ownerSVGElement.querySelector(`g[data-role="beacon-dots"][data-z="${L.getAttribute("data-z")}"]`);
+  if (dots) dots.innerHTML = beaconLayerSVG(D.list || [], ppu, opts, "dots");
+  L.innerHTML = beaconLayerSVG(D.list || [], ppu, opts, "top");
+}
+// A tap (or Enter) on a group's chip opens it, on its middle closes it; the map under it never sees that tap.
+function wireBeaconTaps(L){
+  if (L._psTaps) return;
+  L._psTaps = true;
+  const chipOf = (e) => (e.target && typeof e.target.closest === "function" ? e.target.closest("[data-group-key]") : null);
+  const toggle = (c) => {
+    const k = c.getAttribute("data-group-key");
+    if (_openBeaconGroups.has(k)) _openBeaconGroups.delete(k); else _openBeaconGroups.add(k);
+    drawBeaconLayer(L, L._psPpu || Number(L.getAttribute("data-px")) || 1);
+  };
+  for (const ev of ["pointerdown", "pointerup", "mousedown", "mouseup", "touchstart", "touchend", "dblclick"]) {
+    L.addEventListener(ev, (e) => { if (chipOf(e)) e.stopPropagation(); });
+  }
+  L.addEventListener("click", (e) => { const c = chipOf(e); if (!c) return; e.stopPropagation(); e.preventDefault(); toggle(c); });
+  L.addEventListener("keydown", (e) => {
+    const c = chipOf(e);
+    if (!c || (e.key !== "Enter" && e.key !== " ")) return;
+    e.preventDefault(); e.stopPropagation(); toggle(c);
+  });
+}
+
 // Each plate's colour in the stack, bottom up: its number badge and its
 // outline. Live Aboard colours and numbers its floors from this same list.
 export const LAYER_PAL = ["#52b788","#f59e0b","#60a5fa","#e879f9","#fb923c","#34d399","#f87171","#a78bfa"];
@@ -2984,9 +3180,13 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
   // them of course"). Each is {key, label, x_m, y_m, floor_id} — the
   // caller (maps.js) is the one that decides "working, proven" (identified
   // or user-labelled, with a real server position); this only draws
-  // whatever it's handed, on its own floor, with no click handler at all —
-  // never a device to place, size, rotate or link.
+  // whatever it's handed, on its own floor — never a device to place, size,
+  // rotate or link (a tap only opens a group of beacons too close to show
+  // apart: beaconLayerSVG).
   const BEACONS = Array.isArray(opts.beacons) ? opts.beacons : null;
+  // How many screen pixels one drawing unit shows at, for laying the beacons out (beaconLayerSVG); the host lays
+  // them out again once the drawing is on the screen (relayBeacons). 1 unless it says.
+  const BEACON_PPU = Number(opts.beaconPx) > 0 ? Number(opts.beaconPx) : 1;
   // A plain underlay the host hands in: [{floor_id, pts: [[x_m, y_m], …],
   // closed, color, width, fill, opacity}] — thin outlines and marks in
   // fabric metres on their own floor, under the labels and the markers,
@@ -6642,9 +6842,10 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
     // this basic pass draws the one thing that actually carries over
     // cleanly: a dot at the same teal Overview uses for a proven beacon,
     // with its name beside it.
-    // Placed first, drawn after: beacons whose names would touch are one group (the owner, 2026-12-14: "One beacon
-    // should never hide another, put both in the label"). A beacon alone is drawn as before.
-    const _bPlaced = [];
+    // Each beacon at its own spot (the owner, 2026-12-22), laid out for the size it shows at (beaconLayerSVG, and
+    // relayBeacons again once the drawing is on the screen): its Traceback trail and its dot here, where beacons were
+    // always drawn; a group's chip and the names over this floor's markers (_bTop, below), clear of its text.
+    const _bList = [];
     if(BEACONS) for(const b of BEACONS){
       // typeof, not Number(...): Number(null) is 0, a real coordinate — a
       // beacon with no server position at all would silently draw at world
@@ -6652,27 +6853,9 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
       if(typeof b.x_m!=="number" || !Number.isFinite(b.x_m) || typeof b.y_m!=="number" || !Number.isFinite(b.y_m)) continue;
       if(frame.levelOf(String(b.floor_id||"main"))!==z) continue;
       const [bx,by]=iso(b.x_m, b.y_m, z);
-      const named = b.color ? !!b.label : (!!b.label && !HIDECODES);
-      const lw = b.color ? Math.min(String(b.label||"").slice(0,16).length*7+14,130)/2 : String(b.label||"").slice(0,20).length*2.7;
-      const rw = b.color && b.room ? Math.min(String(b.room).slice(0,18).length*6+10,120)/2 : 0;
-      _bPlaced.push({ key: String(b.key || b.label || _bPlaced.length), b, x: bx, y: by, named,
-                      box: b.color ? { l: -Math.max(lw, rw, 18), r: Math.max(lw, rw, 18), t: -31, b: b.room ? 28 : 18 }
-                                   : { l: -Math.max(lw, 5), r: Math.max(lw, 5), t: named ? -18 : -5, b: 5 } });
-    }
-    const _bBox = (members) => {
-      const tb = members[0].b.color;
-      const w = Math.max(...members.map(m => (tb ? Math.min(String(m.b.label||"").slice(0,16).length*7+14,130) : String(m.b.label||"").slice(0,20).length*5.4) / 2), tb ? 18 : 5);
-      return tb ? { l: -w, r: w, t: -(14 + members.length * 15), b: 18 } : { l: -w, r: w, t: -(9 + members.length * 11), b: 5 };
-    };
-    const _bGroups = MG ? MG.groupUntilApart(_bPlaced.filter(m => m.named), 1, (ms) => ms.length > 1 ? _bBox(ms) : ms[0].box)
-                        : _bPlaced.filter(m => m.named).map(m => ({ members: [m], cx: m.x, cy: m.y }));
-    const _bGroupOf = new Map();
-    for(const g of _bGroups) if(g.members.length > 1) for(const m of g.members) _bGroupOf.set(m, g);
-    for(const m of _bPlaced){
-      const b = m.b, bx = m.x, by = m.y, inGroup = _bGroupOf.has(m);
       // Traceback's Full house activity (2026-09-23: "same beacon
       // style, but full activity display") hands each beacon its playback
-      // colour, recent trail and room: draw Traceback's own marker, not the
+      // colour, recent trail and room: Traceback's own marker, not the
       // read-only teal dot the live Atlas uses.
       if(b.color){
         const col=escSVG(b.color);
@@ -6688,76 +6871,23 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
               `opacity="${(0.15+0.3*i/Math.max(1,trail.length)).toFixed(2)}" pointer-events="none"/>`;
           });
         }
-        if(inGroup) continue;     // its dot and name go with its group's, below
-        s+=`<g pointer-events="none"><circle cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="18" fill="${col}" opacity="0.14"/>`+
-          `<circle cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="11" fill="${col}" stroke="#071008" stroke-width="2" opacity="0.95"/>`+
-          `<circle cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="3.5" fill="#071008" opacity="0.7"/>`;
-        if(b.label){
-          const lbl=String(b.label).slice(0,16), w=Math.min(lbl.length*7+14,130);
-          s+=`<rect x="${(bx-w/2).toFixed(1)}" y="${(by-31).toFixed(1)}" width="${w}" height="17" rx="4" fill="#071008" stroke="${col}" stroke-width="1" opacity="0.9"/>`+
-            `<text x="${bx.toFixed(1)}" y="${(by-18.5).toFixed(1)}" text-anchor="middle" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="${col}">${escSVG(lbl)}</text>`;
-        }
-        if(b.room){
-          const rl=String(b.room).slice(0,18), rw=Math.min(rl.length*6+10,120);
-          s+=`<rect x="${(bx-rw/2).toFixed(1)}" y="${(by+14).toFixed(1)}" width="${rw}" height="14" rx="3" fill="#071008" opacity="0.75"/>`+
-            `<text x="${bx.toFixed(1)}" y="${(by+24.5).toFixed(1)}" text-anchor="middle" font-family="system-ui,sans-serif" font-size="10" fill="#94a3b8">${escSVG(rl)}</text>`;
-        }
-        s+=`</g>`;
-        continue;
       }
-      // Live Aboard (P6): a beacon with a look (a tag made in Furnish) wears a
-      // small drawing of it, ringed in the beacon teal; the rest, the dot.
-      if(b.look) s+=beaconLookSVG(bx, by, b.look);
-      else s+=`<circle cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="4.5" fill="#5eead4" `+
-        `stroke="#0a1a12" stroke-width="1.2" opacity="0.9" pointer-events="none"/>`;
-      // A tag lent to a guest (maps.js sets guest): an amber ring around it.
-      if(b.guest) s+=`<circle cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="8" fill="none" `+
-        `stroke="#fbbf24" stroke-width="1.5" opacity="0.9" pointer-events="none"/>`;
       // "Hide codes" also covers beacon names (2026-09-09: "when txt
       // is turned off, should include beacons text") — one declutter switch,
-      // not two separate label toggles to remember.
-      if(b.label && !HIDECODES && !inGroup){
-        s+=`<text x="${bx.toFixed(1)}" y="${(by-9).toFixed(1)}" text-anchor="middle" `+
-          `font-family="system-ui,sans-serif" font-size="9" font-weight="600" fill="#5eead4" `+
-          `paint-order="stroke" stroke="#0a1a12" stroke-width="2.2" stroke-linejoin="round" `+
-          `opacity="0.9" pointer-events="none">${escSVG(String(b.label).slice(0,20))}</text>`;
-      }
+      // not two separate label toggles to remember. Traceback's always show.
+      _bList.push({ key: String(b.key || b.label || _bList.length), x: +bx.toFixed(1), y: +by.toFixed(1),
+                    label: b.label ? String(b.label) : "", named: b.color ? !!b.label : (!!b.label && !HIDECODES),
+                    ...(b.color ? { color: String(b.color), room: b.room ? String(b.room) : "" } : {}),
+                    ...(b.guest ? { guest: true } : {}), ...(b.look ? { look: b.look } : {}) });
     }
-    // Beacons whose names would touch: every name, one above the other over the group, never one on another. Live:
-    // each beacon keeps its own small dot where it stands (above), the names stack. Traceback: one dot with a count,
-    // every name in its own playback colour, the room once when they share it.
-    for(const g of _bGroups){
-      if(g.members.length < 2) continue;
-      const ms = MG.orderMembers(g.members, () => false, (m) => String(m.b.label || ""));
-      const cx = g.cx, cy = g.cy;
-      if(ms[0].b.color){
-        const col0 = escSVG(ms[0].b.color);
-        const w = Math.max(...ms.map(m => Math.min(String(m.b.label).slice(0,16).length*7+14,130)));
-        s+=`<g pointer-events="none" data-group="${ms.length}"><circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="18" fill="${col0}" opacity="0.14"/>`+
-          `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="11" fill="${col0}" stroke="#071008" stroke-width="2" opacity="0.95"/>`+
-          `<text x="${cx.toFixed(1)}" y="${(cy+4).toFixed(1)}" text-anchor="middle" font-family="system-ui,sans-serif" font-size="11" font-weight="800" fill="#071008">${ms.length}</text>`;
-        const top = cy - 14 - ms.length * 15;
-        s+=`<rect x="${(cx-w/2).toFixed(1)}" y="${(top-2).toFixed(1)}" width="${w}" height="${ms.length*15+4}" rx="4" fill="#071008" opacity="0.9"/>`;
-        ms.forEach((m, i) => {
-          s+=`<text x="${cx.toFixed(1)}" y="${(top+11.5+i*15).toFixed(1)}" text-anchor="middle" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="${escSVG(m.b.color)}">${escSVG(String(m.b.label).slice(0,16))}</text>`;
-        });
-        const rooms = [...new Set(ms.map(m => m.b.room).filter(Boolean))];
-        if(rooms.length === 1){
-          const rl=String(rooms[0]).slice(0,18), rw=Math.min(rl.length*6+10,120);
-          s+=`<rect x="${(cx-rw/2).toFixed(1)}" y="${(cy+14).toFixed(1)}" width="${rw}" height="14" rx="3" fill="#071008" opacity="0.75"/>`+
-            `<text x="${cx.toFixed(1)}" y="${(cy+24.5).toFixed(1)}" text-anchor="middle" font-family="system-ui,sans-serif" font-size="10" fill="#94a3b8">${escSVG(rl)}</text>`;
-        }
-        s+=`</g>`;
-        continue;
-      }
-      s+=`<g pointer-events="none" data-group="${ms.length}">`;
-      ms.forEach((m, i) => {
-        s+=`<text x="${cx.toFixed(1)}" y="${(cy-9-(ms.length-1-i)*11).toFixed(1)}" text-anchor="middle" `+
-          `font-family="system-ui,sans-serif" font-size="9" font-weight="600" fill="#5eead4" `+
-          `paint-order="stroke" stroke="#0a1a12" stroke-width="2.2" stroke-linejoin="round" `+
-          `opacity="0.9">${escSVG(String(m.b.label).slice(0,20))}</text>`;
-      });
-      s+=`</g>`;
+    let _bTop="";
+    if(_bList.length){
+      // The names keep clear of this floor's text: its room names (and their chips), the codes and the readings.
+      const over=[...placedLabels.map(p=>[p.x-p.w/2, p.y-p.h/2, p.x+p.w/2, p.y+p.h/2]), ...avoidB.filter(b=>b[4]>=LABEL_TEXT)]
+        .map(b=>b.slice(0,4).map(v=>+v.toFixed(1)));
+      s+=`<g data-role="beacon-dots" data-z="${z}" pointer-events="none">${beaconLayerSVG(_bList, BEACON_PPU, { ls: LS, over }, "dots")}</g>`;
+      _bTop=`<g data-role="beacons" data-z="${z}" data-px="${BEACON_PPU}" pointer-events="none" `+
+        `data-beacons="${escSVG(JSON.stringify({ list: _bList, ls: LS, over }))}">${beaconLayerSVG(_bList, BEACON_PPU, { ls: LS, over })}</g>`;
     }
     // ── Automorph auras: the whole floor's, in two tiers, under the labels.
     // Computed HERE — after every room's fill/border above is already in s,
@@ -7111,6 +7241,8 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
       placedLabels.push({x:spot[0], y:spot[1], w:hw*2, h:hh*2});
       s+=deviceWattsSvg(spot[0], spot[1], fs, label);
     }
+    // The beacons' chips and names (_bTop, above) over this floor's markers and names: a chip can be tapped there.
+    s+=_bTop;
     if(!isFocused) s+=`</g>`+overGhost;
 
     // Floor level badge

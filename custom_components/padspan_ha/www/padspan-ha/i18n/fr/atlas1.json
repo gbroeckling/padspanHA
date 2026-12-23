@@ -1,1 +1,4 @@
-{}
+{
+"{n} beacons too close to show apart: {names}. Tap to show each one, or zoom in.": "{n} balises trop proches pour être montrées séparément : {names}. Touchez pour voir chacune, ou zoomez.",
+"Tap to put them back together": "Touchez pour les regrouper"
+}

@@ -185,9 +185,9 @@ def test_flat_beacons_wear_a_look_only_inside_show_beacons() -> None:
     assert ('const beaconLooks = showBeacons && ctx.state.settings?.atlas_3d_enabled === true && _tierAtLeast(tier, "pro")\n'
             "    ? _beaconLooks(ctx, mapState) : null;") in maps.replace("\r\n", "\n")
     iso = _js(_VIEWS / "iso_lights.js")
-    assert "if(b.look) s+=beaconLookSVG(bx, by, b.look);" in iso
-    assert ('else s+=`<circle cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="4.5" fill="#5eead4" `+\n'
-            '        `stroke="#0a1a12" stroke-width="1.2" opacity="0.9" pointer-events="none"/>`;') in iso.replace("\r\n", "\n")
+    # Drawn round its own spot at its size on the screen (iso_lights.js beaconLayerSVG): the look, else the dot.
+    assert ('g = b.look ? `<g transform="scale(1.2)">${beaconLookSVG(0, 0, b.look)}</g>`\n'
+            '                 : `<circle r="${BEACON_PX.r}" fill="#5eead4" stroke="#0a1a12" stroke-width="1.5" opacity="0.9"/>`;') in iso.replace("\r\n", "\n")
 
 
 def test_a_tag_name_is_drawn_over_room_names_and_chips_as_presses_take_it() -> None:
