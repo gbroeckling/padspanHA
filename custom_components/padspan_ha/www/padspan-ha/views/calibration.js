@@ -1221,7 +1221,7 @@ function _pinAndListen(ctx, el, cs, calData) {
   }
 
   // The pin is a spot in metres on this floor (cs.pinX, cs.pinY): one left on another floor goes.
-  if (cs.pinX !== null && cs.pinFloor !== floorId && !cs.collecting) { cs.pinX = null; cs.pinY = null; cs.readings = null; }
+  if (cs.pinX !== null && cs.pinFloor && cs.pinFloor !== floorId && !cs.collecting) { cs.pinX = null; cs.pinY = null; cs.readings = null; }
 
   // Instructions (collapsed after first point)
   const pts = calData.points || [];
