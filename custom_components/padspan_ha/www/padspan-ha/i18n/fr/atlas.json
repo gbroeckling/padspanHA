@@ -160,5 +160,18 @@
 "Count it as a leak sensor": "Le compter comme détecteur de fuite",
 "When one of these reads wet, the Atlas shows no alarm and no notification goes. An alarm already on stays until it ends or is reset.": "Quand l’un d’eux détecte de l’eau, l’Atlas n’affiche aucune alarme et aucune notification ne part. Une alarme déjà en cours reste jusqu’à ce qu’elle prenne fin ou soit réinitialisée.",
 "Counted as leak sensors by choice": "Comptés comme détecteurs de fuite par choix",
-"Back to automatic": "Revenir à l’automatique"
+"Back to automatic": "Revenir à l’automatique",
+"Links on the map": "Liaisons sur la carte",
+"Reading Ripple's links…": "Lecture des liaisons de Ripple…",
+"No Ripple links yet: its link sensors come with Ripple's firmware 5.0.5 or newer.": "Pas encore de liaisons Ripple : ses capteurs de liaison arrivent avec le firmware 5.0.5 de Ripple ou plus récent.",
+"{drawn} of {n} links can be drawn on the Atlas: tick Ripple's radio links in a screen's ⋯ list (on the classic layout, Settings → Atlas → Atlas — Mapped Light Control → In the room's card → Ripple's radio links). A dashed line has a switch that isn't placed on the map: it stands at a point inside its room.": {"one": "{drawn} liaison sur 1 peut être dessinée sur l’Atlas : cochez Liaisons radio de Ripple dans la liste ⋯ d’un écran (avec la disposition classique, Paramètres → Atlas → Atlas — Contrôle des lumières sur plan → Dans la carte de la pièce → Liaisons radio de Ripple). Une ligne en tirets a un interrupteur qui n’est pas placé sur la carte : il se trouve en un point à l’intérieur de sa pièce.", "other": "{drawn} liaisons sur {n} peuvent être dessinées sur l’Atlas : cochez Liaisons radio de Ripple dans la liste ⋯ d’un écran (avec la disposition classique, Paramètres → Atlas → Atlas — Contrôle des lumières sur plan → Dans la carte de la pièce → Liaisons radio de Ripple). Une ligne en tirets a un interrupteur qui n’est pas placé sur la carte : il se trouve en un point à l’intérieur de sa pièce."},
+"crosses no room drawn on the map": "ne traverse aucune pièce dessinée sur la carte",
+"not drawn: both ends in {room}. Place its switches on the Atlas to draw the line.": "non dessinée : ses deux bouts dans {room}. Placez ses interrupteurs sur l’Atlas pour dessiner la ligne.",
+"not drawn: both ends at one place on the map.": "non dessinée : ses deux bouts au même endroit de la carte.",
+"not drawn: its two switches are on different floors": "non dessinée : ses deux interrupteurs sont à des étages différents",
+"not drawn: {names} isn't on the map. Place it on the Atlas, or put it in a Home Assistant area drawn as a room.": "non dessinée : {names} n’est pas sur la carte. Placez-le sur l’Atlas, ou mettez-le dans une zone Home Assistant dessinée comme pièce.",
+"And {n} more.": "Et {n} de plus.",
+"Ripple's links couldn't be read just now.": "Les liaisons de Ripple n’ont pas pu être lues pour l’instant.",
+"Ripple's radio links": "Liaisons radio de Ripple",
+"On the map, a line between the two switches of each Ripple link, bright while it senses motion. Only a drawing: nothing about who is where changes.": "Sur la carte, une ligne entre les deux interrupteurs de chaque liaison Ripple, vive tant qu’elle détecte un mouvement. Ce n’est qu’un dessin : rien ne change sur qui est où."
 }

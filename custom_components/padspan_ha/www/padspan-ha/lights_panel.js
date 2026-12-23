@@ -70,6 +70,10 @@ const ENERGY = await import(`./views/energy_map.js${STAMP}`)
 // battery and cleaning presets. Optional: without it the line is not offered and the map is as it was.
 const ROBOTCARD = await import(`./views/robovac_atlas.js${STAMP}`)
   .catch(err => { console.warn("PadSpan: robovac_atlas failed to load", err); return null; });
+// Ripple's radio links (views/ripple_links.js, #108): a line on the map between the two switches of each Ripple link.
+// Optional: without it the line is not offered and the map is as it was.
+const RIPPLE = await import(`./views/ripple_links.js${STAMP}`)
+  .catch(err => { console.warn("PadSpan: ripple_links failed to load", err); return null; });
 // The visitors in the house now, at the map's lower left (views/atlas_visitors.js), on a house with Guests on.
 const VISITORS = await import(`./views/atlas_visitors.js${STAMP}`)
   .catch(err => { console.warn("PadSpan: atlas_visitors failed to load", err); return null; });
@@ -477,6 +481,11 @@ class PadSpanLightsApp extends HTMLElement {
       // switch for the map (atlas_energy_enabled; _energyOn). A failed fetch keeps the last answer.
       if (s.energy_enabled !== undefined) this.state._energyHouse = s.energy_enabled === true;
       if (s.atlas_energy_enabled !== undefined) this.state._energyAtlas = s.atlas_energy_enabled === true;
+      // Ripple (ripple.py): read for the house now (settings.ripple.active: Ripple loaded, switched on, its add-on; no
+      // ripple at all in a house without it), and the classic layout's own switch for its links on the map
+      // (atlas_ripple_enabled; _rippleHouse). A failed fetch keeps the last answer.
+      if (s.ripple_enabled !== undefined) this.state._rippleRead = !!(s.ripple && s.ripple.active === true);
+      if (s.atlas_ripple_enabled !== undefined) this.state._rippleAtlas = s.atlas_ripple_enabled === true;
       // Robot Vacuum Import (the house's robot switch, vacuum_import_enabled): the robot's card on the Atlas is offered
       // only while it is on (_robotCardHouse). A failed fetch keeps the last answer.
       if (s.vacuum_import_enabled !== undefined) this.state._vacuumOn = s.vacuum_import_enabled === true;
@@ -1086,6 +1095,19 @@ class PadSpanLightsApp extends HTMLElement {
     if(!this._energyHouse()) return false;
     return this._screenLines() ? screenShowLine("atlas","energy")===true : this.state._energyAtlas === true;
   }
+  // Ripple's radio links (views/ripple_links.js): offered where the house reads Ripple; drawn on a screen whose ⋯ list
+  // has the line ticked (_screenLines), else while Settings → Atlas → Ripple's radio links is on (lights_map.js rippleOn).
+  _rippleHouse(){ return !!RIPPLE && this.state._rippleRead === true; }
+  // This page's links (views/ripple_links.js), made once: asked for only while they are drawn.
+  _ripple(){
+    if(!RIPPLE) return null;
+    if(!this._rp) this._rp = RIPPLE.createRippleLinks({
+      fetch: ()=>this._ws({ type:"padspan_ha/ripple_links" }),
+      hass: ()=>this._hass,
+      redraw: ()=>this._render(),
+    });
+    return this._rp;
+  }
   // This page's Energy (views/energy_map.js), made once: functions only, read when used.
   _energy(){
     if(!ENERGY) return null;
@@ -1547,12 +1569,18 @@ class PadSpanLightsApp extends HTMLElement {
         ...(this._robotCardHouse() && this._isAdmin() ? ["robot_button"] : []),
         // The Test emergency lighting button's line, where it shows for the house (_emergencyLine).
         ...(this._emergencyLine() ? ["emergency_button"] : []),
+        // Ripple's radio links' line, where the house reads Ripple (_rippleHouse).
+        ...(this._rippleHouse() ? ["ripple_links"] : []),
         // Energy's line, where the house has Energy turned on and the add-on (_energyHouse).
         ...(this._energyHouse() ? ["energy"] : [])],
       // Energy (views/energy_map.js) where the house has it on: drawn while ticked in the ⋯ list; on the classic layout
       // while Settings → Atlas → Energy is on (energyOn).
       energy: this._energyHouse() ? this._energy() : null,
       energyOn: this.state._energyAtlas === true,
+      // Ripple's radio links (views/ripple_links.js) where the house reads Ripple: drawn while ticked in the ⋯ list; on the
+      // classic layout while Settings → Atlas → Ripple's radio links is on (rippleOn).
+      ripple: this._rippleHouse() ? this._ripple() : null,
+      rippleOn: this.state._rippleAtlas === true,
       // The robot vacuum's card (views/robovac_atlas.js) where the house has it: drawn at the map's lower right on a
       // screen with its ⋯ line ticked (lights_map.js robotOn).
       robotCard: this._robotCardNow(),

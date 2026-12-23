@@ -311,7 +311,8 @@ def _get_settings(hass: HomeAssistant, connection=None) -> dict:
     if connection is not None:
         from .zigbee_twins import panel_twins as _twins  # noqa: PLC0415
         out["zigbee_twins"] = _twins(hass)
-    # Ripple (ripple.py): in a house with it, the add-on it needs, for Settings' Ripple card.
+    # Ripple (ripple.py): in a house with it, the add-on it needs, for Settings' Ripple card, and whether it is read now
+    # (the Atlas offers its link overlay only then).
     from .ripple import panel_state as _ripple_state  # noqa: PLC0415
     _rp = _ripple_state(hass)
     if _rp:

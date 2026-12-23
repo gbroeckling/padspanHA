@@ -6,7 +6,10 @@
 tests/js/atlas_flat_show.mjs runs lights_map.js's display card with
 live_aboard_show.js under the DOM shim: ⋯ sits in the rail after ‹ (nothing
 in the rail moves), with Live Aboard on or off, and not on Mapping's flat map;
-its list is Live Aboard's own list with only the lines the flat Map honours;
+its list is Live Aboard's own list with only the lines the flat Map honours
+(Ripple's radio links where the host hands them: drawn in the map ticked, a
+line with nothing to draw said under it and unticked by a tap, never asked for
+unticked);
 "Tap a light to switch it" unticked there stops a tap on a light switching,
 "Other floors, faded" ticked there draws the other floors faded at once; a
 tick is the screen's one pref, read by both looks; opening it is counted as
@@ -44,7 +47,7 @@ def flat() -> dict:
     return json.loads(lines[-1])
 
 
-@pytest.mark.parametrize("prefix", ["button:", "lines:", "taps:", "floors:", "shared:", "reset:"])
+@pytest.mark.parametrize("prefix", ["button:", "lines:", "taps:", "floors:", "shared:", "reset:", "ripple:"])
 def test_the_flat_list_harness_covers_each_part(flat, prefix) -> None:
     got = {k: v for k, v in flat["cases"].items() if k.startswith(prefix)}
     assert got, f"no {prefix} case ran: {sorted(flat['cases'])}"
@@ -89,9 +92,10 @@ def test_the_flat_lines_are_exactly_what_the_flat_map_reads() -> None:
     sheet = {"room_shades", "room_climate", "emergency_button"}
     # Energy (2026-11-26) is read by both: the flat map draws its chips (energyOn), the panel the sheet's part (_energyOn).
     # The robot vacuum's card (2026-11-27): the map draws it at its lower right, flat and in 3D (robotOn); and its round
-    # button (2026-11-30, robotButtonOn), on its own line.
+    # button (2026-11-30, robotButtonOn), on its own line. Ripple's radio links (2026-12-22, #108): drawn by the map alone
+    # (rippleOn), in its underlay.
     assert read | sheet == flat == {"scenes", "light_taps", "other_floors", "scan_furniture", "edgecut", "puzzle", "room_controls", "energy",
-                                    "robot_vacuum", "robot_button", *sheet}, (read, flat)
+                                    "robot_vacuum", "robot_button", "ripple_links", *sheet}, (read, flat)
     lp = _code(_VIEWS.parent / "lights_panel.js")
     assert 'return { audio: this._roomControlsOn(), shades: on("room_shades", this.state._shadesOn),' in lp
     assert 'climate: this._addon("climate") && on("room_climate", this.state._thermostatsOn) };' in lp

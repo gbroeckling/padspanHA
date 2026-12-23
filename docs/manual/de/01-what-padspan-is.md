@@ -119,7 +119,7 @@ Dafür brauchst du nur Home Assistant.
   ([Kapitel 9](09-setup-the-map.md#mit-einem-groben-haus-beginnen)).
 - **Jeder Plan, den du hast**: ein Bild oder ein Foto einer Skizze, ein PDF, eine leere Etage in
   einer Größe, die du eintippst, eine Plandatei aus Easy Floorplan, eine DXF- oder Floorplanner-Datei,
-  eine Sweet-Home-3D-Datei, ein Raumscan von einem iPhone oder iPad Pro mit LiDAR (maßstabsgetreu,
+  der Grundriss aus Spatial Context, eine Sweet-Home-3D-Datei, ein Raumscan von einem iPhone oder iPad Pro mit LiDAR (maßstabsgetreu,
   nichts zu messen) oder die Karte eines Saugroboters (experimentell). Siehe
   [Kapitel 9](09-setup-the-map.md). Ein LiDAR-Scan braucht Pro oder das Add-on Erweiterte
   Kartenerstellung, und die Karte eines Saugroboters Pro, das Add-on Saugroboter

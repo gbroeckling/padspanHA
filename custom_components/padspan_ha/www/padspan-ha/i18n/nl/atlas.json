@@ -160,5 +160,18 @@
 "Count it as a leak sensor": "Als lekkagesensor tellen",
 "When one of these reads wet, the Atlas shows no alarm and no notification goes. An alarm already on stays until it ends or is reset.": "Meldt een van deze nat, dan toont de Atlas geen alarm en gaat er geen melding uit. Een alarm dat al aan staat, blijft tot het afloopt of gereset wordt.",
 "Counted as leak sensors by choice": "Op eigen keuze als lekkagesensoren geteld",
-"Back to automatic": "Terug naar automatisch"
+"Back to automatic": "Terug naar automatisch",
+"Links on the map": "Verbindingen op de kaart",
+"Reading Ripple's links…": "Ripples verbindingen worden gelezen…",
+"No Ripple links yet: its link sensors come with Ripple's firmware 5.0.5 or newer.": "Nog geen Ripple-verbindingen: de verbindingssensoren komen met Ripples firmware 5.0.5 of nieuwer.",
+"{drawn} of {n} links can be drawn on the Atlas: tick Ripple's radio links in a screen's ⋯ list (on the classic layout, Settings → Atlas → Atlas — Mapped Light Control → In the room's card → Ripple's radio links). A dashed line has a switch that isn't placed on the map: it stands at a point inside its room.": {"one": "{drawn} van 1 verbinding kan op de Atlas getekend worden: vink Ripples radioverbindingen aan in de ⋯-lijst van een scherm (in de klassieke indeling Instellingen → Atlas → Atlas — Lampbediening op de kaart → In de kaart van de kamer → Ripples radioverbindingen). Een gestreepte lijn heeft een schakelaar die niet op de kaart geplaatst is: die staat op een punt binnen zijn kamer.", "other": "{drawn} van {n} verbindingen kunnen op de Atlas getekend worden: vink Ripples radioverbindingen aan in de ⋯-lijst van een scherm (in de klassieke indeling Instellingen → Atlas → Atlas — Lampbediening op de kaart → In de kaart van de kamer → Ripples radioverbindingen). Een gestreepte lijn heeft een schakelaar die niet op de kaart geplaatst is: die staat op een punt binnen zijn kamer."},
+"crosses no room drawn on the map": "loopt door geen kamer die op de kaart getekend is",
+"not drawn: both ends in {room}. Place its switches on the Atlas to draw the line.": "niet getekend: beide uiteinden in {room}. Plaats de schakelaars op de Atlas om de lijn te tekenen.",
+"not drawn: both ends at one place on the map.": "niet getekend: beide uiteinden op één plek op de kaart.",
+"not drawn: its two switches are on different floors": "niet getekend: de twee schakelaars staan op verschillende verdiepingen",
+"not drawn: {names} isn't on the map. Place it on the Atlas, or put it in a Home Assistant area drawn as a room.": "niet getekend: {names} staat niet op de kaart. Plaats hem op de Atlas, of zet hem in een Home Assistant-ruimte die als kamer getekend is.",
+"And {n} more.": "En nog {n}.",
+"Ripple's links couldn't be read just now.": "Ripples verbindingen konden nu niet gelezen worden.",
+"Ripple's radio links": "Ripples radioverbindingen",
+"On the map, a line between the two switches of each Ripple link, bright while it senses motion. Only a drawing: nothing about who is where changes.": "Op de kaart een lijn tussen de twee schakelaars van elke Ripple-verbinding, fel zolang ze beweging ziet. Alleen een tekening: er verandert niets aan wie waar is."
 }

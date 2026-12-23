@@ -218,7 +218,6 @@
 "Reshape the rooms": "Kamers aanpassen",
 "Upload a plan of this floor": "Een plattegrond van deze verdieping uploaden",
 "Import a plan from another app": "Een plattegrond uit een andere app importeren",
-"Easy Floorplan, a DXF drawing or Floorplanner: drawn to scale, its rooms ready to link.": "Easy Floorplan, een DXF-tekening of Floorplanner: op schaal getekend, de kamers klaar om te koppelen.",
 "Easy Floorplan (the Home Assistant card): edit the card, open its code editor, copy all of it into a text file and save it ending in .yaml.": "Easy Floorplan (de Home Assistant-kaart): bewerk de kaart, open de code-editor, kopieer alles naar een tekstbestand en sla het op met de extensie .yaml.",
 "A drawing from a CAD program: save or export the floor as DXF (as text, not binary; not DWG). Each closed polyline becomes a room's outline, named by the text inside it.": "Een tekening uit een CAD-programma: sla de verdieping op of exporteer ze als DXF (als tekst, niet binair; geen DWG). Elke gesloten polylijn wordt de omtrek van een kamer, genoemd naar de tekst erin.",
 "Floorplanner: export the project (Quick Export, where your project offers it) and pick the .fml file from the zip, or the zip itself.": "Floorplanner: exporteer het project (Quick Export, waar je project dat aanbiedt) en kies het .fml-bestand uit de zip, of de zip zelf.",
@@ -461,5 +460,18 @@
 "{n} spaces behind openings (up to {w} wide), closed only by walls the scan missed, were kept in the room: an alcove, a bay, or a hall seen through a doorway. Check each is part of the room.": {
 "one": "Een ruimte achter een opening ({w} breed), alleen gesloten door muren die de scan miste, is bij de kamer gehouden: een nis, een erker of een gang gezien door een deuropening. Controleer of die bij de kamer hoort.",
 "other": "{n} ruimtes achter openingen (tot {w} breed), alleen gesloten door muren die de scan miste, zijn bij de kamer gehouden: een nis, een erker of een gang gezien door een deuropening. Controleer bij elke of die bij de kamer hoort."
-}
+},
+"Easy Floorplan, a DXF drawing, Floorplanner or Spatial Context: drawn to scale, its rooms ready to link.": "Easy Floorplan, een DXF-tekening, Floorplanner of Spatial Context: op schaal getekend, de kamers klaar om te koppelen.",
+"Spatial Context (traced in Home Assistant): choose the floor and press Read it from Spatial Context. Its rooms, walls, doors and windows come across to scale; Spatial Context itself isn't changed.": "Spatial Context (in Home Assistant overgetrokken): kies de verdieping en druk op Lezen uit Spatial Context. De kamers, muren, deuren en ramen komen op schaal mee; Spatial Context zelf wordt niet gewijzigd.",
+"This floor has no scale in Spatial Context, and no doors to judge one by. Set scale on it in Spatial Context, or type the drawing's width above and read it again.": "Deze verdieping heeft in Spatial Context geen schaal en geen deuren om die aan af te lezen. Stel daar de schaal in, of typ hierboven de breedte van de tekening en lees hem opnieuw.",
+"This floor in Spatial Context has more walls than a floor of a house (3,000 at most), or its doors and windows sit on walls traced with too many points, so it wasn't drawn. Trace its walls there with fewer points.": "Deze verdieping heeft in Spatial Context meer muren dan een verdieping van een huis (hoogstens 3.000), of de deuren en ramen zitten op muren die met te veel punten zijn getekend, dus ze is niet getekend. Teken de muren daar opnieuw met minder punten.",
+"Spatial Context has no floor traced yet. Trace one there first.": "In Spatial Context is nog geen verdieping overgetrokken. Trek daar eerst een over.",
+"Spatial Context couldn't be read. Check it is set up in Home Assistant, and try again.": "Spatial Context kon niet gelezen worden. Controleer of het in Home Assistant is ingesteld en probeer het opnieuw.",
+"Read it from Spatial Context": "Lezen uit Spatial Context",
+"Spatial Context is in this Home Assistant: the floor chosen above, as traced there.": "Spatial Context zit in deze Home Assistant: de verdieping die hierboven gekozen is, zoals ze daar is overgetrokken.",
+"Spatial Context has no layout for the floor chosen above. Which of its floors is it?": "Spatial Context heeft geen indeling voor de verdieping die hierboven gekozen is. Welke van zijn verdiepingen is het?",
+"Spatial Context's layouts are too large to read here (2.8 MB at most), so nothing was drawn.": "De indelingen in Spatial Context zijn te groot om hier te lezen (hoogstens 2,8 MB), dus er is niets getekend.",
+"This floor is larger than a floor of a house (200 m at most) at its scale in Spatial Context, so it wasn't drawn. Check Set scale on it there.": "Op de schaal in Spatial Context is deze verdieping groter dan een verdieping van een huis (hoogstens 200 m), dus ze is niet getekend. Controleer daar de schaal.",
+"This floor has no scale in Spatial Context, so its scale was taken from its doors: set scale on it there, or measure one length, to make it exact.": "Deze verdieping heeft in Spatial Context geen schaal, dus de schaal is van de deuren afgeleid: stel daar de schaal in, of meet één lengte, om hem exact te maken.",
+"Reading Spatial Context…": "Spatial Context wordt gelezen…"
 }

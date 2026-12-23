@@ -960,11 +960,14 @@ def _edge_dist(x: float, y: float, p: Any) -> float:
     return best
 
 
-def inner_point(p: Any, rows: int = 15) -> tuple[float, float]:
+def inner_point(p: Any, rows: int = 15, holes: Any = ()) -> tuple[float, float]:
     """A point inside a polygon, as far from its walls as a simple search finds: the middle of the corners when that is
     inside, and the middles of the inside runs of a few scanlines across it; of those, the one furthest from every edge wins.
     An L or a U room gets a point in the room, never the corners' middle out in the notch (the receivers' first
-    place: ws_fabric.receivers_to_rooms)."""
+    place: ws_fabric.receivers_to_rooms). `holes`: other outlines, which may be drawn over it (a closet over a bedroom's
+    middle: ripple.link_map). While a point is in none of them, only such points count, and their edges count as walls
+    too, so one on a closet's edge never wins. An outline beside p changes nothing (it is beyond p's own walls); one
+    round all of p holds every point, so then they all count, as with none."""
     if not p or len(p) < 3:
         return centroid(p)
     cands = [centroid(p)] if inside(*centroid(p), p) else []
@@ -975,6 +978,9 @@ def inner_point(p: Any, rows: int = 15) -> tuple[float, float]:
                     for i in range(len(p)) if (p[i - 1][1] > y) != (p[i][1] > y))
         cands += [((xs[j] + xs[j + 1]) / 2, y) for j in range(0, len(xs) - 1, 2)]
     cands = [c for c in cands if inside(c[0], c[1], p)]
+    free = [c for c in cands if not any(inside(c[0], c[1], q) for q in holes)]
+    if free:
+        return max(free, key=lambda c: min(_edge_dist(c[0], c[1], q) for q in (p, *holes)))
     return max(cands, key=lambda c: _edge_dist(c[0], c[1], p)) if cands else centroid(p)
 
 

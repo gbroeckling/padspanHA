@@ -263,6 +263,30 @@ dann nicht. Ab Werk ist
 es aus, bis es angehakt wird. Jeder Druck ist ein Aufruf an Home Assistant, wie bei Audio. Die Chips
 für Temperatur, Luftfeuchtigkeit und Luft unter den Raumnamen bleiben kostenlos.
 
+## Ripples Funkverbindungen (Pro oder das Add-on Präsenz-Auswertungen)
+
+Ripple (die Integration `ripple_presence`) erkennt Bewegung an den Funkverbindungen zwischen
+Zigbee-Schaltern, auf denen seine Firmware läuft. Wird Ripple unter **Einstellungen → Ortung → Home
+Assistant und Integrationen → Ripple** gelesen, hak in der **⋯**-Liste der Karte, in der Gruppe
+„Bewegung und Sensoren“, **Ripples Funkverbindungen** an (auf dem klassischen Layout **Einstellungen →
+Atlas → Atlas — Mapped Light Control → In der Karte des Raums → Ripples Funkverbindungen**, für das
+ganze Haus). Die Karte zeichnet dann eine Linie zwischen den beiden Schaltern jeder Ripple-Verbindung:
+leuchtend bernsteinfarben, solange sie Bewegung erkennt, blass, solange nicht, grau und gepunktet,
+solange Ripple sie nicht lesen kann. Eine Verbindung in jede Richtung zwischen denselben zwei
+Schaltern ist eine Linie, ebenso ein Schalter, den Home Assistant über ZHA und Zigbee2MQTT zugleich
+hat. Jedes Ende steht dort, wo ein Licht oder Schalter dieses Geräts auf der Karte platziert ist; ein
+Schalter, der nicht platziert ist, steht an einer Stelle im Raum seines Home-Assistant-Bereichs (auch in
+einem L-förmigen Raum, und nie in einem kleineren Raum, der darin gezeichnet ist), und seine Linie ist
+gestrichelt. Die Linien gibt es nur auf der flachen Karte, nicht im 3D-Haus. Sie sind eine Zeichnung:
+Wer wo ist, wird nicht aus ihnen gelesen, und sie sind aus, bis sie angehakt werden.
+
+Die Ripple-Karte in den Einstellungen listet jede Verbindung mit den Räumen, die ihre Linie quert, der
+Reihe nach (Küche → Flur → Wohnzimmer), und sagt, warum eine nicht gezeichnet werden kann: ein
+Schalter auf keiner Karte (platziere ihn oder lege ihn in einen Bereich, der als Raum gezeichnet ist),
+ihre beiden Schalter auf verschiedenen Etagen, oder beide in einem Raum, keiner platziert (platziere
+sie, damit die Linie gezeichnet wird). Ripples Verbindungssensoren brauchen seine Firmware 5.0.5 oder
+neuer.
+
 ## Power-Teams
 
 Smarte Farbbirnen in Fassungen, die an einem Wanddimmer oder Wandschalter hängen (zum Beispiel

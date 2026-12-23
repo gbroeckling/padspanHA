@@ -815,7 +815,7 @@ const W_SHOW_LINE = {
   covers: "garage doors and gates", locks: "locks", room_shades: "shades", railings: "railings", radios: "receivers", tags: "beacons and tags", people: "people",
   trails: "trails", codes: "device codes", furniture: "furniture", devices: "devices in furniture", scan_furniture: "furniture from scans", stairs: "stairs",
   room_names: "room names", room_outlines: "room outlines", room_row: "room chips along the top", floor_outlines: "floor outlines", other_floors: "other floors, faded", edgecut: "Edgecut", puzzle: "Puzzle pieces", room_controls: "audio", robot_vacuum: "robovac card", robot_button: "robovac button", emergency_button: "emergency lighting button", glass_walls: "glass walls", roof: "the roof",
-  rain: "rain and snow", theme: "theme colours", forest: "forest trees", energy: "energy",
+  rain: "rain and snow", theme: "theme colours", forest: "forest trees", energy: "energy", ripple_links: "Ripple's radio links",
 };
 const W_EVENT = {
   stale_receivers_listed: "Opened the stale-receiver list (Mapping › Line up floors)",
@@ -1486,6 +1486,7 @@ function word(kind, k) {
         file: "\"import a plan from another app\" opened", file_made: "a plan drawn from another app's file", file_easy_floorplan: "a plan read from Easy Floorplan YAML",
         file_dxf: "a plan read from a DXF", file_floorplanner: "a plan read from Floorplanner FML", file_doors_scale: "a file's scale taken from its doors (no unit, no width typed)",
         file_unit_slip: "a plan file that looked drawn in feet or inches (said, with a press to read it so)", file_unit_fixed: "...read in that unit on the press",
+        file_sc: "\"Read it from Spatial Context\" pressed", file_sc_failed: "Spatial Context couldn't be read, or had no floor traced", file_spatial_context: "a plan drawn from Spatial Context's layout",
         scan_unit_slip: "a scan file that looked drawn in feet or inches", scan_unit_fixed: "...read in that unit on the press",
         file_skipped: "a file with something left out", file_levels: "a file with several floors: which one asked", file_refused: "a plan file refused",
         file_refused_size: "a plan file refused: too large", file_refused_need_size: "a plan file refused: no unit and no width typed",

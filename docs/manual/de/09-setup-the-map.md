@@ -352,6 +352,14 @@ zuerst. Je weiter unten in der Liste, desto grober der Grundriss.
    - **Floorplanner**: Exportiere das Projekt (Quick Export, wo dein Projekt es anbietet) und wähle
      die `.fml`-Datei aus dem ZIP oder das ZIP selbst. Ihre Wände, Türen, Fenster und Räume kommen
      herein.
+   - **Spatial Context** (die Home-Assistant-Integration, in der du Grundrisse nachzeichnest): Wo Home
+     Assistant sie hat, wähle die Etage und drück **Aus Spatial Context lesen**, statt eine Datei zu
+     wählen. Die Etage kommt herein, wie du sie dort nachgezeichnet hast: ihre Räume (ein Raum, der mit
+     einem Bereich in Home Assistant verknüpft ist, heißt wie dieser), Wände, Türen und Fenster, im
+     Maßstab, den du dort mit **Set scale** festgelegt hast (ohne ihn die Breite, die du eingibst, sonst
+     ihre Türen). Spatial Context selbst wird nicht geändert, und die Geräte, die du dort platziert hast,
+     bleiben weg. Hat Spatial Context für die gewählte Etage nichts nachgezeichnet, fragt PadSpan, welche
+     seiner Etagen es ist.
 
    Wähle die Etage und die Datei (höchstens 2,8 MB). Hat die Datei mehrere Etagen, fragt PadSpan, welche
    es ist; eine Easy-Floorplan-Etage, die mit der gewählten Etage in Home Assistant verknüpft ist, wird

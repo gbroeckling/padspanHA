@@ -69,10 +69,13 @@ setup_tips lights_follow_get energy_get robot_vacuum_atlas robot_fleet tell_stat
 emergency_test emergency_force_off emergency_member flood_reset wled_power wled_identify wled_live notify_test
 telemetry_event power_team_sleep radio_area_set screens_join screens_update robot_vacuum_clean
 tell_send tell_room tell_cancel
-room_connections_get
+room_connections_get ripple_links
 """.split())
 # room_connections_get (room_connections.py): the rooms, the links between them (room names, kinds, the wall, opening
 # or scan each came from) and the house's test of them in counts and scores: no reading, address or key.
+# ripple_links (ripple.py): Ripple's links as the Atlas draws them, by device names, entity ids, places and rooms; PadSpan
+# adds no Zigbee address (a sender Home Assistant has no device for is named "Unnamed device" when Ripple names it by its
+# address). A device's own name is Home Assistant's, as in its device list: a Zigbee2MQTT device never named is its address.
 
 # A MAC in every spelling a payload may hold: colons, dashes, and twelve hex digits as a whole value or after a
 # colon (a stand-in's own twelve digits follow "HIDDEN-", never a colon).

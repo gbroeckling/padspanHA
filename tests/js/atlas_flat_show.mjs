@@ -319,6 +319,67 @@ await tryCase("layer: Vacation Mode's banner steps under the open list, as under
     sheet.includes(".lv-mapcard > .la3d-show{top:8px;max-height:calc(100% - 16px)}") && sheet.includes(".lv-mapcard > .la3d-show .la3d-sbody{flex:1 1 auto;min-height:0}")
     && sheet.includes("max-height:calc(100% - 132px);display:flex;flex-direction:column"));
 });
+// Ripple's radio links (#108; views/ripple_links.js through host.ripple, the panel's where the house reads Ripple): listed
+// only where the host hands them, off unless ticked and never asked for then; ticked, the links the backend drew are in
+// the map (dashed where a switch isn't placed); ticked with none that can be drawn, why is said under the line, which
+// stays ticked and can be unticked (review C6), and unticked they are asked for no more.
+await tryCase("ripple: listed where handed, never asked unticked; ticked, its links in the map; none drawable: said, still unticked by a tap, then asked no more", async () => {
+  kept.clear();
+  const RL = await import(pathToFileURL(join(process.argv[2], "views", "ripple_links.js")).href);
+  const realNow = Date.now;
+  let now = realNow();
+  Date.now = () => now;
+  try {
+    const end = (how, x, room) => ({ name: room + " switch", how, x_m: x, y_m: 2, floor_id: "main", room });
+    const DRAWN = { links: [{ drawn: true, why: null, floor_id: "main", entities: ["binary_sensor.l1"], rooms: ["Kitchen", "Hall"],
+      a: end("placed", 1, "Kitchen"), b: end("room", 8, "Hall") }], counts: { pairs: 1, drawn: 1 } };
+    const NONE = { links: [{ drawn: false, why: "unplaced", floor_id: null, entities: ["binary_sensor.l1"], rooms: [],
+      a: end("placed", 1, "Kitchen"), b: { name: "Den switch", how: "none", x_m: null, y_m: null, floor_id: null, room: null } }], counts: { pairs: 1, drawn: 0 } };
+    const links = (answer) => { const r = { asks: 0 };
+      r.rp = RL.createRippleLinks({ fetch: async () => { r.asks++; return answer; }, hass: () => ({ states: { "binary_sensor.l1": { state: "off" } } }), redraw() {} });
+      return r; };
+    const dashed = (k) => (k.stage.innerHTML.match(/<polyline [^>]*stroke-dasharray="7,5"[^>]*>/g) || []).length;
+    // Not ticked: listed, unticked, never asked, nothing drawn.
+    const fresh = links(DRAWN);
+    const k0 = card(newView(), { slot: "flat-rp0", roomLines: ["ripple_links"], ripple: fresh.rp });
+    await openList(k0);
+    const listed = rowsOf(k0).includes("ripple_links"), unticked = tickOf(k0, "ripple_links").getAttribute("aria-checked");
+    const without = card(newView(), { slot: "flat-rp1" });
+    await openList(without);
+    const notHanded = !rowsOf(without).includes("ripple_links");
+    // Ticked: the link the backend drew is in the map, its line dashed (the Hall's switch only near).
+    const got = links(DRAWN);
+    got.rp.underlay(); await later();                         // the answer in (asked once)
+    const k1 = card(newView(), { slot: "flat-rp2", roomLines: ["ripple_links"], ripple: got.rp });
+    const before = dashed(k1);
+    await openList(k1); click(tickOf(k1, "ripple_links"));
+    const drawn = dashed(k1), asked1 = got.asks;
+    check("ripple: listed where handed, never asked unticked; ticked, its links in the map; none drawable: said, still unticked by a tap, then asked no more",
+      listed && unticked === "false" && notHanded && fresh.asks === 0 && before === 0 && drawn === 1 && asked1 === 1,
+      { listed, unticked, notHanded, freshAsks: fresh.asks, before, drawn, asked1 });
+    // Ticked, none can be drawn: said under the line, which stays ticked and its own; unticked, never asked again.
+    const nd = links(NONE);
+    nd.rp.underlay(); await later();
+    kept.set("padspan_la3d_" + SHOW.prefKey("flat-rp3"), JSON.stringify(SHOW.withTick({}, "ripple_links", true, SHOW.houseOn({}, "ripple_links"))));
+    const k2 = card(newView(), { slot: "flat-rp3", roomLines: ["ripple_links"], ripple: nd.rp });
+    await openList(k2);
+    const t2 = tickOf(k2, "ripple_links");
+    const note = (k2.c._all().find(n => n.getAttribute && n.getAttribute("data-setup") === "ripple_links") || {}).textContent || "";
+    const was = { on: t2.getAttribute("aria-checked"), locked: t2.getAttribute("aria-disabled"), greyed: t2.classList.contains("la3d-snot") };
+    click(t2);
+    const after = tickOf(k2, "ripple_links").getAttribute("aria-checked");
+    const pref = JSON.parse(kept.get("padspan_la3d_" + SHOW.prefKey("flat-rp3")) || "{}");
+    const noteAfter = k2.c._all().some(n => n.getAttribute && n.getAttribute("data-setup") === "ripple_links");
+    now += RL.REFRESH_MS + 1000;
+    click(tickOf(k2, "other_floors")); click(tickOf(k2, "other_floors")); await later();     // the map drawn again, twice
+    const asksOff = nd.asks;
+    click(tickOf(k2, "ripple_links")); await later();                                          // ticked again: asked again
+    check("ripple: listed where handed, never asked unticked; ticked, its links in the map; none drawable: said, still unticked by a tap, then asked no more",
+      was.on === "true" && was.locked === null && !was.greyed && /No Ripple link can be drawn yet/.test(note) && after === "false"
+      && pref.ripple_links !== true && !noteAfter && asksOff === 1 && nd.asks === 2,
+      { was, note, after, pref, noteAfter, asksOff, asks: nd.asks });
+  } finally { Date.now = realNow; }
+});
 await tryCase("under: the hover box's Under pick asks the line as a tap does (tapSwitches)", async () => {
   const stage = document.createElement("div");
   const l = L.byEid["light.hall"];

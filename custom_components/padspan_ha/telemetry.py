@@ -280,8 +280,11 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
     Ripple (the ripple_presence integration's Zigbee motion, ripple.py):
         how many of its rooms, devices and lines Home Assistant has, and
         how many rooms are in an area (used as motion) or in none
-        (env.ripple), only from a house with Ripple, read or not; never a
-        room, a name or a Zigbee address
+        (env.ripple), only from a house with Ripple, read or not; while
+        PadSpan reads it, how many pairs of switches its links make and how
+        many of them the Atlas can draw, only near (a switch not placed),
+        not at all (a switch on no map), not on one floor or not apart
+        (links_*); never a room, a name or a Zigbee address
     Share a replay: its dialog opened, a clip saved by format and shape,
         the names and room choices and the mark switched off, a clip that
         failed (SHARE_REPLAY_EVENTS); never a name, a room or the clip
@@ -934,6 +937,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "room_controls",                                # room controls: a room's players, shades and thermostats in its sheet, the matching card
     "tell",                                         # Tell a person: its sheet, opened from a person's card on the map
     "energy_map",                                   # Energy on the Atlas: a room's watts by its name, a device's, a room card's Energy
+    "ripple_links",                                 # Ripple's radio links on the Atlas (#108, the link overlay)
     "share_replay", "gif_encoder", "mp4_remux",     # Traceback's Share a replay: the dialog and clip, its GIF, its plain MP4
     "door_types",                                   # doors: which way one swings, its type, its panels (the flat Atlas and Live Aboard)
     "outdoor_space",                                # outdoor rooms by name, and an outdoor room's surface (every look)
@@ -1151,7 +1155,7 @@ STAIR_USE_EVENTS: frozenset[str] = frozenset(
 # (button_tap:light), on a button standing for several (:several), on a room's floor (:room).
 # The list opened from the flat Map's own ⋯ (opened:flat), apart from the 3D look's (opened).
 HOUSE3D_SHOW_ITEMS: tuple[str, ...] = (
-    "lights", "glow", "strips", "fans", "scenes", "light_taps", "light_buttons", "emergency_button", "room_switch", "motion_sensors", "motion_rooms", "motion_reach", "readouts",
+    "lights", "glow", "strips", "fans", "scenes", "light_taps", "light_buttons", "emergency_button", "room_switch", "motion_sensors", "motion_rooms", "motion_reach", "ripple_links", "readouts",
     "room_climate", "doors", "windows", "covers", "locks", "room_shades", "railings", "radios", "tags", "people", "trails", "codes",
     "furniture", "devices", "scan_furniture", "stairs", "room_names", "room_outlines", "room_row", "floor_outlines", "other_floors", "edgecut", "puzzle", "energy", "room_controls", "robot_vacuum", "robot_button", "glass_walls", "roof",
     "rain", "theme", "forest",
@@ -1594,13 +1598,16 @@ ROUGH_PLAN_SCAN: tuple[str, ...] = ("scan_refused_size", "scan_refused_unreadabl
 # plan drawn from a file and which kind (Easy Floorplan, DXF, Floorplanner), its scale taken from its doors, something
 # left out of it, a file with several floors asked about, one refused and why (too large, no unit and no width typed,
 # not a plan file it knows, nothing to draw), and a room given the outline the file names after it. Words only: never
-# the file, its name, its rooms or a size.
+# the file, its name, its rooms or a size. And Spatial Context's layout read from Home Assistant (2026-12-22).
 ROUGH_PLAN_FILE: tuple[str, ...] = ("file", "file_made", "file_easy_floorplan", "file_dxf", "file_floorplanner", "file_doors_scale",
                                     "file_skipped", "file_levels", "file_refused", "file_refused_size", "file_refused_need_size",
                                     "file_refused_unreadable", "file_refused_empty", "file_room_named",
                                     # 2026-12-20: a DXF that looked drawn in feet or inches (plan_file_import.unit_slip), and
                                     # read so on the person's press (the scan step's scan_unit_slip and scan_unit_fixed too).
-                                    "file_unit_slip", "file_unit_fixed")
+                                    "file_unit_slip", "file_unit_fixed",
+                                    # 2026-12-22 (#108): Read it from Spatial Context pressed, Spatial Context that couldn't be
+                                    # read or had no floor traced, and a plan drawn from its layout.
+                                    "file_sc", "file_sc_failed", "file_spatial_context")
 # Carry-along (views/plan_carry.js, plan_carry.py; 2026-11-16): a moved plan's line shown, its list opened, what was
 # ticked moved (and which kinds), left where it was, or a move refused (no backup). Words only.
 # 2026-12-20, the server's (plan_carry.carry_apply): a move made while a receiver pinned on the plan was held back, standing
@@ -2520,6 +2527,8 @@ _FEATURE_ON_ONLY: dict[str, str] = {
     "tell_enabled": "tell",
     # Ripple's Zigbee motion read as Ripple (ripple.py, 2026-11-29, off by default): on only.
     "ripple_enabled": "ripple",
+    # Ripple's radio links on the classic layout's Atlas (ripple.py, 2026-12-22, off by default): on only.
+    "atlas_ripple_enabled": "ripple_links",
     # 0.38.165's positioning settings, all off by default.
     "positioning_pick_better": "pick_better", "positioning_unsure": "unsure",
     "positioning_sensor_fusion": "fusion",
@@ -4912,6 +4921,17 @@ async def ensure_plan_ai(hass: HomeAssistant) -> None:
         _LOGGER.debug("Telemetry could not read the plan AI's store: %s", err)
 
 
+async def ensure_ripple(hass: HomeAssistant) -> None:
+    """Work Ripple's links out (ripple.async_links: off the event loop, kept while nothing changes) so env.ripple's link
+    counts are this house's as it is now, also when no Atlas has asked since the restart. Nothing while Ripple isn't read."""
+    try:
+        from .ripple import async_links  # noqa: PLC0415
+        await async_links(hass)
+    except Exception as err:
+        _quiet_error("telemetry:ensure_ripple")
+        _LOGGER.debug("Telemetry could not read Ripple's links: %s", err)
+
+
 async def send_now(hass: HomeAssistant, *, force: bool = False) -> dict[str, Any]:
     """Build, check, POST. Returns {"sent": bool, "reason": str, "bytes": n}.
 
@@ -4934,6 +4954,7 @@ async def send_now(hass: HomeAssistant, *, force: bool = False) -> dict[str, Any
     await ensure_snapshot(hass)
     await ensure_hw(hass)
     await ensure_plan_ai(hass)
+    await ensure_ripple(hass)
     payload = build_payload(hass, consume=False)
     try:
         assert_shareable(payload)

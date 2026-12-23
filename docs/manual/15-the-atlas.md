@@ -234,6 +234,26 @@ a range. The line under the room's name with its temperature and humidity (the m
 sensors) comes with them, and then the thermostat doesn't repeat it. It is off until ticked. Each press is one call to Home
 Assistant, as in Audio. The temperature, humidity and air chips under room names stay free.
 
+## Ripple's radio links (Pro or the Presence insights add-on)
+
+Ripple (the `ripple_presence` integration) senses motion from the radio links between Zigbee
+switches running its firmware. With Ripple read in **Settings → Tracking → Home Assistant and
+integrations → Ripple**, tick **Ripple's radio links** in the map's **⋯**, in the group "Motion and
+sensors" (on the classic layout, **Settings → Atlas → Atlas — Mapped Light Control → In the room's
+card → Ripple's radio links**, for the whole house). The map then draws a line between the two
+switches of each Ripple link: bright amber while it senses motion, faint while it doesn't, grey and
+dotted while Ripple can't read it. A link each way between the same two switches is one line, and so
+is a switch Home Assistant has through both ZHA and Zigbee2MQTT. Each end is where a light or switch
+of that device is placed on the map; a switch that isn't placed stands at a point inside the room of
+its Home Assistant area (in an L-shaped room too, and never in a smaller room drawn inside it), and
+its line is dashed. The lines are on the flat map only, not in the 3D house. They are a drawing:
+nothing about who is where is read from them, and they are off until ticked.
+
+The Ripple card in Settings lists each link with the rooms its line crosses, in order (Kitchen →
+Hall → Living room), and says why one can't be drawn: a switch on no map (place it, or put it in an
+area drawn as a room), its two switches on different floors, or both in one room with neither placed
+(place them to draw the line). Ripple's link sensors need its firmware 5.0.5 or newer.
+
 ## Power teams
 
 Smart colour bulbs in sockets fed by a wall dimmer or switch (Zigbee bulbs on a Control4 dimmer, say)

@@ -709,7 +709,9 @@ def _outlines_m(rec: dict, t: Any) -> list[list[list[float]]]:
     return [[[round(v, 3) for v in fabric_truth.placement_metres(t, p[0], p[1])] for p in P] for P in rec.get("outlines") or []]
 
 
-PLAN_FILES = ("easy_floorplan", "floorplanner")   # a drawing from another app, not a measurement: never a scan's older twin
+# A drawing from another app, not a measurement: never a scan's older twin. Every kind plan_file_import reads but DXF
+# (which a LiDAR scan may be exported as: OpenPlan3D), Spatial Context's layouts too (#108).
+PLAN_FILES = ("easy_floorplan", "floorplanner", "spatial_context")
 
 
 def _linked(every: list[dict], rec: dict, snap: dict) -> list[dict]:
