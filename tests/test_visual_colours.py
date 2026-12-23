@@ -19,6 +19,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.js_imports import together
+
 _WWW = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
 _NODE = shutil.which("node")
 
@@ -50,7 +52,7 @@ def test_a_stored_hex_room_colour_is_exactly_what_it_was():
 
 def test_every_view_gets_the_helper():
     panel = (_WWW / "panel.js").read_text(encoding="utf-8")
-    assert "const { roomColor, roomColorAlpha } =" in panel
+    assert "{ roomColor, roomColorAlpha }" in [p for p, _, f in together("panel.js") if f.name == "room_color.js"]
     assert re.search(r"roomColor: \(n\)=>roomColor\(n, this\.state\.model\),\s+roomColorAlpha,", panel)
 
 

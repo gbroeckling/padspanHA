@@ -144,7 +144,7 @@ def test_every_studio_call_waits_on_studio() -> None:
                 or "if (wantStudio !== !!studio) syncStudio(wantStudio);" in ln), ln
     assert "let wantStudio = !!STUDIO && p.look3d === \"studio\" && !studioFailed;" in la
     assert la.count("STUDIO.createStudio(") == 1 and la.count("let studio = null;") == 1
-    assert ".catch(err => { console.warn(\"PadSpan: live_aboard_studio failed to load\", err); return null; });" in la
+    assert ".catch(err => { console.warn(\"PadSpan: live_aboard_studio failed to load\", err); return null; })," in la
     # The existing paths, as they were.
     assert 'LOOKS && p.look3d === "atlas" ? LOOKS.atlasLook(p.atlasLook) : null' in la
     assert 'colour: studio ? studio.rain() : plainSky() ? "#ffffff" : (theme3d && theme3d.weather) || WEATHER.colourOf(p.showcase && p.showcase.theme),' in la

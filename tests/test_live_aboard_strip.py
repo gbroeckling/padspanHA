@@ -35,6 +35,7 @@ from pathlib import Path
 import pytest
 
 from custom_components.padspan_ha import house3d_store as HS
+from tests.js_imports import together
 
 _ROOT = Path(__file__).resolve().parents[1]
 _WWW = _ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
@@ -122,10 +123,11 @@ def test_the_strip_modules_load_only_with_the_3d_view() -> None:
     nothing of them loads (the card's own off tests see every live_aboard_
     module). The tool and the rules import nothing, keep no timers and ask
     nothing of the browser's storage or the network."""
-    la = _code(_VIEWS / "live_aboard.js")
-    for want in ("await import(`./live_aboard_runs.js${new URL(import.meta.url).search}`)",
-                 "await import(`./live_aboard_strip.js${new URL(import.meta.url).search}`)"):
-        assert want in la, want
+    # Its imports start together (graphics review item 9): each name with its import (tests/js_imports.py together).
+    pairs = [(p, i) for p, i, _ in together("views/live_aboard.js")]
+    for want in (("RUNS", "import(`./live_aboard_runs.js${new URL(import.meta.url).search}`)"),
+                 ("STRIP", "import(`./live_aboard_strip.js${new URL(import.meta.url).search}`)")):
+        assert want in pairs, want
     assert "await import(`./live_aboard_runs.js${new URL(import.meta.url).search}`)" in _code(_VIEWS / "live_aboard_house.js")
     for name, allowed in (("live_aboard_runs.js", ["live_aboard.js", "live_aboard_house.js"]), ("live_aboard_strip.js", ["live_aboard.js"])):
         importers = sorted(p.name for p in _WWW.rglob("*.js") if "vendor" not in p.parts and f"./{name}" in _code(p))

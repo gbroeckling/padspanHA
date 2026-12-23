@@ -16,6 +16,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.js_imports import together
+
 _VIEWS = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "views"
 _NODE = shutil.which("node")
 
@@ -54,7 +56,7 @@ def test_the_merge_is_still_only_with_the_preference():
 
 def test_the_overview_skips_its_crossfade_only_with_the_preference():
     ov = _src(_VIEWS / "overview.js")
-    assert "const { mergeObjectLayer, trailPush, trailSvg, prefersStill } =" in ov
+    assert "{ mergeObjectLayer, trailPush, trailSvg, prefersStill, keepLoopPhase }" in [p for p, _, f in together("views/overview.js") if f.name == "iso_motion.js"]
     assert ("      if (!_isoRebuiltOnce || prefersStill()) {\n        _isoRebuiltOnce = true;\n        doBuild();\n        return;\n      }\n"
             '      isoDiv.style.transition = "opacity 150ms ease";') in ov
 

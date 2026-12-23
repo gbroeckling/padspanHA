@@ -33,128 +33,193 @@
 // Something moving by itself (a pulse, a flash, a door swinging) draws on
 // a steady clock, slower on Low; nothing moving, nothing is drawn.
 
-const THREE = await import(`../vendor/three/three.module.min.js${new URL(import.meta.url).search}`);
-const HOUSE = await import(`./live_aboard_house.js${new URL(import.meta.url).search}`);
-const USE = await import(`./live_aboard_use.js${new URL(import.meta.url).search}`);
-// Its words in the panel's language (views/i18n.js; English is the key).
-const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
-// Part C: the 3D file's rules (doors and windows drawn in 3D, a barrier's
-// hinge, swing, sill and head, device heights), read through the host.
-const DRAFT = await import(`./live_aboard_draft.js${new URL(import.meta.url).search}`);
-// The 3D editor (Door, Window, Heights), for those who may place lights.
-const EDIT = await import(`./live_aboard_edit.js${new URL(import.meta.url).search}`);
-const HEIGHTS = await import(`./atlas_heights.js${new URL(import.meta.url).search}`);
-// P2 Furnish: furniture's rules, the pieces drawn and the Furnish tool, and
-// the builders that draw each piece (missing or broken: every piece a box).
-const PIECES = await import(`./live_aboard_pieces.js${new URL(import.meta.url).search}`);
-const FURNISH = await import(`./live_aboard_furnish.js${new URL(import.meta.url).search}`);
-const FURN = await import(`./live_aboard_furniture.js${new URL(import.meta.url).search}`).catch(() => null);
-// The Strip tool: where a strip or a string of lights really goes (its runs),
-// and the tool itself in the editor.
-const RUNS = await import(`./live_aboard_runs.js${new URL(import.meta.url).search}`);
-const STRIP = await import(`./live_aboard_strip.js${new URL(import.meta.url).search}`);
+// The files the 3D view is drawn with, asked for all at once (graphics review item 9, faster first open): each was
+// awaited before the next was even asked for, one round trip after another, about forty in a row before the first
+// frame. Each keeps the ?b= of this file's own address (docs/06_UI_CACHE_BUSTING.md) and its own way of failing: one
+// with a .catch is optional, as it always was; any other one failing fails this module (and the Atlas stays flat), as
+// before. The pattern and the list go in the same order (tests/test_first_open.py holds each pair to the file's
+// exports). The whole tree below this file is named up front as well (first_open.js): what the 3D view loads beyond
+// what the flat Atlas has already, so the files two and three levels down are not found one level at a time either.
+// Only from here, so only where 3D really opens; tests/test_first_open.py works the list out from the imports.
+const _FIRST_OPEN = [
+  "vendor/three/three.module.min.js", "views/live_aboard_house.js", "views/live_aboard_use.js",
+  "views/live_aboard_draft.js", "views/live_aboard_edit.js", "views/atlas_heights.js",
+  "views/live_aboard_pieces.js", "views/live_aboard_furnish.js", "views/live_aboard_furniture.js",
+  "views/live_aboard_runs.js", "views/live_aboard_strip.js", "views/live_aboard_weather.js",
+  "views/live_aboard_showcase.js", "views/view_tone.js", "views/live_aboard_studio.js",
+  "views/live_aboard_looks.js", "views/live_aboard_rooms.js", "views/live_aboard_devices.js",
+  "views/live_aboard_tracked.js", "views/people_trails.js", "views/live_aboard_marks.js",
+  "views/live_aboard_motion.js", "views/live_aboard_raised.js", "views/live_aboard_panel.js",
+  "views/live_aboard_show.js", "views/live_aboard_edgecut.js", "views/live_aboard_director.js",
+  "views/person_home.js", "views/live_aboard_fps.js", "views/live_aboard_walk.js", "views/live_aboard_storey.js",
+  "views/live_aboard_finish.js", "views/fabric_compass.js", "views/figure_body.js", "views/room_spot.js",
+];
+import(`../first_open.js${new URL(import.meta.url).search}`).then(m => m.preloadFiles(_FIRST_OPEN)).catch(() => {});
+const [
+  THREE,
+  HOUSE,
+  USE,
+  { t, tn },
+  DRAFT,
+  EDIT,
+  HEIGHTS,
+  PIECES,
+  FURNISH,
+  FURN,
+  RUNS,
+  STRIP,
+  AW,
+  WEATHER,
+  LOOKS,
+  TONE,
+  STUDIO,
+  LOOKPICK,
+  ROOMS,
+  { airQualityWord, airQualityBadness },
+  { withoutGone, isTapLight, roomAggregate, openRoomSheet },
+  KEYS,
+  DEVICES,
+  TRACKED,
+  TRAILS,
+  SCREEN,
+  MARKS,
+  MOTION,
+  RAISED,
+  PANEL,
+  SHOW,
+  EDGE,
+  SCENES,
+  DIRECTOR,
+  PERSON_HOME,
+  FPS,
+  WALK,
+  STOREY,
+  SURF,
+  FIN,
+] = await Promise.all([
+  import(`../vendor/three/three.module.min.js${new URL(import.meta.url).search}`),
+  import(`./live_aboard_house.js${new URL(import.meta.url).search}`),
+  import(`./live_aboard_use.js${new URL(import.meta.url).search}`),
+  // Its words in the panel's language (views/i18n.js; English is the key).
+  import(`./i18n.js${new URL(import.meta.url).search}`),
+  // Part C: the 3D file's rules (doors and windows drawn in 3D, a barrier's
+  // hinge, swing, sill and head, device heights), read through the host.
+  import(`./live_aboard_draft.js${new URL(import.meta.url).search}`),
+  // The 3D editor (Door, Window, Heights), for those who may place lights.
+  import(`./live_aboard_edit.js${new URL(import.meta.url).search}`),
+  import(`./atlas_heights.js${new URL(import.meta.url).search}`),
+  // P2 Furnish: furniture's rules, the pieces drawn and the Furnish tool, and
+  // the builders that draw each piece (missing or broken: every piece a box).
+  import(`./live_aboard_pieces.js${new URL(import.meta.url).search}`),
+  import(`./live_aboard_furnish.js${new URL(import.meta.url).search}`),
+  import(`./live_aboard_furniture.js${new URL(import.meta.url).search}`).catch(() => null),
+  // The Strip tool: where a strip or a string of lights really goes (its runs),
+  // and the tool itself in the editor.
+  import(`./live_aboard_runs.js${new URL(import.meta.url).search}`),
+  import(`./live_aboard_strip.js${new URL(import.meta.url).search}`),
+  // P8 atmosphere: rain and snow (the flat Atlas's own weather, drawn here).
+  // Optional: a module that fails to load leaves the house as it was.
+  // The flat Atlas's rain decision, for the open-window alert (optional too).
+  import(`./atlas_weather.js${new URL(import.meta.url).search}`).catch(() => null),
+  import(`./live_aboard_weather.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_weather failed to load", err); return null; }),
+  // And the Atlas's Showcase look as this view's lighting (optional too).
+  import(`./live_aboard_showcase.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_showcase failed to load", err); return null; }),
+  // The Studio look (atlas_3d_look "studio"): a sky, a stage and soft light
+  // round Live Aboard's own colours (optional too: missing, Studio is its own look).
+  // Classic's highlights rolled off, lit surfaces only (view_tone.js); without it, Classic as it always was.
+  import(`./view_tone.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: view_tone failed to load", err); return null; }),
+  import(`./live_aboard_studio.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_studio failed to load", err); return null; }),
+  // Views ▾ → Look (live_aboard_looks.js): this screen's own look over Settings',
+  // and another after sunset (optional too: missing, Settings' look as ever).
+  import(`./live_aboard_looks.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_looks failed to load", err); return null; }),
+  // The room chips along the top and a room's panel beside the house
+  // (live_aboard_rooms.js; optional too: missing, no chips, and a room opens the Atlas's sheet).
+  import(`./live_aboard_rooms.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_rooms failed to load", err); return null; }),
+  // The Atlas's own word for the air (its room sheet's "Air Good").
+  import(`./light_codes.js${new URL(import.meta.url).search}`),
+  // The heights in Live Aboard's file no view reads (out of date: the map's).
+  import(`./lights_map.js${new URL(import.meta.url).search}`),
+  // The focus back on a menu's button when it closes (dialog_keys.js). Optional.
+  import(`./dialog_keys.js${new URL(import.meta.url).search}`).catch(() => null),
+  // P5: furniture that is a device behaves like it (optional too: missing, the
+  // pieces are only furniture and the fixtures stay where they are).
+  import(`./live_aboard_devices.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_devices failed to load", err); return null; }),
+  // P6: beacons, scanners and people where PadSpan tracks them (optional too).
+  import(`./live_aboard_tracked.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_tracked failed to load", err); return null; }),
+  // Trails: where each person and tag went in the last half hour, from
+  // Traceback's own history (optional too: missing, no Trails in the menu).
+  import(`./people_trails.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: people_trails failed to load", err); return null; }),
+  // The screen's rules, shared with the flat Atlas (the map alone, full screen).
+  import(`./atlas_screen.js${new URL(import.meta.url).search}`),
+  // The Atlas's other devices (leak sensors, locks), its codes and its class
+  // chips (optional too: missing, the house is as it was).
+  import(`./live_aboard_marks.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_marks failed to load", err); return null; }),
+  // Motion (live_aboard_motion.js): the ring, the room's glow, the sensor, its
+  // marker and coverage, the Motion chip (optional: missing, motion is drawn
+  // as it was).
+  import(`./live_aboard_motion.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_motion failed to load", err); return null; }),
+  // What stands on a line keeps clear of the words (live_aboard_raised.js)
+  // (optional: missing, each stands at its real height).
+  import(`./live_aboard_raised.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_raised failed to load", err); return null; }),
+  // The wall panel (live_aboard_panel.js): a home view it goes back to, Follow,
+  // the People chip, the two switches in Views ▾ (optional: missing, as it was).
+  import(`./live_aboard_panel.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_panel failed to load", err); return null; }),
+  // The ⋯ list, "Show on this screen" (live_aboard_show.js): what this screen
+  // draws, item by item (optional: missing, everything shows as it was).
+  import(`./live_aboard_show.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_show failed to load", err); return null; }),
+  // Edgecut (live_aboard_edgecut.js): the ⋯ list's line, the rooms filling the
+  // screen edge to edge (optional: missing, the house is framed as ever).
+  import(`./live_aboard_edgecut.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_edgecut failed to load", err); return null; }),
+  // The scene row (scene_row.js): the host's scenes and one-floor presets as
+  // small maps along the top of the bottom bar (optional: missing, no row).
+  import(`./scene_row.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: scene_row failed to load", err); return null; }),
+  // The director (live_aboard_director.js): on the sidebar, the camera flies to
+  // a doorbell, door or alarm that went off (optional: missing, nothing does).
+  import(`./live_aboard_director.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_director failed to load", err); return null; }),
+  // Is a person home (person_home.js): the director's "Arrived home" asks it
+  // with the rooms and zones this view knows (missing: the director's own).
+  import(`./person_home.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: person_home failed to load", err); return null; }),
+  // The frame-rate readout (live_aboard_fps.js), Settings → Live Aboard →
+  // Frame rate, this browser only (optional: missing, there is no readout).
+  import(`./live_aboard_fps.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_fps failed to load", err); return null; }),
+  // Walk-through (live_aboard_walk.js): the house at eye height, walked with the
+  // keys or a stick, walls and closed doors in the way, stairs between floors
+  // (optional: missing, there is no Walk).
+  import(`./live_aboard_walk.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_walk failed to load", err); return null; }),
+  // The house itself (live_aboard_storey.js): a solid floor under each storey,
+  // the roof, the openings stairs cut, how a door with no sensor stands
+  // (optional: missing, the house is drawn as it was).
+  import(`./live_aboard_storey.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: live_aboard_storey failed to load", err); return null; }),
+  // An outdoor room's surface (outdoor_space.js): grey paving tiles, laid from its own corner.
+  import(`./outdoor_space.js${new URL(import.meta.url).search}`)
+    .catch(err => { console.warn("PadSpan: outdoor_space failed to load", err); return null; }),
+  // Floors and walls chosen in Furnish (live_aboard_finish.js): a room's floor
+  // material and wall colours, a floor's outside walls; drawn in Classic and
+  // Studio. The draft's module loads it too, so it is never missing here.
+  import(`./live_aboard_finish.js${new URL(import.meta.url).search}`),
+]);
 const NO_FILE = DRAFT.ownedOf(null);
-// P8 atmosphere: rain and snow (the flat Atlas's own weather, drawn here).
-// Optional: a module that fails to load leaves the house as it was.
-// The flat Atlas's rain decision, for the open-window alert (optional too).
-const AW = await import(`./atlas_weather.js${new URL(import.meta.url).search}`).catch(() => null);
-const WEATHER = await import(`./live_aboard_weather.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_weather failed to load", err); return null; });
-// And the Atlas's Showcase look as this view's lighting (optional too).
-const LOOKS = await import(`./live_aboard_showcase.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_showcase failed to load", err); return null; });
-// The Studio look (atlas_3d_look "studio"): a sky, a stage and soft light
-// round Live Aboard's own colours (optional too: missing, Studio is its own look).
-// Classic's highlights rolled off, lit surfaces only (view_tone.js); without it, Classic as it always was.
-const TONE = await import(`./view_tone.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: view_tone failed to load", err); return null; });
-const STUDIO = await import(`./live_aboard_studio.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_studio failed to load", err); return null; });
-// Views ▾ → Look (live_aboard_looks.js): this screen's own look over Settings',
-// and another after sunset (optional too: missing, Settings' look as ever).
-const LOOKPICK = await import(`./live_aboard_looks.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_looks failed to load", err); return null; });
-// The room chips along the top and a room's panel beside the house
-// (live_aboard_rooms.js; optional too: missing, no chips, and a room opens the Atlas's sheet).
-const ROOMS = await import(`./live_aboard_rooms.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_rooms failed to load", err); return null; });
-// The Atlas's own word for the air (its room sheet's "Air Good").
-const { airQualityWord, airQualityBadness } = await import(`./light_codes.js${new URL(import.meta.url).search}`);
-// The heights in Live Aboard's file no view reads (out of date: the map's).
-const { withoutGone, isTapLight, roomAggregate, openRoomSheet } = await import(`./lights_map.js${new URL(import.meta.url).search}`);
-// The focus back on a menu's button when it closes (dialog_keys.js). Optional.
-const KEYS = await import(`./dialog_keys.js${new URL(import.meta.url).search}`).catch(() => null);
-// P5: furniture that is a device behaves like it (optional too: missing, the
-// pieces are only furniture and the fixtures stay where they are).
-const DEVICES = await import(`./live_aboard_devices.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_devices failed to load", err); return null; });
-// P6: beacons, scanners and people where PadSpan tracks them (optional too).
-const TRACKED = await import(`./live_aboard_tracked.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_tracked failed to load", err); return null; });
-// Trails: where each person and tag went in the last half hour, from
-// Traceback's own history (optional too: missing, no Trails in the menu).
-const TRAILS = await import(`./people_trails.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: people_trails failed to load", err); return null; });
-// The screen's rules, shared with the flat Atlas (the map alone, full screen).
-const SCREEN = await import(`./atlas_screen.js${new URL(import.meta.url).search}`);
-// The Atlas's other devices (leak sensors, locks), its codes and its class
-// chips (optional too: missing, the house is as it was).
-const MARKS = await import(`./live_aboard_marks.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_marks failed to load", err); return null; });
-// Motion (live_aboard_motion.js): the ring, the room's glow, the sensor, its
-// marker and coverage, the Motion chip (optional: missing, motion is drawn
-// as it was).
-const MOTION = await import(`./live_aboard_motion.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_motion failed to load", err); return null; });
-// What stands on a line keeps clear of the words (live_aboard_raised.js)
-// (optional: missing, each stands at its real height).
-const RAISED = await import(`./live_aboard_raised.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_raised failed to load", err); return null; });
-// The wall panel (live_aboard_panel.js): a home view it goes back to, Follow,
-// the People chip, the two switches in Views ▾ (optional: missing, as it was).
-const PANEL = await import(`./live_aboard_panel.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_panel failed to load", err); return null; });
-// The ⋯ list, "Show on this screen" (live_aboard_show.js): what this screen
-// draws, item by item (optional: missing, everything shows as it was).
-const SHOW = await import(`./live_aboard_show.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_show failed to load", err); return null; });
-// Edgecut (live_aboard_edgecut.js): the ⋯ list's line, the rooms filling the
-// screen edge to edge (optional: missing, the house is framed as ever).
-const EDGE = await import(`./live_aboard_edgecut.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_edgecut failed to load", err); return null; });
-// The scene row (scene_row.js): the host's scenes and one-floor presets as
-// small maps along the top of the bottom bar (optional: missing, no row).
-const SCENES = await import(`./scene_row.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: scene_row failed to load", err); return null; });
-// The director (live_aboard_director.js): on the sidebar, the camera flies to
-// a doorbell, door or alarm that went off (optional: missing, nothing does).
-const DIRECTOR = await import(`./live_aboard_director.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_director failed to load", err); return null; });
-// Is a person home (person_home.js): the director's "Arrived home" asks it
-// with the rooms and zones this view knows (missing: the director's own).
-const PERSON_HOME = await import(`./person_home.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: person_home failed to load", err); return null; });
-// The frame-rate readout (live_aboard_fps.js), Settings → Live Aboard →
-// Frame rate, this browser only (optional: missing, there is no readout).
-const FPS = await import(`./live_aboard_fps.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_fps failed to load", err); return null; });
-// Walk-through (live_aboard_walk.js): the house at eye height, walked with the
-// keys or a stick, walls and closed doors in the way, stairs between floors
-// (optional: missing, there is no Walk).
-const WALK = await import(`./live_aboard_walk.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_walk failed to load", err); return null; });
-// The house itself (live_aboard_storey.js): a solid floor under each storey,
-// the roof, the openings stairs cut, how a door with no sensor stands
-// (optional: missing, the house is drawn as it was).
-const STOREY = await import(`./live_aboard_storey.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: live_aboard_storey failed to load", err); return null; });
-// An outdoor room's surface (outdoor_space.js): grey paving tiles, laid from its own corner.
-const SURF = await import(`./outdoor_space.js${new URL(import.meta.url).search}`)
-  .catch(err => { console.warn("PadSpan: outdoor_space failed to load", err); return null; });
-// Floors and walls chosen in Furnish (live_aboard_finish.js): a room's floor
-// material and wall colours, a floor's outside walls; drawn in Classic and
-// Studio. The draft's module loads it too, so it is never missing here.
-const FIN = await import(`./live_aboard_finish.js${new URL(import.meta.url).search}`);
 
 // West Coast Forest's trees (live_aboard_forest.js): fetched the first time a
 // view follows the Atlas with that theme on (syncForest); otherwise never.

@@ -25,6 +25,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.js_imports import together
+
 _ROOT = Path(__file__).resolve().parents[1]
 _WWW = _ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
 _VIEWS = _WWW / "views"
@@ -214,6 +216,9 @@ def test_live_tracker_does_not_draw_with_this_renderer() -> None:
     for name in ("purelive.js", "overview.js"):
         src = (_VIEWS / name).read_text(encoding="utf-8")
         imported = re.findall(r"const \{([^}]*)\}\s*=\s*await import\(`\./iso_lights\.js", src)
+        # The Overview starts its imports together (graphics review item 9): its names from iso_lights.js are the
+        # pattern paired with that import (tests/js_imports.py together, held to the file's exports).
+        imported += [pat for pat, _, f in together(f"views/{name}") if f.name == "iso_lights.js"]
         assert imported, name
         assert all("buildIsoSVG" not in i for i in imported), name
 

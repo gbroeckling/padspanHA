@@ -28,6 +28,7 @@ from pathlib import Path
 import pytest
 
 from custom_components.padspan_ha import telemetry as T
+from tests.js_imports import together
 
 _ROOT = Path(__file__).resolve().parents[1]
 _WWW = _ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
@@ -228,8 +229,7 @@ def test_three_is_the_bundled_core_build_only() -> None:
     """three.js is the only outside code, used as a library through the
     bundled core build: no addons (the camera, merging and cut-away are
     PadSpan's own), never a CDN."""
-    la = _js(_VIEWS / "live_aboard.js")
-    assert "await import(`../vendor/three/three.module.min.js${new URL(import.meta.url).search}`)" in la
+    assert ("THREE", "import(`../vendor/three/three.module.min.js${new URL(import.meta.url).search}`)") in [(p, i) for p, i, _ in together("views/live_aboard.js")]
     for p in _WWW.rglob("*.js"):
         if "vendor" in p.parts:
             continue

@@ -3,29 +3,77 @@
 // Licensed under the GNU General Public License v3.0
 // See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
 
-// Shared stack transform (P2-5); query inherited from our own module URL so
-// the ?b= cache-buster propagates (see docs/06_UI_CACHE_BUSTING.md).
-// The metric frame the lights map draws with. Metres in, screen out, no photo
-// anywhere in it — the 3D map below uses THIS, and the stack_transform import
-// above survives only for the experimental 2D map, which is swept next.
-const { deviceName, deviceWhat, listWhat, addressBadge, fadeFor, groupRows, firstFew, serviceWords, serviceHow } =
-  await import(`./device_name.js${new URL(import.meta.url).search}`);
-const { fabricFrame, barrierNoReading } =
-  await import(`./iso_lights.js${new URL(import.meta.url).search}`);
-// How big the house is drawn on a screen (atlas_fit.js, the Atlas wall's own rule): Fit to screen, and the floors'
-// arrangement on a wall. Optional: without it, Fit to screen does nothing and a wall keeps the saved Gap and L/R.
-const FIT = await import(`./atlas_fit.js${new URL(import.meta.url).search}`).catch(() => null);
-// The plan viewer — the one view whose subject IS the photograph.
-const { render2DMap } =
-  await import(`./plan_viewer.js${new URL(import.meta.url).search}`);
-// Keyed morph + breadcrumb trails for the object layer — see its own header
-// for why this exists: without it, every tracked dot teleports each poll.
-const { mergeObjectLayer, trailPush, trailSvg, prefersStill } =
-  await import(`./iso_motion.js${new URL(import.meta.url).search}`);
-const { tierAtLeast: _ovTierAtLeast, surfacesForEdition: _ovSurfaces } =
-  await import(`./editions.js${new URL(import.meta.url).search}`);
-// A big crowd's strangers not heard for 15 minutes, asked for when the list opens with the slider past 15 minutes.
-const HELD = await import(`./held_objects.js${new URL(import.meta.url).search}`);
+// The files the Overview is drawn with, asked for all at once (graphics review item 9, faster first open): each was
+// awaited before the next was even asked for, one round trip after another, and the first map waited for all of them.
+// Each keeps the ?b= of this file's own address (docs/06_UI_CACHE_BUSTING.md) and its own way of failing: one with a
+// .catch is optional, as it always was; any other one failing fails this module, as before. The pattern on the left
+// and the list on the right go in the same order (tests/test_first_open.py holds each pair to the file's exports).
+const [
+  { deviceName, deviceWhat, listWhat, addressBadge, fadeFor, groupRows, firstFew, serviceWords, serviceHow },
+  { fabricFrame, barrierNoReading },
+  FIT,
+  { render2DMap },
+  { mergeObjectLayer, trailPush, trailSvg, prefersStill, keepLoopPhase },
+  { tierAtLeast: _ovTierAtLeast, surfacesForEdition: _ovSurfaces },
+  HELD,
+  { iphoneGuideOn, isApplePhone, iphoneRowMeta, iphoneRowButton, iphoneKeyHelp, keyFields, linkKey, linkFailedText, irkAdd, noPhonesText, helpNoteText, transmitterAdvice },
+  { t, tn },
+  { whosWhereCard },
+  { locationHealthLine },
+  { middleOf, spotIn },
+  MG,
+  PL,
+  { switchedOffLines },
+] = await Promise.all([
+  // Shared stack transform (P2-5); query inherited from our own module URL so
+  // the ?b= cache-buster propagates (see docs/06_UI_CACHE_BUSTING.md).
+  import(`./device_name.js${new URL(import.meta.url).search}`),
+  // The metric frame the lights map draws with. Metres in, screen out, no photo
+  // anywhere in it — the 3D map below uses THIS, and the stack_transform import
+  // above survives only for the experimental 2D map, which is swept next.
+  import(`./iso_lights.js${new URL(import.meta.url).search}`),
+  // How big the house is drawn on a screen (atlas_fit.js, the Atlas wall's own rule): Fit to screen, and the floors'
+  // arrangement on a wall. Optional: without it, Fit to screen does nothing and a wall keeps the saved Gap and L/R.
+  import(`./atlas_fit.js${new URL(import.meta.url).search}`).catch(() => null),
+  // The plan viewer — the one view whose subject IS the photograph.
+  import(`./plan_viewer.js${new URL(import.meta.url).search}`),
+  // Keyed morph + breadcrumb trails for the object layer — see its own header
+  // for why this exists: without it, every tracked dot teleports each poll.
+  // keepLoopPhase: the map's looping marks (an active radio's blink) counted from the page's clock once drawn.
+  import(`./iso_motion.js${new URL(import.meta.url).search}`),
+  import(`./editions.js${new URL(import.meta.url).search}`),
+  // A big crowd's strangers not heard for 15 minutes, asked for when the list opens with the slider past 15 minutes.
+  import(`./held_objects.js${new URL(import.meta.url).search}`),
+  // The iPhone setup path (#69): an iPhone's row is told about its key, never the Android-only BLE Transmitter, and
+  // its Setup opens the key reader's steps (iphoneRowButton); with iphone_irk_guide on, the card's own lines say so too.
+  // keyFields and linkKey: a key saved from a row gets a name and a person, as every save does.
+  // If it can't load, the Overview goes on as it always was (the guide reads as off).
+  // transmitterAdvice: an Android phone's row says when its BLE Transmitter is
+  // set too weak to be heard well.
+  import(`./iphone_irk.js${new URL(import.meta.url).search}`)
+    .catch(() => ({ iphoneGuideOn: () => false, isApplePhone: () => false, iphoneRowMeta: () => "", iphoneRowButton: (c, p, b) => b,
+                    iphoneKeyHelp: () => "", keyFields: null, linkKey: async () => [], linkFailedText: () => "", irkAdd: null,
+                    noPhonesText: () => "", helpNoteText: () => "", transmitterAdvice: () => "" })),
+  // The panel's words in its language (views/i18n.js; English is the key).
+  import(`./i18n.js${new URL(import.meta.url).search}`),
+  // "Who's where now" (whos_where.js): a house with no rooms drawn yet sees who
+  // is in which room from its scanners' Home Assistant areas. If it can't
+  // load, the Overview goes on as it always was.
+  import(`./whos_where.js${new URL(import.meta.url).search}`)
+    .catch(() => ({ whosWhereCard: () => null })),
+  // How often PadSpan was right this week, and the one thing to do about it (location_health.js). Optional.
+  import(`./location_health.js${new URL(import.meta.url).search}`)
+    .catch(() => ({ locationHealthLine: () => null })),
+  // Where a device known only by its room stands in it (room_spot.js, Live
+  // Aboard's own rule): inside the room, and apart from the others there.
+  import(`./room_spot.js${new URL(import.meta.url).search}`),
+  // One device's marker never hides another's (marker_groups.js): markers that would
+  // touch become one group with every name on one plate.
+  import(`./marker_groups.js${new URL(import.meta.url).search}`),
+  import(`./placed.js${new URL(import.meta.url).search}`),
+  // The reminder that a receiver switched off in PadSpan still works (views/switched_off.js).
+  import(`./switched_off.js${new URL(import.meta.url).search}`),
+]);
 
 // "No rooms yet" names one next step everywhere on the Overview (2026-11-21): Setup's Draw the rooms step, the step
 // Setup and Getting started name, in every mode. It named three places for the same fix (Mapping → Layout, Mapping →
@@ -36,17 +84,6 @@ function _drawRoomsBtn(ctx) {
   return ctx.helpers.el("button", { class: "btn inline", "data-draw-rooms": "", style: "font-size:11px;padding:2px 10px",
     onclick: () => ctx.actions.openSetupStep("rooms") }, t("Draw the rooms"));
 }
-// The iPhone setup path (#69): an iPhone's row is told about its key, never the Android-only BLE Transmitter, and
-// its Setup opens the key reader's steps (iphoneRowButton); with iphone_irk_guide on, the card's own lines say so too.
-// keyFields and linkKey: a key saved from a row gets a name and a person, as every save does.
-// If it can't load, the Overview goes on as it always was (the guide reads as off).
-// transmitterAdvice: an Android phone's row says when its BLE Transmitter is
-// set too weak to be heard well.
-const { iphoneGuideOn, isApplePhone, iphoneRowMeta, iphoneRowButton, iphoneKeyHelp, keyFields, linkKey, linkFailedText, irkAdd, noPhonesText, helpNoteText, transmitterAdvice } =
-  await import(`./iphone_irk.js${new URL(import.meta.url).search}`)
-    .catch(() => ({ iphoneGuideOn: () => false, isApplePhone: () => false, iphoneRowMeta: () => "", iphoneRowButton: (c, p, b) => b,
-                    iphoneKeyHelp: () => "", keyFields: null, linkKey: async () => [], linkFailedText: () => "", irkAdd: null,
-                    noPhonesText: () => "", helpNoteText: () => "", transmitterAdvice: () => "" }));
 // A key typed on an Apple row (both cards): its name and whose it is, saved and linked as every save is, and tied to
 // this phone (irk_add device_id) so its row reads tracked by its key, and followed on the map. Any other row saves
 // exactly as it always did.
@@ -62,8 +99,6 @@ async function _rowKeySave(ctx, phone, f, irk, force, tie = false) {
     ...(phone.device_id ? { device_id: phone.device_id, ...(tie ? { tie: true } : {}) } : {}) });
   return r && r.canonical_id ? linkFailedText(await linkKey(ctx, r.canonical_id, name, f.person(), "overview")) : "";
 }
-// The panel's words in its language (views/i18n.js; English is the key).
-const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
 // An Android phone's Setup button (both Track Your Phone cards): the Companion app's steps.
 function androidSetupAlert(){
   return t("To enable phone tracking:") + "\n\n" + [
@@ -74,27 +109,6 @@ function androidSetupAlert(){
     t("Restart Home Assistant"),
   ].map((s, i) => `${i + 1}. ${s}`).join("\n") + "\n\n" + t("The BLE Transmitter sensor must be registered with HA before PadSpan can track the phone.");
 }
-
-// "Who's where now" (whos_where.js): a house with no rooms drawn yet sees who
-// is in which room from its scanners' Home Assistant areas. If it can't
-// load, the Overview goes on as it always was.
-const { whosWhereCard } =
-  await import(`./whos_where.js${new URL(import.meta.url).search}`)
-    .catch(() => ({ whosWhereCard: () => null }));
-// How often PadSpan was right this week, and the one thing to do about it (location_health.js). Optional.
-const { locationHealthLine } =
-  await import(`./location_health.js${new URL(import.meta.url).search}`)
-    .catch(() => ({ locationHealthLine: () => null }));
-// Where a device known only by its room stands in it (room_spot.js, Live
-// Aboard's own rule): inside the room, and apart from the others there.
-const { middleOf, spotIn } =
-  await import(`./room_spot.js${new URL(import.meta.url).search}`);
-// One device's marker never hides another's (marker_groups.js): markers that would
-// touch become one group with every name on one plate.
-const MG = await import(`./marker_groups.js${new URL(import.meta.url).search}`);
-const PL = await import(`./placed.js${new URL(import.meta.url).search}`);
-// The reminder that a receiver switched off in PadSpan still works (views/switched_off.js).
-const { switchedOffLines } = await import(`./switched_off.js${new URL(import.meta.url).search}`);
 
 // What the Overview tab actually drew, for the opt-in report (telemetry.py
 // OVERVIEW_SHOWN, held equal by tests/test_telemetry.py): the classic screen
@@ -232,9 +246,6 @@ function _guestPillSvg(cx, cy){
   return `<rect x="${cx-17}" y="${cy-7}" width="34" height="14" rx="7" fill="#f59e0b" fill-opacity="0.14" stroke="#f59e0b" stroke-opacity="0.6"/>`
     + `<text x="${cx}" y="${cy+3.5}" text-anchor="middle" fill="#fbbf24" font-size="10" font-weight="600">${_escT(t("Guest"))}</text>`;
 }
-
-// The map's looping marks (an active radio's blink) counted from the page's clock once drawn (iso_motion.js).
-const { keepLoopPhase } = await import(`./iso_motion.js${new URL(import.meta.url).search}`);
 
 export function render(ctx){
   if (atlasHomeOn(ctx)) {

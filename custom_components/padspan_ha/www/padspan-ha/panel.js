@@ -40,6 +40,26 @@ const BUILD_ID = (() => {
   }
 })();
 const CHANNEL = "beta";
+// The first screen's files, named up front (first_open.js): the browser asks for the whole tree the Overview is drawn
+// with at once, instead of finding each file only after the one that imports it has arrived and run. The list is what
+// this page loads before its first draw, the Overview and Follow with it, and not its later views (they load after
+// the first draw, _afterFirstDraw); tests/test_first_open.py works it out from the imports and holds it equal. Asked
+// for before anything is awaited; nothing waits for it, and if it fails to load every file is still fetched, as before.
+const _FIRST_OPEN = [
+  "views/wall_mode.js", "views/wall_scale.js", "views/editions.js", "views/trial_offer.js", "views/pro_invite.js",
+  "views/ai_wizard_offer.js", "views/c4local.js", "views/trial_end.js", "views/first_question.js",
+  "views/setup_status.js", "views/tips.js", "views/focus.js", "ha_sidebar.js", "views/ui_error.js",
+  "views/status_dot.js", "views/alarm_panel.js", "views/light_codes.js", "views/held_objects.js",
+  "views/device_name.js", "views/house_shape.js", "views/map_text.js", "views/dialog_keys.js", "sample_data.js",
+  "help_content.js", "views/overview.js", "views/follow.js", "views/room_color.js", "views/placed.js",
+  "views/evidence_diagram.js", "views/push_subscription.js", "views/screens_client.js", "views/i18n.js",
+  "views/iso_lights.js", "views/room_controls.js", "views/atlas_fit.js", "views/plan_viewer.js",
+  "views/iso_motion.js", "views/iphone_irk.js", "views/whos_where.js", "views/location_health.js",
+  "views/room_spot.js", "views/marker_groups.js", "views/switched_off.js", "views/locate.js",
+  "views/door_types.js", "views/atlas_heatmap.js", "views/outdoor_space.js", "views/wall_geom.js",
+  "views/stack_transform.js", "views/receiver_room.js", "views/wall_materials.js",
+];
+import(`./first_open.js?b=${BUILD_ID}`).then(m => m.preloadFiles(_FIRST_OPEN)).catch(() => {});
 
 // ── Editions and tiers ───────────────────────────────────────────────────────
 // Which surfaces this build shows (views/editions.js). Loaded with the same
@@ -323,7 +343,11 @@ const _criticalPromise = Promise.allSettled([
   });
 });
 
-// Phase 2: remaining views — loaded in background after first paint
+// Phase 2: remaining views — loaded in background once the first view is drawn (_renderCurrentView calls
+// _afterFirstDraw). They used to start as soon as the critical modules were in, before the first
+// draw, and some thirty files (Mapping's 820 KB among them) then queued ahead of what that draw still asked for
+// (graphics review item 9: asking for every later view early made the Overview slower). A view opened before they
+// are in loads on its own, as it always did (_loadView).
 const _deferredViewIds = Object.keys(_VIEW_PATHS).filter(id => id !== "overview" && id !== "follow");
 let _deferredStarted = false;
 function _startDeferredLoads() {
@@ -337,6 +361,13 @@ function _startDeferredLoads() {
         .catch(err => console.warn("PadSpan: deferred view", id, "failed:", err))
     )
   );
+}
+/** After a view's first real draw: the deferred views, once the browser has laid that draw out and asked for what it
+ *  shows (its style sheet, its pictures), so they queue behind it, not ahead of it. */
+function _afterFirstDraw() {
+  if (_deferredStarted) return;
+  if (typeof requestAnimationFrame === "function" && !document.hidden) requestAnimationFrame(() => setTimeout(_startDeferredLoads, 0));
+  else setTimeout(_startDeferredLoads, 0);
 }
 
 // Backwards compat: anything that awaits _viewsPromise still works
@@ -724,20 +755,25 @@ function scannerStatus(radio, ads){
   return { label:t("idle"), cls:"badge warn", title:t("No recent BLE data — may be offline, rebooting, or in a quiet area") };
 }
 
-// Room colour lives in views/room_color.js — ONE implementation, shared with
-// the lights renderer. panel.js hands it to every view as ctx.helpers.roomColor.
-const { roomColor, roomColorAlpha } =
-  await import(`./views/room_color.js?b=${BUILD_ID}`);
-// How a device's spot was found, in words: one for every screen (views/placed.js).
-const { placedLine } =
-  await import(`./views/placed.js?b=${BUILD_ID}`);
-// The object detail modal's "why is it here" evidence diagram (gap #2,
-// best-in-class roadmap) — a pure string builder, see its own header.
-const { buildEvidenceSvg, roomScoreBars } =
-  await import(`./views/evidence_diagram.js?b=${BUILD_ID}`);
-// A push subscription kept across HA restarts (motion_reconnects, below).
-const { keepSubscribed } =
-  await import(`./views/push_subscription.js?b=${BUILD_ID}`);
+// Four helpers this page needs before it can be defined, asked for together (graphics review item 9): each was awaited
+// before the next was asked for. The pattern and the list go in the same order (tests/test_first_open.py).
+const [
+  { roomColor, roomColorAlpha },
+  { placedLine },
+  { buildEvidenceSvg, roomScoreBars },
+  { keepSubscribed },
+] = await Promise.all([
+  // Room colour lives in views/room_color.js — ONE implementation, shared with
+  // the lights renderer. panel.js hands it to every view as ctx.helpers.roomColor.
+  import(`./views/room_color.js?b=${BUILD_ID}`),
+  // How a device's spot was found, in words: one for every screen (views/placed.js).
+  import(`./views/placed.js?b=${BUILD_ID}`),
+  // The object detail modal's "why is it here" evidence diagram (gap #2,
+  // best-in-class roadmap) — a pure string builder, see its own header.
+  import(`./views/evidence_diagram.js?b=${BUILD_ID}`),
+  // A push subscription kept across HA restarts (motion_reconnects, below).
+  import(`./views/push_subscription.js?b=${BUILD_ID}`),
+]);
 // This page as an open screen (screens.py, off by default). Optional: if it
 // fails to load, the page simply isn't listed.
 let SCREENS = null;
@@ -903,9 +939,8 @@ class PadSpanHaApp extends HTMLElement {
     if(!this._booted){
       this._booted = true;
       // Wait for critical view modules (overview + follow), then render immediately.
-      // Deferred views load in background after first paint.
+      // Deferred views load in background after the first draw (_afterFirstDraw).
       _criticalPromise.then(() => {
-        _startDeferredLoads();
         // Keep-alive/watchdog starts immediately so recovery works even if
         // the first refresh hangs on a dead WS connection.
         this._startKeepAlive();
@@ -1267,7 +1302,6 @@ class PadSpanHaApp extends HTMLElement {
         this.$content.appendChild(lo);
       }
       _criticalPromise.then(() => {
-        _startDeferredLoads();
         const statusEl = this.$content?.querySelector("#padspan-load-status");
         if(statusEl) statusEl.textContent = t("Connecting\u2026");
         this._renderNav();       // rebuild nav after complexity may have been restored
@@ -6548,6 +6582,7 @@ class PadSpanHaApp extends HTMLElement {
       this.$content.appendChild(frag);
       this._lastGoodRender = performance.now();
       this._renderFailCount = 0;
+      _afterFirstDraw();
       if(v === "overview") this._lastSuspendState = !!(this.state.live?.snapshot?.suspended);
       if(_refocus && !DIALOG_KEYS.deepActive()){ _refocus.root = this.$content; DIALOG_KEYS.refocus(_refocus); }
 

@@ -30,6 +30,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.js_imports import together
+
 _ROOT = Path(__file__).resolve().parents[1]
 _WWW = _ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
 _VIEWS = _WWW / "views"
@@ -134,8 +136,8 @@ def test_the_new_modules_load_as_the_others_do_and_run_nothing_at_rest() -> None
     assert lm[lm.index(ab):lm.index(ab) + 400].count(".catch(") == 1, "a failure leaves the map as it was"
     importers = sorted(p.name for p in _VIEWS.glob("*.js") if "atlas_aboard.js" in _code(p) and p.name != "atlas_aboard.js")
     assert importers == ["lights_map.js"], importers
-    la = _js(_VIEWS / "live_aboard.js")
-    assert "const SCREEN = await import(`./atlas_screen.js${new URL(import.meta.url).search}`);" in la
+    # Not optional in the 3D view: no .catch (its imports start together, tests/js_imports.py together).
+    assert ("SCREEN", "import(`./atlas_screen.js${new URL(import.meta.url).search}`)") in [(p, i) for p, i, _ in together("views/live_aboard.js")]
     for name in ("atlas_screen.js", "atlas_aboard.js"):
         code = _code(_VIEWS / name)
         for bad in ("setTimeout", "setInterval", "requestAnimationFrame", "callWS", "callService", "fetch("):

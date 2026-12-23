@@ -30,6 +30,7 @@ import pytest
 
 from custom_components.padspan_ha import house3d_store as HS
 from custom_components.padspan_ha import telemetry as T
+from tests.js_imports import together
 
 _ROOT = Path(__file__).resolve().parents[1]
 _WWW = _ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
@@ -130,11 +131,12 @@ def test_the_furnish_modules_load_only_with_the_3d_view() -> None:
     builders module: every piece a box); nothing else names them. The tool
     imports nothing of its own but its optional flows, each behind
     import().catch, so a missing one only hides its button."""
-    la = _js(_VIEWS / "live_aboard.js")
-    for want in ("await import(`./live_aboard_pieces.js${new URL(import.meta.url).search}`)",
-                 "await import(`./live_aboard_furnish.js${new URL(import.meta.url).search}`)",
-                 "await import(`./live_aboard_furniture.js${new URL(import.meta.url).search}`).catch(() => null)"):
-        assert want in la, want
+    # Its imports start together (graphics review item 9): each name with its import (tests/js_imports.py together).
+    pairs = [(p, i) for p, i, _ in together("views/live_aboard.js")]
+    for want in (("PIECES", "import(`./live_aboard_pieces.js${new URL(import.meta.url).search}`)"),
+                 ("FURNISH", "import(`./live_aboard_furnish.js${new URL(import.meta.url).search}`)"),
+                 ("FURN", "import(`./live_aboard_furniture.js${new URL(import.meta.url).search}`).catch(() => null)")):
+        assert want in pairs, want
     for name in ("live_aboard_pieces.js", "live_aboard_furnish.js", "live_aboard_furniture.js"):
         importers = sorted(p.name for p in _WWW.rglob("*.js") if "vendor" not in p.parts and f"./{name}" in _code(p))
         # The flat Atlas's Show furniture (atlas_aboard.js, 2026-10-05) draws each

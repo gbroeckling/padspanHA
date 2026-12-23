@@ -21,6 +21,23 @@ const BUILD_ID = "20261222T180424Z";
 // the two ask for every file under two addresses and run two copies of each
 // (see docs/06_UI_CACHE_BUSTING.md).
 const STAMP = ((b) => (b ? `?b=${b}` : ""))(new URL(import.meta.url).searchParams.get("b"));
+// The flat Atlas's files, named up front (first_open.js): the browser asks for the whole tree this page is drawn with
+// at once, instead of finding each file only after the one that imports it has arrived and run. The list is what this
+// page loads before its first draw (the 3D view names its own, views/live_aboard.js); tests/test_first_open.py works
+// it out from the imports and holds it equal. Asked for before anything is awaited; nothing waits for it, and if it
+// fails to load every file is still fetched, as before.
+const _FIRST_OPEN = [
+  "views/i18n.js", "views/light_codes.js", "views/lights_map.js", "views/editions.js", "views/alarm_panel.js",
+  "views/room_controls.js", "views/energy_map.js", "views/robovac_atlas.js", "views/atlas_visitors.js",
+  "views/dialog_keys.js", "views/push_subscription.js", "views/screens_client.js", "views/wall_scale.js",
+  "ha_sidebar.js", "views/tips.js", "views/trial_offer.js", "views/ui_error.js", "views/wall_mode.js",
+  "views/iso_lights.js", "views/atlas_weather.js", "views/atlas_screen.js", "views/atlas_fit.js",
+  "views/iso_motion.js", "views/power_team_card.js", "views/zigbee_twins.js", "views/scene_row.js", "views/robovac_beacon_line.js",
+  "views/robovac_fleet.js", "views/robovac_mode.js", "views/focus.js", "views/door_types.js",
+  "views/atlas_heatmap.js", "views/outdoor_space.js", "views/room_color.js", "views/marker_groups.js",
+  "views/wall_geom.js", "views/wall_materials.js",
+];
+import(`./first_open.js${STAMP}`).then(m => m.preloadFiles(_FIRST_OPEN)).catch(() => {});
 // Its words in the panel's language (views/i18n.js; English is the key). The same module the views import (the same
 // stamp), so the language this page loads in set hass is the one they all speak.
 const I18N = await import(`./views/i18n.js${STAMP}`);
