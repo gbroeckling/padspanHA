@@ -6495,7 +6495,6 @@ class PadSpanHaApp extends HTMLElement {
         // the two, and it is the reason the panel looks different today.
         const _new = this._whatsNewCard();
         if (_new) frag.appendChild(_new);
-        // The one question about Enhanced security (_securityAskCard) before the usage report's: one at a time.
         const _ask = this._securityAskCard(false) || this._telemetryAskCard(false);
         if (_ask) frag.appendChild(_ask);
         if (_new || _ask) this._overviewCardShown = true;
