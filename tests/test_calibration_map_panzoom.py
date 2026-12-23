@@ -101,7 +101,7 @@ def test_calibrations_screens_draw_the_floor_never_a_plan_picture():
     assert "const html = FD.houseSvg(F.rooms, F.vb, (u) => {" in model and "coverage_by_map?.[mid]" not in model
     # A point is saved in metres, and where it also lands on its floor's measured plan (_planFrac).
     save = _fn_block("_buildSavePanel")
-    assert "x_m:       cs.pinX," in save and "y_m:       cs.pinY," in save and "floor_id:  floorId," in save
+    assert "x_m:       cs.pinX," in save and "y_m:       cs.pinY," in save and "floor_id:  pinFloor," in save
     assert "...(onPlan ? { map_id: onPlan.id, x_frac: onPlan.x, y_frac: onPlan.y } : {})," in save
     # The floor is picked by floor (every floor with traced rooms or a plan), never by plan.
     setup = _fn_block("_setup")
@@ -191,3 +191,71 @@ console.log('ok');
     (tmp_path / "run.mjs").write_text(script, encoding="utf-8")
     r = subprocess.run([_NODE, str(tmp_path / "run.mjs")], capture_output=True, text=True, timeout=120)
     assert r.returncode == 0 and "ok" in r.stdout, r.stderr + r.stdout
+
+
+@pytest.mark.skipif(_NODE is None, reason="node is not installed")
+def test_a_point_is_saved_on_the_floor_it_was_collected_on(tmp_path):
+    """Roam saved with the floor shown, not the capture's: a floor changed in Beacon and floor while a point was being
+    collected put its metres on the other floor. Rendered for real: refused there, with Discard; saved on its own
+    floor, with the plan that holds it; and the next target says where it is in metres, not in % of a drawing."""
+    views = _CAL.parent
+    shim = (Path(__file__).parent / "js" / "dom_shim.mjs").as_uri()
+    script = f"""import {{ install, flush }} from {json.dumps(shim)};
+install(globalThis);
+const CAL = await import({json.dumps(_CAL.as_uri())});
+""" + r"""
+const made = [];
+const create = document.createElement;
+document.createElement = (t) => { const n = create(t); made.push(n); return n; };
+const el = (tag, attrs = {}, kids = []) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === 'class') n.className = v; else if (k.startsWith('on') && typeof v === 'function') n.addEventListener(k.slice(2), v);
+    else if (v != null) n.setAttribute(k, String(v));
+  }
+  for (const c of [].concat(kids)) if (c != null && c !== false) n.appendChild(typeof c === 'object' ? c : document.createTextNode(String(c)));
+  return n;
+};
+const any = () => new Proxy(() => document.createElement('span'), { get: (_t, k) => (k === Symbol.toPrimitive || k === 'toString' ? () => '' : k === 'then' ? undefined : any()) });
+const loose = (o) => new Proxy(o, { get: (t, k) => (k in t ? t[k] : any()) });
+const ok = (c, m) => { if (!c) { console.error('FAIL ' + m); process.exit(1); } };
+const saved = [];
+const state = { view: 'calibration', dataMode: 'live', _modelLoaded: true, settings: { data_mode: 'live' },
+  model: { floors: [{ id: 'main', name: 'Main' }, { id: 'upper', name: 'Upper' }],
+           room_geometry_m: { Kitchen: { floor_id: 'main', points_m: [[0, 0], [10, 0], [10, 8], [0, 8]] },
+                              Den: { floor_id: 'upper', points_m: [[0, 0], [6, 0], [6, 5], [0, 5]] } },
+           map_transforms: { E: { origin_x_m: 0, origin_y_m: 0, scale_x_m: 10, scale_y_m: 8 } } },
+  maps: { list: [{ id: 'E', floor_id: 'main' }] }, calibration: { points: [], model: {} },
+  live: { snapshot: { data_mode: 'live', ble: { radios: [], advertisements: [] }, objects: { list: [] } } },
+  _calib: { tab: 'roam', deviceId: 'dev', mapId: 'E', _floorId: 'upper', duration: 15, pinX: 3, pinY: 4, pinFloor: 'main',
+            pinRoom: 'Kitchen', pinLabel: 'Roam: Kitchen', collecting: false, stopFlag: false,
+            readings: { 'AA:01': { name: 'r1', samples: [-60, -61, -62] } }, savedThisSession: 0 } };
+const ctx = loose({ state, hass: { states: {}, user: { is_admin: true } },
+  helpers: loose({ el, esc: (s) => String(s), helpBtn: () => el('button', {}, '?'), radioShortId: (s) => s, errorText: String, scannerStatus: () => 'ok' }),
+  actions: loose({ renderRooms() {}, calibrationGet: async () => state.calibration, telemetryEvent() {},
+                   calibrationSavePoint: async (p) => { saved.push(p); return { ok: true }; } }), toast() {} });
+const draw = () => { made.length = 0; const r = CAL.render(ctx); return { r, text: r.textContent, save: made.find(n => n.localName === 'button' && n.textContent.includes('Save Point')) }; };
+// Collected on Main; Upper picked meanwhile: no Save, the way back said, Discard kept.
+let d = draw();
+ok(!d.save && d.text.includes("The floor was changed while this point was collected") && d.text.includes('Go back to Main') && d.text.includes('Discard'), d.text.slice(-600));
+// Back on Main: saved there, at its metres, on the plan that holds it.
+state._calib._floorId = 'main';
+d = draw();
+ok(d.save, 'no save on its own floor ' + d.text.slice(-400));
+d.save.click();
+for (let i = 0; i < 50 && !saved.length; i++) await new Promise((r) => globalThis._realSetTimeout(r, 5));
+const p = saved[0];
+ok(p && p.floor_id === 'main' && p.x_m === 3 && p.y_m === 4 && p.map_id === 'E' && Math.abs(p.x_frac - 0.3) < 1e-9 && Math.abs(p.y_frac - 0.5) < 1e-9, JSON.stringify(p));
+// The next target in metres (Upper's Den is all uncovered: a target with no room says where, in metres).
+state._calib = { ...state._calib, _floorId: 'upper', readings: null, pinX: null, pinY: null, pinRoom: null };
+state.model.room_geometry_m = { Kitchen: state.model.room_geometry_m.Kitchen };
+state.model.room_geometry_m.Den = { floor_id: 'upper', points_m: [[0, 0], [1, 0], [1, 1], [0, 1]] };
+d = draw();
+ok(/Position: -?\d+\.\d m × -?\d+\.\d m/.test(d.text) || d.text.includes('Go to: Den'), d.text.slice(-500));
+ok(!d.text.includes('%  ×') && !/Position: \d+% ×/.test(d.text), 'no % position');
+console.log('ok');
+"""
+    (tmp_path / "run.mjs").write_text(script, encoding="utf-8")
+    r = subprocess.run([_NODE, str(tmp_path / "run.mjs")], capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert r.returncode == 0 and "ok" in r.stdout, r.stderr[-3000:] + r.stdout[-2000:]
+

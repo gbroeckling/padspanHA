@@ -132,7 +132,7 @@
 "Target": "Cible",
 "Next Target": "Cible suivante",
 "Go to: {room}": "Allez à : {room}",
-"Position: {x}% × {y}%": "Position : {x} % × {y} %",
+"Position: {x} m × {y} m": "Position : {x} m × {y} m",
 "Walk to the blue crosshair location on the map. Stand still, then press the button below.": "Allez à l’emplacement de la croix bleue sur le plan. Restez immobile, puis appuyez sur le bouton ci-dessous.",
 "▶  I'm Here — Collect ({s}s)": "▶  J’y suis — collecter ({s} s)",
 "Full Coverage!": "Couverture complète !",
@@ -590,5 +590,6 @@
 "Put it on the map →": "Mettre sur la carte →",
 "Points go where you tap on the outline of the floor's plan, without a room. Draw the floor's rooms in Mapping so each point knows its room.": "Les points vont là où vous touchez le contour du plan de l’étage, sans pièce. Dessinez les pièces de l’étage dans Plans pour que chaque point connaisse sa pièce.",
 "Floor drawn: its rooms, or a plan with a scale": "Étage dessiné : ses pièces, ou un plan à l’échelle",
-"{n} of this floor's points have no place in metres": {"one": "1 point de cet étage n’a pas de position en mètres", "other": "{n} points de cet étage n’ont pas de position en mètres"}
+"{n} of this floor's points have no place in metres": {"one": "1 point de cet étage n’a pas de position en mètres", "other": "{n} points de cet étage n’ont pas de position en mètres"},
+"The floor was changed while this point was collected, so it can't be saved on this one. Go back to {floor} in Beacon and floor to save it, or discard it.": "L’étage a changé pendant la collecte de ce point, il ne peut donc pas être enregistré sur celui-ci. Revenez à {floor} dans « Balise et étage » pour l’enregistrer, ou abandonnez-le."
 }

@@ -1366,7 +1366,7 @@ function _pinAndListen(ctx, el, cs, calData) {
         el("div", { style: "font-weight:700;font-size:14px;margin-bottom:4px" },
           t("Pin at: {room}", { room: cs.pinRoom || t("Unknown room") })),
         el("div", { style: "font-size:12px;color:#94a3b8" },
-          `Position: ${cs.pinX.toFixed(2)} m × ${cs.pinY.toFixed(2)} m`),
+          t("Position: {x} m × {y} m", { x: cs.pinX.toFixed(2), y: cs.pinY.toFixed(2) })),
       ]));
 
       // Optional label
@@ -1568,10 +1568,13 @@ function _startCollection(ctx, cs, _snap, _mapData) {
 }
 
 // ── Save panel (after collection) ─────────────────────────────────────────────
-// The point at the pin, a spot in metres on floorId (Pin & Listen's tap, Roam's target), with where it also lands
-// on the floor's measured plan (_planFrac).
+// The point at the pin, a spot in metres on the floor it was collected on (cs.pinFloor: Pin & Listen's tap, Roam's
+// target), with the plan that holds it (_planFrac). floorId: the floor shown now; a floor changed while it was
+// collecting (Beacon and floor, mid-capture) is never where it is saved: it waits for its own floor, or a Discard.
 function _buildSavePanel(ctx, el, cs, calData, floorId) {
   const wrap = el("div");
+  const pinFloor = cs.pinFloor || floorId;
+  const elsewhere = pinFloor !== floorId;
   const readingsEntries = Object.entries(cs.readings || {});
   const totalSamples = readingsEntries.reduce((s, [, r]) => s + r.samples.length, 0);
 
@@ -1594,7 +1597,12 @@ function _buildSavePanel(ctx, el, cs, calData, floorId) {
   // Buttons
   const btnRow = el("div", { style: "display:flex;gap:8px;margin-top:12px" });
 
-  if (readingsEntries.length > 0) {
+  if (readingsEntries.length > 0 && elsewhere) {
+    const fl = (ctx.state.model?.floors || []).find(f => String(f.id) === pinFloor);
+    wrap.appendChild(el("div", { "data-cal-elsewhere": pinFloor, style: "font-size:12px;color:#f59e0b;margin-top:10px;line-height:1.5" },
+      t("The floor was changed while this point was collected, so it can't be saved on this one. Go back to {floor} in Beacon and floor to save it, or discard it.",
+        { floor: fl ? (fl.name || pinFloor) : pinFloor })));
+  } else if (readingsEntries.length > 0) {
     const saveBtn = el("button", { class: "btn save-pulse", style: "flex:1" }, t("\ud83d\udcbe Save Point"));
     saveBtn.addEventListener("click", async () => {
       saveBtn.disabled = true;
@@ -1606,12 +1614,12 @@ function _buildSavePanel(ctx, el, cs, calData, floorId) {
           name: rd.name || source,
           rssi_samples: rd.samples,
         }));
-        const onPlan = _planFrac(ctx, cs.mapId, floorId, cs.pinX, cs.pinY, cs.pinRoom);
+        const onPlan = _planFrac(ctx, cs.mapId, pinFloor, cs.pinX, cs.pinY, cs.pinRoom);
         await ctx.actions.calibrationSavePoint({
           ...(onPlan ? { map_id: onPlan.id, x_frac: onPlan.x, y_frac: onPlan.y } : {}),
           x_m:       cs.pinX,
           y_m:       cs.pinY,
-          floor_id:  floorId,
+          floor_id:  pinFloor,
           room:      cs.pinRoom || "",
           label:     cs.pinLabel || "",
           device_id: cs.deviceId || "",
@@ -1784,7 +1792,7 @@ function _roam(ctx, el, cs, calData) {
     tgtCard.appendChild(el("div", { style: "font-weight:700;font-size:14px;color:#60a5fa;margin-bottom:6px" },
       t("Next Target")));
     tgtCard.appendChild(el("div", { style: "font-size:13px;margin-bottom:4px" },
-      tgtRoom ? t("Go to: {room}", { room: tgtRoom }) : t("Position: {x}% × {y}%", { x: (target.x_frac * 100).toFixed(0), y: (target.y_frac * 100).toFixed(0) })));
+      tgtRoom ? t("Go to: {room}", { room: tgtRoom }) : t("Position: {x} m × {y} m", { x: tm[0].toFixed(1), y: tm[1].toFixed(1) })));
     tgtCard.appendChild(el("div", { class: "muted", style: "font-size:12px;margin-bottom:12px" },
       t("Walk to the blue crosshair location on the map. Stand still, then press the button below.")));
     tgtCard.appendChild(calTips(el));

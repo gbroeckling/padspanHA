@@ -132,7 +132,7 @@
 "Target": "Doel",
 "Next Target": "Volgend doel",
 "Go to: {room}": "Ga naar: {room}",
-"Position: {x}% × {y}%": "Positie: {x}% × {y}%",
+"Position: {x} m × {y} m": "Positie: {x} m × {y} m",
 "Walk to the blue crosshair location on the map. Stand still, then press the button below.": "Loop naar de plek van het blauwe kruisje op de kaart. Blijf stilstaan en druk dan op de knop hieronder.",
 "▶  I'm Here — Collect ({s}s)": "▶  Ik ben er — verzamelen ({s} s)",
 "Full Coverage!": "Volledige dekking!",
@@ -590,5 +590,6 @@
 "Put it on the map →": "Op de kaart zetten →",
 "Points go where you tap on the outline of the floor's plan, without a room. Draw the floor's rooms in Mapping so each point knows its room.": "Punten komen waar je op de omtrek van de plattegrond van de verdieping tikt, zonder kamer. Teken de kamers van de verdieping bij Kaarten, zodat elk punt zijn kamer kent.",
 "Floor drawn: its rooms, or a plan with a scale": "Verdieping getekend: de kamers, of een plattegrond met schaal",
-"{n} of this floor's points have no place in metres": {"one": "1 punt van deze verdieping heeft geen plek in meters", "other": "{n} punten van deze verdieping hebben geen plek in meters"}
+"{n} of this floor's points have no place in metres": {"one": "1 punt van deze verdieping heeft geen plek in meters", "other": "{n} punten van deze verdieping hebben geen plek in meters"},
+"The floor was changed while this point was collected, so it can't be saved on this one. Go back to {floor} in Beacon and floor to save it, or discard it.": "De verdieping is gewisseld terwijl dit punt werd verzameld, dus kan het niet op deze worden opgeslagen. Ga in “Baken en verdieping” terug naar {floor} om het op te slaan, of verwerp het."
 }
