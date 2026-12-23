@@ -165,8 +165,9 @@ Where one person or thing is right now: a phone, a key fob, a tag, anything Blue
    what the receivers hear**, or **Floor unsure** when the two put it on different floors. With the signal
    map on, it also says **Floor unsure** with both rooms (**Floor unsure: Entry or Office**) where its room
    lies under or over rooms the map never measured and the receivers on that floor have heard it as well as
-   those on its own for 45 seconds: there, a device on either floor reads alike. It goes a minute after that
-   ends, and a robovac's beacon on the floor its robovac is linked to never says it. The Overview's
+   those on its own at every poll for 45 seconds: there, a device on either floor reads alike. It goes at the
+   first poll without that a minute or more after the last poll with it, and a robovac's beacon on the floor
+   its robovac is linked to never says it. The Overview's
    maps say the same in a word under each device you follow.
 3. The **Location map** draws every room as a box, the tag a pulsing dot in its room. It is a room
    diagram, not your floor plan.

@@ -3641,9 +3641,9 @@ def _positioning_now(coord) -> dict[str, int]:
             out["map"] = out.get("map", 0) + 1
         if v.get("placed_by") in ("points", "receivers"):
             out[v["placed_by"]] += 1
-            # The points and the receivers on different floors only: "Floor unsure" where the signal map never measured
-            # (floor_or) is counted on its own (LOCATION_EVENTS floor_unsure:unmeasured).
-            out["floor_split"] += v.get("floor_split") is True and not v.get("floor_or")
+            # The points and the receivers on different floors (_placed's points_split), with or without "Floor unsure"
+            # where the signal map never measured, which is counted on its own (LOCATION_EVENTS floor_unsure:unmeasured).
+            out["floor_split"] += v.get("points_split") is True
     return out
 
 

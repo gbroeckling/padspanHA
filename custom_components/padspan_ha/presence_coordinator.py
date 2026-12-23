@@ -166,13 +166,14 @@ ADAPTIVE_MOVE_ASK_S: float = 30.0
 ADAPTIVE_BOUNCE_S: float = 45.0
 # The calibration points' match says something about a floor from here (it may overrule a room from here too).
 _KNN_SAYS: float = 0.30
-# "Floor unsure" where the signal map never measured (_placed), held as the map's own answer is (signal_locator.Voice):
-# shown once the other floor's receivers have heard a device as well as its own floor's for _ON_S in a row, in one room,
-# and until _OFF_S after they last did. Measured on one house's week (2026-12-22, 51,082 placed minutes, a reading a
-# minute): shown at once and gone at once, it came or went 478 times, and 199 of the 251 times it showed it lasted one
-# minute, 0.95 % of placed minutes in all. Held so, 85 or 103 times, 9 or 22 of them one minute long, 0.55 or 0.46 % of
-# placed minutes, and 16 or 14 of the 16 minutes a phone was in the room over the one shown (15 not held): the first
-# where one reading without it is not yet a minute without it, the second where it is (a reading a minute cannot tell).
+# "Floor unsure" where the signal map never measured (_placed), held (_floor_unsure_hold): shown once the other floor's
+# receivers have heard a device as well as its own floor's poll after poll for _ON_S, in one room, and gone at the first
+# poll without it _OFF_S or more after the last one with it, at any poll interval (1 to 60 s). Measured on one house's
+# week (2026-12-22, 51,082 placed minutes, a reading a minute): shown at once and gone at once, it came or went 478
+# times, and 199 of the 251 times it showed it lasted one minute, 0.95 % of placed minutes in all. Held so, 85 or 103
+# times, 9 or 22 of them one minute long, 0.55 or 0.46 % of placed minutes, and 16 or 14 of the 16 minutes a phone was
+# in the room over the one shown (15 not held): the first where one reading without it is not yet a minute without it,
+# the second where it is (a reading a minute cannot tell).
 _FLOOR_UNSURE_ON_S: float = 45.0
 _FLOOR_UNSURE_OFF_S: float = 60.0
 
@@ -5558,7 +5559,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """What placed a device, for the words the panel shows (views/placed.js): {"placed_by": "map" (the signal
         map's own answer, signal_locator) | "points" (its calibration points' match) | "receivers" (the solve from
         their places), "floor_split": True where its floor is unsure}. knn_confidence is whichever one's own, so it is
-        only a match where "points".
+        only a match where "points". "points_split": True where the points and the solve disagree (the first below),
+        whatever else is unsure: what the opt-in report counts (telemetry._positioning_now). No entity or screen reads it.
 
         Unsure where the points and the solve put it on different floors, where the map did not place it. The points
         say another floor only with a match worth something (_KNN_SAYS) and points on the solve's floor too: on a floor
@@ -5576,8 +5578,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         floor the map never measured, so no margin short of the tie is allowed. Measured on one house's week
         (2026-12-22, 51,082 placed minutes, reading by reading): at the tie, 15 of the 16 minutes of a phone in the room
         over the one shown, and 1.6 % of phones' minutes in rooms with nothing above them; the other floor allowed 3 or
-        6 dB fainter found no wrong floor more and marked 5 and 18 % of a robovac's minutes. Held as the map's own
-        answer is (_floor_unsure_hold, now: this poll's time), and never while it cannot be said (_floor_unsure_on).
+        6 dB fainter found no wrong floor more and marked 5 and 18 % of a robovac's minutes. Held (_floor_unsure_hold,
+        now: this poll's time), and never while it cannot be said (_floor_unsure_on).
         Never for a robovac's beacon shown on the floor its link names (`linked`, _linked_floors): the link says which
         floor the robovac cleans.
 
@@ -5593,7 +5595,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 cal = self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
                 sure = self._floor_house is not None and self._floor_lead.get(key, 0.0) >= _FLOOR_STICKY_DB + _FLOOR_SWITCH_DB
                 if cal is not None and b in cal.point_floors() and not sure:
-                    out["floor_split"] = True
+                    out["floor_split"] = out["points_split"] = True
         if not self._floor_unsure_on():
             self._floor_unsure.pop(key, None)
             return out
@@ -5612,14 +5614,18 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def _floor_unsure_hold(self, key: str, room: str | None, tie: list[dict[str, str]],
                            now: float) -> list[dict[str, str]]:
-        """What "Floor unsure" shows for a device after this poll (_placed), held as the map's own answer is
-        (signal_locator.Voice): on once the other floor's receivers have heard it as well as its own floor's (tie:
-        the rooms they have, this poll) for _FLOOR_UNSURE_ON_S without a break, off once they have not for
-        _FLOOR_UNSURE_OFF_S; in one room: shown in another, it starts over. Each time it comes or goes for one of the
-        house's own devices is counted (_floor_unsure_flips, the opt-in report)."""
+        """What "Floor unsure" shows for a device after this poll (_placed): on once the other floor's receivers have
+        heard it as well as its own floor's (tie: the rooms they have, this poll) poll after poll for
+        _FLOOR_UNSURE_ON_S, in one room; gone at the first poll without it _FLOOR_UNSURE_OFF_S or more after the last
+        one with it. A poll with it ends it only where that poll never came (nothing placed the device then): one poll
+        later still, it starts over. So it holds at every poll interval: polled once a minute, it shows at the second
+        poll; polled 30 to 59 s apart, one poll without it does not end it. Shown in another room, it starts over.
+        Each time it comes or goes for one of the house's own devices is counted (_floor_unsure_flips, the opt-in
+        report)."""
         st = self._floor_unsure.get(key)
         was = bool(st and st["shown"])
-        if st is not None and (st["room"] != room or now - st["last"] >= _FLOOR_UNSURE_OFF_S):
+        gone = _FLOOR_UNSURE_OFF_S + (self.update_interval.total_seconds() if tie else 0.0)
+        if st is not None and (st["room"] != room or now - st["last"] >= gone):
             st = None                                   # another room, or so long without it: from the start
         if tie:
             since = now if st is None or st["since"] is None else st["since"]
