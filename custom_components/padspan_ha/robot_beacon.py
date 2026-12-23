@@ -1493,7 +1493,8 @@ class BeaconEngine:
             if rid in seen:
                 why[rid] = "added" if rid in pts else "covered"
                 continue
-            w = "checks" if (r.get("truth") or {}).get("link") != link else self._point_why(r, level, o, outings, answers, survey)
+            w = "checks" if (r.get("truth") or {}).get("link") != link else self._point_why(
+                r, level, o, outings, answers, self._survey_near(r, survey))
             stop = None
             if w is None:
                 stop = pause_stop(r, top=math.inf) if r.get("kind") == "still" else pause_stop(r)
@@ -3092,6 +3093,30 @@ class BeaconEngine:
             if isinstance(b, dict) and b.get("small_rooms") is True:
                 return True
         return False
+
+    def _survey_near(self, r: dict, survey: list) -> list:
+        """The kept survey cells a reading keeps its 1 m from (_point_why's "survey"): every one; but a still or a room
+        reading filed in a small room (_small_room) while small rooms are read (_small_rooms_on) keeps clear of its
+        own room's alone, so a small clean always adds its point (the owner, 2026-12-22, by form, "Point wins": "The 1 m
+        rule then only guards survey spots in the reading's own room, so every small clean adds its point. A
+        neighbouring room's spot within 1 m loses its clean score"). Its own room's are set aside (survey_kept), so
+        none is left. A pause, a reading in a bigger room, the switch off: every one, as ever. Never raises: where a
+        room can't be named, every one."""
+        tr = r.get("truth") or {}
+        if r.get("kind") != "still" or not survey or not isinstance(tr.get("x_m"), (int, float)) \
+                or not isinstance(tr.get("y_m"), (int, float)):
+            return survey
+        try:
+            if not self._small_rooms_on():
+                return survey
+            fl = str(tr.get("floor_id") or "")
+            here = self._small_room(fl, (float(tr["x_m"]), float(tr["y_m"])))
+            if here is None:
+                return survey
+            return [c for c in survey if vi.room_of(self.hass, fl, float(c["x_m"]), float(c["y_m"])) == here[0]]
+        except Exception:  # noqa: BLE001 — every cell kept clear of, as with the switch off
+            _quiet_error("robot_beacon:survey_near")
+            return survey
 
     def survey_kept(self, cells: list, floor_id: str) -> list:
         """This floor's survey cells as the program uses them. With robot.beacon.small_rooms on, a cell whose centre lies

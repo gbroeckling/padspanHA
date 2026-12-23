@@ -844,6 +844,82 @@ async def test_the_stairwell_reference_cell_goes_on_from_the_cells_not_set_aside
 
 
 
+# ── a neighbouring room's survey spot never holds a small room's reading back (the owner, 2026-12-22: "Point wins") ──
+
+HALL_CELL = "main:13:4"                                        # (6.75, 2.25): the 7 m² Hall, just past the Pantry's top
+
+
+def _small_room_rig(monkeypatch, tmp_path, on: bool) -> Rig:
+    rig = Rig(monkeypatch, tmp_path, beacon={"on": True, "small_rooms": on})
+    _rooms(rig, _house())
+    rig.robot.mode = "mop"
+    rig.vs.data["robot"]["level"] = "heavy"
+    _calibration(rig, monkeypatch)
+    rig.buffer = lambda: [{"source": s, "rssi_samples": [rssi_at(*rig.tag_xy(), s)] * 10} for s in RX]
+    rig.store.data["survey"] = {FLOOR: [_cell(HALL_CELL, "Hall", 1), _cell(KITCHEN_CELL, "Kitchen", 2)]}
+    return rig
+
+
+async def test_a_room_reading_by_the_next_rooms_survey_spot_becomes_its_point(monkeypatch, tmp_path):
+    """The Pantry read along its top wall, its place 0.6 m from the Hall's kept cell: a point all the same."""
+    rig = _small_room_rig(monkeypatch, tmp_path, True)
+    await _start(rig)
+    await _at(rig, 4.5, 1.5, 10.0)
+    for i in range(12):
+        await _at(rig, 5.8 + 0.15 * i, 1.6 + 0.1 * (i % 3), 3.0)
+    rig.robot.status = "returning"
+    await _at(rig, 7.0, 1.7, 3.0)
+    out = await _home(rig)
+    (r,) = await _room_reads(rig)
+    hall = _cell(HALL_CELL, "Hall", 1)
+    assert math.hypot(r["truth"]["x_m"] - hall["x_m"], r["truth"]["y_m"] - hall["y_m"]) < rb.P.PROBE_CLEAR_M
+    (p,) = rig.cal.points
+    assert p["room"] == "Pantry" and p["weight"] == 0.5 and rig.store.data["added"][out["id"]]["why"] == {"added": 1}
+    assert [c["id"] for c in rig.store.data["survey"][FLOOR][:2]] == [HALL_CELL, KITCHEN_CELL]     # the Hall's cell kept
+
+
+async def _still_at(rig: Rig, x: float, y: float) -> dict:
+    """A clean that stands still 30 s at (x, y), then goes on and docks; its clean's record."""
+    await _start(rig)
+    await _at(rig, 4.5, 2.5, 10.0)
+    for _ in range(4):
+        await _at(rig, x, y, 10.0)
+    for xy in ((x - 0.6, y - 0.6), (x - 1.2, y - 0.9), (3.0, 2.5), (2.0, 2.0)):
+        await _at(rig, *xy, 10.0)
+    return await _home(rig)
+
+
+@pytest.mark.parametrize("on, why", [(True, {"added": 1}), (False, {"survey": 1})])
+async def test_a_still_in_a_small_room_by_the_next_rooms_survey_spot_is_a_point_with_the_switch_on(monkeypatch, tmp_path,
+                                                                                                  on, why):
+    """A natural still in the Pantry 0.5 m from the Hall's cell: it takes the Pantry's reading for the clean, so with the
+    switch on it is a point; off, refused as "survey", as on main."""
+    rig = _small_room_rig(monkeypatch, tmp_path, on)
+    out = await _still_at(rig, 6.75, 1.75)
+    (s,) = [x for x in await rig.records("still") if not x.get("room_read")]
+    assert s["truth"]["room"] == "Pantry" and await _room_reads(rig) == []
+    assert rig.store.data["added"][out["id"]]["why"] == why and len(rig.cal.points) == (1 if on else 0)
+
+
+async def test_a_still_in_a_big_room_by_its_own_survey_spot_is_refused_as_ever(monkeypatch, tmp_path):
+    rig = _small_room_rig(monkeypatch, tmp_path, True)
+    out = await _still_at(rig, 2.5, 1.5)                      # the Kitchen (12 m²), 0.35 m from its cell
+    (s,) = await rig.records("still")
+    assert s["truth"]["room"] == "Kitchen" and rig.store.data["added"][out["id"]]["why"] == {"survey": 1}
+    assert rig.cal.points == []
+
+
+def test_pauses_and_bigger_rooms_keep_clear_of_every_kept_cell(rig):
+    """Only a still-kind reading in a small room is given its own room's cells alone."""
+    cells = [_cell(HALL_CELL, "Hall", 1), _cell(KITCHEN_CELL, "Kitchen", 2)]
+    pantry = {"floor_id": FLOOR, "x_m": 6.75, "y_m": 1.75}
+    assert rig.eng._survey_near({"kind": "still", "truth": pantry}, cells) == []
+    assert rig.eng._survey_near({"kind": "pause", "truth": pantry}, cells) == cells
+    assert rig.eng._survey_near({"kind": "still", "truth": {**pantry, "x_m": 2.5, "y_m": 1.5}}, cells) == cells
+    rig.cfg["small_rooms"] = False
+    assert rig.eng._survey_near({"kind": "still", "truth": pantry}, cells) == cells
+
+
 # ── after a restart ─────────────────────────────────────────────────────────────────────────────────────────────
 
 async def test_a_clean_cut_by_a_restart_still_gives_its_room_reading_its_point(rig):

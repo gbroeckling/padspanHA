@@ -507,6 +507,7 @@ robot_beacon:still
 robot_beacon:still_sampler
 robot_beacon:still_sampler_stop
 robot_beacon:survey_kept
+robot_beacon:survey_near
 robot_beacon:tick
 robot_beacon:unseed
 robot_beacon:versions
