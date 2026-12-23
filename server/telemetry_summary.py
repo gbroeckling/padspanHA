@@ -764,11 +764,13 @@ def scan_correct_section(reports: list[dict]) -> list[str]:
     if made:
         back = use["scan_correct:undone_within_day"]
         out.append(f"  Corrections that didn't hold: {back} of {made} undone within a day ({100 * back // made}%)")
-    # Each placed box is changed or removed at most once.
+    # Each placed box is changed or removed at most once, never both (ws_house3d_import.scan_guess_saved), but the
+    # window's changes and removals can be of boxes placed before it: set against the window's placed, at most 100 %.
     placed = use["scan_guess:placed"]
     if placed:
         back = use["scan_guess:changed"] + use["scan_guess:removed"]
-        out.append(f"  Guessed boxes that didn't hold: {back} of {placed} placed later changed or removed ({100 * back // placed}%)")
+        out.append(f"  Guessed boxes changed or removed while still as guessed: {back}, set against {placed} placed in the "
+                   f"same window ({min(100, 100 * back // placed)}%; at most 100, as some may have been placed before it)")
     return out
 
 

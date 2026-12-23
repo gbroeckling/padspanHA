@@ -401,8 +401,10 @@ def _recharged_to_50(h):
     h.plan[3650] = lambda: setattr(h, "battery", 50)
 
 
-@pytest.mark.xfail(strict=True, reason="what no rule over its readings can tell (robot_home's docstring): each reads the "
-                                       "same as a case above that is answered the other way")
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="what no rule over its readings can tell on a robovac that doesn't say whether its job goes on "
+                          "(Ecovacs, Shark; a Roborock's in_cleaning is not read yet: robot_home's docstring): each reads "
+                          "the same as a case above that is answered the other way")
 @pytest.mark.parametrize("acts, setup, padspans", [
     # PadSpan's own clean on a robovac that tops up only to 50 % and goes on: the same readings as the app's clean in
     # test_an_app_clean_while_it_recharges_is_not_the_clean_padspan_started.

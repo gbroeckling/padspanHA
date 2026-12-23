@@ -1642,7 +1642,8 @@ SCAN_CORRECT_EVENTS: frozenset[str] = frozenset(f"scan_correct:{w}" for w in SCA
 # neither, "other"). And whether the guesses held (2026-12-22; ws_house3d.ws_house3d_edit, by
 # ws_house3d_import.scan_guess_saved): each box Furnish's "Place the scan's guess" put in the 3D house, at the Save
 # that kept it (placed), and later, while still as guessed, changed in kind or size (changed) or removed (removed):
-# once a box. Counts only, never where or what size.
+# placed once a box, and changed or removed at most once a box, never both (a box counted changed is marked so in the
+# file). Counts only, never where or what size.
 SCAN_GUESS_KINDS: tuple[str, ...] = ("bed", "table", "chair", "storage", "sofa", "other")
 SCAN_GUESS_LATER: tuple[str, ...] = ("placed", "changed", "removed")
 SCAN_GUESS_EVENTS: frozenset[str] = frozenset({"scan_guess:scan"} | {f"scan_guess:{k}" for k in SCAN_GUESS_KINDS + SCAN_GUESS_LATER})

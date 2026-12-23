@@ -142,7 +142,12 @@ def test_the_nightly_summary_shows_them():
     out = "\n".join(mod.scan_correct_section(reports))
     assert re.search(r"previewed\s+4\s+2 installs", out) and re.search(r"applied_points\s+1\s+1 installs", out) and re.search(r"bed\s+2\s+1 installs", out)
     assert "Corrections that didn't hold: 1 of 4 undone within a day (25%)" in out
-    assert re.search(r"placed\s+4\s+1 installs", out) and "Guessed boxes that didn't hold: 1 of 4 placed later changed or removed (25%)" in out
+    assert re.search(r"placed\s+4\s+1 installs", out) and ("Guessed boxes changed or removed while still as guessed: 1, set against 4 "
+                                                             "placed in the same window (25%; ") in out
+    # Changed or removed in the window, placed before it: never over 100 %.
+    more = "\n".join(mod.scan_correct_section([{"install_id": "a", "usage": {"scan_guess:placed": 1, "scan_guess:changed": 2,
+                                                                            "scan_guess:removed": 1}}]))
+    assert "removed while still as guessed: 3, set against 1 placed in the same window (100%; " in more
     assert "back_tap" not in out and "none reported" not in out.split("graphics switched off")[0], "words not seen left out"
     assert "scan_correct_section(reports)" in (_ROOT / "server" / "telemetry_summary.py").read_text(encoding="utf-8")
 
@@ -352,23 +357,32 @@ def _guessed(kind: str = "bed", w: float = 2.0, d: float = 1.6, h: float = 0.55,
             "scan_guess": {"kind": kind, "width_m": w, "depth_m": d, "height_m": h}}
 
 
+def _marked(p: dict) -> dict:
+    """The box as the Save that counted it changed wrote it: its guess marked so."""
+    return {**p, "scan_guess": {**p["scan_guess"], "changed": True}}
+
+
 def test_a_guess_counts_placed_once_then_changed_or_removed_once():
-    # Saved for the first time: placed, even where changed before that Save (then changed too). No guess, no word.
+    # Saved for the first time: placed, even where changed before that Save (then changed too, and marked). No guess,
+    # no word.
     first = {"fur_00000001": _guessed(), "fur_00000002": _guessed("chair", 0.5, 0.5, 0.85, height_m=0.95),
              "fur_00000003": {**_guessed(), "scan_guess": True}, "fur_00000004": {k: v for k, v in _guessed().items() if k != "scan_guess"}}
-    assert HI.scan_guess_saved({}, first) == ["placed", "placed", "changed"]
-    stored = {"fur_00000001": _guessed(), "fur_00000002": first["fur_00000002"], "fur_00000005": _guessed("table", 1.2, 0.8, 0.75)}
+    assert HI.scan_guess_saved({}, first) == (["placed", "placed", "changed"], ["fur_00000002"])
+    stored = {"fur_00000001": _guessed(), "fur_00000002": _marked(first["fur_00000002"]), "fur_00000005": _guessed("table", 1.2, 0.8, 0.75)}
     # Moved, turned, recoloured, or a size off by a rounding: still the guess, and nothing counted.
     same = {"fur_00000001": {**_guessed(w=2.0004, colors=["#5b6b7a"]), "x_m": 3.0, "rotation": 90.0}}
-    assert HI.scan_guess_saved(stored, same) == []
-    # Its kind, or any of its sizes, changed: changed; changed again later, nothing more.
+    assert HI.scan_guess_saved(stored, same) == ([], [])
+    # Its kind, or any of its sizes, changed: changed, and marked.
     for change in ({"kind": "sofa"}, {"width_m": 2.1}, {"depth_m": 1.5}, {"height_m": 0.45}):
         p = _guessed()
         p["recipe"].update(change)
-        assert HI.scan_guess_saved(stored, {"fur_00000001": p}) == ["changed"], change
-    assert HI.scan_guess_saved(stored, {"fur_00000002": _guessed("chair", 0.5, 0.5, 0.85, height_m=1.05)}) == []
-    # Removed while still the guess: removed; the owner's own since (changed), or never a guess: nothing.
-    assert HI.scan_guess_saved(stored, {"fur_00000005": None, "fur_00000002": None, "fur_00000009": None}) == ["removed"]
+        assert HI.scan_guess_saved(stored, {"fur_00000001": p}) == (["changed"], ["fur_00000001"]), change
+    # Marked: changed again, set back to the guess, or sent by a draft from before the mark (without it), nothing more,
+    # and the mark kept.
+    for again in (_guessed("chair", 0.5, 0.5, 0.85, height_m=1.05), _guessed("chair", 0.5, 0.5, 0.85), _marked(_guessed("chair", 0.5, 0.5, 0.85))):
+        assert HI.scan_guess_saved(stored, {"fur_00000002": again}) == ([], ["fur_00000002"]), again
+    # Removed while still the guess: removed; the owner's own since (marked), or never a guess: nothing.
+    assert HI.scan_guess_saved(stored, {"fur_00000005": None, "fur_00000002": None, "fur_00000009": None}) == (["removed"], [])
 
 
 def test_a_3d_save_counts_whether_the_guesses_held(tmp_path, disk):  # noqa: F811
@@ -385,3 +399,39 @@ def test_a_3d_save_counts_whether_the_guesses_held(tmp_path, disk):  # noqa: F81
     conn.send_error.reset_mock()
     _edit(h, conn, pieces={"fur_00000001": None, "fur_00000002": None})
     assert _ours(h, "scan_guess:") == {"placed": 2, "changed": 1, "removed": 1}, "the changed table, removed, is the owner's own"
+
+
+def test_a_box_set_back_to_its_guess_and_changed_again_counts_changed_once(tmp_path, disk):  # noqa: F811
+    """Resize, Save, slide back within 5 mm, Save, resize, Save: one box, changed once; removed after, nothing more. The
+    mark is in the file and in the answer the panel's draft starts from, and a draft from before it doesn't lose it."""
+    from tests.test_house3d_edit import _edit, _on
+    h, conn = _on(tmp_path)
+    _edit(h, conn, pieces={"fur_00000001": _guessed()})
+    out = _edit(h, conn, pieces={"fur_00000001": _guessed(width_m=2.3)})
+    assert _ours(h, "scan_guess:") == {"placed": 1, "changed": 1}
+    p = out["data"]["pieces"]["fur_00000001"]
+    assert p["scan_guess"] == {"kind": "bed", "width_m": 2.0, "depth_m": 1.6, "height_m": 0.55, "changed": True}
+    out = _edit(h, conn, pieces={"fur_00000001": {**p, "recipe": {**p["recipe"], "width_m": 2.004}}})   # slid back
+    assert out["data"]["pieces"]["fur_00000001"]["scan_guess"]["changed"] is True
+    out = _edit(h, conn, pieces={"fur_00000001": _guessed(width_m=2.2)})          # resized, sent without the mark
+    assert out["data"]["pieces"]["fur_00000001"]["scan_guess"]["changed"] is True
+    assert "error" not in _edit(h, conn, pieces={"fur_00000001": None})
+    assert _ours(h, "scan_guess:") == {"placed": 1, "changed": 1}, "changed once, and never removed too"
+
+
+def test_the_count_never_fails_a_save(tmp_path, disk, monkeypatch):  # noqa: F811
+    """A hand-made guess whose size is no number (an int too big for a float: OverflowError), and a count that fails
+    for any reason: the Save is written and answered as saved, and a failure is noted quietly."""
+    from custom_components.padspan_ha import quiet_errors as Q
+    from tests.test_house3d_edit import _edit, _on
+    h, conn = _on(tmp_path)
+    odd = _guessed()
+    odd["scan_guess"]["width_m"] = 10 ** 400
+    out = _edit(h, conn, pieces={"fur_00000001": odd})
+    assert "fur_00000001" in out["data"]["pieces"] and _ours(h, "scan_guess:") == {"placed": 1, "changed": 1}
+    for pid, broken in (("fur_00000002", (HI, "scan_guess_saved")), ("fur_00000003", (T, "bump"))):
+        with monkeypatch.context() as m:
+            m.setattr(*broken, lambda *a, **k: 1 / 0)
+            out = _edit(h, conn, pieces={pid: _guessed("table", 1.2, 0.8, 0.75)})
+        assert "error" not in out and pid in out["data"]["pieces"], broken
+    assert (Q.COUNTS["ws_house3d:scan_guess"], Q.COUNTS["ws_house3d:bump"]) == (1, 1) and _ours(h, "scan_guess:") == {"placed": 1, "changed": 1}

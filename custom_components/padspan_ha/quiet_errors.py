@@ -936,8 +936,10 @@ ws_follow:area_delete
 ws_guests:bump
 ws_guests:guest_tag_mark
 ws_guests:objects
+ws_house3d:bump
 ws_house3d:get
 ws_house3d:get_robot
+ws_house3d:scan_guess
 ws_house3d_import:preview_base64
 ws_house3d_photo:ai_task
 ws_house3d_photo:bump
