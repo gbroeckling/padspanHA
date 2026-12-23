@@ -92,6 +92,11 @@ wahlweise einen GitHub-Benutzernamen, einen Namen, Notizen, eine Zeitzone), dazu
 anonymen Berichte werden nur damit verknüpft, wenn du **Link my anonymous usage reports** anhakst.
 **Stop being a tester** löscht deine Anmeldung vom Server. Die Anmeldung braucht einen Administrator.
 
+padspan.traks.ca gibt deine E-Mail-Adresse und eine zufällige Kennung deiner Anmeldung an den
+Lizenzserver auf traks.ca weiter, der deinen Tester-Schlüssel ausstellt. **Stop being a tester** gibt
+diese Kennung und den Zeitpunkt deiner Anmeldung weiter, damit nur der Schlüssel gekürzt wird, den
+deine Anmeldung bekommen hat, wenn du früher aufhörst ([Kapitel 25](25-padspan-pro.md)).
+
 ## Einladungen
 
 Hin und wieder lädt der Entwickler einige Installationen, die den Bericht schicken, ein, etwas
@@ -100,6 +105,15 @@ dieser Installation und erscheint als Karte. Nichts wird gesendet, außer du dr�
 **Claim** schickt das Token und die E-Mail-Adresse, die du eintippst, damit dir der Schlüssel gemailt
 werden kann, und die Instanz-ID von Home Assistant (dieselbe, die die Lizenzprüfung schickt), damit der
 Lizenzserver die kostenlosen Angebote jedes Zuhauses zählen kann; **No thanks** schickt nur das Token.
+
+## Kostenlose Angebote
+
+Eine E-Mail-Adresse oder ein Zuhause bekommt höchstens 2 kostenlose Angebote hintereinander (den
+Testzeitraum, einen Tester-Schlüssel, das kostenlose Jahr einer Einladung, ein von Hand vergebenes
+kostenloses Jahr; [Kapitel 25](25-padspan-pro.md)). Um sie zu zählen, hält der Lizenzserver jedes
+kostenlose Angebot und jeden bezahlten Schlüssel fest: die E-Mail-Adresse, die Lizenz-ID, das Zuhause
+(ein Einweg-Hash der Instanz-ID von Home Assistant) und die Zeitpunkte, so lange, wie er die
+Lizenzdaten aufbewahrt.
 
 ## Die gemeinsame Möbelbibliothek
 

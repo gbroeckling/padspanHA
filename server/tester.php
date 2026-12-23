@@ -20,6 +20,12 @@
 //   leave_terms       1 when the first sign-up came from a PadSpan that showed
 //                     the early-leave terms (it sends leave_terms: 1); kept as
 //                     it was by every update, so nobody moves between terms
+//   signup_ref        with leave_terms only: a random reference this server
+//                     made for the sign-up, given to the licence server with
+//                     its tester key, so leaving shortens that key alone
+//   grant             the licence server's number for the tester key this
+//                     sign-up got (its issue answer), when one went out
+//                     automatically; both kept as they were by every update
 // WHY: to contact them about testing, and to know what they can test on.
 // HOW LONG: until they press "Stop being a tester". That deletes the record
 //   and appends only {tester_id, withdrawn_at} to withdrawals.log — enough to
@@ -27,15 +33,19 @@
 //   record, so whatever they untick or clear is gone too.
 // LEAVING EARLY (the owner, 2026-12-06 and 2026-12-22), for a record with
 //   leave_terms only: the licence server's tester_leave shortens the tester
-//   key, counted from `created` (2 weeks after leaving within 2 weeks of
-//   signing up, 90 days after within 2 months, from 2 months on no change).
-//   The record is deleted first whatever happens: it is their withdrawal. If
-//   the key could not be shortened, the developer is told (tester_note).
-//   leave_preview asks the same without changing anything, for the panel's
-//   Stop confirm.
-// FREE OFFERS IN A ROW: a new sign-up whose email has had 2 free offers in a
-//   row (the licence server's free_offers) is refused before anything is kept,
-//   while the tester offer is on: no key could go to it.
+//   key this sign-up got and no other (signup_ref and grant: a sign-up that
+//   got no key of its own, such as one by an email that already held a tester
+//   key, changes no key and is told nothing about one), counted from `created`
+//   (2 weeks after leaving within 2 weeks of signing up, 90 days after within
+//   2 months, from 2 months on no change). It is sent the reference, the grant
+//   and `created`, never the email. The record is deleted first whatever
+//   happens: it is their withdrawal. If the key could not be shortened, the
+//   developer is told how to do it by hand (tester_note). leave_preview asks
+//   the same without changing anything, for the panel's Stop confirm.
+// FREE OFFERS IN A ROW: a sign-up whose email has had 2 free offers in a row
+//   is kept and answered as any other (the answer never says what an email
+//   has had); the licence server refuses its tester key and the developer is
+//   told, as for every key that does not go out by itself.
 // NEVER KEPT: the IP address, the user agent, any other request header, or
 //   any key not listed above (unknown keys are dropped). Never shared or sold.
 //
@@ -222,10 +232,13 @@ New sign-ups are refused politely until a place opens; the offer stays off until
     }
 }
 
-// $leave_terms: the sign-up was made on the early-leave terms, so the key's
-// mail says them (the licence server's issue, leave_terms=1).
-function tester_key($email, $dir, $max_per_day, $leave_terms = false) {
-    $hand = "Issue it by hand if it should go (licence API, plan tester).\n\n  email: $email\n";
+// $ref: the sign-up's signup_ref when it was made on the early-leave terms
+// (else ''): the key is asked for with leave_terms=1 (its mail says them) and
+// signup=$ref, and the grant number in the answer is kept on record $id. A
+// key issued by hand for it takes the same two, so leaving can find it.
+function tester_key($email, $dir, $max_per_day, $id = '', $ref = '') {
+    $terms = $ref !== '' ? ", leave_terms=1, signup=$ref" : '';
+    $hand = "Issue it by hand if it should go (licence API, plan tester$terms).\n\n  email: $email\n";
     // The offer switched off in private/padspan-offers.json ({"tester": false}).
     $offers = json_decode((string)@file_get_contents(__DIR__ . '/../../../private/padspan-offers.json'), true);
     if (is_array($offers) && isset($offers['tester']) && $offers['tester'] === false) {
@@ -259,7 +272,7 @@ function tester_key($email, $dir, $max_per_day, $leave_terms = false) {
         tester_note('Tester key needs you', "A new tester signed up after today's $max_per_day automatic keys.\n" . $hand); return;
     }
     $ask = array('email' => $email, 'plan' => 'tester', 'product' => 'padspan', 'email_it' => 1);
-    if ($leave_terms) { $ask['leave_terms'] = 1; }
+    if ($ref !== '') { $ask['leave_terms'] = 1; $ask['signup'] = $ref; }
     $r = licence_call('issue', $ask, $secret);
     if ($r && !empty($r['ok'])) {
         $c['sent'] = (int)$c['sent'] + 1;
@@ -267,10 +280,21 @@ function tester_key($email, $dir, $max_per_day, $leave_terms = false) {
     }
     flock($h, LOCK_UN); fclose($h);
     if ($r && !empty($r['ok'])) {
+        // The grant this sign-up got, on its record (unless it was withdrawn
+        // meanwhile). Not kept: leaving still finds it by signup_ref.
+        $grant = isset($r['grant']) && is_int($r['grant']) ? $r['grant'] : null;
+        if ($ref !== '' && $grant !== null) {
+            with_store($dir, function (&$db) use ($id, $ref, $grant) {
+                if (!isset($db['testers'][$id]['signup_ref']) || $db['testers'][$id]['signup_ref'] !== $ref) { return array(false, false); }
+                $db['testers'][$id]['grant'] = $grant;
+                return array(true, true);
+            });
+        }
         tester_note('Tester key sent', "A new tester signed up and their tester key went out automatically.\n\n  email   : $email\n  expires : " . ($r['expires_at'] ?? '?') . "\n");
     } elseif ($r && ($r['status'] ?? '') === 'free_offers_used') {
         tester_note('Tester key needs you', "A new tester signed up whose email has had 2 free offers in a row, so the licence server gave no tester key.\n" .
-            "Issue it by hand with override=1 if it should go anyway (licence API, plan tester).\n\n  email: $email\n");
+            "Their sign-up was kept and answered as any other: nothing told them. Email them, or issue it by hand with\n" .
+            "override=1 if it should go anyway (licence API, plan tester$terms).\n\n  email: $email\n");
     } else {
         tester_note('Tester key needs you', "A new tester signed up; the licence server refused or failed the key.\n" . $hand);
     }
@@ -328,14 +352,17 @@ $id = (isset($r['tester_id']) && is_string($r['tester_id'])) ? strtolower($r['te
 if (!preg_match($UUID_RX, $id)) { reply(400, 'id', 'The tester ID is not a UUID.'); }
 
 // What leaving does to the tester key of a record on the early-leave terms:
-// the licence server's tester_leave, from the record's `created`. $dry: only
-// say it. array(change, expires_at, why), or null when it could not be asked.
+// the licence server's tester_leave for the key this sign-up got (its
+// signup_ref, and its grant when known), from the record's `created`. $dry:
+// only say it. array(change, expires_at, why), or null when it could not be
+// asked. A sign-up that got no key of its own: why not_this_signup, no date.
 function tester_leave($rec, $dry) {
     $secret = licence_secret();
     $since = strtotime((string)($rec['created'] ?? ''));
-    $email = (string)($rec['contact']['email'] ?? '');
-    if ($secret === '' || $since === false || $email === '') { return null; }
-    $ask = array('email' => $email, 'signed_up' => gmdate('Y-m-d H:i:s', $since));
+    $ref = isset($rec['signup_ref']) && is_string($rec['signup_ref']) ? $rec['signup_ref'] : '';
+    if ($secret === '' || $since === false || $ref === '') { return null; }
+    $ask = array('signup' => $ref, 'signed_up' => gmdate('Y-m-d H:i:s', $since));
+    if (isset($rec['grant']) && is_int($rec['grant'])) { $ask['grant'] = $rec['grant']; }
     if ($dry) { $ask['dry'] = 1; }
     $a = licence_call('tester_leave', $ask, $secret);
     if (!$a || empty($a['ok'])) { return null; }
@@ -375,11 +402,15 @@ if ($action === 'withdraw') {
             json_encode(array('tester_id' => $id, 'withdrawn_at' => gmdate('c'))) . "\n", FILE_APPEND | LOCK_EX);
     }
     if ($deleted === true && is_array($gone) && !empty($gone['leave_terms'])) {
+        $left = gmdate('Y-m-d H:i:s');
         $key = tester_leave($gone, false);
         if ($key === null) {
+            $since = strtotime((string)($gone['created'] ?? ''));
             tester_note('Tester left: key needs you', "A tester on the early-leave terms stopped being a tester, and the licence server could not shorten their key.\n" .
-                "Shorten it by hand (licence API, action tester_leave, the two values below).\n\n  email    : " . ($gone['contact']['email'] ?? '?') .
-                "\n  signed up: " . ($gone['created'] ?? '?') . "\n");
+                "Shorten it by hand: licence API, action tester_leave, with signup, grant (when known), signed_up and left_at as below\n" .
+                "(left_at is when they left: the key ends counted from then).\n\n  email    : " . ($gone['contact']['email'] ?? '?') .
+                "\n  signup   : " . ($gone['signup_ref'] ?? '?') . "\n  grant    : " . (isset($gone['grant']) ? $gone['grant'] : '(not known: leave it out)') .
+                "\n  signed_up: " . ($since === false ? '?' : gmdate('Y-m-d H:i:s', $since)) . "\n  left_at  : $left\n");
         }
         reply(200, '', '', array('leave_terms' => true, 'key' => $key));
     }
@@ -462,27 +493,15 @@ if (isset($r['link_install_id']) && is_string($r['link_install_id'])
     $rec['link_install_id'] = strtolower($r['link_install_id']);
 }
 
-// A new sign-up while the tester offer is on: refused, and nothing kept, when
-// its email has had 2 free offers in a row (the licence server's free_offers):
-// no tester key could go to it. Not asked, or no answer: as before.
-if (tester_record($DIR, $id) === null) {
-    $offers = json_decode((string)@file_get_contents(__DIR__ . '/../../../private/padspan-offers.json'), true);
-    $on = !(is_array($offers) && isset($offers['tester']) && $offers['tester'] === false);
-    $secret = $on ? licence_secret() : '';
-    $f = $secret !== '' ? licence_call('free_offers', array('email' => $email), $secret) : null;
-    if ($f && !empty($f['ok']) && isset($f['allowed']) && $f['allowed'] === false) {
-        reply(403, 'free_limit', "This email has already had 2 free PadSpan offers in a row (a trial, a tester key or a free year), " .
-            "so it can't get a tester key. Buying any PadSpan key starts the count again. Nothing was kept.");
-    }
-}
 // The early-leave terms: only a first sign-up from a PadSpan that showed them.
 $terms_asked = isset($r['leave_terms']) && $r['leave_terms'] === 1;
 $terms = false;
+$ref = '';
 
 $today = gmdate('Y-m-d');
 $now = gmdate('c');
 $count = 0;
-$result = with_store($DIR, function (&$db) use ($id, $rec, $today, $now, $MAX_RECORDS, $MAX_NEW_PER_DAY, $terms_asked, &$count, &$terms) {
+$result = with_store($DIR, function (&$db) use ($id, $rec, $today, $now, $MAX_RECORDS, $MAX_NEW_PER_DAY, $terms_asked, &$count, &$terms, &$ref) {
     $old = (isset($db['testers'][$id]) && is_array($db['testers'][$id])) ? $db['testers'][$id] : null;
     if ($old === null) {
         if (count($db['testers']) >= $MAX_RECORDS) { return array('full', false); }
@@ -494,9 +513,15 @@ $result = with_store($DIR, function (&$db) use ($id, $rec, $today, $now, $MAX_RE
     }
     $rec['created'] = ($old !== null && isset($old['created'])) ? $old['created'] : $now;
     $rec['updated'] = $now;
-    // Kept as the first sign-up set it: an update never moves a tester between terms.
+    // Kept as the first sign-up set it: an update never moves a tester between
+    // terms, nor to another key (its reference and grant stay as they were).
     $terms = $old !== null ? !empty($old['leave_terms']) : $terms_asked;
-    if ($terms) { $rec['leave_terms'] = 1; }
+    if ($terms) {
+        $rec['leave_terms'] = 1;
+        $rec['signup_ref'] = ($old !== null && isset($old['signup_ref']) && is_string($old['signup_ref'])) ? $old['signup_ref'] : bin2hex(random_bytes(16));
+        if ($old !== null && isset($old['grant'])) { $rec['grant'] = $old['grant']; }
+        $ref = $rec['signup_ref'];
+    }
     $db['testers'][$id] = $rec;   // replaced whole: whatever was left out is gone
     $count = count($db['testers']);
     return array($old === null ? 'new' : 'ok', true);
@@ -512,7 +537,7 @@ if ($result === 'new') {
     http_response_code(200);
     echo json_encode(array('ok' => true) + ($terms ? array('leave_terms' => true) : array()));
     if (function_exists('fastcgi_finish_request')) { fastcgi_finish_request(); }
-    tester_key($rec['contact']['email'], $DIR, $MAX_KEYS_PER_DAY, $terms);
+    tester_key($rec['contact']['email'], $DIR, $MAX_KEYS_PER_DAY, $id, $terms ? $ref : '');
     if ($count >= $MAX_RECORDS) { tester_offer_full($count); }
     exit;
 }

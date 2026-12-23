@@ -35,11 +35,13 @@ Withdrawing sends {action: "withdraw", tester_id}; the record here is cleared
 only once the server says it has deleted its copy, so the id that can reach
 the server's copy is never lost while that copy may still exist.
 
-Leaving early (the owner, 2026-12-06 and 2026-12-22): a first sign-up from
-this PadSpan says leave_terms: 1, as its form shows the terms (a tester key
-ends 2 weeks after leaving within 2 weeks of signing up, 90 days after within
-2 months). tester.php keeps them with the sign-up for good and says so
-(leave_terms in its answer), and this record keeps that. "Stop being a tester"
+Leaving early (the owner, 2026-12-06 and 2026-12-22): a first sign-up says
+leave_terms: 1 only when its form says it showed the terms (terms_shown: a
+tester key ends 2 weeks after leaving within 2 weeks of signing up, 90 days
+after within 2 months). A tab opened before them, or a form whose terms could
+not load, sends none, so its sign-up is on the old terms. tester.php keeps them
+with the sign-up for good and says so (leave_terms in its answer), and this
+record keeps that. "Stop being a tester"
 on those terms first asks what leaving does to the key (leave_preview, which
 changes nothing), so the confirm can say its new end; the withdrawal's answer
 says the end it got.
@@ -370,6 +372,7 @@ def clean_form(form: dict[str, Any], known_setup: Iterable[str]) -> tuple[dict[s
         "interests_other": other, "notes": notes, "timezone": timezone,
         "setup_keys": setup_keys, "setup_off": [k for k in known if k not in setup_keys],
         "consent": form.get("consent") is True, "link_reports": bool(form.get("link_reports")),
+        "terms_shown": form.get("terms_shown") is True,
     }
     return clean, problems
 
@@ -398,8 +401,9 @@ def build_body(hass: HomeAssistant, clean: dict[str, Any], *, action: str, teste
         body["notes"] = clean["notes"]
     if clean.get("timezone"):
         body["timezone"] = clean["timezone"]
-    if action == "signup":
-        # This form shows the early-leave terms (tester_signup.js): a first sign-up is made on them.
+    if action == "signup" and clean.get("terms_shown") is True:
+        # The form drew the early-leave terms (tester_signup.js says so): a first sign-up is made on them. Without its
+        # word (an older open tab, or terms that could not load) it is made on the old terms.
         body["leave_terms"] = 1
     if clean.get("link_reports"):
         st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
@@ -416,8 +420,7 @@ def _encode(body: dict[str, Any]) -> bytes:
 async def _post(hass: HomeAssistant, body: dict[str, Any]) -> dict[str, Any]:
     """One POST to TESTER_URL, and only there. Raises TesterError unless the
     server answered {"ok": true}; returns that answer. Never retried, never
-    queued. A new sign-up refused for its email's free offers (tester.php's
-    why free_limit) is code free_limit, the panel's own words for it."""
+    queued."""
     data = _encode(body)
     if len(data) > MAX_BYTES:
         raise TesterError("too_long", "That is too long to send (over 4 KB) — please shorten your notes.")
@@ -441,8 +444,6 @@ async def _post(hass: HomeAssistant, body: dict[str, Any]) -> dict[str, Any]:
         return reply
     said = reply.get("error") if isinstance(reply, dict) else None
     said = _one_line(said)[:200] if isinstance(said, str) else ""
-    if isinstance(reply, dict) and reply.get("why") == "free_limit":
-        raise TesterError("free_limit", said or "This email has already had 2 free PadSpan offers in a row.")
     raise TesterError("refused", f"padspan.traks.ca did not accept it ({said or f'HTTP {status}'}).")
 
 

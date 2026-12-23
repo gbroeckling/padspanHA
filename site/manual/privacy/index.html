@@ -138,12 +138,21 @@ address, and optionally a GitHub username, a name, notes, a time zone) plus the
 <b>About your setup</b> lines you leave ticked. <b>Preview what will be sent</b> shows it first. Your
 anonymous reports are tied to it only if you tick <b>Link my anonymous usage reports</b>.
 <b>Stop being a tester</b> deletes your sign-up from the server. Signing up needs an administrator.</p>
+<p>padspan.traks.ca passes your email and a random reference for your sign-up to the licence server at
+traks.ca, which issues your tester key. <b>Stop being a tester</b> passes that reference and your
+sign-up time, so that only the key your sign-up got is shortened when you leave early
+(<a href="/manual/padspan-pro/">chapter 25</a>).</p>
 <h2 id="invites">Invites</h2>
 <p>Now and then the developer invites some installs that send the report to try something, such as a
 free year of Pro. The invite arrives in the reply to that install's report and shows as a card.
 Nothing is sent unless you press a button: <b>Claim</b> sends the token and the email you type, so the
 key can be emailed to you, and Home Assistant's instance ID (the one the licence check sends), so the
 licence server can count the free offers each home takes; <b>No thanks</b> sends the token alone.</p>
+<h2 id="free-offers">Free offers</h2>
+<p>An email or a home can take at most 2 free offers in a row (the trial, a tester key, an invite's free
+year, a free year given by hand; <a href="/manual/padspan-pro/">chapter 25</a>). To count them, the licence server
+keeps a record of each free offer and each paid key: the email, the licence ID, the home (a one-way
+hash of Home Assistant's instance ID) and the dates, for as long as it keeps the licence records.</p>
 <h2 id="the-shared-furniture-library">The shared furniture library</h2>
 <p>With Pro, Live Aboard swaps furniture with other PadSpan homes. It is off by default and only an
 administrator can turn it on (<b>Settings → Atlas → Live Aboard → Shared library</b>). While it is on,

@@ -159,7 +159,9 @@ Nothing is sent unless you press one of those.
 The free offers are the 90-day trial, a tester's key, an invite's free year and a free year the
 developer gives by hand. An email address can take at most 2 of them in a row, and so can a home
 (one Home Assistant). Buying any PadSpan key, Pro or an add-on, with that email or on that home starts
-the count again. Past 2, the card you used says so in one line, and nothing is issued.
+the count again. Past 2, the card you used says so in one line, and nothing is issued; a tester
+sign-up past 2 is kept like any other, but its key doesn't go out by itself: the developer decides and
+writes to you. What the licence server keeps to count them: [chapter 24](24-privacy.md#free-offers).
 
 ## Wall screens
 

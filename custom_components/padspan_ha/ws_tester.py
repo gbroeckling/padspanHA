@@ -36,6 +36,8 @@ _FORM = {
     vol.Optional("timezone", default=""): str,
     vol.Optional("consent", default=False): bool,
     vol.Optional("link_reports", default=False): bool,
+    # The form drew the early-leave terms (tester_signup.js): only then is a first sign-up made on them.
+    vol.Optional("terms_shown", default=False): bool,
 }
 _FORM_KEYS = tuple(str(getattr(k, "schema", k)) for k in _FORM)
 

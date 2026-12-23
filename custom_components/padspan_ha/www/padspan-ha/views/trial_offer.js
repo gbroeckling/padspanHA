@@ -32,8 +32,10 @@
  */
 const { buyUrl, proPrice, PRO_PASS_PRICE, withAbout, proLifetimeWords, proLifetimeOpen, proLifetimeLaunch, boxingDayOpen, proPassOpen, tierAtLeast, currentTier, currentEdition, freeBasics } =
   await import(`./editions.js${new URL(import.meta.url).search}`);
-// At most 2 free offers in a row by email and home (the licence server's free_offers_used), in the panel's words.
-const { freeOffersUsed } = await import(`./pro_invite.js${new URL(import.meta.url).search}`);
+// At most 2 free offers in a row by email and home (the licence server's free_offers_used), in the panel's words. The
+// trial card never waits on pro_invite.js: if it can't load, the server's own message is shown instead.
+const { freeOffersUsed } = await import(`./pro_invite.js${new URL(import.meta.url).search}`)
+  .catch(() => ({ freeOffersUsed: () => "" }));
 
 export const TRIAL_DAYS = 90;
 // Where the card can be shown — the usage report counts offers, starts and
@@ -295,7 +297,7 @@ export function trialOfferCard(host, surface, opts = {}) {
           tel("trial_optin:" + surface);
         }
         r = await host.callWS("padspan_ha/trial_start", { email });
-        if (!(r && r.ok)) why = (r && r.status === "free_offers_used" ? freeOffersUsed() : r && r.message) || "Could not start a trial for this home.";
+        if (!(r && r.ok)) why = (r && r.status === "free_offers_used" && freeOffersUsed()) || (r && r.message) || "Could not start a trial for this home.";
       } catch (e) {
         why = _errText(e);
       }

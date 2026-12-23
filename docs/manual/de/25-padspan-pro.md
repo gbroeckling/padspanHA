@@ -180,7 +180,9 @@ einer Einladung und ein kostenloses Jahr, das der Entwickler von Hand vergibt. E
 kann höchstens 2 davon hintereinander bekommen, und ein Zuhause (ein Home Assistant) ebenso. Der Kauf
 eines beliebigen PadSpan-Schlüssels, Pro oder ein Add-on, mit dieser E-Mail-Adresse oder in diesem
 Zuhause setzt die Zählung zurück. Darüber hinaus sagt es die Karte, die du benutzt hast, in einer
-Zeile, und es wird nichts ausgestellt.
+Zeile, und es wird nichts ausgestellt; eine Tester-Anmeldung darüber hinaus wird wie jede andere
+gespeichert, aber ihr Schlüssel geht nicht von selbst hinaus: Der Entwickler entscheidet und schreibt
+dir. Was der Lizenzserver dafür aufbewahrt: [Kapitel 24](24-privacy.md#kostenlose-angebote).
 
 ## Wandbildschirme
 

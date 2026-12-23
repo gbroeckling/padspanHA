@@ -117,6 +117,8 @@ export function testerMessage(form, lines){
     setup_keys: (Array.isArray(lines) ? lines : []).map(l => l && l.key).filter(k => k && !off.includes(k)),
     notes: _multiLine(f.notes), timezone: _oneLine(f.timezone),
     consent: f.consent === true, link_reports: f.link === true,
+    // Only a form that drew the early-leave terms says so; a first sign-up without it is made on the old terms (tester.py).
+    terms_shown: f.termsShown === true,
   };
 }
 
@@ -168,9 +170,6 @@ export function testerLeftToast(res){
     ? t("You're no longer a tester — your sign-up was deleted. Your tester key now ends on {date}.", { date: _keyDay(k.expires_at) })
     : t("You're no longer a tester — your sign-up was deleted.");
 }
-
-// tester.php refused a new sign-up: its email has had 2 free offers in a row (tester.py's code free_limit).
-const _freeLimitWords = () => t("This email has already had 2 free PadSpan offers in a row (a trial, a tester key or a free year), so it can't get a tester key, and the sign-up was not kept. Buying any PadSpan key starts the count again.");
 
 function _loadTesterStatus(ctx, st){
   st.loading = true;
@@ -308,16 +307,18 @@ function _testerSignedUp(ctx, s, reportOn){
     ctx.actions.renderRooms();
   });
   const stop = el("button", { class: "btn inline", "data-tester": "withdraw",
-    style: "color:#f87171;border-color:rgba(248,113,113,.45)" }, s.busy ? "Stopping…" : "Stop being a tester");
-  if (s.busy) { update.disabled = true; stop.disabled = true; }
+    style: "color:#f87171;border-color:rgba(248,113,113,.45)" }, s.busy ? "Stopping…" : s.asking ? t("Checking…") : "Stop being a tester");
+  if (s.busy || s.asking) { update.disabled = true; stop.disabled = true; }
   stop.addEventListener("click", async () => {
     if (s.busy || s.asking) return;
-    // On the early-leave terms, the confirm says the key's new end first (asked, nothing changed).
+    // On the early-leave terms, the confirm says the key's new end first (asked, nothing changed); the buttons wait.
     let preview = null;
     if (r.leave_terms === true) {
       s.asking = true;
+      ctx.actions.renderRooms();
       try { preview = await ctx.actions.wsCall("padspan_ha/tester_leave_preview"); } catch (_) { preview = null; }
       s.asking = false;
+      ctx.actions.renderRooms();
     }
     if (!confirm(testerStopConfirm(r, preview))) return;
     s.busy = true;
@@ -439,9 +440,11 @@ function _testerForm(ctx, s){
   wrap.appendChild(text("timezone", { maxlength: String(TESTER_LIMITS.timezone), placeholder: "America/Vancouver" }));
   wrap.appendChild(hint("Filled in from Home Assistant's time zone."));
 
-  // A new sign-up is made on the early-leave terms: said before the consent box, as part of the deal. An update keeps
-  // the terms its first sign-up had (tester.php), so it is not told new ones.
-  if (!updating && testerLeaveTerms()) {
+  // A new sign-up is made on the early-leave terms: said before the consent box, as part of the deal, and the sign-up
+  // says it was (terms_shown). An update keeps the terms its first sign-up had (tester.php), so it is not told new
+  // ones; terms that could not load (pro_invite.js) are not shown, so that sign-up is on the old ones.
+  f.termsShown = !updating && !!testerLeaveTerms();
+  if (f.termsShown) {
     wrap.appendChild(el("div", { "data-tester": "terms", style: "font-size:12px;color:#cbd5e1;margin-top:14px;line-height:1.55" },
       testerLeaveTerms()));
   }
@@ -495,9 +498,8 @@ function _testerForm(ctx, s){
         : "Thank you — you're signed up as a tester.");
     } catch (e) {
       // Nothing is retried by itself: the reason stays on screen with the form.
-      const why = e && e.code === "free_limit" ? _freeLimitWords() : "Not sent: " + _errText(e);
-      s.problems = [why];
-      ctx.toast(e && e.code === "free_limit" ? why : "Tester sign-up not sent: " + _errText(e), true);
+      s.problems = ["Not sent: " + _errText(e)];
+      ctx.toast("Tester sign-up not sent: " + _errText(e), true);
     }
     s.busy = false;
     ctx.actions.renderRooms();

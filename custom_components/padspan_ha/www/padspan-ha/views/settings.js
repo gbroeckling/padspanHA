@@ -3682,7 +3682,7 @@ const LICENCE_LINES = {
 const refusedWords = (r) => (r && r.status === "needs_update" ? NEEDS_UPDATE() : r && r.status === "busy" ? LICENCE_LINES.busy()
   : r && (r.status === "needs_report" || r.status === "needs_all_reports") ? HOME_REFUSED.needs_report()
   : r && r.status === "activation_rate" ? HOME_REFUSED.activation_rate()
-  : r && r.status === "free_offers_used" ? PRO.freeOffersUsedHome()
+  : r && r.status === "free_offers_used" ? PRO.freeOffersUsedHome() || r.message
   : (r && r.message)) || t("That key was not accepted");
 // A home where Pro stops though the key is valid (editions.js HOME_STOPS), under the licence card's first line: what to
 // do. The reports rule's line (needs_all_reports too, naming the homes whose report is off) has the button to the

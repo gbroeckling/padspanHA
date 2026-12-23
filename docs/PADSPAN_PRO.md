@@ -361,8 +361,13 @@ free year: [padspan.traks.ca/#pro-free](https://padspan.traks.ca/#pro-free).
 The free offers are the 90-day trial, a tester's key, an invite's free year, and a free year the
 developer gives by hand. An email address can take at most 2 of them in a row, and so can a home
 (one Home Assistant). Buying any PadSpan key, Pro or an add-on, with that email or on that home starts
-the count again. Past 2, the trial card, the invite card, the tester sign-up or the licence card says
-so in one line, and nothing is issued.
+the count again. Past 2, the trial card, the invite card or the licence card says so in one line, and
+nothing is issued. A tester sign-up past 2 is kept and answered like any other, but its tester key does
+not go out by itself: the developer decides, and writes to you.
+
+To count them, the licence server keeps a record of each free offer and each paid key: the email, the
+licence ID, the home (a one-way hash of Home Assistant's instance ID) and the dates, for as long as it
+keeps the licence records.
 
 ## Kiosk screens
 

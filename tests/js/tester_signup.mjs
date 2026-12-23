@@ -409,6 +409,8 @@ await check("on the terms, Cancel at the confirm withdraws nothing", async () =>
 await check("on the terms, each answer the confirm can get", async () => {
   const cases = [[{ key: { change: false, expires_at: "2027-12-22 00:00:00", why: "kept" } }, /2 months or more, so your tester key keeps its end date/],
     [{ key: { change: false, expires_at: "", why: "ends_sooner" } }, /Your tester key stays as it is\./],
+    // A sign-up that got no key of its own (the licence server's not_this_signup): no date, nothing about any key.
+    [{ key: { change: false, expires_at: "", why: "not_this_signup" } }, /Your tester key stays as it is\./],
     [null, /could not say your date just now/]];
   for (const [answer, words] of cases) {
     const h = makeCtx({ answers: { "padspan_ha/tester_leave_preview": () => { if (!answer) throw { code: "network", message: "x" }; return answer; } } });
@@ -423,17 +425,49 @@ await check("a sign-up from before the terms: Stop asks nothing first and says n
   assert(h.calls.length === 1 && !/tester key/.test(said[0]), said[0]);
   assert(h.toasts.some(t => t.m === "You're no longer a tester — your sign-up was deleted."), JSON.stringify(h.toasts));
 });
-await check("a sign-up refused for 2 free offers in a row says so in the panel's words", async () => {
-  const h = makeCtx({ answers: { "padspan_ha/tester_signup": () => { throw { code: "free_limit", message: "server words" }; } } });
+await check("Stop waits while it asks what leaving does: busy, and a second press asks nothing more", async () => {
+  let release;
+  const pending = new Promise(r => { release = r; });
+  const h = makeCtx({ answers: { "padspan_ha/tester_leave_preview": () => pending.then(() => ({ key: NEW_END })) } });
+  const said = [];
+  const real = globalThis.confirm;
+  globalThis.confirm = (m) => { said.push(String(m)); return false; };
+  try {
+    h.ctx.state._tester = { status: ON_TERMS, loading: false, loadError: "", open: false, form: null, preview: null, problems: [], busy: false };
+    const first = find(T.testerSection(h.ctx, false), "withdraw");
+    first.click();
+    await settle();
+    const box = T.testerSection(h.ctx, false);
+    const stop = find(box, "withdraw");
+    assert(stop.disabled === true && /Checking/.test(text(stop)) && find(box, "update").disabled === true, text(stop));
+    assert(h.renders() >= 1, "not drawn busy");
+    first.click();                                        // pressed again while it asks
+    await settle();
+    release();
+    await settle();
+    assert(h.calls.filter(c => c.type === "padspan_ha/tester_leave_preview").length === 1, JSON.stringify(h.calls));
+    assert(said.length === 1 && /2027/.test(said[0]), JSON.stringify(said));
+    const after = find(T.testerSection(h.ctx, false), "withdraw");
+    assert(after.disabled !== true && text(after) === "Stop being a tester", text(after));
+  } finally { globalThis.confirm = real; }
+});
+await check("a sign-up says it showed the early-leave terms; an update, or a form without them, never does", async () => {
+  const h = makeCtx({ answers: { "padspan_ha/tester_signup": () => ({ ok: true, action: "signup", status: SIGNED }) } });
   let box = openForm(h);
   type(box, "email", "tester@example.com");
   setBox(box, "consent", true);
   find(box, "send").click();
   await settle();
-  box = T.testerSection(h.ctx, true);
-  assert(/already had 2 free PadSpan offers in a row/.test(text(find(box, "problems"))) && !/Not sent/.test(text(find(box, "problems"))),
-    text(find(box, "problems")));
-  assert(h.ctx.state._tester.status.signed_up === false, "shown as signed up");
+  const sent = h.calls.find(c => c.type === "padspan_ha/tester_signup");
+  assert(sent && sent.terms_shown === true, JSON.stringify(sent));
+  const u = makeCtx({ answers: { "padspan_ha/tester_signup": () => ({ ok: true, action: "update", status: SIGNED }) } });
+  box = openForm(u, SIGNED);
+  setBox(box, "consent", true);
+  find(box, "send").click();
+  await settle();
+  const upd = u.calls.find(c => c.type === "padspan_ha/tester_signup");
+  assert(upd && upd.terms_shown === false, JSON.stringify(upd));
+  assert(T.testerMessage({ ...GOOD }, LINES).terms_shown === false, "a form that never drew the terms says it did");
 });
 
 // ── inside the report's card ─────────────────────────────────────────────────

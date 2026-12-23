@@ -29,10 +29,14 @@ const { tierAtLeast, currentTier, currentEdition, testerTerm } = await import(`.
 // the licence card (settings.js).
 const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`);
 
-/** The deal a tester signs up to: what leaving early does to the tester key (the licence server's tester_leave). */
+/** The deal a tester signs up to: what leaving early does to the tester key (the licence server's tester_leave), in
+ *  the panel's language. */
 export function testerLeaveTerms() {
   return t("If you stop being a tester within 2 weeks of signing up, your tester key ends 2 weeks after you stop; within 2 months, 90 days after you stop. From 2 months on it runs its full time, and days your key already had (a trial's) are kept.");
 }
+// The same in English, for the tester card, whose words are English (never a sentence in two languages). The
+// extractor reads only a literal in t(), so the English is written twice; tests/js/pro_invite.mjs holds them equal.
+export const TESTER_LEAVE_TERMS_EN = "If you stop being a tester within 2 weeks of signing up, your tester key ends 2 weeks after you stop; within 2 months, 90 days after you stop. From 2 months on it runs its full time, and days your key already had (a trial's) are kept.";
 /** At most 2 free offers in a row by email and by home: the trial, a tester key, the free-year invite, a year by hand
  *  (the licence server's free_offers_used). A paid key starts the count again. */
 export function freeOffersUsed() {
@@ -57,10 +61,10 @@ const _LATER_KEY = "padspan_pro_invite_later";
 export const TESTER_CARD_TITLE = "Get PadSpan Pro free by testing it";
 // Two years of Pro for a tester until the end of December 15, one year from
 // then (editions.js testerTerm): said when the card is drawn, never cached.
-// What leaving early does is said with it, as part of the deal (testerLeaveTerms).
+// What leaving early does is said with it, as part of the deal, in the card's English (TESTER_LEAVE_TERMS_EN).
 export function testerCardBody(now = Date.now()) {
   return "Testers get " + testerTerm(now) + " of PadSpan Pro free. In return the anonymous usage report stays on, " +
-    "and the developer may email you when there's something new for your setup to try. " + testerLeaveTerms();
+    "and the developer may email you when there's something new for your setup to try. " + TESTER_LEAVE_TERMS_EN;
 }
 export const TESTER_CARD_REPORT_OFF = "It needs the usage report on. Settings shows exactly what it sends before you switch it on.";
 export const TESTER_CARD_BUTTON = "Sign me up";

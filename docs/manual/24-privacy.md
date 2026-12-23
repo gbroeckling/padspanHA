@@ -84,6 +84,11 @@ address, and optionally a GitHub username, a name, notes, a time zone) plus the
 anonymous reports are tied to it only if you tick **Link my anonymous usage reports**.
 **Stop being a tester** deletes your sign-up from the server. Signing up needs an administrator.
 
+padspan.traks.ca passes your email and a random reference for your sign-up to the licence server at
+traks.ca, which issues your tester key. **Stop being a tester** passes that reference and your
+sign-up time, so that only the key your sign-up got is shortened when you leave early
+([chapter 25](25-padspan-pro.md)).
+
 ## Invites
 
 Now and then the developer invites some installs that send the report to try something, such as a
@@ -91,6 +96,13 @@ free year of Pro. The invite arrives in the reply to that install's report and s
 Nothing is sent unless you press a button: **Claim** sends the token and the email you type, so the
 key can be emailed to you, and Home Assistant's instance ID (the one the licence check sends), so the
 licence server can count the free offers each home takes; **No thanks** sends the token alone.
+
+## Free offers
+
+An email or a home can take at most 2 free offers in a row (the trial, a tester key, an invite's free
+year, a free year given by hand; [chapter 25](25-padspan-pro.md)). To count them, the licence server
+keeps a record of each free offer and each paid key: the email, the licence ID, the home (a one-way
+hash of Home Assistant's instance ID) and the dates, for as long as it keeps the licence records.
 
 ## The shared furniture library
 
