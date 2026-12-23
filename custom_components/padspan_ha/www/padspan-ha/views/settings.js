@@ -79,6 +79,9 @@ const TIPS = await import(`./tips.js${new URL(import.meta.url).search}`)
 // Its words in the panel's language (views/i18n.js; English is the key). So far the frame, Appearance, Scanner Map
 // and Tracking; the other tabs are still English.
 const { t, tn, currentLanguage } = await import(`./i18n.js${new URL(import.meta.url).search}`);
+// The one floor drawing (robovac_link.js houseSvg: Calibration's and the robovac card's too), in metres: the Scanner
+// Map draws each floor from its traced rooms, never a plan's picture (the owner, 2026-12-22).
+const FD = await import(`./robovac_link.js${new URL(import.meta.url).search}`);
 // A Pro price with about what it is in euros and US dollars after it, in the panel's language (editions.js withAbout).
 const aboutPrice = (price) => withAbout(price, currentLanguage());
 
@@ -452,7 +455,9 @@ function _settingsAppearance(ctx, el, helpBtn, draft, haFloors, haAreas, roomCol
 
 // ── Scanner Map tab ───────────────────────────────────────────────────────────
 // Uses calibration fingerprint data to estimate where each BLE scanner physically
-// sits on the floor plans, then renders those guessed positions on each map.
+// sits on each floor, in metres, then renders those guessed positions on the
+// floor drawn whole from its traced rooms (by floor, never by plan: a plan's
+// picture covers only part of a floor, and is for setting up only).
 function _scannerMap(ctx, el, haFloors){
   const esc = ctx.helpers.esc;
   const wrap = el("div",{style:"display:flex;flex-direction:column;gap:12px"});
@@ -488,82 +493,74 @@ function _scannerMap(ctx, el, haFloors){
     return wrap;
   }
 
-  // Build per-map scanner estimates — ALL scanners heard on each map
-  const byMap = _estimatePositionsPerMap(calData, radios);
-  const allEstimatedSources = new Set(Object.values(byMap).flatMap(arr => arr.map(r => r.source)));
+  // Build per-floor scanner estimates — ALL scanners heard on each floor
+  const byFloor = _estimatePositionsPerFloor(calData, radios, maps);
+  const allEstimatedSources = new Set(Object.values(byFloor).flatMap(arr => arr.map(r => r.source)));
 
   // Radios active in snapshot but absent from all calibration data
   const unplacedRadios = radios.filter(r => r.source && !allEstimatedSources.has(r.source));
 
-  const mapIds = Object.keys(byMap);
-  if(!mapIds.length){
+  const floorIds = Object.keys(byFloor);
+  if(!floorIds.length){
     wrap.appendChild(el("div",{class:"card"},[
       el("div",{class:"muted",style:"font-size:11px"},t("Could not estimate positions from the available calibration data.")),
     ]));
   }
 
-  // Colour palette — up to 16 distinct scanners per map
+  // Colour palette — up to 16 distinct scanners per floor
   const PALETTE = [
     "#52b788","#60a5fa","#f59e0b","#a78bfa","#fb7185","#34d399",
     "#f472b6","#38bdf8","#fbbf24","#818cf8","#4ade80","#f87171",
     "#22d3ee","#e879f9","#a3e635","#fb923c",
   ];
 
-  for(const mapId of mapIds){
-    const mapData  = maps.find(m => m.id === mapId);
-    const mapRadios = byMap[mapId];  // sorted by pointCount desc
+  for(const floorId of floorIds){
+    const mapRadios = byFloor[floorId];  // sorted by pointCount desc
 
     const mapCard = el("div",{class:"card",style:"padding:10px"});
 
     // Card header
-    const floorName = _floorNameForMap(mapData, haFloors);
+    const fl = haFloors.find(f => String(f.id) === floorId);
     const nScan = mapRadios.length;
     mapCard.appendChild(el("div",{style:"display:flex;align-items:center;gap:6px;margin-bottom:8px"},[
-      el("div",{style:"font-weight:700;font-size:13px"}, mapData?.name || mapId),
-      floorName ? el("span",{class:"badge",style:"font-size:10px"},floorName) : null,
+      el("div",{style:"font-weight:700;font-size:13px"}, fl ? (fl.name || floorId) : floorId === "__outside__" ? t("Outside") : floorId),
       el("span",{class:"badge",style:"margin-left:auto;font-size:10px"},
         tn(nScan, "{n} scanner", "{n} scanners")),
-    ].filter(Boolean)));
+    ]));
 
-    // SVG map with markers
-    if(mapData?.image?.filename){
-      const ar  = (mapData.image.height || 600) / (mapData.image.width || 800);
-      const vbH = ar * 100;
-      const imgUrl = ctx.helpers.mapImageUrl(mapData);
-
+    // The floor drawn from its traced rooms, with a marker at each estimate (metres)
+    const rooms = FD.roomShapes(ctx.state.model?.room_geometry_m, floorId);
+    const vb = FD.viewBox(rooms, null, null, mapRadios.map(r => [r.x_m, r.y_m]));
+    const n = FD.q;
+    const html = FD.houseSvg(rooms, vb, (u) => {
       let markersSvg = "";
       mapRadios.forEach((r, i) => {
-        const cx  = (r.x_frac * 100).toFixed(2);
-        const cy  = (r.y_frac * vbH).toFixed(2);
+        const cx  = n(r.x_m);
+        const cy  = n(r.y_m);
         const col = PALETTE[i % PALETTE.length];
         const conf = r.confidence;
-        const outerR = (1.8 + conf * 3).toFixed(1);   // 1.8–4.8 SVG units
+        const outerR = (1.8 + conf * 3) * u;   // 1.8–4.8 hundredths of the drawing
         const confPct = Math.round(conf * 100);
 
         // Confidence ring
         const ringOp = (0.15 + conf * 0.45).toFixed(2);
-        markersSvg += `<circle cx="${cx}" cy="${cy}" r="${outerR}" fill="${col}" fill-opacity="0.10" stroke="${col}" stroke-width="0.4" stroke-dasharray="1 0.8" opacity="${ringOp}"/>`;
+        markersSvg += `<circle cx="${cx}" cy="${cy}" r="${n(outerR)}" fill="${col}" fill-opacity="0.10" stroke="${col}" stroke-width="${n(0.4 * u)}" stroke-dasharray="${n(u)} ${n(0.8 * u)}" opacity="${ringOp}"/>`;
         // Centre dot
-        markersSvg += `<circle cx="${cx}" cy="${cy}" r="1.0" fill="${col}" stroke="white" stroke-width="0.3" opacity="0.95"/>`;
+        markersSvg += `<circle data-scanner-estimate="${esc(r.source)}" cx="${cx}" cy="${cy}" r="${n(u)}" fill="${col}" stroke="white" stroke-width="${n(0.3 * u)}" opacity="0.95"/>`;
         // Number label on dot
-        markersSvg += `<text x="${cx}" y="${(parseFloat(cy)+0.35).toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-size="1.2" fill="white" font-weight="bold">${i+1}</text>`;
-        // Scanner name + confidence — compact label above marker
-        // Clamp so the label text never gets pushed outside the viewBox (and clipped
-        // by the container's overflow:hidden) for scanners near an edge of the map.
-        const labelY = Math.max(r.y_frac * vbH - parseFloat(outerR) - 0.5, 2).toFixed(1);
-        const labelX = Math.min(Math.max(parseFloat(cx), 8), 92).toFixed(2);
+        markersSvg += `<text x="${cx}" y="${n(r.y_m + 0.35 * u)}" text-anchor="middle" dominant-baseline="middle" font-size="${n(1.2 * u)}" fill="white" font-weight="bold">${i+1}</text>`;
+        // Scanner name + confidence — compact label above marker, kept inside the drawing
+        const labelY = n(Math.max(r.y_m - outerR - 0.5 * u, vb[1] + 2 * u));
+        const labelX = n(Math.min(Math.max(r.x_m, vb[0] + 8 * u), vb[0] + vb[2] - 8 * u));
         const shortName = r.name.length > 14 ? r.name.slice(0,12)+"…" : r.name;
-        markersSvg += `<text x="${labelX}" y="${labelY}" text-anchor="middle" font-size="1.5" fill="${col}" font-weight="600" paint-order="stroke" stroke="#071008" stroke-width="0.5">${esc(shortName)} ${confPct}%</text>`;
+        markersSvg += `<text x="${labelX}" y="${labelY}" text-anchor="middle" font-size="${n(1.5 * u)}" fill="${col}" font-weight="600" paint-order="stroke" stroke="#071008" stroke-width="${n(0.5 * u)}">${esc(shortName)} ${confPct}%</text>`;
       });
+      return markersSvg;
+    });
 
-      const mapDiv = el("div",{style:"border-radius:6px;overflow:hidden;border:1px solid #1b3526;margin-bottom:8px"});
-      mapDiv.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 ${vbH}"
-        preserveAspectRatio="none" style="width:100%;display:block">
-        <image href="${imgUrl}" x="0" y="0" width="100" height="${vbH}" preserveAspectRatio="none"/>
-        ${markersSvg}
-      </svg>`;
-      mapCard.appendChild(mapDiv);
-    }
+    const mapDiv = el("div",{"data-scanner-map":floorId, style:`border-radius:6px;overflow:hidden;border:1px solid #1b3526;background:#0a140e;margin-bottom:8px;aspect-ratio:${n(vb[2])} / ${n(vb[3])}`});
+    mapDiv.innerHTML = html;
+    mapCard.appendChild(mapDiv);
 
     // Compact legend — one row per scanner
     const legendDiv = el("div",{style:"display:flex;flex-direction:column;gap:2px"});
@@ -587,49 +584,55 @@ function _scannerMap(ctx, el, haFloors){
     });
     mapCard.appendChild(legendDiv);
 
-    // Clear calibration data for this map
-    const pointCount = (calData.points || []).filter(p => p.map_id === mapId).length;
-    const clearRow = el("div",{style:"display:flex;align-items:center;gap:8px;margin-top:8px;padding-top:8px;border-top:1px solid #1b3526"});
-    const clearStatusEl = el("span",{class:"muted",style:"font-size:10px;min-width:60px"},"");
-    const clearBtnWrap = document.createElement("span");
-    clearBtnWrap.style.cssText = "display:inline-flex;gap:4px;align-items:center";
-    const makeClearBtn = () => {
-      clearBtnWrap.innerHTML = "";
-      const cb = el("button",{class:"btn inline",style:"font-size:10px;padding:2px 8px;color:#f87171;border-color:#f8717140",
-        title:tn(pointCount, "Remove the {n} calibration point collected on this map", "Remove all {n} calibration points collected on this map"),
-        onclick: (ev) => {
-          ev.stopPropagation();
-          clearBtnWrap.innerHTML = "";
-          clearBtnWrap.appendChild(el("span",{style:"font-size:10px;color:#fca5a5"},tn(pointCount, "Clear {n} point?", "Clear {n} points?") + " "));
-          clearBtnWrap.appendChild(el("button",{class:"btn inline",style:"font-size:10px;padding:2px 8px;background:#7f1d1d;border-color:#dc2626;color:#fca5a5",
-            onclick: async (ev2) => {
-              ev2.stopPropagation();
-              clearBtnWrap.innerHTML = "";
-              clearBtnWrap.appendChild(el("span",{style:"font-size:10px;color:#94a3b8"},t("Clearing…")));
-              try {
-                const res = await ctx.actions.calibrationClearMap(mapId);
-                const n = res?.deleted ?? 0;
-                ctx.toast(tn(n, "Cleared {n} calibration point from {map}", "Cleared {n} calibration points from {map}", { map: mapData?.name || mapId }));
-                ctx.state.calibration = null;
-                ctx.actions.renderRooms();
-              } catch(e) {
-                ctx.toast(t("Clear failed: {error}", { error: ctx.helpers.errorText(e) }), true);
-                makeClearBtn();
+    // Clear the calibration points kept on each of this floor's plans (the store clears by plan)
+    const planFloor = (id) => { const m = maps.find(x => x.id === id); return m ? String(m.floor_id || "main") : null; };
+    const floorPlanIds = [...new Set((calData.points || []).filter(p => p.map_id && (p.floor_id || planFloor(p.map_id)) === floorId).map(p => p.map_id))];
+    for(const mapId of floorPlanIds){
+      const mapData = maps.find(m => m.id === mapId);
+      const pointCount = (calData.points || []).filter(p => p.map_id === mapId).length;
+      const clearRow = el("div",{style:"display:flex;align-items:center;gap:8px;margin-top:8px;padding-top:8px;border-top:1px solid #1b3526"});
+      const clearStatusEl = el("span",{class:"muted",style:"font-size:10px;min-width:60px"},"");
+      const clearBtnWrap = document.createElement("span");
+      clearBtnWrap.style.cssText = "display:inline-flex;gap:4px;align-items:center";
+      const makeClearBtn = () => {
+        clearBtnWrap.innerHTML = "";
+        const cb = el("button",{class:"btn inline",style:"font-size:10px;padding:2px 8px;color:#f87171;border-color:#f8717140",
+          title:tn(pointCount, "Remove the {n} calibration point collected on this map", "Remove all {n} calibration points collected on this map"),
+          onclick: (ev) => {
+            ev.stopPropagation();
+            clearBtnWrap.innerHTML = "";
+            clearBtnWrap.appendChild(el("span",{style:"font-size:10px;color:#fca5a5"},tn(pointCount, "Clear {n} point?", "Clear {n} points?") + " "));
+            clearBtnWrap.appendChild(el("button",{class:"btn inline",style:"font-size:10px;padding:2px 8px;background:#7f1d1d;border-color:#dc2626;color:#fca5a5",
+              onclick: async (ev2) => {
+                ev2.stopPropagation();
+                clearBtnWrap.innerHTML = "";
+                clearBtnWrap.appendChild(el("span",{style:"font-size:10px;color:#94a3b8"},t("Clearing…")));
+                try {
+                  const res = await ctx.actions.calibrationClearMap(mapId);
+                  const n = res?.deleted ?? 0;
+                  ctx.toast(tn(n, "Cleared {n} calibration point from {map}", "Cleared {n} calibration points from {map}", { map: mapData?.name || mapId }));
+                  ctx.state.calibration = null;
+                  ctx.actions.renderRooms();
+                } catch(e) {
+                  ctx.toast(t("Clear failed: {error}", { error: ctx.helpers.errorText(e) }), true);
+                  makeClearBtn();
+                }
               }
-            }
-          },t("Yes")));
-          clearBtnWrap.appendChild(el("button",{class:"btn inline",style:"font-size:10px;padding:2px 8px;color:#94a3b8;border-color:#94a3b840",
-            onclick: (ev2) => { ev2.stopPropagation(); makeClearBtn(); }
-          },t("No")));
-        }
-      },t("Clear ({n})", { n: pointCount }));
-      clearBtnWrap.appendChild(cb);
-    };
-    makeClearBtn();
-    clearRow.appendChild(el("span",{class:"muted",style:"font-size:10px"},t("Calibration:")));
-    clearRow.appendChild(clearBtnWrap);
-    clearRow.appendChild(clearStatusEl);
-    mapCard.appendChild(clearRow);
+            },t("Yes")));
+            clearBtnWrap.appendChild(el("button",{class:"btn inline",style:"font-size:10px;padding:2px 8px;color:#94a3b8;border-color:#94a3b840",
+              onclick: (ev2) => { ev2.stopPropagation(); makeClearBtn(); }
+            },t("No")));
+          }
+        },t("Clear ({n})", { n: pointCount }));
+        clearBtnWrap.appendChild(cb);
+      };
+      makeClearBtn();
+      clearRow.appendChild(el("span",{class:"muted",style:"font-size:10px"},t("Calibration:")));
+      clearRow.appendChild(el("span",{style:"font-size:10px;color:#cbd5e1"}, mapData?.name || mapId));
+      clearRow.appendChild(clearBtnWrap);
+      clearRow.appendChild(clearStatusEl);
+      mapCard.appendChild(clearRow);
+    }
 
     wrap.appendChild(mapCard);
   }
@@ -840,52 +843,48 @@ function _scannerMap(ctx, el, haFloors){
   return wrap;
 }
 
-// Build per-map scanner estimates — every scanner that heard any calibration point
-// on a given map gets an estimated position on that map.
-// Returns { mapId: [ {source, name, x_frac, y_frac, pointCount, meanRssi, confidence} ] }
-function _estimatePositionsPerMap(calData, radios){
-  // acc[mapId][source] = [{x_frac, y_frac, mean_rssi}]
+// Build per-floor scanner estimates — every scanner that heard any calibration point
+// on a given floor gets an estimated position on that floor, in metres.
+// Returns { floorId: [ {source, name, x_m, y_m, pointCount, meanRssi, confidence} ] }
+function _estimatePositionsPerFloor(calData, radios, maps){
+  // acc[floorId][source] = [{x_m, y_m, mean_rssi}]; a point saved before its floor was kept is on its plan's floor
+  const planFloor = new Map((maps || []).map(m => [m.id, String(m.floor_id || "main")]));
   const acc = {};
   for(const pt of calData.points || []){
+    if(!Number.isFinite(pt.x_m) || !Number.isFinite(pt.y_m)) continue;
+    const fid = pt.floor_id || planFloor.get(pt.map_id);
+    if(!fid) continue;
     for(const sr of pt.scanner_readings || []){
       if(!sr.source || !sr.rssi_samples?.length) continue;
       const meanRssi = sr.rssi_samples.reduce((a,b)=>a+b,0) / sr.rssi_samples.length;
-      if(!acc[pt.map_id]) acc[pt.map_id] = {};
-      if(!acc[pt.map_id][sr.source]) acc[pt.map_id][sr.source] = [];
-      acc[pt.map_id][sr.source].push({ x_frac:pt.x_frac, y_frac:pt.y_frac, mean_rssi:meanRssi });
+      if(!acc[fid]) acc[fid] = {};
+      if(!acc[fid][sr.source]) acc[fid][sr.source] = [];
+      acc[fid][sr.source].push({ x_m:pt.x_m, y_m:pt.y_m, mean_rssi:meanRssi });
     }
   }
 
   const result = {};
-  for(const [mapId, bySource] of Object.entries(acc)){
-    result[mapId] = [];
+  for(const [floorId, bySource] of Object.entries(acc)){
+    result[floorId] = [];
     for(const [source, pts] of Object.entries(bySource)){
       // dBm -> linear power ratio: a scanner heard 10dB louder gets 10x the pull
       // on the estimated position (deliberate physics-based weighting).
       const weights = pts.map(p => Math.pow(10, p.mean_rssi / 10));
       const totalW  = weights.reduce((a,b)=>a+b, 0);
-      const x = pts.reduce((s,p,i) => s + p.x_frac * weights[i], 0) / totalW;
-      const y = pts.reduce((s,p,i) => s + p.y_frac * weights[i], 0) / totalW;
+      const x = pts.reduce((s,p,i) => s + p.x_m * weights[i], 0) / totalW;
+      const y = pts.reduce((s,p,i) => s + p.y_m * weights[i], 0) / totalW;
       const meanRssi  = Math.round(pts.reduce((s,p)=>s+p.mean_rssi,0) / pts.length);
       // 6 calibration points is the chosen threshold at which confidence saturates to 100%.
       const confidence = Math.min(1, pts.length / 6);
       // Resolve display name from live snapshot radios
       const radio = radios.find(r => r.source === source);
       const name  = radio?.area_name || radio?.area || radio?.name || source;
-      result[mapId].push({ source, name, x_frac:x, y_frac:y, pointCount:pts.length, meanRssi, confidence });
+      result[floorId].push({ source, name, x_m:x, y_m:y, pointCount:pts.length, meanRssi, confidence });
     }
     // Sort: most calibration points first
-    result[mapId].sort((a,b) => b.pointCount - a.pointCount);
+    result[floorId].sort((a,b) => b.pointCount - a.pointCount);
   }
   return result;
-}
-
-function _floorNameForMap(mapData, haFloors){
-  if(!mapData) return null;
-  const fid = mapData.floor_id;
-  if(!fid) return null;
-  const f = haFloors.find(f=>f.id===fid);
-  return f ? (f.name || f.id) : fid;
 }
 
 function _toHex(c){

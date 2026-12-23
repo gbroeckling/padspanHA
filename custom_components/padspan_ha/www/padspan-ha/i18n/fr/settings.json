@@ -167,5 +167,6 @@
 "one": "{name} réappris : {db} dB — {n} point mis à jour.",
 "other": "{name} réappris : {db} dB — {n} points mis à jour."
 },
-"Graphite, Ocean, Dusk and Day come with {what} ({path}). Night, Light and High contrast are in every edition.": "Graphite, Océan, Crépuscule et Jour sont inclus avec {what} ({path}). Nuit, Clair et Contraste élevé sont dans toutes les éditions."
+"Graphite, Ocean, Dusk and Day come with {what} ({path}). Night, Light and High contrast are in every edition.": "Graphite, Océan, Crépuscule et Jour sont inclus avec {what} ({path}). Nuit, Clair et Contraste élevé sont dans toutes les éditions.",
+"Outside": "Extérieur"
 }

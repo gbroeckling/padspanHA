@@ -167,5 +167,6 @@
 "one": "{name} opnieuw geleerd: {db} dB — {n} punt bijgewerkt.",
 "other": "{name} opnieuw geleerd: {db} dB — {n} punten bijgewerkt."
 },
-"Graphite, Ocean, Dusk and Day come with {what} ({path}). Night, Light and High contrast are in every edition.": "Grafiet, Oceaan, Schemer en Dag horen bij {what} ({path}). Nacht, Licht en Hoog contrast zitten in elke editie."
+"Graphite, Ocean, Dusk and Day come with {what} ({path}). Night, Light and High contrast are in every edition.": "Grafiet, Oceaan, Schemer en Dag horen bij {what} ({path}). Nacht, Licht en Hoog contrast zitten in elke editie.",
+"Outside": "Buiten"
 }

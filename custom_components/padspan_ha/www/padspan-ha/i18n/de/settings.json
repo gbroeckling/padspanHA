@@ -167,5 +167,6 @@
 "one": "{name} neu gelernt: {db} dB — {n} Punkt aktualisiert.",
 "other": "{name} neu gelernt: {db} dB — {n} Punkte aktualisiert."
 },
-"Graphite, Ocean, Dusk and Day come with {what} ({path}). Night, Light and High contrast are in every edition.": "Graphit, Ozean, Dämmerung und Tag gibt es mit {what} ({path}). Nacht, Hell und Hoher Kontrast gibt es in jeder Edition."
+"Graphite, Ocean, Dusk and Day come with {what} ({path}). Night, Light and High contrast are in every edition.": "Graphit, Ozean, Dämmerung und Tag gibt es mit {what} ({path}). Nacht, Hell und Hoher Kontrast gibt es in jeder Edition.",
+"Outside": "Außen"
 }
