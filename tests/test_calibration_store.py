@@ -1523,33 +1523,38 @@ async def _call_save(W, conn):
         await res
 
 
-def test_the_calibration_tab_checks_the_floor_is_measured_before_a_capture():
-    """The guide only moves past Setup with a measured floor; Pin & Listen and
-    Roam show the way to Measure instead of collecting points that will be
-    refused (an install's first day, 2026-10-24: seven refused saves)."""
+def test_the_calibration_tab_checks_the_floor_has_rooms_before_a_capture(tmp_path):
+    """The guide only moves past Setup with a floor whose rooms are drawn; Pin & Listen and Roam show the way to
+    Mapping instead of collecting points that have nowhere to go (an install's first day, 2026-10-24: seven refused
+    saves). A point is a spot on the floor drawn from its traced rooms in metres, so a plan's scale (or its picture)
+    no longer decides: the floor's rooms do (the owner, 2026-12-22)."""
     from pathlib import Path
-    js = (Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
-          / "views" / "calibration.js").read_text(encoding="utf-8")
-    assert "const ready = !!(cs.deviceId && cs.mapId && _floorScaled(ctx, cs.mapId));" in js
+    www = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
+    js = (www / "views" / "calibration.js").read_text(encoding="utf-8")
+    assert "const ready = !!(cs.deviceId && fid && _floorDrawn(ctx, fid));" in js
     for fn in ("function _pinAndListen(", "function _roam("):
         body = js[js.index(fn):]
-        body = body[:body.index("const maps = ctx.state.maps?.list || [];")]
-        assert "if (!_floorScaled(ctx, cs.mapId))" in body and "_noScaleCard(ctx, el, cs)" in body, fn
-    helper = js[js.index("function _floorScaled("):js.index("function _noScaleCard(")]
-    assert "if (!t || !mapId) return true;" in helper, "no model loaded yet must not block"
-    # Run for real: before model_get answers, nothing is blocked, even with an
-    # empty map_transforms already there (the stable review, 2026-10-29).
+        body = body[:body.index("const pts = calData.points || [];")]
+        assert "if (!_floorDrawn(ctx, floorId))" in body and "_noRoomsCard(ctx, el, cs)" in body, fn
+    helper = js[js.index("function _floorDrawn("):js.index("function _noRoomsCard(")]
+    assert "if (!ctx.state._modelLoaded) return true;" in helper, "no model loaded yet must not block"
+    # Run for real, with the one floor drawing's rooms (robovac_link.js roomShapes): before model_get answers,
+    # nothing is blocked (the stable review, 2026-10-29); then a floor with a traced room, and only that floor.
     import json as _json, shutil as _sh, subprocess as _sp
     node = _sh.which("node")
     if node:
-        cases = [({"_modelLoaded": False, "model": {"map_transforms": {}}}, "m1", True),
-                 ({"_modelLoaded": True, "model": {"map_transforms": {}}}, "m1", False),
-                 ({"_modelLoaded": True, "model": {"map_transforms": {"m1": {"scale_x_m": 10}}}}, "m1", True),
-                 ({"_modelLoaded": True, "model": {}}, "m1", True)]
-        code = helper + "\n" + "".join(f"console.log(JSON.stringify(_floorScaled({{state: {_json.dumps(st)}}}, {_json.dumps(mid)})));\n"
-                                        for st, mid, _ in cases)
-        out = _sp.run([node, "-e", code], capture_output=True, text=True, timeout=60).stdout.split()
-        assert out == [_json.dumps(want) for *_, want in cases], out
+        den = {"Den": {"floor_id": "upper", "points_m": [[0, 0], [1, 0], [1, 1]]}}
+        cases = [({"_modelLoaded": False, "model": {"room_geometry_m": {}}}, "upper", True),
+                 ({"_modelLoaded": True, "model": {"room_geometry_m": {}}}, "upper", False),
+                 ({"_modelLoaded": True, "model": {"room_geometry_m": den}}, "upper", True),
+                 ({"_modelLoaded": True, "model": {"room_geometry_m": den}}, "main", False),
+                 ({"_modelLoaded": True}, "upper", True)]
+        run = tmp_path / "run.mjs"
+        run.write_text(f"const FD = await import({_json.dumps((www / 'views' / 'robovac_link.js').as_uri())});\n" + helper + "\n"
+                       + "".join(f"console.log(JSON.stringify(_floorDrawn({{state: {_json.dumps(st)}}}, {_json.dumps(fid)})));\n"
+                                 for st, fid, _ in cases), encoding="utf-8")
+        out = _sp.run([node, str(run)], capture_output=True, text=True, timeout=60)
+        assert out.stdout.split() == [_json.dumps(want) for *_, want in cases], out.stdout + out.stderr
 
 
 

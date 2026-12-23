@@ -10,9 +10,11 @@ const { buildCalibrationMatrix, errorColor } = await import(`./calibration_matri
 const { attachPanZoom } = await import(`./pan_zoom.js${new URL(import.meta.url).search}`);
 // Its words in the panel's language (views/i18n.js; English is the key).
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
+// The one floor drawing (robovac_link.js houseSvg: the Radio verifier's and the robovac card's too), in metres.
+const FD = await import(`./robovac_link.js${new URL(import.meta.url).search}`);
 
-// A tall plan fits the window instead of filling the card. Only the box's size
-// changes: its shape stays the plan's, and a point is a fraction of the plan's
+// A tall floor fits the window instead of filling the card. Only the box's size
+// changes: its shape stays the drawing's, and a tap is found on the drawing's
 // on-screen box, so where a point is, or lands, does not depend on this.
 // Never under 360 px wide (or the card's width), so a tap stays precise on a
 // short window, such as a phone on its side, or with a very long plan: the page
@@ -255,7 +257,7 @@ function _radiosTab(ctx, el, cs, calData) {
     return el("div", { class: "muted" }, t("Loading…"));
   }
   return _RV.renderVerifier(ctx, el, cs, calData, {
-    findAds: _findBeaconAds, accept: _acceptCalSample, snap: _recordableSnap, phase: tuneLivePhase,
+    findAds: _findBeaconAds, accept: _acceptCalSample, snap: _recordableSnap, phase: tuneLivePhase, planFrac: _planFrac,
   });
 }
 
@@ -285,46 +287,106 @@ function _walkTab(ctx, el, cs, calData) {
 // sure nobody reaches it without a device chosen first.
 //
 // ctx.state._calibWizard = { step } while open; falsy means closed.
-// A calibration point is a position: on a floor with no metre scale it has
-// none, and the backend refuses it (calibration_store: "This map has no metre
-// scale yet"). A new install's opt-in report showed it: seven refused saves
-// and three exits from the guide on its first day (2026-10-24), then 27
-// points once the floor was measured. So the floor's scale is checked BEFORE
-// anyone stands still for a capture. No model loaded yet: not blocked.
-function _floorScaled(ctx, mapId) {
+// A calibration point is a spot on the floor in metres. Pin & Listen and Roam
+// place it on the floor drawn whole from its traced rooms (model
+// room_geometry_m), never on a plan's picture: a floor with no room drawn has
+// nowhere to place one. So that is checked BEFORE anyone stands still for a
+// capture (an install's first day, 2026-10-24: seven refused saves and three
+// exits from the guide, from a floor that could not take a point). No model
+// loaded yet: not blocked.
+function _floorDrawn(ctx, floorId) {
   // Not until model_get has answered (the stable review, 2026-10-29): the
-  // panel's model before then can hold an empty map_transforms.
+  // panel's model before then can hold no rooms yet.
   if (!ctx.state._modelLoaded) return true;
-  const t = ctx.state.model && ctx.state.model.map_transforms;
-  if (!t || !mapId) return true;
-  return !!t[mapId];
+  if (!floorId || !ctx.state.model) return true;
+  return FD.roomShapes(ctx.state.model.room_geometry_m, floorId).length > 0;
 }
 
-// The button opens Mapping's set-up wizard at its scale step for this floor,
-// as the accuracy tip "Measure" does (panel.js _accuracyTipsCard): it works in
-// every mode, where Mapping's Edit tab is not in Basic (maps.js sends it back
-// to Library).
-function _noScaleCard(ctx, el, cs) {
-  if (cs._noScaleSeen !== cs.mapId && ctx.actions.telemetryEvent) {
-    cs._noScaleSeen = cs.mapId;
+// The button opens Mapping's set-up wizard for this floor (its scale step on
+// its plan, which then goes on to its rooms; its plan step on a floor with
+// none), as the accuracy tip "Measure" does (panel.js _accuracyTipsCard): it
+// works in every mode, where Mapping's Edit tab is not in Basic (maps.js sends
+// it back to Library).
+function _noRoomsCard(ctx, el, cs) {
+  const floorId = _calFloorId(ctx, cs);
+  if (cs._noScaleSeen !== floorId && ctx.actions.telemetryEvent) {
+    cs._noScaleSeen = floorId;
     ctx.actions.telemetryEvent("calib_floor_unmeasured");
   }
+  const plan = (ctx.state.maps?.list || []).find(m => m && m.id === cs.mapId)
+    || (ctx.state.maps?.list || []).find(m => m && String(m.floor_id || "main") === floorId) || null;
   return el("div", { class: "card", style: "border-color:#f59e0b" }, [
-    el("div", { style: "font-weight:700;font-size:14px;color:#f59e0b;margin-bottom:6px" }, t("This floor needs a measurement first")),
+    el("div", { style: "font-weight:700;font-size:14px;color:#f59e0b;margin-bottom:6px" }, t("This floor has no rooms drawn yet")),
     el("div", { style: "font-size:13px;line-height:1.6;color:#b0c4b1" },
-      t("A calibration point is a spot on the floor in metres, and this floor plan has no metre scale yet, so a point placed on it can't be saved.") + " " +
-      t("Measure one distance you know on it (a wall, a doorway), then come back here.")),
+      t("A calibration point is a spot in one of this floor's rooms, in metres. Draw the floor's rooms in Mapping, then come back here.")),
     el("button", {
       class: "btn", style: "margin-top:10px",
       onclick: () => {
-        ctx.state.activeMapId = cs.mapId;
+        ctx.state.activeMapId = plan ? plan.id : null;
         ctx.state.view = "maps";
-        ctx.state._mapsWizard = { step: 2, mapId: cs.mapId };
+        ctx.state._mapsWizard = plan ? { step: 2, mapId: plan.id } : { step: 1, mapId: null };
         if (ctx.actions.renderNav) ctx.actions.renderNav();
         ctx.actions.renderRooms();
       },
-    }, t("Measure this floor →")),
+    }, t("Draw this floor's rooms →")),
   ]);
+}
+
+// ── A floor, drawn (the owner, 2026-12-22) ───────────────────────────────────
+// Pin & Listen, Roam and Model draw a floor whole from its traced rooms in
+// metres, never a plan's picture: a picture is for setting up and lining up
+// only, and covers only part of a floor. Calibration's floor is a floor id,
+// Beacon and floor's pick; a point's place is its metres.
+
+/** The floor Calibration is on: the floor picked in Beacon and floor, else its plan's floor; null: none picked. */
+function _calFloorId(ctx, cs) {
+  if (cs._floorId) return cs._floorId;
+  const m = (ctx.state.maps?.list || []).find(x => x && x.id === cs.mapId);
+  return m ? String(m.floor_id || "main") : null;
+}
+
+/** The points placed on floorId, at their metres (one saved before its floor was kept: its plan's floor). */
+function _floorPoints(ctx, pts, floorId) {
+  const planFloor = new Map((ctx.state.maps?.list || []).filter(Boolean).map(m => [m.id, String(m.floor_id || "main")]));
+  return (pts || []).filter(p => p && Number.isFinite(p.x_m) && Number.isFinite(p.y_m)
+    && (p.floor_id ? p.floor_id === floorId : planFloor.get(p.map_id) === floorId));
+}
+
+/** A floor's drawing: its rooms (FD.roomShapes), the drawing's box in metres vb holding every spot of `extra`, vbH
+ *  (its height when 100 wide, as _fitPlanToWindow takes it), and its rooms as _detectRoom and _roomCentroid read a
+ *  plan's room_bounds (rb), here in metres. */
+function _floorPlan(ctx, floorId, extra) {
+  const rooms = FD.roomShapes(ctx.state.model?.room_geometry_m, floorId);
+  const vb = FD.viewBox(rooms, null, null, extra);
+  const bounds = {};
+  for (const r of rooms) bounds[r.name] = r.circle ? { type: "circle", cx: r.circle[0], cy: r.circle[1], r: r.circle[2] } : { type: "poly", points: r.poly };
+  return { rooms, vb, vbH: (vb[3] / vb[2]) * 100, rb: { room_bounds: bounds } };
+}
+
+/** A spot in metres as a fraction of the floor's drawing (F: _floorPlan's), as the coverage grid takes it. */
+const _drawingFrac = (F, x, y) => ({ x_frac: (x - F.vb[0]) / F.vb[2], y_frac: (y - F.vb[1]) / F.vb[3] });
+
+/** Where a point at (x, y) m on floorId also lands on its floor's measured plan, which every calibration point keeps
+ *  beside its metres (x_frac, y_frac: what the plan editor draws, what the server's coverage of a plan counts): the
+ *  plan picked in Beacon and floor where it is this floor's and measured, else the floor's first measured plan.
+ *  {id, x, y} (on the plan), or null: no measured plan on this floor, and the point is saved in metres alone. Pin &
+ *  Listen, Roam and the Radio verifier save with it. */
+function _planFrac(ctx, mapId, floorId, x, y) {
+  const tfs = ctx.state.model?.map_transforms || {};
+  const plans = (ctx.state.maps?.list || []).filter(m => m && tfs[m.id] && String(m.floor_id || "main") === floorId);
+  const plan = plans.find(m => m.id === mapId) || plans[0];
+  if (!plan) return null;
+  const f = metresToMapFrac(tfs[plan.id], x, y) || [0.5, 0.5];
+  const c = (v) => Math.max(0, Math.min(1, v));
+  return { id: plan.id, x: c(f[0]), y: c(f[1]) };
+}
+
+/** The house's held-out room scoreboard (loo_accuracy.room_confusion) for the rooms drawn on this floor (F). */
+function _floorConf(roomConf, F) {
+  if (!roomConf) return null;
+  const on = (r) => Object.prototype.hasOwnProperty.call(F.rb.room_bounds, r);
+  return { ...roomConf, rooms: Object.fromEntries(Object.entries(roomConf.rooms || {}).filter(([r]) => on(r))),
+           confusion_pairs: (roomConf.confusion_pairs || []).filter(p => on(p.true_room)) };
 }
 
 // The steps' names in the panel's language: a function, read when drawn.
@@ -373,21 +435,22 @@ function _calibWizardTune(ctx, el, cs, calData, w) {
 
 function _calibWizardSetup(ctx, el, cs, calData, w) {
   const wrap = el("div", {});
-  const ready = !!(cs.deviceId && cs.mapId && _floorScaled(ctx, cs.mapId));
+  const fid = _calFloorId(ctx, cs);
+  const ready = !!(cs.deviceId && fid && _floorDrawn(ctx, fid));
   wrap.appendChild(el("div", { class: "muted", style: "margin-bottom:10px;line-height:1.5" },
     t("Pick the phone or tag you'll carry while you walk, and which floor you're calibrating. Both are needed before the next step — Roam has nothing to show without them.")));
   wrap.appendChild(_setup(ctx, el, cs, calData));
   wrap.appendChild(_calibWizardFooter(ctx, el, w, { next: ready, nextLabel: t("Next →") }));
   if (!ready) {
     wrap.appendChild(el("div", { class: "muted", style: "font-size:11px;margin-top:6px;text-align:right" },
-      cs.deviceId && cs.mapId ? t("Measure this floor (above) to continue.") : t("Choose a device and a floor above to continue.")));
+      cs.deviceId && fid ? t("Draw this floor's rooms (above) to continue.") : t("Choose a device and a floor above to continue.")));
   }
   return wrap;
 }
 
 function _calibWizardRoam(ctx, el, cs, calData, w) {
   const wrap = el("div", {});
-  const pts = (calData.points || []).filter(p => p.map_id === cs.mapId);
+  const pts = _floorPoints(ctx, calData.points, _calFloorId(ctx, cs));
   wrap.appendChild(el("div", { class: "muted", style: "margin-bottom:10px;line-height:1.5" },
     t("Walk to the blue crosshair, stand still, and press collect — the map tells you where to go next, and fills in as you cover the floor.") + " " +
     t("There's no fixed number of points; more is always better, but the coverage bar below is a fair guide. Prefer tapping the map yourself instead of being guided? Click ✕ Exit guide above, then the Pin & Listen tab — it does the same collection without the guidance.")));
@@ -410,7 +473,7 @@ function _calibWizardModel(ctx, el, cs, calData, w) {
 function _calibWizardFinish(ctx, el, cs, calData) {
   const wrap = el("div", { class: "card" });
   const pts = calData.points || [];
-  const mapPts = pts.filter(p => p.map_id === cs.mapId);
+  const mapPts = _floorPoints(ctx, pts, _calFloorId(ctx, cs));
   const model = calData.model || {};
   const loo = model.loo_accuracy;
   const accM = loo && typeof loo.mean_error_m === "number" ? loo.mean_error_m.toFixed(1) : null;
@@ -433,6 +496,7 @@ function _calibWizardFinish(ctx, el, cs, calData) {
   const anotherBtn = el("button", { class: "btn inline" }, t("+ Calibrate another floor"));
   anotherBtn.addEventListener("click", () => {
     cs.mapId = null;
+    cs._floorId = null;
     ctx.state._calibWizard = { step: 2, from: ctx.state._calibWizard && ctx.state._calibWizard.from };
     ctx.actions.renderRooms();
   });
@@ -452,8 +516,9 @@ function _calibWizard(ctx, el, cs, calData) {
   const w = ctx.state._calibWizard;
 
   // Every step past Setup needs a device and a floor — Roam and Model both
-  // read from cs.deviceId/cs.mapId the same way the ordinary tabs do.
-  const ready = !!(cs.deviceId && cs.mapId && _floorScaled(ctx, cs.mapId));
+  // read from cs.deviceId and the floor the same way the ordinary tabs do.
+  const _fid = _calFloorId(ctx, cs);
+  const ready = !!(cs.deviceId && _fid && _floorDrawn(ctx, _fid));
   if (w.step === 2 && ready) w.step = 3;   // chosen — move on without a click
   if (w.step > 2 && !ready) w.step = 2;    // lost/never had it — go back
 
@@ -969,46 +1034,40 @@ function _setup(ctx, el, cs, calData) {
   }
   wrap.appendChild(deviceCard);
 
-  // Floor selector (primary — maps are background visual aids)
+  // Floor selector, by floor (never by plan: a plan covers only part of a floor): every floor with traced rooms or a
+  // plan. cs._floorId is the floor; cs.mapId the floor's plan a saved point also keeps its place on (_planFrac).
   const maps = ctx.state.maps?.list || [];
   const mapCard = el("div", { class: "card" });
   mapCard.appendChild(el("div", { style: "font-weight:700;font-size:14px;margin-bottom:8px" }, t("Floor")));
   mapCard.appendChild(el("div", { class: "muted", style: "font-size:12px;margin-bottom:10px" },
-    t("Select which floor you're calibrating. Maps are used as visual reference only.")));
-  if (maps.length) {
+    t("Select which floor you're calibrating.")));
+  // floor_id → its plans, and the floors with traced rooms
+  const _fl = ctx.state.model?.floors || [];
+  const _floorMaps = new Map();
+  for (const m of maps) {
+    const fid = String(m.floor_id || "main");
+    if (!_floorMaps.has(fid)) _floorMaps.set(fid, []);
+    _floorMaps.get(fid).push(m);
+  }
+  const _drawn = new Set(Object.values(ctx.state.model?.room_geometry_m || {}).filter(Boolean).map(g => String(g.floor_id || "main")));
+  const _ids = [..._fl.map(f => String(f.id)), ...[..._drawn, ..._floorMaps.keys()].sort()]
+    .filter((id, i, a) => a.indexOf(id) === i && (_drawn.has(id) || _floorMaps.has(id)));
+  const _cur = _calFloorId(ctx, cs);
+  if (_ids.length) {
     const mapSel = document.createElement("select");
     mapSel.style.width = "100%";
     const mp0 = document.createElement("option");
     mp0.value = "";
-    mp0.textContent = cs.mapId ? "" : t("— choose a floor —");
+    mp0.textContent = _cur ? "" : t("— choose a floor —");
     mapSel.appendChild(mp0);
-
-    // Build floor_id → maps lookup
-    const _fl = ctx.state.model?.floors || [];
-    const _floorMaps = new Map(); // floor_id → [map, ...]
-    for (const m of maps) {
-      const fid = m.floor_id || "main";
-      if (!_floorMaps.has(fid)) _floorMaps.set(fid, []);
-      _floorMaps.get(fid).push(m);
-    }
-
-    // Floor entries
-    for (const f of _fl) {
-      const fMaps = _floorMaps.get(f.id) || [];
-      if (!fMaps.length) continue;
-      const opt = document.createElement("option");
-      opt.value = `__floor__${f.id}`;
-      opt.textContent = `${f.name || f.id} (${tn(fMaps.length, "1 map", "{n} maps")})`;
-      if (cs.mapId && fMaps.some(m => m.id === cs.mapId)) opt.selected = true;
-      mapSel.appendChild(opt);
-    }
-    // Floors in maps but not in model
-    for (const [fid, fMaps] of _floorMaps) {
-      if (_fl.some(f => f.id === fid)) continue;
+    for (const fid of _ids) {
+      const f = _fl.find(x => String(x.id) === fid);
+      const fMaps = _floorMaps.get(fid) || [];
       const opt = document.createElement("option");
       opt.value = `__floor__${fid}`;
-      opt.textContent = `${fid} (${tn(fMaps.length, "1 map", "{n} maps")})`;
-      if (cs.mapId && fMaps.some(m => m.id === cs.mapId)) opt.selected = true;
+      const name = f ? (f.name || fid) : fid;
+      opt.textContent = fMaps.length ? `${name} (${tn(fMaps.length, "1 map", "{n} maps")})` : name;
+      if (_cur === fid) opt.selected = true;
       mapSel.appendChild(opt);
     }
 
@@ -1025,7 +1084,8 @@ function _setup(ctx, el, cs, calData) {
         cs.mapId = best ? best.id : "";
         cs._floorId = fid;
       } else {
-        cs.mapId = v;
+        cs.mapId = "";
+        cs._floorId = null;
       }
       ctx.actions.renderRooms();
     });
@@ -1036,7 +1096,8 @@ function _setup(ctx, el, cs, calData) {
   }
   wrap.appendChild(mapCard);
   // Right under the floor it is about, not below the fold.
-  if (cs.mapId && !_floorScaled(ctx, cs.mapId)) wrap.appendChild(_noScaleCard(ctx, el, cs));
+  const _fid = _calFloorId(ctx, cs);
+  if (_fid && !_floorDrawn(ctx, _fid)) wrap.appendChild(_noRoomsCard(ctx, el, cs));
 
   // Duration setting
   const durCard = el("div", { class: "card" });
@@ -1095,8 +1156,8 @@ function _setup(ctx, el, cs, calData) {
   }
 
   // Readiness check
-  const scaled = _floorScaled(ctx, cs.mapId);
-  const ready = cs.deviceId && cs.mapId && scaled;
+  const scaled = _floorDrawn(ctx, _fid);
+  const ready = cs.deviceId && _fid && scaled;
   const readyCard = el("div", { class: "card", style: `border-color:${ready ? "#52b788" : "#f59e0b"}` }, [
     el("div", { style: `font-weight:700;font-size:14px;margin-bottom:6px;color:${ready ? "#52b788" : "#f59e0b"}` },
       ready ? t("✓ Ready to calibrate") : t("⚠ Setup incomplete")),
@@ -1104,10 +1165,10 @@ function _setup(ctx, el, cs, calData) {
       el("span", { style: `color:${cs.deviceId ? "#52b788" : "#f59e0b"}` },
         (cs.deviceId ? "✓" : "✗") + " " + t("Beacon device selected")),
       el("br"),
-      el("span", { style: `color:${cs.mapId ? "#52b788" : "#f59e0b"}` },
-        (cs.mapId ? "\u2713" : "\u2717") + " " + t("Floor selected")),
-      ...(cs.mapId ? [el("br"), el("span", { style: `color:${scaled ? "#52b788" : "#f59e0b"}` },
-        (scaled ? "\u2713" : "\u2717") + " " + t("Floor measured (metre scale)"))] : []),
+      el("span", { style: `color:${_fid ? "#52b788" : "#f59e0b"}` },
+        (_fid ? "\u2713" : "\u2717") + " " + t("Floor selected")),
+      ...(_fid ? [el("br"), el("span", { style: `color:${scaled ? "#52b788" : "#f59e0b"}` },
+        (scaled ? "\u2713" : "\u2717") + " " + t("Floor's rooms drawn"))] : []),
     ]),
     ...(ready ? [
       el("button", {
@@ -1141,8 +1202,9 @@ function _setup(ctx, el, cs, calData) {
 // ── Pin & Listen tab ──────────────────────────────────────────────────────────
 function _pinAndListen(ctx, el, cs, calData) {
   const wrap = el("div", { style: "display:flex;flex-direction:column;gap:14px" });
+  const floorId = _calFloorId(ctx, cs);
 
-  if (!cs.deviceId || !cs.mapId) {
+  if (!cs.deviceId || !floorId) {
     wrap.appendChild(el("div", { class: "card", style: "border-color:#f59e0b" }, [
       el("div", { style: "font-size:13px;color:#f59e0b;font-weight:700" }, t("Setup required")),
       el("div", { class: "muted", style: "font-size:12px;margin-top:4px" },
@@ -1155,95 +1217,70 @@ function _pinAndListen(ctx, el, cs, calData) {
     return wrap;
   }
 
-  if (!_floorScaled(ctx, cs.mapId)) {
-    wrap.appendChild(_noScaleCard(ctx, el, cs));
+  if (!_floorDrawn(ctx, floorId)) {
+    wrap.appendChild(_noRoomsCard(ctx, el, cs));
     return wrap;
   }
 
-  const maps = ctx.state.maps?.list || [];
-  const mapData = maps.find(m => m.id === cs.mapId);
-  if (!mapData?.image?.filename) {
-    wrap.appendChild(el("div", { class: "card" }, [
-      el("div", { class: "muted" }, t("Selected map has no image. Upload a floor plan in Mapping.")),
-    ]));
-    return wrap;
-  }
+  // The pin is a spot in metres on this floor (cs.pinX, cs.pinY): one left on another floor goes.
+  if (cs.pinX !== null && cs.pinFloor !== floorId && !cs.collecting) { cs.pinX = null; cs.pinY = null; cs.readings = null; }
 
   // Instructions (collapsed after first point)
   const pts = calData.points || [];
-  const mapPts = pts.filter(p => p.map_id === cs.mapId);
+  const mapPts = _floorPoints(ctx, pts, floorId);
   if (!mapPts.length) {
     wrap.appendChild(el("div", { style: "font-size:12px;color:#78909c;padding:8px 4px;line-height:1.6" },
       t("Tap anywhere on the map to place a calibration pin, then press Start Collecting. Stand still at that exact spot for the full duration.")));
   }
 
-  // ── Interactive map ──────────────────────────────────────────────────────
+  // ── Interactive map: the floor drawn whole from its traced rooms ─────────
   // mapWrap is the pan/zoom viewport (gap #11, best-in-class roadmap);
-  // mapInner is the transformed layer the SVG actually lives in. Tap-to-
-  // place still works unmodified: getBoundingClientRect() on the SVG
-  // already reflects its current on-screen (post-transform) box, so the
-  // existing fraction-of-bounding-box math needs no changes.
-  const mapWrap = el("div", { style: "position:relative;border-radius:10px;overflow:hidden;border:2px solid #1b3526;touch-action:none;cursor:grab" });
-  const mapInner = el("div", { style: "position:absolute;top:0;left:0;width:100%;transform-origin:0 0" });
+  // mapInner is the transformed layer the SVG actually lives in. A tap is
+  // found on the SVG's getBoundingClientRect(), which already reflects its
+  // current on-screen (post-transform) box (FD.tapMetres).
+  const mapWrap = el("div", { style: "position:relative;border-radius:10px;overflow:hidden;border:2px solid #1b3526;background:#0a140e;touch-action:none;cursor:grab" });
+  const mapInner = el("div", { style: "position:absolute;top:0;left:0;width:100%;height:100%;transform-origin:0 0" });
   mapWrap.appendChild(mapInner);
   const snap = (ctx.state.live && ctx.state.live.snapshot) || null;
 
-  // Build SVG string
-  const ar = (mapData.image.height || 600) / (mapData.image.width || 800);
-  const imgUrl = ctx.helpers.mapImageUrl(mapData);
-  const vbH = ar * 100;
+  const pin = cs.pinX !== null ? [cs.pinX, cs.pinY] : null;
+  const F = _floorPlan(ctx, floorId, [...mapPts.map(p => [p.x_m, p.y_m]), ...(pin ? [pin] : [])]);
+  const vbH = F.vbH;
   // mapInner is position:absolute, so its real (content-driven) height never
   // propagates up to mapWrap — a position:relative box with no other in-flow
   // content collapses to ~0px, clipping the whole map invisible under
   // overflow:hidden. Tying mapWrap's own box to the SAME aspect ratio the
-  // SVG's own viewBox already uses gives it real height with no measurement.
+  // drawing's own viewBox uses gives it real height with no measurement.
   mapWrap.style.aspectRatio = `100 / ${vbH}`;
   _fitPlanToWindow(mapWrap, vbH, 2);
 
-  // Existing calibration points as dots
-  let dotsSvg = mapPts.map(p => {
-    const px = p.x_frac * 100;
-    const py = p.y_frac * vbH;
+  // The floor's calibration points as dots at their metres, and the current pin.
+  const esc = ctx.helpers.esc, n = FD.q;
+  mapInner.innerHTML = FD.houseSvg(F.rooms, F.vb, (u) => mapPts.map(p => {
     const sc = (p.scanner_readings || []).length;
-    return `<circle cx="${px}" cy="${py}" r="3.5" fill="#52b788" stroke="white" stroke-width="1" opacity="0.85"/>
-            <title>${ctx.helpers.esc(p.room || p.label || "")} (${ctx.helpers.esc(tn(sc, "1 receiver", "{n} receivers"))})</title>`;
-  }).join("");
-
-  // Current pin
-  let pinSvg = "";
-  if (cs.pinX !== null) {
-    const px = cs.pinX * 100;
-    const py = cs.pinY * vbH;
-    pinSvg = `
-      <circle cx="${px}" cy="${py}" r="10" fill="none" stroke="#f59e0b" stroke-width="2" stroke-dasharray="3 2" opacity="0.8"/>
-      <circle cx="${px}" cy="${py}" r="4" fill="#f59e0b" stroke="white" stroke-width="1.5"/>
-      <line x1="${px}" y1="${py - 10}" x2="${px}" y2="${py - 16}" stroke="#f59e0b" stroke-width="1.5"/>`;
-  }
-
-  const svgStr = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 ${vbH}"
-      preserveAspectRatio="none" style="width:100%;display:block;cursor:crosshair">
-    <image href="${imgUrl}" x="0" y="0" width="100" height="${vbH}" preserveAspectRatio="none"/>
-    ${dotsSvg}
-    ${pinSvg}
-  </svg>`;
-
-  mapInner.innerHTML = svgStr;
+    return `<circle data-cal-point="1" cx="${n(p.x_m)}" cy="${n(p.y_m)}" r="${n(2 * u)}" fill="#52b788" stroke="white" stroke-width="${n(0.5 * u)}" opacity="0.85">`
+      + `<title>${esc(p.room || p.label || "")} (${esc(tn(sc, "1 receiver", "{n} receivers"))})</title></circle>`;
+  }).join("") + (pin ? `<g data-cal-pin="1">`
+      + `<circle cx="${n(pin[0])}" cy="${n(pin[1])}" r="${n(6 * u)}" fill="none" stroke="#f59e0b" stroke-width="${n(1.2 * u)}" stroke-dasharray="${n(1.8 * u)} ${n(1.2 * u)}" opacity="0.8"/>`
+      + `<circle cx="${n(pin[0])}" cy="${n(pin[1])}" r="${n(2.4 * u)}" fill="#f59e0b" stroke="white" stroke-width="${n(0.9 * u)}"/>`
+      + `<line x1="${n(pin[0])}" y1="${n(pin[1] - 6 * u)}" x2="${n(pin[0])}" y2="${n(pin[1] - 9.6 * u)}" stroke="#f59e0b" stroke-width="${n(0.9 * u)}"/></g>` : ""));
   attachPanZoom(mapWrap, mapInner, { slot: "calibration-pin" });
 
   // Tap handler — must attach after setting innerHTML
   const svgEl = mapInner.querySelector("svg");
   if (svgEl && !cs.collecting) {
+    svgEl.style.cursor = "crosshair";
     const onTap = (ev) => {
-      const rect = svgEl.getBoundingClientRect();
       // touchend: use changedTouches (the lifted finger); click: use clientX/Y directly
       const touch = (ev.changedTouches && ev.changedTouches[0]) || null;
-      const clientX = touch ? touch.clientX : ev.clientX;
-      const clientY = touch ? touch.clientY : ev.clientY;
-      cs.pinX = (clientX - rect.left) / rect.width;
-      cs.pinY = (clientY - rect.top) / rect.height;
+      const m = FD.tapMetres(svgEl.getBoundingClientRect(), F.vb, touch ? touch.clientX : ev.clientX, touch ? touch.clientY : ev.clientY);
+      if (!m) return;
+      cs.pinX = m[0];
+      cs.pinY = m[1];
+      cs.pinFloor = floorId;
       cs.readings = null;
-      // Auto-detect room
-      cs.pinRoom = _detectRoom(cs.pinX, cs.pinY, mapData) || "";
+      // Auto-detect room: the floor's traced rooms, in metres
+      cs.pinRoom = _detectRoom(m[0], m[1], F.rb) || "";
       ctx.actions.renderRooms();
     };
     svgEl.addEventListener("click", onTap);
@@ -1265,14 +1302,14 @@ function _pinAndListen(ctx, el, cs, calData) {
       pinPanel.appendChild(collUI);
     } else if (cs.readings) {
       // Collection done — show summary + save/discard
-      pinPanel.appendChild(_buildSavePanel(ctx, el, cs, calData, mapData));
+      pinPanel.appendChild(_buildSavePanel(ctx, el, cs, calData, floorId));
     } else {
       // Ready to collect
       pinPanel.appendChild(el("div", { style: "margin-bottom:10px" }, [
         el("div", { style: "font-weight:700;font-size:14px;margin-bottom:4px" },
           t("Pin at: {room}", { room: cs.pinRoom || t("Unknown room") })),
         el("div", { style: "font-size:12px;color:#94a3b8" },
-          `Position: ${(cs.pinX * 100).toFixed(1)}% × ${(cs.pinY * 100).toFixed(1)}%`),
+          `Position: ${cs.pinX.toFixed(2)} m × ${cs.pinY.toFixed(2)} m`),
       ]));
 
       // Optional label
@@ -1317,7 +1354,7 @@ function _pinAndListen(ctx, el, cs, calData) {
         class: "btn",
         style: "width:100%;font-size:15px;padding:12px",
       }, t("▶  Start Collecting ({s}s)", { s: cs.duration }));
-      startBtn.addEventListener("click", () => _startCollection(ctx, cs, snap, mapData));
+      startBtn.addEventListener("click", () => _startCollection(ctx, cs, snap));
       pinPanel.appendChild(startBtn);
     }
 
@@ -1474,7 +1511,9 @@ function _startCollection(ctx, cs, _snap, _mapData) {
 }
 
 // ── Save panel (after collection) ─────────────────────────────────────────────
-function _buildSavePanel(ctx, el, cs, calData, mapData) {
+// The point at the pin, a spot in metres on floorId (Pin & Listen's tap, Roam's target), with where it also lands
+// on the floor's measured plan (_planFrac).
+function _buildSavePanel(ctx, el, cs, calData, floorId) {
   const wrap = el("div");
   const readingsEntries = Object.entries(cs.readings || {});
   const totalSamples = readingsEntries.reduce((s, [, r]) => s + r.samples.length, 0);
@@ -1510,11 +1549,12 @@ function _buildSavePanel(ctx, el, cs, calData, mapData) {
           name: rd.name || source,
           rssi_samples: rd.samples,
         }));
+        const onPlan = _planFrac(ctx, cs.mapId, floorId, cs.pinX, cs.pinY);
         await ctx.actions.calibrationSavePoint({
-          map_id:    cs.mapId,
-          x_frac:    cs.pinX,
-          y_frac:    cs.pinY,
-          floor_id:  mapData.floor_id || "",
+          ...(onPlan ? { map_id: onPlan.id, x_frac: onPlan.x, y_frac: onPlan.y } : {}),
+          x_m:       cs.pinX,
+          y_m:       cs.pinY,
+          floor_id:  floorId,
           room:      cs.pinRoom || "",
           label:     cs.pinLabel || "",
           device_id: cs.deviceId || "",
@@ -1561,8 +1601,9 @@ function _buildSavePanel(ctx, el, cs, calData, mapData) {
 // ── Roam tab ──────────────────────────────────────────────────────────────────
 function _roam(ctx, el, cs, calData) {
   const wrap = el("div", { style: "display:flex;flex-direction:column;gap:14px" });
+  const floorId = _calFloorId(ctx, cs);
 
-  if (!cs.deviceId || !cs.mapId) {
+  if (!cs.deviceId || !floorId) {
     wrap.appendChild(el("div", { class: "card", style: "border-color:#f59e0b" }, [
       el("div", { style: "color:#f59e0b;font-weight:700" }, t("Setup required")),
       el("button", {
@@ -1573,25 +1614,18 @@ function _roam(ctx, el, cs, calData) {
     return wrap;
   }
 
-  if (!_floorScaled(ctx, cs.mapId)) {
-    wrap.appendChild(_noScaleCard(ctx, el, cs));
+  if (!_floorDrawn(ctx, floorId)) {
+    wrap.appendChild(_noRoomsCard(ctx, el, cs));
     return wrap;
   }
 
-  const maps = ctx.state.maps?.list || [];
-  const mapData = maps.find(m => m.id === cs.mapId);
-  if (!mapData?.image?.filename) {
-    wrap.appendChild(el("div", { class: "card" }, [
-      el("div", { class: "muted" }, t("No map image available.")),
-    ]));
-    return wrap;
-  }
-
+  // The floor drawn whole from its traced rooms, its points at their metres; the coverage grid spans the drawing.
   const pts = calData.points || [];
-  const mapPts = pts.filter(p => p.map_id === cs.mapId);
+  const mapPts = _floorPoints(ctx, pts, floorId);
+  const F = _floorPlan(ctx, floorId, mapPts.map(p => [p.x_m, p.y_m]));
 
   // Compute coverage grid (JS side)
-  const grid = _computeCoverage(mapPts, GRID_N);
+  const grid = _computeCoverage(mapPts.map(p => _drawingFrac(F, p.x_m, p.y_m)), GRID_N);
   const covered = grid.filter(v => v >= 0.5).length;
   const pct = Math.round(covered / (GRID_N * GRID_N) * 100);
   const target = _nextTarget(grid, GRID_N);
@@ -1618,9 +1652,9 @@ function _roam(ctx, el, cs, calData) {
   // Directed collect-more guidance (gap #12, best-in-class roadmap): the
   // crosshair below only knows about geometric coverage gaps — it has no
   // idea the model is actually WRONG in a room it already has points in.
-  // room_confusion (from LOO on this same map) does, so surface it as a
-  // priority card ahead of the purely-geometric next target.
-  const roomConf = calData.model?.coverage_by_map?.[cs.mapId]?.loo_accuracy?.room_confusion;
+  // room_confusion (the house's LOO, its rooms on this floor) does, so surface
+  // it as a priority card ahead of the purely-geometric next target.
+  const roomConf = _floorConf(calData.model?.loo_accuracy?.room_confusion, F);
   const weakRoom = roomConf ? _weakestRoom(roomConf) : null;
   if (weakRoom) {
     const wCard = el("div", { class: "card", style: "border-color:#f59e0b" });
@@ -1634,59 +1668,47 @@ function _roam(ctx, el, cs, calData) {
     wrap.appendChild(wCard);
   }
 
-  // Coverage heatmap map
-  const ar = (mapData.image.height || 600) / (mapData.image.width || 800);
-  const vbH = ar * 100;
-  const imgUrl = ctx.helpers.mapImageUrl(mapData);
-  const cellW = 100 / GRID_N;
-  const cellH = vbH / GRID_N;
-
-  // Coverage grid cells
-  let gridSvg = "";
-  for (let cy = 0; cy < GRID_N; cy++) {
-    for (let cx = 0; cx < GRID_N; cx++) {
-      const v = grid[cy * GRID_N + cx];
-      const opacity = Math.max(0, 0.6 * (1 - v)).toFixed(2);
-      const color = v >= 0.5 ? "#52b788" : v >= 0.2 ? "#f59e0b" : "#dc2626";
-      gridSvg += `<rect x="${(cx * cellW).toFixed(2)}" y="${(cy * cellH).toFixed(2)}" width="${cellW.toFixed(2)}" height="${cellH.toFixed(2)}" fill="${color}" opacity="${opacity}" rx="0.5"/>`;
-    }
-  }
-
-  // Existing calibration dots
-  const dotsSvg = mapPts.map(p =>
-    `<circle cx="${(p.x_frac * 100).toFixed(2)}" cy="${(p.y_frac * vbH).toFixed(2)}" r="2.5" fill="#52b788" stroke="white" stroke-width="0.8" opacity="0.9"/>`
-  ).join("");
-
-  // Next target crosshair
-  const tx = (target.x_frac * 100).toFixed(2);
-  const ty = (target.y_frac * vbH).toFixed(2);
-  const targetSvg = `
-    <circle cx="${tx}" cy="${ty}" r="7" fill="none" stroke="#60a5fa" stroke-width="2" stroke-dasharray="3 2"/>
-    <circle cx="${tx}" cy="${ty}" r="2.5" fill="#60a5fa"/>
-    <line x1="${tx}" y1="${(parseFloat(ty) - 7)}" x2="${tx}" y2="${(parseFloat(ty) - 13)}" stroke="#60a5fa" stroke-width="1.5"/>
-    <line x1="${tx}" y1="${(parseFloat(ty) + 7)}" x2="${tx}" y2="${(parseFloat(ty) + 13)}" stroke="#60a5fa" stroke-width="1.5"/>
-    <line x1="${(parseFloat(tx) - 7)}" y1="${ty}" x2="${(parseFloat(tx) - 13)}" y2="${ty}" stroke="#60a5fa" stroke-width="1.5"/>
-    <line x1="${(parseFloat(tx) + 7)}" y1="${ty}" x2="${(parseFloat(tx) + 13)}" y2="${ty}" stroke="#60a5fa" stroke-width="1.5"/>`;
+  // Coverage heatmap map: the grid's cells over the floor's drawing, in metres
+  const vbH = F.vbH, n = FD.q;
+  const cellW = F.vb[2] / GRID_N;
+  const cellH = F.vb[3] / GRID_N;
+  // The next target, in metres
+  const tm = [F.vb[0] + target.x_frac * F.vb[2], F.vb[1] + target.y_frac * F.vb[3]];
 
   // mapWrap is the pan/zoom viewport (gap #11, best-in-class roadmap — Pin
   // & Listen already got this; Roam is this map's own direct sibling, same
-  // floor-plan SVG, same file, same helper already imported at the top),
+  // floor drawing, same file, same helper already imported at the top),
   // mapInner the transformed layer, matching _pinAndListen's exact shape.
-  const mapWrap = el("div", { style: "position:relative;border-radius:10px;overflow:hidden;border:2px solid #1b3526;touch-action:none;cursor:grab" });
-  const mapInner = el("div", { style: "position:absolute;top:0;left:0;width:100%;transform-origin:0 0" });
+  const mapWrap = el("div", { style: "position:relative;border-radius:10px;overflow:hidden;border:2px solid #1b3526;background:#0a140e;touch-action:none;cursor:grab" });
+  const mapInner = el("div", { style: "position:absolute;top:0;left:0;width:100%;height:100%;transform-origin:0 0" });
   mapWrap.appendChild(mapInner);
   // See the matching comment in _pinAndListen: mapInner's real height never
   // propagates up through position:absolute, so mapWrap needs its own
   // aspect-ratio tie or it collapses to ~0px under overflow:hidden.
   mapWrap.style.aspectRatio = `100 / ${vbH}`;
   _fitPlanToWindow(mapWrap, vbH, 2);
-  mapInner.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 ${vbH}"
-      preserveAspectRatio="none" style="width:100%;display:block">
-    <image href="${imgUrl}" x="0" y="0" width="100" height="${vbH}" preserveAspectRatio="none"/>
-    ${gridSvg}
-    ${dotsSvg}
-    ${pct < 100 ? targetSvg : ""}
-  </svg>`;
+  mapInner.innerHTML = FD.houseSvg(F.rooms, F.vb, (u) => {
+    // Coverage grid cells
+    let gridSvg = "";
+    for (let cy = 0; cy < GRID_N; cy++) {
+      for (let cx = 0; cx < GRID_N; cx++) {
+        const v = grid[cy * GRID_N + cx];
+        const opacity = Math.max(0, 0.6 * (1 - v)).toFixed(2);
+        const color = v >= 0.5 ? "#52b788" : v >= 0.2 ? "#f59e0b" : "#dc2626";
+        gridSvg += `<rect x="${n(F.vb[0] + cx * cellW)}" y="${n(F.vb[1] + cy * cellH)}" width="${n(cellW)}" height="${n(cellH)}" fill="${color}" opacity="${opacity}" rx="${n(0.5 * u)}"/>`;
+      }
+    }
+    // Existing calibration dots
+    const dotsSvg = mapPts.map(p =>
+      `<circle data-cal-point="1" cx="${n(p.x_m)}" cy="${n(p.y_m)}" r="${n(1.8 * u)}" fill="#52b788" stroke="white" stroke-width="${n(0.5 * u)}" opacity="0.9"/>`
+    ).join("");
+    // Next target crosshair
+    const [tx, ty] = tm, L = (x1, y1, x2, y2) => `<line x1="${n(x1)}" y1="${n(y1)}" x2="${n(x2)}" y2="${n(y2)}" stroke="#60a5fa" stroke-width="${n(1.5 * u)}"/>`;
+    const targetSvg = `<g data-cal-target="1"><circle cx="${n(tx)}" cy="${n(ty)}" r="${n(7 * u)}" fill="none" stroke="#60a5fa" stroke-width="${n(2 * u)}" stroke-dasharray="${n(3 * u)} ${n(2 * u)}"/>`
+      + `<circle cx="${n(tx)}" cy="${n(ty)}" r="${n(2.5 * u)}" fill="#60a5fa"/>`
+      + L(tx, ty - 7 * u, tx, ty - 13 * u) + L(tx, ty + 7 * u, tx, ty + 13 * u) + L(tx - 7 * u, ty, tx - 13 * u, ty) + L(tx + 7 * u, ty, tx + 13 * u, ty) + `</g>`;
+    return gridSvg + dotsSvg + (pct < 100 ? targetSvg : "");
+  });
   attachPanZoom(mapWrap, mapInner, { slot: "calibration-roam" });
   wrap.appendChild(mapWrap);
 
@@ -1700,7 +1722,7 @@ function _roam(ctx, el, cs, calData) {
 
   // Next target card
   if (pct < 100) {
-    const tgtRoom = _detectRoom(target.x_frac, target.y_frac, mapData);
+    const tgtRoom = _detectRoom(tm[0], tm[1], F.rb);
     const tgtCard = el("div", { class: "card", style: "border-color:#60a5fa" });
     tgtCard.appendChild(el("div", { style: "font-weight:700;font-size:14px;color:#60a5fa;margin-bottom:6px" },
       t("Next Target")));
@@ -1713,20 +1735,21 @@ function _roam(ctx, el, cs, calData) {
     if (cs.collecting) {
       tgtCard.appendChild(_buildCollectionUI(ctx, el, cs));
     } else if (cs.readings) {
-      tgtCard.appendChild(_buildSavePanel(ctx, el, cs, calData, mapData));
+      tgtCard.appendChild(_buildSavePanel(ctx, el, cs, calData, floorId));
     } else {
       const collectBtn = el("button", {
         class: "btn",
         style: "width:100%;font-size:15px;padding:12px",
       }, t("▶  I'm Here — Collect ({s}s)", { s: cs.duration }));
       collectBtn.addEventListener("click", () => {
-        // Auto-set pin to target location
-        cs.pinX     = target.x_frac;
-        cs.pinY     = target.y_frac;
+        // Auto-set pin to target location (metres on this floor)
+        cs.pinX     = tm[0];
+        cs.pinY     = tm[1];
+        cs.pinFloor = floorId;
         cs.pinRoom  = tgtRoom || "";
         cs.pinLabel = tgtRoom ? `Roam: ${tgtRoom}` : "Roam point";
         const snap = (ctx.state.live && ctx.state.live.snapshot) || null;
-        _startCollection(ctx, cs, snap, mapData);
+        _startCollection(ctx, cs, snap);
       });
       tgtCard.appendChild(collectBtn);
     }
@@ -2109,20 +2132,18 @@ function _modelTab(ctx, el, cs, calData) {
     wrap.appendChild(_roomAccuracyCard(ctx, el, roomConf));
   }
 
-  // Per-floor coverage — selector to choose which map to display
+  // Per-floor coverage: each floor drawn whole from its traced rooms, every
+  // point on it at its metres (by floor, never by plan: a plan covers only
+  // part of a floor), and the house's room confusion between its rooms.
   const floorName = (fid) => {
     const f = floors.find(fl => fl.id === fid);
     return f ? f.name : fid || t("Default Floor");
   };
   const effectiveFloors = floorIds.length ? floorIds : [""];
   for (const fid of effectiveFloors) {
-    const floorMaps = maps.filter(m => (m.floor_id || "") === fid);
-    const floorMapIds = new Set(floorMaps.map(m => m.id));
     const floorPts = pts.filter(p => (p.floor_id || "") === fid);
-    floorPts.forEach(p => { if (p.map_id) floorMapIds.add(p.map_id); });
-    const midsOnFloor = [...floorMapIds].filter(mid => floorPts.some(p => p.map_id === mid));
-
-    if (!midsOnFloor.length) continue;
+    const placed = _floorPoints(ctx, floorPts, fid || "main");
+    if (!floorPts.length) continue;
 
     const floorCard = el("div", { class: "card" });
     const floorPtCount = floorPts.length;
@@ -2133,85 +2154,48 @@ function _modelTab(ctx, el, cs, calData) {
       el("span", { class: "badge", style: "margin-left:auto" }, t("{n} pts", { n: floorPtCount })),
     ]));
 
-    // Container for the selected map's coverage viz
-    const mapVizContainer = el("div");
+    const F = _floorPlan(ctx, fid || "main", placed.map(p => [p.x_m, p.y_m]));
+    const grid = _computeCoverage(placed.map(p => _drawingFrac(F, p.x_m, p.y_m)), GRID_N);
+    const covered = grid.filter(v => v >= 0.5).length;
+    const pct = Math.round(covered / (GRID_N * GRID_N) * 100);
 
-    // Render a specific map's coverage into the container
-    const renderMapCoverage = (mid) => {
-      mapVizContainer.innerHTML = "";
-      const mapData = maps.find(m => m.id === mid);
-      const mapPts  = floorPts.filter(p => p.map_id === mid);
-      const grid = _computeCoverage(mapPts, GRID_N);
-      const covered = grid.filter(v => v >= 0.5).length;
-      const pct = Math.round(covered / (GRID_N * GRID_N) * 100);
-      const mapLoo = model.coverage_by_map?.[mid]?.loo_accuracy;
+    // Stats row
+    floorCard.appendChild(el("div", { style: "display:flex;align-items:center;gap:8px;margin-bottom:6px" }, [
+      el("span", { class: pct >= 70 ? "badge" : "badge warn", style: "font-size:10px" }, t("{pct}% coverage", { pct })),
+    ]));
 
-      // Stats row
-      mapVizContainer.appendChild(el("div", { style: "display:flex;align-items:center;gap:8px;margin-bottom:6px" }, [
-        el("span", { class: "badge", style: "font-size:10px" }, t("{n} pts on this map", { n: mapPts.length })),
-        el("span", { class: pct >= 70 ? "badge" : "badge warn", style: "font-size:10px" }, t("{pct}% coverage", { pct })),
-      ]));
-
-      if (mapData?.image?.filename) {
-        const ar = (mapData.image.height || 600) / (mapData.image.width || 800);
-        const vbH = ar * 100;
-        const imgUrl = ctx.helpers.mapImageUrl(mapData);
-        const cellW = 100 / GRID_N;
-        const cellH = vbH / GRID_N;
-
+    if (F.rooms.length || placed.length) {
+      const vbH = F.vbH, n = FD.q;
+      const cellW = F.vb[2] / GRID_N;
+      const cellH = F.vb[3] / GRID_N;
+      let confSvg = "";
+      const html = FD.houseSvg(F.rooms, F.vb, (u) => {
         let gSvg = "";
         for (let cy = 0; cy < GRID_N; cy++) {
           for (let cx = 0; cx < GRID_N; cx++) {
             const v = grid[cy * GRID_N + cx];
             const op = Math.max(0, 0.55 * (1 - v)).toFixed(2);
             const col = v >= 0.5 ? "#52b788" : v >= 0.2 ? "#f59e0b" : "#dc2626";
-            gSvg += `<rect x="${(cx * cellW).toFixed(1)}" y="${(cy * cellH).toFixed(1)}" width="${cellW.toFixed(1)}" height="${cellH.toFixed(1)}" fill="${col}" opacity="${op}" rx="0.5"/>`;
+            gSvg += `<rect x="${n(F.vb[0] + cx * cellW)}" y="${n(F.vb[1] + cy * cellH)}" width="${n(cellW)}" height="${n(cellH)}" fill="${col}" opacity="${op}" rx="${n(0.5 * u)}"/>`;
           }
         }
-        const dotsSvg = mapPts.map(p =>
-          `<circle cx="${(p.x_frac * 100).toFixed(1)}" cy="${(p.y_frac * vbH).toFixed(1)}" r="2" fill="#52b788" stroke="white" stroke-width="0.6" opacity="0.9"/>`
+        const dotsSvg = placed.map(p =>
+          `<circle data-cal-point="1" cx="${n(p.x_m)}" cy="${n(p.y_m)}" r="${n(1.5 * u)}" fill="#52b788" stroke="white" stroke-width="${n(0.4 * u)}" opacity="0.9"/>`
         ).join("");
-        const confSvg = _confusionLinksSvg(mapLoo?.room_confusion, mapData, vbH);
+        confSvg = _confusionLinksSvg(loo?.room_confusion, F.rb, u);
+        return gSvg + confSvg + dotsSvg;
+      });
 
-        const miniDiv = el("div", { style: "border-radius:6px;overflow:hidden;border:1px solid #1b3526;margin-bottom:6px" });
-        _fitPlanToWindow(miniDiv, vbH, 1);
-        miniDiv.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 ${vbH}" preserveAspectRatio="none" style="width:100%;display:block">
-          <image href="${imgUrl}" x="0" y="0" width="100" height="${vbH}" preserveAspectRatio="none"/>
-          ${gSvg}${confSvg}${dotsSvg}
-        </svg>`;
-        mapVizContainer.appendChild(miniDiv);
-        if (confSvg) {
-          mapVizContainer.appendChild(el("div", { style: "font-size:10px;color:#78909c;margin-bottom:6px" },
-            [el("span", { style: "color:#dc2626" }, "┄ "), t("Room confusion (thicker = more often mixed up)")]));
-        }
+      const miniDiv = el("div", { style: `border-radius:6px;overflow:hidden;border:1px solid #1b3526;background:#0a140e;margin-bottom:6px;aspect-ratio:100 / ${vbH}` });
+      _fitPlanToWindow(miniDiv, vbH, 1);
+      miniDiv.innerHTML = html;
+      floorCard.appendChild(miniDiv);
+      if (confSvg) {
+        floorCard.appendChild(el("div", { style: "font-size:10px;color:#78909c;margin-bottom:6px" },
+          [el("span", { style: "color:#dc2626" }, "┄ "), t("Room confusion (thicker = more often mixed up)")]));
       }
-
-      if (mapLoo) {
-        mapVizContainer.appendChild(el("div", { style: "font-size:12px;color:#94a3b8;margin-bottom:4px" },
-          t("Cross-validation accuracy: ~{mean}m mean · {max}m max", { mean: mapLoo.mean_error_m, max: mapLoo.max_error_m })));
-      }
-    };
-
-    // Map selector — dropdown if multiple maps, plain label if single
-    if (midsOnFloor.length > 1) {
-      const sel = document.createElement("select");
-      sel.style.cssText = "background:#0a150e;color:#e0e0e0;border:1px solid #1b3526;border-radius:6px;padding:6px 10px;font-size:12px;width:100%;margin-bottom:8px;cursor:pointer";
-      for (const mid of midsOnFloor) {
-        const mapData = maps.find(m => m.id === mid);
-        const opt = document.createElement("option");
-        opt.value = mid;
-        opt.textContent = mapData?.name || mid;
-        sel.appendChild(opt);
-      }
-      sel.addEventListener("change", () => renderMapCoverage(sel.value));
-      floorCard.appendChild(sel);
-    } else {
-      const mapData = maps.find(m => m.id === midsOnFloor[0]);
-      floorCard.appendChild(el("div", { style: "font-weight:600;font-size:12px;color:#94a3b8;margin-bottom:8px" }, mapData?.name || midsOnFloor[0]));
     }
 
-    floorCard.appendChild(mapVizContainer);
-    renderMapCoverage(midsOnFloor[0]);
     wrap.appendChild(floorCard);
   }
 
@@ -2402,23 +2386,24 @@ function _roomAccuracyCard(ctx, el, roomConf) {
   return card;
 }
 
-// Tinted room-to-room confusion links, drawn on a floor-plan SVG already
-// using viewBox="0 0 100 vbH" — one <line> per confusion pair whose rooms
-// both have a traced polygon/circle on THIS map, weighted (opacity + width)
-// by how often that pair was confused so the worst pairs read as the
-// boldest lines. Silently draws nothing for a pair with no centroid on
-// this particular map (multi-floor homes name rooms per floor).
-function _confusionLinksSvg(roomConf, mapData, vbH) {
+// Tinted room-to-room confusion links, drawn on a floor's drawing (metres;
+// u: a hundredth of it, houseSvg's) — one <line> per confusion pair whose
+// rooms both have a traced polygon/circle on THIS floor (rb: _floorPlan's),
+// weighted (opacity + width) by how often that pair was confused so the worst
+// pairs read as the boldest lines. Silently draws nothing for a pair with no
+// centroid on this floor (multi-floor homes name rooms per floor).
+function _confusionLinksSvg(roomConf, rb, u) {
   if (!roomConf || !roomConf.confusion_pairs.length) return "";
   const maxCount = Math.max(...roomConf.confusion_pairs.map(p => p.count));
+  const n = FD.q;
   let svg = "";
   for (const p of roomConf.confusion_pairs) {
-    const c1 = _roomCentroid(p.true_room, mapData);
-    const c2 = _roomCentroid(p.pred_room, mapData);
+    const c1 = _roomCentroid(p.true_room, rb);
+    const c2 = _roomCentroid(p.pred_room, rb);
     if (!c1 || !c2) continue;
-    const w = 1 + 3 * (p.count / maxCount);
+    const w = (1 + 3 * (p.count / maxCount)) * u;
     const op = (0.35 + 0.5 * (p.count / maxCount)).toFixed(2);
-    svg += `<line x1="${(c1[0] * 100).toFixed(1)}" y1="${(c1[1] * vbH).toFixed(1)}" x2="${(c2[0] * 100).toFixed(1)}" y2="${(c2[1] * vbH).toFixed(1)}" stroke="#dc2626" stroke-width="${w.toFixed(1)}" opacity="${op}" stroke-dasharray="2 1.5"/>`;
+    svg += `<line x1="${n(c1[0])}" y1="${n(c1[1])}" x2="${n(c2[0])}" y2="${n(c2[1])}" stroke="#dc2626" stroke-width="${n(w)}" opacity="${op}" stroke-dasharray="${n(2 * u)} ${n(1.5 * u)}"/>`;
   }
   return svg;
 }

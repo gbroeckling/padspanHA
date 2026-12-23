@@ -88,10 +88,6 @@ _PHOTO_TOOLING = {
     # (stack_transform.metresToMapFrac), so the person can see whether they
     # fit. Looking at the picture is the point, as in plan_viewer.js.
     "ai_wizard.js": "the rooms helper — Claude's outlines over the plan picture to check",
-    # Calibration's Radio verifier draws the floor's traced rooms in metres, never a plan's picture (the owner,
-    # 2026-12-22). Its one use of a plan: a saved check keeps where it lands on its floor's measured plan
-    # (stack_transform.metresToMapFrac, from map_transforms) beside its metres, as every calibration point does.
-    "radio_verifier.js": "the Radio verifier — a saved check's place on its floor's measured plan, beside its metres",
 }
 
 # Files that still break the rule. SHRINKS ONLY. Never add to this.

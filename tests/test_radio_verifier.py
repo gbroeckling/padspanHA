@@ -261,7 +261,9 @@ function panel(o = {}) {
       telemetryEvent: (n) => log.events.push(n), modelRefresh: async () => {}, radioDisabledSet: async () => {} },
     helpers: { esc: (s) => s, errorText: String }, toast: (msg) => log.toasts.push(msg) };
   let polls = 0;
+  // calibration.js _planFrac: where a check also lands on its floor's measured plan (here: plan m, when there is one).
   const h = { phase: () => 'live', snap: () => ({}), accept: () => true,
+    planFrac: (c, mapId, floorId) => (c.state.maps.list.some(m => m.floor_id === floorId && c.state.model.map_transforms[m.id]) ? { id: 'm', x: 0.5, y: 0.5 } : null),
     findAds: () => { polls++; if (o.onPoll) o.onPoll(polls, ctx, cs); return o.ads ? o.ads(polls) : { perRadio: {}, obj: null }; } };
   const draw = () => V.renderVerifier(ctx, el, cs, ctx.state.calibration, h);
   const press = async (label) => {
@@ -472,6 +474,11 @@ def test_the_verifier_never_shows_a_plan_picture():
     # The one floor drawing (robovac_link.js, the robovac's card's too), and floors by floor id.
     assert "const { roomShapes, viewBox, houseSvg, tapMetres, q } = await import(`./robovac_link.js${_q}`);" in rv
     assert "const floors = verifierFloors(ctx.state.model);" in rv and "m.image" not in code
+    # It reads no plan at all: where a saved check also lands on its floor's measured plan is calibration.js's.
+    assert "stack_transform" not in code and "map_transforms" not in code
+    assert "const onPlan = h.planFrac ? h.planFrac(ctx, cs.mapId, floorId, r.x_m, r.y_m) : null;" in rv
+    cal = (_WWW / "views" / "calibration.js").read_text(encoding="utf-8")
+    assert "phase: tuneLivePhase, planFrac: _planFrac," in cal
 
 
 @pytest.mark.skipif(_NODE is None, reason="node is not installed")

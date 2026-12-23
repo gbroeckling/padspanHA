@@ -63,4 +63,97 @@ def test_roams_map_structure_matches_pin_and_listens():
     relative) + inner (position:absolute, transform-origin 0 0)."""
     roam = _fn_block("_roam")
     assert 'const mapWrap = el("div", { style: "position:relative;' in roam
-    assert 'const mapInner = el("div", { style: "position:absolute;top:0;left:0;width:100%;transform-origin:0 0" });' in roam
+    inner = 'const mapInner = el("div", { style: "position:absolute;top:0;left:0;width:100%;height:100%;transform-origin:0 0" });'
+    assert inner in roam and inner in _fn_block("_pinAndListen")
+
+
+# ── The floor drawn from its traced rooms (the owner, 2026-12-22) ────────────
+# Pin & Listen, Roam and Model drew their dots over a plan's picture (mapImageUrl in an <image>) and refused a plan
+# without one; the Radio verifier copied that screen. A plan's picture is for setting up and lining up only, and covers
+# only part of a floor: each draws its floor whole from the traced rooms in metres now, by floor.
+
+import json
+import shutil
+import subprocess
+
+import pytest
+
+_NODE = shutil.which("node")
+
+
+def _code(src: str) -> str:
+    return "\n".join(l for l in src.splitlines() if not l.strip().startswith("//"))
+
+
+def test_calibrations_screens_draw_the_floor_never_a_plan_picture():
+    src = _src()
+    code = _code(src)
+    for banned in ("mapImageUrl", "<image", "image.filename", "image?.filename", "image.height", "image.width"):
+        assert banned not in code, banned
+    for text in ("Selected map has no image", "No map image available"):
+        assert text not in src, text
+    for name in ("_pinAndListen", "_roam"):
+        block = _fn_block(name)
+        assert "const floorId = _calFloorId(ctx, cs);" in block and "_floorPlan(ctx, floorId," in block, name
+        assert "mapInner.innerHTML = FD.houseSvg(F.rooms, F.vb, (u) =>" in block, name
+        assert "_floorPoints(ctx, pts, floorId)" in block and "p.map_id === cs.mapId" not in block, name
+    model = _fn_block("_modelTab")
+    assert "const html = FD.houseSvg(F.rooms, F.vb, (u) => {" in model and "coverage_by_map?.[mid]" not in model
+    # A point is saved in metres, and where it also lands on its floor's measured plan (_planFrac).
+    save = _fn_block("_buildSavePanel")
+    assert "x_m:       cs.pinX," in save and "y_m:       cs.pinY," in save and "floor_id:  floorId," in save
+    assert "...(onPlan ? { map_id: onPlan.id, x_frac: onPlan.x, y_frac: onPlan.y } : {})," in save
+    # The floor is picked by floor (every floor with traced rooms or a plan), never by plan.
+    setup = _fn_block("_setup")
+    assert "opt.value = `__floor__${fid}`;" in setup and "cs._floorId = fid;" in setup
+
+
+@pytest.mark.skipif(_NODE is None, reason="node is not installed")
+def test_the_floor_helpers_place_points_by_metres(tmp_path):
+    """_calFloorId, _floorPoints, _floorPlan, _drawingFrac, _planFrac and _floorConf, run with the real floor drawing
+    (robovac_link.js) and placement maths (stack_transform.js)."""
+    src = _src()
+    helpers = (src[src.index("function _floorDrawn("):src.index("// The steps' names in the panel's language")]
+               + src[src.index("let _innermostRooms = false;"):src.index("// ── Beacon collection helpers")]
+               + src[src.index("function _pointInPoly("):])
+    views = _CAL.parent
+    head = (f"const FD = await import({json.dumps((views / 'robovac_link.js').as_uri())});\n"
+            f"const {{ metresToMapFrac }} = await import({json.dumps((views / 'stack_transform.js').as_uri())});\n"
+            "const t = (s) => s;\n")
+    script = head + helpers + r"""
+const ok = (c, m) => { if (!c) { console.error('FAIL ' + m); process.exit(1); } };
+const near = (a, b) => Math.abs(a - b) < 1e-6;
+const geo = { Den: { floor_id: 'upper', points_m: [[0, 0], [4, 0], [4, 3], [0, 3]] }, Hall: { floor_id: 'upper', points_m: [[4, 0], [6, 0], [6, 3], [4, 3]] },
+              Kitchen: { floor_id: 'main', points_m: [[0, 0], [5, 0], [5, 5], [0, 5]] } };
+// Two plans of the upper floor, only p2 measured (10 m by 10 m from the origin); none on main.
+const tfs = { p2: { origin_x_m: 0, origin_y_m: 0, scale_x_m: 10, scale_y_m: 10, rotation_rad: 0, shear_rad: 0 } };
+const ctx = { state: { model: { room_geometry_m: geo, map_transforms: tfs },
+  maps: { list: [{ id: 'p1', floor_id: 'upper' }, { id: 'p2', floor_id: 'upper' }] } } };
+// The floor: Beacon and floor's pick, else its plan's.
+ok(_calFloorId(ctx, { _floorId: 'main', mapId: 'p1' }) === 'main' && _calFloorId(ctx, { mapId: 'p1' }) === 'upper'
+   && _calFloorId(ctx, { mapId: null }) === null, 'floor');
+// Points on the floor at their metres (one with no floor: its plan's), robot points too; none without metres.
+const pts = [{ id: 'a', floor_id: 'upper', x_m: 1, y_m: 1, map_id: '' }, { id: 'b', map_id: 'p1', x_m: 2, y_m: 2 },
+             { id: 'c', floor_id: 'main', x_m: 1, y_m: 1 }, { id: 'd', floor_id: 'upper', map_id: 'p1' }];
+ok(_floorPoints(ctx, pts, 'upper').map(p => p.id).join() === 'a,b', 'points');
+// The drawing: the whole floor (both rooms), its box holding a spot off the rooms too; its rooms as room_bounds.
+const F = _floorPlan(ctx, 'upper', [[7, 1]]);
+ok(F.rooms.map(r => r.name).join() === 'Den,Hall' && F.vb[0] < 0 && F.vb[0] + F.vb[2] > 7 && near(F.vbH, F.vb[3] / F.vb[2] * 100), 'plan ' + F.vb);
+ok(_detectRoom(5, 1, F.rb) === 'Hall' && _detectRoom(1, 1, F.rb) === 'Den' && _detectRoom(8, 1, F.rb) === '', 'rooms in metres');
+const fr = _drawingFrac(F, F.vb[0] + F.vb[2] / 2, F.vb[1]);
+ok(near(fr.x_frac, 0.5) && near(fr.y_frac, 0), 'drawing fraction');
+// Where a point also lands on the floor's measured plan: the picked plan if measured, else the floor's first measured.
+let f = _planFrac(ctx, 'p1', 'upper', 2, 3);
+ok(f && f.id === 'p2' && near(f.x, 0.2) && near(f.y, 0.3), 'plan frac ' + JSON.stringify(f));
+ok(_planFrac(ctx, 'p2', 'upper', 50, -5).x === 1 && _planFrac(ctx, 'p2', 'upper', 50, -5).y === 0, 'on the plan');
+ok(_planFrac(ctx, 'p1', 'main', 1, 1) === null, 'no measured plan: metres alone');
+// The house's room scoreboard, for this floor's rooms.
+const rc = { rooms: { Den: { accuracy: 0.5, point_count: 3 }, Kitchen: { accuracy: 0.1, point_count: 4 } },
+             confusion_pairs: [{ true_room: 'Den', pred_room: 'Hall', count: 2 }, { true_room: 'Kitchen', pred_room: 'Den', count: 1 }] };
+const fc = _floorConf(rc, F);
+ok(Object.keys(fc.rooms).join() === 'Den' && fc.confusion_pairs.length === 1 && _floorConf(null, F) === null, 'floor conf');
+console.log('ok');
+"""
+    (tmp_path / "run.mjs").write_text(script, encoding="utf-8")
+    r = subprocess.run([_NODE, str(tmp_path / "run.mjs")], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0 and "ok" in r.stdout, r.stderr + r.stdout

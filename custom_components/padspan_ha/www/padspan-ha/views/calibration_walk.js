@@ -77,7 +77,10 @@ export function renderWalk(ctx, el, cs, calData, h) {
   const wrap = el("div", { style: "display:flex;flex-direction:column;gap:14px" });
   const w = cs._walk || (cs._walk = { phase: "idle", room: "", polls: [] });
 
-  if (!cs.deviceId || !cs.mapId) {
+  // The floor picked in Beacon and floor (by floor, a plan or none), else its plan's floor.
+  const mapData = (ctx.state.maps?.list || []).find(m => m.id === cs.mapId) || {};
+  const floorId = cs._floorId || mapData.floor_id;
+  if (!cs.deviceId || !(cs._floorId || cs.mapId)) {
     wrap.appendChild(el("div", { class: "card", style: "border-color:#f59e0b" }, [
       el("div", { style: "font-size:13px;color:#f59e0b;font-weight:700" }, t("Setup required")),
       el("div", { class: "muted", style: "font-size:12px;margin-top:4px" },
@@ -87,8 +90,7 @@ export function renderWalk(ctx, el, cs, calData, h) {
     ]));
     return wrap;
   }
-  const mapData = (ctx.state.maps?.list || []).find(m => m.id === cs.mapId) || {};
-  const rooms = walkRooms(ctx.state.model?.room_geometry_m, mapData.floor_id);
+  const rooms = walkRooms(ctx.state.model?.room_geometry_m, floorId);
   const pts = calData.points || [];
   const walked = (room) => pts.filter(p => p.source === "room_walk" && p.room === room).length;
   const card = el("div", { class: "card" });
@@ -139,7 +141,7 @@ export function renderWalk(ctx, el, cs, calData, h) {
         save.textContent = t("Saving and re-testing…");
         try {
           const r = await ctx.actions.wsCall("padspan_ha/calibration_room_walk_save", {
-            room: w.room, map_id: cs.mapId, device_id: cs.deviceId || "", duration_s: WALK_S,
+            room: w.room, map_id: cs.mapId || "", device_id: cs.deviceId || "", duration_s: WALK_S,
             polls: w.polls, replace,
           });
           ctx.state.calibration = await ctx.actions.calibrationGet();

@@ -33,10 +33,6 @@ const _q = new URL(import.meta.url).search;
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
 const { t, tn } = await import(`./i18n.js${_q}`)
   .catch(() => ({ t: _fill, tn: (n, one, other, v) => _fill(n === 1 ? one : other, { n, ...v }) }));
-// Only for a saved check's place on its floor's measured plan (x_frac), which every calibration point keeps beside its
-// metres: nothing here is drawn on a plan.
-const { metresToMapFrac } = await import(`./stack_transform.js${_q}`)
-  .catch(() => ({ metresToMapFrac: () => null }));
 // The floor drawing (rooms, their names), in metres: the robovac's card draws a floor with it too.
 const { roomShapes, viewBox, houseSvg, tapMetres, q } = await import(`./robovac_link.js${_q}`);
 const { maskedSources } = await import(`./status_dot.js${_q}`);
@@ -521,7 +517,7 @@ function _resultLines(ctx, el, cs, v, h, r, floorId, res, here, line, btn, card,
       // On a wall, or outside every outline, and its own room not drawn on this floor: the owner says which room.
       card.appendChild(line(t("Which room is {name} in? The check is filed under it.", vals), AMBER));
       const rooms = el("div", { style: "display:flex;gap:6px;margin-top:6px;flex-wrap:wrap" });
-      for (const room of res.ask) rooms.appendChild(btn(room, async () => { await _save(ctx, cs, v, r, floorId, room); ctx.actions.renderRooms(); }));
+      for (const room of res.ask) rooms.appendChild(btn(room, async () => { await _save(ctx, cs, v, r, floorId, h, room); ctx.actions.renderRooms(); }));
       card.appendChild(rooms);
     } else if (res.saved && !res.removed) {
       card.appendChild(line(t("Saved as a calibration point at this radio.")));
@@ -907,25 +903,21 @@ async function _finish(ctx, cs, v, r, floorId, h, calData, readings, placed, fou
   if (res.kind !== "verified") return;
   const room = roomAt(ctx.state.model?.room_geometry_m, floorId, r.x_m, r.y_m, r.room);
   if (room == null) res.ask = roomsNear(ctx.state.model?.room_geometry_m, floorId, r.x_m, r.y_m);
-  if (room != null || !res.ask.length) await _save(ctx, cs, v, r, floorId, room || "");
+  if (room != null || !res.ask.length) await _save(ctx, cs, v, r, floorId, h, room || "");
 }
 
 // The check as a calibration point at the radio's own place and height, with its check record. Once: a second press
 // while it saves does nothing.
-async function _save(ctx, cs, v, r, floorId, room) {
+async function _save(ctx, cs, v, r, floorId, h, room) {
   const res = v.result;
   if (v.saving || !res || res.saved || res.source !== r.source) return;
   v.saving = true;
-  // Where it lands on its floor's measured plan as well, as every calibration point keeps it beside its metres (the
-  // plan picked in Beacon and floor where it is this floor's, else the floor's first measured one); none without one.
-  const tfs = ctx.state.model?.map_transforms || {};
-  const plans = (ctx.state.maps?.list || []).filter(m => m && tfs[m.id] && String(m.floor_id || "main") === floorId);
-  const plan = plans.find(m => m.id === cs.mapId) || plans[0] || null;
-  const f = plan ? metresToMapFrac(tfs[plan.id], r.x_m, r.y_m) || [0.5, 0.5] : null;
-  const clamp = (x) => Math.max(0, Math.min(1, x));
+  // Where it also lands on its floor's measured plan, as every calibration point keeps it beside its metres
+  // (calibration.js _planFrac); none without one.
+  const onPlan = h.planFrac ? h.planFrac(ctx, cs.mapId, floorId, r.x_m, r.y_m) : null;
   try {
     const out = await ctx.actions.calibrationSavePoint({
-      ...(plan ? { map_id: plan.id, x_frac: clamp(f[0]), y_frac: clamp(f[1]) } : {}), x_m: r.x_m, y_m: r.y_m,
+      ...(onPlan ? { map_id: onPlan.id, x_frac: onPlan.x, y_frac: onPlan.y } : {}), x_m: r.x_m, y_m: r.y_m,
       floor_id: floorId, room, label: `Radio check · ${r.name}`, device_id: cs.deviceId || "",
       duration_s: VERIFY_S,
       // The receiver's height only where the owner set it; else none, so every distance law takes the carry height.

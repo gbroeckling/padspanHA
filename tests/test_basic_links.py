@@ -47,9 +47,11 @@ def test_basic_mapping_tabs_are_library_and_upload_only() -> None:
     assert maps.index("if (ctx.state._mapsWizard) {") < maps.index('if(isBasic && tab !== "library"')
 
 
-def test_measure_this_floor_opens_the_wizard_scale_step() -> None:
-    card = _between(_read("views/calibration.js"), "function _noScaleCard(", "\nconst CALIB_WIZARD_STEPS")
-    assert 'ctx.state._mapsWizard = { step: 2, mapId: cs.mapId };' in card
+def test_a_floor_with_no_rooms_opens_the_wizard_on_its_plan() -> None:
+    """Calibration's card for a floor with no room drawn: Mapping's set-up wizard on the floor's plan (its scale step,
+    which goes on to its rooms), or its plan step on a floor with none; never Mapping → Edit (not in Basic)."""
+    card = _between(_read("views/calibration.js"), "function _noRoomsCard(", "\n// ── A floor, drawn")
+    assert 'ctx.state._mapsWizard = plan ? { step: 2, mapId: plan.id } : { step: 1, mapId: null };' in card
     assert 'ctx.state.view = "maps";' in card
     assert '"edit"' not in card and "Mapping → Edit" not in card
     # The same step the accuracy tip opens.
