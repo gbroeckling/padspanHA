@@ -525,7 +525,7 @@ async def test_at_a_start_the_two_day_check_waits_for_home_assistant_to_have_sta
     FL.async_setup_flood_latch(h.hass)
     assert LEAK not in h.hass.data[DOMAIN].get(FL._DATA_TIMERS, {}) and started
     h.sensor(LEAK, state="off")          # its integration loaded: dry
-    started[0](h.hass)
+    _started_now(monkeypatch, started, h.hass)
     assert LEAK in h.hass.data[DOMAIN][FL._DATA_TIMERS]
     await FL._async_ended(h.hass, LEAK, rec["triggered_at"])
     assert [t for t, _ in notices] == ["PadSpan: Leak alarm ended"]
@@ -543,6 +543,15 @@ def _not_started(monkeypatch):
     return kept
 
 
+def _started_now(monkeypatch, kept, hass):
+    """Home Assistant has finished starting: what waited for it runs (in the order it asked), and from now on
+    async_at_started runs its callback at once."""
+    from tests.conftest import _at_started
+    monkeypatch.setattr(HH, "start", SimpleNamespace(async_at_started=_at_started), raising=False)
+    for cb in list(kept):
+        cb(hass)
+
+
 async def test_a_wet_sensor_seen_during_a_start_is_its_old_alarm_still_on_not_a_new_one(monkeypatch, counted, notices):
     """Review of #112, reproduced: Home Assistant off over a wet sensor's 2-day mark; during the start the
     sensor reports on. That is the old alarm still on ("still on"), never a second "Leak alarm"; and
@@ -556,8 +565,10 @@ async def test_a_wet_sensor_seen_during_a_start_is_its_old_alarm_still_on_not_a_
     await h.run()
     now_rec = h.data["flood_latches"][LEAK]
     assert now_rec["triggered_at"] == rec["triggered_at"] and now_rec["held"] is True
-    assert [t for t, _ in notices] == ["PadSpan: Leak alarm still on"]
-    started[0](h.hass)
+    assert notices == [], "no notice is judged while Home Assistant starts"
+    _started_now(monkeypatch, started, h.hass)
+    await h.run()
+    assert [t for t, _ in notices] == ["PadSpan: Leak alarm still on"]          # once it has started
     timers = h.hass.data[DOMAIN][FL._DATA_TIMERS]
     await FL._async_ended(h.hass, LEAK, rec["triggered_at"])
     assert len(notices) == 1 and LEAK in timers

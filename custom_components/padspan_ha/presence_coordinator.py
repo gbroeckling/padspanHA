@@ -974,6 +974,19 @@ def _told_by(hass: HomeAssistant, label: str, email: str) -> set[str]:
         return set()
 
 
+def ha_started(hass: HomeAssistant) -> bool:
+    """Home Assistant has finished starting (its started event has fired). Only then can a notice's targets be judged:
+    while it starts, notify entities and services are still loading, so one not up yet says nothing about a minute
+    later. Asked through async_at_started, as everything else here waits for the start."""
+    from homeassistant.core import callback  # noqa: PLC0415
+    from homeassistant.helpers import start as ha_start  # noqa: PLC0415
+    now: list[bool] = []
+    unsub = ha_start.async_at_started(hass, callback(lambda _hass: now.append(True)))
+    if not now and unsub:
+        unsub()                     # only the answer was wanted, not a call at the start
+    return bool(now)
+
+
 async def async_send_follow_notice(
     hass: HomeAssistant, targets: list[tuple[str, str]], title: str, message: str, what: str, link: str = "", *,
     notification_id: str,
@@ -993,7 +1006,16 @@ async def async_send_follow_notice(
     pick, and to the address AS WELL, and to nobody else. After the others, at
     the same moment; the pick only when it hasn't had this very notice, the
     address only when it isn't known to have it. With no such target nothing is
-    asked or reordered."""
+    asked or reordered.
+    Never judged while Home Assistant starts (ha_started): asked then, the
+    notice is sent as here once it has started, and the answer is "later"."""
+    if not ha_started(hass):
+        from homeassistant.core import callback  # noqa: PLC0415
+        from homeassistant.helpers import start as ha_start  # noqa: PLC0415
+        ha_start.async_at_started(hass, callback(lambda _hass: hass.async_create_task(async_send_follow_notice(
+            hass, targets, title, message, what, link, notification_id=notification_id))))
+        return "later"
+
     def typed(target: tuple[str, str]) -> bool:
         return bool(target[1] and not target[0])
     some = any(map(typed, targets))

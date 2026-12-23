@@ -365,7 +365,7 @@ async def test_a_refused_send_leaves_the_rest_as_they_were(monkeypatch, kind):
 async def test_nothing_to_send_with_is_logged_and_shown_in_home_assistant(monkeypatch, caplog):
     h = house(monkeypatch)
     h.alerts_to(("", ME), ("notify.mobile_app_old", ""))
-    assert await NOTICES["leak"](h) is True and h.calls == []
+    assert await NOTICES["leak"](h) == "shown" and h.calls == []
     assert [t for t, _m in h.notes] == ["PadSpan: Leak alarm"] and h.note_ids == ["padspan_ha_alarm_binary_sensor.sink"]
     for who in ("notify.mobile_app_old", ME):
         assert f"Emergency alarm notice not sent via {who}" in caplog.text
@@ -421,7 +421,7 @@ async def test_a_notice_of_the_house_that_reached_nobody_shows_in_home_assistant
     elif kind == "beacon":
         assert h.counted.count("robot_dwell:tag_off_notified") == len(reached)
     else:
-        assert got is True, "someone can see it: the latch's notified is true"
+        assert got == ("shown" if not reached else "sent"), "someone can see it: the latch's notified is true"
 
 
 @pytest.mark.parametrize("down", [True, False], ids=["away", "up"])
