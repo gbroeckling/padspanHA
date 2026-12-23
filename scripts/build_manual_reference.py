@@ -230,8 +230,8 @@ ENTITIES: list[dict] = [
         "module": "device_tracker.py", "cls": "PadSpanDeviceTracker", "platform": "device_tracker",
         "entity_id": "device_tracker.<device>",
         "state": "The room it is in, by its Home Assistant name (`Kitchen`). `not_home` once it has gone unheard "
-                 "for the away timeout. Before it has a room: Home Assistant's own `unknown`. `Outside` for a beacon "
-                 "or tag Parked things outside show as Outside put outside in a house with no outdoor area.",
+                 "for the away timeout. Before it has a room: Home Assistant's own `unknown`. `Outside` for a thing "
+                 "you chose for Parked things outside show as Outside, put outside in a house with no outdoor area.",
         "exists": "For each device you named in PadSpan: a Bluetooth address, a phone or watch named through its key "
                   "(IRK), or an iBeacon. Attach it to a person in Home Assistant's Settings → People.",
         "attributes": {
@@ -260,8 +260,8 @@ ENTITIES: list[dict] = [
         "module": "sensor.py", "cls": "PadSpanAreaSensor", "platform": "sensor",
         "entity_id": "sensor.<device>_area",
         "state": "The room it is in, by its Home Assistant name. `not_home` once away, `unknown` while it has no room. "
-                 "`Outside` for a beacon or tag Parked things outside show as Outside put outside in a house with no "
-                 "outdoor area.",
+                 "`Outside` for a thing you chose for Parked things outside show as Outside, put outside in a house "
+                 "with no outdoor area.",
         "exists": "For each named device, like the tracker.",
         "attributes": {
             "kind": "`ble` (a Bluetooth address), `private_ble` (a phone or watch named through its key) or `ibeacon`.",
@@ -1304,7 +1304,7 @@ def _default_words(key: str) -> str:
 # The panel's text, for checking a label is really there.
 PLACE_FILES = {
     "Settings": ("views/settings.js", "views/wall_card.js", "views/screens_card.js", "views/power_teams.js", "views/lights_follow.js",
-                 "views/first_question.js", "views/tips.js", "views/house_shape.js"),
+                 "views/first_question.js", "views/tips.js", "views/house_shape.js", "views/parked_things.js"),
     # A device's own window (panel.js _showObjectDetail), opened from any screen that lists it.
     "A device's own window": ("panel.js", "views/house_shape.js"),
     "Manage": ("views/manage.js",),
@@ -1397,7 +1397,8 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "positioning_room_connections": (T + "Positioning and calibration", "Positioning Choices", "Use the rooms' connections", "A move between two rooms with no way between them, worked out from the doors, doorways, open edges and stairs you drew and the ways your robovac drove, needs every vote (two rooms drawn wall to wall keep the usual rule); a move from a loft to the room it looks into needs every vote too. Only where PadSpan's own test in this house finds that better than the usual 8 m rule."),
     "closed_doors_are_walls": (T + "Positioning and calibration", "Positioning Choices", "Closed doors are walls", "With the rooms' connections in use, a door with a sensor linked to it on the map (a door drawn in Live Aboard only when its sensor is on a map wall too) that has read shut for longer than the time set below is a wall: a move between the two rooms it joins needs every vote, unless another way joins them. A door with no sensor, or a sensor that can't be read, counts as open; an opening with no door must be drawn as an opening."),
     "closed_doors_delay_s": (T + "Positioning and calibration", "Positioning Choices", "A door counts as a wall once shut longer than", "Seconds a door must read shut before Closed doors are walls takes it as a wall, counted from when its sensor last changed, and never fewer than the Room Change Delay."),
-    "positioning_parked_outside": (T + "Positioning and calibration", "Positioning Choices", "Parked things outside show as Outside", "A beacon or tag not linked to a person in Home Assistant (a car's, say) that came back from away and is heard only faintly from inside is in your outdoor area (an area such as Outside or Garden on an outdoor floor), or in no room, instead of the nearest room. A tag heard well inside for over half a minute since it came back, or not away since Home Assistant started, stays where it is. Phones, watches, earbuds, guest tags and the robovac's beacon are placed as before."),
+    "positioning_parked_outside": (T + "Positioning and calibration", "Positioning Choices", "Parked things outside show as Outside", "A thing you chose under the switch (a car's tag, say) that is heard only faintly from inside is in your outdoor area (an area such as Outside or Garden on an outdoor floor), or in no room, instead of the nearest room. Only the things you chose are moved: with none chosen, nothing changes."),
+    "parked_things": (T + "Positioning and calibration", "Positioning Choices", "Your parked things", "The things Parked things outside show as Outside may move, chosen under its switch: from the ones PadSpan suggests (beacons and tags nobody is linked to), or any other of your own devices. Removed there, or when the device is deleted from the device registry."),
     "calibration_room_walk": (T + "Positioning and calibration", "Walk a Room (Calibration)", 'Add a "Walk a room" tab to Calibration', "Adds Walk a room to Calibration."),
     "ref_power": (T + "Positioning and calibration", "Distance Calibration", "Reference power", "Signal strength in dBm at 1 metre, for the distance sensors."),
     "path_loss_exp": (T + "Positioning and calibration", "Distance Calibration", "Path-loss exponent", "How fast the signal falls with distance, for the distance sensors: about 2 in the open, 2.5 to 3.5 indoors."),
