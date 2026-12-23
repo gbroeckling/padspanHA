@@ -39,6 +39,7 @@ from custom_components.padspan_ha.const import (
 from custom_components.padspan_ha.merge_guard import MergeGuard
 from custom_components.padspan_ha.presence_coordinator import PresenceCoordinator
 from custom_components.padspan_ha.private_ble_resolver import PrivateBLEResolver
+from tests.conftest import executor_job
 
 A, B, C = "4A:00:00:00:00:01", "5B:00:00:00:00:02", "6C:00:00:00:00:03"
 PLACE = {"kit": -50.0, "off": -70.0, "hall": -82.0}
@@ -1010,7 +1011,8 @@ def _house(monkeypatch, *, links=None, labels=None, followed=(), points=(), pins
     settings = {"followed_addrs": list(followed), "mac_rotation_bridging": False}
     clock = {"t": NOON}
     hass = SimpleNamespace(data={}, states=SimpleNamespace(async_all=lambda *a: [], get=lambda e: None),
-                           config_entries=SimpleNamespace(async_entries=lambda *a: []))
+                           config_entries=SimpleNamespace(async_entries=lambda *a: []),
+                           async_add_executor_job=executor_job)
     hass.data[DOMAIN] = {
         DATA_SETTINGS: SimpleNamespace(data=settings, get=lambda k, d=None: settings.get(k, d)),
         DATA_OBJECTS: _Labels({A: "My Car"} if labels is None else labels),

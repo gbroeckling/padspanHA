@@ -30,6 +30,10 @@ _LOGGER = logging.getLogger(__name__)
 class ObjectStore:
     """Persistent store for user-assigned BLE object labels."""
 
+    # One more at each label set or deleted: a copy (frozen) keeps the one it
+    # was taken at, so what it read can be told from the labels now.
+    _version = 0
+
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
         self._store: Store = Store(hass, 1, OBJECT_STORE_KEY)
@@ -50,11 +54,13 @@ class ObjectStore:
             "label": label,
             "tagged_at": dt_util.utcnow().isoformat(),
         }
+        self._version += 1
         await self._store.async_save(self._data)
 
     async def async_delete(self, mac: str) -> None:
         """Remove a label for a MAC address and persist."""
         self._data.pop(mac.upper(), None)
+        self._version += 1
         await self._store.async_save(self._data)
 
     def get(self, mac: str) -> dict[str, Any] | None:
@@ -76,4 +82,11 @@ class ObjectStore:
         never changes one, so copying the dict is all it takes. Never saved."""
         twin = ObjectStore.__new__(ObjectStore)
         twin.hass, twin._store, twin._data = None, None, dict(self._data)
+        twin._taken_from = (self._data, self._version)
         return twin
+
+    def unchanged_since(self, twin: "ObjectStore") -> bool:
+        """Whether no label was set or deleted here, and the labels were not
+        replaced (a reload, a restore), since `twin` was copied (frozen)."""
+        data, version = getattr(twin, "_taken_from", (None, None))
+        return data is self._data and version == self._version

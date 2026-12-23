@@ -39,6 +39,7 @@ from custom_components.padspan_ha.object_store import ObjectStore
 from custom_components.padspan_ha.private_ble_resolver import PrivateBLEResolver
 from custom_components.padspan_ha.settings_store import DEFAULT_SETTINGS
 from tests import room_speed_sim as sim
+from tests.conftest import background_task, executor_job
 
 BUILD_AT = (0.0, 20.0, 90.0, 150.0, 400.0, 1300.0)      # seconds: when a snapshot is built
 
@@ -315,10 +316,8 @@ def _house() -> tuple[Any, dict[str, Any]]:
         config=NS(country="CA", latitude=50.0, longitude=-125.0, time_zone="UTC"),
     )
 
-    async def _job(fn, *args):
-        return fn(*args)
-
-    hass.async_add_executor_job = _job
+    # Home Assistant's own: the build's work in the executor, off the loop (#118).
+    hass.async_add_executor_job, hass.async_create_background_task = executor_job, background_task
     settings = {**copy.deepcopy(DEFAULT_SETTINGS), **copy.deepcopy(SETTINGS)}
     labels = ObjectStore.__new__(ObjectStore)
     labels.hass, labels._data = hass, {k.upper(): {"label": v} for k, v in LABELS.items()}

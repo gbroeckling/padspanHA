@@ -9,11 +9,13 @@ from typing import Any
 
 from custom_components.padspan_ha import snapshot_builder as ws_mod
 from custom_components.padspan_ha.const import DOMAIN
+from tests.conftest import background_task
 
 
 class _FakeHass:
     def __init__(self) -> None:
         self.data: dict[str, Any] = {}
+        self.async_create_background_task = background_task
 
 
 def _patch_builder(monkeypatch):
@@ -84,3 +86,36 @@ async def test_concurrent_callers_share_one_build(monkeypatch) -> None:
     results = await asyncio.gather(*[ws_mod._live_snapshot(hass) for _ in range(5)])
     assert calls["n"] == 1
     assert all(r is results[0] for r in results)
+
+
+async def test_a_caller_that_stops_waiting_leaves_one_build_running(monkeypatch) -> None:
+    """Setup's first refresh waits 8 s (__init__.py) and gives up after; on a
+    slow machine the build takes longer. Its build's worker thread ran on
+    while the next caller started a second build beside it (#118). The build
+    is a task of its own: the caller that stops waiting leaves it running, and
+    the next caller waits for that one. Never two at once."""
+    import asyncio
+
+    import pytest
+
+    hass = _FakeHass()
+    release = asyncio.Event()
+    now = {"running": 0, "most": 0, "builds": 0}
+
+    async def _slow_build(hass_):
+        now["running"] += 1
+        now["most"] = max(now["most"], now["running"])
+        await release.wait()
+        now["running"] -= 1
+        now["builds"] += 1
+        return {"build_no": now["builds"]}
+
+    monkeypatch.setattr(ws_mod, "_build_live_snapshot", _slow_build)
+    with pytest.raises(asyncio.TimeoutError):
+        await asyncio.wait_for(ws_mod._live_snapshot(hass), timeout=0.05)
+    later = [asyncio.ensure_future(ws_mod._live_snapshot(hass)) for _ in range(3)]
+    await asyncio.sleep(0.05)
+    assert now["most"] == 1, "a second build started beside the one the timeout left running"
+    release.set()
+    results = await asyncio.gather(*later)
+    assert now["builds"] == 1 and all(r is results[0] for r in results) and results[0] == {"build_no": 1}

@@ -75,6 +75,14 @@ Alle unter **Einstellungen → Ortung → Leistung**:
   Assistant laufen: am schnellsten, und sie konkurriert mit Home Assistant. **Ein Kern** hält sie
   auf einem Kern, damit Home Assistant flüssig bleibt. **Eigener Kern** gibt ihr einen eigenen Kern.
   Das gilt ab der nächsten Aktualisierung, ohne Neustart.
+- **Seltener aktualisieren** (aus): für einen kleinen Rechner wie einen Raspberry Pi oder einen Home
+  Assistant Green. PadSpan ermittelt seine Geräte und Räume höchstens einmal alle 10, 15, 30 oder 60
+  Sekunden, und alle Bildschirme und die Raumaktualisierung teilen sich diese eine Aktualisierung. Im
+  ungünstigsten Fall dauert es etwa doppelt so lange wie die gewählte Zeit: Die Aktualisierung kann so
+  alt sein, wenn die Raumaktualisierung sie liest, und die Raumaktualisierung selbst kommt einmal in
+  dieser Zeit an die Reihe. Bei 60 Sekunden kann ein Raum etwa zwei Minuten nach dem Hineingehen
+  wechseln. Die Kalibrierung wird nicht langsamer: Während eine Aufnahme sammelt, bekommt ihr
+  Bildschirm so frische Aktualisierungen wie bei ausgeschalteter Einstellung.
 - **Für viele Bildschirme optimieren** (aus): für mehrere Bildschirme auf einmal. Die Übersicht und
   die 3D-Personen bekommen nur, was sie zeichnen (etwa 50 KB pro Bildschirm statt etwa 2,2 MB in einem
   belebten Haus), Bildschirme, die im selben Moment fragen, teilen sich eine Zusammenstellung, und ein

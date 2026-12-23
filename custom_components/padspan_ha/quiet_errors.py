@@ -677,6 +677,7 @@ snapshot:label_follow
 snapshot:label_links
 snapshot:lost_found_prune
 snapshot:mac_rotation_bridge
+snapshot:merge_guard
 snapshot:nrpa_history_evict
 snapshot:nrpa_history_row
 snapshot:nrpa_linked

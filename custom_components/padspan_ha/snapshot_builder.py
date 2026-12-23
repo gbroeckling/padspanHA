@@ -80,9 +80,9 @@ from .ws_common import (
     trim_if_enhanced_security,
     radio_display,
     _ALL_ADDR_CAP,
+    _DATA_SNAPSHOT_BUILD,
     _DATA_SNAPSHOT_CACHE,
     _DATA_SNAPSHOT_CACHE_GEN,
-    _DATA_SNAPSHOT_CACHE_LOCK,
     _DEFAULT_IBEACON_UUIDS,
     _SNAPSHOT_CACHE_TTL_S,
     _XREF_ADDR_SAMPLE,
@@ -459,40 +459,57 @@ async def _live_snapshot(hass: HomeAssistant, fresh: bool = False) -> dict:
     The full pipeline (_build_live_snapshot) is expensive and is invoked by the
     panel poll (per connected client), the presence coordinator, and several
     handlers — often within the same second.  A short TTL collapses those into
-    a single build; the lock prevents concurrent duplicate builds. `fresh`:
-    a build no older than the TTL without Low-power refresh (snapshot_ttl_s).
+    a single build. `fresh`: a build no older than the TTL without Low-power
+    refresh (snapshot_ttl_s).
+
+    One build at a time, ever: each is a task of its own (_built), and a
+    caller that finds one running waits for that one. A caller that stops
+    waiting (the first refresh's timeout at setup, a cancel) leaves the build
+    running to its end, as its worker thread does anyway (#118), and the next
+    caller waits for it too rather than starting a second beside it. A build
+    whose house a change dropped while it ran (_DATA_SNAPSHOT_CACHE_GEN)
+    answers its own caller and no other: one waiting for it then has a build
+    of its own, after it.
 
     IMPORTANT: the returned dict is SHARED between callers.  Treat it as
     read-only — copy any dict (including the object dicts in objects.list)
     before mutating it, as ws_live_snapshot does.
     """
     dom = hass.data.setdefault(DOMAIN, {})
-    ttl = snapshot_ttl_s(hass, fresh)
-    cached = dom.get(_DATA_SNAPSHOT_CACHE)
-    if cached and (time.monotonic() - cached[0]) < ttl:
-        return cached[1]
-    lock = dom.get(_DATA_SNAPSHOT_CACHE_LOCK)
-    if lock is None:
-        lock = dom[_DATA_SNAPSHOT_CACHE_LOCK] = asyncio.Lock()
-    async with lock:
+    while True:
         cached = dom.get(_DATA_SNAPSHOT_CACHE)
-        if cached and (time.monotonic() - cached[0]) < ttl:
+        if cached and (time.monotonic() - cached[0]) < snapshot_ttl_s(hass, fresh):
             return cached[1]
-        _t0 = time.perf_counter()
-        _gen = dom.get(_DATA_SNAPSHOT_CACHE_GEN)
-        snap = await _build_live_snapshot(hass)
-        # What a build costs on this machine, for the opt-in report
-        # (perf_sampler.py; a no-op while the report is off, never raises).
-        record_duration(hass, "snap", (time.perf_counter() - _t0) * 1000.0)
-        # Shared only if nothing dropped the cache while it was built (a
-        # rename, a setting): the house it read may be from before that.
-        if dom.get(_DATA_SNAPSHOT_CACHE_GEN) is _gen:
-            dom[_DATA_SNAPSHOT_CACHE] = (time.monotonic(), snap)
-        # A new install's first room and first calibration point
-        # (onboarding.py): one lookup anywhere else, never raises.
-        from .onboarding import note_snapshot  # noqa: PLC0415
-        note_snapshot(hass, snap)
-        return snap
+        task = dom.get(_DATA_SNAPSHOT_BUILD)
+        if task is None or task.done():
+            # Home Assistant cancels a background task when it stops, and waits for none.
+            task = dom[_DATA_SNAPSHOT_BUILD] = hass.async_create_background_task(_built(hass), f"{DOMAIN} snapshot")
+            return await asyncio.shield(task)
+        try:
+            await asyncio.shield(task)
+        except Exception:  # noqa: BLE001 — its own caller has the error; this one builds again, after it
+            pass
+
+
+async def _built(hass: HomeAssistant) -> dict:
+    """One build (_build_live_snapshot), kept for the next caller unless the
+    cache was dropped while it ran (_live_snapshot)."""
+    dom = hass.data.setdefault(DOMAIN, {})
+    _t0 = time.perf_counter()
+    _gen = dom.get(_DATA_SNAPSHOT_CACHE_GEN)
+    snap = await _build_live_snapshot(hass)
+    # What a build costs on this machine, for the opt-in report
+    # (perf_sampler.py; a no-op while the report is off, never raises).
+    record_duration(hass, "snap", (time.perf_counter() - _t0) * 1000.0)
+    # Shared only if nothing dropped the cache while it was built (a
+    # rename, a setting): the house it read may be from before that.
+    if dom.get(_DATA_SNAPSHOT_CACHE_GEN) is _gen:
+        dom[_DATA_SNAPSHOT_CACHE] = (time.monotonic(), snap)
+    # A new install's first room and first calibration point
+    # (onboarding.py): one lookup anywhere else, never raises.
+    from .onboarding import note_snapshot  # noqa: PLC0415
+    note_snapshot(hass, snap)
+    return snap
 
 
 def _object_store_label(store: Any, obj: dict[str, Any]) -> str | None:
@@ -979,13 +996,16 @@ class _TakenHistory:
             if isinstance(self.dom.get(k), dict):
                 self.dom[k] = {**self.dom[k], "events": deque(self.dom[k]["events"])}
 
-    def hand_over(self, hass: HomeAssistant, rows_set: list, rows_gone: list, save: bool) -> None:
+    def hand_over(self, hass: HomeAssistant, rows_set: list, rows_gone: list, save: bool,
+                  labels: Any = None) -> None:
         """On the loop: what the build changed, into hass.data[DOMAIN]. The
         history takes the rows the build set and loses the ones it dropped;
         rows anyone else changed meanwhile keep that. A Clear history or a
         factory reset meanwhile (forget_history_memos) wins: nothing of the
         history goes back, nor its memos, and the next build works it out
-        again. `save`: the history is due to be written to disk."""
+        again. `save`: the history is due to be written to disk. `labels`:
+        the labels as the build read them (ObjectStore.frozen); a label
+        deleted since then goes back on none of the rows handed over."""
         dom = hass.data.setdefault(DOMAIN, {})
         gone = dom.get(_HISTORY_GEN) is not self.gen
         for k in _BUILD_KEYS:
@@ -1002,11 +1022,13 @@ class _TakenHistory:
         if self.live is None:
             if dom.get(DATA_OBJECT_HISTORY) is not None:
                 return
+            _labels_kept(self.rows.values(), labels, dom.get(DATA_OBJECTS))
             live = dom[DATA_OBJECT_HISTORY] = self.rows
         else:
             live = self.live
             if dom.get(DATA_OBJECT_HISTORY) is not live:
                 return
+            _labels_kept((row for _k, row in rows_set), labels, dom.get(DATA_OBJECTS))
             for k in rows_gone:
                 live.pop(k, None)
             for k, row in rows_set:
@@ -1030,6 +1052,20 @@ class _TakenHistory:
                     out[_k] = _sv
                 return out
             store.async_delay_save(_hist_data, 1)
+
+
+def _labels_kept(rows: Any, read: Any, now: Any) -> None:
+    """The labels on rows a build is handing over, as the label store has them
+    now (on the loop): a build read the labels when it began (`read`, its
+    copy), and one deleted since (ws_objects' label delete took it off the
+    history's rows then) is taken off these rows too, as that delete does. A
+    store with no label set or deleted since the copy changes nothing."""
+    if read is None or now is None or now is read or now.unchanged_since(read):
+        return
+    for row in rows:
+        if row.get("user_label") and not _object_store_label(now, row):
+            row.pop("user_label", None)
+            row.pop("identified", None)
 
 
 async def _take_history(hass: HomeAssistant) -> _TakenHistory:
@@ -1111,7 +1147,11 @@ class _StoresView:
         labels, registry = dom.get(DATA_OBJECTS), dom.get(DATA_DEVICE_REGISTRY)
         self.labels = labels.frozen() if labels is not None else None
         self.registry = registry.frozen() if registry is not None else None
-        self.guard = MergeGuard.frozen(hass, self.labels, self.registry)
+        try:
+            self.guard = MergeGuard.frozen(hass, self.labels, self.registry)
+        except Exception:  # noqa: BLE001 — the guessing merges held back this build, as before the stores load
+            _quiet_error("snapshot:merge_guard")
+            self.guard = MergeGuard.unready()
         links = dom.get(_LABEL_LINKS)
         self.links_on = links is not None
         # The addresses the name links follow or ask about (label_follow.py):
@@ -1177,14 +1217,12 @@ async def _build_live_snapshot(hass: HomeAssistant) -> dict:
     except Exception as _tbl_err:  # noqa: BLE001 - without them objects just have no maker yet
         _quiet_error("snapshot:device_tables")
         _LOGGER.debug("Name tables not loaded: %s", _tbl_err)
-    # The loop's default executor is Home Assistant's own.
-    loop = asyncio.get_running_loop()
     build = _build()
     value: Any = None
     err: BaseException | None = None
     on_loop_s = 0.0
     while True:
-        done, step = await loop.run_in_executor(None, _advance, build, value, err)
+        done, step = await hass.async_add_executor_job(_advance, build, value, err)
         if done:
             # How long this build's steps held the loop (awaits within them
             # included), for the opt-in report: what #118 is about.
@@ -4522,7 +4560,8 @@ def _build() -> Generator[Any, Any, dict]:
         dom.update(_to_dom)
         try:
             if _taken is not None:
-                _taken.hand_over(hass, _rows_set, _rows_gone, _save_history)
+                _taken.hand_over(hass, _rows_set, _rows_gone, _save_history,
+                                 _stores.labels if _stores is not None else None)
         except Exception:  # noqa: BLE001 — the next build works the history out again
             _quiet_error("snapshot:hand_over_history")
         try:

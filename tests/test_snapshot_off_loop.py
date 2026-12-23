@@ -274,6 +274,44 @@ def test_a_restore_during_a_build_stands(monkeypatch) -> None:
     assert kept_key in nxt and SPARE not in nxt, "the next build did not start from the restored history"
 
 
+def test_a_label_deleted_during_a_build_does_not_come_back(monkeypatch) -> None:
+    """The build reads the labels when it begins (ObjectStore.frozen). A label
+    deleted meanwhile (ws_object_label_delete: off the store and off the
+    history's rows) came back with the rows the build handed over, the
+    device's among them. The hand-over sees the labels changed since its copy
+    (ObjectStore.unchanged_since) and takes a deleted one off its rows too."""
+    from unittest.mock import MagicMock
+    from custom_components.padspan_ha import ws_objects as WO
+    from custom_components.padspan_ha.const import DATA_OBJECTS
+    keys = "ble:" + gsn.KEYS_A
+    real_house, real_take, n, answers = gsn._house, SB._take_history, [0], []
+
+    def house():
+        hass, stores = real_house()
+        hass.data[DOMAIN][DATA_OBJECTS]._store = gsn._Disk()        # the labels' file
+        return hass, stores
+
+    async def take(h):
+        taken = await real_take(h)
+        n[0] += 1
+        if n[0] == 2:           # the second build: the keys heard, the history in memory
+            conn = MagicMock()
+            await WO.ws_object_label_delete(h, conn, {"id": 1, "address": gsn.KEYS_A})
+            answers.append(conn.send_result.call_args[0][1])
+        return taken
+
+    monkeypatch.setattr(gsn, "_house", house)
+    monkeypatch.setattr(SB, "_take_history", take)
+    builds = gsn.run()
+    assert answers == [{"ok": True, "address": gsn.KEYS_A}], answers
+    assert builds[1]["snapshot"]["objects"]["list"], "the build listed nothing"
+    row = builds[1]["kept_for_the_next_build"]["object_history"][keys]
+    assert "user_label" not in row and "identified" not in row, "the deleted label came back with the build's row"
+    assert builds[1]["kept_for_the_next_build"]["object_history"][SPARE]["user_label"] == "Spare tag", \
+        "a label nobody deleted was taken off"
+    assert all("user_label" not in b["kept_for_the_next_build"]["object_history"][keys] for b in builds[1:])
+
+
 # ── Settings → Low-power refresh (#118) ──────────────────────────────────────
 
 def _ttl(settings: dict) -> float:
@@ -295,6 +333,25 @@ def test_on_a_build_is_shared_for_that_long() -> None:
     # What the store holds is read as the command keeps it: 10-60, or off.
     assert _ttl({"low_power_refresh_s": 900}) == 60.0 and _ttl({"low_power_refresh_s": 3}) == 10.0
     assert _ttl({"low_power_refresh_s": "garbage"}) == SB._SNAPSHOT_CACHE_TTL_S
+
+
+def test_a_stored_number_the_card_does_not_offer_reads_as_the_nearest_it_does() -> None:
+    """The command keeps 10 to 60 (and an older build or a hand edit anything):
+    20 would be in use while the card's list, 0/10/15/30/60, showed none of
+    them. Read anywhere, it is the nearest choice; one above 0 stays on, and
+    a tie goes to the longer. The settings the panel reads say so too."""
+    from types import SimpleNamespace as NS
+    from custom_components.padspan_ha.const import DATA_SETTINGS
+    from custom_components.padspan_ha.settings_store import LOW_POWER_REFRESH_CHOICES, low_power_refresh_s
+    from custom_components.padspan_ha.ws_common import _get_settings
+    assert LOW_POWER_REFRESH_CHOICES == (0, 10, 15, 30, 60)
+    got = {v: low_power_refresh_s({"low_power_refresh_s": v})
+           for v in (0, -5, 1, 5, 10, 12, 13, 20, 22, 23, 30, 44, 45, 46, 60, 61, 10**30, "20", 22.7, None)}
+    assert got == {0: 0, -5: 0, 1: 10, 5: 10, 10: 10, 12: 10, 13: 15, 20: 15, 22: 15, 23: 30, 30: 30, 44: 30,
+                   45: 60, 46: 60, 60: 60, 61: 60, 10**30: 60, "20": 15, 22.7: 15, None: 0}, got
+    assert _ttl({"low_power_refresh_s": 20}) == 15.0
+    hass = NS(data={DOMAIN: {DATA_SETTINGS: NS(data={"low_power_refresh_s": 20})}})
+    assert _get_settings(hass)["low_power_refresh_s"] == 15
 
 
 def test_on_the_presence_poll_runs_no_more_often() -> None:

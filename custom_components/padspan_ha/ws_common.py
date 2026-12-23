@@ -229,6 +229,10 @@ def _get_settings(hass: HomeAssistant, connection=None) -> dict:
     # Whether a trial ran here: the trial is one per home, so the panel offers none again (views/trial_offer.js).
     out.pop("license_trial_had", None)
     out["trial_had"] = _trial_had(st.data)
+    # Low-power refresh as it is in use: a stored number its card does not offer reads as the nearest it does.
+    from .settings_store import low_power_refresh_s as _low_power  # noqa: PLC0415
+    if "low_power_refresh_s" in out:
+        out["low_power_refresh_s"] = _low_power(st.data)
     # The key's reference for the licence server's Buy link (licence.pay_ref), never the key: the panel's buy links
     # carry it (views/editions.js buyLink, buyUrl). None without a key.
     from .licence import addons_running as _running, pay_ref as _pay_ref  # noqa: PLC0415
@@ -1058,7 +1062,8 @@ _SNAPSHOT_CACHE_TTL_S = 2.0
 _DATA_SNAPSHOT_CACHE = "snapshot_cache"
 
 
-_DATA_SNAPSHOT_CACHE_LOCK = "snapshot_cache_lock"
+# The build running now, a task every caller waits for (snapshot_builder._live_snapshot).
+_DATA_SNAPSHOT_BUILD = "snapshot_build"
 # A new object each time the cache is dropped: a build that was running then
 # read the house from before, and is not kept (snapshot_builder._live_snapshot).
 _DATA_SNAPSHOT_CACHE_GEN = "snapshot_cache_gen"

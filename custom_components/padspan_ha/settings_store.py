@@ -1012,15 +1012,24 @@ class SettingsStore:
         return self.data.get(key, default)
 
 
+# Settings → Low-power refresh's choices, in seconds (0: off), as its card offers them (views/settings.js).
+LOW_POWER_REFRESH_CHOICES = (0, 10, 15, 30, 60)
+
+
 def low_power_refresh_s(data: Any) -> int:
     """Settings → Low-power refresh (#118): 0 when off, else how many seconds
-    (10-60) the live snapshot is shared for and the presence poll waits at
-    least. `data`: the settings dict, or None."""
+    (one of LOW_POWER_REFRESH_CHOICES) the live snapshot is shared for and the
+    presence poll waits at least. Any other stored number (the command keeps
+    10 to 60; an older build, or a hand edit) reads as the nearest choice, one
+    above 0 as the nearest that is on (a tie: the longer), so the card shows
+    what is in use. `data`: the settings dict, or None."""
     try:
         v = int((data or {}).get("low_power_refresh_s") or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
-    return max(10, min(60, v)) if v > 0 else 0
+    if v <= 0:
+        return 0
+    return min(LOW_POWER_REFRESH_CHOICES[1:], key=lambda c: (abs(c - v), -c))
 
 
 

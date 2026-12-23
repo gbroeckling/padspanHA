@@ -1446,7 +1446,7 @@ function _settingsPresence(ctx, el){
   put("performance", el("div", { class: "card" }, [
     el("div", { class: "h2" }, t("Low-power refresh")),
     el("div", { class: "muted", style: "font-size:12px;margin-bottom:14px" },
-      t("For a small machine, such as a Raspberry Pi or a Home Assistant Green. PadSpan works out its devices and rooms at most once in this time, and every screen and the room updates share that. Rooms can change up to that much later. Off: as often as the poll interval.")
+      t("For a small machine, such as a Raspberry Pi or a Home Assistant Green. PadSpan works out its devices and rooms at most once in this time, and every screen and the room updates share that. A room can change up to about twice that much later. Off: as often as the poll interval.")
     ),
     el("div", { style: rowStyle }, [
       el("div", { style: "font-size:13px;color:#a7f3d0;min-width:130px" }, t("How often")),

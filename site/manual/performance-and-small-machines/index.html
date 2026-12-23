@@ -131,6 +131,13 @@ processor and slower to follow you.</li>
 and it competes with Home Assistant. <b>Single core</b> holds it to one core so Home Assistant stays
 responsive. <b>Dedicated core</b> gives it a core of its own. It applies from the next update, no
 restart.</li>
+<li><b>Low-power refresh</b> (off): for a small machine such as a Raspberry Pi or a Home Assistant
+Green. PadSpan works out its devices and rooms at most once every 10, 15, 30 or 60 seconds, and
+every screen and the room updates share that one update. The worst case is about twice the time you
+pick: the update can be that old when the room update reads it, and the room update itself comes
+round once in that time. At 60 seconds a room can change about two minutes after you walk in.
+Calibration is not slowed: while a capture collects, its screen gets updates as fresh as with the
+setting off.</li>
 <li><b>Optimize for scale</b> (off): for several screens at once. The Overview and the 3D people get only
 what they draw (about 50 KB a screen instead of about 2.2 MB in a busy house), screens asking at the
 same moment share one build, and a hidden screen asks for nothing. Details in

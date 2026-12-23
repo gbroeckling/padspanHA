@@ -46,7 +46,7 @@ class MergeGuard:
     """
 
     def __init__(self, hass: Any) -> None:
-        dom = hass.data.get(DOMAIN, {})
+        dom = hass.data.get(DOMAIN, {}) if hass is not None else {}
         self._labels = dom.get(DATA_OBJECTS)
         self._registry = dom.get(DATA_DEVICE_REGISTRY)
         self._calibration = dom.get(DATA_CALIBRATION)
@@ -56,6 +56,12 @@ class MergeGuard:
         self._kept: set[str] | None = None
         self._named: set[str] | None = None    # _named_keys(); None until asked
         self._named_ok = False
+
+    @classmethod
+    def unready(cls) -> "MergeGuard":
+        """A guard over no stores: it guards everything, as one does before
+        they have loaded. A build's when its stores could not be read (#118)."""
+        return cls(None)
 
     @classmethod
     def frozen(cls, hass: Any, labels: Any, registry: Any) -> "MergeGuard":

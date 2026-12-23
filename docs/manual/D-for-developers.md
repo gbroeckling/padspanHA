@@ -273,7 +273,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/label_link_undo` | `key` | with Enhanced security | `ws_objects.py` | One click removes a link: the name goes back to the device's first address. |
 | `padspan_ha/licence_homes` | `op` (optional), `home_id` (optional), `label` (optional) | always | `ws_forensics.py` | The licence key's homes, from the licence server: list them, remove one (it frees its place), or name this one. |
 | `padspan_ha/lights_follow_get` | – | – | `lights_follow.py` | Lights follow people: the switch, each room's lights and options and who is in it now, and the people. |
-| `padspan_ha/live_snapshot` | `slim` (optional) | – | `snapshot_builder.py` | Return the full live snapshot to the panel, enriched with presence + calibration data. |
+| `padspan_ha/live_snapshot` | `slim` (optional), `fresh` (optional) | – | `snapshot_builder.py` | Return the full live snapshot to the panel, enriched with presence + calibration data. |
 | `padspan_ha/location_health` | `history` (optional) | always | `ws_diagnostics.py` | How often PadSpan was right this week, by things whose spot is known, and at most one thing to do about it. |
 | `padspan_ha/logs_get` | `level` (optional), `limit` (optional) | with Enhanced security | `websocket.py` | Return recent PadSpan log entries from the in-memory ring buffer. |
 | `padspan_ha/lost_and_found_forget` | `key` | with Enhanced security | `websocket.py` | Explicitly clear one object's lost-and-found record. |
