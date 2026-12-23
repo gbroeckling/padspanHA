@@ -7813,6 +7813,7 @@ function createSlot(slotKey){
         return at(pts.reduce((b, v) => (v.distanceTo(c) < b.distanceTo(c) ? v : b)));
       }
       if (q.tracked) { const T = (tracked ? tracked.pickable() : []).find(x => x.key === q.tracked); return T ? at(T.at) : null; }
+      if (q.trackedName) { const T = (tracked ? tracked.pickable() : []).find(x => x.key === q.trackedName); return T && T.name ? at(T.name) : null; }   // the bottom middle of its name
       const S = sensorsUi.find(x => x.eid === q.eid);
       if (S && S.chip) { const p = labelQuad(S.chip.sprite).map(at); return p.every(Boolean) ? [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[2][1]) / 2] : null; }
       if (S) return at(S.pos);

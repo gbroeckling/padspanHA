@@ -18,8 +18,10 @@
 //             its look if it has one, a small plain tag if not
 //   people    with Show people on, each Home Assistant person found through
 //             the phone or tag they carry walks to it: their figure
-//             (figures["person.x"]) if they have one, a soft marker if not
-//             (what is someone's is drawn as them, not as a tag too). What
+//             (figures["person.x"]) if they have one, a soft marker if not,
+//             with their name over it and the name of what places them
+//             ("Sam · Keys", "Sam's phone": what is someone's is drawn as
+//             them, not as a tag too, and keeps its name on them). What
 //             each carries can be picked (settings.atlas_3d_carries, People
 //             & devices): picked, it is theirs, whatever the names say. One
 //             known only by its room, while they are home, stands in the
@@ -27,6 +29,8 @@
 //             apart from others there, dimmed, and their card says "room only"
 //   pinned    a tag pinned on the map (model.beacon_positions_m) stands at
 //             its pin, never wandering with each reading
+//   robots    a robovac's own tag (the snapshot's vacuum.tag_key, while it
+//             rides on it) is drawn as the robovac, not as a tag too
 //
 // Tags and people read the live snapshot Overview already reads, handed in
 // by the view (one read for both); with both off, nothing of it is read or
@@ -176,8 +180,10 @@ function vacuumItem(v, robot, name){
                  t("Hold it for its card")];
   if (pct !== null) lines.splice(1, 0, t("{n} % of this clean done", { n: pct }));
   const label = name || t("Robovac");
+  // Its own tag (the Beacon program's, while it rides on it: snapshot_builder.py) is drawn as it, not as a tag too.
+  const tag = typeof v.tag_key === "string" && v.tag_key ? v.tag_key : null;
   return { key: robot === "1" ? "vacuum" : `vacuum:${robot}`, kind: "beacon", recipe: null, floor_id: v.floor_id || null, x, y, z: 0.05, centre: true,
-           name: label, halo: haloOf(1), pct, badge: pct === null ? null : `${pct} %`,
+           name: label, halo: haloOf(1), pct, badge: pct === null ? null : `${pct} %`, tag,
            ...(robot !== "1" ? { robot } : {}), card: { title: label, lines } };
 }
 
@@ -378,11 +384,13 @@ export function wantedOf(d){
   }
   // The robot vacuum: drawn while its link is on, whatever people and tags show (the owner, 2026-11-24: its card
   // must always be one hold away).
-  for (const v of vacuumsOf(d.snapshot)) out.push(v);
+  const robots = vacuumsOf(d.snapshot);
+  for (const v of robots) out.push(v);
   if (!d.people && !d.tags) return out;
   const tracked = trackedOf(d.snapshot);
   const people = d.people ? peopleOf(d.states, tracked, d.carries) : [];
-  const theirs = new Set(people.filter(P => P.at).map(P => P.at.key));
+  // What is drawn as what carries it (a person, a robovac) is not drawn as a tag too.
+  const theirs = new Set([...people.filter(P => P.at).map(P => P.at.key), ...robots.map(v => v.tag).filter(Boolean)]);
   if (d.tags) {
     for (const o of tracked) {
       const r = lookOf(o.key), pin = pinOf(d.model, o.key);
@@ -417,9 +425,20 @@ export function wantedOf(d){
       stands.push(at);
     }
     out.push({ key: P.eid, kind: "person", figure: f, floor_id: at.floor_id, x: at.x, y: at.y, z: 0, centre: false,
-               dim: !!P.at.roomOnly, person: P });
+               dim: !!P.at.roomOnly, person: P, name: personName(P) });
   }
   return out;
+}
+
+/** The name over a person drawn: who they are and what places them, when the
+ *  views name that (a tag they would show as: named or identified), saying
+ *  no name twice: "Sam · Keys", "Sam's phone" (it says whose), "Sam". */
+export function personName(P){
+  const who = String(P.name || ""), what = P.at && P.at.shown ? String(P.at.label || "").trim() : "";
+  const words = (s) => low(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const mine = new Set(words(what)), whose = words(who);
+  if (!what || low(what) === low(who)) return who;
+  return whose.length && whose.every(w => mine.has(w)) ? what : `${who} · ${what}`;
 }
 
 /** Whose trail each drawn person or tag shows (want: wantedOf's), in a
@@ -538,6 +557,7 @@ export function createTrackedLayer(ctx){
     d.position.y = 0.015; d.renderOrder = 2;
     b.position.y = 1.15;
     g.add(d, b);
+    g.userData.size = { w: 0.64, d: 0.64, h: 1.25 };       // its disc and its ball: a name stands over it, as over a figure's head
     return g;
   }
   // What a tag or a scanner with no look is drawn as, its ring and its stem:
@@ -696,7 +716,8 @@ export function createTrackedLayer(ctx){
     // over it (the root is at the tag, its floor below it).
     I.down = F.fl.elev - y;
     foot(I);
-    if (I.name) I.name.sp.position.y = h + 0.06;
+    I.nameY = h + 0.06;
+    nameAt(I);
     pose(I, 0);
   }
   /** Where it stands and how it moves (t: ms). */
@@ -714,6 +735,7 @@ export function createTrackedLayer(ctx){
     I.root.position.copy(I.at).add(I.lift);
     I.root.rotation.y = I.yaw;
     if (I.lift.x || I.lift.z) foot(I);
+    if (I.nameLift.x || I.nameLift.z) nameAt(I);
     if (I.kind === "person" && I.body) {
       // A lifelike figure walks on its legs (the builders' poseFigure): a step as long as its stride, so its feet do
       // not slide, easing out of standing over its first steps and back into it over its last.
@@ -732,7 +754,26 @@ export function createTrackedLayer(ctx){
       I.body.g.rotation.z = I.walking ? 0.05 * Math.sin(Math.PI * 1.9 * s) : 0;
     }
   }
-  /** A tag's ring and stem, made once; its ring as wide as its spot is unsure. */
+  /** A name over what is drawn, I.nameLift (world: drawing only, the raised layer's) from its spot over it, in the
+   *  root's own turn. A tag's name rides its stem with it (I.lift); a person's moves on its own. */
+  function nameAt(I){
+    if (!I.name) return;
+    const L = I.nameLift, c = Math.cos(I.yaw), s = Math.sin(I.yaw);
+    I.name.sp.position.set(L.x * c - L.z * s, I.nameY + L.y, L.x * s + L.z * c);
+  }
+  /** Its name's pill (w.name), made again only when the words change; someone known only by their room, dimmed as
+   *  they are. */
+  function dressName(I, w){
+    // The robot vacuum's clean so far rides in its name's pill ("Robot vacuum · 42 %"), sized for a wall as names are.
+    const label = w.badge ? `${w.name} · ${w.badge}` : w.name;
+    if (!I.name || I.name.text !== label) {
+      dropName(I);
+      I.name = nameSprite(label);
+      I.root.add(I.name.sp);
+    }
+    I.name.mat.opacity = w.dim ? ROOM_ONLY_OPACITY : 1;
+  }
+  /** A tag's ring and stem, made once; its ring as wide as its spot is unsure. Its name over it. */
   function dressTag(I, w){
     const R = res();
     if (!I.halo) {
@@ -746,13 +787,7 @@ export function createTrackedLayer(ctx){
       I.root.add(I.stem);
     }
     I.halo.scale.set(w.halo, 1, w.halo);
-    // The robot vacuum's clean so far rides in its name's pill ("Robot vacuum · 42 %"), sized for a wall as names are.
-    const label = w.badge ? `${w.name} · ${w.badge}` : w.name;
-    if (!I.name || I.name.text !== label) {
-      dropName(I);
-      I.name = nameSprite(label);
-      I.root.add(I.name.sp);
-    }
+    dressName(I, w);
   }
   function dropTrails(){
     for (const m of trailMeshes) { if (m.parent) m.parent.remove(m); m.geometry.dispose(); }
@@ -900,6 +935,7 @@ export function createTrackedLayer(ctx){
         if (!I) {
           I = { key: w.key, kind: w.kind, root: new THREE.Group(), body: null, look: null, F: null, at: new THREE.Vector3(), to: new THREE.Vector3(),
                 yaw: 0, walking: false, walked: 0, placed: false, halo: null, stem: null, name: null, card: null, lift: new THREE.Vector3(), down: 0,
+                nameLift: new THREE.Vector3(), nameY: 0,
                 way: [], wayTo: null, mode: "stand", seat: null, sitK: 0, modeAt: null, stillReads: 0, idle: null, noSeat: false, seatDue: false, idleDue: false };
           I.root.name = "tracked:" + w.key; I.root.visible = !quietKinds.has(w.kind); items.set(w.key, I); changed = true;
         }
@@ -921,6 +957,8 @@ export function createTrackedLayer(ctx){
         }
         const before = drawnKey(I);
         if (w.kind === "beacon") dressTag(I, w);
+        else if (w.name) dressName(I, w);
+        else dropName(I);
         I.pinned = !!w.pinned;
         I.room = w.kind === "person" ? (w.person && w.person.at ? w.person.at.room || "" : "") : w.room || "";
         if (w.kind === "person" && w.person) {
@@ -983,25 +1021,35 @@ export function createTrackedLayer(ctx){
       }
       return 0;
     },
-    /** Is a tag on its stem drawn at all? */
-    get tagCount(){ let n = 0; for (const I of items.values()) if (I.kind === "beacon" && I.name && I.F) n++; return n; },
-    /** The tags on their stems, to keep clear of the words: the name and the
-     *  tag move up and down the stem together; on the move, they stay as they are. */
+    /** Is a name drawn at all (a tag's, a person's)? */
+    get tagCount(){ let n = 0; for (const I of items.values()) if (I.name && I.F) n++; return n; },
+    /** The names drawn, to keep clear of the words: a tag's name and the tag
+     *  move up and down its stem together; a person's name moves up and down
+     *  over them on its own (no lower than a tag's: 0.45 m over the floor),
+     *  they stay where they stand. On the move, they stay as they are. */
     raised(){
       const out = [];
       for (const I of items.values()) {
-        if (I.kind !== "beacon" || !I.name || !I.F) continue;
+        if (!I.name || !I.F) continue;
+        const px = LABEL_PX * (ctx.uiScale ? ctx.uiScale() : 1), F = I.F, above = !!(ctx.floorAbove && ctx.floorAbove(F));
+        const parts = [{ ox: 0, oy: -px / 2, w: px * I.name.sp.userData.aspect, h: px * 46 / 48, text: true }];
+        if (I.kind !== "beacon") {
+          const home = new THREE.Vector3(I.at.x, I.at.y + I.nameY, I.at.z);
+          out.push({ id: I.key, shown: shown(I), hold: I.walking, home, lift: I.nameLift, parts,
+                     minY: Math.min(home.y, F.fl.elev + 0.45), maxY: above ? Math.max(home.y, F.fl.elev + F.fl.h - 0.3) : Infinity,
+                     hides: () => false,
+                     set: (x, y, z) => { I.nameLift.set(x, y, z); nameAt(I); } });
+          continue;
+        }
         const S = I.body && I.body.g.userData && I.body.g.userData.size, h = (S ? S.h * I.body.g.scale.y : 0) + 0.06;
-        const px = LABEL_PX * (ctx.uiScale ? ctx.uiScale() : 1), F = I.F;
-        out.push({ id: I.key, shown: shown(I), hold: I.walking, home: new THREE.Vector3(I.at.x, I.at.y + h, I.at.z), lift: I.lift,
-                   parts: [{ ox: 0, oy: -px / 2, w: px * I.name.sp.userData.aspect, h: px * 46 / 48, text: true }],
-                   minY: F.fl.elev + 0.45 + h, maxY: ctx.floorAbove && ctx.floorAbove(F) ? F.fl.elev + F.fl.h - 0.3 + h : Infinity,
+        out.push({ id: I.key, shown: shown(I), hold: I.walking, home: new THREE.Vector3(I.at.x, I.at.y + h, I.at.z), lift: I.lift, parts,
+                   minY: F.fl.elev + 0.45 + h, maxY: above ? F.fl.elev + F.fl.h - 0.3 + h : Infinity,
                    hides: () => false,
                    set: (x, y, z) => { I.lift.set(x, y, z); pose(I, 0); foot(I); } });
       }
       return out;
     },
-    /** The words showing: tags' names. */
+    /** The words showing: the names of tags and people. */
     texts(){
       const out = [];
       for (const I of items.values()) if (I.name && shown(I)) out.push({ sprite: I.name.sp, tw: 1, th: 46 / 48, owner: I.key, id: `tag ${I.name.text}` });
@@ -1021,8 +1069,10 @@ export function createTrackedLayer(ctx){
         const at = new THREE.Vector3(0, h / 2, 0).applyMatrix4(I.root.matrixWorld);
         if (I.kind === "person") {
           const tall = Math.max(h, 1.2), pts = [0.15, 0.5, 0.85].map(k => new THREE.Vector3(0, tall * k, 0).applyMatrix4(I.root.matrixWorld));
-          // Their card hangs from their feet, so it never covers them.
-          out.push({ key: I.key, kind: "person", at, pts, live: () => I.at.clone(), name: null, namePx: null,
+          // Their card hangs from their feet, so it never covers them. A press on their name is theirs, as a tag's.
+          const name = I.name ? new THREE.Vector3().setFromMatrixPosition(I.name.sp.matrixWorld) : null;
+          out.push({ key: I.key, kind: "person", at, pts, live: () => I.at.clone(), name,
+                     namePx: I.name ? [LABEL_PX * I.name.sp.userData.aspect, LABEL_PX] : null,
                      label: `${I.card.title} · ${I.dim ? "room only" : "person"}`, card: I.card });
           continue;
         }

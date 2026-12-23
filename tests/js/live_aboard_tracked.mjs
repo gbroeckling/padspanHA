@@ -28,6 +28,11 @@
 //   both      both on: one read serves both, what is someone's is drawn as
 //             them (not as a tag too); tags off again, the tags go and the
 //             snapshot is read for people alone, no more often
+//   names     a person drawn is named in the tag's pill, with the name of
+//             what places them when the views name it (no name twice); it
+//             keeps clear of the words and a press on it is theirs, like a
+//             tag's; a
+//             robovac's own tag is drawn as the robovac, not beside it
 //
 // usage: live_aboard_tracked.mjs <www/padspan-ha dir>
 // prints one JSON line: { cases: {name: result}, failures: [...] }
@@ -150,6 +155,10 @@ await tryCase("on: Show people alone: a figure, and a marker for someone with no
     && g && !g.marker && g.at[0] === 3 && g.at[1] === 0 && g.at[2] === 3 && n && n.marker && n.at[0] === 6 && !item("person.visitor")
     && !s.tracked.some(x => x.kind === "beacon" || x.plain) && s.liveMs === 0, { tracked: s.tracked });
 });
+// A person's name keeps clear of the words on its own clock (live_aboard_raised.js; the names: cases): the walk is
+// measured with every name at its real height.
+slot._raised.disable(true);
+await settle();
 await tryCase("walk: someone moving walks there, facing the way, on the capped clock; then stops", async () => {
   snap = SNAP({ pixel: { x_m: 6, y_m: 3 } });                // three metres east
   poll();
@@ -221,6 +230,8 @@ await tryCase("walk: far away, or on another floor, they are there at once", asy
   snap = SNAP();
   poll(); await settle(4);
 });
+slot._raised.disable(false);
+await settle();
 await tryCase("reads: through the host no more often than it says; off, what was drawn goes", async () => {
   people = { read: async () => { fetches++; return snap; }, everyMs: 8000 };
   poll(); await settle(6);
@@ -331,6 +342,59 @@ await tryCase("both: one read serves both; what is someone's is drawn as them, n
     && within === 1 && fetches === 2, { drawn, within, fetches });
   people = null; tags = null;
   poll(); await settle(4);
+});
+// ── names: a person drawn keeps the name of what places them; a robovac's tag is the robovac ─────────────────────
+// A phone or tag that is someone's is drawn as them, not as a tag (both:): their name, and its name when the views name
+// it, stand over them in the tag's own pill, figure or soft marker alike, saying no name twice. The owner's house,
+// 2026-12-23: two carried iPhones were unnamed light-blue dots on the wall.
+await tryCase("names: each person drawn is named, with what places them when it is named, no name twice", async () => {
+  const want = (states, carries, s = SNAP()) => TR.wantedOf({ model: MODEL, looks: {}, figures: {}, snapshot: s, states, people: true, tags: true, carries });
+  const nameOf = (W, k) => { const w = W.find(x => x.key === k); return w ? w.name : undefined; };
+  const plain = want(STATES, null);
+  // Alex picked the keys (People & devices); Jordan's own tag is named for him; a tag named as its person.
+  const picked = want(STATES, { "person.alex": ["ble:keys"] });
+  const same = want({ ...STATES, "person.found": { state: "home", attributes: { friendly_name: "Found", device_trackers: [] } } }, null,
+    { objects: { list: [OBJ("ble:found", "ibeacon", 9, 4, { user_label: "found" })] } });
+  check("names: each person drawn is named, with what places them when it is named, no name twice",
+    // the phone behind Alex is no tag the views name (no label, not identified): his name alone
+    nameOf(plain, "person.alex") === "Alex" && nameOf(plain, "person.jordan") === "Jordan's watch"
+    && !plain.some(w => w.key === "beacon:ble:watch")
+    && nameOf(picked, "person.alex") === "Alex · Keys" && !picked.some(w => w.key === "beacon:ble:keys")
+    && nameOf(same, "person.found") === "Found"
+    && TR.personName({ name: "Mary Ann", at: { shown: true, label: "Mary's phone" } }) === "Mary Ann · Mary's phone"
+    && TR.personName({ name: "Zoë", at: { shown: true, label: "zoë’s iPhone" } }) === "zoë’s iPhone",
+    { plain: plain.map(w => [w.key, w.name]), picked: picked.map(w => [w.key, w.name]), same: same.map(w => [w.key, w.name]) });
+});
+await tryCase("names: drawn, a person's name is a pill over them that keeps clear of the words; a press on it is theirs", async () => {
+  snap = SNAP();
+  const reader = { snapshot: () => snap };
+  people = reader; tags = reader;
+  poll(); await settle();
+  await later(1000);                                       // a name that moved clear of a word has finished moving
+  const s = st(), alex = item("person.alex"), jordan = item("person.jordan"), ids = s.raised.items.map(x => x.id);
+  // A press on their name (a few px over its bottom middle) is theirs, as a press on a tag's name is the tag's.
+  const nm = slot._where({ trackedName: "person.jordan" }), hit = nm ? slot._pick(nm[0], nm[1] - 4) : null;
+  check("names: drawn, a person's name is a pill over them that keeps clear of the words; a press on it is theirs",
+    alex && !alex.marker && alex.name === "Alex" && jordan && jordan.marker && jordan.name === "Jordan's watch"
+    && ids.includes("person.alex") && ids.includes("person.jordan") && !item("beacon:ble:watch")
+    && jordan.card.title === "Jordan" && hit && hit.hit === "person.jordan" && s.liveMs === 0,
+    { alex, jordan, ids, nm, hit });
+  people = null; tags = null;
+  poll(); await settle(4);
+});
+await tryCase("names: a robovac's own tag is drawn as the robovac while it is placed, and as a tag when it is not", async () => {
+  const vac = { x_m: 12, y_m: 4, floor_id: "main", ts: Date.now() / 1000 };
+  const want = (s) => TR.wantedOf({ model: MODEL, looks: {}, figures: {}, snapshot: s, states: {}, people: false, tags: true });
+  const riding = want({ ...SNAP(), vacuum: { ...vac, tag_key: "ble:keys" } });
+  const own = want({ ...SNAP(), vacuum: vac });                          // no tag named for it: the tag stays a tag
+  const gone = want({ ...SNAP(), vacuum: { ...vac, x_m: null, tag_key: "ble:keys" } });   // no spot: no robovac drawn
+  const fleet = want({ ...SNAP(), vacuums: [{ ...vac, robot: "1", name: "P10" }, { ...vac, x_m: 2, robot: "2", name: "S5", tag_key: "ble:watch" }] });
+  const has = (W, k) => W.some(w => w.key === k);
+  check("names: a robovac's own tag is drawn as the robovac while it is placed, and as a tag when it is not",
+    has(riding, "vacuum") && !has(riding, "beacon:ble:keys") && has(own, "beacon:ble:keys")
+    && !has(gone, "vacuum") && has(gone, "beacon:ble:keys")
+    && has(fleet, "vacuum:2") && !has(fleet, "beacon:ble:watch") && has(fleet, "beacon:ble:keys"),
+    { riding: riding.map(w => w.key), own: own.map(w => w.key), gone: gone.map(w => w.key), fleet: fleet.map(w => w.key) });
 });
 // ── live: the view's own read clock (Mapping, where no poll rebuilds the card) ──
 await tryCase("live: showing with Show people on, the view reads by itself every everyMs; hidden, off, or the card gone, it stops", async () => {
