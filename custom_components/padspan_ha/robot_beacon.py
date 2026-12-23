@@ -2818,8 +2818,13 @@ class BeaconEngine:
                 await self.vs.async_save()
         if self.cfg().get("small_rooms") is not True:
             self._drop_room()
-        if "small_rooms" in changes and self.o is not None:
-            self.o["plan"] = None                        # its survey cells set aside or back (survey_kept): planned anew
+        if "small_rooms" in changes:
+            # The house's cells set aside or back (survey_kept, any robovac's switch): every clean going plans anew.
+            from .robot_fleet import loaded  # noqa: PLC0415 — it imports vacuum_import
+            for vs in [self.vs, *loaded(self.hass)]:
+                bk = getattr(vs, "_beacon", None)
+                if bk is not None and bk.o is not None:
+                    bk.o["plan"] = None
 
     # ── restart recovery ─────────────────────────────────────────────────────
 
@@ -3088,11 +3093,13 @@ class BeaconEngine:
         return (room, round(m2, 2)) if 0.0 < m2 <= ROOM_READ_M2 else None
 
     def _small_rooms_on(self) -> bool:
-        """robot.beacon.small_rooms on for any robovac of the house (robot_fleet.loaded, this one's own among them)."""
+        """robot.beacon.small_rooms on for any robovac of the house with its program on (robot_fleet.loaded, this one's
+        own among them): the card shows the switch only while the program is on, so one left on in a program turned
+        off sets nothing aside."""
         from .robot_fleet import loaded  # noqa: PLC0415 — it imports vacuum_import
         for vs in [self.vs, *loaded(self.hass)]:
             b = ((getattr(vs, "data", None) or {}).get("robot") or {}).get("beacon")
-            if isinstance(b, dict) and b.get("small_rooms") is True:
+            if isinstance(b, dict) and b.get("on") is True and b.get("small_rooms") is True:
                 return True
         return False
 

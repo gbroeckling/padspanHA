@@ -994,6 +994,53 @@ def test_a_packet_at_the_boundary_of_two_rooms_counts_in_the_first_alone():
     assert a["packets"] == {"rx1": [-60.0, -61.0]} and b["packets"] == {"rx1": [-62.0]}
 
 
+def _robovac_2(rig: Rig, monkeypatch, beacon: dict, engine=None):
+    """A second robovac in the house (robot_fleet.loaded), its program's settings these."""
+    from custom_components.padspan_ha import robot_fleet
+    from custom_components.padspan_ha import vacuum_import as VI
+    vs2 = VI.VacuumStore.__new__(VI.VacuumStore)
+    vs2.hass, vs2.data, vs2.robot_id = rig.hass, VI._default_data(), "2"
+    vs2.data["robot"]["beacon"] = dict(beacon)
+    if engine is not None:
+        vs2._beacon = engine
+    monkeypatch.setattr(robot_fleet, "loaded", lambda hass: [rig.vs, vs2])
+    return vs2
+
+
+async def test_a_robovac_whose_program_is_off_sets_no_cell_aside(rig, monkeypatch):
+    """The card shows "Also read small rooms" only while the program is on: one left on in a program turned off sets
+    nothing aside for the house."""
+    rig.cfg["small_rooms"] = False
+    vs2 = _robovac_2(rig, monkeypatch, {"on": False, "small_rooms": True})
+    cells = [_cell(PANTRY_CELL, "Pantry", 1), _cell(KITCHEN_CELL, "Kitchen", 2)]
+    assert rig.eng._small_rooms_on() is False and rig.eng.survey_kept(cells, FLOOR) == cells
+    vs2.data["robot"]["beacon"]["on"] = True
+    assert rig.eng._small_rooms_on() is True and [c["id"] for c in rig.eng.survey_kept(cells, FLOOR)] == [KITCHEN_CELL]
+    rig.cfg.update(on=False, small_rooms=True)                  # this robovac's own, its program off: the same
+    vs2.data["robot"]["beacon"]["small_rooms"] = False
+    assert rig.eng._small_rooms_on() is False
+
+
+async def test_with_robovac_2_reading_small_rooms_robovac_1s_still_by_the_next_rooms_spot_is_a_point(monkeypatch,
+                                                                                                    tmp_path):
+    """Robovac 1's switch off, robovac 2's on: the house's cells are set aside, and robovac 1's natural still in the
+    Pantry 0.5 m from the Hall's cell is no "survey" refusal either."""
+    rig = _small_room_rig(monkeypatch, tmp_path, False)
+    _robovac_2(rig, monkeypatch, {"on": True, "small_rooms": True})
+    out = await _still_at(rig, 6.75, 1.75)
+    assert rig.store.data["added"][out["id"]]["why"] == {"added": 1} and len(rig.cal.points) == 1
+    assert await _room_reads(rig) == []                         # robovac 1 reads no room: its own switch is off
+
+
+async def test_a_switch_changed_on_one_robovac_replans_every_robovacs_open_clean(rig, monkeypatch):
+    other = SimpleNamespace(o={"plan": {"by_id": {}}})          # robovac 2's engine, a clean going
+    _robovac_2(rig, monkeypatch, {"on": True}, engine=other)
+    await _clean(rig, 2)
+    rig.eng.o["plan"] = {"by_id": {}}
+    await rig.eng.async_set({"small_rooms": False})
+    assert rig.eng.o["plan"] is None and other.o["plan"] is None
+
+
 # ── after a restart ─────────────────────────────────────────────────────────────────────────────────────────────
 
 async def test_a_clean_cut_by_a_restart_still_gives_its_room_reading_its_point(rig):
