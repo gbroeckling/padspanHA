@@ -1,0 +1,5 @@
+# Calibration points change only after a backup
+
+### Fixed
+- **The Radio verifier's Remove takes a backup first, and its Undo survives a closed tab.** "Remove this check" and "Remove them" deleted calibration points with no backup. Their Undo lived only in the open page: it saved each check again under a new id, and lost the readings of a receiver you had disabled since. Now a check removed or moved goes through one way on the server. It takes a backup of calibration first and changes nothing without one. Undo puts each check back exactly as it was, with the same id and every reading. If you close the page, the card offers that Undo again the next time you open it.
+- **Five more tools that change your calibration points now take a backup first.** Replace a receiver's readings with another's, shift a receiver's readings after an antenna change, remove a room's walk, replace a room's walk, and reset a receiver all changed your points with no backup. Each now takes a backup of calibration first, so you can get your points back from Backup and restore. If the backup can't be written, nothing is changed and you are told why.

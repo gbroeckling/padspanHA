@@ -28,7 +28,9 @@
 // it for this view.
 // Every change here is the owner's press, with an Undo: a receiver disabled (Overview's "Disabled"), its dot nudged or
 // moved (fabric_scanners_place, after a backup of the fabric), two dots swapped, a check removed, the checks at a moved
-// receiver's old spot moved with it or removed.
+// receiver's old spot moved with it or removed. A check removed or moved goes through the server's one way to change
+// points (calibration_remove_checks, calibration_move_points: a backup of calibration first), and its Undo is kept
+// there (calibration_change_undo): each check back as it was stored, offered again after the tab was closed.
 const _q = new URL(import.meta.url).search;
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
 const { t, tn } = await import(`./i18n.js${_q}`)
@@ -257,6 +259,13 @@ function _entry(p) {
   return { x_m: p.x_m, y_m: p.y_m, floor_id: p.floor_id, ...(_num(p.z_m) ? { z_m: p.z_m } : {}) };
 }
 
+/** The newest change the verifier made to its checks (calibration_get's changes), when it is not undone yet. */
+export function lastChange(changes) {
+  const mine = (changes || []).filter(c => c && c.by === "radio_verifier");
+  const c = mine[mine.length - 1];
+  return c && !c.done && ((c.removed || []).length || (c.moved || []).length) ? c : null;
+}
+
 /** The verifier's checks still at a moved receiver's old spot: {items, points, canMove} or null. items: [{source,
  *  from, to}] (to null: off the plan). They can move with it only on its own floor. */
 export function oldChecks(points, items) {
@@ -343,6 +352,16 @@ export function renderVerifier(ctx, el, cs, calData, h) {
   card.appendChild(el("div", { class: "h2" }, [t("Radio verifier") + " ", ctx.helpers.helpBtn ? ctx.helpers.helpBtn("calibration_radios") : ""]));
   card.appendChild(el("div", { style: "font-size:12px;color:#94a3b8;line-height:1.5;margin-bottom:8px" },
     t("Tap a radio on the plan or in the list. Hold the phone as close to it as you can, press Start and keep the phone still there for {s} seconds.", { s: VERIFY_S })));
+  // The last change to the checks made here, its Undo kept on the server: offered again once the card showing it is gone.
+  const kept = lastChange(calData.changes);
+  if (kept && !(v.moved && v.moved.change === kept.id) && !(v.result && v.result.change === kept.id)) {
+    const row = el("div", { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;font-size:12px;color:#94a3b8" });
+    row.appendChild(el("span", {}, kept.removed.length
+      ? tn(kept.removed.length, "Your last change here removed {n} check.", "Your last change here removed {n} checks.")
+      : tn(kept.moved.length, "Your last change here moved {n} check.", "Your last change here moved {n} checks.")));
+    row.appendChild(el("button", { class: "btn inline", onclick: () => _undoKept(ctx, v, h, kept.id) }, t("Undo")));
+    card.appendChild(row);
+  }
   if (floors.length > 1) {
     const row = el("div", { style: "display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px" });
     for (const f of floors) {
@@ -733,19 +752,20 @@ function _movedBox(ctx, el, v, h, line, btn) {
   }
   box.appendChild(line(tn(m.points.length, "{n} check is at its old spot.", "{n} checks are at its old spot."), AMBER));
   if (m.canMove) row.appendChild(btn(t("Move them with it"), go(async () => {
-    const moves = {}, back = {};
+    const moves = {};
     for (const p of m.points) {
       const i = m.items.find(x => x.source === p.receiver_check.source);
       moves[p.id] = [p.x_m + i.to.x_m - i.from.x_m, p.y_m + i.to.y_m - i.from.y_m];
-      back[p.id] = [p.x_m, p.y_m];
     }
-    await ctx.actions.wsCall("padspan_ha/calibration_move_points", { moves, sources: m.items.map(i => i.source) });
-    m.back = back;
+    const out = await ctx.actions.wsCall("padspan_ha/calibration_move_points", { moves, sources: m.items.map(i => i.source) });
+    m.change = out && out.change_id;
     m.did = "moved";
     ctx.state.calibration = await ctx.actions.calibrationGet();
   })));
   row.appendChild(btn(t("Remove them"), go(async () => {
-    for (const p of m.points) await ctx.actions.calibrationDeletePoint(p.id);
+    const out = await ctx.actions.wsCall("padspan_ha/calibration_remove_checks",
+      { point_ids: m.points.map(p => p.id), sources: m.items.map(i => i.source) });
+    m.change = out && out.change_id;
     m.did = "removed";
     _count(ctx, h, "check_removed");
     ctx.state.calibration = await ctx.actions.calibrationGet();
@@ -755,28 +775,36 @@ function _movedBox(ctx, el, v, h, line, btn) {
   return box;
 }
 
-// The checks' change taken back: moved back, or saved again as they were (each with a new id).
+// The checks' change taken back on the server (calibration_change_undo): moved back, or each put back as it was stored.
 async function _undoChecks(ctx, v) {
   const m = v.moved;
-  if (m.did === "moved") await ctx.actions.wsCall("padspan_ha/calibration_move_points", { moves: m.back, sources: m.items.map(i => i.source) });
-  else if (m.did === "removed") for (const p of m.points) await ctx.actions.calibrationSavePoint(_resave(p));
+  if (m.change) await ctx.actions.wsCall("padspan_ha/calibration_change_undo", { change_id: m.change });
   ctx.state.calibration = await ctx.actions.calibrationGet();
   v.moved = oldChecks(ctx.state.calibration.points, m.items);
   if (v.moved) v.moved.on = m.on;
 }
 
-// A stored point as calibration_save_point takes it again (the store gives it a new id; its readings, place, room,
-// label, date and check record as they were).
-function _resave(p) {
-  const { id: _id, ids: _ids, ...rest } = p;
-  return rest;
+// The last change kept on the server, undone from the line above the plan.
+async function _undoKept(ctx, v, h, id) {
+  if (v.busy) return;
+  v.busy = true;
+  try {
+    await ctx.actions.wsCall("padspan_ha/calibration_change_undo", { change_id: id });
+    _count(ctx, h, "undone");
+    ctx.state.calibration = await ctx.actions.calibrationGet();
+  } catch (e) {
+    ctx.toast(t("Could not change the checks: {why}", { why: ctx.helpers.errorText(e) }), true);
+  }
+  v.busy = false;
+  ctx.actions.renderRooms();
 }
 
 async function _removeCheck(ctx, v, h, res) {
   if (v.busy || !res.point) return;
   v.busy = true;
   try {
-    await ctx.actions.calibrationDeletePoint(res.point.id);
+    const out = await ctx.actions.wsCall("padspan_ha/calibration_remove_checks", { point_ids: [res.point.id], sources: [res.source] });
+    res.change = out && out.change_id;
     res.removed = true;
     _count(ctx, h, "check_removed");
     ctx.state.calibration = await ctx.actions.calibrationGet();
@@ -791,8 +819,9 @@ async function _restoreCheck(ctx, v, h, res) {
   if (v.busy || !res.point) return;
   v.busy = true;
   try {
-    const out = await ctx.actions.calibrationSavePoint(_resave(res.point));
-    res.point = (out && out.point) || res.point;
+    // Back as it was stored, its id too.
+    await ctx.actions.wsCall("padspan_ha/calibration_change_undo", { change_id: res.change });
+    res.change = null;
     res.removed = false;
     _count(ctx, h, "undone");
     ctx.state.calibration = await ctx.actions.calibrationGet();

@@ -592,5 +592,7 @@
 "Points go where you tap on the outline of the floor's plan, without a room. Draw the floor's rooms in Mapping so each point knows its room.": "Les points vont là où vous touchez le contour du plan de l’étage, sans pièce. Dessinez les pièces de l’étage dans Plans pour que chaque point connaisse sa pièce.",
 "Floor drawn: its rooms, or a plan with a scale": "Étage dessiné : ses pièces, ou un plan à l’échelle",
 "{n} of this floor's points have no place in metres": {"one": "1 point de cet étage n’a pas de position en mètres", "other": "{n} points de cet étage n’ont pas de position en mètres"},
-"The floor was changed while this point was collected, so it can't be saved on this one. Go back to {floor} in Beacon and floor to save it, or discard it.": "L’étage a changé pendant la collecte de ce point, il ne peut donc pas être enregistré sur celui-ci. Revenez à {floor} dans « Balise et étage » pour l’enregistrer, ou abandonnez-le."
+"The floor was changed while this point was collected, so it can't be saved on this one. Go back to {floor} in Beacon and floor to save it, or discard it.": "L’étage a changé pendant la collecte de ce point, il ne peut donc pas être enregistré sur celui-ci. Revenez à {floor} dans « Balise et étage » pour l’enregistrer, ou abandonnez-le.",
+"Your last change here removed {n} checks.": {"one": "Votre dernière modification ici a supprimé {n} vérification.", "other": "Votre dernière modification ici a supprimé {n} vérifications."},
+"Your last change here moved {n} checks.": {"one": "Votre dernière modification ici a déplacé {n} vérification.", "other": "Votre dernière modification ici a déplacé {n} vérifications."}
 }

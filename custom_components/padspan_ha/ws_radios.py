@@ -27,7 +27,7 @@ from .const import (
     DATA_ADAPTIVE,
 )
 from .bluetooth_live import get_bluetooth_live
-from .ws_calibration import _get_cal_store
+from .ws_calibration import _get_cal_store, _holds
 from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security, trims_for, unhidden_for, hider_for, radio_slug, _TRIM_HIDDEN_RE, STALE_STAND_IN_MESSAGE, _invalidate_snapshot_cache, RadioDeviceIndex, finite_float, id_text
 from .util import ha_device_config_entries
 from .quiet_errors import note as _quiet_error
@@ -247,6 +247,21 @@ async def ws_radio_reset(hass: HomeAssistant, connection, msg) -> None:
 
     summary: dict = {}
 
+    # Its readings leave every calibration point (and a point left with none goes): a calibration backup first, before
+    # anything here is reset, so a reset is never half made. None: nothing is reset.
+    from .calibration_store import PointsChangeRefused  # noqa: PLC0415
+    try:
+        cal = await _get_cal_store(hass)
+    except Exception as err:  # noqa: BLE001 — as before: the rest is reset, calibration's part says it failed
+        _LOGGER.warning("Radio reset: calibration could not be read: %s", err)
+        cal = None
+    if cal is not None and _holds(cal, source):
+        try:
+            await cal.async_backup_first(f"Before the receiver {source} was reset")
+        except PointsChangeRefused:
+            connection.send_error(msg["id"], "backup_failed", "The safety backup couldn't be made, so nothing was reset.")
+            return
+
     # 1. Settings — pop from scanner_offsets, lost_radios, disabled_radios
     st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
     if st:
@@ -278,7 +293,6 @@ async def ws_radio_reset(hass: HomeAssistant, connection, msg) -> None:
 
     # 3. Calibration — remove scanner readings + prune empty points
     try:
-        cal = await _get_cal_store(hass)
         cal_result = await cal.async_remove_scanner(source)
         summary["calibration"] = cal_result
     except Exception as err:

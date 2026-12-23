@@ -142,6 +142,8 @@ from .ws_calibration import (  # noqa: F401  (re-exported: registration, tests, 
     ws_calibration_save_point,
     ws_calibration_swap_radio,
     ws_calibration_move_points,
+    ws_calibration_remove_checks,
+    ws_calibration_change_undo,
     ws_object_evict,
 )
 from .ws_radios import (  # noqa: F401  (re-exported: registration, tests, callers)
@@ -397,6 +399,8 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_calibration_retrain_rf)
     websocket_api.async_register_command(hass, ws_calibration_swap_radio)
     websocket_api.async_register_command(hass, ws_calibration_move_points)
+    websocket_api.async_register_command(hass, ws_calibration_remove_checks)
+    websocket_api.async_register_command(hass, ws_calibration_change_undo)
     websocket_api.async_register_command(hass, ws_calibration_relearn_radio)
     websocket_api.async_register_command(hass, ws_calibration_beacon_profiles)
     websocket_api.async_register_command(hass, ws_calibration_health_check)

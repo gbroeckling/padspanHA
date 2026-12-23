@@ -190,7 +190,7 @@ Anfrage ablehnen. Das sind die eigenen Befehle des Panels, keine stabile öffent
 Sie ändern sich zwischen Versionen. Für Automationen nimm die Entitäten, Dienste und Ereignisse aus
 <a href="/manual/home-assistant-reference/de/">Kapitel 14</a>. Mehr: <a href="https://github.com/gbroeckling/padspanHA/blob/main/docs/02_WEBSOCKET_API.md">Websocket API</a>.</p>
 <p>Die folgende Tabelle ist englisch: Sie entsteht direkt aus PadSpans Code.</p>
-<p>359 commands. Each takes <code>id</code> and <code>type</code> as well; a field marked (optional) may be left out.</p>
+<p>361 commands. Each takes <code>id</code> and <code>type</code> as well; a field marked (optional) may be left out.</p>
 <div style="overflow-x:auto">
 <table>
   <tr><th>Command</th><th>Fields</th><th>Administrator</th><th>Module</th><th>What it does (its handler's first sentence, or a line written for this table)</th></tr>
@@ -212,14 +212,16 @@ Sie ändern sich zwischen Versionen. Für Automationen nimm die Entitäten, Dien
   <tr><td><code>padspan_ha/c4local_status</code></td><td>–</td><td>always</td><td><code>c4local_install.py</code></td><td>Settings' OS 2 Local for Control4 card and the Overview's offer: what is there now (reads only).</td></tr>
   <tr><td><code>padspan_ha/c4local_undo</code></td><td>–</td><td>always</td><td><code>c4local_install.py</code></td><td>Undo (pressed by an administrator): never locked behind the licence.</td></tr>
   <tr><td><code>padspan_ha/calibration_beacon_profiles</code></td><td>–</td><td>–</td><td><code>ws_calibration.py</code></td><td>Compute per-beacon signal profiles grouped by model.</td></tr>
+  <tr><td><code>padspan_ha/calibration_change_undo</code></td><td><code>change_id</code></td><td>with Enhanced security</td><td><code>ws_calibration.py</code></td><td>Puts back a change of calibration points made by a press (a check moved or removed): each point exactly as it was stored, after a backup.</td></tr>
   <tr><td><code>padspan_ha/calibration_clear</code></td><td>–</td><td>always</td><td><code>ws_calibration.py</code></td><td>Delete all calibration points and reset the model.</td></tr>
   <tr><td><code>padspan_ha/calibration_clear_map</code></td><td><code>map_id</code></td><td>always</td><td><code>ws_calibration.py</code></td><td>Delete all calibration points collected on a specific map.</td></tr>
   <tr><td><code>padspan_ha/calibration_compute_model</code></td><td>–</td><td>with Enhanced security</td><td><code>ws_calibration.py</code></td><td>Trigger full calibration model recomputation.</td></tr>
   <tr><td><code>padspan_ha/calibration_delete_point</code></td><td><code>point_id</code></td><td>with Enhanced security</td><td><code>ws_calibration.py</code></td><td>Delete a single calibration point by ID.</td></tr>
   <tr><td><code>padspan_ha/calibration_get</code></td><td>–</td><td>–</td><td><code>ws_calibration.py</code></td><td>Return all calibration points and the cached model stats.</td></tr>
   <tr><td><code>padspan_ha/calibration_health_check</code></td><td>–</td><td>–</td><td><code>ws_calibration.py</code></td><td>Analyse calibration data quality for the Health Reminder notification.</td></tr>
-  <tr><td><code>padspan_ha/calibration_move_points</code></td><td><code>moves</code>, <code>sources</code></td><td>with Enhanced security</td><td><code>ws_calibration.py</code></td><td>Calibration's Radio verifier: moves its own checks of a moved receiver with it (or back, for Undo), after a backup of the calibration points.</td></tr>
+  <tr><td><code>padspan_ha/calibration_move_points</code></td><td><code>moves</code>, <code>sources</code></td><td>with Enhanced security</td><td><code>ws_calibration.py</code></td><td>Calibration's Radio verifier: moves its own checks of a moved receiver with it, after a backup of the calibration points; its Undo is kept on the server.</td></tr>
   <tr><td><code>padspan_ha/calibration_relearn_radio</code></td><td><code>source</code>, <code>gain_db</code></td><td>with Enhanced security</td><td><code>ws_calibration.py</code></td><td>Shift stored RSSI readings for a scanner after an antenna upgrade/downgrade.</td></tr>
+  <tr><td><code>padspan_ha/calibration_remove_checks</code></td><td><code>point_ids</code>, <code>sources</code></td><td>with Enhanced security</td><td><code>ws_calibration.py</code></td><td>Calibration's Radio verifier: removes its own checks of the receivers named, after a backup of the calibration points; its Undo is kept on the server.</td></tr>
   <tr><td><code>padspan_ha/calibration_retrain_rf</code></td><td>–</td><td>with Enhanced security</td><td><code>ws_calibration.py</code></td><td>Force retrain the Random Forest model (picks up metre-space data).</td></tr>
   <tr><td><code>padspan_ha/calibration_room_walk_preview</code></td><td><code>room</code>, <code>polls</code></td><td>with Enhanced security</td><td><code>ws_calibration.py</code></td><td>Walk a room: the summary shown before Save (room_walk.py).</td></tr>
   <tr><td><code>padspan_ha/calibration_room_walk_remove</code></td><td><code>room</code></td><td>with Enhanced security</td><td><code>ws_calibration.py</code></td><td>Remove one room's walk (its room_walk points only).</td></tr>
