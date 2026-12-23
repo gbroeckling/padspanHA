@@ -397,18 +397,20 @@ async def ws_calibration_room_walk_save(hass: HomeAssistant, connection, msg) ->
     if centre is None:
         connection.send_error(msg["id"], "no_room", "This room has no shape in the floor plan yet.")
         return
-    frac = None
-    if mdl and msg["map_id"] and hasattr(mdl, "metres_to_map_frac"):
-        frac = mdl.metres_to_map_frac(centre[0], centre[1], msg["map_id"])
-        # Only a plan whose picture holds the room's middle keeps the walk (calibration.js _planFrac's rule); else it
-        # is kept in metres alone, never on that plan with its place pulled to the picture's edge.
-        if frac and not (0 <= frac[0] <= 1 and 0 <= frac[1] <= 1):
-            frac = None
+    # The plan the walk is also kept on: of the room's floor's plans, one whose picture holds the room's middle, the
+    # room's own plan first, then the picked one (room_walk.plan_frac, calibration.js _planFrac's rule); none: the
+    # walk is kept in metres alone, never on a plan with its place pulled to the picture's edge.
+    on_plan = None
+    if mdl and hasattr(mdl, "metres_to_map_frac"):
+        ms = hass.data.get(DOMAIN, {}).get(DATA_MAPS)
+        on_plan = _rw.plan_frac(ms.list_maps() if ms is not None and hasattr(ms, "list_maps") else [],
+                                mdl.metres_to_map_frac, str(geo.get("floor_id") or DEFAULT_FLOOR_ID),
+                                centre[0], centre[1], msg["room"], msg["map_id"])
     slices = _rw.slice_readings(polls)
     per_s = max(5, int(msg["duration_s"]) // max(1, len(slices)))
     pts = [{
-        "map_id": msg["map_id"] if frac else "", "x_frac": frac[0] if frac else 0.5,
-        "y_frac": frac[1] if frac else 0.5, "x_m": centre[0], "y_m": centre[1],
+        "map_id": on_plan[0] if on_plan else "", "x_frac": on_plan[1] if on_plan else 0.5,
+        "y_frac": on_plan[2] if on_plan else 0.5, "x_m": centre[0], "y_m": centre[1],
         "floor_id": str(geo.get("floor_id") or ""), "device_id": msg["device_id"],
         "duration_s": per_s, "scanner_readings": readings,
     } for readings in slices]

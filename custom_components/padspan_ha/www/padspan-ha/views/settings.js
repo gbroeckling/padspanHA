@@ -82,6 +82,8 @@ const { t, tn, currentLanguage } = await import(`./i18n.js${new URL(import.meta.
 // The one floor drawing (robovac_link.js houseSvg: Calibration's and the robovac card's too), in metres: the Scanner
 // Map draws each floor from its traced rooms, never a plan's picture (the owner, 2026-12-22).
 const FD = await import(`./robovac_link.js${new URL(import.meta.url).search}`);
+// A floor's rooms traced only on its plans, in metres, drawn with the rest (plan_viewer.js floorRooms: Calibration's).
+const PV = await import(`./plan_viewer.js${new URL(import.meta.url).search}`);
 // A Pro price with about what it is in euros and US dollars after it, in the panel's language (editions.js withAbout).
 const aboutPrice = (price) => withAbout(price, currentLanguage());
 
@@ -528,8 +530,9 @@ function _scannerMap(ctx, el, haFloors){
         tn(nScan, "{n} scanner", "{n} scanners")),
     ]));
 
-    // The floor drawn from its traced rooms, with a marker at each estimate (metres)
-    const rooms = FD.roomShapes(ctx.state.model?.room_geometry_m, floorId);
+    // The floor drawn from its traced rooms (those still on a plan only too, as Calibration draws them), with a marker
+    // at each estimate (metres)
+    const rooms = FD.roomShapes(PV.floorRooms(ctx.state.model, maps, floorId), floorId);
     const vb = FD.viewBox(rooms, null, null, mapRadios.map(r => [r.x_m, r.y_m]));
     const n = FD.q;
     const html = FD.houseSvg(rooms, vb, (u) => {
@@ -633,6 +636,14 @@ function _scannerMap(ctx, el, haFloors){
       clearRow.appendChild(clearBtnWrap);
       clearRow.appendChild(clearStatusEl);
       mapCard.appendChild(clearRow);
+    }
+    // This floor's points kept in metres alone, on no plan (off every plan's picture, the robovac's, a pinned beacon's):
+    // no plan's Clear above takes them. Said with their count and what does; nothing more is offered here.
+    const metresOnly = (calData.points || []).filter(p => !p.map_id && p.floor_id === floorId).length;
+    if(metresOnly){
+      mapCard.appendChild(el("div",{"data-scanner-metres-only":String(metresOnly),class:"muted",style:"font-size:10px;margin-top:8px;padding-top:8px;border-top:1px solid #1b3526;line-height:1.5"},
+        tn(metresOnly, "1 point on this floor is kept in metres only, on no plan, so no Clear above removes it: Calibration → Model's Clear All, or its Delete in the points list there, does.",
+          "{n} points on this floor are kept in metres only, on no plan, so no Clear above removes them: Calibration → Model's Clear All, or each one's Delete in the points list there, does.")));
     }
 
     wrap.appendChild(mapCard);

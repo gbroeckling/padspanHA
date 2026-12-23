@@ -12,6 +12,8 @@ const { attachPanZoom } = await import(`./pan_zoom.js${new URL(import.meta.url).
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
 // The one floor drawing (robovac_link.js houseSvg: the Radio verifier's and the robovac card's too), in metres.
 const FD = await import(`./robovac_link.js${new URL(import.meta.url).search}`);
+// A floor's plans with a scale, and its rooms traced only on them, in metres (Settings → Scanner Map draws with it too).
+const PV = await import(`./plan_viewer.js${new URL(import.meta.url).search}`);
 
 // A tall floor fits the window instead of filling the card. Only the box's size
 // changes: its shape stays the drawing's, and a tap is found on the drawing's
@@ -287,8 +289,8 @@ function _walkTab(ctx, el, cs, calData) {
 // ctx.state._calibWizard = { step } while open; falsy means closed.
 // A calibration point is a spot on the floor in metres. Pin & Listen and Roam
 // place it on the floor drawn from its traced rooms (model room_geometry_m),
-// never on a plan's picture. A floor whose rooms are traced on its plans but
-// not yet on the map of the house is drawn from those traces, and one with a
+// never on a plan's picture. Rooms traced on a floor's plans but not yet on
+// the map of the house are drawn from those traces, and a floor with a
 // plan that has a scale but no room yet from that plan's outline: wherever
 // 0.38.370 let a point go (a plan with a scale), one still goes. A floor with
 // neither has nowhere to place one, so that is checked BEFORE anyone stands
@@ -305,7 +307,8 @@ function _floorDrawn(ctx, floorId) {
 
 // What Calibration says of a floor with no room on the map of the house (null:
 // it has some, or no model yet). Its rooms traced on a plan: "Put it on the
-// map", the Setup Wizard's Finish step on that plan, which copies them there.
+// map", the Setup Wizard's Finish step on that plan, which copies them there;
+// traced on a plan with no scale: "Measure", the wizard's scale step on it.
 // A plan with a scale and no room: draw them (the wizard's rooms step). Neither:
 // no point can go on it (calib_floor_no_rooms), and the button opens the
 // wizard's scale step on its plan (then its rooms), its plan step on a floor
@@ -325,14 +328,15 @@ function _noRoomsCard(ctx, el, cs) {
     cs._noRoomsSeen = floorId;
     ctx.actions.telemetryEvent("calib_floor_no_rooms");
   }
-  // Points go on the traces only where their plan has a scale (_floorRooms).
+  // Points go on the traces only where their plan has a scale (_floorRooms); one with none is measured first (the
+  // wizard's scale step, then its rooms and Finish), as Finish can't put rooms with no metres on the map.
   const asTraced = !!traced && measured.includes(traced);
   const colour = (traced ? asTraced : can) ? "#60a5fa" : "#f59e0b";
   const [title, text, go, step] = traced
     ? [t("This floor's rooms are traced on the plan but not on the map of your house yet"),
        asTraced ? t("Until then, points go on the rooms as traced on the plan. Put them on the map of your house, which the Overview, the Atlas and positioning draw from, in Mapping's set-up (its Finish step).")
-           : t("A calibration point is a spot in one of the floor's rooms, in metres: put them on the map of your house in Mapping's set-up (its Finish step), then come back here."),
-       t("Put it on the map →"), 5]
+           : t("A calibration point is a spot in one of the floor's rooms, in metres, and the plan they are traced on has no scale yet. Measure it in Mapping's set-up, then put its rooms on the map of your house (its Finish step)."),
+       asTraced ? t("Put it on the map →") : t("Measure →"), asTraced ? 5 : 2]
     : [t("This floor has no rooms drawn yet"),
        can ? t("Points go where you tap on the outline of the floor's plan, without a room. Draw the floor's rooms in Mapping so each point knows its room.")
            : t("A calibration point is a spot in one of this floor's rooms, in metres. Draw the floor's rooms in Mapping, then come back here."),
@@ -375,28 +379,14 @@ function _floorPoints(ctx, pts, floorId) {
 
 /** The floor's plans with a scale: a placement that converts to metres (a LiDAR scan's too). */
 function _measuredPlans(ctx, floorId) {
-  const tfs = ctx.state.model?.map_transforms || {};
-  return (ctx.state.maps?.list || []).filter(m => m && tfs[m.id] && String(m.floor_id || "main") === floorId
-    && metresToMapFrac(tfs[m.id], 0, 0));
+  return PV.measuredPlans(ctx.state.model, ctx.state.maps?.list, floorId);
 }
 
-/** The floor's rooms (FD.roomShapes): the map of the house's; with none there, the rooms traced on its plans with a
- *  scale, in metres through each plan's placement (the first plan of each name), the arithmetic "Put it on the map"
- *  writes them with (fabric_truth._bounds_to_geo). */
+/** The floor's rooms (FD.roomShapes): the map of the house's, and those traced only on its plans with a scale, in
+ *  metres as "Put it on the map" would write them (plan_viewer.js floorRooms): on a floor partly put on the map, a
+ *  tap in a room still on its plan only is in that room. */
 function _floorRooms(ctx, floorId) {
-  const house = FD.roomShapes(ctx.state.model?.room_geometry_m, floorId);
-  if (house.length) return house;
-  const tfs = ctx.state.model?.map_transforms || {}, geo = {};
-  for (const m of _measuredPlans(ctx, floorId)) {
-    const tf = tfs[m.id], k = (Number(tf.scale_x_m) + Number(tf.scale_y_m)) / 2;
-    for (const [name, b] of Object.entries(m.room_bounds || {})) {
-      if (geo[name] || !b || typeof b !== "object") continue;
-      const c = b.type === "circle" ? mapFracToMetres(tf, Number(b.cx), Number(b.cy)) : null;
-      geo[name] = c ? { floor_id: floorId, type: "circle", cx_m: c[0], cy_m: c[1], r_m: Math.max(0.1, Number(b.r) * k) }
-        : { floor_id: floorId, points_m: (Array.isArray(b.points) ? b.points : []).map(p => mapFracToMetres(tf, Number(p[0]), Number(p[1]))) };
-    }
-  }
-  return FD.roomShapes(geo, floorId);
+  return FD.roomShapes(PV.floorRooms(ctx.state.model, ctx.state.maps?.list, floorId), floorId);
 }
 
 /** A floor's drawing: its rooms (_floorRooms), the drawing's box in metres vb holding every spot of `extra`, vbH (its
@@ -1240,11 +1230,12 @@ function _setup(ctx, el, cs, calData) {
   // Progress summary
   const pts = calData.points || [];
   if (pts.length) {
-    const mapIds = [...new Set(pts.map(p => p.map_id))];
+    // The plans the points are kept on; one kept in metres alone (no plan) is on none.
+    const mapIds = [...new Set(pts.map(p => p.map_id).filter(Boolean))];
     wrap.appendChild(el("div", { class: "card" }, [
       el("div", { style: "font-weight:700;font-size:14px;margin-bottom:6px" }, t("Calibration Progress")),
       el("div", { style: "font-size:13px;color:#94a3b8" },
-        tn(pts.length, "1 point collected", "{n} points collected") + " " + tn(mapIds.length, "across 1 map.", "across {n} maps.")),
+        tn(pts.length, "1 point collected", "{n} points collected") + (mapIds.length ? " " + tn(mapIds.length, "across 1 map.", "across {n} maps.") : ".")),
       el("button", {
         class: "btn inline",
         style: "margin-top:8px",
@@ -1279,8 +1270,11 @@ function _pinAndListen(ctx, el, cs, calData) {
   if (note) wrap.appendChild(note);
   if (!_floorDrawn(ctx, floorId)) return wrap;
 
-  // The pin is a spot in metres on this floor (cs.pinX, cs.pinY): one left on another floor goes.
-  if (cs.pinX !== null && cs.pinFloor && cs.pinFloor !== floorId && !cs.collecting) { cs.pinX = null; cs.pinY = null; cs.readings = null; }
+  // The pin is a spot in metres on its floor (cs.pinFloor; cs.pinX, cs.pinY). One left on another floor with nothing
+  // collected at it goes; one being collected, or collected and not saved yet (here or in Roam), stays and is not
+  // drawn here: the panel below says it can't be saved on this floor, with Discard (_buildSavePanel).
+  const pinHere = !cs.pinFloor || cs.pinFloor === floorId;
+  if (cs.pinX !== null && !pinHere && !cs.collecting && !cs.readings) { cs.pinX = null; cs.pinY = null; }
 
   // Instructions (collapsed after first point)
   const pts = calData.points || [];
@@ -1300,7 +1294,7 @@ function _pinAndListen(ctx, el, cs, calData) {
   mapWrap.appendChild(mapInner);
   const snap = (ctx.state.live && ctx.state.live.snapshot) || null;
 
-  const pin = cs.pinX !== null ? [cs.pinX, cs.pinY] : null;
+  const pin = cs.pinX !== null && pinHere ? [cs.pinX, cs.pinY] : null;
   const F = _floorPlan(ctx, floorId, [...mapPts.map(p => [p.x_m, p.y_m]), ...(pin ? [pin] : [])]);
   const vbH = F.vbH;
   // mapInner is position:absolute, so its real (content-driven) height never
@@ -2347,7 +2341,8 @@ function _modelTab(ctx, el, cs, calData) {
   }
   const ptsList = el("div", { style: "display:flex;flex-direction:column;gap:4px;max-height:320px;overflow-y:auto" });
   for (const pt of [...pts].reverse()) {
-    const mapName = maps.find(m => m.id === pt.map_id)?.name || pt.map_id || "?";
+    // The plan it is kept on; one kept in metres alone (no plan): its floor.
+    const mapName = maps.find(m => m.id === pt.map_id)?.name || pt.map_id || (pt.floor_id ? floorName(pt.floor_id) : "—");
     const sc = pt.scanner_readings?.length || 0;
     const mark = age && age.marks.get(pt.id);
     const rowWrap = el("div", {

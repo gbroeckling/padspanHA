@@ -8,7 +8,9 @@
 // It draws no plan's picture: a picture is for setting up and lining up only
 // (the owner, 2026-12-22). Its "Map" layer, which drew the uploaded plan images
 // under the rooms in Overview, is gone. What is left of the plans here is how
-// it frames a floor: by its plans' placements (stack_transform.mapXform).
+// it frames a floor: by its plans' placements (stack_transform.mapXform), and
+// floorRooms: a floor's rooms traced only on its plans, in metres, for the
+// screens that draw a floor whole (Calibration, Settings → Scanner Map).
 //
 // It lives here rather than in overview.js for one reason. A file is the unit
 // the photo guard can reason about, and while this sat inside the house view
@@ -24,8 +26,56 @@ const { deviceName } = await import(`./device_name.js${new URL(import.meta.url).
 const MG = await import(`./marker_groups.js${new URL(import.meta.url).search}`);
 // Its words in the panel's language (views/i18n.js; English is the key).
 const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`);
-const { mapXform, fabricWorldRooms, worldGauge } =
+const { mapXform, fabricWorldRooms, worldGauge, mapFracToMetres, metresToMapFrac } =
   await import(`./stack_transform.js${new URL(import.meta.url).search}`);
+
+// ── A floor's rooms in metres, with those traced only on its plans ───────────
+// For drawing a floor whole (Calibration's floors, Settings → Scanner Map): the map of the house's rooms
+// (model.room_geometry_m), and each room traced on one of the floor's plans with a scale whose name is nowhere on the
+// map of the house yet, in metres through that plan's placement: what "Put it on the map" would write
+// (fabric_truth._bounds_to_geo; of two plans with a name, the first in room_precedence order, created then id). Its
+// traces only, never its picture; nothing is written.
+
+/** The floor's plans with a scale: a placement that converts to metres (a LiDAR scan's too). */
+export function measuredPlans(model, maps, floorId) {
+  const tfs = (model && model.map_transforms) || {};
+  return (maps || []).filter(m => m && tfs[m.id] && String(m.floor_id || "main") === floorId
+    && metresToMapFrac(tfs[m.id], 0, 0));
+}
+
+const _byPrecedence = (a, b) => {
+  const ka = [String(a.created || ""), String(a.id || "")], kb = [String(b.created || ""), String(b.id || "")];
+  return ka[0] < kb[0] ? -1 : ka[0] > kb[0] ? 1 : ka[1] < kb[1] ? -1 : ka[1] > kb[1] ? 1 : 0;
+};
+
+/** One plan's traced room (a room_bounds entry) in metres through the plan's placement tf, as the server converts it
+ *  (fabric_truth._bounds_to_geo: a polygon of 3 points or more; a circle's middle 0.5, 0.5 and radius 0.12 unless
+ *  given, never under 0.1 m); null for anything else. */
+function _tracedInMetres(b, tf) {
+  const type = b.type || "poly";
+  if (type === "poly") {
+    const pts = (Array.isArray(b.points) ? b.points : []).map(p => (Array.isArray(p) ? mapFracToMetres(tf, Number(p[0]), Number(p[1])) : null));
+    return pts.length >= 3 && pts.every(p => p && Number.isFinite(p[0]) && Number.isFinite(p[1])) ? { type: "poly", points_m: pts } : null;
+  }
+  if (type !== "circle") return null;
+  const c = mapFracToMetres(tf, Number(b.cx ?? 0.5), Number(b.cy ?? 0.5));
+  const r = Math.max(0.1, Number(b.r ?? 0.12) * (Number(tf.scale_x_m) + Number(tf.scale_y_m)) / 2);
+  return c && [c[0], c[1], r].every(Number.isFinite) ? { type: "circle", cx_m: c[0], cy_m: c[1], r_m: r } : null;
+}
+
+/** room_geometry_m with floorId's rooms traced only on its plans with a scale added (see above), for roomShapes. */
+export function floorRooms(model, maps, floorId) {
+  const geo = (model && model.room_geometry_m) || {};
+  const out = { ...geo }, tfs = (model && model.map_transforms) || {};
+  for (const m of measuredPlans(model, maps, floorId).sort(_byPrecedence)) {
+    for (const [name, b] of Object.entries(m.room_bounds || {})) {
+      if (Object.prototype.hasOwnProperty.call(out, name) || !b || typeof b !== "object") continue;
+      const g = _tracedInMetres(b, tfs[m.id]);
+      if (g) out[name] = { floor_id: floorId, ...g };
+    }
+  }
+  return out;
+}
 
   // ---------- EXPERIMENTAL: 2D Flat Map (replaces 3D iso when enabled) ----------
   export function render2DMap(ctx, deps){

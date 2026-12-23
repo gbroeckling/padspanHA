@@ -168,5 +168,6 @@
 "other": "{name} opnieuw geleerd: {db} dB — {n} punten bijgewerkt."
 },
 "Graphite, Ocean, Dusk and Day come with {what} ({path}). Night, Light and High contrast are in every edition.": "Grafiet, Oceaan, Schemer en Dag horen bij {what} ({path}). Nacht, Licht en Hoog contrast zitten in elke editie.",
-"Outside": "Buiten"
+"Outside": "Buiten",
+"{n} points on this floor are kept in metres only, on no plan, so no Clear above removes them: Calibration → Model's Clear All, or each one's Delete in the points list there, does.": {"one": "1 punt op deze verdieping is alleen in meters bewaard, op geen plattegrond, dus geen “Wissen” hierboven haalt het weg: “Alles wissen” onder Kalibratie → Model doet dat, of zijn “Verwijderen” in de puntenlijst daar.", "other": "{n} punten op deze verdieping zijn alleen in meters bewaard, op geen plattegrond, dus geen “Wissen” hierboven haalt ze weg: “Alles wissen” onder Kalibratie → Model doet dat, of het “Verwijderen” van elk punt in de puntenlijst daar."}
 }

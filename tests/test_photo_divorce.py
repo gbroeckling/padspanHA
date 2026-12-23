@@ -74,7 +74,10 @@ _PHOTO_TOOLING = {
     # plans' placements (stack_transform.mapXform) and draws the rooms traced on
     # them in that frame. It draws no plan's picture: its Map layer went on
     # 2026-12-22 (the owner: a picture is for setting up and lining up only).
-    "plan_viewer.js": "the plan viewer — frames a floor by its plans' placements; no picture",
+    # floorRooms: a floor's rooms traced only on its plans, in metres through
+    # their placements, for Calibration and Settings → Scanner Map to draw the
+    # floor whole (their traces, never their pictures).
+    "plan_viewer.js": "the plan viewer — frames a floor by its plans' placements, and a floor's plan-only traces in metres; no picture",
     # Repairs room_bounds entries orphaned on old plans. That IS photo upkeep.
     "manage.js": "repairs orphaned room_bounds on stored plans",
     # The app shell. Its remaining mentions are the model's own state shape,
@@ -410,6 +413,12 @@ def test_no_screen_draws_a_plan_picture_when_rendered(drawn):
     # room yet from that plan's outline: both take points, as with the plan's picture in 0.38.370.
     assert ">Den</text>" in html["calibration:pin:traced"] and ">Nook</text>" in html["calibration:pin:traced"]
     assert "data-cal-outline" in html["calibration:roam:outline"] and "data-cal-target" in html["calibration:roam:outline"]
+    # The Scanner Map draws a floor's rooms still on a plan only the same way (plan_viewer.js floorRooms, Calibration's),
+    # and says how many of a floor's points are kept in metres only, which no plan's Clear reaches; Model's points list
+    # names such a point's floor, never "?".
+    assert ">Den</text>" in html["settings:scannermap"] and ">Nook</text>" in html["settings:scannermap"]
+    assert "1 point on this floor is kept in metres only, on no plan" in shown["settings:scannermap"]["text"]
+    assert "Main · 2 receivers" in shown["calibration:model"]["text"] and "? · " not in shown["calibration:model"]["text"]
 
 
 def test_the_rendered_picture_check_finds_one(drawn):

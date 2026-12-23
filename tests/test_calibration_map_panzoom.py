@@ -118,6 +118,7 @@ def test_the_floor_helpers_place_points_by_metres(tmp_path):
                + src[src.index("function _pointInPoly("):])
     views = _CAL.parent
     head = (f"const FD = await import({json.dumps((views / 'robovac_link.js').as_uri())});\n"
+            f"const PV = await import({json.dumps((views / 'plan_viewer.js').as_uri())});\n"
             f"const {{ metresToMapFrac, mapFracToMetres }} = await import({json.dumps((views / 'stack_transform.js').as_uri())});\n"
             "const t = (s) => s;\n")
     script = head + helpers + r"""
@@ -179,8 +180,24 @@ const O = _floorPlan(ctx3, 'basement', []);
 ok(O.rooms.length === 0 && O.outline.length === 1 && near(O.outline[0][2][0], 6) && near(O.outline[0][2][1], 4)
    && O.vb[0] < 0 && O.vb[0] + O.vb[2] > 6 && O.vb[1] + O.vb[3] > 4, 'outline ' + JSON.stringify(O));
 ok(_outlineSvg(O, 1).includes('data-cal-outline="1" points="0,0 6,0 6,4 0,4"'), 'outline drawn ' + _outlineSvg(O, 1));
-const ctx4 = { state: { ...ctx3.state, model: { ...ctx3.state.model, room_geometry_m: { Hall: { floor_id: 'upper', points_m: [[0, 0], [3, 0], [3, 3]] } } } } };
-ok(_floorPlan(ctx4, 'upper', []).rooms.map(r => r.name).join() === 'Hall', 'the house first');
+// A floor partly put on the map: the house's rooms first, and the rooms still traced on its plan only beside them, so
+// a tap in one is in that room (it was saved with room "" there); a name on the map of the house, on any floor, is
+// never drawn a second time from a plan.
+const ctx4 = { state: { ...ctx3.state, model: { ...ctx3.state.model, room_geometry_m: { Hall: { floor_id: 'upper', points_m: [[0, 0], [3, 0], [3, 3]] },
+                                                                                         Nook: { floor_id: 'main', points_m: [[0, 0], [1, 0], [1, 1]] } } } } };
+const P4 = _floorPlan(ctx4, 'upper', []);
+ok(P4.rooms.map(r => r.name).join() === 'Hall,Den' && near(P4.rooms[1].poly[1][0], 7), 'the house first, then the plan only ' + JSON.stringify(P4.rooms));
+ok(_detectRoom(6, 2, P4.rb) === 'Den' && _detectRoom(2.5, 0.5, P4.rb) === 'Hall', 'a tap in a room on its plan only');
+// A name traced on two plans: the first in room_precedence order (created, then id), as "Put it on the map" writes it;
+// a circle with no radius is 0.12 of its plan, the server's own default.
+const tfAt = (ox) => ({ origin_x_m: ox, origin_y_m: 0, scale_x_m: 10, scale_y_m: 10 });
+const pair = (a, b) => ({ state: { model: { room_geometry_m: {}, map_transforms: { A: tfAt(0), B: tfAt(100) } },
+  maps: { list: [{ id: 'A', floor_id: 'f', ...a, room_bounds: { Den: { type: 'circle', cx: 0.5, cy: 0.5 } } },
+                 { id: 'B', floor_id: 'f', ...b, room_bounds: { Den: { type: 'circle', cx: 0.5, cy: 0.5, r: 0.2 } } }] } } });
+const den = (c) => _floorRooms(c, 'f').find(r => r.name === 'Den').circle;
+ok(near(den(pair({ created: '2026-02-01' }, { created: '2026-01-01' }))[0], 105) && near(den(pair({ created: '2026-02-01' }, { created: '2026-01-01' }))[2], 2), 'the older plan');
+ok(near(den(pair({}, {}))[0], 5) && near(den(pair({}, {}))[2], 1.2), 'no dates: by id; no radius: 0.12');
+ok(_floorRooms(pair({}, {}), 'f').length === 1, 'one Den');
 // The house's room scoreboard, for this floor's rooms.
 const rc = { rooms: { Den: { accuracy: 0.5, point_count: 3 }, Kitchen: { accuracy: 0.1, point_count: 4 } },
              confusion_pairs: [{ true_room: 'Den', pred_room: 'Hall', count: 2 }, { true_room: 'Kitchen', pred_room: 'Den', count: 1 }] };
@@ -238,7 +255,28 @@ const draw = () => { made.length = 0; const r = CAL.render(ctx); return { r, tex
 // Collected on Main; Upper picked meanwhile: no Save, the way back said, Discard kept.
 let d = draw();
 ok(!d.save && d.text.includes("The floor was changed while this point was collected") && d.text.includes('Go back to Main') && d.text.includes('Discard'), d.text.slice(-600));
-// Back on Main: saved there, at its metres, on the plan that holds it.
+// Pin & Listen opened on Upper with it: the capture stays (it was thrown away there), refused with Discard, and its
+// pin, a spot on Main, is not drawn on Upper's drawing.
+state._calib.tab = 'pin';
+d = draw();
+const drawn = () => made.map(n => n.innerHTML || '').join('');
+ok(!d.save && d.text.includes("The floor was changed while this point was collected") && d.text.includes('Go back to Main')
+   && d.text.includes('Discard') && state._calib.readings && state._calib.readings['AA:01'] && state._calib.pinX === 3,
+   'pin & listen ' + d.text.slice(-600) + JSON.stringify(state._calib));
+ok(drawn().includes('>Den</text>') && !drawn().includes('data-cal-pin'), 'pin drawn on the other floor');
+// Discard there: the capture and its pin go.
+made.find(n => n.localName === 'button' && n.textContent === 'Discard').click();
+ok(state._calib.readings === null && state._calib.pinX === null, 'discard ' + JSON.stringify(state._calib));
+// A pin left on Main with nothing collected at it goes when Upper's Pin & Listen opens, as before.
+Object.assign(state._calib, { pinX: 2, pinY: 2, pinFloor: 'main', readings: null });
+d = draw();
+ok(state._calib.pinX === null && !drawn().includes('data-cal-pin'), 'an idle pin elsewhere ' + JSON.stringify(state._calib));
+// Its own floor: a pin collected on Upper is drawn and saved there.
+Object.assign(state._calib, { pinX: 3, pinY: 4, pinFloor: 'upper', pinRoom: 'Den', readings: { 'AA:01': { name: 'r1', samples: [-60] } } });
+d = draw();
+ok(d.save && drawn().includes('data-cal-pin'), 'pin on its floor ' + d.text.slice(-300));
+// Back in Roam with the Main capture: back on Main it is saved there, at its metres, on the plan that holds it.
+Object.assign(state._calib, { tab: 'roam', pinX: 3, pinY: 4, pinFloor: 'main', pinRoom: 'Kitchen', readings: { 'AA:01': { name: 'r1', samples: [-60, -61, -62] } } });
 state._calib._floorId = 'main';
 d = draw();
 ok(d.save, 'no save on its own floor ' + d.text.slice(-400));

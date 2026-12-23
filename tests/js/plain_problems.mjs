@@ -129,6 +129,28 @@ const CRITICS = {
   check("a new house's next step is not an issue", t.includes("NOTHING TO FIX") && t.includes("Nothing to fix. 1 good to know.") && !t.includes("ISSUE"), t.slice(-700));
 }
 
+// ── Map Calibration Quality: points kept in metres only, on no plan, are in no row: how many, said ──
+// (Its own data mode, so Health reads these answers afresh.)
+{
+  const ask = (extra) => makeCtx({ dataMode: "metres-only-" + JSON.stringify(extra) }, { "padspan_ha/system_critics": { ...CRITICS, ...extra } });
+  let m = ask({ per_map_quality: [{ map_id: "ground", map_name: "Ground", point_count: 9, mean_error_m: 1.0, max_error_m: 2.0 }], metres_only_points: 2 });
+  let root = HEALTH.render(m.ctx);
+  await flush(16);
+  let t = text(root);
+  check("map quality: the plans' rows and the points on no plan", t.includes("Map Calibration Quality") && t.includes("Ground")
+    && t.includes("2 calibration points are kept in metres only, on no plan, so they are in no row here."), t.slice(-700));
+  m = ask({ per_map_quality: [], metres_only_points: 1 });
+  root = HEALTH.render(m.ctx);
+  await flush(16);
+  t = text(root);
+  check("map quality: every point on no plan, no rows: still said", t.includes("Map Calibration Quality")
+    && t.includes("1 calibration point is kept in metres only, on no plan, so it is in no row here.") && !t.includes("Worst"), t.slice(-700));
+  m = ask({ per_map_quality: [], metres_only_points: 0 });
+  root = HEALTH.render(m.ctx);
+  await flush(16);
+  check("map quality: nothing to show, no card", !text(root).includes("Map Calibration Quality"), text(root).slice(-400));
+}
+
 // ── the status dot's words at the top of Health ──
 {
   const issues = DOT.statusIssues({ live: true, failed: false, snapshot: { suspended: true, ble: { radios: [

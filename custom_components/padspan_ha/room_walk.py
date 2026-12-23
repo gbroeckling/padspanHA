@@ -138,6 +138,26 @@ def room_centre_m(geo: Any) -> tuple[float, float] | None:
     return None
 
 
+def plan_frac(maps: Any, to_frac: Any, floor_id: str, x: float, y: float, room: str = "",
+              picked: str = "") -> tuple[str, float, float] | None:
+    """The plan a walk at (x, y) m on floor_id is also kept on, and where on it: of the floor's plans (never a LiDAR
+    scan, kind "scan") whose placement converts metres (to_frac, ModelStore.metres_to_map_frac), the one with `room`
+    traced on it first, then the plan picked in Beacon and floor, then any: the first whose picture holds the spot
+    (0..1 both ways). (map_id, x_frac, y_frac), or None: the walk is kept in metres alone, never on a plan with its
+    place pulled to the picture's edge. calibration.js _planFrac's rule; test_room_walk.py runs both on one table."""
+    plans = [m for m in (maps or []) if isinstance(m, dict) and m.get("id") and m.get("kind") != "scan"
+             and str(m.get("floor_id") or "main") == floor_id]
+
+    def has_room(m: dict) -> bool:
+        return bool(room) and isinstance(m.get("room_bounds"), dict) and room in m["room_bounds"]
+
+    for m in [*(m for m in plans if has_room(m)), *(m for m in plans if m["id"] == picked), *plans]:
+        f = to_frac(float(x), float(y), m["id"])
+        if f and 0 <= f[0] <= 1 and 0 <= f[1] <= 1:
+            return str(m["id"]), float(f[0]), float(f[1])
+    return None
+
+
 def slice_readings(polls: list[dict[str, float]], slices: int = WALK_SLICES) -> list[list[dict[str, Any]]]:
     """The walk cut into consecutive slices, each as scanner_readings for
     CalibrationStore (source, rssi_samples). Empty slices are dropped."""
