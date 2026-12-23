@@ -23,7 +23,6 @@ from __future__ import annotations
 import logging
 import re
 import time
-from datetime import datetime, timezone
 from typing import Any, Callable
 
 from .beacon_identity import own_address
@@ -55,9 +54,10 @@ DEVICE_LIST_FAILED = "device_list_failed"
 # In hass.data[DOMAIN] while label entities wait for the device list: since when, and whether that was logged.
 _WAITING_SINCE, _WAIT_LOGGED = "device_list_waited_since", "device_list_wait_logged"
 _WAIT_LOGGED_AFTER_S = 60.0
-# In a label entity's own registry options (options["padspan_ha"]): this version named it, by creating it (NamedHere)
-# or by giving it its id in move_to_padspan_ids. One on the PadSpan ID without it was named so by an older version:
-# an address device's, say, which 0.38.370 named after its saved PadSpan ID too. Running one is not naming it.
+# In a label entity's own registry options (options["padspan_ha"]): this version named it, by creating it (NamedHere,
+# disabled or not) or by giving it its id in move_to_padspan_ids. One on the PadSpan ID without it was named so by an
+# older version: an address device's, say, which 0.38.370 named after its saved PadSpan ID too. Running one is not
+# naming it.
 _MARK = "padspan_id_naming"
 
 
@@ -92,30 +92,17 @@ def _mark(ents: Any, entry: Any) -> None:
         ents.async_update_entity_options(entry.entity_id, DOMAIN, {**own, _MARK: True})
 
 
-def mark_named(hass: Any, entity_id: str) -> None:
-    """Put this version's mark on an entity it created (NamedHere)."""
-    try:
-        from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
-        ents = er.async_get(hass)
-        _mark(ents, ents.async_get(entity_id))
-    except Exception:  # noqa: BLE001 - no mark: the next start reads it as an older version's
-        _quiet_error("entity_identity:mark")
-
-
 class NamedHere:
-    """For a label's entities (sensor.py, device_tracker.py): one this version created, its registry entry made by
-    Home Assistant as it adds it (after the entity itself was), carries this version's mark, so a later start keeps
-    it before one an older version made beside it."""
+    """For a label's entities (sensor.py, device_tracker.py): one this version creates carries this version's mark,
+    so a later start keeps it before one an older version made beside it. Home Assistant asks an entity for its
+    initial options only as it makes the entity's registry entry, disabled (new entities off for the entry) or not,
+    or brings one back from its deleted entities with no options of its own kept; never for one it has already.
+    The others' own initial options (a sensor's) are kept."""
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        self._made_at = datetime.now(timezone.utc)
-        super().__init__(*args, **kwargs)
-
-    async def async_added_to_hass(self) -> None:
-        await super().async_added_to_hass()
-        made = getattr(getattr(self, "registry_entry", None), "created_at", None)
-        if isinstance(made, datetime) and made >= self._made_at:
-            mark_named(self.hass, self.entity_id)
+    def get_initial_entity_options(self) -> Any:
+        opts = dict(super().get_initial_entity_options() or {})  # type: ignore[misc]
+        opts[DOMAIN] = {**(opts.get(DOMAIN) or {}), _MARK: True}
+        return opts
 
 
 def _key_of(spelt: str) -> str | None:
