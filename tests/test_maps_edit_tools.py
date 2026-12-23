@@ -51,7 +51,10 @@ def test_a_plan_on_calibrations_screens_fits_the_window_and_keeps_its_shape() ->
     thing that may change is the size of its box: same viewBox, same shape, and a tap
     found on the drawing's on-screen box (robovac_link.js tapMetres), in metres."""
     cal = _text(_WWW / "views" / "calibration.js")
-    fit = cal[cal.index("function _fitPlanToWindow("):]
+    # The floor drawing's own rule (robovac_link.js, beside houseSvg), also the Radio verifier's and the Scanner Map's.
+    assert "const _fitPlanToWindow = FD.fitToWindow;" in cal
+    link = _text(_WWW / "views" / "robovac_link.js")
+    fit = link[link.index("export function fitToWindow("):]
     fit = fit[:fit.index("\n}")]
     assert "box.style.width = `min(100% - ${border * 2}px, max(max(100vh - 140px, 320px) * ${100 / vbH}, 360px))`;" in fit
     assert not re.search(r"(x_frac|y_frac|pinX|pinY|viewBox)", fit)

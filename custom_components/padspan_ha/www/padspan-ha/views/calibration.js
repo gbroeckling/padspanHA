@@ -34,10 +34,8 @@ function _rxLine(ctx, source, saved) {
   return area && area !== r.display_name ? `${r.display_name} \u00b7 ${area}` : r.display_name;
 }
 
-function _fitPlanToWindow(box, vbH, border) {
-  box.style.width = `min(100% - ${border * 2}px, max(max(100vh - 140px, 320px) * ${100 / vbH}, 360px))`;
-  box.style.marginInline = "auto";
-}
+// The floor drawing's own rule (robovac_link.js fitToWindow): a tall floor fits the window.
+const _fitPlanToWindow = FD.fitToWindow;
 
 // PadSpan HA — BLE Fingerprint Calibration
 // Phone-based signal collection for precise indoor location modelling.
@@ -1065,7 +1063,7 @@ function _setup(ctx, el, cs, calData) {
       const fMaps = _floorMaps.get(fid) || [];
       const opt = document.createElement("option");
       opt.value = `__floor__${fid}`;
-      const name = f ? (f.name || fid) : fid;
+      const name = f ? (f.name || fid) : fid === "__outside__" ? t("Outside") : fid;
       opt.textContent = fMaps.length ? `${name} (${tn(fMaps.length, "1 map", "{n} maps")})` : name;
       if (_cur === fid) opt.selected = true;
       mapSel.appendChild(opt);
@@ -1258,12 +1256,12 @@ function _pinAndListen(ctx, el, cs, calData) {
   const esc = ctx.helpers.esc, n = FD.q;
   mapInner.innerHTML = FD.houseSvg(F.rooms, F.vb, (u) => mapPts.map(p => {
     const sc = (p.scanner_readings || []).length;
-    return `<circle data-cal-point="1" cx="${n(p.x_m)}" cy="${n(p.y_m)}" r="${n(2 * u)}" fill="#52b788" stroke="white" stroke-width="${n(0.5 * u)}" opacity="0.85">`
+    return `<circle data-cal-point="1" cx="${n(p.x_m)}" cy="${n(p.y_m)}" r="${n(0.8 * u)}" fill="#52b788" stroke="white" stroke-width="${n(0.25 * u)}" opacity="0.85">`
       + `<title>${esc(p.room || p.label || "")} (${esc(tn(sc, "1 receiver", "{n} receivers"))})</title></circle>`;
   }).join("") + (pin ? `<g data-cal-pin="1">`
       + `<circle cx="${n(pin[0])}" cy="${n(pin[1])}" r="${n(6 * u)}" fill="none" stroke="#f59e0b" stroke-width="${n(1.2 * u)}" stroke-dasharray="${n(1.8 * u)} ${n(1.2 * u)}" opacity="0.8"/>`
       + `<circle cx="${n(pin[0])}" cy="${n(pin[1])}" r="${n(2.4 * u)}" fill="#f59e0b" stroke="white" stroke-width="${n(0.9 * u)}"/>`
-      + `<line x1="${n(pin[0])}" y1="${n(pin[1] - 6 * u)}" x2="${n(pin[0])}" y2="${n(pin[1] - 9.6 * u)}" stroke="#f59e0b" stroke-width="${n(0.9 * u)}"/></g>` : ""));
+      + `<line x1="${n(pin[0])}" y1="${n(pin[1] - 6 * u)}" x2="${n(pin[0])}" y2="${n(pin[1] - 9.6 * u)}" stroke="#f59e0b" stroke-width="${n(0.9 * u)}"/></g>` : ""), 1.8);
   attachPanZoom(mapWrap, mapInner, { slot: "calibration-pin" });
 
   // Tap handler — must attach after setting innerHTML
@@ -1700,7 +1698,7 @@ function _roam(ctx, el, cs, calData) {
     }
     // Existing calibration dots
     const dotsSvg = mapPts.map(p =>
-      `<circle data-cal-point="1" cx="${n(p.x_m)}" cy="${n(p.y_m)}" r="${n(1.8 * u)}" fill="#52b788" stroke="white" stroke-width="${n(0.5 * u)}" opacity="0.9"/>`
+      `<circle data-cal-point="1" cx="${n(p.x_m)}" cy="${n(p.y_m)}" r="${n(0.8 * u)}" fill="#52b788" stroke="white" stroke-width="${n(0.25 * u)}" opacity="0.9"/>`
     ).join("");
     // Next target crosshair
     const [tx, ty] = tm, L = (x1, y1, x2, y2) => `<line x1="${n(x1)}" y1="${n(y1)}" x2="${n(x2)}" y2="${n(y2)}" stroke="#60a5fa" stroke-width="${n(1.5 * u)}"/>`;
@@ -1708,7 +1706,7 @@ function _roam(ctx, el, cs, calData) {
       + `<circle cx="${n(tx)}" cy="${n(ty)}" r="${n(2.5 * u)}" fill="#60a5fa"/>`
       + L(tx, ty - 7 * u, tx, ty - 13 * u) + L(tx, ty + 7 * u, tx, ty + 13 * u) + L(tx - 7 * u, ty, tx - 13 * u, ty) + L(tx + 7 * u, ty, tx + 13 * u, ty) + `</g>`;
     return gridSvg + dotsSvg + (pct < 100 ? targetSvg : "");
-  });
+  }, 1.8);
   attachPanZoom(mapWrap, mapInner, { slot: "calibration-roam" });
   wrap.appendChild(mapWrap);
 
@@ -2180,11 +2178,11 @@ function _modelTab(ctx, el, cs, calData) {
           }
         }
         const dotsSvg = placed.map(p =>
-          `<circle data-cal-point="1" cx="${n(p.x_m)}" cy="${n(p.y_m)}" r="${n(1.5 * u)}" fill="#52b788" stroke="white" stroke-width="${n(0.4 * u)}" opacity="0.9"/>`
+          `<circle data-cal-point="1" cx="${n(p.x_m)}" cy="${n(p.y_m)}" r="${n(0.8 * u)}" fill="#52b788" stroke="white" stroke-width="${n(0.25 * u)}" opacity="0.9"/>`
         ).join("");
         confSvg = _confusionLinksSvg(loo?.room_confusion, F.rb, u);
         return gSvg + confSvg + dotsSvg;
-      });
+      }, 1.8);
 
       const miniDiv = el("div", { style: `border-radius:6px;overflow:hidden;border:1px solid #1b3526;background:#0a140e;margin-bottom:6px;aspect-ratio:100 / ${vbH}` });
       _fitPlanToWindow(miniDiv, vbH, 1);

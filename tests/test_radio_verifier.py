@@ -472,7 +472,7 @@ def test_the_verifier_never_shows_a_plan_picture():
         assert banned not in code, banned
     assert "This floor needs a measurement first" not in rv
     # The one floor drawing (robovac_link.js, the robovac's card's too), and floors by floor id.
-    assert "const { roomShapes, viewBox, houseSvg, tapMetres, q } = await import(`./robovac_link.js${_q}`);" in rv
+    assert "const { roomShapes, viewBox, houseSvg, tapMetres, fitToWindow, q } = await import(`./robovac_link.js${_q}`);" in rv
     assert "const floors = verifierFloors(ctx.state.model);" in rv and "m.image" not in code
     # It reads no plan at all: where a saved check also lands on its floor's measured plan is calibration.js's.
     assert "stack_transform" not in code and "map_transforms" not in code

@@ -201,18 +201,28 @@ const shape = (r, attrs) => (r.circle
 const placeAttr = (p) => `translate(${q(p.origin_x_m)} ${q(p.origin_y_m)}) rotate(${q((p.rotation_rad * 180) / Math.PI)})`;
 
 /** A floor's drawing, in world metres (x right, y down, as the plans): its rooms, `middle(u)` over them (u: a hundredth
- *  of the drawing), and PadSpan's room names on top. Also the robot card's map (robovac_own.js). */
-export function houseSvg(rooms, vb, middle) {
+ *  of the drawing), and PadSpan's room names on top, `label` u high. Also the robot card's map (robovac_own.js), and
+ *  Calibration's and Settings' floors (radio_verifier.js, calibration.js, settings.js: smaller names, many rooms). */
+export function houseSvg(rooms, vb, middle, label = 3) {
   const [x0, y0, w, h] = vb, u = Math.max(w, h) / 100;
   const out = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${q(x0)} ${q(y0)} ${q(w)} ${q(h)}" preserveAspectRatio="xMidYMid meet" style="width:100%;height:100%;display:block">`];
   for (const r of rooms) out.push(shape(r, `fill="rgba(82,183,136,0.12)" stroke="#52b788" stroke-width="${q(u * 0.35)}"`));
   if (middle) out.push(middle(u));
   for (const r of rooms) {
     const [x, y] = r.circle ? r.circle : centre(r.poly);
-    out.push(`<text x="${q(x)}" y="${q(y)}" font-size="${q(u * 3)}" text-anchor="middle" dominant-baseline="middle" fill="#e2e8f0" stroke="#0a140e" stroke-width="${q(u * 0.6)}" paint-order="stroke" font-family="Inter,system-ui,sans-serif">${xml(r.name)}</text>`);
+    out.push(`<text x="${q(x)}" y="${q(y)}" font-size="${q(u * label)}" text-anchor="middle" dominant-baseline="middle" fill="#e2e8f0" stroke="#0a140e" stroke-width="${q(u * label * 0.2)}" paint-order="stroke" font-family="Inter,system-ui,sans-serif">${xml(r.name)}</text>`);
   }
   out.push("</svg>");
   return out.join("");
+}
+
+/** A houseSvg drawing's box fitted to the window instead of filling its card: as wide as its column, but never taller
+ *  than most of the screen, so a tall floor stays whole; never under 360 px wide (or the card's width), so a tap stays
+ *  precise on a short window: the page scrolls instead. Only the box's size changes, never its shape. vbH: the
+ *  drawing's height when 100 wide; border: the box's own border in px. Calibration's floors, Settings' Scanner Map. */
+export function fitToWindow(box, vbH, border) {
+  box.style.width = `min(100% - ${border * 2}px, max(max(100vh - 140px, 320px) * ${100 / vbH}, 360px))`;
+  box.style.marginInline = "auto";
 }
 
 /** Where a press at (px, py) on the screen lands on a houseSvg drawing, in its metres: box is the svg's on-screen

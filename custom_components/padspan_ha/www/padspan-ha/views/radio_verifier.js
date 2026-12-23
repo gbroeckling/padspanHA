@@ -34,7 +34,7 @@ const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype
 const { t, tn } = await import(`./i18n.js${_q}`)
   .catch(() => ({ t: _fill, tn: (n, one, other, v) => _fill(n === 1 ? one : other, { n, ...v }) }));
 // The floor drawing (rooms, their names), in metres: the robovac's card draws a floor with it too.
-const { roomShapes, viewBox, houseSvg, tapMetres, q } = await import(`./robovac_link.js${_q}`);
+const { roomShapes, viewBox, houseSvg, tapMetres, fitToWindow, q } = await import(`./robovac_link.js${_q}`);
 const { maskedSources } = await import(`./status_dot.js${_q}`);
 const { insideRoom, clearance } = await import(`./room_spot.js${_q}`);
 
@@ -369,13 +369,15 @@ export function renderVerifier(ctx, el, cs, calData, h) {
     U = u;
     return dots.map(({ r, x, y, was }) => {
       const [word, colour] = _status(r, done);
-      const ghost = was ? `<circle cx="${q(was[0])}" cy="${q(was[1])}" r="${q(3 * u)}" fill="none" stroke="#94a3b8" stroke-width="${q(0.6 * u)}" stroke-dasharray="${q(u)} ${q(u)}"/>` : "";
-      const ring = ghost + (r.source === v.pick ? `<circle cx="${q(x)}" cy="${q(y)}" r="${q(5.5 * u)}" fill="none" stroke="#38bdf8" stroke-width="${q(1.2 * u)}"/>` : "");
-      return `${ring}<circle data-radio="${esc(r.source)}" cx="${q(x)}" cy="${q(y)}" r="${q(3 * u)}" fill="${colour}" stroke="#0b1410" stroke-width="${q(0.8 * u)}"><title>${esc(r.name)} · ${esc(word)}</title>${r.disabled ? _flash() : ""}</circle>`;
+      const ghost = was ? `<circle cx="${q(was[0])}" cy="${q(was[1])}" r="${q(1.6 * u)}" fill="none" stroke="#94a3b8" stroke-width="${q(0.35 * u)}" stroke-dasharray="${q(0.6 * u)} ${q(0.6 * u)}"/>` : "";
+      const ring = ghost + (r.source === v.pick ? `<circle cx="${q(x)}" cy="${q(y)}" r="${q(2.9 * u)}" fill="none" stroke="#38bdf8" stroke-width="${q(0.7 * u)}"/>` : "");
+      return `${ring}<circle data-radio="${esc(r.source)}" cx="${q(x)}" cy="${q(y)}" r="${q(1.6 * u)}" fill="${colour}" stroke="#0b1410" stroke-width="${q(0.45 * u)}"><title>${esc(r.name)} · ${esc(word)}</title>${r.disabled ? _flash() : ""}</circle>`;
     }).join("");
-  });
+  }, 1.8);
   const plan = el("div", { "data-rv": "floor", style: `position:relative;border-radius:10px;overflow:hidden;border:2px solid #1b3526;background:#0a140e;aspect-ratio:${q(vb[2])} / ${q(vb[3])};cursor:pointer` });
   plan.innerHTML = html;
+  // A tall floor fits the window, as Calibration's other floors do.
+  fitToWindow(plan, (vb[3] / vb[2]) * 100, 2);
   const svgEl = plan.querySelector("svg");
   if (svgEl) {
     // A tap picks the nearest dot within TAP_U, by metres on the drawing.

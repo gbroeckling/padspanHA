@@ -556,10 +556,11 @@ function _scannerMap(ctx, el, haFloors){
         markersSvg += `<text x="${labelX}" y="${labelY}" text-anchor="middle" font-size="${n(1.5 * u)}" fill="${col}" font-weight="600" paint-order="stroke" stroke="#071008" stroke-width="${n(0.5 * u)}">${esc(shortName)} ${confPct}%</text>`;
       });
       return markersSvg;
-    });
+    }, 1.8);
 
     const mapDiv = el("div",{"data-scanner-map":floorId, style:`border-radius:6px;overflow:hidden;border:1px solid #1b3526;background:#0a140e;margin-bottom:8px;aspect-ratio:${n(vb[2])} / ${n(vb[3])}`});
     mapDiv.innerHTML = html;
+    FD.fitToWindow(mapDiv, (vb[3] / vb[2]) * 100, 1);
     mapCard.appendChild(mapDiv);
 
     // Compact legend — one row per scanner
