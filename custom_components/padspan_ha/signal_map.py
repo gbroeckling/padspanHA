@@ -109,6 +109,7 @@ class SignalMap:
         high above the floor the things to be found are carried; storeys: each floor's place in the building, where two
         floors share one (a garden and the ground floor: no slab between them)."""
         storeys = list(range(len(floor_z))) if storeys is None else storeys
+        self.storeys = list(storeys)
         self.cells = cells
         self.ix = {_ix(c): n for n, c in enumerate(cells)}
         # One cell in four, a metre apart: enough to see where in the house a reading could be from at all.
@@ -155,6 +156,39 @@ class SignalMap:
             d = [sq[i][4][rx][0] - sq[j][4][rx][0] for i, j in pairs if i in ok and j in ok]
             if len(d) >= PAIRS:
                 self.noise[rx] = min(READ_MAX, max(READ_MIN, math.sqrt(sum(x * x for x in d) / len(d) / 2)))
+
+    def unmeasured_stacked(self, measured: float, most: float) -> dict[str, list[tuple[int, str]]]:
+        """Per room the map has measured (know >= measured somewhere in it), the rooms of the storey right above it and
+        of the one right below that it has not, where `most` of the room or more lies under or over cells of that storey
+        with less: {room: [(floor, room)]}. At most one a side, the room over or under the most of it; the side that
+        covers more of the room first. Its cells are the house's own rooms, drawn in metres: what lies over a room is
+        what the rooms above cover of it, cell for cell (cells_of puts every floor on one grid).
+
+        Evidence on one side only says nothing of the other: a device in one of those rooms reads as one in this room,
+        and the map, which can only name a place it measured, names this one."""
+        rooms: dict[tuple[int, str], list[int]] = {}
+        for n, c in enumerate(self.cells):
+            rooms.setdefault((c[2], c[3]), []).append(n)
+        st = self.storeys
+        out: dict[str, list[tuple[int, str]]] = {}
+        for (f, name), ns in sorted(rooms.items()):
+            if max(self.know[n] for n in ns) < measured:
+                continue
+            sides = []
+            above, below = (s for s in st if s > st[f]), (s for s in st if s < st[f])
+            for nxt in (min(above, default=None), max(below, default=None)):
+                blind: dict[tuple[int, str], int] = {}
+                for n in ns if nxt is not None else ():
+                    i, j, _f = _ix(self.cells[n])
+                    for g in (g for g, s in enumerate(st) if s == nxt):
+                        k = self.ix.get((i, j, g))
+                        if k is not None and self.know[k] < measured:
+                            blind[(g, self.cells[k][3])] = blind.get((g, self.cells[k][3]), 0) + 1
+                if blind and sum(blind.values()) >= most * len(ns):
+                    sides.append((-sum(blind.values()), max(sorted(blind), key=lambda r, b=blind: b[r])))
+            if sides:
+                out[name] = [r for _n, r in sorted(sides)]
+        return out
 
 
 def _squares(evidence: Iterable[Evidence]) -> list[tuple]:

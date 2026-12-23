@@ -171,7 +171,9 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         switched-off reminder and the automatic points' card shown and their
         buttons pressed; how much of the calibration was taken with other
         receivers; a move a shut door turned far, and a day a door with a
-        sensor had another way beside it (LOCATION_EVENTS); how many of the house's own devices its
+        sensor had another way beside it; with the signal map, the house's own devices
+        placed and those of them shown "Floor unsure" because the rooms right above or below
+        theirs were never measured, a poll each (LOCATION_EVENTS); how many of the house's own devices its
         points placed, its receivers placed, its signal map placed, and whose
         floor the first two disagree on (health.placed_by); never a room, a receiver, a point or a device
     robots read through Home Assistant: that a robot's map camera held its
@@ -2059,7 +2061,10 @@ PARKED_OUTSIDE_EVENTS: frozenset[str] = frozenset(f"parked_outside:{w}" for w in
 # calibration was taken with other receivers, once a page load. closed_doors (closed_doors_are_walls, only while it and
 # positioning_room_connections are on): a move a door read shut turned from near to far, once per device, door and
 # closing (presence_coordinator._door_hold), and a day a door tied to a sensor had another way beside it, so shutting it
-# alone never turns a move far. Counts and fixed words only, never a room, a receiver, a point, a door or a device.
+# alone never turns a move far. floor_unsure (2026-12-22, the owner's pick), each poll while the signal map has a map:
+# the house's own devices with a spot, and those of them shown "Floor unsure" because most of their room lies under or
+# over rooms of the next floor that the map never measured (presence_coordinator._placed): how often, of placed polls.
+# Counts and fixed words only, never a room, a receiver, a point, a door or a device.
 LOCATION_EVENTS: frozenset[str] = frozenset({
     "adaptive:moved", "adaptive:flicker", "adaptive:held_back",
     "radio_check:named_two", "radio_check:named_strong", "radio_check:one_test",
@@ -2068,6 +2073,7 @@ LOCATION_EVENTS: frozenset[str] = frozenset({
     "auto_points_card:shown", "auto_points_card:stop", "auto_points_card:keep",
     "aged_points:none", "aged_points:some", "aged_points:half_up",
     "closed_doors:held", "closed_doors:not_alone",
+    "floor_unsure:placed", "floor_unsure:unmeasured",
 })
 # The house's alarm on the Atlas's emergency button (views/alarm_panel.js, 2026-11-24): its controls shown (once per
 # page load, Bright or Pro, a house with an alarm_control_panel), an arm or a disarm Home Assistant took, and one it

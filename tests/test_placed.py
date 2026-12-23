@@ -15,6 +15,7 @@ import shutil
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -55,6 +56,27 @@ def test_where_the_points_have_had_their_say_in_the_floor_only_a_close_call_is_u
     assert "floor_split" not in _placed({"floor_id": "upper", "confidence": 0.5}, up, "spatial", lead=2.0)
 
 
+def _blind(pos, room, used="map"):
+    """_placed where the signal map measured the Entry and never the office over it (signal_locator.unmeasured)."""
+    c = object.__new__(Coordinator)
+    c._floor_house, c._floor_lead = None, {}
+    c.hass = SimpleNamespace(data={DOMAIN: {DATA_CALIBRATION: SimpleNamespace(point_floors=lambda: frozenset({"main"}))}})
+    c._knn_position, c._spatial_position = {}, ({"k": pos} if used == "receivers" else {})
+    c.signal = SimpleNamespace(now={"k": pos} if used == "map" else {},
+                               unmeasured=lambda r: [{"floor_id": "upper", "room": "Office"}] if r == "Entry" else [])
+    return c._placed("k", pos, room)
+
+
+def test_a_room_the_map_measured_under_rooms_it_never_did_is_floor_unsure_whatever_placed_it():
+    """The owner's pick, 2026-12-22: a phone upstairs read as one in the room under it, the only floor a robovac had
+    measured, and the map named that room as if it were sure. The same flag, the room it may be in as well."""
+    spot, alt = {"x_m": 1.0, "y_m": 1.0, "floor_id": "main"}, [{"floor_id": "upper", "room": "Office"}]
+    assert _blind(spot, "Entry") == {"placed_by": "map", "floor_split": True, "floor_or": alt}
+    assert _blind(spot, "Entry", "receivers") == {"placed_by": "receivers", "floor_split": True, "floor_or": alt}
+    assert _blind(spot, "Kitchen") == {"placed_by": "map"}, "nothing unmeasured over or under it"
+    assert _blind(spot, None) == {"placed_by": "map"}, "a pinned beacon is where the owner put it"
+
+
 def test_the_floors_with_points_follow_the_points():
     from custom_components.padspan_ha.calibration_store import CalibrationStore
     c = object.__new__(CalibrationStore)
@@ -71,7 +93,10 @@ def said():
     at = {"x_m": 1.0, "y_m": 2.0, "knn_confidence": 0.94}
     cases = {"points": {**at, "placed_by": "points"}, "weak": {**at, "placed_by": "points", "knn_confidence": 0.2},
              "receivers": {**at, "placed_by": "receivers"}, "split": {**at, "placed_by": "receivers", "floor_split": True},
-             "room": {"room": "Den", "knn_confidence": 0.94}, "older": at}
+             "room": {"room": "Den", "knn_confidence": 0.94}, "older": at,
+             "blind": {**at, "placed_by": "map", "floor_split": True, "room": "Entry", "floor_or": [{"floor_id": "upper", "room": "Office"}]},
+             "blind2": {**at, "placed_by": "receivers", "floor_split": True, "room": "Garage",
+                        "floor_or": [{"floor_id": "basement", "room": "Workshop"}, {"floor_id": "upper", "room": "Loft"}]}}
     js = ("const P = await import(process.argv[1]), c = JSON.parse(process.argv[2]);"
           "console.log(JSON.stringify(Object.fromEntries(Object.entries(c).map(([k, o]) => [k, [P.placedLine(o), P.placedWord(o)]]))));")
     r = subprocess.run([_NODE, "--input-type=module", "-e", js, (_WWW / "views" / "placed.js").as_uri(), json.dumps(cases)],
@@ -91,6 +116,60 @@ def test_a_floor_the_two_disagree_on_is_said_first_and_ringed(said):
     assert said["split"][0]["text"].startswith("Floor unsure") and said["split"][1] == {"text": "Floor unsure", "colour": "#f59e0b", "poor": True}
     assert said["weak"][1]["poor"] is True and said["points"][1]["poor"] is False and said["receivers"][1]["poor"] is False
     assert said["room"] == [{"text": "", "colour": "#64748b"}, {"text": "Room only", "colour": "#64748b", "poor": True}]
+
+
+def test_floor_unsure_names_the_rooms_over_or_under_it_the_map_never_measured(said):
+    """Every screen that says how a spot was found (the Atlas, Objects, Devices, Follow) says it with placedLine."""
+    assert said["blind"][0] == {"text": "Floor unsure: Entry or Office", "colour": "#f59e0b"}
+    assert said["blind2"][0]["text"] == "Floor unsure: Garage, Workshop or Loft"
+    assert said["blind"][1] == said["blind2"][1] == {"text": "Floor unsure", "colour": "#f59e0b", "poor": True}
+    assert said["split"][0]["text"] == "Floor unsure: your calibration points say another floor", "the points' own words stay"
+
+
+def test_the_room_sensor_says_floor_unsure_and_where_else_and_keeps_it_out_of_the_history():
+    from custom_components.padspan_ha.sensor import PadSpanAreaSensor
+    obj = {"key": "k", "kind": "ble", "room": "Entry", "age_s": 2.0, "x_m": 1.0, "y_m": 1.0, "floor_split": True,
+           "floor_or": [{"floor_id": "upper", "room": "Office"}]}
+    s = PadSpanAreaSensor.__new__(PadSpanAreaSensor)
+    s._key, s.coordinator = "k", SimpleNamespace(data={"k": obj}, hass=MagicMock(), last_update_success=True)
+    s.coordinator.hass.data = {DOMAIN: {}}
+    attrs = s.extra_state_attributes
+    assert attrs["floor_unsure"] is True and attrs["floor_unsure_or"] == [{"floor_id": "upper", "room": "Office"}]
+    assert {"floor_unsure", "floor_unsure_or"} <= PadSpanAreaSensor._unrecorded_attributes
+    assert s.native_value == "Entry"
+    obj.pop("floor_split"), obj.pop("floor_or")
+    assert not {"floor_unsure", "floor_unsure_or"} & set(s.extra_state_attributes), "sure: as it always was"
+
+
+def test_the_room_its_vote_and_its_history_stay_exactly_as_they_were():
+    """Real polls over a made-up two-floor house (tests/floor_sim.py), every main-floor room under one never measured,
+    and the same polls without that: the room and floor shown, the vote's confidence, the spot, every room change
+    recorded and the room sensor's state and recorded attributes are the same, poll for poll. Only the words differ."""
+    from tests import floor_sim as fs
+    stays = [(120.0, (2.0, 2.0, "main")), (120.0, (10.0, 6.0, "main")), (120.0, (2.0, 6.0, "upper")), (120.0, (6.0, 2.0, "main"))]
+
+    def run(blind):
+        coord = fs.coordinator(fs.EVEN)
+        if blind:
+            coord.signal.unmeasured = lambda r: [{"floor_id": "upper", "room": "upper" + r[4:]}] if str(r or "").startswith("main") else []
+        moves, said, real = [], [], coord._placed
+
+        async def record(_result):
+            moves.append(list(coord._pending_room_changes))
+        coord._record_movement = record
+        coord._placed = lambda key, pos, room=None: said.append(got := real(key, pos, room)) or got
+        rows = [(r.t, r.room, r.floor, r.x, r.confidence) for r in fs.walk(coord, fs.EVEN, stays)]
+        from custom_components.padspan_ha.sensor import PadSpanAreaSensor
+        s = PadSpanAreaSensor.__new__(PadSpanAreaSensor)
+        s._key, s.coordinator = fs.KEY, SimpleNamespace(data={fs.KEY: coord._known_objs[fs.KEY]}, hass=coord.hass,
+                                                        last_update_success=True)
+        kept = {k: v for k, v in s.extra_state_attributes.items() if k not in PadSpanAreaSensor._unrecorded_attributes}
+        return rows, moves, s.native_value, kept, said
+    rows, moves, state, kept, said = run(False)
+    assert len({r[1] for r in rows}) >= 3 and moves and not any("floor_or" in x for x in said)
+    rows2, moves2, state2, kept2, said2 = run(True)
+    assert (rows2, moves2, state2, kept2) == (rows, moves, state, kept)
+    assert any(x.get("floor_or") for x in said2) and len(said2) == len(said)
 
 
 def test_no_screen_says_calibrated_for_a_position_any_more():

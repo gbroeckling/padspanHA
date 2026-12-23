@@ -1969,6 +1969,16 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if _d.get("positioning_sensor_fusion") is True:
                 for _ in range(min(self._fusion_nudges, 1000)):
                     record_duration(self.hass, "fusion_chg", 1.0)
+            # Floor unsure in a room the signal map measured, under or over rooms it never did (_placed), while it has a
+            # map: the house's own devices with a spot this poll, and how many of them so.
+            if getattr(getattr(self, "signal", None), "map", None) is not None:
+                ours = [obj for key, obj in result.items()
+                        if isinstance(obj, dict) and obj.get("x_m") is not None and self.is_identified_object(key)]
+                if ours:
+                    from .telemetry import bump  # noqa: PLC0415
+                    bump(self.hass, "floor_unsure:placed", len(ours))
+                    if blind := sum(1 for obj in ours if obj.get("floor_or")):
+                        bump(self.hass, "floor_unsure:unmeasured", blind)
         except Exception:
             _QUIET_COUNTS["presence:note_steadiness"] += 1
             pass
@@ -2581,7 +2591,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         if key in self._room_unsure:
                             obj["room_unsure"] = self._room_unsure[key]
                         if _pos:
-                            obj.update(self._placed(key, _pos))
+                            obj.update(self._placed(key, _pos, None if key in _pinned else obj.get("room")))
                             # Metres only: where the thing is, not where it lands
                             # on some photo. Drawing that is the panel's job.
                             obj["knn_confidence"] = _pos.get("confidence")
@@ -2644,7 +2654,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         if key in self._room_unsure:
                             obj["room_unsure"] = self._room_unsure[key]
                         if _pos_ib:
-                            obj.update(self._placed(key, _pos_ib))
+                            obj.update(self._placed(key, _pos_ib, None if key in _pinned else obj.get("room")))
                             obj["knn_confidence"] = _pos_ib.get("confidence")
                             if _pos_ib.get("x_m") is not None:
                                 obj["x_m"] = _pos_ib["x_m"]
@@ -5510,23 +5520,33 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _QUIET_COUNTS["presence:smooth_tighten"] += 1
             return None
 
-    def _placed(self, key: str, pos: dict[str, Any]) -> dict[str, Any]:
+    def _placed(self, key: str, pos: dict[str, Any], room: str | None = None) -> dict[str, Any]:
         """What placed a device, for the words the panel shows (views/placed.js): {"placed_by": "points" (its
         calibration points' match) | "receivers" (the solve from their places), "floor_split": True where the two
         answers are on different floors}. knn_confidence is whichever one's own, so it is only a match where "points".
         The points say another floor only with a match worth something (_KNN_SAYS) and points on the solve's floor too:
         on a floor nobody has calibrated, every match is on another one. Where this house's own test lets the points
-        have their say in the floor (_floor_house), they have had it: only a close call is still in doubt."""
+        have their say in the floor (_floor_house), they have had it: only a close call is still in doubt.
+
+        "floor_split" too, with "floor_or": [{"floor_id", "room"}], where `room`, the room it is shown in, is one the
+        signal map measured and most of it lies under or over rooms of the next floor that it never did
+        (signal_locator.unmeasured; the owner's pick, 2026-12-22): a device in one of those reads as one in this room,
+        and nothing measured tells the two apart. The room and its floor stay as they are; this says what else they may
+        be. room None: a pinned beacon's, which is where the owner put it."""
         if pos is self._map_says(key):
-            return {"placed_by": "map"}
-        knn, spatial = self._knn_position.get(key), self._spatial_position.get(key)
-        out: dict[str, Any] = {"placed_by": "points" if pos is knn else "receivers"}
-        a, b = (knn or {}).get("floor_id"), (spatial or {}).get("floor_id")
-        if a and b and a != b and float((knn or {}).get("confidence") or 0.0) >= _KNN_SAYS:
-            cal = self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
-            sure = self._floor_house is not None and self._floor_lead.get(key, 0.0) >= _FLOOR_STICKY_DB + _FLOOR_SWITCH_DB
-            if cal is not None and b in cal.point_floors() and not sure:
-                out["floor_split"] = True
+            out: dict[str, Any] = {"placed_by": "map"}
+        else:
+            knn, spatial = self._knn_position.get(key), self._spatial_position.get(key)
+            out = {"placed_by": "points" if pos is knn else "receivers"}
+            a, b = (knn or {}).get("floor_id"), (spatial or {}).get("floor_id")
+            if a and b and a != b and float((knn or {}).get("confidence") or 0.0) >= _KNN_SAYS:
+                cal = self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
+                sure = self._floor_house is not None and self._floor_lead.get(key, 0.0) >= _FLOOR_STICKY_DB + _FLOOR_SWITCH_DB
+                if cal is not None and b in cal.point_floors() and not sure:
+                    out["floor_split"] = True
+        signal = getattr(self, "signal", None)
+        if alts := (signal.unmeasured(room) if signal is not None else []):
+            out["floor_split"], out["floor_or"] = True, alts
         return out
 
     def _map_says(self, key: str) -> dict[str, Any] | None:

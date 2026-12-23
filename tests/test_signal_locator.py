@@ -217,6 +217,26 @@ async def test_a_new_map_waits_for_the_next_poll_and_the_paths_go_on_over_it(hom
     assert home.loc.map is None and not home.loc.now, "nothing left to make one from: the old one is over"
 
 
+async def test_the_rooms_over_one_it_measured_that_it_never_did_are_named_once_a_map(home, monkeypatch):
+    """For "Floor unsure" (presence_coordinator._placed): the robovac cleaned the ground floor and nothing upstairs."""
+    assert home.loc.unmeasured("Living") == [], "no map yet"
+    await _walk(home, monkeypatch, [(3.0, 2.5, 0)] * 3)
+    assert home.loc.unmeasured("Living") == [{"floor_id": "upper", "room": "Bedroom"}]
+    assert home.loc.unmeasured("Kitchen") == [{"floor_id": "upper", "room": "Office"}]
+    assert home.loc.unmeasured("Bedroom") == home.loc.unmeasured("Gone") == home.loc.unmeasured("") == home.loc.unmeasured(None) == []
+    asked = []
+    real = sl.SignalMap.unmeasured_stacked
+    monkeypatch.setattr(sl.SignalMap, "unmeasured_stacked", lambda m, *a: asked.append(m) or real(m, *a))
+    home.loc.unmeasured("Living")
+    assert not asked, "worked out once a map"
+    home.loc._made = [home.loc._build(*_inputs(home))]
+    await home.loc.async_poll({})
+    assert home.loc.unmeasured("Hall") == [{"floor_id": "upper", "room": "Bedroom"}] and asked == [home.loc.map]
+    home.settings.data[sl.SETTING] = False
+    await home.loc.async_poll({})
+    assert home.loc.unmeasured("Living") == [], "turned off: nothing"
+
+
 def _inputs(home, points=(), adjusted=frozenset()):
     d = home.hass.data[DOMAIN][DATA_MODEL]
     return (d.room_geometry_m(), d.scanner_positions_m(), d.floor_base_elevations_m(), d.floor_stack_index(), {}, home.store.dir,

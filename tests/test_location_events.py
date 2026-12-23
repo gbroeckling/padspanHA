@@ -86,6 +86,27 @@ def test_what_placed_the_house_s_own_devices():
     assert now == {"positioned": 2, "outside": 0, "points": 1, "receivers": 1, "floor_split": 1}
 
 
+def test_floor_unsure_where_the_map_never_measured_is_counted_against_every_placed_poll(monkeypatch):
+    """presence_coordinator._note_steadiness, each poll while the signal map has a map: the house's own devices with a
+    spot, and those of them shown "Floor unsure" under or over rooms it never measured (floor_or)."""
+    from custom_components.padspan_ha import presence_coordinator as pc
+    got = []
+    monkeypatch.setattr(T, "bump", lambda _h, name, n=1: got.append((name, n)) or True)
+    monkeypatch.setattr(pc, "_telemetry_on", lambda _h: True)
+    coord = fs.coordinator(fs.EVEN, {})
+    coord.is_identified_object = lambda k: k != "street"
+    alt = [{"floor_id": "upper", "room": "Office"}]
+    result = {"a": {"x_m": 1.0, "y_m": 1.0, "room": "Entry", "floor_or": alt}, "b": {"x_m": 2.0, "y_m": 1.0, "room": "Den"},
+              "c": {"room": "Den"}, "street": {"x_m": 1.0, "y_m": 1.0, "room": "Entry", "floor_or": alt}}
+    coord._note_steadiness(result)
+    assert got == [], "no map: nothing"
+    coord.signal.map = object()
+    coord._note_steadiness(result)
+    assert got == [("floor_unsure:placed", 2), ("floor_unsure:unmeasured", 1)]
+    coord._note_steadiness({k: v for k, v in result.items() if k != "a"})
+    assert got[2:] == [("floor_unsure:placed", 1)]
+
+
 def test_devices_the_signal_map_placed_are_in_the_report(monkeypatch):
     """Counted and then left out of what goes out, until 2026-12-16."""
     from tests.test_telemetry import _hass

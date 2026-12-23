@@ -266,3 +266,38 @@ def test_the_same_evidence_gives_the_same_map_whatever_its_order(house):
     _h, drive, m = house
     again = sm.SignalMap(CELLS, RX, drive[::-1], FLOOR_Z, 0.5)
     assert all(abs(a - b) < 1e-6 for r in m.mu for a, b in zip(m.mu[r], again.mu[r], strict=True))
+
+
+def test_a_room_measured_under_rooms_never_measured_names_them_and_one_measured_on_both_floors_nothing(house):
+    """SignalMap.unmeasured_stacked, for "Floor unsure" (2026-12-22). The owner's house: a phone in the office upstairs
+    reads as one in the Entry under it, the only floor a robovac measured, and the map named the Entry as if it were
+    sure. Whatever lies over or under most of a measured room, and was never measured itself, is where it may be too."""
+    heard, drive, m = house
+    assert m.unmeasured_stacked(0.5, 0.5) == {"Living": [(1, "Bedroom")], "Kitchen": [(1, "Office")], "Hall": [(1, "Bedroom")]}
+    rng = random.Random(5)
+    up = [(x, y, f, 0.5, _reading(heard, rng, x, y, f), 4.0, "clean2") for x, y, f in _drive(1)]
+    assert sm.SignalMap(CELLS, RX, drive + up, FLOOR_Z, 0.5).unmeasured_stacked(0.5, 0.5) == {}, "measured on both floors"
+
+
+def _book(rooms, measured, storeys):
+    """A map's bookkeeping alone: its cells, what is measured where, the storeys."""
+    m = sm.SignalMap.__new__(sm.SignalMap)
+    m.cells, m.storeys = sm.cells_of(rooms), storeys
+    m.ix, m.know = {sm._ix(c): n for n, c in enumerate(m.cells)}, [3.0 if c[3] in measured else 0.0 for c in m.cells]
+    return m
+
+
+@pytest.mark.parametrize("loft,want", [(3.0, [(0, "Suite")]), (6.0, [(0, "Suite"), (2, "Loft")])])
+def test_any_floor_over_or_under_the_basement_too_where_most_of_the_room_is_stacked(loft, want):
+    """Floors 0 to 3: basement, main, upper, and a garden on the main floor's storey (no slab between them: its patio,
+    drawn where the den is, is neither over nor under it). Only a room the map measured, and only most of it: a loft
+    over 3 of the den's 8 m is a corner of it. Each side's room covers the most of it, the side covering more first."""
+    rooms = [("Den", 1, [(0, 0), (8, 0), (8, 5), (0, 5)]), ("Kitchen", 1, [(8, 0), (12, 0), (12, 5), (8, 5)]),
+             ("Hall", 1, [(0, 5), (12, 5), (12, 7), (0, 7)]), ("Suite", 0, [(0, 0), (8, 0), (8, 5), (0, 5)]),
+             ("Loft", 2, [(0, 0), (loft, 0), (loft, 5), (0, 5)]), ("Office", 2, [(8, 0), (12, 0), (12, 5), (8, 5)]),
+             ("Study", 2, [(0, 5), (12, 5), (12, 7), (0, 7)]), ("Patio", 3, [(0, 0), (8, 0), (8, 5), (0, 5)])]
+    m = _book(rooms, {"Den", "Kitchen", "Hall", "Study"}, [0, 1, 2, 1])
+    assert m.unmeasured_stacked(0.5, 0.5) == {"Den": want, "Kitchen": [(2, "Office")]}
+    m = _book(rooms, {"Suite"}, [0, 1, 2, 1])
+    assert m.unmeasured_stacked(0.5, 0.5) == {"Suite": [(1, "Den")]}, "a measured basement: the room over it"
+    assert _book(rooms, set(), [0, 1, 2, 1]).unmeasured_stacked(0.5, 0.5) == {}, "nothing measured: nothing to say"
