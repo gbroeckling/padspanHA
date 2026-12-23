@@ -242,6 +242,7 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
     "espresense_companion_url": one("http://espresense.local:8267/"),
     "aggressive_ble_reseed": BOOL,
     "presence_poll_interval_s": one(10),
+    "low_power_refresh_s": [("as meant", 30), ("as meant, off", 0), ("as meant, held to 10-60", 5)],
     "ble_reseed_interval_s": one(15),
     "lights_panel_enabled": BOOL,
     "panels_admin_only": BOOL,

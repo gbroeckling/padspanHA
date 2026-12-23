@@ -2497,6 +2497,8 @@ _FEATURE_ON_ONLY: dict[str, str] = {
     "ai_plan_build_enabled": "ai_plan_build",
     # 0.38.178: several wall screens (Settings → Optimize for scale).
     "optimize_for_scale": "scale",
+    # #118: a small machine's longer refresh (Settings → Low-power refresh, off by default): on only, never how long.
+    "low_power_refresh_s": "low_power_refresh",
     "guest_tags_enabled": "guest_tags",
     # Yesterday at home's morning message (2026-11-25, off by default): on only.
     "yesterday_home_enabled": "yesterday_home",

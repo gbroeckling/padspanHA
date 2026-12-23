@@ -142,3 +142,44 @@ def test_no_build_shares_a_list_or_dict_with_the_snapshot_before_it(monkeypatch)
         before = snaps[n - 1][1]        # its snapshot is still held here, so no id is reused
         shared = sorted(before[i] for i in snaps[n][1] if i in before)
         assert not shared, f"build {n} holds lists or dicts of build {n - 1}'s snapshot: {shared[:5]}"
+
+
+# ── Settings → Low-power refresh (#118) ──────────────────────────────────────
+
+def _ttl(settings: dict) -> float:
+    from types import SimpleNamespace as NS
+    from custom_components.padspan_ha.const import DATA_SETTINGS
+    return SB.snapshot_ttl_s(NS(data={DOMAIN: {DATA_SETTINGS: NS(data=settings)}}))
+
+
+def test_off_a_build_is_shared_as_long_as_before() -> None:
+    from custom_components.padspan_ha.settings_store import DEFAULT_SETTINGS
+    assert DEFAULT_SETTINGS["low_power_refresh_s"] == 0
+    assert _ttl({}) == _ttl({"low_power_refresh_s": 0}) == SB._SNAPSHOT_CACHE_TTL_S
+    assert _ttl({"optimize_for_scale": True}) == SB.SCALE_SNAPSHOT_TTL_S
+
+
+def test_on_a_build_is_shared_for_that_long() -> None:
+    assert _ttl({"low_power_refresh_s": 30}) == 30.0
+    assert _ttl({"low_power_refresh_s": 10, "optimize_for_scale": True}) == 10.0
+    # What the store holds is read as the command keeps it: 10-60, or off.
+    assert _ttl({"low_power_refresh_s": 900}) == 60.0 and _ttl({"low_power_refresh_s": 3}) == 10.0
+    assert _ttl({"low_power_refresh_s": "garbage"}) == SB._SNAPSHOT_CACHE_TTL_S
+
+
+def test_on_the_presence_poll_runs_no_more_often() -> None:
+    """The presence poll's interval is the poll interval, or the refresh when
+    that is longer: it never works on the same build twice."""
+    from tests import golden_poll as gp
+    for low, poll, want in ((0, 5.0, 5.0), (30, 5.0, 30.0), (10, 20.0, 20.0)):
+        rec = gp.run_house(settings={"low_power_refresh_s": low}, run_s=12.0, poll_s=poll)
+        assert rec.polls and rec.polls[-1]["poll_s"] == want, (low, poll, [p["poll_s"] for p in rec.polls])
+
+
+def test_the_screen_asks_no_more_often_and_the_settings_offer_it() -> None:
+    from pathlib import Path
+    www = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
+    panel = (www / "panel.js").read_text(encoding="utf-8")
+    assert "Math.max(1000, Math.min(10000, pollS * 1000), lowS * 1000)" in panel
+    view = (www / "views" / "settings.js").read_text(encoding="utf-8")
+    assert "low_power_refresh_s: v" in view and "for (const v of [0, 10, 15, 30, 60])" in view

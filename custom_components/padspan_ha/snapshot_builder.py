@@ -4632,9 +4632,13 @@ def _scale_on(hass: HomeAssistant) -> bool:
 
 
 def snapshot_ttl_s(hass: HomeAssistant) -> float:
-    """How long one build is shared: _SNAPSHOT_CACHE_TTL_S, or longer with Optimize for scale."""
+    """How long one build is shared: _SNAPSHOT_CACHE_TTL_S, or longer with
+    Optimize for scale; with Low-power refresh on, at least that (#118)."""
     try:
-        return SCALE_SNAPSHOT_TTL_S if _scale_on(hass) else _SNAPSHOT_CACHE_TTL_S
+        from .settings_store import low_power_refresh_s  # noqa: PLC0415
+        st = (hass.data.get(DOMAIN) or {}).get(DATA_SETTINGS)
+        return max(SCALE_SNAPSHOT_TTL_S if _scale_on(hass) else _SNAPSHOT_CACHE_TTL_S,
+                   float(low_power_refresh_s(st.data if st else None)))
     except Exception:  # noqa: BLE001
         _quiet_error("snapshot:snapshot_ttl_s")
         return _SNAPSHOT_CACHE_TTL_S

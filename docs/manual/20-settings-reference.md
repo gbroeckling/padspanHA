@@ -125,6 +125,7 @@ folding heading on that tab.
 | Card: control | Default | Range or choices | What it does | Key |
 |---|---|---|---|---|
 | Presence Poll Interval: Poll interval | 5 | 1 to 60 | Seconds between room updates. Lower is quicker and uses more CPU. | `presence_poll_interval_s` |
+| Low-power refresh: How often | 0 | 0 (off), or 10 to 60 | For a small machine (a Raspberry Pi, a Home Assistant Green): the devices and rooms are worked out at most once in this time, every screen and the room updates sharing it, so rooms can change up to that much later. Off: as often as the poll interval. | `low_power_refresh_s` |
 | CPU Mode | `shared` | `shared`, `single`, `dedicated` | Where the room work runs: with Home Assistant (`shared`), held to one core (`single`) or on a core of its own (`dedicated`). | `cpu_mode` |
 | Low-memory mode | off | on or off | Holds less, for a machine with 2 GB of memory. | `low_memory_mode` |
 | Optimize for scale | off | on or off | For several wall screens: a lighter feed for the screens and no updates for a hidden page. | `optimize_for_scale` |

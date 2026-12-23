@@ -458,6 +458,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # Lower = faster room transitions but higher CPU.  Default 5 s (installs
     # from before 0.21 may still hold the old 10 s).
     "presence_poll_interval_s": 5,
+    # Low-power refresh (seconds, #118): 0 = off, as before. 10-60: the live
+    # snapshot is built at most this often, every screen and the presence
+    # poll sharing it, and the presence poll runs no more often either.
+    "low_power_refresh_s": 0,
     # BLE reseed interval (seconds).  How often bluetooth_live re-reads every
     # scanner's list (HA's callbacks carry only one scanner's view of a
     # device).  5 s = every poll, so no scanner's reading is older than one
@@ -1006,6 +1010,17 @@ class SettingsStore:
 
     def get(self, key: str, default: Any = None) -> Any:
         return self.data.get(key, default)
+
+
+def low_power_refresh_s(data: Any) -> int:
+    """Settings → Low-power refresh (#118): 0 when off, else how many seconds
+    (10-60) the live snapshot is shared for and the presence poll waits at
+    least. `data`: the settings dict, or None."""
+    try:
+        v = int((data or {}).get("low_power_refresh_s") or 0)
+    except (TypeError, ValueError):
+        return 0
+    return max(10, min(60, v)) if v > 0 else 0
 
 
 

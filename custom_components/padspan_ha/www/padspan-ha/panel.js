@@ -2464,7 +2464,9 @@ class PadSpanHaApp extends HTMLElement {
     if(this._pollTimer) return;
     // Match UI refresh rate to the presence poll interval setting (default 5s, min 1s)
     const pollS = (this.state.settings && this.state.settings.presence_poll_interval_s) || 5;
-    const pollMs = Math.max(1000, Math.min(10000, pollS * 1000));
+    // Low-power refresh (#118): the update is made no more often than that, so a screen asks no more often either.
+    const lowS = Number((this.state.settings && this.state.settings.low_power_refresh_s) || 0);
+    const pollMs = Math.max(1000, Math.min(10000, pollS * 1000), lowS * 1000);
     this._pollTimer = setInterval(()=>this._pollTick(), pollMs);
   }
 
