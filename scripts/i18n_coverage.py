@@ -77,6 +77,8 @@ GROUPS: dict[str, tuple[str, ...]] = {
     "tracking": ("views/settings.js#tracking",),
     # The drawn house's shape in positioning (2026-12-21): its Positioning Choices rows and a device's height class.
     "tracking2": ("views/settings.js#tracking2", "views/house_shape.js"),
+    # The things chosen as parked things (2026-12-22), under Parked things outside's switch: tracking2 is at its budget.
+    "tracking3": ("views/parked_things.js",),
     "features": ("views/settings.js#features",),
     "ai": ("views/settings.js#ai",),
     "atlas": ("views/settings.js#atlas", "views/screens_card.js"),

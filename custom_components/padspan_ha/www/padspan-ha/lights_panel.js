@@ -1595,6 +1595,8 @@ class PadSpanLightsApp extends HTMLElement {
       // The drawing already grows with the screen (a 4K wall draws it twice a
       // 1080p one); room names take the rest of the wall's scale.
       wallLabel: ()=>Math.max(1, (this._wallMode.ui || 1) / (this._wallMode.px || 1)),
+      // The wall's whole scale (--wall-ui): what is sized in screen pixels (the beacons) takes all of it.
+      wallUi: ()=>Math.max(1, this._wallMode.ui || 1),
       showcase: !!this.state._showcase,
       liveColours: !!this.state._liveColours,
       showcaseTheme: this.state._showcaseTheme || "classic",

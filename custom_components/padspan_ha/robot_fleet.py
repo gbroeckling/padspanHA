@@ -517,6 +517,17 @@ def beacon_tags(hass) -> set[str]:
     return {t for t in (str((vs.data.get("walker") or {}).get("tag") or "").strip().upper() for vs in loaded(hass)) if t}
 
 
+def beacon_floors(hass) -> dict[str, str]:
+    """Every linked robot's beacon tag (beacon_tags) and the floor its link puts the robot's map on: {tag: floor_id},
+    a robot whose link is off or names no floor left out. No I/O."""
+    out: dict[str, str] = {}
+    for vs in loaded(hass):
+        tag, lk = str((vs.data.get("walker") or {}).get("tag") or "").strip().upper(), vs.data.get("link")
+        if tag and vs.link_on() and isinstance(lk, dict) and lk.get("floor_id"):
+            out[tag] = str(lk["floor_id"])
+    return out
+
+
 def backup_stores(hass) -> dict[str, Any]:
     """The added robots' stores for a backup ({store key: data}), as robot 1's is carried. Their logins never are."""
     return {store_key(rid_of(vs)): vs.data for vs in loaded(hass) if rid_of(vs) != FIRST}

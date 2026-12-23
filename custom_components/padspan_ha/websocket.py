@@ -71,8 +71,8 @@ from .ws_common import (  # noqa: F401  (re-exported: registration, tests, calle
     _ALL_ADDR_CAP,
     _ALL_STORE_KEYS,
     _DATA_KEY_MAP,
+    _DATA_SNAPSHOT_BUILD,
     _DATA_SNAPSHOT_CACHE,
-    _DATA_SNAPSHOT_CACHE_LOCK,
     _DEFAULT_IBEACON_UUIDS,
     _LIGHT_SHAPE_KINDS,
     _LOG_BUFFER_SIZE,
@@ -142,6 +142,8 @@ from .ws_calibration import (  # noqa: F401  (re-exported: registration, tests, 
     ws_calibration_save_point,
     ws_calibration_swap_radio,
     ws_calibration_move_points,
+    ws_calibration_remove_checks,
+    ws_calibration_change_undo,
     ws_object_evict,
 )
 from .ws_radios import (  # noqa: F401  (re-exported: registration, tests, callers)
@@ -259,6 +261,7 @@ from .ws_tester import (  # noqa: F401  (re-exported: registration, tests, calle
     ws_tester_signup,
     ws_tester_status,
     ws_tester_withdraw,
+    ws_tester_leave_preview,
 )
 from .ws_fabric import (  # noqa: F401  (re-exported: registration, tests, callers)
     ws_fabric_beacon_height_set,
@@ -299,6 +302,7 @@ from .ws_occupancy import (  # noqa: F401  (re-exported: registration, tests, ca
 from .ws_devices import (  # noqa: F401  (re-exported: registration, tests, callers)
     ws_device_registry_add_identity,
     ws_device_registry_delete,
+    ws_parked_things,
     ws_device_registry_label_set,
     ws_device_registry_list,
     ws_device_registry_merge,
@@ -397,6 +401,8 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_calibration_retrain_rf)
     websocket_api.async_register_command(hass, ws_calibration_swap_radio)
     websocket_api.async_register_command(hass, ws_calibration_move_points)
+    websocket_api.async_register_command(hass, ws_calibration_remove_checks)
+    websocket_api.async_register_command(hass, ws_calibration_change_undo)
     websocket_api.async_register_command(hass, ws_calibration_relearn_radio)
     websocket_api.async_register_command(hass, ws_calibration_beacon_profiles)
     websocket_api.async_register_command(hass, ws_calibration_health_check)
@@ -588,6 +594,7 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_tester_preview)
     websocket_api.async_register_command(hass, ws_tester_signup)
     websocket_api.async_register_command(hass, ws_tester_withdraw)
+    websocket_api.async_register_command(hass, ws_tester_leave_preview)
     # Phase 1: positioning fabric commands
     websocket_api.async_register_command(hass, ws_fabric_scanner_remove)
     websocket_api.async_register_command(hass, ws_fabric_beacon_remove)
@@ -628,6 +635,7 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_device_registry_label_set)
     websocket_api.async_register_command(hass, ws_device_registry_add_identity)
     websocket_api.async_register_command(hass, ws_device_registry_delete)
+    websocket_api.async_register_command(hass, ws_parked_things)
     websocket_api.async_register_command(hass, ws_espresense_companion_import)
     # Forensics (opt-in time-window presence queries; Pro licence gated)
     websocket_api.async_register_command(hass, ws_forensics_query)

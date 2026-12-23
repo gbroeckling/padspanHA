@@ -445,10 +445,11 @@ async def test_a_latch_sends_one_notice_to_each_follow_target_and_never_repeats(
     assert rec["notified"] is True and rec["end_said"] is False
     delay = notices.later.call_args.args[1]
     assert abs(delay - ACTIVE_WINDOW_S) < 5, "the clear is scheduled for when the 2 days are up"
+    assert rec["said"] == "sent"                       # written once it went: a restart says nothing twice
     # The sensor chatters on and off: still latched, nothing more is sent.
     for _ in range(3):
         await FL._async_latch(hass, _EID)
-    assert len(notices.sent) == 2 and st.async_set.await_count == 1
+    assert len(notices.sent) == 2 and st.async_set.await_count == 2    # the latch, and what its notice did
 
 
 async def test_with_no_follow_target_it_auto_picks_once(notices) -> None:
@@ -467,6 +468,56 @@ async def test_nothing_in_home_assistant_sends_nothing_and_the_latch_still_holds
     await FL._async_latch(_hass_live(st), _EID)
     assert is_active(st.data["flood_latches"][_EID])
     assert "Emergency alarm notice not sent via auto-detect" in caplog.text
+
+
+@pytest.fixture
+def shown(monkeypatch):
+    """Home Assistant's own notifications, as (notification_id, title); .fails makes the next ones raise."""
+    out = SimpleNamespace(made=[], fails=False)
+
+    def _create(_h, message, title=None, notification_id=None):
+        if out.fails:
+            raise RuntimeError("not loaded")
+        out.made.append((notification_id, title))
+    pn = types.ModuleType("homeassistant.components.persistent_notification")
+    pn.async_create = _create
+    monkeypatch.setitem(sys.modules, "homeassistant.components.persistent_notification", pn)
+    return out
+
+
+@pytest.mark.parametrize("why", ["unavailable", "send_failed", "not_found", "no_notify"])
+async def test_an_alarm_no_target_took_shows_in_home_assistant_and_counts_as_told(notices, shown, monkeypatch, why) -> None:
+    """Every Follow target away, refused, gone, or none at all: the alarm is shown in Home Assistant's own
+    notifications, once per sensor (a later notice of it replaces it), and only then."""
+    async def _send(hass, preferred, email, title, message, context=None, link=""):
+        raise PC.FollowNotifyNotSent(why, "x", preferred)
+    monkeypatch.setattr(PC, "async_send_follow_notify", _send)
+    st = _live_store()
+    await FL._async_latch(_hass_live(st), _EID)
+    assert shown.made == [(f"padspan_ha_alarm_{_EID}", "PadSpan: Leak alarm")]
+    assert st.data["flood_latches"][_EID]["notified"] is True, "someone can see it"
+
+
+async def test_a_target_that_took_it_leaves_home_assistant_alone(notices, shown) -> None:
+    await FL._async_latch(_hass_live(_live_store()), _EID)
+    assert len(notices.sent) == 2 and shown.made == []
+
+
+async def test_an_alarm_nobody_can_see_is_not_recorded_as_told(notices, shown, monkeypatch) -> None:
+    """Not even Home Assistant's own notification took it: "notified" is taken back, so no clear is said for an alarm
+    nobody was told of. The latch itself holds as ever."""
+    async def _send(hass, preferred, email, title, message, context=None, link=""):
+        notices.sent.append((preferred, email, title, message))
+        raise PC.FollowNotifyNotSent("unavailable", "x", preferred)
+    monkeypatch.setattr(PC, "async_send_follow_notify", _send)
+    shown.fails = True
+    st = _live_store()
+    hass = _hass_live(st)
+    await FL._async_latch(hass, _EID)
+    rec = st.data["flood_latches"][_EID]
+    assert "notified" not in rec and is_active(rec) and rec["end_said"] is False
+    notices.sent.clear()
+    assert await FL.async_reset_latch(hass, _EID) is True and notices.sent == []
 
 
 async def test_off_sends_nothing_and_marks_nothing(notices) -> None:
@@ -547,3 +598,125 @@ def test_vacation_mode_and_alarms_read_follow_targets_one_way() -> None:
     from custom_components.padspan_ha.const import DATA_ALERTS
     hass = SimpleNamespace(data={DOMAIN: {DATA_ALERTS: store}})
     assert AS.follow_alert_targets(hass) == [("notify.mobile_app_phone", ""), ("", "me@example.com")]
+
+
+# ── A notice is judged once Home Assistant has started, and one only shown is said to its targets later, once ──────
+# The review of the four fixes (2026-12-22): a latch made while Home Assistant starts found its notify entities and
+# services still loading, so the alarm went to Home Assistant's own notification only, and the phone never heard.
+
+import homeassistant.helpers as HH  # noqa: E402
+
+
+def _starting(monkeypatch) -> list:
+    """Home Assistant still starting: async_at_started keeps each callback, to run when it has started."""
+    kept: list = []
+    monkeypatch.setattr(HH, "start", SimpleNamespace(
+        async_at_started=lambda hass, cb: kept.append(cb) or (lambda: kept.remove(cb) if cb in kept else None)),
+        raising=False)
+    return kept
+
+
+async def _start(monkeypatch, kept, hass):
+    """Home Assistant has finished starting: what waited runs, and from now on async_at_started runs at once."""
+    from tests.conftest import _at_started
+    monkeypatch.setattr(HH, "start", SimpleNamespace(async_at_started=_at_started), raising=False)
+    for cb in list(kept):
+        cb(hass)
+    while hass.tasks:
+        await hass.tasks.pop(0)
+
+
+def _notify_event(entity_id, old, new):
+    return SimpleNamespace(data={"old_state": None if old is None else SimpleNamespace(state=old),
+                                 "new_state": SimpleNamespace(entity_id=entity_id, state=new, attributes={})})
+
+
+async def test_a_latch_made_while_home_assistant_starts_reaches_its_targets_once_it_has(notices, shown, monkeypatch):
+    kept = _starting(monkeypatch)
+    st = _live_store()
+    hass = _hass_live(st)
+    async_setup_flood_latch(hass)
+    await FL._async_latch(hass, _EID)
+    rec = st.data["flood_latches"][_EID]
+    assert notices.sent == [] and shown.made == [], "no target is judged while Home Assistant starts"
+    assert rec["notified"] is True and rec["said"] == ""
+    await _start(monkeypatch, kept, hass)
+    assert [(p, e) for p, e, _, _ in notices.sent] == notices.targets and shown.made == []
+    assert st.data["flood_latches"][_EID]["said"] == "sent"
+    # Started again (a reload), a notify entity coming up: said already, so nothing more.
+    FL._say_first_notices(hass)
+    _on_state_changed(hass, _notify_event("notify.mobile_app_phone", "unavailable", "unknown"))
+    while hass.tasks:
+        await hass.tasks.pop(0)
+    assert len(notices.sent) == 2
+    async_stop_flood_latch(hass)
+
+
+async def test_one_only_shown_is_said_to_the_same_targets_once_a_notify_entity_comes_up(notices, shown, monkeypatch):
+    real = PC.async_send_follow_notify
+    down = {"on": True}
+
+    async def _send(hass, preferred, email, title, message, context=None, link=""):
+        if down["on"]:
+            raise PC.FollowNotifyNotSent("unavailable", "x", preferred)
+        return await real(hass, preferred, email, title, message, link=link)
+    monkeypatch.setattr(PC, "async_send_follow_notify", _send)
+    st = _live_store()
+    hass = _hass_live(st)
+    await FL._async_latch(hass, _EID)
+    assert notices.sent == [] and shown.made == [(f"padspan_ha_alarm_{_EID}", "PadSpan: Leak alarm")]
+    assert st.data["flood_latches"][_EID]["said"] == "shown" and st.data["flood_latches"][_EID]["notified"] is True
+    # Another entity's state, and a notify entity that was up already: no reason to say it again.
+    _on_state_changed(hass, _notify_event("notify.mobile_app_phone", "2026-12-22T10:00:00", "2026-12-22T10:05:00"))
+    _on_state_changed(hass, _notify_event("notify.mobile_app_phone", "unavailable", "unavailable"))
+    assert hass.tasks == []
+    # Still down when one comes up: shown again under the same id, nobody else told, still to say.
+    _on_state_changed(hass, _notify_event("notify.mobile_app_phone", "unavailable", "unknown"))
+    while hass.tasks:
+        await hass.tasks.pop(0)
+    assert notices.sent == [] and st.data["flood_latches"][_EID]["said"] == "shown"
+    down["on"] = False
+    _on_state_changed(hass, _notify_event("notify.mobile_app_phone", None, "unknown"))
+    _on_state_changed(hass, _notify_event("notify.mobile_app_phone", "unavailable", "unknown"))   # two at once
+    while hass.tasks:
+        await hass.tasks.pop(0)
+    assert [(p, e) for p, e, _, _ in notices.sent] == notices.targets, "the same targets, once"
+    assert st.data["flood_latches"][_EID]["said"] == "sent"
+    _on_state_changed(hass, _notify_event("notify.mobile_app_phone", "unavailable", "unknown"))
+    assert hass.tasks == []
+
+
+async def test_at_a_start_what_the_latch_kept_decides_and_nothing_is_said_twice(notices, shown):
+    """Its record says what its first notice did: only shown, or never said (a stop came first), is said at the
+    start; sent is not; a record from before "said" is as it was; an ended or reset alarm says nothing."""
+    now = time.time()
+    on = {"triggered_at": now - 60, "expires_at": now + ACTIVE_WINDOW_S, "end_said": False, "notified": True}
+    st = _live_store(latches={
+        "binary_sensor.shown": {**on, "said": "shown"},
+        "binary_sensor.never_said": {**on, "said": ""},
+        "binary_sensor.sent": {**on, "said": "sent"},
+        "binary_sensor.from_before": dict(on),
+        "binary_sensor.ended": {**on, "said": "shown", "end_said": True},
+        "binary_sensor.over": {**on, "said": "", "expires_at": now - 1},
+    })
+    hass = _hass_live(st)
+    async_setup_flood_latch(hass)                       # Home Assistant started already (conftest)
+    while hass.tasks:
+        await hass.tasks.pop(0)
+    said = {eid: r.get("said") for eid, r in st.data["flood_latches"].items()}
+    assert len(notices.sent) == 2 * len(notices.targets)
+    assert said == {"binary_sensor.shown": "sent", "binary_sensor.never_said": "sent", "binary_sensor.sent": "sent",
+                    "binary_sensor.from_before": None, "binary_sensor.ended": "shown", "binary_sensor.over": ""}
+    async_stop_flood_latch(hass)
+
+
+async def test_any_house_notice_asked_while_home_assistant_starts_is_sent_once_it_has(notices, shown, monkeypatch):
+    """The one rule, for every house notice (the robovac's beacon, Vacation Mode turned off): not judged before Home
+    Assistant has started; sent as ever, once, when it has."""
+    kept = _starting(monkeypatch)
+    hass = _hass_live(_live_store())
+    got = await PC.async_send_follow_notice(hass, list(notices.targets), "PadSpan: t", "m", "Robovac beacon notice",
+                                            notification_id="padspan_ha_beacon_off_r1")
+    assert got == "later" and notices.sent == [] and shown.made == [] and len(kept) == 1
+    await _start(monkeypatch, kept, hass)
+    assert [(p, e) for p, e, _, _ in notices.sent] == notices.targets and shown.made == []

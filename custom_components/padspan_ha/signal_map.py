@@ -109,6 +109,7 @@ class SignalMap:
         high above the floor the things to be found are carried; storeys: each floor's place in the building, where two
         floors share one (a garden and the ground floor: no slab between them)."""
         storeys = list(range(len(floor_z))) if storeys is None else storeys
+        self.storeys = list(storeys)
         self.cells = cells
         self.ix = {_ix(c): n for n, c in enumerate(cells)}
         # One cell in four, a metre apart: enough to see where in the house a reading could be from at all.
@@ -155,6 +156,49 @@ class SignalMap:
             d = [sq[i][4][rx][0] - sq[j][4][rx][0] for i, j in pairs if i in ok and j in ok]
             if len(d) >= PAIRS:
                 self.noise[rx] = min(READ_MAX, max(READ_MIN, math.sqrt(sum(x * x for x in d) / len(d) / 2)))
+
+    def unmeasured_stacked(self, measured: float, most: float) -> dict[str, list[tuple[int, str]]]:
+        """Per room the map has measured (know >= measured somewhere in it), the rooms right above it and right below
+        it that it has not, where `most` of the room or more lies under or over them: {room: [(floor, room)]}. Right
+        above a cell is what is drawn over it on the nearest storey up that has anything there, right below the same
+        downwards: a hall two storeys high has the loft over it, not the roof. A cell counts once a side, however many
+        floors share that storey (a garden and the ground floor), and only where what lies there was not measured. At
+        most one room a side, the one over or under the most of it; the side that covers more of the room first. Its
+        cells are the house's own rooms, drawn in metres: what lies over a room is what the rooms above cover of it,
+        cell for cell (cells_of puts every floor on one grid).
+
+        Evidence on one side only says nothing of the other: a device in one of those rooms reads as one in this room,
+        and the map, which can only name a place it measured, names this one."""
+        rooms: dict[tuple[int, str], list[int]] = {}
+        for n, c in enumerate(self.cells):
+            rooms.setdefault((c[2], c[3]), []).append(n)
+        st = self.storeys
+        on: dict[int, list[int]] = {}                   # storey: its floors
+        for g, s in enumerate(st):
+            on.setdefault(s, []).append(g)
+        out: dict[str, list[tuple[int, str]]] = {}
+        for (f, name), ns in sorted(rooms.items()):
+            if max(self.know[n] for n in ns) < measured:
+                continue
+            sides = []
+            for side in (sorted(s for s in on if s > st[f]), sorted((s for s in on if s < st[f]), reverse=True)):
+                covered = 0
+                by: dict[tuple[int, str], int] = {}     # each room there: the cells of this one it lies over (under)
+                for n in ns:
+                    i, j, _f = _ix(self.cells[n])
+                    for s in side:                      # the nearest storey with something drawn over (under) it
+                        there = [k for g in on[s] if (k := self.ix.get((i, j, g))) is not None]
+                        if there:
+                            blind = {(self.cells[k][2], self.cells[k][3]) for k in there if self.know[k] < measured}
+                            covered += bool(blind)
+                            for r in blind:
+                                by[r] = by.get(r, 0) + 1
+                            break
+                if covered and covered >= most * len(ns):
+                    sides.append((-covered, max(sorted(by), key=lambda r, b=by: b[r])))
+            if sides:
+                out[name] = [r for _n, r in sorted(sides)]
+        return out
 
 
 def _squares(evidence: Iterable[Evidence]) -> list[tuple]:

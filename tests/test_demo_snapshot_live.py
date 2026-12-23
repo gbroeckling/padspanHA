@@ -116,6 +116,9 @@ _CASES = [
     "data toggle: a double-click on Sample switches to Live once and does not then ask",
     "data toggle: the mobile pill's colour follows each switch",
     "badge: the mobile pill shows the known mode, in its Live / Sample colour, without a tab change",
+    # Low-power refresh (#118): a capture asks for a fresh build and ages each reading from when it was heard
+    "capture: Live mode records nothing from a build older than its readings let through",
+    "capture: the panel asks for a fresh build when told, and dates the answer by its built_s_ago",
 ]
 
 
@@ -149,10 +152,21 @@ def test_every_calibration_capture_reads_only_a_live_snapshot() -> None:
     capture, the receiver reference) refreshes the snapshot and records from
     it, and in Sample mode that is the demo house. Each must read it through
     _recordableSnap, which yields nothing unless the server built it in Live.
+    Each asks for a fresh build (Low-power refresh shares one for up to a
+    minute, #118), and every sample is gated by _acceptCalSample with the
+    snapshot it came from, which ages it by that snapshot's own age. Walk a
+    room and the Radio verifier capture the same way.
     """
     lines = (_WWW / "views" / "calibration.js").read_text(encoding="utf-8").splitlines()
-    sites = [i for i, ln in enumerate(lines)
-             if re.search(r"await ctx\.actions\.refreshSnapshot(Quiet)?\(\)", ln)]
+    sites = [i for i, ln in enumerate(lines) if re.search(r"ctx\.actions\.refreshSnapshot(Quiet)?\(", ln)]
     assert len(sites) >= 4, f"expected the 4 capture loops, found {len(sites)} refresh sites"
+    stale = [i + 1 for i in sites if "({ fresh: true })" not in lines[i]]
+    assert not stale, f"calibration.js line(s) {stale}: a capture takes the shared (Low-power) build"
     bad = [i + 1 for i in sites if "_recordableSnap(ctx)" not in "\n".join(lines[i + 1:i + 4])]
     assert not bad, f"calibration.js line(s) {bad}: a capture records from the raw on-screen snapshot"
+    gates = re.findall(r"_acceptCalSample\(([^()]*)\)", "\n".join(lines))
+    assert len(gates) >= 5 and all(len(g.split(",")) == 4 for g in gates), f"a sample gated without its snapshot: {gates}"
+    for name in ("calibration_walk.js", "radio_verifier.js"):
+        other = (_WWW / "views" / name).read_text(encoding="utf-8")
+        assert "({ fresh: true })" in other, f"{name}: a capture takes the shared (Low-power) build"
+        assert re.search(r"accept\(\w+, src, info, snap\)", other), f"{name}: a sample gated without its snapshot"

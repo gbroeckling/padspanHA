@@ -15,6 +15,7 @@ import logging
 import asyncio
 from pathlib import Path
 import voluptuous as vol
+from collections.abc import Callable, Collection
 from typing import Any
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
@@ -39,6 +40,7 @@ from .const import (
     WLED_LOOKS_STORE_KEY,
     DATA_LOST_AND_FOUND,
     LOST_AND_FOUND_STORE_KEY,
+    OBJECT_HISTORY_STORE_KEY,
 )
 from .build_info import BUILD_VERSION
 from .ws_common import note_text
@@ -148,7 +150,8 @@ async def _backup_exists(hass: HomeAssistant, backup_id: str) -> bool:
 
 
 async def _auto_backup(hass: HomeAssistant, note: str, store_keys: list[str], *, mark_absent: bool = False,
-                       slot: str | None = None, exact: bool = False, slot_keep: int = 1) -> str | None:
+                       slot: str | None = None, exact: bool = False, slot_keep: int = 1,
+                       slot_pinned: Callable[[], Collection[str]] | None = None) -> str | None:
     """Snapshot the named stores into the normal backup list before a
     destructive operation, and return the backup id.
 
@@ -164,7 +167,10 @@ async def _auto_backup(hass: HomeAssistant, note: str, store_keys: list[str], *,
     here, furniture or none (house3d_store.async_restore_data). `slot_keep`:
     how many of that slot's are kept, the oldest dropped first (the plan
     line-up keeps six, so the state before a session's first save survives
-    its later saves; plan-build design 13, question 10).
+    its later saves; plan-build design 13, question 10). `slot_pinned`: the
+    ids of that slot's backups something still names (calibration's open
+    Undos), kept and not counted in slot_keep; asked under the list's lock,
+    so a backup named just before is never dropped by one that waited.
     """
     import os as _os  # noqa: PLC0415
     from homeassistant.helpers.storage import Store as _St  # noqa: PLC0415
@@ -193,7 +199,8 @@ async def _auto_backup(hass: HomeAssistant, note: str, store_keys: list[str], *,
         async with _backups_lock(hass):
             bk = await _load_backups(hass)
             if slot:
-                mine = [b for b in bk.get("backups") or [] if b.get("slot") == slot]
+                pinned = set(slot_pinned()) if slot_pinned else set()
+                mine = [b for b in bk.get("backups") or [] if b.get("slot") == slot and b.get("id") not in pinned]
                 drop = {id(b) for b in mine[:max(0, len(mine) - max(1, int(slot_keep)) + 1)]}
                 bk["backups"] = [b for b in bk.get("backups") or [] if id(b) not in drop]
             bk.setdefault("backups", []).append({
@@ -555,11 +562,20 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
                 st = _St(hass, 1, store_key)
                 await st.async_save(data)
                 restored += 1
+                if store_key == OBJECT_HISTORY_STORE_KEY:
+                    # The history is replaced: in place below, or by its first read of the file just written. A
+                    # snapshot build running now hands none of the rows it took before back over it, nor what it
+                    # remembered of them (snapshot_builder._TakenHistory.hand_over), as after a Clear history.
+                    from .snapshot_builder import forget_history_memos  # noqa: PLC0415
+                    forget_history_memos(hass.data.setdefault(DOMAIN, {}))
                 # Reload in-memory store object
                 data_key = _DATA_KEY_MAP.get(store_key)
                 if data_key:
                     store_obj = hass.data.get(DOMAIN, {}).get(data_key)
-                    if store_obj:
+                    # Not None, rather than true: the object history is a plain dict, empty on a new install that
+                    # has heard nothing yet and after a Clear history, and one left empty here was saved over the
+                    # restored file.
+                    if store_obj is not None:
                         if data_key == DATA_SETTINGS and isinstance(data, dict) and hasattr(store_obj, "data"):
                             # Vacation Mode's spans describe what is in the recorder
                             # now, not when the backup was taken (vacation_mode.py).

@@ -55,12 +55,14 @@ const loose = (o, path) => new Proxy(o, { get: (t, k) => (k in t ? t[k] : any(`$
 
 const MAP = { id: "ground", name: "Ground", floor_id: "main", image: { width: 1000, height: 710, filename: "g.png" },
               receivers: [], rooms: [], rf_barriers: [] };
-const POINT = (x, y) => ({ id: `p${x}`, map_id: "ground", x_frac: x, y_frac: y, room: NAME, label: NAME,
+// A point is a spot in metres on its floor: Pin & Listen draws it there, on the floor's rooms (never the plan's picture).
+const POINT = (x, y) => ({ id: `p${x}`, map_id: "ground", x_frac: x, y_frac: y, x_m: x * 10, y_m: y * 7.1, room: NAME, label: NAME,
                            floor_id: "main", scanner_readings: [{ source: "AA:01", mean_rssi: -60 }] });
 
 const STATE = {
   dataMode: "live", timing: {}, settings: { data_mode: "live" },
-  model: { floors: [{ id: "main", name: "Main", level: 0 }], areas: [], room_geometry_m: {} },
+  model: { floors: [{ id: "main", name: "Main", level: 0 }], areas: [],
+           room_geometry_m: { Kitchen: { floor_id: "main", points_m: [[0, 0], [10, 0], [10, 7.1], [0, 7.1]] } } },
   maps: { list: [MAP] },
   calibration: { points: [POINT(0.3, 0.4), POINT(0.6, 0.7)], model: {} },
   _calib: { tab: "pin", deviceId: "AA:BB:CC:DD:EE:01", deviceLabel: NAME, mapId: "ground", duration: 15,

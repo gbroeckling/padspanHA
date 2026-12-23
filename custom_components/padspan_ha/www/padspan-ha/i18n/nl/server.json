@@ -172,6 +172,7 @@
 "No notify services found in HA. You need to set up a notification integration first (e.g. SMTP email, Mobile App, Pushover). Go to HA Settings → Devices & Services → Add Integration → search for your notification provider.": "Geen meldingsdiensten gevonden in HA. Stel eerst een meldingsintegratie in (bijv. SMTP-e-mail, Mobile App, Pushover). Ga in HA naar Instellingen → Apparaten en diensten → Integratie toevoegen → en zoek je aanbieder.",
 "{target} is not a notification target: pick where to send from the list.": "{target} is geen meldingsdoel: kies in de lijst waarheen je stuurt.",
 "{target} was not found in Home Assistant (renamed or removed?). Follow alerts to it are not sent either: pick where to send again.": "{target} is niet gevonden in Home Assistant (hernoemd of verwijderd?). Follow-meldingen ernaartoe worden ook niet verstuurd: kies opnieuw waarheen je stuurt.",
+"{target} is unavailable in Home Assistant now, so nobody got the test. Follow alerts to it are not sent either until it is back.": "{target} is nu niet beschikbaar in Home Assistant, dus niemand heeft de test gekregen. Follow-meldingen ernaartoe worden ook niet verstuurd tot het terug is.",
 "Address is required": "Een adres is nodig",
 "Label is required": "Een label is nodig",
 "That isn't the address PadSpan links to this tag now — nothing was changed": "Dat is niet het adres dat PadSpan nu aan deze tag koppelt — er is niets gewijzigd",
@@ -284,5 +285,11 @@
 "Only the Radio verifier's own checks of the moved receivers move here.": "Alleen de eigen controles van de Ontvangercontrole bij de verplaatste ontvangers worden hier verplaatst.",
 "That radar isn't there any more.": "Die radar is er niet meer.",
 "A radar's sensors can't be PadSpan's own sensors.": "De sensoren van een radar kunnen geen eigen sensoren van PadSpan zijn.",
-"That device is no longer known here: reload the page": "Dit apparaat is hier niet meer bekend: laad de pagina opnieuw"
+"That device is no longer known here: reload the page": "Dit apparaat is hier niet meer bekend: laad de pagina opnieuw",
+"Only the Radio verifier's own checks of these receivers are removed here.": "Alleen de eigen controles van de Ontvangercontrole bij deze ontvangers worden hier verwijderd.",
+"That change is no longer kept, so it can't be undone.": "Deze wijziging wordt niet meer bewaard, dus ze kan niet ongedaan worden gemaakt.",
+"That change was undone already.": "Deze wijziging is al ongedaan gemaakt.",
+"The safety backup couldn't be made, so nothing was undone.": "De veiligheidsback-up kon niet worden gemaakt, dus er is niets ongedaan gemaakt.",
+"The safety backup couldn't be made, so no calibration point was changed.": "De veiligheidsback-up kon niet worden gemaakt, dus er is geen kalibratiepunt gewijzigd.",
+"The safety backup couldn't be made, so nothing was reset.": "De veiligheidsback-up kon niet worden gemaakt, dus er is niets teruggezet."
 }

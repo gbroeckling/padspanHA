@@ -79,6 +79,7 @@ class House:
         self.calls: list[tuple[str, str, dict]] = []
         self.refused: list[tuple[str, str, dict]] = []
         self.notes: list[tuple[str, str]] = []           # Home Assistant's own notifications: (title, message)
+        self.note_ids: list[str | None] = []             # and the id of each (one with the same id replaces it)
         self.asked: list[dict] = []                      # what get_url was asked for
         self.counted: list[str] = []
         self.settings = {"lights_panel_enabled": True, **(settings or {})}
@@ -140,7 +141,8 @@ class House:
         net.get_url = _url
         monkeypatch.setitem(sys.modules, "homeassistant.helpers.network", net)
         pn = types.ModuleType("homeassistant.components.persistent_notification")
-        pn.async_create = lambda _h, message, title=None, notification_id=None: self.notes.append((title, message))
+        pn.async_create = lambda _h, message, title=None, notification_id=None: (
+            self.notes.append((title, message)), self.note_ids.append(notification_id))
         monkeypatch.setitem(sys.modules, "homeassistant.components.persistent_notification", pn)
         monkeypatch.setattr(T, "bump", lambda _h, word, n=1: self.counted.append(word) or True)
 
@@ -215,11 +217,13 @@ async def test_a_phone_whose_service_is_slow_keeps_nobody_waiting(monkeypatch):
     assert [c[1] for c in h.calls] == ["pushover", "mobile_app_pixel"]
 
 
-async def test_an_unavailable_phone_entity_is_sent_to_as_it_was(monkeypatch):
-    """Home Assistant skips it. Its own service may still take the alert, and then somebody has it who had not before."""
+async def test_an_unavailable_phone_entity_is_not_sent_to_and_not_counted_as_sent(monkeypatch):
+    """Home Assistant skips it without a word, so it went nowhere and was counted as sent. Its own service is not tried
+    either: it may still take the alert, and then somebody has it who had not before."""
     h = House(monkeypatch, entities=PIXEL_ENTITY, phones=[PIXEL], down=("notify.pixel",))
-    await h.send("notify.pixel")
-    assert h.calls == [AS_ENTITY]
+    with pytest.raises(PC.FollowNotifyNotSent) as e:
+        await h.send("notify.pixel")
+    assert (e.value.code, e.value.target) == ("unavailable", "notify.pixel") and h.calls == [] and h.counted == []
 
 
 async def test_the_phone_is_told_by_its_registration_never_by_its_name(monkeypatch):

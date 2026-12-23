@@ -47,19 +47,22 @@ def test_the_alignment_overlay_has_no_stretched_text() -> None:
 
 
 def test_a_plan_on_calibrations_screens_fits_the_window_and_keeps_its_shape() -> None:
-    """Pin & Listen, Roam and Model. Calibration points are fractions of the plan, so
-    the only thing that may change is the size of its box: same viewBox, same shape,
-    and a tap still a fraction of the plan's on-screen box."""
+    """Pin & Listen, Roam and Model, each its floor drawn from its traced rooms. The only
+    thing that may change is the size of its box: same viewBox, same shape, and a tap
+    found on the drawing's on-screen box (robovac_link.js tapMetres), in metres."""
     cal = _text(_WWW / "views" / "calibration.js")
-    fit = cal[cal.index("function _fitPlanToWindow("):]
+    # The floor drawing's own rule (robovac_link.js, beside houseSvg), also the Radio verifier's and the Scanner Map's.
+    assert "const _fitPlanToWindow = FD.fitToWindow;" in cal
+    link = _text(_WWW / "views" / "robovac_link.js")
+    fit = link[link.index("export function fitToWindow("):]
     fit = fit[:fit.index("\n}")]
     assert "box.style.width = `min(100% - ${border * 2}px, max(max(100vh - 140px, 320px) * ${100 / vbH}, 360px))`;" in fit
     assert not re.search(r"(x_frac|y_frac|pinX|pinY|viewBox)", fit)
     assert cal.count("_fitPlanToWindow(mapWrap, vbH, 2);") == 2
     assert cal.count("_fitPlanToWindow(miniDiv, vbH, 1);") == 1
     assert cal.count("mapWrap.style.aspectRatio = `100 / ${vbH}`;") == 2
-    assert "cs.pinX = (clientX - rect.left) / rect.width;" in cal
-    assert "cs.pinY = (clientY - rect.top) / rect.height;" in cal
+    assert "const m = FD.tapMetres(svgEl.getBoundingClientRect(), F.vb, touch ? touch.clientX : ev.clientX, touch ? touch.clientY : ev.clientY);" in cal
+    assert "cs.pinX = m[0];" in cal and "cs.pinY = m[1];" in cal
 
 
 def test_sample_mode_has_no_forced_render_to_collapse_open_cards() -> None:

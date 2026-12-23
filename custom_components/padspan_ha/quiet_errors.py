@@ -43,6 +43,7 @@ import it.
 from __future__ import annotations
 
 import sys
+import threading
 import time
 from collections import defaultdict
 from typing import Any
@@ -58,6 +59,7 @@ REPORT_MORE = "more"             # the report's one other key: how many sites we
 COUNTS: defaultdict[str, int] = defaultdict(int)
 # site -> (time.time(), the error's type name, its text cut to TEXT_MAX).
 _LAST: dict[str, tuple[float, str, str]] = {}
+_LOCK = threading.RLock()   # an error text that counts one of its own cannot lock itself out
 # site -> the count the last usage report took, so each report says what is new;
 # and what that was before it, for a report that then fails to send.
 _REPORTED: dict[str, int] = {}
@@ -71,17 +73,19 @@ def note(site: str, err: BaseException | None = None) -> None:
     error being handled. Every call is counted; the kept error is replaced at
     most once every KEEP_EVERY_S. It never raises.
     """
+    if err is None:
+        err = sys.exc_info()[1]
     try:
-        if site not in COUNTS and len(COUNTS) >= MAX_SITES:
-            site = OVERFLOW
-        COUNTS[site] += 1
-        now = time.time()
-        last = _LAST.get(site)
-        if last is not None and 0 <= now - last[0] < KEEP_EVERY_S:
-            return      # a handler firing in a loop: every one is counted, one error a second is kept
-        if err is None:
-            err = sys.exc_info()[1]
-        _LAST[site] = (now, type(err).__name__, str(err)[:TEXT_MAX])
+        # The snapshot build counts from a worker thread (#118): one at a time.
+        with _LOCK:
+            if site not in COUNTS and len(COUNTS) >= MAX_SITES:
+                site = OVERFLOW
+            COUNTS[site] += 1
+            now = time.time()
+            last = _LAST.get(site)
+            if last is not None and 0 <= now - last[0] < KEEP_EVERY_S:
+                return      # a handler firing in a loop: every one is counted, one error a second is kept
+            _LAST[site] = (now, type(err).__name__, str(err)[:TEXT_MAX])
     except Exception:  # noqa: BLE001 - counting an error must never add one
         pass
 
@@ -198,6 +202,7 @@ presence:address_targets
 presence:alert_link_refused
 presence:alert_link_phone
 presence:notice_picked
+presence:notice_shown
 presence:notice_told
 ai_usage:bump
 ai_usage:check_warning
@@ -236,6 +241,7 @@ ble:seed_scanner_iteration
 ble:setup_callbacks
 ble:setup_public_store
 ble:snapshot
+ble:snapshot_rows
 ble:snapshot_scanner_list
 ble:snapshot_settings
 ble:unload
@@ -327,6 +333,8 @@ panel:setup_panel
 panel:static_path_async
 panel:static_path_config
 panel:static_path_legacy
+parked_things:suggest
+parked_things:suggest_device
 perf_sampler:begin
 perf_sampler:cpu_count
 perf_sampler:deep_bytes
@@ -413,14 +421,13 @@ presence:heldout_job_excluded
 presence:heldout_job_settings
 presence:immediate_cal_add_point
 presence:init
+presence:linked_floors
 presence:maybe_refresh_heldout
 presence:mqtt_publish
 presence:mqtt_publish_one
 presence:note_steadiness
 presence:outdoor_rooms
 presence:parked_outside_areas
-presence:parked_outside_context
-presence:parked_outside_device
 presence:pin_compute_thread
 presence:poll_adjacency
 presence:poll_area_registry
@@ -429,6 +436,7 @@ presence:poll_coverage_floor
 presence:poll_floor_registry
 presence:poll_held_room_alerts
 presence:poll_interval
+presence:poll_kept_keys
 presence:poll_model_geometry
 presence:poll_path_loss_fits
 presence:poll_pinned_beacons
@@ -639,6 +647,9 @@ snapshot:areas
 snapshot:bermuda_area_devices
 snapshot:bermuda_ignore
 snapshot:ble
+snapshot:ble_read
+snapshot:build_failed
+snapshot:build_timeout
 snapshot:cache_bermuda_drop
 snapshot:cache_bermuda_state
 snapshot:config_entries
@@ -660,6 +671,7 @@ snapshot:entities
 snapshot:entity_address
 snapshot:entity_entry
 snapshot:espresense
+snapshot:espresense_read
 snapshot:excluded_sources
 snapshot:findmy_bridge
 snapshot:findmy_bridge_step
@@ -670,16 +682,20 @@ snapshot:held_count
 snapshot:held_heard
 snapshot:held_row
 snapshot:held_split
+snapshot:hand_over_counts
+snapshot:hand_over_history
+snapshot:hand_over_ids
 snapshot:held_summary
 snapshot:ibeacon
 snapshot:ingest_policy
 snapshot:label_follow
 snapshot:label_links
+snapshot:lost_found_kept
 snapshot:lost_found_prune
 snapshot:mac_rotation_bridge
+snapshot:merge_guard
 snapshot:nrpa_history_evict
 snapshot:nrpa_history_row
-snapshot:nrpa_linked
 snapshot:nrpa_listed
 snapshot:object_labels
 snapshot:object_labels_cached
@@ -695,8 +711,15 @@ snapshot:same_label_dedup
 snapshot:saved_room_tags
 snapshot:scanner_health
 snapshot:scanner_offsets
+snapshot:shared_build
 snapshot:snapshot_ttl_s
 snapshot:tasmota
+snapshot:tasmota_read
+snapshot:view_areas
+snapshot:view_devices
+snapshot:view_entities
+snapshot:view_entries
+snapshot:view_states
 snapshot:ws_away
 snapshot:ws_calibration_status
 snapshot:ws_guest_overlay

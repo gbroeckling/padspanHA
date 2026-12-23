@@ -115,6 +115,8 @@ METRICS: tuple[str, ...] = ("load", "cpu", "rss", "mem", "swap", "lag", "snap", 
                             "snap_ble", "snap_ha", "snap_objects", "snap_enrich", "states",
                             # inside "ha": its CPU time, and its three parts (0.38.133)
                             "snap_ha_cpu", "snap_ha_areas", "snap_ha_tags", "snap_ha_radios",
+                            # how long a build held the event loop, the rest off it (#118)
+                            "snap_loop",
                             # how steady identified objects sit (presence_coordinator
                             # _note_steadiness), and the occupancy estimate (ws_occupancy)
                             "pos_n", "pos_unk", "pos_heard", "pos_chg", "occ_unk", "occ_conf",

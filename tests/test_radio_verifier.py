@@ -95,11 +95,12 @@ def test_the_counts_are_a_closed_list_with_words_in_the_report():
         assert f'"{k}"' in rv, k
 
 
-_FILES = ("radio_verifier.js", "status_dot.js", "room_spot.js", "i18n.js")
+_FILES = ("radio_verifier.js", "status_dot.js", "room_spot.js", "i18n.js", "robovac_link.js")
 
 
 def _run_node(tmp_path: Path, script: str) -> None:
-    """The verifier with the small modules it imports (status_dot, room_spot, i18n), as ES modules beside a script."""
+    """The verifier with the small modules it imports (status_dot, room_spot, i18n, robovac_link: the floor drawing), as
+    ES modules beside a script."""
     for f in _FILES:
         shutil.copy(_WWW / "views" / f, tmp_path / f)
     (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
@@ -207,13 +208,23 @@ const oc = V.oldChecks(pts, [{ source: 'A', from: pos.A, to: { ...pos.A, x_m: 1.
 ok(oc.points.map(p => p.id).join() === 'a' && oc.canMove, 'old checks ' + JSON.stringify(oc));
 ok(!V.oldChecks(pts, [{ source: 'A', from: pos.A, to: { x_m: 1, y_m: 1, floor_id: 'main' } }]).canMove, 'other floor');
 ok(V.oldChecks(pts, [{ source: 'B', from: pos.B, to: pos.A }]) === null, 'none');
-// A nudge: NUDGE_M the way the arrow points on the plan as drawn, a turned plan too.
-const toF0 = (tf, x, y) => [x / 10, y / 10], toM0 = (tf, fx, fy) => [fx * 10, fy * 10];
+// A nudge: NUDGE_M the way the arrow points on the floor as drawn, which is the fabric's own metres (x right, y down).
 const nearly = (a, b) => Math.abs(a[0] - b[0]) < 1e-9 && Math.abs(a[1] - b[1]) < 1e-9;
-ok(nearly(V.nudged({}, 1, 1, 'right', toF0, toM0), [1.1, 1]) && nearly(V.nudged({}, 1, 1, 'up', toF0, toM0), [1, 0.9]), 'nudge');
-const toF90 = (tf, x, y) => [y / 10, -x / 10], toM90 = (tf, fx, fy) => [-fy * 10, fx * 10];
-ok(nearly(V.nudged({}, 1, 1, 'right', toF90, toM90), [1, 1.1]) && nearly(V.nudged({}, 1, 1, 'down', toF90, toM90), [0.9, 1]), 'nudge turned');
-ok(V.nudged({}, 1, 1, 'up', () => null, toM0) === null, 'no placement');
+ok(nearly(V.nudged(1, 1, 'right'), [1.1, 1]) && nearly(V.nudged(1, 1, 'left'), [0.9, 1])
+   && nearly(V.nudged(1, 1, 'up'), [1, 0.9]) && nearly(V.nudged(1, 1, 'down'), [1, 1.1]), 'nudge');
+ok(V.nudged(1, 1, 'sideways') === null, 'no arrow');
+// The floors, by floor id, never by plan: each with traced rooms (one with no floor is the main one) or a placed
+// receiver, in the model's order, then the rest; a floor with neither is left out.
+const fl = V.verifierFloors({ floors: [{ id: 'upper', name: 'Upper' }, { id: 'main', name: 'Main' }, { id: 'attic', name: 'Attic' }],
+  room_geometry_m: { Den: { points_m: [[0, 0], [1, 0], [1, 1]] }, Deck: { floor_id: '__outside__', points_m: [[0, 0], [1, 0], [1, 1]] } },
+  scanner_positions_m: { X: { floor_id: 'upper', x_m: 1, y_m: 1 }, Y: { floor_id: 'attic' } } });
+ok(fl.map(f => f.id).join() === 'upper,main,__outside__' && fl[0].name === 'Upper' && fl[2].name === 'Outside', 'floors ' + JSON.stringify(fl));
+ok(V.verifierFloors({}).length === 0 && V.verifierFloors(null).length === 0, 'no floors');
+// A press on the drawing, in metres: the drawing fitted into its box whole and centred.
+const L = await import('./robovac_link.js');
+ok(nearly(L.tapMetres({ left: 10, top: 20, width: 200, height: 100 }, [0, 0, 10, 10], 110, 70), [5, 5]), 'tap centre');
+ok(nearly(L.tapMetres({ left: 0, top: 0, width: 100, height: 50 }, [2, 3, 4, 2], 100, 50), [6, 5]), 'tap corner');
+ok(L.tapMetres({ left: 0, top: 0, width: 0, height: 0 }, [0, 0, 1, 1], 0, 0) === null, 'no box');
 console.log('ok');
 """)
 
@@ -234,22 +245,50 @@ function panel(o = {}) {
   const log = { ws: [], saved: [], deleted: [], events: [], toasts: [] };
   const cs = { deviceId: 'irk:x', tab: 'radios', _rv: { pick: o.pick || 'A', phase: 'idle', run: 0, heard: {} } };
   const ctx = { state: { view: 'calibration', settings: { disabled_radios: {} },
-      model: { map_transforms: { m: {} }, scanner_positions_m: JSON.parse(JSON.stringify(o.pos || pos0)),
-               room_geometry_m: { Closet: { floor_id: 'upper', points_m: [[0, 0], [3, 0], [3, 3], [0, 3]] } },
-               floors: [{ id: 'upper', name: 'Upper' }] },
-      maps: { list: [{ id: 'm', name: 'Upper', floor_id: 'upper', image: { filename: 'p.png', width: 800, height: 600 } }] },
+      model: { map_transforms: o.tfs || { m: {} }, scanner_positions_m: JSON.parse(JSON.stringify(o.pos || pos0)),
+               room_geometry_m: o.geo || { Closet: { floor_id: 'upper', points_m: [[0, 0], [3, 0], [3, 3], [0, 3]] } },
+               floors: o.floors || [{ id: 'upper', name: 'Upper' }] },
+      // A plan of the floor (no picture needed: the verifier draws the rooms); a check keeps its place on it.
+      maps: { list: o.maps || [{ id: 'm', name: 'Upper', floor_id: 'upper' }] },
       live: { snapshot: { ble: { radios: [{ source: 'A', display_name: 'Closet M5', last_heard_s: 2 },
                                           { source: 'B', display_name: 'Hall M5', last_heard_s: 2 }] } } },
       calibration: { points: o.points || [] } },
     actions: { renderRooms() {}, refreshSnapshotQuiet: async () => { if (o.onRefresh) o.onRefresh(ctx); },
-      wsCall: async (type, data) => { log.ws.push([type, JSON.parse(JSON.stringify(data))]); return { ok: true }; },
+      wsCall: async (type, data) => { log.ws.push([type, JSON.parse(JSON.stringify(data))]); return server(type, data); },
       calibrationSavePoint: async (p) => { log.saved.push(p); const point = { ...p, id: 'cp_' + log.saved.length }; ctx.state.calibration.points.push(point); return { ok: true, point }; },
       calibrationGet: async () => ctx.state.calibration,
       calibrationDeletePoint: async (id) => { log.deleted.push(id); ctx.state.calibration.points = ctx.state.calibration.points.filter(p => p.id !== id); },
       telemetryEvent: (n) => log.events.push(n), modelRefresh: async () => {}, radioDisabledSet: async () => {} },
-    helpers: { esc: (s) => s, mapImageUrl: () => 'u', errorText: String }, toast: (msg) => log.toasts.push(msg) };
+    helpers: { esc: (s) => s, errorText: String }, toast: (msg) => log.toasts.push(msg) };
+  // The server's one way to change points (CalibrationStore.async_change_points): the change, and its Undo kept there.
+  const kept = {};
+  const server = (type, data) => {
+    const cal = ctx.state.calibration, changes = cal.changes || (cal.changes = []);
+    const copy = (x) => JSON.parse(JSON.stringify(x));
+    if (type === 'padspan_ha/calibration_remove_checks' || type === 'padspan_ha/calibration_move_points') {
+      const id = 'pc_' + log.ws.length, ids = data.point_ids || Object.keys(data.moves);
+      const gone = data.point_ids ? copy(cal.points.filter(p => ids.includes(p.id))) : [];
+      const back = {};
+      if (data.point_ids) cal.points = cal.points.filter(p => !ids.includes(p.id));
+      else for (const p of cal.points) if (data.moves[p.id]) { back[p.id] = [p.x_m, p.y_m]; [p.x_m, p.y_m] = data.moves[p.id]; }
+      kept[id] = { gone, back };
+      changes.push({ id, by: 'radio_verifier', done: false, removed: gone.map(p => p.id), moved: Object.keys(back) });
+      return { ok: true, change_id: id, removed: gone.length, moved: Object.keys(back).length };
+    }
+    if (type === 'padspan_ha/calibration_change_undo') {
+      const k = kept[data.change_id], c = changes.find(x => x.id === data.change_id);
+      cal.points.push(...k.gone);
+      for (const p of cal.points) if (k.back[p.id]) [p.x_m, p.y_m] = k.back[p.id];
+      c.done = true;
+      return { ok: true, restored: k.gone.length, moved: Object.keys(k.back).length };
+    }
+    return { ok: true };
+  };
   let polls = 0;
-  const h = { phase: () => 'live', snap: () => ({}), accept: () => true,
+  // age: calibration.js _readingAgeS on a snapshot built just now (its reading's own age). o.snap: the snapshot itself.
+  // calibration.js _planFrac: where a check also lands on its floor's measured plan (here: plan m, when there is one).
+  const h = { phase: () => 'live', snap: () => (o.snap || {}), accept: () => true, age: (info) => (typeof info.age_s === 'number' ? info.age_s : 0),
+    planFrac: (c, mapId, floorId) => (c.state.maps.list.some(m => m.floor_id === floorId && c.state.model.map_transforms[m.id]) ? { id: 'm', x: 0.5, y: 0.5 } : null),
     findAds: () => { polls++; if (o.onPoll) o.onPoll(polls, ctx, cs); return o.ads ? o.ads(polls) : { perRadio: {}, obj: null }; } };
   const draw = () => V.renderVerifier(ctx, el, cs, ctx.state.calibration, h);
   const press = async (label) => {
@@ -281,12 +320,31 @@ ok(pt.scanner_readings.find(r => r.source === 'A').rssi_samples.length >= 10, 's
 ok(P.log.events.includes('radio_verify:double'), 'counted ' + P.log.events);
 all = P.all();
 ok(all.includes('Double verified: your phone was placed in Closet') && all.includes('Remove this check'), 'shown ' + all);
+// Removed through the server's one way (a backup first, the Undo kept there), never the plain single delete; the Undo
+// puts the stored point back, its id too, and saves nothing again.
 await P.press('Remove this check');
-ok(P.log.deleted[0] === 'cp_1' && P.all().includes('Check removed.') && P.log.events.includes('radio_verify:check_removed'), 'removed');
+let [wt, wd] = P.log.ws.at(-1);
+ok(wt === 'padspan_ha/calibration_remove_checks' && wd.point_ids.join() === 'cp_1' && wd.sources.join() === 'A', 'remove ' + JSON.stringify(P.log.ws));
+ok(!P.log.deleted.length && P.all().includes('Check removed.') && P.log.events.includes('radio_verify:check_removed'), 'removed');
+ok(!P.all().includes('Your last change here'), 'its Undo is on its card, not twice');
 await P.press('Undo');
-ok(P.log.saved.length === 2 && !('id' in P.log.saved[1]) && P.log.saved[1].receiver_check.source === 'A', 'restored');
+[wt, wd] = P.log.ws.at(-1);
+ok(wt === 'padspan_ha/calibration_change_undo' && wd.change_id === P.ctx.state.calibration.changes[0].id, 'undo ' + JSON.stringify(wd));
+ok(P.log.saved.length === 1 && P.ctx.state.calibration.points.map(p => p.id).join() === 'cp_1', 'restored, same id');
 ok(P.all().includes('Remove this check'), 'removable again');
 ok(P.all().includes("Saved at Closet M5's height, 2.20 m."), 'height said');
+// Removed again, and the tab closed: the card opened afresh offers the Undo kept on the server.
+await P.press('Remove this check');
+P.cs._rv = { pick: null, phase: 'idle', run: 0, heard: {} };
+all = P.all();
+ok(all.includes('Your last change here removed 1 check.'), 'offered again ' + all);
+await P.press('Undo');
+ok(P.log.ws.at(-1)[0] === 'padspan_ha/calibration_change_undo' && P.ctx.state.calibration.points.map(p => p.id).join() === 'cp_1', 'undone again');
+ok(!P.all().includes('Your last change here') && P.log.events.filter(e => e === 'radio_verify:undone').length === 2, 'gone once undone');
+ok(V.lastChange([{ id: 'x', by: 'cleanup', done: false, removed: ['a'], moved: [] }]) === null
+   && V.lastChange([{ id: 'x', by: 'radio_verifier', done: false, removed: [], moved: ['a'] }]).id === 'x'
+   && V.lastChange([{ id: 'x', by: 'radio_verifier', done: false, removed: ['a'], moved: [] },
+                    { id: 'y', by: 'radio_verifier', done: true, removed: [], moved: [] }]) === null, 'lastChange');
 // A receiver whose height is the placement's default (2.4 m, never set by the owner): saved with no height of its own
 // (the carry height), and said so.
 for (const z of [2.4, undefined]) {
@@ -322,6 +380,18 @@ await P.press('Start (15 s)');
 all = P.all();
 ok(P.cs._rv.result.kind === 'deaf' && all.includes('Disable this radio'), 'before Start ' + all);
 ok(P.cs._rv.result.found === true && P.cs._rv.result.placed === null, 'stale: found, not placed');
+
+// Heard during a build that began before Start: not counted either. The answer's age counts from when its build
+// finished; the build read the receivers up to its own time before that (_buildS, 8 s here), so an advertisement
+// 0.5 s old in it was heard up to 8.5 s earlier. Of a poll a second for 15 s (16), all but the first count (its
+// advertisement was heard 0.5 s before Start: 15), and with the build's 8 s only those from 8.5 s on (7).
+const samplesOfA = async (snap) => {
+  const Q = panel({ snap, ads: () => ({ perRadio: { A: fresh(-36), B: fresh(-70) }, obj: null }) });
+  await Q.press('Start (15 s)');
+  return Q.cs._rv.result.readings.A.samples.length;
+};
+const slowBuild = await samplesOfA({ _buildS: 8 }), quickBuild = await samplesOfA({ _buildS: 0 }), unsaid = await samplesOfA({});
+ok(slowBuild === 7 && quickBuild === 15 && unsaid === 15, 'heard during a slow build ' + [slowBuild, quickBuild, unsaid]);
 
 // Cancel & discard mid-check: nothing kept.
 P = panel({ ads: () => ({ perRadio: { A: fresh(-36), B: fresh(-70) }, obj: null }),
@@ -431,12 +501,14 @@ ok(P.log.ws[1][0] === 'padspan_ha/calibration_move_points' && Math.abs(P.log.ws[
    && P.log.ws[1][1].sources.join() === 'A', 'moved ' + JSON.stringify(P.log.ws[1]));
 ok(P.all().includes('Its checks moved with it.'), 'said moved');
 await P.press('Undo');
-ok(P.log.ws[2][1].moves.c1[0] === 1 && P.log.ws[2][1].sources.join() === 'A' && P.all().includes('1 check is at its old spot.'), 'checks back');
+ok(P.log.ws[2][0] === 'padspan_ha/calibration_change_undo' && P.log.ws[2][1].change_id === 'pc_2'
+   && P.ctx.state.calibration.points[0].x_m === 1 && P.all().includes('1 check is at its old spot.'), 'checks back');
 await P.press('Remove them');
-ok(P.log.deleted.join() === 'c1' && P.all().includes('Its checks at the old spot were removed.'), 'removed');
+ok(P.log.ws[3][0] === 'padspan_ha/calibration_remove_checks' && P.log.ws[3][1].point_ids.join() === 'c1'
+   && P.log.ws[3][1].sources.join() === 'A' && !P.log.deleted.length && P.all().includes('Its checks at the old spot were removed.'), 'removed');
 await P.press('Undo move');
-ok(P.log.saved.length === 1 && P.log.saved[0].receiver_check.source === 'A' && !('id' in P.log.saved[0])
-   && P.log.ws.at(-1)[1].places.A.x_m === 1, 'all undone');
+ok(P.log.ws[4][0] === 'padspan_ha/calibration_change_undo' && P.log.saved.length === 0
+   && P.ctx.state.calibration.points.map(p => p.id).join() === 'c1' && P.log.ws.at(-1)[1].places.A.x_m === 1, 'all undone');
 
 // A deaf receiver can be disabled, and re-enabled; both counted.
 P = panel({ ads: () => ({ perRadio: { B: fresh(-66), C: fresh(-75) }, obj: null }) });
@@ -447,6 +519,99 @@ await P.press('Re-enable this radio');
 ok(!P.ctx.state.settings.disabled_radios.A && P.log.events.includes('radio_verify:reenabled'), 'reenabled');
 console.log('ok');
 """)
+
+
+def test_the_verifier_never_shows_a_plan_picture():
+    """The owner's rule (2026-12-22): a plan's picture is for setting up and lining up only. The verifier drew its dots
+    over one (mapImageUrl in an <image>) and refused a floor without one; it draws the floor's traced rooms now."""
+    rv = (_WWW / "views" / "radio_verifier.js").read_text(encoding="utf-8")
+    code = "\n".join(l for l in rv.splitlines() if not l.strip().startswith("//"))
+    for banned in ("<image", "mapImageUrl", "image.filename", "image?.filename", "image.height", "image.width"):
+        assert banned not in code, banned
+    assert "This floor needs a measurement first" not in rv
+    # The one floor drawing (robovac_link.js, the robovac's card's too), and floors by floor id.
+    assert "const { roomShapes, viewBox, houseSvg, tapMetres, fitToWindow, q } = await import(`./robovac_link.js${_q}`);" in rv
+    assert "const floors = verifierFloors(ctx.state.model);" in rv and "m.image" not in code
+    # It reads no plan at all: where a saved check also lands on its floor's measured plan is calibration.js's.
+    assert "stack_transform" not in code and "map_transforms" not in code
+    assert "const onPlan = h.planFrac ? h.planFrac(ctx, cs.mapId, floorId, r.x_m, r.y_m, room) : null;" in rv
+    cal = (_WWW / "views" / "calibration.js").read_text(encoding="utf-8")
+    assert "phase: tuneLivePhase, planFrac: _planFrac," in cal
+
+
+@pytest.mark.skipif(_NODE is None, reason="node is not installed")
+def test_the_floor_is_drawn_from_its_rooms_on_a_floor_with_no_picture(tmp_path):
+    _run_node(tmp_path, _HEAD + _PANEL + r"""
+const html = (P) => { const out = []; const walk = (n) => { if (typeof n === 'string') { if (n.startsWith('<svg')) out.push(n); return; }
+  for (const k of (n && n.kids) || []) walk(k); }; walk(P.draw()); return out.join(''); };
+// No plan at all, no placement: the floor is still drawn, from its rooms, each dot at its receiver's metres.
+let P = panel({ maps: [], tfs: {} });
+let svg = html(P);
+ok(svg.includes('<polygon points="0,0 3,0 3,3 0,3"') && svg.includes('>Closet</text>'), 'rooms ' + svg);
+ok(svg.includes('data-radio="A" cx="1" cy="1"') && svg.includes('data-radio="B" cx="6" cy="1"'), 'dots at metres ' + svg);
+ok(!svg.includes('<image') && !P.all().includes('needs a measurement'), 'no picture');
+// The viewBox holds every dot, the one off the rooms too.
+const vb = svg.match(/viewBox="([^"]+)"/)[1].split(' ').map(Number);
+ok(vb[0] < 0 && vb[0] + vb[2] > 6 && vb[1] < 0 && vb[1] + vb[3] > 3, 'box ' + vb);
+// A check there is saved in metres, with no plan to put it on.
+P = panel({ maps: [], tfs: {}, ads: (n) => ({ perRadio: { A: fresh(-36 - (n % 3)), B: fresh(-70) }, obj: null }) });
+await P.press('Start (15 s)');
+let pt = P.log.saved[0];
+ok(pt && pt.x_m === 1 && pt.y_m === 1 && pt.floor_id === 'upper' && !('map_id' in pt) && !('x_frac' in pt), 'saved ' + JSON.stringify(pt));
+// With a measured plan of the floor, the check also keeps its place on it, as before.
+P = panel({ ads: (n) => ({ perRadio: { A: fresh(-36 - (n % 3)), B: fresh(-70) }, obj: null }) });
+await P.press('Start (15 s)');
+pt = P.log.saved[0];
+ok(pt.map_id === 'm' && pt.x_frac === 0.5 && pt.x_m === 1, 'plan kept ' + JSON.stringify(pt));
+// A nudge moves the dot along the drawing's own axes, in metres.
+P = panel();
+await P.press('Nudge its position');
+await P.press('→');
+await P.press('↓');
+ok(Math.abs(P.cs._rv.nudge.x_m - 1.1) < 1e-9 && Math.abs(P.cs._rv.nudge.y_m - 1.1) < 1e-9, 'nudged ' + JSON.stringify(P.cs._rv.nudge));
+ok(html(P).includes('cx="1.1" cy="1.1"'), 'drawn where nudged');
+// Floors are picked by floor id: every floor with rooms or receivers, a floor with no plan too.
+P = panel({ maps: [], tfs: {}, floors: [{ id: 'main', name: 'Main' }, { id: 'upper', name: 'Upper' }],
+            pos: { ...pos0, C: { x_m: 2, y_m: 2, floor_id: 'main' } } });
+const tabs = buttons(P.draw()).filter(b => b.attrs.class && b.attrs.class.startsWith('tab'));
+ok(tabs.map(text).join() === 'Main,Upper', 'tabs ' + tabs.map(text));
+await P.press('Main');
+ok(P.cs._rv.floorId === 'main' && html(P).includes('data-radio="C" cx="2" cy="2"') && !html(P).includes('data-radio="A"'), 'main floor');
+// No floor with rooms or receivers: said, nothing drawn.
+P = panel({ maps: [], tfs: {}, pos: {}, geo: {} });
+ok(P.all().includes('No floor has rooms drawn or receivers placed yet') && !html(P), 'nothing to check');
+console.log('ok');
+""")
+
+
+@pytest.mark.skipif(_NODE is None, reason="node is not installed")
+def test_rooms_traced_only_on_a_plan_are_drawn_and_a_check_is_filed_in_them(tmp_path):
+    """The owner, 2026-12-23: the verifier drew only the map of the house's rooms, so a room traced on a plan of the
+    floor and not yet put on that map was missing under its radios, and a check there asked which room it was in. It
+    draws the floor's rooms as Calibration does (calibration.js _floorGeo: plan_viewer.js floorRooms), in metres through
+    the plan's placement, never its picture."""
+    pv = json.dumps((_WWW / "views" / "plan_viewer.js").as_uri())
+    _run_node(tmp_path, _HEAD + f"const PV = await import({pv});\n" + _PANEL + r"""
+const html = (P) => { const out = []; const walk = (n) => { if (typeof n === 'string') { if (n.startsWith('<svg')) out.push(n); return; }
+  for (const k of (n && n.kids) || []) walk(k); }; walk(P.draw()); return out.join(''); };
+// Plan m of the upper floor, 10 m by 10 m from the origin, with the Den traced on it (4..8 m across, 0..3 m down): not
+// on the map of the house, where only the Closet is. Radio B (6, 1) is well inside the Den.
+const tf = { origin_x_m: 0, origin_y_m: 0, scale_x_m: 10, scale_y_m: 10, rotation_rad: 0, shear_rad: 0 };
+const maps = [{ id: 'm', name: 'Upper', floor_id: 'upper', room_bounds: { Den: { type: 'poly', points: [[0.4, 0], [0.8, 0], [0.8, 0.3], [0.4, 0.3]] } } }];
+const P = panel({ maps, tfs: { m: tf }, pick: 'B', ads: (n) => ({ perRadio: { B: fresh(-36 - (n % 3)), A: fresh(-70) }, obj: null }) });
+P.h.floorRooms = (c, floorId) => PV.floorRooms(c.state.model, c.state.maps.list, floorId);
+const svg = html(P);
+ok(svg.includes('>Closet</text>') && svg.includes('>Den</text>') && svg.includes('<polygon points="4,0 8,0 8,3 4,3"'), 'den drawn ' + svg);
+ok(!svg.includes('<image'), 'no picture');
+// A check at B is filed under the Den, as Pin & Listen files a tap there, and saved at once.
+await P.press('Start (15 s)');
+const pt = P.log.saved[0];
+ok(pt && pt.room === 'Den' && pt.x_m === 6 && pt.y_m === 1 && pt.floor_id === 'upper', 'saved ' + JSON.stringify(pt) + ' ' + P.all());
+console.log('ok');
+""")
+    cal = (_WWW / "views" / "calibration.js").read_text(encoding="utf-8")
+    assert "phase: tuneLivePhase, planFrac: _planFrac,\n    floorRooms: _floorGeo," in cal
+    assert "return PV.floorRooms(ctx.state.model, ctx.state.maps?.list, floorId);" in cal
 
 
 @pytest.mark.skipif(_NODE is None, reason="node is not installed")

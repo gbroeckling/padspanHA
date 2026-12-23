@@ -25,7 +25,6 @@ from .const import (
     DATA_FABRIC,
     DATA_OBJECTS,
     DEFAULT_FLOOR_ID,
-    CALIBRATION_STORE_KEY,
     DATA_CALIBRATION,
     DATA_ADAPTIVE,
     DATA_ALERTS,
@@ -368,15 +367,18 @@ async def ws_fabric_beacon_remove(hass: HomeAssistant, connection, msg) -> None:
     await mdl.async_remove_beacon_position_m(key)
     removed = 0
     cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
+    from .calibration_store import PointsChangeRefused  # noqa: PLC0415
     try:
         # Its points under its own key, and any from when it was one object with others (shared_beacons.moved_keys).
         from .shared_beacons import async_shared_beacons, moved_keys  # noqa: PLC0415
         await async_shared_beacons(hass)
         its = {key, *(old for old, new in moved_keys(hass).items() if new == key)}
-        if was_pinned and cal is not None and its & set(cal.unpinned_auto(mdl.beacon_positions_m() or {})) \
-                and await _auto_backup(hass, "Before an unpinned beacon's automatic points were removed", [CALIBRATION_STORE_KEY]):
+        if was_pinned and cal is not None and its & set(cal.unpinned_auto(mdl.beacon_positions_m() or {})):
+            await cal.async_backup_first("Before an unpinned beacon's automatic points were removed")
             removed = await cal.async_remove_auto(its)
             _bump(hass, "unpin_auto_removed")
+    except PointsChangeRefused:
+        pass    # no backup: the pin is gone, its points stay, and Calibration's Model tab offers them
     except Exception:  # noqa: BLE001 - the pin is gone; its points stay, and Calibration's Model tab offers them
         _quiet_error("ws_fabric:unpin_auto")
     connection.send_result(msg["id"], {"ok": True, "auto_removed": removed})

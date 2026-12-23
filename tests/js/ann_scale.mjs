@@ -85,6 +85,7 @@ function applyFor(isoDiv) {
   const fn = new Function("isoDiv", "_REF_PX_PER_UNIT", "_annWall", `
     const _annScaleFor = ${lift("_annScaleFor")};
     const _annHostW = ${lift("_annHostW")};
+    const _scaleAnns = ${lift("_scaleAnns")};
     const _applyAnnScale = ${lift("_applyAnnScale")};
     return _applyAnnScale;
   `)(isoDiv, parseFloat(REF[1]), 1);

@@ -146,6 +146,20 @@ sagen, was du gern testen würdest; du siehst genau, was hinausgeht, bevor etwas
 **Stop being a tester** zieht deine Anmeldung jederzeit zurück. Was gesendet und aufbewahrt wird:
 [Kapitel 24](24-privacy.md#tester-werden).
 
+Früher aufzuhören gehört zur Abmachung, und die Karte und die Anmeldung sagen es, bevor du dich
+anmeldest:
+
+| Du hörst als Tester auf | Dein Tester-Schlüssel endet |
+|---|---|
+| innerhalb von 2 Wochen nach der Anmeldung | 2 Wochen danach |
+| 2 Wochen bis 2 Monate nach der Anmeldung | 90 Tage danach |
+| 2 Monate oder mehr nach der Anmeldung | wann er sowieso geendet hätte |
+
+Er endet nie später, als er geendet hätte, und Tage, die dein Schlüssel vorher schon hatte (die eines
+Testzeitraums), bleiben erhalten. **Stop being a tester** zeigt das neue Enddatum, bevor du
+bestätigst, und die E-Mail-Adresse des Schlüssels bekommt es in einer Zeile mitgeteilt. Eine Anmeldung
+von vor diesen Bedingungen behält die Bedingungen, unter denen sie gemacht wurde.
+
 ## Einladungen
 
 Hin und wieder wird eine Installation, die den Nutzungsbericht schickt, zu **einem kostenlosen Jahr
@@ -158,6 +172,17 @@ Administratoren. Der Bericht bleibt während des kostenlosen Jahres an.
 - **No thanks**: endgültig; die Einladung kommt nicht wieder.
 
 Nichts wird gesendet, außer du drückst einen dieser Knöpfe.
+
+## Höchstens 2 kostenlose Angebote hintereinander
+
+Die kostenlosen Angebote sind der 90-tägige Testzeitraum, ein Tester-Schlüssel, das kostenlose Jahr
+einer Einladung und ein kostenloses Jahr, das der Entwickler von Hand vergibt. Eine E-Mail-Adresse
+kann höchstens 2 davon hintereinander bekommen, und ein Zuhause (ein Home Assistant) ebenso. Der Kauf
+eines beliebigen PadSpan-Schlüssels, Pro oder ein Add-on, mit dieser E-Mail-Adresse oder in diesem
+Zuhause setzt die Zählung zurück. Darüber hinaus sagt es die Karte, die du benutzt hast, in einer
+Zeile, und es wird nichts ausgestellt; eine Tester-Anmeldung darüber hinaus wird wie jede andere
+gespeichert, aber ihr Schlüssel geht nicht von selbst hinaus: Der Entwickler entscheidet und schreibt
+dir. Was der Lizenzserver dafür aufbewahrt: [Kapitel 24](24-privacy.md#kostenlose-angebote).
 
 ## Wandbildschirme
 

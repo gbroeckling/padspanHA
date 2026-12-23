@@ -255,8 +255,8 @@ ENTITIES: list[dict] = [
         "module": "device_tracker.py", "cls": "PadSpanDeviceTracker", "platform": "device_tracker",
         "entity_id": "device_tracker.<device>",
         "state": "The room it is in, by its Home Assistant name (`Kitchen`). `not_home` once it has gone unheard "
-                 "for the away timeout. Before it has a room: Home Assistant's own `unknown`. `Outside` for a beacon "
-                 "or tag Parked things outside show as Outside put outside in a house with no outdoor area.",
+                 "for the away timeout. Before it has a room: Home Assistant's own `unknown`. `Outside` for a thing "
+                 "you chose for Parked things outside show as Outside, put outside in a house with no outdoor area.",
         "exists": "For each device you named in PadSpan: a Bluetooth address, a phone or watch named through its key "
                   "(IRK), or an iBeacon. Attach it to a person in Home Assistant's Settings → People.",
         "attributes": {
@@ -285,8 +285,8 @@ ENTITIES: list[dict] = [
         "module": "sensor.py", "cls": "PadSpanAreaSensor", "platform": "sensor",
         "entity_id": "sensor.<device>_area",
         "state": "The room it is in, by its Home Assistant name. `not_home` once away, `unknown` while it has no room. "
-                 "`Outside` for a beacon or tag Parked things outside show as Outside put outside in a house with no "
-                 "outdoor area.",
+                 "`Outside` for a thing you chose for Parked things outside show as Outside, put outside in a house "
+                 "with no outdoor area.",
         "exists": "For each named device, like the tracker.",
         "attributes": {
             "kind": "`ble` (a Bluetooth address), `private_ble` (a phone or watch named through its key) or `ibeacon`.",
@@ -302,6 +302,15 @@ ENTITIES: list[dict] = [
             "room_unsure": "Only with **Mark a room as unsure when the signal is thin** on, and only while unsure: "
                            "`few_scanners` (fewer than 3 receivers hear it) or `far_fingerprint` (no calibration "
                            "point matches it well). The room is the one it had.",
+            "floor_unsure": "`true` only while its floor is unsure (the screens' **Floor unsure**): the calibration "
+                            "points put it on another floor than the receivers do, or, with the signal map on, most "
+                            "of its room lies under or over rooms of the next floor that the map never measured and "
+                            "the receivers on that floor have heard it as well as those on its own at every poll "
+                            "for 45 seconds (until the first poll without that a minute or more after the last poll "
+                            "with it; never a robovac's beacon on the floor its robovac is linked to). The room is "
+                            "the one it has.",
+            "floor_unsure_or": "With `floor_unsure`, where the signal map never measured: the rooms right above or "
+                               "below its room, each `floor_id` and `room`, that it may be in as well.",
             "ibeacon_uuid": "An iBeacon's UUID.",
             "ibeacon_major": "An iBeacon's major number.",
             "ibeacon_minor": "An iBeacon's minor number.",
@@ -856,7 +865,9 @@ def _command_schema(fn) -> ast.Dict | None:
 # missing. Every other command keeps its first sentence. A line here for a
 # command that no longer exists stops the build.
 WS_WHAT: dict[str, str] = {
-    "padspan_ha/calibration_move_points": "Calibration's Radio verifier: moves its own checks of a moved receiver with it (or back, for Undo), after a backup of the calibration points.",
+    "padspan_ha/calibration_move_points": "Calibration's Radio verifier: moves its own checks of a moved receiver with it, after a backup of the calibration points; its Undo is kept on the server.",
+    "padspan_ha/calibration_remove_checks": "Calibration's Radio verifier: removes its own checks of the receivers named, after a backup of the calibration points; its Undo is kept on the server.",
+    "padspan_ha/calibration_change_undo": "Puts back a change of calibration points made by a press (a check moved or removed): each point exactly as it was stored, after a backup.",
     "padspan_ha/fabric_scanners_place": "Calibration's Radio verifier: puts receivers at new places (a nudge, two dots swapped, a dot moved where the phone was found) or takes them off the plan, in one write after a backup of the fabric.",
     "padspan_ha/vacuum_robot_start_mode_set": "The robovac card's **New cleans start as**: the mode (vacuum, mop, both, or last used) every clean PadSpan starts sets the robovac to first.",
     "padspan_ha/vacuum_robot_home_set": "The robovac card's switch to send it home on an error also in cleans started outside PadSpan (off until turned on). A clean PadSpan started always goes home on one.",
@@ -894,6 +905,7 @@ WS_WHAT: dict[str, str] = {
     "padspan_ha/telemetry_send_now": "Sends the usage report now.",
     "padspan_ha/tester_signup": "Signs up as a tester, or changes the sign-up.",
     "padspan_ha/tester_status": "The tester sign-up, if there is one.",
+    "padspan_ha/tester_leave_preview": "What leaving would do to the tester key, changing nothing.",
     "padspan_ha/tester_withdraw": "Withdraws the tester sign-up.",
     "padspan_ha/wled_teams_get": "The WLED teams (devices that act as one light).",
     "padspan_ha/wled_teams_set": "Saves the WLED teams.",
@@ -1330,7 +1342,7 @@ def _default_words(key: str) -> str:
 # The panel's text, for checking a label is really there.
 PLACE_FILES = {
     "Settings": ("views/settings.js", "views/wall_card.js", "views/screens_card.js", "views/power_teams.js", "views/lights_follow.js",
-                 "views/first_question.js", "views/tips.js", "views/house_shape.js"),
+                 "views/first_question.js", "views/tips.js", "views/house_shape.js", "views/parked_things.js"),
     # A device's own window (panel.js _showObjectDetail), opened from any screen that lists it.
     "A device's own window": ("panel.js", "views/house_shape.js"),
     "Manage": ("views/manage.js",),
@@ -1423,7 +1435,8 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "positioning_room_connections": (T + "Positioning and calibration", "Positioning Choices", "Use the rooms' connections", "A move between two rooms with no way between them, worked out from the doors, doorways, open edges and stairs you drew and the ways your robovac drove, needs every vote (two rooms drawn wall to wall keep the usual rule); a move from a loft to the room it looks into needs every vote too. Only where PadSpan's own test in this house finds that better than the usual 8 m rule."),
     "closed_doors_are_walls": (T + "Positioning and calibration", "Positioning Choices", "Closed doors are walls", "With the rooms' connections in use, a door with a sensor linked to it on the map (a door drawn in Live Aboard only when its sensor is on a map wall too) that has read shut for longer than the time set below is a wall: a move between the two rooms it joins needs every vote, unless another way joins them. A door with no sensor, or a sensor that can't be read, counts as open; an opening with no door must be drawn as an opening."),
     "closed_doors_delay_s": (T + "Positioning and calibration", "Positioning Choices", "A door counts as a wall once shut longer than", "Seconds a door must read shut before Closed doors are walls takes it as a wall, counted from when its sensor last changed, and never fewer than the Room Change Delay."),
-    "positioning_parked_outside": (T + "Positioning and calibration", "Positioning Choices", "Parked things outside show as Outside", "A beacon or tag not linked to a person in Home Assistant (a car's, say) that came back from away and is heard only faintly from inside is in your outdoor area (an area such as Outside or Garden on an outdoor floor), or in no room, instead of the nearest room. A tag heard well inside for over half a minute since it came back, or not away since Home Assistant started, stays where it is. Phones, watches, earbuds, guest tags and the robovac's beacon are placed as before."),
+    "positioning_parked_outside": (T + "Positioning and calibration", "Positioning Choices", "Parked things outside show as Outside", "A thing you chose under the switch (a car's tag, say) that is heard only faintly from inside is in your outdoor area (an area such as Outside or Garden on an outdoor floor), or in no room, instead of the nearest room. Only the things you chose are moved: with none chosen, nothing changes."),
+    "parked_things": (T + "Positioning and calibration", "Positioning Choices", "Your parked things", "The things Parked things outside show as Outside may move, chosen under its switch: from the ones PadSpan suggests (beacons and tags nobody is linked to), or any other of your own devices. Removed there, or when the device is deleted from the device registry."),
     "calibration_room_walk": (T + "Positioning and calibration", "Walk a Room (Calibration)", 'Add a "Walk a room" tab to Calibration', "Adds Walk a room to Calibration."),
     "ref_power": (T + "Positioning and calibration", "Distance Calibration", "Reference power", "Signal strength in dBm at 1 metre, for the distance sensors."),
     "path_loss_exp": (T + "Positioning and calibration", "Distance Calibration", "Path-loss exponent", "How fast the signal falls with distance, for the distance sensors: about 2 in the open, 2.5 to 3.5 indoors."),
@@ -1437,6 +1450,7 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "aggressive_ble_reseed": (T + "Receivers", "Bluetooth refresh interval", "Refresh every 5 s for passive proxy scanners", "Reads every 5 seconds whatever the interval, for Shelly and other passive receivers."),
     "scanner_offsets": (T + "Receivers", "Receiver signal adjustments", "", "A trim in dB for each receiver's readings."),
     "presence_poll_interval_s": (T + "Performance", "Presence Poll Interval", "Poll interval", "Seconds between room updates. Lower is quicker and uses more CPU."),
+    "low_power_refresh_s": (T + "Performance", "Low-power refresh", "How often", "For a small machine (a Raspberry Pi, a Home Assistant Green): the devices and rooms are worked out at most once in this time, every screen and the room updates sharing it, so a room can change up to about twice that much later (at 60 seconds, about two minutes). Off: as often as the poll interval. The card offers 10, 15, 30 and 60; another number reads as the nearest of those."),
     "cpu_mode": (T + "Performance", "CPU Mode", "CPU mode", "Where the room work runs: with Home Assistant (`shared`), held to one core (`single`) or on a core of its own (`dedicated`)."),
     "low_memory_mode": (T + "Performance", "Low-memory mode", "", "Holds less, for a machine with 2 GB of memory."),
     "optimize_for_scale": (T + "Performance", "Optimize for scale", "", "For several wall screens: a lighter feed for the screens and no updates for a hidden page."),

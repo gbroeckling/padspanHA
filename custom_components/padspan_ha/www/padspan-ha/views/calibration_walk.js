@@ -21,11 +21,12 @@ const POLL_MS = 1000;
 const RING_R = 52;
 const RING_C = 2 * Math.PI * RING_R;
 
-// One poll's row: {source: rssi} for each scanner with a NEW sample.
-export function walkRow(perRadio, lastMap, accept) {
+// One poll's row: {source: rssi} for each scanner with a NEW sample. `snap`: the
+// snapshot the readings are from (accept ages them by it: calibration.js).
+export function walkRow(perRadio, lastMap, accept, snap) {
   const row = {};
   for (const [src, info] of Object.entries(perRadio || {})) {
-    if (accept(lastMap, src, info)) row[src] = info.rssi;
+    if (accept(lastMap, src, info, snap)) row[src] = info.rssi;
   }
   return row;
 }
@@ -77,7 +78,10 @@ export function renderWalk(ctx, el, cs, calData, h) {
   const wrap = el("div", { style: "display:flex;flex-direction:column;gap:14px" });
   const w = cs._walk || (cs._walk = { phase: "idle", room: "", polls: [] });
 
-  if (!cs.deviceId || !cs.mapId) {
+  // The floor picked in Beacon and floor (by floor, a plan or none), else its plan's floor.
+  const mapData = (ctx.state.maps?.list || []).find(m => m.id === cs.mapId) || {};
+  const floorId = cs._floorId || mapData.floor_id;
+  if (!cs.deviceId || !(cs._floorId || cs.mapId)) {
     wrap.appendChild(el("div", { class: "card", style: "border-color:#f59e0b" }, [
       el("div", { style: "font-size:13px;color:#f59e0b;font-weight:700" }, t("Setup required")),
       el("div", { class: "muted", style: "font-size:12px;margin-top:4px" },
@@ -87,8 +91,7 @@ export function renderWalk(ctx, el, cs, calData, h) {
     ]));
     return wrap;
   }
-  const mapData = (ctx.state.maps?.list || []).find(m => m.id === cs.mapId) || {};
-  const rooms = walkRooms(ctx.state.model?.room_geometry_m, mapData.floor_id);
+  const rooms = walkRooms(ctx.state.model?.room_geometry_m, floorId);
   const pts = calData.points || [];
   const walked = (room) => pts.filter(p => p.source === "room_walk" && p.room === room).length;
   const card = el("div", { class: "card" });
@@ -139,7 +142,7 @@ export function renderWalk(ctx, el, cs, calData, h) {
         save.textContent = t("Saving and re-testing…");
         try {
           const r = await ctx.actions.wsCall("padspan_ha/calibration_room_walk_save", {
-            room: w.room, map_id: cs.mapId, device_id: cs.deviceId || "", duration_s: WALK_S,
+            room: w.room, map_id: cs.mapId || "", device_id: cs.deviceId || "", duration_s: WALK_S,
             polls: w.polls, replace,
           });
           ctx.state.calibration = await ctx.actions.calibrationGet();
@@ -262,10 +265,12 @@ function _start(ctx, cs, h) {
   const loop = async () => {
     if (w.stop || cs._walk !== w) return;
     if (walkLeft(ctx, cs)) { w.stop = true; cs._walk = { phase: "idle", room: w.room, polls: [] }; return; }
-    try { await ctx.actions.refreshSnapshot(); } catch (_) { /**/ }
+    // A fresh build, Low-power refresh or not (#118): readings from where the phone is now.
+    try { await ctx.actions.refreshSnapshot({ fresh: true }); } catch (_) { /**/ }
     if (w.stop || cs._walk !== w) return;
     w.ticks++;
-    const row = walkRow(h.findAds(h.snap(ctx), cs.deviceId).perRadio, w.last, h.accept);
+    const snap = h.snap(ctx);
+    const row = walkRow(h.findAds(snap, cs.deviceId).perRadio, w.last, h.accept, snap);
     if (Object.keys(row).length) w.polls.push(row);
     const left = Math.max(0, Math.ceil((endAt - Date.now()) / 1000));
     if (w._ringEl) w._ringEl.innerHTML = ringSvg(1 - left / WALK_S, String(left));

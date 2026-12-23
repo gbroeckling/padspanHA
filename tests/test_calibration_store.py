@@ -1375,6 +1375,20 @@ class TestPositionlessPointsAreRefused:
         })
         assert saved["x_m"] == 1.5 and saved["y_m"] == 2.5
 
+    async def test_a_point_no_plan_holds_is_kept_in_metres_alone(self):
+        """Pin & Listen, Roam and the Radio verifier send no map_id and no fractions for a spot on no plan's picture
+        (calibration.js _planFrac null): it is kept in metres with no plan, as the robovac's points are."""
+        store = _make_store()
+        store._model = None
+        store._async_train_rf = AsyncMock()
+
+        saved = await store.async_add_point({
+            "x_m": 12.0, "y_m": -3.5, "floor_id": "main", "room": "Garage",
+            "scanner_readings": self._readings(),
+        })
+        assert saved["map_id"] == "" and saved["x_m"] == 12.0 and saved["y_m"] == -3.5 and saved["floor_id"] == "main"
+        assert store.data["points"] == [saved]
+
 
 # ---------------------------------------------------------------------------
 # A point is on a floor: the room's, else the plan's, never blank by default
@@ -1461,6 +1475,7 @@ class TestSwapAndRelearn:
         store.hass.data = {DOMAIN: {DATA_SETTINGS: SimpleNamespace(data={"positioning_algorithm": algorithm})}}
         store.hass.async_create_background_task = MagicMock(side_effect=lambda coro, *a, **kw: coro.close())
         store._async_train_rf = AsyncMock()
+        store.async_backup_first = AsyncMock(return_value="bk_test")   # its backup: tests/test_calibration_changes.py
         store.compute_model = MagicMock(side_effect=lambda **kw: setattr(store, "_stale_at_compute", store.rf_stale))
         with patch.object(ws_calibration, "_get_cal_store", AsyncMock(return_value=store)):
             await getattr(ws_calibration, handler)(MagicMock(), conn, msg)
@@ -1523,34 +1538,113 @@ async def _call_save(W, conn):
         await res
 
 
-def test_the_calibration_tab_checks_the_floor_is_measured_before_a_capture():
-    """The guide only moves past Setup with a measured floor; Pin & Listen and
-    Roam show the way to Measure instead of collecting points that will be
-    refused (an install's first day, 2026-10-24: seven refused saves)."""
+def test_the_calibration_tab_checks_the_floor_has_rooms_before_a_capture(tmp_path):
+    """The guide only moves past Setup with a floor that can take a point; Pin & Listen and Roam show the way to
+    Mapping instead of collecting points that have nowhere to go (an install's first day, 2026-10-24: seven refused
+    saves). A point is a spot on the floor drawn from its traced rooms in metres, never a plan's picture (the owner,
+    2026-12-22); and wherever 0.38.370 let a point go (a plan with a scale) one still goes: rooms traced only on that
+    plan, or none yet, never block, they are said."""
     from pathlib import Path
-    js = (Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
-          / "views" / "calibration.js").read_text(encoding="utf-8")
-    assert "const ready = !!(cs.deviceId && cs.mapId && _floorScaled(ctx, cs.mapId));" in js
+    www = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
+    js = (www / "views" / "calibration.js").read_text(encoding="utf-8")
+    assert "const ready = !!(cs.deviceId && fid && _floorDrawn(ctx, fid));" in js
     for fn in ("function _pinAndListen(", "function _roam("):
         body = js[js.index(fn):]
-        body = body[:body.index("const maps = ctx.state.maps?.list || [];")]
-        assert "if (!_floorScaled(ctx, cs.mapId))" in body and "_noScaleCard(ctx, el, cs)" in body, fn
-    helper = js[js.index("function _floorScaled("):js.index("function _noScaleCard(")]
-    assert "if (!t || !mapId) return true;" in helper, "no model loaded yet must not block"
-    # Run for real: before model_get answers, nothing is blocked, even with an
-    # empty map_transforms already there (the stable review, 2026-10-29).
+        body = body[:body.index("const pts = calData.points || [];")]
+        assert "if (!_floorDrawn(ctx, floorId))" in body and "_noRoomsCard(ctx, el, cs)" in body, fn
+    helper = js[js.index("function _floorDrawn("):js.index("function _noRoomsCard(")]
+    assert "if (!ctx.state._modelLoaded) return true;" in helper, "no model loaded yet must not block"
+    # Run for real, with the one floor drawing's rooms (robovac_link.js roomShapes) and the placement maths
+    # (stack_transform.js): before model_get answers, nothing is blocked (the stable review, 2026-10-29).
     import json as _json, shutil as _sh, subprocess as _sp
     node = _sh.which("node")
-    if node:
-        cases = [({"_modelLoaded": False, "model": {"map_transforms": {}}}, "m1", True),
-                 ({"_modelLoaded": True, "model": {"map_transforms": {}}}, "m1", False),
-                 ({"_modelLoaded": True, "model": {"map_transforms": {"m1": {"scale_x_m": 10}}}}, "m1", True),
-                 ({"_modelLoaded": True, "model": {}}, "m1", True)]
-        code = helper + "\n" + "".join(f"console.log(JSON.stringify(_floorScaled({{state: {_json.dumps(st)}}}, {_json.dumps(mid)})));\n"
-                                        for st, mid, _ in cases)
-        out = _sp.run([node, "-e", code], capture_output=True, text=True, timeout=60).stdout.split()
-        assert out == [_json.dumps(want) for *_, want in cases], out
-
+    if not node:
+        return
+    code = js[js.index("function _floorDrawn("):js.index("// The steps' names in the panel's language")]
+    den = {"Den": {"floor_id": "upper", "points_m": [[0, 0], [1, 0], [1, 1]]}}
+    tf = {"origin_x_m": 0, "origin_y_m": 0, "scale_x_m": 10, "scale_y_m": 8}
+    plan = lambda **kw: {"id": "p", "floor_id": "upper", **kw}  # noqa: E731
+    cases = [({"_modelLoaded": False, "model": {"room_geometry_m": {}}}, "upper", True),
+             ({"_modelLoaded": True, "model": {"room_geometry_m": {}}}, "upper", False),
+             ({"_modelLoaded": True, "model": {"room_geometry_m": den}}, "upper", True),
+             ({"_modelLoaded": True, "model": {"room_geometry_m": den}}, "main", False),
+             ({"_modelLoaded": True}, "upper", True),
+             # A plan of the floor with a scale, its rooms traced on it only or none yet: 0.38.370 took points there.
+             ({"_modelLoaded": True, "model": {"room_geometry_m": {}, "map_transforms": {"p": tf}},
+               "maps": {"list": [plan(room_bounds={"Den": {"type": "poly", "points": [[0, 0], [1, 0], [1, 1]]}})]}}, "upper", True),
+             ({"_modelLoaded": True, "model": {"room_geometry_m": {}, "map_transforms": {"p": tf}}, "maps": {"list": [plan()]}}, "upper", True),
+             # ...never a plan with no scale, a placement of no size, or another floor's plan.
+             ({"_modelLoaded": True, "model": {"room_geometry_m": {}, "map_transforms": {}}, "maps": {"list": [plan(room_bounds={"Den": {}})]}}, "upper", False),
+             ({"_modelLoaded": True, "model": {"room_geometry_m": {}, "map_transforms": {"p": {**tf, "scale_x_m": 0}}}, "maps": {"list": [plan()]}}, "upper", False),
+             ({"_modelLoaded": True, "model": {"room_geometry_m": {}, "map_transforms": {"p": tf}}, "maps": {"list": [plan()]}}, "main", False)]
+    views = www / "views"
+    head = (f"const FD = await import({_json.dumps((views / 'robovac_link.js').as_uri())});\n"
+            f"const PV = await import({_json.dumps((views / 'plan_viewer.js').as_uri())});\n"
+            f"const {{ metresToMapFrac, mapFracToMetres }} = await import({_json.dumps((views / 'stack_transform.js').as_uri())});\n"
+            "const t = (s) => s;\n")
+    script = head + code + "\n" + "".join(
+        f"console.log(JSON.stringify(_floorDrawn({{state: {_json.dumps(st)}}}, {_json.dumps(fid)})));\n" for st, fid, _ in cases)
+    # What the floor's card says, where its button goes, and the report's word (only when no point can go on it).
+    script += r"""
+const el = (tag, attrs, kids) => ({ tag, attrs: attrs || {}, kids: [].concat(kids || []) });
+const text = (n) => typeof n === 'string' ? n : (n.kids || []).map(text).join(' ');
+const card = (st, cs, events) => {
+  const ctx = { state: st, actions: { telemetryEvent: (w) => events.push(w), renderRooms() {}, renderNav() {} } };
+  const c = _noRoomsCard(ctx, el, cs);
+  if (!c) return null;
+  const b = c.kids.find(k => k.tag === 'button');
+  b.attrs.onclick();
+  return { note: c.attrs['data-cal-floor-note'], text: text(c), button: text(b), wizard: st._mapsWizard, view: st.view };
+};
+const tf = { origin_x_m: 0, origin_y_m: 0, scale_x_m: 10, scale_y_m: 8 };
+const traced = { Den: { type: 'poly', points: [[0, 0], [1, 0], [1, 1]] } };
+const ev = [];
+const res = {
+  house: card({ _modelLoaded: true, model: { room_geometry_m: { Den: { floor_id: 'upper', points_m: [[0, 0], [1, 0], [1, 1]] } } } }, { _floorId: 'upper' }, ev),
+  notLoaded: card({ _modelLoaded: false, model: {} }, { _floorId: 'upper' }, ev),
+  traced: card({ _modelLoaded: true, model: { room_geometry_m: {}, map_transforms: { a: tf, b: tf } },
+                 maps: { list: [{ id: 'a', floor_id: 'upper' }, { id: 'b', floor_id: 'upper', room_bounds: traced }] } }, { _floorId: 'upper', mapId: 'a' }, ev),
+  outline: card({ _modelLoaded: true, model: { room_geometry_m: {}, map_transforms: { a: tf } },
+                  maps: { list: [{ id: 'a', floor_id: 'upper' }] } }, { _floorId: 'upper', mapId: 'a' }, ev),
+};
+// Traced on a plan with no scale while another plan of the floor has one: said, with that plan's scale step, and
+// points go on the other plan's outline meanwhile.
+res.mixed = card({ _modelLoaded: true, model: { room_geometry_m: {}, map_transforms: { a: tf } },
+                   maps: { list: [{ id: 'a', floor_id: 'upper' }, { id: 'u', floor_id: 'upper', room_bounds: traced }] } }, { _floorId: 'upper' }, ev);
+const quiet = ev.length;
+res.tracedNoScale = card({ _modelLoaded: true, model: { room_geometry_m: {}, map_transforms: {} },
+                           maps: { list: [{ id: 'b', floor_id: 'upper', room_bounds: traced }] } }, { _floorId: 'upper' }, ev);
+const cs = { _floorId: 'upper' };
+res.unscaled = card({ _modelLoaded: true, model: { room_geometry_m: {}, map_transforms: {} }, maps: { list: [{ id: 'u', floor_id: 'upper' }] } }, cs, ev);
+card({ _modelLoaded: true, model: { room_geometry_m: {}, map_transforms: {} }, maps: { list: [{ id: 'u', floor_id: 'upper' }] } }, cs, ev);
+res.noPlan = card({ _modelLoaded: true, model: { room_geometry_m: {} }, maps: { list: [] } }, { _floorId: 'basement' }, ev);
+console.log(JSON.stringify({ res, quiet, events: ev }));
+"""
+    run = tmp_path / "run.mjs"
+    run.write_text(script, encoding="utf-8")
+    out = _sp.run([node, str(run)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    lines = out.stdout.split("\n")
+    assert [ln for ln in lines[:len(cases)]] == [_json.dumps(want) for *_, want in cases], out.stdout + out.stderr
+    got = _json.loads(lines[len(cases)])
+    r = got["res"]
+    assert r["house"] is None and r["notLoaded"] is None
+    # Traced on a plan with a scale: said, with the way to Put it on the map (the Setup Wizard's Finish on that plan),
+    # never to its scale; calibration goes on (no report word: nothing is blocked).
+    assert r["traced"]["note"] == "traced" and r["traced"]["wizard"] == {"step": 5, "mapId": "b"} and r["traced"]["view"] == "maps"
+    assert "traced on the plan but not on the map of your house yet" in r["traced"]["text"] and "Put it on the map" in r["traced"]["button"]
+    assert "Until then, points go on the rooms as traced on the plan." in r["traced"]["text"]
+    assert r["outline"]["note"] == "outline" and r["outline"]["wizard"] == {"step": 3, "mapId": "a"}
+    assert r["mixed"]["note"] == "traced" and r["mixed"]["wizard"] == {"step": 2, "mapId": "u"} and r["mixed"]["button"] == "Measure →"
+    assert "Until then" not in r["mixed"]["text"] and "the plan they are traced on has no scale yet" in r["mixed"]["text"]
+    assert got["quiet"] == 0
+    # Nowhere for a point: traced on a plan with no scale (Measure, its scale step: Finish can't put rooms with no metres
+    # on the map; it was Finish, which only said to set the scale),
+    # a plan with no scale (its scale step), no plan (the upload step); the report's word once per floor.
+    assert r["tracedNoScale"]["note"] == "traced" and r["tracedNoScale"]["wizard"] == {"step": 2, "mapId": "b"}
+    assert r["tracedNoScale"]["button"] == "Measure →"
+    assert r["unscaled"]["note"] == "none" and r["unscaled"]["wizard"] == {"step": 2, "mapId": "u"}
+    assert r["noPlan"]["note"] == "none" and r["noPlan"]["wizard"] == {"step": 1, "mapId": None}
+    assert got["events"] == ["calib_floor_no_rooms"] * 3, got["events"]
 
 
 async def test_a_clear_on_purpose_is_counted_and_moves_the_reports_marker(monkeypatch):

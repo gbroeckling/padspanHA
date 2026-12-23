@@ -84,9 +84,13 @@ default) lets the matched points decide instead, when they did better in your ho
 Advanced.</p>
 <h2 id="before-you-start">Before you start</h2>
 <ul>
-<li><b>A floor plan with a scale.</b> A calibration point is a spot measured in metres, so on a floor
-with no scale it can't be saved. Calibration says <b>This floor needs a measurement first</b>, with
-<b>Measure this floor →</b>.</li>
+<li><b>The floor's rooms drawn, or a plan with a scale.</b> A calibration point is a spot in metres on
+the floor. Pin &amp; Listen, Roam, Model and the Radio verifier draw each floor whole from its rooms
+on the map of your house, never a plan's picture (a picture is for setting up and lining up only),
+and you pick a floor, not a plan. Rooms traced on a plan but not yet on the map of your house are
+drawn as traced, and Calibration says so, with <b>Put it on the map →</b>; a plan with a scale and
+no room yet is drawn as its outline. A floor with neither says <b>This floor has no rooms drawn
+yet</b>, with <b>Draw this floor's rooms →</b>.</li>
 <li><b>Rooms and receivers on the map of your house.</b> Draw the rooms and place the receivers, then
 <b>Put it on the map</b> (<a href="/manual/setup-the-map/">chapter 9</a>). Walk a room uses the rooms on the map
 of your house, never the ones drawn only on the picture.</li>
@@ -174,8 +178,8 @@ where the real receiver is mounted. Click a marker to set its <b>Height above fl
 <b>Save height</b>. Nothing is collected here. <b>Skip — positions look fine</b> moves on.</li>
 <li><b>Choose your device.</b> Pick the phone or tag you will carry (<b>Beacon Device</b>), the <b>Floor</b>
 you are calibrating, and the <b>Collection Duration</b>. The later steps stay locked until a device
-and a floor with a scale are chosen.</li>
-<li><b>Walk your home.</b> A blue crosshair on the plan marks the <b>Next Target</b>. Walk there, stand
+and a floor with its rooms drawn (or a plan with a scale) are chosen.</li>
+<li><b>Walk your home.</b> A blue crosshair on the floor marks the <b>Next Target</b>. Walk there, stand
 still, and choose <b>I'm Here — Collect</b>. Stand still for the whole time. The coverage map fills
 in as you go (covered, partly covered, not yet covered), and picks the next spot. <b>Skip — I'll
 collect points later</b> moves on.</li>
@@ -186,7 +190,7 @@ goes back to step 2 for the next floor; <b>Done</b> closes the guide.</li>
 </ol>
 <p><b>✕ Exit guide → full tabs</b> leaves at any time and keeps every point you saved.</p>
 <h3 id="picking-the-spots-yourself-pin--listen">Picking the spots yourself: Pin &amp; Listen</h3>
-<p>On the <b>Pin &amp; Listen</b> tab, tap the plan where you are standing, choose <b>Start Collecting</b>, and
+<p>On the <b>Pin &amp; Listen</b> tab, tap the floor where you are standing, choose <b>Start Collecting</b>, and
 stand still until the time is up. Then <b>Save Point</b> keeps it, or <b>Discard</b>. <b>Stop &amp; Discard</b>
 cancels a collection. <b>Roam</b> is the same collecting with PadSpan picking the spot, as in guided
 step 3.</p>
@@ -280,6 +284,9 @@ points.</li>
 <li>The Summary shows your points, receivers and floors, and <b>Est. Accuracy</b> (green under 2 m). It
 is a distance, not a percentage, and it reads better than real life.</li>
 <li><b>Per-Room Accuracy</b>, with the room each is most often <b>Confused With</b>.</li>
+<li>Each floor drawn from its rooms, with its coverage and points. Under it, each of the floor's plans
+with its points and their <b>Average</b> and <b>Worst</b> error, in metres, as <b>Health → Map Calibration
+Quality</b> shows them.</li>
 <li><b>Receiver Coverage</b>: how strongly each receiver hears your points.</li>
 <li>Every calibration point, each with its own Delete. Points marked <b>taken with other receivers</b> are
 from a time when a good part of the receivers were different ones. It is only said: PadSpan uses

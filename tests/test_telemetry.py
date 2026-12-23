@@ -10,7 +10,7 @@ identifier-shaped value ever got in.
 
 from __future__ import annotations
 
-from tests.conftest import keep_task
+from tests.conftest import background_task, keep_task
 
 import asyncio
 import json
@@ -50,6 +50,8 @@ _SIG_RPA = "70:81:94:0D:FB:AA"
 def _hass():
     h = MagicMock()
     h.async_create_task = MagicMock(side_effect=keep_task)   # issue #96
+    # The snapshot build is a background task of its own (snapshot_builder._live_snapshot, #118): a real one.
+    h.async_create_background_task = background_task
     settings = SimpleNamespace(data={
         "telemetry_enabled": True,
         "telemetry_install_id": "8f0d0f7e-2c8f-4c8a-9d1c-0f2c3d4e5f60",
@@ -1291,7 +1293,7 @@ def _busy_day(h, hours: float = 24.0):
         w.add("cycle", rnd.uniform(40, 2400))
         w.add("loop", rnd.uniform(20, 2000))
         for ph in ("snap_ble", "snap_ha", "snap_objects", "snap_enrich",
-                   "snap_ha_cpu", "snap_ha_areas", "snap_ha_tags", "snap_ha_radios"):
+                   "snap_ha_cpu", "snap_ha_areas", "snap_ha_tags", "snap_ha_radios", "snap_loop"):
             w.add(ph, rnd.uniform(20, 18000))
         w.add("floor_drop", rnd.uniform(0, 400))
         for m in ("ha_devices", "ha_entities", "dev_dup"):
@@ -1388,7 +1390,9 @@ def test_a_full_load_section_is_small_and_every_word_is_on_the_list():
     # only from a house that has any.
     # 3050 -> 3100 (#91, a big crowd): the strangers the live update leaves
     # out, only from a house past 2,000 of them.
-    assert section < 3100, section
+    # 3100 -> 3150 (#118): how long a snapshot build held the event loop,
+    # now that the rest of it runs off the loop.
+    assert section < 3150, section
     assert len(json.dumps(p)) <= T._MAX_BYTES
 
 

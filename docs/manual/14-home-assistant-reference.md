@@ -49,7 +49,7 @@ it, and `<sub-zone>` for the sub-zone's name.
 |---|---|
 | Platform | `device_tracker` |
 | Unique id | `padspan_ha__<id>__tracker` |
-| State | The room it is in, by its Home Assistant name (`Kitchen`). `not_home` once it has gone unheard for the away timeout. Before it has a room: Home Assistant's own `unknown`. `Outside` for a beacon or tag Parked things outside show as Outside put outside in a house with no outdoor area. |
+| State | The room it is in, by its Home Assistant name (`Kitchen`). `not_home` once it has gone unheard for the away timeout. Before it has a room: Home Assistant's own `unknown`. `Outside` for a thing you chose for Parked things outside show as Outside, put outside in a house with no outdoor area. |
 | There | For each device you named in PadSpan: a Bluetooth address, a phone or watch named through its key (IRK), or an iBeacon. Attach it to a person in Home Assistant's Settings → People. |
 
 | Attribute | What it is | In HA's history | With Enhanced security on |
@@ -76,7 +76,7 @@ it, and `<sub-zone>` for the sub-zone's name.
 |---|---|
 | Platform | `sensor` |
 | Unique id | `padspan_ha__<id>__area` |
-| State | The room it is in, by its Home Assistant name. `not_home` once away, `unknown` while it has no room. `Outside` for a beacon or tag Parked things outside show as Outside put outside in a house with no outdoor area. |
+| State | The room it is in, by its Home Assistant name. `not_home` once away, `unknown` while it has no room. `Outside` for a thing you chose for Parked things outside show as Outside, put outside in a house with no outdoor area. |
 | There | For each named device, like the tracker. |
 
 | Attribute | What it is | In HA's history | With Enhanced security on |
@@ -92,12 +92,14 @@ it, and `<sub-zone>` for the sub-zone's name.
 | `room_confidence` | 0 to 1: how much of the recent room vote agrees on this room. | no | yes |
 | `rssi_margin_confidence` | 0 to 1: how far the winning room's signal is ahead of the next room's. | no | yes |
 | `room_unsure` | Only with **Mark a room as unsure when the signal is thin** on, and only while unsure: `few_scanners` (fewer than 3 receivers hear it) or `far_fingerprint` (no calibration point matches it well). The room is the one it had. | no | yes |
+| `floor_unsure` | `true` only while its floor is unsure (the screens' **Floor unsure**): the calibration points put it on another floor than the receivers do, or, with the signal map on, most of its room lies under or over rooms of the next floor that the map never measured and the receivers on that floor have heard it as well as those on its own at every poll for 45 seconds (until the first poll without that a minute or more after the last poll with it; never a robovac's beacon on the floor its robovac is linked to). The room is the one it has. | no | yes |
 | `ibeacon_uuid` | An iBeacon's UUID. | yes | no |
 | `ibeacon_major` | An iBeacon's major number. | yes | no |
 | `ibeacon_minor` | An iBeacon's minor number. | yes | no |
 | `num_addresses` | For a device whose address changes: how many addresses PadSpan has seen it use. | yes | yes |
 | `all_addresses` | For a device whose address changes: the first five of those addresses. | yes | no |
 | `room_reason` | Only with **Why This Room (Sensor Attribute)** on: why it is in this room. `votes_won`, `votes_needed` and `vote_window` (the room vote), `gate_active` (a jump to another room is held back until more polls agree), `current_room_bias` (the room was kept although another read slightly stronger), `source` (which step chose the room), `positioning` (that step's note), `top_room_scores` (the three best rooms) and `room_held` (shown through a short gap). | no | only `votes_won`, `votes_needed`, `vote_window`, `gate_active`, `current_room_bias`, `source`, `room_held` |
+| `floor_unsure_or` | With `floor_unsure`, where the signal map never measured: the rooms right above or below its room, each `floor_id` and `room`, that it may be in as well. | no | only `floor_id`, `room` |
 
 ### `sensor.<device>_distance`
 

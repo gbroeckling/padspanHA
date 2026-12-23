@@ -167,15 +167,19 @@ async def ws_pro_invite_claim(hass: HomeAssistant, connection, msg) -> None:
         return
     token = st.data[SETTINGS_KEY]["token"]
     try:
-        # No install id: the licence server never used one for a claim.
-        data = await _post(hass, "invite_claim", {"token": token, "email": email})
+        # This Home Assistant's id (as validate sends it, hashed there): the licence server counts the free offers each
+        # home takes (at most 2 in a row, the owner's rule of 2026-12-06), and refuses the claim on a home past them.
+        from .licence_homes import machine_id  # noqa: PLC0415
+        data = await _post(hass, "invite_claim", {"token": token, "email": email, "machine": await machine_id(hass)})
     except Exception as err:
         connection.send_error(msg["id"], "network",
             f"Could not reach the licence server ({err}). Check the internet connection and try again.")
         return
     if not (isinstance(data, dict) and data.get("ok") and data.get("key")):
         why = data.get("message") if isinstance(data, dict) else None
-        connection.send_result(msg["id"], {"ok": False,
+        # The server's status, when it names one (free_offers_used: the panel says it in its own words).
+        status = str(data.get("status") or "")[:40] if isinstance(data, dict) else ""
+        connection.send_result(msg["id"], {"ok": False, **({"status": status} if status else {}),
             "message": str(why or "The invite could not be claimed.")})
         return
     from .licence import answer_tier, normalize_addons, normalize_addons_until  # noqa: PLC0415

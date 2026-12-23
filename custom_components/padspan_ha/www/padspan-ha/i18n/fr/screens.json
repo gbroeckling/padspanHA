@@ -585,7 +585,6 @@
 },
 "Tilted map": "Plan en perspective",
 "Switch to the Tilted map, your floors stacked": "Passer au plan en perspective, étages empilés",
-"Map": "Plan",
 "Scanners": "Scanners",
 "Radio Map": "Carte radio",
 "Scanner:": "Récepteur :",
@@ -653,5 +652,7 @@
 "{n} calibration points look wrong": {"one": "{n} point d’étalonnage semble faux", "other": "{n} points d’étalonnage semblent faux"},
 "Most often wrong in {room}: right {right} of {there} times": "Le plus souvent faux dans {room} : juste {right} fois sur {there}",
 "Review them": "Les vérifier",
-"Hide this line for 7 days": "Masquer cette ligne pendant 7 jours"
+"Hide this line for 7 days": "Masquer cette ligne pendant 7 jours",
+"{n} devices too close to show apart: {names}. Tap to show each one.": "{n} appareils trop proches pour être montrés séparément : {names}. Touchez pour voir chacun.",
+"Tap to put them back together": "Touchez pour les regrouper"
 }

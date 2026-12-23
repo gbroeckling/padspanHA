@@ -226,7 +226,7 @@ class PadSpanAreaSensor(CoordinatorEntity[PresenceCoordinator], SensorEntity):
     # Home Assistant's database. The room, home and names are recorded.
     _unrecorded_attributes = frozenset({
         "rssi", "age_s", "sources", "room_confidence", "rssi_margin_confidence",
-        "room_unsure", "room_reason",
+        "room_unsure", "room_reason", "floor_unsure", "floor_unsure_or",
     })
 
     def __init__(self, coordinator: PresenceCoordinator, key: str, uid_key: str | None = None) -> None:
@@ -300,10 +300,11 @@ class PadSpanAreaSensor(CoordinatorEntity[PresenceCoordinator], SensorEntity):
         return bool(self.coordinator.last_update_success and self.coordinator.data is not None)
 
     # With Enhanced security on (entity_attributes.py): no address, PadSpan ID, iBeacon id, signal or receivers;
-    # of room_reason, its vote and which step chose the room, not that step's readings.
+    # of room_reason, its vote and which step chose the room, not that step's readings. Floor unsure and the rooms it
+    # may be in instead pass: floors and rooms, as the room itself does.
     @property
     @shown_to_everyone("kind", "age_s", "home", "last_room", "room_confidence", "rssi_margin_confidence",
-                       "room_unsure", "num_addresses",
+                       "room_unsure", "num_addresses", "floor_unsure", "floor_unsure_or.floor_id", "floor_unsure_or.room",
                        "room_reason.votes_won", "room_reason.votes_needed", "room_reason.vote_window",
                        "room_reason.gate_active", "room_reason.current_room_bias", "room_reason.source",
                        "room_reason.room_held")
@@ -329,6 +330,12 @@ class PadSpanAreaSensor(CoordinatorEntity[PresenceCoordinator], SensorEntity):
         # had, kept on thin evidence. Absent when off or sure.
         if obj.get("room_unsure"):
             attrs["room_unsure"] = obj["room_unsure"]
+        # Floor unsure (presence_coordinator._placed, the panel's "Floor unsure"): the room is the same; floor_unsure_or
+        # names the rooms right above or below it that the signal map never measured, where it may be as well.
+        if obj.get("floor_split") is True:
+            attrs["floor_unsure"] = True
+            if obj.get("floor_or"):
+                attrs["floor_unsure_or"] = [dict(a) for a in obj["floor_or"]]
         if obj.get("ibeacon_uuid"):
             attrs["ibeacon_uuid"] = obj["ibeacon_uuid"]
             attrs["ibeacon_major"] = obj.get("ibeacon_major")

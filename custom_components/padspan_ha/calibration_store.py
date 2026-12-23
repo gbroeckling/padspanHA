@@ -18,6 +18,7 @@ Data layout in .storage/padspan_ha.calibration:
   {
     "points": [ CalibrationPoint, ... ],
     "model":  { ... computed stats ... }
+    "undo":   [ the last changes made by a press, each with the points as they were (async_change_points) ]
   }
 """
 
@@ -213,8 +214,157 @@ def _summarize_room_confusion(pairs: list[tuple[str, str]]) -> dict[str, Any]:
     }
 
 
+def plan_quality(model: dict[str, Any] | None, maps_data: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """Each plan's calibration points checked against each other (compute_model's coverage_by_map: its leave-one-out,
+    in metres; no plan's picture), one row a plan: {map_id, map_name, point_count, mean_error_m, max_error_m}, the
+    errors None until there is an answer. Health → Map Calibration Quality and Calibration → Model show these rows."""
+    names = {m.get("id", ""): m.get("name", m.get("id", "")) for m in maps_data or []}
+    rows: list[dict[str, Any]] = []
+    for mid, cov in ((model or {}).get("coverage_by_map") or {}).items():
+        loo = cov.get("loo_accuracy")
+        rows.append({
+            "map_id": mid,
+            "map_name": names.get(mid, mid),
+            "point_count": cov.get("point_count", 0),
+            "mean_error_m": loo["mean_error_m"] if loo else None,
+            "max_error_m": loo["max_error_m"] if loo else None,
+        })
+    return rows
+
+
 class NoScaleError(ValueError):
     """A calibration point on a floor with no metre scale: it has no position."""
+
+
+class PointsChangeRefused(Exception):
+    """A change of points refused, nothing changed (CalibrationStore.async_change_points). code: "invalid",
+    "not_allowed", "backup_failed", "not_found" or "undone"; the websocket handler says it in words."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+# Calibration's own backups (async_backup_first) live in this slot of the backup list, never in the pool every
+# operation shares, so a run of presses here never pushes out a floor move's or a room scan's backup, nor they ours.
+# Kept: every backup an Undo not yet used names, so each Undo offered still has the backup from before its change;
+# besides those, the newest as many as the shared pool keeps for any operation (ws_common._MAX_AUTO_BACKUPS): a press
+# with no Undo of its own keeps as many ways back as it had in the pool.
+BACKUP_SLOT = "calibration"
+# Changes kept for Undo (async_change_points). Each one kept holds its backup, a whole copy of calibration (a few MB in
+# a big house), so no more are kept than the slot keeps of the others: ws_common._MAX_AUTO_BACKUPS, held equal by
+# tests/test_calibration_changes.py. The panel offers the newest change's Undo only.
+UNDO_KEPT = 3
+
+# ── Every place outside this file that changes stored calibration points, and how each is kept safe ─────────────────
+# Keyed "file.py:function:what" (what: the store's writer it calls, or "direct" for a function that writes the store's
+# data or saves it itself). tests/test_calibration_changes.py walks the code: a new place in neither direction fails.
+ONE_WAY = "one way"                 # async_change_points / async_undo_change: backup, change and Undo in the store
+BACKUP = "backup first"             # takes a backup before it changes points, by the route its line names
+SINGLE = "single delete"            # the owner's delete of one point on the Calibration page, as it always was
+NONE = "none needed"                # changes no point a person took, or puts back exactly what a press changed
+PENDING = "no backup: the owner's decision pending"
+CHANGERS: dict[str, tuple[str, str]] = {
+    # The Radio verifier: the one way.
+    "ws_calibration.py:ws_calibration_move_points:async_change_points": (ONE_WAY, "the verifier moves its checks"),
+    "ws_calibration.py:ws_calibration_remove_checks:async_change_points": (ONE_WAY, "the verifier removes its checks"),
+    "ws_calibration.py:ws_calibration_change_undo:async_undo_change": (ONE_WAY, "that change's Undo"),
+    # Calibration's own backup (async_backup_first, BACKUP_SLOT), taken at the press.
+    "ws_calibration.py:ws_calibration_swap_radio:direct": (BACKUP, "async_backup_first: a receiver's readings given to another"),
+    "ws_calibration.py:ws_calibration_relearn_radio:direct": (BACKUP, "async_backup_first: a receiver's readings shifted"),
+    "ws_radios.py:ws_radio_reset:async_remove_scanner": (BACKUP, "async_backup_first: a receiver reset (calibration's "
+                                                         "readings; the adaptive store's method of the same name beside it)"),
+    "ws_calibration.py:ws_calibration_clear:async_clear_all": (BACKUP, "async_backup_first: Clear all"),
+    "ws_calibration.py:ws_calibration_clear_map:async_clear_map": (BACKUP, "async_backup_first: a map's Clear"),
+    "ws_calibration.py:ws_calibration_unpinned_auto_remove:async_remove_auto": (BACKUP, "async_backup_first: unpinned "
+                                                                                "beacons' automatic points"),
+    "ws_fabric.py:ws_fabric_beacon_remove:async_remove_auto": (BACKUP, "async_backup_first: an unpinned beacon's "
+                                                               "automatic points"),
+    "ws_calibration.py:ws_calibration_room_walk_save:async_add_room_walk": (BACKUP, "async_backup_first, in the store's "
+                                                                            "async_add_room_walk, before a walk is replaced"),
+    "ws_calibration.py:ws_calibration_room_walk_remove:async_remove_room_walk": (BACKUP, "async_backup_first, in the "
+                                                                                 "store's async_remove_room_walk"),
+    # Other routes, each a backup of its own before the change.
+    "cleanup.py:async_act:async_set_weights": (BACKUP, "Cleanup's slot (cleanup._backup), its Undo in Cleanup's list"),
+    "cleanup.py:async_act:async_move_points": (BACKUP, "Cleanup's slot (cleanup._backup), its Undo in Cleanup's list"),
+    "cleanup.py:async_act:async_delete_points": (BACKUP, "Cleanup's slot (cleanup._backup), its Undo in Cleanup's list"),
+    "cleanup.py:async_radio_act:async_set_aside": (BACKUP, "Cleanup's slot (cleanup._backup), its Undo in Cleanup's list"),
+    "floor_stack.py:move_floor:direct": (BACKUP, "the floor move's backup (_auto_backup, the shared pool)"),
+    "floor_stack.py:move_floor:async_remap_from_metres": (BACKUP, "the floor move's backup (_auto_backup)"),
+    "scan_correct.py:_apply_place:direct": (BACKUP, "a room scan's correction: _auto_backup before it"),
+    "scan_correct.py:_apply_place:async_remap_from_metres": (BACKUP, "a room scan's correction: _auto_backup before it"),
+    "scan_correct.py:_apply_floor:direct": (BACKUP, "a room scan's correction: _auto_backup before it"),
+    "scan_correct.py:_apply_floor:async_remap_from_metres": (BACKUP, "a room scan's correction: _auto_backup before it"),
+    "scan_correct.py:apply:direct": (BACKUP, "a room scan's correction: _auto_backup before it"),
+    "scan_correct.py:apply:async_remap_from_metres": (BACKUP, "a room scan's correction: _auto_backup before it"),
+    "scan_correct.py:_save:direct": (BACKUP, "by its caller: the stores a room scan's correction or its Undo changed, "
+                                     "after their _auto_backup"),
+    "scan_correct.py:undo:direct": (BACKUP, "a room scan correction's Undo: _auto_backup before it"),
+    "plan_carry.py:write_moves:async_move_points": (BACKUP, "by its caller: carry_apply's _auto_backup, or a room scan's "
+                                                     "correction's"),
+    "area_rename.py:async_rename_room:direct": (BACKUP, "the rename's slot (_auto_backup, area_rename): a room's name "
+                                                "in the points"),
+    "vacuum_use.py:async_add_stop:async_add_point": (BACKUP, "by its caller: a robovac clean's own slot (robot_beacon, "
+                                                     "vacuum_run: _auto_backup slot robot_*)"),
+    "vacuum_use.py:async_apply:async_delete_points": (BACKUP, "by its caller: ws_vacuum's _auto_backup, slot robot_run"),
+    # The owner's single delete.
+    "ws_calibration.py:ws_calibration_delete_point:async_delete_point": (SINGLE, "one point, on the Calibration page"),
+    # No backup, and the owner's decision.
+    "ws_maps.py:ws_maps_delete:async_clear_map": (PENDING, "deleting a map deletes its points that have no metres; "
+                                                  "whether it takes a backup first is put to the owner"),
+    "vacuum_use.py:async_take_out:async_delete_points": (PENDING, "a robovac clean's Undo (robot_beacon.py, "
+                                                         "vacuum_run.py) takes the clean's own points out; whether it "
+                                                         "takes a backup first is put to the owner (robot_beacon's "
+                                                         "_take_back uses it too, for that clean's points found bad)"),
+    # No backup needed.
+    "cleanup.py:async_undo:async_restore_points": (NONE, "Cleanup's Undo puts back exactly what its press changed"),
+    "cleanup.py:async_undo:async_set_weights": (NONE, "Cleanup's Undo puts back exactly what its press changed"),
+    "cleanup.py:async_undo:async_move_points": (NONE, "Cleanup's Undo puts back exactly what its press changed"),
+    "cleanup.py:async_undo:async_put_back": (NONE, "Cleanup's Undo puts back exactly what its press changed"),
+    "ws_calibration.py:ws_calibration_save_point:async_add_point": (NONE, "adds the point the owner took"),
+    "ws_vacuum.py:ws_vacuum_cal_pending_accept:async_add_point": (NONE, "adds a point the owner accepted"),
+    "presence_coordinator.py:PresenceCoordinator._inject_beacon_calibration:async_add_point": (
+        NONE, "adds a pinned beacon's automatic point; the cap drops only that beacon's oldest automatic ones"),
+    "presence_coordinator.py:PresenceCoordinator.inject_immediate_calibration:async_add_point": (
+        NONE, "adds a pinned beacon's automatic point; the cap drops only that beacon's oldest automatic ones"),
+    "vacuum_use.py:_reweigh:async_set_weights": (NONE, "the robovac's own points at one spot share their weight "
+                                                 "again after a visit there was added or taken out"),
+    "migrations.py:async_run_photo_divorce:async_backfill_metres": (NONE, "the upgrade fills metres a point lacks from "
+                                                                    "where it was drawn"),
+    "migrations.py:async_run_photo_divorce:async_backfill_floors": (NONE, "the upgrade fills the floor a point lacks "
+                                                                    "from its plan"),
+    "migrations.py:async_run_photo_divorce:async_prune_one_scanner_auto_points": (
+        NONE, "the upgrade removes automatic points of one reading PadSpan made itself, never one a person took"),
+    "migrations.py:async_run_photo_divorce:direct": (NONE, "saves the fabric; calibration only through the lines above"),
+    "model_store.py:ModelStore.async_reanchor_map:async_remap_from_metres": (NONE, "drawing only: where a point is "
+                                                                             "drawn on the picture, from its metres"),
+    "model_store.py:ModelStore.async_reanchor_map:direct": (NONE, "a re-anchor that failed puts the points back as they "
+                                                            "were"),
+    "plan_ai_write.py:_rederive:async_remap_from_metres": (NONE, "drawing only: where a point is drawn, from its metres"),
+    "plan_ai_write.py:_rederive:direct": (NONE, "saves the maps store; calibration only through the line above"),
+    "plan_ai_write.py:_write_place:direct": (NONE, "saves the maps store; calibration only drawn again (model_store)"),
+    "ws_fabric.py:async_write_measured_transform:async_remap_from_metres": (NONE, "drawing only: where a point is "
+                                                                            "drawn, from its metres"),
+    "ws_fabric.py:ws_fabric_map_reanchor:direct": (NONE, "saves the maps store; calibration only drawn again "
+                                                   "(model_store)"),
+    "ws_maps.py:ws_maps_update:async_remap_from_metres": (NONE, "drawing only: where a point is drawn, from its metres"),
+    "ws_maps.py:ws_maps_replace_image:async_remap_from_metres": (NONE, "drawing only: where a point is drawn, from its "
+                                                                 "metres"),
+    "ws_maps.py:ws_maps_replace_image:direct": (NONE, "saves the maps store; calibration only drawn again"),
+    "ws_maps.py:ws_maps_scan_create:direct": (NONE, "saves the maps store; calibration only read"),
+    "ws_maps.py:ws_maps_delete_migrate:direct": (NONE, "a map deleted with its things taken to another plan: each "
+                                                 "point keeps its place, drawn on the plan that stays"),
+    "ws_fabric.py:ws_fabric_scanner_remove:async_remove_scanner": (NONE, "the model store's method of that name: a "
+                                                                   "receiver's place, no calibration point"),
+    "fabric_refresh.py:async_make:direct": (NONE, "the radio model made from the points, not the points"),
+    "ws_calibration.py:ws_calibration_compute_model:direct": (NONE, "the model made from the points, not the points"),
+    "ws_calibration.py:ws_calibration_room_walk_save:direct": (NONE, "the walk's score record; its points through "
+                                                               "async_add_room_walk"),
+    "presence_coordinator.py:PresenceCoordinator.async_heldout:direct": (NONE, "the last walk's score after it, not "
+                                                                         "the points"),
+    "__init__.py:async_setup._background_init:direct": (NONE, "saves the alerts store; calibration only through the "
+                                                        "upgrade (migrations)"),
+}
 
 
 def _finite(value: Any, what: str) -> float:
@@ -512,6 +662,10 @@ class CalibrationStore:
             clean_pts.append(c)
         if not clean_pts:
             raise ValueError("The walk caught no readings to save.")
+        if old:     # the earlier walk goes: a backup first (PointsChangeRefused without one, nothing changed)
+            await self.async_backup_first(f"Before the walk of {room} was replaced")
+            existing = self.data.get("points", [])
+            old = [p for p in existing if is_walk_point(p, room)]
         old_ids = {p.get("id") for p in old}
         self.data["points"] = [p for p in existing if p.get("id") not in old_ids] + clean_pts
         await self.store.async_save(self.data)
@@ -519,10 +673,14 @@ class CalibrationStore:
         return {"walk_id": walk_id, "added": len(clean_pts), "replaced": len(old_ids)}
 
     async def async_remove_room_walk(self, room: str) -> int:
-        """Remove one room's room_walk points, and only those."""
+        """Remove one room's room_walk points, and only those, after a backup (PointsChangeRefused without one,
+        nothing removed)."""
         from .room_walk import is_walk_point  # noqa: PLC0415
-        pts = self.data.get("points", [])
         room = str(room or "")[:120]     # as async_add_room_walk stores it
+        if not any(is_walk_point(p, room) for p in self.data.get("points", [])):
+            return 0
+        await self.async_backup_first(f"Before the walk of {room} was removed")
+        pts = self.data.get("points", [])
         keep = [p for p in pts if not is_walk_point(p, room)]
         removed = len(pts) - len(keep)
         if removed:
@@ -864,6 +1022,14 @@ class CalibrationStore:
         """Set where these points are, in metres ({point id: (x_m, y_m)}): carry-along's write (plan_carry.py), only
         ever at the person's asking and after a backup. Nothing else of a point changes: its readings, its room, its
         label. Their places on their pictures (and `map_id`'s) are worked out again afterwards. Returns how many moved."""
+        n, maps = self._set_places(moves)
+        if n:
+            await self.store.async_save(self.data)
+            await self._redrawn(maps | {str(map_id or "")})
+        return n
+
+    def _set_places(self, moves: dict[str, tuple[float, float]]) -> tuple[int, set[str]]:
+        """These points' metres set ({point id: (x_m, y_m)}), not saved: how many, and the maps they are on."""
         n = 0
         maps: set[str] = set()
         for p in self.data.get("points") or []:
@@ -876,14 +1042,121 @@ class CalibrationStore:
             p["x_m"], p["y_m"] = round(x, 3), round(y, 3)
             maps.add(str(p.get("map_id") or ""))
             n += 1
-        if n:
-            await self.store.async_save(self.data)
-            # A point has one place (its metres); where it is drawn on a picture follows it, on every picture a moved
-            # point is on. Left to the caller, the Cleanup card's Move it drew the point where it had been.
-            for mid in sorted((maps | {str(map_id or "")}) - {""}):
-                await self.async_remap_from_metres(mid)
-            self.rf_points_changed()
-        return n
+        return n, maps
+
+    async def _redrawn(self, maps: set[str]) -> None:
+        """After points changed (saved): a point has one place (its metres), and where it is drawn on a picture follows
+        it, on every picture one is on (left to the caller, the Cleanup card's Move it drew the point where it had
+        been); the forest learns again."""
+        for mid in sorted(set(maps) - {""}):
+            await self.async_remap_from_metres(mid)
+        self.rf_points_changed()
+
+    # ── Points changed by the owner's press, with a backup first and an Undo kept here ─────────────────────────────
+    # async_change_points: a backup of calibration first, nothing changed without one; the change in one save; and
+    # beside the points, in that same save, the change's Undo: each point as it was stored. Its Undo puts exactly that
+    # back (the same ids, every reading, the weight), from the server, so it survives the tab that asked being closed.
+    # Today only the Radio verifier's moves and removals go this way (the review of 2026-12-22: two of its buttons had
+    # no backup). Every other place that changes points is in CHANGERS with how it is kept safe: most take a backup by
+    # a route of their own (async_backup_first at the press, Cleanup's slot, a floor move's or a room scan's backup);
+    # deleting a map and a robovac clean's Undo take none, the owner's decision pending. The owner's single delete of
+    # one point on the Calibration page stays as it was.
+
+    async def async_backup_first(self, note: str) -> str:
+        """The calibration backup a change of points is made after: its id. Always in calibration's own slot, kept as
+        BACKUP_SLOT says; no caller chooses. None could be made (a full disk, a file that cannot be written):
+        PointsChangeRefused("backup_failed"), and the caller changes nothing."""
+        from .ws_backup import _auto_backup  # noqa: PLC0415 — ws_backup reads this store
+        from .ws_common import _MAX_AUTO_BACKUPS  # noqa: PLC0415
+        backup_id = await _auto_backup(self.hass, note, [CALIBRATION_STORE_KEY], slot=BACKUP_SLOT,
+                                       slot_keep=_MAX_AUTO_BACKUPS, slot_pinned=self._undo_backups)
+        if not backup_id:
+            raise PointsChangeRefused("backup_failed")
+        return backup_id
+
+    def _undo_backups(self) -> set[str]:
+        """The backups an Undo not yet used names: kept in the slot whatever else is taken."""
+        return {str(c["backup_id"]) for c in self.data.get("undo") or []
+                if isinstance(c, dict) and not c.get("done") and c.get("backup_id")}
+
+    async def async_change_points(self, note: str, *, by: str, delete: Any = (), moves: dict | None = None,
+                                  allow: Any = None) -> dict[str, Any]:
+        """Remove these points (delete: ids) and move these ({id: (x_m, y_m)}), by the owner's press. allow(point):
+        every named point there must pass, else PointsChangeRefused("not_allowed") and nothing changes; a place that
+        is not two numbers, or a point both removed and moved: "invalid". Then the backup (async_backup_first), the
+        change and its Undo record in one save. by: who asked (the panel finds its own Undo by it). {change_id,
+        removed, moved, backup_id}; nothing named is there: nothing done, no backup, change_id None."""
+        dels = {str(i) for i in delete or () if i}
+        mv: dict[str, tuple[float, float]] = {}
+        for pid, to in (moves or {}).items():
+            try:
+                x, y = float(to[0]), float(to[1])
+            except (TypeError, ValueError, IndexError, KeyError):
+                raise PointsChangeRefused("invalid") from None
+            if not (math.isfinite(x) and math.isfinite(y)):
+                raise PointsChangeRefused("invalid")
+            mv[str(pid)] = (x, y)
+        if dels & set(mv):
+            raise PointsChangeRefused("invalid")
+        named = dels | set(mv)
+        hit = [p for p in self.data.get("points") or [] if isinstance(p, dict) and str(p.get("id")) in named]
+        if allow is not None and not all(allow(p) for p in hit):
+            raise PointsChangeRefused("not_allowed")
+        if not hit:
+            return {"change_id": None, "removed": 0, "moved": 0, "backup_id": None}
+        backup_id = await self.async_backup_first(note)
+        # Read again after the backup's wait: the points as they are stored at the write, copied for the Undo.
+        pts = self.data.get("points") or []
+        gone = [copy.deepcopy(p) for p in pts if isinstance(p, dict) and str(p.get("id")) in dels]
+        was = {str(p["id"]): [p.get("x_m"), p.get("y_m")] for p in pts if isinstance(p, dict) and str(p.get("id")) in mv}
+        if not gone and not was:
+            # Changed meanwhile by another press (two tabs at once): nothing left to change, so no Undo is kept that
+            # would put nothing back, nor stand before the real change's Undo as the newest.
+            return {"change_id": None, "removed": 0, "moved": 0, "backup_id": backup_id}
+        if gone:
+            self.data["points"] = [p for p in pts if not (isinstance(p, dict) and str(p.get("id")) in dels)]
+        moved, maps = self._set_places(mv)
+        change = {"id": f"pc_{os.urandom(6).hex()}", "at": _now_iso(), "by": str(by)[:40], "note": str(note)[:200],
+                  "backup_id": backup_id, "removed": gone, "moved": was,
+                  "done": False}
+        kept = self.data.setdefault("undo", [])
+        kept.append(change)
+        del kept[:-UNDO_KEPT]
+        await self.store.async_save(self.data)
+        await self._redrawn(maps | {str(p.get("map_id") or "") for p in gone})
+        return {"change_id": change["id"], "removed": len(gone), "moved": moved, "backup_id": backup_id}
+
+    async def async_undo_change(self, change_id: str) -> dict[str, Any]:
+        """One change made by async_change_points put back exactly, after a backup like the change's own: each point
+        it removed back as it was stored (a point whose id is there again stays as it is), each it moved back to where
+        it was. Never twice: PointsChangeRefused("undone"); one no longer kept: "not_found". {restored, moved}."""
+        change = next((c for c in self.data.get("undo") or [] if isinstance(c, dict) and c.get("id") == str(change_id)), None)
+        if change is None:
+            raise PointsChangeRefused("not_found")
+        if change.get("done"):
+            raise PointsChangeRefused("undone")
+        await self.async_backup_first("Before a change of calibration points was undone: " + str(change.get("note") or ""))
+        pts = self.data.setdefault("points", [])
+        there = {str(p.get("id")) for p in pts if isinstance(p, dict)}
+        back = [copy.deepcopy(p) for p in change.get("removed") or [] if isinstance(p, dict) and str(p.get("id")) not in there]
+        pts.extend(back)
+        moves = {pid: (xy[0], xy[1]) for pid, xy in (change.get("moved") or {}).items()
+                 if pid in there and isinstance(xy, list) and len(xy) == 2
+                 and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in xy)}
+        moved, maps = self._set_places(moves)
+        # Done: what it held is back, so the copies go (the record stays, to say it was undone).
+        change.update({"done": True, "undone_at": _now_iso(), "removed": [], "moved": {}})
+        await self.store.async_save(self.data)
+        await self._redrawn(maps | {str(p.get("map_id") or "") for p in back})
+        return {"restored": len(back), "moved": moved}
+
+    def changes(self) -> list[dict[str, Any]]:
+        """The changes kept for Undo, oldest first, without the points they hold: {id, at, by, removed: [ids],
+        moved: [ids], done}."""
+        return [{"id": c.get("id"), "at": c.get("at"), "by": c.get("by"), "done": bool(c.get("done")),
+                 "removed": [str(p.get("id")) for p in c.get("removed") or [] if isinstance(p, dict)],
+                 "moved": list(c.get("moved") or {})}
+                for c in self.data.get("undo") or [] if isinstance(c, dict)]
 
     async def async_remap_from_metres(self, map_id: str) -> int:
         """Re-derive x_frac/y_frac from metre coords for points on this map.

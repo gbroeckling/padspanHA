@@ -585,7 +585,6 @@
 },
 "Tilted map": "Schuine kaart",
 "Switch to the Tilted map, your floors stacked": "Naar de schuine kaart, met gestapelde verdiepingen",
-"Map": "Kaart",
 "Scanners": "Scanners",
 "Radio Map": "Radiokaart",
 "Scanner:": "Ontvanger:",
@@ -653,5 +652,7 @@
 "{n} calibration points look wrong": {"one": "{n} kalibratiepunt lijkt onjuist", "other": "{n} kalibratiepunten lijken onjuist"},
 "Most often wrong in {room}: right {right} of {there} times": "Het vaakst fout in {room}: {right} van de {there} keer goed",
 "Review them": "Bekijken",
-"Hide this line for 7 days": "Deze regel 7 dagen verbergen"
+"Hide this line for 7 days": "Deze regel 7 dagen verbergen",
+"{n} devices too close to show apart: {names}. Tap to show each one.": "{n} apparaten te dicht bij elkaar om apart te tonen: {names}. Tik om elk te tonen.",
+"Tap to put them back together": "Tik om ze weer samen te voegen"
 }

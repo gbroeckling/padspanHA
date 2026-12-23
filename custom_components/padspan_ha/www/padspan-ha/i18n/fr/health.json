@@ -242,5 +242,6 @@
 "{n} MISMATCHES": {
 "one": "{n} ÉCART",
 "other": "{n} ÉCARTS"
-}
+},
+"{n} calibration points are kept in metres only, on no plan, so they are in no row here. Calibration → Model shows them on their floors.": {"one": "1 point d’étalonnage est gardé en mètres seulement, sur aucun plan, il n’apparaît donc dans aucune ligne ici. Étalonnage → Modèle le montre sur son étage.", "other": "{n} points d’étalonnage sont gardés en mètres seulement, sur aucun plan, ils n’apparaissent donc dans aucune ligne ici. Étalonnage → Modèle les montre sur leurs étages."}
 }

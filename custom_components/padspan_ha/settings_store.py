@@ -251,11 +251,14 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # 2026-12-22, off by default and only with positioning_room_connections on: a door whose sensor has read shut for
     # closed_doors_delay_s (10-600, 60 unset) is a wall for the room vote (room_graph.closed_doors).
     "closed_doors_are_walls": False,
-    # 2026-12-21, off by default: a beacon or tag outside by the coverage rule that no outdoor receiver hears and no
-    # Home Assistant person carries (a parked car's tag) is in the house's Outside area, or in no room, instead of the
-    # nearest room inside (presence_rules.outside_area, may_be_parked). Phones, watches and earbuds, linked or not,
-    # anything carried (a person's, a guest tag) and a robovac's own tag are as they were.
+    # 2026-12-21, off by default: a thing the owner chose as a parked thing (parked_things below; a car's tag), outside
+    # by the coverage rule with no outdoor receiver to hear it, is in the house's Outside area, or in no room, instead
+    # of the nearest room inside (presence_rules.outside_area). Anything not chosen is as it was; nothing chosen,
+    # nothing changes.
     "positioning_parked_outside": False,
+    # {object key: its PadSpan ID or ""}: the things the owner chose as parked things (parked_things.py; set in
+    # Settings → Tracking → Positioning Choices, under the switch). None by default.
+    "parked_things": {},
     # What "Build furniture from its map" (the robot card) and Furnish's "Place all plain ones" lay out from a robot's
     # map: its rugs, its furniture (beds, sofas, tables, counters). Both on: as it always was. The owner, 2026-12-14:
     # "Add a switch to import rugs in the robovac card and furniture page".
@@ -464,6 +467,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # Lower = faster room transitions but higher CPU.  Default 5 s (installs
     # from before 0.21 may still hold the old 10 s).
     "presence_poll_interval_s": 5,
+    # Low-power refresh (seconds, #118): 0 = off, as before. 10-60: the live
+    # snapshot is built at most this often, every screen and the presence
+    # poll sharing it, and the presence poll runs no more often either.
+    "low_power_refresh_s": 0,
     # BLE reseed interval (seconds).  How often bluetooth_live re-reads every
     # scanner's list (HA's callbacks carry only one scanner's view of a
     # device).  5 s = every poll, so no scanner's reading is older than one
@@ -1066,6 +1073,26 @@ class SettingsStore:
 
     def get(self, key: str, default: Any = None) -> Any:
         return self.data.get(key, default)
+
+
+# Settings → Low-power refresh's choices, in seconds (0: off), as its card offers them (views/settings.js).
+LOW_POWER_REFRESH_CHOICES = (0, 10, 15, 30, 60)
+
+
+def low_power_refresh_s(data: Any) -> int:
+    """Settings → Low-power refresh (#118): 0 when off, else how many seconds
+    (one of LOW_POWER_REFRESH_CHOICES) the live snapshot is shared for and the
+    presence poll waits at least. Any other stored number (the command keeps
+    10 to 60; an older build, or a hand edit) reads as the nearest choice, one
+    above 0 as the nearest that is on (a tie: the longer), so the card shows
+    what is in use. `data`: the settings dict, or None."""
+    try:
+        v = int((data or {}).get("low_power_refresh_s") or 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+    if v <= 0:
+        return 0
+    return min(LOW_POWER_REFRESH_CHOICES[1:], key=lambda c: (abs(c - v), -c))
 
 
 

@@ -232,12 +232,16 @@ async def test_a_record_for_someones_device_survives_the_startup_prune(tmp_path)
     await lf.record("ble:AA:BB:CC:DD:EE:02", "Garage", label="Suitcase tag", seen_at=_t.time() - 2 * 86400)
     lf.records["ble:AA:BB:CC:DD:EE:09"] = {"room": "Street", "ts": 1.0}     # an old stranger
     from custom_components.padspan_ha.snapshot_builder import _prune_lost_and_found_strangers
-    from custom_components.padspan_ha.const import DOMAIN, DATA_DEVICE_REGISTRY, DATA_OBJECTS, DATA_SETTINGS
+    from custom_components.padspan_ha.const import (DOMAIN, DATA_CALIBRATION, DATA_DEVICE_REGISTRY, DATA_MODEL,
+                                                    DATA_OBJECTS, DATA_SETTINGS)
     from types import SimpleNamespace
     dev_reg = MagicMock(); dev_reg.get_label_by_key.return_value = None
     dev_reg.get.return_value = None; dev_reg.resolve.return_value = None
     obj_store = MagicMock(); obj_store.get_label.return_value = None
+    # The prune waits for every store the answer needs (merge_guard._MUST_LOAD).
     hass = SimpleNamespace(data={DOMAIN: {DATA_DEVICE_REGISTRY: dev_reg, DATA_OBJECTS: obj_store,
+                                          DATA_CALIBRATION: SimpleNamespace(data={"points": []}),
+                                          DATA_MODEL: SimpleNamespace(beacon_positions_m=dict),
                                           DATA_SETTINGS: SimpleNamespace(data={"followed_addrs": []})}})
     _prune_lost_and_found_strangers(hass, lf, [])
     assert list(lf.records) == ["ble:AA:BB:CC:DD:EE:02"]
@@ -247,5 +251,12 @@ def test_a_followed_unlabelled_device_is_recorded():
     """The Follow button needs no label; the snapshot passed identified=
     obj_is_identified(obj) alone, so a followed device was never recorded."""
     from pathlib import Path
+    from types import SimpleNamespace
+    from custom_components.padspan_ha.const import DATA_SETTINGS, DOMAIN
+    from custom_components.padspan_ha.merge_guard import kept_keys, looked_after
     src = (Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "snapshot_builder.py").read_text(encoding="utf-8")
-    assert 'or str(_obj.get("address") or "").upper() in _lf_followed' in src
+    # The one answer (merge_guard): a followed device is someone's, as one with an alert is.
+    assert "identified=looked_after(_obj, _lf_kept)," in src and "_lf_kept = kept_keys(hass)" in src
+    hass = SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: SimpleNamespace(data={"followed_addrs": ["aa:bb:cc:dd:ee:03"]})}})
+    assert looked_after({"key": "ble:AA:BB:CC:DD:EE:03", "address": "AA:BB:CC:DD:EE:03"}, kept_keys(hass))
+    assert not looked_after({"key": "ble:AA:BB:CC:DD:EE:04", "address": "AA:BB:CC:DD:EE:04"}, kept_keys(hass))

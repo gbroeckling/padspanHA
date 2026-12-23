@@ -23,6 +23,7 @@ from custom_components.padspan_ha import snapshot_builder as SB
 from custom_components.padspan_ha import ws_objects as WO
 from custom_components.padspan_ha.const import DATA_OBJECT_HISTORY, DATA_OBJECTS, DATA_SETTINGS, DOMAIN
 from custom_components.padspan_ha.private_ble_resolver import PrivateBLEResolver
+from tests.conftest import executor_job
 
 A = "D1:11:11:11:11:11"          # the address Keys was named and followed by
 B = "E2:22:22:22:22:22"          # its next address
@@ -70,6 +71,10 @@ class _ObjStore:
     def all(self):
         return {k: {"label": v} for k, v in self.labels.items()}
 
+    def frozen(self):
+        """What the build reads off the loop: this, as nothing changes it during a test."""
+        return self
+
 
 def _make_house(monkeypatch, labels=None, followed=None):
     labels = {A: "Keys"} if labels is None else labels
@@ -78,12 +83,15 @@ def _make_house(monkeypatch, labels=None, followed=None):
     clock = {"t": 1_800_000_000.0}
     monkeypatch.setattr(time, "time", lambda: clock["t"])
     hass = SimpleNamespace(data={}, states=SimpleNamespace(async_all=lambda *a: [], get=lambda e: None),
-                           config_entries=SimpleNamespace(async_entries=lambda *a: []))
+                           config_entries=SimpleNamespace(async_entries=lambda *a: []),
+                           async_add_executor_job=executor_job)
     live = {"ads": []}
     bl = SimpleNamespace(get_snapshot=lambda max_ads=5000, max_age_s=14400: {
         "radios": [dict(r) for r in RADIOS],
         "advertisements": sorted([dict(a) for a in live["ads"] if a["age_s"] <= max_age_s], key=lambda a: a["age_s"]),
         "diag": {"ok": True, "errors": []}})
+    # The build reads the cache on the loop and makes the snapshot after (#118).
+    bl.take_snapshot = lambda **kw: (lambda: bl.get_snapshot(**kw))
     bridge = F.FindMyBridge()
     hass.data[DOMAIN] = {
         DATA_SETTINGS: SimpleNamespace(data=settings, get=lambda k, d=None: settings.get(k, d)),

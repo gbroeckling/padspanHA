@@ -143,13 +143,14 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
     (presence_coordinator.async_send_follow_alert): to the chosen target
     only, else to the address typed, else auto-picked, as alerts are; the
     answer says whether it went to that address (to_address), what else it
-    went through (also), and whether what it went through is unavailable, so
-    that nobody has it (nobody). Its own send
+    went through (also), and whether what it would go through is unavailable,
+    so that nobody has it (nobody, for an address typed; else the error
+    "unavailable"), as the sender answers an alert. Its own send
     code fell back to auto-pick for any choice it did not recognise, so the
     Test passed for a renamed phone that alerts never reach, and never tried
     another integration's service (telegram_bot.send_message) that they use.
     """
-    from .alert_link import follow_page, is_up  # noqa: PLC0415
+    from .alert_link import follow_page  # noqa: PLC0415
     from .presence_coordinator import FollowNotifyNotSent, async_send_follow_alert  # noqa: PLC0415
     from .telemetry import bump  # noqa: PLC0415
     from .ws_common import STALE_STAND_IN_MESSAGE, hider_for, unhidden_for  # noqa: PLC0415
@@ -172,7 +173,16 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
     except FollowNotifyNotSent as err:
         # The opt-in report (#151): a Test that failed, as alerts to it would.
         bump(hass, "follow_test_failed")
-        if err.code == "no_notify":
+        if err.code == "unavailable" and email and not chosen:
+            # The form's own words for an address typed (views/follow.js testWentTo).
+            connection.send_result(msg["id"], {"ok": True, "service": err.target, "to_address": False, "also": "", "nobody": True})
+        elif err.code == "unavailable":
+            connection.send_error(
+                msg["id"], "unavailable",
+                **refusal("{target} is unavailable in Home Assistant now, so nobody got the test. "
+                          "Follow alerts to it are not sent either until it is back.", target=err.target)
+            )
+        elif err.code == "no_notify":
             connection.send_error(
                 msg["id"], "no_notify",
                 "No notify services found in HA. You need to set up a notification "
@@ -199,4 +209,4 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
         return
     _LOGGER.info("PadSpan test notification sent via %s", used)
     bump(hass, "follow_test_sent")
-    connection.send_result(msg["id"], {"ok": True, "service": used, "to_address": to_address, "also": also, "nobody": not to_address and not is_up(hass, used)})
+    connection.send_result(msg["id"], {"ok": True, "service": used, "to_address": to_address, "also": also, "nobody": False})

@@ -168,6 +168,8 @@
 "other": "{name} réappris : {db} dB — {n} points mis à jour."
 },
 "Graphite, Ocean, Dusk and Day come with {what} ({path}). Night, Light and High contrast are in every edition.": "Graphite, Océan, Crépuscule et Jour sont inclus avec {what} ({path}). Nuit, Clair et Contraste élevé sont dans toutes les éditions.",
+"Outside": "Extérieur",
+"{n} points on this floor are kept in metres only, on no plan, so no Clear above removes them: Calibration → Model's Clear All, or each one's Delete in the points list there, does.": {"one": "1 point de cet étage est gardé en mètres seulement, sur aucun plan, donc aucun « Effacer » ci-dessus ne le retire : « Tout effacer » dans Étalonnage → Modèle le fait, ou son « Supprimer » dans la liste des points.", "other": "{n} points de cet étage sont gardés en mètres seulement, sur aucun plan, donc aucun « Effacer » ci-dessus ne les retire : « Tout effacer » dans Étalonnage → Modèle le fait, ou le « Supprimer » de chacun dans la liste des points."},
 "What everyone signed in to Home Assistant still sees:": "Ce que voit toujours toute personne connectée à Home Assistant :",
 "Entity unique IDs and device identifiers, which hold each device's PadSpan ID, never its key (such as a phone's IRK)": "Les ID uniques des entités et les identifiants des appareils, qui contiennent l’ID PadSpan de chaque appareil, jamais sa clé (comme l’IRK d’un téléphone)",
 "The device list, which keeps each device's Bluetooth address and PadSpan ID": "La liste des appareils, qui garde l’adresse Bluetooth et l’ID PadSpan de chaque appareil",

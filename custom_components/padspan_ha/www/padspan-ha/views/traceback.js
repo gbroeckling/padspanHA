@@ -1184,6 +1184,7 @@ export function render(ctx) {
       `<span style="font-family:monospace;font-weight:700;color:#fbbf24;font-size:15px">${_esc(_fmtDate(ts))}</span>` +
       `<span style="color:#94a3b8">${status}</span>` +
       `<span style="margin-left:auto;color:#64748b;font-family:monospace">${tb.frameIdx + 1} / ${tb.frames.length}</span></div>` + svg;
+    houseActivity.relayBeacons?.(mapDiv, hs.beaconMemo);
     _wireRetry();
     // The entity registry (rooms for every light) may still be arriving:
     // look again once shortly — one timer per mount, never a chain per render.

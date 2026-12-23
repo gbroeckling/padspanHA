@@ -369,6 +369,8 @@ def snapshot_section(latest: dict[str, dict]) -> list[str]:
         line = (f"  {iid[:8]} v{r.get('version')} {hw.get('board', '?')}/{hw.get('cpus', '?')}cpu"
                 f" build p95 {p95:g} | ble {pp(r, 'snap_ble_ms')} ha {pp(r, 'snap_ha_ms')}"
                 f" objects {pp(r, 'snap_objects_ms')} enrich {pp(r, 'snap_enrich_ms')}")
+        if _perf_stat(r, "snap_loop_ms", "p50") is not None:
+            line += f" on the loop {pp(r, 'snap_loop_ms')}"
         if _perf_stat(r, "snap_ha_cpu_ms", "p50") is not None:
             line += (f" || ha cpu {pp(r, 'snap_ha_cpu_ms')}: areas {pp(r, 'snap_ha_areas_ms')}"
                      f" tags {pp(r, 'snap_ha_tags_ms')} radios {pp(r, 'snap_ha_radios_ms')}")
@@ -698,6 +700,12 @@ _WIZARD_FUNNEL = (
 _RECEIVERS_ROOMS = tuple(f"setup_receivers_rooms:{k}" for k in ("pressed", "undone")) + tuple(f"setup_receivers_placed:{b}" for b in _WIZ_BANDS)
 # The "Next: …" buttons from one step to the next (telemetry.SETUP_NEXT, 2026-11-13).
 _SETUP_NEXT = tuple(f"setup_next:{s}" for s in ("rooms", "floors", "receivers", "phone", "calibration"))
+# Calibration's card for a floor no point can go on (views/calibration.js _noRoomsCard). Its word changed with its
+# meaning (2026-12-22): calib_floor_unmeasured, from older versions, is a floor plan with no metre scale yet (a point
+# placed on it was refused); calib_floor_no_rooms is a floor with no room on the map of the house, none traced on a
+# plan with a scale and no plan with a scale. Never added together: they count different stalls.
+_CALIB_FLOOR = (("calib_floor_unmeasured", "older versions: a floor plan with no scale yet"),
+                ("calib_floor_no_rooms", "no rooms, and no plan with a scale"))
 # "Set this plan's scale now" after Mapping → Upload, and the quiet "No scale yet" line's Measure (telemetry.SCALE_NUDGE_EVENTS).
 _PLAN_UPLOAD = (tuple(f"plan_upload:{k}" for k in ("picked", "no_file", "ok", "bad_picture", "too_large", "failed", "sketch", "pdf", "bad_pdf"))
                 + tuple(f"wizard_draw:{k}" for k in ("name", "no_room", "kept"))
@@ -832,14 +840,17 @@ def scan_history_section(reports: list[dict]) -> list[str]:
 
 
 # Parked things outside show as Outside (telemetry.PARKED_OUTSIDE_EVENTS, 2026-12-21, only while
-# positioning_parked_outside is on): each time a thing nobody carries went to the house's Outside area, or to no room in
-# a house with none; beside it the installs with the switch on (features.parked_outside).
+# positioning_parked_outside is on): each time a thing the owner chose went to the house's Outside area, or to no room
+# in a house with none; beside it the installs with the switch on (features.parked_outside), and of them those with
+# something chosen (env.parked_things: with nothing chosen the switch moves nothing).
 _PARKED_OUTSIDE = ("parked_outside:area", "parked_outside:no_room")
 
 
 def parked_outside_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
     """Parked things outside: the installs with it on (latest report per install), and its moves over the window."""
     on = sum(1 for r in latest.values() if (r.get("features") or {}).get("parked_outside") is True)
+    chose = sum(1 for r in latest.values() if (r.get("features") or {}).get("parked_outside") is True
+                and (r.get("env") or {}).get("parked_things"))
     use: Counter = Counter()
     who: dict[str, set] = defaultdict(set)
     for r in reports:
@@ -847,9 +858,34 @@ def parked_outside_section(latest: dict[str, dict], reports: list[dict]) -> list
             if k in _PARKED_OUTSIDE:
                 use[k] += int(v or 0)
                 who[k].add(r.get("install_id"))
-    out = [f"Parked things outside show as Outside: on in {on} installs; things moved (events; installs)"]
+    out = [f"Parked things outside show as Outside: on in {on} installs, {chose} with things chosen; things moved "
+           "(events; installs)"]
     return out + ([f"  {k.split(':', 1)[1]:<36} {use[k]:>7}  {len(who[k]):>4} installs" for k in _PARKED_OUTSIDE if use[k]]
                   or ["  none reported"])
+
+
+# Floor unsure where the signal map never measured (telemetry.LOCATION_EVENTS floor_unsure:*, 2026-12-22), each poll
+# while the map has a map: the house's own devices with a spot, those of them shown "Floor unsure" so, and each time that
+# came or went for one of them (how steady it is).
+_FLOOR_UNSURE = (("floor_unsure:placed", "devices with a spot, a poll each"),
+                 ("floor_unsure:unmeasured", "of them Floor unsure there, a poll each"),
+                 ("floor_unsure:changed", "times it came or went"))
+
+
+def floor_unsure_section(reports: list[dict]) -> list[str]:
+    """Floor unsure where the map never measured, over the window: each count, its installs, and the share shown."""
+    use: Counter = Counter()
+    who: dict[str, set] = defaultdict(set)
+    words = dict(_FLOOR_UNSURE)
+    for r in reports:
+        for k, v in (r.get("usage") or {}).items():
+            if k in words and _num(v):
+                use[k] += int(_num(v))
+                who[k].add(r.get("install_id"))
+    rows = [f"  {name:<40} {use[k]:>9}  {len(who[k]):>4} installs" for k, name in _FLOOR_UNSURE if use[k]]
+    if use["floor_unsure:placed"]:
+        rows.append(f"  shown so: {100 * use['floor_unsure:unmeasured'] / use['floor_unsure:placed']:.2f} % of placed polls")
+    return ["Floor unsure where the signal map never measured (events; installs)"] + (rows or ["  none reported"])
 
 
 # The drawn house's shape in positioning (telemetry.HOUSE_SHAPE_EVENTS, 2026-12-21): each choice switched on (features),
@@ -1009,7 +1045,8 @@ def mapping_section(rows: dict[tuple[str, str], dict], reports: list[dict]) -> l
     who: dict[str, set] = defaultdict(set)
     for r in reports:
         for k, v in (r.get("usage") or {}).items():
-            if k in _MAPPING_FUNNEL or k in _WIZARD_FUNNEL or k in _RECEIVERS_ROOMS or k in _SCALE_NUDGE or k in _SETUP_NEXT or k in _PLAN_UPLOAD or k in _STARTER_HOUSE:
+            if (k in _MAPPING_FUNNEL or k in _WIZARD_FUNNEL or k in _RECEIVERS_ROOMS or k in _SCALE_NUDGE or k in _SETUP_NEXT
+                    or k in _PLAN_UPLOAD or k in _STARTER_HOUSE or k in dict(_CALIB_FLOOR)):
                 use[k] += v
                 who[k].add(r.get("install_id"))
     out.append("  The Plans tool (events over the window; installs)")
@@ -1036,6 +1073,9 @@ def mapping_section(rows: dict[tuple[str, str], dict], reports: list[dict]) -> l
     out.append("  Next: from one setup step to the next (events over the window; installs)")
     for k in _SETUP_NEXT:
         out.append(f"    {k:<36} {use[k]:>7}  {len(who[k]):>4} installs")
+    out.append("  Calibration: a floor no point could go on (events over the window; installs)")
+    for k, what in _CALIB_FLOOR:
+        out.append(f"    {k:<36} {use[k]:>7}  {len(who[k]):>4} installs  {what}")
     return out
 
 
@@ -1887,6 +1927,9 @@ def main() -> int:
         print(line)
     print()
     for line in parked_outside_section(latest, reports):
+        print(line)
+    print()
+    for line in floor_unsure_section(reports):
         print(line)
     print()
     for line in plans_section(latest):

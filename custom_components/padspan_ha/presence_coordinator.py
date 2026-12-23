@@ -120,16 +120,18 @@ from .const import (
 from . import fabric_truth as _fabric_truth, still_watch as _still_watch
 from . import house_shape as _house_shape, stairs_gate as _stairs_gate
 from .beacon_drift import compute_drift_m, drift_severity
+from .merge_guard import kept_keys, looked_after
 from .perf_sampler import record_duration
+from .settings_store import low_power_refresh_s
 from .presence_rules import below_floor as _below_floor
 from .ripple import KEPT_OUT as _RIPPLE_KEPT_OUT, kinds as _ripple_kinds
 from .telemetry import enabled as _telemetry_on
 from .presence_rules import (
     indoor_coverage_floor, is_outdoor_floor, modelled_coverage_floor, room_change_delay_s,
     coverage_evidence, coverage_window_polls, loud_indoors, loudest_two, outdoor_attribution,
-    outside_by_coverage, away_timeout_s, is_away, may_be_parked, outside_area, room_or_outside, PARKED_ROOM,
-    COVERAGE_HYSTERESIS_DB, phone_app_beacons,
+    outside_by_coverage, away_timeout_s, is_away, outside_area, room_or_outside, PARKED_ROOM,
 )
+from . import parked_things as _parked_things
 from .quiet_errors import COUNTS as _QUIET_COUNTS, note as _quiet_error
 from .util import mqtt_loaded
 
@@ -142,8 +144,6 @@ _SCAN_INTERVAL = timedelta(seconds=10)
 # Home Assistant answering nothing meanwhile). A house's own few hundred
 # devices take a few milliseconds and never get there.
 _LOOP_ON_LOOP_MAX_S = 0.5
-# positioning_parked_outside: how long what each device outside is and who carries it is kept before it is judged again.
-_PARKED_REJUDGE_S = 600.0
 
 # ── Kalman / smoothing constants ─────────────────────────────────────────────
 # Defaults — overridable via Settings → Presence → Signal Filter
@@ -166,6 +166,16 @@ ADAPTIVE_MOVE_ASK_S: float = 30.0
 ADAPTIVE_BOUNCE_S: float = 45.0
 # The calibration points' match says something about a floor from here (it may overrule a room from here too).
 _KNN_SAYS: float = 0.30
+# "Floor unsure" where the signal map never measured (_placed), held (_floor_unsure_hold): shown once the other floor's
+# receivers have heard a device as well as its own floor's poll after poll for _ON_S, in one room, and gone at the first
+# poll without it _OFF_S or more after the last one with it, at any poll interval (1 to 60 s). Measured on one house's
+# week (2026-12-22, 51,082 placed minutes, a reading a minute): shown at once and gone at once, it came or went 478
+# times, and 199 of the 251 times it showed it lasted one minute, 0.95 % of placed minutes in all. Held so, 85 or 103
+# times, 9 or 22 of them one minute long, 0.55 or 0.46 % of placed minutes, and 16 or 14 of the 16 minutes a phone was
+# in the room over the one shown (15 not held): the first where one reading without it is not yet a minute without it,
+# the second where it is (a reading a minute cannot tell).
+_FLOOR_UNSURE_ON_S: float = 45.0
+_FLOOR_UNSURE_OFF_S: float = 60.0
 
 # ── Floor selection ──────────────────────────────────────────────────────────
 # A floor decision needs the same temporal discipline the other two stages
@@ -297,23 +307,18 @@ def obj_is_identified(obj: dict) -> bool:
     )
 
 
-def is_background_object(obj: dict, pinned: Any, followed: set[str]) -> bool:
+def is_background_object(obj: dict, kept: frozenset[str] | None) -> bool:
     """An object the per-object pipeline skips (see _BACKGROUND_AGE_S): a BLE
-    or iBeacon object nobody has identified, pinned or followed, not heard
+    or iBeacon object nobody looks after (merge_guard.looked_after over
+    `kept`, merge_guard.kept_keys: pinned, followed, an alert, ...), not heard
     for _BACKGROUND_AGE_S. No age — an entity tracker, a test object — is
-    never background."""
-    if obj.get("kind") not in ("ble", "ibeacon") or obj_is_identified(obj):
+    never background; nor anything while `kept` could not be read (None)."""
+    if obj.get("kind") not in ("ble", "ibeacon") or kept is None:
         return False
     age = obj.get("age_s")
     if not isinstance(age, (int, float)) or age < _BACKGROUND_AGE_S:
         return False
-    key = str(obj.get("key") or "")
-    if key in pinned:
-        return False
-    if followed and (key.upper() in followed
-                     or str(obj.get("address") or "").upper() in followed):
-        return False
-    return True
+    return not looked_after(obj, kept)
 
 # ── Velocity gate ────────────────────────────────────────────────────────────
 # Prevents "teleportation" — objects jumping to non-adjacent rooms faster than
@@ -741,11 +746,13 @@ class FollowNotifyNotSent(Exception):
     """A Follow alert (or Follow's Test) was not sent. `code` is why:
     not_found (the chosen target is not in HA), send_failed (its call
     failed), no_notify (nothing chosen and nothing to pick), not_allowed
-    (not a kind of target the picker offers)."""
+    (not a kind of target the picker offers), unavailable (`target`, the one
+    it would go to, can't take anything now: _async_notify)."""
 
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(self, code: str, message: str, target: str = "") -> None:
         super().__init__(message)
         self.code = code
+        self.target = target
 
 
 def follow_target_allowed(target: str) -> bool:
@@ -764,8 +771,15 @@ def follow_target_allowed(target: str) -> bool:
 
 async def _async_notify(hass: HomeAssistant, svc: str, target: str, payload: dict[str, Any], link: str, **call: Any) -> None:
     """One call to a notify service, with `link` where its target can carry
-    one (alert_link.carry). target: the service's name, or the entity's id."""
-    from .alert_link import _bump, carry  # noqa: PLC0415
+    one (alert_link.carry). target: the service's name, or the entity's id.
+    Every send to a notify target comes here, and here alone it is asked
+    whether the target can take it (alert_link.is_up): Home Assistant skips
+    an unavailable entity without a word, so a send to one went nowhere and
+    was counted as sent. One that can't is not sent to, and raises
+    FollowNotifyNotSent("unavailable"): nobody has it."""
+    from .alert_link import _bump, carry, is_up  # noqa: PLC0415
+    if not is_up(hass, target):
+        raise FollowNotifyNotSent("unavailable", f"{target} is unavailable in Home Assistant", target)
     linked = await carry(hass, svc, target, payload, link)
     if linked and linked[0] != svc:
         # A phone picked as its entity, sent to through its own service. That
@@ -936,19 +950,19 @@ async def async_send_follow_alert(
     leaves the alert to the old pick (async_send_follow_notify), and one Home
     Assistant doesn't know gets the old pick too (a typo). The form says which
     (address_route)."""
-    from .alert_link import is_up  # noqa: PLC0415
     reach, known = _address_targets(hass, email) if email and not preferred else ([], False)
     there = await _async_to_address(hass, reach, title, message, link, context)
     if there and known:
         return there, True, ""
     try:
         picked = await async_send_follow_notify(hass, preferred, email, title, message, context, link=link)
-    except Exception:
+    except Exception as err:
         if not there:
             raise
-        _quiet_error("presence:address_also")
+        if getattr(err, "code", "") != "unavailable":     # the old pick away is no error: the form says so
+            _quiet_error("presence:address_also")
         picked = ""
-    return (there, True, picked if is_up(hass, picked) else "") if there else (picked, False, "")
+    return (there, True, picked) if there else (picked, False, "")
 
 
 def _told_by(hass: HomeAssistant, label: str, email: str) -> set[str]:
@@ -970,17 +984,48 @@ def _told_by(hass: HomeAssistant, label: str, email: str) -> set[str]:
         return set()
 
 
+def ha_started(hass: HomeAssistant) -> bool:
+    """Home Assistant has finished starting (its started event has fired). Only then can a notice's targets be judged:
+    while it starts, notify entities and services are still loading, so one not up yet says nothing about a minute
+    later. Asked through async_at_started, as everything else here waits for the start."""
+    from homeassistant.core import callback  # noqa: PLC0415
+    from homeassistant.helpers import start as ha_start  # noqa: PLC0415
+    now: list[bool] = []
+    unsub = ha_start.async_at_started(hass, callback(lambda _hass: now.append(True)))
+    if not now and unsub:
+        unsub()                     # only the answer was wanted, not a call at the start
+    return bool(now)
+
+
 async def async_send_follow_notice(
-    hass: HomeAssistant, targets: list[tuple[str, str]], title: str, message: str, what: str, link: str = "",
-) -> bool:
+    hass: HomeAssistant, targets: list[tuple[str, str]], title: str, message: str, what: str, link: str = "", *,
+    notification_id: str,
+) -> str:
     """A notice that isn't about one device (an alarm, the robovac's beacon,
-    Vacation Mode) to Follow's saved targets; True if one went. `what`: what it
-    is, for the log. Everybody who got it when the address was never looked at
+    Vacation Mode) to Follow's saved targets: "sent" if a target took it,
+    "shown" if none did and Home Assistant's own notification shows it, ""
+    if not even that. `what`: what it is, for the log.
+    Such a notice is about the house and is said once, so it is never lost:
+    when every target is away, refused it or is gone, or there is none, Home
+    Assistant's own notification (`notification_id`, so a later one replaces
+    it) shows it. Only the house's own people see that one, so nobody new is
+    told, and nothing else stands in. A notice to one chosen target (a Follow
+    alert, a guest's, Yesterday at home, Tell a person) reaches that target or
+    nobody, and its sender says which. Everybody who got it when the address was never looked at
     still gets it: a target with an address and none chosen goes to the old
     pick, and to the address AS WELL, and to nobody else. After the others, at
     the same moment; the pick only when it hasn't had this very notice, the
     address only when it isn't known to have it. With no such target nothing is
-    asked or reordered."""
+    asked or reordered.
+    Never judged while Home Assistant starts (ha_started): asked then, the
+    notice is sent as here once it has started, and the answer is "later"."""
+    if not ha_started(hass):
+        from homeassistant.core import callback  # noqa: PLC0415
+        from homeassistant.helpers import start as ha_start  # noqa: PLC0415
+        ha_start.async_at_started(hass, callback(lambda _hass: hass.async_create_task(async_send_follow_notice(
+            hass, targets, title, message, what, link, notification_id=notification_id))))
+        return "later"
+
     def typed(target: tuple[str, str]) -> bool:
         return bool(target[1] and not target[0])
     some = any(map(typed, targets))
@@ -1003,7 +1048,16 @@ async def async_send_follow_notice(
             if label:
                 sent = True
                 told |= {_typed_address(email), *(_told_by(hass, label, "") if label.startswith("notify.") else ())}
-    return sent
+    if sent:
+        return "sent"
+    try:
+        from homeassistant.components.persistent_notification import async_create  # noqa: PLC0415
+        from .alert_link import in_notification  # noqa: PLC0415
+        async_create(hass, in_notification(message, link), title=title, notification_id=notification_id)
+        return "shown"
+    except Exception:  # noqa: BLE001
+        _quiet_error("presence:notice_shown")
+        return ""
 
 
 def _old_pick(hass: HomeAssistant) -> str:
@@ -1032,7 +1086,8 @@ async def async_send_follow_notify(
     its log (Tell a person, tell.py); alerts are sent as they always were.
     `link`: the page the alert is about, a path in Home Assistant, carried as
     the target can (alert_link.carry). Not with `blocking`: see _async_notify.
-    Returns what it was sent through; raises FollowNotifyNotSent."""
+    Returns what it was sent through, a target that could take it; raises
+    FollowNotifyNotSent, "unavailable" when the one it goes to can't."""
     services = hass.services.async_services().get("notify", {})
     has_send_message = "send_message" in services
     entity_ids = [s.entity_id for s in hass.states.async_all("notify")]
@@ -1056,6 +1111,8 @@ async def async_send_follow_notify(
                 # email filled in as well failed every alert to the entity.
                 await _async_notify(hass, "send_message", preferred, {**alert_data, "entity_id": preferred}, link, context=context, **wait)
                 return preferred
+            except FollowNotifyNotSent:
+                raise                                   # away: nothing stands in, a service of its name neither
             except Exception as err:  # noqa: BLE001 — reported below
                 last_err = err
         if slug and slug != "send_message" and slug in services:
@@ -1094,7 +1151,12 @@ async def async_send_follow_notify(
         try:
             await _async_notify(hass, svc_name, label, {**alert_data, **data}, link, context=context, **wait)
             return label
-        except Exception as err:  # noqa: BLE001 — the next one is tried
+        except FollowNotifyNotSent:
+            # The pick is away. What comes after it may be a public channel or
+            # another person's phone, so it never stands in (an alert has
+            # people's names in it): nobody has it, and the sender says so.
+            raise
+        except Exception as err:  # noqa: BLE001 — the next one is tried, as it always was
             last_auto_err = err
     raise FollowNotifyNotSent("send_failed", f"auto-detect: {last_auto_err}")
 
@@ -1574,23 +1636,11 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # positioning_room_connections: the links the vote reads (room_connections.usable), with what they came from.
         self._links_now: tuple[Any, tuple, Any] | None = None
         # positioning_parked_outside: the house's outdoor area ("" when it has none, None while the choice is off) and
-        # the beacons and tags the rule may move this poll (both read each poll, _parked_outside_inputs); and the
-        # devices it put outside on their last poll.
+        # the things the owner chose as parked things, of this poll's (both read each poll, _parked_outside_inputs);
+        # and the devices it put outside on their last poll.
         self._parked_room: str | None = None
         self._parked_things: set[str] = set()
         self._parked_now: set[str] = set()
-        # {key: may it be moved}: what each device outside is and whether a person carries it, worked out once while
-        # it stays outside (made again each poll from the devices outside then), and all of it again every
-        # _PARKED_REJUDGE_S, so a person, a carries pick or a guest tag set meanwhile counts (since: when, monotonic).
-        self._parked_ok: dict[str, bool] = {}
-        self._parked_ok_since = 0.0
-        # The devices that come and go: back from away, and not settled inside since (heard well, above the coverage
-        # floor, for longer than the coverage window). Only for them is a faint spell a move outside: a car that drove in
-        # and stayed on the driveway. One settled inside since, or never away (a tag in a metal cabinet or a crate, a sensor in a freezer, a robovac docked under a bed), is
-        # shielded where it is, not parked, and stays where it is. Not kept over a restart.
-        self._comes_and_goes: set[str] = set()
-        # {key: polls}: how long a device that comes and goes has been heard well, to tell it settled inside.
-        self._settling: dict[str, int] = {}
         # {key: "Outside"}: in a house with no outdoor area, the room a parked thing was moved to, so its next room is
         # told as a move from there (positioning_parked_outside). Not _room_before_gap: that one is shown (held_room).
         self._parked_out: dict[str, str] = {}
@@ -1599,6 +1649,16 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._floor_house: tuple[Any, tuple[float, ...]] | None = None
         # {key: dB} — how far the floor picked that way led the next one ("Floor unsure" only where that is close).
         self._floor_lead: dict[str, float] = {}
+        # {key: {floor: dBm}} — this poll's loudest_two per floor of the positioned receivers that hear it, as smoothed
+        # (_smooth_room's _src_list, the floor pick's own), for _placed's "Floor unsure" in a room the signal map measured
+        # under or over rooms it never did. Only while that can be said (_floor_unsure_on), and none where fewer than
+        # three of them hear it.
+        self._floor_heard: dict[str, dict[str, float]] = {}
+        # {key: {"room", "since", "last", "shown"}} — that "Floor unsure", held (_floor_unsure_hold): the room it is for,
+        # since when the other floor has been heard as well without a break, when it last was, and what is shown.
+        self._floor_unsure: dict[str, dict[str, Any]] = {}
+        # How often that "Floor unsure" came or went for the house's own devices this poll (the opt-in report).
+        self._floor_unsure_flips = 0
         self._floor_house_of: tuple | None = None
         # House shape (house_shape.py: positioning_floor_loss, positioning_heights, positioning_stairs), what this
         # house's own test chose of them (house_shape.Live, None: nothing), what that was made from, the receivers'
@@ -1803,6 +1863,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._solve_floor.clear()
         self._still.clear()
         self._floor_lead.clear()
+        self._floor_heard.clear()
+        self._floor_unsure.clear()
         self._stairs_state.clear()
         self._co_visible.clear()
         self._adj_learn_polls = 0
@@ -1910,6 +1972,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             from . import phone_report as _phones  # noqa: PLC0415
             _phones.note_poll(self.hass, result, self.is_identified_object)
             self._fusion_nudges = 0
+            self._floor_unsure_flips = 0
             self._count_stay_put()
             self._count_room_rules()
             self._count_room_links()
@@ -1972,6 +2035,19 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if _d.get("positioning_sensor_fusion") is True:
                 for _ in range(min(self._fusion_nudges, 1000)):
                     record_duration(self.hass, "fusion_chg", 1.0)
+            # Floor unsure in a room the signal map measured, under or over rooms it never did (_placed), while that can
+            # be said (_floor_unsure_on): the house's own devices with a spot this poll, how many of them so, and how
+            # often it came or went for them.
+            if self._floor_unsure_on():
+                from .telemetry import bump  # noqa: PLC0415
+                ours = [obj for key, obj in result.items()
+                        if isinstance(obj, dict) and obj.get("x_m") is not None and self.is_identified_object(key)]
+                if ours:
+                    bump(self.hass, "floor_unsure:placed", len(ours))
+                    if blind := sum(1 for obj in ours if obj.get("floor_or")):
+                        bump(self.hass, "floor_unsure:unmeasured", blind)
+                if self._floor_unsure_flips:
+                    bump(self.hass, "floor_unsure:changed", self._floor_unsure_flips)
         except Exception:
             _QUIET_COUNTS["presence:note_steadiness"] += 1
             pass
@@ -2029,7 +2105,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             _st_pi = self.hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
             _pi = int((_st_pi.data if _st_pi else {}).get("presence_poll_interval_s") or 5)
-            _pi = max(1, min(60, _pi))
+            # Low-power refresh (#118): never more often than the snapshot is built.
+            _pi = max(1, min(60, _pi), low_power_refresh_s(_st_pi.data if _st_pi else None))
             _new_interval = timedelta(seconds=_pi)
             if self.update_interval != _new_interval:
                 self.update_interval = _new_interval
@@ -2405,10 +2482,13 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _QUIET_COUNTS["presence:poll_coverage_floor"] += 1
             _LOGGER.debug("Coverage floor: %s", _cov_err)
 
-        # Followed objects are never background (is_background_object). Read
-        # here, on the event loop: the loop below may run on the executor.
-        _st_bg = self.hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
-        _followed_bg = {str(f).upper() for f in ((_st_bg.data if _st_bg else {}).get("followed_addrs") or [])}
+        # What someone looks after is never background (is_background_object).
+        # Read here, on the event loop: the loop below may run on the executor.
+        try:
+            _kept_bg: frozenset[str] | None = kept_keys(self.hass)
+        except Exception:  # noqa: BLE001 — this poll smooths every object, as for someone's
+            _QUIET_COUNTS["presence:poll_kept_keys"] += 1
+            _kept_bg = None
         _counts = {"smoothed": 0, "background": 0}
 
         # The poll's scanner -> area map, kept for the held-out test (heldout.py).
@@ -2429,6 +2509,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.signal.rest()
         else:
             await self.signal.async_poll(self._signal_devices(objects, addr_src_rssi, _pinned, _rpa_map) if self.signal.on() else {})
+        # "Floor unsure" where the map never measured (_placed): each linked robovac's beacon and the floor its link
+        # names, read here, on the event loop.
+        _linked = self._linked_floors(objects) if self._floor_unsure_on() else {}
 
         # positioning_parked_outside: the house's Outside area and the things it may move, read here, on the event loop,
         # as they come from Home Assistant's areas and people.
@@ -2451,7 +2534,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 try:
 
                     # ── Background objects: listed as they are (issue #91) ───────────
-                    if is_background_object(obj, _pinned, _followed_bg):
+                    if is_background_object(obj, _kept_bg):
                         if key in self._known_objs:
                             self._evict_object(key)
                         _counts["background"] += 1
@@ -2496,6 +2579,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         self._solve_floor.pop(key, None)
                         self._still.pop(key, None)
                         self._floor_lead.pop(key, None)
+                        self._floor_heard.pop(key, None)
+                        self._floor_unsure.pop(key, None)
                         self._stairs_state.pop(key, None)
                         self._link_held.pop(key, None)
                         # A stale room must not anchor first-poll attribution —
@@ -2513,9 +2598,6 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             self._room_gap_mono[key] = time.monotonic()
                         if key not in self._prev_present:      # away, not a short gap: back from nowhere, as any
                             self._parked_out.pop(key, None)
-                            if self._parked_room is not None:   # positioning_parked_outside: it came from away
-                                self._comes_and_goes.add(key)
-                                self._settling.pop(key, None)
                         self._adaptive_last_vec.pop(key, None)
                         self._knn_position.pop(key, None)
                         self._smooth_xy.pop(key, None)
@@ -2584,7 +2666,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         if key in self._room_unsure:
                             obj["room_unsure"] = self._room_unsure[key]
                         if _pos:
-                            obj.update(self._placed(key, _pos))
+                            obj.update(self._placed(key, _pos, None if key in _pinned else obj.get("room"), now,
+                                                    _linked.get(key)))
                             # Metres only: where the thing is, not where it lands
                             # on some photo. Drawing that is the panel's job.
                             obj["knn_confidence"] = _pos.get("confidence")
@@ -2647,7 +2730,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         if key in self._room_unsure:
                             obj["room_unsure"] = self._room_unsure[key]
                         if _pos_ib:
-                            obj.update(self._placed(key, _pos_ib))
+                            obj.update(self._placed(key, _pos_ib, None if key in _pinned else obj.get("room"), now,
+                                                    _linked.get(key)))
                             obj["knn_confidence"] = _pos_ib.get("confidence")
                             if _pos_ib.get("x_m") is not None:
                                 obj["x_m"] = _pos_ib["x_m"]
@@ -3355,6 +3439,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # _scanners_per_floor loop below.
         source_to_floor = source_to_floor or {}
         _t_now = time.monotonic() if now is None else float(now)
+        self._floor_heard.pop(key, None)        # this poll's only
         # Phase 1/2: resolve ModelStore for fabric adjacency + metre thresholds
         _model = self.hass.data.get(DOMAIN, {}).get(DATA_MODEL)
 
@@ -3585,21 +3670,6 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._coverage_hist[key] = _cov_hist
         _outside = outside_by_coverage(_best_recent, self._coverage_floor, self._outside_by_cov.get(key, False))
         self._outside_by_cov[key] = _outside
-        # positioning_parked_outside: settled inside, so a faint spell from now on is a shielded spot, not a move, until
-        # it is away and comes back. Settled: heard well (above the coverage floor) in what the receivers sent this
-        # poll, not the smoothed estimate that fades for polls after a loud pass, on more polls than the coverage
-        # window, and not only faintly between them. A car that drives in past the
-        # garage's receiver is heard well for a moment, then sits in the driveway; a car in the garage, a tag that lives
-        # inside, a robovac cleaning, are heard well for as long as they are there.
-        if key in self._comes_and_goes and _best_live is not None and self._coverage_floor is not None:
-            _well = self._coverage_floor + COVERAGE_HYSTERESIS_DB
-            if _best_live <= _well:
-                self._settling.pop(key, None)
-            elif max(live_srcs.values(), default=_well) > _well:
-                self._settling[key] = self._settling.get(key, 0) + 1
-                if self._settling[key] > _cov_window:
-                    self._comes_and_goes.discard(key)
-                    self._settling.pop(key, None)
         _outside_area: str | None = None
         if _outside:
             _outside_area = outdoor_attribution(_live_fresh, source_to_area, source_to_floor or {}, self._outdoor_rooms)
@@ -3678,6 +3748,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if len(_src_list) < 3:
                     self._spatial_debug[key] = f"need_3_pos_scanners:got_{len(_src_list)}_of_{len(ema)}_ema"
                 if len(_src_list) >= 3:
+                    if self._floor_unsure_on():
+                        self._floor_heard[key] = loudest_two((_sf, _rssi) for _src, _sx, _sy, _rssi, _sf in _src_list)
                     _fl_sticky = self._device_floor.get(key) or _room_to_floor.get(_cur_confirmed or "", "")
                     # The room's floor decided on its own (positioning_room_floor, off by default): the solve then
                     # holds its OWN last floor, not the room's, so it picks its receivers as it always did.
@@ -4324,14 +4396,19 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self.signal.now.pop(key, None)
 
         # ── Parked things outside (positioning_parked_outside, off by default) ──
-        # Outside by the coverage envelope after it came back from away and did not settle inside since, no outdoor receiver to name
-        # an area, a beacon or a tag, and no person carries it: a parked car's tag, heard faintly through the walls, whose nearest room inside is the one place
-        # it is not. It is in the house's outdoor area, through the vote as any room; in a house with none, in no room
-        # ("Outside" on its entities), at once (the outside verdict took its window already), and that is a room
-        # change like any. It is not drawn inside, and nothing is learned of it. A phone, watch or earbuds, anyone's,
-        # and a device a person carries are left as they were: in a pocket they are heard as faintly from inside.
-        _parked = (_outside and not _outside_area and self._parked_room is not None and key in self._parked_things
-                   and key in self._comes_and_goes)
+        # A thing the owner chose as a parked thing (parked_things.py), outside by the coverage envelope, with no
+        # outdoor receiver to name an area: a parked car's tag, heard faintly through the walls, whose nearest room
+        # inside is the one place it is not. Two facts make a faint device a parked thing and not a tag shielded
+        # inside (in a pocket, a bag, a metal cabinet): it is left where it is parked, and nobody carries it. Its
+        # readings cannot tell them, the owner can, so the owner's choice is the only one asked; the readings are asked
+        # only what the coverage rule asks of every device, whether it is outside now. So nothing about how it went
+        # unheard counts: a receiver that restarts, or a car that drove past the garage's receiver on its way in,
+        # changes the verdict only as the coverage window (coverage_evidence) lets any reading change it. Unsure is as
+        # before: with the choice off, nothing chosen, the areas not read, or not outside, it is where the usual rules
+        # put it. A parked thing is in the house's outdoor area, through the vote as any room; in a house with none, in
+        # no room ("Outside" on its entities), at once (the outside verdict took its window already), and that is a
+        # room change like any. It is not drawn inside, and nothing is learned of it.
+        _parked = _outside and not _outside_area and self._parked_room is not None and key in self._parked_things
         if _parked:
             _outside_area = self._parked_room
             candidate = _outside_area or None
@@ -5209,56 +5286,19 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def _parked_outside_inputs(self, objects: list[dict[str, Any]], pinned: dict[str, Any]) -> tuple[str | None, set[str]]:
         """positioning_parked_outside, for this poll: the house's outdoor area ("" when it has none; None while the
-        choice is off, or the areas cannot be read) and the devices it may move: of those outside at the last poll and
-        not pinned, the ones presence_rules.may_be_parked allows (a steady-signal beacon or tag, carried by nobody,
-        placed by nothing else). One just gone outside is left as it was for that poll: it is never moved before that
-        is known. The answers are kept while each stays outside, and all made again every _PARKED_REJUDGE_S: the old
-        ones are dropped only once what the new ones are made from was read, or a failed read would move every parked
-        thing back in for a poll. What Home Assistant or Guests could not tell this poll is judged next poll, never
-        kept: a failed read is not "nobody carries it"."""
+        choice is off, or the areas cannot be read: then nothing is parked) and the keys of this poll's objects the
+        owner chose as parked things (Settings parked_things, parked_things.chosen), never a pinned one: a pin is the
+        owner's word on where it is."""
         if not self._choice_on("positioning_parked_outside"):
-            self._parked_ok = {}
-            self._comes_and_goes.clear()       # turned on again later, nothing is moved on a mark from before
-            self._settling.clear()
             return None, set()
         try:
             room = outside_area(ar.async_get(self.hass).async_list_areas())
         except Exception:
             _QUIET_COUNTS["presence:parked_outside_areas"] += 1
-            self._parked_ok = {}
             return None, set()
-        out = {o["key"]: o for o in objects if isinstance(o, dict) and o.get("key")
-               and self._outside_by_cov.get(o["key"]) and o["key"] not in pinned}
-        now = time.monotonic()
-        rejudge = now - self._parked_ok_since >= _PARKED_REJUDGE_S
-        self._parked_ok = {k: ok for k, ok in self._parked_ok.items() if k in out}
-        fresh = dict(out) if rejudge else {k: o for k, o in out.items() if k not in self._parked_ok}
-        context: dict[str, Any] | None = None
-        if fresh:
-            try:
-                from .guest_tags import tag_keys  # noqa: PLC0415
-                from .robot_fleet import beacon_tags  # noqa: PLC0415
-                guests = tag_keys(self.hass, fresh)
-                if guests is not None:                # Guests not read yet: judged when it is
-                    context = {
-                        "persons": list(self.hass.states.async_all("person")),
-                        # A phone's Companion app sends an iBeacon of its own: read only while one not yet judged is out.
-                        "phone_beacons": (phone_app_beacons(self.hass)
-                                          if any(o.get("kind") == "ibeacon" for o in fresh.values()) else set()),
-                        "guests": guests,
-                        "placed_by_others": beacon_tags(self.hass),
-                    }
-            except Exception:
-                _QUIET_COUNTS["presence:parked_outside_context"] += 1
-        if context is not None:
-            if rejudge:                               # read: now the old answers go
-                self._parked_ok, self._parked_ok_since = {}, now
-            for key, o in fresh.items():
-                try:
-                    self._parked_ok[key] = may_be_parked(self.hass, o, self.data, **context)
-                except Exception:
-                    _QUIET_COUNTS["presence:parked_outside_device"] += 1
-        return room, {k for k, ok in self._parked_ok.items() if ok}
+        st = self.hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+        picks = _parked_things.clean(((st.data if st else None) or {}).get("parked_things"))
+        return room, {k for k in _parked_things.chosen(objects, picks) if k not in pinned}
 
     def _still_step(self, key: str, readings: dict[str, float], noise: float) -> dict[str, Any]:
         """This device's state (still_watch.py) with this poll's new adverts in it."""
@@ -5514,24 +5554,105 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _QUIET_COUNTS["presence:smooth_tighten"] += 1
             return None
 
-    def _placed(self, key: str, pos: dict[str, Any]) -> dict[str, Any]:
-        """What placed a device, for the words the panel shows (views/placed.js): {"placed_by": "points" (its
-        calibration points' match) | "receivers" (the solve from their places), "floor_split": True where the two
-        answers are on different floors}. knn_confidence is whichever one's own, so it is only a match where "points".
-        The points say another floor only with a match worth something (_KNN_SAYS) and points on the solve's floor too:
-        on a floor nobody has calibrated, every match is on another one. Where this house's own test lets the points
-        have their say in the floor (_floor_house), they have had it: only a close call is still in doubt."""
+    def _placed(self, key: str, pos: dict[str, Any], room: str | None = None, now: float | None = None,
+                linked: str | None = None) -> dict[str, Any]:
+        """What placed a device, for the words the panel shows (views/placed.js): {"placed_by": "map" (the signal
+        map's own answer, signal_locator) | "points" (its calibration points' match) | "receivers" (the solve from
+        their places), "floor_split": True where its floor is unsure}. knn_confidence is whichever one's own, so it is
+        only a match where "points". "points_split": True where the points and the solve disagree (the first below),
+        whatever else is unsure: what the opt-in report counts (telemetry._positioning_now). No entity or screen reads it.
+
+        Unsure where the points and the solve put it on different floors, where the map did not place it. The points
+        say another floor only with a match worth something (_KNN_SAYS) and points on the solve's floor too: on a floor
+        nobody has calibrated, every match is on another one. Where this house's own test lets the points have their
+        say in the floor (_floor_house), they have had it: only a close call is still in doubt.
+
+        Unsure too, with "floor_or": [{"floor_id", "room"}], where `room`, the room it is shown in, is one the signal map
+        measured and most of it lies under or over rooms of the next floor that it never did (signal_locator.unmeasured;
+        the owner's pick, 2026-12-22): the map can only name a place it measured, so a device in one of those is named
+        this room. Each such room only where its floor's receivers hear the device as well as the room's own floor's
+        or better, by the loudest two of each (_floor_heard: loudest_two, the score the receivers' floor pick goes by),
+        and only where both floors hear it. From its own floor a device is heard best: the other floor's receivers have
+        a floor between them and it (signal_map.LAW: 9 dB where nothing else is known). Where they hear it as well, its
+        readings no longer say which of the two it is on. How much fainter a floor makes it is what nobody knows of a
+        floor the map never measured, so no margin short of the tie is allowed. Measured on one house's week
+        (2026-12-22, 51,082 placed minutes, reading by reading): at the tie, 15 of the 16 minutes of a phone in the room
+        over the one shown, and 1.6 % of phones' minutes in rooms with nothing above them; the other floor allowed 3 or
+        6 dB fainter found no wrong floor more and marked 5 and 18 % of a robovac's minutes. Held (_floor_unsure_hold,
+        now: this poll's time), and never while it cannot be said (_floor_unsure_on).
+        Never for a robovac's beacon shown on the floor its link names (`linked`, _linked_floors): the link says which
+        floor the robovac cleans.
+
+        The room and its floor stay as they are; this says what else they may be. room None: a pinned beacon's, which
+        is where the owner put it."""
         if pos is self._map_says(key):
-            return {"placed_by": "map"}
-        knn, spatial = self._knn_position.get(key), self._spatial_position.get(key)
-        out: dict[str, Any] = {"placed_by": "points" if pos is knn else "receivers"}
-        a, b = (knn or {}).get("floor_id"), (spatial or {}).get("floor_id")
-        if a and b and a != b and float((knn or {}).get("confidence") or 0.0) >= _KNN_SAYS:
-            cal = self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
-            sure = self._floor_house is not None and self._floor_lead.get(key, 0.0) >= _FLOOR_STICKY_DB + _FLOOR_SWITCH_DB
-            if cal is not None and b in cal.point_floors() and not sure:
-                out["floor_split"] = True
+            out: dict[str, Any] = {"placed_by": "map"}
+        else:
+            knn, spatial = self._knn_position.get(key), self._spatial_position.get(key)
+            out = {"placed_by": "points" if pos is knn else "receivers"}
+            a, b = (knn or {}).get("floor_id"), (spatial or {}).get("floor_id")
+            if a and b and a != b and float((knn or {}).get("confidence") or 0.0) >= _KNN_SAYS:
+                cal = self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
+                sure = self._floor_house is not None and self._floor_lead.get(key, 0.0) >= _FLOOR_STICKY_DB + _FLOOR_SWITCH_DB
+                if cal is not None and b in cal.point_floors() and not sure:
+                    out["floor_split"] = out["points_split"] = True
+        if not self._floor_unsure_on():
+            self._floor_unsure.pop(key, None)
+            return out
+        alts, own = self.signal.unmeasured(room), self._room_floor_of(room)
+        heard = self._floor_heard.get(key) or {}
+        tie = [a for a in alts if heard.get(a["floor_id"], -math.inf) >= heard[own]] \
+            if own in heard and own != linked else []
+        if shown := self._floor_unsure_hold(key, room, tie, time.monotonic() if now is None else now):
+            out["floor_split"], out["floor_or"] = True, [dict(a) for a in shown]
         return out
+
+    def _floor_unsure_on(self) -> bool:
+        """Whether "Floor unsure" where the map never measured can be said (_placed): the signal map has a map, and the
+        databases are not suspended (its own answer is silent then: signal_locator.rest)."""
+        return getattr(getattr(self, "signal", None), "map", None) is not None and not self.suspended
+
+    def _floor_unsure_hold(self, key: str, room: str | None, tie: list[dict[str, str]],
+                           now: float) -> list[dict[str, str]]:
+        """What "Floor unsure" shows for a device after this poll (_placed): on once the other floor's receivers have
+        heard it as well as its own floor's (tie: the rooms they have, this poll) poll after poll for
+        _FLOOR_UNSURE_ON_S, in one room; gone at the first poll without it _FLOOR_UNSURE_OFF_S or more after the last
+        one with it. A poll with it ends it only where that poll never came (nothing placed the device then): one poll
+        later still, it starts over. So it holds at every poll interval: polled once a minute, it shows at the second
+        poll; polled 30 to 59 s apart, one poll without it does not end it. Shown in another room, it starts over.
+        Each time it comes or goes for one of the house's own devices is counted (_floor_unsure_flips, the opt-in
+        report)."""
+        st = self._floor_unsure.get(key)
+        was = bool(st and st["shown"])
+        gone = _FLOOR_UNSURE_OFF_S + (self.update_interval.total_seconds() if tie else 0.0)
+        if st is not None and (st["room"] != room or now - st["last"] >= gone):
+            st = None                                   # another room, or so long without it: from the start
+        if tie:
+            since = now if st is None or st["since"] is None else st["since"]
+            shown = tie if (st is not None and st["shown"]) or now - since >= _FLOOR_UNSURE_ON_S else None
+            st = self._floor_unsure[key] = {"room": room, "since": since, "last": now, "shown": shown}
+        elif st is not None:
+            st["since"] = None                          # broken: what is shown stays until _OFF_S after the last
+        else:
+            self._floor_unsure.pop(key, None)
+        if was != bool(st and st["shown"]) and self.is_identified_object(key):
+            self._floor_unsure_flips += 1
+        return (st["shown"] or []) if st is not None else []
+
+    def _linked_floors(self, objects: list[dict[str, Any]]) -> dict[str, str]:
+        """{key: floor_id} — each linked robovac's beacon among this poll's objects and the floor its link names
+        (robot_fleet.beacon_floors), its object found as positions find a robovac's tag (device_heights.find)."""
+        try:
+            from .robot_fleet import beacon_floors  # noqa: PLC0415
+            tags = beacon_floors(self.hass)
+            if not tags:
+                return {}
+            from .device_heights import find  # noqa: PLC0415
+            objs = {str(o["key"]): o for o in objects if isinstance(o, dict) and o.get("key")}
+            return {got[0]: floor for tag, floor in tags.items() if (got := find(objs, tag)) is not None}
+        except Exception:
+            _QUIET_COUNTS["presence:linked_floors"] += 1
+            return {}
 
     def _map_says(self, key: str) -> dict[str, Any] | None:
         """This poll's answer of the signal map for a device, where it has one that stands (signal_locator.speaks)."""
@@ -5943,6 +6064,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._solve_floor.pop(key, None)
         self._still.pop(key, None)
         self._floor_lead.pop(key, None)
+        self._floor_heard.pop(key, None)
+        self._floor_unsure.pop(key, None)
         self._stairs_state.pop(key, None)
         # Cooldowns are kept per alert type ("<key>:room/arrive/depart").
         self._alert_last_sent.pop(key, None)
@@ -5955,9 +6078,6 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._coverage_hist.pop(key, None)
         self._parked_now.discard(key)
         self._parked_out.pop(key, None)
-        self._parked_ok.pop(key, None)
-        self._comes_and_goes.discard(key)
-        self._settling.pop(key, None)
         # Per-object state is not always a dict. This one is a list, and a
         # removed object left in it is reported as failing forever.
         if key in self._object_failures:

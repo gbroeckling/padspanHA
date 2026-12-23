@@ -578,7 +578,8 @@ _NUMBER_KEYS = (
     "lights_automorph_room_pct", "lights_automorph_hardness", "lights_automorph_subtlety",
     "traceback_house_focus", "vacation_mode_intensity", "vacation_mode_dark_offset_min",
     "vacation_mode_max_on_min", "vacation_mode_max_lights",
-    "presence_poll_interval_s", "ble_reseed_interval_s", "object_history_days", "guest_retention_days",
+    "presence_poll_interval_s", "low_power_refresh_s", "ble_reseed_interval_s", "object_history_days",
+    "guest_retention_days",
     "forensics_retention_days", "rssi_capture_retention_days", "ble_max_age_s", "occupancy_cluster_threshold",
     "occupancy_multiplier", "occupancy_dwell_min", "energy_empty_after_min",
     "heatmap_gain", "heatmap_contrast", "distortion_intensity", "heatmap_source",
@@ -752,7 +753,8 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("positioning_room_connections"): bool,   # the room vote by the rooms' connections, if proven here
         vol.Optional("closed_doors_are_walls"): bool,         # ...with a door read shut a wall
         vol.Optional("closed_doors_delay_s"): vol.Coerce(float),  # ...once shut this long
-        vol.Optional("positioning_parked_outside"): bool,     # things nobody carries, outside: Outside, not the nearest room
+        vol.Optional("positioning_parked_outside"): bool,     # the things chosen below, outside: Outside, not the nearest room
+        vol.Optional("parked_things"): vol.All(dict, vol.Length(max=100)),    # {object key: PadSpan ID or ""}
         vol.Optional("robot_build_rugs"): bool,               # Build from the robot's map: its rugs
         vol.Optional("robot_build_furniture"): bool,          # ...and its furniture
         vol.Optional("calibration_room_walk"): bool,          # Calibration's "Walk a room" tab
@@ -874,6 +876,7 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("espresense_companion_url"): str,
         vol.Optional("aggressive_ble_reseed"): bool,
         vol.Optional("presence_poll_interval_s"): vol.Coerce(int),
+        vol.Optional("low_power_refresh_s"): vol.Coerce(int),   # 0 = off, else 10-60 s (#118)
         vol.Optional("ble_reseed_interval_s"): vol.Coerce(int),
         vol.Optional("lights_panel_enabled"): bool,
         vol.Optional("panels_admin_only"): bool,              # #114, an administrator's choice
@@ -1203,6 +1206,9 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
         if "device_heights" in msg:
             from .device_heights import clean as _clean_heights  # noqa: PLC0415
             payload["device_heights"] = _clean_heights(msg["device_heights"])
+        if "parked_things" in msg:
+            from .parked_things import clean as _clean_parked  # noqa: PLC0415
+            payload["parked_things"] = _clean_parked(msg["parked_things"])
         for _rk in ("positioning_innermost_room", "positioning_outdoor_rooms", "positioning_wall_materials"):
             if _rk in msg:
                 payload[_rk] = bool(msg.get(_rk))
@@ -1902,6 +1908,8 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
             payload["rssi_capture_retention_days"] = _cd if _cd in _CAP_RC else _CAP_RD
         if "presence_poll_interval_s" in msg:
             payload["presence_poll_interval_s"] = max(1, min(60, int(msg["presence_poll_interval_s"])))
+        if "low_power_refresh_s" in msg:
+            payload["low_power_refresh_s"] = int(_clamped(msg["low_power_refresh_s"], 10, 60, 0, zero_ok=True))
         if "ble_reseed_interval_s" in msg:
             payload["ble_reseed_interval_s"] = max(1, min(60, int(msg["ble_reseed_interval_s"])))
         if "positioning_algorithm" in msg:

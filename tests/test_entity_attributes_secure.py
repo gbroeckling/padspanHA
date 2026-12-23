@@ -57,6 +57,8 @@ OBJ = {
     "_source_rssi": {SRC: RSSI}, "room": "Kitchen", "room_confidence": 0.8, "rssi_margin_confidence": 0.6,
     "room_unsure": "few_scanners", "ibeacon_uuid": UUID, "ibeacon_major": 100, "ibeacon_minor": 1,
     "all_addresses": [ADDR, ADDR2], "room_scores": {"Kitchen": RSSI, "Hall": -70.25},
+    # Floor unsure (presence_coordinator._placed): so the Area sensor writes floor_unsure and floor_unsure_or.
+    "floor_split": True, "floor_or": [{"floor_id": "upstairs", "room": "Bedroom"}],
 }
 REASON = {"votes_won": 3, "votes_needed": 3, "vote_window": 5, "gate_active": False, "current_room_bias": True,
           "source": "rssi", "positioning": "outside_by_coverage:best=-62,recent=-70,floor=-90,area=none"}
@@ -68,7 +70,7 @@ RADIO = (ADDR, ADDR2, PSID, UUID, SRC, "-61.5", "-70.25", "-59", "best=")
 EXPECTED: dict[str, tuple[set[str], set[str]]] = {
     "PadSpanAreaSensor": (
         {"kind", "age_s", "home", "last_room", "room_confidence", "rssi_margin_confidence", "room_unsure",
-         "num_addresses", "room_reason.votes_won", "room_reason.votes_needed", "room_reason.vote_window",
+         "num_addresses", "floor_unsure", "floor_unsure_or.floor_id", "floor_unsure_or.room", "room_reason.votes_won", "room_reason.votes_needed", "room_reason.vote_window",
          "room_reason.gate_active", "room_reason.current_room_bias", "room_reason.source", "room_reason.room_held"},
         {"address", "padspan_id", "rssi", "sources", "ibeacon_uuid", "ibeacon_major", "ibeacon_minor",
          "all_addresses", "room_reason.positioning", "room_reason.top_room_scores"},

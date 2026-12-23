@@ -242,5 +242,6 @@
 "{n} MISMATCHES": {
 "one": "{n} ABWEICHUNG",
 "other": "{n} ABWEICHUNGEN"
-}
+},
+"{n} calibration points are kept in metres only, on no plan, so they are in no row here. Calibration → Model shows them on their floors.": {"one": "1 Kalibrierpunkt ist nur in Metern gespeichert, auf keinem Grundriss, deshalb steht er in keiner Zeile hier. Kalibrierung → Modell zeigt ihn auf seiner Etage.", "other": "{n} Kalibrierpunkte sind nur in Metern gespeichert, auf keinem Grundriss, deshalb stehen sie in keiner Zeile hier. Kalibrierung → Modell zeigt sie auf ihren Etagen."}
 }

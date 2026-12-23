@@ -165,16 +165,20 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         placing the one person in its room, and one passed over for two or
         more people in its room (RADAR_DISTANCE_EVENTS); never a radar, a
         room, a distance or a person
-    parked things outside, only while it is on: how often a beacon or tag
-        nobody carries was moved to the house's Outside area, or to no room in
-        a house with none (PARKED_OUTSIDE_EVENTS); never a device or a room
+    parked things outside, only while it is on: how many things the owner
+        chose as parked things (env.parked_things), and how often one was
+        moved to the house's Outside area, or to no room in a house with none
+        (PARKED_OUTSIDE_EVENTS); never a device, a name or a room
     the week's location changes: moves learned, flickers and days learning
         was held back; receivers the check named by two tests or one strong
         one, and those only one test doubted; the location line, the
         switched-off reminder and the automatic points' card shown and their
         buttons pressed; how much of the calibration was taken with other
         receivers; a move a shut door turned far, and a day a door with a
-        sensor had another way beside it (LOCATION_EVENTS); how many of the house's own devices its
+        sensor had another way beside it; with the signal map, the house's own devices
+        placed and those of them shown "Floor unsure" because the rooms right above or below
+        theirs were never measured and that floor's receivers hear them as well, a poll each,
+        and how often that came or went (LOCATION_EVENTS); how many of the house's own devices its
         points placed, its receivers placed, its signal map placed, and whose
         floor the first two disagree on (health.placed_by); never a room, a receiver, a point or a device
     robots read through Home Assistant: that a robot's map camera held its
@@ -694,9 +698,12 @@ EVENTS: frozenset[str] = frozenset({
     # to show (vacation_mode.async_preview).
     "vacation_rule_max_lights", "vacation_anchor_on", "vacation_preview", "vacation_preview_empty",
     # 0.38.177: why a calibration save failed (the floor has no metre scale,
-    # or anything else), and the Calibration tab showing that a floor needs
-    # measuring before points can go on it.
-    "calibration_save_refused_no_scale", "calibration_save_failed_other", "calib_floor_unmeasured",
+    # or anything else). And the Calibration tab showing that a floor can take
+    # no point: no room on the map of the house, none traced on a plan with a
+    # scale, no plan with a scale (calib_floor_no_rooms, 2026-12-22; until then
+    # calib_floor_unmeasured, a plan with no scale, which reports from older
+    # versions still carry: server/telemetry_summary.py says which is which).
+    "calibration_save_refused_no_scale", "calibration_save_failed_other", "calib_floor_no_rooms",
     # 0.38.177: calibration points cleared on purpose (Clear all, one map's
     # Clear) — so a house whose points went to zero can be told apart from one
     # that lost them (health.calibration_points_vanished).
@@ -851,10 +858,11 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "device_name",
     "placed",                                       # how a spot was found, in words (the maps and lists, 2026-12-14)
     "house_shape",                                  # the drawn house's shape in positioning: choices, Height (2026-12-21)
+    "parked_things",                                # the things chosen as parked things, under Parked things outside (2026-12-22)
     "held_objects",                                 # a big crowd's older strangers, asked for by Objects and Overview (#91)
     "aged_points",                                  # calibration points taken with other receivers (2026-12-14)
     "switched_off",                                 # the reminder that a receiver switched off in PadSpan still works
-    "marker_groups",                                # markers that would touch drawn as one group (the maps, 2026-12-14)
+    "marker_groups",                                # the maps' markers, grouped only where dots overlap (2026-12-22)
     "cleanup_card",                                 # the Cleanup card, on the robot's card and in Calibration (2026-12-11)
     "screens_card", "screens_client",               # Open screens (screens.py): Settings' card, and the page as a screen
     "pdf_plan",                                     # a PDF floor plan drawn as a picture for Mapping → Upload (vendor/pdfjs)
@@ -2069,9 +2077,10 @@ ROOM_CONNECTIONS_EVENTS: frozenset[str] = frozenset(f"room_connections:{w}" for 
 # distance or a person.
 RADAR_DISTANCE_EVENTS: frozenset[str] = frozenset({"radar_distance:placed", "radar_distance:crowd"})
 # Parked things outside show as Outside (presence_coordinator, positioning_parked_outside, 2026-12-21), only while it
-# is on: a beacon or tag of the house's own no person is linked to, outside by the coverage rule with no outdoor
-# receiver to name an area, moved to the house's outdoor area, or to no room in a house with none. Once each time the
-# room shown becomes it (a first placement there is no move); counts only, never a device or a room.
+# is on: a thing of the house's own the owner chose as a parked thing (parked_things.py), outside by the coverage rule
+# with no outdoor receiver to name an area, moved to the house's outdoor area, or to no room in a house with none. Once
+# each time the room shown becomes it (a first placement there is no move). How many things are chosen is
+# env.parked_things, read from the settings when the report is built. Counts only, never a device, a name or a room.
 PARKED_OUTSIDE_WORDS: tuple[str, ...] = ("area", "no_room")
 PARKED_OUTSIDE_EVENTS: frozenset[str] = frozenset(f"parked_outside:{w}" for w in PARKED_OUTSIDE_WORDS)
 # What the week's changes to location do in real houses (2026-12-15, the owner: "think about what needs to be added to
@@ -2083,7 +2092,12 @@ PARKED_OUTSIDE_EVENTS: frozenset[str] = frozenset(f"parked_outside:{w}" for w in
 # calibration was taken with other receivers, once a page load. closed_doors (closed_doors_are_walls, only while it and
 # positioning_room_connections are on): a move a door read shut turned from near to far, once per device, door and
 # closing (presence_coordinator._door_hold), and a day a door tied to a sensor had another way beside it, so shutting it
-# alone never turns a move far. Counts and fixed words only, never a room, a receiver, a point, a door or a device.
+# alone never turns a move far. floor_unsure (2026-12-22, the owner's pick), each poll while the signal map has a map
+# and the databases are not suspended: the house's own devices with a spot, those of them shown "Floor unsure" because
+# most of their room lies under or over rooms of the next floor that the map never measured, and that floor's receivers
+# hear them as well as their own floor's (presence_coordinator._placed): how often, of placed polls; and each time that
+# came or went for one of them (changed, presence_coordinator._floor_unsure_hold): how steady it is.
+# Counts and fixed words only, never a room, a receiver, a point, a door or a device.
 LOCATION_EVENTS: frozenset[str] = frozenset({
     "adaptive:moved", "adaptive:flicker", "adaptive:held_back",
     "radio_check:named_two", "radio_check:named_strong", "radio_check:one_test",
@@ -2092,6 +2106,7 @@ LOCATION_EVENTS: frozenset[str] = frozenset({
     "auto_points_card:shown", "auto_points_card:stop", "auto_points_card:keep",
     "aged_points:none", "aged_points:some", "aged_points:half_up",
     "closed_doors:held", "closed_doors:not_alone",
+    "floor_unsure:placed", "floor_unsure:unmeasured", "floor_unsure:changed",
 })
 # The house's alarm on the Atlas's emergency button (views/alarm_panel.js, 2026-11-24): its controls shown (once per
 # page load, Bright or Pro, a house with an alarm_control_panel), an arm or a disarm Home Assistant took, and one it
@@ -2523,6 +2538,8 @@ _FEATURE_ON_ONLY: dict[str, str] = {
     "ai_plan_build_enabled": "ai_plan_build",
     # 0.38.178: several wall screens (Settings → Optimize for scale).
     "optimize_for_scale": "scale",
+    # #118: a small machine's longer refresh (Settings → Low-power refresh, off by default): on only, never how long.
+    "low_power_refresh_s": "low_power_refresh",
     "guest_tags_enabled": "guest_tags",
     # Yesterday at home's morning message (2026-11-25, off by default): on only.
     "yesterday_home_enabled": "yesterday_home",
@@ -2736,6 +2753,11 @@ PERF_METRICS: dict[str, tuple[str, tuple[str, ...]]] = {
     "snap_ha_areas_ms": ("snap_ha_areas", ("p50", "p95")),
     "snap_ha_tags_ms": ("snap_ha_tags", ("p50", "p95")),
     "snap_ha_radios_ms": ("snap_ha_radios", ("p50", "p95")),
+    # #118: the build runs off the event loop but for its steps that must be
+    # on it (the receivers' caches, Home Assistant's registries, the stores);
+    # how long those held the loop, a build at a time. Next to snap: whether
+    # a slow build still stalls Home Assistant.
+    "snap_loop_ms": ("snap_loop", ("p50", "p95", "max")),
     # HA's registries (devices, entity rows) and the most devices sharing one
     # name: the receiver match was quadratic in that (4,000 → 1.5 s a build,
     # fixed 0.38.136); whether that shape is what slows the "ha" phase.
@@ -3622,7 +3644,9 @@ def _positioning_now(coord) -> dict[str, int]:
             out["map"] = out.get("map", 0) + 1
         if v.get("placed_by") in ("points", "receivers"):
             out[v["placed_by"]] += 1
-            out["floor_split"] += v.get("floor_split") is True
+            # The points and the receivers on different floors (_placed's points_split), with or without "Floor unsure"
+            # where the signal map never measured, which is counted on its own (LOCATION_EVENTS floor_unsure:unmeasured).
+            out["floor_split"] += v.get("points_split") is True
     return out
 
 
@@ -4064,6 +4088,13 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
             env["radars_linked"] = _radars
     except Exception:
         _quiet_error("telemetry:payload_radars")
+    # Parked things outside, only while it is on and something is chosen: how many things the owner chose
+    # (parked_things.clean), a count, never which.
+    if settings.get("positioning_parked_outside") is True:
+        from .parked_things import clean as _parked_clean  # noqa: PLC0415
+        _parked_n = len(_parked_clean(settings.get("parked_things")))
+        if _parked_n:
+            env["parked_things"] = _parked_n
     # Quiet mode on only (a panel filter the backend never applies): how much
     # of the house it hides. A quiet-off report is exactly what it was.
     if settings.get("quiet_mode") is True:

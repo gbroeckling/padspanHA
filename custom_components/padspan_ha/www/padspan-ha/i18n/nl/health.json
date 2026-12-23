@@ -242,5 +242,6 @@
 "{n} MISMATCHES": {
 "one": "{n} AFWIJKING",
 "other": "{n} AFWIJKINGEN"
-}
+},
+"{n} calibration points are kept in metres only, on no plan, so they are in no row here. Calibration → Model shows them on their floors.": {"one": "1 kalibratiepunt is alleen in meters bewaard, op geen plattegrond, dus het staat hier in geen rij. Kalibratie → Model toont het op zijn verdieping.", "other": "{n} kalibratiepunten zijn alleen in meters bewaard, op geen plattegrond, dus ze staan hier in geen rij. Kalibratie → Model toont ze op hun verdieping."}
 }

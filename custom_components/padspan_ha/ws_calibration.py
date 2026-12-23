@@ -10,7 +10,6 @@ Split out of websocket.py; registration stays there.
 from __future__ import annotations
 
 import logging
-import math
 import voluptuous as vol
 from typing import Any
 from homeassistant.components import websocket_api
@@ -26,15 +25,13 @@ from .const import (
     OUTSIDE_FLOOR_ID,
     DATA_CALIBRATION,
     NOT_LOADED_MESSAGE,
-    CALIBRATION_STORE_KEY,
     MODEL_STORE_KEY,
     FABRIC_STORE_KEY,
 )
 from . import fabric_refresh
 from .ble_enrichment import with_model_maker as _with_model_maker
-from .calibration_store import CalibrationStore
+from .calibration_store import CalibrationStore, PointsChangeRefused, plan_quality
 from .snapshot_builder import _live_snapshot
-from .ws_backup import _auto_backup
 from .quiet_errors import note as _quiet_error
 from .shared_beacons import async_shared_beacons
 
@@ -217,9 +214,13 @@ async def ws_calibration_get(hass: HomeAssistant, connection, msg) -> None:
     """Return all calibration points and the cached model stats."""
     cal = await _get_cal_store(hass)
     await async_shared_beacons(hass)       # whose points are whose: unpinned_auto reads it
+    ms = hass.data.get(DOMAIN, {}).get(DATA_MAPS)
     connection.send_result(msg["id"], {
         "points": cal.list_points(),
         "model": cal.data.get("model") or {},
+        # Each plan's points checked against each other, the rows Health → Map Calibration Quality shows: Model shows
+        # them under each floor (calibration_store.plan_quality, in metres).
+        "plan_quality": plan_quality(cal.data.get("model"), ms.list_maps() if ms else []),
         # Beside the score above, never instead of it: the same estimators
         # tested on spots they have not seen (heldout.py). Read-only.
         "heldout": _heldout(hass),
@@ -230,6 +231,9 @@ async def ws_calibration_get(hass: HomeAssistant, connection, msg) -> None:
         "unpinned_auto": _unpinned(cal, hass),
         # Every point PadSpan took by itself from a pinned beacon: Calibration tells their owner once what they are.
         "auto_points": _auto_points(cal),
+        # The changes a press made with an Undo kept here (CalibrationStore.changes): the panel offers its own again
+        # after the tab was closed.
+        "changes": cal.changes(),
     })
 
 
@@ -271,7 +275,9 @@ async def ws_calibration_unpinned_auto_remove(hass: HomeAssistant, connection, m
     if not left:
         connection.send_result(msg["id"], {"ok": True, "removed": 0, "unpinned_auto": {"beacons": 0, "points": 0}})
         return
-    if not await _auto_backup(hass, "Before the automatic points of unpinned beacons were removed", [CALIBRATION_STORE_KEY]):
+    try:
+        await cal.async_backup_first("Before the automatic points of unpinned beacons were removed")
+    except PointsChangeRefused:
         connection.send_error(msg["id"], "backup_failed", _CLEAR_BACKUP_FAILED)
         return
     removed = await cal.async_remove_auto(set(left))
@@ -397,14 +403,20 @@ async def ws_calibration_room_walk_save(hass: HomeAssistant, connection, msg) ->
     if centre is None:
         connection.send_error(msg["id"], "no_room", "This room has no shape in the floor plan yet.")
         return
-    frac = None
-    if mdl and msg["map_id"] and hasattr(mdl, "metres_to_map_frac"):
-        frac = mdl.metres_to_map_frac(centre[0], centre[1], msg["map_id"])
+    # The plan the walk is also kept on: of the room's floor's plans, one whose picture holds the room's middle, the
+    # room's own plan first, then the picked one (room_walk.plan_frac, calibration.js _planFrac's rule); none: the
+    # walk is kept in metres alone, never on a plan with its place pulled to the picture's edge.
+    on_plan = None
+    if mdl and hasattr(mdl, "metres_to_map_frac"):
+        ms = hass.data.get(DOMAIN, {}).get(DATA_MAPS)
+        on_plan = _rw.plan_frac(ms.list_maps() if ms is not None and hasattr(ms, "list_maps") else [],
+                                mdl.metres_to_map_frac, str(geo.get("floor_id") or DEFAULT_FLOOR_ID),
+                                centre[0], centre[1], msg["room"], msg["map_id"])
     slices = _rw.slice_readings(polls)
     per_s = max(5, int(msg["duration_s"]) // max(1, len(slices)))
     pts = [{
-        "map_id": msg["map_id"] if frac else "", "x_frac": frac[0] if frac else 0.5,
-        "y_frac": frac[1] if frac else 0.5, "x_m": centre[0], "y_m": centre[1],
+        "map_id": on_plan[0] if on_plan else "", "x_frac": on_plan[1] if on_plan else 0.5,
+        "y_frac": on_plan[2] if on_plan else 0.5, "x_m": centre[0], "y_m": centre[1],
         "floor_id": str(geo.get("floor_id") or ""), "device_id": msg["device_id"],
         "duration_s": per_s, "scanner_readings": readings,
     } for readings in slices]
@@ -414,6 +426,9 @@ async def ws_calibration_room_walk_save(hass: HomeAssistant, connection, msg) ->
     before = getattr(coord, "_heldout", None)
     try:
         res = await cal.async_add_room_walk(msg["room"], pts, replace=msg["replace"])
+    except PointsChangeRefused:
+        connection.send_error(msg["id"], "backup_failed", _CHANGE_BACKUP_FAILED)
+        return
     except ValueError as e:
         code = "exists" if "already has a walk" in str(e) else "save_failed"
         connection.send_error(msg["id"], code, str(e))
@@ -443,9 +458,13 @@ async def ws_calibration_room_walk_save(hass: HomeAssistant, connection, msg) ->
 @websocket_api.async_response
 @admin_if_enhanced_security
 async def ws_calibration_room_walk_remove(hass: HomeAssistant, connection, msg) -> None:
-    """Remove one room's walk (its room_walk points only)."""
+    """Remove one room's walk (its room_walk points only), after a calibration backup (none: nothing removed)."""
     cal = await _get_cal_store(hass)
-    removed = await cal.async_remove_room_walk(msg["room"])
+    try:
+        removed = await cal.async_remove_room_walk(msg["room"])
+    except PointsChangeRefused:
+        connection.send_error(msg["id"], "backup_failed", _CLEAR_BACKUP_FAILED)
+        return
     connection.send_result(msg["id"], {"ok": True, "removed": removed})
 
 
@@ -481,37 +500,91 @@ async def ws_calibration_move_points(hass: HomeAssistant, connection, msg) -> No
     """Move these points ({point id: [x_m, y_m]}), by the owner's press: the Radio verifier's "move its checks with
     it" after a receiver was moved, and its Undo (views/radio_verifier.js). Only the verifier's own checks of the
     receivers named (sources: a point with a receiver_check of one of them) move here; any other point refuses the
-    whole move. A calibration backup is taken first, as Cleanup and carry-along do; without one nothing moves. Only
-    where they are changes (CalibrationStore.async_move_points). How many moved."""
-    moves: dict[str, tuple[float, float]] = {}
-    for pid, to in (msg.get("moves") or {}).items():
-        try:
-            x, y = float(to[0]), float(to[1])
-        except (TypeError, ValueError, IndexError, KeyError):
-            connection.send_error(msg["id"], "invalid", "Each move needs a place in metres.")
-            return
-        if not (math.isfinite(x) and math.isfinite(y)):
-            connection.send_error(msg["id"], "invalid", "Each move needs a place in metres.")
-            return
-        moves[str(pid)[:80]] = (x, y)
+    whole move. Made by CalibrationStore.async_change_points: a calibration backup first (without one nothing
+    moves), only where they are changes, and its Undo is kept on the server (calibration_change_undo, change_id).
+    {ok, moved, change_id}."""
     cal = await _get_cal_store(hass)
-    sources = {str(s) for s in msg.get("sources") or () if str(s)}
-    for p in cal.data.get("points") or ():
-        if not isinstance(p, dict) or str(p.get("id")) not in moves:
-            continue
-        rc = p.get("receiver_check")
-        if not (isinstance(rc, dict) and str(rc.get("source") or "") in sources):
+    try:
+        out = await cal.async_change_points("Before the Radio verifier moved its checks", by=VERIFIER,
+                                            moves={str(k)[:80]: v for k, v in (msg.get("moves") or {}).items()},
+                                            allow=_checks_of(msg.get("sources")))
+    except PointsChangeRefused as err:
+        if err.code == "invalid":
+            connection.send_error(msg["id"], "invalid", "Each move needs a place in metres.")
+        elif err.code == "not_allowed":
             connection.send_error(msg["id"], "invalid", "Only the Radio verifier's own checks of the moved receivers move here.")
-            return
-    if not moves:
-        connection.send_result(msg["id"], {"ok": True, "moved": 0})
+        else:
+            connection.send_error(msg["id"], "backup_failed", "The safety backup couldn't be made, so no check was moved.")
         return
-    if not await _auto_backup(hass, "Before the Radio verifier moved its checks", [CALIBRATION_STORE_KEY],
-                              slot="radio_verifier_checks", slot_keep=3):
-        connection.send_error(msg["id"], "backup_failed", "The safety backup couldn't be made, so no check was moved.")
+    connection.send_result(msg["id"], {"ok": True, "moved": out["moved"], "change_id": out["change_id"]})
+
+
+VERIFIER = "radio_verifier"                  # who made a change (CalibrationStore.async_change_points' by)
+
+
+def _checks_of(sources: Any):
+    """The Radio verifier's own checks of these receivers: a point with a receiver_check of one of them."""
+    names = {str(s) for s in sources or () if str(s)}
+
+    def allow(p: dict) -> bool:
+        rc = p.get("receiver_check")
+        return isinstance(rc, dict) and str(rc.get("source") or "") in names
+    return allow
+
+
+@websocket_api.websocket_command(
+    {
+        "type": "padspan_ha/calibration_remove_checks",
+        vol.Required("point_ids"): [str],
+        vol.Required("sources"): [str],
+    }
+)
+@websocket_api.async_response
+@admin_if_enhanced_security
+async def ws_calibration_remove_checks(hass: HomeAssistant, connection, msg) -> None:
+    """Remove these checks, by the owner's press: the Radio verifier's "Remove this check", and "Remove them" for the
+    checks at a moved receiver's old spot (views/radio_verifier.js). Only the verifier's own checks of the receivers
+    named; any other point refuses the whole removal. As the move: a calibration backup first (without one nothing
+    goes), one write, and an Undo on the server that puts each back as it was stored (calibration_change_undo).
+    {ok, removed, change_id}."""
+    cal = await _get_cal_store(hass)
+    try:
+        out = await cal.async_change_points("Before the Radio verifier removed checks", by=VERIFIER,
+                                            delete=[str(i)[:80] for i in msg.get("point_ids") or ()],
+                                            allow=_checks_of(msg.get("sources")))
+    except PointsChangeRefused as err:
+        if err.code == "not_allowed":
+            connection.send_error(msg["id"], "invalid", "Only the Radio verifier's own checks of these receivers are removed here.")
+        else:
+            connection.send_error(msg["id"], "backup_failed", _CLEAR_BACKUP_FAILED)
         return
-    moved = await cal.async_move_points(moves)
-    connection.send_result(msg["id"], {"ok": True, "moved": moved})
+    connection.send_result(msg["id"], {"ok": True, "removed": out["removed"], "change_id": out["change_id"]})
+
+
+@websocket_api.websocket_command(
+    {
+        "type": "padspan_ha/calibration_change_undo",
+        vol.Required("change_id"): str,
+    }
+)
+@websocket_api.async_response
+@admin_if_enhanced_security
+async def ws_calibration_change_undo(hass: HomeAssistant, connection, msg) -> None:
+    """Undo one change of points made by a press (calibration_move_points, calibration_remove_checks): each point
+    removed back as it was stored (its id, every reading), each moved back where it was, after a backup. Never twice.
+    {ok, restored, moved}."""
+    cal = await _get_cal_store(hass)
+    try:
+        out = await cal.async_undo_change(str(msg["change_id"])[:80])
+    except PointsChangeRefused as err:
+        if err.code == "not_found":
+            connection.send_error(msg["id"], "not_found", "That change is no longer kept, so it can't be undone.")
+        elif err.code == "undone":
+            connection.send_error(msg["id"], "undone", "That change was undone already.")
+        else:
+            connection.send_error(msg["id"], "backup_failed", "The safety backup couldn't be made, so nothing was undone.")
+        return
+    connection.send_result(msg["id"], {"ok": True, **out})
 
 
 async def _note_points_seen(hass: HomeAssistant, cal: Any) -> None:
@@ -527,7 +600,18 @@ async def _note_points_seen(hass: HomeAssistant, cal: Any) -> None:
         _LOGGER.debug("calibration_points_seen not updated: %s", err)
 
 
+def _holds(cal: Any, source: str) -> bool:
+    """Does any stored point hold a reading of this receiver, or a Radio verifier check of it?"""
+    for pt in cal.data.get("points") or ():
+        rc = pt.get("receiver_check") if isinstance(pt, dict) else None
+        if (isinstance(rc, dict) and rc.get("source") == source) or any(
+                isinstance(sr, dict) and sr.get("source") == source for sr in (pt.get("scanner_readings") or ())):
+            return True
+    return False
+
+
 _CLEAR_BACKUP_FAILED = "The safety backup couldn't be made, so no calibration point was removed."
+_CHANGE_BACKUP_FAILED = "The safety backup couldn't be made, so no calibration point was changed."
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/calibration_clear"})
@@ -541,8 +625,10 @@ async def ws_calibration_clear(hass: HomeAssistant, connection, msg) -> None:
     place among the automatic backups).
     """
     cal = await _get_cal_store(hass)
-    if (cal.data.get("points") or cal.data.get("model")) and not await _auto_backup(
-            hass, "Before clearing all calibration points", [CALIBRATION_STORE_KEY]):
+    try:
+        if cal.data.get("points") or cal.data.get("model"):
+            await cal.async_backup_first("Before clearing all calibration points")
+    except PointsChangeRefused:
         connection.send_error(msg["id"], "backup_failed", _CLEAR_BACKUP_FAILED)
         return
     count = await cal.async_clear_all()
@@ -568,8 +654,10 @@ async def ws_calibration_clear_map(hass: HomeAssistant, connection, msg) -> None
     cal = await _get_cal_store(hass)
     # The automatic safety backup first, as ws_calibration_clear does; a map
     # with no points has nothing to back up.
-    if any(p.get("map_id") == map_id for p in cal.data.get("points") or []) and not await _auto_backup(
-            hass, "Before clearing a map's calibration points", [CALIBRATION_STORE_KEY]):
+    try:
+        if any(p.get("map_id") == map_id for p in cal.data.get("points") or []):
+            await cal.async_backup_first("Before clearing a map's calibration points")
+    except PointsChangeRefused:
         connection.send_error(msg["id"], "backup_failed", _CLEAR_BACKUP_FAILED)
         return
     count = await cal.async_clear_map(map_id, delete=True)
@@ -675,6 +763,14 @@ async def ws_calibration_swap_radio(hass: HomeAssistant, connection, msg) -> Non
         return
 
     cal = await _get_cal_store(hass)
+    # Every point's readings of the old receiver are rewritten: a calibration backup first (CalibrationStore's one),
+    # when there is one to rewrite.
+    if _holds(cal, old_source):
+        try:
+            await cal.async_backup_first(f"Before the readings of {old_source} were given to {new_source}")
+        except PointsChangeRefused:
+            connection.send_error(msg["id"], "backup_failed", _CHANGE_BACKUP_FAILED)
+            return
     updated_readings = 0
     dropped = 0
 
@@ -753,6 +849,13 @@ async def ws_calibration_relearn_radio(hass: HomeAssistant, connection, msg) -> 
         return
 
     cal = await _get_cal_store(hass)
+    # Every stored reading of this receiver is shifted: a calibration backup first, when there is one to shift.
+    if _holds(cal, source):
+        try:
+            await cal.async_backup_first(f"Before the readings of {source} were shifted by {gain_db:+g} dB")
+        except PointsChangeRefused:
+            connection.send_error(msg["id"], "backup_failed", _CHANGE_BACKUP_FAILED)
+            return
     updated_readings = 0
     updated_points = 0
 

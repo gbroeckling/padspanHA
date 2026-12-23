@@ -848,7 +848,7 @@ function _svgCalibSetup() {
 <text x="200" y="140" text-anchor="middle" fill="#4a6052" font-size="10" font-family="system-ui">${t("Calibration → Beacon and floor")}</text>
 <text x="200" y="156" text-anchor="middle" fill="#4a6052" font-size="9" font-family="system-ui">${t("Pick the phone or tag you'll carry and the floor to calibrate")}</text>
 <text x="200" y="180" text-anchor="middle" fill="#52b788" font-size="10" font-weight="600" font-family="system-ui">${t("Tip: 60 s at each spot is recommended")}</text>
-<text x="200" y="196" text-anchor="middle" fill="#4a6052" font-size="9" font-family="system-ui">${t("The floor plan needs a scale before points can be saved")}</text>
+<text x="200" y="196" text-anchor="middle" fill="#4a6052" font-size="9" font-family="system-ui">${t("Points go on the floor's rooms, in metres")}</text>
 </svg>`;
 }
 
@@ -1656,7 +1656,7 @@ const WALKTHROUGHS = [
     icon: "🎯",
     summary: () => t("Walk your home with your phone so PadSpan learns what each spot sounds like, then see how accurate it is, room by room."),
     steps: [
-      { title: () => t("Choose a Device and Floor"),                text: () => t("Open Calibration (in the main menu in every mode). It opens on Results; press \"🧭 Guided calibration\" to go step by step. On \"Beacon and floor\", pick the phone or tag you'll carry and the floor to calibrate, and a \"Collection Duration\": 15 s to start with, 60 s recommended. The floor plan needs a scale first: if it has none, \"Measure this floor →\" takes you to measure one distance you know."), svg: _svgCalibSetup },
+      { title: () => t("Choose a Device and Floor"),                text: () => t("Open Calibration (in the main menu in every mode). It opens on Results; press \"🧭 Guided calibration\" to go step by step. On \"Beacon and floor\", pick the phone or tag you'll carry and the floor to calibrate, and a \"Collection Duration\": 15 s to start with, 60 s recommended. The floor needs its rooms drawn or a plan with a scale: if it has neither, \"Draw this floor's rooms →\" shows the way."), svg: _svgCalibSetup },
       { title: () => t("Pin & Listen — Collect Points"),            text: () => t("On Pin & Listen, tap the map where you're standing, press \"Start Collecting\" and stand still until the time is up. Then press \"Save Point\" to keep it, or \"Discard\". Each saved spot is one calibration point: how strongly every receiver heard your phone there. Aim for 10–20 spots spread across each floor, including doorways and the walls between rooms."), svg: _svgCalibPin },
       { title: () => t("Roam — Let PadSpan Pick the Spot"),          text: () => t("Roam shows how well each part of the floor is covered (green covered, amber partly, red not yet) and a blue crosshair for the next target. Walk there, stand still and press \"I'm Here — Collect\". Once the accuracy has been worked out, a \"Priority:\" card names the room that needs points most."), svg: _svgCalibHeatmap },
       { title: () => t("Check the Accuracy"),                       text: () => t("On Model, press \"Compute Model\" (it needs 4 points or more). \"Est. Accuracy\" is how far off PadSpan's guess was on average, in metres; under 2 m shows green. Results then shows the stricter test on spots it hasn't seen, room by room, and the next best thing to do. Add points and compute again any time."), svg: _svgCalibModel },

@@ -80,7 +80,7 @@ Liste, Feld für Feld, steht im README unter <a href="https://github.com/gbroeck
   <tr><td><b>Lizenzprüfung</b></td><td><code>traks.ca</code></td><td>Einmal am Tag, nur mit eingetragenem Lizenzschlüssel</td><td>Den Schlüssel, die Instanz-ID von Home Assistant, das Token dieses Zuhauses, die Version, den Namen des Zuhauses, ob der Nutzungsbericht an ist</td><td>Den Schlüssel entfernen</td></tr>
   <tr><td><b>Nutzungsbericht</b></td><td><code>padspan.traks.ca</code></td><td>Höchstens einmal am Tag, nur wenn du zustimmst</td><td>Zahlen, Versionen und Flags</td><td>Aus, solange du ihn nicht einschaltest</td></tr>
   <tr><td><b>Tester-Anmeldung</b></td><td><code>padspan.traks.ca</code></td><td>Nur wenn du <b>Send sign-up</b> drückst</td><td>Was du eintippst, und die Zeilen zur Einrichtung, die du angehakt lässt</td><td>Wird nie gesendet, außer du meldest dich an</td></tr>
-  <tr><td><b>Eine Einladung, die du einlöst</b></td><td><code>traks.ca</code></td><td>Nur wenn du <b>Claim</b> oder <b>No thanks</b> drückst</td><td>Das Token der Einladung, und bei Claim die E-Mail-Adresse, die du eintippst</td><td>Nichts tun</td></tr>
+  <tr><td><b>Eine Einladung, die du einlöst</b></td><td><code>traks.ca</code></td><td>Nur wenn du <b>Claim</b> oder <b>No thanks</b> drückst</td><td>Das Token der Einladung, und bei Claim die E-Mail-Adresse, die du eintippst, und die Instanz-ID von Home Assistant</td><td>Nichts tun</td></tr>
   <tr><td><b>Gemeinsame Möbelbibliothek</b></td><td><code>padspan.traks.ca</code></td><td>Nur solange sie an ist, wenn jemand sie nutzt</td><td>Suchen, die ID eines Stücks, das Rezept eines geteilten Stücks</td><td>Ab Werk aus</td></tr>
   <tr><td><b>KI-Lesevorgänge</b></td><td>Die KI hinter deinem eigenen AI Task</td><td>Nur wenn jemand einen startet</td><td>Ein Bild und PadSpans Anweisungen</td><td>Kein AI Task gewählt (die Voreinstellung)</td></tr>
   <tr><td><b>Alarme</b></td><td>Deine eigenen notify-Dienste (Handy-App, E-Mail)</td><td>Wenn ein Alarm auslöst</td><td>Den Text des Alarms und die Adresse der Seite, die er öffnet (bei einem Alarm aus Folgen mit der PadSpan-ID des Geräts, oder seiner Bluetooth-Adresse, wenn es keine ID hat; nie mit dem Bluetooth-Schlüssel eines Handys)</td><td>Keine Alarme einrichten</td></tr>
@@ -147,12 +147,30 @@ wahlweise einen GitHub-Benutzernamen, einen Namen, Notizen, eine Zeitzone), dazu
 <b>About your setup</b>, die du angehakt lässt. <b>Preview what will be sent</b> zeigt es vorher. Deine
 anonymen Berichte werden nur damit verknüpft, wenn du <b>Link my anonymous usage reports</b> anhakst.
 <b>Stop being a tester</b> löscht deine Anmeldung vom Server. Die Anmeldung braucht einen Administrator.</p>
+<p>padspan.traks.ca gibt deine E-Mail-Adresse und eine zufällige Kennung deiner Anmeldung an den
+Lizenzserver auf traks.ca weiter, der deinen Tester-Schlüssel ausstellt, und bewahrt diese Kennung und
+die Nummer, die der Lizenzserver deinem Schlüssel gibt, mit deiner Anmeldung auf, bis du kein Tester
+mehr bist. <b>Stop being a tester</b> gibt die Kennung, die Nummer des Schlüssels, den Zeitpunkt deiner
+Anmeldung und den deines Aufhörens weiter, damit nur der Schlüssel gekürzt wird, den deine Anmeldung
+bekommen hat, wenn du früher aufhörst (<a href="/manual/padspan-pro/de/">Kapitel 25</a>). Bevor du bestätigst, fragt es
+padspan.traks.ca, was das Aufhören bewirken würde; damit diese Fragen wenige bleiben, zählt der Server
+sie für jede Anmeldung und jeden UTC-Tag, unter einem Einweg-Code mit einem für diesen Tag neuen
+Zufallsschlüssel, und seine nächtliche Prüfung löscht die Zählung und den Schlüssel, sobald der Tag
+vorbei ist (eine Frage an einem späteren Tag ersetzt sie schon vorher).</p>
 <h2 id="einladungen">Einladungen</h2>
 <p>Hin und wieder lädt der Entwickler einige Installationen, die den Bericht schicken, ein, etwas
 auszuprobieren, etwa ein Jahr Pro kostenlos. Die Einladung kommt in der Antwort auf den Bericht
 dieser Installation und erscheint als Karte. Nichts wird gesendet, außer du drückst einen Knopf:
 <b>Claim</b> schickt das Token und die E-Mail-Adresse, die du eintippst, damit dir der Schlüssel gemailt
-werden kann; <b>No thanks</b> schickt nur das Token.</p>
+werden kann, und die Instanz-ID von Home Assistant (dieselbe, die die Lizenzprüfung schickt), damit der
+Lizenzserver die kostenlosen Angebote jedes Zuhauses zählen kann; <b>No thanks</b> schickt nur das Token.</p>
+<h2 id="kostenlose-angebote">Kostenlose Angebote</h2>
+<p>Eine E-Mail-Adresse oder ein Zuhause bekommt höchstens 2 kostenlose Angebote hintereinander (den
+Testzeitraum, einen Tester-Schlüssel, das kostenlose Jahr einer Einladung, ein von Hand vergebenes
+kostenloses Jahr; <a href="/manual/padspan-pro/de/">Kapitel 25</a>). Um sie zu zählen, hält der Lizenzserver jedes
+kostenlose Angebot und jeden bezahlten Schlüssel fest: die E-Mail-Adresse, die Lizenz-ID, das Zuhause
+(ein Einweg-Hash der Instanz-ID von Home Assistant) und die Zeitpunkte, so lange, wie er die
+Lizenzdaten aufbewahrt.</p>
 <h2 id="die-gemeinsame-möbelbibliothek">Die gemeinsame Möbelbibliothek</h2>
 <p>Mit Pro kann Live Aboard Möbel mit anderen Häusern mit PadSpan tauschen. Ab Werk ist das aus, und nur
 ein Administrator kann es einschalten (<b>Einstellungen → Atlas → Live Aboard → Shared library</b>).

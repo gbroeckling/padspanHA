@@ -46,7 +46,7 @@ TRIMMED = {
     "ws_adaptive": "adaptive_fingerprints_get",
     "ws_diagnostics": "ha_entities_audit positioning_diag propagation_health system_critics",
     "ws_fabric": "fabric_health",
-    "ws_devices": "device_registry_list",
+    "ws_devices": "device_registry_list parked_things",
     "ws_objects": "object_label_list device_how_known",
     "ws_companion": "companion_discover",
     "ws_irk": "private_ble_status",
@@ -579,6 +579,9 @@ def test_stand_ins_survive_a_restart_and_need_no_setting(monkeypatch):
     assert _tf(h, _conn(False), {"k": f"ble:{_MAC1}"}) == before
     h2 = _house(True)                     # a page left open across the restart, before any answer was trimmed
     h2.data[DOMAIN][DATA_SETTINGS].data["followed_addrs"] = [_MAC1]
+    # Learnt from a snapshot build, which runs as Home Assistant runs it (#118).
+    from tests.conftest import background_task, executor_job
+    h2.async_add_executor_job, h2.async_create_background_task = executor_job, background_task
     assert _uf(h2, _conn(False), before["k"]) == (f"ble:{_MAC1}", True)
     # It is no setting: not in the settings, and the Settings screen never sees it.
     assert "secret" not in json.dumps(h.data[DOMAIN][DATA_SETTINGS].data)
@@ -615,6 +618,24 @@ def test_one_trimmed_copy_per_snapshot_build():
         connection.send_result(msg["id"], {"snapshot": other})
     _run(C.trim_if_enhanced_security(_handler2)(h, c, {"id": 1}))
     assert c.send_result.call_args.args[1] is not sent[0]
+
+
+def test_how_old_the_build_is_is_each_answers_own():
+    """One trimmed copy per build, but its age is the asking's: a calibration
+    capture ages its readings by it (Low-power refresh shares a build for up to
+    a minute, #118), and a copy kept from the first answer would say 1 s for good."""
+    h = _house(True)
+    build = {"objects": {"list": [{"key": f"ble:{_MAC1}", "rssi": -50}]}}
+    sent = []
+    for age in (1.0, 31.0):
+        async def _handler(hass, connection, msg, age=age):
+            connection.trim_same_build(build, False)
+            connection.send_result(msg["id"], {"snapshot": dict(build), "built_s_ago": age})
+        c = _conn(False)
+        _run(C.trim_if_enhanced_security(_handler)(h, c, {"id": 1}))
+        sent.append(c.send_result.call_args.args[1])
+    assert [s["built_s_ago"] for s in sent] == [1.0, 31.0]
+    assert sent[0]["snapshot"] is sent[1]["snapshot"], "the build's copy is trimmed once, as before"
 
 
 def test_the_snapshot_command_names_its_build():

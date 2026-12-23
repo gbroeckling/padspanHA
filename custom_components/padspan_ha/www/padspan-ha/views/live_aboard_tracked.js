@@ -53,6 +53,8 @@ const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
   .catch(() => ({ t: _fill, tn: (n, one, other, v) => _fill(n === 1 ? one : other, { n, ...v }) }));
 const { homeZones, knownRooms, personIsHome } = await import(`./person_home.js${_q}`);
+// "Floor unsure" in the words every screen uses (placed.js).
+const { placedLine } = await import(`./placed.js${_q}`);
 export { roomStagger };
 
 /** How often someone walking is drawn (ms), by profile. */
@@ -106,7 +108,8 @@ const low = (v) => String(v || "").trim().toLowerCase();
  * {key, label, x, y, floor_id, linked: [entity ids], shown (named or
  * identified: the flat Atlas shows it), beacon (a tag's kind), room, age
  * (s since last heard), sure (0..1, how sure the spot is, or null), heard:
- * [{source, rssi}], roomOnly, away (the snapshot's own word)}. Not stale,
+ * [{source, rssi}], roomOnly, away (the snapshot's own word), unsure (its
+ * floor unsure: placed.js's line, only then)}. Not stale,
  * not a ghost; the same "a place it truly knows" rule as the flat Atlas's
  * beacons. After those, the ones known only by their room (roomOnly, x and y
  * null), as Overview places them.
@@ -128,6 +131,8 @@ export function trackedOf(snapshot){
                  .filter(s => s.source) });
     // A tag lent to a guest (o.guest, only while Guest tags are on): who has it.
     if (o.guest && o.guest.name) { const to = placed ? out : byRoom; to[to.length - 1].guest = String(o.guest.name); }
+    // Its floor unsure (presence_coordinator._placed): the room stays, the card says where else it may be.
+    if (placed && o.floor_split === true) out[out.length - 1].unsure = placedLine(o).text;
   }
   return out.concat(byRoom);
 }
@@ -294,11 +299,12 @@ export function scannerName(addr, model, radios){
   const end = String(addr || "").slice(-5);
   return info && info.room ? t("{room} scanner ({end})", { room: info.room, end }) : t("Scanner {id}", { id: addr });
 }
-/** What a tapped tag says: {title, lines}. Its room, when last heard, and
- *  which scanners hear it, the strongest first; pinned, that it is, and how
- *  far from its pin PadSpan reads it now. */
+/** What a tapped tag says: {title, lines}. Its room (its floor unsure, that
+ *  too), when last heard, and which scanners hear it, the strongest first;
+ *  pinned, that it is, and how far from its pin PadSpan reads it now. */
 export function tagCard(o, model, pin, radios){
   const lines = [o.room ? t("In {room}", { room: o.room }) : t("Room not known")];
+  if (o.unsure) lines.push(o.unsure);
   if (pin) {
     lines.push(t("Pinned on the map: it stands at its pin"));
     if (!o.roomOnly && fin(o.x) !== null) lines.push(t("PadSpan reads it {m} m from its pin", { m: (Math.round(Math.hypot(o.x - pin.x, o.y - pin.y) * 10) / 10).toFixed(1) }));

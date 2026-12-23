@@ -111,6 +111,8 @@ async def test_an_old_registry_goes_by_the_padspan_id_and_keeps_the_rest(recorde
     hass.states.async_set(area_eid, "Hall")             # recorded before the update
     await hass.async_block_till_done()
     await recorder_mock.async_block_till_done()
+    hass.states.async_remove(area_eid)                  # a state no entity wrote would keep the entity from being added
+    await hass.async_block_till_done()
 
     await _start(hass, entry)
     now = _padspan_entities(hass)

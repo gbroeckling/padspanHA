@@ -13,7 +13,7 @@
 
 const { buildIsoSVG, shapeSvg, fabricFrame, floorIdAtLevel, floorNameAtLevel, sampleSceneField, pointInPolygon, offsetPolygonInward,
         lightClassOf, SHOWCASE_THEMES, AUTOMORPH_STYLE_LABELS, barrierNoReading,
-        isOutdoorFloorId } =
+        isOutdoorFloorId, relayBeacons } =
   await import(`./iso_lights.js${new URL(import.meta.url).search}`);
 const { assignLightCodes, resolveLightShape, LIGHT_SHAPES, LIGHT_TYPE_OVERRIDES, lightShapes, lightTypeOverrides,
         TEMP_BORDER, healthOf,
@@ -4174,6 +4174,16 @@ export const la3dCarryOpenings = async (got, floorId, before, after) => {
 // The robot vacuum's card follows ⛶ as it pins to the panel's corner and back (atlas_screen.js paint): one watch per
 // ⛶ button, which moves the newest map card's robot card (robotMount below).
 const _robotPinWatch = new WeakMap();
+// Each map's beacons from one drawing to the next (by its view, which outlives the poll's new cards): what they were
+// drawn as (memo: which were one group, where each name stood; marker_groups.js layoutMarks) and the size the drawing
+// last showed at (memo.ppu, which relayBeacons writes each time it measures it: after a drawing or a zoom, or when the
+// map's box is shown or sized), so each drawing lays its beacons out once, for the size they show at.
+const _beaconsByView = new WeakMap();
+const _beaconsOf = (view) => {
+  let b = _beaconsByView.get(view);
+  if (!b) _beaconsByView.set(view, b = { memo: {} });
+  return b;
+};
 export function buildLightsMapCard(hostIn){
   const keep = hostIn.keepCard || null;
   if (keep && keep.refresh && keep.card && keep.card.isConnected && keep.refresh(hostIn)) return keep.card;
@@ -4924,6 +4934,8 @@ export function buildLightsMapCard(hostIn){
       // scanners' squares, technical markers like the codes, go with them.
       scanners: !host.hideDeviceCodes,
       carries: abSet.atlas_3d_carries || null, names: abNames,
+      // A wall's label scale (as the room names'): the tags' names as big (atlas_aboard.js clearNames).
+      labelScale: WALL && host.wallLabel ? host.wallLabel() : 1,
       // Tell a person (views/tell.js) on a person's card: the host's, only while the house has it on.
       tell: host.house3d.tell || null,
       // A hold on the robot vacuum opens its card through this map's use api (atlas_aboard.js, robovac_card.js).
@@ -4996,6 +5008,9 @@ export function buildLightsMapCard(hostIn){
     // The weather overlay takes the same width and centring as the SVG.
     if (wxSlot) wxSlot.fit(view.zoom, V2, wallW);
     if (forestSlot()) forestSlot().fit(view.zoom, V2, wallW);
+    // The beacons keep their size on the screen at any zoom (iso_lights.js beaconLayerSVG): laid out again for it,
+    // and that size kept for the next drawing (in the memo).
+    relayBeacons(isoDiv, _beaconsOf(view).memo);
     if (host.codeChip && codesShown !== null && codesShown !== codesVisibleAtZoom(view.zoom)) rebuildISO();
   };
   // Zoom about a point (pinch midpoint / wheel): keep what is under the
@@ -5233,6 +5248,11 @@ export function buildLightsMapCard(hostIn){
         // default (2026-09-09: "should be selectable, and off by
         // default") — showBeacons is the opt-in.
         beacons: host.showBeacons ? (host.beacons || null) : null,
+        // Laid out once, for the size the drawing last showed at, as they were drawn last time; on a wall, as much
+        // bigger as everything on it (its --wall-ui: the stable drew them in the drawing's units, which a wall's
+        // whole-house fit made that much bigger).
+        beaconPx: _beaconsOf(view).memo.ppu || 0, beaconMemo: _beaconsOf(view).memo,
+        screenScale: WALL && host.wallUi ? host.wallUi() : 1,
         // {entity_id: epoch-s of its most recent "on"} — flood_latch.py.
         // Ungated: a flood alarm is safety-relevant, not a paid convenience.
         floodLatches: host.floodLatches || {},

@@ -394,6 +394,20 @@ def keep_task(coro, *args, **kwargs):
     return coro
 
 
+async def executor_job(func, *args):
+    """A hass.async_add_executor_job double that runs `func` where Home
+    Assistant does: in the loop's executor, off the event loop (the snapshot
+    build's own work runs there, #118)."""
+    import asyncio  # noqa: PLC0415
+    return await asyncio.get_running_loop().run_in_executor(None, func, *args)
+
+
+def background_task(coro, name=None, eager_start=True):
+    """A hass.async_create_background_task double: a task on the running loop."""
+    import asyncio  # noqa: PLC0415
+    return asyncio.get_running_loop().create_task(coro, name=name)
+
+
 @pytest.fixture(autouse=True)
 def _close_unstarted_tasks():
     yield

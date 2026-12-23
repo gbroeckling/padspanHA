@@ -2498,7 +2498,9 @@ class PadSpanHaApp extends HTMLElement {
     if(this._pollTimer) return;
     // Match UI refresh rate to the presence poll interval setting (default 5s, min 1s)
     const pollS = (this.state.settings && this.state.settings.presence_poll_interval_s) || 5;
-    const pollMs = Math.max(1000, Math.min(10000, pollS * 1000));
+    // Low-power refresh (#118): the update is made no more often than that, so a screen asks no more often either.
+    const lowS = Number((this.state.settings && this.state.settings.low_power_refresh_s) || 0);
+    const pollMs = Math.max(1000, Math.min(10000, pollS * 1000), lowS * 1000);
     this._pollTimer = setInterval(()=>this._pollTick(), pollMs);
   }
 
@@ -3651,7 +3653,7 @@ class PadSpanHaApp extends HTMLElement {
    * renders with realistic data even without any BLE hardware connected.
    * In live mode, we keep the last good snapshot on failure to prevent UI flickering.
    */
-  async _getLiveSnapshot(){
+  async _getLiveSnapshot(opts){
     if(this.state.dataMode !== "live") {
       // "sample" before any settings answer is the constructor default, not
       // the server's choice — no demo data until the mode is known (#88).
@@ -3681,11 +3683,21 @@ class PadSpanHaApp extends HTMLElement {
       // Optimize for scale (Settings): the Overview draws people, so it asks
       // for the slim snapshot; every other view gets the whole one.
       const slim = !!(this.state.settings && this.state.settings.optimize_for_scale) && this.state.view === "overview";
-      const res = await this._callWS(slim ? { type: "padspan_ha/live_snapshot", slim: true } : { type: "padspan_ha/live_snapshot" });
+      const msg = slim ? { type: "padspan_ha/live_snapshot", slim: true } : { type: "padspan_ha/live_snapshot" };
+      // A calibration capture collecting (views/calibration.js): a build no older than the poll's floor, even with
+      // Low-power refresh on (#118), so its readings are from where the phone is now.
+      if(opts && opts.fresh === true) msg.fresh = true;
+      const res = await this._callWS(msg);
       const snap = res?.snapshot;
       // Only replace the snapshot if we got a valid response.
       // Keep the last good snapshot on WS failure to prevent flickering.
       if(snap && typeof snap === "object"){
+        // When its build finished, on this screen's clock: the server says how long ago, so the two clocks are never
+        // compared, and performance.now(), which a change of the clock's time leaves alone. A reading's age now is
+        // its age then plus the time since (calibration.js _readingAgeS). And how long the build took (_buildS): a
+        // reading was heard up to that much earlier still (views/radio_verifier.js, heard since Start).
+        if(typeof res.built_s_ago === "number") snap._builtAtMs = performance.now() - res.built_s_ago * 1000;
+        if(typeof res.build_s === "number") snap._buildS = res.build_s;
         this.state.live.snapshot = snap;
         this.state.live.error = null;
         // A big crowd: the held strangers' log followed on every update, whether the screen is drawn again or not
@@ -4435,7 +4447,7 @@ class PadSpanHaApp extends HTMLElement {
    *  are drawn again in it. A string not translated stays English. */
   _loadPanelLanguage(){
     const req = this._panelLangReq = (this._panelLangReq || 0) + 1;
-    _i18nPromise.then(m => m ? m.useLanguage(this._hass, ["panel", "setup", "mapping", "stack", "plans", "lineup", "calibration", "beacon", "screens", "health", "devices", "bluetooth", "settings", "tracking", "tracking2", "features", "ai", "atlas", "manage", "manage2", "training", "training2", "training3", "rooms", "traceback", "atlas1", "atlasmap", "atlasmap2", "aboard", "aboard2", "furnish", "furnish2", "furniture", "energy", "tips", "robot", "robot2", "server"]) : "en").then(got => {
+    _i18nPromise.then(m => m ? m.useLanguage(this._hass, ["panel", "setup", "mapping", "stack", "plans", "lineup", "calibration", "beacon", "screens", "health", "devices", "bluetooth", "settings", "tracking", "tracking2", "tracking3", "features", "ai", "atlas", "manage", "manage2", "training", "training2", "training3", "rooms", "traceback", "atlas1", "atlasmap", "atlasmap2", "aboard", "aboard2", "furnish", "furnish2", "furniture", "energy", "tips", "robot", "robot2", "server"]) : "en").then(got => {
       if(req !== this._panelLangReq || got === (this._panelLangShown || "en")) return;
       this._panelLangShown = got;
       if(this.$){ this._paintShellWords(); this._paintDataModeLabel(); }
@@ -4733,8 +4745,9 @@ class PadSpanHaApp extends HTMLElement {
         // radioResetQuiet: WS-only reset with no re-render — use in async UI flows
         // (e.g. calibration) where the caller manages rendering separately
         radioResetQuiet: async (source)=>{ return await this._callWS({ type:"padspan_ha/radio_reset", source }); },
-        refreshSnapshot: async ()=>{ await this._getLiveSnapshot(); this._scheduleRender(); },
-        refreshSnapshotQuiet: async ()=>{ await this._getLiveSnapshot(); },
+        // opts.fresh: a calibration capture collecting (_getLiveSnapshot).
+        refreshSnapshot: async (opts)=>{ await this._getLiveSnapshot(opts); this._scheduleRender(); },
+        refreshSnapshotQuiet: async (opts)=>{ await this._getLiveSnapshot(opts); },
         clearSessionEvents: ()=>{ this.state._sessionEvents.length = 0; this._scheduleRender(); },
         followAlertSave: async (payload)=>await this._callWS({ type:"padspan_ha/follow_alert_save", ...payload }),
         followAlertDelete: async (addr)=>{

@@ -53,6 +53,7 @@ ROOM_MIN, ROOM_LITTLE = 0.5, 0.8      # how sure of the room: where much was mea
 HEIGHT_M = 0.6               # between a robot's beacon and a pocket
 BEGIN, HOLD, HOLD_S = 2, 3, 60.0      # polls, polls, seconds: Voice
 CLEAN_MAX_S = 6 * 3600.0     # a robot left in an error or on pause is not cleaning for ever
+STACKED = 0.5                # of a room, under or over rooms of the next floor it never measured: "Floor unsure"
 
 
 def speaks(w: dict | None) -> bool:
@@ -136,6 +137,7 @@ class SignalLocator:
         self._building = self._stepping = self._over = False
         self._files: dict[str, tuple[int, list]] = {}    # a clean's evidence, by its file's time
         self._points: tuple | None = None                # (what the store counts, the points' hash)
+        self._stacked: tuple | None = None               # (the map, its rooms stacked with ones it never measured)
 
     def on(self) -> bool:
         st = self.hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
@@ -165,7 +167,7 @@ class SignalLocator:
             ears.stop()
         self.fresh()
         self._ears, self._made, self._files, self._gives = {}, [], {}, set()
-        self.map, self._key, self._points = None, None, None
+        self.map, self._key, self._points, self._stacked = None, None, None, None
         self._looked = self._remade = -math.inf
 
     # ── the map ──────────────────────────────────────────────────────────────
@@ -263,6 +265,17 @@ class SignalLocator:
               and isinstance(p.get("y_m"), (int, float))}
         m = SignalMap(cells, rx, ev, [float(bases.get(f, 0.0)) for f in floors], HEIGHT_M, [int(stack.get(f, 0)) for f in floors])
         return (m, floors) if m.mu else None
+
+    def unmeasured(self, room: str | None) -> list[dict[str, str]]:
+        """The rooms right above and below a room the map measured that it never did, where they lie over or under most
+        of it (SignalMap.unmeasured_stacked): [{"floor_id", "room"}], the floors a device shown in that room may be on
+        as well (presence_coordinator._placed: "Floor unsure"). [] for any other room, and without a map."""
+        m = self.map
+        if m is None or not room:
+            return []
+        if self._stacked is None or self._stacked[0] is not m:
+            self._stacked = (m, m.unmeasured_stacked(KNOW_MIN, STACKED))
+        return [{"floor_id": self.floors[f], "room": r} for f, r in self._stacked[1].get(room, ())]
 
     # ── a poll ───────────────────────────────────────────────────────────────
 

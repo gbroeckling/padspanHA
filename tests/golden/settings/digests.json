@@ -1,11 +1,11 @@
 {
  "settings_set": {
-  "sha256": "ace61b7dcedbb742dbb3d8febb5b89ef12bd1e08ccbcfc3a0a8c65da092df0de",
-  "records": 1698,
-  "keys": 256,
-  "cases": 1698,
-  "refused_by_schema": 317,
-  "errors_sent": 363,
+  "sha256": "945b0eb0c8faa01d76c7e92624ba0279274b91d2b1255711de2a024ca03546ca",
+  "records": 1717,
+  "keys": 258,
+  "cases": 1717,
+  "refused_by_schema": 321,
+  "errors_sent": 365,
   "raised": 0
  }
 }

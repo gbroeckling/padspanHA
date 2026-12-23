@@ -68,6 +68,12 @@ await check("no invite, no card; a house with Pro never sees one", () => {
   assert(!P.inviteOpen({ ...OPEN, edition: "bright" }), "shown in the Bright edition");
 });
 
+await check("the tester card says the early-leave terms in its own English, the words testerLeaveTerms says", () => {
+  const body = P.testerCardBody();
+  assert(body.endsWith(" " + P.TESTER_LEAVE_TERMS_EN), body);
+  assert(P.testerLeaveTerms() === P.TESTER_LEAVE_TERMS_EN, "the two English copies of the terms differ");
+});
+
 await check("the card says what it is, when it ends, and where the email goes", () => {
   const c = P.inviteCard(host(OPEN), {});
   const t = c.textContent;

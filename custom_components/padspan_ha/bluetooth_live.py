@@ -166,6 +166,11 @@ def _tx_power_value(value: Any) -> Optional[int]:
     return None if power == -127 else power
 
 
+def _known_type(types: Dict[str, str], public: Dict[str, int], address: str) -> Optional[str]:
+    """BluetoothLive.known_type over these two dicts."""
+    return types.get(address) or ("public" if address in public else None)
+
+
 def receiver_type(scanner: Any) -> str:
     """What kind of receiver a Home Assistant scanner is, by its class:
     bleak_esphome's ESPHomeScanner, aioshelly's ShellyBLEScanner, habluetooth's
@@ -527,7 +532,14 @@ class BluetoothLive:
         """"random" or "public" if a radio has said which (the second kept in
         .storage, so it lasts), else None. Dict lookups only: read per object,
         per build."""
-        return self._address_types.get(address) or ("public" if address in self._public else None)
+        return _known_type(self._address_types, self._public, address)
+
+    def known_type_now(self) -> Callable[[str], Optional[str]]:
+        """known_type as it answers now, to ask off the event loop (the
+        snapshot build, #118): what the radios said, copied here, on the loop,
+        where each advert changes it."""
+        types, public = dict(self._address_types), dict(self._public)
+        return lambda address: _known_type(types, public, address)
 
     async def async_load_public(self, store: Any) -> None:
         """Read the confirmed public addresses kept from earlier runs."""
@@ -814,6 +826,15 @@ class BluetoothLive:
 
         We include a small diagnostics object so the UI can surface why BLE might look empty.
         """
+        return self.take_snapshot(max_ads, max_age_s)()
+
+    def take_snapshot(self, max_ads: int = 1000, max_age_s: int = 900) -> Callable[[], Dict[str, Any]]:
+        """get_snapshot's part on the event loop, where every advert changes the
+        cache: the radios, the reseed, the prune; then each (address,
+        receiver) reading as it is now, its record (never changed once kept),
+        when it was heard and its signal samples. Returns the rest of
+        get_snapshot (_snapshot_from) over that copy, to call anywhere: the
+        snapshot build calls it off the loop (#118)."""
         diag: Dict[str, Any] = {
             "ok": True,
             "seeded": False,
@@ -940,7 +961,6 @@ class BluetoothLive:
                     diag["ok"] = False
                     diag["errors"].append(f"seed_failed: {e!s}")
 
-            ads: List[Dict[str, Any]] = []
             # Prune old entries from cache to prevent unbounded growth: past
             # cache_age_s (4 h unless the timeout setting says otherwise).
             # Previously a fixed 30 min — too aggressive, caused beacons/tags
@@ -959,107 +979,129 @@ class BluetoothLive:
                 self._address_types.pop(addr, None)
             self._cap_addresses(now)
 
-            # Collect per-address records, keeping ALL per-source readings for
-            # each address.  The max_ads cap applies to unique *addresses* (not
-            # total per-source records) so that multiple scanners don't crowd
-            # out devices.
-            addr_best_age: Dict[str, float] = {}  # addr → best (lowest) age_s
-            addr_records: Dict[str, List[Dict[str, Any]]] = {}
-            for addr, src_map in self._seen_by_source.items():
-                for src, a in src_map.items():
-                    age_s = (now - a.seen).total_seconds()
-                    if max_age_s and age_s > max_age_s:
-                        continue
-                    rec = dict(a.record)
-                    rec["age_s"] = age_s
-                    # Median-of-N: a 1-2 Hz beacon emits many ads per poll
-                    # window but the cache keeps only the newest per source.
-                    # Report the median of the last poll's real samples
-                    # (median_window_s) — BLE noise is heavy-tailed and the
-                    # median rejects multipath fade outliers the single
-                    # latest ad can't.
-                    _sd = self._rssi_samples.get(addr, {}).get(src)
-                    if _sd:
-                        _fresh = sorted(
-                            r for (t, r) in _sd
-                            if (now - t).total_seconds() <= _median_s
-                        )
-                        if len(_fresh) >= 3:
-                            _m = len(_fresh) // 2
-                            rec["rssi"] = round(
-                                _fresh[_m] if len(_fresh) % 2
-                                else (_fresh[_m - 1] + _fresh[_m]) / 2.0,
-                                1,
-                            )
-                    addr_records.setdefault(addr, []).append(rec)
-                    prev = addr_best_age.get(addr)
-                    if prev is None or age_s < prev:
-                        addr_best_age[addr] = age_s
-
-            # Cap by unique address count (most recently seen first). Two
-            # addresses heard at the same instant go by address, so which one
-            # the cap keeps does not depend on the order they arrived in.
-            sorted_addrs = sorted(addr_best_age, key=lambda a: (addr_best_age[a], a))
-            if max_ads and len(sorted_addrs) > max_ads:
-                sorted_addrs = sorted_addrs[:max_ads]
-            kept = set(sorted_addrs)
-            for addr in sorted_addrs:
-                ads.extend(addr_records[addr])
-
-            # Sort: most recently seen first; adverts of the same age by
-            # address. Addresses of one age used to come in the order of a
-            # walk over a set, which changes with each restart, and the
-            # object list is built in this order. (One address heard by
-            # several receivers at one instant keeps the order its receivers
-            # were first heard in: the sort is stable.)
-            ads.sort(key=lambda x: (x.get("age_s", 1e9), str(x.get("address") or "")))
-
-            # --- Synthetic radios for orphaned sources ---
-            # Some scanners (e.g. Shelly BLE proxies) relay advertisements
-            # through HA but don't appear in async_current_scanners().  If we
-            # see a source in our advertisement cache that has no matching
-            # radio entry, create a synthetic one so it shows up in the
-            # scanner list, calibration UI, and everywhere else.
-            known_sources = {r["source"] for r in radios if r.get("source")}
-            orphan_sources: Dict[str, dt.datetime] = {}  # source → latest seen
-            for src_map in self._seen_by_source.values():
-                for src, adv_obj in src_map.items():
-                    if src and src != "_unknown" and src not in known_sources:
-                        prev = orphan_sources.get(src)
-                        if prev is None or adv_obj.seen > prev:
-                            orphan_sources[src] = adv_obj.seen
-            for src, last_seen in orphan_sources.items():
-                _lh_s = round((now - last_seen).total_seconds(), 1)
-                radios.append({
-                    "source": src,
-                    "name": src,  # best-effort; enrichment in websocket.py adds device name
-                    "connectable": False,
-                    # HA dropped this scanner; only its cached readings
-                    # remain (up to the BLE timeout, 4 h by default). It
-                    # is listening only if it was heard just now.
-                    "scanning": _lh_s < 120,
-                    "scan_mode": None,
-                    "requested_scan_mode": None,
-                    "adapter": "",
-                    "last_heard_s": _lh_s,
-                })
-            if orphan_sources:
-                diag["synthetic_radios"] = len(orphan_sources)
-
-            diag["adv_cache_size"] = sum(len(v) for v in self._seen_by_source.values())
-            diag["unique_addresses"] = len(addr_best_age)
-            diag["unique_after_cap"] = len(kept)
+            # Real scanners only: a receiver HA no longer lists has no mode.
             self._note_scan_mode_flips(radios)
-
-            return {
-                "radios": radios,
-                "advertisements": ads,
-                "diag": diag,
-            }
+            readings = [(addr, src, a.record, a.seen, tuple(self._rssi_samples.get(addr, {}).get(src) or ()))
+                        for addr, src_map in self._seen_by_source.items() for src, a in src_map.items()]
+            diag["adv_cache_size"] = len(readings)
+            taken = {"now": now, "radios": radios, "readings": readings, "diag": diag, "median_s": _median_s,
+                     "max_ads": max_ads, "max_age_s": max_age_s}
         except Exception as e:
             _quiet_error("ble:snapshot")
             _LOGGER.debug("BLE snapshot failed: %s", e)
-            return {"radios": [], "advertisements": [], "diag": {"ok": False, "errors": [str(e)]}}
+            taken = {"error": str(e)}
+        return lambda: _snapshot_from(taken)
+
+
+def _snapshot_from(taken: Dict[str, Any]) -> Dict[str, Any]:
+    """BluetoothLive.get_snapshot's snapshot from what take_snapshot took: each
+    reading with its age and the median of its last poll's samples, the
+    freshest max_ads addresses, newest first, and a radio for each receiver
+    heard that Home Assistant does not list. Reads nothing else."""
+    if "error" in taken:
+        return {"radios": [], "advertisements": [], "diag": {"ok": False, "errors": [taken["error"]]}}
+    try:
+        now, radios, diag = taken["now"], taken["radios"], taken["diag"]
+        max_ads, max_age_s, _median_s = taken["max_ads"], taken["max_age_s"], taken["median_s"]
+        ads: List[Dict[str, Any]] = []
+        # Collect per-address records, keeping ALL per-source readings for
+        # each address.  The max_ads cap applies to unique *addresses* (not
+        # total per-source records) so that multiple scanners don't crowd
+        # out devices.
+        addr_best_age: Dict[str, float] = {}  # addr → best (lowest) age_s
+        addr_records: Dict[str, List[Dict[str, Any]]] = {}
+        for addr, src, record, seen, _sd in taken["readings"]:
+            age_s = (now - seen).total_seconds()
+            if max_age_s and age_s > max_age_s:
+                continue
+            rec = dict(record)
+            rec["age_s"] = age_s
+            # Median-of-N: a 1-2 Hz beacon emits many ads per poll
+            # window but the cache keeps only the newest per source.
+            # Report the median of the last poll's real samples
+            # (median_window_s) — BLE noise is heavy-tailed and the
+            # median rejects multipath fade outliers the single
+            # latest ad can't.
+            if _sd:
+                _fresh = sorted(
+                    r for (t, r) in _sd
+                    if (now - t).total_seconds() <= _median_s
+                )
+                if len(_fresh) >= 3:
+                    _m = len(_fresh) // 2
+                    rec["rssi"] = round(
+                        _fresh[_m] if len(_fresh) % 2
+                        else (_fresh[_m - 1] + _fresh[_m]) / 2.0,
+                        1,
+                    )
+            addr_records.setdefault(addr, []).append(rec)
+            prev = addr_best_age.get(addr)
+            if prev is None or age_s < prev:
+                addr_best_age[addr] = age_s
+
+        # Cap by unique address count (most recently seen first). Two
+        # addresses heard at the same instant go by address, so which one
+        # the cap keeps does not depend on the order they arrived in.
+        sorted_addrs = sorted(addr_best_age, key=lambda a: (addr_best_age[a], a))
+        if max_ads and len(sorted_addrs) > max_ads:
+            sorted_addrs = sorted_addrs[:max_ads]
+        kept = set(sorted_addrs)
+        for addr in sorted_addrs:
+            ads.extend(addr_records[addr])
+
+        # Sort: most recently seen first; adverts of the same age by
+        # address. Addresses of one age used to come in the order of a
+        # walk over a set, which changes with each restart, and the
+        # object list is built in this order. (One address heard by
+        # several receivers at one instant keeps the order its receivers
+        # were first heard in: the sort is stable.)
+        ads.sort(key=lambda x: (x.get("age_s", 1e9), str(x.get("address") or "")))
+
+        # --- Synthetic radios for orphaned sources ---
+        # Some scanners (e.g. Shelly BLE proxies) relay advertisements
+        # through HA but don't appear in async_current_scanners().  If we
+        # see a source in our advertisement cache that has no matching
+        # radio entry, create a synthetic one so it shows up in the
+        # scanner list, calibration UI, and everywhere else.
+        known_sources = {r["source"] for r in radios if r.get("source")}
+        orphan_sources: Dict[str, dt.datetime] = {}  # source → latest seen
+        for _addr, src, _record, seen, _sd in taken["readings"]:
+            if src and src != "_unknown" and src not in known_sources:
+                prev = orphan_sources.get(src)
+                if prev is None or seen > prev:
+                    orphan_sources[src] = seen
+        for src, last_seen in orphan_sources.items():
+            _lh_s = round((now - last_seen).total_seconds(), 1)
+            radios.append({
+                "source": src,
+                "name": src,  # best-effort; enrichment in websocket.py adds device name
+                "connectable": False,
+                # HA dropped this scanner; only its cached readings
+                # remain (up to the BLE timeout, 4 h by default). It
+                # is listening only if it was heard just now.
+                "scanning": _lh_s < 120,
+                "scan_mode": None,
+                "requested_scan_mode": None,
+                "adapter": "",
+                "last_heard_s": _lh_s,
+            })
+        if orphan_sources:
+            diag["synthetic_radios"] = len(orphan_sources)
+
+        diag["unique_addresses"] = len(addr_best_age)
+        diag["unique_after_cap"] = len(kept)
+
+        return {
+            "radios": radios,
+            "advertisements": ads,
+            "diag": diag,
+        }
+    except Exception as e:
+        _quiet_error("ble:snapshot_rows")
+        _LOGGER.debug("BLE snapshot failed: %s", e)
+        return {"radios": [], "advertisements": [], "diag": {"ok": False, "errors": [str(e)]}}
+
+
 DATA_KEY = "bluetooth_live"
 
 # At most this many confirmed public addresses are kept (the oldest confirmed go first).

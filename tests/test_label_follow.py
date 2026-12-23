@@ -39,6 +39,7 @@ from custom_components.padspan_ha.const import (
 from custom_components.padspan_ha.merge_guard import MergeGuard
 from custom_components.padspan_ha.presence_coordinator import PresenceCoordinator
 from custom_components.padspan_ha.private_ble_resolver import PrivateBLEResolver
+from tests.conftest import executor_job
 
 A, B, C = "4A:00:00:00:00:01", "5B:00:00:00:00:02", "6C:00:00:00:00:03"
 PLACE = {"kit": -50.0, "off": -70.0, "hall": -82.0}
@@ -954,6 +955,10 @@ class _Labels:
     def all(self):
         return {k: {"label": v} for k, v in self.labels.items()}
 
+    def frozen(self):
+        """What the build reads off the loop: this, as nothing changes it during a test."""
+        return self
+
 
 class _Registry:
     def __init__(self):
@@ -976,6 +981,10 @@ class _Registry:
 
     def all_labeled(self):
         return {}
+
+    def frozen(self):
+        """What the build reads off the loop: this, as nothing changes it during a test."""
+        return self
 
 
 class _Store:
@@ -1002,7 +1011,8 @@ def _house(monkeypatch, *, links=None, labels=None, followed=(), points=(), pins
     settings = {"followed_addrs": list(followed), "mac_rotation_bridging": False}
     clock = {"t": NOON}
     hass = SimpleNamespace(data={}, states=SimpleNamespace(async_all=lambda *a: [], get=lambda e: None),
-                           config_entries=SimpleNamespace(async_entries=lambda *a: []))
+                           config_entries=SimpleNamespace(async_entries=lambda *a: []),
+                           async_add_executor_job=executor_job)
     hass.data[DOMAIN] = {
         DATA_SETTINGS: SimpleNamespace(data=settings, get=lambda k, d=None: settings.get(k, d)),
         DATA_OBJECTS: _Labels({A: "My Car"} if labels is None else labels),
@@ -1019,6 +1029,8 @@ def _house(monkeypatch, *, links=None, labels=None, followed=(), points=(), pins
         "radios": [{"source": s, "name": s} for s in PLACE],
         "advertisements": sorted([dict(a) for a in live["ads"]], key=lambda a: a["age_s"]),
         "diag": {"ok": True, "errors": []}})
+    # The build reads the cache on the loop and makes the snapshot after (#118).
+    bl.take_snapshot = lambda **kw: (lambda: bl.get_snapshot(**kw))
     resolver = PrivateBLEResolver(hass)
 
     async def _res(_h):
@@ -1124,8 +1136,10 @@ def test_nothing_that_stores_or_alerts_reads_a_link() -> None:
                and any(w in p.read_text(encoding="utf-8") for w in ("label_follow", "label_links", "label_link", "_label_links"))}
     # quiet_errors.py only lists the names of snapshot_builder.py's counted handlers (SITES). phone_report.py
     # reads how far a followed phone's link has moved, for the opt-in report's counts, and writes nothing.
+    # merge_guard.py reads the links' addresses so the build keeps the rows they show a name on listed
+    # (keeps_listed), and nothing else: its answer to the merges, the coordinator and Lost & Found has none.
     assert readers == {"snapshot_builder.py", "ws_objects.py", "ws_factory_reset.py", "websocket.py", "telemetry.py", "const.py",
-                       "quiet_errors.py", "phone_report.py"}
+                       "quiet_errors.py", "phone_report.py", "merge_guard.py"}
     for name in ("presence_coordinator.py", "calibration_store.py", "capture_store.py", "adaptive_store.py",
                  "device_registry.py", "object_store.py", "alert_store.py", "movement_store.py", "traceback_store.py",
                  "ws_follow.py", "sensor.py", "device_tracker.py", "ws_calibration.py", "ws_capture.py"):
@@ -1362,11 +1376,11 @@ def _guard_hass(followed):
 
 @pytest.mark.parametrize("followed", [A, A.lower(), f"ble:{A}", f"BLE:{A}"])
 def test_a_followed_device_is_guarded(followed) -> None:
-    assert MergeGuard(_guard_hass([followed]))({"key": f"ble:{A}", "address": A}) is True
+    assert MergeGuard(_guard_hass([followed])).looks_after({"key": f"ble:{A}", "address": A}) is True
 
 
 def test_anything_else_stays_free() -> None:
-    assert MergeGuard(_guard_hass([B]))({"key": f"ble:{A}", "address": A}) is False
+    assert MergeGuard(_guard_hass([B])).looks_after({"key": f"ble:{A}", "address": A}) is False
 
 
 @pytest.mark.asyncio

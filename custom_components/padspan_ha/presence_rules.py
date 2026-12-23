@@ -433,7 +433,7 @@ def carrier_of(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = Non
       - it is named as the person is, or as one of their trackers is.
 
     `persons`: Home Assistant's person states, read already by a caller that
-    must know the read worked (positioning_parked_outside keeps the answer);
+    asks for many devices (the parked things suggester, parked_things.py);
     otherwise read here, and a failed read is "nobody carries it".
     """
     if not isinstance(obj, dict):
@@ -484,19 +484,16 @@ def carrier_of(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = Non
     return None
 
 
-# ── May the outside verdict move it? (positioning_parked_outside) ─────────────
+# ── Does it look like a parked thing? The suggester only (positioning_parked_outside) ─
 #
-# The coverage rule says outside when no receiver hears a device well. That is
-# only worth trusting for a device whose own signal level is steady: one that
-# sends at a fixed power from where it was left, not one a body carries and
-# shades. A phone in a pocket inside, a person's or a visitor's, reads as faint
-# as a car's tag in the drive. So one rule, of three parts, decides what may be
-# moved Outside; a device it is unsure of is left as it was. And a faint spell
-# is a move only for a device that comes and goes (the coordinator's
-# _comes_and_goes: back from away, and not settled inside since, heard well
-# for longer than the coverage window: a car that drove in past the garage and
-# stayed on the driveway). A tag settled inside since, or never away, is
-# shielded where it is (a crate, a metal cabinet, a freezer), not parked.
+# What is moved Outside is what the owner chose (parked_things.py), nothing
+# else: whether a faint device is left where it is parked and carried by
+# nobody is not in its readings, and only the owner knows it. This guess is
+# shown to the owner as a suggestion to add or not, and never moves anything.
+# It looks for a device whose own signal level is steady: one that sends at a
+# fixed power from where it was left, not one a body carries and shades (a
+# phone in a pocket inside reads as faint as a car's tag in the drive), that
+# no person is linked to and nothing else places.
 
 # Fixed-power beacons and tags, as their own broadcast says (device_detail). Not a Find Hub tag: earbuds and
 # headphones send the same Find Hub frame, its flags encrypted, so a tag and a headset there can't be told apart.
@@ -543,10 +540,11 @@ def phone_app_beacons(hass: Any) -> set[tuple[str, str, str]]:
     return out
 
 
-def may_be_parked(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = None, *,
-                  phone_beacons: Any = (), guests: Any = (), placed_by_others: Any = (),
-                  persons: list[Any] | None = None) -> bool:
-    """May positioning_parked_outside move this device Outside? All three:
+def looks_parked(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = None, *,
+                 phone_beacons: Any = (), guests: Any = (), placed_by_others: Any = (),
+                 persons: list[Any] | None = None) -> bool:
+    """Does this device look like a parked thing, to suggest to the owner (parked_things.suggestions)? A suggestion
+    only: what is moved is what the owner chose. All three:
 
     (a) a steady-signal advertiser, by its own broadcast, never its name or
         the fields the screens are given (the one place positioning reads what
@@ -561,13 +559,8 @@ def may_be_parked(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = 
         (is_carried, of `persons` when given), and not a guest tag lent to
         visitors (`guests`: the keys Guests marks, guest_tags.tag_keys);
     (c) placed by nothing else: not a robovac's own beacon tag
-        (`placed_by_others`: addresses, upper case, robot_fleet.beacon_tags).
-        Cleaning and then docked faint under a bed, "comes and goes" already
-        leaves it (settled inside since). Kept for its own truth: where it is is
-        the robovac's own map's to say, and its Beacon program scores
-        PadSpan's place for the tag against that map; a docked tag that went
-        unheard past the away timeout and is heard faintly again came back
-        from away by its radio alone, and is still in the house.
+        (`placed_by_others`: addresses, upper case, robot_fleet.beacon_tags):
+        where it is is the robovac's own map's to say.
 
     Then, a safety net only: not named as a phone or a worn thing.
     """

@@ -33,6 +33,7 @@ from .const import (
     CRITIC_WARNING_ERROR_M,
 )
 from .bluetooth_live import get_bluetooth_live
+from .calibration_store import plan_quality
 from .quiet_errors import listing as _quiet_listing, note as _quiet_error
 from .ws_common import trim_if_enhanced_security, trims_for
 
@@ -724,32 +725,23 @@ async def ws_system_critics(hass: HomeAssistant, connection, msg) -> None:
 
     # ── 2. Per-Map Quality (LOO cross-validation) ─────────────────────────────
     per_map_quality: list[dict[str, Any]] = []
+    # Points kept in metres alone, on no plan (off every plan's picture, the robovac's, a pinned beacon's): no plan's
+    # row holds them, so Health says how many there are rather than leave them out unsaid.
+    _cal_data = getattr(calib, "data", None) if calib else None
+    metres_only_points = sum(1 for p in ((_cal_data.get("points") if isinstance(_cal_data, dict) else None) or [])
+                             if isinstance(p, dict) and not p.get("map_id"))
     if calib:
         try:
             maps_data = maps_store.list_maps() if maps_store else []
             await calib.async_prepare_model()     # its leave-one-out in the executor
-            model = calib.compute_model(maps_data)
-            cov_by_map = model.get("coverage_by_map", {})
-            map_name_lookup: dict[str, str] = {}
-            for m in maps_data:
-                map_name_lookup[m.get("id", "")] = m.get("name", m.get("id", ""))
-
-            for mid, cov in cov_by_map.items():
-                loo = cov.get("loo_accuracy")
-                map_name = map_name_lookup.get(mid, mid)
-                point_count = cov.get("point_count", 0)
-                entry = {
-                    "map_id": mid,
-                    "map_name": map_name,
-                    "point_count": point_count,
-                    "mean_error_m": loo["mean_error_m"] if loo else None,
-                    "max_error_m": loo["max_error_m"] if loo else None,
-                }
-                per_map_quality.append(entry)
+            # The rows Calibration → Model shows too (calibration_store.plan_quality).
+            per_map_quality = plan_quality(calib.compute_model(maps_data), maps_data)
+            for row in per_map_quality:
+                mid, map_name, point_count = row["map_id"], row["map_name"], row["point_count"]
 
                 # Generate critic if LOO error is high
-                if loo:
-                    err_m = loo.get("mean_error_m", 0)
+                if row["mean_error_m"] is not None:
+                    err_m = row["mean_error_m"]
                     if err_m >= CRITIC_CRITICAL_ERROR_M:
                         severity = "critical"
                     elif err_m >= CRITIC_WARNING_ERROR_M:
@@ -772,7 +764,7 @@ async def ws_system_critics(hass: HomeAssistant, connection, msg) -> None:
                         }, {"plan": map_name, "metres": round(float(err_m), 1)}),
                         "detail": (
                             f"Leave-one-out mean error {err_m:.2f} m, "
-                            f"worst {loo.get('max_error_m', 0):.2f} m, "
+                            f"worst {row['max_error_m']:.2f} m, "
                             f"from {point_count} calibration points."
                         ),
                         "go": {"to": "calibrate", "map_id": mid},
@@ -997,6 +989,7 @@ async def ws_system_critics(hass: HomeAssistant, connection, msg) -> None:
         "critics": critics,
         "confusion_matrix": confusion_matrix[:20],  # cap at 20 pairs
         "per_map_quality": per_map_quality,
+        "metres_only_points": metres_only_points,
         "scanner_critics": scanner_critics,
     })
 

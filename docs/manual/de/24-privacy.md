@@ -15,7 +15,7 @@ Liste, Feld für Feld, steht im README unter [Updates & Privacy](../../../README
 | **Lizenzprüfung** | `traks.ca` | Einmal am Tag, nur mit eingetragenem Lizenzschlüssel | Den Schlüssel, die Instanz-ID von Home Assistant, das Token dieses Zuhauses, die Version, den Namen des Zuhauses, ob der Nutzungsbericht an ist | Den Schlüssel entfernen |
 | **Nutzungsbericht** | `padspan.traks.ca` | Höchstens einmal am Tag, nur wenn du zustimmst | Zahlen, Versionen und Flags | Aus, solange du ihn nicht einschaltest |
 | **Tester-Anmeldung** | `padspan.traks.ca` | Nur wenn du **Send sign-up** drückst | Was du eintippst, und die Zeilen zur Einrichtung, die du angehakt lässt | Wird nie gesendet, außer du meldest dich an |
-| **Eine Einladung, die du einlöst** | `traks.ca` | Nur wenn du **Claim** oder **No thanks** drückst | Das Token der Einladung, und bei Claim die E-Mail-Adresse, die du eintippst | Nichts tun |
+| **Eine Einladung, die du einlöst** | `traks.ca` | Nur wenn du **Claim** oder **No thanks** drückst | Das Token der Einladung, und bei Claim die E-Mail-Adresse, die du eintippst, und die Instanz-ID von Home Assistant | Nichts tun |
 | **Gemeinsame Möbelbibliothek** | `padspan.traks.ca` | Nur solange sie an ist, wenn jemand sie nutzt | Suchen, die ID eines Stücks, das Rezept eines geteilten Stücks | Ab Werk aus |
 | **KI-Lesevorgänge** | Die KI hinter deinem eigenen AI Task | Nur wenn jemand einen startet | Ein Bild und PadSpans Anweisungen | Kein AI Task gewählt (die Voreinstellung) |
 | **Alarme** | Deine eigenen notify-Dienste (Handy-App, E-Mail) | Wenn ein Alarm auslöst | Den Text des Alarms und die Adresse der Seite, die er öffnet (bei einem Alarm aus Folgen mit der PadSpan-ID des Geräts, oder seiner Bluetooth-Adresse, wenn es keine ID hat; nie mit dem Bluetooth-Schlüssel eines Handys) | Keine Alarme einrichten |
@@ -92,13 +92,34 @@ wahlweise einen GitHub-Benutzernamen, einen Namen, Notizen, eine Zeitzone), dazu
 anonymen Berichte werden nur damit verknüpft, wenn du **Link my anonymous usage reports** anhakst.
 **Stop being a tester** löscht deine Anmeldung vom Server. Die Anmeldung braucht einen Administrator.
 
+padspan.traks.ca gibt deine E-Mail-Adresse und eine zufällige Kennung deiner Anmeldung an den
+Lizenzserver auf traks.ca weiter, der deinen Tester-Schlüssel ausstellt, und bewahrt diese Kennung und
+die Nummer, die der Lizenzserver deinem Schlüssel gibt, mit deiner Anmeldung auf, bis du kein Tester
+mehr bist. **Stop being a tester** gibt die Kennung, die Nummer des Schlüssels, den Zeitpunkt deiner
+Anmeldung und den deines Aufhörens weiter, damit nur der Schlüssel gekürzt wird, den deine Anmeldung
+bekommen hat, wenn du früher aufhörst ([Kapitel 25](25-padspan-pro.md)). Bevor du bestätigst, fragt es
+padspan.traks.ca, was das Aufhören bewirken würde; damit diese Fragen wenige bleiben, zählt der Server
+sie für jede Anmeldung und jeden UTC-Tag, unter einem Einweg-Code mit einem für diesen Tag neuen
+Zufallsschlüssel, und seine nächtliche Prüfung löscht die Zählung und den Schlüssel, sobald der Tag
+vorbei ist (eine Frage an einem späteren Tag ersetzt sie schon vorher).
+
 ## Einladungen
 
 Hin und wieder lädt der Entwickler einige Installationen, die den Bericht schicken, ein, etwas
 auszuprobieren, etwa ein Jahr Pro kostenlos. Die Einladung kommt in der Antwort auf den Bericht
 dieser Installation und erscheint als Karte. Nichts wird gesendet, außer du drückst einen Knopf:
 **Claim** schickt das Token und die E-Mail-Adresse, die du eintippst, damit dir der Schlüssel gemailt
-werden kann; **No thanks** schickt nur das Token.
+werden kann, und die Instanz-ID von Home Assistant (dieselbe, die die Lizenzprüfung schickt), damit der
+Lizenzserver die kostenlosen Angebote jedes Zuhauses zählen kann; **No thanks** schickt nur das Token.
+
+## Kostenlose Angebote
+
+Eine E-Mail-Adresse oder ein Zuhause bekommt höchstens 2 kostenlose Angebote hintereinander (den
+Testzeitraum, einen Tester-Schlüssel, das kostenlose Jahr einer Einladung, ein von Hand vergebenes
+kostenloses Jahr; [Kapitel 25](25-padspan-pro.md)). Um sie zu zählen, hält der Lizenzserver jedes
+kostenlose Angebot und jeden bezahlten Schlüssel fest: die E-Mail-Adresse, die Lizenz-ID, das Zuhause
+(ein Einweg-Hash der Instanz-ID von Home Assistant) und die Zeitpunkte, so lange, wie er die
+Lizenzdaten aufbewahrt.
 
 ## Die gemeinsame Möbelbibliothek
 

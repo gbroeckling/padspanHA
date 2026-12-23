@@ -721,7 +721,9 @@ async def test_snapshot_builds_are_timed_only_while_the_report_is_on(monkeypatch
         return {"source": "live"}
 
     monkeypatch.setattr(sb, "_build_live_snapshot", _build)
-    h = SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: SimpleNamespace(data={"telemetry_enabled": False})}})
+    from tests.conftest import background_task
+    h = SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: SimpleNamespace(data={"telemetry_enabled": False})}},
+                        async_create_background_task=background_task)
     await sb._live_snapshot(h)
     assert ps.window(h).hists["snap"].n == 0
     h.data[DOMAIN][DATA_SETTINGS].data["telemetry_enabled"] = True

@@ -103,7 +103,7 @@ it, and <code>&lt;sub-zone&gt;</code> for the sub-zone's name.</p>
 <table>
   <tr><td>Platform</td><td><code>device_tracker</code></td></tr>
   <tr><td>Unique id</td><td><code>padspan_ha__&lt;id&gt;__tracker</code></td></tr>
-  <tr><td>State</td><td>The room it is in, by its Home Assistant name (<code>Kitchen</code>). <code>not_home</code> once it has gone unheard for the away timeout. Before it has a room: Home Assistant's own <code>unknown</code>. <code>Outside</code> for a beacon or tag Parked things outside show as Outside put outside in a house with no outdoor area.</td></tr>
+  <tr><td>State</td><td>The room it is in, by its Home Assistant name (<code>Kitchen</code>). <code>not_home</code> once it has gone unheard for the away timeout. Before it has a room: Home Assistant's own <code>unknown</code>. <code>Outside</code> for a thing you chose for Parked things outside show as Outside, put outside in a house with no outdoor area.</td></tr>
   <tr><td>There</td><td>For each device you named in PadSpan: a Bluetooth address, a phone or watch named through its key (IRK), or an iBeacon. Attach it to a person in Home Assistant's Settings → People.</td></tr>
 </table>
 </div>
@@ -132,7 +132,7 @@ it, and <code>&lt;sub-zone&gt;</code> for the sub-zone's name.</p>
 <table>
   <tr><td>Platform</td><td><code>sensor</code></td></tr>
   <tr><td>Unique id</td><td><code>padspan_ha__&lt;id&gt;__area</code></td></tr>
-  <tr><td>State</td><td>The room it is in, by its Home Assistant name. <code>not_home</code> once away, <code>unknown</code> while it has no room. <code>Outside</code> for a beacon or tag Parked things outside show as Outside put outside in a house with no outdoor area.</td></tr>
+  <tr><td>State</td><td>The room it is in, by its Home Assistant name. <code>not_home</code> once away, <code>unknown</code> while it has no room. <code>Outside</code> for a thing you chose for Parked things outside show as Outside, put outside in a house with no outdoor area.</td></tr>
   <tr><td>There</td><td>For each named device, like the tracker.</td></tr>
 </table>
 </div>
@@ -150,12 +150,14 @@ it, and <code>&lt;sub-zone&gt;</code> for the sub-zone's name.</p>
   <tr><td><code>room_confidence</code></td><td>0 to 1: how much of the recent room vote agrees on this room.</td><td>no</td><td>yes</td></tr>
   <tr><td><code>rssi_margin_confidence</code></td><td>0 to 1: how far the winning room's signal is ahead of the next room's.</td><td>no</td><td>yes</td></tr>
   <tr><td><code>room_unsure</code></td><td>Only with <b>Mark a room as unsure when the signal is thin</b> on, and only while unsure: <code>few_scanners</code> (fewer than 3 receivers hear it) or <code>far_fingerprint</code> (no calibration point matches it well). The room is the one it had.</td><td>no</td><td>yes</td></tr>
+  <tr><td><code>floor_unsure</code></td><td><code>true</code> only while its floor is unsure (the screens' <b>Floor unsure</b>): the calibration points put it on another floor than the receivers do, or, with the signal map on, most of its room lies under or over rooms of the next floor that the map never measured and the receivers on that floor have heard it as well as those on its own at every poll for 45 seconds (until the first poll without that a minute or more after the last poll with it; never a robovac's beacon on the floor its robovac is linked to). The room is the one it has.</td><td>no</td><td>yes</td></tr>
   <tr><td><code>ibeacon_uuid</code></td><td>An iBeacon's UUID.</td><td>yes</td><td>no</td></tr>
   <tr><td><code>ibeacon_major</code></td><td>An iBeacon's major number.</td><td>yes</td><td>no</td></tr>
   <tr><td><code>ibeacon_minor</code></td><td>An iBeacon's minor number.</td><td>yes</td><td>no</td></tr>
   <tr><td><code>num_addresses</code></td><td>For a device whose address changes: how many addresses PadSpan has seen it use.</td><td>yes</td><td>yes</td></tr>
   <tr><td><code>all_addresses</code></td><td>For a device whose address changes: the first five of those addresses.</td><td>yes</td><td>no</td></tr>
   <tr><td><code>room_reason</code></td><td>Only with <b>Why This Room (Sensor Attribute)</b> on: why it is in this room. <code>votes_won</code>, <code>votes_needed</code> and <code>vote_window</code> (the room vote), <code>gate_active</code> (a jump to another room is held back until more polls agree), <code>current_room_bias</code> (the room was kept although another read slightly stronger), <code>source</code> (which step chose the room), <code>positioning</code> (that step's note), <code>top_room_scores</code> (the three best rooms) and <code>room_held</code> (shown through a short gap).</td><td>no</td><td>only <code>votes_won</code>, <code>votes_needed</code>, <code>vote_window</code>, <code>gate_active</code>, <code>current_room_bias</code>, <code>source</code>, <code>room_held</code></td></tr>
+  <tr><td><code>floor_unsure_or</code></td><td>With <code>floor_unsure</code>, where the signal map never measured: the rooms right above or below its room, each <code>floor_id</code> and <code>room</code>, that it may be in as well.</td><td>no</td><td>only <code>floor_id</code>, <code>room</code></td></tr>
 </table>
 </div>
 <h3 id="sensordevice_distance"><code>sensor.&lt;device&gt;_distance</code></h3>

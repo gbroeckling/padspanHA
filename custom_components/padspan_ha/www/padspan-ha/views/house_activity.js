@@ -22,7 +22,10 @@
  */
 
 const _q = new URL(import.meta.url).search;
-const { buildIsoSVG, fabricFrame, floorNameAtLevel, pointInPolygon } = await import(`./iso_lights.js${_q}`);
+const { buildIsoSVG, fabricFrame, floorNameAtLevel, pointInPolygon, relayBeacons } = await import(`./iso_lights.js${_q}`);
+// The frame's beacons, laid out again where they show at another size than the last frame's (Traceback, after each
+// frame): the size it measures is the next frame's (hs.beaconMemo.ppu, renderHouseFrame).
+export { relayBeacons };
 const { gatherLights, ensureLightsRegistry, lightIsTouched, atlasLookFromSettings, atlasIsoLookOpts, lightsHostForTier,
         sunElevationDeg, ambientFromElevation, sunAmbient, withoutZigbeeDuplicates } = await import(`./lights_map.js${_q}`);
 const { airQualityBadness, airQualityWord, AIR_QUALITY_CLASSES, isAirQualityEntity, readingNeedsPlacement } =
@@ -638,6 +641,9 @@ export function renderHouseFrame(ctx, hs, frames, frameIdx, beaconOpts, onRegist
   return buildIsoSVG(look.model, byRoom, hiddenOnMap, focusZ, floorGap, horizGap, lightsByEid, !!reg.loading, floors, {
     ...atlasIsoLookOpts(look, ambient),
     beacons: beaconsForFrame(frames, frameIdx, model, beaconOpts),
+    // Laid out once, for the size the last frame showed at (relayBeacons writes it in hs.beaconMemo.ppu), as they
+    // were drawn in the last frame.
+    beaconPx: hs.beaconMemo?.ppu || 0, beaconMemo: hs.beaconMemo || (hs.beaconMemo = {}),
     // No restart gate: the timeline already keeps a restart's or a
     // reconnect's row at the real change's time (buildStateTimeline), and
     // the gate silenced real motion in the minutes after a boot — and a

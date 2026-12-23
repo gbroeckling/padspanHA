@@ -34,6 +34,8 @@
 // was. Nothing here runs at rest: a person's move is a CSS transition.
 
 const TRACKED = await import(`./live_aboard_tracked.js${new URL(import.meta.url).search}`);
+// Where names go (marker_groups.js placeNames): tags' names off each other, rooms' names off the tags.
+const MG = await import(`./marker_groups.js${new URL(import.meta.url).search}`);
 const PIECES = await import(`./live_aboard_pieces.js${new URL(import.meta.url).search}`);
 // Who is in which room, as text for screen readers (map_text.js). If it can't
 // load, the map is as it was, with no hidden text.
@@ -287,7 +289,10 @@ function createLiveLayer(slot){
       it.parts.dot = svgEl("circle", { cx: 0, cy: 0, r: 4, fill: TAG, stroke: "#0a1a12", "stroke-width": 1.2 });
       it.parts.name = svgEl("text", { x: 0, y: -8, "text-anchor": "middle", "font-family": "system-ui,sans-serif", "font-size": 9, "font-weight": 600,
                                       fill: TAG, "paint-order": "stroke", stroke: "#0a1a12", "stroke-width": 2.2, "stroke-linejoin": "round", "pointer-events": "none" });
-      n.append(it.parts.ring, it.parts.dot, it.parts.name);
+      // The thin line back to the dot from a name that had to stand off it (clearNames); hidden while it touches the dot.
+      it.parts.leader = svgEl("line", { x1: 0, y1: 0, x2: 0, y2: 0, stroke: TAG, "stroke-opacity": 0.7, "stroke-width": 0.8, "stroke-linecap": "round", "pointer-events": "none" });
+      it.parts.leader.style.display = "none";
+      n.append(it.parts.ring, it.parts.leader, it.parts.dot, it.parts.name);
       // The robot vacuum: how far its clean has got, a small pill to the right of its dot (hidden while it isn't
       // cleaning: wantedOf's badge is null then).
       if (TRACKED.isVacuumKey(w.key)) {
@@ -417,27 +422,52 @@ function createLiveLayer(slot){
     // As drawn: on a floor on the map and in sight (the floor focus).
     tell(wants.filter(w => keep.has(w.key) && items.has(w.key) && items.get(w.key).g.style.display !== "none"));
   }
-  // A room's name is never under a badge or a tag's name (the owner, 2026-11-21: "WALK-IN CLOSET" under
-  // Sam's badge, "LIVING ROOM" under "Jordan · Guest"). The drawing says where each name can stand in its
-  // room (d.names, iso_lights.js opts.labelSpots: its own spot first, and its letters' half size): a name
-  // one of them covers goes to the first spot none covers and no other name is on, and back to its own once
-  // that is free again. Its tap box goes with it.
+  // A tag's name is never on another's, and a room's name never under a badge or a tag's name (the owner,
+  // 2026-11-21: "WALK-IN CLOSET" under Sam's badge, "LIVING ROOM" under "Jordan · Guest"; 2026-12-22: tags a step
+  // apart each keep their own name). One placer for both (marker_groups.js placeNames). A tag's name stands over its
+  // dot; where it would be on another tag's name or a marker, it goes to another side of its dot, or further out
+  // with a thin line back to it. Then the rooms' names: the drawing says where each can stand in its room (d.names,
+  // iso_lights.js opts.labelSpots: its own spot first, and its letters' half size): a name one of the markers or
+  // tags' names covers goes to the first spot none covers and no other name is on, and back to its own once that is
+  // free again. Its tap box goes with it. On a wall the tags' names are as big as its label scale makes the rooms'.
   function clearNames(){
-    if (!svg || typeof svg.querySelectorAll !== "function" || !d || !(d.names instanceof Map)) return;
-    // [z, x0, y0, x1, y1]: what is drawn on top of the names, as it stands now, with a little room around it.
-    const over = [];
+    if (!svg || typeof svg.querySelectorAll !== "function" || !d) return;
+    const k = Number(d.labelScale) > 1 ? Math.min(6, Number(d.labelScale)) : 1;
+    // What is drawn on top of the names, as it stands now, with a little room around it (marks: the tags' own dots as
+    // they are, for the tags' names); then each tag's name.
+    const over = [], marks = [], tags = [];
+    const box = (z, x0, y0, x1, y1, list = over) => list.push({ z, x0, y0, x1, y1 });
     for (const it of items.values()) {
       if (!it.at || it.g.style.display === "none") continue;
       const [x, y] = it.at, z = it.m[2];
-      if (it.kind === "person") over.push([z, x - 11, y - 11, x + 11, y + 11]);
-      else if (it.kind === "scanner") over.push([z, x - 6, y - 6, x + 6, y + 6]);
+      if (it.kind === "person") { box(z, x - 11, y - 11, x + 11, y + 11); box(z, x - 8, y - 8, x + 8, y + 8, marks); }
+      else if (it.kind === "scanner") { box(z, x - 6, y - 6, x + 6, y + 6); box(z, x - 3.5, y - 3.5, x + 3.5, y + 3.5, marks); }
       else {
-        over.push([z, x - 6.5, y - 6.5, x + 6.5, y + 6.5]);
+        box(z, x - 6.5, y - 6.5, x + 6.5, y + 6.5);
+        box(z, x - 4, y - 4, x + 4, y + 4, marks);
+        if (it.badgeW) for (const L of [over, marks]) box(z, x + 5, y - 7, x + 7 + it.badgeW, y + 7, L);   // the robovac's clean-so-far pill
         const n = it.parts.name ? it.parts.name.textContent.length : 0;
-        if (n) over.push([z, x - n * 2.6 - 2.5, y - 16.5, x + n * 2.6 + 2.5, y - 4]);   // 9 px type, its baseline 8 above the dot
-        if (it.badgeW) over.push([z, x + 5, y - 7, x + 7 + it.badgeW, y + 7]);              // the robot's clean-so-far pill
+        if (n) {
+          // 9 px type (times the wall's scale), its box from 4 over the dot: where it always stood, first.
+          const hw = (n * 2.6 + 2.5) * k, hh = 6.25 * k;
+          tags.push({ it, z, x, y, hw, hh, spots: MG.nameSpots(x, y, 4, hw, hh, 0) });
+        }
       }
     }
+    const tagAt = MG.placeNames(tags, marks);
+    tags.forEach((T, i) => {
+      const [nx, ny, step] = tagAt[i].at, P = T.it.parts;
+      P.name.setAttribute("x", (nx - T.x).toFixed(1));
+      P.name.setAttribute("y", (ny - T.y + 2.25 * k).toFixed(1));
+      if (Number(P.name.getAttribute("font-size")) !== 9 * k) { P.name.setAttribute("font-size", 9 * k); P.name.setAttribute("stroke-width", 2.2 * k); }
+      const ln = step > 0 ? MG.leaderOf(T.x, T.y, 4, nx, ny, T.hw, T.hh) : null;
+      if (P.leader) {
+        P.leader.style.display = ln ? "" : "none";
+        if (ln) ["x1", "y1", "x2", "y2"].forEach((a, j) => P.leader.setAttribute(a, (ln[j] - (j % 2 ? T.y : T.x)).toFixed(1)));
+      }
+      box(T.z, nx - T.hw, ny - T.hh, nx + T.hw, ny + T.hh);
+    });
+    if (!(d.names instanceof Map)) return;
     // A name drawn over its room's markers (g.lroom-name: no spot in the room was clear) goes with its tap box.
     const over2 = new Map();
     for (const g of svg.querySelectorAll("g.lroom-name")) over2.set(`${g.getAttribute("data-z")}|${g.getAttribute("data-room")}`, g);
@@ -445,24 +475,18 @@ function createLiveLayer(slot){
     for (const g of svg.querySelectorAll("g.lroom")) {
       const key = `${g.getAttribute("data-z")}|${g.getAttribute("data-room")}`, n = d.names.get(key);
       if (!n || !n.spots.length) { for (const x of [g, over2.get(key)]) if (x) x.removeAttribute("transform"); continue; }
-      names.push({ gs: [g, over2.get(key)].filter(Boolean), z: Number(g.getAttribute("data-z")), spots: n.spots, hw: n.ink[0], hh: n.ink[1], at: n.spots[0] });
+      names.push({ gs: [g, over2.get(key)].filter(Boolean), z: Number(g.getAttribute("data-z")), spots: n.spots, hw: n.ink[0], hh: n.ink[1] });
     }
-    // How much of a box is under the name at (x, y): 0 when they do not meet.
-    const area = (b, x, y, hw, hh) => Math.max(0, Math.min(b[2], x + hw) - Math.max(b[0], x - hw)) * Math.max(0, Math.min(b[3], y + hh) - Math.max(b[1], y - hh));
-    for (const N of names) {
-      // Each spot: what of the badges and tags' names it is under, and never on another name. The first
-      // spot nothing covers, else the one covered least (a narrow room where someone stands on every spot).
-      const under = ([x, y]) => over.reduce((a, o) => a + (o[0] === N.z ? area([o[1], o[2], o[3], o[4]], x, y, N.hw, N.hh) : 0), 0)
-        + (names.some(M => M !== N && M.z === N.z && area([M.at[0] - M.hw, M.at[1] - M.hh, M.at[0] + M.hw, M.at[1] + M.hh], x, y, N.hw, N.hh) > 0) ? 1e9 : 0);
-      let best = N.spots[0], least = Infinity;
-      for (const p of N.spots) { const u = under(p); if (u < least) { least = u; best = p; } if (!u) break; }
-      N.at = best;
-      const dx = N.at[0] - N.spots[0][0], dy = N.at[1] - N.spots[0][1];
+    // Each spot: what of the badges and tags' names it is under, and never on another name. The first spot nothing
+    // covers, else the one covered least (a narrow room where someone stands on every spot).
+    const nameAt = MG.placeNames(names, over);
+    names.forEach((N, i) => {
+      const dx = nameAt[i].at[0] - N.spots[0][0], dy = nameAt[i].at[1] - N.spots[0][1];
       for (const g of N.gs) {
         if (dx || dy) g.setAttribute("transform", `translate(${dx.toFixed(1)} ${dy.toFixed(1)})`);
         else g.removeAttribute("transform");
       }
-    }
+    });
   }
   return {
     /**
@@ -471,6 +495,7 @@ function createLiveLayer(slot){
      * states, file (the 3D file: each person's figure), people, tags,
      * carries (settings.atlas_3d_carries: what each person carries),
      * names (the drawing's labelSpots: where each room name can stand),
+     * labelScale (a wall's: the tags' names grow with it; 1 elsewhere),
      * tell (the host's Tell a person, {open(person), card(person, el)}, or none),
      * scanners (false: no scanner squares, as with the device codes hidden),
      * hideNames, focused(z), outdoor(fid),

@@ -25,10 +25,11 @@ import pytest
 
 from custom_components.padspan_ha import low_memory
 from custom_components.padspan_ha.bluetooth_live import BluetoothLive, _Adv
-from custom_components.padspan_ha.const import DATA_SETTINGS, DOMAIN
+from custom_components.padspan_ha.const import DATA_MODEL, DATA_SETTINGS, DOMAIN
 from custom_components.padspan_ha.device_registry import _EPHEMERAL_MAX, DeviceRegistry
 from custom_components.padspan_ha.findmy import _payload_bytes, parse_findmy
 from custom_components.padspan_ha.lost_and_found_store import LostAndFoundStore
+from custom_components.padspan_ha.merge_guard import kept_keys
 from custom_components.padspan_ha.presence_coordinator import (
     _BACKGROUND_AGE_S,
     is_background_object,
@@ -76,30 +77,45 @@ def _registry() -> DeviceRegistry:
 
 # ── which objects the pipeline skips ──────────────────────────────────────────
 
+NONE = frozenset()
+
+
+def _kept(pins=(), followed=()) -> frozenset:
+    hass = MagicMock()
+    model = MagicMock()
+    model.beacon_positions_m.return_value = {k: {} for k in pins}
+    hass.data = {DOMAIN: {DATA_SETTINGS: _Settings({"followed_addrs": list(followed)}), DATA_MODEL: model}}
+    return kept_keys(hass)
+
+
 class TestIsBackground:
     def test_an_unidentified_device_not_heard_for_a_minute_is_background(self):
-        assert is_background_object(ble_object("ble:A", _mac(1), age_s=OLD), {}, set())
+        assert is_background_object(ble_object("ble:A", _mac(1), age_s=OLD), NONE)
 
     def test_a_device_on_the_air_is_not(self):
-        assert not is_background_object(ble_object("ble:A", _mac(1), age_s=2.0), {}, set())
+        assert not is_background_object(ble_object("ble:A", _mac(1), age_s=2.0), NONE)
 
     def test_someones_object_never_is(self):
         for extra in ({"user_label": "Keys"}, {"identified": True}):
-            assert not is_background_object(ble_object("ble:A", _mac(1), age_s=OLD, **extra), {}, set())
+            assert not is_background_object(ble_object("ble:A", _mac(1), age_s=OLD, **extra), NONE)
         irk = {"key": "irk:1", "kind": "private_ble", "age_s": OLD}
-        assert not is_background_object(irk, {}, set())
+        assert not is_background_object(irk, NONE)
 
     def test_pinned_and_followed_never_are(self):
         obj = ble_object("ble:" + _mac(1), _mac(1), age_s=OLD)
-        assert not is_background_object(obj, {"ble:" + _mac(1): {}}, set())
-        assert not is_background_object(obj, {}, {_mac(1)})
-        assert not is_background_object(obj, {}, {("ble:" + _mac(1)).upper()})
+        assert not is_background_object(obj, _kept(pins=["ble:" + _mac(1)]))
+        assert not is_background_object(obj, _kept(followed=[_mac(1)]))
+        assert not is_background_object(obj, _kept(followed=[("ble:" + _mac(1)).upper()]))
+        assert is_background_object(obj, _kept(pins=["ble:" + _mac(2)], followed=[_mac(3)]))
+
+    def test_nothing_is_while_the_stores_could_not_be_read(self):
+        assert not is_background_object(ble_object("ble:A", _mac(1), age_s=OLD), None)
 
     def test_only_radio_objects_with_an_age(self):
-        assert not is_background_object({"key": "entity:x", "kind": "entity", "age_s": OLD}, {}, set())
-        assert not is_background_object(ble_object("ble:A", _mac(1)), {}, set())
+        assert not is_background_object({"key": "entity:x", "kind": "entity", "age_s": OLD}, NONE)
+        assert not is_background_object(ble_object("ble:A", _mac(1)), NONE)
         ib = {"key": "ibeacon:u:1:2", "kind": "ibeacon", "age_s": OLD}
-        assert is_background_object(ib, {}, set())
+        assert is_background_object(ib, NONE)
 
 
 class TestThePollSkipsBackgroundObjects:
@@ -199,26 +215,32 @@ class TestLostAndFoundKeepsOnlySomeonesObjects:
 
     def test_the_strangers_older_versions_kept_are_cleared_once(self):
         lf = _lf()
-        keys = {n: "ble:" + _mac(n) for n in range(1, 7)}
+        keys = {n: "ble:" + _mac(n) for n in range(1, 8)}
         lf.records = {k: {"room": "Hall", "ts": 1.0, "padspan_id": f"ps_{n:012x}"} for n, k in keys.items()}
         lf.records["ibeacon:u:1:2"] = {"room": "Hall", "ts": 1.0}
         lf.records["irk:abc"] = {"room": "Hall", "ts": 1.0}
+        labels = {_mac(1): {"label": "Keys"}}
         obj_store = MagicMock()
-        obj_store.get_label.side_effect = lambda mac: "Keys" if mac == _mac(1) else None
+        obj_store.all.return_value = labels
+        obj_store.get.side_effect = labels.get
+        saved = {keys[2]: "ps_bag", f"ps_{3:012x}": f"ps_{3:012x}"}
         dev_reg = MagicMock()
-        dev_reg.get_label_by_key.side_effect = lambda k: "Bag" if k == keys[2] else None
-        dev_reg.get.side_effect = lambda pid: {"label": None} if pid == f"ps_{3:012x}" else None
-        dev_reg.resolve.return_value = None
+        dev_reg.index_keys.return_value = [keys[2]]
+        dev_reg.resolve.side_effect = saved.get
+        dev_reg.get.side_effect = lambda pid: {"label": None} if pid in saved.values() else None
         hass = _hass({"followed_addrs": [_mac(4)]})
-        hass.data[DOMAIN]["object_store"] = obj_store
-        from custom_components.padspan_ha.const import DATA_DEVICE_REGISTRY, DATA_OBJECTS
+        from custom_components.padspan_ha.const import DATA_CALIBRATION, DATA_DEVICE_REGISTRY, DATA_OBJECTS
         hass.data[DOMAIN][DATA_OBJECTS] = obj_store
         hass.data[DOMAIN][DATA_DEVICE_REGISTRY] = dev_reg
+        hass.data[DOMAIN][DATA_CALIBRATION] = MagicMock(data={"points": [{"device_id": keys[7]}]})
+        hass.data[DOMAIN][DATA_MODEL] = MagicMock(**{"beacon_positions_m.return_value": {}})
         live = [ble_object(keys[5], _mac(5), identified=True)]
         _prune_lost_and_found_strangers(hass, lf, live)
-        # 1 labelled, 2 registry label, 3 registered, 4 followed, 5 identified
-        # in the list now; 6 nobody's. Non-MAC keys are never touched.
-        assert set(lf.records) == {keys[n] for n in range(1, 6)} | {"ibeacon:u:1:2", "irk:abc"}
+        # 1 labelled, 2 saved in the registry, 3 recorded for a saved device,
+        # 4 followed, 5 identified in the list now, 7 a calibration point's
+        # (MergeGuard: every store that looks after a device); 6 nobody's.
+        # Non-MAC keys are never touched.
+        assert set(lf.records) == {keys[n] for n in (1, 2, 3, 4, 5, 7)} | {"ibeacon:u:1:2", "irk:abc"}
         _prune_lost_and_found_strangers(hass, lf, [])       # once per start
         lf.records[keys[6]] = {"room": "Hall", "ts": 1.0}
         _prune_lost_and_found_strangers(hass, lf, [])
@@ -398,8 +420,9 @@ class TestSnapshotBuildDiagnostics:
         monkeypatch.setattr(SB, "record_duration", lambda h, m, ms: seen.append((m, ms)))
         await house.poll(0, [])
         # 0.38.133: inside "ha", its parts and its CPU time.
+        # #118: and how long the build held the event loop, last.
         assert [m for m, _ in seen if m.startswith("snap_")] == ["snap_ble", "snap_ha_areas", "snap_ha_tags", "snap_ha", "snap_ha_cpu",
-                                        "snap_ha_radios", "snap_objects", "snap_enrich"]
+                                        "snap_ha_radios", "snap_objects", "snap_enrich", "snap_loop"]
         assert all(ms >= 0 for _, ms in seen)
 
 
@@ -477,8 +500,9 @@ class TestBermudaTagAddresses:
         calls.clear()
         snap = await __import__("custom_components.padspan_ha.snapshot_builder",
                                 fromlist=["x"])._build_live_snapshot(house.hass)
-        # the main pass + ONE shared fuzzy pass, not one per missing tag
-        assert len(calls) == 2
+        # Every state read once, on the loop (_HaView, #118); the main pass and
+        # ONE shared fuzzy pass walk that, never one walk per missing tag.
+        assert len(calls) == 1
         tags = {t["entity_id"] for t in snap["tags"]}
         assert "sensor.my_cat_room_sensor" in tags               # fuzzy match still found
         assert snap["raw_counts"]["saved_entities_missing"] == 3   # dog, keys, fox

@@ -100,6 +100,7 @@ _DATA_UNSUB = "_flood_latch_unsub"
 _DATA_UNSUB_REGISTRY = "_flood_latch_unsub_registry"
 _DATA_UNSUB_STARTED = "_flood_latch_unsub_started"
 _DATA_LOCK = "_flood_latch_lock"
+_DATA_SAYING = "_flood_latch_saying"      # the sensors whose first notice is being said right now
 # The first check after a start that finds no reading (unavailable/unknown)
 # waits this long once: ESPHome and MQTT sensors say unavailable for a few
 # seconds after Home Assistant has started (review of issue #112).
@@ -143,6 +144,7 @@ def _new_record(st: Any, now: float, state: Any = None) -> dict[str, Any]:
         rec["name"] = attrs["friendly_name"]
     if _notify_on(st):
         rec["notified"] = True
+        rec["said"] = ""            # the first notice still to say (_async_first_notice)
     return rec
 
 
@@ -190,8 +192,62 @@ async def _async_latch(hass: HomeAssistant, entity_id: str, state: Any = None) -
             await _async_latch(hass, entity_id, state)
         return
     if rec.get("notified"):
-        await _async_say(hass, entity_id, "latched", now)
+        await _async_first_notice(hass, entity_id, rec["triggered_at"])
     _schedule_end(hass, entity_id, rec)
+
+
+def _first_due(rec: Any) -> bool:
+    """Its first notice is still to reach a target: still to say (said ""), or only Home Assistant's own notification
+    took it (said "shown"), on an alarm still showing. A record from before "said" has none: said as it was then."""
+    return (isinstance(rec, dict) and bool(rec.get("notified")) and rec.get("said") in ("", "shown")
+            and rec.get("end_said") is not True and is_active(rec))
+
+
+async def _async_first_notice(hass: HomeAssistant, entity_id: str, triggered_at: Any) -> None:
+    """The alarm's first notice, said once to the Follow targets. Not before Home Assistant has finished starting
+    (presence_coordinator.ha_started): its start (async_setup_flood_latch's _started) says it then. "said" keeps what
+    happened, so a restart says nothing twice: "sent" a target took it; "shown" only Home Assistant's own notification
+    did, and it is said again to the same targets when one may take it (the next start, a notify entity coming up:
+    _on_notify_up), until one does. Nobody could see it, not even there: "notified" taken back, so no clear is said
+    for an alarm nobody was told of (one shown before stays shown)."""
+    from .presence_coordinator import ha_started  # noqa: PLC0415
+    if not ha_started(hass):
+        return
+    dom = hass.data[DOMAIN]
+    st = dom[DATA_SETTINGS]
+    lock = dom.setdefault(_DATA_LOCK, asyncio.Lock())
+    saying = dom.setdefault(_DATA_SAYING, set())
+    async with lock:
+        rec = (st.data.get("flood_latches") or {}).get(entity_id)
+        if entity_id in saying or not _first_due(rec) or rec.get("triggered_at") != triggered_at:
+            return
+        was = rec.get("said")
+        saying.add(entity_id)
+    try:
+        said = await _async_say(hass, entity_id, "latched", triggered_at)
+    finally:
+        saying.discard(entity_id)
+    if said not in ("sent", "shown") and was == "shown":
+        return
+    async with lock:
+        latches = dict(st.data.get("flood_latches") or {})
+        now = latches.get(entity_id)
+        if not (isinstance(now, dict) and now.get("triggered_at") == triggered_at and now.get("notified")):
+            return
+        if said in ("sent", "shown") and now.get("said") == said:
+            return                  # shown again, as it was: nothing to write
+        latches[entity_id] = ({**now, "said": said} if said in ("sent", "shown")
+                              else {k: v for k, v in now.items() if k not in ("notified", "said")})
+        await st.async_set(flood_latches=latches)
+
+
+def _say_first_notices(hass: HomeAssistant, only_shown: bool = False) -> None:
+    """Each alarm whose first notice is still to reach a target (_first_due) says it now; `only_shown`: only those
+    Home Assistant's own notification took."""
+    st = (hass.data.get(DOMAIN) or {}).get(DATA_SETTINGS)
+    for eid, rec in list((((getattr(st, "data", None) or {}).get("flood_latches")) or {}).items()):
+        if _first_due(rec) and (rec.get("said") == "shown" or not only_shown):
+            hass.async_create_task(_async_first_notice(hass, eid, rec.get("triggered_at")))
 
 
 # ── The phone notification (emergency_notify, on by default, 2026-11-22) ────
@@ -204,9 +260,16 @@ async def _async_latch(hass: HomeAssistant, entity_id: str, state: Any = None) -
 # alerts go (alert_store.follow_alert_targets), through the same dispatch
 # (presence_coordinator.async_send_follow_notice); with no Follow target set,
 # the auto-pick a Follow alert with no target uses: a mail notify first, else
-# the first notify target Home Assistant has; with none at all, nothing is
-# sent and the log says so. The latch record keeps "notified" (the first
-# notice went) and "end_said" (the clear went), so a restart says nothing twice.
+# the first notify target Home Assistant has. When none of them could take it
+# (unavailable, refused, gone, or none at all), Home Assistant's own
+# notification shows it, and the log says why. The latch record keeps
+# "notified" (someone can see the first notice: taken back when not even that
+# went), "said" (what the first notice did: "" not yet, "shown" only Home
+# Assistant's notification, "sent" a target) and "end_said" (the clear went),
+# so a restart says nothing twice. No notice is judged before Home Assistant
+# has finished starting (presence_coordinator.ha_started); a first notice that
+# was only shown is said to the same targets at the next start or when a
+# notify entity comes up, until one takes it (_async_first_notice).
 
 _DATA_TIMERS = "_flood_latch_timers"
 _ALARM_WORD = {"moisture": "Leak alarm", "smoke": "Smoke alarm", "gas": "Gas alarm",
@@ -260,18 +323,20 @@ def notice(hass: HomeAssistant, entity_id: str, what: str, ts: float, rec: Any =
             "If the sensor goes off again, that is a new alarm.")
 
 
-async def _async_say(hass: HomeAssistant, entity_id: str, what: str, ts: float, rec: Any = None) -> bool:
-    """Send one notice to every Follow alert target; True if one went."""
+async def _async_say(hass: HomeAssistant, entity_id: str, what: str, ts: float, rec: Any = None) -> str:
+    """Send one notice to every Follow alert target, else to Home Assistant's own notifications: what
+    presence_coordinator.async_send_follow_notice answers ("sent", "shown", "later"), "" if nobody can see it."""
     try:
         title, message = notice(hass, entity_id, what, ts, rec)
         from .alert_link import atlas_page  # noqa: PLC0415
         from .alert_store import follow_alert_targets  # noqa: PLC0415
         from .presence_coordinator import async_send_follow_notice  # noqa: PLC0415
-        return await async_send_follow_notice(hass, follow_alert_targets(hass) or [("", "")], title, message,
-                                              "Emergency alarm notice", atlas_page(hass))
+        return str(await async_send_follow_notice(hass, follow_alert_targets(hass) or [("", "")], title, message,
+                                                  "Emergency alarm notice", atlas_page(hass),
+                                                  notification_id=f"padspan_ha_alarm_{entity_id}") or "")
     except Exception:  # noqa: BLE001 — a notice must never stop the latch
         _quiet_error("flood_latch:notify")
-        return False
+        return ""
 
 
 def _cancel_end(hass: HomeAssistant, entity_id: str) -> None:
@@ -382,7 +447,7 @@ async def _async_ended(hass: HomeAssistant, entity_id: str, triggered_at: Any, *
         await _async_say(hass, entity_id, say, time.time())
     if new_rec is not None:
         if new_rec.get("notified"):
-            await _async_say(hass, entity_id, "latched", new_rec["triggered_at"])
+            await _async_first_notice(hass, entity_id, new_rec["triggered_at"])
         _schedule_end(hass, entity_id, new_rec)
 
 
@@ -527,6 +592,9 @@ def panel_latches(hass: HomeAssistant, latches: Any) -> dict[str, Any]:
 @ha_callback
 def _on_state_changed(hass: HomeAssistant, event: Event) -> None:
     new_state = event.data.get("new_state")
+    if new_state is not None and new_state.entity_id.startswith("notify."):
+        _on_notify_up(hass, event)
+        return
     if new_state is None or new_state.state not in ("on", "off"):
         return
     if not new_state.entity_id.startswith("binary_sensor."):
@@ -561,6 +629,16 @@ def _on_state_changed(hass: HomeAssistant, event: Event) -> None:
             bump(hass, "leak_skipped_weather_platform")
         return
     hass.async_create_task(_async_latch(hass, eid, new_state))
+
+
+def _on_notify_up(hass: HomeAssistant, event: Event) -> None:
+    """A notify entity that comes up (from unavailable, or new) may take what only Home Assistant's own notification
+    showed: each such alarm's first notice is said again to its targets (_say_first_notices)."""
+    if getattr(event.data.get("old_state"), "state", "unavailable") != "unavailable":
+        return
+    if getattr(event.data.get("new_state"), "state", "unavailable") == "unavailable":
+        return
+    _say_first_notices(hass, only_shown=True)
 
 
 @ha_callback
@@ -693,6 +771,9 @@ def async_setup_flood_latch(hass: HomeAssistant) -> None:
                 # The no-reading wait only for a check due now, at the start;
                 # one due days later finds its sensor long since reporting.
                 _schedule_end(hass, eid, rec, after_start=not is_active(rec))
+        # Every first notice still to reach a target: one asked while Home Assistant started, one a stop came
+        # before, one only its own notification took. Its targets have loaded now.
+        _say_first_notices(hass)
     dom[_DATA_UNSUB_STARTED] = ha_start.async_at_started(hass, _started)
 
 

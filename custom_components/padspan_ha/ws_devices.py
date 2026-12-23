@@ -182,7 +182,43 @@ async def ws_device_registry_delete(hass: HomeAssistant, connection, msg) -> Non
         connection.send_error(msg["id"], "not_found", "That device isn't known to PadSpan any more.")
         return
     await dev_reg.async_delete(pid)
+    # Chosen as a parked thing under this ID (parked_things.py): the choice goes with the device.
+    st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+    if st is not None and isinstance(st.data.get("parked_things"), dict):
+        from .parked_things import forget_pid  # noqa: PLC0415
+        kept = forget_pid(st.data["parked_things"], pid)
+        if kept != st.data["parked_things"]:
+            await st.async_set(parked_things=kept)
     connection.send_result(msg["id"], {"ok": True, "padspan_id": pid})
+
+
+@websocket_api.websocket_command({"type": "padspan_ha/parked_things"})
+@websocket_api.async_response
+@trim_if_enhanced_security
+async def ws_parked_things(hass: HomeAssistant, connection, msg) -> None:
+    """Parked things outside (positioning_parked_outside): the house's own Bluetooth devices that may be chosen as
+    parked things (parked_things.house_things), each with whether it is chosen, whether it looks like a parked thing (the
+    suggester, parked_things.suggestions: shown, never used to move anything) and whether it is outside now; and a
+    chosen thing PadSpan does not list now, so it can be taken off. Reads only; the choice is saved by settings_set."""
+    from . import parked_things as P  # noqa: PLC0415
+    coord = hass.data.get(DOMAIN, {}).get("presence_coordinator")
+    data = getattr(coord, "data", None)
+    data = data if isinstance(data, dict) else {}
+    st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+    picks = P.clean(((st.data if st else None) or {}).get("parked_things"))
+    things = P.house_things(data)
+    try:
+        suggested = P.suggestions(hass, things, data, picks)
+    except Exception:  # noqa: BLE001 - no suggestions this time; the list and the choice stand
+        _quiet_error("parked_things:suggest")
+        suggested = set()
+    out = [{"key": str(o["key"]), "padspan_id": o.get("padspan_id") or "",
+            "name": str(o.get("user_label") or o.get("private_ble_name") or o.get("name") or o["key"]),
+            "chosen": P.is_chosen(o, picks), "suggested": o["key"] in suggested, "outside": bool(o.get("outside"))}
+           for o in things]
+    out += [{"key": k, "padspan_id": pid, "name": k, "chosen": True, "suggested": False, "outside": False}
+            for k, pid in picks.items() if not any(P.is_chosen(o, {k: pid}) for o in things)]
+    connection.send_result(msg["id"], {"things": out})
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/espresense_companion_import"})
