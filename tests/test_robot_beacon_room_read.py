@@ -1033,12 +1033,20 @@ async def test_with_robovac_2_reading_small_rooms_robovac_1s_still_by_the_next_r
 
 
 async def test_a_switch_changed_on_one_robovac_replans_every_robovacs_open_clean(rig, monkeypatch):
+    """Its small rooms switch, or its program (with the switch saved on, _small_rooms_on counts it only while its
+    program is on): either moves the house's set-aside cells, so every robovac's open clean plans anew."""
     other = SimpleNamespace(o={"plan": {"by_id": {}}})          # robovac 2's engine, a clean going
     _robovac_2(rig, monkeypatch, {"on": True}, engine=other)
     await _clean(rig, 2)
     rig.eng.o["plan"] = {"by_id": {}}
     await rig.eng.async_set({"small_rooms": False})
     assert rig.eng.o["plan"] is None and other.o["plan"] is None
+    await rig.eng.async_set({"small_rooms": True})
+    for on in (False, True):                                    # this robovac's program off, then on again
+        other.o["plan"] = {"by_id": {}}
+        assert rig.eng._small_rooms_on() is not on
+        await rig.eng.async_set({"on": on})
+        assert other.o["plan"] is None and rig.eng._small_rooms_on() is on
 
 
 async def test_a_still_decided_on_a_cleans_last_tick_is_in_its_record_when_writing_takes_time(monkeypatch, tmp_path):

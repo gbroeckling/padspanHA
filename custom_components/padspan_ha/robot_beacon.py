@@ -2825,8 +2825,9 @@ class BeaconEngine:
                 await self.vs.async_save()
         if self.cfg().get("small_rooms") is not True:
             self._drop_room()
-        if "small_rooms" in changes:
-            # The house's cells set aside or back (survey_kept, any robovac's switch): every clean going plans anew.
+        if "small_rooms" in changes or "on" in changes:
+            # The house's cells set aside or back (survey_kept: any robovac's switch, with its program on): every clean
+            # going plans anew.
             from .robot_fleet import loaded  # noqa: PLC0415 — it imports vacuum_import
             for vs in [self.vs, *loaded(self.hass)]:
                 bk = getattr(vs, "_beacon", None)
