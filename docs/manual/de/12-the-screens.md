@@ -153,8 +153,10 @@ Bluetooth, was PadSpan hört.
 2. Die Karte darunter sagt, in welchem Raum es gerade ist, seine Etage, und wann ein Empfänger es
    zuletzt gehört hat. Ein Abzeichen sagt, wie sein Platz gefunden wurde: **Passt zu deinen
    Kalibrierpunkten** mit einer Prozentzahl, **Platziert nach dem, was die Empfänger hören** oder
-   **Etage unsicher**, wenn die beiden es auf verschiedene Etagen setzen. Die Karten der Übersicht sagen
-   dasselbe in einem Wort unter jedem Gerät, dem du folgst.
+   **Etage unsicher**, wenn die beiden es auf verschiedene Etagen setzen. Mit der Signalkarte sagt es auch
+   **Etage unsicher** mit beiden Räumen (**Etage unsicher: Eingang oder Büro**), wo sein Raum unter oder über
+   Räumen liegt, die die Karte nie gemessen hat: Dort klingt ein Gerät auf beiden Etagen gleich. Die Karten der
+   Übersicht sagen dasselbe in einem Wort unter jedem Gerät, dem du folgst.
 3. Die **Ortskarte** zeichnet jeden Raum als Kasten und den Tag als pulsierenden Punkt in seinem
    Raum. Sie ist ein Raumschema, nicht dein Grundriss.
 
