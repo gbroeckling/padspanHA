@@ -1137,6 +1137,37 @@ async def test_a_switch_changed_while_the_plan_waits_is_in_the_plan_it_stores(ri
     assert [c["id"] for c in plan["survey"]] == [KITCHEN_CELL] and PANTRY_CELL not in plan["by_id"]
 
 
+async def test_a_still_written_after_its_clean_closed_is_that_cleans(rig, monkeypatch):
+    """A still's write that starts only after its clean has closed (the loop busy: it waits here on a gate) is written
+    as that clean's, which waits for it: it is given its outing, never the one open then (none)."""
+    rig.cfg["small_rooms"] = False
+    rig.buffer = lambda: [{"source": s, "rssi_samples": [rssi_at(*rig.tag_xy(), s)] * 10} for s in RX]
+    gate, real = asyncio.Event(), rig.eng._side_task
+
+    def side(coro, name):
+        if name != "padspan_ha beacon still":
+            return real(coro, name)
+
+        async def later():
+            await gate.wait()
+            await coro
+        return real(later(), name)
+    monkeypatch.setattr(rig.eng, "_side_task", side)
+    await _clean(rig, 12)
+    for _ in range(3):
+        await rig.tick(move=False)
+        await rig.drain()
+    await rig.tick()                                            # it moves on: the still is decided, its write held
+    rig.robot.status, rig.robot.active = "idle", False
+    await rig.tick(move=False)                                  # the clean closed, its write-up waiting for it
+    assert rig.eng.o is None and await rig.records("still") == []
+    gate.set()
+    await rig.drain()
+    (s,) = await rig.records("still")
+    (o,) = await rig.records("outing")
+    assert s["outing"] == o["id"] and s["id"] in o["stills"] and o["tag"][s["id"]] == "proven"
+
+
 # ── after a restart ─────────────────────────────────────────────────────────────────────────────────────────────
 
 async def test_a_clean_cut_by_a_restart_still_gives_its_room_reading_its_point(rig):
