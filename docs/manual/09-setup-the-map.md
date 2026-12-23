@@ -984,8 +984,9 @@ far, and a clean too short for that makes none.
   It goes into calibration as the moments the robovac stood still on its own do: on Heavy only, at
   half the weight. While it is on, such rooms have no survey spots: theirs are set aside, so readings
   there can become points, and **The robovac's tag at rest** scores only the rooms over 6 m². A small
-  room's reading is never held back for a survey spot in the room next to it either. Turn it off and
-  they are back as they were.
+  room's reading is never held back for a survey spot in the room next to it either, so such a spot can
+  end up with a point less than 1 m away, and its score is then less independent. Turn it off and they
+  are back as they were.
 - **Bypass beacon improvement program,** on the robovac's card and on the Atlas's robovac card, for
   anyone at the screen: the next clean (or the one going) makes no stops, and after it the program
   carries on by itself. **Turn back on** undoes it before then.

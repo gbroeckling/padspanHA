@@ -1119,8 +1119,9 @@ Reinigung, die dafür zu kurz ist, hält nicht an.
   stillstand: nur auf Stark, mit halbem Gewicht. Solange es an ist, haben solche Räume keine
   Prüfstellen: ihre werden beiseitegelegt, sodass Messungen dort zu Punkten werden können, und **Der Tag
   des Saugroboters im Stillstand** bewertet nur die Räume über 6 m². Die Messung eines kleinen Raums wird
-  auch nie wegen einer Prüfstelle im Nachbarraum zurückgehalten. Schaltest du es aus, sind sie wieder da,
-  wie sie waren.
+  auch nie wegen einer Prüfstelle im Nachbarraum zurückgehalten, sodass eine solche Prüfstelle einen Punkt in
+  weniger als 1 m Abstand bekommen kann, und ihr Ergebnis ist dann weniger unabhängig. Schaltest du es aus,
+  sind sie wieder da, wie sie waren.
 - **Beacon-Verbesserungsprogramm umgehen,** auf der Karte des Saugroboters und auf der Saugroboterkarte im
   Atlas, für jeden am Bildschirm: die nächste Reinigung (oder die laufende) hält nicht an, und danach
   läuft das Programm von selbst weiter. **Wieder einschalten** nimmt es vorher zurück.
