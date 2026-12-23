@@ -35,10 +35,14 @@
 // shows; nothing alarming, nothing is drawn. Imports no three.js: the view
 // hands it in.
 
+// What is not the 3D view's own (the panel's modules: its words, the Atlas's code, the cards it shares) is asked for
+// under the page's stamp, never this view's &retry=n: after a failed download only the 3D view's own files are
+// asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
 const HOUSE = await import(`./live_aboard_house.js${new URL(import.meta.url).search}`);
-const { classMatches } = await import(`./lights_map.js${new URL(import.meta.url).search}`);
+const { classMatches } = await import(`./lights_map.js${_shared}`);
 const { deviceClassOf, LOCK_BORDER, FLOOD_BORDER, emergencyKind, emergencyWord, floodLatchActive, leakNotCounted } =
-  await import(`./light_codes.js${new URL(import.meta.url).search}`);
+  await import(`./light_codes.js${_shared}`);
 
 /** Each kind's height above its floor (m) until Heights sets one. */
 export const MARK_Z = { flood: 0.02, lock: 1.0 };

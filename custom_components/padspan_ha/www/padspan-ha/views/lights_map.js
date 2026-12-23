@@ -3936,6 +3936,11 @@ const _laHeals = new Map();           // "<from>" or "<from>:<slot>" -> {n: trie
 // view counts how it went (house3d_retry:<from>:ok when it is drawn, :fail when it stops again; live_aboard.js).
 const _laRetryFor = new Map();
 let _laLoadTry = 0, _laLoadSent = false;   // the code download's tries made (the next asks under &retry=n); its failure counted
+/** The 3D code's address now. A browser keeps a module that failed as failed, so a later try asks under a new one:
+ *  &retry=n on live_aboard.js and the files that are the 3D view's own only, each passing it on to the next; what
+ *  they import of the panel's (its words, this file, the dialogs' keys) they ask for under the page's stamp, so the
+ *  page never runs a second copy of those (each with its own listeners, timers and language). */
+const _laQ = () => _LA_BUILD + (_laLoadTry ? `${_LA_BUILD ? "&" : "?"}retry=${_laLoadTry}` : "");
 /** A try at `key` (from: a _LA_HEAL_MS kind) due now? The first sight of a failure starts its wait; true takes the try. */
 function _laHealDue(key, from, now = Date.now()){
   let h = _laHeals.get(key);
@@ -3981,17 +3986,8 @@ function _laLoad(slot, mount, telemetry){
   }
   _laWaiting.set(slot, mount);
   if (_laLoading) return;
-  // A browser keeps a module that failed as failed: a later try asks under a new address (its modules with it).
-  const q = _LA_BUILD + (_laLoadTry ? `${_LA_BUILD ? "&" : "?"}retry=${_laLoadTry}` : "");
-  _laLoading = import(`./live_aboard.js${q}`)
-    .then(async m => {
-      // That new address's own copy of the words (views/i18n.js) starts in English: it takes the panel's language.
-      if (q !== _LA_BUILD) {
-        try {
-          const [now, own] = await Promise.all([import(`./i18n.js${_LA_BUILD}`), import(`./i18n.js${q}`)]);
-          await own.useLanguage({ language: now.currentLanguage() }, now.wanted());
-        } catch (_) { /* its words stay English */ }
-      }
+  _laLoading = import(`./live_aboard.js${_laQ()}`)
+    .then(m => {
       _LA = m;
       if (_laLoadTry) _laSay(telemetry, "house3d_retry:load:ok");
       const waiting = [..._laWaiting.values()];
@@ -4236,8 +4232,13 @@ const _noting = (el, notes) => (tag, attrs, kids) => {
   return el(tag, attrs, kids);
 };
 
-/** The Plans list there, from the 3D module (no GL asked of it): only ever on a press in that tab. */
-export const la3dPlansList = async (box, host) => (await import(`./live_aboard.js${new URL(import.meta.url).search}`)).openPlansList(box, host);
+/** The Plans list there, from the 3D module (no GL asked of it): only ever on a press in that tab. The module the
+ *  Atlas has (or is loading), else asked for at the address a load asks for now (_laQ): after a failed download and
+ *  a retry that worked, it asked for the address that had failed. */
+export const la3dPlansList = async (box, host) => {
+  if (!_LA && _laLoading) await _laLoading;
+  return (_LA || await import(`./live_aboard.js${_laQ()}`)).openPlansList(box, host);
+};
 /** Mapping → Layout's Save corrections (maps.js _carryOpenings): the doors and windows drawn in Live Aboard that go with
  *  the rooms it saved, from the 3D file as house3d_get gave it (live_aboard_draft.js carryOpenings), and whether this
  *  version may write that file. The rules are fetched only on that Save, only while Live Aboard is on. */

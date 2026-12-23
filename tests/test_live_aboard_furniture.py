@@ -77,7 +77,8 @@ def test_the_builders_are_plain_code() -> None:
     code = "\n".join(ln for ln in src.splitlines() if not ln.lstrip().startswith("//"))
     # Its imports are the panel's translator (views/i18n.js: the names and labels; it falls back to the English) and the
     # lifelike figure's shapes (views/figure_body.js, 2026-12-12), which is as plain: three.js handed in, no view.
-    code = code.replace("await import(`./i18n.js${new URL(import.meta.url).search}`)", "", 1)
+    # The translator is the panel's own copy (_shared: never a retry's second one, the review's B1).
+    code = code.replace("await import(`./i18n.js${_shared}`)", "", 1).replace('const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\\d+/, "");', "", 1)
     code = code.replace("await import(`./figure_body.js${new URL(import.meta.url).search}`)", "", 1)
     assert not re.search(r"\bimport\b", code), "no import of any kind"
     assert "document." not in code and "window." not in code, "no DOM: finishes are made as data, not on a canvas"

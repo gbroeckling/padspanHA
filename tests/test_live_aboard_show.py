@@ -123,8 +123,9 @@ def test_both_hosts_hand_over_a_way_to_settings_and_mapping_but_not_in_basic() -
 
 def test_the_list_module_imports_nothing_and_asks_nothing_of_home_assistant() -> None:
     code = _code(_VIEWS / "live_aboard_show.js")
-    # Its one import is the panel's translator (views/i18n.js: its words, nothing of Home Assistant).
-    code = code.replace("await import(`./i18n.js${new URL(import.meta.url).search}`)", "", 1)
+    # Its one import is the panel's translator (views/i18n.js: its words, nothing of Home Assistant), the panel's own
+    # copy (_shared: never a retry's second one, the review's B1).
+    code = code.replace("await import(`./i18n.js${_shared}`)", "", 1)
     assert "import(" not in code and not re.search(r"^\s*import\s", code, re.M)
     for word in ("callWS", "hass", "settings_set", "saveSetting", "localStorage", "fetch("):
         assert word not in code, word

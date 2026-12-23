@@ -22,7 +22,11 @@
 // view puts plan (x, y) at world (x, ·, y). Heights are world heights.
 
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
-const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`).catch(() => ({ t: _fill }));
+// What is not the 3D view's own (the panel's modules: its words, the Atlas's code, the cards it shares) is asked for
+// under the page's stamp, never this view's &retry=n: after a failed download only the 3D view's own files are
+// asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
+const { t } = await import(`./i18n.js${_shared}`).catch(() => ({ t: _fill }));
 
 export const EYE_M = 1.6;            // eyes over the floor
 export const BODY_R = 0.2;           // never nearer a wall than this (its middle to the wall's face)

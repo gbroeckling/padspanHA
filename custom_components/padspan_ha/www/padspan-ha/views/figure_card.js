@@ -32,15 +32,19 @@
 // without a page (tests/js/figure_card.mjs runs both).
 
 const _q = new URL(import.meta.url).search;
+// What is not the 3D view's own (the panel's modules: its words, the Atlas's code, the cards it shares) is asked for
+// under the page's stamp, never this view's &retry=n: after a failed download only the 3D view's own files are
+// asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
 const PE = await import(`./live_aboard_people.js${_q}`);
-const { el } = await import(`./live_aboard_photo.js${_q}`);
-const { SHEET: C } = await import(`./robovac_card.js${_q}`);
+const { el } = await import(`./live_aboard_photo.js${_shared}`);
+const { SHEET: C } = await import(`./robovac_card.js${_shared}`);
 // prefers-reduced-motion: the panel's one check (it imports nothing itself).
-const { prefersStill } = await import(`./iso_motion.js${_q}`);
+const { prefersStill } = await import(`./iso_motion.js${_shared}`);
 // Its words in the panel's language (views/i18n.js; English is the key); loaded on its own, the English with its
 // {placeholders} filled.
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
-const { t } = await import(`./i18n.js${_q}`).catch(() => ({ t: _fill }));
+const { t } = await import(`./i18n.js${_shared}`).catch(() => ({ t: _fill }));
 
 /** A choice's own word, by its setting ("long" is a haircut and a sleeve). */
 const WORDS = {

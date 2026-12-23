@@ -22,23 +22,27 @@
 // window or lock (barrierNoReading and the barrier pass), motion and air
 // (the Motion · Air colours and timing), and the readouts (stateWordOf).
 
+// What is not the 3D view's own (the panel's modules: its words, the Atlas's code, the cards it shares) is asked for
+// under the page's stamp, never this view's &retry=n: after a failed download only the 3D view's own files are
+// asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
 const { isOutdoorFloorId, offsetPolygonInward, barrierNoReading, fabricFrame, floorIdAtLevel, floorNameAtLevel } =
-  await import(`./iso_lights.js${new URL(import.meta.url).search}`);
+  await import(`./iso_lights.js${_shared}`);
 const { deviceClassOf, airQualityBadness, HUMIDITY_BORDER, AIR_BORDER, MOTION_PULSE: MOTION_BLUE, isWledLight, isPartitionLight, openingOpen } =
-  await import(`./light_codes.js${new URL(import.meta.url).search}`);
+  await import(`./light_codes.js${_shared}`);
 // The shared Atlas card's readings: the state words, which floors share a
 // plate, and which sensors read backwards.
 const { stateWordOf, floorIdsOnSlab, doorInvertOf, isFixture } =
-  await import(`./lights_map.js${new URL(import.meta.url).search}`);
+  await import(`./lights_map.js${_shared}`);
 const { roomColor } =
-  await import(`./room_color.js${new URL(import.meta.url).search}`);
+  await import(`./room_color.js${_shared}`);
 // Doors: which way one swings, shared with the flat Atlas (door_types.js).
 // isGlass: what a wall is made of (wall_materials.js, through door_types.js): glass, clear or low-E, is a window.
-const { doorSwing, isGlass } = await import(`./door_types.js${new URL(import.meta.url).search}`);
+const { doorSwing, isGlass } = await import(`./door_types.js${_shared}`);
 // Its words in the panel's language (views/i18n.js; English is the key); loaded on its own, the English with its
 // {placeholders} filled.
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
-const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`)
+const { t } = await import(`./i18n.js${_shared}`)
   .catch(() => ({ t: _fill }));
 // Which way north is (settings.fabric_bearing_deg, y-down): the one source.
 const COMPASS = await import(`./fabric_compass.js${new URL(import.meta.url).search}`);
@@ -52,13 +56,13 @@ const SHOW = await import(`./live_aboard_show.js${new URL(import.meta.url).searc
 // Which rooms are outdoors, covered or open (outdoor_space.js outdoorKind: a
 // room on an indoor floor that is outdoors has no walls, a rail if raised),
 // and an outdoor room's surface. It imports nothing itself.
-const SURF = await import(`./outdoor_space.js${new URL(import.meta.url).search}`);
+const SURF = await import(`./outdoor_space.js${_shared}`);
 // Floors and walls chosen in Furnish (live_aboard_finish.js): its report words. It imports nothing itself.
 const FIN = await import(`./live_aboard_finish.js${new URL(import.meta.url).search}`);
 export const { normBearing, fabricCompass, bearingOfNorth, compassDir, northArrowDeg } = COMPASS;
 // Reduced motion: the panel's one check (iso_motion.js prefersStill, the OS's prefers-reduced-motion), here for
 // the 3D view and its layers, which import this file. It imports nothing itself.
-export const { prefersStill } = await import(`./iso_motion.js${new URL(import.meta.url).search}`);
+export const { prefersStill } = await import(`./iso_motion.js${_shared}`);
 
 // ── The usage report's words (telemetry.py HOUSE3D_EVENTS holds the same) ────
 // house3d_opened: the 3D view showed on a screen. house3d_fallback:<kind>: it
@@ -2375,7 +2379,7 @@ export function readoutOf(l, nowMs){
 // colour (iso_lights.js LAYER_PAL, the same list); a tap opens that plate's
 // floor sheet, handed the plate's storey as the badge's data-z. Here: one per
 // plate, at the corner of its rooms the flat badge marks (least x, most y).
-export const { LAYER_PAL } = await import(`./iso_lights.js${new URL(import.meta.url).search}`);
+export const { LAYER_PAL } = await import(`./iso_lights.js${_shared}`);
 export function floorBadges(model, floorList, house){
   const floors = (floorList && floorList.length ? floorList : (model && model.floors)) || [];
   const frame = fabricFrame(model || {}, floors, 150, 0);

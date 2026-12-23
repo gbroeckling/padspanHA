@@ -54,9 +54,13 @@ const _FIRST_OPEN = [
   "views/person_home.js", "views/live_aboard_fps.js", "views/live_aboard_walk.js", "views/live_aboard_storey.js",
   "views/live_aboard_finish.js", "views/fabric_compass.js", "views/figure_body.js", "views/room_spot.js",
 ];
+// What is not the 3D view's own (the panel's modules: its words, the Atlas's code, the cards it shares) is asked for
+// under the page's stamp, never this view's &retry=n: after a failed download only the 3D view's own files are
+// asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
 // And how long the 3D view took to open on a page that opened on it (first_open.js loadWord: client_load).
 let FIRST_OPEN = null;
-import(`../first_open.js${new URL(import.meta.url).search}`).then(m => { FIRST_OPEN = m; m.preloadFiles(_FIRST_OPEN); }).catch(() => {});
+import(`../first_open.js${_shared}`).then(m => { FIRST_OPEN = m; m.preloadFiles(_FIRST_OPEN); }).catch(() => {});
 const [
   THREE,
   HOUSE,
@@ -103,7 +107,7 @@ const [
   import(`./live_aboard_house.js${new URL(import.meta.url).search}`),
   import(`./live_aboard_use.js${new URL(import.meta.url).search}`),
   // Its words in the panel's language (views/i18n.js; English is the key).
-  import(`./i18n.js${new URL(import.meta.url).search}`),
+  import(`./i18n.js${_shared}`),
   // Part C: the 3D file's rules (doors and windows drawn in 3D, a barrier's
   // hinge, swing, sill and head, device heights), read through the host.
   import(`./live_aboard_draft.js${new URL(import.meta.url).search}`),
@@ -122,7 +126,7 @@ const [
   // P8 atmosphere: rain and snow (the flat Atlas's own weather, drawn here).
   // Optional: a module that fails to load leaves the house as it was.
   // The flat Atlas's rain decision, for the open-window alert (optional too).
-  import(`./atlas_weather.js${new URL(import.meta.url).search}`).catch(() => null),
+  import(`./atlas_weather.js${_shared}`).catch(() => null),
   import(`./live_aboard_weather.js${new URL(import.meta.url).search}`)
     .catch(err => { console.warn("PadSpan: live_aboard_weather failed to load", err); return null; }),
   // And the Atlas's Showcase look as this view's lighting (optional too).
@@ -144,11 +148,11 @@ const [
   import(`./live_aboard_rooms.js${new URL(import.meta.url).search}`)
     .catch(err => { console.warn("PadSpan: live_aboard_rooms failed to load", err); return null; }),
   // The Atlas's own word for the air (its room sheet's "Air Good").
-  import(`./light_codes.js${new URL(import.meta.url).search}`),
+  import(`./light_codes.js${_shared}`),
   // The heights in Live Aboard's file no view reads (out of date: the map's).
-  import(`./lights_map.js${new URL(import.meta.url).search}`),
+  import(`./lights_map.js${_shared}`),
   // The focus back on a menu's button when it closes (dialog_keys.js). Optional.
-  import(`./dialog_keys.js${new URL(import.meta.url).search}`).catch(() => null),
+  import(`./dialog_keys.js${_shared}`).catch(() => null),
   // P5: furniture that is a device behaves like it (optional too: missing, the
   // pieces are only furniture and the fixtures stay where they are).
   import(`./live_aboard_devices.js${new URL(import.meta.url).search}`)
@@ -161,7 +165,7 @@ const [
   import(`./people_trails.js${new URL(import.meta.url).search}`)
     .catch(err => { console.warn("PadSpan: people_trails failed to load", err); return null; }),
   // The screen's rules, shared with the flat Atlas (the map alone, full screen).
-  import(`./atlas_screen.js${new URL(import.meta.url).search}`),
+  import(`./atlas_screen.js${_shared}`),
   // The Atlas's other devices (leak sensors, locks), its codes and its class
   // chips (optional too: missing, the house is as it was).
   import(`./live_aboard_marks.js${new URL(import.meta.url).search}`)
@@ -189,7 +193,7 @@ const [
     .catch(err => { console.warn("PadSpan: live_aboard_edgecut failed to load", err); return null; }),
   // The scene row (scene_row.js): the host's scenes and one-floor presets as
   // small maps along the top of the bottom bar (optional: missing, no row).
-  import(`./scene_row.js${new URL(import.meta.url).search}`)
+  import(`./scene_row.js${_shared}`)
     .catch(err => { console.warn("PadSpan: scene_row failed to load", err); return null; }),
   // The director (live_aboard_director.js): on the sidebar, the camera flies to
   // a doorbell, door or alarm that went off (optional: missing, nothing does).
@@ -214,7 +218,7 @@ const [
   import(`./live_aboard_storey.js${new URL(import.meta.url).search}`)
     .catch(err => { console.warn("PadSpan: live_aboard_storey failed to load", err); return null; }),
   // An outdoor room's surface (outdoor_space.js): grey paving tiles, laid from its own corner.
-  import(`./outdoor_space.js${new URL(import.meta.url).search}`)
+  import(`./outdoor_space.js${_shared}`)
     .catch(err => { console.warn("PadSpan: outdoor_space failed to load", err); return null; }),
   // Floors and walls chosen in Furnish (live_aboard_finish.js): a room's floor
   // material and wall colours, a floor's outside walls; drawn in Classic and
@@ -231,7 +235,7 @@ export const HOUSE3D_EVENTS = HOUSE.HOUSE3D_EVENTS;
 export const HOUSE3D_FALLBACK_KINDS = HOUSE.HOUSE3D_FALLBACK_KINDS;
 /** Add data via plans with no 3D on this device: the list, in `box` (live_aboard_plans.js, loaded on this one click). */
 export async function openPlansList(box, host){
-  const PLANS = await import(`./live_aboard_plans.js${new URL(import.meta.url).search}`);
+  const PLANS = await import(`./live_aboard_plans.js${_shared}`);
   return PLANS.openPlansList(box, { ...host, DRAFT, PIECES, FURN });
 }
 
@@ -2015,7 +2019,7 @@ function createSlot(slotKey){
       FIN,                                                   // Furnish's floors and walls (live_aboard_finish.js)
       STRIP, RUNS,                                           // the Strip tool (lights laid out along their runs)
       // Add data via plans (live_aboard_plans.js, experimental): loaded only when the editor asks (the master switch on).
-      loadPlans: () => import(`./live_aboard_plans.js${new URL(import.meta.url).search}`),
+      loadPlans: () => import(`./live_aboard_plans.js${_shared}`),
       // Its vetting map: stairs drawn at their real rise, a floor by the view's name for it, the flight to an item, north for "1.4 m east".
       recipeOf: (p) => stairRecipe(p), canon: (fid) => (house && house.canon ? house.canon(fid) : String(fid)), flySpot: (F, x, y, span, pad) => flySpot(F, x, y, span, pad),
       compass: () => HOUSE.fabricCompass(bearingNow()), quiet: (on) => setQuiet(on),
@@ -6692,7 +6696,7 @@ function createSlot(slotKey){
     if (!want) { dropForest(false); return; }
     if (!FOREST) {
       if (!forestImport) {
-        forestImport = import(`./live_aboard_forest.js${new URL(import.meta.url).search}`)
+        forestImport = import(`./live_aboard_forest.js${_shared}`)
           .then((m) => { FOREST = m; }, (err) => { console.warn("PadSpan: live_aboard_forest failed to load", err); });
       }
       forestImport.then(() => { if (FOREST) redraw(); else forestFailed = true; });

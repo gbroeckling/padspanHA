@@ -27,9 +27,13 @@
 // the 3D view's frames time the hold (tick), so nothing runs while nothing
 // is pressed.
 
+// What is not the 3D view's own (the panel's modules: its words, the Atlas's code, the cards it shares) is asked for
+// under the page's stamp, never this view's &retry=n: after a failed download only the 3D view's own files are
+// asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
 const { createHoldTracker, dragBrightness, setLightBrightness, exactDeviceOf, lastBrightness, openBarrierCard, roomAggregate,
         HOLD_MS, PRESS_RING_MS, _exactBrightness, _tellProblems, isTapLight } =
-  await import(`./lights_map.js${new URL(import.meta.url).search}`);
+  await import(`./lights_map.js${_shared}`);
 
 const NS = "http://www.w3.org/2000/svg";
 const RING_R = 18;                         // the pressed ring, px
@@ -47,7 +51,7 @@ const isVacuum = (key) => key === "vacuum" || String(key || "").startsWith("vacu
 // Its words in the panel's language (views/i18n.js; English is the key); loaded on its own, the English with its
 // {placeholders} filled.
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
-const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`)
+const { t } = await import(`./i18n.js${_shared}`)
   .catch(() => ({ t: _fill }));
 export function moreInfo(node, eid){
   node.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: eid } }));
@@ -412,7 +416,7 @@ export function createUseSurface(o){
     // Each robot its own (2026-12-01, robot_fleet.py): "vacuum" is robot 1, "vacuum:<id>" another, whose card opens.
     if (isVacuum(tgt.key) && r === "open") {
       const robot = String(tgt.key).startsWith("vacuum:") ? String(tgt.key).slice("vacuum:".length) : null;
-      import(`./robovac_card.js${new URL(import.meta.url).search}`)
+      import(`./robovac_card.js${_shared}`)
         .then(m => m.openRobovacCard(api, { lines: (tgt.card && tgt.card.lines) || [], ...(robot ? { robot } : {}) }))
         .catch(err => console.warn("PadSpan: robovac_card failed to load", err));
       return;

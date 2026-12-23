@@ -35,7 +35,8 @@
 //   heal      3D that stopped for something time can mend comes back by
 //             itself on a later poll, a few times per page, waiting longer
 //             each time: a code download that failed (asked again under
-//             &retry=n, its words still the panel's language), a lost context
+//             &retry=n, the 3D view's own files only: one copy of the panel's,
+//             its words included), a lost context
 //             never given back (the flat Atlas after 15 s; lost early, Auto
 //             starts on Low next time, a later loss never counts), and on a
 //             wall a screen kept too slow (elsewhere it waits for a tap)
@@ -570,10 +571,17 @@ await tryCase("heal: a download asked for again keeps the panel's language", asy
     cardAt(t0, 0, { house3d: H3(true, "atlas"), M });
     const x = cardAt(t0, 31000, { house3d: H3(true, "atlas"), M });
     const shown = await waitFor(() => shows3d(x));
-    const own = await import(pathToFileURL(join(WWW, "views", "i18n.js")).href + build + "&retry=1");
+    // Every file evaluated under the retry's address (each address is one copy, evaluated once): the 3D view's own
+    // only. The panel's (its words, the Atlas's code, the dialogs' keys and the rest) keep their one copy, so the
+    // view speaks the panel's language and nothing listens or ticks twice (the review's B1).
+    const again = loaded.filter(u => u.includes(build + "&retry=1")).map(u => u.split("/www/padspan-ha/")[1].split("?")[0]);
+    const panels = ["views/lights_map.js", "views/i18n.js", "views/dialog_keys.js", "views/iso_lights.js", "views/atlas_screen.js",
+      "views/atlas_weather.js", "views/scene_row.js", "views/editions.js", "views/ui_error.js", "views/iso_motion.js", "first_open.js"];
     check("heal: a download asked for again keeps the panel's language",
-      shown && own.currentLanguage() === "de" && own.t("Live Aboard") === "Live an Bord"
-      && asked.some(u => u.includes("/i18n/de/aboard.json" + build + "&retry=1")), { shown, lang: own.currentLanguage(), asked });
+      shown && again.includes("views/live_aboard.js") && again.includes("views/live_aboard_house.js")
+      && again.includes("vendor/three/three.module.min.js") && !again.some(f => panels.includes(f))
+      && again.every(f => /^(vendor\/three\/|views\/(live_aboard(_[a-z]+)?|atlas_heights|fabric_compass|figure_body|people_trails|person_home|view_tone)\.js$)/.test(f))
+      && I18N.currentLanguage() === "de" && !asked.some(u => u.includes("&retry=")), { shown, again, asked });
     mapBtn(x.c).click();
   } finally {
     failLoad = null;

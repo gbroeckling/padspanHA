@@ -64,12 +64,19 @@ const GAP_PX = 20;                                  // a distance's label: this 
 // Its words in the panel's language (views/i18n.js; English is the key); loaded on its own, the English with its
 // {placeholders} filled.
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
-const { t, tn, currentLanguage } = await import(`./i18n.js${new URL(import.meta.url).search}`)
+// What is not the 3D view's own (the panel's modules: its words, the Atlas's code, the cards it shares) is asked for
+// under the page's stamp, never this view's &retry=n: after a failed download only the 3D view's own files are
+// asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
+const { t, tn, currentLanguage } = await import(`./i18n.js${_shared}`)
   .catch(() => ({ t: _fill, tn: (n, one, other, v) => _fill(n === 1 ? one : other, { n, ...v }), currentLanguage: () => "en" }));
 const FLOWS = [["photo", "From a photo", "live_aboard_photo.js", "photoFlow"],
                ["library", "Library", "live_aboard_library.js", "libraryFlow"],
                ["import", "Import", "live_aboard_import.js", "importFlow"],
                ["people", "People & devices", "live_aboard_people.js", "peopleFlow"]];
+// The flows' modules that are the 3D view's own: each draws with its house, its rules or its three.js
+// (tests/test_import_stamps.py works them out from the imports and holds this list to them).
+const OWN_FLOWS = new Set(["live_aboard_library.js", "live_aboard_import.js", "live_aboard_people.js"]);
 // What "This is a device…" offers: what a piece of furniture can be.
 const DEVICE_DOMAINS = ["light", "media_player", "fan", "switch", "vacuum", "lawn_mower", "climate", "water_heater",
                         "humidifier", "cover", "remote", "valve", "lock", "camera", "input_boolean"];
@@ -640,10 +647,11 @@ export function createFurnish(ctx){
 
   // ── the flows (contracts §4) ──────────────────────────────────────────────
   /** One of its optional modules (a flow's; the photo's shrinking, the robot link's map data), or null when it
-   *  cannot be loaded: only its button does nothing then. */
+   *  cannot be loaded: only its button does nothing then. One the 3D view owns (OWN_FLOWS) comes at the view's own
+   *  address, a retry's too; the others are the panel's, under the page's stamp (_shared above). */
   async function modOf(file){
-    const base = ctx.base || "";
-    return await import(`./${file}${base}`).catch(() => null);
+    const stamp = OWN_FLOWS.has(file) ? ctx.base || "" : _shared;
+    return await import(`./${file}${stamp}`).catch(() => null);
   }
   async function loadFlows(){
     if (mods) return mods;

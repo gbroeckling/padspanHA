@@ -3645,7 +3645,7 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
     const ring=`<path d="${FLOOD_WAVE_PATH}" fill="none" stroke="${alert ? ALERT_AMBER : FLOOD_BORDER}" stroke-width="3" `+
       `vector-effect="non-scaling-stroke" `;
     // Reduce motion: the ripples held half-way through their cycle, not
-    // turning, as the 3D view holds its own (live_aboard_marks.js step): the
+    // turning, as the 3D view holds its own leak ripples: the
     // lead one half-way out, at about half the room's reach, and a live
     // leak's other two where the stagger has them then, a third of a cycle
     // either side. Each fades as a moving one does (0.85 at the sensor to

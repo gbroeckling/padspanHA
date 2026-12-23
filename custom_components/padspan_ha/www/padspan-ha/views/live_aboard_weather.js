@@ -28,9 +28,13 @@
 // THREE is handed in by the view (the bundled build it already holds): this
 // file imports no three.js, so node runs it as it is.
 
-const AW = await import(`./atlas_weather.js${new URL(import.meta.url).search}`);
+// What is not the 3D view's own (the panel's modules: its words, the Atlas's code, the cards it shares) is asked for
+// under the page's stamp, never this view's &retry=n: after a failed download only the 3D view's own files are
+// asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
+const AW = await import(`./atlas_weather.js${_shared}`);
 // prefers-reduced-motion: the panel's one check.
-const { prefersStill } = await import(`./iso_motion.js${new URL(import.meta.url).search}`);
+const { prefersStill } = await import(`./iso_motion.js${_shared}`);
 
 const D2R = Math.PI / 180;
 // The way the wind blows across the plan (a unit vector in plan x, y): one

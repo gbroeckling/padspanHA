@@ -44,14 +44,18 @@
 // then stop: at rest it draws nothing. Imports no three.js: the view hands
 // it in. Reads nothing of Home Assistant: the states the host passes.
 
+// What is not the 3D view's own (the panel's modules: its words, the Atlas's code, the cards it shares) is asked for
+// under the page's stamp, never this view's &retry=n: after a failed download only the 3D view's own files are
+// asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
 const HOUSE = await import(`./live_aboard_house.js${new URL(import.meta.url).search}`);
 // Its words in the panel's language (views/i18n.js; English is the key); loaded on its own, the English with its
 // {placeholders} filled.
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
-const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`)
+const { t } = await import(`./i18n.js${_shared}`)
   .catch(() => ({ t: _fill }));
-const { computeMotionOccupancyPairs } = await import(`./lights_map.js${new URL(import.meta.url).search}`);
-const { deviceClassOf, healthOf } = await import(`./light_codes.js${new URL(import.meta.url).search}`);
+const { computeMotionOccupancyPairs } = await import(`./lights_map.js${_shared}`);
+const { deviceClassOf, healthOf } = await import(`./light_codes.js${_shared}`);
 
 /** The onset ring: how long (ms), how often at most per sensor (ms), its
  *  width at the start and the end (m), its strength at the start. */

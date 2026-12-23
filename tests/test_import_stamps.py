@@ -21,6 +21,11 @@ So there is one way to write an import, by where the file sits:
 - Every other module was itself loaded with `?b=<stamp>` and passes its own
   query on: `${new URL(import.meta.url).search}`, written out or held in one
   constant of the file.
+- The 3D view's own files may carry `&retry=n` after it (a download asked for
+  again, lights_map.js _laLoad): what they import of the panel's they ask for
+  under the page's stamp, that query without the retry, held in
+  `const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\\d+/, "");`.
+  Asked for under the retry, each of those would run a second copy.
 
 lib/ (Preact, as published) and vendor/ are third-party builds: what they
 import among themselves is theirs. What imports THEM is held to the rule.
@@ -71,18 +76,23 @@ def _badly_stamped(name: str, src: str) -> list[str]:
         ok = lambda arg: arg.endswith(".js${STAMP}`")  # noqa: E731
     else:
         held = set(re.findall(r"\bconst\s+([\w$]+)\s*=\s*" + re.escape(_OWN) + r"\s*;", src))
+        held |= set(re.findall(r"\bconst\s+([\w$]+)\s*=\s*" + re.escape(_OWN + _NO_RETRY) + r"\s*;", src))
         ok = lambda arg: ("${" + _OWN + "}" in arg  # noqa: E731
                           or any(arg.endswith(".js${" + n + "}`") for n in held))
     return [arg for arg in _dynamic_imports(src) if not ok(arg)]
 
 
 # The one import that takes its stamp from the module that loaded it: the
-# Furnish tool's flows, handed live_aboard.js's own query as `base`.
-_HANDED_DOWN = {"views/live_aboard_furnish.js": ["`./${file}${base}`"]}
+# Furnish tool's flows, handed live_aboard.js's own query as `base` (its own
+# flows; the panel's under _shared).
+_HANDED_DOWN = {"views/live_aboard_furnish.js": ["`./${file}${stamp}`"]}
 # The 3D code asked again after its download failed (graphics review item 4, G4: lights_map.js _laLoad): a browser keeps
-# a failed module per address, so the retry is asked under `?b=<stamp>&retry=n` on purpose (q), as panel.js does for
-# the sample house, and its own copy of i18n.js is given the panel's language. Only on that failure path.
-_RETRIED = {"views/lights_map.js": ["`./live_aboard.js${q}`", "`./i18n.js${q}`"]}
+# a failed module per address, so the retry is asked under `?b=<stamp>&retry=n` on purpose (_laQ), as panel.js does for
+# the sample house. Only on that failure path, and the Plans list asks for it at the same address.
+_RETRIED = {"views/lights_map.js": ["`./live_aboard.js${_laQ()}`", "`./live_aboard.js${_laQ()}`"]}
+# The page's stamp from a 3D file's own query (see the header).
+_NO_RETRY = '.replace(/[?&]retry=\\d+/, "")'
+
 
 
 @pytest.mark.parametrize("path", _FILES, ids=_IDS)
@@ -105,7 +115,7 @@ def test_the_two_pages_pass_on_the_b_of_their_own_address_and_nothing_else() -> 
     assert "${" + _OWN + "}" not in panel and "${" + _OWN + "}" not in atlas
     # The Furnish flows' stamp is the 3D view's own query.
     assert "base: new URL(import.meta.url).search," in (_WWW / "views" / "live_aboard.js").read_text(encoding="utf-8")
-    assert "const base = ctx.base || \"\";" in (_WWW / "views" / "live_aboard_furnish.js").read_text(encoding="utf-8")
+    assert "const stamp = OWN_FLOWS.has(file) ? ctx.base || \"\" : _shared;" in (_WWW / "views" / "live_aboard_furnish.js").read_text(encoding="utf-8")
 
 
 def test_the_walk_reads_real_imports() -> None:
@@ -140,3 +150,79 @@ def test_the_accepted_spellings_pass() -> None:
     assert _badly_stamped("views/x.js", own + held + "// import('./c.js') in a comment\n") == []
     assert _badly_stamped("panel.js", "import(`${path}?b=${BUILD_ID}`).then(use);\n") == []
     assert _badly_stamped("lights_panel.js", "import(`./views/ui_error.js${STAMP}`);\n") == []
+
+
+# ── A retry asks again for the 3D view's own files only (the graphics review's B1) ────────────────────────────────────
+
+def _imports_named(rel_path: str) -> list[tuple[str, str]]:
+    """(the file it names, the import's argument) for each import of `rel_path` that names a file; the Furnish tool's
+    flows, asked for by name (modOf), with the argument None."""
+    from tests.js_imports import rel, target  # noqa: PLC0415
+    p = (_WWW / rel_path).resolve()
+    src = p.read_text(encoding="utf-8")
+    out = [(rel(t), a) for a in _dynamic_imports(src) if (t := target(p, a)) and t.is_file()]
+    if rel_path == "views/live_aboard_furnish.js":
+        out += [(rel((p.parent / f).resolve()), None) for f in re.findall(r'"((?:live_aboard|robovac)_[a-z_]+\.js)"', src)
+                if (p.parent / f).is_file()]
+    return out
+
+
+def _three_d_own() -> set[str]:
+    """The 3D view's own files: what live_aboard.js loads as it starts that neither the panel nor the flat Atlas loads
+    as they start (any of them may be the download that failed), and every file the view loads later that imports one
+    of those (so it shares their copies)."""
+    from tests.js_imports import loads_at_start  # noqa: PLC0415
+    panel = set(loads_at_start("views/lights_map.js")) | set(loads_at_start("panel.js"))
+    own = set(loads_at_start("views/live_aboard.js")) - panel
+    reach, todo = set(own), list(own)
+    while todo:
+        f = todo.pop()
+        if "vendor" not in f:
+            for t, _ in _imports_named(f):
+                if t not in panel and t not in reach:
+                    reach.add(t)
+                    todo.append(t)
+    grew = True
+    while grew:
+        grew = False
+        for f in sorted(reach - own):
+            if "vendor" not in f and any(t in own for t, _ in _imports_named(f)):
+                own.add(f)
+                grew = True
+    return own
+
+
+def test_a_retry_asks_again_only_for_the_3d_views_own_files() -> None:
+    """After a failed download lights_map.js asks for live_aboard.js again under `&retry=n`, and each file passed its
+    own query on to everything it imported: the retry ran second copies of lights_map.js, dialog_keys.js, i18n.js,
+    atlas_screen.js, atlas_weather.js, scene_row.js, iso_lights.js, editions.js and ui_error.js, with their own
+    listeners and timers, dialog keys the panel's prune never reached and a language of their own. Now a 3D file passes
+    its query on to the 3D view's own files only, and asks for every other under the page's stamp (_shared)."""
+    own = _three_d_own()
+    assert {"views/live_aboard.js", "views/live_aboard_house.js", "vendor/three/three.module.min.js"} <= own
+    assert not own & {"views/lights_map.js", "views/i18n.js", "views/dialog_keys.js", "views/iso_lights.js",
+                      "views/atlas_screen.js", "views/robovac_card.js", "views/live_aboard_plans.js"}
+    shared = "${_shared}`"
+    wrong = []
+    for f in sorted(own):
+        if "vendor" in f:
+            continue
+        src = (_WWW / f).read_text(encoding="utf-8")
+        for t, arg in _imports_named(f):
+            if arg is None or arg.startswith("`./${file}"):
+                continue
+            if (t in own) == arg.endswith(shared):
+                wrong.append(f"{f} -> {t}: {arg}")
+        if shared[:-1] in src:
+            assert "const _shared = " + _OWN + _NO_RETRY + ";" in src, f
+    assert wrong == [], wrong
+    # The Furnish tool's flows: its own at the view's address, the panel's under the page's stamp.
+    furnish = (_WWW / "views" / "live_aboard_furnish.js").read_text(encoding="utf-8")
+    flows = {t for t, a in _imports_named("views/live_aboard_furnish.js") if a is None}
+    named = set(re.findall(r'"([a-z_]+\.js)"', re.search(r"const OWN_FLOWS = new Set\(\[([^\]]*)\]\);", furnish).group(1)))
+    assert {f"views/{n}" for n in named} == flows & own and flows - own, (named, flows)
+    assert "const stamp = OWN_FLOWS.has(file) ? ctx.base || \"\" : _shared;" in furnish
+    # The Plans list uses the module the Atlas has, and never an address but the one a load asks for now.
+    lm = (_WWW / "views" / "lights_map.js").read_text(encoding="utf-8")
+    plans = lm[lm.index("export const la3dPlansList"):lm.index("export const la3dCarryOpenings")]
+    assert "if (!_LA && _laLoading) await _laLoading;" in plans and "(_LA || await import(`./live_aboard.js${_laQ()}`))" in plans

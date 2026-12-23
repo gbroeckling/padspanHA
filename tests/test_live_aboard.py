@@ -135,7 +135,7 @@ def test_a_greyed_3d_button_tries_once_more(card) -> None:
 def test_3d_heals_itself_on_a_later_poll(card) -> None:
     """Graphics review 2026-12-05, item 4: what time can mend comes back by itself, a few times per page load, waiting
     longer each time, so a wall nobody taps or reloads gets its 3D back. A code download that failed is asked for again
-    under &retry=n (its words still in the panel's language); a lost context is waited for (the view keeps its slot and
+    under &retry=n (only the 3D view's own files: one copy of the panel's, its words included); a lost context is waited for (the view keeps its slot and
     draws nothing), and if the browser never gives it back the flat Atlas shows at the first poll 15 s on and the view is made afresh on
     a later poll; a loss in the first 20 s means Auto starts on Low next time, a later one never counts; on a wall, a
     screen kept too slow is timed again after some minutes, elsewhere it still waits for a tap. The restore itself, in
@@ -188,16 +188,17 @@ def test_the_3d_module_is_imported_once_behind_the_switch_and_cache_busted() -> 
     with its own .catch, and only from inside the switch's mount — which
     needs the setting on and the tier at Pro. Its address is the panel's
     cache-busting query, and after a failed download (graphics review item 4,
-    _laHeal) the same with &retry=n."""
-    want = "import(`./live_aboard.js${new URL(import.meta.url).search}`)"
+    _laHeal) the same with &retry=n. The Plans list (la3dPlansList) uses the
+    module the Atlas has, else asks at the same address (the review's B1)."""
+    want = "import(`./live_aboard.js$"
     importers = sorted(p.name for p in _WWW.rglob("*.js") if "vendor" not in p.parts and want in _js(p))
     assert importers == ["lights_map.js"], importers
     lm = _js(_VIEWS / "lights_map.js").replace("\r\n", "\n")
     assert "const _LA_BUILD = new URL(import.meta.url).search;" in lm
-    assert 'const q = _LA_BUILD + (_laLoadTry ? `${_LA_BUILD ? "&" : "?"}retry=${_laLoadTry}` : "");' in lm
-    want = "import(`./live_aboard.js${q}`)"
-    assert lm.count(want) == 1
-    at = lm.index(want)
+    assert 'const _laQ = () => _LA_BUILD + (_laLoadTry ? `${_LA_BUILD ? "&" : "?"}retry=${_laLoadTry}` : "");' in lm
+    want = "import(`./live_aboard.js${_laQ()}`)"
+    assert lm.count(want) == 2 and lm.count("import(`./live_aboard.js$") == 2
+    at = lm.index("_laLoading = " + want)
     assert lm[at:at + 800].count(".catch(") == 1, "the import must carry its own .catch"
     assert lm.index("function _laLoad(") < at < lm.index("export function buildLightsMapCard(")
     gate = ("const _cardH3 = (host) => (host.house3d && host.house3d.settings && host.house3d.settings.atlas_3d_enabled === true\n"

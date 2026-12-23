@@ -156,7 +156,7 @@ def test_the_readings_reuse_the_atlas_functions() -> None:
     head = house[:house.index("// ── Small helpers")]
     for name in ("barrierNoReading", "fabricFrame", "floorIdAtLevel", "floorNameAtLevel"):
         assert re.search(rf"\b{name}\b", head[head.index("iso_lights.js") - 200:head.index("iso_lights.js")]), name
-    assert "await import(`./lights_map.js${new URL(import.meta.url).search}`)" in head
+    assert "await import(`./lights_map.js${_shared}`)" in head
     for name in ("stateWordOf", "floorIdsOnSlab", "airQualityBadness"):
         assert re.search(rf"\b{name}\b", head), name
     body = house[house.index("// ── The live parts: doors"):house.index("// ── Reading it all")]

@@ -27,13 +27,17 @@
 // fetched and Mapping is as it was.
 
 const q = new URL(import.meta.url).search;
+// What is not the 3D view's own (the panel's modules: its words, the Atlas's code, the cards it shares) is asked for
+// under the page's stamp, never this view's &retry=n: after a failed download only the 3D view's own files are
+// asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
 const HOUSE = await import(`./live_aboard_house.js${q}`);
 const DRAFT = await import(`./live_aboard_draft.js${q}`);
 const MARKS = await import(`./live_aboard_marks.js${q}`);
 // Its words in the panel's language (views/i18n.js; English is the key).
-const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`);
-const { deviceClassOf } = await import(`./light_codes.js${q}`);
-const { heightNow, withoutGone } = await import(`./lights_map.js${q}`);
+const { t } = await import(`./i18n.js${_shared}`);
+const { deviceClassOf } = await import(`./light_codes.js${_shared}`);
+const { heightNow, withoutGone } = await import(`./lights_map.js${_shared}`);
 
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 /** A height as shown: "2.40 m". */

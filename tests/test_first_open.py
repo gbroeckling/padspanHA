@@ -124,7 +124,8 @@ def test_the_pages_name_their_files_before_they_await_anything() -> None:
                      "m.notePageStart(_OPENED_AT); }).catch(() => {});"),
         ("lights_panel.js", "import(`./first_open.js${STAMP}`).then(m => { FIRST_OPEN = m; m.preloadFiles(_FIRST_OPEN); "
                             "m.notePageStart(_OPENED_AT); }).catch(() => {});"),
-        ("views/live_aboard.js", "import(`../first_open.js${" + _OWN + "}`).then(m => { FIRST_OPEN = m; m.preloadFiles(_FIRST_OPEN); })"
+        # The 3D view's: the panel's own copy (_shared: never a retry's second one, the review's B1).
+        ("views/live_aboard.js", "import(`../first_open.js${_shared}`).then(m => { FIRST_OPEN = m; m.preloadFiles(_FIRST_OPEN); })"
                                  ".catch(() => {});"),
     ]:
         src = _COMMENTS.sub("", (_WWW / page).read_text(encoding="utf-8"))

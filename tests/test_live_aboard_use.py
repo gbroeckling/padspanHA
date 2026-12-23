@@ -140,7 +140,7 @@ def test_the_dim_uses_wirePress_own_helpers() -> None:
     for name in ("createHoldTracker", "dragBrightness", "setLightBrightness", "exactDeviceOf", "lastBrightness",
                  "openBarrierCard", "HOLD_MS", "PRESS_RING_MS", "_exactBrightness", "_tellProblems"):
         assert re.search(rf"\b{name}\b", head), name
-    assert "await import(`./lights_map.js${new URL(import.meta.url).search}`)" in head
+    assert "await import(`./lights_map.js${_shared}`)" in head
 
 
 def test_the_3d_view_calls_nothing_on_home_assistant_itself() -> None:

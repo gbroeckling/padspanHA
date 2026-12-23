@@ -105,7 +105,9 @@ def test_it_imports_nothing_keeps_no_clock_and_writes_nothing() -> None:
     # Its one import: the doors' rules it shares with the flat Atlas, which
     # import only the one outdoor-rooms rule (outdoor_space.js) and the wall
     # materials (wall_materials.js), which import nothing.
-    assert re.findall(r"\bimport\b[^;]*", src) == ["import(`./door_types.js${new URL(import.meta.url).search}`)"]
+    # (The panel's own copy, _shared: never a retry's second one, the review's B1.)
+    assert re.findall(r"\bimport\b[^;]*", src) == ["import.meta.url).search.replace(/[?&]retry=\\d+/, \"\")",
+                                                    "import(`./door_types.js${_shared}`)"]
     assert re.findall(r"\bimport\b[^;]*", doors) == ["import(`./outdoor_space.js${new URL(import.meta.url).search}`)",
                                                       "import(`./wall_materials.js${new URL(import.meta.url).search}`)"]
     assert not re.search(r"\bimport\b", _code(_VIEWS / "outdoor_space.js"))

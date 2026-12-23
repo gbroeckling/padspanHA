@@ -42,7 +42,11 @@
 // Its words in the panel's language (views/i18n.js; English is the key); loaded on its own, the English with its
 // {placeholders} filled. A name is also read as the English it is written in (nameEn), for what is shared or sent.
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
-const { t: _translate } = await import(`./i18n.js${new URL(import.meta.url).search}`)
+// What is not the 3D view's own (the panel's modules: its words, the Atlas's code, the cards it shares) is asked for
+// under the page's stamp, never this view's &retry=n: after a failed download only the 3D view's own files are
+// asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
+const { t: _translate } = await import(`./i18n.js${_shared}`)
   .catch(() => ({ t: _fill }));
 let _inEnglish = false;
 const t = (s, v) => (_inEnglish ? _fill(s, v) : _translate(s, v));
