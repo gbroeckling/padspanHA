@@ -1578,6 +1578,7 @@ def test_the_calibration_tab_checks_the_floor_has_rooms_before_a_capture(tmp_pat
              ({"_modelLoaded": True, "model": {"room_geometry_m": {}, "map_transforms": {"p": tf}}, "maps": {"list": [plan()]}}, "main", False)]
     views = www / "views"
     head = (f"const FD = await import({_json.dumps((views / 'robovac_link.js').as_uri())});\n"
+            f"const PV = await import({_json.dumps((views / 'plan_viewer.js').as_uri())});\n"
             f"const {{ metresToMapFrac, mapFracToMetres }} = await import({_json.dumps((views / 'stack_transform.js').as_uri())});\n"
             "const t = (s) => s;\n")
     script = head + code + "\n" + "".join(
@@ -1605,7 +1606,8 @@ const res = {
   outline: card({ _modelLoaded: true, model: { room_geometry_m: {}, map_transforms: { a: tf } },
                   maps: { list: [{ id: 'a', floor_id: 'upper' }] } }, { _floorId: 'upper', mapId: 'a' }, ev),
 };
-// Traced on a plan with no scale while another plan of the floor has one: said, but points go on that plan's outline.
+// Traced on a plan with no scale while another plan of the floor has one: said, with that plan's scale step, and
+// points go on the other plan's outline meanwhile.
 res.mixed = card({ _modelLoaded: true, model: { room_geometry_m: {}, map_transforms: { a: tf } },
                    maps: { list: [{ id: 'a', floor_id: 'upper' }, { id: 'u', floor_id: 'upper', room_bounds: traced }] } }, { _floorId: 'upper' }, ev);
 const quiet = ev.length;
@@ -1631,12 +1633,14 @@ console.log(JSON.stringify({ res, quiet, events: ev }));
     assert "traced on the plan but not on the map of your house yet" in r["traced"]["text"] and "Put it on the map" in r["traced"]["button"]
     assert "Until then, points go on the rooms as traced on the plan." in r["traced"]["text"]
     assert r["outline"]["note"] == "outline" and r["outline"]["wizard"] == {"step": 3, "mapId": "a"}
-    assert r["mixed"]["note"] == "traced" and r["mixed"]["wizard"] == {"step": 5, "mapId": "u"}
-    assert "Until then" not in r["mixed"]["text"] and "then come back here" in r["mixed"]["text"]
+    assert r["mixed"]["note"] == "traced" and r["mixed"]["wizard"] == {"step": 2, "mapId": "u"} and r["mixed"]["button"] == "Measure →"
+    assert "Until then" not in r["mixed"]["text"] and "the plan they are traced on has no scale yet" in r["mixed"]["text"]
     assert got["quiet"] == 0
-    # Nowhere for a point: traced on a plan with no scale (still Put it on the map, whose step says to set the scale),
+    # Nowhere for a point: traced on a plan with no scale (Measure, its scale step: Finish can't put rooms with no metres
+    # on the map; it was Finish, which only said to set the scale),
     # a plan with no scale (its scale step), no plan (the upload step); the report's word once per floor.
-    assert r["tracedNoScale"]["note"] == "traced" and r["tracedNoScale"]["wizard"] == {"step": 5, "mapId": "b"}
+    assert r["tracedNoScale"]["note"] == "traced" and r["tracedNoScale"]["wizard"] == {"step": 2, "mapId": "b"}
+    assert r["tracedNoScale"]["button"] == "Measure →"
     assert r["unscaled"]["note"] == "none" and r["unscaled"]["wizard"] == {"step": 2, "mapId": "u"}
     assert r["noPlan"]["note"] == "none" and r["noPlan"]["wizard"] == {"step": 1, "mapId": None}
     assert got["events"] == ["calib_floor_no_rooms"] * 3, got["events"]

@@ -49,12 +49,14 @@ def test_basic_mapping_tabs_are_library_and_upload_only() -> None:
 
 def test_a_floor_with_no_rooms_opens_the_wizard_on_its_plan() -> None:
     """Calibration's card for a floor with no room on the map of the house: Mapping's set-up wizard on the floor's plan
-    (its Finish step, Put it on the map, for rooms traced on it; its rooms step on a plan with a scale; its scale step,
+    (its Finish step, Put it on the map, for rooms traced on a plan with a scale; its scale step, Measure, for rooms
+    traced on one without, as Finish can't put those on the map; its rooms step on a plan with a scale; its scale step,
     which goes on to its rooms, on one without), or its plan step on a floor with none; never Mapping → Edit (not in
     Basic). tests/test_calibration_store.py runs it."""
     card = _between(_read("views/calibration.js"), "function _noRoomsCard(", "\n// ── A floor, drawn")
     assert 'ctx.state._mapsWizard = plan ? { step, mapId: plan.id } : { step: 1, mapId: null };' in card
-    assert 't("Put it on the map →"), 5]' in card and 't("Draw this floor\'s rooms →"), can ? 3 : 2]' in card
+    assert 'asTraced ? t("Put it on the map →") : t("Measure →"), asTraced ? 5 : 2]' in card
+    assert 't("Draw this floor\'s rooms →"), can ? 3 : 2]' in card
     assert 'ctx.state.view = "maps";' in card
     assert '"edit"' not in card and "Mapping → Edit" not in card
     # The same step the accuracy tip opens.
