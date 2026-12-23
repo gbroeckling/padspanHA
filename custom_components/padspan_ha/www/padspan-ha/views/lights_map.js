@@ -4174,6 +4174,15 @@ export const la3dCarryOpenings = async (got, floorId, before, after) => {
 // The robot vacuum's card follows ⛶ as it pins to the panel's corner and back (atlas_screen.js paint): one watch per
 // ⛶ button, which moves the newest map card's robot card (robotMount below).
 const _robotPinWatch = new WeakMap();
+// Each map's beacons from one drawing to the next (by its view, which outlives the poll's new cards): what they were
+// drawn as (memo: which were one group, where each name stood; marker_groups.js layoutMarks) and the size the drawing
+// last showed at (ppu, relayBeacons' answer), so each drawing lays its beacons out once, for the size they show at.
+const _beaconsByView = new WeakMap();
+const _beaconsOf = (view) => {
+  let b = _beaconsByView.get(view);
+  if (!b) _beaconsByView.set(view, b = { memo: {}, ppu: 0 });
+  return b;
+};
 export function buildLightsMapCard(hostIn){
   const keep = hostIn.keepCard || null;
   if (keep && keep.refresh && keep.card && keep.card.isConnected && keep.refresh(hostIn)) return keep.card;
@@ -4994,8 +5003,10 @@ export function buildLightsMapCard(hostIn){
     // The weather overlay takes the same width and centring as the SVG.
     if (wxSlot) wxSlot.fit(view.zoom, V2, wallW);
     if (forestSlot()) forestSlot().fit(view.zoom, V2, wallW);
-    // The beacons keep their size on the screen at any zoom (iso_lights.js beaconLayerSVG): laid out again for it.
-    relayBeacons(isoDiv);
+    // The beacons keep their size on the screen at any zoom (iso_lights.js beaconLayerSVG): laid out again for it,
+    // and that size kept for the next drawing.
+    const beaconPpu = relayBeacons(isoDiv, _beaconsOf(view).memo);
+    if (beaconPpu > 0) _beaconsOf(view).ppu = beaconPpu;
     if (host.codeChip && codesShown !== null && codesShown !== codesVisibleAtZoom(view.zoom)) rebuildISO();
   };
   // Zoom about a point (pinch midpoint / wheel): keep what is under the
@@ -5233,6 +5244,11 @@ export function buildLightsMapCard(hostIn){
         // default (2026-09-09: "should be selectable, and off by
         // default") — showBeacons is the opt-in.
         beacons: host.showBeacons ? (host.beacons || null) : null,
+        // Laid out once, for the size the drawing last showed at, as they were drawn last time; on a wall, as much
+        // bigger as everything on it (its --wall-ui: the stable drew them in the drawing's units, which a wall's
+        // whole-house fit made that much bigger).
+        beaconPx: _beaconsOf(view).ppu, beaconMemo: _beaconsOf(view).memo,
+        screenScale: WALL && host.wallUi ? host.wallUi() : 1,
         // {entity_id: epoch-s of its most recent "on"} — flood_latch.py.
         // Ungated: a flood alarm is safety-relevant, not a paid convenience.
         floodLatches: host.floodLatches || {},

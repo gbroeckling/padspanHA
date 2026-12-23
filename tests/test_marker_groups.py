@@ -13,10 +13,14 @@ group's taller plate took in the next device too: his four living-room tags metr
 map, and every device in a room one list on the Flat map.
 
 tests/js/overview_marker_groups.mjs renders both maps for real: two devices 5 cm apart are one chip that names both
-and opens on a tap round itself; his four tags at his Overview's size on the screen are a chip only for the two whose
-dots overlap, the robovac and the phone each with their own dot and name; a wider screen shows all four apart; the
-Flat map's five devices in one room each have their own dot and name, are one chip only when the map is so small
-their dots overlap, and a tap reaches the chip (the drag box no longer holds every press); and the rule itself.
+beside it and in its hover, and opens on a tap round itself; his four tags at his Overview's size on the screen each
+have their own dot and name, the trailer's tag and the Pixel 0.32 m apart too (dots are one group only where they
+overlap by more than half: the owner's "text offset?", the names stepping aside); a wider screen shows all four apart;
+a pair that was one chip stays one a little apart (the map's memory); in Pure Live's zoom the markers are laid out for
+the size they show at; the Flat map's five devices in one room each have their own dot and name, are one chip naming
+the first and four more only when the map is so small their dots are on top of each other, part again when a wheel
+zooms in, and a tap reaches the chip (the drag box no longer holds every press, and a mouse let go elsewhere ends the
+drag); and the rule itself.
 """
 
 from __future__ import annotations
@@ -44,8 +48,8 @@ def ov() -> dict:
     return json.loads(lines[-1])
 
 
-@pytest.mark.parametrize("prefix", ["drawn:", "spot:", "open:", "alone:", "house:", "size:",
-                                    "flat apart:", "flat chip:", "flat tap:", "rule:"])
+@pytest.mark.parametrize("prefix", ["drawn:", "spot:", "open:", "alone:", "house:", "size:", "steady:", "zoomed:",
+                                    "flat apart:", "flat chip:", "flat zoom:", "flat tap:", "rule:"])
 def test_overview_marker_groups(ov, prefix):
     names = [n for n in ov["cases"] if n.startswith(prefix)]
     assert names, f"no case named {prefix!r}: {sorted(ov['cases'])}"

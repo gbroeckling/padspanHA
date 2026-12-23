@@ -212,14 +212,16 @@ const { mapXform, fabricWorldRooms, worldGauge } =
     // touched the next: one list of them all. Now the one rule every map goes by (marker_groups.js layoutMarks, as the
     // Atlas and the Tilted map): each device its own dot at its spot, a steady size on the screen at any zoom; its
     // name beside it, stepping to another side or further out with a thin line back where names would meet (and off
-    // the rooms' names); only dots that would overlap on the screen a group, a chip with how many that a tap opens
-    // round itself, each member named with a dashed line to its own spot. Drawn in screen pixels under one transform
-    // into the drawing's units, so a dot is round even on a single plan stretched to its box. Where a device stands
-    // is the same as before: this is the drawing only.
+    // the rooms' names and the map's edges); only dots that would overlap by more than half on the screen a group, a
+    // chip with how many (and who beside it) that a tap opens round itself, each member named with a dashed line to
+    // its own spot. Drawn in screen pixels under one transform into the drawing's units, so a dot is round even on a
+    // single plan stretched to its box. Where a device stands is the same as before: this is the drawing only.
     // Sizes on the screen, in pixels (what they were on a 1000-pixel-wide map): a dot, a followed one's glow, how far
     // a followed one's drawing reaches, a group's chip, a name.
     const FLAT_PX = { r: 8, glow: 16, ink: 12, chip: 12, font: 13 };
     if(!(ctx.state._2dOpenGroups instanceof Set)) ctx.state._2dOpenGroups = new Set();
+    // What this map drew last time (which were one group, where each name stood), from one drawing to the next.
+    if(!ctx.state._2dMarkMemo || typeof ctx.state._2dMarkMemo !== "object") ctx.state._2dMarkMemo = {};
     /** Screen pixels per unit of the drawing, across and down, as it shows now (its zoom, a host's, a single plan
      *  stretched to its box); null while it is not on the screen. */
     const _pxNow = () => {
@@ -230,26 +232,34 @@ const { mapXform, fabricWorldRooms, worldGauge } =
       const k = Math.min(r.width, r.height / vAspect);
       return { sx: k, sy: k };
     };
-    /** Before it is on the screen: as it was last measured, at this zoom; else a 1000-pixel-wide map. */
+    /** Before it is on the screen: as it was last measured, at this zoom; else a 1000-pixel-wide map (guess: a size
+     *  it was never seen at, which the map does not remember its devices at). */
     const _pxGuess = () => {
       const z = ctx.state._2dZoom || 1, b = ctx.state._2dPxBase;
       if (b && b.sx > 0 && b.sy > 0) return { sx: b.sx * z, sy: b.sy * z };
-      return { sx: 1000 * z, sy: 1000 * z * (isStitched ? 1 : Math.min(4, Math.max(0.08, imgH / imgW))) };
+      return { sx: 1000 * z, sy: 1000 * z * (isStitched ? 1 : Math.min(4, Math.max(0.08, imgH / imgW))), guess: true };
     };
     let _drawnAt = null;
     const _objectsSVG = (P) => {
       const f1 = (v) => v.toFixed(1), fpx = FLAT_PX.font;
       const lblOf = (m) => MG.shortName(m.name, 22) + (m.isAway ? " " + t("(Away)") : "");
+      // A shut chip's names beside it (MG.chipLabel: two or three, else the first and how many more), as a name reads.
+      const chipText = (members) => MG.chipLabel(members.map(m => MG.shortName(m.name || "?", 22)), members.length);
+      const nameBox = (text) => ({ hw: text.length * fpx * 0.3 + 2, hh: fpx * 0.6, gap: 2 });
       const L = MG.layoutMarks(_flatNamed.map(m => ({
         key: m.key, x: m.x * P.sx, y: m.y * P.sy, r: FLAT_PX.r, ink: m.isFollowed ? FLAT_PX.ink : FLAT_PX.r, chip: FLAT_PX.chip,
-        name: m.name ? { hw: lblOf(m).length * fpx * 0.3 + 2, hh: fpx * 0.6, gap: 2 } : null,
+        name: m.name ? nameBox(lblOf(m)) : null,
         away: m.isAway, label: m.name, mk: m,
-      })), { open: ctx.state._2dOpenGroups, px: 1,
+      })), { open: ctx.state._2dOpenGroups, px: 1, memo: P.guess ? null : ctx.state._2dMarkMemo,
+             chipName: (ms) => { const text = chipText(ms.map(q => q.mk)); return { text, ...nameBox(text) }; },
              over: _flatRoomNames.map(([x, y, room]) => {
                const hw = room.length * _fsRoom * P.sx * 0.3, hh = _fsRoom * P.sy * 0.6;
                return [x * P.sx - hw, y * P.sy - hh, x * P.sx + hw, y * P.sy + hh];
-             }) });
+             }),
+             // Nor past the map's edges (the plan's box, in screen pixels).
+             bounds: [0, 0, P.sx, vAspect * P.sy] });
       const nameOf = new Map(L.labels.filter(n => n.kind === "name").map(n => [n.key, n]));
+      const chipNameOf = new Map(L.labels.filter(n => n.kind === "chip").map(n => [n.key, n]));
       const line = (q, col, extra) => `<line x1="${f1(q[0])}" y1="${f1(q[1])}" x2="${f1(q[2])}" y2="${f1(q[3])}" stroke="${col}" `+
         `stroke-width="1.2" stroke-opacity="0.7" stroke-linecap="round" pointer-events="none"${extra || ""}/>`;
       let g = "";
@@ -277,20 +287,29 @@ const { mapXform, fabricWorldRooms, worldGauge } =
         const names = members.map(m => (m.name || "?") + (m.isAway ? " " + t("(Away)") : "")).join(", ");
         const say = c.open ? t("Tap to put them back together")
           : t("{n} devices too close to show apart: {names}. Tap to show each one.", { n: c.n, names });
+        const n = chipNameOf.get(c.key), away = members.every(m => m.isAway);
         g += `<g data-obj-key="${_esc(c.key)}" data-group="${c.n}" data-group-key="${_esc(c.key)}" role="button" tabindex="0" `+
-          `aria-label="${_esc(say)}" style="cursor:pointer"><title>${_esc(say)}</title>`+
-          `<g transform="translate(${f1(c.x)} ${f1(c.y)})"${members.every(m => m.isAway) ? ' opacity="0.55"' : ""}>`+
+          `aria-label="${_esc(say)}" style="cursor:pointer"><title>${_esc(say)}</title>`;
+        if (n) {
+          if (n.leader) g += line(n.leader, clr, ` data-name-leader="${_esc(c.key)}"`);
+          g += `<text data-group-name="${_esc(c.key)}" x="${f1(n.x)}" y="${f1(n.y + fpx * 0.35)}" text-anchor="middle" fill="${clr}" `+
+            `font-size="${fpx}" font-weight="600"${away ? ' opacity="0.55"' : ""}>${_esc(n.text)}</text>`;
+        }
+        g += `<g transform="translate(${f1(c.x)} ${f1(c.y)})"${away ? ' opacity="0.55"' : ""}>`+
           `${MG.chipSVG(c.n, FLAT_PX.chip, clr, c.open, 12)}</g></g>`;
       }
       return g;
     };
     /** The devices' layer laid out again for the size the map shows at now (after it is on the screen, each zoom, a
-     *  tap on a chip); left as it is when that has not changed. Not on the screen yet: once more on the next frame. */
-    const _relayout = (force = false, again = false) => {
+     *  tap on a chip, a resize); left as it is when that has not changed. Not on the screen yet: once it has a size
+     *  (marker_groups.js onResize: shown, or its window or panel sized). */
+    const _relayoutOnSize = () => _relayout();
+    const _relayout = (force = false) => {
       const layer = svgDiv && svgDiv.querySelector('g[data-role="flat-objects"]');
       if (!layer) return;
+      MG.onResize(svgDiv.querySelector("svg"), _relayoutOnSize);
       const P = _pxNow();
-      if (!P) { if (!again && typeof requestAnimationFrame === "function") requestAnimationFrame(() => _relayout(force, true)); return; }
+      if (!P) return;
       const z = ctx.state._2dZoom || 1;
       ctx.state._2dPxBase = { sx: P.sx / z, sy: P.sy / z };
       if (!force && _drawnAt && Math.abs(_drawnAt.sx - P.sx) <= P.sx * 0.02 && Math.abs(_drawnAt.sy - P.sy) <= P.sy * 0.02) return;
@@ -850,6 +869,9 @@ const { mapXform, fabricWorldRooms, worldGauge } =
     });
     svgWrap.addEventListener("pointermove", (e) => {
       if(!dragging) return;
+      // A mouse let go where this box never heard it (outside it, before the drag held the pointer): no button is
+      // down any more, so the drag is over, not still following the mouse.
+      if(e.pointerType === "mouse" && e.buttons === 0){ endDrag(); return; }
       // The pointer is held once the press moves (a drag), not on the press: a press held from the start sends its
       // click to this box, so a tap on a device or on a group's chip never reached them.
       if(!captured && Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY) > 3){

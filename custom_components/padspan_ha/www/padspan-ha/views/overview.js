@@ -1843,8 +1843,9 @@ export function renderClassic(ctx){
       // layoutMarks, as the Atlas and the Flat map): each marker its own dot
       // at its own spot; its name beside it, stepping to another side or
       // further out with a thin line back where names would meet; only
-      // markers whose DOTS would overlap at the size the map shows are a
-      // group, a chip with how many that a tap opens round itself.
+      // markers whose DOTS would overlap by more than half at the size the
+      // map shows are a group, a chip with how many and who beside it that a
+      // tap opens round itself.
       //
       // Away is the one rule the rest of PadSpan uses (helpers.isAway: not
       // heard for longer than the away timeout). This map had its own, which
@@ -2108,13 +2109,16 @@ export function renderClassic(ctx){
         if(_isLocated(m.key)) g += _locateRingSvg(px, py);
         return g + `</g>`;
       };
-      // Markers whose dots would overlap: ONE chip with how many (marker_groups.js chipSVG); its hover and its label
-      // name them. A tap opens it, each member round it with its name and a dashed line to its own spot; a tap on it
-      // again closes it (ctx.state._ovOpenGroups, through every poll). It carries its members' keys as its own
-      // (MG.groupKey), so the 5-second glide keeps it in place and swaps it whole when someone joins or leaves.
-      const _chipSvg = (c) => {
+      // Markers whose dots would overlap by more than half: ONE chip with how many (marker_groups.js chipSVG), and
+      // shut, who beside it (MG.chipLabel: two or three names, else the first and how many more; the owner,
+      // 2026-12-14: "put both in the label"); its hover names them all. A tap opens it, each member round it with its
+      // name and a dashed line to its own spot; a tap on it again closes it (ctx.state._ovOpenGroups, through every
+      // poll). It carries its members' keys as its own (MG.groupKey), so the 5-second glide keeps it in place and
+      // swaps it whole when someone joins or leaves.
+      const _chipText = (ms) => MG.chipLabel(ms.map(m => MG.shortName(m.name || "?", _plateChars)), ms.length);
+      const _chipSvg = (c, lab) => {
         const members = c.ms.map(x => x.mk), n = members.length;
-        const cx = Math.round(c.x), cy = Math.round(c.y);
+        const cx = Math.round(c.x), cy = Math.round(c.y), at = _atOf(cx, cy);
         const allAway = members.every(m => m.isAway);
         const clr = members.some(m => m.layer === "followed") ? BEACON_CLR : "#5eead4";
         const names = members.map(m => (m.name || "?") + (m.isAway ? " " + t("(Away)") : "")).join(", ");
@@ -2123,6 +2127,12 @@ export function renderClassic(ctx){
         let g = `<g data-obj-key="${_esc(c.key)}" data-group="${n}" data-group-key="${_esc(c.key)}" data-tip="${_esc(say)}" `
           + `role="button" tabindex="0" aria-label="${_esc(say)}" style="cursor:pointer" ${_annT(cx, cy)}>`;
         if(members.some(m => m.outside)) g += _outRing(cx, cy, 17);
+        if(lab){
+          const [nx, ny] = at(lab.x, lab.y), w = _chipText(members).length * (7*BEACON_F) + 10, fill = allAway ? "#a0845c" : clr;
+          g += _leaderSvg(lab, at, fill);
+          g += `<rect x="${(nx-w/2).toFixed(1)}" y="${(ny-_bf(8)).toFixed(1)}" width="${w.toFixed(1)}" height="${_bf(16)}" rx="3" fill="#071008" opacity="0.7"/>`;
+          g += `<text data-group-name="${_esc(c.key)}" x="${nx.toFixed(1)}" y="${(ny+_bf(4)).toFixed(1)}" text-anchor="middle" fill="${fill}" font-size="${_bf(12)}" font-weight="700">${_esc(_chipText(members))}</text>`;
+        }
         g += `<g transform="translate(${cx} ${cy})"${allAway ? ' opacity="0.45"' : ""}>${MG.chipSVG(n, _CHIP_R, clr, c.open, _bf(11))}</g>`;
         if(members.some(m => _isLocated(m.key))) g += _locateRingSvg(cx, cy);
         return g + `</g>`;
@@ -2144,14 +2154,20 @@ export function renderClassic(ctx){
       const _mu = _annScaleFor(_annHostW(), _isoFrame().vw) / _zoomNow;
       const _pxNow = _annHostW() > 0 ? _isoFrame().vw / (_annHostW() * _zoomNow) : _mu;
       if(!(ctx.state._ovOpenGroups instanceof Set)) ctx.state._ovOpenGroups = new Set();
+      // What this map drew last time (which were one group, where each name stood), from poll to poll.
+      if(!ctx.state._ovMarkMemo || typeof ctx.state._ovMarkMemo !== "object") ctx.state._ovMarkMemo = {};
       const _sc = (b) => b && { hw: b.hw * _mu, hh: b.hh * _mu, gap: b.gap * _mu };
+      const _fr = _isoFrame();
       const _lay = MG.layoutMarks(_marks.map(m => {
         const S = _sizeOf(m);
         return { key: m.key, x: m.x, y: m.y, r: S.r * _mu, ink: S.ink * _mu, chip: _CHIP_R * _mu,
                  name: _sc(S.name), under: _sc(S.under), away: m.isAway, label: m.name, mk: m };
-      }), { open: ctx.state._ovOpenGroups, px: _pxNow,
-            // The names keep clear of the rooms' names (9-unit type round its spot, as drawn above).
-            over: _roomNamesAt.map(([x, y, room]) => { const hw = (room.length * 2.7 + 2) * _mu, hh = 5.5 * _mu; return [x - hw, y - hh, x + hw, y + hh]; }) });
+      }), { open: ctx.state._ovOpenGroups, px: _pxNow, memo: ctx.state._ovMarkMemo,
+            // A shut chip's names, a plate as a marker's name has.
+            chipName: (ms) => { const text = _chipText(ms.map(x => x.mk)); return { text, ...(_sc(_nameBox((text.length * (7*BEACON_F) + 10) / 2, _bf(8), _bf(5), false))) }; },
+            // The names keep clear of the rooms' names (9-unit type round its spot, as drawn above), and of the map's edges.
+            over: _roomNamesAt.map(([x, y, room]) => { const hw = (room.length * 2.7 + 2) * _mu, hh = 5.5 * _mu; return [x - hw, y - hh, x + hw, y + hh]; }),
+            bounds: [_fr.vx, _fr.vy, _fr.vx + _fr.vw, _fr.vy + _fr.vh] });
       const _labOf = new Map();
       for(const n of _lay.labels){ const L = _labOf.get(n.key) || {}; L[n.kind] = n; _labOf.set(n.key, L); }
       // Away ones first, so a present marker is never under one; the chips over them all.
@@ -2160,7 +2176,7 @@ export function renderClassic(ctx){
         const m = d.m.mk, lab = _labOf.get(d.key) || {};
         s += m.layer === "followed" ? _followedSvg(m, d, lab) : _pinSvg(m, d, lab);
       }
-      for(const c of [..._lay.chips].sort((p, q) => _awayFirst(p.ms.every(x => x.away), q.ms.every(x => x.away)))) s += _chipSvg(c);
+      for(const c of [..._lay.chips].sort((p, q) => _awayFirst(p.ms.every(x => x.away), q.ms.every(x => x.away)))) s += _chipSvg(c, (_labOf.get(c.key) || {}).chip);
 
       // Legend at bottom — compact single row, BELOW THE DRAWING.
       //

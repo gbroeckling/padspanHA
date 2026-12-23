@@ -439,5 +439,6 @@
 "Could not hear": "Konnte nicht zuhören",
 "The microphone is not allowed on this screen": "Das Mikrofon ist auf diesem Bildschirm nicht erlaubt",
 "{n} beacons too close to show apart: {names}. Tap to show each one, or zoom in.": "{n} Beacons zu nah beieinander, um sie getrennt zu zeigen: {names}. Tippen, um jedes zu zeigen, oder hineinzoomen.",
-"Tap to put them back together": "Tippen, um sie wieder zusammenzufassen"
+"Tap to put them back together": "Tippen, um sie wieder zusammenzufassen",
+"{n} beacons too close to show apart. Tap to show each one, or zoom in.": "{n} Beacons zu nah beieinander, um sie getrennt zu zeigen. Tippen, um jedes zu zeigen, oder hineinzoomen."
 }

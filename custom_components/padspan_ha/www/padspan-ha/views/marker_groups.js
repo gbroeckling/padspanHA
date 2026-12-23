@@ -15,28 +15,49 @@
 //   a marker   its own dot at its own spot, at a steady size on the screen (each map gives its sizes as it shows them)
 //   its name   beside its dot; where names would meet, one steps to another side, or further out with a thin line
 //              back to its dot (placeNames, nameSpots, leaderOf; the Atlas's room names use the same placer)
-//   a group    only markers whose DOTS would overlap at the size the map shows: one chip with how many, which a tap
-//              opens into its members round it, each with its name and a line to its own spot; a tap on it closes it
+//   a group    only markers whose DOTS would overlap by more than half at the size the map shows (the owner's own
+//              "text offset?": the names step aside, so two dots that only touch stay two): one chip with how many and
+//              who (chipLabel: two or three names, or the first and how many more), which a tap opens into its
+//              members round it, each with its name and a line to its own spot; a tap on it closes it
+//   steady     a map keeps what it drew last time (layoutMarks opts.memo): two that were one group stay one until
+//              they are STICK times as far apart, and a name stays where it stood while that is still clear, so a
+//              pair wobbling round the line poll after poll does not blink between a chip and two dots
 //
-// Where PadSpan placed a device never changes here: this is the drawing only. Pure: one unit in, the same unit out;
-// each map measures its markers and draws them itself.
+// Where PadSpan placed a device never changes here: this is the drawing only. Pure (but for onResize at the end, the
+// maps' one shared watch on the page): one unit in, the same unit out; each map measures its markers and draws them.
 
-/** Markers whose dots overlap, as groups (single link: A meets B, B meets C, all three are one group).
- *  marks: [{key, x, y, radius}] in one unit. Returns [{members, cx, cy}], the members in the order given, each
- *  group's middle the mean of its members' spots; groups in the order of their first member. */
-export function groupMarks(marks){
+/** How much further apart two markers that were one group last time may stand and still be one. */
+export const STICK = 1.3;
+
+/** Markers whose dots overlap by more than half (the smaller one's middle under the other), as groups (single link:
+ *  A on B, B on C, all three are one group). marks: [{key, x, y, radius}] in one unit. stuck(p, q): true for two that
+ *  were one group last time, which stay one until STICK times as far apart. Returns [{members, cx, cy}], the members
+ *  in the order given, each group's middle the mean of its members' spots; groups in the order of their first member.
+ *  Each mark is held against those in its own and the next cells of a grid as big as two can be apart and still be
+ *  one, so a crowd of hundreds costs about what a few do. */
+export function groupMarks(marks, stuck){
   const list = (marks || []).filter(m => m && Number.isFinite(m.x) && Number.isFinite(m.y));
   const parent = list.map((_m, i) => i);
   const find = (i) => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
   const rad = (m) => (m.radius > 0 ? m.radius : 0);
-  for (let i = 0; i < list.length; i++) {
-    for (let j = i + 1; j < list.length; j++) {
-      const p = list[i], q = list[j];
-      if (Math.hypot(p.x - q.x, p.y - q.y) < rad(p) + rad(q)) {
-        const ri = find(i), rj = find(j);
-        if (ri !== rj) parent[Math.max(ri, rj)] = Math.min(ri, rj);
+  const stick = typeof stuck === "function" ? stuck : null;
+  const cell = list.reduce((a, m) => Math.max(a, rad(m)), 0) * (stick ? STICK : 1);
+  if (cell > 0) {
+    const grid = new Map(), at = (v) => Math.floor(v / cell), K = (ix, iy) => ix * 4194304 + iy;
+    list.forEach((m, i) => { const k = K(at(m.x), at(m.y)); const a = grid.get(k); if (a) a.push(i); else grid.set(k, [i]); });
+    list.forEach((p, i) => {
+      const ix = at(p.x), iy = at(p.y);
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+        for (const j of grid.get(K(ix + dx, iy + dy)) || []) {
+          if (j <= i) continue;
+          const q = list[j], reach = Math.max(rad(p), rad(q)) * (stick && stick(p, q) ? STICK : 1);
+          if (Math.hypot(p.x - q.x, p.y - q.y) < reach) {
+            const ri = find(i), rj = find(j);
+            if (ri !== rj) parent[Math.max(ri, rj)] = Math.min(ri, rj);
+          }
+        }
       }
-    }
+    });
   }
   const byRoot = new Map();
   list.forEach((m, i) => {
@@ -51,22 +72,30 @@ export function groupMarks(marks){
   }));
 }
 
-/** groupMarks until nothing overlaps: a group's chip is bigger than one dot and can reach a dot none of its members
- *  met. radiusOf(members) is the radius a group of those members is drawn with (one member: its own dot's). Each round
- *  groups the groups; it stops when a round merges nothing (at most one round per mark, as every round that goes on
- *  merges at least two groups). */
-export function groupUntilApart(marks, radiusOf){
-  let groups = groupMarks(marks);
+/** Where a group's chip of radius r stands: its members' middle, where that is under the chip with one of them;
+ *  else on the member nearest it. A long chain's middle can fall in a room none of them is in. */
+export function chipSpot(members, r){
+  const n = members.length, mx = members.reduce((a, m) => a + m.x, 0) / n, my = members.reduce((a, m) => a + m.y, 0) / n;
+  let best = members[0], d0 = Infinity;
+  for (const m of members) { const d = Math.hypot(m.x - mx, m.y - my); if (d < d0) { d0 = d; best = m; } }
+  return d0 <= r ? [mx, my] : [best.x, best.y];
+}
+
+/** groupMarks until nothing overlaps: a group's chip is bigger than one dot and can cover a dot none of its members
+ *  did. radiusOf(members) is the radius a group of those members is drawn with (one member: its own dot's); each
+ *  group's cx, cy is where its chip stands (chipSpot). lastOf(mark): the group it was in last time (layoutMarks
+ *  opts.memo), or none. Each round groups the groups; it stops when a round merges nothing (at most one round per
+ *  mark, as every round that goes on merges at least two groups). */
+export function groupUntilApart(marks, radiusOf, lastOf){
+  const was = typeof lastOf === "function" ? lastOf : null;
+  const spot = (g) => { const [cx, cy] = chipSpot(g.members, radiusOf(g.members)); return { members: g.members, cx, cy }; };
+  let groups = groupMarks(marks, was && ((p, q) => { const a = was(p); return a !== undefined && a === was(q); })).map(spot);
   for (let round = 0; round < (marks || []).length; round++) {
-    const units = groups.map((g, i) => ({ key: i, x: g.cx, y: g.cy, radius: radiusOf(g.members), g }));
-    const next = groupMarks(units);
+    const units = groups.map((g, i) => ({ key: i, x: g.cx, y: g.cy, radius: radiusOf(g.members), g,
+                                         ids: was ? new Set(g.members.map(was).filter(v => v !== undefined)) : null }));
+    const next = groupMarks(units, was && ((u, v) => [...u.ids].some(id => v.ids.has(id))));
     if (next.length === groups.length) break;
-    groups = next.map(u => {
-      const members = u.members.flatMap(x => x.g.members);
-      return { members,
-               cx: members.reduce((a, m) => a + m.x, 0) / members.length,
-               cy: members.reduce((a, m) => a + m.y, 0) / members.length };
-    });
+    groups = next.map(u => spot({ members: u.members.flatMap(x => x.g.members) }));
   }
   return groups;
 }
@@ -106,31 +135,108 @@ export function groupKey(keys){
 // Atlas places its room names the same way (atlas_aboard.js clearNames: "a room's name is never under a badge or a
 // tag's name"): one placer for both.
 
-/** Where each name goes. names: [{spots: [[x, y], ...] (its own spot first), hw, hh (its half size), z?}], over:
- *  [{x0, y0, x1, y1, z?}] what names keep clear of (z: only names on the same z, when both say). In turn, each name
- *  goes to the first of its spots that nothing in `over` is under and no other name is on (a name still to come
- *  counts at its own spot), else to the spot covered least. Returns [{i, at, under}] for each name: the spot taken
- *  (its index and [x, y]) and how much is under it there (0: clear); a name with no spots gets {i: -1, at: null}. */
-export function placeNames(names, over){
-  const list = names || [], obs = over || [];
-  const at = list.map(N => (N && Array.isArray(N.spots) && N.spots.length ? N.spots[0] : null));
+/** What a closed group's chip says beside it (the owner, 2026-12-14: "put both in the label"): two or three names,
+ *  all of them; more, the first and how many more ("Utility Trailer +3"). names: the members' names in order (the
+ *  ones the map shows), n: how many members (names.length unless said); "" when none is named. */
+export function chipLabel(names, n){
+  const ns = (names || []).map(s => String(s ?? "")).filter(Boolean), all = n > 0 ? n : ns.length;
+  if (!ns.length) return "";
+  return ns.length === all && all <= 3 ? ns.join(", ") : `${ns[0]} +${all - 1}`;
+}
+
+/** Where each name goes. names: [{spots: [[x, y], ...] (its own spot first), hw, hh (its half size), z?, prefer?}],
+ *  over: [{x0, y0, x1, y1, z?}] what names keep clear of (z: only names on the same z, when both say), opts.bounds:
+ *  {x0, y0, x1, y1} (or [x0, y0, x1, y1]) the map's edges, past which a name is cut off (what of it is past them
+ *  counts as covered). In turn, each name goes to its spot `prefer` (where it stood last time) while that is clear;
+ *  else to the first of its spots that nothing in `over` is under and no other name is on (a name still to come counts
+ *  where it would go first), else to the spot covered least. Returns [{i, at, under}] for each name: the spot taken
+ *  (its index and [x, y]) and how much is under it there (0: clear); a name with no spots gets {i: -1, at: null}.
+ *  What is under a spot is looked up in a grid of cells about a name's size, so hundreds of names cost about what a
+ *  few do. */
+export function placeNames(names, over, opts = {}){
+  const list = names || [];
+  const obs = (over || []).filter(o => o && [o.x0, o.y0, o.x1, o.y1].every(Number.isFinite));
+  const B = boxOf(opts.bounds);
+  const has = (N) => N && Array.isArray(N.spots) && N.spots.length > 0;
+  const pref = (N) => (Number.isInteger(N.prefer) && N.prefer >= 0 && N.prefer < N.spots.length ? N.prefer : -1);
+  const at = list.map(N => (has(N) ? N.spots[Math.max(0, pref(N))] : null));
   const same = (a, b) => a === undefined || b === undefined || a === b;
   const area = (x0, y0, x1, y1, x, y, hw, hh) =>
     Math.max(0, Math.min(x1, x + hw) - Math.max(x0, x - hw)) * Math.max(0, Math.min(y1, y + hh) - Math.max(y0, y - hh));
+  // The grid: cells a name's mean size each way (names are wide and short); what spans more than MAX_CELLS of them is
+  // held against every spot.
+  const sized = list.filter(has), MAX_CELLS = 4096;
+  const mean = (f) => (sized.length ? Math.max(1e-9, 2 * sized.reduce((a, N) => a + f(N), 0) / sized.length) : 1);
+  const cw = mean(N => N.hw), ch = mean(N => N.hh);
+  const K = (ix, iy) => ix * 4194304 + iy;
+  const cellsOf = (x0, y0, x1, y1, fn) => {
+    const a = Math.floor(x0 / cw), b = Math.floor(x1 / cw), c = Math.floor(y0 / ch), d = Math.floor(y1 / ch);
+    if ((b - a + 1) * (d - c + 1) > MAX_CELLS) return false;
+    for (let ix = a; ix <= b; ix++) for (let iy = c; iy <= d; iy++) fn(K(ix, iy));
+    return true;
+  };
+  const put = (grid, wide, i, x0, y0, x1, y1) => {
+    if (!cellsOf(x0, y0, x1, y1, (k) => { const s = grid.get(k); if (s) s.add(i); else grid.set(k, new Set([i])); })) wide.add(i);
+  };
+  const og = new Map(), oWide = new Set();
+  obs.forEach((o, i) => put(og, oWide, i, o.x0, o.y0, o.x1, o.y1));
+  const ng = new Map(), nWide = new Set();
+  const nameBox = (m) => [at[m][0] - list[m].hw, at[m][1] - list[m].hh, at[m][0] + list[m].hw, at[m][1] + list[m].hh];
+  const putName = (m) => put(ng, nWide, m, ...nameBox(m));
+  const takeName = (m) => {
+    nWide.delete(m);
+    const [x0, y0, x1, y1] = nameBox(m);
+    cellsOf(x0, y0, x1, y1, (k) => { const s = ng.get(k); if (s) s.delete(m); });
+  };
+  list.forEach((N, m) => { if (at[m]) putName(m); });
+  const seen = new Int32Array(obs.length);
+  let stamp = 0;
+  const under = (n, N, [x, y]) => {
+    const x0 = x - N.hw, y0 = y - N.hh, x1 = x + N.hw, y1 = y + N.hh;
+    let u = 0, onName = false;
+    stamp++;
+    const ob = (i) => {
+      if (seen[i] === stamp) return;
+      seen[i] = stamp;
+      const o = obs[i];
+      if (same(o.z, N.z)) u += area(o.x0, o.y0, o.x1, o.y1, x, y, N.hw, N.hh);
+    };
+    const nm = (m) => {
+      if (onName || m === n || !at[m] || !same(list[m].z, N.z)) return;
+      const [a0, b0, a1, b1] = nameBox(m);
+      if (area(a0, b0, a1, b1, x, y, N.hw, N.hh) > 0) onName = true;
+    };
+    if (cellsOf(x0, y0, x1, y1, (k) => { for (const i of og.get(k) || []) ob(i); for (const m of ng.get(k) || []) nm(m); })) {
+      for (const i of oWide) ob(i);
+      for (const m of nWide) nm(m);
+    } else {
+      obs.forEach((_o, i) => ob(i));
+      list.forEach((_M, m) => nm(m));
+    }
+    if (B && !(x0 >= B.x0 && x1 <= B.x1 && y0 >= B.y0 && y1 <= B.y1)) u += 4 * N.hw * N.hh - area(B.x0, B.y0, B.x1, B.y1, x, y, N.hw, N.hh);
+    return u + (onName ? 1e9 : 0);
+  };
   return list.map((N, n) => {
     if (!at[n]) return { i: -1, at: null, under: 0 };
-    const under = ([x, y]) => obs.reduce((a, o) => a + (same(o.z, N.z) ? area(o.x0, o.y0, o.x1, o.y1, x, y, N.hw, N.hh) : 0), 0)
-      + (list.some((M, m) => m !== n && at[m] && same(M.z, N.z)
-          && area(at[m][0] - M.hw, at[m][1] - M.hh, at[m][0] + M.hw, at[m][1] + M.hh, x, y, N.hw, N.hh) > 0) ? 1e9 : 0);
-    let best = 0, least = Infinity;
-    for (let i = 0; i < N.spots.length; i++) {
-      const u = under(N.spots[i]);
+    let best = -1, least = Infinity;
+    const p = pref(N);
+    if (p >= 0 && under(n, N, N.spots[p]) === 0) { best = p; least = 0; }
+    if (best < 0) for (let i = 0; i < N.spots.length; i++) {
+      const u = under(n, N, N.spots[i]);
       if (u < least) { least = u; best = i; }
       if (!u) break;
     }
+    takeName(n);
     at[n] = N.spots[best];
+    putName(n);
     return { i: best, at: N.spots[best], under: least };
   });
+}
+
+/** {x0, y0, x1, y1} from that or [x0, y0, x1, y1]; null when it is neither. */
+function boxOf(b){
+  const o = Array.isArray(b) ? { x0: b[0], y0: b[1], x1: b[2], y1: b[3] } : b;
+  return o && [o.x0, o.y0, o.x1, o.y1].every(Number.isFinite) && o.x1 > o.x0 && o.y1 > o.y0 ? o : null;
 }
 
 /** The spots a marker's name can stand at, best first, round a marker at (x, y) of radius r: hw, hh the name's half
@@ -163,25 +269,44 @@ export function leaderOf(x, y, r, cx, cy, hw, hh){
 /** A map's markers laid out for the size they show at (the rule at the top of this file): the one layout every map
  *  goes by. All in one unit, the map's own, with every size as the screen shows it (each map turns its pixels into
  *  its units first, so zooming in gives markers room and zooming out runs them together).
- *  marks: [{key, x, y, r (its dot's radius: dots that would overlap are a group), ink? (how far round its spot its
+ *  marks: [{key, x, y, r (its dot's radius: dots more than half on each other are a group), ink? (how far round its spot its
  *    drawing reaches, what names stand clear of; r unless said), chip? (the radius of a group's chip it is in; 1.5 r
  *    unless said), name?: {hw, hh, gap} (its name's half size and its space from the dot), under?: {hw, hh, gap} (a
  *    second plate under the dot, drawn only where it is clear: Traceback's room, the Overview's "By signal"),
  *    away?, label? (for the order round an opened chip), ...the map's own}]
  *  opts: {open: Set of the groups a tap opened (groupKey), over: what names keep clear of besides the markers
- *    ([x0, y0, x1, y1] or {x0, y0, x1, y1}), px: one screen pixel in this unit (a dot's margin)}.
+ *    ([x0, y0, x1, y1] or {x0, y0, x1, y1}), px: one screen pixel in this unit (a dot's margin), bounds: the map's
+ *    edges ([x0, y0, x1, y1] or {x0, y0, x1, y1}: names and an opened group's ring stay inside them), chipName(ms):
+ *    what a closed chip of these members says beside it, {text, hw, hh, gap} (chipLabel; null: nothing), memo: an
+ *    object the map keeps from one layout to the next (layoutMarks keeps in it which were one group and where each
+ *    name stood, at which size: two that were one stay one until STICK times as far apart, a name stays where it was
+ *    while clear; a map that lays out in screen pixels whatever its size gives it only layouts made at its real one)}.
  *  Returns {dots: [{key, m, x, y, r, leg}] (a member of an opened group stands round its chip, leg: [its own spot,
- *  where it stands]), chips: [{key, n, x, y, r, open, ms}] (ms: its members in order), labels: [{key, m, kind ("name"
- *  or "under"), x, y, hw, hh, leader}] (leader: [x1, y1, x2, y2] from the dot's edge to a name standing off it)}. */
+ *  where it stands]), chips: [{key, n, x, y, r, open, ms}] (ms: its members in order), labels: [{key, m, kind ("name",
+ *  "under", or "chip": a closed chip's, m null, its words in text), x, y, hw, hh, leader}] (leader: [x1, y1, x2, y2]
+ *  from the dot's or the chip's edge to a name standing off it)}. */
 export function layoutMarks(marks, opts = {}){
   const px = Number(opts.px) > 0 ? Number(opts.px) : 0;
   const open = opts.open instanceof Set ? opts.open : new Set();
+  const B = boxOf(opts.bounds);
+  const memo = opts.memo && typeof opts.memo === "object" ? opts.memo : null;
+  // What it drew last time counts only at the size it drew it at (memo.px, its screen pixel): a layout for another
+  // size (one made before the map was on the screen, or before a zoom) starts afresh, or a pair one there would be
+  // held together where they are apart.
+  if (memo && !(Math.abs((Number(memo.px) || 0) - px) <= 0.02 * px && memo.groups instanceof Map && memo.spots instanceof Map)) {
+    memo.groups = new Map(); memo.spots = new Map();
+  }
+  if (memo) memo.px = px;
+  const was = memo ? memo.groups : null, stood = memo ? memo.spots : null;
   const list = (marks || []).filter(m => m && Number.isFinite(m.x) && Number.isFinite(m.y) && m.r > 0);
   const chipR = (ms) => Math.max(...ms.map(m => (m.chip > 0 ? m.chip : 1.5 * m.r)));
   const ink = (m) => (m.ink > 0 ? m.ink : m.r);
-  // Dots that would overlap, and a chip that would overlap the next dot, are one group.
+  // Dots that would overlap by more than half, and a chip that would cover the next dot's middle, are one group.
   const groups = groupUntilApart(list.map(m => ({ key: m.key, x: m.x, y: m.y, radius: m.r, m })),
-                                 (ws) => (ws.length > 1 ? chipR(ws.map(w => w.m)) : ws[0].radius));
+                                 (ws) => (ws.length > 1 ? chipR(ws.map(w => w.m)) : ws[0].radius),
+                                 was ? (w) => was.get(w.key) : null);
+  // Along one side of the map, where a ring reaching e from its middle stands whole: as near v as that allows.
+  const inside = (v, lo, hi, e) => (hi - lo >= 2 * e ? Math.min(hi - e, Math.max(lo + e, v)) : (lo + hi) / 2);
   const dots = [], chips = [];
   for (const g of groups) {
     if (g.members.length < 2) { const m = g.members[0].m; dots.push({ key: m.key, m, x: m.x, y: m.y, r: m.r, leg: null }); continue; }
@@ -190,15 +315,19 @@ export function layoutMarks(marks, opts = {}){
     c.open = open.has(c.key);
     chips.push(c);
     if (!c.open) continue;
-    // Opened: each member round the chip, far enough from the next for its dot to show whole, a line to its own spot.
-    const R = Math.max(2.6 * c.r, ms.length * (2 * Math.max(...ms.map(m => m.r)) + 4 * px) / (2 * Math.PI));
+    // Opened: each member round the chip, far enough from the next for its dot to show whole, a line to its own spot;
+    // by the map's edge, the ring and its chip move in until the ring is whole on the map.
+    const rMax = Math.max(...ms.map(m => m.r));
+    const R = Math.max(2.6 * c.r, ms.length * (2 * rMax + 4 * px) / (2 * Math.PI));
+    if (B) { c.x = inside(c.x, B.x0, B.x1, R + rMax + px); c.y = inside(c.y, B.y0, B.y1, R + rMax + px); }
     ms.forEach((m, i) => {
       const a = -Math.PI / 2 + 2 * Math.PI * i / ms.length, x = c.x + R * Math.cos(a), y = c.y + R * Math.sin(a);
       dots.push({ key: m.key, m, x, y, r: m.r, leg: [m.x, m.y, x, y] });
     });
   }
-  // The names: each beside its own dot, none on another, none on a dot or a chip, none on what opts.over says. The
-  // plates under a dot after them, where they always were, and only where that is clear.
+  // The names: each beside its own dot, a closed chip's beside it, none on another, none on a dot or a chip, none on
+  // what opts.over says, none past the map's edge. The plates under a dot after them, where they always were, and only
+  // where that is clear.
   const over = [...dots.map(d => ({ x0: d.x - ink(d.m) - px, y0: d.y - ink(d.m) - px, x1: d.x + ink(d.m) + px, y1: d.y + ink(d.m) + px })),
                 ...chips.map(c => ({ x0: c.x - c.r, y0: c.y - c.r, x1: c.x + c.r, y1: c.y + c.r })),
                 ...(Array.isArray(opts.over) ? opts.over : []).map(o => (Array.isArray(o) ? { x0: o[0], y0: o[1], x1: o[2], y1: o[3] } : o))
@@ -206,22 +335,66 @@ export function layoutMarks(marks, opts = {}){
   const want = [];
   for (const d of dots) {
     const N = d.m.name;
-    if (N && N.hw > 0 && N.hh > 0) want.push({ d, kind: "name", hw: N.hw, hh: N.hh, spots: nameSpots(d.x, d.y, ink(d.m), N.hw, N.hh, N.gap || 0) });
+    if (N && N.hw > 0 && N.hh > 0) want.push({ key: d.key, d, kind: "name", hw: N.hw, hh: N.hh, spots: nameSpots(d.x, d.y, ink(d.m), N.hw, N.hh, N.gap || 0) });
+  }
+  for (const c of chips) {
+    const N = !c.open && typeof opts.chipName === "function" ? opts.chipName(c.ms) : null;
+    if (N && N.text && N.hw > 0 && N.hh > 0) want.push({ key: c.key, c, kind: "chip", text: String(N.text), hw: N.hw, hh: N.hh, spots: nameSpots(c.x, c.y, c.r, N.hw, N.hh, N.gap || 0) });
   }
   for (const d of dots) {
     const U = d.m.under;
-    if (U && U.hw > 0 && U.hh > 0) want.push({ d, kind: "under", hw: U.hw, hh: U.hh, spots: [[d.x, d.y + ink(d.m) + (U.gap || 0) + U.hh, 0]] });
+    if (U && U.hw > 0 && U.hh > 0) want.push({ key: d.key, d, kind: "under", hw: U.hw, hh: U.hh, spots: [[d.x, d.y + ink(d.m) + (U.gap || 0) + U.hh, 0]] });
   }
-  const placed = placeNames(want, over);
+  if (stood) for (const N of want) N.prefer = stood.get(N.kind + "|" + N.key);
+  const placed = placeNames(want, over, { bounds: B });
   const labels = [];
   want.forEach((N, n) => {
     const p = placed[n];
     if (!p.at || (N.kind === "under" && p.under > 0)) return;
     const [x, y, step] = p.at;
-    labels.push({ key: N.d.key, m: N.d.m, kind: N.kind, x, y, hw: N.hw, hh: N.hh,
+    if (N.kind === "chip") {
+      labels.push({ key: N.key, m: null, chip: N.c, kind: "chip", text: N.text, x, y, hw: N.hw, hh: N.hh,
+                    leader: step > 0 ? leaderOf(N.c.x, N.c.y, N.c.r, x, y, N.hw, N.hh) : null });
+      return;
+    }
+    labels.push({ key: N.key, m: N.d.m, kind: N.kind, x, y, hw: N.hw, hh: N.hh,
                   leader: step > 0 ? leaderOf(N.d.x, N.d.y, ink(N.d.m), x, y, N.hw, N.hh) : null });
   });
+  // What this layout drew, for the next one: which were one group, where each name stood. Only these markers' (a map
+  // laid out a floor at a time keeps the other floors'); a map whose devices come and go by the thousand starts over.
+  if (memo) {
+    const G = memo.groups, S = memo.spots;
+    if (G.size > 4096) G.clear();
+    if (S.size > 4096) S.clear();
+    for (const g of groups) { const id = groupKey(g.members.map(w => w.key)); for (const w of g.members) G.set(w.key, id); }
+    want.forEach((N, n) => { if (placed[n].at) S.set(N.kind + "|" + N.key, placed[n].i); });
+  }
   return { dots, chips, labels };
+}
+
+// ── On the page ──────────────────────────────────────────────────────────────
+
+/** fn() each time el changes size on the page, from when it first has one (shown, or its window or panel sized):
+ *  one watch per element, until it leaves the page after being on it (a drawing replaced). One made before it is put
+ *  on the page waits for that (the first word of a watch can come while it is still off it). Without ResizeObserver,
+ *  once on the next frame. */
+export function onResize(el, fn){
+  if (!el) return;
+  const fns = el._psOnResize || (el._psOnResize = new Set());
+  if (fns.has(fn)) return;
+  fns.add(fn);
+  if (typeof ResizeObserver !== "function") { if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => fn()); return; }
+  if (el._psResizeObs) return;
+  const ro = new ResizeObserver(() => {
+    if (el.isConnected === false) {
+      if (el._psWasOn) { ro.disconnect(); el._psResizeObs = null; fns.clear(); }
+      return;
+    }
+    el._psWasOn = true;
+    for (const f of [...fns]) f();
+  });
+  el._psResizeObs = ro;
+  ro.observe(el);
 }
 
 /** A group's chip, drawn round (0, 0) in its own units: r its radius, font its count's size, col its colour (as the
