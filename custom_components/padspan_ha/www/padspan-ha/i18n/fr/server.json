@@ -288,5 +288,7 @@
 "Only the Radio verifier's own checks of these receivers are removed here.": "Seules les vérifications faites par la Vérification des récepteurs sur ces récepteurs sont supprimées ici.",
 "That change is no longer kept, so it can't be undone.": "Cette modification n’est plus conservée : elle ne peut pas être annulée.",
 "That change was undone already.": "Cette modification a déjà été annulée.",
-"The safety backup couldn't be made, so nothing was undone.": "La sauvegarde de sécurité n’a pas pu être faite : rien n’a été annulé."
+"The safety backup couldn't be made, so nothing was undone.": "La sauvegarde de sécurité n’a pas pu être faite : rien n’a été annulé.",
+"The safety backup couldn't be made, so no calibration point was changed.": "La sauvegarde de sécurité n’a pas pu être faite : aucun point d’étalonnage n’a été modifié.",
+"The safety backup couldn't be made, so nothing was reset.": "La sauvegarde de sécurité n’a pas pu être faite : rien n’a été réinitialisé."
 }

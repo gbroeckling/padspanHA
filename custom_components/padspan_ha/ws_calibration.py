@@ -416,6 +416,9 @@ async def ws_calibration_room_walk_save(hass: HomeAssistant, connection, msg) ->
     before = getattr(coord, "_heldout", None)
     try:
         res = await cal.async_add_room_walk(msg["room"], pts, replace=msg["replace"])
+    except PointsChangeRefused:
+        connection.send_error(msg["id"], "backup_failed", _CHANGE_BACKUP_FAILED)
+        return
     except ValueError as e:
         code = "exists" if "already has a walk" in str(e) else "save_failed"
         connection.send_error(msg["id"], code, str(e))
@@ -445,9 +448,13 @@ async def ws_calibration_room_walk_save(hass: HomeAssistant, connection, msg) ->
 @websocket_api.async_response
 @admin_if_enhanced_security
 async def ws_calibration_room_walk_remove(hass: HomeAssistant, connection, msg) -> None:
-    """Remove one room's walk (its room_walk points only)."""
+    """Remove one room's walk (its room_walk points only), after a calibration backup (none: nothing removed)."""
     cal = await _get_cal_store(hass)
-    removed = await cal.async_remove_room_walk(msg["room"])
+    try:
+        removed = await cal.async_remove_room_walk(msg["room"])
+    except PointsChangeRefused:
+        connection.send_error(msg["id"], "backup_failed", _CLEAR_BACKUP_FAILED)
+        return
     connection.send_result(msg["id"], {"ok": True, "removed": removed})
 
 
@@ -584,7 +591,18 @@ async def _note_points_seen(hass: HomeAssistant, cal: Any) -> None:
         _LOGGER.debug("calibration_points_seen not updated: %s", err)
 
 
+def _holds(cal: Any, source: str) -> bool:
+    """Does any stored point hold a reading of this receiver, or a Radio verifier check of it?"""
+    for pt in cal.data.get("points") or ():
+        rc = pt.get("receiver_check") if isinstance(pt, dict) else None
+        if (isinstance(rc, dict) and rc.get("source") == source) or any(
+                isinstance(sr, dict) and sr.get("source") == source for sr in (pt.get("scanner_readings") or ())):
+            return True
+    return False
+
+
 _CLEAR_BACKUP_FAILED = "The safety backup couldn't be made, so no calibration point was removed."
+_CHANGE_BACKUP_FAILED = "The safety backup couldn't be made, so no calibration point was changed."
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/calibration_clear"})
@@ -732,6 +750,14 @@ async def ws_calibration_swap_radio(hass: HomeAssistant, connection, msg) -> Non
         return
 
     cal = await _get_cal_store(hass)
+    # Every point's readings of the old receiver are rewritten: a calibration backup first (CalibrationStore's one),
+    # when there is one to rewrite.
+    if _holds(cal, old_source):
+        try:
+            await cal.async_backup_first(f"Before the readings of {old_source} were given to {new_source}")
+        except PointsChangeRefused:
+            connection.send_error(msg["id"], "backup_failed", _CHANGE_BACKUP_FAILED)
+            return
     updated_readings = 0
     dropped = 0
 
@@ -810,6 +836,13 @@ async def ws_calibration_relearn_radio(hass: HomeAssistant, connection, msg) -> 
         return
 
     cal = await _get_cal_store(hass)
+    # Every stored reading of this receiver is shifted: a calibration backup first, when there is one to shift.
+    if _holds(cal, source):
+        try:
+            await cal.async_backup_first(f"Before the readings of {source} were shifted by {gain_db:+g} dB")
+        except PointsChangeRefused:
+            connection.send_error(msg["id"], "backup_failed", _CHANGE_BACKUP_FAILED)
+            return
     updated_readings = 0
     updated_points = 0
 

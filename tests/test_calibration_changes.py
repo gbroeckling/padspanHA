@@ -22,7 +22,7 @@ import pytest
 from custom_components.padspan_ha import calibration_store as CS
 from custom_components.padspan_ha import ws_backup as WB
 from custom_components.padspan_ha.calibration_store import CalibrationStore, PointsChangeRefused
-from custom_components.padspan_ha.const import CALIBRATION_STORE_KEY, DATA_SETTINGS, DOMAIN
+from custom_components.padspan_ha.const import CALIBRATION_STORE_KEY, DATA_MODEL, DATA_SETTINGS, DOMAIN
 from custom_components.padspan_ha.random_forest import RandomForestLocator
 
 _CC = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha"
@@ -176,3 +176,72 @@ def test_the_verifier_changes_points_only_through_the_one_way():
     ws = (_CC / "websocket.py").read_text(encoding="utf-8")
     for name in ("ws_calibration_remove_checks", "ws_calibration_change_undo"):
         assert f"async_register_command(hass, {name})" in ws, name
+
+
+# ── The writers that changed points by a press with no backup at all (found while listing every writer) ────────────
+
+def _bare(fn):
+    while hasattr(fn, "__wrapped__"):
+        fn = fn.__wrapped__
+    return fn
+
+
+def _walk(pid: str, room: str) -> dict:
+    return {**_pt(pid, 2.0), "room": room, "label": f"[walk] {room}", "source": "room_walk", "walk_id": "rw_1"}
+
+
+@pytest.mark.parametrize("case", ["swap", "relearn", "walk_remove", "walk_replace", "radio_reset"])
+async def test_every_press_that_rewrites_or_removes_points_takes_the_backup_first(backups, monkeypatch, case):
+    """Replace a receiver's readings with another's, shift them after an antenna change, remove or replace a room's
+    walk, reset a receiver: each changes the owner's points, and each took no backup. Now each takes calibration's
+    backup first; without one, nothing at all is changed."""
+    from custom_components.padspan_ha import room_walk as RW
+    from custom_components.padspan_ha import ws_calibration as W
+    from custom_components.padspan_ha import ws_radios as WR
+    pts = [_pt("cp_a", 1.0, "A"), _pt("cp_hand", 3.0), _walk("cp_walk", "Office")]
+    msgs = {"swap": (W.ws_calibration_swap_radio, {"old_source": "B", "new_source": "D"}),
+            "relearn": (W.ws_calibration_relearn_radio, {"source": "B", "gain_db": 3.0}),
+            "walk_remove": (W.ws_calibration_room_walk_remove, {"room": "Office"}),
+            "walk_replace": (W.ws_calibration_room_walk_save, {"room": "Office", "map_id": "", "device_id": "phone",
+                                                                "duration_s": 90, "replace": True,
+                                                                "polls": [{"t": i, "readings": {"A": -50.0, "B": -60.0}}
+                                                                          for i in range(40)]}),
+            "radio_reset": (WR.ws_radio_reset, {"source": "B"})}
+    handler, m = msgs[case]
+    for ok in (False, True):
+        backups.ok, backups.calls[:] = ok, []
+        s = _store(pts)
+        s.compute_model = MagicMock(return_value={})
+        s.async_prepare_model = AsyncMock()
+        model = MagicMock()
+        model.room_geometry_m.return_value = {"Office": {"floor_id": "upper", "points_m": [[0, 0], [4, 0], [4, 3], [0, 3]]}}
+        hass = MagicMock()
+        hass.data = {DOMAIN: {DATA_SETTINGS: SimpleNamespace(data={"calibration_room_walk": True}, async_set=AsyncMock()),
+                             DATA_MODEL: model}}
+        s.hass = hass
+        monkeypatch.setattr(W, "_get_cal_store", AsyncMock(return_value=s))
+        monkeypatch.setattr(WR, "_get_cal_store", AsyncMock(return_value=s))
+        monkeypatch.setattr(RW, "MIN_POLLS", 1, raising=False)
+        conn = MagicMock()
+        await _bare(handler)(hass, conn, {"id": 1, **m})
+        if not ok:
+            assert conn.send_error.call_args.args[1] == "backup_failed", (case, conn.mock_calls)
+            assert s.data["points"] == pts, case                         # nothing at all changed
+            s.store.async_save.assert_not_awaited()
+        else:
+            assert conn.send_result.called, (case, conn.mock_calls)
+            assert backups.calls and backups.calls[0][1] == [CALIBRATION_STORE_KEY], case
+            assert s.data["points"] != pts, case
+
+
+async def test_nothing_to_change_takes_no_backup(backups, monkeypatch):
+    """A receiver no point heard, a room with no walk: nothing to back up, and nothing refused for want of a backup."""
+    from custom_components.padspan_ha import ws_calibration as W
+    backups.ok = False
+    s = _store([_pt("cp_hand", 3.0)])
+    monkeypatch.setattr(W, "_get_cal_store", AsyncMock(return_value=s))
+    for handler, m in ((W.ws_calibration_swap_radio, {"old_source": "X", "new_source": "D"}),
+                       (W.ws_calibration_room_walk_remove, {"room": "Office"})):
+        conn = MagicMock()
+        await _bare(handler)(MagicMock(), conn, {"id": 1, **m})
+        assert not backups.calls and (conn.send_result.called or conn.send_error.call_args.args[1] != "backup_failed")

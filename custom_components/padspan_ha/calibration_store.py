@@ -525,6 +525,10 @@ class CalibrationStore:
             clean_pts.append(c)
         if not clean_pts:
             raise ValueError("The walk caught no readings to save.")
+        if old:     # the earlier walk goes: a backup first (PointsChangeRefused without one, nothing changed)
+            await self.async_backup_first(f"Before the walk of {room} was replaced")
+            existing = self.data.get("points", [])
+            old = [p for p in existing if is_walk_point(p, room)]
         old_ids = {p.get("id") for p in old}
         self.data["points"] = [p for p in existing if p.get("id") not in old_ids] + clean_pts
         await self.store.async_save(self.data)
@@ -532,10 +536,14 @@ class CalibrationStore:
         return {"walk_id": walk_id, "added": len(clean_pts), "replaced": len(old_ids)}
 
     async def async_remove_room_walk(self, room: str) -> int:
-        """Remove one room's room_walk points, and only those."""
+        """Remove one room's room_walk points, and only those, after a backup (PointsChangeRefused without one,
+        nothing removed)."""
         from .room_walk import is_walk_point  # noqa: PLC0415
-        pts = self.data.get("points", [])
         room = str(room or "")[:120]     # as async_add_room_walk stores it
+        if not any(is_walk_point(p, room) for p in self.data.get("points", [])):
+            return 0
+        await self.async_backup_first(f"Before the walk of {room} was removed")
+        pts = self.data.get("points", [])
         keep = [p for p in pts if not is_walk_point(p, room)]
         removed = len(pts) - len(keep)
         if removed:

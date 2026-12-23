@@ -54,6 +54,7 @@ def _store(points):
     s.data = {"points": copy.deepcopy(points), "model": {"k": 1}}
     s._model = _Model()
     s._async_train_rf = AsyncMock()
+    s.async_backup_first = AsyncMock(return_value="bk_test")   # a walk replaced or removed: tests/test_calibration_changes.py
     return s
 
 

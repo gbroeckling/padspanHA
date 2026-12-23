@@ -1461,6 +1461,7 @@ class TestSwapAndRelearn:
         store.hass.data = {DOMAIN: {DATA_SETTINGS: SimpleNamespace(data={"positioning_algorithm": algorithm})}}
         store.hass.async_create_background_task = MagicMock(side_effect=lambda coro, *a, **kw: coro.close())
         store._async_train_rf = AsyncMock()
+        store.async_backup_first = AsyncMock(return_value="bk_test")   # its backup: tests/test_calibration_changes.py
         store.compute_model = MagicMock(side_effect=lambda **kw: setattr(store, "_stale_at_compute", store.rf_stale))
         with patch.object(ws_calibration, "_get_cal_store", AsyncMock(return_value=store)):
             await getattr(ws_calibration, handler)(MagicMock(), conn, msg)

@@ -288,5 +288,7 @@
 "Only the Radio verifier's own checks of these receivers are removed here.": "Alleen de eigen controles van de Ontvangercontrole bij deze ontvangers worden hier verwijderd.",
 "That change is no longer kept, so it can't be undone.": "Deze wijziging wordt niet meer bewaard, dus ze kan niet ongedaan worden gemaakt.",
 "That change was undone already.": "Deze wijziging is al ongedaan gemaakt.",
-"The safety backup couldn't be made, so nothing was undone.": "De veiligheidsback-up kon niet worden gemaakt, dus er is niets ongedaan gemaakt."
+"The safety backup couldn't be made, so nothing was undone.": "De veiligheidsback-up kon niet worden gemaakt, dus er is niets ongedaan gemaakt.",
+"The safety backup couldn't be made, so no calibration point was changed.": "De veiligheidsback-up kon niet worden gemaakt, dus er is geen kalibratiepunt gewijzigd.",
+"The safety backup couldn't be made, so nothing was reset.": "De veiligheidsback-up kon niet worden gemaakt, dus er is niets teruggezet."
 }

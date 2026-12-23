@@ -412,6 +412,7 @@ async def test_a_swap_moves_the_check_to_the_new_receiver(monkeypatch):
     s = _store([_check(), _pt(4.0, 2.0, "other")])
     monkeypatch.setattr(W, "_get_cal_store", AsyncMock(return_value=s))
     s.rf_points_changed = MagicMock()
+    s.async_backup_first = AsyncMock(return_value="bk_test")       # its backup: tests/test_calibration_changes.py
     await _bare(W.ws_calibration_swap_radio)(MagicMock(), MagicMock(), {"id": 1, "old_source": "R", "new_source": "R2"})
     assert s.data["points"][0]["receiver_check"]["source"] == "R2"
     assert {r["source"] for r in s.data["points"][0]["scanner_readings"]} == {"R2", "B", "C"}
