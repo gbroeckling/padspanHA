@@ -3,8 +3,11 @@
 // Licensed under the GNU General Public License v3.0
 // See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
 
-// Calibration → Radio verifier (calibration.js loads this file on first use). Every receiver of a floor on its plan,
-// where PadSpan has it. Tap one, hold the phone picked in Beacon and floor right beside it and press Start: for VERIFY_S
+// Calibration → Radio verifier (calibration.js loads this file on first use). Every receiver of a floor where PadSpan
+// has it, on the floor drawn whole from its traced rooms in metres (model room_geometry_m, robovac_link.js houseSvg: the
+// one floor drawing), never a plan's picture: a picture is for setting up and lining up only, and covers only part of a
+// floor (the owner, 2026-12-22). Floors are picked by floor id, every floor with traced rooms or a placed receiver.
+// Tap one, hold the phone picked in Beacon and floor right beside it and press Start: for VERIFY_S
 // seconds each receiver's readings of the phone heard since Start are kept (the capture helpers Pin & Listen uses).
 // One evaluation (evaluate) says what they show, and radioChecks reads a saved check back through the same one:
 //   verified     the receiver tapped heard the phone loudest (double verified: PadSpan also placed the phone within
@@ -30,8 +33,12 @@ const _q = new URL(import.meta.url).search;
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
 const { t, tn } = await import(`./i18n.js${_q}`)
   .catch(() => ({ t: _fill, tn: (n, one, other, v) => _fill(n === 1 ? one : other, { n, ...v }) }));
-const { metresToMapFrac, mapFracToMetres } = await import(`./stack_transform.js${_q}`)
-  .catch(() => ({ metresToMapFrac: () => null, mapFracToMetres: () => null }));
+// Only for a saved check's place on its floor's measured plan (x_frac), which every calibration point keeps beside its
+// metres: nothing here is drawn on a plan.
+const { metresToMapFrac } = await import(`./stack_transform.js${_q}`)
+  .catch(() => ({ metresToMapFrac: () => null }));
+// The floor drawing (rooms, their names), in metres: the robovac's card draws a floor with it too.
+const { roomShapes, viewBox, houseSvg, tapMetres, q } = await import(`./robovac_link.js${_q}`);
 const { maskedSources } = await import(`./status_dot.js${_q}`);
 const { insideRoom, clearance } = await import(`./room_spot.js${_q}`);
 
@@ -47,7 +54,7 @@ export const NEAR_FIELD_DB = -50; // that level, at most, before the phone has c
 export const EDGE_M = 0.3;       // a dot this near a room's side (a receiver on a wall) is filed under its own room
 export const DEFAULT_Z_M = 2.4;  // the height a receiver's placement writes when the owner gives none (Mapping's field)
 const POLL_MS = 1000;
-const TAP_R = 6;                 // plan units (the plan is 100 wide): a tap this near a dot picks it
+const TAP_U = 6;                 // a tap this near a dot picks it, in hundredths of the drawing (houseSvg's u)
 const MOVE_PX = 10;              // a finger moved this far between touchstart and touchend scrolled
 
 const _has = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
@@ -55,18 +62,24 @@ const _num = (x) => typeof x === "number" && isFinite(x);
 // The store's median (calibration_store._median): its mean_rssi.
 const _median = (s) => { const a = [...s].sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
 
-/** (x, y) moved NUDGE_M the way an arrow points on the plan as drawn (dir: "left" | "right" | "up" | "down"), its
- *  turn and lean taken into account. toF / toM: stack_transform's metresToMapFrac / mapFracToMetres. Null without a
- *  placement. */
-export function nudged(tf, x, y, dir, toF, toM) {
-  const f = toF(tf, x, y), d = 1e-3;
-  if (!f) return null;
-  const [dx, dy] = { left: [-d, 0], right: [d, 0], up: [0, -d], down: [0, d] }[dir] || [0, 0];
-  const a = toM(tf, f[0], f[1]), b = toM(tf, f[0] + dx, f[1] + dy);
-  if (!a || !b) return null;
-  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  if (!(len > 0)) return null;
-  return [x + ((b[0] - a[0]) / len) * NUDGE_M, y + ((b[1] - a[1]) / len) * NUDGE_M];
+/** (x, y) moved NUDGE_M the way an arrow points on the floor as drawn (dir: "left" | "right" | "up" | "down"). The
+ *  drawing is in the fabric's own metres, x right and y down, so an arrow moves along an axis. Null for no arrow. */
+export function nudged(x, y, dir) {
+  const d = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[dir];
+  return d ? [x + d[0] * NUDGE_M, y + d[1] * NUDGE_M] : null;
+}
+
+/** The floors to check, by floor id (never by plan: a plan covers only part of a floor): each floor with traced rooms
+ *  (room_geometry_m; one without a floor is the main one, as roomShapes takes it) or a placed receiver, in the model's
+ *  floor order, the rest after. [{id, name}] */
+export function verifierFloors(model) {
+  const m = model || {}, ids = new Set();
+  for (const g of Object.values(m.room_geometry_m || {})) if (g && typeof g === "object") ids.add(String(g.floor_id || "main"));
+  for (const p of Object.values(m.scanner_positions_m || {})) if (p && p.floor_id && _num(p.x_m) && _num(p.y_m)) ids.add(String(p.floor_id));
+  const named = (m.floors || []).filter(f => f && ids.has(String(f.id))).map(f => ({ id: String(f.id), name: f.name || String(f.id) }));
+  const rest = [...ids].filter(id => !named.some(f => f.id === id)).sort()
+    .map(id => ({ id, name: id === "__outside__" ? t("Outside") : id }));
+  return [...named, ...rest];
 }
 
 /** The radios PadSpan has placed on floorId: [{source, x_m, y_m, z_m, name, room, heard_s, disabled}], by name.
@@ -280,7 +293,7 @@ const _count = (ctx, h, k) => { if (ctx.actions.telemetryEvent && h.phase(ctx.st
 
 export function renderVerifier(ctx, el, cs, calData, h) {
   const wrap = el("div", { style: "display:flex;flex-direction:column;gap:14px" });
-  const v = cs._rv || (cs._rv = { pick: null, phase: "idle", result: null, mapId: null, run: 0, heard: {} });
+  const v = cs._rv || (cs._rv = { pick: null, phase: "idle", result: null, floorId: null, run: 0, heard: {} });
 
   if (!cs.deviceId) {
     wrap.appendChild(el("div", { class: "card", style: `border-color:${AMBER}` }, [
@@ -292,15 +305,17 @@ export function renderVerifier(ctx, el, cs, calData, h) {
     ]));
     return wrap;
   }
-  const tfs = ctx.state.model?.map_transforms || {};
-  const maps = (ctx.state.maps?.list || []).filter(m => tfs[m.id] && m.image?.filename && m.floor_id);
-  if (!maps.length) {
-    wrap.appendChild(el("div", { class: "card", style: `border-color:${AMBER}` }, t("This floor needs a measurement first")));
+  // The floor, by floor id: the one picked in Beacon and floor where it has something to check, else the first.
+  const floors = verifierFloors(ctx.state.model);
+  if (!floors.length) {
+    wrap.appendChild(el("div", { class: "card", style: `border-color:${AMBER}` }, t("No floor has rooms drawn or receivers placed yet: draw them in Mapping.")));
     return wrap;
   }
-  if (!maps.some(m => m.id === v.mapId)) v.mapId = maps.some(m => m.id === cs.mapId) ? cs.mapId : maps[0].id;
-  const mapData = maps.find(m => m.id === v.mapId);
-  const tf = tfs[mapData.id];
+  if (!floors.some(f => f.id === v.floorId)) {
+    const own = cs._floorId || ((ctx.state.maps?.list || []).find(m => m.id === cs.mapId) || {}).floor_id;
+    v.floorId = floors.some(f => f.id === own) ? own : floors[0].id;
+  }
+  const floorId = v.floorId;
   const positions = ctx.state.model?.scanner_positions_m || {};
   const masked = maskedSources(ctx.state.settings);
   // Back from Mapping's receiver placement opened here: a receiver it moved can be undone here, and its checks at
@@ -315,7 +330,7 @@ export function renderVerifier(ctx, el, cs, calData, h) {
       _count(ctx, h, "moved");
     }
   }
-  const list = floorRadios(positions, ctx.state.live?.snapshot?.ble?.radios, ctx.state.settings?.disabled_radios, mapData.floor_id);
+  const list = floorRadios(positions, ctx.state.live?.snapshot?.ble?.radios, ctx.state.settings?.disabled_radios, floorId);
   const done = radioChecks(calData.points, positions, masked);
   const pick = list.find(r => r.source === v.pick) || null;
   const choose = (source) => {
@@ -332,47 +347,49 @@ export function renderVerifier(ctx, el, cs, calData, h) {
   card.appendChild(el("div", { class: "h2" }, [t("Radio verifier") + " ", ctx.helpers.helpBtn ? ctx.helpers.helpBtn("calibration_radios") : ""]));
   card.appendChild(el("div", { style: "font-size:12px;color:#94a3b8;line-height:1.5;margin-bottom:8px" },
     t("Tap a radio on the plan or in the list. Hold the phone as close to it as you can, press Start and keep the phone still there for {s} seconds.", { s: VERIFY_S })));
-  if (maps.length > 1) {
+  if (floors.length > 1) {
     const row = el("div", { style: "display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px" });
-    for (const m of maps) {
+    for (const f of floors) {
       row.appendChild(el("button", {
-        class: "tab" + (m.id === v.mapId ? " active" : ""),
-        onclick: () => { if (v.phase === "listening" || v.saving || v.busy) return; v.mapId = m.id; v.pick = null; v.result = null; v.nudge = null; ctx.actions.renderRooms(); },
-      }, m.name || m.id));
+        class: "tab" + (f.id === floorId ? " active" : ""),
+        onclick: () => { if (v.phase === "listening" || v.saving || v.busy) return; v.floorId = f.id; v.pick = null; v.result = null; v.nudge = null; ctx.actions.renderRooms(); },
+      }, f.name));
     }
     card.appendChild(row);
   }
 
-  // The plan, with a dot for each radio where PadSpan has it.
-  const vbH = ((mapData.image.height || 600) / (mapData.image.width || 800)) * 100;
-  const dots = [];
-  for (const r of list) {
-    // A radio being nudged is drawn where the nudge has it, beside a ring where it was.
+  // The floor drawn whole from its traced rooms, in metres, with a dot for each radio where PadSpan has it (a radio
+  // being nudged where the nudge has it, beside a ring where it was). Every dot is inside the drawing: its box holds
+  // them all.
+  const rooms = roomShapes(ctx.state.model?.room_geometry_m, floorId);
+  const dots = list.map(r => {
     const at = v.nudge && v.nudge.source === r.source ? v.nudge : r;
-    const f = metresToMapFrac(tf, at.x_m, at.y_m);
-    if (!f || !(f[0] >= -0.05 && f[0] <= 1.05 && f[1] >= -0.05 && f[1] <= 1.05)) continue;
-    const g = at !== r ? metresToMapFrac(tf, r.x_m, r.y_m) : null;
-    dots.push({ r, x: f[0] * 100, y: f[1] * vbH, was: g ? [g[0] * 100, g[1] * vbH] : null });
-  }
+    return { r, x: at.x_m, y: at.y_m, was: at !== r ? [r.x_m, r.y_m] : null };
+  });
+  const vb = viewBox(rooms, null, null, dots.flatMap(d => (d.was ? [[d.x, d.y], d.was] : [[d.x, d.y]])));
   const esc = ctx.helpers.esc;
-  const svg = dots.map(({ r, x, y, was }) => {
-    const [word, colour] = _status(r, done);
-    const ghost = was ? `<circle cx="${was[0]}" cy="${was[1]}" r="3" fill="none" stroke="#94a3b8" stroke-width="0.6" stroke-dasharray="1 1"/>` : "";
-    const ring = ghost + (r.source === v.pick ? `<circle cx="${x}" cy="${y}" r="5.5" fill="none" stroke="#38bdf8" stroke-width="1.2"/>` : "");
-    return `${ring}<circle cx="${x}" cy="${y}" r="3" fill="${colour}" stroke="#0b1410" stroke-width="0.8"><title>${esc(r.name)} · ${esc(word)}</title>${r.disabled ? _flash() : ""}</circle>`;
-  }).join("");
-  const plan = el("div", { style: `position:relative;border-radius:10px;overflow:hidden;border:2px solid #1b3526;aspect-ratio:100 / ${vbH}` });
-  plan.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 ${vbH}" preserveAspectRatio="none" style="width:100%;display:block;cursor:pointer">` +
-    `<image href="${ctx.helpers.mapImageUrl(mapData)}" x="0" y="0" width="100" height="${vbH}" preserveAspectRatio="none"/>${svg}</svg>`;
+  let U = 1;
+  const html = houseSvg(rooms, vb, (u) => {
+    U = u;
+    return dots.map(({ r, x, y, was }) => {
+      const [word, colour] = _status(r, done);
+      const ghost = was ? `<circle cx="${q(was[0])}" cy="${q(was[1])}" r="${q(3 * u)}" fill="none" stroke="#94a3b8" stroke-width="${q(0.6 * u)}" stroke-dasharray="${q(u)} ${q(u)}"/>` : "";
+      const ring = ghost + (r.source === v.pick ? `<circle cx="${q(x)}" cy="${q(y)}" r="${q(5.5 * u)}" fill="none" stroke="#38bdf8" stroke-width="${q(1.2 * u)}"/>` : "");
+      return `${ring}<circle data-radio="${esc(r.source)}" cx="${q(x)}" cy="${q(y)}" r="${q(3 * u)}" fill="${colour}" stroke="#0b1410" stroke-width="${q(0.8 * u)}"><title>${esc(r.name)} · ${esc(word)}</title>${r.disabled ? _flash() : ""}</circle>`;
+    }).join("");
+  });
+  const plan = el("div", { "data-rv": "floor", style: `position:relative;border-radius:10px;overflow:hidden;border:2px solid #1b3526;background:#0a140e;aspect-ratio:${q(vb[2])} / ${q(vb[3])};cursor:pointer` });
+  plan.innerHTML = html;
   const svgEl = plan.querySelector("svg");
   if (svgEl) {
+    // A tap picks the nearest dot within TAP_U, by metres on the drawing.
     const onTap = (ev) => {
-      const box = svgEl.getBoundingClientRect();
       const touch = (ev.changedTouches && ev.changedTouches[0]) || ev;
-      const x = ((touch.clientX - box.left) / box.width) * 100, y = ((touch.clientY - box.top) / box.height) * vbH;
-      let best = null, bd = TAP_R;
+      const m = tapMetres(svgEl.getBoundingClientRect(), vb, touch.clientX, touch.clientY);
+      if (!m) return;
+      let best = null, bd = TAP_U * U;
       for (const d of dots) {
-        const dd = Math.hypot(d.x - x, d.y - y);
+        const dd = Math.hypot(d.x - m[0], d.y - m[1]);
         if (dd <= bd) { best = d; bd = dd; }
       }
       if (best) choose(best.r.source);
@@ -395,7 +412,7 @@ export function renderVerifier(ctx, el, cs, calData, h) {
 
   // On a phone: what to press, right under the plan; scrolled into view when a radio is picked.
   if (pick) {
-    const pc = _pickCard(ctx, el, cs, v, pick, mapData, tf, done, h, calData, masked);
+    const pc = _pickCard(ctx, el, cs, v, pick, floorId, done, h, calData, masked);
     wrap.appendChild(pc);
     if (v.scroll) {
       v.scroll = false;
@@ -403,7 +420,7 @@ export function renderVerifier(ctx, el, cs, calData, h) {
     }
   }
 
-  // The list: every radio of the floor, also the ones whose dot is off the plan.
+  // The list: every radio of the floor.
   const rows = el("div", { class: "card", style: "display:flex;flex-direction:column;gap:4px" });
   for (const r of list) {
     const [word, colour] = _status(r, done);
@@ -425,7 +442,7 @@ export function renderVerifier(ctx, el, cs, calData, h) {
   return wrap;
 }
 
-function _pickCard(ctx, el, cs, v, r, mapData, tf, done, h, calData, masked) {
+function _pickCard(ctx, el, cs, v, r, floorId, done, h, calData, masked) {
   const card = el("div", { class: "card" });
   const [word, colour] = _status(r, done);
   card.appendChild(el("div", { style: "display:flex;justify-content:space-between;gap:8px;font-weight:700;font-size:14px" }, [
@@ -461,8 +478,8 @@ function _pickCard(ctx, el, cs, v, r, mapData, tf, done, h, calData, masked) {
   const res = v.result && v.result.source === r.source ? v.result : null;
   // Its place as the fabric has it (its height too): where another receiver goes that the phone found right here.
   const own = (ctx.state.model?.scanner_positions_m || {})[r.source];
-  const here = own && _num(own.x_m) ? _entry(own) : { x_m: r.x_m, y_m: r.y_m, floor_id: mapData.floor_id, ...(r.z_m != null ? { z_m: r.z_m } : {}) };
-  if (res) _resultLines(ctx, el, cs, v, h, r, mapData, tf, res, here, line, btn, card, buttons, masked);
+  const here = own && _num(own.x_m) ? _entry(own) : { x_m: r.x_m, y_m: r.y_m, floor_id: floorId, ...(r.z_m != null ? { z_m: r.z_m } : {}) };
+  if (res) _resultLines(ctx, el, cs, v, h, r, floorId, res, here, line, btn, card, buttons, masked);
   else if (silent(r)) card.appendChild(line(word, AMBER));
   else {
     if (done[r.source]?.placed) card.appendChild(_placedLine(ctx, line, done[r.source].placed, done[r.source].off_m));
@@ -470,14 +487,14 @@ function _pickCard(ctx, el, cs, v, r, mapData, tf, done, h, calData, masked) {
     card.appendChild(line(t("First check that its dot on the plan is where the radio really is: the check is saved at the dot.")));
   }
   // Another receiver's dot moved onto this one's (Move its dot here): said, and this one taken off the plan or moved.
-  if (v.shared && v.shared.source === r.source) _sharedBox(ctx, el, v, h, r, mapData, line, btn, card, buttons);
+  if (v.shared && v.shared.source === r.source) _sharedBox(ctx, el, v, h, r, floorId, line, btn, card, buttons);
   // The checks still at the old spot of a receiver moved here, and the Undo of the last move.
   if (v.moved && (v.moved.on === r.source || v.moved.items.some(i => i.source === r.source))) card.appendChild(_movedBox(ctx, el, v, h, line, btn));
   if (v.nudge && v.nudge.source === r.source) {
-    card.appendChild(_nudgeBox(ctx, el, v, h, r, mapData, tf, line, btn, calData));
+    card.appendChild(_nudgeBox(ctx, el, v, h, r, floorId, line, btn, calData));
     return card;
   }
-  buttons.appendChild(btn.main(res ? t("Check again") : t("Start ({s} s)", { s: VERIFY_S }), () => _listen(ctx, cs, v, r, mapData, tf, h, calData)));
+  buttons.appendChild(btn.main(res ? t("Check again") : t("Start ({s} s)", { s: VERIFY_S }), () => _listen(ctx, cs, v, r, floorId, h, calData)));
   if ((res && res.kind === "deaf") || (!res && silent(r))) buttons.appendChild(btn(t("Disable this radio"), () => _setDisabled(ctx, h, r, true)));
   if (v.undo && v.undo.sources.includes(r.source)) buttons.appendChild(btn(t("Undo move"), () => _undoPlace(ctx, v, h, calData)));
   // Its dot can be nudged where it looks off, or moved further in Mapping: before a check, and after one.
@@ -486,13 +503,13 @@ function _pickCard(ctx, el, cs, v, r, mapData, tf, done, h, calData, masked) {
     v.nudge = { source: r.source, x_m: r.x_m, y_m: r.y_m, from: p ? _entry(p) : here };
     ctx.actions.renderRooms();
   }));
-  buttons.appendChild(btn(t("Bigger move? Open receiver placement"), () => _openPlacement(ctx, v, r, mapData)));
+  buttons.appendChild(btn(t("Bigger move? Open receiver placement"), () => _openPlacement(ctx, v, r, floorId)));
   card.appendChild(buttons);
   return card;
 }
 
 // What a check showed, and what can be done about it.
-function _resultLines(ctx, el, cs, v, h, r, mapData, tf, res, here, line, btn, card, buttons, masked) {
+function _resultLines(ctx, el, cs, v, h, r, floorId, res, here, line, btn, card, buttons, masked) {
   const other = res.other ? _name(ctx, res.other) : "";
   const vals = { name: r.name, other, db: res.db != null ? _db(res.db) : "", other_db: res.other_db != null ? _db(res.other_db) : "" };
   if (res.kind === "verified") {
@@ -504,7 +521,7 @@ function _resultLines(ctx, el, cs, v, h, r, mapData, tf, res, here, line, btn, c
       // On a wall, or outside every outline, and its own room not drawn on this floor: the owner says which room.
       card.appendChild(line(t("Which room is {name} in? The check is filed under it.", vals), AMBER));
       const rooms = el("div", { style: "display:flex;gap:6px;margin-top:6px;flex-wrap:wrap" });
-      for (const room of res.ask) rooms.appendChild(btn(room, async () => { await _save(ctx, cs, v, r, mapData, tf, room); ctx.actions.renderRooms(); }));
+      for (const room of res.ask) rooms.appendChild(btn(room, async () => { await _save(ctx, cs, v, r, floorId, room); ctx.actions.renderRooms(); }));
       card.appendChild(rooms);
     } else if (res.saved && !res.removed) {
       card.appendChild(line(t("Saved as a calibration point at this radio.")));
@@ -555,7 +572,7 @@ function _resultLines(ctx, el, cs, v, h, r, mapData, tf, res, here, line, btn, c
 
 // The nudge: arrows that move the dot NUDGE_M at a time the way they point on the plan, Save (_place, after a backup),
 // and Mapping's placement for a bigger move.
-function _nudgeBox(ctx, el, v, h, r, mapData, tf, line, btn, calData) {
+function _nudgeBox(ctx, el, v, h, r, floorId, line, btn, calData) {
   const box = el("div", { style: "margin-top:10px" });
   const moved = Math.hypot(v.nudge.x_m - r.x_m, v.nudge.y_m - r.y_m);
   box.appendChild(line(t("Moved {m} m from where it was. Each arrow moves it {cm} cm on the plan.", { m: moved.toFixed(1), cm: _cm(NUDGE_M) })));
@@ -563,7 +580,7 @@ function _nudgeBox(ctx, el, v, h, r, mapData, tf, line, btn, calData) {
   const arrow = (dir, glyph, label) => el("button", {
     class: "btn inline", style: "height:44px;font-size:18px", "aria-label": label,
     onclick: () => {
-      const n = nudged(tf, v.nudge.x_m, v.nudge.y_m, dir, metresToMapFrac, mapFracToMetres);
+      const n = nudged(v.nudge.x_m, v.nudge.y_m, dir);
       if (n) { v.nudge.x_m = n[0]; v.nudge.y_m = n[1]; }
       ctx.actions.renderRooms();
     },
@@ -577,22 +594,22 @@ function _nudgeBox(ctx, el, v, h, r, mapData, tf, line, btn, calData) {
   row.appendChild(btn.main(t("Save position"), () => {
     const nu = v.nudge;
     v.nudge = null;
-    _place(ctx, v, h, { [r.source]: { ...nu.from, x_m: nu.x_m, y_m: nu.y_m, floor_id: mapData.floor_id } }, "nudged", r.source,
+    _place(ctx, v, h, { [r.source]: { ...nu.from, x_m: nu.x_m, y_m: nu.y_m, floor_id: floorId } }, "nudged", r.source,
       moved > NEAR_M ? t("Position saved. It moved more than {cm} cm, so check it again at its new spot.", { cm: _cm(NEAR_M) }) : null);
   }));
   row.appendChild(btn(t("Cancel"), () => { v.nudge = null; ctx.actions.renderRooms(); }));
   box.appendChild(row);
-  box.appendChild(el("button", { class: "btn inline", style: "margin-top:8px;width:100%", onclick: () => _openPlacement(ctx, v, r, mapData) },
+  box.appendChild(el("button", { class: "btn inline", style: "margin-top:8px;width:100%", onclick: () => _openPlacement(ctx, v, r, floorId) },
     t("Bigger move? Open receiver placement")));
   return box;
 }
 
 // A bigger move: Mapping's own placement, opened on this receiver (views/receivers.js openPlacement). What it moves is
 // picked up when the owner is back here (renderVerifier: v.placing).
-async function _openPlacement(ctx, v, r, mapData) {
+async function _openPlacement(ctx, v, r, floorId) {
   try {
     const RX = await import(`./receivers.js${_q}`);
-    const row = RX.receiverRows(ctx.state).find(x => x.source === r.source) || { name: r.name, floorId: mapData.floor_id, placed: null };
+    const row = RX.receiverRows(ctx.state).find(x => x.source === r.source) || { name: r.name, floorId, placed: null };
     const p = (ctx.state.model?.scanner_positions_m || {})[r.source];
     v.nudge = null;
     v.placing = p ? { source: r.source, from: _entry(p) } : null;
@@ -643,7 +660,7 @@ async function _place(ctx, v, h, places, kind, pick, saidMoved, remove = []) {
 
 // Two dots on one spot after "Move B's dot here": said on A's card while they still share it, with A taken off the plan
 // (its own Undo move puts it back) or moved in receiver placement, or both kept there, each by the owner's press.
-function _sharedBox(ctx, el, v, h, r, mapData, line, btn, card, buttons) {
+function _sharedBox(ctx, el, v, h, r, floorId, line, btn, card, buttons) {
   const spm = ctx.state.model?.scanner_positions_m || {};
   const a = spm[r.source], b = spm[v.shared.other];
   if (!a || !b || !_num(a.x_m) || !_num(b.x_m) || a.floor_id !== b.floor_id || Math.hypot(a.x_m - b.x_m, a.y_m - b.y_m) > 0.01) {
@@ -659,7 +676,7 @@ function _sharedBox(ctx, el, v, h, r, mapData, line, btn, card, buttons) {
       ctx.actions.renderRooms();
     }
   }));
-  buttons.appendChild(btn(t("Move {name}'s dot", vals), () => { v.shared = null; _openPlacement(ctx, v, r, mapData); }));
+  buttons.appendChild(btn(t("Move {name}'s dot", vals), () => { v.shared = null; _openPlacement(ctx, v, r, floorId); }));
   buttons.appendChild(btn(t("Keep both here"), () => { v.shared = null; ctx.actions.renderRooms(); }));
 }
 
@@ -824,7 +841,7 @@ async function _setDisabled(ctx, h, r, on) {
   ctx.actions.renderRooms();
 }
 
-function _listen(ctx, cs, v, r, mapData, tf, h, calData) {
+function _listen(ctx, cs, v, r, floorId, h, calData) {
   if (v.saving || v.busy || v.phase === "listening") return;
   if (h.phase(ctx.state) !== "live") {
     ctx.toast(t("Waiting for live data from Home Assistant — try again in a moment."), true);
@@ -867,44 +884,49 @@ function _listen(ctx, cs, v, r, mapData, tf, h, calData) {
       return;
     }
     v.phase = "idle";
-    await _finish(ctx, cs, v, r, mapData, tf, h, calData, readings, placed, found);
+    await _finish(ctx, cs, v, r, floorId, h, calData, readings, placed, found);
     if (v.run === run) ctx.actions.renderRooms();
   };
   return loop();
 }
 
 // The check's verdict (evaluate: the one a saved check is read back with), counted, and a verified one saved.
-async function _finish(ctx, cs, v, r, mapData, tf, h, calData, readings, placed, found) {
+async function _finish(ctx, cs, v, r, floorId, h, calData, readings, placed, found) {
   const masked = maskedSources(ctx.state.settings);
   const positions = ctx.state.model?.scanner_positions_m || {};
   const near = nearLevel(calData.points, cs.deviceId);
-  const beside = new Set(Object.entries(positions).filter(([s, p]) => s !== r.source && p && p.floor_id === mapData.floor_id
+  const beside = new Set(Object.entries(positions).filter(([s, p]) => s !== r.source && p && p.floor_id === floorId
     && _num(p.x_m) && Math.hypot(p.x_m - r.x_m, p.y_m - r.y_m) <= DEAD_ON_M).map(([s]) => s));
   const res = { ...evaluate(r.source, means(readings, masked), { near, beside }), source: r.source, placed, found, readings,
-                off_m: placedOff({ x_m: r.x_m, y_m: r.y_m, floor_id: mapData.floor_id }, placed) };
-  if (res.kind === "wrong_radio") res.case = wrongCase(r.source, res.other, positions, mapData.floor_id, calData.points, v.heard, masked, near);
+                off_m: placedOff({ x_m: r.x_m, y_m: r.y_m, floor_id: floorId }, placed) };
+  if (res.kind === "wrong_radio") res.case = wrongCase(r.source, res.other, positions, floorId, calData.points, v.heard, masked, near);
   (v.heard || (v.heard = {}))[r.source] = { kind: res.kind, other: res.other };
   v.result = res;
   _count(ctx, h, res.kind === "verified" && res.off_m != null && res.off_m <= DEAD_ON_M ? "double"
     : res.kind === "wrong_radio" ? "wrong_radio_" + res.case : res.kind);
   if (res.kind !== "verified") return;
-  const room = roomAt(ctx.state.model?.room_geometry_m, mapData.floor_id, r.x_m, r.y_m, r.room);
-  if (room == null) res.ask = roomsNear(ctx.state.model?.room_geometry_m, mapData.floor_id, r.x_m, r.y_m);
-  if (room != null || !res.ask.length) await _save(ctx, cs, v, r, mapData, tf, room || "");
+  const room = roomAt(ctx.state.model?.room_geometry_m, floorId, r.x_m, r.y_m, r.room);
+  if (room == null) res.ask = roomsNear(ctx.state.model?.room_geometry_m, floorId, r.x_m, r.y_m);
+  if (room != null || !res.ask.length) await _save(ctx, cs, v, r, floorId, room || "");
 }
 
 // The check as a calibration point at the radio's own place and height, with its check record. Once: a second press
 // while it saves does nothing.
-async function _save(ctx, cs, v, r, mapData, tf, room) {
+async function _save(ctx, cs, v, r, floorId, room) {
   const res = v.result;
   if (v.saving || !res || res.saved || res.source !== r.source) return;
   v.saving = true;
-  const f = metresToMapFrac(tf, r.x_m, r.y_m) || [0.5, 0.5];
+  // Where it lands on its floor's measured plan as well, as every calibration point keeps it beside its metres (the
+  // plan picked in Beacon and floor where it is this floor's, else the floor's first measured one); none without one.
+  const tfs = ctx.state.model?.map_transforms || {};
+  const plans = (ctx.state.maps?.list || []).filter(m => m && tfs[m.id] && String(m.floor_id || "main") === floorId);
+  const plan = plans.find(m => m.id === cs.mapId) || plans[0] || null;
+  const f = plan ? metresToMapFrac(tfs[plan.id], r.x_m, r.y_m) || [0.5, 0.5] : null;
   const clamp = (x) => Math.max(0, Math.min(1, x));
   try {
     const out = await ctx.actions.calibrationSavePoint({
-      map_id: mapData.id, x_frac: clamp(f[0]), y_frac: clamp(f[1]), x_m: r.x_m, y_m: r.y_m,
-      floor_id: mapData.floor_id, room, label: `Radio check · ${r.name}`, device_id: cs.deviceId || "",
+      ...(plan ? { map_id: plan.id, x_frac: clamp(f[0]), y_frac: clamp(f[1]) } : {}), x_m: r.x_m, y_m: r.y_m,
+      floor_id: floorId, room, label: `Radio check · ${r.name}`, device_id: cs.deviceId || "",
       duration_s: VERIFY_S,
       // The receiver's height only where the owner set it; else none, so every distance law takes the carry height.
       ...(ownHeight(r.z_m) != null ? { device_height_m: r.z_m } : {}),

@@ -215,6 +215,15 @@ export function houseSvg(rooms, vb, middle) {
   return out.join("");
 }
 
+/** Where a press at (px, py) on the screen lands on a houseSvg drawing, in its metres: box is the svg's on-screen
+ *  rectangle (getBoundingClientRect), vb its viewBox, fitted in whole and centred (xMidYMid meet). Null for no box.
+ *  Calibration's floor drawings take a tap with it (radio_verifier.js, calibration.js). */
+export function tapMetres(box, vb, px, py) {
+  const k = Math.min(box.width / vb[2], box.height / vb[3]);
+  if (!(k > 0)) return null;
+  return [vb[0] + (px - box.left - (box.width - vb[2] * k) / 2) / k, vb[1] + (py - box.top - (box.height - vb[3] * k) / 2) / k];
+}
+
 // ── the robot's map from its own data (the owner, 2026-11-30: "why on earth would you cover over so much of the map
 // with this junk") ──
 // Tasshack's dreame_vacuum serves the map behind its picture as data (camera.py CameraDataView,
