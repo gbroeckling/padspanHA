@@ -114,6 +114,8 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
     "closed_doors_are_walls": BOOL,
     "closed_doors_delay_s": one(90),
     "positioning_parked_outside": BOOL,
+    "parked_things": [("as meant", {_IBEACON: "ps_0123456789ab", _TAG: ""}),
+                      ("an ID of another shape kept as none, and a long key left out", {_TAG: "not an id", "k" * 201: ""})],
     "robot_build_rugs": BOOL,
     "robot_build_furniture": BOOL,
     "calibration_room_walk": BOOL,

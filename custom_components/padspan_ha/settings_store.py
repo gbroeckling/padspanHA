@@ -245,11 +245,14 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # 2026-12-22, off by default and only with positioning_room_connections on: a door whose sensor has read shut for
     # closed_doors_delay_s (10-600, 60 unset) is a wall for the room vote (room_graph.closed_doors).
     "closed_doors_are_walls": False,
-    # 2026-12-21, off by default: a beacon or tag outside by the coverage rule that no outdoor receiver hears and no
-    # Home Assistant person carries (a parked car's tag) is in the house's Outside area, or in no room, instead of the
-    # nearest room inside (presence_rules.outside_area, may_be_parked). Phones, watches and earbuds, linked or not,
-    # anything carried (a person's, a guest tag) and a robovac's own tag are as they were.
+    # 2026-12-21, off by default: a thing the owner chose as a parked thing (parked_things below; a car's tag), outside
+    # by the coverage rule with no outdoor receiver to hear it, is in the house's Outside area, or in no room, instead
+    # of the nearest room inside (presence_rules.outside_area). Anything not chosen is as it was; nothing chosen,
+    # nothing changes.
     "positioning_parked_outside": False,
+    # {object key: its PadSpan ID or ""}: the things the owner chose as parked things (parked_things.py; set in
+    # Settings → Tracking → Positioning Choices, under the switch). None by default.
+    "parked_things": {},
     # What "Build furniture from its map" (the robot card) and Furnish's "Place all plain ones" lay out from a robot's
     # map: its rugs, its furniture (beds, sofas, tables, counters). Both on: as it always was. The owner, 2026-12-14:
     # "Add a switch to import rugs in the robovac card and furniture page".

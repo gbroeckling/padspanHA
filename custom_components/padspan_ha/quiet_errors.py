@@ -325,6 +325,8 @@ panel:setup_panel
 panel:static_path_async
 panel:static_path_config
 panel:static_path_legacy
+parked_things:suggest
+parked_things:suggest_device
 perf_sampler:begin
 perf_sampler:cpu_count
 perf_sampler:deep_bytes
@@ -417,8 +419,6 @@ presence:mqtt_publish_one
 presence:note_steadiness
 presence:outdoor_rooms
 presence:parked_outside_areas
-presence:parked_outside_context
-presence:parked_outside_device
 presence:pin_compute_thread
 presence:poll_adjacency
 presence:poll_area_registry

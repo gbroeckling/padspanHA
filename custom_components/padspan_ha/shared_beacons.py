@@ -54,10 +54,10 @@ _STORE = "shared_beacons_store"
 _SAVE_DELAY_S = 5
 # Settings that name a device by its key: who carries it, whom the sidebar's
 # Live Aboard flies to ("beacon:<key>"), "this is me" on the Locate tab, the
-# arrive and leave rules, the saved room list, its model, and the ones left out
-# of tuning.
+# arrive and leave rules, the saved room list, its model, the ones left out
+# of tuning, and the things chosen as parked things.
 _KEYED_SETTINGS = ("atlas_3d_carries", "atlas_3d_director_people", "beacon_group_overrides", "beacon_tune_disabled",
-                   "locate_self_key", "padspan_automations", "room_tag_map")
+                   "locate_self_key", "padspan_automations", "room_tag_map", "parked_things")
 
 
 async def async_shared_beacons(hass: HomeAssistant) -> SharedBeacons:

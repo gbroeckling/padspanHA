@@ -36,6 +36,8 @@ const { personPicker, keyFields, linkKey, linkFailedText } = await import(`./iph
 // The drawn house's shape in positioning (views/house_shape.js, 2026-12-21): three rows of the Positioning Choices.
 // Optional like the cards above: without it the card keeps its other rows.
 const SHAPE = await import(`./house_shape.js${new URL(import.meta.url).search}`).catch(() => null);
+// The things chosen as parked things, under Parked things outside's switch (views/parked_things.js).
+const PARKED = await import(`./parked_things.js${new URL(import.meta.url).search}`).catch(() => null);
 // The first-run question's answers, changed later here (views/first_question.js). Optional like the cards above.
 const FQ = await import(`./first_question.js${new URL(import.meta.url).search}`).catch(() => null);
 // Optional: why Build from plans isn't offered, in the rooms helper's words (Settings → AI).
@@ -1345,7 +1347,8 @@ function _settingsPresence(ctx, el){
           ]);
         })()],
       ["positioning_parked_outside", t("Parked things outside show as Outside"),
-       t("A beacon or tag not linked to a person in Home Assistant, such as a car's, that came back from away and is heard only faintly from inside shows as Outside instead of the nearest room: in your outdoor area (an area such as Outside or Garden on an outdoor floor), otherwise in no room. A tag heard well inside for over half a minute since it came back, or not away since Home Assistant started (in a metal cabinet, say), stays where it is. Phones, watches, earbuds, guest tags and the robovac's beacon are placed as before: in a pocket a phone can sound just as faint from inside. Off by default.")],
+       t("A thing you choose below, such as a car's tag, shows as Outside instead of the nearest room while it is heard only faintly from inside: in your outdoor area (an area such as Outside or Garden on an outdoor floor), otherwise in no room. Only the things you choose are moved, so with none chosen nothing changes. Off by default."),
+       PARKED ? PARKED.parkedList(el, (m) => ctx.actions.callWS(m), settings, (p) => ctx.actions.settingsSet(p)) : null],
       // i18n part: tracking
     ];
     const card = el("div", { class: "card" }, [el("div", { class: "h2" }, t("Positioning Choices"))]);
