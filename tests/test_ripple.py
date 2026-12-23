@@ -700,3 +700,23 @@ def test_the_overlay_adds_no_zigbee_address():
     unnamed = [d if d.id != "kitchen_z2m" else _dev("kitchen_z2m", d.identifiers, "kitchen", "0x00124b0029a1b2c3") for d in LINK_DEVICES]
     named = {e["name"] for lk in R.link_map(lines, unnamed, LINK_ENTITIES, PLACED, ROOMS_M, AREAS_OF)["links"] for e in (lk["a"], lk["b"])}
     assert "0x00124b0029a1b2c3" in named
+
+
+@pytest.fixture(scope="module")
+def links_run() -> dict:
+    """tests/js/ripple_links.mjs: Ripple's links drawn through buildIsoSVG, and Settings' list of them."""
+    if _NODE is None:
+        pytest.skip("node is not installed")
+    out = subprocess.run([_NODE, str(Path(__file__).parent / "js" / "ripple_links.mjs"), str(_VIEWS.parent)],
+                         capture_output=True, text=True, encoding="utf-8", timeout=120)
+    lines = [ln for ln in out.stdout.strip().splitlines() if ln.startswith("{")]
+    assert lines, out.stderr[-3000:]
+    return json.loads(lines[-1])
+
+
+@pytest.mark.parametrize("case", ["draw", "settings"])
+def test_the_links_drawn_on_the_map_and_listed_in_settings(links_run, case):
+    """draw: a link with a switch not placed is one dashed line between its ends, drawn by buildIsoSVG on its floor, a
+    placed one plain, a dot at each end, nothing for links not drawn. settings: Settings' list says how many can be drawn,
+    each link's rooms in order, and why one can't be (a switch on no map, two floors, both ends in one room)."""
+    assert links_run["cases"].get(case) is True, json.dumps([f for f in links_run["failures"] if f["name"] == case], indent=1)[:4000]
