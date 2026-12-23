@@ -65,5 +65,5 @@ def test_the_traceback_preset_is_used_up_once() -> None:
 def test_overview_and_atlas_draw_the_guest_only_when_there_is_one() -> None:
     ov = (_VIEWS / "overview.js").read_text(encoding="utf-8")
     assert "function _guestName(o){ return (o && o.guest && o.guest.name)" in ov
-    assert "if(b.guest) s+=" in (_VIEWS / "iso_lights.js").read_text(encoding="utf-8")
+    assert "if (b.guest) g +=" in (_VIEWS / "iso_lights.js").read_text(encoding="utf-8")   # its amber ring (beaconLayerSVG)
     assert "if (!!w.guest !== !!it.guest)" in (_VIEWS / "atlas_aboard.js").read_text(encoding="utf-8")

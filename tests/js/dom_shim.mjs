@@ -237,6 +237,10 @@ class Node {
   getBoundingClientRect() {
     return { x: 0, y: 0, top: 0, left: 0, right: 800, bottom: 600, width: 800, height: 600 };
   }
+  // SVG: the drawing a node is in, and its matrix to the screen. Nothing is on a screen here, so null, unless a test
+  // gives a node one (_ctm: {a, b, c, d, e, f}) to see what a view does at that size.
+  get ownerSVGElement() { let n = this.parentNode; while (n && n.localName !== "svg") n = n.parentNode; return n || null; }
+  getScreenCTM() { return this._ctm || null; }
   // Canvas: views that measure text or draw thumbnails must not explode.
   getContext() {
     return new Proxy({}, {

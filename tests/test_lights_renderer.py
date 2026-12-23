@@ -839,8 +839,9 @@ def test_a_beacon_draws_at_its_own_floors_projection_not_anothers(tmp_path):
         "const [bxMain,byMain]=f.iso(2,2,f.levelOf('main'));\n"
         "const beacons=[{key:'ble:AA', label:'Upstairs Tag', x_m:2, y_m:2, floor_id:'up'}];\n"
         "const svg=M.buildIsoSVG(MODEL,{},new Set(),null,150,0,LBE,false,FLOORS,{beacons});\n"
-        "out.atUp=svg.includes(`cx=\"${bxUp.toFixed(1)}\" cy=\"${byUp.toFixed(1)}\" r=\"4.5\" fill=\"#5eead4\"`);\n"
-        "out.atMain=svg.includes(`cx=\"${bxMain.toFixed(1)}\" cy=\"${byMain.toFixed(1)}\" r=\"4.5\" fill=\"#5eead4\"`);\n"
+        # Each beacon's dot is drawn round its own spot (iso_lights.js beaconLayerSVG: translate, then its size on the screen).
+        "out.atUp=svg.includes(`data-beacon=\"ble:AA\" transform=\"translate(${bxUp.toFixed(1)} ${byUp.toFixed(1)}) `);\n"
+        "out.atMain=svg.includes(`data-beacon=\"ble:AA\" transform=\"translate(${bxMain.toFixed(1)} ${byMain.toFixed(1)}) `);\n"
         "console.log(JSON.stringify(out));"
     ))
     assert out["atUp"] is True, "the beacon must draw at its own floor's projected position"
@@ -875,7 +876,7 @@ def test_hide_codes_also_hides_a_beacons_name_but_not_its_dot(tmp_path):
         "console.log(JSON.stringify(out));"
     ))
     svg = out["svg"]
-    assert "Alex Phone" not in svg, "hideCodes must also hide a beacon's name text"
+    assert ">Alex Phone<" not in svg and "data-beacon-name" not in svg, "hideCodes must also hide a beacon's name text"
     assert 'fill="#5eead4"' in svg, "hideCodes must not hide the beacon's dot, only its text"
 
 
