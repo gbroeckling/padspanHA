@@ -228,6 +228,12 @@ class PointsChangeRefused(Exception):
 
 
 UNDO_KEPT = 20      # changes kept for Undo (async_change_points): as many as the Cleanup card keeps (cleanup.UNDO_KEPT)
+# Calibration's own backups (async_backup_first) live in this slot of the backup list, never in the pool every
+# operation shares, so a run of presses here never pushes out a floor move's or a room scan's backup, nor they ours.
+# Kept: every backup an Undo not yet used names (at most UNDO_KEPT), so each Undo offered still has the backup from
+# before its change; besides those, the newest as many as the shared pool keeps for any operation
+# (ws_common._MAX_AUTO_BACKUPS): a press with no Undo of its own keeps as many ways back as it had in the pool.
+BACKUP_SLOT = "calibration"
 
 
 def _finite(value: Any, what: str) -> float:
@@ -922,18 +928,25 @@ class CalibrationStore:
     # stored. Its Undo puts exactly that back (the same ids, every reading, the weight), from the server, so it survives
     # the tab that asked being closed. The owner's single delete of one point on the Calibration page stays as it was.
 
-    async def async_backup_first(self, note: str, *, slot: str | None = None, slot_keep: int = 1) -> str:
-        """The calibration backup a change of points is made after: its id. None could be made (a full disk, a file
-        that cannot be written): PointsChangeRefused("backup_failed"), and the caller changes nothing."""
+    async def async_backup_first(self, note: str) -> str:
+        """The calibration backup a change of points is made after: its id. Always in calibration's own slot, kept as
+        BACKUP_SLOT says; no caller chooses. None could be made (a full disk, a file that cannot be written):
+        PointsChangeRefused("backup_failed"), and the caller changes nothing."""
         from .ws_backup import _auto_backup  # noqa: PLC0415 — ws_backup reads this store
-        backup_id = await _auto_backup(self.hass, note, [CALIBRATION_STORE_KEY],
-                                       **({"slot": slot, "slot_keep": slot_keep} if slot else {}))
+        from .ws_common import _MAX_AUTO_BACKUPS  # noqa: PLC0415
+        backup_id = await _auto_backup(self.hass, note, [CALIBRATION_STORE_KEY], slot=BACKUP_SLOT,
+                                       slot_keep=_MAX_AUTO_BACKUPS, slot_pinned=self._undo_backups)
         if not backup_id:
             raise PointsChangeRefused("backup_failed")
         return backup_id
 
+    def _undo_backups(self) -> set[str]:
+        """The backups an Undo not yet used names: kept in the slot whatever else is taken."""
+        return {str(c["backup_id"]) for c in self.data.get("undo") or []
+                if isinstance(c, dict) and not c.get("done") and c.get("backup_id")}
+
     async def async_change_points(self, note: str, *, by: str, delete: Any = (), moves: dict | None = None,
-                                  allow: Any = None, slot: str | None = None, slot_keep: int = 1) -> dict[str, Any]:
+                                  allow: Any = None) -> dict[str, Any]:
         """Remove these points (delete: ids) and move these ({id: (x_m, y_m)}), by the owner's press. allow(point):
         every named point there must pass, else PointsChangeRefused("not_allowed") and nothing changes; a place that
         is not two numbers, or a point both removed and moved: "invalid". Then the backup (async_backup_first), the
@@ -957,7 +970,7 @@ class CalibrationStore:
             raise PointsChangeRefused("not_allowed")
         if not hit:
             return {"change_id": None, "removed": 0, "moved": 0, "backup_id": None}
-        backup_id = await self.async_backup_first(note, slot=slot, slot_keep=slot_keep)
+        backup_id = await self.async_backup_first(note)
         # Read again after the backup's wait: the points as they are stored at the write, copied for the Undo.
         pts = self.data.get("points") or []
         gone = [copy.deepcopy(p) for p in pts if isinstance(p, dict) and str(p.get("id")) in dels]
@@ -966,7 +979,7 @@ class CalibrationStore:
             self.data["points"] = [p for p in pts if not (isinstance(p, dict) and str(p.get("id")) in dels)]
         moved, maps = self._set_places(mv)
         change = {"id": f"pc_{os.urandom(6).hex()}", "at": _now_iso(), "by": str(by)[:40], "note": str(note)[:200],
-                  "backup_id": backup_id, "slot": slot, "slot_keep": int(slot_keep), "removed": gone, "moved": was,
+                  "backup_id": backup_id, "removed": gone, "moved": was,
                   "done": False}
         kept = self.data.setdefault("undo", [])
         kept.append(change)
@@ -984,8 +997,7 @@ class CalibrationStore:
             raise PointsChangeRefused("not_found")
         if change.get("done"):
             raise PointsChangeRefused("undone")
-        await self.async_backup_first("Before a change of calibration points was undone: " + str(change.get("note") or ""),
-                                      slot=change.get("slot"), slot_keep=int(change.get("slot_keep") or 1))
+        await self.async_backup_first("Before a change of calibration points was undone: " + str(change.get("note") or ""))
         pts = self.data.setdefault("points", [])
         there = {str(p.get("id")) for p in pts if isinstance(p, dict)}
         back = [copy.deepcopy(p) for p in change.get("removed") or [] if isinstance(p, dict) and str(p.get("id")) not in there]

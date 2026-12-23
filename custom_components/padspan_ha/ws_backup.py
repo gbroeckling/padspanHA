@@ -14,6 +14,7 @@ import logging
 import asyncio
 from pathlib import Path
 import voluptuous as vol
+from collections.abc import Callable, Collection
 from typing import Any
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
@@ -148,7 +149,8 @@ async def _backup_exists(hass: HomeAssistant, backup_id: str) -> bool:
 
 
 async def _auto_backup(hass: HomeAssistant, note: str, store_keys: list[str], *, mark_absent: bool = False,
-                       slot: str | None = None, exact: bool = False, slot_keep: int = 1) -> str | None:
+                       slot: str | None = None, exact: bool = False, slot_keep: int = 1,
+                       slot_pinned: Callable[[], Collection[str]] | None = None) -> str | None:
     """Snapshot the named stores into the normal backup list before a
     destructive operation, and return the backup id.
 
@@ -164,7 +166,10 @@ async def _auto_backup(hass: HomeAssistant, note: str, store_keys: list[str], *,
     here, furniture or none (house3d_store.async_restore_data). `slot_keep`:
     how many of that slot's are kept, the oldest dropped first (the plan
     line-up keeps six, so the state before a session's first save survives
-    its later saves; plan-build design 13, question 10).
+    its later saves; plan-build design 13, question 10). `slot_pinned`: the
+    ids of that slot's backups something still names (calibration's open
+    Undos), kept and not counted in slot_keep; asked under the list's lock,
+    so a backup named just before is never dropped by one that waited.
     """
     import os as _os  # noqa: PLC0415
     from homeassistant.helpers.storage import Store as _St  # noqa: PLC0415
@@ -193,7 +198,8 @@ async def _auto_backup(hass: HomeAssistant, note: str, store_keys: list[str], *,
         async with _backups_lock(hass):
             bk = await _load_backups(hass)
             if slot:
-                mine = [b for b in bk.get("backups") or [] if b.get("slot") == slot]
+                pinned = set(slot_pinned()) if slot_pinned else set()
+                mine = [b for b in bk.get("backups") or [] if b.get("slot") == slot and b.get("id") not in pinned]
                 drop = {id(b) for b in mine[:max(0, len(mine) - max(1, int(slot_keep)) + 1)]}
                 bk["backups"] = [b for b in bk.get("backups") or [] if id(b) not in drop]
             bk.setdefault("backups", []).append({

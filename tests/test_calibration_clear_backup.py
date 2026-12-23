@@ -39,6 +39,7 @@ def _house(points: list[dict], model: dict | None = None):
     cal._model = None
     hass = MagicMock()
     hass.data = {DOMAIN: {DATA_CALIBRATION: cal}}
+    cal.hass = hass                     # the store takes its backup itself (async_backup_first)
     return hass, cal
 
 
@@ -51,11 +52,11 @@ def _backup(monkeypatch, cal, result="bk_test"):
     """Stand in for ws_backup._auto_backup; record what the store held when it was asked."""
     seen: list[dict] = []
 
-    async def _fake(hass, note, keys):
+    async def _fake(hass, note, keys, **kw):
         seen.append({"note": note, "keys": list(keys), "points": [p["id"] for p in cal.data["points"]]})
         return result
 
-    monkeypatch.setattr(W, "_auto_backup", _fake)
+    monkeypatch.setattr(ws_backup, "_auto_backup", _fake)
     return seen
 
 

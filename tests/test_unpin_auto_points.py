@@ -18,7 +18,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from custom_components.padspan_ha import ws_calibration, ws_fabric
+from custom_components.padspan_ha import ws_backup, ws_calibration, ws_fabric
 from custom_components.padspan_ha.calibration_store import CalibrationStore
 from custom_components.padspan_ha.const import DATA_CALIBRATION, DATA_MODEL, DOMAIN
 
@@ -52,14 +52,14 @@ def house(monkeypatch):
         pins.pop(key, None)
     mdl = SimpleNamespace(beacon_positions_m=lambda: dict(pins), async_remove_beacon_position_m=_unpin)
     hass = SimpleNamespace(data={DOMAIN: {DATA_CALIBRATION: cal, DATA_MODEL: mdl}})
+    cal.hass = hass
     backups: list = []
 
     async def _backup(h, note, keys, **kw):
         backups.append((note, tuple(keys)))
         return "bk_1" if house_ok["backup"] else None
     house_ok = {"backup": True}
-    monkeypatch.setattr(ws_fabric, "_auto_backup", _backup)
-    monkeypatch.setattr(ws_calibration, "_auto_backup", _backup)
+    monkeypatch.setattr(ws_backup, "_auto_backup", _backup)      # calibration's own backup (async_backup_first)
 
     async def _store(h):
         return cal

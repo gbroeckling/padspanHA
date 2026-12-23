@@ -25,7 +25,6 @@ from .const import (
     OUTSIDE_FLOOR_ID,
     DATA_CALIBRATION,
     NOT_LOADED_MESSAGE,
-    CALIBRATION_STORE_KEY,
     MODEL_STORE_KEY,
     FABRIC_STORE_KEY,
 )
@@ -33,7 +32,6 @@ from . import fabric_refresh
 from .ble_enrichment import with_model_maker as _with_model_maker
 from .calibration_store import CalibrationStore, PointsChangeRefused
 from .snapshot_builder import _live_snapshot
-from .ws_backup import _auto_backup
 from .quiet_errors import note as _quiet_error
 from .shared_beacons import async_shared_beacons
 
@@ -273,7 +271,9 @@ async def ws_calibration_unpinned_auto_remove(hass: HomeAssistant, connection, m
     if not left:
         connection.send_result(msg["id"], {"ok": True, "removed": 0, "unpinned_auto": {"beacons": 0, "points": 0}})
         return
-    if not await _auto_backup(hass, "Before the automatic points of unpinned beacons were removed", [CALIBRATION_STORE_KEY]):
+    try:
+        await cal.async_backup_first("Before the automatic points of unpinned beacons were removed")
+    except PointsChangeRefused:
         connection.send_error(msg["id"], "backup_failed", _CLEAR_BACKUP_FAILED)
         return
     removed = await cal.async_remove_auto(set(left))
@@ -503,7 +503,7 @@ async def ws_calibration_move_points(hass: HomeAssistant, connection, msg) -> No
     try:
         out = await cal.async_change_points("Before the Radio verifier moved its checks", by=VERIFIER,
                                             moves={str(k)[:80]: v for k, v in (msg.get("moves") or {}).items()},
-                                            allow=_checks_of(msg.get("sources")), slot=VERIFIER_SLOT, slot_keep=3)
+                                            allow=_checks_of(msg.get("sources")))
     except PointsChangeRefused as err:
         if err.code == "invalid":
             connection.send_error(msg["id"], "invalid", "Each move needs a place in metres.")
@@ -516,7 +516,6 @@ async def ws_calibration_move_points(hass: HomeAssistant, connection, msg) -> No
 
 
 VERIFIER = "radio_verifier"                  # who made a change (CalibrationStore.async_change_points' by)
-VERIFIER_SLOT = "radio_verifier_checks"      # the verifier's own backups, the last 3 kept apart from the shared cap
 
 
 def _checks_of(sources: Any):
@@ -548,7 +547,7 @@ async def ws_calibration_remove_checks(hass: HomeAssistant, connection, msg) -> 
     try:
         out = await cal.async_change_points("Before the Radio verifier removed checks", by=VERIFIER,
                                             delete=[str(i)[:80] for i in msg.get("point_ids") or ()],
-                                            allow=_checks_of(msg.get("sources")), slot=VERIFIER_SLOT, slot_keep=3)
+                                            allow=_checks_of(msg.get("sources")))
     except PointsChangeRefused as err:
         if err.code == "not_allowed":
             connection.send_error(msg["id"], "invalid", "Only the Radio verifier's own checks of these receivers are removed here.")
@@ -622,8 +621,10 @@ async def ws_calibration_clear(hass: HomeAssistant, connection, msg) -> None:
     place among the automatic backups).
     """
     cal = await _get_cal_store(hass)
-    if (cal.data.get("points") or cal.data.get("model")) and not await _auto_backup(
-            hass, "Before clearing all calibration points", [CALIBRATION_STORE_KEY]):
+    try:
+        if cal.data.get("points") or cal.data.get("model"):
+            await cal.async_backup_first("Before clearing all calibration points")
+    except PointsChangeRefused:
         connection.send_error(msg["id"], "backup_failed", _CLEAR_BACKUP_FAILED)
         return
     count = await cal.async_clear_all()
@@ -649,8 +650,10 @@ async def ws_calibration_clear_map(hass: HomeAssistant, connection, msg) -> None
     cal = await _get_cal_store(hass)
     # The automatic safety backup first, as ws_calibration_clear does; a map
     # with no points has nothing to back up.
-    if any(p.get("map_id") == map_id for p in cal.data.get("points") or []) and not await _auto_backup(
-            hass, "Before clearing a map's calibration points", [CALIBRATION_STORE_KEY]):
+    try:
+        if any(p.get("map_id") == map_id for p in cal.data.get("points") or []):
+            await cal.async_backup_first("Before clearing a map's calibration points")
+    except PointsChangeRefused:
         connection.send_error(msg["id"], "backup_failed", _CLEAR_BACKUP_FAILED)
         return
     count = await cal.async_clear_map(map_id, delete=True)

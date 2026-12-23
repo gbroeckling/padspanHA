@@ -76,10 +76,10 @@ async def test_a_removal_comes_back_exactly_as_it_was_after_a_reload(backups):
     chk, other = _pt("cp_chk", 1.0, "A"), _pt("cp_hand", 3.0)
     s = _store([chk, other], saved)
     out = await s.async_change_points("Before the test removed a check", by="radio_verifier", delete=["cp_chk"],
-                                      allow=_checks_of("A"), slot="radio_verifier_checks", slot_keep=3)
+                                      allow=_checks_of("A"))
     assert out["removed"] == 1 and out["moved"] == 0 and out["change_id"] and out["backup_id"] == "bk_1"
     assert backups.calls[0][1] == [CALIBRATION_STORE_KEY]
-    assert backups.calls[0][2] == {"slot": "radio_verifier_checks", "slot_keep": 3}
+    assert backups.calls[0][2]["slot"] == CS.BACKUP_SLOT                       # calibration's own, whoever asks
     assert [p["id"] for p in s.data["points"]] == ["cp_hand"]
     assert len(saved) == 1 and saved[0]["undo"][-1]["removed"] == [chk]       # the change and its Undo: one save
     assert s.changes()[-1] == {"id": out["change_id"], "at": saved[0]["undo"][-1]["at"], "by": "radio_verifier",
@@ -245,3 +245,57 @@ async def test_nothing_to_change_takes_no_backup(backups, monkeypatch):
         conn = MagicMock()
         await _bare(handler)(MagicMock(), conn, {"id": 1, **m})
         assert not backups.calls and (conn.send_result.called or conn.send_error.call_args.args[1] != "backup_failed")
+
+
+# ── Calibration's own backups never crowd out another operation's (the review of the four fixes, 2026-12-22) ──────
+
+async def test_presses_here_never_push_out_another_operations_backup_and_every_open_undo_keeps_its_own(monkeypatch):
+    """The real _auto_backup over a backup list in memory. A floor move's backup in the shared pool, the plan AI's in its
+    slot and one the owner made: any number of calibration presses (with an Undo or without), and Undos, push out
+    none of them; every Undo not yet used still has the backup from before its change; calibration's other backups
+    are the newest few, as many as the shared pool keeps."""
+    from custom_components.padspan_ha.const import DATA_CALIBRATION
+    from custom_components.padspan_ha.ws_common import _MAX_AUTO_BACKUPS
+    disk = {"backups": [{"id": "bk_floor", "auto": True, "note": "Before moving the floor", "stores": {}},
+                        {"id": "bk_plan", "auto": True, "slot": "plan_ai", "stores": {}},
+                        {"id": "bk_owner", "note": "the owner's own", "stores": {}}]}
+
+    async def _load(_hass):
+        return copy.deepcopy(disk)
+
+    async def _save(_hass, data):
+        disk.clear()
+        disk.update(copy.deepcopy(data))
+    monkeypatch.setattr(WB, "_load_backups", _load)
+    monkeypatch.setattr(WB, "_save_backups", _save)
+    n = CS.UNDO_KEPT + 6
+    s = _store([_pt(f"cp_{i}", 1.0 + i, "A") for i in range(n)])
+    s.hass.data = {DOMAIN: {DATA_CALIBRATION: s}}
+    for i in range(n):
+        out = await s.async_change_points("x", by="radio_verifier", delete=[f"cp_{i}"], allow=_checks_of("A"))
+        await s.async_backup_first(f"Before the receiver B{i} was relearned")      # a press with no Undo of its own
+        mine = [b for b in disk["backups"] if b.get("slot") == CS.BACKUP_SLOT]
+        assert len(mine) == len(disk["backups"]) - 3                                # none in the shared pool
+        assert len(mine) - len(s._undo_backups()) <= _MAX_AUTO_BACKUPS, i          # trimmed at each backup
+        if i % 3 == 0:
+            await s.async_undo_change(out["change_id"])
+        ids = {b["id"] for b in disk["backups"]}
+        assert {"bk_floor", "bk_plan", "bk_owner"} <= ids, i
+        assert all(c["backup_id"] in ids for c in s.data["undo"] if not c["done"]), i
+    assert len(s.data["undo"]) == CS.UNDO_KEPT                                       # the Undo's own cap still holds
+
+
+def test_no_backup_of_calibration_alone_goes_into_the_shared_pool():
+    """Every automatic backup of calibration alone has a slot: calibration's own (async_backup_first, the one place),
+    or a robovac run's. A new call of _auto_backup with calibration alone and no slot fails here."""
+    import ast
+    found = []
+    for path in sorted(_CC.glob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not (isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) == "_auto_backup"):
+                continue
+            stores = node.args[2] if len(node.args) > 2 else None
+            if isinstance(stores, ast.List) and [ast.unparse(e) for e in stores.elts] == ["CALIBRATION_STORE_KEY"]:
+                found.append(path.name)
+                assert any(k.arg == "slot" for k in node.keywords), f"{path.name}:{node.lineno}"
+    assert "calibration_store.py" in found
