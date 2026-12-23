@@ -565,6 +565,18 @@ def beacon_for(vs: vi.VacuumStore) -> BeaconEngine:
 
 # ── the engine ────────────────────────────────────────────────────────────────────────────────────────────────
 
+def beacon_cfg(vs: vi.VacuumStore) -> dict:
+    """The Beacon program's settings in a robot's store (robot.beacon), or {}. No I/O."""
+    b = (vs.data.get("robot") or {}).get("beacon")
+    return b if isinstance(b, dict) else {}
+
+
+def tag_is_off(vs: vi.VacuumStore) -> bool:
+    """The "tag came off" alarm stands (robot.beacon.tag_off): until a clean proves the tag back on or "It's back on"
+    is pressed, it is not on the robot. No I/O."""
+    return isinstance(beacon_cfg(vs).get("tag_off"), dict)
+
+
 class BeaconEngine:
     """The program on one install: its outing, its reading, its listeners."""
 
@@ -602,8 +614,7 @@ class BeaconEngine:
     # ── settings ──────────────────────────────────────────────────────────────
 
     def cfg(self) -> dict:
-        b = (self.vs.data.get("robot") or {}).get("beacon")
-        return b if isinstance(b, dict) else {}
+        return beacon_cfg(self.vs)
 
     def _cfgw(self) -> dict:
         robot = self.vs.data.setdefault("robot", {"url": ""})
