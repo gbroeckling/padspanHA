@@ -18,6 +18,22 @@ it again at EARLY_BATTERY or less is on someone else's clean (its own goes on on
 PadSpan started is over. Anything less is the clean itself: started from its dock, a mop wash on it, a clean going on
 at 75 % or with its battery read a step behind. A room location run sends its robot home itself.
 
+What that can't tell, on a robovac that doesn't say whether its job goes on (Ecovacs, Shark; noted 2026-12-17,
+looked at again 2026-12-22 and left as it is): its own clean going on after a stay on its dock, and a clean started from
+its maker's app at that moment, read the same, reading for reading (its status, battery, dock and place). Home Assistant
+never sees the app's start, and PadSpan's own start says nothing of what the robovac does on its dock after it. So
+PadSpan's clean ends for it where the robovac goes on after a real recharge at EARLY_BATTERY or less (one that tops up
+only to what it needs), or after a stay on its dock (a mop wash) of over REST_S with its battery at RESUME_BATTERY or
+more: an error after that is answered only with robot.home_on_error_all on. And an app clean started within REST_S of
+the robovac being charged to RESUME_BATTERY is taken for PadSpan's (tests/test_robot_home.py, its xfail cases). Other
+numbers would only move which of the two is misread. Only a signal naming the clean itself tells them apart: a job flag,
+as Dreame's "started" (active); perhaps the clean's own area and time an integration counts (the card's progress,
+robot_ha._companions), not built on while how each robovac keeps them over a stay on its dock is unchecked: one that
+starts them again there would lose PadSpan's clean at every recharge. A Roborock has such a flag: its integration's
+binary sensor in_cleaning (on by default; on while the clean isn't finished, python-roborock's in_cleaning other than
+its complete 0). It is not read yet, so a Roborock is read as one of those above: it must first be seen on a real
+Roborock to stay on through a recharge or a mop wash in the middle of a clean, or it would end PadSpan's clean there.
+
 This stop. The first error while it is out on that clean, until it cleans, docks or is on its way. It lasts
 ERROR_WAIT_S (most errors of a second go by themselves; one that turns into a robot standing paused has not gone), then
 the robot's own go-home command is sent. On the owner's, "brush" took one command; "drop" cleared on it, but the robot

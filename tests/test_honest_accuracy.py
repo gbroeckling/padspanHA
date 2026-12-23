@@ -285,8 +285,8 @@ def test_too_few_points_is_no_score():
 
 
 def _res(kr, sr, km=1.0, sm=1.0, n=20):
-    return {"knn": {"rooms_right_pc": kr, "median_error_m": km, "room_spots": n},
-            "spatial": {"rooms_right_pc": sr, "median_error_m": sm, "room_spots": n}}
+    return {"knn": {"rooms_right_pc": kr, "median_error_m": km, "median_all_m": km, "room_spots": n},
+            "spatial": {"rooms_right_pc": sr, "median_error_m": sm, "median_all_m": sm, "room_spots": n}}
 
 
 def test_better_needs_a_clear_win_and_a_tie_keeps_what_is_in_use():
@@ -299,6 +299,25 @@ def test_better_needs_a_clear_win_and_a_tie_keeps_what_is_in_use():
     assert H.next_preferred("knn", _res(85, 83)) == "knn"      # no flip on noise
     assert H.next_preferred("knn", None) == "knn"
     assert H.next_preferred("knn", _res(70, 90)) == "spatial"
+
+
+def test_a_spot_not_placed_is_a_miss_in_the_verdict():
+    """2026-12-22: the median the two methods are compared by is over every spot tested, one not placed the furthest
+    off of all; the median shown stays over the spots placed. On the owner's 96 spots (2026-12-16) the spatial solve
+    placed 65 and was called better at 5.3 m against k-NN's 6.5 m; over all 96 it was 10.7 m."""
+    knn = H._summary([2.0] * 20, 10, 20, 20)
+    sp = H._summary([0.5] * 8 + [4.0] * 4, 10, 20, 20)                    # 12 of 20 placed
+    assert (sp["placed"], sp["median_error_m"], sp["median_all_m"]) == (12, 0.5, 4.0)
+    assert knn["median_all_m"] == knn["median_error_m"] == 2.0, "every spot placed: the same median, the same verdict"
+    assert H.better_method({"knn": knn, "spatial": sp}) == "knn"         # by the median shown it was spatial
+    # Half or more not placed: further off than any distance.
+    half = H._summary([0.1] * 10, 10, 20, 20)
+    assert half["median_all_m"] is None and half["median_error_m"] == 0.1
+    assert H.better_method({"knn": knn, "spatial": half}) == "knn"
+    assert H.better_method({"knn": half, "spatial": knn}) == "spatial"
+    assert H.better_method({"knn": half, "spatial": dict(half)}) == "tie"
+    # Rooms right still first: the unplaced spots already count against it there.
+    assert H.better_method({"knn": knn, "spatial": {**half, "rooms_right_pc": 60}}) == "spatial"
 
 
 def test_the_refresh_runs_only_while_something_uses_it():

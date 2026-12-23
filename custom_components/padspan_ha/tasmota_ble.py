@@ -38,6 +38,7 @@ from homeassistant.core import HomeAssistant, callback
 
 from .const import DOMAIN
 from .quiet_errors import note as _quiet_error
+from .util import mqtt_loaded
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -92,11 +93,10 @@ class TasmotaBle:
         self.max_addrs: int = _MAX_ADDRS          # low-memory mode lowers it
 
     async def async_start(self) -> None:
-        try:
-            from homeassistant.components.mqtt import async_subscribe  # type: ignore
-        except ImportError:
+        if not mqtt_loaded(self.hass):
             _LOGGER.warning("MQTT integration not available — Tasmota BLE disabled")
             return
+        from homeassistant.components.mqtt import async_subscribe  # type: ignore
         for topic in ("stat/+/BLE", "tele/+/BLE"):
             try:
                 self._unsubs.append(await async_subscribe(self.hass, topic, self._on_message, qos=0))

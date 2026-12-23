@@ -131,6 +131,7 @@ from .presence_rules import (
     COVERAGE_HYSTERESIS_DB, phone_app_beacons,
 )
 from .quiet_errors import COUNTS as _QUIET_COUNTS, note as _quiet_error
+from .util import mqtt_loaded
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -252,7 +253,9 @@ def mqtt_ready(hass: Any) -> bool:
     up or its setup is being retried (a broker it can't reach): every labelled device then failed on every
     update (the opt-in reports, 2026-11-27: up to 116,291 a day on one install). A publish while it is merely
     disconnected is dropped anyway (QoS 0), and the retained state goes out again on the next update. An HA
-    without mqtt.is_connected publishes as before."""
+    without mqtt.is_connected publishes as before. MQTT not loaded is not set up, asked before any import."""
+    if not mqtt_loaded(hass):
+        return False
     try:
         from homeassistant.components.mqtt import is_connected  # noqa: PLC0415
     except ImportError:
@@ -3076,7 +3079,6 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             st = self.hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
             if not st or not (st.data or {}).get("mqtt_publish_enabled", False):
                 return
-            from homeassistant.components.mqtt import async_publish  # noqa: PLC0415
             # MQTT not set up or not connected: this round is skipped and counted once, not once per device.
             from .telemetry import bump  # noqa: PLC0415
             # Nothing labelled, nothing to publish: no round, so no count either way (the report's skipped share).
@@ -3086,6 +3088,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._mqtt_down = True
                 bump(self.hass, "mqtt_publish_skipped")
                 return
+            # Only now: mqtt_ready said MQTT is loaded, so this import is already done and never blocks the loop.
+            from homeassistant.components.mqtt import async_publish  # noqa: PLC0415
             import json as _json  # noqa: PLC0415
             from .presence_rules import calc_distance  # noqa: PLC0415
             # The same away rule as the HA Area/Distance sensors: "home" used a

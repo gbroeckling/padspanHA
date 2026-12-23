@@ -114,6 +114,7 @@ async def test_switched_off_while_subscribing_it_is_not_registered(monkeypatch):
     mod.async_subscribe = _sub
     monkeypatch.setitem(sys.modules, "homeassistant.components.mqtt", mod)
     hass = MagicMock()
+    hass.config.components = {"mqtt"}
     hass.data = {DOMAIN: {DATA_SETTINGS: SimpleNamespace(data={"tasmota_ble_enabled": False})}}
     await T.async_setup_tasmota_ble(hass)
     assert T.DATA_TASMOTA_BLE not in hass.data[DOMAIN]

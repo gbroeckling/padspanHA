@@ -724,7 +724,8 @@ _SCAN_CORRECT_SERVER = tuple(f"scan_correct:{w}" for w in (
     "applied_fit", "applied_points", "applied_overlay", "placed", *(f"anyway_{c}" for c in _SCAN_CORRECT_WARNINGS), "pick_used", "pick_several", "plans_each", "plans_together", "rooms_joint",
     "rooms_1", "rooms_2", "rooms_3up", "size_lt5", "size_5_15", "size_15_30", "size_gt30", "stretch_lt3", "stretch_3_10", "stretch_gt10",
     "match_lt85", "match_85_95", "match_gt95", "miss_lt10", "miss_10_30", "miss_gt30", "undone", "undone_within_day", "undo_refused"))
-_SCAN_GUESS = ("scan_guess:scan",) + tuple(f"scan_guess:{k}" for k in ("bed", "table", "chair", "storage", "sofa", "other"))
+_SCAN_GUESS = ("scan_guess:scan",) + tuple(f"scan_guess:{k}" for k in ("bed", "table", "chair", "storage", "sofa", "other",
+                                                                         "placed", "changed", "removed"))
 _GFX_OFF = tuple(f"house3d_gfx_off:{w}" for w in ("shown", "back_auto", "back_tap"))
 # A scan's room read from its walls closed across open passages, or left open and why; scans said or found to cover
 # several rooms (telemetry.SCAN_OUTLINE_EVENTS, 2026-12-21).
@@ -751,7 +752,8 @@ def scan_correct_section(reports: list[dict]) -> list[str]:
     out: list[str] = []
     for title, rows in (("Room scan correction: the card and the line-up (once per check opened; events; installs)", _SCAN_CORRECT_JS),
                         ("Room scan correction: corrections made and undone, how far off the plans were (events; installs)", _SCAN_CORRECT_SERVER),
-                        ("A room scan's furniture guessed as boxes: scans, then boxes by kind (events; installs)", _SCAN_GUESS),
+                        ("A room scan's furniture guessed as boxes: scans, boxes by kind, then boxes placed in the 3D house and "
+                         "later changed or removed (events; installs)", _SCAN_GUESS),
                         ("Live Aboard's \"graphics switched off\" line (page loads; installs)", _GFX_OFF),
                         ("A room scan's outline from its walls (closed across open passages, or left open and why) and scans of several rooms (events; installs)", _SCAN_OUTLINE),
                         ("Lofts a room scan shows: Full Dataset ZIPs, lofts found, Keep and Not a loft (events; installs)", _SCAN_LOFTS)):
@@ -762,6 +764,13 @@ def scan_correct_section(reports: list[dict]) -> list[str]:
     if made:
         back = use["scan_correct:undone_within_day"]
         out.append(f"  Corrections that didn't hold: {back} of {made} undone within a day ({100 * back // made}%)")
+    # Each placed box is changed or removed at most once, never both (ws_house3d_import.scan_guess_saved), but the
+    # window's changes and removals can be of boxes placed before it: set against the window's placed, at most 100 %.
+    placed = use["scan_guess:placed"]
+    if placed:
+        back = use["scan_guess:changed"] + use["scan_guess:removed"]
+        out.append(f"  Guessed boxes changed or removed while still as guessed: {back}, set against {placed} placed in the "
+                   f"same window ({min(100, 100 * back // placed)}%; at most 100, as some may have been placed before it)")
     return out
 
 

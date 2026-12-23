@@ -396,6 +396,34 @@ async def test_padspans_own_clean_is_sent_home_however_it_left_its_dock(monkeypa
     assert await h.play(4300) == "home" and len(h.sent) == 1
 
 
+def _recharged_to_50(h):
+    h.battery = 30
+    h.plan[3650] = lambda: setattr(h, "battery", 50)
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="what no rule over its readings can tell on a robovac that doesn't say whether its job goes on "
+                          "(Ecovacs, Shark; a Roborock's in_cleaning is not read yet: robot_home's docstring): each reads "
+                          "the same as a case above that is answered the other way")
+@pytest.mark.parametrize("acts, setup, padspans", [
+    # PadSpan's own clean on a robovac that tops up only to 50 % and goes on: the same readings as the app's clean in
+    # test_an_app_clean_while_it_recharges_is_not_the_clean_padspan_started.
+    ({60: "returning", 100: "docked", 3700: "cleaning", 4000: "error"}, _recharged_to_50, True),
+    # PadSpan's own clean with a mop wash of 3 minutes on its dock at 90 %: the same readings as the clean over, and an
+    # app clean started 3 minutes later (test_the_watch_is_of_the_one_clean_padspan_started, seven minutes later).
+    ({200: "docked", 380: "cleaning", 900: "error"}, lambda h: None, True),
+    # An app clean started 90 s after PadSpan's clean ended on its dock, charged: the same readings as a dock visit in
+    # PadSpan's own clean (a mop wash, as mop-wash-60 above) at that battery.
+    ({60: "docked", 150: "cleaning", 400: "error"}, lambda h: None, False),
+], ids=["own-clean-on-at-50", "own-clean-mop-wash-3-min", "app-clean-90s-after-charged"])
+async def test_without_job_state_its_own_clean_and_an_app_clean_can_not_be_told_apart(monkeypatch, tmp_path, acts, setup, padspans):
+    """The 2026-12-17 residuals, looked at again 2026-12-22 and kept: what each should be, which a robovac that doesn't
+    say whether its job goes on gives nothing to tell by. A strict xfail: answered right one day, it says so here."""
+    h = House(monkeypatch, tmp_path, acts, [HOME], active=None)
+    setup(h)
+    assert await h.play(4300) == ("home" if padspans else None) and len(h.sent) == (1 if padspans else 0)
+
+
 async def test_without_the_add_on_or_the_houses_switch_nothing_is_sent(monkeypatch, tmp_path):
     for what in ("licensed", "switch"):
         h = House(monkeypatch, tmp_path, {60: "error"}, [HOME])

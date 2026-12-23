@@ -1586,11 +1586,15 @@ export function createFurnish(ctx){
     return { list, where: room && room.name ? String(room.name) : t("this floor") };
   }
   /** A guess into the draft, as pieces of their own (new ids, "Imported"), one step: a scan's as it saw them, the
-   *  robot's as its likeliest kind each, squared to their room. */
+   *  robot's as its likeliest kind each, squared to their room. A box whose kind and height the scan guessed keeps
+   *  its guess (scan_guess), for the usage report to see whether it held (ws_house3d_import.scan_guess_saved). */
   function placeGuess(guess, src = "scan"){
     const robot = src === "robot";
     const list = guess.list.map(q => (robot ? { piece: robotPiece(q, q.robot.kinds[0]), square: true }
-      : { piece: (({ height_guessed: _guessed, ...own }) => ({ ...copy(own), id: PIECES.newPieceId(), origin: "import" }))(q) }));
+      : { piece: (({ height_guessed: guessed, ...own }) => {
+        const { kind, width_m, depth_m, height_m } = own.recipe;
+        return { ...copy(own), id: PIECES.newPieceId(), origin: "import", ...(guessed === true ? { scan_guess: { kind, width_m, depth_m, height_m } } : {}) };
+      })(q) }));
     if (!list.length) return;
     tele(robot ? "house3d_robot:plain" : "house3d_scan_fill");
     add(list, null, robot ? t("Placed the robovac map's plain ones for {where} ({n})", { where: guess.where, n: list.length })

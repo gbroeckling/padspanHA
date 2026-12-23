@@ -183,7 +183,8 @@ that does the work.
 Both come from a strict test on spots it hasn't seen: PadSpan hides a spot, and every point within
 1.5 m of it, then checks where it would have put someone standing there. The line under them gives
 the test both ways PadSpan can place someone (from your calibration points, and from where the
-receivers are) and says which did better. Before that test has run, you see **estimated distance
+receivers are) and says which did better. A spot one of them can't place at all counts as a miss for
+it, and the line says how many there were. Before that test has run, you see **estimated distance
 off** instead, which reads better than real life. With fewer than 4 points there is nothing to work
 out yet.
 

@@ -147,6 +147,7 @@
 "Full Coverage!": "Volledige dekking!",
 "Every zone has calibration data. Check the Model tab to see accuracy estimates.": "Elke zone heeft kalibratiegegevens. Kijk op het tabblad “Model” voor de geschatte nauwkeurigheid.",
 ", median {m} m": ", mediaan {m} m",
+", {n} of {m} spots not placed at all": ", {n} van {m} plekken helemaal niet geplaatst",
 "{method}: {pct}% rooms right": "{method}: {pct}% kamers goed",
 "fingerprints": "vingerafdrukken",
 "spatial": "ruimtelijk",

@@ -569,6 +569,7 @@ def test_a_parked_tag_keeps_the_things_hours():
 
 def test_mqtt_says_outside_in_its_state_as_on_its_area_topic(monkeypatch):
     coord = make_coordinator({"mqtt_publish_enabled": True})
+    coord.hass.config.components = {"mqtt"}
     sent = {}
 
     async def _publish(_h, topic, payload, retain=False):

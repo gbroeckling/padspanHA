@@ -482,6 +482,57 @@ def scan_guess_counts(furniture: list[dict[str, Any]]) -> dict[str, int]:
     return out
 
 
+# A box Furnish's "Place the scan's guess" put in the 3D house keeps its guess in the file (views/live_aboard_furnish.js
+# placeGuess): scan_guess {kind, width_m, depth_m, height_m}, as placed. It is still the guess while its kind and size
+# are (moved, turned or recoloured, it is); under a size slider's step (1 cm) is rounding, not a change. The Save that
+# first finds it changed marks its guess so (changed: true; scan_guess_saved): from then on it is the owner's own, set
+# back to the guess or not.
+SCAN_GUESS_SIZE_TOL_M = 0.005
+
+
+def _as_guessed(piece: dict[str, Any]) -> bool:
+    guess, r = piece.get("scan_guess"), piece.get("recipe")
+    if not isinstance(guess, dict) or not isinstance(r, dict) or guess.get("changed") is True:
+        return False
+    try:
+        return r.get("kind") == guess.get("kind") and all(
+            abs(float(r[k]) - float(guess[k])) < SCAN_GUESS_SIZE_TOL_M for k in ("width_m", "depth_m", "height_m"))
+    except (KeyError, TypeError, ValueError, OverflowError):   # a size that is no number (an int too big for a float)
+        return False
+
+
+def scan_guess_saved(stored: dict[str, Any], pieces: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """Pure. What a Save (house3d_edit's pieces: {id: piece as it is written, or None to remove}) does to boxes placed
+    from a scan's guess: the usage report's words (telemetry.SCAN_GUESS_LATER), and the ids of the boxes whose guess
+    the Save marks changed. placed for each saved for the first time; changed for each that was still the guess and no
+    longer is (in kind or size); removed for each removed while still the guess. A box counted changed is marked, and a
+    box marked stays so whatever a later Save sends (a draft from before the mark), so each box counts changed or
+    removed at most once, never both: set back to the guess and changed again, it counts nothing more. `stored`: the
+    file's pieces before the Save. "Remove all furniture" (house3d_clear) is no judgement of a guess and is not
+    counted."""
+    words: list[str] = []
+    marked: list[str] = []
+    for pid, new in (pieces or {}).items():
+        was = stored.get(pid) if isinstance(stored.get(pid), dict) else {}
+        old = was.get("scan_guess") if isinstance(was.get("scan_guess"), dict) else None
+        held = _as_guessed(was)
+        if new is None:
+            if held:
+                words.append("removed")
+            continue
+        if not isinstance(new, dict) or not isinstance(new.get("scan_guess"), dict):
+            continue
+        if old is None:
+            words.append("placed")
+            held = True
+        if held and not _as_guessed(new):
+            words.append("changed")
+            marked.append(pid)
+        elif old is not None and old.get("changed") is True:
+            marked.append(pid)                     # kept, whatever this Save sent
+    return words, marked
+
+
 def scan_pieces(hass: HomeAssistant) -> dict[str, Any]:
     """The furniture of every scanned plan, as pieces in the house's metres, where each plan stands NOW (its own
     placement: move the plan and they move with it). Read only, never part of the 3D file: the ⋯ list's "Furniture

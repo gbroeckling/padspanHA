@@ -229,6 +229,7 @@ async def ws_house3d_edit(hass: HomeAssistant, connection, msg) -> None:
         from .house3d_builders import async_data  # noqa: PLC0415
         await async_data(hass)
     async with store.lock:
+        before = store.data.get("pieces") or {}
         try:
             new = apply_edit(store.data, {k: msg[k] for k in (*EDIT_SECTIONS, "rails_chosen") if k in msg})
         except NewerFile as err:
@@ -237,9 +238,26 @@ async def ws_house3d_edit(hass: HomeAssistant, connection, msg) -> None:
         except EditError as err:
             connection.send_error(msg["id"], "invalid", str(err))
             return
+        # The usage report: boxes placed from a scan's guess, and whether they held (each piece this Save writes or
+        # removes); a box counted changed is marked so in the file, before it is written. Never stops a Save.
+        words: list[str] = []
+        try:
+            from .ws_house3d_import import scan_guess_saved  # noqa: PLC0415
+            words, marked = scan_guess_saved(before, {k: new["pieces"].get(k) for k in msg.get("pieces") or {}})
+            for pid in marked:
+                new["pieces"][pid] = {**new["pieces"][pid], "scan_guess": {**new["pieces"][pid]["scan_guess"], "changed": True}}
+        except Exception:  # noqa: BLE001 — the report never stops a Save
+            _quiet_error("ws_house3d:scan_guess")
+            words = []
         if not await store.async_write(new):
             connection.send_error(msg["id"], "save_failed", "Could not save Live Aboard. Nothing was changed.")
             return
+        try:
+            from .telemetry import bump  # noqa: PLC0415
+            for word in words:
+                bump(hass, f"scan_guess:{word}")
+        except Exception:  # noqa: BLE001 — the report never stops a Save
+            _quiet_error("ws_house3d:bump")
         answer = {"data": without_tokens(store.data), "counts": store.counts()}
         if "heights_set" in msg:
             # The file holds them now: only then are they taken off the list.
