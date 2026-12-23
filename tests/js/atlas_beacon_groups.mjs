@@ -18,13 +18,17 @@
 //           their names apart at the builder's usual size (their dots overlap by less than half); one chip zoomed out
 //   names   names that would meet step aside (marker_groups.js placeNames, nameSpots, leaderOf); dots are one group only
 //           where one's middle is under the other
-//   steady  a pair wobbling round that line poll after poll stays one chip; a name stays where it stood while clear
+//   steady  a pair wobbling round that line poll after poll stays one chip; a name beside its dot stays on that side
+//           while clear; one a crowd pushed out onto a line comes back beside its dot within a poll of the crowd going
+//           (a wall is never zoomed or resized to forget it), and beside a device that moved away from it
 //   edge    a name by the drawing's edge stays on it; a group opened by the edge opens whole on the drawing
 //   ghost   a faded floor's chips take no tap
 //   guest   a guest's name keeps clear of its amber ring
 //   chain   a chain's chip stands on one of its beacons, never in the middle of nowhere
 //   relay   relayBeacons: a layer drawn for the size it shows at is left as it is (one layout a poll); at another size
-//           laid out again, dots and all; one not on the screen yet, once it has a size; a tap opens a chip
+//           laid out again, dots and all; one not on the screen yet, once it has a size; the size it measured kept in
+//           the map's memo for the next poll's drawing, which is then laid out once; one watch on the host's box, which
+//           lays out each new drawing in it; a tap opens a chip
 //   wall    on a wall (lights_map.js's card, its --wall-ui) the dots, chips and names that much bigger on the screen
 //   tags    the sidebar's tags (Show tags): two a step apart keep their own dots and names, the names not on each other
 //
@@ -254,6 +258,23 @@ await tryCase("steady: a pair wobbling round the line poll after poll stays one 
   check("steady: a name stays where it stood while that is still clear",
     was && was.x === 0 && was.y === 15 && aAt(after).x === 0 && aAt(after).y === 15 && aAt(fresh).x === 0 && aAt(fresh).y === -15,
     { was: was && [was.x, was.y], after: [aAt(after).x, aAt(after).y], fresh: [aAt(fresh).x, aAt(fresh).y] });
+  // A crowd round a's dot covers every spot against it: its name goes out on a line, and stays there poll after poll
+  // while the crowd does. The crowd leaves: the next poll puts it back beside its dot (above, where a name always
+  // stood), as a map with no memory would; it never stays out on its line on a wall no zoom or resize ever clears.
+  // a moves away from the crowd: beside its dot where it is now.
+  const at = (key, x, y) => ({ key, x, y, r: 6, name: { hw: 30, hh: 7, gap: 2 } });
+  const crowd = [at("a", 0, 0), at("b", 0, -24), at("c", 0, 24), at("d", 50, 0), at("e", -50, 0),
+                 at("f", 50, -24), at("g", -50, -24), at("h", 50, 24), at("i", -50, 24)];
+  const xy = (n) => n && [n.x, n.y, !!n.leader];
+  const cm = {}, out = aAt(MG.layoutMarks(crowd, { px: 1, memo: cm })), held = aAt(MG.layoutMarks(crowd, { px: 1, memo: cm }));
+  const back = aAt(MG.layoutMarks([at("a", 0, 0)], { px: 1, memo: cm }));
+  const mm = {};
+  MG.layoutMarks(crowd, { px: 1, memo: mm });
+  const moved = aAt(MG.layoutMarks([at("a", 400, 300), ...crowd.slice(1)], { px: 1, memo: mm }));
+  check("steady: a name a crowd pushed out comes back beside its dot within a poll of the crowd going, and beside a device that moved",
+    out && out.leader && held && held.leader && held.x === out.x && held.y === out.y
+    && back && !back.leader && back.x === 0 && back.y === -15 && moved && !moved.leader && moved.x === 400 && moved.y === 285,
+    { out: xy(out), held: xy(held), back: xy(back), moved: xy(moved) });
 });
 
 // ── edge ─────────────────────────────────────────────────────────────────────
@@ -320,7 +341,7 @@ await tryCase("chain: a chain's chip stands on one of its beacons, never in the 
 // A drawing on a "screen": the shim's svg and its two beacon layers as buildIsoSVG wrote them, the layer's matrix to
 // the screen given (its getScreenCTM), the svg's width given (0: not on the screen).
 const NS = "http://www.w3.org/2000/svg";
-function onScreen(svgStr, ppu, width = 800){
+function onScreen(svgStr, ppu, width = 800, root = null){
   const top = /<g data-role="beacons" data-z="(-?\d+)" data-px="([^"]+)" pointer-events="none" data-beacons="([^"]*)">/.exec(svgStr);
   const svg = document.createElementNS(NS, "svg");
   svg._w = width;
@@ -331,8 +352,8 @@ function onScreen(svgStr, ppu, width = 800){
   L.setAttribute("data-role", "beacons"); L.setAttribute("data-z", top[1]); L.setAttribute("data-px", top[2]);
   L.setAttribute("data-beacons", unesc(top[3])); L.innerHTML = "as drawn";
   svg.appendChild(dots); svg.appendChild(L);
-  const root = document.createElement("div");
-  root.appendChild(svg);
+  // Into a box of its own, or the one given (a host's, whose last drawing it replaces).
+  if (root) root.replaceChildren(svg); else { root = document.createElement("div"); root.appendChild(svg); }
   const at = (p) => { L._ctm = p > 0 ? { a: p, b: 0, c: 0, d: p, e: 0, f: 0 } : null; };
   at(ppu);
   return { root, svg, dots, L, at, px: Number(top[2]) };
@@ -372,20 +393,31 @@ await tryCase("relay: a drawing not on the screen yet is laid out once it has a 
   const seen = [], RO = globalThis.ResizeObserver;
   globalThis.ResizeObserver = class { constructor(fn) { this.fn = fn; seen.push(this); } observe(el) { this.el = el; } disconnect() { this.off = true; } };
   try {
-    const S = onScreen(draw([tag("a", "Keys", 5, 5), tag("c", "Utility Trailer", 2, 7)], 1), 0, 0);
-    const none = ISO.relayBeacons(S.root, {});
-    const watched = seen.length === 1 && seen[0].el === S.svg && S.L.innerHTML === "as drawn";
-    // Shown: a size, and its observer says so.
+    const B = [tag("a", "Keys", 5, 5), tag("c", "Utility Trailer", 2, 7)], memo = {};
+    const S = onScreen(draw(B, 1), 0, 0);
+    const none = ISO.relayBeacons(S.root, memo);
+    // One watch, on the host's box (which outlasts each drawing it is handed), not on the drawing.
+    const watched = seen.length === 1 && seen[0].el === S.root && S.L.innerHTML === "as drawn";
+    // Shown: a size, and its observer says so; the size it measured kept in the map's memo.
     S.svg._w = 800; S.at(USUAL);
     seen[0].fn([]);
-    const laid = S.L.innerHTML !== "as drawn" && S.dots.innerHTML.includes(`scale(${(1 / USUAL).toFixed(4)})`);
-    // The window made smaller: the drawing with it, laid out again.
+    const laid = S.L.innerHTML !== "as drawn" && S.dots.innerHTML.includes(`scale(${(1 / USUAL).toFixed(4)})`) && memo.ppu === USUAL;
+    // The window made smaller: the drawing with it, laid out again, and that size kept.
     S.at(USUAL / 2);
     seen[0].fn([]);
-    const resized = S.dots.innerHTML.includes(`scale(${(2 / USUAL).toFixed(4)})`);
-    ISO.relayBeacons(S.root, {});
+    const resized = S.dots.innerHTML.includes(`scale(${(2 / USUAL).toFixed(4)})`) && memo.ppu === USUAL / 2;
+    // The next poll: the host draws for the size the memo holds (lights_map.js, Traceback: opts.beaconPx), into the
+    // same box; it shows at that size, so it is laid out once, and the box's one watch is the one that follows it.
+    const N = onScreen(draw(B, memo.ppu, { beaconMemo: memo }), USUAL / 2, 800, S.root);
+    ISO.relayBeacons(S.root, memo);
+    const once = Math.abs(N.px - USUAL / 2) < 1e-3 && N.L.innerHTML === "as drawn" && N.dots.innerHTML === "as drawn";
+    N.at(USUAL);
+    seen[0].fn([]);
+    const followed = N.dots.innerHTML.includes(`scale(${(1 / USUAL).toFixed(4)})`) && memo.ppu === USUAL;
     check("relay: a drawing not on the screen yet is laid out once it has a size, and on each resize after",
-      none === 0 && watched && laid && resized && seen.length === 1, { none, observers: seen.length, dots: S.dots.innerHTML.slice(0, 160) });
+      none === 0 && watched && laid && resized && seen.length === 1, { none, observers: seen.length, memo: memo.ppu, dots: S.dots.innerHTML.slice(0, 160) });
+    check("relay: the size the box's watch measured is the next poll's, laid out once; the one watch follows each new drawing",
+      once && followed && seen.length === 1, { once, followed, observers: seen.length, px: N.px, memo: memo.ppu });
   } finally { globalThis.ResizeObserver = RO; }
 });
 

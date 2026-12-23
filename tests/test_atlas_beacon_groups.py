@@ -21,11 +21,13 @@ chip names two or three, else the first and how many more, and nobody with
 Hide codes; 0.3 m apart they merge zoomed out and split zoomed in; his
 trailer's tag and Pixel 0.32 m apart are two dots with their names apart at
 the builder's usual size (dots are one group only where they overlap by more
-than half); a pair wobbling round that line stays one chip; names and an
-opened group stay on the drawing; a faded floor's chips take no tap; a
+than half); a pair wobbling round that line stays one chip; a name a crowd
+pushed out onto a line comes back beside its dot once the crowd has gone;
+names and an opened group stay on the drawing; a faded floor's chips take no tap; a
 guest's name keeps off its ring; a chain's chip stands on one of its
 beacons; a layer drawn for its size is not laid out again, one with no size
-yet is once it has one; a wall's --wall-ui makes them that much bigger
+yet is once it has one, and the size the host's box was last measured at is
+the next poll's (one watch on the box, not on each drawing); a wall's --wall-ui makes them that much bigger
 through the real card; the sidebar's tags keep their names apart too.
 """
 
@@ -64,22 +66,22 @@ def test_each_part(run, prefix) -> None:
 
 
 def test_the_host_lays_the_beacons_out_once_for_their_size_on_the_screen() -> None:
-    """The Atlas's card keeps relayBeacons' answer after each drawing and each zoom (lights_map.js applyZoom) and
-    hands it to the next drawing as opts.beaconPx, with the map's memory and, on a wall, its --wall-ui (the sidebar
-    Atlas's wallUi); Traceback the same through its house state, after each frame."""
+    """relayBeacons writes the size it measured in the map's memo (memo.ppu), after each drawing and each zoom
+    (lights_map.js applyZoom) and when its watch on the map's box sees it sized; the Atlas's card hands that to the
+    next drawing as opts.beaconPx, with the map's memory and, on a wall, its --wall-ui (the sidebar Atlas's wallUi);
+    Traceback the same through its house state, after each frame."""
     lm = (_WWW / "views" / "lights_map.js").read_text(encoding="utf-8").replace("\r\n", "\n")
     zoom = lm[lm.index("  const applyZoom = (byHand = false) => {"):]
     zoom = zoom[:zoom.index("\n  };\n")]
-    assert "const beaconPpu = relayBeacons(isoDiv, _beaconsOf(view).memo);" in zoom
-    assert "if (beaconPpu > 0) _beaconsOf(view).ppu = beaconPpu;" in zoom
+    assert "relayBeacons(isoDiv, _beaconsOf(view).memo);" in zoom
     build = lm[lm.index("  const rebuildISO = () => {"):]
     build = build[:build.index("    const svgStr = buildIsoSVG(")]
-    assert "beaconPx: _beaconsOf(view).ppu, beaconMemo: _beaconsOf(view).memo," in build
+    assert "beaconPx: _beaconsOf(view).memo.ppu || 0, beaconMemo: _beaconsOf(view).memo," in build
     assert "screenScale: WALL && host.wallUi ? host.wallUi() : 1," in build
     lp = (_WWW / "lights_panel.js").read_text(encoding="utf-8")
     assert "wallUi: ()=>Math.max(1, this._wallMode.ui || 1)," in lp
     tb = (_WWW / "views" / "traceback.js").read_text(encoding="utf-8").replace("\r\n", "\n")
-    assert "const beaconPx = houseActivity.relayBeacons?.(mapDiv, hs.beaconMemo);\n    if (beaconPx > 0) hs.beaconPx = beaconPx;" in tb
+    assert "houseActivity.relayBeacons?.(mapDiv, hs.beaconMemo);" in tb
     ha = (_WWW / "views" / "house_activity.js").read_text(encoding="utf-8")
     assert "export { relayBeacons };" in ha
-    assert "beaconPx: hs.beaconPx || 0, beaconMemo: hs.beaconMemo || (hs.beaconMemo = {})," in ha
+    assert "beaconPx: hs.beaconMemo?.ppu || 0, beaconMemo: hs.beaconMemo || (hs.beaconMemo = {})," in ha

@@ -20,8 +20,9 @@
 //              who (chipLabel: two or three names, or the first and how many more), which a tap opens into its
 //              members round it, each with its name and a line to its own spot; a tap on it closes it
 //   steady     a map keeps what it drew last time (layoutMarks opts.memo): two that were one group stay one until
-//              they are STICK times as far apart, and a name stays where it stood while that is still clear, so a
-//              pair wobbling round the line poll after poll does not blink between a chip and two dots
+//              they are STICK times as far apart, and a name beside its dot stays on that side while that is still
+//              clear, so a pair wobbling round the line poll after poll does not blink between a chip and two dots; a
+//              name further out is placed afresh each time, so one a crowd pushed out comes back once it has gone
 //
 // Where PadSpan placed a device never changes here: this is the drawing only. Pure (but for onResize at the end, the
 // maps' one shared watch on the page): one unit in, the same unit out; each map measures its markers and draws them.
@@ -144,21 +145,23 @@ export function chipLabel(names, n){
   return ns.length === all && all <= 3 ? ns.join(", ") : `${ns[0]} +${all - 1}`;
 }
 
-/** Where each name goes. names: [{spots: [[x, y], ...] (its own spot first), hw, hh (its half size), z?, prefer?}],
- *  over: [{x0, y0, x1, y1, z?}] what names keep clear of (z: only names on the same z, when both say), opts.bounds:
- *  {x0, y0, x1, y1} (or [x0, y0, x1, y1]) the map's edges, past which a name is cut off (what of it is past them
- *  counts as covered). In turn, each name goes to its spot `prefer` (where it stood last time) while that is clear;
- *  else to the first of its spots that nothing in `over` is under and no other name is on (a name still to come counts
- *  where it would go first), else to the spot covered least. Returns [{i, at, under}] for each name: the spot taken
- *  (its index and [x, y]) and how much is under it there (0: clear); a name with no spots gets {i: -1, at: null}.
- *  What is under a spot is looked up in a grid of cells about a name's size, so hundreds of names cost about what a
- *  few do. */
+/** Where each name goes. names: [{spots: [[x, y, step?], ...] (its own spot first), hw, hh (its half size), z?,
+ *  prefer?}], over: [{x0, y0, x1, y1, z?}] what names keep clear of (z: only names on the same z, when both say),
+ *  opts.bounds: {x0, y0, x1, y1} (or [x0, y0, x1, y1]) the map's edges, past which a name is cut off (what of it is
+ *  past them counts as covered). In turn, each name goes to its spot `prefer` (where it stood last time) while that is
+ *  clear and against its marker (step 0, or none: nameSpots); else to the first of its spots that nothing in `over` is
+ *  under and no other name is on (a name still to come counts where it would go first), else to the spot covered least.
+ *  A name out on a line is never kept there: what pushed it out may have gone, and then it comes back beside its dot.
+ *  Returns [{i, at, under}] for each name: the spot taken (its index and [x, y]) and how much is under it there (0:
+ *  clear); a name with no spots gets {i: -1, at: null}. What is under a spot is looked up in a grid of cells about a
+ *  name's size, so hundreds of names cost about what a few do. */
 export function placeNames(names, over, opts = {}){
   const list = names || [];
   const obs = (over || []).filter(o => o && [o.x0, o.y0, o.x1, o.y1].every(Number.isFinite));
   const B = boxOf(opts.bounds);
   const has = (N) => N && Array.isArray(N.spots) && N.spots.length > 0;
-  const pref = (N) => (Number.isInteger(N.prefer) && N.prefer >= 0 && N.prefer < N.spots.length ? N.prefer : -1);
+  const pref = (N) => (Number.isInteger(N.prefer) && N.prefer >= 0 && N.prefer < N.spots.length
+                       && (N.spots[N.prefer][2] || 0) === 0 ? N.prefer : -1);
   const at = list.map(N => (has(N) ? N.spots[Math.max(0, pref(N))] : null));
   const same = (a, b) => a === undefined || b === undefined || a === b;
   const area = (x0, y0, x1, y1, x, y, hw, hh) =>
@@ -279,8 +282,10 @@ export function leaderOf(x, y, r, cx, cy, hw, hh){
  *    edges ([x0, y0, x1, y1] or {x0, y0, x1, y1}: names and an opened group's ring stay inside them), chipName(ms):
  *    what a closed chip of these members says beside it, {text, hw, hh, gap} (chipLabel; null: nothing), memo: an
  *    object the map keeps from one layout to the next (layoutMarks keeps in it which were one group and where each
- *    name stood, at which size: two that were one stay one until STICK times as far apart, a name stays where it was
- *    while clear; a map that lays out in screen pixels whatever its size gives it only layouts made at its real one)}.
+ *    name stood, at which size: two that were one stay one until STICK times as far apart, a name beside its dot stays
+ *    on that side while clear; a map that lays out in screen pixels whatever its size gives it only layouts made at
+ *    its real one), size: the size the map shows at, for its memo (px unless said; a map that lays out in screen
+ *    pixels, so whose px is 1 at every size, says its width on the screen)}.
  *  Returns {dots: [{key, m, x, y, r, leg}] (a member of an opened group stands round its chip, leg: [its own spot,
  *  where it stands]), chips: [{key, n, x, y, r, open, ms}] (ms: its members in order), labels: [{key, m, kind ("name",
  *  "under", or "chip": a closed chip's, m null, its words in text), x, y, hw, hh, leader}] (leader: [x1, y1, x2, y2]
@@ -290,13 +295,14 @@ export function layoutMarks(marks, opts = {}){
   const open = opts.open instanceof Set ? opts.open : new Set();
   const B = boxOf(opts.bounds);
   const memo = opts.memo && typeof opts.memo === "object" ? opts.memo : null;
-  // What it drew last time counts only at the size it drew it at (memo.px, its screen pixel): a layout for another
-  // size (one made before the map was on the screen, or before a zoom) starts afresh, or a pair one there would be
-  // held together where they are apart.
-  if (memo && !(Math.abs((Number(memo.px) || 0) - px) <= 0.02 * px && memo.groups instanceof Map && memo.spots instanceof Map)) {
+  // What it drew last time counts only at the size it drew it at (memo.size: opts.size, else its screen pixel): a
+  // layout for another size (one made before the map was on the screen, or before a zoom) starts afresh, or a pair one
+  // there would be held together where they are apart.
+  const size = Number(opts.size) > 0 ? Number(opts.size) : px;
+  if (memo && !(Math.abs((Number(memo.size) || 0) - size) <= 0.02 * size && memo.groups instanceof Map && memo.spots instanceof Map)) {
     memo.groups = new Map(); memo.spots = new Map();
   }
-  if (memo) memo.px = px;
+  if (memo) memo.size = size;
   const was = memo ? memo.groups : null, stood = memo ? memo.spots : null;
   const list = (marks || []).filter(m => m && Number.isFinite(m.x) && Number.isFinite(m.y) && m.r > 0);
   const chipR = (ms) => Math.max(...ms.map(m => (m.chip > 0 ? m.chip : 1.5 * m.r)));

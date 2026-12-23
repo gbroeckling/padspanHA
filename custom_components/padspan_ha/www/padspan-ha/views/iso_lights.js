@@ -2846,7 +2846,7 @@ function beaconLookSVG(bx, by, look){
 //               more), which a tap opens into its members round it (each with its name and a line to its own spot); a
 //               tap on its middle closes it
 //   steady      what each map drew last time (opts.beaconMemo): a pair wobbling round the line stays one chip, a name
-//               stays where it stood while that is clear
+//               beside its dot stays on that side while that is clear (one pushed out on a line is placed afresh)
 // The layout is marker_groups.js layoutMarks, the one the Overview's Tilted and Flat maps go by too.
 // Where PadSpan has placed a beacon is never changed: this is the drawing only. A drawing knows its size on the screen
 // once it is on it: buildIsoSVG lays its beacons out once, for opts.beaconPx (screen pixels per drawing unit as the
@@ -2982,20 +2982,21 @@ export function beaconLayerSVG(list, ppu, opts = {}){
 
 /** Lay out every beacon layer under root again for the size it shows at now (beaconLayerSVG), and let a tap open or
  *  close a group. A layer already laid out for this size (the host passed it to buildIsoSVG as opts.beaconPx) is left
- *  as it is. Each drawing is watched for its size (marker_groups.js onResize): one not on the screen yet is laid out
- *  once it has a size (shown, or its window or panel sized), and again whenever that changes. memo: what this map
- *  drew last time (MG.layoutMarks opts.memo; as buildIsoSVG's opts.beaconMemo). Returns the screen pixels per drawing
- *  unit it measured (0: not on the screen), for the host's next drawing's opts.beaconPx. */
+ *  as it is. root, the host's own box that outlasts the drawings it is handed, is watched for its size
+ *  (marker_groups.js onResize): a drawing not on the screen yet is laid out once it has a size (shown, or its window
+ *  or panel sized), and again whenever that changes. memo: what this map drew last time (MG.layoutMarks opts.memo; as
+ *  buildIsoSVG's opts.beaconMemo), and the size it measured (memo.ppu), however it came (a drawing, a zoom, the box
+ *  sized), for the host's next drawing's opts.beaconPx. Returns that size (0: not on the screen). */
 export function relayBeacons(root, memo){
   if (!root || typeof root.querySelectorAll !== "function") return 0;
   let got = 0;
   for (const L of root.querySelectorAll('g[data-role="beacons"]')) {
     if (memo && typeof memo === "object") L._psMemo = memo;
-    const svg = L.ownerSVGElement;
-    if (svg && MG) MG.onResize(svg, svg._psRelay || (svg._psRelay = () => relayBeacons(svg)));
+    if (MG) MG.onResize(root, root._psRelay || (root._psRelay = () => relayBeacons(root)));
     const ppu = _beaconPpu(L);
     if (!(ppu > 0)) continue;
     got = got || ppu;
+    if (L._psMemo) L._psMemo.ppu = ppu;
     wireBeaconTaps(L);
     const was = L._psPpu || Number(L.getAttribute("data-px")) || 0;
     if (Math.abs(was - ppu) > ppu * 0.02) drawBeaconLayer(L, ppu);

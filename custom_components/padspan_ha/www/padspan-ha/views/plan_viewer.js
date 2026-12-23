@@ -251,6 +251,8 @@ const { mapXform, fabricWorldRooms, worldGauge } =
         name: m.name ? nameBox(lblOf(m)) : null,
         away: m.isAway, label: m.name, mk: m,
       })), { open: ctx.state._2dOpenGroups, px: 1, memo: P.guess ? null : ctx.state._2dMarkMemo,
+             // In screen pixels at every size (px 1): its memo goes by how wide it shows.
+             size: P.sx,
              chipName: (ms) => { const text = chipText(ms.map(q => q.mk)); return { text, ...nameBox(text) }; },
              over: _flatRoomNames.map(([x, y, room]) => {
                const hw = room.length * _fsRoom * P.sx * 0.3, hh = _fsRoom * P.sy * 0.6;
@@ -302,12 +304,12 @@ const { mapXform, fabricWorldRooms, worldGauge } =
     };
     /** The devices' layer laid out again for the size the map shows at now (after it is on the screen, each zoom, a
      *  tap on a chip, a resize); left as it is when that has not changed. Not on the screen yet: once it has a size
-     *  (marker_groups.js onResize: shown, or its window or panel sized). */
+     *  (marker_groups.js onResize, on svgDiv, which every new drawing goes into: shown, or its window or panel
+     *  sized). */
     const _relayoutOnSize = () => _relayout();
     const _relayout = (force = false) => {
       const layer = svgDiv && svgDiv.querySelector('g[data-role="flat-objects"]');
       if (!layer) return;
-      MG.onResize(svgDiv.querySelector("svg"), _relayoutOnSize);
       const P = _pxNow();
       if (!P) return;
       const z = ctx.state._2dZoom || 1;
@@ -827,6 +829,7 @@ const { mapXform, fabricWorldRooms, worldGauge } =
     svgDiv.style.cssText = `position:absolute;top:0;left:0;width:100%;height:100%;transform-origin:0 0`;
     svgDiv.innerHTML = buildSVG();
     if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => _relayout());
+    MG.onResize(svgDiv, _relayoutOnSize);
 
     // Zoom/pan logic
     let zoom = ctx.state._2dZoom;

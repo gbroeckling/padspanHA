@@ -27,7 +27,9 @@
 //               were one list of five)
 //   flat chip   on a map so small their dots are on top of each other: one chip naming the first and how many more;
 //               opened, five round it, each named; the dots the same size on the screen at any zoom
-//   flat zoom   a wheel zooms it in: laid out again for the size it shows at, the chip parting into five
+//   flat zoom   a wheel zooms it in: laid out again for the size it shows at, the chip parting into five; one watch
+//               on the map's box (not on each drawing in it) lays a new drawing out when the box is sized; what the
+//               map drew at one size holds nothing together at another (its memo goes by how wide it shows)
 //   flat tap    a tap on the chip opens it and shuts it; the drag box holds the pointer only once it moves (held
 //               from the press, Chrome sent every tap to the box and none reached a device or a chip); a mouse let go
 //               where the box never heard it ends the drag at its next move
@@ -297,10 +299,12 @@ const FLAT_MAP = { id: "m1", name: "Main", floor_id: "main", image: { width: 100
 const FIVE = [...TAGS, tagObj("ibeacon:lidar", "LiDAR iPhone", -0.4, -0.16)];
 const FIVE_KEY = MG.groupKey(FIVE.map(o => o.key));
 
-/** The Flat map drawn for real at sx screen pixels across one plan (its zoom z), and its parts. */
-function flat(sx, z = 1, open = null){
+/** The Flat map drawn for real at sx screen pixels across one plan (its zoom z), and its parts; memo: what it drew
+ *  last time, when it is handed one. */
+function flat(sx, z = 1, open = null, memo = null){
   const { ctx, state, shown } = makeCtx(FIVE, [], { floors: [{ id: "main", name: "Main", level: 0 }] },
-    { maps: { list: [FLAT_MAP] }, _2dZoom: z, _2dPanX: 0, _2dPanY: 0, _2dPxBase: { sx, sy: sx * 0.8 }, ...(open ? { _2dOpenGroups: open } : {}) },
+    { maps: { list: [FLAT_MAP] }, _2dZoom: z, _2dPanX: 0, _2dPanY: 0, _2dPxBase: { sx, sy: sx * 0.8 }, ...(open ? { _2dOpenGroups: open } : {}),
+      ...(memo ? { _2dMarkMemo: memo } : {}) },
     { overview_2d_mode: true });
   const made = [];
   const realCreate = document.createElement;
@@ -374,6 +378,46 @@ await tryCase("flat zoom: a wheel zooms the Flat map in; laid out again for the 
     before === 1 && z > 1 && !/data-group=/.test(after) && FIVE.every(o => after.includes(`data-obj-key="${o.key}"`))
     && scale && Math.abs(+scale[1] - 1 / sx) < 1e-9 && Math.abs(+scale[2] - 1 / (192 * z)) < 1e-9 && Math.abs(F.state._2dPxBase.sx - 240) < 1e-9,
     { before, z, scale: scale && [scale[1], scale[2]], layer: after.slice(0, 200) });
+});
+
+await tryCase("flat zoom: one watch on the map's box lays out each new drawing in it when the box is sized", async () => {
+  const seen = [], RO = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class { constructor(fn) { this.fn = fn; seen.push(this); } observe(el) { this.el = el; } disconnect() { this.off = true; } };
+  try {
+    // 120 pixels across: one chip of five. The map on the screen that wide; its devices' layer as drawn.
+    const F = flat(240, 0.5);
+    const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg");
+    let w = 120, layer = document.createElementNS(NS, "g");
+    svg.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, width: w, height: w * 0.8, right: w, bottom: w * 0.8 });
+    layer.innerHTML = F.layer;
+    const qs = F.svgDiv.querySelector.bind(F.svgDiv);
+    F.svgDiv.querySelector = (sel) => (sel === "svg" ? svg : sel === 'g[data-role="flat-objects"]' ? layer : qs(sel));
+    await flush();
+    const box = seen.filter(o => o.el === F.svgDiv), before = (layer.innerHTML.match(/data-group="5"/g) || []).length;
+    // A new drawing in the box (a filter's button, the radio map arriving: svgDiv.innerHTML = buildSVG(), a new svg),
+    // then the window made wider: the box's one watch lays the new drawing's devices out for the width it shows at.
+    layer = document.createElementNS(NS, "g");
+    layer.innerHTML = F.layer;
+    w = 400;
+    for (const o of box) o.fn([]);
+    const after = layer.innerHTML, scale = /scale\(([\d.e-]+) ([\d.e-]+)\)/.exec(layer.getAttribute("transform") || "");
+    check("flat zoom: one watch on the map's box lays out each new drawing in it when the box is sized",
+      box.length === 1 && seen.length === 1 && before === 1 && !/data-group=/.test(after) && FIVE.every(o => after.includes(`data-obj-key="${o.key}"`))
+      && scale && Math.abs(+scale[1] - 1 / 400) < 1e-9 && F.state._2dMarkMemo.size === 400,
+      { observers: seen.map(o => (o.el === F.svgDiv ? "box" : "other")), before, scale: scale && [scale[1], scale[2]], memo: F.state._2dMarkMemo.size });
+  } finally { globalThis.ResizeObserver = RO; }
+});
+
+await tryCase("flat zoom: what the map drew at one size holds nothing together at another", async () => {
+  // 120 pixels across, the five are one chip; 180, five dots. Drawn at 120 first with the map's memory, the 180 one is
+  // the same as one with no memory: the memo goes by how wide the map shows (it lays out in screen pixels, px 1 at
+  // every size), where it held four of them together.
+  const memo = {}, small = flat(120, 1, null, memo), wide = flat(180, 1, null, memo), fresh = flat(180);
+  const dots = (F) => FIVE.filter(o => F.dev(o.key) && F.dev(o.key).dot).length;
+  check("flat zoom: what the map drew at one size holds nothing together at another",
+    small.chips.length === 1 && small.chips[0].n === 5 && wide.chips.length === 0 && fresh.chips.length === 0
+    && dots(wide) === 5 && dots(fresh) === 5 && memo.size === 180,
+    { small: small.chips, wide: wide.chips, fresh: fresh.chips, size: memo.size });
 });
 
 await tryCase("flat tap: a tap opens the chip and shuts it; the drag box holds the pointer only once it moves", async () => {
