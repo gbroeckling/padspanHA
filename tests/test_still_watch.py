@@ -11,12 +11,14 @@ changed all that time.
 from __future__ import annotations
 
 import random
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 import pytest
 
 from custom_components.padspan_ha import still_watch as sw
+from custom_components.padspan_ha.const import DATA_MODEL, DOMAIN
 from custom_components.padspan_ha.presence_coordinator import PresenceCoordinator
+from custom_components.padspan_ha.presence_rules import loud_indoors
 from tests import floor_sim as fs
 
 ON = {"positioning_stay_put": True}
@@ -207,6 +209,42 @@ def test_a_new_room_has_to_lead_by_more_than_chance_and_a_new_floors_rooms_start
     assert sw.allows(st, "Loft", "Den") is True
 
 
+USUAL_FLOORS = {"main": -70.0, "upper": -78.0}
+
+
+def _sixty_polls_on_main():
+    st = _settled()
+    for _ in range(60):
+        assert sw.floor(st, USUAL_FLOORS, "main", 6.0) == "main"
+    return st
+
+
+def test_a_floor_left_out_of_a_poll_says_nothing_there():
+    """Each floor's sum was divided by every poll, so a poll that scored no number for a floor counted it at 0 dB, louder
+    than any real score (a review, 2026-12-22). A floor heard once took a still device there, and the room it held let go."""
+    st = _sixty_polls_on_main()
+    for room in ["Den", "Hall"] * 12:
+        sw.vote(st, room)
+    assert sw.allows(st, "Den", "Hall") is False                                # half and half: held
+    assert sw.floor(st, {**USUAL_FLOORS, "basement": -95.0}, "main", 6.0) == "main"   # heard there once, faintly
+    assert sw.means(st) == {"main": -70.0, "upper": -78.0, "basement": -95.0}
+    assert sw.allows(st, "Den", "Hall") is False                                # ...and the room it holds still is
+    # Heard there on every third poll, 25 dB behind each time: on the other polls it says nothing.
+    st = _settled()
+    assert {sw.floor(st, {**USUAL_FLOORS, **({"basement": -95.0} if i % 3 == 0 else {})}, "main", 6.0)
+            for i in range(600)} == {"main"}
+    # A floor's first room drawn: it is scored on every poll from then on, though nothing on it hears the device.
+    st, silent = _sixty_polls_on_main(), loud_indoors({}, {"basement"})
+    assert {sw.floor(st, {**USUAL_FLOORS, **silent}, "main", 6.0) for _ in range(60)} == {"main"}
+    # A floor scored once is one look, however long the others were heard: a 4 dB swing is not the 6 dB one look needs.
+    st = _sixty_polls_on_main()
+    assert sw.floor(st, {**USUAL_FLOORS, "basement": -66.0}, "main", 6.0) == "main"
+    # And one scored only lately but clearly ahead in each of the last windows is taken as soon as any other.
+    st = _sixty_polls_on_main()
+    got = [sw.floor(st, {"main": -75.0, "upper": -78.0, "basement": -65.0}, "main", 6.0) for _ in range(16)]
+    assert got.index("basement") < (sw.RECENT_WINDOWS + 1) * 4
+
+
 def test_after_a_gap_the_first_readings_say_whether_it_is_where_it_was():
     rng, st = random.Random(4), sw.fresh(4)
     _feed(st, 40, rng)
@@ -278,6 +316,33 @@ def test_gone_for_a_minute_and_back_elsewhere_it_is_placed_afresh():
     stays = [(700, (3.0, 2.0, "main")), (300, (9.0, 6.0, "upper"))]
     for rows in _walks(ON, fs.EVEN, stays, quiet=[(600, 700)]):
         assert next(r.t for r in rows if r.t >= 700 and r.floor == "upper") <= 730
+
+
+@dataclass
+class _Bare(fs.House):
+    """A floor with nothing on it yet: no receiver placed there and no room drawn."""
+    bare: str = ""
+
+    @property
+    def rooms(self) -> dict[str, dict]:
+        return {r: g for r, g in super().rooms.items() if g["floor_id"] != self.bare}
+
+
+def test_a_floor_set_up_while_a_device_lies_still_does_not_take_it_there():
+    """The owner places the basement's receiver, which had heard the tag on the floor above all along, and draws its first
+    room. The basement was in none of the polls judged together before and in every one after: it counted 0 dB in those
+    before, so it led, and the tag was shown in the basement for a minute and a half, then moved back."""
+    done = fs.House({**fs.EVEN.receivers, "z": (3.0, 2.0, "basement", 0.3)}, floors=("basement", "main", "upper"))
+    spot = (3.0, 2.0, "main")
+    for seed in range(3):
+        coord = fs.coordinator(done, ON)
+        model = coord.hass.data[DOMAIN][DATA_MODEL]
+        model.h = _Bare(fs.EVEN.receivers, floors=done.floors, bare="basement")
+        fs.walk(coord, done, [(900, spot)], seed=seed)
+        assert coord._confirmed_room[fs.KEY] == "main 00" and sw.settled(coord._still[fs.KEY])
+        model.h = done
+        rows = fs.walk(coord, done, [(600, spot)], seed=seed + 10)
+        assert {(r.floor, r.room) for r in rows} == {("main", "main 00")}, seed
 
 
 class _LearnedWrong:

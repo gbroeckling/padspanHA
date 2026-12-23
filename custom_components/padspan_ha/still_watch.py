@@ -18,8 +18,9 @@ more than by the first: two spots may have no receiver in common.
 
 While nothing has changed, everything heard since is about one place, so it is judged together:
 
-  floor     each floor's mean score since the signal last changed. The lead another floor needs is the ordinary one,
-            shrinking once that has been SMALL_AFTER windows (the doubt in a mean shrinks with the square root of what is
+  floor     each floor's mean score since the signal last changed, over the polls that scored it: a poll with no number
+            for a floor says nothing about it (_lead). The lead another floor needs is the ordinary one, shrinking once
+            both have been scored for SMALL_AFTER windows (the doubt in a mean shrinks with the square root of what is
             in it; sooner, a thing carried slowly about the house would be sent up and down by it).
   room      a new room also has to lead the shown one in all those votes by more than chance, and is one on that floor,
             whatever named it. (The floor follows the room shown: adaptive learning, taught by a wrong
@@ -68,7 +69,7 @@ def window_polls(poll_s: float) -> int:
 
 
 def fresh(window: int, usual: float = USUAL) -> dict[str, Any]:
-    """window: polls in one. looks: each window's [polls, {floor: sum of its scores}], newest last. ref: {receiver: [readings, mean, spread, polls it could have heard, polls it did]}, what it
+    """window: polls in one. looks: each window's [polls, {floor: [sum of its scores, polls that scored it]}], newest last. ref: {receiver: [readings, mean, spread, polls it could have heard, polls it did]}, what it
     was before; last: the window's polls; now: {receiver: [sum, readings, polls it could have]} of them."""
     return {"window": window, "calm": 0, "polls": 0.0, "ref": {}, "last": deque(), "now": {}, "usual": usual, "before": None,
             "votes": deque(maxlen=KEEP_WINDOWS * window), "looks": deque(maxlen=KEEP_WINDOWS), "floor": "", "held": ""}
@@ -204,7 +205,9 @@ def floor(st: dict[str, Any], scores: dict[str, float], shown: str, lead_db: flo
         looks.append([0, {}])
     looks[-1][0] += 1
     for f, v in scores.items():
-        looks[-1][1][f] = looks[-1][1].get(f, 0.0) + v
+        w = looks[-1][1].setdefault(f, [0.0, 0])
+        w[0] += v
+        w[1] += 1
     now = st["floor"] or shown
     if not settled(st) or now not in scores:
         st["floor"] = ""
@@ -212,13 +215,13 @@ def floor(st: dict[str, Any], scores: dict[str, float], shown: str, lead_db: flo
     mean = means(st)
     best = max(scores, key=lambda f: mean[f])
     if best != now:
-        if mean[best] - mean[now] < lead_db / math.sqrt(max(1, len(looks) - SMALL_AFTER)):
+        lead, polls = _lead(looks, best, now)
+        if lead < lead_db / math.sqrt(max(1, -(-polls // st["window"]) - SMALL_AFTER)):
             best = now
     if best == now:
-        full = [(n, sums) for n, sums in looks if n >= st["window"]][-RECENT_WINDOWS:]
+        full = [look for look in looks if look[0] >= st["window"]][-RECENT_WINDOWS:]
         for f in scores:                    # steady for this long: a move the signal did not show
-            if f != now and len(full) == RECENT_WINDOWS and all(
-                    (sums.get(f, -math.inf) - sums.get(now, 0.0)) / n >= lead_db for n, sums in full):
+            if f != now and len(full) == RECENT_WINDOWS and all(_lead([look], f, now)[0] >= lead_db for look in full):
                 best = f
         if best != now:
             while len(looks) > RECENT_WINDOWS + 1:
@@ -231,8 +234,24 @@ def floor(st: dict[str, Any], scores: dict[str, float], shown: str, lead_db: flo
 
 def means(st: dict[str, Any]) -> dict[str, float]:
     """Each floor's mean score over what is judged together."""
-    n = sum(k for k, _s in st["looks"])
-    return {f: sum(s.get(f, 0.0) for _k, s in st["looks"]) / n for f in st["looks"][-1][1]} if n else {}
+    return {f: _mean(st["looks"], f)[0] for f in st["looks"][-1][1]} if st["looks"] else {}
+
+
+def _mean(looks: Any, f: str) -> tuple[float, int]:
+    """Floor f's mean score over these looks, and the polls in it: only those that scored it. A poll with no number for
+    a floor says nothing about it; counted as 0 dB, louder than any real score, it took a still device to that floor."""
+    s, n = 0.0, 0
+    for _polls, sums in looks:
+        if f in sums:
+            s, n = s + sums[f][0], n + sums[f][1]
+    return (s / n if n else -math.inf), n
+
+
+def _lead(looks: Any, f: str, than: str) -> tuple[float, int]:
+    """How far floor f's mean is ahead of floor than's over these looks, and the polls in the one with fewer. A floor no
+    poll scored has nothing to say, so then neither leads."""
+    (a, n), (b, m) = _mean(looks, f), _mean(looks, than)
+    return (a - b, min(n, m)) if n and m else (-math.inf, 0)
 
 
 def vote(st: dict[str, Any], room: str) -> None:
