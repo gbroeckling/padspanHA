@@ -1388,7 +1388,7 @@ export function createEditor(ctx){
           // New and Correction are this draft's: one step each, undone like any other, kept by Save.
           DRAFT, draft: () => draft, change: (fn, group, moves) => change(fn, group, moves), save: () => save(null), saving: () => saving,
           // The vetting map: the plan and the ghosts in this scene, pins over the view, its camera, the real builders.
-          THREE, PIECES: ctx.PIECES, STOREY: ctx.STOREY || null, FURN: ctx.FURN, recipeOf: ctx.recipeOf, canon: ctx.canon, compass: ctx.compass,
+          THREE, PIECES: ctx.PIECES, STOREY: ctx.STOREY || null, FURN: ctx.FURN, recipeOf: ctx.recipeOf, canon: ctx.canon, bearing: ctx.bearing,
           scene: () => ctx.scene(), camera: () => ctx.camera(), rect: () => viewRect(), screenAt: (F, x, y, z) => screenAt(F, x, y, z), shellGen: () => ctx.shellGen(),
           render: () => ctx.render(), redrawHouse: () => redrawSoon(), currentFloor: () => currentFloor(), setTopFloor: (fid) => ctx.setTopFloor(fid),
           flySpot: ctx.flySpot, quiet: ctx.quiet, picked: () => (ctx.selected ? ctx.selected() : null), undo: () => { if (draft && !saving && draft.undo()) afterHistory(t("Undone.")); },

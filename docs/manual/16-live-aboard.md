@@ -49,6 +49,8 @@ out of the way. **☰** (top right) brings the bars back.
 | Turn a quarter | **⟳ 90°** |
 | See all of it | **Fit**, or **Views ▾ → Whole house** |
 | North up | Tap the compass |
+| Line north up with the real sun | Press the compass and drag round it, then **Save north** |
+| See north, Home Assistant's location (GPS), the GPS Bridge and the sun, and set north by number | Hold the compass (**Where your house is**). A wall screen shows only **Location set** and the time zone |
 
 **Walls** (bottom left): **Cut** lowers the walls in front of you; **Up** stands every wall at full
 height (best from outside, and at night); **Down** lays them all low; **Glass** makes the walls in
@@ -60,6 +62,10 @@ shows them all. Tap a floor's name for its sheet.
 
 **Views ▾** has every floor, **Whole house**, and views you keep with **Save this view**.
 **Set as home** makes the current view the one the sidebar opens on and goes back to.
+The view you leave by hand is kept in this browser, for each screen and floor: the Atlas builder opens
+on it again, and with no home set the sidebar opens on (and goes back to) the whole house turned the
+way you left it. A wall screen keeps none: it goes back to its **Set as home** view, or the Atlas's
+usual angle.
 **Views ▾ → Look** picks this screen's colours: **Same as Settings**, **Classic**, **Studio**, or a
 Showcase theme. Tick **By the sun** for one look by day and another after sunset. In Classic's colours
 (Classic, or the Atlas's look with Showcase off), a brightly lit surface (a white wall in full sun, a

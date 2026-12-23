@@ -52,6 +52,8 @@ Leisten der Seite sind aus dem Weg. **☰** (oben rechts) holt die Leisten zurü
 | Eine Vierteldrehung | **⟳ 90°** |
 | Alles sehen | **Fit**, oder **Views ▾ → Whole house** |
 | Norden oben | Auf den Kompass tippen |
+| Norden an der echten Sonne ausrichten | Den Kompass gedrückt im Kreis ziehen, dann **Norden speichern** |
+| Norden, den Standort von Home Assistant (GPS), die GPS-Brücke und die Sonne sehen, Norden als Zahl setzen | Den Kompass gedrückt halten (**Wo dein Haus steht**). Ein Wandbildschirm zeigt nur **Standort festgelegt** und die Zeitzone |
 
 **Walls** (unten links): **Cut** senkt die Wände vor dir; **Up** stellt jede Wand in voller Höhe auf
 (am besten von außen, und nachts); **Down** legt sie alle niedrig; **Glass** macht die Wände vor dir
@@ -64,7 +66,12 @@ Etage für ihr Blatt.
 
 **Views ▾** hat jede Etage, **Whole house** und Ansichten, die du mit **Save this view** behältst.
 **Set as home** macht die aktuelle Ansicht zu der, mit der die Seitenleiste öffnet und zu der sie
-zurückgeht. **Views ▾ → Look** wählt die Farben dieses Bildschirms: **Same as Settings**,
+zurückgeht. Die Ansicht, die du von Hand hinterlässt, behält dieser Browser für jeden Bildschirm
+und jede Etage: Der Atlas builder öffnet wieder mit ihr, und ohne gesetzte Startansicht öffnet die
+Seitenleiste das ganze Haus so gedreht, wie du es gelassen hast (und kehrt dorthin zurück). Ein
+Wandbildschirm behält nichts davon: Er kehrt zu seiner **Set as home**-Ansicht zurück, sonst zum
+üblichen Blickwinkel des Atlas.
+**Views ▾ → Look** wählt die Farben dieses Bildschirms: **Same as Settings**,
 **Classic**, **Studio** oder ein Showcase-Thema. Hak **By the sun** an für einen Look am Tag und
 einen anderen nach Sonnenuntergang. In den Farben von Classic (Classic oder der Look des Atlas bei
 ausgeschaltetem Showcase) wird eine hell beleuchtete Fläche (eine weiße Wand in voller Sonne, ein

@@ -939,6 +939,25 @@ def radio_verify_section(reports: list[dict]) -> list[str]:
                   or ["  none reported"])
 
 
+# Live Aboard's "Where your house is" (telemetry.HOUSE3D_COMPASS_EVENTS, 2026-12-22): the card a hold on the compass
+# opens, north saved from it, the coordinates copied, its links followed.
+_COMPASS_CARD = tuple(f"house3d_compass:{w}" for w in ("opened", "north_saved", "copied", "go_ha", "go_bridge"))
+
+
+def compass_card_section(reports: list[dict]) -> list[str]:
+    """Where your house is over the window: each word, events and installs, the words not seen left out."""
+    use: Counter = Counter()
+    who: dict[str, set] = defaultdict(set)
+    for r in reports:
+        for k, v in (r.get("usage") or {}).items():
+            if k in _COMPASS_CARD:
+                use[k] += int(v or 0)
+                who[k].add(r.get("install_id"))
+    out = ["Where your house is (a hold on Live Aboard's compass): opened and used (events; installs)"]
+    return out + ([f"  {k.split(':', 1)[1]:<14} {use[k]:>7}  {len(who[k]):>4} installs" for k in _COMPASS_CARD if use[k]]
+                  or ["  none reported"])
+
+
 def _mapping(r: dict) -> dict:
     m = (r.get("env") or {}).get("mapping")
     return m if isinstance(m, dict) else {}
@@ -1842,6 +1861,9 @@ def main() -> int:
         print(line)
     print()
     for line in radio_verify_section(reports):
+        print(line)
+    print()
+    for line in compass_card_section(reports):
         print(line)
     print()
     for line in parked_outside_section(latest, reports):

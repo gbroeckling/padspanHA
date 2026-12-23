@@ -121,6 +121,14 @@ def test_a_link_to_a_card_opens_its_section_and_it_stays_open(drawn):
     assert {s["key"]: s["open"] for s in drawn["afterReveal"]["sections"]}["rooms"] is True
 
 
+def test_a_link_naming_a_card_opens_the_folded_section_it_is_in(drawn):
+    """?part=gps_bridge (Live Aboard's Where your house is): the GPS Bridge card's section opens, and stays open."""
+    assert {s["key"]: s["open"] for s in drawn["partFolded"]["sections"]}["integrations"] is False
+    assert {s["key"]: s["open"] for s in drawn["partLink"]["sections"]}["integrations"] is True
+    assert {s["key"]: s["open"] for s in drawn["afterPart"]["sections"]}["integrations"] is True
+    assert '"data-focus-part":"gps_bridge"' in SETTINGS_JS
+
+
 def test_become_a_tester_opens_the_reports_section(drawn):
     assert {s["key"]: s["open"] for s in drawn["tester"]["sections"]}["privacy"] is True
 

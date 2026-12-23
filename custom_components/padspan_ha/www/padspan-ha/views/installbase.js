@@ -957,6 +957,12 @@ const W_EVENT = {
   "house3d_walk:start": "Live Aboard: started a walk-through", "house3d_walk:keys": "Live Aboard: walked with the keys",
   "house3d_walk:stick": "Live Aboard: walked with the on-screen stick", "house3d_walk:drag": "Live Aboard: looked round by dragging, walking",
   "house3d_walk:stairs": "Live Aboard: walked up or down the stairs to another floor",
+  // "Where your house is" (telemetry.HOUSE3D_COMPASS_EVENTS, 2026-12-22): the card a hold on the compass opens.
+  "house3d_compass:opened": "Live Aboard: opened Where your house is (a hold on the compass)",
+  "house3d_compass:north_saved": "Live Aboard: saved north from Where your house is",
+  "house3d_compass:copied": "Live Aboard: copied Home Assistant's latitude and longitude",
+  "house3d_compass:go_ha": "Live Aboard: went to Home Assistant's General settings (its home location)",
+  "house3d_compass:go_bridge": "Live Aboard: went to Settings → Tracking → GPS Bridge",
   "house3d_wall_draw:high": "Wall: every pixel, always",
   "house3d_wall_draw:high_still": "Wall: every pixel, less while moving",
   "house3d_wall_draw:high_capped": "Wall: about 1440p, always",

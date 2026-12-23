@@ -386,7 +386,7 @@ def test_a_wall_draws_every_pixel_and_fills_its_screen():
     assert "if (wall && !narrow) out.top = Math.max(out.top, WALL_CHIPS_PX * wallUiOf(root));" in src, "the framing doesn't depend on the moment"
     assert 'rot === "90" ? r0.right - r.right : rot === "270" ? r.left - r0.left : r.top - r0.top' in src, "a turned wall's chips measured along the page"
     assert "turnBy(-2 * Math.PI * dx / h);" in src and "turnBy(Math.PI / 2);" in src, "a wall framed whole turns about the house's middle"
-    assert src.count("turnBy(HOUSE.northUpTheta(bearingNow()) - cam.theta);") == 2, "the compass too"
+    assert src.count("turnBy(HOUSE.northUpTheta(bearingNow()) - cam.theta);") == 1, "the compass too (its one northUp)"
     assert "wallPivot.top !== topElev" in src, "worked out when it turns: a saved home never ran a fit"
     assert "if (!side && banded(pad)) {" in src, "(a room's panel beside the house frames its room in what is left: flyToRoom)"
     # Off a wall, only a short screen with the scene row on the bar is framed in the band (the

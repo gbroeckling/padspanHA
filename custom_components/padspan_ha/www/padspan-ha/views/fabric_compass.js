@@ -47,6 +47,20 @@ export function compassDir(azimuthDeg, bearingDeg){
   return [north[0] * Math.cos(a) + east[0] * Math.sin(a), north[1] * Math.cos(a) + east[1] * Math.sin(a)];
 }
 
+/** compassDir's inverse: the compass direction (degrees clockwise from true
+ *  north) a plan direction points toward. The top of the plan is [0, -1]. */
+export function azimuthOf(dir, bearingDeg){
+  const x = Number(dir && dir[0]), y = Number(dir && dir[1]);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || (x === 0 && y === 0)) return 0;
+  const { north, east } = fabricCompass(bearingDeg);
+  return normBearing(Math.atan2(x * east[0] + y * east[1], x * north[0] + y * north[1]) * 180 / Math.PI);
+}
+
+/** The nearest of the eight compass points: 0 north, 1 north-east … 7 north-west. */
+export function compassPoint(azimuthDeg){
+  return Math.round(normBearing(azimuthDeg) / 45) % 8;
+}
+
 /** How far to turn an arrow drawn pointing up the plan (clockwise, degrees)
  *  so it points north. */
 export function northArrowDeg(bearingDeg){

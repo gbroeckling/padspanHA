@@ -113,7 +113,9 @@ def test_the_report_words_are_the_frontends(house) -> None:
                                      # 2026-11-24: a walk-through started, and how it moved (keys, stick, drag, stairs)
                                      *(f"house3d_walk:{w}" for w in ("start", "keys", "stick", "drag", "stairs")),
                                      # 2026-11-30: furniture from the robot vacuum's map (robot_furnish.py)
-                                     *T.HOUSE3D_ROBOT_EVENTS}
+                                     *T.HOUSE3D_ROBOT_EVENTS,
+                                     # 2026-12-22: Where your house is, the card a hold on the compass opens
+                                     *T.HOUSE3D_COMPASS_EVENTS}
 
 
 def _hass(on: bool = True):
