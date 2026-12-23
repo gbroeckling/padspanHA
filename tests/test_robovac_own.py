@@ -48,7 +48,7 @@ def _src(name: str) -> str:
 
 def test_the_parts_are_optional_and_come_right_after_the_robot_s_controls():
     card = _src("robovac_card.js")
-    assert "const O = await import(`./robovac_own.js${new URL(import.meta.url).search}`).catch(() => null);" in card
+    assert "const O = await import(`./robovac_own.js${_shared}`)\n  .catch(() => import(`./robovac_own.js${new URL(import.meta.url).search}`)).catch(() => null);" in card
     hook = "if (O) for (const part of [O.mapPart(kit, s, st), O.settingsPart(kit, s, st)]) if (part) sheet.appendChild(part);"
     assert card.count(hook) == 1
     # The full card's order (the owner, 2026-11-30): the robot's buttons, its presets to start, its map and settings,
@@ -69,7 +69,7 @@ def test_it_reaches_only_home_assistants_own_services_and_draws_with_the_links_c
         ("select", "select_option", "", ""), ("number", "set_value", "", ""), ("time", "set_value", "", ""),
         ("button", "press", "", ""), ("switch", "", "turn_off", "turn_on")}
     # One path: the floor's rooms, the drawing and the camera's transform are robovac_link.js's.
-    assert "const L = await import(`./robovac_link.js${new URL(import.meta.url).search}`).catch(() => null);" in src
+    assert "const L = await import(`./robovac_link.js${_shared}`)\n  .catch(() => import(`./robovac_link.js${new URL(import.meta.url).search}`)).catch(() => null);" in src
     for use in ("L.roomShapes(", "L.cameraToWorld(", "L.houseSvg(", "L.viewBox("):
         assert use in src, use
     link = _src("robovac_link.js")

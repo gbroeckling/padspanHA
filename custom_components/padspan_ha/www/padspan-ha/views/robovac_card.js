@@ -58,28 +58,41 @@
 // from the wall or change calibration, so they stay off it.
 
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
-const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
+// The page's stamp: a copy reached through a 3D view's heal asks for the panel's files without its &retry=n,
+// and again under its own address only if the page's failed (lights_map.js _laQ).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
+const { t, tn } = await import(`./i18n.js${_shared}`)
+  .catch(() => import(`./i18n.js${new URL(import.meta.url).search}`))
   .catch(() => ({ t: _fill, tn: (n, one, other, v) => _fill(n === 1 ? one : other, { n, ...v }) }));
 // A robot through Home Assistant, its words (group robot) and the Mapping block's picker. Optional: without it the
 // card is the one for a robot running Valetudo.
-const W = await import(`./robovac_works.js${new URL(import.meta.url).search}`).catch(() => null);
+const W = await import(`./robovac_works.js${_shared}`)
+  .catch(() => import(`./robovac_works.js${new URL(import.meta.url).search}`)).catch(() => null);
 // The Set up step (map the floor, name its rooms from the floor plan, then presets), where the status has one.
-const S = await import(`./robovac_setup.js${new URL(import.meta.url).search}`).catch(() => null);
+const S = await import(`./robovac_setup.js${_shared}`)
+  .catch(() => import(`./robovac_setup.js${new URL(import.meta.url).search}`)).catch(() => null);
 // The Beacon improvement program (robovac_beacon.js; group robot). Optional: without it the card is as before.
-const B = await import(`./robovac_beacon.js${new URL(import.meta.url).search}`).catch(() => null);
+const B = await import(`./robovac_beacon.js${_shared}`)
+  .catch(() => import(`./robovac_beacon.js${new URL(import.meta.url).search}`)).catch(() => null);
 // What the robot found (robovac_found.js; group robot). Optional: without it the card is as before.
-const F = await import(`./robovac_found.js${new URL(import.meta.url).search}`).catch(() => null);
+const F = await import(`./robovac_found.js${_shared}`)
+  .catch(() => import(`./robovac_found.js${new URL(import.meta.url).search}`)).catch(() => null);
 // The Cleanup card (cleanup_card.js; group robot): the same card in Calibration. Optional: without it the card is as before.
-const CU = await import(`./cleanup_card.js${new URL(import.meta.url).search}`).catch(() => null);
+const CU = await import(`./cleanup_card.js${_shared}`)
+  .catch(() => import(`./cleanup_card.js${new URL(import.meta.url).search}`)).catch(() => null);
 // The Atlas's robot card (robovac_atlas.js): its refusals in words, for the presets started here. Optional.
-const A = await import(`./robovac_atlas.js${new URL(import.meta.url).search}`).catch(() => null);
+const A = await import(`./robovac_atlas.js${_shared}`)
+  .catch(() => import(`./robovac_atlas.js${new URL(import.meta.url).search}`)).catch(() => null);
 // The robot's map and its own settings (robovac_own.js; group robot). Optional: without it the card is as before.
-const O = await import(`./robovac_own.js${new URL(import.meta.url).search}`).catch(() => null);
+const O = await import(`./robovac_own.js${_shared}`)
+  .catch(() => import(`./robovac_own.js${new URL(import.meta.url).search}`)).catch(() => null);
 // The robot's vacuum or mop choice at the top (robovac_mode.js; group robot, 2026-12-08). Optional: without it, none.
-const M = await import(`./robovac_mode.js${new URL(import.meta.url).search}`).catch(() => null);
+const M = await import(`./robovac_mode.js${_shared}`)
+  .catch(() => import(`./robovac_mode.js${new URL(import.meta.url).search}`)).catch(() => null);
 // Several robots in one house (robovac_fleet.js; group robot2, 2026-12-01): which robot, its tabs, adding and removing.
 // Optional: without it the card is robot 1's, as before.
-const FL = await import(`./robovac_fleet.js${new URL(import.meta.url).search}`).catch(() => null);
+const FL = await import(`./robovac_fleet.js${_shared}`)
+  .catch(() => import(`./robovac_fleet.js${new URL(import.meta.url).search}`)).catch(() => null);
 
 export const POLL_MS = 3000;
 // The Atlas card's answer (its presets to start) is read at most this often while the card is open, and again after a
@@ -774,7 +787,7 @@ export function openRobovacCard(api, info){
     // Find mistakes (the owner, 2026-11-24): receivers the runs' points say are misplaced, on a card of its own.
     if ((s.runs || []).some(r => r.points_kept > 0 || r.stops_kept > 0)) {
       sheet.appendChild(button(t("Find mistakes"), async () => {
-        try { (await import(`./robovac_findings.js${new URL(import.meta.url).search}`)).openFindings(api, robot); }
+        try { (await import(`./robovac_findings.js${_shared}`).catch(() => import(`./robovac_findings.js${new URL(import.meta.url).search}`))).openFindings(api, robot); }
         catch (err) { console.warn("PadSpan: robovac_findings failed to load", err); }
       }));
     }

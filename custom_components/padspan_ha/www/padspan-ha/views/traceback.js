@@ -330,8 +330,14 @@ export function render(ctx) {
   // whether the frames it has, or is about to have, are the ones asked for. Full house activity reads nothing here
   // (its history is a read of its own), so switching it is not a new key.
   const _loadKey = () => JSON.stringify([tb.startTs, tb.endTs, tb.rangePreset, tb.filterKey || null]);
-  // A rolling window's frames, read too long ago to reach now (_rollingStale). A fixed window never goes stale.
-  const _tbStale = () => !tb.endTs && tb._readAt != null && _rollingStale(tb._readAt, tb.rangePreset);
+  // A rolling window's frames, read too long ago to reach now (_rollingStale). A fixed window never goes stale. Timed
+  // from the last read tried (tb._triedAt), not the last that worked: one that keeps failing is tried again on the
+  // same rule, not on every poll.
+  const _tbStale = () => !tb.endTs && tb._triedAt != null && _rollingStale(tb._triedAt, tb.rangePreset);
+  // The house's history held (`held`, tb.house.window) is for this rolling window before the clock moved it on to
+  // `win`: the same length, a later end.
+  const _rolledOn = (held, win) => !tb.endTs && !!held && !!win && win[1] > held[1]
+    && Math.abs((win[1] - win[0]) - (held[1] - held[0])) < 1;
   // PadSpan Pro or the Full house activity add-on — without either the switch is not offered at all.
   const _houseOK = addonAllowed(ctx.state.settings, "timetravel");
   const _houseActive = () => _houseOK && tb.house.on && tb.mode === "playback";
@@ -397,6 +403,7 @@ export function render(ctx) {
     const key = _loadKey();
     let frames = [], matched = 0, range = null, autoExpanded = false, objKeys = tb.objKeys || [];
     const now = Date.now() / 1000;
+    tb._triedAt = now;
     const startTs = tb.startTs || (now - tb.rangePreset);
     const endTs = tb.endTs || now;
     let loadedRange = [startTs, endTs];
@@ -436,7 +443,6 @@ export function render(ctx) {
     }
     if (seq !== tb._loadSeq) return;          // a newer load owns the timeline
     tb._loadedKey = key;
-    tb._readAt = now;
     tb.range = range || { start: 0, end: 0, count: 0 };
     tb.objKeys = objKeys;
     tb._autoExpanded = autoExpanded;
@@ -459,8 +465,13 @@ export function render(ctx) {
   // Decided on the switch, not the visible mode, so history that lands while
   // Insights is open is merged all the same. The playhead keeps its moment —
   // except at the very start, which stays the start (an empty-house stretch
-  // before the first beacon frame must not already be "played"). A running
-  // playback is restarted on the new list, whose length it paces by.
+  // before the first beacon frame must not already be "played"), and at the
+  // very end, which stays the end (a rolling window's live edge: its moment
+  // left the window as the clock moved it on, and fell to the first frame).
+  // A running playback is restarted on the new list, whose length it paces by.
+  // A rolling window read again with 💡 Devices on keeps the frames built with
+  // the devices until the house's history for the moved window lands: built
+  // from the beacons alone meanwhile, the device rings dropped out.
   function _applyHouseFrames() {
     const raw = tb.rawFrames || tb.frames || [];
     const hs = tb.house;
@@ -469,8 +480,10 @@ export function render(ctx) {
     // kept the old count (review round 17).
     if (_houseOK && hs.on && hs.devices) houseActivity.refreshHouseDevices(ctx, hs, _onHouseRegistry);
     const win = tb._loadedRange;
-    const ready = _houseOK && hs.on && hs.devices && hs.timeline && win && hs.window
+    const devices = _houseOK && hs.on && hs.devices;
+    const ready = devices && hs.timeline && win && hs.window
       && hs.window[0] === win[0] && hs.window[1] === win[1];
+    if (devices && !ready && !hs.error && typeof tb._framesFrom === "string" && _rolledOn(hs.window, win)) return;
     const from = ready ? _framesKeyOf(hs) : -1;
     if (tb._framesFrom === from && tb._framesRaw === raw) return;
     const next = ready ? houseActivity.mergeHouseFrames(raw, _devEvents(), tb._rawThinFactor || 1) : raw;
@@ -478,10 +491,11 @@ export function render(ctx) {
     tb._framesRaw = raw;
     const wasPlaying = tb.playing;
     if (wasPlaying) _stopPlayback();
+    const atEnd = tb.frameIdx > 0 && tb.frameIdx === tb.frames.length - 1;
     const atTs = tb.frameIdx > 0 && tb.frames[tb.frameIdx] ? tb.frames[tb.frameIdx].ts : null;
     tb.frames = next;
-    let i = 0;
-    if (atTs != null) while (i + 1 < next.length && next[i + 1].ts <= atTs) i++;
+    let i = atEnd ? next.length - 1 : 0;
+    if (atTs != null && !atEnd) while (i + 1 < next.length && next[i + 1].ts <= atTs) i++;
     tb.frameIdx = Math.min(i, Math.max(0, next.length - 1));
     tb._staticKeys = null; tb._colorMap = null;
     if (wasPlaying && next.length) _startPlayback();
@@ -1160,7 +1174,8 @@ export function render(ctx) {
   let _regTimer = null;
   function _startHouseLoad() {
     const hs = tb.house, win = tb._loadedRange;
-    houseActivity.loadHouseHistory(ctx, hs, win[0], win[1]);
+    // The same rolling window moved on: the last read draws until this one lands (_applyHouseFrames).
+    houseActivity.loadHouseHistory(ctx, hs, win[0], win[1], { keep: _rolledOn(hs.window, win) });
     _chainedPending = hs.pending;
     hs.pending.then(_houseLoaded);
   }
@@ -2539,19 +2554,23 @@ export function render(ctx) {
   }
 
   // The poll (panel.js), which never draws Traceback: a rolling window whose read went stale is read again in place,
-  // keeping the playhead's moment, so the live edge moves on a screen left open. Not while a read is under way or
-  // while one of its controls has the focus (a time half typed in). It costs a read every tenth of the window, at
-  // most one a minute.
+  // keeping the playhead's moment, so the live edge moves on a screen left open. Not in a hidden tab, not while a
+  // read is under way, and not while one of its controls is typed in (a time half typed, a list open) or held down
+  // (the scrubber dragged): a browser leaves the focus on a button or slider it tapped, so the focus alone would
+  // stop the refresh for good after one tap on a wall screen. It costs a read every tenth of the window, at most one
+  // a minute.
   ctx.state._tracebackPolled = () => {
-    if (mapDiv.isConnected === false || !tb.active || tb.mode !== "playback" || tb._loadPromise || !_tbStale()) return;
+    if (mapDiv.isConnected === false || !tb.active || tb.mode !== "playback" || document.visibilityState === "hidden"
+        || tb._loadPromise || !_tbStale()) return;
     const root = ctrlCard.getRootNode ? ctrlCard.getRootNode() : null;
     const focused = root && root.activeElement;
-    if (focused && focused !== ctrlCard && ctrlCard.contains(focused)) return;
+    if (focused && ctrlCard.contains(focused)
+        && (focused.matches("select, textarea, input:not([type=range])") || focused.matches(":active"))) return;
     _loadTracebackData().then(() => {
       if (mapDiv.isConnected === false) return;
       _buildControls();
       _renderFrame();
-    });
+    }).catch(err => console.error("Traceback refresh failed:", err));
   };
 
   // ── Distance Traveled panel (self-contained, auto-loads data) ────────────

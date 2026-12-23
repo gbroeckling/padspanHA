@@ -291,6 +291,172 @@ Date.now = real;
 """)
     assert out == {"fresh": 0, "stale": [1, 20], "again": 1, "redraw": [2, 20, 0], "distStale": 1, "fixed": 0}, out
 
+
+# A clock the test moves (at(s): s seconds on), a history with a frame every 10 s over whatever window is asked, and
+# the poll's hook called at a moment (poll(s): the playback's reads it made).
+_TB_CLOCK = """
+const real = Date.now, t0 = real();
+const at = (s) => { Date.now = () => t0 + s * 1000; };
+const rolling = (t, d) => {
+  if (t === "padspan_ha/traceback_get") {
+    const fr = [];
+    for (let ts = Math.ceil(d.start_ts / 10) * 10; ts <= d.end_ts; ts += 10) fr.push({ ts, o: [{ k: "a", r: "Kitchen", x_m: 1, y_m: 1, f: "main" }] });
+    return { frames: fr, range: { start: d.start_ts, end: d.end_ts, count: fr.length } };
+  }
+  return t === "padspan_ha/traceback_objects" ? { objects: [] } : t === "padspan_ha/vacation_log_get" ? { actions: [], periods: [] }
+    : { days: [], dwell: {}, entries: {}, occupancy: {}, objects: {} };
+};
+const plays = (calls) => calls.filter(c => c.type === "padspan_ha/traceback_get" && c.data.end_ts - c.data.start_ts < 3600).length;
+const pollAt = (ctx, calls) => async (s) => { at(s); const p0 = plays(calls); ctx.state._tracebackPolled(); await settle(); return plays(calls) - p0; };
+"""
+
+
+@needs_node
+def test_a_tapped_traceback_control_keeps_the_rolling_refresh():
+    """The re-review's B1: the poll's refresh skipped whenever anything in the controls had the focus, and a browser
+    (Chromium on Android, Fully Kiosk, desktop Chrome) leaves the focus on the button or slider it tapped: one tap on
+    Jump to end, a step button, the scrubber or the speed slider stopped the live edge for good. Now only a control
+    typed in (a time, the object list) or held down (the scrubber dragged) holds the refresh back."""
+    out = _node(_TB_PRELUDE + _TB_CLOCK + """
+const { ctx, calls } = H.makeCtx({ wsCall: rolling });
+const outer = H.TB.render(ctx);
+await settle();
+const poll = pollAt(ctx, calls);
+const ctrlCard = all(outer).find(n => n.className === "card" && /92400e/.test(n.style.cssText));
+let focused = null;
+ctrlCard.getRootNode = () => ({ activeElement: focused });
+const find = (f) => all(ctrlCard).find(f);                       // the controls are built again on each refresh
+focused = find(n => n.title === "Jump to end"); focused.click();
+out.tapped = await poll(61);
+focused = find(n => n.title === "Jump to end");
+out.again = await poll(122);
+focused = find(n => n.id === "tb-scrubber");                      // tapped and let go
+out.scrubber = await poll(183);
+focused = find(n => n.id === "tb-scrubber"); focused._active = true;
+out.held = await poll(244);
+focused = find(n => n.type === "datetime-local");                 // a time half typed in
+out.typing = await poll(305);
+focused = find(n => n.tagName === "SELECT");                      // the object list open
+out.list = await poll(306);
+focused = null;
+out.free = await poll(307);
+Date.now = real;
+""")
+    assert out == {"tapped": 1, "again": 1, "scrubber": 1, "held": 0, "typing": 0, "list": 0, "free": 1}, out
+
+
+@needs_node
+def test_a_failed_traceback_refresh_waits_its_turn():
+    """The re-review's C1: a rolling window went stale from the last read that worked, so a refresh that kept failing
+    (the link down) was tried on every poll, about every 5 s, each one streaming the whole day file twice. It is timed
+    from the last read tried now: a failed one waits the same tenth of the window, and the frames stay."""
+    out = _node(_TB_PRELUDE + _TB_CLOCK + """
+const { ctx, calls } = H.makeCtx({ wsCall: rolling });
+H.TB.render(ctx);
+await settle();
+const tb = ctx.state._traceback;
+const poll = pollAt(ctx, calls);
+const ws = ctx.actions.wsCall;
+let down = true;
+ctx.actions.wsCall = async (t, d) => { const r = await ws(t, d); if (down && t === "padspan_ha/traceback_get") throw new Error("a blip"); return r; };
+const n0 = tb.frames.length;
+out.down = [await poll(61), await poll(66), await poll(71), await poll(116), await poll(122)];
+out.kept = tb.frames.length === n0;
+down = false;
+out.up = [await poll(170), await poll(183)];
+Date.now = real;
+""")
+    assert out == {"down": [1, 0, 0, 0, 1], "kept": True, "up": [0, 1]}, out
+
+
+@needs_node
+def test_a_traceback_playhead_at_the_end_stays_at_the_end():
+    """The re-review's C3: a playhead on the last frame kept its moment through a refresh, so on a rolling window it
+    fell behind the live edge, and once its moment left the window it dropped to the first frame. The end stays the
+    end now, as the start stays the start; a playhead in between keeps its moment."""
+    out = _node(_TB_PRELUDE + _TB_CLOCK + """
+const { ctx, calls } = H.makeCtx({ wsCall: rolling });
+H.TB.render(ctx);
+await settle();
+const tb = ctx.state._traceback;
+const poll = pollAt(ctx, calls);
+tb.frameIdx = tb.frames.length - 1;
+out.ends = [];
+for (const s of [61, 122, 183, 244, 305, 366]) { await poll(s); out.ends.push(tb.frameIdx === tb.frames.length - 1 ? "end" : tb.frameIdx); }
+tb.frameIdx = 10;
+const ts = tb.frames[10].ts;
+await poll(427);
+out.between = tb.frames[tb.frameIdx].ts === ts && tb.frameIdx < tb.frames.length - 1;
+Date.now = real;
+""")
+    assert out == {"ends": ["end"] * 6, "between": True}, out
+
+
+@needs_node
+def test_traceback_s_refresh_skips_a_hidden_tab_and_catches_its_errors():
+    """The re-review's C4: the poll still runs in a hidden tab unless Optimize for scale is on, and the hook read the
+    window there too; a refresh whose drawing threw was left as an unhandled rejection."""
+    out = _node(_TB_PRELUDE + _TB_CLOCK + """
+const unhandled = [];
+process.on("unhandledRejection", (e) => unhandled.push(String(e)));
+const { ctx, calls } = H.makeCtx({ wsCall: rolling });
+const outer = H.TB.render(ctx);
+await settle();
+const poll = pollAt(ctx, calls);
+document.visibilityState = "hidden";
+out.hidden = await poll(61);
+document.visibilityState = "visible";
+out.shown = await poll(62);
+// The map's isConnected is looked at by the hook, then again once the read lands: that second look throws here.
+const mapDiv = all(outer).find(n => /background:#071008;padding:8px/.test(n.style.cssText));
+let looks = 0;
+Object.defineProperty(mapDiv, "isConnected", { configurable: true, get() { if (++looks > 1) throw new Error("drawing failed"); return true; } });
+const logged = [], ce = console.error;
+console.error = (...a) => logged.push(a.map(String).join(" "));
+out.read = await poll(123);
+console.error = ce;
+out.caught = logged.some(l => l.includes("Traceback refresh failed") && l.includes("drawing failed"));
+out.unhandled = unhandled;
+delete document.visibilityState;
+Date.now = real;
+""")
+    assert out == {"hidden": 0, "shown": 1, "read": 1, "caught": True, "unhandled": []}, out
+
+
+@needs_node
+def test_full_house_devices_keep_their_frames_while_a_rolling_window_is_read_again():
+    """The re-review's C2: with Full house activity's 💡 Devices on, each refresh of a rolling window read the whole
+    house's history again, and until it landed the frames were the beacons' alone and the map's devices had no
+    states, so the device rings dropped out once a minute on a 5-minute window. The frames built with the devices,
+    and the last history, stay until the new history lands. (The house read itself still runs once per refresh:
+    reading only the new stretch would mean merging timelines, events and Vacation Mode's marks.)"""
+    out = _node(_TB_PRELUDE + _TB_CLOCK + """
+const door = { entity_id: "binary_sensor.front_door", state: "off", attributes: { friendly_name: "Front door", device_class: "door" } };
+const held = [];                                                  // the house's history reads, answered on release()
+const release = async () => { for (const r of held.splice(0)) r(); await settle(); };
+const { ctx, calls } = H.makeCtx({ states: { "binary_sensor.front_door": door }, wsCall: rolling,
+  callWS: (msg) => msg.type !== "history/history_during_period" ? {} : new Promise((r) => held.push(() => {
+    const s = Date.parse(msg.start_time) / 1000;
+    r({ "binary_sensor.front_door": [{ s: "off", lu: s }, { s: "on", lu: s + 125.5 }, { s: "off", lu: s + 155.5 }] });
+  })) });
+ctx.state._traceback = undefined;
+const outer = H.TB.render(ctx);
+const tb = ctx.state._traceback;
+tb.house.on = true; tb.house.devices = true;
+all(outer).find(n => n.getAttribute && n.getAttribute("data-mode") === "playback").click();
+await settle();
+await release();
+const house = () => tb.frames.filter(f => f.house).length;
+out.first = house();
+const poll = pollAt(ctx, calls);
+out.read = await poll(61);
+out.during = [house(), tb.house.loading, !!tb.house.timeline, tb.house.events.length];
+await release();
+out.after = [house(), tb.house.loading, tb.frames[0].ts >= (t0 / 1000) + 61 - 300 - 10];
+Date.now = real;
+""")
+    assert out == {"first": 2, "read": 1, "during": [2, True, True, 2], "after": [2, False, True]}, out
+
 def test_traceback_playback_is_cancelled_as_an_animation_frame():
     """_switchView stopped Traceback's playback with clearInterval on a requestAnimationFrame id."""
     panel = _src("panel.js")

@@ -48,12 +48,18 @@
 // joined only where its Valetudo can (setup.can), with how to undo said first, since Valetudo keeps no backup of its map.
 
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
-const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
+// The page's stamp: a copy reached through a 3D view's heal asks for the panel's files without its &retry=n,
+// and again under its own address only if the page's failed (lights_map.js _laQ).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
+const { t, tn } = await import(`./i18n.js${_shared}`)
+  .catch(() => import(`./i18n.js${new URL(import.meta.url).search}`))
   .catch(() => ({ t: _fill, tn: (n, one, other, v) => _fill(n === 1 ? one : other, { n, ...v }) }));
 // The step link to Mapping → Layout → Import from a robot vacuum, and the robot's other words.
-const W = await import(`./robovac_works.js${new URL(import.meta.url).search}`).catch(() => null);
+const W = await import(`./robovac_works.js${_shared}`)
+  .catch(() => import(`./robovac_works.js${new URL(import.meta.url).search}`)).catch(() => null);
 // The line-up's drawing (the robot's floor over your rooms), as Mapping's fit and the card's map draw it.
-const L = await import(`./robovac_link.js${new URL(import.meta.url).search}`).catch(() => null);
+const L = await import(`./robovac_link.js${_shared}`)
+  .catch(() => import(`./robovac_link.js${new URL(import.meta.url).search}`)).catch(() => null);
 
 // vacuum_run.RUN_MIN_BATTERY: the battery a robot leaves its dock with, to map as for a run (robovac_works.js says
 // the same 40 for a run).

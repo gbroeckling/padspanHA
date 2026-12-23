@@ -53,14 +53,21 @@
 // host's hass; set through Home Assistant's select, only on a press).
 
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
-const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
+// The page's stamp: a copy reached through a 3D view's heal asks for the panel's files without its &retry=n,
+// and again under its own address only if the page's failed (lights_map.js _laQ).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
+const { t, tn } = await import(`./i18n.js${_shared}`)
+  .catch(() => import(`./i18n.js${new URL(import.meta.url).search}`))
   .catch(() => ({ t: _fill, tn: (n, one, other, v) => _fill(n === 1 ? one : other, { n, ...(v || {}) }) }));
 // The Beacon improvement program's line and buttons (robovac_beacon_line.js, group robot). Optional.
-const BEACON = await import(`./robovac_beacon_line.js${new URL(import.meta.url).search}`).catch(() => null);
+const BEACON = await import(`./robovac_beacon_line.js${_shared}`)
+  .catch(() => import(`./robovac_beacon_line.js${new URL(import.meta.url).search}`)).catch(() => null);
 // Several robots in one house (robovac_fleet.js, group robot2; 2026-12-01). Optional: without it, robot 1's card.
-const FL = await import(`./robovac_fleet.js${new URL(import.meta.url).search}`).catch(() => null);
+const FL = await import(`./robovac_fleet.js${_shared}`)
+  .catch(() => import(`./robovac_fleet.js${new URL(import.meta.url).search}`)).catch(() => null);
 // The robot's vacuum or mop choice at the top of the card (robovac_mode.js, group robot; 2026-12-08). Optional.
-const M = await import(`./robovac_mode.js${new URL(import.meta.url).search}`).catch(() => null);
+const M = await import(`./robovac_mode.js${_shared}`)
+  .catch(() => import(`./robovac_mode.js${new URL(import.meta.url).search}`)).catch(() => null);
 
 // "Beacon fell off on last run" (the owner, 2026-12-11): the round button's ring and the card's line flash red; steady
 // red where the device asks for less motion.

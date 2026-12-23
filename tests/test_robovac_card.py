@@ -17,6 +17,7 @@ tests/js/robovac_card.mjs and tests/js/robovac_works.mjs.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -84,15 +85,15 @@ def test_the_robot_parts_load_only_where_used_and_call_only_two_commands():
     assert "await import(`./robovac_works.js" not in vi and "\nimport " not in vi
     works = _src("robovac_works.js")
     open_card = works[works.index("async function openCard(ctx, P) {"):works.index("export function pickPart(ctx, box) {")]
-    assert works.count("import(`./robovac_card.js") == open_card.count("import(`./robovac_card.js") == 1
-    assert "await import(`./robovac_card.js${new URL(import.meta.url).search}`)" in open_card
+    assert len(re.findall(r"(?<!=> )import\(`\./robovac_card\.js", works)) == len(re.findall(r"(?<!=> )import\(`\./robovac_card\.js", open_card)) == 1
+    assert "await import(`./robovac_card.js${_shared}`).catch(() => import(`./robovac_card.js${new URL(import.meta.url).search}`))" in open_card
     assert "fetch(" not in works and "XMLHttpRequest" not in works and "/api/v2" not in works
     called = set(__import__("re").findall(r'call\("([a-z_]+)"', works))
     # the run: the OK's resend; robot_area_map: the ties of its rooms to Home Assistant's areas, confirmed (2026-12-06)
     assert called == {"vacuum_robot_status", "vacuum_robot_set", "vacuum_run_start", "robot_area_map"}, called
     assert works.count("padspan_ha/") == 1 and "ctx.actions.wsCall(`padspan_ha/${type}`, data || {})" in works
     card = _src("robovac_card.js")
-    assert "const W = await import(`./robovac_works.js${new URL(import.meta.url).search}`).catch(() => null);" in card
+    assert "const W = await import(`./robovac_works.js${_shared}`)\n  .catch(() => import(`./robovac_works.js${new URL(import.meta.url).search}`)).catch(() => null);" in card
 
 
 def test_the_robot_words_are_their_own_group():
@@ -186,7 +187,7 @@ def test_the_findings_card_reads_one_command_and_links_to_the_placement():
     assert "if (placedOn) ctx.state.activeMapId = placedOn.id;" in maps
     assert "(ctx.state.maps._draftReceivers.find(r=>r.source===_src||r.id===_src) || {}).id" in maps
     card = _src("robovac_card.js")
-    assert "import(`./robovac_findings.js${new URL(import.meta.url).search}`)" in card
+    assert "import(`./robovac_findings.js${_shared}`).catch(() => import(`./robovac_findings.js${new URL(import.meta.url).search}`))" in card
 
 
 def test_a_wall_gets_the_robots_state_only():

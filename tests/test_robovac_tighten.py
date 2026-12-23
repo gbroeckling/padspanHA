@@ -53,13 +53,13 @@ def test_the_block_calls_exactly_its_four_commands_and_imports_only_its_words():
     src = _src("robovac_tighten.js")
     calls = set(re.findall(r'(?:call|act)\("([a-z_]+)"', src))
     assert calls == {"robot_tighten_status", "robot_tighten_set", "robot_tighten_rollback", "robot_tighten_undo"}, calls
-    assert re.findall(r"import\(`\./([a-z0-9_]+\.js)", src) == ["i18n.js"]
+    assert re.findall(r"(?<!=> )import\(`\./([a-z0-9_]+\.js)", src) == ["i18n.js"]
     assert "fetch(" not in src and "callWS" not in src and "padspan_ha/" not in src and "innerHTML" not in src
 
 
 def test_it_is_one_contained_hook_at_the_end_of_the_programs_block():
     b = _src("robovac_beacon.js")
-    assert b.count("TG.") == 1 and b.count("import(`./robovac_tighten.js") == 1
+    assert b.count("TG.") == 1 and len(re.findall(r"(?<!=> )import\(`\./robovac_tighten\.js", b)) == 1
     hook = "  if (TG) { const tp = TG.tightenPart(kit, s, st); if (tp) box.appendChild(tp); }\n  return box;\n}"
     assert b.rstrip().endswith(hook.rstrip())
     card = _src("robovac_card.js")
