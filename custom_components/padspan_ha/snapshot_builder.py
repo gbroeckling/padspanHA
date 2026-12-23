@@ -16,13 +16,13 @@ import asyncio
 import inspect
 from collections import deque
 from collections.abc import Generator
-from datetime import datetime
 
 import voluptuous as vol
 import time
 from typing import Any
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, State
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry, device_registry, entity_registry
 from homeassistant.util import dt as dt_util
 from .const import (
@@ -81,6 +81,7 @@ from .ws_common import (
     radio_display,
     _ALL_ADDR_CAP,
     _DATA_SNAPSHOT_BUILD,
+    _DATA_SNAPSHOT_BUILT,
     _DATA_SNAPSHOT_CACHE,
     _DATA_SNAPSHOT_CACHE_GEN,
     _DEFAULT_IBEACON_UUIDS,
@@ -482,29 +483,63 @@ async def _live_snapshot(hass: HomeAssistant, fresh: bool = False) -> dict:
             return cached[1]
         task = dom.get(_DATA_SNAPSHOT_BUILD)
         if task is None or task.done():
-            # Home Assistant cancels a background task when it stops, and waits for none.
+            # Home Assistant cancels a background task when it stops, and waits for none: once it is stopping,
+            # a build started then would run on unwatched, so none is. The last one serves, however old.
+            # (`is True`: a stand-in Home Assistant without the property, or a mock's, is not stopping.)
+            if getattr(hass, "is_stopping", False) is True:
+                if cached:
+                    return cached[1]
+                raise HomeAssistantError("Home Assistant is stopping: no snapshot is built")
             task = dom[_DATA_SNAPSHOT_BUILD] = hass.async_create_background_task(_built(hass), f"{DOMAIN} snapshot")
-            return await asyncio.shield(task)
+            # Its error taken when it ends: the caller that started it may have stopped waiting (setup's first
+            # refresh times out), and asyncio logs an error nobody took as never retrieved. Waited for with
+            # asyncio.wait, which never cancels it: asyncio.shield logged the error of a build whose caller had
+            # stopped waiting as one of a shielded future, whoever took it.
+            task.add_done_callback(lambda t: t.cancelled() or t.exception())
+            await asyncio.wait((task,))
+            return task.result()
         try:
-            await asyncio.shield(task)
+            await asyncio.wait((task,))
+            task.result()
         except Exception:  # noqa: BLE001 — its own caller has the error; this one builds again, after it
             _quiet_error("snapshot:shared_build")
 
 
+# A build still running after this long is stopped (_built). Nothing else
+# stops one any more (#118: a caller that stops waiting leaves it running), so
+# one waiting on something that never answers held every caller after it.
+_SNAPSHOT_BUILD_TIMEOUT_S = 120.0
+
+
 async def _built(hass: HomeAssistant) -> dict:
     """One build (_build_live_snapshot), kept for the next caller unless the
-    cache was dropped while it ran (_live_snapshot)."""
+    cache was dropped while it ran (_live_snapshot). One still running after
+    _SNAPSHOT_BUILD_TIMEOUT_S is stopped, logged and counted: its callers get
+    the TimeoutError and the next one starts a build of its own. (A worker
+    thread in the middle of a step finishes it; nothing of that build is
+    handed over.)"""
     dom = hass.data.setdefault(DOMAIN, {})
     _t0 = time.perf_counter()
+    started = time.monotonic()
     _gen = dom.get(_DATA_SNAPSHOT_CACHE_GEN)
-    snap = await _build_live_snapshot(hass)
+    try:
+        async with asyncio.timeout(_SNAPSHOT_BUILD_TIMEOUT_S):
+            snap = await _build_live_snapshot(hass)
+    except TimeoutError:
+        _quiet_error("snapshot:build_timeout")
+        _LOGGER.warning("The live snapshot build was still running after %.0f s and was stopped; the next one "
+                        "starts again", _SNAPSHOT_BUILD_TIMEOUT_S)
+        raise
     # What a build costs on this machine, for the opt-in report
     # (perf_sampler.py; a no-op while the report is off, never raises).
     record_duration(hass, "snap", (time.perf_counter() - _t0) * 1000.0)
+    # When it finished and how long it took, for the answer's ages (ws_live_snapshot).
+    done = time.monotonic()
+    dom[_DATA_SNAPSHOT_BUILT] = (done, snap, done - started)
     # Shared only if nothing dropped the cache while it was built (a
     # rename, a setting): the house it read may be from before that.
     if dom.get(_DATA_SNAPSHOT_CACHE_GEN) is _gen:
-        dom[_DATA_SNAPSHOT_CACHE] = (time.monotonic(), snap)
+        dom[_DATA_SNAPSHOT_CACHE] = (done, snap)
     # A new install's first room and first calibration point
     # (onboarding.py): one lookup anywhere else, never raises.
     from .onboarding import note_snapshot  # noqa: PLC0415
@@ -983,11 +1018,11 @@ class _TakenHistory:
     `rows`: the rows the build works on, a copy of the history (`live`), or
     its file's rows before the first build has read it. `dom`: the build's
     own hass.data[DOMAIN] for those keys, the ones it changes in place (the
-    throwaway-address memo, the held logs) as copies."""
+    throwaway-address memo, the held logs) as copies. `gen`: _HISTORY_GEN as
+    it was before the rows were read (_take_history)."""
 
-    def __init__(self, dom: dict, live: dict | None, rows: dict) -> None:
-        self.live, self.rows = live, rows
-        self.gen = dom.get(_HISTORY_GEN)
+    def __init__(self, dom: dict, gen: Any, live: dict | None, rows: dict) -> None:
+        self.live, self.rows, self.gen = live, rows, gen
         self.was = {k: dom[k] for k in _BUILD_KEYS if k in dom}
         self.dom = dict(self.was)
         if isinstance(self.dom.get(_NRPA_MEMO), dict):
@@ -1070,14 +1105,17 @@ def _labels_kept(rows: Any, read: Any, now: Any) -> None:
 
 async def _take_history(hass: HomeAssistant) -> _TakenHistory:
     """On the loop: the object history for a build (_TakenHistory), read from
-    its file the first time."""
+    its file the first time. Which history it is (_HISTORY_GEN) is read before
+    that read of the file: a restore or a Clear history while the file is read
+    is one the build sees at its end."""
     dom = hass.data.setdefault(DOMAIN, {})
+    gen = dom.get(_HISTORY_GEN)
     live = dom.get(DATA_OBJECT_HISTORY)
     if live is not None:
-        return _TakenHistory(dom, live, dict(live))
+        return _TakenHistory(dom, gen, live, dict(live))
     from homeassistant.helpers.storage import Store as _Store
     _hist_store = dom.setdefault("_obj_hist_store", _Store(hass, 1, OBJECT_HISTORY_STORE_KEY))
-    return _TakenHistory(dom, None, await async_load_object_history(_hist_store))
+    return _TakenHistory(dom, gen, None, await async_load_object_history(_hist_store))
 
 
 class _HaView:
@@ -4912,15 +4950,6 @@ async def ws_objects_held(hass: HomeAssistant, connection, msg) -> None:
     connection.send_result(msg["id"], {**answer, "built_s_ago": max(0.0, time.time() - (answer.get("now") or time.time()))})
 
 
-def _built_s_ago(snap: dict) -> float | None:
-    """Seconds since this build was made (its generated_at, which its readings'
-    ages count from), on the server's clock; None when it has no time."""
-    try:
-        return max(0.0, (dt_util.utcnow() - datetime.fromisoformat(snap["generated_at"])).total_seconds())
-    except (KeyError, TypeError, ValueError):     # no age: a capture records nothing from it (views/calibration.js)
-        return None
-
-
 @websocket_api.websocket_command({"type": "padspan_ha/live_snapshot", vol.Optional("slim"): bool,
                                   vol.Optional("fresh"): bool})
 @websocket_api.async_response
@@ -4935,12 +4964,26 @@ async def ws_live_snapshot(hass: HomeAssistant, connection, msg) -> None:
       4. Attaches calibration status metadata for the Setup tab
 
     `fresh` (a calibration capture collecting): a build no older than the
-    poll's floor, Low-power refresh or not (#118). The answer says how old
-    its build is (built_s_ago), so the panel can age each reading from when
-    it was heard.
+    poll's floor, Low-power refresh or not (#118). Any user may ask for it, as
+    any user may run a capture: it never builds more often than with
+    Low-power refresh off (snapshot_ttl_s), so a screen asking for it on every
+    poll costs what every screen did before the setting.
+
+    The answer says how long ago its build finished (built_s_ago), so the
+    panel can age each reading from then: its age in the build (age_s) is from
+    when the build read the receivers, and with the time since it finished it
+    is what it was without Low-power refresh (a slow build's own seconds are
+    not counted, or a build of 8 s on a small machine let no capture record
+    anything). And how long the build took (build_s): a reading was heard up
+    to that much earlier still, which a check that it was heard after some
+    moment counts (views/radio_verifier.js, heard since Start).
     """
     snap = await (_live_snapshot(hass, fresh=True) if msg.get("fresh") else _live_snapshot(hass))
     _build = snap          # the cached build this answer is made from (Enhanced security's trimmed copy is per build)
+    # When it finished and how long it took (_DATA_SNAPSHOT_BUILT), read now: another may finish before this answer is
+    # sent. Had one finished after it already, it counts as just finished.
+    _b = hass.data.get(DOMAIN, {}).get(_DATA_SNAPSHOT_BUILT)
+    _done, _build_s = (_b[0], _b[2]) if _b and _b[1] is _build else (time.monotonic(), 0.0)
     from .perf_sampler import note_snapshot_request  # noqa: PLC0415
     note_snapshot_request(hass)
 
@@ -5258,4 +5301,5 @@ async def ws_live_snapshot(hass: HomeAssistant, connection, msg) -> None:
     _same_build = getattr(type(connection), "trim_same_build", None)
     if _same_build is not None:
         connection.trim_same_build(_build, bool(msg.get("slim")))
-    connection.send_result(msg["id"], {"snapshot": snap, "built_s_ago": _built_s_ago(snap)})
+    connection.send_result(msg["id"], {"snapshot": snap, "built_s_ago": max(0.0, time.monotonic() - _done),
+                                       "build_s": _build_s})

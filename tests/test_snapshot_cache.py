@@ -119,3 +119,96 @@ async def test_a_caller_that_stops_waiting_leaves_one_build_running(monkeypatch)
     release.set()
     results = await asyncio.gather(*later)
     assert now["builds"] == 1 and all(r is results[0] for r in results) and results[0] == {"build_no": 1}
+
+
+async def test_a_build_that_never_finishes_is_stopped_and_the_next_caller_builds_again(monkeypatch, caplog) -> None:
+    """Nothing else stops a build now: a caller that stops waiting leaves it
+    running (#118). One waiting on something that never answers held every
+    caller after it, for good. It is stopped after _SNAPSHOT_BUILD_TIMEOUT_S,
+    logged and counted; its caller gets the error, and one waiting for it
+    builds again."""
+    import asyncio
+
+    import pytest
+
+    from custom_components.padspan_ha import quiet_errors as Q
+
+    hass = _FakeHass()
+    calls = {"n": 0}
+
+    async def _build(hass_):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            await asyncio.Event().wait()        # never answers
+        return {"build_no": calls["n"]}
+
+    monkeypatch.setattr(ws_mod, "_build_live_snapshot", _build)
+    monkeypatch.setattr(ws_mod, "_SNAPSHOT_BUILD_TIMEOUT_S", 0.05)
+    before = Q.COUNTS["snapshot:build_timeout"]
+    first = asyncio.ensure_future(ws_mod._live_snapshot(hass))
+    await asyncio.sleep(0)                      # its build is running
+    waiting = asyncio.ensure_future(ws_mod._live_snapshot(hass))
+    with pytest.raises(TimeoutError):
+        await first
+    assert await waiting == {"build_no": 2} and calls["n"] == 2
+    assert Q.COUNTS["snapshot:build_timeout"] == before + 1
+    assert "was stopped" in caplog.text
+
+
+async def test_a_build_that_fails_after_its_caller_stopped_waiting_is_not_reported_again(monkeypatch) -> None:
+    """Setup's first refresh stops waiting after 8 s and the build goes on. One
+    that then fails (stopped at _SNAPSHOT_BUILD_TIMEOUT_S) had its error
+    reported by asyncio too: as one of a shielded future, or never retrieved.
+    Its error is taken when it ends, and nothing more is said of it."""
+    import asyncio
+    import gc
+
+    import pytest
+
+    loop = asyncio.get_running_loop()
+    reported: list = []
+    handler = loop.get_exception_handler()
+    loop.set_exception_handler(lambda _loop, ctx: reported.append(ctx["message"]))
+    try:
+        hass = _FakeHass()
+        release = asyncio.Event()
+
+        async def _failing(hass_):
+            await release.wait()
+            raise RuntimeError("the build failed")
+
+        monkeypatch.setattr(ws_mod, "_build_live_snapshot", _failing)
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(ws_mod._live_snapshot(hass), timeout=0.05)
+        release.set()
+        task = hass.data[DOMAIN].pop(ws_mod._DATA_SNAPSHOT_BUILD)
+        while not task.done():
+            await asyncio.sleep(0)
+        await asyncio.sleep(0)                  # its done callbacks
+        del task
+        gc.collect()
+        await asyncio.sleep(0)
+        assert reported == []
+    finally:
+        loop.set_exception_handler(handler)
+
+
+async def test_no_build_starts_once_home_assistant_is_stopping(monkeypatch) -> None:
+    """Home Assistant cancels its background tasks as it stops and waits for
+    none started after: the last build serves, however old, and with none
+    there is no snapshot."""
+    import pytest
+
+    from homeassistant.exceptions import HomeAssistantError
+
+    hass = _FakeHass()
+    calls = _patch_builder(monkeypatch)
+    first = await ws_mod._live_snapshot(hass)
+    ts, snap = hass.data[DOMAIN][ws_mod._DATA_SNAPSHOT_CACHE]
+    hass.data[DOMAIN][ws_mod._DATA_SNAPSHOT_CACHE] = (ts - 3600.0, snap)      # long past its time
+    hass.is_stopping = True
+    assert await ws_mod._live_snapshot(hass) is first and calls["n"] == 1
+    ws_mod._invalidate_snapshot_cache(hass)
+    with pytest.raises(HomeAssistantError):
+        await ws_mod._live_snapshot(hass)
+    assert calls["n"] == 1

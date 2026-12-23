@@ -850,9 +850,11 @@ function _listen(ctx, cs, v, r, mapData, tf, h, calData) {
     const { perRadio, obj } = h.findAds(snap, cs.deviceId);
     for (const [src, info] of Object.entries(perRadio || {})) {
       // Heard since Start only: an advertisement up to 10 s old (_acceptCalSample's limit) was heard before the phone
-      // was held here. Its age counts from when it was heard, the snapshot's own age with it (calibration.js _readingAgeS).
+      // was held here. Its age counts from when it was heard, the snapshot's own age with it (calibration.js _readingAgeS),
+      // and the build's own time too (_buildS, panel.js): the build read the receivers up to that much earlier.
       const age = h.age(info, snap);
-      if (age != null && now - age * 1000 < start) continue;
+      const own = snap && typeof snap._buildS === "number" && isFinite(snap._buildS) ? snap._buildS : 0;
+      if (age != null && now - (age + own) * 1000 < start) continue;
       if (h.accept(last, src, info, snap)) (readings[src] || (readings[src] = { samples: [] })).samples.push(info.rssi);
     }
     const pn = placedNow(obj);

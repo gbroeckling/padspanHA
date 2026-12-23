@@ -635,6 +635,7 @@ snapshot:bermuda_area_devices
 snapshot:bermuda_ignore
 snapshot:ble
 snapshot:ble_read
+snapshot:build_timeout
 snapshot:cache_bermuda_drop
 snapshot:cache_bermuda_state
 snapshot:config_entries

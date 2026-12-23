@@ -14,6 +14,7 @@ when the build has read everything it reads.
 from __future__ import annotations
 
 import asyncio
+from contextlib import contextmanager
 
 from custom_components.padspan_ha import snapshot_builder as SB
 from custom_components.padspan_ha.const import DATA_OBJECT_HISTORY, DOMAIN
@@ -274,6 +275,66 @@ def test_a_restore_during_a_build_stands(monkeypatch) -> None:
     assert kept_key in nxt and SPARE not in nxt, "the next build did not start from the restored history"
 
 
+def test_a_restore_while_the_first_build_reads_the_history_file_stands(monkeypatch) -> None:
+    """The first build reads the history from its file, and a restore can land
+    while it waits for that read: the restored file written, the history
+    forgotten (forget_history_memos). Which history the build took is read
+    before the file is, so the rows it read from before the restore are not
+    handed over (and saved over the restored file); the next build reads the
+    restored file."""
+    import copy
+    import sys
+    from unittest.mock import MagicMock
+    from custom_components.padspan_ha import ws_backup
+    from custom_components.padspan_ha.const import OBJECT_HISTORY_STORE_KEY
+
+    kept_key = "ble:C4:00:00:00:00:B1"
+    restored = {kept_key: {"key": kept_key, "kind": "ble", "address": kept_key[4:], "name": "Restored tag",
+                           "user_label": "Restored tag", "identified": True, "_last_seen_ts": 1_789_999_000.0}}
+    backup = {"backups": [{"id": "bk1", "created_at": "2026-12-22T00:00:00+00:00", "version": "0.38.370", "note": "",
+                           "map_images": {}, "stores": {OBJECT_HISTORY_STORE_KEY: restored}}]}
+    seen: dict = {}
+
+    async def load_backups(_hass):
+        return copy.deepcopy(backup)
+
+    class _File:
+        """A file the restore writes; the history's is the golden house's (_obj_hist_store)."""
+
+        def __init__(self, *a, **_kw) -> None:
+            self.key = a[2] if len(a) > 2 else None
+
+        async def async_save(self, data) -> None:
+            if self.key == OBJECT_HISTORY_STORE_KEY:
+                await seen["hass"].data[DOMAIN]["_obj_hist_store"].async_save(data)
+
+    monkeypatch.setattr(ws_backup, "_load_backups", load_backups)
+    monkeypatch.setattr(sys.modules["homeassistant.helpers.storage"], "Store", _File)
+    real_take, real_load, answers = SB._take_history, SB.async_load_object_history, []
+
+    async def take(h):
+        seen["hass"] = h
+        return await real_take(h)
+
+    async def load(store):
+        rows = await real_load(store)       # the file as it was
+        if not answers:                     # the restore, while the first build waits for the file
+            conn = MagicMock()
+            await ws_backup.ws_store_backup_restore(seen["hass"], conn, {"id": 1, "backup_id": "bk1"})
+            answers.append(conn.send_result.call_args[0][1])
+        return rows
+
+    monkeypatch.setattr(SB, "_take_history", take)
+    monkeypatch.setattr(SB, "async_load_object_history", load)
+    builds = gsn.run()
+    assert answers and answers[0]["restored"] == 1, answers
+    first = builds[0]["kept_for_the_next_build"]
+    assert first["object_history"] is None, "the build handed over the rows it read from before the restore"
+    assert first["saved_files"]["history"]["saved"] == restored, "the restored file was written over"
+    nxt = builds[1]["kept_for_the_next_build"]["object_history"]
+    assert kept_key in nxt and SPARE not in nxt, "the next build did not start from the restored history"
+
+
 def test_a_label_deleted_during_a_build_does_not_come_back(monkeypatch) -> None:
     """The build reads the labels when it begins (ObjectStore.frozen). A label
     deleted meanwhile (ws_object_label_delete: off the store and off the
@@ -381,17 +442,12 @@ def _ad(snap: dict) -> dict:
     return next(a for a in snap["ble"]["advertisements"] if a["address"] == TAG)
 
 
-def test_a_capture_with_low_power_refresh_on_gets_a_fresh_build(monkeypatch) -> None:
-    """Low-power refresh shares one build for up to a minute: the phone's
-    reading in it can be from before the owner carried it to the spot. A
-    capture asks for a fresh build (fresh=True), and gets one no older than
-    with the setting off: what was heard since, and an answer that says how
-    old its build is, so each reading is aged from when it was heard."""
+@contextmanager
+def _listening(hass, clock):
+    """The golden house's kitchen receiver on `clock`: heard(t, rssi), the
+    phone heard by it then; snap(at, **kw), _live_snapshot at that moment;
+    answer(at, **msg), the live snapshot command's answer at that moment."""
     from unittest.mock import MagicMock, patch
-    from custom_components.padspan_ha.const import DATA_SETTINGS
-    hass, _stores = gsn._house()
-    hass.data[DOMAIN][DATA_SETTINGS].data["low_power_refresh_s"] = 60
-    clock = gsn.sim.Clock()
     scanners = {gsn.KITCHEN: gsn.ESPHomeScanner(gsn.KITCHEN, "Kitchen Proxy", "active")}
     bl_box: list = [None]
     loop = asyncio.new_event_loop()
@@ -413,18 +469,73 @@ def test_a_capture_with_low_power_refresh_on_gets_a_fresh_build(monkeypatch) -> 
                 loop.run_until_complete(SB.ws_live_snapshot(hass, conn, {"id": 1, **kw}))
                 return conn.send_result.call_args[0][1]
 
-            heard(0.0, -70)
-            first = snap(1.0)
-            heard(30.5, -50)                        # carried to the spot, heard there
-            assert snap(31.0) is first and _ad(first)["rssi"] == -70, "the shared build, as the setting says"
-            assert answer(31.0)["built_s_ago"] == 30.0, "the answer hides how old its build is"
-            fresh = snap(31.0, fresh=True)
-            assert fresh is not first and _ad(fresh)["rssi"] == -50 and _ad(fresh)["age_s"] == 0.5
-            # No more often than with the setting off (its floor, _SNAPSHOT_CACHE_TTL_S), and the
-            # newest build is the one every screen shares from then.
-            assert snap(32.0, fresh=True) is fresh and snap(32.5) is fresh
-            got = answer(32.5, fresh=True)
-            assert got["snapshot"]["generated_at"] == fresh["generated_at"] and got["built_s_ago"] == 1.5
-            assert snap(31.0 + SB._SNAPSHOT_CACHE_TTL_S + 0.1, fresh=True) is not fresh
+            yield heard, snap, answer
     finally:
         loop.close()
+
+
+def test_a_capture_with_low_power_refresh_on_gets_a_fresh_build(monkeypatch) -> None:
+    """Low-power refresh shares one build for up to a minute: the phone's
+    reading in it can be from before the owner carried it to the spot. A
+    capture asks for a fresh build (fresh=True), and gets one no older than
+    with the setting off: what was heard since, and an answer that says how
+    old its build is, so each reading is aged from when it was heard."""
+    from custom_components.padspan_ha.const import DATA_SETTINGS
+    hass, _stores = gsn._house()
+    hass.data[DOMAIN][DATA_SETTINGS].data["low_power_refresh_s"] = 60
+    with _listening(hass, gsn.sim.Clock()) as (heard, snap, answer):
+        heard(0.0, -70)
+        first = snap(1.0)
+        heard(30.5, -50)                        # carried to the spot, heard there
+        assert snap(31.0) is first and _ad(first)["rssi"] == -70, "the shared build, as the setting says"
+        assert answer(31.0)["built_s_ago"] == 30.0, "the answer hides how old its build is"
+        fresh = snap(31.0, fresh=True)
+        assert fresh is not first and _ad(fresh)["rssi"] == -50 and _ad(fresh)["age_s"] == 0.5
+        # No more often than with the setting off (its floor, _SNAPSHOT_CACHE_TTL_S), and the
+        # newest build is the one every screen shares from then.
+        assert snap(32.0, fresh=True) is fresh and snap(32.5) is fresh
+        got = answer(32.5, fresh=True)
+        assert got["snapshot"]["generated_at"] == fresh["generated_at"] and got["built_s_ago"] == 1.5
+        assert snap(31.0 + SB._SNAPSHOT_CACHE_TTL_S + 0.1, fresh=True) is not fresh
+
+
+def test_a_slow_build_ages_its_readings_from_when_it_finished(monkeypatch) -> None:
+    """A build of 8 s (#118: a small machine, an HA Green). Its readings' ages
+    (age_s) are from when it read the receivers, at its start; the answer
+    counted the build's age from its start too, so every reading came 8 s
+    older still, and past the panel's limit (views/calibration.js
+    _CAL_MAX_AGE_S) a capture recorded nothing, with Low-power refresh off.
+    The answer counts from when the build finished (built_s_ago) and says how
+    long it took (build_s), which a check that a reading was heard since its
+    Start adds (views/radio_verifier.js). With the setting on, a build shared
+    for most of a minute is aged by that, as before."""
+    import re
+    from pathlib import Path
+    from custom_components.padspan_ha.const import DATA_SETTINGS
+    view = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "views"
+    limit = float(re.search(r"const _CAL_MAX_AGE_S = (\d+);", (view / "calibration.js").read_text(encoding="utf-8"))[1])
+    hass, _stores = gsn._house()
+    clock = gsn.sim.Clock()
+    real = SB._build_live_snapshot
+
+    async def slow(h):
+        snap = await real(h)
+        clock.t += 8.0                      # the rest of the build, after it read the receivers
+        return snap
+
+    monkeypatch.setattr(SB, "_build_live_snapshot", slow)
+    with _listening(hass, clock) as (heard, _snap, answer):
+        heard(0.0, -70)
+        got = answer(2.5)                   # its build reads the phone's advert 2.5 s old, and ends 8 s later
+        assert (_ad(got["snapshot"])["age_s"], got["built_s_ago"], got["build_s"]) == (2.5, 0.0, 8.0), got["build_s"]
+        assert _ad(got["snapshot"])["age_s"] + got["built_s_ago"] <= limit < 2.5 + 8.0, \
+            "a capture refuses the reading of a build that just finished"
+        # Low-power refresh on: the same build, answered 50 s after it finished, is 50 s older.
+        hass.data[DOMAIN][DATA_SETTINGS].data["low_power_refresh_s"] = 60
+        heard(59.0, -50)
+        got = answer(60.5)
+        assert (_ad(got["snapshot"])["rssi"], got["built_s_ago"], got["build_s"]) == (-70, 50.0, 8.0)
+        assert _ad(got["snapshot"])["age_s"] + got["built_s_ago"] > limit
+        got = answer(60.5, fresh=True)      # a capture's own: a new build, aged from its end
+        assert (_ad(got["snapshot"])["rssi"], _ad(got["snapshot"])["age_s"], got["built_s_ago"], got["build_s"]) \
+            == (-50, 1.5, 0.0, 8.0)

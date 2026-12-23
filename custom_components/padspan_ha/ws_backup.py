@@ -565,7 +565,10 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
                 data_key = _DATA_KEY_MAP.get(store_key)
                 if data_key:
                     store_obj = hass.data.get(DOMAIN, {}).get(data_key)
-                    if store_obj:
+                    # Not None, rather than true: the object history is a plain dict, empty on a new install that
+                    # has heard nothing yet and after a Clear history, and one left empty here was saved over the
+                    # restored file.
+                    if store_obj is not None:
                         if data_key == DATA_SETTINGS and isinstance(data, dict) and hasattr(store_obj, "data"):
                             # Vacation Mode's spans describe what is in the recorder
                             # now, not when the backup was taken (vacation_mode.py).

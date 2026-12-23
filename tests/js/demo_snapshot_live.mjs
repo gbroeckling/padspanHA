@@ -595,7 +595,7 @@ await run("control: Guided Calibration in Live mode still records the real radio
       pinX: 0.5, pinY: 0.5, pinRoom: "Kitchen", pinLabel: "", collecting: false, stopFlag: false,
       readings: null, savedThisSession: 0 } },
     // Built just now, as panel.js _getLiveSnapshot dates each answer (its built_s_ago).
-    (st) => { st.live.snapshot = { ...structuredClone(LIVE_HEARD), _builtAtMs: Date.now() }; });
+    (st) => { st.live.snapshot = { ...structuredClone(LIVE_HEARD), _builtAtMs: performance.now() }; });
   r.startBtn.click();
   await r.finish();
   const got = Object.keys(r.cs().readings || {}).sort();
@@ -604,20 +604,23 @@ await run("control: Guided Calibration in Live mode still records the real radio
 
 // Low-power refresh (#118): a snapshot shared for up to a minute. The capture
 // asks for a fresh build each poll, and a reading's age counts from when it was
-// heard: its age in the build plus the build's own (built_s_ago, the server's).
+// heard: its age in the build plus the time since the build finished
+// (built_s_ago, the server's). How long the build itself took (_buildS) is not
+// counted: a build of 9.5 s on a small machine, answered as it finished, still
+// records.
 await run("capture: Live mode records nothing from a build older than its readings let through", async () => {
-  const OLD = (s) => ({ source: "live",
+  const OLD = (s, own) => ({ source: "live",
     objects: { list: [{ key: "ble:AA:BB:CC:DD:EE:01", address: "AA:BB:CC:DD:EE:01", kind: "ble" }] },
     ble: { radios: LIVE_SNAP.ble.radios, advertisements: [
       { address: "AA:BB:CC:DD:EE:01", source: "AA:01", rssi: -61, age_s: 1 } ] },
-    _builtAtMs: Date.now() - s * 1000 });
+    _builtAtMs: performance.now() - s * 1000, ...(own != null ? { _buildS: own } : {}) });
   const asked = [];
-  for (const [built, want] of [[50, ""], [null, ""], [0.5, "AA:01"]]) {
+  for (const [built, want, own] of [[50, ""], [null, ""], [0.5, "AA:01"], [0, "AA:01", 9.5]]) {
     const r = await renderPin({ dataMode: "live", _dataModeKnown: true, live: { snapshot: OLD(0) },
       _calib: { tab: "pin", deviceId: "ble:AA:BB:CC:DD:EE:01", mapId: "ground", duration: 1,
         pinX: 0.5, pinY: 0.5, pinRoom: "Kitchen", pinLabel: "", collecting: false, stopFlag: false,
         readings: null, savedThisSession: 0 } },
-      (st) => { st.live.snapshot = OLD(built ?? 0); if (built === null) delete st.live.snapshot._builtAtMs; });
+      (st) => { st.live.snapshot = OLD(built ?? 0, own); if (built === null) delete st.live.snapshot._builtAtMs; });
     r.startBtn.click();
     await r.finish();
     const got = Object.keys(r.cs().readings || {}).filter(k => (r.cs().readings[k].samples || []).length).join(",");
@@ -630,12 +633,13 @@ await run("capture: Live mode records nothing from a build older than its readin
 await run("capture: the panel asks for a fresh build when told, and dates the answer by its built_s_ago", async () => {
   const msgs = [];
   const p = new Panel(fakeHass({ "padspan_ha/live_snapshot": (msg) => { msgs.push(msg);
-    return { snapshot: structuredClone(REAL), built_s_ago: 30 }; } }));
+    return { snapshot: structuredClone(REAL), built_s_ago: 30, build_s: 8 }; } }));
   await p._refreshAll(false);
-  const before = Date.now();
+  const before = performance.now();
   await p._getLiveSnapshot({ fresh: true });
   const at = p.state.live.snapshot._builtAtMs;
   expect(Math.abs(at - (before - 30000)) < 1000, `the snapshot is dated ${before - at} ms ago, wanted 30000`);
+  expect(p.state.live.snapshot._buildS === 8, `its build's own time: ${p.state.live.snapshot._buildS}`);
   expect(msgs.at(-1).fresh === true, `asked ${JSON.stringify(msgs.at(-1))}`);
   expect(msgs.slice(0, -1).every(m => !("fresh" in m)), `an ordinary poll asked for a fresh build: ${JSON.stringify(msgs)}`);
 });

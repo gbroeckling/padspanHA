@@ -1064,6 +1064,9 @@ _DATA_SNAPSHOT_CACHE = "snapshot_cache"
 
 # The build running now, a task every caller waits for (snapshot_builder._live_snapshot).
 _DATA_SNAPSHOT_BUILD = "snapshot_build"
+# The last build to finish, kept or not: (time.monotonic() then, its snapshot, how long it took in seconds), for the
+# answer's built_s_ago and build_s (snapshot_builder.ws_live_snapshot).
+_DATA_SNAPSHOT_BUILT = "snapshot_built"
 # A new object each time the cache is dropped: a build that was running then
 # read the house from before, and is not kept (snapshot_builder._live_snapshot).
 _DATA_SNAPSHOT_CACHE_GEN = "snapshot_cache_gen"

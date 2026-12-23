@@ -2682,16 +2682,19 @@ function _findBeaconAds(snap, deviceId) {
 const _CAL_MAX_AGE_S = 10;
 
 // How old a reading of `snap` is now, in seconds: its age when the snapshot was
-// built (age_s; none known counts as 0) plus the time since that build, on this
-// screen's clock (_builtAtMs, panel.js _getLiveSnapshot). A snapshot can be
-// shared for up to a minute with Low-power refresh on (#118), so age_s alone
-// let a reading from before the phone reached its spot pass as fresh. null when
-// the snapshot's own age is unknown.
+// built (age_s; none known counts as 0) plus the time since that build finished,
+// on this screen's clock (_builtAtMs, panel.js _getLiveSnapshot). A snapshot can
+// be shared for up to a minute with Low-power refresh on (#118), so age_s alone
+// let a reading from before the phone reached its spot pass as fresh. The
+// build's own seconds are not counted (a slow build on a small machine would
+// leave a capture nothing): only a check that a reading was heard after some
+// moment adds them (_buildS, views/radio_verifier.js). null when the snapshot's
+// own age is unknown.
 function _readingAgeS(info, snap) {
   const built = snap && snap._builtAtMs;
   if (typeof built !== "number" || !isFinite(built)) return null;
   const at = (typeof info.age_s === "number" && isFinite(info.age_s)) ? info.age_s : 0;
-  return at + Math.max(0, (Date.now() - built) / 1000);
+  return at + Math.max(0, (performance.now() - built) / 1000);
 }
 
 // Decide whether info ({rssi, age_s}), a reading of `snap`, is a NEW usable

@@ -71,6 +71,19 @@ def test_the_object_history_keeps_what_was_restored(store, monkeypatch, tmp_path
     assert h.data[DOMAIN][DATA_OBJECT_HISTORY] is live and list(live) == ["ble:NEW"]
 
 
+def test_an_empty_object_history_keeps_what_was_restored(store, monkeypatch, tmp_path):
+    """An empty history is a history: a new or reinstalled Home Assistant that
+    has heard nothing yet, or one after Clear history. It was taken for none
+    and left empty, and its next save wrote the empty history over the
+    restored file."""
+    h = _house(tmp_path)
+    live: dict = {}
+    h.data[DOMAIN][DATA_OBJECT_HISTORY] = live
+    _run(ws_backup.ws_store_backup_restore(h, MagicMock(), _restore_msg(
+        monkeypatch, {OBJECT_HISTORY_STORE_KEY: {"ble:NEW": {"key": "ble:NEW"}}})))
+    assert h.data[DOMAIN][DATA_OBJECT_HISTORY] is live and list(live) == ["ble:NEW"]
+
+
 def test_a_restored_traceback_survives_a_restart(store, monkeypatch, tmp_path):
     h = _house(tmp_path)
     tb = TracebackStore(h)

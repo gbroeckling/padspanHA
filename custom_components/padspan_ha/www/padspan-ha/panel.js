@@ -3658,9 +3658,12 @@ class PadSpanHaApp extends HTMLElement {
       // Only replace the snapshot if we got a valid response.
       // Keep the last good snapshot on WS failure to prevent flickering.
       if(snap && typeof snap === "object"){
-        // When its build was made, on this screen's clock: the server says how long ago, so the two clocks are never
-        // compared. A reading's age now is its age then plus the time since (calibration.js _readingAgeS).
-        if(typeof res.built_s_ago === "number") snap._builtAtMs = Date.now() - res.built_s_ago * 1000;
+        // When its build finished, on this screen's clock: the server says how long ago, so the two clocks are never
+        // compared, and performance.now(), which a change of the clock's time leaves alone. A reading's age now is
+        // its age then plus the time since (calibration.js _readingAgeS). And how long the build took (_buildS): a
+        // reading was heard up to that much earlier still (views/radio_verifier.js, heard since Start).
+        if(typeof res.built_s_ago === "number") snap._builtAtMs = performance.now() - res.built_s_ago * 1000;
+        if(typeof res.build_s === "number") snap._buildS = res.build_s;
         this.state.live.snapshot = snap;
         this.state.live.error = null;
         // A big crowd: the held strangers' log followed on every update, whether the screen is drawn again or not
