@@ -32,7 +32,7 @@ from custom_components.padspan_ha import snapshot_builder as SB
 from custom_components.padspan_ha import telemetry as T
 from custom_components.padspan_ha.const import DATA_OBJECT_HISTORY, DOMAIN
 from custom_components.padspan_ha.device_registry import DeviceRegistry
-from custom_components.padspan_ha.merge_guard import MergeGuard
+from custom_components.padspan_ha.merge_guard import MergeGuard, looked_after
 from custom_components.padspan_ha.object_store import ObjectStore
 from tests import golden_snapshot as gsn
 from tests import golden_tools as gt
@@ -418,6 +418,37 @@ def test_a_name_links_addresses_are_never_held(monkeypatch):
         assert "ble:" + LONE in held and "ble:" + LONE not in listed
 
 
+# Looked after by a store the hold did not use to ask (merge_guard.KEEPERS):
+# an alert set in Manage, a robovac's tag, the Locate tab's "you". Unheard for
+# two hours; LONE_TOO is the same kind of stranger with none of them.
+ALERTED, ROBOVAC_TAG, LOCATE_ME = "C4:EE:00:00:00:31", "C4:EE:00:00:00:32", "C4:EE:00:00:00:33"
+LONE_TOO = "C4:EE:00:00:00:34"
+
+
+def test_a_device_any_store_looks_after_is_never_held(monkeypatch):
+    """In a big crowd it stays in every update, so the coordinator keeps its
+    room and its next move sends the alert; the stranger beside it is held."""
+    from custom_components.padspan_ha.alert_store import AlertStore
+    from custom_components.padspan_ha.const import DATA_ALERTS
+    from custom_components.padspan_ha.vacuum_import import DATA_VACUUM
+    monkeypatch.setattr(gsn, "SETTINGS", {**gsn.SETTINGS, "locate_self_key": "ble:" + LOCATE_ME})
+
+    def stores(hass):
+        alerts = AlertStore.__new__(AlertStore)
+        alerts.data = {ALERTED: {"on_room_change": True, "notify_service": "notify.mobile_app_phone"}}
+        hass.data[DOMAIN][DATA_ALERTS] = alerts
+        hass.data[DOMAIN][DATA_VACUUM] = NS(data={"walker": {"tag": ROBOVAC_TAG.lower()}})
+
+    extra = {"ble:" + a: _row(a, 7200.0) for a in (ALERTED, ROBOVAC_TAG, LOCATE_ME, LONE_TOO)}
+    builds = _builds(monkeypatch, 2500, extra=extra, prep=stores)
+    for b in builds:
+        assert b["strangers"] > SB.HOLD_STRANGERS_OVER
+        listed, held = _keys(b["snap"]["objects"]["list"]), set(b["held_keys"]) | _keys(b["held"])
+        for a in (ALERTED, ROBOVAC_TAG, LOCATE_ME):
+            assert "ble:" + a in listed and "ble:" + a not in held, a
+        assert "ble:" + LONE_TOO in held and "ble:" + LONE_TOO not in listed
+
+
 def test_an_advert_of_a_held_ibeacon_keeps_its_ids(big):
     """The sub-label and the UUID search read an advert's ibeacon_uuid, major and
     minor from its link, a held device's too."""
@@ -763,7 +794,7 @@ def test_the_memo_lets_go_of_rows_that_left_the_history():
     assert set(memo) == set(_nrpa_rows())
 
 
-# ── MergeGuard.quick: the same answer, quicker ───────────────────────────────
+# ── MergeGuard.looks_after: the stores' answer, at once ──────────────────────
 
 def _guard_house(rnd: random.Random):
     macs = ["%02X:%02X:00:00:00:%02X" % (rnd.choice((0xC4, 0x10, 0x4A)), i % 7, i) for i in range(60)]
@@ -795,7 +826,10 @@ def _guard_house(rnd: random.Random):
     return hass, objs
 
 
-def test_quick_gives_the_guards_answer_for_every_spelling():
+def test_the_quick_answer_is_the_stores_answer_for_every_spelling():
+    """looks_after answers a stranger from the keys the stores list, written
+    loosely; asked of the stores one by one (_asked, with the kept keys), the
+    answer is the same."""
     from custom_components.padspan_ha import const as C
     assert (C.DATA_OBJECTS, C.DATA_DEVICE_REGISTRY, C.DATA_SETTINGS, C.DATA_CALIBRATION, C.DATA_MODEL) == (
         "objects", "device_registry", "settings", "calibration", "model")
@@ -805,17 +839,17 @@ def test_quick_gives_the_guards_answer_for_every_spelling():
         guard = MergeGuard(hass)
         assert guard.ready
         for o in objs:
-            want = guard(o)
-            assert guard.quick(o) == want, (seed, o)
+            want = looked_after(o, guard._kept_keys()) or guard._asked(o)
+            assert guard.looks_after(o) == want, (seed, o)
             trues += want
     assert trues > 500                    # the stores did name a good share of them
 
 
-def test_quick_asks_the_guard_when_a_store_cannot_list_its_keys():
+def test_the_stores_are_asked_one_by_one_when_one_cannot_list_its_keys():
     asked = []
     store = NS(get=lambda k: None)                      # no all(): no quick no
     reg = NS(resolve=lambda k: asked.append(k), get=lambda p: None)
     hass = NS(data={DOMAIN: {"objects": store, "device_registry": reg, "settings": NS(data={}),
                              "calibration": NS(data={}), "model": NS(beacon_positions_m=dict)}})
-    assert MergeGuard(hass).quick({"key": "ble:C4:00:00:00:00:01", "address": "C4:00:00:00:00:01"}) is False
+    assert MergeGuard(hass).looks_after({"key": "ble:C4:00:00:00:00:01", "address": "C4:00:00:00:00:01"}) is False
     assert asked

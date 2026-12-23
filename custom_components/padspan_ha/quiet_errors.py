@@ -432,6 +432,7 @@ presence:poll_coverage_floor
 presence:poll_floor_registry
 presence:poll_held_room_alerts
 presence:poll_interval
+presence:poll_kept_keys
 presence:poll_model_geometry
 presence:poll_path_loss_fits
 presence:poll_pinned_beacons
@@ -684,12 +685,12 @@ snapshot:ibeacon
 snapshot:ingest_policy
 snapshot:label_follow
 snapshot:label_links
+snapshot:lost_found_kept
 snapshot:lost_found_prune
 snapshot:mac_rotation_bridge
 snapshot:merge_guard
 snapshot:nrpa_history_evict
 snapshot:nrpa_history_row
-snapshot:nrpa_linked
 snapshot:nrpa_listed
 snapshot:object_labels
 snapshot:object_labels_cached

@@ -46,6 +46,7 @@ from .const import (
     SHARED_BEACONS_STORE_KEY,
 )
 from .device_detail import is_generated_name
+from .merge_guard import KEYED_SETTINGS
 from .quiet_errors import note as _quiet_error
 
 _LOGGER = logging.getLogger(__name__)
@@ -54,10 +55,10 @@ _STORE = "shared_beacons_store"
 _SAVE_DELAY_S = 5
 # Settings that name a device by its key: who carries it, whom the sidebar's
 # Live Aboard flies to ("beacon:<key>"), "this is me" on the Locate tab, the
-# arrive and leave rules, the saved room list, its model, and the ones left out
-# of tuning.
-_KEYED_SETTINGS = ("atlas_3d_carries", "atlas_3d_director_people", "beacon_group_overrides", "beacon_tune_disabled",
-                   "locate_self_key", "padspan_automations", "room_tag_map")
+# arrive and leave rules, the saved room list, its model, its height, and the
+# ones left out of tuning. One list with the answer to "does someone look after
+# this device" (merge_guard.KEYED_SETTINGS).
+_KEYED_SETTINGS = KEYED_SETTINGS
 
 
 async def async_shared_beacons(hass: HomeAssistant) -> SharedBeacons:
