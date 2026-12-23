@@ -126,6 +126,26 @@ def test_floor_unsure_names_the_rooms_over_or_under_it_the_map_never_measured(sa
     assert said["split"][0]["text"] == "Floor unsure: your calibration points say another floor", "the points' own words stay"
 
 
+def test_the_atlas_tag_card_says_it_under_the_room():
+    """Live Aboard's and the Atlas's tapped tag (live_aboard_tracked.tagCard); a sure one's card is as it was."""
+    if _NODE is None:
+        pytest.skip("node is not installed")
+    js = ("const T = await import(process.argv[1]);"
+          "const o = (x) => ({ key: 'AA:BB', kind: 'ble', user_label: 'Keys', x_m: 1, y_m: 2, floor_id: 'main', room: 'Entry',"
+          "  age_s: 3, sources: [], ...x });"
+          "const card = (x) => { const s = { objects: { list: [o(x)] } }; const tr = T.trackedOf(s)[0];"
+          "  return { unsure: tr.unsure ?? null, lines: T.wantedOf({ model: {}, snapshot: s, tags: true, people: false })"
+          "    .find(w => w.kind === 'beacon').card.lines }; };"
+          "console.log(JSON.stringify({ sure: card({}), blind: card({ placed_by: 'map', floor_split: true,"
+          "  floor_or: [{ floor_id: 'upper', room: 'Office' }] }) }));")
+    r = subprocess.run([_NODE, "--input-type=module", "-e", js, (_WWW / "views" / "live_aboard_tracked.js").as_uri()],
+                       capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert r.returncode == 0, r.stderr[-2000:]
+    got = json.loads(r.stdout.strip().splitlines()[-1])
+    assert got["blind"]["lines"][:2] == ["In Entry", "Floor unsure: Entry or Office"]
+    assert got["sure"]["unsure"] is None and got["sure"]["lines"][1:] == got["blind"]["lines"][2:]
+
+
 def test_the_room_sensor_says_floor_unsure_and_where_else_and_keeps_it_out_of_the_history():
     from custom_components.padspan_ha.sensor import PadSpanAreaSensor
     obj = {"key": "k", "kind": "ble", "room": "Entry", "age_s": 2.0, "x_m": 1.0, "y_m": 1.0, "floor_split": True,
