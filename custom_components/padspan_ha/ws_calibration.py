@@ -30,7 +30,7 @@ from .const import (
 )
 from . import fabric_refresh
 from .ble_enrichment import with_model_maker as _with_model_maker
-from .calibration_store import CalibrationStore, PointsChangeRefused
+from .calibration_store import CalibrationStore, PointsChangeRefused, plan_quality
 from .snapshot_builder import _live_snapshot
 from .quiet_errors import note as _quiet_error
 from .shared_beacons import async_shared_beacons
@@ -214,9 +214,13 @@ async def ws_calibration_get(hass: HomeAssistant, connection, msg) -> None:
     """Return all calibration points and the cached model stats."""
     cal = await _get_cal_store(hass)
     await async_shared_beacons(hass)       # whose points are whose: unpinned_auto reads it
+    ms = hass.data.get(DOMAIN, {}).get(DATA_MAPS)
     connection.send_result(msg["id"], {
         "points": cal.list_points(),
         "model": cal.data.get("model") or {},
+        # Each plan's points checked against each other, the rows Health → Map Calibration Quality shows: Model shows
+        # them under each floor (calibration_store.plan_quality, in metres).
+        "plan_quality": plan_quality(cal.data.get("model"), ms.list_maps() if ms else []),
         # Beside the score above, never instead of it: the same estimators
         # tested on spots they have not seen (heldout.py). Read-only.
         "heldout": _heldout(hass),

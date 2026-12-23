@@ -585,6 +585,36 @@ console.log('ok');
 
 
 @pytest.mark.skipif(_NODE is None, reason="node is not installed")
+def test_rooms_traced_only_on_a_plan_are_drawn_and_a_check_is_filed_in_them(tmp_path):
+    """The owner, 2026-12-23: the verifier drew only the map of the house's rooms, so a room traced on a plan of the
+    floor and not yet put on that map was missing under its radios, and a check there asked which room it was in. It
+    draws the floor's rooms as Calibration does (calibration.js _floorGeo: plan_viewer.js floorRooms), in metres through
+    the plan's placement, never its picture."""
+    pv = json.dumps((_WWW / "views" / "plan_viewer.js").as_uri())
+    _run_node(tmp_path, _HEAD + f"const PV = await import({pv});\n" + _PANEL + r"""
+const html = (P) => { const out = []; const walk = (n) => { if (typeof n === 'string') { if (n.startsWith('<svg')) out.push(n); return; }
+  for (const k of (n && n.kids) || []) walk(k); }; walk(P.draw()); return out.join(''); };
+// Plan m of the upper floor, 10 m by 10 m from the origin, with the Den traced on it (4..8 m across, 0..3 m down): not
+// on the map of the house, where only the Closet is. Radio B (6, 1) is well inside the Den.
+const tf = { origin_x_m: 0, origin_y_m: 0, scale_x_m: 10, scale_y_m: 10, rotation_rad: 0, shear_rad: 0 };
+const maps = [{ id: 'm', name: 'Upper', floor_id: 'upper', room_bounds: { Den: { type: 'poly', points: [[0.4, 0], [0.8, 0], [0.8, 0.3], [0.4, 0.3]] } } }];
+const P = panel({ maps, tfs: { m: tf }, pick: 'B', ads: (n) => ({ perRadio: { B: fresh(-36 - (n % 3)), A: fresh(-70) }, obj: null }) });
+P.h.floorRooms = (c, floorId) => PV.floorRooms(c.state.model, c.state.maps.list, floorId);
+const svg = html(P);
+ok(svg.includes('>Closet</text>') && svg.includes('>Den</text>') && svg.includes('<polygon points="4,0 8,0 8,3 4,3"'), 'den drawn ' + svg);
+ok(!svg.includes('<image'), 'no picture');
+// A check at B is filed under the Den, as Pin & Listen files a tap there, and saved at once.
+await P.press('Start (15 s)');
+const pt = P.log.saved[0];
+ok(pt && pt.room === 'Den' && pt.x_m === 6 && pt.y_m === 1 && pt.floor_id === 'upper', 'saved ' + JSON.stringify(pt) + ' ' + P.all());
+console.log('ok');
+""")
+    cal = (_WWW / "views" / "calibration.js").read_text(encoding="utf-8")
+    assert "phase: tuneLivePhase, planFrac: _planFrac,\n    floorRooms: _floorGeo," in cal
+    assert "return PV.floorRooms(ctx.state.model, ctx.state.maps?.list, floorId);" in cal
+
+
+@pytest.mark.skipif(_NODE is None, reason="node is not installed")
 def test_the_shown_verdict_is_the_saved_points(tmp_path):
     """One rule for the verdict and the stored point: the live evaluation of a set of readings, and radioChecks on the
     point the store makes of them (CalibrationStore._clean_point: the median, the 3-sample gate, masked receivers left

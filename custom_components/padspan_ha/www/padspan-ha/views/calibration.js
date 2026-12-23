@@ -105,6 +105,9 @@ const { agedPoints } = await import(`./aged_points.js${new URL(import.meta.url).
 const PL = await import(`./placed.js${new URL(import.meta.url).search}`);
 // The Cleanup card (cleanup_card.js; group robot): the same card is on the robot's card. Optional: without it, none here.
 const CU = await import(`./cleanup_card.js${new URL(import.meta.url).search}`).catch(() => null);
+// Each plan's points checked against each other, Health → Map Calibration Quality's table (health.js planQualityTable):
+// Model shows it under each floor for that floor's plans. Optional: without it, the floors' drawings and the Summary.
+const HEALTH = await import(`./health.js${new URL(import.meta.url).search}`).catch(() => null);
 
 // The line to show when the snapshot holds no radios or devices (#88).
 // "Switch to Live mode" only when the server really said Sample; Live (or a
@@ -258,6 +261,7 @@ function _radiosTab(ctx, el, cs, calData) {
   }
   return _RV.renderVerifier(ctx, el, cs, calData, {
     findAds: _findBeaconAds, accept: _acceptCalSample, age: _readingAgeS, snap: _recordableSnap, phase: tuneLivePhase, planFrac: _planFrac,
+    floorRooms: _floorGeo,
   });
 }
 
@@ -386,7 +390,12 @@ function _measuredPlans(ctx, floorId) {
  *  metres as "Put it on the map" would write them (plan_viewer.js floorRooms): on a floor partly put on the map, a
  *  tap in a room still on its plan only is in that room. */
 function _floorRooms(ctx, floorId) {
-  return FD.roomShapes(PV.floorRooms(ctx.state.model, ctx.state.maps?.list, floorId), floorId);
+  return FD.roomShapes(_floorGeo(ctx, floorId), floorId);
+}
+
+/** Those rooms as room_geometry_m has them (plan_viewer.js floorRooms): the Radio verifier draws and files by them. */
+function _floorGeo(ctx, floorId) {
+  return PV.floorRooms(ctx.state.model, ctx.state.maps?.list, floorId);
 }
 
 /** A floor's drawing: its rooms (_floorRooms), the drawing's box in metres vb holding every spot of `extra`, vbH (its
@@ -2262,6 +2271,10 @@ function _modelTab(ctx, el, cs, calData) {
           [el("span", { style: "color:#dc2626" }, "┄ "), t("Room confusion (thicker = more often mixed up)")]));
       }
     }
+    // Each plan with points on this floor: its points checked against each other, in metres (calibration_get's
+    // plan_quality, the rows Health shows).
+    const planRows = (calData.plan_quality || []).filter(r => floorPts.some(p => p.map_id === r.map_id));
+    if (planRows.length && HEALTH) floorCard.appendChild(HEALTH.planQualityTable(el, planRows));
 
     wrap.appendChild(floorCard);
   }
