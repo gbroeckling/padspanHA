@@ -250,5 +250,12 @@ export function holdKeys(box, o = {}){
   release.opener = opener;
   return release;
 }
+/** Let go of the ones no longer on the page (their view drawn over or left without closing them: panel.js calls this
+ *  after each swap of its content). Held until the next key or the next one opened, each kept the whole view it sat
+ *  in (a Mapping Atlas card's guide: the old Atlas) and the window's keydown listener. */
+export function prune(){
+  for (let i = stack.length - 1; i >= 0; i--) if (!alive(stack[i])) stack.splice(i, 1);
+  if (!stack.length) stop();
+}
 /** For the tests: how many are held. */
 export const held = () => stack.length;

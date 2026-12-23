@@ -386,3 +386,59 @@ def test_training_diagrams_follow_reduce_motion(gfx_demo, motion):
             assert got["looping"] > 0 and got["resting"] == 0, got
     finally:
         pg.context.close()
+
+
+# ── Pages that run for weeks (graphics review 2026-12-05, item 12, beta G8) ───────────────────────────────────────
+
+def test_mapping_lets_go_of_its_atlas_when_left(gfx_demo):
+    """Left for the Overview, Mapping's Atlas card (some 11k page parts on a real house) stayed in memory for as long as
+    the page stayed open: module-level holders kept the newest card for its surface (lights_map.js's 3D switch, a
+    redraw, the weather overlay sitting in the stage) and the keyboard holder kept a guide box in it
+    (dialog_keys.js). Now, the card left, nothing keeps it: garbage collection takes it."""
+    G = gfx_demo.G
+    pg, errors = G.open_demo(gfx_demo.browser, gfx_demo.base, "page=panel&view=overview")
+    try:
+        pg.wait_for_timeout(2000)
+        G.nav(pg, "Mapping")
+        pg.wait_for_timeout(1000)
+        pg.evaluate("() => { const a = window.__demo.app; a.state.mapsTab = 'lights'; a._scheduleRender(); }")
+        pg.wait_for_timeout(5000)
+        parts = pg.evaluate("""() => { const stage = window.__demo.app.shadowRoot.querySelector('.lv-stage');
+          window.__gfxStage = stage ? new WeakRef(stage) : null; return stage ? stage.querySelectorAll('*').length : 0; }""")
+        assert parts > 200, parts                       # the Atlas was drawn
+        G.nav(pg, "Overview")
+        pg.wait_for_timeout(3000)
+        cdp = pg.context.new_cdp_session(pg)
+        for _ in range(3):
+            cdp.send("HeapProfiler.collectGarbage")
+        kept = pg.evaluate("() => !!window.__gfxStage.deref()")
+        cdp.detach()
+        assert not errors, errors
+        assert not kept, "Mapping's Atlas stage is still held after leaving Mapping"
+    finally:
+        pg.context.close()
+
+
+@needs_node
+def test_keyboard_holders_off_the_page_are_let_go():
+    """dialog_keys.js kept a box that left the page without closing (its view drawn over or left) until the next key
+    or the next box: with it the view it sat in, and the window's keydown listener. prune() (panel.js, after each
+    swap of its content) lets go of them; one still on the page stays."""
+    out = _node("""
+import { pathToFileURL } from 'node:url';
+const { install } = await import(pathToFileURL(%(shim)s).href);
+install(globalThis);
+let listening = 0;
+globalThis.addEventListener = (t) => { if (t === "keydown") listening++; };
+globalThis.removeEventListener = (t) => { if (t === "keydown") listening--; };
+const K = await import(pathToFileURL(%(keys)s).href);
+const gone = document.createElement("div"), here = document.createElement("div");
+gone.isConnected = here.isConnected = true;          // on the page (the shim has no isConnected of its own)
+K.holdKeys(gone, { take: false }); K.holdKeys(here, { take: false });
+const out = { held: K.held(), listening };
+gone.isConnected = false;
+K.prune(); out.afterOne = K.held(); out.stillListening = listening;
+here.isConnected = false;
+K.prune(); out.afterAll = K.held(); out.stopped = listening;
+""" % {"shim": json.dumps(str(_SHIM)), "keys": json.dumps(str(_WWW / "views" / "dialog_keys.js"))})
+    assert out == {"held": 2, "listening": 1, "afterOne": 1, "stillListening": 1, "afterAll": 0, "stopped": 0}, out

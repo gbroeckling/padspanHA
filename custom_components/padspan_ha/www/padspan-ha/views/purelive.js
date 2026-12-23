@@ -1185,6 +1185,9 @@ let _container = null;
 
 export function render(ctx) {
   if (!_container || !_container.isConnected) {
+    // The page left behind is unmounted first: its effects' cleanups run (the map's window mousemove and mouseup
+    // listeners among them), so a Pure Live left and opened again for weeks keeps one set, not one per visit.
+    if (_container) preactRender(null, _container);
     _container = document.createElement("div");
     // Kiosk mode zeroes the .main padding, so there's nothing to bleed into
     _container.style.cssText = ctx.state.kioskMode ? "margin:0;" : "margin:-14px;";

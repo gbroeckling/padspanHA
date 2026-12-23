@@ -11,8 +11,8 @@ house; Chrome's own counters, so Chromium only). Its parts and what each gates:
     G2, looping SVG animations moved from SMIL to CSS, which the compositor runs; as SMIL they ran on
     the main thread every frame: 66 and 143 ms a second on the demo before G2, 9 and 2 after);
   * the listeners on window and document don't grow over a tour of the pages: item 12 (beta G8,
-    pages that run for weeks). Pure Live adds two window listeners per visit today (its cleanup in
-    views/purelive.js never runs), so it is a strict xfail naming G8;
+    pages that run for weeks). Pure Live added two window listeners per visit (its cleanup in
+    views/purelive.js never ran); G8 unmounts the page it leaves behind, so this holds;
   * no endless animation under prefers-reduced-motion on the Overview, the flat Atlas, Pure Live and
     the 3D Atlas (the harness page, the fixture house as it is): neither SMIL nor CSS loops nor a
     requestAnimationFrame loop (three.js's frames, a canvas; gfx_harness.RAF): item 10 (decision D2,
@@ -59,8 +59,6 @@ def test_an_idle_page_stays_idle(gfx_demo, page):
         pg.context.close()
 
 
-@pytest.mark.xfail(strict=True, reason="G8 (item 12, pages that run for weeks): Pure Live adds two window listeners per visit "
-                                       "(its cleanup never runs: render() drops the old container without preactRender(null, old))")
 def test_listeners_do_not_grow_over_a_tour(gfx_demo):
     G = gfx_demo.G
     pg, errors = G.open_demo(gfx_demo.browser, gfx_demo.base, PAGES["overview"], init=G.LISTENERS)

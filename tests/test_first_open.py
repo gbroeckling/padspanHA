@@ -197,5 +197,8 @@ def test_the_later_views_load_after_the_first_draw() -> None:
     assert "_criticalPromise.then(() => {\n        _startDeferredLoads();" not in src
     # _afterFirstDraw: after the view's own draw has gone in, in _renderCurrentView.
     render = code[code.index("  _renderCurrentView(fromPoll){"):]
-    swap = render.index("this.$content.appendChild(frag);\n      this._lastGoodRender = performance.now();\n      this._renderFailCount = 0;\n      _afterFirstDraw();")
+    first = render.index("_afterFirstDraw();")
+    swap = render.rindex("this.$content.appendChild(frag);", 0, first)
+    assert "this._renderFailCount = 0;" in render[swap:first] and len(render[swap:first]) < 400, \
+        "_afterFirstDraw in the swap, right after the new content went in and the render was counted good"
     assert render.index("node = mod.render(this._ctx());") < swap

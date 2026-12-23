@@ -37,7 +37,7 @@ const { ensureLightsRegistry, gatherLights, buildLightsMapCard, buildLightsTable
         isOutdoorFloorId, wireHoverHud, pressRing, HOLD_MS, PRESS_RING_MS,
         captureWholeHouse, applyWholeHouse, layoutTierFor, ensureExactDevices, isExactEntity,
         vacationOptionsOf, vacationEndsText, la3dCannotHere, la3dPlansList, la3dCarryOpenings, peopleShownOn,
-        withoutZigbeeDuplicates } =
+        withoutZigbeeDuplicates, releaseCard } =
   await import(`./lights_map.js${new URL(import.meta.url).search}`);
 // The same Zigbee device in ZHA and Zigbee2MQTT (zigbee_twins.js): the sensor and lock
 // pickers here leave the duplicate copy out. Optional: missing, every copy is offered.
@@ -150,6 +150,12 @@ const RC = await import(`./room_connections.js${new URL(import.meta.url).search}
 //     transform from matched point pairs (see _solvePtAlign).
 //   • _ptAlign.active gates the 5s poll re-render to prevent the side-by-side
 //     panels from being destroyed mid-interaction.
+
+/** Mapping left for another view (panel.js _viewDrawn): its Atlas card ("builder") is off the page, and the
+ *  Atlas module lets go of it (lights_map.js releaseCard). */
+export function leave() {
+  releaseCard("builder");
+}
 
 // ── Main Render Entry Point ──────────────────────────────────────────────────
 // Dispatches to the active tab. Called every 5s by the poll cycle and on

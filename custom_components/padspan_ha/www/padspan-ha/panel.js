@@ -6580,6 +6580,8 @@ class PadSpanHaApp extends HTMLElement {
       // ── Swap: clear old content and append new content atomically ────────
       this.$content.innerHTML = "";
       this.$content.appendChild(frag);
+      // A card or guide in the old content that held the keyboard lets go of it (views/dialog_keys.js prune).
+      if(DIALOG_KEYS && DIALOG_KEYS.prune) DIALOG_KEYS.prune();
       this._lastGoodRender = performance.now();
       this._renderFailCount = 0;
       _afterFirstDraw();

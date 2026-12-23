@@ -3790,10 +3790,12 @@ function buildShapeLegend(el, lights){
 // pointer move. One clock and one set of listeners for the page, on the newest sidebar card's stage; the map still
 // scrolls and pans with its bars hidden. Mapping's map keeps its bars: someone is working there.
 export const BARS_IDLE_MS = 5 * 60 * 1000;
+// The stage is held weakly: a card the page has dropped (the panel's Overview as Atlas, left) is not kept for the
+// clock's sake, with the whole Atlas under it.
 const _bars = { last: Date.now(), stage: null, wired: false, timer: null };
 export function barsQuiet(now, last) { return now - last >= BARS_IDLE_MS; }
 function _barsPaint() {
-  const st = _bars.stage;
+  const st = _bars.stage && typeof _bars.stage.deref === "function" ? _bars.stage.deref() : _bars.stage;
   if (!st || !st.classList || typeof st.classList.toggle !== "function") return;
   st.classList.toggle("lv-quietbars", barsQuiet(Date.now(), _bars.last));
 }
@@ -3807,8 +3809,20 @@ if (typeof document !== "undefined" && document.addEventListener) {
   if (typeof setInterval === "function") { _bars.timer = setInterval(_barsPaint, 30000); if (_bars.timer && _bars.timer.unref) _bars.timer.unref(); }
 }
 function _barsWatch(stage) {
-  _bars.stage = stage;
+  _bars.stage = typeof WeakRef === "function" && stage ? new WeakRef(stage) : stage;
   _barsPaint();
+}
+/** A surface's card has left the page for good (Mapping left: views/maps.js leave). What this module keeps per
+ *  surface for its newest card (the 3D switch, a 3D view waiting to mount, a redraw once a picture lands) and the
+ *  weather overlay sitting in its stage let go of it, so the old Atlas, some 11k page parts, can go. Each was
+ *  replaced only by the next card for that surface, so leaving one kept the last copy for as long as the page stayed
+ *  open. The next card sets each anew; the weather carries on where it was (its state is the slot's, not the
+ *  stage's). */
+export function releaseCard(slot) {
+  const k = String(slot || "atlas");
+  _laWaiting.delete(k); _la3dPickers.delete(k); _abRedraw.delete(k); _forestRedraw.delete(k);
+  if (WX && WX.atlasWeatherSlot) { try { WX.atlasWeatherSlot(k).detach(); } catch (_) { /* nothing mounted */ } }
+  if (_puzzleStage && _puzzleStage.isConnected === false) _puzzleStage = null;
 }
 const _LA_PICK = "padspan_lv_3d_";
 const _la3dPicked = (slot) => { try { return localStorage.getItem(_LA_PICK + slot) === "1"; } catch (_) { return false; } };
