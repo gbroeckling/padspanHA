@@ -10,7 +10,7 @@ identifier-shaped value ever got in.
 
 from __future__ import annotations
 
-from tests.conftest import keep_task
+from tests.conftest import background_task, keep_task
 
 import asyncio
 import json
@@ -50,6 +50,8 @@ _SIG_RPA = "70:81:94:0D:FB:AA"
 def _hass():
     h = MagicMock()
     h.async_create_task = MagicMock(side_effect=keep_task)   # issue #96
+    # The snapshot build is a background task of its own (snapshot_builder._live_snapshot, #118): a real one.
+    h.async_create_background_task = background_task
     settings = SimpleNamespace(data={
         "telemetry_enabled": True,
         "telemetry_install_id": "8f0d0f7e-2c8f-4c8a-9d1c-0f2c3d4e5f60",

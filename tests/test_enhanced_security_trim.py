@@ -576,6 +576,9 @@ def test_stand_ins_survive_a_restart_and_need_no_setting(monkeypatch):
     assert _tf(h, _conn(False), {"k": f"ble:{_MAC1}"}) == before
     h2 = _house(True)                     # a page left open across the restart, before any answer was trimmed
     h2.data[DOMAIN][DATA_SETTINGS].data["followed_addrs"] = [_MAC1]
+    # Learnt from a snapshot build, which runs as Home Assistant runs it (#118).
+    from tests.conftest import background_task, executor_job
+    h2.async_add_executor_job, h2.async_create_background_task = executor_job, background_task
     assert _uf(h2, _conn(False), before["k"]) == (f"ble:{_MAC1}", True)
     # It is no setting: not in the settings, and the Settings screen never sees it.
     assert "secret" not in json.dumps(h.data[DOMAIN][DATA_SETTINGS].data)

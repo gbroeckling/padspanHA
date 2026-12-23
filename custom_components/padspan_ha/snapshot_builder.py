@@ -488,7 +488,7 @@ async def _live_snapshot(hass: HomeAssistant, fresh: bool = False) -> dict:
         try:
             await asyncio.shield(task)
         except Exception:  # noqa: BLE001 — its own caller has the error; this one builds again, after it
-            pass
+            _quiet_error("snapshot:shared_build")
 
 
 async def _built(hass: HomeAssistant) -> dict:

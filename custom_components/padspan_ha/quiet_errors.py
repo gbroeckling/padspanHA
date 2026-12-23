@@ -696,6 +696,7 @@ snapshot:same_label_dedup
 snapshot:saved_room_tags
 snapshot:scanner_health
 snapshot:scanner_offsets
+snapshot:shared_build
 snapshot:snapshot_ttl_s
 snapshot:tasmota
 snapshot:tasmota_read
