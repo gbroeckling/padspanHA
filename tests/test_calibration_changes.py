@@ -163,6 +163,29 @@ async def test_the_undo_list_is_capped_and_a_clear_takes_it(backups):
     assert "undo" not in s.data
 
 
+async def test_two_removals_at_once_keep_one_undo_the_real_one(monkeypatch):
+    """Two "Remove them" landing together (two tabs): the first removes the checks, the second finds nothing left after
+    its backup's wait and keeps no Undo, so the newest Undo is the one that puts the checks back."""
+    import asyncio
+    gate, n = asyncio.Event(), []
+
+    async def slow(hass, note, keys, **kw):
+        n.append(note)
+        await gate.wait()
+        return f"bk_{len(n)}"
+    monkeypatch.setattr(WB, "_auto_backup", slow)
+    s = _store([_pt("cp_a", 1.0, "A"), _pt("cp_b", 2.0, "A"), _pt("cp_hand", 3.0)])
+    both = [asyncio.ensure_future(s.async_change_points("x", by="radio_verifier", delete=["cp_a", "cp_b"],
+                                                       allow=_checks_of("A"))) for _ in range(2)]
+    await asyncio.sleep(0)
+    gate.set()
+    first, second = await asyncio.gather(*both)
+    assert first["removed"] == 2 and first["change_id"]
+    assert second == {"change_id": None, "removed": 0, "moved": 0, "backup_id": "bk_2"}
+    assert [c["id"] for c in s.changes()] == [first["change_id"]]
+    assert (await s.async_undo_change(first["change_id"]))["restored"] == 2
+
+
 def test_the_verifier_changes_points_only_through_the_one_way():
     """Its two commands that change points go through async_change_points (backup and Undo there), and the panel no
     longer removes a check with the plain single delete nor puts one back by saving it again."""

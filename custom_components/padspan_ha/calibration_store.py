@@ -1091,6 +1091,10 @@ class CalibrationStore:
         pts = self.data.get("points") or []
         gone = [copy.deepcopy(p) for p in pts if isinstance(p, dict) and str(p.get("id")) in dels]
         was = {str(p["id"]): [p.get("x_m"), p.get("y_m")] for p in pts if isinstance(p, dict) and str(p.get("id")) in mv}
+        if not gone and not was:
+            # Changed meanwhile by another press (two tabs at once): nothing left to change, so no Undo is kept that
+            # would put nothing back, nor stand before the real change's Undo as the newest.
+            return {"change_id": None, "removed": 0, "moved": 0, "backup_id": backup_id}
         if gone:
             self.data["points"] = [p for p in pts if not (isinstance(p, dict) and str(p.get("id")) in dels)]
         moved, maps = self._set_places(mv)
