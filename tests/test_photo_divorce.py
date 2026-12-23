@@ -23,8 +23,13 @@ statement that the frontend does not use photographs for anything.
 
 from __future__ import annotations
 
+import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
 
 _WWW = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
 _VIEWS = _WWW / "views"
@@ -64,12 +69,12 @@ _PHOTO_TOOLING = {
     "maps.js": "the plan editor — tracing a photo into the fabric",
     # The alignment maths itself. Only the editor should import it.
     "stack_transform.js": "the photo alignment module",
-    # The experimental 2D flat map, lifted out of overview.js. Its subject IS
-    # the photograph: it draws the uploaded plans and lays rooms over them in
-    # image coordinates. That is the sanctioned use — look at the picture when
-    # you ask to look at the picture — and separating it is what finally let
-    # the house view be certified photo-free.
-    "plan_viewer.js": "the plan viewer — shows the uploaded image on request",
+    # The experimental 2D flat map, lifted out of overview.js (separating it is
+    # what let the house view be certified photo-free). It frames a floor by its
+    # plans' placements (stack_transform.mapXform) and draws the rooms traced on
+    # them in that frame. It draws no plan's picture: its Map layer went on
+    # 2026-12-22 (the owner: a picture is for setting up and lining up only).
+    "plan_viewer.js": "the plan viewer — frames a floor by its plans' placements; no picture",
     # Repairs room_bounds entries orphaned on old plans. That IS photo upkeep.
     "manage.js": "repairs orphaned room_bounds on stored plans",
     # The app shell. Its remaining mentions are the model's own state shape,
@@ -92,7 +97,9 @@ _PHOTO_TOOLING = {
 
 # Files that still break the rule. SHRINKS ONLY. Never add to this.
 _QUARANTINE = {
-    "calibration.js",  # refuses to render twice without a photo
+    # Draws no picture and needs none since 2026-12-22, but reads plans' placements: a point's place on its plan
+    # (_planFrac), a floor traced only on its plans (_floorRooms), Tune's and Beacon Tune's plan pins and z_level.
+    "calibration.js",
     "traceback.js",    # refuses to render; derives storeys
     "radio_map.js",    # heatmaps still in photo-fraction space
 }
@@ -249,7 +256,7 @@ _PICTURE_SETUP = {
         "_stack": "Mapping → Line up floors: lining plans up, Point Align and Bake",
         "_roomsTab": "Mapping → Rooms: a plan ghosted at its placement, to judge and fix its alignment",
     },
-    "views/manage.js": {"render": "Manage → Maps: each uploaded plan's file name, to delete an upload"},
+    "views/manage.js": {"_uploadName": "Manage → Maps: an uploaded plan's file name, to say which upload a row deletes"},
     "views/plan_measure.js": {"planFrame": "setting a plan's scale: the plan under the measuring layer"},
     "views/ai_wizard.js": {"textInset": "Let Claude draw your rooms: the printed length it read, cut from the plan, to check"},
     "views/live_aboard_plans.js": {"loadUrls": "Add data via plans: what the AI read on a plan, vetted over that plan"},
@@ -264,12 +271,17 @@ _PICTURE_SETUP = {
     "views/robovac_own.js": {"drawing": "the robovac's own map picture on its card (the owner asked to see it)"},
 }
 
-# The function a line is in: the nearest declaration above it of a named function (any depth), a class method (the
-# panel's class, two spaces in) or a top-level const arrow. Deterministic, so a name here always means one place.
+# The function a line is in: the nearest declaration above it of a named function (any depth), a function expression
+# bound to a name (any depth: `const draw = function (…) {`), the default export (its own name, else "default": an
+# anonymous one is a place of its own, never the function above it), a class method (the panel's class, two spaces
+# in) or a top-level const arrow. Deterministic, so a name here always means one place.
 _DECL = (
     re.compile(r"^\s*(?:export\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\("),
+    re.compile(r"^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?function\b"),
+    re.compile(r"^export\s+default\s+(?:async\s+)?(?:function\b\s*\*?\s*([A-Za-z_$][\w$]*)?|class\b\s*([A-Za-z_$][\w$]*)?"
+               r"|\(|[A-Za-z_$][\w$]*\s*=>)"),
     re.compile(r"^  (?:async\s+)?(?!(?:if|for|while|switch|catch|return)\b)([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*\{\s*$"),
-    re.compile(r"^(?:export\s+)?(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>"),
+    re.compile(r"^(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>"),
 )
 
 
@@ -283,7 +295,7 @@ def _picture_uses(src: str) -> list[tuple[int, str, str]]:
         for rx in _DECL:
             m = rx.match(line)
             if m:
-                fn = m.group(1)
+                fn = next((g for g in m.groups() if g), None) or "default"
                 break
         out += [(n, fn, name) for name, pat in _PICTURE.items() if re.search(pat, line)]
     return out
@@ -311,9 +323,16 @@ def test_the_picture_guard_can_actually_fail():
         assert not [n for n, p in _PICTURE.items() if re.search(p, line)], line
     src = ("function outer(ctx) {\n  const u = ctx.helpers.mapImageUrl(m);\n  function inner() {\n"
            "    return `<image href=\"x\"/>`;\n  }\n}\n// a comment with mapImageUrl\nexport const arrow = (m) => m.image.filename;\n"
-           "class A {\n  async method(x) {\n    return this.image_urls;\n  }\n}\n")
+           "class A {\n  async method(x) {\n    return this.image_urls;\n  }\n}\n"
+           # A function expression bound to a name, at any depth, and a default export, named or not: each its own
+           # place, never the function above it (outer2, which could be an allowed name).
+           "function outer2() {\n  const draw = function (m) {\n    return ctx.helpers.mapImageUrl(m);\n  };\n}\n"
+           "export default function (ctx) {\n  return `<image/>`;\n}\n"
+           "export default async (ctx) => ctx.helpers.mapImageUrl(ctx.m);\n"
+           "export default function named(ctx) {\n  return m.image?.filename;\n}\n")
     assert _picture_uses(src) == [(2, "outer", "mapImageUrl"), (4, "inner", "<image"), (8, "arrow", "image.filename"),
-                                  (11, "method", "image_urls")], _picture_uses(src)
+                                  (11, "method", "image_urls"), (16, "draw", "mapImageUrl"), (20, "default", "<image"),
+                                  (22, "default", "mapImageUrl"), (24, "named", "image.filename")], _picture_uses(src)
 
 
 def test_no_screen_shows_a_plan_picture_outside_setup():
@@ -347,3 +366,55 @@ def test_the_picture_allow_list_names_only_what_uses_a_picture():
         gone += [f"{rel} {fn}()" for fn in fns if fn not in used]
         assert all(isinstance(why, str) and len(why) > 15 for why in fns.values()), rel
     assert not gone, f"these no longer use a plan's picture: take them off _PICTURE_SETUP: {gone}"
+
+
+# ── The picture rule, on what the screens really draw ───────────────────────
+# The checks above read the source. This one renders the screens that drew a plan's picture until 2026-12-22, with
+# every way to a picture's link (ctx.helpers.mapImageUrl, the maps_image_urls and maps_list answers) handing out a
+# sentinel, and searches everything each screen made for it (tests/js/no_plan_pictures.mjs): a screen that reaches a
+# picture by a road the patterns above don't know still fails here. Run against 0.38.370 it finds the picture in every
+# one of them (the flat map's when its Map button is pressed); its control proves it finds one drawn each way.
+_NODE = shutil.which("node")
+_SENTINEL = "PADSPAN-PLAN-PICTURE-SENTINEL"
+
+
+@pytest.fixture(scope="module")
+def drawn() -> dict:
+    if _NODE is None:
+        pytest.skip("node is not installed")
+    r = subprocess.run([_NODE, str(Path(__file__).parent / "js" / "no_plan_pictures.mjs"), str(_WWW), _SENTINEL],
+                       capture_output=True, text=True, encoding="utf-8", timeout=300)
+    lines = [ln for ln in r.stdout.splitlines() if ln.startswith("{")]
+    assert lines, f"the harness itself failed:\n{r.stderr[-3000:]}"
+    return json.loads(lines[-1])
+
+
+def test_no_screen_draws_a_plan_picture_when_rendered(drawn):
+    shown = {k: v for k, v in drawn.items() if k != "control"}
+    assert set(shown) == {"calibration:setup", "calibration:pin", "calibration:roam", "calibration:model", "calibration:radios",
+                          "calibration:pin:traced", "calibration:roam:outline", "settings:scannermap", "overview:flat"}
+    errors = {k: v["error"][:600] for k, v in shown.items() if v["error"]}
+    assert not errors, errors
+    pictures = {k: v["hits"][:3] for k, v in shown.items() if v["hits"]}
+    assert not pictures, f"a plan's picture drawn outside setup and alignment: {pictures}"
+    # ...and each screen really drew its floor (a harness that draws nothing finds nothing).
+    html = {k: v["html"] for k, v in shown.items()}
+    assert "Select which floor you're calibrating." in shown["calibration:setup"]["text"]
+    for k in ("calibration:pin", "calibration:roam", "calibration:model", "calibration:pin:traced"):
+        assert "<svg" in html[k] and "data-cal-point" in html[k], k
+    assert "data-cal-pin" in html["calibration:pin"] and "data-cal-target" in html["calibration:roam"]
+    assert html["calibration:radios"].count("data-radio=") >= 2
+    assert "data-scanner-map" in html["settings:scannermap"] or "data-scanner-estimate" in html["settings:scannermap"]
+    assert "<svg" in html["overview:flat"]
+    # A floor whose rooms are traced on its plan only is drawn from those traces; one with a plan with a scale and no
+    # room yet from that plan's outline: both take points, as with the plan's picture in 0.38.370.
+    assert ">Den</text>" in html["calibration:pin:traced"] and ">Nook</text>" in html["calibration:pin:traced"]
+    assert "data-cal-outline" in html["calibration:roam:outline"] and "data-cal-target" in html["calibration:roam:outline"]
+
+
+def test_the_rendered_picture_check_finds_one(drawn):
+    c = drawn["control"]
+    assert not c["error"] and c["calls"] == 1
+    assert [h.split(" ", 2)[:2] for h in c["hits"]] == [["<div>", "_html:"], ["<img>", "src:"], ["<image>", "@href:"],
+                                                        ["<div>", "style:"]], c["hits"]
+

@@ -687,9 +687,12 @@ EVENTS: frozenset[str] = frozenset({
     # to show (vacation_mode.async_preview).
     "vacation_rule_max_lights", "vacation_anchor_on", "vacation_preview", "vacation_preview_empty",
     # 0.38.177: why a calibration save failed (the floor has no metre scale,
-    # or anything else), and the Calibration tab showing that a floor needs
-    # measuring before points can go on it.
-    "calibration_save_refused_no_scale", "calibration_save_failed_other", "calib_floor_unmeasured",
+    # or anything else). And the Calibration tab showing that a floor can take
+    # no point: no room on the map of the house, none traced on a plan with a
+    # scale, no plan with a scale (calib_floor_no_rooms, 2026-12-22; until then
+    # calib_floor_unmeasured, a plan with no scale, which reports from older
+    # versions still carry: server/telemetry_summary.py says which is which).
+    "calibration_save_refused_no_scale", "calibration_save_failed_other", "calib_floor_no_rooms",
     # 0.38.177: calibration points cleared on purpose (Clear all, one map's
     # Clear) — so a house whose points went to zero can be told apart from one
     # that lost them (health.calibration_points_vanished).

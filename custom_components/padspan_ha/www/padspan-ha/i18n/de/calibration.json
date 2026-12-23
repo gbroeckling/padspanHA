@@ -583,6 +583,12 @@
 "A calibration point is a spot in one of this floor's rooms, in metres. Draw the floor's rooms in Mapping, then come back here.": "Ein Kalibrierpunkt ist eine Stelle in einem Raum dieser Etage, in Metern. Zeichne die Räume der Etage unter Karten und komm dann hierher zurück.",
 "Draw this floor's rooms →": "Räume dieser Etage zeichnen →",
 "Draw this floor's rooms (above) to continue.": "Zeichne die Räume dieser Etage (oben), um weiterzumachen.",
-"Floor's rooms drawn": "Räume der Etage gezeichnet",
-"Select which floor you're calibrating.": "Wähle, welche Etage du kalibrierst."
+"Select which floor you're calibrating.": "Wähle, welche Etage du kalibrierst.",
+"This floor's rooms are traced on the plan but not on the map of your house yet": "Die Räume dieser Etage sind auf dem Grundriss nachgezeichnet, aber noch nicht auf der Karte deines Hauses",
+"Until then, points go on the rooms as traced on the plan. Put them on the map of your house, which the Overview, the Atlas and positioning draw from, in Mapping's set-up (its Finish step).": "Bis dahin kommen Punkte auf die Räume, wie sie auf dem Grundriss nachgezeichnet sind. Setz sie im Einrichtungsassistenten von „Karten“ (Schritt „Abschluss“) auf die Karte deines Hauses, aus der „Übersicht“, Atlas und Positionsbestimmung zeichnen.",
+"A calibration point is a spot in one of the floor's rooms, in metres: put them on the map of your house in Mapping's set-up (its Finish step), then come back here.": "Ein Kalibrierpunkt ist eine Stelle in einem Raum der Etage, in Metern: Setz die Räume im Einrichtungsassistenten von „Karten“ (Schritt „Abschluss“) auf die Karte deines Hauses und komm dann hierher zurück.",
+"Put it on the map →": "Auf die Karte setzen →",
+"Points go where you tap on the outline of the floor's plan, without a room. Draw the floor's rooms in Mapping so each point knows its room.": "Punkte kommen dorthin, wo du auf den Umriss des Grundrisses der Etage tippst, ohne Raum. Zeichne die Räume der Etage unter Karten, damit jeder Punkt seinen Raum kennt.",
+"Floor drawn: its rooms, or a plan with a scale": "Etage gezeichnet: ihre Räume oder ein Grundriss mit Maßstab",
+"{n} of this floor's points have no place in metres": {"one": "1 Punkt dieser Etage hat keinen Ort in Metern", "other": "{n} Punkte dieser Etage haben keinen Ort in Metern"}
 }

@@ -23,11 +23,13 @@ Advanced.
 
 ## Before you start
 
-- **The floor's rooms drawn.** A calibration point is a spot in metres in one of the floor's rooms.
-  Pin & Listen, Roam, Model and the Radio verifier draw each floor whole from its rooms on the map
-  of your house, never a plan's picture (a picture is for setting up and lining up only), and you
-  pick a floor, not a plan. On a floor with no room drawn yet, Calibration says **This floor has no
-  rooms drawn yet**, with **Draw this floor's rooms →**.
+- **The floor's rooms drawn, or a plan with a scale.** A calibration point is a spot in metres on
+  the floor. Pin & Listen, Roam, Model and the Radio verifier draw each floor whole from its rooms
+  on the map of your house, never a plan's picture (a picture is for setting up and lining up only),
+  and you pick a floor, not a plan. Rooms traced on a plan but not yet on the map of your house are
+  drawn as traced, and Calibration says so, with **Put it on the map →**; a plan with a scale and
+  no room yet is drawn as its outline. A floor with neither says **This floor has no rooms drawn
+  yet**, with **Draw this floor's rooms →**.
 - **Rooms and receivers on the map of your house.** Draw the rooms and place the receivers, then
   **Put it on the map** ([chapter 9](09-setup-the-map.md)). Walk a room uses the rooms on the map
   of your house, never the ones drawn only on the picture.
@@ -119,7 +121,7 @@ button at the top of any other Calibration tab, or from Setup's Calibrate step.
    **Save height**. Nothing is collected here. **Skip — positions look fine** moves on.
 2. **Choose your device.** Pick the phone or tag you will carry (**Beacon Device**), the **Floor**
    you are calibrating, and the **Collection Duration**. The later steps stay locked until a device
-   and a floor with its rooms drawn are chosen.
+   and a floor with its rooms drawn (or a plan with a scale) are chosen.
 3. **Walk your home.** A blue crosshair on the floor marks the **Next Target**. Walk there, stand
    still, and choose **I'm Here — Collect**. Stand still for the whole time. The coverage map fills
    in as you go (covered, partly covered, not yet covered), and picks the next spot. **Skip — I'll

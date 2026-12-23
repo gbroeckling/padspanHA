@@ -1016,7 +1016,7 @@ export function helpTexts() { return {
     body: [
       t("Calibration teaches PadSpan what your house sounds like. You carry your phone or a tag to spots around the house, and at each spot PadSpan records how strongly every Bluetooth receiver hears it. These calibration points are what it later compares live signals with, to put people in the right room."),
       t("Calibration is in the main menu in every mode, with the same tabs in Basic and Advanced. It opens on Results: how accurate PadSpan is now, room by room, and the next best thing to do. The easiest way to start is \"🧭 Guided calibration\" (on Results, and at the top of every other tab), which takes you through the steps in order."),
-      t("The floor plan needs a scale first. A calibration point is a spot measured in metres, so on a floor with no scale it can't be saved: the card \"This floor needs a measurement first\" and its \"Measure this floor →\" button take you to measure one distance you know."),
+      t("A calibration point is a spot in metres on the floor's rooms, never on a plan's picture. Rooms traced on a plan but not yet on the map of your house count as traced (\"Put it on the map →\"). A floor with no rooms and no plan with a scale takes none: \"Draw this floor's rooms →\"."),
       t("RESULTS — how accurate it is now, and what to do next. Its ? explains the numbers."),
       t("TUNE — drag each receiver marker on the tilted map to where the receiver is really mounted, then press Save. Click a marker to set its \"Height above floor (m)\" and press \"Save height\" (2.4 m until you change it). It is the same height as on the Receivers page and, in Advanced, in Mapping → Edit → Receivers: change it in one place and the others follow. Tune records no signals."),
       t("BEACON TUNE — pin beacons that stay in one place, so they keep calibrating on their own. Its ? has the details."),
@@ -1048,7 +1048,7 @@ export function helpTexts() { return {
     body: [
       t("\"🧭 Guided calibration\" takes you through calibration one step at a time, using the ordinary tabs. Open it from Results, from the button at the top of any other Calibration tab, or from Setup's Calibrate step."),
       t("1. Check receiver positions (Tune): optional. Drag any receiver marker that isn't where the real receiver is mounted, or press \"Skip — positions look fine\"."),
-      t("2. Choose your device (Beacon and floor): pick the phone or tag you will carry, and the floor. The floor plan needs a scale; if it has none, \"Measure this floor →\" takes you to measure one distance. Steps 3 to 5 stay locked until this is done."),
+      t("2. Choose your device (Beacon and floor): pick the phone or tag you will carry, and the floor. It needs its rooms drawn or a plan with a scale, else see \"Draw this floor's rooms →\". Steps 3 to 5 stay locked until this is done."),
       t("3. Walk your home (Roam): walk to the blue crosshair, stand still and press \"I'm Here — Collect\"; the map then picks the next spot. There is no fixed number, but 10–20 spots spread across the floor is a good aim. To pick the spots yourself, leave the guide and use Pin & Listen."),
       t("4. Compute your model (Model): press \"Compute Model\". \"Est. Accuracy\" shows how far off PadSpan's guess was, on average."),
       t("5. Finish: how many points this floor and the whole house have. \"+ Calibrate another floor\" goes back to step 2 for the next floor, and \"Done\" closes the guide. Outside Basic, \"See detailed quality report →\" opens QA."),

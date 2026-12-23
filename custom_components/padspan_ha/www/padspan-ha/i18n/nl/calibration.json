@@ -583,6 +583,12 @@
 "A calibration point is a spot in one of this floor's rooms, in metres. Draw the floor's rooms in Mapping, then come back here.": "Een kalibratiepunt is een plek in een kamer van deze verdieping, in meters. Teken de kamers van de verdieping bij Kaarten en kom dan hier terug.",
 "Draw this floor's rooms →": "Kamers van deze verdieping tekenen →",
 "Draw this floor's rooms (above) to continue.": "Teken de kamers van deze verdieping (hierboven) om verder te gaan.",
-"Floor's rooms drawn": "Kamers van de verdieping getekend",
-"Select which floor you're calibrating.": "Kies welke verdieping je kalibreert."
+"Select which floor you're calibrating.": "Kies welke verdieping je kalibreert.",
+"This floor's rooms are traced on the plan but not on the map of your house yet": "De kamers van deze verdieping zijn op de plattegrond getekend, maar staan nog niet op de kaart van je huis",
+"Until then, points go on the rooms as traced on the plan. Put them on the map of your house, which the Overview, the Atlas and positioning draw from, in Mapping's set-up (its Finish step).": "Tot dan komen punten op de kamers zoals ze op de plattegrond getekend zijn. Zet ze op de kaart van je huis, waaruit “Overzicht”, de Atlas en de plaatsbepaling tekenen, in de installatiewizard van “Kaarten” (de stap “Afronden”).",
+"A calibration point is a spot in one of the floor's rooms, in metres: put them on the map of your house in Mapping's set-up (its Finish step), then come back here.": "Een kalibratiepunt is een plek in een kamer van de verdieping, in meters: zet de kamers op de kaart van je huis in de installatiewizard van “Kaarten” (de stap “Afronden”) en kom dan hier terug.",
+"Put it on the map →": "Op de kaart zetten →",
+"Points go where you tap on the outline of the floor's plan, without a room. Draw the floor's rooms in Mapping so each point knows its room.": "Punten komen waar je op de omtrek van de plattegrond van de verdieping tikt, zonder kamer. Teken de kamers van de verdieping bij Kaarten, zodat elk punt zijn kamer kent.",
+"Floor drawn: its rooms, or a plan with a scale": "Verdieping getekend: de kamers, of een plattegrond met schaal",
+"{n} of this floor's points have no place in metres": {"one": "1 punt van deze verdieping heeft geen plek in meters", "other": "{n} punten van deze verdieping hebben geen plek in meters"}
 }

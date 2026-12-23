@@ -583,6 +583,12 @@
 "A calibration point is a spot in one of this floor's rooms, in metres. Draw the floor's rooms in Mapping, then come back here.": "Un point d’étalonnage est un endroit dans une pièce de cet étage, en mètres. Dessinez les pièces de l’étage dans Plans, puis revenez ici.",
 "Draw this floor's rooms →": "Dessiner les pièces de cet étage →",
 "Draw this floor's rooms (above) to continue.": "Dessinez les pièces de cet étage (ci-dessus) pour continuer.",
-"Floor's rooms drawn": "Pièces de l’étage dessinées",
-"Select which floor you're calibrating.": "Choisissez l’étage que vous étalonnez."
+"Select which floor you're calibrating.": "Choisissez l’étage que vous étalonnez.",
+"This floor's rooms are traced on the plan but not on the map of your house yet": "Les pièces de cet étage sont tracées sur le plan, mais pas encore sur la carte de votre maison",
+"Until then, points go on the rooms as traced on the plan. Put them on the map of your house, which the Overview, the Atlas and positioning draw from, in Mapping's set-up (its Finish step).": "D’ici là, les points vont sur les pièces telles qu’elles sont tracées sur le plan. Mettez-les sur la carte de votre maison, dont se servent « Aperçu », l’Atlas et le positionnement, dans l’assistant de configuration de « Plans » (son étape « Terminer »).",
+"A calibration point is a spot in one of the floor's rooms, in metres: put them on the map of your house in Mapping's set-up (its Finish step), then come back here.": "Un point d’étalonnage est un endroit dans une pièce de l’étage, en mètres : mettez les pièces sur la carte de votre maison dans l’assistant de configuration de « Plans » (son étape « Terminer »), puis revenez ici.",
+"Put it on the map →": "Mettre sur la carte →",
+"Points go where you tap on the outline of the floor's plan, without a room. Draw the floor's rooms in Mapping so each point knows its room.": "Les points vont là où vous touchez le contour du plan de l’étage, sans pièce. Dessinez les pièces de l’étage dans Plans pour que chaque point connaisse sa pièce.",
+"Floor drawn: its rooms, or a plan with a scale": "Étage dessiné : ses pièces, ou un plan à l’échelle",
+"{n} of this floor's points have no place in metres": {"one": "1 point de cet étage n’a pas de position en mètres", "other": "{n} points de cet étage n’ont pas de position en mètres"}
 }

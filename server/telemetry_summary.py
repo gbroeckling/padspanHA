@@ -682,6 +682,12 @@ _WIZARD_FUNNEL = (
 _RECEIVERS_ROOMS = tuple(f"setup_receivers_rooms:{k}" for k in ("pressed", "undone")) + tuple(f"setup_receivers_placed:{b}" for b in _WIZ_BANDS)
 # The "Next: …" buttons from one step to the next (telemetry.SETUP_NEXT, 2026-11-13).
 _SETUP_NEXT = tuple(f"setup_next:{s}" for s in ("rooms", "floors", "receivers", "phone", "calibration"))
+# Calibration's card for a floor no point can go on (views/calibration.js _noRoomsCard). Its word changed with its
+# meaning (2026-12-22): calib_floor_unmeasured, from older versions, is a floor plan with no metre scale yet (a point
+# placed on it was refused); calib_floor_no_rooms is a floor with no room on the map of the house, none traced on a
+# plan with a scale and no plan with a scale. Never added together: they count different stalls.
+_CALIB_FLOOR = (("calib_floor_unmeasured", "older versions: a floor plan with no scale yet"),
+                ("calib_floor_no_rooms", "no rooms, and no plan with a scale"))
 # "Set this plan's scale now" after Mapping → Upload, and the quiet "No scale yet" line's Measure (telemetry.SCALE_NUDGE_EVENTS).
 _PLAN_UPLOAD = (tuple(f"plan_upload:{k}" for k in ("picked", "no_file", "ok", "bad_picture", "too_large", "failed", "sketch", "pdf", "bad_pdf"))
                 + tuple(f"wizard_draw:{k}" for k in ("name", "no_room", "kept"))
@@ -964,7 +970,8 @@ def mapping_section(rows: dict[tuple[str, str], dict], reports: list[dict]) -> l
     who: dict[str, set] = defaultdict(set)
     for r in reports:
         for k, v in (r.get("usage") or {}).items():
-            if k in _MAPPING_FUNNEL or k in _WIZARD_FUNNEL or k in _RECEIVERS_ROOMS or k in _SCALE_NUDGE or k in _SETUP_NEXT or k in _PLAN_UPLOAD or k in _STARTER_HOUSE:
+            if (k in _MAPPING_FUNNEL or k in _WIZARD_FUNNEL or k in _RECEIVERS_ROOMS or k in _SCALE_NUDGE or k in _SETUP_NEXT
+                    or k in _PLAN_UPLOAD or k in _STARTER_HOUSE or k in dict(_CALIB_FLOOR)):
                 use[k] += v
                 who[k].add(r.get("install_id"))
     out.append("  The Plans tool (events over the window; installs)")
@@ -991,6 +998,9 @@ def mapping_section(rows: dict[tuple[str, str], dict], reports: list[dict]) -> l
     out.append("  Next: from one setup step to the next (events over the window; installs)")
     for k in _SETUP_NEXT:
         out.append(f"    {k:<36} {use[k]:>7}  {len(who[k]):>4} installs")
+    out.append("  Calibration: a floor no point could go on (events over the window; installs)")
+    for k, what in _CALIB_FLOOR:
+        out.append(f"    {k:<36} {use[k]:>7}  {len(who[k]):>4} installs  {what}")
     return out
 
 

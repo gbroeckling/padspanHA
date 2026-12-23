@@ -118,7 +118,7 @@ def test_the_floor_helpers_place_points_by_metres(tmp_path):
                + src[src.index("function _pointInPoly("):])
     views = _CAL.parent
     head = (f"const FD = await import({json.dumps((views / 'robovac_link.js').as_uri())});\n"
-            f"const {{ metresToMapFrac }} = await import({json.dumps((views / 'stack_transform.js').as_uri())});\n"
+            f"const {{ metresToMapFrac, mapFracToMetres }} = await import({json.dumps((views / 'stack_transform.js').as_uri())});\n"
             "const t = (s) => s;\n")
     script = head + helpers + r"""
 const ok = (c, m) => { if (!c) { console.error('FAIL ' + m); process.exit(1); } };
@@ -162,6 +162,25 @@ ok(_planFrac(two, 'A', 'main', 2, 5, 'Den').id === 'A' && _planFrac(two, 'A', 'm
 ok(_planFrac(two, 'C', 'main', 7, 5, 'Pantry').id === 'A', 'the room plan only where it holds the spot');
 // Beyond A and B, only the scan covers it: no plan; the point is saved in metres alone.
 ok(_planFrac(two, 'A', 'main', 25, 5, 'Deck') === null && _planFrac(two, 'S', 'main', -2, 5) === null, 'no plan holds it');
+// A floor whose rooms are traced on its plan only (none on the map of the house) is drawn from those traces, in metres
+// through the plan's placement, the arithmetic "Put it on the map" writes; one with a plan with a scale and no room
+// yet, from that plan's outline, to tap on. Where the house has rooms on a floor, only those.
+const ctx3 = { state: { model: { room_geometry_m: {}, map_transforms: {
+    up: { origin_x_m: 2, origin_y_m: 1, scale_x_m: 10, scale_y_m: 8 }, b: { origin_x_m: 0, origin_y_m: 0, scale_x_m: 6, scale_y_m: 4 } } },
+  maps: { list: [{ id: 'up', floor_id: 'upper', room_bounds: { Den: { type: 'poly', points: [[0, 0], [0.5, 0], [0.5, 0.5]] },
+                                                                Nook: { type: 'circle', cx: 0.5, cy: 0.5, r: 0.1 } } },
+                 { id: 'b', floor_id: 'basement' }, { id: 'x', floor_id: 'basement', room_bounds: { Shed: { type: 'poly', points: [[0, 0], [1, 0], [1, 1]] } } }] } } };
+const T = _floorPlan(ctx3, 'upper', []);
+ok(T.rooms.map(r => r.name).join() === 'Den,Nook' && near(T.rooms[0].poly[1][0], 7) && near(T.rooms[0].poly[2][1], 5)
+   && near(T.rooms[1].circle[0], 7) && near(T.rooms[1].circle[2], 0.9) && T.outline.length === 0, 'traced ' + JSON.stringify(T.rooms));
+ok(_detectRoom(6, 2, T.rb) === 'Den' && _outlineSvg(T, 1) === '', 'traced rooms take the tap');
+// x has no scale: its Shed is not drawn; b's outline is, 6 m by 4 m, inside the drawing's box.
+const O = _floorPlan(ctx3, 'basement', []);
+ok(O.rooms.length === 0 && O.outline.length === 1 && near(O.outline[0][2][0], 6) && near(O.outline[0][2][1], 4)
+   && O.vb[0] < 0 && O.vb[0] + O.vb[2] > 6 && O.vb[1] + O.vb[3] > 4, 'outline ' + JSON.stringify(O));
+ok(_outlineSvg(O, 1).includes('data-cal-outline="1" points="0,0 6,0 6,4 0,4"'), 'outline drawn ' + _outlineSvg(O, 1));
+const ctx4 = { state: { ...ctx3.state, model: { ...ctx3.state.model, room_geometry_m: { Hall: { floor_id: 'upper', points_m: [[0, 0], [3, 0], [3, 3]] } } } } };
+ok(_floorPlan(ctx4, 'upper', []).rooms.map(r => r.name).join() === 'Hall', 'the house first');
 // The house's room scoreboard, for this floor's rooms.
 const rc = { rooms: { Den: { accuracy: 0.5, point_count: 3 }, Kitchen: { accuracy: 0.1, point_count: 4 } },
              confusion_pairs: [{ true_room: 'Den', pred_room: 'Hall', count: 2 }, { true_room: 'Kitchen', pred_room: 'Den', count: 1 }] };
