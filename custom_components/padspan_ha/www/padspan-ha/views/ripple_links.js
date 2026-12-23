@@ -8,8 +8,8 @@
 // padspan_ha/ripple_links); this module only draws them, as the flat map's underlay (iso_lights.js buildIsoSVG
 // opts.underlay): one line a pair, bright while one of its lines senses motion (its binary sensors in Home
 // Assistant, read at each drawing), faint while none does, grey and dotted while none reads; dashed where an end
-// stands only at its room's centre (its switch isn't placed on the map). Nothing on it is pressed, and nothing about
-// who is where is read from it.
+// stands only at a point inside its room (its switch isn't placed on the map). Nothing on it is pressed, and nothing
+// about who is where is read from it.
 //
 //   the switch   the ⋯ list's "Ripple's radio links" (key ripple_links, per screen, off unless ticked; offered only while
 //                Ripple is read); on the classic layout Settings → Atlas → Ripple's radio links (atlas_ripple_enabled).
@@ -47,7 +47,7 @@ const ring = (x, y, r) => Array.from({ length: 10 }, (_v, i) => [x + r * Math.co
 const at = (e) => !!e && Number.isFinite(e.x_m) && Number.isFinite(e.y_m);
 
 /** The underlay for the links the backend drew ({links: [...]}), each in its state now: a line, dashed where an end
- *  is only near (its room's centre) and dotted while it doesn't read, and a dot at each end (filled where placed). */
+ *  is only near (a point inside its room) and dotted while it doesn't read, and a dot at each end (filled where placed). */
 export function underlayOf(data, states){
   const out = [];
   for (const lk of (data && Array.isArray(data.links)) ? data.links : []) {
@@ -64,11 +64,15 @@ export function underlayOf(data, states){
   return out;
 }
 
-/** Why nothing can be drawn (the ⋯ list's line, not set up), or "" while a link can be (or nothing is known yet). */
+/** Why nothing can be drawn (the ⋯ list's line, not set up), or "" while a link can be (or nothing is known yet): by
+ *  the links' own whys (ripple.link_map), the one placing a switch can mend first. */
 export function whyNone(data){
   const links = data && Array.isArray(data.links) ? data.links : null;
   if (!links || links.some(lk => lk && lk.drawn === true)) return "";
   if (!links.length) return t("Ripple has no links to draw yet: its link sensors come with Ripple's firmware 5.0.5 or newer.");
+  const why = new Set(links.map(lk => lk && lk.why));
+  if (why.has("together") && !why.has("unplaced")) return t("No Ripple link can be drawn yet: both switches of a link are in one room and neither is placed on the map, so they stand at one point. Place them on the Atlas to draw its line.");
+  if (why.size === 1 && why.has("floors")) return t("No Ripple link can be drawn: the two switches of each link are on different floors, and a line is drawn only between switches on one floor.");
   return t("No Ripple link can be drawn yet: place the switches at both ends of a link on the map, or put them in a room drawn on it.");
 }
 

@@ -203,9 +203,11 @@ def link_map(lines: list[tuple], devices: Any, entities_of: dict[str, list[str]]
     {"links": [{entities, a, b, floor_id, rooms, drawn, why}], "counts": {LINK_KEYS}}. One link a pair of switches (a,
     the end with the lower address). An end: {name, how: "placed" | "room" (in its area's room: near only) | "none",
     x_m, y_m, floor_id, room}; "room" stands at a point inside the room's outline (plan_geom.inner_point: an L-shaped
-    room's too). drawn: both ends on the map on one floor, apart, with the rooms the line crosses from a to b
-    (room_graph.along); else why: "unplaced" (an end on no map), "floors" (its ends on two floors) or "together" (both
-    ends at one place: two switches of one room, neither placed; rooms names that room)."""
+    room's too), in no other room's outline while it has a part of its own (never a closet drawn inside it, nor on its
+    edge), so House.at names it that room either way and the line starts in the room its end says. drawn: both ends
+    on the map on one floor, apart, with the rooms the line crosses from a to b (room_graph.along); else why:
+    "unplaced" (an end on no map), "floors" (its ends on two floors) or "together" (both ends at one place: two
+    switches of one room, neither placed; rooms names that room)."""
     from . import room_graph as rg  # noqa: PLC0415
     from .const import DEFAULT_FLOOR_ID  # noqa: PLC0415
     from .plan_geom import inner_point  # noqa: PLC0415
@@ -249,8 +251,10 @@ def link_map(lines: list[tuple], devices: Any, entities_of: dict[str, list[str]]
         for eid in eids:
             room = _match_room(areas.get(eid), rooms_lc)
             if room:
-                if room not in inside:
-                    inside[room] = inner_point(house.polys[room][1])
+                if room not in inside:              # a point the room's own, never a closet's drawn inside it
+                    fl = house.floor_of(room)
+                    inside[room] = inner_point(house.polys[room][1],
+                                               holes=[P for r, (f, P) in house.polys.items() if f == fl and r != room])
                 x, y = inside[room]
                 return {"name": name, "how": "room", "x_m": round(x, 3), "y_m": round(y, 3),
                         "floor_id": house.floor_of(room), "room": room}

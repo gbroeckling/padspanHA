@@ -787,9 +787,27 @@ def test_spatial_context_draws_the_floor_chosen_and_asks_for_one_it_has_no_layou
     assert e.value.code == "empty"
 
 
+def test_spatial_context_an_opening_with_no_wall_id_is_on_no_wall_not_on_a_wall_with_none():
+    """Review C6: a wall with no id (or an empty one) is drawn, and an opening with no wallId is on no wall: two missing
+    ids are never a match, so it is left out as bad, not put on that wall."""
+    def doc(openings):
+        lay = _sc_layout()
+        lay["walls"] += [{"points": [[0, 200], [50, 200]]}, {"id": "", "points": [[0, 220], [50, 220]]}]
+        lay["openings"] += openings
+        return json.dumps({"format": PF.SC_FORMAT, "version": 1, "floors": [{"floor_id": "main", "layout": lay}]}).encode()
+    base = PF.parse_plan_file(doc([]), floor_id="main")
+    loose = [{"id": "d7", "type": "door", "x": 25, "y": 200, "width": 17},
+             {"id": "d8", "wallId": None, "type": "door", "x": 25, "y": 200, "width": 17},
+             {"id": "d9", "wallId": "", "type": "window", "x": 25, "y": 220, "width": 17}]
+    got = PF.parse_plan_file(doc(loose), floor_id="main")
+    assert len(got["walls"]) == len(base["walls"]) == 7, "the walls with no id are drawn"
+    assert got["openings"] == base["openings"] and _skipped(got)["bad"] == _skipped(base)["bad"] + 3
+
+
 def test_spatial_context_larger_than_a_house_is_refused_before_its_openings_are_looked_for(monkeypatch):
     """Review C7: as a DXF's, a layout with more walls than a floor of a house, or more of their pieces to go through for
-    its openings than PF._MAX_LOOKS, is refused before any opening is looked for along its wall."""
+    its openings than PF._MAX_LOOKS, is refused before any opening is looked for along its wall. Review C2: counted, not
+    measured, so said as its own (sc_too_many), never as a floor too large at its scale ("Check Set scale")."""
     looked = []
     monkeypatch.setattr(PF.G, "_seg_dist", lambda *a: looked.append(1) or 0.0)
     many = _sc_layout()
@@ -803,7 +821,8 @@ def test_spatial_context_larger_than_a_house_is_refused_before_its_openings_are_
         doc = {"format": PF.SC_FORMAT, "version": 1, "floors": [{"floor_id": "main", "name": "Ground", "layout": lay}]}
         with pytest.raises(PF.PlanFileError) as e:
             PF.parse_plan_file(json.dumps(doc).encode(), floor_id="main")
-        assert e.value.code == "too_large" and str(e.value) == PF.TOO_BIG and not looked
+        assert e.value.code == "too_large" and e.value.why == "sc_too_many" and not looked
+        assert str(e.value) != PF.TOO_BIG and "3,000" in str(e.value) and "scale" not in str(e.value).lower()
     assert PF.parse_plan_file(json.dumps(_sc_doc()).encode(), floor_id="main")["file"] == "spatial_context" and looked
 
 

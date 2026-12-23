@@ -326,6 +326,8 @@ const FILE_WHY = () => ({
   fml_xml: t("This is Floorplanner's older XML form of FML, which PadSpan doesn't read. Export the project again for the newer JSON form."),
   sh3d: t("This is a Sweet Home 3D file. Import it in Mapping → Layout with 📐 Import floorplan."),
   sc_no_scale: t("This floor has no scale in Spatial Context, and no doors to judge one by. Set scale on it in Spatial Context, or type the drawing's width above and read it again."),
+  // Too many walls or wall points, counted: not its size, so its Set scale isn't what to check (SC_CODE.too_big).
+  sc_too_many: t("This floor in Spatial Context has more walls than a floor of a house (3,000 at most), or its doors and windows sit on walls traced with too many points, so it wasn't drawn. Trace its walls there with fewer points."),
   no_card: t("No Easy Floorplan card was found in this file. In the dashboard, edit the card, open its code editor and copy all of it into the file."),
 });
 const FILE_CODE = () => ({

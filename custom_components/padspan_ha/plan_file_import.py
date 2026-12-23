@@ -541,6 +541,11 @@ def _sc_pt(v: Any) -> tuple[float, float] | None:
     return None
 
 
+def _sc_id(v: Any) -> str | None:
+    """A wall's id or an opening's wallId as a key, or None where it has none: a missing id never matches another."""
+    return None if v is None or str(v).strip() == "" else str(v)
+
+
 def _sc_unit_m(scale: Any) -> float | None:
     """Metres a unit from Spatial Context's Set scale (its storage.meters_per_unit), or None where it has none."""
     pts = [_sc_pt(p) for p in _list(scale, "points")] if isinstance(scale, dict) else []
@@ -571,13 +576,15 @@ def parse_spatial_context(doc: dict, *, across_m: float | None = None, level: st
     lay = by_id[chosen]
     out = _Out("spatial_context")
     walls_u: list[tuple[tuple[float, float], tuple[float, float]]] = []
-    wall_pts: dict[str, list[tuple[float, float]]] = {}
+    wall_pts: dict[str | None, list[tuple[float, float]]] = {}     # never a None key: _sc_id
     for w in _list(lay, "walls"):
         pts = [_sc_pt(q) for q in _list(w, "points")] if isinstance(w, dict) else []
         if len(pts) < 2 or None in pts:
             out.skip("bad")
             continue
-        wall_pts[str(w.get("id"))] = pts      # type: ignore[assignment]
+        wid = _sc_id(w.get("id"))
+        if wid is not None:                   # a wall with no id is drawn, and no opening is on it
+            wall_pts[wid] = pts               # type: ignore[assignment]
         walls_u += list(zip(pts, pts[1:]))    # type: ignore[arg-type]
     rooms_u: list[tuple[str | None, list[tuple[float, float]]]] = []
     for r in _list(lay, "rooms"):
@@ -588,17 +595,21 @@ def parse_spatial_context(doc: dict, *, across_m: float | None = None, level: st
         area = str(r.get("area_id") or "")
         rooms_u.append(((area_names or {}).get(area) or str(r.get("name") or "").strip() or None, pts))   # type: ignore[arg-type]
     # Larger than a floor of a house is refused before each opening is looked for along its wall, as a DXF's is: more
-    # walls than MAX_WALLS, or more of their pieces to go through for the openings than _MAX_LOOKS.
+    # walls than MAX_WALLS, or more of their pieces to go through for the openings than _MAX_LOOKS. Counted, not
+    # measured, so its Set scale isn't the cause: said as its own (sc_too_many), never as TOO_BIG (the panel's "Check
+    # Set scale on it there", views/rough_plan.js SC_CODE).
     opens = _list(lay, "openings")
-    if len(walls_u) > MAX_WALLS or sum(len(wall_pts.get(str(o.get("wallId")), ())) for o in opens if isinstance(o, dict)) > _MAX_LOOKS:
-        raise PlanFileError(TOO_BIG, "too_large")
+    if len(walls_u) > MAX_WALLS or sum(len(wall_pts.get(_sc_id(o.get("wallId")), ())) for o in opens if isinstance(o, dict)) > _MAX_LOOKS:
+        raise PlanFileError("This floor in Spatial Context has more walls than a floor of a house (3,000 at most), or its "
+                            "doors and windows sit on walls traced with too many points, so it wasn't drawn. Trace its walls "
+                            "there with fewer points.", "too_large", why="sc_too_many")
     openings_u: list[tuple[str, tuple[float, float], tuple[float, float]]] = []
     doors_u: list[float] = []
     for o in opens:
         kind = o.get("type") if isinstance(o, dict) else None
         c = _sc_pt([o.get("x"), o.get("y")]) if isinstance(o, dict) else None
         wd = _num(o.get("width")) if isinstance(o, dict) else None
-        wp = wall_pts.get(str(o.get("wallId"))) if isinstance(o, dict) else None
+        wp = wall_pts.get(_sc_id(o.get("wallId"))) if isinstance(o, dict) else None
         if kind not in ("door", "window") or c is None or not wd or wd <= 0 or not wp:
             out.skip("bad")
             continue

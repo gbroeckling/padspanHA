@@ -481,6 +481,29 @@ def test_a_switch_not_placed_stands_inside_its_room_even_an_l_shaped_one():
     assert got["links"][0]["rooms"][-1 if got["links"][0]["b"] is end else 0] == "Living Room"
 
 
+def test_a_switch_not_placed_stands_in_its_own_room_never_in_a_closet_drawn_over_its_middle():
+    """Review C1: a closet drawn inside the living room, over its middle and with an edge on a scanline. Live positions
+    name the closet there (innermost), so the switch's end stands in the living room's own part, never in the closet
+    nor on its edge, and the rooms its line crosses end in the living room, as the end says."""
+    from custom_components.padspan_ha import plan_geom as G
+    from custom_components.padspan_ha import room_graph as rg
+    rooms = {**ROOMS_M, "Closet": {"type": "poly", "floor_id": "main", "points_m": [[7.5, 1.5], [8.6, 1.5], [8.6, 2.5], [7.5, 2.5]]}}
+    house = rg.House(rooms, None, None, True)
+    living = house.polys["Living Room"][1]
+    assert house.at("main", *G.inner_point(living)) == "Closet", "the test's closet must hold the room's own inner point"
+    got = R.link_map(_lines()[:1], LINK_DEVICES, LINK_ENTITIES, PLACED, rooms, AREAS_OF, True)
+    lk = got["links"][0]
+    end = {e["name"]: e for e in (lk["a"], lk["b"])}["Living room switch"]
+    assert (end["how"], end["room"]) == ("room", "Living Room") and house.at("main", end["x_m"], end["y_m"]) == "Living Room"
+    assert lk["drawn"] is True and lk["rooms"][-1 if lk["b"] is end else 0] == "Living Room" and "Closet" not in lk["rooms"]
+    assert min(G._edge_dist(end["x_m"], end["y_m"], P) for P in (living, house.polys["Closet"][1])) > 0.5
+    off = R.link_map(_lines()[:1], LINK_DEVICES, LINK_ENTITIES, PLACED, rooms, AREAS_OF, False)["links"][0]
+    assert end in (off["a"], off["b"]), "the same point whichever way live positions name rooms"
+    # The closet's own point: the living room round all of it holds every point, so as with no other room.
+    closet = house.polys["Closet"][1]
+    assert G.inner_point(closet, holes=[living]) == G.inner_point(closet)
+
+
 def test_an_entity_in_an_area_of_its_own_stands_in_that_room():
     """The entity's own area before its device's, as every sensor's room is read (ws_occupancy._entity_area_name)."""
     areas = {**AREAS_OF, "light.living_switch": "Hall"}
@@ -638,7 +661,7 @@ def test_the_overlay_command_is_registered_for_anyone_and_the_atlas_switch_is_of
 @pytest.mark.skipif(_NODE is None, reason="node not installed")
 def test_the_atlas_draws_each_link_in_its_state_now():
     """views/ripple_links.js: a line bright while one of its lines senses motion, faint while none does, grey and dotted
-    while none reads, dashed where an end stands only at its room's centre; a dot at each end, filled where placed."""
+    while none reads, dashed where an end stands only at a point inside its room; a dot at each end, filled where placed."""
     script = (
         "import { pathToFileURL } from 'node:url';"
         f"const m = await import(pathToFileURL({json.dumps(str(_VIEWS / 'ripple_links.js'))}).href);"
@@ -714,9 +737,10 @@ def links_run() -> dict:
     return json.loads(lines[-1])
 
 
-@pytest.mark.parametrize("case", ["draw", "settings"])
+@pytest.mark.parametrize("case", ["draw", "settings", "why"])
 def test_the_links_drawn_on_the_map_and_listed_in_settings(links_run, case):
     """draw: a link with a switch not placed is one dashed line between its ends, drawn by buildIsoSVG on its floor, a
     placed one plain, a dot at each end, nothing for links not drawn. settings: Settings' list says how many can be drawn,
-    each link's rooms in order, and why one can't be (a switch on no map, two floors, both ends in one room)."""
+    each link's rooms in order, and why one can't be (a switch on no map, two floors, both ends in one room). why: the
+    ⋯ list's line while none can be drawn says the links' own reason, never "place the switches" for two floors."""
     assert links_run["cases"].get(case) is True, json.dumps([f for f in links_run["failures"] if f["name"] == case], indent=1)[:4000]

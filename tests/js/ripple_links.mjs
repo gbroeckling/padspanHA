@@ -10,6 +10,8 @@
 //   settings  Settings → Ripple's list of links (views/settings.js _rippleLinksList) against padspan_ha/ripple_links's
 //             answer: how many can be drawn, each link's rooms in order, and why one can't be (a switch on no map, two
 //             floors, both ends in one room)
+//   why       the ⋯ list's line while no link can be drawn (whyNone), by the links' own whys: placing a switch only
+//             where that mends it, never for links whose switches are on two floors
 //
 // usage: ripple_links.mjs <www/padspan-ha dir>
 // prints one JSON line: { cases: {name: ok}, failures: [...] }
@@ -107,6 +109,21 @@ await tryCase("settings", async () => {
   const down = S._rippleLinksList({ actions: { wsCall: async () => { throw new Error("down"); } } }, el);
   await tick(); await tick(); await tick();
   check("settings", none.textContent.includes("firmware 5.0.5") && down.textContent.includes("couldn't be read just now"), [none.textContent, down.textContent]);
+});
+
+await tryCase("why", async () => {
+  const only = (...whys) => ({ links: ANSWER.links.filter(l => whys.includes(l.why)) });
+  const unplaced = RL.whyNone(only("unplaced")), floors = RL.whyNone(only("floors")), together = RL.whyNone(only("together"));
+  // A link drawn: nothing to say. Nothing known yet: nothing. No links: Ripple's firmware.
+  check("why", RL.whyNone(ANSWER) === "" && RL.whyNone(null) === "" && RL.whyNone({ links: [] }).includes("firmware 5.0.5"), RL.whyNone(ANSWER));
+  check("why", /place the switches at both ends of a link on the map/.test(unplaced), unplaced);
+  // Every link on two floors (review C5): that said, never "place the switches" (placing mends none of them).
+  check("why", /different floors/.test(floors) && !/place/i.test(floors), floors);
+  // Both ends in one room, neither placed: placing them is the mend, putting them in a room is not (they are in one).
+  check("why", /in one room/.test(together) && /Place them on the Atlas/.test(together) && !/put them in a room/.test(together), together);
+  // Several: the one placing a switch mends first.
+  check("why", RL.whyNone(only("unplaced", "floors", "together")) === unplaced && RL.whyNone(only("floors", "together")) === together,
+    [RL.whyNone(only("unplaced", "floors", "together")), RL.whyNone(only("floors", "together"))]);
 });
 
 process.stdout.write(JSON.stringify({ cases, failures }) + "\n", () => process.exit(0));

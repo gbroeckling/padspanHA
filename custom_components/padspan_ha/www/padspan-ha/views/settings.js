@@ -3428,8 +3428,8 @@ export function _rippleLinksList(ctx, el){
     }
     const pairs = Number(c.pairs) || links.length;
     body.appendChild(el("div",{}, tn(pairs,
-      "{drawn} of 1 link can be drawn on the Atlas: tick Ripple's radio links in a screen's ⋯ list (on the classic layout, Settings → Atlas → Ripple's radio links). A dashed line has a switch that isn't placed on the map: it stands at its room's centre.",
-      "{drawn} of {n} links can be drawn on the Atlas: tick Ripple's radio links in a screen's ⋯ list (on the classic layout, Settings → Atlas → Ripple's radio links). A dashed line has a switch that isn't placed on the map: it stands at its room's centre.",
+      "{drawn} of 1 link can be drawn on the Atlas: tick Ripple's radio links in a screen's ⋯ list (on the classic layout, Settings → Atlas → Atlas — Mapped Light Control → In the room's card → Ripple's radio links). A dashed line has a switch that isn't placed on the map: it stands at a point inside its room.",
+      "{drawn} of {n} links can be drawn on the Atlas: tick Ripple's radio links in a screen's ⋯ list (on the classic layout, Settings → Atlas → Atlas — Mapped Light Control → In the room's card → Ripple's radio links). A dashed line has a switch that isn't placed on the map: it stands at a point inside its room.",
       { drawn: Number(c.drawn) || 0 })));
     const list = el("ul",{style:"margin:4px 0 0 18px;padding:0"});
     for (const lk of links.slice(0, 40)) {

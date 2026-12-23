@@ -129,6 +129,13 @@ await tryCase("words", async () => {
   big.button().click(); await settle();
   check("words", big.msg() === "This floor is larger than a floor of a house (200 m at most) at its scale in Spatial Context, so it wasn't drawn. Check Set scale on it there.", big.msg());
   const said = [big.msg()];
+  // Too many walls or wall points (review C2): counted, not measured, so its own words, never "Check Set scale".
+  const many = page({ ...one, "padspan_ha/maps_scan_create": () => ({ ok: false, code: "too_large", why: "sc_too_many",
+    message: "This floor in Spatial Context has more walls than a floor of a house (3,000 at most), or its doors and windows sit on walls traced with too many points, so it wasn't drawn. Trace its walls there with fewer points." }) });
+  many.button().click(); await settle();
+  check("words", many.msg().startsWith("This floor in Spatial Context has more walls than a floor of a house (3,000 at most)")
+    && many.msg().endsWith("Trace its walls there with fewer points.") && !/scale/i.test(many.msg()), many.msg());
+  said.push(many.msg());
   // Nothing the server could draw: as Spatial Context's.
   const empty = page({ ...one, "padspan_ha/maps_scan_create": () => ({ ok: false, code: "empty", message: "Nothing to draw: no walls or rooms were found in this file." }) });
   empty.button().click(); await settle();

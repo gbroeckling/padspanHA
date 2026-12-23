@@ -1,4 +1,6 @@
 {
 "Ripple has no links to draw yet: its link sensors come with Ripple's firmware 5.0.5 or newer.": "Ripple n’a pas encore de liaisons à dessiner : ses capteurs de liaison arrivent avec le firmware 5.0.5 de Ripple ou plus récent.",
+"No Ripple link can be drawn yet: both switches of a link are in one room and neither is placed on the map, so they stand at one point. Place them on the Atlas to draw its line.": "Aucune liaison Ripple ne peut encore être dessinée : les deux interrupteurs d’une liaison sont dans une même pièce et aucun n’est placé sur la carte, ils se trouvent donc au même point. Placez-les sur l’Atlas pour dessiner sa ligne.",
+"No Ripple link can be drawn: the two switches of each link are on different floors, and a line is drawn only between switches on one floor.": "Aucune liaison Ripple ne peut être dessinée : les deux interrupteurs de chaque liaison sont à des étages différents, et une ligne n’est dessinée qu’entre des interrupteurs d’un même étage.",
 "No Ripple link can be drawn yet: place the switches at both ends of a link on the map, or put them in a room drawn on it.": "Aucune liaison Ripple ne peut encore être dessinée : placez sur la carte les interrupteurs aux deux bouts d’une liaison, ou mettez-les dans une pièce dessinée dessus."
 }
