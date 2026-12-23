@@ -156,11 +156,12 @@ wirkt sofort, ohne Neustart. Eine Automation, die eines der weggelassenen Attrib
 Entfernungssensor für einen einzelnen Empfänger, bekommt dafür nichts, solange der Schalter an ist.</p>
 <p>Einiges bleibt in Home Assistant selbst, wie es ist, und alle, die angemeldet sind, sehen es weiterhin:</p>
 <ul>
-<li>Die eindeutigen IDs der Entitäten und die Kennungen der Geräte enthalten die PadSpan-ID jedes
-Geräts, nie seinen Schlüssel (den IRK eines Handys, die UUID eines iBeacons), ob der Schalter an
-ist oder aus. Ältere Versionen benannten manche nach dem Schlüssel; der erste Start nach dem Update
-benennt diese um (<a href="/manual/install-update-uninstall/de/#zurück-zu-einer-älteren-version">Kapitel 3</a> sagt,
-was der Weg zurück zu einer älteren Version bewirkt).</li>
+<li>Die eindeutigen IDs der Entitäten und die Kennungen der Geräte, ob der Schalter an ist oder aus.
+Ein Handy, das über seinen privaten Schlüssel (seinen IRK) hinzugefügt wurde, steht darin mit seiner
+PadSpan-ID, nie mit dem Schlüssel; ältere Versionen nahmen den Schlüssel, und der erste Start nach
+dem Update benennt diese um (<a href="/manual/install-update-uninstall/de/#zurück-zu-einer-älteren-version">Kapitel 3</a>
+sagt, was der Weg zurück zu einer älteren Version bewirkt). Die UUID eines iBeacons und eine
+Bluetooth-Adresse bleiben darin, wie sie waren: Das Gerät sendet sie offen aus.</li>
 <li>Die Geräteliste behält die Bluetooth-Adresse und die PadSpan-ID (als Seriennummer) eines
 PadSpan-Geräts.</li>
 <li>Ein Entfernungssensor für einen einzelnen Empfänger ist nach diesem Empfänger benannt, oft nach
@@ -172,7 +173,9 @@ nach ihr heißen dann seine Entitäten.</li>
 </ul>
 <p>Zwei Optionen, die standardmäßig aus sind, liegen ebenfalls außerhalb des Schalters: Eingeschaltet
 sendet <b>MQTT-Veröffentlichung</b> weiterhin Signalstärke und Entfernung jedes Geräts, und
-<b>Tag-Ereignisse bei Raumwechsel</b> bilden die ID jedes Tags aus dem Schlüssel des Geräts.</p>
+<b>Tag-Ereignisse bei Raumwechsel</b> bilden die ID jedes Tags aus dem Schlüssel des Geräts, und so
+zeigt die Tags-Liste von Home Assistant diesen Schlüssel allen, die angemeldet sind, auch den
+privaten Schlüssel (IRK) eines Handys.</p>
 <p>Haushaltsmitglieder können weiter alles andere wie oben ansehen und nutzen und einem Empfänger seinen Raum
 geben (<b>Raum festlegen</b> auf der Karte <b>Wer ist wo</b> der Übersicht, oder <b>Zuweisen</b> unter
 <b>Bluetooth-Funkempfänger</b>), was mit Absicht für alle offen bleibt. Versuchen sie etwas von der

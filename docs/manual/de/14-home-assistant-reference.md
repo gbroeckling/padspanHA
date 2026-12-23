@@ -39,8 +39,10 @@ Adressen und die PadSpan-ID für alle weg, auch für Automationen. Der Zustand u
 Attribute bleiben, nur ein Entfernungssensor für einen einzelnen Empfänger zeigt `unavailable`: Sein
 Zustand ist der Messwert dieses Empfängers in Metern. Ist sie aus, ist jedes Attribut da.
 
-`<device>` steht für den ID-Teil des Geräts, `<id>` für seine PadSpan-ID (`ps_` und 12 Buchstaben und
-Ziffern; nie der Schlüssel des Geräts, etwa der IRK eines Handys), `<receiver>` für den Empfänger, wie
+`<device>` steht für den ID-Teil des Geräts, `<id>` für die ID, unter der seine Entitäten laufen (bei
+einem Handy, das über seinen privaten Schlüssel hinzugefügt wurde, seine PadSpan-ID, `ps_` und 12
+Buchstaben und Ziffern, nie der Schlüssel; bei einem iBeacon seine UUID, Major und Minor; bei einem
+anderen Gerät seine PadSpan-ID oder seine Bluetooth-Adresse), `<receiver>` für den Empfänger, wie
 PadSpan ihn nennt, und `<sub-zone>` für den Namen der Teilzone.
 
 ## Entitäten

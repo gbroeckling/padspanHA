@@ -457,17 +457,55 @@ def test_the_card_says_what_the_entities_carry_and_what_stays_in_home_assistant(
     assert "The entities PadSpan makes in Home Assistant, for everyone, automations too: their attributes leave out" in card
     assert "Their state stays: the room, or the distance to the nearest receiver. A distance sensor for one receiver " \
            "shows unavailable" in card
-    # What it leaves as it is, said plainly: the ids (the PadSpan ID, never a key), the device list, the receivers'
-    # sensors, a follow with no name, the history kept, and MQTT and the tags.
+    # What it leaves as it is, said plainly: the ids (an iBeacon's id and an address as before, never a phone's IRK:
+    # the owner's choice of 2026-12-23, phones' keys only), the device list, the receivers' sensors, a follow with no
+    # name, the history kept, and MQTT and the tags, whose ids show the device's key in Home Assistant's Tags list.
     for words in ("What everyone signed in to Home Assistant still sees:",
-                  "Entity unique IDs and device identifiers, which hold each device's PadSpan ID, never its key (such as "
-                  "a phone's IRK)",
+                  "Entity unique IDs and device identifiers: an iBeacon's ID or a Bluetooth address as before, which the "
+                  "device broadcasts openly, but never a phone's private key (its IRK), as a phone goes by its PadSpan ID",
                   "The device list, which keeps each device's Bluetooth address and PadSpan ID",
                   "A distance sensor for one receiver, named after that receiver, often by its address",
                   "A device followed with no name of its own, labelled with its address",
                   "stays there until it is purged (10 days unless set otherwise)",
-                  "MQTT Publishing and Room-change tag events, both off by default, are outside it too"):
+                  "MQTT Publishing and Room-change tag events, both off by default, are outside it too",
+                  "Home Assistant's Tags list shows each Room-change tag under the device's key, a phone's private key "
+                  "(IRK) too"):
         assert words in card, words
+
+
+# Which ids hold what, in each place that says it (the owner's choices of 2026-12-23): only a phone's private key
+# leaves the ids, an iBeacon's and an address stay as they were, and the Room-change tags still show the key.
+_IDS_WORDS = {
+    "changelog.d/enhanced-security-entities.md": (
+        "Only phones' private keys move: an iBeacon's UUID and a Bluetooth address stay in the IDs as they were",
+        "Home Assistant's Tags list shows each tag under the device's key, a phone's private key (IRK) too",
+        "For a phone added by its private key, it makes a second set of entities"),
+    "docs/manual/03-install-update-uninstall.md": (
+        "Only phones' private keys move: an iBeacon's UUID and a Bluetooth address stay in the IDs as they were",
+        "For a phone added by its private key it makes a second set of entities"),
+    "docs/manual/de/03-install-update-uninstall.md": (
+        "Nur die privaten Schlüssel von Handys ändern sich: Die UUID eines iBeacons und eine Bluetooth-Adresse "
+        "bleiben in den IDs, wie sie waren",
+        "Für ein Handy, das über seinen privaten Schlüssel hinzugefügt wurde, legt sie einen zweiten Satz Entitäten an"),
+    "docs/manual/21-users-and-security.md": (
+        "An iBeacon's UUID and a Bluetooth address stay in them as they were",
+        "Home Assistant's Tags list shows that key to everyone signed in, a phone's private key (IRK) too"),
+    "docs/manual/de/21-users-and-security.md": (
+        "Die UUID eines iBeacons und eine Bluetooth-Adresse bleiben darin, wie sie waren",
+        "zeigt die Tags-Liste von Home Assistant diesen Schlüssel allen, die angemeldet sind, auch den privaten "
+        "Schlüssel (IRK) eines Handys"),
+    "SECURITY.md": ("Entity unique IDs and device identifiers never hold a phone's private key (IRK)",
+                    "which Home Assistant's Tags list shows to every signed-in user, a phone's IRK too"),
+    "docs/GETTING_STARTED.md": ("never hold a phone's private key (IRK",
+                                "which Home Assistant's Tags list shows to everyone signed in, a phone's IRK too"),
+}
+
+
+@pytest.mark.parametrize("name", list(_IDS_WORDS))
+def test_each_doc_says_only_a_phone_s_key_leaves_the_ids_and_the_tags_still_show_keys(name):
+    text = " ".join((ROOT / name).read_text(encoding="utf-8").split())
+    for words in _IDS_WORDS[name]:
+        assert words in text, (name, words)
 
 
 # The Entity Type Library's cards (manage.js), by the class each describes.

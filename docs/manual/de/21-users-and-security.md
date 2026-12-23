@@ -101,11 +101,12 @@ Entfernungssensor für einen einzelnen Empfänger, bekommt dafür nichts, solang
 
 Einiges bleibt in Home Assistant selbst, wie es ist, und alle, die angemeldet sind, sehen es weiterhin:
 
-- Die eindeutigen IDs der Entitäten und die Kennungen der Geräte enthalten die PadSpan-ID jedes
-  Geräts, nie seinen Schlüssel (den IRK eines Handys, die UUID eines iBeacons), ob der Schalter an
-  ist oder aus. Ältere Versionen benannten manche nach dem Schlüssel; der erste Start nach dem Update
-  benennt diese um ([Kapitel 3](03-install-update-uninstall.md#zurück-zu-einer-älteren-version) sagt,
-  was der Weg zurück zu einer älteren Version bewirkt).
+- Die eindeutigen IDs der Entitäten und die Kennungen der Geräte, ob der Schalter an ist oder aus.
+  Ein Handy, das über seinen privaten Schlüssel (seinen IRK) hinzugefügt wurde, steht darin mit seiner
+  PadSpan-ID, nie mit dem Schlüssel; ältere Versionen nahmen den Schlüssel, und der erste Start nach
+  dem Update benennt diese um ([Kapitel 3](03-install-update-uninstall.md#zurück-zu-einer-älteren-version)
+  sagt, was der Weg zurück zu einer älteren Version bewirkt). Die UUID eines iBeacons und eine
+  Bluetooth-Adresse bleiben darin, wie sie waren: Das Gerät sendet sie offen aus.
 - Die Geräteliste behält die Bluetooth-Adresse und die PadSpan-ID (als Seriennummer) eines
   PadSpan-Geräts.
 - Ein Entfernungssensor für einen einzelnen Empfänger ist nach diesem Empfänger benannt, oft nach
@@ -117,7 +118,9 @@ Einiges bleibt in Home Assistant selbst, wie es ist, und alle, die angemeldet si
 
 Zwei Optionen, die standardmäßig aus sind, liegen ebenfalls außerhalb des Schalters: Eingeschaltet
 sendet **MQTT-Veröffentlichung** weiterhin Signalstärke und Entfernung jedes Geräts, und
-**Tag-Ereignisse bei Raumwechsel** bilden die ID jedes Tags aus dem Schlüssel des Geräts.
+**Tag-Ereignisse bei Raumwechsel** bilden die ID jedes Tags aus dem Schlüssel des Geräts, und so
+zeigt die Tags-Liste von Home Assistant diesen Schlüssel allen, die angemeldet sind, auch den
+privaten Schlüssel (IRK) eines Handys.
 
 Haushaltsmitglieder können weiter alles andere wie oben ansehen und nutzen und einem Empfänger seinen Raum
 geben (**Raum festlegen** auf der Karte **Wer ist wo** der Übersicht, oder **Zuweisen** unter

@@ -309,12 +309,16 @@ script or automation a member starts runs as that member, so it is refused too w
   - `linked_entities`: a device's Home Assistant entity ids; Bermuda's spell the device's MAC;
   - `device.device_id`: the Home Assistant device a PadSpan object belongs to (its registry entry has
     the connections above);
-  - a Companion App phone's `entity_id`, whose state is its BLE Transmitter id (`UUID-major-minor`).
+  - a Companion App phone's `entity_id`, whose state is its BLE Transmitter id (`UUID-major-minor`);
+  - the entity registry's `unique_id`s and the devices' identifiers for an iBeacon (its UUID) and a
+    device known by its address (its MAC), which the device broadcasts openly.
 
-  The entity registry's `unique_id`s and the devices' identifiers are no longer among them: in every house,
-  whatever the switch, they hold the device's PadSpan ID, never its key (entity_identity.stable_uid_key;
-  move_to_padspan_ids renamed the ones an older version made from a key, an IRK phone's
-  `padspan_ha__irk_<hex>__tracker` among them).
+  A phone's IRK is no longer in a `unique_id` or a device identifier: in every house, whatever the
+  switch, a phone added by its key goes by its PadSpan ID there (entity_identity.MOVED_KINDS, IRKs only;
+  move_to_padspan_ids renamed the ones an older version made from the key,
+  `padspan_ha__irk_<hex>__tracker` among them). With Room-change tag events on, each tag's id is made
+  from the device's key (tag_integration._sanitize_tag_id), and Home Assistant's Tags list shows it to
+  every signed-in user, a phone's IRK too.
 - **Receiver names.** A receiver named the Shelly way, `shellyplus1pm-a8032abcdef0`, carries its own
   MAC in the name with neither separators nor a colon before it, so the trim leaves that name as it
   is (a receiver's MAC, not a person's device); the same MAC written with colons beside it is hidden.

@@ -31,11 +31,13 @@ from .quiet_errors import note as _quiet_error
 
 _LOGGER = logging.getLogger(__name__)
 
-# The kinds of key no entity or device of PadSpan's is named after any more: a phone's IRK, an iBeacon's id, a
-# Bluetooth address with or without its "ble:", a Bermuda entity's. Each goes by its thing's PadSpan ID instead (the
-# owner's choice, 2026-12-22). The one place that says which: stable_uid_key names new entities by it,
-# move_to_padspan_ids renames old ones and their devices by it, and alternates_of finds what was renamed.
-MOVED_KINDS = ("irk", "ibeacon", "ble", "mac", "entity")
+# The kinds of key no entity or device of PadSpan's is named after any more, each going by its thing's PadSpan ID
+# instead: a phone's private key, its IRK, only (the owner's choice, 2026-12-23, "Phones' keys only"). An iBeacon's
+# id, a Bluetooth address and a Bermuda entity's key stay as they were: a device broadcasts them openly. The others
+# this module reads are "ibeacon", "ble", "mac" and "entity". The one place that says which: stable_uid_key names new
+# entities by it, move_to_padspan_ids renames old ones and their devices by it, and alternates_of finds what was
+# renamed.
+MOVED_KINDS = ("irk",)
 # Kinds whose key is already a stable identity, most stable first.
 _PREFERRED = ("irk:", "ibeacon:")
 # The keys an older version named their entities after as they are (stable_uid_key, for a kind not moved).

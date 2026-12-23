@@ -153,9 +153,15 @@ def test_a_bermuda_entity_never_names_a_new_tracker():
 
 
 # ── Named after the PadSpan ID, never the key (entity_identity.move_to_padspan_ids) ──────────────────────────────
-# The owner's choice (2026-12-22): every signed-in user reads unique_ids and device identifiers, and a phone added by
-# its key had its IRK in them. As the device list loads, each label entity an older version named after a key goes by
-# the thing's PadSpan ID; only those hidden ids change. tests_ha/test_padspan_ids.py does it in a real Home Assistant.
+# The owner's choice (2026-12-22, phones' keys only from 2026-12-23): every signed-in user reads unique_ids and device
+# identifiers, and a phone added by its key had its IRK in them. As the device list loads, each label entity an older
+# version named after an IRK goes by the thing's PadSpan ID; only those hidden ids change. An iBeacon's id, an address
+# and a Bermuda entity's key stay as they were: a device broadcasts them openly. A test of the rule itself, whatever
+# the kinds moved, runs with every kind moved too (_EVERY_KIND). tests_ha/test_padspan_ids.py does it in a real Home
+# Assistant.
+
+# Every kind of key entity_identity reads, for the tests of a rule that holds whichever kinds are moved.
+_EVERY_KIND = ("irk", "ibeacon", "ble", "mac", "entity")
 
 _HEX = "0123456789abcdef0123456789abcdef"            # a made-up IRK
 _PHONE, _TAG, _KEYS = "ps_aaaaaaaaaaa1", "ps_aaaaaaaaaaa2", "ps_aaaaaaaaaaa3"
@@ -240,13 +246,16 @@ _OLD = [("device_tracker.phone", f"padspan_ha__irk_{_HEX}__tracker"),
 
 def test_an_old_registry_moves_to_the_padspan_ids_once_and_keeps_everything_else(monkeypatch):
     ents, devs, run = _move(monkeypatch, _OLD, devices={"d1": {(DOMAIN, f"irk:{_HEX}")}, "d2": {(DOMAIN, _TAG)},
-                                                         "occ": {(DOMAIN, "padspan_occupancy")}})
+                                                         "occ": {(DOMAIN, "padspan_occupancy")},
+                                                         "d3": {(DOMAIN, "ibeacon:u:1:2")}})
     before = {eid: dict(vars(e)) for eid, e in ents.entities.items()}
-    assert run() == {"renamed": 5, "aside": 0, "devices": 1}
+    assert run() == {"renamed": 2, "aside": 0, "devices": 1}
     assert ents.uids() == {
         "device_tracker.phone": f"padspan_ha__{_PHONE}__tracker", "sensor.phone_area": f"padspan_ha__{_PHONE}__area",
-        "sensor.phone_distance_kitchen": f"padspan_ha__{_PHONE}__dist__proxy_kitchen",
-        "sensor.tag_distance": f"padspan_ha__{_TAG}__distance", "sensor.keys_area": f"padspan_ha__{_KEYS}__area",
+        # An iBeacon's id, an address and a Bermuda entity's key: as they were.
+        "sensor.phone_distance_kitchen": "padspan_ha__ibeacon_u_1_2__dist__proxy_kitchen",
+        "sensor.tag_distance": "padspan_ha__ble_AA_BB_CC_DD_EE_01__distance",
+        "sensor.keys_area": "padspan_ha__entity_sensor.keys__area",
         "sensor.padspan_occupancy_occupancy": "padspan_ha__occupancy_estimate",       # not a label's: as it was
         "sensor.padspan_couch_who": "padspan_ha__subzone__sz_1__who"}
     for eid, e in ents.entities.items():          # the entity_id, name, icon, area, hidden and the rest: unchanged
@@ -254,6 +263,7 @@ def test_an_old_registry_moves_to_the_padspan_ids_once_and_keeps_everything_else
             {k: v for k, v in before[eid].items() if k != "unique_id"}
     assert devs.devices["d1"].identifiers == {(DOMAIN, _PHONE)}
     assert devs.devices["occ"].identifiers == {(DOMAIN, "padspan_occupancy")}
+    assert devs.devices["d3"].identifiers == {(DOMAIN, "ibeacon:u:1:2")}
     assert _HEX not in str(ents.uids()) + str([d.identifiers for d in devs.devices.values()])
     # A second run finds nothing to do.
     after = ents.uids()
@@ -263,13 +273,12 @@ def test_an_old_registry_moves_to_the_padspan_ids_once_and_keeps_everything_else
 
 def test_a_thing_no_longer_saved_goes_by_the_id_worked_out_from_its_key(monkeypatch):
     """Its device was deleted from PadSpan's list: its entity is not provided any more, and its IRK still leaves the
-    id, for the PadSpan ID stable_uid_key would name the thing after if it came back. A Bermuda entity's key too: an
-    entity id has no ":" of its own, so its key is read back from the unique_id as it was spelt."""
+    id, for the PadSpan ID stable_uid_key would name the thing after if it came back. A Bermuda entity's key stays."""
     from custom_components.padspan_ha.device_registry import key_padspan_id
     ents, devs, run = _move(monkeypatch, _OLD[:1] + _OLD[4:5], devices={"d1": {(DOMAIN, f"irk:{_HEX}")}}, saved={})
-    assert run()["renamed"] == 2
+    assert run()["renamed"] == 1
     assert ents.uids() == {"device_tracker.phone": f"padspan_ha__{key_padspan_id(f'irk:{_HEX}')}__tracker",
-                           "sensor.keys_area": f"padspan_ha__{key_padspan_id('entity:sensor.keys')}__area"}
+                           "sensor.keys_area": "padspan_ha__entity_sensor.keys__area"}
     assert devs.devices["d1"].identifiers == {(DOMAIN, key_padspan_id(f"irk:{_HEX}"))}
     # And one named after that worked-out ID before it was saved moves to the saved one once it is.
     ents2, _devs2, run2 = _move(monkeypatch, [("device_tracker.phone", ents.uids()["device_tracker.phone"])])
@@ -278,8 +287,11 @@ def test_a_thing_no_longer_saved_goes_by_the_id_worked_out_from_its_key(monkeypa
 
 def test_a_saved_key_whose_spelling_reads_back_wrong_goes_by_its_own_device(monkeypatch):
     """uid_safe turns a " " or "/" into "_" too, so a key that held one reads back with ":" there. A saved key spelt
-    as the unique_id spells it is that key's, as the platforms find it (alternates_of, by the key itself)."""
+    as the unique_id spells it is that key's, as the platforms find it (alternates_of, by the key itself). An IRK has
+    neither, so this is the rule with every kind moved."""
+    from custom_components.padspan_ha import entity_identity as EI
     from custom_components.padspan_ha.entity_identity import alternates_of
+    monkeypatch.setattr(EI, "MOVED_KINDS", _EVERY_KIND)
     key = "ble:name:hall tag"
     ents, _devs, run = _move(monkeypatch, [("sensor.hall_tag_area", "padspan_ha__ble_name_hall_tag__area")],
                              saved={_TAG: [key]})
@@ -303,11 +315,11 @@ def test_back_from_an_older_version_its_second_entity_is_set_aside_not_deleted(m
 
 
 def test_two_old_entries_for_one_entity_keep_the_one_without_a_number(monkeypatch):
-    """The phone's IRK and its iBeacon key are on one saved device, and an older version named a tracker after
-    each: the one with the shortest entity_id takes the PadSpan ID (as pick_uid_key keeps it)."""
+    """The phone's IRK is saved twice on its device, in two cases, and an older version named a tracker after each:
+    the one with the shortest entity_id takes the PadSpan ID (as pick_uid_key keeps it)."""
     rows = [("device_tracker.phone_3", f"padspan_ha__irk_{_HEX}__tracker"),
-            ("device_tracker.phone", "padspan_ha__ibeacon_u_1_2__tracker")]
-    ents, _devs, run = _move(monkeypatch, rows)
+            ("device_tracker.phone", f"padspan_ha__irk_{_HEX.upper()}__tracker")]
+    ents, _devs, run = _move(monkeypatch, rows, saved={_PHONE: [f"irk:{_HEX}", f"irk:{_HEX.upper()}"]})
     assert run()["renamed"] == 1
     assert ents.uids() == {"device_tracker.phone": f"padspan_ha__{_PHONE}__tracker",
                            "device_tracker.phone_3": f"padspan_ha__{_PHONE}__tracker__2"}
@@ -325,10 +337,10 @@ def test_a_device_whose_padspan_id_another_device_holds_loses_its_key_all_the_sa
     devices = {"new": {(DOMAIN, _PHONE)}, "old": {(DOMAIN, f"irk:{_HEX}"), (DOMAIN, "ps_000000000009")},
                "bare": {(DOMAIN, "ibeacon:u:1:2")}, "bare irk": {(DOMAIN, f"irk:{_HEX}")}}
     _ents, devs, run = _move(monkeypatch, [], devices=devices)
-    assert run() == {"renamed": 0, "aside": 0, "devices": 3}
+    assert run() == {"renamed": 0, "aside": 0, "devices": 2}
     assert devs.devices["old"].identifiers == {(DOMAIN, "ps_000000000009")}
-    assert devs.devices["bare"].identifiers == {(DOMAIN, f"{_PHONE}__2")}
-    assert devs.devices["bare irk"].identifiers == {(DOMAIN, f"{_PHONE}__3")}
+    assert devs.devices["bare irk"].identifiers == {(DOMAIN, f"{_PHONE}__2")}
+    assert devs.devices["bare"].identifiers == {(DOMAIN, "ibeacon:u:1:2")}       # an iBeacon's id: as it was
     assert devs.devices["new"].identifiers == {(DOMAIN, _PHONE)}
     assert run() == {"renamed": 0, "aside": 0, "devices": 0}
 
@@ -357,8 +369,11 @@ def test_a_key_saved_twice_in_two_cases_goes_by_the_device_the_snapshot_names_it
     """The label store held a beacon's key in capitals too (IBEACON:...), and the start's backfill saved that as a
     device of its own under another name. The snapshot finds the beacon's own device by its key (stable_uid_key,
     dev_reg.resolve), so its entities go by that one, never the other: else the next poll makes new ones beside them
-    (the real Home Assistant upgrade test caught it, sensor.example_companion_area)."""
+    (the real Home Assistant upgrade test caught it, sensor.example_companion_area). With every kind moved: an
+    iBeacon's id stays now, and the rule is the same for any kind."""
+    from custom_components.padspan_ha import entity_identity as EI
     from custom_components.padspan_ha.entity_identity import stable_uid_key
+    monkeypatch.setattr(EI, "MOVED_KINDS", _EVERY_KIND)
     saved = {_PHONE: ["ibeacon:u:1:2"], _TAG: ["IBEACON:U:1:2"]}
     ents, _devs, run = _move(monkeypatch, [("device_tracker.beacon", "padspan_ha__ibeacon_u_1_2__tracker"),
                                            ("sensor.beacon_area", "padspan_ha__IBEACON_U_1_2__area")], saved=saved)
@@ -375,8 +390,8 @@ def test_a_key_saved_twice_in_two_cases_goes_by_the_device_the_snapshot_names_it
 # The snapshot names a thing's device by its key, its address, its canonical id, then any address it has used
 # (snapshot_builder._registry_ids). For each way, in a house the previous version (0.38.370) ran, perhaps more than
 # once with the thing shown another way: this version renames (move_to_padspan_ids) and starts. The same entity_ids
-# are live, none is made beside them, and no key of a kind it moves is left in a label's unique_id. With every kind
-# of key moved, and with IRKs only (entity_identity.MOVED_KINDS, the one place that says which).
+# are live, none is made beside them, and no key of a kind it moves is left in a label's unique_id. With IRKs only, as
+# shipped, and with every kind of key moved (entity_identity.MOVED_KINDS, the one place that says which).
 
 _IRK_KEY, _ADDR = f"irk:{_HEX}", "5A:11:22:33:44:55"
 _BEACON, _BEACON_ADDR = "ibeacon:u:1:2", "C1:22:33:44:55:66"
@@ -495,7 +510,7 @@ def _start(monkeypatch, ents, saved, things, previous):
     return runs, reg
 
 
-@pytest.mark.parametrize("kinds", [None, ("irk",)], ids=["every kind moved", "IRKs only"])
+@pytest.mark.parametrize("kinds", [None, _EVERY_KIND], ids=["IRKs only, as shipped", "every kind moved"])
 @pytest.mark.parametrize("way", list(_WAYS))
 def test_the_entities_live_before_the_update_are_live_after_it(monkeypatch, way, kinds):
     from custom_components.padspan_ha import entity_identity as EI
@@ -510,7 +525,12 @@ def test_the_entities_live_before_the_update_are_live_after_it(monkeypatch, way,
     monkeypatch.setattr(dr, "async_get", lambda h: _Devs({}), raising=False)
     monkeypatch.setattr(ep, "async_get_platforms", lambda h, d: [], raising=False)
     saved, things = _WAYS[way][-1]
+    old = ents.uids()
     EI.move_to_padspan_ids(MagicMock(data={}), _padspan_list(saved))
+    for eid, uid in old.items():                  # a key of a kind not moved: its unique_id as it was
+        key = EI._key_of(uid.split("__")[1])
+        if key and not EI.moved(key):
+            assert ents.uids()[eid] == uid, (eid, uid)
     after, _reg = _start(monkeypatch, ents, saved, things, previous=False)
     assert after == before
     assert set(ents.entities) == made, "made beside them: " + str(sorted(set(ents.entities) - made))
@@ -609,7 +629,10 @@ def test_after_a_start_without_the_device_list_the_next_one_sets_the_second_set_
 
 def test_a_beacon_told_apart_keeps_its_shortest_entity_whichever_the_migration_finds_first(monkeypatch):
     """The migration kept the entry on the PadSpan ID; for a beacon told apart the platforms keep the shortest
-    entity_id. So once its key was saved, the live one was set aside. Both go by kept_entry now."""
+    entity_id. So once its key was saved, the live one was set aside. Both go by kept_entry now. With every kind
+    moved: an iBeacon's id stays now, and the rule is the same for any kind."""
+    from custom_components.padspan_ha import entity_identity as EI
+    monkeypatch.setattr(EI, "MOVED_KINDS", _EVERY_KIND)
     rows = [("sensor.box_distance_proxy", f"padspan_ha__{EI_uid(_APART)}__dist__proxy"),
             ("sensor.box_distance_proxy_2", f"padspan_ha__{_TAG}__dist__proxy")]
     ents, _devs, run = _move(monkeypatch, rows, saved={_TAG: [_APART]})

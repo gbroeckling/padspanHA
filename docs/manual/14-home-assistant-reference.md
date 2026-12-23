@@ -36,9 +36,10 @@ the PadSpan ID for everyone, automations too. The state and the other attributes
 sensor for one receiver shows `unavailable`: its state is that receiver's reading in metres. With it
 off, every attribute is there.
 
-`<device>` stands for the device's id part, `<id>` for its PadSpan ID (`ps_` and 12 letters and
-digits; never the device's key, such as a phone's IRK), `<receiver>` for the receiver as PadSpan names
-it, and `<sub-zone>` for the sub-zone's name.
+`<device>` stands for the device's id part, `<id>` for the id its entities go by (for a phone added
+by its private key, its PadSpan ID, `ps_` and 12 letters and digits, never the key; for an iBeacon,
+its UUID, major and minor; for another device, its PadSpan ID or its Bluetooth address), `<receiver>`
+for the receiver as PadSpan names it, and `<sub-zone>` for the sub-zone's name.
 
 ## Entities
 

@@ -94,9 +94,10 @@ everyone signed in, so while it is on PadSpan leaves out the signal, the receive
 the PadSpan ID for everyone, automations too. The state and the other attributes stay, but a distance
 sensor for one receiver shows <code>unavailable</code>: its state is that receiver's reading in metres. With it
 off, every attribute is there.</p>
-<p><code>&lt;device&gt;</code> stands for the device's id part, <code>&lt;id&gt;</code> for its PadSpan ID (<code>ps_</code> and 12 letters and
-digits; never the device's key, such as a phone's IRK), <code>&lt;receiver&gt;</code> for the receiver as PadSpan names
-it, and <code>&lt;sub-zone&gt;</code> for the sub-zone's name.</p>
+<p><code>&lt;device&gt;</code> stands for the device's id part, <code>&lt;id&gt;</code> for the id its entities go by (for a phone added
+by its private key, its PadSpan ID, <code>ps_</code> and 12 letters and digits, never the key; for an iBeacon,
+its UUID, major and minor; for another device, its PadSpan ID or its Bluetooth address), <code>&lt;receiver&gt;</code>
+for the receiver as PadSpan names it, and <code>&lt;sub-zone&gt;</code> for the sub-zone's name.</p>
 <h2 id="entities">Entities</h2>
 <h3 id="device_trackerdevice"><code>device_tracker.&lt;device&gt;</code></h3>
 <div style="overflow-x:auto">

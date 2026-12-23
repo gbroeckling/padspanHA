@@ -1248,8 +1248,12 @@ async def ws_tags_status(hass: HomeAssistant, connection, msg) -> None:
 
         # Build tag_id mappings for followed objects
         from .const import DATA_DEVICE_REGISTRY  # noqa: PLC0415
-        from .tag_integration import _sanitize_tag_id  # noqa: PLC0415
+        from .tag_integration import followed_tag_id  # noqa: PLC0415
         followed = settings.get("followed_addrs") or []
+        # The ids PadSpan really sends each one's room changes under: from the object it follows, as heard now.
+        _coord = hass.data.get(DOMAIN, {}).get("presence_coordinator")
+        _objects = getattr(_coord, "data", None) if _coord is not None else None
+        _objects = _objects if isinstance(_objects, dict) else {}
         obj_store = hass.data.get(DOMAIN, {}).get(DATA_OBJECTS)
         # Enhanced security on, for someone who is not an administrator: a tag id only for a device this house
         # knows (labelled, or in the device registry). A tag id re-spells the key, so any other string in the list
@@ -1258,7 +1262,7 @@ async def ws_tags_status(hass: HomeAssistant, connection, msg) -> None:
         _reg = hass.data.get(DOMAIN, {}).get(DATA_DEVICE_REGISTRY)
         mappings: list[dict[str, str]] = []
         for addr in followed:
-            tag_id = _sanitize_tag_id(addr)
+            tag_id = followed_tag_id(addr, _objects)
             if _only_known and not ((obj_store and obj_store.get(addr))
                                     or (_reg is not None and hasattr(_reg, "resolve") and _reg.resolve(addr))):
                 tag_id = ""

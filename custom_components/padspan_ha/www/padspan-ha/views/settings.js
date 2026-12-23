@@ -1646,19 +1646,19 @@ function _settingsPresence(ctx, el){
     // i18n part: tracking
   ];
   // i18n part: -   (the card's words since its second round, 2026-12-22: tracking2.json is near its budget too)
-  // What the switch leaves as it is. The ids: the PadSpan ID in every house (entity_identity.stable_uid_key, never a
-  // key; move_to_padspan_ids renamed an older version's); the device list: connections and serial_number; a receiver's sensor: its name; a follow with no
+  // What the switch leaves as it is. The ids: a phone's IRK never, its PadSpan ID instead, an iBeacon's id and an
+  // address as before (entity_identity.MOVED_KINDS; move_to_padspan_ids renamed an older version's); the device list: connections and serial_number; a receiver's sensor: its name; a follow with no
   // name: ws_settings' auto-label; the recorder's history, unchanged on purpose; MQTT (presence_coordinator) and the
   // tags (tag_integration), both off by default.
   const secStaysTitle = t("What everyone signed in to Home Assistant still sees:");
   const secStays = [
-    t("Entity unique IDs and device identifiers, which hold each device's PadSpan ID, never its key (such as a phone's IRK)"),
+    t("Entity unique IDs and device identifiers: an iBeacon's ID or a Bluetooth address as before, which the device broadcasts openly, but never a phone's private key (its IRK), as a phone goes by its PadSpan ID"),
     t("The device list, which keeps each device's Bluetooth address and PadSpan ID"),
     t("A distance sensor for one receiver, named after that receiver, often by its address"),
     t("A device followed with no name of its own, labelled with its address, which then names its entities"),
     t("What Home Assistant's history already recorded, which stays there until it is purged (10 days unless set otherwise)"),
   ];
-  const secOutside = t("MQTT Publishing and Room-change tag events, both off by default, are outside it too: turned on, MQTT still sends each device's signal strength and distance, and each tag's ID is made from the device's key.");
+  const secOutside = t("MQTT Publishing and Room-change tag events, both off by default, are outside it too. Turned on, MQTT still sends each device's signal strength and distance, and Home Assistant's Tags list shows each Room-change tag under the device's key, a phone's private key (IRK) too.");
   // i18n part: tracking
   put("privacy", el("div", { class: "card" }, [
     el("div", { class: "h2" }, t("Enhanced security")),

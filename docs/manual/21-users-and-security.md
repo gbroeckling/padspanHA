@@ -108,10 +108,11 @@ one receiver, gets nothing for it while the switch is on.
 
 Some things stay as they are in Home Assistant itself, and everyone signed in still sees them:
 
-- The entities' unique IDs and the devices' identifiers hold each device's PadSpan ID, never its key
-  (a phone's IRK, an iBeacon's UUID), whether the switch is on or off. Older versions named some of
-  them after the key; the first start after the update renames those ([chapter 3](03-install-update-uninstall.md#going-back-to-an-older-version)
-  says what going back to an older version does).
+- The entities' unique IDs and the devices' identifiers, whether the switch is on or off. A phone
+  added by its private key (its IRK) is in them by its PadSpan ID, never by the key; older versions
+  used the key, and the first start after the update renames those ([chapter 3](03-install-update-uninstall.md#going-back-to-an-older-version)
+  says what going back to an older version does). An iBeacon's UUID and a Bluetooth address stay in
+  them as they were: the device broadcasts them openly.
 - The device list keeps a PadSpan device's Bluetooth address and PadSpan ID (as its serial number).
 - A distance sensor for one receiver is named after that receiver, often by its address
   (`sensor.keys_distance_c4_7c_8d_6a_12_34`).
@@ -122,7 +123,8 @@ Some things stay as they are in Home Assistant itself, and everyone signed in st
 
 Two choices that are off by default are outside the switch too: turned on, **MQTT Publishing** still
 sends each device's signal strength and distance, and **Room-change tag events** make each tag's ID
-from the device's key.
+from the device's key, so Home Assistant's Tags list shows that key to everyone signed in, a phone's
+private key (IRK) too.
 
 Household members can still view and use everything else, and give a receiver its room
 (**Set room** on the Overview's **Who's where now**, or **Assign** under **Bluetooth radios**), which
