@@ -55,6 +55,16 @@ Für Haushalte, in denen andere Leute Konten in Home Assistant haben.
 bis ein Administrator sie einschaltet, auch bei einer neuen Installation; ein Haus, in dem sie schon
 an ist, behält sie an.
 
+PadSpan 0.38.270 bis 0.38.367 hat sie beim ersten Start einer neuen Installation von selbst
+eingeschaltet. In einem Haus, das damals zum ersten Mal eingerichtet wurde, in dem sie noch an ist und
+seitdem niemand sie geändert hat, sieht der Administrator auf der Übersicht eine Karte, **Erweiterte
+Sicherheit wurde bei der Einrichtung eingeschaltet**, mit **An lassen** und **Ausschalten**. Beide
+Antworten bleiben gespeichert, und die Karte kommt nicht wieder; den Schalter in den Einstellungen zu
+ändern, beantwortet sie auch. Von jetzt an notiert PadSpan jede Änderung des Schalters: wann, an oder
+aus, und wie (die Karte in den Einstellungen, diese Frage, eine wiederhergestellte Sicherung oder ein
+Zurücksetzen auf Werkseinstellungen). Mit eingeschaltetem Nutzungsbericht sagt der Bericht nur, wie
+die Frage beantwortet wurde (`kept`, `off` oder noch nicht).
+
 Solange sie an ist, kann nur ein Administrator ändern, wie PadSpan für das Haus eingerichtet ist:
 
 - Geräte: sie zusammenführen, löschen, umbenennen und benennen;
@@ -69,12 +79,48 @@ Solange sie an ist, kann nur ein Administrator ändern, wie PadSpan für das Hau
   Rest), und Anzeigeeinstellungen, die jeden Bildschirm ändern (den Ruhigen Modus, den Atlas als
   Übersicht, das Layout des Atlas und sein Showcase-Design).
 
-Wer kein Administrator ist, bekommt außerdem, wo Personen und Dinge sind (den Raum, die Etage, die
-Stelle auf der Karte), aber nicht die Funkdaten dahinter: keine Signalstärken, keine Messwerte oder
-Entfernungen je Empfänger und keine Geräteadressen oder Handy-Schlüssel. Diese erscheinen als `HIDDEN-` (`hidden-` bei einem Handy-Schlüssel oder einer iBeacon-UUID)
+Wer kein Administrator ist, bekommt außerdem in den Bildschirmen von PadSpan, wo Personen und Dinge
+sind (den Raum, die Etage, die Stelle auf der Karte), aber nicht die Funkdaten dahinter: keine
+Signalstärken, keine Messwerte oder Entfernungen je Empfänger und keine Geräteadressen oder
+Handy-Schlüssel. Diese erscheinen als `HIDDEN-` (`hidden-` bei einem Handy-Schlüssel oder einer iBeacon-UUID)
 mit einem Code, überall derselbe, auch nach einem Neustart, und die Bildschirme, die rohe Signale
-auflisten, sagen, dass sie einem Administrator vorbehalten sind. Die Attribute der Raumsensoren und
-Tracker, die PadSpan anlegt, gehören zu Home Assistant; die sieht weiterhin jeder, der angemeldet ist.
+auflisten, sagen, dass sie einem Administrator vorbehalten sind.
+
+Die Entitäten, die PadSpan in Home Assistant anlegt, folgen dem Schalter auch. Home Assistant zeigt die
+Attribute einer Entität allen, die angemeldet sind, und jeder Automation und jedem Dashboard; solange
+er an ist, fehlen sie deshalb für alle, auch für einen Administrator: die Signalstärke (`rssi`), die
+Sendeleistung, die Empfänger, die ein Gerät hören, und der Messwert jedes einzelnen, seine
+Bluetooth-Adressen, seine PadSpan-ID, UUID, Major und Minor eines iBeacons, und in **Warum dieser Raum**
+die Messwerte hinter dem Schritt, der den Raum gewählt hat. Ein Administrator sieht das alles weiterhin
+in PadSpan. Jede Entität behält ihren Zustand (den Raum oder die Entfernung zum Empfänger, der sie am
+besten hört) und ihre übrigen Attribute; [Kapitel 14](14-home-assistant-reference.md#entitäten) sagt, welche, Attribut für Attribut.
+Ein Entfernungssensor für einen einzelnen Empfänger zeigt `unavailable`: Sein Zustand ist der Messwert
+dieses einen Empfängers, in Meter umgerechnet, das Signal ließe sich also aus ihm zurückrechnen. Es
+wirkt sofort, ohne Neustart. Eine Automation, die eines der weggelassenen Attribute liest oder einen
+Entfernungssensor für einen einzelnen Empfänger, bekommt dafür nichts, solange der Schalter an ist.
+
+Einiges bleibt in Home Assistant selbst, wie es ist, und alle, die angemeldet sind, sehen es weiterhin:
+
+- Die eindeutigen IDs der Entitäten und die Kennungen der Geräte, ob der Schalter an ist oder aus.
+  Ein Handy, das über seinen privaten Schlüssel (seinen IRK) hinzugefügt wurde, steht darin mit seiner
+  PadSpan-ID, nie mit dem Schlüssel; ältere Versionen nahmen den Schlüssel, und der erste Start nach
+  dem Update benennt diese um ([Kapitel 3](03-install-update-uninstall.md#zurück-zu-einer-älteren-version)
+  sagt, was der Weg zurück zu einer älteren Version bewirkt). Die UUID eines iBeacons und eine
+  Bluetooth-Adresse bleiben darin, wie sie waren: Das Gerät sendet sie offen aus.
+- Die Geräteliste behält die Bluetooth-Adresse und die PadSpan-ID (als Seriennummer) eines
+  PadSpan-Geräts.
+- Ein Entfernungssensor für einen einzelnen Empfänger ist nach diesem Empfänger benannt, oft nach
+  seiner Adresse (`sensor.keys_distance_c4_7c_8d_6a_12_34`).
+- Ein Gerät, dem du folgst und das keinen eigenen Namen hat, wird nach seiner Adresse benannt, und
+  nach ihr heißen dann seine Entitäten.
+- Was der Verlauf von Home Assistant schon aufgezeichnet hat, bleibt dort, bis es gelöscht wird (nach
+  10 Tagen, wenn nichts anderes eingestellt ist).
+
+Zwei Optionen, die standardmäßig aus sind, liegen ebenfalls außerhalb des Schalters: Eingeschaltet
+sendet **MQTT-Veröffentlichung** weiterhin Signalstärke und Entfernung jedes Geräts, und
+**Tag-Ereignisse bei Raumwechsel** bilden die ID jedes Tags aus dem Schlüssel des Geräts, und so
+zeigt die Tags-Liste von Home Assistant diesen Schlüssel allen, die angemeldet sind, auch den
+privaten Schlüssel (IRK) eines Handys.
 
 Haushaltsmitglieder können weiter alles andere wie oben ansehen und nutzen und einem Empfänger seinen Raum
 geben (**Raum festlegen** auf der Karte **Wer ist wo** der Übersicht, oder **Zuweisen** unter

@@ -248,6 +248,14 @@ async def _ensure_stores(hass: HomeAssistant, *, critical_only: bool = False) ->
                     "DeviceRegistry migration: %d devices, %d merged, %d skipped",
                     stats["migrated"], stats["merged"], stats["skipped"],
                 )
+        # Entities an older version named after a key (a phone's IRK) go by the PadSpan ID, before the platforms can
+        # see the list and make any: nothing is awaited from here until it is in hass.data (entity_identity).
+        try:
+            from .entity_identity import move_to_padspan_ids  # noqa: PLC0415
+            move_to_padspan_ids(hass, dev_reg)
+        except Exception as err:  # noqa: BLE001 - the next start tries again; the entities keep their old ids
+            _quiet_error("setup:padspan_ids")
+            _LOGGER.warning("PadSpan's entities could not be moved to their PadSpan IDs: %s", err)
         return (DATA_DEVICE_REGISTRY, dev_reg, f"DeviceRegistry ready ({dev_reg.device_count()} devices)")
 
     async def _init_tag():
@@ -336,6 +344,15 @@ async def _ensure_deferred_stores(hass: HomeAssistant) -> None:
         await _ensure_stores(hass, critical_only=False)
     except Exception as err:
         _LOGGER.warning("Deferred store init error: %s", err)
+    # The label entities wait for PadSpan's device list, however late (entity_identity.registry_ready). It did not
+    # load: they are made without it this start, rather than not at all.
+    dom = hass.data.setdefault(DOMAIN, {})
+    if DATA_DEVICE_REGISTRY not in dom:
+        from .entity_identity import DEVICE_LIST_FAILED  # noqa: PLC0415
+        dom[DEVICE_LIST_FAILED] = True
+        _LOGGER.warning("PadSpan's device list could not be loaded. Its entities are made without it until the next "
+                        "start: a device already named after its PadSpan ID gets a second set of entities, which "
+                        "the next start sets aside")
 
 
 async def _async_start_live_feeds(hass: HomeAssistant) -> None:
@@ -886,14 +903,12 @@ async def async_remove_config_entry_device(hass: HomeAssistant, entry: ConfigEnt
     _sz = hass.data.get(DOMAIN, {}).get(DATA_SUBZONES)
     if any(i.startswith("subzone_") and _sz is not None and i[len("subzone_"):] in _sz.zones() for i in ids):
         return False
-    coord = hass.data.get(DOMAIN, {}).get("presence_coordinator")
-    for key, obj in ((getattr(coord, "data", None) or {}) if coord else {}).items():
-        if isinstance(obj, dict) and obj.get("user_label"):
-            uid = (obj.get("padspan_id") or obj.get("canonical_id") or obj.get("address")
-                   or obj.get("entity_id") or key)
-            if uid in ids:
-                return False
-    return True
+    # A labelled device's: in use while one of PadSpan's running entities sits on it, whatever id the device or its
+    # entities go by (a PadSpan ID, one worked out from a key, a key an older version named them after).
+    from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+    from .entity_identity import running_entities  # noqa: PLC0415
+    running = running_entities(hass)
+    return not any(e.entity_id in running for e in er.async_entries_for_device(er.async_get(hass), device.id))
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:

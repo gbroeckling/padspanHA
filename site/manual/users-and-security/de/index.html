@@ -113,6 +113,15 @@ Dashboards und in Home Assistant selbst sehen.</li>
 <b>Einstellungen → Ortung → Datenschutz, Updates und Feedback → Erweiterte Sicherheit.</b> Sie ist aus,
 bis ein Administrator sie einschaltet, auch bei einer neuen Installation; ein Haus, in dem sie schon
 an ist, behält sie an.</p>
+<p>PadSpan 0.38.270 bis 0.38.367 hat sie beim ersten Start einer neuen Installation von selbst
+eingeschaltet. In einem Haus, das damals zum ersten Mal eingerichtet wurde, in dem sie noch an ist und
+seitdem niemand sie geändert hat, sieht der Administrator auf der Übersicht eine Karte, <b>Erweiterte
+Sicherheit wurde bei der Einrichtung eingeschaltet</b>, mit <b>An lassen</b> und <b>Ausschalten</b>. Beide
+Antworten bleiben gespeichert, und die Karte kommt nicht wieder; den Schalter in den Einstellungen zu
+ändern, beantwortet sie auch. Von jetzt an notiert PadSpan jede Änderung des Schalters: wann, an oder
+aus, und wie (die Karte in den Einstellungen, diese Frage, eine wiederhergestellte Sicherung oder ein
+Zurücksetzen auf Werkseinstellungen). Mit eingeschaltetem Nutzungsbericht sagt der Bericht nur, wie
+die Frage beantwortet wurde (<code>kept</code>, <code>off</code> oder noch nicht).</p>
 <p>Solange sie an ist, kann nur ein Administrator ändern, wie PadSpan für das Haus eingerichtet ist:</p>
 <ul>
 <li>Geräte: sie zusammenführen, löschen, umbenennen und benennen;</li>
@@ -127,12 +136,46 @@ an ist, behält sie an.</p>
 Rest), und Anzeigeeinstellungen, die jeden Bildschirm ändern (den Ruhigen Modus, den Atlas als
 Übersicht, das Layout des Atlas und sein Showcase-Design).</li>
 </ul>
-<p>Wer kein Administrator ist, bekommt außerdem, wo Personen und Dinge sind (den Raum, die Etage, die
-Stelle auf der Karte), aber nicht die Funkdaten dahinter: keine Signalstärken, keine Messwerte oder
-Entfernungen je Empfänger und keine Geräteadressen oder Handy-Schlüssel. Diese erscheinen als <code>HIDDEN-</code> (<code>hidden-</code> bei einem Handy-Schlüssel oder einer iBeacon-UUID)
+<p>Wer kein Administrator ist, bekommt außerdem in den Bildschirmen von PadSpan, wo Personen und Dinge
+sind (den Raum, die Etage, die Stelle auf der Karte), aber nicht die Funkdaten dahinter: keine
+Signalstärken, keine Messwerte oder Entfernungen je Empfänger und keine Geräteadressen oder
+Handy-Schlüssel. Diese erscheinen als <code>HIDDEN-</code> (<code>hidden-</code> bei einem Handy-Schlüssel oder einer iBeacon-UUID)
 mit einem Code, überall derselbe, auch nach einem Neustart, und die Bildschirme, die rohe Signale
-auflisten, sagen, dass sie einem Administrator vorbehalten sind. Die Attribute der Raumsensoren und
-Tracker, die PadSpan anlegt, gehören zu Home Assistant; die sieht weiterhin jeder, der angemeldet ist.</p>
+auflisten, sagen, dass sie einem Administrator vorbehalten sind.</p>
+<p>Die Entitäten, die PadSpan in Home Assistant anlegt, folgen dem Schalter auch. Home Assistant zeigt die
+Attribute einer Entität allen, die angemeldet sind, und jeder Automation und jedem Dashboard; solange
+er an ist, fehlen sie deshalb für alle, auch für einen Administrator: die Signalstärke (<code>rssi</code>), die
+Sendeleistung, die Empfänger, die ein Gerät hören, und der Messwert jedes einzelnen, seine
+Bluetooth-Adressen, seine PadSpan-ID, UUID, Major und Minor eines iBeacons, und in <b>Warum dieser Raum</b>
+die Messwerte hinter dem Schritt, der den Raum gewählt hat. Ein Administrator sieht das alles weiterhin
+in PadSpan. Jede Entität behält ihren Zustand (den Raum oder die Entfernung zum Empfänger, der sie am
+besten hört) und ihre übrigen Attribute; <a href="/manual/home-assistant-reference/de/#entitäten">Kapitel 14</a> sagt, welche, Attribut für Attribut.
+Ein Entfernungssensor für einen einzelnen Empfänger zeigt <code>unavailable</code>: Sein Zustand ist der Messwert
+dieses einen Empfängers, in Meter umgerechnet, das Signal ließe sich also aus ihm zurückrechnen. Es
+wirkt sofort, ohne Neustart. Eine Automation, die eines der weggelassenen Attribute liest oder einen
+Entfernungssensor für einen einzelnen Empfänger, bekommt dafür nichts, solange der Schalter an ist.</p>
+<p>Einiges bleibt in Home Assistant selbst, wie es ist, und alle, die angemeldet sind, sehen es weiterhin:</p>
+<ul>
+<li>Die eindeutigen IDs der Entitäten und die Kennungen der Geräte, ob der Schalter an ist oder aus.
+Ein Handy, das über seinen privaten Schlüssel (seinen IRK) hinzugefügt wurde, steht darin mit seiner
+PadSpan-ID, nie mit dem Schlüssel; ältere Versionen nahmen den Schlüssel, und der erste Start nach
+dem Update benennt diese um (<a href="/manual/install-update-uninstall/de/#zurück-zu-einer-älteren-version">Kapitel 3</a>
+sagt, was der Weg zurück zu einer älteren Version bewirkt). Die UUID eines iBeacons und eine
+Bluetooth-Adresse bleiben darin, wie sie waren: Das Gerät sendet sie offen aus.</li>
+<li>Die Geräteliste behält die Bluetooth-Adresse und die PadSpan-ID (als Seriennummer) eines
+PadSpan-Geräts.</li>
+<li>Ein Entfernungssensor für einen einzelnen Empfänger ist nach diesem Empfänger benannt, oft nach
+seiner Adresse (<code>sensor.keys_distance_c4_7c_8d_6a_12_34</code>).</li>
+<li>Ein Gerät, dem du folgst und das keinen eigenen Namen hat, wird nach seiner Adresse benannt, und
+nach ihr heißen dann seine Entitäten.</li>
+<li>Was der Verlauf von Home Assistant schon aufgezeichnet hat, bleibt dort, bis es gelöscht wird (nach
+10 Tagen, wenn nichts anderes eingestellt ist).</li>
+</ul>
+<p>Zwei Optionen, die standardmäßig aus sind, liegen ebenfalls außerhalb des Schalters: Eingeschaltet
+sendet <b>MQTT-Veröffentlichung</b> weiterhin Signalstärke und Entfernung jedes Geräts, und
+<b>Tag-Ereignisse bei Raumwechsel</b> bilden die ID jedes Tags aus dem Schlüssel des Geräts, und so
+zeigt die Tags-Liste von Home Assistant diesen Schlüssel allen, die angemeldet sind, auch den
+privaten Schlüssel (IRK) eines Handys.</p>
 <p>Haushaltsmitglieder können weiter alles andere wie oben ansehen und nutzen und einem Empfänger seinen Raum
 geben (<b>Raum festlegen</b> auf der Karte <b>Wer ist wo</b> der Übersicht, oder <b>Zuweisen</b> unter
 <b>Bluetooth-Funkempfänger</b>), was mit Absicht für alle offen bleibt. Versuchen sie etwas von der

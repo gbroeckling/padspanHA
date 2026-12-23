@@ -231,7 +231,10 @@ async def test_it_sets_up_on_the_last_stable_s_house(hass, hass_storage, hass_ws
     assert not _problems(caplog)
 
     # Every entity keeps its unique id and its entity id, is live again, and
-    # none is made a second time under another id.
+    # none is made a second time under another id. An iBeacon's id and a
+    # device's saved PadSpan ID stay in their unique ids as they were: only a
+    # phone's IRK goes by the PadSpan ID (entity_identity.MOVED_KINDS), and
+    # this house has no phone added by its key.
     reg = er.async_get(hass)
     now = {e.unique_id: e for e in er.async_entries_for_config_entry(reg, ENTRY_ID)}
     for e in OLD["entities"]:
@@ -239,6 +242,8 @@ async def test_it_sets_up_on_the_last_stable_s_house(hass, hass_storage, hass_ws
         assert now[e["unique_id"]].entity_id == e["entity_id"]
         state = hass.states.get(e["entity_id"])
         assert state is not None and state.state != "unavailable", f"{e['entity_id']} is not back"
+    beacon = {e["unique_id"] for e in OLD["entities"] if "__ibeacon_" in e["unique_id"]}
+    assert beacon and beacon <= set(now), "an iBeacon's unique id was changed"
     old_uids = {e["unique_id"] for e in OLD["entities"]}
     added = sorted(e.entity_id for uid, e in now.items() if uid not in old_uids)
     assert added == [], f"new entities appeared for the same house: {added}"

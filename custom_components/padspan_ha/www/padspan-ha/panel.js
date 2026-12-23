@@ -418,7 +418,7 @@ function _sampleKind(payload){
   if (type === "padspan_ha/settings_set") {
     const keys = Object.keys(payload).filter(k => k !== "type" && k !== "id");
     const ok = ["data_mode", "whatsnew_seen_version", "telemetry_enabled", "telemetry_asked",
-                "telemetry_heard", "telemetry_heard_ask", "purpose", "purpose_ask",
+                "telemetry_heard", "telemetry_heard_ask", "purpose", "purpose_ask", "enhanced_security_ask",
                 "theme_palette", "light_theme", "day_theme", "theme_follow_sun", "ui_skin"];
     // Only ever back to Live (_setDataMode): Sample is this browser's own choice, never the server's.
     if ("data_mode" in payload && payload.data_mode !== "live") return "write";
@@ -1976,6 +1976,40 @@ class PadSpanHaApp extends HTMLElement {
         if (offer) box.appendChild(offer);
       }
     } catch (e) { console.warn("PadSpan: sidebar trial entry failed", e); }
+  }
+
+  /** Enhanced security, asked once (the owner, 2026-12-22, "Ask once + record presses"): PadSpan 0.38.270 to 0.38.367
+   *  turned it on at a new install's first run, and nothing recorded whether its owner wanted it.
+   *  settings_store.security_ask_stamp makes the question due in such a home (on, no change recorded, set up then);
+   *  Keep it on or Turn it off answers it for good, and the change is recorded (ws_settings). For an administrator
+   *  only, never on a wall screen. */
+  _securityAskCard(compact){
+    const st = this.state.settings;
+    if (!st || st.enhanced_security_ask !== "due" || st.enhanced_security !== true) return null;
+    if (this.state.kioskMode || !(this._hass && this._hass.user && this._hass.user.is_admin)) return null;
+    const answer = async (word) => {
+      try {
+        const res = await this._callWS({ type: "padspan_ha/settings_set", enhanced_security_ask: word });
+        this.state.settings = res?.settings || this.state.settings;
+        this._toast(word === "off" ? t("Enhanced security is off. Settings → Tracking turns it on again.")
+                                   : t("Enhanced security stays on."));
+      } catch(e) { this._toast(t("Failed to save setting"), true); }
+      this._scheduleRender();
+    };
+    const card = el("div", { "data-security-ask": "1", style: compact
+      ? "margin-top:8px;padding:8px 10px;border-top:1px solid #1a4228"
+      : "background:#0a1f14;border:1px solid #1a4228;border-radius:8px;padding:10px 14px;margin-bottom:12px" });
+    card.appendChild(el("div", { style: "font-weight:700;font-size:13px;color:#52b788;margin-bottom:4px" },
+      t("Enhanced security was turned on at setup")));
+    card.appendChild(el("div", { style: "font-size:12px;color:#cbd5e1;line-height:1.55;margin-bottom:8px" },
+      t("PadSpan 0.38.270 to 0.38.367 turned it on by itself when it was first set up, and this home was set up then. While it is on, only an administrator can change how PadSpan is set up, and everyone else sees where people and things are but no signal strengths or device addresses. Keep it on?")));
+    const keep = el("button", { class: "btn inline", "data-security-ask": "kept",
+      style: "background:#0a2a1a;border-color:#52b788;color:#52b788;font-weight:700" }, t("Keep it on"));
+    keep.addEventListener("click", () => answer("kept"));
+    const off = el("button", { class: "btn inline", "data-security-ask": "off", style: "color:#94a3b8" }, t("Turn it off"));
+    off.addEventListener("click", () => answer("off"));
+    card.appendChild(el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, [keep, off]));
+    return card;
   }
 
   _telemetryAskCard(compact){
@@ -6532,7 +6566,8 @@ class PadSpanHaApp extends HTMLElement {
           }
         }
         bar.appendChild(list);
-        const _ask = this._telemetryAskCard(true);
+        // The one question about Enhanced security first (_securityAskCard), then the usage report's: one at a time.
+        const _ask = this._securityAskCard(true) || this._telemetryAskCard(true);
         if (_ask) bar.appendChild(_ask);
         frag.appendChild(bar);
       } else if (this.state.view === "overview" && !_fqDue && !this.state._ovWall) {   // a wall shows no cards
@@ -6571,7 +6606,7 @@ class PadSpanHaApp extends HTMLElement {
         // the two, and it is the reason the panel looks different today.
         const _new = this._whatsNewCard();
         if (_new) frag.appendChild(_new);
-        const _ask = this._telemetryAskCard(false);
+        const _ask = this._securityAskCard(false) || this._telemetryAskCard(false);
         if (_ask) frag.appendChild(_ask);
         if (_new || _ask) this._overviewCardShown = true;
         // The trial's one-time milestone card — one card at a time, so never

@@ -32,8 +32,18 @@ Die, die sich mit jeder Abfrage ändern (etwa alle 5 Sekunden), wie `rssi` und `
 der Datenbank heraus, damit sie klein bleibt. Sie stehen trotzdem an der Entität, Automationen und
 Templates können sie also lesen.
 
-`<device>` steht für den ID-Teil des Geräts, `<receiver>` für den Empfänger, wie PadSpan ihn nennt,
-und `<sub-zone>` für den Namen der Teilzone.
+„With Enhanced security on“ sagt, ob das Attribut noch da ist, solange **Erweiterte Sicherheit** an
+ist ([Kapitel 21](21-users-and-security.md#erweiterte-sicherheit)). Home Assistant zeigt Attribute
+allen, die angemeldet sind; solange sie an ist, lässt PadSpan deshalb das Signal, die Empfänger, die
+Adressen und die PadSpan-ID für alle weg, auch für Automationen. Der Zustand und die übrigen
+Attribute bleiben, nur ein Entfernungssensor für einen einzelnen Empfänger zeigt `unavailable`: Sein
+Zustand ist der Messwert dieses Empfängers in Metern. Ist sie aus, ist jedes Attribut da.
+
+`<device>` steht für den ID-Teil des Geräts, `<id>` für die ID, unter der seine Entitäten laufen (bei
+einem Handy, das über seinen privaten Schlüssel hinzugefügt wurde, seine PadSpan-ID, `ps_` und 12
+Buchstaben und Ziffern, nie der Schlüssel; bei einem iBeacon seine UUID, Major und Minor; bei einem
+anderen Gerät seine PadSpan-ID oder seine Bluetooth-Adresse), `<receiver>` für den Empfänger, wie
+PadSpan ihn nennt, und `<sub-zone>` für den Namen der Teilzone.
 
 ## Entitäten
 

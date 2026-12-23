@@ -16,6 +16,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .entity_attributes import shown_to_everyone
 from .subzones import SubzoneEntityMixin, async_setup_entities
 from .quiet_errors import note as _quiet_error
 
@@ -97,6 +98,9 @@ class PadSpanVacationMode(BinarySensorEntity):
         return bool(self._data().get("vacation_mode_enabled"))
 
     @property
+    @shown_to_everyone("since", "routine", "source", "paused_someone_home", "ends", "intensity", "after_dark_only",
+                       "pause_when_home", "bedtime", "max_on_minutes", "max_lights_at_once", "anchor_lights",
+                       "last_off", "last_off_by")
     def extra_state_attributes(self) -> dict:
         from .vacation_mode import status_attributes  # noqa: PLC0415
         return status_attributes(self.hass, self._data())
@@ -130,6 +134,7 @@ class PadSpanGuestHome(BinarySensorEntity):
         return anyone_guest_home(self.hass)
 
     @property
+    @shown_to_everyone("guests.name", "guests.tag", "guests.home", "guests.room")
     def extra_state_attributes(self) -> dict:
         from .guest_tags import store_if_loaded  # noqa: PLC0415
         st = store_if_loaded(self.hass)

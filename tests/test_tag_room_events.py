@@ -121,3 +121,31 @@ def test_nfc_identify_uses_the_tag_name_from_its_entity(monkeypatch):
     hass.data = {}
     assert _ha_tag_name(hass, "abc-123") == "Car keys"
     reg.async_get_entity_id.assert_called_once_with("tag", "tag", "abc-123")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("followed,key,obj", [
+    (ADDR, f"ble:{ADDR}", {"address": ADDR, "kind": "ble"}),                        # a BLE device, by its address
+    ("5A:11:22:33:44:55", "irk:" + "ab" * 16, {"address": "5A:11:22:33:44:55", "kind": "private_ble"}),  # a phone
+    ("IBEACON:U:1:2", "ibeacon:u:1:2", {"address": "ibeacon:u:1:2", "kind": "ibeacon"}),  # an iBeacon, by its key
+])
+async def test_the_tags_card_lists_the_id_each_room_change_is_sent_under(followed, key, obj):
+    """The HA Tags Integration card made each followed device's tag id from what is followed, its address: a BLE
+    device then read padspan_aa_bb_..., while its room changes go out as padspan_ble_aa_bb_..., and a phone followed
+    by its address under its key's id. The card asks tag_integration.followed_tag_id, the room change's own."""
+    from custom_components.padspan_ha import websocket as W
+    tags, hass = _tags([followed])
+    await tags.async_emit_room_changes([(key, "Hall", "Kitchen")], {key: obj})
+    fired = [c.args[1]["tag_id"] for c in hass.bus.async_fire.call_args_list if c.args[0] == "padspan_room_change"]
+    hass.data[DOMAIN]["presence_coordinator"] = SimpleNamespace(data={key: obj})
+    hass.config.components = {"tag"}
+    conn = MagicMock()
+    await W.ws_tags_status(hass, conn, {"id": 1})
+    listed = [m["tag_id"] for m in conn.send_result.call_args.args[1]["followed_tag_mappings"]]
+    assert fired and listed == fired, (listed, fired)
+
+
+def test_a_followed_address_not_heard_now_is_listed_as_a_ble_device_sends_it():
+    from custom_components.padspan_ha.tag_integration import followed_tag_id
+    assert followed_tag_id(ADDR, {}) == "padspan_ble_aa_bb_cc_dd_ee_ff"
+    assert followed_tag_id("IBEACON:U:1:2", {}) == "padspan_ibeacon_u_1_2"

@@ -66,6 +66,14 @@ For homes where other people have Home Assistant accounts.
 **Settings → Tracking → Privacy, updates and feedback → Enhanced security.** It is off until an
 administrator turns it on, a new install too; a home that already has it on keeps it on.
 
+PadSpan 0.38.270 to 0.38.367 turned it on by itself at a new install's first run. In a home first set
+up then, which still has it on and where nobody has changed it since, the administrator sees one card
+on the Overview, **Enhanced security was turned on at setup**, with **Keep it on** and **Turn it off**.
+Either answer is kept and the card does not come back; changing the switch in Settings answers it too.
+From now on PadSpan notes each change of the switch: when, on or off, and how (the Settings card, that
+question, a restored backup or a factory reset). With the usage report on, the report says only how
+the question was answered (`kept`, `off`, or not yet).
+
 While it is on, only an administrator can change how PadSpan is set up for the home:
 
 - devices: merging, deleting, renaming and labelling them;
@@ -81,11 +89,42 @@ While it is on, only an administrator can change how PadSpan is set up for the h
   Showcase theme).
 
 Someone who isn't an administrator also gets where people and things are (the room, the floor, the spot
-on the map) without the radio data behind it: no signal strengths, no receiver-by-receiver readings or
-distances, and no device addresses or phone keys. Those show as `HIDDEN-` (`hidden-` for a phone key or an iBeacon UUID) and a code, the same code
+on the map) in PadSpan's screens without the radio data behind it: no signal strengths, no
+receiver-by-receiver readings or distances, and no device addresses or phone keys. Those show as `HIDDEN-` (`hidden-` for a phone key or an iBeacon UUID) and a code, the same code
 everywhere and after a restart, and the screens that list raw signals say they are for an
-administrator. The attributes of the room sensors and trackers PadSpan makes are Home Assistant's, so
-everyone signed in still sees those.
+administrator.
+
+The entities PadSpan makes in Home Assistant follow the switch too. Home Assistant shows an entity's
+attributes to everyone signed in, and to every automation and dashboard, so while it is on they are
+left out for everyone, an administrator too: the signal strength (`rssi`), the transmit power, the
+receivers that hear a device and each one's reading, its Bluetooth addresses, its PadSpan ID, an
+iBeacon's UUID, major and minor, and in **Why This Room** the readings behind the step that chose the
+room. An administrator still sees all of it in PadSpan. Each entity keeps its state (the room, or the
+distance to the receiver that hears it best) and its other attributes; [chapter 14](14-home-assistant-reference.md#entities) says which, attribute by
+attribute. A distance sensor for one receiver shows `unavailable`: its state is that one receiver's
+reading turned into metres, so the signal could be worked back out of it. It takes effect at once,
+with no restart. An automation that reads one of the attributes left out, or a distance sensor for
+one receiver, gets nothing for it while the switch is on.
+
+Some things stay as they are in Home Assistant itself, and everyone signed in still sees them:
+
+- The entities' unique IDs and the devices' identifiers, whether the switch is on or off. A phone
+  added by its private key (its IRK) is in them by its PadSpan ID, never by the key; older versions
+  used the key, and the first start after the update renames those ([chapter 3](03-install-update-uninstall.md#going-back-to-an-older-version)
+  says what going back to an older version does). An iBeacon's UUID and a Bluetooth address stay in
+  them as they were: the device broadcasts them openly.
+- The device list keeps a PadSpan device's Bluetooth address and PadSpan ID (as its serial number).
+- A distance sensor for one receiver is named after that receiver, often by its address
+  (`sensor.keys_distance_c4_7c_8d_6a_12_34`).
+- A device you follow that has no name of its own is labelled with its address, so its entities are
+  named after it.
+- What Home Assistant's history already recorded stays there until it is purged (10 days unless set
+  otherwise).
+
+Two choices that are off by default are outside the switch too: turned on, **MQTT Publishing** still
+sends each device's signal strength and distance, and **Room-change tag events** make each tag's ID
+from the device's key, so Home Assistant's Tags list shows that key to everyone signed in, a phone's
+private key (IRK) too.
 
 Household members can still view and use everything else, and give a receiver its room
 (**Set room** on the Overview's **Who's where now**, or **Assign** under **Bluetooth radios**), which

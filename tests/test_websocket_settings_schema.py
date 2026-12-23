@@ -83,6 +83,8 @@ _BACKEND_ONLY = {
     "license_homes_warning",           # licence_homes.keep_warning — past two homes with a report off somewhere
     "license_install_id",              # licence_homes.machine_id — made once, never set by hand
     "server_checked_at",               # update_check._run_if_due — stamped when the checks run
+    "enhanced_security_presses",       # settings_store.security_pressed — each change of the switch, recorded by
+                                       # settings_set, a restore and a factory reset; never set by hand
 }
 
 

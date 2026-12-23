@@ -1638,9 +1638,28 @@ function _settingsPresence(ctx, el){
     t("Live Aboard edits, sharing to its library and its photo reader"),
     t("PadSpan's log"),
     t("Settings that apply to the whole home (the update check, positioning and the rest)"),
+    // i18n part: tracking2   (the card's words since 2026-12-22: tracking.json is at its budget)
     // ws_common.trim_if_enhanced_security: what a non-admin is sent, not only what they may change.
-    t("Signal strengths, each receiver's readings and distances, and device addresses: everyone else sees where people and things are, not the radio data behind it"),
+    t("Signal strengths, each receiver's readings and distances, and device addresses: in PadSpan's screens everyone else sees where people and things are, not the radio data behind it"),
+    // entity_attributes.py: what PadSpan's entities carry, for everyone, as Home Assistant shows them to everyone.
+    t("The entities PadSpan makes in Home Assistant, for everyone, automations too: their attributes leave out signal strengths, receivers, device addresses and PadSpan IDs; an administrator still sees them in PadSpan. Their state stays: the room, or the distance to the nearest receiver. A distance sensor for one receiver shows unavailable"),
+    // i18n part: tracking
   ];
+  // i18n part: -   (the card's words since its second round, 2026-12-22: tracking2.json is near its budget too)
+  // What the switch leaves as it is. The ids: a phone's IRK never, its PadSpan ID instead, an iBeacon's id and an
+  // address as before (entity_identity.MOVED_KINDS; move_to_padspan_ids renamed an older version's); the device list: connections and serial_number; a receiver's sensor: its name; a follow with no
+  // name: ws_settings' auto-label; the recorder's history, unchanged on purpose; MQTT (presence_coordinator) and the
+  // tags (tag_integration), both off by default.
+  const secStaysTitle = t("What everyone signed in to Home Assistant still sees:");
+  const secStays = [
+    t("Entity unique IDs and device identifiers: an iBeacon's ID or a Bluetooth address as before, which the device broadcasts openly, but never a phone's private key (its IRK), as a phone goes by its PadSpan ID"),
+    t("The device list, which keeps each device's Bluetooth address and PadSpan ID"),
+    t("A distance sensor for one receiver, named after that receiver, often by its address"),
+    t("A device followed with no name of its own, labelled with its address, which then names its entities"),
+    t("What Home Assistant's history already recorded, which stays there until it is purged (10 days unless set otherwise)"),
+  ];
+  const secOutside = t("MQTT Publishing and Room-change tag events, both off by default, are outside it too. Turned on, MQTT still sends each device's signal strength and distance, and Home Assistant's Tags list shows each Room-change tag under the device's key, a phone's private key (IRK) too.");
+  // i18n part: tracking
   put("privacy", el("div", { class: "card" }, [
     el("div", { class: "h2" }, t("Enhanced security")),
     el("div", { class: "muted", style: "font-size:12px;margin-bottom:8px;line-height:1.55" },
@@ -1649,12 +1668,17 @@ function _settingsPresence(ctx, el){
     el("div", { style: "font-size:12px;color:#cbd5e1;margin-bottom:4px" }, t("What it covers now:")),
     el("ul", { style: "font-size:12px;color:#94a3b8;margin:0 0 12px 18px;padding:0;line-height:1.55" },
       secCovers.map(c => el("li", {}, c))),
+    el("div", { style: "font-size:12px;color:#cbd5e1;margin-bottom:4px" }, secStaysTitle),
+    el("ul", { style: "font-size:12px;color:#94a3b8;margin:0 0 8px 18px;padding:0;line-height:1.55" },
+      secStays.map(c => el("li", {}, c))),
+    el("div", { class: "muted", style: "font-size:12px;margin-bottom:12px;line-height:1.55" }, secOutside),
     el("div", { style: rowStyle }, [
       el("div", { style: "font-size:13px;color:#a7f3d0;min-width:130px" }, t("Enhanced security")),
       secBtn,
     ]),
     el("div", { class: "muted", style: "font-size:11px;margin-top:8px" },
-      secAdmin ? t("Off until an administrator turns it on, a new install too. Takes effect at once, no restart needed.") : t("Only an administrator can change this.")
+      // A new install starts off; from 0.38.270 to 0.38.367 the first run turned it on (settings_store.py).
+      secAdmin ? t("Off for a new install. A home first set up on PadSpan 0.38.270 to 0.38.367 (released from November 19, 2026) started with it on. Takes effect at once, no restart needed.") : t("Only an administrator can change this.")
     ),
   ]));
 

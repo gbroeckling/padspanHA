@@ -665,6 +665,22 @@ def purpose_section(latest: dict[str, dict]) -> list[str]:
     return out
 
 
+# env.security_ask (2026-12-23): a home whose first run turned Enhanced security on (0.38.270 to 0.38.367) is asked
+# once whether to keep it; how its administrator answered (settings_store.SECURITY_ASK_WORDS), only from those homes.
+_SECURITY_ASK_WORDS = ("due", "kept", "off")
+
+
+def security_ask_section(latest: dict[str, dict]) -> list[str]:
+    """Homes whose first run turned Enhanced security on, and what their administrators said (each install's latest
+    report): kept it on, turned it off, or not answered yet; beside it how many installs have it on at all."""
+    said = [(r.get("env") or {}).get("security_ask") for r in latest.values()]
+    said = [w for w in said if w in _SECURITY_ASK_WORDS]
+    on = sum(1 for r in latest.values() if (r.get("features") or {}).get("enhanced_security") is True)
+    return [f"Enhanced security turned on at setup ({len(said)} installs asked; on in {on} installs):",
+            "  " + ", ".join(f"{label} {sum(1 for w in said if w == word)}"
+                             for word, label in (("kept", "kept it on"), ("off", "turned it off"), ("due", "not answered yet")))]
+
+
 # env.store: which store keeps the install up to date. env.used_in: how many
 # automations and scripts use a PadSpan entity or device. usage.integration_removed:
 # the last report of an install deleted with its report on.
@@ -1950,6 +1966,9 @@ def main() -> int:
         print(line)
     print()
     for line in purpose_section(latest):
+        print(line)
+    print()
+    for line in security_ask_section(latest):
         print(line)
     print()
     for line in context_section(latest, removed):

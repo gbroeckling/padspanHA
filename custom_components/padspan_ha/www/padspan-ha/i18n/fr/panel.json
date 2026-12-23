@@ -516,5 +516,11 @@
 "Your tester key stays as it is.": "Votre clé de testeur reste telle quelle.",
 "As agreed when you signed up, leaving within 2 weeks of signing up ends your tester key 2 weeks from now, and within 2 months, 90 days from now. padspan.traks.ca could not say your date just now.": "Comme convenu à l’inscription : partir dans les 2 semaines suivant l’inscription fait prendre fin à votre clé de testeur dans 2 semaines, et dans les 2 mois, dans 90 jours. padspan.traks.ca n’a pas pu donner votre date pour l’instant.",
 "You're no longer a tester — your sign-up was deleted. Your tester key now ends on {date}.": "Vous n’êtes plus testeur — votre inscription a été supprimée. Votre clé de testeur prend maintenant fin le {date}.",
-"You're no longer a tester — your sign-up was deleted.": "Vous n’êtes plus testeur — votre inscription a été supprimée."
+"You're no longer a tester — your sign-up was deleted.": "Vous n’êtes plus testeur — votre inscription a été supprimée.",
+"Enhanced security was turned on at setup": "La sécurité renforcée a été activée à l’installation",
+"PadSpan 0.38.270 to 0.38.367 turned it on by itself when it was first set up, and this home was set up then. While it is on, only an administrator can change how PadSpan is set up, and everyone else sees where people and things are but no signal strengths or device addresses. Keep it on?": "PadSpan 0.38.270 à 0.38.367 l’activait tout seul à la première installation, et cette maison a été installée à ce moment-là. Tant qu’elle est activée, seul un administrateur peut changer la configuration de PadSpan, et les autres voient où sont les personnes et les objets, mais ni la puissance des signaux ni les adresses des appareils. La garder ?",
+"Keep it on": "La garder",
+"Turn it off": "La désactiver",
+"Enhanced security is off. Settings → Tracking turns it on again.": "La sécurité renforcée est désactivée. Paramètres → Suivi la réactive.",
+"Enhanced security stays on.": "La sécurité renforcée reste activée."
 }
