@@ -418,6 +418,37 @@ def test_a_name_links_addresses_are_never_held(monkeypatch):
         assert "ble:" + LONE in held and "ble:" + LONE not in listed
 
 
+# Looked after by a store the hold did not use to ask (merge_guard.KEEPERS):
+# an alert set in Manage, a robovac's tag, the Locate tab's "you". Unheard for
+# two hours; LONE_TOO is the same kind of stranger with none of them.
+ALERTED, ROBOVAC_TAG, LOCATE_ME = "C4:EE:00:00:00:31", "C4:EE:00:00:00:32", "C4:EE:00:00:00:33"
+LONE_TOO = "C4:EE:00:00:00:34"
+
+
+def test_a_device_any_store_looks_after_is_never_held(monkeypatch):
+    """In a big crowd it stays in every update, so the coordinator keeps its
+    room and its next move sends the alert; the stranger beside it is held."""
+    from custom_components.padspan_ha.alert_store import AlertStore
+    from custom_components.padspan_ha.const import DATA_ALERTS
+    from custom_components.padspan_ha.vacuum_import import DATA_VACUUM
+    monkeypatch.setattr(gsn, "SETTINGS", {**gsn.SETTINGS, "locate_self_key": "ble:" + LOCATE_ME})
+
+    def stores(hass):
+        alerts = AlertStore.__new__(AlertStore)
+        alerts.data = {ALERTED: {"on_room_change": True, "notify_service": "notify.mobile_app_phone"}}
+        hass.data[DOMAIN][DATA_ALERTS] = alerts
+        hass.data[DOMAIN][DATA_VACUUM] = NS(data={"walker": {"tag": ROBOVAC_TAG.lower()}})
+
+    extra = {"ble:" + a: _row(a, 7200.0) for a in (ALERTED, ROBOVAC_TAG, LOCATE_ME, LONE_TOO)}
+    builds = _builds(monkeypatch, 2500, extra=extra, prep=stores)
+    for b in builds:
+        assert b["strangers"] > SB.HOLD_STRANGERS_OVER
+        listed, held = _keys(b["snap"]["objects"]["list"]), set(b["held_keys"]) | _keys(b["held"])
+        for a in (ALERTED, ROBOVAC_TAG, LOCATE_ME):
+            assert "ble:" + a in listed and "ble:" + a not in held, a
+        assert "ble:" + LONE_TOO in held and "ble:" + LONE_TOO not in listed
+
+
 def test_an_advert_of_a_held_ibeacon_keeps_its_ids(big):
     """The sub-label and the UUID search read an advert's ibeacon_uuid, major and
     minor from its link, a held device's too."""
