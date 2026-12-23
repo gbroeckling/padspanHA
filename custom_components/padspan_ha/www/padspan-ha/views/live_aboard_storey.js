@@ -35,7 +35,8 @@
 // under the page's stamp, never this view's &retry=n: after a failed download only the 3D view's own files are
 // asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad).
 const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
-const DOORS = await import(`./door_types.js${_shared}`);
+const DOORS = await import(`./door_types.js${_shared}`)
+  .catch(() => import(`./door_types.js${new URL(import.meta.url).search}`));
 export const { DOOR_SHOWN, DOOR_ANGLE_DEG, GARAGE_DOOR_M, doorShown, DOOR_TYPES, DOOR_TYPE_NAMES, DOOR_TYPE_OPTIONS, DOOR_SLIDES,
                DOOR_FACES, DOOR_PANELS, LIFT_AJAR, COVER_TRAVEL_MS, COVER_STEP_MS, guessDoorType, doorTypeOf, linkKind, coverAt,
                coverWords, movedWords, coverIsDoor, doorPanels, shownAt, PANEL_COLOURS, panelColour, moveMs } = DOORS;

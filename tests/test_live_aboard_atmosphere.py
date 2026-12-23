@@ -157,7 +157,7 @@ def test_the_decision_is_the_flat_atlases_never_a_copy() -> None:
     atlas_weather.js; none of its rules or words are written again here."""
     src = (_VIEWS / "live_aboard_weather.js").read_text(encoding="utf-8")
     code = _code(_VIEWS / "live_aboard_weather.js")
-    assert "const AW = await import(`./atlas_weather.js${_shared}`);" in src
+    assert "const AW = await import(`./atlas_weather.js${_shared}`)\n" in src.replace("\r\n", "\n")
     for use in ("AW.weatherSettingsFrom(", "AW.decideAtlasWeather(", "AW.holdVisual(", "AW.weatherColourOf(", "AW.seededRandom("):
         assert use in code, use
     for copy in ("pouring", "snowy", "rainy", "WET_CONDITIONS", "SNOW_AT_OR_BELOW", "env_canada", "warning", "HOLD_MS", "rainReading"):

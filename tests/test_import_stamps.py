@@ -25,7 +25,10 @@ So there is one way to write an import, by where the file sits:
   again, lights_map.js _laLoad): what they import of the panel's they ask for
   under the page's stamp, that query without the retry, held in
   `const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\\d+/, "");`.
-  Asked for under the retry, each of those would run a second copy.
+  Asked for under the retry, each of those would run a second copy. One the
+  page may not hold yet, and the 3D file needs, has one fallback: asked for
+  again under the file's own address if the page's failed (tests/js_imports.py
+  HEAL), the only copy then, so a retry heals it too.
 
 lib/ (Preact, as published) and vendor/ are third-party builds: what they
 import among themselves is theirs. What imports THEM is held to the rule.
@@ -37,6 +40,8 @@ import re
 from pathlib import Path
 
 import pytest
+
+from tests.js_imports import heals
 
 _WWW = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
 _OWN = "new URL(import.meta.url).search"
@@ -208,8 +213,9 @@ def test_a_retry_asks_again_only_for_the_3d_views_own_files() -> None:
         if "vendor" in f:
             continue
         src = (_WWW / f).read_text(encoding="utf-8")
+        fallbacks = {again for _, again in heals(src)}
         for t, arg in _imports_named(f):
-            if arg is None or arg.startswith("`./${file}"):
+            if arg is None or arg.startswith("`./${file}") or arg in fallbacks:
                 continue
             if (t in own) == arg.endswith(shared):
                 wrong.append(f"{f} -> {t}: {arg}")
@@ -226,3 +232,66 @@ def test_a_retry_asks_again_only_for_the_3d_views_own_files() -> None:
     lm = (_WWW / "views" / "lights_map.js").read_text(encoding="utf-8")
     plans = lm[lm.index("export const la3dPlansList"):lm.index("export const la3dCarryOpenings")]
     assert "if (!_LA && _laLoading) await _laLoading;" in plans and "(_LA || await import(`./live_aboard.js${_laQ()}`))" in plans
+
+
+def _required_at_start(entry: str) -> set[str]:
+    """Every file `entry` surely holds once it has started: what it imports as it loads with no .catch (it fails
+    without them), and what those import the same way."""
+    from tests.js_imports import imports_at_load, rel, target  # noqa: PLC0415
+    seen, todo = set(), [(_WWW / entry).resolve()]
+    while todo:
+        f = todo.pop()
+        if f in seen or not f.is_file():
+            continue
+        seen.add(f)
+        if "vendor" in f.parts:
+            continue
+        src = f.read_text(encoding="utf-8")
+        todo += [t for a in imports_at_load(src) if (t := target(f, a)) and not _caught(src, a)]
+    return {rel(f) for f in seen}
+
+
+def _caught(src: str, arg: str) -> bool:
+    """Is the import of `arg` caught (the module goes on without it, or asks again): a .catch right after it, or at
+    the end of its .then on the same line (first_open.js, which nothing waits for)?"""
+    m = re.search(r"import\(\s*" + re.escape(arg) + r"\s*\)(\s*\.catch\(|\.then\([^\n]*\.catch\()?", src)
+    return bool(m and m.group(1))
+
+
+def test_a_panel_module_a_3d_file_needs_is_healed_by_a_retry() -> None:
+    """The graphics review's C2: since a retry asks for the panel's modules under the page's stamp, one of those that
+    failed stayed failed (a browser keeps a failed module per address), so the 3D file that needs it, and the 3D view,
+    could never come back: i18n.js and atlas_screen.js in live_aboard.js, iso_motion.js, door_types.js and
+    outdoor_space.js in live_aboard_house.js, room_spot.js in live_aboard_tracked.js and the rest below. Each the
+    page may not hold (one the Atlas card that loads the 3D view, lights_map.js, can be without: whichever page holds
+    the card) is asked for again under the 3D file's own address if the page's failed: a heal (tests/js_imports.py
+    HEAL)."""
+    from tests.js_imports import imports_at_load, rel, target  # noqa: PLC0415
+    sure = _required_at_start("views/lights_map.js")
+    own = _three_d_own()
+    healed, unhealed = set(), []
+    for f in sorted(own):
+        if "vendor" in f:
+            continue
+        p = _WWW / f
+        src = p.read_text(encoding="utf-8")
+        heal_of = {first for first, _ in heals(src)}
+        for arg in imports_at_load(src):
+            t = target(p, arg)
+            if not t or not t.is_file() or rel(t) in own or not arg.endswith("${_shared}`"):
+                continue
+            if arg in heal_of:
+                healed.add(f"{f} -> {rel(t)}")
+            elif not _caught(src, arg) and rel(t) not in sure:
+                unhealed.append(f"{f} -> {rel(t)}")
+    assert unhealed == [], unhealed
+    assert {"views/live_aboard.js -> views/i18n.js", "views/live_aboard.js -> views/atlas_screen.js",
+            "views/live_aboard_house.js -> views/iso_motion.js", "views/live_aboard_tracked.js -> views/room_spot.js",
+            "views/live_aboard_house.js -> views/door_types.js"} <= healed, healed
+    # Only under the 3D file's own address, the one a retry changes: never another stamp or none.
+    for f in sorted(own):
+        if "vendor" not in f:
+            src = (_WWW / f).read_text(encoding="utf-8")
+            held = set(re.findall(r"\bconst\s+([\w$]+)\s*=\s*" + re.escape(_OWN) + r"\s*;", src))
+            for _, again in heals(src):
+                assert any(again.endswith("${" + n + "}`") for n in held | {_OWN}), (f, again)

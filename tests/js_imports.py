@@ -4,8 +4,11 @@
 """The panel's imports, read off its JavaScript (shared by tests/test_first_open.py and the tests that pin an import).
 
   * imports_at_load(src): the argument of every import( that runs as its module runs: outside any { } (a
-    function's body, an object) and not in a `const f = (...) =>` declaration. Strings, template literals,
-    comments and regular expressions are read only far enough to skip them, and the brackets between them.
+    function's body, an object), not in a `const f = (...) =>` declaration and not a failed import's fallback
+    (`.catch(() => import(...))`, run only if the one before it failed). Strings, template literals, comments and
+    regular expressions are read only far enough to skip them, and the brackets between them.
+  * heals(src): each panel module a 3D file asks for under the page's stamp and again, if that failed, under the
+    file's own address (lights_map.js _laQ), as (the first import's argument, the fallback's).
   * loads_at_start(entry): every file `entry` loads as it starts, itself first, nearest first.
   * together(page): each `const [...] = await Promise.all([...])` of the page's own imports (graphics review
     item 9: started together, not one after another), as (name or pattern, the import, the file it names).
@@ -19,6 +22,17 @@ from pathlib import Path
 
 WWW = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
 COMMENTS = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
+
+# A panel module asked for under the page's stamp, and under the 3D file's own address if that failed:
+# import(`./x.js${_shared}`).catch(() => import(`./x.js${<own query>}`)), the same file both times (heals).
+HEAL = re.compile(r"import\(\s*(`(\./[\w./-]+\.js)\$\{_shared\}`)\s*\)\s*\.catch\(\(\) => import\(\s*(`(\./[\w./-]+\.js)\$\{[^`]*\}`)\s*\)\)")
+_FALLBACK = re.compile(r"\.catch\(\s*\(\s*\)\s*=>\s*$")
+
+
+def heals(src: str) -> list[tuple[str, str]]:
+    """(the import under the page's stamp, its fallback under the file's own address) for each heal in `src`."""
+    return [(m.group(1), m.group(3)) for m in HEAL.finditer(src) if m.group(2) == m.group(4)]
+
 
 _KW = {"return", "typeof", "case", "in", "of", "new", "delete", "void", "throw", "instanceof", "else", "do", "await", "yield"}
 _FN_DECL = re.compile(r"^(?:export\s+)?(?:const|let|var)\s+[\w$]+\s*=\s*(?:async\s+)?(?:\([^)]*\)\s*=>|[\w$]+\s*=>|function\b)")
@@ -114,7 +128,8 @@ def imports_at_load(src: str) -> list[str]:
                 while k < n and src[k] in " \t\r\n":
                     k += 1
                 if k < n and src[k] == "(" and "{" not in stack and "`" not in stack \
-                        and not _FN_DECL.match(COMMENTS.sub("", src[stmt:i]).strip()):
+                        and not _FN_DECL.match(COMMENTS.sub("", src[stmt:i]).strip()) \
+                        and not _FALLBACK.search(src[max(0, i - 40):i]):
                     d, m = 1, k + 1
                     while m < n and d:
                         d += (src[m] == "(") - (src[m] == ")")

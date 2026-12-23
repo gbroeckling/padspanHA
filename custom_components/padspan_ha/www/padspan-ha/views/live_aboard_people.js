@@ -47,7 +47,8 @@
 // under the page's stamp, never this view's &retry=n: after a failed download only the 3D view's own files are
 // asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad).
 const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
-const PH = await import(`./live_aboard_photo.js${_shared}`);
+const PH = await import(`./live_aboard_photo.js${_shared}`)
+  .catch(() => import(`./live_aboard_photo.js${new URL(import.meta.url).search}`));
 const { el, addCss, aiNote, errText, photoButtons, shrinkPhoto, photoKinds } = PH;
 const TR = await import(`./live_aboard_tracked.js${new URL(import.meta.url).search}`);
 // Its words in the panel's language (views/i18n.js; English is the key); loaded on its own, the English with its

@@ -3944,7 +3944,9 @@ let _laLoadTry = 0, _laLoadSent = false;   // the code download's tries made (th
 /** The 3D code's address now. A browser keeps a module that failed as failed, so a later try asks under a new one:
  *  &retry=n on live_aboard.js and the files that are the 3D view's own only, each passing it on to the next; what
  *  they import of the panel's (its words, this file, the dialogs' keys) they ask for under the page's stamp, so the
- *  page never runs a second copy of those (each with its own listeners, timers and language). */
+ *  page never runs a second copy of those (each with its own listeners, timers and language). One the page may not
+ *  hold yet, and the 3D file needs, is asked for again under that file's own address if the page's failed
+ *  (`.catch(() => import(own))`): the only copy then, so a retry heals it too (tests/test_import_stamps.py). */
 const _laQ = () => _LA_BUILD + (_laLoadTry ? `${_LA_BUILD ? "&" : "?"}retry=${_laLoadTry}` : "");
 /** A try at `key` (from: a _LA_HEAL_MS kind) due now? The first sight of a failure starts its wait; true takes the try. */
 function _laHealDue(key, from, now = Date.now()){

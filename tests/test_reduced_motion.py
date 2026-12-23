@@ -86,8 +86,8 @@ def test_the_weather_and_the_3d_view_ask_the_one_check():
     imp = "const { prefersStill } = await import(`./iso_motion.js${new URL(import.meta.url).search}`)"
     assert imp + "\n  .catch(() => ({ prefersStill: () => false }));" in _src(_VIEWS / "atlas_weather.js")
     # The 3D view's files ask for the panel's own copy (_shared: never a retry's second one, the review's B1).
-    assert "const { prefersStill } = await import(`./iso_motion.js${_shared}`);" in _src(_VIEWS / "live_aboard_weather.js")
-    assert "export const { prefersStill } = await import(`./iso_motion.js${_shared}`);" in _src(_VIEWS / "live_aboard_house.js")
+    assert "const { prefersStill } = await import(`./iso_motion.js${_shared}`)\n" in _src(_VIEWS / "live_aboard_weather.js")
+    assert "export const { prefersStill } = await import(`./iso_motion.js${_shared}`)\n" in _src(_VIEWS / "live_aboard_house.js")
     la = _src(_VIEWS / "live_aboard.js")
     # Flights land at once; fans stand; a swing is at its end, a flash and a pulse still; Studio's arrival is skipped.
     assert "const u = HOUSE.prefersStill() ? 1 : Math.min(1, Math.max(0, (now - f.t0) / (f.ms || FLY_MS)))" in la

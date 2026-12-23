@@ -2494,16 +2494,20 @@ class PadSpanHaApp extends HTMLElement {
   /** How long the Overview took to open (client_load:overview, first_open.js loadWord): to when the first draw that
    *  has its map has it drawn, when every draw before it was the Overview too (the page opened on it); another view
    *  drawn first ends it, as a person went there. The tilted map is drawn a few frames after it is on the page
-   *  (overview.js _padspanDrawn), so the time runs to then: it stopped at its "Drawing the tilted map…". A map
-   *  gone from the page before it was drawn (a person went elsewhere) says nothing. */
+   *  (overview.js _padspanDrawn), so the time runs to then: it stopped at its "Drawing the tilted map…". The map
+   *  waited for is the latest one drawn (_loadMap): the Overview drawn again before its map was in replaces it, and
+   *  the time runs to the new one. It was done at the first map, which was gone, so nothing was ever sent. Done
+   *  (_loadDone) once the time is sent or another view is drawn. */
   _loadNote(v){
     if (this._loadDone) return;
-    if (v !== "overview") { this._loadDone = true; return; }
+    if (v !== "overview") { this._loadDone = true; this._loadMap = null; return; }
     const map = FIRST_OPEN ? this.$content.querySelector("[data-padspan-map]") : null;
-    if (!map) return;
-    this._loadDone = true;
+    if (!map || map === this._loadMap) return;
+    this._loadMap = map;
     const say = () => {
-      if (map.isConnected === false) return;
+      if (this._loadDone || this._loadMap !== map || map.isConnected === false) return;
+      this._loadDone = true;
+      this._loadMap = null;
       const w = FIRST_OPEN.loadWord("overview");
       if (w) this._telemetryEvent(w);
     };
@@ -2752,6 +2756,10 @@ class PadSpanHaApp extends HTMLElement {
         let changed = false;
         try { changed = this.state._calibLiveChanged(); } catch(e){}
         if(changed) this._scheduleRender(true);
+      } else if(_view === "traceback" && typeof this.state._tracebackPolled === "function"){
+        // Traceback holds the screen against the poll; a rolling window ("last 15 min") whose read went stale is
+        // read again in place by the view's hook, so its live edge moves (views/traceback.js _tracebackPolled).
+        try { this.state._tracebackPolled(); } catch(e){ console.warn("PadSpan: Traceback refresh failed", e); }
       }
     } catch(e){
       // Non-fatal — snapshot is preserved from last good fetch.

@@ -708,6 +708,37 @@ await tryCase("heal: a wall that stays too slow gets three tries a page load; on
   NodeCls.prototype.getContext = realGetContext;
   localStorage.removeItem(PICK("atlas")); sessionStorage.removeItem(FAILED);
 });
+await tryCase("heal: a panel file that failed is asked for again under the 3D view's own address, so a retry heals it", async () => {
+  // The review's C2: a retry asks for the panel's files under the page's stamp, so one of those that failed stayed
+  // failed, and the 3D view that needs it never came back. Each the page may not hold yet is asked for again under
+  // the 3D file's own address (its &retry=n) when the page's failed: the only copy then.
+  NodeCls.prototype.getContext = glWorks;
+  localStorage.setItem(PICK("atlas"), "1"); localStorage.removeItem(FAILED); sessionStorage.removeItem(FAILED);
+  const build = "?page=heal6";
+  const healed = ["i18n", "atlas_screen", "iso_motion", "room_spot", "door_types", "outdoor_space"];
+  failLoad = new RegExp(`/views/(${healed.join("|")})\\.js\\?page=heal6$`);   // the page's address of each, for good
+  try {
+    const M = await reload(build), t0 = realNow();
+    cardAt(t0, 0, { house3d: H3(true, "atlas"), M });
+    await waitFor(() => loaded.some(u => u.endsWith("/views/live_aboard.js" + build)));
+    await sleep(30);
+    cardAt(t0, 0, { house3d: H3(true, "atlas"), M });
+    const x = cardAt(t0, 31000, { house3d: H3(true, "atlas"), M });
+    const shown = await waitFor(() => shows3d(x));
+    const root = pathToFileURL(join(WWW, "x")).href.slice(0, -1);
+    const again = loaded.filter(u => u.includes(build + "&retry=1")).map(u => u.slice(root.length).split("?")[0]);
+    check("heal: a panel file that failed is asked for again under the 3D view's own address, so a retry heals it",
+      shown && healed.every(f => again.includes(`views/${f}.js`))
+      // The panel's files that loaded keep their one copy.
+      && !again.some(f => ["views/lights_map.js", "views/dialog_keys.js", "views/iso_lights.js", "views/light_codes.js",
+        "views/editions.js", "views/ui_error.js"].includes(f)), { shown, again });
+    mapBtn(x.c).click();
+  } finally {
+    failLoad = null;
+    NodeCls.prototype.getContext = realGetContext;
+    localStorage.removeItem(PICK("atlas"));
+  }
+});
 await tryCase("pending: a 3D view still loading never mounts on a card from before the feature went off", async () => {
   // Its GL throws, so a mount anywhere would be counted as an error.
   NodeCls.prototype.getContext = glThrows;

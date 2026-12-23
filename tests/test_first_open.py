@@ -28,6 +28,7 @@ import re
 import pytest
 
 from tests.js_imports import COMMENTS as _COMMENTS
+from tests.js_imports import HEAL
 from tests.js_imports import WWW as _WWW
 from tests.js_imports import exports, imports_at_load, loads_at_start, rel, split_top, together
 
@@ -113,8 +114,9 @@ const g = () => import(`./no5.js${q}`);
 export const h = async (x) => (await import(`./no6.js${q}`)).run(x);
 const o = { k: () => import(`./no7.js${q}`) };
 const P = Promise.allSettled([import(`./f.js${q}`)]);
+const G = await import(`./g.js${_shared}`).catch(() => import(`./no8.js${q}`));
 """
-    assert [re.search(r"\./(\w+)\.js", a).group(1) for a in imports_at_load(src)] == ["a", "b", "c", "d", "e", "f"]
+    assert [re.search(r"\./(\w+)\.js", a).group(1) for a in imports_at_load(src)] == ["a", "b", "c", "d", "e", "f", "g"]
 
 
 def test_the_pages_name_their_files_before_they_await_anything() -> None:
@@ -175,7 +177,8 @@ def test_a_pages_imports_start_together_and_each_name_is_its_files(page: str, le
 
 
 def test_optional_imports_stay_optional() -> None:
-    """Each import that had a .catch (the page goes on without it) still has it, in the list."""
+    """Each import that had a .catch (the page goes on without it) still has it, in the list. A heal (the import asked
+    for again under the file's own address if the page's failed, js_imports.heals) is not one: the view needs it."""
     for page, optional in [
         ("views/overview.js", ["atlas_fit", "iphone_irk", "whos_where", "location_health"]),
         ("views/live_aboard.js", ["live_aboard_furniture", "atlas_weather", "live_aboard_weather", "live_aboard_showcase",
@@ -187,7 +190,8 @@ def test_optional_imports_stay_optional() -> None:
     ]:
         pairs = {t.stem: imp for _, imp, t in together(page)}
         for name in pairs:
-            assert (".catch(" in pairs[name]) == (name in optional), f"{page}: {name} {'lost its' if name in optional else 'gained a'} .catch"
+            caught = ".catch(" in HEAL.sub("", pairs[name])
+            assert caught == (name in optional), f"{page}: {name} {'lost its' if name in optional else 'gained a'} .catch"
 
 
 # ── the later views ────────────────────────────────────────────────────────────

@@ -37,10 +37,10 @@ const _q = new URL(import.meta.url).search;
 // asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad).
 const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
 const PE = await import(`./live_aboard_people.js${_q}`);
-const { el } = await import(`./live_aboard_photo.js${_shared}`);
-const { SHEET: C } = await import(`./robovac_card.js${_shared}`);
+const { el } = await import(`./live_aboard_photo.js${_shared}`).catch(() => import(`./live_aboard_photo.js${_q}`));
+const { SHEET: C } = await import(`./robovac_card.js${_shared}`).catch(() => import(`./robovac_card.js${_q}`));
 // prefers-reduced-motion: the panel's one check (it imports nothing itself).
-const { prefersStill } = await import(`./iso_motion.js${_shared}`);
+const { prefersStill } = await import(`./iso_motion.js${_shared}`).catch(() => import(`./iso_motion.js${_q}`));
 // Its words in the panel's language (views/i18n.js; English is the key); loaded on its own, the English with its
 // {placeholders} filled.
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));

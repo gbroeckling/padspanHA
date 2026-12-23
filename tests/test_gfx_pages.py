@@ -153,6 +153,144 @@ out.visit = [tb.frameIdx, reads()];
                    "visit": [20, 8]}, out
 
 
+
+@needs_node
+def test_a_traceback_revisit_draws_its_own_read_not_the_last_visits():
+    """The review's B1: a revisit's first read still under way, a redraw landed (the focus coming back, the language
+    landing, the snapshot read again on leaving the Overview). Its key still matched the last visit's, so it drew the
+    last visit's 40 frames ("1 / 40") while tb.frames got the new 60, which went to the page it replaced; the Distance
+    Traveled card showed the last visit's read the same way. Now a redraw waits for the read under way, and leaving
+    lets the card's read (up to 4000 frames) go."""
+    out = _node(_TB_PRELUDE + """
+const { ctx, calls } = H.makeCtx({ wsCall });
+H.TB.render(ctx);
+await settle();
+const tb = ctx.state._traceback;
+H.TB.leave(ctx.state);
+out.letGo = ctx.state._distRead === null && !("_tracebackPolled" in ctx.state);
+// The revisit's reads are held until released: 60 frames of a newcomer, who walks.
+const fresh = Array.from({ length: 60 }, (_, i) => ({ ts: 2000 + i, o: [{ k: "b", n: "Newcomer", r: "Kitchen", x_m: 1 + i, y_m: 1, f: "main" }] }));
+let release;
+const gate = new Promise((r) => { release = r; });
+ctx.actions.wsCall = async (type, data) => {
+  calls.push({ type, data });
+  await gate;
+  return type === "padspan_ha/traceback_get" ? { frames: fresh, range: { start: 2000, end: 2060, count: 60 } }
+    : type === "padspan_ha/traceback_objects" ? { objects: [] } : {};
+};
+const runTimers = () => { for (const tm of H.timerQueue.splice(0).filter(Boolean)) tm.fn(...tm.a); };
+const tick = async () => { for (let i = 0; i < 5; i++) await new Promise(r => globalThis._realSetTimeout(r, 1)); };
+H.TB.render(ctx);                    // the revisit: its reads start, and are held
+await tick(); runTimers(); await tick();
+const again = H.TB.render(ctx);      // drawn again while they run
+await tick(); runTimers(); await tick();
+release();
+await settle();
+const lbl = all(again).find(n => n.id === "tb-progress-lbl");
+out.playback = [tb.frames.length, lbl ? lbl.textContent : null];
+out.dist = again.textContent.includes("Newcomer");
+""")
+    assert out == {"letGo": True, "playback": [60, "1 / 60"], "dist": True}, out
+
+
+@needs_node
+def test_a_new_traceback_window_starts_at_its_first_frame():
+    """The review's B2: since a load keeps the playhead's moment, a new window kept it too: "5 min" played to the end,
+    then "1 hr", and the playhead landed near the end; after Load of a past range it sat on the last frame and Play
+    did nothing. A range button, Go and Load start at the first frame; the object filter keeps the moment."""
+    out = _node(_TB_PRELUDE + """
+const { ctx } = H.makeCtx({ wsCall });
+const outer = H.TB.render(ctx);
+await settle();
+const tb = ctx.state._traceback;
+const btn = (text) => all(outer).find(n => n.tagName === "BUTTON" && n.textContent === text);
+const rangeRow = () => btn("1 hr").parentNode;
+tb.frameIdx = 39;                                     // played to the end
+btn("1 hr").click();
+await settle();
+out.preset = tb.frameIdx;
+tb.frameIdx = 30;
+const box = all(rangeRow()).find(n => n.tagName === "INPUT");
+box.value = "7";
+all(rangeRow()).find(n => n.tagName === "BUTTON" && n.textContent === "Go").click();
+await settle();
+out.go = tb.frameIdx;
+tb.frameIdx = 30;
+const load = btn("Load");
+const [from, to] = all(load.parentNode).filter(n => n.tagName === "INPUT");
+from.value = "2026-01-01T10:00"; to.value = "2026-01-01T11:00";
+load.click();
+await settle();
+out.load = tb.frameIdx;
+tb.frameIdx = 20;                                     // another object keeps the moment
+const sel = all(outer).find(n => n.tagName === "SELECT");
+sel.value = "";
+sel.dispatchEvent({ type: "change" });
+await settle();
+out.filter = tb.frameIdx;
+""")
+    assert out == {"preset": 0, "go": 0, "load": 0, "filter": 20}, out
+
+
+@needs_node
+def test_full_house_activity_switched_reads_nothing_on_a_redraw():
+    """The review's C3: the load key held Full house activity, but switching it reads nothing (its history is a read
+    of its own), so the next redraw read the frames again for nothing."""
+    out = _node(_TB_PRELUDE + """
+const { ctx, calls } = H.makeCtx({ wsCall });
+const outer = H.TB.render(ctx);
+await settle();
+const reads = () => calls.filter(c => c.type.startsWith("padspan_ha/traceback_")).length;
+const before = reads();
+all(outer).find(n => n.tagName === "BUTTON" && String(n.textContent).includes("Full house activity")).click();
+await settle();
+out.on = ctx.state._traceback.house.on;
+H.TB.render(ctx);                                     // drawn again
+await settle();
+out.reads = reads() - before;
+""")
+    assert out == {"on": True, "reads": 0}, out
+
+
+@needs_node
+def test_a_rolling_traceback_window_moves_with_the_clock():
+    """The review's C4: a rolling window ("last 5 min") kept its first read for as long as it was open, so its live
+    edge never moved. A read older than a tenth of its window, and at least a minute, is stale: the poll reads it
+    again in place, keeping the playhead's moment, and so does a redraw. Fresh, nothing is read; a fixed window never
+    goes stale; the Distance Traveled card (4 hours) reads again on a redraw once its read is 24 minutes old."""
+    panel = _src("panel.js")
+    assert 'else if(_view === "traceback" && typeof this.state._tracebackPolled === "function"){' in panel
+    out = _node(_TB_PRELUDE + """
+const { ctx, calls } = H.makeCtx({ wsCall });
+const real = Date.now, t0 = real();
+const at = (s) => { Date.now = () => t0 + s * 1000; };
+H.TB.render(ctx);
+await settle();
+const tb = ctx.state._traceback;
+const reads = () => calls.filter(c => c.type === "padspan_ha/traceback_get");
+const play = () => reads().filter(c => c.data.end_ts - c.data.start_ts < 3600).length;
+const dist = () => reads().filter(c => c.data.end_ts - c.data.start_ts >= 3600).length;
+tb.frameIdx = 20;
+const p0 = play(), d0 = dist();
+at(50); ctx.state._tracebackPolled(); await settle();
+out.fresh = play() - p0;
+at(61); ctx.state._tracebackPolled(); await settle();
+out.stale = [play() - p0, tb.frameIdx];
+at(70); ctx.state._tracebackPolled(); await settle();
+out.again = play() - p0;
+at(140); H.TB.render(ctx); await settle();               // a redraw of a stale window reads too
+out.redraw = [play() - p0, tb.frameIdx, dist() - d0];
+at(140 + 25 * 60); H.TB.render(ctx); await settle();
+out.distStale = dist() - d0;
+tb.startTs = (t0 / 1000) - 3600; tb.endTs = t0 / 1000;      // a fixed window
+H.TB.render(ctx); await settle();
+const p1 = play();
+at(86400); ctx.state._tracebackPolled(); H.TB.render(ctx); await settle();
+out.fixed = play() - p1;
+Date.now = real;
+""")
+    assert out == {"fresh": 0, "stale": [1, 20], "again": 1, "redraw": [2, 20, 0], "distStale": 1, "fixed": 0}, out
+
 def test_traceback_playback_is_cancelled_as_an_animation_frame():
     """_switchView stopped Traceback's playback with clearInterval on a requestAnimationFrame id."""
     panel = _src("panel.js")

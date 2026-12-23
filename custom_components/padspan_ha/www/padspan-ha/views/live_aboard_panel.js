@@ -45,7 +45,8 @@
 // asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad).
 const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
 // The words a failed save is shown with (ui_error.js errorText, as every other toast).
-const { errorText } = await import(`./ui_error.js${_shared}`);
+const { errorText } = await import(`./ui_error.js${_shared}`)
+  .catch(() => import(`./ui_error.js${new URL(import.meta.url).search}`));
 
 /** The choices for going back to the home view (s; 0: never). */
 // Its words in the panel's language (views/i18n.js; English is the key); loaded on its own, the English with its

@@ -162,7 +162,7 @@ def test_a_first_screen_s_time_is_from_where_the_wait_began(got) -> None:
     panel = (_WWW / "panel.js").read_text(encoding="utf-8")
     assert "_afterFirstDraw();\n      this._loadNote(v);" in panel.replace("\r\n", "\n")
     note = panel[panel.index("  _loadNote(v){"):panel.index("  /** A poll update that threw")]
-    assert 'if (v !== "overview") { this._loadDone = true; return; }' in note and '[data-padspan-map]' in note
+    assert 'if (v !== "overview") { this._loadDone = true; this._loadMap = null; return; }' in note and '[data-padspan-map]' in note
     assert 'FIRST_OPEN.loadWord("overview")' in note
     lp = (_WWW / "lights_panel.js").read_text(encoding="utf-8")
     assert 'this._loadWord = FIRST_OPEN.loadWord("atlas_flat");' in lp and '$c.querySelector(".lv-mapcard")' in lp
@@ -181,8 +181,10 @@ def test_the_overview_s_first_open_runs_until_its_map_is_drawn() -> None:
     """client_load:overview was sent at the first draw holding the map's element, which for the tilted map is its
     "Drawing the tilted map…" placeholder: the SVG is built two frames later (the review's C5). The tilted map now
     says when it is drawn (overview.js _padspanDrawn) and the time runs to then; a map that left the page first
-    says nothing; a map drawn at once (the flat map, the room grid) is timed as it goes in. Run under node: panel.js's
-    own _loadNote against a page holding each kind of map."""
+    says nothing; a map drawn at once (the flat map, the room grid) is timed as it goes in. The Overview drawn again
+    before its tilted map was in (the review's C1): the time runs to the new map. It was done at the first, which was
+    gone, so nothing was sent and the new one was never timed. Another view drawn first still ends it. Run under node:
+    panel.js's own _loadNote against a page holding each kind of map."""
     if _NODE is None:
         pytest.skip("node is not installed")
     panel = (_WWW / "panel.js").read_text(encoding="utf-8").replace("\r\n", "\n")
@@ -209,6 +211,27 @@ const run = async (map) => {
 const tilted = () => { const m = { isConnected: true }; m._padspanDrawn = new Promise((r) => { m.draw = r; }); return m; };
 const left = tilted(); left.isConnected = false;
 const out = { tilted: await run(tilted()), left: await run(left), flat: await run({ isConnected: true }) };
+// Drawn again before the first map was in: the first is gone, the second is timed when it is drawn, once.
+const again = async (thenView) => {
+  const sent = [];
+  let clock = 1000, map = tilted();
+  const FIRST_OPEN = { loadWord: (e) => `client_load:${e}:${clock}` };
+  const self = { _loadDone: false, $content: { querySelector: () => map }, _telemetryEvent: (w) => sent.push(w) };
+  const note = (v) => new Function("FIRST_OPEN", "v", body).call(self, FIRST_OPEN, v);
+  note("overview");
+  const first = map;
+  map = tilted(); first.isConnected = false;
+  note("overview");
+  if (thenView) note(thenView);
+  clock = 2500; first.draw();
+  await new Promise((r) => setTimeout(r, 5));
+  clock = 3000; map.draw();
+  await new Promise((r) => setTimeout(r, 5));
+  note("overview");
+  return sent;
+};
+out.again = await again(null);
+out.elsewhere = await again("health");
 console.log(JSON.stringify(out));
 """ % json.dumps(body)
     res = subprocess.run([_NODE, "--input-type=module", "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=30)
@@ -217,6 +240,8 @@ console.log(JSON.stringify(out));
     assert out["tilted"] == {"atSwap": [], "after": ["client_load:overview:2500"]}, out
     assert out["left"] == {"atSwap": [], "after": []}, out
     assert out["flat"] == {"atSwap": ["client_load:overview:1000"], "after": ["client_load:overview:1000"]}, out
+    assert out["again"] == ["client_load:overview:3000"], out
+    assert out["elsewhere"] == [], out
 
 def test_the_3d_view_s_runs_and_words(got) -> None:
     h = got["house"]

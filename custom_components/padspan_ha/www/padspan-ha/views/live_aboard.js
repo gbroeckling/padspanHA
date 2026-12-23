@@ -56,7 +56,8 @@ const _FIRST_OPEN = [
 ];
 // What is not the 3D view's own (the panel's modules: its words, the Atlas's code, the cards it shares) is asked for
 // under the page's stamp, never this view's &retry=n: after a failed download only the 3D view's own files are
-// asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad).
+// asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad). One of those that failed is asked
+// for under this view's own address instead, so a retry heals it as well (lights_map.js _laQ).
 const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
 // And how long the 3D view took to open on a page that opened on it (first_open.js loadWord: client_load).
 let FIRST_OPEN = null;
@@ -107,7 +108,7 @@ const [
   import(`./live_aboard_house.js${new URL(import.meta.url).search}`),
   import(`./live_aboard_use.js${new URL(import.meta.url).search}`),
   // Its words in the panel's language (views/i18n.js; English is the key).
-  import(`./i18n.js${_shared}`),
+  import(`./i18n.js${_shared}`).catch(() => import(`./i18n.js${new URL(import.meta.url).search}`)),
   // Part C: the 3D file's rules (doors and windows drawn in 3D, a barrier's
   // hinge, swing, sill and head, device heights), read through the host.
   import(`./live_aboard_draft.js${new URL(import.meta.url).search}`),
@@ -165,7 +166,7 @@ const [
   import(`./people_trails.js${new URL(import.meta.url).search}`)
     .catch(err => { console.warn("PadSpan: people_trails failed to load", err); return null; }),
   // The screen's rules, shared with the flat Atlas (the map alone, full screen).
-  import(`./atlas_screen.js${_shared}`),
+  import(`./atlas_screen.js${_shared}`).catch(() => import(`./atlas_screen.js${new URL(import.meta.url).search}`)),
   // The Atlas's other devices (leak sensors, locks), its codes and its class
   // chips (optional too: missing, the house is as it was).
   import(`./live_aboard_marks.js${new URL(import.meta.url).search}`)

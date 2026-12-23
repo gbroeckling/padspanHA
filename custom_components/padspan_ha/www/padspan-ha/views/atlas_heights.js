@@ -35,7 +35,7 @@ const HOUSE = await import(`./live_aboard_house.js${q}`);
 const DRAFT = await import(`./live_aboard_draft.js${q}`);
 const MARKS = await import(`./live_aboard_marks.js${q}`);
 // Its words in the panel's language (views/i18n.js; English is the key).
-const { t } = await import(`./i18n.js${_shared}`);
+const { t } = await import(`./i18n.js${_shared}`).catch(() => import(`./i18n.js${q}`));
 const { deviceClassOf } = await import(`./light_codes.js${_shared}`);
 const { heightNow, withoutGone } = await import(`./lights_map.js${_shared}`);
 

@@ -50,10 +50,20 @@ function _endPlayback(tb) {
   if (tb._animTimer) { cancelAnimationFrame(tb._animTimer); tb._animTimer = null; }
 }
 
+/** A rolling window ("last 15 min": no fixed end) moves with the clock. A read of it older than a tenth of its
+ *  length, and at least a minute, no longer reaches now: the next poll or redraw reads it again. */
+function _rollingStale(readAt, lengthS) {
+  return Date.now() / 1000 - readAt > Math.max(60, lengthS / 10);
+}
+
 /** Another view was drawn (panel.js _viewDrawn), however Traceback was left: its playback stops and it no longer
- *  holds the screen against the poll. */
+ *  holds the screen against the poll. What the visit read is the visit's own: the Distance Traveled card's read
+ *  (up to 4000 frames) is let go, and the poll stops asking (_tracebackPolled). */
 export function leave(state) {
-  const tb = state && state._traceback;
+  if (!state) return;
+  state._distRead = null;
+  delete state._tracebackPolled;
+  const tb = state._traceback;
   if (!tb) return;
   tb.active = false;
   _endPlayback(tb);
@@ -315,10 +325,13 @@ export function render(ctx) {
       tb.rangePreset = Math.round(tb.endTs - tb.startTs);
     }
   }
-  // What a load reads the history for: the time window (a fixed one, or the last so many seconds), the object
-  // filter and Full house activity. A load that worked keeps it (tb._loadedKey), so a redraw can tell whether the
-  // frames it has are still the ones asked for.
-  const _loadKey = () => JSON.stringify([tb.startTs, tb.endTs, tb.rangePreset, tb.filterKey || null, !!tb.house.on]);
+  // What a load reads the history for: the time window (a fixed one, or the last so many seconds) and the object
+  // filter. A load keeps it while it runs (tb._loadingKey) and once it worked (tb._loadedKey), so a redraw can tell
+  // whether the frames it has, or is about to have, are the ones asked for. Full house activity reads nothing here
+  // (its history is a read of its own), so switching it is not a new key.
+  const _loadKey = () => JSON.stringify([tb.startTs, tb.endTs, tb.rangePreset, tb.filterKey || null]);
+  // A rolling window's frames, read too long ago to reach now (_rollingStale). A fixed window never goes stale.
+  const _tbStale = () => !tb.endTs && tb._readAt != null && _rollingStale(tb._readAt, tb.rangePreset);
   // PadSpan Pro or the Full house activity add-on — without either the switch is not offered at all.
   const _houseOK = addonAllowed(ctx.state.settings, "timetravel");
   const _houseActive = () => _houseOK && tb.house.on && tb.mode === "playback";
@@ -362,20 +375,24 @@ export function render(ctx) {
   // mid-load can never be merged into a half-loaded list, nor a merged list
   // be mistaken for the raw one (re-review round 3). tb.frames is only ever
   // written by _applyHouseFrames. A newer load supersedes an older one. The
-  // playhead keeps its moment in the new frames (_applyHouseFrames): a load
-  // used to put it back on the first frame. A load that fails (a blip on the
-  // link) keeps the frames there are: it emptied the timeline.
+  // playhead keeps its moment in the new frames (_applyHouseFrames), but for
+  // a new window, which starts at its first frame (fromStart). A load that
+  // fails (a blip on the link) keeps the frames there are: it emptied the
+  // timeline.
   // The load in flight, whichever view started it: 💡 Devices waits for it
   // before switching — tapped during a new view's own first load, the whole
-  // house's history was fetched for the old window too (review round 19).
-  function _loadTracebackData() {
-    const p = _loadTracebackDataNow();
+  // house's history was fetched for the old window too (review round 19); a
+  // redraw waits for it too. fromStart: a new window asked for (a range button,
+  // Go, Load) starts at its first frame; every other load keeps the moment.
+  function _loadTracebackData(fromStart) {
+    const p = _loadTracebackDataNow(fromStart);
     tb._loadPromise = p;
+    tb._loadingKey = _loadKey();
     const done = () => { if (tb._loadPromise === p) tb._loadPromise = null; };
     p.then(done, done);
     return p;
   }
-  async function _loadTracebackDataNow() {
+  async function _loadTracebackDataNow(fromStart) {
     const seq = (tb._loadSeq = (tb._loadSeq || 0) + 1);
     const key = _loadKey();
     let frames = [], matched = 0, range = null, autoExpanded = false, objKeys = tb.objKeys || [];
@@ -419,6 +436,7 @@ export function render(ctx) {
     }
     if (seq !== tb._loadSeq) return;          // a newer load owns the timeline
     tb._loadedKey = key;
+    tb._readAt = now;
     tb.range = range || { start: 0, end: 0, count: 0 };
     tb.objKeys = objKeys;
     tb._autoExpanded = autoExpanded;
@@ -430,6 +448,7 @@ export function render(ctx) {
     tb._staticKeys = null;
     tb._colorMap = null;
     tb._scannerSet = null;
+    if (fromStart) tb.frameIdx = 0;
     _applyHouseFrames();
   }
 
@@ -1537,7 +1556,7 @@ export function render(ctx) {
         tb.rangePreset = p.s;
         tb.startTs = null;
         tb.endTs = null;
-        await _loadTracebackData();
+        await _loadTracebackData(true);
         _buildControls();
         _renderFrame();
       });
@@ -1558,7 +1577,7 @@ export function render(ctx) {
         _stopPlayback();
         tb.rangePreset = v * 60;
         tb.startTs = null; tb.endTs = null;
-        await _loadTracebackData();
+        await _loadTracebackData(true);
         _buildControls(); _renderFrame();
       }
     });
@@ -1613,7 +1632,7 @@ export function render(ctx) {
       // a negative range that always read "No data in range".
       if (tb.startTs > tb.endTs) [tb.startTs, tb.endTs] = [tb.endTs, tb.startTs];
       tb.rangePreset = Math.round(tb.endTs - tb.startTs);
-      await _loadTracebackData();
+      await _loadTracebackData(true);
       _resetStaticBase();
       _buildControls();
       _renderFrame();
@@ -2485,11 +2504,15 @@ export function render(ctx) {
   outer.appendChild(analyticsPane);
 
   // The view drawn again while it is on screen (tb.active: not left since; anything but a poll draws it again, the
-  // window getting the focus back, a phone app returning, a tap): the frames it has are the ones asked for, so it
-  // draws them where the playhead is. It read the whole history again and put the playhead on the first frame. A new
-  // visit, a preset, another window, filter or Full house activity, or no load that worked yet: read again.
+  // window getting the focus back, a phone app returning, the language landing, a tap): it draws the frames of the
+  // window asked for where the playhead is, without reading them again. A read of that window still under way (a
+  // new visit's first, a range button's) is waited for: drawn at once, the screen showed the last visit's frames
+  // and the fresh ones went to the page it replaced. A new visit, a preset, another window or filter, a rolling
+  // window read too long ago (_tbStale), or no load that worked yet: read again.
   const _onScreen = tb.active === true;
-  const _redraw = _onScreen && !_fromPreset && tb._loadedKey === _loadKey();
+  const _key = _loadKey();
+  const _redraw = _onScreen && !_fromPreset
+    && (tb._loadPromise ? tb._loadingKey === _key : tb._loadedKey === _key && !_tbStale());
 
   // Mark traceback as active to suppress poll re-renders (panel.js checks this)
   tb.active = true;
@@ -2497,7 +2520,7 @@ export function render(ctx) {
   // Auto-load data on tab open
   const _wasPlaying = tb.playing;
   if (tb.mode === "playback") {
-    (_redraw ? Promise.resolve().then(_applyHouseFrames) : _loadTracebackData()).then(() => {
+    (_redraw ? Promise.resolve(tb._loadPromise).then(_applyHouseFrames) : _loadTracebackData()).then(() => {
       _buildControls();
       _renderFrame();
       // Restart playback if it was interrupted by a re-render
@@ -2514,6 +2537,22 @@ export function render(ctx) {
     _buildDiscoControls();
     _renderDiscoMap();
   }
+
+  // The poll (panel.js), which never draws Traceback: a rolling window whose read went stale is read again in place,
+  // keeping the playhead's moment, so the live edge moves on a screen left open. Not while a read is under way or
+  // while one of its controls has the focus (a time half typed in). It costs a read every tenth of the window, at
+  // most one a minute.
+  ctx.state._tracebackPolled = () => {
+    if (mapDiv.isConnected === false || !tb.active || tb.mode !== "playback" || tb._loadPromise || !_tbStale()) return;
+    const root = ctrlCard.getRootNode ? ctrlCard.getRootNode() : null;
+    const focused = root && root.activeElement;
+    if (focused && focused !== ctrlCard && ctrlCard.contains(focused)) return;
+    _loadTracebackData().then(() => {
+      if (mapDiv.isConnected === false) return;
+      _buildControls();
+      _renderFrame();
+    });
+  };
 
   // ── Distance Traveled panel (self-contained, auto-loads data) ────────────
   {
@@ -2604,8 +2643,10 @@ export function render(ctx) {
       return [(t.origin_x_m||0)+dx,(t.origin_y_m||0)+dy];
     };
 
-    // reuse: the view drawn again while on screen (_onScreen) shows the last read of the same window again, as
-    // the playback does: it read up to 4000 frames again on every redraw.
+    // reuse: the view drawn again while on screen (_onScreen) shows this visit's read of the same window, as the
+    // playback does (it read up to 4000 frames again on every redraw), and waits for it while it is under way. A
+    // read of the last visit is never shown (leave lets it go), nor one too old to reach now (_rollingStale), nor
+    // one that failed.
     async function _loadDist(reuse) {
       distResults.innerHTML = "";
       distResults.appendChild(el("div",{style:"text-align:center;color:#94a3b8;padding:12px"},t("Loading\u2026")));
@@ -2613,10 +2654,15 @@ export function render(ctx) {
         const now = Date.now() / 1000;
         const mins = ctx.state._distWindow || 240;
         const kept = ctx.state._distRead;
-        const res = reuse && kept && kept.mins === mins ? kept.res : await ctx.actions.wsCall("padspan_ha/traceback_get", {
-          start_ts: now - mins * 60, end_ts: now, max_frames: 4000,
-        });
-        ctx.state._distRead = { mins, res };
+        let read = reuse && kept && kept.mins === mins && !_rollingStale(kept.at, mins * 60) ? kept.read : null;
+        if (!read) {
+          read = Promise.resolve(ctx.actions.wsCall("padspan_ha/traceback_get", {
+            start_ts: now - mins * 60, end_ts: now, max_frames: 4000,
+          }));
+          const mine = ctx.state._distRead = { mins, at: now, read };
+          read.catch(() => { if (ctx.state._distRead === mine) ctx.state._distRead = null; });
+        }
+        const res = await read;
         const frames = res.frames || [];
         distResults.innerHTML = "";
 

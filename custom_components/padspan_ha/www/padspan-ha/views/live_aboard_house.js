@@ -38,7 +38,8 @@ const { roomColor } =
   await import(`./room_color.js${_shared}`);
 // Doors: which way one swings, shared with the flat Atlas (door_types.js).
 // isGlass: what a wall is made of (wall_materials.js, through door_types.js): glass, clear or low-E, is a window.
-const { doorSwing, isGlass } = await import(`./door_types.js${_shared}`);
+const { doorSwing, isGlass } = await import(`./door_types.js${_shared}`)
+  .catch(() => import(`./door_types.js${new URL(import.meta.url).search}`));
 // Its words in the panel's language (views/i18n.js; English is the key); loaded on its own, the English with its
 // {placeholders} filled.
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
@@ -56,13 +57,15 @@ const SHOW = await import(`./live_aboard_show.js${new URL(import.meta.url).searc
 // Which rooms are outdoors, covered or open (outdoor_space.js outdoorKind: a
 // room on an indoor floor that is outdoors has no walls, a rail if raised),
 // and an outdoor room's surface. It imports nothing itself.
-const SURF = await import(`./outdoor_space.js${_shared}`);
+const SURF = await import(`./outdoor_space.js${_shared}`)
+  .catch(() => import(`./outdoor_space.js${new URL(import.meta.url).search}`));
 // Floors and walls chosen in Furnish (live_aboard_finish.js): its report words. It imports nothing itself.
 const FIN = await import(`./live_aboard_finish.js${new URL(import.meta.url).search}`);
 export const { normBearing, fabricCompass, bearingOfNorth, compassDir, northArrowDeg } = COMPASS;
 // Reduced motion: the panel's one check (iso_motion.js prefersStill, the OS's prefers-reduced-motion), here for
 // the 3D view and its layers, which import this file. It imports nothing itself.
-export const { prefersStill } = await import(`./iso_motion.js${_shared}`);
+export const { prefersStill } = await import(`./iso_motion.js${_shared}`)
+  .catch(() => import(`./iso_motion.js${new URL(import.meta.url).search}`));
 
 // ── The usage report's words (telemetry.py HOUSE3D_EVENTS holds the same) ────
 // house3d_opened: the 3D view showed on a screen. house3d_fallback:<kind>: it

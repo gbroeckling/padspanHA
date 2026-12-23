@@ -50,7 +50,8 @@ const _q = new URL(import.meta.url).search;
 // under the page's stamp, never this view's &retry=n: after a failed download only the 3D view's own files are
 // asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad).
 const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
-const { middleOf, roomStagger, spotIn } = await import(`./room_spot.js${_shared}`);
+const { middleOf, roomStagger, spotIn } = await import(`./room_spot.js${_shared}`)
+  .catch(() => import(`./room_spot.js${_q}`));
 // Its words in the panel's language (views/i18n.js; English is the key); loaded on its own, the English with its
 // {placeholders} filled.
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
