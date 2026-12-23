@@ -536,6 +536,10 @@ _WAYS = {
     # ESPresense's key for a phone it resolves itself (ble:IRK:<hex>), the IRK in it.
     "a phone by ESPresense's key, saved": [({_PHONE: [_ESP_KEY]}, [_ESP_WATCH])],
     "a phone by ESPresense's key, nothing saved": [({}, [_ESP_WATCH])],
+    # Named after its saved PadSpan ID, a stale second set after its key at a start before the device list loaded
+    # (usual before 2026-10-12), then the saved one again: 0.38.370 runs the PadSpan ID's.
+    "a phone by ESPresense's key, saved, a start without the list, saved again": [
+        ({_PHONE: [_ESP_KEY]}, [_ESP_WATCH]), ({}, [_ESP_WATCH]), ({_PHONE: [_ESP_KEY]}, [_ESP_WATCH])],
     # Saved under the ID worked out from its address (an ephemeral one kept), then merged into another saved device.
     "an address saved under the ID worked out from it, later merged into another device": [
         ({_ADDR_OWN_ID: [_KEYS_OBJ["address"]]}, [_KEYS_OBJ]), ({_TAG: [_KEYS_OBJ["address"]]}, [_KEYS_OBJ])],
@@ -600,15 +604,17 @@ class _House(_Ents):
         while eid in self.entities:
             n += 1
             eid = f"{base}_{n}"
+        from datetime import datetime, timedelta, timezone
+        made = datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(minutes=len(self.entities))
         self.entities[eid] = _Entry(entity_id=eid, unique_id=uid, platform=DOMAIN, domain=domain, device_id=None,
-                                    options={})
+                                    options={}, created_at=made)
         return eid
 
 
 def _start(monkeypatch, ents, devs, saved, things, previous):
     """One start of the sensor and tracker platforms on the snapshot's `things`, named as the snapshot names them:
     {(entity class, receiver): the entity_id it runs}. What it makes is added to `ents`, each entity's device to
-    `devs` as Home Assistant adds a device_info; this version's are marked as NamedHere marks them."""
+    `devs` as Home Assistant adds a device_info; one this version makes is marked as NamedHere marks it."""
     from homeassistant.helpers import device_registry as dr, entity_registry as er
     from custom_components.padspan_ha import device_tracker as T, entity_identity as EI, sensor as S
     from custom_components.padspan_ha.snapshot_builder import _registry_ids
@@ -635,14 +641,16 @@ def _start(monkeypatch, ents, devs, saved, things, previous):
     runs = {}
     for e in added:
         domain = "device_tracker" if type(e).__name__ == "PadSpanDeviceTracker" else "sensor"
-        eid = ents.async_get_entity_id(domain, DOMAIN, e.unique_id) or ents.add(domain, e.unique_id, e._init_label)
+        eid = ents.async_get_entity_id(domain, DOMAIN, e.unique_id)
+        made = eid is None
+        eid = eid or ents.add(domain, e.unique_id, e._init_label)
         runs[(type(e).__name__, getattr(e, "_source", ""))] = eid
         e.hass = hass
         if previous:                                # its device as 0.38.370 named it
             e._init_uid = _previous_device_uid(e._obj) or e._init_uid
         info = e.device_info
         ents.entities[eid].device_id = devs.get_or_create(info["identifiers"], info.get("connections")).id
-        if not previous:
+        if made and not previous:
             EI.mark_named(hass, eid)
     return runs
 
@@ -768,6 +776,41 @@ def test_a_device_list_that_could_not_load_lets_the_entities_be_made_without_it(
     assert [e.unique_id for e in added] == [f"padspan_ha__{_PHONE}__tracker"]
 
 
+def test_a_device_list_that_fails_is_said_at_once_not_after_the_slower_stores(monkeypatch):
+    """The flag was set only once every deferred store had loaded, so the entities still waited for the slowest
+    (and the minute's warning said the list was "still loading"). It is set as the list fails, before those load."""
+    import custom_components.padspan_ha as pkg
+    from custom_components.padspan_ha import const as C
+    from custom_components.padspan_ha import traceback_store
+    from custom_components.padspan_ha.entity_identity import DEVICE_LIST_FAILED
+
+    class Unreadable:
+        def __init__(self, hass):
+            pass
+
+        async def async_load(self):
+            raise OSError("could not read .storage/padspan_ha.devices")
+    seen = []
+
+    class SlowStore:                                     # a deferred store, loaded after the list
+        frames = []
+
+        def __init__(self, hass):
+            pass
+
+        async def async_load(self):
+            seen.append(hass.data[DOMAIN].get(DEVICE_LIST_FAILED))
+    monkeypatch.setattr(pkg, "DeviceRegistry", Unreadable)
+    monkeypatch.setattr(traceback_store, "TracebackStore", SlowStore)
+    hass = MagicMock()
+    hass.data = {DOMAIN: {k: MagicMock() for k in (
+        C.DATA_SETTINGS, C.DATA_MAPS, C.DATA_MODEL, C.DATA_OBJECTS, C.DATA_ALERTS, C.DATA_MOVEMENT,
+        C.DATA_LOST_AND_FOUND, C.DATA_FORENSICS, C.DATA_CAPTURE, C.DATA_ADAPTIVE, C.DATA_CALIBRATION,
+        C.DATA_TAG_INTEGRATION, C.DATA_WLED_LOOKS, "vacuum_import")}}
+    asyncio.run(pkg._ensure_stores(hass, critical_only=False))
+    assert seen == [True] and hass.data[DOMAIN][DEVICE_LIST_FAILED] is True
+
+
 def test_after_a_start_without_the_device_list_the_next_one_sets_the_second_set_aside(monkeypatch):
     """What a start without the list made for a phone already renamed: a tracker under the ID worked out from its
     key, beside its own. The next start with the list loaded keeps its own and sets the other aside."""
@@ -856,3 +899,45 @@ def test_a_minute_s_wait_for_the_device_list_is_logged_once(monkeypatch, caplog)
         assert len(caplog.records) == 1 and "waited 60 seconds for its device list" in caplog.records[0].getMessage()
         hass.data[DOMAIN][DATA_DEVICE_REGISTRY] = MagicMock()
         assert EI.registry_ready(hass)
+
+
+def test_only_an_entity_this_version_creates_is_marked_not_one_it_runs(monkeypatch):
+    """Running an entity an older version made (an address device's set, shown by its address for one start after
+    the update) is not naming it: marked so, it would later have kept the PadSpan ID before the phone's own set. The
+    mark goes on one whose registry entry Home Assistant made as it added it."""
+    from datetime import timedelta
+    from homeassistant.helpers import entity_registry as er
+    from custom_components.padspan_ha.entity_identity import NamedHere
+
+    class Base:
+        async def async_added_to_hass(self):
+            return None
+
+    class Sensor(NamedHere, Base):
+        pass
+    ents = _Ents([("sensor.new_area", "padspan_ha__ps_aaaaaaaaaaa1__area"),
+                  ("sensor.old_area", "padspan_ha__ps_aaaaaaaaaaa2__area")])
+    monkeypatch.setattr(er, "async_get", lambda h: ents, raising=False)
+    for eid, made in (("sensor.new_area", timedelta(milliseconds=5)), ("sensor.old_area", -timedelta(days=30))):
+        e = Sensor()
+        e.hass, e.entity_id = MagicMock(), eid
+        e.registry_entry = types.SimpleNamespace(created_at=e._made_at + made)
+        asyncio.run(e.async_added_to_hass())
+    assert ents.marked() == {"sensor.new_area"}
+
+
+def test_a_phone_shown_once_by_its_address_after_the_update_keeps_its_own_set(monkeypatch):
+    """0.38.370 named a phone by its address, then by its IRK (only heard), and ran the IRK's set. After the update
+    it is shown once by its address (that start runs the address's set), then its IRK is saved on that device: the
+    phone's own set stays its entities, as it was before the update."""
+    from homeassistant.helpers import entity_platform as ep
+    from custom_components.padspan_ha import entity_identity as EI
+    monkeypatch.setattr(ep, "async_get_platforms", lambda h, d: [], raising=False)
+    ents, devs, runs = _House([]), _Devs({}), []
+    for previous, saved, things in ((True, {_PHONE: [_ADDR]}, [_PHONE_BY_ADDR]), (True, {_PHONE: [_ADDR]}, [_PHONE_MOVED_ON]),
+                                    (False, {_PHONE: [_ADDR]}, [_PHONE_MOVED_ON]), (False, {_PHONE: [_ADDR]}, [_PHONE_BY_ADDR]),
+                                    (False, {_PHONE: [_ADDR, _IRK_KEY]}, [_PHONE_MOVED_ON])):
+        if not previous:
+            EI.move_to_padspan_ids(MagicMock(data={}), _padspan_list(saved))
+        runs.append(_start(monkeypatch, ents, devs, saved, things, previous=previous))
+    assert runs[4] == runs[2] == runs[1]
