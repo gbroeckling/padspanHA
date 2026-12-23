@@ -125,11 +125,10 @@ async def test_a_build_that_never_finishes_is_stopped_and_the_next_caller_builds
     """Nothing else stops a build now: a caller that stops waiting leaves it
     running (#118). One waiting on something that never answers held every
     caller after it, for good. It is stopped after _SNAPSHOT_BUILD_TIMEOUT_S,
-    logged and counted; its caller gets the error, and one waiting for it
-    builds again."""
+    logged and counted. Its caller and every one waiting for it get the
+    TimeoutError: built again for each in turn, the last of c callers waited
+    about c times the limit. The next caller builds again."""
     import asyncio
-
-    import pytest
 
     from custom_components.padspan_ha import quiet_errors as Q
 
@@ -147,24 +146,57 @@ async def test_a_build_that_never_finishes_is_stopped_and_the_next_caller_builds
     before = Q.COUNTS["snapshot:build_timeout"]
     first = asyncio.ensure_future(ws_mod._live_snapshot(hass))
     await asyncio.sleep(0)                      # its build is running
-    waiting = asyncio.ensure_future(ws_mod._live_snapshot(hass))
-    with pytest.raises(TimeoutError):
-        await first
-    assert await waiting == {"build_no": 2} and calls["n"] == 2
-    assert Q.COUNTS["snapshot:build_timeout"] == before + 1
+    waiting = [asyncio.ensure_future(ws_mod._live_snapshot(hass)) for _ in range(3)]
+    got = await asyncio.gather(first, *waiting, return_exceptions=True)
+    assert all(isinstance(g, TimeoutError) for g in got) and calls["n"] == 1, got
+    assert Q.COUNTS["snapshot:build_timeout"] == before + 1 and Q.COUNTS["snapshot:shared_build"] == 0
     assert "was stopped" in caplog.text
+    assert await ws_mod._live_snapshot(hass) == {"build_no": 2} and calls["n"] == 2
 
 
-async def test_a_build_that_fails_after_its_caller_stopped_waiting_is_not_reported_again(monkeypatch) -> None:
-    """Setup's first refresh stops waiting after 8 s and the build goes on. One
-    that then fails (stopped at _SNAPSHOT_BUILD_TIMEOUT_S) had its error
-    reported by asyncio too: as one of a shielded future, or never retrieved.
-    Its error is taken when it ends, and nothing more is said of it."""
+async def test_a_timeout_inside_the_build_goes_on_as_it_is(monkeypatch, caplog) -> None:
+    """A TimeoutError raised inside the build (a step's own wait) was logged
+    and counted as the build stopped at _SNAPSHOT_BUILD_TIMEOUT_S. It goes on
+    unchanged, counted as a build that failed."""
     import asyncio
-    import gc
+    import logging
 
     import pytest
 
+    from custom_components.padspan_ha import quiet_errors as Q
+
+    hass = _FakeHass()
+    inner = TimeoutError("a step's own wait")
+
+    async def _build(hass_):
+        await asyncio.sleep(0)
+        raise inner
+
+    monkeypatch.setattr(ws_mod, "_build_live_snapshot", _build)
+    caplog.set_level(logging.DEBUG, logger=ws_mod._LOGGER.name)
+    with pytest.raises(TimeoutError) as got:
+        await ws_mod._live_snapshot(hass)
+    assert got.value is inner
+    assert Q.COUNTS["snapshot:build_timeout"] == 0 and Q.COUNTS["snapshot:build_failed"] == 1
+    assert "was stopped" not in caplog.text
+
+
+async def test_a_build_that_fails_after_its_caller_stopped_waiting_is_counted_once(monkeypatch, caplog) -> None:
+    """Setup's first refresh stops waiting after 8 s and the build goes on. One
+    that then fails (stopped at _SNAPSHOT_BUILD_TIMEOUT_S) had its error
+    reported by asyncio too: as one of a shielded future, or never retrieved.
+    One that fails otherwise went unseen: nobody was waiting for it. Its error
+    is counted and logged at debug, taken when it ends, and asyncio says
+    nothing more of it."""
+    import asyncio
+    import gc
+    import logging
+
+    import pytest
+
+    from custom_components.padspan_ha import quiet_errors as Q
+
+    caplog.set_level(logging.DEBUG, logger=ws_mod._LOGGER.name)
     loop = asyncio.get_running_loop()
     reported: list = []
     handler = loop.get_exception_handler()
@@ -189,6 +221,8 @@ async def test_a_build_that_fails_after_its_caller_stopped_waiting_is_not_report
         gc.collect()
         await asyncio.sleep(0)
         assert reported == []
+        assert Q.COUNTS["snapshot:build_failed"] == 1 and Q.COUNTS["snapshot:build_timeout"] == 0
+        assert "The live snapshot build failed" in caplog.text and "the build failed" in caplog.text
     finally:
         loop.set_exception_handler(handler)
 

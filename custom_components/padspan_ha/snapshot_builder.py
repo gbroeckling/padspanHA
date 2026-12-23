@@ -501,6 +501,9 @@ async def _live_snapshot(hass: HomeAssistant, fresh: bool = False) -> dict:
         try:
             await asyncio.wait((task,))
             task.result()
+        except TimeoutError:
+            # Building again, each caller waiting would wait as long once more, one after another (_built).
+            raise
         except Exception:  # noqa: BLE001 — its own caller has the error; this one builds again, after it
             _quiet_error("snapshot:shared_build")
 
@@ -514,21 +517,31 @@ _SNAPSHOT_BUILD_TIMEOUT_S = 120.0
 async def _built(hass: HomeAssistant) -> dict:
     """One build (_build_live_snapshot), kept for the next caller unless the
     cache was dropped while it ran (_live_snapshot). One still running after
-    _SNAPSHOT_BUILD_TIMEOUT_S is stopped, logged and counted: its callers get
-    the TimeoutError and the next one starts a build of its own. (A worker
-    thread in the middle of a step finishes it; nothing of that build is
-    handed over.)"""
+    _SNAPSHOT_BUILD_TIMEOUT_S is stopped, logged and counted. Any other error,
+    a TimeoutError raised inside the build among them, goes on unchanged,
+    counted and logged at debug: the caller that started the build may have
+    stopped waiting, and then nobody else hears of it.
+
+    Who gets the error (_live_snapshot): a TimeoutError goes to the caller that
+    started the build and to every caller waiting for it, and the next caller
+    after them starts a build of its own; any other error goes to the caller
+    that started it, and one waiting for it builds again. (A worker thread in
+    the middle of a step finishes it; nothing of that build is handed over.)"""
     dom = hass.data.setdefault(DOMAIN, {})
     _t0 = time.perf_counter()
     started = time.monotonic()
     _gen = dom.get(_DATA_SNAPSHOT_CACHE_GEN)
     try:
-        async with asyncio.timeout(_SNAPSHOT_BUILD_TIMEOUT_S):
+        async with asyncio.timeout(_SNAPSHOT_BUILD_TIMEOUT_S) as cm:
             snap = await _build_live_snapshot(hass)
-    except TimeoutError:
-        _quiet_error("snapshot:build_timeout")
-        _LOGGER.warning("The live snapshot build was still running after %.0f s and was stopped; the next one "
-                        "starts again", _SNAPSHOT_BUILD_TIMEOUT_S)
+    except Exception as err:
+        if isinstance(err, TimeoutError) and cm.expired():
+            _quiet_error("snapshot:build_timeout")
+            _LOGGER.warning("The live snapshot build was still running after %.0f s and was stopped; the next one "
+                            "starts again", _SNAPSHOT_BUILD_TIMEOUT_S)
+        else:
+            _quiet_error("snapshot:build_failed")
+            _LOGGER.debug("The live snapshot build failed", exc_info=True)
         raise
     # What a build costs on this machine, for the opt-in report
     # (perf_sampler.py; a no-op while the report is off, never raises).
