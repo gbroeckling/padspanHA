@@ -125,7 +125,7 @@ between versions. For automations, use the entities, services and events in
 [chapter 14](14-home-assistant-reference.md). More: [Websocket API](../02_WEBSOCKET_API.md).
 
 <!-- generated:websocket (scripts/build_manual_reference.py) -->
-363 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
+366 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
 
 | Command | Fields | Administrator | Module | What it does (its handler's first sentence, or a line written for this table) |
 |---|---|---|---|---|
@@ -474,6 +474,9 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/vacuum_run_undo` | `robot` (optional), `run_id` | always | `ws_vacuum.py` | Remove exactly one run's points from calibration. |
 | `padspan_ha/vacuum_status` | `robot` (optional) | always | `ws_vacuum.py` | The import block's read, never refused (the robovac's features' gate is not on it): the link, the walker, the pending count and the runs, s… |
 | `padspan_ha/version` | – | – | `websocket.py` | Return version info. |
+| `padspan_ha/walk_pose` | `walk_id`, `t`, `x`, `y`, `z`, `yaw` | always | `lidar_walk.py` | One pose of the walk's AR session (t: the phone's clock, unix seconds; x, y, z: the session's world, metres; yaw: radians about +Y). |
+| `padspan_ha/walk_start` | `map_id`, `device_id` | always | `lidar_walk.py` | Start a walk on a placed room scan: the device's readings sampled live from now on. |
+| `padspan_ha/walk_stop` | `walk_id` | always | `lidar_walk.py` | End a walk and save it: its readings paired with its poses, laid on the house, and saved as calibration points marked as a LiDAR walk, at e… |
 | `padspan_ha/wled_backups` | `action` (optional), `backup_id` (optional), `pin` (optional) | – | `ws_wled.py` | List, take, or read a stored backup of a WLED device's cfg/presets. |
 | `padspan_ha/wled_cfg` | `patch`, `base_hash`, `reboot` (optional), `pin` (optional) | always | `ws_wled.py` | One /json/cfg write, done safely (safe_cfg_write). |
 | `padspan_ha/wled_devices` | – | – | `ws_wled.py` | Every WLED device HA knows, with its light entities — for teaming. |

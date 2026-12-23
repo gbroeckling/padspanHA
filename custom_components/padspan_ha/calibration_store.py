@@ -84,6 +84,17 @@ def is_beacon_auto_point(label: Any) -> bool:
     return str(label or "").startswith(AUTO_LABEL)
 
 
+# A LiDAR walk's points (the iPhone app's Walk for true positions, lidar_walk.py; the owner, 2026-12-23): the owner's
+# own, carried by the owner, each where the phone's AR session put it and on its scan's floor. Marked by their source,
+# so the Cleanup card lists and removes them as a walk; every test reads them as any other point the owner took.
+LIDAR_WALK_SOURCE = "lidar_walk"
+LIDAR_LABEL = "[lidar]"
+
+
+def is_lidar_walk_point(p: Any) -> bool:
+    return isinstance(p, dict) and p.get("source") == LIDAR_WALK_SOURCE
+
+
 # A reading taken right at its own receiver (2026-12-21, the Radio verifier) is near-field contact, not distance: the
 # one rule is receiver_contact.contact (a check's own receiver, or both heights known and within CONTACT_M in 3D; a point
 # with no height of its own never is). These skip such a reading: the signal map (signal_evidence.from_points, and
@@ -284,6 +295,8 @@ CHANGERS: dict[str, tuple[str, str]] = {
                                                                             "async_add_room_walk, before a walk is replaced"),
     "ws_calibration.py:ws_calibration_room_walk_remove:async_remove_room_walk": (BACKUP, "async_backup_first, in the "
                                                                                  "store's async_remove_room_walk"),
+    "lidar_walk.py:_async_save:async_add_lidar_walk": (BACKUP, "async_backup_first, in the store's async_add_lidar_walk, "
+                                                       "before a LiDAR walk's points are added"),
     # Other routes, each a backup of its own before the change.
     "cleanup.py:async_act:async_set_weights": (BACKUP, "Cleanup's slot (cleanup._backup), its Undo in Cleanup's list"),
     "cleanup.py:async_act:async_move_points": (BACKUP, "Cleanup's slot (cleanup._backup), its Undo in Cleanup's list"),
@@ -688,6 +701,27 @@ class CalibrationStore:
             await self.store.async_save(self.data)
             self.rf_points_changed()
         return removed
+
+    async def async_add_lidar_walk(self, points: list[dict[str, Any]], walk_id: str) -> dict[str, Any]:
+        """Add one LiDAR walk (lidar_walk.py) as calibration points marked source=LIDAR_WALK_SOURCE and its walk_id,
+        each where its readings were heard (x_m, y_m, floor_id, device_height_m: the caller's). The owner started it,
+        so it is added after a calibration backup like any other change of points (PointsChangeRefused without one,
+        nothing added), all of it in one save: never half a walk. No other point is touched. ValueError: a point
+        that can't be stored (no position), nothing added. {walk_id, added, backup_id}."""
+        clean_pts = []
+        for pt in points:
+            room = str(pt.get("room") or "")[:120]
+            c = self._clean_point({**pt, "room": room, "label": f"{LIDAR_LABEL} {room}".strip()})
+            c["source"] = LIDAR_WALK_SOURCE
+            c["walk_id"] = str(walk_id)[:40]
+            clean_pts.append(c)
+        if not clean_pts:
+            return {"walk_id": walk_id, "added": 0, "backup_id": None}
+        backup_id = await self.async_backup_first("Before a LiDAR walk's points were added")
+        self.data.setdefault("points", []).extend(clean_pts)
+        await self.store.async_save(self.data)
+        self.rf_points_changed()
+        return {"walk_id": walk_id, "added": len(clean_pts), "backup_id": backup_id}
 
     async def async_delete_point(self, point_id: str) -> bool:
         before = len(self.data.get("points", []))

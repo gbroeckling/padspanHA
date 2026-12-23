@@ -514,6 +514,11 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     from .ws_cleanup import WS_COMMANDS as _cleanup_commands
     for _cmd in _cleanup_commands:
         websocket_api.async_register_command(hass, _cmd)
+    # The iPhone app's Walk for true positions (lidar_walk.py, 2026-12-23): a walk's readings sampled live and saved as
+    # calibration points after a backup; administrators only.
+    from .lidar_walk import WS_COMMANDS as _lidar_walk_commands
+    for _cmd in _lidar_walk_commands:
+        websocket_api.async_register_command(hass, _cmd)
     # Its tightening (ws_robot_tighten.py, both switches off by default): the room's floor on its own and the robot's
     # room corrections, their Undo and roll back; administrators only.
     from .ws_robot_tighten import WS_COMMANDS as _robot_tighten_commands

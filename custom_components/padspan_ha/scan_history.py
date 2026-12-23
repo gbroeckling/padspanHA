@@ -395,6 +395,26 @@ def arkit(rec: dict, t: Any) -> dict[str, Any] | None:
             "reference_origins": list(fr.get("reference_origins") or [])}
 
 
+async def async_arkit_now(hass: HomeAssistant, map_id: str) -> dict[str, Any] | None:
+    """A scan plan's arkit as its plan stands now, for a walk (lidar_walk.py): with map_id, floor_id, placed (_placed:
+    "hand", "upload" or False) and top_m, the top of its highest wall over its floor. None: no such scan plan, or one
+    with no world of its own (arkit)."""
+    hs = await async_get_store(hass)
+    ms, mdl, _fab = _stores(hass)
+    m = ms.get_map(map_id) if ms is not None else None
+    rec = next((r for r in _stored(hs).values() if r.get("map_id") == map_id), None)
+    if not isinstance(m, dict) or m.get("kind") != "scan" or rec is None or mdl is None:
+        return None
+    t = mdl.map_transform(map_id)
+    got = arkit(rec, t)
+    if got is None:
+        return None
+    sc = m.get("scan") if isinstance(m.get("scan"), dict) else {}
+    tops = [w["top"] for w in (rec.get("s3") or {}).get("walls") or () if _num(w.get("top")) is not None]
+    return {**got, "map_id": map_id, "floor_id": str(m.get("floor_id") or DEFAULT_FLOOR_ID),
+            "placed": _placed(rec, {"fit": bool((sc.get("placed") or {}).get("fit"))}, t), "top_m": max(tops) if tops else None}
+
+
 def _longest(lines: list, most: int, length: Any = None) -> list:
     """At most `most` of them, the longest (`length`: how long one is; default a [ax, ay, bx, by] line's), in order."""
     if len(lines) <= most:
