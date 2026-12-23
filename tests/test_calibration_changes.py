@@ -283,6 +283,8 @@ async def test_presses_here_never_push_out_another_operations_backup_and_every_o
         assert {"bk_floor", "bk_plan", "bk_owner"} <= ids, i
         assert all(c["backup_id"] in ids for c in s.data["undo"] if not c["done"]), i
     assert len(s.data["undo"]) == CS.UNDO_KEPT                                       # the Undo's own cap still holds
+    # Each open Undo holds a whole copy of calibration: no more are kept than the slot keeps of the others.
+    assert CS.UNDO_KEPT == _MAX_AUTO_BACKUPS
 
 
 def test_no_backup_of_calibration_alone_goes_into_the_shared_pool():

@@ -227,13 +227,16 @@ class PointsChangeRefused(Exception):
         self.code = code
 
 
-UNDO_KEPT = 20      # changes kept for Undo (async_change_points): as many as the Cleanup card keeps (cleanup.UNDO_KEPT)
 # Calibration's own backups (async_backup_first) live in this slot of the backup list, never in the pool every
 # operation shares, so a run of presses here never pushes out a floor move's or a room scan's backup, nor they ours.
-# Kept: every backup an Undo not yet used names (at most UNDO_KEPT), so each Undo offered still has the backup from
-# before its change; besides those, the newest as many as the shared pool keeps for any operation
-# (ws_common._MAX_AUTO_BACKUPS): a press with no Undo of its own keeps as many ways back as it had in the pool.
+# Kept: every backup an Undo not yet used names, so each Undo offered still has the backup from before its change;
+# besides those, the newest as many as the shared pool keeps for any operation (ws_common._MAX_AUTO_BACKUPS): a press
+# with no Undo of its own keeps as many ways back as it had in the pool.
 BACKUP_SLOT = "calibration"
+# Changes kept for Undo (async_change_points). Each one kept holds its backup, a whole copy of calibration (a few MB in
+# a big house), so no more are kept than the slot keeps of the others: ws_common._MAX_AUTO_BACKUPS, held equal by
+# tests/test_calibration_changes.py. The panel offers the newest change's Undo only.
+UNDO_KEPT = 3
 
 
 def _finite(value: Any, what: str) -> float:
