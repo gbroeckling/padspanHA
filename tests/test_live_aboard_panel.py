@@ -300,3 +300,12 @@ def test_new_words_say_live_aboard_never_3d() -> None:
         texts += re.findall(r'"([^"\n]*)"|`([^`\n]*)`', _code(p))
     words = [a or b for a, b in texts]
     assert not [w for w in words if re.search(r"\b3D\b", w)], [w for w in words if re.search(r"\b3D\b", w)][:5]
+
+
+def test_the_people_chip_says_how_many_are_home_in_the_panels_language() -> None:
+    """"People: 3 home": the count's word went through no translation ("Personen: 3 home" in German)."""
+    src = (_VIEWS / "live_aboard_panel.js").read_text(encoding="utf-8")
+    assert 'b.textContent = t("{n} home", { n: list.length });' in src and "} home`" not in src
+    for lang in ("de", "fr", "nl"):
+        cat = json.loads((_WWW / "i18n" / lang / "aboard2.json").read_text(encoding="utf-8"))
+        assert "{n}" in cat["{n} home"] and cat["{n} home"] != "{n} home", lang
