@@ -6844,7 +6844,7 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
     // with its name beside it.
     // Each beacon at its own spot (the owner, 2026-12-22), laid out for the size it shows at (beaconLayerSVG, and
     // relayBeacons again once the drawing is on the screen): its Traceback trail and its dot here, where beacons were
-    // always drawn; a group's chip and the names over this floor's markers (_bTop, below), clear of its text.
+    // always drawn; a group's chip and the names over this floor's markers (_bTop, below), clear of its room names.
     const _bList = [];
     if(BEACONS) for(const b of BEACONS){
       // typeof, not Number(...): Number(null) is 0, a real coordinate — a
@@ -6882,9 +6882,9 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
     }
     let _bTop="";
     if(_bList.length){
-      // The names keep clear of this floor's text: its room names (and their chips), the codes and the readings.
-      const over=[...placedLabels.map(p=>[p.x-p.w/2, p.y-p.h/2, p.x+p.w/2, p.y+p.h/2]), ...avoidB.filter(b=>b[4]>=LABEL_TEXT)]
-        .map(b=>b.slice(0,4).map(v=>+v.toFixed(1)));
+      // The names keep clear of this floor's room names and their chips. Not of the small codes: a name a long way from
+      // its dot, at the end of a line, reads worse than a name over a code.
+      const over=placedLabels.map(p=>[p.x-p.w/2, p.y-p.h/2, p.x+p.w/2, p.y+p.h/2].map(v=>+v.toFixed(1)));
       s+=`<g data-role="beacon-dots" data-z="${z}" pointer-events="none">${beaconLayerSVG(_bList, BEACON_PPU, { ls: LS, over }, "dots")}</g>`;
       _bTop=`<g data-role="beacons" data-z="${z}" data-px="${BEACON_PPU}" pointer-events="none" `+
         `data-beacons="${escSVG(JSON.stringify({ list: _bList, ls: LS, over }))}">${beaconLayerSVG(_bList, BEACON_PPU, { ls: LS, over })}</g>`;
