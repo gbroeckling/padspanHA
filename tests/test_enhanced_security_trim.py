@@ -614,6 +614,24 @@ def test_one_trimmed_copy_per_snapshot_build():
     assert c.send_result.call_args.args[1] is not sent[0]
 
 
+def test_how_old_the_build_is_is_each_answers_own():
+    """One trimmed copy per build, but its age is the asking's: a calibration
+    capture ages its readings by it (Low-power refresh shares a build for up to
+    a minute, #118), and a copy kept from the first answer would say 1 s for good."""
+    h = _house(True)
+    build = {"objects": {"list": [{"key": f"ble:{_MAC1}", "rssi": -50}]}}
+    sent = []
+    for age in (1.0, 31.0):
+        async def _handler(hass, connection, msg, age=age):
+            connection.trim_same_build(build, False)
+            connection.send_result(msg["id"], {"snapshot": dict(build), "built_s_ago": age})
+        c = _conn(False)
+        _run(C.trim_if_enhanced_security(_handler)(h, c, {"id": 1}))
+        sent.append(c.send_result.call_args.args[1])
+    assert [s["built_s_ago"] for s in sent] == [1.0, 31.0]
+    assert sent[0]["snapshot"] is sent[1]["snapshot"], "the build's copy is trimmed once, as before"
+
+
 def test_the_snapshot_command_names_its_build():
     src = (_ROOT / "custom_components" / "padspan_ha" / "snapshot_builder.py").read_text(encoding="utf-8")
     body = src[src.index("async def ws_live_snapshot"):]

@@ -859,6 +859,10 @@ class _TrimmedConnection:
         kept = self._h["builds"].get(self._build[1]) if self._build is not None else None
         if kept is not None and kept[0] is self._build[0]:
             out = kept[1]
+            # How old the build is now (ws_live_snapshot's built_s_ago) is this answer's own, never the kept
+            # copy's: a calibration capture ages its readings by it (#118). A number: it names nothing.
+            if isinstance(result, dict) and "built_s_ago" in result:
+                out = {**out, "built_s_ago": result["built_s_ago"]}
         else:
             out = _trim(self._h, result)
             if self._build is not None:

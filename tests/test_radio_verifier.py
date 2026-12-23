@@ -249,7 +249,8 @@ function panel(o = {}) {
       telemetryEvent: (n) => log.events.push(n), modelRefresh: async () => {}, radioDisabledSet: async () => {} },
     helpers: { esc: (s) => s, mapImageUrl: () => 'u', errorText: String }, toast: (msg) => log.toasts.push(msg) };
   let polls = 0;
-  const h = { phase: () => 'live', snap: () => ({}), accept: () => true,
+  // age: calibration.js _readingAgeS on a snapshot built just now (its reading's own age).
+  const h = { phase: () => 'live', snap: () => ({}), accept: () => true, age: (info) => (typeof info.age_s === 'number' ? info.age_s : 0),
     findAds: () => { polls++; if (o.onPoll) o.onPoll(polls, ctx, cs); return o.ads ? o.ads(polls) : { perRadio: {}, obj: null }; } };
   const draw = () => V.renderVerifier(ctx, el, cs, ctx.state.calibration, h);
   const press = async (label) => {

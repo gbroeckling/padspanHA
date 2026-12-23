@@ -16,6 +16,7 @@ import asyncio
 import inspect
 from collections import deque
 from collections.abc import Generator
+from datetime import datetime
 
 import voluptuous as vol
 import time
@@ -452,20 +453,21 @@ async def _findmy_step(hass: HomeAssistant, ble_by_addr: dict, canonical_by_addr
     return res["linked"]
 
 
-async def _live_snapshot(hass: HomeAssistant) -> dict:
+async def _live_snapshot(hass: HomeAssistant, fresh: bool = False) -> dict:
     """Return the live snapshot, serving a shared cached build when fresh.
 
     The full pipeline (_build_live_snapshot) is expensive and is invoked by the
     panel poll (per connected client), the presence coordinator, and several
     handlers — often within the same second.  A short TTL collapses those into
-    a single build; the lock prevents concurrent duplicate builds.
+    a single build; the lock prevents concurrent duplicate builds. `fresh`:
+    a build no older than the TTL without Low-power refresh (snapshot_ttl_s).
 
     IMPORTANT: the returned dict is SHARED between callers.  Treat it as
     read-only — copy any dict (including the object dicts in objects.list)
     before mutating it, as ws_live_snapshot does.
     """
     dom = hass.data.setdefault(DOMAIN, {})
-    ttl = snapshot_ttl_s(hass)
+    ttl = snapshot_ttl_s(hass, fresh)
     cached = dom.get(_DATA_SNAPSHOT_CACHE)
     if cached and (time.monotonic() - cached[0]) < ttl:
         return cached[1]
@@ -4631,14 +4633,18 @@ def _scale_on(hass: HomeAssistant) -> bool:
     return bool(st and (st.data or {}).get("optimize_for_scale"))
 
 
-def snapshot_ttl_s(hass: HomeAssistant) -> float:
+def snapshot_ttl_s(hass: HomeAssistant, fresh: bool = False) -> float:
     """How long one build is shared: _SNAPSHOT_CACHE_TTL_S, or longer with
-    Optimize for scale; with Low-power refresh on, at least that (#118)."""
+    Optimize for scale; with Low-power refresh on, at least that (#118).
+    `fresh` (a calibration capture collecting): never the Low-power floor,
+    as a capture's readings must be from where the phone is now."""
     try:
+        floor = SCALE_SNAPSHOT_TTL_S if _scale_on(hass) else _SNAPSHOT_CACHE_TTL_S
+        if fresh:
+            return floor
         from .settings_store import low_power_refresh_s  # noqa: PLC0415
         st = (hass.data.get(DOMAIN) or {}).get(DATA_SETTINGS)
-        return max(SCALE_SNAPSHOT_TTL_S if _scale_on(hass) else _SNAPSHOT_CACHE_TTL_S,
-                   float(low_power_refresh_s(st.data if st else None)))
+        return max(floor, float(low_power_refresh_s(st.data if st else None)))
     except Exception:  # noqa: BLE001
         _quiet_error("snapshot:snapshot_ttl_s")
         return _SNAPSHOT_CACHE_TTL_S
@@ -4859,7 +4865,17 @@ async def ws_objects_held(hass: HomeAssistant, connection, msg) -> None:
     connection.send_result(msg["id"], {**answer, "built_s_ago": max(0.0, time.time() - (answer.get("now") or time.time()))})
 
 
-@websocket_api.websocket_command({"type": "padspan_ha/live_snapshot", vol.Optional("slim"): bool})
+def _built_s_ago(snap: dict) -> float | None:
+    """Seconds since this build was made (its generated_at, which its readings'
+    ages count from), on the server's clock; None when it has no time."""
+    try:
+        return max(0.0, (dt_util.utcnow() - datetime.fromisoformat(snap["generated_at"])).total_seconds())
+    except (KeyError, TypeError, ValueError):     # no age: a capture records nothing from it (views/calibration.js)
+        return None
+
+
+@websocket_api.websocket_command({"type": "padspan_ha/live_snapshot", vol.Optional("slim"): bool,
+                                  vol.Optional("fresh"): bool})
 @websocket_api.async_response
 @trim_if_enhanced_security
 async def ws_live_snapshot(hass: HomeAssistant, connection, msg) -> None:
@@ -4870,8 +4886,13 @@ async def ws_live_snapshot(hass: HomeAssistant, connection, msg) -> None:
       2. Overlays smoothed k-NN positions from the presence coordinator
       3. Injects stale followed objects that are missing from BLE
       4. Attaches calibration status metadata for the Setup tab
+
+    `fresh` (a calibration capture collecting): a build no older than the
+    poll's floor, Low-power refresh or not (#118). The answer says how old
+    its build is (built_s_ago), so the panel can age each reading from when
+    it was heard.
     """
-    snap = await _live_snapshot(hass)
+    snap = await (_live_snapshot(hass, fresh=True) if msg.get("fresh") else _live_snapshot(hass))
     _build = snap          # the cached build this answer is made from (Enhanced security's trimmed copy is per build)
     from .perf_sampler import note_snapshot_request  # noqa: PLC0415
     note_snapshot_request(hass)
@@ -5190,4 +5211,4 @@ async def ws_live_snapshot(hass: HomeAssistant, connection, msg) -> None:
     _same_build = getattr(type(connection), "trim_same_build", None)
     if _same_build is not None:
         connection.trim_same_build(_build, bool(msg.get("slim")))
-    connection.send_result(msg["id"], {"snapshot": snap})
+    connection.send_result(msg["id"], {"snapshot": snap, "built_s_ago": _built_s_ago(snap)})

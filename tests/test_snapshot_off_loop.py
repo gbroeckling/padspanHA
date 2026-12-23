@@ -83,7 +83,7 @@ def test_a_change_that_drops_the_cache_during_a_build_is_not_shared(monkeypatch)
         return await real_build(hass)
 
     monkeypatch.setattr(SB, "_build_live_snapshot", counted)
-    monkeypatch.setattr(SB, "snapshot_ttl_s", lambda _h: 3600.0)
+    monkeypatch.setattr(SB, "snapshot_ttl_s", lambda _h, _fresh=False: 3600.0)
     hass, _stores = gsn._house()
     real_take = SB._take_history
     drops = [True]
@@ -183,3 +183,61 @@ def test_the_screen_asks_no_more_often_and_the_settings_offer_it() -> None:
     assert "Math.max(1000, Math.min(10000, pollS * 1000), lowS * 1000)" in panel
     view = (www / "views" / "settings.js").read_text(encoding="utf-8")
     assert "low_power_refresh_s: v" in view and "for (const v of [0, 10, 15, 30, 60])" in view
+
+
+# ── A calibration capture with Low-power refresh on (#118) ─────────────────
+
+TAG = "C4:00:00:00:00:F1"           # the phone a capture listens for
+
+
+def _ad(snap: dict) -> dict:
+    return next(a for a in snap["ble"]["advertisements"] if a["address"] == TAG)
+
+
+def test_a_capture_with_low_power_refresh_on_gets_a_fresh_build(monkeypatch) -> None:
+    """Low-power refresh shares one build for up to a minute: the phone's
+    reading in it can be from before the owner carried it to the spot. A
+    capture asks for a fresh build (fresh=True), and gets one no older than
+    with the setting off: what was heard since, and an answer that says how
+    old its build is, so each reading is aged from when it was heard."""
+    from unittest.mock import MagicMock, patch
+    from custom_components.padspan_ha.const import DATA_SETTINGS
+    hass, _stores = gsn._house()
+    hass.data[DOMAIN][DATA_SETTINGS].data["low_power_refresh_s"] = 60
+    clock = gsn.sim.Clock()
+    scanners = {gsn.KITCHEN: gsn.ESPHomeScanner(gsn.KITCHEN, "Kitchen Proxy", "active")}
+    bl_box: list = [None]
+    loop = asyncio.new_event_loop()
+    try:
+        with gsn._pinned(clock, gsn.sim.FakeManager(list(scanners.values())), list(scanners.values()), bl_box,
+                         [gsn.PrivateBLEResolver(hass)]), \
+                patch("custom_components.padspan_ha.perf_sampler.note_snapshot_request", lambda h: None):
+            bl = bl_box[0] = gsn._bl.BluetoothLive(hass)
+
+            def heard(t: float, rssi: int) -> None:
+                gsn._hear(gsn._h(t, TAG, {gsn.KITCHEN: rssi}, name="Phone"), clock, scanners, bl)
+
+            def snap(at: float, **kw) -> dict:
+                clock.t = at
+                return loop.run_until_complete(SB._live_snapshot(hass, **kw))
+
+            def answer(at: float, **kw) -> dict:
+                clock.t, conn = at, MagicMock()
+                loop.run_until_complete(SB.ws_live_snapshot(hass, conn, {"id": 1, **kw}))
+                return conn.send_result.call_args[0][1]
+
+            heard(0.0, -70)
+            first = snap(1.0)
+            heard(30.5, -50)                        # carried to the spot, heard there
+            assert snap(31.0) is first and _ad(first)["rssi"] == -70, "the shared build, as the setting says"
+            assert answer(31.0)["built_s_ago"] == 30.0, "the answer hides how old its build is"
+            fresh = snap(31.0, fresh=True)
+            assert fresh is not first and _ad(fresh)["rssi"] == -50 and _ad(fresh)["age_s"] == 0.5
+            # No more often than with the setting off (its floor, _SNAPSHOT_CACHE_TTL_S), and the
+            # newest build is the one every screen shares from then.
+            assert snap(32.0, fresh=True) is fresh and snap(32.5) is fresh
+            got = answer(32.5, fresh=True)
+            assert got["snapshot"]["generated_at"] == fresh["generated_at"] and got["built_s_ago"] == 1.5
+            assert snap(31.0 + SB._SNAPSHOT_CACHE_TTL_S + 0.1, fresh=True) is not fresh
+    finally:
+        loop.close()
