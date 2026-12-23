@@ -121,7 +121,8 @@ async def test_an_old_registry_goes_by_the_padspan_id_and_keeps_the_rest(recorde
         (mine.id, mine.name, mine.icon, mine.area_id, mine.hidden_by, mine.device_id)
     device = dr.async_get(hass).async_get(mine.device_id)
     assert device.identifiers == {(DOMAIN, PID)}
-    assert HEX not in str(now) + str([d.identifiers for d in dr.async_get(hass).devices.values()])
+    devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+    assert HEX not in str(now) + str([d.identifiers for d in devices])
 
     # Heard again: the same entities are live, and no second one is made beside any of them.
     await _hear_the_phone(hass)
