@@ -847,7 +847,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "held_objects",                                 # a big crowd's older strangers, asked for by Objects and Overview (#91)
     "aged_points",                                  # calibration points taken with other receivers (2026-12-14)
     "switched_off",                                 # the reminder that a receiver switched off in PadSpan still works
-    "marker_groups",                                # markers that would touch drawn as one group (the maps, 2026-12-14)
+    "marker_groups",                                # the maps' markers, grouped only where dots overlap (2026-12-22)
     "cleanup_card",                                 # the Cleanup card, on the robot's card and in Calibration (2026-12-11)
     "screens_card", "screens_client",               # Open screens (screens.py): Settings' card, and the page as a screen
     "pdf_plan",                                     # a PDF floor plan drawn as a picture for Mapping → Upload (vendor/pdfjs)

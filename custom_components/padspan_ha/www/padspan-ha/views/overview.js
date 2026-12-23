@@ -954,6 +954,23 @@ export function renderClassic(ctx){
       const ax = Math.round(x), ay = Math.round(y);
       return `data-ann="${ax} ${ay}" transform="translate(${ax} ${ay}) scale(${ANN_K}) translate(${-ax} ${-ay})"`;
     };
+    /** Every annotation under root scaled by f about its own anchor (data-ann), as the build writes it. */
+    const _scaleAnns = (root, f) => {
+      for(const g of root.querySelectorAll("[data-ann]")){
+        const [ax, ay] = (g.getAttribute("data-ann") || "0 0").split(" ").map(Number);
+        g.setAttribute("transform", `translate(${ax} ${ay}) scale(${f}) translate(${-ax} ${-ay})`);
+      }
+    };
+    /** How much a host that zooms the map itself (Pure Live's pan and zoom) shows it bigger than it was built: the
+     *  svg as wide on the screen as the width it was drawn for, else that over it. 1 here on the Overview. */
+    const _hostZoom = () => {
+      try {
+        const svgEl = isoDiv.querySelector("svg"), w = _annHostW();
+        const r = svgEl && typeof svgEl.getBoundingClientRect === "function" ? svgEl.getBoundingClientRect().width : 0;
+        const z = w > 0 && r > 0 ? r / w : 1;
+        return Math.abs(z - 1) < 0.02 ? 1 : z;
+      } catch (e) { return 1; }
+    };
     const LAYER_PAL = ["#52b788","#f59e0b","#60a5fa","#e879f9","#fb923c","#34d399","#f87171","#a78bfa"];
     const roomColorFn = ctx.helpers.roomColor;
     const _esc = s=>String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
@@ -1345,6 +1362,8 @@ export function renderClassic(ctx){
           + `</svg>`;
       };
       let s = ``;
+      // Where each room's name is drawn: [x, y, its name], for the devices' names to keep clear of (below).
+      const _roomNamesAt = [];
 
       // Floor surface patterns — defined once per level, referenced by fill="url(#...)"
       s += `<defs>`;
@@ -1577,6 +1596,7 @@ export function renderClassic(ctx){
           s += `<g data-tip="${_esc(_roomTip)}" data-room="${_esc(room)}" style="cursor:pointer"><polygon points="${pp}" fill="${color}" fill-opacity="0.2" stroke="${color}" stroke-width="2" opacity="0.9"/></g>`;
           s += `<text x="${Math.round(lix)}" y="${Math.round(liy)+lidx*2}" text-anchor="middle" dominant-baseline="middle" fill="${color}" font-size="9" font-weight="600" `
              + `${_annT(Math.round(lix), Math.round(liy)+lidx*2)}>${_esc(room)}</text>`;
+          _roomNamesAt.push([Math.round(lix), Math.round(liy)+lidx*2, String(room)]);
         };
         // Outdoor areas — the shed, the driveway — drawn as an overlay fitted
         // into the building's own footprint, exactly as they were before, but
@@ -1813,15 +1833,18 @@ export function renderClassic(ctx){
       const _awayTimeoutS2 = ctx.helpers.awayTimeoutS(ctx.state.settings);
       // ── Every marker placed first, then drawn: one never hides another ──
       // (the owner, 2026-12-14: "One beacon should never hide another, put
-      // both in the label"). Each marker used to be drawn where it stood,
-      // one after another, so two on one spot stacked and the later one's
-      // plate covered the first one's name (MaschineBOX's sat on Alex's
-      // iPhone in the Office). Now every marker with a name is placed
-      // first; markers whose boxes would touch on screen become one group
-      // (views/marker_groups.js, the same rule as the Flat map and the
-      // Atlas): one dot with a count and one plate listing every name,
-      // present ones first, each line its own click and hover. A marker
-      // alone is drawn exactly as before.
+      // both in the label"), and one a step from another keeps its own spot
+      // (2026-12-22: "In a large room with lots of space for individual
+      // location spotting of beacons, you code grabs a bunch and puts them
+      // together"). Markers whose NAME plates would touch were one group with
+      // every name on one plate, and a group's taller plate took in the next
+      // marker too: four tags metres apart in his living room were one list.
+      // Now the one rule every map goes by (views/marker_groups.js
+      // layoutMarks, as the Atlas and the Flat map): each marker its own dot
+      // at its own spot; its name beside it, stepping to another side or
+      // further out with a thin line back where names would meet; only
+      // markers whose DOTS would overlap at the size the map shows are a
+      // group, a chip with how many that a tap opens round itself.
       //
       // Away is the one rule the rest of PadSpan uses (helpers.isAway: not
       // heard for longer than the away timeout). This map had its own, which
@@ -1878,13 +1901,10 @@ export function renderClassic(ctx){
         const fullLbl = name + (isAway ? " " + t("(Away)") : "");
         const shownLbl = MG.shortName(fullLbl, _plateChars);
         const lblW = Math.min(shownLbl.length * (7*BEACON_F) + 10, _plateMax);
-        const hasKnn = typeof o.x_m === "number" && typeof o.y_m === "number";
         const how = PL.placedWord(o), confLabel = how.text;
         const cW = _bf(Math.min(confLabel.length * 6.5 + 8, 90));
-        const half = Math.max(lblW / 2, cW / 2, _bf(16));
         _marks.push({ key: _keyOf(o), o, layer: "followed", x: Math.round(bx), y: Math.round(by), outside: _t.outside,
-                      posConf, isAway, name, hasKnn, how, confLabel, shownLbl, lblW, cW,
-                      box: { l: -half, r: half, t: -_bf(32), b: isAway ? _bf(16) : _bf(31) } });
+                      posConf, isAway, name, how, confLabel, shownLbl, lblW, cW });
       }
 
       // Persistent pins + unlabeled objects with known room positions.
@@ -1933,10 +1953,7 @@ export function renderClassic(ctx){
         if(ctx.state._overviewPersistentPins){
           const isAway = _isAwayO(obj);
           const name = _guestName(obj) || deviceName(obj, "");
-          const w = name ? name.length * 6 / 2 : 0;
-          _marks.push({ key: oKey, o: obj, layer: "pin", x: px, y: py, outside: _teth.outside, isAway, name,
-                        box: isAway ? { l: -Math.max(27, w), r: Math.max(27, w), t: -27, b: 42 }
-                                    : { l: -Math.max(13, w), r: Math.max(13, w), t: -13, b: 26 } });
+          _marks.push({ key: oKey, o: obj, layer: "pin", x: px, y: py, outside: _teth.outside, isAway, name });
         } else if(!obj.user_label){
           _dimDots.push({ key: oKey, o: obj, x: px, y: py, outside: _teth.outside });
         }
@@ -1951,9 +1968,41 @@ export function renderClassic(ctx){
         `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="#38bdf8" stroke-width="2" opacity="0.85">`
         + `<title>${_esc(t("Outside the building — shown at the edge, actual distance is further out"))}</title></circle>`;
 
-      // A followed device alone: drawn as it always was.
-      const _followedSvg = (m) => {
-        const o = m.o, bx = m.x, by = m.y, isAway = m.isAway, posConf = m.posConf;
+      // Sizes, in marker units (_annT draws a marker in them round its spot): its dot's radius (dots that would
+      // overlap are a group), how far its drawing reaches (names stand clear of it), its name and the badge under it
+      // (half sizes, and their space from it), where a marker alone always had them. A guest's pill stands over its name.
+      const _CHIP_R = _bf(13);
+      const _nameBox = (hw, hh, gap, guest) => ({ hw: guest ? Math.max(hw, 17) : hw, hh: guest ? hh + 8 : hh, gap });
+      const _sizeOf = (m) => {
+        const guest = !!_guestName(m.o);
+        if(m.layer === "followed") return { r: _bf(11), ink: _bf(11), name: _nameBox(m.lblW / 2, _bf(8), _bf(5), guest),
+                                            under: m.isAway ? null : { hw: m.cW / 2, hh: _bf(6.5), gap: _bf(7) } };
+        return { r: m.isAway ? 12 : 9, ink: m.isAway ? 27 : 9, under: null,
+                 name: m.name ? _nameBox(m.name.length * 3, 5, m.isAway ? 3 : 5, guest) : null };
+      };
+      // What is drawn for one marker beyond its own glyph, in its group's units (round its anchor, scaled with it):
+      // an opened group's member its dashed line back to its own spot; a name standing off its dot its thin line.
+      // d: the marker as laid out (MG.layoutMarks), in drawing units; at(x, y): a drawing point in the group's units.
+      const _atOf = (ax, ay) => (x, y) => [ax + (x - ax) / _mu, ay + (y - ay) / _mu];
+      const _line = (p, col, extra) => `<line x1="${p[0].toFixed(1)}" y1="${p[1].toFixed(1)}" x2="${p[2].toFixed(1)}" y2="${p[3].toFixed(1)}" `
+        + `stroke="${col}" stroke-width="1.2" stroke-opacity="0.7" stroke-linecap="round"${extra || ""}/>`;
+      const _legSvg = (d, at, col) => {
+        if(!d.leg) return "";
+        const [x1, y1] = at(d.leg[0], d.leg[1]), [x2, y2] = at(d.leg[2], d.leg[3]);
+        return _line([x1, y1, x2, y2], col, ` stroke-dasharray="3,2" pointer-events="none"`);
+      };
+      const _leaderSvg = (n, at, col) => {
+        if(!n || !n.leader) return "";
+        const [x1, y1] = at(n.leader[0], n.leader[1]), [x2, y2] = at(n.leader[2], n.leader[3]);
+        return _line([x1, y1, x2, y2], col, ` data-name-leader="${_esc(n.key)}" pointer-events="none"`);
+      };
+      // Where a name's text stands in its placed box: under a guest's pill when it has one.
+      const _nameAt = (n, at, guest) => { const [x, y] = at(n.x, n.y); return [x, y + (guest ? 8 : 0)]; };
+
+      // A followed device: its rings, its dot, the badge under it (where that is clear) and its name plate.
+      const _followedSvg = (m, d, lab) => {
+        const o = m.o, bx = Math.round(d.x), by = Math.round(d.y), isAway = m.isAway, posConf = m.posConf;
+        const at = _atOf(bx, by);
         const confColor = m.how.colour;
         const dotOp = isAway ? "0.35" : "0.97";
         const glowOp = isAway ? "0.08" : "0.18";
@@ -1964,6 +2013,7 @@ export function renderClassic(ctx){
         // shrank: dashed circles floating around markers a third their size.
         let g = `<g data-obj-key="${_esc(m.key)}" data-tip="${_esc(_objTip(o))}" style="cursor:pointer" `
            + `${_annT(bx, by)}>`;
+        g += _legSvg(d, at, BEACON_CLR);
         if(m.outside) g += _outRing(bx, by, 17);
         // Confidence circle (only when we have a real positioned match)
         if(posConf > 0){
@@ -1971,10 +2021,13 @@ export function renderClassic(ctx){
           const op = (0.3 + posConf*0.55).toFixed(2);
           g += `<circle cx="${bx}" cy="${by}" r="${cr}" fill="none" stroke="${BEACON_CLR}" stroke-width="1.5" stroke-dasharray="5,3" opacity="${op}"/>`;
         }
-        // Confidence badge below the dot (skip for away)
+        // Confidence badge below the dot (skip for away), where nothing else is
         if(!isAway){
-          g += `<rect x="${bx-m.cW/2}" y="${by+_bf(18)}" width="${m.cW}" height="${_bf(13)}" rx="3" fill="#071008" opacity="0.8"/>`;
-          g += `<text x="${bx}" y="${by+_bf(28)}" text-anchor="middle" fill="${confColor}" font-size="${_bf(9)}" font-weight="600">${_esc(m.confLabel)}</text>`;
+          if(lab.under){
+            const [ux, uy] = at(lab.under.x, lab.under.y);
+            g += `<rect x="${(ux-m.cW/2).toFixed(1)}" y="${(uy-_bf(6.5)).toFixed(1)}" width="${m.cW}" height="${_bf(13)}" rx="3" fill="#071008" opacity="0.8"/>`;
+            g += `<text x="${ux.toFixed(1)}" y="${(uy+_bf(3.5)).toFixed(1)}" text-anchor="middle" fill="${confColor}" font-size="${_bf(9)}" font-weight="600">${_esc(m.confLabel)}</text>`;
+          }
           // Red warning ring only when truly bad (< 30% or no data)
           if(m.how.poor){
             g += `<circle cx="${bx}" cy="${by}" r="${_bf(20)}" fill="none" stroke="${confColor}" stroke-width="1.5" stroke-dasharray="6,3" opacity="0.5"/>`;
@@ -2003,23 +2056,36 @@ export function renderClassic(ctx){
         // width and puts blank bars down the sides — see 1f31908, which
         // removed exactly that after five attempts had failed to fit the
         // drawing any other way.
-        g += `<rect x="${bx-m.lblW/2}" y="${by-_bf(32)}" width="${m.lblW}" height="${_bf(16)}" rx="3" fill="#071008" opacity="0.7"/>`;
-        g += `<text x="${bx}" y="${by-_bf(20)}" text-anchor="middle" fill="${lblColor}" font-size="${_bf(12)}" font-weight="700">${_esc(m.shownLbl)}</text>`;
-        if(_guestName(o)) g += _guestPillSvg(bx, by-_bf(32)-9);
+        if(lab.name){
+          const guest = !!_guestName(o), [nx, ny] = _nameAt(lab.name, at, guest);
+          g += _leaderSvg(lab.name, at, lblColor);
+          g += `<rect x="${(nx-m.lblW/2).toFixed(1)}" y="${(ny-_bf(8)).toFixed(1)}" width="${m.lblW}" height="${_bf(16)}" rx="3" fill="#071008" opacity="0.7"/>`;
+          g += `<text x="${nx.toFixed(1)}" y="${(ny+_bf(4)).toFixed(1)}" text-anchor="middle" fill="${lblColor}" font-size="${_bf(12)}" font-weight="700">${_esc(m.shownLbl)}</text>`;
+          if(guest) g += _guestPillSvg(nx, ny-_bf(8)-9);
+        }
         // Locate flash (gap #10) — inside the marker's own <g> so it
         // inherits the same counter-scale transform as everything else
         // drawn at this anchor.
         if (_isLocated(m.key)) g += _locateRingSvg(bx, by);
         return g + `</g>`;
       };
-      // A persistent pin alone: drawn as it always was.
-      const _pinSvg = (m) => {
-        const obj = m.o, px = m.x, py = m.y, _ok = _esc(m.key), objLabel = m.name;
+      // A persistent pin: an away one's red crosshair, a present one's teal dot, its name.
+      const _pinSvg = (m, d, lab) => {
+        const obj = m.o, px = Math.round(d.x), py = Math.round(d.y), _ok = _esc(m.key), objLabel = m.name;
+        const at = _atOf(px, py), guest = !!_guestName(obj);
         const _ring = m.outside ? _outRing(px, py, 17) : "";
+        const nameSvg = (fill) => {
+          if(!objLabel || !lab.name) return "";
+          const [nx, ny] = _nameAt(lab.name, at, guest);
+          return _leaderSvg(lab.name, at, fill)
+            + `<text x="${nx.toFixed(1)}" y="${(ny+3.5).toFixed(1)}" text-anchor="middle" fill="${fill}" font-size="10" font-weight="600">${_esc(objLabel)}</text>`
+            + (guest ? _guestPillSvg(nx, ny-5-9) : "");
+        };
         let g;
         if(m.isAway){
           // Red crosshair for away objects (persistent mode)
           g = `<g data-obj-key="${_ok}" data-tip="${_esc(_objTip(obj))}" style="cursor:pointer" opacity="0.92" ${_annT(px, py)}>`;
+          g += _legSvg(d, at, "#ef4444");
           g += _ring;
           g += `<circle cx="${px}" cy="${py}" r="22" fill="none" stroke="#ef4444" stroke-width="1.5"/>`;
           g += `<circle cx="${px}" cy="${py}" r="12" fill="none" stroke="#ef4444" stroke-width="2"/>`;
@@ -2028,66 +2094,36 @@ export function renderClassic(ctx){
           g += `<line x1="${px+14}" y1="${py}" x2="${px+27}" y2="${py}" stroke="#ef4444" stroke-width="1.5"/>`;
           g += `<line x1="${px}" y1="${py-27}" x2="${px}" y2="${py-14}" stroke="#ef4444" stroke-width="1.5"/>`;
           g += `<line x1="${px}" y1="${py+14}" x2="${px}" y2="${py+27}" stroke="#ef4444" stroke-width="1.5"/>`;
-          if(objLabel) g += `<text x="${px}" y="${py+38}" text-anchor="middle" fill="#fca5a5" font-size="10" font-weight="600">${_esc(objLabel)}</text>`;
-          if(_guestName(obj)) g += _guestPillSvg(px, py+50);
+          g += nameSvg("#fca5a5");
         } else {
           // Teal dot for active objects (persistent mode)
           g = `<g data-obj-key="${_ok}" data-tip="${_esc(_objTip(obj))}" style="cursor:pointer" opacity="0.88" ${_annT(px, py)}>`;
+          g += _legSvg(d, at, "#5eead4");
           g += _ring;
           g += `<circle cx="${px}" cy="${py}" r="13" fill="#5eead4" opacity="0.15"/>`;
           g += `<circle cx="${px}" cy="${py}" r="9" fill="#5eead4" stroke="#071008" stroke-width="1.5" opacity="0.95"/>`;
           g += `<circle cx="${px}" cy="${py}" r="2.5" fill="#071008" opacity="0.7"/>`;
-          if(objLabel) g += `<text x="${px}" y="${py+22}" text-anchor="middle" fill="#5eead4" font-size="10" font-weight="600">${_esc(objLabel)}</text>`;
-          if(_guestName(obj)) g += _guestPillSvg(px, py+34);
+          g += nameSvg("#5eead4");
         }
         if(_isLocated(m.key)) g += _locateRingSvg(px, py);
         return g + `</g>`;
       };
-      // Markers that touch: ONE dot with how many there are, ONE plate with
-      // every name. Each plate line is its own marker for clicks and hovers
-      // (data-obj-key, data-tip): the dot's count says there is more than
-      // one, the plate says who. The group carries its members' keys as its
-      // own (MG.groupKey), so the 5-second glide keeps a group in place and
-      // swaps it whole when someone joins or leaves.
-      const _LH = _bf(16);
-      const _groupLines = (members) => members.map(m => {
-        const away = m.isAway;
-        const pct = m.layer === "followed" && !away && m.hasKnn ? m.how.text : "";
-        const name = MG.shortName(m.name || "?", _plateChars) + (away ? " " + t("(Away)") : "")
-          + (_guestName(m.o) ? " · " + t("Guest") : "");
-        const color = away ? "#a0845c" : m.layer === "followed" ? BEACON_CLR : "#5eead4";
-        const pctColor = m.how ? m.how.colour : "#94a3b8";
-        const w = name.length * (7*BEACON_F) + (pct ? pct.length * (6.5*BEACON_F) + 8 : 0) + 12;
-        return { m, name, pct, color, pctColor, w };
-      });
-      const _groupBox = (members) => {
-        const lines = _groupLines(members);
-        const W = Math.max(_bf(40), ...lines.map(l => l.w));
-        return { l: -W/2, r: W/2, t: -(_bf(24) + lines.length * _LH), b: _bf(16) };
-      };
-      const _groupSvg = (grp) => {
-        const members = MG.orderMembers(grp.members, (m) => m.isAway, (m) => m.name);
-        const cx = Math.round(grp.cx), cy = Math.round(grp.cy);
-        const lines = _groupLines(members);
-        const W = Math.max(_bf(40), ...lines.map(l => l.w));
+      // Markers whose dots would overlap: ONE chip with how many (marker_groups.js chipSVG); its hover and its label
+      // name them. A tap opens it, each member round it with its name and a dashed line to its own spot; a tap on it
+      // again closes it (ctx.state._ovOpenGroups, through every poll). It carries its members' keys as its own
+      // (MG.groupKey), so the 5-second glide keeps it in place and swaps it whole when someone joins or leaves.
+      const _chipSvg = (c) => {
+        const members = c.ms.map(x => x.mk), n = members.length;
+        const cx = Math.round(c.x), cy = Math.round(c.y);
         const allAway = members.every(m => m.isAway);
-        const anyFollowed = members.some(m => m.layer === "followed");
-        const clr = anyFollowed ? BEACON_CLR : "#5eead4";
-        let g = `<g data-obj-key="${_esc(MG.groupKey(members.map(m => m.key)))}" data-group="${members.length}" ${_annT(cx, cy)}>`;
+        const clr = members.some(m => m.layer === "followed") ? BEACON_CLR : "#5eead4";
+        const names = members.map(m => (m.name || "?") + (m.isAway ? " " + t("(Away)") : "")).join(", ");
+        const say = c.open ? t("Tap to put them back together")
+          : t("{n} devices too close to show apart: {names}. Tap to show each one.", { n, names });
+        let g = `<g data-obj-key="${_esc(c.key)}" data-group="${n}" data-group-key="${_esc(c.key)}" data-tip="${_esc(say)}" `
+          + `role="button" tabindex="0" aria-label="${_esc(say)}" style="cursor:pointer" ${_annT(cx, cy)}>`;
         if(members.some(m => m.outside)) g += _outRing(cx, cy, 17);
-        g += `<circle cx="${cx}" cy="${cy}" r="${_bf(16)}" fill="${clr}" opacity="${allAway ? "0.08" : "0.18"}"/>`;
-        g += `<circle cx="${cx}" cy="${cy}" r="${_bf(11)}" fill="${clr}" stroke="#071008" stroke-width="1.5" opacity="${allAway ? "0.35" : "0.97"}"/>`;
-        g += `<text x="${cx}" y="${cy+_bf(4)}" text-anchor="middle" fill="#071008" font-size="${_bf(11)}" font-weight="800">${members.length}</text>`;
-        const top = cy - _bf(24) - lines.length * _LH;
-        g += `<rect x="${cx-W/2}" y="${top-_bf(2)}" width="${W}" height="${lines.length * _LH + _bf(4)}" rx="3" fill="#071008" opacity="0.78"/>`;
-        lines.forEach((l, i) => {
-          const y = top + i * _LH;
-          g += `<g data-obj-key="${_esc(l.m.key)}" data-tip="${_esc(_objTip(l.m.o))}" style="cursor:pointer">`;
-          g += `<rect x="${cx-W/2}" y="${y}" width="${W}" height="${_LH}" fill="#071008" opacity="0.01"/>`;
-          g += `<text x="${cx-W/2+_bf(6)}" y="${y+_LH-_bf(4)}" fill="${l.color}" font-size="${_bf(12)}" font-weight="700">${_esc(l.name)}</text>`;
-          if(l.pct) g += `<text x="${cx+W/2-_bf(6)}" y="${y+_LH-_bf(4)}" text-anchor="end" fill="${l.pctColor}" font-size="${_bf(9)}" font-weight="600">${_esc(l.pct)}</text>`;
-          g += `</g>`;
-        });
+        g += `<g transform="translate(${cx} ${cy})"${allAway ? ' opacity="0.45"' : ""}>${MG.chipSVG(n, _CHIP_R, clr, c.open, _bf(11))}</g>`;
         if(members.some(m => _isLocated(m.key))) g += _locateRingSvg(cx, cy);
         return g + `</g>`;
       };
@@ -2101,17 +2137,30 @@ export function renderClassic(ctx){
         if(_isLocated(d.key)) s += _locateRingSvg(d.x, d.y);
         s += `</g>`;
       }
-      // The scale annotations will be drawn at (_annT): what one marker unit
-      // measures on this map, so "would touch" is judged as the screen shows it.
-      const _annKNow = _annScaleFor(_annHostW(), _isoFrame().vw);
-      const _groups = MG.groupUntilApart(_marks, _annKNow, (members) => members.length > 1 ? _groupBox(members) : members[0].box);
-      // Away ones first, so a present marker is never under one.
-      _groups.sort((a, b) => (a.members.every(m => m.isAway) ? 0 : 1) - (b.members.every(m => m.isAway) ? 0 : 1));
-      for(const grp of _groups){
-        if(grp.members.length > 1){ s += _groupSvg(grp); continue; }
-        const m = grp.members[0];
-        s += m.layer === "followed" ? _followedSvg(m) : _pinSvg(m);
+      // One marker unit in drawing units as the map shows it now: the scale annotations are drawn at (_annT), over
+      // the zoom of a host that zooms the map itself (Pure Live keeps every annotation's size on the screen with
+      // k / zoom); and one screen pixel. "Would overlap" is judged as the screen shows it.
+      const _zoomNow = _hostZoom();
+      const _mu = _annScaleFor(_annHostW(), _isoFrame().vw) / _zoomNow;
+      const _pxNow = _annHostW() > 0 ? _isoFrame().vw / (_annHostW() * _zoomNow) : _mu;
+      if(!(ctx.state._ovOpenGroups instanceof Set)) ctx.state._ovOpenGroups = new Set();
+      const _sc = (b) => b && { hw: b.hw * _mu, hh: b.hh * _mu, gap: b.gap * _mu };
+      const _lay = MG.layoutMarks(_marks.map(m => {
+        const S = _sizeOf(m);
+        return { key: m.key, x: m.x, y: m.y, r: S.r * _mu, ink: S.ink * _mu, chip: _CHIP_R * _mu,
+                 name: _sc(S.name), under: _sc(S.under), away: m.isAway, label: m.name, mk: m };
+      }), { open: ctx.state._ovOpenGroups, px: _pxNow,
+            // The names keep clear of the rooms' names (9-unit type round its spot, as drawn above).
+            over: _roomNamesAt.map(([x, y, room]) => { const hw = (room.length * 2.7 + 2) * _mu, hh = 5.5 * _mu; return [x - hw, y - hh, x + hw, y + hh]; }) });
+      const _labOf = new Map();
+      for(const n of _lay.labels){ const L = _labOf.get(n.key) || {}; L[n.kind] = n; _labOf.set(n.key, L); }
+      // Away ones first, so a present marker is never under one; the chips over them all.
+      const _awayFirst = (p, q) => (q ? 1 : 0) - (p ? 1 : 0);
+      for(const d of [..._lay.dots].sort((p, q) => _awayFirst(p.m.away, q.m.away))){
+        const m = d.m.mk, lab = _labOf.get(d.key) || {};
+        s += m.layer === "followed" ? _followedSvg(m, d, lab) : _pinSvg(m, d, lab);
       }
+      for(const c of [..._lay.chips].sort((p, q) => _awayFirst(p.ms.every(x => x.away), q.ms.every(x => x.away)))) s += _chipSvg(c);
 
       // Legend at bottom — compact single row, BELOW THE DRAWING.
       //
@@ -2219,10 +2268,7 @@ export function renderClassic(ctx){
       const kStr = k.toFixed(3);
       if(svgEl.getAttribute("data-ann-k") === kStr) return;   // nothing moved
       svgEl.setAttribute("data-ann-k", kStr);
-      for(const g of svgEl.querySelectorAll("[data-ann]")){
-        const [ax, ay] = (g.getAttribute("data-ann") || "0 0").split(" ").map(Number);
-        g.setAttribute("transform", `translate(${ax} ${ay}) scale(${kStr}) translate(${-ax} ${-ay})`);
-      }
+      _scaleAnns(svgEl, kStr);
     };
     ctx.state._isoApplyAnnScale = _applyAnnScale;
 
@@ -2355,6 +2401,10 @@ export function renderClassic(ctx){
       // lines and other unkeyed markup still get the plain swap they
       // always had.
       mergeObjectLayer(objGroup, dynHtml);
+      // In a host that zooms the map itself (Pure Live), the new markers at the size it keeps every annotation at,
+      // k / zoom (purelive.js _counterScaleSVG), as the layout above measured them; as built here on the Overview.
+      const zoom = _hostZoom();
+      if (zoom !== 1) _scaleAnns(objGroup, ((parseFloat(svgEl.getAttribute("data-ann-k")) || 1) / zoom).toFixed(4));
 
       // ── Scanner markers ────────────────────────────────────────────────
       // They are emitted BEFORE the marker above, so everything up to it was
@@ -2420,7 +2470,23 @@ export function renderClassic(ctx){
       if(!g || !isoDiv.contains(e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest("[data-tip]")))
         isoTipEl.style.display = "none";
     });
+    // A group's chip (marker_groups.js layoutMarks): a tap, or Enter, opens it round itself, a tap on it again closes
+    // it; the markers are laid out again at once.
+    const _toggleGroup = (chip) => {
+      const open = ctx.state._ovOpenGroups instanceof Set ? ctx.state._ovOpenGroups : (ctx.state._ovOpenGroups = new Set());
+      const k = chip.getAttribute("data-group-key");
+      if (open.has(k)) open.delete(k); else open.add(k);
+      _updateIsoObjects();
+    };
+    isoDiv.addEventListener("keydown", (e) => {
+      const chip = e.target && e.target.closest ? e.target.closest("[data-group-key]") : null;
+      if (!chip || (e.key !== "Enter" && e.key !== " ")) return;
+      e.preventDefault();
+      _toggleGroup(chip);
+    });
     isoDiv.addEventListener("click", (e) => {
+      const chip = e.target.closest("[data-group-key]");
+      if (chip) { _toggleGroup(chip); return; }
       // Check for scanner click first
       const sg = e.target.closest("[data-scanner-src]");
       if (sg) {

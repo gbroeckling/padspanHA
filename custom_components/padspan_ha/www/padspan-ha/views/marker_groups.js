@@ -4,50 +4,35 @@
 // See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
 //
 // One device's marker never hides another's (the owner, 2026-12-14: "One beacon should never hide another, put both
-// in the label, or find a better solution"). Every map that draws devices (the Overview's Tilted map, the Flat map,
-// the Atlas's beacons) used to draw each marker on its own, so two devices on one spot stacked and the one drawn
-// last covered the other's name: MaschineBOX's plate sat on Alex's iPhone in the Office.
+// in the label, or find a better solution"), and a marker a step from another keeps its own spot (2026-12-22: "In a
+// large room with lots of space for individual location spotting of beacons, you code grabs a bunch and puts them
+// together. Kinda killing the purpose of the software. You need an in between step where beacons not right on top of
+// each other still can be displayed"). Markers whose NAME plates would touch used to be one group with one plate
+// listing every name, and a group's taller plate took in the next marker too: four tags metres apart in his living
+// room were one list. One rule now for every map that draws devices (the Atlas's beacons, iso_lights.js beaconLayout;
+// the Overview's Tilted map, overview.js; its Flat map, plan_viewer.js), all through layoutMarks below:
 //
-// What maps do about it (Google's and Leaflet's marker spiderfier, a count on a stack): markers that would touch
-// become one GROUP, drawn as one thing at their spot:
+//   a marker   its own dot at its own spot, at a steady size on the screen (each map gives its sizes as it shows them)
+//   its name   beside its dot; where names would meet, one steps to another side, or further out with a thin line
+//              back to its dot (placeNames, nameSpots, leaderOf; the Atlas's room names use the same placer)
+//   a group    only markers whose DOTS would overlap at the size the map shows: one chip with how many, which a tap
+//              opens into its members round it, each with its name and a line to its own spot; a tap on it closes it
 //
-//   the dots    side by side in one row round the group's middle, each still its own clickable marker
-//   the plate   ONE name plate listing every member, present ones first, away ones after (the map greys them)
-//
-// A spiderfier fans out only when clicked; a wall screen has nobody to click, so the row is always drawn. The
-// members' own spots are within a marker's size of each other, closer than the map can show apart.
-//
-// The Atlas's beacons go by their dots alone (iso_lights.js beaconLayerSVG, the owner, 2026-12-22): only beacons whose
-// dots would overlap on the screen are a group, a chip that opens on a tap; every other one keeps its own dot, and
-// the names step aside (placeNames, below).
-//
-// Pure: drawing units in, drawing units out; each map measures its markers and draws the group itself.
+// Where PadSpan placed a device never changes here: this is the drawing only. Pure: one unit in, the same unit out;
+// each map measures its markers and draws them itself.
 
-/** Markers whose boxes touch, as groups (single link: A touches B, B touches C, all three are one group).
- *  marks: [{key, x, y, box: {l, r, t, b}}], x/y the marker's anchor, box its extent round the anchor in the marker's
- *  own units (negative l and t), k how many drawing units one marker unit is (the Overview's annotation scale; 1
- *  where markers are drawn in the map's own units). A round marker can give its radius instead (in the marker's
- *  units, `radius`): two round ones touch when their circles do. Returns [{members, cx, cy}], the members in the order given,
- *  each group's middle the mean of its members' anchors; groups in the order of their first member. */
-export function groupMarks(marks, k = 1){
+/** Markers whose dots overlap, as groups (single link: A meets B, B meets C, all three are one group).
+ *  marks: [{key, x, y, radius}] in one unit. Returns [{members, cx, cy}], the members in the order given, each
+ *  group's middle the mean of its members' spots; groups in the order of their first member. */
+export function groupMarks(marks){
   const list = (marks || []).filter(m => m && Number.isFinite(m.x) && Number.isFinite(m.y));
   const parent = list.map((_m, i) => i);
   const find = (i) => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
-  const s = Number.isFinite(k) && k > 0 ? k : 1;
-  const ext = (m) => {
-    const b = m.box || {};
-    return { l: m.x + (b.l || 0) * s, r: m.x + (b.r || 0) * s, t: m.y + (b.t || 0) * s, b: m.y + (b.b || 0) * s };
-  };
-  const ex = list.map(ext);
-  const touch = (i, j) => {
-    const p = list[i], q = list[j];
-    if (p.radius > 0 && q.radius > 0) return Math.hypot(p.x - q.x, p.y - q.y) < (p.radius + q.radius) * s;
-    const a = ex[i], c = ex[j];
-    return a.l < c.r && c.l < a.r && a.t < c.b && c.t < a.b;
-  };
+  const rad = (m) => (m.radius > 0 ? m.radius : 0);
   for (let i = 0; i < list.length; i++) {
     for (let j = i + 1; j < list.length; j++) {
-      if (touch(i, j)) {
+      const p = list[i], q = list[j];
+      if (Math.hypot(p.x - q.x, p.y - q.y) < rad(p) + rad(q)) {
         const ri = find(i), rj = find(j);
         if (ri !== rj) parent[Math.max(ri, rj)] = Math.min(ri, rj);
       }
@@ -66,15 +51,15 @@ export function groupMarks(marks, k = 1){
   }));
 }
 
-/** groupMarks until nothing touches: a group's plate lists every member, so it is taller than any one of them and
- *  can reach a marker none of them touched. boxOf(members) is the box a group of those members is drawn with (one
- *  member: its own; {radius} for a round one, as groupMarks takes it). Each round groups the groups; it stops when a round
- *  merges nothing (at most one round per mark, as every round that goes on merges at least two groups). */
-export function groupUntilApart(marks, k, boxOf){
-  let groups = groupMarks(marks, k);
+/** groupMarks until nothing overlaps: a group's chip is bigger than one dot and can reach a dot none of its members
+ *  met. radiusOf(members) is the radius a group of those members is drawn with (one member: its own dot's). Each round
+ *  groups the groups; it stops when a round merges nothing (at most one round per mark, as every round that goes on
+ *  merges at least two groups). */
+export function groupUntilApart(marks, radiusOf){
+  let groups = groupMarks(marks);
   for (let round = 0; round < (marks || []).length; round++) {
-    const units = groups.map((g, i) => { const box = boxOf(g.members); return { key: i, x: g.cx, y: g.cy, box, radius: box && box.radius, g }; });
-    const next = groupMarks(units, k);
+    const units = groups.map((g, i) => ({ key: i, x: g.cx, y: g.cy, radius: radiusOf(g.members), g }));
+    const next = groupMarks(units);
     if (next.length === groups.length) break;
     groups = next.map(u => {
       const members = u.members.flatMap(x => x.g.members);
@@ -86,8 +71,8 @@ export function groupUntilApart(marks, k, boxOf){
   return groups;
 }
 
-/** A group's members in the order the map draws them, left to right in the row and top to bottom on the plate:
- *  present before away, then by where they stand left to right (so the row keeps their own order), then by name. */
+/** A group's members in the order the map draws them round its opened chip (from the top, clockwise) and names them:
+ *  present before away, then by where they stand left to right, then by name. */
 export function orderMembers(members, isAway, nameOf){
   return [...(members || [])].sort((a, b) =>
     (isAway(a) ? 1 : 0) - (isAway(b) ? 1 : 0)
@@ -171,4 +156,81 @@ export function leaderOf(x, y, r, cx, cy, hw, hh){
   const d = Math.hypot(px - x, py - y);
   if (!(d > r)) return null;
   return [x + (px - x) * r / d, y + (py - y) * r / d, px, py];
+}
+
+// ── One map's markers, laid out ──────────────────────────────────────────────
+
+/** A map's markers laid out for the size they show at (the rule at the top of this file): the one layout every map
+ *  goes by. All in one unit, the map's own, with every size as the screen shows it (each map turns its pixels into
+ *  its units first, so zooming in gives markers room and zooming out runs them together).
+ *  marks: [{key, x, y, r (its dot's radius: dots that would overlap are a group), ink? (how far round its spot its
+ *    drawing reaches, what names stand clear of; r unless said), chip? (the radius of a group's chip it is in; 1.5 r
+ *    unless said), name?: {hw, hh, gap} (its name's half size and its space from the dot), under?: {hw, hh, gap} (a
+ *    second plate under the dot, drawn only where it is clear: Traceback's room, the Overview's "By signal"),
+ *    away?, label? (for the order round an opened chip), ...the map's own}]
+ *  opts: {open: Set of the groups a tap opened (groupKey), over: what names keep clear of besides the markers
+ *    ([x0, y0, x1, y1] or {x0, y0, x1, y1}), px: one screen pixel in this unit (a dot's margin)}.
+ *  Returns {dots: [{key, m, x, y, r, leg}] (a member of an opened group stands round its chip, leg: [its own spot,
+ *  where it stands]), chips: [{key, n, x, y, r, open, ms}] (ms: its members in order), labels: [{key, m, kind ("name"
+ *  or "under"), x, y, hw, hh, leader}] (leader: [x1, y1, x2, y2] from the dot's edge to a name standing off it)}. */
+export function layoutMarks(marks, opts = {}){
+  const px = Number(opts.px) > 0 ? Number(opts.px) : 0;
+  const open = opts.open instanceof Set ? opts.open : new Set();
+  const list = (marks || []).filter(m => m && Number.isFinite(m.x) && Number.isFinite(m.y) && m.r > 0);
+  const chipR = (ms) => Math.max(...ms.map(m => (m.chip > 0 ? m.chip : 1.5 * m.r)));
+  const ink = (m) => (m.ink > 0 ? m.ink : m.r);
+  // Dots that would overlap, and a chip that would overlap the next dot, are one group.
+  const groups = groupUntilApart(list.map(m => ({ key: m.key, x: m.x, y: m.y, radius: m.r, m })),
+                                 (ws) => (ws.length > 1 ? chipR(ws.map(w => w.m)) : ws[0].radius));
+  const dots = [], chips = [];
+  for (const g of groups) {
+    if (g.members.length < 2) { const m = g.members[0].m; dots.push({ key: m.key, m, x: m.x, y: m.y, r: m.r, leg: null }); continue; }
+    const ms = orderMembers(g.members.map(w => w.m), (m) => !!m.away, (m) => String(m.label || ""));
+    const c = { key: groupKey(ms.map(m => m.key)), n: ms.length, x: g.cx, y: g.cy, r: chipR(ms), ms };
+    c.open = open.has(c.key);
+    chips.push(c);
+    if (!c.open) continue;
+    // Opened: each member round the chip, far enough from the next for its dot to show whole, a line to its own spot.
+    const R = Math.max(2.6 * c.r, ms.length * (2 * Math.max(...ms.map(m => m.r)) + 4 * px) / (2 * Math.PI));
+    ms.forEach((m, i) => {
+      const a = -Math.PI / 2 + 2 * Math.PI * i / ms.length, x = c.x + R * Math.cos(a), y = c.y + R * Math.sin(a);
+      dots.push({ key: m.key, m, x, y, r: m.r, leg: [m.x, m.y, x, y] });
+    });
+  }
+  // The names: each beside its own dot, none on another, none on a dot or a chip, none on what opts.over says. The
+  // plates under a dot after them, where they always were, and only where that is clear.
+  const over = [...dots.map(d => ({ x0: d.x - ink(d.m) - px, y0: d.y - ink(d.m) - px, x1: d.x + ink(d.m) + px, y1: d.y + ink(d.m) + px })),
+                ...chips.map(c => ({ x0: c.x - c.r, y0: c.y - c.r, x1: c.x + c.r, y1: c.y + c.r })),
+                ...(Array.isArray(opts.over) ? opts.over : []).map(o => (Array.isArray(o) ? { x0: o[0], y0: o[1], x1: o[2], y1: o[3] } : o))
+                  .filter(o => o && [o.x0, o.y0, o.x1, o.y1].every(Number.isFinite))];
+  const want = [];
+  for (const d of dots) {
+    const N = d.m.name;
+    if (N && N.hw > 0 && N.hh > 0) want.push({ d, kind: "name", hw: N.hw, hh: N.hh, spots: nameSpots(d.x, d.y, ink(d.m), N.hw, N.hh, N.gap || 0) });
+  }
+  for (const d of dots) {
+    const U = d.m.under;
+    if (U && U.hw > 0 && U.hh > 0) want.push({ d, kind: "under", hw: U.hw, hh: U.hh, spots: [[d.x, d.y + ink(d.m) + (U.gap || 0) + U.hh, 0]] });
+  }
+  const placed = placeNames(want, over);
+  const labels = [];
+  want.forEach((N, n) => {
+    const p = placed[n];
+    if (!p.at || (N.kind === "under" && p.under > 0)) return;
+    const [x, y, step] = p.at;
+    labels.push({ key: N.d.key, m: N.d.m, kind: N.kind, x, y, hw: N.hw, hh: N.hh,
+                  leader: step > 0 ? leaderOf(N.d.x, N.d.y, ink(N.d.m), x, y, N.hw, N.hh) : null });
+  });
+  return { dots, chips, labels };
+}
+
+/** A group's chip, drawn round (0, 0) in its own units: r its radius, font its count's size, col its colour (as the
+ *  map's markers'), already escaped. Closed: a dot with how many; opened (its members round it): a dark ring with it. */
+export function chipSVG(n, r, col, open, font){
+  const v = (x) => String(+x.toFixed(2)), ty = v(font * 4 / 11);
+  const count = (fill) => `<text y="${ty}" text-anchor="middle" font-family="system-ui,sans-serif" font-size="${v(font)}" font-weight="800" fill="${fill}">${Number(n) || 0}</text>`;
+  return open
+    ? `<circle r="${v(r)}" fill="#071008" stroke="${col}" stroke-width="1.5" opacity="0.95"/>` + count(col)
+    : `<circle r="${v(r + font * 6 / 11)}" fill="${col}" opacity="0.16"/>`
+      + `<circle r="${v(r)}" fill="${col}" stroke="#071008" stroke-width="1.5" opacity="0.97"/>` + count("#071008");
 }

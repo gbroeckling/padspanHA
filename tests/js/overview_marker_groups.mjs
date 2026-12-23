@@ -2,19 +2,31 @@
 // Copyright (C) 2026 Garry Broeckling
 // Licensed under the GNU General Public License v3.0
 //
-// The Overview's Tilted map, run: one device's marker never hides another's (the owner, 2026-12-14: "One beacon
-// should never hide another, put both in the label").
+// The Overview's maps, run: one device's marker never hides another's (the owner, 2026-12-14: "One beacon should
+// never hide another, put both in the label"), and one a step from another keeps its own spot (2026-12-22: "In a large
+// room with lots of space for individual location spotting of beacons, you code grabs a bunch and puts them together.
+// Kinda killing the purpose of the software. You need an in between step where beacons not right on top of each other
+// still can be displayed"). Both maps go by marker_groups.js layoutMarks, the Atlas's rule.
 //
-//   phone   a followed phone the server placed in the Office, heard now
-//   box     a followed beacon placed a few centimetres from it, last heard 18 hours ago (away)
-//   car     a followed car placed in the Garage, far from both
-//
-// The phone and the box become ONE group: one dot with a count, one plate listing both names, the phone (present)
-// first and the box marked away; each plate line is its own marker (data-obj-key) for clicks. The car is alone and
-// drawn as it always was, with its own plate. Every followed device's name is on the map.
-//
-// The rule itself (marker_groups.js): touching boxes group (A touches B, B touches C: one group), apart ones don't;
-// a group's taller plate pulls in a marker none of its members touched; present before away.
+// The Tilted map (overview.js), the real render:
+//   spot    a followed phone and a followed beacon 5 cm from it (away): their dots overlap, so one chip of 2 that
+//           names both (the phone first, the beacon marked away); neither name is drawn on the map while it is shut
+//   open    a tap opens it (the click handler) and the map draws both round it, each its own marker with its name and
+//           a dashed line back to its own spot; a tap again shuts it
+//   alone   a car far from both: its own dot, plate and badge, as always
+//   house   the owner's four living-room tags at his spots of 12-22 20:30 and at his Overview's size on the screen
+//           (34 pixels a metre): only the two whose dots overlap are a chip; the robovac and the phone their own dot
+//           and name; no name on another or on a dot. They were one list of four.
+//   size    a screen twice and a half as wide: all four on their own
+// The Flat map (plan_viewer.js), the real render, five tagged devices in one room (it fans them round the room's
+// middle):
+//   flat apart  at a desktop size, five dots, five names, none on another (they were one list of five)
+//   flat chip   on a phone zoomed out to half, the dots overlap: one chip; opened, five round it, each named; the dots
+//               the same size on the screen at any zoom
+//   flat tap    a tap on the chip opens it and shuts it; the drag box holds the pointer only once it moves (held
+//               from the press, Chrome sent every tap to the box and none reached a device or a chip)
+// The rule itself (marker_groups.js): dots that overlap are a group, a chain is one, apart ones are not; a chip bigger
+// than a dot takes in a dot none of its members met; present before away; a badge under a dot only where it is clear.
 //
 // usage: overview_marker_groups.mjs <www/padspan-ha dir>
 // prints one JSON line: { cases: {name: result}, failures: [...] }
@@ -28,11 +40,13 @@ if (!WWW) { console.error("usage: overview_marker_groups.mjs <www/padspan-ha dir
 install(globalThis);
 
 const OV = await import(pathToFileURL(join(WWW, "views", "overview.js")).href);
+const PV = await import(pathToFileURL(join(WWW, "views", "plan_viewer.js")).href);
 const MG = await import(pathToFileURL(join(WWW, "views", "marker_groups.js")).href);
 
 const failures = [];
 const cases = {};
-const check = (name, ok, detail) => { cases[name] = !!ok; if (!ok) failures.push({ name, detail: detail === undefined ? null : detail }); };
+const check = (name, ok, detail) => { cases[name] = cases[name] === false ? false : !!ok; if (!ok) failures.push({ name, detail: detail === undefined ? null : detail }); };
+const tryCase = async (name, fn) => { try { await fn(); } catch (e) { failures.push({ name, detail: String(e && e.stack || e).slice(0, 900) }); cases[name] = false; } };
 
 function recorder(){
   const fn = () => document.createElement("span");
@@ -54,10 +68,78 @@ function el(tag, attrs = {}, children = []){
   }
   return n;
 }
-const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const unesc = (s) => String(s).replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+const reEsc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const hit = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+const AWAY_KINDS = ["ble", "ibeacon", "private_ble"];
+
+/** A context for the Overview: these objects, these followed, this house; every element hostW wide. */
+function makeCtx(objects, followed, model, extraState = {}, settings = {}){
+  const F = new Set(followed);
+  const state = {
+    view: "overview", dataMode: "live", _dataModeKnown: true, complexity: "advanced",
+    timing: {}, buildId: "t", appVersion: "0.0.0-t",
+    live: { snapshot: { objects: { list: objects, summary: { total: objects.length } }, ble: { radios: [], advertisements: [] }, rooms: [], tags: [], data_mode: "live" } },
+    model, maps: { list: [] },
+    settings: { data_mode: "live", overview_persistent_pins: false, overview_2d_mode: false, hidden_map_ids: [], followed_addrs: [...F], ...settings },
+    roomTagMap: {}, calibration: { points: [] }, _ctx: {}, ...extraState,
+  };
+  const helpers = { el, esc: (s) => String(s ?? ""), pill: (t) => el("span", {}, String(t ?? "")), HELP: {}, radioShortId: (s) => String(s || "").slice(-5),
+    awayTimeoutS: () => 300, isAway: (o, t) => AWAY_KINDS.includes(o.kind) && typeof o.age_s === "number" && o.age_s > t,
+    radioName: () => "", scannerStatus: () => "ok", roomColor: () => "#52b788", mapImageUrl: () => "",
+    helpBtn: () => el("button", {}, "?"), scannerAddrs: () => new Set(), isScanner: () => false };
+  const shown = [];
+  const actions = { renderRooms: () => {}, renderNav: () => {}, callWS: async () => ({}), wsCall: async () => ({}),
+    calibrationGet: async () => ({ points: [] }), followedHas: (k) => F.has(k), settingsSet: async () => ({}),
+    showObjectDetail: (o) => shown.push(o.key) };
+  const ctx = new Proxy({
+    hass: { states: {}, connection: { sendMessagePromise: async () => ({}) } }, state,
+    helpers: new Proxy(helpers, { get: (t, k) => (k in t ? t[k] : recorder()) }),
+    actions: new Proxy(actions, { get: (t, k) => (k in t ? t[k] : recorder()) }),
+    toast: () => {},
+  }, { get: (t, k) => (k in t ? t[k] : recorder()) });
+  return { ctx, state, shown };
+}
+
+/** The Tilted map drawn for real: its svg and the element it is drawn in (its click handler on it). */
+async function tilted(objects, followed, model, hostW = 800, extraState = {}){
+  const { ctx, state } = makeCtx(objects, followed, model, extraState);
+  const made = [];
+  const realCreate = document.createElement;
+  document.createElement = (t) => { const n = realCreate(t); n.clientWidth = hostW; made.push(n); return n; };
+  try { OV.render(ctx); await flush(); } finally { document.createElement = realCreate; }
+  const host = made.filter(n => (n.innerHTML || "").includes("<svg") && (n.innerHTML || "").includes("data-obj-key")).pop();
+  return { svg: host ? host.innerHTML : "", host, state };
+}
+/** What a Tilted map shows: its annotation scale, the chips, and each marker by key (anchor, inner markup). */
+function readTilted(svg){
+  const k = Number((/data-ann-k="([\d.]+)"/.exec(svg) || [])[1] || 1);
+  const vb = (/viewBox="([^"]+)"/.exec(svg) || [])[1];
+  const layer = svg.slice(Math.max(0, svg.indexOf("ISO_OBJECTS_START")));
+  const chips = [...layer.matchAll(/<g data-obj-key="(grp:[^"]+)" data-group="(\d+)" data-group-key="[^"]+" data-tip="([^"]*)"[^>]*data-ann="(-?\d+) (-?\d+)"/g)]
+    .map(m => ({ key: unesc(m[1]), n: +m[2], say: unesc(m[3]), at: [+m[4], +m[5]] }));
+  const marker = (key) => {
+    const m = new RegExp(`<g data-obj-key="${reEsc(key)}" data-tip=[^>]*data-ann="(-?\\d+) (-?\\d+)"[^>]*>([\\s\\S]*?)</g>`).exec(layer);
+    if (!m) return null;
+    const at = [+m[1], +m[2]], body = m[3];
+    // Its name plate as drawn (in the marker's units round its anchor, so k times as far out on the map).
+    const pm = /<rect x="(-?[\d.]+)" y="(-?[\d.]+)" width="([\d.]+)" height="([\d.]+)" rx="3" fill="#071008" opacity="0.7"\/><text[^>]*>([^<]*)<\/text>/.exec(body);
+    const toMap = (x, y) => [at[0] + (x - at[0]) * k, at[1] + (y - at[1]) * k];
+    let plate = null;
+    if (pm) {
+      const [x0, y0] = toMap(+pm[1], +pm[2]), [x1, y1] = toMap(+pm[1] + +pm[3], +pm[2] + +pm[4]);
+      plate = { box: [x0, y0, x1, y1], text: unesc(pm[5]) };
+    }
+    return { at, body, plate, leg: /stroke-dasharray="3,2"/.test(body), leader: /data-name-leader=/.test(body),
+             badge: /opacity="0.8"\/><text[^>]*>[^<]+<\/text>/.test(body) };
+  };
+  return { k, vb, layer, chips, marker };
+}
+// A followed marker's dot on the map: its radius (marker units, BEACON_F 0.7 of 11) times the annotation scale.
+const DOT_MU = 7.7;
 
 // ── the house: an Office and a Garage ───────────────────────────────────────
-const MODEL = {
+const OFFICE = {
   floors: [{ id: "main", name: "Main", level: 0 }],
   room_geometry_m: { Office: { type: "poly", floor_id: "main", points_m: [[0, 0], [5, 0], [5, 4], [0, 4]] },
                      Garage: { type: "poly", floor_id: "main", points_m: [[8, 0], [14, 0], [14, 6], [8, 6]] } },
@@ -70,84 +152,210 @@ const BOX = { key: "ble:48:87:2D:9D:D1:DB", address: "48:87:2D:9D:D1:DB", kind: 
               room: "", last_room: "Office", x_m: 2.55, y_m: 2.05, floor_id: "main", knn_confidence: 0.69, age_s: 66000, rssi: -91, sources: [] };
 const CAR = { key: "ibeacon:1b6295d5:3838:4949", address: "ibeacon:1b6295d5:3838:4949", kind: "ibeacon", name: "Tesla", user_label: "Tesla",
               room: "Garage", x_m: 11, y_m: 3, floor_id: "main", knn_confidence: 0.9, age_s: 2, rssi: -64, sources: [] };
-const OBJECTS = [PHONE, BOX, CAR];
-const FOLLOWED = new Set(OBJECTS.map(o => o.key));
-const AWAY_KINDS = ["ble", "ibeacon", "private_ble"];
+const OFFICE_OBJS = [PHONE, BOX, CAR];
+const GKEY = MG.groupKey([PHONE.key, BOX.key]);
 
-const state = {
-  view: "overview", dataMode: "live", _dataModeKnown: true, complexity: "advanced",
-  timing: {}, buildId: "t", appVersion: "0.0.0-t",
-  live: { snapshot: { objects: { list: OBJECTS, summary: { total: OBJECTS.length } }, ble: { radios: [], advertisements: [] }, rooms: [], tags: [], data_mode: "live" } },
-  model: MODEL, maps: { list: [] },
-  settings: { data_mode: "live", overview_persistent_pins: false, overview_2d_mode: false, hidden_map_ids: [], followed_addrs: [...FOLLOWED] },
-  roomTagMap: {}, calibration: { points: [] }, _ctx: {},
+await tryCase("drawn: the Tilted map has its object layer", async () => {
+  const { svg } = await tilted(OFFICE_OBJS, OFFICE_OBJS.map(o => o.key), OFFICE);
+  check("drawn: the Tilted map has its object layer", svg.includes("ISO_OBJECTS_START") && svg.includes("data-obj-key"), { len: svg.length });
+});
+
+await tryCase("spot: the phone and the box 5 cm apart are one chip of 2 that names both, the phone first, the box away", async () => {
+  const { svg } = await tilted(OFFICE_OBJS, OFFICE_OBJS.map(o => o.key), OFFICE);
+  const T = readTilted(svg), c = T.chips[0];
+  const texts = [...T.layer.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map(m => unesc(m[1]));
+  check("spot: the phone and the box 5 cm apart are one chip of 2 that names both, the phone first, the box away",
+    T.chips.length === 1 && c.key === GKEY && c.n === 2 && /Alex's iPhone, MaschineBOX \(Away\)/.test(c.say)
+    && !texts.includes("Alex's iPhone") && !texts.some(s => s.startsWith("MaschineBOX")) && !T.marker(PHONE.key) && !T.marker(BOX.key),
+    { chips: T.chips, texts });
+});
+
+await tryCase("open: a tap opens the chip, both drawn round it with their names and lines back; a tap again shuts it", async () => {
+  const first = await tilted(OFFICE_OBJS, OFFICE_OBJS.map(o => o.key), OFFICE);
+  // The map's own click handler, with the chip as what was tapped.
+  const chip = { getAttribute: (a) => (a === "data-group-key" ? GKEY : null), closest: (sel) => (sel === "[data-group-key]" ? chip : null) };
+  first.host.dispatchEvent({ type: "click", target: chip, preventDefault() {}, stopPropagation() {} });
+  const openedByTap = first.state._ovOpenGroups instanceof Set && first.state._ovOpenGroups.has(GKEY);
+  const { svg } = await tilted(OFFICE_OBJS, OFFICE_OBJS.map(o => o.key), OFFICE, 800, { _ovOpenGroups: first.state._ovOpenGroups });
+  const T = readTilted(svg), p = T.marker(PHONE.key), b = T.marker(BOX.key);
+  const apart = p && b && Math.hypot(p.at[0] - b.at[0], p.at[1] - b.at[1]) > 2 * DOT_MU * T.k;
+  first.host.dispatchEvent({ type: "click", target: chip, preventDefault() {}, stopPropagation() {} });
+  check("open: a tap opens the chip, both drawn round it with their names and lines back; a tap again shuts it",
+    openedByTap && T.chips.length === 1 && T.chips[0].say === "Tap to put them back together" && p && b && p.leg && b.leg && apart
+    && p.plate && p.plate.text === "Alex's iPhone" && b.plate && b.plate.text.startsWith("MaschineBOX") && !first.state._ovOpenGroups.has(GKEY),
+    { openedByTap, chips: T.chips, p: p && { at: p.at, plate: p.plate, leg: p.leg }, b: b && { at: b.at, plate: b.plate, leg: b.leg } });
+});
+
+await tryCase("alone: the car far from both: its own dot, name plate and badge, as always", async () => {
+  const { svg } = await tilted(OFFICE_OBJS, OFFICE_OBJS.map(o => o.key), OFFICE);
+  const car = readTilted(svg).marker(CAR.key);
+  check("alone: the car far from both: its own dot, name plate and badge, as always",
+    car && car.plate && car.plate.text === "Tesla" && car.badge && !car.leg && !car.leader, car && { at: car.at, plate: car.plate });
+});
+
+// ── the owner's living room ─────────────────────────────────────────────────
+// His Living Room is about 10 x 9.3 m; his four tags where they were at 20:30 on 12-22 (the trailer's tag and the
+// Pixel 0.32 m apart, the robovac 1.7 m from the trailer's, the phone 2.35 m from the Pixel). On his Overview (a
+// 1600-pixel window) the robovac and the phone, 3.66 m apart, are 125 pixels apart: 34 pixels a metre, with the
+// markers at their designed size (his annotation scale 0.476). A house as spread out as his around it (a garage, a
+// wing, a deck), so the map shows a metre in as many of its units as his does.
+const LIVING = {
+  floors: [{ id: "main", name: "Main", level: 0 }],
+  room_geometry_m: { "Living Room": { type: "poly", floor_id: "main", points_m: [[0, -9.3], [10, -9.3], [10, 0], [0, 0]] },
+                     Hall: { type: "poly", floor_id: "main", points_m: [[10, -4], [13, -4], [13, 0], [10, 0]] },
+                     Garage: { type: "poly", floor_id: "main", points_m: [[13, -9.3], [24, -9.3], [24, 0], [13, 0]] },
+                     Wing: { type: "poly", floor_id: "main", points_m: [[0, -20], [12, -20], [12, -9.3], [0, -9.3]] },
+                     Deck: { type: "poly", floor_id: "main", points_m: [[-8, -9.3], [0, -9.3], [0, 0], [-8, 0]] } },
+  room_meta: { "Living Room": {}, Hall: {}, Garage: {}, Wing: {}, Deck: {} }, room_adjacency: {}, rf_barriers_m: [], light_positions_m: {},
+  beacon_positions_m: {}, scanner_positions_m: {}, scanners: {}, map_transforms: {}, floor_elevations: { main: 0 },
 };
-const helpers = { el, esc, pill: (t) => el("span", {}, String(t ?? "")), HELP: {}, radioShortId: (s) => String(s || "").slice(-5),
-  awayTimeoutS: () => 300, isAway: (o, t) => AWAY_KINDS.includes(o.kind) && typeof o.age_s === "number" && o.age_s > t,
-  radioName: () => "", scannerStatus: () => "ok", roomColor: () => "#52b788",
-  helpBtn: () => el("button", {}, "?"), scannerAddrs: () => new Set(), isScanner: () => false };
-const actions = { renderRooms: () => {}, renderNav: () => {}, callWS: async () => ({}), wsCall: async () => ({}),
-  calibrationGet: async () => ({ points: [] }), followedHas: (k) => FOLLOWED.has(k), settingsSet: async () => ({}) };
-const ctx = new Proxy({
-  hass: { states: {}, connection: { sendMessagePromise: async () => ({}) } }, state,
-  helpers: new Proxy(helpers, { get: (t, k) => (k in t ? t[k] : recorder()) }),
-  actions: new Proxy(actions, { get: (t, k) => (k in t ? t[k] : recorder()) }),
-  toast: () => {},
-}, { get: (t, k) => (k in t ? t[k] : recorder()) });
+const tagObj = (key, name, x, y) => ({ key, address: key, kind: "ibeacon", name, user_label: name, identified: true, room: "Living Room",
+                                         x_m: x, y_m: y, floor_id: "main", knn_confidence: 0.5, age_s: 1, rssi: -64, sources: [] });
+const TAGS = [tagObj("ibeacon:trailer", "Utility Trailer", 6.644, -4.433), tagObj("ibeacon:pixel", "Pixel 8 Pro", 6.329, -4.465),
+              tagObj("ibeacon:robovac", "Robovac", 7.111, -6.108), tagObj("ibeacon:phone", "Sam's iPhone", 3.979, -4.21)];
+const HIS_PX = 70.71 * 1.7635;     // the robovac to the phone on his Overview, in screen pixels
 
-const made = [];
-const realCreate = document.createElement;
-document.createElement = (t) => { const n = realCreate(t); made.push(n); return n; };
-let svg = "";
-try {
-  OV.render(ctx);
-  await flush();
-  svg = made.map(n => n.innerHTML || "").filter(h => h.includes("<svg") && h.includes("data-obj-key")).pop() || "";
-} catch (e) {
-  failures.push({ name: "render", detail: String(e && e.stack || e).slice(0, 900) });
-} finally {
-  document.createElement = realCreate;
+await tryCase("house: his four tags at his Overview's size: only the two whose dots overlap are a chip, the rest named apart", async () => {
+  // The width that shows this house as his Overview shows his: the robovac and the phone as far apart on the screen.
+  const probe = readTilted((await tilted(TAGS, TAGS.map(o => o.key), LIVING)).svg);
+  const vw = Number(probe.vb.split(/\s+/)[2]), dUnits = Math.hypot(...[0, 1].map(i => probe.marker("ibeacon:robovac").at[i] - probe.marker("ibeacon:phone").at[i]));
+  const hostW = HIS_PX * vw / dUnits;
+  const T = readTilted((await tilted(TAGS, TAGS.map(o => o.key), LIVING, hostW)).svg);
+  const usual = hostW / vw > 0.84 && Math.abs(T.k - 0.84 / (hostW / vw)) < 0.002;     // markers at their designed size
+  const own = ["ibeacon:robovac", "ibeacon:phone"].map(k => T.marker(k));
+  const pair = T.chips.find(c => c.key === MG.groupKey(["ibeacon:trailer", "ibeacon:pixel"]));
+  const named = own.every((m, i) => m && m.plate && m.plate.text === ["Robovac", "Sam's iPhone"][i]);
+  // No name plate on another, nor on any dot or chip.
+  const plates = own.map(m => m.plate.box), dots = [...own.map(m => m.at), ...T.chips.map(c => c.at)].map(a => [a[0] - DOT_MU * T.k, a[1] - DOT_MU * T.k, a[0] + DOT_MU * T.k, a[1] + DOT_MU * T.k]);
+  const clear = !hit(plates[0], plates[1]) && plates.every(p => dots.every(d => !hit(p, d)));
+  check("house: his four tags at his Overview's size: only the two whose dots overlap are a chip, the rest named apart",
+    usual && T.chips.length === 1 && !!pair && pair.n === 2 && named && clear && !T.chips.some(c => /robovac|phone/.test(c.key)),
+    { hostW, k: T.k, chips: T.chips, own: own.map(m => m && { at: m.at, plate: m.plate }) });
+});
+
+await tryCase("size: on a screen two and a half times as wide, all four have their own dot and name", async () => {
+  const probe = readTilted((await tilted(TAGS, TAGS.map(o => o.key), LIVING)).svg);
+  const vw = Number(probe.vb.split(/\s+/)[2]), dUnits = Math.hypot(...[0, 1].map(i => probe.marker("ibeacon:robovac").at[i] - probe.marker("ibeacon:phone").at[i]));
+  const T = readTilted((await tilted(TAGS, TAGS.map(o => o.key), LIVING, 2.5 * HIS_PX * vw / dUnits)).svg);
+  const all = TAGS.map(o => T.marker(o.key));
+  check("size: on a screen two and a half times as wide, all four have their own dot and name",
+    T.chips.length === 0 && all.every((m, i) => m && m.plate && m.plate.text === MG.shortName(TAGS[i].name, m.plate.text.length)),
+    { chips: T.chips, all: all.map(m => m && m.plate) });
+});
+
+// ── the Flat map ────────────────────────────────────────────────────────────
+// One plan, 1000 x 800, a living room on most of it, five tagged devices in it: the Flat map has no spot for a
+// device but its room, and fans them round the room's middle.
+const FLAT_MAP = { id: "m1", name: "Main", floor_id: "main", image: { width: 1000, height: 800 },
+                   room_bounds: { "Living Room": { type: "poly", points: [[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]] } }, receivers: [] };
+const FIVE = [...TAGS, tagObj("ibeacon:lidar", "LiDAR iPhone", -0.4, -0.16)];
+const FIVE_KEY = MG.groupKey(FIVE.map(o => o.key));
+
+/** The Flat map drawn for real at sx screen pixels across one plan (its zoom z), and its parts. */
+function flat(sx, z = 1, open = null){
+  const { ctx, state, shown } = makeCtx(FIVE, [], { floors: [{ id: "main", name: "Main", level: 0 }] },
+    { maps: { list: [FLAT_MAP] }, _2dZoom: z, _2dPanX: 0, _2dPanY: 0, _2dPxBase: { sx, sy: sx * 0.8 }, ...(open ? { _2dOpenGroups: open } : {}) },
+    { overview_2d_mode: true });
+  const made = [];
+  const realCreate = document.createElement;
+  document.createElement = (t) => { const n = realCreate(t); made.push(n); return n; };
+  try { PV.render2DMap(ctx, { renderRoomGrid: () => el("div"), radios: [], sid: (s) => String(s || "").slice(-3) }); }
+  finally { document.createElement = realCreate; }
+  const svgDiv = made.find(n => (n.innerHTML || "").includes('data-role="flat-objects"'));
+  const svg = svgDiv ? svgDiv.innerHTML : "";
+  const layerM = /<g data-role="flat-objects" transform="scale\(([\d.e-]+) ([\d.e-]+)\)">([\s\S]*)<\/g><\/svg>/.exec(svg);
+  const layer = layerM ? layerM[3] : "";
+  const dev = (key) => {
+    const m = new RegExp(`<g data-obj-key="${reEsc(key)}" style="cursor:pointer"[^>]*>([\\s\\S]*?)</g>`).exec(layer);
+    if (!m) return null;
+    const c = /<circle cx="(-?[\d.]+)" cy="(-?[\d.]+)" r="8"/.exec(m[1]);
+    const t = /<text x="(-?[\d.]+)" y="(-?[\d.]+)"[^>]*font-size="13"[^>]*>([^<]*)<\/text>/.exec(m[1]);
+    return { dot: c && [+c[1], +c[2]], name: t && { x: +t[1], y: +t[2] - 13 * 0.35, text: unesc(t[3]) }, leg: /stroke-dasharray="3,2"/.test(m[1]) };
+  };
+  const chips = [...layer.matchAll(/data-group="(\d+)" data-group-key="([^"]+)"[^>]*aria-label="([^"]*)"/g)].map(m => ({ n: +m[1], key: unesc(m[2]), say: unesc(m[3]) }));
+  const wrap = svgDiv && svgDiv.parentNode;
+  return { svg, layer, scale: layerM ? [+layerM[1], +layerM[2]] : null, dev, chips, svgDiv, wrap, state, shown };
 }
+// A name's box on the screen (13 px type, as the map sizes it), a dot's.
+const nameBox = (n) => { const hw = n.text.length * 13 * 0.3 + 2, hh = 13 * 0.6; return [n.x - hw, n.y - hh, n.x + hw, n.y + hh]; };
+const dotBox = (d) => [d[0] - 8, d[1] - 8, d[0] + 8, d[1] + 8];
 
-// ── what the map drew ───────────────────────────────────────────────────────
-const objLayer = svg.slice(Math.max(0, svg.indexOf("ISO_OBJECTS_START")));
-const groupM = /<g data-obj-key="(grp:[^"]+)" data-group="(\d+)"[^>]*>([\s\S]*?)<\/g><\/g>(?=<g data-obj-key|<line|<g [^d]|$)/.exec(objLayer);
-const groupHtml = groupM ? groupM[3] : "";
-const texts = [...objLayer.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map(m => m[1].replace(/&#39;|&apos;/g, "'"));
-const lineKeys = [...groupHtml.matchAll(/<g data-obj-key="([^"]+)" data-tip=/g)].map(m => m[1]);
-const lineNames = [...groupHtml.matchAll(/<text x="[^"]+" y="[^"]+" fill="[^"]+" font-size="[^"]+" font-weight="700">([^<]*)<\/text>/g)]
-  .map(m => m[1].replace(/&#39;|&apos;/g, "'"));
-const carAlone = new RegExp(`<g data-obj-key="${CAR.key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}" data-tip=[^>]*data-ann="-?\\d+ -?\\d+"`).test(objLayer);
+await tryCase("flat apart: five devices in one room at a desktop size: five dots, five names, none on another", async () => {
+  const F = flat(1000);
+  const ds = FIVE.map(o => F.dev(o.key));
+  const ok = ds.every(d => d && d.dot && d.name) && F.chips.length === 0;
+  const clear = ok && ds.every((a, i) => ds.every((b, j) => j <= i || !hit(nameBox(a.name), nameBox(b.name))))
+    && ds.every(a => ds.every(b => !hit(nameBox(a.name), dotBox(b.dot))));
+  check("flat apart: five devices in one room at a desktop size: five dots, five names, none on another",
+    ok && clear && ds.map(d => d.name.text).sort().join() === FIVE.map(o => o.name).sort().join(),
+    { chips: F.chips, ds, scale: F.scale });
+});
 
-check("drawn: the map has its object layer", !!svg && objLayer.length > 0, { svgLen: svg.length });
-check("group: the phone and the box are ONE group of two", !!groupM && groupM[2] === "2"
-      && groupM[1] === MG.groupKey([PHONE.key, BOX.key]), { group: groupM && groupM.slice(1, 3) });
-check("plate: one plate lists both names, the present phone first, the box marked away",
-      lineNames.length === 2 && lineNames[0] === "Alex's iPhone" && /^MaschineBOX \(Away\)$/.test(lineNames[1]), { lineNames });
-check("lines: each plate line is its own marker for clicks", lineKeys.length === 2 && lineKeys[0] === PHONE.key && lineKeys[1] === BOX.key,
-      { lineKeys });
-check("alone: the car is drawn on its own, with its own plate", carAlone && texts.includes("Tesla"), { carAlone });
-check("never hidden: every followed device's name is on the map",
-      ["Alex's iPhone", "Tesla"].every(n => texts.includes(n)) && texts.some(t => t.startsWith("MaschineBOX")), { texts });
+await tryCase("flat chip: on a phone zoomed out to half the dots overlap: one chip; opened, five round it, named", async () => {
+  const shut = flat(396, 0.5), open = flat(396, 0.5, new Set([FIVE_KEY]));
+  const ds = FIVE.map(o => open.dev(o.key));
+  const round = ds.every(d => d && d.dot && d.name && d.leg)
+    && ds.every((a, i) => ds.every((b, j) => j <= i || Math.hypot(a.dot[0] - b.dot[0], a.dot[1] - b.dot[1]) >= 16));
+  // The same dot on the screen at any zoom: drawn in pixels (r 8) under one transform into the plan's units.
+  const steady = shut.scale && Math.abs(shut.scale[0] - 1 / 198) < 1e-6 && flat(1000).scale && Math.abs(flat(1000).scale[0] - 1 / 1000) < 1e-6;
+  check("flat chip: on a phone zoomed out to half the dots overlap: one chip; opened, five round it, named",
+    shut.chips.length === 1 && shut.chips[0].n === 5 && shut.chips[0].key === FIVE_KEY && FIVE.every(o => !shut.dev(o.key))
+    && /5 devices too close to show apart/.test(shut.chips[0].say)
+    && open.chips.length === 1 && open.chips[0].say === "Tap to put them back together" && round && steady,
+    { shut: shut.chips, open: open.chips, ds, scale: shut.scale });
+});
+
+await tryCase("flat tap: a tap opens the chip and shuts it; the drag box holds the pointer only once it moves", async () => {
+  const F = flat(396, 0.5);
+  const chip = { getAttribute: (a) => (a === "data-group-key" ? FIVE_KEY : null), closest: (sel) => (sel === "[data-group-key]" ? chip : null) };
+  F.svgDiv.dispatchEvent({ type: "click", target: chip, preventDefault() {}, stopPropagation() {} });
+  const opened = F.state._2dOpenGroups.has(FIVE_KEY);
+  F.svgDiv.dispatchEvent({ type: "click", target: chip, preventDefault() {}, stopPropagation() {} });
+  const shut = !F.state._2dOpenGroups.has(FIVE_KEY);
+  // A device tapped: its details (nothing held the click away from it).
+  const dot = { getAttribute: (a) => (a === "data-obj-key" ? "ibeacon:robovac" : null), closest: (sel) => (sel === "[data-obj-key]" ? dot : null) };
+  F.svgDiv.dispatchEvent({ type: "click", target: dot, preventDefault() {}, stopPropagation() {} });
+  const held = [];
+  F.wrap.setPointerCapture = (id) => held.push(id);
+  const ev = (type, x, y) => F.wrap.dispatchEvent({ type, button: 0, pointerId: 7, clientX: x, clientY: y, preventDefault() {} });
+  ev("pointerdown", 100, 100);
+  const onPress = held.length;
+  ev("pointermove", 101, 101);
+  const onJitter = held.length;
+  ev("pointermove", 120, 100);
+  check("flat tap: a tap opens the chip and shuts it; the drag box holds the pointer only once it moves",
+    opened && shut && F.shown.includes("ibeacon:robovac") && onPress === 0 && onJitter === 0 && held.length === 1 && held[0] === 7,
+    { opened, shut, shown: F.shown, onPress, onJitter, held });
+});
 
 // ── the rule itself ─────────────────────────────────────────────────────────
-const B = { l: -10, r: 10, t: -5, b: 5 };
-const chain = MG.groupMarks([{ key: "a", x: 0, y: 0, box: B }, { key: "b", x: 15, y: 0, box: B }, { key: "c", x: 30, y: 0, box: B },
-                             { key: "d", x: 100, y: 0, box: B }], 1);
-check("rule: touching boxes group, a chain is one group, apart ones stay apart",
-      chain.length === 2 && chain[0].members.map(m => m.key).join() === "a,b,c" && chain[1].members.map(m => m.key).join() === "d",
-      chain.map(g => g.members.map(m => m.key)));
-check("rule: k scales the boxes (twice the scale, twice as far reaches)",
-      MG.groupMarks([{ key: "a", x: 0, y: 0, box: B }, { key: "b", x: 30, y: 0, box: B }], 1).length === 2
-      && MG.groupMarks([{ key: "a", x: 0, y: 0, box: B }, { key: "b", x: 30, y: 0, box: B }], 2).length === 1);
-const tall = (ms) => ms.length > 1 ? { l: -10, r: 10, t: -60, b: 5 } : B;
-const grown = MG.groupUntilApart([{ key: "a", x: 0, y: 0, box: B }, { key: "b", x: 15, y: 0, box: B }, { key: "c", x: 0, y: -40, box: B }], 1, tall);
-check("rule: a group's taller plate pulls in a marker none of its members touched",
-      grown.length === 1 && grown[0].members.length === 3, grown.map(g => g.members.map(m => m.key)));
-const ord = MG.orderMembers([{ key: "z", x: 0, away: true, n: "Z" }, { key: "y", x: 5, away: false, n: "Y" }, { key: "x", x: 1, away: false, n: "X" }],
-                            (m) => m.away, (m) => m.n);
-check("rule: present before away, then left to right", ord.map(m => m.key).join() === "x,y,z", ord.map(m => m.key));
-check("rule: a long name is cut with an ellipsis, a short one never",
-      MG.shortName("Alex's iPhone", 20) === "Alex's iPhone" && MG.shortName("A very long device name here", 10) === "A very lo…");
+await tryCase("rule: overlapping dots group, a chain is one, apart ones not; a chip takes in a dot its members missed", async () => {
+  const dot = (key, x, y) => ({ key, x, y, radius: 6 });
+  const chain = MG.groupMarks([dot("a", 0, 0), dot("b", 11, 0), dot("c", 22, 0), dot("d", 100, 0)]);
+  const apart = MG.groupMarks([dot("a", 0, 0), dot("b", 13, 0)]);
+  // a and b overlap; their chip (radius 12, at x 5) reaches c at x 20, which neither dot did (11 + 12 > 15).
+  const grown = MG.groupUntilApart([dot("a", 0, 0), dot("b", 10, 0), dot("c", 22, 0)], (ms) => (ms.length > 1 ? 12 : ms[0].radius));
+  const ord = MG.orderMembers([{ key: "z", x: 0, away: true, n: "Z" }, { key: "y", x: 5, away: false, n: "Y" }, { key: "x", x: 1, away: false, n: "X" }],
+                              (m) => m.away, (m) => m.n);
+  check("rule: overlapping dots group, a chain is one, apart ones not; a chip takes in a dot its members missed",
+    chain.length === 2 && chain[0].members.map(m => m.key).join() === "a,b,c" && chain[1].members.map(m => m.key).join() === "d"
+    && apart.length === 2 && grown.length === 1 && grown[0].members.length === 3 && ord.map(m => m.key).join() === "x,y,z"
+    && MG.shortName("Alex's iPhone", 20) === "Alex's iPhone" && MG.shortName("A very long device name here", 10) === "A very lo…",
+    { chain: chain.map(g => g.members.map(m => m.key)), apart: apart.length, grown: grown.map(g => g.members.map(m => m.key)), ord: ord.map(m => m.key) });
+});
+
+await tryCase("rule: layoutMarks: names off each other and off every dot; a badge under a dot only where it is clear", async () => {
+  const mk = (key, x, y) => ({ key, x, y, r: 6, name: { hw: 30, hh: 7, gap: 2 }, under: { hw: 14, hh: 5, gap: 3 } });
+  // Two dots 20 apart side by side: their names would meet over them, so one steps aside; both badges fit.
+  const L = MG.layoutMarks([mk("a", 0, 0), mk("b", 20, 0)], { px: 1 });
+  const names = L.labels.filter(n => n.kind === "name"), unders = L.labels.filter(n => n.kind === "under");
+  const box = (n) => [n.x - n.hw, n.y - n.hh, n.x + n.hw, n.y + n.hh];
+  const clear = names.length === 2 && !hit(box(names[0]), box(names[1])) && names.every(n => L.dots.every(d => !hit(box(n), [d.x - 6, d.y - 6, d.x + 6, d.y + 6])));
+  // A third dot just under the first: its badge has no clear spot, and is left out rather than drawn over it.
+  const M = MG.layoutMarks([mk("a", 0, 0), { key: "c", x: 0, y: 20, r: 6 }], { px: 1 });
+  check("rule: layoutMarks: names off each other and off every dot; a badge under a dot only where it is clear",
+    L.chips.length === 0 && L.dots.length === 2 && clear && unders.length <= 2 && !M.labels.some(n => n.kind === "under" && n.key === "a"),
+    { names: names.map(n => [n.key, n.x, n.y]), unders: unders.map(n => n.key), M: M.labels.map(n => [n.key, n.kind]) });
+});
 
 console.log(JSON.stringify({ cases, failures }));

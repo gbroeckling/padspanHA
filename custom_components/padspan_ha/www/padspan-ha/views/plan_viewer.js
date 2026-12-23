@@ -20,7 +20,8 @@
 // metric fabric and never a photograph. See tests/test_photo_divorce.py.
 
 const { deviceName } = await import(`./device_name.js${new URL(import.meta.url).search}`);
-// One device's marker never hides another's (marker_groups.js, as on the Tilted map and the Atlas).
+// One device's marker never hides another's, and one a step from another keeps its own spot (marker_groups.js
+// layoutMarks, as on the Tilted map and the Atlas).
 const MG = await import(`./marker_groups.js${new URL(import.meta.url).search}`);
 // Its words in the panel's language (views/i18n.js; English is the key).
 const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`);
@@ -179,7 +180,6 @@ const { mapXform, fabricWorldRooms, worldGauge } =
     const _dotR = 0.008;         // object dot radius
     const _fsRoom = 0.022;       // room label font size
     const _fsScan = 0.014;       // scanner label font size
-    const _fsObj = 0.013;        // object label font size
 
     // ── Point transform helper ───────────────────────────────────────────
     // In stitched mode, convert local map coords to view coords via world space.
@@ -204,10 +204,114 @@ const { mapXform, fabricWorldRooms, worldGauge } =
       : null;
     const _fabricPt2d = (wx, wy) => isStitched ? w2v(wx, wy) : (_activeInv2d(wx, wy) || [0.5, 0.5]);
 
+    // ── The named devices, at their size on the screen ──
+    // One device's marker never hides another's (the owner, 2026-12-14: "One beacon should never hide another, put
+    // both in the label"), and one a step from another keeps its own spot (2026-12-22: "In a large room with lots of
+    // space for individual location spotting of beacons, you code grabs a bunch and puts them together"). Devices
+    // whose NAMES would touch were one group with one label per member, and in a room's fan of devices every name
+    // touched the next: one list of them all. Now the one rule every map goes by (marker_groups.js layoutMarks, as the
+    // Atlas and the Tilted map): each device its own dot at its spot, a steady size on the screen at any zoom; its
+    // name beside it, stepping to another side or further out with a thin line back where names would meet (and off
+    // the rooms' names); only dots that would overlap on the screen a group, a chip with how many that a tap opens
+    // round itself, each member named with a dashed line to its own spot. Drawn in screen pixels under one transform
+    // into the drawing's units, so a dot is round even on a single plan stretched to its box. Where a device stands
+    // is the same as before: this is the drawing only.
+    // Sizes on the screen, in pixels (what they were on a 1000-pixel-wide map): a dot, a followed one's glow, how far
+    // a followed one's drawing reaches, a group's chip, a name.
+    const FLAT_PX = { r: 8, glow: 16, ink: 12, chip: 12, font: 13 };
+    if(!(ctx.state._2dOpenGroups instanceof Set)) ctx.state._2dOpenGroups = new Set();
+    /** Screen pixels per unit of the drawing, across and down, as it shows now (its zoom, a host's, a single plan
+     *  stretched to its box); null while it is not on the screen. */
+    const _pxNow = () => {
+      const svg = svgDiv && svgDiv.querySelector("svg");
+      const r = svg && typeof svg.getBoundingClientRect === "function" ? svg.getBoundingClientRect() : null;
+      if (!r || !(r.width > 0) || !(r.height > 0)) return null;
+      if (!isStitched) return { sx: r.width, sy: r.height / vAspect };
+      const k = Math.min(r.width, r.height / vAspect);
+      return { sx: k, sy: k };
+    };
+    /** Before it is on the screen: as it was last measured, at this zoom; else a 1000-pixel-wide map. */
+    const _pxGuess = () => {
+      const z = ctx.state._2dZoom || 1, b = ctx.state._2dPxBase;
+      if (b && b.sx > 0 && b.sy > 0) return { sx: b.sx * z, sy: b.sy * z };
+      return { sx: 1000 * z, sy: 1000 * z * (isStitched ? 1 : Math.min(4, Math.max(0.08, imgH / imgW))) };
+    };
+    let _drawnAt = null;
+    const _objectsSVG = (P) => {
+      const f1 = (v) => v.toFixed(1), fpx = FLAT_PX.font;
+      const lblOf = (m) => MG.shortName(m.name, 22) + (m.isAway ? " " + t("(Away)") : "");
+      const L = MG.layoutMarks(_flatNamed.map(m => ({
+        key: m.key, x: m.x * P.sx, y: m.y * P.sy, r: FLAT_PX.r, ink: m.isFollowed ? FLAT_PX.ink : FLAT_PX.r, chip: FLAT_PX.chip,
+        name: m.name ? { hw: lblOf(m).length * fpx * 0.3 + 2, hh: fpx * 0.6, gap: 2 } : null,
+        away: m.isAway, label: m.name, mk: m,
+      })), { open: ctx.state._2dOpenGroups, px: 1,
+             over: _flatRoomNames.map(([x, y, room]) => {
+               const hw = room.length * _fsRoom * P.sx * 0.3, hh = _fsRoom * P.sy * 0.6;
+               return [x * P.sx - hw, y * P.sy - hh, x * P.sx + hw, y * P.sy + hh];
+             }) });
+      const nameOf = new Map(L.labels.filter(n => n.kind === "name").map(n => [n.key, n]));
+      const line = (q, col, extra) => `<line x1="${f1(q[0])}" y1="${f1(q[1])}" x2="${f1(q[2])}" y2="${f1(q[3])}" stroke="${col}" `+
+        `stroke-width="1.2" stroke-opacity="0.7" stroke-linecap="round" pointer-events="none"${extra || ""}/>`;
+      let g = "";
+      for (const d of L.dots) {
+        const m = d.m.mk, n = nameOf.get(d.key), x = f1(d.x), y = f1(d.y);
+        const col = m.isFollowed ? "#fbbf24" : "#5eead4";
+        g += `<g data-obj-key="${_esc(m.key)}" style="cursor:pointer"${m.isAway ? ' opacity="0.55"' : ""}>`;
+        if (d.leg) g += line(d.leg, col, ' stroke-dasharray="3,2"');
+        if (m.isFollowed) {
+          g += `<circle cx="${x}" cy="${y}" r="${FLAT_PX.glow}" fill="#fbbf24" fill-opacity="0.15"/>`;
+          g += `<circle cx="${x}" cy="${y}" r="${FLAT_PX.r}" fill="#fbbf24" stroke="#071008" stroke-width="1.5"/>`;
+        } else {
+          g += `<circle cx="${x}" cy="${y}" r="${FLAT_PX.r}" fill="#5eead4" stroke="#071008" stroke-width="1.5" opacity="0.9"/>`;
+        }
+        if (n) {
+          if (n.leader) g += line(n.leader, col, ` data-name-leader="${_esc(m.key)}"`);
+          g += `<text x="${f1(n.x)}" y="${f1(n.y + fpx * 0.35)}" text-anchor="middle" fill="${col}" font-size="${fpx}" font-weight="600"`+
+            `${m.isFollowed ? "" : ' opacity="0.85"'}>${_esc(lblOf(m))}</text>`;
+        }
+        g += `</g>`;
+      }
+      for (const c of L.chips) {
+        const members = c.ms.map(q => q.mk);
+        const clr = members.some(m => m.isFollowed) ? "#fbbf24" : "#5eead4";
+        const names = members.map(m => (m.name || "?") + (m.isAway ? " " + t("(Away)") : "")).join(", ");
+        const say = c.open ? t("Tap to put them back together")
+          : t("{n} devices too close to show apart: {names}. Tap to show each one.", { n: c.n, names });
+        g += `<g data-obj-key="${_esc(c.key)}" data-group="${c.n}" data-group-key="${_esc(c.key)}" role="button" tabindex="0" `+
+          `aria-label="${_esc(say)}" style="cursor:pointer"><title>${_esc(say)}</title>`+
+          `<g transform="translate(${f1(c.x)} ${f1(c.y)})"${members.every(m => m.isAway) ? ' opacity="0.55"' : ""}>`+
+          `${MG.chipSVG(c.n, FLAT_PX.chip, clr, c.open, 12)}</g></g>`;
+      }
+      return g;
+    };
+    /** The devices' layer laid out again for the size the map shows at now (after it is on the screen, each zoom, a
+     *  tap on a chip); left as it is when that has not changed. Not on the screen yet: once more on the next frame. */
+    const _relayout = (force = false, again = false) => {
+      const layer = svgDiv && svgDiv.querySelector('g[data-role="flat-objects"]');
+      if (!layer) return;
+      const P = _pxNow();
+      if (!P) { if (!again && typeof requestAnimationFrame === "function") requestAnimationFrame(() => _relayout(force, true)); return; }
+      const z = ctx.state._2dZoom || 1;
+      ctx.state._2dPxBase = { sx: P.sx / z, sy: P.sy / z };
+      if (!force && _drawnAt && Math.abs(_drawnAt.sx - P.sx) <= P.sx * 0.02 && Math.abs(_drawnAt.sy - P.sy) <= P.sy * 0.02) return;
+      _drawnAt = P;
+      layer.setAttribute("transform", `scale(${1 / P.sx} ${1 / P.sy})`);
+      layer.innerHTML = _objectsSVG(P);
+    };
+    let _relayQueued = false;
+    const _relayoutSoon = () => {
+      if (_relayQueued || typeof requestAnimationFrame !== "function") return;
+      _relayQueued = true;
+      requestAnimationFrame(() => { _relayQueued = false; _relayout(); });
+    };
+
     // Build SVG content — viewBox="0 0 1 {aspect}" with xMidYMid meet
     // for correct aspect ratio in stitched mode.
     const vAspect = isStitched ? (wH / wW) : 1;
+    // What buildSVG found to draw for the devices' layer (_objectsSVG): the named devices, the rooms' names.
+    let _flatNamed = [], _flatRoomNames = [];
     const buildSVG = () => {
+      _flatRoomNames = [];
       let s = `<svg viewBox="0 0 1 ${_f(vAspect)}" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="${isStitched ? "xMidYMid meet" : "none"}" width="100%" height="100%" style="display:block">`;
       s += `<rect x="0" y="0" width="1" height="${_f(vAspect)}" fill="#0d1f12"/>`;
 
@@ -272,6 +376,7 @@ const { mapXform, fabricWorldRooms, worldGauge } =
             const vcx = vpts.reduce((a, p) => a + p[0], 0) / vpts.length;
             const vcy = vpts.reduce((a, p) => a + p[1], 0) / vpts.length;
             s += `<text x="${_f(vcx)}" y="${_f(vcy)}" text-anchor="middle" dominant-baseline="middle" fill="${color}" font-size="${_fsRoom}" font-weight="600" opacity="0.8">${_esc(room)}</text>`;
+            _flatRoomNames.push([vcx, vcy, String(room)]);
           }
         } else {
         for (const m of renderMaps) {
@@ -284,6 +389,7 @@ const { mapXform, fabricWorldRooms, worldGauge } =
             const cy = b.points.reduce((a, p) => a + p[1], 0) / b.points.length;
             const [vcx, vcy] = _pt(m, cx, cy);
             s += `<text x="${_f(vcx)}" y="${_f(vcy)}" text-anchor="middle" dominant-baseline="middle" fill="${color}" font-size="${_fsRoom}" font-weight="600" opacity="0.8">${_esc(room)}</text>`;
+            _flatRoomNames.push([vcx, vcy, String(room)]);
           }
         }
         }
@@ -374,66 +480,25 @@ const { mapXform, fabricWorldRooms, worldGauge } =
           continue;
         }
 
-        // Placed first, drawn after: markers whose labels would touch become one group (below).
+        // Placed first, drawn after (below).
         const name = deviceName(o, "");
         const isAway = !!(ctx.helpers.isAway && ctx.helpers.awayTimeoutS
           && ctx.helpers.isAway(o, ctx.helpers.awayTimeoutS(ctx.state.settings)));
-        const half = Math.max(_dotR * 2, (Math.min(name.length, 22) * _fsObj * 0.6) / 2);
-        _flatMarks.push({ key: o.key || o.address || o.entity_id || "", o, x: px, y: py, name, isAway, isFollowed, isTagged,
-                          box: isFollowed || isTagged ? { l: -half, r: half, t: -(_dotR * 2 + _fsObj), b: _dotR * 2 }
-                                                      : { l: -_dotR, r: _dotR, t: -_dotR, b: _dotR } });
+        _flatMarks.push({ key: o.key || o.address || o.entity_id || "", o, x: px, y: py, name, isAway, isFollowed, isTagged });
       }
 
-      // One device's marker never hides another's (the owner, 2026-12-14: "One beacon should never hide another, put
-      // both in the label"): markers whose labels would touch are ONE group, one dot with a count and one label per
-      // member above it, present ones first, away ones greyed; each label its own marker for clicks. A marker alone is
-      // drawn as before. Nameless dots are drawn first and never grouped: they cover no name.
-      const _named = _flatMarks.filter(m => m.isFollowed || m.isTagged);
+      // Nameless dots first, never grouped: they cover no name.
       for (const m of _flatMarks) {
         if (m.isFollowed || m.isTagged) continue;
         s += `<g data-obj-key="${_esc(m.key)}" style="cursor:pointer">`;
         s += `<circle cx="${_f(m.x)}" cy="${_f(m.y)}" r="${_dotR*0.7}" fill="#f59e0b" stroke="#071008" stroke-width="${_sw*0.3}" opacity="0.5"/>`;
         s += `</g>`;
       }
-      const _flatLH = _fsObj * 1.25;
-      const _flatGroupBox = (members) => {
-        const half = Math.max(_dotR * 2, Math.max(...members.map(m => Math.min(m.name.length + 7, 29))) * _fsObj * 0.3);
-        return { l: -half, r: half, t: -(_dotR * 2 + members.length * _flatLH), b: _dotR * 2 };
-      };
-      for (const grp of MG.groupUntilApart(_named, 1, (members) => members.length > 1 ? _flatGroupBox(members) : members[0].box)) {
-        if (grp.members.length === 1) {
-          const m = grp.members[0], px = m.x, py = m.y, _oKey = _esc(m.key);
-          const lbl = MG.shortName(m.name, 22) + (m.isAway ? " " + t("(Away)") : "");
-          if (m.isFollowed) {
-            s += `<g data-obj-key="${_oKey}" style="cursor:pointer"${m.isAway ? ' opacity="0.55"' : ""}>`;
-            s += `<circle cx="${_f(px)}" cy="${_f(py)}" r="${_dotR*2}" fill="#fbbf24" fill-opacity="0.15"/>`;
-            s += `<circle cx="${_f(px)}" cy="${_f(py)}" r="${_dotR}" fill="#fbbf24" stroke="#071008" stroke-width="${_sw*0.5}"/>`;
-            if (m.name) s += `<text x="${_f(px)}" y="${_f(py - _dotR*2)}" text-anchor="middle" fill="#fbbf24" font-size="${_fsObj}" font-weight="600">${_esc(lbl)}</text>`;
-            s += `</g>`;
-          } else {
-            s += `<g data-obj-key="${_oKey}" style="cursor:pointer"${m.isAway ? ' opacity="0.55"' : ""}>`;
-            s += `<circle cx="${_f(px)}" cy="${_f(py)}" r="${_dotR}" fill="#5eead4" stroke="#071008" stroke-width="${_sw*0.5}" opacity="0.9"/>`;
-            if (m.name) s += `<text x="${_f(px)}" y="${_f(py - _dotR*1.8)}" text-anchor="middle" fill="#5eead4" font-size="${_fsObj}" font-weight="600" opacity="0.85">${_esc(lbl)}</text>`;
-            s += `</g>`;
-          }
-          continue;
-        }
-        const members = MG.orderMembers(grp.members, (m) => m.isAway, (m) => m.name);
-        const cx = grp.cx, cy = grp.cy, clr = members.some(m => m.isFollowed) ? "#fbbf24" : "#5eead4";
-        s += `<g data-obj-key="${_esc(MG.groupKey(members.map(m => m.key)))}" data-group="${members.length}">`;
-        s += `<circle cx="${_f(cx)}" cy="${_f(cy)}" r="${_dotR*2}" fill="${clr}" fill-opacity="0.15"/>`;
-        s += `<circle cx="${_f(cx)}" cy="${_f(cy)}" r="${_dotR*1.2}" fill="${clr}" stroke="#071008" stroke-width="${_sw*0.5}"/>`;
-        s += `<text x="${_f(cx)}" y="${_f(cy + _dotR*0.45)}" text-anchor="middle" fill="#071008" font-size="${_f(_dotR*1.4)}" font-weight="800">${members.length}</text>`;
-        members.forEach((m, i) => {
-          const y = cy - _dotR*2 - (members.length - 1 - i) * _flatLH;
-          const lbl = MG.shortName(m.name || "?", 22) + (m.isAway ? " " + t("(Away)") : "");
-          const fill = m.isAway ? "#a0845c" : m.isFollowed ? "#fbbf24" : "#5eead4";
-          s += `<g data-obj-key="${_esc(m.key)}" style="cursor:pointer">`;
-          s += `<text x="${_f(cx)}" y="${_f(y)}" text-anchor="middle" fill="${fill}" font-size="${_fsObj}" font-weight="600">${_esc(lbl)}</text>`;
-          s += `</g>`;
-        });
-        s += `</g>`;
-      }
+      // The named ones over them, laid out for the size the map shows at (_objectsSVG; _relayout again on the screen).
+      _flatNamed = _flatMarks.filter(m => m.isFollowed || m.isTagged);
+      const P = _pxGuess();
+      _drawnAt = P;
+      s += `<g data-role="flat-objects" transform="scale(${1 / P.sx} ${1 / P.sy})">${_objectsSVG(P)}</g>`;
 
       s += `</svg>`;
       return s;
@@ -742,12 +807,13 @@ const { mapXform, fabricWorldRooms, worldGauge } =
     const svgDiv = document.createElement("div");
     svgDiv.style.cssText = `position:absolute;top:0;left:0;width:100%;height:100%;transform-origin:0 0`;
     svgDiv.innerHTML = buildSVG();
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => _relayout());
 
     // Zoom/pan logic
     let zoom = ctx.state._2dZoom;
     let panX = ctx.state._2dPanX;
     let panY = ctx.state._2dPanY;
-    let dragging = false, dragStartX = 0, dragStartY = 0, panStartX = 0, panStartY = 0;
+    let dragging = false, captured = false, dragStartX = 0, dragStartY = 0, panStartX = 0, panStartY = 0;
 
     const applyTransform = () => {
       svgDiv.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
@@ -769,20 +835,27 @@ const { mapXform, fabricWorldRooms, worldGauge } =
       ctx.state._2dPanX = panX;
       ctx.state._2dPanY = panY;
       applyTransform();
+      _relayoutSoon();
     }, { passive: false });
 
     svgWrap.addEventListener("pointerdown", (e) => {
       if(e.button !== 0) return;
       dragging = true;
+      captured = false;
       dragStartX = e.clientX;
       dragStartY = e.clientY;
       panStartX = panX;
       panStartY = panY;
       svgWrap.style.cursor = "grabbing";
-      svgWrap.setPointerCapture(e.pointerId);
     });
     svgWrap.addEventListener("pointermove", (e) => {
       if(!dragging) return;
+      // The pointer is held once the press moves (a drag), not on the press: a press held from the start sends its
+      // click to this box, so a tap on a device or on a group's chip never reached them.
+      if(!captured && Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY) > 3){
+        captured = true;
+        svgWrap.setPointerCapture(e.pointerId);
+      }
       panX = panStartX + (e.clientX - dragStartX);
       panY = panStartY + (e.clientY - dragStartY);
       ctx.state._2dPanX = panX;
@@ -805,10 +878,25 @@ const { mapXform, fabricWorldRooms, worldGauge } =
       zoom = 1.0; panX = 0; panY = 0;
       ctx.state._2dZoom = 1; ctx.state._2dPanX = 0; ctx.state._2dPanY = 0;
       applyTransform();
+      _relayoutSoon();
     });
 
+    // A group's chip: a tap, or Enter, opens it round itself, a tap on it again closes it.
+    const _toggleGroup = (chip) => {
+      const open = ctx.state._2dOpenGroups, k = chip.getAttribute("data-group-key");
+      if (open.has(k)) open.delete(k); else open.add(k);
+      _relayout(true);
+    };
+    svgDiv.addEventListener("keydown", (e) => {
+      const chip = e.target && e.target.closest ? e.target.closest("[data-group-key]") : null;
+      if (!chip || (e.key !== "Enter" && e.key !== " ")) return;
+      e.preventDefault();
+      _toggleGroup(chip);
+    });
     // Click handler for 2D SVG: scanners and objects
     svgDiv.addEventListener("click", (e) => {
+      const chip = e.target.closest("[data-group-key]");
+      if (chip) { _toggleGroup(chip); return; }
       // Scanner click
       const sg = e.target.closest("[data-scanner-src]");
       if (sg) {

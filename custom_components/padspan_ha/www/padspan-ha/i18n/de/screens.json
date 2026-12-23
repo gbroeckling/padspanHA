@@ -653,5 +653,7 @@
 "{n} calibration points look wrong": {"one": "{n} Kalibrierpunkt sieht falsch aus", "other": "{n} Kalibrierpunkte sehen falsch aus"},
 "Most often wrong in {room}: right {right} of {there} times": "Am häufigsten falsch in {room}: {right} von {there} Mal richtig",
 "Review them": "Ansehen",
-"Hide this line for 7 days": "Diese Zeile 7 Tage lang ausblenden"
+"Hide this line for 7 days": "Diese Zeile 7 Tage lang ausblenden",
+"{n} devices too close to show apart: {names}. Tap to show each one.": "{n} Geräte zu nah beieinander, um sie getrennt zu zeigen: {names}. Tippen, um jedes zu zeigen.",
+"Tap to put them back together": "Tippen, um sie wieder zusammenzufassen"
 }
