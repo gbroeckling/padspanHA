@@ -316,7 +316,10 @@ script or automation a member starts runs as that member, so it is refused too w
   A phone's IRK is no longer in a `unique_id` or a device identifier: in every house, whatever the
   switch, a phone added by its key goes by its PadSpan ID there (entity_identity.MOVED_KINDS, IRKs only;
   move_to_padspan_ids renamed the ones an older version made from the key,
-  `padspan_ha__irk_<hex>__tracker` among them). With Room-change tag events on, each tag's id is made
+  `padspan_ha__irk_<hex>__tracker` among them; a start whose device list cannot be loaded keeps those for
+  that start). Home Assistant keeps each renamed entity's old unique_id in its entity registry file as
+  `previous_unique_id`, an IRK phone's with the IRK in it: no user is sent it, but it is in Home
+  Assistant's backups. With Room-change tag events on, each tag's id is made
   from the device's key (tag_integration._sanitize_tag_id), and Home Assistant's Tags list shows it to
   every signed-in user, a phone's IRK too.
 - **Receiver names.** A receiver named the Shelly way, `shellyplus1pm-a8032abcdef0`, carries its own

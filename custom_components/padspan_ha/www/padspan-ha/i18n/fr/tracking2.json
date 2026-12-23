@@ -222,6 +222,7 @@
 "Phone auto-link enabled": "Liaison automatique des téléphones activée",
 "Phone auto-link disabled": "Liaison automatique des téléphones désactivée",
 "HA Tags component not loaded. Add a Tag in HA Settings → Tags to enable it.": "Le composant Tags de HA n’est pas chargé. Ajoutez un tag dans HA, Paramètres → Tags, pour l’activer.",
+"tag_id shown once it is heard": "tag_id affiché une fois l’appareil entendu",
 "Use these tag_ids in HA Automations to trigger actions on room changes.": "Utilisez ces tag_id dans les automatisations HA pour déclencher des actions aux changements de pièce.",
 "HA Tags Integration": "Intégration des tags HA",
 "Connect PadSpan to Home Assistant's Tags system for automations and easy object setup.": "Reliez PadSpan au système de tags de Home Assistant pour les automatisations et une configuration facile des objets.",

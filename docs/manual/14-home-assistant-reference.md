@@ -38,7 +38,8 @@ off, every attribute is there.
 
 `<device>` stands for the device's id part, `<id>` for the id its entities go by (for a phone added
 by its private key, its PadSpan ID, `ps_` and 12 letters and digits, never the key; for an iBeacon,
-its UUID, major and minor; for another device, its PadSpan ID or its Bluetooth address), `<receiver>`
+its UUID, major and minor; for a device an older version took from Bermuda, `entity_` and its
+entity ID; for another device, its PadSpan ID or its Bluetooth address), `<receiver>`
 for the receiver as PadSpan names it, and `<sub-zone>` for the sub-zone's name.
 
 ## Entities

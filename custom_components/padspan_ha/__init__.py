@@ -287,10 +287,20 @@ async def _ensure_stores(hass: HomeAssistant, *, critical_only: bool = False) ->
     if critical_only:
         return
 
+    # The objects store, then PadSpan's device list: the label entities wait for the list (entity_identity
+    # .registry_ready), and its migration from the objects store reads that store. Neither waits for the stores below,
+    # and one failing stops none of them (the start says so, _ensure_deferred_stores).
+    for _key, _init in ((DATA_OBJECTS, _init_objects), (DATA_DEVICE_REGISTRY, _init_device_registry)):
+        if _key not in hass.data[DOMAIN]:
+            try:
+                data_key, store, msg = await _init()
+                hass.data[DOMAIN][data_key] = store
+                _LOGGER.debug(msg)
+            except Exception as err:  # noqa: BLE001 - as any store that fails to load
+                _LOGGER.error("PadSpan store failed to load: %s", err)
+
     # ── Deferred stores (panel/API features) ─────────────────────────────────
     deferred = []
-    if DATA_OBJECTS not in hass.data[DOMAIN]:
-        deferred.append(_init_objects())
     if DATA_ALERTS not in hass.data[DOMAIN]:
         deferred.append(_init_alerts())
     if DATA_MOVEMENT not in hass.data[DOMAIN]:
@@ -322,14 +332,6 @@ async def _ensure_stores(hass: HomeAssistant, *, critical_only: bool = False) ->
             data_key, store, msg = res
             hass.data[DOMAIN][data_key] = store
             _LOGGER.debug(msg)
-
-    # DeviceRegistry must initialise AFTER the gather results are stored:
-    # its ObjectStore→DeviceRegistry migration reads hass.data[DATA_OBJECTS],
-    # which is only populated once the batch above completes.
-    if DATA_DEVICE_REGISTRY not in hass.data[DOMAIN]:
-        data_key, store, msg = await _init_device_registry()
-        hass.data[DOMAIN][data_key] = store
-        _LOGGER.debug(msg)
 
     # Kick off deferred RF training in background (non-blocking), only when
     # the positioning setting uses the forest (calibration_store.rf_state)
@@ -904,11 +906,23 @@ async def async_remove_config_entry_device(hass: HomeAssistant, entry: ConfigEnt
     if any(i.startswith("subzone_") and _sz is not None and i[len("subzone_"):] in _sz.zones() for i in ids):
         return False
     # A labelled device's: in use while one of PadSpan's running entities sits on it, whatever id the device or its
-    # entities go by (a PadSpan ID, one worked out from a key, a key an older version named them after).
+    # entities go by (a PadSpan ID, one worked out from a key, a key an older version named them after, the PadSpan ID
+    # with a number after it); or while a labelled device of the poll goes by one of its ids, as its entities are
+    # looked for (stable_uid_key, alternates_of) or as an older version named its device, entities disabled or not
+    # running (the entry unloaded) too.
     from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
-    from .entity_identity import running_entities  # noqa: PLC0415
+    from .entity_identity import alternates_of, running_entities, stable_uid_key  # noqa: PLC0415
     running = running_entities(hass)
-    return not any(e.entity_id in running for e in er.async_entries_for_device(er.async_get(hass), device.id))
+    if any(e.entity_id in running for e in er.async_entries_for_device(er.async_get(hass), device.id)):
+        return False
+    coord = hass.data.get(DOMAIN, {}).get("presence_coordinator")
+    for key, obj in ((getattr(coord, "data", None) or {}) if coord else {}).items():
+        if isinstance(obj, dict) and obj.get("user_label"):
+            names = {stable_uid_key(hass, key, obj), *alternates_of(hass, key, obj), key}
+            names |= {str(obj[k]) for k in ("padspan_id", "canonical_id", "address", "entity_id") if obj.get(k)}
+            if names & ids:
+                return False
+    return True
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:

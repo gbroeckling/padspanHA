@@ -45,9 +45,6 @@ def _sanitize_tag_id(key: str) -> str:
     return "padspan_" + re.sub(r"[^a-z0-9_]", "_", key.lower().strip())
 
 
-_MAC = re.compile(r"(?i)[0-9a-f]{2}(?::[0-9a-f]{2}){5}")
-
-
 def _followed_by(key: str, obj: dict[str, Any]) -> set[str]:
     """What a follow names an object by, in capitals: its key, its address, its canonical id, and the address in a
     "ble:" key. The panel follows a BLE or IRK device by its address ("AA:BB:..."), an iBeacon by its key."""
@@ -57,15 +54,17 @@ def _followed_by(key: str, obj: dict[str, Any]) -> set[str]:
     return ids - {""}
 
 
-def followed_tag_id(followed: str, objects: dict[str, Any]) -> str:
-    """The tag id a followed entry's room changes are sent under (async_emit_room_changes): the key of the object it
-    follows, made a tag id. For one not heard now, the key a Bluetooth address is heard under ("ble:" and the
-    address), else the entry as it is."""
+def followed_tag_ids(followed: str, objects: dict[str, Any]) -> list[str]:
+    """The tag ids a followed entry's room changes are sent under (async_emit_room_changes): the key of each object
+    heard now that it follows, made a tag id. Heard nowhere now: the entry itself when it is a key (an iBeacon's, an
+    IRK's, a "ble:" one), the one its room changes are sent under; none for a bare address, which may be a BLE
+    device's (ble:<address>) or a phone's (its IRK): known once it is heard."""
     want = str(followed).upper()
-    key = next((k for k, o in (objects or {}).items() if isinstance(o, dict) and want in _followed_by(k, o)), None)
-    if key is None:
-        key = f"ble:{followed}" if _MAC.fullmatch(str(followed)) else str(followed)
-    return _sanitize_tag_id(key)
+    keys = [k for k, o in (objects or {}).items() if isinstance(o, dict) and want in _followed_by(k, o)]
+    if not keys:
+        from .entity_identity import key_kind  # noqa: PLC0415 - the one rule for a key's spelling
+        keys = [str(followed)] if key_kind(followed) not in ("mac", "") else []
+    return list(dict.fromkeys(_sanitize_tag_id(k) for k in keys))
 
 
 def _ha_tag_name(hass: HomeAssistant, tag_id: str) -> str:

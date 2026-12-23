@@ -41,7 +41,8 @@ from .const import (
 )
 from .presence_coordinator import PresenceCoordinator
 from .presence_rules import away_timeout_s, calc_distance as _calc_distance, device_away_timeout_s, room_or_outside
-from .entity_identity import alternates_of, kept_device_info, pick_uid_key, registry_ready, stable_uid_key, uid_safe
+from .entity_identity import (NamedHere, alternates_of, kept_device_info, pick_uid_key, registry_ready,
+                              stable_uid_key, uid_safe)
 from .entity_attributes import shown_to_everyone
 from .ws_common import enhanced_security_on
 from .subzones import SubzoneEntityMixin, async_setup_entities as _subzone_entities
@@ -214,7 +215,7 @@ def _should_track(obj: dict[str, Any]) -> bool:
     return obj.get("kind") in ("ble", "private_ble", "ibeacon") and bool(obj.get("user_label"))
 
 
-class PadSpanAreaSensor(CoordinatorEntity[PresenceCoordinator], SensorEntity):
+class PadSpanAreaSensor(NamedHere, CoordinatorEntity[PresenceCoordinator], SensorEntity):
     """Reports the current room for a labelled BLE device."""
 
     _attr_icon = "mdi:map-marker"
@@ -378,7 +379,7 @@ class PadSpanAreaSensor(CoordinatorEntity[PresenceCoordinator], SensorEntity):
         return reason
 
 
-class PadSpanDistanceSensor(CoordinatorEntity[PresenceCoordinator], SensorEntity):
+class PadSpanDistanceSensor(NamedHere, CoordinatorEntity[PresenceCoordinator], SensorEntity):
     """Reports the estimated distance (metres) to the nearest scanner for a labelled BLE device."""
 
     _attr_icon = "mdi:ruler"
@@ -460,7 +461,7 @@ class PadSpanDistanceSensor(CoordinatorEntity[PresenceCoordinator], SensorEntity
         }
 
 
-class PadSpanScannerDistanceSensor(CoordinatorEntity[PresenceCoordinator], SensorEntity):
+class PadSpanScannerDistanceSensor(NamedHere, CoordinatorEntity[PresenceCoordinator], SensorEntity):
     """Reports the estimated distance (metres) from one specific scanner to a labelled BLE device.
 
     One entity is created per device × scanner pair the first time a scanner reports

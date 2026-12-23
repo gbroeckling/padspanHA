@@ -1063,7 +1063,8 @@ def test_tags_status_gives_a_tag_id_only_for_a_known_device():
         return {m["tag_id"] for m in c.send_result.call_args.args[1]["followed_tag_mappings"]}
     member = _read(False)
     assert "" in member and len(member) == 2 and not any(_MAC1.lower().replace(":", "_") in t for t in member)
-    assert _read(True) == {"padspan_" + _MAC1.lower().replace(":", "_"), "padspan_c47c_8d6a_1234"}
+    # The admin's typing is no key and no device answers to it: nothing is ever sent under it, so no id is listed.
+    assert _read(True) == {"padspan_" + _MAC1.lower().replace(":", "_"), ""}
 
 
 def test_a_followed_padspan_id_is_hidden_once_in_its_tag_id():

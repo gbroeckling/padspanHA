@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from typing import Any, Callable
 
 from .beacon_identity import own_address
@@ -50,19 +51,63 @@ _SPELT_KEY = re.compile(r"(?i)(irk|ibeacon|ble|entity)_(.+)|[0-9a-f]{2}(?:_[0-9a
 _MAC = re.compile(r"(?i)[0-9a-f]{2}(?::[0-9a-f]{2}){5}")
 # In hass.data[DOMAIN] when PadSpan's device list could not be loaded at this start (registry_ready).
 DEVICE_LIST_FAILED = "device_list_failed"
+# In hass.data[DOMAIN] while label entities wait for the device list: since when, and whether that was logged.
+_WAITING_SINCE, _WAIT_LOGGED = "device_list_waited_since", "device_list_wait_logged"
+_WAIT_LOGGED_AFTER_S = 60.0
+# In a label entity's own registry options (options["padspan_ha"]): this version named it (created it, or gave it
+# its id in move_to_padspan_ids) or ran it (NamedHere). One on the PadSpan ID without it was named so by an older
+# version: an address device's, say, which 0.38.370 named after its saved PadSpan ID too.
+_MARK = "padspan_id_naming"
 
 
-def _kind(key: str) -> str:
-    """A key's kind by its prefix (irk, ibeacon, ble, entity), "mac" for a bare address, "" for any other id."""
-    head, sep, _rest = str(key).partition(":")
-    if sep and head.lower() in ("irk", "ibeacon", "ble", "entity"):
-        return head.lower()
+def key_kind(key: str) -> str:
+    """A key's kind, the one rule for every way PadSpan spells a key: irk, ibeacon, ble or entity by its prefix, an
+    ESPresense key's kind after its "ble:" (ble:IRK:<hex>, ble:IBEACON:<uuid>-<major>-<minor>; any other one, such
+    as ble:TILE:..., is ble), "mac" for a bare address, "" for any other id (a PadSpan ID)."""
+    head, sep, rest = str(key).partition(":")
+    head = head.lower()
+    if sep and head == "ble":
+        inner, sep2, _tail = rest.partition(":")
+        return inner.lower() if sep2 and inner.lower() in ("irk", "ibeacon") else "ble"
+    if sep and head in ("irk", "ibeacon", "entity"):
+        return head
     return "mac" if _MAC.fullmatch(str(key)) else ""
 
 
 def moved(key: str) -> bool:
     """Whether a key is of a kind no entity or device is named after any more (MOVED_KINDS)."""
-    return _kind(key) in MOVED_KINDS
+    return key_kind(key) in MOVED_KINDS
+
+
+def named_here(entry: Any) -> bool:
+    """Whether a registry entry carries this version's mark (_MARK)."""
+    opts = getattr(entry, "options", None) or {}
+    return bool((opts.get(DOMAIN) or {}).get(_MARK)) if hasattr(opts, "get") else False
+
+
+def _mark(ents: Any, entry: Any) -> None:
+    if entry is not None and not named_here(entry):
+        own = (getattr(entry, "options", None) or {}).get(DOMAIN) or {}
+        ents.async_update_entity_options(entry.entity_id, DOMAIN, {**own, _MARK: True})
+
+
+def mark_named(hass: Any, entity_id: str) -> None:
+    """Put this version's mark on an entity it runs (NamedHere)."""
+    try:
+        from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+        ents = er.async_get(hass)
+        _mark(ents, ents.async_get(entity_id))
+    except Exception:  # noqa: BLE001 - no mark: the next start reads it as an older version's
+        _quiet_error("entity_identity:mark")
+
+
+class NamedHere:
+    """For a label's entities (sensor.py, device_tracker.py): once Home Assistant has added one, its registry entry
+    carries this version's mark, so a later start keeps it before one an older version made beside it."""
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        mark_named(self.hass, self.entity_id)
 
 
 def _key_of(spelt: str) -> str | None:
@@ -129,22 +174,24 @@ def uid_safe(text: str) -> str:
 def stable_uid_key(hass: Any, key: str, obj: dict[str, Any]) -> str:
     """The id a label's entities and their device are named after.
 
-    For a key of a moved kind (MOVED_KINDS), never the key: the thing's saved PadSpan ID, or for one not saved yet
-    (named by the Companion app's steps, say, which the next start saves) the ID worked out from its key, from its
-    canonical id for a rotating address (device_registry.key_padspan_id), the same at every start; the next start
-    renames one named after a worked-out ID once it is saved. A key of any other kind is named as an older version
-    named it: an IRK, an iBeacon or a Bermuda entity after the key itself, an address after its saved PadSpan ID,
-    else its canonical id, else the address."""
-    if key.startswith(_OWN_NAME) and not moved(key):
-        return key
+    For a key of a moved kind (MOVED_KINDS), never the key: the PadSpan ID the migration names the key's entities
+    after (padspan_id_of: its saved one, or for one not saved yet, named by the Companion app's steps, say, the ID
+    worked out from the key, the same at every start). Never the snapshot's padspan_id for it: that can come from one
+    of its addresses, whose own entities 0.38.370 named after it. A key of any other kind is named as an older
+    version named it: an iBeacon or a Bermuda entity after the key itself, an address after its saved PadSpan ID,
+    else its canonical id (an IRK's as an IRK key is, padspan_id_of), else the address."""
     dev_reg = hass.data.get(DOMAIN, {}).get(DATA_DEVICE_REGISTRY)
+    if moved(key):
+        return padspan_id_of(dev_reg, key)
+    if key.startswith(_OWN_NAME):
+        return key
     if dev_reg:
         # The obj's padspan_id may be an unsaved one, from an address it rotates away from: only a saved one names.
         for pid in (obj.get("padspan_id"), dev_reg.resolve(key)):
             if pid and dev_reg.get(pid):
                 return str(pid)
     name = str(obj.get("canonical_id") or key)
-    return key_padspan_id(name) if moved(name) else name
+    return padspan_id_of(dev_reg, name) if moved(name) else name
 
 
 def kept_entry(entity_ids: list[str], told_apart: bool) -> str:
@@ -157,23 +204,23 @@ def kept_entry(entity_ids: list[str], told_apart: bool) -> str:
 
 
 def _saved_names(dev_reg: Any) -> dict[str, str]:
-    """{name: saved PadSpan ID} for every key the device list holds: a key of a moved kind as an entity's unique_id
-    spells it (uid_safe: one spelt so is that key's, whatever it held besides ":"), and the ID worked out from any
-    key (an entity named after it before its thing was saved goes by the saved one)."""
+    """{name: saved PadSpan ID} for every key of a moved kind the device list holds: the key as an entity's unique_id
+    spells it (uid_safe: one spelt so is that key's, whatever it held besides ":"), and the ID worked out from it (an
+    entity named after it before its thing was saved goes by the saved one). Never another kind's: an address
+    device 0.38.370 named after an ID worked out from its address keeps it, whatever device that address is on now."""
     out: dict[str, str] = {}
     for key in dev_reg.index_keys():
         pid = dev_reg.resolve(key)
-        if pid and dev_reg.get(pid):
+        if pid and dev_reg.get(pid) and moved(key):
             out[key_padspan_id(key)] = str(pid)
-            if moved(key):
-                out[uid_safe(key)] = str(pid)
+            out[uid_safe(key)] = str(pid)
     return out
 
 
 def _padspan_id_for(dev_reg: Any, saved: dict[str, str], spelt: str) -> str | None:
     """The PadSpan ID an entity whose unique_id spells `spelt` goes by now, or None to leave it as it is: a saved one
-    named so (_saved_names), else for a key of a moved kind the one its thing goes by (padspan_id_of, the same answer
-    alternates_of looks for)."""
+    named so (_saved_names; for an ID worked out from a key, only one this version named, move_to_padspan_ids), else
+    for a key of a moved kind the one its thing goes by (padspan_id_of, the same answer alternates_of looks for)."""
     key = _key_of(spelt)
     if key is not None and not moved(key):
         return None
@@ -191,12 +238,15 @@ def move_to_padspan_ids(hass: Any, dev_reg: Any) -> dict[str, int]:
     the platforms are up) is left as it is.
 
     Two entries for one thing's same entity: an older version run after this one named a NEW one after the key
-    beside the renamed one (device_tracker.phone_2), or the thing was named twice long ago. The one the platforms
-    start stays the thing's entity (kept_entry): the one on the PadSpan ID already, else the one with the shortest
-    entity_id, the one without a number at its end; for a beacon told apart from others with its iBeacon id, always
-    the shortest. Nothing is deleted: each other one keeps its entity_id and takes the PadSpan ID with a number after
-    it (padspan_ha__ps_..__tracker__2), no longer provided, as before. A device whose PadSpan ID another device holds
-    already loses only its keys; one with no other id of PadSpan's takes the PadSpan ID with a number after it too.
+    beside the renamed one (device_tracker.phone_2); 0.38.370 named a phone after its address's saved PadSpan ID
+    before it knew its key, then a second set after the key (sensor.phone_area_2, the one it ran); or the thing was
+    named twice long ago. The one the platforms start stays the thing's entity (kept_entry): the one on the PadSpan ID
+    already if this version named or ran it (its mark, NamedHere), else the one with the shortest entity_id of the
+    others, the one without a number at its end; for a beacon told apart from others with its iBeacon id, always the
+    shortest. Nothing is deleted: each other one keeps its entity_id and takes the PadSpan ID with a number after it
+    (padspan_ha__ps_..__tracker__2), no longer provided, as before. Each entity given an id here carries the mark. A
+    device whose PadSpan ID another device holds already loses only its keys; one with no other id of PadSpan's takes
+    the PadSpan ID with a number after it too.
 
     Returns the counts: entities renamed, entities set aside, devices changed."""
     from homeassistant.helpers import device_registry as dr  # noqa: PLC0415
@@ -212,6 +262,8 @@ def move_to_padspan_ids(hass: Any, dev_reg: Any) -> dict[str, int]:
         pid = _padspan_id_for(dev_reg, saved, m[1]) if m else None
         if not pid or entry.entity_id in live:
             continue
+        if _key_of(m[1]) is None and not named_here(entry):
+            continue    # on a PadSpan ID an older version named it after (one kept from its address's): as it was
         new = f"padspan_ha__{uid_safe(pid)}__{m[2]}"
         if new != entry.unique_id:
             groups.setdefault((entry.domain, new), []).append((entry, m[1]))
@@ -222,7 +274,9 @@ def move_to_padspan_ids(hass: Any, dev_reg: Any) -> dict[str, int]:
             continue
         entries = sorted((e for e, _spelt in found), key=lambda e: (len(e.entity_id), e.entity_id))
         told_apart = any(own_address(_key_of(spelt)) for _e, spelt in found)
-        keep = kept_entry([e.entity_id for e in ([held] if held else []) + entries], told_apart)
+        ours = held is not None and named_here(held)
+        order = ([held] if ours else []) + entries + ([held] if held is not None and not ours else [])
+        keep = kept_entry([e.entity_id for e in order], told_apart)
         n = 1
         for e in ([held] if held else []) + entries:     # the held one first, so its PadSpan ID is free for the kept
             if e.entity_id == keep:
@@ -231,10 +285,12 @@ def move_to_padspan_ids(hass: Any, dev_reg: Any) -> dict[str, int]:
             while ents.async_get_entity_id(domain, DOMAIN, f"{new}__{n}"):
                 n += 1
             ents.async_update_entity(e.entity_id, new_unique_id=f"{new}__{n}")
+            _mark(ents, ents.async_get(e.entity_id))
             out["aside"] += 1
         if held is None or held.entity_id != keep:
             ents.async_update_entity(keep, new_unique_id=new)
             out["renamed"] += 1
+        _mark(ents, ents.async_get(keep))
     devs = dr.async_get(hass)
     for device in ha_devices(devs):
         keys = {i for i in device.identifiers if i[0] == DOMAIN and moved(str(i[1]))}
@@ -271,12 +327,21 @@ def alternates_of(hass: Any, key: str, obj: dict[str, Any]) -> list[str]:
 
 def registry_ready(hass: Any) -> bool:
     """Whether a label's entities may be made: PadSpan's device list has loaded (its saved IDs name them), however
-    late. Or it could not be loaded at this start (DEVICE_LIST_FAILED, set by __init__._ensure_deferred_stores): then
-    they are made without it, under the IDs worked out from their keys (never a key), so they are not missing until
-    the next start; a thing already renamed to its saved PadSpan ID gets a second set for that start, which the next
-    start with the list loaded sets aside."""
+    late; past a minute's wait, that is logged once. Or it could not be loaded at this start (DEVICE_LIST_FAILED, set
+    by __init__._ensure_deferred_stores): then they are made without it rather than not at all, and nothing is
+    renamed that start. An entity an older version named after a phone's IRK is found under it and keeps it until a
+    start that loads the list; a phone's new entities go by the ID worked out from its key; and a phone already on its
+    saved PadSpan ID gets a second set under that worked-out ID, which the next start with the list loaded sets
+    aside."""
     dom = hass.data.get(DOMAIN, {})
-    return DATA_DEVICE_REGISTRY in dom or bool(dom.get(DEVICE_LIST_FAILED))
+    if DATA_DEVICE_REGISTRY in dom or dom.get(DEVICE_LIST_FAILED):
+        return True
+    since = dom.setdefault(_WAITING_SINCE, time.monotonic())
+    if time.monotonic() - since > _WAIT_LOGGED_AFTER_S and not dom.get(_WAIT_LOGGED):
+        dom[_WAIT_LOGGED] = True
+        _LOGGER.warning("PadSpan's device entities have waited %d seconds for its device list, which is still loading: "
+                        "they are made as soon as it has loaded", int(_WAIT_LOGGED_AFTER_S))
+    return False
 
 
 def pick_uid_key(hass: Any, platform: str, unique_ids: Callable[[str], list[str]],

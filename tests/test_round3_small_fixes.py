@@ -98,6 +98,16 @@ def test_a_padspan_device_can_be_deleted_from_its_page(monkeypatch):
     worked = dev("box", key_padspan_id("ibeacon:u:1:2"))
     assert asyncio.run(pkg.async_remove_config_entry_device(hass, MagicMock(), worked)) is False
     assert asyncio.run(pkg.async_remove_config_entry_device(hass, MagicMock(), dev("second", "ps_live__2"))) is True
+    # A labelled device none of whose entities runs (all disabled, or the entry not loaded) is refused too, by the ids
+    # its entities and device go by: its PadSpan ID, the one worked out from a phone's IRK, a key, its address.
+    coord = MagicMock()
+    coord.data = {"ble:AA": {"user_label": "Keys", "padspan_id": "ps_keys", "address": "AA"},
+                  "irk:" + "ab" * 16: {"user_label": "Phone", "kind": "private_ble"}}
+    hass.data[DOMAIN]["presence_coordinator"] = coord
+    for did, uid in (("d1", "ps_keys"), ("d2", key_padspan_id("irk:" + "ab" * 16)), ("d3", "AA"), ("d4", "ble:AA")):
+        assert asyncio.run(pkg.async_remove_config_entry_device(hass, MagicMock(), dev(did, uid))) is False, uid
+    assert asyncio.run(pkg.async_remove_config_entry_device(hass, MagicMock(), dev("d5", "ps_gone"))) is True
+    hass.data[DOMAIN].pop("presence_coordinator")
     from custom_components.padspan_ha.const import DATA_SETTINGS
     hass.data[DOMAIN][DATA_SETTINGS] = SimpleNamespace(data={"ha_entity_occupancy_enabled": True})
     assert asyncio.run(pkg.async_remove_config_entry_device(hass, MagicMock(), dev("o", "padspan_occupancy"))) is False

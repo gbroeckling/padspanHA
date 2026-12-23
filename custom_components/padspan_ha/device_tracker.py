@@ -33,7 +33,8 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import DOMAIN, DATA_SETTINGS
 from .geo_bridge import accuracy_from_confidence, metres_to_latlon
 from .presence_coordinator import PresenceCoordinator
-from .entity_identity import alternates_of, kept_device_info, pick_uid_key, registry_ready, stable_uid_key, uid_safe
+from .entity_identity import (NamedHere, alternates_of, kept_device_info, pick_uid_key, registry_ready,
+                              stable_uid_key, uid_safe)
 from .entity_attributes import shown_to_everyone
 from .presence_rules import device_away_timeout_s, is_away, room_or_outside
 from .quiet_errors import note as _quiet_error
@@ -172,7 +173,7 @@ def tracker_unique_id(uid_key: str) -> str:
     return f"padspan_ha__{safe}__tracker"
 
 
-class PadSpanDeviceTracker(CoordinatorEntity["PresenceCoordinator"], TrackerEntity):  # type: ignore[misc]
+class PadSpanDeviceTracker(NamedHere, CoordinatorEntity["PresenceCoordinator"], TrackerEntity):  # type: ignore[misc]
     """Device tracker whose state is the current room for a labelled BLE device."""
 
     _attr_has_entity_name = True
