@@ -3959,7 +3959,7 @@ export { _exactBrightness, _tellProblems };
 // string, as ever; the last tick's <svg> moves into the new stage and only the
 // parts whose markup changed are replaced. What is left is what a full rebuild
 // would have made: the same markup, part for part. A different <svg> tag
-// (size, viewBox), another key (floor, gaps, zoom, settings, map), a stage
+// (size, viewBox), another key (floor, gaps, codes shown, settings, map), a stage
 // that already holds something, or anything that does not split cleanly:
 // the full rebuild, as before.
 
@@ -5027,6 +5027,7 @@ export function buildLightsMapCard(hostIn){
     const r = isoDiv.getBoundingClientRect();
     return { x0: r.left, y0: r.top, x1: r.right, y1: Math.min(r.bottom, window.innerHeight || r.bottom) };
   };
+  let fillBest = null;   // {frame, key, best}: checkFill's last search
   const checkFill = () => {
     if (!FIT || fillAsked) return;
     fillAsked = true;
@@ -5040,11 +5041,18 @@ export function buildLightsMapCard(hostIn){
       const whole = getFocusZ(view.focusIdx) === null;
       // The size it is drawn at, at 100%, against the size this stage allows (the best arrangement for its real size).
       const drawnAt100 = () => (svg.getBoundingClientRect().width / vb.width) / (view.zoom || 1);
-      let best = null;
-      try {
-        const shapes = FIT.floorShapes(_frame, view.floorGap, view.horizGap);
-        best = shapes.length >= 2 ? FIT.bestLayout(shapes, sw, sh) : { px: FIT.unitPx(FIT.drawingBox(shapes, view.floorGap, view.horizGap), sw, sh, 32) };
-      } catch (_) { best = null; }
+      // The best arrangement for this stage depends only on the frame, the gaps and the stage's size: worked out
+      // once for each (bestLayout is a 37 x 53 search with point-in-shape tests, 30-55 ms), as _fitMemo does.
+      const fillKey = `${view.floorGap}|${view.horizGap}|${Math.round(sw)}x${Math.round(sh)}`;
+      if (!fillBest || fillBest.frame !== _frame || fillBest.key !== fillKey) {
+        let best = null;
+        try {
+          const shapes = FIT.floorShapes(_frame, view.floorGap, view.horizGap);
+          best = shapes.length >= 2 ? FIT.bestLayout(shapes, sw, sh) : { px: FIT.unitPx(FIT.drawingBox(shapes, view.floorGap, view.horizGap), sw, sh, 32) };
+        } catch (_) { best = null; }
+        fillBest = { frame: _frame, key: fillKey, best };
+      }
+      const best = fillBest.best;
       const short = FIT.shortfall(drawnAt100(), best && best.px);
       let closer = isoDiv.dataset.fillCloser === "1";
       if (short.known && short.low && whole && view.fitted && (view.zoom || 1) === 1 && !view.zoomByHand && !edgecutOn()) {
@@ -5180,8 +5188,36 @@ export function buildLightsMapCard(hostIn){
   }
 
   let drawnWhole = false;   // the last rebuildISO drew a new <svg> (not patched)
+  // Live Aboard covering this stage (it hides the stage while it shows, live_aboard.js place): the flat map under it
+  // is not drawn, only marked out of date (flatStale) and drawn as soon as the stage shows again, whichever way (the
+  // Map button, a fallback to flat, the view let go: flatWatch), and the loops still SMIL in the drawing it holds are
+  // paused (the CSS ones do not run in a hidden stage). Drawing it every poll was 12-28 ms of work, the people layer
+  // and the weather mounted, and its loops restyled the hidden drawing 480 times a second, on every 3D screen.
+  let flatStale = false, flatWatch = null;
+  const flatCovered = () => !!h3 && isoDiv.style.display === "none" && la3dOn();
+  const holdLoops = (hold) => {
+    const svg = isoDiv.querySelector("svg");
+    if (!svg || typeof svg.pauseAnimations !== "function") return;
+    if (hold) svg.pauseAnimations();
+    else if (svg.animationsPaused()) svg.unpauseAnimations();
+  };
+  // Covered: its loops held, and a watch for the stage showing again (let go once it has).
+  const coverFlat = () => {
+    holdLoops(true);
+    if (flatWatch || typeof MutationObserver !== "function") return;
+    flatWatch = new MutationObserver(() => {
+      if (isoDiv.style.display === "none") return;
+      flatWatch.disconnect();
+      flatWatch = null;
+      if (flatStale && isoDiv.isConnected) rebuildISO();
+      else { holdLoops(false); if (MOTION) MOTION.keepLoopPhase(isoDiv); }
+    });
+    flatWatch.observe(isoDiv, { attributes: true, attributeFilter: ["style"] });
+  };
   const rebuildISO = () => {
     if (puzzleView(isoDiv)) _frame = frameOfView();     // Puzzle pieces ticked, unticked, or a stage of another size
+    if (flatCovered()) { flatStale = true; drawnWhole = false; coverFlat(); mount3d(); return; }
+    flatStale = false;
     // The map may hide MORE than the index does — "Hide untouched" is a view
     // filter on the drawing, not the persisted hidden set, so the table still
     // lists every light and stays the way to reach one that is filtered out.
@@ -5257,16 +5293,19 @@ export function buildLightsMapCard(hostIn){
     abNames = isoOpts.labelSpots;
     // The sidebar's poll patches the last drawing (drawStageSvg above); the
     // key is what makes it a different drawing: the floor shown, the gaps,
-    // zoom, the wall, the settings that shape it, and the map itself.
+    // the wall, the settings that shape it, and the map itself. Not the zoom:
+    // the drawing reads it only through hideCodes (codesVisibleAtZoom), which
+    // is in the key; the zoom itself is the SVG's CSS width (applyZoom).
     if (host.patchSvg) {
       const o = isoOpts;
       drawnWhole = drawStageSvg(isoDiv, svgStr, view, { model: hostIn.model, floors: hostIn.floors, text: JSON.stringify([
-        getFocusZ(view.focusIdx), view.floorGap, view.horizGap, view.turn || 0, view.place || null, view.zoom, V2, WALL, o.showcase, o.showcaseTheme, o.liveColours,
+        getFocusZ(view.focusIdx), view.floorGap, view.horizGap, view.turn || 0, view.place || null, V2, WALL, o.showcase, o.showcaseTheme, o.liveColours,
         o.fitRooms, o.isolux, o.sceneField, o.codeChip, o.hideCodes, o.classFilter, o.hitHalo, o.collapseUnplaced, o.dropMarker,
         o.labelScale, o.heatmap, o.barrierHit, o.automorph, o.automorphRoomPct, o.automorphHardness, o.automorphStyle,
         o.automorphSubtlety, o.underlay ? o.underlay.length : 0, o.focusAlone]) + (o.roomAudio ? JSON.stringify(o.roomAudio) : "")
         + (o.roomEnergy ? JSON.stringify([o.roomEnergy, o.deviceWatts]) : "") }).full;
     } else { isoDiv.innerHTML = svgStr; drawnWhole = true; }
+    holdLoops(false);
     if (MOTION) MOTION.keepLoopPhase(isoDiv);
     // People, tags and scanners over it, then the newest positions (while
     // the flat map shows and the page is in sight).
@@ -5286,6 +5325,7 @@ export function buildLightsMapCard(hostIn){
     isoDiv._psLightTaps = DISPLAY ? () => flatShow("light_taps") !== false : null;
     host.onHexesBuilt(isoDiv, rebuildISO);
     if (h3) mount3d();
+    if (flatCovered()) coverFlat();   // covered just now: its loops held at once
   };
   // Pinch on the drawing zooms about the fingers; one finger pans (the stage
   // scrolls). Wired once per card — the stage element outlives rebuilds.

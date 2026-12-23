@@ -44,6 +44,10 @@ const SURF = await import(`./outdoor_space.js${new URL(import.meta.url).search}`
 // Reduce motion: the panel's one check (iso_motion.js prefersStill). Optional the same way: missing, never still.
 const MOTION = await import(`./iso_motion.js${new URL(import.meta.url).search}`).catch(() => null);
 
+// Automorph's inset rings by outline and margin (buildIsoSVG automorphInsetRing): a few hundred in a big house;
+// cleared whole past INSET_RINGS_MAX, so an outline edited many times over a long session never piles up.
+const _insetRings = new Map(), INSET_RINGS_MAX = 2000;
+
 function escSVG(s){ return String(s??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;"); }
 
 /** A linked door/window/lock with nothing to say: no state at all (a
@@ -4584,12 +4588,25 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
     // frame.scale px depending on direction — so the cap takes the
     // conservative floor: whichever direction a spike happens to point, 85%
     // of the projected gap is the most it can ever spend.
+    //
+    // The ring depends only on the outline (metres) and the margin, so each is
+    // worked out once and kept (_insetRings): smoothing, offsetting and
+    // containing every lit light's cell again on every poll was 7-11 ms of a
+    // poll with Automorph on. The kept points are read, never changed.
     const automorphInsetRing=(rawPts, baseMarginM)=>{
-      const targetPts=chaikinSmooth(densifyRing(rawPts, 0.1), 2);
-      const marginM=Math.max(0, Math.min(baseMarginM, roomHalfMinDim(targetPts)*0.85));
-      const coarsePts=resamplePolygonRing(targetPts, 64);
-      const insetPts=pruneRingFolds(containRingInside(
-        pruneRingFolds(offsetPolygonInward(coarsePts, marginM)), coarsePts, marginM*0.9));
+      const key=baseMarginM+"|"+rawPts.map(p=>p[0]+","+p[1]).join(";");
+      let kept=_insetRings.get(key);
+      if(!kept){
+        const targetPts=chaikinSmooth(densifyRing(rawPts, 0.1), 2);
+        const marginM=Math.max(0, Math.min(baseMarginM, roomHalfMinDim(targetPts)*0.85));
+        const coarsePts=resamplePolygonRing(targetPts, 64);
+        const insetPts=pruneRingFolds(containRingInside(
+          pruneRingFolds(offsetPolygonInward(coarsePts, marginM)), coarsePts, marginM*0.9));
+        if(_insetRings.size>=INSET_RINGS_MAX) _insetRings.clear();
+        kept={insetPts, marginM};
+        _insetRings.set(key, kept);
+      }
+      const {insetPts, marginM}=kept;
       const hardCapPx=marginM*frame.scale*Math.SQRT1_2*0.85;
       return {insetPts, hardCapPx};
     };

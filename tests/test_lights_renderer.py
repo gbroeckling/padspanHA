@@ -2132,6 +2132,30 @@ def test_perimeter_automorph_render_is_deterministic(tmp_path):
     assert out["equal"], "a perimeter-plus-Automorph render must be reproducible from the fabric alone"
 
 
+def test_automorph_rings_are_kept_by_outline_never_stale(tmp_path):
+    """Automorph's inset rings are worked out once per outline and margin and
+    kept (graphics review item 8): a room drawn again after its outline or a
+    light's margin changed draws exactly what a first drawing of the new house
+    draws, in a process that never saw the old one."""
+    moved = json.loads(json.dumps(_PERIM_MODEL))
+    moved["room_geometry_m"]["Kitchen"]["points_m"] = [[0, 0], [7, 0], [7, 3], [5, 5], [0, 5]]
+    moved["light_positions_m"]["light.cove"]["margin_cm"] = 80
+    head = (
+        "import * as M from './iso_lights.mjs';\n"
+        f"const OLD={json.dumps(_PERIM_MODEL)};\n"
+        f"const NEW={json.dumps(moved)};\n"
+        f"const FLOORS={json.dumps(_PERIM_FLOORS)};\n"
+        f"const LBE={json.dumps(_PERIM_LBE)};\n"
+        f"const BYROOM={json.dumps(_PERIM_BYROOM)};\n"
+        "const o={nowMs:1700000000000, automorph:true, automorphRoomPct:70, automorphHardness:-40, automorphStyle:'glow'};\n"
+        "const draw=(m)=>M.buildIsoSVG(m,BYROOM,new Set(),null,150,0,LBE,false,FLOORS,o);\n"
+    )
+    after = _run_js(tmp_path, head + "const a=draw(OLD); const b=draw(NEW); console.log(JSON.stringify({b, again: draw(NEW)===b, differs: a!==b}));\n")
+    fresh = _run_js(tmp_path, head + "console.log(JSON.stringify({b: draw(NEW)}));\n")
+    assert after["differs"] and after["again"], "the new outline draws differently, and the same each time"
+    assert after["b"] == fresh["b"], "a kept ring from the old outline leaked into the new drawing"
+
+
 def test_motion_sensor_pulses_blue_while_triggered_and_fans_do_not_pool(tmp_path):
     """The owner: "a blue pulsing glow around motion sensors when activated".
     The pulse draws in BOTH modes (it is live status, not presentation),
@@ -2761,6 +2785,16 @@ def test_the_css_loops_keep_the_smil_values(tmp_path):
                  ".lv-air{animation:lv-loop-air 4.5s linear infinite}",
                  "@media (prefers-reduced-motion:reduce){.lv-blink,.lv-glow,.lrecent,.lv-pool,.lv-air{animation:none}}"):
         assert rule in css, rule
+
+
+def test_the_light_index_paints_on_its_own():
+    """Graphics review item 8: the Atlas's light index card is contained
+    (layout and paint), so a repaint of the map beside it no longer records the
+    whole table again; the rule names the index alone, never the Mapping cards
+    that share .lv-tablecard."""
+    css = (_VIEWS.parent / "styles.css").read_text(encoding="utf-8")
+    assert ".lv-tablecard.lv-index{contain:layout paint}" in css
+    assert not re.search(r"(^|[},\s])\.lv-tablecard\{[^}]*contain", css), "contain on every .lv-tablecard reaches the Mapping cards"
 
 
 def test_motion_and_air_share_one_legend_key_in_smaller_type(tmp_path):

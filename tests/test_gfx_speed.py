@@ -23,6 +23,10 @@ house; Chrome's own counters, so Chromium only). Its parts and what each gates:
     blink, the flat Atlas's lamps pool); the trace that decides it (gfx_harness.trace_animations) is
     held on a page of its own, as is the listener count (gfx_harness.LISTENERS).
 
+  * polls that redo no work (items 3 and 8, beta G3): under the 3D Atlas the hidden flat map is not
+    drawn (its stage untouched, its SMIL paused) and is drawn as it is now when the Map button brings it
+    back; a flat wall's poll does not search its fit again (atlas_fit.bestLayout, 30-55 ms a poll).
+
 The busy figure is the quietest of three 3-second windows, so another program's burst on a shared
 machine doesn't count against a page. The suite's CI has no browser, so this runs on a developer's machine.
 """
@@ -149,5 +153,54 @@ def test_each_moved_animation_runs_on_the_compositor(gfx_demo, page):
         off = [a for a in anims if a["name"] in MOVED[page] and not a["composited"]]
         assert not off, f"{page}: moved animations on the main thread: {off}"
         assert set(MOVED[page]) <= seen, f"{page}: {sorted(set(MOVED[page]) - seen)} never ran (seen: {sorted(seen)})"
+    finally:
+        ctx.close()
+
+
+# The demo's Atlas stage, wherever its shadow roots put it (a page has one Atlas).
+_STAGE = """() => { const roots = [document], walk = (r) => { for (const e of r.querySelectorAll('*')) if (e.shadowRoot) { roots.push(e.shadowRoot); walk(e.shadowRoot); } };
+  walk(document); for (const r of roots) { const s = r.querySelector('.lv-stage'); if (s) return s; } return null; }"""
+
+
+def test_the_flat_map_under_3d_is_not_drawn_until_it_shows(gfx_demo):
+    """Item 3 (G3): while Live Aboard covers the stage, a poll draws nothing into the flat map under it and its
+    SMIL is paused; the Map button shows it drawn as the house is now, its loops running."""
+    G = gfx_demo.G
+    pg, errors = G.open_demo(gfx_demo.browser, gfx_demo.base, "page=atlas3d")
+    try:
+        pg.wait_for_timeout(6000)
+        st = pg.evaluate(f"""() => {{ const s = ({_STAGE})(); window.__gfxStage = s; window.__gfxMut = 0;
+          if (s) new MutationObserver((ms) => {{ window.__gfxMut += ms.length; }}).observe(s, {{ subtree: true, childList: true, characterData: true }});
+          const svg = s && s.querySelector('svg');
+          return {{ stage: !!s, hidden: !!s && s.style.display === 'none', paused: !!svg && svg.animationsPaused() }}; }}""")
+        if st["stage"] and not st["hidden"]:
+            pytest.skip("Live Aboard did not start on this machine (the flat map shows)")
+        cpu = G.cpu_ms(pg, 11000, ["buildIsoSVG", "drawStageSvg"])       # two polls at least
+        mut = pg.evaluate("() => window.__gfxMut")
+        assert st["paused"] and mut == 0 and cpu["buildIsoSVG"] == 0, f"the hidden flat map was drawn: {st}, {mut} changes, {cpu}"
+        ok = pg.evaluate("""() => { const roots = [document], walk = (r) => { for (const e of r.querySelectorAll('*')) if (e.shadowRoot) { roots.push(e.shadowRoot); walk(e.shadowRoot); } };
+          walk(document); for (const r of roots) for (const b of r.querySelectorAll('button')) if (b.textContent.trim() === 'Map') { b.click(); return true; } return false; }""")
+        pg.wait_for_timeout(1500)
+        back = pg.evaluate("""() => { const s = window.__gfxStage, svg = s.querySelector('svg');
+          return { shown: s.style.display !== 'none', drawn: window.__gfxMut, paused: svg.animationsPaused(), markers: s.querySelectorAll('.lhex').length }; }""")
+        assert not errors, errors
+        assert ok and back["shown"] and back["drawn"] > 0 and not back["paused"] and back["markers"] > 0, back
+    finally:
+        pg.context.close()
+
+
+def test_a_flat_wall_poll_does_not_search_its_fit_again(gfx_demo):
+    """Item 8 (G3): the wall's fill check (lights_map checkFill) keeps its best arrangement for the frame, the gaps
+    and the stage's size; a poll no longer runs atlas_fit.bestLayout's search (30-55 ms a poll before)."""
+    G = gfx_demo.G
+    ctx = gfx_demo.browser.new_context(viewport={"width": 1280, "height": 720}, device_scale_factor=1.5, locale="en-US")
+    pg = ctx.new_page()
+    try:
+        pg.goto(gfx_demo.base + "index.html?page=atlas&kiosk=1")
+        pg.wait_for_selector("html[data-demo-ready]", timeout=30000)
+        pg.wait_for_timeout(6000)
+        cpu = G.cpu_ms(pg, 11000, ["bestLayout", "buildIsoSVG"])
+        assert cpu["buildIsoSVG"] > 0, f"no poll drew the wall in 11 s: {cpu}"
+        assert cpu["bestLayout"] == 0, f"a poll searched the wall's fit again: {cpu}"
     finally:
         ctx.close()

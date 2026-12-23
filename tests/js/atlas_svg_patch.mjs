@@ -233,6 +233,24 @@ tryCase("rebuild: zoom, gaps and a setting", () => {
   const s1 = card(view), s2 = card(view, { showcase: true }), s3 = card(view, { showcase: true });
   check("rebuild: zoom, gaps and a setting", ok && s2.svg !== s1.svg && s3.svg === s2.svg && markupOf(s3.svg) === fullMarkup(view, { showcase: true }));
 });
+tryCase("patch: a zoom that leaves the codes as they are keeps the drawing", () => {
+  // The drawing reads the zoom only through the codes (codesVisibleAtZoom): a
+  // zoom above 100% to another above it, or below to below, is the same drawing.
+  const view = newView();
+  const a = card(view);
+  view.zoom = 1.5;
+  const b = card(view);
+  view.zoom = 2.25;
+  const c = card(view), cFull = fullMarkup(view);
+  view.zoom = 0.6;
+  const d = card(view);
+  view.zoom = 0.45;
+  const e = card(view);
+  check("patch: a zoom that leaves the codes as they are keeps the drawing",
+    b.svg === a.svg && c.svg === a.svg && d.svg !== c.svg && e.svg === d.svg
+    && markupOf(c.svg) === cFull && markupOf(e.svg) === fullMarkup(view),
+  { ab: b.svg === a.svg, ac: c.svg === a.svg, dc: d.svg !== c.svg, ed: e.svg === d.svg });
+});
 tryCase("rebuild: the Mapping tab's host (no patchSvg) as before", () => {
   const view = newView();
   const a = card(view, { patch: false }), b = card(view, { patch: false });

@@ -1620,6 +1620,12 @@ input.lv-preset-name:focus{border-color:rgba(196,181,253,.7);outline:none}
 .lv-tablecard{background:linear-gradient(180deg,#101d14 0%,#0d1811 100%);
   border:1px solid rgba(120,190,155,.18);border-radius:16px;padding:12px;
   box-shadow:0 1px 0 rgba(255,255,255,.03) inset}
+/* The Atlas's light index (thousands of nodes in a big house) is painted on its
+   own: a repaint of the map beside it (a poll, a loop) no longer walks and
+   records the whole table again. Nothing in a row reaches past the card (its
+   hints are native titles, its menus native selects). The index only: about
+   ten Mapping cards share .lv-tablecard. */
+.lv-tablecard.lv-index{contain:layout paint}
 .lv-tbl-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px}
 .lv-tbl-title{font-weight:700;font-size:13px;letter-spacing:.01em;color:#e2e8f0}
 /* The index header stays on one line; the builder's light inspector reuses
