@@ -1068,6 +1068,48 @@ async def test_a_still_decided_on_a_cleans_last_tick_is_in_its_record_when_writi
     assert s["id"] in o["stills"] and o["tag"][s["id"]] == "proven" and o["ended_by"] == "idle"
 
 
+# ── review round 4 (2026-12-22) ─────────────────────────────────────────────────────────────────────────────────
+
+def _reference_due(monkeypatch):
+    """A pause only where the stairwell's reference is due (robot_beacon_plan._stream_of's own rule), anywhere."""
+    from custom_components.padspan_ha import robot_beacon_plan as P
+    monkeypatch.setattr(rb.P, "budget_ok", lambda paused_s, cleaning_s: True)
+
+    def pick(here, st):
+        due = here and P._stream_of(here, st, None, set(), [], check_heading=False) == "reference"
+        return {"stream": "reference", "cell": here["id"], "value": 1.0} if due else {"stream": None}
+    monkeypatch.setattr(rb.P, "pick", pick)
+
+
+async def test_a_reference_read_by_a_kept_cell_is_stamped_there_when_the_program_goes_off_mid_clean(rig, monkeypatch):
+    """The reference read at the nearest kept cell (the Pantry's set aside), then the program turned off before the
+    clean is written up: nothing is set aside then, but the write-up goes by the cells set aside when the reading was
+    planned, so the time is the cell's it was read at. A clean with it off later reads the Pantry's cell, never read
+    (it had been taken as read, and was skipped for up to REFERENCE_DAYS)."""
+    stair = [[[6.5, 0.0], [7.0, 0.0], [7.0, 0.5], [6.5, 0.5]]]
+    monkeypatch.setattr(rig.eng, "_stairs", lambda fl: stair)
+    rig.store.data["survey"] = {FLOOR: [_cell(PANTRY_CELL, "Pantry", 1)]}
+    rig.robot.mode = "vacuum"
+    _reference_due(monkeypatch)
+    await _clean(rig, 20)
+    (p,) = await rig.records("pause")
+    assert p["stream"] == "reference" and p["cell"] != PANTRY_CELL and rig.eng.o is not None
+    await rig.eng.async_set({"on": False})                      # mid-clean: it is written up now
+    await rig.drain()
+    assert rig.store.data["reference"][FLOOR] == {"cell": p["cell"], "last": p["ts"]}
+    await rig.eng.async_set({"on": True, "small_rooms": False})
+    rig.cfg["f1"] = "passed"
+    await rig.dock()
+    await rig.drain()
+    rig.begin()
+    rig.mark()
+    for _ in range(25):
+        await rig.tick()
+        await rig.drain()
+    second = [x for x in await rig.records("pause") if x["id"] != p["id"]]
+    assert [(x["stream"], x["cell"]) for x in second] == [("reference", PANTRY_CELL)]
+
+
 # ── after a restart ─────────────────────────────────────────────────────────────────────────────────────────────
 
 async def test_a_clean_cut_by_a_restart_still_gives_its_room_reading_its_point(rig):

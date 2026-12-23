@@ -1168,8 +1168,9 @@ class BeaconEngine:
             "came_off_how": None, "known": None, "out": [], "saved_at": now, "saved_stills": 0,
             # The rooms this clean has a reading in (a pause, a still, a room reading): a room reading makes one in
             # none of them (_room_step). writing: its stills' and room readings' writes going, awaited before its
-            # record (_finish_outing). In memory only.
-            "read_rooms": set(), "writing": []}
+            # record (_finish_outing). ref_aside: the survey cells set aside when its reference reading was planned
+            # (None: none made), the write-up's own (_grow), whatever was switched since. In memory only.
+            "read_rooms": set(), "writing": [], "ref_aside": None}
         if isinstance(cfg.get("tag_off"), dict):
             # The last clean lost its tag and nobody has said or shown it is back on: off until then.
             self.o.update(came_off=True, came_off_how="standing", known=[])
@@ -1853,8 +1854,10 @@ class BeaconEngine:
             others = [(r["x"], r["y"]) for r in o["recs"] if r["stream"] != "survey"] + list(o.get("others_xy") or [])
             man.setdefault("survey", {})[fl] = P.extend_survey(
                 (man.get("survey") or {}).get(fl) or [], cands, others, P.room_areas(reached, rooms_flat, fl, innermost_on(self.hass)), o["id"])
-            # The reference cell the plan reads (_plan_ctx), never a set-aside one: its time is that cell's.
-            aside = self._aside(man["survey"][fl], fl)
+            # The reference cell the plan reads (_plan_ctx), never a set-aside one: its time is that cell's. A clean that
+            # made a reference reading goes by the cells set aside when it was planned (a switch or a program turned
+            # since would move the reference off the cell read, with that cell's time).
+            aside = o["ref_aside"] if o.get("ref_aside") is not None else self._aside(man["survey"][fl], fl)
             ref = P.reference_cell([c for c in cands if c["id"] not in aside], stairs)
             if ref:
                 was = (man.setdefault("reference", {}).get(fl) or {})
@@ -1933,7 +1936,7 @@ class BeaconEngine:
         # survey_clear: every cell, set aside or not, that a pause keeps clear of (a set-aside cell keeps its own
         # clearance: the switch opens no new spots to pause at round it).
         o["plan"] = {"by_id": {c["id"]: c for c in cands if c["id"] not in aside}, "area": area, "survey": survey,
-                     "survey_clear": cells,
+                     "survey_clear": cells, "aside": aside,
                      "visits": man.get("visits") or {}, "ctx": ctx, "recent": P.recent_xy(man.get("outings") or []),
                      "reference": {"cell": ref_cell, "last": was.get("last") if was.get("cell") == ref_cell else None}
                      if ref_cell else {},
@@ -2083,6 +2086,7 @@ class BeaconEngine:
              "value": res.get("value"), "n": len(o["pauses"]) + 1, "phase": "send", "end": None,
              "x_m": here["x_m"], "y_m": here["y_m"], "room": here.get("room") or "", "floor_id": o["floor_id"],
              "new": not any(v.get("kind", "pause") == "pause" for v in visits.get(res["cell"]) or []),
+             "aside": set((o["plan"] or {}).get("aside") or ()),
              "job0": job0, "job1": None, "continued": None, "retried": False, "cut": None, "sent": None,
              "settled": None, "t0_mono": None, "resume_sent": None, "resumed": None, "positions": [], "polls": [],
              "psm": [], "status0": None, "task0": None, "battery0": None, "status1": None, "task1": None,
@@ -2504,6 +2508,8 @@ class BeaconEngine:
         if o is not None:
             o["pauses"].append(r["id"])
             o["pause_xy"].append({"x_m": tr["x_m"], "y_m": tr["y_m"], "stream": r["stream"], "new": r["new"]})
+            if r["stream"] == "reference":
+                o["ref_aside"] = set(r.get("aside") or ())
             o["recs"].append({"id": r["id"], "kind": "pause", "x": tr["x_m"], "y": tr["y_m"], "a": tr["a0"],
                               "stream": r["stream"], "ts": rec["ts"]})
             if r["settled"] and r["cut"] not in S.NOT_PAUSED_CUTS:
