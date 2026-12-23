@@ -46,7 +46,7 @@ TRIMMED = {
     "ws_adaptive": "adaptive_fingerprints_get",
     "ws_diagnostics": "ha_entities_audit positioning_diag propagation_health system_critics",
     "ws_fabric": "fabric_health",
-    "ws_devices": "device_registry_list",
+    "ws_devices": "device_registry_list parked_things",
     "ws_objects": "object_label_list device_how_known",
     "ws_companion": "companion_discover",
     "ws_irk": "private_ble_status",

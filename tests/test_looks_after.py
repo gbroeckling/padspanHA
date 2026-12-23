@@ -120,6 +120,7 @@ KEYED = {
     "device_heights": lambda k: {k: "floor"},
     "locate_self_key": lambda k: k,
     "padspan_automations": lambda k: [{"trigger": "enter", "device_key": k, "device_label": "", "enabled": True}],
+    "parked_things": lambda k: {k: ""},
     "room_tag_map": lambda k: {"Kitchen": [k]},
 }
 _ALL = [*((r.__name__, make) for r, make in CASES.items()),
