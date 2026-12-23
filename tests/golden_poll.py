@@ -109,6 +109,8 @@ STATE_LEFT_OUT = {
     "_shape_did": "the opt-in report's counts, replaced after each poll",
     "vote_floor": "each device's room vote this poll, kept for the Beacon program's records; made again each poll and "
                   "read by nothing positions use",
+    "_floor_heard": "each device's loudest two per floor this poll, made again each poll from _ema_rssi; read only "
+                    "with the signal map, off in every scenario: tests/test_placed.py",
     "_stay_did": "the opt-in report's counts, replaced after each poll",
     # positioning_room_connections, which no scenario turns on (tests/test_room_connections_vote.py).
     "_room_graph": "room connections, off", "_link_held": "room connections, off", "_link_did": "room connections, off",
