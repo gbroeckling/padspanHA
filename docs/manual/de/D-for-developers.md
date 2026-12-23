@@ -128,39 +128,67 @@ Die App (eine native SwiftUI-App, bei Home Assistant angemeldet) spricht über d
 PadSpan. Ihre Befehle sind nur für Administratoren, wie ein Raumscan.
 
 - **Die Atlas-Seite für die App ist `/padspan-app`.** `panel.py` registriert sie bei jedem Start, ohne Eintrag in
-  der Seitenleiste, in jeder Stufe und ob die Atlas-Seite an ist oder nicht. Es ist der Atlas (`lights_panel.js`,
-  dessen Panel-Konfiguration `app` sagt): nur das Haus, bildschirmfüllend (die eingepasste Karte der Wand, eine
-  Zeichnung), jedes Bedienelement für den Finger immer sichtbar, nichts, das von der Seite wegführt, und nichts vom
-  eigenen Verhalten einer Wand: kein Ausblenden der Bedienelemente, kein Wake Lock, kein nächtliches Abdunkeln,
-  kein Verschieben gegen Einbrennen, keine Stockwerke im Wechsel. Ein älteres PadSpan hat diese Seite nicht: Dann
-  nimmt die App `/padspan-lights?kiosk=1`, danach `/padspan-ha`.
+  der Seitenleiste, in jeder Stufe und ob die Atlas-Seite an ist oder nicht. Die Suche von Home Assistant listet
+  jedes Panel, dort erscheint sie also als `padspan-app`. Es ist der Atlas (`lights_panel.js`, dessen
+  Panel-Konfiguration `app` sagt): nur das Haus, bildschirmfüllend (das Layout und die eingepasste Karte der Wand,
+  eine Zeichnung), jedes Bedienelement für den Finger immer sichtbar, nichts, das von der Seite wegführt, und
+  sonst das Verhalten eines Handys: Die Seite trägt `data-app` neben `data-wall`, und nichts, was eine Wand tut,
+  weil sie eine Wand ist, geschieht dort (kein Ausblenden der Bedienelemente, kein Wake Lock, kein nächtliches
+  Abdunkeln, kein Verschieben gegen Einbrennen, keine Stockwerke im Wechsel; Live Aboard rahmt ein, behält eine
+  gedrehte Ansicht und öffnet seine Karten wie auf einem Handy; das Blatt eines Raums hat Handygröße). Die offenen
+  Bildschirme in den Einstellungen nennen sie die der App, und der Bericht zählt für sie keine Wand. Ein älteres
+  PadSpan hat diese Seite nicht: Dann nimmt die App `/padspan-lights?kiosk=1`, danach `/padspan-ha`.
 - **Die eigene Welt eines Raumscans.** `padspan_ha/maps_scan_create` beantwortet einen RoomPlan-Scan mit `arkit`:
-  `frame` (`"arkit_world"`), `map_id`, `floor_id`, `placed` (`"upload"`, oder `false`, wenn er nicht zwischen den
-  Räumen platziert ist), `floor_y_m` (der Boden des Scans in der Welt der Sitzung), `turn_rad`, `shift_m`,
-  `size_m`, `to_house: {a, b}` und `reference_origins`. Eine Pose (X, Y, Z) der AR-Sitzung, die den Scan gemacht
-  hat, landet auf diesem Stockwerk bei `[x_m, y_m] = a · [X, Z] + b`, ihre Höhe über dem Boden ist
-  `Y − floor_y_m`. RoomPlan schreibt die Flächen des Scans im Weltkoordinatensystem dieser Sitzung, in dem ARKit
-  auch die Posen der Kamera angibt; `referenceOriginTransform` aus dem Export bleibt in `reference_origins` und
-  wird nie angewandt (`roomplan_import.py` sagt, warum). `a` und `b` stammen aus derselben Kette, die jeder Punkt
-  des Scans durchläuft (`scan_history.arkit`), so wie der Plan in diesem Moment platziert ist: Wird der Plan neu
-  ausgerichtet, ändern sie sich.
+  `frame` (`"arkit_world"`), `map_id`, `floor_id`, `placed` (`"upload"`, `"hand"`, sobald er von Hand
+  ausgerichtet wurde, oder `false`, wenn er nicht zwischen den Räumen platziert ist), `floor_y_m` (der Boden des
+  Scans in der Welt der Sitzung), `turn_rad`, `shift_m`, `size_m`, `to_house: {a, b}` und `reference_origins`.
+  Eine Pose (X, Y, Z) der AR-Sitzung, die den Scan gemacht hat, landet auf diesem Stockwerk bei
+  `[x_m, y_m] = a · [X, Z] + b`, ihre Höhe über dem Boden ist `Y − floor_y_m`. RoomPlan schreibt die Flächen des
+  Scans im Weltkoordinatensystem dieser Sitzung, in dem ARKit auch die Posen der Kamera angibt;
+  `referenceOriginTransform` aus dem Export bleibt in `reference_origins` und wird nie angewandt
+  (`roomplan_import.py` sagt, warum). `a` und `b` stammen aus derselben Kette, die jeder Punkt des Scans
+  durchläuft (`scan_history.arkit`), so wie der Plan in diesem Moment platziert ist: Wird der Plan neu
+  ausgerichtet, ändern sie sich. `padspan_ha/scan_arkit {map_id}` antwortet mit `{ok, arkit}`, demselben Block,
+  wie die Platzierung jetzt steht, damit die AR-Ansicht ihn neu lesen kann; es schreibt nichts. Abgelehnt:
+  `no_scan_world`.
+- **Die Handys, mit denen die App gehen kann, und ihre Markierungen:** `padspan_ha/live_snapshot {slim: true}`
+  gibt die schlanke Kopie, wann immer sie gefragt wird (die Handys und alles Platzierte, ohne unbekannte
+  Bluetooth-Adressen und rohe Advertisements); die Panels fragen nur bei eingeschaltetem „Für viele Bildschirme
+  optimieren“ danach. Ein Handy, das an seiner Bluetooth-Identität erkannt wird, ist ein Objekt der Art
+  `private_ble` mit seiner `padspan_id`.
 - **Gehen für echte Positionen** (`lidar_walk.py`):
-  - `padspan_ha/walk_start {map_id, device_id}`: die Karte eines platzierten Scans und die PadSpan-Geräte-ID des
-    Handys. Ab dann werden seine Pakete live aufgezeichnet, auf jeder Adresse, die es benutzt. Antwortet mit
-    `walk_id`, `map_id`, `floor_id`, `poll_s`, `silent_poses`, `silent_s`, `max_s`, `addresses`, `sampler`,
-    `floor_band_m` und `arkit`. Abgelehnt: `no_scan_world`, `not_placed`, `unknown_device`, `busy`.
+  - `padspan_ha/walk_start {map_id, device_id}`: die Karte eines platzierten Scans und das Handy: `device_id` ist
+    die `padspan_id`, die der Live-Snapshot ihm gibt (`ps_` und 12 Hex-Zeichen), so schickt die App nie einen
+    Schlüssel; eine Adresse, die das Handy gerade benutzt, wird auch genommen. Ab dann werden seine Pakete live
+    aufgezeichnet, auf jeder Adresse, die es benutzt. Antwortet mit `walk_id`, `map_id`, `floor_id`, `poll_s`,
+    `silent_s`, `hold_s`, `max_s`, `addresses`, `sampler`, `floor_band_m` und `arkit` (der Block oben).
+    Abgelehnt: `no_scan_world`, `not_placed`, `unknown_device`, `busy`, `stopping`.
   - `padspan_ha/walk_pose {walk_id, t, x, y, z, yaw}`: eine Pose, `t` auf der Uhr des Handys in Unix-Sekunden,
     `x y z` in der Welt der Sitzung in Metern, `yaw` in Radiant um +Y. Antwortet mit `poses`. Schick sie, sobald
-    sie aufgenommen sind: Der Unterschied der Uhren wird daraus genommen, wann sie ankommen. Abgelehnt:
-    `not_found`, `ended`, `saved`, `too_long`.
+    sie aufgenommen sind: Der Unterschied der Uhren wird daraus genommen, wann sie ankommen. Solange das Tracking
+    von ARKit eingeschränkt ist, schick stattdessen `{walk_id, t, lost: true}`, ohne Ort: Es sagt, dass die App
+    da ist, und wird nie platziert oder gespeichert. Abgelehnt: `not_found`, `ended`, `saved`, `stopping`,
+    `too_long`, `invalid_format` (kein Ort und kein `lost`).
   - `padspan_ha/walk_stop {walk_id}`: antwortet mit `saved`, `rooms`, `points` (je `x_m`, `y_m`, `room`,
     `device_height_m`, `receivers`), `skipped` und `why` (`poses_below_floor`, `poses_above_floor`,
     `readings_without_pose`, `readings_off_floor`, `spots_too_few_readings`), `poses`, `readings`, `receivers`,
-    `cadence_s`, `clock_offset_s`, `floor_id`, `floor_band_m`, `backup_id`, `heldout_before` und `heldout_seq`.
-    Noch einmal gefragt, dieselbe Antwort mit `again`. Abgelehnt: `backup_failed`, `ended`, `stopping`,
-    `not_found`.
-  - Ein Gang ohne Pose für `silent_poses` seiner eigenen Posen-Abstände endet, und nichts davon wird gespeichert.
-    Er zeichnet höchstens eine Stunde lang auf.
+    `cadence_s`, `carry_m`, `clock_offset_s`, `floor_id`, `floor_band_m`, `backup_id` und `heldout_seq` (der
+    zurückhaltende Test noch einmal gelaufen; die Punkte eines Gangs sind auch Testpunkte, sein Ergebnis steht
+    also für sich, nicht als Vorher und Nachher). Vom selben Benutzer noch einmal gefragt, dieselbe Antwort mit
+    `again`. Abgelehnt, bevor etwas geschrieben wird, und der Gang bleibt für einen weiteren Stopp: `no_scan_world`,
+    `not_placed`, `not_ready`, `backup_failed`. Außerdem abgelehnt: `stopping`, `ended`, `not_found`.
+  - Das Stockwerk einer Pose richtet sich nach den Füßen: Die Tragehöhe des Gangs (`carry_m`) wird dort gemessen,
+    wo er beginnt, und eine Pose ist nicht auf dem Stockwerk des Scans, wo ihre Füße der Gehfläche eines anderen
+    Stockwerks näher sind (die Stockwerkshöhen des Hauses und die Anhebung jedes Raums; ein Geschoss in der Höhe
+    der Wände des Scans, wo kein Stockwerk gezeichnet ist). `floor_band_m` ist dieser Bereich für die Füße im Raum
+    des Scans. `device_height_m` gilt über dem Boden des Raums, in dem der Punkt liegt.
+  - Nur `walk_stop` speichert. Kommt von der App `silent_s` lang nichts (65 s: die längste Wartezeit der App auf
+    eine Antwort und auf eine neue Verbindung), pausiert die Aufzeichnung, behält, was sie gehört hat, und läuft
+    mit der nächsten Pose oder dem nächsten `lost` weiter. Ein Gang bleibt für seinen Stopp bis `hold_s` (eine
+    Stunde) nach dem letzten Wort der App; dann endet er, und nichts wird gespeichert, ebenso der Gang eines
+    Handys, für das ein neuer begonnen wird. Er zeichnet höchstens eine Stunde lang auf (`max_s`); danach wird
+    jede Pose mit `too_long` abgelehnt, und der Gang wartet auf seinen Stopp. `ended` sagt bei einem beendeten
+    Gang, warum.
 
 ## WebSocket-Befehle
 

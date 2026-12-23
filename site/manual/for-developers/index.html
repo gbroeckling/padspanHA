@@ -176,36 +176,60 @@ fails, run the script and commit what it wrote.</li>
 Its commands are administrators' only, as a room scan is.</p>
 <ul>
 <li><b>The Atlas page for the app is <code>/padspan-app</code>.</b> <code>panel.py</code> registers it on every start, with no sidebar entry,
-on every tier and whether the Atlas page is on or not. It is the Atlas (<code>lights_panel.js</code>, its panel config
-saying <code>app</code>): the house alone, filling the screen (the wall's fitted map, one drawing), every touch control
-always shown, nothing that leads off the page, and none of a wall's own behaviour: no fading controls, no Wake
-Lock, no night dimming, no burn-in shift, no floors in turn. An older PadSpan has no such page: the app falls
-back to <code>/padspan-lights?kiosk=1</code>, then <code>/padspan-ha</code>.</li>
+on every tier and whether the Atlas page is on or not. Home Assistant's search lists every panel, so it shows
+there as <code>padspan-app</code>. It is the Atlas (<code>lights_panel.js</code>, its panel config saying <code>app</code>): the house alone,
+filling the screen (the wall's layout and fitted map, one drawing), every touch control always shown, nothing
+that leads off the page, and a phone's behaviour otherwise: the page is marked <code>data-app</code> beside <code>data-wall</code>,
+and nothing a wall does for being one is done there (no fading controls, no Wake Lock, no night dimming, no
+burn-in shift, no floors in turn; Live Aboard frames, keeps a turned view and opens its cards as on a phone; a
+room's sheet is a phone's size). Settings' open screens name it the app's, and the report counts no wall for
+it. An older PadSpan has no such page: the app falls back to <code>/padspan-lights?kiosk=1</code>, then <code>/padspan-ha</code>.</li>
 <li><b>A room scan's own world.</b> <code>padspan_ha/maps_scan_create</code> answers a RoomPlan scan with <code>arkit</code>: <code>frame</code>
-(<code>"arkit_world"</code>), <code>map_id</code>, <code>floor_id</code>, <code>placed</code> (<code>"upload"</code>, or <code>false</code> when it is not placed among the
-rooms), <code>floor_y_m</code> (the scan's floor in the session's world), <code>turn_rad</code>, <code>shift_m</code>, <code>size_m</code>,
-<code>to_house: {a, b}</code> and <code>reference_origins</code>. A pose (X, Y, Z) of the AR session that made the scan lands at
-<code>[x_m, y_m] = a · [X, Z] + b</code> on that floor, its height over the floor <code>Y − floor_y_m</code>. RoomPlan writes the
-scan's surfaces in that session's world frame, the frame ARKit gives the camera's poses in; the export's
-<code>referenceOriginTransform</code> is kept in <code>reference_origins</code> and never applied (<code>roomplan_import.py</code> says why).
-<code>a</code> and <code>b</code> are read off the same chain every point of the scan takes (<code>scan_history.arkit</code>), as the plan is
-placed at that moment: lining the plan up again changes them.</li>
+(<code>"arkit_world"</code>), <code>map_id</code>, <code>floor_id</code>, <code>placed</code> (<code>"upload"</code>, <code>"hand"</code> once lined up by hand, or <code>false</code> when
+it is not placed among the rooms), <code>floor_y_m</code> (the scan's floor in the session's world), <code>turn_rad</code>,
+<code>shift_m</code>, <code>size_m</code>, <code>to_house: {a, b}</code> and <code>reference_origins</code>. A pose (X, Y, Z) of the AR session that made
+the scan lands at <code>[x_m, y_m] = a · [X, Z] + b</code> on that floor, its height over the floor <code>Y − floor_y_m</code>.
+RoomPlan writes the scan's surfaces in that session's world frame, the frame ARKit gives the camera's poses in;
+the export's <code>referenceOriginTransform</code> is kept in <code>reference_origins</code> and never applied (<code>roomplan_import.py</code>
+says why). <code>a</code> and <code>b</code> are read off the same chain every point of the scan takes (<code>scan_history.arkit</code>), as the
+plan is placed at that moment: lining the plan up again changes them.
+<code>padspan_ha/scan_arkit {map_id}</code> answers <code>{ok, arkit}</code>, the same block as the placement stands now, so the AR
+view can read it again; it writes nothing. Refused: <code>no_scan_world</code>.</li>
+<li><b>The phones the app can walk with, and its markers:</b> <code>padspan_ha/live_snapshot {slim: true}</code> gives the slim
+copy whenever it is asked (the phones and every placed thing, without unknown Bluetooth addresses or raw
+advertisements); the panels ask for it only with Optimize for scale on. A phone heard by its Bluetooth identity
+is an object of kind <code>private_ble</code> with its <code>padspan_id</code>.</li>
 <li><b>Walk for true positions</b> (<code>lidar_walk.py</code>):
 <ul>
-<li><code>padspan_ha/walk_start {map_id, device_id}</code>: a placed scan's map and the phone's PadSpan device id. Its
-packets are sampled live from then on, on every address it uses. Answers <code>walk_id</code>, <code>map_id</code>, <code>floor_id</code>,
-<code>poll_s</code>, <code>silent_poses</code>, <code>silent_s</code>, <code>max_s</code>, <code>addresses</code>, <code>sampler</code>, <code>floor_band_m</code> and <code>arkit</code>.
-Refused: <code>no_scan_world</code>, <code>not_placed</code>, <code>unknown_device</code>, <code>busy</code>.</li>
+<li><code>padspan_ha/walk_start {map_id, device_id}</code>: a placed scan's map and the phone: <code>device_id</code> is the
+<code>padspan_id</code> the live snapshot gives it (<code>ps_</code> and 12 hex), so the app never sends a key; an address the phone
+uses now is taken too. Its packets are sampled live from then on, on every address it uses. Answers
+<code>walk_id</code>, <code>map_id</code>, <code>floor_id</code>, <code>poll_s</code>, <code>silent_s</code>, <code>hold_s</code>, <code>max_s</code>, <code>addresses</code>, <code>sampler</code>,
+<code>floor_band_m</code> and <code>arkit</code> (the block above). Refused: <code>no_scan_world</code>, <code>not_placed</code>, <code>unknown_device</code>,
+<code>busy</code>, <code>stopping</code>.</li>
 <li><code>padspan_ha/walk_pose {walk_id, t, x, y, z, yaw}</code>: one pose, <code>t</code> on the phone's clock in unix seconds, <code>x y z</code>
 in the session's world in metres, <code>yaw</code> in radians about +Y. Answers <code>poses</code>. Send them as they are taken:
-the clocks' difference is taken from when they arrive. Refused: <code>not_found</code>, <code>ended</code>, <code>saved</code>, <code>too_long</code>.</li>
+the clocks' difference is taken from when they arrive. While ARKit's tracking is limited, send
+<code>{walk_id, t, lost: true}</code> instead, with no place: it says the app is there and is never placed or saved.
+Refused: <code>not_found</code>, <code>ended</code>, <code>saved</code>, <code>stopping</code>, <code>too_long</code>, <code>invalid_format</code> (no place and no <code>lost</code>).</li>
 <li><code>padspan_ha/walk_stop {walk_id}</code>: answers <code>saved</code>, <code>rooms</code>, <code>points</code> (each <code>x_m</code>, <code>y_m</code>, <code>room</code>,
 <code>device_height_m</code>, <code>receivers</code>), <code>skipped</code> and <code>why</code> (<code>poses_below_floor</code>, <code>poses_above_floor</code>,
 <code>readings_without_pose</code>, <code>readings_off_floor</code>, <code>spots_too_few_readings</code>), <code>poses</code>, <code>readings</code>, <code>receivers</code>,
-<code>cadence_s</code>, <code>clock_offset_s</code>, <code>floor_id</code>, <code>floor_band_m</code>, <code>backup_id</code>, <code>heldout_before</code> and <code>heldout_seq</code>.
-Asked again, the same answer with <code>again</code>. Refused: <code>backup_failed</code>, <code>ended</code>, <code>stopping</code>, <code>not_found</code>.</li>
-<li>A walk with no pose for <code>silent_poses</code> of its own pose intervals ends with nothing saved. It samples for an
-hour at most.</li>
+<code>cadence_s</code>, <code>carry_m</code>, <code>clock_offset_s</code>, <code>floor_id</code>, <code>floor_band_m</code>, <code>backup_id</code> and <code>heldout_seq</code> (the
+held-out test run again; a walk's points are test spots too, so its score is its own, not a before and
+after). Asked again by the same user, the same answer with <code>again</code>. Refused before anything is written, the
+walk kept for another stop: <code>no_scan_world</code>, <code>not_placed</code>, <code>not_ready</code>, <code>backup_failed</code>. Also refused:
+<code>stopping</code>, <code>ended</code>, <code>not_found</code>.</li>
+<li>A pose's floor goes by the feet: the walk's carry height (<code>carry_m</code>) is measured where it starts, and a pose
+is off the scan's floor where its feet are nearer another floor's walking surface (the house's floor heights
+and each room's raise; a storey of the scan's walls where no floor is drawn). <code>floor_band_m</code> is that band for
+the feet in the scan's own room. <code>device_height_m</code> is over the floor of the room the point is in.</li>
+<li>Only <code>walk_stop</code> saves. With no word from the app for <code>silent_s</code> (65 s: the app's own longest wait for an
+answer and for a reconnect), sampling pauses, keeping what it heard, and starts again with the next pose or
+<code>lost</code>. A walk is kept for its stop until <code>hold_s</code> (an hour) after the app was last heard; then it ends with
+nothing saved, and so does a walk of the same phone when a new one is started. It samples for an hour at most
+(<code>max_s</code>); after that every pose is refused with <code>too_long</code> and the walk waits for its stop. An ended walk's
+<code>ended</code> says why.</li>
 </ul></li>
 </ul>
 <h2 id="websocket-commands">Websocket commands</h2>
@@ -216,7 +240,7 @@ Enhanced security is on (<a href="/manual/users-and-security/">chapter 21</a>). 
 a request inside it. These are the panel's own commands, not a stable public interface: they change
 between versions. For automations, use the entities, services and events in
 <a href="/manual/home-assistant-reference/">chapter 14</a>. More: <a href="https://github.com/gbroeckling/padspanHA/blob/main/docs/02_WEBSOCKET_API.md">Websocket API</a>.</p>
-<p>366 commands. Each takes <code>id</code> and <code>type</code> as well; a field marked (optional) may be left out.</p>
+<p>367 commands. Each takes <code>id</code> and <code>type</code> as well; a field marked (optional) may be left out.</p>
 <div style="overflow-x:auto">
 <table>
   <tr><th>Command</th><th>Fields</th><th>Administrator</th><th>Module</th><th>What it does (its handler's first sentence, or a line written for this table)</th></tr>
@@ -482,6 +506,7 @@ between versions. For automations, use the entities, services and events in
   <tr><td><code>padspan_ha/room_tag_purge_missing</code></td><td>–</td><td>with Enhanced security</td><td><code>ws_follow.py</code></td><td>Remove entity_ids from room_tag_map that have no current HA state (phantom/sample entities).</td></tr>
   <tr><td><code>padspan_ha/room_tags</code></td><td>–</td><td>–</td><td><code>ws_follow.py</code></td><td>Return the room→object map used by the UI.</td></tr>
   <tr><td><code>padspan_ha/rooms_overlap</code></td><td><code>rooms</code></td><td>–</td><td><code>setup_checks.py</code></td><td>Which rooms are drawn over each other, for Mapping's Edit and Layout.</td></tr>
+  <tr><td><code>padspan_ha/scan_arkit</code></td><td><code>map_id</code></td><td>always</td><td><code>lidar_walk.py</code></td><td>A room scan's arkit as its placement stands now, the block maps_scan_create answers (scan_history.arkit), so the app's AR view reads it aga…</td></tr>
   <tr><td><code>padspan_ha/scan_correct_apply</code></td><td><code>scan_id</code>, <code>map_id</code>, <code>room</code> (optional), <code>outline</code> (optional), <code>across</code> (optional), <code>down</code> (optional), <code>turn</code> (optional), <code>hand</code> (optional), <code>accept_warning</code> (optional), <code>leave_out</code> (optional), <code>leave_plans</code> (optional)</td><td>always</td><td><code>scan_correct.py</code></td><td>Correct the plan from the room scan, after a backup; everything on it stays on its spot of the picture.</td></tr>
   <tr><td><code>padspan_ha/scan_correct_hide_note</code></td><td><code>map_id</code></td><td>always</td><td><code>scan_correct.py</code></td><td>Hide a plan's "This plan's size looks wrong" note for good (on the plan's own record, as Later ends its scale nudge).</td></tr>
   <tr><td><code>padspan_ha/scan_correct_preview</code></td><td><code>scan_id</code>, <code>map_id</code> (optional), <code>room</code> (optional), <code>outline</code> (optional), <code>across</code> (optional), <code>down</code> (optional), <code>turn</code> (optional), <code>hand</code> (optional), <code>leave_out</code> (optional), <code>leave_plans</code> (optional)</td><td>always</td><td><code>scan_correct.py</code></td><td>What correcting a plan from this room scan would do: the room it is of, how far off the plan is, what moves.</td></tr>
@@ -565,7 +590,7 @@ between versions. For automations, use the entities, services and events in
   <tr><td><code>padspan_ha/vacuum_run_undo</code></td><td><code>robot</code> (optional), <code>run_id</code></td><td>always</td><td><code>ws_vacuum.py</code></td><td>Remove exactly one run's points from calibration.</td></tr>
   <tr><td><code>padspan_ha/vacuum_status</code></td><td><code>robot</code> (optional)</td><td>always</td><td><code>ws_vacuum.py</code></td><td>The import block's read, never refused (the robovac's features' gate is not on it): the link, the walker, the pending count and the runs, s…</td></tr>
   <tr><td><code>padspan_ha/version</code></td><td>–</td><td>–</td><td><code>websocket.py</code></td><td>Return version info.</td></tr>
-  <tr><td><code>padspan_ha/walk_pose</code></td><td><code>walk_id</code>, <code>t</code>, <code>x</code>, <code>y</code>, <code>z</code>, <code>yaw</code></td><td>always</td><td><code>lidar_walk.py</code></td><td>One pose of the walk's AR session (t: the phone's clock, unix seconds; x, y, z: the session's world, metres; yaw: radians about +Y).</td></tr>
+  <tr><td><code>padspan_ha/walk_pose</code></td><td><code>walk_id</code>, <code>t</code>, <code>x</code> (optional), <code>y</code> (optional), <code>z</code> (optional), <code>yaw</code> (optional), <code>lost</code> (optional)</td><td>always</td><td><code>lidar_walk.py</code></td><td>One pose of the walk's AR session (t: the phone's clock, unix seconds; x, y, z: the session's world, metres; yaw: radians about +Y), or los…</td></tr>
   <tr><td><code>padspan_ha/walk_start</code></td><td><code>map_id</code>, <code>device_id</code></td><td>always</td><td><code>lidar_walk.py</code></td><td>Start a walk on a placed room scan: the device's readings sampled live from now on.</td></tr>
   <tr><td><code>padspan_ha/walk_stop</code></td><td><code>walk_id</code></td><td>always</td><td><code>lidar_walk.py</code></td><td>End a walk and save it: its readings paired with its poses, laid on the house, and saved as calibration points marked as a LiDAR walk, at e…</td></tr>
   <tr><td><code>padspan_ha/wled_backups</code></td><td><code>action</code> (optional), <code>backup_id</code> (optional), <code>pin</code> (optional)</td><td>–</td><td><code>ws_wled.py</code></td><td>List, take, or read a stored backup of a WLED device's cfg/presets.</td></tr>
