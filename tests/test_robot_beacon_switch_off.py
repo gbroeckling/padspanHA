@@ -4,12 +4,17 @@
 
 The house has a 5 m² Pantry with a survey cell in it (a room whose cell the switch sets aside, robot_beacon.survey_kept),
 a Kitchen and a Hall cell; four cleans, two natural stills in the first (one in the Hall, a point on Heavy; one in the
-Pantry by its cell, refused as "survey"); vacuuming (pauses), mopping (none), and the switch saved off. Each dump: the records, the manifest's survey, visits, points added, counts, floor reached, reference
-and last cleans, calibration, the usage counts, the robovac card's block (less the switch's own key), the scores, and
-every command sent.
+Pantry by its cell, refused as "survey"); vacuuming (pauses), mopping (none), and the switch saved off; and a fifth
+clean whose still is decided on its last tick before it ends idle (no dock listen to give the still's write time:
+robot_beacon._finish_outing's wait for it). Each dump: the records, the manifest's survey, visits, points added,
+counts, floor reached, reference and last cleans, calibration, the usage counts, the robovac card's block (less the
+switch's own key), the scores (less "bytes": the records' size on disk, whose line endings are the platform's), and
+every command sent. Ids and a point's spot group are made the same each run; times are the rig's clock.
 
-The fixtures (tests/fixtures/robot/beacon_off/*.json.gz) were made by this file run on origin/main's tree with
-PADSPAN_GOLDEN_WRITE set to that folder; run it so again only to make them anew from a released version.
+The fixtures (tests/fixtures/robot/beacon_off/*.json.gz) were made by this file run on origin/main's tree (git archive
+dce3d6ff0) with PADSPAN_GOLDEN_WRITE set to a folder: then it writes them and checks nothing. Nothing in the repo sets
+it (no conftest, no workflow), and with CI set (as every CI run is) it refuses to write: set it only by hand, to make
+them anew from a released version.
 """
 
 from __future__ import annotations
@@ -36,7 +41,8 @@ from tests.test_robot_calibration_slider import _Cal
 from tests.test_vacuum_run import _ws
 
 GOLDEN = Path(__file__).parent / "fixtures" / "robot" / "beacon_off"
-CASES = [("vacuum", {"on": True}), ("mop", {"on": True}), ("vacuum", {"on": True, "small_rooms": False})]
+CASES = [("vacuum_1", "vacuum", {"on": True}, False), ("mop_1", "mop", {"on": True}, False),
+         ("vacuum_2", "vacuum", {"on": True, "small_rooms": False}, False), ("mop_late_still", "mop", {"on": True}, True)]
 
 
 def _house() -> dict:
@@ -51,7 +57,7 @@ def _cell(cid: str, room: str, seq: int) -> dict:
     return {"id": cid, "x_m": x, "y_m": y, "room": room, "seq": seq, "made": "bo_00000000"}
 
 
-async def _dump(monkeypatch, tmp_path, mode: str, beacon: dict) -> str:
+async def _dump(monkeypatch, tmp_path, mode: str, beacon: dict, late: bool = False) -> str:
     n = itertools.count(1)
     monkeypatch.setattr(BS, "new_id", lambda prefix: f"{prefix}_{next(n):08x}")
     monkeypatch.setattr(vu, "os", SimpleNamespace(urandom=lambda k: bytes(k)))     # a point's spot group id
@@ -86,7 +92,17 @@ async def _dump(monkeypatch, tmp_path, mode: str, beacon: dict) -> str:
             await rig.drain()
         await rig.dock()
         await rig.drain()
+    if late:                                                            # a still decided on the clean's last tick
+        rig.begin()
+        rig.mark()
+        for i in range(16):
+            await rig.tick(move=not 12 <= i < 15)
+            await rig.drain()
+        rig.robot.status, rig.robot.active = "idle", False                 # over at once: no dock listen
+        await rig.tick(move=False)
+        await rig.drain()
     res = (await _ws(wrb.ws_robot_beacon_results, rig.hass)).result
+    res["bytes"] = None                                                 # the records' size on disk: the platform's
     st = rb.status_block(rig.hass, rig.vs)
     st.pop("small_rooms", None)                                         # the switch's own key: none before it
     man = {k: rig.store.data.get(k) for k in ("survey", "visits", "added", "counts", "reached", "reference", "outings")}
@@ -95,12 +111,14 @@ async def _dump(monkeypatch, tmp_path, mode: str, beacon: dict) -> str:
     return json.dumps(dump, sort_keys=True, default=str, indent=1)
 
 
-@pytest.mark.parametrize("mode, beacon", CASES)
-async def test_with_small_rooms_off_every_output_is_byte_for_byte_origin_mains(monkeypatch, tmp_path, mode, beacon):
-    text = await _dump(monkeypatch, tmp_path, mode, beacon)
-    name = f"{mode}_{len(beacon)}.json.gz"
+@pytest.mark.parametrize("name, mode, beacon, late", CASES)
+async def test_with_small_rooms_off_every_output_is_byte_for_byte_origin_mains(monkeypatch, tmp_path, name, mode, beacon,
+                                                                               late):
+    text = await _dump(monkeypatch, tmp_path, mode, beacon, late)
+    name = f"{name}.json.gz"
     out = os.environ.get("PADSPAN_GOLDEN_WRITE")
     if out:
+        assert not os.environ.get("CI"), "PADSPAN_GOLDEN_WRITE writes the fixtures and checks nothing: never in CI"
         Path(out).mkdir(parents=True, exist_ok=True)
         (Path(out) / name).write_bytes(gzip.compress(text.encode("utf-8"), mtime=0))
         return
