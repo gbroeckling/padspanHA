@@ -1044,18 +1044,22 @@ _RADIO_VERIFY = tuple(f"radio_verify:{k}" for k in ("verified", "double", "loude
                                                    "undone"))
 
 
-def radio_verify_section(reports: list[dict]) -> list[str]:
-    """The Radio verifier over the window: each verdict and action, events and installs, the words not seen left out."""
+def _events_section(title: str, reports: list[dict], keys: tuple[str, ...], width: int) -> list[str]:
+    """Usage counts over the window: each word, events and installs, the words not seen left out."""
     use: Counter = Counter()
     who: dict[str, set] = defaultdict(set)
     for r in reports:
         for k, v in (r.get("usage") or {}).items():
-            if k in _RADIO_VERIFY:
+            if k in keys:
                 use[k] += int(v or 0)
                 who[k].add(r.get("install_id"))
-    out = ["Radio verifier: verdicts and what was done (events; installs)"]
-    return out + ([f"  {k.split(':', 1)[1]:<36} {use[k]:>7}  {len(who[k]):>4} installs" for k in _RADIO_VERIFY if use[k]]
-                  or ["  none reported"])
+    return [title] + ([f"  {k.split(':', 1)[1]:<{width}} {use[k]:>7}  {len(who[k]):>4} installs" for k in keys if use[k]]
+                      or ["  none reported"])
+
+
+def radio_verify_section(reports: list[dict]) -> list[str]:
+    """The Radio verifier over the window: each verdict and action, events and installs, the words not seen left out."""
+    return _events_section("Radio verifier: verdicts and what was done (events; installs)", reports, _RADIO_VERIFY, 36)
 
 
 # Live Aboard's "Where your house is" (telemetry.HOUSE3D_COMPASS_EVENTS, 2026-12-22): the card a hold on the compass
@@ -1065,16 +1069,36 @@ _COMPASS_CARD = tuple(f"house3d_compass:{w}" for w in ("opened", "north_saved", 
 
 def compass_card_section(reports: list[dict]) -> list[str]:
     """Where your house is over the window: each word, events and installs, the words not seen left out."""
-    use: Counter = Counter()
-    who: dict[str, set] = defaultdict(set)
-    for r in reports:
-        for k, v in (r.get("usage") or {}).items():
-            if k in _COMPASS_CARD:
-                use[k] += int(v or 0)
-                who[k].add(r.get("install_id"))
-    out = ["Where your house is (a hold on Live Aboard's compass): opened and used (events; installs)"]
-    return out + ([f"  {k.split(':', 1)[1]:<14} {use[k]:>7}  {len(who[k]):>4} installs" for k in _COMPASS_CARD if use[k]]
-                  or ["  none reported"])
+    return _events_section("Where your house is (a hold on Live Aboard's compass): opened and used (events; installs)",
+                           reports, _COMPASS_CARD, 14)
+
+
+# Small rooms read as the robovac cleans (telemetry.ROBOT_DWELL_EVENTS, robot.beacon.small_rooms, 2026-12-22): a small
+# room's whole visit recorded as one reading, and a visit given up as too short for one.
+_SMALL_ROOMS = ("robot_dwell:room_read", "robot_dwell:room_short")
+
+
+def small_rooms_section(reports: list[dict]) -> list[str]:
+    """Small rooms read as the robovac cleans over the window: readings made and visits too short, events and installs."""
+    return _events_section("Small rooms read as the robovac cleans (events; installs)", reports, _SMALL_ROOMS, 14)
+
+
+# Ripple's radio links on the Atlas (ripple.report, env.ripple links_*, 2026-12-22; atlas_ripple_enabled, the feature
+# ripple_links): pairs of switches, and how many the Atlas draws, only near, or not at all and why. Held equal to
+# ripple.LINK_KEYS by tests/test_telemetry.py.
+_RIPPLE_LINKS = ("pairs", "drawn", "near", "unplaced", "floors", "together")
+
+
+def ripple_links_section(latest: dict[str, dict]) -> list[str]:
+    """Ripple's links, latest report per install: the installs with Ripple, those reading it, the line ticked, and
+    each link count summed over the installs that read it."""
+    told = [(r.get("env") or {}).get("ripple") for r in latest.values()]
+    read = [t for t in told if isinstance(t, dict) and "links_pairs" in t]
+    ticked = sum(1 for r in latest.values() if (r.get("features") or {}).get("ripple_links") is True)
+    out = [f"Ripple's radio links: {sum(isinstance(t, dict) for t in told)} installs with Ripple, {len(read)} reading "
+           f"it, the line ticked in {ticked} (links, summed; latest report per install)"]
+    return out + ([f"  {k:<10} {sum(int(_num(t.get('links_' + k)) or 0) for t in read):>7}" for k in _RIPPLE_LINKS]
+                  if read else ["  none reported"])
 
 
 def _mapping(r: dict) -> dict:
@@ -1990,6 +2014,12 @@ def main() -> int:
         print(line)
     print()
     for line in compass_card_section(reports):
+        print(line)
+    print()
+    for line in small_rooms_section(reports):
+        print(line)
+    print()
+    for line in ripple_links_section(latest):
         print(line)
     print()
     for line in parked_outside_section(latest, reports):

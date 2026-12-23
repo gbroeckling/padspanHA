@@ -268,6 +268,8 @@ function panel(o = {}) {
     if (type === 'padspan_ha/calibration_remove_checks' || type === 'padspan_ha/calibration_move_points') {
       const id = 'pc_' + log.ws.length, ids = data.point_ids || Object.keys(data.moves);
       const gone = data.point_ids ? copy(cal.points.filter(p => ids.includes(p.id))) : [];
+      // Nothing named is there any more: nothing changed, no Undo kept (async_change_points' change_id None).
+      if (data.point_ids && !gone.length) return { ok: true, change_id: null, removed: 0, moved: 0 };
       const back = {};
       if (data.point_ids) cal.points = cal.points.filter(p => !ids.includes(p.id));
       else for (const p of cal.points) if (data.moves[p.id]) { back[p.id] = [p.x_m, p.y_m]; [p.x_m, p.y_m] = data.moves[p.id]; }
@@ -509,6 +511,26 @@ ok(P.log.ws[3][0] === 'padspan_ha/calibration_remove_checks' && P.log.ws[3][1].p
 await P.press('Undo move');
 ok(P.log.ws[4][0] === 'padspan_ha/calibration_change_undo' && P.log.saved.length === 0
    && P.ctx.state.calibration.points.map(p => p.id).join() === 'c1' && P.log.ws.at(-1)[1].places.A.x_m === 1, 'all undone');
+
+// Review 2026-12-23 (C4): a Remove that found the check gone already (deleted on the Model tab meanwhile) changed
+// nothing, and the server keeps no Undo for it: none is offered. Its Undo sent change_id null, refused, with a
+// "could not change" toast.
+const undoBtn = () => buttons(P.draw()).filter(b => text(b).trim() === 'Undo');
+P = panel({ ads: (n) => ({ perRadio: { A: fresh(-36 - (n % 3)), B: fresh(-70) }, obj: { x_m: 1.3, y_m: 1.2, floor_id: 'upper', room: 'Closet' } }) });
+await P.press('Start (15 s)');
+P.ctx.state.calibration.points = [];
+await P.press('Remove this check');
+ok(P.all().includes('Check removed.') && !undoBtn().length, 'no Undo for nothing ' + P.all());
+ok(!P.log.ws.some(([t]) => t === 'padspan_ha/calibration_change_undo') && !P.log.toasts.length, 'nothing sent ' + P.log.toasts);
+P = panel({ points: [JSON.parse(JSON.stringify(chk))] });
+await P.press('Nudge its position');
+P.cs._rv.nudge.x_m = 1.3;
+await P.press('Save position');
+P.ctx.state.calibration.points = [];
+await P.press('Remove them');
+ok(P.all().includes('Its checks at the old spot were removed.') && !undoBtn().length && P.all().includes('Undo move'), 'moved box: no Undo for nothing');
+await P.press('Undo move');
+ok(!P.log.ws.some(([t]) => t === 'padspan_ha/calibration_change_undo') && !P.log.toasts.some(m => m.includes('Could not')), 'undo move sends none ' + P.log.toasts);
 
 // A deaf receiver can be disabled, and re-enabled; both counted.
 P = panel({ ads: () => ({ perRadio: { B: fresh(-66), C: fresh(-75) }, obj: null }) });

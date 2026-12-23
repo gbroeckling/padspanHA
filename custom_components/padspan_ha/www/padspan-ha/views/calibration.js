@@ -2185,7 +2185,8 @@ function _modelTab(ctx, el, cs, calData) {
   statGrid.appendChild(stat(t("Floors Calibrated"), floorIds.length || 1));
 
   const loo = model.loo_accuracy;
-  if (loo) {
+  // A model saved before v0.32.0 has no metres: no figure until the next Compute.
+  if (loo && typeof loo.mean_error_m === "number") {
     const accM = loo.mean_error_m;
     statGrid.appendChild(stat(t("Est. Accuracy"), `~${accM}m`, accM < 2 ? "#52b788" : "#f59e0b"));
   } else {

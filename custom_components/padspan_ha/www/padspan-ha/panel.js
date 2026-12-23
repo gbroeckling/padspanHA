@@ -2326,7 +2326,7 @@ class PadSpanHaApp extends HTMLElement {
           // 5c. Sample mode has no data poll: its settings re-read
           this._sampleSettingsTick();
 
-          // 6. Escalation: no successful render in 20s → full rebuild
+          // 6. Escalation: no successful render for too long (_pollLateMs) → full rebuild
           // Skip for non-live views (calibration, maps, etc.) — they don't poll-render,
           // so _lastGoodRender goes stale naturally. Forcing a render mid-drag breaks things.
           const _liveSet = new Set(["overview","follow","monitor"]);
@@ -2337,23 +2337,25 @@ class PadSpanHaApp extends HTMLElement {
           const _isLiveView = _liveSet.has(this.state?.view) && !_noPollToWatch;
           const sinceGoodRender = this._lastGoodRender ? performance.now() - this._lastGoodRender : 0;
           // Follow/Monitor re-render from the poll every 20 s (_SLOW_INTERVAL),
-          // through its focus guard. The watchdog stays above that, so it only
+          // through its focus guard; with Low-power refresh on, a poll comes
+          // only every 30 or 60 s. The watchdog stays above both, so it only
           // steps in on a real stall — it used to beat the poll to it and
           // rebuild outside the guard, snapping an open picker shut.
-          const _stallMs = (this.state?.view === "follow" || this.state?.view === "monitor") ? 30_000 : 20_000;
+          const _stallMs = this._pollLateMs(
+            (this.state?.view === "follow" || this.state?.view === "monitor") ? 30_000 : 20_000, 5_000);
           if(sinceGoodRender > _stallMs){
             if(!_isLiveView){
               // Non-live view: just reset the timer, don't force render
               this._lastGoodRender = performance.now();
             } else if((this._renderFailCount || 0) >= 2){
-              console.warn("PadSpan watchdog: no successful render in 20s + %d failures — full rebuild", this._renderFailCount);
+              console.warn("PadSpan watchdog: no successful render in %ds + %d failures — full rebuild", _stallMs / 1000, this._renderFailCount);
               this._renderFailCount = 0;
               this._lastGoodRender = performance.now();
               this._pollInFlight = false;
               this.connectedCallback();
             } else {
               // Try a non-poll render first before escalating
-              console.warn("PadSpan watchdog: no successful render in 20s — forcing render");
+              console.warn("PadSpan watchdog: no successful render in %ds — forcing render", _stallMs / 1000);
               this._scheduleRender();
             }
           }
@@ -2582,7 +2584,16 @@ class PadSpanHaApp extends HTMLElement {
     // Low-power refresh (#118): the update is made no more often than that, so a screen asks no more often either.
     const lowS = Number((this.state.settings && this.state.settings.low_power_refresh_s) || 0);
     const pollMs = Math.max(1000, Math.min(10000, pollS * 1000), lowS * 1000);
+    this._pollMs = pollMs;
     this._pollTimer = setInterval(()=>this._pollTick(), pollMs);
+  }
+
+  // How long with no good render is too long for this poll: never less than
+  // minMs, nor than two polls missed (plus slackMs). The watchdog's stall and
+  // the poll's own "stale" both ask here, so a slow poll (Low-power refresh,
+  // 30 or 60 s) is never taken for a stall at every poll.
+  _pollLateMs(minMs, slackMs = 0){
+    return Math.max(minMs, 2 * (this._pollMs || 0) + slackMs);
   }
 
   _startPolling(){
@@ -2764,7 +2775,7 @@ class PadSpanHaApp extends HTMLElement {
 
       if(_fastViews.has(_view)){
         // Overview: always re-render (uses _overviewPolled or Preact diffing)
-        const stale = this._lastGoodRender && (performance.now() - this._lastGoodRender > 10_000);
+        const stale = this._lastGoodRender && (performance.now() - this._lastGoodRender > this._pollLateMs(10_000));
         const usePollMode = !stale || _view === "overview";
         this._scheduleRender(usePollMode);
       } else if(_slowViews.has(_view)){
@@ -2799,8 +2810,8 @@ class PadSpanHaApp extends HTMLElement {
       }
     } catch(e){
       // Non-fatal — snapshot is preserved from last good fetch.
-      // Only re-render if screen might be stale (> 10s since last good render).
-      if(!this._lastGoodRender || (performance.now() - this._lastGoodRender > 10_000)){
+      // Only re-render if screen might be stale (no good render for two polls, 10 s at least).
+      if(!this._lastGoodRender || (performance.now() - this._lastGoodRender > this._pollLateMs(10_000))){
         try { this._scheduleRender(); } catch(e2){}
       }
     } finally {

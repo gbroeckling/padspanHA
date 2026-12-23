@@ -555,7 +555,8 @@ function _resultLines(ctx, el, cs, v, h, r, floorId, res, here, line, btn, card,
       buttons.appendChild(btn(t("Remove this check"), () => _removeCheck(ctx, v, h, res)));
     } else if (res.removed) {
       card.appendChild(line(t("Check removed.")));
-      buttons.appendChild(btn(t("Undo"), () => _restoreCheck(ctx, v, h, res)));
+      // An Undo only for a change the server kept: none when the check was gone already (change_id null).
+      if (res.change) buttons.appendChild(btn(t("Undo"), () => _restoreCheck(ctx, v, h, res)));
     }
   } else if (res.kind === "too_close") {
     card.appendChild(line(t("Too close to call: {name} {db} dB, {other} {other_db} dB. Hold the phone right against {name} and check again.", vals), AMBER));
@@ -753,7 +754,8 @@ function _movedBox(ctx, el, v, h, line, btn) {
   };
   if (m.did) {
     box.appendChild(line(m.did === "moved" ? t("Its checks moved with it.") : t("Its checks at the old spot were removed.")));
-    row.appendChild(btn(t("Undo"), go(() => _undoChecks(ctx, v).then(() => _count(ctx, h, "undone")))));
+    // An Undo only for a change the server kept: none when the checks were gone already (change_id null).
+    if (m.change) row.appendChild(btn(t("Undo"), go(() => _undoChecks(ctx, v).then(() => _count(ctx, h, "undone")))));
     box.appendChild(row);
     return box;
   }
