@@ -100,7 +100,7 @@ function injectStyles(root) {
       background:rgba(10,21,14,.7);border-top:1px solid rgba(82,183,136,.12);flex-shrink:0}
     .pl-ticker-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
     @keyframes pl-poll{0%{width:0}100%{width:100%}}
-    .pl-poll{height:2px;background:linear-gradient(90deg,#52b788,#5eead4);border-radius:1px}
+    .pl-poll{height:2px;background:linear-gradient(90deg,#52b788,#5eead4);border-radius:1px;animation:pl-poll 5s linear infinite}
 
     /* Zoom level indicator */
     .pl-zoom-level{position:absolute;bottom:12px;left:12px;z-index:6;font-size:10px;color:#64748b;
@@ -111,7 +111,8 @@ function injectStyles(root) {
     /* ── Scanner sonar pulse ───────────────────────── */
     @keyframes pl-sonar-ring{0%{transform:scale(.6);opacity:.5}100%{transform:scale(2.2);opacity:0}}
     .pl-sonar{position:relative;display:inline-block}
-    .pl-sonar::before,.pl-sonar::after{content:'';position:absolute;inset:-3px;border-radius:50%;border:1.5px solid var(--sonar-color,#52b788);pointer-events:none}
+    .pl-sonar::before,.pl-sonar::after{content:'';position:absolute;inset:-3px;border-radius:50%;border:1.5px solid var(--sonar-color,#52b788);animation:pl-sonar-ring 2.5s ease-out infinite;pointer-events:none}
+    .pl-sonar::after{animation-delay:1.2s}
     .pl-sonar.offline::before,.pl-sonar.offline::after{animation-play-state:paused;opacity:.2}
 
     /* ── Staggered bump on data change ────────────── */
@@ -130,7 +131,7 @@ function injectStyles(root) {
     .pl-tracked::-webkit-scrollbar{display:none}
     .pl-tracked-chip{flex-shrink:0;display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;
       border:1px solid rgba(251,191,36,.3);background:rgba(251,191,36,.06);cursor:pointer;
-      transition:transform .15s}
+      animation:pl-tracked-pulse 2.5s ease-in-out infinite;transition:transform .15s}
     .pl-tracked-chip:hover{transform:scale(1.04);border-color:rgba(251,191,36,.5)}
 
     /* ── Activity feed ────────────────────────────── */
@@ -177,19 +178,16 @@ function injectStyles(root) {
     @keyframes padspan-suspend-pulse{0%,100%{box-shadow:0 0 8px rgba(251,191,36,.3)}50%{box-shadow:0 0 18px rgba(251,191,36,.7)}}
     @keyframes padspan-suspend-dot{0%,100%{opacity:1}50%{opacity:0.3}}
 
+    .pl-susp{animation:padspan-suspend-pulse 2s ease-in-out infinite}
+    .pl-susp-dot{animation:padspan-suspend-dot 1s ease-in-out infinite}
+
     /* The endless animations (the poll bar, the scanners' sonar rings, a followed device's glow, the
-       Suspended banner) run only where the screen's OS has not asked for reduced motion. Where it has, each
-       shows its resting frame: the first frame of its loop. The one-shot ones (a move's ghost, a new feed
+       Suspended banner) stop where the screen's OS asks for reduced motion, each on its resting look. They
+       run everywhere else, a browser that doesn't know the setting too (an old Android WebView, Fully Kiosk):
+       a rule only for "no-preference" stopped them there. The one-shot ones (a move's ghost, a new feed
        line, the odometer) are as they were. */
-    @media (prefers-reduced-motion: no-preference){
-      .pl-poll{animation:pl-poll 5s linear infinite}
-      .pl-sonar::before,.pl-sonar::after{animation:pl-sonar-ring 2.5s ease-out infinite}
-      .pl-sonar::after{animation-delay:1.2s}
-      .pl-tracked-chip{animation:pl-tracked-pulse 2.5s ease-in-out infinite}
-      .pl-susp{animation:padspan-suspend-pulse 2s ease-in-out infinite}
-      .pl-susp-dot{animation:padspan-suspend-dot 1s ease-in-out infinite}
-    }
     @media (prefers-reduced-motion: reduce){
+      .pl-poll,.pl-sonar::before,.pl-sonar::after,.pl-tracked-chip,.pl-susp,.pl-susp-dot{animation:none}
       .pl-sonar::before,.pl-sonar::after{transform:scale(.6);opacity:.5}
       .pl-tracked-chip{box-shadow:0 0 6px rgba(251,191,36,.3)}
       .pl-susp{box-shadow:0 0 8px rgba(251,191,36,.3)}

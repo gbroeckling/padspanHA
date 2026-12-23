@@ -37,11 +37,16 @@ def test_prefers_still_follows_the_browser(tmp_path):
             "const off = IM.prefersStill();\n"
             "globalThis.matchMedia = () => { throw new Error('x'); };\n"
             "const broken = IM.prefersStill();\n"
-            "console.log(JSON.stringify([none, on, off, broken]));\n")
+            # Asked every frame by the 3D view: one query made, its .matches read live (the review's C2).
+            "let made = 0; const mq = { matches: false };\n"
+            "globalThis.matchMedia = function (q) { made++; return this === globalThis ? mq : null; };\n"
+            "for (let i = 0; i < 500; i++) IM.prefersStill();\n"
+            "const before = IM.prefersStill(); mq.matches = true; const after = IM.prefersStill();\n"
+            "console.log(JSON.stringify([none, on, off, broken, made, before, after]));\n")
     (tmp_path / "run.mjs").write_text(code, encoding="utf-8")
     res = subprocess.run([_NODE, str(tmp_path / "run.mjs")], capture_output=True, text=True, encoding="utf-8", timeout=30)
     assert res.returncode == 0, res.stderr
-    assert json.loads(res.stdout.strip().splitlines()[-1]) == [False, True, False, False]
+    assert json.loads(res.stdout.strip().splitlines()[-1]) == [False, True, False, False, 1, False, True]
 
 
 def test_the_merge_is_still_only_with_the_preference():

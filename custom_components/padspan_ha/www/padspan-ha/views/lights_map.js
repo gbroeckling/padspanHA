@@ -3932,6 +3932,11 @@ function _laHasGl(){
 // not slow for good; elsewhere a tap tries again, la3dRetry). The first wait (ms); each try doubles it.
 const _LA_HEAL_MS = { load: 30000, context_lost: 60000, slow_gpu: 180000 }, _LA_HEAL_TRIES = 3;
 const _laHeals = new Map();           // "<from>" or "<from>:<slot>" -> {n: tries made, at: when the next is due}
+// A screen whose 3D view then runs an hour without stopping (_LA_HEAL_LASTS) gets its tries back: a wall left on for
+// weeks is not held flat for good by a few bad nights. A wall that really is too slow never runs that long, so it
+// stays at its few tries a page load (on a wall: the 3D view for a moment, then flat again, about 3, 9 and 21 minutes in).
+const _LA_HEAL_LASTS = 3600000;
+const _laWorking = new Map();         // slot -> since when (ms) its 3D view has been seen working, poll after poll
 // A slot made afresh by a try (context_lost, slow_gpu), until its next attach hands the view what the try was for: the
 // view counts how it went (house3d_retry:<from>:ok when it is drawn, :fail when it stops again; live_aboard.js).
 const _laRetryFor = new Map();
@@ -3969,8 +3974,19 @@ function _laHeal(h3){
     return;
   }
   const why = _laCannotHere() || (_LA ? _LA.liveAboardSlot(h3.slot).failed : null);
+  if (_LA && !why) { _laLasts(h3.slot); return; }
+  _laWorking.delete(h3.slot);
   const from = why === "context_lost" || (why === "slow_gpu" && h3.kiosk === true) ? why : null;
   if (from && _laHealDue(`${from}:${h3.slot}`, from)) { _laAfresh([h3.slot]); _laRetryFor.set(h3.slot, from); }
+}
+/** The slot's 3D view seen working on this poll: an hour of it gives back the slot's tries (the code, once it has
+ *  arrived, is never asked for again). */
+function _laLasts(slot, now = Date.now()){
+  const since = _laWorking.get(slot);
+  if (since === undefined) { _laWorking.set(slot, now); return; }
+  if (now - since < _LA_HEAL_LASTS) return;
+  _laHeals.delete(`context_lost:${slot}`);
+  _laHeals.delete(`slow_gpu:${slot}`);
 }
 function _laRetryTake(slot){ const r = _laRetryFor.get(slot) || null; _laRetryFor.delete(slot); return r; }
 /** One report word through the card's sender; a try at the download that worked is counted in _laLoad's .then. */
@@ -4714,6 +4730,7 @@ export function buildLightsMapCard(hostIn){
   const mount3d = () => {
     if (!h3) return;
     if (la3dWant()) _laHeal(h3);
+    else _laWorking.delete(h3.slot);           // Map picked: the 3D view is not running, nor lasting
     if (_LA) _laLostEarly(la3dSlot());
     if (!la3dWant() || _laCannotHere()) { const s = la3dSlot(); if (s) s.detach(); }
     else if (!_LA) _laLoad(h3.slot, mount3d, h3.telemetry);

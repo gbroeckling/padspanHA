@@ -176,6 +176,48 @@ def test_a_first_screen_s_time_is_from_where_the_wait_began(got) -> None:
     assert 'for(const kind of ["pointerdown", "click"]) this.addEventListener(kind, ()=>{ if(FIRST_OPEN) FIRST_OPEN.noteTouched(); }, true);' in lp
 
 
+
+def test_the_overview_s_first_open_runs_until_its_map_is_drawn() -> None:
+    """client_load:overview was sent at the first draw holding the map's element, which for the tilted map is its
+    "Drawing the tilted map…" placeholder: the SVG is built two frames later (the review's C5). The tilted map now
+    says when it is drawn (overview.js _padspanDrawn) and the time runs to then; a map that left the page first
+    says nothing; a map drawn at once (the flat map, the room grid) is timed as it goes in. Run under node: panel.js's
+    own _loadNote against a page holding each kind of map."""
+    if _NODE is None:
+        pytest.skip("node is not installed")
+    panel = (_WWW / "panel.js").read_text(encoding="utf-8").replace("\r\n", "\n")
+    note = panel[panel.index("  _loadNote(v){"):panel.index("  /** A poll update that threw")]
+    body = note[note.index("{") + 1:note.rindex("}")]
+    ov = (_WWW / "views" / "overview.js").read_text(encoding="utf-8").replace("\r\n", "\n")
+    build = ov[ov.index("            isoDiv.innerHTML = buildIsoSVG(focusZ);"):]
+    assert build.index("if (_drawn) { _drawn(); _drawn = null; }") < build.index("_isoProgressFill.style.transition = \"width 0.2s\";") < 2000
+    assert "    outer._padspanDrawn = new Promise((r) => { _drawn = r; });" in ov
+    script = """
+const body = %s;
+const run = async (map) => {
+  const sent = [];
+  let clock = 1000;
+  const FIRST_OPEN = { loadWord: (e) => `client_load:${e}:${clock}` };
+  const self = { _loadDone: false, $content: { querySelector: () => map }, _telemetryEvent: (w) => sent.push(w) };
+  new Function("FIRST_OPEN", "v", body).call(self, FIRST_OPEN, "overview");
+  const atSwap = sent.slice();
+  clock = 2500;
+  if (map && map.draw) map.draw();
+  await new Promise((r) => setTimeout(r, 5));
+  return { atSwap, after: sent };
+};
+const tilted = () => { const m = { isConnected: true }; m._padspanDrawn = new Promise((r) => { m.draw = r; }); return m; };
+const left = tilted(); left.isConnected = false;
+const out = { tilted: await run(tilted()), left: await run(left), flat: await run({ isConnected: true }) };
+console.log(JSON.stringify(out));
+""" % json.dumps(body)
+    res = subprocess.run([_NODE, "--input-type=module", "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=30)
+    assert res.returncode == 0, res.stderr
+    out = json.loads(res.stdout.strip().splitlines()[-1])
+    assert out["tilted"] == {"atSwap": [], "after": ["client_load:overview:2500"]}, out
+    assert out["left"] == {"atSwap": [], "after": []}, out
+    assert out["flat"] == {"atSwap": ["client_load:overview:1000"], "after": ["client_load:overview:1000"]}, out
+
 def test_the_3d_view_s_runs_and_words(got) -> None:
     h = got["house"]
     assert h["frames"] == ["house3d_frame:lt17", "house3d_frame:34_67"], "a run of 30 or more back to back, by its middle"
@@ -277,5 +319,7 @@ def test_the_readme_says_what_the_page_words_carry_and_never() -> None:
                  "graphics chip's maker family", "never a device model, a browser string, a GPU name or a page address",
                  "whether a live map moved a marker after a poll", "how long the first screen took to draw",
                  "how long the Atlas's updates take", "whether it got its graphics back or tried again by itself",
-                 "its files didn't load"):
+                 "its files didn't load",
+                 # A chip of none: the processor draws (software rendering), not "none" (the review's C6).
+                 "Qualcomm Adreno, drawn by the processor, or another maker"):
         assert text in readme, text

@@ -113,11 +113,18 @@ function _flush(node) {
  * opts.fadeMs     — fade in/out duration                     (default 300)
  * opts.maxGlidePx — snap instead of glide beyond this        (default 400)
  */
-/** True when the browser asks for reduced motion (prefers-reduced-motion). */
+/** True when the browser asks for reduced motion (prefers-reduced-motion). The query is made once and kept: its
+ *  .matches follows the setting as it changes. The 3D view asks every frame, and each matchMedia call made a new
+ *  query (and parsed it). Made again only if the page's matchMedia itself is another one. */
 export function prefersStill() {
-  try { return !!(globalThis.matchMedia && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches); }
-  catch (_) { return false; }
+  try {
+    const mm = globalThis.matchMedia;
+    if (typeof mm !== "function") return false;
+    if (mm !== _stillOf) { _stillOf = mm; _stillQuery = null; _stillQuery = globalThis.matchMedia("(prefers-reduced-motion: reduce)"); }
+    return !!(_stillQuery && _stillQuery.matches);
+  } catch (_) { return false; }
 }
+let _stillOf = null, _stillQuery = null;   // the matchMedia the query was made with, and the query
 
 /** The maps' looping CSS marks (styles.css, the lv-loop-* keyframes) inside
  *  root, counted from the page's clock: each runs as if it started with the

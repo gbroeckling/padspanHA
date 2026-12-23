@@ -2491,16 +2491,23 @@ class PadSpanHaApp extends HTMLElement {
     }
   }
 
-  /** How long the Overview took to open (client_load:overview, first_open.js loadWord): at the first draw that has
-   *  its map, when every draw before it was the Overview too (the page opened on it); another view drawn first
-   *  ends it, as a person went there. */
+  /** How long the Overview took to open (client_load:overview, first_open.js loadWord): to when the first draw that
+   *  has its map has it drawn, when every draw before it was the Overview too (the page opened on it); another view
+   *  drawn first ends it, as a person went there. The tilted map is drawn a few frames after it is on the page
+   *  (overview.js _padspanDrawn), so the time runs to then: it stopped at its "Drawing the tilted map…". A map
+   *  gone from the page before it was drawn (a person went elsewhere) says nothing. */
   _loadNote(v){
     if (this._loadDone) return;
     if (v !== "overview") { this._loadDone = true; return; }
-    if (!FIRST_OPEN || !this.$content.querySelector("[data-padspan-map]")) return;
+    const map = FIRST_OPEN ? this.$content.querySelector("[data-padspan-map]") : null;
+    if (!map) return;
     this._loadDone = true;
-    const w = FIRST_OPEN.loadWord("overview");
-    if (w) this._telemetryEvent(w);
+    const say = () => {
+      if (map.isConnected === false) return;
+      const w = FIRST_OPEN.loadWord("overview");
+      if (w) this._telemetryEvent(w);
+    };
+    if (map._padspanDrawn) map._padspanDrawn.then(say); else say();
   }
 
   /** A poll update that threw and was gone on from (a live map's updater):

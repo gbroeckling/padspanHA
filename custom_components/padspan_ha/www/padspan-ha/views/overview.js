@@ -2335,6 +2335,7 @@ export function renderClassic(ctx){
               }
               keepLoopPhase(svgEl);
             }
+            if (_drawn) { _drawn(); _drawn = null; }
             _isoProgressFill.style.transition = "width 0.2s";
             _isoProgressFill.style.width = "100%";
             _isoProgressFill.style.background = "#52b788";
@@ -2414,6 +2415,10 @@ export function renderClassic(ctx){
     // This map's own poll updater (the dots only), on its own element, with its form.
     outer._padspanPoll = _updateIsoObjects;
     outer.setAttribute("data-padspan-poll", _ovForm);
+    // Drawn: its first build is in (two frames after it is on the page; until then it says "Drawing the tilted
+    // map…"). What a first open's time runs to (panel.js _loadNote, client_load:overview).
+    let _drawn = null;
+    outer._padspanDrawn = new Promise((r) => { _drawn = r; });
 
     // Initial load: show loading placeholder, defer heavy SVG build until DOM is ready
     // Set a flag so the 5s poll doesn't clobber us before the first build finishes

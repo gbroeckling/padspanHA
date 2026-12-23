@@ -39,7 +39,8 @@
 //             its words included), a lost context
 //             never given back (the flat Atlas after 15 s; lost early, Auto
 //             starts on Low next time, a later loss never counts), and on a
-//             wall a screen kept too slow (elsewhere it waits for a tap)
+//             wall a screen kept too slow (elsewhere it waits for a tap); a
+//             view that then runs an hour gets its tries back
 //   pending   a 3D view still loading never mounts on a card from before the
 //             feature was switched off
 //   graphics off  a browser that has drawn Live Aboard (the view marks it as
@@ -574,7 +575,8 @@ await tryCase("heal: a download asked for again keeps the panel's language", asy
     // Every file evaluated under the retry's address (each address is one copy, evaluated once): the 3D view's own
     // only. The panel's (its words, the Atlas's code, the dialogs' keys and the rest) keep their one copy, so the
     // view speaks the panel's language and nothing listens or ticks twice (the review's B1).
-    const again = loaded.filter(u => u.includes(build + "&retry=1")).map(u => u.split("/www/padspan-ha/")[1].split("?")[0]);
+    const root = pathToFileURL(join(WWW, "x")).href.slice(0, -1);
+    const again = loaded.filter(u => u.includes(build + "&retry=1")).map(u => u.slice(root.length).split("?")[0]);
     const panels = ["views/lights_map.js", "views/i18n.js", "views/dialog_keys.js", "views/iso_lights.js", "views/atlas_screen.js",
       "views/atlas_weather.js", "views/scene_row.js", "views/editions.js", "views/ui_error.js", "views/iso_motion.js", "first_open.js"];
     check("heal: a download asked for again keeps the panel's language",
@@ -668,6 +670,41 @@ await tryCase("heal: on a wall, a screen kept too slow is timed again after some
   check("heal: on a wall, a screen kept too slow is timed again after some minutes; elsewhere it waits for a tap",
     out.wall.first && !out.wall.soon && out.wall.later && out.wall.kept === null
     && out.desk.first && !out.desk.soon && !out.desk.later && out.desk.kept !== null, out);
+  NodeCls.prototype.getContext = realGetContext;
+  localStorage.removeItem(PICK("atlas")); sessionStorage.removeItem(FAILED);
+});
+await tryCase("heal: a wall that stays too slow gets three tries a page load; one whose 3D view then runs an hour gets them back", async () => {
+  NodeCls.prototype.getContext = glWorks;
+  const out = {};
+  for (const name of ["capped", "lasts"]) {
+    const build = `?page=heal5${name}`;
+    const slow = () => sessionStorage.setItem(FAILED, JSON.stringify({ build, why: "slow_gpu" }));
+    localStorage.setItem(PICK("atlas"), "1"); localStorage.removeItem(FAILED);
+    slow();
+    const M = await reload(build), t0 = realNow(), h = () => ({ ...H3(true, "atlas"), kiosk: true });
+    const at = async (sec, wait) => { const x = cardAt(t0, sec * 1000, { house3d: h(), M }); return { x, shown: await waitFor(() => shows3d(x), wait) }; };
+    cardAt(t0, 0, { house3d: h(), M });
+    // Each wait doubles: about 3, 9 and 21 minutes in; each try found too slow again (the verdict kept again).
+    const tries = [];
+    for (const sec of [181, 542, 1263]) {
+      const r = await at(sec, 8000);
+      tries.push(r.shown);
+      if (name === "capped" || sec !== 1263) { slow(); cardAt(t0, (sec + 1) * 1000, { house3d: h(), M }); }
+    }
+    if (name === "lasts") {
+      await at(1264, 400);                          // working: seen on this poll
+      await at(1264 + 3601, 400);                   // and an hour on, still working
+      slow();                                       // then too slow again, late one night
+    }
+    const after = [];
+    for (const sec of [5000, 5181]) after.push((await at(sec, 1500)).shown);
+    out[name] = { tries, after };
+    const last = cardAt(t0, 5182 * 1000, { house3d: h(), M });
+    if (shows3d(last)) mapBtn(last.c).click();
+  }
+  check("heal: a wall that stays too slow gets three tries a page load; one whose 3D view then runs an hour gets them back",
+    JSON.stringify(out.capped) === JSON.stringify({ tries: [true, true, true], after: [false, false] })
+    && JSON.stringify(out.lasts) === JSON.stringify({ tries: [true, true, true], after: [false, true] }), out);
   NodeCls.prototype.getContext = realGetContext;
   localStorage.removeItem(PICK("atlas")); sessionStorage.removeItem(FAILED);
 });

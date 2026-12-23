@@ -388,6 +388,30 @@ def test_pure_live_follows_reduce_motion(gfx_demo, motion):
         pg.context.close()
 
 
+def test_pure_live_s_loops_run_where_the_setting_is_unknown():
+    """Pure Live's loops were switched on only inside @media (prefers-reduced-motion: no-preference), which is false
+    in a browser that doesn't know the feature (an old Android WebView, Fully Kiosk): there the poll bar, the sonar
+    rings, a followed device's glow and the Suspended pulse stopped (the review's C4). They are base rules again, as
+    styles.css's loops are, and a reduce rule alone takes them away. Only CSS animation rules: Pure Live's SVG
+    containers are not touched."""
+    src = _src("views/purelive.js")
+    www = _WWW
+    gate = re.compile(r"prefers-reduced-motion\s*:\s*no-preference")
+    assert not [str(p.relative_to(www)) for p in www.rglob("*.js") if "vendor" not in p.parts and "lib" not in p.parts
+                and gate.search(p.read_text(encoding="utf-8"))]
+    assert not gate.search((www / "styles.css").read_text(encoding="utf-8"))
+    for rule in (".pl-poll{height:2px;background:linear-gradient(90deg,#52b788,#5eead4);border-radius:1px;animation:pl-poll 5s linear infinite}",
+                 "border:1.5px solid var(--sonar-color,#52b788);animation:pl-sonar-ring 2.5s ease-out infinite;pointer-events:none}",
+                 ".pl-sonar::after{animation-delay:1.2s}",
+                 "animation:pl-tracked-pulse 2.5s ease-in-out infinite;transition:transform .15s}",
+                 ".pl-susp{animation:padspan-suspend-pulse 2s ease-in-out infinite}",
+                 ".pl-susp-dot{animation:padspan-suspend-dot 1s ease-in-out infinite}"):
+        assert src.count(rule) == 1, rule
+    reduce = src[src.index("@media (prefers-reduced-motion: reduce){"):]
+    reduce = reduce[:reduce.index("\n    }\n")]
+    assert ".pl-poll,.pl-sonar::before,.pl-sonar::after,.pl-tracked-chip,.pl-susp,.pl-susp-dot{animation:none}" in reduce
+    assert src.count("@media (prefers-reduced-motion") == 1
+
 @pytest.mark.parametrize("motion", ["reduce", "no-preference"])
 def test_training_diagrams_follow_reduce_motion(gfx_demo, motion):
     """46 of Training's 65 diagrams loop forever, and none asked about reduced motion. Under reduce motion each
