@@ -3,18 +3,21 @@
 (release v0.38.370), which has no such switch.
 
 The house has a 5 m² Pantry with a survey cell in it (a room whose cell the switch sets aside, robot_beacon.survey_kept),
-a Kitchen and a Hall cell; four cleans, two natural stills in the first (one in the Hall, a point on Heavy; one in the
-Pantry by its cell, refused as "survey"); vacuuming (pauses), mopping (none), and the switch saved off; and a fifth
-clean whose still is decided on its last tick before it ends idle (no dock listen to give the still's write time:
+a Kitchen and a Hall cell, and a stair in the Hall above the Pantry (the first clean reads the stairwell's reference
+at its nearest eligible cell and the later ones find it read, so the manifest's "reference" and its time are pinned
+too); four cleans, two natural stills in the first, both in the Hall (one at
+(4.25, 1.25), a point on Heavy; one at (4.75, 1.75) by the Hall's cell, refused as "survey"); vacuuming (pauses),
+mopping (none), and the switch saved off; and, in mop_late_still alone, a fifth clean whose still, in the Pantry beside
+its cell, is decided on its last tick before it ends idle (no dock listen to give the still's write time:
 robot_beacon._finish_outing's wait for it). Each dump: the records, the manifest's survey, visits, points added,
 counts, floor reached, reference and last cleans, calibration, the usage counts, the robovac card's block (less the
 switch's own key), the scores (less "bytes": the records' size on disk, whose line endings are the platform's), and
 every command sent. Ids and a point's spot group are made the same each run; times are the rig's clock.
 
 The fixtures (tests/fixtures/robot/beacon_off/*.json.gz) were made by this file run on origin/main's tree (git archive
-dce3d6ff0) with PADSPAN_GOLDEN_WRITE set to a folder: then it writes them and checks nothing. Nothing in the repo sets
-it (no conftest, no workflow), and with CI set (as every CI run is) it refuses to write: set it only by hand, to make
-them anew from a released version.
+dce3d6ff0, CI unset) with PADSPAN_GOLDEN_WRITE set to a folder: then it writes them, checks nothing and skips, so it
+never shows as passed. Nothing in the repo sets it (no conftest, no workflow), and with CI set (as every CI run is) it
+refuses to write: set it only by hand, to make them anew from a released version.
 """
 
 from __future__ import annotations
@@ -34,7 +37,7 @@ from custom_components.padspan_ha import robot_beacon_store as BS
 from custom_components.padspan_ha import vacuum_use as vu
 from custom_components.padspan_ha import ws_backup
 from custom_components.padspan_ha import ws_robot_beacon as wrb
-from custom_components.padspan_ha.const import DATA_CALIBRATION, DATA_FABRIC, DOMAIN
+from custom_components.padspan_ha.const import DATA_CALIBRATION, DATA_FABRIC, DATA_HOUSE3D, DOMAIN
 from tests.robot_beacon_rig import RX, Rig, rssi_at
 from tests.robot_beacon_world import FLOOR, ROOMS
 from tests.test_robot_calibration_slider import _Cal
@@ -52,6 +55,13 @@ def _house() -> dict:
     return {"Kitchen": ROOMS["Kitchen"], "Hall": hall, "Pantry": pantry, "Office": ROOMS["Office"]}
 
 
+# A stair up in the Hall above the Pantry (a House3D piece, as robot_beacon._stairs reads them): its nearest eligible
+# cell (the Hall's survey cell, main:10:4) is on the first clean's way with pause time left, so a reference reading
+# is made there and timed, and the later cleans find it read.
+STAIR = {"floor_id": FLOOR, "x_m": 6.25, "y_m": 2.65, "rotation": 0,
+         "recipe": {"kind": "stairs", "width_m": 0.5, "depth_m": 0.5, "params": {"to_floor": "upper"}}}
+
+
 def _cell(cid: str, room: str, seq: int) -> dict:
     _f, x, y = P.cell_centre(cid)
     return {"id": cid, "x_m": x, "y_m": y, "room": room, "seq": seq, "made": "bo_00000000"}
@@ -64,6 +74,7 @@ async def _dump(monkeypatch, tmp_path, mode: str, beacon: dict, late: bool = Fal
     rig = Rig(monkeypatch, tmp_path, beacon=dict(beacon))
     rooms = _house()
     rig.hass.data[DOMAIN][DATA_FABRIC] = SimpleNamespace(rooms_flat=lambda: rooms)
+    rig.hass.data[DOMAIN][DATA_HOUSE3D] = SimpleNamespace(data={"pieces": {"stairs_1": STAIR}})
     rig.robot.mode = mode
     rig.vs.data["robot"]["level"] = "heavy"
     # Heard 10 times a receiver, so a still can become a point: the Hall's does, the Pantry's (by its cell) is "survey".
@@ -121,6 +132,6 @@ async def test_with_small_rooms_off_every_output_is_byte_for_byte_origin_mains(m
         assert not os.environ.get("CI"), "PADSPAN_GOLDEN_WRITE writes the fixtures and checks nothing: never in CI"
         Path(out).mkdir(parents=True, exist_ok=True)
         (Path(out) / name).write_bytes(gzip.compress(text.encode("utf-8"), mtime=0))
-        return
+        pytest.skip(f"{name} written to {out}: nothing checked")
     want = gzip.decompress((GOLDEN / name).read_bytes()).decode("utf-8")
     assert text == want, f"{name}: the switch off is no longer origin/main's"
