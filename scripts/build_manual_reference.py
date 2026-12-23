@@ -280,8 +280,9 @@ ENTITIES: list[dict] = [
             "floor_unsure": "`true` only while its floor is unsure (the screens' **Floor unsure**): the calibration "
                             "points put it on another floor than the receivers do, or, with the signal map on, most "
                             "of its room lies under or over rooms of the next floor that the map never measured and "
-                            "the receivers on that floor hear it as well as those on its own. The room is the one it "
-                            "has.",
+                            "the receivers on that floor have heard it as well as those on its own for 45 seconds "
+                            "(until a minute after that ends; never a robovac's beacon on the floor its robovac is "
+                            "linked to). The room is the one it has.",
             "floor_unsure_or": "With `floor_unsure`, where the signal map never measured: the rooms right above or "
                                "below its room, each `floor_id` and `room`, that it may be in as well.",
             "ibeacon_uuid": "An iBeacon's UUID.",
