@@ -468,5 +468,9 @@
 "Spatial Context couldn't be read. Check it is set up in Home Assistant, and try again.": "Spatial Context n’a pas pu être lu. Vérifiez qu’il est configuré dans Home Assistant, puis réessayez.",
 "Read it from Spatial Context": "Lire depuis Spatial Context",
 "Spatial Context is in this Home Assistant: the floor chosen above, as traced there.": "Spatial Context est dans ce Home Assistant : l’étage choisi ci-dessus, tel qu’il y est tracé.",
-"Spatial Context has no layout for the floor chosen above. Which of its floors is it?": "Spatial Context n’a pas de plan pour l’étage choisi ci-dessus. Lequel de ses étages est-ce ?"
+"Spatial Context has no layout for the floor chosen above. Which of its floors is it?": "Spatial Context n’a pas de plan pour l’étage choisi ci-dessus. Lequel de ses étages est-ce ?",
+"Spatial Context's layouts are too large to read here (2.8 MB at most), so nothing was drawn.": "Les plans de Spatial Context sont trop volumineux pour être lus ici (2,8 Mo au plus) : rien n’a été dessiné.",
+"This floor is larger than a floor of a house (200 m at most) at its scale in Spatial Context, so it wasn't drawn. Check Set scale on it there.": "À son échelle dans Spatial Context, cet étage est plus grand qu’un étage de maison (200 m au plus) : il n’a pas été dessiné. Vérifiez son échelle là-bas.",
+"This floor has no scale in Spatial Context, so its scale was taken from its doors: set scale on it there, or measure one length, to make it exact.": "Cet étage n’a pas d’échelle dans Spatial Context : elle a été déduite de ses portes. Réglez son échelle là-bas, ou mesurez une longueur, pour la rendre exacte.",
+"Reading Spatial Context…": "Lecture de Spatial Context…"
 }

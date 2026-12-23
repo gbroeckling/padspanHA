@@ -787,6 +787,26 @@ def test_spatial_context_draws_the_floor_chosen_and_asks_for_one_it_has_no_layou
     assert e.value.code == "empty"
 
 
+def test_spatial_context_larger_than_a_house_is_refused_before_its_openings_are_looked_for(monkeypatch):
+    """Review C7: as a DXF's, a layout with more walls than a floor of a house, or more of their pieces to go through for
+    its openings than PF._MAX_LOOKS, is refused before any opening is looked for along its wall."""
+    looked = []
+    monkeypatch.setattr(PF.G, "_seg_dist", lambda *a: looked.append(1) or 0.0)
+    many = _sc_layout()
+    many["walls"].append({"id": "long", "points": [[i * 0.01, 50] for i in range(PF.MAX_WALLS + 2)]})
+    many["openings"].append({"id": "d9", "wallId": "long", "type": "door", "x": 1, "y": 50, "width": 17})
+    pieces = _sc_layout()
+    pieces["walls"].append({"id": "long", "points": [[i * 0.1, 50] for i in range(PF.MAX_WALLS // 2)]})
+    pieces["openings"] += [{"id": f"d{k}", "wallId": "long", "type": "door", "x": 1, "y": 50, "width": 17}
+                           for k in range(PF._MAX_LOOKS // (PF.MAX_WALLS // 2) + 1)]
+    for lay in (many, pieces):
+        doc = {"format": PF.SC_FORMAT, "version": 1, "floors": [{"floor_id": "main", "name": "Ground", "layout": lay}]}
+        with pytest.raises(PF.PlanFileError) as e:
+            PF.parse_plan_file(json.dumps(doc).encode(), floor_id="main")
+        assert e.value.code == "too_large" and str(e.value) == PF.TOO_BIG and not looked
+    assert PF.parse_plan_file(json.dumps(_sc_doc()).encode(), floor_id="main")["file"] == "spatial_context" and looked
+
+
 def test_spatial_context_down_the_scan_path_is_a_plan_to_scale(monkeypatch, tmp_path, disk):  # noqa: F811
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     ms.maps_dir = tmp_path
@@ -799,6 +819,43 @@ def test_spatial_context_down_the_scan_path_is_a_plan_to_scale(monkeypatch, tmp_
     assert m["kind"] == "scan" and m["name"] == "Spatial Context plan" and m["scan"]["source"] == "spatial_context"
     t = mdl.map_transform(m["id"])
     assert (t["scale_x_m"], t["scale_y_m"]) == (11.0, 6.0), "10 m by 5 m of walls, half a metre round"
+
+
+@pytest.fixture(scope="module")
+def sc_run() -> dict:
+    """tests/js/spatial_context.mjs: Read it from Spatial Context, run in the panel against Spatial Context's answers."""
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    out = subprocess.run([node, str(Path(__file__).parent / "js" / "spatial_context.mjs"), str(_WWW)],
+                         capture_output=True, text=True, encoding="utf-8", timeout=120)
+    lines = [ln for ln in out.stdout.strip().splitlines() if ln.startswith("{")]
+    assert lines, out.stderr[-3000:]
+    return json.loads(lines[-1])
+
+
+@pytest.mark.parametrize("case", ["handoff", "untraced", "failed", "words"])
+def test_the_panel_reads_spatial_context_as_it_answers(sc_run, case):
+    """handoff: the floors asked for (not one Spatial Context says has no layout; each, from an older one that doesn't
+    say), only the traced ones sent, with only what a plan is drawn from, down the plan file's own command. untraced: an
+    older Spatial Context with nothing traced is told so, nothing sent. failed: one not answering is said. words: the
+    server's refusals and a scale from doors in Spatial Context's words, never a file's; the button says it reads."""
+    assert sc_run["cases"].get(case) is True, json.dumps([f for f in sc_run["failures"] if f["name"] == case], indent=1)[:4000]
+
+
+def test_what_the_panel_reads_from_spatial_context_is_drawn_by_the_server_end_to_end(sc_run):
+    """Review B3: the document the panel really hands off (readSpatialContext, run in node against Spatial Context's
+    answers) read by parse_plan_file: the floor chosen, its rooms (one named as its Home Assistant area), walls, door and
+    window, at its own Set scale, its placed device left out and said."""
+    doc = sc_run["sent"]
+    assert doc and doc["format"] == PF.SC_FORMAT
+    p = PF.parse_plan_file(json.dumps(doc).encode("utf-8"), floor_id="main", area_names={"kitchen": "Kitchen"})
+    assert p["file"] == "spatial_context" and p["level"] == "main" and p["scale"] == "file"
+    assert [r["name"] for r in p["rooms"]] == ["Kitchen", "Den"] and _box(p["rooms"][0]["points_m"]) == (5.0, 5.0)
+    assert len(p["walls"]) == 5 and sorted(o["kind"] for o in p["openings"]) == ["door", "window"]
+    assert _skipped(p) == {"devices": 1}
 
 
 def test_the_panel_reads_spatial_context_only_where_it_is_and_never_writes_to_it():

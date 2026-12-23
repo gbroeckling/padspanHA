@@ -468,5 +468,9 @@
 "Spatial Context couldn't be read. Check it is set up in Home Assistant, and try again.": "Spatial Context kon niet gelezen worden. Controleer of het in Home Assistant is ingesteld en probeer het opnieuw.",
 "Read it from Spatial Context": "Lezen uit Spatial Context",
 "Spatial Context is in this Home Assistant: the floor chosen above, as traced there.": "Spatial Context zit in deze Home Assistant: de verdieping die hierboven gekozen is, zoals ze daar is overgetrokken.",
-"Spatial Context has no layout for the floor chosen above. Which of its floors is it?": "Spatial Context heeft geen indeling voor de verdieping die hierboven gekozen is. Welke van zijn verdiepingen is het?"
+"Spatial Context has no layout for the floor chosen above. Which of its floors is it?": "Spatial Context heeft geen indeling voor de verdieping die hierboven gekozen is. Welke van zijn verdiepingen is het?",
+"Spatial Context's layouts are too large to read here (2.8 MB at most), so nothing was drawn.": "De indelingen in Spatial Context zijn te groot om hier te lezen (hoogstens 2,8 MB), dus er is niets getekend.",
+"This floor is larger than a floor of a house (200 m at most) at its scale in Spatial Context, so it wasn't drawn. Check Set scale on it there.": "Op de schaal in Spatial Context is deze verdieping groter dan een verdieping van een huis (hoogstens 200 m), dus ze is niet getekend. Controleer daar de schaal.",
+"This floor has no scale in Spatial Context, so its scale was taken from its doors: set scale on it there, or measure one length, to make it exact.": "Deze verdieping heeft in Spatial Context geen schaal, dus de schaal is van de deuren afgeleid: stel daar de schaal in, of meet één lengte, om hem exact te maken.",
+"Reading Spatial Context…": "Spatial Context wordt gelezen…"
 }

@@ -335,6 +335,14 @@ const FILE_CODE = () => ({
   empty: t("Nothing to draw: no walls or rooms were found in this file."),
   unreadable: t("This file couldn't be read as a plan. PadSpan reads Easy Floorplan YAML, DXF saved as text, and Floorplanner FML."),
 });
+// The same refusals for a floor read from Spatial Context (readSpatialContext): no file was picked, and it has a scale
+// of its own (Set scale) rather than a unit, so FILE_CODE's words about a file don't fit.
+const SC_CODE = () => ({
+  too_large: t("Spatial Context's layouts are too large to read here (2.8 MB at most), so nothing was drawn."),
+  too_big: t("This floor is larger than a floor of a house (200 m at most) at its scale in Spatial Context, so it wasn't drawn. Check Set scale on it there."),
+  empty: t("Spatial Context has no floor traced yet. Trace one there first."),
+  unreadable: t("Spatial Context couldn't be read. Check it is set up in Home Assistant, and try again."),
+});
 
 /** A plan file from another app, down the scan's own command (padspan_ha/maps_scan_create): `level`, which of the
  *  file's floors, once it has said it has several (the file is kept until then, so it isn't picked twice). */
@@ -368,7 +376,8 @@ async function readFile(ctx, opts, level, how = null) {
     else tel(ctx, "file_refused_unreadable");
     // The server's "too large" is either the file's size or a drawing larger than a house (its words say which).
     const said = code === "too_large" && /larger than a floor/.test((r && r.message) || "") ? "too_big" : code;
-    s.msg = FILE_WHY()[r && r.why] || FILE_CODE()[said] || (r && r.message) || FILE_CODE().unreadable;
+    const words = f.sc ? SC_CODE() : FILE_CODE();
+    s.msg = FILE_WHY()[r && r.why] || words[said] || (r && r.message) || words.unreadable;
     s.levels = null; redraw(ctx); return;
   }
   tel(ctx, "file_made");
@@ -382,7 +391,8 @@ async function readFile(ctx, opts, level, how = null) {
   Object.assign(s, { open: false, kind: null, file: null, levels: null, fileAcross: "" });
   const left = skippedText(r.skipped);
   if (ctx.toast) ctx.toast(tn(r.rooms, "Plan read: 1 room outline, drawn to scale.", "Plan read: {n} room outlines, drawn to scale.")
-    + (r.scale === "doors" ? " " + t("The file has no unit, so its scale was taken from its doors: measure one length to make it exact.") : "")
+    + (r.scale === "doors" ? " " + (f.sc ? t("This floor has no scale in Spatial Context, so its scale was taken from its doors: set scale on it there, or measure one length, to make it exact.")
+      : t("The file has no unit, so its scale was taken from its doors: measure one length to make it exact.")) : "")
     + (left ? " " + left : "") + placedWords(ctx, r.placed));
   await opts.onMade(r.map);
 }
@@ -397,30 +407,32 @@ export const hasSpatialContext = (ctx) => !!(ctx && ctx.hass && ctx.hass.config 
 
 /** Spatial Context's floor layouts, read through its own websocket commands (spatial_context/list_floors and
  *  spatial_context/get_layout, an administrator's there as this import is here; read, never written), sent down the
- *  plan file's own path as one file: the floor chosen above is drawn from its layout there. */
+ *  plan file's own path as one file: the floor chosen above is drawn from its layout there. A floor is asked for unless
+ *  Spatial Context says it has no layout (has_layout false; an older Spatial Context doesn't say, and get_layout answers
+ *  an empty floor for one never traced), and sent only with rooms or walls traced on it. */
 async function readSpatialContext(ctx, opts) {
   const s = st(ctx);
   tel(ctx, "file_sc");
-  s.busy = true; s.msg = ""; s.levels = null; redraw(ctx);
+  s.busy = true; s.msg = ""; s.levels = null; s.file = null; redraw(ctx);     // a file picked before is read no more
   let floors = null;
   try {
     const list = await ctx.actions.callWS({ type: "spatial_context/list_floors" });
     floors = [];
-    for (const f of (list && Array.isArray(list.floors) ? list.floors : []).filter(f => f && f.floor_id && f.has_layout).slice(0, 40)) {
+    for (const f of (list && Array.isArray(list.floors) ? list.floors : []).filter(f => f && f.floor_id && f.has_layout !== false).slice(0, 40)) {
       const lay = await ctx.actions.callWS({ type: "spatial_context/get_layout", floor_id: f.floor_id });
-      floors.push({ floor_id: f.floor_id, name: f.name || f.floor_id,
-        layout: Object.fromEntries(SC_KEYS.filter(k => lay && lay[k] !== undefined).map(k => [k, lay[k]])) });
+      const traced = lay && ((Array.isArray(lay.rooms) && lay.rooms.length) || (Array.isArray(lay.walls) && lay.walls.length));
+      if (traced) floors.push({ floor_id: f.floor_id, name: f.name || f.floor_id,
+        layout: Object.fromEntries(SC_KEYS.filter(k => lay[k] !== undefined).map(k => [k, lay[k]])) });
     }
   } catch (_e) { floors = null; }
   s.busy = false;
   if (!floors || !floors.length) {
     tel(ctx, "file_sc_failed");
-    s.msg = floors ? t("Spatial Context has no floor traced yet. Trace one there first.")
-      : t("Spatial Context couldn't be read. Check it is set up in Home Assistant, and try again.");
+    s.msg = floors ? SC_CODE().empty : SC_CODE().unreadable;
     redraw(ctx); return;
   }
   const blob = new Blob([JSON.stringify({ format: SC_FORMAT, version: 1, floors })], { type: "application/json" });
-  if (blob.size > SCAN_MAX_BYTES) { tel(ctx, "file_sc_failed"); s.msg = FILE_CODE().too_large; redraw(ctx); return; }
+  if (blob.size > SCAN_MAX_BYTES) { tel(ctx, "file_sc_failed"); s.msg = SC_CODE().too_large; redraw(ctx); return; }
   s.file = { b64: await opts.toBase64(blob), name: "", sc: true };
   s.fileHow = {}; s.fileUnit = null;
   await readFile(ctx, opts, null);
@@ -846,7 +858,7 @@ function body(ctx, kind, opts) {
     wrap.appendChild(row(ctx, [el("span", { style: "font-size:13px;color:#cbd5e1" }, s.busy ? t("Reading the file…") : t("The plan file (.yaml, .dxf, .fml or .zip):")), planFile(ctx, opts)]));
     // Spatial Context, where Home Assistant has it: the floor chosen above, read from it (readSpatialContext).
     if (hasSpatialContext(ctx)) {
-      wrap.appendChild(row(ctx, [btn(ctx, s.busy ? t("Reading the file…") : t("Read it from Spatial Context"), () => { if (!s.busy) readSpatialContext(ctx, opts); },
+      wrap.appendChild(row(ctx, [btn(ctx, s.busy ? (!s.file || s.file.sc ? t("Reading Spatial Context…") : t("Reading the file…")) : t("Read it from Spatial Context"), () => { if (!s.busy) readSpatialContext(ctx, opts); },
         { disabled: s.busy, attrs: { "data-rough": "spatial-context" } }),
         MUTED(ctx, t("Spatial Context is in this Home Assistant: the floor chosen above, as traced there."))]));
     }

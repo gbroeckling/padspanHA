@@ -587,9 +587,14 @@ def parse_spatial_context(doc: dict, *, across_m: float | None = None, level: st
             continue
         area = str(r.get("area_id") or "")
         rooms_u.append(((area_names or {}).get(area) or str(r.get("name") or "").strip() or None, pts))   # type: ignore[arg-type]
+    # Larger than a floor of a house is refused before each opening is looked for along its wall, as a DXF's is: more
+    # walls than MAX_WALLS, or more of their pieces to go through for the openings than _MAX_LOOKS.
+    opens = _list(lay, "openings")
+    if len(walls_u) > MAX_WALLS or sum(len(wall_pts.get(str(o.get("wallId")), ())) for o in opens if isinstance(o, dict)) > _MAX_LOOKS:
+        raise PlanFileError(TOO_BIG, "too_large")
     openings_u: list[tuple[str, tuple[float, float], tuple[float, float]]] = []
     doors_u: list[float] = []
-    for o in _list(lay, "openings"):
+    for o in opens:
         kind = o.get("type") if isinstance(o, dict) else None
         c = _sc_pt([o.get("x"), o.get("y")]) if isinstance(o, dict) else None
         wd = _num(o.get("width")) if isinstance(o, dict) else None

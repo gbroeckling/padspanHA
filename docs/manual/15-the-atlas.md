@@ -251,8 +251,8 @@ ticked.
 
 The Ripple card in Settings lists each link with the rooms its line crosses, in order (Kitchen →
 Hall → Living room), and says why one can't be drawn: a switch on no map (place it, or put it in an
-area drawn as a room) or its two switches on different floors. Ripple's link sensors need its
-firmware 5.0.5 or newer.
+area drawn as a room), its two switches on different floors, or both in one room with neither placed
+(place them to draw the line). Ripple's link sensors need its firmware 5.0.5 or newer.
 
 ## Power teams
 

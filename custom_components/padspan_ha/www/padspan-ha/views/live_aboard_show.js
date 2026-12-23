@@ -348,7 +348,10 @@ export function setupLine(key, admin, canGo = true, why = null, kiosk = false){
  * too and the reverse. Returns createShowMenu's v (but root, anchor, guard).
  * o = { prefs: {get, set}, slot, lines() → keys shown, ready() → {key:
  * setupLine} not set up, go(where, key), canGo(where), count(name), changed(key):
- * the flat Map follows a tick (null: every line) }.
+ * the flat Map follows a tick (null: every line) }. A setupLine with note: true
+ * is a ticked line with nothing to show yet, known only once it is asked for
+ * (Ripple's radio links): said under the line, whose tick stays its own, so it
+ * can be unticked (and stop asking).
  */
 export function flatMenu(o){
   const over = () => readShown(o.prefs.get(prefKey(o.slot)));
@@ -357,13 +360,14 @@ export function flatMenu(o){
   return {
     rows: () => {
       const ready = o.ready(), on = resolveShown(over(), {}), keys = lines();
-      for (const k of Object.keys(ready)) on[k] = false;
+      for (const [k, r] of Object.entries(ready)) if (!r.note) on[k] = false;
       return rowsOf(on, ready).map(g => ({ ...g, rows: g.rows.filter(r => keys.includes(r.key)).map(r => (r.key === "scenes" ? { ...r, link: null } : r)) }))
         .filter(g => g.rows.length);
     },
     changed: () => lines().some(k => k in over()),
     toggle: (key) => {
-      if (o.ready()[key]) return;
+      const r = o.ready()[key];
+      if (r && !r.note) return;
       const was = resolveShown(over(), {})[key];
       save(withTick(over(), key, !was, houseOn({}, key)));
       o.count(`house3d_show:${was ? "hide" : "show"}:${key}`);
@@ -580,9 +584,11 @@ export function createShowMenu(v){
         // In English the line's name is lower case inside the sentence; other languages keep their capitals.
         const inSentence = currentLanguage() === "en" ? r.words.toLowerCase() : r.words;
         tick.title = r.always ? t("{what}: always shown, so an alarm is never missed", { what: r.words }) : r.on ? t("Hide {what} on this screen", { what: inSentence }) : t("Show {what} on this screen", { what: inSentence });
-        // Not set up: greyed, a dashed box (people and tags: a tap still takes an administrator to their switch).
-        if (r.setup) tick.classList.add("la3d-snot");
-        if (r.always || (r.setup && !r.setup.perm)) { tick.setAttribute("aria-disabled", "true"); if (r.setup) tick.title = r.setup.text; }
+        // Not set up: greyed, a dashed box (people and tags: a tap still takes an administrator to their switch). A note
+        // (setup.note: ticked, nothing to show yet) is said under a line that stays as it is, to untick.
+        const locked = r.setup && !r.setup.perm && !r.setup.note;
+        if (r.setup && !r.setup.note) tick.classList.add("la3d-snot");
+        if (r.always || locked) { tick.setAttribute("aria-disabled", "true"); if (r.setup) tick.title = r.setup.text; }
         else tick.addEventListener("click", v.guard((e) => { stop(e); v.toggle(r.key); paint(); }));
         row.appendChild(tick);
         if (r.link && v.canGo(r.link.where) && !(r.setup && r.setup.button)) {
