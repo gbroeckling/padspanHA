@@ -122,6 +122,46 @@ Jede kam aus einem echten Fehler; den vollen Text mit der Geschichte dazu findes
   `scripts/build_manual_reference.py`, und `tests/test_manual_reference.py` hält sie fest. Schlägt
   dieser Test fehl, führ das Skript aus und committe, was es geschrieben hat.
 
+## Die PadSpan-App fürs iPhone
+
+Die App (eine native SwiftUI-App, bei Home Assistant angemeldet) spricht über den WebSocket von Home Assistant mit
+PadSpan. Ihre Befehle sind nur für Administratoren, wie ein Raumscan.
+
+- **Die Atlas-Seite für die App ist `/padspan-app`.** `panel.py` registriert sie bei jedem Start, ohne Eintrag in
+  der Seitenleiste, in jeder Stufe und ob die Atlas-Seite an ist oder nicht. Es ist der Atlas (`lights_panel.js`,
+  dessen Panel-Konfiguration `app` sagt): nur das Haus, bildschirmfüllend (die eingepasste Karte der Wand, eine
+  Zeichnung), jedes Bedienelement für den Finger immer sichtbar, nichts, das von der Seite wegführt, und nichts vom
+  eigenen Verhalten einer Wand: kein Ausblenden der Bedienelemente, kein Wake Lock, kein nächtliches Abdunkeln,
+  kein Verschieben gegen Einbrennen, keine Stockwerke im Wechsel. Ein älteres PadSpan hat diese Seite nicht: Dann
+  nimmt die App `/padspan-lights?kiosk=1`, danach `/padspan-ha`.
+- **Die eigene Welt eines Raumscans.** `padspan_ha/maps_scan_create` beantwortet einen RoomPlan-Scan mit `arkit`:
+  `frame` (`"arkit_world"`), `map_id`, `floor_id`, `placed` (`"upload"`, oder `false`, wenn er nicht zwischen den
+  Räumen platziert ist), `floor_y_m` (der Boden des Scans in der Welt der Sitzung), `turn_rad`, `shift_m`,
+  `size_m`, `to_house: {a, b}` und `reference_origins`. Eine Pose (X, Y, Z) der AR-Sitzung, die den Scan gemacht
+  hat, landet auf diesem Stockwerk bei `[x_m, y_m] = a · [X, Z] + b`, ihre Höhe über dem Boden ist
+  `Y − floor_y_m`. RoomPlan schreibt die Flächen des Scans im Weltkoordinatensystem dieser Sitzung, in dem ARKit
+  auch die Posen der Kamera angibt; `referenceOriginTransform` aus dem Export bleibt in `reference_origins` und
+  wird nie angewandt (`roomplan_import.py` sagt, warum). `a` und `b` stammen aus derselben Kette, die jeder Punkt
+  des Scans durchläuft (`scan_history.arkit`), so wie der Plan in diesem Moment platziert ist: Wird der Plan neu
+  ausgerichtet, ändern sie sich.
+- **Gehen für echte Positionen** (`lidar_walk.py`):
+  - `padspan_ha/walk_start {map_id, device_id}`: die Karte eines platzierten Scans und die PadSpan-Geräte-ID des
+    Handys. Ab dann werden seine Pakete live aufgezeichnet, auf jeder Adresse, die es benutzt. Antwortet mit
+    `walk_id`, `map_id`, `floor_id`, `poll_s`, `silent_poses`, `silent_s`, `max_s`, `addresses`, `sampler`,
+    `floor_band_m` und `arkit`. Abgelehnt: `no_scan_world`, `not_placed`, `unknown_device`, `busy`.
+  - `padspan_ha/walk_pose {walk_id, t, x, y, z, yaw}`: eine Pose, `t` auf der Uhr des Handys in Unix-Sekunden,
+    `x y z` in der Welt der Sitzung in Metern, `yaw` in Radiant um +Y. Antwortet mit `poses`. Schick sie, sobald
+    sie aufgenommen sind: Der Unterschied der Uhren wird daraus genommen, wann sie ankommen. Abgelehnt:
+    `not_found`, `ended`, `too_long`.
+  - `padspan_ha/walk_stop {walk_id}`: antwortet mit `saved`, `rooms`, `points` (je `x_m`, `y_m`, `room`,
+    `device_height_m`, `receivers`), `skipped` und `why` (`poses_below_floor`, `poses_above_floor`,
+    `readings_without_pose`, `readings_off_floor`, `spots_too_few_readings`), `poses`, `readings`, `receivers`,
+    `cadence_s`, `clock_offset_s`, `floor_id`, `floor_band_m`, `backup_id`, `heldout_before` und `heldout_seq`.
+    Noch einmal gefragt, dieselbe Antwort mit `again`. Abgelehnt: `backup_failed`, `ended`, `stopping`,
+    `not_found`.
+  - Ein Gang ohne Pose für `silent_poses` seiner eigenen Posen-Abstände endet, und nichts davon wird gespeichert.
+    Er zeichnet höchstens eine Stunde lang auf.
+
 ## WebSocket-Befehle
 
 Jeder Befehl, den die Integration registriert, aus dem Code gelesen: jeder Handler mit

@@ -333,7 +333,7 @@ class PadSpanLightsApp extends HTMLElement {
     send("wall_screen:atlas:" + screenKind(kiosk), /^[0-9a-f]{16}$/.test(sid || "") ? { screen: sid } : null);
     // Wall mode (_wallOn): the scale it runs at, and whether the screen is
     // kept awake (Wake Lock needs HTTPS or localhost).
-    if(this.hasAttribute("data-wall")){
+    if(this.hasAttribute("data-wall") && !this._app()){
       const s = this._wallMode.ui || 1;
       send("wall_ui:" + (s < 1.25 ? "1" : s < 1.75 ? "1.5" : s < 2.5 ? "2" : s < 3.5 ? "3" : s < 5 ? "4" : "6"));
       send("wall_fit:" + (this._wallMode.fit === "room" ? "room" : "auto"));
@@ -1062,7 +1062,11 @@ class PadSpanLightsApp extends HTMLElement {
     });
   }
 
-  _kiosk(){ try { return new URLSearchParams(location.search).get("kiosk")==="1"; } catch (_) { return false; } }
+  _kiosk(){ if(this._app()) return true; try { return new URLSearchParams(location.search).get("kiosk")==="1"; } catch (_) { return false; } }
+  /** The PadSpan iPhone app's page (/padspan-app: panel.py registers it with app in its config, on every tier, whether
+   *  the Atlas page is on or not): the Atlas alone, filling the screen, its touch controls always there, and none of a
+   *  wall's own doings (_wallOn). Nothing on it leads off the page (_kiosk), as on a wall. Never as the Overview. */
+  _app(){ return !this._embedded && !!(this.panel && this.panel.config && this.panel.config.app === true); }
 
   _isAdmin(){ return !!(this._hass && this._hass.user && this._hass.user.is_admin); }
   // "Not a leak sensor" on a leak alarm (issue #112; an administrator's, lights_map.js
@@ -1564,8 +1568,7 @@ class PadSpanLightsApp extends HTMLElement {
     // A wall (?kiosk=1): nothing on it may lead off this page (the ⋯ list's
     // links, the scene row's + New scene and ✎); what is set up elsewhere
     // says where, from another screen.
-    let kiosk=false;
-    try{ kiosk=new URLSearchParams(location.search).get("kiosk")==="1"; }catch(_){}
+    const kiosk=this._kiosk();
 
     const host={
       el,
@@ -2247,6 +2250,15 @@ class PadSpanLightsApp extends HTMLElement {
   // layout on ?kiosk=1 stays exactly as it was. Asked again at every build,
   // since the tier and layout arrive with the settings.
   _wallOn(){
+    // The iPhone app's page (_app): the wall's full-screen map (data-wall: the map card the whole screen, the house
+    // fitted, no header and no table under it) on every tier, its controls never faded (data-wall-active stays), and
+    // none of the rest of a wall: no Wake Lock, no night dimming, no burn-in shift, no floors in turn, Home Assistant's
+    // sidebar left as it is (views/wall_mode.js is never turned on). One drawing: the Atlas's own, as on a wall.
+    if(this._app()){
+      this.setAttribute("data-wall", "");
+      this.setAttribute("data-wall-active", "");
+      return;
+    }
     let kiosk = false;
     try { kiosk = new URLSearchParams(location.search).get("kiosk") === "1"; } catch(_) {}
     // The plain wall mode's rung (editions.js wallTier): Pro on the new layout, as it was; where it has

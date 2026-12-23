@@ -1320,4 +1320,31 @@ if (Cls) {
   delete globalThis.location; delete globalThis.history;
 }
 
-process.stdout.write(JSON.stringify({ scenarios, failures, blip, restart, emergency, emerg2, emerg3, emerg4, savedFloor, alarm, roomCtl, energy, robot, tell, trial, cardLink }) + "\n", () => process.exit(failures.length ? 1 : 0));   // exit only once the result is written (a pipe holds 64 KiB)
+// The iPhone app's page (/padspan-app, panel.py: its panel config says app): the Atlas alone filling the screen on every
+// tier and layout (the wall's fitted map), its controls never faded, none of a wall's own doings (no Wake Lock asked),
+// nothing on it leading off the page; the same page without the app in its config as it always was.
+const app = {};
+if (Cls) {
+  let asked = 0;
+  const realLock = globalThis.navigator.wakeLock;
+  try {
+    Object.defineProperty(globalThis.navigator, "wakeLock", { configurable: true, writable: true,
+      value: { request: async () => { asked += 1; return { released: false, release() {} }; } } });
+    for (const [name, tier, v2, cfg] of [["free", "free", false, { app: true }], ["pro", "pro", true, { app: true }],
+                                         ["notApp", "free", false, { title: "Atlas" }]]) {
+      const el = new Cls();
+      el.panel = { config: cfg };
+      el.connectedCallback();
+      el.hass = makeHass({ settings: { ...BASE, tier, atlas_layout_v2: v2 } });
+      await el._boot(); await flush(); await flush();
+      el._render(); await flush();
+      const fitted = el.shadowRoot.querySelector("#content")._all().some(n => n.classList && n.classList.contains("lv-wall"));
+      app[name] = { wall: el.hasAttribute("data-wall"), active: el.hasAttribute("data-wall-active"), kiosk: el._kiosk(), fitted,
+                    awake: asked, ui: el.style && el.style.getPropertyValue ? el.style.getPropertyValue("--wall-ui") || null : null };
+      el.disconnectedCallback();
+    }
+  } catch (e) { fail("app", "lifecycle", e); }
+  finally { Object.defineProperty(globalThis.navigator, "wakeLock", { configurable: true, writable: true, value: realLock }); }
+}
+
+process.stdout.write(JSON.stringify({ scenarios, failures, blip, restart, emergency, emerg2, emerg3, emerg4, savedFloor, alarm, roomCtl, energy, robot, tell, trial, cardLink, app }) + "\n", () => process.exit(failures.length ? 1 : 0));   // exit only once the result is written (a pipe holds 64 KiB)

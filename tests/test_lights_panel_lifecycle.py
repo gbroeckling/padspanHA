@@ -449,3 +449,14 @@ def test_the_emergency_buttons_link_opens_once_and_while_the_page_is_open(result
     page = "http://ha.local/padspan-lights"
     assert c["emergency"] == {"first": 1, "after": 1, "address": page, "robovac": 0}
     assert c["emergencyNoButton"] == {"first": 0, "after": 0, "address": page, "robovac": 0}
+
+
+def test_the_iphone_apps_page_is_the_atlas_alone_full_screen_on_every_tier(result) -> None:
+    """/padspan-app (its panel config says app): the wall's fitted map on a free classic page and on Pro's layout alike,
+    the controls never faded, no Wake Lock asked, nothing leading off the page; without app in its config, as before."""
+    app = result["app"]
+    for name in ("free", "pro"):
+        assert app[name]["wall"] and app[name]["active"] and app[name]["kiosk"] and app[name]["fitted"], (name, app[name])
+        assert app[name]["ui"] is None, "no wall scale: views/wall_mode.js never turned on"
+    assert app["pro"]["awake"] == 0, "no Wake Lock: a phone sleeps as it always does"
+    assert app["notApp"] == {"wall": False, "active": False, "kiosk": False, "fitted": False, "awake": 0, "ui": None}, app["notApp"]

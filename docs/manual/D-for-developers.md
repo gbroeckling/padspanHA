@@ -114,6 +114,42 @@ Each came from a real mistake; the full text with the story is in
   `scripts/build_manual_reference.py` and pinned by `tests/test_manual_reference.py`. When that test
   fails, run the script and commit what it wrote.
 
+## The PadSpan iPhone app
+
+The app (a native SwiftUI app, signed in to Home Assistant) talks to PadSpan over Home Assistant's websocket.
+Its commands are administrators' only, as a room scan is.
+
+- **The Atlas page for the app is `/padspan-app`.** `panel.py` registers it on every start, with no sidebar entry,
+  on every tier and whether the Atlas page is on or not. It is the Atlas (`lights_panel.js`, its panel config
+  saying `app`): the house alone, filling the screen (the wall's fitted map, one drawing), every touch control
+  always shown, nothing that leads off the page, and none of a wall's own behaviour: no fading controls, no Wake
+  Lock, no night dimming, no burn-in shift, no floors in turn. An older PadSpan has no such page: the app falls
+  back to `/padspan-lights?kiosk=1`, then `/padspan-ha`.
+- **A room scan's own world.** `padspan_ha/maps_scan_create` answers a RoomPlan scan with `arkit`: `frame`
+  (`"arkit_world"`), `map_id`, `floor_id`, `placed` (`"upload"`, or `false` when it is not placed among the
+  rooms), `floor_y_m` (the scan's floor in the session's world), `turn_rad`, `shift_m`, `size_m`,
+  `to_house: {a, b}` and `reference_origins`. A pose (X, Y, Z) of the AR session that made the scan lands at
+  `[x_m, y_m] = a · [X, Z] + b` on that floor, its height over the floor `Y − floor_y_m`. RoomPlan writes the
+  scan's surfaces in that session's world frame, the frame ARKit gives the camera's poses in; the export's
+  `referenceOriginTransform` is kept in `reference_origins` and never applied (`roomplan_import.py` says why).
+  `a` and `b` are read off the same chain every point of the scan takes (`scan_history.arkit`), as the plan is
+  placed at that moment: lining the plan up again changes them.
+- **Walk for true positions** (`lidar_walk.py`):
+  - `padspan_ha/walk_start {map_id, device_id}`: a placed scan's map and the phone's PadSpan device id. Its
+    packets are sampled live from then on, on every address it uses. Answers `walk_id`, `map_id`, `floor_id`,
+    `poll_s`, `silent_poses`, `silent_s`, `max_s`, `addresses`, `sampler`, `floor_band_m` and `arkit`.
+    Refused: `no_scan_world`, `not_placed`, `unknown_device`, `busy`.
+  - `padspan_ha/walk_pose {walk_id, t, x, y, z, yaw}`: one pose, `t` on the phone's clock in unix seconds, `x y z`
+    in the session's world in metres, `yaw` in radians about +Y. Answers `poses`. Send them as they are taken:
+    the clocks' difference is taken from when they arrive. Refused: `not_found`, `ended`, `too_long`.
+  - `padspan_ha/walk_stop {walk_id}`: answers `saved`, `rooms`, `points` (each `x_m`, `y_m`, `room`,
+    `device_height_m`, `receivers`), `skipped` and `why` (`poses_below_floor`, `poses_above_floor`,
+    `readings_without_pose`, `readings_off_floor`, `spots_too_few_readings`), `poses`, `readings`, `receivers`,
+    `cadence_s`, `clock_offset_s`, `floor_id`, `floor_band_m`, `backup_id`, `heldout_before` and `heldout_seq`.
+    Asked again, the same answer with `again`. Refused: `backup_failed`, `ended`, `stopping`, `not_found`.
+  - A walk with no pose for `silent_poses` of its own pose intervals ends with nothing saved. It samples for an
+    hour at most.
+
 ## Websocket commands
 
 Every command the integration registers, read from the code: each handler with

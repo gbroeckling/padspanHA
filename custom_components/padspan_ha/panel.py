@@ -16,6 +16,11 @@ HACS reloads (without full HA restart) always serve the latest JS module.
 
 Optionally registers a second "Lights" panel when ``lights_panel_enabled``
 is set in settings.
+
+Always registers the PadSpan iPhone app's page, ``/padspan-app`` (APP_URL_PATH,
+2026-12-23): the Atlas alone, full screen (lights_panel.js ``_app``), with no
+sidebar entry (no title), so nothing changes in the sidebar of a house that has
+no app; reachable on every tier and whether the Atlas page is on or not.
 """
 
 
@@ -38,6 +43,7 @@ ICON_STATIC_URL = "/padspan_ha_int"
 ICON_FILES = ("icon.png", "logo.png")
 WEB_COMPONENT        = "padspan-ha-app"
 LIGHTS_WEB_COMPONENT = "padspan-lights-app"
+APP_URL_PATH         = "padspan-app"      # the iPhone app's Atlas (the module's words)
 
 # The static paths registered in this run of Home Assistant. A path cannot be
 # taken back, and the files behind it do not change while it runs, so each is
@@ -97,7 +103,7 @@ def _remove_panels(hass: HomeAssistant) -> None:
     try:
         from homeassistant.components.frontend import async_remove_panel  # type: ignore
         panels = hass.data.get("frontend_panels") or {}   # frontend.DATA_PANELS
-        for path in ("padspan-ha", "padspan-lights"):
+        for path in ("padspan-ha", "padspan-lights", APP_URL_PATH):
             if path in panels:
                 async_remove_panel(hass, path)
     except Exception:
@@ -182,6 +188,20 @@ async def async_setup_panel(hass: HomeAssistant) -> None:
                 "version": VERSION,
             },
         )
+
+    # The iPhone app's Atlas (the module's words): the same page and module, its config saying it is the app's; no title,
+    # so no sidebar entry.
+    await _register_panel(
+        hass=hass,
+        webcomponent_name=LIGHTS_WEB_COMPONENT,
+        frontend_url_path=APP_URL_PATH,
+        module_url=f"{STATIC_URL}/padspan-ha/lights_panel.js?v={VERSION}&b={ASSET_ID}",
+        config={
+            "title": "Atlas",
+            "version": VERSION,
+            "app": True,
+        },
+    )
 
     hass.data[DOMAIN][DATA_PANEL_REGISTERED] = True
     _LOGGER.info("PadSpan HA panel registered v%s (build %s)", VERSION, BUILD_ID)
