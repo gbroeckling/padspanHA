@@ -22,7 +22,8 @@
 //   steady     a map keeps what it drew last time (layoutMarks opts.memo): two that were one group stay one until
 //              they are STICK times as far apart, and a name beside its dot stays on that side while that is still
 //              clear, so a pair wobbling round the line poll after poll does not blink between a chip and two dots; a
-//              name further out is placed afresh each time, so one a crowd pushed out comes back once it has gone
+//              name further out on a line stays there while that is clear too, but goes back beside its dot the
+//              first time a spot there is clear, so one a crowd pushed out comes back once it has gone
 //
 // Where PadSpan placed a device never changes here: this is the drawing only. Pure (but for onResize at the end, the
 // maps' one shared watch on the page): one unit in, the same unit out; each map measures its markers and draws them.
@@ -148,10 +149,11 @@ export function chipLabel(names, n){
 /** Where each name goes. names: [{spots: [[x, y, step?], ...] (its own spot first), hw, hh (its half size), z?,
  *  prefer?}], over: [{x0, y0, x1, y1, z?}] what names keep clear of (z: only names on the same z, when both say),
  *  opts.bounds: {x0, y0, x1, y1} (or [x0, y0, x1, y1]) the map's edges, past which a name is cut off (what of it is
- *  past them counts as covered). In turn, each name goes to its spot `prefer` (where it stood last time) while that is
- *  clear and against its marker (step 0, or none: nameSpots); else to the first of its spots that nothing in `over` is
- *  under and no other name is on (a name still to come counts where it would go first), else to the spot covered least.
- *  A name out on a line is never kept there: what pushed it out may have gone, and then it comes back beside its dot.
+ *  past them counts as covered). In turn, each name stays at its spot `prefer` (where it stood last time) while that
+ *  is clear; else it goes to the first of its spots that nothing in `over` is under and no other name is on, else to
+ *  the spot covered least. A name still to come counts where it stood (its first spot when it stood nowhere), so two
+ *  in a still crowd do not undo each other's choice poll after poll. One out on a line (step over 0: nameSpots) goes
+ *  back against its marker the first time a spot there is clear: what pushed it out may have gone.
  *  Returns [{i, at, under}] for each name: the spot taken (its index and [x, y]) and how much is under it there (0:
  *  clear); a name with no spots gets {i: -1, at: null}. What is under a spot is looked up in a grid of cells about a
  *  name's size, so hundreds of names cost about what a few do. */
@@ -160,8 +162,8 @@ export function placeNames(names, over, opts = {}){
   const obs = (over || []).filter(o => o && [o.x0, o.y0, o.x1, o.y1].every(Number.isFinite));
   const B = boxOf(opts.bounds);
   const has = (N) => N && Array.isArray(N.spots) && N.spots.length > 0;
-  const pref = (N) => (Number.isInteger(N.prefer) && N.prefer >= 0 && N.prefer < N.spots.length
-                       && (N.spots[N.prefer][2] || 0) === 0 ? N.prefer : -1);
+  const pref = (N) => (Number.isInteger(N.prefer) && N.prefer >= 0 && N.prefer < N.spots.length ? N.prefer : -1);
+  const step = (N, i) => N.spots[i][2] || 0;
   const at = list.map(N => (has(N) ? N.spots[Math.max(0, pref(N))] : null));
   const same = (a, b) => a === undefined || b === undefined || a === b;
   const area = (x0, y0, x1, y1, x, y, hw, hh) =>
@@ -223,7 +225,10 @@ export function placeNames(names, over, opts = {}){
     if (!at[n]) return { i: -1, at: null, under: 0 };
     let best = -1, least = Infinity;
     const p = pref(N);
-    if (p >= 0 && under(n, N, N.spots[p]) === 0) { best = p; least = 0; }
+    if (p >= 0 && under(n, N, N.spots[p]) === 0) {
+      best = p; least = 0;
+      if (step(N, p) > 0) for (let i = 0; i < N.spots.length; i++) if (!step(N, i) && under(n, N, N.spots[i]) === 0) { best = i; break; }
+    }
     if (best < 0) for (let i = 0; i < N.spots.length; i++) {
       const u = under(n, N, N.spots[i]);
       if (u < least) { least = u; best = i; }

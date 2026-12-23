@@ -22,7 +22,8 @@ Hide codes; 0.3 m apart they merge zoomed out and split zoomed in; his
 trailer's tag and Pixel 0.32 m apart are two dots with their names apart at
 the builder's usual size (dots are one group only where they overlap by more
 than half); a pair wobbling round that line stays one chip; a name a crowd
-pushed out onto a line comes back beside its dot once the crowd has gone;
+pushed out onto a line comes back beside its dot once the crowd has gone, and
+names in a still crowd settle within a few polls and stay put;
 names and an opened group stay on the drawing; a faded floor's chips take no tap; a
 guest's name keeps off its ring; a chain's chip stands on one of its
 beacons; a layer drawn for its size is not laid out again, one with no size

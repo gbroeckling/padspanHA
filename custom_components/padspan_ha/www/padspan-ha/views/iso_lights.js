@@ -2846,7 +2846,8 @@ function beaconLookSVG(bx, by, look){
 //               more), which a tap opens into its members round it (each with its name and a line to its own spot); a
 //               tap on its middle closes it
 //   steady      what each map drew last time (opts.beaconMemo): a pair wobbling round the line stays one chip, a name
-//               beside its dot stays on that side while that is clear (one pushed out on a line is placed afresh)
+//               stays where it stood while that is clear (one pushed out on a line goes back beside its dot the
+//               first time a spot there is clear)
 // The layout is marker_groups.js layoutMarks, the one the Overview's Tilted and Flat maps go by too.
 // Where PadSpan has placed a beacon is never changed: this is the drawing only. A drawing knows its size on the screen
 // once it is on it: buildIsoSVG lays its beacons out once, for opts.beaconPx (screen pixels per drawing unit as the

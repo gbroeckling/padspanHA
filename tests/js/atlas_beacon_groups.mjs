@@ -20,7 +20,8 @@
 //           where one's middle is under the other
 //   steady  a pair wobbling round that line poll after poll stays one chip; a name beside its dot stays on that side
 //           while clear; one a crowd pushed out onto a line comes back beside its dot within a poll of the crowd going
-//           (a wall is never zoomed or resized to forget it), and beside a device that moved away from it
+//           (a wall is never zoomed or resized to forget it), and beside a device that moved away from it; names in
+//           a still crowd settle within a few polls and then stay put
 //   edge    a name by the drawing's edge stays on it; a group opened by the edge opens whole on the drawing
 //   ghost   a faded floor's chips take no tap
 //   guest   a guest's name keeps clear of its amber ring
@@ -277,6 +278,36 @@ await tryCase("steady: a pair wobbling round the line poll after poll stays one 
     { out: xy(out), held: xy(held), back: xy(back), moved: xy(moved) });
 });
 
+await tryCase("steady: names in a still crowd settle and stay put poll after poll", async () => {
+  // Three beacons that never move, one memory: b's name is pushed out on a line by a's and c's. Each name counts the
+  // others where they stood last time, so none undoes another's choice: from the second poll on every name stays put
+  // (they used to swap every poll, b's name between a line out to the right and one below, c's between below and
+  // further below).
+  const three = [["a", 45, 20, 30], ["b", 0, 0, 20], ["c", 25, 5, 35]]
+    .map(([key, x, y, hw]) => ({ key, x, y, r: 6, name: { hw, hh: 7, gap: 2 } }));
+  const sig = (L) => L.labels.map(l => `${l.kind}|${l.key}@${l.x},${l.y}${l.leader ? "+line" : ""}`).join(";")
+    + "#" + L.chips.map(c => c.key).join(";");
+  const memo = {}, polls = [];
+  for (let p = 0; p < 5; p++) polls.push(sig(MG.layoutMarks(three, { px: 1, memo, bounds: [-10, -10, 80, 60] })));
+  check("steady: three still beacons, one pushed out on a line: every name the same from the second poll on",
+    polls.slice(1).every(s => s === polls[1]) && /b@[^;]*\+line/.test(polls[1]), polls);
+  // Many still scenes (a seeded draw, the same each run): 4 to 24 beacons, three room names, the map's edges. Each
+  // settles within four polls and then stays put.
+  let seed = 20261223;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+  const unsettled = [];
+  for (let s = 0; s < 300; s++) {
+    const n = 4 + Math.floor(rnd() * 21), w = 60 + n * 10, h = 0.7 * w;
+    const ms = Array.from({ length: n }, (_v, i) => ({ key: "k" + i, x: rnd() * w, y: rnd() * h, r: 6, name: { hw: 15 + rnd() * 30, hh: 7, gap: 2 } }));
+    const over = Array.from({ length: 3 }, () => { const x = rnd() * w, y = rnd() * h; return [x - 40, y - 8, x + 40, y + 8]; });
+    const sm = {}, seen = [];
+    for (let p = 0; p < 8; p++) seen.push(sig(MG.layoutMarks(ms, { px: 1, memo: sm, over, bounds: [-20, -20, w + 20, h + 20] })));
+    if (!seen.slice(4).every(x => x === seen[3])) unsettled.push({ scene: s, n });
+  }
+  check("steady: 300 still scenes each settle within four polls and stay put", unsettled.length === 0, unsettled.slice(0, 5));
+});
+
+// ── edge ─────────────────────────────────────────────────────────────────────
 // ── edge ─────────────────────────────────────────────────────────────────────
 await tryCase("edge: a name by the drawing's edge stays on it; a group opened by the edge opens whole on it", async () => {
   // A beacon 3 units under the top edge: its name above it would be cut off, so it goes where it is whole.
@@ -318,7 +349,7 @@ await tryCase("ghost: a faded floor's chips take no tap; the focused floor's do"
 
 // ── guest ────────────────────────────────────────────────────────────────────
 await tryCase("guest: a guest's name keeps clear of its amber ring", async () => {
-  const L = layoutOf([{ ...tag("g", "Jennie's Keys", 5, 5), guest: true }], USUAL), n = L.labels[0], d = L.dots[0];
+  const L = layoutOf([{ ...tag("g", "Visitor's Bag", 5, 5), guest: true }], USUAL), n = L.labels[0], d = L.dots[0];
   const ring = 11.5 / USUAL;     // its ring's outer edge on the screen, 11.5 px (iso_lights.js BEACON_PX.guest)
   check("guest: a guest's name keeps clear of its amber ring", n && !hit(boxOfLabel(n), [d.x - ring, d.y - ring, d.x + ring, d.y + ring]), { n, d, ring });
 });
