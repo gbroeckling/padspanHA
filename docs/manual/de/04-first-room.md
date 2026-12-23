@@ -169,8 +169,8 @@ Jeder Schritt ist in [Kapitel 9](09-setup-the-map.md) erklärt.
 ## 6. Kalibrieren
 
 Der stärkste Empfänger ist eine gute erste Antwort. Die Kalibrierung macht sie besser: Sie zeichnet
-auf, was jeder Empfänger an bekannten Stellen in deinem Haus hört. Sie braucht einen Grundriss mit
-Maßstab.
+auf, was jeder Empfänger an bekannten Stellen in deinem Haus hört. Sie braucht die gezeichneten Räume
+der Etage oder einen Grundriss mit Maßstab.
 
 Der Schritt **Kalibrieren** der Einrichtung öffnet sich auf eine von zwei Arten:
 

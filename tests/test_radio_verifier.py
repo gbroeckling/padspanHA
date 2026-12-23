@@ -95,11 +95,12 @@ def test_the_counts_are_a_closed_list_with_words_in_the_report():
         assert f'"{k}"' in rv, k
 
 
-_FILES = ("radio_verifier.js", "status_dot.js", "room_spot.js", "i18n.js")
+_FILES = ("radio_verifier.js", "status_dot.js", "room_spot.js", "i18n.js", "robovac_link.js")
 
 
 def _run_node(tmp_path: Path, script: str) -> None:
-    """The verifier with the small modules it imports (status_dot, room_spot, i18n), as ES modules beside a script."""
+    """The verifier with the small modules it imports (status_dot, room_spot, i18n, robovac_link: the floor drawing), as
+    ES modules beside a script."""
     for f in _FILES:
         shutil.copy(_WWW / "views" / f, tmp_path / f)
     (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
@@ -207,13 +208,23 @@ const oc = V.oldChecks(pts, [{ source: 'A', from: pos.A, to: { ...pos.A, x_m: 1.
 ok(oc.points.map(p => p.id).join() === 'a' && oc.canMove, 'old checks ' + JSON.stringify(oc));
 ok(!V.oldChecks(pts, [{ source: 'A', from: pos.A, to: { x_m: 1, y_m: 1, floor_id: 'main' } }]).canMove, 'other floor');
 ok(V.oldChecks(pts, [{ source: 'B', from: pos.B, to: pos.A }]) === null, 'none');
-// A nudge: NUDGE_M the way the arrow points on the plan as drawn, a turned plan too.
-const toF0 = (tf, x, y) => [x / 10, y / 10], toM0 = (tf, fx, fy) => [fx * 10, fy * 10];
+// A nudge: NUDGE_M the way the arrow points on the floor as drawn, which is the fabric's own metres (x right, y down).
 const nearly = (a, b) => Math.abs(a[0] - b[0]) < 1e-9 && Math.abs(a[1] - b[1]) < 1e-9;
-ok(nearly(V.nudged({}, 1, 1, 'right', toF0, toM0), [1.1, 1]) && nearly(V.nudged({}, 1, 1, 'up', toF0, toM0), [1, 0.9]), 'nudge');
-const toF90 = (tf, x, y) => [y / 10, -x / 10], toM90 = (tf, fx, fy) => [-fy * 10, fx * 10];
-ok(nearly(V.nudged({}, 1, 1, 'right', toF90, toM90), [1, 1.1]) && nearly(V.nudged({}, 1, 1, 'down', toF90, toM90), [0.9, 1]), 'nudge turned');
-ok(V.nudged({}, 1, 1, 'up', () => null, toM0) === null, 'no placement');
+ok(nearly(V.nudged(1, 1, 'right'), [1.1, 1]) && nearly(V.nudged(1, 1, 'left'), [0.9, 1])
+   && nearly(V.nudged(1, 1, 'up'), [1, 0.9]) && nearly(V.nudged(1, 1, 'down'), [1, 1.1]), 'nudge');
+ok(V.nudged(1, 1, 'sideways') === null, 'no arrow');
+// The floors, by floor id, never by plan: each with traced rooms (one with no floor is the main one) or a placed
+// receiver, in the model's order, then the rest; a floor with neither is left out.
+const fl = V.verifierFloors({ floors: [{ id: 'upper', name: 'Upper' }, { id: 'main', name: 'Main' }, { id: 'attic', name: 'Attic' }],
+  room_geometry_m: { Den: { points_m: [[0, 0], [1, 0], [1, 1]] }, Deck: { floor_id: '__outside__', points_m: [[0, 0], [1, 0], [1, 1]] } },
+  scanner_positions_m: { X: { floor_id: 'upper', x_m: 1, y_m: 1 }, Y: { floor_id: 'attic' } } });
+ok(fl.map(f => f.id).join() === 'upper,main,__outside__' && fl[0].name === 'Upper' && fl[2].name === 'Outside', 'floors ' + JSON.stringify(fl));
+ok(V.verifierFloors({}).length === 0 && V.verifierFloors(null).length === 0, 'no floors');
+// A press on the drawing, in metres: the drawing fitted into its box whole and centred.
+const L = await import('./robovac_link.js');
+ok(nearly(L.tapMetres({ left: 10, top: 20, width: 200, height: 100 }, [0, 0, 10, 10], 110, 70), [5, 5]), 'tap centre');
+ok(nearly(L.tapMetres({ left: 0, top: 0, width: 100, height: 50 }, [2, 3, 4, 2], 100, 50), [6, 5]), 'tap corner');
+ok(L.tapMetres({ left: 0, top: 0, width: 0, height: 0 }, [0, 0, 1, 1], 0, 0) === null, 'no box');
 console.log('ok');
 """)
 
@@ -234,10 +245,11 @@ function panel(o = {}) {
   const log = { ws: [], saved: [], deleted: [], events: [], toasts: [] };
   const cs = { deviceId: 'irk:x', tab: 'radios', _rv: { pick: o.pick || 'A', phase: 'idle', run: 0, heard: {} } };
   const ctx = { state: { view: 'calibration', settings: { disabled_radios: {} },
-      model: { map_transforms: { m: {} }, scanner_positions_m: JSON.parse(JSON.stringify(o.pos || pos0)),
-               room_geometry_m: { Closet: { floor_id: 'upper', points_m: [[0, 0], [3, 0], [3, 3], [0, 3]] } },
-               floors: [{ id: 'upper', name: 'Upper' }] },
-      maps: { list: [{ id: 'm', name: 'Upper', floor_id: 'upper', image: { filename: 'p.png', width: 800, height: 600 } }] },
+      model: { map_transforms: o.tfs || { m: {} }, scanner_positions_m: JSON.parse(JSON.stringify(o.pos || pos0)),
+               room_geometry_m: o.geo || { Closet: { floor_id: 'upper', points_m: [[0, 0], [3, 0], [3, 3], [0, 3]] } },
+               floors: o.floors || [{ id: 'upper', name: 'Upper' }] },
+      // A plan of the floor (no picture needed: the verifier draws the rooms); a check keeps its place on it.
+      maps: { list: o.maps || [{ id: 'm', name: 'Upper', floor_id: 'upper' }] },
       live: { snapshot: { ble: { radios: [{ source: 'A', display_name: 'Closet M5', last_heard_s: 2 },
                                           { source: 'B', display_name: 'Hall M5', last_heard_s: 2 }] } } },
       calibration: { points: o.points || [] } },
@@ -247,10 +259,12 @@ function panel(o = {}) {
       calibrationGet: async () => ctx.state.calibration,
       calibrationDeletePoint: async (id) => { log.deleted.push(id); ctx.state.calibration.points = ctx.state.calibration.points.filter(p => p.id !== id); },
       telemetryEvent: (n) => log.events.push(n), modelRefresh: async () => {}, radioDisabledSet: async () => {} },
-    helpers: { esc: (s) => s, mapImageUrl: () => 'u', errorText: String }, toast: (msg) => log.toasts.push(msg) };
+    helpers: { esc: (s) => s, errorText: String }, toast: (msg) => log.toasts.push(msg) };
   let polls = 0;
   // age: calibration.js _readingAgeS on a snapshot built just now (its reading's own age). o.snap: the snapshot itself.
+  // calibration.js _planFrac: where a check also lands on its floor's measured plan (here: plan m, when there is one).
   const h = { phase: () => 'live', snap: () => (o.snap || {}), accept: () => true, age: (info) => (typeof info.age_s === 'number' ? info.age_s : 0),
+    planFrac: (c, mapId, floorId) => (c.state.maps.list.some(m => m.floor_id === floorId && c.state.model.map_transforms[m.id]) ? { id: 'm', x: 0.5, y: 0.5 } : null),
     findAds: () => { polls++; if (o.onPoll) o.onPoll(polls, ctx, cs); return o.ads ? o.ads(polls) : { perRadio: {}, obj: null }; } };
   const draw = () => V.renderVerifier(ctx, el, cs, ctx.state.calibration, h);
   const press = async (label) => {
@@ -458,6 +472,69 @@ await P.press('Disable this radio');
 ok(P.ctx.state.settings.disabled_radios.A && P.log.events.includes('radio_verify:disabled'), 'disabled');
 await P.press('Re-enable this radio');
 ok(!P.ctx.state.settings.disabled_radios.A && P.log.events.includes('radio_verify:reenabled'), 'reenabled');
+console.log('ok');
+""")
+
+
+def test_the_verifier_never_shows_a_plan_picture():
+    """The owner's rule (2026-12-22): a plan's picture is for setting up and lining up only. The verifier drew its dots
+    over one (mapImageUrl in an <image>) and refused a floor without one; it draws the floor's traced rooms now."""
+    rv = (_WWW / "views" / "radio_verifier.js").read_text(encoding="utf-8")
+    code = "\n".join(l for l in rv.splitlines() if not l.strip().startswith("//"))
+    for banned in ("<image", "mapImageUrl", "image.filename", "image?.filename", "image.height", "image.width"):
+        assert banned not in code, banned
+    assert "This floor needs a measurement first" not in rv
+    # The one floor drawing (robovac_link.js, the robovac's card's too), and floors by floor id.
+    assert "const { roomShapes, viewBox, houseSvg, tapMetres, fitToWindow, q } = await import(`./robovac_link.js${_q}`);" in rv
+    assert "const floors = verifierFloors(ctx.state.model);" in rv and "m.image" not in code
+    # It reads no plan at all: where a saved check also lands on its floor's measured plan is calibration.js's.
+    assert "stack_transform" not in code and "map_transforms" not in code
+    assert "const onPlan = h.planFrac ? h.planFrac(ctx, cs.mapId, floorId, r.x_m, r.y_m, room) : null;" in rv
+    cal = (_WWW / "views" / "calibration.js").read_text(encoding="utf-8")
+    assert "phase: tuneLivePhase, planFrac: _planFrac," in cal
+
+
+@pytest.mark.skipif(_NODE is None, reason="node is not installed")
+def test_the_floor_is_drawn_from_its_rooms_on_a_floor_with_no_picture(tmp_path):
+    _run_node(tmp_path, _HEAD + _PANEL + r"""
+const html = (P) => { const out = []; const walk = (n) => { if (typeof n === 'string') { if (n.startsWith('<svg')) out.push(n); return; }
+  for (const k of (n && n.kids) || []) walk(k); }; walk(P.draw()); return out.join(''); };
+// No plan at all, no placement: the floor is still drawn, from its rooms, each dot at its receiver's metres.
+let P = panel({ maps: [], tfs: {} });
+let svg = html(P);
+ok(svg.includes('<polygon points="0,0 3,0 3,3 0,3"') && svg.includes('>Closet</text>'), 'rooms ' + svg);
+ok(svg.includes('data-radio="A" cx="1" cy="1"') && svg.includes('data-radio="B" cx="6" cy="1"'), 'dots at metres ' + svg);
+ok(!svg.includes('<image') && !P.all().includes('needs a measurement'), 'no picture');
+// The viewBox holds every dot, the one off the rooms too.
+const vb = svg.match(/viewBox="([^"]+)"/)[1].split(' ').map(Number);
+ok(vb[0] < 0 && vb[0] + vb[2] > 6 && vb[1] < 0 && vb[1] + vb[3] > 3, 'box ' + vb);
+// A check there is saved in metres, with no plan to put it on.
+P = panel({ maps: [], tfs: {}, ads: (n) => ({ perRadio: { A: fresh(-36 - (n % 3)), B: fresh(-70) }, obj: null }) });
+await P.press('Start (15 s)');
+let pt = P.log.saved[0];
+ok(pt && pt.x_m === 1 && pt.y_m === 1 && pt.floor_id === 'upper' && !('map_id' in pt) && !('x_frac' in pt), 'saved ' + JSON.stringify(pt));
+// With a measured plan of the floor, the check also keeps its place on it, as before.
+P = panel({ ads: (n) => ({ perRadio: { A: fresh(-36 - (n % 3)), B: fresh(-70) }, obj: null }) });
+await P.press('Start (15 s)');
+pt = P.log.saved[0];
+ok(pt.map_id === 'm' && pt.x_frac === 0.5 && pt.x_m === 1, 'plan kept ' + JSON.stringify(pt));
+// A nudge moves the dot along the drawing's own axes, in metres.
+P = panel();
+await P.press('Nudge its position');
+await P.press('→');
+await P.press('↓');
+ok(Math.abs(P.cs._rv.nudge.x_m - 1.1) < 1e-9 && Math.abs(P.cs._rv.nudge.y_m - 1.1) < 1e-9, 'nudged ' + JSON.stringify(P.cs._rv.nudge));
+ok(html(P).includes('cx="1.1" cy="1.1"'), 'drawn where nudged');
+// Floors are picked by floor id: every floor with rooms or receivers, a floor with no plan too.
+P = panel({ maps: [], tfs: {}, floors: [{ id: 'main', name: 'Main' }, { id: 'upper', name: 'Upper' }],
+            pos: { ...pos0, C: { x_m: 2, y_m: 2, floor_id: 'main' } } });
+const tabs = buttons(P.draw()).filter(b => b.attrs.class && b.attrs.class.startsWith('tab'));
+ok(tabs.map(text).join() === 'Main,Upper', 'tabs ' + tabs.map(text));
+await P.press('Main');
+ok(P.cs._rv.floorId === 'main' && html(P).includes('data-radio="C" cx="2" cy="2"') && !html(P).includes('data-radio="A"'), 'main floor');
+// No floor with rooms or receivers: said, nothing drawn.
+P = panel({ maps: [], tfs: {}, pos: {}, geo: {} });
+ok(P.all().includes('No floor has rooms drawn or receivers placed yet') && !html(P), 'nothing to check');
 console.log('ok');
 """)
 

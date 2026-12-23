@@ -23,7 +23,7 @@
 
 // Shared stack transform; query inherited from our own module URL so the ?b=
 // cache-buster propagates (see docs/06_UI_CACHE_BUSTING.md).
-const { fabricWorldScanners, fabricWorldBarriers } =
+const { fabricWorldScanners, fabricWorldBarriers, worldGauge, metresToWorld } =
   await import(`./stack_transform.js${new URL(import.meta.url).search}`);
 // A wall line's colour by its material: the Map's own (wall_materials.js COLOURS).
 const { COLOURS: WALL_COLOURS } = await import(`./wall_materials.js${new URL(import.meta.url).search}`);
@@ -48,6 +48,26 @@ export const DEFAULT_PATH_LOSS_N = 2.5; // indoor path-loss exponent
 function _floorId(floorMaps) {
   const m = (floorMaps || [])[0];
   return m ? String((m.stack && m.stack.floor_id) || m.floor_id || "main") : null;
+}
+
+// Where the floor heat maps put a calibration point, and its floor's level: on its plan through mapPtFns, at that
+// plan's level; one kept in metres alone (no plan: off every plan's picture, the robovac's, a pinned beacon's) at its
+// metres through the world gauge, at the level of its floor's plans. { w: [wx, wy], z }, or null: neither.
+function _ptPlace(model, allMaps) {
+  const g = worldGauge(model), k = g ? metresToWorld(g) : null;
+  const mapZ = {}, floorZ = {};
+  for (const m of allMaps || []) {
+    const z = (m.stack?.z_level) ?? 0, fid = String((m.stack && m.stack.floor_id) || m.floor_id || "main");
+    mapZ[m.id] = z;
+    if (!(fid in floorZ)) floorZ[fid] = z;
+  }
+  return (pt, mapPtFns) => {
+    const mpt = mapPtFns[pt.map_id];
+    if (mpt) return mapZ[pt.map_id] == null ? null : { w: mpt(pt.x_frac, pt.y_frac), z: mapZ[pt.map_id] };
+    if (pt.map_id || !k || !Number.isFinite(pt.x_m) || !Number.isFinite(pt.y_m)) return null;
+    const z = floorZ[String(pt.floor_id || "")];
+    return z == null ? null : { w: [pt.x_m * k, pt.y_m * k], z };
+  };
 }
 
 /**
@@ -980,18 +1000,15 @@ export function floorHeatmapSVG(calPoints, floorMaps, mapPtFns, w2v, wBB, scanne
   const floorMapIds = new Set(floorMaps.map(m => m.id));
   // Determine this floor's z-level
   const _floorZ = (floorMaps[0].stack?.z_level) ?? 0;
-  // Build map → z-level lookup from all maps (for cross-floor bleed)
-  const _allMapZ = {};
-  for (const m of (allMaps || floorMaps)) { _allMapZ[m.id] = (m.stack?.z_level) ?? 0; }
+  // Each point's place and level, from all maps (for cross-floor bleed); one on no plan at its metres (_ptPlace)
+  const place = _ptPlace(model, allMaps || floorMaps);
 
   // ── 1. Collect calibration points from this floor AND adjacent floors ──
   const worldPoints = [];
   for (const pt of calPoints) {
-    const mpt = mapPtFns[pt.map_id];
-    if (!mpt) continue;
-    const ptZ = _allMapZ[pt.map_id];
-    if (ptZ == null) continue;
-    const floorDist = Math.abs(ptZ - _floorZ);
+    const at = place(pt, mapPtFns);
+    if (!at) continue;
+    const floorDist = Math.abs(at.z - _floorZ);
     if (floorDist > 2) continue; // skip floors more than 2 levels away
 
     const readings = pt.scanner_readings || [];
@@ -1008,7 +1025,7 @@ export function floorHeatmapSVG(calPoints, floorMaps, mapPtFns, w2v, wBB, scanne
     // Attenuate cross-floor signal
     if (floorDist > 0) rssi -= floorDist * FLOOR_ATTEN_DB;
 
-    const [wx, wy] = mpt(pt.x_frac, pt.y_frac);
+    const [wx, wy] = at.w;
     worldPoints.push({ wx, wy, rssi });
   }
 
@@ -1256,22 +1273,20 @@ export function floorDistortionSVG(calPoints, floorMaps, mapPtFns, w2v, wBB, all
   if (!calPoints || !floorMaps.length) return "";
   const floorMapIds = new Set(floorMaps.map(m => m.id));
   const _floorZ = (floorMaps[0].stack?.z_level) ?? 0;
-  const _allMapZ = {};
-  for (const m of (allMaps || floorMaps)) { _allMapZ[m.id] = (m.stack?.z_level) ?? 0; }
+  const place = _ptPlace(model, allMaps || floorMaps);
 
-  // Collect cal points with RSSI fingerprints (for prediction) + best RSSI (for coloring)
+  // Collect cal points with RSSI fingerprints (for prediction) + best RSSI (for coloring); one on no plan at its metres
   const calWorldPts = [];
   for (const pt of calPoints) {
-    const mpt = mapPtFns[pt.map_id]; if (!mpt) continue;
-    const ptZ = _allMapZ[pt.map_id]; if (ptZ == null) continue;
-    const floorDist = Math.abs(ptZ - _floorZ);
+    const at = place(pt, mapPtFns); if (!at) continue;
+    const floorDist = Math.abs(at.z - _floorZ);
     if (floorDist > 2) continue;
     const query = {};
     for (const r of (pt.scanner_readings || [])) {
       if (r.source && r.mean_rssi != null) query[r.source] = r.mean_rssi;
     }
     if (!Object.keys(query).length) continue;
-    const [wx, wy] = mpt(pt.x_frac, pt.y_frac);
+    const [wx, wy] = at.w;
     let bestRssi = Math.max(...Object.values(query));
     if (floorDist > 0) bestRssi -= floorDist * FLOOR_ATTEN_DB;
     calWorldPts.push({ wx, wy, query, rssi: bestRssi });

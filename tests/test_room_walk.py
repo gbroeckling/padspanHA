@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import json
 import random
 import shutil
 import subprocess
@@ -22,7 +23,7 @@ from custom_components.padspan_ha import room_walk as RW
 from custom_components.padspan_ha import telemetry as T
 from custom_components.padspan_ha import ws_calibration as WC
 from custom_components.padspan_ha.calibration_store import CalibrationStore
-from custom_components.padspan_ha.const import DATA_CALIBRATION, DATA_MODEL, DATA_SETTINGS, DOMAIN
+from custom_components.padspan_ha.const import DATA_CALIBRATION, DATA_MAPS, DATA_MODEL, DATA_SETTINGS, DOMAIN
 from custom_components.padspan_ha.settings_store import DEFAULT_SETTINGS
 
 _WWW = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
@@ -218,14 +219,15 @@ def test_before_and_after_a_walk_are_scored_on_the_same_spots():
 
 # ── The websocket commands ──────────────────────────────────────────────────
 
-def _house(on, points=EXISTING):
+def _house(on, points=EXISTING, maps=({"id": "m", "floor_id": "ground"},)):
     st = SimpleNamespace(data={**DEFAULT_SETTINGS, "calibration_room_walk": on})
     cal = _store(points)
     coord = SimpleNamespace(_heldout={"knn": {"rooms_right_pc": 70, "spots": 30}}, heldout_cached=MagicMock(),
                             heldout_rerun=MagicMock(return_value=3), async_heldout=AsyncMock())
     cal.hass = SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: st}})
+    ms = SimpleNamespace(list_maps=lambda: [dict(m) for m in maps])
     return SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: st, DATA_CALIBRATION: cal, DATA_MODEL: _Model(),
-                                          "presence_coordinator": coord}}), cal
+                                          DATA_MAPS: ms, "presence_coordinator": coord}}), cal
 
 
 def _conn():
@@ -263,6 +265,97 @@ def test_save_puts_the_walk_at_the_fabric_rooms_middle_and_never_waits_on_a_rete
     coord = hass.data[DOMAIN]["presence_coordinator"]
     coord.heldout_rerun.assert_called_once_with()         # the re-test starts in the background
     coord.async_heldout.assert_not_called()             # and is never waited for
+
+
+def test_a_walk_off_the_picked_plans_picture_is_kept_in_metres_alone():
+    """A room beyond the plan picked in Beacon and floor (a floor of several plans): the walk keeps no plan, never that
+    plan with its place pulled to the picture's edge (the store clamps a fraction to 0..1)."""
+    class _Wide(_Model):
+        def room_geometry_m(self):
+            return {**super().room_geometry_m(),
+                    "Porch": {"type": "circle", "floor_id": "ground", "cx_m": 14.0, "cy_m": 1.0, "r_m": 1.0}}
+    hass, cal = _house(True)
+    hass.data[DOMAIN][DATA_MODEL] = _Wide()
+    conn = _conn()
+    _run(WC.ws_calibration_room_walk_save(hass, conn, _save_msg(room="Porch")))
+    assert conn.send_result.call_args.args[1]["ok"] and cal.data["points"][:3] == EXISTING
+    new = cal.data["points"][3:]
+    assert new and all((p["map_id"], p["x_m"], p["y_m"], p["floor_id"]) == ("", 14.0, 1.0, "ground") for p in new)
+
+
+# Two plans side by side on the ground floor (m 0..10 m across, b 10..20 m), a third (c) over m's left half with the
+# Lounge traced on it, a LiDAR scan (s) over all of it with the Lounge too, a plan with no scale (u) and one upstairs.
+_PLACE = {"m": (0.0, 10.0), "b": (10.0, 10.0), "c": (0.0, 5.0), "s": (-5.0, 40.0), "o": (0.0, 30.0)}
+_TFS = {k: {"origin_x_m": ox, "origin_y_m": 0.0, "scale_x_m": w, "scale_y_m": 10.0, "rotation_rad": 0.0, "shear_rad": 0.0}
+        for k, (ox, w) in _PLACE.items()}
+_PLANS = ({"id": "s", "floor_id": "ground", "kind": "scan", "room_bounds": {"Lounge": {}}}, {"id": "m", "floor_id": "ground"},
+          {"id": "b", "floor_id": "ground"}, {"id": "c", "floor_id": "ground", "room_bounds": {"Lounge": {"type": "poly"}}},
+          {"id": "u", "floor_id": "ground", "room_bounds": {"Porch": {}}}, {"id": "o", "floor_id": "upper"})
+
+
+def _to_frac(x, y, mid):
+    from custom_components.padspan_ha.model_store import ModelStore
+    return ModelStore.metres_to_map_frac(SimpleNamespace(data={"map_transforms": _TFS}), x, y, mid)
+
+
+@pytest.mark.parametrize("room, picked, want", [
+    ("Lounge", "m", ("c", 0.4, 0.1)),     # its room's plan first, where it holds the middle (never the scan)
+    ("Office", "m", ("m", 0.7, 0.1)),     # traced nowhere: the picked plan
+    ("Office", "b", ("m", 0.7, 0.1)),     # the picked plan doesn't hold it: any that does
+    ("Porch", "m", ("b", 0.4, 0.1)),      # beyond the picked plan, on the next one (u has no scale, o is upstairs)
+    ("Deck", "o", None),                  # on no ground floor plan but the scan: metres alone
+])
+def test_a_walk_is_kept_on_the_plan_that_holds_its_rooms_middle(room, picked, want):
+    """Walk a room kept the plan picked in Beacon and floor only (0.38.370: pulled to that plan's edge, then in metres
+    alone): on a floor of several plans the room's own plan, or the one that holds it, is passed over. Now the same rule
+    as Pin & Listen's and Roam's (calibration.js _planFrac)."""
+    class _Floor(_Model):
+        def metres_to_map_frac(self, x, y, map_id):
+            return _to_frac(x, y, map_id)
+
+        def room_geometry_m(self):
+            return {"Lounge": {"type": "circle", "floor_id": "ground", "cx_m": 2.0, "cy_m": 1.0, "r_m": 1.0},
+                    "Office": {"type": "circle", "floor_id": "ground", "cx_m": 7.0, "cy_m": 1.0, "r_m": 1.0},
+                    "Porch": {"type": "circle", "floor_id": "ground", "cx_m": 14.0, "cy_m": 1.0, "r_m": 1.0},
+                    "Deck": {"type": "circle", "floor_id": "ground", "cx_m": 25.0, "cy_m": 1.0, "r_m": 1.0}}
+    hass, cal = _house(True, points=[], maps=_PLANS)
+    hass.data[DOMAIN][DATA_MODEL] = _Floor()
+    conn = _conn()
+    _run(WC.ws_calibration_room_walk_save(hass, conn, _save_msg(room=room, map_id=picked)))
+    assert conn.send_result.call_args.args[1]["ok"]
+    got = {(p["map_id"], round(p["x_frac"], 6), round(p["y_frac"], 6)) for p in cal.data["points"]}
+    assert got == {want or ("", 0.5, 0.5)}, got
+    assert all((p["x_m"], p["floor_id"]) == (geo["cx_m"], "ground") for p in cal.data["points"]
+               for geo in [_Floor().room_geometry_m()[room]])
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_the_walks_plan_rule_is_calibrations(tmp_path):
+    """room_walk.plan_frac and calibration.js _planFrac, on one table: the same plan and place, or none, for each."""
+    cal_js = _WWW / "views" / "calibration.js"
+    src = cal_js.read_text(encoding="utf-8")
+    cases = [(p, f, x, y, r) for p in ("m", "b", "c", "s", "u", "")
+             for (f, x, y, r) in (("ground", 2.0, 1.0, "Lounge"), ("ground", 7.0, 5.0, "Office"), ("ground", 14.0, 1.0, "Porch"),
+                                  ("ground", 25.0, 1.0, ""), ("ground", -2.0, 1.0, "Lounge"), ("upper", 20.0, 3.0, ""),
+                                  ("ground", 10.0, 10.0, "Hall"))]
+    want = [RW.plan_frac(_PLANS, _to_frac, f, x, y, r, p) for (p, f, x, y, r) in cases]
+    want = [[w[0], round(w[1], 6), round(w[2], 6)] if w else None for w in want]
+    views = cal_js.parent
+    script = (f"const FD = await import({json.dumps((views / 'robovac_link.js').as_uri())});\n"
+              f"const PV = await import({json.dumps((views / 'plan_viewer.js').as_uri())});\n"
+              f"const {{ metresToMapFrac, mapFracToMetres }} = await import({json.dumps((views / 'stack_transform.js').as_uri())});\n"
+              + src[src.index("function _measuredPlans("):src.index("/** The floor's rooms (FD.roomShapes)")]
+              + src[src.index("function _planFrac("):src.index("/** The house's held-out room scoreboard")]
+              + f"const ctx = {{ state: {{ model: {{ map_transforms: {json.dumps(_TFS)} }}, maps: {{ list: {json.dumps(list(_PLANS))} }} }} }};\n"
+              + f"const cases = {json.dumps(cases)};\n"
+              + "console.log(JSON.stringify(cases.map(([p, f, x, y, r]) => { const g = _planFrac(ctx, p, f, x, y, r);"
+                " return g ? [g.id, Math.round(g.x * 1e6) / 1e6, Math.round(g.y * 1e6) / 1e6] : null; })));\n")
+    (tmp_path / "run.mjs").write_text(script, encoding="utf-8")
+    r = subprocess.run([shutil.which("node"), str(tmp_path / "run.mjs")], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout.strip().splitlines()[-1])
+    assert got == want, [(c, g, w) for c, g, w in zip(cases, got, want) if g != w]
+    assert sum(1 for w in want if w) >= 15 and sum(1 for w in want if not w) >= 8, want
 
 
 def test_a_room_with_no_fabric_shape_is_refused():

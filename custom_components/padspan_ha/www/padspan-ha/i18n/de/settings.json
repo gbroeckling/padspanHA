@@ -167,5 +167,7 @@
 "one": "{name} neu gelernt: {db} dB — {n} Punkt aktualisiert.",
 "other": "{name} neu gelernt: {db} dB — {n} Punkte aktualisiert."
 },
-"Graphite, Ocean, Dusk and Day come with {what} ({path}). Night, Light and High contrast are in every edition.": "Graphit, Ozean, Dämmerung und Tag gibt es mit {what} ({path}). Nacht, Hell und Hoher Kontrast gibt es in jeder Edition."
+"Graphite, Ocean, Dusk and Day come with {what} ({path}). Night, Light and High contrast are in every edition.": "Graphit, Ozean, Dämmerung und Tag gibt es mit {what} ({path}). Nacht, Hell und Hoher Kontrast gibt es in jeder Edition.",
+"Outside": "Außen",
+"{n} points on this floor are kept in metres only, on no plan, so no Clear above removes them: Calibration → Model's Clear All, or each one's Delete in the points list there, does.": {"one": "1 Punkt dieser Etage ist nur in Metern gespeichert, auf keinem Grundriss, deshalb entfernt ihn kein „Löschen“ oben: „Alles löschen“ unter Kalibrierung → Modell tut es, oder sein „Löschen“ in der Punkteliste dort.", "other": "{n} Punkte dieser Etage sind nur in Metern gespeichert, auf keinem Grundriss, deshalb entfernt sie kein „Löschen“ oben: „Alles löschen“ unter Kalibrierung → Modell tut es, oder das „Löschen“ jedes Punkts in der Punkteliste dort."}
 }

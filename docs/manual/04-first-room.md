@@ -153,7 +153,8 @@ Every step is explained in [chapter 9](09-setup-the-map.md).
 ## 6. Calibrate
 
 The strongest receiver is a good first answer. Calibration makes it better: it records what every
-receiver hears at known spots in your house. It needs a floor plan with a scale.
+receiver hears at known spots in your house. It needs the floor's rooms drawn, or a floor plan with
+a scale.
 
 Setup's **Calibrate** step opens one of two ways:
 

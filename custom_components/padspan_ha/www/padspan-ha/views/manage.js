@@ -32,6 +32,9 @@ const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
 // Where an alert to a typed address goes: the same words as Follow's own form.
 const { goesToLine, testWentTo } = await import(`./follow.js${new URL(import.meta.url).search}`);
 
+// An uploaded plan's file name, for Manage → Maps to say which upload a row deletes (never its picture).
+const _uploadName = (m) => (m.image?.filename || "");
+
 export function render(ctx){
   const { el } = ctx.helpers;
   const root = el("section",{id:"manage"});
@@ -599,7 +602,7 @@ export function render(ctx){
       mapBtnWrap.appendChild(makeMapDelBtn());
       tbody.appendChild(el("tr",{},[
         el("td",{style:"font-weight:600"},m.name||m.id),
-        el("td",{class:"muted",style:"font-size:11px"},m.image?.filename||""),
+        el("td",{class:"muted",style:"font-size:11px"},_uploadName(m)),
         el("td",{},mapBtnWrap),
       ]));
     }

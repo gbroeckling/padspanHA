@@ -724,6 +724,11 @@ async def ws_system_critics(hass: HomeAssistant, connection, msg) -> None:
 
     # ── 2. Per-Map Quality (LOO cross-validation) ─────────────────────────────
     per_map_quality: list[dict[str, Any]] = []
+    # Points kept in metres alone, on no plan (off every plan's picture, the robovac's, a pinned beacon's): no plan's
+    # row holds them, so Health says how many there are rather than leave them out unsaid.
+    _cal_data = getattr(calib, "data", None) if calib else None
+    metres_only_points = sum(1 for p in ((_cal_data.get("points") if isinstance(_cal_data, dict) else None) or [])
+                             if isinstance(p, dict) and not p.get("map_id"))
     if calib:
         try:
             maps_data = maps_store.list_maps() if maps_store else []
@@ -997,6 +1002,7 @@ async def ws_system_critics(hass: HomeAssistant, connection, msg) -> None:
         "critics": critics,
         "confusion_matrix": confusion_matrix[:20],  # cap at 20 pairs
         "per_map_quality": per_map_quality,
+        "metres_only_points": metres_only_points,
         "scanner_critics": scanner_critics,
     })
 

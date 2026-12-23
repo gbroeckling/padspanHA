@@ -5,10 +5,12 @@
 //
 // THE PLAN VIEWER — the experimental 2D flat map.
 //
-// This is the one view whose subject IS the photograph. It draws the uploaded
-// plan images and lays rooms over them in image coordinates, which is the
-// sanctioned use: an uploaded plan is something you trace once and look at
-// when you ask to look at it.
+// It draws no plan's picture: a picture is for setting up and lining up only
+// (the owner, 2026-12-22). Its "Map" layer, which drew the uploaded plan images
+// under the rooms in Overview, is gone. What is left of the plans here is how
+// it frames a floor: by its plans' placements (stack_transform.mapXform), and
+// floorRooms: a floor's rooms traced only on its plans, in metres, for the
+// screens that draw a floor whole (Calibration, Settings → Scanner Map).
 //
 // It lives here rather than in overview.js for one reason. A file is the unit
 // the photo guard can reason about, and while this sat inside the house view
@@ -24,8 +26,56 @@ const { deviceName } = await import(`./device_name.js${new URL(import.meta.url).
 const MG = await import(`./marker_groups.js${new URL(import.meta.url).search}`);
 // Its words in the panel's language (views/i18n.js; English is the key).
 const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`);
-const { mapXform, fabricWorldRooms, worldGauge } =
+const { mapXform, fabricWorldRooms, worldGauge, mapFracToMetres, metresToMapFrac } =
   await import(`./stack_transform.js${new URL(import.meta.url).search}`);
+
+// ── A floor's rooms in metres, with those traced only on its plans ───────────
+// For drawing a floor whole (Calibration's floors, Settings → Scanner Map): the map of the house's rooms
+// (model.room_geometry_m), and each room traced on one of the floor's plans with a scale whose name is nowhere on the
+// map of the house yet, in metres through that plan's placement: what "Put it on the map" would write
+// (fabric_truth._bounds_to_geo; of two plans with a name, the first in room_precedence order, created then id). Its
+// traces only, never its picture; nothing is written.
+
+/** The floor's plans with a scale: a placement that converts to metres (a LiDAR scan's too). */
+export function measuredPlans(model, maps, floorId) {
+  const tfs = (model && model.map_transforms) || {};
+  return (maps || []).filter(m => m && tfs[m.id] && String(m.floor_id || "main") === floorId
+    && metresToMapFrac(tfs[m.id], 0, 0));
+}
+
+const _byPrecedence = (a, b) => {
+  const ka = [String(a.created || ""), String(a.id || "")], kb = [String(b.created || ""), String(b.id || "")];
+  return ka[0] < kb[0] ? -1 : ka[0] > kb[0] ? 1 : ka[1] < kb[1] ? -1 : ka[1] > kb[1] ? 1 : 0;
+};
+
+/** One plan's traced room (a room_bounds entry) in metres through the plan's placement tf, as the server converts it
+ *  (fabric_truth._bounds_to_geo: a polygon of 3 points or more; a circle's middle 0.5, 0.5 and radius 0.12 unless
+ *  given, never under 0.1 m); null for anything else. */
+function _tracedInMetres(b, tf) {
+  const type = b.type || "poly";
+  if (type === "poly") {
+    const pts = (Array.isArray(b.points) ? b.points : []).map(p => (Array.isArray(p) ? mapFracToMetres(tf, Number(p[0]), Number(p[1])) : null));
+    return pts.length >= 3 && pts.every(p => p && Number.isFinite(p[0]) && Number.isFinite(p[1])) ? { type: "poly", points_m: pts } : null;
+  }
+  if (type !== "circle") return null;
+  const c = mapFracToMetres(tf, Number(b.cx ?? 0.5), Number(b.cy ?? 0.5));
+  const r = Math.max(0.1, Number(b.r ?? 0.12) * (Number(tf.scale_x_m) + Number(tf.scale_y_m)) / 2);
+  return c && [c[0], c[1], r].every(Number.isFinite) ? { type: "circle", cx_m: c[0], cy_m: c[1], r_m: r } : null;
+}
+
+/** room_geometry_m with floorId's rooms traced only on its plans with a scale added (see above), for roomShapes. */
+export function floorRooms(model, maps, floorId) {
+  const geo = (model && model.room_geometry_m) || {};
+  const out = { ...geo }, tfs = (model && model.map_transforms) || {};
+  for (const m of measuredPlans(model, maps, floorId).sort(_byPrecedence)) {
+    for (const [name, b] of Object.entries(m.room_bounds || {})) {
+      if (Object.prototype.hasOwnProperty.call(out, name) || !b || typeof b !== "object") continue;
+      const g = _tracedInMetres(b, tfs[m.id]);
+      if (g) out[name] = { floor_id: floorId, ...g };
+    }
+  }
+  return out;
+}
 
   // ---------- EXPERIMENTAL: 2D Flat Map (replaces 3D iso when enabled) ----------
   export function render2DMap(ctx, deps){
@@ -110,12 +160,9 @@ const { mapXform, fabricWorldRooms, worldGauge } =
 
     const imgW = isStitched ? 800 : (activeMap.image?.width || 800);
     const imgH = isStitched ? Math.round(800 * wH / wW) : (activeMap.image?.height || 600);
-    const imgUrl = ctx.helpers.mapImageUrl(activeMap);
 
-    // Filter state (persists within session)
-    if(ctx.state._2dFilters === undefined) ctx.state._2dFilters = { scanners: true, tagged: true, unknown: false, rooms: true, mapImg: false, radioMap: false, distortion: false };
-    // Maps are setup tools only — never show floor plan images in overview
-    ctx.state._2dFilters.mapImg = false;
+    // Filter state (persists within session). No plan picture layer: a plan's picture is for setting up only.
+    if(ctx.state._2dFilters === undefined) ctx.state._2dFilters = { scanners: true, tagged: true, unknown: false, rooms: true, radioMap: false, distortion: false };
     const F = ctx.state._2dFilters;
 
     // Radio map state (must be declared before buildSVG closure captures them)
@@ -210,28 +257,6 @@ const { mapXform, fabricWorldRooms, worldGauge } =
     const buildSVG = () => {
       let s = `<svg viewBox="0 0 1 ${_f(vAspect)}" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="${isStitched ? "xMidYMid meet" : "none"}" width="100%" height="100%" style="display:block">`;
       s += `<rect x="0" y="0" width="1" height="${_f(vAspect)}" fill="#0d1f12"/>`;
-
-      // ── Map images ──────────────────────────────────────────────────────
-      if (F.mapImg) {
-        for (const m of renderMaps) {
-          const mUrl = ctx.helpers.mapImageUrl(m);
-          if (!mUrl) continue;
-          if (isStitched) {
-            // Project the 4 corners to get positioned image via SVG transform
-            const [vTL_x, vTL_y] = _pt(m, 0, 0);
-            const [vTR_x, vTR_y] = _pt(m, 1, 0);
-            const [vBL_x, vBL_y] = _pt(m, 0, 1);
-            // Compute affine transform from unit square to view quadrilateral
-            // For SVG image: use x, y, width, height + transform
-            const dx = vTR_x - vTL_x, dy = vTR_y - vTL_y;
-            const ex = vBL_x - vTL_x, ey = vBL_y - vTL_y;
-            // SVG matrix(a,b,c,d,e,f): maps (x,y) → (a*x+c*y+e, b*x+d*y+f)
-            s += `<image href="${mUrl}" x="0" y="0" width="1" height="1" preserveAspectRatio="none" opacity="0.65" transform="matrix(${_f(dx)},${_f(dy)},${_f(ex)},${_f(ey)},${_f(vTL_x)},${_f(vTL_y)})"/>`;
-          } else {
-            s += `<image href="${mUrl}" x="0" y="0" width="1" height="1" preserveAspectRatio="none" opacity="0.75"/>`;
-          }
-        }
-      }
 
       // ── Radio Map heatmap layer ─────────────────────────────────────────
       if (F.radioMap && _radioMapMod && _calPoints && _calPoints.length && _radioMapMod.floorHeatmapSVG) {
@@ -490,8 +515,7 @@ const { mapXform, fabricWorldRooms, worldGauge } =
     sepView.style.cssText = "width:1px;height:16px;background:#334155;margin:0 2px";
     filterBar.appendChild(sepView);
 
-    // Layer toggles (map image off by default — setup tool only) + room lines
-    filterBar.appendChild(makeFilterBtn("mapImg", t("Map"), "#a78bfa"));
+    // Layer toggles: room lines
     filterBar.appendChild(makeFilterBtn("rooms", t("Rooms"), "#60a5fa"));
     // Separator
     const sep2d = document.createElement("span");

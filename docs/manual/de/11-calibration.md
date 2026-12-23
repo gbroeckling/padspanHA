@@ -25,9 +25,15 @@ Erweitert.
 
 ## Bevor du anfängst
 
-- **Ein Grundriss mit Maßstab.** Ein Kalibrierpunkt ist eine in Metern gemessene Stelle, also lässt
-  er sich auf einer Etage ohne Maßstab nicht speichern. Die Kalibrierung sagt dann **Diese Etage
-  muss zuerst vermessen werden**, mit **Diese Etage vermessen →**.
+- **Die Räume der Etage gezeichnet, oder ein Grundriss mit Maßstab.** Ein Kalibrierpunkt ist eine
+  Stelle in Metern auf der Etage. Pinnen & Hören, Umhergehen, Modell und der Empfänger-Check
+  zeichnen jede Etage ganz aus ihren Räumen auf der Karte deines Hauses, nie das Bild eines
+  Grundrisses (ein Bild dient nur dem Einrichten und Ausrichten), und du wählst eine Etage, keinen
+  Grundriss. Räume, die auf einem Grundriss nachgezeichnet, aber noch nicht auf der Karte deines
+  Hauses sind, werden so gezeichnet, und die Kalibrierung sagt es, mit **Auf die Karte setzen →**;
+  ein Grundriss mit Maßstab ohne Raum wird als sein Umriss gezeichnet. Auf einer Etage mit keinem von
+  beiden sagt die Kalibrierung **Auf dieser Etage sind noch keine Räume gezeichnet**, mit **Räume
+  dieser Etage zeichnen →**.
 - **Räume und Empfänger auf der Karte deines Hauses.** Zeichne die Räume, platziere die Empfänger und
   wähle dann **Auf die Karte setzen** ([Kapitel 9](09-setup-the-map.md)). Raum abgehen nutzt die
   Räume auf der Karte deines Hauses, nie die, die nur auf dem Bild gezeichnet sind.
@@ -121,8 +127,9 @@ Kalibrieren der Einrichtung.
    aufgenommen. **Überspringen — die Positionen sehen gut aus** geht weiter.
 2. **Dein Gerät wählen.** Wähle das Handy oder den Tag, den du trägst (**Beacon-Gerät**), die
    **Etage**, die du kalibrierst, und die **Dauer der Aufnahme**. Die späteren Schritte bleiben
-   gesperrt, bis ein Gerät und eine Etage mit Maßstab gewählt sind.
-3. **Durchs Haus gehen.** Ein blaues Fadenkreuz auf dem Grundriss markiert das **Nächste Ziel**. Geh
+   gesperrt, bis ein Gerät und eine Etage mit gezeichneten Räumen (oder einem Grundriss mit Maßstab)
+   gewählt sind.
+3. **Durchs Haus gehen.** Ein blaues Fadenkreuz auf der Etage markiert das **Nächste Ziel**. Geh
    dorthin, bleib stehen und wähle **Ich bin da — aufnehmen**. Bleib die ganze Zeit still stehen.
    Die Abdeckungskarte füllt sich, während du gehst (abgedeckt, teilweise abgedeckt, noch nicht
    abgedeckt), und wählt die nächste Stelle. **Überspringen — ich sammle die Punkte später** geht
@@ -137,7 +144,7 @@ gespeichert hast.
 
 ### Die Stellen selbst wählen: Pinnen & Hören
 
-Tipp im Reiter **Pinnen & Hören** auf den Grundriss, wo du stehst, wähle **Aufnahme starten** und
+Tipp im Reiter **Pinnen & Hören** auf die Etage, wo du stehst, wähle **Aufnahme starten** und
 bleib still stehen, bis die Zeit um ist. Dann behält **Punkt speichern** ihn, oder **Verwerfen**.
 **Stoppen und verwerfen** bricht eine Aufnahme ab. **Umhergehen** ist dasselbe Aufnehmen, nur wählt
 PadSpan die Stelle, wie in Schritt 3 der Anleitung.

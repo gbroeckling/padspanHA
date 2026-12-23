@@ -196,6 +196,16 @@ async def test_a_plan_with_rooms_on_it_and_no_scale_is_still_a_problem(every_che
                    "Next step: set the scale of “Attic”": "info"}, sev
 
 
+@pytest.mark.asyncio
+async def test_points_on_no_plan_are_counted_for_map_quality(every_check) -> None:
+    """A point kept in metres alone (off every plan's picture, the robovac's, a pinned beacon's) is in no plan's row of
+    Map Calibration Quality: the answer says how many there are, and Health says so (tests/js/plain_problems.mjs)."""
+    every_check.data[DOMAIN][DATA_CALIBRATION].data["points"] = [{"map_id": "ground"}, {"map_id": ""}, {"x_m": 1.0}]
+    res = await _critics(every_check)
+    assert res["metres_only_points"] == 2
+    assert [m["map_id"] for m in res["per_map_quality"]] == ["ground", "attic"]
+
+
 # ── Health, run (tests/js/plain_problems.mjs) ────────────────────────────────
 
 @pytest.fixture(scope="module")

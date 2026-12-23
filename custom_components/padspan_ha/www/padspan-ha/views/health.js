@@ -881,7 +881,9 @@ function _renderCritics(ctx, container, data) {
   }
 
   // ── Per-Map Quality ─────────────────────────────────────────────────────
-  if (per_map_quality && per_map_quality.length) {
+  // Points kept in metres alone (on no plan) are in no row: how many, said under the table.
+  const metresOnly = Number(data.metres_only_points) || 0;
+  if ((per_map_quality && per_map_quality.length) || metresOnly) {
     const mqCard = el("div",{class:"card",style:"margin-top:12px"});
     mqCard.appendChild(el("div",{style:"font-weight:700;margin-bottom:8px"},t("Map Calibration Quality")));
     mqCard.appendChild(el("div",{class:"muted",style:"font-size:11px;margin-bottom:8px"},
@@ -892,7 +894,7 @@ function _renderCritics(ctx, container, data) {
     for (const h of [t("Map"),t("Points"),t("Average"),t("Worst")]) {
       tbl.appendChild(el("div",{style:"font-weight:600;color:#94a3b8;font-size:10px;text-transform:uppercase"},h));
     }
-    for (const m of per_map_quality) {
+    for (const m of per_map_quality || []) {
       // Thresholds in metres, matching CRITIC_*_ERROR_M in const.py.
       const errM = m.mean_error_m;
       const errColor = errM == null ? "#94a3b8" :
@@ -906,7 +908,12 @@ function _renderCritics(ctx, container, data) {
         m.max_error_m != null ? `${m.max_error_m.toFixed(2)}m` : "\u2014"
       ));
     }
-    mqCard.appendChild(tbl);
+    if (per_map_quality && per_map_quality.length) mqCard.appendChild(tbl);
+    if (metresOnly) {
+      mqCard.appendChild(el("div",{class:"muted","data-metres-only":String(metresOnly),style:"font-size:11px;margin-top:8px;line-height:1.5"},
+        tn(metresOnly, "1 calibration point is kept in metres only, on no plan, so it is in no row here. Calibration → Model shows it on its floor.",
+          "{n} calibration points are kept in metres only, on no plan, so they are in no row here. Calibration → Model shows them on their floors.")));
+    }
     container.appendChild(mqCard);
   }
 

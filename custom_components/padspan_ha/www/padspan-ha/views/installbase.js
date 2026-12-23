@@ -1000,6 +1000,9 @@ const W_EVENT = {
   wizard_la_opened: "3D house setup: opened", wizard_la_finished: "3D house setup: finished",
   menu_more_tools_open: "Opened More tools in the menu",
   cal_results_opened: "Opened Calibration Results",
+  // A floor Calibration could put no point on: the word's meaning changed on 2026-12-22, so each is named for its own.
+  calib_floor_unmeasured: "Calibration: a floor plan with no scale yet (older versions)",
+  calib_floor_no_rooms: "Calibration: a floor with no rooms and no plan with a scale",
   rooms_page_edit: "Rooms page: a colour, ceiling height or split level saved",
 };
 // The walls' learnt correction by class, in bands of dB (telemetry.WALL_FIX_CLASSES and WALL_FIX_BANDS hold the same).

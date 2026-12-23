@@ -19,8 +19,13 @@ nothing, because an unmeasured photo has no scale to fall back to.
 
 from __future__ import annotations
 
+import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
 
 _VIEWS = (
     Path(__file__).resolve().parents[1]
@@ -164,3 +169,43 @@ def test_fabric_scanners_carry_height():
     stack = _STACK_TRANSFORM.read_text(encoding="utf-8", errors="replace")
     assert "abs_z" in stack, "fabricWorldScanners drops the scanner's absolute height"
     assert "m_per_unit" in stack, "fabricWorldScanners drops the world gauge"
+
+
+# ── A point kept in metres only is on its floor's heat maps (2026-12-22) ────
+# A calibration point off every plan's picture is saved in metres alone (no plan), as the robovac's and pinned
+# beacons' points are. The floor heat maps took a point only through its plan, so they left those out: they put
+# one at its metres through the world gauge now, on its floor, at the level of that floor's plans.
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_a_point_kept_in_metres_only_is_on_its_floors_heat_maps(tmp_path):
+    node = shutil.which("node")
+    script = f"const RM = await import({json.dumps(_RADIO_MAP.as_uri())});\n" + r"""
+const ok = (c, m) => { if (!c) { console.error('FAIL ' + m); process.exit(1); } };
+// World units of 10 m; plan A is 10 m by 10 m at the origin, so its fractions are world units.
+const model = { world_gauge: { m_per_unit: 10 }, map_transforms: { A: { origin_x_m: 0, origin_y_m: 0, scale_x_m: 10, scale_y_m: 10 } },
+                rf_barriers_m: [] };
+const floorMaps = [{ id: 'A', floor_id: 'main', stack: { z_level: 0 } }];
+const allMaps = [...floorMaps, { id: 'U', floor_id: 'upper', stack: { z_level: 1 } }];
+const fns = { A: (fx, fy) => [fx, fy] }, w2v = (x, y) => [x, y], wBB = { minX: 0, minY: 0, maxX: 1, maxY: 1 };
+const read = (v) => [{ source: 's1', mean_rssi: v }, { source: 's2', mean_rssi: v - 10 }];
+const onPlan = [[0.2, 0.2, -60], [0.8, 0.2, -65], [0.2, 0.8, -70]].map(([x, y, v]) => ({ map_id: 'A', x_frac: x, y_frac: y, scanner_readings: read(v) }));
+const metresOnly = { map_id: '', x_m: 7, y_m: 7, floor_id: 'main', scanner_readings: read(-75) };
+const elsewhere = { map_id: '', x_m: 3, y_m: 3, floor_id: 'attic', scanner_readings: read(-50) };   // no plan on its floor
+const gone = { map_id: 'deleted', x_m: 4, y_m: 4, floor_id: 'main', x_frac: 0.4, y_frac: 0.4, scanner_readings: read(-50) };
+const svg = RM.floorHeatmapSVG([...onPlan, metresOnly, elsewhere, gone], floorMaps, fns, w2v, wBB, null, allMaps, model);
+const dots = [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="0\.008"/g)].map(m => m[1] + ',' + m[2]);
+ok(dots.length === 4 && dots.includes('0.70000,0.70000') && dots.includes('0.20000,0.20000'), 'heat map dots ' + dots);
+ok(!dots.includes('0.30000,0.30000') && !dots.includes('0.40000,0.40000'), 'only its own floor, only no plan ' + dots);
+// One upstairs at its metres bleeds in a floor away, as a plan's point upstairs does.
+const up = RM.floorHeatmapSVG([...onPlan, { ...metresOnly, floor_id: 'upper' }], floorMaps, fns, w2v, wBB, null, allMaps, model);
+ok([...up.matchAll(/r="0\.008"/g)].length === 4 && up.includes('>-85</text>'), 'a floor away, attenuated');
+// The distortion map needs four points: three on the plan and one in metres only make four.
+ok(RM.floorDistortionSVG(onPlan, floorMaps, fns, w2v, wBB, allMaps, model) === '', 'three are too few');
+ok(RM.floorDistortionSVG([...onPlan, metresOnly], floorMaps, fns, w2v, wBB, allMaps, model).length > 100, 'four draw');
+// No world gauge: nothing to put a point on no plan through, so it is left out, as before.
+ok([...RM.floorHeatmapSVG([...onPlan, metresOnly], floorMaps, fns, w2v, wBB, null, allMaps, {}).matchAll(/r="0\.008"/g)].length === 3, 'no gauge');
+console.log('ok');
+"""
+    (tmp_path / "run.mjs").write_text(script, encoding="utf-8")
+    r = subprocess.run([node, str(tmp_path / "run.mjs")], capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert r.returncode == 0 and "ok" in r.stdout, r.stderr[-3000:] + r.stdout[-1000:]
