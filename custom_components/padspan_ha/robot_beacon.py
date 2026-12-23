@@ -1910,12 +1910,13 @@ class BeaconEngine:
         stairs = self._stairs(fl)
         reached = {(int(c[0]), int(c[1])) for c in (man.get("reached") or {}).get(fl, [])}
         cands = P.candidates(fl, reached, rooms_flat, _dock_xy(lk), stairs, innermost_on(self.hass))
+        data, outings, answers = S.split(await store.async_records())
+        # After the last wait: a switch changed during it (another robovac's async_set dropping this plan) is in the
+        # plan stored here. A survey cell set aside (survey_kept) is no cell to pause at either: its readings are points.
         cells = (man.get("survey") or {}).get(fl) or []
         survey = self.survey_kept(cells, fl)
-        # A survey cell set aside (survey_kept) is no cell to pause at either: the readings there are points now.
         aside = self._aside(cells, fl)
         area = [c for c in cands if (not o["rooms"] or c["room"] in o["rooms"]) and c["id"] not in aside]
-        data, outings, answers = S.split(await store.async_records())
         wob = S.wobble_m([r for r in data if self._ours(r)]).get(self._rid())
         o["moved_m"] = min(MOVED_MAX_M, max(MOVED_IN_PAUSE_M, MOVED_WOBBLE_X * wob)) if wob else MOVED_IN_PAUSE_M
         recs_xy = [[r["truth"]["x_m"], r["truth"]["y_m"]] for r in data

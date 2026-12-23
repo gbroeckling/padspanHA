@@ -1110,6 +1110,25 @@ async def test_a_reference_read_by_a_kept_cell_is_stamped_there_when_the_program
     assert [(x["stream"], x["cell"]) for x in second] == [("reference", PANTRY_CELL)]
 
 
+async def test_a_switch_changed_while_the_plan_waits_is_in_the_plan_it_stores(rig, monkeypatch):
+    """Another robovac's switch, say, turned on while this clean's plan waits for the records: the plan stored after
+    the wait sets the Pantry's cell aside (it was worked out before the wait, and stored the old survey)."""
+    rig.cfg["small_rooms"] = False
+    rig.store.data["survey"] = {FLOOR: [_cell(PANTRY_CELL, "Pantry", 1), _cell(KITCHEN_CELL, "Kitchen", 2)]}
+    await _clean(rig, 2)
+    o = rig.eng.o
+    real = rig.store.async_records
+
+    async def records(*a, **kw):
+        rig.cfg["small_rooms"] = True
+        o["plan"] = None
+        return await real(*a, **kw)
+    monkeypatch.setattr(rig.store, "async_records", records)
+    o["plan"] = None
+    plan = await rig.eng._plan_ctx(o, rig.lk)
+    assert [c["id"] for c in plan["survey"]] == [KITCHEN_CELL] and PANTRY_CELL not in plan["by_id"]
+
+
 # ── after a restart ─────────────────────────────────────────────────────────────────────────────────────────────
 
 async def test_a_clean_cut_by_a_restart_still_gives_its_room_reading_its_point(rig):
