@@ -510,6 +510,24 @@ const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vect
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _white = new THREE.Color(1, 1, 1);
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+/** What some piece of work was last done from, as a list of numbers: begin(), put() each, then changed() says whether
+ *  they differ from the last time (and keeps them). Kept between frames, so a frame that checks makes no garbage. */
+function changeKey(){
+  let now = new Float64Array(256), was = new Float64Array(256), n = 0, wasN = -1;
+  return {
+    begin(){ n = 0; },
+    put(v){ if (n === now.length) { const a = new Float64Array(n * 2); a.set(now); now = a; } now[n++] = v; },
+    putMatrix(m){ const e = m.elements; for (let i = 0; i < 16; i++) this.put(e[i]); },
+    changed(){
+      let same = n === wasN;
+      for (let i = 0; same && i < n; i++) same = now[i] === was[i];
+      if (same) return false;
+      const t = was; was = now; now = t; wasN = n;
+      return true;
+    },
+    forget(){ wasN = -1; },
+  };
+}
 function compose(x, y, z, yaw, sx, sy, sz){
   _q.setFromAxisAngle(Y_AXIS, yaw); _p.set(x, y, z); _s.set(sx, sy, sz);
   return _m.compose(_p, _q, _s);
@@ -887,7 +905,7 @@ function createSlot(slotKey){
     layer = null; furnishP = null; topCb = null; plansP = null;
     for (const o of observers) { try { o(); } catch (_) { /* gone */ } }
     observers = [];
-    disposeList(shellRes); disposeList(lightRes); disposeList(sensorRes); disposeList(audioRes);
+    disposeList(shellRes); disposeList(lightRes); disposeList(sensorRes); disposeList(audioRes); letGo(true);
     shellRes = []; lightRes = []; sensorRes = []; audioRes = []; audioUi = []; audioKey = null;
     // three.js gives every sprite (a readout, a room's name) one geometry for
     // the whole page, and each renderer that drew one hangs a listener on it
@@ -937,6 +955,22 @@ function createSlot(slotKey){
   const guard = (fn) => function(...a){ try { return fn.apply(this, a); } catch (e) { failOn("guard", e); return undefined; } };
   function disposeList(list){
     for (const r of list || []) { try { r.dispose(); } catch (_) { /* best effort */ } }
+  }
+  // What a rebuild throws away (a floor chosen, All again, a light added) is let go only once the new house has been
+  // drawn (frame): three.js deletes a GPU program when the last material using it goes, so letting the old ones go
+  // first made the new house compile the same programs again (12 a floor switch, a freeze of up to half a second).
+  // Drawn first, the new materials take the programs over. Its materials (small; the geometries and pictures go at
+  // once) are kept one rebuild longer, so going back (All, then a floor, then All) finds the programs only the other
+  // view uses still there. teardown (all) lets go of everything at once.
+  let retired = [], held = [];
+  function retire(list){ for (const r of list || []) retired.push(r); }
+  function letGo(all = false){
+    if (!retired.length && !all) return;
+    const was = retired;
+    retired = [];
+    disposeList(held);
+    held = all ? [] : was.filter(r => r && r.isMaterial);
+    disposeList(all ? was : was.filter(r => !(r && r.isMaterial)));
   }
 
   // ── start: WebGL or nothing ───────────────────────────────────────────────
@@ -1753,6 +1787,7 @@ function createSlot(slotKey){
     renderer = new THREE.WebGLRenderer({ canvas, context: gl });
     renderer.setClearColor(BG, 1);
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = false;                   // drawn again only when it can have changed (shadowsNow)
     // Lost: three.js has already asked the browser for it back (its own listener, added first, calls preventDefault).
     // Nothing is drawn until then; the clear colour, which three.js sets anew, is kept to be put back.
     startedAt = performance.now();
@@ -1767,6 +1802,7 @@ function createSlot(slotKey){
     const onRestored = guard(() => {
       if (!lost || failed) return;
       renderer.setClearColor(lost.clear, lost.alpha);
+      shadowKey.forget();                                    // the shadow map's picture went with the context
       lost = null;
       quality.last = 0; quality.t0 = 0; quality.intervals = [];
       requestRender();
@@ -1785,6 +1821,7 @@ function createSlot(slotKey){
     scene = new THREE.Scene();
     scene.background = new THREE.Color(BG);
     scene.fog = new THREE.Fog(BG, 140, 420);
+    scene.onBeforeRender = shadowsNow;                       // three.js calls it with the house's matrices up to date
     camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 700);
     makeShared();
     hemi = new THREE.HemisphereLight(0xe6edf6, 0x3a342c, 1.6);
@@ -1845,11 +1882,11 @@ function createSlot(slotKey){
       canonAt: (fid, x, y) => (house && house.canonAt ? house.canonAt(fid, x, y) : (house && house.canon ? house.canon(fid) : String(fid))),
       quality: () => (profileOf().pbr ? "high" : "low"), floorAbove,
       fadeOf: TRAILS ? TRAILS.fadeOf : null, colourOf: TRAILS ? TRAILS.trailColour : null }) : null;
-    marks = MARKS ? MARKS.createMarkLayer({ THREE, quality: () => (profileOf().pbr ? "high" : "low") }) : null;
+    marks = MARKS ? MARKS.createMarkLayer({ THREE, quality: () => (profileOf().pbr ? "high" : "low"), retire }) : null;
     // Under the roof while it shows is hidden too (a marker, a code).
     const hidden = (v) => blocked(v) || !!(storeyL && storeyL.hides(v.x, v.z, v.y));
     codes = MARKS ? MARKS.createCodeLayer({ THREE, behind: hidden }) : null;
-    motionL = MOTION ? MOTION.createMotionLayer({ THREE, quality: () => (profileOf().pbr ? "high" : "low"), behind: hidden,
+    motionL = MOTION ? MOTION.createMotionLayer({ THREE, quality: () => (profileOf().pbr ? "high" : "low"), behind: hidden, retire,
       dim: (eid) => dimOf(eid), dimK: MARKS ? MARKS.DIM_K : 0.22, floorAbove,
       bare: (F, room) => { const i = F.rooms.indexOf(room); return F.bare && i >= 0 ? F.bare[i] : 0; },
       built: () => { if (raisedL) raisedL.forget(); },
@@ -1964,8 +2001,12 @@ function createSlot(slotKey){
       ringGeo: new THREE.RingGeometry(0.93, 1, 48).rotateX(-Math.PI / 2),
       barsTex: barsTexture(),
       poolGeo: new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2),
+      // Every flat see-through surface seen from both sides (a pool, a wash, a ring, paving, a finish, the contact
+      // shade, a tint, a mark; in every module) is drawn once: forceSinglePass. Otherwise three.js draws such a
+      // material twice a frame, back faces then front, working out its GPU settings each time; that order matters
+      // only inside a closed shape (the storey's shell, live_aboard_storey.js, keeps it). Same picture.
       poolMat: new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }),
+        side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }),
       haloMats: {},
       // A wash: a quad from its line (y = 0) out to y = 1.
       washGeo: new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0),
@@ -1974,7 +2015,7 @@ function createSlot(slotKey){
     };
     for (const [k, map] of [["fade", washTexture(false)], ["scallop", washTexture(true)], ["round", glowTex]]) {
       shared.washMats[k] = new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+        side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
     }
     for (const k of Object.keys(HALO)) {
       shared.haloMats[k] = new THREE.PointsMaterial({ size: HALO[k] / Math.tan(FOV / 2 * D2R), map: glowTex, vertexColors: true,
@@ -2033,7 +2074,7 @@ function createSlot(slotKey){
   function floorMarkMat(){
     return shared.floorMark || (shared.floorMark = { geo: new THREE.RingGeometry(0.55, 1, 24).rotateX(-Math.PI / 2),
       mat: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide,
-                                         polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }) });
+                                         forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }) });
   }
   /** The paving's joints and texture: one small repeating picture made here
    *  (nothing downloaded), clear but for a thin line along two edges of each
@@ -2050,7 +2091,7 @@ function createSlot(slotKey){
     const t = new THREE.CanvasTexture(c);
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
     return (shared.pavingMat = new THREE.MeshLambertMaterial({ map: t, color: SURF.PAVER_JOINT, transparent: true, depthWrite: false,
-      side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -3 }));
+      side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -3 }));
   }
   /** A floor material's lines (live_aboard_finish.js MATERIALS), drawn here in
    *  code like the paving's, no picture fetched: clear but for its joints in
@@ -2081,7 +2122,7 @@ function createSlot(slotKey){
     const t = new THREE.CanvasTexture(c);
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
     return (shared[key] = new THREE.MeshLambertMaterial({ map: t, color: M.joint, transparent: true, depthWrite: false,
-      side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -3 }));
+      side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -3 }));
   }
   /** A painted wall's two colours as its box takes them (HOUSE.wallElements'
    *  pos, neg, out; front: the box's +z face is on the wall's normal side):
@@ -2117,7 +2158,7 @@ function createSlot(slotKey){
     if (use && !use.pressing) use.clear();            // what it marked is gone
     for (const F of floorsUi) scene.remove(F.group);
     if (ground) { scene.remove(ground); scene.remove(gridLines); ground = null; gridLines = null; }
-    disposeList(shellRes); shellRes = [];
+    retire(shellRes); shellRes = [];
     clearLights();
     floorsUi = [];
   }
@@ -2314,7 +2355,7 @@ function createSlot(slotKey){
         const eg = edgeRibbons(per.rooms, fl.elev + 0.012, atlas);
         if (eg) {
           const edgeMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthWrite: false,
-                                                        side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 });
+                                                        side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 });
           shellRes.push(eg, edgeMat);
           F.edges = new THREE.Mesh(eg, edgeMat);
           F.edges.visible = false;
@@ -2787,7 +2828,7 @@ function createSlot(slotKey){
     g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(idx);
     const m = new THREE.MeshBasicMaterial({ color: 0x000000, map: shared.aoTex, transparent: true, depthWrite: false,
-      side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+      side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
     shellRes.push(g, m);
     const mesh = new THREE.Mesh(g, m);
     mesh.renderOrder = 1;
@@ -3047,7 +3088,7 @@ function createSlot(slotKey){
   // ── the lights ────────────────────────────────────────────────────────────
   function clearLights(){
     for (const F of floorsUi) { if (F.lightGroup) F.group.remove(F.lightGroup); F.lightGroup = null; for (const P of F.pieces) P.lights = []; }
-    disposeList(lightRes); lightRes = [];
+    retire(lightRes); lightRes = [];
     lights = [];
   }
   function buildLights(h){
@@ -3444,7 +3485,7 @@ function createSlot(slotKey){
   // by its type (deviceZ — part C's 3D file replaces it per device).
   function clearSensors(){
     for (const F of floorsUi) { if (F.sensorGroup) F.group.remove(F.sensorGroup); F.sensorGroup = null; }
-    disposeList(sensorRes); sensorRes = [];
+    retire(sensorRes); sensorRes = [];
     sensorsUi = []; tints = []; readouts = []; chips = []; heats = [];
     if (motionL) motionL.clear();
   }
@@ -3511,7 +3552,7 @@ function createSlot(slotKey){
     const geo = new THREE.ShapeGeometry(new THREE.Shape(room.pts.map(p => new THREE.Vector2(p[0], p[1]))));
     geo.rotateX(Math.PI / 2).translate(0, F.fl.elev + 0.007, 0);
     const mat = new THREE.MeshBasicMaterial({ color: "#22c55e", transparent: true, opacity: HEAT_A, depthWrite: false, side: THREE.DoubleSide,
-      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+      forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.renderOrder = 1;
     mesh.visible = false;
@@ -3553,7 +3594,7 @@ function createSlot(slotKey){
     geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
     geo.rotateX(Math.PI / 2).translate(0, y, 0);                       // plan (x, y) -> world (x, ·, y)
     sensorRes.push(geo);
-    const flat = { transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true,
+    const flat = { transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true,
                    polygonOffsetFactor: -1, polygonOffsetUnits: -3 };
     T.fillMat = new THREE.MeshBasicMaterial({ ...flat, color: SENSOR_ON });
     const fill = new THREE.Mesh(geo, T.fillMat);
@@ -3802,21 +3843,40 @@ function createSlot(slotKey){
   }
   /** The names (and each room's chip under its name) for camera `c` over a view `H` px high. */
   const _v2 = new THREE.Vector3();
+  // Whether a name is behind a wall or under a floor (its ray, and Explode's search of its room's corners) is worked
+  // out only for a name that could show, or whose readout chip or speaker badge could, and kept until what decides it
+  // changes (namesNow: the eye, the walls standing, the floors shown, the roof, Explode, a rebuild). A frame drawn for
+  // rain, a fan or a pulse, or at whole-house level (no names), casts no ray.
+  const namesKey = changeKey();
+  let namesGen = 0;
+  function namesNow(c){
+    namesKey.begin();
+    namesKey.put(c.position.x); namesKey.put(c.position.y); namesKey.put(c.position.z);
+    namesKey.put(work.shells); namesKey.put(explodeGap()); namesKey.put(storeyL && storeyL.covering ? 1 : 0);
+    for (const F of floorsUi) {
+      namesKey.put(F.group.visible ? 1 : 0); namesKey.put(F.tiles && F.tiles.visible ? 1 : 0);
+      namesKey.put(F.solid ? F.solid.instanceMatrix.version : -1); namesKey.put(F.solid ? F.solid.count : -1);
+    }
+    if (namesKey.changed()) namesGen++;
+    return namesGen;
+  }
   function sizeNames(c, H){
     const xGapNow = explodeGap();
     const persp = !!c.isPerspectiveCamera, k = persp ? 2 * Math.tan((c.fov || FOV) / 2 * D2R) / H : (c.top - c.bottom) / H;   // (walking: a wider view)
     const mppAt = (v) => (persp ? c.position.distanceTo(v) * k : k);           // metres per px there
+    const gen = persp ? namesNow(c) : -1;
     // Drawn over the fixtures, a name must still not show through a wall
     // standing in front of it or a floor above it: one ray from the eye.
     // A split level's own floor never hides its names with its floor (open
     // over a sunken room), nor with its walls round the level's own rooms (a
     // sunken garage's name stands just under Main's floor, among them); the
     // floor's other walls still do (2026-10-29).
-    const walled = persp ? floorsUi.filter(G => G.group.visible && G.solid) : [];
-    const above = (F) => (persp ? walled.filter(G => G.fl.id !== F.fl.parent).map(G => G.solid)
+    let walledNow = null;
+    const walled = () => walledNow || (walledNow = floorsUi.filter(G => G.group.visible && G.solid));
+    const above = (F) => (persp ? walled().filter(G => G.fl.id !== F.fl.parent).map(G => G.solid)
       .concat(floorsUi.filter(G => G !== F && G.group.visible && !G.fl.outdoor && G.tiles
                               && G.fl.elev > F.fl.elev + 0.5 && G.fl.id !== F.fl.parent).map(G => G.tiles)) : []);
-    const parentWalls = (F) => (persp && F && F.fl.parent ? walled.filter(G => G.fl.id === F.fl.parent).map(G => G.solid) : []);
+    const parentWalls = (F) => (persp && F && F.fl.parent ? walled().filter(G => G.fl.id === F.fl.parent).map(G => G.solid) : []);
     const ownEdge = (F, x, y) => F.rooms.some(r => Array.isArray(r.pts) && r.pts.some((a, i) => {
       const b = r.pts[(i + 1) % r.pts.length];
       return HOUSE.segDist(x, y, a[0], a[1], b[0], b[1])[0] <= OWN_WALL_M;
@@ -3831,26 +3891,40 @@ function createSlot(slotKey){
       if (occ.length && _hit.intersectObjects(occ, false).length > 0) return true;
       return pw.length > 0 && _hit.intersectObjects(pw, false).some(hp => !ownEdge(F, hp.point.x, hp.point.z));
     };
-    const wallK = wallUiOf(root);
+    const wallK = wallUiOf(root), can = !quiet && level !== "house", names = shownHere("room_names");
+    // What hangs on each name: its readout chip (1), its speaker badge (2).
+    for (const F of floorsUi) for (const l of F.labels) l.userData.hangs = 0;
+    for (const C of chips) if (C.label && C.parts) C.label.userData.hangs |= 1;
+    for (const sp of audioUi) sp.userData.label.userData.hangs |= 2;
     for (const F of floorsUi) {
       if (!F.group.visible) continue;
-      const occ = above(F);
+      let occ = null;
       F.labels.forEach((lbl, li) => {
         const u = lbl.userData;
         if (!u.home) u.home = lbl.position.clone();
         lbl.position.copy(u.home);
         const mpp = mppAt(lbl.position), roomPx = u.ext / mpp;
         const letters = Math.max(NAME_PX[0] * wallK, Math.min(NAME_PX[1] * wallK, roomPx / 9)), hPx = letters / u.letters, wPx = hPx * u.aspect;
-        if (persp) u.behind = !u.covered && (underRoof(F, lbl.position) || behind(lbl.position, occ, F));
-        // Exploded, a storey above can hang over a room's middle while the
-        // rest of it shows: the name moves toward a corner that is in view.
-        if (persp && u.behind && xGapNow && F.rooms[li]) {
-          for (const q of F.rooms[li].pts) {
-            _v2.set(u.home.x + (q[0] - u.home.x) * 0.55, u.home.y, u.home.z + (q[1] - u.home.z) * 0.55);
-            if (!underRoof(F, _v2) && !behind(_v2, occ, F)) { lbl.position.copy(_v2); u.behind = false; break; }
-          }
+        const fits = wPx - 28 * hPx / 68 <= roomPx * 1.15;
+        if (persp) {
+          const test = !u.covered && ((u.hangs & 2) || (can && ((u.hangs & 1) || (names && fits))));
+          if (test && u.seen !== gen) {
+            if (!occ) occ = above(F);
+            u.hid = underRoof(F, lbl.position) || behind(lbl.position, occ, F);
+            // Exploded, a storey above can hang over a room's middle while the
+            // rest of it shows: the name moves toward a corner that is in view.
+            if (u.hid && xGapNow && F.rooms[li]) {
+              for (const q of F.rooms[li].pts) {
+                _v2.set(u.home.x + (q[0] - u.home.x) * 0.55, u.home.y, u.home.z + (q[1] - u.home.z) * 0.55);
+                if (!underRoof(F, _v2) && !behind(_v2, occ, F)) { lbl.position.copy(_v2); u.hid = false; break; }
+              }
+            }
+            (u.spot || (u.spot = new THREE.Vector3())).copy(lbl.position);
+            u.seen = gen;
+          } else if (test) lbl.position.copy(u.spot);
+          u.behind = test && u.hid;
         }
-        lbl.visible = !quiet && level !== "house" && shownHere("room_names") && !u.covered && !(persp && u.behind) && wPx - 28 * hPx / 68 <= roomPx * 1.15;   // the plan: no wall stands in front
+        lbl.visible = can && names && !u.covered && !(persp && u.behind) && fits;   // the plan: no wall stands in front
         // A room open: the other rooms' names fade with their floors.
         const op = (u.op ?? 1) * (level === "room" && !isOpen(F, li) ? ROOM_FADE : 1);
         if (lbl.material.opacity !== op) lbl.material.opacity = op;
@@ -3867,7 +3941,16 @@ function createSlot(slotKey){
       C.sprite.scale.set(hPx * READ_W / READ_C * k, hPx * k, 1);
       C.px = hPx;
       centreChip(C);
-      if (persp && !C.label) C.behind = underRoof(C.F, C.sprite.position) || behind(C.sprite.position, above(C.F), C.F);
+      if (persp && !C.label) {
+        // Its own spot, tested only while it could show, again once that spot or what decides it changes.
+        const test = can && !!C.parts;
+        if (test && (C.seen !== gen || !C.spot.equals(C.sprite.position))) {
+          C.hid = underRoof(C.F, C.sprite.position) || behind(C.sprite.position, above(C.F), C.F);
+          (C.spot || (C.spot = new THREE.Vector3())).copy(C.sprite.position);
+          C.seen = gen;
+        }
+        C.behind = test && C.hid;
+      }
       C.sprite.visible = !quiet && level !== "house" && !!C.parts && !(C.label ? C.label.userData.covered || (persp && C.label.userData.behind) : persp && C.behind);
       // A room open: the other rooms' readouts fade (over what the class chips leave of them).
       C.fk = level === "room" && !(openRoom && C.F === openRoom.F && C.room === openRoom.r) ? ROOM_FADE : 1;
@@ -4293,6 +4376,32 @@ function createSlot(slotKey){
     const px = profileOf().dpr !== "device" || wallCapped ? WALL_PX : wallMoves && wallMoving() ? WALL_MOVE_PX : 0;
     return px ? Math.max(0.5, Math.min(profileDpr, Math.sqrt(px / (w * h)))) : profileDpr;
   }
+  // The sun's shadow map is drawn again only on a frame where something it is made from differs from the frame it
+  // was last drawn on: each shadow caster shown (which, where, its material, its geometry, a batch's instances), the
+  // sun and its shadow box, and the shadow settings. A door swinging, a fan turning, a person walking, a vacuum going round,
+  // furniture, a rebuild, Cut, the floors shown, a sun step, the roof, a profile change or Studio's shadow type each
+  // draw it again, with no list of triggers to keep up; a frame drawn for rain, a pulse or a turn of the view never
+  // does (the shadow box fits the house, not the camera: placeSun). Before, it was drawn again on every frame.
+  const shadowKey = changeKey();
+  const putCaster = (o) => {
+    if (!o.castShadow || !(o.isMesh || o.isLine || o.isPoints)) return;
+    shadowKey.put(o.id); shadowKey.putMatrix(o.matrixWorld);
+    const g = o.geometry, pos = g && g.attributes.position;
+    shadowKey.put(g ? g.id : -1); shadowKey.put(pos ? pos.version : -1);
+    if (o.isInstancedMesh) { shadowKey.put(o.count); shadowKey.put(o.instanceMatrix.version); }
+    // Which material, not its version: a see-through one drawn in two passes (the roof) bumps that every frame.
+    const m = o.material;
+    if (Array.isArray(m)) for (let i = 0; i < m.length; i++) { shadowKey.put(m[i].id); shadowKey.put(m[i].visible ? 1 : 0); }
+    else if (m) { shadowKey.put(m.id); shadowKey.put(m.visible ? 1 : 0); }
+  };
+  function shadowsNow(){
+    const sm = renderer.shadowMap;
+    shadowKey.begin();
+    shadowKey.put(sm.enabled ? 1 : 0); shadowKey.put(sm.type); shadowKey.put(sun.castShadow ? 1 : 0);
+    shadowKey.putMatrix(sun.matrixWorld); shadowKey.putMatrix(sun.target.matrixWorld); shadowKey.putMatrix(sun.shadow.camera.projectionMatrix);
+    scene.traverseVisible(putCaster);
+    if (shadowKey.changed()) sm.needsUpdate = true;
+  }
   function applyProfile(name){
     const Q = HOUSE.QUALITY_PROFILES[name];
     if (!Q || !renderer) return;
@@ -4300,6 +4409,8 @@ function createSlot(slotKey){
     renderer.setPixelRatio(ratioFor(root ? root.clientWidth : 0, root ? root.clientHeight : 0));
     renderer.shadowMap.enabled = !!Q.shadows;
     sun.castShadow = !!Q.shadows;
+    // No shadows (Low): their map's GPU memory goes too; three.js makes it again when they come back.
+    if (!Q.shadows && sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
     lampPool.forEach((l, i) => { l.visible = i < Q.lamps; });
     scene.traverse((o) => {
       if (o.userData && o.userData.spec) o.material = mat(o.userData.spec);
@@ -5591,6 +5702,7 @@ function createSlot(slotKey){
         renderer.setScissorTest(false);
         renderer.setViewport(0, 0, drawnW, drawnH);
       }
+      letGo();                                               // the house drawn: what a rebuild threw away can go
       paintCompass();
       if (use) { if (rehoverDue) { rehoverDue = false; use.rehover(); } use.layout(); }
       if (editor) editor.layout();
@@ -6062,7 +6174,7 @@ function createSlot(slotKey){
   const AUDIO_PX = 64, AUDIO_D = 1.1;   // its canvas; on screen a little taller than a readout chip's pill
   function clearAudio(){
     for (const sp of audioUi) if (sp.parent) sp.parent.remove(sp);
-    disposeList(audioRes);
+    retire(audioRes);
     audioRes = []; audioUi = []; audioKey = null;
   }
   function speakerTexture(color, look, made){
@@ -6215,7 +6327,7 @@ function createSlot(slotKey){
     const line = new THREE.Line(lg, lm);
     const rg = new THREE.RingGeometry(0.08, 0.13, 32).rotateX(-Math.PI / 2);
     const rm = new THREE.MeshBasicMaterial({ color: "#fbbf24", transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide,
-      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 });
+      forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 });
     const ring = new THREE.Mesh(rg, rm);
     line.renderOrder = 4; ring.renderOrder = 4; line.frustumCulled = false;
     line.visible = false; ring.visible = false;
@@ -6533,7 +6645,7 @@ function createSlot(slotKey){
     const w = WEATHER && p.weather3d !== false && p.weather && p.weather.settings ? p.weather : null;
     if (!w) { if (wx) { wx.dispose(); wx = null; requestRender(); } return; }
     try {
-      if (!wx) wx = WEATHER.createWeather(THREE, { scene, renderer, camera, shell: rainShell });
+      if (!wx) wx = WEATHER.createWeather(THREE, { scene, renderer, camera, shell: rainShell, retire });
       const changed = wx.update({ settings: w.settings, states: w.states, entities: w.entities, telemetry: w.telemetry,
         // What falls: the flat Atlas's colour for the Showcase theme this view
         // wears (Classic: white), or the look's own where that would not show

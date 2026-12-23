@@ -346,9 +346,11 @@ function reducedMotion(){
   catch (_) { return false; }
 }
 
-/** The weather in one 3D view. host = {scene, renderer, camera, shell?}:
+/** The weather in one 3D view. host = {scene, renderer, camera, shell?, retire?}:
  *  the view's own; shell() → {roof, down}: the roof showing and closing the
- *  house (not over floors pulled apart), every wall down. update() at each poll, tick(t) on each frame the view draws,
+ *  house (not over floors pulled apart), every wall down; retire(list): what a
+ *  layer built again (or faded out) throws away, let go by the view once it has
+ *  drawn again, so the GPU programs carry over. update() at each poll, tick(t) on each frame the view draws,
  *  frameMs() for its live clock, dispose() when it goes. Never throws: a
  *  failure is counted (the flat Atlas's closed words) and the view simply
  *  has no weather until it is built again. */
@@ -371,15 +373,19 @@ export function createWeather(THREE, host){
     l.from = still ? to : opAt(l, t); l.to = to; l.t0 = t;
     l.dur = still ? 0 : to > l.from ? (name === "settle" ? SETTLE_MS : FADE_IN_MS) : FADE_OUT_MS;
   }
-  function drop(name){
+  const letGo = (res, now) => {
+    if (!now && typeof host.retire === "function") host.retire(res);
+    else for (const r of res) { try { r.dispose(); } catch (_) { /* best effort */ } }
+  };
+  function drop(name, now = false){
     const l = L[name];
     if (l.obj) { try { host.scene.remove(l.obj); } catch (_) { /* gone with the scene */ } }
-    for (const r of l.res) { try { r.dispose(); } catch (_) { /* best effort */ } }
+    letGo(l.res, now);
     if (l.obj) built--;
     l.obj = null; l.n = 0; l.drawn = 0; l.res = []; l.mats = []; l.caps = null;
-    if (!FALLING.some(n => L[n].obj)) dropMask();
+    if (!FALLING.some(n => L[n].obj)) dropMask(now);
   }
-  function dropAll(){ for (const n of NAMES) drop(n); }
+  function dropAll(now = false){ for (const n of NAMES) drop(n, now); }
 
   // ── building a layer ──────────────────────────────────────────────────────
   const seedOf = (name) => 11 + NAMES.indexOf(name) * 977;
@@ -415,12 +421,12 @@ export function createWeather(THREE, host){
     let mat, obj;
     if (name === "splash") {
       mat = new THREE.ShaderMaterial({ uniforms: u, vertexShader: SPLASH_VS, fragmentShader: SPLASH_FS,
-        transparent: true, depthWrite: false, side: THREE.DoubleSide, ...dry });
+        transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, ...dry });
       obj = new THREE.Mesh(g, mat);
     } else if (spec.kind === "rain") {
       Object.assign(u, { uSpeed: { value: spec.speed }, uLen: { value: spec.len }, uWidth: { value: spec.width }, uMinLen: { value: spec.minLen }, uView: { value: new THREE.Vector2(1, 1) } });
       mat = new THREE.ShaderMaterial({ uniforms: u, vertexShader: RAIN_VS, fragmentShader: FLAT_FS,
-        transparent: true, depthWrite: false, side: THREE.DoubleSide, ...dry });
+        transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, ...dry });
       obj = new THREE.Mesh(g, mat);
     } else {
       Object.assign(u, { uSpeed: { value: spec.speed }, uSize: { value: spec.size }, uSway: { value: spec.sway },
@@ -465,7 +471,7 @@ export function createWeather(THREE, host){
     }
     const decks = (area && area.decks) || [];
     if (decks.length) {
-      const dm = lam({ side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+      const dm = lam({ side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
       // A covered patio's snow only where nothing is over it (its open parts).
       for (const d of decks) for (const P of d.cover ? d.open : [d.pts]) {
         // rotateX(+90°): the plan's (x, y) to the world's (x, z), as the floor tiles are.
@@ -510,7 +516,7 @@ export function createWeather(THREE, host){
     const uv = geo.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));
     res.push(tex, geo);
-    const mesh = new THREE.Mesh(geo, lam({ map: tex, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
+    const mesh = new THREE.Mesh(geo, lam({ map: tex, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
     mesh.renderOrder = 3;
     return mesh;
   }
@@ -577,10 +583,10 @@ export function createWeather(THREE, host){
     if (!mask && FALLING.some(n => L[n].obj)) makeMask(s.low);
     if (mask) mask.obj.visible = !s.roof;
   }
-  function dropMask(){
+  function dropMask(now = false){
     if (!mask) return;
     try { host.scene.remove(mask.obj); } catch (_) { /* gone with the scene */ }
-    for (const r of mask.res) { try { r.dispose(); } catch (_) { /* best effort */ } }
+    letGo(mask.res, now);
     mask = null;
   }
   function build(name){
@@ -695,7 +701,7 @@ export function createWeather(THREE, host){
       }
       return ms;
     },
-    dispose(){ dropAll(); house = null; area = null; areaKey = null; },
+    dispose(){ dropAll(true); house = null; area = null; areaKey = null; },
     get shown(){ return shown; },
     /** For the harness. */
     _state(){

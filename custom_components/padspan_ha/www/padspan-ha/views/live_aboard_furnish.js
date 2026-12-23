@@ -1913,7 +1913,7 @@ export function createFurnish(ctx){
       g.setAttribute("position", new THREE.Float32BufferAttribute(c.flatMap(p => [p[0], 0, p[1]]), 3));
       g.setAttribute("uv", new THREE.Float32BufferAttribute([0, 1, 1, 1, 1, 0, 0, 0], 2));
       g.setIndex([0, 1, 2, 0, 2, 3]);
-      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide,
+      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
         polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
       const mesh = new THREE.Mesh(g, mat);
       mesh.renderOrder = 3;

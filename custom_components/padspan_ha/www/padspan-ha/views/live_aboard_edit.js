@@ -301,9 +301,9 @@ export function createEditor(ctx){
   const lineMat = new THREE.MeshBasicMaterial({ color: COL.window, transparent: true, opacity: 0.62, depthTest: false, depthWrite: false });
   const line = new THREE.Mesh(box, lineMat);
   line.matrixAutoUpdate = false; line.renderOrder = 30; line.visible = false; line.frustumCulled = false;
-  const arcMat = new THREE.MeshBasicMaterial({ color: COL.arc, transparent: true, opacity: 0.9, side: THREE.DoubleSide,
+  const arcMat = new THREE.MeshBasicMaterial({ color: COL.arc, transparent: true, opacity: 0.9, side: THREE.DoubleSide, forceSinglePass: true,
     depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 });
-  const fillMat = new THREE.MeshBasicMaterial({ color: COL.arc, transparent: true, opacity: 0.22, side: THREE.DoubleSide,
+  const fillMat = new THREE.MeshBasicMaterial({ color: COL.arc, transparent: true, opacity: 0.22, side: THREE.DoubleSide, forceSinglePass: true,
     depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 });
   let arcs = [];
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
@@ -1142,9 +1142,13 @@ export function createEditor(ctx){
     ctx.render();
   }
   /** Every frame: the ends, the length and the picked device's ring, where
-   *  they are on screen now. */
+   *  they are on screen now. With no tool open, once all of it is hidden:
+   *  nothing (no layout read, no style written, each frame). */
+  let laidOut = true;
   function layout(){
     const on = active();
+    if (!on && !laidOut) return;
+    laidOut = on;
     if (fur && furnishing()) fur.layout();
     if (strip && stripping()) strip.layout();
     if (planning()) plans.layout();

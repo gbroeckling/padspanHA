@@ -542,7 +542,7 @@ export function createTrackedLayer(ctx){
         disc: new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2),
         discMat: new THREE.MeshBasicMaterial({ color: TAG, transparent: true, opacity: 0.13, depthWrite: false }),
         rim: new THREE.RingGeometry(0.95, 1, 48).rotateX(-Math.PI / 2),
-        rimMat: new THREE.MeshBasicMaterial({ color: TAG, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide }),
+        rimMat: new THREE.MeshBasicMaterial({ color: TAG, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }),
         stemMat: new THREE.LineBasicMaterial({ color: TAG, transparent: true, opacity: 0.55, depthWrite: false }),
       };
     }
@@ -761,7 +761,7 @@ export function createTrackedLayer(ctx){
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 4));
-    if (!trailMat) trailMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    if (!trailMat) trailMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
     const m = new THREE.Mesh(geo, trailMat);
     m.renderOrder = 1; m.name = "trail"; m.userData.trail = true;
     return m;

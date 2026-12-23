@@ -26,18 +26,9 @@ from tests.gfx_browser import gfx, gfx_browser  # noqa: F401  (the shared browse
 # Key: material, blending, texture, vertex colours, polygon offset, object, geometry (gfx_harness.TWO_PASS).
 # Count: distinct materials on the fixture house (3 floors, 7 lights, 5 rooms with a temperature).
 APPROVED = {
-    # The plumb ring under each light (live_aboard.js makePlumb).
-    "MeshBasicMaterial normal nomap novc po-2,-6 Mesh RingGeometry": 7,
-    # Each floor's room outlines (live_aboard.js edgeRibbons' edgeMat).
-    "MeshBasicMaterial normal nomap vc po-2,-6 Mesh BufferGeometry": 3,
-    # Each floor's contact shade (live_aboard.js, shared.aoTex).
-    "MeshBasicMaterial normal map novc po-1,-2 Mesh BufferGeometry": 3,
-    # The lamps' pools and washes (live_aboard.js shared.poolMat / washMats, additive).
-    "MeshBasicMaterial additive map novc po-1,-4 InstancedMesh PlaneGeometry": 1,
-    # The heat map's room tints (live_aboard.js, HEAT_A), one per room with a temperature.
-    "MeshBasicMaterial normal nomap novc po-1,-2 Mesh ShapeGeometry": 5,
-    # Floor finishes chosen in Furnish (live_aboard.js finishMat; paving's pavingMat has the same key).
-    "MeshLambertMaterial normal map novc po-1,-3 Mesh BufferGeometry": 3,
+    # G5 (2026-12-22) drew every flat see-through surface once (forceSinglePass: the pools and washes, the rings, the
+    # room outlines, the contact shade, the heat map's and the motion and air tints, the paving and the floor finishes,
+    # the marks, the rain): what is left is the one closed shape.
     # The storey shell that fades (live_aboard_storey.js): High's, and Low's. It writes depth; the
     # auditor asked for a look before it goes single-pass.
     "MeshStandardMaterial normal nomap vc nopo Mesh BufferGeometry": 1,

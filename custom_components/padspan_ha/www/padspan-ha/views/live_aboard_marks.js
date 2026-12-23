@@ -168,7 +168,8 @@ void main(){
 
 /**
  * ctx = {THREE, quality() ("low" | "high"), behind(v) (is world point v
- *        behind a wall or under a floor showing, from the eye)}
+ *        behind a wall or under a floor showing, from the eye), retire(list)?
+ *        (what a rebuild throws away: the view lets it go once it drew again)}
  */
 export function createMarkLayer(ctx){
   const { THREE } = ctx;
@@ -177,9 +178,12 @@ export function createMarkLayer(ctx){
 
   const shown = (M) => !!(M.F && M.F.group && M.F.group.visible);
   const alarming = (M) => !!(M.look && M.look.alarm);
-  function clear(){
+  // A rebuild hands what it throws away to the view (ctx.retire), which lets it go once the new marks are drawn, so
+  // their GPU programs carry over; dispose() lets go at once.
+  function clear(now = false){
     for (const M of marks) if (M.group && M.group.parent) M.group.parent.remove(M.group);
-    for (const r of res) { try { r.dispose(); } catch (_) { /* best effort */ } }
+    if (!now && typeof ctx.retire === "function") ctx.retire(res);
+    else for (const r of res) { try { r.dispose(); } catch (_) { /* best effort */ } }
     marks = []; res = [];
   }
   function pill(text){
@@ -218,7 +222,7 @@ export function createMarkLayer(ctx){
     const u = { uC: { value: new THREE.Vector2(M.x, M.y) }, uR: { value: r0 }, uN: { value: 1 }, uPh: { value: 0 }, uA: { value: 0 },
                 uTint: { value: TINT }, uK: { value: 1 }, uOn: { value: 0 }, uW: { value: RING_W }, uColor: { value: new THREE.Color(FLOOD_BORDER) } };
     const mat = new THREE.ShaderMaterial({ uniforms: u, vertexShader: RIPPLE_VS, fragmentShader: RIPPLE_FS, transparent: true,
-      depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+      depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
     const floor = new THREE.Mesh(geo, mat);
     floor.renderOrder = 2;
     floor.visible = false;
@@ -399,7 +403,7 @@ export function createMarkLayer(ctx){
         badge: M.badge ? { on: M.badge.sprite.visible, word: M.badge.word, onTop: !M.badge.sprite.material.depthTest } : null }));
     },
     get cls(){ return cls; },
-    dispose(){ clear(); sig = null; },
+    dispose(){ clear(true); sig = null; },
   };
 }
 
@@ -455,7 +459,10 @@ export function createCodeLayer(ctx){
       const want = new Map();
       for (const d of list || []) if (d && d.look && d.F) want.set(d.eid, d);
       let changed = false;
-      for (const eid of [...chips.keys()]) if (!want.has(eid) || chips.get(eid).F !== want.get(eid).F) { drop(eid); changed = true; }
+      // A device still drawn keeps its chip when its floor was built again (a floor chosen, All again): the chip moves
+      // to the new floor below (its picture is its look's, not its floor's), so nothing is drawn or uploaded again and
+      // its GPU program carries over (graphics review item 7).
+      for (const eid of [...chips.keys()]) if (!want.has(eid)) { drop(eid); changed = true; }
       for (const [eid, d] of want) {
         let C = chips.get(eid);
         if (!C) { C = make(eid); chips.set(eid, C); changed = true; }

@@ -666,9 +666,25 @@ export function stairsSignature(pieces){
  * fade(want, now) moves the roof toward shown (or gone) over ROOF_FADE_MS:
  * {moving}; at rest nothing moves, so nothing asks for a frame.
  */
+// The house's storeys as last worked out (houseModel rasterises each one, closes it and traces its outline: the
+// slowest part of a rebuild), by everything they are made from, the last MODELS_KEPT of them: going between All and
+// one floor (Explode on: the floors' heights change) and back finds the one it had (graphics review item 7).
+const MODELS_KEPT = 4;
+const modelKey = (h, cuts) => JSON.stringify([(h.floors || []).map(f => [f.id, f.elev, f.h, f.parent || null, !!f.outdoor]),
+  (h.rooms || []).map(r => [r.floor ? r.floor.id : null, r.h ?? null, !!r.outdoor, r.pts || null]), cuts ? [...cuts] : null]);
 export function createStoreyLayer(ctx){
   const { THREE } = ctx, slabT = num(ctx.slabT) ?? 0.15;
   let model = null, slabs = [], roofs = [], k = null, want = false, last = 0, moving = false, nightK = 0;
+  const models = new Map();
+  const modelOf = (h, cuts) => {
+    const key = modelKey(h, cuts);
+    let m = models.get(key);
+    if (m) models.delete(key);                               // the newest last
+    else m = houseModel(h, cuts);
+    models.set(key, m);
+    if (models.size > MODELS_KEPT) models.delete(models.keys().next().value);
+    return m;
+  };
   const mats = {}, roofCol = new THREE.Color("#6f6660");
   // Readable at night, as the rooms' floors are: the roof keeps a little of its own colour.
   const glow = (m) => { m.emissive.copy(roofCol).multiplyScalar(0.5 * nightK); };
@@ -703,7 +719,7 @@ export function createStoreyLayer(ctx){
     build(h, floorsUi, cuts, look){
       const free = [];
       slabs = []; roofs = [];
-      model = houseModel(h, cuts);
+      model = modelOf(h, cuts);
       const L = look || {};
       const cTop = new THREE.Color(L.slab || "#cfc8b9"), cSide = new THREE.Color(L.slabSide || "#c8b18c");
       const cRoof = new THREE.Color(L.roof || "#6f6660"), cFascia = new THREE.Color(L.fascia || "#e6e0d6");
@@ -820,6 +836,6 @@ export function createStoreyLayer(ctx){
       const s = model && model.storeys.find(q => Math.abs(q.elev - elev) <= 1e-3);
       return !!s && s.shapes.some(sh => inside(x, y, sh.outer) && !sh.holes.some(hh => inside(x, y, hh)));
     },
-    dispose(){ for (const m of Object.values(mats)) m.dispose(); slabs = []; roofs = []; model = null; },
+    dispose(){ for (const m of Object.values(mats)) m.dispose(); slabs = []; roofs = []; model = null; models.clear(); },
   };
 }
