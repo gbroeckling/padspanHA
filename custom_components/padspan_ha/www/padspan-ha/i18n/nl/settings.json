@@ -169,7 +169,7 @@
 },
 "Graphite, Ocean, Dusk and Day come with {what} ({path}). Night, Light and High contrast are in every edition.": "Grafiet, Oceaan, Schemer en Dag horen bij {what} ({path}). Nacht, Licht en Hoog contrast zitten in elke editie.",
 "What everyone signed in to Home Assistant still sees:": "Wat iedereen die bij Home Assistant is aangemeld nog steeds ziet:",
-"Entity unique IDs and device identifiers, made from each device's key: for a phone added by its key (IRK), that key itself; for an iBeacon, its UUID; for another device, its Bluetooth address or PadSpan ID": "Unieke ID's van entiteiten en apparaat-ID's, gemaakt uit de sleutel van elk apparaat: voor een telefoon die met zijn sleutel (IRK) is toegevoegd, die sleutel zelf; voor een iBeacon, zijn UUID; voor een ander apparaat, zijn Bluetooth-adres of PadSpan-ID",
+"Entity unique IDs and device identifiers, which hold each device's PadSpan ID, never its key (such as a phone's IRK)": "Unieke ID's van entiteiten en apparaat-ID's, die de PadSpan-ID van elk apparaat bevatten, nooit zijn sleutel (zoals de IRK van een telefoon)",
 "The device list, which keeps each device's Bluetooth address and PadSpan ID": "De apparatenlijst, die het Bluetooth-adres en de PadSpan-ID van elk apparaat bewaart",
 "A distance sensor for one receiver, named after that receiver, often by its address": "Een afstandssensor voor één ontvanger, genoemd naar die ontvanger, vaak naar zijn adres",
 "A device followed with no name of its own, labelled with its address, which then names its entities": "Een gevolgd apparaat zonder eigen naam, dat zijn adres als naam krijgt, waarnaar dan zijn entiteiten heten",

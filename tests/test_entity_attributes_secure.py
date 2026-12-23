@@ -289,6 +289,22 @@ def test_the_state_is_the_same_either_way(name):
     assert _entity(name, _hass(True)).native_value == _entity(name, _hass(False)).native_value is not None
 
 
+def test_a_distance_sensor_for_one_receiver_is_unavailable_while_it_is_on():
+    """Its state is that receiver's reading turned into metres, so the signal can be worked back out of it (the
+    owner, 2026-12-22): unavailable with the switch on, as before with it off. The room and the distance to the
+    nearest receiver stay available; the press writes it at once (rewrite_all)."""
+    assert _entity("PadSpanScannerDistanceSensor", _hass(True)).available is False
+    for on in (False, None):
+        assert _entity("PadSpanScannerDistanceSensor", _hass(on)).available is True
+    for name in ("PadSpanAreaSensor", "PadSpanDistanceSensor", "PadSpanDeviceTracker"):
+        assert _entity(name, _hass(True)).available is True, name
+    hass = _hass(False)
+    ent = _entity("PadSpanScannerDistanceSensor", hass)
+    assert ent.available is True
+    hass.data[DOMAIN][DATA_SETTINGS].data["enhanced_security"] = True
+    assert ent.available is False
+
+
 def test_the_tracker_s_state_is_the_same_either_way():
     assert _entity("PadSpanDeviceTracker", _hass(True)).state == _entity("PadSpanDeviceTracker", _hass(False)).state == "Kitchen"
 
@@ -397,12 +413,13 @@ def test_the_card_says_what_the_entities_carry_and_what_stays_in_home_assistant(
     card = src[src.index("// ── Enhanced security"):src.index("// ── Help improve PadSpan")]
     assert "in PadSpan's screens everyone else sees where people and things are" in card
     assert "The entities PadSpan makes in Home Assistant, for everyone, automations too: their attributes leave out" in card
-    assert "Their state stays: the room, or a distance" in card
-    # What it leaves as it is, said plainly: the ids from the key (an IRK phone's is its IRK), the device list, the
-    # receivers' sensors, a follow with no name, the history kept, and MQTT and the tags.
+    assert "Their state stays: the room, or the distance to the nearest receiver. A distance sensor for one receiver " \
+           "shows unavailable" in card
+    # What it leaves as it is, said plainly: the ids (the PadSpan ID, never a key), the device list, the receivers'
+    # sensors, a follow with no name, the history kept, and MQTT and the tags.
     for words in ("What everyone signed in to Home Assistant still sees:",
-                  "Entity unique IDs and device identifiers, made from each device's key: for a phone added by its key "
-                  "(IRK), that key itself; for an iBeacon, its UUID",
+                  "Entity unique IDs and device identifiers, which hold each device's PadSpan ID, never its key (such as "
+                  "a phone's IRK)",
                   "The device list, which keeps each device's Bluetooth address and PadSpan ID",
                   "A distance sensor for one receiver, named after that receiver, often by its address",
                   "A device followed with no name of its own, labelled with its address",

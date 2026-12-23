@@ -9,18 +9,36 @@ iBeacon key and its IRK, and naming a device copies the label onto several
 keys. The entity's unique_id came from whichever key happened to poll first,
 so a restart where the other key was fresher created a second set of
 entities (device_tracker.phone_2) and left the first unavailable.
+
+Whichever key it is, the entities are named after the thing's PadSpan ID
+(stable_uid_key), never after the key: Home Assistant shows every unique_id
+and device identifier to everyone signed in, and a key can be a phone's IRK.
+An older version named them after the key; move_to_padspan_ids renames those
+as the device list loads.
 """
 
 from __future__ import annotations
 
+import logging
+import re
 import time
 from typing import Any, Callable
 
 from .const import DATA_DEVICE_REGISTRY, DOMAIN
+from .device_registry import key_padspan_id
 from .quiet_errors import note as _quiet_error
+
+_LOGGER = logging.getLogger(__name__)
 
 # Kinds whose key is already a stable identity, most stable first.
 _PREFERRED = ("irk:", "ibeacon:")
+# A label's entities' unique_ids: padspan_ha__<its id, uid_safe>__<the entity's kind>.
+_LABEL_UID = re.compile(r"padspan_ha__(.+?)__(area|distance|tracker|dist__.+)")
+# A key as uid_safe spells it, for the kinds whose key can be read back from that: an IRK, an iBeacon
+# (uuid:major:minor), an address with or without its "ble:". An entity's key cannot (its id has "_" of its own).
+_SPELT_KEY = re.compile(r"(?i)(irk|ibeacon|ble)_(.+)|[0-9a-f]{2}(?:_[0-9a-f]{2}){5}")
+# A key as a device identifier holds it (an older version's, sensor.py device_info).
+_KEY = re.compile(r"(?i)(?:irk|ibeacon|ble|entity):.+|[0-9a-f]{2}(?::[0-9a-f]{2}){5}")
 # How long entity creation waits for PadSpan's device list to load: before
 # it loads, a plain-address device is named after its address instead of its
 # saved id, and that unique_id sticks.
@@ -58,6 +76,124 @@ def kept_device_info(hass: Any, platform: str, unique_id: str, uid: str,
 
 def uid_safe(text: str) -> str:
     return text.replace(":", "_").replace(" ", "_").replace("/", "_")
+
+
+def stable_uid_key(hass: Any, key: str, obj: dict[str, Any]) -> str:
+    """The id a label's entities and their device are named after: the thing's saved PadSpan ID. One not saved yet
+    (named by the Companion app's steps, say, which the next start saves) has the ID worked out from its key, from its
+    canonical id for a rotating address (device_registry.key_padspan_id), the same at every start. Never the key
+    itself (see the top); the next start renames one named after a worked-out ID once it is saved."""
+    dev_reg = hass.data.get(DOMAIN, {}).get(DATA_DEVICE_REGISTRY)
+    if dev_reg:
+        # The obj's padspan_id may be an unsaved one, from an address it rotates away from: only a saved one names.
+        for pid in (obj.get("padspan_id"), dev_reg.resolve(key)):
+            if pid and dev_reg.get(pid):
+                return str(pid)
+    return key_padspan_id(str(obj.get("canonical_id") or key))
+
+
+def _saved_spellings(dev_reg: Any) -> dict[str, str]:
+    """{spelling, lower case: saved PadSpan ID} for every key the device list holds, as an entity's unique_id spells
+    it (uid_safe) and as a device identifier holds it, and for the ID worked out from it (what an unsaved thing's
+    entities were named after); a saved ID is itself."""
+    out: dict[str, str] = {}
+    for key in dev_reg.index_keys():
+        pid = dev_reg.resolve(key)
+        if pid and dev_reg.get(pid):
+            for spelt in (uid_safe(key), key, key_padspan_id(key)):
+                out[spelt.lower()] = pid
+    for pid in dev_reg.all_devices():
+        out[str(pid).lower()] = str(pid)
+    return out
+
+
+def _padspan_id_for(saved: dict[str, str], spelt: str) -> str | None:
+    """The PadSpan ID a label's entity spelt `spelt` in its unique_id goes by now: its key's saved one, else (a
+    thing PadSpan no longer saves) the one worked out from the key, as stable_uid_key names it. None for a spelling
+    no key can be read back from."""
+    pid = saved.get(spelt.lower())
+    if pid:
+        return pid
+    m = _SPELT_KEY.fullmatch(spelt)
+    if not m:
+        return None
+    key = f"{m[1]}:{m[2].replace('_', ':')}" if m[1] else spelt.replace("_", ":")
+    return saved.get(key.lower()) or key_padspan_id(key)
+
+
+def move_to_padspan_ids(hass: Any, dev_reg: Any) -> dict[str, int]:
+    """Each label entity's unique_id, and its device's identifiers, under the thing's PadSpan ID where an older
+    version named them after its key (a phone's IRK, an iBeacon's id, an address), or after an ID worked out before
+    the thing was saved. Every house, at every start, as the device list loads and before it is handed to the
+    platforms (registry_ready), so no entity is made beside its old one. A second run finds nothing to do.
+
+    Only those ids change. The entity_id stays, and with it its name, icon, area, hidden or disabled state, every
+    other customisation and the history Home Assistant recorded under it. An entity running already (made in a start
+    where the device list was late) is left for the next start.
+
+    Two entries for one thing's same entity: an older version run after this one named a NEW one after the key
+    beside the renamed one (device_tracker.phone_2), or the thing was named twice long ago. The one on the PadSpan ID
+    already stays the thing's entity (it is the one this version runs), else the one with the shortest entity_id (as
+    pick_uid_key keeps it, the one without a number at its end). Nothing is deleted: each other one keeps its entity_id
+    and takes the PadSpan ID with a number after it (padspan_ha__ps_..__tracker__2), no longer provided, as before. A
+    device whose PadSpan ID another device holds already loses only its key, and keeps that when it has no other id.
+
+    Returns the counts: entities renamed, entities set aside, devices changed, devices left with their key."""
+    from homeassistant.helpers import device_registry as dr  # noqa: PLC0415
+    from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+    from .util import ha_devices  # noqa: PLC0415
+    saved = _saved_spellings(dev_reg)
+    out = {"renamed": 0, "aside": 0, "devices": 0, "devices_left": 0}
+    try:
+        from homeassistant.helpers.entity_platform import async_get_platforms  # noqa: PLC0415
+        live = {eid for p in async_get_platforms(hass, DOMAIN) for eid in p.entities}
+    except Exception:  # noqa: BLE001 - no platform set up yet: none is running
+        _quiet_error("entity_identity:live")
+        live = set()
+    ents = er.async_get(hass)
+    groups: dict[tuple[str, str], list[Any]] = {}
+    for entry in list(ents.entities.values()):
+        m = _LABEL_UID.fullmatch(str(entry.unique_id or "")) if entry.platform == DOMAIN else None
+        pid = _padspan_id_for(saved, m[1]) if m else None
+        if not pid or entry.entity_id in live:
+            continue
+        new = f"padspan_ha__{uid_safe(pid)}__{m[2]}"
+        if new != entry.unique_id:
+            groups.setdefault((entry.domain, new), []).append(entry)
+    for (domain, new), entries in groups.items():
+        held_id = ents.async_get_entity_id(domain, DOMAIN, new)
+        held = ents.async_get(held_id) if held_id else None
+        if held is not None and held.entity_id in live:
+            continue
+        keep = held or min(entries, key=lambda e: (len(e.entity_id), e.entity_id))
+        n = 1
+        for e in entries:
+            if e is keep:
+                ents.async_update_entity(e.entity_id, new_unique_id=new)
+                out["renamed"] += 1
+                continue
+            n += 1
+            while ents.async_get_entity_id(domain, DOMAIN, f"{new}__{n}"):
+                n += 1
+            ents.async_update_entity(e.entity_id, new_unique_id=f"{new}__{n}")
+            out["aside"] += 1
+    devs = dr.async_get(hass)
+    for device in ha_devices(devs):
+        keys = {i for i in device.identifiers if i[0] == DOMAIN and _KEY.fullmatch(str(i[1]))}
+        if not keys:
+            continue
+        pids = {saved.get(str(v).lower()) or key_padspan_id(str(v)) for _d, v in keys}
+        others = {p for p in pids if (d := devs.async_get_device(identifiers={(DOMAIN, p)})) and d.id != device.id}
+        new_ids = (set(device.identifiers) - keys) | {(DOMAIN, p) for p in pids - others}
+        if not any(i[0] == DOMAIN for i in new_ids):
+            out["devices_left"] += 1
+            continue
+        devs.async_update_device(device.id, new_identifiers=new_ids)
+        out["devices"] += 1
+    if out["renamed"] or out["aside"] or out["devices"]:
+        _LOGGER.info("PadSpan's entities and devices go by their PadSpan IDs now: %d entities renamed, %d second "
+                     "entries for the same entity set aside, %d devices", out["renamed"], out["aside"], out["devices"])
+    return out
 
 
 def alternates_of(key: str, obj: dict[str, Any]) -> list[str]:

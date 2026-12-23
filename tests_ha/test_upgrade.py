@@ -154,6 +154,16 @@ def _registries_as_left(hass, entry) -> None:
         assert made.entity_id == e["entity_id"], "the registry was not rebuilt as v0.38.231 left it"
 
 
+def _by_padspan_id(uid: str) -> str:
+    """The unique id today's code gives the entity v0.38.231 registered as `uid`: a label's entity named after one
+    of its saved device's keys goes by that device's PadSpan ID; any other is as it was."""
+    from custom_components.padspan_ha.entity_identity import uid_safe  # noqa: PLC0415
+    saved = {uid_safe(i["value"]).lower(): pid for pid, d in OLD["storage"]["padspan_ha.devices"]["data"]["devices"].items()
+             for i in d["identities"]}
+    m = re.fullmatch(r"padspan_ha__(.+?)__(area|distance|tracker|dist__.+)", uid)
+    return f"padspan_ha__{saved[m[1].lower()]}__{m[2]}" if m and m[1].lower() in saved else uid
+
+
 def _problems(caplog) -> list[str]:
     return [f"{r.levelname} {r.name}: {r.getMessage()}" for r in caplog.records
             if r.levelno >= logging.ERROR and (r.name.startswith("custom_components.padspan_ha")
@@ -230,16 +240,21 @@ async def test_it_sets_up_on_the_last_stable_s_house(hass, hass_storage, hass_ws
     assert entry.state is ConfigEntryState.LOADED
     assert not _problems(caplog)
 
-    # Every entity keeps its unique id and its entity id, is live again, and
-    # none is made a second time under another id.
+    # Every entity keeps its entity id, is live again, and none is made a
+    # second time under another id. Its unique id is as it was, but for one
+    # an older version named after a key (here an iBeacon's id): that one
+    # goes by the PadSpan ID now (entity_identity.move_to_padspan_ids).
     reg = er.async_get(hass)
     now = {e.unique_id: e for e in er.async_entries_for_config_entry(reg, ENTRY_ID)}
     for e in OLD["entities"]:
-        assert e["unique_id"] in now, f"{e['entity_id']} is gone"
-        assert now[e["unique_id"]].entity_id == e["entity_id"]
+        uid = _by_padspan_id(e["unique_id"])
+        assert uid in now, f"{e['entity_id']} is gone"
+        assert now[uid].entity_id == e["entity_id"]
         state = hass.states.get(e["entity_id"])
         assert state is not None and state.state != "unavailable", f"{e['entity_id']} is not back"
-    old_uids = {e["unique_id"] for e in OLD["entities"]}
+    assert any(_by_padspan_id(e["unique_id"]) != e["unique_id"] for e in OLD["entities"]), "nothing was renamed"
+    assert not any("ibeacon" in uid for uid in now), "an iBeacon's id is still in a unique id"
+    old_uids = {_by_padspan_id(e["unique_id"]) for e in OLD["entities"]}
     added = sorted(e.entity_id for uid, e in now.items() if uid not in old_uids)
     assert added == [], f"new entities appeared for the same house: {added}"
     devices = dr.async_entries_for_config_entry(dr.async_get(hass), ENTRY_ID)

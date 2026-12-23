@@ -103,7 +103,7 @@
 "Occupant counter — people within 3 m": "Bezettingsteller — mensen binnen 3 m",
 "Template sensor counting how many tracked people are within 3 metres of any scanner.": "Template-sensor die telt hoeveel gevolgde mensen binnen 3 meter van een scanner zijn.",
 "Per-scanner hyper-local": "Per scanner, zeer lokaal",
-"Distance in metres from this specific scanner to the device. Unavailable when not heard.": "Afstand in meters van precies deze scanner tot het apparaat. Niet beschikbaar als niet gehoord.",
+"Distance in metres from this specific scanner to the device. Unavailable when not heard, and while Enhanced security is on.": "Afstand in meters van precies deze scanner tot het apparaat. Niet beschikbaar als niet gehoord, en zolang verbeterde beveiliging aan staat.",
 "Name of the ESPresense / Bluetooth Proxy node": "Naam van de ESPresense- / Bluetooth-proxynode",
 "Kalman-smoothed RSSI from this specific scanner": "Met Kalman afgevlakte RSSI van precies deze scanner",
 "Seconds since this scanner last heard the device": "Seconden sinds deze scanner het apparaat voor het laatst hoorde",

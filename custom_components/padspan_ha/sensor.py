@@ -39,12 +39,12 @@ from homeassistant.helpers import device_registry as dr
 from .const import (
     DOMAIN,
     DATA_SETTINGS,
-    DATA_DEVICE_REGISTRY,
 )
 from .presence_coordinator import PresenceCoordinator
 from .presence_rules import away_timeout_s, calc_distance as _calc_distance, device_away_timeout_s, room_or_outside
-from .entity_identity import alternates_of, kept_device_info, pick_uid_key, registry_ready, uid_safe
+from .entity_identity import alternates_of, kept_device_info, pick_uid_key, registry_ready, stable_uid_key, uid_safe
 from .entity_attributes import shown_to_everyone
+from .ws_common import enhanced_security_on
 from .subzones import SubzoneEntityMixin, async_setup_entities as _subzone_entities
 from .quiet_errors import note as _quiet_error
 
@@ -128,7 +128,7 @@ async def async_setup_entry(
         alt_label: dict[str, list[str]] = {}
         told_apart = {o["user_label"] for _k, o in items if o.get("ibeacon_shared")}
         for key, obj in items:
-            by_label.setdefault(obj["user_label"], []).append((key, _stable_uid_key(hass, key, obj)))
+            by_label.setdefault(obj["user_label"], []).append((key, stable_uid_key(hass, key, obj)))
             alt_label.setdefault(obj["user_label"], []).extend(alternates_of(key, obj))
 
         def _fresher(key: str, obj: dict[str, Any], cur_key: str) -> bool:
@@ -217,44 +217,6 @@ def _should_track(obj: dict[str, Any]) -> bool:
     return obj.get("kind") in ("ble", "private_ble", "ibeacon") and bool(obj.get("user_label"))
 
 
-def _device_uid(obj: dict[str, Any]) -> str:
-    # Prefer padspan_id (immutable stable identity from DeviceRegistry),
-    # then canonical_id (survives MAC rotation for private_ble),
-    # then volatile identifiers as last resort.
-    if obj.get("padspan_id"):
-        return obj["padspan_id"]
-    if obj.get("canonical_id"):
-        return obj["canonical_id"]
-    return obj.get("address") or obj.get("entity_id") or obj.get("key", "")
-
-
-def _stable_uid_key(hass: HomeAssistant, key: str, obj: dict[str, Any]) -> str:
-    """Return the identity string used to build entity unique_ids.
-
-    irk:/ibeacon:/entity: keys are already stable — keep the key-based scheme
-    so entities registered under it are not orphaned.  Plain ble:/MAC keys
-    rotate across restarts (labelled phones without a registered IRK,
-    random-static MACs, degraded-mode IRK devices), minting _2/_3 orphan
-    entities — for those, prefer the persistent padspan_id from the
-    DeviceRegistry, then canonical_id, falling back to the key itself.
-    """
-    if key.startswith(("irk:", "ibeacon:", "entity:")):
-        return key
-    dev_reg = hass.data.get(DOMAIN, {}).get(DATA_DEVICE_REGISTRY)
-    if dev_reg:
-        # Only trust persistent registry entries — ephemeral padspan_ids are
-        # regenerated every restart and would fragment unique_ids further.
-        pid = obj.get("padspan_id")
-        if pid and dev_reg.get(pid):
-            return str(pid)
-        rpid = dev_reg.resolve(key)
-        if rpid and dev_reg.get(rpid):
-            return str(rpid)
-    if obj.get("canonical_id"):
-        return str(obj["canonical_id"])
-    return key
-
-
 class PadSpanAreaSensor(CoordinatorEntity[PresenceCoordinator], SensorEntity):
     """Reports the current room for a labelled BLE device."""
 
@@ -272,9 +234,9 @@ class PadSpanAreaSensor(CoordinatorEntity[PresenceCoordinator], SensorEntity):
         self._key = key
         obj = (coordinator.data or {}).get(key, {})
         self._init_label = str(obj.get("user_label") or obj.get("name") or key)
-        self._init_uid = _device_uid(obj) or key
-        # Snapshot at creation: unique_id must never follow _key migrations
-        self._uid_key = uid_key or _stable_uid_key(coordinator.hass, key, obj)
+        # Its device's id (entity_identity.stable_uid_key). Both snapshots at creation: never follow _key migrations
+        self._init_uid = stable_uid_key(coordinator.hass, key, obj)
+        self._uid_key = uid_key or self._init_uid
 
     # ── internal helpers ─────────────────────────────────────────────────────
 
@@ -306,7 +268,7 @@ class PadSpanAreaSensor(CoordinatorEntity[PresenceCoordinator], SensorEntity):
 
     @property
     def device_info(self) -> dict[str, Any]:
-        uid = _device_uid(self._obj) or self._init_uid
+        uid = self._init_uid
         address = self._obj.get("address")
         model_id = self._obj.get("kind")
         serial_number = self._obj.get("padspan_id")
@@ -428,9 +390,9 @@ class PadSpanDistanceSensor(CoordinatorEntity[PresenceCoordinator], SensorEntity
         self._key = key
         obj = (coordinator.data or {}).get(key, {})
         self._init_label = str(obj.get("user_label") or obj.get("name") or key)
-        self._init_uid = _device_uid(obj) or key
-        # Snapshot at creation: unique_id must never follow _key migrations
-        self._uid_key = uid_key or _stable_uid_key(coordinator.hass, key, obj)
+        # Its device's id (entity_identity.stable_uid_key). Both snapshots at creation: never follow _key migrations
+        self._init_uid = stable_uid_key(coordinator.hass, key, obj)
+        self._uid_key = uid_key or self._init_uid
 
     @property
     def _obj(self) -> dict[str, Any]:
@@ -451,7 +413,7 @@ class PadSpanDistanceSensor(CoordinatorEntity[PresenceCoordinator], SensorEntity
 
     @property
     def device_info(self) -> dict[str, Any]:
-        uid = _device_uid(self._obj) or self._init_uid
+        uid = self._init_uid
         address = self._obj.get("address")
         model_id = self._obj.get("kind")
         serial_number = self._obj.get("padspan_id")
@@ -519,9 +481,9 @@ class PadSpanScannerDistanceSensor(CoordinatorEntity[PresenceCoordinator], Senso
         self._source = source
         obj = (coordinator.data or {}).get(key, {})
         self._init_label = str(obj.get("user_label") or obj.get("name") or key)
-        self._init_uid = _device_uid(obj) or key
-        # Snapshot at creation: unique_id must never follow _key migrations
-        self._uid_key = uid_key or _stable_uid_key(coordinator.hass, key, obj)
+        # Its device's id (entity_identity.stable_uid_key). Both snapshots at creation: never follow _key migrations
+        self._init_uid = stable_uid_key(coordinator.hass, key, obj)
+        self._uid_key = uid_key or self._init_uid
 
     @property
     def _obj(self) -> dict[str, Any]:
@@ -543,7 +505,7 @@ class PadSpanScannerDistanceSensor(CoordinatorEntity[PresenceCoordinator], Senso
 
     @property
     def device_info(self) -> dict[str, Any]:
-        uid = _device_uid(self._obj) or self._init_uid
+        uid = self._init_uid
         address = self._obj.get("address")
         model_id = self._obj.get("kind")
         serial_number = self._obj.get("padspan_id")
@@ -571,7 +533,10 @@ class PadSpanScannerDistanceSensor(CoordinatorEntity[PresenceCoordinator], Senso
 
     @property
     def available(self) -> bool:
-        return bool(self.coordinator.last_update_success and self.coordinator.data is not None)
+        # With Enhanced security on, unavailable: its state is one receiver's reading turned into metres, so the
+        # signal can be worked back out of it (the owner, 2026-12-22). The press shows it at once (rewrite_all).
+        return bool(self.coordinator.last_update_success and self.coordinator.data is not None
+                    and not enhanced_security_on(self.coordinator.hass))
 
     @property
     @shown_to_everyone("age_s", "room")     # Enhanced security on: no signal, nor the receiver (often its address)

@@ -103,7 +103,7 @@
 "Occupant counter — people within 3 m": "Compteur d’occupants — personnes à moins de 3 m",
 "Template sensor counting how many tracked people are within 3 metres of any scanner.": "Capteur template qui compte combien de personnes suivies sont à moins de 3 mètres d’un scanner.",
 "Per-scanner hyper-local": "Par scanner, très local",
-"Distance in metres from this specific scanner to the device. Unavailable when not heard.": "Distance en mètres entre ce scanner précis et l’appareil. Indisponible quand il n’est pas entendu.",
+"Distance in metres from this specific scanner to the device. Unavailable when not heard, and while Enhanced security is on.": "Distance en mètres entre ce scanner précis et l’appareil. Indisponible quand il n’est pas entendu, et tant que la sécurité renforcée est activée.",
 "Name of the ESPresense / Bluetooth Proxy node": "Nom du nœud ESPresense / proxy Bluetooth",
 "Kalman-smoothed RSSI from this specific scanner": "RSSI lissé par Kalman de ce scanner précis",
 "Seconds since this scanner last heard the device": "Secondes depuis que ce scanner a entendu l’appareil pour la dernière fois",

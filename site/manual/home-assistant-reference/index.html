@@ -91,10 +91,12 @@ read them.</p>
 <p>"With Enhanced security on" says whether the attribute is still there while <b>Enhanced security</b> is
 on (<a href="/manual/users-and-security/#enhanced-security">chapter 21</a>). Home Assistant shows attributes to
 everyone signed in, so while it is on PadSpan leaves out the signal, the receivers, the addresses and
-the PadSpan ID for everyone, automations too. The state and the other attributes stay. With it off,
-every attribute is there.</p>
-<p><code>&lt;device&gt;</code> stands for the device's id part, <code>&lt;receiver&gt;</code> for the receiver as PadSpan names it, and
-<code>&lt;sub-zone&gt;</code> for the sub-zone's name.</p>
+the PadSpan ID for everyone, automations too. The state and the other attributes stay, but a distance
+sensor for one receiver shows <code>unavailable</code>: its state is that receiver's reading in metres. With it
+off, every attribute is there.</p>
+<p><code>&lt;device&gt;</code> stands for the device's id part, <code>&lt;id&gt;</code> for its PadSpan ID (<code>ps_</code> and 12 letters and
+digits; never the device's key, such as a phone's IRK), <code>&lt;receiver&gt;</code> for the receiver as PadSpan names
+it, and <code>&lt;sub-zone&gt;</code> for the sub-zone's name.</p>
 <h2 id="entities">Entities</h2>
 <h3 id="device_trackerdevice"><code>device_tracker.&lt;device&gt;</code></h3>
 <div style="overflow-x:auto">
@@ -181,7 +183,7 @@ every attribute is there.</p>
   <tr><td>Platform</td><td><code>sensor</code></td></tr>
   <tr><td>Unique id</td><td><code>padspan_ha__&lt;id&gt;__dist__&lt;receiver&gt;</code></td></tr>
   <tr><td>Unit</td><td>m</td></tr>
-  <tr><td>State</td><td>Its estimated distance in metres from that one receiver. Empty while away or while that receiver does not hear it.</td></tr>
+  <tr><td>State</td><td>Its estimated distance in metres from that one receiver. Empty while away or while that receiver does not hear it. <code>unavailable</code> while Enhanced security is on: it is that receiver's reading.</td></tr>
   <tr><td>There</td><td>One for each named device and receiver, made the first time that receiver hears it.</td></tr>
 </table>
 </div>

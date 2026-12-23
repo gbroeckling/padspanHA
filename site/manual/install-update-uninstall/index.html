@@ -146,6 +146,17 @@ Assistant.": the new files are in place but Home Assistant has not restarted yet
 </ul>
 <p>A wall screen opened with <code>?kiosk=1</code> reloads itself once after an update, when nobody has touched it
 for two minutes, so it never keeps running old code.</p>
+<h3 id="going-back-to-an-older-version">Going back to an older version</h3>
+<p>PadSpan names its entities in Home Assistant after each device's PadSpan ID, and never after the
+device's key: Home Assistant shows those hidden unique IDs to everyone signed in, and a phone's key is
+its IRK. Older versions named the entities of a phone added by its key, and of an iBeacon, after
+that key. The first start after the update renames them; their entity IDs, names, icons, areas
+and history stay as they are.</p>
+<p>An older version, installed again, does not know the new names. For those devices it makes a second
+set of entities, with <code>_2</code> after their entity IDs, and the entities your automations use stay
+unavailable until you update again. Updating again makes the first ones the device's again; the <code>_2</code>
+ones stay unavailable, no longer provided by PadSpan, and you can delete them under <b>Settings →
+Devices &amp; services → Entities</b>.</p>
 <h3 id="padspans-own-update-notice">PadSpan's own update notice</h3>
 <p>Once a day PadSpan asks <code>padspan.traks.ca</code> whether a newer stable version exists. The request carries
 only the installed version number. When there is one, Home Assistant shows a notification: <b>PadSpan

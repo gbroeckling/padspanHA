@@ -74,6 +74,12 @@ def _ephemeral_padspan_id(nk: str) -> str:
                                    person=b"padspan-ephem").hexdigest()
 
 
+def key_padspan_id(key: str) -> str:
+    """The PadSpan ID a key's device has while it is not saved: what resolve_or_create gives it, the same every time
+    for the same key. Worked out one way from the key, so it never spells the key (an IRK, an iBeacon's id)."""
+    return _ephemeral_padspan_id(_normalize_key(key))
+
+
 def _normalize_key(key: str) -> str:
     """Normalize a volatile key for index lookup."""
     k = str(key or "").strip()

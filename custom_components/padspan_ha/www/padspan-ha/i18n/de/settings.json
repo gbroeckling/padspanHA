@@ -169,7 +169,7 @@
 },
 "Graphite, Ocean, Dusk and Day come with {what} ({path}). Night, Light and High contrast are in every edition.": "Graphit, Ozean, Dämmerung und Tag gibt es mit {what} ({path}). Nacht, Hell und Hoher Kontrast gibt es in jeder Edition.",
 "What everyone signed in to Home Assistant still sees:": "Was alle, die in Home Assistant angemeldet sind, weiterhin sehen:",
-"Entity unique IDs and device identifiers, made from each device's key: for a phone added by its key (IRK), that key itself; for an iBeacon, its UUID; for another device, its Bluetooth address or PadSpan ID": "Die eindeutigen IDs der Entitäten und die Kennungen der Geräte, gebildet aus dem Schlüssel jedes Geräts: bei einem Handy, das über seinen Schlüssel (IRK) hinzugefügt wurde, dieser Schlüssel selbst; bei einem iBeacon seine UUID; bei jedem anderen Gerät seine Bluetooth-Adresse oder PadSpan-ID",
+"Entity unique IDs and device identifiers, which hold each device's PadSpan ID, never its key (such as a phone's IRK)": "Die eindeutigen IDs der Entitäten und die Kennungen der Geräte, die die PadSpan-ID jedes Geräts enthalten, nie seinen Schlüssel (etwa den IRK eines Handys)",
 "The device list, which keeps each device's Bluetooth address and PadSpan ID": "Die Geräteliste, die die Bluetooth-Adresse und die PadSpan-ID jedes Geräts behält",
 "A distance sensor for one receiver, named after that receiver, often by its address": "Einen Entfernungssensor für einen einzelnen Empfänger, nach diesem Empfänger benannt, oft nach seiner Adresse",
 "A device followed with no name of its own, labelled with its address, which then names its entities": "Ein Gerät, dem gefolgt wird und das keinen eigenen Namen hat: Es wird nach seiner Adresse benannt, und nach ihr heißen dann seine Entitäten",

@@ -248,6 +248,14 @@ async def _ensure_stores(hass: HomeAssistant, *, critical_only: bool = False) ->
                     "DeviceRegistry migration: %d devices, %d merged, %d skipped",
                     stats["migrated"], stats["merged"], stats["skipped"],
                 )
+        # Entities an older version named after a key (a phone's IRK) go by the PadSpan ID, before the platforms can
+        # see the list and make any: nothing is awaited from here until it is in hass.data (entity_identity).
+        try:
+            from .entity_identity import move_to_padspan_ids  # noqa: PLC0415
+            move_to_padspan_ids(hass, dev_reg)
+        except Exception as err:  # noqa: BLE001 - the next start tries again; the entities keep their old ids
+            _quiet_error("setup:padspan_ids")
+            _LOGGER.warning("PadSpan's entities could not be moved to their PadSpan IDs: %s", err)
         return (DATA_DEVICE_REGISTRY, dev_reg, f"DeviceRegistry ready ({dev_reg.device_count()} devices)")
 
     async def _init_tag():
@@ -886,13 +894,11 @@ async def async_remove_config_entry_device(hass: HomeAssistant, entry: ConfigEnt
     _sz = hass.data.get(DOMAIN, {}).get(DATA_SUBZONES)
     if any(i.startswith("subzone_") and _sz is not None and i[len("subzone_"):] in _sz.zones() for i in ids):
         return False
+    from .entity_identity import stable_uid_key  # noqa: PLC0415
     coord = hass.data.get(DOMAIN, {}).get("presence_coordinator")
     for key, obj in ((getattr(coord, "data", None) or {}) if coord else {}).items():
-        if isinstance(obj, dict) and obj.get("user_label"):
-            uid = (obj.get("padspan_id") or obj.get("canonical_id") or obj.get("address")
-                   or obj.get("entity_id") or key)
-            if uid in ids:
-                return False
+        if isinstance(obj, dict) and obj.get("user_label") and stable_uid_key(hass, key, obj) in ids:
+            return False
     return True
 
 

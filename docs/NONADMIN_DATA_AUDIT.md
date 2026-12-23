@@ -309,8 +309,12 @@ script or automation a member starts runs as that member, so it is refused too w
   - `linked_entities`: a device's Home Assistant entity ids; Bermuda's spell the device's MAC;
   - `device.device_id`: the Home Assistant device a PadSpan object belongs to (its registry entry has
     the connections above);
-  - a Companion App phone's `entity_id`, whose state is its BLE Transmitter id (`UUID-major-minor`);
-  - the entity registry's `unique_id`s for an IRK phone's entities (`padspan_ha__irk_<hex>__tracker`).
+  - a Companion App phone's `entity_id`, whose state is its BLE Transmitter id (`UUID-major-minor`).
+
+  The entity registry's `unique_id`s and the devices' identifiers are no longer among them: in every house,
+  whatever the switch, they hold the device's PadSpan ID, never its key (entity_identity.stable_uid_key;
+  move_to_padspan_ids renamed the ones an older version made from a key, an IRK phone's
+  `padspan_ha__irk_<hex>__tracker` among them).
 - **Receiver names.** A receiver named the Shelly way, `shellyplus1pm-a8032abcdef0`, carries its own
   MAC in the name with neither separators nor a colon before it, so the trim leaves that name as it
   is (a receiver's MAC, not a person's device); the same MAC written with colons beside it is hidden.

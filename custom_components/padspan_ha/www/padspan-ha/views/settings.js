@@ -1595,17 +1595,17 @@ function _settingsPresence(ctx, el){
     // ws_common.trim_if_enhanced_security: what a non-admin is sent, not only what they may change.
     t("Signal strengths, each receiver's readings and distances, and device addresses: in PadSpan's screens everyone else sees where people and things are, not the radio data behind it"),
     // entity_attributes.py: what PadSpan's entities carry, for everyone, as Home Assistant shows them to everyone.
-    t("The entities PadSpan makes in Home Assistant, for everyone, automations too: their attributes leave out signal strengths, receivers, device addresses and PadSpan IDs; an administrator still sees them in PadSpan. Their state stays: the room, or a distance"),
+    t("The entities PadSpan makes in Home Assistant, for everyone, automations too: their attributes leave out signal strengths, receivers, device addresses and PadSpan IDs; an administrator still sees them in PadSpan. Their state stays: the room, or the distance to the nearest receiver. A distance sensor for one receiver shows unavailable"),
     // i18n part: tracking
   ];
   // i18n part: -   (the card's words since its second round, 2026-12-22: tracking2.json is near its budget too)
-  // What the switch leaves as it is. The ids: sensor.py _stable_uid_key keeps irk:/ibeacon: keys, entity_identity's
-  // kept_device_info; the device list: connections and serial_number; a receiver's sensor: its name; a follow with no
+  // What the switch leaves as it is. The ids: the PadSpan ID in every house (entity_identity.stable_uid_key, never a
+  // key; move_to_padspan_ids renamed an older version's); the device list: connections and serial_number; a receiver's sensor: its name; a follow with no
   // name: ws_settings' auto-label; the recorder's history, unchanged on purpose; MQTT (presence_coordinator) and the
   // tags (tag_integration), both off by default.
   const secStaysTitle = t("What everyone signed in to Home Assistant still sees:");
   const secStays = [
-    t("Entity unique IDs and device identifiers, made from each device's key: for a phone added by its key (IRK), that key itself; for an iBeacon, its UUID; for another device, its Bluetooth address or PadSpan ID"),
+    t("Entity unique IDs and device identifiers, which hold each device's PadSpan ID, never its key (such as a phone's IRK)"),
     t("The device list, which keeps each device's Bluetooth address and PadSpan ID"),
     t("A distance sensor for one receiver, named after that receiver, often by its address"),
     t("A device followed with no name of its own, labelled with its address, which then names its entities"),

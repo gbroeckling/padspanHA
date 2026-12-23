@@ -36,10 +36,12 @@ Templates können sie also lesen.
 ist ([Kapitel 21](21-users-and-security.md#erweiterte-sicherheit)). Home Assistant zeigt Attribute
 allen, die angemeldet sind; solange sie an ist, lässt PadSpan deshalb das Signal, die Empfänger, die
 Adressen und die PadSpan-ID für alle weg, auch für Automationen. Der Zustand und die übrigen
-Attribute bleiben. Ist sie aus, ist jedes Attribut da.
+Attribute bleiben, nur ein Entfernungssensor für einen einzelnen Empfänger zeigt `unavailable`: Sein
+Zustand ist der Messwert dieses Empfängers in Metern. Ist sie aus, ist jedes Attribut da.
 
-`<device>` steht für den ID-Teil des Geräts, `<receiver>` für den Empfänger, wie PadSpan ihn nennt,
-und `<sub-zone>` für den Namen der Teilzone.
+`<device>` steht für den ID-Teil des Geräts, `<id>` für seine PadSpan-ID (`ps_` und 12 Buchstaben und
+Ziffern; nie der Schlüssel des Geräts, etwa der IRK eines Handys), `<receiver>` für den Empfänger, wie
+PadSpan ihn nennt, und `<sub-zone>` für den Namen der Teilzone.
 
 ## Entitäten
 

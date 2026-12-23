@@ -249,12 +249,14 @@ def test_the_explicit_links_that_tie(house):
                                      "age_s": 2.0, "room": "Hall", "user_label": "Pocket", "identified": True,
                                      "address_type": "random", "device": {"device_id": "dev-robin"}}
     # Sam's address, whose person lists PadSpan's own tracker for it. The object carries the temporary padspan_id
-    # every snapshot stamps on it, which device_tracker._stable_uid_key does not trust: its tracker's unique_id
-    # is built from the key.
-    from custom_components.padspan_ha.device_tracker import _stable_uid_key, tracker_unique_id
+    # every snapshot stamps on it, which entity_identity.stable_uid_key does not trust: its tracker's unique_id
+    # is built from the ID worked out from the key, never the key itself.
+    from custom_components.padspan_ha.device_registry import key_padspan_id
+    from custom_components.padspan_ha.device_tracker import tracker_unique_id
+    from custom_components.padspan_ha.entity_identity import stable_uid_key
     objs[_SAM]["padspan_id"] = "eph_5a1122334455"
-    uid = tracker_unique_id(_stable_uid_key(house, _SAM, objs[_SAM]))
-    assert uid == f"padspan_ha__ble_{_MAC_SAM.replace(':', '_')}__tracker"
+    uid = tracker_unique_id(stable_uid_key(house, _SAM, objs[_SAM]))
+    assert uid == f"padspan_ha__{key_padspan_id(_SAM)}__tracker" and _MAC_SAM.replace(":", "_") not in uid
     house.ents["device_tracker.sam"] = SimpleNamespace(entity_id="device_tracker.sam", device_id=None, platform=DOMAIN,
                                                        disabled_by=None, config_entry_id=None, unique_id=uid)
     house.persons.append(_st("person.sam", "home", friendly_name="Sam", device_trackers=["device_tracker.sam"]))

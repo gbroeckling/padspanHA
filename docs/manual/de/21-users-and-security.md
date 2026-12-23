@@ -82,17 +82,20 @@ er an ist, fehlen sie deshalb für alle, auch für einen Administrator: die Sign
 Sendeleistung, die Empfänger, die ein Gerät hören, und der Messwert jedes einzelnen, seine
 Bluetooth-Adressen, seine PadSpan-ID, UUID, Major und Minor eines iBeacons, und in **Warum dieser Raum**
 die Messwerte hinter dem Schritt, der den Raum gewählt hat. Ein Administrator sieht das alles weiterhin
-in PadSpan. Jede Entität behält ihren Zustand (den Raum oder eine Entfernung) und ihre übrigen
-Attribute; [Kapitel 14](14-home-assistant-reference.md#entitäten) sagt, welche, Attribut für Attribut. Es wirkt
-sofort, ohne Neustart. Eine Automation, die eines der weggelassenen Attribute liest, bekommt dafür
-nichts, solange der Schalter an ist.
+in PadSpan. Jede Entität behält ihren Zustand (den Raum oder die Entfernung zum Empfänger, der sie am
+besten hört) und ihre übrigen Attribute; [Kapitel 14](14-home-assistant-reference.md#entitäten) sagt, welche, Attribut für Attribut.
+Ein Entfernungssensor für einen einzelnen Empfänger zeigt `unavailable`: Sein Zustand ist der Messwert
+dieses einen Empfängers, in Meter umgerechnet, das Signal ließe sich also aus ihm zurückrechnen. Es
+wirkt sofort, ohne Neustart. Eine Automation, die eines der weggelassenen Attribute liest oder einen
+Entfernungssensor für einen einzelnen Empfänger, bekommt dafür nichts, solange der Schalter an ist.
 
 Einiges bleibt in Home Assistant selbst, wie es ist, und alle, die angemeldet sind, sehen es weiterhin:
 
-- Die eindeutigen IDs der Entitäten und die Kennungen der Geräte werden aus dem Schlüssel jedes
-  Geräts gebildet: bei einem Handy, das über seinen Schlüssel (IRK) hinzugefügt wurde, dieser
-  Schlüssel selbst; bei einem iBeacon seine UUID; bei jedem anderen Gerät seine Bluetooth-Adresse
-  oder PadSpan-ID.
+- Die eindeutigen IDs der Entitäten und die Kennungen der Geräte enthalten die PadSpan-ID jedes
+  Geräts, nie seinen Schlüssel (den IRK eines Handys, die UUID eines iBeacons), ob der Schalter an
+  ist oder aus. Ältere Versionen benannten manche nach dem Schlüssel; der erste Start nach dem Update
+  benennt diese um ([Kapitel 3](03-install-update-uninstall.md#zurück-zu-einer-älteren-version) sagt,
+  was der Weg zurück zu einer älteren Version bewirkt).
 - Die Geräteliste behält die Bluetooth-Adresse und die PadSpan-ID (als Seriennummer) eines
   PadSpan-Geräts.
 - Ein Entfernungssensor für einen einzelnen Empfänger ist nach diesem Empfänger benannt, oft nach

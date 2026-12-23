@@ -90,6 +90,21 @@ Ein Browser, der noch die alte Version ausführt, sagt das in einer Leiste oben,
 Ein Wandbildschirm, der mit `?kiosk=1` geöffnet wurde, lädt sich nach einem Update einmal selbst
 neu, wenn ihn zwei Minuten lang niemand berührt hat, damit er nie alten Code weiterlaufen lässt.
 
+### Zurück zu einer älteren Version
+
+PadSpan benennt seine Entitäten in Home Assistant nach der PadSpan-ID jedes Geräts, nie nach dem
+Schlüssel des Geräts: Home Assistant zeigt diese verborgenen eindeutigen IDs allen, die angemeldet
+sind, und der Schlüssel eines Handys ist sein IRK. Ältere Versionen benannten die Entitäten eines
+Handys, das über seinen Schlüssel hinzugefügt wurde, und eines iBeacons nach diesem Schlüssel.
+Der erste Start nach dem Update benennt sie um; ihre Entitäts-IDs, Namen, Symbole, Bereiche und ihr
+Verlauf bleiben, wie sie sind.
+
+Eine ältere Version, wieder installiert, kennt die neuen Namen nicht. Für diese Geräte legt sie einen
+zweiten Satz Entitäten an, mit `_2` hinter ihren Entitäts-IDs, und die Entitäten, die deine
+Automationen nutzen, bleiben nicht verfügbar, bis du wieder aktualisierst. Nach dem nächsten Update
+gehören die ersten wieder zum Gerät; die mit `_2` bleiben nicht verfügbar, PadSpan stellt sie nicht
+mehr bereit, und du kannst sie unter **Einstellungen → Geräte & Dienste → Entitäten** löschen.
+
 ### PadSpans eigener Update-Hinweis
 
 Einmal am Tag fragt PadSpan bei `padspan.traks.ca` nach, ob es eine neuere stabile Version gibt. Die

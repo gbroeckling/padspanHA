@@ -1467,7 +1467,7 @@ content: >-
     id: "sensor.{label}_distance_{scanner}",
     badge: t("Per-scanner hyper-local"),
     badgeColor: "#06b6d4",
-    state: t("Distance in metres from this specific scanner to the device. Unavailable when not heard."),
+    state: t("Distance in metres from this specific scanner to the device. Unavailable when not heard, and while Enhanced security is on."),
     attrs: [
       ["scanner", t("Name of the ESPresense / Bluetooth Proxy node"), true],
       ["rssi", t("Kalman-smoothed RSSI from this specific scanner"), true],

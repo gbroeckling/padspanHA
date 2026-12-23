@@ -91,16 +91,19 @@ attributes to everyone signed in, and to every automation and dashboard, so whil
 left out for everyone, an administrator too: the signal strength (`rssi`), the transmit power, the
 receivers that hear a device and each one's reading, its Bluetooth addresses, its PadSpan ID, an
 iBeacon's UUID, major and minor, and in **Why This Room** the readings behind the step that chose the
-room. An administrator still sees all of it in PadSpan. Each entity keeps its state (the room, or a
-distance) and its other attributes; [chapter 14](14-home-assistant-reference.md#entities) says which, attribute by
-attribute. It takes effect at once, with no restart. An automation that reads one of the attributes
-left out gets nothing for it while the switch is on.
+room. An administrator still sees all of it in PadSpan. Each entity keeps its state (the room, or the
+distance to the receiver that hears it best) and its other attributes; [chapter 14](14-home-assistant-reference.md#entities) says which, attribute by
+attribute. A distance sensor for one receiver shows `unavailable`: its state is that one receiver's
+reading turned into metres, so the signal could be worked back out of it. It takes effect at once,
+with no restart. An automation that reads one of the attributes left out, or a distance sensor for
+one receiver, gets nothing for it while the switch is on.
 
 Some things stay as they are in Home Assistant itself, and everyone signed in still sees them:
 
-- The entities' unique IDs and the devices' identifiers are made from each device's key: for a phone
-  added by its key (IRK), that key itself; for an iBeacon, its UUID; for any other device, its
-  Bluetooth address or PadSpan ID.
+- The entities' unique IDs and the devices' identifiers hold each device's PadSpan ID, never its key
+  (a phone's IRK, an iBeacon's UUID), whether the switch is on or off. Older versions named some of
+  them after the key; the first start after the update renames those ([chapter 3](03-install-update-uninstall.md#going-back-to-an-older-version)
+  says what going back to an older version does).
 - The device list keeps a PadSpan device's Bluetooth address and PadSpan ID (as its serial number).
 - A distance sensor for one receiver is named after that receiver, often by its address
   (`sensor.keys_distance_c4_7c_8d_6a_12_34`).

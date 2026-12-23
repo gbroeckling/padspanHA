@@ -6,7 +6,8 @@
 A labelled device's entities as every signed-in user reads them (get_states):
 with the switch off they carry its address, PadSpan ID and signal as always;
 the administrator's press takes those out at once, with no poll and no
-restart, and the room stays; pressed off again, they are back. And every
+restart, and the room stays, while a distance sensor for one receiver goes
+unavailable; pressed off again, they are back. And every
 entity class in the package, found as Home Assistant's own Entity, writes its
 attributes only through its @shown_to_everyone list.
 """
@@ -72,7 +73,10 @@ async def test_the_switch_takes_the_radio_data_out_of_the_entities_at_once(hass,
     on = await _seen_by(member, ids)
     for kind, state in on.items():
         assert not RADIO & set(state["attributes"]), (kind, state["attributes"])
-        assert state["state"] == before[kind]["state"], kind          # the room, the distance: as they were
+        if kind != "receiver":
+            assert state["state"] == before[kind]["state"], kind      # the room, the distance: as they were
+    # A distance sensor for one receiver is that receiver's reading in metres: unavailable while the switch is on.
+    assert before["receiver"]["state"] not in ("unavailable", "unknown") and on["receiver"]["state"] == "unavailable"
     assert on["area"]["attributes"]["last_room"] == "Kitchen" and on["tracker"]["attributes"]["user_label"] == "Keys"
     assert ADDR not in str(on)
     # A receiver's sensor is named after the receiver, so its friendly_name may hold the receiver's address (the
@@ -82,6 +86,7 @@ async def test_the_switch_takes_the_radio_data_out_of_the_entities_at_once(hass,
     assert (await call(admin, {"type": "padspan_ha/settings_set", "enhanced_security": False}))["success"]
     off = await _seen_by(member, ids)
     assert off["area"]["attributes"]["address"] == ADDR and off["receiver"]["attributes"]["rssi"] == -61.5
+    assert off["receiver"]["state"] == before["receiver"]["state"]
 
 
 def test_every_entity_class_in_the_package_writes_its_attributes_through_its_list():

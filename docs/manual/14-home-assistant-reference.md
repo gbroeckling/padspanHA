@@ -32,11 +32,13 @@ read them.
 "With Enhanced security on" says whether the attribute is still there while **Enhanced security** is
 on ([chapter 21](21-users-and-security.md#enhanced-security)). Home Assistant shows attributes to
 everyone signed in, so while it is on PadSpan leaves out the signal, the receivers, the addresses and
-the PadSpan ID for everyone, automations too. The state and the other attributes stay. With it off,
-every attribute is there.
+the PadSpan ID for everyone, automations too. The state and the other attributes stay, but a distance
+sensor for one receiver shows `unavailable`: its state is that receiver's reading in metres. With it
+off, every attribute is there.
 
-`<device>` stands for the device's id part, `<receiver>` for the receiver as PadSpan names it, and
-`<sub-zone>` for the sub-zone's name.
+`<device>` stands for the device's id part, `<id>` for its PadSpan ID (`ps_` and 12 letters and
+digits; never the device's key, such as a phone's IRK), `<receiver>` for the receiver as PadSpan names
+it, and `<sub-zone>` for the sub-zone's name.
 
 ## Entities
 
@@ -121,7 +123,7 @@ every attribute is there.
 | Platform | `sensor` |
 | Unique id | `padspan_ha__<id>__dist__<receiver>` |
 | Unit | m |
-| State | Its estimated distance in metres from that one receiver. Empty while away or while that receiver does not hear it. |
+| State | Its estimated distance in metres from that one receiver. Empty while away or while that receiver does not hear it. `unavailable` while Enhanced security is on: it is that receiver's reading. |
 | There | One for each named device and receiver, made the first time that receiver hears it. |
 
 | Attribute | What it is | In HA's history | With Enhanced security on |

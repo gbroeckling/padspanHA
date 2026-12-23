@@ -331,7 +331,7 @@ ENTITIES: list[dict] = [
         "module": "sensor.py", "cls": "PadSpanScannerDistanceSensor", "platform": "sensor",
         "entity_id": "sensor.<device>_distance_<receiver>",
         "state": "Its estimated distance in metres from that one receiver. Empty while away or while that receiver "
-                 "does not hear it.",
+                 "does not hear it. `unavailable` while Enhanced security is on: it is that receiver's reading.",
         "exists": "One for each named device and receiver, made the first time that receiver hears it.",
         "attributes": {
             "scanner": "The receiver.",

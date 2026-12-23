@@ -96,9 +96,11 @@ Templates können sie also lesen.</p>
 ist (<a href="/manual/users-and-security/de/#erweiterte-sicherheit">Kapitel 21</a>). Home Assistant zeigt Attribute
 allen, die angemeldet sind; solange sie an ist, lässt PadSpan deshalb das Signal, die Empfänger, die
 Adressen und die PadSpan-ID für alle weg, auch für Automationen. Der Zustand und die übrigen
-Attribute bleiben. Ist sie aus, ist jedes Attribut da.</p>
-<p><code>&lt;device&gt;</code> steht für den ID-Teil des Geräts, <code>&lt;receiver&gt;</code> für den Empfänger, wie PadSpan ihn nennt,
-und <code>&lt;sub-zone&gt;</code> für den Namen der Teilzone.</p>
+Attribute bleiben, nur ein Entfernungssensor für einen einzelnen Empfänger zeigt <code>unavailable</code>: Sein
+Zustand ist der Messwert dieses Empfängers in Metern. Ist sie aus, ist jedes Attribut da.</p>
+<p><code>&lt;device&gt;</code> steht für den ID-Teil des Geräts, <code>&lt;id&gt;</code> für seine PadSpan-ID (<code>ps_</code> und 12 Buchstaben und
+Ziffern; nie der Schlüssel des Geräts, etwa der IRK eines Handys), <code>&lt;receiver&gt;</code> für den Empfänger, wie
+PadSpan ihn nennt, und <code>&lt;sub-zone&gt;</code> für den Namen der Teilzone.</p>
 <h2 id="entitäten">Entitäten</h2>
 <p>Die folgenden Tabellen sind englisch: Sie entstehen direkt aus PadSpans Code.</p>
 <h3 id="device_trackerdevice"><code>device_tracker.&lt;device&gt;</code></h3>
@@ -186,7 +188,7 @@ und <code>&lt;sub-zone&gt;</code> für den Namen der Teilzone.</p>
   <tr><td>Platform</td><td><code>sensor</code></td></tr>
   <tr><td>Unique id</td><td><code>padspan_ha__&lt;id&gt;__dist__&lt;receiver&gt;</code></td></tr>
   <tr><td>Unit</td><td>m</td></tr>
-  <tr><td>State</td><td>Its estimated distance in metres from that one receiver. Empty while away or while that receiver does not hear it.</td></tr>
+  <tr><td>State</td><td>Its estimated distance in metres from that one receiver. Empty while away or while that receiver does not hear it. <code>unavailable</code> while Enhanced security is on: it is that receiver's reading.</td></tr>
   <tr><td>There</td><td>One for each named device and receiver, made the first time that receiver hears it.</td></tr>
 </table>
 </div>

@@ -95,6 +95,20 @@ A browser still running the old version says so in a bar at the top, with a **Re
 A wall screen opened with `?kiosk=1` reloads itself once after an update, when nobody has touched it
 for two minutes, so it never keeps running old code.
 
+### Going back to an older version
+
+PadSpan names its entities in Home Assistant after each device's PadSpan ID, and never after the
+device's key: Home Assistant shows those hidden unique IDs to everyone signed in, and a phone's key is
+its IRK. Older versions named the entities of a phone added by its key, and of an iBeacon, after
+that key. The first start after the update renames them; their entity IDs, names, icons, areas
+and history stay as they are.
+
+An older version, installed again, does not know the new names. For those devices it makes a second
+set of entities, with `_2` after their entity IDs, and the entities your automations use stay
+unavailable until you update again. Updating again makes the first ones the device's again; the `_2`
+ones stay unavailable, no longer provided by PadSpan, and you can delete them under **Settings →
+Devices & services → Entities**.
+
 ### PadSpan's own update notice
 
 Once a day PadSpan asks `padspan.traks.ca` whether a newer stable version exists. The request carries
