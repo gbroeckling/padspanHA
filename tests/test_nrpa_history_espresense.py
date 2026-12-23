@@ -326,14 +326,14 @@ def test_a_row_that_throws_does_not_make_every_build_rescan(monkeypatch: pytest.
     from custom_components.padspan_ha.merge_guard import MergeGuard
     hist, crowd, labelled, followed = _backlog()
     bad = crowd[3]          # 0x02 set: neither the labelled nor the followed one
-    real = MergeGuard.looks_after
+    real = MergeGuard.keeps_listed
 
     def guard(self, obj):
         if obj.get("address") == bad:
             raise ValueError("a row of an odd shape")
         return real(self, obj)
 
-    monkeypatch.setattr(MergeGuard, "looks_after", guard)
+    monkeypatch.setattr(MergeGuard, "keeps_listed", guard)
     noted: list[str] = []
     monkeypatch.setattr(SB, "_quiet_error", lambda site: noted.append(site))
     with _house(monkeypatch, history=hist, followed=[followed], labels={labelled: "Gym tag"}) as h:

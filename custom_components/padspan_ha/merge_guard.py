@@ -21,7 +21,7 @@ a store names it by one of its ids: a label, the device registry, or any store
 in KEEPERS below (pins, follows, calibration points, alerts, the robovac's tag,
 guest tags, settings that hold a device's key, a 3D look). A store added later
 that can name a device goes into KEEPERS, or into NOT_READ with why:
-tests/test_merge_guard.py walks every Store PadSpan saves and fails on one in
+tests/test_looks_after.py walks every Store PadSpan saves and fails on one in
 neither. The name links (label_follow.py) are on screen only: they keep the
 rows they show a name on listed (keeps_listed), and change no other answer.
 
@@ -208,7 +208,6 @@ NOT_READ = {
     "plan_ai.py:PLAN_AI_STORE_KEY": "the plan AI's suggestions, by room",
     "robot_beacon_store.py:STORE_KEY": "the Beacon program's readings: no address but the receivers' own",
     "robot_tighten.py:STORE_KEY": "receiver shifts the robovac's readings proposed",
-    "safe_store.py:name": "the helper the stores here save through, each under its own key",
     "scan_history.py:SCAN_HISTORY_STORE_KEY": "room scans",
     "shared_beacons.py:SHARED_BEACONS_STORE_KEY": "iBeacon ids several beacons send; what is on one is moved to the "
                                                    "stores read here",
@@ -250,6 +249,17 @@ def _ids(obj: dict[str, Any]) -> tuple:
     return (obj.get("key"), obj.get("address"), obj.get("canonical_id"), *(obj.get("all_addresses") or ()))
 
 
+def _loose_ids(obj: dict[str, Any]) -> list[str]:
+    return [_loose(k) for k in _ids(obj) if k]
+
+
+def _marked(obj: dict[str, Any]) -> bool:
+    """The row says it is someone's: a label, identified, on a Home Assistant
+    device, linked to an entity, or a phone known by its IRK (or a Find My tag)."""
+    return bool(obj.get("user_label") or obj.get("identified") or obj.get("device") or obj.get("linked_entities")
+                or obj.get("kind") == "private_ble")
+
+
 def looked_after(obj: dict[str, Any], kept: frozenset[str] | set[str]) -> bool:
     """Whether obj's row says it is someone's, or one of its ids is in `kept`
     (kept_keys). The answer without the labels and the registry, for a caller
@@ -257,10 +267,7 @@ def looked_after(obj: dict[str, Any], kept: frozenset[str] | set[str]) -> bool:
     Found) or that asks for labels its own way (the history's expiry and cap:
     a device the registry still has once its label is taken off is let go).
     Each store loaded so far counts, so it needs no wait for the rest."""
-    if (obj.get("user_label") or obj.get("identified") or obj.get("device") or obj.get("linked_entities")
-            or obj.get("kind") == "private_ble"):           # a phone known by its IRK, or a Find My tag
-        return True
-    return any(_loose(k) in kept for k in _ids(obj) if k)
+    return _marked(obj) or any(_loose(k) in kept for k in _ids(obj) if k)
 
 
 class MergeGuard:
@@ -280,6 +287,7 @@ class MergeGuard:
         self._kept: frozenset[str] | None = None
         self._linked: frozenset[str] | None = None
         self._listed: frozenset[str] | None = None
+        self._any: set[str] | None = None      # _named_keys() and the linked ones, for keeps_listed
         self._named: set[str] | None = None    # _named_keys(); None until asked
         self._named_ok = False
 
@@ -347,21 +355,30 @@ class MergeGuard:
         """Whether obj stays in every update and in the history: someone looks
         after it, or a name link shows a named device on one of its addresses
         (the big crowd's hold, the throwaway-address eviction)."""
-        linked = self._linked_keys()
-        return any(_loose(k) in linked for k in _ids(obj) if k) or self.looks_after(obj)
+        if not self._ready or _marked(obj):
+            return True
+        ids = _loose_ids(obj)
+        if self._any is None and self._named_keys() is not None:
+            self._any = self._named_keys() | self._linked_keys()
+        if self._any is not None and not any(i in self._any for i in ids):
+            return False                    # a stranger: one set lookup per id
+        return any(i in self._linked_keys() for i in ids) or self._names(ids, obj)
 
     def looks_after(self, obj: dict[str, Any]) -> bool:
         """Whether someone looks after obj (True for everything until the
         stores have loaded). A big crowd asks for thousands of strangers each
         build: one that no store names is a set lookup per id."""
-        if not self._ready:
+        if not self._ready or _marked(obj):
             return True
-        if looked_after(obj, self._kept_keys()):
-            return True
+        return self._names(_loose_ids(obj), obj)
+
+    def _names(self, ids: list[str], obj: dict[str, Any]) -> bool:
+        """Whether a store names one of obj's ids (`ids`, _loose)."""
         named = self._named_keys()
-        if named is not None and not any(_loose(k) in named for k in _ids(obj) if k):
+        if named is not None and not any(i in named for i in ids):
             return False
-        return self._asked(obj)
+        kept = self._kept_keys()
+        return any(i in kept for i in ids) or self._asked(obj)
 
     def _asked(self, obj: dict[str, Any]) -> bool:
         """The labels and the registry asked id by id: for a device whose id
