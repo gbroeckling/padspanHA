@@ -242,3 +242,19 @@ def test_the_follow_ring_holds_its_first_frame_under_reduce_motion():
     still = src[src.index("if (prefersStill()) s += "):]
     assert still.startswith('if (prefersStill()) s += `<circle cx="${tx}" cy="${ty}" r="18" fill="none" stroke="#5eead4" stroke-width="1.5" opacity="0.4"/>`;')
     assert '<animate attributeName="r" values="18;30;18"' in src and '<animate attributeName="opacity" values="0.4;0.1;0.4"' in src
+
+
+def test_calibrations_endless_loops_hold_still_under_reduce_motion():
+    """D2 (follow the OS everywhere): Calibration's endless SMIL (the live
+    timer's ring, the guided walk's target and its capture ring) is left out
+    under the panel's one check, iso_motion.js prefersStill, each ring held at
+    its first frame (the target's disc at r 24, the rings unturned)."""
+    src = (_VIEWS / "calibration.js").read_text(encoding="utf-8").replace("\r\n", "\n")
+    assert "const { prefersStill } = await import(`./iso_motion.js${new URL(import.meta.url).search}`);" in src
+    assert 'const _loop = (tag) => (prefersStill() ? "" : tag);' in src
+    lines = src.split("\n")
+    loops = [i for i, ln in enumerate(lines) if 'repeatCount="indefinite"' in ln]
+    assert len(loops) == 5, loops
+    for i in loops:
+        assert "_loop(`<animate" in lines[i] or "(prefersStill() ? " in lines[i - 1], lines[i].strip()[:120]
+    assert '(prefersStill() ? `<circle cx="${tx}" cy="${ty}" r="24" fill="rgba(59,130,246,.12)"/>`' in src

@@ -29,8 +29,9 @@
 //
 // What moves (a fan, a washer, a robot out) moves on the view's live clock,
 // at most every DEVICE_MS, and only on a floor that shows; Low turns slower,
-// and does not shake or send the robot round. Nothing moving, nothing is
-// drawn. Imports no three.js: the view hands it in.
+// and does not shake or send the robot round. With reduced motion (the OS
+// asks for it) nothing turns, shakes or goes round: each shows as it stands.
+// Nothing moving, nothing is drawn. Imports no three.js: the view hands it in.
 
 const HOUSE = await import(`./live_aboard_house.js${new URL(import.meta.url).search}`);
 // Its words in the panel's language (views/i18n.js; English is the key); loaded on its own, the English with its
@@ -240,7 +241,7 @@ export function createDeviceLayer(ctx){
   }
   /** Draw what R shows now. */
   function apply(R){
-    const k = R.look, live = R.live, high = quality === "high", P = R.parts, S = sizeOf(R), dk = R.dk ?? 1;
+    const k = R.look, live = R.live, high = quality === "high", P = R.parts, S = sizeOf(R), dk = R.dk ?? 1, still = HOUSE.prefersStill();
     // The badge while its entity is gone; the outline while the test runs.
     if (R.how === "unlinked" && !R.badge) {
       R.badge = new THREE.Sprite(badge());
@@ -275,11 +276,11 @@ export function createDeviceLayer(ctx){
       }
     } else if (live === "screen") setEmissive(P.screen, k && k.playing ? SCREEN_ON : SCREEN_IDLE, on ? (k.playing ? 0.85 : 0.7) * dk : 0);
     else if (live === "warm") setEmissive(P.warm, WARM, on ? 0.55 * dk : 0);
-    else if (live === "spin") R.rps = k ? k.rps * (high ? 1 : 0.5) : 0;
-    else if (live === "run") { if (on && high) { if (k.pulse) R.pulse = true; else R.shake = true; } }
+    else if (live === "spin") R.rps = k && !still ? k.rps * (high ? 1 : 0.5) : 0;
+    else if (live === "run") { if (on && high && !still) { if (k.pulse) R.pulse = true; else R.shake = true; } }
     else if (live === "dock" && P.dock && R.base.has(P.dock)) {
       const b = R.base.get(P.dock), at = k ? k.at : "dock";
-      if (at === "out" && high) R.circling = true;
+      if (at === "out" && high && !still) R.circling = true;
       else if (at !== "dock") P.dock.position.set(b.p.x + S.w * 0.35, b.p.y, b.p.z + Math.max(0.35, S.d * 0.6));   // waiting beside it
     }
     if (moving(R)) step(R, last === null ? 0 : last, 0);
@@ -347,7 +348,7 @@ export function createDeviceLayer(ctx){
         R.em = !!(link.eid && H.emergency && H.emergency.has(link.eid));
         // Another class picked on the Atlas's chips: what it shows fades (its light with it).
         R.dk = link.eid && typeof H.dim === "function" && H.dim(link.eid) ? Math.max(0, Math.min(1, Number(H.dimK) || 0)) : 1;
-        const key = JSON.stringify([link.how, R.look, R.em, R.dk, quality, sizeOf(R)]);
+        const key = JSON.stringify([link.how, R.look, R.em, R.dk, quality, sizeOf(R), HOUSE.prefersStill()]);
         if (key === R.key) continue;
         R.key = key;
         apply(R);

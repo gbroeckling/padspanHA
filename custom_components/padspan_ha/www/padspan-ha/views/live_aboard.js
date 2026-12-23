@@ -1885,7 +1885,7 @@ function createSlot(slotKey){
       seats: (F) => (PIECES && PIECES.seatSpots ? PIECES.seatSpots(piecesNow(viewData().pieces), F.fl.id, (f) => (house && house.canon ? house.canon(f) : String(f))) : []),
       canon: (fid) => (house && house.canon ? house.canon(fid) : String(fid)),
       canonAt: (fid, x, y) => (house && house.canonAt ? house.canonAt(fid, x, y) : (house && house.canon ? house.canon(fid) : String(fid))),
-      quality: () => (profileOf().pbr ? "high" : "low"), floorAbove,
+      quality: () => (profileOf().pbr ? "high" : "low"), floorAbove, still: HOUSE.prefersStill,
       fadeOf: TRAILS ? TRAILS.fadeOf : null, colourOf: TRAILS ? TRAILS.trailColour : null }) : null;
     marks = MARKS ? MARKS.createMarkLayer({ THREE, quality: () => (profileOf().pbr ? "high" : "low"), retire }) : null;
     // Under the roof while it shows is hidden too (a marker, a code).
@@ -3309,7 +3309,7 @@ function createSlot(slotKey){
   /** Turn the fans that run, on the clock (t: performance.now()). */
   let fanLast = null;
   function turnFans(t){
-    const now = lights.filter(L => L.spin && L.spin.rps > 0 && L.F.group.visible && L.F.houses);
+    const now = HOUSE.prefersStill() ? [] : lights.filter(L => L.spin && L.spin.rps > 0 && L.F.group.visible && L.F.houses);   // reduced motion: they stand
     if (!now.length) { fanLast = null; return; }               // starting again: no leap for the time at rest
     const dt = fanLast === null ? 0 : Math.min(0.25, Math.max(0, (t - fanLast) / 1000));
     fanLast = t;
@@ -3775,14 +3775,16 @@ function createSlot(slotKey){
   /** How often something moving by itself, on a floor that shows, is drawn
    *  (ms; 0: nothing, the view rests). Only while a door or window swings,
    *  and for a pulse's or a lock's flash's first LIVE_MS. A floor the chips
-   *  hide costs no frames. */
+   *  hide costs no frames. With reduced motion (the OS asks for it) nothing
+   *  here plays: fans stand, a flash and a pulse show their still look. */
   function liveRate(now){
+    const still = HOUSE.prefersStill();
     // Rain and snow draw on their own capped clock (live_aboard_weather.js frameMs).
     // A fan turning, a washer running (P5): on their own capped clock too.
     const wxMs = wx ? wx.frameMs() : 0, own = AMBIENT_MS[quality.profile || quality.measuring || "low"];
     // Someone walking (P6) too.
     // A ceiling fan turning, as a Furnish fan does.
-    const fans = DEVICES && lights.some(L => L.spin && L.spin.rps > 0 && L.F.group.visible)
+    const fans = DEVICES && !still && lights.some(L => L.spin && L.spin.rps > 0 && L.F.group.visible)
       ? DEVICES.DEVICE_MS[quality.profile === "high" ? "high" : "low"] : 0;
     const rates = [wxMs, devices ? devices.rate() : 0, tracked ? tracked.rate() : 0, fans, marks ? marks.rate() : 0,
                    motionL ? motionL.rate() : 0, panel ? panel.rate() : 0, raisedL ? raisedL.rate() : 0].filter(Boolean);
@@ -3791,21 +3793,23 @@ function createSlot(slotKey){
     if (storeyL && storeyL.moving) return fast;                // the roof lifting away or coming back
     for (const { F, P } of openings) {
       const o = P.open;
-      if (F.group.visible && (o.at !== o.to || ((o.state === "unlocked" || o.lockState === "unlocked") && now < o.liveUntil))) return fast;
+      if (F.group.visible && (o.at !== o.to || (!still && (o.state === "unlocked" || o.lockState === "unlocked") && now < o.liveUntil))) return fast;
     }
-    for (const T of tints) if (T.act && T.F.group.visible && now < T.liveUntil) return fast;
+    for (const T of tints) if (!still && T.act && T.F.group.visible && now < T.liveUntil) return fast;
     return slow;
   }
   /** The frame: the Atlas's clocks, played (t: performance.now()). */
   function animateLive(t){
+    // Reduced motion (the OS asks for it): a swing is at its end at once, a flash and a pulse show their still look.
+    const still = HOUSE.prefersStill();
     let flashing = false, flashLive = false;
     for (const { F, P } of openings) {
       const o = P.open;
-      if (o.state === "unlocked" || o.lockState === "unlocked") { flashing = true; if (t < o.liveUntil) flashLive = true; }
+      if (o.state === "unlocked" || o.lockState === "unlocked") { flashing = true; if (t < o.liveUntil && !still) flashLive = true; }
       if (o.at === o.to) continue;
       // On the clock, not by frames: a slow screen swings it as fast (a
       // door that lifts, or a cover travelling, takes its own time: o.ms).
-      const k = Math.min(1, Math.max(0, (t - o.t0) / (o.ms || SWING_MS)));
+      const k = still ? 1 : Math.min(1, Math.max(0, (t - o.t0) / (o.ms || SWING_MS)));
       o.at = k >= 1 ? o.to : o.from + (o.to - o.from) * k;
       placePiece(F, P, !!P.cut);
     }
@@ -3820,7 +3824,7 @@ function createSlot(slotKey){
       // A pulse plays for its first LIVE_MS, then shows still, as a room
       // breathing after motion does; the air's bars stand still.
       // A room open: the other rooms' motion and air colours fade with their floors.
-      const m = T.mLook, play = !!(T.act && t < T.liveUntil), rk = level === "room" && !(openRoom && T.F === openRoom.F && T.room === openRoom.r) ? ROOM_FADE : 1;
+      const m = T.mLook, play = !!(T.act && t < T.liveUntil && !still), rk = level === "room" && !(openRoom && T.F === openRoom.F && T.room === openRoom.r) ? ROOM_FADE : 1;
       T.fillMat.opacity = (!m ? 0 : play ? HOUSE.cycleAt(P0.fill, P0.ms, t) * FILL_K
         : m.active ? STILL.active * FILL_K : STILL.recent * RECENT_K) * tintK(T.motion) * rk;
       for (const R of T.rings) {
@@ -4863,7 +4867,7 @@ function createSlot(slotKey){
    *  and the camera still counts as untouched (the house is fitted again as before). */
   function arrive(){
     if (!studio || !studio.takeArrival()) return;
-    if (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (HOUSE.prefersStill()) return;
     const to = { target: cam.target.clone(), radius: cam.radius, theta: cam.theta, phi: cam.phi };
     const A = STUDIO.STUDIO_ARRIVAL;
     const from = { target: cam.target.clone(), radius: cam.radius * A.radius, theta: cam.theta - A.turn, phi: Math.max(MIN_PHI, cam.phi - A.rise) };
@@ -5080,7 +5084,8 @@ function createSlot(slotKey){
   function stepFly(now){
     const f = cam.fly;
     if (!f) return;
-    const u = Math.min(1, Math.max(0, (now - f.t0) / (f.ms || FLY_MS))), k = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+    // Reduced motion (the OS asks for it): every flight is at its end at once.
+    const u = HOUSE.prefersStill() ? 1 : Math.min(1, Math.max(0, (now - f.t0) / (f.ms || FLY_MS))), k = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
     cam.target.lerpVectors(f.from.target, f.to.target, k);
     cam.radius = f.from.radius + (f.to.radius - f.from.radius) * k;
     cam.theta = f.from.theta + f.dTh * k;
@@ -6447,7 +6452,7 @@ function createSlot(slotKey){
       onTop: (w) => onTop(w),
       target: () => cam.target.toArray(),
       setTarget: (a) => { cam.target.fromArray(a); applyCam(); },
-      quality: () => (profileOf().pbr ? "high" : "low"),
+      quality: () => (profileOf().pbr ? "high" : "low"), still: HOUSE.prefersStill,
       toast: (t) => toast(t), render: () => requestRender(),
     });
   }

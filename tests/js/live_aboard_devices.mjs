@@ -21,7 +21,8 @@
 //             washer shakes on High only; a gone entity wears "Unlinked" and
 //             stays; while the emergency test runs, its lights are outlined
 //   frames    at rest, 0 frames; a fan turning draws on its capped clock,
-//             and stops when the fan does; a floor the chips hide costs none
+//             and stops when the fan does; a floor the chips hide costs none;
+//             with reduced motion a fan piece and a fixture fan stand, on no clock
 //   taps      a press on a linked piece is its device: the Atlas's own
 //             target for a light (and the same calls as tapping the light
 //             on the flat Atlas, tap and hold); Home Assistant's own
@@ -552,6 +553,40 @@ await tryCase("view: a light set to Ceiling fan in Live Aboard steps aside for i
 });
   delete MODEL.light_positions_m["fan.ceiling"];
   await settle();
+});
+
+// Reduced motion (the OS asks for it: live_aboard_house.js prefersStill, iso_motion.js's one check): nothing turns,
+// shakes or goes round, and nothing keeps the view's clock. A Fan piece, and a fixture fan's own blades.
+await tryCase("frames: with reduced motion a fan piece and a fixture fan stand still, on no clock", async () => {
+  const realMM = globalThis.matchMedia, was = STATES0["fan.ceiling"];
+  globalThis.matchMedia = (q) => ({ matches: /reduce/.test(String(q)), addEventListener() {}, removeEventListener() {} });
+  MODEL.light_positions_m["fan.ceiling"] = { x_m: 8, y_m: 3, floor_id: "main", shape: "fan" };
+  STATES0["fan.ceiling"] = { ...was, state: "on", attributes: { ...was.attributes, percentage: 100 } };   // on from the first paint
+  try {
+    const pid = ID["fan:fan.ceiling"], p = mount("devices-still-piece", "high");   // the Fan piece stands in for the fixture
+    await later(10000, 60);
+    const ps = p.slot._state(), piece = { profile: ps.profile, liveMs: ps.liveMs, rps: p.dev(pid).rps, spin: p.dev(pid).spin }, pf = ps.frames;
+    await later(5000, 12);
+    const pieceAfter = { frames: p.slot._state().frames - pf, spin: p.dev(pid).spin };
+    LA.releaseLiveAboardSlot("devices-still-piece");
+    await settle();
+    const alone = Object.fromEntries(Object.entries(PIECES).filter(([, q]) => q.entity_id !== "fan.ceiling"));
+    const f = mount("devices-still-fixture", "high", alone);
+    await later(10000, 60);
+    const fs = f.slot._state(), fix = fs.fixtures.find(x => x.eid === "fan.ceiling"), ff = fs.frames;
+    await later(5000, 12);
+    const fixAfter = { frames: f.slot._state().frames - ff, angle: (f.slot._state().fixtures.find(x => x.eid === "fan.ceiling") || {}).angle };
+    LA.releaseLiveAboardSlot("devices-still-fixture");
+    check("frames: with reduced motion a fan piece and a fixture fan stand still, on no clock",
+      piece.profile === "high" && piece.liveMs === 0 && piece.rps === 0 && pieceAfter.frames === 0 && pieceAfter.spin === piece.spin
+      && fs.profile === "high" && fix && fix.rps > 0 && fs.liveMs === 0 && fixAfter.frames === 0 && fixAfter.angle === fix.angle
+      && pendingFrames() === 0, { piece, pieceAfter, fixture: fix && { rps: fix.rps, angle: fix.angle }, liveMs: fs.liveMs, fixAfter });
+  } finally {
+    STATES0["fan.ceiling"] = was;
+    delete MODEL.light_positions_m["fan.ceiling"];
+    globalThis.matchMedia = realMM;
+    await settle();
+  }
 });
 
 console.log(JSON.stringify({ cases, failures }));

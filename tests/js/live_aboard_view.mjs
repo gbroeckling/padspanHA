@@ -16,6 +16,8 @@
 //             started plays at full rate, then shows still; a door swings at
 //             full rate and stops; a lock just unlocked flashes, then glows
 //             still while it stays unlocked
+//   still     with reduced motion (the OS asks for it) the same pulse, door
+//             and lock show their end look at once, and nothing keeps a clock
 //   fps       the frame-rate readout: off, no element and no timer; on,
 //             "0 fps at rest" and the frames drawn while a door swings
 //   gap       a gap (material "open") with a sensor keeps its reading and
@@ -228,6 +230,31 @@ await tryCase("frames: a lock just unlocked flashes, then glows still", async ()
     { fresh, drawn, looks, liveMs: s.liveMs, glow, after: slot._state().frames - f1 });
   LA.releaseLiveAboardSlot("view-lock");
   await settle();
+});
+
+await tryCase("still: with reduced motion a pulse, a door and a lock show their end look at once, on no clock", async () => {
+  // The OS asks for reduced motion (live_aboard_house.js prefersStill, iso_motion.js's one check).
+  const realMM = globalThis.matchMedia;
+  globalThis.matchMedia = (q) => ({ matches: /reduce/.test(String(q)), addEventListener() {}, removeEventListener() {} });
+  try {
+    const slot = LA.liveAboardSlot("view-still");
+    const { stage } = card(slot, liveP(LIVE()));
+    await later(10000, 60);
+    const f0 = slot._state().frames;
+    slot.attach(stage, P(liveP(LIVE({ "binary_sensor.den_motion": { ...LIVE()["binary_sensor.den_motion"], state: "on", last_changed: ago(0) },
+                                       "binary_sensor.back_door": { ...LIVE()["binary_sensor.back_door"], state: "on" },
+                                       "lock.front": { ...LIVE()["lock.front"], state: "unlocked" } }))));
+    await later(16, 6);
+    const s = slot._state(), once = s.frames - f0, g = denGlow(s), door = s.openings.find(o => o.eid === "binary_sensor.back_door");
+    await later(30000);
+    check("still: with reduced motion a pulse, a door and a lock show their end look at once, on no clock",
+      once >= 1 && s.liveMs === 0 && door && door.state === "open" && door.at === 1 && g && g.glow && g.glow.active && g.fill > 0
+      && !g.rings.some(r => r[3] > 0) && !denSensor(s).ring && Math.abs(s.flash.opacity - 0.775) < 1e-9
+      && slot._state().frames === s.frames && pendingFrames() === 0 && pendingTimers().length === 0,
+      { once, liveMs: s.liveMs, door, glow: g, flash: s.flash, after: slot._state().frames - s.frames });
+    LA.releaseLiveAboardSlot("view-still");
+    await settle();
+  } finally { globalThis.matchMedia = realMM; }
 });
 
 await tryCase("frames: a poll draws nothing; back from Map, the view draws once", async () => {

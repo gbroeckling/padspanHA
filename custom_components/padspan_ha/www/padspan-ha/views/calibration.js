@@ -10,6 +10,10 @@ const { buildCalibrationMatrix, errorColor } = await import(`./calibration_matri
 const { attachPanZoom } = await import(`./pan_zoom.js${new URL(import.meta.url).search}`);
 // Its words in the panel's language (views/i18n.js; English is the key).
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
+// Reduce motion (decision D2, the device's own setting): the panel's one check (iso_motion.js). Each endless SMIL
+// loop below is left out under it and its ring holds its first frame, as the maps' SMIL that stays does.
+const { prefersStill } = await import(`./iso_motion.js${new URL(import.meta.url).search}`);
+const _loop = (tag) => (prefersStill() ? "" : tag);
 
 // A tall plan fits the window instead of filling the card. Only the box's size
 // changes: its shape stays the plan's, and a point is a fraction of the plan's
@@ -4642,7 +4646,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
           if (timerEntry && timerEntry.endTime > Date.now()) {
             const rem = Math.max(0, Math.ceil((timerEntry.endTime - Date.now()) / 1000));
             s += `<circle cx="${bx}" cy="${by}" r="28" fill="none" stroke="#f59e0b" stroke-width="2" stroke-dasharray="8,4" opacity="0.9">`;
-            s += `<animateTransform attributeName="transform" type="rotate" from="0 ${bx} ${by}" to="360 ${bx} ${by}" dur="3s" repeatCount="indefinite"/>`;
+            s += _loop(`<animateTransform attributeName="transform" type="rotate" from="0 ${bx} ${by}" to="360 ${bx} ${by}" dur="3s" repeatCount="indefinite"/>`);
             s += `</circle>`;
             s += `<text x="${bx}" y="${by + 42}" text-anchor="middle" fill="#f59e0b" font-size="10" font-weight="700">${rem}s</text>`;
           }
@@ -7188,9 +7192,10 @@ function _beaconTuneTab(ctx, el, cs, calData) {
         // Blue pulsing spiral
         s = s.replace("</svg>",
           `<g class="guide-target" style="cursor:pointer" data-action="guide-start">`
-          + `<circle cx="${tx}" cy="${ty}" r="30" fill="rgba(59,130,246,.12)"><animate attributeName="r" values="24;34;24" dur="2s" repeatCount="indefinite"/></circle>`
-          + `<circle cx="${tx}" cy="${ty}" r="18" fill="none" stroke="#3b82f6" stroke-width="2.5" stroke-dasharray="6,4" opacity="0.9"><animateTransform attributeName="transform" type="rotate" from="0 ${tx} ${ty}" to="360 ${tx} ${ty}" dur="2.5s" repeatCount="indefinite"/></circle>`
-          + `<circle cx="${tx}" cy="${ty}" r="10" fill="none" stroke="#60a5fa" stroke-width="1.5" stroke-dasharray="3,3" opacity="0.7"><animateTransform attributeName="transform" type="rotate" from="360 ${tx} ${ty}" to="0 ${tx} ${ty}" dur="1.8s" repeatCount="indefinite"/></circle>`
+          + (prefersStill() ? `<circle cx="${tx}" cy="${ty}" r="24" fill="rgba(59,130,246,.12)"/>`
+            : `<circle cx="${tx}" cy="${ty}" r="30" fill="rgba(59,130,246,.12)"><animate attributeName="r" values="24;34;24" dur="2s" repeatCount="indefinite"/></circle>`)
+          + `<circle cx="${tx}" cy="${ty}" r="18" fill="none" stroke="#3b82f6" stroke-width="2.5" stroke-dasharray="6,4" opacity="0.9">${_loop(`<animateTransform attributeName="transform" type="rotate" from="0 ${tx} ${ty}" to="360 ${tx} ${ty}" dur="2.5s" repeatCount="indefinite"/>`)}</circle>`
+          + `<circle cx="${tx}" cy="${ty}" r="10" fill="none" stroke="#60a5fa" stroke-width="1.5" stroke-dasharray="3,3" opacity="0.7">${_loop(`<animateTransform attributeName="transform" type="rotate" from="360 ${tx} ${ty}" to="0 ${tx} ${ty}" dur="1.8s" repeatCount="indefinite"/>`)}</circle>`
           + `<circle cx="${tx}" cy="${ty}" r="4" fill="#3b82f6" opacity="0.9"/>`
           + `<text x="${tx}" y="${ty + 42}" text-anchor="middle" fill="#3b82f6" font-size="9" font-weight="700">${_esc(t("PLACE HERE"))}</text>`
           + `</g></svg>`
@@ -7209,7 +7214,7 @@ function _beaconTuneTab(ctx, el, cs, calData) {
         const scanners = Object.keys(bs._guideReadings).length;
         s = s.replace("</svg>",
           `<circle cx="${tx}" cy="${ty}" r="28" fill="none" stroke="#3b82f6" stroke-width="2.5" stroke-dasharray="8,4" opacity="0.9">`
-          + `<animateTransform attributeName="transform" type="rotate" from="0 ${tx} ${ty}" to="360 ${tx} ${ty}" dur="3s" repeatCount="indefinite"/>`
+          + _loop(`<animateTransform attributeName="transform" type="rotate" from="0 ${tx} ${ty}" to="360 ${tx} ${ty}" dur="3s" repeatCount="indefinite"/>`)
           + `</circle>`
           + `<circle cx="${tx}" cy="${ty}" r="5" fill="#3b82f6" opacity="0.9"/>`
           + `<text x="${tx}" y="${ty + 42}" text-anchor="middle" fill="#3b82f6" font-size="10" font-weight="700">${_esc(`${rem}s • ${tn(scanners, "1 receiver", "{n} receivers")}`)}</text>`

@@ -20,6 +20,9 @@ const { useState, useEffect, useRef, useMemo } = await import(`../lib/preact-bun
 // into the exact same SVG-space point Overview's own renderer used.
 const { fabricFrame } =
   await import(`./iso_lights.js${new URL(import.meta.url).search}`);
+// The one reduce-motion check the views share: a fly-to jumps instead of gliding.
+const { prefersStill } =
+  await import(`./iso_motion.js${new URL(import.meta.url).search}`);
 
 // ── Persistent state ─────────────────────────────────────────────────────────
 let _mapNode = null;
@@ -97,7 +100,7 @@ function injectStyles(root) {
       background:rgba(10,21,14,.7);border-top:1px solid rgba(82,183,136,.12);flex-shrink:0}
     .pl-ticker-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
     @keyframes pl-poll{0%{width:0}100%{width:100%}}
-    .pl-poll{height:2px;background:linear-gradient(90deg,#52b788,#5eead4);border-radius:1px;animation:pl-poll 5s linear infinite}
+    .pl-poll{height:2px;background:linear-gradient(90deg,#52b788,#5eead4);border-radius:1px}
 
     /* Zoom level indicator */
     .pl-zoom-level{position:absolute;bottom:12px;left:12px;z-index:6;font-size:10px;color:#64748b;
@@ -108,8 +111,7 @@ function injectStyles(root) {
     /* ── Scanner sonar pulse ───────────────────────── */
     @keyframes pl-sonar-ring{0%{transform:scale(.6);opacity:.5}100%{transform:scale(2.2);opacity:0}}
     .pl-sonar{position:relative;display:inline-block}
-    .pl-sonar::before,.pl-sonar::after{content:'';position:absolute;inset:-3px;border-radius:50%;border:1.5px solid var(--sonar-color,#52b788);animation:pl-sonar-ring 2.5s ease-out infinite;pointer-events:none}
-    .pl-sonar::after{animation-delay:1.2s}
+    .pl-sonar::before,.pl-sonar::after{content:'';position:absolute;inset:-3px;border-radius:50%;border:1.5px solid var(--sonar-color,#52b788);pointer-events:none}
     .pl-sonar.offline::before,.pl-sonar.offline::after{animation-play-state:paused;opacity:.2}
 
     /* ── Staggered bump on data change ────────────── */
@@ -128,7 +130,7 @@ function injectStyles(root) {
     .pl-tracked::-webkit-scrollbar{display:none}
     .pl-tracked-chip{flex-shrink:0;display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;
       border:1px solid rgba(251,191,36,.3);background:rgba(251,191,36,.06);cursor:pointer;
-      animation:pl-tracked-pulse 2.5s ease-in-out infinite;transition:transform .15s}
+      transition:transform .15s}
     .pl-tracked-chip:hover{transform:scale(1.04);border-color:rgba(251,191,36,.5)}
 
     /* ── Activity feed ────────────────────────────── */
@@ -174,6 +176,24 @@ function injectStyles(root) {
 
     @keyframes padspan-suspend-pulse{0%,100%{box-shadow:0 0 8px rgba(251,191,36,.3)}50%{box-shadow:0 0 18px rgba(251,191,36,.7)}}
     @keyframes padspan-suspend-dot{0%,100%{opacity:1}50%{opacity:0.3}}
+
+    /* The endless animations (the poll bar, the scanners' sonar rings, a followed device's glow, the
+       Suspended banner) run only where the screen's OS has not asked for reduced motion. Where it has, each
+       shows its resting frame: the first frame of its loop. The one-shot ones (a move's ghost, a new feed
+       line, the odometer) are as they were. */
+    @media (prefers-reduced-motion: no-preference){
+      .pl-poll{animation:pl-poll 5s linear infinite}
+      .pl-sonar::before,.pl-sonar::after{animation:pl-sonar-ring 2.5s ease-out infinite}
+      .pl-sonar::after{animation-delay:1.2s}
+      .pl-tracked-chip{animation:pl-tracked-pulse 2.5s ease-in-out infinite}
+      .pl-susp{animation:padspan-suspend-pulse 2s ease-in-out infinite}
+      .pl-susp-dot{animation:padspan-suspend-dot 1s ease-in-out infinite}
+    }
+    @media (prefers-reduced-motion: reduce){
+      .pl-sonar::before,.pl-sonar::after{transform:scale(.6);opacity:.5}
+      .pl-tracked-chip{box-shadow:0 0 6px rgba(251,191,36,.3)}
+      .pl-susp{box-shadow:0 0 8px rgba(251,191,36,.3)}
+    }
 
     /* Compact controls bar */
     .pl-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:4px 10px;
@@ -337,6 +357,12 @@ function _counterScaleSVG(container, scale) {
 // tween had gotten to, exactly like it already does for any other s.tx/ty
 // write).
 function _tweenCamera(state, target, applyFn, durationMs) {
+  // Reduced motion (the screen's OS asks for it): there at once, no glide.
+  if (prefersStill()) {
+    state.tx = target.tx; state.ty = target.ty; state.scale = target.scale;
+    applyFn();
+    return;
+  }
   const from = { tx: state.tx, ty: state.ty, scale: state.scale };
   const delta = { tx: target.tx - from.tx, ty: target.ty - from.ty, scale: target.scale - from.scale };
   const t0 = (typeof performance !== "undefined" ? performance.now() : Date.now());
@@ -1116,16 +1142,15 @@ function App({ ctx }) {
           </div>
         </div>
         ${_isSusp && html`
-          <div style=${{
+          <div className="pl-susp" style=${{
             position:"absolute",top:"8px",left:"50%",transform:"translateX(-50%)",zIndex:100,
             display:"flex",alignItems:"center",gap:"8px",
             padding:"6px 16px",borderRadius:"8px",
             background:"linear-gradient(135deg,#78350f,#92400e)",
             border:"1px solid #b45309",
-            animation:"padspan-suspend-pulse 2s ease-in-out infinite",
             whiteSpace:"nowrap",
           }}>
-            <span style=${{fontSize:"14px",animation:"padspan-suspend-dot 1s ease-in-out infinite"}}>\u26a0</span>
+            <span className="pl-susp-dot" style=${{fontSize:"14px"}}>\u26a0</span>
             <span style=${{color:"#fbbf24",fontWeight:700,fontSize:"12px"}}>SUSPENDED</span>
             <span style=${{color:"#fde68a",fontSize:"11px"}}>${_suspTime}</span>
             <button style=${{

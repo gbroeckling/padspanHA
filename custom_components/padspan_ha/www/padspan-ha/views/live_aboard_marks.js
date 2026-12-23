@@ -314,10 +314,12 @@ export function createMarkLayer(ctx){
     if (dim) for (const m of M.mats) m.color.lerp(bg ? _c.copy(bg) : _c.set("#0c110f"), 1 - DIM_K);
     return true;
   }
-  /** One step of the ripples (t: performance.now()). */
+  /** One step of the ripples (t: performance.now()). Reduced motion (the OS
+   *  asks for it): the ripples held at half a period, a still alarm. */
   function step(M, t){
     if (!M.ripple || !alarming(M) || !M.look.ripple) return;
     const r = M.look.ripple;
+    if (HOUSE.prefersStill()) t = r.ms / 2;
     M.ripple.u.uPh.value = (t % r.ms) / r.ms;
     M.ripple.u.uA.value = (t % r.spinMs) / r.spinMs * Math.PI * 2;
     // The pill breathes with the first ripple.
@@ -359,6 +361,7 @@ export function createMarkLayer(ctx){
     },
     /** How often to draw while an alarm shows (ms), or 0. */
     rate(){
+      if (HOUSE.prefersStill()) return 0;
       for (const M of marks) if (alarming(M) && shown(M)) return MARK_MS[ctx.quality() === "high" ? "high" : "low"];
       return 0;
     },

@@ -175,6 +175,7 @@ const CSS = `
  *   onTop(where)      does their floor show at the top?
  *   target(), setTarget([x, y, z])   the camera's middle
  *   quality(), toast(text), render()
+ *   still()           reduced motion (the OS asks for it): the camera is with them at once, no glide
  * }
  */
 export function createPanel(v){
@@ -337,7 +338,7 @@ export function createPanel(v){
     if (d < NEAR) { if (d > 0) v.setTarget(goal); gliding = false; lastStep = null; return; }
     const dt = lastStep === null ? 1000 / 30 : Math.min(250, Math.max(0, t - lastStep));
     lastStep = t;
-    const k = 1 - Math.exp(-dt / FOLLOW_TAU_MS), next = cur.map((c, i) => c + (goal[i] - c) * k);
+    const k = v.still && v.still() ? 1 : 1 - Math.exp(-dt / FOLLOW_TAU_MS), next = cur.map((c, i) => c + (goal[i] - c) * k);
     gliding = dist(goal, next) >= NEAR;
     v.setTarget(gliding ? next : goal);
   }

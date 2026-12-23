@@ -15,9 +15,9 @@ house; Chrome's own counters, so Chromium only). Its parts and what each gates:
     views/purelive.js never runs), so it is a strict xfail naming G8;
   * no endless animation under prefers-reduced-motion on the Overview, the flat Atlas, Pure Live and
     the 3D Atlas (the harness page, the fixture house as it is): neither SMIL nor CSS loops nor a
-    requestAnimationFrame loop (three.js's frames, a canvas; gfx_harness.RAF): item 10 (decision D2;
-    the 2D part shipped with G2, Pure Live's and the 3D part ship with G6, so those two are strict
-    xfails naming D2);
+    requestAnimationFrame loop (three.js's frames, a canvas; gfx_harness.RAF): item 10 (decision D2,
+    follow the OS everywhere: the 2D part shipped with G2, Pure Live's and the 3D part with D2; the 3D
+    view stills its fans, pulses, ripples, walking, swings and flights through iso_motion.prefersStill);
   * each animation G2 moved to CSS runs on the compositor (settles the reviewers' split over the lamp
     pools and air bars): MOVED names the keyframes each demo page runs (the Overview's active radios
     blink, the flat Atlas's lamps pool); the trace that decides it (gfx_harness.trace_animations) is
@@ -83,9 +83,8 @@ def test_listeners_do_not_grow_over_a_tour(gfx_demo):
 @pytest.mark.parametrize("page", [
     "overview",
     "atlas_flat",
-    pytest.param("purelive", marks=pytest.mark.xfail(strict=True, reason="D2 (item 10; Pure Live's part ships with G6): its sonar rings ignore reduce motion (the map's radio blink follows it since G2)")),
-    pytest.param("atlas_3d", marks=pytest.mark.xfail(strict=True, reason="D2 (item 10; the 3D part ships with G6): the Den's ceiling fan still turns under "
-                                                                        "reduce motion, so the 3D view draws every frame (60 a second)")),
+    "purelive",
+    "atlas_3d",
 ])
 def test_no_endless_animation_under_reduce_motion(request, page):
     if page == "atlas_3d":

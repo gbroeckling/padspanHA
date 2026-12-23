@@ -741,7 +741,8 @@ export function createMotionLayer(ctx){
         S.own = r.own; S.give = r.give;
         const dim = !!(ctx.dim && ctx.dim(S.eid));
         if (dim !== S.dim) { S.dim = dim; changed = true; for (const P of patches) P.key = null; }
-        if (r.rang) { S.ringT = h.t; S.flashT = h.t; S.lastRing = h.t; changed = true; }
+        // Reduced motion (the OS asks for it): no ring spreading, no flash fading; the room's glow says it.
+        if (r.rang) { if (!HOUSE.prefersStill()) { S.ringT = h.t; S.flashT = h.t; } S.lastRing = h.t; changed = true; }
         const k = markerLook(markGlow(S));
         const mkey = JSON.stringify(k);
         if (mkey !== S.mkey) { S.mkey = mkey; S.look = k; drawMarker(S, k); changed = true; camKey = null; }

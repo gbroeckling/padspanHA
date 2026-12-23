@@ -56,6 +56,9 @@ const SURF = await import(`./outdoor_space.js${new URL(import.meta.url).search}`
 // Floors and walls chosen in Furnish (live_aboard_finish.js): its report words. It imports nothing itself.
 const FIN = await import(`./live_aboard_finish.js${new URL(import.meta.url).search}`);
 export const { normBearing, fabricCompass, bearingOfNorth, compassDir, northArrowDeg } = COMPASS;
+// Reduced motion: the panel's one check (iso_motion.js prefersStill, the OS's prefers-reduced-motion), here for
+// the 3D view and its layers, which import this file. It imports nothing itself.
+export const { prefersStill } = await import(`./iso_motion.js${new URL(import.meta.url).search}`);
 
 // ── The usage report's words (telemetry.py HOUSE3D_EVENTS holds the same) ────
 // house3d_opened: the 3D view showed on a screen. house3d_fallback:<kind>: it

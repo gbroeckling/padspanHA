@@ -29,6 +29,8 @@
 // file imports no three.js, so node runs it as it is.
 
 const AW = await import(`./atlas_weather.js${new URL(import.meta.url).search}`);
+// prefers-reduced-motion: the panel's one check.
+const { prefersStill } = await import(`./iso_motion.js${new URL(import.meta.url).search}`);
 
 const D2R = Math.PI / 180;
 // The way the wind blows across the plan (a unit vector in plan x, y): one
@@ -341,11 +343,6 @@ void main(){
   #include <colorspace_fragment>
 }`;
 
-function reducedMotion(){
-  try { return !!(globalThis.matchMedia && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches); }
-  catch (_) { return false; }
-}
-
 /** The weather in one 3D view. host = {scene, renderer, camera, shell?, retire?}:
  *  the view's own; shell() → {roof, down}: the roof showing and closing the
  *  house (not over floors pulled apart), every wall down; retire(list): what a
@@ -655,7 +652,7 @@ export function createWeather(THREE, host){
         const v = AW.holdVisual(shown, lastLive, d, now);
         let changed = false;
         const wasStill = still;
-        still = reducedMotion();
+        still = prefersStill();
         if (still !== wasStill) changed = true;
         if (!same(v, shown)) { shown = v; changed = true; }
         const hex = (v) => (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(String(v || "")) ? String(v) : "#ffffff");

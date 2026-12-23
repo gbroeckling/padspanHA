@@ -273,3 +273,116 @@ def test_traceback_holds_still_while_paused(gfx_demo):
         assert got["playing"]["loops"] > 0, got
     finally:
         pg.context.close()
+
+
+def test_traceback_holds_still_while_playing_under_reduce_motion(gfx_demo):
+    """D2, follow the OS everywhere: where the screen's OS asks for reduced motion, Traceback's marching trails and
+    pulsing rings hold still while it plays too, on its own map and on Full house activity's Atlas frame; the
+    playback itself still steps through its frames."""
+    G = gfx_demo.G
+    pg, errors = G.open_demo(gfx_demo.browser, gfx_demo.base, "page=panel&view=overview", reduced_motion="reduce")
+    try:
+        pg.wait_for_timeout(2000)
+        assert pg.evaluate(_TB_HISTORY) >= 2
+        G.nav(pg, "Traceback")
+        pg.wait_for_timeout(2500)
+        # The furthest frame reached while playing (the demo's fake Home Assistant reconnects every few seconds, and the
+        # view drawn again loads the window again from its start).
+        pg.evaluate("""() => { window.__demo.app.state._traceback.playDurationS = 60;                    // a frame each half second
+          window.__tbMax = 0; setInterval(() => { window.__tbMax = Math.max(window.__tbMax, window.__demo.app.state._traceback.frameIdx); }, 100); }""")
+        frame = "() => { const m = window.__tbMax; window.__tbMax = 0; return m; }"
+        assert pg.evaluate(_TB_PRESS, "Play")
+        f0 = pg.evaluate(frame)
+        pg.wait_for_timeout(4000)
+        got = {"playing": _state(G, pg), "stepped": pg.evaluate(frame) > f0}
+        assert pg.evaluate(_TB_PRESS, "Pause")
+        assert pg.evaluate(_TB_PRESS, "🏠 Full house activity")
+        pg.wait_for_timeout(1500)
+        assert pg.evaluate(_TB_PRESS, "Play")
+        f1 = pg.evaluate(frame)
+        pg.wait_for_timeout(4000)
+        got["house_playing"] = _state(G, pg)
+        got["house_stepped"] = pg.evaluate(frame) > f1
+        assert not errors, errors
+        for k in ("playing", "house_playing"):
+            assert got[k]["loops"] == 0 and got[k]["held"] and all(got[k]["held"]), got
+        assert got["stepped"] and got["house_stepped"], got
+    finally:
+        pg.context.close()
+
+
+# ── Reduce motion: Pure Live and Training (graphics review 2026-12-05, D2 "follow the OS everywhere") ────────────
+# Only a screen whose OS asks for reduced motion changes; every other screen keeps today's motion.
+
+_RUNNING_ENDLESS = """() => { const out = {}; for (const a of window.__demo.app.shadowRoot.getAnimations()) {
+    const t = a.effect && a.effect.getComputedTiming(); if (!t || t.iterations !== Infinity || a.playState !== 'running') continue;
+    const k = a.animationName || a.constructor.name; out[k] = (out[k] || 0) + 1; } return out; }"""
+
+
+@pytest.mark.parametrize("motion", ["reduce", "no-preference"])
+def test_pure_live_follows_reduce_motion(gfx_demo, motion):
+    """Pure Live's endless CSS animations (the sonar rings, the poll bar, a followed device's glow, the Suspended
+    banner) ran on every screen, and its fly-to glided. Under reduce motion they rest and the fly-to jumps; without
+    it, as before. (The map's radio blink is the Overview's SMIL, the flat maps' change, not counted here.)"""
+    G = gfx_demo.G
+    pg, errors = G.open_demo(gfx_demo.browser, gfx_demo.base, "page=panel&view=purelive", reduced_motion=motion)
+    try:
+        pg.wait_for_timeout(3000)
+        css = pg.evaluate(_RUNNING_ENDLESS)
+        # A fly-to: where the map is right after the call (a glide moves it only on later frames).
+        moved = pg.evaluate("""() => { const cam = window.__demo.app.state._pureLiveCamera, inner = window.__demo.app.shadowRoot.querySelector('.pl-viewport-inner');
+          const before = inner.style.transform; cam.flyTo(40, 40, { scale: 2 }); return inner.style.transform !== before; }""")
+        assert not errors, errors
+        if motion == "reduce":
+            assert css == {} and moved, (css, moved)
+        else:
+            assert css.get("pl-sonar-ring", 0) > 0 and not moved, (css, moved)
+    finally:
+        pg.context.close()
+
+
+@pytest.mark.parametrize("motion", ["reduce", "no-preference"])
+def test_training_diagrams_follow_reduce_motion(gfx_demo, motion):
+    """46 of Training's 65 diagrams loop forever, and none asked about reduced motion. Under reduce motion each
+    step's endless loops rest on the frame they open on, on every walkthrough's every step; without it, as before."""
+    G = gfx_demo.G
+    pg, errors = G.open_demo(gfx_demo.browser, gfx_demo.base, "page=panel&view=overview", reduced_motion=motion)
+    try:
+        pg.wait_for_timeout(2000)
+        G.nav(pg, "Training")
+        pg.wait_for_timeout(1500)
+        # Every walkthrough's every step, as a person reaches them: its card in the list, then Next.
+        got = pg.evaluate("""async () => {
+          const app = window.__demo.app, root = app.shadowRoot, ts = app.state._training;
+          const frame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const cards = () => [...root.querySelectorAll('div')].filter(d => d.style.cursor === 'pointer' && / steps? →$/.test(d.lastElementChild ? d.lastElementChild.textContent : ''));
+          const out = { walks: cards().length, steps: 0, looping: 0, resting: 0, off: 0 };
+          for (let k = 0; k < out.walks; k++) {
+            ts.walkId = null; app._scheduleRender(); await frame();
+            cards()[k].click(); await frame();
+            for (let guard = 0; guard < 30; guard++) {
+              out.steps++;
+              // A loop drawn in the last frame (the step, or a redraw of it: the demo hands the panel a new
+              // connection every 3 s, and the panel draws the view again) rests on the next one: what still runs a
+              // frame later, still on the page, loops.
+              const endless = () => root.getAnimations().filter(a => a.effect.getComputedTiming().iterations === Infinity);
+              const fresh = endless().filter(a => a.playState === 'running');
+              if (fresh.length) await frame();
+              out.looping += fresh.filter(a => a.playState === 'running' && a.effect.target && a.effect.target.isConnected).length;
+              for (const a of endless()) {
+                if (a.playState === 'paused') { out.resting++; if (a.currentTime !== 0) out.off++; }
+              }
+              const next = [...root.querySelectorAll('button')].find(b => b.textContent.trim() === 'Next →');
+              if (!next) break;
+              next.click(); await frame();
+            }
+          }
+          return out; }""")
+        assert not errors, errors
+        assert got["walks"] >= 10 and got["steps"] >= 40, got
+        if motion == "reduce":
+            assert got["looping"] == 0 and got["resting"] > 0 and got["off"] == 0, got
+        else:
+            assert got["looping"] > 0 and got["resting"] == 0, got
+    finally:
+        pg.context.close()

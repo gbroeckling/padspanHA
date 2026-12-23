@@ -19,7 +19,7 @@ const { mapXform, fabricWorldRooms, worldGauge, metresToWorld } =
 // Keyed morph for the current-frame object markers — see its own header for
 // why: without it, every marker teleports to its new spot each frame instead
 // of gliding, the same problem overview.js's iso map had.
-const { mergeObjectLayer, endlessAnimations } =
+const { mergeObjectLayer, endlessAnimations, prefersStill } =
   await import(`./iso_motion.js${new URL(import.meta.url).search}`);
 // Insights and Busy Times read the same TracebackStore history this tab plays
 // back, so they live here as modes instead of as tabs of their own (the owner,
@@ -1209,7 +1209,7 @@ export function render(ctx) {
       _regTimer = setTimeout(() => { _regTimer = null; if (_houseActive() && mapDiv.isConnected !== false) _renderHouseFrame(); }, 1500);
     }
     _renderHouseEvents();
-    if (!tb.playing) _holdStill();
+    if (!tb.playing || prefersStill()) _holdStill();
   }
 
   // Side list of the house's changes; tap one to jump there. Built once per
@@ -1325,7 +1325,7 @@ export function render(ctx) {
         mergeObjectLayer(_overlayDiv, dynSvg);
       }
     }
-    if (!tb.playing) _holdStill();
+    if (!tb.playing || prefersStill()) _holdStill();
   }
 
   // Reset static base when focus/params change
@@ -1419,8 +1419,10 @@ export function render(ctx) {
   // are played again: a glide (a transition) still lands, and a one-shot animation is left as it is. Discovery is not playback
   // and keeps its pulse. Called on Play and Pause, and after each frame drawn while not playing (a scrub, a jump,
   // Full house activity's new frame), since a newly drawn map starts out moving. (_heldAnims: declared at the top.)
+  // Reduced motion (the screen's OS asks for it, D2 "follow the OS everywhere"): the loops hold still while playing
+  // too, and on Discovery's map; playback itself still steps through its frames. Other screens: as above.
   function _holdStill() {
-    const still = tb.mode === "playback" && !tb.playing;
+    const still = prefersStill() || (tb.mode === "playback" && !tb.playing);
     for (const svg of mapDiv.querySelectorAll("svg")) {
       if (typeof svg.pauseAnimations !== "function") continue;
       if (still) svg.pauseAnimations(); else svg.unpauseAnimations();
@@ -2024,6 +2026,7 @@ export function render(ctx) {
 
   function _renderDiscoMap() {
     mapDiv.innerHTML = _buildDiscoverySVG(tb.discoResults);
+    if (prefersStill()) _holdStill();
     // Attach click handlers via event delegation
     mapDiv.addEventListener("click", _discoMapClick);
   }
