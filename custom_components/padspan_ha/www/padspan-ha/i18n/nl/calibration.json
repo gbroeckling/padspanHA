@@ -588,5 +588,7 @@
 "Take {name} off the plan": "{name} van de plattegrond halen",
 "{name} and {other} now share this spot on the plan. Where is {name} really?": "{name} en {other} delen nu deze plek op de plattegrond. Waar is {name} echt?",
 "{name} heard your phone only {n} times in {s} seconds: too few readings to tell. Check again.": {"one": "{name} hoorde je telefoon in {s} seconden maar één keer: te weinig metingen om iets te zeggen. Controleer opnieuw.", "other": "{name} hoorde je telefoon in {s} seconden maar {n} keer: te weinig metingen om iets te zeggen. Controleer opnieuw."},
-"{name} is off the plan now. Undo move puts it back.": "{name} staat nu niet meer op de plattegrond. 'Verplaatsing ongedaan maken' zet hem terug."
+"{name} is off the plan now. Undo move puts it back.": "{name} staat nu niet meer op de plattegrond. 'Verplaatsing ongedaan maken' zet hem terug.",
+"Your last change here removed {n} checks.": {"one": "Je laatste wijziging hier heeft {n} controle verwijderd.", "other": "Je laatste wijziging hier heeft {n} controles verwijderd."},
+"Your last change here moved {n} checks.": {"one": "Je laatste wijziging hier heeft {n} controle verplaatst.", "other": "Je laatste wijziging hier heeft {n} controles verplaatst."}
 }

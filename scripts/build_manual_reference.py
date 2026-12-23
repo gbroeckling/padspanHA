@@ -830,7 +830,9 @@ def _command_schema(fn) -> ast.Dict | None:
 # missing. Every other command keeps its first sentence. A line here for a
 # command that no longer exists stops the build.
 WS_WHAT: dict[str, str] = {
-    "padspan_ha/calibration_move_points": "Calibration's Radio verifier: moves its own checks of a moved receiver with it (or back, for Undo), after a backup of the calibration points.",
+    "padspan_ha/calibration_move_points": "Calibration's Radio verifier: moves its own checks of a moved receiver with it, after a backup of the calibration points; its Undo is kept on the server.",
+    "padspan_ha/calibration_remove_checks": "Calibration's Radio verifier: removes its own checks of the receivers named, after a backup of the calibration points; its Undo is kept on the server.",
+    "padspan_ha/calibration_change_undo": "Puts back a change of calibration points made by a press (a check moved or removed): each point exactly as it was stored, after a backup.",
     "padspan_ha/fabric_scanners_place": "Calibration's Radio verifier: puts receivers at new places (a nudge, two dots swapped, a dot moved where the phone was found) or takes them off the plan, in one write after a backup of the fabric.",
     "padspan_ha/vacuum_robot_start_mode_set": "The robovac card's **New cleans start as**: the mode (vacuum, mop, both, or last used) every clean PadSpan starts sets the robovac to first.",
     "padspan_ha/vacuum_robot_home_set": "The robovac card's switch to send it home on an error also in cleans started outside PadSpan (off until turned on). A clean PadSpan started always goes home on one.",

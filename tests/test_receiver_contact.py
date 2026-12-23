@@ -314,37 +314,60 @@ def _bare(fn):
 
 
 async def test_checks_move_by_the_owners_press_and_back(monkeypatch):
-    """Only the verifier's own checks of the receivers named move, after a calibration backup; none, nothing moves."""
+    """Only the verifier's own checks of the receivers named move or go, after a calibration backup, through the store's
+    one way (async_change_points); none, nothing changes; each Undo is kept on the server."""
+    from custom_components.padspan_ha import ws_backup as WB
     from custom_components.padspan_ha import ws_calibration as W
     from custom_components.padspan_ha.const import CALIBRATION_STORE_KEY
-    cal = MagicMock()
-    cal.data = {"points": [{"id": "chk", "receiver_check": {"source": "R"}}, {"id": "chkB", "receiver_check": {"source": "B"}},
-                           {"id": "plain"}]}
-    cal.async_move_points = AsyncMock(return_value=1)
+    cal = _store([{"id": "chk", "map_id": "", "x_m": 1.25, "y_m": 2.25, "receiver_check": {"source": "R"}},
+                  {"id": "chkB", "map_id": "", "x_m": 5.75, "y_m": 2.25, "receiver_check": {"source": "B"}},
+                  {"id": "plain", "map_id": "", "x_m": 3.0, "y_m": 2.0}])
     monkeypatch.setattr(W, "_get_cal_store", AsyncMock(return_value=cal))
     backup = AsyncMock(return_value="bk1")
-    monkeypatch.setattr(W, "_auto_backup", backup)
+    monkeypatch.setattr(WB, "_auto_backup", backup)
     conn = MagicMock()
     await _bare(W.ws_calibration_move_points)(MagicMock(), conn, {"id": 1, "moves": {"chk": [1.35, 2.25]}, "sources": ["R"]})
-    cal.async_move_points.assert_awaited_once_with({"chk": (1.35, 2.25)})
+    out = conn.send_result.call_args.args[1]
+    assert out["ok"] and out["moved"] == 1 and out["change_id"] and cal.data["points"][0]["x_m"] == 1.35
     assert backup.await_args.args[2] == [CALIBRATION_STORE_KEY]
-    assert conn.send_result.call_args.args[1] == {"ok": True, "moved": 1}
+    was = [dict(p) for p in cal.data["points"]]
     for bad, src in (({"chk": [float("nan"), 1]}, ["R"]), ({"chk": "here"}, ["R"]), ({"chk": [1]}, ["R"]),
                      ({"plain": [1, 1]}, ["R"]), ({"chkB": [1, 1]}, ["R"]), ({"chk": [1, 1], "plain": [2, 2]}, ["R"]),
                      ({"chk": [1, 1]}, [])):
         conn = MagicMock()
-        cal.async_move_points.reset_mock()
         backup.reset_mock()
         await _bare(W.ws_calibration_move_points)(MagicMock(), conn, {"id": 2, "moves": bad, "sources": src})
         conn.send_error.assert_called_once()
-        cal.async_move_points.assert_not_awaited()
         backup.assert_not_awaited()
-    # No backup: nothing moves.
-    backup.return_value = None
+        assert cal.data["points"] == was
+    # Removed: the same rule; a plain point or another receiver's check refuses the whole removal.
+    for ids, src in ((["chk", "plain"], ["R"]), (["chkB"], ["R"]), (["chk"], [])):
+        conn = MagicMock()
+        await _bare(W.ws_calibration_remove_checks)(MagicMock(), conn, {"id": 3, "point_ids": ids, "sources": src})
+        assert conn.send_error.call_args.args[1:] == ("invalid", "Only the Radio verifier's own checks of these receivers are removed here.")
+        assert cal.data["points"] == was
     conn = MagicMock()
-    await _bare(W.ws_calibration_move_points)(MagicMock(), conn, {"id": 3, "moves": {"chk": [1, 1]}, "sources": ["R"]})
-    assert conn.send_error.call_args.args[1] == "backup_failed"
-    cal.async_move_points.assert_not_awaited()
+    await _bare(W.ws_calibration_remove_checks)(MagicMock(), conn, {"id": 4, "point_ids": ["chk"], "sources": ["R"]})
+    gone = conn.send_result.call_args.args[1]
+    assert gone["removed"] == 1 and [p["id"] for p in cal.data["points"]] == ["chkB", "plain"]
+    # Undo, from the server: the check back as it was, its id too; never twice.
+    conn = MagicMock()
+    await _bare(W.ws_calibration_change_undo)(MagicMock(), conn, {"id": 5, "change_id": gone["change_id"]})
+    assert conn.send_result.call_args.args[1] == {"ok": True, "restored": 1, "moved": 0}
+    assert sorted(p["id"] for p in cal.data["points"]) == ["chk", "chkB", "plain"]
+    conn = MagicMock()
+    await _bare(W.ws_calibration_change_undo)(MagicMock(), conn, {"id": 6, "change_id": gone["change_id"]})
+    assert conn.send_error.call_args.args[1:] == ("undone", "That change was undone already.")
+    # No backup: nothing moves, nothing goes, nothing is undone.
+    backup.return_value = None
+    was = [dict(p) for p in cal.data["points"]]
+    for fn, m, code in ((W.ws_calibration_move_points, {"moves": {"chk": [1, 1]}, "sources": ["R"]}, "backup_failed"),
+                        (W.ws_calibration_remove_checks, {"point_ids": ["chk"], "sources": ["R"]}, "backup_failed"),
+                        (W.ws_calibration_change_undo, {"change_id": out["change_id"]}, "backup_failed")):
+        conn = MagicMock()
+        await _bare(fn)(MagicMock(), conn, {"id": 7, **m})
+        assert conn.send_error.call_args.args[1] == code
+        assert cal.data["points"] == was
     from custom_components.padspan_ha import websocket as WS
     assert "async_register_command(hass, ws_calibration_move_points)" in Path(WS.__file__).read_text(encoding="utf-8")
 

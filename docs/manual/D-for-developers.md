@@ -125,7 +125,7 @@ between versions. For automations, use the entities, services and events in
 [chapter 14](14-home-assistant-reference.md). More: [Websocket API](../02_WEBSOCKET_API.md).
 
 <!-- generated:websocket (scripts/build_manual_reference.py) -->
-359 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
+361 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
 
 | Command | Fields | Administrator | Module | What it does (its handler's first sentence, or a line written for this table) |
 |---|---|---|---|---|
@@ -147,14 +147,16 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/c4local_status` | – | always | `c4local_install.py` | Settings' OS 2 Local for Control4 card and the Overview's offer: what is there now (reads only). |
 | `padspan_ha/c4local_undo` | – | always | `c4local_install.py` | Undo (pressed by an administrator): never locked behind the licence. |
 | `padspan_ha/calibration_beacon_profiles` | – | – | `ws_calibration.py` | Compute per-beacon signal profiles grouped by model. |
+| `padspan_ha/calibration_change_undo` | `change_id` | with Enhanced security | `ws_calibration.py` | Puts back a change of calibration points made by a press (a check moved or removed): each point exactly as it was stored, after a backup. |
 | `padspan_ha/calibration_clear` | – | always | `ws_calibration.py` | Delete all calibration points and reset the model. |
 | `padspan_ha/calibration_clear_map` | `map_id` | always | `ws_calibration.py` | Delete all calibration points collected on a specific map. |
 | `padspan_ha/calibration_compute_model` | – | with Enhanced security | `ws_calibration.py` | Trigger full calibration model recomputation. |
 | `padspan_ha/calibration_delete_point` | `point_id` | with Enhanced security | `ws_calibration.py` | Delete a single calibration point by ID. |
 | `padspan_ha/calibration_get` | – | – | `ws_calibration.py` | Return all calibration points and the cached model stats. |
 | `padspan_ha/calibration_health_check` | – | – | `ws_calibration.py` | Analyse calibration data quality for the Health Reminder notification. |
-| `padspan_ha/calibration_move_points` | `moves`, `sources` | with Enhanced security | `ws_calibration.py` | Calibration's Radio verifier: moves its own checks of a moved receiver with it (or back, for Undo), after a backup of the calibration points. |
+| `padspan_ha/calibration_move_points` | `moves`, `sources` | with Enhanced security | `ws_calibration.py` | Calibration's Radio verifier: moves its own checks of a moved receiver with it, after a backup of the calibration points; its Undo is kept on the server. |
 | `padspan_ha/calibration_relearn_radio` | `source`, `gain_db` | with Enhanced security | `ws_calibration.py` | Shift stored RSSI readings for a scanner after an antenna upgrade/downgrade. |
+| `padspan_ha/calibration_remove_checks` | `point_ids`, `sources` | with Enhanced security | `ws_calibration.py` | Calibration's Radio verifier: removes its own checks of the receivers named, after a backup of the calibration points; its Undo is kept on the server. |
 | `padspan_ha/calibration_retrain_rf` | – | with Enhanced security | `ws_calibration.py` | Force retrain the Random Forest model (picks up metre-space data). |
 | `padspan_ha/calibration_room_walk_preview` | `room`, `polls` | with Enhanced security | `ws_calibration.py` | Walk a room: the summary shown before Save (room_walk.py). |
 | `padspan_ha/calibration_room_walk_remove` | `room` | with Enhanced security | `ws_calibration.py` | Remove one room's walk (its room_walk points only). |

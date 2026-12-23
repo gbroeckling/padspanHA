@@ -40,6 +40,7 @@ GATED = {
     "ws_adaptive": "adaptive_reset",
     "ws_calibration": "calibration_room_walk_preview calibration_save_point calibration_delete_point calibration_compute_model "
                       "calibration_retrain_rf calibration_swap_radio calibration_relearn_radio calibration_move_points "
+                      "calibration_remove_checks calibration_change_undo "
                       "calibration_room_walk_save calibration_room_walk_remove calibration_unpinned_auto_remove",
     "ws_companion": "companion_follow companion_unfollow",
     "ws_devices": "device_registry_migrate device_registry_merge device_registry_label_set "

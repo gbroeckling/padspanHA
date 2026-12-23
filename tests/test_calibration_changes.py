@@ -1,0 +1,178 @@
+# PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+# Copyright (C) 2026 Garry Broeckling
+# Licensed under the GNU General Public License v3.0
+"""Calibration points removed or moved by a press go one way: CalibrationStore.async_change_points.
+
+The review of 2026-12-22 found the backup before a change of points written at each button, and two of the Radio
+verifier's buttons ("Remove them", "Remove this check") without one: they called the plain single delete, and their Undo
+lived in the open tab, saving each point again with a new id and without the readings of a receiver disabled since. The
+rule now lives in the store: a calibration backup first, nothing changed without one; the change in one save, with its
+Undo record beside the points; the Undo puts back exactly what was stored (the same ids, every reading, the weight),
+from the server, whatever became of the tab."""
+
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from custom_components.padspan_ha import calibration_store as CS
+from custom_components.padspan_ha import ws_backup as WB
+from custom_components.padspan_ha.calibration_store import CalibrationStore, PointsChangeRefused
+from custom_components.padspan_ha.const import CALIBRATION_STORE_KEY, DATA_SETTINGS, DOMAIN
+from custom_components.padspan_ha.random_forest import RandomForestLocator
+
+_CC = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha"
+
+
+def _store(points: list[dict], saved: list | None = None) -> CalibrationStore:
+    s = CalibrationStore.__new__(CalibrationStore)
+    s.hass = MagicMock()
+    s.hass.data = {}
+    s.store = MagicMock()
+    s.store.async_save = AsyncMock(side_effect=lambda d: (saved if saved is not None else []).append(copy.deepcopy(d)))
+    s.data = {"points": copy.deepcopy(points), "model": {}}
+    s._rf = RandomForestLocator()
+    s._model = None
+    return s
+
+
+def _pt(pid: str, x: float, src: str | None = None, **kw) -> dict:
+    p = {"id": pid, "map_id": "m", "x_m": x, "y_m": 1.0, "x_frac": 0.1, "y_frac": 0.2, "floor_id": "upper",
+         "room": "Closet", "label": "Radio check · A" if src else "by hand", "device_id": "phone",
+         "collected_at": "2026-12-21T10:00:00+00:00", "duration_s": 15, "weight": 0.7,
+         "scanner_readings": [{"source": s, "name": s, "rssi_samples": [v, v - 1, v + 1], "mean_rssi": v, "std_rssi": 0.82,
+                               "sample_count": 3} for s, v in (("A", -36.0), ("B", -61.0), ("C", -70.0))]}
+    if src:
+        p["receiver_check"] = {"source": src, "placed": None, "db": -36.0, "n": 15}
+    p.update(kw)
+    return p
+
+
+def _checks_of(*names):
+    return lambda p: isinstance(p.get("receiver_check"), dict) and p["receiver_check"].get("source") in names
+
+
+@pytest.fixture
+def backups(monkeypatch):
+    """_auto_backup as the store calls it, recorded; .ok False: no backup can be made."""
+    calls: list = []
+    state = SimpleNamespace(ok=True, calls=calls)
+
+    async def fake(hass, note, keys, **kw):
+        calls.append((note, keys, kw))
+        return f"bk_{len(calls)}" if state.ok else None
+    monkeypatch.setattr(WB, "_auto_backup", fake)
+    return state
+
+
+async def test_a_removal_comes_back_exactly_as_it_was_after_a_reload(backups):
+    """Removed after a backup, in one save that holds the Undo; put back from what was saved (a closed tab, a restart)
+    with the same id, every reading and its weight, even a receiver's that is disabled since."""
+    saved: list = []
+    chk, other = _pt("cp_chk", 1.0, "A"), _pt("cp_hand", 3.0)
+    s = _store([chk, other], saved)
+    out = await s.async_change_points("Before the test removed a check", by="radio_verifier", delete=["cp_chk"],
+                                      allow=_checks_of("A"), slot="radio_verifier_checks", slot_keep=3)
+    assert out["removed"] == 1 and out["moved"] == 0 and out["change_id"] and out["backup_id"] == "bk_1"
+    assert backups.calls[0][1] == [CALIBRATION_STORE_KEY]
+    assert backups.calls[0][2] == {"slot": "radio_verifier_checks", "slot_keep": 3}
+    assert [p["id"] for p in s.data["points"]] == ["cp_hand"]
+    assert len(saved) == 1 and saved[0]["undo"][-1]["removed"] == [chk]       # the change and its Undo: one save
+    assert s.changes()[-1] == {"id": out["change_id"], "at": saved[0]["undo"][-1]["at"], "by": "radio_verifier",
+                               "done": False, "removed": ["cp_chk"], "moved": []}
+    # The tab closed, Home Assistant restarted: a store loaded from the file, and B disabled since.
+    s2 = _store([], saved)
+    s2.data = copy.deepcopy(saved[-1])
+    s2.hass.data = {DOMAIN: {DATA_SETTINGS: SimpleNamespace(data={"disabled_radios": {"B": {}}})}}
+    back = await s2.async_undo_change(out["change_id"])
+    assert back == {"restored": 1, "moved": 0}
+    assert s2.data["points"] == [other, chk]                                    # exactly: id, readings, weight
+    assert len(backups.calls) == 2 and backups.calls[1][1] == [CALIBRATION_STORE_KEY]
+    assert s2.changes()[-1]["done"] and s2.data["undo"][-1]["removed"] == []    # its copies go once back
+    with pytest.raises(PointsChangeRefused) as e:
+        await s2.async_undo_change(out["change_id"])
+    assert e.value.code == "undone"
+    with pytest.raises(PointsChangeRefused) as e:
+        await s2.async_undo_change("pc_gone")
+    assert e.value.code == "not_found"
+
+
+async def test_no_backup_nothing_changes(backups):
+    """Without a backup nothing is removed or moved, and no Undo is kept; nor is an Undo made without one."""
+    backups.ok = False
+    pts = [_pt("cp_a", 1.0, "A"), _pt("cp_b", 2.0, "B")]
+    s = _store(pts)
+    for kw in ({"delete": ["cp_a"]}, {"moves": {"cp_b": (2.5, 1.0)}}, {"delete": ["cp_a"], "moves": {"cp_b": (2.5, 1.0)}}):
+        with pytest.raises(PointsChangeRefused) as e:
+            await s.async_change_points("x", by="radio_verifier", allow=_checks_of("A", "B"), **kw)
+        assert e.value.code == "backup_failed"
+        assert s.data["points"] == pts and "undo" not in s.data
+        s.store.async_save.assert_not_awaited()
+    backups.ok = True
+    out = await s.async_change_points("x", by="radio_verifier", delete=["cp_a"], allow=_checks_of("A"))
+    backups.ok = False
+    with pytest.raises(PointsChangeRefused) as e:
+        await s.async_undo_change(out["change_id"])
+    assert e.value.code == "backup_failed" and [p["id"] for p in s.data["points"]] == ["cp_b"]
+    assert not s.changes()[-1]["done"]
+
+
+async def test_only_what_the_caller_allows_and_nothing_half_done(backups):
+    """One point named that the caller does not allow refuses the whole change, before any backup; so do a place that
+    is not two numbers and a point both removed and moved. Nothing named that is there: nothing done."""
+    pts = [_pt("cp_a", 1.0, "A"), _pt("cp_b", 2.0, "B"), _pt("cp_hand", 3.0)]
+    s = _store(pts)
+    for kw, code in (({"delete": ["cp_a", "cp_hand"]}, "not_allowed"), ({"delete": ["cp_b"]}, "not_allowed"),
+                     ({"moves": {"cp_a": (1.5, 1.0), "cp_hand": (1, 1)}}, "not_allowed"),
+                     ({"moves": {"cp_a": (float("nan"), 1.0)}}, "invalid"), ({"moves": {"cp_a": "here"}}, "invalid"),
+                     ({"moves": {"cp_a": [1.0]}}, "invalid"), ({"delete": ["cp_a"], "moves": {"cp_a": (1, 1)}}, "invalid")):
+        with pytest.raises(PointsChangeRefused) as e:
+            await s.async_change_points("x", by="radio_verifier", allow=_checks_of("A"), **kw)
+        assert e.value.code == code, kw
+    assert s.data["points"] == pts and not backups.calls and "undo" not in s.data
+    assert (await s.async_change_points("x", by="radio_verifier", delete=["cp_gone"], allow=_checks_of("A")))["change_id"] is None
+    assert not backups.calls
+
+
+async def test_a_move_and_its_undo_change_only_where_the_points_are(backups):
+    """Moved to its new metres, drawn again on its picture; the Undo puts the metres back as they were and touches
+    nothing else of the point (a weight changed since stays)."""
+    a, b = _pt("cp_a", 1.0, "A"), _pt("cp_b", 2.0, "A")
+    s = _store([a, b])
+    s.async_remap_from_metres = AsyncMock(return_value=1)
+    out = await s.async_change_points("x", by="radio_verifier", moves={"cp_a": (1.3, 1.25)}, allow=_checks_of("A"))
+    assert out["moved"] == 1 and (s.data["points"][0]["x_m"], s.data["points"][0]["y_m"]) == (1.3, 1.25)
+    assert s.data["points"][1] == b
+    s.async_remap_from_metres.assert_awaited_with("m")
+    s.data["points"][0]["weight"] = 2.0
+    assert (await s.async_undo_change(out["change_id"])) == {"restored": 0, "moved": 1}
+    assert s.data["points"][0] == {**a, "weight": 2.0}
+
+
+async def test_the_undo_list_is_capped_and_a_clear_takes_it(backups):
+    s = _store([_pt(f"cp_{i}", 1.0 + i, "A") for i in range(CS.UNDO_KEPT + 3)])
+    for i in range(CS.UNDO_KEPT + 3):
+        await s.async_change_points("x", by="radio_verifier", delete=[f"cp_{i}"], allow=_checks_of("A"))
+    assert len(s.data["undo"]) == CS.UNDO_KEPT and s.data["undo"][0]["removed"][0]["id"] == "cp_3"
+    await s.async_clear_all()
+    assert "undo" not in s.data
+
+
+def test_the_verifier_changes_points_only_through_the_one_way():
+    """Its two commands that change points go through async_change_points (backup and Undo there), and the panel no
+    longer removes a check with the plain single delete nor puts one back by saving it again."""
+    src = (_CC / "ws_calibration.py").read_text(encoding="utf-8")
+    for name in ("ws_calibration_move_points", "ws_calibration_remove_checks"):
+        body = src[src.index(f"async def {name}("):]
+        body = body[:body.index("\n@websocket_api")]
+        assert "cal.async_change_points(" in body and "_auto_backup" not in body and "async_move_points" not in body, name
+    rv = (_CC / "www" / "padspan-ha" / "views" / "radio_verifier.js").read_text(encoding="utf-8")
+    assert "calibrationDeletePoint" not in rv and "_resave" not in rv
+    assert '"padspan_ha/calibration_remove_checks"' in rv and '"padspan_ha/calibration_change_undo"' in rv
+    ws = (_CC / "websocket.py").read_text(encoding="utf-8")
+    for name in ("ws_calibration_remove_checks", "ws_calibration_change_undo"):
+        assert f"async_register_command(hass, {name})" in ws, name

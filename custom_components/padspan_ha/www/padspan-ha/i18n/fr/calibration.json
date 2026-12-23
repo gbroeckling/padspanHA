@@ -588,5 +588,7 @@
 "Take {name} off the plan": "Retirer {name} du plan",
 "{name} and {other} now share this spot on the plan. Where is {name} really?": "{name} et {other} partagent maintenant cet endroit sur le plan. Où se trouve vraiment {name} ?",
 "{name} heard your phone only {n} times in {s} seconds: too few readings to tell. Check again.": {"one": "{name} n'a entendu votre téléphone qu'une fois en {s} secondes : trop peu de mesures pour conclure. Vérifiez à nouveau.", "other": "{name} n'a entendu votre téléphone que {n} fois en {s} secondes : trop peu de mesures pour conclure. Vérifiez à nouveau."},
-"{name} is off the plan now. Undo move puts it back.": "{name} est maintenant retiré du plan. « Annuler le déplacement » le remet."
+"{name} is off the plan now. Undo move puts it back.": "{name} est maintenant retiré du plan. « Annuler le déplacement » le remet.",
+"Your last change here removed {n} checks.": {"one": "Votre dernière modification ici a supprimé {n} vérification.", "other": "Votre dernière modification ici a supprimé {n} vérifications."},
+"Your last change here moved {n} checks.": {"one": "Votre dernière modification ici a déplacé {n} vérification.", "other": "Votre dernière modification ici a déplacé {n} vérifications."}
 }

@@ -284,5 +284,9 @@
 "Only the Radio verifier's own checks of the moved receivers move here.": "Seules les vérifications faites par la Vérification des récepteurs sur les récepteurs déplacés sont déplacées ici.",
 "That radar isn't there any more.": "Ce radar n’existe plus.",
 "A radar's sensors can't be PadSpan's own sensors.": "Les capteurs d'un radar ne peuvent pas être des capteurs de PadSpan.",
-"That device is no longer known here: reload the page": "Cet appareil n’est plus connu ici : rechargez la page"
+"That device is no longer known here: reload the page": "Cet appareil n’est plus connu ici : rechargez la page",
+"Only the Radio verifier's own checks of these receivers are removed here.": "Seules les vérifications faites par la Vérification des récepteurs sur ces récepteurs sont supprimées ici.",
+"That change is no longer kept, so it can't be undone.": "Cette modification n’est plus conservée : elle ne peut pas être annulée.",
+"That change was undone already.": "Cette modification a déjà été annulée.",
+"The safety backup couldn't be made, so nothing was undone.": "La sauvegarde de sécurité n’a pas pu être faite : rien n’a été annulé."
 }

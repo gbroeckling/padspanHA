@@ -242,12 +242,36 @@ function panel(o = {}) {
                                           { source: 'B', display_name: 'Hall M5', last_heard_s: 2 }] } } },
       calibration: { points: o.points || [] } },
     actions: { renderRooms() {}, refreshSnapshotQuiet: async () => { if (o.onRefresh) o.onRefresh(ctx); },
-      wsCall: async (type, data) => { log.ws.push([type, JSON.parse(JSON.stringify(data))]); return { ok: true }; },
+      wsCall: async (type, data) => { log.ws.push([type, JSON.parse(JSON.stringify(data))]); return server(type, data); },
       calibrationSavePoint: async (p) => { log.saved.push(p); const point = { ...p, id: 'cp_' + log.saved.length }; ctx.state.calibration.points.push(point); return { ok: true, point }; },
       calibrationGet: async () => ctx.state.calibration,
       calibrationDeletePoint: async (id) => { log.deleted.push(id); ctx.state.calibration.points = ctx.state.calibration.points.filter(p => p.id !== id); },
       telemetryEvent: (n) => log.events.push(n), modelRefresh: async () => {}, radioDisabledSet: async () => {} },
     helpers: { esc: (s) => s, mapImageUrl: () => 'u', errorText: String }, toast: (msg) => log.toasts.push(msg) };
+  // The server's one way to change points (CalibrationStore.async_change_points): the change, and its Undo kept there.
+  const kept = {};
+  const server = (type, data) => {
+    const cal = ctx.state.calibration, changes = cal.changes || (cal.changes = []);
+    const copy = (x) => JSON.parse(JSON.stringify(x));
+    if (type === 'padspan_ha/calibration_remove_checks' || type === 'padspan_ha/calibration_move_points') {
+      const id = 'pc_' + log.ws.length, ids = data.point_ids || Object.keys(data.moves);
+      const gone = data.point_ids ? copy(cal.points.filter(p => ids.includes(p.id))) : [];
+      const back = {};
+      if (data.point_ids) cal.points = cal.points.filter(p => !ids.includes(p.id));
+      else for (const p of cal.points) if (data.moves[p.id]) { back[p.id] = [p.x_m, p.y_m]; [p.x_m, p.y_m] = data.moves[p.id]; }
+      kept[id] = { gone, back };
+      changes.push({ id, by: 'radio_verifier', done: false, removed: gone.map(p => p.id), moved: Object.keys(back) });
+      return { ok: true, change_id: id, removed: gone.length, moved: Object.keys(back).length };
+    }
+    if (type === 'padspan_ha/calibration_change_undo') {
+      const k = kept[data.change_id], c = changes.find(x => x.id === data.change_id);
+      cal.points.push(...k.gone);
+      for (const p of cal.points) if (k.back[p.id]) [p.x_m, p.y_m] = k.back[p.id];
+      c.done = true;
+      return { ok: true, restored: k.gone.length, moved: Object.keys(k.back).length };
+    }
+    return { ok: true };
+  };
   let polls = 0;
   const h = { phase: () => 'live', snap: () => ({}), accept: () => true,
     findAds: () => { polls++; if (o.onPoll) o.onPoll(polls, ctx, cs); return o.ads ? o.ads(polls) : { perRadio: {}, obj: null }; } };
@@ -281,12 +305,31 @@ ok(pt.scanner_readings.find(r => r.source === 'A').rssi_samples.length >= 10, 's
 ok(P.log.events.includes('radio_verify:double'), 'counted ' + P.log.events);
 all = P.all();
 ok(all.includes('Double verified: your phone was placed in Closet') && all.includes('Remove this check'), 'shown ' + all);
+// Removed through the server's one way (a backup first, the Undo kept there), never the plain single delete; the Undo
+// puts the stored point back, its id too, and saves nothing again.
 await P.press('Remove this check');
-ok(P.log.deleted[0] === 'cp_1' && P.all().includes('Check removed.') && P.log.events.includes('radio_verify:check_removed'), 'removed');
+let [wt, wd] = P.log.ws.at(-1);
+ok(wt === 'padspan_ha/calibration_remove_checks' && wd.point_ids.join() === 'cp_1' && wd.sources.join() === 'A', 'remove ' + JSON.stringify(P.log.ws));
+ok(!P.log.deleted.length && P.all().includes('Check removed.') && P.log.events.includes('radio_verify:check_removed'), 'removed');
+ok(!P.all().includes('Your last change here'), 'its Undo is on its card, not twice');
 await P.press('Undo');
-ok(P.log.saved.length === 2 && !('id' in P.log.saved[1]) && P.log.saved[1].receiver_check.source === 'A', 'restored');
+[wt, wd] = P.log.ws.at(-1);
+ok(wt === 'padspan_ha/calibration_change_undo' && wd.change_id === P.ctx.state.calibration.changes[0].id, 'undo ' + JSON.stringify(wd));
+ok(P.log.saved.length === 1 && P.ctx.state.calibration.points.map(p => p.id).join() === 'cp_1', 'restored, same id');
 ok(P.all().includes('Remove this check'), 'removable again');
 ok(P.all().includes("Saved at Closet M5's height, 2.20 m."), 'height said');
+// Removed again, and the tab closed: the card opened afresh offers the Undo kept on the server.
+await P.press('Remove this check');
+P.cs._rv = { pick: null, phase: 'idle', run: 0, heard: {} };
+all = P.all();
+ok(all.includes('Your last change here removed 1 check.'), 'offered again ' + all);
+await P.press('Undo');
+ok(P.log.ws.at(-1)[0] === 'padspan_ha/calibration_change_undo' && P.ctx.state.calibration.points.map(p => p.id).join() === 'cp_1', 'undone again');
+ok(!P.all().includes('Your last change here') && P.log.events.filter(e => e === 'radio_verify:undone').length === 2, 'gone once undone');
+ok(V.lastChange([{ id: 'x', by: 'cleanup', done: false, removed: ['a'], moved: [] }]) === null
+   && V.lastChange([{ id: 'x', by: 'radio_verifier', done: false, removed: [], moved: ['a'] }]).id === 'x'
+   && V.lastChange([{ id: 'x', by: 'radio_verifier', done: false, removed: ['a'], moved: [] },
+                    { id: 'y', by: 'radio_verifier', done: true, removed: [], moved: [] }]) === null, 'lastChange');
 // A receiver whose height is the placement's default (2.4 m, never set by the owner): saved with no height of its own
 // (the carry height), and said so.
 for (const z of [2.4, undefined]) {
@@ -431,12 +474,14 @@ ok(P.log.ws[1][0] === 'padspan_ha/calibration_move_points' && Math.abs(P.log.ws[
    && P.log.ws[1][1].sources.join() === 'A', 'moved ' + JSON.stringify(P.log.ws[1]));
 ok(P.all().includes('Its checks moved with it.'), 'said moved');
 await P.press('Undo');
-ok(P.log.ws[2][1].moves.c1[0] === 1 && P.log.ws[2][1].sources.join() === 'A' && P.all().includes('1 check is at its old spot.'), 'checks back');
+ok(P.log.ws[2][0] === 'padspan_ha/calibration_change_undo' && P.log.ws[2][1].change_id === 'pc_2'
+   && P.ctx.state.calibration.points[0].x_m === 1 && P.all().includes('1 check is at its old spot.'), 'checks back');
 await P.press('Remove them');
-ok(P.log.deleted.join() === 'c1' && P.all().includes('Its checks at the old spot were removed.'), 'removed');
+ok(P.log.ws[3][0] === 'padspan_ha/calibration_remove_checks' && P.log.ws[3][1].point_ids.join() === 'c1'
+   && P.log.ws[3][1].sources.join() === 'A' && !P.log.deleted.length && P.all().includes('Its checks at the old spot were removed.'), 'removed');
 await P.press('Undo move');
-ok(P.log.saved.length === 1 && P.log.saved[0].receiver_check.source === 'A' && !('id' in P.log.saved[0])
-   && P.log.ws.at(-1)[1].places.A.x_m === 1, 'all undone');
+ok(P.log.ws[4][0] === 'padspan_ha/calibration_change_undo' && P.log.saved.length === 0
+   && P.ctx.state.calibration.points.map(p => p.id).join() === 'c1' && P.log.ws.at(-1)[1].places.A.x_m === 1, 'all undone');
 
 // A deaf receiver can be disabled, and re-enabled; both counted.
 P = panel({ ads: () => ({ perRadio: { B: fresh(-66), C: fresh(-75) }, obj: null }) });
