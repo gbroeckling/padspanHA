@@ -154,8 +154,9 @@ mehr bist. <b>Stop being a tester</b> gibt die Kennung, die Nummer des Schlüsse
 Anmeldung und den deines Aufhörens weiter, damit nur der Schlüssel gekürzt wird, den deine Anmeldung
 bekommen hat, wenn du früher aufhörst (<a href="/manual/padspan-pro/de/">Kapitel 25</a>). Bevor du bestätigst, fragt es
 padspan.traks.ca, was das Aufhören bewirken würde; damit diese Fragen wenige bleiben, zählt der Server
-sie für den Tag, für jede Anmeldung und jede Internetadresse, unter einem Einweg-Code mit einem jeden
-Tag neuen Zufallsschlüssel, sodass er die Adresse selbst nie aufbewahrt.</p>
+sie für jede Anmeldung und jeden UTC-Tag, unter einem Einweg-Code mit einem für diesen Tag neuen
+Zufallsschlüssel, und seine nächtliche Prüfung löscht die Zählung und den Schlüssel, sobald der Tag
+vorbei ist (eine Frage an einem späteren Tag ersetzt sie schon vorher).</p>
 <h2 id="einladungen">Einladungen</h2>
 <p>Hin und wieder lädt der Entwickler einige Installationen, die den Bericht schicken, ein, etwas
 auszuprobieren, etwa ein Jahr Pro kostenlos. Die Einladung kommt in der Antwort auf den Bericht

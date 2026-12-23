@@ -673,7 +673,6 @@ class _Receiver:
         self.max_new = int(re.search(r"\$MAX_NEW_PER_DAY = (\d+);", src).group(1))
         self.max_keys = int(re.search(r"\$MAX_KEYS_PER_DAY = (\d+);", src).group(1))
         self.max_previews = int(re.search(r"\$MAX_PREVIEWS_PER_DAY = (\d+);", src).group(1))
-        self.max_previews_ip = int(re.search(r"\$MAX_PREVIEWS_PER_IP_DAY = (\d+);", src).group(1))
         self.keys = {"day": "", "sent": 0}            # autokeys.json
         self.previews: dict = {}                      # previews.json
         full = lambda name: re.compile(_php_anchored(_php_string(src, name)))
@@ -785,16 +784,15 @@ class _Receiver:
                 return self.utc(w["withdrawn_at"])
         return self.utc(self.now)
 
-    def preview_allowed(self, tid, ip):
+    def preview_allowed(self, tid, cap):
         c = self.previews
         if c.get("day") != self.today or not isinstance(c.get("key"), str):
-            c = self.previews = {"day": self.today, "key": secrets.token_hex(16), "id": {}, "ip": {}}
+            c = self.previews = {"day": self.today, "key": secrets.token_hex(16), "id": {}}
         hid = hmac.new(c["key"].encode(), tid.encode(), hashlib.sha256).hexdigest()
-        hip = hmac.new(c["key"].encode(), ip.encode(), hashlib.sha256).hexdigest()
-        ok = c["id"].get(hid, 0) < self.max_previews and c["ip"].get(hip, 0) < self.max_previews_ip
+        n = c["id"].get(hid, 0)
+        ok = n < self.max_previews and (n > 0 or len(c["id"]) < cap)
         if ok:
-            c["id"][hid] = c["id"].get(hid, 0) + 1
-            c["ip"][hip] = c["ip"].get(hip, 0) + 1
+            c["id"][hid] = n + 1
         return ok
 
     def setup_value(self, v):
@@ -819,7 +817,7 @@ class _Receiver:
             return out
         return None
 
-    def handle(self, raw: bytes, method: str = "POST", ip: str = "192.0.2.10") -> tuple[int, dict]:
+    def handle(self, raw: bytes, method: str = "POST") -> tuple[int, dict]:
         def reply(code, why="", extra=None):
             return code, {**({"ok": code == 200, "why": why} if why else {"ok": code == 200}), **(extra or {})}
         if method != "POST":
@@ -842,11 +840,11 @@ class _Receiver:
             return reply(400, "id")
         testers = self.db.setdefault("testers", {})
         if action == "leave_preview":
-            if not self.preview_allowed(tid, ip):
-                return reply(429, "busy")
             rec = testers.get(tid) if not self.corrupt and isinstance(testers.get(tid), dict) else None
             if not rec or not rec.get("leave_terms"):
                 return reply(200, extra={"leave_terms": False})
+            if not self.preview_allowed(tid, self.max_records + self.max_new):
+                return reply(429, "busy")
             return reply(200, extra={"leave_terms": True, "key": self.tester_said(self.tester_leave(rec, True))})
         if action == "withdraw":
             if self.corrupt:
@@ -984,22 +982,19 @@ def test_the_port_is_held_to_the_php_source_and_to_tester_py():
 def test_the_server_keeps_no_ip_no_agent_and_nothing_of_the_report():
     src = _php()
     code = "\n".join(ln for ln in src.splitlines() if not ln.lstrip().startswith("//"))
-    # The one place an address is read: preview_allowed, which counts leave_preview asks (C6) under hash_hmac with a
-    # random key for the day and keeps only that hash. Nothing else reads one; the address itself is never written.
-    m = re.search(r"function preview_allowed\(\$dir, \$id, \$per_id, \$per_ip\) \{(.*?)\n\}", code, re.S)
-    assert m, "preview_allowed() is gone from tester.php"
-    fn, rest = m.group(1), code.replace(m.group(0), "")
+    # No address is read anywhere, leave_preview's counts (preview_allowed, C6) included: they are per sign-up only.
     for banned in ("REMOTE_ADDR", "HTTP_USER_AGENT", "HTTP_X_FORWARDED", "getallheaders",
                    "apache_request_headers", "HTTP_CLIENT_IP", "HTTP_CF_CONNECTING_IP", "padspan-telemetry", "installs.json"):
-        assert banned not in rest, f"tester.php reaches for {banned}"
-    for banned in ("HTTP_USER_AGENT", "getallheaders", "apache_request_headers", "HTTP_CLIENT_IP"):
-        assert banned not in fn, f"preview_allowed reaches for {banned}"
-    assert set(re.findall(r"\$_SERVER\['(\w+)'\]", fn)) == {"HTTP_X_FORWARDED_FOR", "HTTP_CF_CONNECTING_IP", "REMOTE_ADDR"}
-    assert len(re.findall(r"\$ip\b", fn)) == 2 and "$hip = hash_hmac('sha256', $ip, $c['key']);" in fn, "the address used unhashed"
-    assert len(re.findall(r"\$xff\b", fn)) == 3, "the forwarded address used some other way"
+        assert banned not in code, f"tester.php reaches for {banned}"
+    assert set(re.findall(r"\$_SERVER\['(\w+)'\]", code)) == {"REQUEST_METHOD"}, "tester.php reads a request header"
+    # preview_allowed keeps a sign-up's count only under hash_hmac with the day's own random key, never the tester_id.
+    m = re.search(r"function preview_allowed\(\$dir, \$id, \$per_id, \$cap\) \{(.*?)\n\}", code, re.S)
+    assert m, "preview_allowed() is gone from tester.php"
+    fn = m.group(1)
     assert "'key' => bin2hex(random_bytes(16))" in fn and "($c['day'] ?? '') !== $today" in fn, "the key is not the day's own"
+    assert "$hid = hash_hmac('sha256', $id, $c['key']);" in fn and len(re.findall(r"\$id\b", fn)) == 1, "the id kept unhashed"
     assert fn.count("fwrite(") == 1 and "fwrite($h, json_encode($c));" in fn
-    assert set(re.findall(r"\$c\['(id|ip)'\]\[(\$\w+)\]", fn)) == {("id", "$hid"), ("ip", "$hip")}, "a count kept under something else"
+    assert set(re.findall(r"\$c\['(\w+)'\]\[(\$\w+)\]", fn)) == {("id", "$hid")}, "a count kept under something else"
     assert "$DIR = __DIR__ . '/../../../private/padspan-testers';" in code
     assert "flock($h, LOCK_EX)" in code and "$dir . '/testers.json'" in code
     # A withdrawal leaves exactly the id and the time behind — nothing that says who.
@@ -1425,26 +1420,95 @@ def test_the_panel_hears_only_whether_the_key_changes_and_its_new_end(monkeypatc
     assert "'key' => tester_said(tester_leave($rec, true))" in src and "'key' => tester_said($key)" in src
 
 
-def test_leave_previews_are_counted_for_each_sign_up_and_each_address(server):
-    """Round 3, C6: a preview asks the licence server, so at most $MAX_PREVIEWS_PER_DAY a UTC day for one sign-up and
-    $MAX_PREVIEWS_PER_IP_DAY from one address, counted before anything else; the counts are kept under a keyed hash,
-    never the id or the address, and start again each day."""
-    assert (server.max_previews, server.max_previews_ip) == (20, 60)
-    ask = lambda tid, ip: server.handle(json.dumps({"schema": 1, "action": "leave_preview", "tester_id": tid}).encode(), ip=ip)
+def _on_terms(server: _Receiver, tid: str) -> None:
+    """A sign-up on the early-leave terms in the server's list, its key one that leaving would shorten."""
+    server.db.setdefault("testers", {})[tid] = {"tester_id": tid, "contact": {"email": "p@example.com"},
+                                                "created": "2026-09-27T12:00:00+00:00", "leave_terms": 1, "signup_ref": "ab" * 16}
+    server.licence = _licence({"tester_leave": {"ok": True, "change": True, "expires_at": "2026-10-11 12:00:00"}})
+
+
+def _ask_preview(server: _Receiver, tid: str):
+    return server.handle(json.dumps({"schema": 1, "action": "leave_preview", "tester_id": tid}).encode())
+
+
+def test_leave_previews_are_counted_for_each_sign_up_on_the_terms(server):
+    """Round 3, C6, and the pre-deploy review's A1: a preview asks the licence server, so at most $MAX_PREVIEWS_PER_DAY
+    a UTC day for one sign-up on the early-leave terms. Only such a sign-up is counted: its record is read first, so an
+    id with none (made up, withdrawn, on the earlier terms) asks nothing and is never written down, and the counts can't
+    grow with requests for sign-ups that don't exist. Kept under a keyed hash, never the id, and started again each
+    day; no address is counted at all (one a client can set proves nothing)."""
+    assert server.max_previews == 20 and "$MAX_PREVIEWS_PER_IP_DAY" not in _php()
     one = "0b1e3f6e-9c1a-4e0b-8a44-5a8c1f7d2e55"
-    assert [ask(one, "203.0.113.1")[0] for _ in range(20)] == [200] * 20
-    assert ask(one, "203.0.113.2") == (429, {"ok": False, "why": "busy"}), "the 21st for one sign-up, from anywhere"
-    ids = [f"00000000-0000-4000-8055-{i:012d}" for i in range(61)]
-    assert [ask(t, "203.0.113.3")[0] for t in ids[:60]] == [200] * 60
-    assert ask(ids[60], "203.0.113.3")[0] == 429 and ask(ids[60], "203.0.113.4")[0] == 200
+    _on_terms(server, one)
+    assert [_ask_preview(server, one)[0] for _ in range(20)] == [200] * 20
+    assert _ask_preview(server, one) == (429, {"ok": False, "why": "busy"}), "the 21st for one sign-up"
+    asked = len(server.asked)
+    for i in range(500):                                               # sign-ups that don't exist: not counted
+        assert _ask_preview(server, f"00000000-0000-4000-8055-{i:012d}") == (200, {"ok": True, "leave_terms": False})
+    server.db["testers"]["0b1e3f6e-9c1a-4e0b-8a44-5a8c1f7d2e56"] = {"tester_id": "x", "created": "2026-09-27T12:00:00+00:00"}
+    assert _ask_preview(server, "0b1e3f6e-9c1a-4e0b-8a44-5a8c1f7d2e56") == (200, {"ok": True, "leave_terms": False})
+    assert len(server.asked) == asked and len(server.previews["id"]) == 1, "only the one sign-up on the terms is counted"
     kept = json.dumps(server.previews)
-    assert "203.0.113" not in kept and one not in kept and re.fullmatch(r"[0-9a-f]{32}", server.previews["key"])
+    assert one not in kept and re.fullmatch(r"[0-9a-f]{32}", server.previews["key"])
     key = server.previews["key"]
     server.today = "2026-09-29"
-    assert ask(one, "203.0.113.1")[0] == 200 and server.previews["key"] != key, "a new day: new counts, a new key"
+    assert _ask_preview(server, one)[0] == 200 and server.previews["key"] != key, "a new day: new counts, a new key"
     src = "\n".join(ln for ln in _php().splitlines() if not ln.lstrip().startswith("//"))
     block = src[src.index("if ($action === 'leave_preview') {"):]
-    assert block.index("preview_allowed(") < block.index("tester_record("), "a preview read before it was counted"
+    assert block.index("tester_record(") < block.index("preview_allowed("), "counted before its record was read"
+    assert block.index("empty($rec['leave_terms'])") < block.index("preview_allowed("), "a sign-up off the terms counted"
+
+
+def test_leave_previews_keep_their_file_bounded_and_never_wait_on_it(server):
+    """The pre-deploy review's A1: previews.json is bounded. It holds one UTC day (its first count starts it afresh,
+    and the nightly self-check deletes one from an earlier day, C2), at most one count for each sign-up there can be in
+    a day ($MAX_RECORDS + $MAX_NEW_PER_DAY: past that a new one is refused), and only its first 64 KB are read. Its lock
+    is tried without waiting, a few times: held, the preview is refused (500) and no other action is touched."""
+    cap = server.max_records + server.max_new
+    assert cap == 130
+    for i in range(cap):
+        _on_terms(server, f"00000000-0000-4000-8066-{i:012d}")
+        assert _ask_preview(server, f"00000000-0000-4000-8066-{i:012d}")[0] == 200
+    assert len(server.previews["id"]) == cap
+    late = "0b1e3f6e-9c1a-4e0b-8a44-5a8c1f7d2e57"
+    _on_terms(server, late)
+    assert _ask_preview(server, late) == (429, {"ok": False, "why": "busy"}), "past the cap, a new sign-up is refused"
+    assert _ask_preview(server, "00000000-0000-4000-8066-000000000000")[0] == 200, "one already counted goes on"
+    assert len(server.previews["id"]) == cap
+    code = "\n".join(ln for ln in _php().splitlines() if not ln.lstrip().startswith("//"))
+    fn = re.search(r"function preview_allowed\(\$dir, \$id, \$per_id, \$cap\) \{(.*?)\n\}", code, re.S).group(1)
+    assert "$ok = $n < $per_id && ($n > 0 || count($c['id']) < $cap);" in fn
+    assert "preview_allowed($DIR, $id, $MAX_PREVIEWS_PER_DAY, $MAX_RECORDS + $MAX_NEW_PER_DAY)" in code
+    assert "stream_get_contents($h, 65536)" in fn and "stream_get_contents($h)" not in fn, "read whole, however big"
+    # One day only: anything not today's (or not whole) is replaced, never added to.
+    assert "$c = array('day' => $today, 'key' => bin2hex(random_bytes(16)), 'id' => array());" in fn
+    # The lock: tried without blocking, at most 6 times 20 ms apart; held, null (500, "could not check"), never a wait.
+    assert "flock($h, LOCK_EX | LOCK_NB)" in fn and "flock($h, LOCK_EX)" not in fn and "usleep(20000)" in fn
+    assert "if (!$got) { fclose($h); return null; }" in fn
+    block = code[code.index("if ($action === 'leave_preview') {"):code.index("if ($action === 'withdraw') {")]
+    assert "if ($allowed === null) { reply(500, 'store'" in block
+    assert code.count("previews.json") == 3, "previews.json touched outside preview_allowed and the self-check"
+
+
+def test_the_nightly_self_check_deletes_an_earlier_days_preview_counts():
+    """The pre-deploy review's C2: the day's random key and hashes stayed in previews.json until a later day's first
+    preview. The nightly self-check now deletes a previews.json that is not today's (UTC), under its lock without
+    waiting: one a preview holds right now is today's and is left. The privacy texts say so."""
+    code = "\n".join(ln for ln in _php().splitlines() if not ln.lstrip().startswith("//"))
+    fn = re.search(r"function tester_selfcheck\(\$dir, \$args\) \{(.*?)\n\}", code, re.S).group(1)
+    assert fn.index("$args[1] !== 'selfcheck'") < fn.index("$pf = $dir . '/previews.json';") < fn.index("licence_secret()")
+    assert "$ph = @fopen($pf, 'r');" in fn and "flock($ph, LOCK_EX | LOCK_NB)" in fn
+    assert "if (!is_array($p) || ($p['day'] ?? '') !== gmdate('Y-m-d')) { @unlink($pf); }" in fn
+    head = " ".join(ln.lstrip(" /") for ln in _php().splitlines()[:75] if ln.startswith("//"))
+    head = " ".join(head.split())
+    assert "each under hash_hmac with a random key made for that day, never a tester_id itself; the nightly self-check " \
+           "deletes it once that day is over (a preview on a later day replaces it sooner)." in head
+    en = (_ROOT / "docs" / "manual" / "24-privacy.md").read_text(encoding="utf-8")
+    de = (_ROOT / "docs" / "manual" / "de" / "24-privacy.md").read_text(encoding="utf-8")
+    assert "deletes the counts and the key once the day is over" in " ".join(en.split())
+    assert "löscht die Zählung und den Schlüssel, sobald der Tag vorbei ist" in " ".join(de.split())
+    for text in (en, de):
+        assert "internet address" not in text and "Internetadresse" not in text, "the manual still says an address is counted"
 
 
 def test_a_sign_up_from_before_the_terms_leaves_as_it_always_did(monkeypatch, server):

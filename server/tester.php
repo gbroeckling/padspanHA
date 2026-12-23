@@ -45,8 +45,9 @@
 //   (tester_key), from when they left (their line in withdrawals.log); one whose
 //   key was held back for the developer tells him how to shorten it if he
 //   issues it. leave_preview asks the same without changing anything, for the
-//   panel's Stop confirm, at most $MAX_PREVIEWS_PER_DAY times a UTC day for a
-//   sign-up and $MAX_PREVIEWS_PER_IP_DAY from one address (preview_allowed).
+//   panel's Stop confirm, only for a sign-up on these terms (an id with no such
+//   record asks nothing and is not counted), at most $MAX_PREVIEWS_PER_DAY
+//   times a UTC day for each (preview_allowed).
 //   The panel is told only whether the key changes and, if it does, its new
 //   end: never why not, nor any other date.
 // FREE OFFERS IN A ROW: a sign-up whose email has had 2 free offers in a row
@@ -55,9 +56,10 @@
 //   told, as for every key that does not go out by itself.
 // NEVER KEPT: the IP address, the user agent, any other request header, or
 //   any key not listed above (unknown keys are dropped). Never shared or sold.
-//   previews.json, leave_preview's counts, holds only the current UTC day's
-//   counts per sign-up and per address, each under hash_hmac with a random key
-//   for that day that is replaced with them, never an address itself.
+//   previews.json, leave_preview's counts, holds one UTC day's counts per
+//   sign-up only, each under hash_hmac with a random key made for that day,
+//   never a tester_id itself; the nightly self-check deletes it once that day is
+//   over (a preview on a later day replaces it sooner).
 //
 // Refused with a clear error and not stored: free text that looks like a
 // secret — a PadSpan licence key, a 32+ digit hex string, a JWT, a long
@@ -78,7 +80,6 @@ $MAX_RECORDS = 30;              // 2026-10-16: no more than 30 testers for now (
 $MAX_NEW_PER_DAY = 100;
 $MAX_KEYS_PER_DAY = 5;           // automatic tester keys a day (tester_key below)
 $MAX_PREVIEWS_PER_DAY = 20;      // leave_preview asks a UTC day, for one sign-up (preview_allowed below)
-$MAX_PREVIEWS_PER_IP_DAY = 60;   // and from one address, whatever the sign-up
 
 $INTERESTS = array('findmy', 'wled', 'floors', 'calibration', 'iphone_irk', 'bermuda', 'esphome_proxies', 'other');
 $SETUP_KEYS = array('ha_version', 'padspan_version', 'edition', 'tier', 'scanners', 'floors', 'rooms',
@@ -342,8 +343,19 @@ function tester_key($email, $dir, $max_per_day, $id = '', $ref = '', $created = 
 // each tester hold? One JSON line of yes/no, a count and each tester_id's key
 // status (keyed, pro, none, noemail, error), never an address, a key or the secret.
 // Exit 0 when the key path works, 1 when it does not, 2 on a wrong argument.
+// It also deletes a previews.json from an earlier UTC day (its key and counts),
+// so they are not kept until a later day's first preview; one a preview holds
+// right now is today's, and is left.
 function tester_selfcheck($dir, $args) {
     if (!isset($args[1]) || $args[1] !== 'selfcheck') { fwrite(STDERR, "usage: php tester.php selfcheck\n"); return 2; }
+    $pf = $dir . '/previews.json';
+    $ph = @fopen($pf, 'r');
+    if ($ph && flock($ph, LOCK_EX | LOCK_NB)) {
+        $p = json_decode((string)stream_get_contents($ph, 65536), true);
+        if (!is_array($p) || ($p['day'] ?? '') !== gmdate('Y-m-d')) { @unlink($pf); }
+        flock($ph, LOCK_UN);
+    }
+    if ($ph) { fclose($ph); }
     $secret = licence_secret();
     $lookup = false;
     if ($secret !== '') {
@@ -443,30 +455,32 @@ function tester_record($dir, $id) {
     return $rec;
 }
 
-// leave_preview asks the licence server each time, so it is counted: at most
-// $per_id a UTC day for one sign-up and $per_ip for one address, in
-// previews.json, which holds that day's counts only. The address is never
-// kept: it is counted under hash_hmac with a key made at random for the day
-// and replaced with the counts when the day changes, so once a day is over
-// none of its counts can be traced back to an address. False: past a limit;
-// null: the counts could not be read.
-function preview_allowed($dir, $id, $per_id, $per_ip) {
-    $xff = isset($_SERVER['HTTP_X_FORWARDED_FOR']) ? trim(explode(',', (string)$_SERVER['HTTP_X_FORWARDED_FOR'])[0]) : '';
-    $ip = (string)($_SERVER['HTTP_CF_CONNECTING_IP'] ?? ($xff !== '' ? $xff : ($_SERVER['REMOTE_ADDR'] ?? '')));
-    if (!is_dir($dir) && !@mkdir($dir, 0750, true)) { return null; }
+// leave_preview asks the licence server each time, so a sign-up on the
+// early-leave terms is counted (only such a sign-up: its record is read first,
+// and an id with none asks nothing and is never counted): at most $per_id a
+// UTC day each, in previews.json, which holds that day's counts only, each
+// under hash_hmac with a key made at random for the day. A day's first count
+// starts it afresh, and the nightly self-check deletes one from an earlier day
+// (tester_selfcheck). Bounded: at most $cap sign-ups a day (every sign-up there
+// can be in a day), and only its first 64 KB are ever read. Its lock is never
+// waited on for long: held by another preview, this one is refused (null); no
+// other action touches the file. False: past a limit; null: the counts could
+// not be read, or were busy.
+function preview_allowed($dir, $id, $per_id, $cap) {
     $h = @fopen($dir . '/previews.json', 'c+');
-    if (!$h || !flock($h, LOCK_EX)) { if ($h) { fclose($h); } return null; }
-    $c = json_decode(stream_get_contents($h) ?: '{}', true);
+    if (!$h) { return null; }
+    for ($i = 0; !($got = flock($h, LOCK_EX | LOCK_NB)) && $i < 5; $i++) { usleep(20000); }
+    if (!$got) { fclose($h); return null; }
+    $c = json_decode((string)stream_get_contents($h, 65536) ?: '{}', true);
     $today = gmdate('Y-m-d');
-    if (!is_array($c) || ($c['day'] ?? '') !== $today || !is_string($c['key'] ?? null) || !is_array($c['id'] ?? null) || !is_array($c['ip'] ?? null)) {
-        $c = array('day' => $today, 'key' => bin2hex(random_bytes(16)), 'id' => array(), 'ip' => array());
+    if (!is_array($c) || ($c['day'] ?? '') !== $today || !is_string($c['key'] ?? null) || !is_array($c['id'] ?? null)) {
+        $c = array('day' => $today, 'key' => bin2hex(random_bytes(16)), 'id' => array());
     }
     $hid = hash_hmac('sha256', $id, $c['key']);
-    $hip = hash_hmac('sha256', $ip, $c['key']);
-    $ok = (int)($c['id'][$hid] ?? 0) < $per_id && (int)($c['ip'][$hip] ?? 0) < $per_ip;
+    $n = (int)($c['id'][$hid] ?? 0);
+    $ok = $n < $per_id && ($n > 0 || count($c['id']) < $cap);
     if ($ok) {
-        $c['id'][$hid] = (int)($c['id'][$hid] ?? 0) + 1;
-        $c['ip'][$hip] = (int)($c['ip'][$hip] ?? 0) + 1;
+        $c['id'][$hid] = $n + 1;
         ftruncate($h, 0); rewind($h); fwrite($h, json_encode($c)); fflush($h);
     }
     flock($h, LOCK_UN); fclose($h);
@@ -476,14 +490,15 @@ function preview_allowed($dir, $id, $per_id, $per_ip) {
 
 // ── What "Stop being a tester" would do to the key (the panel's confirm) ─────
 // Changes nothing. leave_terms false: the record is on the earlier terms (or
-// gone), so leaving changes nothing about the key. Past the day's checks, a
-// 429: the panel's confirm then says the rule without a date.
+// gone), so leaving changes nothing about the key, and nothing is counted.
+// Past the day's checks, a 429: the panel's confirm then says the rule
+// without a date.
 if ($action === 'leave_preview') {
-    $allowed = preview_allowed($DIR, $id, $MAX_PREVIEWS_PER_DAY, $MAX_PREVIEWS_PER_IP_DAY);
-    if ($allowed === null) { reply(500, 'store', 'The server could not check that right now - please try again later.'); }
-    if (!$allowed) { reply(429, 'busy', 'Too many checks today. Please try again tomorrow.'); }
     $rec = tester_record($DIR, $id);
     if (!$rec || empty($rec['leave_terms'])) { reply(200, '', '', array('leave_terms' => false)); }
+    $allowed = preview_allowed($DIR, $id, $MAX_PREVIEWS_PER_DAY, $MAX_RECORDS + $MAX_NEW_PER_DAY);
+    if ($allowed === null) { reply(500, 'store', 'The server could not check that right now - please try again later.'); }
+    if (!$allowed) { reply(429, 'busy', 'Too many checks today. Please try again tomorrow.'); }
     reply(200, '', '', array('leave_terms' => true, 'key' => tester_said(tester_leave($rec, true))));
 }
 

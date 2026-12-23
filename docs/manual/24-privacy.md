@@ -90,8 +90,9 @@ your key with your sign-up, until you stop being a tester. **Stop being a tester
 reference, the key's number, your sign-up time and when you left, so that only the key your sign-up
 got is shortened when you leave early ([chapter 25](25-padspan-pro.md)). Before it asks you to
 confirm, it asks padspan.traks.ca what leaving would do; to keep those questions few, the server
-counts them for the day, for each sign-up and each internet address, under a one-way code made with
-a new random key every day, so it never keeps the address itself.
+counts them for each sign-up and UTC day, under a one-way code made with a new random key for that
+day, and its nightly check deletes the counts and the key once the day is over (a question on a
+later day replaces them sooner).
 
 ## Invites
 
