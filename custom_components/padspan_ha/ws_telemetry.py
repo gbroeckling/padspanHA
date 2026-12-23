@@ -24,7 +24,7 @@ from homeassistant.core import HomeAssistant
 
 from .const import DATA_SETTINGS, DOMAIN, NOT_LOADED_MESSAGE
 from .telemetry import (
-    STATS_URL, TELEMETRY_URL, assert_shareable, build_payload, bump, enabled, ensure_hw, ensure_plan_ai, ensure_snapshot, send_now,
+    STATS_URL, TELEMETRY_URL, assert_shareable, build_payload, bump, enabled, ensure_hw, ensure_plan_ai, ensure_ripple, ensure_snapshot, send_now,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -38,6 +38,7 @@ async def ws_telemetry_preview(hass: HomeAssistant, connection, msg) -> None:
     await ensure_snapshot(hass)          # preview the real numbers, not zeros
     await ensure_hw(hass)
     await ensure_plan_ai(hass)
+    await ensure_ripple(hass)
     payload = build_payload(hass, consume=False)
     if not payload.get("install_id"):
         payload["install_id"] = "(minted when you opt in)"

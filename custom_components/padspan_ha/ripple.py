@@ -42,15 +42,18 @@ sensor, exactly as before. Nothing is looked up unless Home Assistant has
 loaded ripple_presence, and no other integration's entity is ever matched.
 
 The link overlay (#108, 2026-12-22: "The link overlay and Spatial Context are
-still to come"): links() says, for the Atlas, each pair of switches a line runs
-between, once (a line each way between the same two switches, and a switch in
-ZHA, Zigbee2MQTT and deCONZ at once, are one pair, by their Zigbee addresses,
-zigbee_twins.device_copy), where each end is on the map (an entity of that
-switch's device placed on the map; else the centre of the room of its Home
-Assistant area, said as only near; else nowhere, and the pair is listed as not
-drawn) and the rooms the straight line between them crosses (room_graph.along,
-the rooms as live positions name them). It is a drawing and a list only: no
-room's motion, no presence and no setting is read from it. Shown only while
+still to come"): async_links() says, for the Atlas, each pair of switches a
+line runs between, once (a line each way between the same two switches, and a
+switch in ZHA, Zigbee2MQTT and deCONZ at once, are one pair, by their Zigbee
+addresses, zigbee_twins.device_copy), where each end is on the map (an entity
+of that switch's device placed on the map; else a point inside the room of its
+Home Assistant area, the entity's own area or else its device's, said as only
+near; else nowhere, and the pair is listed as not drawn) and the rooms the
+straight line between them crosses (room_graph.along, the rooms as live
+positions name them). Home Assistant is read on the event loop, the geometry is
+worked out in an executor, and the answer is kept until what it read changes.
+It is a drawing and a list only: no room's motion, no presence and no setting
+is read from it. Shown only while
 Ripple is read (active), on an Atlas screen that ticks it in its ⋯ list
 (views/live_aboard_show.js ripple_links) or, on the classic layout, with
 Settings → Atlas → Ripple's radio links (ATLAS_SETTING); off by default both.
@@ -59,12 +62,12 @@ The opt-in usage report (telemetry.py env.ripple, report) carries counts only,
 from any house with Ripple's sensors, on or off: how many rooms, switches and
 lines there are and how many rooms are in an area or in none; while Ripple is
 read, how many pairs of switches its lines make and how many of them can be
-drawn, only near, not at all (an end not on the map) or not on one floor.
+drawn, only near, not at all (an end not on the map), not on one floor or not
+apart (both ends at one place).
 """
 
 from __future__ import annotations
 
-import math
 import re
 from typing import Any
 
@@ -82,8 +85,7 @@ ROOM, DEVICE, LINE = "room", "device", "line"
 KEPT_OUT = (DEVICE, LINE)          # may be someone in another room: never the area's evidence
 # A line's unique id as Ripple makes it (entity.py SwitchEntityBase: f"{DOMAIN}_{ieee}_{key}", key f"line_{tx}").
 _LINE_UID = re.compile(r"^ripple_presence_(?P<rx>[^_]+)_line_(?P<tx>[^_]+)$")
-LINK_STEP_M = 0.1                  # a line is walked this finely for the rooms it crosses (room_graph.along)
-LINK_KEYS: tuple[str, ...] = ("pairs", "drawn", "near", "unplaced", "floors")
+LINK_KEYS: tuple[str, ...] = ("pairs", "drawn", "near", "unplaced", "floors", "together")
 REPORT_KEYS: tuple[str, ...] = ("rooms", "rooms_used", "rooms_unused", "devices", "lines",
                                 *(f"links_{k}" for k in LINK_KEYS))
 
@@ -172,68 +174,84 @@ def panel_state(hass: Any) -> dict[str, Any] | None:
 
 # ── the link overlay ────────────────────────────────────────────────────────
 
-def _num(v: Any) -> float | None:
-    if isinstance(v, bool) or not isinstance(v, (int, float)):
-        return None
-    return float(v) if math.isfinite(v) else None
+def _copy(d: Any) -> tuple[str, int] | None:
+    """(a device's Zigbee address, its copy's rank in zigbee_twins.RANK), or None: its ZHA, Zigbee2MQTT or deCONZ copy's
+    (zigbee_twins.device_copy, never a bridge), else the address in Ripple's own device for a switch (its development
+    mode), ranked last."""
+    from .zigbee_twins import RANK, device_copy, zigbee_address  # noqa: PLC0415
+    c = device_copy(d)
+    if c and not c[2]:
+        return c[0], RANK.get(c[1], 9)
+    addr = next((zigbee_address(i[1]) for i in (getattr(d, "identifiers", None) or ())
+                 if isinstance(i, tuple) and len(i) == 2 and i[0] == DOMAIN and zigbee_address(i[1])), None)
+    return (addr, 9) if addr else None
 
 
 def link_map(lines: list[tuple], devices: Any, entities_of: dict[str, list[str]], placed: dict[str, Any],
-             geometry: dict[str, Any], area_names: dict[str, str], innermost: bool = False) -> dict[str, Any]:
-    """The link overlay from what links() read (pure, no Home Assistant object).
+             geometry: dict[str, Any], areas: dict[str, Any], innermost: bool = False) -> dict[str, Any]:
+    """The link overlay from what _read() read (pure, no Home Assistant object: it runs in an executor).
 
     lines        [(entity id, receiver's address or None, the line's device id, sender's address, Ripple's name for
                  the sender or "")]
-    devices      Home Assistant's device entries
+    devices      Home Assistant's device entries (those that may be an end: _read keeps only them)
     entities_of  {device id: [its entity ids]}
     placed       {entity id: {x_m, y_m, floor_id}}: the devices placed on the map (ModelStore.light_positions_m)
-    geometry     the drawn rooms (ModelStore.room_geometry_m); area_names {area id: name}; innermost: a place's room as
-                 live positions name it (positioning_innermost_room)
+    geometry     the drawn rooms (ModelStore.room_geometry_m); areas {entity id: its area's name, its own else its
+                 device's (ws_occupancy._entity_area_name)}; innermost: a place's room as live positions name it
+                 (positioning_innermost_room)
 
-    {"links": [{key, entities, a, b, floor_id, rooms, drawn, why}], "counts": {LINK_KEYS}}. One link a pair of switches
-    (a, the end with the lower address). An end: {name, how: "placed" | "room" (its area's room's centre: near only) |
-    "none", x_m, y_m, floor_id, room}. drawn: both ends on the map on one floor, with the rooms the line crosses from a
-    to b; else why: "unplaced" (an end on no map) or "floors" (its ends on two floors)."""
-    import hashlib  # noqa: PLC0415
+    {"links": [{entities, a, b, floor_id, rooms, drawn, why}], "counts": {LINK_KEYS}}. One link a pair of switches (a,
+    the end with the lower address). An end: {name, how: "placed" | "room" (in its area's room: near only) | "none",
+    x_m, y_m, floor_id, room}; "room" stands at a point inside the room's outline (plan_geom.inner_point: an L-shaped
+    room's too). drawn: both ends on the map on one floor, apart, with the rooms the line crosses from a to b
+    (room_graph.along); else why: "unplaced" (an end on no map), "floors" (its ends on two floors) or "together" (both
+    ends at one place: two switches of one room, neither placed; rooms names that room)."""
     from . import room_graph as rg  # noqa: PLC0415
     from .const import DEFAULT_FLOOR_ID  # noqa: PLC0415
-    from .util import ha_devices  # noqa: PLC0415
-    from .zigbee_twins import RANK, _name, device_copy, zigbee_address  # noqa: PLC0415
+    from .plan_geom import inner_point  # noqa: PLC0415
+    from .ws_occupancy import _match_room  # noqa: PLC0415
+    from .zigbee_twins import _name, zigbee_address  # noqa: PLC0415
 
     house = rg.House(geometry or {}, None, None, innermost)
-    centres = rg.centres(geometry or {})
     rooms_lc = {str(r).strip().lower(): str(r) for r in house.polys}
-    devs = [d for d in (ha_devices(devices) if hasattr(devices, "devices") else list(devices or ()))
-            if not getattr(d, "disabled_by", None)]
+    devs = [d for d in devices or () if not getattr(d, "disabled_by", None)]
     by_id = {str(d.id): d for d in devs}
     by_addr: dict[str, list[tuple[int, str, Any]]] = {}
     for d in devs:
-        c = device_copy(d)
-        addr, rank = (c[0], RANK.get(c[1], 9)) if c and not c[2] else (None, 9)
-        if addr is None:                    # Ripple's own device for a switch, in its development mode
-            addr = next((zigbee_address(i[1]) for i in (getattr(d, "identifiers", None) or ())
-                         if isinstance(i, tuple) and len(i) == 2 and i[0] == DOMAIN and zigbee_address(i[1])), None)
-        if addr:
-            by_addr.setdefault(addr, []).append((rank, str(d.id), d))
+        c = _copy(d)
+        if c:
+            by_addr.setdefault(c[0], []).append((c[1], str(d.id), d))
     for v in by_addr.values():
         v.sort(key=lambda t: t[:2])         # the copy zigbee_twins keeps first: its name is the one said
+    inside: dict[str, tuple[float, float]] = {}
+    ends_seen: dict[tuple, dict[str, Any]] = {}
 
     def end(cands: list[Any], fallback: str) -> dict[str, Any]:
+        seen = (tuple(str(d.id) for d in cands), fallback)
+        if seen not in ends_seen:
+            ends_seen[seen] = _end(cands, fallback)
+        return ends_seen[seen]
+
+    def _end(cands: list[Any], fallback: str) -> dict[str, Any]:
         # Ripple's own name for a sender Home Assistant has no device for; never its address (Ripple names a device it
-        # doesn't know by it), so the answer carries no Zigbee address (Enhanced security sends it to anyone as it is).
+        # doesn't know by it), so PadSpan adds no Zigbee address to the answer (Enhanced security sends it to anyone as
+        # it is). A device's own name is said as Home Assistant has it, even one still named by its address (a Zigbee2MQTT
+        # device keeps its address as its friendly name until it is given another).
         name = _name(cands[0]) if cands else (fallback if fallback and not zigbee_address(fallback) else "Unnamed device")
-        for d in cands:
-            for eid in sorted(entities_of.get(str(d.id), ())):
-                p = placed.get(eid)
-                x, y = (_num(p.get("x_m")), _num(p.get("y_m"))) if isinstance(p, dict) else (None, None)
-                if x is not None and y is not None:
-                    fl = str(p.get("floor_id") or DEFAULT_FLOOR_ID)
-                    return {"name": name, "how": "placed", "x_m": round(x, 3), "y_m": round(y, 3), "floor_id": fl,
-                            "room": house.at(fl, x, y)}
-        for d in cands:
-            room = rooms_lc.get(str(area_names.get(str(getattr(d, "area_id", None) or "")) or "").strip().lower())
-            if room and room in centres:
-                x, y = centres[room]
+        eids = [eid for d in cands for eid in sorted(entities_of.get(str(d.id), ()))]
+        for eid in eids:
+            p = placed.get(eid)
+            x, y = (rg._num(p.get("x_m")), rg._num(p.get("y_m"))) if isinstance(p, dict) else (None, None)  # noqa: SLF001
+            if x is not None and y is not None:
+                fl = str(p.get("floor_id") or DEFAULT_FLOOR_ID)
+                return {"name": name, "how": "placed", "x_m": round(x, 3), "y_m": round(y, 3), "floor_id": fl,
+                        "room": house.at(fl, x, y)}
+        for eid in eids:
+            room = _match_room(areas.get(eid), rooms_lc)
+            if room:
+                if room not in inside:
+                    inside[room] = inner_point(house.polys[room][1])
+                x, y = inside[room]
                 return {"name": name, "how": "room", "x_m": round(x, 3), "y_m": round(y, 3),
                         "floor_id": house.floor_of(room), "room": room}
         return {"name": name, "how": "none", "x_m": None, "y_m": None, "floor_id": None, "room": None}
@@ -257,16 +275,17 @@ def link_map(lines: list[tuple], devices: Any, entities_of: dict[str, list[str]]
     for key in sorted(pairs):
         p = pairs[key]
         a, b = (end(*p["ends"][k]) for k in key)
-        link = {"key": hashlib.sha1("|".join(key).encode("utf-8")).hexdigest()[:10], "entities": sorted(p["entities"]),
-                "a": a, "b": b, "floor_id": None, "rooms": [], "drawn": False, "why": None}
+        link = {"entities": sorted(p["entities"]), "a": a, "b": b, "floor_id": None, "rooms": [], "drawn": False, "why": None}
         counts["pairs"] += 1
         if "none" in (a["how"], b["how"]):
             link["why"] = "unplaced"
         elif a["floor_id"] != b["floor_id"]:
             link["why"] = "floors"
+        elif (a["x_m"], a["y_m"]) == (b["x_m"], b["y_m"]):
+            link.update(why="together", floor_id=a["floor_id"], rooms=[a["room"]] if a["room"] else [])
         else:
             link.update(drawn=True, floor_id=a["floor_id"],
-                        rooms=rg.along(house, a["floor_id"], [a["x_m"], a["y_m"]], [b["x_m"], b["y_m"]], LINK_STEP_M))
+                        rooms=rg.along(house, a["floor_id"], [a["x_m"], a["y_m"]], [b["x_m"], b["y_m"]]))
             counts["drawn"] += 1
             counts["near"] += "room" in (a["how"], b["how"])
         if link["why"]:
@@ -275,45 +294,94 @@ def link_map(lines: list[tuple], devices: Any, entities_of: dict[str, list[str]]
     return {"links": out, "counts": counts}
 
 
-def links(hass: Any) -> dict[str, Any]:
-    """The link overlay for the Atlas (padspan_ha/ripple_links): link_map on this Home Assistant while Ripple is read
-    (active); nothing otherwise. Reads only."""
-    out: dict[str, Any] = {"links": [], "counts": dict.fromkeys(LINK_KEYS, 0)}
+def _empty() -> dict[str, Any]:
+    return {"links": [], "counts": dict.fromkeys(LINK_KEYS, 0)}
+
+
+def _read(hass: Any) -> tuple:
+    """What link_map reads, read here on the event loop, whose own Home Assistant's registries and states are: the lines,
+    the devices that may be an end of one (by its address, or a line's own device), their entities, where those are
+    placed, the rooms drawn, each of those entities' area and the innermost setting. Copies and Home Assistant's own
+    entries (replaced, never changed, when they change), so link_map can run in an executor, and its answer is kept
+    while all of these are equal (async_links)."""
+    import copy  # noqa: PLC0415
+    from homeassistant.helpers import device_registry as dr, entity_registry as er  # noqa: PLC0415
+    from .const import DATA_MODEL  # noqa: PLC0415
+    from .fabric_refresh import innermost_on  # noqa: PLC0415
+    from .util import ha_devices  # noqa: PLC0415
+    from .ws_occupancy import _entity_area_name  # noqa: PLC0415
+    from .zigbee_twins import zigbee_address  # noqa: PLC0415
+    ent_reg = er.async_get(hass)
+    lines = []
+    for eid, kind in _scan(hass).items():
+        if kind != LINE:
+            continue
+        e = ent_reg.async_get(eid)
+        ends = line_ends(e)
+        attrs = getattr(hass.states.get(eid), "attributes", None) or {}
+        tx = ends[1] if ends else zigbee_address(attrs.get("sender_ieee"))
+        if tx:
+            lines.append((eid, ends[0] if ends else None, getattr(e, "device_id", None), tx, str(attrs.get("sender") or "")))
+    addrs = {x for ln in lines for x in (ln[1], ln[3]) if x}
+    owns = {str(ln[2]) for ln in lines if ln[2]}
+    devices = tuple(d for d in ha_devices(dr.async_get(hass)) if not getattr(d, "disabled_by", None)
+                    and (str(d.id) in owns or (_copy(d) or ("",))[0] in addrs)) if lines else ()
+    ids = {str(d.id) for d in devices}
+    entities_of: dict[str, list[str]] = {}
+    for e in ent_reg.entities.values():
+        if e.device_id and not e.disabled_by and str(e.device_id) in ids:
+            entities_of.setdefault(str(e.device_id), []).append(e.entity_id)
+    eids = [eid for v in entities_of.values() for eid in v]
+    mdl = (getattr(hass, "data", None) or {}).get(_PADSPAN, {}).get(DATA_MODEL)
+    every = (mdl.light_positions_m() if mdl is not None else None) or {}
+    placed = {eid: {k: every[eid].get(k) for k in ("x_m", "y_m", "floor_id")} for eid in eids if isinstance(every.get(eid), dict)}
+    geometry = copy.deepcopy((mdl.room_geometry_m() if mdl is not None else None) or {}) if lines else {}
+    areas = {eid: _entity_area_name(hass, eid) for eid in eids}
+    return tuple(lines), devices, entities_of, placed, geometry, areas, innermost_on(hass)
+
+
+_DATA_CACHE = "_ripple_links"      # hass.data[padspan_ha]: (what link_map read, its answer)
+
+
+async def async_links(hass: Any) -> dict[str, Any]:
+    """The link overlay for the Atlas (padspan_ha/ripple_links) and the usage report while Ripple is read (active);
+    nothing otherwise. What it reads is read on the event loop (_read), the lines' rooms are worked out in an executor
+    (link_map), and the answer is kept while what it read is the same: the Atlas asking every minute costs a look at the
+    registries and a comparison. Reads only."""
     if not active(hass):
-        return out
+        return _empty()
     try:
-        from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er  # noqa: PLC0415
-        from .const import DATA_MODEL  # noqa: PLC0415
-        from .fabric_refresh import innermost_on  # noqa: PLC0415
-        from .zigbee_twins import zigbee_address  # noqa: PLC0415
-        ent_reg = er.async_get(hass)
-        lines = []
-        for eid, kind in _scan(hass).items():
-            if kind != LINE:
-                continue
-            e = ent_reg.async_get(eid)
-            ends = line_ends(e)
-            attrs = getattr(hass.states.get(eid), "attributes", None) or {}
-            tx = ends[1] if ends else zigbee_address(attrs.get("sender_ieee"))
-            if tx:
-                lines.append((eid, ends[0] if ends else None, getattr(e, "device_id", None), tx, str(attrs.get("sender") or "")))
-        entities_of: dict[str, list[str]] = {}
-        for e in ent_reg.entities.values():
-            if e.device_id and not e.disabled_by:
-                entities_of.setdefault(str(e.device_id), []).append(e.entity_id)
-        mdl = (getattr(hass, "data", None) or {}).get(_PADSPAN, {}).get(DATA_MODEL)
-        placed = (mdl.light_positions_m() if mdl is not None else None) or {}
-        geometry = (mdl.room_geometry_m() if mdl is not None else None) or {}
-        area_names = {a.id: a.name for a in ar.async_get(hass).async_list_areas()}
-        return link_map(lines, dr.async_get(hass), entities_of, placed, geometry, area_names, innermost_on(hass))
+        args = _read(hass)
+        dom = (getattr(hass, "data", None) or {}).get(_PADSPAN)
+        kept = dom.get(_DATA_CACHE) if isinstance(dom, dict) else None
+        if kept and kept[0] == args:
+            return kept[1]
+        got = await hass.async_add_executor_job(link_map, *args)
+        if isinstance(dom, dict):
+            dom[_DATA_CACHE] = (args, got)
+        return got
     except Exception:  # noqa: BLE001 — registries or the map not ready: nothing drawn this time
         _quiet_error("ripple:links")
-        return out
+        return _empty()
+
+
+def kept_links(hass: Any) -> dict[str, Any] | None:
+    """async_links' answer while what it read is still the same (read again here, on the loop: cheap), else None. Never
+    works the links out itself: the usage report asks async_links first (telemetry.ensure_ripple)."""
+    if not active(hass):
+        return None
+    try:
+        kept = ((getattr(hass, "data", None) or {}).get(_PADSPAN) or {}).get(_DATA_CACHE)
+        return kept[1] if kept and kept[0] == _read(hass) else None
+    except Exception:  # noqa: BLE001 — registries not ready: no link counts this time
+        _quiet_error("ripple:kept_links")
+        return None
 
 
 def report(hass: Any, area_of: Any) -> dict[str, int] | None:
     """env.ripple: counts only, only from a house with Ripple's sensors. area_of(entity id) -> its area or None.
-    While Ripple is read, the link overlay's counts too (links_<LINK_KEYS>)."""
+    While Ripple is read, the link overlay's counts too (links_<LINK_KEYS>), as async_links worked them out for the house
+    as it is now (kept_links; telemetry.ensure_ripple asks it first)."""
     found = _scan(hass)
     if not found:
         return None
@@ -322,8 +390,9 @@ def report(hass: Any, area_of: Any) -> dict[str, int] | None:
     out = {"rooms": len(rooms), "rooms_used": used, "rooms_unused": len(rooms) - used,
            "devices": sum(1 for k in found.values() if k == DEVICE),
            "lines": sum(1 for k in found.values() if k == LINE)}
-    if active(hass):
-        out.update({f"links_{k}": int(v) for k, v in links(hass)["counts"].items()})
+    got = kept_links(hass)
+    if got:
+        out.update({f"links_{k}": int(v) for k, v in got["counts"].items()})
     return out
 
 
@@ -337,8 +406,8 @@ def report_ok(sec: Any) -> bool:
 @websocket_api.async_response
 async def ws_ripple_links(hass: Any, connection: Any, msg: dict) -> None:
     """Ripple's links as the Atlas draws them: each pair of switches, where its two ends are on the map and the rooms
-    its line crosses. Any logged-in user, as the Atlas; reads only (links())."""
-    connection.send_result(msg["id"], links(hass))
+    its line crosses. Any logged-in user, as the Atlas; reads only (async_links)."""
+    connection.send_result(msg["id"], await async_links(hass))
 
 
 WS_COMMANDS = (ws_ripple_links,)

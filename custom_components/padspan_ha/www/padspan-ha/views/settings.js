@@ -3437,6 +3437,10 @@ export function _rippleLinksList(ctx, el){
       const off = [lk.a, lk.b].filter(e => e && e.how === "none").map(e => e.name);
       const what = lk.drawn ? (Array.isArray(lk.rooms) && lk.rooms.length ? lk.rooms.join(" → ") : t("crosses no room drawn on the map"))
         : lk.why === "floors" ? t("not drawn: its two switches are on different floors")
+        // Both ends at one place (two switches of one room, neither placed): no line to draw.
+        : lk.why === "together" ? (Array.isArray(lk.rooms) && lk.rooms[0]
+          ? t("not drawn: both ends in {room}. Place its switches on the Atlas to draw the line.", { room: lk.rooms[0] })
+          : t("not drawn: both ends at one place on the map."))
         : t("not drawn: {names} isn't on the map. Place it on the Atlas, or put it in a Home Assistant area drawn as a room.", { names: off.join(", ") });
       list.appendChild(el("li",{}, `${names}: ${what}`));
     }

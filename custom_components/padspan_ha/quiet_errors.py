@@ -483,6 +483,7 @@ resolver:status_private_ble
 resolver:status_registry
 resolver:system_irks_file
 resolver:system_irks_scan
+ripple:kept_links
 ripple:kinds
 ripple:links
 robot_beacon:act
@@ -713,6 +714,7 @@ tasmota_ble:stop
 telemetry:ai_task_word
 telemetry:ensure_hw
 telemetry:ensure_plan_ai
+telemetry:ensure_ripple
 telemetry:ensure_snapshot
 telemetry:give_back_log_counts
 telemetry:give_back_perf

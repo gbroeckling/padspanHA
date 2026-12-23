@@ -280,8 +280,11 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
     Ripple (the ripple_presence integration's Zigbee motion, ripple.py):
         how many of its rooms, devices and lines Home Assistant has, and
         how many rooms are in an area (used as motion) or in none
-        (env.ripple), only from a house with Ripple, read or not; never a
-        room, a name or a Zigbee address
+        (env.ripple), only from a house with Ripple, read or not; while
+        PadSpan reads it, how many pairs of switches its links make and how
+        many of them the Atlas can draw, only near (a switch not placed),
+        not at all (a switch on no map), not on one floor or not apart
+        (links_*); never a room, a name or a Zigbee address
     Share a replay: its dialog opened, a clip saved by format and shape,
         the names and room choices and the mark switched off, a clip that
         failed (SHARE_REPLAY_EVENTS); never a name, a room or the clip
@@ -4904,6 +4907,17 @@ async def ensure_plan_ai(hass: HomeAssistant) -> None:
         _LOGGER.debug("Telemetry could not read the plan AI's store: %s", err)
 
 
+async def ensure_ripple(hass: HomeAssistant) -> None:
+    """Work Ripple's links out (ripple.async_links: off the event loop, kept while nothing changes) so env.ripple's link
+    counts are this house's as it is now, also when no Atlas has asked since the restart. Nothing while Ripple isn't read."""
+    try:
+        from .ripple import async_links  # noqa: PLC0415
+        await async_links(hass)
+    except Exception as err:
+        _quiet_error("telemetry:ensure_ripple")
+        _LOGGER.debug("Telemetry could not read Ripple's links: %s", err)
+
+
 async def send_now(hass: HomeAssistant, *, force: bool = False) -> dict[str, Any]:
     """Build, check, POST. Returns {"sent": bool, "reason": str, "bytes": n}.
 
@@ -4926,6 +4940,7 @@ async def send_now(hass: HomeAssistant, *, force: bool = False) -> dict[str, Any
     await ensure_snapshot(hass)
     await ensure_hw(hass)
     await ensure_plan_ai(hass)
+    await ensure_ripple(hass)
     payload = build_payload(hass, consume=False)
     try:
         assert_shareable(payload)

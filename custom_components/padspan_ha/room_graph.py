@@ -250,6 +250,8 @@ class House:
     place's room as live positions name it (positioning_innermost_room; off, the first stored outline holding it)."""
 
     def __init__(self, rooms: dict, floors: dict | None = None, meta: dict | None = None, innermost: bool = True) -> None:
+        from .model_store import room_choice  # noqa: PLC0415 - model_store reads Home Assistant: imported once a House
+        self._choice = room_choice
         self.innermost = innermost
         self.polys: dict[str, tuple[str, list[tuple[float, float]]]] = {}
         for name, geo in (rooms or {}).items():
@@ -257,6 +259,9 @@ class House:
             if P:
                 self.polys[str(name)] = (str(geo.get("floor_id") or ""), P)
         self.areas = {name: _area(P) for name, (_fl, P) in self.polys.items()}
+        # Each outline's box (min x, min y, max x, max y): along() looks only at the outlines a line's way meets.
+        self.boxes = {name: (min(p[0] for p in P), min(p[1] for p in P), max(p[0] for p in P), max(p[1] for p in P))
+                      for name, (_fl, P) in self.polys.items()}
         self.floors = {str(k): v for k, v in (floors or {}).items() if isinstance(v, dict)}
         self.meta = meta if isinstance(meta, dict) else {}
 
@@ -266,8 +271,7 @@ class House:
     def at(self, floor: str, x: float, y: float) -> str:
         """The room at a place on a floor: the smallest outline holding it (a closet's, not the bedroom round it), by
         model_store.room_choice, the one innermost rule (equal areas: the first stored); not innermost, the first."""
-        from .model_store import room_choice  # noqa: PLC0415
-        return room_choice(self.polys, x, y, floor, holds=_holds, areas=self.areas)[1 if self.innermost else 0]
+        return self._choice(self.polys, x, y, floor, holds=_holds, areas=self.areas)[1 if self.innermost else 0]
 
     def outdoor_at(self, x: float, y: float) -> str:
         """An outdoor room at the place on any outdoor floor, or OUTSIDE."""
@@ -342,19 +346,81 @@ class House:
         return any(_seg_hit(start, end, P + P[:1]) for P in polys)
 
 
-def along(house: House, floor: str, a: Any, b: Any, step: float) -> list[str]:
+STRETCH_MIN_M = 0.001          # along(): a stretch shorter than this (a line through an outline's very corner) is none
+
+
+def _clip(ax: float, ay: float, dx: float, dy: float, box: tuple[float, float, float, float]) -> tuple[float, float] | None:
+    """Where the line a + t·d (t from 0 to 1) is within a box, (t in, t out), or None where it never is (Liang-Barsky)."""
+    t0, t1 = 0.0, 1.0
+    for p, q in ((-dx, ax - box[0]), (dx, box[2] - ax), (-dy, ay - box[1]), (dy, box[3] - ay)):
+        if p == 0:
+            if q < 0:
+                return None
+            continue
+        r = q / p
+        if p < 0:
+            t0 = max(t0, r)
+        else:
+            t1 = min(t1, r)
+        if t0 > t1:
+            return None
+    return t0, t1
+
+
+def _crossings(ax: float, ay: float, dx: float, dy: float, P: list[tuple[float, float]]) -> list[float]:
+    """Where the line a + t·d (0 < t < 1) crosses an outline's edges. An edge along the line is met at its ends by the
+    edges either side of it, so it adds nothing of its own."""
+    out = []
+    for i in range(len(P)):
+        (px, py), (qx, qy) = P[i - 1], P[i]
+        ex, ey = qx - px, qy - py
+        den = dx * ey - dy * ex
+        if abs(den) < 1e-12:
+            continue
+        wx, wy = px - ax, py - ay
+        t, u = (wx * ey - wy * ex) / den, (wx * dy - wy * dx) / den
+        if 0.0 < t < 1.0 and -1e-9 <= u <= 1.0 + 1e-9:
+            out.append(t)
+    return out
+
+
+def along(house: House, floor: str, a: Any, b: Any) -> list[str]:
     """The rooms a straight line on a floor passes through, from a to b in order, each once for each stretch of the line
-    inside it: House.at, the one rule for a place's room, read every `step` metres (at most 4000 looks). A gap between
-    two outlines (a wall) is in no room and leaves nothing in the list. Ripple's links (ripple.py) are read so."""
+    inside it, exactly: the line is cut where it crosses the edge of an outline on its way (each outline's box first), and
+    each piece between two cuts is in the room House.at names there, the one rule for a place's room, asked only where
+    two outlines or more hold it. A gap between two outlines (a wall) is in no room and lists nothing, and a room left
+    and entered again (an L-shaped room, or the line out of the house and back) is listed again. Ripple's links
+    (ripple.py) are read so."""
     pa, pb = _pt(a), _pt(b)
-    if not pa or not pb or not step or step <= 0:
+    if not pa or not pb:
         return []
-    n = min(4000, max(1, int(math.ceil(math.dist(pa, pb) / step))))
+    (ax, ay), (bx, by) = pa, pb
+    dx, dy = bx - ax, by - ay
+    length = math.hypot(dx, dy)
+    if length < STRETCH_MIN_M:
+        r = house.at(floor, ax, ay)
+        return [r] if r else []
+    near = []
+    for name, (fl, P) in house.polys.items():
+        span = _clip(ax, ay, dx, dy, house.boxes[name]) if fl == floor else None
+        if span:
+            near.append((name, P, span))
+    cuts = {0.0, 1.0}
+    for _name, P, _span in near:
+        cuts.update(_crossings(ax, ay, dx, dy, P))
+    ts = sorted(cuts)
     out: list[str] = []
-    for i in range(n + 1):
-        r = house.at(floor, pa[0] + (pb[0] - pa[0]) * i / n, pa[1] + (pb[1] - pa[1]) * i / n)
-        if r and (not out or out[-1] != r):
+    last = ""
+    for t0, t1 in zip(ts, ts[1:]):
+        if (t1 - t0) * length < STRETCH_MIN_M:
+            continue
+        tm = (t0 + t1) / 2
+        x, y = ax + dx * tm, ay + dy * tm
+        hold = [name for name, P, (s0, s1) in near if s0 <= tm <= s1 and _inside(x, y, P)]
+        r = hold[0] if len(hold) == 1 else house.at(floor, x, y) if hold else ""
+        if r and r != last:
             out.append(r)
+        last = r
     return out
 
 
