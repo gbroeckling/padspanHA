@@ -47,7 +47,7 @@ const I18N = await import(`./views/i18n.js${STAMP}`);
 const { t, tn } = I18N;
 // The groups this page and what it shows speak (scripts/i18n_coverage.py says which files each holds).
 const I18N_GROUPS = ["panel", "atlas1", "atlasmap", "atlasmap2", "aboard", "aboard2", "tips", "robot", "robot2", "server"];
-const { hasControlCard, hasFixedGlyph, isControllable } =
+const { hasControlCard, hasFixedGlyph, isControllable, freshByReportOnly } =
   await import(`./views/light_codes.js${STAMP}`);
 // THE shared lights view — data pipeline, map card and index table, also used
 // verbatim by the Mapping → Lights tab (the builder for this display), so the
@@ -101,7 +101,7 @@ const VISITORS = await import(`./views/atlas_visitors.js${STAMP}`)
 // (views/dialog_keys.js). Optional: without it they work as they did.
 const KEYS = await import(`./views/dialog_keys.js${STAMP}`)
   .catch(err => { console.warn("PadSpan: dialog_keys failed to load", err); return null; });
-const { keepSubscribed } =
+const { keepSubscribed, sharedSubscription } =
   await import(`./views/push_subscription.js${STAMP}`);
 // This page as an open screen (screens.py, off by default). Optional: if it
 // fails to load, the page simply isn't listed.
@@ -274,6 +274,12 @@ class PadSpanLightsApp extends HTMLElement {
       this._reconnectsConn = hass.connection;
       this._reconnectsStop = keepSubscribed(hass.connection, { type:"padspan_ha/motion_reconnects" },
         m => { this.state._motionReconnects = m || {}; if(this._settingsTs) this._poll(); });
+      // When each temperature and humidity reading last counts as given (sensor_reports.py): a reading that holds
+      // steady stays shown (light_codes.js readingFresh); taken on the next poll. One subscription a page, shared
+      // with the panel this Atlas may be embedded in (the Overview: sharedSubscription).
+      if(this._reportsStop) this._reportsStop();
+      this._reportsStop = sharedSubscription(hass.connection, { type:"padspan_ha/sensor_reports" },
+        m => { this.state._sensorReports = m || {}; });
     }
     this._screenSync();
   }
@@ -1541,7 +1547,7 @@ class PadSpanLightsApp extends HTMLElement {
     const linkedNow = new Set((this.state.model?.rf_barriers_m || []).map(b => b.linked_entity_id).filter(Boolean));
     const placedNow = this.state.model?.light_positions_m || {};
     const gathered = gatherLights(this._hass?.states||{}, reg.areaMap, this.state._shapeOverrides, { tier: this.state._tier, addons: this.state._addons }, reg.platformMap, this.state._typeOverrides, reg.pairMap, reg.manufacturerMap, undefined, false, this.state._motionReconnects,
-      linkedNow);
+      linkedNow, this.state._sensorReports);
     // A Zigbee device's duplicate copy stays off the map unless it is placed or linked (lights_map.js).
     const { lights, twins: zigbeeTwins } = withoutZigbeeDuplicates(gathered, { zigbee_twins: this.state._zigbeeTwins }, (eid) => !!placedNow[eid] || linkedNow.has(eid));
 
@@ -1551,6 +1557,15 @@ class PadSpanLightsApp extends HTMLElement {
     }
     const lightsByEid={};
     for(const l of lights) lightsByEid[l.entity_id]=l;
+    // A placed reading shown only because its sensor reported though its number held (sensor_reports.py): once a
+    // page load, while the usage report is on (telemetry.py READING_EVENTS).
+    if(!this._readingReported && this.state._telemetryOn && this._hass){
+      const now=Date.now(), st=this._hass.states||{};
+      if(lights.some(l => placedNow[l.entity_id] && (l.temperature!=null || l.humidity!=null) && freshByReportOnly(l, st[l.entity_id], now))){
+        this._readingReported=true;
+        Promise.resolve(this._ws({ type:"padspan_ha/telemetry_event", event:"reading_reported:shown" })).catch(()=>{});
+      }
+    }
     // An open room sheet shows the house as it is now, not as it was when it opened.
     if(this._roomSheet && !this._roomSheet.update(this._useApi(lightsByEid, lights), lights)) this._roomSheet=null;
 
@@ -2321,7 +2336,8 @@ class PadSpanLightsApp extends HTMLElement {
       this._haLocationHandler = null;
     }
     if(this._reconnectsStop) this._reconnectsStop();
-    this._reconnectsStop = null; this._reconnectsConn = null;
+    if(this._reportsStop) this._reportsStop();
+    this._reconnectsStop = null; this._reportsStop = null; this._reconnectsConn = null;
     if(this._screen) this._screen.leave();
     if(this._emergCard) this._emergCard.close();
     if(this._rc) this._rc.close();                 // Audio's matching card, over the page, goes with the panel

@@ -265,7 +265,7 @@ if (Cls) {
     hass.states = { ...STATES, [eid]: ST(eid, "off", { device_class: "motion" }, 30_000) };
     let push = null;
     hass.connection = { subscribeEvents: async () => () => {}, addEventListener() {}, removeEventListener() {},
-      subscribeMessage: async (cb, msg) => { push = cb; blip.subscribed = msg; return () => {}; } };
+      subscribeMessage: async (cb, msg) => { if (msg.type === "padspan_ha/motion_reconnects") { push = cb; blip.subscribed = msg; } return () => {}; } };
     const el = new Cls();
     el.connectedCallback();
     el.hass = hass;
@@ -286,7 +286,8 @@ if (Cls) {
 // registered its commands, so the first re-subscribe is refused. Once PadSpan
 // is up, the subscription must be live again — once — and pushes must land.
 const restart = { liveBefore: null, liveWhileLoading: null, liveAfter: null, delivered: null,
-  liveAfterDisconnect: null, readyListenersAfterDisconnect: null, wire: null };
+  liveAfterDisconnect: null, readyListenersAfterDisconnect: null, wire: null,
+  reportsLiveBefore: null, reportsLiveAfter: null, reportsDelivered: null };
 if (Cls) {
   try {
     const conn = fakeConnection();
@@ -297,23 +298,50 @@ if (Cls) {
     el.connectedCallback();
     el.hass = hass;
     await el._boot(); await flush();
-    restart.liveBefore = conn.live;
+    restart.liveBefore = conn.liveOf("padspan_ha/motion_reconnects");
+    restart.reportsLiveBefore = conn.liveOf("padspan_ha/sensor_reports");
     conn.padspanLoaded = false;
     await conn.restart(); await flush();
     restart.liveWhileLoading = conn.live;
     conn.padspanLoaded = true;
     el.hass = { ...hass };                      // HA hands the panel a fresh hass, same connection
     await flush(); await flush();
-    restart.liveAfter = conn.live;
+    restart.liveAfter = conn.liveOf("padspan_ha/motion_reconnects");
+    restart.reportsLiveAfter = conn.liveOf("padspan_ha/sensor_reports");
     el.state._motionReconnects = "untouched";
     conn.push("padspan_ha/motion_reconnects", { "binary_sensor.hall_motion": { at: "a", last_changed: "b" } });
     restart.delivered = el.state._motionReconnects !== "untouched";
+    conn.push("padspan_ha/sensor_reports", { "sensor.hall_temp": "2026-12-24T10:00:00+00:00" });
+    restart.reportsDelivered = !!(el.state._sensorReports && el.state._sensorReports["sensor.hall_temp"]);
     el.disconnectedCallback();
     await flush();
     restart.liveAfterDisconnect = conn.live;
     restart.readyListenersAfterDisconnect = conn.listenerCount("ready");
     restart.wire = conn.wire;
   } catch (e) { fail("HA restart", "lifecycle", e); }
+}
+
+// Two Atlas pages on one connection (the Overview embeds the Atlas inside the panel): ONE sensor_reports
+// subscription between them, both fed, gone once both let go (push_subscription.js sharedSubscription).
+const shared = { live: null, bothFed: null, liveOneLeft: null, liveNone: null };
+if (Cls) {
+  try {
+    const conn = fakeConnection();
+    conn.subscribeEvents = async () => () => {};
+    const hass = makeHass({ settings: BASE });
+    hass.connection = conn;
+    const a = new Cls(), b = new Cls();
+    a.connectedCallback(); b.connectedCallback();
+    a.hass = hass; b.hass = hass;
+    await a._boot(); await b._boot(); await flush();
+    shared.live = conn.liveOf("padspan_ha/sensor_reports");
+    conn.push("padspan_ha/sensor_reports", { "sensor.hall_temp": "2026-12-24T10:00:00+00:00" });
+    shared.bothFed = !!(a.state._sensorReports && a.state._sensorReports["sensor.hall_temp"] && b.state._sensorReports && b.state._sensorReports["sensor.hall_temp"]);
+    a.disconnectedCallback(); await flush();
+    shared.liveOneLeft = conn.liveOf("padspan_ha/sensor_reports");
+    b.disconnectedCallback(); await flush();
+    shared.liveNone = conn.liveOf("padspan_ha/sensor_reports");
+  } catch (e) { fail("shared subscription", "lifecycle", e); }
 }
 
 // The "Test emergency lighting" button (emergency_test.py): hidden without
@@ -1360,4 +1388,4 @@ if (Cls) {
   finally { Object.defineProperty(globalThis.navigator, "wakeLock", { configurable: true, writable: true, value: realLock }); }
 }
 
-process.stdout.write(JSON.stringify({ scenarios, failures, blip, restart, emergency, emerg2, emerg3, emerg4, savedFloor, alarm, roomCtl, energy, robot, tell, trial, cardLink, app }) + "\n", () => process.exit(failures.length ? 1 : 0));   // exit only once the result is written (a pipe holds 64 KiB)
+process.stdout.write(JSON.stringify({ scenarios, failures, blip, restart, shared, emergency, emerg2, emerg3, emerg4, savedFloor, alarm, roomCtl, energy, robot, tell, trial, cardLink, app }) + "\n", () => process.exit(failures.length ? 1 : 0));   // exit only once the result is written (a pipe holds 64 KiB)

@@ -585,7 +585,7 @@ await tryCase("heal: a download asked for again keeps the panel's language", asy
     check("heal: a download asked for again keeps the panel's language",
       shown && again.includes("views/live_aboard.js") && again.includes("views/live_aboard_house.js")
       && again.includes("vendor/three/three.module.min.js") && !again.some(f => panels.includes(f))
-      && again.every(f => /^(vendor\/three\/|views\/(live_aboard(_[a-z]+)?|atlas_heights|fabric_compass|figure_body|people_trails|person_home|view_tone)\.js$)/.test(f))
+      && again.every(f => /^(vendor\/three\/|views\/(live_aboard(_[a-z]+)?|atlas_heights|fabric_compass|figure_body|people_trails|person_home|view_tone|unsaved_work)\.js$)/.test(f))
       && I18N.currentLanguage() === "de" && !asked.some(u => u.includes("&retry=")), { shown, again, asked });
     mapBtn(x.c).click();
   } finally {
@@ -731,16 +731,18 @@ await tryCase("heal: on a wall, a screen kept too slow is timed again after some
     const M = await reload(build), t0 = realNow(), h = () => ({ ...H3(true, "atlas"), kiosk });
     const one = cardAt(t0, 0, { house3d: h(), M });
     const first = /too slow/.test(why3d(one.c));
+    // The words say which: a wall tries again by itself, a desk waits for a tap.
+    const words = why3d(one.c);
     const soon = cardAt(t0, 170000, { house3d: h(), M });
     await sleep(30);
     const early = shows3d(soon) || loadsOf(build).length > 0;
     const later = cardAt(t0, 181000, { house3d: h(), M });
-    out[name] = { first, soon: early, later: await waitFor(() => shows3d(later), kiosk ? 8000 : 400), kept: sessionStorage.getItem(FAILED) };
+    out[name] = { first, words, soon: early, later: await waitFor(() => shows3d(later), kiosk ? 8000 : 400), kept: sessionStorage.getItem(FAILED) };
     if (out[name].later) mapBtn(later.c).click();
   }
   check("heal: on a wall, a screen kept too slow is timed again after some minutes; elsewhere it waits for a tap",
-    out.wall.first && !out.wall.soon && out.wall.later && out.wall.kept === null
-    && out.desk.first && !out.desk.soon && !out.desk.later && out.desk.kept !== null, out);
+    out.wall.first && !out.wall.soon && out.wall.later && out.wall.kept === null && /Trying again by itself in 3 minutes\. Tap to try now\.$/.test(out.wall.words)
+    && out.desk.first && !out.desk.soon && !out.desk.later && out.desk.kept !== null && /Tap to try again\.$/.test(out.desk.words), out);
   NodeCls.prototype.getContext = realGetContext;
   localStorage.removeItem(PICK("atlas")); sessionStorage.removeItem(FAILED);
 });
@@ -908,7 +910,10 @@ await tryCase("flat ⋯: hidden while the 3D look shows, there with the flat Map
 // Chrome runs on with its graphics off after a graphics crash, until it is
 // restarted (the owner's wall, 2026-12-16 to 12-20): a tap cannot help there.
 const DRAWN = "padspan_la3d_drawn";
-const NO_WEBGL = "This screen can't draw Live Aboard (no WebGL). Tap to try again";
+const NO_WEBGL = "This screen can't draw Live Aboard (no WebGL).";
+// Every reason is followed by what happens next: the try it makes by itself, and that a tap tries now.
+const NEXT = / (Trying again by itself in \d+ minutes?\. Tap to try now\.|Tap to try again\.)$/;
+const says = (s, reason) => typeof s === "string" && s.startsWith(`${reason} `) && NEXT.test(s) && s.replace(NEXT, "") === reason;
 const GRAPHICS_OFF = "This browser has switched its graphics off (it does that after a graphics crash). Restart the browser to get Live Aboard back.";
 const WALL_LINE = "This wall screen's browser needs restarting.";
 const H3K = () => ({ ...H3(true, "atlas"), kiosk: true });   // a wall's (?kiosk=1)
@@ -985,7 +990,7 @@ await tryCase("graphics off: a browser that never drew keeps today's words, kept
   const unmarked = localStorage.getItem(DRAWN);
   const marked = await drawUntil(() => localStorage.getItem(DRAWN) === "1");
   check("graphics off: a browser that never drew keeps today's words, kept for the browser; the view that opens marks it",
-    before.why === NO_WEBGL && before.title === NO_WEBGL && before.wall === NO_WEBGL && before.kept && before.kept.why === "no_webgl"
+    says(before.why, NO_WEBGL) && says(before.title, NO_WEBGL) && says(before.wall, NO_WEBGL) && before.kept && before.kept.why === "no_webgl"
     && before.session === null && shown && unmarked === null && marked && sent.includes("house3d_opened")
     && !sent.some(n => n.startsWith("house3d_gfx_off:")),
     { before, shown, unmarked, marked, sent: [...sent] });
@@ -1014,8 +1019,9 @@ await tryCase("graphics off: one that drew before and has no WebGL now says to r
   const again = card({ house3d: H3(true, "atlas"), M: R });
   const back = await waitFor(() => loadsOf("?page=drew").length === 2 && again.stage.style.display === "none");
   check("graphics off: one that drew before and has no WebGL now says to restart the browser, on a wall one line more, kept for the session only",
-    off.why === GRAPHICS_OFF && off.title === GRAPHICS_OFF && off.greyed === "true" && off.rail === GRAPHICS_OFF
-    && off.wall === `${GRAPHICS_OFF} ${WALL_LINE}` && off.session && off.session.build === "?page=drew" && off.session.why === "no_webgl"
+    says(off.why, GRAPHICS_OFF) && says(off.title, GRAPHICS_OFF) && off.greyed === "true" && says(off.rail, GRAPHICS_OFF)
+    // A wall tries again by itself while a try is left (it says so, and not yet that its browser needs restarting).
+    && off.wall === `${GRAPHICS_OFF} Trying again by itself in 3 minutes. Tap to try now.` && off.session && off.session.build === "?page=drew" && off.session.why === "no_webgl"
     && off.local === null && JSON.stringify(off.sent) === JSON.stringify(["house3d_fallback:no_webgl", "house3d_gfx_off:shown"]) && off.loads === 0 && back,
     { off, back, loads: loadsOf("?page=drew") });
   mapOf(again.c).click();
@@ -1061,13 +1067,94 @@ await tryCase("graphics off: a tap still tries again and forgets what was kept",
   const forgot = sessionKept();
   const shown = await waitFor(() => loadsOf("?page=offtap").length === 2 && one.stage.style.display === "none");
   check("graphics off: a tap still tries again and forgets what was kept",
-    before.why === GRAPHICS_OFF && before.session && before.session.why === "no_webgl"
-    && still.looks === before.looks + 1 && still.why === GRAPHICS_OFF && still.greyed === "true" && still.session && still.session.why === "no_webgl"
+    says(before.why, GRAPHICS_OFF) && before.session && before.session.why === "no_webgl"
+    && still.looks === before.looks + 1 && says(still.why, GRAPHICS_OFF) && still.greyed === "true" && still.session && still.session.why === "no_webgl"
     && forgot === null && shown && why3d(one.c) === "" && localStorage.getItem(FAILED) === null
     && JSON.stringify(still.sent) === JSON.stringify(["house3d_fallback:no_webgl", "house3d_gfx_off:shown"])
     && JSON.stringify(sent) === JSON.stringify(["house3d_fallback:no_webgl", "house3d_gfx_off:shown", "house3d_gfx_off:back_tap"]),
     { before, still, forgot, shown, why: why3d(one.c), sent: [...sent] });
   mapOf(one.c).click();
+  NodeCls.prototype.getContext = realGetContext;
+  localStorage.removeItem(PICK("atlas")); localStorage.removeItem(DRAWN); sessionStorage.removeItem(FAILED);
+});
+
+// ── an error heals too (2026-12-24): a kiosk wall stayed flat until someone restarted its browser ──
+await tryCase("heal: an error tries again by itself after its wait, as the others do; drawn, it counts as a try that worked", async () => {
+  NodeCls.prototype.getContext = glThrows;
+  sent.length = 0;
+  localStorage.setItem(PICK("atlas"), "1"); localStorage.removeItem(FAILED); sessionStorage.removeItem(FAILED);
+  const build = "?page=heal8", M = await reload(build), t0 = realNow(), h = () => ({ ...H3(true, "atlas"), kiosk: true });
+  cardAt(t0, 0, { house3d: h(), M });
+  await waitFor(() => sent.includes("house3d_fallback:error"));
+  const one = cardAt(t0, 1000, { house3d: h(), M });       // the next poll sees it: its wait starts
+  const words = why3d(one.c);
+  NodeCls.prototype.getContext = glWorks;                  // whatever threw is gone
+  const soon = cardAt(t0, 50000, { house3d: h(), M });
+  await sleep(30);
+  const early = shows3d(soon);
+  const later = cardAt(t0, 62000, { house3d: h(), M });
+  const back = await waitFor(() => shows3d(later), 8000);
+  const drawn = back && await drawUntil(() => sent.includes("house3d_retry:error:ok"));
+  check("heal: an error tries again by itself after its wait, as the others do; drawn, it counts as a try that worked",
+    says(words, "Live Aboard stopped with an error.") && /Trying again by itself in 1 minute\./.test(words) && !/Reload/.test(words)
+    && !early && back && drawn && !sent.includes("house3d_retry:error:fail"), { words, early, back, drawn, sent: [...sent] });
+  if (back) mapBtn(later.c).click();
+  NodeCls.prototype.getContext = realGetContext;
+  localStorage.removeItem(PICK("atlas"));
+});
+await tryCase("retry: a tap on an error's reason, or on the greyed button, tries again now", async () => {
+  NodeCls.prototype.getContext = glThrows;
+  sent.length = 0;
+  localStorage.setItem(PICK("atlas"), "1"); localStorage.removeItem(FAILED); sessionStorage.removeItem(FAILED);
+  const M = await reload("?page=retry3");
+  card({ house3d: H3(true, "atlas"), M });
+  await waitFor(() => sent.includes("house3d_fallback:error"));
+  const one = card({ house3d: H3(true, "atlas"), M });
+  const before = why3d(one.c);
+  NodeCls.prototype.getContext = glWorks;
+  whyOf(one.c).click();
+  const shown = await waitFor(() => one.stage.style.display === "none" && one.c._all().some(n => n.classList && n.classList.contains("la3d")));
+  check("retry: a tap on an error's reason, or on the greyed button, tries again now",
+    says(before, "Live Aboard stopped with an error.") && shown && why3d(one.c) === "", { before, shown, after: why3d(one.c) });
+  if (shown) mapBtn(one.c).click();
+  NodeCls.prototype.getContext = realGetContext;
+  localStorage.removeItem(PICK("atlas"));
+});
+await tryCase("words: every kind says what stopped it and what happens next, never to reload", async () => {
+  const src = (await import("node:fs")).readFileSync(join(WWW, "views", "lights_map.js"), "utf8");
+  const block = src.slice(src.indexOf("const _LA_WHY = {"), src.indexOf("// A hold then a drag in 3D dims"));
+  check("words: every kind says what stopped it and what happens next, never to reload",
+    !/Reload/.test(block) && ["no_webgl", "slow_gpu", "context_lost", "error", "load"].every(k => new RegExp(`\\b${k}:`).test(block))
+    && /Trying again by itself in \{n\} minutes\. Tap to try now\./.test(block) && /Tap to try again\./.test(block), { block: block.slice(0, 400) });
+});
+
+// The review of 2026-12-24 (C1, B2): a wall's graphics-off words never say both "restart" and "trying again"; the iPhone
+// app's page (kiosk, not a wall) neither tries no WebGL by itself nor says the wall's line.
+await tryCase("graphics off: a wall tries no WebGL again by itself, then says its browser needs restarting; the app page waits for a tap", async () => {
+  let looks = 0;
+  NodeCls.prototype.getContext = function (kind, ...a) {
+    if (/webgl/i.test(String(kind))) { looks++; return null; }
+    return realGetContext.call(this, kind, ...a);
+  };
+  sent.length = 0;
+  localStorage.setItem(DRAWN, "1"); localStorage.removeItem(FAILED); sessionStorage.removeItem(FAILED);
+  localStorage.setItem(PICK("atlas"), "1");
+  const M = await reload("?page=walloff"), t0 = realNow();
+  const wall = () => ({ ...H3K() }), app = () => ({ ...H3K(), app: true });
+  cardAt(t0, 0, { house3d: wall(), M });
+  const first = { wall: why3d(cardAt(t0, 1000, { house3d: wall(), M }).c), app: why3d(cardAt(t0, 1000, { house3d: app(), M }).c) };
+  const l0 = looks;
+  const appLater = why3d(cardAt(t0, 200000, { house3d: app(), M }).c);   // the app page's poll: no try made by itself
+  const appLooks = looks - l0;
+  // A wall's tries, about 3, 9 and 21 minutes in: each finds no WebGL again; then none is left.
+  for (const sec of [181, 542, 1263]) cardAt(t0, sec * 1000, { house3d: wall(), M });
+  const tried = looks - l0 - appLooks;
+  const after = why3d(cardAt(t0, 1300 * 1000, { house3d: wall(), M }).c);
+  check("graphics off: a wall tries no WebGL again by itself, then says its browser needs restarting; the app page waits for a tap",
+    first.wall === `${GRAPHICS_OFF} Trying again by itself in 3 minutes. Tap to try now.` && first.app === `${GRAPHICS_OFF} Tap to try again.`
+    && appLater === `${GRAPHICS_OFF} Tap to try again.` && appLooks === 0 && tried >= 3
+    && after === `${GRAPHICS_OFF} ${WALL_LINE} Tap to try again.` && sent.includes("house3d_retry:no_webgl:fail"),
+    { first, appLater, appLooks, tried, after, sent: [...sent] });
   NodeCls.prototype.getContext = realGetContext;
   localStorage.removeItem(PICK("atlas")); localStorage.removeItem(DRAWN); sessionStorage.removeItem(FAILED);
 });

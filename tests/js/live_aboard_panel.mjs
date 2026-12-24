@@ -130,7 +130,7 @@ const CARRIES = { "person.dan": ["ble:keys"], "person.eve": ["ble:keys"] };
 
 // ── the host: the sidebar's, its floor chips, its settings ──────────────────
 const IDS = ["basement", "main", "upper"], NAMES = ["Basement", "Main", "Upper"];
-const H = { top: null, calls: [], saved: [], snap: SNAP(), settings: null, admin: true, furnish: null, edit: null };
+const H = { top: null, calls: [], saved: [], snap: SNAP(), settings: null, admin: true, furnish: null, edit: null, kiosk: false, sent: [] };
 const store = new Map();
 const prefs = { get: (k) => store.get(k) ?? null, set: (k, v) => store.set(k, String(v)) };
 const host = document.createElement("padspan-lights-app");
@@ -141,7 +141,7 @@ host.appendChild(shadow);
 const steps = () => ({ names: NAMES, zs: ["0", "1", "2"], at: H.top === null ? 2 : IDS.indexOf(H.top), all: H.top === null,
   go: (i) => { H.calls.push(["go", i]); H.top = i < 0 ? null : IDS[i]; poll(); } });
 const P = () => ({ model: MODEL, floors: MODEL.floors, lightsByEid: {}, hidden: new Set(), topFloorIds: H.top === null ? null : [H.top], quality: "low",
-  telemetry: () => {}, onTouch: () => {}, states: STATES, config: {}, bearing: 0, saveNorth: null, useApi: () => null,
+  telemetry: (n) => H.sent.push(n), onTouch: () => {}, states: STATES, config: {}, bearing: 0, saveNorth: null, useApi: () => null, kiosk: H.kiosk,
   haStartedMs: 0, load: async () => ({ data: { schema: 1, pieces: {}, lights: {}, openings: {}, devices: {}, figures: {} } }),
   edit: H.edit, furnish: H.furnish, mapOnly: true, floorSteps: steps(), prefs,
   setTopFloor: (fid) => { H.calls.push(["top", fid]); H.top = fid; poll(); },
@@ -620,6 +620,70 @@ await tryCase("tell: off, a person's card is Follow alone and reads nothing; on,
     && asked.length === 1 && asked[0][0] === next && /Follow.*Tell…/.test(asked[0][1])
     && Object.keys(again).sort().join() === "buttons,lines,title" && again.buttons.length === 1,
     { off: Object.keys(off), on: on.buttons.map(b => b.text), opened, asked, again: Object.keys(again) });
+});
+
+// ── idle on a wall: home by itself is the wall at rest, its bars shown ─────
+await tryCase("idle: on a wall a pinch hides the bars; going home by itself shows them again, as the wall opens", async () => {
+  LA.releaseLiveAboardSlot("panel-home");
+  H.kiosk = true; H.settings = SET(); H.top = null; H.sent.length = 0;
+  await open("panel-wall");
+  const opened = S().screen.bare;
+  await wheel(4);                                             // a visitor pinches in
+  const pinched = S().screen.bare;
+  await later(61000, 20); await later(1000, 60);              // a minute later it flies home by itself
+  const back = S();
+  const counted = H.sent.filter(n => n === "house3d_rest:bars_back").length;
+  // Again: counted once a page load.
+  await wheel(4); await later(61000, 20); await later(1000, 60);
+  const twice = { bare: S().screen.bare, counted: H.sent.filter(n => n === "house3d_rest:bars_back").length };
+  LA.releaseLiveAboardSlot("panel-wall");
+  H.kiosk = false;
+  check("idle: on a wall a pinch hides the bars; going home by itself shows them again, as the wall opens",
+    opened === false && pinched === true && back.panel.returns >= 1 && back.panel.atHome && back.screen.bare === false && !back.screen.cover
+    && counted === 1 && twice.bare === false && twice.counted === 1, { opened, pinched, back: { panel: back.panel, screen: back.screen }, counted, twice });
+});
+
+// ── corner: what the view opens keeps clear of the host's corner (the emergency button) ──
+// The owner's wall (1264 px wide): Views ▾ opened with its top rows under the emergency button, and Walk's
+// "✕ Stop walking", the only way out of Walk on touch, was mostly under it.
+await tryCase("corner: on a wall, Views ▾ and Walk's Stop walking keep clear of the emergency button in the corner", async () => {
+  H.kiosk = true; H.settings = SET(); H.top = null;
+  await open("panel-corner");
+  const R = (left, top, right, bottom) => () => ({ left, top, right, bottom, width: right - left, height: bottom - top, x: left, y: top });
+  const dial = document.createElement("div");
+  dial.className = "lv-emerg";
+  dial.getBoundingClientRect = R(1178, 14, 1250, 86);
+  shadow.appendChild(dial);
+  slot.element.getBoundingClientRect = R(0, 0, 1264, 600);
+  const views = btnByText("Views ▾");
+  views.getBoundingClientRect = views.parentNode.getBoundingClientRect = R(1150, 560, 1230, 590);   // the menu opens from its segment
+  const proto = Object.getPrototypeOf(document.createElement("div")), realRect = proto.getBoundingClientRect;
+  proto.getBoundingClientRect = function(){
+    if (this.className === "la3d-menu") return R(464, 100, 1256, 554)();
+    if (this.className === "la3d-walkstop") return R(1080, 12, 1252, 56)();
+    return realRect.call(this);
+  };
+  try {
+    click(views);
+    const m = slot.element.querySelector(".la3d-menu");
+    const menu = m ? { bottom: m.style.bottom, maxHeight: m.style.maxHeight } : null;
+    // Its top (the view's foot less its bottom and its height) at or below the button's foot and 8 px more.
+    const top = menu ? 600 - parseFloat(menu.bottom) - parseFloat(menu.maxHeight) : null;
+    click(views);
+    click(btnByText("Walk"));
+    await settle();
+    const stop = slot.element.querySelector(".la3d-walkstop");
+    const stopTop = stop ? stop.style.top : null;
+    if (stop) click(stop);
+    await settle();
+    check("corner: on a wall, Views ▾ and Walk's Stop walking keep clear of the emergency button in the corner",
+      menu && menu.bottom === "46px" && top !== null && top >= 86 + 8 && stopTop === "94px", { menu, top, stopTop });
+  } finally {
+    proto.getBoundingClientRect = realRect;
+    dial.remove();
+    LA.releaseLiveAboardSlot("panel-corner");
+    H.kiosk = false;
+  }
 });
 
 LA.releaseLiveAboardSlot("panel-home");

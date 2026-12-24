@@ -35,6 +35,7 @@ const H = await import(pathToFileURL(join(WWW, "views", "live_aboard_house.js"))
 const ISO = await import(pathToFileURL(join(WWW, "views", "iso_lights.js")).href);
 const LM = await import(pathToFileURL(join(WWW, "views", "lights_map.js")).href);
 const LC = await import(pathToFileURL(join(WWW, "views", "light_codes.js")).href);
+globalThis.__HM = await import(pathToFileURL(join(WWW, "views", "atlas_heatmap.js")).href);
 
 const failures = [];
 const cases = {};
@@ -305,6 +306,30 @@ tryCase("readouts: the Atlas's words and colours, while fresh; stale, the code, 
     && got["sensor.loft_humidity"].r.color === LC.HUMIDITY_BORDER
     && air.text === LM.airQualityLabel(lbe["sensor.kitchen_co2"]) && air.color === H.airColor(H.airLook(lbe["sensor.kitchen_co2"]).hue)
     && enumAir.text === "Poor" && H.readoutOf(lbe["binary_sensor.hall_motion"], NOW) === null, { bad, got, air, enumAir });
+});
+// The owner's wall, 2026-12-24: 22.17 °C in Home Assistant, unchanged for 75 minutes, showed "–°". A browser's states
+// carry no last_reported, so last_changed and last_updated both said 75 minutes; the integration's report
+// (sensor_reports.py) says when it last gave it. One rule for the flat map, Live Aboard, the heat map and health.
+tryCase("readouts: a steady reading its sensor keeps reporting stays shown, flat and in 3D, by one rule", () => {
+  const steady = { state: "21.4", attributes: { friendly_name: "Hall temp", device_class: "temperature" }, last_changed: ago(75), last_updated: ago(75) };
+  const st = states({ "sensor.hall_temp": steady });
+  const HM = globalThis.__HM;
+  const look = (lbe) => ({ r: H.readoutOf(lbe["sensor.hall_temp"], NOW), f: flatDigits(draw(lbe), "sensor.hall_temp"),
+                           heat: HM ? HM.heatReadingOf(lbe["sensor.hall_temp"], "temp", NOW) : null, health: LC.healthOf(lbe["sensor.hall_temp"], NOW).healthy });
+  const reported = look(Object.fromEntries(LM.gatherLights(st, {}, {}, "pro", {}, {}, {}, {}, NOW, false, null, null,
+    { "sensor.hall_temp": ago(2) }).map(l => [l.entity_id, l])));
+  const silent = look(records(st));
+  // A report older than the hour is no better than none.
+  const old = look(Object.fromEntries(LM.gatherLights(st, {}, {}, "pro", {}, {}, {}, {}, NOW, false, null, null,
+    { "sensor.hall_temp": ago(61) }).map(l => [l.entity_id, l])));
+  check("readouts: a steady reading its sensor keeps reporting stays shown, flat and in 3D, by one rule",
+    reported.r.live && reported.r.text === "21°" && reported.f && reported.f.text === "21" && reported.heat === 21 && reported.health
+    && !silent.r.live && silent.f && silent.f.text === null && Number.isNaN(silent.heat) && !silent.health
+    && !old.r.live && !old.health && LC.READING_FRESH_MS === 3600000 && H.TEMP_FRESH_MS === LC.READING_FRESH_MS
+    // A time a little ahead of the browser's clock is a report just made; hours ahead (a clock that lags) never counts.
+    && LC.readingFresh({ last_changed: new Date(NOW + 5 * 60e3).toISOString() }, NOW)
+    && !LC.readingFresh({ last_changed: new Date(NOW + 2 * 3600e3).toISOString() }, NOW),
+    { reported, silent, old });
 });
 tryCase("readouts: a height by type, under the ceiling; part C's stored z_m replaces it", () => {
   const ceil = 2.8 - H.SLAB_T;
