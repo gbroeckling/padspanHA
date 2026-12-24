@@ -501,7 +501,7 @@ export function helpTexts() { return {
       t("OUTDOOR — Also draws sheds, driveways and other areas that are not a storey. They are fitted inside the building's footprint, not drawn at their true distance."),
       t("GAP — How far apart floors are drawn, vertically, on the tilted map. Purely visual — it does not change any stored measurement, only how tall the drawing looks."),
       t("L / R — Shifts each floor sideways relative to the one below it, so a staggered building (an upper floor that does not sit directly over the main floor) can be drawn the way it actually looks, instead of every storey stacking straight up."),
-      t("SAVE keeps Gap, L/R and the floor choice as this map's default for everyone; RESET puts all three back to the defaults."),
+      t("SAVE keeps Gap, L/R and the floor choice for every screen, the Atlas too; RESET asks first, then puts all three back to the defaults for every screen."),
       t("⟳ 90° — Turns the house a quarter with each press, so you see it from another side; everything on the map turns with it. Kept in this browser at once (this PC or phone, after a restart too): other screens keep their own, and Save and Reset leave it as it is. A wall screen always shows the house unturned."),
       t("ROOMS — Opens a list of the rooms on the map; click one for its details."),
       t("▣ FLAT MAP — Switches to the Flat map, seen from straight above. Its \"◈ Tilted map\" button comes back here."),

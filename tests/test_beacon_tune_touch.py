@@ -98,6 +98,15 @@ class TestPanZoomTouch:
                                "touchAction": "none"}
         assert run["othersUntouched"] == {"touchAction": "", "transform": ""}
 
+    def test_one_zoom_range_for_every_way_of_zooming(self):
+        """The Flat map allows 8x: a pinch reaches past 5x, and a slight pinch at +'s 8x stays at 8x (it clamped to the
+        module's own 5x); a caller with no range keeps 5x. A second finger while the page scrolls zooms nothing."""
+        out = _run("pan_zoom_touch.mjs")["oneRange"]
+        assert out["sevenX"] == pytest.approx(7)
+        assert out["atPlus"] == 8 and out["afterSlight"] == 8
+        assert out["plain"] == 5
+        assert out["scrolling"] == {"scale": 1, "prevented": False}
+
     def test_callers_unchanged(self):
         cal = (_VIEWS / "calibration.js").read_text(encoding="utf-8")
         maps = (_VIEWS / "maps.js").read_text(encoding="utf-8")

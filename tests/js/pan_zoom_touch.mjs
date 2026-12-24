@@ -180,4 +180,32 @@ const out = {};
   out.othersUntouched = { touchAction: O.viewport.style.touchAction || "", transform: O.inner.style.transform || "" };
 }
 
+// One zoom range for every way of zooming (the caller's minScale / maxScale): a pinch past 5x on a map allowed 8x, a
+// slight pinch at + 's 8x stays at 8x, and a caller with no range keeps the module's 5x for a pinch too.
+{
+  const pinchBy = (T, d0, d1) => {
+    fire(T.svg, "touchstart", { touches: [pt(200 - d0 / 2, 100), pt(200 + d0 / 2, 100)] });
+    fire(T.svg, "touchmove", { touches: [pt(200 - d1 / 2, 100), pt(200 + d1 / 2, 100)] });
+    fire(T.svg, "touchend", { touches: [] });
+    return T.pz.getState().scale;
+  };
+  const A = setup({ pageScroll: true, minScale: 0.5, maxScale: 8 });
+  const sevenX = pinchBy(A, 50, 350);
+  const B = setup({ pageScroll: true, minScale: 0.5, maxScale: 8 });
+  B.pz.zoomBy(10);
+  const atPlus = B.pz.getState().scale;
+  const afterSlight = pinchBy(B, 100, 106);
+  const C = setup();
+  const plain = pinchBy(C, 50, 350);
+  // pageScroll: the page already scrolling under the first finger (moves no longer cancelable): a second finger does
+  // not zoom the map as well.
+  const D = setup({ pageScroll: true });
+  fire(D.svg, "touchstart", { touches: [pt(100, 100)] });
+  fire(D.svg, "touchmove", { touches: [pt(100, 120)], cancelable: false });
+  fire(D.svg, "touchstart", { touches: [pt(100, 120), pt(200, 120)] });
+  const mv = fire(D.svg, "touchmove", { touches: [pt(50, 120), pt(250, 120)], cancelable: false });
+  fire(D.svg, "touchend", { touches: [] });
+  out.oneRange = { sevenX, atPlus, afterSlight, plain, scrolling: { scale: D.pz.getState().scale, prevented: mv.defaultPrevented } };
+}
+
 console.log(JSON.stringify(out));

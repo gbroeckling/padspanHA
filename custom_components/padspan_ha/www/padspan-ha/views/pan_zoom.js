@@ -129,9 +129,12 @@ export function attachPanZoom(viewport, inner, opts = {}) {
   const onTouchMove = (e) => {
     // pageScroll, one finger left after a pinch on a map not zoomed in: the page's.
     if (opts.pageScroll && !s.dragging && !(s.pinchDist > 0)) return;
+    // pageScroll: the browser is already scrolling the page under the first finger (the move can't be cancelled any
+    // more): a second finger leaves the map alone, rather than the page scrolling and the map zooming at once.
+    if (opts.pageScroll && e.cancelable === false) return;
     // The node the touch started on may have been redrawn away, so the move
     // no longer reaches the viewport's own preventDefault.
-    e.preventDefault();
+    if (e.cancelable !== false) e.preventDefault();
     if (e.touches.length === 1 && s.dragging) {
       s.tx = s.startTx + (e.touches[0].clientX - s.startX);
       s.ty = s.startTy + (e.touches[0].clientY - s.startY);
@@ -140,14 +143,16 @@ export function attachPanZoom(viewport, inner, opts = {}) {
     } else if (e.touches.length === 2 && s.pinchDist > 0) {
       const dx = e.touches[0].clientX - e.touches[1].clientX, dy = e.touches[0].clientY - e.touches[1].clientY;
       const dist = Math.sqrt(dx * dx + dy * dy);
-      const newScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, s.pinchScale * (dist / s.pinchDist)));
+      // The one zoom range (zoomAt's minScale / maxScale), as the wheel, the keys and the buttons: it clamped to the
+      // module's own 0.3-5 here, so a pinch on a map allowed 8x never passed 5x and pulled + 's 8x back to 5x.
+      const want = s.pinchScale * (dist / s.pinchDist);
       const r = viewport.getBoundingClientRect();
       const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2 - r.left;
       const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2 - r.top;
       // zoomAt, so the pinch's centre stays under the fingers: it takes
       // off inner's layout offset, which this skipped (drift of (scale-1)
       // times the viewport's padding).
-      zoomAt(cx, cy, newScale / s.scale);
+      zoomAt(cx, cy, want / s.scale);
       s.moved = true;
       told("pinch");
     }
@@ -183,7 +188,7 @@ export function attachPanZoom(viewport, inner, opts = {}) {
     }
   }, { passive: false });
   viewport.addEventListener("touchmove", (e) => {
-    if (!opts.pageScroll || s.dragging || s.pinchDist > 0) e.preventDefault();
+    if ((!opts.pageScroll || s.dragging || s.pinchDist > 0) && e.cancelable !== false) e.preventDefault();
   }, { passive: false });
 
   // `opts.dblclickReset === false`: the caller uses double-click itself
