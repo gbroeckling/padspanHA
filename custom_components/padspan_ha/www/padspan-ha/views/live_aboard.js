@@ -1859,7 +1859,12 @@ function createSlot(slotKey){
     } else {
       m.style.bottom = `${Math.max(8, rr.bottom - ar.top + 6) / k}px`;
       // Up to the corner's keep-out at most: what does not fit scrolls (as it does under the view's own top).
-      if (clear) m.style.maxHeight = `${Math.max(120, ar.top - 6 - rr.top - clear) / k}px`;
+      if (clear) {
+        m.style.maxHeight = `${Math.max(120, ar.top - 6 - rr.top - clear) / k}px`;
+        // Its padding and border come on top of max-height: measured, the rest taken off.
+        const over = rr.top + clear - m.getBoundingClientRect().top;
+        if (over > 0) m.style.maxHeight = `${Math.max(120 / k, parseFloat(m.style.maxHeight) - over / k)}px`;
+      }
     }
     menuEl = m;
     markMenus();
