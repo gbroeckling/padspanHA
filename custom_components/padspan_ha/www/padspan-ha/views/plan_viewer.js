@@ -92,6 +92,11 @@ export function floorRooms(model, maps, floorId) {
   // never loads, which panel.js catches with console.warn and turns into an
   // empty view rather than a crash. Nothing louder than a warning is emitted.
   const { renderRoomGrid, radios, sid: _sid } = deps;
+  // deps.hostZooms: a host that zooms the map itself (Live Tracker, purelive.js MapViewport) shows it. One zoom per
+  // screen: then the map adds none of its own, and the host's ⌂ resets all of it. Two stacked zooms left the map's own
+  // at 1.12 and shifted after the host's ⌂, and its Reset zoom sat in a row the host hides.
+  const hostZooms = !!deps.hostZooms;
+  const _ownZoom = () => (hostZooms ? 1 : (ctx.state._2dZoom || 1));
     const maps_list = (ctx.state.maps && ctx.state.maps.list) ? ctx.state.maps.list : [];
     if(!maps_list.length) return renderRoomGrid();
 
@@ -340,7 +345,7 @@ export function floorRooms(model, maps, floorId) {
     /** Before it is on the screen: as it was last measured, at this zoom; else a 1000-pixel-wide map (guess: a size
      *  it was never seen at, which the map does not remember its devices at). */
     const _pxGuess = () => {
-      const z = ctx.state._2dZoom || 1, b = ctx.state._2dPxBase;
+      const z = _ownZoom(), b = ctx.state._2dPxBase;
       if (b && b.sx > 0 && b.sy > 0) return { sx: b.sx * z, sy: b.sy * z };
       return { sx: 1000 * z, sy: 1000 * z * (isStitched ? 1 : Math.min(4, Math.max(0.08, imgH / imgW))), guess: true };
     };
@@ -424,8 +429,8 @@ export function floorRooms(model, maps, floorId) {
       if (!layer) return;
       const P = _pxNow();
       if (!P) return;
-      const z = ctx.state._2dZoom || 1;
-      ctx.state._2dPxBase = { sx: P.sx / z, sy: P.sy / z };
+      // The size it shows at for its own zoom 1; in a host that zooms it, that size is the host's to change.
+      if (!hostZooms) ctx.state._2dPxBase = { sx: P.sx / _ownZoom(), sy: P.sy / _ownZoom() };
       if (!force && _drawnAt && Math.abs(_drawnAt.sx - P.sx) <= P.sx * 0.02 && Math.abs(_drawnAt.sy - P.sy) <= P.sy * 0.02) return;
       _drawnAt = P;
       layer.setAttribute("transform", `scale(${1 / P.sx} ${1 / P.sy})`);
@@ -577,7 +582,10 @@ export function floorRooms(model, maps, floorId) {
       for (const { o, isTagged, isFollowed } of cands) {
         const at = placedAt.get(o);
         if (!at) continue;
-        const { x: px, y: py, outside } = atEdge(at.xy[0], at.xy[1], edgeBox);
+        const edge = atEdge(at.xy[0], at.xy[1], edgeBox), px = edge.x, py = edge.y;
+        // Ringed "outside the building" only for the server's position: a room reaching past this floor's plan puts a
+        // spot in it beyond the drawing too, and that one is in the house (at the edge, no ring).
+        const outside = edge.outside && at.by === "position";
         // Placed first, drawn after (below).
         const name = deviceName(o, "");
         const isAway = !!(ctx.helpers.isAway && ctx.helpers.awayTimeoutS
@@ -914,9 +922,9 @@ export function floorRooms(model, maps, floorId) {
     // pointer only, zoomed by wheel alone and held every touch (touch-action none), so a phone could neither pinch it
     // nor scroll the page past it. Here one finger scrolls the page until the map is zoomed in (pageScroll), then
     // moves the map; two fingers always pinch; − and + do it by tap.
-    const pz = attachPanZoom(svgWrap, svgDiv, {
-      // A slot of its own for Live Tracker's copy (purelive.js keeps its map between visits): one shared slot let a
-      // visit to the Overview drop the kept map's window listeners, and a mouse drag on it did nothing.
+    // In a host that zooms it (hostZooms), none: the host's zoom is the one.
+    const pz = hostZooms ? { moved: () => false } : attachPanZoom(svgWrap, svgDiv, {
+      // The Overview tab's, and Pure Live's classic side's: a slot each, so one never drops the other's listeners.
       slot: ctx.state.view === "purelive" ? "overview-flat-live" : "overview-flat", pageScroll: true, minScale: 0.5, maxScale: 8,
       initial: { scale: ctx.state._2dZoom, tx: ctx.state._2dPanX, ty: ctx.state._2dPanY },
       onChange: (st) => {
@@ -927,12 +935,13 @@ export function floorRooms(model, maps, floorId) {
       onZoom: (way) => { if (ctx.actions.telemetryOnce) ctx.actions.telemetryOnce("overview_ui:flat_zoom_" + way); },
     });
 
-    // The zoom buttons: −, Reset zoom, + (finger-sized on a touch screen: styles.css .flat-zoom), at the end of the
-    // map's own row of buttons, outside the drawing. Laid over the drawing's top right they covered names and receivers
-    // there, which one finger can't move out from under them before the map is zoomed in.
+    // The zoom buttons: −, Reset zoom, + (finger-sized on a touch screen: styles.css .flat-zoom), in a row of their own
+    // right above the drawing, outside it. Laid over the drawing's top right they covered names and receivers there,
+    // which one finger can't move out from under them before the map is zoomed in; at the end of the layer buttons'
+    // row they were out of sight above a map that fills a phone's screen. None in a host that zooms the map itself.
     const zoomBar = document.createElement("div");
     zoomBar.className = "flat-zoom";
-    zoomBar.style.cssText = "margin-left:auto;display:flex;gap:4px;align-items:center";
+    zoomBar.style.cssText = "display:flex;justify-content:flex-end;gap:4px;align-items:center;margin-bottom:6px";
     const zoomBtn = (text, title, onclick) => {
       const b = document.createElement("button");
       b.className = "btn inline";
@@ -943,13 +952,15 @@ export function floorRooms(model, maps, floorId) {
       zoomBar.appendChild(b);
       return b;
     };
-    zoomBtn("−", t("Zoom out"), () => pz.zoomBy(1 / 1.25));
-    const resetBtn = zoomBtn(t("Reset zoom"), "", () => {
-      pz.reset();
-      if (ctx.actions.telemetryOnce) ctx.actions.telemetryOnce("overview_ui:flat_zoom_button");
-    });
-    resetBtn.setAttribute("data-flat-reset", "");
-    zoomBtn("+", t("Zoom in"), () => pz.zoomBy(1.25));
+    if (!hostZooms) {
+      zoomBtn("−", t("Zoom out"), () => pz.zoomBy(1 / 1.25));
+      const resetBtn = zoomBtn(t("Reset zoom"), "", () => {
+        pz.reset();
+        if (ctx.actions.telemetryOnce) ctx.actions.telemetryOnce("overview_ui:flat_zoom_button");
+      });
+      resetBtn.setAttribute("data-flat-reset", "");
+      zoomBtn("+", t("Zoom in"), () => pz.zoomBy(1.25));
+    }
 
     // A group's chip: a tap, or Enter, opens it round itself, a tap on it again closes it.
     const _toggleGroup = (chip) => {
@@ -986,7 +997,7 @@ export function floorRooms(model, maps, floorId) {
     });
 
     svgWrap.appendChild(svgDiv);
-    filterBar.appendChild(zoomBar);
+    if (!hostZooms) outer.appendChild(zoomBar);
     outer.appendChild(svgWrap);
 
     return outer;

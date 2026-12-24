@@ -269,11 +269,17 @@ await tryCase("place: a device the server puts outside the plans stands at the m
   const strayM = /<g data-obj-key="ble:stray"[^>]*>([\s\S]*?)<\/g>/.exec(F.svg);
   const strayRing = !!strayM && /stroke="#38bdf8"/.test(strayM[1]);
   const strayX = strayM && +(/<circle cx="([\d.]+)" cy="[\d.]+" r="0.0056"/.exec(strayM[1]) || [])[1];
+  // A room of the house reaching past this floor's plan: a device known only by it stands at the edge, not ringed
+  // "outside the building" (it is in the house).
+  const annexModel = { ...FLAT_MODEL, room_geometry_m: { Annex: { type: "poly", floor_id: "main", points_m: [[2, 9], [4, 9], [4, 11], [2, 11]] } } };
+  const A = await flat({}, [tag("ibeacon:annex", "Annex tag", { room: "Annex" })], {}, annexModel);
+  const an = A.dev("ibeacon:annex");
+  const annexOk = an && an.dot && an.dot[1] > 780 && an.dot[1] < 800 && !/#38bdf8/.test(an.body);
   const ov = readFileSync(join(WWW, "views", "overview.js"), "utf8");
   check("place: a device the server puts outside the plans stands at the map's edge, ringed, as on the Tilted map",
-    d && d.dot && Math.abs(d.dot[0] - 500) < 0.6 && d.dot[1] > 780 && d.dot[1] < 800 && ring && strayRing && strayX > 0 && strayX < 0.05
+    annexOk && d && d.dot && Math.abs(d.dot[0] - 500) < 0.6 && d.dot[1] > 780 && d.dot[1] < 800 && ring && strayRing && strayX > 0 && strayX < 0.05
     && /return atEdge\(px, py, \[_bldgBB\.minX-OUTSIDE_RING_PX/.test(ov),
-    { dot: d && d.dot, ring, strayRing, strayX });
+    { dot: d && d.dot, ring, strayRing, strayX, annex: an && an.dot });
 });
 
 // ── 3. the Flat map's zoom ──────────────────────────────────────────────────
@@ -319,9 +325,9 @@ await tryCase("zoom: the minus and plus buttons zoom by tap, finger-sized on a t
   F.wrap.dispatchEvent({ type: "wheel", deltaY: -1, clientX: 50, clientY: 50, preventDefault() {} });
   const css = readFileSync(join(WWW, "styles.css"), "utf8");
   const bar = plus.parentNode;
-  // Outside the drawing, in the map's own row of buttons (with "Tilted map"): over the drawing they covered names.
-  const row = bar.parentNode;
-  const outside = !F.wrap.contains(bar) && all(row).some(n => n.localName === "button" && /Tilted map/.test(textOf(n)));
+  // Outside the drawing, in a row of their own right above it: over the drawing they covered names, and at the end of
+  // the layer buttons' row they were out of sight above a map that fills a phone's screen.
+  const outside = !F.wrap.contains(bar) && bar.nextSibling === F.wrap;
   check("zoom: the minus and plus buttons zoom by tap, finger-sized on a touch screen; Reset zoom goes back; the wheel too; counted",
     outside && Math.abs(zIn - 1.5625) < 1e-9 && Math.abs(zOut - 1.25) < 1e-9 && zReset === 1 && F.state._2dZoom > 1
     && bar.classList.contains("flat-zoom") && /@media \(any-pointer:coarse\)\{\.flat-zoom \.btn\{min-height:44px;min-width:44px/.test(css)
@@ -419,8 +425,26 @@ await tryCase("tracker: Live Tracker's map is the classic map even with the Atla
   check("tracker: Live Tracker's map is the classic map even with the Atlas as Overview, the Atlas element untouched",
     atlasHome && map && map.getAttribute("data-padspan-map") === "true" && map.localName !== "padspan-lights-app"
     && T.state._overviewAtlas === undefined && typeof map._padspanPoll === "function"
-    && /const map = ov\.renderMap \? ov\.renderMap\(ctx\) : null;/.test(pl) && !/\bov\.render\(ctx\)/.test(pl),
+    && /const map = ov\.renderMap \? ov\.renderMap\(ctx, \{ hostZooms: true \}\) : null;/.test(pl) && !/\bov\.render\(ctx\)/.test(pl),
     { atlasHome, tag: map && map.localName, attr: map && map.getAttribute("data-padspan-map"), atlas: !!T.state._overviewAtlas });
+});
+
+await tryCase("tracker: in Live Tracker the Flat map adds no zoom of its own: the host's is the one, so its reset returns to the start", async () => {
+  const T = makeCtx(FLAT_OBJS, FLAT_MODEL, { view: "purelive", maps: { list: [FLAT_MAP] }, _2dZoom: 1.7, _2dPanX: -40, _2dPanY: -20,
+                                             _2dPxBase: { sx: 1000, sy: 800 } }, { overview_2d_mode: true });
+  const { made, out: map } = await making(() => OV.renderMap(T.ctx, { hostZooms: true }));
+  const svgDiv = made.find(n => (n.innerHTML || "").includes('data-role="flat-objects"'));
+  const wrap = svgDiv && svgDiv.parentNode;
+  const before = svgDiv && svgDiv.style.transform;
+  if (wrap) wrap.dispatchEvent({ type: "wheel", deltaY: -1, clientX: 50, clientY: 50, preventDefault() {} });
+  const reset = made.filter(n => n.localName === "button" && /Reset zoom|^[−+]$/.test(textOf(n)));
+  // The Overview tab's own Flat map keeps its zoom and its buttons.
+  const O = await flat();
+  const own = O.made.some(n => n.localName === "button" && textOf(n) === "Reset zoom");
+  check("tracker: in Live Tracker the Flat map adds no zoom of its own: the host's is the one, so its reset returns to the start",
+    map && map.getAttribute("data-padspan-map") === "true" && !!svgDiv && !before && !svgDiv.style.transform
+    && !(wrap.style.touchAction) && !reset.length && T.state._2dZoom === 1.7 && own,
+    { before, after: svgDiv && svgDiv.style.transform, buttons: reset.map(textOf), zoom: T.state._2dZoom, own });
 });
 
 // ── 6. the wall ─────────────────────────────────────────────────────────────

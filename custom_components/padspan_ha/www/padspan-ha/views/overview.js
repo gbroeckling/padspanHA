@@ -273,8 +273,8 @@ export function render(ctx){
  *  and took the map out of it, and with "Show the Atlas as Overview" on,
  *  render() is the Atlas page: no map, and the one shared Atlas element moved
  *  into a box never shown. This never goes by that switch. */
-export function renderMap(ctx){
-  return renderClassic(ctx, { mapOnly: true });
+export function renderMap(ctx, opts){
+  return renderClassic(ctx, { mapOnly: true, hostZooms: !!(opts && opts.hostZooms) });
 }
 
 /** The classic Overview: the Overview tab normally; Pure Live's "Overview"
@@ -931,6 +931,8 @@ export function renderClassic(ctx, opts){
         radios,
         sid: _sid,
         isScanner: ctx.helpers.isScanner,
+        // Live Tracker zooms the map itself (renderMap's hostZooms): the Flat map then adds no zoom of its own.
+        hostZooms: !!(opts && opts.hostZooms),
       });
     }
     // The house view needs a HOUSE, not a photograph of one. It used to bail
