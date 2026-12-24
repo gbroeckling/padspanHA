@@ -11,6 +11,10 @@
 //             height z_m: presence uses those, so 3D only reads them); with
 //             Show tags & scanners on, every placed scanner does, as a small
 //             plain box when it has no look
+//   names     a tag's, a soft marker's, a robovac's: beside its dot, set off
+//             it on the screen where the 3D placer puts it (every map's rule:
+//             stepped aside with a thin line back, dots on each other one chip
+//             a tap opens); this layer draws them where it is told (names())
 //   tags      with Show tags & scanners on, every tag the flat Atlas shows
 //             (named or identified, with a place now) is drawn where PadSpan
 //             tracks it, with its name over it and a faint ring on the floor
@@ -21,10 +25,8 @@
 //             (figures["person.x"]) if they have one, a soft marker if not
 //             (what is someone's is drawn as them, not as a tag too). The
 //             soft marker keeps the name of what places them, as the tag
-//             would show it ("Sam · Keys", "Sam's phone"): the name and the
-//             marker's ball move along their line together, as a tag and
-//             its name do, a line down to their spot while moved; no names
-//             at whole-house zoom, where tags' are left out too. What
+//             would show it ("Sam · Keys", "Sam's phone"); no names at
+//             whole-house zoom, where tags' are left out too. What
 //             each carries can be picked (settings.atlas_3d_carries, People
 //             & devices): picked, it is theirs, whatever the names say. One
 //             known only by its room, while they are home, stands in the
