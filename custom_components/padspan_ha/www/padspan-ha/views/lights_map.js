@@ -4882,6 +4882,9 @@ export function buildLightsMapCard(hostIn){
           // The ⋯ list's links and "Set it up" (live_aboard_show.js LINK_WORDS):
           // the host's way to that part of Settings or Mapping, or none.
           goTo: typeof h3.goTo === "function" ? h3.goTo : null, kiosk: h3.kiosk === true,
+          // The iPhone app's page (lights_panel.js _app): kiosk, and a phone in a hand, never a wall (live_aboard.js
+          // wallScreen: its framing, kept view, Explode and figure card are a phone's there).
+          app: h3.app === true,
           // A feature tip in the ⋯ list while it is open (views/tips.js menuTip): the host's, none on a wall.
           tip: typeof h3.tip === "function" && h3.kiosk !== true ? h3.tip : null,
           // The scene row on its bottom bar (scene_row.js): the same tiles and taps as under the flat map.
