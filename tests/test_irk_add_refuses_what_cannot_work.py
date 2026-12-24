@@ -146,6 +146,17 @@ def test_a_key_that_resolves_a_live_address_saves_and_says_so(monkeypatch):
     assert h._saved["irk_devices"][0]["name"] == "Phone"
 
 
+def test_a_key_it_has_in_the_other_byte_order_is_a_duplicate(monkeypatch):
+    """The resolver tracks a key once whichever byte order it is held in: kept from its base64 (byte-reversed), the
+    same key as hex, upper case or base64 again is one PadSpan has, refused as a duplicate, nothing saved."""
+    import base64
+    h, ble = _hass(irk_devices=[{"name": "Phone", "irk_hex": _SIG_IRK[::-1].hex()}])
+    for again in (_SIG_IRK.hex(), _SIG_IRK.hex().upper(), base64.b64encode(_SIG_IRK[::-1]).decode()):
+        conn = _add(h, ble, monkeypatch, "Phone again", again, force=True)
+        assert conn.send_error.call_args[0][1] == "duplicate", again
+    assert not h._saved
+
+
 def test_validate_names_the_beacon_uuid_mistake(monkeypatch):
     ads = [_ibeacon_ad("4A:11:22:33:44:55", _PIXEL_UUID.replace("-", ""))]
     h, ble = _hass(ads=ads)

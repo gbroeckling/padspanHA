@@ -6,7 +6,7 @@ tracking", it deleted the Private BLE entry), fixed in 0.19.x — but nothing
 stopped the next change from doing the same thing quietly.
 
 This scans the source for every call that can change Home Assistant's
-registries or config entries, or call a service, and fails on any call that is
+registries, config entries or storage collections (its people), or call a service, and fails on any call that is
 not listed in ALLOWED below with the reason it is safe. Each entry names the
 function it lives in and, where the safety depends on a check in that
 function (only PadSpan's own platform, only its own domain), a GUARD string
@@ -38,11 +38,16 @@ _REGISTRY_MODULES = {"area_registry", "device_registry", "entity_registry",
 _READ_PREFIXES = ("async_get", "async_list", "async_entries", "async_is",
                   "async_loaded_entries", "async_has_entries", "async_domains",
                   "async_entry_for")
+# A Home Assistant storage collection's writes (a person's, say: hass.data["person"][1]).
+_COLLECTION_WRITES = ("async_create_item", "async_update_item", "async_delete_item")
 # Service domains PadSpan must never call: they reach the registries, config
 # entries or HA itself.
 _FORBIDDEN_SERVICE_DOMAINS = {"homeassistant", "config", "recorder", "hassio"}
 
 OWN, OTHER = "own", "OTHER"
+# LATER: acts on another integration's object as the owner asked on a button press, done once what it needs exists
+# (the press records the ask; nothing else does). Each one is listed in LATER_ONLY: adding one needs the owner's go.
+LATER = "LATER"
 
 # (file, function, call) -> (kind, guard, reason)
 ALLOWED: dict[tuple[str, str, str], tuple[str, str | None, str]] = {
@@ -159,6 +164,19 @@ ALLOWED: dict[tuple[str, str, str], tuple[str, str | None, str]] = {
     ("ws_irk.py", "ws_private_ble_delete_irk", "config_entries.async_remove"):
         (OTHER, 'entry.domain != "private_ble_device"',
          "'Delete from HA' + two-step confirm (issue #57): removes the one Private BLE entry picked"),
+    # The owner's ask, 2026-12-23: a phone's key from the iPhone key reader is saved with its person, "creates the HA
+    # person if new_person_name is given, and adds the key's device_tracker to the person".
+    ("ws_key_reader.py", "ws_irk_offer_save", "collection.async_create_item"):
+        (OTHER, "if new_person:",
+         "Save of an offered key (admin) with a new person's name typed: makes that one Home Assistant person, "
+         "with no trackers"),
+    ("ws_key_reader.py", "_add_tracker", "collection.async_update_item"):
+        (LATER, "if tracker in trackers:",
+         "Save of an offered key (admin, ws_irk_offer_save) for a person: adds PadSpan's own tracker for that key to "
+         "the person picked or just made, every tracker the person had kept; a person from YAML is left alone. At the "
+         "Save when the tracker is there; else once PadSpan makes it (tracker_made, from the tracker's own "
+         "async_added_to_hass), only for the key and the person its latest Save recorded (key_reader_person_trackers), "
+         "while that person still carries the key, once"),
 }
 
 # Frontend: (file, HA endpoint) -> (kind, reason)
@@ -228,6 +246,8 @@ def _scan_py():
                 if (isinstance(recv, ast.Name) and recv.id in (vars_ | mods)) or is_reg_get(recv):
                     if meth.startswith("async_") and not meth.startswith(_READ_PREFIXES):
                         call = f"registry.{meth}"
+                elif meth in _COLLECTION_WRITES:
+                    call = f"collection.{meth}"
                 elif rtxt.endswith(".config_entries.flow"):
                     call = f"config_entries.flow.{meth}"
                 elif isinstance(recv, ast.Attribute) and recv.attr == "config_entries":
@@ -320,6 +340,49 @@ def test_other_integration_writes_are_only_user_buttons():
         if kind == OTHER:
             assert fn.split(".")[0].startswith("ws_"), (
                 f"{f} {fn}() {c} is not inside a user-pressed websocket command")
+
+
+# The writes done later for a button press (LATER): these, and no other, without the owner's go.
+LATER_ONLY = {("ws_key_reader.py", "_add_tracker", "collection.async_update_item")}
+
+
+def test_writes_done_later_for_a_button_press_are_only_the_listed_ones():
+    later = {k for k, (kind, _g, _r) in ALLOWED.items() if kind == LATER}
+    assert later == LATER_ONLY, f"a write to another integration done later, not on the press itself: {later ^ LATER_ONLY}"
+    src = (_CC / "ws_key_reader.py").read_text(encoding="utf-8")
+    # The later one runs only for what the key's latest Save recorded, takes it off as it does it, and gives it only
+    # while that person still carries the key.
+    made = src[src.index("async def tracker_made("):src.index("async def _give_tracker(")]
+    assert "person = (await take_pending_trackers(hass, [key])).get(key)" in made
+    assert "if person and carries_key(hass, str(person), key) and not await _add_tracker(" in made
+    take = src[src.index("async def take_pending_trackers("):src.index("async def tracker_made(")]
+    assert "if k not in gone" in take and "return taken" in take
+    # And it has one way in: the person write is reached only from the Save and from tracker_made, and tracker_made
+    # only from PadSpan's own tracker as Home Assistant adds it. Another caller of either is another write.
+    assert _who_uses("_add_tracker") == {("ws_key_reader.py", "_give_tracker"), ("ws_key_reader.py", "tracker_made")}
+    assert _who_uses("tracker_made") == {("device_tracker.py", "PadSpanDeviceTracker.async_added_to_hass")}
+
+
+def _who_uses(name: str) -> set[tuple[str, str]]:
+    """(file, Class.function) of every place in PadSpan's code that refers to `name`, called or handed on (its own
+    definition and its imports are no reference)."""
+    out: set[tuple[str, str]] = set()
+    for path in sorted(_CC.rglob("*.py")):
+        if "__pycache__" in path.parts:
+            continue
+        rel = path.relative_to(_CC).as_posix()
+
+        def walk(node, where: list[str]) -> None:
+            for child in ast.iter_child_nodes(node):
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    walk(child, [*where, child.name])
+                    continue
+                if (isinstance(child, ast.Name) and child.id == name) or (
+                        isinstance(child, ast.Attribute) and child.attr == name):
+                    out.add((rel, ".".join(where) or "<module>"))
+                walk(child, where)
+        walk(ast.parse(path.read_text(encoding="utf-8")), [])
+    return out
 
 
 def test_frontend_writes_to_ha_config_are_audited():
