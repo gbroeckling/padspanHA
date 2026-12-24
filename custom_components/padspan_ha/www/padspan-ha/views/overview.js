@@ -2912,32 +2912,10 @@ export function renderClassic(ctx){
       _regap();
       _rebuildIso(_getFocusZ(ctx.state._overviewIsoFocusIdx));
     });
-    // ⟳ 90° (the owner, 2026-12-24: "turning the house in overview. And when turned it needs to remember the
-    // orientation"): each press turns the house a quarter about its own middle, the way the Atlas's 3D ⟳ 90° turns it,
-    // and this browser keeps the turn at once (_ovKeepTurn): this PC or phone only, after a restart too. Not in Save or
-    // Reset, which set the map up for everyone. Everything on the map turns with it, as it is all drawn through the
-    // one frame (_frameAt); the trails' kept points are placed on it again.
-    const ovTurnBtn = document.createElement("button");
-    ovTurnBtn.className = "btn inline";
-    ovTurnBtn.style.cssText = "padding:1px 6px;font-size:11px";
-    ovTurnBtn.setAttribute("data-ov-turn", "");
-    ovTurnBtn.title = t("Turn the house a quarter");
-    ovTurnBtn.textContent = "⟳ 90°";
-    ovTurnBtn.addEventListener("click", ()=>{
-      ctx.state._overviewTurn = (ctx.state._overviewTurn + 90) % 360;
-      _ovKeepTurn(ctx.state._overviewTurn);
-      _regap();
-      if (ctx.state._overviewTrails) trailReframe(ctx.state._overviewTrails, (a) => {
-        const p = _fabF.iso(a.x, a.y, a.z);
-        return a.round ? [Math.round(p[0]), Math.round(p[1])] : p;
-      });
-      _rebuildIso(_getFocusZ(ctx.state._overviewIsoFocusIdx));
-    });
-    for (const n of [gapUnit, lrUnit, ovSaveBtn, ovResetBtn, ovFitBtn, ovTurnBtn, ovSaveLbl]) n.classList.add("ov-wall-hide");
+    for (const n of [gapUnit, lrUnit, ovSaveBtn, ovResetBtn, ovFitBtn, ovSaveLbl]) n.classList.add("ov-wall-hide");
     ctrlRow.appendChild(ovSaveBtn);
     ctrlRow.appendChild(ovResetBtn);
     ctrlRow.appendChild(ovFitBtn);
-    ctrlRow.appendChild(ovTurnBtn);
     ctrlRow.appendChild(ovSaveLbl);
     ctrlRow.appendChild(roomToggleBtn);
 
@@ -3054,6 +3032,29 @@ export function renderClassic(ctx){
       ctrlRow.appendChild(_ovDistBtn);
     }
     { const h = helpBtn("overview_3d_controls"); if (h && h.classList) h.classList.add("ov-wall-hide"); ctrlRow.appendChild(h); }
+    // ⟳ 90° (the owner, 2026-12-24: "turning the house in overview. And when turned it needs to remember the
+    // orientation"), in the row right after Fit to screen: each press turns the house a quarter about its own middle,
+    // the way the Atlas's 3D ⟳ 90° turns it, and this browser keeps the turn at once (_ovKeepTurn): this PC or phone
+    // only, after a restart too. Not in Save or Reset, which set the map up for everyone; not on a wall, which draws
+    // the house unturned. Everything on the map turns with it, as it is all drawn through the one frame (_frameAt);
+    // the trails' kept points are placed on it again.
+    const ovTurnBtn = document.createElement("button");
+    ovTurnBtn.className = "btn inline ov-wall-hide";
+    ovTurnBtn.style.cssText = "padding:1px 6px;font-size:11px";
+    ovTurnBtn.setAttribute("data-ov-turn", "");
+    ovTurnBtn.title = t("Turn the house a quarter");
+    ovTurnBtn.textContent = "⟳ 90°";
+    ovTurnBtn.addEventListener("click", ()=>{
+      ctx.state._overviewTurn = (ctx.state._overviewTurn + 90) % 360;
+      _ovKeepTurn(ctx.state._overviewTurn);
+      _regap();
+      if (ctx.state._overviewTrails) trailReframe(ctx.state._overviewTrails, (a) => {
+        const p = _fabF.iso(a.x, a.y, a.z);
+        return a.round ? [Math.round(p[0]), Math.round(p[1])] : p;
+      });
+      _rebuildIso(_getFocusZ(ctx.state._overviewIsoFocusIdx));
+    });
+    ctrlRow.insertBefore(ovTurnBtn, ovFitBtn.nextSibling);
 
     outer.appendChild(ctrlRow);
 

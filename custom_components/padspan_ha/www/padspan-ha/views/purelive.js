@@ -676,12 +676,13 @@ function IsoMap({ ctx }) {
       _cleanupMapElement(map);
       _mapNode = map;
       _mapModelRef = modelNow;
-      _mapTurnRef = ctx.state._overviewTurn || 0;   // as the render just read it (this browser's kept turn)
       ref.current.innerHTML = "";
       ref.current.appendChild(map);
     } catch (e) {
       console.warn("[Pure Live] Map build:", e);
     }
+    // The turn the map here was just drawn at, as the Overview's render read it (this browser's kept turn).
+    _mapTurnRef = ctx.state._overviewTurn || 0;
   });
 
   return html`<div>
