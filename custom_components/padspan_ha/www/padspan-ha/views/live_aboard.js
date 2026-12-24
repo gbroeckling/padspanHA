@@ -1367,6 +1367,16 @@ function createSlot(slotKey){
     openBareNow();
   }
   function openBareNow(){ if (mapOnly && !wallScreen() && !furnishOn && !(editor && editor.active)) setBare(true, false); }
+  /** The screen at rest, however its bars were hidden (a pinch past the fit, ⛶ on a kiosk): the sidebar with
+   *  them aside (openBareNow), a wall with them shown, as it opens. Going home by itself ends here: on the
+   *  owner's wall a visitor's pinch left the bar, the floor stepper and the scene row hidden after the house
+   *  had flown home, with only a faint ☰ (counted: house3d_rest:bars_back). */
+  function restBars(){
+    if (!wallScreen()) { openBareNow(); return; }
+    if (!bare || fsOn) return;
+    setBare(false, false);
+    HOUSE.countHouse3dOnce("house3d_rest:bars_back", send);
+  }
   /** After a zoom by hand (the wheel, a pinch, a double-tap): in past the
    *  fit level, the map alone; back out to it, the bars. */
   function afterZoom(inward){
@@ -6744,10 +6754,10 @@ function createSlot(slotKey){
       // With Edgecut on, home is Edgecut: home's floor (chosen first) and its angle, Edgecut's distance and middle.
       go: (g, smooth) => (edgecutOn() ? edgeFrame(smooth, edgeGoal(g.theta, g.phi)) : goTo(g, smooth)),
       flying: () => !!cam.fly,
-      // bars: true the bars back; "aside" the map alone, as the sidebar opens (going back by itself:
-      // nobody is there, so less on the screen); false as they are. Where your house is and the
-      // needle's pill close too, an unsaved north put back (cancelNorth).
-      closeAll: (bars) => { closeMenu(); cancelNorth(); if (use) use.clear(); if (bars === "aside") openBareNow(); else if (bars && bare) setBare(false, false); },
+      // bars: true the bars back; "aside" the screen's own resting state (going back by itself: nobody
+      // is there): restBars; false as they are. Where your house is and the needle's pill close too,
+      // an unsaved north put back (cancelNorth).
+      closeAll: (bars) => { closeMenu(); cancelNorth(); if (use) use.clear(); if (bars === "aside") restBars(); else if (bars && bare) setBare(false, false); },
       tracked: () => tracked,
       toPerson: (key) => flyToPerson(key),
       showCard: (key) => { const T = tracked && tracked.pickable().find(x => x.key === key); if (T && use) use.show({ kind: T.kind, key: T.key, anchor: T.at, live: T.live, label: T.label, card: panel ? panel.cardOf(T.key, T.card) : T.card }); },
