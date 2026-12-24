@@ -517,5 +517,10 @@
 "As agreed when you signed up, leaving within 2 weeks of signing up ends your tester key 2 weeks from now, and within 2 months, 90 days from now. padspan.traks.ca could not say your date just now.": "Zoals bij je aanmelding afgesproken: stop je binnen 2 weken na je aanmelding, dan eindigt je testersleutel over 2 weken, en binnen 2 maanden over 90 dagen. padspan.traks.ca kon je datum net niet noemen.",
 "You're no longer a tester — your sign-up was deleted. Your tester key now ends on {date}.": "Je bent geen tester meer — je aanmelding is verwijderd. Je testersleutel eindigt nu op {date}.",
 "You're no longer a tester — your sign-up was deleted.": "Je bent geen tester meer — je aanmelding is verwijderd.",
-"Checking…": "Controleren…"
+"Enhanced security was turned on at setup": "Verbeterde beveiliging is bij de installatie aangezet",
+"PadSpan 0.38.270 to 0.38.367 turned it on by itself when it was first set up, and this home was set up then. While it is on, only an administrator can change how PadSpan is set up, and everyone else sees where people and things are but no signal strengths or device addresses. Keep it on?": "PadSpan 0.38.270 tot 0.38.367 zette hem bij de eerste installatie vanzelf aan, en dit huis is toen ingesteld. Zolang hij aan staat, kan alleen een beheerder wijzigen hoe PadSpan is ingesteld, en ziet iedereen anders waar mensen en dingen zijn, maar geen signaalsterktes of apparaatadressen. Aan laten?",
+"Keep it on": "Aan laten",
+"Turn it off": "Uitzetten",
+"Enhanced security is off. Settings → Tracking turns it on again.": "Verbeterde beveiliging staat uit. Instellingen → Tracking zet hem weer aan.",
+"Enhanced security stays on.": "Verbeterde beveiliging blijft aan."
 }

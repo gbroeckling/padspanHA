@@ -51,7 +51,11 @@
 
 // prefers-reduced-motion: the panel's one check (it imports nothing itself). Behind its own .catch, so nothing
 // this module loads can take the Atlas's weather down: should it fail, the weather moves as it did.
-const { prefersStill } = await import(`./iso_motion.js${new URL(import.meta.url).search}`)
+// The page's stamp: a copy reached through a 3D view's heal asks for the panel's files without its &retry=n,
+// and again under its own address only if the page's failed (lights_map.js _laQ).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
+const { prefersStill } = await import(`./iso_motion.js${_shared}`)
+  .catch(() => import(`./iso_motion.js${new URL(import.meta.url).search}`))
   .catch(() => ({ prefersStill: () => false }));
 
 // ── Vocabulary ───────────────────────────────────────────────────────────────

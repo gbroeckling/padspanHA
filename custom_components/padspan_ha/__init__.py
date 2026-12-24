@@ -248,6 +248,14 @@ async def _ensure_stores(hass: HomeAssistant, *, critical_only: bool = False) ->
                     "DeviceRegistry migration: %d devices, %d merged, %d skipped",
                     stats["migrated"], stats["merged"], stats["skipped"],
                 )
+        # Entities an older version named after a key (a phone's IRK) go by the PadSpan ID, before the platforms can
+        # see the list and make any: nothing is awaited from here until it is in hass.data (entity_identity).
+        try:
+            from .entity_identity import move_to_padspan_ids  # noqa: PLC0415
+            move_to_padspan_ids(hass, dev_reg)
+        except Exception as err:  # noqa: BLE001 - the next start tries again; the entities keep their old ids
+            _quiet_error("setup:padspan_ids")
+            _LOGGER.warning("PadSpan's entities could not be moved to their PadSpan IDs: %s", err)
         return (DATA_DEVICE_REGISTRY, dev_reg, f"DeviceRegistry ready ({dev_reg.device_count()} devices)")
 
     async def _init_tag():
@@ -279,10 +287,24 @@ async def _ensure_stores(hass: HomeAssistant, *, critical_only: bool = False) ->
     if critical_only:
         return
 
+    # The objects store, then PadSpan's device list: the label entities wait for the list (entity_identity
+    # .registry_ready), and its migration from the objects store reads that store. Neither waits for the stores below,
+    # and one failing stops none of them (the start says so, _ensure_deferred_stores).
+    for _key, _init in ((DATA_OBJECTS, _init_objects), (DATA_DEVICE_REGISTRY, _init_device_registry)):
+        if _key not in hass.data[DOMAIN]:
+            try:
+                data_key, store, msg = await _init()
+                hass.data[DOMAIN][data_key] = store
+                _LOGGER.debug(msg)
+            except Exception as err:  # noqa: BLE001 - as any store that fails to load
+                _LOGGER.error("PadSpan store failed to load: %s", err)
+                if _key == DATA_DEVICE_REGISTRY:
+                    # Said now, not once the slower stores below are in: the label entities stop waiting for it.
+                    from .entity_identity import DEVICE_LIST_FAILED  # noqa: PLC0415
+                    hass.data[DOMAIN][DEVICE_LIST_FAILED] = True
+
     # ── Deferred stores (panel/API features) ─────────────────────────────────
     deferred = []
-    if DATA_OBJECTS not in hass.data[DOMAIN]:
-        deferred.append(_init_objects())
     if DATA_ALERTS not in hass.data[DOMAIN]:
         deferred.append(_init_alerts())
     if DATA_MOVEMENT not in hass.data[DOMAIN]:
@@ -315,14 +337,6 @@ async def _ensure_stores(hass: HomeAssistant, *, critical_only: bool = False) ->
             hass.data[DOMAIN][data_key] = store
             _LOGGER.debug(msg)
 
-    # DeviceRegistry must initialise AFTER the gather results are stored:
-    # its ObjectStore→DeviceRegistry migration reads hass.data[DATA_OBJECTS],
-    # which is only populated once the batch above completes.
-    if DATA_DEVICE_REGISTRY not in hass.data[DOMAIN]:
-        data_key, store, msg = await _init_device_registry()
-        hass.data[DOMAIN][data_key] = store
-        _LOGGER.debug(msg)
-
     # Kick off deferred RF training in background (non-blocking), only when
     # the positioning setting uses the forest (calibration_store.rf_state)
     cal = hass.data[DOMAIN].get(DATA_CALIBRATION)
@@ -336,6 +350,15 @@ async def _ensure_deferred_stores(hass: HomeAssistant) -> None:
         await _ensure_stores(hass, critical_only=False)
     except Exception as err:
         _LOGGER.warning("Deferred store init error: %s", err)
+    # The label entities wait for PadSpan's device list, however late (entity_identity.registry_ready). It did not
+    # load: they are made without it this start, rather than not at all.
+    dom = hass.data.setdefault(DOMAIN, {})
+    if DATA_DEVICE_REGISTRY not in dom:
+        from .entity_identity import DEVICE_LIST_FAILED  # noqa: PLC0415
+        dom[DEVICE_LIST_FAILED] = True
+        _LOGGER.warning("PadSpan's device list could not be loaded. Its entities are made without it until the next "
+                        "start: a device already named after its PadSpan ID gets a second set of entities, which "
+                        "the next start sets aside")
 
 
 async def _async_start_live_feeds(hass: HomeAssistant) -> None:
@@ -886,12 +909,22 @@ async def async_remove_config_entry_device(hass: HomeAssistant, entry: ConfigEnt
     _sz = hass.data.get(DOMAIN, {}).get(DATA_SUBZONES)
     if any(i.startswith("subzone_") and _sz is not None and i[len("subzone_"):] in _sz.zones() for i in ids):
         return False
+    # A labelled device's: in use while one of PadSpan's running entities sits on it, whatever id the device or its
+    # entities go by (a PadSpan ID, one worked out from a key, a key an older version named them after, the PadSpan ID
+    # with a number after it); or while a labelled device of the poll goes by one of its ids, as its entities are
+    # looked for (stable_uid_key, alternates_of) or as an older version named its device, entities disabled or not
+    # running (the entry unloaded) too.
+    from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+    from .entity_identity import alternates_of, running_entities, stable_uid_key  # noqa: PLC0415
+    running = running_entities(hass)
+    if any(e.entity_id in running for e in er.async_entries_for_device(er.async_get(hass), device.id)):
+        return False
     coord = hass.data.get(DOMAIN, {}).get("presence_coordinator")
     for key, obj in ((getattr(coord, "data", None) or {}) if coord else {}).items():
         if isinstance(obj, dict) and obj.get("user_label"):
-            uid = (obj.get("padspan_id") or obj.get("canonical_id") or obj.get("address")
-                   or obj.get("entity_id") or key)
-            if uid in ids:
+            names = {stable_uid_key(hass, key, obj), *alternates_of(hass, key, obj), key}
+            names |= {str(obj[k]) for k in ("padspan_id", "canonical_id", "address", "entity_id") if obj.get(k)}
+            if names & ids:
                 return False
     return True
 

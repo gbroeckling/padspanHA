@@ -946,6 +946,8 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("tell_tts_entity"): str,                 # admin only; a tts.* entity, or "" for the first one
         vol.Optional("tell_quiet"): str,                      # admin only; "HH:MM-HH:MM", or "" for none
         vol.Optional("enhanced_security"): bool,              # admin only; ws_common.require_admin_if_enhanced
+        # The one question's answer (settings_store.security_ask_stamp), admin only: "off" turns the switch off.
+        vol.Optional("enhanced_security_ask"): vol.All(str, vol.In(("kept", "off"))),
         vol.Optional("forensics_enabled"): bool,
         vol.Optional("license_tier_override"): str,
         vol.Optional("bright_reveal_presence"): bool,
@@ -982,8 +984,8 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
     """
     st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
     if st:
-        if "enhanced_security" in msg:
-            # The switch itself is always an administrator's, on or off.
+        if "enhanced_security" in msg or "enhanced_security_ask" in msg:
+            # The switch itself is always an administrator's, on or off, and so is the one question about it.
             _user = getattr(connection, "user", None)
             if _user is not None and getattr(_user, "is_admin", True) is False:
                 connection.send_error(msg["id"], "unauthorized", "Only an administrator can change Enhanced security")
@@ -1137,8 +1139,14 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                 connection.send_error(msg["id"], "unauthorized",
                                       "Only an administrator can change who shows in Live Aboard, what each person carries and what it flies to")
                 return
-        if "enhanced_security" in msg:
-            payload["enhanced_security"] = bool(msg.get("enhanced_security"))
+        if "enhanced_security" in msg or "enhanced_security_ask" in msg:
+            # Each change is recorded, with its time and way, and answers the one question (settings_store).
+            from .settings_store import security_pressed  # noqa: PLC0415
+            # An answer counts while the question is due: from a page left open after it was answered, nothing.
+            _answer = (msg.get("enhanced_security_ask") or "") if st.data.get("enhanced_security_ask") == "due" else ""
+            _on = (_answer != "off" and bool(msg.get("enhanced_security", st.data.get("enhanced_security") is True)))
+            payload["enhanced_security"] = _on
+            payload.update(security_pressed(st.data, _on, "card" if _answer else "settings", time.time(), _answer))
         if "telemetry_asked" in msg:
             payload["telemetry_asked"] = bool(msg.get("telemetry_asked"))
         if "trial_nudge_done" in msg:
@@ -2037,6 +2045,7 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
             payload["followed_addrs"] = _follow_merge(st.data.get("followed_addrs") or [])
         _tel_before = bool(st.data.get("telemetry_enabled"))
         _admins_before = bool(st.data.get("panels_admin_only"))
+        _secure_before = st.data.get("enhanced_security") is True
         await st.async_set(**payload)
 
         # ── Live Aboard turned on → its heights join the placement records
@@ -2053,6 +2062,11 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                 await async_setup_panel(hass)
             except Exception as err:
                 _LOGGER.warning("The sidebar could not be changed: %s. Restart Home Assistant for the new choice to take effect", err)
+
+        # ── Enhanced security switched → every PadSpan entity shows its attributes as they now are, at once
+        # (entity_attributes.py): with it on, none of their radio data.
+        from . import entity_attributes  # noqa: PLC0415
+        entity_attributes.rewrite_if_switched(hass, _secure_before)
 
         # ── A leak choice saved: "Not a leak sensor" ends its alarm at once,
         # quietly; a sensor now counted while wet latches (flood_latch.py). The

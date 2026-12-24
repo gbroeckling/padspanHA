@@ -83,7 +83,9 @@ def test_the_weather_and_the_3d_view_ask_the_one_check():
     asking = sorted(str(p.relative_to(www)).replace("\\", "/") for p in www.rglob("*.js") if "vendor" not in p.parts
                     and re.search(r"matchMedia\(\s*[\"'`]\(prefers-reduced-motion", p.read_text(encoding="utf-8")))
     assert asking == ["views/iso_motion.js"], asking
-    imp = "const { prefersStill } = await import(`./iso_motion.js${new URL(import.meta.url).search}`)"
+    # The flat Atlas's weather the same way, as a module a 3D heal can reach (tests/test_import_stamps.py).
+    imp = ("const { prefersStill } = await import(`./iso_motion.js${_shared}`)\n"
+           "  .catch(() => import(`./iso_motion.js${new URL(import.meta.url).search}`))")
     assert imp + "\n  .catch(() => ({ prefersStill: () => false }));" in _src(_VIEWS / "atlas_weather.js")
     # The 3D view's files ask for the panel's own copy (_shared: never a retry's second one, the review's B1).
     assert "const { prefersStill } = await import(`./iso_motion.js${_shared}`)\n" in _src(_VIEWS / "live_aboard_weather.js")

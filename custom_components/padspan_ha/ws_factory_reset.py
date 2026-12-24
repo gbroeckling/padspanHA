@@ -182,6 +182,9 @@ async def ws_factory_reset(hass: HomeAssistant, connection, msg) -> None:
             if _live.get("purpose_ask") in _ASK_WORDS:
                 _reset["purpose_ask"] = _live["purpose_ask"]
             _reset["purpose"] = _purpose_keys(_live.get("purpose"))
+            # Enhanced security's record and its one question stay too, and the reset's turning it off is recorded.
+            from .settings_store import security_record_kept
+            _reset.update(security_record_kept(_live, _reset, "reset", _vac_now))
         # A free licence that holds the usage report on keeps it on through a
         # reset (settings_store.report_locked_until).
         from .settings_store import report_locked_until as _locked_until
@@ -194,7 +197,11 @@ async def ws_factory_reset(hass: HomeAssistant, connection, msg) -> None:
         cleared += 1
         store_obj = domain.get(DATA_SETTINGS)
         if store_obj and hasattr(store_obj, "data"):
+            _secure_before = (store_obj.data or {}).get("enhanced_security") is True
             store_obj.data = dict(_reset)
+            # Enhanced security turned off by the reset: every PadSpan entity shows it at once, as for a press.
+            from . import entity_attributes  # noqa: PLC0415
+            entity_attributes.rewrite_if_switched(hass, _secure_before)
         if _vac_was_on:
             # A reset mid-trip turns Vacation Mode off: the house is told
             # (vacation_mode.async_notify_turned_off), as for the panel's Disable.

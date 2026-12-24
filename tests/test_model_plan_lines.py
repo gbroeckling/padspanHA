@@ -38,6 +38,51 @@ def test_each_plan_gets_one_row_in_metres():
     assert plan_quality({}, _MAPS) == [] and plan_quality(None, None) == []
 
 
+def test_a_model_saved_before_metres_never_fails():
+    """A model computed before v0.32.0 (2026-08-13) has its errors in fractions of the picture, no metres: its rows
+    come with no figure yet. A part of any other shape is left out. Before, plan_quality raised KeyError and the whole
+    Calibration page failed to open, Compute too."""
+    old = {"coverage_by_map": {
+        "m1": {"point_count": 9, "loo_accuracy": {"mean_error_frac": 0.05, "max_error_frac": 0.2}},
+        "m2": {"point_count": 4},                                   # no loo_accuracy at all
+        "m3": "not a dict",
+        "m4": {"point_count": 5, "loo_accuracy": ["not", "a", "dict"]},
+        "m5": {"point_count": 6, "loo_accuracy": {"mean_error_m": "1.2", "max_error_m": None}},
+    }}
+    assert plan_quality(old, [{"id": "m1"}]) == [
+        {"map_id": "m1", "map_name": "m1", "point_count": 9, "mean_error_m": None, "max_error_m": None},
+        {"map_id": "m2", "map_name": "m2", "point_count": 4, "mean_error_m": None, "max_error_m": None},
+        {"map_id": "m4", "map_name": "m4", "point_count": 5, "mean_error_m": None, "max_error_m": None},
+        {"map_id": "m5", "map_name": "m5", "point_count": 6, "mean_error_m": None, "max_error_m": None},
+    ]
+    for bad in ({"coverage_by_map": ["m1"]}, {"coverage_by_map": None}, ["a list"], "text"):
+        assert plan_quality(bad, []) == []
+
+
+async def test_calibration_get_opens_with_a_model_saved_before_metres(monkeypatch):
+    cal = CalibrationStore.__new__(CalibrationStore)
+    cal.data = {"points": [], "model": {"coverage_by_map": {
+        "m1": {"point_count": 9, "loo_accuracy": {"mean_error_frac": 0.05, "max_error_frac": 0.2}}}}}
+
+    async def _store(h):
+        return cal
+    monkeypatch.setattr(ws_calibration, "_get_cal_store", _store)
+    hass = SimpleNamespace(data={DOMAIN: {DATA_CALIBRATION: cal}})
+    conn = _Conn()
+    await ws_calibration.ws_calibration_get.__wrapped__(hass, conn, {"id": 1})
+    assert conn.result["plan_quality"] == [
+        {"map_id": "m1", "map_name": "m1", "point_count": 9, "mean_error_m": None, "max_error_m": None}]
+
+
+def test_model_tab_shows_no_figure_for_a_model_with_no_metres():
+    """Model's own accuracy figure, from the house's loo_accuracy: one saved with no metres says Compute, never
+    "~undefinedm"."""
+    cal = (_PKG / "www" / "padspan-ha" / "views" / "calibration.js").read_text(encoding="utf-8")
+    start = cal.index("function _modelTab(")
+    model = cal[start:cal.index("\nfunction ", start + 1)]
+    assert 'if (loo && typeof loo.mean_error_m === "number") {' in model
+
+
 class _Conn:
     result = None
 

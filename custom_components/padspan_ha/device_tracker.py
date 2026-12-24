@@ -23,7 +23,6 @@ Person link:        Settings → People → Alice → add device_tracker.alice_p
 from __future__ import annotations
 
 import logging
-import time
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -31,10 +30,12 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, DATA_SETTINGS, DATA_DEVICE_REGISTRY
+from .const import DOMAIN, DATA_SETTINGS
 from .geo_bridge import accuracy_from_confidence, metres_to_latlon
 from .presence_coordinator import PresenceCoordinator
-from .entity_identity import alternates_of, kept_device_info, pick_uid_key, registry_ready, uid_safe
+from .entity_identity import (NamedHere, alternates_of, kept_device_info, pick_uid_key, registry_ready,
+                              stable_uid_key, uid_safe)
+from .entity_attributes import shown_to_everyone
 from .presence_rules import device_away_timeout_s, is_away, room_or_outside
 from .quiet_errors import note as _quiet_error
 
@@ -70,7 +71,6 @@ async def async_setup_entry(
     created: set[str] = set()
     # label → entity instance (for key migration on MAC rotation)
     label_entity: dict[str, PadSpanDeviceTracker] = {}
-    _since = time.monotonic()
 
     @callback
     def _check_new() -> None:
@@ -88,7 +88,7 @@ async def async_setup_entry(
         """
         if not coordinator.data:
             return
-        if not registry_ready(hass, _since):
+        if not registry_ready(hass):
             return   # its saved ids decide the unique_ids (entity_identity)
         st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
         _tracker_on = ((st.data or {}) if st else {}).get("ha_entity_tracker_enabled", True)
@@ -140,7 +140,7 @@ async def async_setup_entry(
                     created.add(key)
                     continue
                 _same = [(k, o) for k, o in items if o.get("user_label") == label]
-                _uids = [(k, _stable_uid_key(hass, k, o)) for k, o in _same]
+                _uids = [(k, stable_uid_key(hass, k, o)) for k, o in _same]
                 # Only a BLE key names a NEW tracker, as for the sensors: a
                 # Bermuda entity object takes the label through its device's
                 # MAC, beat the saved id alphabetically (entity: < ps_), and a
@@ -149,7 +149,7 @@ async def async_setup_entry(
                 uid = pick_uid_key(
                     hass, "device_tracker", lambda u: [f"padspan_ha__{uid_safe(u)}__tracker"],
                     [c for c, (_k, o) in zip(_uids, _same) if o.get("kind") in ("ble", "private_ble", "ibeacon")],
-                    [u for _k, u in _uids] + [a for k, o in _same for a in alternates_of(k, o)],
+                    [u for _k, u in _uids] + [a for k, o in _same for a in alternates_of(hass, k, o)],
                     plain_first=any(o.get("ibeacon_shared") for _k, o in _same))
                 entity = PadSpanDeviceTracker(coordinator, key, uid)
                 new.append(entity)
@@ -163,46 +163,8 @@ async def async_setup_entry(
     entry.async_on_unload(coordinator.async_add_listener(_check_new))
 
 
-def _device_uid(obj: dict[str, Any]) -> str:
-    # Prefer padspan_id (immutable stable identity from DeviceRegistry),
-    # then canonical_id (survives MAC rotation for private_ble),
-    # then volatile identifiers as last resort.
-    if obj.get("padspan_id"):
-        return obj["padspan_id"]
-    if obj.get("canonical_id"):
-        return obj["canonical_id"]
-    return obj.get("address") or obj.get("entity_id") or obj.get("key", "")
-
-
-def _stable_uid_key(hass: HomeAssistant, key: str, obj: dict[str, Any]) -> str:
-    """Return the identity string used to build entity unique_ids.
-
-    irk:/ibeacon:/entity: keys are already stable — keep the key-based scheme
-    so entities registered under it are not orphaned.  Plain ble:/MAC keys
-    rotate across restarts (labelled phones without a registered IRK,
-    random-static MACs, degraded-mode IRK devices), minting _2/_3 orphan
-    entities — for those, prefer the persistent padspan_id from the
-    DeviceRegistry, then canonical_id, falling back to the key itself.
-    """
-    if key.startswith(("irk:", "ibeacon:", "entity:")):
-        return key
-    dev_reg = hass.data.get(DOMAIN, {}).get(DATA_DEVICE_REGISTRY)
-    if dev_reg:
-        # Only trust persistent registry entries — ephemeral padspan_ids are
-        # regenerated every restart and would fragment unique_ids further.
-        pid = obj.get("padspan_id")
-        if pid and dev_reg.get(pid):
-            return str(pid)
-        rpid = dev_reg.resolve(key)
-        if rpid and dev_reg.get(rpid):
-            return str(rpid)
-    if obj.get("canonical_id"):
-        return str(obj["canonical_id"])
-    return key
-
-
 def tracker_unique_id(uid_key: str) -> str:
-    """The unique_id of PadSpan's tracker for a thing, from its _stable_uid_key:
+    """The unique_id of PadSpan's tracker for a thing, from its stable_uid_key:
     PadSpanDeviceTracker.unique_id's, written out there too for the manual's
     reference tables (tests/test_phone_report.py holds the two equal). The
     opt-in report's phone count (phone_report.py) matches a person's trackers
@@ -211,7 +173,7 @@ def tracker_unique_id(uid_key: str) -> str:
     return f"padspan_ha__{safe}__tracker"
 
 
-class PadSpanDeviceTracker(CoordinatorEntity["PresenceCoordinator"], TrackerEntity):  # type: ignore[misc]
+class PadSpanDeviceTracker(NamedHere, CoordinatorEntity["PresenceCoordinator"], TrackerEntity):  # type: ignore[misc]
     """Device tracker whose state is the current room for a labelled BLE device."""
 
     _attr_has_entity_name = True
@@ -229,9 +191,9 @@ class PadSpanDeviceTracker(CoordinatorEntity["PresenceCoordinator"], TrackerEnti
         # if the object temporarily drops out of the coordinator result.
         obj = (coordinator.data or {}).get(key, {})
         self._init_label = str(obj.get("user_label") or obj.get("name") or key)
-        self._init_uid = _device_uid(obj) or key
-        # Snapshot at creation: unique_id must never follow _key migrations
-        self._uid_key = uid_key or _stable_uid_key(coordinator.hass, key, obj)
+        # Its device's id (entity_identity.stable_uid_key). Both snapshots at creation: never follow _key migrations
+        self._init_uid = stable_uid_key(coordinator.hass, key, obj)
+        self._uid_key = uid_key or self._init_uid
 
     # ── internal helpers ─────────────────────────────────────────────────────
 
@@ -283,7 +245,7 @@ class PadSpanDeviceTracker(CoordinatorEntity["PresenceCoordinator"], TrackerEnti
 
     @property
     def device_info(self) -> dict[str, Any]:
-        uid = _device_uid(self._obj) or self._init_uid
+        uid = self._init_uid
         identifiers, _connections = kept_device_info(getattr(self, "hass", None), "device_tracker", self.unique_id, uid)
         return {
             "identifiers": identifiers,
@@ -344,7 +306,11 @@ class PadSpanDeviceTracker(CoordinatorEntity["PresenceCoordinator"], TrackerEnti
         # valid persistent state, not an error condition.
         return bool(self.coordinator.last_update_success and self.coordinator.data is not None)
 
+    # With Enhanced security on (entity_attributes.py): no address, PadSpan ID or signal. Home Assistant's own
+    # position attributes (latitude, longitude, gps_accuracy) are where it is, and stay.
     @property
+    @shown_to_everyone("age_s", "user_label", "home", "last_room", "guest_session", "guest_name", "guest_since",
+                       "guest_until", "guest_off_limits", "guest_in_off_limits")
     def extra_state_attributes(self) -> dict[str, Any]:
         obj = self._obj
         age = obj.get("age_s")

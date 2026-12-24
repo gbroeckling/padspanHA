@@ -30,7 +30,11 @@
 // Its words in the panel's language (views/i18n.js; English is the key); loaded on its own, the English with its
 // {placeholders} filled.
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
-const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`)
+// The page's stamp: a copy reached through a 3D view's heal asks for the panel's files without its &retry=n,
+// and again under its own address only if the page's failed (lights_map.js _laQ).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
+const { t } = await import(`./i18n.js${_shared}`)
+  .catch(() => import(`./i18n.js${new URL(import.meta.url).search}`))
   .catch(() => ({ t: _fill }));
 export const SOLO_IN = 0.8, SOLO_OUT = 0.97, COVER_Z = 45;
 // A tap (short, still) and two of them (close in time and place).

@@ -1069,7 +1069,8 @@ def test_a_beacon_whose_sensors_exist_twice_keeps_the_first_ones(monkeypatch) ->
            "padspan_id": "ps_0123456789ab", "ibeacon_shared": True}
     twice = {_uid("ps_0123456789ab"): "sensor.toolbox_area", _uid(obj["key"]): "sensor.toolbox_area_3"}
     assert _entities(monkeypatch, obj, twice) == [_uid("ps_0123456789ab")]
-    # Nothing changes for a beacon with an id of its own.
+    # Nothing changes for a beacon with an id of its own: an iBeacon's id stays its entities' name (only a phone's
+    # IRK goes by the PadSpan ID, entity_identity.MOVED_KINDS).
     alone = {**obj, "key": f"ibeacon:{OWN}:1:2", "address": f"ibeacon:{OWN}:1:2"}
     del alone["ibeacon_shared"]
     twice = {_uid("ps_0123456789ab"): "sensor.toolbox_area", _uid(alone["key"]): "sensor.toolbox_area_3"}

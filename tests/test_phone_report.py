@@ -249,11 +249,12 @@ def test_the_explicit_links_that_tie(house):
                                      "age_s": 2.0, "room": "Hall", "user_label": "Pocket", "identified": True,
                                      "address_type": "random", "device": {"device_id": "dev-robin"}}
     # Sam's address, whose person lists PadSpan's own tracker for it. The object carries the temporary padspan_id
-    # every snapshot stamps on it, which device_tracker._stable_uid_key does not trust: its tracker's unique_id
-    # is built from the key.
-    from custom_components.padspan_ha.device_tracker import _stable_uid_key, tracker_unique_id
+    # every snapshot stamps on it, which entity_identity.stable_uid_key does not trust: its tracker's unique_id
+    # is built from the key (an address stays as it was; only a phone's IRK goes by the PadSpan ID).
+    from custom_components.padspan_ha.device_tracker import tracker_unique_id
+    from custom_components.padspan_ha.entity_identity import stable_uid_key
     objs[_SAM]["padspan_id"] = "eph_5a1122334455"
-    uid = tracker_unique_id(_stable_uid_key(house, _SAM, objs[_SAM]))
+    uid = tracker_unique_id(stable_uid_key(house, _SAM, objs[_SAM]))
     assert uid == f"padspan_ha__ble_{_MAC_SAM.replace(':', '_')}__tracker"
     house.ents["device_tracker.sam"] = SimpleNamespace(entity_id="device_tracker.sam", device_id=None, platform=DOMAIN,
                                                        disabled_by=None, config_entry_id=None, unique_id=uid)
@@ -262,6 +263,33 @@ def test_the_explicit_links_that_tie(house):
     t = known.tracks["ble:5B:22:33:44:55:66"]
     assert (t.kind, t.way, t.app.device_id, t.gate) == ("iphone", "addr", "dev-robin", "home")
     assert known.tracks[_SAM].person.entity_id == "person.sam" and known.tracks[_SAM].app is None
+
+
+def test_a_tracker_kept_under_another_name_is_still_the_device_s(house):
+    """The tracker platform keeps a tracker under the name it is registered by (entity_identity.pick_uid_key). For a
+    phone known by its IRK: the key, where a start left it running before it was renamed, or the ID worked out from
+    the key, where the snapshot names the phone by a saved address. The phone count finds it under each, as the
+    platform does."""
+    from custom_components.padspan_ha.const import DATA_DEVICE_REGISTRY
+    from custom_components.padspan_ha.device_registry import key_padspan_id
+    from custom_components.padspan_ha.device_tracker import tracker_unique_id
+    key = "irk:" + "5a" * 16                             # a made-up IRK, Sam's phone
+    house.persons.append(_st("person.sam", "home", friendly_name="Sam", device_trackers=["device_tracker.sam"]))
+    saved = "ps_00000000005a"
+    house.data[DOMAIN][DATA_DEVICE_REGISTRY] = SimpleNamespace(
+        get=lambda p: {"padspan_id": p} if p == saved else None, resolve=lambda _k: None)
+    res = pbr._resolvers[id(house)]
+    res._devices.append({"canonical_id": key, "name": "Sam's iPhone", "irk_bytes": bytes.fromhex("5a" * 16)})
+    res._source_info.append({"source": "padspan", "via": "irk_capture"})
+    for uid in (tracker_unique_id(key), tracker_unique_id(key_padspan_id(key))):
+        objs = _objects(drop=(_SAM,))
+        objs[key] = {"key": key, "kind": "private_ble", "canonical_id": key, "address": _MAC_SAM, "age_s": 2.0,
+                     "room": "Den", "user_label": "Sam's iPhone", "identified": True, "padspan_id": saved}
+        house.ents["device_tracker.sam"] = SimpleNamespace(entity_id="device_tracker.sam", device_id=None,
+                                                           platform=DOMAIN, disabled_by=None, config_entry_id=None,
+                                                           unique_id=uid)
+        known = P.classify(house, objs, _mine(objs))
+        assert known.tracks[key].person is not None and known.tracks[key].person.entity_id == "person.sam", uid
 
 
 def test_each_phone_is_classified_by_kind_way_and_who_can_say_it_is_home(house):

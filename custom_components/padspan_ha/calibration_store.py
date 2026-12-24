@@ -228,19 +228,31 @@ def _summarize_room_confusion(pairs: list[tuple[str, str]]) -> dict[str, Any]:
 def plan_quality(model: dict[str, Any] | None, maps_data: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
     """Each plan's calibration points checked against each other (compute_model's coverage_by_map: its leave-one-out,
     in metres; no plan's picture), one row a plan: {map_id, map_name, point_count, mean_error_m, max_error_m}, the
-    errors None until there is an answer. Health → Map Calibration Quality and Calibration → Model show these rows."""
+    errors None until there is an answer. Health → Map Calibration Quality and Calibration → Model show these rows.
+    The model is read as saved, whatever its age: one made before v0.32.0 has its errors in fractions of the plan's
+    picture, no metres, so its rows have no figure yet (the next Compute gives them); a part of another shape is left
+    out, never a failure of the page that asked."""
     names = {m.get("id", ""): m.get("name", m.get("id", "")) for m in maps_data or []}
+    coverage = model.get("coverage_by_map") if isinstance(model, dict) else None
     rows: list[dict[str, Any]] = []
-    for mid, cov in ((model or {}).get("coverage_by_map") or {}).items():
+    for mid, cov in (coverage.items() if isinstance(coverage, dict) else ()):
+        if not isinstance(cov, dict):
+            continue
         loo = cov.get("loo_accuracy")
+        loo = loo if isinstance(loo, dict) else {}
         rows.append({
             "map_id": mid,
             "map_name": names.get(mid, mid),
             "point_count": cov.get("point_count", 0),
-            "mean_error_m": loo["mean_error_m"] if loo else None,
-            "max_error_m": loo["max_error_m"] if loo else None,
+            "mean_error_m": _metres(loo.get("mean_error_m")),
+            "max_error_m": _metres(loo.get("max_error_m")),
         })
     return rows
+
+
+def _metres(v: Any) -> float | None:
+    """A saved error in metres, or None when what is saved is not a number."""
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
 
 class NoScaleError(ValueError):
@@ -268,11 +280,14 @@ BACKUP_SLOT = "calibration"
 UNDO_KEPT = 3
 
 # ── Every place outside this file that changes stored calibration points, and how each is kept safe ─────────────────
-# Keyed "file.py:function:what" (what: the store's writer it calls, or "direct" for a function that writes the store's
-# data or saves it itself). tests/test_calibration_changes.py walks the code: a new place in neither direction fails.
+# Keyed "file.py:function:what" (what: the store's writer it calls, "direct" for a function that writes the store's
+# data or saves it itself, or "module.function" for a caller of a CALLER line). tests/test_calibration_changes.py walks
+# the code: a new place in neither direction fails.
 ONE_WAY = "one way"                 # async_change_points / async_undo_change: backup, change and Undo in the store
 BACKUP = "backup first"             # takes a backup before it changes points, by the route its line names
+CALLER = "by its caller"            # takes none itself: every caller of it is walked and has a line of its own
 SINGLE = "single delete"            # the owner's delete of one point on the Calibration page, as it always was
+WHOLE = "no backup: all of it"      # the owner replaces all of calibration (a restore) or erases it (factory reset)
 NONE = "none needed"                # changes no point a person took, or puts back exactly what a press changed
 PENDING = "no backup: the owner's decision pending"
 CHANGERS: dict[str, tuple[str, str]] = {
@@ -310,26 +325,63 @@ CHANGERS: dict[str, tuple[str, str]] = {
     "scan_correct.py:_apply_floor:async_remap_from_metres": (BACKUP, "a room scan's correction: _auto_backup before it"),
     "scan_correct.py:apply:direct": (BACKUP, "a room scan's correction: _auto_backup before it"),
     "scan_correct.py:apply:async_remap_from_metres": (BACKUP, "a room scan's correction: _auto_backup before it"),
-    "scan_correct.py:_save:direct": (BACKUP, "by its caller: the stores a room scan's correction or its Undo changed, "
-                                     "after their _auto_backup"),
+    "scan_correct.py:_save:direct": (CALLER, "the stores a room scan's correction or its Undo changed, after their "
+                                     "_auto_backup"),
     "scan_correct.py:undo:direct": (BACKUP, "a room scan correction's Undo: _auto_backup before it"),
-    "plan_carry.py:write_moves:async_move_points": (BACKUP, "by its caller: carry_apply's _auto_backup, or a room scan's "
-                                                     "correction's"),
+    "plan_carry.py:write_moves:async_move_points": (CALLER, "carry_apply's _auto_backup, a floor move's or a room "
+                                                     "scan's correction's"),
     "area_rename.py:async_rename_room:direct": (BACKUP, "the rename's slot (_auto_backup, area_rename): a room's name "
                                                 "in the points"),
-    "vacuum_use.py:async_add_stop:async_add_point": (BACKUP, "by its caller: a robovac clean's own slot (robot_beacon, "
-                                                     "vacuum_run: _auto_backup slot robot_*)"),
-    "vacuum_use.py:async_apply:async_delete_points": (BACKUP, "by its caller: ws_vacuum's _auto_backup, slot robot_run"),
+    "vacuum_use.py:async_add_stop:async_add_point": (CALLER, "a robovac clean's own slot (robot_beacon, vacuum_run: "
+                                                     "_auto_backup slot robot_*)"),
+    "vacuum_use.py:async_apply:async_delete_points": (CALLER, "ws_vacuum's _auto_backup, slot robot_run"),
+    "vacuum_use.py:async_apply:vacuum_use.async_add_stop": (CALLER, "ws_vacuum's _auto_backup, slot robot_run"),
+    "scan_correct.py:_put_back:scan_correct._save": (CALLER, "a room scan correction's put-back, or a floor move's, "
+                                                    "after their _auto_backup"),
+    "floor_stack.py:_put_back:scan_correct._put_back": (CALLER, "a floor move's put-back, or its Undo's, after their "
+                                                        "_auto_backup"),
+    "vacuum_use.py:async_take_out:async_delete_points": (CALLER, "takes a clean's own points out: the robovac's Undo, "
+                                                         "and a clean's points found bad (robot_beacon _take_back)"),
+    # The callers of the lines above that take the backup.
+    "floor_stack.py:move_floor:plan_carry.write_moves": (BACKUP, "the floor move's backup (_auto_backup)"),
+    "plan_carry.py:carry_apply:plan_carry.write_moves": (BACKUP, "carry_apply's _auto_backup, refused without one"),
+    "scan_correct.py:_apply_floor:plan_carry.write_moves": (BACKUP, "a room scan's correction: _auto_backup before it"),
+    "scan_correct.py:apply:plan_carry.write_moves": (BACKUP, "a room scan's correction: _auto_backup before it"),
+    "scan_correct.py:_apply_floor:scan_correct._put_back": (BACKUP, "a room scan's correction: _auto_backup before it"),
+    "scan_correct.py:_apply_place:scan_correct._put_back": (BACKUP, "a room scan's correction: _auto_backup before it"),
+    "scan_correct.py:apply:scan_correct._put_back": (BACKUP, "a room scan's correction: _auto_backup before it"),
+    "scan_correct.py:undo:scan_correct._put_back": (BACKUP, "a room scan correction's Undo: _auto_backup before it"),
+    "floor_stack.py:move_floor:floor_stack._put_back": (BACKUP, "the floor move's backup (_auto_backup)"),
+    "floor_stack.py:undo:floor_stack._put_back": (BACKUP, "the floor move Undo's backup (_auto_backup)"),
+    "robot_beacon.py:BeaconEngine._points_in:vacuum_use.async_add_stop": (BACKUP, "_auto_backup slot robot_beacon "
+                                                                           "before a clean's first point"),
+    "vacuum_run.py:RunEngine._commit:vacuum_use.async_add_stop": (BACKUP, "the run's _auto_backup at its start (slot "
+                                                                  "robot_run), or before its held spots "
+                                                                  "(robot_run_held)"),
+    "ws_vacuum.py:ws_vacuum_robot_use_apply:vacuum_use.async_apply": (BACKUP, "_auto_backup slot robot_run, refused "
+                                                                      "without one"),
     # The owner's single delete.
     "ws_calibration.py:ws_calibration_delete_point:async_delete_point": (SINGLE, "one point, on the Calibration page"),
+    # No backup: the owner replaces or erases all of calibration.
+    "ws_backup.py:ws_store_backup_restore:direct": (WHOLE, "a backup restored puts back the points it holds over the "
+                                                    "points there are now, with no backup of those"),
+    "ws_factory_reset.py:ws_factory_reset:direct": (WHOLE, "a factory reset (typed FACTORY RESET) erases every point, "
+                                                    "and every backup with them"),
     # No backup, and the owner's decision.
     "ws_maps.py:ws_maps_delete:async_clear_map": (PENDING, "deleting a map deletes its points that have no metres; "
                                                   "whether it takes a backup first is put to the owner"),
-    "vacuum_use.py:async_take_out:async_delete_points": (PENDING, "a robovac clean's Undo (robot_beacon.py, "
-                                                         "vacuum_run.py) takes the clean's own points out; whether it "
-                                                         "takes a backup first is put to the owner (robot_beacon's "
-                                                         "_take_back uses it too, for that clean's points found bad)"),
+    "robot_beacon.py:BeaconEngine._undo_points:vacuum_use.async_take_out": (PENDING, "a robovac clean's Undo takes "
+                                                                            "the clean's own points out; whether it "
+                                                                            "takes a backup first is put to the owner"),
+    "vacuum_run.py:RunEngine.async_undo:vacuum_use.async_take_out": (PENDING, "a robovac run's Undo takes the run's own "
+                                                                     "points out; the same question to the owner"),
+    "robot_beacon.py:BeaconEngine._take_back:vacuum_use.async_take_out": (PENDING, "a clean's own points whose "
+                                                                          "readings are not good after all go out as "
+                                                                          "it cleans, by the Undo's way; the same "
+                                                                          "question to the owner"),
     # No backup needed.
+    "vacuum_use.py:async_plan_change:vacuum_use.async_apply": (NONE, "a dry run on copies (_Sim): no stored point "
+                                                               "changes"),
     "cleanup.py:async_undo:async_restore_points": (NONE, "Cleanup's Undo puts back exactly what its press changed"),
     "cleanup.py:async_undo:async_set_weights": (NONE, "Cleanup's Undo puts back exactly what its press changed"),
     "cleanup.py:async_undo:async_move_points": (NONE, "Cleanup's Undo puts back exactly what its press changed"),

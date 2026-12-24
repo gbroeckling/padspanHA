@@ -245,8 +245,8 @@ calibration point is ever changed by it.
   is a distance, not a percentage, and it reads better than real life.
 - **Per-Room Accuracy**, with the room each is most often **Confused With**.
 - Each floor drawn from its rooms, with its coverage and points. Under it, each of the floor's plans
-  with its points and their **Average** and **Worst** error, in metres, as **Health → Map Calibration
-  Quality** shows them.
+  that has points, with their **Average** and **Worst** error in metres, from the last **Compute
+  Model**. **Health → Map Calibration Quality** works out the same figures each time you open it.
 - **Receiver Coverage**: how strongly each receiver hears your points.
 - Every calibration point, each with its own Delete. Points marked **taken with other receivers** are
   from a time when a good part of the receivers were different ones. It is only said: PadSpan uses

@@ -73,6 +73,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 
 from .const import DATA_FABRIC, DATA_SETTINGS, DATA_SUBZONES, DOMAIN, SUBZONES_STORE_KEY
+from .entity_attributes import shown_to_everyone
 from .quiet_errors import note as _quiet_error
 
 MAX_ZONES = 200
@@ -965,6 +966,7 @@ class SubzoneEntityMixin:
                 "manufacturer": "PadSpan HA", "model": "Sub-zone"}
 
     @property
+    @shown_to_everyone("people", "count", "room", "floor_id", "subzone_id")
     def extra_state_attributes(self) -> dict[str, Any]:
         z = self._zone or {}
         people = self._people

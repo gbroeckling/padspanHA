@@ -22,8 +22,8 @@ If UI changes don't show:
 // BUILD_ID (YYYYMMDDTHHMMSSZ) is appended to all JS import URLs as a cache-buster
 // so browsers always load the latest code after a release.
 // CHANNEL controls the sidebar badge and maps to GitHub release types (beta=pre-release).
-const APP_VERSION = "0.38.370";
-const RELEASE_BUILD_ID = "20261222T180424Z";
+const APP_VERSION = "0.38.371";
+const RELEASE_BUILD_ID = "20261224T010231Z";
 // The stamp the views are actually loaded with.
 //
 // This was the release literal above, so every view URL stayed frozen between
@@ -418,7 +418,7 @@ function _sampleKind(payload){
   if (type === "padspan_ha/settings_set") {
     const keys = Object.keys(payload).filter(k => k !== "type" && k !== "id");
     const ok = ["data_mode", "whatsnew_seen_version", "telemetry_enabled", "telemetry_asked",
-                "telemetry_heard", "telemetry_heard_ask", "purpose", "purpose_ask",
+                "telemetry_heard", "telemetry_heard_ask", "purpose", "purpose_ask", "enhanced_security_ask",
                 "theme_palette", "light_theme", "day_theme", "theme_follow_sun", "ui_skin"];
     // Only ever back to Live (_setDataMode): Sample is this browser's own choice, never the server's.
     if ("data_mode" in payload && payload.data_mode !== "live") return "write";
@@ -1978,6 +1978,40 @@ class PadSpanHaApp extends HTMLElement {
     } catch (e) { console.warn("PadSpan: sidebar trial entry failed", e); }
   }
 
+  /** Enhanced security, asked once (the owner, 2026-12-22, "Ask once + record presses"): PadSpan 0.38.270 to 0.38.367
+   *  turned it on at a new install's first run, and nothing recorded whether its owner wanted it.
+   *  settings_store.security_ask_stamp makes the question due in such a home (on, no change recorded, set up then);
+   *  Keep it on or Turn it off answers it for good, and the change is recorded (ws_settings). For an administrator
+   *  only, never on a wall screen. */
+  _securityAskCard(compact){
+    const st = this.state.settings;
+    if (!st || st.enhanced_security_ask !== "due" || st.enhanced_security !== true) return null;
+    if (this.state.kioskMode || !(this._hass && this._hass.user && this._hass.user.is_admin)) return null;
+    const answer = async (word) => {
+      try {
+        const res = await this._callWS({ type: "padspan_ha/settings_set", enhanced_security_ask: word });
+        this.state.settings = res?.settings || this.state.settings;
+        this._toast(word === "off" ? t("Enhanced security is off. Settings → Tracking turns it on again.")
+                                   : t("Enhanced security stays on."));
+      } catch(e) { this._toast(t("Failed to save setting"), true); }
+      this._scheduleRender();
+    };
+    const card = el("div", { "data-security-ask": "1", style: compact
+      ? "margin-top:8px;padding:8px 10px;border-top:1px solid #1a4228"
+      : "background:#0a1f14;border:1px solid #1a4228;border-radius:8px;padding:10px 14px;margin-bottom:12px" });
+    card.appendChild(el("div", { style: "font-weight:700;font-size:13px;color:#52b788;margin-bottom:4px" },
+      t("Enhanced security was turned on at setup")));
+    card.appendChild(el("div", { style: "font-size:12px;color:#cbd5e1;line-height:1.55;margin-bottom:8px" },
+      t("PadSpan 0.38.270 to 0.38.367 turned it on by itself when it was first set up, and this home was set up then. While it is on, only an administrator can change how PadSpan is set up, and everyone else sees where people and things are but no signal strengths or device addresses. Keep it on?")));
+    const keep = el("button", { class: "btn inline", "data-security-ask": "kept",
+      style: "background:#0a2a1a;border-color:#52b788;color:#52b788;font-weight:700" }, t("Keep it on"));
+    keep.addEventListener("click", () => answer("kept"));
+    const off = el("button", { class: "btn inline", "data-security-ask": "off", style: "color:#94a3b8" }, t("Turn it off"));
+    off.addEventListener("click", () => answer("off"));
+    card.appendChild(el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, [keep, off]));
+    return card;
+  }
+
   _telemetryAskCard(compact){
     const st = this.state.settings;
     // Not beside the first-run question or its sample-house line (views/first_question.js): one thing at a time.
@@ -2292,7 +2326,7 @@ class PadSpanHaApp extends HTMLElement {
           // 5c. Sample mode has no data poll: its settings re-read
           this._sampleSettingsTick();
 
-          // 6. Escalation: no successful render in 20s → full rebuild
+          // 6. Escalation: no successful render for too long (_pollLateMs) → full rebuild
           // Skip for non-live views (calibration, maps, etc.) — they don't poll-render,
           // so _lastGoodRender goes stale naturally. Forcing a render mid-drag breaks things.
           const _liveSet = new Set(["overview","follow","monitor"]);
@@ -2303,23 +2337,25 @@ class PadSpanHaApp extends HTMLElement {
           const _isLiveView = _liveSet.has(this.state?.view) && !_noPollToWatch;
           const sinceGoodRender = this._lastGoodRender ? performance.now() - this._lastGoodRender : 0;
           // Follow/Monitor re-render from the poll every 20 s (_SLOW_INTERVAL),
-          // through its focus guard. The watchdog stays above that, so it only
+          // through its focus guard; with Low-power refresh on, a poll comes
+          // only every 30 or 60 s. The watchdog stays above both, so it only
           // steps in on a real stall — it used to beat the poll to it and
           // rebuild outside the guard, snapping an open picker shut.
-          const _stallMs = (this.state?.view === "follow" || this.state?.view === "monitor") ? 30_000 : 20_000;
+          const _stallMs = this._pollLateMs(
+            (this.state?.view === "follow" || this.state?.view === "monitor") ? 30_000 : 20_000, 5_000);
           if(sinceGoodRender > _stallMs){
             if(!_isLiveView){
               // Non-live view: just reset the timer, don't force render
               this._lastGoodRender = performance.now();
             } else if((this._renderFailCount || 0) >= 2){
-              console.warn("PadSpan watchdog: no successful render in 20s + %d failures — full rebuild", this._renderFailCount);
+              console.warn("PadSpan watchdog: no successful render in %ds + %d failures — full rebuild", _stallMs / 1000, this._renderFailCount);
               this._renderFailCount = 0;
               this._lastGoodRender = performance.now();
               this._pollInFlight = false;
               this.connectedCallback();
             } else {
               // Try a non-poll render first before escalating
-              console.warn("PadSpan watchdog: no successful render in 20s — forcing render");
+              console.warn("PadSpan watchdog: no successful render in %ds — forcing render", _stallMs / 1000);
               this._scheduleRender();
             }
           }
@@ -2548,7 +2584,16 @@ class PadSpanHaApp extends HTMLElement {
     // Low-power refresh (#118): the update is made no more often than that, so a screen asks no more often either.
     const lowS = Number((this.state.settings && this.state.settings.low_power_refresh_s) || 0);
     const pollMs = Math.max(1000, Math.min(10000, pollS * 1000), lowS * 1000);
+    this._pollMs = pollMs;
     this._pollTimer = setInterval(()=>this._pollTick(), pollMs);
+  }
+
+  // How long with no good render is too long for this poll: never less than
+  // minMs, nor than two polls missed (plus slackMs). The watchdog's stall and
+  // the poll's own "stale" both ask here, so a slow poll (Low-power refresh,
+  // 30 or 60 s) is never taken for a stall at every poll.
+  _pollLateMs(minMs, slackMs = 0){
+    return Math.max(minMs, 2 * (this._pollMs || 0) + slackMs);
   }
 
   _startPolling(){
@@ -2730,7 +2775,7 @@ class PadSpanHaApp extends HTMLElement {
 
       if(_fastViews.has(_view)){
         // Overview: always re-render (uses _overviewPolled or Preact diffing)
-        const stale = this._lastGoodRender && (performance.now() - this._lastGoodRender > 10_000);
+        const stale = this._lastGoodRender && (performance.now() - this._lastGoodRender > this._pollLateMs(10_000));
         const usePollMode = !stale || _view === "overview";
         this._scheduleRender(usePollMode);
       } else if(_slowViews.has(_view)){
@@ -2765,8 +2810,8 @@ class PadSpanHaApp extends HTMLElement {
       }
     } catch(e){
       // Non-fatal — snapshot is preserved from last good fetch.
-      // Only re-render if screen might be stale (> 10s since last good render).
-      if(!this._lastGoodRender || (performance.now() - this._lastGoodRender > 10_000)){
+      // Only re-render if screen might be stale (no good render for two polls, 10 s at least).
+      if(!this._lastGoodRender || (performance.now() - this._lastGoodRender > this._pollLateMs(10_000))){
         try { this._scheduleRender(); } catch(e2){}
       }
     } finally {
@@ -6532,7 +6577,8 @@ class PadSpanHaApp extends HTMLElement {
           }
         }
         bar.appendChild(list);
-        const _ask = this._telemetryAskCard(true);
+        // The one question about Enhanced security first (_securityAskCard), then the usage report's: one at a time.
+        const _ask = this._securityAskCard(true) || this._telemetryAskCard(true);
         if (_ask) bar.appendChild(_ask);
         frag.appendChild(bar);
       } else if (this.state.view === "overview" && !_fqDue && !this.state._ovWall) {   // a wall shows no cards
@@ -6571,7 +6617,7 @@ class PadSpanHaApp extends HTMLElement {
         // the two, and it is the reason the panel looks different today.
         const _new = this._whatsNewCard();
         if (_new) frag.appendChild(_new);
-        const _ask = this._telemetryAskCard(false);
+        const _ask = this._securityAskCard(false) || this._telemetryAskCard(false);
         if (_ask) frag.appendChild(_ask);
         if (_new || _ask) this._overviewCardShown = true;
         // The trial's one-time milestone card — one card at a time, so never

@@ -103,7 +103,7 @@
 "Occupant counter — people within 3 m": "Personenzähler — Personen näher als 3 m",
 "Template sensor counting how many tracked people are within 3 metres of any scanner.": "Template-Sensor, der zählt, wie viele verfolgte Personen näher als 3 Meter an einem Scanner sind.",
 "Per-scanner hyper-local": "Pro Scanner, sehr genau",
-"Distance in metres from this specific scanner to the device. Unavailable when not heard.": "Entfernung in Metern von genau diesem Scanner zum Gerät. Nicht verfügbar, wenn nicht gehört.",
+"Distance in metres from this specific scanner to the device. Unavailable when not heard, and while Enhanced security is on.": "Entfernung in Metern von genau diesem Scanner zum Gerät. Nicht verfügbar, wenn nicht gehört, und solange die erweiterte Sicherheit an ist.",
 "Name of the ESPresense / Bluetooth Proxy node": "Name des ESPresense- / Bluetooth-Proxy-Knotens",
 "Kalman-smoothed RSSI from this specific scanner": "Kalman-geglätteter RSSI von genau diesem Scanner",
 "Seconds since this scanner last heard the device": "Sekunden, seit dieser Scanner das Gerät zuletzt gehört hat",
@@ -181,5 +181,6 @@
 "{n} entities are actively used in automations — nice!": {
 "one": "{n} Entität wird aktiv in Automationen genutzt — prima!",
 "other": "{n} Entitäten werden aktiv in Automationen genutzt — prima!"
-}
+},
+"(not shown with Enhanced security on)": "(bei eingeschalteter erweiterter Sicherheit nicht angezeigt)"
 }

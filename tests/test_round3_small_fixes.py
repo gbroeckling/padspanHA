@@ -74,24 +74,45 @@ def test_dump_devices_honours_notify_false_and_has_no_target():
     assert "target:" not in block
 
 
-def test_a_padspan_device_can_be_deleted_from_its_page():
-    """A device no labelled object uses any more can be deleted; one still in
-    use, or the occupancy sensor's, is refused - its entities would not be
-    created again until a restart."""
+def test_a_padspan_device_can_be_deleted_from_its_page(monkeypatch):
+    """A device no running entity of PadSpan's sits on can be deleted. One with one is refused, whatever id it or its
+    entities go by (its PadSpan ID, one worked out from a key, the PadSpan ID with a number after it), and so is the
+    occupancy sensor's while it is on: their entities would not be created again until a restart."""
     import custom_components.padspan_ha as pkg
-    coord = MagicMock()
-    coord.data = {"ble:AA": {"user_label": "Keys", "padspan_id": "ps_live"}}
-    hass = MagicMock()
-    hass.data = {DOMAIN: {"presence_coordinator": coord}}
-    dev = lambda uid: MagicMock(identifiers={(DOMAIN, uid)})
-    assert asyncio.run(pkg.async_remove_config_entry_device(hass, MagicMock(), dev("ps_gone"))) is True
-    assert asyncio.run(pkg.async_remove_config_entry_device(hass, MagicMock(), dev("ps_live"))) is False
-    from custom_components.padspan_ha.const import DATA_SETTINGS
     from types import SimpleNamespace
+    from homeassistant.helpers import entity_platform as ep, entity_registry as er
+    from custom_components.padspan_ha.device_registry import key_padspan_id
+    on = {"keys": ["device_tracker.keys", "sensor.keys_area"], "gone": ["sensor.old_area"],
+          "box": ["sensor.box_area"], "second": ["sensor.box_area_2"]}
+    monkeypatch.setattr(er, "async_get", lambda h: "the registry", raising=False)
+    monkeypatch.setattr(er, "async_entries_for_device",
+                        lambda reg, did: [SimpleNamespace(entity_id=e) for e in on.get(did, [])], raising=False)
+    monkeypatch.setattr(ep, "async_get_platforms", lambda h, d: [
+        SimpleNamespace(entities={"device_tracker.keys": 0}), SimpleNamespace(entities={"sensor.box_area": 0})],
+        raising=False)
+    hass = MagicMock()
+    hass.data = {DOMAIN: {}}
+    dev = lambda did, uid: MagicMock(id=did, identifiers={(DOMAIN, uid)})
+    assert asyncio.run(pkg.async_remove_config_entry_device(hass, MagicMock(), dev("gone", "ps_gone"))) is True
+    assert asyncio.run(pkg.async_remove_config_entry_device(hass, MagicMock(), dev("keys", "ps_live"))) is False
+    worked = dev("box", key_padspan_id("ibeacon:u:1:2"))
+    assert asyncio.run(pkg.async_remove_config_entry_device(hass, MagicMock(), worked)) is False
+    assert asyncio.run(pkg.async_remove_config_entry_device(hass, MagicMock(), dev("second", "ps_live__2"))) is True
+    # A labelled device none of whose entities runs (all disabled, or the entry not loaded) is refused too, by the ids
+    # its entities and device go by: its PadSpan ID, the one worked out from a phone's IRK, a key, its address.
+    coord = MagicMock()
+    coord.data = {"ble:AA": {"user_label": "Keys", "padspan_id": "ps_keys", "address": "AA"},
+                  "irk:" + "ab" * 16: {"user_label": "Phone", "kind": "private_ble"}}
+    hass.data[DOMAIN]["presence_coordinator"] = coord
+    for did, uid in (("d1", "ps_keys"), ("d2", key_padspan_id("irk:" + "ab" * 16)), ("d3", "AA"), ("d4", "ble:AA")):
+        assert asyncio.run(pkg.async_remove_config_entry_device(hass, MagicMock(), dev(did, uid))) is False, uid
+    assert asyncio.run(pkg.async_remove_config_entry_device(hass, MagicMock(), dev("d5", "ps_gone"))) is True
+    hass.data[DOMAIN].pop("presence_coordinator")
+    from custom_components.padspan_ha.const import DATA_SETTINGS
     hass.data[DOMAIN][DATA_SETTINGS] = SimpleNamespace(data={"ha_entity_occupancy_enabled": True})
-    assert asyncio.run(pkg.async_remove_config_entry_device(hass, MagicMock(), dev("padspan_occupancy"))) is False
+    assert asyncio.run(pkg.async_remove_config_entry_device(hass, MagicMock(), dev("o", "padspan_occupancy"))) is False
     hass.data[DOMAIN][DATA_SETTINGS] = SimpleNamespace(data={"ha_entity_occupancy_enabled": False})
-    assert asyncio.run(pkg.async_remove_config_entry_device(hass, MagicMock(), dev("padspan_occupancy"))) is True
+    assert asyncio.run(pkg.async_remove_config_entry_device(hass, MagicMock(), dev("o", "padspan_occupancy"))) is True
 
 
 def test_forensics_keeps_a_frequent_visitor_for_the_whole_retention():

@@ -90,6 +90,25 @@ Ein Browser, der noch die alte Version ausführt, sagt das in einer Leiste oben,
 Ein Wandbildschirm, der mit `?kiosk=1` geöffnet wurde, lädt sich nach einem Update einmal selbst
 neu, wenn ihn zwei Minuten lang niemand berührt hat, damit er nie alten Code weiterlaufen lässt.
 
+### Zurück zu einer älteren Version
+
+PadSpan benennt die Entitäten eines Handys, das über seinen privaten Schlüssel (seinen IRK)
+hinzugefügt wurde, nach der PadSpan-ID des Handys, nie nach diesem Schlüssel: Home Assistant zeigt
+diese verborgenen eindeutigen IDs allen, die angemeldet sind. Ältere Versionen benannten sie nach dem
+Schlüssel. Der erste Start nach dem Update benennt sie um; ihre Entitäts-IDs, Namen, Symbole,
+Bereiche und ihr Verlauf bleiben, wie sie sind. Nur die privaten Schlüssel von Handys ändern sich:
+Die UUID eines iBeacons und eine Bluetooth-Adresse bleiben in den IDs, wie sie waren, denn das Gerät
+sendet sie offen aus; die Entitäten aller anderen Geräte bleiben also unberührt.
+
+Eine ältere Version, wieder installiert, kennt die neuen Namen eines Handys nicht. Für ein Handy, das
+über seinen privaten Schlüssel hinzugefügt wurde, legt sie einen zweiten Satz Entitäten an, mit `_2`
+hinter ihren Entitäts-IDs, und die Entitäten des Handys, die deine Automationen nutzen, bleiben nicht
+verfügbar, bis du wieder aktualisierst. Sie kann auch ein zweites Home-Assistant-Gerät für das Handy
+anlegen, mit den `_2`-Entitäten darauf. Nach dem nächsten Update gehören die ersten wieder zum Handy;
+die mit `_2` bleiben nicht verfügbar, PadSpan stellt sie nicht mehr bereit, und das zweite Gerät trägt
+die PadSpan-ID des Handys mit `__2` dahinter. Die `_2`-Entitäten kannst du unter **Einstellungen →
+Geräte & Dienste → Entitäten** löschen, das zweite Gerät unter **Geräte**.
+
 ### PadSpans eigener Update-Hinweis
 
 Einmal am Tag fragt PadSpan bei `padspan.traks.ca` nach, ob es eine neuere stabile Version gibt. Die

@@ -596,6 +596,71 @@ await tryCase("heal: a download asked for again keeps the panel's language", asy
     localStorage.removeItem(PICK("atlas"));
   }
 });
+await tryCase("heal: a panel file that failed is asked for again under the 3D view's own address, so a retry heals it", async () => {
+  // The review's C2: a retry asks for the panel's files under the page's stamp, so one of those that failed stayed
+  // failed, and the 3D view that needs it never came back. Each the page may not hold yet is asked for again under
+  // the 3D file's own address (its &retry=n) when the page's failed: the only copy then.
+  NodeCls.prototype.getContext = glWorks;
+  localStorage.setItem(PICK("atlas"), "1"); localStorage.removeItem(FAILED); sessionStorage.removeItem(FAILED);
+  const build = "?page=heal6";
+  const healed = ["i18n", "atlas_screen", "iso_motion", "room_spot", "door_types", "outdoor_space"];
+  failLoad = new RegExp(`/views/(${healed.join("|")})\\.js\\?page=heal6$`);   // the page's address of each, for good
+  try {
+    const M = await reload(build), t0 = realNow();
+    cardAt(t0, 0, { house3d: H3(true, "atlas"), M });
+    await waitFor(() => loaded.some(u => u.endsWith("/views/live_aboard.js" + build)));
+    await sleep(30);
+    cardAt(t0, 0, { house3d: H3(true, "atlas"), M });
+    const x = cardAt(t0, 31000, { house3d: H3(true, "atlas"), M });
+    const shown = await waitFor(() => shows3d(x));
+    const root = pathToFileURL(join(WWW, "x")).href.slice(0, -1);
+    const again = loaded.filter(u => u.includes(build + "&retry=1")).map(u => u.slice(root.length).split("?")[0]);
+    check("heal: a panel file that failed is asked for again under the 3D view's own address, so a retry heals it",
+      shown && healed.every(f => again.includes(`views/${f}.js`))
+      // The panel's files that loaded keep their one copy.
+      && !again.some(f => ["views/lights_map.js", "views/dialog_keys.js", "views/iso_lights.js", "views/light_codes.js",
+        "views/editions.js", "views/ui_error.js"].includes(f)), { shown, again });
+    mapBtn(x.c).click();
+  } finally {
+    failLoad = null;
+    NodeCls.prototype.getContext = realGetContext;
+    localStorage.removeItem(PICK("atlas"));
+  }
+});
+await tryCase("heal: a panel file healed asks for the panel's other files under the page's stamp, so it keeps the panel's language", async () => {
+  // The re-review's B2: atlas_screen.js healed (asked for again under &retry=n, its page copy failed) passed that
+  // address on, so it ran a second i18n.js of its own that never got the panel's language. It asks for the panel's
+  // files as a 3D file does now: under the page's stamp, under its own address only if that failed.
+  NodeCls.prototype.getContext = glWorks;
+  localStorage.setItem(PICK("atlas"), "1"); localStorage.removeItem(FAILED); sessionStorage.removeItem(FAILED);
+  const build = "?page=heal7";
+  const I18N = await import(pathToFileURL(join(WWW, "views", "i18n.js")).href + build);
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ "Live Aboard": "Live an Bord" }) });
+  failLoad = /\/views\/atlas_screen\.js\?page=heal7$/;
+  try {
+    await I18N.useLanguage({ language: "de" }, ["aboard"]);
+    const M = await reload(build), t0 = realNow();
+    cardAt(t0, 0, { house3d: H3(true, "atlas"), M });
+    await waitFor(() => loaded.some(u => u.endsWith("/views/live_aboard.js" + build)));
+    await sleep(30);
+    cardAt(t0, 0, { house3d: H3(true, "atlas"), M });
+    const x = cardAt(t0, 31000, { house3d: H3(true, "atlas"), M });
+    const shown = await waitFor(() => shows3d(x));
+    const root = pathToFileURL(join(WWW, "x")).href.slice(0, -1);
+    const again = loaded.filter(u => u.includes(build + "&retry=1")).map(u => u.slice(root.length).split("?")[0]);
+    check("heal: a panel file healed asks for the panel's other files under the page's stamp, so it keeps the panel's language",
+      shown && again.includes("views/atlas_screen.js") && !again.includes("views/i18n.js") && I18N.currentLanguage() === "de",
+      { shown, again, language: I18N.currentLanguage() });
+    mapBtn(x.c).click();
+  } finally {
+    failLoad = null;
+    globalThis.fetch = realFetch;
+    await I18N.useLanguage({ language: "en" }, []);
+    NodeCls.prototype.getContext = realGetContext;
+    localStorage.removeItem(PICK("atlas"));
+  }
+});
 await tryCase("heal: a lost context waits; never given back, the flat Atlas, then the view made afresh on a later poll, starting on Low", async () => {
   NodeCls.prototype.getContext = glWorks;
   sent.length = 0;
@@ -641,9 +706,12 @@ await tryCase("heal: a lost context waits; never given back, the flat Atlas, the
     && sent.filter(n => n === "house3d_context_restored").length === 1,
     { lostLate, lighter: sessionStorage.getItem("padspan_la3d_lighter"), failed: fresh.failed, lost: fresh._state().lost, sent: [...sent] });
   // The view made afresh by the try draws its frames and picks its quality: the try counted as one that worked.
+  // One time per frame for every callback, as a browser gives them (and drawUntil): each its own, a view drawn
+  // alongside made each frame look longer, and whether this passed hung on the cases before it.
   let at = 0;
   for (let i = 0; i < 80 && !sent.includes("house3d_retry:context_lost:ok"); i++) {
-    for (const fn of rafQueue.splice(0, rafQueue.length).filter(Boolean)) fn(at += 16);
+    at += 16;
+    for (const fn of rafQueue.splice(0, rafQueue.length).filter(Boolean)) fn(at);
     await sleep(0);
   }
   check("heal: a try after a lost context that draws again is counted as one that worked",
@@ -710,37 +778,6 @@ await tryCase("heal: a wall that stays too slow gets three tries a page load; on
     && JSON.stringify(out.lasts) === JSON.stringify({ tries: [true, true, true], after: [false, true] }), out);
   NodeCls.prototype.getContext = realGetContext;
   localStorage.removeItem(PICK("atlas")); sessionStorage.removeItem(FAILED);
-});
-await tryCase("heal: a panel file that failed is asked for again under the 3D view's own address, so a retry heals it", async () => {
-  // The review's C2: a retry asks for the panel's files under the page's stamp, so one of those that failed stayed
-  // failed, and the 3D view that needs it never came back. Each the page may not hold yet is asked for again under
-  // the 3D file's own address (its &retry=n) when the page's failed: the only copy then.
-  NodeCls.prototype.getContext = glWorks;
-  localStorage.setItem(PICK("atlas"), "1"); localStorage.removeItem(FAILED); sessionStorage.removeItem(FAILED);
-  const build = "?page=heal6";
-  const healed = ["i18n", "atlas_screen", "iso_motion", "room_spot", "door_types", "outdoor_space"];
-  failLoad = new RegExp(`/views/(${healed.join("|")})\\.js\\?page=heal6$`);   // the page's address of each, for good
-  try {
-    const M = await reload(build), t0 = realNow();
-    cardAt(t0, 0, { house3d: H3(true, "atlas"), M });
-    await waitFor(() => loaded.some(u => u.endsWith("/views/live_aboard.js" + build)));
-    await sleep(30);
-    cardAt(t0, 0, { house3d: H3(true, "atlas"), M });
-    const x = cardAt(t0, 31000, { house3d: H3(true, "atlas"), M });
-    const shown = await waitFor(() => shows3d(x));
-    const root = pathToFileURL(join(WWW, "x")).href.slice(0, -1);
-    const again = loaded.filter(u => u.includes(build + "&retry=1")).map(u => u.slice(root.length).split("?")[0]);
-    check("heal: a panel file that failed is asked for again under the 3D view's own address, so a retry heals it",
-      shown && healed.every(f => again.includes(`views/${f}.js`))
-      // The panel's files that loaded keep their one copy.
-      && !again.some(f => ["views/lights_map.js", "views/dialog_keys.js", "views/iso_lights.js", "views/light_codes.js",
-        "views/editions.js", "views/ui_error.js"].includes(f)), { shown, again });
-    mapBtn(x.c).click();
-  } finally {
-    failLoad = null;
-    NodeCls.prototype.getContext = realGetContext;
-    localStorage.removeItem(PICK("atlas"));
-  }
 });
 await tryCase("pending: a 3D view still loading never mounts on a card from before the feature went off", async () => {
   // Its GL throws, so a mount anywhere would be counted as an error.

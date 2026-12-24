@@ -237,63 +237,131 @@ _CAL_NAMES = {"cal", "cal_store", "_cal"}
 _CAL_WORDS = _CAL_NAMES | {"DATA_CALIBRATION", "_get_cal_store", "CALIBRATION_STORE_KEY"}
 
 
+def _fns(node, qual=""):
+    """(qualified name, node) of every function in a module, methods as "Class.method"."""
+    import ast
+    for ch in ast.iter_child_nodes(node):
+        if isinstance(ch, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            q = f"{qual}.{ch.name}" if qual else ch.name
+            if not isinstance(ch, ast.ClassDef):
+                yield q, ch
+            yield from _fns(ch, q)
+        else:
+            yield from _fns(ch, qual)
+
+
+def _modules() -> dict[str, object]:
+    """Every module of the integration but calibration_store.py, parsed: {file name: tree}."""
+    import ast
+    return {path.name: ast.parse(path.read_text(encoding="utf-8")) for path in sorted(_CC.glob("*.py"))
+            if path.name != "calibration_store.py"}
+
+
+def _callee(n, file: str, qual: str, imports: tuple[dict, dict]) -> tuple[str, str] | None:
+    """The function a call names, as (file name, qualified name): one of this module's own functions by its name or a
+    method of the same class through self, another module's through its module or the name it was imported as."""
+    import ast
+    mods, names = imports
+    f = n.func
+    if isinstance(f, ast.Name):
+        return (f"{names[f.id][0]}.py", names[f.id][1]) if f.id in names else (file, f.id)
+    if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name):
+        if f.value.id in mods:
+            return f"{mods[f.value.id]}.py", f.attr
+        if f.value.id == "self" and "." in qual:
+            return file, f"{qual.rsplit('.', 1)[0]}.{f.attr}"
+    return None
+
+
+def _imports(tree) -> tuple[dict, dict]:
+    """A module's imports of the integration's own: ({alias: module}, {name: (module, function)})."""
+    import ast
+    mods, names = {}, {}
+    for n in ast.walk(tree):
+        if isinstance(n, ast.ImportFrom) and n.level == 1:
+            for a in n.names:
+                if n.module is None:
+                    mods[a.asname or a.name] = a.name
+                else:
+                    names[a.asname or a.name] = (n.module, a.name)
+    return mods, names
+
+
 def _changers() -> dict[str, int]:
     """Every place outside calibration_store.py that changes stored calibration points, as "file.py:function:what":
-    a call of one of the store's writers (what: its name), or a function that writes the store's data itself or saves a
-    store other than its own where calibration is at hand (what: "direct")."""
+    a call of one of the store's writers (what: its name); a function that writes the store's data itself, saves a
+    store other than its own where calibration is at hand, or opens a Store of its own and saves it where calibration
+    is at hand (a restore, a factory reset) (what: "direct"); and every caller of a place that leaves its backup to its
+    caller (CS.CALLER), up to a place that says how it is kept safe (what: "module.function" it calls)."""
     import ast
-    writers, sites = _store_writers(), {}
-
-    def fns(node, qual):
-        for ch in ast.iter_child_nodes(node):
-            if isinstance(ch, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                q = f"{qual}.{ch.name}" if qual else ch.name
-                if not isinstance(ch, ast.ClassDef):
-                    yield q, ch
-                yield from fns(ch, q)
-            else:
-                yield from fns(ch, qual)
-    for path in sorted(_CC.glob("*.py")):
-        if path.name == "calibration_store.py":
-            continue
-        for q, f in fns(ast.parse(path.read_text(encoding="utf-8")), ""):
+    writers, sites, mods = _store_writers(), {}, _modules()
+    for file, tree in mods.items():
+        for q, f in _fns(tree):
             nodes = _own(f)
             for n in nodes:
                 if isinstance(n, ast.Call):
                     name = n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", None)
                     if name in writers:
-                        sites.setdefault(f"{path.name}:{q}:{name}", n.lineno)
+                        sites.setdefault(f"{file}:{q}:{name}", n.lineno)
             words = {n.id for n in nodes if isinstance(n, ast.Name)} | {n.value for n in nodes if isinstance(n, ast.Constant) and n.value == "cal"}
-            saves = any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "async_save"
-                        and isinstance(n.func.value, ast.Attribute) and n.func.value.attr == "store"
-                        and ast.unparse(n.func.value.value) != "self" for n in nodes)
+            saved = {ast.unparse(n.func.value) for n in nodes if isinstance(n, ast.Call)
+                     and isinstance(n.func, ast.Attribute) and n.func.attr == "async_save"}
+            saves = any(s.endswith(".store") and s != "self.store" for s in saved)
+            opened = {ast.unparse(t) for n in nodes if isinstance(n, ast.Assign) and isinstance(n.value, ast.Call)
+                      and (getattr(n.value.func, "id", None) or getattr(n.value.func, "attr", None)) in ("Store", "_St")
+                      for t in n.targets}
             targets = [ast.unparse(t) for n in nodes if isinstance(n, (ast.Assign, ast.AugAssign))
                        for t in (n.targets if isinstance(n, ast.Assign) else [n.target])]
-            if (saves and words & _CAL_WORDS) or any(t.split(".")[0] in _CAL_NAMES and ".data" in t for t in targets):
-                sites.setdefault(f"{path.name}:{q}:direct", f.lineno)
+            if ((saves or opened & saved) and words & _CAL_WORDS) or any(
+                    t.split(".")[0] in _CAL_NAMES and ".data" in t for t in targets):
+                sites.setdefault(f"{file}:{q}:direct", f.lineno)
+    # The callers of a place that leaves its backup to them, walked up until a place says how it is kept safe.
+    done: set[tuple[str, str]] = set()
+    while todo := {(k.split(":")[0], k.split(":")[1]) for k in sites
+                   if CS.CHANGERS.get(k, ("",))[0] == CS.CALLER} - done:
+        done |= todo
+        for file, tree in mods.items():
+            imports = _imports(tree)
+            for q, f in _fns(tree):
+                for n in _own(f):
+                    if isinstance(n, ast.Call) and (to := _callee(n, file, q, imports)) in todo and (file, q) != to:
+                        sites.setdefault(f"{file}:{q}:{to[0][:-3]}.{to[1]}", n.lineno)
     return sites
 
 
 def test_every_place_that_changes_points_is_in_the_table_and_says_how_it_is_kept_safe():
-    """Walked from the code, not typed by hand: every caller of the store's writers and every direct write is in
-    CalibrationStore.CHANGERS, as the one way, a backup first by a route it names, the owner's single delete, no
-    backup needed (with why), or no backup by the owner's decision pending. A new one in neither fails here."""
+    """Walked from the code, not typed by hand: every caller of the store's writers, every direct write and every
+    caller of a place that leaves its backup to its caller is in CalibrationStore.CHANGERS, as the one way, a backup
+    first by a route it names, by its caller (each caller then a line of its own), the owner's single delete, all of
+    calibration replaced or erased, no backup needed (with why), or no backup by the owner's decision pending. A new
+    one in neither fails here."""
     sites = _changers()
     assert len(sites) > 40 and {"async_delete_points", "async_move_points", "async_clear_map"} <= _store_writers()
     assert set(sites) - set(CS.CHANGERS) == set(), "a new place changes calibration points: say in CS.CHANGERS how"
     assert set(CS.CHANGERS) - set(sites) == set(), "listed in CS.CHANGERS but no longer in the code"
     for key, (kind, why) in CS.CHANGERS.items():
-        assert kind in (CS.ONE_WAY, CS.BACKUP, CS.SINGLE, CS.NONE, CS.PENDING) and why.strip(), key
+        assert kind in (CS.ONE_WAY, CS.BACKUP, CS.CALLER, CS.SINGLE, CS.WHOLE, CS.NONE, CS.PENDING) and why.strip(), key
         what = key.rsplit(":", 1)[1]
         assert (kind == CS.ONE_WAY) == (what in ("async_change_points", "async_undo_change")), key
-        if kind == CS.BACKUP and not why.startswith("by its caller"):
+        if kind == CS.BACKUP:
             src = (_CC / key.split(":")[0]).read_text(encoding="utf-8")
             assert any(r in src for r in ("async_backup_first", "_auto_backup", "_backup(")), key
+    # A place that leaves its backup to its caller has its callers walked: each is a line of the table.
+    for key in (k for k, (kind, _) in CS.CHANGERS.items() if kind == CS.CALLER):
+        file, fn = key.split(":")[:2]
+        assert any(k.endswith(f":{file[:-3]}.{fn}") for k in sites), f"{key}: no caller found"
     assert {k for k, (kind, _) in CS.CHANGERS.items() if kind == CS.SINGLE} == {
         "ws_calibration.py:ws_calibration_delete_point:async_delete_point"}
-    # The owner's to decide (the review of 2026-12-22): deleting a map, and a robovac clean's Undo. No more, silently.
+    # The review of 2026-12-23 (C2): a restore and a factory reset change every point with no backup, as before.
+    assert {k for k, (kind, _) in CS.CHANGERS.items() if kind == CS.WHOLE} == {
+        "ws_backup.py:ws_store_backup_restore:direct", "ws_factory_reset.py:ws_factory_reset:direct"}
+    # The owner's to decide (the reviews of 2026-12-22 and 12-23): deleting a map, and a robovac clean's Undo with
+    # the clean's points found bad that go out its way as it cleans. No more, silently.
     assert {k for k, (kind, _) in CS.CHANGERS.items() if kind == CS.PENDING} == {
-        "ws_maps.py:ws_maps_delete:async_clear_map", "vacuum_use.py:async_take_out:async_delete_points"}
+        "ws_maps.py:ws_maps_delete:async_clear_map",
+        "robot_beacon.py:BeaconEngine._undo_points:vacuum_use.async_take_out",
+        "vacuum_run.py:RunEngine.async_undo:vacuum_use.async_take_out",
+        "robot_beacon.py:BeaconEngine._take_back:vacuum_use.async_take_out"}
 
 
 # ── The writers that changed points by a press with no backup at all (found while listing every writer) ────────────

@@ -35,7 +35,7 @@ from unittest.mock import MagicMock, patch
 
 import voluptuous as vol
 
-from custom_components.padspan_ha import guest_tags, perf_sampler, tell, vacation_mode
+from custom_components.padspan_ha import entity_attributes, guest_tags, perf_sampler, tell, vacation_mode
 from custom_components.padspan_ha import telemetry as T
 from custom_components.padspan_ha import ws_settings as WS
 from custom_components.padspan_ha.calibration_store import CalibrationStore
@@ -320,6 +320,7 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
     "room_audio_limits": one({"media_player.denon_zone_2": 0.456, "media_player.c4_office": 1, "media_player.kitchen": 0.05,
                               "media_player.den": True, "light.kitchen": 0.5, "media_player.loud": "0.5"}),
     "enhanced_security": BOOL,
+    "enhanced_security_ask": [("kept on", "kept"), ("turned off", "off")],
     "forensics_enabled": BOOL,
     "license_tier_override": one("Bright"),
     "bright_reveal_presence": BOOL,
@@ -364,6 +365,13 @@ FROM_OTHER_SETTINGS: dict[str, list[tuple[str, Any, dict[str, Any]]]] = {
     "purpose": [("answered on a new install's first run", ["presence"], {"purpose_ask": "due"}),
                 ("answered in Settings after a skip", ["plan"], {"purpose_ask": "skipped"})],
     "purpose_ask": [("skipped on a new install's first run", "skipped", {"purpose_ask": "due"})],
+    # Enhanced security turned on by a first run of 0.38.270 to 0.38.367: the one question, and the switch itself.
+    "enhanced_security_ask": [("kept on, the question due", "kept", {"enhanced_security": True, "enhanced_security_ask": "due"}),
+                              ("turned off, the question due", "off", {"enhanced_security": True, "enhanced_security_ask": "due"})],
+    "enhanced_security": [("off in Settings, the question due", False,
+                           {"enhanced_security": True, "enhanced_security_ask": "due"}),
+                          ("on again, a change recorded before", True,
+                           {"enhanced_security_presses": [{"at": 1_789_000_000, "on": False, "by": "settings"}]})],
     "locate_self_key": [("with PadSpan Pro", _PHONE, _PRO)],
     "forensics_enabled": [("on, with PadSpan Pro", True, _PRO)],
     "followed_addrs": [("one unfollowed", [_PHONE], {"followed_addrs": [_PHONE, _TAG]})],
@@ -642,6 +650,7 @@ def _watched(box: dict[str, list[str]]) -> Iterator[None]:
             (vacation_mode, "refresh_status", note("Vacation Mode status entity re-read")),
             (guest_tags, "refresh", note("guest tags re-read")),
             (tell, "async_clear", note_async("Tell a person: what waited deleted")),
+            (entity_attributes, "rewrite_all", note("PadSpan's entities written again")),
             (WS, "entity_registry", fake_registry),
             (WS, "_invalidate_snapshot_cache", _invalidate),
             (WS, "get_bluetooth_live", lambda _hass: live),

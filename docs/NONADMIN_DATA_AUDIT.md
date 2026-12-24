@@ -284,27 +284,44 @@ script or automation a member starts runs as that member, so it is refused too w
   Assistant lists tags to every signed-in user. The tag id is what automations trigger on, so it is
   the same however the device came to be followed, and the trim does not change it: with the switch
   on, a member's Follow (by stand-in) still puts the real key there. Turn room-change tags off where
-  that matters; this goes with the pending decision on entity attributes.
-- **Entity attributes.** The room sensors and trackers PadSpan makes for a labelled device are
-  Home Assistant entities, and their attributes include `address`, `rssi`, `sources` (each
-  receiver's reading), `all_addresses`, `ibeacon_uuid`; each per-scanner distance sensor's state is a
-  distance. Home Assistant shows entity attributes to every signed-in user. Trimming them would change
-  them for administrators and automations too, so this change leaves them; it is a decision for the
-  owner.
+  that matters; it is outside the switch, like the entity ids below.
+- **Entity attributes: under the switch since 2026-12-22 (the owner's choice).** Home Assistant shows
+  every entity's attributes to every signed-in user, so with the switch on each PadSpan entity carries
+  only the attributes its class lists as safe for anyone (`entity_attributes.shown_to_everyone`, a
+  list of what may pass; an attribute added later is left out until it is listed, and
+  tests/test_entity_attributes_secure.py fails until it is). For everyone, administrators and
+  automations too: the area sensor leaves out `address`, `padspan_id`, `rssi`, `sources`,
+  `ibeacon_uuid`, `ibeacon_major`, `ibeacon_minor`, `all_addresses` and `room_reason`'s `positioning`
+  and `top_room_scores`; the distance sensor `rssi` and `tx_power`; the per-receiver distance sensor
+  `scanner` and `rssi`; the tracker `address`, `padspan_id` and `rssi`. The states stay, a
+  per-receiver distance sensor's distance among them. With the switch off every attribute is as
+  before. Chapter 14 of the manual has the column, made from the same lists.
 - **Entity ids.** A per-receiver distance sensor is named `Distance <receiver source>`
   (`sensor.py`, `PadSpanScannerDistanceSensor.name`), so Home Assistant makes its entity id from the
   receiver's MAC (`sensor.<device>_distance_aa_bb_cc_dd_ee_ff`). Home Assistant shows entity ids to
   every signed-in user, and the panel needs them as they are to read states, so the trim leaves them.
   Home Assistant's device registry, which every signed-in user can read too, holds the receivers'
-  and PadSpan devices' `connections` (their MACs) and `serial_number`. Both go with the pending
-  decision on entity attributes, and so do these, each visible in Home Assistant itself to every
+  and PadSpan devices' `connections` (their MACs) and `serial_number` (the PadSpan ID). The entity
+  ids, the names behind them and the device registry are outside the switch, and the Settings card
+  says so; so are these, each visible in Home Assistant itself to every
   signed-in user, and each sent as it is in PadSpan's answers too, since the panel reads Home
   Assistant by them:
   - `linked_entities`: a device's Home Assistant entity ids; Bermuda's spell the device's MAC;
   - `device.device_id`: the Home Assistant device a PadSpan object belongs to (its registry entry has
     the connections above);
   - a Companion App phone's `entity_id`, whose state is its BLE Transmitter id (`UUID-major-minor`);
-  - the entity registry's `unique_id`s for an IRK phone's entities (`padspan_ha__irk_<hex>__tracker`).
+  - the entity registry's `unique_id`s and the devices' identifiers for an iBeacon (its UUID) and a
+    device known by its address (its MAC), which the device broadcasts openly.
+
+  A phone's IRK is no longer in a `unique_id` or a device identifier: in every house, whatever the
+  switch, a phone added by its key goes by its PadSpan ID there (entity_identity.MOVED_KINDS, IRKs only;
+  move_to_padspan_ids renamed the ones an older version made from the key,
+  `padspan_ha__irk_<hex>__tracker` among them; a start whose device list cannot be loaded keeps those for
+  that start). Home Assistant keeps each renamed entity's old unique_id in its entity registry file as
+  `previous_unique_id`, an IRK phone's with the IRK in it: no user is sent it, but it is in Home
+  Assistant's backups. With Room-change tag events on, each tag's id is made
+  from the device's key (tag_integration._sanitize_tag_id), and Home Assistant's Tags list shows it to
+  every signed-in user, a phone's IRK too.
 - **Receiver names.** A receiver named the Shelly way, `shellyplus1pm-a8032abcdef0`, carries its own
   MAC in the name with neither separators nor a colon before it, so the trim leaves that name as it
   is (a receiver's MAC, not a person's device); the same MAC written with colons beside it is hidden.

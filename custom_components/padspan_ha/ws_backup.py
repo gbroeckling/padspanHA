@@ -10,6 +10,7 @@ Split out of websocket.py; registration stays there.
 from __future__ import annotations
 
 import contextlib
+import time
 import logging
 import asyncio
 from pathlib import Path
@@ -424,6 +425,8 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
     selected_keys = msg.get("store_keys")  # None = restore all
     restored = 0
     wled_touched = False
+    from .ws_common import enhanced_security_on  # noqa: PLC0415
+    secure_before = enhanced_security_on(hass)
 
     # ── Maps and Model are ONE fact in two files ─────────────────────────
     #
@@ -620,6 +623,10 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
                             # a backup taken on a new install's first day must not ask an older one.
                             from .settings_store import purpose_ask_kept
                             data["purpose_ask"] = purpose_ask_kept(store_obj.data or {}, data)
+                            # Enhanced security's record of changes and its one question are this install's too; a
+                            # switch the backup turns on or off is recorded as the restore's (security_record_kept).
+                            from .settings_store import security_record_kept
+                            data.update(security_record_kept(store_obj.data or {}, data, "restore", time.time()))
                             # And the feature tips' ranking is today's too (update_check._keep_tips).
                             data["server_tips_rank"] = (store_obj.data or {}).get("server_tips_rank") or []
                             # Nor bring back the trial milestone card, or restart
@@ -714,6 +721,9 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
         # What a backup has on an iBeacon id several beacons send goes to the beacon it belongs to, as it did here.
         from .shared_beacons import after_restore  # noqa: PLC0415
         after_restore(hass)
+        # Enhanced security switched by the settings restored: every PadSpan entity shows it at once, as for a press.
+        from . import entity_attributes  # noqa: PLC0415
+        entity_attributes.rewrite_if_switched(hass, secure_before)
 
     if wled_touched:
         # The hold / reconnect / team-follow listener tracks the restored

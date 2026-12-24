@@ -66,7 +66,7 @@ def test_the_line_module_imports_nothing_but_i18n_and_names_no_command():
     """robovac_beacon_line.js is loaded by the card, the Atlas card and the §17 renderer: it stays small and sends
     through whoever draws it (contracts §21.9.2)."""
     src = _code(_src("robovac_beacon_line.js"))
-    imports = re.findall(r"import\(`\./([a-z0-9_]+\.js)", src)
+    imports = re.findall(r"(?<!=> )import\(`\./([a-z0-9_]+\.js)", src)
     assert imports == ["i18n.js"], imports
     assert "\nimport " not in src and "type:" not in src and "padspan_ha/" not in src
     assert "fetch(" not in src and "callWS" not in src
@@ -85,8 +85,8 @@ def test_the_block_calls_exactly_its_commands():
     assert "fetch(" not in src and "callWS" not in src and "padspan_ha/" not in src and "/api/" not in src
     # Its only imports: its words, its line module and its tightening (robovac_tighten.js, 2026-11-29), each with the
     # view's own ?v= stamp.
-    assert re.findall(r"import\(`\./([a-z0-9_]+\.js)", src) == ["i18n.js", "robovac_beacon_line.js", "robovac_tighten.js"]
-    assert "const L = await import(`./robovac_beacon_line.js${new URL(import.meta.url).search}`);" in src
+    assert re.findall(r"(?<!=> )import\(`\./([a-z0-9_]+\.js)", src) == ["i18n.js", "robovac_beacon_line.js", "robovac_tighten.js"]
+    assert "const L = await import(`./robovac_beacon_line.js${_shared}`)\n  .catch(() => import(`./robovac_beacon_line.js${new URL(import.meta.url).search}`));" in src
     # The SVG is made as a string, and every name that goes into it is escaped.
     assert "createElementNS" not in src and "svg.innerHTML = mapSvg(res);" in src and "${esc(o.room)}" in src
     # The mop setting is stored by the server but not drawn in this beta (contracts §21.3.1, §21.13 item 9).
@@ -95,8 +95,8 @@ def test_the_block_calls_exactly_its_commands():
 
 def test_the_card_has_exactly_its_hooks():
     card = _src("robovac_card.js")
-    assert card.count("import(`./robovac_beacon") == 1 and card.count("B.") == 6
-    assert "const B = await import(`./robovac_beacon.js${new URL(import.meta.url).search}`).catch(() => null);" in card
+    assert len(re.findall(r"(?<!=> )import\(`\./robovac_beacon", card)) == 1 and card.count("B.") == 6
+    assert "const B = await import(`./robovac_beacon.js${_shared}`)\n  .catch(() => import(`./robovac_beacon.js${new URL(import.meta.url).search}`)).catch(() => null);" in card
     assert "      const bh = B && !s.derived ? B.headline(s.beacon) : null;\n" \
            "      const said = bh || (rs.status ? (STATUS[rs.status] ? STATUS[rs.status]() : rs.status) : t(\"Status unknown\"));" in card
     line = '      if (B && s.beacon && !s.derived) { const bl = B.statusLine(kit, s.beacon, { wall }); if (bl) sheet.appendChild(bl); }'

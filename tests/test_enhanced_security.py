@@ -469,10 +469,200 @@ def test_the_docs_and_the_switch_say_when_it_is_on():
 
     root = Path(__file__).resolve().parents[1]
     js = (root / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "views" / "settings.js").read_text(encoding="utf-8")
-    assert "Off until an administrator turns it on, a new install too." in js
+    # The card, exactly: a new install starts off, and the homes first set up while it started on are named.
+    assert "Off for a new install. A home first set up on PadSpan 0.38.270 to 0.38.367 (released from November 19, 2026) started with it on." in js
     assert "On for a new install" not in js
     for name, want in (("README.md", "off until an administrator turns it on, a new install too"),
                        ("docs/GETTING_STARTED.md", "It is off until an administrator turns it on, a new install too.")):
         p = root / name
         if p.exists() and not p.read_text(encoding="utf-8").startswith("# PadSpan Bright"):          # the Bright derivation carries neither
             assert want in p.read_text(encoding="utf-8"), name
+
+
+# ── turned on at setup: asked once, and every change recorded (the owner, 2026-12-22) ──────────────────────────────
+# PadSpan 0.38.270 to 0.38.367 turned the switch on at a new install's first run and recorded nothing. A home first set
+# up while one of them was out, still on, with no change recorded, is asked once; every change from now on is noted.
+
+def _setup_at(ts, **more):
+    return {"enhanced_security": True, "onboarding": {"setup_ts": ts}, **more}
+
+
+def test_the_question_is_due_only_in_a_home_its_first_run_turned_it_on_in():
+    from custom_components.padspan_ha.settings_store import SECURITY_SET_AT_SETUP
+    start, end = SECURITY_SET_AT_SETUP
+    inside = (start + end) / 2
+    assert _load(False, _setup_at(inside))[0]["enhanced_security_ask"] == "due"
+    assert _load(False, _setup_at(start))[0]["enhanced_security_ask"] == "due"
+    for stored in (_setup_at(start - 1),                                # set up before 0.38.270: someone turned it on
+                   _setup_at(end),                                      # set up on 0.38.368 or later: likewise
+                   {**_setup_at(inside), "enhanced_security": False},   # turned off since
+                   _setup_at(inside, enhanced_security_presses=[{"at": inside, "on": True, "by": "settings"}]),
+                   _setup_at(inside, enhanced_security_ask="kept"),     # answered already
+                   {"enhanced_security": True},                         # set up before setup_ts existed (0.38.165)
+                   _setup_at(True)):
+        assert _load(False, stored)[0]["enhanced_security_ask"] in ("", "kept"), stored
+
+
+def test_a_new_install_is_never_asked():
+    data, _saved = _load(True, None)
+    assert data["enhanced_security"] is False and data["enhanced_security_ask"] == "" and \
+        data["enhanced_security_presses"] == []
+
+
+def _due_house(on=True):
+    h = _house(on)
+    h.data[DOMAIN][DATA_SETTINGS].data.update(enhanced_security_ask="due")
+    return h
+
+
+def _answer(h, admin, **keys):
+    conn = _conn(admin)
+    _run(WS.ws_settings_set(h, conn, {"id": 1, **keys}))
+    return h.data[DOMAIN][DATA_SETTINGS].data, conn
+
+
+def test_keep_it_on_answers_for_good_and_is_recorded(monkeypatch):
+    monkeypatch.setattr("time.time", lambda: 1_798_000_000.0)
+    data, conn = _answer(_due_house(), True, enhanced_security_ask="kept")
+    conn.send_error.assert_not_called()
+    assert data["enhanced_security"] is True and data["enhanced_security_ask"] == "kept"
+    assert data["enhanced_security_presses"] == [{"at": 1_798_000_000, "on": True, "by": "card"}]
+
+
+def test_turn_it_off_turns_it_off_and_is_recorded(monkeypatch):
+    monkeypatch.setattr("time.time", lambda: 1_798_000_000.0)
+    data, conn = _answer(_due_house(), True, enhanced_security_ask="off")
+    conn.send_error.assert_not_called()
+    assert data["enhanced_security"] is False and data["enhanced_security_ask"] == "off"
+    assert data["enhanced_security_presses"] == [{"at": 1_798_000_000, "on": False, "by": "card"}]
+
+
+def test_an_answer_counts_only_while_the_question_is_due():
+    h = _due_house()
+    h.data[DOMAIN][DATA_SETTINGS].data.update(enhanced_security_ask="kept")
+    data, conn = _answer(h, True, enhanced_security_ask="off")
+    conn.send_error.assert_not_called()
+    assert data["enhanced_security"] is True and data["enhanced_security_ask"] == "kept"
+    assert not data.get("enhanced_security_presses")
+
+
+def test_only_an_admin_answers_it():
+    data, conn = _answer(_due_house(), False, enhanced_security_ask="off")
+    assert conn.send_error.call_args.args[1] == "unauthorized"
+    assert data["enhanced_security"] is True and data["enhanced_security_ask"] == "due"
+    assert not data.get("enhanced_security_presses")
+
+
+def test_every_change_in_settings_is_recorded_and_ends_the_question(monkeypatch):
+    monkeypatch.setattr("time.time", lambda: 1_798_000_000.0)
+    h = _due_house()
+    data, _ = _answer(h, True, enhanced_security=False)
+    assert data["enhanced_security_ask"] == "off"
+    assert data["enhanced_security_presses"] == [{"at": 1_798_000_000, "on": False, "by": "settings"}]
+    data, _ = _answer(h, True, enhanced_security=False)            # no change: nothing more recorded
+    assert len(data["enhanced_security_presses"]) == 1
+    data, _ = _answer(h, True, enhanced_security=True)
+    assert [p["on"] for p in data["enhanced_security_presses"]] == [False, True]
+    assert data["enhanced_security_ask"] == "off"                  # answered once: left as it was
+
+
+def test_the_record_keeps_the_last_twenty():
+    from custom_components.padspan_ha.settings_store import SECURITY_PRESSES_KEPT, security_pressed
+    data = {"enhanced_security": False, "enhanced_security_presses": []}
+    for i in range(SECURITY_PRESSES_KEPT + 5):
+        data.update(enhanced_security=not data["enhanced_security"],
+                    **security_pressed(data, not data["enhanced_security"], "settings", 1_798_000_000 + i))
+    assert len(data["enhanced_security_presses"]) == SECURITY_PRESSES_KEPT
+    assert data["enhanced_security_presses"][-1]["at"] == 1_798_000_000 + SECURITY_PRESSES_KEPT + 4
+
+
+def test_a_restore_or_a_reset_keeps_this_install_s_record_and_notes_its_change():
+    from custom_components.padspan_ha.settings_store import security_record_kept
+    live = {"enhanced_security": True, "enhanced_security_ask": "kept",
+            "enhanced_security_presses": [{"at": 1, "on": True, "by": "card"}]}
+    backup = {"enhanced_security": False, "enhanced_security_ask": "due", "enhanced_security_presses": []}
+    out = security_record_kept(live, backup, "restore", 1_798_000_000)
+    assert out == {"enhanced_security_ask": "kept", "enhanced_security_presses": [
+        {"at": 1, "on": True, "by": "card"}, {"at": 1_798_000_000, "on": False, "by": "restore"}]}
+    assert security_record_kept(live, {"enhanced_security": True}, "restore", 2)["enhanced_security_presses"] == \
+        live["enhanced_security_presses"]                          # the same switch: nothing new
+    reset = security_record_kept({**live, "enhanced_security_ask": "due"}, {"enhanced_security": False}, "reset", 3)
+    assert reset["enhanced_security_ask"] == "off" and reset["enhanced_security_presses"][-1]["by"] == "reset"
+    src = (_CC / "ws_backup.py").read_text(encoding="utf-8") + (_CC / "ws_factory_reset.py").read_text(encoding="utf-8")
+    assert 'security_record_kept(store_obj.data or {}, data, "restore"' in src
+    assert 'security_record_kept(_live, _reset, "reset"' in src
+
+
+def test_every_way_that_sets_the_switch_records_it():
+    """settings_set (the Settings card's switch and the question), a restore and a factory reset; no first run sets
+    it any more and no service does."""
+    import re
+    writers = sorted(p.name for p in _CC.glob("*.py")
+                     if re.search(r'["\']enhanced_security["\']\]?\s*(?:=[^=]|:)', p.read_text(encoding="utf-8"))
+                     and p.name not in ("settings_store.py", "telemetry.py", "ws_common.py"))
+    assert writers == ["ws_settings.py"], writers
+    src = (_CC / "ws_settings.py").read_text(encoding="utf-8")
+    assert 'payload.update(security_pressed(st.data, _on, "card" if _answer else "settings"' in src
+    store = (_CC / "settings_store.py").read_text(encoding="utf-8")
+    assert 'self.data["enhanced_security"] =' not in store, "a first run sets it again: record it as set at setup"
+
+
+def test_the_report_says_how_the_question_went_only_from_a_home_asked():
+    from custom_components.padspan_ha import telemetry as T
+    from custom_components.padspan_ha.settings_store import SECURITY_ASK_WORDS
+    assert SECURITY_ASK_WORDS == ("due", "kept", "off")
+    from tests.test_first_question import _report_hass
+    h = _report_hass()
+    for never in ("", None, "maybe", 3):
+        h.data[DOMAIN][DATA_SETTINGS].data["enhanced_security_ask"] = never
+        assert "security_ask" not in T.build_payload(h)["env"], never
+    for word in SECURITY_ASK_WORDS:
+        h.data[DOMAIN][DATA_SETTINGS].data["enhanced_security_ask"] = word
+        payload = T.build_payload(h)
+        T.assert_shareable(payload)
+        assert payload["env"]["security_ask"] == word
+    payload["env"]["security_ask"] = "my neighbour"
+    with pytest.raises(ValueError):
+        T.assert_shareable(payload)
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("telemetry_summary", _CC.parents[1] / "server" / "telemetry_summary.py")
+    summary = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(summary)
+    latest = {"a": {"env": {"security_ask": "kept"}, "features": {"enhanced_security": True}},
+              "b": {"env": {"security_ask": "off"}}, "c": {"env": {"security_ask": "due"}, "features": {"enhanced_security": True}},
+              "d": {"env": {}, "features": {"enhanced_security": True}}}
+    assert summary.security_ask_section(latest) == [
+        "Enhanced security turned on at setup (3 installs asked; on in 3 installs):",
+        "  kept it on 1, turned it off 1, not answered yet 1"]
+
+
+@pytest.fixture(scope="module")
+def ask_card() -> dict:
+    """tests/js/security_ask.mjs: the card's method lifted out of panel.js and run under the DOM shim."""
+    import json
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    res = subprocess.run([node, str(Path(__file__).parent / "js" / "security_ask.mjs"), str(_WWW)],
+                         capture_output=True, text=True, encoding="utf-8", timeout=120)
+    lines = [ln for ln in res.stdout.strip().splitlines() if ln.startswith("{")]
+    assert lines, f"the harness itself failed:\n{res.stderr[-3000:]}"
+    return json.loads(lines[-1])
+
+
+@pytest.mark.parametrize("prefix,least", [("shown:", 2), ("hidden:", 1), ("keep:", 1), ("off:", 1), ("refused:", 1)])
+def test_the_card_asks_an_administrator_once(ask_card: dict, prefix: str, least: int):
+    """Shown to an administrator in a home whose question is due, full and compact; never to anyone else, on a wall
+    screen, once answered or with the switch off. Keep it on and Turn it off each save their answer, say so, and end
+    the card; a save refused says so and keeps it."""
+    got = {k: v for k, v in ask_card["cases"].items() if k.startswith(prefix)}
+    assert len(got) >= least, f"{prefix} ran {len(got)} of {least}: {sorted(ask_card['cases'])}"
+    bad = [f for f in ask_card["failures"] if f["name"].startswith(prefix)]
+    assert all(got.values()) and not bad, bad[:4]
+
+
+def test_the_card_is_on_the_overview_and_in_the_bar():
+    js = (_WWW / "panel.js").read_text(encoding="utf-8")
+    assert js.count("this._securityAskCard(") == 2

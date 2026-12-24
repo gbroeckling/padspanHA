@@ -28,8 +28,13 @@
 // and wall_materials.js (what a wall is made of), which import nothing, and
 // draws nothing; node runs it as it is. Nothing here writes anything.
 
-const { outdoorKind } = await import(`./outdoor_space.js${new URL(import.meta.url).search}`);
-export const { isGlass } = await import(`./wall_materials.js${new URL(import.meta.url).search}`);
+// The page's stamp: a copy reached through a 3D view's heal asks for the panel's files without its &retry=n,
+// and again under its own address only if the page's failed (lights_map.js _laQ).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
+const { outdoorKind } = await import(`./outdoor_space.js${_shared}`)
+  .catch(() => import(`./outdoor_space.js${new URL(import.meta.url).search}`));
+export const { isGlass } = await import(`./wall_materials.js${_shared}`)
+  .catch(() => import(`./wall_materials.js${new URL(import.meta.url).search}`));
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 // A room outdoors: as its reader says (outdoor), else by the one rule from
 // its name and its stored kind of space (space: room_meta's, if any).

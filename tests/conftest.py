@@ -185,6 +185,10 @@ class _FakeCoordinatorEntity(_SubscriptableBase):
     def __init__(self, coordinator: Any, *args: Any, **kwargs: Any) -> None:
         self.coordinator = coordinator
 
+    def get_initial_entity_options(self) -> Any:
+        """Home Assistant's Entity has none of its own."""
+        return None
+
 
 _uc.DataUpdateCoordinator = _FakeDataUpdateCoordinator  # type: ignore[attr-defined]
 _uc.UpdateFailed = Exception                             # type: ignore[attr-defined]

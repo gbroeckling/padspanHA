@@ -90,8 +90,10 @@ def test_the_atlas_never_loads_them() -> None:
 def test_three_loads_only_for_a_preview_and_nothing_else_is_imported() -> None:
     photo = (_VIEWS / "live_aboard_photo.js").read_text(encoding="utf-8")
     people = (_VIEWS / "live_aboard_people.js").read_text(encoding="utf-8")
-    # Its one import is the panel's translator (views/i18n.js: its words, nothing of Home Assistant).
-    photo = photo.replace("await import(`./i18n.js${new URL(import.meta.url).search}`)", "", 1)
+    # Its one import is the panel's translator (views/i18n.js: its words, nothing of Home Assistant): under the page's
+    # stamp, and under its own address if that failed (a module a 3D heal can reach, tests/test_import_stamps.py).
+    photo = photo.replace("await import(`./i18n.js${_shared}`)\n"
+                          "  .catch(() => import(`./i18n.js${new URL(import.meta.url).search}`))", "", 1)
     assert not re.search(r"^\s*import\b", photo, re.M) and "import(" not in photo, "the photo screen imports nothing"
     # (And Carries' rules, the people layer's own: who keeps a thing picked for two.) The photo screen twice: under the
     # page's stamp, and under this file's own address if that failed (tests/js_imports.py HEAL).

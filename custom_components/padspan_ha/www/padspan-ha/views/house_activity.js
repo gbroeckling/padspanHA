@@ -544,8 +544,11 @@ export function beaconsForFrame(frames, idx, model, { keep, colorOf, labelOf, tr
  * attributes (colour, brightness), everything else state-only — its
  * attributes (device_class, unit) do not change and come from the live
  * entity in statesAt.
+ *
+ * keep: the same window moved on with the clock (Traceback's rolling window read again): the last read draws until
+ * this one lands, so the devices never go dark meanwhile.
  */
-export function loadHouseHistory(ctx, hs, startS, endS) {
+export function loadHouseHistory(ctx, hs, startS, endS, { keep = false } = {}) {
   const live = ctx.hass?.states || {};
   const eids = hs.eids || [];
   const rich = eids.filter(e => e.startsWith("light.") || e.startsWith("fan."));
@@ -559,7 +562,7 @@ export function loadHouseHistory(ctx, hs, startS, endS) {
   const call = (ids, extra) => ids.length ? ctx.hass.callWS({ ...base, entity_ids: ids, ...extra }) : Promise.resolve({});
   // A new window starts empty: the old window's timeline would draw live
   // states (before its first row) and list the old events meanwhile.
-  hs.timeline = null; hs.events = []; hs.vacationPeriods = [];
+  if (!keep) { hs.timeline = null; hs.events = []; hs.vacationPeriods = []; }
   hs.loading = true; hs.error = null; hs.window = [startS, endS];
   hs.pending = (async () => {
     try {

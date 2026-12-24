@@ -73,7 +73,7 @@ def test_the_link_part_calls_only_the_commit_and_imports_only_its_words():
     src = _src("robovac_link.js")
     assert "fetch(" not in src and "XMLHttpRequest" not in src and "/api/v2" not in src
     assert re.findall(r'"padspan_ha/([a-z_]+)"', src) == ["vacuum_import_commit"]
-    assert re.findall(r"import\(`\./([a-z_0-9]+\.js)", src) == ["i18n.js"]
+    assert re.findall(r"(?<!=> )import\(`\./([a-z_0-9]+\.js)", src) == ["i18n.js"]
     # The fit is shown before it is written: nothing is sent until the link button is pressed.
     assert src.count("ctx.actions.wsCall(") == 1
     commit = src[src.index("async function commit(ctx, F) {"):src.index("/** Where the link reads the robot's map")]

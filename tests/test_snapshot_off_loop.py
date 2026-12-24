@@ -429,8 +429,32 @@ def test_the_screen_asks_no_more_often_and_the_settings_offer_it() -> None:
     www = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
     panel = (www / "panel.js").read_text(encoding="utf-8")
     assert "Math.max(1000, Math.min(10000, pollS * 1000), lowS * 1000)" in panel
+    # A slow poll is no stall: the watchdog and the poll's "stale" both wait two polls (review 2026-12-23, B1).
+    assert "this._pollMs = pollMs;" in panel
+    assert "return Math.max(minMs, 2 * (this._pollMs || 0) + slackMs);" in panel
+    assert panel.count("this._pollLateMs(10_000)") == 2 and "? 30_000 : 20_000, 5_000);" in panel
     view = (www / "views" / "settings.js").read_text(encoding="utf-8")
     assert "low_power_refresh_s: v" in view and "for (const v of [0, 10, 15, 30, 60])" in view
+
+
+def test_a_slow_poll_is_never_taken_for_a_stall() -> None:
+    """At 30 or 60 s, five minutes of good polls on the Overview, Pure Live, Follow and Monitor bring no forced render;
+    renders that never land are still forced once two polls are missed (tests/js/slow_poll_watchdog.mjs runs the
+    panel's own watchdog and poll)."""
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    import pytest
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    root = Path(__file__).resolve().parents[1]
+    r = subprocess.run([node, str(root / "tests" / "js" / "slow_poll_watchdog.mjs"),
+                        str(root / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "panel.js")],
+                       capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stdout.count("ok   ") == 11, r.stdout
 
 
 # ── A calibration capture with Low-power refresh on (#118) ─────────────────

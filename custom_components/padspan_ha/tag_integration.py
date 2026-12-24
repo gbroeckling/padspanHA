@@ -45,6 +45,28 @@ def _sanitize_tag_id(key: str) -> str:
     return "padspan_" + re.sub(r"[^a-z0-9_]", "_", key.lower().strip())
 
 
+def _followed_by(key: str, obj: dict[str, Any]) -> set[str]:
+    """What a follow names an object by, in capitals: its key, its address, its canonical id, and the address in a
+    "ble:" key. The panel follows a BLE or IRK device by its address ("AA:BB:..."), an iBeacon by its key."""
+    ids = {str(key).upper(), str(obj.get("address") or "").upper(), str(obj.get("canonical_id") or "").upper()}
+    if str(key).lower().startswith("ble:"):
+        ids.add(str(key)[4:].upper())
+    return ids - {""}
+
+
+def followed_tag_ids(followed: str, objects: dict[str, Any]) -> list[str]:
+    """The tag ids a followed entry's room changes are sent under (async_emit_room_changes): the key of each object
+    heard now that it follows, made a tag id. Heard nowhere now: the entry itself when it is a key (an iBeacon's, an
+    IRK's, a "ble:" one), the one its room changes are sent under; none for a bare address, which may be a BLE
+    device's (ble:<address>) or a phone's (its IRK): known once it is heard."""
+    want = str(followed).upper()
+    keys = [k for k, o in (objects or {}).items() if isinstance(o, dict) and want in _followed_by(k, o)]
+    if not keys:
+        from .entity_identity import key_kind  # noqa: PLC0415 - the one rule for a key's spelling
+        keys = [str(followed)] if key_kind(followed) not in ("mac", "") else []
+    return list(dict.fromkeys(_sanitize_tag_id(k) for k in keys))
+
+
 def _ha_tag_name(hass: HomeAssistant, tag_id: str) -> str:
     """The name the user gave this NFC tag in Home Assistant. It lives on the
     tag's entity (platform "tag", unique_id = the tag id); the tag store's
@@ -147,12 +169,7 @@ class TagIntegration:
             # "ble:AA:BB:..." / "irk:...", so comparing the key alone matched
             # only iBeacons (whose key is what is followed) — the coordinator's
             # own follow test checks the address too.
-            _obj = result.get(key) or {}
-            _ids = {str(key).upper(), str(_obj.get("address") or "").upper(),
-                    str(_obj.get("canonical_id") or "").upper()}
-            if str(key).lower().startswith("ble:"):
-                _ids.add(str(key)[4:].upper())
-            if not (_ids - {""}) & followed_upper:
+            if not _followed_by(key, result.get(key) or {}) & followed_upper:
                 continue
 
             # Cooldown per object: held, sent when it ends (async_emit_held)

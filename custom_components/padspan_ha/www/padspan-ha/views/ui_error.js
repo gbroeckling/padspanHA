@@ -127,7 +127,11 @@ export function uiErrorModule(ev) {
 // PadSpan's own sentences from the server by their exact English or by the
 // template a refusal sent beside it (serverText, i18n/<lang>/server.json).
 // If i18n.js can't load, English.
-const I18N = await import(`./i18n.js${new URL(import.meta.url).search}`).catch(() => null);
+// The page's stamp: a copy reached through a 3D view's heal asks for the panel's files without its &retry=n,
+// and again under its own address only if the page's failed (lights_map.js _laQ).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
+const I18N = await import(`./i18n.js${_shared}`)
+  .catch(() => import(`./i18n.js${new URL(import.meta.url).search}`)).catch(() => null);
 const t = (s) => (I18N ? I18N.t(s) : s);
 export const ERROR_WORDS = Object.freeze({
   get connection() { return t("The connection to Home Assistant was lost. Wait a moment and try again."); },

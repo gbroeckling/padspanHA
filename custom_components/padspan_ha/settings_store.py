@@ -80,6 +80,12 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # then neither lists them for anyone else nor opens them at their address. An administrator's choice, always.
     "panels_admin_only": False,
     "enhanced_security": False,    # off, a new install too (owner, 2026-12-22); an existing home keeps what it has
+    # Each change of the switch since PadSpan records them (2026-12-23), the last SECURITY_PRESSES_KEPT (security_pressed):
+    # [{"at": epoch s, "on": bool, "by": one of SECURITY_PRESS_BY}]. Nothing recorded who turned it on before.
+    "enhanced_security_presses": [],
+    # The one question to a home whose first run turned the switch on (security_ask_stamp): "" not asked, "due",
+    # then the administrator's answer, "kept" or "off". Never asked again once answered.
+    "enhanced_security_ask": "",
     "update_check_enabled": True,  # daily version ping to padspan.traks.ca (see README)
     # Opt-in usage report (telemetry.py). OFF until a person turns it on;
     # the id is minted on first enable and can be replaced from Settings.
@@ -570,6 +576,56 @@ DEFAULT_SETTINGS: dict[str, Any] = {
 }
 
 
+# ── Enhanced security: who turned it on, and the one question ─────────────────────────────────────────────────────
+# PadSpan 0.38.270 to 0.38.367 turned the switch on at a new install's first run (2026-11-19 to 2026-12-22), and
+# nothing recorded it: such a home has it on whether or not its owner wanted it. From these releases' publishing
+# times (GitHub, UTC: 0.38.270 2026-11-20 02:34:25, 0.38.368 2026-12-22 16:24:56) the first run's stamp,
+# onboarding["setup_ts"] (made by that same first run since 0.38.165), says which homes those are.
+SECURITY_SET_AT_SETUP = (1795142065, 1797956696)
+# How a change came: the Settings card's switch ("settings"), the one question ("card"), a restored backup's settings
+# ("restore"), a factory reset ("reset"). No first run sets it any more, and no service does.
+SECURITY_PRESS_BY = ("settings", "card", "restore", "reset")
+SECURITY_PRESSES_KEPT = 20
+SECURITY_ASK_WORDS = ("due", "kept", "off")
+
+
+def security_ask_stamp(data: dict[str, Any]) -> bool:
+    """Makes the one question due (enhanced_security_ask "due") in a home whose first run turned the switch on:
+    it is on, no change of it is recorded, it was never asked, and the home was first set up while a version that did
+    that was out (SECURITY_SET_AT_SETUP). Any other home is never asked. True when it changed `data`."""
+    ts = (data.get("onboarding") or {}).get("setup_ts") if isinstance(data.get("onboarding"), dict) else None
+    if (data.get("enhanced_security_ask") or data.get("enhanced_security") is not True
+            or data.get("enhanced_security_presses") or isinstance(ts, bool) or not isinstance(ts, (int, float))
+            or not SECURITY_SET_AT_SETUP[0] <= ts < SECURITY_SET_AT_SETUP[1]):
+        return False
+    data["enhanced_security_ask"] = "due"
+    return True
+
+
+def security_pressed(data: dict[str, Any], on: bool, by: str, now_ts: float, answer: str = "") -> dict[str, Any]:
+    """The fields that go with setting Enhanced security to `on` by `by` (SECURITY_PRESS_BY) in a home whose
+    settings are `data`: the change, recorded with its time and way, and the one question answered ("kept" or
+    "off": the card's `answer`, else what the switch now is, so it is never asked after a change made elsewhere).
+    Nothing when it does not change, unless it is the card's answer."""
+    if (data.get("enhanced_security") is True) == on and not answer:
+        return {}
+    presses = [p for p in (data.get("enhanced_security_presses") or []) if isinstance(p, dict)]
+    out: dict[str, Any] = {"enhanced_security_presses": [*presses, {"at": round(now_ts), "on": on, "by": by}][
+        -SECURITY_PRESSES_KEPT:]}
+    if answer or data.get("enhanced_security_ask") == "due":
+        out["enhanced_security_ask"] = answer or ("kept" if on else "off")
+    return out
+
+
+def security_record_kept(live: dict[str, Any] | None, other: dict[str, Any], by: str, now_ts: float) -> dict[str, Any]:
+    """Through a restore or a factory reset (`other` the settings coming in): this install's own record and answer
+    stay, never the backup's, and a change of the switch they bring is recorded as `by`'s."""
+    live = live or {}
+    out = {"enhanced_security_presses": list(live.get("enhanced_security_presses") or []),
+           "enhanced_security_ask": str(live.get("enhanced_security_ask") or "")}
+    return {**out, **security_pressed({**live, **out}, other.get("enhanced_security") is True, by, now_ts)}
+
+
 def purpose_ask_kept(live: dict[str, Any] | None, other: dict[str, Any] | None) -> str:
     """settings["purpose_ask"] through a settings restore (`other` is the settings coming in): this install's own,
     never the backup's, so a backup from a new install's first day never asks an older one. A new install still
@@ -903,6 +959,9 @@ class SettingsStore:
             self.data["vacation_mode_tracked_since"] = time.time() if ran else 0
         # The AI map-building switch, once: on where the stair finder was.
         if ai_plans_stamp(self.data, loaded):
+            _normalized = True
+        # Enhanced security turned on by a first run of 0.38.270 to 0.38.367: its administrator is asked once.
+        if security_ask_stamp(self.data):
             _normalized = True
         # First sight of this install, once (see first_seen_ts above).
         _fs = self.data.get("first_seen_ts")

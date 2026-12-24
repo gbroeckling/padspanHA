@@ -12,7 +12,11 @@
 export const UNNAMED = "Unnamed device";
 // Its lines and badges in the panel's language (views/i18n.js; English is the key). A device's name stays as the
 // server made it ("Apple device", "Unnamed device"): the code compares those.
-const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
+// The page's stamp: a copy reached through a 3D view's heal asks for the panel's files without its &retry=n,
+// and again under its own address only if the page's failed (lights_map.js _laQ).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
+const { t, tn } = await import(`./i18n.js${_shared}`)
+  .catch(() => import(`./i18n.js${new URL(import.meta.url).search}`));
 
 /** The device's one name. */
 export function deviceName(o, fallback = UNNAMED){

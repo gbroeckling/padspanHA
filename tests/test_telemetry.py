@@ -936,10 +936,10 @@ def test_the_panel_asks_in_both_places_and_only_until_answered():
     # gone after any answer, never shown to someone already opted in, and not
     # before settings have loaded (tests/js/whats_new_card.mjs runs it)
     assert 'if (!st || !("telemetry_enabled" in st) || st.telemetry_enabled || st.telemetry_asked) return null;' in panel
-    # inside the setup checklist …
-    assert "const _ask = this._telemetryAskCard(true);\n        if (_ask) bar.appendChild(_ask);" in panel
+    # inside the setup checklist … (after the one question about Enhanced security, when that is due: one at a time)
+    assert "const _ask = this._securityAskCard(true) || this._telemetryAskCard(true);\n        if (_ask) bar.appendChild(_ask);" in panel
     # … and on Overview once the checklist is gone
-    assert "const _ask = this._telemetryAskCard(false);\n        if (_ask) frag.appendChild(_ask);" in panel
+    assert "const _ask = this._securityAskCard(false) || this._telemetryAskCard(false);\n        if (_ask) frag.appendChild(_ask);" in panel
     # both answers record that the question was asked; only yes turns it on
     assert "{ telemetry_enabled: true, telemetry_asked: true }" in panel
     assert ": { telemetry_asked: true }" in panel
@@ -2063,6 +2063,39 @@ def test_the_summary_counts_where_installs_heard_of_padspan():
     rows = {ln.split()[0]: [int(x) for x in ln.split()[1:]] for ln in out[2:]}
     assert rows == {"reddit": [2, 1, 1], "youtube": [1, 0, 0]}
     assert S.heard_section({"e": {"env": {}}})[1].strip().startswith("no answers yet")
+
+
+def test_the_summary_has_ripples_links_and_the_small_rooms():
+    """Review 2026-12-23 (C5): the report counts Ripple's links (env.ripple links_*) and the small rooms the robovac
+    reads as it cleans (robot_dwell:room_read, room_short); the summary had no line for either."""
+    import importlib.util
+    from custom_components.padspan_ha import ripple
+    script = Path(__file__).resolve().parents[1] / "server" / "telemetry_summary.py"
+    if not script.exists():
+        pytest.skip("no server/ in this tree (the Bright derivation carries none)")
+    spec = importlib.util.spec_from_file_location("telemetry_summary", script)
+    S = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(S)
+    assert S._RIPPLE_LINKS == ripple.LINK_KEYS
+    assert set(S._SMALL_ROOMS) <= T.ROBOT_DWELL_EVENTS
+    latest = {
+        "a": {"features": {"ripple_links": True}, "env": {"ripple": {"rooms": 2, "links_pairs": 3, "links_drawn": 2,
+                                                                   "links_near": 1}}},
+        "b": {"env": {"ripple": {"rooms": 1, "links_pairs": 1, "links_unplaced": 1}}},
+        "c": {"env": {"ripple": {"rooms": 4}}},           # Ripple there, not read
+        "d": {"env": {}},
+    }
+    out = S.ripple_links_section(latest)
+    assert out[0].startswith("Ripple's radio links: 3 installs with Ripple, 2 reading it, the line ticked in 1")
+    rows = {ln.split()[0]: int(ln.split()[1]) for ln in out[1:]}
+    assert rows == {"pairs": 4, "drawn": 2, "near": 1, "unplaced": 1, "floors": 0, "together": 0}
+    assert S.ripple_links_section({"d": {"env": {}}})[-1].strip() == "none reported"
+    out = S.small_rooms_section([{"install_id": "a", "usage": {"robot_dwell:room_read": 3, "robot_dwell:room_short": 1}},
+                                 {"install_id": "b", "usage": {"robot_dwell:room_read": 2}}])
+    assert out[0].startswith("Small rooms read as the robovac cleans")
+    assert any("room_read" in x and " 5 " in x and "2 installs" in x for x in out)
+    assert any("room_short" in x and " 1 " in x and "1 installs" in x for x in out)
+    assert S.small_rooms_section([])[-1].strip() == "none reported"
 
 
 def test_the_days_counts_survive_a_restart_and_only_closed_names_come_back():
