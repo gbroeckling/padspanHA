@@ -1667,9 +1667,10 @@ export function openAggregateSheet(api, spec, o = {}){
     if (o && typeof o.onClose === "function") o.onClose(); };
   if (overlay) overlay.addEventListener("click", e => { if (e.target === overlay) close(); });
   const sheet = mk("div", into ? _S.inPanel : _S.sheet + (desktop ? ";border-radius:16px" : ""));
-  // On a wall (api.kiosk) the card is read from across the room: larger, every part of it alike.
+  // On a wall (api.kiosk) the card is read from across the room: larger, every part of it alike. Not on the iPhone
+  // app's page (api.app): a phone in a hand.
   // Its height cap is zoomed too: divided back, so the card's top and bottom stay on the screen (it ran off a 1080p wall).
-  if (!into && api && api.kiosk) { sheet.style.zoom = "1.35"; sheet.style.setProperty("max-height", "calc(78vh / 1.35)"); }
+  if (!into && api && api.kiosk && !api.app) { sheet.style.zoom = "1.35"; sheet.style.setProperty("max-height", "calc(78vh / 1.35)"); }
   const greyed = ";opacity:.45;cursor:default";
   let drawn = null;
   // before / after (room controls, room_controls.js, only while a screen has them on): {sig, draw()} parts drawn
@@ -3938,8 +3939,10 @@ function _laHasGl(){
 // tries now (la3dRetry); both go through _laTry. The first wait (ms); each try doubles it.
 const _LA_HEAL_MS = { load: 30000, context_lost: 60000, error: 60000, slow_gpu: 180000, no_webgl: 180000 }, _LA_HEAL_TRIES = 3;
 const _LA_WALL_ONLY = ["slow_gpu", "no_webgl"];
-/** Does `why` heal by itself on this screen (kiosk: a wall)? */
-const _laHealsHere = (why, kiosk) => !!_LA_HEAL_MS[why] && (kiosk || !_LA_WALL_ONLY.includes(why));
+/** A wall: kiosk (?kiosk=1), and not the iPhone app's page (kiosk too, but a phone in a hand: lights_panel.js _app). */
+const _laWall = (h3) => !!h3 && h3.kiosk === true && h3.app !== true;
+/** Does `why` heal by itself on this screen (wall: _laWall)? */
+const _laHealsHere = (why, wall) => !!_LA_HEAL_MS[why] && (wall || !_LA_WALL_ONLY.includes(why));
 const _laHeals = new Map();           // "<from>" or "<from>:<slot>" -> {n: tries made, at: when the next is due}
 // A screen whose 3D view then runs an hour without stopping (_LA_HEAL_LASTS) gets its tries back: a wall left on for
 // weeks is not held flat for good by a few bad nights. A wall that really is too slow never runs that long, so it
@@ -3979,10 +3982,10 @@ function _laTry(slots){
   _laAfresh(slots);
 }
 /** When `slot`'s next try by itself at `why` is due (ms), or null with none left this page load or none made by
- *  itself on this screen (kiosk: a wall; elsewhere too slow and no WebGL wait for a tap). Not yet seen (the
+ *  itself on this screen (wall: _laWall; elsewhere too slow and no WebGL wait for a tap). Not yet seen (the
  *  next poll starts its wait): a whole wait from now. */
-function _laNextTry(why, slot, kiosk, now = Date.now()){
-  if (!_laHealsHere(why, kiosk)) return null;
+function _laNextTry(why, slot, wall, now = Date.now()){
+  if (!_laHealsHere(why, wall)) return null;
   const h = _laHeals.get(why === "load" ? "load" : `${why}:${slot}`);
   if (!h) return now + _LA_HEAL_MS[why];
   return h.n >= _LA_HEAL_TRIES ? null : h.at;
@@ -4001,7 +4004,7 @@ function _laHeal(h3){
   const why = _laCannotHere() || (_LA ? _LA.liveAboardSlot(h3.slot).failed : null);
   if (_LA && !why) { _laLasts(h3.slot); return; }
   _laWorking.delete(h3.slot);
-  if (why && _laHealsHere(why, h3.kiosk === true) && _laHealDue(`${why}:${h3.slot}`, why)) { _laTry([h3.slot]); _laRetryFor.set(h3.slot, why); }
+  if (why && _laHealsHere(why, _laWall(h3)) && _laHealDue(`${why}:${h3.slot}`, why)) { _laTry([h3.slot]); _laRetryFor.set(h3.slot, why); }
 }
 /** The slot's 3D view seen working on this poll: an hour of it gives back the slot's tries (the code, once it has
  *  arrived, is never asked for again). */
@@ -4047,20 +4050,21 @@ function _laLoad(slot, mount, telemetry){
       for (const fn of waiting) { try { fn(); } catch (_) {} }
     });
 }
-// What stopped 3D, said plainly; then what happens next (_laNextWords). kiosk: a wall (?kiosk=1), where the graphics
-// switched off get one line more.
+// What stopped 3D, said plainly; then what happens next (_laNextWords). wall: a wall (?kiosk=1, not the iPhone app's
+// page: _laWall) with no try left by itself, where the graphics switched off get one line more (while a try is left the
+// next-try words say what happens, and the two never contradict each other).
 const _LA_WHY = {
-  no_webgl: (kiosk) => (!_laDrawn() ? t("This screen can't draw Live Aboard (no WebGL).")
+  no_webgl: (wall) => (!_laDrawn() ? t("This screen can't draw Live Aboard (no WebGL).")
     : t("This browser has switched its graphics off (it does that after a graphics crash). Restart the browser to get Live Aboard back.")
-      + (kiosk ? " " + t("This wall screen's browser needs restarting.") : "")),
+      + (wall ? " " + t("This wall screen's browser needs restarting.") : "")),
   slow_gpu: () => t("This screen is too slow for Live Aboard."),
   context_lost: () => t("Live Aboard stopped (the graphics were reset)."),
   error: () => t("Live Aboard stopped with an error."),
   load: () => t("Live Aboard's files didn't arrive."),
 };
 /** What happens next, in words: the try it makes by itself while one is left, and that a tap tries now. */
-function _laNextWords(why, slot, kiosk, now = Date.now()){
-  const at = _laNextTry(why, slot, kiosk, now);
+function _laNextWords(why, slot, wall, now = Date.now()){
+  const at = _laNextTry(why, slot, wall, now);
   if (at === null) return t("Tap to try again.");
   const min = Math.max(1, Math.ceil((at - now) / 60000));
   return tn(min, "Trying again by itself in {n} minute. Tap to try now.", "Trying again by itself in {n} minutes. Tap to try now.");
@@ -4685,8 +4689,8 @@ export function buildLightsMapCard(hostIn){
     const why = la3dWhy();
     _laGfxCount(why === "no_webgl" && _laDrawn() ? "shown" : null, h3 && h3.telemetry);
     if (!why) return "";
-    const kind = _LA_WHY[why] ? why : "error";
-    return `${_LA_WHY[kind](!!h3 && h3.kiosk === true)} ${_laNextWords(kind, h3 ? h3.slot : "", !!h3 && h3.kiosk === true)}`;
+    const kind = _LA_WHY[why] ? why : "error", wall = _laWall(h3), slot = h3 ? h3.slot : "";
+    return `${_LA_WHY[kind](wall && _laNextTry(kind, slot, wall) === null)} ${_laNextWords(kind, slot, wall)}`;
   };
   // The 3D house's basics on the free rung (editions.js house3dTier): no longer called experimental.
   const la3dBasics = () => !!h3 && house3dTier(h3.settings) === "free";
@@ -4916,6 +4920,9 @@ export function buildLightsMapCard(hostIn){
           // The ⋯ list's links and "Set it up" (live_aboard_show.js LINK_WORDS):
           // the host's way to that part of Settings or Mapping, or none.
           goTo: typeof h3.goTo === "function" ? h3.goTo : null, kiosk: h3.kiosk === true,
+          // The iPhone app's page (lights_panel.js _app): kiosk, and a phone in a hand, never a wall (live_aboard.js
+          // wallScreen: its framing, kept view, Explode and figure card are a phone's there).
+          app: h3.app === true,
           // A feature tip in the ⋯ list while it is open (views/tips.js menuTip): the host's, none on a wall.
           tip: typeof h3.tip === "function" && h3.kiosk !== true ? h3.tip : null,
           // The scene row on its bottom bar (scene_row.js): the same tiles and taps as under the flat map.

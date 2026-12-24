@@ -180,6 +180,81 @@ schlägt fehl, wenn neuer Code das versucht.</li>
 <code>scripts/build_manual_reference.py</code>, und <code>tests/test_manual_reference.py</code> hält sie fest. Schlägt
 dieser Test fehl, führ das Skript aus und committe, was es geschrieben hat.</li>
 </ul>
+<h2 id="die-padspan-app-fürs-iphone">Die PadSpan-App fürs iPhone</h2>
+<p>Die App (eine native SwiftUI-App, bei Home Assistant angemeldet) spricht über den WebSocket von Home Assistant mit
+PadSpan. Ihre Befehle sind nur für Administratoren, wie ein Raumscan.</p>
+<ul>
+<li><b>Die Atlas-Seite für die App ist <code>/padspan-app</code>.</b> <code>panel.py</code> registriert sie bei jedem Start, ohne Eintrag in
+der Seitenleiste, in jeder Stufe und ob die Atlas-Seite an ist oder nicht. Die Suche von Home Assistant listet
+jedes Panel, dort erscheint sie also als <code>padspan-app</code>. Es ist der Atlas (<code>lights_panel.js</code>, dessen
+Panel-Konfiguration <code>app</code> sagt): nur das Haus, bildschirmfüllend (das Layout und die eingepasste Karte der Wand,
+eine Zeichnung), jedes Bedienelement für den Finger immer sichtbar, nichts, das von der Seite wegführt, und
+sonst das Verhalten eines Handys: Die Seite trägt <code>data-app</code> neben <code>data-wall</code>, und nichts, was eine Wand tut,
+weil sie eine Wand ist, geschieht dort (kein Ausblenden der Bedienelemente, kein Wake Lock, kein nächtliches
+Abdunkeln, kein Verschieben gegen Einbrennen, keine Stockwerke im Wechsel; Live Aboard rahmt ein, behält eine
+gedrehte Ansicht und öffnet seine Karten wie auf einem Handy; das Blatt eines Raums hat Handygröße). Die offenen
+Bildschirme in den Einstellungen nennen sie die der App, und der Bericht zählt für sie keine Wand. Ein älteres
+PadSpan hat diese Seite nicht: Dann nimmt die App <code>/padspan-lights?kiosk=1</code>, danach <code>/padspan-ha</code>.</li>
+<li><b>Die eigene Welt eines Raumscans.</b> <code>padspan_ha/maps_scan_create</code> beantwortet einen RoomPlan-Scan mit <code>arkit</code>:
+<code>frame</code> (<code>"arkit_world"</code>), <code>map_id</code>, <code>floor_id</code>, <code>placed</code> (<code>"upload"</code>, <code>"hand"</code>, sobald er von Hand
+ausgerichtet wurde, oder <code>false</code>, wenn er nicht zwischen den Räumen platziert ist), <code>floor_y_m</code> (der Boden des
+Scans in der Welt der Sitzung), <code>turn_rad</code>, <code>shift_m</code>, <code>size_m</code>, <code>to_house: {a, b}</code> und <code>reference_origins</code>.
+Eine Pose (X, Y, Z) der AR-Sitzung, die den Scan gemacht hat, landet auf diesem Stockwerk bei
+<code>[x_m, y_m] = a · [X, Z] + b</code>, ihre Höhe über dem Boden ist <code>Y − floor_y_m</code>. RoomPlan schreibt die Flächen des
+Scans im Weltkoordinatensystem dieser Sitzung, in dem ARKit auch die Posen der Kamera angibt;
+<code>referenceOriginTransform</code> aus dem Export bleibt in <code>reference_origins</code> und wird nie angewandt
+(<code>roomplan_import.py</code> sagt, warum). <code>a</code> und <code>b</code> stammen aus derselben Kette, die jeder Punkt des Scans
+durchläuft (<code>scan_history.arkit</code>), so wie der Plan in diesem Moment platziert ist: Wird der Plan neu
+ausgerichtet, ändern sie sich. <code>padspan_ha/scan_arkit {map_id}</code> antwortet mit <code>{ok, arkit}</code>, demselben Block,
+wie die Platzierung jetzt steht, damit die AR-Ansicht ihn neu lesen kann; es schreibt nichts. Abgelehnt:
+<code>no_scan_world</code>.</li>
+<li><b>Die Handys, mit denen die App gehen kann, und ihre Markierungen:</b> <code>padspan_ha/live_snapshot {slim: true}</code>
+gibt die schlanke Kopie, wann immer sie gefragt wird (die Handys und alles Platzierte, ohne unbekannte
+Bluetooth-Adressen und rohe Advertisements); die Panels fragen nur bei eingeschaltetem „Für viele Bildschirme
+optimieren“ danach. Ein Handy, das an seiner Bluetooth-Identität erkannt wird, ist ein Objekt der Art
+<code>private_ble</code> mit seiner <code>padspan_id</code>.</li>
+<li><b>Gehen für echte Positionen</b> (<code>lidar_walk.py</code>):
+<ul>
+<li><code>padspan_ha/walk_start {map_id, device_id}</code>: die Karte eines platzierten Scans und das Handy: <code>device_id</code> ist
+die <code>padspan_id</code>, die der Live-Snapshot ihm gibt (<code>ps_</code> und 12 Hex-Zeichen), so schickt die App nie einen
+Schlüssel; eine Adresse, die das Handy gerade benutzt, wird auch genommen. Ab dann werden seine Pakete live
+aufgezeichnet, auf jeder Adresse, die es benutzt. Antwortet mit <code>walk_id</code>, <code>map_id</code>, <code>floor_id</code>, <code>poll_s</code>,
+<code>silent_s</code>, <code>hold_s</code>, <code>max_s</code>, <code>addresses</code>, <code>sampler</code>, <code>floor_band_m</code> und <code>arkit</code> (der Block oben).
+Abgelehnt: <code>no_scan_world</code>, <code>not_placed</code>, <code>unknown_device</code>, <code>busy</code>, <code>stopping</code>.</li>
+<li><code>padspan_ha/walk_pose {walk_id, t, x, y, z, yaw}</code>: eine Pose, <code>t</code> auf der Uhr des Handys in Unix-Sekunden,
+<code>x y z</code> in der Welt der Sitzung in Metern, <code>yaw</code> in Radiant um +Y. Antwortet mit <code>poses</code>. Schick sie, sobald
+sie aufgenommen sind: Der Unterschied der Uhren wird daraus genommen, wann sie ankommen. Solange das Tracking
+von ARKit eingeschränkt ist, schick stattdessen <code>{walk_id, t, lost: true}</code>, ohne Ort: Es sagt, dass die App
+da ist, und wird nie platziert oder gespeichert. Abgelehnt: <code>not_found</code>, <code>ended</code>, <code>saved</code>, <code>stopping</code>,
+<code>too_long</code>, <code>invalid_format</code> (kein Ort und kein <code>lost</code>).</li>
+<li><code>padspan_ha/walk_stop {walk_id}</code>: antwortet mit <code>saved</code>, <code>rooms</code>, <code>points</code> (je <code>x_m</code>, <code>y_m</code>, <code>room</code>,
+<code>device_height_m</code>, <code>receivers</code>), <code>skipped</code> und <code>why</code> (<code>poses_below_floor</code>, <code>poses_above_floor</code>,
+<code>poses_floor_unknown</code>, <code>readings_without_pose</code>, <code>readings_off_floor</code>, <code>spots_too_few_readings</code>), <code>poses</code>,
+<code>readings</code>, <code>receivers</code>,
+<code>cadence_s</code>, <code>carry_m</code>, <code>clock_offset_s</code>, <code>floor_id</code>, <code>floor_band_m</code>, <code>backup_id</code> und <code>heldout_seq</code> (der
+zurückhaltende Test noch einmal gelaufen; die Punkte eines Gangs sind auch Testpunkte, sein Ergebnis steht
+also für sich, nicht als Vorher und Nachher). Vom selben Benutzer noch einmal gefragt, dieselbe Antwort mit
+<code>again</code>. Abgelehnt, bevor etwas geschrieben wird, und der Gang bleibt für einen weiteren Stopp: <code>no_scan_world</code>,
+<code>not_placed</code>, <code>not_ready</code>, <code>backup_failed</code>. Außerdem abgelehnt: <code>stopping</code>, <code>ended</code>, <code>not_found</code>.</li>
+<li>Das Stockwerk einer Pose richtet sich nach den Füßen: Die Tragehöhe des Gangs (<code>carry_m</code>) wird dort gemessen,
+wo das Handy auf keinem anderen Stockwerk sein kann, im Raum des Scans, so hoch über seinem Boden, wie eine Hand
+ein Handy beim Gehen hält (0,9 bis 2,1 m), und unter seiner Oberkante (der Oberkante seiner Wände oder einem
+darüber gezeichneten Stockwerk, etwa einer Galerie), nie dort, wo der Gang beginnt: Das kann ein anderes
+Stockwerk oder die Treppe sein. Eine Pose ist nicht auf dem Stockwerk des Scans, wo ihre Füße der Gehfläche eines
+anderen Stockwerks näher sind (die Stockwerkshöhen des Hauses und die Anhebung jedes Raums; ein Geschoss in der
+Höhe der Wände des Scans, wo kein Stockwerk gezeichnet ist). <code>floor_band_m</code> ist dieser Bereich für die Füße im
+Raum des Scans. Ein Gang, der nie im Raum des Scans war, hat keine gemessene Tragehöhe (<code>carry_m</code> ist null): Eine
+Pose zählt dann nur dort als auf dem Stockwerk des Scans, wo sie es bei 0,9 m wie bei 2,1 m Tragehöhe wäre, und
+<code>poses_floor_unknown</code> zählt den Rest. <code>device_height_m</code> gilt über dem Boden des Raums, in dem der Punkt liegt.</li>
+<li>Nur <code>walk_stop</code> speichert. Kommt von der App <code>silent_s</code> lang nichts (65 s: die längste Wartezeit der App auf
+eine Antwort und auf eine neue Verbindung), pausiert die Aufzeichnung, behält, was sie gehört hat, und läuft
+mit der nächsten Pose oder dem nächsten <code>lost</code> weiter. Ein Gang bleibt für seinen Stopp bis <code>hold_s</code> (eine
+Stunde) nach dem letzten Wort der App; dann endet er, und nichts wird gespeichert, ebenso der Gang eines
+Handys, für das ein neuer begonnen wird. Er zeichnet höchstens eine Stunde lang auf (<code>max_s</code>); danach wird
+jede Pose mit <code>too_long</code> abgelehnt, und der Gang wartet auf seinen Stopp. <code>ended</code> sagt bei einem beendeten
+Gang, warum.</li>
+</ul></li>
+</ul>
 <h2 id="websocket-befehle">WebSocket-Befehle</h2>
 <p>Jeder Befehl, den die Integration registriert, aus dem Code gelesen: jeder Handler mit
 <code>@websocket_command</code>, den die Integration registriert. In der Spalte <b>Administrator</b> steht <code>always</code>
@@ -190,7 +265,7 @@ Anfrage ablehnen. Das sind die eigenen Befehle des Panels, keine stabile öffent
 Sie ändern sich zwischen Versionen. Für Automationen nimm die Entitäten, Dienste und Ereignisse aus
 <a href="/manual/home-assistant-reference/de/">Kapitel 14</a>. Mehr: <a href="https://github.com/gbroeckling/padspanHA/blob/main/docs/02_WEBSOCKET_API.md">Websocket API</a>.</p>
 <p>Die folgende Tabelle ist englisch: Sie entsteht direkt aus PadSpans Code.</p>
-<p>364 commands. Each takes <code>id</code> and <code>type</code> as well; a field marked (optional) may be left out.</p>
+<p>368 commands. Each takes <code>id</code> and <code>type</code> as well; a field marked (optional) may be left out.</p>
 <div style="overflow-x:auto">
 <table>
   <tr><th>Command</th><th>Fields</th><th>Administrator</th><th>Module</th><th>What it does (its handler's first sentence, or a line written for this table)</th></tr>
@@ -355,7 +430,7 @@ Sie ändern sich zwischen Versionen. Für Automationen nimm die Entitäten, Dien
   <tr><td><code>padspan_ha/maps_revert_extend</code></td><td><code>map_id</code></td><td>always</td><td><code>ws_maps.py</code></td><td>Revert a canvas extension on a map (undo the image padding + coord shift).</td></tr>
   <tr><td><code>padspan_ha/maps_scale_measure</code></td><td><code>map_id</code>, <code>measures</code> (optional), <code>save</code> (optional), <code>not_to_scale</code> (optional)</td><td>always</td><td><code>ws_maps.py</code></td><td>What the lengths make of the plan (writes nothing), or with <code>save</code> the plan's scale from them.</td></tr>
   <tr><td><code>padspan_ha/maps_scale_nudge_end</code></td><td><code>map_id</code></td><td>always</td><td><code>ws_maps.py</code></td><td>"Later" on "Set this plan's scale now": it ends for this plan, for good.</td></tr>
-  <tr><td><code>padspan_ha/maps_scan_create</code></td><td><code>floor_id</code>, <code>file_base64</code>, <code>name</code> (optional), <code>across</code> (optional), <code>level</code> (optional), <code>room</code> (optional), <code>rooms</code> (optional), <code>ask_room</code> (optional), <code>ask_unit</code> (optional), <code>unit_fix</code> (optional)</td><td>always</td><td><code>ws_maps.py</code></td><td>{ok, map, rooms, heights_m, warnings, file, skipped, scale} or {ok: false, code, message[, levels]}: nothing is written unless the file rea…</td></tr>
+  <tr><td><code>padspan_ha/maps_scan_create</code></td><td><code>floor_id</code>, <code>file_base64</code>, <code>name</code> (optional), <code>across</code> (optional), <code>level</code> (optional), <code>room</code> (optional), <code>rooms</code> (optional), <code>ask_room</code> (optional), <code>ask_unit</code> (optional), <code>unit_fix</code> (optional)</td><td>always</td><td><code>ws_maps.py</code></td><td>{ok, map, rooms, heights_m, warnings, file, skipped, scale[, arkit]} or {ok: false, code, message[, levels]}: nothing is written unless the…</td></tr>
   <tr><td><code>padspan_ha/maps_starter_house</code></td><td><code>dry_run</code> (optional), <code>floor_id</code> (optional), <code>no_floor_to</code> (optional), <code>label</code> (optional)</td><td>always</td><td><code>ws_maps.py</code></td><td>{ok, floors, skipped, no_floor, choices} (and, made: maps, rooms); {ok: false, code: "nothing"} when there is nothing to make.</td></tr>
   <tr><td><code>padspan_ha/maps_update</code></td><td><code>map_id</code>, <code>receivers</code> (optional), <code>calibration</code> (optional), <code>notes</code> (optional), <code>floor_id</code> (optional), <code>room_bounds</code> (optional), <code>stack</code> (optional), <code>beacons</code> (optional), <code>lights</code> (optional)</td><td>with Enhanced security</td><td><code>ws_maps.py</code></td><td>Update map metadata: receivers, beacons, room_bounds, calibration, stack, notes.</td></tr>
   <tr><td><code>padspan_ha/maps_upload</code></td><td><code>name</code>, <code>filename</code>, <code>mime</code>, <code>width</code>, <code>height</code>, <code>png_base64</code>, <code>floor_id</code> (optional), <code>allow_no_image</code> (optional), <code>scale_nudge</code> (optional), <code>kind</code> (optional)</td><td>always</td><td><code>ws_maps.py</code></td><td>Upload a new floor plan image and create a map entry.</td></tr>
@@ -456,6 +531,7 @@ Sie ändern sich zwischen Versionen. Für Automationen nimm die Entitäten, Dien
   <tr><td><code>padspan_ha/room_tag_purge_missing</code></td><td>–</td><td>with Enhanced security</td><td><code>ws_follow.py</code></td><td>Remove entity_ids from room_tag_map that have no current HA state (phantom/sample entities).</td></tr>
   <tr><td><code>padspan_ha/room_tags</code></td><td>–</td><td>–</td><td><code>ws_follow.py</code></td><td>Return the room→object map used by the UI.</td></tr>
   <tr><td><code>padspan_ha/rooms_overlap</code></td><td><code>rooms</code></td><td>–</td><td><code>setup_checks.py</code></td><td>Which rooms are drawn over each other, for Mapping's Edit and Layout.</td></tr>
+  <tr><td><code>padspan_ha/scan_arkit</code></td><td><code>map_id</code></td><td>always</td><td><code>lidar_walk.py</code></td><td>A room scan's arkit as its placement stands now, the block maps_scan_create answers (scan_history.arkit), so the app's AR view reads it aga…</td></tr>
   <tr><td><code>padspan_ha/scan_correct_apply</code></td><td><code>scan_id</code>, <code>map_id</code>, <code>room</code> (optional), <code>outline</code> (optional), <code>across</code> (optional), <code>down</code> (optional), <code>turn</code> (optional), <code>hand</code> (optional), <code>accept_warning</code> (optional), <code>leave_out</code> (optional), <code>leave_plans</code> (optional)</td><td>always</td><td><code>scan_correct.py</code></td><td>Correct the plan from the room scan, after a backup; everything on it stays on its spot of the picture.</td></tr>
   <tr><td><code>padspan_ha/scan_correct_hide_note</code></td><td><code>map_id</code></td><td>always</td><td><code>scan_correct.py</code></td><td>Hide a plan's "This plan's size looks wrong" note for good (on the plan's own record, as Later ends its scale nudge).</td></tr>
   <tr><td><code>padspan_ha/scan_correct_preview</code></td><td><code>scan_id</code>, <code>map_id</code> (optional), <code>room</code> (optional), <code>outline</code> (optional), <code>across</code> (optional), <code>down</code> (optional), <code>turn</code> (optional), <code>hand</code> (optional), <code>leave_out</code> (optional), <code>leave_plans</code> (optional)</td><td>always</td><td><code>scan_correct.py</code></td><td>What correcting a plan from this room scan would do: the room it is of, how far off the plan is, what moves.</td></tr>
@@ -540,6 +616,9 @@ Sie ändern sich zwischen Versionen. Für Automationen nimm die Entitäten, Dien
   <tr><td><code>padspan_ha/vacuum_run_undo</code></td><td><code>robot</code> (optional), <code>run_id</code></td><td>always</td><td><code>ws_vacuum.py</code></td><td>Remove exactly one run's points from calibration.</td></tr>
   <tr><td><code>padspan_ha/vacuum_status</code></td><td><code>robot</code> (optional)</td><td>always</td><td><code>ws_vacuum.py</code></td><td>The import block's read, never refused (the robovac's features' gate is not on it): the link, the walker, the pending count and the runs, s…</td></tr>
   <tr><td><code>padspan_ha/version</code></td><td>–</td><td>–</td><td><code>websocket.py</code></td><td>Return version info.</td></tr>
+  <tr><td><code>padspan_ha/walk_pose</code></td><td><code>walk_id</code>, <code>t</code>, <code>x</code> (optional), <code>y</code> (optional), <code>z</code> (optional), <code>yaw</code> (optional), <code>lost</code> (optional)</td><td>always</td><td><code>lidar_walk.py</code></td><td>One pose of the walk's AR session (t: the phone's clock, unix seconds; x, y, z: the session's world, metres; yaw: radians about +Y), or los…</td></tr>
+  <tr><td><code>padspan_ha/walk_start</code></td><td><code>map_id</code>, <code>device_id</code></td><td>always</td><td><code>lidar_walk.py</code></td><td>Start a walk on a placed room scan: the device's readings sampled live from now on.</td></tr>
+  <tr><td><code>padspan_ha/walk_stop</code></td><td><code>walk_id</code></td><td>always</td><td><code>lidar_walk.py</code></td><td>End a walk and save it: its readings paired with its poses, laid on the house, and saved as calibration points marked as a LiDAR walk, at e…</td></tr>
   <tr><td><code>padspan_ha/wled_backups</code></td><td><code>action</code> (optional), <code>backup_id</code> (optional), <code>pin</code> (optional)</td><td>–</td><td><code>ws_wled.py</code></td><td>List, take, or read a stored backup of a WLED device's cfg/presets.</td></tr>
   <tr><td><code>padspan_ha/wled_cfg</code></td><td><code>patch</code>, <code>base_hash</code>, <code>reboot</code> (optional), <code>pin</code> (optional)</td><td>always</td><td><code>ws_wled.py</code></td><td>One /json/cfg write, done safely (safe_cfg_write).</td></tr>
   <tr><td><code>padspan_ha/wled_devices</code></td><td>–</td><td>–</td><td><code>ws_wled.py</code></td><td>Every WLED device HA knows, with its light entities — for teaming.</td></tr>

@@ -379,7 +379,7 @@ export function createPanel(v){
     lbl.textContent = t("People:");
     const b = doc.createElement("button");
     b.type = "button";
-    b.textContent = `${list.length} home`;
+    b.textContent = t("{n} home", { n: list.length });
     b.title = t("Go to each person in turn");
     b.setAttribute("aria-label", tn(list.length, "{n} person home: go to each in turn", "{n} people home: go to each in turn"));
     b.addEventListener("click", v.guard((e) => { stop(e); nextPerson(); }));

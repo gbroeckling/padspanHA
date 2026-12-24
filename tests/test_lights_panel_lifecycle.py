@@ -452,3 +452,23 @@ def test_the_emergency_buttons_link_opens_once_and_while_the_page_is_open(result
     page = "http://ha.local/padspan-lights"
     assert c["emergency"] == {"first": 1, "after": 1, "address": page, "robovac": 0}
     assert c["emergencyNoButton"] == {"first": 0, "after": 0, "address": page, "robovac": 0}
+
+
+def test_the_iphone_apps_page_is_the_atlas_alone_full_screen_on_every_tier(result) -> None:
+    """/padspan-app (its panel config says app): the wall's fitted map on a free classic page and on Pro's layout alike,
+    the controls never faded, no Wake Lock asked, nothing leading off the page, and marked as the app's (data-app, and
+    app on what the map's cards act through), so what a wall does for being one is not done there (review 2026-12-23:
+    Live Aboard and the room sheet read data-wall and kiosk as an unattended wall); without app in its config, as
+    before."""
+    app = result["app"]
+    for name in ("free", "pro"):
+        assert app[name]["wall"] and app[name]["active"] and app[name]["kiosk"] and app[name]["fitted"], (name, app[name])
+        assert app[name]["mark"] is True and app[name]["apiApp"] is True, (name, app[name])
+        assert app[name]["house3dApp"] is True, ("the 3D house's host carries the mark to Live Aboard", name, app[name])
+        assert app[name]["ui"] is None, "no wall scale: views/wall_mode.js never turned on"
+    assert app["pro"]["awake"] == 0, "no Wake Lock: a phone sleeps as it always does"
+    assert app["notApp"] == {"wall": False, "active": False, "kiosk": False, "fitted": False, "awake": 0, "ui": None,
+                             "mark": False, "apiApp": False, "house3dApp": False}, app["notApp"]
+    # A wall (?kiosk=1) is kiosk, never the app: its 3D house's host says so (review 2026-12-23: nothing pinned it).
+    wall = app["wallKiosk"]
+    assert wall["kiosk"] is True and wall["mark"] is False and wall["apiApp"] is False and wall["house3dApp"] is False, wall

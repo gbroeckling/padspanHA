@@ -138,6 +138,31 @@ const types = (h) => h.sent.map(m => m.type.replace("padspan_ha/", ""));
   await press(byKey(c.node, "cancel"));
   check("radio", h.sent.filter(m => m.type === "padspan_ha/cleanup_radio_act").length === 3, "No: nothing sent");
 }
+// A LiDAR walk (the iPhone app's): listed with its rooms and points, removed whole through the point's preview and
+// confirm, never asked twice (no point of it was placed by hand), its Undo said as a walk; a suspected point from a walk
+// says so.
+{
+  const WALKS = [{ id: "lw_1", kind: "lidar_walk", ids: ["cp_w1", "cp_w2"], n: 7, rooms: ["Kitchen", "Hall"], floor_id: "main", x_m: 4, y_m: 3,
+    collected_at: "2026-12-23T10:00:00+00:00", label: "Kitchen, Hall", sender: "lidar" }];
+  const h = host({ cleanup_get: () => ({ ...JSON.parse(JSON.stringify(LIST)), points: [{ ...LIST.points[0], sender: "lidar" }], walks: WALKS,
+    undo: [{ id: "cu_7", at: 1796000000, kind: "point", action: "delete", label: "Kitchen, Hall", walk: true, done: false }] }),
+    cleanup_preview: (m) => ({ ...JSON.parse(JSON.stringify(PREVIEW)), action: m.action, owner: false, n: 7, checked: 0 }) });
+  const c = CU.createCleanupCard(h);
+  await press(byKey(c.node, "open"));
+  const txt = c.node.textContent;
+  check("walk", txt.includes("LiDAR walks") && txt.includes("Points from the PadSpan app's walks, each where the phone was.")
+    && txt.includes("Kitchen, Hall") && txt.includes("7 points") && txt.includes("from a LiDAR walk")
+    && txt.includes("LiDAR walk: Kitchen, Hall · deleted") && byKey(c.node, "walk-lw_1"), txt);
+  await press(byKey(c.node, "walk-delete"));
+  const last = h.sent.slice(-1)[0];
+  check("walk", last.type === "padspan_ha/cleanup_preview" && last.point === "lw_1" && last.action === "delete", h.sent);
+  const conf = byKey(c.node, "confirm");
+  check("walk", conf && conf.textContent.includes("These 7 points are deleted from calibration.") && !conf.textContent.includes("by hand")
+    && conf.textContent.includes("Calibration is backed up first, and you can undo it below."), conf && conf.textContent);
+  await press(byKey(c.node, "apply"));
+  const act = h.sent.filter(m => m.type === "padspan_ha/cleanup_act");
+  check("walk", act.length === 1 && act[0].point === "lw_1" && act[0].action === "delete" && h.asked.length === 0, h.sent);
+}
 // In German.
 {
   const lang = await I.useLanguage({ language: "de" }, ["robot2"]);

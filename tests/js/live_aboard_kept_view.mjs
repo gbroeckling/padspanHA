@@ -20,6 +20,8 @@
 //             that floor's kept view first
 //   wall      a wall keeps no hand's view: going home by itself it rests on
 //             the Atlas's angle, or its Set as home view
+//   app       the iPhone app's page, laid out as a wall, keeps a hand's view
+//             as a phone does
 //   own       PadSpan's own moves (going home, a flight, Edgecut's framing, a
 //             walk) are never kept; Edgecut opens at the kept turn, framed by
 //             itself
@@ -290,6 +292,26 @@ await tryCase("wall: going home by itself after a hand turn: the Atlas's angle, 
     && near(reopened.theta, home0.theta) && near(reopened.phi, home0.phi) && kept("kept-w") === null
     && near(toSet.theta, set.theta) && near(toSet.radius, set.radius),
     { home0, left, back, returns, reopened, kept: kept("kept-w"), set, toSet });
+});
+
+// ── the iPhone app's page ───────────────────────────────────────────────────
+// /padspan-app (lights_panel.js _app): the wall's full-screen layout (data-wall) and nothing leading off the page
+// (kiosk), but a phone in a hand, not a wall (data-app, app): a turn by hand is kept and opened on, as on the sidebar.
+await tryCase("app: the iPhone app's page keeps a hand's turn, as a phone does, though it is laid out as a wall", async () => {
+  host.setAttribute("data-wall", ""); host.setAttribute("data-app", "");
+  try {
+    const o = { mapOnly: true, kiosk: true, app: true };
+    let slot = await load("kept-p", o);
+    const home0 = camOf(slot);
+    drag(slot, -150, 20);
+    await settle();
+    const left = camOf(slot);
+    slot = await load("kept-p", o);
+    const back = camOf(slot), k = kept("kept-p");
+    check("app: the iPhone app's page keeps a hand's turn, as a phone does, though it is laid out as a wall",
+      !near(left.theta, home0.theta, 1e-3) && k !== null && near(back.theta, left.theta) && near(back.phi, left.phi),
+      { home0, left, back, k });
+  } finally { host.removeAttribute("data-wall"); host.removeAttribute("data-app"); }
 });
 
 // ── PadSpan's own moves ─────────────────────────────────────────────────────

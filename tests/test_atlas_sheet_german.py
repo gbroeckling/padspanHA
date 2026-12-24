@@ -35,7 +35,7 @@ def run():
     return json.loads(r.stdout.strip().splitlines()[-1])
 
 
-@pytest.mark.parametrize("case", ["german", "light", "lock"])
+@pytest.mark.parametrize("case", ["german", "light", "lock", "wall_sheet"])
 def test_atlas_sheet_german(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1)[:4000]
 

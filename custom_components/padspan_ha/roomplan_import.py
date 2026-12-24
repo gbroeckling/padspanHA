@@ -39,6 +39,16 @@ a guess:
     https://developer.apple.com/documentation/roomplan/capturedroom/section
     https://developer.apple.com/videos/play/wwdc2023/10192/
   - World frame is ARKit's: Y up, metres. The plan uses world X and Z.
+  - The frame, for a phone's own poses laid on the plan (lidar_walk.py, 2026-12-23): every transform in the file is
+    in the world frame of the AR session that made it (ARWorldTrackingConfiguration's .gravity: +Y up, the origin and
+    the X/Z directions where that session started), the same frame ARKit's camera poses are given in. RoomPlan's
+    multi-room capture rests on that: rooms scanned in one session (RoomCaptureView(frame:arSession:), each stopped
+    with stop(pauseARSession: false)) share it, and StructureBuilder merges them as they are. An iOS 17 export also
+    holds `referenceOriginTransform`, not public API: in each of the six exports read here a turn about +Y alone (a
+    gravity-aligned frame) within half a metre of the session's origin, by 83 to 96 degrees in five and 16 in one,
+    which reads as where RoomPlan's capture of that room began, not a frame its surfaces are written in. It is kept
+    (reference_origins), never applied: nothing here needs it, and a phone held to a wall corner tells for sure (the
+    iPhone app's docs/walk-design.md, section 6).
   - Each room and surface says its storey ("story"); a scan of several
     storeys reads each as a level of its own (_storeys, 2026-12-21).
 
@@ -500,6 +510,9 @@ def _parse_one(doc: dict, level_id: str = LEVEL_ID) -> dict[str, Any]:
         **extras,
         **_heights(doc),
     }
+    ro = reference_origins(doc)
+    if ro:
+        out["reference_origins"] = ro
     # Curved walls (_curve_arcs): how many were drawn as their arc, how many as their chord. Only on a scan with one.
     curves = [arc for cap in captures for arc, _cv in _curve_arcs(_list(cap, "walls")).values()]
     if curves:
@@ -607,6 +620,21 @@ def _storeys(doc: dict, stories: list[int], level: str | None) -> dict[str, Any]
             "source": "roomplan", "heights_m": sorted({h for _lv, p in parts for h in p["heights_m"]}),
             "walls": [w for lv, p in parts for w in tag(p["walls"], lv)], "openings": [o for lv, p in parts for o in tag(p["openings"], lv)],
             "objects": [o for lv, p in parts for o in tag(p["objects"], lv)], "storeys": len(parts)}
+
+
+REFERENCE_ORIGINS_MAX = 12    # a CapturedStructure's rooms' own (scan_history keeps them on the record)
+
+
+def reference_origins(doc: dict) -> list[dict[str, Any]]:
+    """Each captured room's referenceOriginTransform (the module's words on the frame: kept, never applied): {turn_rad,
+    the turn of its X axis in the plan (world X toward world Z, as an object's angle_deg), and at_m, its origin
+    [X, Y, Z] in the world}. A CapturedRoom's own, or a CapturedStructure's rooms'; [] where the file has none."""
+    out = []
+    for cap in _list(doc, "rooms") or [doc]:
+        m = _matrix(cap.get("referenceOriginTransform"))
+        if m is not None:
+            out.append({"turn_rad": round(math.atan2(m[2], m[0]), 6), "at_m": [round(m[12], 4), round(m[13], 4), round(m[14], 4)]})
+    return out[:REFERENCE_ORIGINS_MAX]
 
 
 def _heights(doc: dict) -> dict[str, Any]:

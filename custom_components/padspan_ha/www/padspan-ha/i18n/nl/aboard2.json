@@ -1,4 +1,5 @@
 {
+"{n} home": "{n} thuis",
 "Nothing from that run waits to be added.": "Niets van die rit wacht nog om toegevoegd te worden.",
 "{n} spots from the run of {when} UTC were held back by an earlier version of PadSpan.": {"one": "1 plek van de rit van {when} UTC is door een eerdere versie van PadSpan achtergehouden.", "other": "{n} plekken van de rit van {when} UTC zijn door een eerdere versie van PadSpan achtergehouden."},
 "PadSpan counts the tag as on the robovac now. Nothing is added until you press; left alone, they are left out 7 days after the run.": "PadSpan telt de tag nu als op de robotstofzuiger. Er wordt niets toegevoegd tot je drukt; anders blijven ze 7 dagen na de rit weg.",

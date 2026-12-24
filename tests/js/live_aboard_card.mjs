@@ -51,6 +51,8 @@
 //             today's words, kept for the browser. The line is counted
 //             (house3d_gfx_off:shown), and the graphics back by the re-check on
 //             a load (back_auto) or after a tap (back_tap), each once
+//   app       the iPhone app's page: the 3D view is handed app beside kiosk,
+//             and is no wall there; a wall's host hands kiosk alone
 //
 // usage: live_aboard_card.mjs <www/padspan-ha dir>
 // prints one JSON line: { cases: {name: result}, loaded: [...], failures: [...] }
@@ -851,6 +853,36 @@ await tryCase("plans: Open Mapping → Atlas leaves 3D for Map on that room, ask
   check("plans: a host with no Atlas of its own offers no button", handed && handed.openAtlasRoom === null, handed);
   slot.attach = attach;
   localStorage.removeItem(PICK("builder"));
+  NodeCls.prototype.getContext = realGetContext;
+});
+
+// The iPhone app's page (lights_panel.js _app): its 3D host says kiosk (nothing leads off the page) and app (a phone in a
+// hand). The 3D view is handed both, through the map card, so it is no wall there: Explode is on as on a phone's map
+// alone. A wall's host says kiosk alone, and the view stays a wall's (review 2026-12-23: the app's mark stopped at the
+// map card, so the view on the app's page took itself for a wall).
+await tryCase("app: the iPhone app's page hands the 3D view app beside kiosk, so it is no wall there; a wall's stays one", async () => {
+  installStubGL();
+  localStorage.setItem(PICK("atlas"), "1"); localStorage.removeItem(FAILED); sessionStorage.removeItem(FAILED);
+  localStorage.removeItem("padspan_la3d_explode");
+  const page = "?page=app3d";
+  const M = await reload(page);
+  const LA = await import(pathToFileURL(join(WWW, "views", "live_aboard.js")).href + page);
+  const slot = LA.liveAboardSlot("atlas");
+  const attach = slot.attach;
+  let handed = null;
+  slot.attach = function(stage, p){ handed = p; return attach.call(this, stage, p); };
+  const out = {};
+  try {
+    for (const [name, more] of [["app", { kiosk: true, app: true }], ["wall", { kiosk: true }]]) {
+      handed = null;
+      card({ house3d: { ...H3(true, "atlas"), mapOnly: true, ...more }, M });
+      await waitFor(() => handed);
+      out[name] = { kiosk: handed && handed.kiosk, app: handed && handed.app, explode: slot._state().levels.explodeOn };
+    }
+  } finally { slot.attach = attach; localStorage.removeItem(PICK("atlas")); }
+  check("app: the iPhone app's page hands the 3D view app beside kiosk, so it is no wall there; a wall's stays one",
+    out.app && out.app.kiosk === true && out.app.app === true && out.app.explode === true
+    && out.wall && out.wall.kiosk === true && out.wall.app === false && out.wall.explode === false, out);
   NodeCls.prototype.getContext = realGetContext;
 });
 
