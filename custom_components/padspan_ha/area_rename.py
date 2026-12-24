@@ -43,6 +43,7 @@ from typing import Any
 
 from homeassistant.core import Event, HomeAssistant, callback as ha_callback
 
+from .calibration_store import LIDAR_LABEL
 from .const import (
     ADAPTIVE_STORE_KEY, ALERTS_STORE_KEY, CALIBRATION_STORE_KEY, DATA_ADAPTIVE, DATA_ALERTS,
     DATA_CALIBRATION, DATA_FABRIC, DATA_LOCATION_TRUTH, DATA_MAPS, DATA_MODEL, DATA_SETTINGS, DOMAIN, FABRIC_STORE_KEY,
@@ -114,8 +115,9 @@ def rename_in_calibration(data: dict, old: str, new: str) -> int:
     for p in data.get("points") or []:
         if isinstance(p, dict) and p.get("room") == old:
             p["room"] = new
-            if p.get("label") == WALK_LABEL + old:
-                p["label"] = WALK_LABEL + new
+            for lab in (WALK_LABEL, LIDAR_LABEL + " "):        # a room walk's, a LiDAR walk's (calibration_store)
+                if p.get("label") == lab + old:
+                    p["label"] = lab + new
             n += 1
     return n
 

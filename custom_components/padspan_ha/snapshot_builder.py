@@ -597,6 +597,17 @@ def _registry_id(dev_reg: Any, obj: dict[str, Any]) -> str | None:
     return None
 
 
+def padspan_id_of(dev_reg: Any, obj: dict[str, Any]) -> str | None:
+    """The padspan_id the live snapshot gives an object (_registry_ids), worked out with nothing kept: the registry's
+    (or the ephemeral cache's), else the one its key gets there (the same every time for the same key). For a client
+    that knows a device only by that id (the PadSpan iPhone app's walk_start, lidar_walk.py)."""
+    pid = _registry_id(dev_reg, obj)
+    if pid or not obj.get("key"):
+        return pid
+    from .device_registry import _ephemeral_padspan_id, _normalize_key  # noqa: PLC0415
+    return _ephemeral_padspan_id(_normalize_key(str(obj["key"])))
+
+
 def _reenrich_history(cache: dict[str, Any]) -> None:
     """Work out each kept object's maker, type and service names again from what
     it stored, so an object not heard since an older version doesn't go on
@@ -5272,14 +5283,16 @@ async def ws_live_snapshot(hass: HomeAssistant, connection, msg) -> None:
         _quiet_error("snapshot:ws_vacuum")
         pass
 
-    # Optimize for scale: the slim copy, only while the setting is on.
-    if msg.get("slim") and _scale_on(hass):
+    # The slim copy: asked for by a screen with Optimize for scale on (the panels ask only then), or by the PadSpan
+    # iPhone app, which draws only the phones and placed things (2026-12-23). Counted as a wall's only with the setting.
+    if msg.get("slim"):
         try:
             _st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
             _fol = {str(f).upper() for f in ((_st.data if _st else {}).get("followed_addrs") or []) if f}
             snap = slim_snapshot(snap, _fol)
-            from .telemetry import bump  # noqa: PLC0415
-            bump(hass, "snapshot_slim_sent")
+            if _scale_on(hass):
+                from .telemetry import bump  # noqa: PLC0415
+                bump(hass, "snapshot_slim_sent")
         except Exception as err:  # noqa: BLE001 — the full one goes instead
             _quiet_error("snapshot:ws_slim")
             _LOGGER.debug("Slim snapshot not made: %s", err)

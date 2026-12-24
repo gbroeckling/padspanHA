@@ -969,6 +969,13 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     except Exception:
         _quiet_error("setup:unload_robot_beacon")
 
+    # The iPhone app's walks under way (lidar_walk.py): their sampling stopped, nothing saved.
+    try:
+        from .lidar_walk import async_stop_all as _walks_stop
+        _walks_stop(hass)
+    except Exception:
+        _quiet_error("setup:unload_lidar_walks")
+
     # Power teams (power_team.py): their listeners and their minute tick.
     try:
         from .power_team import async_stop_power_teams
