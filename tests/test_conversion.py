@@ -108,7 +108,7 @@ async def test_the_atlas_panel_is_registered_after_the_migration(monkeypatch, ed
     hass.data = {DOMAIN: {DATA_SETTINGS: store}}
     await panel.async_setup_panel(hass)
     paths = [c["frontend_url_path"] for c in calls]
-    assert paths == ["padspan-ha", "padspan-lights"], paths
+    assert paths == ["padspan-ha", "padspan-lights", "padspan-app"], paths
     atlas = calls[1]
     assert atlas["sidebar_title"] == "Atlas" and atlas["require_admin"] is False
     assert "lights_panel.js?v=" in atlas["module_url"]
@@ -121,7 +121,9 @@ async def test_the_atlas_panel_is_not_registered_when_turned_off(monkeypatch) ->
     hass = MagicMock()
     hass.data = {DOMAIN: {DATA_SETTINGS: store}}
     await panel.async_setup_panel(hass)
-    assert [c["frontend_url_path"] for c in calls] == ["padspan-ha"]
+    # The iPhone app's Atlas stays (no sidebar entry): the app opens it whether the Atlas page is on or not.
+    assert [c["frontend_url_path"] for c in calls] == ["padspan-ha", "padspan-app"]
+    assert calls[1].get("sidebar_title") is None and calls[1]["config"]["app"] is True
 
 
 def test_settings_load_before_the_panel_is_registered() -> None:

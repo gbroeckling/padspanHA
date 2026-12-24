@@ -235,16 +235,39 @@ export function showCard(c, at, home, key){
   // In screen pixels; a card at a wall's scale is placed in its own (its left and top grow with it).
   const z = Number(el.currentCSSZoom) > 0 ? Number(el.currentCSSZoom) : 1;
   const box = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
-  const W = window.innerWidth || 0, H = window.innerHeight || 0, w = (box && box.width) || el.offsetWidth || 200, h = (box && box.height) || el.offsetHeight || 80;
-  const cx = at ? at.left + at.width / 2 : W / 2, by = at ? at.bottom : H / 2;
+  let W = window.innerWidth || 0, H = window.innerHeight || 0, w = (box && box.width) || el.offsetWidth || 200, h = (box && box.height) || el.offsetHeight || 80;
+  // A turned wall (?wall_rotate): the card lies in the turned page, so the tapped spot and the screen's edges are taken
+  // in the page's own terms (its turn undone), and the card's size as it is drawn there.
+  let spot = at;
+  const turned = _turnedPage(el);
+  if (turned && at && typeof DOMMatrix === "function") {
+    try {
+      const m = new DOMMatrix(getComputedStyle(turned).transform).inverse();
+      const pts = [[at.left, at.top], [at.right, at.top], [at.left, at.bottom], [at.right, at.bottom]].map(([x, y]) => m.transformPoint(new DOMPoint(x, y)));
+      const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+      spot = { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+      spot.width = spot.right - spot.left; spot.height = spot.bottom - spot.top;
+      W = turned.offsetWidth || W; H = turned.offsetHeight || H;
+      w = (el.offsetWidth || 200) * z; h = (el.offsetHeight || 80) * z;
+    } catch (_) { spot = at; }
+  }
+  const cx = spot ? spot.left + spot.width / 2 : W / 2, by = spot ? spot.bottom : H / 2;
   const left = W ? Math.max(6, Math.min(cx - w / 2, W - w - 6)) : cx - w / 2;
   let top = by + 8;
-  if (H && top + h > H - 6) top = Math.max(6, (at ? at.top : H / 2) - h - 8);
+  if (H && top + h > H - 6) top = Math.max(6, (spot ? spot.top : H / 2) - h - 8);
   el.style.left = `${Math.round(left / z)}px`; el.style.top = `${Math.round(top / z)}px`;
   let away = null;
   if (!KEYS) { away = (e) => { if (!el.contains(e.target)) closeCard(); }; window.addEventListener("pointerdown", away, true); }
   _card = { el, away, key, release };
   return el;
+}
+/** The page `el` lies in when that page is a turned wall (?wall_rotate: data-wall-rotate on it), else null. */
+function _turnedPage(el){
+  for (let r = el && el.getRootNode ? el.getRootNode() : null, i = 0; r && r.host && i < 6; i++) {
+    if (r.host.hasAttribute && r.host.hasAttribute("data-wall-rotate")) return r.host;
+    r = r.host.getRootNode ? r.host.getRootNode() : null;
+  }
+  return null;
 }
 export const cardOpen = () => (_card ? { key: _card.key, text: _card.el.textContent } : null);
 

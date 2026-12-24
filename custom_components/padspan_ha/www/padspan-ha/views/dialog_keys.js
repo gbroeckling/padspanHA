@@ -300,7 +300,8 @@ const CTL = ":is(button,select,textarea,summary,[role=button],input:not([type=ch
 const SMALL_FONT = ["9", "9.5", "10", "10.5", "11", "11.5"].flatMap((n) => [`[style*="font-size:${n}px"]`, `[style*="font-size: ${n}px"]`]).join(",");
 const touchRules = (c) => `${c} ${CTL}{min-height:44px!important;min-width:44px!important}`
   + `${c} ${CTL}:is(${SMALL_FONT}),${c} ${CTL} :is(${SMALL_FONT}){font-size:12px!important}`
-  + `${c} .ps-x{width:44px;height:44px}`;
+  + `${c} .ps-x{width:44px;height:44px}`
+  + `${c} label:has(> input[type=checkbox]){display:inline-flex;align-items:center;gap:8px;min-height:44px;min-width:44px}`;
 export const CARD_CSS = ".ps-card{--ps-z:1;zoom:var(--ps-z)}.ps-card.ps-wall{--ps-z:max(1.35,var(--wall-ui,1))}"
   + ".ps-x{all:unset;box-sizing:border-box;flex:none;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;"
   + "margin-left:auto;border-radius:8px;cursor:pointer;font:600 16px/1 Inter,system-ui,sans-serif;color:rgba(226,240,232,.8);"
@@ -352,6 +353,18 @@ function cardCss(home){
 }
 // The page a card is in (its layer's own shadow root → the layer → the page's shadow root → the page): touched?
 const pageOf = (home) => { const h = home && home.host; const p = h && h.getRootNode ? h.getRootNode() : null; return p && p.host && p.host.hasAttribute ? p.host : null; };
+/** Is the card opened on a wall: the page it opens from, or one it lies in, is a wall (data-wall: the Atlas page's, the
+ *  panel's Overview's), or the address asks for one (?kiosk=1: every kiosk page, whatever its layout); never the
+ *  iPhone app's page (data-app: a phone in a hand). `at`: a node or shadow root of that page. */
+export function onWall(at){
+  for (let r = at && (at.nodeType === 11 ? at : typeof at.getRootNode === "function" ? at.getRootNode() : null), i = 0; r && r.host && i < 10; i++) {
+    const h = r.host;
+    if (h.hasAttribute && h.hasAttribute("data-app")) return false;
+    if (h.hasAttribute && h.hasAttribute("data-wall")) return true;
+    r = typeof h.getRootNode === "function" ? h.getRootNode() : null;
+  }
+  try { return new URLSearchParams(globalThis.location.search).get("kiosk") === "1"; } catch (_) { return false; }
+}
 
 /**
  * Put a card up. box: the card; o = {
@@ -371,7 +384,10 @@ export function showCard(box, o = {}){
     const inLayer = home || (root && root.host && root.host.hasAttribute && root.host.hasAttribute("data-ps-cards") ? root : null);
     const page = inLayer ? pageOf(inLayer) : (root && root.host && root.host.hasAttribute ? root.host : null);
     if (page && page.hasAttribute("data-touch")) box.classList.add("ps-touch");
-    if (page && page.hasAttribute("data-wall")) box.classList.add("ps-wall");
+    // On a wall at the wall's card scale (CARD_CSS): the page it is in, else the page it was opened from.
+    const from = o.from || deepActive() || (pressed && Date.now() - pressed.at < 2000 ? pressed.t : null);
+    const onBody = !!inLayer && inLayer.nodeType !== 11;
+    if (onWall(inLayer && !onBody ? inLayer : root && root.host ? root : from)) box.classList.add("ps-wall");
   }
   // A cap in the screen's units grows with the wall's scale: divided back by it, the card's edges stay on the screen.
   if (box.style) for (const k of ["maxHeight", "maxWidth", "height", "width"]) {
@@ -380,7 +396,7 @@ export function showCard(box, o = {}){
   }
   if (home) { cardCss(home); home.appendChild(top); }
   else cardCss(typeof box.getRootNode === "function" ? box.getRootNode() : null);
-  let away = null;
+  let away = null, release = null;
   if (o.overlay && typeof o.close === "function") {
     // A tap outside: pressed and let go on the backdrop. The click that ends the hold which opened the card lands
     // on the backdrop too, but its press began on the map.
@@ -389,13 +405,16 @@ export function showCard(box, o = {}){
     o.overlay.addEventListener("click", (e) => { if (e.target === o.overlay && downOn) o.close(); downOn = false; });
   } else if (typeof o.close === "function" && globalThis.window && typeof globalThis.window.addEventListener === "function") {
     // No backdrop (a card that floats by what was tapped, one laid in the page): the next press anywhere else.
+    // A press on what opened it is that control's own (Options again closes the Vacation Mode box, not reopens it).
     away = (e) => {
       const p = typeof e.composedPath === "function" ? e.composedPath() : [];
-      if (!p.includes(box) && !within(e.target, box)) o.close();
+      if (p.includes(box) || within(e.target, box)) return;
+      if (release && release.opener && (p.includes(release.opener) || within(e.target, release.opener))) return;
+      o.close();
     };
     globalThis.window.addEventListener("pointerdown", away, true);
   }
-  const release = holdKeys(box, { close: o.close, modal: o.modal !== false, focus: o.focus, ...(o.opener !== undefined ? { opener: o.opener } : {}),
+  release = holdKeys(box, { close: o.close, modal: o.modal !== false, focus: o.focus, ...(o.opener !== undefined ? { opener: o.opener } : {}),
     ...(o.open ? { open: o.open } : {}) });
   const done = (restore = true) => {
     if (away) { globalThis.window.removeEventListener("pointerdown", away, true); away = null; }

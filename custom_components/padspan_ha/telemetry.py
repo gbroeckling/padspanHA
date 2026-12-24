@@ -2556,7 +2556,8 @@ SCREEN_EVENTS: frozenset[str] = frozenset(
 # The Atlas page's own controls (UI review 2026-12-24: the rail was not counted at all), each time, counts only:
 # which of the rail's drawers was opened by its button (atlas_rail:layers ☰ Filter, :presets ★, :view ⚙); the
 # "Showing: … only" sign's ✕ pressed (atlas_filter:clear) and a tap on a device the type filter dims
-# (atlas_filter:dimmed_tap), lights_map.js; the mouse wheel zooming the flat map, once a page load (atlas_zoom:wheel).
+# (atlas_filter:dimmed_tap), lights_map.js; ctrl or ⌘ + the wheel (or a trackpad's pinch) zooming the flat map, once a
+# page load (atlas_zoom:wheel; the plain wheel scrolls the page and is not counted).
 ATLAS_RAIL_DRAWERS: tuple[str, ...] = ("layers", "presets", "view")
 ATLAS_RAIL_EVENTS: frozenset[str] = frozenset(
     {f"atlas_rail:{d}" for d in ATLAS_RAIL_DRAWERS}

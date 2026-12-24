@@ -70,7 +70,7 @@ def _code(p: Path) -> str:
     return "\n".join(ln for ln in _js(p).splitlines() if not ln.lstrip().startswith(("//", "*")))
 
 
-@pytest.mark.parametrize("prefix", ["people:", "off:", "on:", "walk:", "reads:", "tags:", "both:", "live:"])
+@pytest.mark.parametrize("prefix", ["people:", "off:", "on:", "walk:", "reads:", "tags:", "both:", "names:", "live:"])
 def test_the_tracked_harness_covers_each_part(tr, prefix) -> None:
     _case(tr, prefix)
 

@@ -861,7 +861,8 @@ export function openRobovacCard(api, info){
   }
 
   render();
-  if (K) o.release = K.showCard(sheet, { overlay, close: closeRobovacCard, from: api.from || null });
+  // Not modal: Home Assistant's own card, opened from it ("Open in Home Assistant"), lies over it and takes Tab.
+  if (K) o.release = K.showCard(sheet, { overlay, close: closeRobovacCard, from: api.from || null, modal: false });
   else document.body.appendChild(overlay);
   if (admin) refresh(true);
   return o;

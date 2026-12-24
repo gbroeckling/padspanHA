@@ -532,6 +532,23 @@ await tryCase("home", async () => {
   overlay.dispatchEvent({ type: "pointerdown", target: overlay });
   overlay.dispatchEvent({ type: "click", target: overlay });
   check("home", shut === 1 && !overlay.parentNode, { shut });
+  // The iPhone app's page (data-wall with data-app, a phone in a hand): finger sizes, never the wall's card scale.
+  page.setAttribute("data-app", "");
+  const appBox = mk("div"), appOver = mk("div");
+  appOver.appendChild(appBox);
+  const r2 = K.showCard(appBox, { overlay: appOver, close: () => { appOver.remove(); r2(); }, from: opener });
+  check("home", appBox.classList.contains("ps-touch") && !appBox.classList.contains("ps-wall"), appBox.className);
+  appOver.remove(); r2();
+  // Every kiosk page is a wall (?kiosk=1), whatever its layout: the classic layout's, a card on the body.
+  page.removeAttribute("data-app"); page.removeAttribute("data-wall");
+  const was = globalThis.location;
+  globalThis.location = { search: "?kiosk=1", href: "http://ha/padspan-lights?kiosk=1" };
+  const kBox = mk("div"), kOver = mk("div");
+  kOver.appendChild(kBox);
+  const r3 = K.showCard(kBox, { overlay: kOver, close: () => { kOver.remove(); r3(); }, from: document.body });
+  check("home", kBox.classList.contains("ps-wall") && kOver.parentNode === document.body, kBox.className);
+  kOver.remove(); r3();
+  globalThis.location = was;
   Object.defineProperty(proto, "isConnected", { configurable: true, get() { return topOf(this) === document; } });
   page.remove();
 });

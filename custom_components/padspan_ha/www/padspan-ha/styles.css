@@ -1479,15 +1479,22 @@ input.lv-preset-name:focus{border-color:rgba(196,181,253,.7);outline:none}
 .lv-railicon{font-size:15px;line-height:1}
 /* Its word: always shown, wrapped at its spaces only ("Live Aboard"), never under 12 px where the screen is touched. */
 .lv-railword{display:block;max-width:100%;font-size:10px;font-weight:600;line-height:1.15;letter-spacing:0;text-align:center;
-  white-space:normal;overflow-wrap:normal}
+  white-space:normal;overflow-wrap:normal;word-break:normal}
 :host([data-touch]) .lv-railbtn{min-height:48px}
 :host([data-touch]) .lv-railword{font-size:12px}
 :host([data-touch]) .lv-railicon{font-size:17px}
 .lv-railbtn.on{background:rgba(124,58,237,.3);border-color:rgba(196,181,253,.5);color:#f3edff}
 /* ⋯'s three dots read as one mark. */
 .lv-railmore .lv-railicon{font-weight:800;letter-spacing:1px}
-/* Hidden, the rail is its one button over the map's corner (›, "Controls"). */
-.lv-rail.hidden > .lv-railbtn{width:auto;min-width:calc(var(--lv-rail-w,44px) - 8px);padding:4px 6px;background:rgba(6,14,9,.86)}
+/* Hidden, the rail is its one button over the map's corner (›), in the place and size the › always had (32 px: what
+   lies beside it, Live Aboard's compass, stays tappable); its word "Controls" beside it only where that covers
+   nothing (lights_map.js placeOverlays sets lv-word-free). */
+:host .lv-mapcard.lv-display .lv-rail.hidden > .lv-railbtn.lv-railbtn{position:relative;width:32px;min-width:0;height:32px;min-height:0;padding:0;
+  background:rgba(6,14,9,.86)}
+.lv-rail.hidden > .lv-railbtn .lv-railword{display:none;position:absolute;left:calc(100% + 6px);top:50%;transform:translateY(-50%);
+  max-width:none;white-space:nowrap;padding:3px 8px;border-radius:8px;background:rgba(6,14,9,.86);border:1px solid rgba(120,190,155,.24);
+  color:rgba(226,240,232,.85)}
+.lv-rail.hidden.lv-word-free > .lv-railbtn .lv-railword{display:block}
 .lv-drawer{position:absolute;left:var(--lv-rail-w,44px);top:0;right:0;max-height:0;overflow:hidden;z-index:4;
   background:linear-gradient(180deg,#101d14 0%,#0d1811 100%);
   box-shadow:0 10px 24px -8px rgba(0,0,0,.6);transition:max-height .16s ease}
@@ -1850,8 +1857,9 @@ input.lv-preset-name:focus{border-color:rgba(196,181,253,.7);outline:none}
 .lv-mapcard.lv-display.lv-wall > .lv-stage::-webkit-scrollbar{display:none}
 .lv-mapcard.lv-display.lv-wall > .lv-rail,
 .lv-mapcard.lv-display.lv-wall > .lv-drawer,.lv-mapcard.lv-display.lv-wall .lv-alone-anchor > button{zoom:var(--wall-ctl,var(--wall-ui,1))}
-/* A wall's rail buttons, the controls a wall is touched by: 56 px at its scale. */
-.lv-mapcard.lv-display.lv-wall .lv-railbtn{min-height:56px}
+/* A wall's rail buttons, the controls a wall is touched by: 56 px at its scale. Not the iPhone app's page (data-app,
+   on the wall's layout but a phone in a hand): the touch sizes, as any touched page. */
+:host(:not([data-app])) .lv-mapcard.lv-display.lv-wall .lv-railbtn{min-height:56px}
 /* A wall shows the overview only (control-room practice: the big screen is
    the house at a glance; the fixture key is for whoever edits the map). */
 .lv-mapcard.lv-display.lv-wall > .lv-legend.lv-shapes{display:none}
@@ -1865,14 +1873,19 @@ input.lv-preset-name:focus{border-color:rgba(196,181,253,.7);outline:none}
    and sheets the page opens take the same from views/dialog_keys.js. The
    drawing on the stage (markers, names, badges) is not a control here: it
    grows with the zoom, and its markers have their own 44 px halo. */
-:host([data-touch]) :is(.lv-drawer,.lv-hero,.lv-coach,.lv-vacation,.lv-filter-sign,.lv-tablecard,.lv-alone-anchor)
+:host([data-touch]) :is(.lv-drawer,.lv-toolbar,.lv-presetbar,.lv-layerbar,.lv-hero,.lv-coach,.lv-vacation,.lv-filter-sign,.lv-tablecard,.lv-alone-anchor)
   :is(button,select,summary,input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=hidden])){
   min-height:44px;min-width:44px;box-sizing:border-box;font-size:max(12px,1em)}
-:host([data-touch]) :is(.lv-drawer,.lv-hero,.lv-coach,.lv-vacation,.lv-tablecard) :is(.lv-act,.lv-chipbtn,.lv-tgl,.lv-select,input.lv-preset-name,.btn,.lv-zoomseg button,.lv-vac-seg button){font-size:12px}
-:host([data-touch]) .lv-drawer :is(.lv-chipn,.lv-dot,.lv-lbl,.lv-grouplbl),:host([data-touch]) .lv-tablecard .lv-chipn{font-size:12px}
-:host([data-touch]) .lv-drawer .lv-dot{min-width:18px;height:18px;line-height:18px}
-:host([data-touch]) :is(.lv-drawer .lv-toolbar,.lv-drawer .lv-presetbar,.lv-layerbar,.lv-vac-inline,.lv-vac-opt-head,.lv-vacation){gap:8px}
-:host([data-touch]) .lv-drawer :is(.lv-toolbar,.lv-presetbar,.lv-layerbar){padding:8px}
+:host([data-touch]) :is(.lv-drawer,.lv-toolbar,.lv-presetbar,.lv-layerbar,.lv-hero,.lv-coach,.lv-vacation,.lv-tablecard) :is(.lv-act,.lv-chipbtn,.lv-tgl,.lv-select,input.lv-preset-name,.btn,.lv-zoomseg button,.lv-vac-seg button){font-size:12px}
+:host([data-touch]) :is(.lv-drawer,.lv-toolbar,.lv-presetbar,.lv-layerbar) :is(.lv-chipn,.lv-dot,.lv-lbl,.lv-grouplbl,.lv-val,.lv-status),:host([data-touch]) .lv-tablecard .lv-chipn{font-size:12px}
+:host([data-touch]) :is(.lv-drawer,.lv-layerbar) .lv-dot{min-width:18px;height:18px;line-height:18px}
+:host([data-touch]) :is(.lv-toolbar,.lv-presetbar,.lv-layerbar,.lv-ctrlgroup,.lv-fold-body,.lv-vac-inline,.lv-vac-opt-head,.lv-vacation){gap:8px}
+:host([data-touch]) :is(.lv-toolbar,.lv-presetbar,.lv-layerbar){padding:8px}
+/* A tick: its label is the target (44 px), the box inside it (the Vacation Mode options, the evening lights). */
+:host([data-touch]) label:has(> input[type=checkbox]){display:inline-flex;align-items:center;gap:8px;min-height:44px;min-width:44px;
+  justify-content:center;box-sizing:border-box;cursor:pointer}
+/* The Light Index's row buttons (⋯, Hide) 8 px apart where they stack on a phone. */
+:host([data-touch]) .lv-table td.lv-map > :is(button,.lv-act){margin:4px}
 /* The segmented zoom and switch: each its own button, 8 px apart. */
 :host([data-touch]) .lv-zoomseg{gap:8px;border:none;background:none;overflow:visible}
 :host([data-touch]) .lv-zoomseg button{display:inline-flex;align-items:center;justify-content:center;padding:4px 12px;border:1px solid rgba(120,190,155,.18);

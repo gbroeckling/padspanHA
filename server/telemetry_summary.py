@@ -1093,7 +1093,7 @@ _RIPPLE_LINKS = ("pairs", "drawn", "near", "unplaced", "floors", "together")
 # tests/test_atlas_readable.py), each with the words of its line here.
 _ATLAS_RAIL = (("atlas_rail:layers", "☰ Filter drawer opened"), ("atlas_rail:presets", "★ Presets drawer opened"),
                ("atlas_rail:view", "⚙ View drawer opened"), ("atlas_filter:clear", "\"Showing: … only\" ✕ pressed"),
-               ("atlas_filter:dimmed_tap", "a tap on a dimmed device"), ("atlas_zoom:wheel", "wheel zoom used (page loads)"))
+               ("atlas_filter:dimmed_tap", "a tap on a dimmed device"), ("atlas_zoom:wheel", "ctrl/⌘ wheel or pinch zoom (page loads)"))
 
 
 def atlas_rail_section(reports: list[dict]) -> list[str]:

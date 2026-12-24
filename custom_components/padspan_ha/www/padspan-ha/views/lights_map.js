@@ -55,7 +55,7 @@ const MOTION = await import(`./iso_motion.js${new URL(import.meta.url).search}`)
 const KEYS = await import(`./dialog_keys.js${new URL(import.meta.url).search}`)
   .catch(err => { console.warn("PadSpan: dialog_keys failed to load", err); return null; });
 const _holdKeys = (box, o) => (KEYS ? KEYS.holdKeys(box, o) : () => {});
-// The maps' shared wheel step (pan_zoom.js wheelFactor): the flat map's wheel zooms as much a notch as the others'.
+// The maps' shared wheel zoom (pan_zoom.js wheelZoom): ctrl or ⌘ + the wheel, stepped by how far it turned.
 const PZ = await import(`./pan_zoom.js${new URL(import.meta.url).search}`).catch(() => null);
 let _wheelCounted = false;          // the opt-in report's atlas_zoom:wheel, once a page load
 // Live Aboard's view beside the sidebar's rail, the rail as wide as its words need (buildLightsMapCard): over its own
@@ -65,6 +65,34 @@ const RAIL_3D_CSS = `:host .lv-mapcard.lv-display > .lv-rail:not(.hidden) ~ .la3
   margin-left:calc(var(--lv-rail-w) * var(--wall-ctl,var(--wall-ui,1)))}
 @media(max-width:600px){:host .lv-mapcard.lv-display:not(.lv-wall) > .lv-rail:not(.hidden) ~ .la3d{width:100%;margin-left:0;
   height:calc(100vh - 175px - var(--lv-rail-h))}}`;
+// What a word or sign laid over the map must never cover: a control of the map's, flat or 3D (the rail, the alarm's
+// dial and its label, Live Aboard's compass, ⋯, Rooms ▾, its People and Motion line, its bar, the robovac's corner, the
+// visitors, the scene row, ⛶), the Vacation banner and a wall's alert bar. Not what is inside a drawer: a drawer lies
+// over everything for a moment.
+const _AVOID = "button,select,input,[role=button],.lv-emerg-dial,.lv-emerg-label.on,.lv-vacation,.lv-alertbar,.la3d-chiprow > *,"
+  + ".la3d-mchip,.la3d-hud,.ps-robot-atlas,.ps-visitors-atlas,.psc-tile,.psc-new,.lv-railword";
+/** The first place, of `places` ([x, y] screen points, in order), where a w x h box lies inside `area` and covers none of
+ *  `card`'s controls (_AVOID) but those inside `self`; null when there is none. One rule for every overlay. */
+function _freePlace(card, self, w, h, area, places, avoid = _AVOID){
+  const gap = 6, hit = [];
+  // Live Aboard's view, wherever it is (full screen moves it out of the card to the top of the page).
+  const la = card.querySelector(".la3d") || (card.getRootNode && card.getRootNode().querySelector ? card.getRootNode().querySelector(".la3d") : null);
+  const all = [...card.querySelectorAll(avoid), ...(la && !card.contains(la) ? la.querySelectorAll(avoid) : [])];
+  for (const n of all) {
+    if (self && (self === n || self.contains(n))) continue;
+    if (n.closest && (n.closest(".lv-drawer") || n.closest("svg"))) continue;
+    const r = n.getBoundingClientRect();
+    if (!(r.width > 0) || !(r.height > 0)) continue;
+    const cs = getComputedStyle(n);
+    if (cs.visibility === "hidden" || cs.display === "none" || Number(cs.opacity) === 0) continue;
+    hit.push(r);
+  }
+  for (const [x, y] of places) {
+    if (x < area.left || y < area.top || x + w > area.right || y + h > area.bottom) continue;
+    if (!hit.some(r => x < r.right + gap && x + w > r.left - gap && y < r.bottom + gap && y + h > r.top - gap)) return [x, y];
+  }
+  return null;
+}
 // The one way a card or sheet is put up and closed (dialog_keys.js showCard, closeButton): inside the Atlas page where
 // it is open (a wall's scale, turn and full screen reach it), the same ✕, a tap outside, Escape, the focus back.
 // Without the module, on the body as before, closed by a tap on its backdrop.
@@ -1703,7 +1731,8 @@ export function openAggregateSheet(api, spec, o = {}){
     const rc = rcOf(lastApi); if (rc && typeof rc.letGo === "function") rc.letGo();
     if (o && typeof o.onClose === "function") o.onClose(); };
   const sheet = mk("div", into ? _S.inPanel : _S.sheet + (desktop ? ";border-radius:16px" : ""));
-  // On a wall it takes the wall's own scale, as every card the Atlas opens does (dialog_keys.js showCard).
+  // On a wall it takes the wall's card scale, as every card the Atlas opens does (dialog_keys.js showCard: never under
+  // 1.35 there); not on the iPhone app's page, a phone in a hand (its data-app).
   const greyed = ";opacity:.45;cursor:default";
   let drawn = null;
   // before / after (room controls, room_controls.js, only while a screen has them on): {sig, draw()} parts drawn
@@ -2243,6 +2272,7 @@ function _vacBanner(host) {
 // focus goes back to Options. It stays in the map's card, where its looks are (styles.css .lv-vacation-opts).
 let _vacOptsOpen = false, _vacOptsNode = null, _vacOptsRelease = null;
 function _vacOptsToggle(host, open, card) {
+  if (open && _vacOptsOpen && _vacOptsNode && _vacOptsNode.isConnected) open = false;   // Options again: it closes
   _vacOptsOpen = open;
   if (!open) {
     if (_vacOptsNode) _vacOptsNode.remove();
@@ -2257,6 +2287,9 @@ function _vacOptsToggle(host, open, card) {
   // Open while it is (each new map card takes the same box: off the page for a moment as it moves).
   if (!_vacOptsRelease) _vacOptsRelease = _showCard(box, { close: () => _vacOptsToggle(host, false), modal: false, open: () => _vacOptsOpen && _vacOptsNode === box });
 }
+/** The Vacation Mode options box closed, if open: the page that shows it leaves (lights_panel.js disconnectedCallback),
+ *  so its Escape is not left waiting for a box nobody sees. */
+export function closeVacationOptions(){ if (_vacOptsOpen) _vacOptsToggle(null, false); }
 // What both hosts hand the card about the options, from their settings.
 export function vacationOptionsOf(s) {
   s = s || {};
@@ -2291,11 +2324,13 @@ function _vacOptionsBox(host) {
     el("div", { class: "lv-vac-opt-main" }, [el("span", { class: "lv-vac-opt-lbl" }, label), control]),
     note ? el("div", { class: "muted lv-vac-opt-note" }, note) : null,
   ]);
-  const check = (key, on) => {
+  // A tick inside its own label, the label the target (finger-sized where the screen is touched: styles.css).
+  const check = (key, on, name) => {
     const c = document.createElement("input");
     c.type = "checkbox"; c.checked = !!on;
+    if (name) c.setAttribute("aria-label", name);
     c.addEventListener("change", async () => { if (!await save({ [key]: c.checked })) c.checked = !c.checked; });
-    return c;
+    return el("label", { class: "lv-vac-check" }, [c]);
   };
   const select = (key, value, choices) => {
     const sel = document.createElement("select");
@@ -2329,7 +2364,7 @@ function _vacOptionsBox(host) {
   paintSrcNote();
   // After dark, with how long after sunset.
   const dark = el("span", { class: "lv-vac-inline" }, [
-    check("vacation_mode_dark_only", o.dark_only),
+    check("vacation_mode_dark_only", o.dark_only, t("Only after dark")),
     select("vacation_mode_dark_offset_min", o.dark_offset_min || 0, [
       [-30, t("from 30 min before sunset")], [0, t("from sunset")], [15, t("from 15 min after")], [30, t("from 30 min after")],
       [60, t("from an hour after")], [90, t("from 90 min after")], [120, t("from 2 hours after")]]),
@@ -2424,7 +2459,7 @@ function _vacOptionsBox(host) {
     row(t("Only after dark"), dark, t("Lights it would turn on during the day stay off.")),
     row(t("Ends"), el("span", { class: "lv-vac-inline" }, [end, endClear]),
       t("It turns itself off then, and you get the same notice as when it's turned off.")),
-    row(t("Pause while someone is home"), check("vacation_mode_pause_home", o.pause_home),
+    row(t("Pause while someone is home"), check("vacation_mode_pause_home", o.pause_home, t("Pause while someone is home")),
       t("Anyone in Home Assistant's People at home: nothing is switched until they leave. Nothing is forced off.")),
     row(t("Bedtime"), el("span", { class: "lv-vac-inline" }, [bed, bedClear]),
       t("Every light it runs goes off from about then until 5 am. The time moves up to 20 minutes either way each night.")),
@@ -4018,7 +4053,7 @@ function _laHeal(h3){
   const why = _laCannotHere() || (_LA ? _LA.liveAboardSlot(h3.slot).failed : null);
   if (_LA && !why) { _laLasts(h3.slot); return; }
   _laWorking.delete(h3.slot);
-  const from = why === "context_lost" || (why === "slow_gpu" && h3.kiosk === true) ? why : null;
+  const from = why === "context_lost" || (why === "slow_gpu" && h3.kiosk === true && h3.app !== true) ? why : null;
   if (from && _laHealDue(`${from}:${h3.slot}`, from)) { _laAfresh([h3.slot]); _laRetryFor.set(h3.slot, from); }
 }
 /** The slot's 3D view seen working on this poll: an hour of it gives back the slot's tries (the code, once it has
@@ -4064,7 +4099,7 @@ function _laLoad(slot, mount, telemetry){
       for (const fn of waiting) { try { fn(); } catch (_) {} }
     });
 }
-// kiosk: a wall (?kiosk=1), where the graphics switched off get one line more.
+// kiosk: a wall (?kiosk=1, not the iPhone app's page), where the graphics switched off get one line more.
 const _LA_WHY = {
   no_webgl: (kiosk) => (!_laDrawn() ? t("This screen can't draw Live Aboard (no WebGL). Tap to try again")
     : t("This browser has switched its graphics off (it does that after a graphics crash). Restart the browser to get Live Aboard back.")
@@ -4697,7 +4732,7 @@ export function buildLightsMapCard(hostIn){
   const la3dWhyNot = () => {
     const why = la3dWhy();
     _laGfxCount(why === "no_webgl" && _laDrawn() ? "shown" : null, h3 && h3.telemetry);
-    return why ? (_LA_WHY[why] || _LA_WHY.error)(!!h3 && h3.kiosk === true) : "";
+    return why ? (_LA_WHY[why] || _LA_WHY.error)(!!h3 && h3.kiosk === true && h3.app !== true) : "";
   };
   // The 3D house's basics on the free rung (editions.js house3dTier): no longer called experimental.
   const la3dBasics = () => !!h3 && house3dTier(h3.settings) === "free";
@@ -4729,7 +4764,9 @@ export function buildLightsMapCard(hostIn){
   const cornerFoot = (right) => {
     if (la3dOn()) return 64;
     const row = WALL && sceneRow && sceneRow.el && sceneRow.el.parentNode === mapCard ? Number(sceneRow.el.offsetHeight) || 0 : 0;
-    return Math.max(right && robotFull() ? 44 : 0, row);
+    // Clear of ⛶ by 12 px, at ⛶'s own height (32 with a mouse, 44 where the screen is touched: they touched at 0 px).
+    const full = right ? robotFull() : null;
+    return Math.max(full ? (Number(full.offsetHeight) || 32) + 12 : 0, row);
   };
   const robotFoot = () => cornerFoot(true);
   // The stage's foot below the screen (a tall house at 100 %): ⛶ waits at the panel's bottom right, and the card above it.
@@ -4927,6 +4964,9 @@ export function buildLightsMapCard(hostIn){
           // The ⋯ list's links and "Set it up" (live_aboard_show.js LINK_WORDS):
           // the host's way to that part of Settings or Mapping, or none.
           goTo: typeof h3.goTo === "function" ? h3.goTo : null, kiosk: h3.kiosk === true,
+          // The iPhone app's page (lights_panel.js _app): kiosk, and a phone in a hand, never a wall (live_aboard.js
+          // wallScreen: its framing, kept view, Explode and figure card are a phone's there).
+          app: h3.app === true,
           // A feature tip in the ⋯ list while it is open (views/tips.js menuTip): the host's, none on a wall.
           tip: typeof h3.tip === "function" && h3.kiosk !== true ? h3.tip : null,
           // The scene row on its bottom bar (scene_row.js): the same tiles and taps as under the flat map.
@@ -5095,7 +5135,7 @@ export function buildLightsMapCard(hostIn){
   let codesShown = null;
   // ⚙'s zoom read-out (the middle of − 100% +): the zoom as it is now, whatever changed it (a pinch, the wheel, a
   // double tap, Edgecut, a wall's own frame); still the button that resets it. Set once it is built (below).
-  let zoomLbl = null;
+  let zoomLbl = null, placeAsked = false;
   const zoomPct = () => `${Math.round((view.zoom || 1) * 100)}%`;
   // A wall's own frame (wallCut, keepFrame, below): when a hand last touched the stage, and the pending keep.
   let cutAsked = false, handAt = 0, keepTimer = null;
@@ -5103,6 +5143,7 @@ export function buildLightsMapCard(hostIn){
     if (byHand) view.zoomByHand = (view.zoom || 1) !== 1;
     if (byHand && WALL) { handAt = Date.now(); keepFrame(); }   // a wall keeps its own frame (wallCut, below)
     if (zoomLbl && !(h3 && la3dOn())) zoomLbl.textContent = zoomPct();
+    placeSoon();                                              // the map alone or back: the sign's free place again
     // By hand past the whole house: the map alone; back out (any way): the bars.
     if (scr) scr.zoomed(view.zoom, byHand);
     const svg = isoDiv.querySelector("svg");
@@ -5172,17 +5213,20 @@ export function buildLightsMapCard(hostIn){
     isoDiv.scrollLeft = bx * next - cx;
     isoDiv.scrollTop = by * next - cy;
   };
-  // The mouse wheel zooms the flat map about the pointer (UI review 2026-12-24: it did nothing; Live Aboard's does), a
-  // notch the maps' shared step (pan_zoom.js wheelFactor), within − and +'s 40 % to 250 %. The sidebar's map only (the
-  // builder's wheel scrolls its page), never while Live Aboard shows.
+  // Ctrl or ⌘ + the wheel (and a trackpad's pinch, which comes as one) zooms the flat map about the pointer, as embedded
+  // maps do (UI review 2026-12-24); the plain wheel scrolls the page, as it always did. Stepped by how far it turned
+  // (pan_zoom.js wheelZoom: a trackpad's small steps zoom a little each), within − and +'s 40 % to 250 %; at a limit
+  // the wheel is left to the browser. The sidebar's map only (the builder's wheel is its page's), never under Live Aboard.
   if (host.screen && host.screen.slot) {
     isoDiv.addEventListener("wheel", (e) => {
-      if (h3 && la3dOn()) return;
-      const f = PZ && typeof PZ.wheelFactor === "function" ? PZ.wheelFactor(e) : (e.deltaY < 0 ? 1.12 : 0.89);
-      if (f === 1) return;                                   // a sideways scroll pans, as ever
-      const now = view.zoom || 1, next = Math.max(0.4, Math.min(2.5, Math.round(now * f * 100) / 100));
-      e.preventDefault();
+      if (!(e.ctrlKey || e.metaKey) || (h3 && la3dOn())) return;
+      const f = PZ && typeof PZ.wheelZoom === "function" ? PZ.wheelZoom(e) : 1;
+      const now = view.zoom || 1;
+      // Never the other way: a zoom past a limit (Edgecut's own) is kept by a turn that would take it further.
+      const next = f > 1 ? Math.max(now, Math.min(2.5, Math.round(now * f * 100) / 100))
+        : f < 1 ? Math.min(now, Math.max(0.4, Math.round(now * f * 100) / 100)) : now;
       if (next === now) return;
+      e.preventDefault();
       const r = isoDiv.getBoundingClientRect();
       zoomAbout(next, e.clientX - r.left, e.clientY - r.top);
       if (!_wheelCounted && typeof host.count === "function") { _wheelCounted = true; host.count("atlas_zoom:wheel"); }
@@ -6529,6 +6573,7 @@ export function buildLightsMapCard(hostIn){
       railFace(railToggle, view.railHidden ? "›" : "‹", view.railHidden ? t("Controls") : t("Hide"));
       railToggle.title = view.railHidden ? t("Show the controls") : t("Hide the controls");
       railToggle.setAttribute("aria-label", railToggle.title);
+      placeOverlays();
     });
     rail.appendChild(railToggle);
     mapCard.appendChild(rail);
@@ -6542,6 +6587,62 @@ export function buildLightsMapCard(hostIn){
       el("button", { type: "button", class: "lv-filter-clear", title: t("Show all"), "aria-label": t("Show all"),
         onclick: (e) => { e.stopPropagation(); if (typeof host.count === "function") host.count("atlas_filter:clear"); host.onClassFilter("all"); } }, "✕"),
     ])]));
+  }
+  // Where the sign and the hidden rail's word go (placeOverlays): after this card is on the page, as Live Aboard's own
+  // controls come (they are drawn a moment after it), and as the window changes.
+  if (DISPLAY || classWord) {
+    const later = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f) => setTimeout(f, 0);
+    later(() => placeOverlays());
+    for (const ms of [800, 2500]) setTimeout(() => placeOverlays(), ms);
+    la3dPaints.push(() => placeOverlays());
+    if (typeof window !== "undefined" && window.addEventListener) {
+      const onResize = () => { if (!mapCard.isConnected) { window.removeEventListener("resize", onResize); return; } placeOverlays(); };
+      window.addEventListener("resize", onResize);
+    }
+  }
+  /** The overlays laid on the map by rule (_freePlace), never over a control of either view: first the hidden rail's
+   *  word beside its › (shown only where it covers nothing), then the "Showing: … only" sign, the first free place
+   *  along the top of what shows (the flat map or Live Aboard), then along its foot. */
+  function placeSoon(){
+    if (placeAsked) return;
+    placeAsked = true;
+    (typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f) => setTimeout(f, 0))(() => { placeAsked = false; placeOverlays(); });
+  }
+  function placeOverlays(){
+    if (!mapCard.isConnected || typeof getComputedStyle !== "function") return;
+    const railEl = mapCard.querySelector(".lv-rail");
+    if (railEl) {
+      railEl.classList.remove("lv-word-free");
+      const btn = railEl.classList.contains("hidden") ? railEl.querySelector(".lv-railbtn:last-child") : null;
+      const word = btn && btn.querySelector(".lv-railword");
+      if (word) {
+        railEl.classList.add("lv-word-free");
+        const b = btn.getBoundingClientRect(), r = word.getBoundingClientRect();
+        const vw = window.innerWidth || 0, vh = window.innerHeight || 0;
+        const at = _freePlace(mapCard, railEl, r.width, r.height, { left: 0, top: 0, right: vw, bottom: vh }, [[r.left, r.top]]);
+        if (!at || !(b.width > 0)) railEl.classList.remove("lv-word-free");
+      }
+    }
+    const sign = mapCard.querySelector(".lv-filter-sign");
+    if (!sign) return;
+    // What shows: Live Aboard's view (or what it says in its place) where it is on the page, else the flat map.
+    const root = mapCard.getRootNode ? mapCard.getRootNode() : null;
+    const anchor = sign.parentNode, la = h3 ? (mapCard.querySelector(".la3d") || (root && root.querySelector ? root.querySelector(".la3d") : null)) : null;
+    const laBox = la ? la.getBoundingClientRect() : null;
+    const shows = laBox && laBox.width > 0 && laBox.height > 0 ? laBox : isoDiv.getBoundingClientRect();
+    const s = sign.getBoundingClientRect(), a = anchor.getBoundingClientRect();
+    if (!(s.width > 0) || !(shows.width > 0)) return;
+    const area = { left: Math.max(0, shows.left), top: Math.max(0, shows.top),
+                   right: Math.min(window.innerWidth || shows.right, shows.right), bottom: Math.min(window.innerHeight || shows.bottom, shows.bottom) };
+    const places = [], step = 12;
+    for (const y of [area.top + 10, area.top + 10 + s.height + 8, area.top + 10 + 2 * (s.height + 8), area.bottom - s.height - 10])
+      for (let x = area.left + 10; x + s.width <= area.right - 10; x += step) places.push([x, y]);
+    // No place free of every control (a view covered by what it says in its place): at least clear of the rail.
+    const at = _freePlace(mapCard, sign, s.width, s.height, area, places) || _freePlace(mapCard, sign, s.width, s.height, area, places, ".lv-railbtn,.lv-railword");
+    if (!at) return;
+    const z = Number(sign.currentCSSZoom) > 0 ? Number(sign.currentCSSZoom) : 1;
+    sign.style.left = `${Math.round((at[0] - a.left) / z)}px`;
+    sign.style.top = `${Math.round((at[1] - a.top) / z)}px`;
   }
   mapCard.appendChild(isoDiv);
   if (scr) mapCard.appendChild(scr.anchor);
@@ -6605,6 +6706,7 @@ export function buildLightsMapCard(hostIn){
       if (scr) scr.paint();
       if (sceneRow) sceneRow.update(scenesFlat(host));
       cornersMount();
+      placeOverlays();
       // A new drawing (the zoom or the codes changed it whole) empties the
       // stage for a moment, and the browser takes the pan back to 0,0: put
       // it back where it was, as a new card does (view.scrollLeft below).

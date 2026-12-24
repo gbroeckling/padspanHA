@@ -25,14 +25,17 @@ _MEASURE = r"""(scope) => {
   const W = innerWidth, H = innerHeight;
   const topAt = (x, y) => { let e = document.elementFromPoint(x, y); while (e && e.shadowRoot) { const f = e.shadowRoot.elementFromPoint(x, y); if (!f || f === e) break; e = f; } return e; };
   const inScope = (n) => { for (let p = n; p; p = p.parentNode || p.host) if (p.matches && p.matches(scope)) return true; return false; };
-  const ctl = all.filter(n => n instanceof HTMLElement && ['BUTTON','SELECT','INPUT','TEXTAREA','SUMMARY'].includes(n.tagName)
-    && !['checkbox','radio','range','hidden'].includes(n.type) && !(n.closest && n.closest('svg')) && inScope(n));
+  // A tick is its label (the target), a bare tick is measured as it is.
+  const tick = (n) => n.tagName === 'INPUT' && n.type === 'checkbox';
+  const ctl = all.filter(n => n instanceof HTMLElement && !(n.closest && n.closest('svg')) && inScope(n) && (
+    (['BUTTON','SELECT','INPUT','TEXTAREA','SUMMARY'].includes(n.tagName) && !['radio','range','hidden'].includes(n.type) && !(tick(n) && n.parentElement && n.parentElement.tagName === 'LABEL'))
+    || (n.tagName === 'LABEL' && [...n.children].some(tick))));
   const out = [];
   for (const n of ctl) {
     const r = n.getBoundingClientRect(); if (r.width < 2 || r.height < 2 || r.right < 0 || r.bottom < 0 || r.left > W || r.top > H) continue;
     const cs = getComputedStyle(n); if (cs.visibility === 'hidden' || +cs.opacity === 0 || cs.pointerEvents === 'none') continue;
     const cx = Math.min(W - 1, Math.max(0, r.left + r.width / 2)), cy = Math.min(H - 1, Math.max(0, r.top + r.height / 2));
-    const t = topAt(cx, cy); if (!t || !(t === n || n.contains(t) || (t.getRootNode().host && n.contains(t.getRootNode().host)))) continue;
+    const t = topAt(cx, cy); if (!t || !(t === n || n.contains(t) || t.contains(n) && n.tagName === 'INPUT' || (t.getRootNode().host && n.contains(t.getRootNode().host)))) continue;
     let fs = parseFloat(cs.fontSize) * (n.currentCSSZoom || 1);
     for (const k of n.querySelectorAll('*')) if ([...k.childNodes].some(x => x.nodeType === 3 && x.textContent.trim())) fs = Math.min(fs, parseFloat(getComputedStyle(k).fontSize) * (k.currentCSSZoom || 1));
     out.push({ el: n, l: (n.getAttribute('aria-label') || n.textContent || n.value || n.tagName).trim().replace(/\s+/g, ' ').slice(0, 30),
@@ -58,6 +61,20 @@ _FILL = r"""() => { const all = []; const walk = (r) => { for (const n of r.quer
   const rail = all.find(n => n.classList && n.classList.contains('lv-rail')); const se = document.scrollingElement;
   const slabs = all.filter(n => n.getAttribute && n.getAttribute('data-role') === 'floorslab').map(R).filter(q => q[2] > q[0]);
   return { sideways: se.scrollWidth > se.clientWidth, stage: st && R(st), card: card && R(card), rail: rail && R(rail), slabs }; }"""
+# Each rail button's word: on as many lines as it has words (never broken inside one), inside its button, and the button
+# inside the rail's row (a phone) or column (the wall).
+_RAIL_WORDS = r"""() => { const all = []; const walk = (r) => { for (const n of r.querySelectorAll('*')) { all.push(n); if (n.shadowRoot) walk(n.shadowRoot); } }; walk(document);
+  const rail = all.find(n => n.classList && n.classList.contains('lv-rail')); if (!rail) return null; const R = rail.getBoundingClientRect();
+  return [...rail.querySelectorAll('.lv-railbtn')].filter(b => b.getBoundingClientRect().width > 0 && getComputedStyle(b).display !== 'none').map(b => {
+    const w = b.querySelector('.lv-railword'), r = b.getBoundingClientRect(), q = w.getBoundingClientRect(), cs = getComputedStyle(w);
+    const lines = Math.round(q.height / (parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.15));
+    return { word: w.textContent, words: w.textContent.trim().split(/\s+/).length, lines, cut: w.scrollWidth > w.clientWidth + 1,
+      inside: q.left >= r.left - 0.5 && q.right <= r.right + 0.5 && q.top >= r.top - 0.5 && q.bottom <= r.bottom + 0.5,
+      inRail: r.top >= R.top - 0.5 && r.bottom <= R.bottom + 0.5 }; }); }"""
+# The Atlas in another language: its Home Assistant's language (the demo's is English).
+_LANG = r"""(lang) => { const a = window.__demo.app, d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(a), 'hass');
+  Object.defineProperty(a, 'hass', { configurable: true, get() { return a._hass; }, set(v) { d.set.call(a, { ...v, language: lang, locale: { language: lang } }); } });
+  a.hass = window.__demo.hass; return true; }"""
 # A room's name pressed as a finger does (pointerdown, then the click), without needing its 2 px label under a finger.
 _PRESS_ROOM = r"""() => { const all = []; const walk = (r) => { for (const n of r.querySelectorAll('*')) { all.push(n); if (n.shadowRoot) walk(n.shadowRoot); } }; walk(document);
   const n = all.find(n => n.classList && n.classList.contains('lroom')); if (!n) return false;
@@ -65,15 +82,17 @@ _PRESS_ROOM = r"""() => { const all = []; const walk = (r) => { for (const n of 
   n.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true })); return true; }"""
 
 
-def _open_touch(gfx_demo, query: str, viewport, mobile: bool):
+def _open_touch(gfx_demo, query: str, viewport, mobile: bool, init: str | None = None, wait: int = 3500):
     ctx = gfx_demo.browser.new_context(viewport={"width": viewport[0], "height": viewport[1]}, locale="en-US", has_touch=True,
                                        is_mobile=mobile, device_scale_factor=2 if mobile else 1.5)
+    if init:
+        ctx.add_init_script(script=init)
     pg = ctx.new_page()
     errors: list[str] = []
     pg.on("pageerror", lambda e: errors.append("pageerror " + str(e)[:300]))
     pg.goto(gfx_demo.base + "index.html?" + query)
     pg.wait_for_selector("html[data-demo-ready]", timeout=30000)
-    pg.wait_for_timeout(3500)
+    pg.wait_for_timeout(wait)
     return pg, errors
 
 
@@ -97,6 +116,17 @@ def _walk(pg) -> dict:
         pg.keyboard.press("Escape")
         pg.wait_for_timeout(400)
     return got
+
+
+def _assert_rail_words(pg, where: str) -> None:
+    for lang in ("en", "de", "nl", "fr"):
+        if lang != "en":
+            pg.evaluate(_LANG, lang)
+            pg.wait_for_timeout(1500)
+        words = pg.evaluate(_RAIL_WORDS)
+        assert words, (where, lang, "no rail")
+        bad = [w for w in words if w["lines"] > w["words"] or w["cut"] or not w["inside"] or not w["inRail"]]
+        assert not bad, (where, lang, "a rail word broken, cut off or out of its button", bad)
 
 
 def _assert_finger_sized(got: dict) -> None:
@@ -132,6 +162,28 @@ def test_the_wall_is_finger_sized_and_its_rail_says_what_each_button_is(gfx_demo
         pg.context.close()
 
 
+@pytest.mark.parametrize("width", [390, 360])
+def test_the_phones_rail_words_are_whole_in_every_language(gfx_demo, width):
+    """A1, B5: on a phone the panel's `.card{word-break:break-word}` broke each rail word one letter a line and the row
+    cut them off; German's "Ausblenden" ran out of its button. Each word is whole, inside its button, in its row; a
+    phone too narrow for the row slides it sideways, whole."""
+    pg, errors = _open_touch(gfx_demo, "page=atlas", (width, 844), mobile=True)
+    try:
+        _assert_rail_words(pg, f"phone {width}")
+        assert not errors, errors
+    finally:
+        pg.context.close()
+
+
+def test_the_walls_rail_words_are_whole_in_every_language(gfx_demo):
+    pg, errors = _open_touch(gfx_demo, "page=atlas&kiosk=1", (1264, 621), mobile=False)
+    try:
+        _assert_rail_words(pg, "wall")
+        assert not errors, errors
+    finally:
+        pg.context.close()
+
+
 def test_the_phone_is_finger_sized_and_its_rail_row_has_words(gfx_demo):
     pg, errors = _open_touch(gfx_demo, "page=atlas", (390, 844), mobile=True)
     try:
@@ -140,6 +192,84 @@ def test_the_phone_is_finger_sized_and_its_rail_row_has_words(gfx_demo):
         assert len(rail) >= 4 and all(r["word"] for r in rail), rail
         # The row: words under the icons, every button on the phone's width.
         assert len({round(r["y"]) for r in rail}) <= 2 and all(r["x"] + r["w"] / 2 <= 390 for r in rail), rail
+        _assert_finger_sized(got)
+        assert not errors, errors
+    finally:
+        pg.context.close()
+
+
+# Every control of the map card's (the flat map's and Live Aboard's, by the rule lights_map.js lays overlays by) that the
+# "Showing: … only" sign or the hidden rail's › lies over; and the hidden ›'s box.
+_OVER = r"""() => { const all = []; const walk = (r) => { for (const n of r.querySelectorAll('*')) { all.push(n); if (n.shadowRoot) walk(n.shadowRoot); } }; walk(document);
+  const card = all.find(n => n.classList && n.classList.contains('lv-mapcard')); if (!card) return null;
+  const R = (n) => { const r = n.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+  const shown = (n) => { const r = n.getBoundingClientRect(), cs = getComputedStyle(n); return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && +cs.opacity > 0; };
+  const sign = card.querySelector('.lv-filter-sign'), rail = card.querySelector('.lv-rail'), hid = rail && rail.classList.contains('hidden') ? rail.querySelector('.lv-railbtn:last-child') : null;
+  const ctl = [...card.querySelectorAll('button,select,input,[role=button],.lv-emerg-dial,.la3d-chiprow > *,.la3d-mchip,.la3d-hud,.ps-robot-atlas,.ps-visitors-atlas,.psc-tile')]
+    .filter(n => shown(n) && !(n.closest('.lv-drawer')) && !(n.closest('svg')) && !(sign && sign.contains(n)) && !(rail && rail.contains(n)));
+  const meet = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+  const lab = (n) => (n.getAttribute('aria-label') || n.getAttribute('title') || n.className || n.tagName).toString().slice(0, 40);
+  return { sign: sign && shown(sign) ? R(sign) : null, la3d: !!card.querySelector('.la3d') && shown(card.querySelector('.la3d')),
+           signOver: sign && shown(sign) ? ctl.filter(n => meet(R(n), R(sign))).map(lab) : [],
+           hidden: hid ? R(hid) : null, hiddenOver: hid ? ctl.filter(n => meet(R(n), R(hid))).map(lab) : [],
+           signUnderHidden: hid && sign && shown(sign) ? meet(R(hid), R(sign)) : false,
+           // Live Aboard's compass: tappable beside the › (the old 32 px › always lay over its top left, its middle too).
+           compassFree: (() => { const c = card.querySelector('.la3d-compass'); if (!c || !shown(c)) return null; const r = c.getBoundingClientRect();
+             const x = r.left + r.width * 0.8, y = r.top + r.height * 0.8;
+             let e = document.elementFromPoint(x, y); while (e && e.shadowRoot) { const f = e.shadowRoot.elementFromPoint(x, y); if (!f || f === e) break; e = f; }
+             return !!e && (e === c || c.contains(e)); })() }; }"""
+_TAP_RAIL = r"""(icon) => { const all = []; const walk = (r) => { for (const n of r.querySelectorAll('*')) { all.push(n); if (n.shadowRoot) walk(n.shadowRoot); } }; walk(document);
+  const b = all.find(n => n.classList && n.classList.contains('lv-railbtn') && (n.querySelector('.lv-railicon') || n).textContent.trim() === icon); if (!b) return false; b.click(); return true; }"""
+
+
+@pytest.mark.parametrize("query,size,mobile", [("page=atlas&kiosk=1", (1264, 621), False), ("page=atlas3d&kiosk=1", (1264, 621), False),
+                                               ("page=atlas", (390, 844), True), ("page=atlas3d", (1600, 900), False)])
+def test_the_type_sign_and_the_hidden_rail_cover_no_control(gfx_demo, query, size, mobile):
+    """A2, A3: in 3D with a type picked, the sign lay over Live Aboard's compass, ⋯ and Rooms ▾; with the rail hidden, the
+    new 66x56 "› Controls" lay over the sign and the whole compass. The sign takes the first free place by rule, on
+    the flat map and in 3D; the hidden › keeps the 32 px it always had, its word beside it only where free."""
+    pg, errors = _open_touch(gfx_demo, query, size, mobile, init="localStorage.setItem('padspan_ha_lights_class','motion');", wait=9000)
+    try:
+        got = pg.evaluate(_OVER)
+        assert got and got["sign"], ("no sign", got)
+        assert not got["signOver"], ("the sign covers", got)
+        assert pg.evaluate(_TAP_RAIL, "‹")
+        pg.wait_for_timeout(900)
+        got = pg.evaluate(_OVER)
+        h = got["hidden"]
+        assert h and h[2] - h[0] <= 33 and h[3] - h[1] <= 33, ("the hidden › larger than it was", got)
+        # Its old place and size: over the compass's top left as it always was, the rest of it free; over nothing else.
+        assert got["compassFree"] is not False and not [o for o in got["hiddenOver"] if not o.startswith("Compass")], ("the hidden › covers", got)
+        assert not got["signUnderHidden"] and not got["signOver"], ("the sign covers", got)
+        assert not errors, errors
+    finally:
+        pg.context.close()
+
+
+def test_the_classic_layout_the_vacation_ticks_and_the_index_are_finger_sized(gfx_demo):
+    """B2, B4, B3: the classic layout's bars stayed 25-36 px with 11 px words on a phone; the Vacation Mode options'
+    ticks were bare 24 px boxes; the Light Index's ⋯ and Hide stood 1 px apart on a phone."""
+    pg, errors = _open_touch(gfx_demo, "page=atlas", (390, 844), mobile=True)
+    try:
+        got = {}
+        pg.evaluate("() => { const a = window.__demo.app; a.state._atlasLayoutV2 = false; a._render(); }")
+        pg.wait_for_timeout(1500)
+        got["classic"] = pg.evaluate(_MEASURE, ".lv-mapcard")
+        pg.evaluate("() => { const a = window.__demo.app; a.state._atlasLayoutV2 = true; a._render(); }")
+        pg.wait_for_timeout(1500)
+        pg.evaluate(_TAP_RAIL, "★")
+        pg.wait_for_timeout(700)
+        opt = pg.evaluate("""() => { const all = []; const walk = (r) => { for (const n of r.querySelectorAll('*')) { all.push(n); if (n.shadowRoot) walk(n.shadowRoot); } }; walk(document);
+          const b = all.find(n => n.tagName === 'BUTTON' && n.textContent.trim() === 'Options' && n.getBoundingClientRect().width > 0); if (b) b.click(); return !!b; }""")
+        if opt:
+            pg.wait_for_timeout(900)
+            got["vacation options"] = pg.evaluate(_MEASURE, ".lv-vacation-opts")
+            pg.keyboard.press("Escape"); pg.keyboard.press("Escape")
+            pg.wait_for_timeout(500)
+        pg.evaluate("""() => { const all = []; const walk = (r) => { for (const n of r.querySelectorAll('*')) { all.push(n); if (n.shadowRoot) walk(n.shadowRoot); } }; walk(document);
+          const t = all.find(n => n.classList && n.classList.contains('lv-table')); if (t) t.scrollIntoView({ block: 'start' }); }""")
+        pg.wait_for_timeout(700)
+        got["light index"] = pg.evaluate(_MEASURE, ".lv-tablecard")
         _assert_finger_sized(got)
         assert not errors, errors
     finally:

@@ -75,7 +75,8 @@ export function screensCard(ctx, el, settings, build){
     for (const s of screens) {
       const name = s.name || s.device || "Unnamed screen";
       const old = build && s.build && s.build !== build;
-      const facts = [PAGE_WORD[s.page] || s.page, s.view && s.page === "panel" ? s.view : "", s.kiosk ? "wall (?kiosk=1)" : "",
+      const facts = [PAGE_WORD[s.page] || s.page, s.view && s.page === "panel" ? s.view : "",
+                     s.view === "app" ? "the PadSpan iPhone app" : s.kiosk ? "wall (?kiosk=1)" : "",
                      s.device && s.name ? s.device : "", s.user ? t("as {u}", { u: s.user }) : "", t("open {d}", { d: ago(s.open_s) })]
         .filter(Boolean).join(" · ");
       body.appendChild(el("div", { style: "display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:6px 0;border-top:1px solid #1f3a2b;font-size:12px" }, [

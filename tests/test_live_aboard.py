@@ -160,6 +160,13 @@ def test_a_view_still_loading_never_mounts_on_an_old_card(card) -> None:
     _case(card, "pending:")
 
 
+def test_the_app_page_hands_the_3d_view_its_mark(card) -> None:
+    """The iPhone app's page (lights_panel.js _app): the map card hands the 3D view app beside kiosk, so the view is
+    no wall there (live_aboard.js wallScreen: Explode on, as on a phone's map alone); a wall's host hands kiosk
+    alone and its view stays a wall's (review 2026-12-23: the mark stopped at the map card)."""
+    _case(card, "app:")
+
+
 def test_every_card_case_passes(card) -> None:
     assert not card["failures"], json.dumps(card["failures"][:6], indent=2, ensure_ascii=False)
     assert len(card["cases"]) >= 9

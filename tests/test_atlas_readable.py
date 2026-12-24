@@ -147,8 +147,29 @@ def test_the_rail_and_filter_are_counted_closed_words_only():
 def test_wheel_zoom_takes_the_maps_shared_step():
     """pan_zoom.js's attachPanZoom does not fit the flat map (a transform with its own drag, pinch and double-click,
     where the flat map zooms by the drawing's width and the stage's scroll and has its own pinch and double tap); its
-    wheel step is shared instead."""
+    wheel zoom (ctrl or ⌘ + the wheel, stepped by how far it turned) lives there instead."""
     pz = _src("views/pan_zoom.js")
     assert "export function wheelFactor(e)" in pz and "zoomAt(e.clientX - r.left, e.clientY - r.top, wheelFactor(e));" in pz
     js = _src("views/lights_map.js")
-    assert "PZ.wheelFactor(e)" in js and "Math.max(0.4, Math.min(2.5," in js
+    assert "export function wheelZoom(e)" in pz and "PZ.wheelZoom(e)" in js and "if (!(e.ctrlKey || e.metaKey) || (h3 && la3dOn())) return;" in js
+
+
+def test_the_iphone_apps_page_is_touched_and_no_wall():
+    """A5: the iPhone app's page sets data-wall beside data-app (a phone in a hand): it gets finger sizes (data-touch),
+    never the wall's card scale or the wall's 56 px rail."""
+    lp = _src("lights_panel.js")
+    app = lp[lp.index("    if(this._app()){\n      this.setAttribute(\"data-wall\", \"\");"):]
+    assert "this._touchOn();" in app[:app.index("return;")]
+    dk = _src("views/dialog_keys.js")
+    assert 'if (h.hasAttribute && h.hasAttribute("data-app")) return false;' in dk
+    assert ":host(:not([data-app])) .lv-mapcard.lv-display.lv-wall .lv-railbtn{min-height:56px}" in _src("styles.css")
+
+
+def test_neighbours_and_ticks_keep_apart_on_touch():
+    """B3: the robovac's corner clears ⛶ at ⛶'s own height (they touched at 0 px once ⛶ grew to 44); the index's row
+    buttons 8 px apart. B4: a tick's label is its target."""
+    js = _src("views/lights_map.js")
+    assert "return Math.max(full ? (Number(full.offsetHeight) || 32) + 12 : 0, row);" in js
+    assert 'return el("label", { class: "lv-vac-check" }, [c]);' in js
+    css = _src("styles.css")
+    assert ":host([data-touch]) label:has(> input[type=checkbox]){" in css and ":host([data-touch]) .lv-table td.lv-map > :is(button,.lv-act){margin:4px}" in css

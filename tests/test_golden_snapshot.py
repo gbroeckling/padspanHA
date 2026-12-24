@@ -68,6 +68,10 @@ def test_the_house_takes_the_builder_through_what_it_is_there_for(builds) -> Non
     # A private address resolved, before and after it changed.
     phone = "irk:" + gsn._IRK.hex()
     assert first[phone]["address"] == gsn.PHONE_A and last[phone]["address"] == gsn.PHONE_B
+    # Found through its key alone, with no label and no Home Assistant device: identified in every build, as every
+    # view needs to show it (a phone saved by its key was drawn nowhere in Live Aboard, 2026-12-23).
+    assert all(o[phone]["identified"] and not o[phone].get("user_label") and not o[phone].get("device")
+               for o in objs if phone in o) and sum(phone in o for o in objs) == len(objs)
     # A Find My tag keeps its name across a change of address.
     keys = last["ble:" + gsn.KEYS_A]
     assert keys["findmy"] and keys["current_address"] == gsn.KEYS_B and keys["user_label"] == "Keys"

@@ -12,7 +12,9 @@
 //   filter     a device type picked: "Showing: Motion only" on the map, its ✕ is All again (counted); none for All
 //   dimmed     a tap on a device the type dims says why, in Live Aboard's words (counted)
 //   zoom       ⚙'s read-out says the zoom as it is (it said 100 % whatever the zoom)
-//   wheel      the mouse wheel zooms the flat map, within − and +'s limits; a sideways scroll does not (counted once)
+//   wheel      the plain wheel scrolls the page as ever (nothing taken); ctrl or ⌘ + the wheel (a trackpad's pinch)
+//              zooms the flat map, stepped by how far it turned, within − and +'s limits, never taking the wheel at a
+//              limit or turning a zoom past one back (counted once)
 //   badge      the numbered floor badge carries its floor's name, for screen readers and as its tip
 //
 // usage: atlas_readable.mjs <www/padspan-ha dir>
@@ -204,17 +206,25 @@ await tryCase("wheel", async () => {
   COUNTED.length = 0;
   const view = newView();
   const k = card(view);
-  const wheel = (deltaY) => { let prevented = false; for (const f of (k.stage._listeners.wheel || [])) f({ type: "wheel", deltaY, clientX: 50, clientY: 50, preventDefault() { prevented = true; } }); return prevented; };
+  const wheel = (deltaY, ctrlKey = true) => { let prevented = false; for (const f of (k.stage._listeners.wheel || [])) f({ type: "wheel", deltaY, deltaMode: 0, ctrlKey, metaKey: false, clientX: 50, clientY: 50, preventDefault() { prevented = true; } }); return prevented; };
   const had = (k.stage._listeners.wheel || []).length;
+  const plain = wheel(-100, false), afterPlain = view.zoom;
   wheel(-100);
   const one = view.zoom;
-  for (let i = 0; i < 20; i++) wheel(-100);
-  const top = view.zoom;
-  for (let i = 0; i < 40; i++) wheel(100);
-  const bottom = view.zoom;
+  view.zoom = 1;
+  wheel(-4);
+  const pinch = view.zoom;
+  for (let i = 0; i < 30; i++) wheel(-100);
+  const top = view.zoom, atTop = wheel(-100);
+  for (let i = 0; i < 60; i++) wheel(100);
+  const bottom = view.zoom, atBottom = wheel(100);
   const sideways = wheel(0);
-  check("wheel", had > 0 && one > 1 && one < 1.2 && top === 2.5 && bottom === 0.4 && !sideways && view.zoom === 0.4
-    && COUNTED.filter(n => n === "atlas_zoom:wheel").length === 1, { had, one, top, bottom, sideways, COUNTED });
+  view.zoom = 3.01;                                           // Edgecut's own zoom, past the buttons' 250 %
+  wheel(-100);
+  const past = view.zoom;
+  check("wheel", had > 0 && !plain && afterPlain === 1 && one > 1.15 && one < 1.25 && pinch > 1 && pinch <= 1.01 && top === 2.5 && !atTop
+    && bottom === 0.4 && !atBottom && !sideways && past === 3.01
+    && COUNTED.filter(n => n === "atlas_zoom:wheel").length === 1, { had, plain, afterPlain, one, pinch, top, atTop, bottom, atBottom, sideways, past, COUNTED });
   k.c.remove();
 });
 

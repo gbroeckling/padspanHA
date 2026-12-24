@@ -1324,4 +1324,44 @@ if (Cls) {
   delete globalThis.location; delete globalThis.history;
 }
 
-process.stdout.write(JSON.stringify({ scenarios, failures, blip, restart, emergency, emerg2, emerg3, emerg4, savedFloor, alarm, roomCtl, energy, robot, tell, trial, cardLink }) + "\n", () => process.exit(failures.length ? 1 : 0));   // exit only once the result is written (a pipe holds 64 KiB)
+// The iPhone app's page (/padspan-app, panel.py: its panel config says app): the Atlas alone filling the screen on every
+// tier and layout (the wall's fitted map), its controls never faded, none of a wall's own doings (no Wake Lock asked),
+// nothing on it leading off the page; the same page without the app in its config as it always was. house3dApp: app on
+// the 3D house's host this page hands the map card (buildLightsMapCard's host.house3d, read through its keepCard), the
+// one way the mark reaches Live Aboard (lights_map.js: app beside kiosk, so wallScreen is no wall there); a wall
+// (?kiosk=1) is kiosk without it.
+const app = {};
+if (Cls) {
+  let asked = 0;
+  const realLock = globalThis.navigator.wakeLock;
+  try {
+    Object.defineProperty(globalThis.navigator, "wakeLock", { configurable: true, writable: true,
+      value: { request: async () => { asked += 1; return { released: false, release() {} }; } } });
+    for (const [name, tier, v2, cfg, search] of [["free", "free", false, { app: true }], ["pro", "pro", true, { app: true }],
+                                                 ["notApp", "free", false, { title: "Atlas" }],
+                                                 ["wallKiosk", "free", false, { title: "Atlas" }, "?kiosk=1"]]) {
+      if (search) globalThis.location = { search };
+      const el = new Cls();
+      el.panel = { config: cfg };
+      el.connectedCallback();
+      el.hass = makeHass({ settings: { ...BASE, tier, atlas_layout_v2: v2, atlas_3d_enabled: false } });
+      await el._boot(); await flush(); await flush();
+      el._render(); await flush();
+      const fitted = el.shadowRoot.querySelector("#content")._all().some(n => n.classList && n.classList.contains("lv-wall"));
+      let apiApp;
+      try { apiApp = el._useApi({}, []).app; } catch (e) { apiApp = "error: " + e; }
+      let handed = null;
+      el._cardKeep = { card: { isConnected: true }, refresh: (h) => { handed = h; return false; } };
+      el._render(); await flush();
+      const house3dApp = !handed || !handed.house3d ? "no 3D host handed" : "app" in handed.house3d ? handed.house3d.app : "no app on it";
+      app[name] = { wall: el.hasAttribute("data-wall"), active: el.hasAttribute("data-wall-active"), kiosk: el._kiosk(), fitted,
+                    awake: asked, ui: el.style && el.style.getPropertyValue ? el.style.getPropertyValue("--wall-ui") || null : null,
+                    mark: el.hasAttribute("data-app"), apiApp, house3dApp };
+      el.disconnectedCallback();
+      if (search) delete globalThis.location;
+    }
+  } catch (e) { fail("app", "lifecycle", e); }
+  finally { Object.defineProperty(globalThis.navigator, "wakeLock", { configurable: true, writable: true, value: realLock }); }
+}
+
+process.stdout.write(JSON.stringify({ scenarios, failures, blip, restart, emergency, emerg2, emerg3, emerg4, savedFloor, alarm, roomCtl, energy, robot, tell, trial, cardLink, app }) + "\n", () => process.exit(failures.length ? 1 : 0));   // exit only once the result is written (a pipe holds 64 KiB)

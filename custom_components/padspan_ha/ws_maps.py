@@ -1074,8 +1074,8 @@ def _scan_words(hass: HomeAssistant, prefix: str, words: list[str]) -> None:
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
-    """{ok, map, rooms, heights_m, warnings, file, skipped, scale} or {ok: false, code, message[, levels]}: nothing is
-    written unless the file reads. A room scan, or a plan file from another app (plan_file_import.parse_plan_file:
+    """{ok, map, rooms, heights_m, warnings, file, skipped, scale[, arkit]} or {ok: false, code, message[, levels]}: nothing
+    is written unless the file reads. A room scan, or a plan file from another app (plan_file_import.parse_plan_file:
     Easy Floorplan, DXF, Floorplanner, Spatial Context's layouts), down the same path."""
     from . import plan_ai_write as C  # noqa: PLC0415
     from . import plan_file_import as PF  # noqa: PLC0415
@@ -1405,6 +1405,12 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
                                        **({"unit_slip": slip} if slip else {}),
                                        **({"storeys": {"level": info["scan"].get("level"), "others": storeys}} if lv else {}),
                                        **({"rescan_of": history["rescan_of"]} if history.get("rescan_of") else {}),
+                                       # A RoomPlan scan's own world in the house (scan_history.arkit): how the iPhone
+                                       # app lays the AR session's poses on the house, and whether the upload placed it
+                                       # ("upload") or not (False: a walk needs it lined up first, lidar_walk.py).
+                                       **({"arkit": {**history["arkit"], "map_id": info["id"], "floor_id": floor_id,
+                                                     "placed": "upload" if (placed or {}).get("fit") else False}}
+                                          if history.get("arkit") else {}),
                                        "skipped": info["scan"]["skipped"], "scale": parsed.get("scale") or "file"})
     # After the reply: a later scan's place built on the scans before it (scan_history: off the event loop, kept for its
     # card), and the lofts its place's scans show together laid on its record.

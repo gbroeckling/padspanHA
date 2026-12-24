@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import sys
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -426,6 +427,36 @@ def test_the_snapshot_lists_every_robot_with_a_spot(monkeypatch, files):
     assert [(v["robot"], v["name"], v["x_m"]) for v in out] == [("1", "Robovac 1", 1.0), ("2", "robot2.local", 4.0)]
     assert vi.live_position(h)["x_m"] == 1.0                              # "vacuum" stays robot 1's
     assert "robot_drv:fleet_3" in got
+
+
+def test_each_robot_in_the_snapshot_names_its_own_tag_while_it_rides_on_it(monkeypatch, files):
+    """The owner's house, 2026-12-23: the robovac was drawn twice in Live Aboard, 0.21 m apart, once from its own map
+    and once as the iBeacon its Beacon program follows. Each robot's spot names that tag's object (found as positions
+    find it: by its address among an iBeacon's addresses too), so the panel draws it as the robot; not while the
+    "tag came off" alarm stands, nor for a robot with no tag."""
+    h = _plain(monkeypatch)
+    asyncio.run(rf.first(h))
+    _add(h, url="http://robot2.local")
+    stores = {rf.rid_of(vs): vs for vs in rf.loaded(h)}
+    stores["1"].data["walker"] = {"enabled": True, "tag": "c3:00:00:00:aa:01"}
+    objects = [{"key": "ibeacon:11111111-2222-3333-4444-555555555555:1:2", "kind": "ibeacon",
+                "address": "C3:00:00:00:AA:01", "all_addresses": ["C3:00:00:00:AA:01"]},
+               {"key": "ble:C3:00:00:00:AA:02", "kind": "ble", "address": "C3:00:00:00:AA:02"}]
+    one, two = {"x_m": 1.0, "y_m": 2.0}, {"x_m": 4.0, "y_m": 2.0, "robot": "2"}
+    rf.tag_robots(h, [one, two, None], objects)
+    assert one["tag_key"] == objects[0]["key"] and "tag_key" not in two     # robot 2 has no tag
+    stores["2"].data["walker"] = {"enabled": True, "tag": "C3:00:00:00:AA:02"}
+    rf.tag_robots(h, [two], objects)
+    assert two["tag_key"] == "ble:C3:00:00:00:AA:02"
+    # The tag came off: drawn on its own again.
+    stores["1"].data.setdefault("robot", {})["beacon"] = {"tag_off": {"since": "2026-12-23T00:00:00+00:00"}}
+    again = {"x_m": 1.0, "y_m": 2.0}
+    rf.tag_robots(h, [again], objects)
+    assert "tag_key" not in again
+    # The live snapshot asks it for every robot it lists.
+    src = (Path(rf.__file__).with_name("snapshot_builder.py")).read_text(encoding="utf-8")
+    block = src[src.index("from .robot_fleet import snapshot_vacuums"):]
+    assert 'tag_robots(hass, [_vac, *(_vacs or [])], (snap.get("objects") or {}).get("list"))' in block[:800]
 
 
 def test_a_backup_carries_every_robot_and_a_restore_reads_them_again(monkeypatch, files):

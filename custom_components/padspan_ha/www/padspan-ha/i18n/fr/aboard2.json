@@ -1,4 +1,5 @@
 {
+"{n} home": "{n} à la maison",
 "Nothing from that run waits to be added.": "Rien de ce parcours n’attend d’être ajouté.",
 "{n} spots from the run of {when} UTC were held back by an earlier version of PadSpan.": {"one": "1 point du parcours du {when} UTC a été retenu par une version précédente de PadSpan.", "other": "{n} points du parcours du {when} UTC ont été retenus par une version précédente de PadSpan."},
 "PadSpan counts the tag as on the robovac now. Nothing is added until you press; left alone, they are left out 7 days after the run.": "PadSpan compte maintenant le tag comme posé sur le robot aspirateur. Rien n’est ajouté tant que vous n’appuyez pas ; sinon, ils sont écartés 7 jours après le parcours.",

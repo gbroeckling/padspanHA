@@ -122,6 +122,120 @@ Jede kam aus einem echten Fehler; den vollen Text mit der Geschichte dazu findes
   `scripts/build_manual_reference.py`, und `tests/test_manual_reference.py` hält sie fest. Schlägt
   dieser Test fehl, führ das Skript aus und committe, was es geschrieben hat.
 
+<<<<<<< HEAD
+## Die PadSpan-App fürs iPhone
+
+Die App (eine native SwiftUI-App, bei Home Assistant angemeldet) spricht über den WebSocket von Home Assistant mit
+PadSpan. Ihre Befehle sind nur für Administratoren, wie ein Raumscan.
+
+- **Die Atlas-Seite für die App ist `/padspan-app`.** `panel.py` registriert sie bei jedem Start, ohne Eintrag in
+  der Seitenleiste, in jeder Stufe und ob die Atlas-Seite an ist oder nicht. Die Suche von Home Assistant listet
+  jedes Panel, dort erscheint sie also als `padspan-app`. Es ist der Atlas (`lights_panel.js`, dessen
+  Panel-Konfiguration `app` sagt): nur das Haus, bildschirmfüllend (das Layout und die eingepasste Karte der Wand,
+  eine Zeichnung), jedes Bedienelement für den Finger immer sichtbar, nichts, das von der Seite wegführt, und
+  sonst das Verhalten eines Handys: Die Seite trägt `data-app` neben `data-wall`, und nichts, was eine Wand tut,
+  weil sie eine Wand ist, geschieht dort (kein Ausblenden der Bedienelemente, kein Wake Lock, kein nächtliches
+  Abdunkeln, kein Verschieben gegen Einbrennen, keine Stockwerke im Wechsel; Live Aboard rahmt ein, behält eine
+  gedrehte Ansicht und öffnet seine Karten wie auf einem Handy; das Blatt eines Raums hat Handygröße). Die offenen
+  Bildschirme in den Einstellungen nennen sie die der App, und der Bericht zählt für sie keine Wand. Ein älteres
+  PadSpan hat diese Seite nicht: Dann nimmt die App `/padspan-lights?kiosk=1`, danach `/padspan-ha`.
+- **Die eigene Welt eines Raumscans.** `padspan_ha/maps_scan_create` beantwortet einen RoomPlan-Scan mit `arkit`:
+  `frame` (`"arkit_world"`), `map_id`, `floor_id`, `placed` (`"upload"`, `"hand"`, sobald er von Hand
+  ausgerichtet wurde, oder `false`, wenn er nicht zwischen den Räumen platziert ist), `floor_y_m` (der Boden des
+  Scans in der Welt der Sitzung), `turn_rad`, `shift_m`, `size_m`, `to_house: {a, b}` und `reference_origins`.
+  Eine Pose (X, Y, Z) der AR-Sitzung, die den Scan gemacht hat, landet auf diesem Stockwerk bei
+  `[x_m, y_m] = a · [X, Z] + b`, ihre Höhe über dem Boden ist `Y − floor_y_m`. RoomPlan schreibt die Flächen des
+  Scans im Weltkoordinatensystem dieser Sitzung, in dem ARKit auch die Posen der Kamera angibt;
+  `referenceOriginTransform` aus dem Export bleibt in `reference_origins` und wird nie angewandt
+  (`roomplan_import.py` sagt, warum). `a` und `b` stammen aus derselben Kette, die jeder Punkt des Scans
+  durchläuft (`scan_history.arkit`), so wie der Plan in diesem Moment platziert ist: Wird der Plan neu
+  ausgerichtet, ändern sie sich. `padspan_ha/scan_arkit {map_id}` antwortet mit `{ok, arkit}`, demselben Block,
+  wie die Platzierung jetzt steht, damit die AR-Ansicht ihn neu lesen kann; es schreibt nichts. Abgelehnt:
+  `no_scan_world`.
+- **Die Handys, mit denen die App gehen kann, und ihre Markierungen:** `padspan_ha/live_snapshot {slim: true}`
+  gibt die schlanke Kopie, wann immer sie gefragt wird (die Handys und alles Platzierte, ohne unbekannte
+  Bluetooth-Adressen und rohe Advertisements); die Panels fragen nur bei eingeschaltetem „Für viele Bildschirme
+  optimieren“ danach. Ein Handy, das an seiner Bluetooth-Identität erkannt wird, ist ein Objekt der Art
+  `private_ble` mit seiner `padspan_id`.
+- **Gehen für echte Positionen** (`lidar_walk.py`):
+  - `padspan_ha/walk_start {map_id, device_id}`: die Karte eines platzierten Scans und das Handy: `device_id` ist
+    die `padspan_id`, die der Live-Snapshot ihm gibt (`ps_` und 12 Hex-Zeichen), so schickt die App nie einen
+    Schlüssel; eine Adresse, die das Handy gerade benutzt, wird auch genommen. Ab dann werden seine Pakete live
+    aufgezeichnet, auf jeder Adresse, die es benutzt. Antwortet mit `walk_id`, `map_id`, `floor_id`, `poll_s`,
+    `silent_s`, `hold_s`, `max_s`, `addresses`, `sampler`, `floor_band_m` und `arkit` (der Block oben).
+    Abgelehnt: `no_scan_world`, `not_placed`, `unknown_device`, `busy`, `stopping`.
+  - `padspan_ha/walk_pose {walk_id, t, x, y, z, yaw}`: eine Pose, `t` auf der Uhr des Handys in Unix-Sekunden,
+    `x y z` in der Welt der Sitzung in Metern, `yaw` in Radiant um +Y. Antwortet mit `poses`. Schick sie, sobald
+    sie aufgenommen sind: Der Unterschied der Uhren wird daraus genommen, wann sie ankommen. Solange das Tracking
+    von ARKit eingeschränkt ist, schick stattdessen `{walk_id, t, lost: true}`, ohne Ort: Es sagt, dass die App
+    da ist, und wird nie platziert oder gespeichert. Abgelehnt: `not_found`, `ended`, `saved`, `stopping`,
+    `too_long`, `invalid_format` (kein Ort und kein `lost`).
+  - `padspan_ha/walk_stop {walk_id}`: antwortet mit `saved`, `rooms`, `points` (je `x_m`, `y_m`, `room`,
+    `device_height_m`, `receivers`), `skipped` und `why` (`poses_below_floor`, `poses_above_floor`,
+    `poses_floor_unknown`, `readings_without_pose`, `readings_off_floor`, `spots_too_few_readings`), `poses`,
+    `readings`, `receivers`,
+    `cadence_s`, `carry_m`, `clock_offset_s`, `floor_id`, `floor_band_m`, `backup_id` und `heldout_seq` (der
+    zurückhaltende Test noch einmal gelaufen; die Punkte eines Gangs sind auch Testpunkte, sein Ergebnis steht
+    also für sich, nicht als Vorher und Nachher). Vom selben Benutzer noch einmal gefragt, dieselbe Antwort mit
+    `again`. Abgelehnt, bevor etwas geschrieben wird, und der Gang bleibt für einen weiteren Stopp: `no_scan_world`,
+    `not_placed`, `not_ready`, `backup_failed`. Außerdem abgelehnt: `stopping`, `ended`, `not_found`.
+  - Das Stockwerk einer Pose richtet sich nach den Füßen: Die Tragehöhe des Gangs (`carry_m`) wird dort gemessen,
+    wo das Handy auf keinem anderen Stockwerk sein kann, im Raum des Scans, so hoch über seinem Boden, wie eine Hand
+    ein Handy beim Gehen hält (0,9 bis 2,1 m), und unter seiner Oberkante (der Oberkante seiner Wände oder einem
+    darüber gezeichneten Stockwerk, etwa einer Galerie), nie dort, wo der Gang beginnt: Das kann ein anderes
+    Stockwerk oder die Treppe sein. Eine Pose ist nicht auf dem Stockwerk des Scans, wo ihre Füße der Gehfläche eines
+    anderen Stockwerks näher sind (die Stockwerkshöhen des Hauses und die Anhebung jedes Raums; ein Geschoss in der
+    Höhe der Wände des Scans, wo kein Stockwerk gezeichnet ist). `floor_band_m` ist dieser Bereich für die Füße im
+    Raum des Scans. Ein Gang, der nie im Raum des Scans war, hat keine gemessene Tragehöhe (`carry_m` ist null): Eine
+    Pose zählt dann nur dort als auf dem Stockwerk des Scans, wo sie es bei 0,9 m wie bei 2,1 m Tragehöhe wäre, und
+    `poses_floor_unknown` zählt den Rest. `device_height_m` gilt über dem Boden des Raums, in dem der Punkt liegt.
+  - Nur `walk_stop` speichert. Kommt von der App `silent_s` lang nichts (65 s: die längste Wartezeit der App auf
+    eine Antwort und auf eine neue Verbindung), pausiert die Aufzeichnung, behält, was sie gehört hat, und läuft
+    mit der nächsten Pose oder dem nächsten `lost` weiter. Ein Gang bleibt für seinen Stopp bis `hold_s` (eine
+    Stunde) nach dem letzten Wort der App; dann endet er, und nichts wird gespeichert, ebenso der Gang eines
+    Handys, für das ein neuer begonnen wird. Er zeichnet höchstens eine Stunde lang auf (`max_s`); danach wird
+    jede Pose mit `too_long` abgelehnt, und der Gang wartet auf seinen Stopp. `ended` sagt bei einem beendeten
+    Gang, warum.
+=======
+## Der iPhone-Schlüsselleser
+
+Ein freies iPhone kann den Schlüssel des Telefons eines Besuchers lesen, wie es der IRK-Capture-ESP32
+tut: Das iPhone des Besuchers koppelt sich mit ihm, und ein Mac daneben liest den Schlüssel aus dem
+Bluetooth-Protokoll des lesenden iPhones und bietet ihn PadSpan an. Die Befehle stehen in
+`ws_key_reader.py`, jeder nur für Administratoren:
+
+1. Der Dienst des Macs meldet sich jede Minute mit `padspan_ha/key_reader_hello` (sein Name, seine
+   Version, ob das Bluetooth-Protokollprofil des Lesers an ist und wann es endet). Ein Leser, der sich
+   in den letzten 3 Minuten gemeldet hat, steht in `padspan_ha/key_reader_state`.
+2. Der Besitzer drückt **Add a phone**: `padspan_ha/key_reader_arm` (1 bis 30 Minuten, ohne Angabe 10).
+   PadSpan löst das Ereignis `padspan_key_reader` mit `state: armed` und `until` aus
+   ([Kapitel 14](14-home-assistant-reference.md)); `padspan_ha/key_reader_disarm` oder das Ende der
+   Minuten löst es mit `state: disarmed` aus. Der Dienst tippt die Kopplungsanfrage des Lesers nur an,
+   solange PadSpan wartet.
+3. Der Besucher koppelt; der Dienst schickt den Schlüssel mit `padspan_ha/irk_offer`. Er wird nur
+   angenommen, solange PadSpan wartet, so gelesen, wie `padspan_ha/irk_validate` einen Schlüssel liest,
+   und nur im Speicher gehalten: 30 Minuten, höchstens zehn Angebote (das älteste geht zuerst), derselbe
+   Schlüssel noch einmal ist dasselbe Angebot. Das Ereignis sagt `state: offer` mit der `offer_id`.
+4. Der Besitzer gibt ihm einen Namen und wählt die Person oder tippt eine neue ein:
+   `padspan_ha/irk_offer_save` sichert zuerst PadSpans Einstellungen (den Schlüsselspeicher) und
+   speichert ihn dann so, wie es die Schritte des Schlüssellesers im Panel tun (`ws_irk.add_key`,
+   `ws_objects.set_label`, `ws_settings.add_carried`), verfolgt ihn, außer `follow` ist `false`. Einen
+   Schlüssel, den PadSpan schon hat, legt es nicht noch einmal an: Er bekommt den neuen Namen und die
+   Person (`already: true`). Mit `new_person_name` legt es die Person in Home Assistant an und gibt ihr
+   PadSpans Tracker für den Schlüssel: sofort, wenn es ihn schon gibt (`tracker: "added"`), sonst
+   sobald PadSpan ihn anlegt, wenn das Handy gehört wird (`"when_heard"`, auch über einen Neustart;
+   es gilt das letzte Speichern des Schlüssels, und mit dem Entfernen des Schlüssels aus PadSpan entfällt es).
+   Was nicht ging, steht in `could_not` (`name`, `person`, `carries`, `tracker`).
+   `padspan_ha/irk_offer_discard` verwirft ein Angebot. Die Speichern-Schritte des Panels geben einen
+   Schlüssel mit `padspan_ha/atlas_carries_add` seiner Person: ein Schlüssel mehr in der Liste, wie der
+   Server sie hat.
+
+Der Schlüssel steht in keiner Antwort, keinem Ereignis und keiner Logzeile: Ein Angebot geht über seine
+`offer_id`, und der Schlüssel bleibt im Speicher, bis er in PadSpans eigenem Schlüsselspeicher ist oder
+verworfen wird. Ein Neustart vergisst die Leser, die Angebote und das Warten. Ein Haus ohne Leser wartet
+nie und bekommt nichts angeboten.
+>>>>>>> origin/feat/iphone-key-reader
+
 ## WebSocket-Befehle
 
 Jeder Befehl, den die Integration registriert, aus dem Code gelesen: jeder Handler mit

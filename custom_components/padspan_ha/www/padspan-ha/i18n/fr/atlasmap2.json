@@ -4,5 +4,8 @@
 "Filter": "Filtre",
 "View": "Vue",
 "Showing: {what} only": "Seulement « {what} » affiché",
-"Show all": "Tout afficher"
+"Show all": "Tout afficher",
+"Show": "Afficher",
+"Hide": "Masquer",
+"Map": "Plan"
 }

@@ -4,5 +4,8 @@
 "Filter": "Filter",
 "View": "Weergave",
 "Showing: {what} only": "Alleen „{what}” getoond",
-"Show all": "Alles tonen"
+"Show all": "Alles tonen",
+"Show": "Tonen",
+"Hide": "Verbergen",
+"Map": "Kaart"
 }

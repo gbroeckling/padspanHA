@@ -114,6 +114,108 @@ Each came from a real mistake; the full text with the story is in
   `scripts/build_manual_reference.py` and pinned by `tests/test_manual_reference.py`. When that test
   fails, run the script and commit what it wrote.
 
+<<<<<<< HEAD
+## The PadSpan iPhone app
+
+The app (a native SwiftUI app, signed in to Home Assistant) talks to PadSpan over Home Assistant's websocket.
+Its commands are administrators' only, as a room scan is.
+
+- **The Atlas page for the app is `/padspan-app`.** `panel.py` registers it on every start, with no sidebar entry,
+  on every tier and whether the Atlas page is on or not. Home Assistant's search lists every panel, so it shows
+  there as `padspan-app`. It is the Atlas (`lights_panel.js`, its panel config saying `app`): the house alone,
+  filling the screen (the wall's layout and fitted map, one drawing), every touch control always shown, nothing
+  that leads off the page, and a phone's behaviour otherwise: the page is marked `data-app` beside `data-wall`,
+  and nothing a wall does for being one is done there (no fading controls, no Wake Lock, no night dimming, no
+  burn-in shift, no floors in turn; Live Aboard frames, keeps a turned view and opens its cards as on a phone; a
+  room's sheet is a phone's size). Settings' open screens name it the app's, and the report counts no wall for
+  it. An older PadSpan has no such page: the app falls back to `/padspan-lights?kiosk=1`, then `/padspan-ha`.
+- **A room scan's own world.** `padspan_ha/maps_scan_create` answers a RoomPlan scan with `arkit`: `frame`
+  (`"arkit_world"`), `map_id`, `floor_id`, `placed` (`"upload"`, `"hand"` once lined up by hand, or `false` when
+  it is not placed among the rooms), `floor_y_m` (the scan's floor in the session's world), `turn_rad`,
+  `shift_m`, `size_m`, `to_house: {a, b}` and `reference_origins`. A pose (X, Y, Z) of the AR session that made
+  the scan lands at `[x_m, y_m] = a · [X, Z] + b` on that floor, its height over the floor `Y − floor_y_m`.
+  RoomPlan writes the scan's surfaces in that session's world frame, the frame ARKit gives the camera's poses in;
+  the export's `referenceOriginTransform` is kept in `reference_origins` and never applied (`roomplan_import.py`
+  says why). `a` and `b` are read off the same chain every point of the scan takes (`scan_history.arkit`), as the
+  plan is placed at that moment: lining the plan up again changes them.
+  `padspan_ha/scan_arkit {map_id}` answers `{ok, arkit}`, the same block as the placement stands now, so the AR
+  view can read it again; it writes nothing. Refused: `no_scan_world`.
+- **The phones the app can walk with, and its markers:** `padspan_ha/live_snapshot {slim: true}` gives the slim
+  copy whenever it is asked (the phones and every placed thing, without unknown Bluetooth addresses or raw
+  advertisements); the panels ask for it only with Optimize for scale on. A phone heard by its Bluetooth identity
+  is an object of kind `private_ble` with its `padspan_id`.
+- **Walk for true positions** (`lidar_walk.py`):
+  - `padspan_ha/walk_start {map_id, device_id}`: a placed scan's map and the phone: `device_id` is the
+    `padspan_id` the live snapshot gives it (`ps_` and 12 hex), so the app never sends a key; an address the phone
+    uses now is taken too. Its packets are sampled live from then on, on every address it uses. Answers
+    `walk_id`, `map_id`, `floor_id`, `poll_s`, `silent_s`, `hold_s`, `max_s`, `addresses`, `sampler`,
+    `floor_band_m` and `arkit` (the block above). Refused: `no_scan_world`, `not_placed`, `unknown_device`,
+    `busy`, `stopping`.
+  - `padspan_ha/walk_pose {walk_id, t, x, y, z, yaw}`: one pose, `t` on the phone's clock in unix seconds, `x y z`
+    in the session's world in metres, `yaw` in radians about +Y. Answers `poses`. Send them as they are taken:
+    the clocks' difference is taken from when they arrive. While ARKit's tracking is limited, send
+    `{walk_id, t, lost: true}` instead, with no place: it says the app is there and is never placed or saved.
+    Refused: `not_found`, `ended`, `saved`, `stopping`, `too_long`, `invalid_format` (no place and no `lost`).
+  - `padspan_ha/walk_stop {walk_id}`: answers `saved`, `rooms`, `points` (each `x_m`, `y_m`, `room`,
+    `device_height_m`, `receivers`), `skipped` and `why` (`poses_below_floor`, `poses_above_floor`,
+    `poses_floor_unknown`, `readings_without_pose`, `readings_off_floor`, `spots_too_few_readings`), `poses`,
+    `readings`, `receivers`,
+    `cadence_s`, `carry_m`, `clock_offset_s`, `floor_id`, `floor_band_m`, `backup_id` and `heldout_seq` (the
+    held-out test run again; a walk's points are test spots too, so its score is its own, not a before and
+    after). Asked again by the same user, the same answer with `again`. Refused before anything is written, the
+    walk kept for another stop: `no_scan_world`, `not_placed`, `not_ready`, `backup_failed`. Also refused:
+    `stopping`, `ended`, `not_found`.
+  - A pose's floor goes by the feet: the walk's carry height (`carry_m`) is measured where the phone can be on no
+    other floor, in the scan's own room, as high over its floor there as a hand holds a phone on a walk (0.9 to
+    2.1 m) and under its top (its walls' top, or a floor drawn over it, such as a loft), never where the walk starts,
+    which may be another floor or the stairs. A pose is off the scan's floor where its feet are nearer another
+    floor's walking surface (the house's floor heights and each room's raise; a storey of the scan's walls where no
+    floor is drawn). `floor_band_m` is that band for the feet in the scan's own room. A walk never in the scan's room
+    has no carry measured (`carry_m` is null): a pose of it counts as on the scan's floor only where it would,
+    carried at 0.9 m and at 2.1 m alike, and `poses_floor_unknown` counts the rest. `device_height_m` is over the
+    floor of the room the point is in.
+  - Only `walk_stop` saves. With no word from the app for `silent_s` (65 s: the app's own longest wait for an
+    answer and for a reconnect), sampling pauses, keeping what it heard, and starts again with the next pose or
+    `lost`. A walk is kept for its stop until `hold_s` (an hour) after the app was last heard; then it ends with
+    nothing saved, and so does a walk of the same phone when a new one is started. It samples for an hour at most
+    (`max_s`); after that every pose is refused with `too_long` and the walk waits for its stop. An ended walk's
+    `ended` says why.
+=======
+## The iPhone key reader
+
+A spare iPhone can read a visitor's phone key, as the IRK Capture ESP32 does: the visitor's iPhone pairs
+with it, and a Mac beside it reads the key from the reader iPhone's Bluetooth log and offers it to
+PadSpan. The commands are in `ws_key_reader.py`, every one for administrators only:
+
+1. The Mac's service says `padspan_ha/key_reader_hello` every minute (its name, its version, whether
+   the reader's Bluetooth logging profile is on and when it ends). A reader heard from in the last
+   3 minutes is listed by `padspan_ha/key_reader_state`.
+2. The owner presses **Add a phone**: `padspan_ha/key_reader_arm` (1 to 30 minutes, 10 if not said).
+   PadSpan fires the event `padspan_key_reader` with `state: armed` and `until`
+   ([chapter 14](14-home-assistant-reference.md)); `padspan_ha/key_reader_disarm`, or the minutes
+   running out, fires it with `state: disarmed`. The service taps the reader's pairing request only
+   while armed.
+3. The visitor pairs; the service sends the key with `padspan_ha/irk_offer`. It is accepted only while
+   armed, read the way `padspan_ha/irk_validate` reads a key, and kept in memory only: 30 minutes, ten
+   offers at most (the oldest goes first), the same key again being the same offer. The event says
+   `state: offer` with the `offer_id`.
+4. The owner names it and picks the person, or types a new one: `padspan_ha/irk_offer_save` takes a
+   backup of PadSpan's settings (the key store) first, then saves it the way the key reader's steps in
+   the panel do (`ws_irk.add_key`, `ws_objects.set_label`, `ws_settings.add_carried`), followed unless
+   `follow` is `false`. A key PadSpan already has is not added again: it is named again and given to
+   the person (`already: true`). It makes the Home Assistant person when `new_person_name` is given,
+   and adds PadSpan's tracker for the key to that person: at once when the tracker is there
+   (`tracker: "added"`), otherwise when PadSpan makes it, once the phone is heard (`"when_heard"`,
+   kept across restarts; the key's latest save decides, and removing the key from PadSpan drops it).
+   What could not be done is in `could_not` (`name`, `person`, `carries`,
+   `tracker`). `padspan_ha/irk_offer_discard` drops an offer. The panel's own saves give a key to its
+   person with `padspan_ha/atlas_carries_add`, one key added to the list as the server has it.
+
+The key is in no answer, no event and no log line: an offer goes by its `offer_id`, and the key
+stays in memory until it is in PadSpan's own key store or dropped. A restart forgets the readers, the
+offers and being armed. A house with no reader is never armed and is offered nothing.
+>>>>>>> origin/feat/iphone-key-reader
+
 ## Websocket commands
 
 Every command the integration registers, read from the code: each handler with
@@ -125,7 +227,7 @@ between versions. For automations, use the entities, services and events in
 [chapter 14](14-home-assistant-reference.md). More: [Websocket API](../02_WEBSOCKET_API.md).
 
 <!-- generated:websocket (scripts/build_manual_reference.py) -->
-363 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
+375 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
 
 | Command | Fields | Administrator | Module | What it does (its handler's first sentence, or a line written for this table) |
 |---|---|---|---|---|
@@ -139,6 +241,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/ai_wizard_mark` | `what`, `surface` (optional), `step` (optional), `setup_step` (optional), `page` (optional), `map_id` (optional), `floor_id` (optional), `scale_session` (optional), `rooms_session` (optional) | always | `ai_wizard.py` | One thing the person did with the helper: shown and opened (by where), a step reached (where it reopens), Not now, Don't ask again, came ba… |
 | `padspan_ha/area_add` | `name`, `floor_id` (optional) | always | `ai_wizard.py` | Creates a Home Assistant area of this name, on this floor, for a room drawn in Mapping → Edit. |
 | `padspan_ha/area_delete` | `area_id` | always | `ws_follow.py` | Delete an HA area and clean up PadSpan room_meta. |
+| `padspan_ha/atlas_carries_add` | `person`, `key` | always | `ws_settings.py` | Adds one key to what a person carries (Live Aboard's People & devices), the rest of the list kept as the server has it: how the panel's key saves give a key to its person. Answers {carried, atlas_3d_carries}. |
 | `padspan_ha/auto_diagnostics` | – | – | `ws_diagnostics.py` | Run quick health checks and return pass/fail with recommendations. |
 | `padspan_ha/bright_import` | – | always | `ws_bright_import.py` | Back up, refuse a non-empty target, copy the house, reload. |
 | `padspan_ha/bright_import_status` | – | – | `ws_bright_import.py` | Whether a PadSpan Bright house is on this Home Assistant, whether it was imported, and whether it can be. |
@@ -268,8 +371,15 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/integration_reload` | – | always | `websocket.py` | Reload the PadSpan HA config entry. |
 | `padspan_ha/irk_add` | `name`, `irk_hex`, `force` (optional), `via` (optional), `device_id` (optional), `follow` (optional), `tie` (optional) | always | `ws_irk.py` | Add an IRK directly via PadSpan settings (no private_ble_device integration needed). |
 | `padspan_ha/irk_auto_detect` | – | always | `ws_irk.py` | Scan system Bluetooth bonds and live BLE cache to find IRKs automatically. |
+| `padspan_ha/irk_offer` | `irk_hex`, `name_hint` (optional), `source`, `reader_name` (optional) | always | `ws_key_reader.py` | The iPhone key reader offers the key of a phone that just paired with it, accepted only while PadSpan waits for one (key_reader_arm): read as irk_validate reads a key, kept in memory 30 minutes (ten at most). Answers {offer_id, matched_count, verified, already_saved_as?}, never the key. |
+| `padspan_ha/irk_offer_discard` | `offer_id` | always | `ws_key_reader.py` | Drop an offered key, its key with it. |
+| `padspan_ha/irk_offer_save` | `offer_id`, `name`, `person_entity_id` (optional), `new_person_name` (optional), `follow` (optional), `device_id` (optional) | always | `ws_key_reader.py` | Saves an offered key as the key reader's steps save one (a backup of the settings first, irk_add, its name, the person picked; a key PadSpan already has is named again, not added): with `new_person_name`, makes that Home Assistant person; the person gets the key's tracker, now or once its phone is heard. Answers {saved_as, padspan_id, person_entity_id, verified, already, tracker, could_not}. |
 | `padspan_ha/irk_remove` | `irk_hex` | always | `ws_irk.py` | Remove a PadSpan-managed IRK and reload the resolver. |
 | `padspan_ha/irk_validate` | `irk_hex` | always | `ws_irk.py` | Test an IRK against all currently-visible BLE RPAs. |
+| `padspan_ha/key_reader_arm` | `minutes` (optional) | always | `ws_key_reader.py` | **Add a phone**: PadSpan waits 1 to 30 minutes (10) for a phone to pair with the iPhone key reader, and fires `padspan_key_reader`. Answers {armed_until}. |
+| `padspan_ha/key_reader_disarm` | – | always | `ws_key_reader.py` | Stop waiting for a phone. |
+| `padspan_ha/key_reader_hello` | `reader_name`, `version`, `profile_ok`, `profile_expires` (optional) | always | `ws_key_reader.py` | A key reader says it is there (its Mac's service, every minute), with whether its iPhone's Bluetooth logging profile is on and when it ends. |
+| `padspan_ha/key_reader_state` | – | always | `ws_key_reader.py` | Whether PadSpan waits for a phone, the key readers heard from in the last 3 minutes, and the offered keys by offer_id (never a key). |
 | `padspan_ha/label_link_answer` | `key`, `address`, `same` | with Enhanced security | `ws_objects.py` | "This looks like <label>: same device?" answered (label_follow.py). |
 | `padspan_ha/label_link_hint_off` | `key` | with Enhanced security | `ws_objects.py` | The pointer to a device's IRK, dismissed for good. |
 | `padspan_ha/label_link_undo` | `key` | with Enhanced security | `ws_objects.py` | One click removes a link: the name goes back to the device's first address. |
@@ -290,7 +400,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/maps_revert_extend` | `map_id` | always | `ws_maps.py` | Revert a canvas extension on a map (undo the image padding + coord shift). |
 | `padspan_ha/maps_scale_measure` | `map_id`, `measures` (optional), `save` (optional), `not_to_scale` (optional) | always | `ws_maps.py` | What the lengths make of the plan (writes nothing), or with `save` the plan's scale from them. |
 | `padspan_ha/maps_scale_nudge_end` | `map_id` | always | `ws_maps.py` | "Later" on "Set this plan's scale now": it ends for this plan, for good. |
-| `padspan_ha/maps_scan_create` | `floor_id`, `file_base64`, `name` (optional), `across` (optional), `level` (optional), `room` (optional), `rooms` (optional), `ask_room` (optional), `ask_unit` (optional), `unit_fix` (optional) | always | `ws_maps.py` | {ok, map, rooms, heights_m, warnings, file, skipped, scale} or {ok: false, code, message[, levels]}: nothing is written unless the file rea… |
+| `padspan_ha/maps_scan_create` | `floor_id`, `file_base64`, `name` (optional), `across` (optional), `level` (optional), `room` (optional), `rooms` (optional), `ask_room` (optional), `ask_unit` (optional), `unit_fix` (optional) | always | `ws_maps.py` | {ok, map, rooms, heights_m, warnings, file, skipped, scale[, arkit]} or {ok: false, code, message[, levels]}: nothing is written unless the… |
 | `padspan_ha/maps_starter_house` | `dry_run` (optional), `floor_id` (optional), `no_floor_to` (optional), `label` (optional) | always | `ws_maps.py` | {ok, floors, skipped, no_floor, choices} (and, made: maps, rooms); {ok: false, code: "nothing"} when there is nothing to make. |
 | `padspan_ha/maps_update` | `map_id`, `receivers` (optional), `calibration` (optional), `notes` (optional), `floor_id` (optional), `room_bounds` (optional), `stack` (optional), `beacons` (optional), `lights` (optional) | with Enhanced security | `ws_maps.py` | Update map metadata: receivers, beacons, room_bounds, calibration, stack, notes. |
 | `padspan_ha/maps_upload` | `name`, `filename`, `mime`, `width`, `height`, `png_base64`, `floor_id` (optional), `allow_no_image` (optional), `scale_nudge` (optional), `kind` (optional) | always | `ws_maps.py` | Upload a new floor plan image and create a map entry. |
@@ -391,6 +501,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/room_tag_purge_missing` | – | with Enhanced security | `ws_follow.py` | Remove entity_ids from room_tag_map that have no current HA state (phantom/sample entities). |
 | `padspan_ha/room_tags` | – | – | `ws_follow.py` | Return the room→object map used by the UI. |
 | `padspan_ha/rooms_overlap` | `rooms` | – | `setup_checks.py` | Which rooms are drawn over each other, for Mapping's Edit and Layout. |
+| `padspan_ha/scan_arkit` | `map_id` | always | `lidar_walk.py` | A room scan's arkit as its placement stands now, the block maps_scan_create answers (scan_history.arkit), so the app's AR view reads it aga… |
 | `padspan_ha/scan_correct_apply` | `scan_id`, `map_id`, `room` (optional), `outline` (optional), `across` (optional), `down` (optional), `turn` (optional), `hand` (optional), `accept_warning` (optional), `leave_out` (optional), `leave_plans` (optional) | always | `scan_correct.py` | Correct the plan from the room scan, after a backup; everything on it stays on its spot of the picture. |
 | `padspan_ha/scan_correct_hide_note` | `map_id` | always | `scan_correct.py` | Hide a plan's "This plan's size looks wrong" note for good (on the plan's own record, as Later ends its scale nudge). |
 | `padspan_ha/scan_correct_preview` | `scan_id`, `map_id` (optional), `room` (optional), `outline` (optional), `across` (optional), `down` (optional), `turn` (optional), `hand` (optional), `leave_out` (optional), `leave_plans` (optional) | always | `scan_correct.py` | What correcting a plan from this room scan would do: the room it is of, how far off the plan is, what moves. |
@@ -474,6 +585,9 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/vacuum_run_undo` | `robot` (optional), `run_id` | always | `ws_vacuum.py` | Remove exactly one run's points from calibration. |
 | `padspan_ha/vacuum_status` | `robot` (optional) | always | `ws_vacuum.py` | The import block's read, never refused (the robovac's features' gate is not on it): the link, the walker, the pending count and the runs, s… |
 | `padspan_ha/version` | – | – | `websocket.py` | Return version info. |
+| `padspan_ha/walk_pose` | `walk_id`, `t`, `x` (optional), `y` (optional), `z` (optional), `yaw` (optional), `lost` (optional) | always | `lidar_walk.py` | One pose of the walk's AR session (t: the phone's clock, unix seconds; x, y, z: the session's world, metres; yaw: radians about +Y), or los… |
+| `padspan_ha/walk_start` | `map_id`, `device_id` | always | `lidar_walk.py` | Start a walk on a placed room scan: the device's readings sampled live from now on. |
+| `padspan_ha/walk_stop` | `walk_id` | always | `lidar_walk.py` | End a walk and save it: its readings paired with its poses, laid on the house, and saved as calibration points marked as a LiDAR walk, at e… |
 | `padspan_ha/wled_backups` | `action` (optional), `backup_id` (optional), `pin` (optional) | – | `ws_wled.py` | List, take, or read a stored backup of a WLED device's cfg/presets. |
 | `padspan_ha/wled_cfg` | `patch`, `base_hash`, `reboot` (optional), `pin` (optional) | always | `ws_wled.py` | One /json/cfg write, done safely (safe_cfg_write). |
 | `padspan_ha/wled_devices` | – | – | `ws_wled.py` | Every WLED device HA knows, with its light entities — for teaming. |
