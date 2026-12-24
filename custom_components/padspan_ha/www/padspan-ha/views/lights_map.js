@@ -2247,7 +2247,8 @@ function _vacOptsToggle(host, open, card) {
   if (!card) return;
   const box = _vacOptionsBox(host);
   card.appendChild(box);
-  if (!_vacOptsRelease) _vacOptsRelease = _showCard(box, { close: () => _vacOptsToggle(host, false), modal: false });
+  // Open while it is (each new map card takes the same box: off the page for a moment as it moves).
+  if (!_vacOptsRelease) _vacOptsRelease = _showCard(box, { close: () => _vacOptsToggle(host, false), modal: false, open: () => _vacOptsOpen && _vacOptsNode === box });
 }
 // What both hosts hand the card about the options, from their settings.
 export function vacationOptionsOf(s) {
@@ -6378,24 +6379,27 @@ export function buildLightsMapCard(hostIn){
     const rail = el("div", { class: "lv-rail" + (view.railHidden ? " hidden" : "") });
     const drawerBtns = [];
     // Escape puts an open drawer away too (dialog_keys.js), and the focus goes back to its rail button. Held again
-    // for the drawer of a card the poll built anew, without taking the focus.
-    let drawerKeys = null;
+    // for the drawer of a card the poll built anew (view._drawerKeys outlives the card), in the same place among the
+    // cards open, without taking the focus.
     const holdDrawer = (take) => {
-      if (drawerKeys) { const r = drawerKeys; drawerKeys = null; r(false); }
       const d = view.drawer && drawers[view.drawer];
       if (!d || !KEYS) return;
-      const name = view.drawer;
-      drawerKeys = _holdKeys(d, { close: () => { if (view.drawer === name) setDrawer(name); }, open: () => view.drawer === name && d.isConnected, take });
+      const name = view.drawer, before = view._drawerKeys;
+      view._drawerKeys = _holdKeys(d, { close: () => { if (view.drawer === name) setDrawer(name); }, open: () => view.drawer === name && d.isConnected,
+        take, ...(take ? {} : { swap: before }) });
+      if (before && take) before(false);
     };
+    const dropDrawer = (restore) => { const r = view._drawerKeys; view._drawerKeys = null; if (r) r(restore); };
     const setDrawer = (name, byHand = false) => {
       view.drawer = view.drawer === name ? null : name;
       for (const k of Object.keys(drawers)) drawers[k].classList.toggle("open", k === view.drawer);
       for (const b of drawerBtns) b.classList.toggle("on", b._drawer === view.drawer);
       if (view.drawer) {
+        dropDrawer(false);
         holdDrawer(byHand);
         // Which drawer is opened (the opt-in report, telemetry.py ATLAS_RAIL_EVENTS): a press on its rail button only.
         if (byHand && typeof host.count === "function") host.count(`atlas_rail:${view.drawer}`);
-      } else if (drawerKeys) { const r = drawerKeys; drawerKeys = null; r(); }
+      } else dropDrawer(true);
     };
     openDrawer = (name) => { if (drawers[name] && view.drawer !== name) setDrawer(name); return !!drawers[name]; };
     // Each rail button says what it is under its icon, always (UI review 2026-12-24: names in a tip only never show on

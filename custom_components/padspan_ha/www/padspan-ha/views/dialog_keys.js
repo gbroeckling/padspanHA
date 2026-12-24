@@ -20,10 +20,10 @@
  *     so the keyboard is in it; o.take === false leaves the focus alone.
  *   - o.modal: Tab and Shift+Tab stay inside it while it is open.
  *   - When it closes (the release it returns), the focus goes back to what
- *     had it when it opened (or, when nothing had, to what was pressed to
- *     open it: a tile or a room on the map, which takes the focus without
- *     joining the Tab order), or to what replaced that if the view was drawn
- *     again meanwhile.
+ *     was pressed on the page to open it just now (a tile or a room on the
+ *     map takes the focus without joining the Tab order), else to what had
+ *     the focus when it opened, or to what replaced that if the view was
+ *     drawn again meanwhile.
  * Nothing about how they look changes.
  *
  * showCard(box, o) / closeButton(close): the one way every card and sheet the
@@ -182,7 +182,9 @@ export function remember(n){
 
 // Open ones, the last opened last.
 const stack = [];
-const alive = (h) => h.box.isConnected && !(h.o.open && !h.o.open());
+// o.open, when given, says whether it is still open, on the page or not (a box the poll moves into its new map card is
+// off the page for a moment); without it, while its box is on the page.
+const alive = (h) => (h.o.open ? !!h.o.open() : h.box.isConnected);
 function onKey(e){
   while (stack.length && !alive(stack[stack.length - 1])) stack.pop();
   if (!stack.length) { stop(); return; }
@@ -226,18 +228,26 @@ function stop(){
 
 /**
  * Hold the keyboard for box (on the page already). o = { close, modal, focus,
- * take, opener, open }: see above; o.opener is what gets the focus back
- * (default: what has it now, else what was just pressed), o.open() false means it was closed some other
- * way (a drawer that stays on the page). Returns release(restore = true),
+ * take, opener, open, swap }: see above; o.opener is what gets the focus back
+ * (default: what was just pressed on the page, else what has the focus), o.open() says whether it is still open
+ * (false: closed some other way, a drawer that stays on the page; true: open while its box is moved). Returns release(restore = true),
  * called by its close; release.opener is the opener, for a dialog that
  * replaces another.
  */
 export function holdKeys(box, o = {}){
-  const opener = o.opener !== undefined ? o.opener : (deepActive() || pressedControl(box));
+  // What was pressed just now on the page opened it, before what has the focus: a press on the map moves no focus, so
+  // the focus can still sit on what a card before gave it back to (a floor's badge), not on the light just held. A
+  // press inside a card that is open is that card's: the focus it has there.
+  const hit = pressedControl(box);
+  const inCard = !!hit && stack.some((h) => alive(h) && within(hit, h.box));
+  const opener = o.opener !== undefined ? o.opener : ((!inCard && hit) || deepActive() || hit);
   const back = remember(opener && !within(opener, box) ? opener : null);
   const h = { box, o };
-  for (let i = stack.length - 1; i >= 0; i--) if (!alive(stack[i])) stack.splice(i, 1);
-  stack.push(h);
+  // o.swap: the release of one this takes the place of (a drawer drawn again by the poll): in its place in the order,
+  // not over a card opened since.
+  const was = o.swap && o.swap.entry ? stack.indexOf(o.swap.entry) : -1;
+  if (was >= 0) stack[was] = h; else stack.push(h);
+  for (let i = stack.length - 1; i >= 0; i--) if (stack[i] !== h && !alive(stack[i])) stack.splice(i, 1);
   start();
   if (o.take !== false) {
     let to = o.focus || null;
@@ -264,6 +274,7 @@ export function holdKeys(box, o = {}){
     if (!a || within(a, box) || !a.isConnected) refocus(back);
   };
   release.opener = opener;
+  release.entry = h;
   return release;
 }
 /** Let go of the ones no longer on the page (their view drawn over or left without closing them: panel.js calls this
@@ -346,7 +357,7 @@ const touchPage = (home) => { const h = home && home.host; const p = h && h.getR
  *   overlay   the backdrop it sits in (a tap on it closes); none: a card that floats by what was tapped
  *   close()   what its ✕ does (it removes the card and calls the release this returns)
  *   from      a node of the page that opens it (cardHome)
- *   modal, focus, opener   as holdKeys (modal unless said)
+ *   modal, focus, opener, open   as holdKeys (modal unless said)
  * } → release, as holdKeys's. The card's own ✕ comes from closeButton(close).
  */
 export function showCard(box, o = {}){
@@ -380,7 +391,8 @@ export function showCard(box, o = {}){
     };
     globalThis.window.addEventListener("pointerdown", away, true);
   }
-  const release = holdKeys(box, { close: o.close, modal: o.modal !== false, focus: o.focus, ...(o.opener !== undefined ? { opener: o.opener } : {}) });
+  const release = holdKeys(box, { close: o.close, modal: o.modal !== false, focus: o.focus, ...(o.opener !== undefined ? { opener: o.opener } : {}),
+    ...(o.open ? { open: o.open } : {}) });
   const done = (restore = true) => {
     if (away) { globalThis.window.removeEventListener("pointerdown", away, true); away = null; }
     release(restore);

@@ -1456,8 +1456,8 @@ input.lv-preset-name:focus{border-color:rgba(196,181,253,.7);outline:none}
 /* The rail's width (--lv-rail-w) and, on a phone, its row's height (--lv-rail-h): each button says what it is under its
    icon (UI review 2026-12-24), so the rail is as wide as its words need, wider where the screen is touched (their
    words at 12 px), and the stage, the legend and the drawers make room for exactly that. */
-.lv-mapcard.lv-display{padding:0;overflow:hidden;position:relative;background:#040a05;--lv-rail-w:60px;--lv-rail-h:52px}
-:host([data-touch]) .lv-mapcard.lv-display{--lv-rail-w:68px;--lv-rail-h:62px}
+.lv-mapcard.lv-display{padding:0;overflow:hidden;position:relative;background:#040a05;--lv-rail-w:64px;--lv-rail-h:52px}
+:host([data-touch]) .lv-mapcard.lv-display{--lv-rail-w:74px;--lv-rail-h:62px}
 /* border-box: the stage's own 10px padding inside its width, or it ran 20px past the card and cut
    the right edge off a drawing as wide as the screen (a phone, a portrait wall). */
 .lv-mapcard.lv-display .lv-stage{border-radius:0;border:none;width:calc(100% - var(--lv-rail-w));margin-left:var(--lv-rail-w);box-sizing:border-box}
@@ -1501,10 +1501,10 @@ input.lv-preset-name:focus{border-color:rgba(196,181,253,.7);outline:none}
    (lights_panel.js). Wider screens and a wall keep the column. */
 @media(max-width:600px){
   .lv-mapcard.lv-display:not(.lv-wall) > .lv-rail:not(.hidden){position:relative;width:auto;height:var(--lv-rail-h);box-sizing:border-box;
-    flex-direction:row;padding:0 8px;border-right:none;border-bottom:1px solid rgba(120,190,155,.18);overflow-x:auto;overflow-y:hidden}
-  /* In the row each button is as wide as its word, the word under its icon. */
-  .lv-mapcard.lv-display:not(.lv-wall) > .lv-rail:not(.hidden) > .lv-railbtn{width:auto;min-width:44px;padding:4px 5px}
-  .lv-mapcard.lv-display:not(.lv-wall) > .lv-rail:not(.hidden) .lv-railword{white-space:nowrap}
+    flex-direction:row;padding:0 2px;border-right:none;border-bottom:1px solid rgba(120,190,155,.18);overflow-x:auto;overflow-y:hidden}
+  /* In the row each button is as wide as its word, the word under its icon ("Live Aboard" on two lines). */
+  .lv-mapcard.lv-display:not(.lv-wall) > .lv-rail:not(.hidden) > .lv-railbtn{width:auto;min-width:44px;padding:3px 2px}
+  .lv-mapcard.lv-display:not(.lv-wall) > .lv-rail:not(.hidden) .lv-railword{width:min-content;max-width:none;overflow-wrap:normal;word-break:normal;hyphens:manual;letter-spacing:-.01em}
   .lv-mapcard.lv-display:not(.lv-wall) > .lv-rail:not(.hidden) > :last-child{order:100;margin-left:auto}
   .lv-mapcard.lv-display:not(.lv-wall) > .lv-stage{width:100%;margin-left:0;padding:4px}
   .lv-mapcard.lv-display:not(.lv-wall) > .lv-legend{margin-left:0}
