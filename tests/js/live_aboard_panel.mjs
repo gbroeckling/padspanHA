@@ -643,5 +643,48 @@ await tryCase("idle: on a wall a pinch hides the bars; going home by itself show
     && counted === 1 && twice.bare === false && twice.counted === 1, { opened, pinched, back: { panel: back.panel, screen: back.screen }, counted, twice });
 });
 
+// ── corner: what the view opens keeps clear of the host's corner (the emergency button) ──
+// The owner's wall (1264 px wide): Views ▾ opened with its top rows under the emergency button, and Walk's
+// "✕ Stop walking", the only way out of Walk on touch, was mostly under it.
+await tryCase("corner: on a wall, Views ▾ and Walk's Stop walking keep clear of the emergency button in the corner", async () => {
+  H.kiosk = true; H.settings = SET(); H.top = null;
+  await open("panel-corner");
+  const R = (left, top, right, bottom) => () => ({ left, top, right, bottom, width: right - left, height: bottom - top, x: left, y: top });
+  const dial = document.createElement("div");
+  dial.className = "lv-emerg";
+  dial.getBoundingClientRect = R(1178, 14, 1250, 86);
+  shadow.appendChild(dial);
+  slot.element.getBoundingClientRect = R(0, 0, 1264, 600);
+  const views = btnByText("Views ▾");
+  views.getBoundingClientRect = views.parentNode.getBoundingClientRect = R(1150, 560, 1230, 590);   // the menu opens from its segment
+  const proto = Object.getPrototypeOf(document.createElement("div")), realRect = proto.getBoundingClientRect;
+  proto.getBoundingClientRect = function(){
+    if (this.className === "la3d-menu") return R(464, 100, 1256, 554)();
+    if (this.className === "la3d-walkstop") return R(1080, 12, 1252, 56)();
+    return realRect.call(this);
+  };
+  try {
+    click(views);
+    const m = slot.element.querySelector(".la3d-menu");
+    const menu = m ? { bottom: m.style.bottom, maxHeight: m.style.maxHeight } : null;
+    // Its top (the view's foot less its bottom and its height) at or below the button's foot and 8 px more.
+    const top = menu ? 600 - parseFloat(menu.bottom) - parseFloat(menu.maxHeight) : null;
+    click(views);
+    click(btnByText("Walk"));
+    await settle();
+    const stop = slot.element.querySelector(".la3d-walkstop");
+    const stopTop = stop ? stop.style.top : null;
+    if (stop) click(stop);
+    await settle();
+    check("corner: on a wall, Views ▾ and Walk's Stop walking keep clear of the emergency button in the corner",
+      menu && menu.bottom === "46px" && top !== null && top >= 86 + 8 && stopTop === "94px", { menu, top, stopTop });
+  } finally {
+    proto.getBoundingClientRect = realRect;
+    dial.remove();
+    LA.releaseLiveAboardSlot("panel-corner");
+    H.kiosk = false;
+  }
+});
+
 LA.releaseLiveAboardSlot("panel-home");
 console.log(JSON.stringify({ cases, failures }));
