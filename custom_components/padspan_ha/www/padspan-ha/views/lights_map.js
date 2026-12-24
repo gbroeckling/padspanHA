@@ -3519,8 +3519,8 @@ function _realLastChanged(lc, r){
 // {entity_id: {at, last_changed}} for each motion sensor back from an offline
 // blip in the state it had before — see _realLastChanged.
 // reports = the host's sensor_reports subscription (sensor_reports.py):
-// {entity_id: ISO time} when each temperature or humidity sensor last reported,
-// for a reading that holds steady (light_codes.js readingFresh).
+// {entity_id: ISO time} when each temperature or humidity sensor's device last
+// gave anything, for a reading that holds steady (light_codes.js readingFresh).
 /** gatherLights' devices without a Zigbee device's duplicate copy (zigbee_twins.js:
  *  the same unit in ZHA and Zigbee2MQTT, the Zigbee2MQTT one kept), unless that
  *  copy is in use (inUse(eid): placed, or linked to a wall): {lights, twins}.

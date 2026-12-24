@@ -5,23 +5,32 @@
 from __future__ import annotations
 
 """
-When each temperature and humidity sensor last REPORTED, for the panel.
+When each temperature and humidity sensor's device last gave anything, for the panel.
 
-The Atlas and Live Aboard show a reading only while the device gave it in the
-last hour ("if they gave the temperature in the last hour", the owner;
+The Atlas and Live Aboard show a reading only while it was given in the last
+hour ("if they gave the temperature in the last hour", the owner;
 light_codes.js readingFresh). Home Assistant moves last_changed only when the
-number changes and last_updated also on an attribute change; last_reported
-(2024.3 on) moves on every report. The browser never sees last_reported: Home
-Assistant's frontend subscription leaves it out and sends nothing when only it
-moves. So a room holding 22.17 °C for 75 minutes showed "–°" on the owner's
-wall (2026-12-24) while its sensor kept reporting.
+number changes, last_updated also on an attribute change, and last_reported
+(2024.3 on) on every report it writes. The browser sees none of that past the
+last change: its states never carry last_reported, and nothing is sent when
+only it moves. And many integrations write nothing at all while the number
+holds (Matter, MQTT, a Zigbee sensor set to report on change: on the owner's
+house last_reported was last_updated for every one of them). So a room holding
+22.17 °C showed "–°" on the owner's wall (2026-12-24) while the outlet that
+measures it went on reporting its humidity and occupancy minutes before.
 
-This subscription hands the panel {entity_id: ISO time} for each such sensor
-whose last_reported is newer than its last_updated (the panel has that one
-already), now and then every REPORT_EVERY_S while anything changed. Read only:
-the states Home Assistant already holds, nothing stored.
+A reading holds while the device that gives it keeps giving: this subscription
+hands the panel {entity_id: ISO time} for each temperature or humidity sensor,
+the newest report of the sensor itself or of its device's other sensors and
+binary sensors (a Zigbee2MQTT device's last_seen, a Matter outlet's humidity,
+an ESPHome node's uptime), one that is unavailable or unknown never counting,
+where that is newer than the reading's own last_updated (the panel has that
+one already). Now, then every REPORT_EVERY_S when it changed. Read only: what
+Home Assistant already holds, nothing stored. A device that has gone quiet
+(every one of its sensors over the hour) still reads "–" after the hour.
 """
 
+from collections import defaultdict
 from datetime import timedelta
 from typing import Any
 
@@ -30,23 +39,63 @@ from homeassistant.core import HomeAssistant, callback as ha_callback
 
 # The readings the hour rule gates (light_codes.js readingFresh: temperature and humidity readouts).
 REPORTED_CLASSES: tuple[str, ...] = ("temperature", "humidity")
+# A device's own measurements: what its sensors and binary sensors report (its buttons, selects and numbers are
+# Home Assistant's and come back with a restart, not from the device).
+_DEVICE_DOMAINS: tuple[str, ...] = ("sensor", "binary_sensor")
+_GONE = ("unavailable", "unknown")
 # How often a subscription is told again: the hour rule is off by at most this much.
 REPORT_EVERY_S = 120
 
 
+def _gave(st: Any) -> Any:
+    """When a state was last written: the newest of its last_reported and last_updated, or None."""
+    ts = [t for t in (getattr(st, "last_reported", None), getattr(st, "last_updated", None)) if t is not None]
+    return max(ts) if ts else None
+
+
+def _devices(hass: HomeAssistant) -> tuple[dict[str, str], dict[str, list[str]]]:
+    """entity_id -> device_id, and device_id -> its sensors and binary sensors (the entity registry's); empty without one."""
+    of: dict[str, str] = {}
+    on: dict[str, list[str]] = defaultdict(list)
+    try:
+        from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+        for e in er.async_get(hass).entities.values():
+            if e.device_id and e.entity_id.split(".", 1)[0] in _DEVICE_DOMAINS:
+                of[e.entity_id] = e.device_id
+                on[e.device_id].append(e.entity_id)
+    except Exception:  # noqa: BLE001 — no registry: each reading by its own times
+        return {}, {}
+    return of, on
+
+
 def reports(hass: HomeAssistant) -> dict[str, str]:
-    """{entity_id: last_reported ISO} for each temperature or humidity sensor
-    that reported since its last update. Empty on a Home Assistant without
-    last_reported."""
-    out: dict[str, str] = {}
+    """{entity_id: ISO time} for each temperature or humidity sensor whose device gave something (itself included)
+    after the reading's own last_updated."""
+    readings = []
     for st in hass.states.async_all("sensor"):
         try:
-            if st.attributes.get("device_class") not in REPORTED_CLASSES:
-                continue
-            rep, upd = getattr(st, "last_reported", None), getattr(st, "last_updated", None)
-            if rep is not None and (upd is None or rep > upd):
-                out[st.entity_id] = rep.isoformat()
+            if st.attributes.get("device_class") in REPORTED_CLASSES:
+                readings.append(st)
         except Exception:  # noqa: BLE001 — one odd state never stops the others
+            continue
+    if not readings:
+        return {}
+    of, on = _devices(hass)
+    out: dict[str, str] = {}
+    for st in readings:
+        try:
+            best = _gave(st)
+            for sib in on.get(of.get(st.entity_id, ""), ()):
+                s = hass.states.get(sib)
+                if s is None or s.state in _GONE:
+                    continue
+                t = _gave(s)
+                if t is not None and (best is None or t > best):
+                    best = t
+            upd = getattr(st, "last_updated", None)
+            if best is not None and (upd is None or best > upd):
+                out[st.entity_id] = best.isoformat()
+        except Exception:  # noqa: BLE001
             continue
     return out
 

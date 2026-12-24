@@ -349,13 +349,15 @@ const MOTION_STUCK_MS = 6 * 60 * 60 * 1000;
 // number moves, last_updated also on an attribute change, last_reported
 // (2024.3 on) on every report. But the browser's states never carry
 // last_reported (Home Assistant's own subscription leaves it out, and sends
-// nothing when only it moves), so a room holding 22.17 °C for an hour went to
-// "–°" on the flat map and in Live Aboard alike (the owner's wall,
-// 2026-12-24). The integration tells the panel when each temperature and
-// humidity sensor last reported (sensor_reports.py, padspan_ha/sensor_reports);
-// gatherLights stamps a reading's record with the newest of the three
-// (reportedAt) as its last_changed, and every view asks readingFresh, never a
-// clock of its own (tests/test_reading_fresh.py walks the panel for one).
+// nothing when only it moves), and many integrations write nothing while the
+// number holds; so a room holding 22.17 °C for an hour went to "–°" on the
+// flat map and in Live Aboard alike (the owner's wall, 2026-12-24). The
+// integration tells the panel when each temperature and humidity sensor's
+// device last gave anything, itself included (sensor_reports.py,
+// padspan_ha/sensor_reports); gatherLights stamps a reading's record with the
+// newest it has (reportedAt) as its last_changed, and every view asks
+// readingFresh, never a clock of its own (tests/test_reading_fresh.py walks
+// the panel for one).
 export const READING_FRESH_MS = 60 * 60 * 1000;
 /** When a sensor last gave its reading (its ISO time): the newest of its
  *  state's last_reported and last_updated and the integration's report for

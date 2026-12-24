@@ -7,8 +7,10 @@ The owner's wall, 2026-12-24: a room at 22.17 °C in Home Assistant, unchanged
 for 75 minutes, showed "–°" in Live Aboard as if its sensor were dead. Home
 Assistant moves last_changed only when the number changes; a browser's states
 never carry last_reported (its own subscription leaves it out), so the panel
-could not tell a steady room from a dead sensor. The integration now tells it
-when each temperature and humidity sensor last reported (sensor_reports.py),
+could not tell a steady room from a dead sensor; and Matter, MQTT and many
+Zigbee sensors write nothing at all while the number holds. The integration now
+tells it when each temperature and humidity sensor's device last gave anything,
+itself included (sensor_reports.py: the outlet's humidity minutes ago),
 gatherLights stamps each reading with the newest time it has
 (light_codes.js reportedAt), and every view asks light_codes.js readingFresh.
 
@@ -37,28 +39,59 @@ _WWW = _ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
 _NOW = datetime(2026, 12, 24, 18, 0, tzinfo=timezone.utc)
 
 
-def _st(eid, dc, updated_min, reported_min=None, **more):
-    s = SimpleNamespace(entity_id=eid, state="22.17", attributes={"device_class": dc},
-                        last_updated=_NOW - timedelta(minutes=updated_min), **more)
+def _st(eid, dc, updated_min, reported_min=None, state="22.17"):
+    s = SimpleNamespace(entity_id=eid, state=state, attributes={"device_class": dc} if dc else {},
+                        last_updated=_NOW - timedelta(minutes=updated_min))
     if reported_min is not None:
         s.last_reported = _NOW - timedelta(minutes=reported_min)
     return s
 
 
 def _hass(states):
-    return SimpleNamespace(states=SimpleNamespace(async_all=lambda domain=None: [s for s in states if s.entity_id.startswith(f"{domain}.")]))
+    by = {s.entity_id: s for s in states}
+    return SimpleNamespace(states=SimpleNamespace(async_all=lambda domain=None: [s for s in states if s.entity_id.startswith(f"{domain}.")],
+                                                  get=by.get))
 
 
-def test_reports_name_each_temperature_and_humidity_sensor_that_reported_since_its_update() -> None:
-    h = _hass([_st("sensor.bath_temp", "temperature", 75, 1), _st("sensor.bath_rh", "humidity", 80, 3),
-               _st("sensor.same", "temperature", 5, 5),            # last_updated says it already
-               _st("sensor.old_ha", "temperature", 75),            # a Home Assistant without last_reported
-               _st("sensor.power", "power", 75, 1),                # not a reading the hour rule gates
-               _st("binary_sensor.door", "temperature", 75, 1)])
-    got = SR.reports(h)
-    assert got == {"sensor.bath_temp": (_NOW - timedelta(minutes=1)).isoformat(),
-                   "sensor.bath_rh": (_NOW - timedelta(minutes=3)).isoformat()}
+def _registry(monkeypatch, devices):
+    """The entity registry: {device_id: [entity ids]}."""
+    from homeassistant.helpers import entity_registry as er
+    ents = {e: SimpleNamespace(entity_id=e, device_id=d) for d, es in devices.items() for e in es}
+    monkeypatch.setattr(er, "async_get", lambda _h: SimpleNamespace(entities=ents), raising=False)
+
+
+def test_a_reading_holds_while_its_device_keeps_giving(monkeypatch) -> None:
+    """The owner's wall: a Matter outlet's temperature held at 22.17 for 75 minutes (Home Assistant wrote nothing:
+    last_reported was last_updated), while the same outlet's humidity came 6 minutes ago."""
+    states = [_st("sensor.bath_temp", "temperature", 75, 75), _st("sensor.bath_rh", "humidity", 6, 6),
+              _st("button.bath_identify", None, 1, state="unknown"),                 # Home Assistant's, never the device's
+              # A Zigbee2MQTT sensor: its device's last_seen 2 minutes ago, the temperature itself 90.
+              _st("sensor.shed_temp", "temperature", 90), _st("sensor.shed_last_seen", "timestamp", 2),
+              # A device gone quiet: every sensor of it over the hour; and one whose other sensor went unavailable.
+              _st("sensor.flood_temp", "temperature", 1150, 1150), _st("sensor.flood_battery", "battery", 1150),
+              _st("sensor.gone_temp", "temperature", 80), _st("sensor.gone_rh", "humidity", 1, state="unavailable"),
+              _st("sensor.own", "temperature", 75, 1), _st("sensor.same", "temperature", 5, 5),
+              _st("sensor.power", "power", 75, 1)]
+    _registry(monkeypatch, {"bath": ["sensor.bath_temp", "sensor.bath_rh", "button.bath_identify"],
+                            "shed": ["sensor.shed_temp", "sensor.shed_last_seen"],
+                            "flood": ["sensor.flood_temp", "sensor.flood_battery"], "gone": ["sensor.gone_temp", "sensor.gone_rh"]})
+    got = SR.reports(_hass(states))
+    at = lambda m: (_NOW - timedelta(minutes=m)).isoformat()  # noqa: E731
+    assert got == {"sensor.bath_temp": at(6), "sensor.shed_temp": at(2), "sensor.own": at(1)}, got
     assert SR.REPORTED_CLASSES == ("temperature", "humidity")
+
+
+def test_without_a_registry_each_reading_goes_by_its_own_report(monkeypatch) -> None:
+    from homeassistant.helpers import entity_registry as er
+
+    def _no(_h):
+        raise RuntimeError("no registry")
+    monkeypatch.setattr(er, "async_get", _no, raising=False)
+    h = _hass([_st("sensor.bath_temp", "temperature", 75, 1), _st("sensor.bath_rh", "humidity", 80, 3),
+               _st("sensor.same", "temperature", 5, 5), _st("sensor.old_ha", "temperature", 75),
+               _st("binary_sensor.door", "temperature", 75, 1)])
+    assert SR.reports(h) == {"sensor.bath_temp": (_NOW - timedelta(minutes=1)).isoformat(),
+                             "sensor.bath_rh": (_NOW - timedelta(minutes=3)).isoformat()}
 
 
 async def test_the_subscription_answers_now_and_then_only_when_something_changed(monkeypatch) -> None:
@@ -67,6 +100,7 @@ async def test_the_subscription_answers_now_and_then_only_when_something_changed
     ev = types.ModuleType("homeassistant.helpers.event")
     ev.async_track_time_interval = lambda _h, cb, every: ticks.append((cb, every)) or "unsub"
     monkeypatch.setitem(sys.modules, "homeassistant.helpers.event", ev)
+    _registry(monkeypatch, {})
     states = [_st("sensor.bath_temp", "temperature", 75, 1)]
     conn = SimpleNamespace(subscriptions={}, send_message=MagicMock(), send_result=MagicMock())
     await SR.ws_sensor_reports(_hass(states), conn, {"id": 7, "type": "padspan_ha/sensor_reports"})
