@@ -604,8 +604,8 @@ def padspan_id_of(dev_reg: Any, obj: dict[str, Any]) -> str | None:
     pid = _registry_id(dev_reg, obj)
     if pid or not obj.get("key"):
         return pid
-    from .device_registry import _ephemeral_padspan_id, _normalize_key  # noqa: PLC0415
-    return _ephemeral_padspan_id(_normalize_key(str(obj["key"])))
+    from .device_registry import key_padspan_id  # noqa: PLC0415
+    return key_padspan_id(str(obj["key"]))
 
 
 def _reenrich_history(cache: dict[str, Any]) -> None:
