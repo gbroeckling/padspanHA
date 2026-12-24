@@ -558,11 +558,12 @@ async def ws_walk_pose(hass: HomeAssistant, connection, msg) -> None:
     if msg.get("lost"):
         connection.send_result(msg["id"], {"ok": True, "poses": len(w.poses)})
         return
-    if any(k not in msg for k in ("x", "y", "z", "yaw")):
+    x, y, z, yaw = (msg.get(k) for k in ("x", "y", "z", "yaw"))
+    if None in (x, y, z, yaw):
         return _no(connection, msg, "invalid_format")
     if w.full or len(w.poses) >= POSES_MAX:
         return _no(connection, msg, "too_long")        # the walk waits for its Stop
-    w.add(msg["t"], msg["x"], msg["y"], msg["z"])
+    w.add(msg["t"], x, y, z)
     connection.send_result(msg["id"], {"ok": True, "poses": len(w.poses)})
 
 
