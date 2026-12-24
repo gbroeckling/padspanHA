@@ -1020,6 +1020,14 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _quiet_error("setup:unload_area_rename")
         _LOGGER.debug("Area rename listener teardown error: %s", err)
 
+    # The iPhone key reader's wait for a phone ends with PadSpan (ws_key_reader: its timer, no event after)
+    try:
+        from .ws_key_reader import async_stop_key_reader
+        async_stop_key_reader(hass)
+    except Exception as err:
+        _quiet_error("setup:unload_key_reader")
+        _LOGGER.debug("Key reader teardown error: %s", err)
+
     # Stop the flood-latch event listener
     try:
         from .flood_latch import async_stop_flood_latch

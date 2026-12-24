@@ -158,5 +158,9 @@
 "✓ PadSpan already had this key, as “{name}”: it is now this phone's.": "✓ PadSpan avait déjà cette clé, sous « {name} » : elle est maintenant celle de ce téléphone.",
 "✓ This key was already this phone's (“{name}”).": "✓ Cette clé était déjà celle de ce téléphone (« {name} »).",
 "Home Assistant has not restarted since PadSpan's update: restart it, then try again.": "Home Assistant n’a pas redémarré depuis la mise à jour de PadSpan : redémarrez-le, puis réessayez.",
-"Now named “{name}”.": "Désormais nommée « {name} »."
+"Now named “{name}”.": "Désormais nommée « {name} ».",
+"the person's tracker": "le traceur de la personne",
+"iPhone key reader": "lecteur de clé iPhone",
+"PadSpan already has this key as “{name}”. Saving names it again.": "PadSpan a déjà cette clé sous « {name} ». L’enregistrer la renomme.",
+"The person gets its tracker once PadSpan hears the phone.": "La personne reçoit son traceur dès que PadSpan entend le téléphone."
 }

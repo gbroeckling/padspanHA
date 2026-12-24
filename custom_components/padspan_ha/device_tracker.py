@@ -23,7 +23,7 @@ Person link:        Settings → People → Alice → add device_tracker.alice_p
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Callable
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
@@ -173,6 +173,14 @@ def tracker_unique_id(uid_key: str) -> str:
     return f"padspan_ha__{safe}__tracker"
 
 
+def tracker_of(hass: Any, key: str, obj: dict[str, Any], lookup: Callable[[str], str | None]) -> str | None:
+    """PadSpan's own tracker for a thing, under any name the tracker platform finds it by (pick_uid_key): its
+    PadSpan ID, or one it kept. `lookup`: a tracker unique_id's entity_id, or None. The opt-in report's phone count
+    (phone_report.py) and the key reader's saves (ws_key_reader.py, the tracker a person gets) find it so."""
+    return next((t for u in (stable_uid_key(hass, key, obj), *alternates_of(hass, key, obj))
+                 if (t := lookup(tracker_unique_id(u)))), None)
+
+
 class PadSpanDeviceTracker(NamedHere, CoordinatorEntity["PresenceCoordinator"], TrackerEntity):  # type: ignore[misc]
     """Device tracker whose state is the current room for a labelled BLE device."""
 
@@ -231,6 +239,13 @@ class PadSpanDeviceTracker(NamedHere, CoordinatorEntity["PresenceCoordinator"], 
             return None
         bearing = data.get("fabric_bearing_deg") or 0.0
         return metres_to_latlon(float(x_m), float(y_m), float(origin_lat), float(origin_lon), float(bearing))
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        # A key saved from the iPhone key reader for a person before its phone was heard: that person gets this
+        # tracker now it is made (ws_key_reader.tracker_made; nothing for any other tracker).
+        from .ws_key_reader import tracker_made  # noqa: PLC0415
+        await tracker_made(self.hass, self._key, self.entity_id)
 
     # ── HA entity identity ────────────────────────────────────────────────────
 
