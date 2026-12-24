@@ -2514,7 +2514,16 @@ export function fabricFrame(model, floors, floorGap, horizGap, turnDeg=0, place=
   // internal scale was still doing it one layer deeper. Height has no cap
   // downstream (viewY/HTOTAL/LEGEND_Y0 all measure real drawn extent, not a
   // fixed BASE_H), so there is nothing left that needs height to stay small.
-  const S = (W-90)/(spanU*0.866);
+  let S = (W-90)/(spanU*0.866);
+  // A turn changes the view, not the house's size: turned, it is drawn no larger a metre than unturned, so a Gap and
+  // an L/R (drawing units) and the strokes keep their size beside it; smaller only where a turn makes it wider, so it
+  // still fits the width. (The Overview's ⟳ 90°: its house was drawn 28% larger a metre turned, the floors' Gap
+  // shrinking beside it.)
+  if (TURN) {
+    let a = Infinity, b = -Infinity;
+    for (const r of scaleRooms) for (const p of r.pts) { const u = (p[0]-mx)-(p[1]-my); if (u < a) a = u; if (u > b) b = u; }
+    if (isFinite(a)) S = Math.min(S, (W-90)/(Math.max(0.001, b-a)*0.866));
+  }
 
   // Floors are STACKED, not scattered. These floors do not share a footprint
   // in the metre frame — each was built in its own band (upper y≈-21..6, main

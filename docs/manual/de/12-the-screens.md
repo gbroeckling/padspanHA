@@ -89,9 +89,12 @@ Was du siehst, hängt davon ab, wie weit die Einrichtung ist:
   einem Wanddisplay tut; **Speichern** behält es, **Zurücksetzen** geht zurück auf 150 und 0.
 - **⟳ 90°** dreht das Haus mit jedem Druck um ein Viertel, damit du es von einer anderen Seite
   siehst; alles auf der Karte dreht sich mit. Dieser Browser behält die Drehung sofort (dieser PC
-  oder dieses Handy, auch nach einem Neustart); andere Bildschirme behalten ihre eigene, und
-  **Speichern** und **Zurücksetzen** lassen sie, wie sie ist. Ein Wandbildschirm zeigt das Haus immer
-  ungedreht.
+  oder dieses Handy, auch nach einem Neustart); andere Bildschirme behalten ihre eigene. Die
+  Anordnung, die alle Bildschirme teilen, wird bei 0° eingestellt: Solange das Haus gedreht ist, sind
+  **Abstand**, **L/R**, **Speichern**, **Zurücksetzen** und **An Bildschirm anpassen** ausgegraut
+  („Anordnung wird bei 0° eingestellt“), und wo eine Etage die Räume darunter verdecken würde, stellt
+  die gedrehte Ansicht die Etagen weiter auseinander, ohne das zu speichern. Ein Wandbildschirm zeigt
+  das Haus immer ungedreht.
 
 **Einfach** hält es kurz: das Häkchen **Ruhig**, die Zahl der Räume, Objekte, Empfänger und
 Kalibrierpunkte, die Karte **Dein Handy verfolgen** und unter **Dein Zuhause** die Karte des Hauses.

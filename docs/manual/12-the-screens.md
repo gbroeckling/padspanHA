@@ -108,8 +108,10 @@ What you see depends on how far setup has got:
   150 and 0.
 - **⟳ 90°** turns the house a quarter with each press, so you see it from another side; everything on
   the map turns with it. This browser keeps the turn at once (that PC or phone, after a restart too);
-  other screens keep their own, and **Save** and **Reset** leave it as it is. A wall screen always
-  shows the house unturned.
+  other screens keep their own. The layout every screen shares is set at 0°: while the house is
+  turned, **Gap**, **L/R**, **Save**, **Reset** and **Fit to screen** are greyed out ("Layout is set
+  at 0°"), and where a floor would hide the rooms below, the turned view stands the floors further
+  apart, without saving it. A wall screen always shows the house unturned.
 
 **Basic** keeps it short: the **Quiet** tick, counts of rooms, objects, receivers and calibration
 points, the **Track Your Phone** card, and the map under **Your home**.

@@ -6,11 +6,13 @@
 The owner, 2026-12-24: "Sorry, I meant turning the house in overview. And when turned it needs to remember the
 orientation". The tilted map had no turn; only the Atlas's 3D view did. Now its row has the Atlas's own "⟳ 90°":
 each press turns the house a quarter about its own middle through the one frame the map is drawn with
-(iso_lights.fabricFrame's turn), so rooms, storeys, outdoor areas, receivers, walls, names, devices, trails, the
-badges and the Heat and Signal-distortion overlays all turn together, and a tap still lands in the room it is on.
-His decision by form: kept in this browser at once (localStorage), never in the map's shared Save or Reset. A wall
-draws it unturned. Pure Live (Live Tracker) shows the Overview's map, turned the same way, and flies to the turned
-spot.
+(iso_lights.fabricFrame's turn, which keeps the house's size a metre), so rooms, storeys, outdoor areas, receivers,
+walls, names, devices, trails, the badges and the Heat and Signal-distortion overlays all turn together, and a tap
+still lands in the room it is on. His decision by form: kept in this browser at once (localStorage), never in the
+map's shared Save or Reset; so the layout every screen shares is set at 0° (Gap, L/R, Save, Reset and Fit to screen
+greyed while turned, review A1), and a turned map stands its floors further apart where one would hide the rooms below
+(display only, review B1). A wall draws it unturned. Pure Live (Live Tracker) shows the Overview's map, turned the same
+way, and flies to the spot on the map it shows.
 
 tests/js/overview_turn.mjs runs the real Overview and the real Pure Live on a house of three storeys.
 """
@@ -28,8 +30,8 @@ _ROOT = Path(__file__).resolve().parents[1]
 _WWW = _ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
 _NODE = shutil.which("node")
 
-_PARTS = ["found:", "unturned:", "press:", "cycle:", "layers:", "tap:", "trails:", "fit:", "kept:", "invalid:", "wall:",
-          "purelive:"]
+_PARTS = ["found:", "unturned:", "press:", "cycle:", "readable:", "lock:", "scale:", "layers:", "empty:", "tap:", "trails:",
+          "fit:", "kept:", "invalid:", "wall:", "purelive:"]
 
 
 @pytest.fixture(scope="module")
@@ -59,4 +61,4 @@ def test_the_help_says_what_the_turn_does() -> None:
     src = (_WWW / "help_content.js").read_text(encoding="utf-8")
     a = src.index("  overview_3d_controls: {")
     body = src[a: src.index("\n  },", a)]
-    assert 't("⟳ 90° — ' in body and "Kept in this browser" in body and "Save and Reset" in body
+    assert 't("⟳ 90° — ' in body and "Kept in this browser" in body and "set at 0°" in body and "greyed" in body

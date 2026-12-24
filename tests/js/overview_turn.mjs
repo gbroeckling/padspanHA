@@ -9,21 +9,29 @@
 //   found      ⟳ 90° in the map's row beside Fit to screen, titled as the Atlas's own button, hidden on a wall
 //   unturned   nothing kept: drawn unturned, every room where the unturned frame puts it
 //   press      each press turns the house a quarter (90, 180, 270, then 0 again), kept in this browser at once, and
-//              every room is drawn where that turned frame (iso_lights.fabricFrame's turn) puts it
-//   cycle      four presses draw exactly what was drawn before the first
+//              every room is drawn where that turned frame (iso_lights.fabricFrame's turn) puts it, at the turned
+//              view's own Gap
+//   cycle      four presses draw exactly what was drawn before the first (where names stood is laid out afresh)
+//   readable   turned, the saved L/R kept and the Gap raised only as far as needed: no more of the rooms below hidden
+//              than Fit to screen allows (atlas_fit's limits), on a house with a set-back upper floor; never saved
+//   lock       turned, Gap, L/R, Save, Reset and Fit to screen are greyed in the row with a note (the layout is set at
+//              0°); unturned, as ever; a turn never writes the layout or the sliders
+//   scale      a turned house is drawn no larger a metre than unturned, and still fits the width
 //   layers     turned, the receivers, the signal wall, the room names, the devices (at their spot and at a spot in
 //              their room), the outdoor areas and each storey's badge (at its left corner) are where the turned
 //              frame puts them; the Heat and Signal-distortion overlays are drawn through the map's own turned frame
+//   empty      a storey with no rooms of its own keeps its near sides in front and its badge at its left, turned
 //   tap        a point on a turned room's drawing turns back (isoInv) to a point in that room, and a tap on it opens
 //              that room's floor; a device's turned marker turns back to its metres, and a tap on it opens it
 //              (marker_groups.js hitOf, the one tap rule)
-//   trails     a device's trail turns with the house: its kept points placed again on the turned frame
-//   fit        Fit to screen measures the house as it is turned
-//   kept       a fresh draw and a reload (a new page's state) open turned as kept; Save and Reset leave the turn
+//   trails     a device's trail turns with the house, and follows a new Gap: its kept points placed again
+//   fit        Fit to screen measures the house unturned, at any turn; Save writes nothing about the turn
+//   kept       a fresh draw and a reload (a new page's state) open turned as kept, the layout greyed
 //   invalid    a kept value that is not a whole number of quarters reads as 0; one that is reads as its quarter
 //   wall       a wall draws the house unturned whatever this browser keeps, and leaves what it keeps alone
-//   purelive   the map Pure Live takes from the Overview (renderMap) is the turned one; the real Live Tracker draws
-//              its kept map again after a turn on the Overview tab, and its search flies to the turned spot
+//   purelive   the map Pure Live takes from the Overview (renderMap) is the turned one; the real Live Tracker keeps its
+//              map from draw to draw, draws it again after a turn on the Overview tab, greys its own Gap, L/R and
+//              Save while turned, and its search flies to the spot on the map it shows (its raised Gap too)
 //
 // usage: overview_turn.mjs <www/padspan-ha dir>
 // prints one JSON line: { cases: {name: result}, failures: [...] }
@@ -147,7 +155,10 @@ async function mount(){
   const svgHost = () => made.filter(n => (n.innerHTML || "").includes("<svg") && (n.innerHTML || "").includes("data-room=")).pop();
   const btn = (attr) => made.find(n => n.localName === "button" && n.getAttribute && n.getAttribute(attr) !== null);
   const byText = (re) => made.find(n => n.localName === "button" && re.test(String(n.textContent || "")));
-  return { svgHost, turn: btn("data-ov-turn"), fit: btn("data-ov-fit"), byText, made, section };
+  const range = (min) => made.find(n => n.type === "range" && String(n.min) === String(min));
+  const note = made.find(n => n.getAttribute && n.getAttribute("data-ov-turn-note") !== null);
+  return { svgHost, turn: btn("data-ov-turn"), fit: btn("data-ov-fit"), byText, made, section, gap: range(60), lr: range(-520), note,
+           save: byText(/^Save$/), reset: byText(/^Reset$/) };
 }
 const svgOf = (m) => { const h = m.svgHost(); return h ? h.innerHTML : ""; };
 const click = async (b) => { b.click(); await flush(); };
@@ -169,7 +180,16 @@ function read(svg){
   const trails = [...svg.matchAll(/<line x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)" stroke="#fbbf24" stroke-width="2"/g)].map(m => m.slice(1, 5).map(Number));
   return { rooms, objs, scanners, labels, walls, badges, trails };
 }
-const frameAt = (turn, fg = FG, hg = HG) => ISO.fabricFrame(MODEL, MODEL.floors, fg, hg, turn);
+// The house turned, at spacing 0 (atlas_fit's measure); the Gap a turned map is drawn at: the saved one, or the least
+// at which no room below hides past Fit's limits at the saved L/R; unturned, the saved one.
+const shapesAt = (turn) => FIT.floorShapes(ISO.fabricFrame(MODEL, MODEL.floors, 0, 0, turn), 0, 0);
+const drawnGap = (turn, fg = FG, hg = HG) => (turn ? Math.max(fg, FIT.leastSpacing(shapesAt(turn), hg)) : fg);
+const frameAt = (turn, fg = drawnGap(turn), hg = HG) => ISO.fabricFrame(MODEL, MODEL.floors, fg, hg, turn);
+const within = (h) => h.share <= FIT.HIDDEN_MAX && h.worst <= FIT.ROOM_HIDDEN_MAX;
+// The row's layout controls greyed (turned) or not, the note shown with them.
+const locked = (m) => [m.gap, m.lr, m.save, m.reset, m.fit].every(n => n && n.disabled === true) && !!m.note && m.note.style.display !== "none"
+  && m.note.textContent === "Layout is set at 0°";
+const unlocked = (m) => [m.gap, m.lr, m.save, m.reset, m.fit].every(n => n && n.disabled !== true) && !!m.note && m.note.style.display === "none";
 const zOf = (f, room) => f.rooms.find(r => r.room === room).z;
 const zOfFloor = (f, fid) => f.levelOf(fid);
 // Every indoor room drawn where frame f puts its corners.
@@ -198,22 +218,42 @@ try {
     state._overviewTurn === 0 && kept() === null && roomsAt(r0, frameAt(0)), { turn: state._overviewTurn, kept: kept() });
 
   // ── press ──
+  check("lock: unturned, Gap, L/R, Save, Reset and Fit to screen as ever, no note", unlocked(m));
   const drawn = { 0: svg0 };
   for (const want of [90, 180, 270, 0]) {
-    // Where each name stood last time (ctx.state._ovMarkMemo) is kept from draw to draw; the last draw starts as the
-    // first did, with none.
-    if (want === 0) state._ovMarkMemo = {};
     await click(m.turn);
     const svg = svgOf(m), r = read(svg);
     drawn[`after${want}`] = svg;
     check(`press: a press turns the house to ${want}°, kept in this browser at once`, state._overviewTurn === want && kept() === String(want),
       { turn: state._overviewTurn, kept: kept() });
     check(`press: at ${want}° every room is drawn where the turned frame puts it`, roomsAt(r, frameAt(want)), r.rooms.Bedroom);
-    if (want) check(`press: at ${want}° the drawing is not the unturned one`, svg !== svg0 && !roomsAt(r, frameAt(0)));
+    if (want) {
+      check(`press: at ${want}° the drawing is not the unturned one`, svg !== svg0 && !roomsAt(r, frameAt(0)));
+      // Readable: drawn at the saved L/R and a Gap at which no more is hidden than Fit allows, the least such Gap.
+      const g = drawnGap(want), sh = shapesAt(want), h = FIT.hiddenAt(sh, g, HG);
+      check(`readable: at ${want}° no more of the rooms below hidden than Fit to screen allows, at the saved L/R`,
+        within(h) && !within(FIT.hiddenAt(sh, FG, HG)) && roomsAt(r, ISO.fabricFrame(MODEL, MODEL.floors, g, HG, want)),
+        { g, share: h.share, worst: h.worst, savedShare: FIT.hiddenAt(sh, FG, HG).share });
+      check(`readable: at ${want}° the Gap raised only as far as needed`, g === FG || !within(FIT.hiddenAt(sh, g - FIT.SPACING.step, HG)), g);
+      check(`lock: at ${want}° Gap, L/R, Save, Reset and Fit to screen greyed, the note shown`, locked(m));
+    } else check("lock: back at 0°, the layout's controls as ever", unlocked(m));
+    check(`readable: at ${want}° the turned view's Gap is never saved: the layout and the sliders untouched`,
+      state._overviewFloorGap === FG && state._overviewHorizGap === HG && m.gap.value === String(FG) && m.lr.value === String(HG)
+      && writes.length === 0, { gap: state._overviewFloorGap, lr: state._overviewHorizGap, sliders: [m.gap.value, m.lr.value], writes });
     drawn[want] = svg;
   }
   check("cycle: four presses draw exactly what was drawn before the first", drawn.after0 === svg0,
     { len0: svg0.length, len4: drawn.after0.length });
+  // Scale: two L-shaped houses, one narrower turned (it would be drawn larger a metre, its Gap shrinking beside it),
+  // one wider turned (drawn smaller, to fit the width).
+  const L = (rooms) => ({ floors: [{ id: "main", name: "Main", level: 0 }], room_geometry_m: Object.fromEntries(rooms.map((pts, i) => [`R${i}`, { type: "poly", floor_id: "main", points_m: pts }])) });
+  const narrower = L([R(0, 0, 10, 2), R(0, 2, 2, 10)]), wider = L([R(0, 0, 10, 2), R(8, 2, 10, 10)]);
+  const widthOf = (f) => { const xs = f.rooms.flatMap(rm => rm.pts.map(p => f.iso(p[0], p[1], rm.z)[0])); return Math.max(...xs) - Math.min(...xs); };
+  const sc = (h, t) => ISO.fabricFrame(h, h.floors, 150, 0, t);
+  check("scale: a house narrower turned is drawn no larger a metre than unturned; one wider turned, smaller, to fit the width",
+    Math.abs(sc(narrower, 90).scale - sc(narrower, 0).scale) < 1e-9 && Math.abs(sc(narrower, 270).scale - sc(narrower, 0).scale) < 1e-9
+    && sc(wider, 90).scale < sc(wider, 0).scale && widthOf(sc(wider, 90)) <= 670 + 1e-6 && widthOf(sc(narrower, 90)) <= 670 + 1e-6,
+    { n0: sc(narrower, 0).scale, n90: sc(narrower, 90).scale, w0: sc(wider, 0).scale, w90: sc(wider, 90).scale, w90width: widthOf(sc(wider, 90)) });
 
   // ── layers, at 90° ──
   await click(m.turn);                                      // 90
@@ -322,6 +362,16 @@ try {
   const keysTrail = JSON.parse(JSON.stringify(state._overviewTrails.get(KEYS) || []));
   check("trails: a point kept from a pin's drawing is placed again where the turned map draws the pin",
     keysTrail.length === 1 && keysTrail.every(p => near([p.x, p.y], f90.iso(9, 3, zOfFloor(f90, "main")), 1)), keysTrail);
+  // A new Gap re-places them the same way (one rule for every frame change): unturned, the Gap slider at 260.
+  while (state._overviewTurn !== 0) await click(m.turn);
+  m.gap.value = "260"; m.gap.dispatchEvent({ type: "input" }); await flush();
+  const f260 = frameAt(0, 260), want260 = walk.map(p => f260.iso(p[0], p[1], zOfFloor(f260, "main")).map(v => Number(v.toFixed(1))));
+  const rG = read(svgOf(m));
+  check("trails: a new Gap places the kept points again, none left where the old Gap drew them",
+    rG.trails.length === walk.length - 1 && rG.trails.every((s, i) => near([s[0], s[1]], want260[i], 0.11) && near([s[2], s[3]], want260[i + 1], 0.11)),
+    { trails: rG.trails, want: want260 });
+  m.gap.value = String(FG); m.gap.dispatchEvent({ type: "input" }); await flush();
+  state._overviewTrails = new Map();
 
   // ── fit ──
   const host = m.svgHost();
@@ -329,16 +379,27 @@ try {
   host.getBoundingClientRect = () => ({ left: 0, top: 300, width: 1200, height: 600, right: 1200, bottom: 900 });
   const innerWas = globalThis.innerHeight;
   globalThis.innerHeight = 1000;
-  const bestAt = (turn) => FIT.bestLayout(FIT.floorShapes(ISO.fabricFrame(MODEL, MODEL.floors, 0, 0, turn), 0, 0), 1200, 1000 - 300 - 20);
+  const bestAt = (turn) => FIT.bestLayout(shapesAt(turn), 1200, 1000 - 300 - 20);
   const b90 = bestAt(90), b0 = bestAt(0);
   await click(m.fit);
   for (let i = 0; i < 4; i++) await flush();
+  check("fit: at 0°, Fit to screen sets Gap and L/R for the house unturned, and the storeys stand there",
+    state._overviewFloorGap === b0.floorGap && state._overviewHorizGap === b0.horizGap && m.gap.value === String(b0.floorGap)
+    && roomsAt(read(svgOf(m)), frameAt(0, b0.floorGap, b0.horizGap)), { b0, gap: state._overviewFloorGap, lr: state._overviewHorizGap });
+  writes.length = 0;
+  await click(m.save);
+  check("fit: Save writes the layout and nothing about the turn", writes.length === 1 && !Object.keys(writes[0]).some(k => /turn/i.test(k))
+    && writes[0].overview_iso_floor_gap === b0.floorGap, writes);
+  // Turned it is greyed (a browser gives a greyed button no press); its measure is the house unturned at any turn: a
+  // press that came anyway sets the unturned layout, never one for the turned house (here another).
+  state._overviewFloorGap = FG; state._overviewHorizGap = HG; m.gap.value = String(FG); m.lr.value = String(HG);
+  await click(m.turn);                                      // 90
+  m.fit.click(); for (let i = 0; i < 4; i++) await flush();
+  check("fit: turned, Fit to screen is greyed, and its measure is still the house unturned",
+    m.fit.disabled === true && state._overviewFloorGap === b0.floorGap && state._overviewHorizGap === b0.horizGap
+    && (b90.floorGap !== b0.floorGap || b90.horizGap !== b0.horizGap), { b90, b0, gap: state._overviewFloorGap, lr: state._overviewHorizGap });
   globalThis.innerHeight = innerWas;
-  check("fit: Fit to screen measures the house as it is turned (here another Gap and L/R than unturned)",
-    state._overviewFloorGap === b90.floorGap && state._overviewHorizGap === b90.horizGap
-    && (b90.floorGap !== b0.floorGap || b90.horizGap !== b0.horizGap)
-    && roomsAt(read(svgOf(m)), frameAt(90, b90.floorGap, b90.horizGap)), { b90, b0, gap: state._overviewFloorGap, lr: state._overviewHorizGap });
-  state._overviewFloorGap = FG; state._overviewHorizGap = HG;
+  state._overviewFloorGap = FG; state._overviewHorizGap = HG; writes.length = 0;
 
   // ── kept ──
   m = await mount();
@@ -348,12 +409,7 @@ try {
   m = await mount();
   check("kept: after a reload (a new page's state) it opens turned as this browser keeps it",
     state._overviewTurn === 90 && kept() === "90" && roomsAt(read(svgOf(m)), frameAt(90)), state._overviewTurn);
-  writes.length = 0;
-  await click(m.byText(/^Save$/));
-  await click(m.byText(/^Reset$/));
-  check("kept: Save and Reset leave the turn as it is, and write nothing about it",
-    state._overviewTurn === 90 && kept() === "90" && writes.length >= 1 && writes.every(w => !Object.keys(w).some(k => /turn/i.test(k))),
-    { turn: state._overviewTurn, kept: kept(), writes });
+  check("kept: opened turned, the layout's controls greyed with the note", locked(m));
   state._overviewFloorGap = FG; state._overviewHorizGap = HG; state._overviewIsoFocusIdx = 0;
 
   // ── invalid ──
@@ -380,8 +436,35 @@ try {
   m = await mount();
   check("wall: a wall draws the house unturned whatever this browser keeps, its ⟳ 90° hidden",
     svgOf(m) === wall0 && !!m.turn && m.turn.classList.contains("ov-wall-hide"), { same: svgOf(m) === wall0 });
-  check("wall: what this browser keeps is left alone", kept() === "90" && state._overviewTurn === 90, { kept: kept(), turn: state._overviewTurn });
+  check("wall: what this browser keeps is left alone, and nothing is greyed for it", kept() === "90" && state._overviewTurn === 90 && unlocked(m),
+    { kept: kept(), turn: state._overviewTurn });
   state.kioskMode = false; state._ovWall = false; state._wallUi = 1;
+
+  // ── empty ──
+  // A storey with no rooms of its own (only a light on it) is drawn as a slab from the house's rooms: named by where
+  // its corners land on the screen, its near sides stay in front and its badge at its left, whichever way it is turned.
+  const modelWas = state.model;
+  state.model = { ...MODEL, floors: [...MODEL.floors, { id: "attic", name: "Attic", level: null }], floor_elevations: { ...MODEL.floor_elevations, attic: 8.2 },
+                  light_positions_m: { "light.attic": { x_m: 12, y_m: 2, floor_id: "attic" } } };
+  const slab = (svg) => {
+    const pick = (re) => { const x = re.exec(svg); return x ? x[1].trim().split(/\s+/).map(q => q.split(",").map(Number)) : null; };
+    return { outline: pick(/<polygon points="([^"]+)" fill="#0f2017" fill-opacity="0.06" stroke="#[0-9a-f]{6}" stroke-width="1.5" stroke-dasharray="10,5" opacity="0.5"/),
+             right: pick(/<polygon points="([^"]+)" fill="#0d2318" fill-opacity="0.35" stroke="#253e2e"/),
+             left: pick(/<polygon points="([^"]+)" fill="#0a1a12" fill-opacity="0.3" stroke="#253e2e"/) };
+  };
+  for (const turn of [0, 90, 270]) {
+    globalThis.localStorage.setItem("padspan_ov_turn", String(turn));
+    reload();
+    const e = slab(svgOf(await mount()));
+    const [T, Rt, B, L] = e.outline || [];
+    check(`empty: at ${turn}° the empty storey's corners are named by the screen (top, right, bottom, left), its near sides in front`,
+      !!e.outline && !!e.right && !!e.left && T[1] === Math.min(...e.outline.map(q => q[1])) && Rt[0] === Math.max(...e.outline.map(q => q[0]))
+      && B[1] === Math.max(...e.outline.map(q => q[1])) && L[0] === Math.min(...e.outline.map(q => q[0]))
+      && near(e.right[0], Rt, 0) && near(e.right[1], B, 0) && near(e.left[0], L, 0) && near(e.left[1], B, 0), e);
+  }
+  state.model = modelWas;
+  globalThis.localStorage.setItem("padspan_ov_turn", "90");
+  reload();
 
   // ── purelive ──
   // Pure Live mounts the classic map alone (overview.js renderMap, purelive.js IsoMap).
@@ -394,11 +477,27 @@ try {
   // Overview tab since (the shim's elements are never connected, so each draw is a visit back to Live Tracker).
   globalThis.__PADSPAN_VIEWS = { overview: OV };
   const PL = await import(pathToFileURL(join(WWW, "views", "purelive.js")).href);
+  // Preact listens under "Input" and "Click" on the shim's elements (they have no oninput or onclick to find).
+  const fire = (n, type, e) => { for (const [k, fns] of Object.entries((n && n._listeners) || {})) if (k.toLowerCase() === type) for (const fn of fns) fn.call(n, { type: k, ...e }); };
   const svgIn = (node) => { const mp = node && node.querySelector("[data-padspan-map]"); const d = mp && mp.querySelectorAll("div").filter(n => (n.innerHTML || "").includes("<svg")).pop(); return { mp, svg: d ? d.innerHTML : "" }; };
   let pl = PL.render(ctx);
   await flush();
   const first = svgIn(pl);
   check("purelive: Live Tracker shows the house turned as kept", !!first.mp && roomsAt(read(first.svg), frameAt(90)), !!first.mp);
+  pl = PL.render(ctx);
+  await flush();
+  check("purelive: drawn again with nothing turned since, Live Tracker keeps the map it has (no rebuild a poll)",
+    svgIn(pl).mp === first.mp, { same: svgIn(pl).mp === first.mp });
+  // Its own Gap, L/R and Save (its Controls bar, opened) greyed while turned, with the note.
+  fire(pl.querySelectorAll("div").find(n => n.className === "pl-controls"), "click", {});
+  await flush();
+  // Its own bar only (the Overview's row is inside the map it shows, hidden there, and greyed too).
+  const bar = pl.querySelectorAll("div").find(n => n.className === "pl-controls");
+  const plRange = (min) => bar && bar.querySelectorAll("input").find(n => String(n.getAttribute("min") ?? n.min) === String(min));
+  const plSave = bar && bar.querySelectorAll("button").find(n => /^\s*Save\s*$/.test(n.textContent || ""));
+  check("purelive: turned, Live Tracker's own Gap, L/R and Save are greyed, with the note",
+    [plRange(60), plRange(-520), plSave].every(n => n && n.disabled === true) && /Layout is set at 0°/.test(bar.textContent || ""),
+    [plRange(60), plRange(-520), plSave].map(n => n && n.disabled));
   await click((await mount()).turn);                        // on the Overview tab: 180
   pl = PL.render(ctx);
   await flush();
@@ -413,8 +512,6 @@ try {
   const vpBox = { getRootNode: () => ({ querySelector: (s) => (s === "[data-padspan-map]" ? { querySelector: (q) => (q === "svg" ? svgBox : null) } : null) }),
                   getBoundingClientRect: () => ({ left: 0, top: 0 }) };
   ctx.state._pureLiveCamera = { flyTo: (x, y) => flown.push([x, y]), getViewportEl: () => vpBox };
-  // Preact listens under "Input" and "Click" on the shim's elements (they have no oninput or onclick to find).
-  const fire = (n, type, e) => { for (const [k, fns] of Object.entries((n && n._listeners) || {})) if (k.toLowerCase() === type) for (const fn of fns) fn.call(n, { type: k, ...e }); };
   const box = pl.querySelectorAll("input").find(n => n.parentNode && n.parentNode.className === "pl-search");
   fire(box, "input", { target: { value: "Keys" } });
   await flush();
@@ -422,8 +519,10 @@ try {
   fire(hit, "click", {});
   await flush();
   const f180 = frameAt(180), at = f180.iso(9, 3, zOfFloor(f180, "main"));
-  check("purelive: its search flies to where the device is drawn on the turned map", flown.length === 1
-    && near(flown[0], [at[0] - vb.x, at[1] - vb.y], 1e-6), { flown, want: [at[0] - vb.x, at[1] - vb.y], hit: !!hit });
+  const atSaved = frameAt(180, FG).iso(9, 3, zOfFloor(f180, "main"));
+  check("purelive: its search flies to where the device is drawn on the map it shows (its raised Gap, not the saved one)",
+    flown.length === 1 && near(flown[0], [at[0] - vb.x, at[1] - vb.y], 1e-6) && drawnGap(180) !== FG && !near(at, atSaved, 1),
+    { flown, want: [at[0] - vb.x, at[1] - vb.y], hit: !!hit });
 } catch (e) {
   failures.push({ name: "run", detail: String(e && e.stack || e).slice(0, 1500) });
 }

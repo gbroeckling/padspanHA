@@ -171,6 +171,18 @@ function _ovKeptTurn(){
 function _ovKeepTurn(deg){
   try { localStorage.setItem(_OV_TURN_KEY, String(deg)); } catch (_) { /* no storage: kept for this page load only */ }
 }
+// The Gap a turned map is drawn at (display only, never saved): the saved one, or more where a floor would hide the
+// rooms below past Fit to screen's own limits at the saved L/R (atlas_fit.leastSpacing; shapesOf: the house turned,
+// at spacing 0). Worked out once per house, turn and L/R. Unturned: the saved Gap.
+const _ovLeastGap = new WeakMap();   // model -> Map("turn|L/R" -> least Gap)
+function _ovTurnedGap(model, turn, fg, hg, shapesOf){
+  if (!turn || !FIT || !model || typeof model !== "object") return fg;
+  let byTurn = _ovLeastGap.get(model);
+  if (!byTurn) _ovLeastGap.set(model, byTurn = new Map());
+  const key = `${turn}|${hg}`;
+  if (!byTurn.has(key)) byTurn.set(key, FIT.leastSpacing(shapesOf(), hg));
+  return Math.max(fg, byTurn.get(key));
+}
 
 /** Pro, with Settings → UI Structure → "Overview shows the Atlas" on. */
 export function atlasHomeOn(ctx){
@@ -1043,10 +1055,12 @@ export function renderClassic(ctx, opts){
     // draws it unturned: it arranges its floors for its screen, and keeps no passer-by's turn, as the Atlas's wall
     // (review A1 of 0.38.371).
     if(ctx.state._overviewTurn===undefined) ctx.state._overviewTurn = _ovKeptTurn();
-    // The one maker of this map's frames: the house at a Gap and L/R, turned as the map is (fabricFrame's turn, about
-    // the house's own middle: every metre in and out stays the house's own). The frame below, Fit to screen's and a
-    // wall's measure all come from here.
-    const _frameAt = (fg, hg) => fabricFrame(ctx.state.model, (ctx.state.model || {}).floors || [], fg, hg, ovWall ? 0 : ctx.state._overviewTurn);
+    // The turn this map is drawn at: this browser's, 0 on a wall.
+    const _turnNow = () => (ovWall ? 0 : ctx.state._overviewTurn);
+    // The one maker of this map's frames: the house at a Gap and L/R and a turn, the map's own unless said
+    // (fabricFrame's turn, about the house's own middle: every metre in and out stays the house's own). The frame
+    // below, the turned view's Gap, Fit to screen's and a wall's measure all come from here.
+    const _frameAt = (fg, hg, turn = _turnNow()) => fabricFrame(ctx.state.model, (ctx.state.model || {}).floors || [], fg, hg, turn);
     // On a wall the floors are arranged for the screen, never by the saved Gap and L/R: atlas_fit.bestLayout for the
     // map's space, the screen less the side column (styles.css .ov-wall-side: 300 px at the wall's scale), as the
     // Atlas's wall does (atlas_fit.js THE RULE). Nothing is saved.
@@ -1055,7 +1069,7 @@ export function renderClassic(ctx, opts){
         const ui = Number(ctx.state._wallUi) || 1;
         const W = Math.max(320, (window.innerWidth || 0) - Math.round(300 * ui) - Math.round(34 * ui));
         const H = Math.max(240, (window.innerHeight || 0) - Math.round(20 * ui));
-        const b = FIT.bestLayout(FIT.floorShapes(_frameAt(0, 0), 0, 0), W, H);
+        const b = FIT.bestLayout(FIT.floorShapes(_frameAt(0, 0, 0), 0, 0), W, H);
         _ovFG = b.floorGap; _ovHG = b.horizGap;
       } catch (e) { /* the saved arrangement, as before */ }
     }
@@ -1083,7 +1097,15 @@ export function renderClassic(ctx, opts){
     // got to — a low Gap left the floors piled on one another — and the
     // slider again did nothing. Same rooms and storeys for any gap: only
     // where they land moves.
-    const _frameAtGaps = () => _frameAt(_ovFG, _ovHG);
+    // Turned, the map is drawn at its own Gap, never saved (_ovTurnedGap): the saved L/R, and the floors at least as
+    // far apart as hides no room below past Fit to screen's own limits. Gap and L/R are set for the house unturned (the
+    // layout, Save and Reset are everyone's), and a turn can bring a set-back floor over the rooms below. Unturned, and
+    // on a wall, the layout's own Gap.
+    let _drawFG = _ovFG;
+    const _frameAtGaps = () => {
+      _drawFG = _ovTurnedGap(ctx.state.model, _turnNow(), _ovFG, _ovHG, () => FIT.floorShapes(_frameAt(0, 0), 0, 0));
+      return _frameAt(_drawFG, _ovHG);
+    };
     let _fabF = _frameAtGaps();
     const _fabOK = !!(_fabF && !_fabF.empty && _fabF.levels && _fabF.levels.length);
     // ── Fabric helpers ──────────────────────────────────────────────────────
@@ -1114,7 +1136,7 @@ export function renderClassic(ctx, opts){
     };
     const iso = (wx,wy,wz)=>{
       if(_fabOK) return _trackIso(_fabF.iso(wx, wy, wz));
-      return _trackIso([CX+(wx-wy)*TILE*0.866+wz*_ovHG, CY+(wx+wy)*TILE*0.5-wz*_ovFG]);
+      return _trackIso([CX+(wx-wy)*TILE*0.866+wz*_ovHG, CY+(wx+wy)*TILE*0.5-wz*_drawFG]);
     };
     // The building's own screen extent, captured when the frame is frozen.
     let _bldgBB = null;
@@ -1332,15 +1354,15 @@ export function renderClassic(ctx, opts){
       const _skipOverlays = !!(opts && opts.skipOverlays);
       // Re-read objects from current snapshot (not stale closure)
       _refreshIsoObjects();
-      // Deliberately cancels _ovFG's own multiplier in the iso projection, so
+      // Deliberately cancels _drawFG's own multiplier in the iso projection, so
       // the room-slab extrusion keeps a fixed ~18px on-screen depth no matter
       // where the Floor Gap slider is set.
-      const slabWZ = 18/_ovFG;
+      const slabWZ = 18/_drawFG;
       // Dynamic viewBox: expand to fit all floors.
       // Vertical: expand upward for tall floor stacks.
       // Horizontal: expand rightward for L/R offset on upper floors + labels.
       const maxIsoZ = sortedIsoLevels.length ? sortedIsoLevels[sortedIsoLevels.length-1] : 0;
-      const viewY   = Math.min(0, CY - maxIsoZ*_ovFG - 50);   // 50 px top padding
+      const viewY   = Math.min(0, CY - maxIsoZ*_drawFG - 50);   // 50 px top padding
       const horizExtra = Math.abs(maxIsoZ * _ovHG) + 60;       // 60 px padding for labels
       const viewX   = _ovHG < 0 ? Math.floor(_ovHG * maxIsoZ) - 30 : -30;
       const viewW   = W + horizExtra + 60;  // extra breathing room on both sides
@@ -2498,6 +2520,9 @@ export function renderClassic(ctx, opts){
     // This map's own poll updater (the dots only), on its own element, with its form.
     outer._padspanPoll = _updateIsoObjects;
     outer.setAttribute("data-padspan-poll", _ovForm);
+    // And the frame it is drawn with now (its turn, its Gap and L/R): where a spot is on this map, for a host that
+    // finds one on it (Live Tracker's search flies there).
+    outer._padspanFrame = () => _fabF;
     // Drawn: its first build is in (two frames after it is on the page; until then it says "Drawing the tilted
     // map…"). What a first open's time runs to (panel.js _loadNote, client_load:overview).
     let _drawn = null;
@@ -2707,12 +2732,15 @@ export function renderClassic(ctx, opts){
     // drag. Same 150ms debounce the heat/contrast sliders already use
     // below, for the identical reason.
     // The projection follows the spacing sliders (and ⟳ 90°): a new frame at
-    // the current Gap, L/R and turn, and every room's middle placed in it again.
+    // the current Gap, L/R and turn, and every room's middle placed in it again,
+    // and every trail's kept point too, from its metres and storey
+    // (iso_motion.js trailReframe): a trail stays with its device.
     const _regap = () => {
       _ovFG = ctx.state._overviewFloorGap;
       _ovHG = ctx.state._overviewHorizGap;
       _fabF = _frameAtGaps();
       _rebuildPositions();
+      if (ctx.state._overviewTrails) trailReframe(ctx.state._overviewTrails, (a) => _fabF.iso(a.x, a.y, a.z));
     };
     ovGapSlider.addEventListener("input",()=>{
       ctx.state._overviewFloorGap = parseInt(ovGapSlider.value, 10);
@@ -2846,7 +2874,7 @@ export function renderClassic(ctx, opts){
         ovSaveLbl.textContent = t("Saved ✓");
         setTimeout(()=>{ ovSaveLbl.textContent = ""; }, 2000);
       }catch(e){ ovSaveLbl.textContent = t("Error"); }
-      ovSaveBtn.disabled = false;
+      ovSaveBtn.disabled = !!_turnNow();   // greyed again if the house was turned meanwhile (the layout is set at 0°)
     });
     const ovResetBtn = document.createElement("button");
     ovResetBtn.className = "btn inline";
@@ -2871,7 +2899,7 @@ export function renderClassic(ctx, opts){
         ovSaveLbl.textContent = t("Reset ✓");
         setTimeout(()=>{ ovSaveLbl.textContent = ""; }, 2000);
       }catch(e){ ovSaveLbl.textContent = t("Error"); }
-      ovResetBtn.disabled = false;
+      ovResetBtn.disabled = !!_turnNow();   // greyed again if the house was turned meanwhile
     };
     ovResetBtn.addEventListener("click", ()=>{
       const yes = el("button", { class: "btn inline", "data-ov-reset-yes": "", style: "background:#7f1d1d;border-color:#dc2626;color:#fecaca;font-weight:700" },
@@ -2897,8 +2925,8 @@ export function renderClassic(ctx, opts){
     ovFitBtn.textContent = t("Fit to screen");
     ovFitBtn.addEventListener("click", ()=>{
       if (!FIT) return;
-      // The house as it is turned now (⟳ 90°): a turned long house wants another Gap and L/R.
-      const shapes = FIT.floorShapes(_frameAt(0, 0), 0, 0);
+      // The house unturned: Gap and L/R are the layout every screen shares, set at 0° (a turned map draws its own Gap).
+      const shapes = FIT.floorShapes(_frameAt(0, 0, 0), 0, 0);
       const r = isoDiv.getBoundingClientRect();
       const w = _annHostW() || r.width;
       const h = Math.max(300, (window.innerHeight || 0) - Math.max(0, r.top) - 20);
@@ -2914,25 +2942,42 @@ export function renderClassic(ctx, opts){
     // orientation"): each press turns the house a quarter about its own middle, the way the Atlas's 3D ⟳ 90° turns it,
     // and this browser keeps the turn at once (_ovKeepTurn): this PC or phone only, after a restart too. Not in Save or
     // Reset, which set the map up for everyone; not on a wall, which draws the house unturned. Everything on the map
-    // turns with it, as it is all drawn through the one frame (_frameAt); the trails' kept points are placed on it again.
+    // turns with it, as it is all drawn through the one frame (_frameAt). Where each name stood (_ovMarkMemo) belongs
+    // to the old drawing: the names are laid out afresh, as on a first draw.
     const ovTurnBtn = document.createElement("button");
     ovTurnBtn.className = "btn inline";
     ovTurnBtn.style.cssText = "padding:1px 6px;font-size:11px";
     ovTurnBtn.setAttribute("data-ov-turn", "");
     ovTurnBtn.title = t("Turn the house a quarter");
     ovTurnBtn.textContent = "⟳ 90°";
+    // While turned, the layout every screen shares is set at 0° (the owner's pick: the turn is this browser's view,
+    // Save and Reset the shared layout): Gap, L/R, Save, Reset and Fit to screen stay in the row, greyed, with a note,
+    // so a turned view never writes its layout for everyone (review A1: a turned Fit, saved, hid rooms unturned).
+    const ovTurnNote = document.createElement("span");
+    ovTurnNote.setAttribute("data-ov-turn-note", "");
+    ovTurnNote.style.cssText = "color:#94a3b8;font-size:11px";
+    ovTurnNote.textContent = t("Layout is set at 0°");
+    const _syncTurnLock = () => {
+      const turned = !!_turnNow();
+      // Dimmed too: the panel's buttons keep their colours when disabled. Unturned, as they always were.
+      for (const n of [ovGapSlider, ovHorizSlider, ovSaveBtn, ovResetBtn, ovFitBtn]) { n.disabled = turned; n.style.opacity = turned ? "0.45" : ""; }
+      ovTurnNote.style.display = turned ? "" : "none";
+    };
+    _syncTurnLock();
     ovTurnBtn.addEventListener("click", ()=>{
       ctx.state._overviewTurn = (ctx.state._overviewTurn + 90) % 360;
       _ovKeepTurn(ctx.state._overviewTurn);
+      ctx.state._ovMarkMemo = {};
+      _syncTurnLock();
       _regap();
-      if (ctx.state._overviewTrails) trailReframe(ctx.state._overviewTrails, (a) => _fabF.iso(a.x, a.y, a.z));
       _rebuildIso(_getFocusZ(ctx.state._overviewIsoFocusIdx));
     });
-    for (const n of [gapUnit, lrUnit, ovSaveBtn, ovResetBtn, ovFitBtn, ovTurnBtn, ovSaveLbl]) n.classList.add("ov-wall-hide");
+    for (const n of [gapUnit, lrUnit, ovSaveBtn, ovResetBtn, ovFitBtn, ovTurnBtn, ovTurnNote, ovSaveLbl]) n.classList.add("ov-wall-hide");
     ctrlRow.appendChild(ovSaveBtn);
     ctrlRow.appendChild(ovResetBtn);
     ctrlRow.appendChild(ovFitBtn);
     ctrlRow.appendChild(ovTurnBtn);
+    ctrlRow.appendChild(ovTurnNote);
     ctrlRow.appendChild(ovSaveLbl);
     ctrlRow.appendChild(roomToggleBtn);
 

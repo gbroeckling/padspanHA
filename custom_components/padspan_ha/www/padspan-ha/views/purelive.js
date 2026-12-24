@@ -816,11 +816,14 @@ function _buildSearchIndex(ctx) {
 // and flies the camera there. Falls back to no-op rather than guessing if
 // the fabric is empty or the map DOM isn't mounted yet.
 function flyToResult(ctx, result) {
+  // Where the spot is on the map shown here: that map's own frame (overview.js _padspanFrame: its turn, and the Gap
+  // a turned map is drawn at), or the camera flies to where the spot would be on another; before a tilted map is up,
+  // one from the saved layout and the turn.
+  const shownFrame = (map) => (map && typeof map._padspanFrame === "function" ? map._padspanFrame() : null);
   const floors = ctx.state.model?.floors || [];
   const floorGap = ctx.state._overviewFloorGap ?? ctx.state.settings?.overview_iso_floor_gap ?? 150;
   const horizGap = ctx.state._overviewHorizGap ?? ctx.state.settings?.overview_iso_horiz_gap ?? 0;
-  // Turned as the map here is drawn (the Overview's ⟳ 90°), or the camera flies to where the spot would be unturned.
-  const frame = fabricFrame(ctx.state.model, floors, floorGap, horizGap, ctx.state._overviewTurn || 0);
+  const frame = shownFrame(_mapNode) || fabricFrame(ctx.state.model, floors, floorGap, horizGap, ctx.state._overviewTurn || 0);
   if (frame.empty) return;
 
   const z = frame.levelOf(result.floor_id || "main");
@@ -859,7 +862,7 @@ function flyToResult(ctx, result) {
     }
     const svgRect = svg.getBoundingClientRect();
     const vpRect = vp.getBoundingClientRect();
-    const [sx, sy] = frame.iso(result.x_m, result.y_m, z);
+    const [sx, sy] = (shownFrame(mapRoot) || frame).iso(result.x_m, result.y_m, z);   // the map drawn now (a floor switch draws it again)
     const pxPerUnitX = svgRect.width / vb.width, pxPerUnitY = svgRect.height / vb.height;
     const relX = (svgRect.left - vpRect.left) + (sx - vb.x) * pxPerUnitX;
     const relY = (svgRect.top - vpRect.top) + (sy - vb.y) * pxPerUnitY;
@@ -1027,6 +1030,9 @@ function MapControls({ ctx }) {
   const focusIdx = ctx.state._overviewIsoFocusIdx ?? 0;
   const [gap, setGap] = useState(ctx.state._overviewFloorGap ?? 150);
   const [lr, setLr] = useState(ctx.state._overviewHorizGap ?? 0);
+  // While the house is turned (the Overview's ⟳ 90°), the layout every screen shares is set at 0°: Gap, L/R and Save
+  // stay, greyed, as on the Overview's own row.
+  const turned = !!ctx.state._overviewTurn;
   const [walls, setWalls] = useState(!!ctx.state._overviewShowWalls);
   // Off by default (2026-09-06): "the tracking line" reads as
   // clutter until asked for; shared with Overview's own toggle since both
@@ -1068,12 +1074,13 @@ function MapControls({ ctx }) {
       <button title="Next floor" onClick=${() => stepFloor(1)}>▶</button>
       <span>Gap:</span>
       <input type="range" min="60" max="420" step="10" value=${gap}
-             style="width:60px;accent-color:#52b788"
+             style=${"width:60px;accent-color:#52b788" + (turned ? ";opacity:.45" : "")} disabled=${turned}
              onInput=${e => { const v=+e.target.value; setGap(v); ctx.state._overviewFloorGap=v; rebuild(); }} />
       <span>L/R:</span>
       <input type="range" min="-520" max="520" step="10" value=${lr}
-             style="width:50px;accent-color:#52b788"
+             style=${"width:50px;accent-color:#52b788" + (turned ? ";opacity:.45" : "")} disabled=${turned}
              onInput=${e => { const v=+e.target.value; setLr(v); ctx.state._overviewHorizGap=v; rebuild(); }} />
+      ${turned && html`<span style="color:#94a3b8">Layout is set at 0°</span>`}
       <button className=${walls?"on":""} onClick=${()=>{const v=!walls;setWalls(v);ctx.state._overviewShowWalls=v;rebuild();}}>
         Walls
       </button>
@@ -1097,11 +1104,11 @@ function MapControls({ ctx }) {
           Warp
         </button>
       `}
-      <button onClick=${async()=>{
+      <button disabled=${turned} onClick=${async()=>{
         try{await ctx.actions.settingsSet({
           overview_iso_floor_gap:gap,overview_iso_horiz_gap:lr,overview_iso_focus:focusIdx
         });}catch(e){}
-      }} style="color:#52b788;border-color:#2d6a4f">Save</button>
+      }} style=${"color:#52b788;border-color:#2d6a4f" + (turned ? ";opacity:.45" : "")}>Save</button>
       <button onClick=${() => setExpanded(false)} style="color:#64748b">Collapse</button>
     </div>
   `;

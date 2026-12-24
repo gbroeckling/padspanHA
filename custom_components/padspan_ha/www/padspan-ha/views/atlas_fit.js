@@ -195,6 +195,20 @@ export function bestLayout(shapes, stageW, stageH, { extra = 32, hiddenMax = HID
 }
 
 /**
+ * The least spacing at which the higher floors hide no more of the rooms below than a layout may (HIDDEN_MAX of them
+ * all, ROOM_HIDDEN_MAX of any one room), the floors set `HG` sideways; SPACING.max when none does. The floors stay
+ * stacked straight up at that L/R, never sideways (the Overview's ⟳ 90°: a turn can bring a set-back floor over the
+ * rooms below, at a Gap chosen for the house unturned).
+ */
+export function leastSpacing(shapes, HG, { hiddenMax = HIDDEN_MAX, roomHiddenMax = ROOM_HIDDEN_MAX } = {}) {
+  for (let FG = SPACING.min; FG <= SPACING.max; FG += SPACING.step) {
+    const hid = hiddenAt(shapes || [], FG, HG);
+    if (hid.share <= hiddenMax && hid.worst <= roomHiddenMax) return FG;
+  }
+  return SPACING.max;
+}
+
+/**
  * How much of a stage a drawn house takes: {w, h, area} as shares (0 to 1).
  * Boxes are {x0,y0,x1,y1} or DOMRect-like {left,top,right,bottom}, in the
  * same units as each other. For saying it; `shortfall` is the judge.
