@@ -325,7 +325,10 @@ tryCase("readouts: a steady reading its sensor keeps reporting stays shown, flat
   check("readouts: a steady reading its sensor keeps reporting stays shown, flat and in 3D, by one rule",
     reported.r.live && reported.r.text === "21°" && reported.f && reported.f.text === "21" && reported.heat === 21 && reported.health
     && !silent.r.live && silent.f && silent.f.text === null && Number.isNaN(silent.heat) && !silent.health
-    && !old.r.live && !old.health && LC.READING_FRESH_MS === 3600000 && H.TEMP_FRESH_MS === LC.READING_FRESH_MS,
+    && !old.r.live && !old.health && LC.READING_FRESH_MS === 3600000 && H.TEMP_FRESH_MS === LC.READING_FRESH_MS
+    // A time a little ahead of the browser's clock is a report just made; hours ahead (a clock that lags) never counts.
+    && LC.readingFresh({ last_changed: new Date(NOW + 5 * 60e3).toISOString() }, NOW)
+    && !LC.readingFresh({ last_changed: new Date(NOW + 2 * 3600e3).toISOString() }, NOW),
     { reported, silent, old });
 });
 tryCase("readouts: a height by type, under the ceiling; part C's stored z_m replaces it", () => {

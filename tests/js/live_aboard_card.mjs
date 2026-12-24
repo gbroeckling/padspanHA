@@ -1020,7 +1020,8 @@ await tryCase("graphics off: one that drew before and has no WebGL now says to r
   const back = await waitFor(() => loadsOf("?page=drew").length === 2 && again.stage.style.display === "none");
   check("graphics off: one that drew before and has no WebGL now says to restart the browser, on a wall one line more, kept for the session only",
     says(off.why, GRAPHICS_OFF) && says(off.title, GRAPHICS_OFF) && off.greyed === "true" && says(off.rail, GRAPHICS_OFF)
-    && says(off.wall, `${GRAPHICS_OFF} ${WALL_LINE}`) && off.session && off.session.build === "?page=drew" && off.session.why === "no_webgl"
+    // A wall tries again by itself while a try is left (it says so, and not yet that its browser needs restarting).
+    && off.wall === `${GRAPHICS_OFF} Trying again by itself in 3 minutes. Tap to try now.` && off.session && off.session.build === "?page=drew" && off.session.why === "no_webgl"
     && off.local === null && JSON.stringify(off.sent) === JSON.stringify(["house3d_fallback:no_webgl", "house3d_gfx_off:shown"]) && off.loads === 0 && back,
     { off, back, loads: loadsOf("?page=drew") });
   mapOf(again.c).click();
@@ -1125,6 +1126,37 @@ await tryCase("words: every kind says what stopped it and what happens next, nev
   check("words: every kind says what stopped it and what happens next, never to reload",
     !/Reload/.test(block) && ["no_webgl", "slow_gpu", "context_lost", "error", "load"].every(k => new RegExp(`\\b${k}:`).test(block))
     && /Trying again by itself in \{n\} minutes\. Tap to try now\./.test(block) && /Tap to try again\./.test(block), { block: block.slice(0, 400) });
+});
+
+// The review of 2026-12-24 (C1, B2): a wall's graphics-off words never say both "restart" and "trying again"; the iPhone
+// app's page (kiosk, not a wall) neither tries no WebGL by itself nor says the wall's line.
+await tryCase("graphics off: a wall tries no WebGL again by itself, then says its browser needs restarting; the app page waits for a tap", async () => {
+  let looks = 0;
+  NodeCls.prototype.getContext = function (kind, ...a) {
+    if (/webgl/i.test(String(kind))) { looks++; return null; }
+    return realGetContext.call(this, kind, ...a);
+  };
+  sent.length = 0;
+  localStorage.setItem(DRAWN, "1"); localStorage.removeItem(FAILED); sessionStorage.removeItem(FAILED);
+  localStorage.setItem(PICK("atlas"), "1");
+  const M = await reload("?page=walloff"), t0 = realNow();
+  const wall = () => ({ ...H3K() }), app = () => ({ ...H3K(), app: true });
+  cardAt(t0, 0, { house3d: wall(), M });
+  const first = { wall: why3d(cardAt(t0, 1000, { house3d: wall(), M }).c), app: why3d(cardAt(t0, 1000, { house3d: app(), M }).c) };
+  const l0 = looks;
+  const appLater = why3d(cardAt(t0, 200000, { house3d: app(), M }).c);   // the app page's poll: no try made by itself
+  const appLooks = looks - l0;
+  // A wall's tries, about 3, 9 and 21 minutes in: each finds no WebGL again; then none is left.
+  for (const sec of [181, 542, 1263]) cardAt(t0, sec * 1000, { house3d: wall(), M });
+  const tried = looks - l0 - appLooks;
+  const after = why3d(cardAt(t0, 1300 * 1000, { house3d: wall(), M }).c);
+  check("graphics off: a wall tries no WebGL again by itself, then says its browser needs restarting; the app page waits for a tap",
+    first.wall === `${GRAPHICS_OFF} Trying again by itself in 3 minutes. Tap to try now.` && first.app === `${GRAPHICS_OFF} Tap to try again.`
+    && appLater === `${GRAPHICS_OFF} Tap to try again.` && appLooks === 0 && tried >= 3
+    && after === `${GRAPHICS_OFF} ${WALL_LINE} Tap to try again.` && sent.includes("house3d_retry:no_webgl:fail"),
+    { first, appLater, appLooks, tried, after, sent: [...sent] });
+  NodeCls.prototype.getContext = realGetContext;
+  localStorage.removeItem(PICK("atlas")); localStorage.removeItem(DRAWN); sessionStorage.removeItem(FAILED);
 });
 
 process.stdout.write(JSON.stringify({ cases, failures, loaded: threeLoads().map(u => u.replace(/^.*\/padspan-ha\//, "")) }) + "\n", () => process.exit(failures.length ? 1 : 0));   // exit only once the result is written (a pipe holds 64 KiB)

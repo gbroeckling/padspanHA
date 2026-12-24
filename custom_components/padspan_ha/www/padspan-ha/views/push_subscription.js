@@ -48,3 +48,35 @@ export function keepSubscribed(conn, msg, onMessage) {
     drop(unsub); unsub = null;
   };
 }
+
+// One subscription a page, however many of its views want it (padspan_ha/sensor_reports: the panel and the Atlas it
+// embeds on the Overview each asked for their own, and the server computes for each subscriber). Per connection and
+// command type: the first to join subscribes (keepSubscribed), a later one is handed the last push at once, the last
+// to leave unsubscribes. Nothing is left behind once every view has let go.
+const _shared = new Map();                 // connection -> Map(type -> {stop, listeners: Set, last})
+/** Join the page's one subscription to `msg` on `conn`, `onMessage` called with each push (and the last one at once).
+ *  Returns leave(). */
+export function sharedSubscription(conn, msg, onMessage) {
+  let byType = _shared.get(conn);
+  if (!byType) _shared.set(conn, byType = new Map());
+  let s = byType.get(msg.type);
+  if (!s) {
+    const fresh = { listeners: new Set(), last: undefined, stop: null };
+    fresh.stop = keepSubscribed(conn, msg, (m) => { fresh.last = m; for (const fn of [...fresh.listeners]) { try { fn(m); } catch (_) { /* one view's */ } } });
+    byType.set(msg.type, s = fresh);
+  } else if (s.last !== undefined) {
+    const last = s.last;
+    Promise.resolve().then(() => { if (s.listeners.has(onMessage)) onMessage(last); });
+  }
+  s.listeners.add(onMessage);
+  let left = false;
+  return () => {
+    if (left) return;
+    left = true;
+    s.listeners.delete(onMessage);
+    if (s.listeners.size) return;
+    s.stop();
+    byType.delete(msg.type);
+    if (!byType.size) _shared.delete(conn);
+  };
+}

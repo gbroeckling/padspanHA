@@ -101,7 +101,7 @@ const VISITORS = await import(`./views/atlas_visitors.js${STAMP}`)
 // (views/dialog_keys.js). Optional: without it they work as they did.
 const KEYS = await import(`./views/dialog_keys.js${STAMP}`)
   .catch(err => { console.warn("PadSpan: dialog_keys failed to load", err); return null; });
-const { keepSubscribed } =
+const { keepSubscribed, sharedSubscription } =
   await import(`./views/push_subscription.js${STAMP}`);
 // This page as an open screen (screens.py, off by default). Optional: if it
 // fails to load, the page simply isn't listed.
@@ -274,10 +274,11 @@ class PadSpanLightsApp extends HTMLElement {
       this._reconnectsConn = hass.connection;
       this._reconnectsStop = keepSubscribed(hass.connection, { type:"padspan_ha/motion_reconnects" },
         m => { this.state._motionReconnects = m || {}; if(this._settingsTs) this._poll(); });
-      // When each temperature and humidity sensor last reported (sensor_reports.py): a reading that holds
-      // steady stays shown (light_codes.js readingFresh); taken on the next poll.
+      // When each temperature and humidity reading last counts as given (sensor_reports.py): a reading that holds
+      // steady stays shown (light_codes.js readingFresh); taken on the next poll. One subscription a page, shared
+      // with the panel this Atlas may be embedded in (the Overview: sharedSubscription).
       if(this._reportsStop) this._reportsStop();
-      this._reportsStop = keepSubscribed(hass.connection, { type:"padspan_ha/sensor_reports" },
+      this._reportsStop = sharedSubscription(hass.connection, { type:"padspan_ha/sensor_reports" },
         m => { this.state._sensorReports = m || {}; });
     }
     this._screenSync();

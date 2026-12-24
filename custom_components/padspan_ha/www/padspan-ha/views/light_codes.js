@@ -371,11 +371,12 @@ export function reportedAt(st, reported){
   return best;
 }
 /** Does a gathered reading count now: given within the hour (gatherLights'
- *  record, whose last_changed is reportedAt)? A time a little ahead of this
- *  browser's clock is a report just made. */
+ *  record, whose last_changed is reportedAt)? A time ahead of this browser's
+ *  clock is a report just made, by up to an hour: a browser whose clock lags
+ *  Home Assistant's by more never shows a reading live for those hours. */
 export function readingFresh(l, nowMs){
   const age = l && l.last_changed ? Number(nowMs) - Date.parse(l.last_changed) : NaN;
-  return Number.isFinite(age) && age < READING_FRESH_MS;
+  return Number.isFinite(age) && age < READING_FRESH_MS && age > -READING_FRESH_MS;
 }
 /** Is a reading shown only because its sensor reported though its number held
  *  (fresh, while its state's own last_updated is over the hour)? The usage

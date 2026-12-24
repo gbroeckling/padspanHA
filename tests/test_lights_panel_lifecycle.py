@@ -92,6 +92,13 @@ def test_the_subscription_survives_an_ha_restart(result) -> None:
     assert r["reportsLiveBefore"] == 1 and r["reportsLiveAfter"] == 1 and r["reportsDelivered"], r
 
 
+def test_a_page_holds_one_sensor_reports_subscription_however_many_views_want_it(result) -> None:
+    """Review B1: the Overview (the panel with the Atlas embedded) held two, and the server computes per subscriber.
+    One between them, both fed, gone once both let go."""
+    sh = result["shared"]
+    assert sh == {"live": 1, "bothFed": True, "liveOneLeft": 1, "liveNone": 0}, sh
+
+
 def test_both_panels_subscribe_through_keep_subscribed() -> None:
     """panel.js (Mapping) has the same subscription and is too heavy to boot
     here; it must use the same restart-proof helper the test above runs, never
@@ -100,7 +107,7 @@ def test_both_panels_subscribe_through_keep_subscribed() -> None:
     for name in ("panel.js", "lights_panel.js"):
         src = (_WWW / name).read_text(encoding="utf-8")
         assert "keepSubscribed(hass.connection," in src and "padspan_ha/motion_reconnects" in src, name
-        assert 'keepSubscribed(hass.connection, { type: "padspan_ha/sensor_reports" }' in src.replace("type:\"", "type: \""), name
+        assert 'sharedSubscription(hass.connection, { type: "padspan_ha/sensor_reports" }' in src.replace("type:\"", "type: \""), name
         assert "subscribeMessage(" not in src, f"{name} subscribes without keepSubscribed"
 
 

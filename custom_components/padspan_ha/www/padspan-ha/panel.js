@@ -764,7 +764,7 @@ const [
   { roomColor, roomColorAlpha },
   { placedLine },
   { buildEvidenceSvg, roomScoreBars },
-  { keepSubscribed },
+  { keepSubscribed, sharedSubscription },
 ] = await Promise.all([
   // Room colour lives in views/room_color.js — ONE implementation, shared with
   // the lights renderer. panel.js hands it to every view as ctx.helpers.roomColor.
@@ -936,9 +936,10 @@ class PadSpanHaApp extends HTMLElement {
       this._reconnectsConn = hass.connection;
       this._reconnectsStop = keepSubscribed(hass.connection, { type: "padspan_ha/motion_reconnects" },
         m => { this.state._motionReconnects = m || {}; });
-      // When each temperature and humidity sensor last reported (sensor_reports.py): a steady reading stays shown.
+      // When each temperature and humidity reading last counts as given (sensor_reports.py): a steady reading stays
+      // shown. One subscription a page, shared with the Atlas the Overview embeds (sharedSubscription).
       if(this._reportsStop) this._reportsStop();
-      this._reportsStop = keepSubscribed(hass.connection, { type: "padspan_ha/sensor_reports" },
+      this._reportsStop = sharedSubscription(hass.connection, { type: "padspan_ha/sensor_reports" },
         m => { this.state._sensorReports = m || {}; });
     }
     // Listed as an open screen while Settings → Wall screens → Open screens is on (screens_client.js).

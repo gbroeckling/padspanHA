@@ -49,35 +49,67 @@ def _st(eid, dc, updated_min, reported_min=None, state="22.17"):
 
 def _hass(states):
     by = {s.entity_id: s for s in states}
-    return SimpleNamespace(states=SimpleNamespace(async_all=lambda domain=None: [s for s in states if s.entity_id.startswith(f"{domain}.")],
-                                                  get=by.get))
+    def _all(domains=None):
+        ds = (domains,) if isinstance(domains, str) else tuple(domains or ())
+        return [s for s in states if not ds or s.entity_id.split(".", 1)[0] in ds]
+    return SimpleNamespace(states=SimpleNamespace(async_all=_all, get=by.get))
 
 
-def _registry(monkeypatch, devices):
-    """The entity registry: {device_id: [entity ids]}."""
+def _registry(monkeypatch, entries):
+    """The entity registry: [(entity_id, device_id, config_entry_id, platform, entity_category)]."""
     from homeassistant.helpers import entity_registry as er
-    ents = {e: SimpleNamespace(entity_id=e, device_id=d) for d, es in devices.items() for e in es}
+    ents = {e: SimpleNamespace(entity_id=e, device_id=d, config_entry_id=c, platform=p, entity_category=cat, disabled_by=None)
+            for e, d, c, p, cat in entries}
     monkeypatch.setattr(er, "async_get", lambda _h: SimpleNamespace(entities=ents), raising=False)
 
 
-def test_a_reading_holds_while_its_device_keeps_giving(monkeypatch) -> None:
+_at = lambda m: (_NOW - timedelta(minutes=m)).isoformat()  # noqa: E731
+
+
+def test_an_outlet_s_steady_temperature_holds_while_its_humidity_reports(monkeypatch) -> None:
     """The owner's wall: a Matter outlet's temperature held at 22.17 for 75 minutes (Home Assistant wrote nothing:
-    last_reported was last_updated), while the same outlet's humidity came 6 minutes ago."""
-    states = [_st("sensor.bath_temp", "temperature", 75, 75), _st("sensor.bath_rh", "humidity", 6, 6),
-              _st("button.bath_identify", None, 1, state="unknown"),                 # Home Assistant's, never the device's
-              # A Zigbee2MQTT sensor: its device's last_seen 2 minutes ago, the temperature itself 90.
-              _st("sensor.shed_temp", "temperature", 90), _st("sensor.shed_last_seen", "timestamp", 2),
-              # A device gone quiet: every sensor of it over the hour; and one whose other sensor went unavailable.
-              _st("sensor.flood_temp", "temperature", 1150, 1150), _st("sensor.flood_battery", "battery", 1150),
-              _st("sensor.gone_temp", "temperature", 80), _st("sensor.gone_rh", "humidity", 1, state="unavailable"),
-              _st("sensor.own", "temperature", 75, 1), _st("sensor.same", "temperature", 5, 5),
-              _st("sensor.power", "power", 75, 1)]
-    _registry(monkeypatch, {"bath": ["sensor.bath_temp", "sensor.bath_rh", "button.bath_identify"],
-                            "shed": ["sensor.shed_temp", "sensor.shed_last_seen"],
-                            "flood": ["sensor.flood_temp", "sensor.flood_battery"], "gone": ["sensor.gone_temp", "sensor.gone_rh"]})
-    got = SR.reports(_hass(states))
-    at = lambda m: (_NOW - timedelta(minutes=m)).isoformat()  # noqa: E731
-    assert got == {"sensor.bath_temp": at(6), "sensor.shed_temp": at(2), "sensor.own": at(1)}, got
+    last_reported was last_updated), while the same outlet's humidity came 6 minutes ago: it stays shown."""
+    _registry(monkeypatch, [("sensor.bath_temp", "bath", "m1", "matter", None), ("sensor.bath_rh", "bath", "m1", "matter", None),
+                            ("binary_sensor.bath_occupancy", "bath", "m1", "matter", None)])
+    h = _hass([_st("sensor.bath_temp", "temperature", 75, 75), _st("sensor.bath_rh", "humidity", 6, 6),
+               _st("binary_sensor.bath_occupancy", None, 20)])
+    assert SR.reports(h, now=_NOW) == {"sensor.bath_temp": _at(6)}
+
+
+def test_a_relay_node_s_uptime_never_keeps_a_dead_thermometer_alive(monkeypatch) -> None:
+    """An ESPHome node relaying a BLE thermometer whose battery died: the node's uptime and Wi-Fi signal (diagnostic)
+    go on every minute; the thermometer's last number goes to "–" after its hour, as before."""
+    _registry(monkeypatch, [("sensor.node_ble_temp", "node", "e1", "esphome", None), ("sensor.node_ble_rh", "node", "e1", "esphome", None),
+                            ("sensor.node_uptime", "node", "e1", "esphome", "diagnostic"),
+                            ("sensor.node_wifi_signal", "node", "e1", "esphome", "diagnostic")])
+    h = _hass([_st("sensor.node_ble_temp", "temperature", 70, 70), _st("sensor.node_ble_rh", "humidity", 70, 70),
+               _st("sensor.node_uptime", "duration", 1, 1), _st("sensor.node_wifi_signal", "signal_strength", 1, 1)])
+    assert SR.reports(h, now=_NOW) == {}
+
+
+def test_a_reading_carried_by_its_device_stops_six_hours_after_its_own_report(monkeypatch) -> None:
+    """The humidity reports on; the temperature itself last reported 5.5 hours ago: carried, but only so far that the
+    panel's hour ends six hours after its own report; 7 hours old: not carried at all."""
+    _registry(monkeypatch, [("sensor.a_temp", "a", "z", "mqtt", None), ("sensor.a_rh", "a", "z", "mqtt", None),
+                            ("sensor.b_temp", "b", "z", "mqtt", None), ("sensor.b_rh", "b", "z", "mqtt", None)])
+    h = _hass([_st("sensor.a_temp", "temperature", 330), _st("sensor.a_rh", "humidity", 2),
+               _st("sensor.b_temp", "temperature", 420), _st("sensor.b_rh", "humidity", 2)])
+    got = SR.reports(h, now=_NOW)
+    assert got == {"sensor.a_temp": _at(330 - (SR.CARRY_S - SR.FRESH_S) // 60)}, got   # 30 minutes ago: shown 30 more
+    assert SR.CARRY_S == 6 * 3600 and SR.FRESH_S == 3600
+
+
+def test_only_the_device_s_own_measurements_carry(monkeypatch) -> None:
+    """A diagnostic sibling (Zigbee2MQTT's last_seen), a helper or another integration's entity linked to the device,
+    and one unavailable never carry a reading; its own report still counts."""
+    _registry(monkeypatch, [("sensor.shed_temp", "shed", "z", "mqtt", None), ("sensor.shed_last_seen", "shed", "z", "mqtt", "diagnostic"),
+                            ("sensor.shed_integral", "shed", "helper", "integration", None),
+                            ("sensor.shed_rh", "shed", "z", "mqtt", None),
+                            ("sensor.own", "o", "z", "mqtt", None)])
+    h = _hass([_st("sensor.shed_temp", "temperature", 90), _st("sensor.shed_last_seen", "timestamp", 2),
+               _st("sensor.shed_integral", "energy", 1), _st("sensor.shed_rh", "humidity", 1, state="unavailable"),
+               _st("sensor.own", "temperature", 75, 1), _st("sensor.same", "temperature", 5, 5), _st("sensor.power", "power", 75, 1)])
+    assert SR.reports(h, now=_NOW) == {"sensor.own": _at(1)}
     assert SR.REPORTED_CLASSES == ("temperature", "humidity")
 
 
@@ -90,31 +122,72 @@ def test_without_a_registry_each_reading_goes_by_its_own_report(monkeypatch) -> 
     h = _hass([_st("sensor.bath_temp", "temperature", 75, 1), _st("sensor.bath_rh", "humidity", 80, 3),
                _st("sensor.same", "temperature", 5, 5), _st("sensor.old_ha", "temperature", 75),
                _st("binary_sensor.door", "temperature", 75, 1)])
-    assert SR.reports(h) == {"sensor.bath_temp": (_NOW - timedelta(minutes=1)).isoformat(),
-                             "sensor.bath_rh": (_NOW - timedelta(minutes=3)).isoformat()}
+    assert SR.reports(h, now=_NOW) == {"sensor.bath_temp": _at(1), "sensor.bath_rh": _at(3)}
 
 
-async def test_the_subscription_answers_now_and_then_only_when_something_changed(monkeypatch) -> None:
+class _Bus:
+    def __init__(self):
+        self.listening = []
+
+    def async_listen(self, event, fn):
+        self.listening.append((event, fn))
+        return lambda: self.listening.remove((event, fn))
+
+
+def _conn():
+    return SimpleNamespace(subscriptions={}, send_message=MagicMock(), send_result=MagicMock())
+
+
+async def test_one_timer_and_one_computation_for_every_subscriber(monkeypatch) -> None:
+    """Several screens subscribe: one timer, one registry listener, one computation a tick; each told; the last to
+    leave stops them all, nothing left behind. The device map is made again only after the registry changes."""
     monkeypatch.setattr(SR.websocket_api, "event_message", lambda i, p: {"id": i, "event": p}, raising=False)
-    ticks = []
+    timers = []
     ev = types.ModuleType("homeassistant.helpers.event")
-    ev.async_track_time_interval = lambda _h, cb, every: ticks.append((cb, every)) or "unsub"
+
+    def _track(_h, cb, every):
+        timers.append(cb)
+        return lambda: timers.remove(cb)
+    ev.async_track_time_interval = _track
     monkeypatch.setitem(sys.modules, "homeassistant.helpers.event", ev)
-    _registry(monkeypatch, {})
-    states = [_st("sensor.bath_temp", "temperature", 75, 1)]
-    conn = SimpleNamespace(subscriptions={}, send_message=MagicMock(), send_result=MagicMock())
-    await SR.ws_sensor_reports(_hass(states), conn, {"id": 7, "type": "padspan_ha/sensor_reports"})
-    conn.send_result.assert_called_once_with(7)
-    assert conn.subscriptions[7] == "unsub", "the timer goes with the subscription"
-    assert ticks and ticks[0][1] == timedelta(seconds=SR.REPORT_EVERY_S) and SR.REPORT_EVERY_S <= 300
-    assert [c.args[0]["event"] for c in conn.send_message.call_args_list] == [
-        {"sensor.bath_temp": (_NOW - timedelta(minutes=1)).isoformat()}]
-    tick = ticks[0][0]
-    tick(None)
-    assert conn.send_message.call_count == 1, "nothing changed: nothing sent"
-    states[0].last_reported = _NOW
-    tick(None)
-    assert conn.send_message.call_count == 2 and conn.send_message.call_args.args[0]["event"] == {"sensor.bath_temp": _NOW.isoformat()}
+    _registry(monkeypatch, [])
+    maps, computed, jobs, tasks = [], [], [], []
+    real_map, real_compute = SR.device_map_of, SR.compute
+    monkeypatch.setattr(SR, "device_map_of", lambda e: maps.append(1) or real_map(e))
+    monkeypatch.setattr(SR, "compute", lambda st, m, now=None: computed.append(1) or real_compute(st, m, now))
+    real = datetime.now(timezone.utc)                                    # the tick reads the clock itself
+    states = [SimpleNamespace(entity_id="sensor.bath_temp", state="22.17", attributes={"device_class": "temperature"},
+                              last_updated=real - timedelta(minutes=75), last_reported=real - timedelta(minutes=1))]
+    h = _hass(states)
+    h.data, h.bus = {}, _Bus()
+
+    async def _job(fn, *a):                        # Home Assistant's executor: the walks run there
+        jobs.append(getattr(fn, "__name__", "job"))
+        return fn(*a)
+    h.async_add_executor_job = _job
+    h.async_create_task = tasks.append
+
+    async def tick():
+        timers[0](None)
+        while tasks:
+            await tasks.pop(0)
+    a, b = _conn(), _conn()
+    await SR.ws_sensor_reports(h, a, {"id": 7, "type": "padspan_ha/sensor_reports"})
+    await SR.ws_sensor_reports(h, b, {"id": 3, "type": "padspan_ha/sensor_reports"})
+    assert len(timers) == 1 and len(h.bus.listening) == 1 and len(computed) == 1 and len(maps) == 1
+    assert [c.args[0]["event"] for c in a.send_message.call_args_list] == [{"sensor.bath_temp": states[0].last_reported.isoformat()}]
+    assert b.send_message.call_args.args[0]["event"] == a.send_message.call_args.args[0]["event"], "the second is told at once, nothing computed"
+    await tick()
+    assert len(jobs) == 3, "the map and each computation in the executor"
+    assert len(computed) == 2 and len(maps) == 1 and a.send_message.call_count == 1, "nothing changed: nothing sent"
+    h.bus.listening[0][1](SimpleNamespace(data={"action": "update"}))     # the entity registry changed
+    states[0].last_reported = datetime.now(timezone.utc)
+    await tick()
+    assert len(maps) == 2 and a.send_message.call_count == 2 and b.send_message.call_count == 2
+    a.subscriptions[7]()
+    assert len(timers) == 1, "one subscriber left: still running"
+    b.subscriptions[3]()
+    assert timers == [] and h.bus.listening == [] and h.data[SR.DOMAIN][SR._DATA]["subs"] == {}
 
 
 def test_the_command_is_registered_read_only_and_a_read_for_sample_mode() -> None:
