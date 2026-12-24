@@ -137,9 +137,10 @@ def test_3d_heals_itself_on_a_later_poll(card) -> None:
     longer each time, so a wall nobody taps or reloads gets its 3D back. A code download that failed is asked for again
     under &retry=n (only the 3D view's own files: one copy of the panel's, its words included); a lost context is waited for (the view keeps its slot and
     draws nothing), and if the browser never gives it back the flat Atlas shows at the first poll 15 s on and the view is made afresh on
-    a later poll; a loss in the first 20 s means Auto starts on Low next time, a later one never counts; a screen kept
-    too slow, an error and no WebGL are tried again after some minutes too, on a wall and elsewhere (2026-12-24: an
-    error kept a kiosk wall flat until its browser was restarted). The restore itself, in
+    a later poll; a loss in the first 20 s means Auto starts on Low next time, a later one never counts; an error is
+    tried again after a minute on every screen (2026-12-24: an error kept a kiosk wall flat until its browser was
+    restarted); on a wall, a screen kept too slow (or with no WebGL) is timed again after some minutes, elsewhere it
+    still waits for a tap, and the words say which. The restore itself, in
     a real browser with the whole scene back, is tests/test_gfx_context_loss.py."""
     _case(card, "heal:")
 

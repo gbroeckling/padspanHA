@@ -719,7 +719,7 @@ await tryCase("heal: a lost context waits; never given back, the flat Atlas, the
   NodeCls.prototype.getContext = realGetContext;
   localStorage.removeItem(PICK("atlas"));
 });
-await tryCase("heal: a screen kept too slow is timed again after some minutes, on a wall and elsewhere", async () => {
+await tryCase("heal: on a wall, a screen kept too slow is timed again after some minutes; elsewhere it waits for a tap", async () => {
   NodeCls.prototype.getContext = glWorks;
   const out = {};
   for (const [name, kiosk] of [["wall", true], ["desk", false]]) {
@@ -729,17 +729,18 @@ await tryCase("heal: a screen kept too slow is timed again after some minutes, o
     const M = await reload(build), t0 = realNow(), h = () => ({ ...H3(true, "atlas"), kiosk });
     const one = cardAt(t0, 0, { house3d: h(), M });
     const first = /too slow/.test(why3d(one.c));
+    // The words say which: a wall tries again by itself, a desk waits for a tap.
+    const words = why3d(one.c);
     const soon = cardAt(t0, 170000, { house3d: h(), M });
     await sleep(30);
     const early = shows3d(soon) || loadsOf(build).length > 0;
     const later = cardAt(t0, 181000, { house3d: h(), M });
-    out[name] = { first, soon: early, later: await waitFor(() => shows3d(later), 8000), kept: sessionStorage.getItem(FAILED) };
+    out[name] = { first, words, soon: early, later: await waitFor(() => shows3d(later), kiosk ? 8000 : 400), kept: sessionStorage.getItem(FAILED) };
     if (out[name].later) mapBtn(later.c).click();
   }
-  // Before 2026-12-24 a desk waited for a tap; every kind now tries again by itself, with the same waits.
-  check("heal: a screen kept too slow is timed again after some minutes, on a wall and elsewhere",
-    out.wall.first && !out.wall.soon && out.wall.later && out.wall.kept === null
-    && out.desk.first && !out.desk.soon && out.desk.later && out.desk.kept === null, out);
+  check("heal: on a wall, a screen kept too slow is timed again after some minutes; elsewhere it waits for a tap",
+    out.wall.first && !out.wall.soon && out.wall.later && out.wall.kept === null && /Trying again by itself in 3 minutes\. Tap to try now\.$/.test(out.wall.words)
+    && out.desk.first && !out.desk.soon && !out.desk.later && out.desk.kept !== null && /Tap to try again\.$/.test(out.desk.words), out);
   NodeCls.prototype.getContext = realGetContext;
   localStorage.removeItem(PICK("atlas")); sessionStorage.removeItem(FAILED);
 });

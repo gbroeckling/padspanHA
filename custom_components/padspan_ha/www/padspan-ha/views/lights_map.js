@@ -3928,14 +3928,18 @@ function _laHasGl(){
     return true;
   } catch (_) { return false; }
 }
-// 3D that stopped is tried again by itself on a later poll (_laHeal, from mount3d), whatever stopped it, a few times
-// per page load, waiting longer each time, so a wall nobody taps or reloads gets it back: a code download that failed
-// (load), a lost graphics context the browser never gave back (context_lost: the view waited for it first), an error
-// (one throw is not broken for good: a kiosk wall stayed flat until someone restarted its browser, 2026-12-24), a
-// "too slow" verdict (slow_gpu: one check, on a screen busy at boot or with a GPU that crashed once, is not slow for
-// good) and no WebGL (no_webgl: a browser that switched its graphics off may switch them back on). A tap tries now
-// (la3dRetry); both go through _laTry. The first wait (ms); each try doubles it.
+// 3D that stopped is tried again by itself on a later poll (_laHeal, from mount3d), a few times per page load, waiting
+// longer each time, so a wall nobody taps or reloads gets it back. On every screen: a code download that failed (load),
+// a lost graphics context the browser never gave back (context_lost: the view waited for it first) and an error (one
+// throw is not broken for good: a kiosk wall stayed flat until someone restarted its browser, 2026-12-24). On a wall
+// also (_LA_WALL_ONLY) a "too slow" verdict (slow_gpu: one check, on a wall busy at boot or with a GPU that crashed
+// once, is not slow for good) and no WebGL (no_webgl: a browser that switched its graphics off may switch them back
+// on); elsewhere those two wait for a tap, so a slow desktop never flips into 3D and back by itself. A tap always
+// tries now (la3dRetry); both go through _laTry. The first wait (ms); each try doubles it.
 const _LA_HEAL_MS = { load: 30000, context_lost: 60000, error: 60000, slow_gpu: 180000, no_webgl: 180000 }, _LA_HEAL_TRIES = 3;
+const _LA_WALL_ONLY = ["slow_gpu", "no_webgl"];
+/** Does `why` heal by itself on this screen (kiosk: a wall)? */
+const _laHealsHere = (why, kiosk) => !!_LA_HEAL_MS[why] && (kiosk || !_LA_WALL_ONLY.includes(why));
 const _laHeals = new Map();           // "<from>" or "<from>:<slot>" -> {n: tries made, at: when the next is due}
 // A screen whose 3D view then runs an hour without stopping (_LA_HEAL_LASTS) gets its tries back: a wall left on for
 // weeks is not held flat for good by a few bad nights. A wall that really is too slow never runs that long, so it
@@ -3974,10 +3978,11 @@ function _laTry(slots){
   if (_laLoadFailed) { _laLoadFailed = false; _laLoading = null; _laLoadTry++; return; }
   _laAfresh(slots);
 }
-/** When `slot`'s next try by itself at `why` is due (ms), or null with none left this page load. Not yet seen (the
+/** When `slot`'s next try by itself at `why` is due (ms), or null with none left this page load or none made by
+ *  itself on this screen (kiosk: a wall; elsewhere too slow and no WebGL wait for a tap). Not yet seen (the
  *  next poll starts its wait): a whole wait from now. */
-function _laNextTry(why, slot, now = Date.now()){
-  if (!_LA_HEAL_MS[why]) return null;
+function _laNextTry(why, slot, kiosk, now = Date.now()){
+  if (!_laHealsHere(why, kiosk)) return null;
   const h = _laHeals.get(why === "load" ? "load" : `${why}:${slot}`);
   if (!h) return now + _LA_HEAL_MS[why];
   return h.n >= _LA_HEAL_TRIES ? null : h.at;
@@ -3996,7 +4001,7 @@ function _laHeal(h3){
   const why = _laCannotHere() || (_LA ? _LA.liveAboardSlot(h3.slot).failed : null);
   if (_LA && !why) { _laLasts(h3.slot); return; }
   _laWorking.delete(h3.slot);
-  if (why && _LA_HEAL_MS[why] && _laHealDue(`${why}:${h3.slot}`, why)) { _laTry([h3.slot]); _laRetryFor.set(h3.slot, why); }
+  if (why && _laHealsHere(why, h3.kiosk === true) && _laHealDue(`${why}:${h3.slot}`, why)) { _laTry([h3.slot]); _laRetryFor.set(h3.slot, why); }
 }
 /** The slot's 3D view seen working on this poll: an hour of it gives back the slot's tries (the code, once it has
  *  arrived, is never asked for again). */
@@ -4054,8 +4059,8 @@ const _LA_WHY = {
   load: () => t("Live Aboard's files didn't arrive."),
 };
 /** What happens next, in words: the try it makes by itself while one is left, and that a tap tries now. */
-function _laNextWords(why, slot, now = Date.now()){
-  const at = _laNextTry(why, slot, now);
+function _laNextWords(why, slot, kiosk, now = Date.now()){
+  const at = _laNextTry(why, slot, kiosk, now);
   if (at === null) return t("Tap to try again.");
   const min = Math.max(1, Math.ceil((at - now) / 60000));
   return tn(min, "Trying again by itself in {n} minute. Tap to try now.", "Trying again by itself in {n} minutes. Tap to try now.");
@@ -4681,7 +4686,7 @@ export function buildLightsMapCard(hostIn){
     _laGfxCount(why === "no_webgl" && _laDrawn() ? "shown" : null, h3 && h3.telemetry);
     if (!why) return "";
     const kind = _LA_WHY[why] ? why : "error";
-    return `${_LA_WHY[kind](!!h3 && h3.kiosk === true)} ${_laNextWords(kind, h3 ? h3.slot : "")}`;
+    return `${_LA_WHY[kind](!!h3 && h3.kiosk === true)} ${_laNextWords(kind, h3 ? h3.slot : "", !!h3 && h3.kiosk === true)}`;
   };
   // The 3D house's basics on the free rung (editions.js house3dTier): no longer called experimental.
   const la3dBasics = () => !!h3 && house3dTier(h3.settings) === "free";
