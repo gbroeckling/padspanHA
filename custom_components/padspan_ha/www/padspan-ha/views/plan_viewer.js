@@ -160,8 +160,10 @@ export function floorRooms(model, maps, floorId) {
     wBB.minX -= wPad; wBB.minY -= wPad; wBB.maxX += wPad; wBB.maxY += wPad;
     const wW = wBB.maxX - wBB.minX;
     const wH = wBB.maxY - wBB.minY;
-    // World → view normalized (0-1)
-    const w2v = (wx, wy) => [(wx - wBB.minX) / wW, (wy - wBB.minY) / wH];
+    // World → view: one scale both ways (the stitched drawing's viewBox is 1 wide and wH / wW tall, vAspect below). Down
+    // was divided by the height, so every room, receiver and device stood squashed into the drawing's top part, a
+    // metre down drawn shorter than a metre across, and the box's lower part stayed empty.
+    const w2v = (wx, wy) => [(wx - wBB.minX) / wW, (wy - wBB.minY) / wW];
     // Is this a stitched multi-map view?
     const isStitched = renderMaps.length > 1;
 

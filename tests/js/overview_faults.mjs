@@ -208,6 +208,23 @@ await tryCase("place: a device on another floor is not on this floor's map; both
     { up: !!F.dev("ibeacon:up"), said: F.said });
 });
 
+await tryCase("place: a floor drawn from two plans keeps one scale both ways: a metre down is a metre across", async () => {
+  // Two plans on one floor are drawn joined (stitched) in the house's frame: 10 m by 20 m in all.
+  const A = { ...FLAT_MAP, id: "m1", room_bounds: {}, receivers: [] }, B = { ...FLAT_MAP, id: "m2", name: "Main 2", room_bounds: {}, receivers: [] };
+  const model = { ...FLAT_MODEL, map_transforms: { m1: { origin_x_m: 0, origin_y_m: 0, scale_x_m: 10, scale_y_m: 8, rotation_rad: 0, shear_rad: 0 },
+                                                   m2: { origin_x_m: 0, origin_y_m: 12, scale_x_m: 10, scale_y_m: 8, rotation_rad: 0, shear_rad: 0 } } };
+  const objs = [tag("ibeacon:a", "A", { x_m: 2, y_m: 4, floor_id: "main", room: "" }), tag("ibeacon:b", "B", { x_m: 6, y_m: 4, floor_id: "main", room: "" }),
+                tag("ibeacon:c", "C", { x_m: 2, y_m: 16, floor_id: "main", room: "" })];
+  const F = makeCtx(objs, model, { maps: { list: [A, B] }, _2dZoom: 1, _2dPanX: 0, _2dPanY: 0, _2dPxBase: { sx: 1000, sy: 1000 } }, { overview_2d_mode: true });
+  const { made } = await making(() => PV.render2DMap(F.ctx, { renderRoomGrid: () => el("div"), radios: [], sid: (s) => String(s || "").slice(-3) }));
+  const svg = (made.find(n => (n.innerHTML || "").includes('data-role="flat-objects"')) || {}).innerHTML || "";
+  const dot = (k) => { const m = new RegExp(`<g data-obj-key="${k}"[^>]*>\\s*<circle cx="(-?[\\d.]+)" cy="(-?[\\d.]+)" r="8"`).exec(svg); return m && [+m[1], +m[2]]; };
+  const a = dot("ibeacon:a"), b = dot("ibeacon:b"), c = dot("ibeacon:c");
+  const across = a && b && Math.hypot(b[0] - a[0], b[1] - a[1]) / 4, down = a && c && Math.hypot(c[0] - a[0], c[1] - a[1]) / 12;
+  check("place: a floor drawn from two plans keeps one scale both ways: a metre down is a metre across",
+    across > 0 && Math.abs(across - down) < 0.01 * across, { a, b, c, across, down });
+});
+
 // ── 3. the Flat map's zoom ──────────────────────────────────────────────────
 const btnBy = (root, pred) => all(root).find(n => n.localName === "button" && pred(n));
 

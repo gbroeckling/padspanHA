@@ -2840,9 +2840,9 @@ export function renderClassic(ctx, opts){
       ovResetBtn.disabled = false;
     };
     ovResetBtn.addEventListener("click", ()=>{
-      const yes = el("button", { class: "btn", "data-ov-reset-yes": "", style: "background:#7f1d1d;border-color:#dc2626;color:#fecaca;font-weight:700" },
+      const yes = el("button", { class: "btn inline", "data-ov-reset-yes": "", style: "background:#7f1d1d;border-color:#dc2626;color:#fecaca;font-weight:700" },
         t("Reset for every screen"));
-      const no = el("button", { class: "btn", "data-ov-reset-no": "" }, t("Cancel"));
+      const no = el("button", { class: "btn inline", "data-ov-reset-no": "" }, t("Cancel"));
       yes.addEventListener("click", () => { ctx.actions.closeModal(); _resetNow(); });
       no.addEventListener("click", () => ctx.actions.closeModal());
       ctx.actions.openModal(t("Reset the saved view?"), el("div", { "data-ov-reset-ask": "" }, [
