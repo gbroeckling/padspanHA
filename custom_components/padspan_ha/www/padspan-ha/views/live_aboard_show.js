@@ -471,11 +471,11 @@ const CSS = `
 :host([data-wall]) .la3d-more,:host([data-wall]) .la3d-show{zoom:var(--wall-ctl,var(--wall-ui,1))}
 /* A wall (2026-11-09, "fits the wall"): the whole list on the screen
    with no scrolling. As wide and tall as the screen lets it be (over the
-   bottom bar while it is open), up to four columns;
+   bottom bar while it is open), up to five columns (finger-sized rows, 2026-12-24: no longer than four were);
    each line its plain name (no hint under it), a line not
    set up its one short note under it; the rows stay finger-sized. */
 :host([data-wall]) .la3d-show{width:min(1240px,calc(100% - 20px));max-height:calc(100% - 76px)}
-:host([data-wall]) .la3d-show .la3d-sbody{columns:4 230px}
+:host([data-wall]) .la3d-show .la3d-sbody{columns:5 210px}
 :host([data-wall]) .la3d-show .la3d-sgrp{break-inside:auto;padding:0 0 4px}
 :host([data-wall]) .la3d-show .la3d-sgrp > i{break-after:avoid}
 :host([data-wall]) .la3d-show .la3d-srow,:host([data-wall]) .la3d-show .la3d-setup{break-inside:avoid}

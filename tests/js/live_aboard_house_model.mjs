@@ -492,7 +492,7 @@ await tryCase("view: the rain takes the roof as closing the house once it is hal
     // Explode: with the card's floor steps, All picked (as the Atlas passes them).
     stepsNow = { names: ["Main", "Upper"], zs: ["0", "1"], at: 1, all: true, go: () => {} };
     poll(); await later(1500, 20);
-    xp = button("⇕ Explode", null);
+    xp = root().querySelector(".la3d-floor").querySelectorAll("button")[4];   // ⇕ (⇕ Explode where it is touched)
     res.xp = !!xp;
     if (xp) { xp.click(); flips++; }
     await later(1500, 20); slot.zoom("out"); await until(1);

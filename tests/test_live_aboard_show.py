@@ -182,7 +182,9 @@ def test_on_a_wall_the_whole_list_fits_the_screen_without_scrolling() -> None:
     Measured on his data: 519 px of lines in a 519 px box."""
     show = _js(_VIEWS / "live_aboard_show.js")
     assert ":host([data-wall]) .la3d-show{width:min(1240px,calc(100% - 20px));max-height:calc(100% - 76px)}" in show
-    assert ":host([data-wall]) .la3d-show .la3d-sbody{columns:4 230px}" in show
+    # Five columns since the rows are finger-sized (tests/test_live_aboard_readable.py: on the real wall 527 px of
+    # lines, against 562 on four columns of 40 px rows).
+    assert ":host([data-wall]) .la3d-show .la3d-sbody{columns:5 210px}" in show
     assert ":host([data-wall]) .la3d-show .la3d-snote{display:none}" in show
     assert ":host([data-wall]) .la3d-show .la3d-setup{break-before:avoid;" in show, "a note stays with its line"
     assert ".la3d-show .la3d-stick{flex:1;min-width:0;display:flex;align-items:center;gap:10px;min-height:40px;" in show, "finger-sized rows"

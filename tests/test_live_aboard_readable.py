@@ -4,7 +4,9 @@
 """Live Aboard readable and reachable on touch: the interface review's first step (2026-12-24), nothing moved.
 
 tests/js/live_aboard_readable.mjs runs the real 3D view under the DOM shim: finger sizes where the screen is touched
-and always on a wall, in one place, the bar's narrow form where the wide one doesn't fit at those sizes; Explode, the
+and always on a wall, in one place, the bar's narrow form where the wide one doesn't fit in one row at those sizes, steady
+(decided on a size, at the house's worst, never on a floor stepped; a mouse's bar as it always was); How it works saying
+what a press does on this screen, no link off a wall, closing with the wall's idle fade and going home; Explode, the
 Roof's state, Full screen, the narrow floor's name and ☰'s word; one How it works card of every gesture by thing, the
 screen's own lines, from Views ▾ and the ⋯ list's foot (a wall's too), closing like every panel and under every panel
 opened after it; on a wall the ⋯ list's one-line notes and the "Comes back with" rule for lines that wait; the Motion
@@ -49,7 +51,8 @@ def harness() -> dict:
     return json.loads(lines[-1])
 
 
-@pytest.mark.parametrize("prefix,least", [("finger:", 2), ("words:", 2), ("help:", 4), ("wall:", 1), ("close:", 3), ("first:", 1), ("bar:", 1)])
+@pytest.mark.parametrize("prefix,least", [("finger:", 1), ("steady:", 4), ("words:", 2), ("help:", 4), ("wall:", 2), ("close:", 3), ("first:", 1),
+                                          ("screen:", 3), ("bar:", 1)])
 def test_the_readable_harness_covers_each_part(harness, prefix, least) -> None:
     got = {k: v for k, v in harness["cases"].items() if k.startswith(prefix)}
     assert len(got) >= least, (prefix, sorted(harness["cases"]))

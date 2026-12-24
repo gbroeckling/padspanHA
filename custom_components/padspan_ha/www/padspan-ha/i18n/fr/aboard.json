@@ -93,5 +93,13 @@
 "Zooming in": "En zoomant",
 "▲ and ▼ change the floor, All shows every one. Tap the floor's name for everything on it; over the whole house, tap a floor's tag to see it alone.": "▲ et ▼ changent d’étage, All les montre tous. Touchez le nom de l’étage pour tout ce qui s’y trouve ; sur toute la maison, touchez l’étiquette d’un étage pour le voir seul.",
 "How it works": "Comment ça marche",
-"Walk": "Marcher"
+"Walk": "Marcher",
+"Roof": "Toit",
+"Taps switch no light on this screen. Hold for its controls; hold, then drag up or down, to dim it.": "Toucher n’allume aucune lampe sur cet écran. Maintenez pour ses commandes ; maintenez puis glissez vers le haut ou le bas pour la varier.",
+"Tap its round button to switch it; buttons that overlap list their lights. Hold for its controls.": "Touchez son bouton rond pour l’allumer ou l’éteindre ; des boutons qui se chevauchent listent leurs lampes. Maintenez pour ses commandes.",
+"A tap on it switches its whole room's lights together on this screen.": "Le toucher allume ou éteint ensemble toutes les lampes de sa pièce sur cet écran.",
+"Tap its floor: all its lights on or off. Hold for its list; hold, then drag up or down, to dim them. Tap its name for its panel.": "Touchez son sol : toutes ses lampes allumées ou éteintes. Maintenez pour sa liste ; maintenez puis glissez vers le haut ou le bas pour les varier. Touchez son nom pour son panneau.",
+"Tap its name, or its floor away from the buttons, for its lights.": "Touchez son nom, ou son sol à l’écart des boutons, pour ses lampes.",
+"▲ and ▼ change the floor; All is in View ▾. Tap the floor's name for everything on it; over the whole house, tap a floor's tag to see it alone.": "▲ et ▼ changent d’étage ; All est dans View ▾. Touchez le nom de l’étage pour tout ce qui s’y trouve ; sur toute la maison, touchez l’étiquette d’un étage pour le voir seul.",
+"In the bar, or in View ▾: drag the stick, or W A S D or the arrows, to walk; drag to look. ✕ Stop walking ends it.": "Dans la barre, ou dans View ▾ : glissez le joystick, ou W A S D ou les flèches, pour marcher ; glisser pour regarder. ✕ Stop walking arrête."
 }

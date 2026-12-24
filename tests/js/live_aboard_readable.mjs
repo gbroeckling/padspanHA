@@ -7,8 +7,13 @@
 //
 //   finger   where the screen is touched ((any-pointer: coarse)) and always on a wall, every tappable thing of the
 //            view is at least 44 px each way with 8 px between neighbours and its words never under 12 px, in one
-//            place (FINGER_RULES), in the view's own sheet; where the wide bar no longer fits at those sizes it takes
-//            its narrow form, and Full screen's words show only where it fits with them
+//            place (FINGER_RULES), in the view's own sheet; a list's lines one target each, no gap between
+//   steady   where the wide bar does not fit in ONE row at a finger's sizes it takes its narrow form (Full screen's
+//            words only where it fits with them): decided once the view is on the page, on a size, at the house's
+//            worst (longest floor name, Explode, the longer words), never on a floor stepped, with room to spare to
+//            go back; a mouse's bar as it always was, nothing measured; a scene row shares the width
+//   screen   How it works says what a press does on this screen (its tap choices, its floors, its bar), no link
+//            off a wall, and goes with the wall's idle fade and going home
 //   words    ⇕ says Explode, the Roof button says Roof: Auto or Roof: Off by how it is set, the full-screen button
 //            says Full screen (a word where there is room, always its label), the narrow bar's floor says its name
 //            (its number gone, its count giving way first), ☰ says Controls
@@ -153,7 +158,7 @@ const TAPS = [".la3d-bar .lv-zoomseg button", ".la3d-rchips button", ".la3d-mchi
 // Lines as wide as their list or card: their height counts.
 const ROWS = [".la3d-menu button", ".la3d-show .la3d-stick", ".la3d-tagcard .la3d-cbtns button", ".la3d-card button", ".la3d-where .la3d-wcopy", ".la3d-where a",
   ".la3d-toast button", ".la3d-corner", ".la3d-ftag", ".la3d-walkstop"];
-const GAPS = [".la3d-bar .lv-zoomseg", ".la3d-bar .la3d-side", ".la3d-bar", ".la3d-menu", ".la3d-chiprow", ".la3d-mchip", ".la3d-pchip", ".la3d-rchips",
+const GAPS = [".la3d-bar .lv-zoomseg", ".la3d-bar .la3d-side", ".la3d-bar", ".la3d-chiprow", ".la3d-mchip", ".la3d-pchip", ".la3d-rchips",
   ".la3d-where .la3d-wstep", ".la3d-tagcard .la3d-cbtns", ".la3d-menu .la3d-mrow"];
 await tryCase("finger: touch and a wall get 44 px targets 8 px apart, in one place", async () => {
   const css = LA.FINGER_CSS || "";
@@ -175,33 +180,128 @@ await tryCase("finger: touch and a wall get 44 px targets 8 px apart, in one pla
     LA.FINGER === 44 && LA.FINGER_GAP === 8 && touch.length > 200 && own && css.includes(":host([data-wall]) .la3d{--la3d-k:var(--wall-ctl,var(--wall-ui,1))}")
     && ["touch", "wall"].every(k => !res[k].small.length && !res[k].rows.length && !res[k].gaps.length && !res[k].fonts.length), { res, own });
 });
-// Where the wide bar does not fit at the screen's sizes, it takes its narrow form; Full screen's words only with room.
-await tryCase("finger: the bar's form follows what fits, not the width", async () => {
-  const slot = await newSlot("rd-fit");
+// The bar's form, laid out as a browser would (the shim has no layout): a button is as wide as the words it shows
+// (7 px a letter, 24 px of padding), a segment the sum of its buttons and 8 px gaps, and what the CSS hides has no width:
+// the narrow form's menus in the wide form and the wide form's buttons in the narrow one, anything display none, a
+// mouse's short words where it is touched and its longer ones with a mouse, the Roof's words by its aria-pressed, Full
+// screen's words without la3d-fullw. The bar is `room` px wide; each read of a box is counted.
+const lay = { room: 1200, reads: 0 };
+function fakeLayout(slot){
   const el = slot.element, bar = el.querySelector(".la3d-bar");
-  const sides = bar.children.filter(n => n.classList.contains("la3d-side"));
-  const word = bar.querySelector(".la3d-fullt");
-  // Laid out as a browser would: what the wide form hides (the narrow form's menus, Furnish's 3D | Plan, anything
-  // display none) has no width; the full-screen button's words their own.
-  const lay = (w, room, each, wordW) => {
-    el.clientWidth = w;
-    bar.clientWidth = room;
-    for (const s of sides) for (const k of s.children) k.offsetWidth = k.classList.contains("la3d-n") || k.style.display === "none" ? 0 : each;
-    const tw = bar.querySelector(".la3d-fullt");
-    if (tw) tw.offsetWidth = wordW;
+  const touchy = () => /touch/.test(pointers) || host.hasAttribute("data-wall");
+  const shown = (n) => {
+    if (!n || n.style.display === "none") return false;
+    const nb = el.classList.contains("la3d-nbar"), c = n.classList;
+    if (!c) return true;
+    if ((c.contains("la3d-n") && !nb) || (c.contains("la3d-w") && nb)) return false;
+    if (c.contains("la3d-sh")) return !touchy();
+    if (c.contains("la3d-wd")) return touchy();
+    if (c.contains("la3d-fullt")) return el.classList.contains("la3d-fullw");
+    const roof = n.parentNode && n.parentNode.hasAttribute && n.parentNode.hasAttribute("data-la3d-roof");
+    if (roof && (c.contains("la3d-ron") || c.contains("la3d-roff"))) {
+      if (!touchy()) return false;
+      return c.contains("la3d-roff") === (n.parentNode.getAttribute("aria-pressed") === "false");
+    }
+    return true;
   };
-  const formAt = (w, room, each, wordW) => { lay(w, room, each, wordW); card(slot); return { nbar: el.classList.contains("la3d-nbar"), word: el.classList.contains("la3d-fullw") }; };
-  // left: walls, floor; right: walk, angles, views, full: 6 pieces of 150 px (the word inside the last), 4 gaps of 8 and
-  // one between the sides: 940 px, 874 without the word (60 and its 6 px gap).
-  const roomy = formAt(1300, 1200, 150, 60);          // room for it all
-  const noWord = formAt(1301, 900, 150, 60);          // 874 fits, 940 does not: the word goes, the wide bar stays
-  const tight = formAt(1302, 860, 150, 60);           // not even 874: the narrow form, on a wide screen
-  const narrowScreen = formAt(500, 1200, 10, 0);      // under 560 px: narrow whatever fits
-  const st = S(slot).screen;
-  LA.releaseLiveAboardSlot("rd-fit");
-  check("finger: the bar's form follows what fits, not the width",
-    !!word && !roomy.nbar && roomy.word && !noWord.nbar && !noWord.word && tight.nbar && !tight.word && narrowScreen.nbar && !narrowScreen.word,
-    { roomy, noWord, tight, narrowScreen, st: { narrow: st.narrow } });
+  const words = (n) => (!shown(n) ? "" : n.children && n.children.length ? n.children.map(words).join("") : (n.textContent || ""));
+  const width = (n) => {
+    if (!shown(n)) return 0;
+    if (n.localName === "button") return words(n).length * 7 + 24;
+    const kids = (n.children || []).map(width).filter(x => x > 0);
+    return kids.reduce((a, x) => a + x, 0) + Math.max(0, kids.length - 1) * 8;
+  };
+  const box = (w) => ({ x: 0, y: 0, left: 0, top: 0, right: w, bottom: 44, width: w, height: w ? 44 : 0 });
+  const sides = bar.children.filter(n => n.classList.contains("la3d-side"));
+  bar.getBoundingClientRect = () => { lay.reads++; return box(lay.room); };
+  for (const sd of sides) for (const k of sd.children) {
+    k.getBoundingClientRect = () => box(width(k));
+    for (const b of k.querySelectorAll("button")) b.getBoundingClientRect = () => box(width(b));
+  }
+  const tw = () => bar.querySelector(".la3d-fullt");
+  const wordBox = () => { const t = tw(); if (t) t.getBoundingClientRect = () => box(shown(t) ? t.textContent.length * 7 : 0); };
+  wordBox();
+  // What the bar needs as it shows now, in one row.
+  const need = () => { wordBox(); return sides.reduce((a, sd) => { const kids = sd.children.map(width).filter(x => x > 0); return a + kids.reduce((p, x) => p + x, 0) + Math.max(0, kids.length - 1) * 8; }, 0) + 8; };
+  return { need, wordBox };
+}
+const formOf = (el) => (el.classList.contains("la3d-nbar") ? "narrow" : "wide") + (el.classList.contains("la3d-fullw") ? "+words" : "");
+const STEPS3 = { names: ["Basement", "Main", "Upper"], zs: ["0", "1", "2"] };
+// attach at a size: the view laid out (on the page) at width w, its bar `room` wide.
+function at(slot, w, room, over){ slot.element.clientWidth = w; slot.element.clientHeight = 600; lay.room = room; return card(slot, over); }
+await tryCase("steady: attached off the page, nothing is decided until it is on it", async () => {
+  pointers = "touch";
+  const slot = await newSlot("rd-off", { floorSteps: steps(STEPS3) });
+  const el = slot.element, L = fakeLayout(slot);
+  el.classList.remove("la3d-nbar"); el.classList.remove("la3d-fullw");
+  // Off the page (the Atlas rebuilds its card off the page): no width, nothing to measure.
+  el.isConnected = false; el.clientWidth = 0; lay.room = 0;
+  card(slot, { floorSteps: steps(STEPS3) });
+  const off = formOf(el);
+  // On the page, laid out: decided, and kept.
+  el.isConnected = true; L.wordBox();
+  at(slot, 1300, 1200, { floorSteps: steps(STEPS3) });
+  const on = formOf(el), need = L.need();
+  delete el.isConnected;
+  LA.releaseLiveAboardSlot("rd-off");
+  pointers = "mouse";
+  check("steady: attached off the page, nothing is decided until it is on it", off === "wide" && on.startsWith("wide") && need <= 1200, { off, on, need });
+});
+// Every floor and All on a wall, a tablet and a 1366 px mouse laptop: one row, one form throughout.
+await tryCase("steady: stepping every floor and All keeps one form and one row", async () => {
+  const res = {};
+  for (const [name, ptr, wall, w, room] of [["wall", "mouse", true, 1220, 1200], ["tablet", "touch", false, 1100, 1080], ["laptop", "mouse", false, 1032, 1012]]) {
+    pointers = ptr;
+    if (wall) host.setAttribute("data-wall", "");
+    const key = `rd-steady-${name}`;
+    const slot = await newSlot(key, { floorSteps: steps({ ...STEPS3, at: 1, all: false }), kiosk: wall });
+    const el = slot.element, L = fakeLayout(slot);
+    at(slot, w + 1, room, { floorSteps: steps({ ...STEPS3, at: 1, all: false }), kiosk: wall });   // a size: decided
+    const forms = [], rows = [], reads0 = lay.reads;
+    for (const st of [{ at: 0, all: false }, { at: 1, all: false }, { at: 2, all: false }, { at: 2, all: true }, { at: 0, all: false }]) {
+      at(slot, w + 1, room, { floorSteps: steps({ ...STEPS3, ...st }), kiosk: wall });
+      forms.push(formOf(el));
+      rows.push(el.classList.contains("la3d-nbar") || L.need() <= room ? 1 : 2);
+    }
+    res[name] = { forms, rows, measured: lay.reads - reads0 };
+    LA.releaseLiveAboardSlot(key);
+    host.removeAttribute("data-wall");
+  }
+  pointers = "mouse";
+  const same = (f) => f.every(x => x === f[0]);
+  check("steady: stepping every floor and All keeps one form and one row",
+    same(res.wall.forms) && same(res.tablet.forms) && res.wall.rows.every(r => r === 1) && res.tablet.rows.every(r => r === 1)
+    && res.wall.forms[0] !== undefined && res.tablet.forms[0] !== undefined
+    && res.wall.measured === 0 && res.tablet.measured === 0
+    // A mouse's bar is as it always was: the wide form, no words, nothing measured.
+    && res.laptop.forms.every(f => f === "wide") && res.laptop.measured === 0, res);
+});
+await tryCase("steady: measured at the house's worst, a resize across the edge and back does not flap", async () => {
+  pointers = "touch";
+  const slot = await newSlot("rd-edge", { floorSteps: steps({ ...STEPS3, names: ["A", "Main", "A much longer floor name"], at: 1, all: false }) });
+  const el = slot.element, L = fakeLayout(slot);
+  const over = { floorSteps: steps({ ...STEPS3, names: ["A", "Main", "A much longer floor name"], at: 1, all: false }) };
+  let w = 1400;
+  const formAt = (room) => { at(slot, ++w, room, over); return formOf(el); };
+  // Find the edge from above: the first room where the wide form gives way.
+  let edge = null;
+  formAt(1600);
+  for (let r = 1600; r > 300; r -= 2) if (formAt(r).startsWith("narrow")) { edge = r; break; }
+  // Its need on "Main" alone is less than the edge: the worst case (the long name, Explode, the longer words) decided.
+  const needMain = L.need();
+  const nearAbove = formAt(edge + 10), wellAbove = formAt(edge + 60), backBelow = formAt(edge - 2);
+  LA.releaseLiveAboardSlot("rd-edge");
+  pointers = "mouse";
+  check("steady: measured at the house's worst, a resize across the edge and back does not flap",
+    edge !== null && needMain < edge && nearAbove.startsWith("narrow") && wellAbove.startsWith("wide") && backBelow.startsWith("narrow"),
+    { edge, needMain, nearAbove, wellAbove, backBelow });
+});
+await tryCase("steady: a scene row and the narrow form share the view's width", async () => {
+  const slot = await newSlot("rd-scene");
+  const css = sheet(slot);
+  LA.releaseLiveAboardSlot("rd-scene");
+  check("steady: a scene row and the narrow form share the view's width",
+    css.includes(".la3d.la3d-nbar .la3d-bar.psc-has{flex-wrap:wrap}") && /\.la3d \.la3d-bar \.la3d-side\{flex-wrap:nowrap\}/.test(LA.FINGER_CSS), null);
 });
 
 // ── words ───────────────────────────────────────────────────────────────────
@@ -215,9 +315,12 @@ await tryCase("words: Explode, Roof's state, Full screen and the narrow floor's 
   const full = el.querySelector("[data-la3d-full]").querySelector("button");
   const solo = el.querySelector(".la3d-solo");
   const res = {
-    explode: floorBtns[4] && floorBtns[4].textContent, roofWords, pressed,
-    roofCss: /\[data-la3d-roof\] \.la3d-roff,\.la3d \[data-la3d-roof\]\[aria-pressed="false"\] \.la3d-ron\{display:none\}/.test(css)
-      && /\[data-la3d-roof\]\[aria-pressed="false"\] \.la3d-roff\{display:inline\}/.test(css),
+    // A mouse's short words and a finger's longer ones (the CSS shows one or the other).
+    explode: floorBtns[4] && [(floorBtns[4].querySelector(".la3d-sh") || {}).textContent, (floorBtns[4].querySelector(".la3d-wd") || {}).textContent],
+    roofShort: roof && (roof.querySelector(".la3d-sh") || {}).textContent, roofWords, pressed,
+    roofCss: css.includes(".la3d .la3d-wd,.la3d [data-la3d-roof] .la3d-ron,.la3d [data-la3d-roof] .la3d-roff{display:none}")
+      && css.includes('.la3d [data-la3d-roof]:not([aria-pressed="false"]) .la3d-ron,.la3d [data-la3d-roof][aria-pressed="false"] .la3d-roff{display:inline}')
+      && css.includes(".la3d .la3d-sh{display:none}") && css.includes(".la3d .la3d-wd{display:inline}"),
     full: full && [full.getAttribute("aria-label"), full.title, (full.querySelector(".la3d-fullt") || {}).textContent],
     fullCss: css.includes(".la3d:not(.la3d-fullw) .la3d-fullt{display:none}"),
     // The narrow bar: the badge gives way to the name; the count shrinks first; the old rule that hid the name is gone.
@@ -233,7 +336,7 @@ await tryCase("words: Explode, Roof's state, Full screen and the narrow floor's 
   click(roof);
   LA.releaseLiveAboardSlot("rd-words");
   check("words: Explode, Roof's state, Full screen and the narrow floor's name say what they are",
-    res.explode === "⇕ Explode" && JSON.stringify(res.roofWords) === JSON.stringify(["Roof: Auto", "Roof: Off"]) && res.pressed === "true"
+    JSON.stringify(res.explode) === JSON.stringify(["⇕", "⇕ Explode"]) && res.roofShort === "Roof" && JSON.stringify(res.roofWords) === JSON.stringify(["Roof: Auto", "Roof: Off"]) && res.pressed === "true"
     && res.pressedOff === "false" && res.roofCss && !!res.full && ["Full screen", "Only the map"].includes(res.full[0]), res);
   check("words: the full-screen button's words beside its icon, its label always; the narrow floor shows its name; ☰ says Controls",
     res.full && res.full[0] === res.full[1] && res.full[2] === res.full[0] && res.fullCss && res.narrowName && res.nameText === "Main"
@@ -377,6 +480,21 @@ await tryCase("wall: the ⋯ list keeps one line under what changes a tap and wh
     && JSON.stringify(res.desk.light_buttons) === JSON.stringify([waits, true]), res);
 });
 
+// Lines in a list are full-width targets: 44 px tall, with no gap above and below (the 8 px is for small targets side
+// by side), and the wall's ⋯ list in five columns, so it is no longer than it was before the finger sizes.
+await tryCase("wall: a list's lines are one target each, with no gap between them; the wall's ⋯ list in five columns", async () => {
+  const css = LA.FINGER_CSS;
+  const slot = await newSlot("rd-rows");
+  click(slot.element.querySelector("[data-la3d-more]"));
+  const showCss = sheet(slot);
+  LA.releaseLiveAboardSlot("rd-rows");
+  const decl = (sel) => (rulesIn(css.slice(0, css.indexOf("\n}")), ".la3d")[`.la3d ${sel}`] || []).join(";");
+  const res = { menu: decl(".la3d-menu"), menuBtn: decl(".la3d-menu button"), srow: decl(".la3d-show .la3d-srow"), stick: decl(".la3d-show .la3d-stick"),
+                five: showCss.includes(":host([data-wall]) .la3d-show .la3d-sbody{columns:5 210px}") };
+  check("wall: a list's lines are one target each, with no gap between them; the wall's ⋯ list in five columns",
+    !/gap/.test(res.menu) && /min-height:44px/.test(res.menuBtn) && !/margin-bottom/.test(res.srow) && /min-height:44px/.test(res.stick) && res.five, res);
+});
+
 // ── close ───────────────────────────────────────────────────────────────────
 await tryCase("close: the Motion chip's colour key closes with Escape and a tap elsewhere", async () => {
   const root = document.createElement("div");
@@ -444,11 +562,90 @@ await tryCase("first: the flat Atlas's one-time tip waits while the 3D view show
   const css = sheet(slot);
   const res = { coach: /\.lv-coach\{display:none\}/.test(css), card: !!helpOf(slot), bare: S(slot).screen.bare,
                 solo: (slot.element.querySelector(".la3d-solo").querySelector(".la3d-solot") || {}).textContent };
+  // A first touch on the house: the card goes, not yet seen (it opened by itself); the next visit has it again, and
+  // closed on purpose (Got it) it is seen.
   fire("window", "pointerdown", { composedPath: () => [slot.element] });
-  res.gone = !helpOf(slot) && store.get("hint_seen") === "1";
+  res.gone = !helpOf(slot) && store.get("hint_seen") !== "1";
   LA.releaseLiveAboardSlot("rd-first");
+  const again = await newSlot("rd-first2", undefined, { fresh: true, bare: true });
+  res.again = !!helpOf(again);
+  if (res.again) click(btnByText(helpOf(again), "Got it"));
+  res.seen = store.get("hint_seen") === "1";
+  LA.releaseLiveAboardSlot("rd-first2");
   check("first: the flat Atlas's one-time tip waits while the 3D view shows; the 3D card goes at a tap elsewhere",
-    res.coach && res.card && res.bare && res.solo === "Controls" && res.gone, res);
+    res.coach && res.card && res.bare && res.solo === "Controls" && res.gone && res.again && res.seen, res);
+});
+
+// ── this screen ─────────────────────────────────────────────────────────────
+// How it works says what a press does on THIS screen: its ⋯ choices for taps, the floors it has, the bar it shows.
+const helpLines = async (key, over, opts = {}) => {
+  pointers = opts.pointers || "mouse";
+  if (opts.show) store.set(`show_${key}`, JSON.stringify(opts.show)); else store.delete(`show_${key}`);
+  if (opts.wall) host.setAttribute("data-wall", "");
+  const slot = await newSlot(key, over);
+  if (opts.width) { slot.element.clientWidth = opts.width; card(slot, over); }
+  click(slot.element.querySelector("[data-la3d-more]"));
+  click(slot.element.querySelector(".la3d-sfoot").querySelectorAll("button").find(b => b.hasAttribute("data-la3d-howto")));
+  const c = helpOf(slot);
+  const lines = {};
+  for (const li of c ? c.querySelectorAll("li") : []) { const th = li.querySelector(".la3d-hthing"); lines[th ? th.textContent : "-"] = li.textContent.slice(th ? th.textContent.length + 1 : 0); }
+  const out = { lines, guide: !!(c && c.querySelector(".la3d-guide")), slot, c };
+  return out;
+};
+const done = (key) => { LA.releaseLiveAboardSlot(key); host.removeAttribute("data-wall"); pointers = "mouse"; };
+await tryCase("screen: the light and room lines follow this screen's tap choices", async () => {
+  const res = {};
+  for (const [name, show] of [["plain", null], ["off", { light_taps: false }], ["buttons", { light_buttons: true }], ["rooms", { room_switch: true }]]) {
+    const key = `rd-taps-${name}`, h = await helpLines(key, undefined, { show });
+    res[name] = { light: h.lines["A light"], room: h.lines["A room"] };
+    done(key);
+  }
+  check("screen: the light and room lines follow this screen's tap choices",
+    /^Tap to switch it\./.test(res.plain.light) && /Double tap its floor/.test(res.plain.room)
+    && /^Taps switch no light on this screen/.test(res.off.light)
+    && /^Tap its round button/.test(res.buttons.light) && /away from the buttons/.test(res.buttons.room)
+    && /whole room's lights together/.test(res.rooms.light) && /^Tap its floor: all its lights on or off/.test(res.rooms.room), res);
+});
+await tryCase("screen: keys only with floors, All where the bar has it, both ways to walk on a touch screen with a mouse", async () => {
+  const one = await helpLines("rd-onefloor", { floorSteps: null });
+  const res = { oneKeys: "Keys" in one.lines, oneFloor: "A floor" in one.lines };
+  done("rd-onefloor");
+  const narrowH = await helpLines("rd-narrowhelp", undefined, { pointers: "touch", width: 400 });
+  res.narrowFloor = narrowH.lines["A floor"];
+  done("rd-narrowhelp");
+  const both = await helpLines("rd-bothwalk", undefined, { pointers: "touch mouse" });
+  res.walk = both.lines["Walk"];
+  done("rd-bothwalk");
+  check("screen: keys only with floors, All where the bar has it, both ways to walk on a touch screen with a mouse",
+    !res.oneKeys && !res.oneFloor && /All is in View ▾/.test(res.narrowFloor || "") && /drag the stick, or W A S D or the arrows/.test(res.walk || ""), res);
+});
+await tryCase("screen: on a wall no link leads off the page, and the card goes with the wall's idle fade and going home", async () => {
+  // A stand-in for the page's MutationObserver: the card's watch on data-wall-active, fired by hand.
+  const watchers = [];
+  const MO = globalThis.MutationObserver;
+  globalThis.MutationObserver = class { constructor(fn){ this.fn = fn; } observe(n, o){ watchers.push(this); this.n = n; this.o = o; } disconnect(){ const i = watchers.indexOf(this); if (i >= 0) watchers.splice(i, 1); } };
+  host.setAttribute("data-wall-active", "");
+  const w = await helpLines("rd-wallhelp", { kiosk: true }, { wall: true });
+  const res = { guide: w.guide, watch: watchers.length === 1 && watchers[0].o && JSON.stringify(watchers[0].o.attributeFilter) === JSON.stringify(["data-wall-active"]) };
+  host.removeAttribute("data-wall-active");
+  for (const m of [...watchers]) m.fn([]);
+  res.fade = !helpOf(w.slot) && !watchers.length;
+  // Going home (Views ▾ → Home view: the view's closeAll) closes it too.
+  click(w.slot.element.querySelector(".la3d-sfoot") ? w.slot.element.querySelector("[data-la3d-more]") : w.slot.element.querySelector("[data-la3d-more]"));
+  click(w.slot.element.querySelector(".la3d-sfoot").querySelectorAll("button").find(b => b.hasAttribute("data-la3d-howto")));
+  const reopened = !!helpOf(w.slot);
+  click(btnByText(w.slot.element, "Views ▾"));
+  const home = w.slot.element.querySelector(".la3d-menu") && w.slot.element.querySelector(".la3d-menu").querySelectorAll("button").find(b => b.textContent === "Home view");
+  if (home) click(home);
+  res.home = reopened && !!home && !helpOf(w.slot);
+  done("rd-wallhelp");
+  globalThis.MutationObserver = MO;
+  // Off a wall the guide link is there.
+  const d = await helpLines("rd-deskhelp");
+  res.deskGuide = d.guide;
+  done("rd-deskhelp");
+  check("screen: on a wall no link leads off the page, and the card goes with the wall's idle fade and going home",
+    !res.guide && res.watch && res.fade && res.home && res.deskGuide, res);
 });
 
 // ── bar ─────────────────────────────────────────────────────────────────────

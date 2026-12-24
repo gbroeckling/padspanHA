@@ -447,6 +447,9 @@ const CSS = `
 .la3d.la3d-nbar .la3d-w,.la3d:not(.la3d-nbar) .la3d-n{display:none}
 .la3d.la3d-nbar .la3d-bar{left:8px;right:8px;bottom:8px;gap:6px;flex-wrap:nowrap}
 .la3d.la3d-nbar .la3d-side{flex-wrap:nowrap;gap:6px}
+/* The scene row (scene_row.js) is its own line over the controls: with it, the narrow form's bar wraps too, whatever
+   the width (its own rule follows la3d-narrow; the narrow form also comes where the wide bar doesn't fit). */
+.la3d.la3d-nbar .la3d-bar.psc-has{flex-wrap:wrap}
 .la3d .lv-zoomseg button{white-space:nowrap}
 .la3d.la3d-nbar .lv-zoomseg button{padding:7px 8px}
 .la3d.la3d-nbar .la3d-floor .la3d-fname{min-width:40px;max-width:110px;overflow:hidden;text-overflow:ellipsis}
@@ -456,9 +459,9 @@ const CSS = `
    the count gives way first. */
 .la3d .la3d-floor .la3d-fname .lv-dot{flex:0 1000 auto;min-width:0;overflow:hidden}
 .la3d.la3d-nbar .la3d-floor .la3d-fname .la3d-fb{display:none}
-/* The roof says how it is set (the narrow bar's Walls ▾ says it the same way): aria-pressed, as painted. */
-.la3d [data-la3d-roof] .la3d-roff,.la3d [data-la3d-roof][aria-pressed="false"] .la3d-ron{display:none}
-.la3d [data-la3d-roof][aria-pressed="false"] .la3d-roff{display:inline}
+/* A button's longer words show where the screen is touched (FINGER_RULES), its short ones with a mouse. The roof's
+   say how it is set there (the narrow bar's Walls ▾ says it the same way): aria-pressed, as painted. */
+.la3d .la3d-wd,.la3d [data-la3d-roof] .la3d-ron,.la3d [data-la3d-roof] .la3d-roff{display:none}
 /* Full screen says so in words where the wide bar has room for them (fitBar: la3d-fullw), always in its label. */
 .la3d [data-la3d-full] button{display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .la3d:not(.la3d-fullw) .la3d-fullt{display:none}
@@ -588,7 +591,14 @@ export const FINGER_RULES = [
   [".la3d-bar .lv-zoomseg button:hover", "background:rgba(20,48,34,.95)"],
   [".la3d-bar .lv-zoomseg button[aria-pressed=\"true\"]", "background:rgba(45,106,79,.95);border-color:#52b788;color:#fff"],
   [".la3d-bar .la3d-lbl", "padding:5px 7px;border-radius:7px;background:rgba(6,14,9,.72)"],
+  [".la3d-bar .la3d-editwhy", "padding:5px 9px;border-radius:9px;background:rgba(6,14,9,.86)"],   // Edit's reason keeps a backing
   [".la3d-fb", "font-size:12px"],
+  // Words where an icon said it alone (the CSS above keeps a mouse's short ones): Explode, the Roof's state.
+  [".la3d-sh", "display:none"],
+  [".la3d-wd", "display:inline"],
+  ["[data-la3d-roof]:not([aria-pressed=\"false\"]) .la3d-ron,[data-la3d-roof][aria-pressed=\"false\"] .la3d-roff", "display:inline"],
+  // Decided to fit in one row (fitBar): the sides never wrap; the bar does only to give the scene row its own line.
+  [".la3d-bar .la3d-side", "flex-wrap:nowrap"],
   // The top: Rooms ▾ (or the room chips), the People and Motion chips and each link in them, ⓘ.
   [".la3d-rchips", `gap:${FINGER_GAP}px;height:${FINGER + 4}px`],
   [".la3d-rchips button", `min-height:${FINGER}px;min-width:${FINGER}px;display:inline-flex;align-items:center;justify-content:center`],
@@ -597,13 +607,15 @@ export const FINGER_RULES = [
   // The narrow form's chips and colour key sit over a finger-sized bar.
   ["&.la3d-narrow .la3d-chiprow,&.la3d-narrow > .la3d-mchip", `bottom:${8 + FINGER + FINGER_GAP}px`],
   ["&.la3d-narrow .la3d-mkey", `bottom:${8 + 2 * FINGER + 4 * FINGER_GAP}px`],
-  // The menus (Views ▾, View ▾, Walls ▾, Rooms ▾, Look) and their lines.
-  [".la3d-menu,.la3d-menu .la3d-mrow,.la3d-menu .la3d-mseg", `gap:${FINGER_GAP}px`],
+  // The menus (Views ▾, View ▾, Walls ▾, Rooms ▾, Look) and their lines: a line as wide as its list is one target,
+  // 44 px tall with no gap above and below (the 8 px is for small targets side by side: a line and its ✕).
+  [".la3d-menu .la3d-mrow,.la3d-menu .la3d-mseg", `gap:${FINGER_GAP}px`],
   [".la3d-menu button", `min-height:${FINGER}px;line-height:${FINGER - 16}px`],
   [".la3d-menu button.la3d-mx", `min-width:${FINGER}px;text-align:center`],
-  // The ⋯ list: its lines, their links, its buttons and ✕.
-  [".la3d-show .la3d-srow", `gap:${FINGER_GAP}px;margin-bottom:${FINGER_GAP}px`],
-  [".la3d-show .la3d-stick", `min-height:${FINGER}px`],
+  // The ⋯ list: its lines (full-width targets: 44 px, no gap between them; a line and its link side by side 8 px apart,
+  // a wall's one-line note inside the line's 44 px), their links, its buttons and ✕.
+  [".la3d-show .la3d-srow", `gap:${FINGER_GAP}px`],
+  [".la3d-show .la3d-stick", `min-height:${FINGER}px;padding-top:2px;padding-bottom:2px`],
   [".la3d-show .la3d-slink", `min-height:${FINGER}px;min-width:${FINGER}px;margin-top:0;display:inline-flex;align-items:center;justify-content:center;font-size:12px`],
   [".la3d-show .la3d-sx,.la3d-where .la3d-wx,.la3d-card button.la3d-cardx", `min-width:${FINGER}px;height:${FINGER}px;line-height:${FINGER}px`],
   [".la3d-show .la3d-sfoot,.la3d-show .la3d-stip", `gap:${FINGER_GAP}px`],
@@ -1179,12 +1191,16 @@ function createSlot(slotKey){
     root.appendChild(style);
     bar = d("div", "la3d-bar");
     // Each button: its words, its tip, what it does, and its word in the opt-in report (house3d_bar:<word>, BAR_WORDS).
+    // Words as [a mouse's, a finger's]: the short ones the bar always had with a mouse, the longer where it is touched
+    // (la3d-sh, la3d-wd: the CSS), so a mouse's bar keeps its width and its rows.
     const seg = (label, items) => {
       const s = d("span", "lv-zoomseg");
       if (label) { const l = d("span", "la3d-lbl"); l.textContent = label; s.appendChild(l); }
       for (const [text, title, act, word] of items) {
         const b = d("button");
-        b.type = "button"; b.textContent = text; b.title = title;
+        b.type = "button"; b.title = title;
+        if (Array.isArray(text)) b.append(Object.assign(d("span", "la3d-sh"), { textContent: text[0] }), Object.assign(d("span", "la3d-wd"), { textContent: text[1] }));
+        else b.textContent = text;
         b.addEventListener("click", guard((e) => { e.stopPropagation(); if (word) HOUSE.countHouse3d(`house3d_bar:${word}`, send); act(); }));
         s.appendChild(b);
       }
@@ -1198,12 +1214,13 @@ function createSlot(slotKey){
     walls.setAttribute("data-la3d-walls", "");
     walls.classList.add("la3d-w");
     // The roof: shown from outside (Auto) or never (Off); on a narrow screen, in Walls ▾. The wide bar's button says
-    // which, as Walls ▾ does: both words in it, the one its aria-pressed says shown (the CSS).
+    // which where it is touched, as Walls ▾ does: both words in it, the one its aria-pressed says shown (the CSS); with
+    // a mouse, Roof as it always was.
     const ROOF = [[t("Roof: Auto"), t("The roof shows when you look at the house from outside"), "auto"], [t("Roof: Off"), t("Never show the roof"), "off"]];
     if (STOREY) {
       const rb = seg(null, [["", t("The roof: shown from outside (Auto) or never (Off)"), () => setRoof(roofPick() === "off" ? "auto" : "off"), "roof"]]).querySelector("button");
       rb.setAttribute("data-la3d-roof", "");
-      for (const [cls, [words]] of [["la3d-ron", ROOF[0]], ["la3d-roff", ROOF[1]]]) rb.appendChild(Object.assign(d("span", cls), { textContent: words }));
+      for (const [cls, words] of [["la3d-sh", t("Roof")], ["la3d-ron", ROOF[0][0]], ["la3d-roff", ROOF[1][0]]]) rb.appendChild(Object.assign(d("span", cls), { textContent: words }));
       walls.appendChild(rb);
     }
     const views = seg(null, ANGLES.map(([t, title, n]) => [t, title, () => angle(n), n]));
@@ -1213,7 +1230,7 @@ function createSlot(slotKey){
     // sheet), ▼ the floor below, All. It drives the floor chips' choice.
     const floor = seg(null, [["▲", t("The floor above"), () => stepFloor(1), "floor_up"], ["", "", () => openFloorSheet(), "floor"],
                              ["▼", t("The floor below"), () => stepFloor(-1), "floor_down"], [t("All"), t("Every floor"), () => stepFloor(0), "all"],
-                             [t("⇕ Explode"), t("Explode: pull the floors apart to see each one"), () => toggleExplode(), "explode"]]);
+                             [["⇕", t("⇕ Explode")], t("Explode: pull the floors apart to see each one"), () => toggleExplode(), "explode"]]);
     floor.classList.add("la3d-floor");
     floor.setAttribute("data-la3d-floor", "");
     floor.setAttribute("aria-label", t("Floor"));
@@ -1962,25 +1979,35 @@ function createSlot(slotKey){
   /** The screen the card is on: a wall, touched, with a mouse (a touch screen with a mouse too gets both kinds of
    *  line); word: what the opt-in report says (house3d_help: wall, touch or mouse, by the main pointer). */
   function screenKind(){
-    const mq = (q) => { try { return typeof matchMedia === "function" && !!matchMedia(q).matches; } catch (_) { return false; } };
-    const wall = wallScreen(), coarse = mq("(any-pointer: coarse)"), fine = mq("(any-pointer: fine)");
-    return { wall, touch: wall || coarse, mouse: !wall && (fine || !coarse), word: wall ? "wall" : mq("(pointer: coarse)") ? "touch" : "mouse" };
+    const wall = wallScreen(), coarse = pointerIs("(any-pointer: coarse)"), fine = pointerIs("(any-pointer: fine)");
+    return { wall, touch: wall || coarse, mouse: !wall && (fine || !coarse), word: wall ? "wall" : pointerIs("(pointer: coarse)") ? "touch" : "mouse" };
   }
   /** The card's lines for screen `k` (screenKind): [the thing, what is done to it], or [null, a note]. */
   function howtoLines(k){
     const out = [], robovac = !!(houseP && Array.isArray(houseP.roomLines) && ["robot_vacuum", "robot_button"].some(x => houseP.roomLines.includes(x)));
     if (experimental) out.push([null, t("Live Aboard is experimental: it is still changing, and some of your house may not show yet.")]);
-    out.push([t("A light"), t("Tap to switch it. Hold for its controls; hold, then drag up or down, to dim it.")]);
-    out.push([t("A room"), t("Tap its name for its panel. Double tap its floor to go there.")]);
-    if (floorSteps) out.push([t("A floor"), t("▲ and ▼ change the floor, All shows every one. Tap the floor's name for everything on it; over the whole house, tap a floor's tag to see it alone.")]);
+    // What a press does on THIS screen: from the very choices the view acts on (lightTapsOn, buttonsOn, roomSwitchOn;
+    // roomTarget and live_aboard_use.js act decide by them too), so the card can't say otherwise.
+    const taps = lightTapsOn(), btns = buttonsOn(), rooms = roomSwitchOn();
+    out.push([t("A light"), !taps ? t("Taps switch no light on this screen. Hold for its controls; hold, then drag up or down, to dim it.")
+      : btns ? t("Tap its round button to switch it; buttons that overlap list their lights. Hold for its controls.")
+      : rooms ? t("A tap on it switches its whole room's lights together on this screen.")
+      : t("Tap to switch it. Hold for its controls; hold, then drag up or down, to dim it.")]);
+    out.push([t("A room"), rooms ? t("Tap its floor: all its lights on or off. Hold for its list; hold, then drag up or down, to dim them. Tap its name for its panel.")
+      : btns ? t("Tap its name, or its floor away from the buttons, for its lights.")
+      : t("Tap its name for its panel. Double tap its floor to go there.")]);
+    // The narrow bar has no All: it is in View ▾.
+    if (floorSteps) out.push([t("A floor"), narrowBar ? t("▲ and ▼ change the floor; All is in View ▾. Tap the floor's name for everything on it; over the whole house, tap a floor's tag to see it alone.")
+      : t("▲ and ▼ change the floor, All shows every one. Tap the floor's name for everything on it; over the whole house, tap a floor's tag to see it alone.")]);
     out.push([t("A person or tag"), k.wall ? t("Tap for their card.") : t("Tap for their card. Hold a person for their figure.")]);
     if (robovac) out.push([t("The robovac"), t("Hold it for its card.")]);
     out.push([t("A motion sensor"), t("Tap to read it. Hold for its week.")]);
     out.push([t("The compass"), t("Tap for north up. Drag round it to try another north. Hold for Where your house is.")]);
     if (k.touch) out.push([k.mouse ? t("The house, by touch") : t("The house"), t("One finger turns it, two fingers move it, pinch to zoom.")]);
     if (k.mouse) out.push([k.touch ? t("The house, with a mouse") : t("The house"), t("Drag to turn it, right drag (or Shift and drag) to move it, the wheel zooms.")]);
-    if (k.mouse) out.push([t("Keys"), t("PgUp and PgDn change the floor; Home shows every floor.")]);
-    if (WALK) out.push([t("Walk"), k.touch ? t("In the bar, or in View ▾: drag the stick to walk, drag elsewhere to look. ✕ Stop walking ends it.")
+    if (k.mouse && floorSteps) out.push([t("Keys"), t("PgUp and PgDn change the floor; Home shows every floor.")]);   // no floors: the keys do nothing
+    if (WALK) out.push([t("Walk"), k.touch && k.mouse ? t("In the bar, or in View ▾: drag the stick, or W A S D or the arrows, to walk; drag to look. ✕ Stop walking ends it.")
+                                           : k.touch ? t("In the bar, or in View ▾: drag the stick to walk, drag elsewhere to look. ✕ Stop walking ends it.")
                                            : t("In the bar, or in View ▾: W A S D or the arrows walk, drag to look. ✕ Stop walking ends it.")]);
     if (mapOnly) out.push([t("Zooming in"), t("The controls step aside for the house alone; ☰ Controls brings them back.")]);
     return out;
@@ -2002,7 +2029,7 @@ function createSlot(slotKey){
     if (seen && !again) return;
     if (!again && onWallPage(root)) return;   // a wall: nobody there to close it
     if (hintCard) closeHint(false);
-    const k = screenKind();
+    const k = screenKind(), byItself = !again;
     if (from) HOUSE.countHouse3d(`house3d_help:${from}:${k.word}`, send);
     const d = (tag, text, cls) => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
     const card = d("div", null, "la3d-card");
@@ -2023,19 +2050,24 @@ function createSlot(slotKey){
     const ok = d("button", t("Got it"));
     ok.type = "button";
     ok.addEventListener("click", guard((e) => { e.stopPropagation(); closeHint(); }));
-    // The whole guide, in a new tab.
-    const more = d("a", t("The full guide: everything Live Aboard does, and building in Edit"), "la3d-guide");
-    more.href = GUIDE_URL; more.target = "_blank"; more.rel = "noopener";
+    // The whole guide, in a new tab; not on a wall (a kiosk has no way back from it).
+    const more = k.wall ? null : d("a", t("The full guide: everything Live Aboard does, and building in Edit"), "la3d-guide");
+    if (more) { more.href = GUIDE_URL; more.target = "_blank"; more.rel = "noopener"; }
     for (const ev of ["pointerdown", "pointerup", "wheel", "dblclick"]) card.addEventListener(ev, (e) => e.stopPropagation());
-    card.append(head, ul, more, ok);
+    card.append(head, ul, ...(more ? [more] : []), ok);
     root.appendChild(card);
     hintCard = card;
-    // Closed by a tap anywhere else, or Escape, as every other panel here.
-    const away = guard((e) => { const path = e.composedPath ? e.composedPath() : []; if (!path.includes(card)) closeHint(); });
+    // Closed by a tap anywhere else, or Escape, as every other panel here. The card that opened by itself, gone at a
+    // first touch on the house, is not yet seen: it comes again on the next visit until it is closed on purpose.
+    const away = guard((e) => { const path = e.composedPath ? e.composedPath() : []; if (!path.includes(card)) closeHint(!byItself); });
     const esc = guard((e) => { if (e.key === "Escape") closeHint(); });
     window.addEventListener("pointerdown", away, true);
     window.addEventListener("keydown", esc);
-    hintOff = () => { window.removeEventListener("pointerdown", away, true); window.removeEventListener("keydown", esc); };
+    // A wall's idle fade (wall_mode.js takes data-wall-active off the page) closes it with the other panels.
+    const h = hostEl(), mo = k.wall && h && typeof MutationObserver !== "undefined"
+      ? new MutationObserver(guard(() => { if (!h.hasAttribute("data-wall-active")) closeHint(false); })) : null;
+    if (mo) mo.observe(h, { attributes: true, attributeFilter: ["data-wall-active"] });
+    hintOff = () => { window.removeEventListener("pointerdown", away, true); window.removeEventListener("keydown", esc); if (mo) mo.disconnect(); };
   }
 
   function start(setting){
@@ -6275,36 +6307,84 @@ function createSlot(slotKey){
     if (bs[0]) bs[0].setAttribute("aria-pressed", String(!planOnly));
     if (bs[1]) bs[1].setAttribute("aria-pressed", String(planOnly));
   }
-  /** The bar's form here (2026-12-24, finger sizes follow touch, not width): the narrow one (Walls ▾, View ▾) on a
-   *  narrow screen, or wherever the wide one, at the sizes this screen draws it (a finger's where it is touched), does
-   *  not fit in one row; Full screen's words beside its icon only where the wide bar fits with them. So the switch
-   *  point is what fits, not a second layout. Measured on the wide form as drawn, Explode counted (it comes and goes
-   *  with All: the form must not flip with a floor), each time the size, the floors or the words could have changed.
-   *  Nothing measured (no layout yet): the screen's width alone decides, as before. */
-  let fitKey = "";
+  /** The bar's form here (2026-12-24, finger sizes follow touch, not width). With a mouse and no touch: as it always
+   *  was, the narrow form under NARROW_W and the wide one (wrapping as ever) above it, nothing measured. Where the screen
+   *  is touched, and on a wall: the narrow form (Walls ▾, View ▾) wherever the wide one, at a finger's sizes, does not
+   *  fit in ONE row, and Full screen's words only where it fits with them too. Steady by rule: decided only when the
+   *  view's size (or the house's floors, or the pointer) changes, never on a floor stepped, a poll or a repaint, and
+   *  measured at the worst this house's bar can hold (its longest floor name with a two-digit count, Explode, the
+   *  longer of the Roof's words and of Full screen's), with a margin, and back to the wide form only with room to
+   *  spare (FIT_SLACK), so a size on the edge does not flap. Not on the page yet (no width): nothing decided, nothing
+   *  kept, the next real size decides (2026-12-24 review: measured at 0 px and never again, the wall's bar jumped). */
+  let fitKey = "", fitSeen = null;                          // fitSeen: the last measure (the view's _state)
+  const FIT_MARGIN = 4, FIT_SLACK = 24;
+  const pointerIs = (q) => { try { return typeof matchMedia === "function" && !!matchMedia(q).matches; } catch (_) { return false; } };
+  const touchScreen = () => wallScreen() || pointerIs("(any-pointer: coarse)");
   function fitBar(){
     if (!root || !bar) return;
-    const s = floorSteps, fullB = fullBtns[0];
-    const key = [root.clientWidth, narrow, s ? s.names.join("|") + s.at + s.all : "", fullB ? fullB.textContent : "", wallUiOf(root, "--wall-ctl")].join("·");
+    const touch = touchScreen();
+    if (!touch) {                                            // a mouse's bar: as it always was
+      fitKey = "";
+      root.classList.toggle("la3d-nbar", narrow);
+      root.classList.remove("la3d-fullw");
+      narrowBar = narrow;
+      return;
+    }
+    const w = root.clientWidth;
+    if (!(w > 0) || root.isConnected === false) return;     // not laid out: decided once it is
+    const s = floorSteps;
+    // What the worst case depends on: the size, the house's floors, full screen offered, the wall's scale, Edit, and the
+    // words' language (a bundle that comes late changes their widths).
+    const key = [w, root.clientHeight, narrow, s ? s.names.join("|") : "", mapOnly, wallUiOf(root, "--wall-ctl"), editor && editor.active, t("Roof: Auto")].join("·");
     if (key === fitKey) return;
+    const br = bar.getBoundingClientRect();
+    if (!(br.width > 0)) return;                             // nothing to measure yet: nothing kept
     fitKey = key;
     let wide = !narrow, word = !narrow;
     if (!narrow) {
-      const xp = floorEls[4], was = xp ? xp.style.display : "";
+      const xp = floorEls[4], name = floorEls[1], roofB = bar.querySelector("[data-la3d-roof]");
+      // Full screen's words: its own, or (not painted yet) a stand-in for the measure.
+      const tw0 = bar.querySelector(".la3d-fullt"), tw = tw0 || (fullBtns[0] ? fullBtns[0].appendChild(Object.assign(document.createElement("span"), { className: "la3d-fullt" })) : null);
+      // The stepper and full screen as this house and screen have them, whether or not they are painted yet (the
+      // measure must not hang on the order a card's attach paints them in).
+      const stepSeg = floorEls[0] && floorEls[0].parentNode, fullSeg = fullBtns[0] && fullBtns[0].parentNode;
+      const was = { nbar: root.classList.contains("la3d-nbar"), fullw: root.classList.contains("la3d-fullw"), xp: xp ? xp.style.display : "",
+                    step: stepSeg ? stepSeg.style.display : "", full: fullSeg ? fullSeg.style.display : "",
+                    name: name ? [...name.children] : [], roof: roofB ? roofB.getAttribute("aria-pressed") : null, word: tw ? tw.textContent : "" };
       root.classList.remove("la3d-nbar");
       root.classList.add("la3d-fullw");
+      // The worst this house's bar holds: its longest floor name with a two-digit count, Explode, the longer words.
+      if (s && name) {
+        const i = s.names.reduce((b, n, j) => (String(n).length > String(s.names[b]).length ? j : b), 0);
+        nameInto(name, { names: s.names, all: false, counts: s.names.map(() => ({ on: 88, motion: 0 })) }, i);
+      }
       if (xp && s && s.names.length > 1) xp.style.display = "";
+      if (stepSeg) stepSeg.style.display = s ? "" : "none";
+      if (fullSeg) fullSeg.style.display = mapOnly ? "" : "none";
+      if (tw) tw.textContent = [SCREEN.fullLabel(true, true), SCREEN.fullLabel(false, true), SCREEN.fullLabel(false, false)].sort((a, b) => b.length - a.length)[0];
       const sides = [...bar.children].filter(n => n.classList && n.classList.contains("la3d-side"));
       const gapOf = (n) => { const g = parseFloat(getComputedStyle(n).columnGap); return Number.isFinite(g) ? g : 8; };
       const widthOf = (side) => {
-        const kids = [...side.children].filter(n => n.offsetWidth > 0);
-        return kids.reduce((a, n) => a + n.offsetWidth, 0) + Math.max(0, kids.length - 1) * gapOf(side);
+        const kids = [...side.children].map(n => n.getBoundingClientRect().width).filter(x => x > 0);
+        return kids.reduce((a, x) => a + x, 0) + Math.max(0, kids.length - 1) * gapOf(side);
       };
-      const need = sides.reduce((a, n) => a + widthOf(n), 0) + Math.max(0, sides.length - 1) * gapOf(bar);
-      const tw = bar.querySelector(".la3d-fullt"), wordW = tw && tw.offsetWidth > 0 ? tw.offsetWidth + 6 : 0;
-      const room = bar.clientWidth;
-      if (xp) xp.style.display = was;
-      if (room > 0 && Number.isFinite(need) && need > 0) { wide = need - wordW <= room; word = need <= room; }
+      const needNow = () => sides.reduce((a, n) => a + widthOf(n), 0) + Math.max(0, sides.length - 1) * gapOf(bar) + FIT_MARGIN;
+      let need = 0;
+      for (const p of roofB ? ["true", "false"] : [null]) { if (p) roofB.setAttribute("aria-pressed", p); need = Math.max(need, needNow()); }
+      const tww = tw ? tw.getBoundingClientRect().width : 0, wordW = tww > 0 ? tww + 6 : 0;
+      // Put back what was shown.
+      if (name && was.name.length) name.replaceChildren(...was.name);
+      if (xp) xp.style.display = was.xp;
+      if (stepSeg) stepSeg.style.display = was.step;
+      if (fullSeg) fullSeg.style.display = was.full;
+      if (roofB && was.roof !== null) roofB.setAttribute("aria-pressed", was.roof);
+      if (tw && tw0) tw.textContent = was.word;
+      else if (tw) tw.remove();
+      root.classList.toggle("la3d-nbar", was.nbar);
+      root.classList.toggle("la3d-fullw", was.fullw);
+      const room = br.width, spare = was.nbar ? FIT_SLACK : 0;   // back to the wide form only with room to spare
+      if (Number.isFinite(need) && need > FIT_MARGIN) { wide = need - wordW + spare <= room; word = wide && need + spare <= room; }
+      fitSeen = { need: Math.round(need), word: Math.round(wordW), room: Math.round(room), key };
     }
     root.classList.toggle("la3d-nbar", !wide);
     root.classList.toggle("la3d-fullw", wide && word);
@@ -6938,7 +7018,7 @@ function createSlot(slotKey){
       // bars: true the bars back; "aside" the map alone, as the sidebar opens (going back by itself:
       // nobody is there, so less on the screen); false as they are. Where your house is and the
       // needle's pill close too, an unsaved north put back (cancelNorth).
-      closeAll: (bars) => { closeMenu(); cancelNorth(); if (use) use.clear(); if (bars === "aside") openBareNow(); else if (bars && bare) setBare(false, false); },
+      closeAll: (bars) => { closeMenu(); cancelNorth(); closeHint(false); if (use) use.clear(); if (bars === "aside") openBareNow(); else if (bars && bare) setBare(false, false); },
       tracked: () => tracked,
       toPerson: (key) => flyToPerson(key),
       showCard: (key) => { const T = tracked && tracked.pickable().find(x => x.key === key); if (T && use) use.show({ kind: T.kind, key: T.key, anchor: T.at, live: T.live, label: T.label, card: panel ? panel.cardOf(T.key, T.card) : T.card }); },
@@ -7828,7 +7908,7 @@ function createSlot(slotKey){
                ghost: floorsUi.map(F => ({ floor: F.fl.id, drawn: !!(F.ghost && F.ghost.visible), placed: F.ghost ? countPlaced(F.ghost) : 0,
                                            solid: F.solid ? countPlaced(F.solid) : 0, order: F.ghost ? F.ghost.renderOrder : null,
                                            depthWrite: F.ghost ? F.ghost.material.depthWrite : null, transparent: F.ghost ? F.ghost.material.transparent : null })),
-               screen: { mapOnly, bare, cover, full: fsOn, fitR, narrow, floors: floorSteps ? { names: floorSteps.names, at: floorSteps.at, all: floorSteps.all,
+               screen: { mapOnly, bare, cover, full: fsOn, fitR, narrow, narrowBar, fit: fitSeen, floors: floorSteps ? { names: floorSteps.names, at: floorSteps.at, all: floorSteps.all,
                                                                                                counts: floorSteps.counts } : null,
                          flying: !!cam.fly, menu: !!menuEl, hint: !!hintCard,
                          // The floors: a camera kept for each one left, the corner's name.
