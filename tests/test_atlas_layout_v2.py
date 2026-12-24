@@ -195,8 +195,8 @@ def test_layoutv2_merges_both_preset_bars_into_one_side_by_side_row():
     out = _run(_base_host(
         "  layoutV2: true, onLayoutV2: () => {},\n"
         "  showcase: true, onShowcase: () => {},\n"
-        "  showcasePresets: [{ name: 'Evening', values: {} }], onApplyPreset: async () => {}, onSavePreset: async () => {},\n"
-        "  wholeHousePresets: [{ name: 'Movie', entities: {} }], onWholeHouseApply: async () => {}, onWholeHouseSave: async () => ({}),\n"
+        "  showcasePresets: [{ name: 'Evening', values: {} }], onApplyPreset: async () => {}, lookValues: () => ({}),\n"
+        "  wholeHousePresets: [{ name: 'Movie', entities: {} }], onWholeHouseApply: async () => {}, presetCall: async () => ({}),\n"
     ) + (
         "const row = card.querySelector('.lv-presetrow');\n"
         "out.hasRow = !!row;\n"

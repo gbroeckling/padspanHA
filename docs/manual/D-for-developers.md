@@ -125,7 +125,7 @@ between versions. For automations, use the entities, services and events in
 [chapter 14](14-home-assistant-reference.md). More: [Websocket API](../02_WEBSOCKET_API.md).
 
 <!-- generated:websocket (scripts/build_manual_reference.py) -->
-363 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
+365 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
 
 | Command | Fields | Administrator | Module | What it does (its handler's first sentence, or a line written for this table) |
 |---|---|---|---|---|
@@ -350,6 +350,8 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/power_team_sleep` | `entity_id`, `minutes` (optional), `end` (optional) | – | `power_team.py` | The card's "Sleep in 30 min": the team fades to Sleep over the minutes, then goes off (or stays). |
 | `padspan_ha/power_teams_get` | – | – | `power_team.py` | The power teams. |
 | `padspan_ha/power_teams_set` | `teams` | always | `power_team.py` | Saves the power teams. |
+| `padspan_ha/preset_delete` | `kind`, `name` | with Enhanced security | `ws_settings.py` | Deletes one Whole house preset or one look by name from the list as it is stored now. |
+| `padspan_ha/preset_save` | `kind`, `name`, `entities` (optional), `values` (optional), `replace` (optional) | with Enhanced security | `ws_settings.py` | Saves one Whole house preset or one look by name into the list as it is stored now. |
 | `padspan_ha/private_ble_add_irk` | `irk`, `name` (optional) | always | `ws_irk.py` | Add a Private BLE Device IRK via PadSpan UI (creates HA config entry). |
 | `padspan_ha/private_ble_delete_irk` | `entry_id` | always | `ws_irk.py` | Delete a Private BLE Device config entry by entry_id. |
 | `padspan_ha/private_ble_status` | – | – | `ws_irk.py` | Return Private BLE Device resolver status for the UI setup wizard. |

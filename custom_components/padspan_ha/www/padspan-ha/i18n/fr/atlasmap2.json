@@ -10,5 +10,7 @@
 "Not deleted: {why}": "Non supprimé : {why}",
 "Vacation Mode not turned on: {why}": "Vacation Mode non activé : {why}",
 "Nothing saved: no light or fan could be read right now": "Rien d’enregistré : aucune lampe ni aucun ventilateur n’a pu être lu pour l’instant",
-"Yes, reset it for every screen": "Oui, réinitialiser pour chaque écran"
+"Yes, reset it for every screen": "Oui, réinitialiser pour chaque écran",
+"Saving…": "Enregistrement…",
+"Yes, replace it ({n} unavailable)": "Oui, le remplacer ({n} indisponibles)"
 }

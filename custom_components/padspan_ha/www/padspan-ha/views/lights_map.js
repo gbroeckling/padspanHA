@@ -208,7 +208,7 @@ export function lightsHostForTier(host){
     collapseUnplaced: place ? host.collapseUnplaced : false,
     ...(looks || design ? {} : { showcase: false, onShowcase: null }),
     ...(looks ? {} : { showcaseTheme: "classic", onShowcaseTheme: null, showcasePresets: [],
-                       onSavePreset: null, onApplyPreset: null, onDeletePreset: null }),
+                       lookValues: null, onApplyPreset: null }),
     ...(design ? {} : {
       fitRooms: false, onFitRooms: null,
       hideUntouched: false, untouchedCount: 0, onHideUntouched: null, hiddenEidsMap: host.hiddenEids,
@@ -746,6 +746,8 @@ const _WHP_COLOR_ATTR = { hs: "hs_color", xy: "xy_color", rgb: "rgb_color", rgbw
 // What Set remembers: every eligible device (DEVICE_CLASSES.inPresets — real
 // lights and fans, never a lock) that is plainly on or off right now. An
 // unavailable device has no state worth restoring and is counted, not stored.
+// On or off as the map draws it (effectiveState): a light just tapped counts as
+// the tap left it, before Home Assistant reports it; its look only once it has.
 export function captureWholeHouse(lights, states){
   const entities = {}; let skipped = 0;
   for (const l of lights || []) {
@@ -753,7 +755,9 @@ export function captureWholeHouse(lights, states){
     if (!eid || !inWholeHousePresets(l) || !_WHP_DOMAIN.test(eid)) continue;
     const st = states && states[eid];
     if (!st || (st.state !== "on" && st.state !== "off")) { skipped++; continue; }
-    if (st.state === "off") { entities[eid] = { state: "off" }; continue; }
+    const drawn = effectiveState(eid, st.state).state;
+    if (drawn === "off") { entities[eid] = { state: "off" }; continue; }
+    if (st.state === "off") { entities[eid] = { state: "on" }; continue; }
     const a = st.attributes || {}, e = { state: "on" };
     if (eid.startsWith("light.")) {
       if (typeof a.brightness === "number") e.brightness = a.brightness;
@@ -4206,7 +4210,9 @@ export const WH_ARM_MS = 10000;
 // ── The preset bars' one rule (Look and Whole house, on the Atlas and in Mapping) ──
 // A press says what the server answered: done, or not done and why. A press that deletes or overwrites what the house
 // has saved asks first, in two taps on the same button (as Whole house Apply always did): never a confirm() box, which
-// a wall screen can't be read from. The classic toolbar's Reset view asks the same way.
+// a wall screen can't be read from. The classic toolbar's Reset view asks the same way. A Set or a Delete changes one
+// preset in the list as the server holds it now (padspan_ha/preset_save, preset_delete), never this screen's copy of
+// the list: what another screen saved meanwhile is kept, and a name it saved asks before it is replaced.
 
 /** Two taps on one button: ask(key, question) turns the button into its question and is false; the next press for the
  *  same key is true. Untouched for WH_ARM_MS, or disarm(), the button has its own words again. */
@@ -4220,7 +4226,7 @@ export function twoTap(btn, words){
     tm = setTimeout(disarm, WH_ARM_MS);
     return false;
   };
-  return { ask, disarm };
+  return { ask, disarm, armed: (key) => armed === key };
 }
 
 // How long a bar waits for an answer before it says none has come (the answer, when it comes, is said over it).
@@ -4232,31 +4238,42 @@ async function barWait(say, run){
   finally { clearTimeout(tm); }
 }
 
-/** One save from a preset bar: the host's save (it sends padspan_ha/settings_set and returns its answer, or throws its
- *  refusal), then whether the answer's settings hold what was meant (kept). When they don't, `undo` is saved back, so a
- *  saved preset is never lost to a save that did not take. { stored: true, settings } or { stored: false, why }. */
-export async function presetStore(say, save, patch, kept, undo = null){
+/** One press from a preset bar to the server: the host's call (it sends `msg` and returns the answer, or throws the
+ *  refusal), then whether the answer's settings hold what was meant (kept). A refused or failed call changed nothing.
+ *  { stored: true, settings } or { stored: false, why, code } (code: the refusal's, e.g. preset_exists). */
+export async function presetStore(say, call, msg, kept){
   let reply;
-  try { reply = await barWait(say, () => save(patch)); }
-  catch (e) { return { stored: false, why: errorText(e) }; }
+  try { reply = await barWait(say, () => call(msg)); }
+  catch (e) { return { stored: false, why: errorText(e), code: e && e.code }; }
   const s = reply && reply.settings;
   if (s && kept(s)) return { stored: true, settings: s };
-  if (undo) { try { await save(undo); } catch (_) { /* not saved is said either way */ } }
   return { stored: false, why: t("the server did not take the change") };
 }
 
-/** A preset bar's status line, kept on the view (view.barSaid): a save draws the page again and a new card, whose
- *  line shows what the press got for as long as it was to show. say(text, ms) writes on the newest card's line. */
+/** A preset bar's status line and its press in flight, kept on the view: a save draws the page again and a new card,
+ *  whose line shows what the press got for as long as it was to show (view.barSaid), and whose buttons wait while the
+ *  bar's own press is unanswered (view.barBusy). say(text, ms) writes on the newest card's line; paint(fn) is called
+ *  with true or false as the bar's press goes and comes back; run(press) says "Saving…" and holds the bar meanwhile. */
 function barStatus(el, view, key){
   const node = el("span", { class: "lv-status" }, "");
   const said = view.barSaid || (view.barSaid = {}), lines = view.barLines || (view.barLines = {});
+  const busy = view.barBusy || (view.barBusy = {}), paints = view.barPaints || (view.barPaints = {});
   lines[key] = node;
+  paints[key] = [];
   const show = (n) => { const s = said[key]; n.textContent = s && s.until > Date.now() ? s.text : ""; };
   const later = (ms) => setTimeout(() => show(lines[key]), ms + 50);
   show(node);
   if (said[key] && said[key].until > Date.now()) later(said[key].until - Date.now());
   const say = (text, ms = 2600) => { said[key] = { text, until: Date.now() + ms }; show(lines[key]); later(ms); };
-  return { node, say };
+  const paint = (fn) => { paints[key].push(fn); fn(!!busy[key]); };
+  const run = async (press) => {
+    busy[key] = true;
+    for (const f of paints[key]) f(true);
+    say(t("Saving…"), 120000);
+    try { return await press(); }
+    finally { busy[key] = false; for (const f of view.barPaints[key]) f(false); }
+  };
+  return { node, say, paint, run, busy: () => !!busy[key] };
 }
 // The scene row's counts sent once a page load (the row shown).
 const _sceneCounted = new Set();
@@ -5906,7 +5923,7 @@ export function buildLightsMapCard(hostIn){
         await host.saveView();
         saveLbl.textContent = t("Reset ✓");
         setTimeout(() => { saveLbl.textContent = ""; resetBtn.disabled = false; }, 2000);
-      } catch (e) { saveLbl.textContent = t("Error"); resetBtn.disabled = false; }
+      } catch (e) { saveLbl.textContent = t("Not saved: {why}", { why: errorText(e) }); resetBtn.disabled = false; }
     },
   }, t("Reset view"));
   const resetAsk = twoTap(resetBtn, t("Reset view"));
@@ -5927,6 +5944,8 @@ export function buildLightsMapCard(hostIn){
       for (const n of [gapName, gapSlider, gapLbl, horizName, horizSlider, horizLbl]) n.style.display = on ? "none" : "";
       saveBtn.title = on ? t("Keep this view in Live Aboard's Views") : "";
       resetBtn.title = on ? t("Back to the whole house") : "";
+      // There a press only moves the camera: a question left from the flat map goes.
+      resetAsk.disarm();
     });
   }
 
@@ -6035,7 +6054,7 @@ export function buildLightsMapCard(hostIn){
   // report (through the host's telemetry, as the scene row's counts: closed words, never a name).
   const barRefused = (say, what, text) => { sceneCount(`preset_bar:refused:${what}`); say(text, 9000); };
   const presetBars = [];
-  if (host.showcase && (host.onSavePreset || host.onApplyPreset)) {
+  if (host.showcase && (host.lookValues || host.onApplyPreset)) {
     const presets = host.showcasePresets || [];
     const presetBar = el("div", { class: "lv-presetbar" });
     presetBar.appendChild(el("span", { class: "lv-lbl" }, t("Presets")));
@@ -6063,13 +6082,15 @@ export function buildLightsMapCard(hostIn){
     lookApply.addEventListener("click", async () => {
       const p = presets.find((x) => x.name === presetSel.value);
       if (!p) { flashPreset(t("Pick a preset first")); return; }
-      const r = await presetStore(flashPreset, host.onApplyPreset, p.values, () => true);
+      const r = await presetStatus.run(() => presetStore(flashPreset, host.onApplyPreset, p.values, () => true));
       if (r.stored) flashPreset(t("Applied ✓"));
       else barRefused(flashPreset, "look_apply", t("Not applied: {why}", { why: r.why }));
     });
     presetBar.appendChild(lookApply);
 
-    if (host.onSavePreset) {
+    // Save current and Delete change one look in the list as the server holds it now (host.presetCall), with this
+    // screen's look as it is (host.lookValues): Mapping's.
+    if (host.lookValues && host.presetCall) {
       const nameInput = document.createElement("input");
       nameInput.type = "text";
       nameInput.className = "lv-preset-name";
@@ -6084,34 +6105,43 @@ export function buildLightsMapCard(hostIn){
       // A name already saved is overwritten: two taps then.
       const lookSaveAsk = twoTap(lookSave, t("Save current"));
       lookSave.addEventListener("click", async () => {
+        if (presetStatus.busy()) return;
         const name = nameInput.value.trim();
         if (!name) { flashPreset(t("Type a name first")); return; }
-        if (presets.some((x) => x.name === name) && !lookSaveAsk.ask(name, t("Yes, replace it"))) return;
-        const r = await presetStore(flashPreset, host.onSavePreset, name,
-          (s) => (s.lights_showcase_presets || []).some((x) => x && x.name === name));
+        let replace = false;
+        if (presets.some((x) => x.name === name) || lookSaveAsk.armed(name)) {
+          if (!lookSaveAsk.ask(name, t("Yes, replace it"))) return;
+          replace = true;
+        }
+        const r = await presetStatus.run(() => presetStore(flashPreset, host.presetCall,
+          { type: "padspan_ha/preset_save", kind: "look", name, values: host.lookValues(), replace },
+          (st) => (st.lights_showcase_presets || []).some((x) => x && x.name === name)));
+        if (r.code === "preset_exists") { lookSaveAsk.ask(name, t("Yes, replace it")); flashPreset(r.why, 9000); return; }
         if (!r.stored) { barRefused(flashPreset, "look_save", t("Not saved: {why}", { why: r.why })); return; }
         nameInput.value = "";
         flashPreset(t("Saved ✓"));
       });
+      presetStatus.paint((on) => { lookSave.disabled = on; });
       presetBar.appendChild(lookSave);
-    }
 
-    if (host.onDeletePreset) {
       const delBtn = el("button", { class: "lv-act", title: t("Delete the selected preset") }, t("Delete"));
       const delAsk = twoTap(delBtn, t("Delete"));
-      delBtn.disabled = !presetSel.value;
+      const delPaint = () => { delBtn.disabled = presetStatus.busy() || !presetSel.value; };
       delBtn.addEventListener("click", async () => {
-        if (!presetSel.value) return;
+        if (!presetSel.value || presetStatus.busy()) return;
         const name = presetSel.value;
         if (!delAsk.ask(name, t("Yes, delete it"))) return;
-        const r = await presetStore(flashPreset, host.onDeletePreset, name,
-          (s) => Array.isArray(s.lights_showcase_presets) && !s.lights_showcase_presets.some((x) => x && x.name === name));
+        const r = await presetStatus.run(() => presetStore(flashPreset, host.presetCall,
+          { type: "padspan_ha/preset_delete", kind: "look", name },
+          (st) => Array.isArray(st.lights_showcase_presets) && !st.lights_showcase_presets.some((x) => x && x.name === name)));
         if (r.stored) flashPreset(t("Deleted"));
         else barRefused(flashPreset, "look_delete", t("Not deleted: {why}", { why: r.why }));
       });
-      presetSel.addEventListener("change", () => { delBtn.disabled = !presetSel.value; delAsk.disarm(); });
+      presetSel.addEventListener("change", () => { delPaint(); delAsk.disarm(); });
+      presetStatus.paint(delPaint);
       presetBar.appendChild(delBtn);
     }
+    presetSel.addEventListener("change", () => { if (!presetStatus.busy()) flashPreset("", 0); });
     presetBar.appendChild(presetStatus.node);
 
     presetBars.push({ key: "look", label: t("Look"), node: presetBar });
@@ -6167,7 +6197,8 @@ export function buildLightsMapCard(hostIn){
       if (r) whFlash(wholeHouseText(r), (r.problems || []).length ? 8000 : 4000);
       else barRefused(whFlash, "apply", t("Not applied: {why}", { why: why || errorText(null) }));
     });
-    whSel.addEventListener("change", () => whApplyAsk.disarm());
+    // Another preset picked: the last press's line goes (not the one of a press still on its way).
+    whSel.addEventListener("change", () => { whApplyAsk.disarm(); if (!whStatus.busy()) whFlash("", 0); });
     whBar.appendChild(whApply);
     if (host.onVacationOptions) {
       const whVacOpts = el("button", { class: "lv-act", title: t("Vacation Mode's options: after dark, end date, pause while someone is home, bedtime, longest on, most at once, evening lights, preview") }, t("Options"));
@@ -6178,10 +6209,10 @@ export function buildLightsMapCard(hostIn){
       whBar.appendChild(whVacOpts);
     }
 
-    // Set and Delete save the house's list of presets through the host (host.onWholeHouseSave: settings_set, its answer
-    // returned). Set remembers the lights and fans THIS map drew (host.lightsByEid, with host.states): one capture for
-    // both pages, so neither can hand in a list of its own that it never filled.
-    if (host.onWholeHouseSave) {
+    // Set and Delete change one preset in the list as the server holds it now, through the host (host.presetCall:
+    // padspan_ha/preset_save or preset_delete, its answer returned). Set remembers the lights and fans THIS map drew
+    // (host.lightsByEid), as they are at the press (host.liveStates): one capture for both pages.
+    if (host.presetCall) {
       const whName = document.createElement("input");
       whName.type = "text";
       whName.className = "lv-preset-name";
@@ -6194,45 +6225,53 @@ export function buildLightsMapCard(hostIn){
       }, t("Set"));
       const whSetAsk = twoTap(whSet, t("Set"));
       whSet.addEventListener("click", async () => {
+        if (whStatus.busy()) return;
         const name = whName.value.trim();
         if (!name) { whFlash(t("Type a name first")); return; }
-        const cap = captureWholeHouse(Object.values(host.lightsByEid || {}), host.states || {});
+        const cap = captureWholeHouse(Object.values(host.lightsByEid || {}), host.liveStates ? host.liveStates() : {});
         if (!cap.count) {
           whSetAsk.disarm();
           sceneCount("preset_bar:set_empty");
           whFlash(t("Nothing saved: no light or fan could be read right now"), 9000);
           return;
         }
-        const before = host.wholeHousePresets || [];
-        const old = before.some((x) => x.name === name);
-        if (old && !whSetAsk.ask(name, t("Yes, replace it"))) return;
+        // Replacing a saved preset asks, and says how many lights can't be read now (they would be left out).
+        const ask = cap.skipped ? t("Yes, replace it ({n} unavailable)", { n: cap.skipped }) : t("Yes, replace it");
+        let replace = false;
+        if ((host.wholeHousePresets || []).some((x) => x.name === name) || whSetAsk.armed(name)) {
+          if (!whSetAsk.ask(name, ask)) return;
+          replace = true;
+        }
         // The card the save draws next types no name in again (the scene row's ✎ left it on the view).
         view.whPick = null;
-        const r = await presetStore(whFlash, host.onWholeHouseSave,
-          { whole_house_presets: [...before.filter((x) => x.name !== name), { name, created_at: Date.now() / 1000, entities: cap.entities }] },
-          (st) => (st.whole_house_presets || []).some((x) => x && x.name === name && Object.keys(x.entities || {}).length),
-          old ? { whole_house_presets: before } : null);
+        const r = await whStatus.run(() => presetStore(whFlash, host.presetCall,
+          { type: "padspan_ha/preset_save", kind: "whole_house", name, entities: cap.entities, replace },
+          (st) => (st.whole_house_presets || []).some((x) => x && x.name === name && Object.keys(x.entities || {}).length)));
+        // Another screen saved this name meanwhile: the server says so, and the next tap replaces it.
+        if (r.code === "preset_exists") { whSetAsk.ask(name, ask); whFlash(r.why, 9000); return; }
         if (!r.stored) { barRefused(whFlash, "set", t("Not saved: {why}", { why: r.why })); return; }
         const kept = r.settings.whole_house_presets.find((x) => x && x.name === name);
         whName.value = "";
         whFlash(t("Set ✓ — {n} devices", { n: Object.keys(kept.entities).length }) + (cap.skipped ? ", " + t("{n} unavailable", { n: cap.skipped }) : ""), 4000);
       });
+      whStatus.paint((on) => { whSet.disabled = on; });
       whBar.appendChild(whSet);
 
       const whDel = el("button", { class: "lv-act", title: t("Delete the selected whole house preset") }, t("Delete"));
       const whDelAsk = twoTap(whDel, t("Delete"));
-      whDel.disabled = true;
+      const whDelPaint = () => { whDel.disabled = whStatus.busy() || !whSel.value || whSel.value === VACATION_VALUE; };
       whDel.addEventListener("click", async () => {
         const name = whSel.value;
-        if (!name || name === VACATION_VALUE) return;
+        if (!name || name === VACATION_VALUE || whStatus.busy()) return;
         if (!whDelAsk.ask(name, t("Yes, delete it"))) return;
-        const r = await presetStore(whFlash, host.onWholeHouseSave,
-          { whole_house_presets: (host.wholeHousePresets || []).filter((x) => x.name !== name) },
-          (st) => Array.isArray(st.whole_house_presets) && !st.whole_house_presets.some((x) => x && x.name === name));
+        const r = await whStatus.run(() => presetStore(whFlash, host.presetCall,
+          { type: "padspan_ha/preset_delete", kind: "whole_house", name },
+          (st) => Array.isArray(st.whole_house_presets) && !st.whole_house_presets.some((x) => x && x.name === name)));
         if (r.stored) whFlash(t("Deleted"));
         else barRefused(whFlash, "delete", t("Not deleted: {why}", { why: r.why }));
       });
-      whSel.addEventListener("change", () => { whDel.disabled = !whSel.value || whSel.value === VACATION_VALUE; whDelAsk.disarm(); });
+      whSel.addEventListener("change", () => { whDelPaint(); whDelAsk.disarm(); });
+      whStatus.paint(whDelPaint);
       whBar.appendChild(whDel);
     }
     whBar.appendChild(whStatus.node);

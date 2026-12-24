@@ -218,6 +218,16 @@ export async function startDemo(page){
                  test: { active: false, started_at: null, kept_on: [], manual: [] } };
       case "padspan_ha/settings_get": return { settings: clone(settings), cpu_pinning_supported: false };
       case "padspan_ha/settings_set": { const { type, id, ...rest } = m; Object.assign(settings, rest); return { settings: clone(settings) }; }
+      // The preset bars' one preset by name (ws_settings.py preset_save / preset_delete), into the demo's own list.
+      case "padspan_ha/preset_save": case "padspan_ha/preset_delete": {
+        const key = m.kind === "look" ? "lights_showcase_presets" : "whole_house_presets";
+        const rest = (settings[key] || []).filter(p => p.name !== m.name);
+        if (m.type === "padspan_ha/preset_save" && rest.length !== (settings[key] || []).length && !m.replace)
+          throw { code: "preset_exists", message: "A preset with this name is saved already" };
+        settings[key] = m.type === "padspan_ha/preset_save"
+          ? [...rest, m.kind === "look" ? { name: m.name, values: m.values } : { name: m.name, created_at: Date.now() / 1000, entities: m.entities }] : rest;
+        return { settings: clone(settings) };
+      }
       case "padspan_ha/version": return built.version;
       case "padspan_ha/model_get": return clone(model);
       case "padspan_ha/maps_list": return wizard ? { maps: [clone(WIZ_MAP)] } : finished ? finished.route(m) : { maps: [] };

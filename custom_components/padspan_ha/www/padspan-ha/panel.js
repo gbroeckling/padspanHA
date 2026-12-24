@@ -4712,6 +4712,8 @@ class PadSpanHaApp extends HTMLElement {
     const self = this;
     return {
       hass: this._hass,
+      // Home Assistant's states as they are now (ctx.hass is the one this ctx was made with): what a press reads.
+      liveStates: () => self._hass?.states || {},
       state: this.state,
       helpers: {
         el, esc, pill,

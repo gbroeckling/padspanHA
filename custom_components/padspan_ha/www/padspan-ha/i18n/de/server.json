@@ -291,5 +291,9 @@
 "That change was undone already.": "Diese Änderung wurde schon rückgängig gemacht.",
 "The safety backup couldn't be made, so nothing was undone.": "Die Sicherheitskopie ließ sich nicht anlegen, daher wurde nichts rückgängig gemacht.",
 "The safety backup couldn't be made, so no calibration point was changed.": "Die Sicherheitskopie ließ sich nicht anlegen, daher wurde kein Kalibrierpunkt geändert.",
-"The safety backup couldn't be made, so nothing was reset.": "Die Sicherheitskopie ließ sich nicht anlegen, daher wurde nichts zurückgesetzt."
+"The safety backup couldn't be made, so nothing was reset.": "Die Sicherheitskopie ließ sich nicht anlegen, daher wurde nichts zurückgesetzt.",
+"That name is kept for Vacation Mode; choose another": "Dieser Name ist für Vacation Mode reserviert; wähle einen anderen",
+"There is nothing in this preset that can be saved": "In diesem Preset gibt es nichts, was sich speichern lässt",
+"A preset with this name is saved already": "Ein Preset mit diesem Namen ist schon gespeichert",
+"{n} presets are saved; delete one first": "{n} Presets sind gespeichert; lösche zuerst eins"
 }

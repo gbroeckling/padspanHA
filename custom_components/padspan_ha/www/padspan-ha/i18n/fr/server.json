@@ -291,5 +291,9 @@
 "That change was undone already.": "Cette modification a déjà été annulée.",
 "The safety backup couldn't be made, so nothing was undone.": "La sauvegarde de sécurité n’a pas pu être faite : rien n’a été annulé.",
 "The safety backup couldn't be made, so no calibration point was changed.": "La sauvegarde de sécurité n’a pas pu être faite : aucun point d’étalonnage n’a été modifié.",
-"The safety backup couldn't be made, so nothing was reset.": "La sauvegarde de sécurité n’a pas pu être faite : rien n’a été réinitialisé."
+"The safety backup couldn't be made, so nothing was reset.": "La sauvegarde de sécurité n’a pas pu être faite : rien n’a été réinitialisé.",
+"That name is kept for Vacation Mode; choose another": "Ce nom est réservé à Vacation Mode ; choisissez-en un autre",
+"There is nothing in this preset that can be saved": "Ce préréglage ne contient rien qui puisse être enregistré",
+"A preset with this name is saved already": "Un préréglage portant ce nom est déjà enregistré",
+"{n} presets are saved; delete one first": "{n} préréglages sont enregistrés ; supprimez-en un d’abord"
 }

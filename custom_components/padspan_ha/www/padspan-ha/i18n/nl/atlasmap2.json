@@ -10,5 +10,7 @@
 "Not deleted: {why}": "Niet verwijderd: {why}",
 "Vacation Mode not turned on: {why}": "Vacation Mode niet aangezet: {why}",
 "Nothing saved: no light or fan could be read right now": "Niets opgeslagen: er kon nu geen lamp of ventilator worden gelezen",
-"Yes, reset it for every screen": "Ja, voor elk scherm terugzetten"
+"Yes, reset it for every screen": "Ja, voor elk scherm terugzetten",
+"Saving…": "Opslaan…",
+"Yes, replace it ({n} unavailable)": "Ja, vervangen ({n} niet beschikbaar)"
 }

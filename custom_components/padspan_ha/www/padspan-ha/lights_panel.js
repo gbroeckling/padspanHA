@@ -1662,13 +1662,19 @@ class PadSpanLightsApp extends HTMLElement {
       // the everyday panel, editing stays in Mapping -> Lights). Set/Delete
       // are included too, since this is the panel someone reaches for on a
       // wall kiosk without opening the full builder. The bar captures Set
-      // from the lights this map drew (lightsByEid, states) and says what the
-      // server answered: the save returns it, a refusal is thrown to the bar.
+      // from the lights this map drew (lightsByEid) as they are at the press
+      // (liveStates), changes one preset in the list as the server holds it
+      // (presetCall: preset_save / preset_delete) and says what it answered.
       wholeHousePresets: this.state._wholeHousePresets || [],
-      states: this._hass?.states || {},
-      onWholeHouseSave: async (patch) => {
-        const res = await this._ws({ type: "padspan_ha/settings_set", ...patch });
-        if (Array.isArray(res?.settings?.whole_house_presets)) { this.state._wholeHousePresets = res.settings.whole_house_presets; this._render(); }
+      liveStates: ()=>this._hass?.states || {},
+      presetCall: async (msg) => {
+        const res = await this._ws(msg);
+        const s = res?.settings;
+        if (s) {
+          if (Array.isArray(s.whole_house_presets)) this.state._wholeHousePresets = s.whole_house_presets;
+          if (Array.isArray(s.lights_showcase_presets)) this.state._showcasePresets = s.lights_showcase_presets;
+          this._render();
+        }
         return res;
       },
       onWholeHouseApply: async (preset) => (this._hass ? applyWholeHouse(this._hass, preset) : null),

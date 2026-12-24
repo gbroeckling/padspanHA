@@ -291,5 +291,9 @@
 "That change was undone already.": "Deze wijziging is al ongedaan gemaakt.",
 "The safety backup couldn't be made, so nothing was undone.": "De veiligheidsback-up kon niet worden gemaakt, dus er is niets ongedaan gemaakt.",
 "The safety backup couldn't be made, so no calibration point was changed.": "De veiligheidsback-up kon niet worden gemaakt, dus er is geen kalibratiepunt gewijzigd.",
-"The safety backup couldn't be made, so nothing was reset.": "De veiligheidsback-up kon niet worden gemaakt, dus er is niets teruggezet."
+"The safety backup couldn't be made, so nothing was reset.": "De veiligheidsback-up kon niet worden gemaakt, dus er is niets teruggezet.",
+"That name is kept for Vacation Mode; choose another": "Die naam is gereserveerd voor Vacation Mode; kies een andere",
+"There is nothing in this preset that can be saved": "Er staat niets in deze preset dat kan worden opgeslagen",
+"A preset with this name is saved already": "Er is al een preset met deze naam opgeslagen",
+"{n} presets are saved; delete one first": "Er zijn {n} presets opgeslagen; verwijder er eerst een"
 }

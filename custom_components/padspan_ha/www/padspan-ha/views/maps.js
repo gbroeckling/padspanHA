@@ -11774,14 +11774,20 @@ function _lightsTab(ctx, maps, active) {
     // brightness, colour, fan speed) for every light and fan; Apply is one
     // scene.apply call, done from THIS frontend under the calling user's own
     // HA permissions, not a new server-side service-calling command. The bar
-    // captures Set from the lights this map drew (lightsByEid, states) and
-    // says what the server answered: the save returns it, a refusal is thrown.
+    // captures Set from the lights this map drew (lightsByEid) as they are at
+    // the press (liveStates), changes one preset or look in the list as the
+    // server holds it (presetCall: preset_save / preset_delete, the answer
+    // returned, a refusal thrown) and says what it answered.
     wholeHousePresets: Array.isArray(ctx.state.settings?.whole_house_presets)
       ? ctx.state.settings.whole_house_presets : [],
-    states: ctx.hass?.states || {},
-    onWholeHouseSave: async (patch) => {
-      try { return await ctx.actions.settingsSet(patch); }
-      finally { ctx.actions.renderRooms(); }
+    liveStates: ctx.liveStates || (() => ctx.hass?.states || {}),
+    presetCall: async (msg) => {
+      try {
+        const { type, ...rest } = msg;
+        const res = await ctx.actions.wsCall(type, rest);
+        if (res && res.settings) ctx.state.settings = res.settings;
+        return res;
+      } finally { ctx.actions.renderRooms(); }
     },
     onWholeHouseApply: async (preset) => (ctx.hass ? applyWholeHouse(ctx.hass, preset) : null),
     // Vacation Mode (2026-09-21) — the "permanent option" in the
@@ -11853,7 +11859,8 @@ function _lightsTab(ctx, maps, active) {
       try { return await ctx.actions.settingsSet(values); }
       finally { ctx.actions.renderRooms(); }
     },
-    onSavePreset: async (name) => {
+    // The look as this screen has it, for the bar's Save current (preset_save).
+    lookValues: () => {
       // Read the SAME mapState override every sibling handler above treats
       // as the true current value (falling back to ctx.state.settings only
       // when no override is set yet) — never ctx.state.settings alone. That
@@ -11861,7 +11868,7 @@ function _lightsTab(ctx, maps, active) {
       // reading it directly could capture a stale pre-change value if Save
       // is clicked right after changing a control, before that trip lands
       // (found in review).
-      const values = {
+      return {
         lights_showcase: !!(mapState._lightsShowcase === undefined ? ctx.state.settings?.lights_showcase : mapState._lightsShowcase),
         lights_showcase_theme: (mapState._lightsShowcaseTheme === undefined ? ctx.state.settings?.lights_showcase_theme : mapState._lightsShowcaseTheme) || "classic",
         lights_fit_rooms: !!(mapState._lightsFitRooms === undefined ? ctx.state.settings?.lights_fit_rooms : mapState._lightsFitRooms),
@@ -11882,14 +11889,6 @@ function _lightsTab(ctx, maps, active) {
         overview_iso_focus:     view.focusIdx,
         overview_iso_zoom:      view.zoom,
       };
-      const rest = (ctx.state.settings?.lights_showcase_presets || []).filter((p) => p.name !== name);
-      try { return await ctx.actions.settingsSet({ lights_showcase_presets: [...rest, { name, values }] }); }
-      finally { ctx.actions.renderRooms(); }
-    },
-    onDeletePreset: async (name) => {
-      const rest = (ctx.state.settings?.lights_showcase_presets || []).filter((p) => p.name !== name);
-      try { return await ctx.actions.settingsSet({ lights_showcase_presets: rest }); }
-      finally { ctx.actions.renderRooms(); }
     },
     // Scene preview state is a view mode, deliberately NOT a setting: a
     // preview left armed in storage would repaint the map on every open.

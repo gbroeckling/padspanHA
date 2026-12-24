@@ -23,6 +23,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry
 from .const import (
     refusal,
+    NOT_LOADED_MESSAGE,
     DOMAIN,
     DATA_SETTINGS,
     DATA_OBJECTS,
@@ -35,6 +36,7 @@ from .ws_common import require_admin_if_enhanced, _LIGHT_SHAPE_KINDS, _OBJECT_HI
 from .quiet_errors import note as _quiet_error
 from .util import address_refusal
 from .ws_common import id_text, name_text, shallow, trim_if_enhanced_security, trims_for, SETTINGS_LIST_MAX
+from .ws_common import admin_if_enhanced_security
 
 # A setting's list or map of ids, addresses or rules: far longer than a home's
 # (its longest holds 14), never nested past ws_common.DEPTH_MAX.
@@ -558,6 +560,90 @@ def _sanitize_whole_house_presets(presets_in: Any) -> list[dict[str, Any]]:
         created = _whp_number(p.get("created_at"))
         out.append({"name": name, "created_at": created if created and created > 0 else 0, "entities": entities})
     return out
+
+
+# ── One preset at a time (2026-12-24) ────────────────────────────────────────
+# The preset bars (views/lights_map.js) change ONE preset in the list as it is stored NOW: a Whole house preset or a
+# look saved or replaced by name, or one deleted by name. They used to send their screen's whole copy of the list, which
+# settings_set stores as sent, so a screen whose copy was old deleted what another screen had saved. Each list keeps
+# its own cap, and a new name on a full list is refused rather than the oldest dropped; a name already saved is
+# replaced only when the caller says so (the bar's second tap). settings_set still takes the whole lists, as old cached
+# panels and backups send them. Who may call these: who may set those keys through settings_set (anyone, an
+# administrator only while Enhanced security is on).
+_SHOWCASE_MAX_PRESETS = 50     # _sanitize_showcase_presets keeps the newest 50
+_PRESET_KINDS: dict[str, tuple[str, int, Any]] = {
+    "whole_house": ("whole_house_presets", _WHP_MAX_PRESETS, _sanitize_whole_house_presets),
+    "look": ("lights_showcase_presets", _SHOWCASE_MAX_PRESETS, _sanitize_showcase_presets),
+}
+# Whole house's fixed Vacation Mode entry has this value in the bar's list (lights_map.js VACATION_VALUE): never a name.
+_PRESET_RESERVED = "__vacation__"
+
+
+@websocket_api.websocket_command(
+    {
+        "type": "padspan_ha/preset_save",
+        vol.Required("kind"): vol.In(tuple(_PRESET_KINDS)),
+        vol.Required("name"): vol.All(str, vol.Length(max=200)),
+        vol.Optional("entities"): vol.All(dict, shallow, vol.Length(max=_WHP_MAX_ENTITIES)),   # a Whole house preset
+        vol.Optional("values"): _MAP,                                                          # a look
+        vol.Optional("replace", default=False): bool,
+    }
+)
+@websocket_api.async_response
+@admin_if_enhanced_security
+async def ws_preset_save(hass: HomeAssistant, connection, msg) -> None:
+    """Saves one Whole house preset or one look by name into the list as it is stored now."""
+    st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+    if st is None:
+        connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
+        return
+    key, cap, clean = _PRESET_KINDS[msg["kind"]]
+    name = str(msg["name"]).strip()[:60]
+    if name == _PRESET_RESERVED:
+        connection.send_error(msg["id"], "invalid", "That name is kept for Vacation Mode; choose another")
+        return
+    raw = {"name": name, "created_at": time.time(), "entities": msg.get("entities")} if msg["kind"] == "whole_house" \
+        else {"name": name, "values": msg.get("values")}
+    one = clean([raw])
+    if not one:
+        connection.send_error(msg["id"], "invalid", "There is nothing in this preset that can be saved")
+        return
+    held = [p for p in (st.data.get(key) or []) if isinstance(p, dict)]
+    there = any(p.get("name") == name for p in held)
+    if there and msg.get("replace") is not True:
+        connection.send_error(msg["id"], "preset_exists", "A preset with this name is saved already")
+        return
+    if not there and len(held) >= cap:
+        connection.send_error(msg["id"], "presets_full", **refusal("{n} presets are saved; delete one first", n=cap))
+        return
+    await st.async_set(**{key: [p for p in held if p.get("name") != name] + one})
+    _invalidate_snapshot_cache(hass)
+    connection.send_result(msg["id"], {"settings": _get_settings(hass, connection)})
+
+
+@websocket_api.websocket_command(
+    {
+        "type": "padspan_ha/preset_delete",
+        vol.Required("kind"): vol.In(tuple(_PRESET_KINDS)),
+        vol.Required("name"): vol.All(str, vol.Length(max=200)),
+    }
+)
+@websocket_api.async_response
+@admin_if_enhanced_security
+async def ws_preset_delete(hass: HomeAssistant, connection, msg) -> None:
+    """Deletes one Whole house preset or one look by name from the list as it is stored now."""
+    st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+    if st is None:
+        connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
+        return
+    key = _PRESET_KINDS[msg["kind"]][0]
+    name = str(msg["name"]).strip()[:60]
+    held = [p for p in (st.data.get(key) or []) if isinstance(p, dict)]
+    kept = [p for p in held if p.get("name") != name]
+    if len(kept) != len(held):
+        await st.async_set(**{key: kept})
+        _invalidate_snapshot_cache(hass)
+    connection.send_result(msg["id"], {"settings": _get_settings(hass, connection)})
 
 
 

@@ -216,5 +216,7 @@
 "Not deleted: {why}": "Nicht gelöscht: {why}",
 "Vacation Mode not turned on: {why}": "Vacation Mode nicht eingeschaltet: {why}",
 "Nothing saved: no light or fan could be read right now": "Nichts gespeichert: gerade ließ sich kein Licht und kein Ventilator lesen",
-"Yes, reset it for every screen": "Ja, für jeden Bildschirm zurücksetzen"
+"Yes, reset it for every screen": "Ja, für jeden Bildschirm zurücksetzen",
+"Saving…": "Wird gespeichert…",
+"Yes, replace it ({n} unavailable)": "Ja, ersetzen ({n} nicht verfügbar)"
 }
