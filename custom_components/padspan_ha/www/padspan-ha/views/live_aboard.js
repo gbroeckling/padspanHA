@@ -1987,6 +1987,7 @@ function createSlot(slotKey){
     devices = DEVICES ? DEVICES.createDeviceLayer({ THREE, layer, FURN: () => FURN, halo: shared.haloMats.m,
       quality: () => (profileOf().pbr ? "high" : "low") }) : null;
     tracked = TRACKED ? TRACKED.createTrackedLayer({ THREE, FURN: () => FURN, floors: () => floorsUi, uiScale: () => wallUiOf(root), blobTex: shared.blobTex,
+      walked: () => { if (raisedL) raisedL.touch(); },        // someone named got there: the names are looked at again
       inPoly: HOUSE.inPoly,
       seats: (F) => (PIECES && PIECES.seatSpots ? PIECES.seatSpots(piecesNow(viewData().pieces), F.fl.id, (f) => (house && house.canon ? house.canon(f) : String(f))) : []),
       canon: (fid) => (house && house.canon ? house.canon(fid) : String(fid)),
@@ -4266,7 +4267,7 @@ function createSlot(slotKey){
   }
   /** The controls over the house, for the names to keep clear of (live_aboard_raised.js): [{x0, y0, x1, y1, id}] px in
    *  the view. Whatever stands over the canvas in the view's own box and the card round it (the bars, the compass, ⋯,
-   *  Rooms ▾, the People and Motion line, the floors' tags, the robovac's button, the alarm's dial), read off the page
+   *  Rooms ▾, the People and Motion line, the floors' tags, the vacuum's button, the alarm's dial), read off the page
    *  as it is; one that fills most of the view (a see-through layer over it) is not a control. */
   function coverBoxes(){
     if (!canvas || !root) return [];

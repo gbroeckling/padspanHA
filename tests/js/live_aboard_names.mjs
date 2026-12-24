@@ -13,6 +13,9 @@
 //   steady    the same scenes laid out again and again with each position read a few centimetres off (READ_CM): the
 //             flips (a name on another side, a chip formed or gone) counted over 2,000 still layouts: at most
 //             FLIPS_MAX, never one back again (nothing hops to and fro), none after the first reading
+//   carried   one phone carried across a room past standing ones: it moves its own name; one it passes moves only
+//             where the carried phone's own dot came under it, and back against its dot once that has gone (a reading in
+//             the owner's house moved a phone 2.5 m and its neighbours' names hopped)
 //   crowd     dots on each other (far off, a phone): one chip naming the first and how many more ("first +N", the
 //             flat maps' own words), its words clear like a name's; opened by a tap, each its own dot round it with
 //             a line to its spot and its name clear
@@ -188,6 +191,40 @@ await tryCase("steady: laid out again and again with every position read a few c
   stats.steady = { layouts, flips, afterFirstReading: later, twice: twice.length, readCm: READ_CM };
   check("steady: laid out again and again with every position read a few centimetres off, a name settles at most once and never hops back",
     layouts === 2000 && flips <= FLIPS_MAX && !twice.length && later === 0, { layouts, flips, later, twice, where: where.slice(0, 8) });
+});
+
+// ── carried ─────────────────────────────────────────────────────────────────
+await tryCase("carried: a phone carried across the room past standing ones moves its own name; one it passes, only for its dot", async () => {
+  let walks = 0, passedMoves = 0, carriedMoves = 0, pushed = 0, back = 0;
+  const where = [];
+  for (const [vk, theta, phi, radius] of [["wall", 0.785, 0.98, 32], ["wall", 0.785, 0.98, 18], ["phone", 0.785, 0.98, 18], ["wall", 2.4, 0.6, 18]]) for (const n of [3, 5, 7]) {
+    const view = VIEWS[vk], c = cameraOf(view, theta, phi, radius);
+    seed = 31 * n + radius;
+    const T = things(n, view.k), memo = {};
+    // The carried one: from one wall of the room to the other, 25 cm a reading.
+    const P = { key: "walker", x: -3, z: 0.2, y: 1.15, rad: 0.1, top: 1.31, text: "Guest iPhone", w: pillW("Guest iPhone", view.k), h: LABEL_PX * view.k * 46 / 48 };
+    let last = null, lastL = null;
+    for (let i = 0; i <= 24; i++) {
+      P.x = -3 + i * 0.25;
+      const { L } = layOne(view, c, itemsOf([...T, P]), memo, null);
+      const now = new Map([...memo.spots].filter(([k]) => k.startsWith("name|")));
+      if (last) for (const [k, v] of now) if (last.has(k) && last.get(k) !== v) {
+        if (k === "name|walker") { carriedMoves++; continue; }
+        passedMoves++;
+        // Where it stood: under the carried phone's dot now? Or out on a line, now back against its own dot?
+        const was = lastL.labels.find(l => l.kind === "name" && "name|" + l.key === k), w = L.dots.find(d => d.key === "walker");
+        const ink = w ? Math.max(RA.NAMES.r * view.k, w.r) + 1 : 0, nowL = L.labels.find(l => l.kind === "name" && "name|" + l.key === k);
+        if (was && w && area({ x0: was.x - was.hw, y0: was.y - was.hh, x1: was.x + was.hw, y1: was.y + was.hh }, { x0: w.x - 2 * ink, y0: w.y - 2 * ink, x1: w.x + 2 * ink, y1: w.y + 2 * ink }) > 0) pushed++;
+        else if (was && was.leader && nowL && !nowL.leader) back++;
+        else where.push({ vk, radius, n, i, k });
+      }
+      last = now; lastL = L;
+    }
+    walks++;
+  }
+  stats.carried = { walks, carriedMoves, passedMoves, pushedByItsDot: pushed, backAfter: back, other: where.length };
+  check("carried: a phone carried across the room past standing ones moves its own name; one it passes, only for its dot",
+    walks === 12 && carriedMoves > 0 && !where.length, { walks, passedMoves, carriedMoves, pushed, back, where: where.slice(0, 6) });
 });
 
 // ── crowd ───────────────────────────────────────────────────────────────────

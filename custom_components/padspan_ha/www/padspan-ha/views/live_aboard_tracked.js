@@ -520,7 +520,8 @@ export function doorRoute(rooms, links, from, to, inPoly){
  *        {fl, group, rooms, pieces}), canon(fid), quality() ("low" | "high"),
  *        inPoly(x, y, P) (the house module's: without it, walks are straight),
  *        seats(F) (the seats on that floor, the pieces module's seatSpots: without it, nobody sits),
- *        and for trails fadeOf(ageS) and colourOf(i) (people_trails.js's)}
+ *        uiScale() (a wall's scale), walked() (someone named got where they were going: the names' layout looks
+ *        again), and for trails fadeOf(ageS) and colourOf(i) (people_trails.js's)}
  */
 export function createTrackedLayer(ctx){
   const { THREE } = ctx;
@@ -801,7 +802,7 @@ export function createTrackedLayer(ctx){
     for (const I of items.values()) {
       if (!I.name) continue;
       const a = L && at ? at.get(I.key) : null, l = a && labelOf.get(I.key), d = a && ringOf.get(I.key), c = a && chipOf.get(I.key);
-      const was = JSON.stringify([I.nameAt, I.lineSeg, I.grouped, I.ringAt]);
+      const was = JSON.stringify([I.nameAt, I.lineSeg, I.grouped, I.ringAt]), seen0 = I.name.sp.visible;
       I.nameAt = l ? [l.x - a[0], l.y - a[1]] : null;
       I.lineSeg = l && l.leader ? rel(l.leader, a) : null;
       I.grouped = !!(c && !c.open && !l);
@@ -817,7 +818,8 @@ export function createTrackedLayer(ctx){
       }
       hangAt(I, I.name.sp.position.y);
       showName(I);
-      if (JSON.stringify([I.nameAt, I.lineSeg, I.grouped, I.ringAt]) !== was) moved = true;
+      // Moved where it shows (or showed): a name left out, or on a floor hidden, draws nothing.
+      if ((seen0 || I.name.sp.visible) && shown(I) && JSON.stringify([I.nameAt, I.lineSeg, I.grouped, I.ringAt]) !== was) moved = true;
     }
     const seen = new Set();
     for (const c of L ? L.chips : []) {
@@ -850,7 +852,7 @@ export function createTrackedLayer(ctx){
       showChip(C);
       seen.add(c.key);
     }
-    for (const C of [...chips.values()]) if (!seen.has(C.key)) { dropChip(C); moved = true; }
+    for (const C of [...chips.values()]) if (!seen.has(C.key)) { if (C.round.sp.visible && shown(C.host)) moved = true; dropChip(C); }
     return moved;
   }
   function drop(key){
@@ -1179,6 +1181,7 @@ export function createTrackedLayer(ctx){
       if (!now.length) { last = null; return; }
       const dt = last === null ? 0 : Math.min(0.25, Math.max(0, (t - last) / 1000));
       last = t;
+      let stopped = false;                                    // one named has got where it was going: its name is looked at again
       for (const I of now) {
         // To a seat (still), or through each door on the way first (place: I.way), then to where they are going.
         while (I.way && I.way.length && I.at.distanceTo(I.way[0]) < 0.02) I.way.shift();
@@ -1197,8 +1200,10 @@ export function createTrackedLayer(ctx){
         else if (goal !== I.to && d <= stepM) { I.at.copy(goal); I.walked += d; I.way.shift(); }
         else if (d <= stepM || d < 0.02) { I.at.copy(I.to); I.walking = false; I.way = []; I.wayTo = null; }
         else { I.at.set(I.at.x + dx / d * stepM, I.at.y + dy / d * stepM, I.at.z + dz / d * stepM); I.walked += stepM; }
+        if (!I.walking && I.name) stopped = true;
         pose(I, t);
       }
+      if (stopped && ctx.walked) ctx.walked();
     },
     /** How often to draw while someone walks on a floor that shows (ms), or 0. */
     rate(){

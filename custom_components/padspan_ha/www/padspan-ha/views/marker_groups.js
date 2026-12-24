@@ -171,7 +171,7 @@ export function chipLabel(names, n){
  *  prefer?}], over: [{x0, y0, x1, y1, z?}] what names keep clear of (z: only names on the same z, when both say),
  *  opts.bounds: {x0, y0, x1, y1} (or [x0, y0, x1, y1]) the map's edges, past which a name is cut off (what of it is
  *  past them counts as covered). In turn, each name stays at its spot `prefer` (where it stood last time) while that
- *  is clear; else it goes to the first of its spots that nothing in `over` is under and no other name is on, else to
+ *  is clear (one marked `late` counts nowhere until its turn); else it goes to the first of its spots that nothing in `over` is under and no other name is on, else to
  *  the spot covered least. A name still to come counts where it stood (its first spot when it stood nowhere), so two
  *  in a still crowd do not undo each other's choice poll after poll. One out on a line (step over 0: nameSpots) goes
  *  back against its marker the first time a spot there is clear: what pushed it out may have gone.
@@ -195,7 +195,8 @@ export function placeNames(names, over, opts = {}){
   const has = (N) => N && Array.isArray(N.spots) && N.spots.length > 0;
   const pref = (N) => (Number.isInteger(N.prefer) && N.prefer >= 0 && N.prefer < N.spots.length ? N.prefer : -1);
   const step = (N, i) => N.spots[i][2] || 0;
-  const at = list.map(N => (has(N) ? N.spots[Math.max(0, pref(N))] : null));
+  // (A name marked late counts nowhere until its turn: it gives way to those before it, not they to it.)
+  const at = list.map(N => (has(N) && !N.late ? N.spots[Math.max(0, pref(N))] : null));
   const same = (a, b) => a === undefined || b === undefined || a === b;
   const area = (x0, y0, x1, y1, x, y, hw, hh) =>
     Math.max(0, Math.min(x1, x + hw) - Math.max(x0, x - hw)) * Math.max(0, Math.min(y1, y + hh) - Math.max(y0, y - hh));
@@ -311,7 +312,7 @@ export function placeNames(names, over, opts = {}){
     return hit;
   };
   return list.map((N, n) => {
-    if (!at[n]) return { i: -1, at: null, under: 0, clear: true };
+    if (!has(N)) return { i: -1, at: null, under: 0, clear: true };
     let best = -1, least = Infinity, clear = false;
     const p = pref(N);
     if (p >= 0 && under(n, N, N.spots[p], -Math.min(slack, N.hw, N.hh)) === 0) {
@@ -349,7 +350,7 @@ export function placeNames(names, over, opts = {}){
         if (pick !== undefined) { best = pick; least = 0; clear = pick === crossKeep; }
       }
     }
-    takeName(n);
+    if (at[n]) takeName(n);
     at[n] = N.spots[best];
     putName(n);
     return { i: best, at: N.spots[best], under: least, clear };
@@ -414,7 +415,8 @@ export function leaderOf(x, y, r, cx, cy, hw, hh){
  *    this much (placeNames opts.keep; 0 unless said), slack: and stays while what lies on it reaches no further in
  *    (placeNames opts.slack; 0 unless said), lines: true, a spot whose line back runs over another's name, a dot or a
  *    word only where none is clean (placeNames opts.lines), crowd: true, markers whose names cannot be shown apart are one group too
- *    (the crowd, below; held while they stand within CROWD_HOLD px of how they stood), off unless said}.
+ *    (the crowd, below; held while they stand within CROWD_HOLD px of how they stood), still: true, names of markers
+ *    that stood still placed first, a moved marker's giving way (both off unless said)}.
  *  Returns {dots: [{key, m, x, y, r, leg}] (a member of an opened group stands round its chip, leg: [its own spot,
  *  where it stands]), chips: [{key, n, x, y, r, open, ms}] (ms: its members in order), labels: [{key, m, kind ("name",
  *  "under", or "chip": a closed chip's, m null, its words in text), x, y, hw, hh, leader}] (leader: [x1, y1, x2, y2]
@@ -497,6 +499,15 @@ export function layoutMarks(marks, opts = {}){
     if (U && U.hw > 0 && U.hh > 0) want.push({ key: d.key, d, kind: "under", hw: U.hw, hh: U.hh, spots: [[d.x, d.y + ink(d.m) + (U.gap || 0) + U.hh, 0]] });
   }
   if (stood) for (const N of want) N.prefer = stood.get(N.kind + "|" + N.key);
+  // opts.still: the names of markers that stood still since last time (within opts.keep, else CROWD_HOLD px) are placed first and keep
+  // their places; one whose marker moved is placed after them and gives way, so a phone carried across the room moves
+  // its own name, not those it passes.
+  if (opts.still && memo && memo.dots instanceof Map) {
+    const still = Number(opts.keep) > 0 ? Number(opts.keep) : CROWD_HOLD * (px || 0);
+    const moved = (k) => { const a = memo.dots.get(k), m = byKey.get(k); return !a || !m || Math.hypot(m.x - a[0], m.y - a[1]) > still; };
+    for (const N of want) N.late = (N.kind === "chip" ? N.c.ms.map(m => m.key) : [N.key]).some(moved);
+    want.sort((a, b) => (a.late ? 1 : 0) - (b.late ? 1 : 0));
+  }
   placed = placeNames(want, over, { bounds: B, keep: opts.keep, slack: opts.slack, lines: opts.lines });
   // A crowd (the owner, 2026-12-14: "One beacon should never hide another, put both in the label"): a name or a closed
   // chip's words that found no clear spot among all its spots is one group with the marker nearest it that is not in
@@ -552,6 +563,7 @@ export function layoutMarks(marks, opts = {}){
     want.forEach((N, n) => { if (placed[n].at) S.set(N.kind + "|" + N.key, placed[n].i); });
     memo.joined = joined.slice(0, 4096);
     memo.anchors = anchorsNow;
+    if (opts.still) memo.dots = new Map(list.slice(0, 4096).map(m => [m.key, [m.x, m.y]]));
   }
   return { dots, chips, labels };
 }
