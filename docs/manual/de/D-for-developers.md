@@ -178,10 +178,13 @@ PadSpan. Ihre Befehle sind nur für Administratoren, wie ein Raumscan.
     `again`. Abgelehnt, bevor etwas geschrieben wird, und der Gang bleibt für einen weiteren Stopp: `no_scan_world`,
     `not_placed`, `not_ready`, `backup_failed`. Außerdem abgelehnt: `stopping`, `ended`, `not_found`.
   - Das Stockwerk einer Pose richtet sich nach den Füßen: Die Tragehöhe des Gangs (`carry_m`) wird dort gemessen,
-    wo er beginnt, und eine Pose ist nicht auf dem Stockwerk des Scans, wo ihre Füße der Gehfläche eines anderen
-    Stockwerks näher sind (die Stockwerkshöhen des Hauses und die Anhebung jedes Raums; ein Geschoss in der Höhe
-    der Wände des Scans, wo kein Stockwerk gezeichnet ist). `floor_band_m` ist dieser Bereich für die Füße im Raum
-    des Scans. `device_height_m` gilt über dem Boden des Raums, in dem der Punkt liegt.
+    wo das Handy auf keinem anderen Stockwerk sein kann, im Raum des Scans zwischen seinem Boden und seiner Oberkante
+    (der Oberkante seiner Wände oder einem darüber gezeichneten Stockwerk, etwa einer Galerie), nie dort, wo der Gang
+    beginnt: Das kann ein anderes Stockwerk oder die Treppe sein; ohne Pose dort gilt die Tragehöhe des Hauses. Eine
+    Pose ist nicht auf dem Stockwerk des Scans, wo ihre Füße der Gehfläche eines anderen Stockwerks näher sind (die
+    Stockwerkshöhen des Hauses und die Anhebung jedes Raums; ein Geschoss in der Höhe der Wände des Scans, wo kein
+    Stockwerk gezeichnet ist). `floor_band_m` ist dieser Bereich für die Füße im Raum des Scans. `device_height_m`
+    gilt über dem Boden des Raums, in dem der Punkt liegt.
   - Nur `walk_stop` speichert. Kommt von der App `silent_s` lang nichts (65 s: die längste Wartezeit der App auf
     eine Antwort und auf eine neue Verbindung), pausiert die Aufzeichnung, behält, was sie gehört hat, und läuft
     mit der nächsten Pose oder dem nächsten `lost` weiter. Ein Gang bleibt für seinen Stopp bis `hold_s` (eine

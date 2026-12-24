@@ -27,11 +27,12 @@ The pairing (pair: pure, off the event loop):
   - a pose's (X, Z) goes on the house through the scan's placement as it stands at the stop (scan_history.arkit), its
     height Y over the scan's floor (floor_y_m);
   - its floor goes by the feet, not the phone: the walk is carried at one height (carry_of: the phone's height over
-    the floor where the walk starts, right after its scan, and wherever else it is on that floor), so the feet are that
-    much under the phone. A pose is off the scan's floor where its feet are nearer another floor's walking surface than this
-    one's (surfaces: the house's floor heights and each room's raise there; with no floor above or below, one a storey
-    away, the scan's own walls' height), and nothing heard there is kept. A walk stays on its scan's floor: a floor
-    change needs a scan there;
+    the scan's floor where it can be nowhere else, in the scan's own room between its floor and its top, its walls' or
+    a floor's drawn over it (room_top); never where the walk starts, which may be any room of the AR session, whatever
+    its floor, or the stairs), so the feet are that much under the phone. A pose is off the scan's floor where its
+    feet are nearer another floor's walking surface than this one's (surfaces: the house's floor heights and each
+    room's raise there; with no floor above or below, one a storey away, the scan's own walls' height), and nothing
+    heard there is kept. A walk stays on its scan's floor: a floor change needs a scan there;
   - its height is the phone's over the floor of the room it is in (a raised or sunk room's own), as every calibration
     point keeps it (device_heights: the solver adds the room's raise);
   - points spaced as the robovac's walker spaces its own (vacuum_import.VacuumStore.async_walk): a spot at least
@@ -72,7 +73,7 @@ from homeassistant.core import HomeAssistant
 
 from . import device_heights as DH
 from .calibration_store import LIDAR_WALK_SOURCE, MIN_SCANNER_SAMPLES, PointsChangeRefused, is_lidar_walk_point
-from .const import DATA_CALIBRATION, DATA_DEVICE_REGISTRY, DATA_FABRIC, DATA_MAPS, DATA_MODEL, DOMAIN
+from .const import DATA_CALIBRATION, DATA_DEVICE_REGISTRY, DATA_FABRIC, DATA_MAPS, DATA_MODEL, DATA_SETTINGS, DOMAIN
 from .quiet_errors import note as _quiet_error
 from .vacuum_import import WALK_APART_M, WALK_MIN_SOURCES
 from .vacuum_sampler import POLL_S, DeviceSampler
@@ -169,6 +170,12 @@ def clock_offset(arrivals: list[tuple[float, float]]) -> float | None:
 
 # ── the floors round a place (pure) ───────────────────────────────────────────────────────────────────────────────────
 
+def _storey(storey_m: float | None) -> float:
+    """A room's height on the scan's floor: the scan's own walls' top (top_m), else a room's of unknown height
+    (device_heights.CEILING_M)."""
+    return float(storey_m) if isinstance(storey_m, (int, float)) and storey_m > 0 else DH.CEILING_M
+
+
 def _levels(bases: dict[str, float], floor_id: str, storey_m: float | None) -> list[tuple[str | None, float]]:
     """The other walking surfaces, each [(floor, its base over this floor's)]: every floor of another storey (floors of
     one storey share a base, ModelStore.floor_base_elevations_m, and are one surface), and where none is above (below),
@@ -177,12 +184,19 @@ def _levels(bases: dict[str, float], floor_id: str, storey_m: float | None) -> l
     here = float(bases.get(floor_id) or 0.0)
     out: list[tuple[str | None, float]] = [(g, float(b) - here) for g, b in bases.items()
                                            if g != floor_id and isinstance(b, (int, float)) and float(b) != here]
-    st = float(storey_m) if isinstance(storey_m, (int, float)) and storey_m > 0 else DH.CEILING_M
+    st = _storey(storey_m)
     if not any(d > 0 for _g, d in out):
         out.append((None, st))
     if not any(d < 0 for _g, d in out):
         out.append((None, -st))
     return out
+
+
+def _surface(raise_at: Callable[[str, float, float], float], scan_raise: float, g: str | None, d: float, x: float,
+             y: float) -> float:
+    """A walking surface at (x, y), in metres over the scan's own floor surface: its floor's base d over the scan's
+    floor's, with its room's raise there, less the scan's room's own (scan_raise). g None: no floor drawn (a storey)."""
+    return d + (raise_at(g, x, y) if g is not None else 0.0) - scan_raise
 
 
 def surfaces(bases: dict[str, float], floor_id: str, raise_at: Callable[[str, float, float], float],
@@ -193,8 +207,28 @@ def surfaces(bases: dict[str, float], floor_id: str, raise_at: Callable[[str, fl
     others = _levels(bases, floor_id, storey_m)
 
     def at(x: float, y: float) -> tuple[float, list[float]]:
-        return (raise_at(floor_id, x, y) - scan_raise,
-                [d + (raise_at(g, x, y) if g is not None else 0.0) - scan_raise for g, d in others])
+        return (_surface(raise_at, scan_raise, floor_id, 0.0, x, y),
+                [_surface(raise_at, scan_raise, g, d, x, y) for g, d in others])
+    return at
+
+
+def room_top(outlines: list, bases: dict[str, float], floor_id: str, raise_at: Callable[[str, float, float], float],
+             holds: Callable[[str, float, float], bool], scan_raise: float = 0.0,
+             storey_m: float | None = None) -> Callable[[float, float], float | None]:
+    """For pair (carry_of): at (x_m, y_m), how high over the scan's own floor surface its own room goes there, the
+    height a phone on that floor stays under: its walls' top (_storey), or lower where a floor of a storey above is
+    drawn over the place (holds(floor, x, y): one of its rooms holds it; a loft or a mezzanine inside a tall room), at
+    that floor's walking surface there. None outside the scan's own outline (outlines: its rooms', house metres:
+    scan_history.async_arkit_now's outlines_m), where its floor isn't known."""
+    from .floor_loss import _inside  # noqa: PLC0415
+    polys = [P for P in outlines or () if len(P) >= 3]
+    top = _storey(storey_m)
+    up = [(g, d) for g, d in _levels(bases, floor_id, None) if g is not None and d > 0]
+
+    def at(x: float, y: float) -> float | None:
+        if not any(_inside(x, y, P) for P in polys):
+            return None
+        return min([top, *(_surface(raise_at, scan_raise, g, d, x, y) for g, d in up if holds(g, x, y))])
     return at
 
 
@@ -207,17 +241,17 @@ def floor_band(bases: dict[str, float], floor_id: str, scan_raise: float = 0.0,
     return [round(lo / 2, 3) if lo is not None else None, round(hi / 2, 3) if hi is not None else None]
 
 
-def carry_of(heights: list[float], gaps: list[tuple[float, float]]) -> float:
-    """The height the walk is carried at: the median of the phone's height over the floor, over the poses on the floor
-    its first pose is on (a walk starts where its scan was taken, on the scan's floor): those within halfway to the
-    next walking surface either way of the first one's height (the floor guard's own rule, round the first pose).
-    heights: each pose's over the floor where it is, in order; gaps: (the next surface down, up) from there, each pose's.
-    0 with no pose."""
-    if not heights:
-        return 0.0
-    first = heights[0]
-    keep = [h for h, (dn, up) in zip(heights, gaps) if dn / 2 < h - first < up / 2]
-    return statistics.median(keep or [first])
+def carry_of(heights: list[float], tops: list[float | None], carried: float) -> float:
+    """The height the walk is carried at: the median of the phone's height over the scan's floor, over the poses that
+    can be on no other floor: in the scan's own room, between its floor and its top there (room_top), the one place
+    the scan itself measured. A storey up, or on a loft over the room, the phone is over that top, a floor down under
+    the floor; a stair inside the room adds only its first steps' few poses to the room's many. Never the poses where
+    the walk starts: the app picks the best-placed room of its AR session, whatever its floor, and a walk may start on
+    the stairs, so the floor there is what the carry is to tell. heights: each pose's over the scan's floor; tops:
+    each pose's room_top (None: outside the scan's room). None such: carried, the house's carry height
+    (assumed_device_height_m)."""
+    keep = [h for h, t in zip(heights, tops) if t is not None and 0.0 < h < t]
+    return statistics.median(keep) if keep else float(carried)
 
 
 # ── the pairing (pure) ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -225,13 +259,15 @@ def carry_of(heights: list[float], gaps: list[tuple[float, float]]) -> float:
 def pair(poses: list[tuple[float, float, float, float]], timed: dict[str, list[tuple[float, float]]], *, offset: float,
          to_house: dict, floor_y: float, floor_id: str, room_at: Callable[[float, float], str],
          surface: Callable[[float, float], tuple[float, list[float]]] | None = None,
-         excluded: frozenset[str] = frozenset()) -> dict[str, Any]:
+         excluded: frozenset[str] = frozenset(), top: Callable[[float, float], float | None] | None = None,
+         carried: float = 1.0) -> dict[str, Any]:
     """Pure (and off the loop: a walk is thousands of packets). poses: (t, X, Y, Z) of the AR session, t on the phone's
     clock; timed: {receiver: [(unix time on Home Assistant's clock, RSSI)]}; offset: Home Assistant's clock less the
     phone's; to_house: {a, b} (scan_history.arkit); floor_y: the scan's floor in the session; room_at(x_m, y_m): the
     drawn room there, "" none; surface: the walking surfaces there (surfaces; None: one flat floor, a storey of
-    device_heights.CEILING_M each way). The module's words. {points: [the points to store, without their plan],
-    skipped: {why: n}, poses, readings, receivers, cadence_s, carry_m}."""
+    device_heights.CEILING_M each way); top: the scan's own room's top there (room_top; None: no pose known on its
+    floor); carried: the house's carry height (carry_of). The module's words. {points: [the points to store, without
+    their plan], skipped: {why: n}, poses, readings, receivers, cadence_s, carry_m}."""
     a, b = to_house["a"], to_house["b"]
     at = surface or surfaces({}, floor_id, lambda _f, _x, _y: 0.0)
     ps = sorted({p[0]: p for p in poses}.values())
@@ -241,9 +277,7 @@ def pair(poses: list[tuple[float, float, float, float]], timed: dict[str, list[t
     hs = [p[2] - floor_y for p in ps]                      # the phone over the scan's own floor surface
     heres = [at(x, y) for x, y in xy]
     drawn = [room_at(x, y) for x, y in xy]
-    carry = carry_of([h - here for h, (here, _o) in zip(hs, heres)],
-                     [(max((o - here for o in others if o < here), default=-math.inf),
-                       min((o - here for o in others if o > here), default=math.inf)) for here, others in heres])
+    carry = carry_of(hs, [top(x, y) for x, y in xy] if top else [], carried)
 
     def side(h: float, here: float, others: list[float]) -> int:
         """0: on the scan's floor (its feet nearest this floor's surface, or as near as any); -1 a floor below, 1 above."""
@@ -633,6 +667,7 @@ async def _async_pair(hass: HomeAssistant, w: Walk) -> dict[str, Any]:
     from . import room_walk as RW  # noqa: PLC0415
     from . import scan_history as SH  # noqa: PLC0415
     from .fabric_refresh import innermost_on  # noqa: PLC0415
+    from .house_shape import carried_m  # noqa: PLC0415
     from .subzones import room_at  # noqa: PLC0415
     dom = hass.data.get(DOMAIN, {})
     cal, mdl, fab = dom.get(DATA_CALIBRATION), dom.get(DATA_MODEL), dom.get(DATA_FABRIC)
@@ -649,12 +684,16 @@ async def _async_pair(hass: HomeAssistant, w: Walk) -> dict[str, Any]:
     at = surfaces(bases, fl, heights.raise_at, scan_raise, scan.get("top_m"))
     rooms = dict(fab.rooms_flat() or {}) if fab is not None and hasattr(fab, "rooms_flat") else {}
     inner, excluded = innermost_on(hass), cal.excluded_sources()
+    top = room_top(scan.get("outlines_m") or [], bases, fl, heights.raise_at, heights.holds, scan_raise,
+                   scan.get("top_m"))
+    carried = carried_m(getattr(dom.get(DATA_SETTINGS), "data", None) or {})
     offset = clock_offset(w.arrivals)
     w.sampler.drain()                                  # the last second's packets too
     poses, timed = list(w.poses), {k: list(v) for k, v in w.sampler.timed.items()}
     got = await hass.async_add_executor_job(lambda: pair(
         poses, timed, offset=offset or 0.0, to_house=scan["to_house"], floor_y=float(scan["floor_y_m"]), floor_id=fl,
-        room_at=lambda x, y: room_at(rooms, fl, x, y, inner) if rooms else "", surface=at, excluded=excluded))
+        room_at=lambda x, y: room_at(rooms, fl, x, y, inner) if rooms else "", surface=at, excluded=excluded,
+        top=top, carried=carried))
     ms = dom.get(DATA_MAPS)
     maps = ms.list_maps() if ms is not None and hasattr(ms, "list_maps") else []
     pts = []

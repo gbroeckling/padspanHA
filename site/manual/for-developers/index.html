@@ -220,10 +220,13 @@ held-out test run again; a walk's points are test spots too, so its score is its
 after). Asked again by the same user, the same answer with <code>again</code>. Refused before anything is written, the
 walk kept for another stop: <code>no_scan_world</code>, <code>not_placed</code>, <code>not_ready</code>, <code>backup_failed</code>. Also refused:
 <code>stopping</code>, <code>ended</code>, <code>not_found</code>.</li>
-<li>A pose's floor goes by the feet: the walk's carry height (<code>carry_m</code>) is measured where it starts, and a pose
-is off the scan's floor where its feet are nearer another floor's walking surface (the house's floor heights
-and each room's raise; a storey of the scan's walls where no floor is drawn). <code>floor_band_m</code> is that band for
-the feet in the scan's own room. <code>device_height_m</code> is over the floor of the room the point is in.</li>
+<li>A pose's floor goes by the feet: the walk's carry height (<code>carry_m</code>) is measured where the phone can be on no
+other floor, in the scan's own room between its floor and its top (its walls' top, or a floor drawn over it, such
+as a loft), never where the walk starts, which may be another floor or the stairs; with no pose there, the
+house's carry height. A pose is off the scan's floor where its feet are nearer another floor's walking surface
+(the house's floor heights and each room's raise; a storey of the scan's walls where no floor is drawn).
+<code>floor_band_m</code> is that band for the feet in the scan's own room. <code>device_height_m</code> is over the floor of the room
+the point is in.</li>
 <li>Only <code>walk_stop</code> saves. With no word from the app for <code>silent_s</code> (65 s: the app's own longest wait for an
 answer and for a reconnect), sampling pauses, keeping what it heard, and starts again with the next pose or
 <code>lost</code>. A walk is kept for its stop until <code>hold_s</code> (an hour) after the app was last heard; then it ends with

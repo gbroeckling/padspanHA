@@ -236,10 +236,13 @@ also für sich, nicht als Vorher und Nachher). Vom selben Benutzer noch einmal g
 <code>again</code>. Abgelehnt, bevor etwas geschrieben wird, und der Gang bleibt für einen weiteren Stopp: <code>no_scan_world</code>,
 <code>not_placed</code>, <code>not_ready</code>, <code>backup_failed</code>. Außerdem abgelehnt: <code>stopping</code>, <code>ended</code>, <code>not_found</code>.</li>
 <li>Das Stockwerk einer Pose richtet sich nach den Füßen: Die Tragehöhe des Gangs (<code>carry_m</code>) wird dort gemessen,
-wo er beginnt, und eine Pose ist nicht auf dem Stockwerk des Scans, wo ihre Füße der Gehfläche eines anderen
-Stockwerks näher sind (die Stockwerkshöhen des Hauses und die Anhebung jedes Raums; ein Geschoss in der Höhe
-der Wände des Scans, wo kein Stockwerk gezeichnet ist). <code>floor_band_m</code> ist dieser Bereich für die Füße im Raum
-des Scans. <code>device_height_m</code> gilt über dem Boden des Raums, in dem der Punkt liegt.</li>
+wo das Handy auf keinem anderen Stockwerk sein kann, im Raum des Scans zwischen seinem Boden und seiner Oberkante
+(der Oberkante seiner Wände oder einem darüber gezeichneten Stockwerk, etwa einer Galerie), nie dort, wo der Gang
+beginnt: Das kann ein anderes Stockwerk oder die Treppe sein; ohne Pose dort gilt die Tragehöhe des Hauses. Eine
+Pose ist nicht auf dem Stockwerk des Scans, wo ihre Füße der Gehfläche eines anderen Stockwerks näher sind (die
+Stockwerkshöhen des Hauses und die Anhebung jedes Raums; ein Geschoss in der Höhe der Wände des Scans, wo kein
+Stockwerk gezeichnet ist). <code>floor_band_m</code> ist dieser Bereich für die Füße im Raum des Scans. <code>device_height_m</code>
+gilt über dem Boden des Raums, in dem der Punkt liegt.</li>
 <li>Nur <code>walk_stop</code> speichert. Kommt von der App <code>silent_s</code> lang nichts (65 s: die längste Wartezeit der App auf
 eine Antwort und auf eine neue Verbindung), pausiert die Aufzeichnung, behält, was sie gehört hat, und läuft
 mit der nächsten Pose oder dem nächsten <code>lost</code> weiter. Ein Gang bleibt für seinen Stopp bis <code>hold_s</code> (eine
