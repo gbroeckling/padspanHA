@@ -3008,7 +3008,10 @@ def _build() -> Generator[Any, Any, dict]:
                 "connectable": rec.get("connectable"),
                 "prefix": prefix or None,
                 "prefix_count": prefix_counts.get(prefix, 0),
-                "identified": bool(pg["device"] or pg["all_linked"]),
+                # Found through a saved key (an IRK the owner gave PadSpan or Home Assistant):
+                # the key proves who it is, more surely than a device link by address. A
+                # bridge's guess is no identity (below).
+                "identified": True,
                 "linked_entities": sorted(pg["all_linked"]),
                 "device": pg["device"],
             }
@@ -5259,10 +5262,12 @@ async def ws_live_snapshot(hass: HomeAssistant, connection, msg) -> None:
             snap["vacuum"] = _vac
         # With two robots or more (robot_fleet.py), every robot's spot with its id and name; "vacuum" stays robot 1's
         # for older panels. One robot: no such key.
-        from .robot_fleet import snapshot_vacuums
+        from .robot_fleet import snapshot_vacuums, tag_robots
         _vacs = snapshot_vacuums(hass)
         if _vacs is not None:
             snap["vacuums"] = _vacs
+        # Each robot's own tag while it rides on it: drawn as the robot, not as a tag beside it.
+        tag_robots(hass, [_vac, *(_vacs or [])], (snap.get("objects") or {}).get("list"))
     except Exception:
         _quiet_error("snapshot:ws_vacuum")
         pass
