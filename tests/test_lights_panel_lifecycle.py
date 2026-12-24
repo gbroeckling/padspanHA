@@ -88,6 +88,8 @@ def test_the_subscription_survives_an_ha_restart(result) -> None:
     assert r["liveAfter"] == 1, f"not subscribed (or subscribed twice) after the restart: {r}"
     assert r["delivered"], f"a push after the restart never reached the panel: {r}"
     assert r["liveAfterDisconnect"] == 0 and r["readyListenersAfterDisconnect"] == 0, r
+    # When each temperature sensor last reported (sensor_reports.py) is kept the same way, and lands in the state.
+    assert r["reportsLiveBefore"] == 1 and r["reportsLiveAfter"] == 1 and r["reportsDelivered"], r
 
 
 def test_both_panels_subscribe_through_keep_subscribed() -> None:
@@ -98,6 +100,7 @@ def test_both_panels_subscribe_through_keep_subscribed() -> None:
     for name in ("panel.js", "lights_panel.js"):
         src = (_WWW / name).read_text(encoding="utf-8")
         assert "keepSubscribed(hass.connection," in src and "padspan_ha/motion_reconnects" in src, name
+        assert 'keepSubscribed(hass.connection, { type: "padspan_ha/sensor_reports" }' in src.replace("type:\"", "type: \""), name
         assert "subscribeMessage(" not in src, f"{name} subscribes without keepSubscribed"
 
 

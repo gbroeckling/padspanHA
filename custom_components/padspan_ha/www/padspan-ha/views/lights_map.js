@@ -19,7 +19,7 @@ const { assignLightCodes, resolveLightShape, LIGHT_SHAPES, LIGHT_TYPE_OVERRIDES,
         TEMP_BORDER, healthOf,
         AIR_QUALITY_CLASSES, AIR_BORDER, airQualityBadness, airQualityWord, isAirQualityEntity,
         classBorder, isControllable, hasFixedGlyph, isAtlasEntity, inWholeHousePresets, castsLight, deviceClassOf, emergencyWord, emergencyKind, openingOpen, coverPercent,
-        floodLatchActive, floodAlarming } =
+        floodLatchActive, floodAlarming, reportedAt, readingFresh } =
   await import(`./light_codes.js${new URL(import.meta.url).search}`);
 const { tierAtLeast, addonAllowed, addonGate, addonPrice, addonOfferSeen, ADDONS_URL, vacuumAllowed, placementTier, house3dTier, tipUsed } =
   await import(`./editions.js${new URL(import.meta.url).search}`);
@@ -3518,6 +3518,9 @@ function _realLastChanged(lc, r){
 // reconnects = the host's motion_reconnects subscription (motion_reconnects.py):
 // {entity_id: {at, last_changed}} for each motion sensor back from an offline
 // blip in the state it had before — see _realLastChanged.
+// reports = the host's sensor_reports subscription (sensor_reports.py):
+// {entity_id: ISO time} when each temperature or humidity sensor last reported,
+// for a reading that holds steady (light_codes.js readingFresh).
 /** gatherLights' devices without a Zigbee device's duplicate copy (zigbee_twins.js:
  *  the same unit in ZHA and Zigbee2MQTT, the Zigbee2MQTT one kept), unless that
  *  copy is in use (inUse(eid): placed, or linked to a wall): {lights, twins}.
@@ -3534,7 +3537,7 @@ export function withoutZigbeeDuplicates(lights, settings, inUse){
   for (const eid of used) { const w = TW.duplicateWarning(eid, settings, byEid); if (w) rows[eid] = w; }
   return { lights: lights.filter(l => ok.has(l.entity_id)), twins: { hidden: r.hidden, note: TW.hiddenNote(r.hidden, r.via), rows } };
 }
-export function gatherLights(states, areaMap, shapeOverrides, tier, platformMap, typeOverrides, pairMap, manufacturerMap, nowMs, historical = false, reconnects = null, linkedCovers = null){
+export function gatherLights(states, areaMap, shapeOverrides, tier, platformMap, typeOverrides, pairMap, manufacturerMap, nowMs, historical = false, reconnects = null, linkedCovers = null, reports = null){
   // tier: the tier, or {tier, addons} (the install's add-ons): the W- and P-series strips and the fixture shapes are
   // the light design tools (designUnlocked: Bright, Pro or Advanced smart lighting).
   const paid = designUnlocked(tier);
@@ -3609,10 +3612,10 @@ export function gatherLights(states, areaMap, shapeOverrides, tier, platformMap,
       // paired primary reads its OWN last_changed only — see the fold
       // comment above "state" for why the occupancy half is never
       // consulted, here or there.
-      // last_reported first (HA 2024.3+): a sensor that reports the same
-      // reading with the same attributes moves only that one, so a room
-      // holding 21.5° for an hour went to "–°" on last_updated alone.
-      last_changed:  eid.startsWith("sensor.") ? (states[eid].last_reported || states[eid].last_updated || null)
+      // When it last GAVE its reading (light_codes.js reportedAt): its state's
+      // last_reported (never in a browser's states) or last_updated, or the
+      // integration's report (`reports`, sensor_reports.py), the newest.
+      last_changed:  eid.startsWith("sensor.") ? reportedAt(states[eid], reports && reports[eid])
                      : eid.startsWith("binary_sensor.") || eid.startsWith("cover.") ? _realLastChanged(states[eid].last_changed, reconnects && reconnects[eid])
                      : null,
       // The reading itself, rounded — "inside is simply the temperature, 3

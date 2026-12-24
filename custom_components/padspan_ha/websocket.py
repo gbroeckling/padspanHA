@@ -542,6 +542,9 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     # A motion sensor's last real change across an offline blip (motion_reconnects.py).
     from .motion_reconnects import ws_motion_reconnects
     websocket_api.async_register_command(hass, ws_motion_reconnects)
+    # When each temperature and humidity sensor last reported, for a reading that holds steady (sensor_reports.py).
+    from .sensor_reports import ws_sensor_reports
+    websocket_api.async_register_command(hass, ws_sensor_reports)
     # Open screens: listed, reloaded and spoken to (screens.py, off by default).
     from .screens import register_ws as _screens_ws
     _screens_ws(hass)

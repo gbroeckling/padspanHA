@@ -1233,6 +1233,9 @@ HOUSE3D_ROBOT_EVENTS: frozenset[str] = frozenset(
 # find the card and set north there. Never a bearing, a place or a time.
 HOUSE3D_COMPASS_WORDS: tuple[str, ...] = ("opened", "north_saved", "copied", "go_ha", "go_bridge")
 HOUSE3D_COMPASS_EVENTS: frozenset[str] = frozenset(f"house3d_compass:{w}" for w in HOUSE3D_COMPASS_WORDS)
+# Going home by itself (2026-12-24, views/live_aboard_house.js REST_WORDS, the same words), once per page load: a wall's
+# bars, hidden by a pinch, shown again as the view flew back to its home view (bars_back). Never where.
+HOUSE3D_REST_WORDS: tuple[str, ...] = ("bars_back",)
 HOUSE3D_EVENTS: frozenset[str] = frozenset(
     {"house3d_opened", "house3d_wet_window", "house3d_loft_rail", "house3d_mezzanine", "house3d_wall_capped",
      # Furnish, from a phone's room scan (2026-11-16): a piece sized to the scan's, and a room filled with the scan's guess.
@@ -1250,7 +1253,12 @@ HOUSE3D_EVENTS: frozenset[str] = frozenset(
     | {f"house3d_walk:{w}" for w in HOUSE3D_WALK_WAYS}
     | HOUSE3D_ROBOT_EVENTS
     | HOUSE3D_COMPASS_EVENTS
+    | {f"house3d_rest:{w}" for w in HOUSE3D_REST_WORDS}
 )
+# A placed temperature or humidity reading shown only because its sensor reported though its number held
+# (2026-12-24, lights_panel.js; sensor_reports.py), once per page load: whether real houses' steady rooms keep their
+# number. Never which sensor, room or reading.
+READING_EVENTS: frozenset[str] = frozenset({"reading_reported:shown"})
 # Its photo step (ws_house3d_photo.py), counted by the server once per photo
 # sent: photo_read:ok, :no_ai_task (none chosen, gone, can't read pictures, or
 # Home Assistant older than 2025.8), :bad_answer (nothing usable in the
@@ -2491,7 +2499,8 @@ CLIENT_EVENTS: frozenset[str] = frozenset(
 #   house3d_context_restored        the 3D house got its graphics back after the browser took them,
 #                                   once per page load
 # The house3d_ words here are views/live_aboard_house.js GFX_EVENTS (held equal by tests/test_gfx_report_words.py).
-#   house3d_retry:<from>:<result>   each (capped) retry after context_lost, slow_gpu or load: ok, fail
+#   house3d_retry:<from>:<result>   each (capped) retry made by itself after context_lost, slow_gpu, load, and
+#                                   from 2026-12-24 error and no_webgl too: ok, fail
 #   house3d_frame:<ms>              the median frame of each drawing run of 30 frames or more: lt17,
 #                                   17_34, 34_67, 67up ms
 #   house3d_quality:<w>             what Auto chose, once per page load: high_fast (frames of 20 ms or
@@ -2502,7 +2511,7 @@ CLIENT_EVENTS: frozenset[str] = frozenset(
 OVERVIEW_LIVE_FORMS: tuple[str, ...] = ("house", "flat", "room_grid", "purelive")
 ATLAS_POLL_LOOKS: tuple[str, ...] = ("flat", "3d")
 ATLAS_POLL_MS: tuple[str, ...] = ("lt20", "20_50", "50_100", "100up")
-HOUSE3D_RETRY_FROM: tuple[str, ...] = ("context_lost", "slow_gpu", "load")
+HOUSE3D_RETRY_FROM: tuple[str, ...] = ("context_lost", "slow_gpu", "load", "error", "no_webgl")
 HOUSE3D_RETRY_RESULTS: tuple[str, ...] = ("ok", "fail")
 HOUSE3D_FRAME_MS: tuple[str, ...] = ("lt17", "17_34", "34_67", "67up")
 HOUSE3D_QUALITY: tuple[str, ...] = ("high_fast", "high", "low", "flat")
@@ -2986,7 +2995,7 @@ def enabled(hass: HomeAssistant) -> bool:
 def event_allowed(name: str) -> bool:
     return (name in EVENTS or name in TAB_EVENTS or name in UI_ERRORS or ui_error_at_allowed(name) or name in OFFER_EVENTS
             or name in ROBOT_ATLAS_EVENTS
-            or name in WEATHER_EVENTS or name in HOUSE3D_EVENTS or name in PHOTO_EVENTS or name in STAIR_EVENTS
+            or name in WEATHER_EVENTS or name in HOUSE3D_EVENTS or name in PHOTO_EVENTS or name in STAIR_EVENTS or name in READING_EVENTS
             or name in PLAN_AI_EVENTS or name in AI_USAGE_EVENTS or name in PLAN_BUILD_EVENTS
             or name in CLIENT_EVENTS or name in GFX_FIX_EVENTS or name in SCREEN_EVENTS or name in OVERVIEW_EVENTS or name in TIP_EVENTS
             or name in CAL_RESULTS_EVENTS or name in RADIO_VERIFY_EVENTS or name in SETUP_EVENTS or name in OPEN_EDGE_EVENTS or name in PLANS_TOOL_EVENTS

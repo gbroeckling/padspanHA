@@ -265,7 +265,7 @@ if (Cls) {
     hass.states = { ...STATES, [eid]: ST(eid, "off", { device_class: "motion" }, 30_000) };
     let push = null;
     hass.connection = { subscribeEvents: async () => () => {}, addEventListener() {}, removeEventListener() {},
-      subscribeMessage: async (cb, msg) => { push = cb; blip.subscribed = msg; return () => {}; } };
+      subscribeMessage: async (cb, msg) => { if (msg.type === "padspan_ha/motion_reconnects") { push = cb; blip.subscribed = msg; } return () => {}; } };
     const el = new Cls();
     el.connectedCallback();
     el.hass = hass;
@@ -286,7 +286,8 @@ if (Cls) {
 // registered its commands, so the first re-subscribe is refused. Once PadSpan
 // is up, the subscription must be live again — once — and pushes must land.
 const restart = { liveBefore: null, liveWhileLoading: null, liveAfter: null, delivered: null,
-  liveAfterDisconnect: null, readyListenersAfterDisconnect: null, wire: null };
+  liveAfterDisconnect: null, readyListenersAfterDisconnect: null, wire: null,
+  reportsLiveBefore: null, reportsLiveAfter: null, reportsDelivered: null };
 if (Cls) {
   try {
     const conn = fakeConnection();
@@ -297,17 +298,21 @@ if (Cls) {
     el.connectedCallback();
     el.hass = hass;
     await el._boot(); await flush();
-    restart.liveBefore = conn.live;
+    restart.liveBefore = conn.liveOf("padspan_ha/motion_reconnects");
+    restart.reportsLiveBefore = conn.liveOf("padspan_ha/sensor_reports");
     conn.padspanLoaded = false;
     await conn.restart(); await flush();
     restart.liveWhileLoading = conn.live;
     conn.padspanLoaded = true;
     el.hass = { ...hass };                      // HA hands the panel a fresh hass, same connection
     await flush(); await flush();
-    restart.liveAfter = conn.live;
+    restart.liveAfter = conn.liveOf("padspan_ha/motion_reconnects");
+    restart.reportsLiveAfter = conn.liveOf("padspan_ha/sensor_reports");
     el.state._motionReconnects = "untouched";
     conn.push("padspan_ha/motion_reconnects", { "binary_sensor.hall_motion": { at: "a", last_changed: "b" } });
     restart.delivered = el.state._motionReconnects !== "untouched";
+    conn.push("padspan_ha/sensor_reports", { "sensor.hall_temp": "2026-12-24T10:00:00+00:00" });
+    restart.reportsDelivered = !!(el.state._sensorReports && el.state._sensorReports["sensor.hall_temp"]);
     el.disconnectedCallback();
     await flush();
     restart.liveAfterDisconnect = conn.live;
