@@ -1089,6 +1089,28 @@ def small_rooms_section(reports: list[dict]) -> list[str]:
 _RIPPLE_LINKS = ("pairs", "drawn", "near", "unplaced", "floors", "together")
 
 
+# The Atlas page's rail and type filter (telemetry.py ATLAS_RAIL_EVENTS, UI review 2026-12-24; held equal by
+# tests/test_atlas_readable.py), each with the words of its line here.
+_ATLAS_RAIL = (("atlas_rail:layers", "☰ Filter drawer opened"), ("atlas_rail:presets", "★ Presets drawer opened"),
+               ("atlas_rail:view", "⚙ View drawer opened"), ("atlas_filter:clear", "\"Showing: … only\" ✕ pressed"),
+               ("atlas_filter:dimmed_tap", "a tap on a dimmed device"), ("atlas_zoom:wheel", "wheel zoom used (page loads)"))
+
+
+def atlas_rail_section(reports: list[dict]) -> list[str]:
+    """The Atlas page's rail over the window: which drawer people open, the "Showing: … only" sign's ✕, taps on devices
+    the type filter dims and the mouse wheel's zoom; events and installs, the words not seen left out."""
+    use: Counter = Counter()
+    who: dict[str, set] = defaultdict(set)
+    keys = {k for k, _ in _ATLAS_RAIL}
+    for r in reports:
+        for k, v in (r.get("usage") or {}).items():
+            if k in keys:
+                use[k] += int(v or 0)
+                who[k].add(r.get("install_id"))
+    return ["Atlas rail, type filter and wheel zoom (events; installs)"] + (
+        [f"  {w:<34} {use[k]:>7}  {len(who[k]):>4} installs" for k, w in _ATLAS_RAIL if use[k]] or ["  none reported"])
+
+
 def ripple_links_section(latest: dict[str, dict]) -> list[str]:
     """Ripple's links, latest report per install: the installs with Ripple, those reading it, the line ticked, and
     each link count summed over the installs that read it."""
@@ -2017,6 +2039,9 @@ def main() -> int:
         print(line)
     print()
     for line in small_rooms_section(reports):
+        print(line)
+    print()
+    for line in atlas_rail_section(reports):
         print(line)
     print()
     for line in ripple_links_section(latest):

@@ -36,7 +36,7 @@ def run():
     return json.loads(r.stdout.strip().splitlines()[-1])
 
 
-@pytest.mark.parametrize("case", ["escape", "tab", "back", "gone", "pressed", "atlas", "modal"])
+@pytest.mark.parametrize("case", ["escape", "tab", "back", "gone", "pressed", "atlas", "modal", "close", "home"])
 def test_dialog_keys(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1)[:4000]
 

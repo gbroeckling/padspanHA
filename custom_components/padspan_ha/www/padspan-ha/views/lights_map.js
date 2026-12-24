@@ -1613,7 +1613,7 @@ export function wireUseSurface(isoDiv, api){
     const what = typeof isoDiv._psDimmedWord === "function" ? isoDiv._psDimmedWord() : null;
     if (!what || typeof api.toast !== "function") return;
     const near = (g) => { const r = g.getBoundingClientRect(); return e.clientX >= r.left - 4 && e.clientX <= r.right + 4 && e.clientY >= r.top - 4 && e.clientY <= r.bottom + 4; };
-    if (![...q('.lhex[pointer-events="none"]')].some(near)) return;
+    if (![...q(".lhex")].some(g => g.getAttribute("pointer-events") === "none" && near(g))) return;
     api.toast(t("Only {what} takes taps now: the rest is dimmed.", { what }));
     if (typeof isoDiv._psCount === "function") isoDiv._psCount("atlas_filter:dimmed_tap");
   });

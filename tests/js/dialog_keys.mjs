@@ -446,5 +446,94 @@ await tryCase("modal", async () => {
   check("modal", K.held() === 0, K.held());
 });
 
+// ── one close for every card the Atlas opens (UI review 2026-12-24) ──────────
+// close   each card and sheet has the same ✕ (dialog_keys.js closeButton: "Close" for screen readers and as its tip),
+//         is a .ps-card, and closes on a tap outside: pressed and let go on its backdrop, never on a click alone (the
+//         release of the hold that opened it); Escape closes it and the focus goes back (atlas, above)
+// home    on the Atlas page a card goes into its card layer ([data-ps-cards], inside the wall's scale, turn and full
+//         screen), touch-sized there when the page is touched; a cap in the screen's units is divided by the wall's
+//         scale; anywhere else on the body
+const TELL = await import(pathToFileURL(join(WWW, "views", "tell.js")).href);
+const RC = await import(pathToFileURL(join(WWW, "views", "robovac_card.js")).href);
+const cardOf = (top) => top && (top.classList && top.classList.contains("ps-card") ? top : top._all().find((n) => n.classList && n.classList.contains("ps-card")));
+const xOf = (box) => box && box._all().find((n) => n.classList && n.classList.contains("ps-x"));
+async function closes(what, open, close) {
+  reset();
+  const opener = mk("button", {}, what);
+  document.body.appendChild(opener);
+  opener.focus();
+  open();
+  await flush(2);
+  const top = overlays().slice(-1)[0];
+  const box = cardOf(top), x = xOf(box);
+  check("close", !!box && !!x && x.getAttribute("aria-label") === "Close" && x.title === "Close" && x.textContent === "✕",
+    { what, box: !!box, x: x && [x.getAttribute("aria-label"), x.title, x.textContent] });
+  if (!box) return;
+  const ev = (type) => ({ type, target: top, stopPropagation() {}, preventDefault() {} });
+  // The click that ends the hold which opened it: no press on the backdrop before it.
+  top.dispatchEvent(ev("click"));
+  await flush(1);
+  const stays = overlays().includes(top);
+  top.dispatchEvent(ev("pointerdown"));
+  top.dispatchEvent(ev("click"));
+  await flush(2);
+  check("close", stays && !overlays().includes(top) && focused() === opener, { what, stays, gone: !overlays().includes(top), at: focused().textContent });
+  if (close) close();
+}
+await tryCase("close", async () => {
+  await closes("room sheet", () => LM.openAggregateSheet({ floodLatches: {}, doorInvertByEid: {}, controlsFor: () => null, toggle: async () => true },
+    { title: "Kitchen", sub: "Lights 1/1", items: [], actions: [] }));
+  await closes("light card", () => LM.openControlCard(hass, "light.kitchen", {}));
+  await closes("door card", () => LM.openBarrierCard(hass, { name: "Garage door", linked_entity_id: "binary_sensor.garage_door" }, {}));
+  await closes("activity", () => { LM.openActivityCalendar(hass, "binary_sensor.bath_motion"); });
+  await closes("announce", () => TELL.openAnnounce({ ws: () => new Promise(() => {}), toast() {}, errorText: String, hass: () => null }, "Kitchen"), () => TELL.closeTell());
+  await closes("tell", () => TELL.openTell({ ws: () => new Promise(() => {}), toast() {}, errorText: String }, "person.alex"), () => TELL.closeTell());
+  await closes("robovac", () => RC.openRobovacCard({ hass: { ...hass, user: { is_admin: false }, callWS: () => new Promise(() => {}) }, toast() {}, cards: K }, { lines: [] }),
+    () => RC.closeRobovacCard());
+  // A person's card floats by what was tapped: the same ✕; the next press anywhere else closes it.
+  reset();
+  const dot = mk("button", { "data-live-key": "sam" }, "S");
+  document.body.appendChild(dot);
+  dot.focus();
+  const pc = AB.showCard({ title: "Sam", lines: ["In Kitchen"] }, null, document.body, "sam");
+  const x = xOf(pc);
+  check("close", !!x && pc.classList.contains("ps-card") && x.getAttribute("aria-label") === "Close", "person card");
+  for (const l of winL.filter((l) => l.t === "pointerdown" && l.cap)) l.fn({ type: "pointerdown", target: document.body, composedPath: () => [document.body] });
+  check("close", !AB.cardOpen() && focused() === dot, { open: AB.cardOpen(), at: focused().textContent });
+});
+
+await tryCase("home", async () => {
+  reset();
+  // The Atlas page: its element, its shadow root (a fragment whose host it is), and the card layer in it with its own.
+  Object.defineProperty(proto, "isConnected", { configurable: true, get() { let n = this; while (n.parentNode || n.host) n = n.parentNode || n.host; return n === document; } });
+  const page = mk("padspan-lights-app", { "data-touch": "" });
+  const root = document.createDocumentFragment();
+  root.host = page;
+  const layer = mk("div", { "data-ps-cards": "" });
+  layer.shadowRoot = document.createDocumentFragment();
+  layer.shadowRoot.host = layer;
+  const opener = mk("button", {}, "Kitchen");
+  root.appendChild(layer); root.appendChild(opener);
+  document.body.appendChild(page);
+  check("home", K.cardHome(opener) === layer.shadowRoot && K.cardHome(root) === layer.shadowRoot && K.cardHome(document.body) === document.body,
+    "the page's layer, else the body");
+  const overlay = mk("div"), box = mk("div");
+  box.style.maxHeight = "78vh";
+  overlay.appendChild(box);
+  let shut = 0;
+  const release = K.showCard(box, { overlay, close: () => { shut++; overlay.remove(); release(); }, from: opener });
+  check("home", overlay.parentNode === layer.shadowRoot && box.classList.contains("ps-card") && box.classList.contains("ps-touch")
+    && box.style.maxHeight === "calc(78vh / var(--wall-ui, 1))" && !!layer.shadowRoot.querySelector("style"),
+    { in: overlay.parentNode === layer.shadowRoot, cls: box.className, mh: box.style.maxHeight });
+  const css = (layer.shadowRoot.querySelector("style") || {}).textContent || "";
+  check("home", /\.ps-card\{zoom:var\(--wall-ui,1\)\}/.test(css) && /\.ps-card\.ps-touch :is\(button[^}]*min-height:44px!important;min-width:44px!important/.test(css)
+    && /\.ps-card\.ps-touch \.ps-x\{width:44px;height:44px\}/.test(css), css.slice(0, 300));
+  overlay.dispatchEvent({ type: "pointerdown", target: overlay });
+  overlay.dispatchEvent({ type: "click", target: overlay });
+  check("home", shut === 1 && !overlay.parentNode, { shut });
+  Object.defineProperty(proto, "isConnected", { configurable: true, get() { return topOf(this) === document; } });
+  page.remove();
+});
+
 console.log(JSON.stringify({ cases, failures }));
 process.exit(0);

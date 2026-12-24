@@ -1477,9 +1477,9 @@ input.lv-preset-name:focus{border-color:rgba(196,181,253,.7);outline:none}
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:rgba(255,255,255,.03);
   border:1px solid rgba(120,190,155,.18);color:rgba(226,240,232,.65);font-size:15px;line-height:1;cursor:pointer}
 .lv-railicon{font-size:15px;line-height:1}
-/* Its word: always shown, wrapped at its spaces ("Live Aboard"), never under 12 px where the screen is touched. */
+/* Its word: always shown, wrapped at its spaces only ("Live Aboard"), never under 12 px where the screen is touched. */
 .lv-railword{display:block;max-width:100%;font-size:10px;font-weight:600;line-height:1.15;letter-spacing:0;text-align:center;
-  white-space:normal;overflow-wrap:anywhere;hyphens:auto}
+  white-space:normal;overflow-wrap:normal}
 :host([data-touch]) .lv-railbtn{min-height:48px}
 :host([data-touch]) .lv-railword{font-size:12px}
 :host([data-touch]) .lv-railicon{font-size:17px}
@@ -1504,7 +1504,7 @@ input.lv-preset-name:focus{border-color:rgba(196,181,253,.7);outline:none}
     flex-direction:row;padding:0 2px;border-right:none;border-bottom:1px solid rgba(120,190,155,.18);overflow-x:auto;overflow-y:hidden}
   /* In the row each button is as wide as its word, the word under its icon ("Live Aboard" on two lines). */
   .lv-mapcard.lv-display:not(.lv-wall) > .lv-rail:not(.hidden) > .lv-railbtn{width:auto;min-width:44px;padding:3px 2px}
-  .lv-mapcard.lv-display:not(.lv-wall) > .lv-rail:not(.hidden) .lv-railword{width:min-content;max-width:none;overflow-wrap:normal;word-break:normal;hyphens:manual;letter-spacing:-.01em}
+  .lv-mapcard.lv-display:not(.lv-wall) > .lv-rail:not(.hidden) .lv-railword{width:min-content;max-width:none;letter-spacing:-.01em}
   .lv-mapcard.lv-display:not(.lv-wall) > .lv-rail:not(.hidden) > :last-child{order:100;margin-left:auto}
   .lv-mapcard.lv-display:not(.lv-wall) > .lv-stage{width:100%;margin-left:0;padding:4px}
   .lv-mapcard.lv-display:not(.lv-wall) > .lv-legend{margin-left:0}

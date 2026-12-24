@@ -206,5 +206,9 @@
 "Revert": "Zurücksetzen",
 "Show": "Zeigen",
 "Hide": "Ausblenden",
-"Live Aboard: your house in 3D, to turn, pan and zoom": "Live Aboard: dein Haus in 3D, zum Drehen, Verschieben und Zoomen"
+"Live Aboard: your house in 3D, to turn, pan and zoom": "Live Aboard: dein Haus in 3D, zum Drehen, Verschieben und Zoomen",
+"Filter": "Filtern",
+"View": "Ansicht",
+"Showing: {what} only": "Nur „{what}“ wird gezeigt",
+"Show all": "Alle zeigen"
 }
