@@ -1235,17 +1235,18 @@ export function createTrackedLayer(ctx){
       return { k: ctx.uiScale ? ctx.uiScale() : 1, items: out, widthOf: pillWidth, lay };
     },
     /** The words showing: the names of tags and soft markers, a group's chip and its words, an opened group's
-     *  members round it (name: true, all of them: the placer's own). */
+     *  members round it (name: true, all of them: the placer's own; dot: true, a chip or a member's dot, a marker
+     *  standing where they are, not a name). */
     texts(){
       const out = [];
       for (const I of items.values()) {
         if (!named(I) || !I.name.sp.visible) continue;
         out.push({ sprite: I.name.sp, tw: 1, th: 46 / 48, owner: I.key, id: `tag ${I.name.text}`, name: true });
-        if (I.ring && I.ring.sp.visible) out.push({ sprite: I.ring.sp, tw: 1, th: 1, owner: I.key, id: `dot ${I.name.text}`, name: true });
+        if (I.ring && I.ring.sp.visible) out.push({ sprite: I.ring.sp, tw: 1, th: 1, owner: I.key, id: `dot ${I.name.text}`, name: true, dot: true });
       }
       for (const C of chips.values()) {
         if (!C.round.sp.visible) continue;
-        out.push({ sprite: C.round.sp, tw: C.round.r / C.round.R, th: C.round.r / C.round.R, owner: C.host.key, id: `group ${C.key}`, name: true });
+        out.push({ sprite: C.round.sp, tw: C.round.r / C.round.R, th: C.round.r / C.round.R, owner: C.host.key, id: `group ${C.key}`, name: true, dot: true });
         if (C.label && C.label.sp.visible) out.push({ sprite: C.label.sp, tw: 1, th: 46 / 48, owner: C.host.key, id: `group ${C.label.text}`, name: true });
       }
       return out;

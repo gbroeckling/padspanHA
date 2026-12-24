@@ -469,8 +469,9 @@ export function createRaisedLayer(ctx){
       }));
       // The tracked things' names (layoutNames): on each other, on anything else that shows, past the view's edge.
       const texts = ctx.texts(), box = (t) => ({ ...spriteBox(_v, t.sprite, c, W, H, t.tw, t.th), id: t.id });
-      const pills = texts.filter(t => t.name).map(box);
-      const others = [...texts.filter(t => !t.name).map(box), ...coversNow().map((o, i) => ({ ...o, id: o.id || `control ${i}` })),
+      // (A group's chip and an opened group's dots are markers where they stand, as a tag's dot is: names keep off them.)
+      const pills = texts.filter(t => t.name && !t.dot).map(box);
+      const others = [...texts.filter(t => !t.name || t.dot).map(box), ...coversNow().map((o, i) => ({ ...o, id: o.id || `control ${i}` })),
                       ...lineBoxes(items, c, W, H).map(o => ({ ...o, id: "marker or its line" }))];
       const np = [];
       pills.forEach((A, i) => {
