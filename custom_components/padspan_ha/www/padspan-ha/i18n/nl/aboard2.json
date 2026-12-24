@@ -10,5 +10,7 @@
 "Turned off: {name}": "Uitgezet: {name}",
 "Calibration could not be backed up, so nothing was added.": "Er kon geen back-up van de kalibratie worden gemaakt, dus er is niets toegevoegd.",
 "Ripple's radio links": "Ripples radioverbindingen",
-"A line on the map between the two switches of each Ripple link, bright while it senses motion; dashed where a switch isn't placed and stands at a point inside its room": "Een lijn op de kaart tussen de twee schakelaars van elke Ripple-verbinding, fel zolang ze beweging ziet; gestreept waar een schakelaar niet geplaatst is en op een punt binnen zijn kamer staat"
+"A line on the map between the two switches of each Ripple link, bright while it senses motion; dashed where a switch isn't placed and stands at a point inside its room": "Een lijn op de kaart tussen de twee schakelaars van elke Ripple-verbinding, fel zolang ze beweging ziet; gestreept waar een schakelaar niet geplaatst is en op een punt binnen zijn kamer staat",
+"{n} beacons too close to show apart: {names}. Tap to show each one, or zoom in.": "{n} bakens te dicht bij elkaar om apart te tonen: {names}. Tik om elk te tonen, of zoom in.",
+"Tap to put them back together": "Tik om ze weer samen te voegen"
 }
