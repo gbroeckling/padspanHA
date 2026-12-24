@@ -11776,19 +11776,16 @@ function _lightsTab(ctx, maps, active) {
     // HA permissions, not a new server-side service-calling command. The bar
     // captures Set from the lights this map drew (lightsByEid) as they are at
     // the press (liveStates), changes one preset or look in the list as the
-    // server holds it (presetCall: preset_save / preset_delete, the answer
-    // returned, a refusal thrown) and says what it answered.
+    // server holds it (presetCall only sends preset_save / preset_delete:
+    // the answer returned, a refusal thrown) and says what it answered. An
+    // answer carrying the settings is this page's from then on, and only that
+    // draws the tab again (presetsStored): after a refusal the bar, the typed
+    // name and its "Yes, replace it" stay as they are.
     wholeHousePresets: Array.isArray(ctx.state.settings?.whole_house_presets)
       ? ctx.state.settings.whole_house_presets : [],
     liveStates: ctx.liveStates || (() => ctx.hass?.states || {}),
-    presetCall: async (msg) => {
-      try {
-        const { type, ...rest } = msg;
-        const res = await ctx.actions.wsCall(type, rest);
-        if (res && res.settings) ctx.state.settings = res.settings;
-        return res;
-      } finally { ctx.actions.renderRooms(); }
-    },
+    presetCall: (msg) => { const { type, ...rest } = msg; return ctx.actions.wsCall(type, rest); },
+    presetsStored: (s) => { ctx.state.settings = s; ctx.actions.renderRooms(); },
     onWholeHouseApply: async (preset) => (ctx.hass ? applyWholeHouse(ctx.hass, preset) : null),
     // Vacation Mode (2026-09-21) — the "permanent option" in the
     // Whole House Presets list. Admin-only server-side (vacation_mode_

@@ -218,5 +218,6 @@
 "Nothing saved: no light or fan could be read right now": "Nichts gespeichert: gerade ließ sich kein Licht und kein Ventilator lesen",
 "Yes, reset it for every screen": "Ja, für jeden Bildschirm zurücksetzen",
 "Saving…": "Wird gespeichert…",
-"Yes, replace it ({n} unavailable)": "Ja, ersetzen ({n} nicht verfügbar)"
+"Yes, replace it ({n} unavailable)": "Ja, ersetzen ({n} nicht verfügbar)",
+"Set ✓ — saved the first {n} of {of} devices": "Gesetzt ✓ — die ersten {n} von {of} Geräten gespeichert"
 }

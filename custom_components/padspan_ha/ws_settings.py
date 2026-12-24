@@ -584,7 +584,8 @@ _PRESET_RESERVED = "__vacation__"
         "type": "padspan_ha/preset_save",
         vol.Required("kind"): vol.In(tuple(_PRESET_KINDS)),
         vol.Required("name"): vol.All(str, vol.Length(max=200)),
-        vol.Optional("entities"): vol.All(dict, shallow, vol.Length(max=_WHP_MAX_ENTITIES)),   # a Whole house preset
+        # A Whole house preset: any size here; the sanitizer keeps the first _WHP_MAX_ENTITIES, as for settings_set.
+        vol.Optional("entities"): _MAP,
         vol.Optional("values"): _MAP,                                                          # a look
         vol.Optional("replace", default=False): bool,
     }
@@ -618,7 +619,12 @@ async def ws_preset_save(hass: HomeAssistant, connection, msg) -> None:
         return
     await st.async_set(**{key: [p for p in held if p.get("name") != name] + one})
     _invalidate_snapshot_cache(hass)
-    connection.send_result(msg["id"], {"settings": _get_settings(hass, connection)})
+    answer: dict[str, Any] = {"settings": _get_settings(hass, connection)}
+    # More lights and fans than a preset keeps: the answer says how many were kept of how many, for the bar to say.
+    sent_n = len(msg.get("entities") or {})
+    if msg["kind"] == "whole_house" and sent_n > _WHP_MAX_ENTITIES:
+        answer["trimmed"] = {"kept": len(one[0]["entities"]), "of": sent_n}
+    connection.send_result(msg["id"], answer)
 
 
 @websocket_api.websocket_command(

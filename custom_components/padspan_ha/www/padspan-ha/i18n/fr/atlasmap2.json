@@ -12,5 +12,6 @@
 "Nothing saved: no light or fan could be read right now": "Rien d’enregistré : aucune lampe ni aucun ventilateur n’a pu être lu pour l’instant",
 "Yes, reset it for every screen": "Oui, réinitialiser pour chaque écran",
 "Saving…": "Enregistrement…",
-"Yes, replace it ({n} unavailable)": "Oui, le remplacer ({n} indisponibles)"
+"Yes, replace it ({n} unavailable)": "Oui, le remplacer ({n} indisponibles)",
+"Set ✓ — saved the first {n} of {of} devices": "Réglé ✓ — les {n} premiers des {of} appareils enregistrés"
 }

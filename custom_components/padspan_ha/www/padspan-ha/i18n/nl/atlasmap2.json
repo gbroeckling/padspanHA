@@ -12,5 +12,6 @@
 "Nothing saved: no light or fan could be read right now": "Niets opgeslagen: er kon nu geen lamp of ventilator worden gelezen",
 "Yes, reset it for every screen": "Ja, voor elk scherm terugzetten",
 "Saving…": "Opslaan…",
-"Yes, replace it ({n} unavailable)": "Ja, vervangen ({n} niet beschikbaar)"
+"Yes, replace it ({n} unavailable)": "Ja, vervangen ({n} niet beschikbaar)",
+"Set ✓ — saved the first {n} of {of} devices": "Ingesteld ✓ — de eerste {n} van {of} apparaten opgeslagen"
 }

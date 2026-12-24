@@ -141,3 +141,20 @@ def test_settings_set_takes_the_whole_list_as_before():
     h, d = _house([_p("First")])
     _call(WS.ws_settings_set, h, whole_house_presets=[_p(f"P{i}") for i in range(25)])
     assert [p["name"] for p in d["whole_house_presets"]] == [f"P{i}" for i in range(5, 25)]
+
+
+def test_a_house_with_more_lights_than_a_preset_keeps_saves_the_first_300_and_says_so():
+    """The review's B-R2: the command declared 300 entries at most, so a house with more could never Set; settings_set
+    kept the first 300. Now the message is taken, the one sanitizer keeps the first 300, and the answer says so."""
+    import voluptuous as vol
+    many = {f"light.l{i:03d}": {"state": "on"} for i in range(400)}
+    schema = vol.Schema({vol.Required("id"): int, **WS.ws_preset_save.ws_schema})
+    schema({"id": 1, "type": "padspan_ha/preset_save", "kind": "whole_house", "name": "Big", "entities": many})
+    h, d = _house()
+    c = _call(WS.ws_preset_save, h, kind="whole_house", name="Big", entities=many)
+    assert _err(c) is None
+    kept = d["whole_house_presets"][0]["entities"]
+    assert list(kept) == list(many)[:WS._WHP_MAX_ENTITIES] == list(WS._sanitize_whole_house_presets([{"name": "Big", "entities": many}])[0]["entities"])
+    assert c.send_result.call_args.args[1]["trimmed"] == {"kept": 300, "of": 400}
+    c = _call(WS.ws_preset_save, h, kind="whole_house", name="Small", entities=_ON)
+    assert "trimmed" not in c.send_result.call_args.args[1]

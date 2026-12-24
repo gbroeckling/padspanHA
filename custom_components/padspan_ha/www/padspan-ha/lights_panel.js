@@ -1664,18 +1664,16 @@ class PadSpanLightsApp extends HTMLElement {
       // wall kiosk without opening the full builder. The bar captures Set
       // from the lights this map drew (lightsByEid) as they are at the press
       // (liveStates), changes one preset in the list as the server holds it
-      // (presetCall: preset_save / preset_delete) and says what it answered.
+      // (presetCall only sends preset_save / preset_delete) and says what it
+      // answered; an answer carrying the list is this page's list from then
+      // on, and only that draws the page again (presetsStored).
       wholeHousePresets: this.state._wholeHousePresets || [],
       liveStates: ()=>this._hass?.states || {},
-      presetCall: async (msg) => {
-        const res = await this._ws(msg);
-        const s = res?.settings;
-        if (s) {
-          if (Array.isArray(s.whole_house_presets)) this.state._wholeHousePresets = s.whole_house_presets;
-          if (Array.isArray(s.lights_showcase_presets)) this.state._showcasePresets = s.lights_showcase_presets;
-          this._render();
-        }
-        return res;
+      presetCall: (msg) => this._ws(msg),
+      presetsStored: (s) => {
+        if (Array.isArray(s.whole_house_presets)) this.state._wholeHousePresets = s.whole_house_presets;
+        if (Array.isArray(s.lights_showcase_presets)) this.state._showcasePresets = s.lights_showcase_presets;
+        this._render();
       },
       onWholeHouseApply: async (preset) => (this._hass ? applyWholeHouse(this._hass, preset) : null),
       // Vacation Mode's own "permanent option" — quick-apply from the

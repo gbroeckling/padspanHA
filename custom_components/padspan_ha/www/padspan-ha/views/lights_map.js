@@ -4240,14 +4240,16 @@ async function barWait(say, run){
 
 /** One press from a preset bar to the server: the host's call (it sends `msg` and returns the answer, or throws the
  *  refusal), then whether the answer's settings hold what was meant (kept). A refused or failed call changed nothing.
- *  { stored: true, settings } or { stored: false, why, code } (code: the refusal's, e.g. preset_exists). */
+ *  { stored: true, settings, trimmed } or { stored: false, why, code, settings } (code: the refusal's, e.g.
+ *  preset_exists; settings: what the server holds, when its answer carried them; trimmed: {kept, of}, when it kept
+ *  only the first lights a preset holds). */
 export async function presetStore(say, call, msg, kept){
   let reply;
   try { reply = await barWait(say, () => call(msg)); }
   catch (e) { return { stored: false, why: errorText(e), code: e && e.code }; }
   const s = reply && reply.settings;
-  if (s && kept(s)) return { stored: true, settings: s };
-  return { stored: false, why: t("the server did not take the change") };
+  if (s && kept(s)) return { stored: true, settings: s, trimmed: reply.trimmed || null };
+  return { stored: false, why: t("the server did not take the change"), settings: s || null };
 }
 
 /** A preset bar's status line and its press in flight, kept on the view: a save draws the page again and a new card,
@@ -6053,6 +6055,13 @@ export function buildLightsMapCard(hostIn){
   // A preset bar's press that was not done: said with its reason, long enough to read, and counted for the opt-in
   // report (through the host's telemetry, as the scene row's counts: closed words, never a name).
   const barRefused = (say, what, text) => { sceneCount(`preset_bar:refused:${what}`); say(text, 9000); };
+  // A bar's Set, Save current or Delete through the host (host.presetCall only sends it): one rule for both pages. The
+  // host takes the server's list and draws the page again only from an answer that carries it (host.presetsStored);
+  // a refusal draws nothing, so the bar, the typed name and an armed "Yes, replace it" stay as they are.
+  const presetVia = (status, msg, kept) => status.run(() => presetStore(status.say, host.presetCall, msg, kept)).then((r) => {
+    if (r.settings && typeof host.presetsStored === "function") host.presetsStored(r.settings);
+    return r;
+  });
   const presetBars = [];
   if (host.showcase && (host.lookValues || host.onApplyPreset)) {
     const presets = host.showcasePresets || [];
@@ -6113,9 +6122,9 @@ export function buildLightsMapCard(hostIn){
           if (!lookSaveAsk.ask(name, t("Yes, replace it"))) return;
           replace = true;
         }
-        const r = await presetStatus.run(() => presetStore(flashPreset, host.presetCall,
+        const r = await presetVia(presetStatus,
           { type: "padspan_ha/preset_save", kind: "look", name, values: host.lookValues(), replace },
-          (st) => (st.lights_showcase_presets || []).some((x) => x && x.name === name)));
+          (st) => (st.lights_showcase_presets || []).some((x) => x && x.name === name));
         if (r.code === "preset_exists") { lookSaveAsk.ask(name, t("Yes, replace it")); flashPreset(r.why, 9000); return; }
         if (!r.stored) { barRefused(flashPreset, "look_save", t("Not saved: {why}", { why: r.why })); return; }
         nameInput.value = "";
@@ -6131,9 +6140,9 @@ export function buildLightsMapCard(hostIn){
         if (!presetSel.value || presetStatus.busy()) return;
         const name = presetSel.value;
         if (!delAsk.ask(name, t("Yes, delete it"))) return;
-        const r = await presetStatus.run(() => presetStore(flashPreset, host.presetCall,
+        const r = await presetVia(presetStatus,
           { type: "padspan_ha/preset_delete", kind: "look", name },
-          (st) => Array.isArray(st.lights_showcase_presets) && !st.lights_showcase_presets.some((x) => x && x.name === name)));
+          (st) => Array.isArray(st.lights_showcase_presets) && !st.lights_showcase_presets.some((x) => x && x.name === name));
         if (r.stored) flashPreset(t("Deleted"));
         else barRefused(flashPreset, "look_delete", t("Not deleted: {why}", { why: r.why }));
       });
@@ -6244,15 +6253,18 @@ export function buildLightsMapCard(hostIn){
         }
         // The card the save draws next types no name in again (the scene row's ✎ left it on the view).
         view.whPick = null;
-        const r = await whStatus.run(() => presetStore(whFlash, host.presetCall,
+        const r = await presetVia(whStatus,
           { type: "padspan_ha/preset_save", kind: "whole_house", name, entities: cap.entities, replace },
-          (st) => (st.whole_house_presets || []).some((x) => x && x.name === name && Object.keys(x.entities || {}).length)));
+          (st) => (st.whole_house_presets || []).some((x) => x && x.name === name && Object.keys(x.entities || {}).length));
         // Another screen saved this name meanwhile: the server says so, and the next tap replaces it.
         if (r.code === "preset_exists") { whSetAsk.ask(name, ask); whFlash(r.why, 9000); return; }
         if (!r.stored) { barRefused(whFlash, "set", t("Not saved: {why}", { why: r.why })); return; }
         const kept = r.settings.whole_house_presets.find((x) => x && x.name === name);
         whName.value = "";
-        whFlash(t("Set ✓ — {n} devices", { n: Object.keys(kept.entities).length }) + (cap.skipped ? ", " + t("{n} unavailable", { n: cap.skipped }) : ""), 4000);
+        // More lights and fans than a preset holds: the server kept the first ones, and the bar says so.
+        const told = r.trimmed ? t("Set ✓ — saved the first {n} of {of} devices", { n: r.trimmed.kept, of: r.trimmed.of })
+          : t("Set ✓ — {n} devices", { n: Object.keys(kept.entities).length });
+        whFlash(told + (cap.skipped ? ", " + t("{n} unavailable", { n: cap.skipped }) : ""), r.trimmed ? 9000 : 4000);
       });
       whStatus.paint((on) => { whSet.disabled = on; });
       whBar.appendChild(whSet);
@@ -6264,9 +6276,9 @@ export function buildLightsMapCard(hostIn){
         const name = whSel.value;
         if (!name || name === VACATION_VALUE || whStatus.busy()) return;
         if (!whDelAsk.ask(name, t("Yes, delete it"))) return;
-        const r = await whStatus.run(() => presetStore(whFlash, host.presetCall,
+        const r = await presetVia(whStatus,
           { type: "padspan_ha/preset_delete", kind: "whole_house", name },
-          (st) => Array.isArray(st.whole_house_presets) && !st.whole_house_presets.some((x) => x && x.name === name)));
+          (st) => Array.isArray(st.whole_house_presets) && !st.whole_house_presets.some((x) => x && x.name === name));
         if (r.stored) whFlash(t("Deleted"));
         else barRefused(whFlash, "delete", t("Not deleted: {why}", { why: r.why }));
       });
