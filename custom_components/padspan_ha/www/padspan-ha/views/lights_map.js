@@ -6385,8 +6385,9 @@ export function buildLightsMapCard(hostIn){
     // a hidden rail back.
     const rail = el("div", { class: "lv-rail" + (view.railHidden ? " hidden" : "") });
     // Live Aboard's view sits beside the rail (or under its row on a phone) where its own sheet counts a 44 px rail:
-    // as wide (and the row as tall) as the rail is now, with its words (styles.css --lv-rail-w, --lv-rail-h).
-    if (h3) mapCard.appendChild(el("style", {}, RAIL_3D_CSS));
+    // as wide (and the row as tall) as the rail is now, with its words (styles.css --lv-rail-w, --lv-rail-h). Always,
+    // so the card with Live Aboard on and showing the Map differs from one without it by its switch alone.
+    mapCard.appendChild(el("style", {}, RAIL_3D_CSS));
     const drawerBtns = [];
     // Escape puts an open drawer away too (dialog_keys.js), and the focus goes back to its rail button. Held again
     // for the drawer of a card the poll built anew (view._drawerKeys outlives the card), in the same place among the

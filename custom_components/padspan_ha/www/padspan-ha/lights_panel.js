@@ -32,7 +32,7 @@ const _FIRST_OPEN = [
   "views/dialog_keys.js", "views/push_subscription.js", "views/screens_client.js", "views/wall_scale.js",
   "ha_sidebar.js", "views/tips.js", "views/trial_offer.js", "views/ui_error.js", "views/wall_mode.js",
   "views/iso_lights.js", "views/atlas_weather.js", "views/atlas_screen.js", "views/atlas_fit.js",
-  "views/iso_motion.js", "views/power_team_card.js", "views/zigbee_twins.js", "views/scene_row.js", "views/robovac_beacon_line.js",
+  "views/iso_motion.js", "views/pan_zoom.js", "views/power_team_card.js", "views/zigbee_twins.js", "views/scene_row.js", "views/robovac_beacon_line.js",
   "views/robovac_fleet.js", "views/robovac_mode.js", "views/focus.js", "views/pro_invite.js", "views/door_types.js",
   "views/atlas_heatmap.js", "views/outdoor_space.js", "views/room_color.js", "views/marker_groups.js",
   "views/wall_geom.js", "views/wall_materials.js",
