@@ -6059,12 +6059,10 @@ export function buildLightsMapCard(hostIn){
       class: "lv-act primary",
       title: t("Apply this preset's Theme, Automorph, other Showcase settings and layout (Floor / Spacing / L-R)"),
     }, t("Apply"));
-    // It writes the house's look for every screen: two taps.
-    const lookApplyAsk = twoTap(lookApply, t("Apply"));
+    // One tap (a quick button, 2026-09-11): another look undoes it. What the server answered is said.
     lookApply.addEventListener("click", async () => {
       const p = presets.find((x) => x.name === presetSel.value);
       if (!p) { flashPreset(t("Pick a preset first")); return; }
-      if (!lookApplyAsk.ask(p.name, t("Yes, change the house's look"))) return;
       const r = await presetStore(flashPreset, host.onApplyPreset, p.values, () => true);
       if (r.stored) flashPreset(t("Applied ✓"));
       else barRefused(flashPreset, "look_apply", t("Not applied: {why}", { why: r.why }));
@@ -6114,7 +6112,6 @@ export function buildLightsMapCard(hostIn){
       presetSel.addEventListener("change", () => { delBtn.disabled = !presetSel.value; delAsk.disarm(); });
       presetBar.appendChild(delBtn);
     }
-    presetSel.addEventListener("change", () => lookApplyAsk.disarm());
     presetBar.appendChild(presetStatus.node);
 
     presetBars.push({ key: "look", label: t("Look"), node: presetBar });

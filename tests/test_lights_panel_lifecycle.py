@@ -497,7 +497,7 @@ def test_every_refused_press_says_so_and_never_shows_a_tick(result) -> None:
     assert b["setRefused"]["sent"] == 1 and b["setRefused"]["status"].startswith("Not saved:"), b["setRefused"]
     assert b["deleteRefused"]["status"].startswith("Not deleted:"), b["deleteRefused"]
     assert b["applyRefused"]["status"].startswith("Not applied:"), b["applyRefused"]
-    assert b["lookAsk"] == {"sent": 0, "asks": True}, "the look's Apply changes the house's saved look: it asks first"
+    # The look's Apply is one tap (a quick button; another look undoes it), and still says a refusal.
     assert b["lookRefused"]["sent"] == 1 and b["lookRefused"]["status"].startswith("Not applied:"), b["lookRefused"]
     for k in ("setRefused", "deleteRefused", "applyRefused", "lookRefused"):
         assert "✓" not in b[k]["status"], (k, b[k])

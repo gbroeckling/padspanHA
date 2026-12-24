@@ -1418,8 +1418,6 @@ if (Cls) {
     p.pick("Warm", "Presets");
     const beforeLook = p.sent.length;
     await p.press("Apply", "Presets");
-    presetBars.lookAsk = { sent: p.sent.length - beforeLook, asks: p.has("Yes, change the house's look", "Presets") };
-    await p.press("Yes, change the house's look", "Presets");
     presetBars.lookRefused = { sent: p.sent.length - beforeLook, status: p.status("Presets") };
     presetBars.refusedEvents = p.events.filter(e => e.startsWith("preset_bar:"));
     p.done();
