@@ -171,20 +171,23 @@ PadSpan. Ihre Befehle sind nur für Administratoren, wie ein Raumscan.
     `too_long`, `invalid_format` (kein Ort und kein `lost`).
   - `padspan_ha/walk_stop {walk_id}`: antwortet mit `saved`, `rooms`, `points` (je `x_m`, `y_m`, `room`,
     `device_height_m`, `receivers`), `skipped` und `why` (`poses_below_floor`, `poses_above_floor`,
-    `readings_without_pose`, `readings_off_floor`, `spots_too_few_readings`), `poses`, `readings`, `receivers`,
+    `poses_floor_unknown`, `readings_without_pose`, `readings_off_floor`, `spots_too_few_readings`), `poses`,
+    `readings`, `receivers`,
     `cadence_s`, `carry_m`, `clock_offset_s`, `floor_id`, `floor_band_m`, `backup_id` und `heldout_seq` (der
     zurückhaltende Test noch einmal gelaufen; die Punkte eines Gangs sind auch Testpunkte, sein Ergebnis steht
     also für sich, nicht als Vorher und Nachher). Vom selben Benutzer noch einmal gefragt, dieselbe Antwort mit
     `again`. Abgelehnt, bevor etwas geschrieben wird, und der Gang bleibt für einen weiteren Stopp: `no_scan_world`,
     `not_placed`, `not_ready`, `backup_failed`. Außerdem abgelehnt: `stopping`, `ended`, `not_found`.
   - Das Stockwerk einer Pose richtet sich nach den Füßen: Die Tragehöhe des Gangs (`carry_m`) wird dort gemessen,
-    wo das Handy auf keinem anderen Stockwerk sein kann, im Raum des Scans zwischen seinem Boden und seiner Oberkante
-    (der Oberkante seiner Wände oder einem darüber gezeichneten Stockwerk, etwa einer Galerie), nie dort, wo der Gang
-    beginnt: Das kann ein anderes Stockwerk oder die Treppe sein; ohne Pose dort gilt die Tragehöhe des Hauses. Eine
-    Pose ist nicht auf dem Stockwerk des Scans, wo ihre Füße der Gehfläche eines anderen Stockwerks näher sind (die
-    Stockwerkshöhen des Hauses und die Anhebung jedes Raums; ein Geschoss in der Höhe der Wände des Scans, wo kein
-    Stockwerk gezeichnet ist). `floor_band_m` ist dieser Bereich für die Füße im Raum des Scans. `device_height_m`
-    gilt über dem Boden des Raums, in dem der Punkt liegt.
+    wo das Handy auf keinem anderen Stockwerk sein kann, im Raum des Scans, so hoch über seinem Boden, wie eine Hand
+    ein Handy beim Gehen hält (0,9 bis 2,1 m), und unter seiner Oberkante (der Oberkante seiner Wände oder einem
+    darüber gezeichneten Stockwerk, etwa einer Galerie), nie dort, wo der Gang beginnt: Das kann ein anderes
+    Stockwerk oder die Treppe sein. Eine Pose ist nicht auf dem Stockwerk des Scans, wo ihre Füße der Gehfläche eines
+    anderen Stockwerks näher sind (die Stockwerkshöhen des Hauses und die Anhebung jedes Raums; ein Geschoss in der
+    Höhe der Wände des Scans, wo kein Stockwerk gezeichnet ist). `floor_band_m` ist dieser Bereich für die Füße im
+    Raum des Scans. Ein Gang, der nie im Raum des Scans war, hat keine gemessene Tragehöhe (`carry_m` ist null): Eine
+    Pose zählt dann nur dort als auf dem Stockwerk des Scans, wo sie es bei 0,9 m wie bei 2,1 m Tragehöhe wäre, und
+    `poses_floor_unknown` zählt den Rest. `device_height_m` gilt über dem Boden des Raums, in dem der Punkt liegt.
   - Nur `walk_stop` speichert. Kommt von der App `silent_s` lang nichts (65 s: die längste Wartezeit der App auf
     eine Antwort und auf eine neue Verbindung), pausiert die Aufzeichnung, behält, was sie gehört hat, und läuft
     mit der nächsten Pose oder dem nächsten `lost` weiter. Ein Gang bleibt für seinen Stopp bis `hold_s` (eine

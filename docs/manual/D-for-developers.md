@@ -157,19 +157,22 @@ Its commands are administrators' only, as a room scan is.
     Refused: `not_found`, `ended`, `saved`, `stopping`, `too_long`, `invalid_format` (no place and no `lost`).
   - `padspan_ha/walk_stop {walk_id}`: answers `saved`, `rooms`, `points` (each `x_m`, `y_m`, `room`,
     `device_height_m`, `receivers`), `skipped` and `why` (`poses_below_floor`, `poses_above_floor`,
-    `readings_without_pose`, `readings_off_floor`, `spots_too_few_readings`), `poses`, `readings`, `receivers`,
+    `poses_floor_unknown`, `readings_without_pose`, `readings_off_floor`, `spots_too_few_readings`), `poses`,
+    `readings`, `receivers`,
     `cadence_s`, `carry_m`, `clock_offset_s`, `floor_id`, `floor_band_m`, `backup_id` and `heldout_seq` (the
     held-out test run again; a walk's points are test spots too, so its score is its own, not a before and
     after). Asked again by the same user, the same answer with `again`. Refused before anything is written, the
     walk kept for another stop: `no_scan_world`, `not_placed`, `not_ready`, `backup_failed`. Also refused:
     `stopping`, `ended`, `not_found`.
   - A pose's floor goes by the feet: the walk's carry height (`carry_m`) is measured where the phone can be on no
-    other floor, in the scan's own room between its floor and its top (its walls' top, or a floor drawn over it, such
-    as a loft), never where the walk starts, which may be another floor or the stairs; with no pose there, the
-    house's carry height. A pose is off the scan's floor where its feet are nearer another floor's walking surface
-    (the house's floor heights and each room's raise; a storey of the scan's walls where no floor is drawn).
-    `floor_band_m` is that band for the feet in the scan's own room. `device_height_m` is over the floor of the room
-    the point is in.
+    other floor, in the scan's own room, as high over its floor there as a hand holds a phone on a walk (0.9 to
+    2.1 m) and under its top (its walls' top, or a floor drawn over it, such as a loft), never where the walk starts,
+    which may be another floor or the stairs. A pose is off the scan's floor where its feet are nearer another
+    floor's walking surface (the house's floor heights and each room's raise; a storey of the scan's walls where no
+    floor is drawn). `floor_band_m` is that band for the feet in the scan's own room. A walk never in the scan's room
+    has no carry measured (`carry_m` is null): a pose of it counts as on the scan's floor only where it would,
+    carried at 0.9 m and at 2.1 m alike, and `poses_floor_unknown` counts the rest. `device_height_m` is over the
+    floor of the room the point is in.
   - Only `walk_stop` saves. With no word from the app for `silent_s` (65 s: the app's own longest wait for an
     answer and for a reconnect), sampling pauses, keeping what it heard, and starts again with the next pose or
     `lost`. A walk is kept for its stop until `hold_s` (an hour) after the app was last heard; then it ends with

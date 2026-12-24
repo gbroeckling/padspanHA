@@ -204,11 +204,12 @@ def _heard(poses, offset, every=0.2, rx=RX, only=None):
 
 
 def _pair(poses, timed, offset, **kw):
-    """pair on the scan taken in the Kitchen (its outline the Kitchen's), its walls' top storey_m; holds: where another
-    floor's rooms are drawn (none)."""
+    """pair on the scan taken in the Kitchen (its outline the Kitchen's, or `outlines`), its walls' top storey_m; holds:
+    where another floor's rooms are drawn (none)."""
     bases, raise_at, scan_raise, storey = (kw.pop("bases", FLAT), kw.pop("raise_at", NO_RAISE), kw.pop("scan_raise", 0.0),
                                            kw.pop("storey_m", None))
-    top = LW.room_top([KITCHEN], bases, "main", raise_at, kw.pop("holds", lambda _f, _x, _y: False), scan_raise, storey)
+    top = LW.room_top(kw.pop("outlines", [KITCHEN]), bases, "main", raise_at, kw.pop("holds", lambda _f, _x, _y: False),
+                      scan_raise, storey)
     return LW.pair(poses, timed, offset=offset, to_house=kw.pop("to_house", _ID), floor_y=FLOOR_Y, floor_id="main",
                    room_at=kw.pop("room_at", _room_at), surface=LW.surfaces(bases, "main", raise_at, scan_raise, storey),
                    top=top, **kw)
@@ -335,48 +336,127 @@ def _then(walk, more):
     return walk + [(t + d, x, y, z) for t, x, y, z in more]
 
 
-@pytest.mark.parametrize("begun", ["a storey up", "mid-stairs"])
-def test_a_walk_begun_a_storey_up_or_on_the_stairs_saves_nothing_from_up_there_and_keeps_the_kitchen(begun):
+@pytest.mark.parametrize("begun", ["a storey up", "mid-stairs", "a storey down"])
+def test_a_walk_begun_off_the_scans_floor_saves_nothing_from_there_and_keeps_the_kitchen(begun):
     """Review 2026-12-23 (B): the carry height was the walk's first poses', taken to be on the scan's floor. The app
     picks the best-placed room of its AR session for a walk, whatever its floor, and a walk can begin on the stairs:
     begun a storey up over the Kitchen, up there was taken for the scan's floor and the Kitchen walked after for a floor
     below, and its points saved on the wrong floor. The carry height comes only from poses that can be nowhere but on
-    the scan's floor: in the scan's own room, between its floor and its walls' top."""
+    the scan's floor: in the scan's own room, as high over its floor as a hand holds a phone, under its walls' top. The
+    same a storey down (review, C): a long start in the basement right under the Kitchen measures no carry either."""
     feet = lambda p: p[2] - FLOOR_Y - CARRY  # noqa: E731
+    storey = -STOREY if begun == "a storey down" else STOREY
     loop = [(2.0, 2.0), (4.5, 2.0), (4.5, 3.5), (2.0, 3.5), (2.0, 2.0)]
     kitchen = _path(0.0, [(STAIRS_X, 2.0), (4.5, 2.5), (2.0, 2.5), (2.0, 3.5), (4.5, 3.5)])
-    down = _stairs(0.0, STOREY, 0.0, 6.0, 2.0)
-    # 40 s and more a storey up over the Kitchen, over to the stairs' head, down them, round the Kitchen.
-    storey_up = _path(0.0, loop + loop[1:] + [(STAIRS_X, 6.0)], y=HAND_Y + STOREY)
+    stairs = _stairs(0.0, storey, 0.0, 6.0, 2.0, 16)                       # no pose with its feet at the halfway
+    # 40 s and more a storey up over the Kitchen (or down, under it), over to the stairs' end, along them, round the
+    # Kitchen.
+    there = _path(0.0, loop + loop[1:] + [(STAIRS_X, 6.0)], y=HAND_Y + storey)
     # Begun halfway up the stairs: up them, a while up there over the Hall and the Kitchen, down, round the Kitchen.
     up_there = _path(0.0, [(STAIRS_X, 6.0), (6.5, 3.0)] + loop + [(STAIRS_X, 6.0)], y=HAND_Y + STOREY)
-    mid_stairs = _then(_stairs(0.0, 1.6, STOREY, 4.0, 6.0, 7), up_there)
-    first = storey_up if begun == "a storey up" else mid_stairs
-    walk = _then(_then(first, down), kitchen)
+    first = _then(_stairs(0.0, 1.6, STOREY, 4.0, 6.0, 7), up_there) if begun == "mid-stairs" else there
+    walk = _then(_then(first, stairs), kitchen)
     assert len(first) * 0.5 >= 20.0
-    got = _pair(walk, _heard(walk, 0.0), 0.0)
+    got = _pair(walk, _heard(walk, 0.0), 0.0, bases={**FLAT, "basement": -STOREY})
+    off, other = ("poses_below_floor", "poses_above_floor") if storey < 0 else ("poses_above_floor", "poses_below_floor")
     assert got["carry_m"] == pytest.approx(CARRY), got["carry_m"]
-    assert got["skipped"]["poses_above_floor"] == sum(1 for p in walk if feet(p) > STOREY / 2) >= len(first) - 3
-    assert got["skipped"]["poses_below_floor"] == 0 and got["skipped"]["readings_off_floor"] > 0
+    assert got["skipped"][off] == sum(1 for p in walk if abs(feet(p)) > STOREY / 2) >= len(first) - 3
+    assert got["skipped"][other] == 0 and got["skipped"]["readings_off_floor"] > 0
     mine = [p for p in got["points"] if p["room"] == "Kitchen"]
     assert len(mine) >= 4 and all(p["device_height_m"] == pytest.approx(CARRY, abs=0.02) for p in mine), mine
-    assert all(p["device_height_m"] < CARRY + STOREY / 2 for p in got["points"]), "nothing heard up there saved"
+    assert all(abs(p["device_height_m"] - CARRY) < STOREY / 2 for p in got["points"]), "nothing heard there saved"
 
 
-def test_a_walk_never_in_the_scans_room_goes_by_the_houses_carry_height():
-    """No pose in the scan's own room between its floor and its walls' top: the carry height is the house's
-    (assumed_device_height_m), so a walk wholly a storey up saves nothing, and one wholly in the Hall saves its points at
-    the height they were held. The walls' top bounds the room: a phone over it, in the room's outline, counts as up."""
+def test_a_walk_never_in_the_scans_room_has_no_carry_and_keeps_what_every_carry_puts_on_its_floor():
+    """No pose in the scan's own room as a hand holds a phone there: the carry height is not known (carry_m None) and
+    none is put in for it (review 2026-12-23: the house's is a pocketed phone's). A pose is kept only where it is on the
+    scan's floor carried at both ends of HELD_M: a walk wholly a storey up saves nothing, one wholly in the Hall saves its
+    points at the height they were held. The walls' top bounds the room: a phone over it measures no carry."""
     up = _path(0.0, [(2.0, 2.0), (4.5, 2.0), (4.5, 3.5)], y=HAND_Y + STOREY)
-    got = _pair(up, _heard(up, 0.0), 0.0, carried=0.9)
-    assert got["carry_m"] == 0.9 and got["skipped"]["poses_above_floor"] == len(up) and got["points"] == []
+    got = _pair(up, _heard(up, 0.0), 0.0)
+    assert got["carry_m"] is None and got["skipped"]["poses_above_floor"] == len(up) and got["points"] == []
     hall = _path(0.0, [(6.5, 2.0), (8.5, 2.0), (8.5, 6.0)])
-    got = _pair(hall, _heard(hall, 0.0), 0.0, carried=0.9)
-    assert got["carry_m"] == 0.9 and not got["skipped"]["poses_above_floor"] and got["points"]
+    got = _pair(hall, _heard(hall, 0.0), 0.0)
+    assert got["carry_m"] is None and not got["skipped"]["poses_floor_unknown"] and got["points"]
     assert all(p["device_height_m"] == pytest.approx(CARRY, abs=0.02) for p in got["points"])
-    low = _path(0.0, [(2.0, 2.0), (4.5, 2.0)], y=FLOOR_Y + 2.2)                # a ceiling at 2.0 m: over the walls
-    assert _pair(low, {}, 0.0, storey_m=2.0, carried=0.9)["carry_m"] == 0.9
-    assert _pair(low, {}, 0.0, storey_m=2.5, carried=0.9)["carry_m"] == pytest.approx(2.2)
+    low = _path(0.0, [(2.0, 2.0), (4.5, 2.0)], y=FLOOR_Y + 1.9)                # a ceiling at 1.8 m: over the walls
+    assert _pair(low, {}, 0.0, storey_m=1.8)["carry_m"] is None
+    assert _pair(low, {}, 0.0, storey_m=2.5)["carry_m"] == pytest.approx(1.9)
+
+
+@pytest.mark.parametrize("down, held", [(1.2, 1.8), (1.2, 1.6), (0.76, 1.45), (0.76, 1.8), (-1.2, 1.2)])
+def test_a_walk_wholly_on_a_floor_just_below_or_above_saves_nothing_on_the_scans_floor(down, held):
+    """Review 2026-12-23 (B): with no pose in the scan's room the carry height was the house's, a pocketed phone's
+    1.0 m, where a walk holds the phone up (1.4 to 2 m), so a split level drawn as a floor 0.76 or 1.2 m under the
+    scan's (as the manual tells owners to draw one) was taken for the scan's floor, and a walk wholly in its Den saved
+    its points there. Unmeasured, a pose that any height a hand holds a phone at puts on another floor is not saved:
+    nothing of the Den, nor of one 1.2 m up carried low (the span's low end tells that one). Through the Kitchen first,
+    the carry is measured, and the Den is off the floor; the Hall walked on the scan's floor at 1.8 m over a floor
+    below still saves, measured or not."""
+    off = "poses_below_floor" if down > 0 else "poses_above_floor"
+    bases = {"main": 0.0, "split": -down, "upper": 2.8}
+    den = _path(0.0, [(6.5, 2.0), (8.5, 2.0), (8.5, 6.0), (6.5, 6.0)], y=FLOOR_Y - down + held)
+    got = _pair(den, _heard(den, 0.0), 0.0, bases=bases)
+    sk = got["skipped"]
+    assert got["carry_m"] is None and got["points"] == [] and sk["readings_off_floor"] > 0, got
+    assert sk["poses_floor_unknown"] + sk[off] == len(den) and sk["poses_floor_unknown"] > 0, sk
+    walk = _then(_path(0.0, [(2.0, 2.0), (4.5, 2.0), (4.5, 3.5), (2.0, 3.5)], y=FLOOR_Y + held), den)
+    got = _pair(walk, _heard(walk, 0.0), 0.0, bases=bases)
+    assert got["carry_m"] == pytest.approx(held) and got["skipped"][off] == len(den), got["skipped"]
+    assert got["points"] and not [p for p in got["points"] if _inside(HALL, p["x_m"], p["y_m"])], got["points"]
+    if down > 0:
+        hall = _path(0.0, [(6.5, 2.0), (8.5, 2.0), (8.5, 6.0)], y=FLOOR_Y + 1.8)
+        got = _pair(hall, _heard(hall, 0.0), 0.0, bases=bases)
+        assert got["carry_m"] is None and got["points"] and not got["skipped"]["poses_floor_unknown"], got["skipped"]
+
+
+def test_the_carry_height_is_over_the_floor_under_the_phone_where_the_scan_spans_a_sunk_room():
+    """Review 2026-12-23 (C): a scan's outline can span rooms of different raises (a record keeps up to 12, its raise
+    the first one's). Carried 1.7 m over each floor, most of the time in the Hall sunk 0.7 m: the carry is 1.7 m over
+    the floor under the phone, not 1.0 m over the Kitchen's, which would take a Den 1.2 m down for the scan's floor."""
+    raise_at = lambda f, x, y: -0.7 if f == "main" and _inside(HALL, x, y) else 0.0  # noqa: E731
+    bases = {"main": 0.0, "lower": -1.2, "upper": 2.8}
+    kitchen = _path(0.0, [(2.0, 2.5), (4.5, 2.5)], y=FLOOR_Y + 1.7)
+    hall = _path(0.0, [(6.5, 2.0), (8.5, 2.0), (8.5, 6.5), (6.5, 6.5), (6.5, 2.0)], y=FLOOR_Y - 0.7 + 1.7)
+    den = _path(0.0, [(10.0, 2.0), (12.0, 2.0), (12.0, 4.0)], y=FLOOR_Y - 1.2 + 1.7)
+    walk = _then(_then(kitchen, hall), den)
+    assert len(hall) > 2 * len(kitchen)
+    got = _pair(walk, _heard(walk, 0.0), 0.0, bases=bases, raise_at=raise_at, outlines=[KITCHEN, HALL])
+    assert got["carry_m"] == pytest.approx(1.7), got["carry_m"]
+    assert got["skipped"]["poses_below_floor"] == len(den) and not got["skipped"]["poses_above_floor"], got["skipped"]
+    assert {p["room"] for p in got["points"]} == {"Kitchen", "Hall"}
+    assert all(p["device_height_m"] == pytest.approx(1.7, abs=0.02) for p in got["points"] if p["room"] == "Hall")
+
+
+@pytest.mark.parametrize("upper", [True, False], ids=["the floor above drawn", "no floor above drawn"])
+def test_a_tall_scan_with_no_room_drawn_upstairs_takes_no_carry_from_up_there(upper):
+    """Review 2026-12-23 (C): the scan's walls 5 m high (a double-height part), the floor above drawn with no room over
+    the Kitchen, or not drawn at all; the walk begins with a long while upstairs over the Kitchen's outline, under the
+    walls' top. A phone 4 m over the Kitchen's floor is in no hand on it (HELD_M), so the carry height is the
+    Kitchen's, and the time upstairs is off the floor."""
+    loop = [(2.0, 2.0), (4.5, 2.0), (4.5, 3.5), (2.0, 3.5), (2.0, 2.0)]
+    upstairs = _path(0.0, loop + loop[1:] + [(STAIRS_X, 6.0)], y=HAND_Y + STOREY)
+    kitchen = _path(0.0, [(STAIRS_X, 2.0), (4.5, 2.5), (2.0, 2.5), (2.0, 3.5), (4.5, 3.5)])
+    walk = _then(_then(upstairs, _stairs(0.0, STOREY, 0.0, 6.0, 2.0, 16)), kitchen)
+    assert len(upstairs) > len(kitchen)
+    got = _pair(walk, _heard(walk, 0.0), 0.0, bases=FLAT if upper else {"main": 0.0}, storey_m=5.0)
+    assert got["carry_m"] == pytest.approx(CARRY) and got["skipped"]["poses_above_floor"] >= len(upstairs), got
+    mine = [p for p in got["points"] if p["room"] == "Kitchen"]
+    assert len(mine) >= 4 and all(p["device_height_m"] == pytest.approx(CARRY, abs=0.02) for p in mine), mine
+
+
+def test_a_phone_held_down_a_long_while_in_the_scans_room_measures_no_carry():
+    """The phone held down at the side a long while in the Kitchen (0.7 m: under any hand that holds a phone up to
+    look through it, HELD_M), then the Kitchen walked at the hand's height, a split level 0.9 m up next door: the carry
+    height is the hand's, so the Kitchen walked is on its floor, not taken for the split level."""
+    bases = {"main": 0.0, "split": 0.9, "upper": 2.9}
+    hanging = [(0.5 * i, 3.0, FLOOR_Y + 0.7, 2.5) for i in range(120)]
+    kitchen = _path(0.0, [(2.0, 2.0), (4.5, 2.0), (4.5, 3.5), (2.0, 3.5)])
+    walk = _then(hanging, kitchen)
+    assert len(hanging) > len(kitchen)
+    got = _pair(walk, _heard(walk, 0.0), 0.0, bases=bases)
+    assert got["carry_m"] == pytest.approx(CARRY) and not got["skipped"]["poses_above_floor"], got["skipped"]
+    assert any(p["device_height_m"] == pytest.approx(CARRY, abs=0.02) for p in got["points"]), got["points"]
 
 
 def test_a_loft_drawn_over_the_scans_tall_room_is_off_its_floor_however_long_the_walk_is_up_there():
@@ -532,8 +612,12 @@ def _stream(h, conn, walk_id, poses):
 
 
 def _hear(h, walk_id, poses):
-    """What the receivers heard during the walk, as its sampler took it (the phone's clock is Home Assistant's here)."""
-    h.data[DOMAIN][LW.DATA_WALKS][walk_id].sampler.timed.update(_heard(poses, 0.0))
+    """What the receivers heard during the walk, as its sampler took it: between its first pose and its last, on Home
+    Assistant's clock as the walk's own poses' arrivals tell it (review 2026-12-23: streaming the poses takes a while
+    on a busy machine, and taken as no difference, the first readings fell before the first pose)."""
+    w = h.data[DOMAIN][LW.DATA_WALKS][walk_id]
+    t0, t1 = poses[0][0], poses[-1][0]
+    w.sampler.timed.update(_heard(poses, LW.clock_offset(w.arrivals), only=lambda _s, tau, _x, _y: t0 < tau < t1))
 
 
 def _walked(h, conn, up, t_end=None):
@@ -564,10 +648,9 @@ def test_a_walk_is_saved_after_a_backup_as_lidar_points_at_their_spots_and_floor
     n_backups = len(_backups(tmp_path))
     out = _call(LW.ws_walk_stop, h, conn, walk_id=start["walk_id"])
     assert out["ok"] is True and out["saved"] >= 4 and out["rooms"] == ["Kitchen"], out
-    # At most each receiver's first packet, heard the moment the walk began, a few ms before its first pose (the
-    # clocks' difference is the shortest trip, a few ms here).
-    assert set(out["skipped"]) <= {"readings_without_pose"} and out["skipped"].get("readings_without_pose", 0) <= 3
-    assert set(out["why"]) == set(out["skipped"]) and out["poses"] == len(poses) and out["receivers"] == 3
+    # Every packet heard between the first pose and the last has its place, however long the poses took to arrive.
+    assert out["skipped"] == {} and out["why"] == {}, out["skipped"]
+    assert out["poses"] == len(poses) and out["receivers"] == 3
     assert out["carry_m"] == pytest.approx(CARRY) and "heldout_before" not in out
     assert len(_backups(tmp_path)) == n_backups + 1 and out["backup_id"]
     new = [p for p in cal.data["points"] if p not in before]
@@ -720,37 +803,56 @@ def test_poses_off_the_scans_floor_are_not_saved_and_the_answer_says_why(monkeyp
     assert all(p["device_height_m"] <= CARRY + band[1] for p in out["points"]) and out["saved"] > 0
 
 
-def test_a_walk_begun_a_storey_up_saves_the_kitchen_walked_after_and_nothing_from_up_there(monkeypatch, tmp_path, disk):  # noqa: F811
+@pytest.mark.parametrize("lift", [STOREY, -STOREY], ids=["a storey up", "a storey down"])
+def test_a_walk_begun_a_storey_up_or_down_saves_the_kitchen_walked_after_and_nothing_from_there(monkeypatch, tmp_path, disk, lift):  # noqa: F811
     """The review's probe (2026-12-23) through the commands: the Kitchen's scan, the walk's first 45 s a storey up over
-    the Kitchen, then round the Kitchen. Before, the Stop saved points as the Kitchen's at 3.0 m and dropped every real
-    Kitchen pose as below the floor; now the Kitchen's poses are saved at the hand's height and the time up there is
-    off the floor."""
+    the Kitchen (or down, under it), then round the Kitchen. Before, the Stop saved points as the Kitchen's at 3.0 m and
+    dropped every real Kitchen pose as below the floor; now the Kitchen's poses are saved at the hand's height and the
+    time up (down) there is off the floor. Wholly up (down) there, no carry is measured, and nothing is saved."""
     import time as _t
     h, conn, mdl, ms, cal, up = _walk_house(monkeypatch, tmp_path, disk)
+    off = "poses_above_floor" if lift > 0 else "poses_below_floor"
     start = _start(h, conn, up)
     kitchen = _kitchen_walk(_t.time(), up)
     span = kitchen[-1][0] - kitchen[0][0] + 0.5
-    upstairs = [(t - k * span, x, y + STOREY, z) for k in (3, 2, 1) for t, x, y, z in kitchen]
-    _stream(h, conn, start["walk_id"], upstairs + kitchen)
-    w = h.data[DOMAIN][LW.DATA_WALKS][start["walk_id"]]
-    w.sampler.timed.update(_heard(upstairs + kitchen, LW.clock_offset(w.arrivals)))   # heard as the walk's clocks say
+    there = [(t - k * span, x, y + lift, z) for k in (3, 2, 1) for t, x, y, z in kitchen]
+    _stream(h, conn, start["walk_id"], there + kitchen)
+    _hear(h, start["walk_id"], there + kitchen)
     out = _call(LW.ws_walk_stop, h, conn, walk_id=start["walk_id"])
     assert out["ok"] is True and out["rooms"] == ["Kitchen"] and out["carry_m"] == pytest.approx(CARRY), out
-    assert out["skipped"]["poses_above_floor"] == len(upstairs) and "poses_below_floor" not in out["skipped"], out
+    assert out["skipped"][off] == len(there) and set(out["skipped"]) <= {off, "readings_off_floor"}, out["skipped"]
     assert out["saved"] >= 4 and all(p["device_height_m"] == pytest.approx(CARRY, abs=0.02) for p in out["points"])
-    # Wholly up there: no pose in the Kitchen under its walls' top, so the house's carry height judges it, and nothing
-    # of it is saved.
-    from custom_components.padspan_ha.const import DATA_SETTINGS
-    h.data[DOMAIN][DATA_SETTINGS].data["assumed_device_height_m"] = 0.9
     n = len(cal.data["points"])
     start = _start(h, conn, up)
-    only_up = [(t - kitchen[-1][0] + _t.time(), x, y, z) for t, x, y, z in upstairs]
-    _stream(h, conn, start["walk_id"], only_up)
-    w = h.data[DOMAIN][LW.DATA_WALKS][start["walk_id"]]
-    w.sampler.timed.update(_heard(only_up, LW.clock_offset(w.arrivals)))
+    only = [(t - kitchen[-1][0] + _t.time(), x, y, z) for t, x, y, z in there]
+    _stream(h, conn, start["walk_id"], only)
+    _hear(h, start["walk_id"], only)
     out = _call(LW.ws_walk_stop, h, conn, walk_id=start["walk_id"])
-    assert out["ok"] is True and out["saved"] == 0 and out["carry_m"] == 0.9, out
-    assert out["skipped"]["poses_above_floor"] == len(only_up) and len(cal.data["points"]) == n
+    assert out["ok"] is True and out["saved"] == 0 and out["carry_m"] is None, out
+    assert out["skipped"][off] == len(only) and len(cal.data["points"]) == n
+
+
+@pytest.mark.parametrize("down, held", [(1.2, 1.8), (1.2, 1.6), (0.76, 1.45)])
+def test_a_walk_wholly_on_a_floor_below_never_in_the_scanned_room_writes_nothing(monkeypatch, tmp_path, disk, down, held):  # noqa: F811
+    """The review's probe (2026-12-23) through the commands: the Kitchen's scan on main, a floor drawn `down` under it,
+    the walk wholly on that floor where the Hall is above, never in the Kitchen, the phone held at `held`, the house's
+    carry height left at its default. Before, the Stop saved 11 points as main's, with no room, at 0.4-0.7 m. Now it
+    saves nothing, says why, and every point stays as it was."""
+    import time as _t
+    h, conn, mdl, ms, cal, up = _walk_house(monkeypatch, tmp_path, disk)
+    bases = dict(mdl.floor_base_elevations_m() or {})
+    bases["lower"] = bases.get("main", 0.0) - down
+    monkeypatch.setattr(mdl, "floor_base_elevations_m", lambda: bases)
+    before = copy.deepcopy(cal.data["points"])
+    start = _start(h, conn, up)
+    den = _kitchen_walk(_t.time(), up, spots=((6.5, 2.0), (8.5, 2.0), (8.5, 6.0), (6.5, 6.0), (6.5, 2.0)),
+                        lift=held - down - CARRY)
+    _stream(h, conn, start["walk_id"], den)
+    _hear(h, start["walk_id"], den)
+    out = _call(LW.ws_walk_stop, h, conn, walk_id=start["walk_id"])
+    assert out["ok"] is True and out["saved"] == 0 and out["points"] == [] and out["carry_m"] is None, out
+    assert out["skipped"]["poses_floor_unknown"] == len(den) and "scanned room" in out["why"]["poses_floor_unknown"]
+    assert out["backup_id"] is None and cal.data["points"] == before, "nothing written, no backup taken for nothing"
 
 
 def test_a_walk_begun_on_a_loft_drawn_over_a_tall_scanned_room_saves_only_its_floor(monkeypatch, tmp_path, disk):  # noqa: F811
