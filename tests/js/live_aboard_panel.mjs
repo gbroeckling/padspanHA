@@ -418,9 +418,6 @@ await tryCase("pinned: a tag pinned on the map stands at its pin, reading after 
   H.snap = SNAP(); poll(); await settle();
   const a = item("beacon:ble:fridge");
   H.snap = SNAP({ fridge: { x_m: 7, y_m: 1, knn_confidence: 0.1 } }); poll(); await settle();
-  // People's names keep clear of the words once the camera rests (live_aboard_raised.js: a look, then a short ease):
-  // let the one owed since the last case finish first.
-  await later(1000); await later(1000);
   const b = item("beacon:ble:fridge"), f0 = S().frames;
   await later(3000);
   const L = flat("panel-pin"), fl = L.state().find(x => x.key === "beacon:ble:fridge"), fr = FRAME();
@@ -598,8 +595,6 @@ await tryCase("hold: a sheet the Atlas moved into the panel (full screen) holds 
 await tryCase("rest: at home and nothing moving, no frames and no timer", async () => {
   slot._panel().goHome();
   await later(1000, 60);
-  // Home, people's names keep clear of the words (live_aboard_raised.js: a look once the camera rests, then a short ease).
-  await later(1000, 60); await later(1000, 60);
   const f0 = S().frames;
   await later(120000, 30);
   const s = S();
