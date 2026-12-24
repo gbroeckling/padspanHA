@@ -750,7 +750,7 @@ await tryCase("panel: the header's tip follows Tap a light to switch it, on Pro'
   if (was === null) localStorage.removeItem("padspan_la3d_show_atlas"); else localStorage.setItem("padspan_la3d_show_atlas", was);
   p.disconnectedCallback();
   check("panel: the header's tip follows Tap a light to switch it, on Pro's layout only",
-    /^Tap a light to switch it · /.test(ticked) && /^A tap doesn't switch a light on this screen · tap its code or hold it for controls · tap a room name/.test(off)
+    /^Tap a light to switch it · /.test(ticked) && /^A tap doesn't switch a light on this screen · hold it for brightness and colour · tap a room name/.test(off)
     && notV2 === ticked && free === ticked, { ticked, off, notV2, free });
 });
 // Codes hidden and the sensors hidden from the map: the tip names neither, and the shapes' key lists only what is drawn.
@@ -768,9 +768,9 @@ await tryCase("panel: with the codes and the sensors hidden, the tip and the sha
   const after = read();
   p.disconnectedCallback();
   check("panel: with the codes and the sensors hidden, the tip and the shapes' key leave them out",
-    before.tip === "Tap a light to switch it · tap its code or hold for controls · tap a room name for the whole room · motion, temperature and air-quality tiles are read-only"
+    before.tip === "Tap a light to switch it · hold it for brightness and colour · tap a room name for the whole room · tap a sensor to read it, hold a motion tile for its week"
     && /Motion sensor/.test(before.key) && /Temperature readout/.test(before.key)
-    && after.tip === "Tap a light to switch it · hold it for controls · tap a room name for the whole room"
+    && after.tip === "Tap a light to switch it · hold it for brightness and colour · tap a room name for the whole room"
     && !/Motion sensor|Temperature readout/.test(after.key) && after.key.length > 0, { before, after });
 });
 // The one-time tip box says what the header's line says and more: while it is up the line is hidden, not shown twice (audit 2026-11-19).

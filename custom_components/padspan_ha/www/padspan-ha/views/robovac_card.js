@@ -189,6 +189,7 @@ export function closeRobovacCard(){
     for (const ev of LEFT) window.removeEventListener(ev, o.left);
   }
   try { o.overlay.remove(); } catch (_) { /* gone with the page */ }
+  if (o.release) o.release();
   try { if (typeof o.onClose === "function") o.onClose(); } catch (_) { /* the host's */ }
 }
 
@@ -200,7 +201,8 @@ export function robovacCardState(){
 /**
  * Open the robot's card.
  * api   the host's use api: {hass (callWS, user), toast(text, bad), kiosk (a wall), ask(question, yes) (the Atlas's own
- *       yes-or-no box; without it the browser's confirm)}
+ *       yes-or-no box; without it the browser's confirm), cards (the Atlas's views/dialog_keys.js: the card goes up and
+ *       closes as every card the Atlas opens; without it, on the body with its own Escape), from (where it opens)}
  * info  optional: {lines} the small card's lines (where its map says it is, when seen); {robot} the robot (its id;
  *       none: robot 1, a house with one robot sends what it always did); {pick: true} from the Atlas's round button
  *       without its card's answer: the robot last used in this browser, then, with two robots or more, the one that
@@ -226,13 +228,14 @@ export function openRobovacCard(api, info){
   // As the emergency card (lights_panel.js _openEmergencyCard): a centred card on a desktop, a bottom sheet on a phone.
   const desktop = typeof window !== "undefined" && window.innerWidth > 768;
   if (desktop) { overlay.style.alignItems = "center"; sheet.style.borderRadius = "16px"; sheet.style.maxWidth = "560px"; sheet.style.maxHeight = "88vh"; }
-  // On a wall it is read from across the room: larger, as the Atlas's own sheets are there (lights_map.js).
-  if (wall) { sheet.style.zoom = "1.35"; sheet.style.maxHeight = `calc(${desktop ? 88 : 82}vh / 1.35)`; }
+  // The Atlas's cards (api.cards: views/dialog_keys.js, handed by the host, never imported here: a 3D view's heal reaches
+  // this file, and the keys must be one copy): on a wall, at the wall's own scale as every card it opens.
+  const K = api && api.cards && typeof api.cards.showCard === "function" ? api.cards : null;
   sheet.className = "ps-robovac-card";
   sheet.setAttribute("role", "dialog");
   sheet.setAttribute("aria-label", t("Robovac"));
   overlay.appendChild(sheet);
-  overlay.addEventListener("click", (e) => { if (e.target === overlay) closeRobovacCard(); });
+  if (!K) overlay.addEventListener("click", (e) => { if (e.target === overlay) closeRobovacCard(); });
   for (const ev of ["pointerdown", "pointerup", "wheel"]) sheet.addEventListener(ev, (e) => e.stopPropagation());
   // draft: what was typed in the card's boxes, kept while the card is drawn again on each read.
   // robots: Home Assistant's vacuums (read with the rooms while nothing is set up); who: the robot the rooms are of.
@@ -247,8 +250,8 @@ export function openRobovacCard(api, info){
   // every start button greyed until it is answered (a draw meanwhile never brings back a live Go or group).
   const st = { status: null, err: null, rooms: null, mapCheck: null, room: "", edit: false, draft: {}, robots: null, who: null,
     segments: null, zoneRooms: null, areaMap: null, floorMap: null, atlas: null, atlasAt: 0, roomPick: [], roomPickAt: 0, starting: false };
-  const o = { overlay, sheet, admin, st, timer: null, onClose: api && api.onClose,
-    esc: (e) => { if (e.key === "Escape") closeRobovacCard(); },
+  const o = { overlay, sheet, admin, st, timer: null, onClose: api && api.onClose, release: null,
+    esc: (e) => { if (!K && e.key === "Escape") closeRobovacCard(); },
     mark: `${Date.now()}-${Math.random()}`,
     left: () => { if (!(history.state && history.state.padspanRobovac === o.mark)) closeRobovacCard(); } };
   _open = o;
@@ -463,9 +466,14 @@ export function openRobovacCard(api, info){
   function render(){
     if (_open !== o) return;
     while (sheet.firstChild) sheet.removeChild(sheet.firstChild);
-    const head = mk("div", C.head), name = mk("div", C.title, t("Robovac")), x = mk("button", C.close, "✕");
-    x.type = "button"; x.title = t("Close");
-    x.addEventListener("click", (e) => { e.stopPropagation(); closeRobovacCard(); });
+    const head = mk("div", C.head), name = mk("div", C.title, t("Robovac"));
+    let x;
+    if (K) x = K.closeButton(closeRobovacCard);
+    else {
+      x = mk("button", C.close, "✕");
+      x.type = "button"; x.title = t("Close");
+      x.addEventListener("click", (e) => { e.stopPropagation(); closeRobovacCard(); });
+    }
     head.append(name, x);
     sheet.appendChild(head);
     // Two robots or more: their tabs; everything below is the picked robot's (robovac_fleet.js).
@@ -853,7 +861,8 @@ export function openRobovacCard(api, info){
   }
 
   render();
-  document.body.appendChild(overlay);
+  if (K) o.release = K.showCard(sheet, { overlay, close: closeRobovacCard, from: api.from || null });
+  else document.body.appendChild(overlay);
   if (admin) refresh(true);
   return o;
 }

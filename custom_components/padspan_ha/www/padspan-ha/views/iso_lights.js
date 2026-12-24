@@ -7323,7 +7323,9 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
     // made it inert) — every real hit-target primitive in this file sets
     // its own override rather than trusting an ancestor, and this one
     // should not be the exception now that its ancestor problem is fixed.
-    s+=`<g class="lfloor" data-role="floor" data-z="${z}" style="cursor:pointer" pointer-events="all">`;
+    // Its floor's name for screen readers and as its tip (UI review 2026-12-24: the badge said only its number).
+    const floorName=floorNameAtLevel(frame, model, floors, z) || t("Floor {n}", { n: z });
+    s+=`<g class="lfloor" data-role="floor" data-z="${z}" style="cursor:pointer" pointer-events="all" role="button" aria-label="${escSVG(floorName)}"><title>${escSVG(floorName)}</title>`;
     if(TAB){
       // The jigsaw tab: a rounded piece of the floor's colour standing out of the piece's top edge, its knob joined to
       // it; every other island of the floor a small one with its number.
@@ -7344,8 +7346,7 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
     s+=`<circle cx="${badgeX}" cy="${badgeY}" r="15" fill="${lyrColor}" opacity="0.95"/>`;
     s+=`<text x="${badgeX}" y="${badgeY+6}" text-anchor="middle" fill="#071008" font-size="14" font-weight="700" pointer-events="none">${lidx+1}</text>`;
     if(TAB){
-      const name=floorNameAtLevel(frame, model, floors, z) || t("Floor {n}", { n: z });
-      s+=`<text x="${badgeX+21}" y="${badgeY+5}" fill="${lyrColor}" font-size="14" font-weight="700" stroke="#071008" stroke-width="3" paint-order="stroke" pointer-events="none">${escSVG(name)}</text>`;
+      s+=`<text x="${badgeX+21}" y="${badgeY+5}" fill="${lyrColor}" font-size="14" font-weight="700" stroke="#071008" stroke-width="3" paint-order="stroke" pointer-events="none">${escSVG(floorName)}</text>`;
       s+=`</g>`;
     }
     s+=`</g>`;
