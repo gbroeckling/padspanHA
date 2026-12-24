@@ -231,7 +231,7 @@ def test_the_tie_is_read_from_the_store_not_the_callers_settings():
 
 def test_irk_add_keeps_the_phone_on_the_keys_own_record():
     src = (_ROOT / "custom_components" / "padspan_ha" / "ws_irk.py").read_text(encoding="utf-8")
-    assert 'vol.Optional("device_id"): id_text,' in src and 'rec["device_id"] = str(msg["device_id"])' in src
+    assert 'vol.Optional("device_id"): id_text,' in src and 'rec["device_id"] = device_id' in src
 
 
 def test_discover_links_after_every_tier():

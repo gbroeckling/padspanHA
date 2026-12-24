@@ -158,5 +158,7 @@
 "✓ PadSpan already had this key, as “{name}”: it is now this phone's.": "✓ PadSpan hatte diesen Schlüssel schon, als „{name}“: Jetzt gehört er zu diesem Handy.",
 "✓ This key was already this phone's (“{name}”).": "✓ Dieser Schlüssel gehörte schon zu diesem Handy („{name}“).",
 "Home Assistant has not restarted since PadSpan's update: restart it, then try again.": "Home Assistant wurde seit dem Update von PadSpan nicht neu gestartet: Starte es neu und versuche es dann noch einmal.",
-"Now named “{name}”.": "Jetzt „{name}“ genannt."
+"Now named “{name}”.": "Jetzt „{name}“ genannt.",
+"the person's tracker": "den Tracker der Person",
+"iPhone key reader": "iPhone-Schlüsselleser"
 }

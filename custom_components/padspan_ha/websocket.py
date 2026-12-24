@@ -19,6 +19,7 @@ registers everything (async_register_websockets), so the panel sees one API.
     ws_forensics       Forensics (Pro) and the licence
     ws_backup          store backup and restore
     ws_irk             Private BLE (IRK)
+    ws_key_reader      the iPhone key reader's offered keys
     ws_companion       Companion App phone discovery and follow
     ws_occupancy       occupancy estimation
     ws_devices         the device registry
@@ -570,6 +571,11 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_irk_remove)
     websocket_api.async_register_command(hass, ws_private_ble_add_irk)
     websocket_api.async_register_command(hass, ws_private_ble_delete_irk)
+    # The iPhone key reader (ws_key_reader.py): a reader's hello, waiting for a phone, and the keys it offers, saved
+    # as the key reader's steps save one; administrators only.
+    from .ws_key_reader import WS_COMMANDS as _key_reader_commands
+    for _cmd in _key_reader_commands:
+        websocket_api.async_register_command(hass, _cmd)
     websocket_api.async_register_command(hass, ws_objects_clear_history)
     websocket_api.async_register_command(hass, ws_device_how_known)
     websocket_api.async_register_command(hass, ws_findmy_unlink)

@@ -1,0 +1,429 @@
+# PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+# Copyright (C) 2026 Garry Broeckling
+# Licensed under the GNU General Public License v3.0
+"""The iPhone key reader's commands (ws_key_reader.py): a reader says hello, PadSpan waits for a phone (armed) or
+not, a key the reader read is offered only while armed, kept 30 minutes and ten at most, and saved the way the key
+reader's steps save one (ws_irk.add_key, ws_objects.set_label, ws_settings.add_carried), with an existing person, a
+new one or none. The key is in no answer, no event and no log line."""
+
+from __future__ import annotations
+
+import json
+import logging
+import pathlib
+import re
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+import voluptuous as vol
+
+from custom_components.padspan_ha import ws_irk, ws_key_reader as KR, ws_objects, ws_settings
+from custom_components.padspan_ha.const import DATA_SETTINGS, DOMAIN
+from custom_components.padspan_ha.device_registry import key_padspan_id
+from custom_components.padspan_ha.device_tracker import tracker_unique_id
+
+_CC = pathlib.Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha"
+# Bluetooth Core Spec, Vol 3 Part H, Appendix D.7: this key makes this rotating address.
+_KEY = "ec0234a357c8ad05341010a60a397d9b"
+_RPA = "70:81:94:0D:FB:AA"
+_OTHER = "00112233445566778899aabbccddeeff"
+_SECRETS = (_KEY, bytes(reversed(bytes.fromhex(_KEY))).hex(), _KEY.upper(), _OTHER)
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.t = 1_800_000_000.0
+
+    def __call__(self) -> float:
+        return self.t
+
+
+class _People:
+    """Home Assistant's person storage collection, as ws_key_reader uses it."""
+
+    def __init__(self, items=None) -> None:
+        self.data = dict(items or {})
+        self.created, self.updated = [], []
+
+    async def async_create_item(self, data):
+        item = {"id": re.sub(r"\W", "_", data["name"].lower()), **data}
+        self.data[item["id"]] = item
+        self.created.append(data)
+        return item
+
+    async def async_update_item(self, item_id, data):
+        self.data[item_id] = {**self.data[item_id], **data}
+        self.updated.append((item_id, data))
+        return self.data[item_id]
+
+
+class _Reg:
+    """The entity registry: PadSpan's trackers by unique_id, and the persons."""
+
+    def __init__(self) -> None:
+        self.trackers: dict[str, str] = {}
+        self.persons: dict[str, str] = {}          # entity_id -> the collection's item id
+
+    def async_get_entity_id(self, domain, platform, unique_id):
+        if domain == "device_tracker" and platform == DOMAIN:
+            return self.trackers.get(unique_id)
+        if domain == "person":
+            return next((e for e, u in self.persons.items() if u == unique_id), None)
+        return None
+
+    def async_get(self, entity_id):
+        u = self.persons.get(entity_id)
+        return SimpleNamespace(entity_id=entity_id, unique_id=u, platform="person") if u else None
+
+
+@pytest.fixture
+def rig(monkeypatch):
+    clock = _Clock()
+    monkeypatch.setattr(KR, "_now", clock)
+    settings = SimpleNamespace(data={"irk_devices": [], "followed_addrs": [], "atlas_3d_carries": {}})
+
+    async def _set(**kw):
+        settings.data.update(kw)
+    settings.async_set = _set
+    hass = MagicMock()
+    hass.data = {DOMAIN: {DATA_SETTINGS: settings}}
+    people = _People({"sam": {"id": "sam", "name": "Sam", "device_trackers": ["device_tracker.sams_old"]}})
+    hass.data["person"] = (MagicMock(), people, MagicMock())
+    states = {"person.sam": SimpleNamespace(entity_id="person.sam", state="home", attributes={})}
+    hass.states.get = lambda e: states.get(e)
+    hass.states.async_all = lambda domain=None: []
+    events = []
+    hass.bus.async_fire = lambda name, data=None: events.append((name, dict(data or {})))
+    timers = []
+
+    def _later(delay, cb):
+        h = SimpleNamespace(delay=delay, cb=cb, cancelled=False)
+        h.cancel = lambda: setattr(h, "cancelled", True)
+        timers.append(h)
+        return h
+    hass.loop.call_later = _later
+    # The air: the visitor's phone is heard (its rotating address is in the live cache).
+    ads = [{"address": _RPA, "name": "", "rssi": -60, "manufacturer_data": {}}]
+    ble = SimpleNamespace(get_snapshot=lambda **kw: {"advertisements": list(ads)})
+    monkeypatch.setattr(ws_irk, "get_bluetooth_live", lambda h: ble)
+    resolver = SimpleNamespace(_devices=[], device_count=0)
+
+    async def _load():
+        resolver._devices = [{"name": r["name"], "irk_bytes": bytes.fromhex(r["irk_hex"])}
+                             for r in settings.data["irk_devices"]]
+    resolver.async_load = _load
+
+    async def _get(h):
+        return resolver
+    monkeypatch.setattr(ws_irk, "_get_ble_resolver", _get)
+    labels = []
+
+    async def _label(h, address, label):
+        labels.append((address, label))
+        return {"ok": True, "address": address, "label": label, "padspan_id": "ps_visitor"}
+    monkeypatch.setattr(KR, "set_label", _label)
+    reg = _Reg()
+    reg.persons["person.sam"] = "sam"
+    from homeassistant.helpers import entity_registry as er_mod
+    monkeypatch.setattr(er_mod, "async_get", lambda h: reg, raising=False)
+
+    async def _no_sleep(_s):
+        clock.t += 1
+    monkeypatch.setattr(KR.asyncio, "sleep", _no_sleep)
+    return SimpleNamespace(hass=hass, clock=clock, settings=settings, people=people, states=states, events=events,
+                           timers=timers, ads=ads, labels=labels, reg=reg, resolver=resolver)
+
+
+async def _ws(handler, hass, **msg):
+    conn = MagicMock()
+    conn.result, conn.error = None, None
+    conn.send_result = lambda i, r: setattr(conn, "result", r)
+    conn.send_error = lambda i, code, *a, **kw: setattr(conn, "error", (code, a[0] if a else kw.get("message")))
+    # Validated, and its defaults filled, by the command's own schema, as Home Assistant does.
+    full = vol.Schema(handler.ws_schema)({"type": handler.ws_schema["type"], **msg})
+    await handler(hass, conn, {"id": 1, **full})
+    return conn
+
+
+def _no_key_in(*things) -> None:
+    text = json.dumps(things, default=repr).lower()
+    for s in _SECRETS:
+        assert s.lower() not in text
+
+
+async def _armed_offer(rig, key=_KEY, hint="Kim's iPhone"):
+    assert (await _ws(KR.ws_key_reader_arm, rig.hass)).error is None
+    return await _ws(KR.ws_irk_offer, rig.hass, irk_hex=key, name_hint=hint, source="iphone_reader",
+                     reader_name="Hall reader")
+
+
+# ── admin only, registered, documented ──────────────────────────────────────
+
+def test_every_command_is_admin_only_registered_and_in_the_manual():
+    src = (_CC / "ws_key_reader.py").read_text(encoding="utf-8")
+    cmds = re.findall(r'"type": "padspan_ha/([a-z_]+)"', src)
+    assert cmds == ["key_reader_hello", "key_reader_arm", "key_reader_disarm", "key_reader_state", "irk_offer",
+                    "irk_offer_save", "irk_offer_discard"]
+    for chunk in src.split("@websocket_api.websocket_command(")[1:]:
+        head = chunk[:chunk.index("async def")]
+        assert "@websocket_api.require_admin" in head and "@websocket_api.async_response" in head
+    assert [f.__name__ for f in KR.WS_COMMANDS] == [f"ws_{c}" for c in cmds]
+    reg = (_CC / "websocket.py").read_text(encoding="utf-8")
+    assert "from .ws_key_reader import WS_COMMANDS as _key_reader_commands" in reg
+    manual = (_CC.parents[1] / "docs" / "manual" / "D-for-developers.md").read_text(encoding="utf-8")
+    de = (_CC.parents[1] / "docs" / "manual" / "de" / "D-for-developers.md").read_text(encoding="utf-8")
+    for c in cmds:
+        assert f"`padspan_ha/{c}` |" in manual and f"padspan_ha/{c}" in de, c
+
+
+def test_the_save_is_the_key_reader_steps_own_and_no_second_copy():
+    """One save: irk_add's (add_key), object_label_set's (set_label) and the steps' linkKey carry (add_carried)."""
+    src = (_CC / "ws_key_reader.py").read_text(encoding="utf-8")
+    assert "from .ws_irk import KeyRefused, _looks_like_a_beacon_uuid, add_key, best_key_reading, known_keys" in src
+    assert "from .ws_objects import set_label" in src and "from .ws_settings import add_carried" in src
+    assert "irk_devices" not in src and "atlas_3d_carries" not in src and "followed_addrs" not in src
+    irk = (_CC / "ws_irk.py").read_text(encoding="utf-8")
+    body = irk[irk.index("async def ws_irk_add("):irk.index("@websocket_api.websocket_command", irk.index("async def ws_irk_add("))]
+    assert "await add_key(hass," in body and "irk_devices" not in body
+    obj = (_CC / "ws_objects.py").read_text(encoding="utf-8")
+    body = obj[obj.index("async def ws_object_label_set("):obj.index("async def set_label(")]
+    assert "await set_label(hass," in body
+
+
+# ── hello, armed and disarmed ───────────────────────────────────────────────
+
+async def test_a_reader_is_listed_for_three_minutes_after_its_hello(rig):
+    c = await _ws(KR.ws_key_reader_hello, rig.hass, reader_name="Hall reader", version="1.0", profile_ok=True,
+                  profile_expires="2026-12-27T18:00:00+00:00")
+    assert c.result == {"armed": False, "armed_until": None}
+    st = (await _ws(KR.ws_key_reader_state, rig.hass)).result
+    assert st["readers"] == [{"reader_name": "Hall reader", "last_seen_s": 0, "profile_ok": True,
+                              "profile_expires": "2026-12-27T18:00:00+00:00"}]
+    rig.clock.t += 179
+    assert len((await _ws(KR.ws_key_reader_state, rig.hass)).result["readers"]) == 1
+    rig.clock.t += 2
+    assert (await _ws(KR.ws_key_reader_state, rig.hass)).result["readers"] == []
+
+
+async def test_arm_answers_until_fires_the_event_and_ends_by_itself(rig):
+    c = await _ws(KR.ws_key_reader_arm, rig.hass, minutes=5)
+    assert c.error is None and c.result["armed_until"].startswith("2027-01-15T")
+    assert rig.events == [("padspan_key_reader", {"state": "armed", "until": c.result["armed_until"]})]
+    st = (await _ws(KR.ws_key_reader_state, rig.hass)).result
+    assert st["armed"] is True and st["armed_until"] == c.result["armed_until"] and st["offers"] == []
+    # Home Assistant's timer ends it: the service is told.
+    assert rig.timers[-1].delay == 300
+    rig.clock.t += 300
+    rig.timers[-1].cb()
+    assert rig.events[-1] == ("padspan_key_reader", {"state": "disarmed"})
+    assert (await _ws(KR.ws_key_reader_state, rig.hass)).result["armed"] is False
+
+
+async def test_arm_defaults_to_ten_minutes_and_keeps_to_one_to_thirty():
+    schema = vol.Schema(KR.ws_key_reader_arm.ws_schema)
+    assert schema({"type": "padspan_ha/key_reader_arm"})["minutes"] == 10
+    for bad in (0, 31, "ten"):
+        with pytest.raises(vol.Invalid):
+            schema({"type": "padspan_ha/key_reader_arm", "minutes": bad})
+
+
+async def test_disarm_answers_nothing_fires_the_event_and_cancels_the_timer(rig):
+    await _ws(KR.ws_key_reader_arm, rig.hass)
+    c = await _ws(KR.ws_key_reader_disarm, rig.hass)
+    assert c.result == {} and rig.events[-1] == ("padspan_key_reader", {"state": "disarmed"})
+    assert rig.timers[-1].cancelled
+    assert (await _ws(KR.ws_key_reader_state, rig.hass)).result["armed"] is False
+
+
+async def test_an_offer_while_disarmed_is_refused_and_kept_nowhere(rig, caplog):
+    caplog.set_level(logging.DEBUG)
+    c = await _ws(KR.ws_irk_offer, rig.hass, irk_hex=_KEY, source="iphone_reader")
+    assert c.error[0] == "not_armed" and c.result is None
+    assert (await _ws(KR.ws_key_reader_state, rig.hass)).result["offers"] == []
+    assert rig.events == []
+    _no_key_in(c.error, caplog.text)
+    # Armed once, then disarmed: refused again.
+    await _ws(KR.ws_key_reader_arm, rig.hass)
+    await _ws(KR.ws_key_reader_disarm, rig.hass)
+    assert (await _ws(KR.ws_irk_offer, rig.hass, irk_hex=_KEY, source="iphone_reader")).error[0] == "not_armed"
+    # And once its minutes are past, though the timer has not run yet.
+    await _ws(KR.ws_key_reader_arm, rig.hass, minutes=1)
+    rig.clock.t += 61
+    assert (await _ws(KR.ws_irk_offer, rig.hass, irk_hex=_KEY, source="iphone_reader")).error[0] == "not_armed"
+
+
+# ── offers ──────────────────────────────────────────────────────────────────
+
+async def test_an_offer_is_read_like_irk_validate_and_never_says_the_key(rig, caplog):
+    caplog.set_level(logging.DEBUG)
+    # Sent reversed, as a log may hold it: read the way that resolves the phone heard now.
+    c = await _armed_offer(rig, key=bytes(reversed(bytes.fromhex(_KEY))).hex())
+    assert c.error is None
+    oid = c.result["offer_id"]
+    assert c.result == {"offer_id": oid, "matched_count": 1, "verified": True}
+    assert rig.events[-1] == ("padspan_key_reader", {"state": "offer", "offer_id": oid, "name_hint": "Kim's iPhone",
+                                                     "matched_count": 1})
+    st = (await _ws(KR.ws_key_reader_state, rig.hass)).result
+    assert st["offers"] == [{"offer_id": oid, "name_hint": "Kim's iPhone", "matched_count": 1, "verified": True,
+                             "age_s": 0}]
+    # Kept as read: PadSpan's resolver tries both byte orders (private_ble_resolver._address_matches_irk).
+    assert rig.hass.data[DOMAIN][KR.DATA_KEY_READER]["offers"][oid]["irk"].hex() in (_SECRETS[0], _SECRETS[1])
+    _no_key_in(c.result, st, rig.events, caplog.text)
+    assert not rig.settings.data["irk_devices"], "an offer saved nothing"
+
+
+async def test_the_same_key_again_is_the_same_offer(rig):
+    first = (await _armed_offer(rig)).result["offer_id"]
+    again = await _ws(KR.ws_irk_offer, rig.hass, irk_hex=_KEY.upper(), source="iphone_reader")
+    assert again.result["offer_id"] == first
+    assert len((await _ws(KR.ws_key_reader_state, rig.hass)).result["offers"]) == 1
+
+
+async def test_a_key_not_heard_now_is_offered_unverified_and_one_already_saved_says_as_what(rig):
+    rig.ads.clear()
+    c = await _armed_offer(rig)
+    assert c.result["verified"] is False and c.result["matched_count"] == 0 and "already_saved_as" not in c.result
+    rig.settings.data["irk_devices"] = [{"name": "Kim's iPhone", "irk_hex": _OTHER}]
+    await rig.resolver.async_load()
+    rig.clock.t += 1
+    c2 = await _ws(KR.ws_irk_offer, rig.hass, irk_hex=_OTHER, source="iphone_reader")
+    assert c2.result["already_saved_as"] == "Kim's iPhone"
+    st = (await _ws(KR.ws_key_reader_state, rig.hass)).result
+    assert [o.get("already_saved_as") for o in st["offers"]] == ["Kim's iPhone", None]
+    _no_key_in(c.result, c2.result, st)
+
+
+async def test_what_is_no_key_is_refused(rig):
+    await _ws(KR.ws_key_reader_arm, rig.hass)
+    assert (await _ws(KR.ws_irk_offer, rig.hass, irk_hex="not a key", source="iphone_reader")).error[0] == "invalid"
+    with pytest.raises(vol.Invalid):
+        vol.Schema(KR.ws_irk_offer.ws_schema)({"type": "padspan_ha/irk_offer", "irk_hex": _KEY, "source": "esp32"})
+
+
+async def test_an_offer_waits_thirty_minutes(rig):
+    oid = (await _armed_offer(rig)).result["offer_id"]
+    rig.clock.t += 30 * 60
+    assert [o["offer_id"] for o in (await _ws(KR.ws_key_reader_state, rig.hass)).result["offers"]] == [oid]
+    rig.clock.t += 1
+    assert (await _ws(KR.ws_key_reader_state, rig.hass)).result["offers"] == []
+    assert not rig.hass.data[DOMAIN][KR.DATA_KEY_READER]["offers"], "its key went with it"
+    c = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Kim's iPhone")
+    assert c.error[0] == "not_found" and not rig.settings.data["irk_devices"]
+
+
+async def test_ten_offers_at_most_the_oldest_dropped(rig):
+    await _ws(KR.ws_key_reader_arm, rig.hass, minutes=30)
+    ids = []
+    for i in range(11):
+        rig.clock.t += 1
+        ids.append((await _ws(KR.ws_irk_offer, rig.hass, irk_hex=f"{i:02x}" * 16, source="iphone_reader")).result["offer_id"])
+    held = (await _ws(KR.ws_key_reader_state, rig.hass)).result["offers"]
+    assert len(held) == 10 and ids[0] not in {o["offer_id"] for o in held}
+    assert [o["offer_id"] for o in held] == ids[:0:-1]           # newest first
+
+
+async def test_discard_drops_the_offer_and_its_key(rig):
+    oid = (await _armed_offer(rig)).result["offer_id"]
+    c = await _ws(KR.ws_irk_offer_discard, rig.hass, offer_id=oid)
+    assert c.error is None and c.result == {"discarded": True}
+    assert (await _ws(KR.ws_key_reader_state, rig.hass)).result["offers"] == []
+    assert (await _ws(KR.ws_irk_offer_discard, rig.hass, offer_id=oid)).result == {"discarded": False}
+    assert (await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Kim")).error[0] == "not_found"
+
+
+# ── save ────────────────────────────────────────────────────────────────────
+
+def _tracker_for(rig, eid="device_tracker.kims_iphone"):
+    rig.reg.trackers[tracker_unique_id(key_padspan_id(f"irk:{_KEY}"))] = eid
+    return eid
+
+
+async def test_save_with_an_existing_person(rig, caplog):
+    caplog.set_level(logging.DEBUG)
+    oid = (await _armed_offer(rig)).result["offer_id"]
+    tracker = _tracker_for(rig)
+    c = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Kim's iPhone", person_entity_id="person.sam")
+    assert c.error is None
+    assert c.result == {"saved_as": "Kim's iPhone", "padspan_id": "ps_visitor", "person_entity_id": "person.sam",
+                        "verified": True, "could_not": []}
+    # Into PadSpan's own key store, followed, named, carried: as the key reader's steps save one.
+    assert rig.settings.data["irk_devices"] == [{"name": "Kim's iPhone", "irk_hex": _KEY}]
+    assert rig.settings.data["followed_addrs"] == [f"IRK:{_KEY.upper()}"]
+    assert rig.labels == [(f"irk:{_KEY}", "Kim's iPhone")]
+    assert rig.settings.data["atlas_3d_carries"] == {"person.sam": [f"irk:{_KEY}"]}
+    # The person keeps its trackers and gets this one.
+    assert rig.people.data["sam"]["device_trackers"] == ["device_tracker.sams_old", tracker]
+    assert (await _ws(KR.ws_key_reader_state, rig.hass)).result["offers"] == []
+    _no_key_in(c.result, rig.events, caplog.text, rig.people.updated)
+
+
+async def test_save_with_a_new_person(rig):
+    oid = (await _armed_offer(rig)).result["offer_id"]
+    rig.reg.persons["person.kim"] = "kim"            # the entity Home Assistant makes for the new person
+    tracker = _tracker_for(rig)
+    c = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Kim's iPhone", new_person_name="Kim")
+    assert c.error is None and c.result["person_entity_id"] == "person.kim" and c.result["could_not"] == []
+    assert rig.people.created == [{"name": "Kim", "device_trackers": []}]
+    assert rig.people.data["kim"]["device_trackers"] == [tracker]
+    assert rig.settings.data["atlas_3d_carries"] == {"person.kim": [f"irk:{_KEY}"]}
+
+
+async def test_save_with_nobody(rig):
+    oid = (await _armed_offer(rig)).result["offer_id"]
+    c = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Hall tablet", follow=False)
+    assert c.error is None
+    assert c.result == {"saved_as": "Hall tablet", "padspan_id": "ps_visitor", "person_entity_id": "",
+                        "verified": True, "could_not": []}
+    assert rig.settings.data["irk_devices"] == [{"name": "Hall tablet", "irk_hex": _KEY}]
+    assert rig.settings.data["followed_addrs"] == [] and rig.settings.data["atlas_3d_carries"] == {}
+    assert not rig.people.created and not rig.people.updated
+
+
+async def test_a_tracker_not_made_in_time_is_said_and_the_rest_is_saved(rig):
+    oid = (await _armed_offer(rig)).result["offer_id"]
+    c = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Kim's iPhone", person_entity_id="person.sam")
+    assert c.error is None and c.result["could_not"] == ["tracker"]
+    assert rig.settings.data["atlas_3d_carries"] == {"person.sam": [f"irk:{_KEY}"]}
+    assert rig.people.data["sam"]["device_trackers"] == ["device_tracker.sams_old"]
+
+
+async def test_an_unverified_offer_is_saved_as_save_unverified_saves_one(rig):
+    rig.ads.clear()
+    oid = (await _armed_offer(rig)).result["offer_id"]
+    c = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Kim's iPhone")
+    assert c.error is None and c.result["verified"] is False
+    assert rig.settings.data["irk_devices"] == [{"name": "Kim's iPhone", "irk_hex": _KEY}]
+
+
+async def test_save_refusals_keep_the_offer(rig):
+    oid = (await _armed_offer(rig)).result["offer_id"]
+    both = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Kim", person_entity_id="person.sam",
+                     new_person_name="Kim")
+    assert both.error[0] == "invalid"
+    nobody = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Kim", person_entity_id="person.nobody")
+    assert nobody.error[0] == "person_not_found"
+    unnamed = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="  ")
+    assert unnamed.error[0] == "invalid"
+    rig.settings.data["irk_devices"] = [{"name": "Kim's iPhone", "irk_hex": _KEY}]
+    dup = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Kim")
+    assert dup.error[0] == "duplicate"
+    assert [o["offer_id"] for o in (await _ws(KR.ws_key_reader_state, rig.hass)).result["offers"]] == [oid]
+    assert not rig.labels and not rig.people.created
+    _no_key_in(both.error, nobody.error, unnamed.error, dup.error)
+
+
+async def test_the_save_answers_name_the_person_and_never_the_key(rig, caplog):
+    caplog.set_level(logging.DEBUG)
+    oid = (await _armed_offer(rig)).result["offer_id"]
+    _tracker_for(rig)
+    c = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Kim's iPhone", person_entity_id="person.sam")
+    assert set(c.result) == {"saved_as", "padspan_id", "person_entity_id", "verified", "could_not"}
+    _no_key_in(c.result, rig.events, caplog.text)
+
+
+def test_the_helpers_it_shares_keep_their_commands_answers():
+    """add_carried keeps a person's list to settings_set's rules; the shared save keeps irk_add's refusals."""
+    assert ws_settings.add_carried.__module__ == ws_settings.__name__
+    assert KR.add_key is ws_irk.add_key and KR.add_carried is ws_settings.add_carried
+    assert ws_objects.set_label.__module__ == ws_objects.__name__

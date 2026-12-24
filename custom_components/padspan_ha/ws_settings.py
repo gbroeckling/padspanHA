@@ -304,6 +304,22 @@ def _atlas_3d_carries(raw: Any) -> dict[str, list[str]]:
     return out
 
 
+async def add_carried(hass: HomeAssistant, person: str, key: str) -> bool:
+    """One thing more that a person carries, as the panel's linkKey adds it
+    (views/iphone_irk.js) for a key saved from the iPhone key reader
+    (ws_key_reader.py): the list as it is now, this key added once, kept to
+    _atlas_3d_carries's rules. Whether the person now carries it."""
+    st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+    if not st:
+        return False
+    cur = dict(st.data.get("atlas_3d_carries") or {})
+    mine = [k for k in (cur.get(person) or []) if isinstance(k, str)]
+    nxt = _atlas_3d_carries({**cur, person: mine if key in mine else [*mine, key]})
+    if nxt != cur:
+        await st.async_set(atlas_3d_carries=nxt)
+    return key in (nxt.get(person) or [])
+
+
 # The director (views/live_aboard_director.js): the doorbells, doors, alarms
 # and sensors the sidebar's Live Aboard flies to when they go off, each with
 # the camera whose snapshot its card shows ("" for none).

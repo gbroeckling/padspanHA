@@ -617,6 +617,16 @@ EVENTS: dict[str, dict] = {
                  "how": "`panel` (switched in PadSpan), `resumed` (turned back on, carrying on the last trip), "
                         "`end_date`, `reset` (a Factory Reset), `paused_home` or `unpaused`."},
     },
+    "padspan_key_reader": {
+        "when": "The iPhone key reader: PadSpan starts or stops waiting for a phone to pair with the reader (**Add a "
+                "phone**, its minutes up, or stopped), or the reader offers the key of a phone that paired. The "
+                "reader's service on its Mac listens for it. Never the key itself.",
+        "data": {"state": "`armed` (waiting), `disarmed` or `offer`.",
+                 "until": "For `armed`: when it stops waiting (ISO time, UTC).",
+                 "offer_id": "For `offer`: the offer's id, to save or discard it by.",
+                 "name_hint": "For `offer`: the name the reader read for the phone, or empty.",
+                 "matched_count": "For `offer`: how many rotating addresses on the air the key matches now."},
+    },
 }
 
 
@@ -871,6 +881,10 @@ WS_WHAT: dict[str, str] = {
     "padspan_ha/fabric_scanners_place": "Calibration's Radio verifier: puts receivers at new places (a nudge, two dots swapped, a dot moved where the phone was found) or takes them off the plan, in one write after a backup of the fabric.",
     "padspan_ha/vacuum_robot_start_mode_set": "The robovac card's **New cleans start as**: the mode (vacuum, mop, both, or last used) every clean PadSpan starts sets the robovac to first.",
     "padspan_ha/vacuum_robot_home_set": "The robovac card's switch to send it home on an error also in cleans started outside PadSpan (off until turned on). A clean PadSpan started always goes home on one.",
+    "padspan_ha/irk_offer": "The iPhone key reader offers the key of a phone that just paired with it, accepted only while PadSpan waits for one (key_reader_arm): read as irk_validate reads a key, kept in memory 30 minutes (ten at most). Answers {offer_id, matched_count, verified, already_saved_as?}, never the key.",
+    "padspan_ha/irk_offer_save": "Saves an offered key as the key reader's steps save one (irk_add, its name, the person picked): with `new_person_name`, makes that Home Assistant person; the person gets the key's tracker. Answers {saved_as, padspan_id, person_entity_id, verified, could_not}.",
+    "padspan_ha/key_reader_arm": "**Add a phone**: PadSpan waits 1 to 30 minutes (10) for a phone to pair with the iPhone key reader, and fires `padspan_key_reader`. Answers {armed_until}.",
+    "padspan_ha/key_reader_state": "Whether PadSpan waits for a phone, the key readers heard from in the last 3 minutes, and the offered keys by offer_id (never a key).",
     "padspan_ha/ai_wizard_check_claude": "Checks that PadSpan's AI Task can answer (an account with credit) before an AI map-building run starts.",
     "padspan_ha/area_add": "Creates a Home Assistant area of this name, on this floor, for a room drawn in Mapping → Edit.",
     "padspan_ha/bright_import_status": "Whether a PadSpan Bright house is on this Home Assistant, whether it was imported, and whether it can be.",

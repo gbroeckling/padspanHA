@@ -69,7 +69,8 @@ def _templated(node: ast.Call) -> ast.Call | None:
 
 
 def _refusals() -> list[tuple[str, int, str, list[str]]]:
-    """Every send_error(...): file, line, code source, and the literal words in its message (a refusal()'s template)."""
+    """Every send_error(...) and ws_irk.KeyRefused(...): file, line, code source, and the literal words in its message
+    (a refusal()'s template)."""
     out = []
     for p in sorted(PKG.glob("*.py")):
         src = p.read_text(encoding="utf-8")
@@ -78,6 +79,11 @@ def _refusals() -> list[tuple[str, int, str, list[str]]]:
                 said = node.args[2] if len(node.args) >= 3 else (_templated(node).args[0] if _templated(node) else None)
                 if said is not None and len(node.args) >= 2:
                     out.append((p.name, node.lineno, ast.get_source_segment(src, node.args[1]) or "", _said(said)))
+            elif isinstance(node, ast.Call) and getattr(node.func, "id", "") == "KeyRefused" and node.args:
+                # ws_irk.add_key's refusal: sent as irk_add's send_error(msg_id, code, *args, **kwargs).
+                said = node.args[1] if len(node.args) >= 2 else (_templated(node).args[0] if _templated(node) else None)
+                if said is not None:
+                    out.append((p.name, node.lineno, ast.get_source_segment(src, node.args[0]) or "", _said(said)))
     return out
 
 

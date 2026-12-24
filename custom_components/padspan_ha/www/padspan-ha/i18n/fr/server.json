@@ -291,5 +291,9 @@
 "That change was undone already.": "Cette modification a déjà été annulée.",
 "The safety backup couldn't be made, so nothing was undone.": "La sauvegarde de sécurité n’a pas pu être faite : rien n’a été annulé.",
 "The safety backup couldn't be made, so no calibration point was changed.": "La sauvegarde de sécurité n’a pas pu être faite : aucun point d’étalonnage n’a été modifié.",
-"The safety backup couldn't be made, so nothing was reset.": "La sauvegarde de sécurité n’a pas pu être faite : rien n’a été réinitialisé."
+"The safety backup couldn't be made, so nothing was reset.": "La sauvegarde de sécurité n’a pas pu être faite : rien n’a été réinitialisé.",
+"PadSpan is not waiting for a phone: press Add a phone first.": "PadSpan n’attend aucun téléphone : appuyez d’abord sur « Add a phone ».",
+"That key is no longer offered: it was saved, dropped, or waited longer than 30 minutes.": "Cette clé n’est plus proposée : elle a été enregistrée, écartée, ou a attendu plus de 30 minutes.",
+"Pick a person or name a new one, not both.": "Choisissez une personne ou nommez-en une nouvelle, pas les deux.",
+"{person} is not a person in Home Assistant.": "{person} n’est pas une personne dans Home Assistant."
 }

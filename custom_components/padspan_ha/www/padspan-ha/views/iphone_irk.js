@@ -454,13 +454,46 @@ export function renderCaptureSteps(ctx, pathEl, save) {
       ctx.actions.renderRooms();
     }, via, extra);
   };
+  // A key the iPhone key reader offers (ws_key_reader.py): saved on the server by its offer_id, the way saveAs saves
+  // one (irk_add, its name, the person's things), so the key itself never comes to this page.
+  const saveOffer = async (o, outEl, btn) => {
+    const name = String(S.name || "").trim();
+    if (!name) { outEl.style.color = "var(--bt-ok)"; outEl.textContent = t("Type its name first (step 1)."); return; }
+    const person = S.person;
+    const deviceId = ctx.state._iphoneSetup && S.kind === "iphone" ? (S.deviceId || "") : "";
+    btn.disabled = true;
+    try {
+      const r = await ctx.actions.wsCall("padspan_ha/irk_offer_save", { offer_id: o.offer_id, name, follow: !!(deviceId || person),
+        ...(person ? { person_entity_id: person } : {}), ...(deviceId ? { device_id: deviceId } : {}) });
+      // What the server could not do, in linkKey's words.
+      const words = { name: t("its name"), carries: t("whose it is"), tracker: t("the person's tracker") };
+      const why = linkFailedText([...new Set(((r && r.could_not) || []).map(k => words[k]).filter(Boolean))]);
+      // This page's copy of who carries what, as linkKey keeps it: the next save here sends it whole.
+      try {
+        const g = await ctx.actions.wsCall("padspan_ha/settings_get", {});
+        const carries = g && g.settings && g.settings.atlas_3d_carries;
+        if (ctx.state.settings && carries) ctx.state.settings.atlas_3d_carries = carries;
+      } catch (_) { /* read again with the next settings read */ }
+      S.done = "✓ " + t("Saved “{name}”.", { name }) + (why ? " " + why : "");
+      S.doneBad = !!why;
+      S.name = ""; S.nameTyped = false; S.person = ""; S.deviceId = "";
+      S.offers = (S.offers || []).filter(x => x.offer_id !== o.offer_id);
+      ctx.state._irkPanelStatus = null;
+      ctx.actions.renderRooms();
+    } catch (e) {
+      btn.disabled = false;
+      outEl.style.color = "var(--bt-bad)";
+      outEl.textContent = ctx.helpers.errorText ? ctx.helpers.errorText(e) : ((e && e.message) || "");
+    }
+  };
   const draw = () => {
     keys.textContent = "";
     msg.style.color = S.doneBad ? "var(--bt-bad)" : "var(--bt-good)";
     msg.textContent = S.done || "";
     if (S.found === null) return;
+    const offers = S.offers || [];
     const { keys: fresh, known, note } = captureFindings(S.found, S.devices, !!(ctx.state._iphoneSetup && S.deviceId && S.kind === "iphone"));
-    if (note) { msg.style.color = S.done ? (S.doneBad ? "var(--bt-bad)" : "var(--bt-good)") : "var(--bt-ok)"; msg.textContent = (S.done ? S.done + " " : "") + note; }
+    if (note && !offers.length) { msg.style.color = S.done ? (S.doneBad ? "var(--bt-bad)" : "var(--bt-good)") : "var(--bt-ok)"; msg.textContent = (S.done ? S.done + " " : "") + note; }
     if (known) {
       // A key PadSpan already has: named, and tied to this phone only by the person's own choice.
       const was = known.registered_as || known.name;
@@ -484,6 +517,22 @@ export function renderCaptureSteps(ctx, pathEl, save) {
       row.appendChild(out);
       keys.appendChild(row);
     }
+    for (const o of offers) {
+      const device = o.name_hint || t("iPhone key reader");
+      const row = el("div", { "data-capture-offer": o.offer_id, style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:12px" });
+      row.appendChild(el("span", {}, o.verified ? t("A key from “{device}”, heard right now", { device }) : t("A key from “{device}”", { device })));
+      if (o.already_saved_as !== undefined) {
+        // Saving it again would be refused (irk_add's duplicate): said, not offered.
+        row.appendChild(el("span", { class: "muted" }, t("PadSpan already has this key as “{name}”.", { name: o.already_saved_as || device })));
+      } else {
+        const out = el("div", { style: "font-size:12px;width:100%" });
+        const b = el("button", { class: "btn tiny bt-btn-accent", "data-capture": "offer-save" }, t("Save"));
+        b.addEventListener("click", () => saveOffer(o, out, b));
+        row.appendChild(b);
+        row.appendChild(out);
+      }
+      keys.appendChild(row);
+    }
   };
   findBtn.addEventListener("click", async () => {
     findBtn.disabled = true;
@@ -494,6 +543,11 @@ export function renderCaptureSteps(ctx, pathEl, save) {
       const r = await ctx.actions.wsCall("padspan_ha/irk_auto_detect", {});
       S.found = (r && r.found) || [];
       S.devices = (r && r.capture_devices) || [];
+      // And what an iPhone key reader offers: none without one (or on a Home Assistant from before it).
+      try {
+        const kr = await ctx.actions.wsCall("padspan_ha/key_reader_state", {});
+        S.offers = (kr && Array.isArray(kr.offers)) ? kr.offers : [];
+      } catch (_) { S.offers = []; }
       draw();
     } catch (e) {
       msg.style.color = "var(--bt-bad)";

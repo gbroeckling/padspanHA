@@ -180,6 +180,36 @@ schlägt fehl, wenn neuer Code das versucht.</li>
 <code>scripts/build_manual_reference.py</code>, und <code>tests/test_manual_reference.py</code> hält sie fest. Schlägt
 dieser Test fehl, führ das Skript aus und committe, was es geschrieben hat.</li>
 </ul>
+<h2 id="der-iphone-schlüsselleser">Der iPhone-Schlüsselleser</h2>
+<p>Ein freies iPhone kann den Schlüssel des Telefons eines Besuchers lesen, wie es der IRK-Capture-ESP32
+tut: Das iPhone des Besuchers koppelt sich mit ihm, und ein Mac daneben liest den Schlüssel aus dem
+Bluetooth-Protokoll des lesenden iPhones und bietet ihn PadSpan an. Die Befehle stehen in
+<code>ws_key_reader.py</code>, jeder nur für Administratoren:</p>
+<ol>
+<li>Der Dienst des Macs meldet sich jede Minute mit <code>padspan_ha/key_reader_hello</code> (sein Name, seine
+Version, ob das Bluetooth-Protokollprofil des Lesers an ist und wann es endet). Ein Leser, der sich
+in den letzten 3 Minuten gemeldet hat, steht in <code>padspan_ha/key_reader_state</code>.</li>
+<li>Der Besitzer drückt <b>Add a phone</b>: <code>padspan_ha/key_reader_arm</code> (1 bis 30 Minuten, ohne Angabe 10).
+PadSpan löst das Ereignis <code>padspan_key_reader</code> mit <code>state: armed</code> und <code>until</code> aus
+(<a href="/manual/home-assistant-reference/de/">Kapitel 14</a>); <code>padspan_ha/key_reader_disarm</code> oder das Ende der
+Minuten löst es mit <code>state: disarmed</code> aus. Der Dienst tippt die Kopplungsanfrage des Lesers nur an,
+solange PadSpan wartet.</li>
+<li>Der Besucher koppelt; der Dienst schickt den Schlüssel mit <code>padspan_ha/irk_offer</code>. Er wird nur
+angenommen, solange PadSpan wartet, so gelesen, wie <code>padspan_ha/irk_validate</code> einen Schlüssel liest,
+und nur im Speicher gehalten: 30 Minuten, höchstens zehn Angebote (das älteste geht zuerst), derselbe
+Schlüssel noch einmal ist dasselbe Angebot. Das Ereignis sagt <code>state: offer</code> mit der <code>offer_id</code>.</li>
+<li>Der Besitzer gibt ihm einen Namen und wählt die Person oder tippt eine neue ein:
+<code>padspan_ha/irk_offer_save</code> speichert ihn so, wie es die Schritte des Schlüssellesers im Panel tun
+(<code>ws_irk.add_key</code>, <code>ws_objects.set_label</code>, <code>ws_settings.add_carried</code>), verfolgt ihn, außer <code>follow</code>
+ist <code>false</code>, legt mit <code>new_person_name</code> die Person in Home Assistant an und gibt ihr PadSpans Tracker
+für den Schlüssel (bis zu 20 Sekunden wartet es, bis er angelegt ist). Was nicht ging, steht in
+<code>could_not</code> (<code>name</code>, <code>person</code>, <code>carries</code>, <code>tracker</code>). <code>padspan_ha/irk_offer_discard</code> verwirft ein
+Angebot.</li>
+</ol>
+<p>Der Schlüssel steht in keiner Antwort, keinem Ereignis und keiner Logzeile: Ein Angebot geht über seine
+<code>offer_id</code>, und der Schlüssel bleibt im Speicher, bis er in PadSpans eigenem Schlüsselspeicher ist oder
+verworfen wird. Ein Neustart vergisst die Leser, die Angebote und das Warten. Ein Haus ohne Leser wartet
+nie und bekommt nichts angeboten.</p>
 <h2 id="websocket-befehle">WebSocket-Befehle</h2>
 <p>Jeder Befehl, den die Integration registriert, aus dem Code gelesen: jeder Handler mit
 <code>@websocket_command</code>, den die Integration registriert. In der Spalte <b>Administrator</b> steht <code>always</code>
@@ -190,7 +220,7 @@ Anfrage ablehnen. Das sind die eigenen Befehle des Panels, keine stabile öffent
 Sie ändern sich zwischen Versionen. Für Automationen nimm die Entitäten, Dienste und Ereignisse aus
 <a href="/manual/home-assistant-reference/de/">Kapitel 14</a>. Mehr: <a href="https://github.com/gbroeckling/padspanHA/blob/main/docs/02_WEBSOCKET_API.md">Websocket API</a>.</p>
 <p>Die folgende Tabelle ist englisch: Sie entsteht direkt aus PadSpans Code.</p>
-<p>363 commands. Each takes <code>id</code> and <code>type</code> as well; a field marked (optional) may be left out.</p>
+<p>370 commands. Each takes <code>id</code> and <code>type</code> as well; a field marked (optional) may be left out.</p>
 <div style="overflow-x:auto">
 <table>
   <tr><th>Command</th><th>Fields</th><th>Administrator</th><th>Module</th><th>What it does (its handler's first sentence, or a line written for this table)</th></tr>
@@ -333,8 +363,15 @@ Sie ändern sich zwischen Versionen. Für Automationen nimm die Entitäten, Dien
   <tr><td><code>padspan_ha/integration_reload</code></td><td>–</td><td>always</td><td><code>websocket.py</code></td><td>Reload the PadSpan HA config entry.</td></tr>
   <tr><td><code>padspan_ha/irk_add</code></td><td><code>name</code>, <code>irk_hex</code>, <code>force</code> (optional), <code>via</code> (optional), <code>device_id</code> (optional), <code>follow</code> (optional), <code>tie</code> (optional)</td><td>always</td><td><code>ws_irk.py</code></td><td>Add an IRK directly via PadSpan settings (no private_ble_device integration needed).</td></tr>
   <tr><td><code>padspan_ha/irk_auto_detect</code></td><td>–</td><td>always</td><td><code>ws_irk.py</code></td><td>Scan system Bluetooth bonds and live BLE cache to find IRKs automatically.</td></tr>
+  <tr><td><code>padspan_ha/irk_offer</code></td><td><code>irk_hex</code>, <code>name_hint</code> (optional), <code>source</code>, <code>reader_name</code> (optional)</td><td>always</td><td><code>ws_key_reader.py</code></td><td>The iPhone key reader offers the key of a phone that just paired with it, accepted only while PadSpan waits for one (key_reader_arm): read as irk_validate reads a key, kept in memory 30 minutes (ten at most). Answers {offer_id, matched_count, verified, already_saved_as?}, never the key.</td></tr>
+  <tr><td><code>padspan_ha/irk_offer_discard</code></td><td><code>offer_id</code></td><td>always</td><td><code>ws_key_reader.py</code></td><td>Drop an offered key, its key with it.</td></tr>
+  <tr><td><code>padspan_ha/irk_offer_save</code></td><td><code>offer_id</code>, <code>name</code>, <code>person_entity_id</code> (optional), <code>new_person_name</code> (optional), <code>follow</code> (optional), <code>device_id</code> (optional)</td><td>always</td><td><code>ws_key_reader.py</code></td><td>Saves an offered key as the key reader's steps save one (irk_add, its name, the person picked): with <code>new_person_name</code>, makes that Home Assistant person; the person gets the key's tracker. Answers {saved_as, padspan_id, person_entity_id, verified, could_not}.</td></tr>
   <tr><td><code>padspan_ha/irk_remove</code></td><td><code>irk_hex</code></td><td>always</td><td><code>ws_irk.py</code></td><td>Remove a PadSpan-managed IRK and reload the resolver.</td></tr>
   <tr><td><code>padspan_ha/irk_validate</code></td><td><code>irk_hex</code></td><td>always</td><td><code>ws_irk.py</code></td><td>Test an IRK against all currently-visible BLE RPAs.</td></tr>
+  <tr><td><code>padspan_ha/key_reader_arm</code></td><td><code>minutes</code> (optional)</td><td>always</td><td><code>ws_key_reader.py</code></td><td><b>Add a phone</b>: PadSpan waits 1 to 30 minutes (10) for a phone to pair with the iPhone key reader, and fires <code>padspan_key_reader</code>. Answers {armed_until}.</td></tr>
+  <tr><td><code>padspan_ha/key_reader_disarm</code></td><td>–</td><td>always</td><td><code>ws_key_reader.py</code></td><td>Stop waiting for a phone.</td></tr>
+  <tr><td><code>padspan_ha/key_reader_hello</code></td><td><code>reader_name</code>, <code>version</code>, <code>profile_ok</code>, <code>profile_expires</code> (optional)</td><td>always</td><td><code>ws_key_reader.py</code></td><td>A key reader says it is there (its Mac's service, every minute), with whether its iPhone's Bluetooth logging profile is on and when it ends.</td></tr>
+  <tr><td><code>padspan_ha/key_reader_state</code></td><td>–</td><td>always</td><td><code>ws_key_reader.py</code></td><td>Whether PadSpan waits for a phone, the key readers heard from in the last 3 minutes, and the offered keys by offer_id (never a key).</td></tr>
   <tr><td><code>padspan_ha/label_link_answer</code></td><td><code>key</code>, <code>address</code>, <code>same</code></td><td>with Enhanced security</td><td><code>ws_objects.py</code></td><td>"This looks like &lt;label&gt;: same device?" answered (label_follow.py).</td></tr>
   <tr><td><code>padspan_ha/label_link_hint_off</code></td><td><code>key</code></td><td>with Enhanced security</td><td><code>ws_objects.py</code></td><td>The pointer to a device's IRK, dismissed for good.</td></tr>
   <tr><td><code>padspan_ha/label_link_undo</code></td><td><code>key</code></td><td>with Enhanced security</td><td><code>ws_objects.py</code></td><td>One click removes a link: the name goes back to the device's first address.</td></tr>

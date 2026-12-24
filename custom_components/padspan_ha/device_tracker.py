@@ -23,7 +23,7 @@ Person link:        Settings → People → Alice → add device_tracker.alice_p
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Callable
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
@@ -171,6 +171,14 @@ def tracker_unique_id(uid_key: str) -> str:
     by it."""
     safe = uid_key.replace(":", "_").replace(" ", "_").replace("/", "_")
     return f"padspan_ha__{safe}__tracker"
+
+
+def tracker_of(hass: Any, key: str, obj: dict[str, Any], lookup: Callable[[str], str | None]) -> str | None:
+    """PadSpan's own tracker for a thing, under any name the tracker platform finds it by (pick_uid_key): its
+    PadSpan ID, or one it kept. `lookup`: a tracker unique_id's entity_id, or None. The opt-in report's phone count
+    (phone_report.py) and the key reader's saves (ws_key_reader.py, the tracker a person gets) find it so."""
+    return next((t for u in (stable_uid_key(hass, key, obj), *alternates_of(hass, key, obj))
+                 if (t := lookup(tracker_unique_id(u)))), None)
 
 
 class PadSpanDeviceTracker(NamedHere, CoordinatorEntity["PresenceCoordinator"], TrackerEntity):  # type: ignore[misc]

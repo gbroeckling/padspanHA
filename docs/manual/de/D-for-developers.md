@@ -122,6 +122,38 @@ Jede kam aus einem echten Fehler; den vollen Text mit der Geschichte dazu findes
   `scripts/build_manual_reference.py`, und `tests/test_manual_reference.py` hält sie fest. Schlägt
   dieser Test fehl, führ das Skript aus und committe, was es geschrieben hat.
 
+## Der iPhone-Schlüsselleser
+
+Ein freies iPhone kann den Schlüssel des Telefons eines Besuchers lesen, wie es der IRK-Capture-ESP32
+tut: Das iPhone des Besuchers koppelt sich mit ihm, und ein Mac daneben liest den Schlüssel aus dem
+Bluetooth-Protokoll des lesenden iPhones und bietet ihn PadSpan an. Die Befehle stehen in
+`ws_key_reader.py`, jeder nur für Administratoren:
+
+1. Der Dienst des Macs meldet sich jede Minute mit `padspan_ha/key_reader_hello` (sein Name, seine
+   Version, ob das Bluetooth-Protokollprofil des Lesers an ist und wann es endet). Ein Leser, der sich
+   in den letzten 3 Minuten gemeldet hat, steht in `padspan_ha/key_reader_state`.
+2. Der Besitzer drückt **Add a phone**: `padspan_ha/key_reader_arm` (1 bis 30 Minuten, ohne Angabe 10).
+   PadSpan löst das Ereignis `padspan_key_reader` mit `state: armed` und `until` aus
+   ([Kapitel 14](14-home-assistant-reference.md)); `padspan_ha/key_reader_disarm` oder das Ende der
+   Minuten löst es mit `state: disarmed` aus. Der Dienst tippt die Kopplungsanfrage des Lesers nur an,
+   solange PadSpan wartet.
+3. Der Besucher koppelt; der Dienst schickt den Schlüssel mit `padspan_ha/irk_offer`. Er wird nur
+   angenommen, solange PadSpan wartet, so gelesen, wie `padspan_ha/irk_validate` einen Schlüssel liest,
+   und nur im Speicher gehalten: 30 Minuten, höchstens zehn Angebote (das älteste geht zuerst), derselbe
+   Schlüssel noch einmal ist dasselbe Angebot. Das Ereignis sagt `state: offer` mit der `offer_id`.
+4. Der Besitzer gibt ihm einen Namen und wählt die Person oder tippt eine neue ein:
+   `padspan_ha/irk_offer_save` speichert ihn so, wie es die Schritte des Schlüssellesers im Panel tun
+   (`ws_irk.add_key`, `ws_objects.set_label`, `ws_settings.add_carried`), verfolgt ihn, außer `follow`
+   ist `false`, legt mit `new_person_name` die Person in Home Assistant an und gibt ihr PadSpans Tracker
+   für den Schlüssel (bis zu 20 Sekunden wartet es, bis er angelegt ist). Was nicht ging, steht in
+   `could_not` (`name`, `person`, `carries`, `tracker`). `padspan_ha/irk_offer_discard` verwirft ein
+   Angebot.
+
+Der Schlüssel steht in keiner Antwort, keinem Ereignis und keiner Logzeile: Ein Angebot geht über seine
+`offer_id`, und der Schlüssel bleibt im Speicher, bis er in PadSpans eigenem Schlüsselspeicher ist oder
+verworfen wird. Ein Neustart vergisst die Leser, die Angebote und das Warten. Ein Haus ohne Leser wartet
+nie und bekommt nichts angeboten.
+
 ## WebSocket-Befehle
 
 Jeder Befehl, den die Integration registriert, aus dem Code gelesen: jeder Handler mit

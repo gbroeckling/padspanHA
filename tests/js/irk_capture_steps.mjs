@@ -216,6 +216,53 @@ for (const [label, test, edit] of [["added as Auto-detect put it", false, ""], [
     && (edit ? !("via" in add[1]) : add[1].via === "irk_capture"), add);
 }
 
+// ── What the iPhone key reader offers (ws_key_reader.py) ────────────────────
+{
+  const OFFERS = { readers: [], armed: true, offers: [
+    { offer_id: "offer_a", name_hint: "Kim's iPhone", matched_count: 1, verified: true, age_s: 4 },
+    { offer_id: "offer_b", name_hint: "", matched_count: 0, verified: false, age_s: 60, already_saved_as: "Sam's iPhone" }] };
+  const s = screen({ ...DETECT, "padspan_ha/irk_auto_detect": { found: [], capture_devices: [] },
+    "padspan_ha/key_reader_state": OFFERS,
+    "padspan_ha/irk_offer_save": (m) => ({ saved_as: m.name, padspan_id: "ps_1", person_entity_id: m.person_entity_id || "", verified: true, could_not: ["tracker"] }),
+    "padspan_ha/settings_get": { settings: { atlas_3d_carries: { "person.kim": ["irk:aa"], "person.sam": ["irk:bb"] } } } });
+  let { path } = s.draw();
+  find(path, '[data-capture="find"]').click();
+  await wait(12);
+  const row = find(path, '[data-capture-offer="offer_a"]');
+  check("reader: an offered key is listed by the phone's name, beside the ESP32's", !!row && /A key from “Kim's iPhone”, heard right now/.test(row.textContent), row && row.textContent);
+  check("reader: no 'no ESP32 found' while a key is offered", !/No irk-capture ESP32 found/.test(find(path, '[data-capture="msg"]').textContent));
+  const known = find(path, '[data-capture-offer="offer_b"]');
+  check("reader: one PadSpan already has says as what, with no Save", !!known && /already has this key as “Sam's iPhone”/.test(known.textContent)
+    && !known.querySelector('[data-capture="offer-save"]'), known && known.textContent);
+  find(row, '[data-capture="offer-save"]').click();
+  await wait(12);
+  check("reader: no name, no save", !s.calls.some(c => c[0] === "padspan_ha/irk_offer_save") && /Type its name first/.test(row.textContent), row.textContent);
+  s.state._irkCapture.name = "Kim's iPhone";
+  s.state._irkCapture.person = "person.sam";
+  ({ path } = s.draw());
+  find(find(path, '[data-capture-offer="offer_a"]'), '[data-capture="offer-save"]').click();
+  await wait(16);
+  const save = s.calls.find(c => c[0] === "padspan_ha/irk_offer_save");
+  check("reader: saved on the server by its offer, under the name typed, for the person picked", !!save
+    && JSON.stringify(save[1]) === JSON.stringify({ offer_id: "offer_a", name: "Kim's iPhone", follow: true, person_entity_id: "person.sam" }), save);
+  check("reader: never through irk_add, label or carries from here (the server did them)",
+    !s.calls.some(c => ["padspan_ha/irk_add", "padspan_ha/object_label_set", "padspan_ha/settings_set"].includes(c[0])), s.calls.map(c => c[0]));
+  check("reader: this page's carries are read again", JSON.stringify(s.state.settings.atlas_3d_carries) === JSON.stringify({ "person.kim": ["irk:aa"], "person.sam": ["irk:bb"] }));
+  s.draw(); await wait();          // the saved key reloads the IRK Manager's status first
+  ({ path } = s.draw());
+  check("reader: it says so, and what could not be done", /✓ Saved “Kim's iPhone”\. Could not save the person's tracker\./.test(find(path, '[data-capture="msg"]').textContent),
+    find(path, '[data-capture="msg"]').textContent);
+  check("reader: the saved offer is gone, the name and person cleared", !find(path, '[data-capture-offer="offer_a"]') && s.state._irkCapture.name === "" && s.state._irkCapture.person === "");
+}
+{
+  // A Home Assistant without the key reader's commands: the ESP32's steps as they were.
+  const s = screen({ ...DETECT, "padspan_ha/key_reader_state": () => { const e = new Error("Unknown command."); e.code = "unknown_command"; throw e; } });
+  const { path } = s.draw();
+  find(path, '[data-capture="find"]').click();
+  await wait(12);
+  check("reader: none without one, the ESP32's key still offered", !find(path, '[data-capture-offer]') && !!find(path, '[data-capture-key="irk_capture"]'));
+}
+
 // ── Why there is nothing to save ────────────────────────────────────────────
 {
   const F = IP.captureFindings;

@@ -238,7 +238,7 @@ CRITIC_FIELDS = ("title", "message", "action")
 
 def server_sentences() -> dict[str, Path]:
     """English sentence -> the backend file that sends it: every send_error
-    message, and each critic's title / message / action, that is one whole
+    message (and ws_irk.KeyRefused's, sent as one), and each critic's title / message / action, that is one whole
     sentence in the source. Words a person reads (two or more of them)."""
     trees = {p: ast.parse(p.read_text(encoding="utf-8")) for p in sorted(PKG.glob("*.py"))}
     local, anywhere = _consts(trees)
@@ -249,6 +249,8 @@ def server_sentences() -> dict[str, Path]:
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "send_error" \
                     and len(node.args) >= 3:
                 said = _whole(node.args[2], local[p], anywhere)
+            elif isinstance(node, ast.Call) and getattr(node.func, "id", "") == "KeyRefused" and len(node.args) >= 2:
+                said = _whole(node.args[1], local[p], anywhere)   # ws_irk.add_key's refusal, sent as irk_add's send_error
             elif isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) == "refusal" \
                     and node.args:
                 said = _whole(node.args[0], local[p], anywhere)   # const.refusal(template, **values)

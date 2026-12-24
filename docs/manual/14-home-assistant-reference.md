@@ -408,6 +408,18 @@ Vacation Mode is turned on or off, or pauses because someone is home.
 |---|---|
 | `on` | `true` while it runs. |
 | `how` | `panel` (switched in PadSpan), `resumed` (turned back on, carrying on the last trip), `end_date`, `reset` (a Factory Reset), `paused_home` or `unpaused`. |
+
+### `padspan_key_reader`
+
+The iPhone key reader: PadSpan starts or stops waiting for a phone to pair with the reader (**Add a phone**, its minutes up, or stopped), or the reader offers the key of a phone that paired. The reader's service on its Mac listens for it. Never the key itself.
+
+| Data | What it is |
+|---|---|
+| `state` | `armed` (waiting), `disarmed` or `offer`. |
+| `until` | For `armed`: when it stops waiting (ISO time, UTC). |
+| `offer_id` | For `offer`: the offer's id, to save or discard it by. |
+| `name_hint` | For `offer`: the name the reader read for the phone, or empty. |
+| `matched_count` | For `offer`: how many rotating addresses on the air the key matches now. |
 <!-- /generated:events -->
 
 With **Room-change tag events** on, each `padspan_room_change` also comes as Home Assistant's own

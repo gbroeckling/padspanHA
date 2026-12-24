@@ -6,7 +6,7 @@ tracking", it deleted the Private BLE entry), fixed in 0.19.x — but nothing
 stopped the next change from doing the same thing quietly.
 
 This scans the source for every call that can change Home Assistant's
-registries or config entries, or call a service, and fails on any call that is
+registries, config entries or storage collections (its people), or call a service, and fails on any call that is
 not listed in ALLOWED below with the reason it is safe. Each entry names the
 function it lives in and, where the safety depends on a check in that
 function (only PadSpan's own platform, only its own domain), a GUARD string
@@ -38,6 +38,8 @@ _REGISTRY_MODULES = {"area_registry", "device_registry", "entity_registry",
 _READ_PREFIXES = ("async_get", "async_list", "async_entries", "async_is",
                   "async_loaded_entries", "async_has_entries", "async_domains",
                   "async_entry_for")
+# A Home Assistant storage collection's writes (a person's, say: hass.data["person"][1]).
+_COLLECTION_WRITES = ("async_create_item", "async_update_item", "async_delete_item")
 # Service domains PadSpan must never call: they reach the registries, config
 # entries or HA itself.
 _FORBIDDEN_SERVICE_DOMAINS = {"homeassistant", "config", "recorder", "hassio"}
@@ -159,6 +161,16 @@ ALLOWED: dict[tuple[str, str, str], tuple[str, str | None, str]] = {
     ("ws_irk.py", "ws_private_ble_delete_irk", "config_entries.async_remove"):
         (OTHER, 'entry.domain != "private_ble_device"',
          "'Delete from HA' + two-step confirm (issue #57): removes the one Private BLE entry picked"),
+    # The owner's ask, 2026-12-23: a phone's key from the iPhone key reader is saved with its person, "creates the HA
+    # person if new_person_name is given, and adds the key's device_tracker to the person".
+    ("ws_key_reader.py", "ws_irk_offer_save", "collection.async_create_item"):
+        (OTHER, "if new_person:",
+         "Save of an offered key (admin) with a new person's name typed: makes that one Home Assistant person, "
+         "with no trackers"),
+    ("ws_key_reader.py", "ws_irk_offer_save", "collection.async_update_item"):
+        (OTHER, "if tracker not in trackers:",
+         "Save of an offered key (admin) for a person: adds PadSpan's own tracker for that key to the person picked "
+         "or just made, every tracker the person had kept; a person from YAML is left alone"),
 }
 
 # Frontend: (file, HA endpoint) -> (kind, reason)
@@ -228,6 +240,8 @@ def _scan_py():
                 if (isinstance(recv, ast.Name) and recv.id in (vars_ | mods)) or is_reg_get(recv):
                     if meth.startswith("async_") and not meth.startswith(_READ_PREFIXES):
                         call = f"registry.{meth}"
+                elif meth in _COLLECTION_WRITES:
+                    call = f"collection.{meth}"
                 elif rtxt.endswith(".config_entries.flow"):
                     call = f"config_entries.flow.{meth}"
                 elif isinstance(recv, ast.Attribute) and recv.attr == "config_entries":
