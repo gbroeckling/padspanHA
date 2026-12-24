@@ -35,7 +35,9 @@ from datetime import timedelta
 from typing import Any
 
 from homeassistant.components import websocket_api
-from homeassistant.core import HomeAssistant, callback as ha_callback
+from homeassistant.core import HomeAssistant, callback
+
+from .quiet_errors import note as _quiet_error
 
 # The readings the hour rule gates (light_codes.js readingFresh: temperature and humidity readouts).
 REPORTED_CLASSES: tuple[str, ...] = ("temperature", "humidity")
@@ -64,6 +66,7 @@ def _devices(hass: HomeAssistant) -> tuple[dict[str, str], dict[str, list[str]]]
                 of[e.entity_id] = e.device_id
                 on[e.device_id].append(e.entity_id)
     except Exception:  # noqa: BLE001 — no registry: each reading by its own times
+        _quiet_error("sensor_reports:registry")
         return {}, {}
     return of, on
 
@@ -71,13 +74,7 @@ def _devices(hass: HomeAssistant) -> tuple[dict[str, str], dict[str, list[str]]]
 def reports(hass: HomeAssistant) -> dict[str, str]:
     """{entity_id: ISO time} for each temperature or humidity sensor whose device gave something (itself included)
     after the reading's own last_updated."""
-    readings = []
-    for st in hass.states.async_all("sensor"):
-        try:
-            if st.attributes.get("device_class") in REPORTED_CLASSES:
-                readings.append(st)
-        except Exception:  # noqa: BLE001 — one odd state never stops the others
-            continue
+    readings = [st for st in hass.states.async_all("sensor") if st.attributes.get("device_class") in REPORTED_CLASSES]
     if not readings:
         return {}
     of, on = _devices(hass)
@@ -95,7 +92,8 @@ def reports(hass: HomeAssistant) -> dict[str, str]:
             upd = getattr(st, "last_updated", None)
             if best is not None and (upd is None or best > upd):
                 out[st.entity_id] = best.isoformat()
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 — one odd state never stops the others
+            _quiet_error("sensor_reports:reading")
             continue
     return out
 
@@ -107,7 +105,7 @@ async def ws_sensor_reports(hass: HomeAssistant, connection: Any, msg: dict) -> 
     from homeassistant.helpers.event import async_track_time_interval  # noqa: PLC0415
     sent: dict[str, Any] = {"last": None}
 
-    @ha_callback
+    @callback
     def _push(_now: Any = None) -> None:
         now = reports(hass)
         if now == sent["last"]:

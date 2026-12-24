@@ -935,6 +935,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "robovac_setup",                                # its Set up step: map the floor, name its rooms, then presets
     "robovac_card",                                 # the robot vacuum's card: a hold on it, on the Atlas or in 3D
     "figure_card",                                  # a person's figure card: a hold on them in 3D
+    "unsaved_work",                                 # a card holding unsaved work asks first (the figure card, Edit's draft)
     "figure_body",                                  # the lifelike figure's shapes and walk (the builders use them)
     "view_tone",                                    # the 3D house's tone mapping: Studio's, and Classic's roll-off
     "robovac_findings",                             # its Find mistakes card: receivers the runs say are misplaced
