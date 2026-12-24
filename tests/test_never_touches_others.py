@@ -176,7 +176,7 @@ ALLOWED: dict[tuple[str, str, str], tuple[str, str | None, str]] = {
          "the person picked or just made, every tracker the person had kept; a person from YAML is left alone. At the "
          "Save when the tracker is there; else once PadSpan makes it (tracker_made, from the tracker's own "
          "async_added_to_hass), only for the key and the person its latest Save recorded (key_reader_person_trackers), "
-         "once"),
+         "while that person still carries the key, once"),
 }
 
 # Frontend: (file, HA endpoint) -> (kind, reason)
@@ -350,11 +350,39 @@ def test_writes_done_later_for_a_button_press_are_only_the_listed_ones():
     later = {k for k, (kind, _g, _r) in ALLOWED.items() if kind == LATER}
     assert later == LATER_ONLY, f"a write to another integration done later, not on the press itself: {later ^ LATER_ONLY}"
     src = (_CC / "ws_key_reader.py").read_text(encoding="utf-8")
-    # The later one runs only for what the key's latest Save recorded, and takes it off as it does it.
+    # The later one runs only for what the key's latest Save recorded, takes it off as it does it, and gives it only
+    # while that person still carries the key.
     made = src[src.index("async def tracker_made("):src.index("async def _give_tracker(")]
     assert "person = (await take_pending_trackers(hass, [key])).get(key)" in made
+    assert "if person and carries_key(hass, str(person), key) and not await _add_tracker(" in made
     take = src[src.index("async def take_pending_trackers("):src.index("async def tracker_made(")]
     assert "if k not in gone" in take and "return taken" in take
+    # And it has one way in: the person write is reached only from the Save and from tracker_made, and tracker_made
+    # only from PadSpan's own tracker as Home Assistant adds it. Another caller of either is another write.
+    assert _who_uses("_add_tracker") == {("ws_key_reader.py", "_give_tracker"), ("ws_key_reader.py", "tracker_made")}
+    assert _who_uses("tracker_made") == {("device_tracker.py", "PadSpanDeviceTracker.async_added_to_hass")}
+
+
+def _who_uses(name: str) -> set[tuple[str, str]]:
+    """(file, Class.function) of every place in PadSpan's code that refers to `name`, called or handed on (its own
+    definition and its imports are no reference)."""
+    out: set[tuple[str, str]] = set()
+    for path in sorted(_CC.rglob("*.py")):
+        if "__pycache__" in path.parts:
+            continue
+        rel = path.relative_to(_CC).as_posix()
+
+        def walk(node, where: list[str]) -> None:
+            for child in ast.iter_child_nodes(node):
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    walk(child, [*where, child.name])
+                    continue
+                if (isinstance(child, ast.Name) and child.id == name) or (
+                        isinstance(child, ast.Attribute) and child.attr == name):
+                    out.add((rel, ".".join(where) or "<module>"))
+                walk(child, where)
+        walk(ast.parse(path.read_text(encoding="utf-8")), [])
+    return out
 
 
 def test_frontend_writes_to_ha_config_are_audited():

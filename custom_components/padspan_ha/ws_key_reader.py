@@ -44,7 +44,7 @@ from .quiet_errors import note as _quiet_error
 from .ws_common import id_text, name_text
 from .ws_irk import KeyRefused, _looks_like_a_beacon_uuid, add_key, best_key_reading, known_keys
 from .ws_objects import set_label
-from .ws_settings import add_carried
+from .ws_settings import add_carried, carries_key
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -57,8 +57,8 @@ OFFERS_MAX = 10              # more, and the oldest is dropped
 ARM_MINUTES = 10
 PERSON = "person"            # Home Assistant's person integration (_people)
 # {tracked key: person.x}: a key whose latest Save picked a person before its phone was heard, whose tracker that
-# person gets once PadSpan makes it (tracker_made); take_pending_trackers takes an ask off. Kept in settings, so a
-# restart in between keeps it; PENDING_MAX at most.
+# person gets once PadSpan makes it, while they still carry the key (tracker_made); take_pending_trackers takes an
+# ask off. Kept in settings, so a restart in between keeps it; PENDING_MAX at most.
 PENDING_TRACKERS = "key_reader_person_trackers"
 PENDING_MAX = 20
 BACKUP_SLOT = "key_reader"   # the backup before a save (ws_backup._auto_backup), apart from the shared list
@@ -324,13 +324,15 @@ async def take_pending_trackers(hass: HomeAssistant, keys: list[str]) -> dict[st
 async def tracker_made(hass: HomeAssistant, key: str, tracker: str) -> None:
     """A tracker PadSpan made (device_tracker.py, as Home Assistant adds it): when the owner's latest Save of its key
     from the key reader picked a person before its phone was heard (irk_offer_save, PENDING_TRACKERS), that person
-    gets it now, once. Nothing for any other tracker, or on a house that never saved a key so."""
+    gets it now, once, if they still carry the key (who carries what, ws_settings.carries_key): given to someone else
+    since, taken off them, or the person renamed or deleted, and nobody gets it. Nothing for any other tracker, or on
+    a house that never saved a key so."""
     if not tracker:
         return
     key = str(key or "").lower()
     try:
         person = (await take_pending_trackers(hass, [key])).get(key)
-        if person and not await _add_tracker(hass, str(person), tracker):
+        if person and carries_key(hass, str(person), key) and not await _add_tracker(hass, str(person), tracker):
             _LOGGER.warning("Key reader: %s could not be given its tracker %s", person, tracker)
     except Exception:  # noqa: BLE001 — never in the way of the tracker itself
         _quiet_error("key_reader:tracker_made")
@@ -338,14 +340,15 @@ async def tracker_made(hass: HomeAssistant, key: str, tracker: str) -> None:
 
 async def _give_tracker(hass: HomeAssistant, person: str, key: str) -> str:
     """The saved key's tracker for the person: "added" now when PadSpan has made it already, "when_heard" when it
-    is made later (tracker_made, as Home Assistant adds it), "" when it can't be (trackers off, a person from YAML,
-    Home Assistant refused). Only "when_heard" leaves an ask, this Save's: irk_offer_save took any earlier one off."""
+    is made later (tracker_made, as Home Assistant adds it, which gives it only while the person carries the key),
+    "" when it can't be (trackers off, a person from YAML, the person not carrying the key, Home Assistant refused).
+    Only "when_heard" leaves an ask, this Save's: irk_offer_save took any earlier one off."""
     tracker = _tracker_now(hass, key)
     if tracker:
         return "added" if await _add_tracker(hass, person, tracker) else ""
     st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
     people = _people(hass)
-    if not st or not _trackers_on(hass) or people is None:
+    if not st or not _trackers_on(hass) or people is None or not carries_key(hass, person, key):
         return ""
     from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
     entry = er.async_get(hass).async_get(person)

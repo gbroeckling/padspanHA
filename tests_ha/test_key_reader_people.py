@@ -8,10 +8,14 @@ version to the next (a tuple before 2026.12, PersonData since). Here the real on
 for a new person makes that person, whose entity is there at once; the tracker, made only once the phone is heard,
 goes to that person as Home Assistant adds it (the tracker's own async_added_to_hass, tracker_made), and no other
 tracker made then does; and a key saved for a person whose tracker is already there gets it at the Save, every tracker
-it had kept.
+it had kept. A key PadSpan saved before from its base64 (byte-reversed from the hex the reader sends) is the key the
+offer says PadSpan has: its Save adds no second record and names it, carries it and asks its tracker by the id the
+real resolver tracks it by, and the IRK Manager's Remove of that id then leaves nothing tracking the phone.
 """
 
 from __future__ import annotations
+
+import base64
 
 from homeassistant.setup import async_setup_component
 
@@ -104,3 +108,40 @@ async def test_a_person_whose_tracker_is_there_gets_it_at_the_save(hass, padspan
     assert saved["result"]["tracker"] == "added" and saved["result"]["could_not"] == [], saved
     await hass.async_block_till_done()
     assert _trackers(hass, person) == ["device_tracker.sams_old", "device_tracker.sams_iphone"]
+
+
+async def test_a_key_saved_from_its_base64_is_named_again_on_the_id_padspan_tracks(hass, padspan, admin):
+    from custom_components.padspan_ha.private_ble_resolver import get_resolver  # noqa: PLC0415
+    assert await async_setup_component(hass, "person", {})
+    await hass.async_block_till_done()
+    settings = hass.data[DOMAIN]["settings"]
+    await settings.async_set(data_mode="live")
+    rev = bytes.fromhex(KEY)[::-1]
+    tracked = f"irk:{rev.hex()}"
+    added = await call(admin, {"type": f"{DOMAIN}/irk_add", "name": "Old name", "force": True,
+                               "irk_hex": base64.b64encode(rev).decode()})
+    assert added["success"] and added["result"]["canonical_id"] == tracked, added
+    resolver = await get_resolver(hass)
+    assert [d["canonical_id"] for d in resolver._devices] == [tracked]
+
+    oid = await _offer(hass, admin, KEY)                    # the hex, as the reader sends it
+    state = await call(admin, {"type": f"{DOMAIN}/key_reader_state"})
+    assert [o.get("already_saved_as") for o in state["result"]["offers"]] == ["Old name"], state
+    saved = await call(admin, {"type": f"{DOMAIN}/irk_offer_save", "offer_id": oid, "name": "Kim's iPhone",
+                               "new_person_name": "Kim"})
+    assert saved["success"], saved
+    res = saved["result"]
+    assert res["already"] is True and res["could_not"] == [] and res["tracker"] == "when_heard", res
+    person = res["person_entity_id"]
+    await hass.async_block_till_done()
+    assert [r["irk_hex"] for r in settings.data["irk_devices"]] == [rev.hex()]
+    assert [d["canonical_id"] for d in resolver._devices] == [tracked]
+    assert hass.data[DOMAIN]["device_registry"].get_label_by_key(tracked) == "Kim's iPhone"
+    assert settings.data["atlas_3d_carries"] == {person: [tracked]}
+    assert settings.data[KR.PENDING_TRACKERS] == {tracked: person}
+
+    # The IRK Manager's Remove of the key it lists (its id without "irk:"): the phone is tracked by nothing now.
+    removed = await call(admin, {"type": f"{DOMAIN}/irk_remove", "irk_hex": tracked[4:]})
+    assert removed["success"] and removed["result"] == {"ok": True, "removed": 1}, removed
+    assert settings.data["irk_devices"] == [] and resolver._devices == []
+    assert settings.data[KR.PENDING_TRACKERS] == {}

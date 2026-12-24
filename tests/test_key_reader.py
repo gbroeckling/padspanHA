@@ -8,6 +8,7 @@ new one or none. The key is in no answer, no event and no log line."""
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import pathlib
@@ -22,6 +23,7 @@ from custom_components.padspan_ha import ws_backup, ws_irk, ws_key_reader as KR,
 from custom_components.padspan_ha.const import DATA_SETTINGS, DOMAIN
 from custom_components.padspan_ha.device_registry import key_padspan_id
 from custom_components.padspan_ha.device_tracker import tracker_unique_id
+from custom_components.padspan_ha.private_ble_resolver import _parse_irk
 
 _CC = pathlib.Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha"
 # Bluetooth Core Spec, Vol 3 Part H, Appendix D.7: this key makes this rotating address.
@@ -110,11 +112,17 @@ def rig(monkeypatch):
     ads = [{"address": _RPA, "name": "", "rssi": -60, "manufacturer_data": {}}]
     ble = SimpleNamespace(get_snapshot=lambda **kw: {"advertisements": list(ads)})
     monkeypatch.setattr(ws_irk, "get_bluetooth_live", lambda h: ble)
-    resolver = SimpleNamespace(_devices=[], device_count=0)
+    # As PrivateBLEResolver.async_load: the other sources first (Private BLE Device and the rest: resolver.sources),
+    # then PadSpan's key store; each key once, in either byte order, by the id its first source gives it.
+    resolver = SimpleNamespace(_devices=[], device_count=0, sources=[])
 
     async def _load():
-        resolver._devices = [{"name": r["name"], "irk_bytes": bytes.fromhex(r["irk_hex"])}
-                             for r in settings.data["irk_devices"]]
+        devices = []
+        for r in [*resolver.sources, *settings.data["irk_devices"]]:
+            b = _parse_irk(r["irk_hex"])
+            if b is not None and not any(d["irk_bytes"] in (b, b[::-1]) for d in devices):
+                devices.append({"name": r["name"], "irk_bytes": b, "canonical_id": f"irk:{b.hex()}"})
+        resolver._devices = devices
     resolver.async_load = _load
 
     async def _get(h):
@@ -453,6 +461,45 @@ async def test_the_latest_save_of_a_key_decides_whose_tracker_it_is(rig):
     assert [item for item, _data in rig.people.updated] == ["kim"]
 
 
+async def test_the_later_tracker_goes_only_to_a_person_who_still_carries_the_key(rig):
+    """Who carries what decides at the moment the tracker is made: the key given to someone else in the panel and
+    taken off Sam (Live Aboard's People & devices), or Sam renamed, and nobody gets the tracker; the ask goes."""
+    from custom_components.padspan_ha import house3d_people
+    await _ws(KR.ws_key_reader_arm, rig.hass)
+    key = f"irk:{_KEY}"
+
+    async def save_for_sam():
+        rig.clock.t += 1
+        oid = (await _ws(KR.ws_irk_offer, rig.hass, irk_hex=_KEY, source="iphone_reader")).result["offer_id"]
+        c = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Kim's iPhone", person_entity_id="person.sam")
+        assert c.error is None and c.result["tracker"] == "when_heard"
+        assert rig.settings.data[KR.PENDING_TRACKERS] == {key: "person.sam"}
+
+    await save_for_sam()
+    assert (await _ws(ws_settings.ws_atlas_carries_add, rig.hass, person="person.kim", key=key)).error is None
+    rig.settings.data["atlas_3d_carries"] = {"person.kim": [key]}
+    await KR.tracker_made(rig.hass, key, "device_tracker.kims_iphone")
+    assert rig.people.data["sam"]["device_trackers"] == ["device_tracker.sams_old"] and not rig.people.updated
+    assert rig.settings.data[KR.PENDING_TRACKERS] == {}
+    # Saved for Sam again, then Sam's entity renamed: what he carries moves to the new id, the ask doesn't.
+    rig.settings.data["atlas_3d_carries"] = {}
+    await save_for_sam()
+    assert await house3d_people.async_carries_follow(rig.hass, "person.sam", "person.samuel")
+    await KR.tracker_made(rig.hass, key, "device_tracker.kims_iphone")
+    assert not rig.people.updated and rig.settings.data[KR.PENDING_TRACKERS] == {}
+
+
+async def test_a_person_who_cannot_carry_the_key_is_not_promised_its_tracker(rig):
+    """Sam already carries as many things as settings keeps (CARRIES_MAX_EACH): the Save says it could not give him
+    the key, nor the tracker later, and leaves no ask."""
+    rig.settings.data["atlas_3d_carries"] = {"person.sam": [f"ble:AA:00:00:00:00:{i:02X}"
+                                                           for i in range(ws_settings.CARRIES_MAX_EACH)]}
+    oid = (await _armed_offer(rig)).result["offer_id"]
+    c = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Kim's iPhone", person_entity_id="person.sam")
+    assert c.error is None and c.result["could_not"] == ["carries", "tracker"] and c.result["tracker"] == ""
+    assert not rig.settings.data.get(KR.PENDING_TRACKERS)
+
+
 async def test_a_tracker_is_asked_for_only_a_person_made_in_home_assistants_ui(rig):
     """Trackers off, or a person from YAML (no storage item): said, and nothing waits for it."""
     rig.states["person.yaml_pat"] = SimpleNamespace(entity_id="person.yaml_pat", state="home", attributes={})
@@ -503,6 +550,81 @@ async def test_a_key_padspan_already_has_is_named_again_and_given_to_its_person(
     assert rig.labels == [(f"irk:{_KEY}", "Kim's iPhone")]
     assert rig.settings.data["atlas_3d_carries"] == {"person.sam": [f"irk:{_KEY}"]}
     assert rig.people.data["sam"]["device_trackers"] == ["device_tracker.sams_old", tracker]
+
+
+async def test_a_key_saved_from_its_base64_is_the_same_key_named_on_the_id_it_is_tracked_by(rig):
+    """A key PadSpan saved before from its base64 (as Home Assistant prints it) is kept as decoded: byte-reversed
+    from the hex the reader sends, and tracked by that id. It is the key the offer says PadSpan has: its Save adds no
+    second record, and the name, the follow, the carry and the tracker ask all go to the id it is tracked by. The IRK
+    Manager's Remove of the key it lists then takes it, and the ask, as a whole."""
+    rev = bytes.fromhex(_KEY)[::-1]
+    tracked = f"irk:{rev.hex()}"
+    added = await _ws(ws_irk.ws_irk_add, rig.hass, name="Old name", irk_hex=base64.b64encode(rev).decode())
+    assert added.error is None and added.result["canonical_id"] == tracked
+    assert rig.settings.data["irk_devices"] == [{"name": "Old name", "irk_hex": rev.hex()}]
+    offer = (await _armed_offer(rig)).result                      # the hex, as the reader sends it
+    assert offer["already_saved_as"] == "Old name"
+    c = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=offer["offer_id"], name="Kim's iPhone",
+                  person_entity_id="person.sam")
+    assert c.error is None and c.result["already"] is True and c.result["could_not"] == []
+    assert c.result["tracker"] == "when_heard"
+    assert rig.settings.data["irk_devices"] == [{"name": "Old name", "irk_hex": rev.hex()}]
+    assert [d["canonical_id"] for d in rig.resolver._devices] == [tracked]
+    assert rig.labels == [(tracked, "Kim's iPhone")]
+    assert rig.settings.data["followed_addrs"] == [tracked.upper()]
+    assert rig.settings.data["atlas_3d_carries"] == {"person.sam": [tracked]}
+    assert rig.settings.data[KR.PENDING_TRACKERS] == {tracked: "person.sam"}
+    removed = await _ws(ws_irk.ws_irk_remove, rig.hass, irk_hex=tracked[4:])
+    assert removed.result == {"ok": True, "removed": 1}
+    assert rig.settings.data["irk_devices"] == [] and rig.resolver._devices == []
+    assert rig.settings.data[KR.PENDING_TRACKERS] == {}
+
+
+async def test_a_key_another_source_tracks_is_named_on_its_id_and_not_added(rig):
+    """Private BLE Device (a source the resolver reads before PadSpan's key store) holds the key in the other byte
+    order: the offer says PadSpan has it, and its Save adds nothing to PadSpan's key store and names it, carries it
+    and asks its tracker by the id it is tracked by."""
+    rev = bytes.fromhex(_KEY)[::-1].hex()
+    rig.resolver.sources.append({"name": "Kim's phone", "irk_hex": rev})
+    await rig.resolver.async_load()
+    offer = (await _armed_offer(rig)).result
+    assert offer["already_saved_as"] == "Kim's phone"
+    c = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=offer["offer_id"], name="Kim's iPhone",
+                  person_entity_id="person.sam")
+    assert c.error is None and c.result["already"] is True and c.result["could_not"] == []
+    assert rig.settings.data["irk_devices"] == []
+    assert rig.labels == [(f"irk:{rev}", "Kim's iPhone")]
+    assert rig.settings.data["atlas_3d_carries"] == {"person.sam": [f"irk:{rev}"]}
+    assert rig.settings.data[KR.PENDING_TRACKERS] == {f"irk:{rev}": "person.sam"}
+
+
+async def test_irk_add_answers_the_id_the_key_is_tracked_by(rig):
+    """irk_add keeps its rule (only PadSpan's own key store makes a duplicate), and answers, and follows, the id the
+    resolver tracks the key by: the panel names it and gives it to its person by that id (views/iphone_irk.js
+    linkKey), so a key another source holds in the other byte order is named on the phone PadSpan tracks."""
+    rev = bytes.fromhex(_KEY)[::-1].hex()
+    rig.resolver.sources.append({"name": "Kim's phone", "irk_hex": rev})
+    await rig.resolver.async_load()
+    c = await _ws(ws_irk.ws_irk_add, rig.hass, name="Kim's iPhone", irk_hex=_KEY, follow=True)
+    assert c.error is None and c.result["canonical_id"] == f"irk:{rev}" and "already" not in c.result
+    assert rig.settings.data["irk_devices"] == [{"name": "Kim's iPhone", "irk_hex": _KEY}]
+    assert rig.settings.data["followed_addrs"] == [f"IRK:{rev.upper()}"]
+
+
+async def test_remove_takes_a_key_kept_twice_in_both_byte_orders(rig):
+    """An older PadSpan could keep one key twice, from its base64 and from its hex. The resolver tracks it once (the
+    first), so Remove of the one listed left the other tracking the phone: now the key goes as a whole."""
+    rev = bytes.fromhex(_KEY)[::-1].hex()
+    rig.settings.data["irk_devices"] = [{"name": "From base64", "irk_hex": rev}, {"name": "From hex", "irk_hex": _KEY},
+                                        {"name": "Another phone", "irk_hex": _OTHER}]
+    await rig.resolver.async_load()
+    assert [d["canonical_id"] for d in rig.resolver._devices] == [f"irk:{rev}", f"irk:{_OTHER}"]
+    c = await _ws(ws_irk.ws_irk_remove, rig.hass, irk_hex=rev)
+    assert c.result == {"ok": True, "removed": 2}
+    assert rig.settings.data["irk_devices"] == [{"name": "Another phone", "irk_hex": _OTHER}]
+    assert [d["canonical_id"] for d in rig.resolver._devices] == [f"irk:{_OTHER}"]
+    assert (await _ws(ws_irk.ws_irk_remove, rig.hass, irk_hex="not a key")).result == {"ok": True, "removed": 0}
+    assert rig.settings.data["irk_devices"] == [{"name": "Another phone", "irk_hex": _OTHER}]
 
 
 async def test_carries_add_keeps_every_other_carry_as_the_server_has_it(rig):

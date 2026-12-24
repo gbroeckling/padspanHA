@@ -324,6 +324,18 @@ async def add_carried(hass: HomeAssistant, person: str, key: str) -> dict[str, l
     return nxt
 
 
+def carries_key(hass: HomeAssistant, person: str, key: str) -> bool:
+    """Whether the person carries this key now, in who carries what as it is
+    (add_carried's list, People & devices' picks; it moves with a renamed
+    person and goes with a deleted one, house3d_people.async_carries_follow).
+    The iPhone key reader's later tracker goes only so
+    (ws_key_reader.tracker_made)."""
+    st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+    carries = ((st.data if st else None) or {}).get("atlas_3d_carries")
+    mine = carries.get(person) if isinstance(carries, dict) else None
+    return isinstance(mine, list) and str(key).lower() in {str(k).lower() for k in mine}
+
+
 @websocket_api.websocket_command({
     "type": "padspan_ha/atlas_carries_add",
     vol.Required("person"): id_text,
