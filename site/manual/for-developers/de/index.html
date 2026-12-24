@@ -205,7 +205,8 @@ speichert ihn dann so, wie es die Schritte des Schlüssellesers im Panel tun (<c
 Schlüssel, den PadSpan schon hat, legt es nicht noch einmal an: Er bekommt den neuen Namen und die
 Person (<code>already: true</code>). Mit <code>new_person_name</code> legt es die Person in Home Assistant an und gibt ihr
 PadSpans Tracker für den Schlüssel: sofort, wenn es ihn schon gibt (<code>tracker: "added"</code>), sonst
-sobald PadSpan ihn anlegt, wenn das Handy gehört wird (<code>"when_heard"</code>, auch über einen Neustart).
+sobald PadSpan ihn anlegt, wenn das Handy gehört wird (<code>"when_heard"</code>, auch über einen Neustart;
+es gilt das letzte Speichern des Schlüssels, und mit dem Entfernen des Schlüssels aus PadSpan entfällt es).
 Was nicht ging, steht in <code>could_not</code> (<code>name</code>, <code>person</code>, <code>carries</code>, <code>tracker</code>).
 <code>padspan_ha/irk_offer_discard</code> verwirft ein Angebot. Die Speichern-Schritte des Panels geben einen
 Schlüssel mit <code>padspan_ha/atlas_carries_add</code> seiner Person: ein Schlüssel mehr in der Liste, wie der

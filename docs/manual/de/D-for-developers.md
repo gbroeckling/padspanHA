@@ -148,7 +148,8 @@ Bluetooth-Protokoll des lesenden iPhones und bietet ihn PadSpan an. Die Befehle 
    Schlüssel, den PadSpan schon hat, legt es nicht noch einmal an: Er bekommt den neuen Namen und die
    Person (`already: true`). Mit `new_person_name` legt es die Person in Home Assistant an und gibt ihr
    PadSpans Tracker für den Schlüssel: sofort, wenn es ihn schon gibt (`tracker: "added"`), sonst
-   sobald PadSpan ihn anlegt, wenn das Handy gehört wird (`"when_heard"`, auch über einen Neustart).
+   sobald PadSpan ihn anlegt, wenn das Handy gehört wird (`"when_heard"`, auch über einen Neustart;
+   es gilt das letzte Speichern des Schlüssels, und mit dem Entfernen des Schlüssels aus PadSpan entfällt es).
    Was nicht ging, steht in `could_not` (`name`, `person`, `carries`, `tracker`).
    `padspan_ha/irk_offer_discard` verwirft ein Angebot. Die Speichern-Schritte des Panels geben einen
    Schlüssel mit `padspan_ha/atlas_carries_add` seiner Person: ein Schlüssel mehr in der Liste, wie der

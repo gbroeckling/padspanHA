@@ -175,7 +175,8 @@ ALLOWED: dict[tuple[str, str, str], tuple[str, str | None, str]] = {
          "Save of an offered key (admin, ws_irk_offer_save) for a person: adds PadSpan's own tracker for that key to "
          "the person picked or just made, every tracker the person had kept; a person from YAML is left alone. At the "
          "Save when the tracker is there; else once PadSpan makes it (tracker_made, from the tracker's own "
-         "async_added_to_hass), only for the key and person that Save recorded (key_reader_person_trackers), once"),
+         "async_added_to_hass), only for the key and the person its latest Save recorded (key_reader_person_trackers), "
+         "once"),
 }
 
 # Frontend: (file, HA endpoint) -> (kind, reason)
@@ -349,9 +350,11 @@ def test_writes_done_later_for_a_button_press_are_only_the_listed_ones():
     later = {k for k, (kind, _g, _r) in ALLOWED.items() if kind == LATER}
     assert later == LATER_ONLY, f"a write to another integration done later, not on the press itself: {later ^ LATER_ONLY}"
     src = (_CC / "ws_key_reader.py").read_text(encoding="utf-8")
-    # The later one runs only for what a Save recorded, and takes it off as it does it.
+    # The later one runs only for what the key's latest Save recorded, and takes it off as it does it.
     made = src[src.index("async def tracker_made("):src.index("async def _give_tracker(")]
-    assert "pending.get(key)" in made and "if k != key" in made
+    assert "person = (await take_pending_trackers(hass, [key])).get(key)" in made
+    take = src[src.index("async def take_pending_trackers("):src.index("async def tracker_made(")]
+    assert "if k not in gone" in take and "return taken" in take
 
 
 def test_frontend_writes_to_ha_config_are_audited():

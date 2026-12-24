@@ -139,7 +139,8 @@ PadSpan. The commands are in `ws_key_reader.py`, every one for administrators on
    the person (`already: true`). It makes the Home Assistant person when `new_person_name` is given,
    and adds PadSpan's tracker for the key to that person: at once when the tracker is there
    (`tracker: "added"`), otherwise when PadSpan makes it, once the phone is heard (`"when_heard"`,
-   kept across restarts). What could not be done is in `could_not` (`name`, `person`, `carries`,
+   kept across restarts; the key's latest save decides, and removing the key from PadSpan drops it).
+   What could not be done is in `could_not` (`name`, `person`, `carries`,
    `tracker`). `padspan_ha/irk_offer_discard` drops an offer. The panel's own saves give a key to its
    person with `padspan_ha/atlas_carries_add`, one key added to the list as the server has it.
 

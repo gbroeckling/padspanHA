@@ -416,6 +416,43 @@ async def test_a_tracker_not_made_yet_goes_to_the_person_once_it_is_made(rig):
     assert len(rig.people.updated) == 1
 
 
+async def test_the_latest_save_of_a_key_decides_whose_tracker_it_is(rig):
+    """A Save leaves an ask only for its own person: the next Save of the same key takes an earlier one off, whoever
+    it picks (nobody, or a person given the tracker at once), and so does the key leaving PadSpan's key store. The
+    tracker made later, or added again at a restart, goes to no person the owner no longer asks for."""
+    async def save(**kw):
+        rig.clock.t += 1
+        oid = (await _ws(KR.ws_irk_offer, rig.hass, irk_hex=_KEY, source="iphone_reader")).result["offer_id"]
+        c = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, **kw)
+        assert c.error is None, c.error
+        return c.result
+
+    async def save_for_sam():
+        assert (await save(name="Kim's iPhone", person_entity_id="person.sam"))["tracker"] == "when_heard"
+        assert rig.settings.data[KR.PENDING_TRACKERS] == {f"irk:{_KEY}": "person.sam"}
+
+    await _ws(KR.ws_key_reader_arm, rig.hass)
+    # Saved for Sam, then again as the hall tablet, for nobody.
+    await save_for_sam()
+    assert (await save(name="Hall tablet"))["tracker"] == ""
+    assert rig.settings.data[KR.PENDING_TRACKERS] == {}
+    # Saved for Sam, then again for Kim, who gets the tracker at once (PadSpan has it now).
+    await save_for_sam()
+    rig.reg.persons["person.kim"] = "kim"
+    tracker = _tracker_for(rig)
+    assert (await save(name="Kim's iPhone", new_person_name="Kim"))["tracker"] == "added"
+    assert rig.settings.data[KR.PENDING_TRACKERS] == {}
+    rig.reg.trackers.clear()
+    # Saved for Sam, then removed from PadSpan's key store (IRK Manager → Remove).
+    await save_for_sam()
+    assert (await _ws(ws_irk.ws_irk_remove, rig.hass, irk_hex=_KEY)).result == {"ok": True, "removed": 1}
+    assert rig.settings.data[KR.PENDING_TRACKERS] == {}
+    # The tracker made now, or added again at a restart: Sam keeps what he had, and only Kim was given it.
+    await KR.tracker_made(rig.hass, f"irk:{_KEY}", tracker)
+    assert rig.people.data["sam"]["device_trackers"] == ["device_tracker.sams_old"]
+    assert [item for item, _data in rig.people.updated] == ["kim"]
+
+
 async def test_a_tracker_is_asked_for_only_a_person_made_in_home_assistants_ui(rig):
     """Trackers off, or a person from YAML (no storage item): said, and nothing waits for it."""
     rig.states["person.yaml_pat"] = SimpleNamespace(entity_id="person.yaml_pat", state="home", attributes={})

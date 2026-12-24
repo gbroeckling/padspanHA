@@ -6,8 +6,9 @@
 The main suite stands in for Home Assistant's person integration, whose data it keeps in a different shape from one
 version to the next (a tuple before 2026.12, PersonData since). Here the real one: a key offered while armed and saved
 for a new person makes that person, whose entity is there at once; the tracker, made only once the phone is heard,
-goes to that person then (tracker_made), every tracker it had kept; and a key saved for a person whose tracker is
-already there gets it at the Save.
+goes to that person as Home Assistant adds it (the tracker's own async_added_to_hass, tracker_made), and no other
+tracker made then does; and a key saved for a person whose tracker is already there gets it at the Save, every tracker
+it had kept.
 """
 
 from __future__ import annotations
@@ -26,6 +27,15 @@ def _trackers(hass, person: str) -> list[str]:
     from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
     entry = er.async_get(hass).async_get(person)
     return list(KR._people(hass).data[entry.unique_id]["device_trackers"])
+
+
+def _padspan_trackers(hass, entry_id: str) -> dict[str, str]:
+    """PadSpan's trackers, each by the name its device was made with: {name: entity_id}."""
+    from homeassistant.helpers import device_registry as dr, entity_registry as er  # noqa: PLC0415
+    devices = dr.async_get(hass)
+    return {devices.async_get(e.device_id).name: e.entity_id
+            for e in er.async_entries_for_config_entry(er.async_get(hass), entry_id)
+            if e.domain == "device_tracker" and e.device_id}
 
 
 async def _offer(hass, admin, key: str) -> str:
@@ -59,12 +69,19 @@ async def test_a_new_person_is_made_and_gets_the_tracker_once_it_is_made(hass, p
     assert _trackers(hass, person) == []
     assert hass.data[DOMAIN]["settings"].data[KR.PENDING_TRACKERS] == {f"irk:{KEY}": person}
 
-    await KR.tracker_made(hass, f"irk:{OTHER}", "device_tracker.someone_else")
-    await KR.tracker_made(hass, f"irk:{KEY}", "device_tracker.kims_iphone")
+    # PadSpan hears the phone, and another named one: it makes both trackers (device_tracker.py), and Home Assistant
+    # adding each runs its async_added_to_hass, which gives Kim hers and the other to nobody.
+    coord = hass.data[DOMAIN]["presence_coordinator"]
+    coord.data = {**(coord.data or {}),
+                  f"irk:{OTHER}": {"kind": "private_ble", "user_label": "Someone else's phone", "age_s": 1},
+                  f"irk:{KEY}": {"kind": "private_ble", "user_label": "Kim's iPhone", "age_s": 1}}
+    coord.async_update_listeners()
     await hass.async_block_till_done()
-    assert _trackers(hass, person) == ["device_tracker.kims_iphone"]
+    made = _padspan_trackers(hass, padspan.entry_id)
+    assert {"Kim's iPhone", "Someone else's phone"} <= set(made), made
+    assert _trackers(hass, person) == [made["Kim's iPhone"]]
     assert hass.data[DOMAIN]["settings"].data[KR.PENDING_TRACKERS] == {}
-    assert hass.states.get(person).attributes.get("device_trackers") == ["device_tracker.kims_iphone"]
+    assert hass.states.get(person).attributes.get("device_trackers") == [made["Kim's iPhone"]]
     # Who carries what (PadSpan's own) has the key too.
     assert hass.data[DOMAIN]["settings"].data["atlas_3d_carries"] == {person: [f"irk:{KEY}"]}
 

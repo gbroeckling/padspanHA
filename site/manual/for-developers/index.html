@@ -195,7 +195,8 @@ the panel do (<code>ws_irk.add_key</code>, <code>ws_objects.set_label</code>, <c
 the person (<code>already: true</code>). It makes the Home Assistant person when <code>new_person_name</code> is given,
 and adds PadSpan's tracker for the key to that person: at once when the tracker is there
 (<code>tracker: "added"</code>), otherwise when PadSpan makes it, once the phone is heard (<code>"when_heard"</code>,
-kept across restarts). What could not be done is in <code>could_not</code> (<code>name</code>, <code>person</code>, <code>carries</code>,
+kept across restarts; the key's latest save decides, and removing the key from PadSpan drops it).
+What could not be done is in <code>could_not</code> (<code>name</code>, <code>person</code>, <code>carries</code>,
 <code>tracker</code>). <code>padspan_ha/irk_offer_discard</code> drops an offer. The panel's own saves give a key to its
 person with <code>padspan_ha/atlas_carries_add</code>, one key added to the list as the server has it.</li>
 </ol>

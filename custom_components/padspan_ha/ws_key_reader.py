@@ -56,8 +56,9 @@ OFFER_TTL_S = 30 * 60        # an offer not saved in 30 minutes is dropped, its 
 OFFERS_MAX = 10              # more, and the oldest is dropped
 ARM_MINUTES = 10
 PERSON = "person"            # Home Assistant's person integration (_people)
-# {tracked key: person.x}: a key saved for a person before its phone was heard, whose tracker that person gets once
-# PadSpan makes it (tracker_made). Kept in settings, so a restart in between keeps it; PENDING_MAX at most.
+# {tracked key: person.x}: a key whose latest Save picked a person before its phone was heard, whose tracker that
+# person gets once PadSpan makes it (tracker_made); take_pending_trackers takes an ask off. Kept in settings, so a
+# restart in between keeps it; PENDING_MAX at most.
 PENDING_TRACKERS = "key_reader_person_trackers"
 PENDING_MAX = 20
 BACKUP_SLOT = "key_reader"   # the backup before a save (ws_backup._auto_backup), apart from the shared list
@@ -303,21 +304,33 @@ async def _add_tracker(hass: HomeAssistant, person: str, tracker: str) -> bool:
     return True
 
 
-async def tracker_made(hass: HomeAssistant, key: str, tracker: str) -> None:
-    """A tracker PadSpan made (device_tracker.py, as Home Assistant adds it): when the owner saved its key from the
-    key reader for a person before its phone was heard (irk_offer_save, PENDING_TRACKERS), that person gets it now,
-    once. Nothing for any other tracker, or on a house that never saved a key so."""
+async def take_pending_trackers(hass: HomeAssistant, keys: list[str]) -> dict[str, str]:
+    """The asks a Save left (PENDING_TRACKERS) for these tracked keys, taken off the list: {key: person} of those
+    there were. An ask goes once it is done (tracker_made), when a later Save of its key decides anew, whoever that
+    one picks (irk_offer_save: the latest Save decides), and with its key from PadSpan's key store
+    (ws_irk.ws_irk_remove). Nothing is written when none of them is asked for, so a house that never saved a key so
+    sees no change."""
     st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
     pending = (st.data or {}).get(PENDING_TRACKERS) if st else None
-    if not isinstance(pending, dict) or not pending or not tracker:
+    if not isinstance(pending, dict) or not pending:
+        return {}
+    gone = {str(k or "").lower() for k in keys}
+    taken = {k: v for k, v in pending.items() if k in gone}
+    if taken:
+        await st.async_set(**{PENDING_TRACKERS: {k: v for k, v in pending.items() if k not in gone}})
+    return taken
+
+
+async def tracker_made(hass: HomeAssistant, key: str, tracker: str) -> None:
+    """A tracker PadSpan made (device_tracker.py, as Home Assistant adds it): when the owner's latest Save of its key
+    from the key reader picked a person before its phone was heard (irk_offer_save, PENDING_TRACKERS), that person
+    gets it now, once. Nothing for any other tracker, or on a house that never saved a key so."""
+    if not tracker:
         return
     key = str(key or "").lower()
-    person = pending.get(key)
-    if not person:
-        return
     try:
-        await st.async_set(**{PENDING_TRACKERS: {k: v for k, v in pending.items() if k != key}})
-        if not await _add_tracker(hass, str(person), tracker):
+        person = (await take_pending_trackers(hass, [key])).get(key)
+        if person and not await _add_tracker(hass, str(person), tracker):
             _LOGGER.warning("Key reader: %s could not be given its tracker %s", person, tracker)
     except Exception:  # noqa: BLE001 — never in the way of the tracker itself
         _quiet_error("key_reader:tracker_made")
@@ -326,7 +339,7 @@ async def tracker_made(hass: HomeAssistant, key: str, tracker: str) -> None:
 async def _give_tracker(hass: HomeAssistant, person: str, key: str) -> str:
     """The saved key's tracker for the person: "added" now when PadSpan has made it already, "when_heard" when it
     is made later (tracker_made, as Home Assistant adds it), "" when it can't be (trackers off, a person from YAML,
-    Home Assistant refused)."""
+    Home Assistant refused). Only "when_heard" leaves an ask, this Save's: irk_offer_save took any earlier one off."""
     tracker = _tracker_now(hass, key)
     if tracker:
         return "added" if await _add_tracker(hass, person, tracker) else ""
@@ -338,7 +351,7 @@ async def _give_tracker(hass: HomeAssistant, person: str, key: str) -> str:
     entry = er.async_get(hass).async_get(person)
     if entry is None or getattr(entry, "platform", None) != PERSON or entry.unique_id not in people.data:
         return ""
-    pending = {k: v for k, v in dict(st.data.get(PENDING_TRACKERS) or {}).items() if k != key}
+    pending = dict(st.data.get(PENDING_TRACKERS) or {})
     while len(pending) >= PENDING_MAX:
         pending.pop(next(iter(pending)))
     await st.async_set(**{PENDING_TRACKERS: {**pending, key: person}})
@@ -399,6 +412,10 @@ async def ws_irk_offer_save(hass: HomeAssistant, connection, msg) -> None:
         return
     kr["offers"].pop(msg["offer_id"], None)
     key = saved["canonical_id"]
+    # The latest Save of a key decides who gets its tracker: an ask an earlier Save left goes, whatever this one picks
+    # (nobody, or a person whose tracker is added now or can't be), and _give_tracker leaves one only for this Save's
+    # person, while the tracker is not made yet.
+    await take_pending_trackers(hass, [key])
     could_not: list[str] = []
     labelled = await set_label(hass, key, name)
     if labelled.get("ok") is False:

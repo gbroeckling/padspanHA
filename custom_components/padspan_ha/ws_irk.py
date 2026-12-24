@@ -656,6 +656,10 @@ async def ws_irk_remove(hass: HomeAssistant, connection, msg) -> None:
     new_list = [e for e in irk_list if (e.get("irk_hex") or "").lower().replace(":", "").replace("-", "").replace(" ", "") != irk_raw]
     removed = len(irk_list) - len(new_list)
     await st.async_set(irk_devices=new_list)
+    if removed:
+        # A key gone from PadSpan's key store takes with it the ask an iPhone key reader's Save left for its tracker.
+        from .ws_key_reader import take_pending_trackers  # noqa: PLC0415
+        await take_pending_trackers(hass, [f"irk:{irk_raw}"])
 
     try:
         resolver = await _get_ble_resolver(hass)
