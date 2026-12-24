@@ -525,6 +525,7 @@ const CSS = `
   box-shadow:0 12px 32px rgba(0,0,0,.5);color:#e2e8f0;font-size:13px;line-height:1.45}
 /* A narrow screen: over the bar, and clear of the top's buttons (☰ Controls under the dial, the compass, ⋯). */
 .la3d.la3d-narrow .la3d-card{top:auto;bottom:60px;transform:translateX(-50%);max-height:calc(100% - 230px)}
+.la3d.la3d-narrow .la3d-card button:not(.la3d-cardx){float:none}
 .la3d-card .la3d-chead{display:flex;align-items:center;gap:8px;margin-bottom:6px}
 .la3d-card .la3d-chead b{flex:1;font-size:15px}
 .la3d-card ul{margin:0 0 12px;padding-left:0;list-style:none}
