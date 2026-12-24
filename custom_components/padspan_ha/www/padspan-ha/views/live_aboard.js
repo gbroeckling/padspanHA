@@ -1258,6 +1258,12 @@ function createSlot(slotKey){
     root.appendChild(pill);
     paintWallButtons();
   }
+  /** Every bar control that shows a choice this screen keeps (Walls, Roof, the floor stepper with Explode, full
+   *  screen), painted from the choices as they are now. The bar is built before the host's store of them arrives
+   *  (attach hands p.prefs), so each attach paints them again, not only a change: on the owner's wall the Roof
+   *  button was lit with the roof saved Off, and its first tap changed the setting but not the button. Menus and
+   *  the ⋯ list are built from the choices each time they open. */
+  function paintChoices(){ paintWallButtons(); paintFloors(); paintFull(); }
   function paintWallButtons(){
     if (!bar) return;
     const btns = bar.querySelectorAll("[data-la3d-walls] button");
@@ -7524,7 +7530,7 @@ function createSlot(slotKey){
         if (failed) return false;
         place(s);
         if (want && want.tool) freshShow = false;            // a tool asked for (the setup wizard): its bars stay
-        paintFloors(); paintFull(); showHint(); peopleClock(); syncFps();
+        paintChoices(); showHint(); peopleClock(); syncFps();
         if (panel) panel.attach();
         if (director) director.attach();
         return !failed;
