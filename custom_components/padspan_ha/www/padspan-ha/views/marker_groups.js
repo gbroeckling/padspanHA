@@ -258,7 +258,7 @@ export function placeNames(names, over, opts = {}){
     return (u > TOUCH ? u : 0) + (onName ? 1e9 : 0);
   };
   // Does the line from spot s back to its marker run over another name, a dot or anything in `over` (its own marker's
-  // box aside)? Only for a spot out on a line that says where its marker is.
+  // box aside), or its box over another name's line? Only for spots out on a line that say where their marker is.
   const hitsBox = (ax, ay, bx, by, x0, y0, x1, y1) => {
     let t0 = 0, t1 = 1;
     const dx = bx - ax, dy = by - ay;
@@ -269,12 +269,25 @@ export function placeNames(names, over, opts = {}){
     }
     return t1 - t0 > 1e-9;
   };
-  const crosses = (n, N, s) => {
-    if (!lines || !(s[2] > 0) || s.length < 6) return false;
+  // A name's line back from spot s ([x, y, step, mx, my, r]): [x0, y0, x1, y1] from its marker's edge, or null.
+  const lineOf = (N, s) => {
+    if (!(s[2] > 0) || s.length < 6) return null;
     const [x, y, , mx, my, r] = s;
     const px = Math.max(x - N.hw, Math.min(mx, x + N.hw)), py = Math.max(y - N.hh, Math.min(my, y + N.hh)), d = Math.hypot(px - mx, py - my);
-    if (!(d > r)) return false;
-    const ax = mx + (px - mx) * r / d, ay = my + (py - my) * r / d;
+    return d > r ? [mx + (px - mx) * r / d, my + (py - my) * r / d, px, py] : null;
+  };
+  const crosses = (n, N, s) => {
+    if (!lines) return false;
+    // Its box on another name's line: a name sat on another's line reads as its end.
+    const [x, y] = s;
+    for (let m = 0; m < list.length; m++) {
+      if (m === n || !at[m] || !same(list[m].z, N.z)) continue;
+      const L = lineOf(list[m], at[m]);
+      if (L && hitsBox(L[0], L[1], L[2], L[3], x - N.hw, y - N.hh, x + N.hw, y + N.hh)) return true;
+    }
+    const L = lineOf(N, s);
+    if (!L) return false;
+    const [ax, ay, px, py] = L;
     let hit = false;
     stamp++;
     const ob = (i) => {
