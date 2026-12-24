@@ -20,7 +20,7 @@ const [
   { t, tn },
   { whosWhereCard },
   { locationHealthLine },
-  { middleOf, spotIn },
+  { middleOf, placeDevices, atEdge },
   MG,
   PL,
   { switchedOffLines },
@@ -267,9 +267,19 @@ export function render(ctx){
   return renderClassic(ctx);
 }
 
+/** The classic Overview's map alone (the Tilted map, the Flat map, the room
+ *  grid, as the Overview would draw it), with its own poll updater: what Live
+ *  Tracker shows (purelive.js). It asked render() for the whole Overview tab
+ *  and took the map out of it, and with "Show the Atlas as Overview" on,
+ *  render() is the Atlas page: no map, and the one shared Atlas element moved
+ *  into a box never shown. This never goes by that switch. */
+export function renderMap(ctx, opts){
+  return renderClassic(ctx, { mapOnly: true, hostZooms: !!(opts && opts.hostZooms) });
+}
+
 /** The classic Overview: the Overview tab normally; Pure Live's "Overview"
- *  side while the Atlas is Overview. */
-export function renderClassic(ctx){
+ *  side while the Atlas is Overview. opts.mapOnly: its map alone (renderMap). */
+export function renderClassic(ctx, opts){
   const { el, esc, pill, helpBtn, radioShortId } = ctx.helpers;
   const _sid = (source) => radioShortId ? radioShortId(source || "") : "";
   // The Overview as a wall screen (panel.js _ovWallOn: ?kiosk=1 at the wall's tier): the map with People in building
@@ -921,6 +931,8 @@ export function renderClassic(ctx){
         radios,
         sid: _sid,
         isScanner: ctx.helpers.isScanner,
+        // Live Tracker zooms the map itself (renderMap's hostZooms): the Flat map then adds no zoom of its own.
+        hostZooms: !!(opts && opts.hostZooms),
       });
     }
     // The house view needs a HOUSE, not a photograph of one. It used to bail
@@ -1094,12 +1106,10 @@ export function renderClassic(ctx){
      * decides where the dot is painted, so one distant object cannot dictate
      * the zoom level for everything else.
      */
+    // room_spot.js atEdge: the one outside rule, the Flat map's too.
     const _tetherOutside = (px, py) => {
       if(!_bldgBB || !isFinite(_bldgBB.minX)) return {x:px, y:py, outside:false};
-      const x0=_bldgBB.minX-OUTSIDE_RING_PX, x1=_bldgBB.maxX+OUTSIDE_RING_PX;
-      const y0=_bldgBB.minY-OUTSIDE_RING_PX, y1=_bldgBB.maxY+OUTSIDE_RING_PX;
-      const cx=Math.max(x0, Math.min(x1, px)), cy=Math.max(y0, Math.min(y1, py));
-      return {x:cx, y:cy, outside:(cx!==px || cy!==py)};
+      return atEdge(px, py, [_bldgBB.minX-OUTSIDE_RING_PX, _bldgBB.minY-OUTSIDE_RING_PX, _bldgBB.maxX+OUTSIDE_RING_PX, _bldgBB.maxY+OUTSIDE_RING_PX]);
     };
     const pt  = c=>`${Math.round(c[0])},${Math.round(c[1])}`;
     const pts = cs=>cs.map(pt).join(" ");
@@ -1213,7 +1223,7 @@ export function renderClassic(ctx){
     // corners is not (an L-shaped room). Rebuilt whenever the projection
     // changes (sliders). Straight out of the fabric, in metres; the storey is
     // the room's own. roomIsoPos is the middle on screen, _roomMidM in metres
-    // (floor_id: its storey) for spreading several out (_roomSpot).
+    // (floor_id: its storey) for spreading several out (placeDevices).
     const _isoFabricW = _fabOK
       ? Object.fromEntries(_fabF.rooms.map(r => [r.room, { floor_id: r.floor_id, pts: r.pts }]))
       : null;
@@ -1791,26 +1801,35 @@ export function renderClassic(ctx){
       const followedObjects = allObjects.filter(o =>
         ctx.actions.followedHas(o.address || "") || ctx.actions.followedHas(o.entity_id || "") || ctx.actions.followedHas(o.key || "")
       );
-      // Objects known only by their room (followed ones and named ones
-      // alike): each at its own spot inside the room (room_spot.js spotIn),
-      // the first at the room's middle and the next stepping out round it,
-      // clear of every object drawn at its own position and of each other.
-      // They all used to sit on the mean of the room's corners, one on top of
-      // another, and outside an L-shaped room.
-      const _followedSet = new Set(followedObjects);
-      const _roomStands = [];
-      for(const o of allObjects){
-        if(typeof o.x_m !== "number" || typeof o.y_m !== "number") continue;
-        if(!_followedSet.has(o) && (o._stale || o._ghost || !(o.user_label || o.identified))) continue;
-        const z = _objZ(o);
-        if(z !== undefined) _roomStands.push({ x: o.x_m, y: o.y_m, floor_id: z });
-      }
-      const _roomSpot = (room) => {
-        const mid = _roomMidM[room];
-        const at = spotIn(mid, _roomStands);
-        _roomStands.push(at);
-        return iso(at.x, at.y, mid.floor_id);
-      };
+      const _keyOf = (o) => o.key || o.address || o.entity_id || "";
+      // Persistent pins + unlabeled objects with known room positions.
+      // When persistent ON: show followed items at their last known room (away = red crosshair, active = teal dot).
+      // When persistent OFF: only unlabeled objects shown as dim amber dots.
+      // Show objects that are currently present (have a position and are not stale)
+      const _quietMode = !!(ctx.state.settings && ctx.state.settings.quiet_mode);
+      const _followedKeys = new Set(followedObjects.map(_keyOf));
+      const _mapObjs = allObjects.filter(o => {
+        if (_followedKeys.has(_keyOf(o))) return false;
+        // Stale/ghost objects don't belong on the map
+        if (o._stale || o._ghost) return false;
+        const hasKnn = typeof o.x_m === "number" && typeof o.y_m === "number";
+        const hasRoom = o.room && o.room !== "unknown" && o.room !== "not_home" && roomIsoPos[o.room];
+        if (!hasKnn && !hasRoom) return false;
+
+        // Quiet mode: only show labeled/identified objects
+        if (_quietMode && !o.user_label && !o.identified) return false;
+        // Only show labeled/identified objects (not random BLE noise)
+        if (!o.user_label && !o.identified) return false;
+        return true;
+      });
+      // Where each one stands: the one rule every map goes by (room_spot.js
+      // placeDevices, the Flat map's too): the server's position on its
+      // storey, else its own spot inside its room (the first at the room's
+      // middle and the next stepping out round it, clear of every object drawn
+      // at its own position and of each other), else not on the map. They all
+      // used to sit on the mean of the room's corners, one on top of another,
+      // and outside an L-shaped room.
+      const _placed = placeDevices([...followedObjects, ..._mapObjs], _roomMidM, _objZ);
       // Everything from here on is an OBJECT, not structure. The building is
       // fully drawn, so its extent is the frame — freeze it before any marker
       // can stretch it.
@@ -1821,7 +1840,7 @@ export function renderClassic(ctx){
       // kept on ctx.state so it survives the poll-to-poll rebuild (this
       // whole function reruns from scratch every 5s; the trail buffer
       // must not). Only real server-positioned points go in (never the
-      // in-room spot of _roomSpot below) — that spot is a
+      // in-room spot placeDevices gives one with no position) — that spot is a
       // layout fan-out for objects with no known position, and its little
       // per-render jitter is not movement worth remembering.
       if(!ctx.state._overviewTrails) ctx.state._overviewTrails = new Map();
@@ -1877,7 +1896,6 @@ export function renderClassic(ctx){
       // signal left: a device last heard 18 hours earlier still drew bright,
       // on top of whatever stood where it was last seen.
       const _isAwayO = (o) => ctx.helpers.isAway(o, _awayTimeoutS2);
-      const _keyOf = (o) => o.key || o.address || o.entity_id || "";
       // The longest name a plate shows: a share of the map, not a fixed size
       // (the plate's own reasoning is at _plateMax below).
       const _plateMax = _bf(Math.max(48, Math.min(140, 0.16 * _isoFrame().vw)));
@@ -1885,37 +1903,25 @@ export function renderClassic(ctx){
       const _marks = [];
 
       // Followed devices: the server's position on its storey, else a spot
-      // inside its room, else not on the map.
+      // inside its room, else not on the map (_placed above).
       for(const o of followedObjects){
         _renderedObjKeys.add(_keyOf(o));
-        let bx, by;
-        let posConf = 0;  // confidence for dashed circle
-
-        // The server's position, in metres, on the storey it put the object.
         // The server is the one authority on where a thing is; the map only
         // draws it. There used to be a client-side fingerprint match and an
         // RSSI-weighted centroid of scanner SCREEN positions behind this — a
         // second and third opinion computed from raw advertisements — so a
         // beacon the server had not placed was put somewhere by the browser,
-        // in a spot no other view agreed with. Not positioned by the server
-        // means: a spot inside its room if it has one, otherwise not on the map.
-        if(typeof o.x_m === "number" && typeof o.y_m === "number"){
-          const z = _objZ(o);
-          if(z !== undefined){
-            [bx,by]=iso(o.x_m, o.y_m, z);
-            posConf = o.knn_confidence || 0;
-            // A real solver-placed point, not a room-centroid fallback —
-            // this is the one condition under which a trail is memory of
-            // actual movement rather than layout noise. Gated on the same
-            // toggle as trailSvg above — off by default, so nothing is
-            // recorded until it is actually asked for.
-            if(ctx.state._overviewShowTrails) trailPush(_trails, _keyOf(o), bx, by, _trailNow);
-          }
-        }
-        if(bx == null && o.room && roomIsoPos[o.room]){
-          [bx,by] = _roomSpot(o.room);
-        }
-        if(bx == null) continue;
+        // in a spot no other view agreed with.
+        const at = _placed.get(o);
+        if(!at) continue;
+        let [bx, by] = iso(at.x, at.y, at.floor_id);
+        // Confidence for the dashed circle: only a real solver-placed point.
+        const posConf = at.by === "position" ? (o.knn_confidence || 0) : 0;
+        // A real solver-placed point, not a spot in its room, is the one
+        // condition under which a trail is memory of actual movement rather
+        // than layout noise. Gated on the same toggle as trailSvg above — off
+        // by default, so nothing is recorded until it is actually asked for.
+        if(at.by === "position" && ctx.state._overviewShowTrails) trailPush(_trails, _keyOf(o), bx, by, _trailNow);
 
         // Outside the building: tether to the edge so one distant object
         // cannot set the zoom for the whole map. Marked with a blue ring.
@@ -1932,40 +1938,18 @@ export function renderClassic(ctx){
                       posConf, isAway, name, how, confLabel, shownLbl, lblW, cW });
       }
 
-      // Persistent pins + unlabeled objects with known room positions.
-      // When persistent ON: show followed items at their last known room (away = red crosshair, active = teal dot).
-      // When persistent OFF: only unlabeled objects shown as dim amber dots.
-      // Show objects that are currently present (have a position and are not stale)
-      const _quietMode = !!(ctx.state.settings && ctx.state.settings.quiet_mode);
-      const _mapObjs = allObjects.filter(o => {
-        if (_renderedObjKeys.has(_keyOf(o))) return false;
-        // Stale/ghost objects don't belong on the map
-        if (o._stale || o._ghost) return false;
-        const hasKnn = typeof o.x_m === "number" && typeof o.y_m === "number";
-        const hasRoom = o.room && o.room !== "unknown" && o.room !== "not_home" && roomIsoPos[o.room];
-        if (!hasKnn && !hasRoom) return false;
-
-        // Quiet mode: only show labeled/identified objects
-        if (_quietMode && !o.user_label && !o.identified) return false;
-        // Only show labeled/identified objects (not random BLE noise)
-        if (!o.user_label && !o.identified) return false;
-        return true;
-      });
       const _dimDots = [];
       for(const obj of _mapObjs){
         const oKey = _keyOf(obj);
         _renderedObjKeys.add(oKey);
-        // The server's position, else a spot inside its room (_roomSpot),
-        // so several room-only objects do not stack on one point.
+        // The server's position, else a spot inside its room (_placed), so
+        // several room-only objects do not stack on one point.
         let px, py;
-        const _oz = (typeof obj.x_m === "number" && typeof obj.y_m === "number") ? _objZ(obj) : undefined;
-        if(_oz !== undefined){
-          const [ix,iy] = iso(obj.x_m, obj.y_m, _oz);
-          [px,py]=[Math.round(ix), Math.round(iy)];
-          if(ctx.state._overviewShowTrails) trailPush(_trails, oKey, px, py, _trailNow);
-        } else if (obj.room && roomIsoPos[obj.room]) {
-          const [ix,iy] = _roomSpot(obj.room);
+        const at = _placed.get(obj);
+        if(at){
+          const [ix,iy] = iso(at.x, at.y, at.floor_id);
           [px,py] = [Math.round(ix), Math.round(iy)];
+          if(at.by === "position" && ctx.state._overviewShowTrails) trailPush(_trails, oKey, px, py, _trailNow);
         }
         // Skip if no position could be determined
         if(px == null || py == null) continue;
@@ -2102,7 +2086,8 @@ export function renderClassic(ctx){
         const nameSvg = (fill) => {
           if(!objLabel || !lab.name) return "";
           const [nx, ny] = _nameAt(lab.name, at, guest);
-          return _leaderSvg(lab.name, at, fill)
+          // Its box takes a tap between its letters (MG.hitBox): a followed one's name has its plate for that.
+          return _leaderSvg(lab.name, at, fill) + MG.hitBox(nx, ny, objLabel.length * 3 + 1, 6)
             + `<text x="${nx.toFixed(1)}" y="${(ny+3.5).toFixed(1)}" text-anchor="middle" fill="${fill}" font-size="10" font-weight="600">${_esc(objLabel)}</text>`
             + (guest ? _guestPillSvg(nx, ny-5-9) : "");
         };
@@ -2536,21 +2521,20 @@ export function renderClassic(ctx){
       _toggleGroup(chip);
     });
     isoDiv.addEventListener("click", (e) => {
-      const chip = e.target.closest("[data-group-key]");
-      if (chip) { _toggleGroup(chip); return; }
-      // Check for scanner click first
-      const sg = e.target.closest("[data-scanner-src]");
-      if (sg) {
-        const src = sg.getAttribute("data-scanner-src");
-        if (src) {
-          const radio = allRadios_live.find(r => r.source === src);
-          if (radio) { ctx.actions.showScannerDetail(radio); return; }
-        }
+      // The thing drawn on top where the tap landed takes it, on a mouse and a finger alike (marker_groups.js hitOf,
+      // the Flat map's rule too): it asked "a receiver here?" before "a device here?".
+      let hit = MG.hitOf(e.target);
+      // A receiver with no live record opens nothing: the tap goes on to what holds it (its room), as before.
+      const radio = hit && hit.kind === "receiver" && hit.key ? allRadios_live.find(r => r.source === hit.key) : null;
+      if (hit && hit.kind === "receiver" && !radio) hit = MG.hitOf(hit.el.parentNode);
+      if (!hit) return;
+      if (hit.kind === "group") { _toggleGroup(hit.el); return; }
+      if (hit.kind === "receiver") {
+        if (radio) ctx.actions.showScannerDetail(radio);
+        return;
       }
-      // Then check for object click
-      const g = e.target.closest("[data-obj-key]");
-      if(g){
-        const objKey = g.getAttribute("data-obj-key");
+      if (hit.kind === "device") {
+        const objKey = hit.key;
         if(!objKey) return;
         const obj = allObjects.find(o =>
           (o.key||"") === objKey || (o.address||"") === objKey || (o.entity_id||"") === objKey);
@@ -2562,9 +2546,7 @@ export function renderClassic(ctx){
       // floor — the direct way in, instead of the slider being the only
       // path. A plain instant switch, matching the slider's own behaviour;
       // the crossfade in _rebuildIso is what makes it read as deliberate.
-      const rg = e.target.closest("[data-room]");
-      if(!rg) return;
-      const room = rg.getAttribute("data-room");
+      const room = hit.key;
       const fid = room && _fabOK && _isoFabricW[room] && _isoFabricW[room].floor_id;
       if(!fid) return;
       const z = _fabF.levelOf(fid);
@@ -2839,7 +2821,10 @@ export function renderClassic(ctx){
     ovResetBtn.style.cssText = "padding:1px 6px;font-size:11px";
     ovResetBtn.title = t("Reset sliders to default values and clear the saved layout");
     ovResetBtn.textContent = t("Reset");
-    ovResetBtn.addEventListener("click", async ()=>{
+    // Reset asks first, in the panel's own sheet (no browser confirm(): unreadable on a kiosk), and says what it
+    // changes: the saved Gap, L/R and floor are the house's, every screen's, and the Atlas opens on the same ones.
+    // It saved them for every screen at once, beside Save, with nothing asked.
+    const _resetNow = async ()=>{
       ctx.state._overviewFloorGap = 150;
       ctx.state._overviewHorizGap = 0;
       ctx.state._overviewIsoFocusIdx = 0;
@@ -2855,6 +2840,18 @@ export function renderClassic(ctx){
         setTimeout(()=>{ ovSaveLbl.textContent = ""; }, 2000);
       }catch(e){ ovSaveLbl.textContent = t("Error"); }
       ovResetBtn.disabled = false;
+    };
+    ovResetBtn.addEventListener("click", ()=>{
+      const yes = el("button", { class: "btn inline", "data-ov-reset-yes": "", style: "background:#7f1d1d;border-color:#dc2626;color:#fecaca;font-weight:700" },
+        t("Reset for every screen"));
+      const no = el("button", { class: "btn inline", "data-ov-reset-no": "" }, t("Cancel"));
+      yes.addEventListener("click", () => { ctx.actions.closeModal(); _resetNow(); });
+      no.addEventListener("click", () => ctx.actions.closeModal());
+      ctx.actions.openModal(t("Reset the saved view?"), el("div", { "data-ov-reset-ask": "" }, [
+        el("p", { style: "margin:0 0 10px" }, t("This puts Gap, L/R and the floor back to the start and saves that for every screen of the house.")),
+        el("p", { style: "margin:0 0 14px" }, t("The Atlas opens on the same saved view, so it changes there too.")),
+        el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, [yes, no]),
+      ]));
     });
     // Fit to screen (2026-12-13 review: the empty bands beside the map came from the arrangement, a saved Gap and L/R
     // that stack the floors into a tall tower, not from padding): the Gap and L/R that draw this house largest in the
@@ -2898,6 +2895,9 @@ export function renderClassic(ctx){
       try { await ctx.actions.settingsSet({ overview_2d_mode: true }); }
       catch(e){ ovTo2d.disabled = false; if(ctx.toast) ctx.toast(t("Failed to switch view"), true); }
     });
+    // A control whose result can't show on this screen is not drawn on it: a wall always draws the Tilted map (the
+    // Flat map gate above, !ovWall), so there this button only changed every other screen of the house.
+    ovTo2d.classList.add("ov-wall-hide");
     ctrlRow.appendChild(ovTo2d);
 
     const ovPersistentBtn = document.createElement("button");
@@ -3361,14 +3361,19 @@ export function renderClassic(ctx){
       // Not within 3 s of a press or a drag (quietMs: panel.js _overviewPolled;
       // Pure Live passes none).
       if (quietMs < 3000 || !shown.parentNode || shown.isConnected === false || Date.now() - drawnAt < 20000) return 0;
-      // Not while something on it has the focus (a slider let go, a box typed
-      // in), as long as it was used in the last 2 minutes: a browser leaves
-      // the focus on what was tapped, and a wall screen tapped once must not
-      // stop showing new devices for good. The panel is in a shadow root, so
-      // its own activeElement, not the document's.
+      // Not while a control on it that holds what is slid or typed has the
+      // focus (a slider let go, a box typed in), as long as it was used in the
+      // last 2 minutes: a browser leaves the focus on what was tapped, and a
+      // wall screen tapped once must not stop showing new devices for good.
+      // Only those: the Flat map's own pan and zoom box takes the focus too
+      // (pan_zoom.js, for its keys; and a device's card gives it back there
+      // when it closes), and holding off for it left the map standing still
+      // for two minutes after every tap or drag. The panel is in a shadow root,
+      // so its own activeElement, not the document's.
       const rootNode = typeof shown.getRootNode === "function" ? shown.getRootNode() : null;
       const focused = (rootNode && rootNode.activeElement) || (typeof document !== "undefined" ? document.activeElement : null);
-      if (quietMs < 120000 && focused && focused !== shown && typeof shown.contains === "function" && shown.contains(focused)) return 0;
+      const holdsInput = !!(focused && typeof focused.matches === "function" && focused.matches("input,select,textarea"));
+      if (quietMs < 120000 && holdsInput && typeof shown.contains === "function" && shown.contains(focused)) return 0;
       drawnAt = Date.now();
       liveSnap = ctx.state.live?.snapshot || null;
       radios = (liveSnap && liveSnap.ble && Array.isArray(liveSnap.ble.radios)) ? liveSnap.ble.radios : [];
@@ -3391,6 +3396,7 @@ export function renderClassic(ctx){
     mapEl.setAttribute("data-padspan-poll", _ovForm);
   }
   if (mapEl && !liveLoading) _ovShown(ctx, isBasic ? [_ovForm, "basic"] : [_ovForm]);
+  if (opts && opts.mapOnly) return mapEl;
 
   // ── SUSPENDED banner builder (used by both basic + advanced sections) ──
   const _buildSuspendBanner = () => {

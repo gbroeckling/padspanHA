@@ -275,7 +275,7 @@ def test_the_3d_view_counts_where_each_thing_happens() -> None:
     assert "frameRun.end(); ambient.end(performance.now());" in td
     assert "detach(){ try { fileLoad = null; frameRun.end(); ambient.end(performance.now());" in la
     lm = (_WWW / "views" / "lights_map.js").read_text(encoding="utf-8")
-    assert "_laRetryFor.set(h3.slot, from);" in lm and "retry: _laRetryTake(h3.slot)," in lm
+    assert "_laRetryFor.set(h3.slot, why);" in lm and "retry: _laRetryTake(h3.slot)," in lm
     wx = (_WWW / "views" / "live_aboard_weather.js").read_text(encoding="utf-8")
     assert "fallingKinds(){" in wx
 

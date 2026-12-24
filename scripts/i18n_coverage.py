@@ -101,7 +101,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
     "atlasmap2": ("views/lights_map.js#atlasmap2",),
     # Where your house is (2026-12-22): the card a hold on Live Aboard's compass opens.
     "aboard": ("views/live_aboard.js", "views/live_aboard_where.js"),
-    "aboard2": ("views/live_aboard_panel.js", "views/live_aboard_people.js", "views/live_aboard_tracked.js", "views/live_aboard_looks.js", "views/live_aboard_rooms.js", "views/live_aboard_director.js", "views/live_aboard_show.js", "views/live_aboard_motion.js", "views/live_aboard_devices.js", "views/live_aboard_use.js", "views/live_aboard_walk.js", "views/figure_card.js", "views/robovac_card.js", "views/robovac_findings.js",
+    "aboard2": ("views/live_aboard_panel.js", "views/live_aboard_people.js", "views/live_aboard_tracked.js", "views/live_aboard_looks.js", "views/live_aboard_rooms.js", "views/live_aboard_director.js", "views/live_aboard_show.js", "views/live_aboard_motion.js", "views/live_aboard_devices.js", "views/live_aboard_use.js", "views/live_aboard_walk.js", "views/figure_card.js", "views/unsaved_work.js", "views/robovac_card.js", "views/robovac_findings.js",
                 "views/wifi.js"),
     "furnish": ("views/live_aboard_edit.js", "views/live_aboard_furnish.js", "views/live_aboard_house.js"),
     "furnish2": ("views/live_aboard_strip.js", "views/live_aboard_runs.js", "views/live_aboard_photo.js", "views/live_aboard_import.js"),
@@ -238,7 +238,7 @@ CRITIC_FIELDS = ("title", "message", "action")
 
 def server_sentences() -> dict[str, Path]:
     """English sentence -> the backend file that sends it: every send_error
-    message, and each critic's title / message / action, that is one whole
+    message (and ws_irk.KeyRefused's, sent as one), and each critic's title / message / action, that is one whole
     sentence in the source. Words a person reads (two or more of them)."""
     trees = {p: ast.parse(p.read_text(encoding="utf-8")) for p in sorted(PKG.glob("*.py"))}
     local, anywhere = _consts(trees)
@@ -249,6 +249,8 @@ def server_sentences() -> dict[str, Path]:
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "send_error" \
                     and len(node.args) >= 3:
                 said = _whole(node.args[2], local[p], anywhere)
+            elif isinstance(node, ast.Call) and getattr(node.func, "id", "") == "KeyRefused" and len(node.args) >= 2:
+                said = _whole(node.args[1], local[p], anywhere)   # ws_irk.add_key's refusal, sent as irk_add's send_error
             elif isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) == "refusal" \
                     and node.args:
                 said = _whole(node.args[0], local[p], anywhere)   # const.refusal(template, **values)

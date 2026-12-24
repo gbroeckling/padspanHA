@@ -10635,7 +10635,7 @@ function _lightsTab(ctx, maps, active) {
   const linkedNow = new Set((ctx.state.model?.rf_barriers_m || []).map(b => b.linked_entity_id).filter(Boolean));
   const placedNow = { ...((ctx.state.model || {}).light_positions_m || {}), ...(mapState._lightsDraftM || {}) };
   const gathered = gatherLights(ctx.hass?.states || {}, reg.areaMap, shapeOverrides, { tier, addons: ctx.state.settings?.addons_licensed }, reg.platformMap, typeOverrides, reg.pairMap, reg.manufacturerMap,
-    undefined, false, ctx.state._motionReconnects, linkedNow);
+    undefined, false, ctx.state._motionReconnects, linkedNow, ctx.state._sensorReports);
   // The same Zigbee device twice: its duplicate copy is left out unless it is placed or linked (lights_map.js).
   const { lights, twins: zigbeeTwins } = withoutZigbeeDuplicates(gathered, ctx.state.settings, (eid) => !!placedNow[eid] || linkedNow.has(eid));
 

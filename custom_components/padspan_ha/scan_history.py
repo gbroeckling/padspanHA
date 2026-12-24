@@ -22,7 +22,9 @@ replaced whole), so a thread reading a shallow copy of it reads it as it was:
                    place's first scan: _linked)
   placement        its placement as added (origin, scales, turn, lean): where it stood when its plan is gone, and what
                    tells a line-up made since (a scan whose placement changed since its upload was lined up by hand)
-  size_m, frame    the picture's metres across and down; the turn and shift that laid the scan's own frame on it
+  size_m, frame    the picture's metres across and down; the turn and shift that laid the scan's own frame on it, and
+                   for a RoomPlan scan (2026-12-23, the iPhone app's walk: lidar_walk.py) floor_y_m, its main floor's
+                   height in its own world (the AR session's frame), and reference_origins (roomplan_import's words)
   outlines         its rooms' outlines, fractions of the picture
   s3               every detail the scan holds, in the picture's fractions (details_of): its walls with their foot,
                    top and top along them (a sloped or stepped top kept as the scan has it: the 3D house holds one
@@ -353,6 +355,68 @@ def _in_frame(frame: dict, p: Any) -> tuple[float, float]:
     return p[0] * c - p[1] * s - x0, p[0] * s + p[1] * c - y0
 
 
+def _world_of(parsed: dict[str, Any]) -> dict[str, Any]:
+    """A RoomPlan scan's own world beside its plan frame (the record's `frame`): floor_y_m, where its main floor stands in
+    the AR session's frame (roomplan_import's scan3d floor_y, the one its heights are measured from), and its
+    reference_origins. {} for a file with no heights (a DXF, a plan from another app): no phone pose can be laid on it."""
+    s3 = parsed.get("scan3d") if isinstance(parsed.get("scan3d"), dict) else {}
+    y = _num(s3.get("floor_y"))
+    if y is None:
+        return {}
+    return {"floor_y_m": y, **({"reference_origins": list(parsed["reference_origins"])} if parsed.get("reference_origins") else {})}
+
+
+def arkit(rec: dict, t: Any) -> dict[str, Any] | None:
+    """How a RoomPlan scan's own world sits in the house now, for the iPhone app (2026-12-23) and its walk (lidar_walk.py):
+    a pose (X, Y, Z) of the AR session that made the scan (roomplan_import's words on the frame: the scan's surfaces and
+    the camera's poses are in that one frame) lands at house metres
+
+        [x_m, y_m] = a · [X, Z] + b          (on the scan's floor; Y up, its floor at floor_y_m)
+
+    worked out through the chain every point of the scan takes (_in_frame: the plan frame's turn, then its shift; a
+    fraction of its picture; fabric_truth.placement_metres with its placement `t`, as it stands now), read off at three
+    points: the chain is affine, so this is it exactly, with no second copy of its arithmetic. None: a scan with no
+    floor kept (added before 2026-12-23, or not RoomPlan's), or a placement that can't be read. {frame, floor_y_m,
+    turn_rad, shift_m, size_m, to_house: {a, b}, reference_origins}."""
+    fr = rec.get("frame") or {}
+    size = rec.get("size_m") or ()
+    if _num(fr.get("floor_y_m")) is None or len(size) != 2 or not all(_num(v) for v in size) \
+            or not fabric_truth.placement_is_readable(t):
+        return None
+
+    def house(X: float, Z: float) -> tuple[float, float]:
+        x, y = _in_frame(fr, (X, Z))
+        return fabric_truth.placement_metres(t, x / float(size[0]), y / float(size[1]))
+    o, ex, ez = house(0.0, 0.0), house(1.0, 0.0), house(0.0, 1.0)
+    return {"frame": "arkit_world", "floor_y_m": float(fr["floor_y_m"]), "turn_rad": float(fr.get("turn_rad") or 0.0),
+            "shift_m": list(fr.get("shift_m") or (0.0, 0.0)), "size_m": [float(size[0]), float(size[1])],
+            "to_house": {"a": [[round(ex[0] - o[0], 6), round(ez[0] - o[0], 6)], [round(ex[1] - o[1], 6), round(ez[1] - o[1], 6)]],
+                         "b": [round(o[0], 4), round(o[1], 4)]},
+            "reference_origins": list(fr.get("reference_origins") or [])}
+
+
+async def async_arkit_now(hass: HomeAssistant, map_id: str) -> dict[str, Any] | None:
+    """A scan plan's arkit as its plan stands now, for a walk (lidar_walk.py) and the app's own read of it: with map_id,
+    floor_id, placed (_placed: "hand", "upload" or False), top_m, the top of its highest wall over its floor, rooms,
+    the house's rooms it was added to (the record's), and outlines_m, its own rooms' outlines in house metres where it
+    stands now. None: no such scan plan, or one with no world of its own (arkit)."""
+    hs = await async_get_store(hass)
+    ms, mdl, _fab = _stores(hass)
+    m = ms.get_map(map_id) if ms is not None else None
+    rec = next((r for r in _stored(hs).values() if r.get("map_id") == map_id), None)
+    if not isinstance(m, dict) or m.get("kind") != "scan" or rec is None or mdl is None:
+        return None
+    t = mdl.map_transform(map_id)
+    got = arkit(rec, t)
+    if got is None:
+        return None
+    sc = m.get("scan") if isinstance(m.get("scan"), dict) else {}
+    tops = [w["top"] for w in (rec.get("s3") or {}).get("walls") or () if _num(w.get("top")) is not None]
+    return {**got, "map_id": map_id, "floor_id": str(m.get("floor_id") or DEFAULT_FLOOR_ID),
+            "placed": _placed(rec, {"fit": bool((sc.get("placed") or {}).get("fit"))}, t), "top_m": max(tops) if tops else None,
+            "rooms": [str(r) for r in rec.get("rooms") or () if r], "outlines_m": _outlines_m(rec, t)}
+
+
 def _longest(lines: list, most: int, length: Any = None) -> list:
     """At most `most` of them, the longest (`length`: how long one is; default a [ax, ay, bx, by] line's), in order."""
     if len(lines) <= most:
@@ -575,7 +639,8 @@ def build_record(*, raw: bytes, parsed: dict[str, Any], frame: dict[str, Any], m
         "app": app_of(raw, parsed), "sha": sha_of(raw), "floor_id": floor_id, "level": lv, "levels": _levels_said(parsed) if lv else [],
         "rooms": list(dict.fromkeys(str(r) for r in rooms or [] if r))[:12], "placement": _placement(placement),
         "size_m": [round(float(frame["across_m"]), 3), round(float(frame["down_m"]), 3)],
-        "frame": {"turn_rad": round(float(frame.get("turn_rad") or 0.0), 6), "shift_m": [round(float(v), 4) for v in frame.get("shift_m") or (0.0, 0.0)]},
+        "frame": {"turn_rad": round(float(frame.get("turn_rad") or 0.0), 6), "shift_m": [round(float(v), 4) for v in frame.get("shift_m") or (0.0, 0.0)],
+                  **_world_of(parsed)},
         "outlines": [[[round(p[0] / frame["across_m"], 4), round(p[1] / frame["down_m"], 4)] for p in _thin(list(r["points_m"]), POINTS_MAX)]
                      for r in frame.get("rooms") or [] if len(r.get("points_m") or []) >= 3][:OUTLINES_MAX],
         "rescan_of": None, "corrected": [],
@@ -765,8 +830,9 @@ def _link_new(snap: dict, rid: str) -> tuple[list[dict], list[dict]]:
 async def async_record_import(hass: HomeAssistant, *, raw: bytes, parsed: dict[str, Any], frame: dict[str, Any], info: dict[str, Any],
                               placed: dict | None, pick: list[str] | None, floor_id: str, others: list[dict] | None = None) -> dict[str, Any]:
     """A scan's record, kept at its upload (ws_maps.ws_maps_scan_create), and the earlier scans of the same room or
-    floor it is a new scan of: {rescan_of: {name, at} | None}. Its place is built after the upload has replied
-    (async_after_upload). Nothing in the house changes."""
+    floor it is a new scan of: {rescan_of: {name, at} | None, arkit: how its own world sits in the house as placed now
+    (arkit), or None}. Its place is built after the upload has replied (async_after_upload). Nothing in the house
+    changes."""
     hs = await async_get_store(hass)
     ms, mdl, _fab = _stores(hass)
     rooms = list(pick or []) or list((placed or {}).get("rooms") or []) or ([placed["room"]] if (placed or {}).get("room") else [])
@@ -801,7 +867,7 @@ async def async_record_import(hass: HomeAssistant, *, raw: bytes, parsed: dict[s
         await hs.async_save()
     _report(hass, ["record"])
     old = hits[-1] if hits else None
-    return {"rescan_of": {"name": old.get("name"), "at": old.get("at")} if old else None}
+    return {"rescan_of": {"name": old.get("name"), "at": old.get("at")} if old else None, "arkit": arkit(rec, t)}
 
 
 async def async_after_upload(hass: HomeAssistant, info: dict[str, Any], frame: dict[str, Any]) -> None:

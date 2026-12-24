@@ -1,6 +1,13 @@
 {
 "This browser has switched its graphics off (it does that after a graphics crash). Restart the browser to get Live Aboard back.": "Ce navigateur a désactivé ses graphismes (il le fait après un plantage graphique). Redémarrez le navigateur pour retrouver Live Aboard.",
 "This wall screen's browser needs restarting.": "Le navigateur de cet écran mural doit être redémarré.",
+"This screen can't draw Live Aboard (no WebGL).": "Cet écran ne peut pas afficher Live Aboard (pas de WebGL).",
+"This screen is too slow for Live Aboard.": "Cet écran est trop lent pour Live Aboard.",
+"Live Aboard stopped (the graphics were reset).": "Live Aboard s'est arrêté (les graphismes ont été réinitialisés).",
+"Live Aboard stopped with an error.": "Live Aboard s'est arrêté sur une erreur.",
+"Live Aboard's files didn't arrive.": "Les fichiers de Live Aboard ne sont pas arrivés.",
+"Tap to try again.": "Touchez pour réessayer.",
+"Trying again by itself in {n} minutes. Tap to try now.": {"one": "Nouvel essai automatique dans 1 minute. Touchez pour essayer maintenant.", "other": "Nouvel essai automatique dans {n} minutes. Touchez pour essayer maintenant."},
 "No answer from Home Assistant yet": "Pas encore de réponse de Home Assistant",
 "the server did not take the change": "le serveur n’a pas pris la modification",
 "Not applied: {why}": "Non appliqué : {why}",

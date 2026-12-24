@@ -62,7 +62,8 @@ def test_both_hosts_say_whether_people_show_and_whether_it_is_a_wall() -> None:
     panel = (_WWW / "lights_panel.js").read_text(encoding="utf-8")
     assert 'peopleShown: peopleShownOn("atlas", this.state._house3d, this.state._tier),' in panel
     assert "kiosk: this._kiosk()," in panel
-    assert '_kiosk(){ try { return new URLSearchParams(location.search).get("kiosk")==="1"; }' in panel
+    # A wall (?kiosk=1), and the iPhone app's page (_app: the Atlas alone, nothing leading off it).
+    assert '_kiosk(){ if(this._app()) return true; try { return new URLSearchParams(location.search).get("kiosk")==="1"; }' in panel
     maps = (_WWW / "views" / "maps.js").read_text(encoding="utf-8")
     assert 'peopleShown: peopleShownOn("builder", ctx.state.settings, ctx.state.settings?.tier),' in maps
     assert "kiosk: !!ctx.state.kioskMode,   // a wall: no Details" in maps

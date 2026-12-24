@@ -231,7 +231,7 @@ def test_the_tie_is_read_from_the_store_not_the_callers_settings():
 
 def test_irk_add_keeps_the_phone_on_the_keys_own_record():
     src = (_ROOT / "custom_components" / "padspan_ha" / "ws_irk.py").read_text(encoding="utf-8")
-    assert 'vol.Optional("device_id"): id_text,' in src and 'rec["device_id"] = str(msg["device_id"])' in src
+    assert 'vol.Optional("device_id"): id_text,' in src and 'rec["device_id"] = device_id' in src
 
 
 def test_discover_links_after_every_tier():
@@ -292,8 +292,10 @@ def test_a_mac_is_no_phone():
 
 
 def test_private_ble_add_irk_says_the_keys_id():
+    """The id the resolver tracks the key by, in either byte order: the one lookup add_key's answers use too."""
     src = (_ROOT / "custom_components" / "padspan_ha" / "ws_irk.py").read_text(encoding="utf-8")
-    assert '"canonical_id": canonical_id,' in src and "d.get(\"irk_bytes\") in (irk_bytes, irk_bytes_reversed)" in src
+    body = src[src.index("async def ws_private_ble_add_irk("):src.index("async def ws_private_ble_delete_irk(")]
+    assert '"canonical_id": canonical_id,' in body and "canonical_id = await tracked_id(hass, irk_bytes)" in body
 
 
 def test_the_out_of_date_words_are_gone():

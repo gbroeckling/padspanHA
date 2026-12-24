@@ -125,8 +125,16 @@ async def ws_private_ble_status(hass: HomeAssistant, connection, msg) -> None:
         })
 
 
-def _clean_hex(raw: Any) -> str:
-    return str(raw or "").lower().replace(":", "").replace("-", "").replace(" ", "")
+def _same_key(raw: Any, irk_bytes: bytes) -> bool:
+    """Whether a key PadSpan keeps (a record's irk_hex) is this one: read as
+    the resolver reads it (_parse_irk), in either byte order. The resolver
+    tracks a key once whichever order it is held in (PrivateBLEResolver.
+    async_load), so a key saved from its base64 (as Home Assistant prints it,
+    byte-reversed) is the same key as its hex. add_key's duplicates and
+    irk_remove go by it."""
+    from .private_ble_resolver import _parse_irk  # noqa: PLC0415
+    held = _parse_irk(raw)
+    return held is not None and held in (irk_bytes, irk_bytes[::-1])
 
 
 async def _follow_key(hass: HomeAssistant, st: Any, canonical_id: str) -> bool:
@@ -144,6 +152,173 @@ async def _follow_key(hass: HomeAssistant, st: Any, canonical_id: str) -> bool:
     await st.async_set(followed_addrs=[*followed, key])
     _bump(hass, "phone_key_followed")
     return True
+
+
+class KeyRefused(Exception):
+    """add_key saved nothing: connection.send_error(msg_id, code, *refused.args, **refused.kwargs) says
+    why, as irk_add always has (a plain message, or const.refusal's fields; scripts/i18n_coverage.py collects
+    both); refused.message in English."""
+
+    def __init__(self, code: str, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args)
+        self.code, self.kwargs = code, kwargs
+        self.message = str(args[0] if args else kwargs.get("message") or "")
+
+
+async def add_key(hass: HomeAssistant, name: str, irk_raw: str, *, force: bool = False, via: str = "",
+                  device_id: str = "", follow: bool = False, tie: bool = False, again: bool = False) -> dict[str, Any]:
+    """Save a phone's key in PadSpan's own key store: padspan_ha/irk_add's
+    whole check and save, and the key reader's (ws_key_reader.py
+    irk_offer_save), so a key from either is saved the one way. Raises
+    KeyRefused with what irk_add answers when nothing was saved.
+
+    Accepts IRK in multiple formats: 32 hex chars, base64 (24 chars = 16 bytes),
+    or colon/dash/space-separated hex.  Normalises to lowercase hex, checks for
+    duplicates, stores in settings.irk_devices, and reloads the resolver
+    immediately so the IRK takes effect without restart.
+
+    A key is SAVED ONLY IF IT WORKS: it must resolve at least one rotating
+    address on the air right now, or the caller must say `force: true`
+    (the phone is away — the UI offers "save unverified"). A value that
+    equals an iBeacon UUID currently broadcasting is refused outright, with
+    the beacon named: that is the mistake that reads "0 resolved" for weeks.
+
+    A key saved from an irk-capture ESP32 (the phone wizard, or the IRK
+    Manager after Auto-detect found it) comes with
+    `via: "irk_capture"` and keeps it on its record, so the opt-in report can
+    count those keys apart (PrivateBLEResolver.identity_breakdown).
+
+    `again` (the key reader's save, irk_offer_save): a key PadSpan already
+    tracks, from its own key store or any other source (what the offer's
+    already_saved_as said: known_keys), is not refused as a duplicate but
+    answered as the one it has (`already`, its name, followed if asked), so
+    the caller names it and gives it to its person once more. Nothing is
+    added to the key store then.
+
+    A key is the same key in either byte order (_same_key), as the resolver
+    tracks it, and every answer's canonical_id is the id the resolver tracks
+    it by (tracked_id): what the caller names, follows and gives to a person
+    is the phone PadSpan tracks, whichever order the key came in.
+    """
+    from .private_ble_resolver import _parse_irk  # noqa: PLC0415
+
+    name = str(name).strip()
+    irk_raw = str(irk_raw).strip()
+    if not name:
+        raise KeyRefused("invalid", "Give the phone a name.")
+    if not irk_raw:
+        raise KeyRefused("invalid", "Enter the phone's IRK.")
+
+    # Use _parse_irk for consistent handling (same path as resolver + validation)
+    irk_bytes = _parse_irk(irk_raw)
+    if not irk_bytes:
+        raise KeyRefused("invalid", "Could not parse IRK. Enter 32 hex chars or base64.")
+
+    irk_clean = irk_bytes.hex().lower()
+
+    # Not an IRK at all — the pasted value is a beacon UUID on the air.
+    beacon_reason = _looks_like_a_beacon_uuid(hass, irk_bytes)
+    if beacon_reason:
+        _bump(hass, "irk_add_refused")
+        raise KeyRefused("not_an_irk", beacon_reason)
+
+    st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+
+    async def _id_of(held: bytes) -> str:
+        # The id the resolver tracks the key by; before it holds the key, the key's own as PadSpan keeps it.
+        return await tracked_id(hass, held) or f"irk:{held.hex()}"
+
+    async def _already(held: bytes, known_as: Any, matched: list[str], rpa_count: int, **more: Any) -> dict[str, Any]:
+        # The answer for a key PadSpan has (`held`, as it has it): by the id it is tracked by, followed if asked.
+        key_id = await _id_of(held)
+        followed = await _follow_key(hass, st, key_id) if follow and st else False
+        return {"ok": True, "already": True, **more, "name": str(known_as or "") or name, "canonical_id": key_id,
+                "verified": bool(matched), "matched_count": len(matched), "rpa_count": rpa_count, "followed": followed}
+
+    # A key PadSpan already has, sent with the phone it belongs to (its row, or
+    # the steps its Setup opened), is answered here, before the live check:
+    #   tied to another phone: refused at once, the tie kept;
+    #   untied, or this phone's, with `tie` (the person pressed "It's this
+    #   phone's key"): tied to this phone, and said whether it was already;
+    #   without `tie`: the duplicate refusal, at once. Nothing is tied
+    #   unasked: a Watch's key, or a partner's, still on the ESP32 stays its own.
+    device_id = str(device_id or "")
+    if device_id and st:
+        irk_list = list(st.data.get("irk_devices") or [])
+        for i, existing in enumerate(irk_list):
+            if not (isinstance(existing, dict) and _same_key(existing.get("irk_hex"), irk_bytes)):
+                continue
+            known_as = existing.get("name") or ""
+            if existing.get("device_id") not in (None, "", device_id):
+                raise KeyRefused("tied_elsewhere", **refusal(
+                    "PadSpan already has this key as '{name}', for another phone. It stays that phone's.", name=known_as))
+            if not tie:
+                if again:
+                    break       # answered below as the key it already has, untied
+                raise KeyRefused("duplicate", **refusal("IRK already registered for '{name}'", name=known_as))
+            was_mine = existing.get("device_id") == device_id
+            # tied_at each time it is pressed, its own phone's key again too: the most recent tie wins (phone_key).
+            irk_list[i] = {**existing, "device_id": device_id, "tied_at": int(time.time())}
+            await st.async_set(irk_devices=irk_list)
+            return await _already(_parse_irk(existing.get("irk_hex")), known_as, *_live_matches(hass, irk_bytes),
+                                  tied="already" if was_mine else "now")
+
+    # Does it resolve anything, right now?
+    matched, rpa_count = _live_matches(hass, irk_bytes)
+    # The key reader's save of a key PadSpan tracks already, from its key store or any other source (what the
+    # offer's already_saved_as said, known_keys): answered as the one it has, nothing added.
+    tracked = (await _tracked(hass)).get(irk_clean) if again else None
+    if tracked:
+        return await _already(tracked["irk_bytes"], tracked.get("name"), matched, rpa_count)
+    if not matched and not force:
+        raise KeyRefused("unverified", **refusal(
+            "No rotating address on the air resolves with this key ({count} tested). "
+            "If the phone is here and awake, the key is wrong. If it is away, save it unverified.", count=rpa_count))
+
+    # Store in settings
+    if not st:
+        raise KeyRefused("not_ready", NOT_LOADED_MESSAGE)
+
+    irk_list = list(st.data.get("irk_devices") or [])
+    # Check for duplicates: the same key in either byte order, as the resolver tracks it once.
+    for existing in irk_list:
+        if isinstance(existing, dict) and _same_key(existing.get("irk_hex"), irk_bytes):
+            if not again:
+                raise KeyRefused("duplicate", **refusal("IRK already registered for '{name}'", name=existing.get("name")))
+            return await _already(_parse_irk(existing.get("irk_hex")), existing.get("name"), matched, rpa_count)
+
+    rec = {"name": name, "irk_hex": irk_clean}
+    if via == "irk_capture":
+        rec["via"] = "irk_capture"
+    if device_id:
+        rec["device_id"] = device_id
+        rec["tied_at"] = int(time.time())
+    irk_list.append(rec)
+    await st.async_set(irk_devices=irk_list)
+    _bump(hass, "irk_added")
+
+    # Reload the resolver so it picks up the new IRK immediately
+    resolver = None
+    try:
+        resolver = await _get_ble_resolver(hass)
+        await resolver.async_load()
+        _LOGGER.info("IRK added for '%s' — resolver reloaded (%d devices)", name, resolver.device_count)
+    except Exception as e:
+        _LOGGER.warning("IRK added but resolver reload failed: %s", e)
+    # Followed and answered by the id the resolver tracks it by: another source may hold it, in the other byte order.
+    key_id = await _id_of(irk_bytes)
+    followed = await _follow_key(hass, st, key_id) if follow else False
+
+    return {
+        "ok": True,
+        "name": name,
+        "canonical_id": key_id,
+        "followed": followed,
+        "device_count": resolver.device_count if resolver else 0,
+        "verified": bool(matched),
+        "matched_count": len(matched),
+        "rpa_count": rpa_count,
+    }
 
 
 @websocket_api.websocket_command(
@@ -173,132 +348,16 @@ async def _follow_key(hass: HomeAssistant, st: Any, canonical_id: str) -> bool:
 async def ws_irk_add(hass: HomeAssistant, connection, msg) -> None:
     """Add an IRK directly via PadSpan settings (no private_ble_device integration needed).
 
-    Accepts IRK in multiple formats: 32 hex chars, base64 (24 chars = 16 bytes),
-    or colon/dash/space-separated hex.  Normalises to lowercase hex, checks for
-    duplicates, stores in settings.irk_devices, and reloads the resolver
-    immediately so the IRK takes effect without restart.
-
-    A key is SAVED ONLY IF IT WORKS: it must resolve at least one rotating
-    address on the air right now, or the caller must say `force: true`
-    (the phone is away — the UI offers "save unverified"). A value that
-    equals an iBeacon UUID currently broadcasting is refused outright, with
-    the beacon named: that is the mistake that reads "0 resolved" for weeks.
-
-    A key saved from an irk-capture ESP32 (the phone wizard, or the IRK
-    Manager after Auto-detect found it) comes with
-    `via: "irk_capture"` and keeps it on its record, so the opt-in report can
-    count those keys apart (PrivateBLEResolver.identity_breakdown).
-    """
-    from .private_ble_resolver import _parse_irk  # noqa: PLC0415
-
-    name = str(msg["name"]).strip()
-    irk_raw = str(msg["irk_hex"]).strip()
-    if not name:
-        connection.send_error(msg["id"], "invalid", "Give the phone a name.")
-        return
-    if not irk_raw:
-        connection.send_error(msg["id"], "invalid", "Enter the phone's IRK.")
-        return
-
-    # Use _parse_irk for consistent handling (same path as resolver + validation)
-    irk_bytes = _parse_irk(irk_raw)
-    if not irk_bytes:
-        connection.send_error(msg["id"], "invalid", "Could not parse IRK. Enter 32 hex chars or base64.")
-        return
-
-    irk_clean = irk_bytes.hex().lower()
-
-    # Not an IRK at all — the pasted value is a beacon UUID on the air.
-    beacon_reason = _looks_like_a_beacon_uuid(hass, irk_bytes)
-    if beacon_reason:
-        _bump(hass, "irk_add_refused")
-        connection.send_error(msg["id"], "not_an_irk", beacon_reason)
-        return
-
-    # A key PadSpan already has, sent with the phone it belongs to (its row, or
-    # the steps its Setup opened), is answered here, before the live check:
-    #   tied to another phone: refused at once, the tie kept;
-    #   untied, or this phone's, with `tie` (the person pressed "It's this
-    #   phone's key"): tied to this phone, and said whether it was already;
-    #   without `tie`: the duplicate refusal, at once. Nothing is tied
-    #   unasked: a Watch's key, or a partner's, still on the ESP32 stays its own.
-    st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
-    device_id = str(msg.get("device_id") or "")
-    if device_id and st:
-        irk_list = list(st.data.get("irk_devices") or [])
-        for i, existing in enumerate(irk_list):
-            if not (isinstance(existing, dict) and _clean_hex(existing.get("irk_hex")) == irk_clean):
-                continue
-            known_as = existing.get("name") or ""
-            if existing.get("device_id") not in (None, "", device_id):
-                connection.send_error(msg["id"], "tied_elsewhere", **refusal(
-                    "PadSpan already has this key as '{name}', for another phone. It stays that phone's.", name=known_as))
-                return
-            if not msg.get("tie"):
-                connection.send_error(msg["id"], "duplicate", **refusal("IRK already registered for '{name}'", name=known_as))
-                return
-            was_mine = existing.get("device_id") == device_id
-            # tied_at each time it is pressed, its own phone's key again too: the most recent tie wins (phone_key).
-            irk_list[i] = {**existing, "device_id": device_id, "tied_at": int(time.time())}
-            await st.async_set(irk_devices=irk_list)
-            followed = await _follow_key(hass, st, f"irk:{irk_clean}") if msg.get("follow") else False
-            matched, rpa_count = _live_matches(hass, irk_bytes)
-            connection.send_result(msg["id"], {
-                "ok": True, "already": True, "tied": "already" if was_mine else "now", "name": known_as or name,
-                "canonical_id": f"irk:{irk_clean}", "verified": bool(matched), "matched_count": len(matched),
-                "rpa_count": rpa_count, "followed": followed,
-            })
-            return
-
-    # Does it resolve anything, right now?
-    matched, rpa_count = _live_matches(hass, irk_bytes)
-    if not matched and not msg.get("force"):
-        connection.send_error(msg["id"], "unverified", **refusal(
-            "No rotating address on the air resolves with this key ({count} tested). "
-            "If the phone is here and awake, the key is wrong. If it is away, save it unverified.", count=rpa_count))
-        return
-
-    # Store in settings
-    if not st:
-        connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
-        return
-
-    irk_list = list(st.data.get("irk_devices") or [])
-    # Check for duplicates
-    for existing in irk_list:
-        if _clean_hex(existing.get("irk_hex")) == irk_clean:
-            connection.send_error(msg["id"], "duplicate", **refusal("IRK already registered for '{name}'", name=existing.get("name")))
-            return
-
-    rec = {"name": name, "irk_hex": irk_clean}
-    if msg.get("via") == "irk_capture":
-        rec["via"] = "irk_capture"
-    if msg.get("device_id"):
-        rec["device_id"] = str(msg["device_id"])
-        rec["tied_at"] = int(time.time())
-    irk_list.append(rec)
-    await st.async_set(irk_devices=irk_list)
-    _bump(hass, "irk_added")
-    followed = await _follow_key(hass, st, f"irk:{irk_clean}") if msg.get("follow") else False
-
-    # Reload the resolver so it picks up the new IRK immediately
+    The check and the save are add_key's (shared with the iPhone key reader's
+    offers, ws_key_reader.py)."""
     try:
-        resolver = await _get_ble_resolver(hass)
-        await resolver.async_load()
-        _LOGGER.info("IRK added for '%s' — resolver reloaded (%d devices)", name, resolver.device_count)
-    except Exception as e:
-        _LOGGER.warning("IRK added but resolver reload failed: %s", e)
-
-    connection.send_result(msg["id"], {
-        "ok": True,
-        "name": name,
-        "canonical_id": f"irk:{irk_clean}",
-        "followed": followed,
-        "device_count": resolver.device_count if resolver else 0,
-        "verified": bool(matched),
-        "matched_count": len(matched),
-        "rpa_count": rpa_count,
-    })
+        result = await add_key(hass, msg["name"], msg["irk_hex"], force=bool(msg.get("force")),
+                               via=str(msg.get("via") or ""), device_id=str(msg.get("device_id") or ""),
+                               follow=bool(msg.get("follow")), tie=bool(msg.get("tie")))
+    except KeyRefused as refused:
+        connection.send_error(msg["id"], refused.code, *refused.args, **refused.kwargs)
+        return
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.websocket_command(
@@ -316,12 +375,39 @@ async def ws_irk_validate(hass: HomeAssistant, connection, msg) -> None:
     valid before saving.  Does NOT persist anything — purely a read-only check.
 
     Tries the IRK in multiple byte orders and base64 vs hex interpretations
-    to maximise the chance of finding a match.
+    to maximise the chance of finding a match (best_key_reading).
     """
-    from .private_ble_resolver import _parse_irk, _address_matches_irk, _is_rpa  # noqa: PLC0415
+    best = best_key_reading(hass, str(msg["irk_hex"]))
+    if best is None:
+        connection.send_error(msg["id"], "invalid", "Could not parse IRK. Enter 32 hex chars or base64.")
+        return
+    result_irk, best_matched = best["irk_bytes"], best["matched"]
+    _bump(hass, "irk_validate")
+    connection.send_result(msg["id"], {
+        "valid": len(best_matched) > 0,
+        "matched_count": len(best_matched),
+        "matched_addresses": best_matched[:10],
+        "rpa_count": best["rpa_count"],
+        "irk_hex": result_irk.hex(),
+        "matched_format": best["format"],
+        "candidates_tried": best["candidates_tried"],
+        # Why it will never match, when that can be said.
+        "not_an_irk": (_looks_like_a_beacon_uuid(hass, result_irk) if not best_matched else None),
+    })
+
+
+def best_key_reading(hass: HomeAssistant, irk_raw: str) -> dict[str, Any] | None:
+    """The way of reading a key that resolves the most rotating addresses on
+    the air now: as parsed, reversed, as base64 (padded or not) or as hex, in
+    either byte order. irk_validate's check, and the key reader's offers'
+    (ws_key_reader.py). None when it can't be read as a key at all; else
+    {irk_bytes (the first reading when none matches), matched, rpa_count,
+    format ("" when none matches), candidates_tried}.
+    """
+    from .private_ble_resolver import _parse_irk, _address_matches_irk  # noqa: PLC0415
     import base64 as _b64  # noqa: PLC0415
 
-    irk_raw = str(msg["irk_hex"]).strip()
+    irk_raw = str(irk_raw).strip()
 
     # Build a set of candidate IRK byte arrays to try
     candidates: list[tuple[bytes, str]] = []  # (irk_bytes, description)
@@ -374,8 +460,7 @@ async def ws_irk_validate(hass: HomeAssistant, connection, msg) -> None:
             pass
 
     if not candidates:
-        connection.send_error(msg["id"], "invalid", "Could not parse IRK. Enter 32 hex chars or base64.")
-        return
+        return None
 
     # Gather all RPAs from the live BLE advertisement cache
     rpas = _live_rpas(hass)
@@ -401,19 +486,8 @@ async def ws_irk_validate(hass: HomeAssistant, connection, msg) -> None:
         if best_matched:
             break  # Found matches, no need to try more candidates
 
-    result_irk = best_irk or (candidates[0][0] if candidates else irk_bytes)
-    _bump(hass, "irk_validate")
-    connection.send_result(msg["id"], {
-        "valid": len(best_matched) > 0,
-        "matched_count": len(best_matched),
-        "matched_addresses": best_matched[:10],
-        "rpa_count": len(rpas),
-        "irk_hex": result_irk.hex() if result_irk else "",
-        "matched_format": best_desc,
-        "candidates_tried": len(candidates),
-        # Why it will never match, when that can be said.
-        "not_an_irk": (_looks_like_a_beacon_uuid(hass, result_irk) if result_irk and not best_matched else None),
-    })
+    return {"irk_bytes": best_irk or candidates[0][0], "matched": best_matched, "rpa_count": len(rpas),
+            "format": best_desc, "candidates_tried": len(candidates)}
 
 
 def _irk_capture_devices(hass: HomeAssistant) -> list[dict[str, Any]]:
@@ -468,6 +542,38 @@ def _irk_capture_devices(hass: HomeAssistant) -> list[dict[str, Any]]:
     return out
 
 
+async def _tracked(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
+    """{key hex, in both byte orders: the resolver's record of it}, for every
+    key the resolver holds now (PadSpan's own, Private BLE Device's, a
+    Bluetooth bond's, the Companion App's): each key once, with the id
+    (canonical_id) and name its first source gives it (PrivateBLEResolver.
+    async_load). known_keys and tracked_id read it."""
+    out: dict[str, dict[str, Any]] = {}
+    try:
+        resolver = await _get_ble_resolver(hass)
+        for dev in resolver._devices:
+            out[dev["irk_bytes"].hex()] = out[bytes(reversed(dev["irk_bytes"])).hex()] = dev
+    except Exception:
+        _quiet_error("ws_irk:auto_detect_resolver")
+    return out
+
+
+async def known_keys(hass: HomeAssistant) -> dict[str, str]:
+    """{key hex, in both byte orders: the name it is registered under}, for
+    every key the resolver holds now (_tracked). irk_auto_detect's
+    duplicates, and the key reader's offers' already_saved_as
+    (ws_key_reader.py)."""
+    return {h: str(dev.get("name") or "") for h, dev in (await _tracked(hass)).items()}
+
+
+async def tracked_id(hass: HomeAssistant, irk_bytes: bytes) -> str:
+    """The id PadSpan tracks this key by (_tracked: in whichever byte order
+    the key's first source holds it), which a saved key's name, follow,
+    person and tracker go by (add_key, private_ble_add_irk); "" while the
+    resolver holds no such key."""
+    return str(((await _tracked(hass)).get(irk_bytes.hex()) or {}).get("canonical_id") or "")
+
+
 @websocket_api.websocket_command({"type": "padspan_ha/irk_auto_detect"})
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -491,17 +597,7 @@ async def ws_irk_auto_detect(hass: HomeAssistant, connection, msg) -> None:
     )
 
     found: list[dict[str, Any]] = []
-    already_registered: dict[str, str] = {}   # hex, both byte orders -> registered name
-
-    # Get currently registered IRKs to mark duplicates
-    try:
-        resolver = await _get_ble_resolver(hass)
-        for dev in resolver._devices:
-            already_registered[dev["irk_bytes"].hex()] = str(dev.get("name") or "")
-            already_registered[bytes(reversed(dev["irk_bytes"])).hex()] = str(dev.get("name") or "")
-    except Exception:
-        _quiet_error("ws_irk:auto_detect_resolver")
-        pass
+    already_registered = await known_keys(hass)   # to mark duplicates
 
     # 1. System Bluetooth bonds
     try:
@@ -590,17 +686,27 @@ async def ws_irk_auto_detect(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_irk_remove(hass: HomeAssistant, connection, msg) -> None:
-    """Remove a PadSpan-managed IRK and reload the resolver."""
-    irk_raw = str(msg["irk_hex"]).strip().lower().replace(":", "").replace("-", "").replace(" ", "")
+    """Remove a PadSpan-managed IRK and reload the resolver.
+
+    Every record of the key in PadSpan's key store goes, in either byte order
+    (_same_key), so the phone is no longer tracked by it: one an older PadSpan
+    kept twice, from its base64 and from its hex, goes as a whole."""
+    from .private_ble_resolver import _parse_irk  # noqa: PLC0415
+    irk_bytes = _parse_irk(str(msg["irk_hex"]).strip())
     st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
     if not st:
         connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
         return
 
     irk_list = list(st.data.get("irk_devices") or [])
-    new_list = [e for e in irk_list if (e.get("irk_hex") or "").lower().replace(":", "").replace("-", "").replace(" ", "") != irk_raw]
+    new_list = [e for e in irk_list
+                if not (irk_bytes and isinstance(e, dict) and _same_key(e.get("irk_hex"), irk_bytes))]
     removed = len(irk_list) - len(new_list)
     await st.async_set(irk_devices=new_list)
+    if removed:
+        # A key gone from PadSpan's key store takes with it the ask an iPhone key reader's Save left for its tracker.
+        from .ws_key_reader import take_pending_trackers  # noqa: PLC0415
+        await take_pending_trackers(hass, [f"irk:{irk_bytes.hex()}", f"irk:{irk_bytes[::-1].hex()}"])
 
     try:
         resolver = await _get_ble_resolver(hass)
@@ -778,8 +884,7 @@ async def ws_private_ble_add_irk(hass: HomeAssistant, connection, msg) -> None:
             try:
                 resolver = await _get_ble_resolver(hass)
                 await resolver.async_load()
-                canonical_id = next((str(d["canonical_id"]) for d in resolver._devices
-                                     if d.get("irk_bytes") in (irk_bytes, irk_bytes_reversed)), "")
+                canonical_id = await tracked_id(hass, irk_bytes)
             except Exception:
                 _quiet_error("ws_irk:add_irk_resolver")
                 pass

@@ -1,4 +1,5 @@
 {
+"{n} home": "{n} à la maison",
 "Nothing from that run waits to be added.": "Rien de ce parcours n’attend d’être ajouté.",
 "{n} spots from the run of {when} UTC were held back by an earlier version of PadSpan.": {"one": "1 point du parcours du {when} UTC a été retenu par une version précédente de PadSpan.", "other": "{n} points du parcours du {when} UTC ont été retenus par une version précédente de PadSpan."},
 "PadSpan counts the tag as on the robovac now. Nothing is added until you press; left alone, they are left out 7 days after the run.": "PadSpan compte maintenant le tag comme posé sur le robot aspirateur. Rien n’est ajouté tant que vous n’appuyez pas ; sinon, ils sont écartés 7 jours après le parcours.",
@@ -9,5 +10,12 @@
 "Turned off: {name}": "Désactivé : {name}",
 "Calibration could not be backed up, so nothing was added.": "L’étalonnage n’a pas pu être sauvegardé, donc rien n’a été ajouté.",
 "Ripple's radio links": "Liaisons radio de Ripple",
-"A line on the map between the two switches of each Ripple link, bright while it senses motion; dashed where a switch isn't placed and stands at a point inside its room": "Une ligne sur la carte entre les deux interrupteurs de chaque liaison Ripple, vive tant qu’elle détecte un mouvement ; en tirets là où un interrupteur n’est pas placé et se trouve en un point à l’intérieur de sa pièce"
+"A line on the map between the two switches of each Ripple link, bright while it senses motion; dashed where a switch isn't placed and stands at a point inside its room": "Une ligne sur la carte entre les deux interrupteurs de chaque liaison Ripple, vive tant qu’elle détecte un mouvement ; en tirets là où un interrupteur n’est pas placé et se trouve en un point à l’intérieur de sa pièce",
+"Save": "Enregistrer",
+"Discard": "Abandonner",
+"Save them, then go on": "Les enregistrer, puis continuer",
+"Throw them away, then go on": "Les abandonner, puis continuer",
+"Keep editing": "Continuer à modifier",
+"Stay here": "Rester ici",
+"Your changes to this figure are not saved yet.": "Vos modifications de cette figure ne sont pas encore enregistrées."
 }

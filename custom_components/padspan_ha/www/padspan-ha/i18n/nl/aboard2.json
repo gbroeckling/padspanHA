@@ -1,4 +1,5 @@
 {
+"{n} home": "{n} thuis",
 "Nothing from that run waits to be added.": "Niets van die rit wacht nog om toegevoegd te worden.",
 "{n} spots from the run of {when} UTC were held back by an earlier version of PadSpan.": {"one": "1 plek van de rit van {when} UTC is door een eerdere versie van PadSpan achtergehouden.", "other": "{n} plekken van de rit van {when} UTC zijn door een eerdere versie van PadSpan achtergehouden."},
 "PadSpan counts the tag as on the robovac now. Nothing is added until you press; left alone, they are left out 7 days after the run.": "PadSpan telt de tag nu als op de robotstofzuiger. Er wordt niets toegevoegd tot je drukt; anders blijven ze 7 dagen na de rit weg.",
@@ -9,5 +10,12 @@
 "Turned off: {name}": "Uitgezet: {name}",
 "Calibration could not be backed up, so nothing was added.": "Er kon geen back-up van de kalibratie worden gemaakt, dus er is niets toegevoegd.",
 "Ripple's radio links": "Ripples radioverbindingen",
-"A line on the map between the two switches of each Ripple link, bright while it senses motion; dashed where a switch isn't placed and stands at a point inside its room": "Een lijn op de kaart tussen de twee schakelaars van elke Ripple-verbinding, fel zolang ze beweging ziet; gestreept waar een schakelaar niet geplaatst is en op een punt binnen zijn kamer staat"
+"A line on the map between the two switches of each Ripple link, bright while it senses motion; dashed where a switch isn't placed and stands at a point inside its room": "Een lijn op de kaart tussen de twee schakelaars van elke Ripple-verbinding, fel zolang ze beweging ziet; gestreept waar een schakelaar niet geplaatst is en op een punt binnen zijn kamer staat",
+"Save": "Opslaan",
+"Discard": "Verwerpen",
+"Save them, then go on": "Opslaan en dan verder",
+"Throw them away, then go on": "Weggooien en dan verder",
+"Keep editing": "Verder bewerken",
+"Stay here": "Hier blijven",
+"Your changes to this figure are not saved yet.": "Je wijzigingen aan deze figuur zijn nog niet opgeslagen."
 }

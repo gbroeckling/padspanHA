@@ -272,6 +272,26 @@ def snapshot_vacuums(hass) -> list[dict] | None:
     return out
 
 
+def tag_robots(hass, robots: list[dict | None], objects: Any) -> None:
+    """Each robot's spot in the live snapshot (robots: its "vacuum" and "vacuums" entries, robot 1 where one names no
+    robot) gets the key of its own tag among objects (the snapshot's list) as "tag_key", while that tag rides on it: the
+    tag named (tag_of), found as positions find a robovac's tag (device_heights.find), and no "tag came off" alarm
+    standing (robot_beacon.tag_is_off). The panel draws that tag as the robot, not as a second thing beside it. No I/O."""
+    want = [v for v in robots if isinstance(v, dict)]
+    if not want:
+        return
+    from .device_heights import find  # noqa: PLC0415
+    from .robot_beacon import tag_is_off  # noqa: PLC0415 — it imports this module's vacuum_import
+    by_rid = {rid_of(vs): vs for vs in loaded(hass)}
+    objs = {str(o["key"]): o for o in (objects or []) if isinstance(o, dict) and o.get("key")}
+    for v in want:
+        vs = by_rid.get(str(v.get("robot") or FIRST))
+        tag = tag_of(vs) if vs is not None else ""
+        got = find(objs, tag) if tag and not tag_is_off(vs) else None
+        if got is not None:
+            v["tag_key"] = got[0]
+
+
 def _count_size(hass) -> None:
     n = len(loaded(hass))
     if n == 2:
@@ -512,9 +532,14 @@ def kept_fleet(hass, data: Any) -> Any:
     return data
 
 
+def tag_of(vs: vi.VacuumStore) -> str:
+    """A robot's own beacon tag (the Beacon program's "walker" tag), its address upper case, or "". No I/O."""
+    return str((vs.data.get("walker") or {}).get("tag") or "").strip().upper()
+
+
 def beacon_tags(hass) -> set[str]:
     """Every robot's own beacon tag, its address upper case (the Beacon program's "walker" tag). No I/O."""
-    return {t for t in (str((vs.data.get("walker") or {}).get("tag") or "").strip().upper() for vs in loaded(hass)) if t}
+    return {t for t in (tag_of(vs) for vs in loaded(hass)) if t}
 
 
 def beacon_floors(hass) -> dict[str, str]:
@@ -522,7 +547,7 @@ def beacon_floors(hass) -> dict[str, str]:
     a robot whose link is off or names no floor left out. No I/O."""
     out: dict[str, str] = {}
     for vs in loaded(hass):
-        tag, lk = str((vs.data.get("walker") or {}).get("tag") or "").strip().upper(), vs.data.get("link")
+        tag, lk = tag_of(vs), vs.data.get("link")
         if tag and vs.link_on() and isinstance(lk, dict) and lk.get("floor_id"):
             out[tag] = str(lk["floor_id"])
     return out

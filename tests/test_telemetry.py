@@ -1841,7 +1841,8 @@ def test_the_graphics_fix_counters_are_appendix_e_s_words():
     want = ({f"overview_live:{f}:moved" for f in ("house", "flat", "room_grid", "purelive")}
             | {f"atlas_poll:{k}:{b}" for k in ("flat", "3d") for b in ("lt20", "20_50", "50_100", "100up")}
             | {"house3d_context_restored"}
-            | {f"house3d_retry:{f}:{r}" for f in ("context_lost", "slow_gpu", "load") for r in ("ok", "fail")}
+            # 2026-12-24: every kind tries again by itself, an error and no WebGL too
+            | {f"house3d_retry:{f}:{r}" for f in ("context_lost", "slow_gpu", "load", "error", "no_webgl") for r in ("ok", "fail")}
             | {f"house3d_frame:{b}" for b in ("lt17", "17_34", "34_67", "67up")}
             | {f"house3d_quality:{w}" for w in ("high_fast", "high", "low", "flat")}
             | {f"house3d_rebuild:{b}" for b in ("lt100", "100_250", "250_500", "500up")}

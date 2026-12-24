@@ -1,4 +1,5 @@
 {
+"{n} home": "{n} zu Hause",
 "Unlinked": "Nicht verknüpft",
 "Arrived home": "Nach Hause gekommen",
 "Went into {room}": "Hat {room} betreten",
@@ -521,5 +522,11 @@
 "Turned off: {name}": "Ausgeschaltet: {name}",
 "Calibration could not be backed up, so nothing was added.": "Die Kalibrierung konnte nicht gesichert werden, darum wurde nichts hinzugefügt.",
 "Ripple's radio links": "Ripples Funkverbindungen",
-"A line on the map between the two switches of each Ripple link, bright while it senses motion; dashed where a switch isn't placed and stands at a point inside its room": "Eine Linie auf der Karte zwischen den beiden Schaltern jeder Ripple-Verbindung, hell, solange sie Bewegung erkennt; gestrichelt, wo ein Schalter nicht platziert ist und an einer Stelle in seinem Raum steht"
+"A line on the map between the two switches of each Ripple link, bright while it senses motion; dashed where a switch isn't placed and stands at a point inside its room": "Eine Linie auf der Karte zwischen den beiden Schaltern jeder Ripple-Verbindung, hell, solange sie Bewegung erkennt; gestrichelt, wo ein Schalter nicht platziert ist und an einer Stelle in seinem Raum steht",
+"Discard": "Verwerfen",
+"Save them, then go on": "Speichern und dann weiter",
+"Throw them away, then go on": "Verwerfen und dann weiter",
+"Keep editing": "Weiter bearbeiten",
+"Stay here": "Hier bleiben",
+"Your changes to this figure are not saved yet.": "Deine Änderungen an dieser Figur sind noch nicht gespeichert."
 }

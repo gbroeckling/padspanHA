@@ -40,8 +40,10 @@
  *  hysteresis); nearer: and, already clear, to be this much nearer its real
  *  spot (m); gain: nothing clears, it moves only to cut the overlap by this
  *  many px². downM, upM, stepM: how far along the line (m), in what steps.
- *  leanPx: how far aside on screen (px), at most leanM (m) from its spot, once
- *  a metre of height moves it less than steepPx on screen. */
+ *  leanPx: how far aside on screen (px), once a metre of height moves it
+ *  less than steepPx on screen: tried first at most leanM (m) from its spot,
+ *  and only where nothing that near clears, the whole leanPx (zoomed out, a
+ *  crowd of names: each keeps its line back to its spot). */
 export const LIFT = { restMs: 220, easeMs: 240, frameMs: { high: 33, low: 66 }, pad: 3, keep: 6, gain: 40, nearer: 0.15,
                       downM: 1.6, upM: 0.6, stepM: 0.2, leanPx: [24, 40, 58, 76], leanM: 1.6, steepPx: 14 };
 
@@ -163,8 +165,7 @@ export function createRaisedLayer(ctx){
         _r.normalize(); _u.normalize();
         const rx = _r.x, rz = _r.z, ux = _u.x, uz = _u.z;
         const side = boxesOf(I, rx, 0, rz, c, W, H), m = side ? Math.max(1, Math.hypot(side.px - a.px, side.py - a.py)) : 1;
-        for (const px of LIFT.leanPx) {
-          const g = Math.min(px / m, LIFT.leanM);
+        for (const g of new Set(LIFT.leanPx.flatMap(px => [Math.min(px / m, LIFT.leanM), px / m]))) {
           for (const [dx, dz] of [[ux, uz], [-ux, -uz], [rx, rz], [-rx, -rz]]) add(dx * g, 0, dz * g);
         }
       }

@@ -19,6 +19,7 @@ registers everything (async_register_websockets), so the panel sees one API.
     ws_forensics       Forensics (Pro) and the licence
     ws_backup          store backup and restore
     ws_irk             Private BLE (IRK)
+    ws_key_reader      the iPhone key reader's offered keys
     ws_companion       Companion App phone discovery and follow
     ws_occupancy       occupancy estimation
     ws_devices         the device registry
@@ -121,6 +122,7 @@ from .snapshot_builder import (  # noqa: F401  (re-exported: registration, tests
     ws_objects_held,
 )
 from .ws_settings import (  # noqa: F401  (re-exported: registration, tests, callers)
+    ws_atlas_carries_add,
     ws_settings_get,
     ws_settings_set,
     ws_preset_save,
@@ -331,6 +333,7 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_settings_set)
     websocket_api.async_register_command(hass, ws_preset_save)
     websocket_api.async_register_command(hass, ws_preset_delete)
+    websocket_api.async_register_command(hass, ws_atlas_carries_add)
     websocket_api.async_register_command(hass, ws_scanner_offset_set)
     websocket_api.async_register_command(hass, ws_live_snapshot)
     websocket_api.async_register_command(hass, ws_objects_held)
@@ -518,6 +521,11 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     from .ws_cleanup import WS_COMMANDS as _cleanup_commands
     for _cmd in _cleanup_commands:
         websocket_api.async_register_command(hass, _cmd)
+    # The iPhone app's Walk for true positions (lidar_walk.py, 2026-12-23): a walk's readings sampled live and saved as
+    # calibration points after a backup; administrators only.
+    from .lidar_walk import WS_COMMANDS as _lidar_walk_commands
+    for _cmd in _lidar_walk_commands:
+        websocket_api.async_register_command(hass, _cmd)
     # Its tightening (ws_robot_tighten.py, both switches off by default): the room's floor on its own and the robot's
     # room corrections, their Undo and roll back; administrators only.
     from .ws_robot_tighten import WS_COMMANDS as _robot_tighten_commands
@@ -546,6 +554,9 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     # A motion sensor's last real change across an offline blip (motion_reconnects.py).
     from .motion_reconnects import ws_motion_reconnects
     websocket_api.async_register_command(hass, ws_motion_reconnects)
+    # When each temperature and humidity sensor last reported, for a reading that holds steady (sensor_reports.py).
+    from .sensor_reports import ws_sensor_reports
+    websocket_api.async_register_command(hass, ws_sensor_reports)
     # Open screens: listed, reloaded and spoken to (screens.py, off by default).
     from .screens import register_ws as _screens_ws
     _screens_ws(hass)
@@ -574,6 +585,11 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_irk_remove)
     websocket_api.async_register_command(hass, ws_private_ble_add_irk)
     websocket_api.async_register_command(hass, ws_private_ble_delete_irk)
+    # The iPhone key reader (ws_key_reader.py): a reader's hello, waiting for a phone, and the keys it offers, saved
+    # as the key reader's steps save one; administrators only.
+    from .ws_key_reader import WS_COMMANDS as _key_reader_commands
+    for _cmd in _key_reader_commands:
+        websocket_api.async_register_command(hass, _cmd)
     websocket_api.async_register_command(hass, ws_objects_clear_history)
     websocket_api.async_register_command(hass, ws_device_how_known)
     websocket_api.async_register_command(hass, ws_findmy_unlink)
