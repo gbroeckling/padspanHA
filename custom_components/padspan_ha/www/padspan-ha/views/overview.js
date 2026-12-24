@@ -160,7 +160,7 @@ function _ovAtlas3d(ctx){
 }
 // The tilted map's turn (its ⟳ 90° button; the owner, 2026-12-24: "when turned it needs to remember the orientation"):
 // kept in this browser at each press, for this PC or phone only, so never in the map's Save, which is everyone's.
-// A whole number of quarters, 0 to 270; anything else kept reads as 0.
+// 0, 90, 180 or 270: a whole number of quarters reads as its quarter (450 as 90, -90 as 270), anything else as 0.
 const _OV_TURN_KEY = "padspan_ov_turn";
 function _ovKeptTurn(){
   try {
