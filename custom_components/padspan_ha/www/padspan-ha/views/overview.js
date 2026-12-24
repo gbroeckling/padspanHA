@@ -13,7 +13,7 @@ const [
   { fabricFrame, barrierNoReading },
   FIT,
   { render2DMap },
-  { mergeObjectLayer, trailPush, trailSvg, prefersStill, keepLoopPhase, drawnSpots, spotsMoved },
+  { mergeObjectLayer, trailPush, trailSvg, trailReframe, prefersStill, keepLoopPhase, drawnSpots, spotsMoved },
   { tierAtLeast: _ovTierAtLeast, surfacesForEdition: _ovSurfaces },
   HELD,
   { iphoneGuideOn, isApplePhone, iphoneRowMeta, iphoneRowButton, iphoneKeyHelp, keyFields, linkKey, linkFailedText, irkAdd, noPhonesText, helpNoteText, transmitterAdvice },
@@ -157,6 +157,19 @@ function _ovShown(ctx, words){
 function _ovAtlas3d(ctx){
   if (!(ctx.state.settings && ctx.state.settings.atlas_3d_enabled === true)) return false;
   try { return localStorage.getItem("padspan_lv_3d_atlas") === "1"; } catch (_) { return false; }
+}
+// The tilted map's turn (its ⟳ 90° button; the owner, 2026-12-24: "when turned it needs to remember the orientation"):
+// kept in this browser at each press, for this PC or phone only, so never in the map's Save, which is everyone's.
+// A whole number of quarters, 0 to 270; anything else kept reads as 0.
+const _OV_TURN_KEY = "padspan_ov_turn";
+function _ovKeptTurn(){
+  try {
+    const n = Number(localStorage.getItem(_OV_TURN_KEY));
+    return Number.isInteger(n) && n % 90 === 0 ? ((n % 360) + 360) % 360 : 0;
+  } catch (_) { return 0; }
+}
+function _ovKeepTurn(deg){
+  try { localStorage.setItem(_OV_TURN_KEY, String(deg)); } catch (_) { /* no storage: kept for this page load only */ }
 }
 
 /** Pro, with Settings → UI Structure → "Overview shows the Atlas" on. */
@@ -1014,6 +1027,14 @@ export function renderClassic(ctx){
     if(ctx.state._overviewFloorGap===undefined) ctx.state._overviewFloorGap = ctx.state.settings?.overview_iso_floor_gap ?? 150;
     if(ctx.state._overviewHorizGap===undefined) ctx.state._overviewHorizGap = ctx.state.settings?.overview_iso_horiz_gap ?? 0;
     let _ovFG=ctx.state._overviewFloorGap, _ovHG=ctx.state._overviewHorizGap;
+    // The house turned a quarter at a time (⟳ 90°, in the row below), as this browser keeps it (_ovKeptTurn). A wall
+    // draws it unturned: it arranges its floors for its screen, and keeps no passer-by's turn, as the Atlas's wall
+    // (review A1 of 0.38.371).
+    if(ctx.state._overviewTurn===undefined) ctx.state._overviewTurn = _ovKeptTurn();
+    // The one maker of this map's frames: the house at a Gap and L/R, turned as the map is (fabricFrame's turn, about
+    // the house's own middle: every metre in and out stays the house's own). The frame below, Fit to screen's and a
+    // wall's measure all come from here.
+    const _frameAt = (fg, hg) => fabricFrame(ctx.state.model, (ctx.state.model || {}).floors || [], fg, hg, ovWall ? 0 : ctx.state._overviewTurn);
     // On a wall the floors are arranged for the screen, never by the saved Gap and L/R: atlas_fit.bestLayout for the
     // map's space, the screen less the side column (styles.css .ov-wall-side: 300 px at the wall's scale), as the
     // Atlas's wall does (atlas_fit.js THE RULE). Nothing is saved.
@@ -1022,7 +1043,7 @@ export function renderClassic(ctx){
         const ui = Number(ctx.state._wallUi) || 1;
         const W = Math.max(320, (window.innerWidth || 0) - Math.round(300 * ui) - Math.round(34 * ui));
         const H = Math.max(240, (window.innerHeight || 0) - Math.round(20 * ui));
-        const b = FIT.bestLayout(FIT.floorShapes(fabricFrame(ctx.state.model, (ctx.state.model || {}).floors || [], 0, 0), 0, 0), W, H);
+        const b = FIT.bestLayout(FIT.floorShapes(_frameAt(0, 0), 0, 0), W, H);
         _ovFG = b.floorGap; _ovHG = b.horizGap;
       } catch (e) { /* the saved arrangement, as before */ }
     }
@@ -1050,7 +1071,7 @@ export function renderClassic(ctx){
     // got to — a low Gap left the floors piled on one another — and the
     // slider again did nothing. Same rooms and storeys for any gap: only
     // where they land moves.
-    const _frameAtGaps = () => fabricFrame(ctx.state.model, (ctx.state.model || {}).floors || [], _ovFG, _ovHG);
+    const _frameAtGaps = () => _frameAt(_ovFG, _ovHG);
     let _fabF = _frameAtGaps();
     const _fabOK = !!(_fabF && !_fabF.empty && _fabF.levels && _fabF.levels.length);
     // ── Fabric helpers ──────────────────────────────────────────────────────
@@ -1558,7 +1579,15 @@ export function renderClassic(ctx){
         // branch that draws the slab, because the layer-number badge further
         // down anchors to BL — putting them in a branch left it undefined on
         // the normal path and took the whole map down with it.
-        const TL=iso(x0,y0_,z), TR=iso(x1,y0_,z), BR=iso(x1,y1_,z), BL=iso(x0,y1_,z);
+        // Named by where they land on the screen (TL the top, TR the right,
+        // BR the bottom, BL the left): the box's corners in turn from the one
+        // drawn highest. Unturned that is (x0, y0) as ever; a house turned with
+        // ⟳ 90° keeps its badge at the storey's left corner and an empty
+        // storey's near sides in front, not at whichever corner turned there.
+        const _box = [[x0,y0_],[x1,y0_],[x1,y1_],[x0,y1_]];
+        const _cnr = _box.map(c=>iso(c[0],c[1],z));
+        const _k0 = _cnr.reduce((b,p,i)=>(p[1] < _cnr[b][1] ? i : b), 0);
+        const [TL, TR, BR, BL] = [0,1,2,3].map(i=>_cnr[(i+_k0)%4]);
 
         s += `<g opacity="${go}">`;
         if(zRooms.length){
@@ -1596,7 +1625,8 @@ export function renderClassic(ctx){
              + `stroke="${lyrColor}" stroke-width="1.5" stroke-dasharray="10,5" opacity="0.22"/>`;
         } else {
           const zb=_fabF.rankOf(z)-slabWZ;
-          const TR_b=iso(x1,y0_,zb), BR_b=iso(x1,y1_,zb), BL_b=iso(x0,y1_,zb);
+          const _under = (i) => { const c = _box[(i+_k0)%4]; return iso(c[0],c[1],zb); };
+          const TR_b=_under(1), BR_b=_under(2), BL_b=_under(3);
           s += `<polygon points="${pts([TR,BR,BR_b,TR_b])}" fill="#0d2318" fill-opacity="0.35" stroke="#253e2e" stroke-width="0.8"/>`;
           s += `<polygon points="${pts([BL,BR,BR_b,BL_b])}" fill="#0a1a12" fill-opacity="0.3" stroke="#253e2e" stroke-width="0.8"/>`;
           s += `<polygon points="${pts([TL,TR,BR,BL])}" fill="#0f2017" fill-opacity="0.06" stroke="${lyrColor}" stroke-width="1.5" stroke-dasharray="10,5" opacity="0.5"/>`;
@@ -1908,8 +1938,9 @@ export function renderClassic(ctx){
             // this is the one condition under which a trail is memory of
             // actual movement rather than layout noise. Gated on the same
             // toggle as trailSvg above — off by default, so nothing is
-            // recorded until it is actually asked for.
-            if(ctx.state._overviewShowTrails) trailPush(_trails, _keyOf(o), bx, by, _trailNow);
+            // recorded until it is actually asked for. Its metres and storey
+            // go with it, for ⟳ 90° to place it again (trailReframe).
+            if(ctx.state._overviewShowTrails) trailPush(_trails, _keyOf(o), bx, by, _trailNow, { at: { x: o.x_m, y: o.y_m, z } });
           }
         }
         if(bx == null && o.room && roomIsoPos[o.room]){
@@ -1962,7 +1993,7 @@ export function renderClassic(ctx){
         if(_oz !== undefined){
           const [ix,iy] = iso(obj.x_m, obj.y_m, _oz);
           [px,py]=[Math.round(ix), Math.round(iy)];
-          if(ctx.state._overviewShowTrails) trailPush(_trails, oKey, px, py, _trailNow);
+          if(ctx.state._overviewShowTrails) trailPush(_trails, oKey, px, py, _trailNow, { at: { x: obj.x_m, y: obj.y_m, z: _oz, round: true } });
         } else if (obj.room && roomIsoPos[obj.room]) {
           const [ix,iy] = _roomSpot(obj.room);
           [px,py] = [Math.round(ix), Math.round(iy)];
@@ -2692,8 +2723,8 @@ export function renderClassic(ctx){
     // reached fade-back-in — the map stayed near-invisible for the whole
     // drag. Same 150ms debounce the heat/contrast sliders already use
     // below, for the identical reason.
-    // The projection follows the spacing sliders: a new frame at the current
-    // Gap and L/R, and every room's middle placed in it again.
+    // The projection follows the spacing sliders (and ⟳ 90°): a new frame at
+    // the current Gap, L/R and turn, and every room's middle placed in it again.
     const _regap = () => {
       _ovFG = ctx.state._overviewFloorGap;
       _ovHG = ctx.state._overviewHorizGap;
@@ -2868,7 +2899,8 @@ export function renderClassic(ctx){
     ovFitBtn.textContent = t("Fit to screen");
     ovFitBtn.addEventListener("click", ()=>{
       if (!FIT) return;
-      const shapes = FIT.floorShapes(fabricFrame(ctx.state.model, (ctx.state.model || {}).floors || [], 0, 0), 0, 0);
+      // The house as it is turned now (⟳ 90°): a turned long house wants another Gap and L/R.
+      const shapes = FIT.floorShapes(_frameAt(0, 0), 0, 0);
       const r = isoDiv.getBoundingClientRect();
       const w = _annHostW() || r.width;
       const h = Math.max(300, (window.innerHeight || 0) - Math.max(0, r.top) - 20);
@@ -2880,10 +2912,32 @@ export function renderClassic(ctx){
       _regap();
       _rebuildIso(_getFocusZ(ctx.state._overviewIsoFocusIdx));
     });
-    for (const n of [gapUnit, lrUnit, ovSaveBtn, ovResetBtn, ovFitBtn, ovSaveLbl]) n.classList.add("ov-wall-hide");
+    // ⟳ 90° (the owner, 2026-12-24: "turning the house in overview. And when turned it needs to remember the
+    // orientation"): each press turns the house a quarter about its own middle, the way the Atlas's 3D ⟳ 90° turns it,
+    // and this browser keeps the turn at once (_ovKeepTurn): this PC or phone only, after a restart too. Not in Save or
+    // Reset, which set the map up for everyone. Everything on the map turns with it, as it is all drawn through the
+    // one frame (_frameAt); the trails' kept points are placed on it again.
+    const ovTurnBtn = document.createElement("button");
+    ovTurnBtn.className = "btn inline";
+    ovTurnBtn.style.cssText = "padding:1px 6px;font-size:11px";
+    ovTurnBtn.setAttribute("data-ov-turn", "");
+    ovTurnBtn.title = t("Turn the house a quarter");
+    ovTurnBtn.textContent = "⟳ 90°";
+    ovTurnBtn.addEventListener("click", ()=>{
+      ctx.state._overviewTurn = (ctx.state._overviewTurn + 90) % 360;
+      _ovKeepTurn(ctx.state._overviewTurn);
+      _regap();
+      if (ctx.state._overviewTrails) trailReframe(ctx.state._overviewTrails, (a) => {
+        const p = _fabF.iso(a.x, a.y, a.z);
+        return a.round ? [Math.round(p[0]), Math.round(p[1])] : p;
+      });
+      _rebuildIso(_getFocusZ(ctx.state._overviewIsoFocusIdx));
+    });
+    for (const n of [gapUnit, lrUnit, ovSaveBtn, ovResetBtn, ovFitBtn, ovTurnBtn, ovSaveLbl]) n.classList.add("ov-wall-hide");
     ctrlRow.appendChild(ovSaveBtn);
     ctrlRow.appendChild(ovResetBtn);
     ctrlRow.appendChild(ovFitBtn);
+    ctrlRow.appendChild(ovTurnBtn);
     ctrlRow.appendChild(ovSaveLbl);
     ctrlRow.appendChild(roomToggleBtn);
 

@@ -31,6 +31,9 @@ let _mapNode = null;
 // that identity change is the signal to rebuild the room SVG instead of only
 // refreshing object dots, so fabric edits show here without a page reload.
 let _mapModelRef = null;
+// The turn the mounted map was drawn at (the Overview's ⟳ 90°, ctx.state._overviewTurn, kept in this browser): turned
+// on the Overview tab since, the map here is drawn again, turned the same way.
+let _mapTurnRef = 0;
 let _prevDeviceRooms = {};  // {eid: room} for movement ghost detection
 
 // ── CSS ──────────────────────────────────────────────────────────────────────
@@ -619,7 +622,7 @@ function IsoMap({ ctx }) {
     // stale the moment that happens, on EVERY floor. Drop the cache and fall
     // through to a fresh overview render below.
     const modelNow = ctx.state.model && ctx.state.model.room_geometry_m;
-    if (_mapNode && _mapModelRef !== modelNow) _mapNode = null;
+    if (_mapNode && (_mapModelRef !== modelNow || _mapTurnRef !== (ctx.state._overviewTurn || 0))) _mapNode = null;
 
     // If map is already mounted, update it on each poll by ITS OWN updater
     // (views/overview.js: the tilted map's dots, or a Flat map or room grid
@@ -673,6 +676,7 @@ function IsoMap({ ctx }) {
       _cleanupMapElement(map);
       _mapNode = map;
       _mapModelRef = modelNow;
+      _mapTurnRef = ctx.state._overviewTurn || 0;   // as the render just read it (this browser's kept turn)
       ref.current.innerHTML = "";
       ref.current.appendChild(map);
     } catch (e) {
@@ -813,7 +817,8 @@ function flyToResult(ctx, result) {
   const floors = ctx.state.model?.floors || [];
   const floorGap = ctx.state._overviewFloorGap ?? ctx.state.settings?.overview_iso_floor_gap ?? 150;
   const horizGap = ctx.state._overviewHorizGap ?? ctx.state.settings?.overview_iso_horiz_gap ?? 0;
-  const frame = fabricFrame(ctx.state.model, floors, floorGap, horizGap);
+  // Turned as the map here is drawn (the Overview's ⟳ 90°), or the camera flies to where the spot would be unturned.
+  const frame = fabricFrame(ctx.state.model, floors, floorGap, horizGap, ctx.state._overviewTurn || 0);
   if (frame.empty) return;
 
   const z = frame.levelOf(result.floor_id || "main");
