@@ -449,3 +449,64 @@ def test_the_emergency_buttons_link_opens_once_and_while_the_page_is_open(result
     page = "http://ha.local/padspan-lights"
     assert c["emergency"] == {"first": 1, "after": 1, "address": page, "robovac": 0}
     assert c["emergencyNoButton"] == {"first": 0, "after": 0, "address": page, "robovac": 0}
+
+
+# ── The Atlas's preset bars (review 2026-12-24, A1, B3, B8) ─────────────────
+# Run through this panel's own host and a fake server (lights_panel_lifecycle.mjs presetBars).
+
+
+def test_whole_house_set_on_the_atlas_keeps_the_lights_the_map_drew(result) -> None:
+    """A1: Set read a field the Atlas never filled, so it sent a preset with no devices, which the server drops (and with
+    the name of a saved preset, that preset went with it). Both pages now capture the lights they drew, in one place."""
+    b = result["presetBars"]
+    s = b["set"]
+    assert s["pressed"] and s["sent"] == 1, s
+    assert {"light.kitchen_pots", "light.kitchen_valance", "fan.great_room"} <= set(s["devices"]), s
+    assert s["names"] == ["Evening", "Movie"], s
+    assert s["status"].startswith("Set ✓"), s
+    assert b["replaceAsk"] == {"sent": 1, "asks": True}, "a name already saved asks before it is replaced"
+    r = b["replace"]
+    assert r["sent"] == 2 and len(r["devices"]) >= 3 and r["status"].startswith("Set ✓"), r
+
+
+def test_a_set_that_captures_nothing_says_so_and_saves_nothing(result) -> None:
+    e = result["presetBars"]["empty"]
+    assert e["sent"] == 0, e
+    assert e["status"].startswith("Nothing saved"), e
+    assert e["events"] == ["preset_bar:set_empty"], e
+
+
+def test_a_set_the_server_did_not_keep_puts_the_old_preset_back(result) -> None:
+    """The server answered without the new preset (its sanitizer dropped it): the old one of that name is saved back, and
+    the bar says it was not saved."""
+    d = result["presetBars"]["dropped"]
+    assert d["sent"] == 2 and d["putBack"] == ["light.hall_plain"], d
+    assert "Evening" in d["stored"], d
+    assert d["status"].startswith("Not saved:") and "✓" not in d["status"], d
+
+
+def test_delete_asks_first_and_says_what_the_server_answered(result) -> None:
+    b = result["presetBars"]
+    assert b["deleteAsk"] == {"sent": 0, "asks": True}, "one tap deleted a preset for good"
+    assert b["delete"] == {"sent": 1, "names": ["Evening"], "status": "Deleted"}, b["delete"]
+    assert b["keptEvents"] == [], b["keptEvents"]
+
+
+def test_every_refused_press_says_so_and_never_shows_a_tick(result) -> None:
+    b = result["presetBars"]
+    assert b["setRefused"]["sent"] == 1 and b["setRefused"]["status"].startswith("Not saved:"), b["setRefused"]
+    assert b["deleteRefused"]["status"].startswith("Not deleted:"), b["deleteRefused"]
+    assert b["applyRefused"]["status"].startswith("Not applied:"), b["applyRefused"]
+    assert b["lookAsk"] == {"sent": 0, "asks": True}, "the look's Apply changes the house's saved look: it asks first"
+    assert b["lookRefused"]["sent"] == 1 and b["lookRefused"]["status"].startswith("Not applied:"), b["lookRefused"]
+    for k in ("setRefused", "deleteRefused", "applyRefused", "lookRefused"):
+        assert "✓" not in b[k]["status"], (k, b[k])
+    assert sorted(b["refusedEvents"]) == sorted(["preset_bar:refused:set", "preset_bar:refused:delete",
+                                                 "preset_bar:refused:apply", "preset_bar:refused:look_apply"]), b["refusedEvents"]
+
+
+def test_reset_view_asks_before_it_saves_every_screens_view(result) -> None:
+    """B8: the classic layout's Reset view saved the defaults for every screen at one tap."""
+    b = result["presetBars"]
+    assert b["resetAsk"] == {"there": True, "sent": 0, "asks": True}, b["resetAsk"]
+    assert b["reset"]["sent"] == 1 and "overview_iso_floor_gap" in b["reset"]["keys"], b["reset"]

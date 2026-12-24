@@ -1320,4 +1320,125 @@ if (Cls) {
   delete globalThis.location; delete globalThis.history;
 }
 
-process.stdout.write(JSON.stringify({ scenarios, failures, blip, restart, emergency, emerg2, emerg3, emerg4, savedFloor, alarm, roomCtl, energy, robot, tell, trial, cardLink }) + "\n", () => process.exit(failures.length ? 1 : 0));   // exit only once the result is written (a pipe holds 64 KiB)
+// The Atlas's preset bars (lights_map.js), through this panel's own host: Whole house Set, Delete and Apply, the
+// look's Apply, and the classic layout's Reset view. The fake server keeps what it is sent (as the real one: a preset
+// with no devices is dropped), refuses it, or answers without the preset that was added (its sanitizer dropped it).
+const presetBars = {};
+if (Cls) {
+  try {
+    const EVENING = { name: "Evening", created_at: 1, entities: { "light.hall_plain": { state: "on" } } };
+    const LOOK = { name: "Warm", values: { lights_showcase: true, lights_showcase_theme: "hygge" } };
+    const openBars = async (more, { answer = "keep", states = null, applyFails = false } = {}) => {
+      let stored = { ...BASE, telemetry_enabled: true, pro_has_key: true, whole_house_presets: [EVENING], ...more };
+      const hass = makeHass({ settings: stored });
+      if (states) hass.states = states;
+      const sent = [], events = [];
+      const real = hass.callWS;
+      hass.callWS = async (msg) => {
+        if (msg.type === "padspan_ha/telemetry_event") { events.push(msg.event); return {}; }
+        if (msg.type === "padspan_ha/settings_set") {
+          const { type, ...patch } = msg;
+          sent.push(JSON.parse(JSON.stringify(patch)));
+          if (answer === "refuse") throw { code: "home_assistant_error", message: "Not allowed" };
+          const p = { ...patch };
+          if (p.whole_house_presets) {
+            p.whole_house_presets = p.whole_house_presets.filter(x => Object.keys(x.entities || {}).length);
+            if (answer === "drop" && sent.length === 1) p.whole_house_presets = p.whole_house_presets.slice(0, -1);
+          }
+          stored = { ...stored, ...p };
+          return { settings: stored };
+        }
+        if (msg.type === "padspan_ha/settings_get") return { settings: stored };
+        return real(msg);
+      };
+      if (applyFails) hass.callService = async () => { throw { code: "home_assistant_error", message: "Not allowed" }; };
+      const el = new Cls();
+      el.connectedCallback();
+      el.hass = hass;
+      await el._boot(); await flush(); await flush();
+      await el._poll(); await flush();
+      const all = () => el.shadowRoot.querySelector("#content")._all();
+      const bar = (label) => all().find(n => n.classList && n.classList.contains("lv-presetbar") && n.textContent.startsWith(label));
+      const button = (b, words) => b && b._all().find(n => n.localName === "button" && n.textContent === words);
+      // Short timers only: a two-tap question goes back after 10 s, and "no answer yet" comes after 15 s.
+      const settle = async () => { for (let i = 0; i < 6; i++) { await flush(8, 1000); await new Promise(r => globalThis._realSetTimeout(r, 5)); } };
+      const house = () => bar("Whole house");
+      return {
+        sent, events, stored: () => stored,
+        status: (label = "Whole house") => { const b = bar(label); const s = b && b._all().find(n => n.classList && n.classList.contains("lv-status")); return s ? s.textContent : null; },
+        // A press on the bar's button with these words (the newest card's: a save draws the page again).
+        press: async (words, label = "Whole house") => { const b = button(bar(label), words); if (!b) return false; b.click(); await settle(); return true; },
+        type: (name) => { const i = house()._all().find(n => n.localName === "input"); i.value = name; },
+        pick: (name, label = "Whole house") => { const s = bar(label)._all().find(n => n.localName === "select"); s.value = name; s.dispatchEvent({ type: "change", stopPropagation() {}, preventDefault() {} }); },
+        has: (words, label = "Whole house") => !!button(bar(label), words),
+        toolbar: async (words) => { const b = all().find(n => n.localName === "button" && n.textContent === words); if (!b) return false; b.click(); await settle(); return true; },
+        hasButton: (words) => all().some(n => n.localName === "button" && n.textContent === words),
+        done: () => el.disconnectedCallback(),
+      };
+    };
+    const names = (patch) => (patch && patch.whole_house_presets || []).map(p => p.name);
+    const devicesOf = (patch, name) => Object.keys(((patch && patch.whole_house_presets || []).find(p => p.name === name) || {}).entities || {});
+
+    // Kept: Set captures the lights the map drew; a name already saved, and Delete, ask first.
+    let p = await openBars({});
+    p.type("Movie");
+    const pressedSet = await p.press("Set");
+    presetBars.set = { pressed: pressedSet, sent: p.sent.length, devices: devicesOf(p.sent[0], "Movie"), names: names(p.sent[0]), status: p.status() };
+    p.type("Evening");
+    await p.press("Set");
+    presetBars.replaceAsk = { sent: p.sent.length, asks: p.has("Yes, replace it") };
+    await p.press("Yes, replace it");
+    presetBars.replace = { sent: p.sent.length, devices: devicesOf(p.sent[p.sent.length - 1], "Evening"), status: p.status() };
+    p.pick("Movie");
+    const before = p.sent.length;
+    await p.press("Delete");
+    presetBars.deleteAsk = { sent: p.sent.length - before, asks: p.has("Yes, delete it") };
+    await p.press("Yes, delete it");
+    presetBars.delete = { sent: p.sent.length - before, names: names(p.sent[p.sent.length - 1]), status: p.status() };
+    // The classic layout's Reset view saves every screen's view: it asks first.
+    const beforeReset = p.sent.length;
+    const resetThere = await p.toolbar("Reset view");
+    presetBars.resetAsk = { there: resetThere, sent: p.sent.length - beforeReset, asks: p.hasButton("Yes, reset it for every screen") };
+    await p.toolbar("Yes, reset it for every screen");
+    presetBars.reset = { sent: p.sent.length - beforeReset, keys: Object.keys(p.sent[p.sent.length - 1] || {}) };
+    presetBars.keptEvents = p.events.filter(e => e.startsWith("preset_bar:"));
+    p.done();
+
+    // Refused: every press says it was not done, with the reason, and never a tick.
+    p = await openBars({ lights_showcase: true, lights_showcase_presets: [LOOK] }, { answer: "refuse", applyFails: true });
+    p.type("Movie");
+    await p.press("Set");
+    presetBars.setRefused = { sent: p.sent.length, status: p.status() };
+    p.pick("Evening");
+    await p.press("Delete"); await p.press("Yes, delete it");
+    presetBars.deleteRefused = { status: p.status() };
+    p.pick("Evening");
+    await p.press("Apply"); await p.press("Yes, change the whole house");
+    presetBars.applyRefused = { status: p.status() };
+    p.pick("Warm", "Presets");
+    const beforeLook = p.sent.length;
+    await p.press("Apply", "Presets");
+    presetBars.lookAsk = { sent: p.sent.length - beforeLook, asks: p.has("Yes, change the house's look", "Presets") };
+    await p.press("Yes, change the house's look", "Presets");
+    presetBars.lookRefused = { sent: p.sent.length - beforeLook, status: p.status("Presets") };
+    presetBars.refusedEvents = p.events.filter(e => e.startsWith("preset_bar:"));
+    p.done();
+
+    // Answered without the preset that replaced Evening: Evening is put back, and nothing says Set.
+    p = await openBars({}, { answer: "drop" });
+    p.type("Evening");
+    await p.press("Set"); await p.press("Yes, replace it");
+    presetBars.dropped = { sent: p.sent.length, putBack: devicesOf(p.sent[1], "Evening"), stored: names({ whole_house_presets: p.stored().whole_house_presets }), status: p.status() };
+    p.done();
+
+    // Nothing to capture (every light and fan unavailable): nothing is sent, and the bar says so.
+    const dark = Object.fromEntries(Object.entries(STATES).map(([eid, s]) => [eid, /^(light|fan)\./.test(eid) ? { ...s, state: "unavailable" } : s]));
+    p = await openBars({}, { states: dark });
+    p.type("Movie");
+    await p.press("Set");
+    presetBars.empty = { sent: p.sent.length, status: p.status(), events: p.events.filter(e => e.startsWith("preset_bar:")) };
+    p.done();
+  } catch (e) { fail("preset bars", "lifecycle", e); }
+}
+
+process.stdout.write(JSON.stringify({ scenarios, failures, blip, restart, emergency, emerg2, emerg3, emerg4, savedFloor, alarm, roomCtl, energy, robot, tell, trial, cardLink, presetBars }) + "\n", () => process.exit(failures.length ? 1 : 0));   // exit only once the result is written (a pipe holds 64 KiB)

@@ -954,6 +954,33 @@ def floor_unsure_section(reports: list[dict]) -> list[str]:
     return ["Floor unsure where the signal map never measured (events; installs)"] + (rows or ["  none reported"])
 
 
+# The preset bars on the Atlas and in Mapping (telemetry.PRESET_BAR_EVENTS, 2026-12-24), each time: a Whole house Set that
+# found no light or fan to remember, and a press the server or Home Assistant refused, by its button. Whether the empty
+# Set's fix holds on real houses: set_empty should stay near none.
+_PRESET_BAR = (("preset_bar:set_empty", "Set found nothing to remember"),
+               ("preset_bar:refused:set", "Whole house Set refused"),
+               ("preset_bar:refused:delete", "Whole house Delete refused"),
+               ("preset_bar:refused:apply", "Whole house Apply refused"),
+               ("preset_bar:refused:vacation", "Vacation Mode refused"),
+               ("preset_bar:refused:look_apply", "look Apply refused"),
+               ("preset_bar:refused:look_save", "look Save current refused"),
+               ("preset_bar:refused:look_delete", "look Delete refused"))
+
+
+def preset_bar_section(reports: list[dict]) -> list[str]:
+    """The preset bars' empty Sets and refused presses over the window: each count and its installs."""
+    use: Counter = Counter()
+    who: dict[str, set] = defaultdict(set)
+    words = dict(_PRESET_BAR)
+    for r in reports:
+        for k, v in (r.get("usage") or {}).items():
+            if k in words and _num(v):
+                use[k] += int(_num(v))
+                who[k].add(r.get("install_id"))
+    rows = [f"  {name:<40} {use[k]:>9}  {len(who[k]):>4} installs" for k, name in _PRESET_BAR if use[k]]
+    return ["Preset bars: empty Sets and refused presses (events; installs)"] + (rows or ["  none reported"])
+
+
 # The drawn house's shape in positioning (telemetry.HOUSE_SHAPE_EVENTS, 2026-12-21): each choice switched on (features),
 # what the house's own test said of it once a day, the rooms-right bands, the floor value's bands, and the stairs gate's
 # decisions. Words and bands only.
@@ -2026,6 +2053,9 @@ def main() -> int:
         print(line)
     print()
     for line in floor_unsure_section(reports):
+        print(line)
+    print()
+    for line in preset_bar_section(reports):
         print(line)
     print()
     for line in plans_section(latest):

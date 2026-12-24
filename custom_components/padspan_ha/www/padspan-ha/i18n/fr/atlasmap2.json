@@ -1,4 +1,15 @@
 {
 "This browser has switched its graphics off (it does that after a graphics crash). Restart the browser to get Live Aboard back.": "Ce navigateur a désactivé ses graphismes (il le fait après un plantage graphique). Redémarrez le navigateur pour retrouver Live Aboard.",
-"This wall screen's browser needs restarting.": "Le navigateur de cet écran mural doit être redémarré."
+"This wall screen's browser needs restarting.": "Le navigateur de cet écran mural doit être redémarré.",
+"No answer from Home Assistant yet": "Pas encore de réponse de Home Assistant",
+"the server did not take the change": "le serveur n’a pas pris la modification",
+"Yes, change the house's look": "Oui, changer l’apparence de la maison",
+"Not applied: {why}": "Non appliqué : {why}",
+"Yes, replace it": "Oui, le remplacer",
+"Not saved: {why}": "Non enregistré : {why}",
+"Yes, delete it": "Oui, le supprimer",
+"Not deleted: {why}": "Non supprimé : {why}",
+"Vacation Mode not turned on: {why}": "Vacation Mode non activé : {why}",
+"Nothing saved: no light or fan could be read right now": "Rien d’enregistré : aucune lampe ni aucun ventilateur n’a pu être lu pour l’instant",
+"Yes, reset it for every screen": "Oui, réinitialiser pour chaque écran"
 }

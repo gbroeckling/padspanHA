@@ -4202,6 +4202,62 @@ function _forestLoad(){
 
 // How long Whole house's "Yes, change the whole house" stays armed untouched.
 export const WH_ARM_MS = 10000;
+
+// ── The preset bars' one rule (Look and Whole house, on the Atlas and in Mapping) ──
+// A press says what the server answered: done, or not done and why. A press that deletes or overwrites what the house
+// has saved asks first, in two taps on the same button (as Whole house Apply always did): never a confirm() box, which
+// a wall screen can't be read from. The classic toolbar's Reset view asks the same way.
+
+/** Two taps on one button: ask(key, question) turns the button into its question and is false; the next press for the
+ *  same key is true. Untouched for WH_ARM_MS, or disarm(), the button has its own words again. */
+export function twoTap(btn, words){
+  let armed = null, tm = null;
+  const disarm = () => { armed = null; btn.textContent = words; if (tm) { clearTimeout(tm); tm = null; } };
+  const ask = (key, question) => {
+    if (armed === key) { disarm(); return true; }
+    armed = key; btn.textContent = question;
+    if (tm) clearTimeout(tm);
+    tm = setTimeout(disarm, WH_ARM_MS);
+    return false;
+  };
+  return { ask, disarm };
+}
+
+// How long a bar waits for an answer before it says none has come (the answer, when it comes, is said over it).
+const BAR_ANSWER_MS = 15000;
+/** A press's answer; meanwhile, past BAR_ANSWER_MS, the bar says no answer has come yet. */
+async function barWait(say, run){
+  const tm = setTimeout(() => say(t("No answer from Home Assistant yet"), 120000), BAR_ANSWER_MS);
+  try { return await run(); }
+  finally { clearTimeout(tm); }
+}
+
+/** One save from a preset bar: the host's save (it sends padspan_ha/settings_set and returns its answer, or throws its
+ *  refusal), then whether the answer's settings hold what was meant (kept). When they don't, `undo` is saved back, so a
+ *  saved preset is never lost to a save that did not take. { stored: true, settings } or { stored: false, why }. */
+export async function presetStore(say, save, patch, kept, undo = null){
+  let reply;
+  try { reply = await barWait(say, () => save(patch)); }
+  catch (e) { return { stored: false, why: errorText(e) }; }
+  const s = reply && reply.settings;
+  if (s && kept(s)) return { stored: true, settings: s };
+  if (undo) { try { await save(undo); } catch (_) { /* not saved is said either way */ } }
+  return { stored: false, why: t("the server did not take the change") };
+}
+
+/** A preset bar's status line, kept on the view (view.barSaid): a save draws the page again and a new card, whose
+ *  line shows what the press got for as long as it was to show. say(text, ms) writes on the newest card's line. */
+function barStatus(el, view, key){
+  const node = el("span", { class: "lv-status" }, "");
+  const said = view.barSaid || (view.barSaid = {}), lines = view.barLines || (view.barLines = {});
+  lines[key] = node;
+  const show = (n) => { const s = said[key]; n.textContent = s && s.until > Date.now() ? s.text : ""; };
+  const later = (ms) => setTimeout(() => show(lines[key]), ms + 50);
+  show(node);
+  if (said[key] && said[key].until > Date.now()) later(said[key].until - Date.now());
+  const say = (text, ms = 2600) => { said[key] = { text, until: Date.now() + ms }; show(lines[key]); later(ms); };
+  return { node, say };
+}
 // The scene row's counts sent once a page load (the row shown).
 const _sceneCounted = new Set();
 
@@ -5837,6 +5893,8 @@ export function buildLightsMapCard(hostIn){
     onclick: async () => {
       // Live Aboard showing: the whole house.
       if (la3dDo(s => s.wholeHouse())) return;
+      // It saves the defaults as every screen's view (the Overview's and Mapping's too): two taps, as the preset bars.
+      if (!resetAsk.ask("reset", t("Yes, reset it for every screen"))) return;
       view.floorGap = 150; view.horizGap = 0; view.focusIdx = 0; view.zoom = 1.0;
       view.fitByHand = false;
       gapSlider.value = "150"; gapLbl.textContent = "150";
@@ -5851,6 +5909,7 @@ export function buildLightsMapCard(hostIn){
       } catch (e) { saveLbl.textContent = t("Error"); resetBtn.disabled = false; }
     },
   }, t("Reset view"));
+  const resetAsk = twoTap(resetBtn, t("Reset view"));
   if (!DISPLAY) {
     layoutTarget.appendChild(saveBtn);
     layoutTarget.appendChild(resetBtn);
@@ -5972,6 +6031,9 @@ export function buildLightsMapCard(hostIn){
   // tab for quick changes") get quick-apply only — no Save/Delete, the same
   // read-only-for-modes line this card draws for showcase/automorph/etc.
   // elsewhere: editing the underlying looks stays in Mapping -> Lights.
+  // A preset bar's press that was not done: said with its reason, long enough to read, and counted for the opt-in
+  // report (through the host's telemetry, as the scene row's counts: closed words, never a name).
+  const barRefused = (say, what, text) => { sceneCount(`preset_bar:refused:${what}`); say(text, 9000); };
   const presetBars = [];
   if (host.showcase && (host.onSavePreset || host.onApplyPreset)) {
     const presets = host.showcasePresets || [];
@@ -5990,19 +6052,24 @@ export function buildLightsMapCard(hostIn){
     for (const p of presets) presetSel.appendChild(el("option", { value: p.name }, p.name));
     presetBar.appendChild(presetSel);
 
-    const presetStatus = el("span", { class: "lv-status" }, "");
-    const flashPreset = (msg) => { presetStatus.textContent = msg; setTimeout(() => { presetStatus.textContent = ""; }, 2000); };
+    const presetStatus = barStatus(el, view, "look");
+    const flashPreset = presetStatus.say;
 
-    presetBar.appendChild(el("button", {
+    const lookApply = el("button", {
       class: "lv-act primary",
       title: t("Apply this preset's Theme, Automorph, other Showcase settings and layout (Floor / Spacing / L-R)"),
-      onclick: async () => {
-        const p = presets.find((x) => x.name === presetSel.value);
-        if (!p) { flashPreset(t("Pick a preset first")); return; }
-        await host.onApplyPreset(p.values);
-        flashPreset(t("Applied ✓"));
-      },
-    }, t("Apply")));
+    }, t("Apply"));
+    // It writes the house's look for every screen: two taps.
+    const lookApplyAsk = twoTap(lookApply, t("Apply"));
+    lookApply.addEventListener("click", async () => {
+      const p = presets.find((x) => x.name === presetSel.value);
+      if (!p) { flashPreset(t("Pick a preset first")); return; }
+      if (!lookApplyAsk.ask(p.name, t("Yes, change the house's look"))) return;
+      const r = await presetStore(flashPreset, host.onApplyPreset, p.values, () => true);
+      if (r.stored) flashPreset(t("Applied ✓"));
+      else barRefused(flashPreset, "look_apply", t("Not applied: {why}", { why: r.why }));
+    });
+    presetBar.appendChild(lookApply);
 
     if (host.onSavePreset) {
       const nameInput = document.createElement("input");
@@ -6012,32 +6079,43 @@ export function buildLightsMapCard(hostIn){
       nameInput.maxLength = 60;
       presetBar.appendChild(nameInput);
 
-      presetBar.appendChild(el("button", {
+      const lookSave = el("button", {
         class: "lv-act",
         title: t("Save the current Theme, Automorph, other Showcase settings and layout (Floor / Spacing / L-R) under this name — overwrites a saved look with the same name"),
-        onclick: async () => {
-          const name = nameInput.value.trim();
-          if (!name) { flashPreset(t("Type a name first")); return; }
-          await host.onSavePreset(name);
-          nameInput.value = "";
-          flashPreset(t("Saved ✓"));
-        },
-      }, t("Save current")));
+      }, t("Save current"));
+      // A name already saved is overwritten: two taps then.
+      const lookSaveAsk = twoTap(lookSave, t("Save current"));
+      lookSave.addEventListener("click", async () => {
+        const name = nameInput.value.trim();
+        if (!name) { flashPreset(t("Type a name first")); return; }
+        if (presets.some((x) => x.name === name) && !lookSaveAsk.ask(name, t("Yes, replace it"))) return;
+        const r = await presetStore(flashPreset, host.onSavePreset, name,
+          (s) => (s.lights_showcase_presets || []).some((x) => x && x.name === name));
+        if (!r.stored) { barRefused(flashPreset, "look_save", t("Not saved: {why}", { why: r.why })); return; }
+        nameInput.value = "";
+        flashPreset(t("Saved ✓"));
+      });
+      presetBar.appendChild(lookSave);
     }
 
     if (host.onDeletePreset) {
       const delBtn = el("button", { class: "lv-act", title: t("Delete the selected preset") }, t("Delete"));
+      const delAsk = twoTap(delBtn, t("Delete"));
       delBtn.disabled = !presetSel.value;
       delBtn.addEventListener("click", async () => {
         if (!presetSel.value) return;
         const name = presetSel.value;
-        await host.onDeletePreset(name);
-        flashPreset(t("Deleted"));
+        if (!delAsk.ask(name, t("Yes, delete it"))) return;
+        const r = await presetStore(flashPreset, host.onDeletePreset, name,
+          (s) => Array.isArray(s.lights_showcase_presets) && !s.lights_showcase_presets.some((x) => x && x.name === name));
+        if (r.stored) flashPreset(t("Deleted"));
+        else barRefused(flashPreset, "look_delete", t("Not deleted: {why}", { why: r.why }));
       });
-      presetSel.addEventListener("change", () => { delBtn.disabled = !presetSel.value; });
+      presetSel.addEventListener("change", () => { delBtn.disabled = !presetSel.value; delAsk.disarm(); });
       presetBar.appendChild(delBtn);
     }
-    presetBar.appendChild(presetStatus);
+    presetSel.addEventListener("change", () => lookApplyAsk.disarm());
+    presetBar.appendChild(presetStatus.node);
 
     presetBars.push({ key: "look", label: t("Look"), node: presetBar });
   }
@@ -6067,36 +6145,32 @@ export function buildLightsMapCard(hostIn){
     whSel.appendChild(el("option", { value: "" }, whp.length ? t("▾ Choose a whole house preset") : t("▾ No whole house presets yet")));
     for (const p of whp) whSel.appendChild(el("option", { value: p.name }, `${p.name} (${Object.keys(p.entities || {}).length})`));
     whBar.appendChild(whSel);
-    const whStatus = el("span", { class: "lv-status" }, "");
-    const whFlash = (msg, ms = 2600) => { whStatus.textContent = msg; setTimeout(() => { whStatus.textContent = ""; }, ms); };
+    const whStatus = barStatus(el, view, "house");
+    const whFlash = whStatus.say;
 
     const whApply = el("button", { class: "lv-act primary", title: t("Put every light and fan back the way this preset remembers it — including turning OFF what was off") }, t("Apply"));
     // The "Yes, …" goes back to Apply after WH_ARM_MS untouched: the sidebar
     // keeps this card between polls (host.keepCard), and a confirm left armed
     // on a wall screen must not wait hours for one stray tap.
-    let whArmed = null, whArmT = null;
-    const whDisarm = () => { whArmed = null; whApply.textContent = t("Apply"); if (whArmT) { clearTimeout(whArmT); whArmT = null; } };
-    const whArm = (what, text) => {
-      whArmed = what; whApply.textContent = text;
-      if (whArmT) clearTimeout(whArmT);
-      whArmT = setTimeout(whDisarm, WH_ARM_MS);
-    };
+    const whApplyAsk = twoTap(whApply, t("Apply"));
     whApply.addEventListener("click", async () => {
       if (whSel.value === VACATION_VALUE) {
-        if (whArmed !== VACATION_VALUE) { whArm(VACATION_VALUE, t("Yes, turn on Vacation Mode")); return; }
-        whDisarm();
-        const ok = await host.onVacationModeEnable();
+        if (!whApplyAsk.ask(VACATION_VALUE, t("Yes, turn on Vacation Mode"))) return;
+        let ok = false, why = null;
+        try { ok = await barWait(whFlash, () => host.onVacationModeEnable()); } catch (e) { why = errorText(e); }
         if (ok) whFlash(t("Vacation Mode on ✓"), 4000);
+        else barRefused(whFlash, "vacation", t("Vacation Mode not turned on: {why}", { why: why || errorText(null) }));
         return;
       }
       const p = whp.find((x) => x.name === whSel.value);
       if (!p) { whFlash(t("Pick a preset first")); return; }
-      if (whArmed !== p.name) { whArm(p.name, t("Yes, change the whole house")); return; }
-      whDisarm();
-      const r = await host.onWholeHouseApply(p);
+      if (!whApplyAsk.ask(p.name, t("Yes, change the whole house"))) return;
+      let r = null, why = null;
+      try { r = await barWait(whFlash, () => host.onWholeHouseApply(p)); } catch (e) { why = errorText(e); }
       if (r) whFlash(wholeHouseText(r), (r.problems || []).length ? 8000 : 4000);
+      else barRefused(whFlash, "apply", t("Not applied: {why}", { why: why || errorText(null) }));
     });
-    whSel.addEventListener("change", whDisarm);
+    whSel.addEventListener("change", () => whApplyAsk.disarm());
     whBar.appendChild(whApply);
     if (host.onVacationOptions) {
       const whVacOpts = el("button", { class: "lv-act", title: t("Vacation Mode's options: after dark, end date, pause while someone is home, bedtime, longest on, most at once, evening lights, preview") }, t("Options"));
@@ -6107,32 +6181,64 @@ export function buildLightsMapCard(hostIn){
       whBar.appendChild(whVacOpts);
     }
 
-    if (host.onWholeHouseSet) {
+    // Set and Delete save the house's list of presets through the host (host.onWholeHouseSave: settings_set, its answer
+    // returned). Set remembers the lights and fans THIS map drew (host.lightsByEid, with host.states): one capture for
+    // both pages, so neither can hand in a list of its own that it never filled.
+    if (host.onWholeHouseSave) {
       const whName = document.createElement("input");
       whName.type = "text";
       whName.className = "lv-preset-name";
       whName.placeholder = t("Type a name to set…");
       whName.maxLength = 60;
       whBar.appendChild(whName);
-      whBar.appendChild(el("button", {
+      const whSet = el("button", {
         class: "lv-act",
         title: t("Remember how every light and fan is set right now, under this name — overwrites a preset with the same name"),
-        onclick: async () => {
-          const name = whName.value.trim();
-          if (!name) { whFlash(t("Type a name first")); return; }
-          const r = await host.onWholeHouseSet(name);
-          if (r) { whName.value = ""; whFlash(t("Set ✓ — {n} devices", { n: r.count }) + (r.skipped ? ", " + t("{n} unavailable", { n: r.skipped }) : ""), 4000); }
-        },
-      }, t("Set")));
-    }
-    if (host.onWholeHouseDelete) {
+      }, t("Set"));
+      const whSetAsk = twoTap(whSet, t("Set"));
+      whSet.addEventListener("click", async () => {
+        const name = whName.value.trim();
+        if (!name) { whFlash(t("Type a name first")); return; }
+        const cap = captureWholeHouse(Object.values(host.lightsByEid || {}), host.states || {});
+        if (!cap.count) {
+          whSetAsk.disarm();
+          sceneCount("preset_bar:set_empty");
+          whFlash(t("Nothing saved: no light or fan could be read right now"), 9000);
+          return;
+        }
+        const before = host.wholeHousePresets || [];
+        const old = before.some((x) => x.name === name);
+        if (old && !whSetAsk.ask(name, t("Yes, replace it"))) return;
+        // The card the save draws next types no name in again (the scene row's ✎ left it on the view).
+        view.whPick = null;
+        const r = await presetStore(whFlash, host.onWholeHouseSave,
+          { whole_house_presets: [...before.filter((x) => x.name !== name), { name, created_at: Date.now() / 1000, entities: cap.entities }] },
+          (st) => (st.whole_house_presets || []).some((x) => x && x.name === name && Object.keys(x.entities || {}).length),
+          old ? { whole_house_presets: before } : null);
+        if (!r.stored) { barRefused(whFlash, "set", t("Not saved: {why}", { why: r.why })); return; }
+        const kept = r.settings.whole_house_presets.find((x) => x && x.name === name);
+        whName.value = "";
+        whFlash(t("Set ✓ — {n} devices", { n: Object.keys(kept.entities).length }) + (cap.skipped ? ", " + t("{n} unavailable", { n: cap.skipped }) : ""), 4000);
+      });
+      whBar.appendChild(whSet);
+
       const whDel = el("button", { class: "lv-act", title: t("Delete the selected whole house preset") }, t("Delete"));
+      const whDelAsk = twoTap(whDel, t("Delete"));
       whDel.disabled = true;
-      whDel.addEventListener("click", async () => { if (whSel.value && whSel.value !== VACATION_VALUE) { await host.onWholeHouseDelete(whSel.value); whFlash(t("Deleted")); } });
-      whSel.addEventListener("change", () => { whDel.disabled = !whSel.value || whSel.value === VACATION_VALUE; });
+      whDel.addEventListener("click", async () => {
+        const name = whSel.value;
+        if (!name || name === VACATION_VALUE) return;
+        if (!whDelAsk.ask(name, t("Yes, delete it"))) return;
+        const r = await presetStore(whFlash, host.onWholeHouseSave,
+          { whole_house_presets: (host.wholeHousePresets || []).filter((x) => x.name !== name) },
+          (st) => Array.isArray(st.whole_house_presets) && !st.whole_house_presets.some((x) => x && x.name === name));
+        if (r.stored) whFlash(t("Deleted"));
+        else barRefused(whFlash, "delete", t("Not deleted: {why}", { why: r.why }));
+      });
+      whSel.addEventListener("change", () => { whDel.disabled = !whSel.value || whSel.value === VACATION_VALUE; whDelAsk.disarm(); });
       whBar.appendChild(whDel);
     }
-    whBar.appendChild(whStatus);
+    whBar.appendChild(whStatus.node);
     presetBars.push({ key: "house", label: t("Whole house"), node: whBar });
     // A preset's ✎ on the scene row: this bar, that preset chosen and its
     // name typed in, so Set keeps the house as it is now under it.

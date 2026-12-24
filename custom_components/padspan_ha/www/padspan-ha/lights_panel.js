@@ -55,7 +55,7 @@ const { hasControlCard, hasFixedGlyph, isControllable } =
 const { ensureLightsRegistry, gatherLights, buildLightsMapCard, buildLightsTable, lightIsTouched,
         sunAmbient, toggleEntity, atlasLookFromSettings,
         wireUseSurface, tapSwitches, openControlCard, controlApiFor, openRoomSheet, openFloorSheet, openLightsSheet, openActivityCalendar, setManyStates, doorInvertOf,
-        wireHoverHud, screenHeight, captureWholeHouse, applyWholeHouse, ensureExactDevices,
+        wireHoverHud, screenHeight, applyWholeHouse, ensureExactDevices,
         vacationOptionsOf, vacationEndsText, layChildren, screenShowLine, carryShowLine, peopleShownOn, withoutZigbeeDuplicates, confirmAsk, placeRoomDevices } =
   await import(`./views/lights_map.js${STAMP}`);
 // Which add-ons this install has (views/editions.js addonAllowed, the backend's
@@ -1661,31 +1661,17 @@ class PadSpanLightsApp extends HTMLElement {
       // Showcase presets above (2026-09-11 precedent: no edit UI in
       // the everyday panel, editing stays in Mapping -> Lights). Set/Delete
       // are included too, since this is the panel someone reaches for on a
-      // wall kiosk without opening the full builder.
+      // wall kiosk without opening the full builder. The bar captures Set
+      // from the lights this map drew (lightsByEid, states) and says what the
+      // server answered: the save returns it, a refusal is thrown to the bar.
       wholeHousePresets: this.state._wholeHousePresets || [],
-      onWholeHouseSet: async (name) => {
-        const lights = Object.values(this.state.lightsByEid || {});
-        const cap = captureWholeHouse(lights, this._hass?.states || {});
-        const rest = (this.state._wholeHousePresets || []).filter((p) => p.name !== name);
-        const preset = { name, created_at: Date.now() / 1000, entities: cap.entities };
-        try { await this._ws({ type: "padspan_ha/settings_set", whole_house_presets: [...rest, preset] }); }
-        catch (e) { return null; }
-        this.state._wholeHousePresets = [...rest, preset];
-        this._render();
-        return cap;
+      states: this._hass?.states || {},
+      onWholeHouseSave: async (patch) => {
+        const res = await this._ws({ type: "padspan_ha/settings_set", ...patch });
+        if (Array.isArray(res?.settings?.whole_house_presets)) { this.state._wholeHousePresets = res.settings.whole_house_presets; this._render(); }
+        return res;
       },
-      onWholeHouseApply: async (preset) => {
-        if (!this._hass) return null;
-        try { return await applyWholeHouse(this._hass, preset); }
-        catch (e) { return null; }
-      },
-      onWholeHouseDelete: async (name) => {
-        const rest = (this.state._wholeHousePresets || []).filter((p) => p.name !== name);
-        try { await this._ws({ type: "padspan_ha/settings_set", whole_house_presets: rest }); }
-        catch (e) { return; }
-        this.state._wholeHousePresets = rest;
-        this._render();
-      },
+      onWholeHouseApply: async (preset) => (this._hass ? applyWholeHouse(this._hass, preset) : null),
       // Vacation Mode's own "permanent option" — quick-apply from the
       // sidebar too, same as any other Whole House Preset here. The banner
       // itself (Disable + intensity slider), pinned dead-center of the
@@ -1693,11 +1679,10 @@ class PadSpanLightsApp extends HTMLElement {
       // "I wanted the banner to show in the two atlas screens" — this one
       // and Mapping -> Atlas builder, nowhere else, so it lives in the shared
       // renderer rather than panel.js's global chrome).
+      // A refusal is thrown to the bar, which says it.
       onVacationModeEnable: async () => {
         if (!this._hass) return false;
-        let res = null;
-        try { res = await this._ws({ type: "padspan_ha/settings_set", vacation_mode_enabled: true }); }
-        catch (e) { return false; }
+        const res = await this._ws({ type: "padspan_ha/settings_set", vacation_mode_enabled: true });
         this.state._vacationModeEnabled = true;
         this.state._vacationModeResumed = !!res?.settings?.vacation_mode_pattern_for;
         this._render();
@@ -1782,9 +1767,9 @@ class PadSpanLightsApp extends HTMLElement {
         if (values.overview_iso_horiz_gap !== undefined && !this._wallFitted()) this._view.horizGap = values.overview_iso_horiz_gap;
         if (values.overview_iso_focus !== undefined) this._view.focusIdx = values.overview_iso_focus ?? 0;
         if (values.overview_iso_zoom !== undefined) this._view.zoom = values.overview_iso_zoom;
-        try { await this._ws({ type: "padspan_ha/settings_set", ...values }); }
-        catch (e) { this._toast(t("Could not apply the preset: {why}", { why: this._errorText(e) }), true); }
-        this._render();
+        // The bar says what the server answered: its answer returned, a refusal thrown.
+        try { return await this._ws({ type: "padspan_ha/settings_set", ...values }); }
+        finally { this._render(); }
       },
       // Same read-only reflection as the modes above — no onHideDeviceCodes,
       // this panel never edits it, only displays what Mapping -> Lights set.
