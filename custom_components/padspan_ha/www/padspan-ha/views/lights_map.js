@@ -58,6 +58,13 @@ const _holdKeys = (box, o) => (KEYS ? KEYS.holdKeys(box, o) : () => {});
 // The maps' shared wheel step (pan_zoom.js wheelFactor): the flat map's wheel zooms as much a notch as the others'.
 const PZ = await import(`./pan_zoom.js${new URL(import.meta.url).search}`).catch(() => null);
 let _wheelCounted = false;          // the opt-in report's atlas_zoom:wheel, once a page load
+// Live Aboard's view beside the sidebar's rail, the rail as wide as its words need (buildLightsMapCard): over its own
+// sheet's 44 px (live_aboard.js), by :host's weight. Its own rules for the hidden rail stay as they are.
+const RAIL_3D_CSS = `:host .lv-mapcard.lv-display > .lv-rail:not(.hidden) ~ .la3d{width:calc(100% - var(--lv-rail-w));margin-left:var(--lv-rail-w)}
+:host .lv-mapcard.lv-display.lv-wall > .lv-rail:not(.hidden) ~ .la3d{width:calc(100% - var(--lv-rail-w) * var(--wall-ctl,var(--wall-ui,1)));
+  margin-left:calc(var(--lv-rail-w) * var(--wall-ctl,var(--wall-ui,1)))}
+@media(max-width:600px){:host .lv-mapcard.lv-display:not(.lv-wall) > .lv-rail:not(.hidden) ~ .la3d{width:100%;margin-left:0;
+  height:calc(100vh - 175px - var(--lv-rail-h))}}`;
 // The one way a card or sheet is put up and closed (dialog_keys.js showCard, closeButton): inside the Atlas page where
 // it is open (a wall's scale, turn and full screen reach it), the same ✕, a tap outside, Escape, the focus back.
 // Without the module, on the body as before, closed by a tap on its backdrop.
@@ -6377,6 +6384,9 @@ export function buildLightsMapCard(hostIn){
     // object, so the 5s re-render neither closes an open drawer nor brings
     // a hidden rail back.
     const rail = el("div", { class: "lv-rail" + (view.railHidden ? " hidden" : "") });
+    // Live Aboard's view sits beside the rail (or under its row on a phone) where its own sheet counts a 44 px rail:
+    // as wide (and the row as tall) as the rail is now, with its words (styles.css --lv-rail-w, --lv-rail-h).
+    if (h3) mapCard.appendChild(el("style", {}, RAIL_3D_CSS));
     const drawerBtns = [];
     // Escape puts an open drawer away too (dialog_keys.js), and the focus goes back to its rail button. Held again
     // for the drawer of a card the poll built anew (view._drawerKeys outlives the card), in the same place among the
@@ -6449,7 +6459,7 @@ export function buildLightsMapCard(hostIn){
     // flat Map honours, drawn after ‹ (order) so nothing in the rail moves.
     const flatSlot = host.screen && host.screen.slot;
     if (flatSlot) {
-      const more = railFace(el("button", { class: "lv-railbtn la3d-flatmore", type: "button", title: t("Show on this screen: pick what the map shows"),
+      const more = railFace(el("button", { class: "lv-railbtn lv-railmore la3d-flatmore", type: "button", title: t("Show on this screen: pick what the map shows"),
         "aria-label": t("Show on this screen: pick what the map shows"), "aria-haspopup": "true", "aria-expanded": "false",
         style: "order:99;position:relative" }), "⋯", t("Show"));
       rail.appendChild(more);

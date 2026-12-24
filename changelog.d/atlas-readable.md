@@ -1,0 +1,18 @@
+# The Atlas easier to read and to reach on touch screens
+
+### New
+- **The Atlas's rail says what each button is.** Under each icon there is now a word, on every screen, the wall and phones included: ☰ **Filter**, ★ **Presets**, ⚙ **View**, 📢 **Announce**, 🏠 **Live Aboard** (**Map** while the 3D house shows: the word is where it takes you), ⋯ **Show**, ‹ **Hide**, and › **Controls** when the rail is hidden. The names were only in tips that a touch screen never shows. Nothing has moved: every button is where it was and does what it did. The rail is a little wider to fit the words; on a phone they sit under the icons in the row. The round button that brings the controls back when the map is alone (it was a second ☰) now has its own look and says **Controls**.
+- **The map says when a device type is picked.** A type picked under ☰ Filter (Lights, Motion and so on) dims every other kind and they stop taking taps, and this browser keeps it, with the chip out of sight in the closed drawer. Now the map shows **Showing: Motion only** (or the type you picked) at its top left while it lasts; its ✕ shows everything again. A tap on a dimmed device says why, in the same words as Live Aboard.
+- **The mouse wheel zooms the flat Atlas**, to where the pointer is, between the same 40 % and 250 % as − and +. A sideways scroll still moves the map sideways.
+
+### Changed
+- **Every card and sheet the Atlas opens closes the same way:** one ✕ at the top right, a tap outside the card, or Escape, and the keyboard's focus goes back to what opened it. That is the card a hold on a light opens, the room, floor and lights sheets, the person and tag cards, the robovac's card, the Emergency card, the door card, the week of a motion sensor, Announce, Tell and the Vacation Mode options. Escape now also puts the ☰, ★ and ⚙ drawers away.
+- **Finger-sized controls wherever the screen is touched.** On a touch screen, and always on a wall, every button, list and box of the Atlas page, its drawers and the cards it opens is at least 44 by 44 pixels, 8 pixels from the next one, and its words at least 12 pixels. The wall's rail buttons are 56 pixels. This follows the screen being touched, not its width, so a 1280 px touch screen gets it too; with a mouse, sizes stay as they were.
+- **One size for the cards on a wall.** On a wall the room sheet and the robovac's card were drawn 1.35 times bigger than the light card, the Emergency card and the rest. Every card now opens at the wall's own scale (the one Settings → Atlas → Wall screens sets), inside the wall's picture, so a full-screen or turned wall (`?wall_rotate`) shows them too. On a wall that runs at scale 1 the room sheet and the robovac's card are smaller than before, with finger-sized buttons.
+- **The first-run box and the tip under the title say what a press does now.** A tap on a light, or on its code, switches it; brightness and colour are a press and hold. A tap on a sensor says what it reads, and a hold on a motion tile opens its last 7 days (the box called those tiles read-only).
+- **The numbered floor badge carries its floor's name**, for screen readers and as its tip.
+- With the usage report on, it counts which of the rail's drawers is opened, the **Showing: … only** ✕, a tap on a dimmed device and wheel zoom being used (counts only).
+
+### Fixed
+- **⚙'s zoom read-out shows the real zoom.** It said 100 % whatever the zoom; it is still the button that goes back to the whole house.
+- **A card opened by a press and hold on a touch screen stays open.** The release of the hold landed on the card's backdrop and closed the card again at once (seen in the review's tests with emulated touch). A tap outside a card now has to begin outside it too.

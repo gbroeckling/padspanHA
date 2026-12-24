@@ -2277,8 +2277,8 @@ class PadSpanLightsApp extends HTMLElement {
       // the tier changed elsewhere): nothing of the wall is left behind.
       this.removeAttribute("data-wall");
       this.removeAttribute("data-wall-rotate");
-      this._touchOn();
       this._wallMode.off();
+      this._touchOn();
       this._wallMode.night(); this._wallMode.shift(); this._wallMode.cycle();
       return;
     }

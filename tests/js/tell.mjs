@@ -84,7 +84,7 @@ function layer(name, over = {}) {
     for (const f of g._listeners.click || []) f({ type: "click", stopPropagation() {} }); };
   return { L, tap, alice: () => L.state().find(i => i.key === "person.alice") };
 }
-const cardEl = () => document.body._all().find(n => n.className === "lv-live-card") || null;
+const cardEl = () => document.body._all().find(n => String(n.className || "").split(" ").includes("lv-live-card")) || null;
 const shape = (n) => [n.localName, n.textContent, n.children.map(shape)];
 
 // Who is home, for the cases that say: each of the case's rooms on a map, and the people wantedOf draws there.

@@ -86,7 +86,7 @@ def test_the_emergency_card_and_the_robovac_card_close_as_the_others():
     # The robot's card takes the keys from the host (a 3D view's heal reaches robovac_card.js: one copy of the keys).
     assert "cards:KEYS, from:this.shadowRoot" in lp
     rc = _src("views/robovac_card.js")
-    assert "dialog_keys.js" not in re.sub(r"//[^\n]*", "", rc)
+    assert "import(`./dialog_keys.js" not in rc
     assert 'if (K) o.release = K.showCard(sheet, { overlay, close: closeRobovacCard, from: api.from || null });' in rc
 
 

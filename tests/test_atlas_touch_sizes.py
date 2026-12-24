@@ -50,13 +50,19 @@ _MEASURE = r"""(scope) => {
 _RAIL = r"""() => { const all = []; const walk = (r) => { for (const n of r.querySelectorAll('*')) { all.push(n); if (n.shadowRoot) walk(n.shadowRoot); } }; walk(document);
   return all.filter(n => n.classList && n.classList.contains('lv-railbtn')).map(n => { const r = n.getBoundingClientRect(), w = n.querySelector('.lv-railword');
     return { icon: (n.querySelector('.lv-railicon') || n).textContent.trim(), word: w ? w.textContent : '', x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }; }); }"""
-_FIND = r"""(sel) => { const all = []; const walk = (r) => { for (const n of r.querySelectorAll('*')) { all.push(n); if (n.shadowRoot) walk(n.shadowRoot); } }; walk(document);
-  const W = innerWidth, H = innerHeight;
-  for (const n of all) { if (!n.matches || !n.matches(sel)) continue; const r = n.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2;
-    if (r.width > 0 && x > 90 && x < W - 90 && y > 60 && y < H - 60) return [x, y]; } return null; }"""
+# The wall's map: the stage from the rail to the card's right edge and the card's whole height, the house's floors in
+# it, nothing scrolling sideways (the demo's own bar above the page is the demo's, not the wall's).
 _FILL = r"""() => { const all = []; const walk = (r) => { for (const n of r.querySelectorAll('*')) { all.push(n); if (n.shadowRoot) walk(n.shadowRoot); } }; walk(document);
-  const st = all.find(n => n.classList && n.classList.contains('lv-stage')); const se = document.scrollingElement;
-  return { doc: [se.scrollWidth, se.clientWidth, se.scrollHeight, se.clientHeight], stage: st ? [st.getBoundingClientRect().left, st.getBoundingClientRect().right, st.getBoundingClientRect().bottom] : null }; }"""
+  const R = (n) => { const r = n.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+  const st = all.find(n => n.classList && n.classList.contains('lv-stage')), card = all.find(n => n.classList && n.classList.contains('lv-mapcard'));
+  const rail = all.find(n => n.classList && n.classList.contains('lv-rail')); const se = document.scrollingElement;
+  const slabs = all.filter(n => n.getAttribute && n.getAttribute('data-role') === 'floorslab').map(R).filter(q => q[2] > q[0]);
+  return { sideways: se.scrollWidth > se.clientWidth, stage: st && R(st), card: card && R(card), rail: rail && R(rail), slabs }; }"""
+# A room's name pressed as a finger does (pointerdown, then the click), without needing its 2 px label under a finger.
+_PRESS_ROOM = r"""() => { const all = []; const walk = (r) => { for (const n of r.querySelectorAll('*')) { all.push(n); if (n.shadowRoot) walk(n.shadowRoot); } }; walk(document);
+  const n = all.find(n => n.classList && n.classList.contains('lroom')); if (!n) return false;
+  n.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true, pointerType: 'touch', isPrimary: true }));
+  n.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true })); return true; }"""
 
 
 def _open_touch(gfx_demo, query: str, viewport, mobile: bool):
@@ -85,9 +91,7 @@ def _walk(pg) -> dict:
         got[name] = pg.evaluate(_MEASURE, ".lv-drawer.open")
         pg.keyboard.press("Escape")
         pg.wait_for_timeout(400)
-    at = pg.evaluate(_FIND, ".lroom")
-    if at:
-        pg.touchscreen.tap(*at)
+    if pg.evaluate(_PRESS_ROOM):
         pg.wait_for_timeout(900)
         got["room sheet"] = pg.evaluate(_MEASURE, ".ps-card")
         pg.keyboard.press("Escape")
@@ -113,9 +117,16 @@ def test_the_wall_is_finger_sized_and_its_rail_says_what_each_button_is(gfx_demo
         assert len(rail) >= 4 and all(r["word"] for r in rail), rail
         assert all(r["w"] >= 56 and r["h"] >= 56 for r in rail), [(r["icon"], round(r["w"]), round(r["h"])) for r in rail]
         _assert_finger_sized(got)
-        fill = pg.evaluate(_FILL)
-        assert fill["doc"][0] <= fill["doc"][1] and fill["doc"][2] <= fill["doc"][3], ("the wall scrolls", fill)
-        assert fill["stage"] and fill["stage"][1] >= 1264 - 1 and fill["stage"][2] <= 621 + 1, ("the map not edge to edge", fill)
+        f = pg.evaluate(_FILL)
+        st, card, rl = f["stage"], f["card"], f["rail"]
+        assert not f["sideways"], ("the wall scrolls sideways", f)
+        assert abs(st[0] - rl[2]) <= 1 and st[2] >= card[2] - 1 and abs(st[1] - card[1]) <= 1 and abs(st[3] - card[3]) <= 1, ("the map not edge to edge", f)
+        # The house across the narrower stage, side to side, and filling it one way at least (a wall's regular view cuts
+        # its top and bottom floors a bit, by design: lights_map.js wallCut).
+        sl = f["slabs"]
+        assert sl and all(q[0] >= st[0] - 2 and q[2] <= st[2] + 2 for q in sl), ("the house cut at the sides", f)
+        span = (max(q[2] for q in sl) - min(q[0] for q in sl)) / (st[2] - st[0]), (max(q[3] for q in sl) - min(q[1] for q in sl)) / (st[3] - st[1])
+        assert max(span) >= 0.9, ("the house far back on the wall", span, f)
         assert not errors, errors
     finally:
         pg.context.close()

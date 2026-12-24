@@ -1485,7 +1485,7 @@ input.lv-preset-name:focus{border-color:rgba(196,181,253,.7);outline:none}
 :host([data-touch]) .lv-railicon{font-size:17px}
 .lv-railbtn.on{background:rgba(124,58,237,.3);border-color:rgba(196,181,253,.5);color:#f3edff}
 /* ⋯'s three dots read as one mark. */
-.la3d-flatmore .lv-railicon{font-weight:800;letter-spacing:1px}
+.lv-railmore .lv-railicon{font-weight:800;letter-spacing:1px}
 /* Hidden, the rail is its one button over the map's corner (›, "Controls"). */
 .lv-rail.hidden > .lv-railbtn{width:auto;min-width:calc(var(--lv-rail-w,44px) - 8px);padding:4px 6px;background:rgba(6,14,9,.86)}
 .lv-drawer{position:absolute;left:var(--lv-rail-w,44px);top:0;right:0;max-height:0;overflow:hidden;z-index:4;
@@ -1509,12 +1509,7 @@ input.lv-preset-name:focus{border-color:rgba(196,181,253,.7);outline:none}
   .lv-mapcard.lv-display:not(.lv-wall) > .lv-stage{width:100%;margin-left:0;padding:4px}
   .lv-mapcard.lv-display:not(.lv-wall) > .lv-legend{margin-left:0}
   .lv-mapcard.lv-display:not(.lv-wall) > .lv-drawer{left:0;top:var(--lv-rail-h)}
-  /* Live Aboard's view under the row (its own sheet counts a 44 px row): the row as it is now. */
-  :host .lv-mapcard.lv-display:not(.lv-wall) > .lv-rail:not(.hidden) ~ .la3d{height:calc(100vh - 175px - var(--lv-rail-h))}
 }
-/* Live Aboard's view beside the rail (its own sheet counts a 44 px rail): the rail as wide as it is now. */
-:host .lv-mapcard.lv-display > .lv-rail:not(.hidden) ~ .la3d{width:calc(100% - var(--lv-rail-w));margin-left:var(--lv-rail-w)}
-@media(max-width:600px){:host .lv-mapcard.lv-display:not(.lv-wall) > .lv-rail:not(.hidden) ~ .la3d{width:100%;margin-left:0}}
 
 /* ── Emergency lighting test (the Atlas sidebar; lights_panel.js) ─────────
    2026-09-28: "out of the way, takes up no new real estate, and looks
@@ -1857,8 +1852,6 @@ input.lv-preset-name:focus{border-color:rgba(196,181,253,.7);outline:none}
 .lv-mapcard.lv-display.lv-wall > .lv-drawer,.lv-mapcard.lv-display.lv-wall .lv-alone-anchor > button{zoom:var(--wall-ctl,var(--wall-ui,1))}
 /* A wall's rail buttons, the controls a wall is touched by: 56 px at its scale. */
 .lv-mapcard.lv-display.lv-wall .lv-railbtn{min-height:56px}
-:host .lv-mapcard.lv-display.lv-wall > .lv-rail:not(.hidden) ~ .la3d{width:calc(100% - var(--lv-rail-w) * var(--wall-ctl,var(--wall-ui,1)));
-  margin-left:calc(var(--lv-rail-w) * var(--wall-ctl,var(--wall-ui,1)))}
 /* A wall shows the overview only (control-room practice: the big screen is
    the house at a glance; the fixture key is for whoever edits the map). */
 .lv-mapcard.lv-display.lv-wall > .lv-legend.lv-shapes{display:none}
@@ -1894,6 +1887,10 @@ input.lv-preset-name:focus{border-color:rgba(196,181,253,.7);outline:none}
 :host([data-touch]) .lv-mapcard:has(.lv-drawer.open) .lv-emerg-label.on{width:44px;max-width:44px}
 /* ⛶ in the corner. */
 :host([data-touch]) .lv-alone-anchor > .lv-alone-full{width:44px;height:44px}
+/* The scene row's tiles (views/scene_row.js): its ✎ and its notes' buttons finger-sized, the tiles' words 12 px. */
+:host([data-touch]) .psc-edit{width:44px;height:44px;right:2px;top:2px}
+:host([data-touch]) :is(.psc-word,.psc-floor,.psc-mark,.psc-new.psc-say){font-size:12px}
+:host([data-touch]) .psc-note button{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center}
 /* "Showing: Motion only ✕" (lights_map.js): over the map's top left, beside the rail, under its drawers. */
 .lv-filter-anchor{position:relative;height:0;z-index:3}
 .lv-filter-sign{position:absolute;left:calc(var(--lv-rail-w,0px) + 10px);top:10px;display:inline-flex;align-items:center;gap:8px;

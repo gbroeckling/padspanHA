@@ -1225,8 +1225,12 @@ if (Cls) {
     el.connectedCallback();
     el.hass = hass;
     await el._boot(); await settle();
-    const cards = () => document.body._all().filter(n => n.className === "ps-robovac-card").length;
-    const clear = () => { for (const n of [...document.body.children]) n.dispatchEvent({ type: "click", target: n }); asked.length = 0; };   // the card, closed beside it
+    // The page's card layer too (lights_panel.js [data-ps-cards]), where the Atlas page's cards go.
+    const homes = () => { const L = el.shadowRoot ? el.shadowRoot._all().find(n => n.hasAttribute && n.hasAttribute("data-ps-cards")) : null;
+      return [document.body, ...(L && L.shadowRoot ? [L.shadowRoot] : [])]; };
+    const cards = () => homes().flatMap(r => r._all()).filter(n => String(n.className || "").split(" ").includes("ps-robovac-card")).length;
+    // The card, closed beside it: pressed and let go on its backdrop (dialog_keys.js showCard).
+    const clear = () => { for (const r of homes()) for (const n of [...r.children]) { n.dispatchEvent({ type: "pointerdown", target: n }); n.dispatchEvent({ type: "click", target: n }); } asked.length = 0; };
     return { el, asked, emerg, cards, clear, done: () => { el.disconnectedCallback(); document.body.children.length = 0; } };
   };
   try {
