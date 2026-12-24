@@ -198,6 +198,8 @@ def test_no_new_report_word_and_the_new_file_is_credited() -> None:
                                      # 2026-11-30: furniture from the robot vacuum's map (robot_furnish.py)
                                      *T.HOUSE3D_ROBOT_EVENTS,
                                      # 2026-12-22: Where your house is, the card a hold on the compass opens
-                                     *T.HOUSE3D_COMPASS_EVENTS}
+                                     *T.HOUSE3D_COMPASS_EVENTS,
+                                     # 2026-12-24: the tracked things' names laid out, a chip, one opened, names it could not keep apart
+                                     *T.HOUSE3D_NAME_EVENTS}
     assert "live_aboard_use" in T.UI_ERROR_HELPERS and T.event_allowed("ui_error:live_aboard_use")
     assert "telemetry" not in _code(_VIEWS / "live_aboard_use.js")

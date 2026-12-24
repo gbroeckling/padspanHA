@@ -236,7 +236,7 @@ export function createRaisedLayer(ctx){
   // The names' layout (layoutNames): what it drew last time (layoutMarks' memo), the groups a tap opened, how it went.
   const memo = {}, open = new Set();
   let named = { n: 0, chips: 0, crowded: 0, ms: 0, runs: 0 };
-  /** An opt-in count (ctx.count: live_aboard_house.js NAME_WORDS, once per page load each). */
+  // An opt-in count (ctx.count: the house module's NAME_WORDS, once per page load each).
   const count = (word) => { if (ctx.count) ctx.count(word); };
 
   function boxesOf(I, x, y, z, c, W, H){

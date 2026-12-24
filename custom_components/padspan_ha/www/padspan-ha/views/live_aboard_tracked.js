@@ -566,7 +566,7 @@ export function createTrackedLayer(ctx){
     d.position.y = 0.015; d.renderOrder = 2;
     b.position.y = 1.15;
     g.add(d, b);
-    // Its disc on their spot and its ball, its name over the ball (where names go: live_aboard_raised.js layoutNames).
+    // Its disc on their spot and its ball, its name over the ball (where names go: the 3D placer's layoutNames).
     g.userData.size = { w: 0.64, d: 0.64, h: 1.25 };
     g.userData.foot = d; g.userData.ball = { y: 1.15, r: 0.1 };
     return g;
@@ -784,7 +784,7 @@ export function createTrackedLayer(ctx){
     for (const C of chips.values()) if (C.host === I) for (const sp of [C.round.sp, C.line, C.label && C.label.sp]) if (sp) sp.position.set(0, y, 0);
   }
   const rel = (s, a) => [s[0] - a[0], s[1] - a[1], s[2] - a[0], s[3] - a[1]];
-  /** Where each name goes, from the placer (live_aboard_raised.js layoutNames: marker_groups.js layoutMarks' {dots,
+  /** Where each name goes, from the placer (the 3D placer's layoutNames: marker_groups.js layoutMarks' {dots,
    *  chips, labels} in the view's px; null: each over its own dot, no chips), at: each one's top on the screen then
    *  (Map key -> [x, y]), toggle(key): a tap on a chip. Each name is set off from where it hangs by as many px, its
    *  line back to its dot with it; the members of a closed chip show only the chip and its words, an opened one's each
@@ -942,7 +942,7 @@ export function createTrackedLayer(ctx){
     }
   }
   /** Its name's pill (w.name), made again only when the words change; someone known only by their room, dimmed as
-   *  they are. Where it stands beside its dot is the placer's (live_aboard_raised.js layoutNames: names()). */
+   *  they are. Where it stands beside its dot is the placer's (the 3D placer's layoutNames: names()). */
   function dressName(I, w){
     // The robot vacuum's clean so far rides in its name's pill ("Robot vacuum · 42 %"), sized for a wall as names are.
     const label = w.badge ? `${w.name} · ${w.badge}` : w.name;
@@ -1210,7 +1210,7 @@ export function createTrackedLayer(ctx){
     },
     /** Is a name drawn at all (a tag's, a soft marker's)? */
     get tagCount(){ let n = 0; for (const I of items.values()) if (I.name && I.F) n++; return n; },
-    /** The names drawn, for the placer (live_aboard_raised.js layoutNames, by every map's rule): {k (a wall's
+    /** The names drawn, for the placer (the 3D placer's layoutNames, by every map's rule): {k (a wall's
      *  scale), items: [{key, at (world: its dot's middle: a tag, a soft marker's ball), top (world: where its name
      *  hangs from, over it), rad (m: its dot's radius), w, h (px: its pill), text}], widthOf(text) (a pill's width),
      *  lay(layout, at, toggle) (where each goes: lay)}. None while names are left out (the whole house). */
@@ -1321,7 +1321,7 @@ export function createTrackedLayer(ctx){
         yaw: r(I.yaw), walking: I.walking, walked: r(I.walked), marker: !!I.marker, plain: !!I.plain, shown: shown(I),
         name: I.name ? I.name.text : null, halo: I.halo ? r(I.halo.scale.x) : null, ground: ring(I) ? r(I.at.y + ring(I).position.y) : null,
         stem: I.stem ? I.stem.visible : null,
-        // Where its name stands (live_aboard_raised.js layoutNames): px from where it hangs, its line back, in a closed chip.
+        // Where its name stands (the 3D placer's layoutNames): px from where it hangs, its line back, in a closed chip.
         nameAt: I.nameAt ? I.nameAt.map(v => Math.round(v * 10) / 10) : null, line: !!(I.line && I.line.visible), grouped: !!I.grouped,
         nameShown: !!(I.name && I.name.sp.visible),
         dim: !!I.dim, opacity: I.body ? Math.max(...(I.body.dimMats && I.body.dimMats.length ? I.body.dimMats.map(m => m.opacity) : [1])) : null,
