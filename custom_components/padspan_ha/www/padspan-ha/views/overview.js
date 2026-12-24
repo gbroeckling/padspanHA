@@ -13,7 +13,7 @@ const [
   { fabricFrame, barrierNoReading },
   FIT,
   { render2DMap },
-  { mergeObjectLayer, trailPush, trailSvg, trailReframe, prefersStill, keepLoopPhase, drawnSpots, spotsMoved },
+  { mergeObjectLayer, trailPush: _ovTrailPush, trailSvg, trailReframe, prefersStill, keepLoopPhase, drawnSpots, spotsMoved },
   { tierAtLeast: _ovTierAtLeast, surfacesForEdition: _ovSurfaces },
   HELD,
   { iphoneGuideOn, isApplePhone, iphoneRowMeta, iphoneRowButton, iphoneKeyHelp, keyFields, linkKey, linkFailedText, irkAdd, noPhonesText, helpNoteText, transmitterAdvice },
@@ -1857,6 +1857,14 @@ export function renderClassic(ctx){
       if(!ctx.state._overviewTrails) ctx.state._overviewTrails = new Map();
       const _trails = ctx.state._overviewTrails;
       const _trailNow = Date.now();
+      // Each point a trail keeps goes with where it is in the house's own terms (iso_motion.js trailPush's at), so
+      // ⟳ 90° can place it again on the turned frame (trailReframe): a device's point is its server position on its
+      // storey (_objZ), worked back through the frame it was just drawn with.
+      const trailPush = (trails, key, x, y, now) => {
+        const o = allObjects.find(q => _keyOf(q) === key), z = o ? _objZ(o) : undefined;
+        const m = z === undefined ? null : _fabF.isoInv(x, y, z);
+        _ovTrailPush(trails, key, x, y, now, m ? { at: { x: m[0], y: m[1], z } } : {});
+      };
       // Off by default (2026-09-06): reads as clutter until asked
       // for. Recording (trailPush, below) is ALSO gated on this same flag
       // — this buffer is plain in-memory client state with no time-based
@@ -1938,9 +1946,8 @@ export function renderClassic(ctx){
             // this is the one condition under which a trail is memory of
             // actual movement rather than layout noise. Gated on the same
             // toggle as trailSvg above — off by default, so nothing is
-            // recorded until it is actually asked for. Its metres and storey
-            // go with it, for ⟳ 90° to place it again (trailReframe).
-            if(ctx.state._overviewShowTrails) trailPush(_trails, _keyOf(o), bx, by, _trailNow, { at: { x: o.x_m, y: o.y_m, z } });
+            // recorded until it is actually asked for.
+            if(ctx.state._overviewShowTrails) trailPush(_trails, _keyOf(o), bx, by, _trailNow);
           }
         }
         if(bx == null && o.room && roomIsoPos[o.room]){
@@ -1993,7 +2000,7 @@ export function renderClassic(ctx){
         if(_oz !== undefined){
           const [ix,iy] = iso(obj.x_m, obj.y_m, _oz);
           [px,py]=[Math.round(ix), Math.round(iy)];
-          if(ctx.state._overviewShowTrails) trailPush(_trails, oKey, px, py, _trailNow, { at: { x: obj.x_m, y: obj.y_m, z: _oz, round: true } });
+          if(ctx.state._overviewShowTrails) trailPush(_trails, oKey, px, py, _trailNow);
         } else if (obj.room && roomIsoPos[obj.room]) {
           const [ix,iy] = _roomSpot(obj.room);
           [px,py] = [Math.round(ix), Math.round(iy)];
@@ -3048,10 +3055,7 @@ export function renderClassic(ctx){
       ctx.state._overviewTurn = (ctx.state._overviewTurn + 90) % 360;
       _ovKeepTurn(ctx.state._overviewTurn);
       _regap();
-      if (ctx.state._overviewTrails) trailReframe(ctx.state._overviewTrails, (a) => {
-        const p = _fabF.iso(a.x, a.y, a.z);
-        return a.round ? [Math.round(p[0]), Math.round(p[1])] : p;
-      });
+      if (ctx.state._overviewTrails) trailReframe(ctx.state._overviewTrails, (a) => _fabF.iso(a.x, a.y, a.z));
       _rebuildIso(_getFocusZ(ctx.state._overviewIsoFocusIdx));
     });
     ctrlRow.insertBefore(ovTurnBtn, ovFitBtn.nextSibling);
