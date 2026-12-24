@@ -15,13 +15,15 @@
 //              their room), the outdoor areas and each storey's badge (at its left corner) are where the turned
 //              frame puts them; the Heat and Signal-distortion overlays are drawn through the map's own turned frame
 //   tap        a point on a turned room's drawing turns back (isoInv) to a point in that room, and a tap on it opens
-//              that room's floor
+//              that room's floor; a device's turned marker turns back to its metres, and a tap on it opens it
+//              (marker_groups.js hitOf, the one tap rule)
 //   trails     a device's trail turns with the house: its kept points placed again on the turned frame
 //   fit        Fit to screen measures the house as it is turned
 //   kept       a fresh draw and a reload (a new page's state) open turned as kept; Save and Reset leave the turn
 //   invalid    a kept value that is not a whole number of quarters reads as 0; one that is reads as its quarter
 //   wall       a wall draws the house unturned whatever this browser keeps, and leaves what it keeps alone
-//   purelive   the map Pure Live takes from the Overview's render (its [data-padspan-map]) is the turned one
+//   purelive   the map Pure Live takes from the Overview (renderMap) is the turned one; the real Live Tracker draws
+//              its kept map again after a turn on the Overview tab, and its search flies to the turned spot
 //
 // usage: overview_turn.mjs <www/padspan-ha dir>
 // prints one JSON line: { cases: {name: result}, failures: [...] }
@@ -126,7 +128,8 @@ const helpers = { el, esc, pill: (t) => el("span", {}, String(t ?? "")), HELP: {
   helpBtn: () => el("button", {}, "?"), scannerAddrs: () => new Set(), isScanner: () => false };
 const actions = { renderRooms: () => {}, renderNav: () => {}, callWS: async () => ({}), wsCall: async () => ({}),
   calibrationGet: async () => ({ points: calPts }), followedHas: (a) => FOLLOWED.has(String(a || "").toUpperCase()),
-  settingsSet: async (o) => { writes.push(o); return {}; } };
+  settingsSet: async (o) => { writes.push(o); return {}; }, showObjectDetail: (o) => { opened.push(o); } };
+const opened = [];
 const ctx = new Proxy({
   hass: { states: {}, connection: { sendMessagePromise: async () => ({}) } }, state,
   helpers: new Proxy(helpers, { get: (t, k) => (k in t ? t[k] : recorder()) }),
@@ -288,6 +291,16 @@ try {
   check("tap: a tap on the turned Bedroom opens the Bedroom's floor", state._overviewIsoFocusIdx === 2 * f90.levels.indexOf(zOf(f90, "Bedroom")) + 1,
     state._overviewIsoFocusIdx);
   state._overviewIsoFocusIdx = 0;
+  // A device: its marker, where the one placing rule put it, turns back to its own metres, and a tap on it opens it.
+  const phoneBack = f90.isoInv(rt.objs[PHONE][0], rt.objs[PHONE][1], zOfFloor(f90, "main"));
+  check("tap: the turned phone's marker turns back (isoInv) to the phone's metres", near(phoneBack, phoneAt, 0.05), { phoneBack, phoneAt });
+  const devEl = document.createElement("g");
+  devEl.setAttribute("data-obj-key", PHONE);
+  isoDiv.appendChild(devEl);
+  opened.length = 0;
+  for (const fn of isoDiv._listeners.click || []) fn({ type: "click", target: devEl, stopPropagation() {}, preventDefault() {} });
+  await flush();
+  check("tap: a tap on the turned phone's marker opens the phone", opened.length === 1 && opened[0].key === PHONE, opened.map(o => o.key));
 
   // ── trails ──
   m = await mount();
@@ -371,12 +384,12 @@ try {
   state.kioskMode = false; state._ovWall = false; state._wallUi = 1;
 
   // ── purelive ──
-  // Pure Live mounts the map the Overview's render returns (purelive.js IsoMap: section.querySelector("[data-padspan-map]")).
-  m = await mount();
-  const map = m.section && m.section.querySelector("[data-padspan-map]");
+  // Pure Live mounts the classic map alone (overview.js renderMap, purelive.js IsoMap).
+  const map = OV.renderMap(ctx);
+  await flush();
   const inMap = map && map.querySelectorAll("div").filter(n => (n.innerHTML || "").includes("<svg")).pop();
-  check("purelive: the map Pure Live takes from the Overview's render is drawn turned as this browser keeps it",
-    !!inMap && roomsAt(read(inMap.innerHTML), frameAt(90)), !!map);
+  check("purelive: the map Pure Live takes from the Overview (renderMap) is drawn turned as this browser keeps it",
+    !!inMap && map.hasAttribute("data-padspan-map") && roomsAt(read(inMap.innerHTML), frameAt(90)), !!map);
   // Pure Live itself (views/purelive.js, the real view): its map, kept from draw to draw, follows a turn made on the
   // Overview tab since (the shim's elements are never connected, so each draw is a visit back to Live Tracker).
   globalThis.__PADSPAN_VIEWS = { overview: OV };

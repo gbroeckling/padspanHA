@@ -13,7 +13,7 @@ const [
   { fabricFrame, barrierNoReading },
   FIT,
   { render2DMap },
-  { mergeObjectLayer, trailPush: _ovTrailPush, trailSvg, trailReframe, prefersStill, keepLoopPhase, drawnSpots, spotsMoved },
+  { mergeObjectLayer, trailPush, trailSvg, trailReframe, prefersStill, keepLoopPhase, drawnSpots, spotsMoved },
   { tierAtLeast: _ovTierAtLeast, surfacesForEdition: _ovSurfaces },
   HELD,
   { iphoneGuideOn, isApplePhone, iphoneRowMeta, iphoneRowButton, iphoneKeyHelp, keyFields, linkKey, linkFailedText, irkAdd, noPhonesText, helpNoteText, transmitterAdvice },
@@ -1876,14 +1876,6 @@ export function renderClassic(ctx, opts){
       if(!ctx.state._overviewTrails) ctx.state._overviewTrails = new Map();
       const _trails = ctx.state._overviewTrails;
       const _trailNow = Date.now();
-      // Each point a trail keeps goes with where it is in the house's own terms (iso_motion.js trailPush's at), so
-      // ⟳ 90° can place it again on the turned frame (trailReframe): a device's point is its server position on its
-      // storey (_objZ), worked back through the frame it was just drawn with.
-      const trailPush = (trails, key, x, y, now) => {
-        const o = allObjects.find(q => _keyOf(q) === key), z = o ? _objZ(o) : undefined;
-        const m = z === undefined ? null : _fabF.isoInv(x, y, z);
-        _ovTrailPush(trails, key, x, y, now, m ? { at: { x: m[0], y: m[1], z } } : {});
-      };
       // Off by default (2026-09-06): reads as clutter until asked
       // for. Recording (trailPush, below) is ALSO gated on this same flag
       // — this buffer is plain in-memory client state with no time-based
@@ -1959,7 +1951,9 @@ export function renderClassic(ctx, opts){
         // condition under which a trail is memory of actual movement rather
         // than layout noise. Gated on the same toggle as trailSvg above — off
         // by default, so nothing is recorded until it is actually asked for.
-        if(at.by === "position" && ctx.state._overviewShowTrails) trailPush(_trails, _keyOf(o), bx, by, _trailNow);
+        // Its spot in metres and storey goes with it, for ⟳ 90° to place it
+        // again on the turned frame (iso_motion.js trailReframe).
+        if(at.by === "position" && ctx.state._overviewShowTrails) trailPush(_trails, _keyOf(o), bx, by, _trailNow, { at: { x: at.x, y: at.y, z: at.floor_id } });
 
         // Outside the building: tether to the edge so one distant object
         // cannot set the zoom for the whole map. Marked with a blue ring.
@@ -1987,7 +1981,7 @@ export function renderClassic(ctx, opts){
         if(at){
           const [ix,iy] = iso(at.x, at.y, at.floor_id);
           [px,py] = [Math.round(ix), Math.round(iy)];
-          if(at.by === "position" && ctx.state._overviewShowTrails) trailPush(_trails, oKey, px, py, _trailNow);
+          if(at.by === "position" && ctx.state._overviewShowTrails) trailPush(_trails, oKey, px, py, _trailNow, { at: { x: at.x, y: at.y, z: at.floor_id } });
         }
         // Skip if no position could be determined
         if(px == null || py == null) continue;
@@ -2914,10 +2908,29 @@ export function renderClassic(ctx, opts){
       _regap();
       _rebuildIso(_getFocusZ(ctx.state._overviewIsoFocusIdx));
     });
-    for (const n of [gapUnit, lrUnit, ovSaveBtn, ovResetBtn, ovFitBtn, ovSaveLbl]) n.classList.add("ov-wall-hide");
+    // ⟳ 90° (the owner, 2026-12-24: "turning the house in overview. And when turned it needs to remember the
+    // orientation"): each press turns the house a quarter about its own middle, the way the Atlas's 3D ⟳ 90° turns it,
+    // and this browser keeps the turn at once (_ovKeepTurn): this PC or phone only, after a restart too. Not in Save or
+    // Reset, which set the map up for everyone; not on a wall, which draws the house unturned. Everything on the map
+    // turns with it, as it is all drawn through the one frame (_frameAt); the trails' kept points are placed on it again.
+    const ovTurnBtn = document.createElement("button");
+    ovTurnBtn.className = "btn inline";
+    ovTurnBtn.style.cssText = "padding:1px 6px;font-size:11px";
+    ovTurnBtn.setAttribute("data-ov-turn", "");
+    ovTurnBtn.title = t("Turn the house a quarter");
+    ovTurnBtn.textContent = "⟳ 90°";
+    ovTurnBtn.addEventListener("click", ()=>{
+      ctx.state._overviewTurn = (ctx.state._overviewTurn + 90) % 360;
+      _ovKeepTurn(ctx.state._overviewTurn);
+      _regap();
+      if (ctx.state._overviewTrails) trailReframe(ctx.state._overviewTrails, (a) => _fabF.iso(a.x, a.y, a.z));
+      _rebuildIso(_getFocusZ(ctx.state._overviewIsoFocusIdx));
+    });
+    for (const n of [gapUnit, lrUnit, ovSaveBtn, ovResetBtn, ovFitBtn, ovTurnBtn, ovSaveLbl]) n.classList.add("ov-wall-hide");
     ctrlRow.appendChild(ovSaveBtn);
     ctrlRow.appendChild(ovResetBtn);
     ctrlRow.appendChild(ovFitBtn);
+    ctrlRow.appendChild(ovTurnBtn);
     ctrlRow.appendChild(ovSaveLbl);
     ctrlRow.appendChild(roomToggleBtn);
 
@@ -3037,26 +3050,6 @@ export function renderClassic(ctx, opts){
       ctrlRow.appendChild(_ovDistBtn);
     }
     { const h = helpBtn("overview_3d_controls"); if (h && h.classList) h.classList.add("ov-wall-hide"); ctrlRow.appendChild(h); }
-    // ⟳ 90° (the owner, 2026-12-24: "turning the house in overview. And when turned it needs to remember the
-    // orientation"), in the row right after Fit to screen: each press turns the house a quarter about its own middle,
-    // the way the Atlas's 3D ⟳ 90° turns it, and this browser keeps the turn at once (_ovKeepTurn): this PC or phone
-    // only, after a restart too. Not in Save or Reset, which set the map up for everyone; not on a wall, which draws
-    // the house unturned. Everything on the map turns with it, as it is all drawn through the one frame (_frameAt);
-    // the trails' kept points are placed on it again.
-    const ovTurnBtn = document.createElement("button");
-    ovTurnBtn.className = "btn inline ov-wall-hide";
-    ovTurnBtn.style.cssText = "padding:1px 6px;font-size:11px";
-    ovTurnBtn.setAttribute("data-ov-turn", "");
-    ovTurnBtn.title = t("Turn the house a quarter");
-    ovTurnBtn.textContent = "⟳ 90°";
-    ovTurnBtn.addEventListener("click", ()=>{
-      ctx.state._overviewTurn = (ctx.state._overviewTurn + 90) % 360;
-      _ovKeepTurn(ctx.state._overviewTurn);
-      _regap();
-      if (ctx.state._overviewTrails) trailReframe(ctx.state._overviewTrails, (a) => _fabF.iso(a.x, a.y, a.z));
-      _rebuildIso(_getFocusZ(ctx.state._overviewIsoFocusIdx));
-    });
-    ctrlRow.insertBefore(ovTurnBtn, ovFitBtn.nextSibling);
 
     outer.appendChild(ctrlRow);
 
