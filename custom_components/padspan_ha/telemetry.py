@@ -252,6 +252,10 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
     the alarm on the Atlas's emergency button: its controls shown, an arm,
         a disarm, one Home Assistant refused (ALARM_BUTTON_EVENTS); never a
         code, a mode or which alarm
+    the Overview's faults fixed (2026-12-24): the phone's alarm pill opened,
+        the Flat map zoomed by wheel, pinch, keys or a button, a Flat-map
+        device placed by its real position or by its room
+        (OVERVIEW_UI_EVENTS); counts only, never a device, a room or a place
     leak alarms (issue #112): a moisture sensor going on that was not taken
         for a leak, by why (rain sensor, rain by its integration),
         "Not a leak sensor" and "Count it as a leak sensor" chosen and
@@ -2124,6 +2128,13 @@ LOCATION_EVENTS: frozenset[str] = frozenset({
 # refused (a wrong code, most often). Counts only, never a code, a mode or which alarm.
 ALARM_BUTTON_WORDS: tuple[str, ...] = ("shown", "arm", "disarm", "refused")
 ALARM_BUTTON_EVENTS: frozenset[str] = frozenset(f"alarm_button:{w}" for w in ALARM_BUTTON_WORDS)
+# The Overview's faults fixed (2026-12-24, the interface review): the phone's 🚨 pill opened (each tap, panel.js
+# _openAlarmList), and once per page load each the Flat map zoomed by the wheel, a pinch, keys or a button (− + Reset
+# zoom), and a Flat-map device placed by its real position or by its room (views/plan_viewer.js). Counts only, never a
+# device, a room or a place.
+OVERVIEW_UI_WORDS: tuple[str, ...] = ("alarm_pill", "flat_zoom_wheel", "flat_zoom_pinch", "flat_zoom_keys",
+                                      "flat_zoom_button", "flat_place_position", "flat_place_room")
+OVERVIEW_UI_EVENTS: frozenset[str] = frozenset(f"overview_ui:{w}" for w in OVERVIEW_UI_WORDS)
 # Room controls on the flat Atlas (views/room_controls.js, 2026-11-25, off unless a screen ticks it): on once per page
 # load while a screen has them on; the matching card opened and saved; a player's volume up or down, mute and off; a
 # thermostat's setpoint; the shades; a room's Room off. The full card (2026-11-26): a source or a sound mode picked,
@@ -2995,7 +3006,7 @@ def event_allowed(name: str) -> bool:
             or name in SCAN_CORRECT_EVENTS or name in SCAN_GUESS_EVENTS or name in SCAN_OUTLINE_EVENTS or name in SCAN_LOFTS_EVENTS
             or name in SCAN_STOREY_EVENTS or name in SCAN_STAIRS_EVENTS or name in SCAN_HISTORY_EVENTS or name in FLOOR_STACK_EVENTS
             or name in TEAM_CARD_EVENTS or name in TEAM_SWITCH_EVENTS
-            or name in ROBOT_RUN_EVENTS or name in ALARM_BUTTON_EVENTS or name in ROBOT_WIFI_EVENTS
+            or name in ROBOT_RUN_EVENTS or name in ALARM_BUTTON_EVENTS or name in OVERVIEW_UI_EVENTS or name in ROBOT_WIFI_EVENTS
             or name in ROBOT_DRIVER_EVENTS
             or name in ROBOT_LINK_EVENTS
             or name in ROBOT_DWELL_EVENTS

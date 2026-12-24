@@ -158,6 +158,29 @@ try {
     document.activeElement = was;
     check("map: focus on it, used in the last 2 minutes: the swap waits; left longer: it goes ahead", held && went, { held, went });
   }
+  // The map's own pan and zoom box has the focus (pan_zoom.js makes it a key stop; a device's card gives the focus
+  // back there when it closes): that is no slider or box being used, so the map is drawn again 25 s after the last
+  // press as always. It held off for two minutes.
+  {
+    const m = mapOf(), box = document.createElement("div");
+    box.tabIndex = 0;
+    m.appendChild(box);
+    const was = document.activeElement;
+    state.live.snapshot = snap([OBJ(1, "Keys", "Kitchen"), OBJ(2, "Wallet", "Den"), OBJ(3, "Bag", "Den"), OBJ(4, "Coat", "Den")]);
+    now += 21_000;
+    document.activeElement = box;
+    m._padspanPoll(25_000); await flush();
+    const boxWent = mapOf() !== m && text(mapOf()).includes("Coat");
+    const m2 = mapOf();
+    state.live.snapshot = snap([OBJ(1, "Keys", "Kitchen"), OBJ(2, "Wallet", "Den"), OBJ(3, "Bag", "Den"), OBJ(4, "Coat", "Den"), OBJ(5, "Hat", "Den")]);
+    now += 21_000;
+    document.activeElement = m2;
+    m2._padspanPoll(25_000); await flush();
+    const mapWent = mapOf() !== m2 && text(mapOf()).includes("Hat");
+    document.activeElement = was;
+    check("map: the focus on the map's own pan and zoom box (no slider, no text box): drawn again 25 s after the last press",
+      boxWent && mapWent, { boxWent, mapWent });
+  }
   check("calls: the poll asked neither occupancy_estimate nor companion_discover",
     count("padspan_ha/occupancy_estimate") === occ0 && count("padspan_ha/companion_discover") === disc0, calls);
 

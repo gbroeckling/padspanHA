@@ -665,10 +665,11 @@ function IsoMap({ ctx }) {
     if (!ov) return;
 
     try {
-      const section = ov.render(ctx);
-      if (!section) return;
-      const map = section.querySelector("[data-padspan-map]");
-      if (!map) return;
+      // The classic map alone (overview.js renderMap), never the Overview tab's render(): with "Show the Atlas as
+      // Overview" on, that is the Atlas page, with no map in it, and taking it moved the one shared Atlas element.
+      // hostZooms: this viewport zooms the map (MapViewport, its ⌂ resets it): the map adds no zoom of its own.
+      const map = ov.renderMap ? ov.renderMap(ctx, { hostZooms: true }) : null;
+      if (!map || !map.hasAttribute || !map.hasAttribute("data-padspan-map")) return;
 
       _cleanupMapElement(map);
       _mapNode = map;

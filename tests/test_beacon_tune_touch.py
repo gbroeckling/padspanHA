@@ -77,6 +77,36 @@ class TestPanZoomTouch:
         assert out["handle"]["transform"] == "translate(25px, 5px) scale(1)"
         assert out["noDblReset"]["transform"] == "translate(30px, 0px) scale(1)"
 
+    def test_page_scroll_leaves_one_finger_to_the_page_until_zoomed_in(self):
+        """The Overview's Flat map (plan_viewer.js): a phone scrolls the page past it with one finger, pinches it with
+        two, and once zoomed in moves it with one; − and + zoom by tap; the zoom is kept from one drawing to the next."""
+        run = _run("pan_zoom_touch.mjs")
+        out = run["pageScroll"]
+        assert out["startTouch"] == "pan-x pan-y"
+        one = out["oneFinger"]
+        assert (one["scale"], one["tx"], one["ty"], one["prevented"], one["moved"]) == (1, 0, 0, False, False)
+        pinch = out["pinch"]
+        assert pinch["scale"] == 2 and pinch["prevented"] is True and pinch["touchAction"] == "none" and pinch["moved"] is True
+        drag = out["zoomedDrag"]
+        assert drag["prevented"] is True and drag["moved"] is True
+        assert (drag["tx"] - pinch["tx"], drag["ty"] - pinch["ty"]) == (30, 10)
+        assert out["tapMoved"] is False
+        assert out["button"]["scale"] == pytest.approx(2.5)
+        assert out["afterReset"]["scale"] == 1 and out["afterReset"]["touchAction"] == "pan-x pan-y"
+        assert out["ways"] == ["pinch", "button"] and out["changes"] >= 4
+        assert run["kept"] == {"scale": 2, "tx": -40, "ty": -10, "transform": "translate(-40px, -10px) scale(2)",
+                               "touchAction": "none"}
+        assert run["othersUntouched"] == {"touchAction": "", "transform": ""}
+
+    def test_one_zoom_range_for_every_way_of_zooming(self):
+        """The Flat map allows 8x: a pinch reaches past 5x, and a slight pinch at +'s 8x stays at 8x (it clamped to the
+        module's own 5x); a caller with no range keeps 5x. A second finger while the page scrolls zooms nothing."""
+        out = _run("pan_zoom_touch.mjs")["oneRange"]
+        assert out["sevenX"] == pytest.approx(7)
+        assert out["atPlus"] == 8 and out["afterSlight"] == 8
+        assert out["plain"] == 5
+        assert out["scrolling"] == {"scale": 1, "prevented": False}
+
     def test_callers_unchanged(self):
         cal = (_VIEWS / "calibration.js").read_text(encoding="utf-8")
         maps = (_VIEWS / "maps.js").read_text(encoding="utf-8")
