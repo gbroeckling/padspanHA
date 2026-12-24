@@ -803,7 +803,9 @@ const ghostOf = (slot, fid) => S(slot).ghost.find(g => g.floor === fid) || null;
 await tryCase("glass: Glass, the fourth Walls choice: what Cut takes away stands as glass over its stub, the far walls solid; Up, Down and Cut draw none", async () => {
   const { slot } = await newSlot("scr-glass", ON_MAIN);
   const cut = { ...ghostOf(slot, "main"), mode: S(slot).wallMode };
-  const labels = slot.element.querySelector("[data-la3d-walls]").querySelectorAll("button").map(b => b.textContent);
+  // The roof's button holds both its words; the one its aria-pressed says shows (the view's CSS).
+  const labels = slot.element.querySelector("[data-la3d-walls]").querySelectorAll("button")
+    .map(b => (b.hasAttribute("data-la3d-roof") ? b.querySelector(b.getAttribute("aria-pressed") === "false" ? ".la3d-roff" : ".la3d-ron").textContent : b.textContent));
   click(btnByText(slot, "Glass"));
   await settle(4);
   const glass = { ...ghostOf(slot, "main"), mode: S(slot).wallMode, pref: JSON.parse(store.get("show_scr-glass") || "{}").glass_walls };
@@ -817,7 +819,7 @@ await tryCase("glass: Glass, the fourth Walls choice: what Cut takes away stands
   const back = { ...ghostOf(slot, "main"), mode: S(slot).wallMode, pref: JSON.parse(store.get("show_scr-glass") || "{}").glass_walls };
   LA.releaseLiveAboardSlot("scr-glass");
   check("glass: Glass, the fourth Walls choice: what Cut takes away stands as glass over its stub, the far walls solid; Up, Down and Cut draw none",
-    JSON.stringify(labels) === JSON.stringify(["Cut", "Up", "Down", "Glass", "Roof"]) && cut.mode === "cut" && !cut.drawn && cut.placed === 0
+    JSON.stringify(labels) === JSON.stringify(["Cut", "Up", "Down", "Glass", "Roof: Auto"]) && cut.mode === "cut" && !cut.drawn && cut.placed === 0
     && glass.mode === "glass" && glass.drawn && glass.placed > 0 && glass.placed < glass.solid && glass.solid === cut.solid
     && glass.transparent === true && glass.depthWrite === false && glass.order > 0 && glass.pref === true
     && !up.drawn && back.mode === "cut" && !back.drawn && back.placed === 0 && back.pref === undefined, { labels, cut, glass, up, back });

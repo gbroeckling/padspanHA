@@ -116,7 +116,9 @@ def test_the_report_words_are_the_frontends(house) -> None:
                                      # 2026-11-30: furniture from the robot vacuum's map (robot_furnish.py)
                                      *T.HOUSE3D_ROBOT_EVENTS,
                                      # 2026-12-22: Where your house is, the card a hold on the compass opens
-                                     *T.HOUSE3D_COMPASS_EVENTS}
+                                     *T.HOUSE3D_COMPASS_EVENTS,
+                                     # 2026-12-24: each bottom-bar button, and How it works opened (tests/test_live_aboard_readable.py)
+                                     *T.HOUSE3D_BAR_EVENTS}
 
 
 def _hass(on: bool = True):

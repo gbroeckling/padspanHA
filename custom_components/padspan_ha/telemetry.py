@@ -1233,6 +1233,20 @@ HOUSE3D_ROBOT_EVENTS: frozenset[str] = frozenset(
 # find the card and set north there. Never a bearing, a place or a time.
 HOUSE3D_COMPASS_WORDS: tuple[str, ...] = ("opened", "north_saved", "copied", "go_ha", "go_bridge")
 HOUSE3D_COMPASS_EVENTS: frozenset[str] = frozenset(f"house3d_compass:{w}" for w in HOUSE3D_COMPASS_WORDS)
+# Live Aboard's bottom bar (2026-12-24, views/live_aboard.js; views/live_aboard_house.js BAR_WORDS, the same words), each
+# time: each button pressed, one word per button (Walls' Cut, Up, Down, Glass and the roof; the floor stepper's ▲, the
+# floor's name, ▼, All and Explode; Walk; Iso, Top, ⟳ 90° and Fit; Views ▾; the narrow bar's Walls ▾ and View ▾; full
+# screen; Furnish's 3D and Plan). And its "How it works" card opened (HELP_FROM, HELP_SCREENS): from Views ▾ (or View ▾)
+# or the ⋯ list's foot, on a wall, a touch screen or with a mouse. Which controls are used, before the bar is rearranged.
+# Never a room, a floor's name or a time.
+HOUSE3D_BAR_WORDS: tuple[str, ...] = ("cut", "up", "down", "glass", "roof", "floor_up", "floor", "floor_down", "all", "explode",
+                                      "walk", "iso", "top", "turn", "fit", "views", "walls_menu", "view_menu", "full", "plan_3d", "plan")
+HOUSE3D_HELP_FROM: tuple[str, ...] = ("views", "show")
+HOUSE3D_HELP_SCREENS: tuple[str, ...] = ("wall", "touch", "mouse")
+HOUSE3D_BAR_EVENTS: frozenset[str] = frozenset(
+    {f"house3d_bar:{w}" for w in HOUSE3D_BAR_WORDS}
+    | {f"house3d_help:{f}:{k}" for f in HOUSE3D_HELP_FROM for k in HOUSE3D_HELP_SCREENS}
+)
 HOUSE3D_EVENTS: frozenset[str] = frozenset(
     {"house3d_opened", "house3d_wet_window", "house3d_loft_rail", "house3d_mezzanine", "house3d_wall_capped",
      # Furnish, from a phone's room scan (2026-11-16): a piece sized to the scan's, and a room filled with the scan's guess.
@@ -1250,6 +1264,7 @@ HOUSE3D_EVENTS: frozenset[str] = frozenset(
     | {f"house3d_walk:{w}" for w in HOUSE3D_WALK_WAYS}
     | HOUSE3D_ROBOT_EVENTS
     | HOUSE3D_COMPASS_EVENTS
+    | HOUSE3D_BAR_EVENTS
 )
 # Its photo step (ws_house3d_photo.py), counted by the server once per photo
 # sent: photo_read:ok, :no_ai_task (none chosen, gone, can't read pictures, or

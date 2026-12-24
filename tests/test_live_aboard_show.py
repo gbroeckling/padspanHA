@@ -170,7 +170,8 @@ def test_the_help_says_a_tap_switches_and_where_it_is_turned_off_in_every_langua
         data = json.loads((_WWW / "i18n" / lang / "help.json").read_text(encoding="utf-8"))
         assert "Tap a light to switch it" in data[m.group(1)] and "Tap a light to switch it" in data[f.group(1)], lang
     la = _js(_VIEWS / "live_aboard.js")
-    assert 't("Tap a light to switch it. Hold it for brightness and colour."),' in la and "tap a light · hold for controls" in la
+    # How it works, by thing (tests/test_live_aboard_readable.py), and the tip line.
+    assert 't("Tap to switch it. Hold for its controls; hold, then drag up or down, to dim it.")' in la and "tap a light · hold for controls" in la
 
 
 def test_on_a_wall_the_whole_list_fits_the_screen_without_scrolling() -> None:

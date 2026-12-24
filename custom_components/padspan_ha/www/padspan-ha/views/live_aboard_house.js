@@ -121,11 +121,21 @@ export const ROBOT_EVENTS = [...["shown", "plain", "dismissed", "sized", "saved"
 // it; Home Assistant's latitude and longitude copied; its way to Home Assistant's General settings and to Settings'
 // GPS Bridge followed. Each time; never a bearing, a place or a time.
 export const COMPASS_WORDS = ["opened", "north_saved", "copied", "go_ha", "go_bridge"];
+// The bottom bar (2026-12-24, live_aboard.js seg; the interface review found it not counted at all): each button pressed,
+// one word per button, each time (house3d_bar:<word>): Walls' Cut, Up, Down, Glass and the roof; the floor stepper's ▲,
+// the floor's name, ▼, All and Explode; Walk; Iso, Top, ⟳ 90° and Fit; Views ▾; the narrow bar's Walls ▾ and View ▾;
+// full screen; Furnish's 3D and Plan. And How it works opened (house3d_help:<from>:<screen>), from Views ▾ (or View ▾)
+// or the ⋯ list's foot, on a wall, a touch screen or with a mouse. Never a room, a floor's name or a time.
+export const BAR_WORDS = ["cut", "up", "down", "glass", "roof", "floor_up", "floor", "floor_down", "all", "explode", "walk",
+  "iso", "top", "turn", "fit", "views", "walls_menu", "view_menu", "full", "plan_3d", "plan"];
+export const HELP_FROM = ["views", "show"];
+export const HELP_SCREENS = ["wall", "touch", "mouse"];
 export const HOUSE3D_EVENTS = ["house3d_opened", ...HOUSE3D_FALLBACK_KINDS.map(k => `house3d_fallback:${k}`), ...GFX_OFF_WORDS.map(w => `house3d_gfx_off:${w}`), ...WALL_DRAW_KINDS.map(k => `house3d_wall_draw:${k}`), "house3d_wet_window",
   "house3d_loft_rail", "house3d_mezzanine", "house3d_wall_capped", "house3d_scan_size", "house3d_scan_fill", ...HOUSE_SIZE_BANDS.map(b => `house3d_fallback_size:${b}`),
   ...STAIR_USE_EVENTS, ...SHOW_EVENTS, ...LOOK_KINDS.map(k => `house3d_look:${k}`), ...ROOM_WAYS.map(w => `house3d_rooms:${w}`), "house3d_room_set",
   ...FIN.FINISH_EVENTS,
-  ...WALK_WAYS.map(w => `house3d_walk:${w}`), ...ROBOT_EVENTS, ...COMPASS_WORDS.map(w => `house3d_compass:${w}`)];
+  ...WALK_WAYS.map(w => `house3d_walk:${w}`), ...ROBOT_EVENTS, ...COMPASS_WORDS.map(w => `house3d_compass:${w}`),
+  ...BAR_WORDS.map(w => `house3d_bar:${w}`), ...HELP_FROM.flatMap(f => HELP_SCREENS.map(k => `house3d_help:${f}:${k}`))];
 // The graphics review's 3D counters (2026-12-22, decision D4; telemetry.py GFX_FIX_EVENTS's house3d_ words, held
 // equal by tests/test_gfx_report_words.py). Counts and buckets only.
 //   house3d_context_restored        the graphics given back after the browser took them, once per page load

@@ -20,7 +20,7 @@
 //                where it is set up; ready, it never says so
 //   people       a screen can hide people (and tags), never show them for
 //                the house: off for the house, the line takes an
-//                administrator to the switch (Views ▾ → Show people, where
+//                administrator to the switch (Views ▾, or View ▾ on a phone → Show people, where
 //                it is switched while Live Aboard is on) and tells anyone
 //                else an administrator turns it on there
 //   hidden       not drawn at all, costing nothing; the view draws again
@@ -52,6 +52,8 @@ export const SHOW_GROUPS = [
 /**
  * Every line of the list. key: its name in the prefs and the report (never
  * changed once shipped); words: what people call it; hint: what it hides;
+ * brief: one short line a wall keeps under a line that changes what a tap
+ * does, or whose name doesn't say what it does (a wall drops every hint);
  * link: where it is set up or placed (the host's goTo); always: never
  * hidden (alarms); later: a line a later piece wires (left out until then).
  */
@@ -67,11 +69,11 @@ export const SHOW_ITEMS = [
   // Not a drawing: a tap on a light or an LED strip switches it, in 3D and on the flat Map
   // (live_aboard_use.js tapSwitch, lights_map.js wireUseSurface). On unless a screen unticks it
   // (a wall in a busy room). The Atlas tab and its walls only (live_aboard.js showRows: mapOnly).
-  { key: "light_taps", group: "lights", get words() { return t("Tap a light to switch it"); }, get hint() { return t("Here and on the flat Map. Off: a tap on a light switches nothing on this screen; holding still opens its controls"); }, flat: true },
+  { key: "light_taps", group: "lights", get words() { return t("Tap a light to switch it"); }, get hint() { return t("Here and on the flat Map. Off: a tap on a light switches nothing on this screen; holding still opens its controls"); }, get brief() { return t("Off: a tap switches no light here"); }, flat: true },
   // Not a drawing either: what a tap lands on (live_aboard.js buttonsOn). Every light of the floors showing is a button
   // of one size on screen, and a tap anywhere else in a room opens the room's sheet. Off unless a screen ticks it (a
   // wall read from across a room); the 3D look on the Atlas tab and its walls only, and only while taps switch lights.
-  { key: "light_buttons", group: "lights", get words() { return t("Lights as buttons"); }, get hint() { return t("Each light is a round button you can see and hit from across the room; buttons that overlap list their lights. A tap anywhere else in a room opens that room's lights. Holding a sensor still opens it"); }, dflt: false },
+  { key: "light_buttons", group: "lights", get words() { return t("Lights as buttons"); }, get hint() { return t("Each light is a round button you can see and hit from across the room; buttons that overlap list their lights. A tap anywhere else in a room opens that room's lights. Holding a sensor still opens it"); }, get brief() { return t("Each light a round button, easy to hit"); }, dflt: false },
   // The Test emergency lighting button at the map's top right (lights_panel.js _emergencyOverlay; the owner, 2026-11-30:
   // "an option in the pulldown to turn off the emergency lights button"). On unless a screen unticks it; offered only where
   // the button shows for the house (host.roomLines). Hidden only while idle: a running test always shows, so it can be ended.
@@ -79,7 +81,7 @@ export const SHOW_ITEMS = [
   // Not a drawing either (live_aboard.js roomSwitchOn; 2026-11-14: lights "close to useless" in the 3D look: an
   // unlit fixture is a dark dot in a dark house, and people want a room's lights, seldom one light). A room's floor is
   // the switch for its lights, and a touch lights the house up so it can be seen. Off unless a screen ticks it.
-  { key: "room_switch", group: "lights", get words() { return t("Rooms as light switches"); }, get hint() { return t("Tap a room's floor: its lights go on or off together. Hold: the room's list. Hold, then drag up or down: dims the room. At night the first touch lights the house up for 20 seconds so everything can be seen"); }, dflt: false },
+  { key: "room_switch", group: "lights", get words() { return t("Rooms as light switches"); }, get hint() { return t("Tap a room's floor: its lights go on or off together. Hold: the room's list. Hold, then drag up or down: dims the room. At night the first touch lights the house up for 20 seconds so everything can be seen"); }, get brief() { return t("A tap on a room's floor switches its lights"); }, dflt: false },
   { key: "motion_sensors", group: "motion", get words() { return t("Motion sensors"); }, get hint() { return t("The sensors on the walls and their markers"); }, link: "place" },
   { key: "motion_rooms", group: "motion", get words() { return t("Motion in rooms"); }, get hint() { return t("A room's floor glowing after motion, and the Motion chip"); } },
   { key: "motion_reach", group: "motion", get words() { return t("Motion reach"); }, get hint() { return t("The patch of floor a sensor sees, shown on a trigger or a tap"); } },
@@ -105,13 +107,13 @@ export const SHOW_ITEMS = [
   { key: "tags", group: "tracked", get words() { return t("Beacons and tags"); }, get hint() { return t("Every tag PadSpan places, with its name"); } },
   { key: "people", group: "tracked", get words() { return t("People"); }, get hint() { return t("Each person where their phone or tag is"); } },
   { key: "trails", group: "tracked", get words() { return t("Trails, last 30 min"); }, get hint() { return t("Where each person and tag went in the last half hour"); } },
-  { key: "codes", group: "tracked", get words() { return t("Device codes"); }, get hint() { return t("The small code chips beside devices"); }, link: "place" },
+  { key: "codes", group: "tracked", get words() { return t("Device codes"); }, get hint() { return t("The small code chips beside devices"); }, get brief() { return t("The small code chips beside devices"); }, link: "place" },
   { key: "furniture", group: "house", get words() { return t("Furniture"); }, get hint() { return t("Every piece placed in Furnish"); }, link: "furnish" },
   { key: "devices", group: "house", get words() { return t("Devices in furniture"); }, get hint() { return t("Pieces that are a device (a TV, a washer): their screens and lights"); }, link: "furnish" },
   // A phone's room scan (views/rough_plan.js) knows where the furniture stood that day. Never pieces the person placed:
   // a faint guide, read beside the 3D file (house3d_get's scan_pieces), in 3D and on the flat Map. Off unless a screen
   // ticks it (owner, 2026-11-16: "an option in the pulldown, normally off").
-  { key: "scan_furniture", group: "house", get words() { return t("Furniture from scans"); }, get hint() { return t("Where the furniture stood when a phone scanned the floor: a faint guide, not pieces you placed"); }, flat: true, dflt: false },
+  { key: "scan_furniture", group: "house", get words() { return t("Furniture from scans"); }, get hint() { return t("Where the furniture stood when a phone scanned the floor: a faint guide, not pieces you placed"); }, get brief() { return t("A faint guide from a phone's room scan"); }, flat: true, dflt: false },
   { key: "stairs", group: "house", get words() { return t("Stairs"); }, get hint() { return t("The flights (the opening in the floor stays)"); }, link: "furnish" },
   { key: "room_names", group: "house", get words() { return t("Room names"); }, get hint() { return t("Each room's name on its floor"); }, link: "rooms" },
   { key: "room_outlines", group: "house", get words() { return t("Room outlines"); }, get hint() { return t("The coloured line round each room"); }, link: "rooms" },
@@ -126,11 +128,11 @@ export const SHOW_ITEMS = [
   // Edgecut (the owner, 2026-11-24): the rooms fill the screen edge to edge, the house running off it the other way (the
   // flat Map, lights_map.js and atlas_fit.edgeZoom; the 3D look, live_aboard_edgecut.js, and its Views ▾). Lights and
   // buttons out at an edge are cut with it. Per screen, off unless ticked.
-  { key: "edgecut", group: "house", get words() { return t("Edgecut"); }, get hint() { return t("The rooms fill the screen edge to edge: the house's outer edges, and on a stack of floors the top and bottom ones, run off the screen"); }, flat: true, dflt: false },
+  { key: "edgecut", group: "house", get words() { return t("Edgecut"); }, get hint() { return t("The rooms fill the screen edge to edge: the house's outer edges, and on a stack of floors the top and bottom ones, run off the screen"); }, get brief() { return t("The rooms fill the screen edge to edge"); }, flat: true, dflt: false },
   // Puzzle pieces (the owner, 2026-12-07: "takes what you had before you reverted, but to a new level. Use every trick in
   // the book to use up all the screen space"): on the flat Map (lights_map.js, atlas_fit.puzzleLayout) every floor a piece
   // the shape of its rooms, the house turned and the pieces fitted together to fill the screen. Per screen, off unless ticked.
-  { key: "puzzle", group: "house", get words() { return t("Puzzle pieces"); }, get hint() { return t("The flat map's floors as pieces the shape of their rooms, turned and fitted together to fill the whole screen, every room in sight"); }, flat: true, dflt: false },
+  { key: "puzzle", group: "house", get words() { return t("Puzzle pieces"); }, get hint() { return t("The flat map's floors as pieces the shape of their rooms, turned and fitted together to fill the whole screen, every room in sight"); }, get brief() { return t("The floors fitted together to fill the screen"); }, flat: true, dflt: false },
   // Energy (energy_map.js; the owner, 2026-11-26), the Energy add-on's, offered only where the host has it on for the
   // house (roomLines: Settings → Atlas → Energy turned on): on the flat Map a room's watts beside its name and a placed
   // device's watts, and the room's sheet or panel gains its Energy. Per screen, off unless ticked.
@@ -297,7 +299,7 @@ export function rowsOf(on, ready){
       if (it.group !== g || it.later) continue;
       const r = ready && ready[it.key];
       const link = it.link && LINK_WORDS[it.link] ? { where: it.link, words: linkWords(it.link)[0], title: linkWords(it.link)[1] } : null;
-      rows.push({ key: it.key, words: it.words, hint: it.hint, always: !!it.always, on: !!on[it.key],
+      rows.push({ key: it.key, words: it.words, hint: it.hint, brief: it.brief || null, always: !!it.always, on: !!on[it.key],
                   setup: r && typeof r === "object" ? r : null, link });
     }
     if (rows.length) groups.push({ group: g, words: GROUP_WORDS[g] ? GROUP_WORDS[g]() : gw, rows });
@@ -315,8 +317,8 @@ export function setupLine(key, admin, canGo = true, why = null, kiosk = false){
   const name = it ? it.words : key;
   if (key === "people" || key === "tags") {
     return { text: key === "people"
-               ? (admin ? t("People are off for the whole house. Turn them on?") : t("People are off for the whole house: an administrator turns them on (Views ▾ → Show people)."))
-               : (admin ? t("Beacons and tags are off for the whole house. Turn them on?") : t("Beacons and tags are off for the whole house: an administrator turns them on (Views ▾ → Show tags & scanners).")),
+               ? (admin ? t("People are off for the whole house. Turn them on?") : t("People are off for the whole house: an administrator turns them on (Views ▾, or View ▾ on a phone → Show people)."))
+               : (admin ? t("Beacons and tags are off for the whole house. Turn them on?") : t("Beacons and tags are off for the whole house: an administrator turns them on (Views ▾, or View ▾ on a phone → Show tags & scanners).")),
              go: null, perm: key, button: admin ? t("Show me the switch ›") : null };
   }
   const SAYS = {
@@ -454,6 +456,7 @@ const CSS = `
 .la3d-show .la3d-sreset{background:rgba(82,183,136,.18);border:1px solid rgba(82,183,136,.45)}
 .la3d-show .la3d-sreset[aria-disabled="true"]{opacity:.45;cursor:default}
 .la3d-show .la3d-sset{margin-left:auto;color:#7dd3fc}
+.la3d-show .la3d-shelp{color:#a7f3d0;border:1px solid rgba(120,190,155,.3)}
 /* A feature tip (views/tips.js menuTip) under the heading: quiet, its three answers finger-sized. Never on a wall. */
 .la3d-show .la3d-stip{margin:0 10px 6px;padding:8px 10px;border-radius:10px;background:rgba(82,183,136,.08);border:1px solid rgba(82,183,136,.25);
   font-size:12px;line-height:1.4;color:#cbd5e1;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
@@ -477,6 +480,7 @@ const CSS = `
 :host([data-wall]) .la3d-show .la3d-sgrp > i{break-after:avoid}
 :host([data-wall]) .la3d-show .la3d-srow,:host([data-wall]) .la3d-show .la3d-setup{break-inside:avoid}
 :host([data-wall]) .la3d-show .la3d-snote{display:none}
+:host([data-wall]) .la3d-show .la3d-snote.la3d-swall{display:block}
 :host([data-wall]) .la3d-show .la3d-setup{break-before:avoid;margin:-2px 4px 4px 36px;padding:3px 3px 3px 8px;font-size:11.5px;line-height:1.25}`;
 
 /**
@@ -492,6 +496,7 @@ const CSS = `
  *   opened()         the list opened (the report)
  *   seen(rows)       the lines shown (the report: "not set up" seen)
  *   onOpen(), onClose()   the view closes its other menus, and repaints
+ *   howto()          optional: "How it works" at the list's foot opens the view's card of every gesture
  *   tip(keys)        optional: a feature tip for this list (views/tips.js menuTip: the host
  *                    hands none on a wall), asked once each time it opens; keys: its lines
  * }
@@ -585,7 +590,13 @@ export function createShowMenu(v){
         const words = d("span", null);
         words.style.minWidth = "0";
         words.appendChild(d("span", "la3d-sname", r.words));
-        words.appendChild(d("span", "la3d-snote", r.always ? t("Always shown") : r.hint));
+        const note = d("span", "la3d-snote", r.always ? t("Always shown") : r.hint);
+        // A wall drops the hints (four columns, no scrolling), but keeps a line's note that it waits on another line
+        // (waits: the view's), and the one short line (brief) of a line that changes what a tap does or whose name
+        // doesn't say what it does.
+        if (r.waits) note.classList.add("la3d-swall");
+        else if (r.brief && onWall()) { note.textContent = r.brief; note.classList.add("la3d-swall"); }
+        words.appendChild(note);
         tick.append(box0, words);
         // In English the line's name is lower case inside the sentence; other languages keep their capitals.
         const inSentence = currentLanguage() === "en" ? r.words.toLowerCase() : r.words;
@@ -651,6 +662,14 @@ export function createShowMenu(v){
     reset.title = t("Show everything as the house's settings say, on this screen");
     reset.addEventListener("click", v.guard((e) => { stop(e); if (!v.changed()) return; v.reset(); paint(); }));
     foot.appendChild(reset);
+    // How it works (the view's card of every gesture), from every screen's list, a wall's too.
+    if (typeof v.howto === "function") {
+      const how = d("button", "la3d-shelp", t("How it works"));
+      how.type = "button"; how.title = t("Every tap, hold and drag in Live Aboard, by thing");
+      how.setAttribute("data-la3d-howto", "");
+      how.addEventListener("click", v.guard((e) => { stop(e); close(); v.howto(); }));
+      foot.appendChild(how);
+    }
     if (v.canGo("atlas")) {
       const set = d("button", "la3d-sset", t("Settings → Atlas ›"));
       set.type = "button"; set.title = t("Open Settings → Atlas: the house's own settings");

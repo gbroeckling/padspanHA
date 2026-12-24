@@ -479,7 +479,7 @@ await tryCase("people: anyone else is told an administrator turns it on, and not
   const toast = q(".la3d-toast");
   H.admin = true; H.settings = SET(); poll(); await settle();
   check("people: anyone else is told an administrator turns it on, and nothing opens",
-    /an administrator turns them on \(Views ▾ → Show people\)/.test(line) && !btn && links === 0 && toast && /administrator/.test(toast.textContent)
+    /an administrator turns them on \(Views ▾, or View ▾ on a phone → Show people\)/.test(line) && !btn && links === 0 && toast && /administrator/.test(toast.textContent)
     && !q(".la3d-menu"), { line, toast: toast && toast.textContent });
 });
 
