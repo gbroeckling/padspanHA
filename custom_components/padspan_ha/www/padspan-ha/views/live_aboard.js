@@ -53,7 +53,7 @@ const _FIRST_OPEN = [
   "views/live_aboard_show.js", "views/live_aboard_edgecut.js", "views/live_aboard_director.js",
   "views/person_home.js", "views/live_aboard_fps.js", "views/live_aboard_walk.js", "views/live_aboard_storey.js",
   "views/live_aboard_finish.js", "views/fabric_compass.js", "views/figure_body.js", "views/device_name.js",
-  "views/room_spot.js", "views/placed.js",
+  "views/room_spot.js", "views/placed.js", "views/unsaved_work.js",
 ];
 // What is not the 3D view's own (the panel's modules: its words, the Atlas's code, the cards it shares) is asked for
 // under the page's stamp, never this view's &retry=n: after a failed download only the 3D view's own files are
@@ -105,6 +105,7 @@ const [
   STOREY,
   SURF,
   FIN,
+  UNSAVED,
 ] = await Promise.all([
   import(`../vendor/three/three.module.min.js${new URL(import.meta.url).search}`),
   import(`./live_aboard_house.js${new URL(import.meta.url).search}`),
@@ -230,6 +231,9 @@ const [
   // material and wall colours, a floor's outside walls; drawn in Classic and
   // Studio. The draft's module loads it too, so it is never missing here.
   import(`./live_aboard_finish.js${new URL(import.meta.url).search}`),
+  // A card holding unsaved work (unsaved_work.js): Edit and Furnish's draft asks the same three things as the figure
+  // card, and the browser warns before the page goes while the draft holds changes.
+  import(`./unsaved_work.js${new URL(import.meta.url).search}`),
 ]);
 const NO_FILE = DRAFT.ownedOf(null);
 
@@ -2034,7 +2038,7 @@ function createSlot(slotKey){
     // The 3D editor: its page in this element, its marks in this scene, its
     // presses handed over by wirePointer while it is open.
     editor = EDIT.createEditor({
-      THREE, HOUSE, DRAFT, root, canvas, bar, guard,
+      THREE, HOUSE, DRAFT, root, canvas, bar, guard, unsaved: UNSAVED,
       camera: () => camera, scene: () => scene, floors: () => floorsUi, shellGen: () => shellGen,
       pick: (x, y) => pickAt(x, y), blocked: (v, own) => blocked(v, own), device: (eid) => deviceInfo(eid),
       // Heights' "Move it": the room floor under a point of the screen, and the host's write of a device's new spot

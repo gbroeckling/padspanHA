@@ -101,7 +101,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
     "atlasmap2": ("views/lights_map.js#atlasmap2",),
     # Where your house is (2026-12-22): the card a hold on Live Aboard's compass opens.
     "aboard": ("views/live_aboard.js", "views/live_aboard_where.js"),
-    "aboard2": ("views/live_aboard_panel.js", "views/live_aboard_people.js", "views/live_aboard_tracked.js", "views/live_aboard_looks.js", "views/live_aboard_rooms.js", "views/live_aboard_director.js", "views/live_aboard_show.js", "views/live_aboard_motion.js", "views/live_aboard_devices.js", "views/live_aboard_use.js", "views/live_aboard_walk.js", "views/figure_card.js", "views/robovac_card.js", "views/robovac_findings.js",
+    "aboard2": ("views/live_aboard_panel.js", "views/live_aboard_people.js", "views/live_aboard_tracked.js", "views/live_aboard_looks.js", "views/live_aboard_rooms.js", "views/live_aboard_director.js", "views/live_aboard_show.js", "views/live_aboard_motion.js", "views/live_aboard_devices.js", "views/live_aboard_use.js", "views/live_aboard_walk.js", "views/figure_card.js", "views/unsaved_work.js", "views/robovac_card.js", "views/robovac_findings.js",
                 "views/wifi.js"),
     "furnish": ("views/live_aboard_edit.js", "views/live_aboard_furnish.js", "views/live_aboard_house.js"),
     "furnish2": ("views/live_aboard_strip.js", "views/live_aboard_runs.js", "views/live_aboard_photo.js", "views/live_aboard_import.js"),

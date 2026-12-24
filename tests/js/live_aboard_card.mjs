@@ -583,7 +583,7 @@ await tryCase("heal: a download asked for again keeps the panel's language", asy
     check("heal: a download asked for again keeps the panel's language",
       shown && again.includes("views/live_aboard.js") && again.includes("views/live_aboard_house.js")
       && again.includes("vendor/three/three.module.min.js") && !again.some(f => panels.includes(f))
-      && again.every(f => /^(vendor\/three\/|views\/(live_aboard(_[a-z]+)?|atlas_heights|fabric_compass|figure_body|people_trails|person_home|view_tone)\.js$)/.test(f))
+      && again.every(f => /^(vendor\/three\/|views\/(live_aboard(_[a-z]+)?|atlas_heights|fabric_compass|figure_body|people_trails|person_home|view_tone|unsaved_work)\.js$)/.test(f))
       && I18N.currentLanguage() === "de" && !asked.some(u => u.includes("&retry=")), { shown, again, asked });
     mapBtn(x.c).click();
   } finally {
