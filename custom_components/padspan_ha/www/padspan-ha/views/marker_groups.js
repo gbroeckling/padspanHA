@@ -154,6 +154,9 @@ export function chipLabel(names, n){
  *  the spot covered least. A name still to come counts where it stood (its first spot when it stood nowhere), so two
  *  in a still crowd do not undo each other's choice poll after poll. One out on a line (step over 0: nameSpots) goes
  *  back against its marker the first time a spot there is clear: what pushed it out may have gone.
+ *  opts.keep (in the same unit, 0 unless said): a name MOVES only to a spot clear by this much all round (going back
+ *  against its marker too), and stays where it stood while that is plainly clear, so a spot cleared or covered by a
+ *  hair from one reading to the next (a position read again a few centimetres off) sends no name back and forth.
  *  Returns [{i, at, under}] for each name: the spot taken (its index and [x, y]) and how much is under it there (0:
  *  clear); a name with no spots gets {i: -1, at: null}. What is under a spot is looked up in a grid of cells about a
  *  name's size, so hundreds of names cost about what a few do. */
@@ -161,6 +164,7 @@ export function placeNames(names, over, opts = {}){
   const list = names || [];
   const obs = (over || []).filter(o => o && [o.x0, o.y0, o.x1, o.y1].every(Number.isFinite));
   const B = boxOf(opts.bounds);
+  const keep = Number(opts.keep) > 0 ? Number(opts.keep) : 0;
   const has = (N) => N && Array.isArray(N.spots) && N.spots.length > 0;
   const pref = (N) => (Number.isInteger(N.prefer) && N.prefer >= 0 && N.prefer < N.spots.length ? N.prefer : -1);
   const step = (N, i) => N.spots[i][2] || 0;
@@ -196,20 +200,22 @@ export function placeNames(names, over, opts = {}){
   list.forEach((N, m) => { if (at[m]) putName(m); });
   const seen = new Int32Array(obs.length);
   let stamp = 0;
-  const under = (n, N, [x, y]) => {
-    const x0 = x - N.hw, y0 = y - N.hh, x1 = x + N.hw, y1 = y + N.hh;
+  // grow: held against what is round it as if this much bigger all round (opts.keep, for a spot it would move to); not
+  // against its own marker (over's key the name's), which its spots stand against.
+  const under = (n, N, [x, y], grow = 0) => {
+    const hw = N.hw + grow, hh = N.hh + grow, x0 = x - hw, y0 = y - hh, x1 = x + hw, y1 = y + hh;
     let u = 0, onName = false;
     stamp++;
     const ob = (i) => {
       if (seen[i] === stamp) return;
       seen[i] = stamp;
-      const o = obs[i];
-      if (same(o.z, N.z)) u += area(o.x0, o.y0, o.x1, o.y1, x, y, N.hw, N.hh);
+      const o = obs[i], own = grow && o.key !== undefined && o.key === N.key;
+      if (same(o.z, N.z)) u += own ? area(o.x0, o.y0, o.x1, o.y1, x, y, N.hw, N.hh) : area(o.x0, o.y0, o.x1, o.y1, x, y, hw, hh);
     };
     const nm = (m) => {
       if (onName || m === n || !at[m] || !same(list[m].z, N.z)) return;
       const [a0, b0, a1, b1] = nameBox(m);
-      if (area(a0, b0, a1, b1, x, y, N.hw, N.hh) > 0) onName = true;
+      if (area(a0, b0, a1, b1, x, y, hw, hh) > 0) onName = true;
     };
     if (cellsOf(x0, y0, x1, y1, (k) => { for (const i of og.get(k) || []) ob(i); for (const m of ng.get(k) || []) nm(m); })) {
       for (const i of oWide) ob(i);
@@ -218,7 +224,9 @@ export function placeNames(names, over, opts = {}){
       obs.forEach((_o, i) => ob(i));
       list.forEach((_M, m) => nm(m));
     }
-    if (B && !(x0 >= B.x0 && x1 <= B.x1 && y0 >= B.y0 && y1 <= B.y1)) u += 4 * N.hw * N.hh - area(B.x0, B.y0, B.x1, B.y1, x, y, N.hw, N.hh);
+    // The map's edges count as they are, never grown: a name may stand against them.
+    const ex0 = x - N.hw, ey0 = y - N.hh, ex1 = x + N.hw, ey1 = y + N.hh;
+    if (B && !(ex0 >= B.x0 && ex1 <= B.x1 && ey0 >= B.y0 && ey1 <= B.y1)) u += 4 * N.hw * N.hh - area(B.x0, B.y0, B.x1, B.y1, x, y, N.hw, N.hh);
     return u + (onName ? 1e9 : 0);
   };
   return list.map((N, n) => {
@@ -227,12 +235,14 @@ export function placeNames(names, over, opts = {}){
     const p = pref(N);
     if (p >= 0 && under(n, N, N.spots[p]) === 0) {
       best = p; least = 0;
-      if (step(N, p) > 0) for (let i = 0; i < N.spots.length; i++) if (!step(N, i) && under(n, N, N.spots[i]) === 0) { best = i; break; }
+      if (step(N, p) > 0) for (let i = 0; i < N.spots.length; i++) if (!step(N, i) && under(n, N, N.spots[i], keep) === 0) { best = i; break; }
     }
+    // The first spot clear by keep; none: the first plainly clear; none: the one covered least.
     if (best < 0) for (let i = 0; i < N.spots.length; i++) {
+      if (keep && under(n, N, N.spots[i], keep) === 0) { least = 0; best = i; break; }
       const u = under(n, N, N.spots[i]);
       if (u < least) { least = u; best = i; }
-      if (!u) break;
+      if (!u && !keep) break;
     }
     takeName(n);
     at[n] = N.spots[best];
@@ -290,7 +300,8 @@ export function leaderOf(x, y, r, cx, cy, hw, hh){
  *    name stood, at which size: two that were one stay one until STICK times as far apart, a name beside its dot stays
  *    on that side while clear; a map that lays out in screen pixels whatever its size gives it only layouts made at
  *    its real one), size: the size the map shows at, for its memo (px unless said; a map that lays out in screen
- *    pixels, so whose px is 1 at every size, says its width on the screen)}.
+ *    pixels, so whose px is 1 at every size, says its width on the screen), keep: a name moves only to a spot clear by
+ *    this much (placeNames opts.keep; 0 unless said)}.
  *  Returns {dots: [{key, m, x, y, r, leg}] (a member of an opened group stands round its chip, leg: [its own spot,
  *  where it stands]), chips: [{key, n, x, y, r, open, ms}] (ms: its members in order), labels: [{key, m, kind ("name",
  *  "under", or "chip": a closed chip's, m null, its words in text), x, y, hw, hh, leader}] (leader: [x1, y1, x2, y2]
@@ -339,8 +350,9 @@ export function layoutMarks(marks, opts = {}){
   // The names: each beside its own dot, a closed chip's beside it, none on another, none on a dot or a chip, none on
   // what opts.over says, none past the map's edge. The plates under a dot after them, where they always were, and only
   // where that is clear.
-  const over = [...dots.map(d => ({ x0: d.x - ink(d.m) - px, y0: d.y - ink(d.m) - px, x1: d.x + ink(d.m) + px, y1: d.y + ink(d.m) + px })),
-                ...chips.map(c => ({ x0: c.x - c.r, y0: c.y - c.r, x1: c.x + c.r, y1: c.y + c.r })),
+  // (Each dot and chip keyed as its name is: a name's spots stand against its own, which opts.keep's margin leaves out.)
+  const over = [...dots.map(d => ({ x0: d.x - ink(d.m) - px, y0: d.y - ink(d.m) - px, x1: d.x + ink(d.m) + px, y1: d.y + ink(d.m) + px, key: d.key })),
+                ...chips.map(c => ({ x0: c.x - c.r, y0: c.y - c.r, x1: c.x + c.r, y1: c.y + c.r, key: c.key })),
                 ...(Array.isArray(opts.over) ? opts.over : []).map(o => (Array.isArray(o) ? { x0: o[0], y0: o[1], x1: o[2], y1: o[3] } : o))
                   .filter(o => o && [o.x0, o.y0, o.x1, o.y1].every(Number.isFinite))];
   const want = [];
@@ -357,7 +369,7 @@ export function layoutMarks(marks, opts = {}){
     if (U && U.hw > 0 && U.hh > 0) want.push({ key: d.key, d, kind: "under", hw: U.hw, hh: U.hh, spots: [[d.x, d.y + ink(d.m) + (U.gap || 0) + U.hh, 0]] });
   }
   if (stood) for (const N of want) N.prefer = stood.get(N.kind + "|" + N.key);
-  const placed = placeNames(want, over, { bounds: B });
+  const placed = placeNames(want, over, { bounds: B, keep: opts.keep });
   const labels = [];
   want.forEach((N, n) => {
     const p = placed[n];

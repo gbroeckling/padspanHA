@@ -1073,6 +1073,18 @@ def compass_card_section(reports: list[dict]) -> list[str]:
                            reports, _COMPASS_CARD, 14)
 
 
+# Live Aboard's names of what is tracked (telemetry.HOUSE3D_NAME_EVENTS, 2026-12-24), once per page load each: names laid
+# out, a chip for dots on each other, one opened by a tap, and a layout that could not keep every name apart.
+_NAME_LAYOUT = tuple(f"house3d_names:{w}" for w in ("laid", "grouped", "opened", "crowded"))
+
+
+def name_layout_section(reports: list[dict]) -> list[str]:
+    """Live Aboard's names over the window: page loads with names laid out, a chip, one opened, and names it could not
+    keep apart (crowded), each with its installs; the words not seen left out."""
+    return _events_section("Live Aboard's names of tags and people: laid out, chips, opened, crowded (page loads; installs)",
+                           reports, _NAME_LAYOUT, 10)
+
+
 # Small rooms read as the robovac cleans (telemetry.ROBOT_DWELL_EVENTS, robot.beacon.small_rooms, 2026-12-22): a small
 # room's whole visit recorded as one reading, and a visit given up as too short for one.
 _SMALL_ROOMS = ("robot_dwell:room_read", "robot_dwell:room_short")
@@ -2014,6 +2026,9 @@ def main() -> int:
         print(line)
     print()
     for line in compass_card_section(reports):
+        print(line)
+    print()
+    for line in name_layout_section(reports):
         print(line)
     print()
     for line in small_rooms_section(reports):
