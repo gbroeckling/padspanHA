@@ -142,14 +142,24 @@ export function layoutNames(items, opts = {}){
              name: { hw: it.w / 2 + pad, hh: it.h / 2 + pad, gap: 1 }, label: String(it.text || ""), it };
   });
   // gap 1: a dot keeps a px round it (layoutMarks' px), its own name's spots just clear of that.
+  // A closed chip's words: two or three names, else the first and how many more (marker_groups.js chipLabel); the
+  // first and how many more too where all of them would be wider than half the view (a phone).
+  const B = Array.isArray(opts.bounds) ? opts.bounds : null, wide = B ? (B[2] - B[0]) / 2 : Infinity;
+  const widthOf = (text, h) => (typeof opts.widthOf === "function" ? opts.widthOf(text) : text.length * h * 0.55);
   const chipName = (ms) => {
-    const text = MG.chipLabel(ms.map(m => MG.shortName(m.it.text, NAMES.max)), ms.length);
+    const names = ms.map(m => MG.shortName(m.it.text, NAMES.max)), h = ms[0].it.h;
+    let text = MG.chipLabel(names, ms.length);
     if (!text) return null;
-    const h = ms[0].it.h, w = typeof opts.widthOf === "function" ? opts.widthOf(text) : text.length * h * 0.55;
-    return { text, hw: w / 2 + pad, hh: h / 2 + pad, gap: 1 };
+    if (widthOf(text, h) > wide && ms.length > 1) text = `${names.find(Boolean)} +${ms.length - 1}`;
+    return { text, hw: widthOf(text, h) / 2 + pad, hh: h / 2 + pad, gap: 1 };
   };
-  return MG.layoutMarks(marks, { open: opts.open, over: opts.over, bounds: opts.bounds, px: 1, chipName, memo: opts.memo,
-                                 size: opts.size, keep: NAMES.keep * k });
+  const memo = opts.memo && typeof opts.memo === "object" ? opts.memo : {}, fresh = !(memo.spots instanceof Map && memo.spots.size);
+  const go = () => MG.layoutMarks(marks, { open: opts.open, over: opts.over, bounds: opts.bounds, px: 1, chipName, memo, size: opts.size,
+                                           keep: NAMES.keep * k, slack: pad, crowd: true });
+  // The first layout of a view twice: placed in turn, each first name was held against where the later ones would
+  // first stand, not where they went; laid out again from there, nothing hops at the next reading.
+  if (fresh) go();
+  return go();
 }
 /** The heights along a line, nearest first: 0, then each step within reach
  *  either way (from, to: the metres it may go, up is positive). */
@@ -171,6 +181,30 @@ function spriteBox(_v, sp, c, W, H, tw, th){
   _v.project(c);
   const cx = (_v.x * 0.5 + 0.5) * W - (sp.center.x - 0.5) * w, cy = (-_v.y * 0.5 + 0.5) * H + (sp.center.y - 0.5) * h;
   return { x0: cx - w * tw / 2, x1: cx + w * tw / 2, y0: cy - h * th / 2, y1: cy + h * th / 2, text: true };
+}
+
+/** Where world point p is in a view W x H px seen by camera c: [x, y] px, or null behind it (_v: a scratch Vector3). */
+export function screenOf(_v, p, c, W, H){
+  _v.copy(p).project(c);
+  return _v.z > -1 && _v.z < 1 ? [(_v.x * 0.5 + 0.5) * W, (-_v.y * 0.5 + 0.5) * H] : null;
+}
+/** How many metres a px is at world point p, for camera c and a view H px high. */
+export function perPx(p, c, H){
+  if (c.isOrthographicCamera) return (c.top - c.bottom) / (c.zoom || 1) / Math.max(1, H);
+  return 2 * Math.tan((c.fov || 40) / 2 * Math.PI / 180) * c.position.distanceTo(p) / Math.max(1, H);
+}
+/** The tracked things' names as they stand in a view (layoutNames' items, and ax, ay: where each name hangs from on
+ *  the screen), from the tracked layer's names().items: those whose dot is in the view (one past its edge keeps its
+ *  name over it, off the view with it). */
+export function namesOnScreen(_v, items, c, W, H){
+  const out = [];
+  for (const it of items || []) {
+    const d = screenOf(_v, it.at, c, W, H), a = d && screenOf(_v, it.top, c, W, H);
+    if (!a || d[0] < 0 || d[0] > W || d[1] < 0 || d[1] > H) continue;
+    const r = (it.rad || 0) / perPx(it.at, c, H);
+    out.push({ key: it.key, x: d[0], y: d[1], r, ink: Math.max(r, Math.hypot(a[0] - d[0], a[1] - d[1])), w: it.w, h: it.h, text: it.text, ax: a[0], ay: a[1] });
+  }
+  return out;
 }
 
 /**
@@ -304,28 +338,7 @@ export function createRaisedLayer(ctx){
     });
     return changed;
   }
-  /** Where world point p is in the view, [x, y] px; null behind the camera. */
-  function onScreen(p, c, W, H){
-    _v.copy(p).project(c);
-    return _v.z > -1 && _v.z < 1 ? [(_v.x * 0.5 + 0.5) * W, (-_v.y * 0.5 + 0.5) * H] : null;
-  }
-  /** Metres a px is at world point p. */
-  function perPx(p, c, H){
-    if (c.isOrthographicCamera) return (c.top - c.bottom) / (c.zoom || 1) / Math.max(1, H);
-    return 2 * Math.tan((c.fov || 40) / 2 * Math.PI / 180) * c.position.distanceTo(p) / Math.max(1, H);
-  }
-  /** The tracked things' names as they stand in this view (layoutNames' items, and ax, ay: where each name hangs
-   *  from): those whose dot is in the view (one past its edge keeps its name over it, off the view with it). */
-  function nameItems(N, c, W, H){
-    const out = [];
-    for (const it of N.items) {
-      const d = onScreen(it.at, c, W, H), a = d && onScreen(it.top, c, W, H);
-      if (!a || d[0] < 0 || d[0] > W || d[1] < 0 || d[1] > H) continue;
-      const r = (it.rad || 0) / perPx(it.at, c, H);
-      out.push({ key: it.key, x: d[0], y: d[1], r, ink: Math.max(r, Math.hypot(a[0] - d[0], a[1] - d[1])), w: it.w, h: it.h, text: it.text, ax: a[0], ay: a[1] });
-    }
-    return out;
-  }
+  const onScreen = (p, c, W, H) => screenOf(_v, p, c, W, H);
   /** What stands on a line, as drawn now: its marker and code, and its line down to its spot in short boxes. */
   function lineBoxes(items, c, W, H){
     const out = [];
@@ -351,7 +364,7 @@ export function createRaisedLayer(ctx){
     const N = ctx.names ? ctx.names() : null;
     if (!N) return false;
     if (off) return !!N.lay(null);                          // editing: each name over its own dot
-    const t0 = performance.now(), list = nameItems(N, c, W, H), at = new Map(list.map(it => [it.key, [it.ax, it.ay]]));
+    const t0 = performance.now(), list = namesOnScreen(_v, N.items, c, W, H), at = new Map(list.map(it => [it.key, [it.ax, it.ay]]));
     const over = [...covers, ...ctx.texts().filter(t => !t.name).map(t => spriteBox(_v, t.sprite, c, W, H, t.tw, t.th)), ...lineBoxes(items, c, W, H)];
     const L = layoutNames(list, { over, bounds: [0, 0, W, H], memo, size: W, open, k: N.k, widthOf: N.widthOf });
     // Names it could not keep apart: one on another, on a word or a control, or cut off by the view's edge.
