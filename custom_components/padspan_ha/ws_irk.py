@@ -158,7 +158,7 @@ class KeyRefused(Exception):
 
 
 async def add_key(hass: HomeAssistant, name: str, irk_raw: str, *, force: bool = False, via: str = "",
-                  device_id: str = "", follow: bool = False, tie: bool = False) -> dict[str, Any]:
+                  device_id: str = "", follow: bool = False, tie: bool = False, again: bool = False) -> dict[str, Any]:
     """Save a phone's key in PadSpan's own key store: padspan_ha/irk_add's
     whole check and save, and the key reader's (ws_key_reader.py
     irk_offer_save), so a key from either is saved the one way. Raises
@@ -179,6 +179,11 @@ async def add_key(hass: HomeAssistant, name: str, irk_raw: str, *, force: bool =
     Manager after Auto-detect found it) comes with
     `via: "irk_capture"` and keeps it on its record, so the opt-in report can
     count those keys apart (PrivateBLEResolver.identity_breakdown).
+
+    `again` (the key reader's save, irk_offer_save): a key PadSpan already has
+    is not refused as a duplicate but answered as the one it has (`already`,
+    its name, followed if asked), so the caller names it and gives it to its
+    person once more. Nothing is added to the key store then.
     """
     from .private_ble_resolver import _parse_irk  # noqa: PLC0415
 
@@ -221,6 +226,8 @@ async def add_key(hass: HomeAssistant, name: str, irk_raw: str, *, force: bool =
                 raise KeyRefused("tied_elsewhere", **refusal(
                     "PadSpan already has this key as '{name}', for another phone. It stays that phone's.", name=known_as))
             if not tie:
+                if again:
+                    break       # answered below as the key it already has, untied
                 raise KeyRefused("duplicate", **refusal("IRK already registered for '{name}'", name=known_as))
             was_mine = existing.get("device_id") == device_id
             # tied_at each time it is pressed, its own phone's key again too: the most recent tie wins (phone_key).
@@ -249,7 +256,13 @@ async def add_key(hass: HomeAssistant, name: str, irk_raw: str, *, force: bool =
     # Check for duplicates
     for existing in irk_list:
         if _clean_hex(existing.get("irk_hex")) == irk_clean:
-            raise KeyRefused("duplicate", **refusal("IRK already registered for '{name}'", name=existing.get("name")))
+            if not again:
+                raise KeyRefused("duplicate", **refusal("IRK already registered for '{name}'", name=existing.get("name")))
+            followed = await _follow_key(hass, st, f"irk:{irk_clean}") if follow else False
+            return {
+                "ok": True, "already": True, "name": existing.get("name") or name, "canonical_id": f"irk:{irk_clean}",
+                "verified": bool(matched), "matched_count": len(matched), "rpa_count": rpa_count, "followed": followed,
+            }
 
     rec = {"name": name, "irk_hex": irk_clean}
     if via == "irk_capture":

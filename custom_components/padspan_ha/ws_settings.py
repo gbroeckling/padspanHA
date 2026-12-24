@@ -29,6 +29,7 @@ from .const import (
     DATA_CALIBRATION,
     DATA_ESPRESENSE_MQTT,
     LIGHT_TYPE_OVERRIDE_KINDS,
+    NOT_LOADED_MESSAGE,
 )
 from .bluetooth_live import get_bluetooth_live
 from .ws_common import require_admin_if_enhanced, _LIGHT_SHAPE_KINDS, _OBJECT_HISTORY_DAYS_DEFAULT, _OBJECT_HISTORY_DAY_CHOICES, _get_settings, _invalidate_snapshot_cache
@@ -304,20 +305,48 @@ def _atlas_3d_carries(raw: Any) -> dict[str, list[str]]:
     return out
 
 
-async def add_carried(hass: HomeAssistant, person: str, key: str) -> bool:
-    """One thing more that a person carries, as the panel's linkKey adds it
-    (views/iphone_irk.js) for a key saved from the iPhone key reader
-    (ws_key_reader.py): the list as it is now, this key added once, kept to
-    _atlas_3d_carries's rules. Whether the person now carries it."""
+async def add_carried(hass: HomeAssistant, person: str, key: str) -> dict[str, list[str]] | None:
+    """One thing more that a person carries: the list as it is now, this key
+    added once, kept to _atlas_3d_carries's rules. The one way a saved key goes
+    to its person: the panel's linkKey (views/iphone_irk.js, through
+    atlas_carries_add) and the key reader's save (ws_key_reader.py). Who
+    carries what afterwards, or None when settings are not loaded; the person
+    may not carry it even so (CARRIES_MAX_EACH)."""
     st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
     if not st:
-        return False
+        return None
     cur = dict(st.data.get("atlas_3d_carries") or {})
     mine = [k for k in (cur.get(person) or []) if isinstance(k, str)]
     nxt = _atlas_3d_carries({**cur, person: mine if key in mine else [*mine, key]})
     if nxt != cur:
         await st.async_set(atlas_3d_carries=nxt)
-    return key in (nxt.get(person) or [])
+        _invalidate_snapshot_cache(hass)
+    return nxt
+
+
+@websocket_api.websocket_command({
+    "type": "padspan_ha/atlas_carries_add",
+    vol.Required("person"): id_text,
+    vol.Required("key"): id_text,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_atlas_carries_add(hass: HomeAssistant, connection, msg) -> None:
+    """A saved key added to what a person carries (add_carried), every other
+    carry as the server has it: the panel's linkKey sends this, never its own
+    copy of the whole list, so a page left open elsewhere drops nothing. An
+    administrator's, as settings_set's atlas_3d_carries is. Answers
+    {carried: whether the person now carries it, atlas_3d_carries}."""
+    if not _CARRIES_PERSON.match(msg["person"]):
+        connection.send_error(msg["id"], "person_not_found",
+                              **refusal("{person} is not a person in Home Assistant.", person=msg["person"]))
+        return
+    nxt = await add_carried(hass, msg["person"], msg["key"])
+    if nxt is None:
+        connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
+        return
+    connection.send_result(msg["id"], {"carried": msg["key"] in (nxt.get(msg["person"]) or []),
+                                       "atlas_3d_carries": nxt})
 
 
 # The director (views/live_aboard_director.js): the doorbells, doors, alarms

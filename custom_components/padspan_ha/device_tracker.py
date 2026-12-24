@@ -240,6 +240,13 @@ class PadSpanDeviceTracker(NamedHere, CoordinatorEntity["PresenceCoordinator"], 
         bearing = data.get("fabric_bearing_deg") or 0.0
         return metres_to_latlon(float(x_m), float(y_m), float(origin_lat), float(origin_lon), float(bearing))
 
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        # A key saved from the iPhone key reader for a person before its phone was heard: that person gets this
+        # tracker now it is made (ws_key_reader.tracker_made; nothing for any other tracker).
+        from .ws_key_reader import tracker_made  # noqa: PLC0415
+        await tracker_made(self.hass, self._key, self.entity_id)
+
     # ── HA entity identity ────────────────────────────────────────────────────
 
     @property

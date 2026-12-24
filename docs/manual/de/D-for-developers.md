@@ -142,12 +142,17 @@ Bluetooth-Protokoll des lesenden iPhones und bietet ihn PadSpan an. Die Befehle 
    und nur im Speicher gehalten: 30 Minuten, höchstens zehn Angebote (das älteste geht zuerst), derselbe
    Schlüssel noch einmal ist dasselbe Angebot. Das Ereignis sagt `state: offer` mit der `offer_id`.
 4. Der Besitzer gibt ihm einen Namen und wählt die Person oder tippt eine neue ein:
-   `padspan_ha/irk_offer_save` speichert ihn so, wie es die Schritte des Schlüssellesers im Panel tun
-   (`ws_irk.add_key`, `ws_objects.set_label`, `ws_settings.add_carried`), verfolgt ihn, außer `follow`
-   ist `false`, legt mit `new_person_name` die Person in Home Assistant an und gibt ihr PadSpans Tracker
-   für den Schlüssel (bis zu 20 Sekunden wartet es, bis er angelegt ist). Was nicht ging, steht in
-   `could_not` (`name`, `person`, `carries`, `tracker`). `padspan_ha/irk_offer_discard` verwirft ein
-   Angebot.
+   `padspan_ha/irk_offer_save` sichert zuerst PadSpans Einstellungen (den Schlüsselspeicher) und
+   speichert ihn dann so, wie es die Schritte des Schlüssellesers im Panel tun (`ws_irk.add_key`,
+   `ws_objects.set_label`, `ws_settings.add_carried`), verfolgt ihn, außer `follow` ist `false`. Einen
+   Schlüssel, den PadSpan schon hat, legt es nicht noch einmal an: Er bekommt den neuen Namen und die
+   Person (`already: true`). Mit `new_person_name` legt es die Person in Home Assistant an und gibt ihr
+   PadSpans Tracker für den Schlüssel: sofort, wenn es ihn schon gibt (`tracker: "added"`), sonst
+   sobald PadSpan ihn anlegt, wenn das Handy gehört wird (`"when_heard"`, auch über einen Neustart).
+   Was nicht ging, steht in `could_not` (`name`, `person`, `carries`, `tracker`).
+   `padspan_ha/irk_offer_discard` verwirft ein Angebot. Die Speichern-Schritte des Panels geben einen
+   Schlüssel mit `padspan_ha/atlas_carries_add` seiner Person: ein Schlüssel mehr in der Liste, wie der
+   Server sie hat.
 
 Der Schlüssel steht in keiner Antwort, keinem Ereignis und keiner Logzeile: Ein Angebot geht über seine
 `offer_id`, und der Schlüssel bleibt im Speicher, bis er in PadSpans eigenem Schlüsselspeicher ist oder

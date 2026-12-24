@@ -617,6 +617,7 @@ setup:unload_device_registry
 setup:unload_emergency_test
 setup:unload_espresense
 setup:unload_flood_latch
+setup:unload_key_reader
 setup:unload_forensics
 setup:unload_house3d_people
 setup:unload_object_history
@@ -986,6 +987,7 @@ ws_house3d_photo:server_url
 ws_house3d_photo:write
 ws_house3d_stairs:bump
 ws_house3d_stairs:stairs_read_picture
+key_reader:tracker_made
 ws_irk:abort_flow
 ws_irk:add_irk_parse
 ws_irk:add_irk_resolver

@@ -18,7 +18,7 @@ from unittest.mock import MagicMock
 import pytest
 import voluptuous as vol
 
-from custom_components.padspan_ha import ws_irk, ws_key_reader as KR, ws_objects, ws_settings
+from custom_components.padspan_ha import ws_backup, ws_irk, ws_key_reader as KR, ws_objects, ws_settings
 from custom_components.padspan_ha.const import DATA_SETTINGS, DOMAIN
 from custom_components.padspan_ha.device_registry import key_padspan_id
 from custom_components.padspan_ha.device_tracker import tracker_unique_id
@@ -89,7 +89,10 @@ def rig(monkeypatch):
     hass = MagicMock()
     hass.data = {DOMAIN: {DATA_SETTINGS: settings}}
     people = _People({"sam": {"id": "sam", "name": "Sam", "device_trackers": ["device_tracker.sams_old"]}})
-    hass.data["person"] = (MagicMock(), people, MagicMock())
+    # As Home Assistant 2026.12 keeps it (person.PersonData); test_people_from_either_way_home_assistant_keeps_them
+    # holds the older tuple.
+    hass.data["person"] = SimpleNamespace(entity_component=MagicMock(), storage_collection=people,
+                                          yaml_collection=MagicMock())
     states = {"person.sam": SimpleNamespace(entity_id="person.sam", state="home", attributes={})}
     hass.states.get = lambda e: states.get(e)
     hass.states.async_all = lambda domain=None: []
@@ -128,11 +131,21 @@ def rig(monkeypatch):
     from homeassistant.helpers import entity_registry as er_mod
     monkeypatch.setattr(er_mod, "async_get", lambda h: reg, raising=False)
 
-    async def _no_sleep(_s):
-        clock.t += 1
-    monkeypatch.setattr(KR.asyncio, "sleep", _no_sleep)
-    return SimpleNamespace(hass=hass, clock=clock, settings=settings, people=people, states=states, events=events,
-                           timers=timers, ads=ads, labels=labels, reg=reg, resolver=resolver)
+    backups = []
+
+    async def _backup(h, note, keys, **kw):
+        backups.append((note, keys, kw))
+        return None if backups_fail else f"bk_{len(backups)}"
+    backups_fail = False
+    monkeypatch.setattr(ws_backup, "_auto_backup", _backup)
+    out = SimpleNamespace(hass=hass, clock=clock, settings=settings, people=people, states=states, events=events,
+                          timers=timers, ads=ads, labels=labels, reg=reg, resolver=resolver, backups=backups)
+
+    def _fail(on=True):
+        nonlocal backups_fail
+        backups_fail = on
+    out.fail_backups = _fail
+    return out
 
 
 async def _ws(handler, hass, **msg):
@@ -346,7 +359,10 @@ async def test_save_with_an_existing_person(rig, caplog):
     c = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Kim's iPhone", person_entity_id="person.sam")
     assert c.error is None
     assert c.result == {"saved_as": "Kim's iPhone", "padspan_id": "ps_visitor", "person_entity_id": "person.sam",
-                        "verified": True, "could_not": []}
+                        "verified": True, "already": False, "tracker": "added", "could_not": []}
+    # PadSpan's settings (its key store) backed up first, in a slot of their own.
+    assert rig.backups == [("Before saving a phone's key from the key reader", ["padspan_ha.settings"],
+                            {"slot": "key_reader", "slot_keep": 3})]
     # Into PadSpan's own key store, followed, named, carried: as the key reader's steps save one.
     assert rig.settings.data["irk_devices"] == [{"name": "Kim's iPhone", "irk_hex": _KEY}]
     assert rig.settings.data["followed_addrs"] == [f"IRK:{_KEY.upper()}"]
@@ -373,19 +389,96 @@ async def test_save_with_nobody(rig):
     oid = (await _armed_offer(rig)).result["offer_id"]
     c = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Hall tablet", follow=False)
     assert c.error is None
-    assert c.result == {"saved_as": "Hall tablet", "padspan_id": "ps_visitor", "person_entity_id": "",
-                        "verified": True, "could_not": []}
+    assert c.result == {"saved_as": "Hall tablet", "padspan_id": "ps_visitor", "person_entity_id": None,
+                        "verified": True, "already": False, "tracker": "", "could_not": []}
     assert rig.settings.data["irk_devices"] == [{"name": "Hall tablet", "irk_hex": _KEY}]
     assert rig.settings.data["followed_addrs"] == [] and rig.settings.data["atlas_3d_carries"] == {}
     assert not rig.people.created and not rig.people.updated
 
 
-async def test_a_tracker_not_made_in_time_is_said_and_the_rest_is_saved(rig):
+async def test_a_tracker_not_made_yet_goes_to_the_person_once_it_is_made(rig):
+    """The tracker is made when the phone is first heard (device_tracker.py), maybe days later or after a restart:
+    the person gets it then (tracker_made, from the tracker's own async_added_to_hass), once, and nothing waits."""
     oid = (await _armed_offer(rig)).result["offer_id"]
     c = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Kim's iPhone", person_entity_id="person.sam")
-    assert c.error is None and c.result["could_not"] == ["tracker"]
+    assert c.error is None and c.result["could_not"] == [] and c.result["tracker"] == "when_heard"
     assert rig.settings.data["atlas_3d_carries"] == {"person.sam": [f"irk:{_KEY}"]}
     assert rig.people.data["sam"]["device_trackers"] == ["device_tracker.sams_old"]
+    assert rig.settings.data[KR.PENDING_TRACKERS] == {f"irk:{_KEY}": "person.sam"}
+    # Another tracker made: nothing for it.
+    await KR.tracker_made(rig.hass, f"irk:{_OTHER}", "device_tracker.someone_else")
+    assert rig.people.data["sam"]["device_trackers"] == ["device_tracker.sams_old"] and not rig.people.updated
+    # This key's tracker made: the person gets it, every tracker kept, and it is asked for no more.
+    await KR.tracker_made(rig.hass, f"IRK:{_KEY.upper()}", "device_tracker.kims_iphone")
+    assert rig.people.data["sam"]["device_trackers"] == ["device_tracker.sams_old", "device_tracker.kims_iphone"]
+    assert rig.settings.data[KR.PENDING_TRACKERS] == {}
+    await KR.tracker_made(rig.hass, f"irk:{_KEY}", "device_tracker.kims_iphone_2")
+    assert len(rig.people.updated) == 1
+
+
+async def test_a_tracker_is_asked_for_only_a_person_made_in_home_assistants_ui(rig):
+    """Trackers off, or a person from YAML (no storage item): said, and nothing waits for it."""
+    rig.states["person.yaml_pat"] = SimpleNamespace(entity_id="person.yaml_pat", state="home", attributes={})
+    oid = (await _armed_offer(rig)).result["offer_id"]
+    c = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Pat's iPhone", person_entity_id="person.yaml_pat")
+    assert c.result["could_not"] == ["tracker"] and c.result["tracker"] == ""
+    assert not rig.settings.data.get(KR.PENDING_TRACKERS)
+    rig.settings.data["irk_devices"] = []
+    rig.settings.data["ha_entity_tracker_enabled"] = False
+    rig.clock.t += 1
+    oid = (await _ws(KR.ws_irk_offer, rig.hass, irk_hex=_KEY, source="iphone_reader")).result["offer_id"]
+    c = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Kim's iPhone", person_entity_id="person.sam")
+    assert c.result["could_not"] == ["tracker"] and not rig.settings.data.get(KR.PENDING_TRACKERS)
+
+
+async def test_a_tracker_not_made_yet_survives_tracker_made_on_a_house_without_any(rig):
+    """A house that never saved a key from the reader: every tracker made reads one empty setting, nothing else."""
+    await KR.tracker_made(rig.hass, f"irk:{_KEY}", "device_tracker.kims_iphone")
+    assert not rig.people.updated and KR.PENDING_TRACKERS not in rig.settings.data
+
+
+def test_people_from_either_way_home_assistant_keeps_them():
+    """Home Assistant 2026.12's PersonData, and the tuple the versions before keep (yaml, storage, component)."""
+    coll = object()
+    assert KR._people(SimpleNamespace(data={"person": SimpleNamespace(storage_collection=coll)})) is coll
+    assert KR._people(SimpleNamespace(data={"person": (object(), coll, object())})) is coll
+    assert KR._people(SimpleNamespace(data={})) is None
+
+
+async def test_no_backup_nothing_saved(rig):
+    oid = (await _armed_offer(rig)).result["offer_id"]
+    rig.fail_backups()
+    c = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Kim's iPhone", person_entity_id="person.sam")
+    assert c.error[0] == "backup_failed"
+    assert not rig.settings.data["irk_devices"] and not rig.labels and rig.settings.data["atlas_3d_carries"] == {}
+    assert [o["offer_id"] for o in (await _ws(KR.ws_key_reader_state, rig.hass)).result["offers"]] == [oid]
+
+
+async def test_a_key_padspan_already_has_is_named_again_and_given_to_its_person(rig):
+    """Saving an offer that says already_saved_as: no second key, the name, the carry and the person's tracker."""
+    rig.settings.data["irk_devices"] = [{"name": "Old name", "irk_hex": _KEY}]
+    await rig.resolver.async_load()
+    oid = (await _armed_offer(rig)).result["offer_id"]
+    tracker = _tracker_for(rig)
+    c = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Kim's iPhone", person_entity_id="person.sam")
+    assert c.error is None and c.result["already"] is True and c.result["could_not"] == []
+    assert rig.settings.data["irk_devices"] == [{"name": "Old name", "irk_hex": _KEY}]
+    assert rig.labels == [(f"irk:{_KEY}", "Kim's iPhone")]
+    assert rig.settings.data["atlas_3d_carries"] == {"person.sam": [f"irk:{_KEY}"]}
+    assert rig.people.data["sam"]["device_trackers"] == ["device_tracker.sams_old", tracker]
+
+
+async def test_carries_add_keeps_every_other_carry_as_the_server_has_it(rig):
+    """The panel's linkKey: one key added on the server, so a page with an old copy drops nothing."""
+    rig.settings.data["atlas_3d_carries"] = {"person.sam": ["ble:AA"], "person.kim": ["ble:BB"]}
+    c = await _ws(ws_settings.ws_atlas_carries_add, rig.hass, person="person.sam", key="irk:x1")
+    assert c.result == {"carried": True, "atlas_3d_carries": {"person.sam": ["ble:AA", "irk:x1"], "person.kim": ["ble:BB"]}}
+    assert rig.settings.data["atlas_3d_carries"]["person.kim"] == ["ble:BB"]
+    c = await _ws(ws_settings.ws_atlas_carries_add, rig.hass, person="light.kitchen", key="irk:x1")
+    assert c.error[0] == "person_not_found" and "light.kitchen" not in rig.settings.data["atlas_3d_carries"]
+    src = (_CC / "ws_settings.py").read_text(encoding="utf-8")
+    head = src[src.index('"type": "padspan_ha/atlas_carries_add"'):src.index("async def ws_atlas_carries_add")]
+    assert "@websocket_api.require_admin" in head
 
 
 async def test_an_unverified_offer_is_saved_as_save_unverified_saves_one(rig):
@@ -405,12 +498,9 @@ async def test_save_refusals_keep_the_offer(rig):
     assert nobody.error[0] == "person_not_found"
     unnamed = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="  ")
     assert unnamed.error[0] == "invalid"
-    rig.settings.data["irk_devices"] = [{"name": "Kim's iPhone", "irk_hex": _KEY}]
-    dup = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Kim")
-    assert dup.error[0] == "duplicate"
     assert [o["offer_id"] for o in (await _ws(KR.ws_key_reader_state, rig.hass)).result["offers"]] == [oid]
-    assert not rig.labels and not rig.people.created
-    _no_key_in(both.error, nobody.error, unnamed.error, dup.error)
+    assert not rig.labels and not rig.people.created and not rig.backups
+    _no_key_in(both.error, nobody.error, unnamed.error)
 
 
 async def test_the_save_answers_name_the_person_and_never_the_key(rig, caplog):
@@ -418,7 +508,7 @@ async def test_the_save_answers_name_the_person_and_never_the_key(rig, caplog):
     oid = (await _armed_offer(rig)).result["offer_id"]
     _tracker_for(rig)
     c = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Kim's iPhone", person_entity_id="person.sam")
-    assert set(c.result) == {"saved_as", "padspan_id", "person_entity_id", "verified", "could_not"}
+    assert set(c.result) == {"saved_as", "padspan_id", "person_entity_id", "verified", "already", "tracker", "could_not"}
     _no_key_in(c.result, rig.events, caplog.text)
 
 

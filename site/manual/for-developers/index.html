@@ -188,12 +188,16 @@ while armed.</li>
 armed, read the way <code>padspan_ha/irk_validate</code> reads a key, and kept in memory only: 30 minutes, ten
 offers at most (the oldest goes first), the same key again being the same offer. The event says
 <code>state: offer</code> with the <code>offer_id</code>.</li>
-<li>The owner names it and picks the person, or types a new one: <code>padspan_ha/irk_offer_save</code> saves it
-the way the key reader's steps in the panel do (<code>ws_irk.add_key</code>, <code>ws_objects.set_label</code>,
-<code>ws_settings.add_carried</code>), followed unless <code>follow</code> is <code>false</code>, makes the Home Assistant person
-when <code>new_person_name</code> is given, and adds PadSpan's tracker for the key to that person (waiting up
-to 20 seconds for it to be made). What could not be done is in <code>could_not</code> (<code>name</code>, <code>person</code>,
-<code>carries</code>, <code>tracker</code>). <code>padspan_ha/irk_offer_discard</code> drops an offer.</li>
+<li>The owner names it and picks the person, or types a new one: <code>padspan_ha/irk_offer_save</code> takes a
+backup of PadSpan's settings (the key store) first, then saves it the way the key reader's steps in
+the panel do (<code>ws_irk.add_key</code>, <code>ws_objects.set_label</code>, <code>ws_settings.add_carried</code>), followed unless
+<code>follow</code> is <code>false</code>. A key PadSpan already has is not added again: it is named again and given to
+the person (<code>already: true</code>). It makes the Home Assistant person when <code>new_person_name</code> is given,
+and adds PadSpan's tracker for the key to that person: at once when the tracker is there
+(<code>tracker: "added"</code>), otherwise when PadSpan makes it, once the phone is heard (<code>"when_heard"</code>,
+kept across restarts). What could not be done is in <code>could_not</code> (<code>name</code>, <code>person</code>, <code>carries</code>,
+<code>tracker</code>). <code>padspan_ha/irk_offer_discard</code> drops an offer. The panel's own saves give a key to its
+person with <code>padspan_ha/atlas_carries_add</code>, one key added to the list as the server has it.</li>
 </ol>
 <p>The key is in no answer, no event and no log line: an offer goes by its <code>offer_id</code>, and the key
 stays in memory until it is in PadSpan's own key store or dropped. A restart forgets the readers, the
@@ -206,7 +210,7 @@ Enhanced security is on (<a href="/manual/users-and-security/">chapter 21</a>). 
 a request inside it. These are the panel's own commands, not a stable public interface: they change
 between versions. For automations, use the entities, services and events in
 <a href="/manual/home-assistant-reference/">chapter 14</a>. More: <a href="https://github.com/gbroeckling/padspanHA/blob/main/docs/02_WEBSOCKET_API.md">Websocket API</a>.</p>
-<p>370 commands. Each takes <code>id</code> and <code>type</code> as well; a field marked (optional) may be left out.</p>
+<p>371 commands. Each takes <code>id</code> and <code>type</code> as well; a field marked (optional) may be left out.</p>
 <div style="overflow-x:auto">
 <table>
   <tr><th>Command</th><th>Fields</th><th>Administrator</th><th>Module</th><th>What it does (its handler's first sentence, or a line written for this table)</th></tr>
@@ -220,6 +224,7 @@ between versions. For automations, use the entities, services and events in
   <tr><td><code>padspan_ha/ai_wizard_mark</code></td><td><code>what</code>, <code>surface</code> (optional), <code>step</code> (optional), <code>setup_step</code> (optional), <code>page</code> (optional), <code>map_id</code> (optional), <code>floor_id</code> (optional), <code>scale_session</code> (optional), <code>rooms_session</code> (optional)</td><td>always</td><td><code>ai_wizard.py</code></td><td>One thing the person did with the helper: shown and opened (by where), a step reached (where it reopens), Not now, Don't ask again, came ba…</td></tr>
   <tr><td><code>padspan_ha/area_add</code></td><td><code>name</code>, <code>floor_id</code> (optional)</td><td>always</td><td><code>ai_wizard.py</code></td><td>Creates a Home Assistant area of this name, on this floor, for a room drawn in Mapping → Edit.</td></tr>
   <tr><td><code>padspan_ha/area_delete</code></td><td><code>area_id</code></td><td>always</td><td><code>ws_follow.py</code></td><td>Delete an HA area and clean up PadSpan room_meta.</td></tr>
+  <tr><td><code>padspan_ha/atlas_carries_add</code></td><td><code>person</code>, <code>key</code></td><td>always</td><td><code>ws_settings.py</code></td><td>Adds one key to what a person carries (Live Aboard's People &amp; devices), the rest of the list kept as the server has it: how the panel's key saves give a key to its person. Answers {carried, atlas_3d_carries}.</td></tr>
   <tr><td><code>padspan_ha/auto_diagnostics</code></td><td>–</td><td>–</td><td><code>ws_diagnostics.py</code></td><td>Run quick health checks and return pass/fail with recommendations.</td></tr>
   <tr><td><code>padspan_ha/bright_import</code></td><td>–</td><td>always</td><td><code>ws_bright_import.py</code></td><td>Back up, refuse a non-empty target, copy the house, reload.</td></tr>
   <tr><td><code>padspan_ha/bright_import_status</code></td><td>–</td><td>–</td><td><code>ws_bright_import.py</code></td><td>Whether a PadSpan Bright house is on this Home Assistant, whether it was imported, and whether it can be.</td></tr>
@@ -351,7 +356,7 @@ between versions. For automations, use the entities, services and events in
   <tr><td><code>padspan_ha/irk_auto_detect</code></td><td>–</td><td>always</td><td><code>ws_irk.py</code></td><td>Scan system Bluetooth bonds and live BLE cache to find IRKs automatically.</td></tr>
   <tr><td><code>padspan_ha/irk_offer</code></td><td><code>irk_hex</code>, <code>name_hint</code> (optional), <code>source</code>, <code>reader_name</code> (optional)</td><td>always</td><td><code>ws_key_reader.py</code></td><td>The iPhone key reader offers the key of a phone that just paired with it, accepted only while PadSpan waits for one (key_reader_arm): read as irk_validate reads a key, kept in memory 30 minutes (ten at most). Answers {offer_id, matched_count, verified, already_saved_as?}, never the key.</td></tr>
   <tr><td><code>padspan_ha/irk_offer_discard</code></td><td><code>offer_id</code></td><td>always</td><td><code>ws_key_reader.py</code></td><td>Drop an offered key, its key with it.</td></tr>
-  <tr><td><code>padspan_ha/irk_offer_save</code></td><td><code>offer_id</code>, <code>name</code>, <code>person_entity_id</code> (optional), <code>new_person_name</code> (optional), <code>follow</code> (optional), <code>device_id</code> (optional)</td><td>always</td><td><code>ws_key_reader.py</code></td><td>Saves an offered key as the key reader's steps save one (irk_add, its name, the person picked): with <code>new_person_name</code>, makes that Home Assistant person; the person gets the key's tracker. Answers {saved_as, padspan_id, person_entity_id, verified, could_not}.</td></tr>
+  <tr><td><code>padspan_ha/irk_offer_save</code></td><td><code>offer_id</code>, <code>name</code>, <code>person_entity_id</code> (optional), <code>new_person_name</code> (optional), <code>follow</code> (optional), <code>device_id</code> (optional)</td><td>always</td><td><code>ws_key_reader.py</code></td><td>Saves an offered key as the key reader's steps save one (a backup of the settings first, irk_add, its name, the person picked; a key PadSpan already has is named again, not added): with <code>new_person_name</code>, makes that Home Assistant person; the person gets the key's tracker, now or once its phone is heard. Answers {saved_as, padspan_id, person_entity_id, verified, already, tracker, could_not}.</td></tr>
   <tr><td><code>padspan_ha/irk_remove</code></td><td><code>irk_hex</code></td><td>always</td><td><code>ws_irk.py</code></td><td>Remove a PadSpan-managed IRK and reload the resolver.</td></tr>
   <tr><td><code>padspan_ha/irk_validate</code></td><td><code>irk_hex</code></td><td>always</td><td><code>ws_irk.py</code></td><td>Test an IRK against all currently-visible BLE RPAs.</td></tr>
   <tr><td><code>padspan_ha/key_reader_arm</code></td><td><code>minutes</code> (optional)</td><td>always</td><td><code>ws_key_reader.py</code></td><td><b>Add a phone</b>: PadSpan waits 1 to 30 minutes (10) for a phone to pair with the iPhone key reader, and fires <code>padspan_key_reader</code>. Answers {armed_until}.</td></tr>

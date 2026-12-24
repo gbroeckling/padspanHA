@@ -295,5 +295,6 @@
 "PadSpan is not waiting for a phone: press Add a phone first.": "PadSpan wacht nu niet op een telefoon: druk eerst op ‘Add a phone’.",
 "That key is no longer offered: it was saved, dropped, or waited longer than 30 minutes.": "Die sleutel wordt niet meer aangeboden: hij is bewaard, weggegooid of wachtte langer dan 30 minuten.",
 "Pick a person or name a new one, not both.": "Kies een persoon of geef een nieuwe een naam, niet allebei.",
-"{person} is not a person in Home Assistant.": "{person} is geen persoon in Home Assistant."
+"{person} is not a person in Home Assistant.": "{person} is geen persoon in Home Assistant.",
+"PadSpan could not take its backup first, so nothing was saved. Try again.": "PadSpan kon eerst geen back-up maken, dus er is niets opgeslagen. Probeer het opnieuw."
 }

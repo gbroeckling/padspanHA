@@ -122,6 +122,7 @@ from .snapshot_builder import (  # noqa: F401  (re-exported: registration, tests
     ws_objects_held,
 )
 from .ws_settings import (  # noqa: F401  (re-exported: registration, tests, callers)
+    ws_atlas_carries_add,
     ws_settings_get,
     ws_settings_set,
 )
@@ -328,6 +329,7 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_version)
     websocket_api.async_register_command(hass, ws_settings_get)
     websocket_api.async_register_command(hass, ws_settings_set)
+    websocket_api.async_register_command(hass, ws_atlas_carries_add)
     websocket_api.async_register_command(hass, ws_scanner_offset_set)
     websocket_api.async_register_command(hass, ws_live_snapshot)
     websocket_api.async_register_command(hass, ws_objects_held)

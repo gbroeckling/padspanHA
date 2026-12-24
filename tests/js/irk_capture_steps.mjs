@@ -72,7 +72,8 @@ const DETECT = {
   "padspan_ha/irk_auto_detect": { found: [{ name: "IRK Capture 1", irk_hex: KEY, source: "irk_capture", already_registered: false, verified: true }],
     capture_devices: [{ name: "IRK Capture 1", has_key: true, profile: "Keyboard", refresh: "IRK Capture 1 Refresh BLE Identity" }] },
   "padspan_ha/irk_add": (m) => ({ ok: true, name: m.name, irk_hex: KEY, canonical_id: `irk:${KEY}`, verified: true, matched_count: 2 }),
-  "padspan_ha/settings_set": (m) => ({ settings: { atlas_3d_carries: m.atlas_3d_carries } }),
+  // ws_settings.add_carried on the server's own copy: what another page saved meanwhile (person.lee) is kept.
+  "padspan_ha/atlas_carries_add": (m) => ({ carried: true, atlas_3d_carries: { "person.kim": ["irk:aa"], "person.lee": ["irk:cc"], [m.person]: [m.key] } }),
   "padspan_ha/private_ble_status": { devices: [], rpa_count: 3, total_ble_addresses: 9, mobile_apps: [], has_private_ble_integration: true },
 };
 
@@ -121,9 +122,12 @@ const DETECT = {
   check("marker: a key found on the ESP32 is saved as one", !!add && add[1].via === "irk_capture", add);
   const label = s.calls.find(c => c[0] === "padspan_ha/object_label_set");
   check("save: the device gets that name", !!label && label[1].address === `irk:${KEY}` && label[1].label === "Sam's iPhone", label);
-  const carries = s.calls.find(c => c[0] === "padspan_ha/settings_set");
-  check("save: and goes to the person picked, keeping what others carry",
-    !!carries && JSON.stringify(carries[1].atlas_3d_carries) === JSON.stringify({ "person.kim": ["irk:aa"], "person.sam": [`irk:${KEY}`] }), carries);
+  const carries = s.calls.find(c => c[0] === "padspan_ha/atlas_carries_add");
+  check("save: and goes to the person picked, added on the server, never this page's copy sent whole",
+    !!carries && JSON.stringify(carries[1]) === JSON.stringify({ person: "person.sam", key: `irk:${KEY}` })
+    && !s.calls.some(c => c[0] === "padspan_ha/settings_set"), carries);
+  check("save: this page's copy is the server's afterwards, with what another page saved",
+    JSON.stringify(s.state.settings.atlas_3d_carries) === JSON.stringify({ "person.kim": ["irk:aa"], "person.lee": ["irk:cc"], "person.sam": [`irk:${KEY}`] }), s.state.settings.atlas_3d_carries);
   s.draw(); await wait();          // the saved key reloads the IRK Manager's status first
   ({ path } = s.draw());
   check("save: it says so, and what comes next", /✓ Saved “Sam's iPhone”\. Now do steps 4 and 5\./.test(find(path, '[data-capture="msg"]').textContent),
@@ -141,7 +145,7 @@ const DETECT = {
   await wait(12);
   check("save: a pasted key, nobody picked: saved and named, no one's things changed",
     s.calls.some(c => c[0] === "padspan_ha/irk_add" && c[1].name === "Hall tablet")
-    && s.calls.some(c => c[0] === "padspan_ha/object_label_set") && !s.calls.some(c => c[0] === "padspan_ha/settings_set"), s.calls.map(c => c[0]));
+    && s.calls.some(c => c[0] === "padspan_ha/object_label_set") && !s.calls.some(c => c[0] === "padspan_ha/atlas_carries_add"), s.calls.map(c => c[0]));
   const add = s.calls.find(c => c[0] === "padspan_ha/irk_add");
   check("marker: a key pasted from the ESP32's IRK sensor too", !!add && add[1].via === "irk_capture", add);
 }
@@ -223,8 +227,8 @@ for (const [label, test, edit] of [["added as Auto-detect put it", false, ""], [
     { offer_id: "offer_b", name_hint: "", matched_count: 0, verified: false, age_s: 60, already_saved_as: "Sam's iPhone" }] };
   const s = screen({ ...DETECT, "padspan_ha/irk_auto_detect": { found: [], capture_devices: [] },
     "padspan_ha/key_reader_state": OFFERS,
-    "padspan_ha/irk_offer_save": (m) => ({ saved_as: m.name, padspan_id: "ps_1", person_entity_id: m.person_entity_id || "", verified: true, could_not: ["tracker"] }),
-    "padspan_ha/settings_get": { settings: { atlas_3d_carries: { "person.kim": ["irk:aa"], "person.sam": ["irk:bb"] } } } });
+    "padspan_ha/irk_offer_save": (m) => ({ saved_as: m.name, padspan_id: "ps_1", person_entity_id: m.person_entity_id || null, verified: true,
+      already: m.offer_id === "offer_b", tracker: m.offer_id === "offer_b" ? "when_heard" : "", could_not: m.offer_id === "offer_b" ? [] : ["tracker"] }) });
   let { path } = s.draw();
   find(path, '[data-capture="find"]').click();
   await wait(12);
@@ -232,8 +236,8 @@ for (const [label, test, edit] of [["added as Auto-detect put it", false, ""], [
   check("reader: an offered key is listed by the phone's name, beside the ESP32's", !!row && /A key from “Kim's iPhone”, heard right now/.test(row.textContent), row && row.textContent);
   check("reader: no 'no ESP32 found' while a key is offered", !/No irk-capture ESP32 found/.test(find(path, '[data-capture="msg"]').textContent));
   const known = find(path, '[data-capture-offer="offer_b"]');
-  check("reader: one PadSpan already has says as what, with no Save", !!known && /already has this key as “Sam's iPhone”/.test(known.textContent)
-    && !known.querySelector('[data-capture="offer-save"]'), known && known.textContent);
+  check("reader: one PadSpan already has says as what, and that Save names it again", !!known && /already has this key as “Sam's iPhone”\. Saving names it again\./.test(known.textContent)
+    && !!known.querySelector('[data-capture="offer-save"]'), known && known.textContent);
   find(row, '[data-capture="offer-save"]').click();
   await wait(12);
   check("reader: no name, no save", !s.calls.some(c => c[0] === "padspan_ha/irk_offer_save") && /Type its name first/.test(row.textContent), row.textContent);
@@ -245,14 +249,24 @@ for (const [label, test, edit] of [["added as Auto-detect put it", false, ""], [
   const save = s.calls.find(c => c[0] === "padspan_ha/irk_offer_save");
   check("reader: saved on the server by its offer, under the name typed, for the person picked", !!save
     && JSON.stringify(save[1]) === JSON.stringify({ offer_id: "offer_a", name: "Kim's iPhone", follow: true, person_entity_id: "person.sam" }), save);
-  check("reader: never through irk_add, label or carries from here (the server did them)",
-    !s.calls.some(c => ["padspan_ha/irk_add", "padspan_ha/object_label_set", "padspan_ha/settings_set"].includes(c[0])), s.calls.map(c => c[0]));
-  check("reader: this page's carries are read again", JSON.stringify(s.state.settings.atlas_3d_carries) === JSON.stringify({ "person.kim": ["irk:aa"], "person.sam": ["irk:bb"] }));
+  check("reader: never through irk_add, label or carries from here (the server did them), nor the settings read again",
+    !s.calls.some(c => ["padspan_ha/irk_add", "padspan_ha/object_label_set", "padspan_ha/settings_set", "padspan_ha/atlas_carries_add", "padspan_ha/settings_get"].includes(c[0])), s.calls.map(c => c[0]));
   s.draw(); await wait();          // the saved key reloads the IRK Manager's status first
   ({ path } = s.draw());
   check("reader: it says so, and what could not be done", /✓ Saved “Kim's iPhone”\. Could not save the person's tracker\./.test(find(path, '[data-capture="msg"]').textContent),
     find(path, '[data-capture="msg"]').textContent);
   check("reader: the saved offer is gone, the name and person cleared", !find(path, '[data-capture-offer="offer_a"]') && s.state._irkCapture.name === "" && s.state._irkCapture.person === "");
+  // The key PadSpan already has: named again for the person, its tracker theirs once the phone is heard.
+  s.state._irkCapture.name = "Sam's iPhone";
+  s.state._irkCapture.person = "person.sam";
+  ({ path } = s.draw());
+  find(find(path, '[data-capture-offer="offer_b"]'), '[data-capture="offer-save"]').click();
+  await wait(16);
+  check("reader: a key PadSpan already has is saved again by its offer", s.calls.some(c => c[0] === "padspan_ha/irk_offer_save" && c[1].offer_id === "offer_b"));
+  s.draw(); await wait();
+  ({ path } = s.draw());
+  check("reader: it says the person gets its tracker once the phone is heard",
+    /✓ Saved “Sam's iPhone”\. The person gets its tracker once PadSpan hears the phone\./.test(find(path, '[data-capture="msg"]').textContent), find(path, '[data-capture="msg"]').textContent);
 }
 {
   // A Home Assistant without the key reader's commands: the ESP32's steps as they were.

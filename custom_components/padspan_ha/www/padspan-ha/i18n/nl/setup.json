@@ -160,5 +160,7 @@
 "Home Assistant has not restarted since PadSpan's update: restart it, then try again.": "Home Assistant is niet herstart sinds de update van PadSpan: herstart het en probeer het dan opnieuw.",
 "Now named “{name}”.": "Nu “{name}” genoemd.",
 "the person's tracker": "de tracker van de persoon",
-"iPhone key reader": "iPhone-sleutellezer"
+"iPhone key reader": "iPhone-sleutellezer",
+"PadSpan already has this key as “{name}”. Saving names it again.": "PadSpan heeft deze sleutel al als “{name}”. Opslaan geeft hem opnieuw een naam.",
+"The person gets its tracker once PadSpan hears the phone.": "De persoon krijgt de tracker zodra PadSpan de telefoon hoort."
 }

@@ -324,15 +324,13 @@ export async function linkKey(ctx, key, name, person, where = "") {
   try { await ctx.actions.wsCall("padspan_ha/object_label_set", { address: key, label: name }); }
   catch (_) { failed.push(t("its name")); }
   if (person) {
-    const cur = (ctx.state.settings && ctx.state.settings.atlas_3d_carries) || {};
-    const mine = Array.isArray(cur[person]) ? cur[person] : [];
-    const next = { ...cur, [person]: mine.includes(key) ? mine : [...mine, key] };
+    // Added on the server to who carries what as it is there (ws_settings.add_carried), never this page's copy sent
+    // whole: another page open meanwhile (the wall screen) drops nothing, nor is anything it saved dropped here.
     try {
-      const r = await ctx.actions.wsCall("padspan_ha/settings_set", { atlas_3d_carries: next });
-      const saved = (r && r.settings && r.settings.atlas_3d_carries) || null;
-      if (ctx.state.settings && saved) ctx.state.settings.atlas_3d_carries = saved;
+      const r = await ctx.actions.wsCall("padspan_ha/atlas_carries_add", { person, key });
+      if (ctx.state.settings && r && r.atlas_3d_carries) ctx.state.settings.atlas_3d_carries = r.atlas_3d_carries;
       // Settings keeps a few things a person carries (ws_settings CARRIES_MAX_EACH): one past that is dropped there.
-      if (!saved || !(saved[person] || []).includes(key)) failed.push(t("whose it is"));
+      if (!(r && r.carried)) failed.push(t("whose it is"));
     } catch (_) { failed.push(t("whose it is")); }
   }
   return failed;
@@ -377,6 +375,12 @@ export const alreadyText = (r, name, renamed = "") => {
 /** "Could not save its name or whose it is.", from what linkKey could not save; "" when it saved all. */
 export const linkFailedText = (failed) => (failed && failed.length)
   ? t("Could not save {what}.", { what: failed.length > 1 ? t("{a} or {b}", { a: failed[0], b: failed[1] }) : failed[0] }) : "";
+
+/** What an iPhone key reader's save (irk_offer_save) could not do, in linkKey's words; "" when it did it all. */
+export const offerFailedText = (r) => {
+  const words = { name: t("its name"), carries: t("whose it is"), tracker: t("the person's tracker") };
+  return linkFailedText([...new Set(((r && r.could_not) || []).map(k => words[k]).filter(Boolean))]);
+};
 
 /** Where a house with no key reader yet gets one: the installer page (site/guides/iphone-key-reader). */
 export const KEY_READER_PAGE = "https://padspan.traks.ca/guides/iphone-key-reader/";
@@ -466,15 +470,9 @@ export function renderCaptureSteps(ctx, pathEl, save) {
       const r = await ctx.actions.wsCall("padspan_ha/irk_offer_save", { offer_id: o.offer_id, name, follow: !!(deviceId || person),
         ...(person ? { person_entity_id: person } : {}), ...(deviceId ? { device_id: deviceId } : {}) });
       // What the server could not do, in linkKey's words.
-      const words = { name: t("its name"), carries: t("whose it is"), tracker: t("the person's tracker") };
-      const why = linkFailedText([...new Set(((r && r.could_not) || []).map(k => words[k]).filter(Boolean))]);
-      // This page's copy of who carries what, as linkKey keeps it: the next save here sends it whole.
-      try {
-        const g = await ctx.actions.wsCall("padspan_ha/settings_get", {});
-        const carries = g && g.settings && g.settings.atlas_3d_carries;
-        if (ctx.state.settings && carries) ctx.state.settings.atlas_3d_carries = carries;
-      } catch (_) { /* read again with the next settings read */ }
-      S.done = "✓ " + t("Saved “{name}”.", { name }) + (why ? " " + why : "");
+      const why = offerFailedText(r);
+      const later = r && r.tracker === "when_heard" ? " " + t("The person gets its tracker once PadSpan hears the phone.") : "";
+      S.done = "✓ " + t("Saved “{name}”.", { name }) + (why ? " " + why : "") + later;
       S.doneBad = !!why;
       S.name = ""; S.nameTyped = false; S.person = ""; S.deviceId = "";
       S.offers = (S.offers || []).filter(x => x.offer_id !== o.offer_id);
@@ -522,15 +520,15 @@ export function renderCaptureSteps(ctx, pathEl, save) {
       const row = el("div", { "data-capture-offer": o.offer_id, style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:12px" });
       row.appendChild(el("span", {}, o.verified ? t("A key from “{device}”, heard right now", { device }) : t("A key from “{device}”", { device })));
       if (o.already_saved_as !== undefined) {
-        // Saving it again would be refused (irk_add's duplicate): said, not offered.
-        row.appendChild(el("span", { class: "muted" }, t("PadSpan already has this key as “{name}”.", { name: o.already_saved_as || device })));
-      } else {
-        const out = el("div", { style: "font-size:12px;width:100%" });
-        const b = el("button", { class: "btn tiny bt-btn-accent", "data-capture": "offer-save" }, t("Save"));
-        b.addEventListener("click", () => saveOffer(o, out, b));
-        row.appendChild(b);
-        row.appendChild(out);
+        // A key PadSpan already has: Save names it again and gives it to the person picked, nothing added twice
+        // (irk_offer_save, ws_irk.add_key's `again`).
+        row.appendChild(el("span", { class: "muted" }, t("PadSpan already has this key as “{name}”. Saving names it again.", { name: o.already_saved_as || device })));
       }
+      const out = el("div", { style: "font-size:12px;width:100%" });
+      const b = el("button", { class: "btn tiny bt-btn-accent", "data-capture": "offer-save" }, t("Save"));
+      b.addEventListener("click", () => saveOffer(o, out, b));
+      row.appendChild(b);
+      row.appendChild(out);
       keys.appendChild(row);
     }
   };
