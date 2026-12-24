@@ -198,3 +198,40 @@ async def test_one_an_older_version_named_by_the_padspan_id_gives_way_to_the_one
         assert now[early[end].entity_id] == f"padspan_ha__{PID}__{end}__2", end
         assert hass.states.get(ran[end].entity_id).state not in (None, "unavailable", "unknown"), end
     assert HEX not in str(now)
+
+
+def _marked(hass, eid) -> bool:
+    return bool((dict(er.async_get(hass).async_get(eid).options).get(DOMAIN) or {}).get("padspan_id_naming"))
+
+
+async def test_a_set_made_while_new_entities_are_off_carries_the_mark(hass, hass_storage):
+    """With the entry's "Enable newly added entities" off, Home Assistant makes the phone's entities disabled and
+    never runs them. Their registry entries carry this version's mark all the same (it comes with the options Home
+    Assistant asks for as it makes each entry), so once turned on they stay the phone's before any an older version
+    makes beside them."""
+    assert await async_setup_component(hass, "http", {})
+    assert await async_setup_component(hass, "websocket_api", {})
+    entry = MockConfigEntry(domain=DOMAIN, title="PadSpan HA", data={}, pref_disable_new_entities=True)
+    entry.add_to_hass(hass)
+    await _start(hass, entry)
+    await _hear_the_phone(hass)
+    made = _padspan_entities(hass)
+    assert made
+    for eid in made:
+        assert er.async_get(hass).async_get(eid).disabled_by is not None and _marked(hass, eid), eid
+
+
+async def test_an_entity_deleted_and_made_again_carries_the_mark(hass, hass_storage):
+    """Deleted by the owner while PadSpan was unloaded, then made again as the phone is heard: Home Assistant brings
+    the entry back from its deleted ones, with the mark it kept or with the options it asks for again."""
+    entry = await _entry(hass)
+    await _start(hass, entry)
+    await _hear_the_phone(hass)
+    assert _marked(hass, "sensor.phone_area")
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    er.async_get(hass).async_remove("sensor.phone_area")
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    await _hear_the_phone(hass)
+    assert _marked(hass, "sensor.phone_area")

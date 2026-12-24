@@ -298,6 +298,10 @@ async def _ensure_stores(hass: HomeAssistant, *, critical_only: bool = False) ->
                 _LOGGER.debug(msg)
             except Exception as err:  # noqa: BLE001 - as any store that fails to load
                 _LOGGER.error("PadSpan store failed to load: %s", err)
+                if _key == DATA_DEVICE_REGISTRY:
+                    # Said now, not once the slower stores below are in: the label entities stop waiting for it.
+                    from .entity_identity import DEVICE_LIST_FAILED  # noqa: PLC0415
+                    hass.data[DOMAIN][DEVICE_LIST_FAILED] = True
 
     # ── Deferred stores (panel/API features) ─────────────────────────────────
     deferred = []

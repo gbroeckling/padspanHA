@@ -54,9 +54,10 @@ DEVICE_LIST_FAILED = "device_list_failed"
 # In hass.data[DOMAIN] while label entities wait for the device list: since when, and whether that was logged.
 _WAITING_SINCE, _WAIT_LOGGED = "device_list_waited_since", "device_list_wait_logged"
 _WAIT_LOGGED_AFTER_S = 60.0
-# In a label entity's own registry options (options["padspan_ha"]): this version named it (created it, or gave it
-# its id in move_to_padspan_ids) or ran it (NamedHere). One on the PadSpan ID without it was named so by an older
-# version: an address device's, say, which 0.38.370 named after its saved PadSpan ID too.
+# In a label entity's own registry options (options["padspan_ha"]): this version named it, by creating it (NamedHere,
+# disabled or not) or by giving it its id in move_to_padspan_ids. One on the PadSpan ID without it was named so by an
+# older version: an address device's, say, which 0.38.370 named after its saved PadSpan ID too. Running one is not
+# naming it.
 _MARK = "padspan_id_naming"
 
 
@@ -91,23 +92,17 @@ def _mark(ents: Any, entry: Any) -> None:
         ents.async_update_entity_options(entry.entity_id, DOMAIN, {**own, _MARK: True})
 
 
-def mark_named(hass: Any, entity_id: str) -> None:
-    """Put this version's mark on an entity it runs (NamedHere)."""
-    try:
-        from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
-        ents = er.async_get(hass)
-        _mark(ents, ents.async_get(entity_id))
-    except Exception:  # noqa: BLE001 - no mark: the next start reads it as an older version's
-        _quiet_error("entity_identity:mark")
-
-
 class NamedHere:
-    """For a label's entities (sensor.py, device_tracker.py): once Home Assistant has added one, its registry entry
-    carries this version's mark, so a later start keeps it before one an older version made beside it."""
+    """For a label's entities (sensor.py, device_tracker.py): one this version creates carries this version's mark,
+    so a later start keeps it before one an older version made beside it. Home Assistant asks an entity for its
+    initial options only as it makes the entity's registry entry, disabled (new entities off for the entry) or not,
+    or brings one back from its deleted entities with no options of its own kept; never for one it has already.
+    The others' own initial options (a sensor's) are kept."""
 
-    async def async_added_to_hass(self) -> None:
-        await super().async_added_to_hass()
-        mark_named(self.hass, self.entity_id)
+    def get_initial_entity_options(self) -> Any:
+        opts = dict(super().get_initial_entity_options() or {})  # type: ignore[misc]
+        opts[DOMAIN] = {**(opts.get(DOMAIN) or {}), _MARK: True}
+        return opts
 
 
 def _key_of(spelt: str) -> str | None:
@@ -241,9 +236,9 @@ def move_to_padspan_ids(hass: Any, dev_reg: Any) -> dict[str, int]:
     beside the renamed one (device_tracker.phone_2); 0.38.370 named a phone after its address's saved PadSpan ID
     before it knew its key, then a second set after the key (sensor.phone_area_2, the one it ran); or the thing was
     named twice long ago. The one the platforms start stays the thing's entity (kept_entry): the one on the PadSpan ID
-    already if this version named or ran it (its mark, NamedHere), else the one with the shortest entity_id of the
-    others, the one without a number at its end; for a beacon told apart from others with its iBeacon id, always the
-    shortest. Nothing is deleted: each other one keeps its entity_id and takes the PadSpan ID with a number after it
+    already if this version named it (its mark, NamedHere) or if it is the set 0.38.370 ran (see below), else the one
+    with the shortest entity_id of the others, the one without a number at its end; for a beacon told apart from
+    others with its iBeacon id, always the shortest. Nothing is deleted: each other one keeps its entity_id and takes the PadSpan ID with a number after it
     (padspan_ha__ps_..__tracker__2), no longer provided, as before. Each entity given an id here carries the mark. A
     device whose PadSpan ID another device holds already loses only its keys; one with no other id of PadSpan's takes
     the PadSpan ID with a number after it too.
@@ -274,7 +269,14 @@ def move_to_padspan_ids(hass: Any, dev_reg: Any) -> dict[str, int]:
             continue
         entries = sorted((e for e, _spelt in found), key=lambda e: (len(e.entity_id), e.entity_id))
         told_apart = any(own_address(_key_of(spelt)) for _e, spelt in found)
-        ours = held is not None and named_here(held)
+        # Which of the two sets 0.38.370 ran keeps the PadSpan ID. It named a key's entities after the key itself
+        # only for a key spelt irk:, ibeacon: or entity: (_OWN_NAME, as it read them, in lower case), and any other
+        # key's after its saved PadSpan ID. So an entry spelt with such a key is the set it ran, and the held one
+        # (an address's, from before it knew the IRK) gives way; so does a held one beside an entry this version
+        # named (its mark). Otherwise the held one is the set it ran (an ESPresense ble:IRK: phone's, its key set
+        # from a start before the device list loaded): it stays first, as does one this version named.
+        ours = held is not None and (named_here(held) or not any(
+            named_here(e) or (_key_of(sp) or "").startswith(_OWN_NAME) for e, sp in found))
         order = ([held] if ours else []) + entries + ([held] if held is not None and not ours else [])
         keep = kept_entry([e.entity_id for e in order], told_apart)
         n = 1
