@@ -596,7 +596,7 @@ class _House(_Ents):
     """The entity registry, adding what the platforms make as Home Assistant names it: the label and the entity's
     kind, with a number after it when that entity_id is taken."""
 
-    def add(self, domain, uid, label):
+    def add(self, domain, uid, label, options=None):
         kind = uid.split("__", 2)[2]
         ends = {"tracker": "", "area": "_area", "distance": "_distance"}
         base = f"{domain}.{label.lower()}{ends[kind] if kind in ends else '_distance_' + kind[6:].lower()}"
@@ -607,14 +607,15 @@ class _House(_Ents):
         from datetime import datetime, timedelta, timezone
         made = datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(minutes=len(self.entities))
         self.entities[eid] = _Entry(entity_id=eid, unique_id=uid, platform=DOMAIN, domain=domain, device_id=None,
-                                    options={}, created_at=made)
+                                    options=dict(options or {}), created_at=made)
         return eid
 
 
 def _start(monkeypatch, ents, devs, saved, things, previous):
     """One start of the sensor and tracker platforms on the snapshot's `things`, named as the snapshot names them:
     {(entity class, receiver): the entity_id it runs}. What it makes is added to `ents`, each entity's device to
-    `devs` as Home Assistant adds a device_info; one this version makes is marked as NamedHere marks it."""
+    `devs` as Home Assistant adds a device_info; one this version makes gets its initial options (NamedHere's mark)
+    as Home Assistant makes its registry entry."""
     from homeassistant.helpers import device_registry as dr, entity_registry as er
     from custom_components.padspan_ha import device_tracker as T, entity_identity as EI, sensor as S
     from custom_components.padspan_ha.snapshot_builder import _registry_ids
@@ -641,17 +642,14 @@ def _start(monkeypatch, ents, devs, saved, things, previous):
     runs = {}
     for e in added:
         domain = "device_tracker" if type(e).__name__ == "PadSpanDeviceTracker" else "sensor"
-        eid = ents.async_get_entity_id(domain, DOMAIN, e.unique_id)
-        made = eid is None
-        eid = eid or ents.add(domain, e.unique_id, e._init_label)
+        eid = ents.async_get_entity_id(domain, DOMAIN, e.unique_id) or ents.add(
+            domain, e.unique_id, e._init_label, None if previous else e.get_initial_entity_options())
         runs[(type(e).__name__, getattr(e, "_source", ""))] = eid
         e.hass = hass
         if previous:                                # its device as 0.38.370 named it
             e._init_uid = _previous_device_uid(e._obj) or e._init_uid
         info = e.device_info
         ents.entities[eid].device_id = devs.get_or_create(info["identifiers"], info.get("connections")).id
-        if made and not previous:
-            EI.mark_named(hass, eid)
     return runs
 
 
@@ -901,29 +899,68 @@ def test_a_minute_s_wait_for_the_device_list_is_logged_once(monkeypatch, caplog)
         assert EI.registry_ready(hass)
 
 
-def test_only_an_entity_this_version_creates_is_marked_not_one_it_runs(monkeypatch):
-    """Running an entity an older version made (an address device's set, shown by its address for one start after
-    the update) is not naming it: marked so, it would later have kept the PadSpan ID before the phone's own set. The
-    mark goes on one whose registry entry Home Assistant made as it added it."""
-    from datetime import timedelta
-    from homeassistant.helpers import entity_registry as er
+def test_only_an_entity_this_version_creates_is_marked_not_one_it_runs():
+    """The mark comes with the options Home Assistant asks for only as it makes an entity's registry entry (disabled
+    or not): running one an older version made is not naming it. Marked on running, an address set shown for one
+    start after the update kept the ID before the phone's own set once its IRK was saved. A sensor's own initial
+    options stay beside it."""
     from custom_components.padspan_ha.entity_identity import NamedHere
 
-    class Base:
-        async def async_added_to_hass(self):
+    class Sensor:
+        def get_initial_entity_options(self):
+            return {"sensor.private": {"suggested_unit_of_measurement": "m"}}
+
+    class Plain:
+        def get_initial_entity_options(self):
             return None
 
-    class Sensor(NamedHere, Base):
+    class PadSpanSensor(NamedHere, Sensor):
         pass
-    ents = _Ents([("sensor.new_area", "padspan_ha__ps_aaaaaaaaaaa1__area"),
-                  ("sensor.old_area", "padspan_ha__ps_aaaaaaaaaaa2__area")])
-    monkeypatch.setattr(er, "async_get", lambda h: ents, raising=False)
-    for eid, made in (("sensor.new_area", timedelta(milliseconds=5)), ("sensor.old_area", -timedelta(days=30))):
-        e = Sensor()
-        e.hass, e.entity_id = MagicMock(), eid
-        e.registry_entry = types.SimpleNamespace(created_at=e._made_at + made)
-        asyncio.run(e.async_added_to_hass())
-    assert ents.marked() == {"sensor.new_area"}
+
+    class PadSpanTracker(NamedHere, Plain):
+        pass
+    assert PadSpanSensor().get_initial_entity_options() == {
+        "sensor.private": {"suggested_unit_of_measurement": "m"}, DOMAIN: {"padspan_id_naming": True}}
+    assert PadSpanTracker().get_initial_entity_options() == {DOMAIN: {"padspan_id_naming": True}}
+    from custom_components.padspan_ha import device_tracker as T, sensor as S
+    for cls in (S.PadSpanAreaSensor, S.PadSpanDistanceSensor, S.PadSpanScannerDistanceSensor, T.PadSpanDeviceTracker):
+        assert cls.__mro__[1] is NamedHere, cls
+
+
+def _made_by_this_version(monkeypatch, seq):
+    """Starts in turn, [(previous version?, saved, things, Home Assistant asked for the initial options?)]: one this
+    version made with its options asked for (made while new entities are off, or brought back from Home Assistant's
+    deleted ones, are made so too) or not (as before the hook)."""
+    from homeassistant.helpers import entity_platform as ep
+    from custom_components.padspan_ha import entity_identity as EI
+    monkeypatch.setattr(ep, "async_get_platforms", lambda h, d: [], raising=False)
+    ents, devs, runs = _House([]), _Devs({}), []
+    for previous, saved, things, asked in seq:
+        if not previous:
+            EI.move_to_padspan_ids(MagicMock(data={}), _padspan_list(saved))
+        add = ents.add
+        if not asked:
+            monkeypatch.setattr(ents, "add", lambda d, u, label, options=None: add(d, u, label, None))
+        runs.append(_start(monkeypatch, ents, devs, saved, things, previous=previous))
+        monkeypatch.setattr(ents, "add", add)
+    return runs, ents
+
+
+def test_a_set_made_disabled_or_brought_back_carries_the_mark_too(monkeypatch):
+    """Home Assistant runs no entity it makes disabled (the entry's new entities off), and 2024.8 brought deleted
+    ones back with their old creation time and no options: marked as they were added, such a set was never marked.
+    Made before the phone was saved, it then got a second set beside it; made, then an older version, then this one
+    again, the sets swapped. Marked as Home Assistant makes the entry, the same set stays the phone's in both (and
+    left unmarked, as before, it does not)."""
+    saved = {_PHONE: [_IRK_KEY]}
+    for asked in (True, False):
+        runs, ents = _made_by_this_version(monkeypatch, [(False, {}, [_PHONE_MOVED_ON], asked),
+                                                         (False, saved, [_PHONE_MOVED_ON], True)])
+        assert (runs[1] == runs[0]) is asked, ents.uids()
+        runs, ents = _made_by_this_version(monkeypatch, [(False, saved, [_PHONE_MOVED_ON], asked),
+                                                         (True, saved, [_PHONE_MOVED_ON], True),
+                                                         (False, saved, [_PHONE_MOVED_ON], True)])
+        assert (runs[2] == runs[0]) is asked, ents.uids()
 
 
 def test_a_phone_shown_once_by_its_address_after_the_update_keeps_its_own_set(monkeypatch):

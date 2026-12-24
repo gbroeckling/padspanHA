@@ -510,7 +510,10 @@ _IDS_WORDS = {
 
 @pytest.mark.parametrize("name", list(_IDS_WORDS))
 def test_each_doc_says_only_a_phone_s_key_leaves_the_ids_and_the_tags_still_show_keys(name):
-    text = " ".join((ROOT / name).read_text(encoding="utf-8").split())
+    path = ROOT / name
+    if name.startswith("changelog.d/") and not path.exists():
+        pytest.skip("the note is gathered into CHANGELOG.md by the release")
+    text = " ".join(path.read_text(encoding="utf-8").split())
     for words in _IDS_WORDS[name]:
         assert words in text, (name, words)
 
