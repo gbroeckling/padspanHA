@@ -1073,6 +1073,19 @@ def compass_card_section(reports: list[dict]) -> list[str]:
                            reports, _COMPASS_CARD, 14)
 
 
+# The Overview's faults fixed (telemetry.OVERVIEW_UI_EVENTS, 2026-12-24): the phone's alarm pill opened (each tap), and
+# once per page load each the Flat map zoomed by wheel, pinch, keys or a button, a Flat-map device placed by its real
+# position or by its room.
+_OVERVIEW_UI = tuple(f"overview_ui:{w}" for w in ("alarm_pill", "flat_zoom_wheel", "flat_zoom_pinch", "flat_zoom_keys",
+                                                  "flat_zoom_button", "flat_place_position", "flat_place_room"))
+
+
+def overview_ui_section(reports: list[dict]) -> list[str]:
+    """The Overview's fixed faults over the window: each word, events and installs, the words not seen left out."""
+    return _events_section("Overview: phone alarm pill opened; Flat map zoomed (page loads) and its devices placed by "
+                           "position or room (page loads) (events; installs)", reports, _OVERVIEW_UI, 20)
+
+
 # Small rooms read as the robovac cleans (telemetry.ROBOT_DWELL_EVENTS, robot.beacon.small_rooms, 2026-12-22): a small
 # room's whole visit recorded as one reading, and a visit given up as too short for one.
 _SMALL_ROOMS = ("robot_dwell:room_read", "robot_dwell:room_short")
@@ -2014,6 +2027,9 @@ def main() -> int:
         print(line)
     print()
     for line in compass_card_section(reports):
+        print(line)
+    print()
+    for line in overview_ui_section(reports):
         print(line)
     print()
     for line in small_rooms_section(reports):

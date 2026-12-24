@@ -654,5 +654,11 @@
 "Review them": "Les vérifier",
 "Hide this line for 7 days": "Masquer cette ligne pendant 7 jours",
 "{n} devices too close to show apart: {names}. Tap to show each one.": "{n} appareils trop proches pour être montrés séparément : {names}. Touchez pour voir chacun.",
-"Tap to put them back together": "Touchez pour les regrouper"
+"Tap to put them back together": "Touchez pour les regrouper",
+"Zoom out": "Zoom arrière",
+"Zoom in": "Zoom avant",
+"Reset the saved view?": "Réinitialiser la vue enregistrée ?",
+"Reset for every screen": "Réinitialiser pour tous les écrans",
+"This puts Gap, L/R and the floor back to the start and saves that for every screen of the house.": "Cela remet Écart, G/D et l'étage au départ et l'enregistre pour chaque écran de la maison.",
+"The Atlas opens on the same saved view, so it changes there too.": "L'Atlas s'ouvre sur la même vue enregistrée, elle change donc là aussi."
 }

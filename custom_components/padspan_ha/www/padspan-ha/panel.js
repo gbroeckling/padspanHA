@@ -57,7 +57,7 @@ const _FIRST_OPEN = [
   "views/iso_motion.js", "views/iphone_irk.js", "views/whos_where.js", "views/location_health.js",
   "views/room_spot.js", "views/marker_groups.js", "views/switched_off.js", "views/locate.js",
   "views/door_types.js", "views/atlas_heatmap.js", "views/outdoor_space.js", "views/wall_geom.js",
-  "views/stack_transform.js", "views/receiver_room.js", "views/wall_materials.js",
+  "views/stack_transform.js", "views/pan_zoom.js", "views/receiver_room.js", "views/wall_materials.js",
 ];
 // And this page's start, for how long its first screen took (first_open.js loadWord: client_load).
 const _OPENED_AT = Date.now();
@@ -1054,7 +1054,7 @@ class PadSpanHaApp extends HTMLElement {
             <button class="status-dot hidden" type="button" data-status-dot="mobile"></button>
             <button class="mobile-topbar-pill" id="mobileDataPill">…</button>
             <button class="mobile-topbar-pill" id="mobileModePill">${esc(t("Advanced"))}</button>
-            <button class="mobile-topbar-pill hidden" id="mobileEmergencyPill" style="background:#7f1d1d;border-color:#dc2626;color:#fecaca">🚨 0</button>
+            <button class="mobile-topbar-pill hidden" id="mobileEmergencyPill" title="${esc(t("Open the alarm list"))}" aria-label="${esc(t("Open the alarm list"))}" style="background:#7f1d1d;border-color:#dc2626;color:#fecaca">🚨 0</button>
           </div>
           <div class="row desktop-topbar" style="margin-bottom:10px;align-items:center">
             <span class="pill" id="cloudBadge">${esc(t("Cloud disabled"))}</span>
@@ -1167,7 +1167,10 @@ class PadSpanHaApp extends HTMLElement {
     this._openDrawer = _openDrawer;
     this._closeDrawer = _closeDrawer;
 
-    // Mobile topbar pills mirror the desktop toggles
+    // Mobile topbar pills mirror the desktop toggles: each does what its desktop twin does (a pill with nothing to do
+    // is no button). The 🚨 pill was added as a copy of the sidebar's alarm count without its action: a tap did
+    // nothing, and the list with its Reset sat behind ☰ (_openAlarmList).
+    this.$("#mobileEmergencyPill").addEventListener("click", () => this._openAlarmList());
     this.$("#mobileDataPill").addEventListener("click", () => this._onDataModeClick());
     this.$("#mobileDataPill").addEventListener("keydown", (e) => { if(e.repeat && e.key === "Enter") e.preventDefault(); });
     this.$("#mobileModePill").addEventListener("click", () => {
@@ -4139,6 +4142,18 @@ class PadSpanHaApp extends HTMLElement {
    *  latched; views/light_codes.js's floodLatchActive() (flood_latch.py's
    *  is_active() mirror) decides. A latch shows even on a sensor left out
    *  since (issue #112): it ends at its time or on a Reset. */
+  /** The phone's 🚨 pill: the menu drawer open at the alarm list, each latch's Reset in reach (on a desktop that list
+   *  is always beside every view). Counted for the opt-in report (overview_ui:alarm_pill). */
+  _openAlarmList(){
+    if (this._openDrawer) this._openDrawer();
+    const banner = this.$("#emergencyBanner");
+    if (banner) {
+      try { banner.scrollIntoView({ block: "start" }); } catch (_) { /* nothing to scroll */ }
+      const head = this.$("#emergencyBannerHead");
+      if (head) { head.tabIndex = -1; try { head.focus(); } catch (_) { /* no focus to give */ } }
+    }
+    this._telemetryEvent("overview_ui:alarm_pill");
+  }
   _updateEmergencyBanner(){
     const latches = this.state.settings?.flood_latches || {};
     const nowMs = Date.now();

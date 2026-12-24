@@ -62,12 +62,18 @@ def test_every_overview_case_passes(ov) -> None:
 def test_one_rule_for_every_view_that_places_by_room() -> None:
     want = "import(`./room_spot.js${"      # awaited as the file loads (the Overview's with its others: Promise.all)
     users = sorted(p.name for p in _VIEWS.glob("*.js") if want in p.read_text(encoding="utf-8"))
-    # The Radio verifier reads room_spot's inside and wall-distance tests for the room a check is filed under.
-    assert users == ["house_activity.js", "live_aboard_tracked.js", "overview.js", "radio_verifier.js"], users
+    # The Radio verifier reads room_spot's inside and wall-distance tests for the room a check is filed under. The
+    # Flat map (plan_viewer.js) places its devices by the same rule as the Tilted map (placeDevices, 2026-12-24).
+    assert users == ["house_activity.js", "live_aboard_tracked.js", "overview.js", "plan_viewer.js", "radio_verifier.js"], users
     ov_src = (_VIEWS / "overview.js").read_text(encoding="utf-8")
-    # The middle and the spread are room_spot.js's; the old corner mean and pixel spiral are gone.
-    assert "const m = middleOf(r.pts);" in ov_src and "const at = spotIn(mid, _roomStands);" in ov_src
-    assert "[bx,by] = _roomSpot(o.room);" in ov_src and "const [ix,iy] = _roomSpot(obj.room);" in ov_src
+    # The middle and the spread are room_spot.js's (placeDevices: the position, else spotIn); the old corner mean and
+    # pixel spiral are gone, on both of the Overview's maps.
+    assert "const m = middleOf(r.pts);" in ov_src
+    assert "const _placed = placeDevices([...followedObjects, ..._mapObjs], _roomMidM, _objZ);" in ov_src
+    assert ov_src.count("_placed.get(") == 2
+    pv_src = (_VIEWS / "plan_viewer.js").read_text(encoding="utf-8")
+    assert "placeDevices(cands.map(c => c.o), _roomMidsM(), _floorOf)" in pv_src
+    assert "const angle = idx * 2.4;" not in pv_src and "roomCentroids" not in pv_src
     assert "_roomObjCount" not in ov_src and "roomIsoPos[r.room] = iso(cx, cy, r.z);" not in ov_src
     # Room names too: both the storey's rooms and the outdoor ones sit at that middle.
     assert ov_src.count("const [cx,cy]=_labelAt(r.pts);") == 2 and "const _labelAt = (P) => middleOf(P)" in ov_src
