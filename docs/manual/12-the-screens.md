@@ -106,6 +106,10 @@ What you see depends on how far setup has got:
   sideways. **Fit to screen** picks the pair that draws the whole house largest in this screen's
   space under the map, as the Atlas does on a wall screen; **Save** keeps it, **Reset** goes back to
   150 and 0.
+- **⟳ 90°** turns the house a quarter with each press, so you see it from another side; everything on
+  the map turns with it. This browser keeps the turn at once (that PC or phone, after a restart too);
+  other screens keep their own, and **Save** and **Reset** leave it as it is. A wall screen always
+  shows the house unturned.
 
 **Basic** keeps it short: the **Quiet** tick, counts of rooms, objects, receivers and calibration
 points, the **Track Your Phone** card, and the map under **Your home**.

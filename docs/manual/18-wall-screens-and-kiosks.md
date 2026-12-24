@@ -53,12 +53,13 @@ Any other browser shows a bar with a **Reload** button instead.
 Open the Overview with `?kiosk=1` and it becomes a wall screen, as the Atlas does:
 
 - the map fills the screen, its floors arranged for that screen's shape (the saved **Gap** and **L/R**
-  are left as they are), with **People in building** and the counts of rooms, devices, receivers and
-  calibration points in a column beside it;
+  are left as they are) and the house unturned (a turn that browser keeps from **⟳ 90°** is left as it
+  is), with **People in building** and the counts of rooms, devices, receivers and calibration points
+  in a column beside it;
 - the column, the map's labels and its buttons grow with the screen, as the Atlas's do;
 - the buttons over the map fade 30 seconds after the last touch, and come back with the next; what sets
-  things up (Gap, L/R, Save, Reset, Fit to screen, the lists, the help) isn't on a wall, nor are the
-  cards and banners;
+  things up (Gap, L/R, Save, Reset, Fit to screen, ⟳ 90°, the lists, the help) isn't on a wall, nor
+  are the cards and banners;
 - Home Assistant's sidebar is hidden on that browser, and the screen is kept awake as on the Atlas's
   wall; night dimming and the burn-in shift (**Settings → Atlas → Wall screens**) apply too.
 
