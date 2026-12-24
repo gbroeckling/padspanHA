@@ -6397,7 +6397,6 @@ export function buildLightsMapCard(hostIn){
       const name = view.drawer, before = view._drawerKeys;
       view._drawerKeys = _holdKeys(d, { close: () => { if (view.drawer === name) setDrawer(name); }, open: () => view.drawer === name && d.isConnected,
         take, ...(take ? {} : { swap: before }) });
-      if (before && take) before(false);
     };
     const dropDrawer = (restore) => { const r = view._drawerKeys; view._drawerKeys = null; if (r) r(restore); };
     const setDrawer = (name, byHand = false) => {

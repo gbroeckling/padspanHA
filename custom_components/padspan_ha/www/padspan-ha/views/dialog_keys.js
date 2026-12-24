@@ -296,7 +296,7 @@ export const held = () => stack.length;
 // views/wall_mode.js; 1 anywhere else), and its height and width caps divided back by it (showCard), so it stays on
 // the screen.
 const CTL = ":is(button,select,textarea,summary,[role=button],input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=hidden]))";
-const SMALL_FONT = ["9", "10", "11"].flatMap((n) => [`[style*="font-size:${n}"]`, `[style*="font-size: ${n}"]`]).join(",");
+const SMALL_FONT = ["9", "9.5", "10", "10.5", "11", "11.5"].flatMap((n) => [`[style*="font-size:${n}px"]`, `[style*="font-size: ${n}px"]`]).join(",");
 const touchRules = (c) => `${c} ${CTL}{min-height:44px!important;min-width:44px!important}`
   + `${c} ${CTL}:is(${SMALL_FONT}),${c} ${CTL} :is(${SMALL_FONT}){font-size:12px!important}`
   + `${c} .ps-x{width:44px;height:44px}`;
