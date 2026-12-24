@@ -1904,9 +1904,9 @@ input.lv-preset-name:focus{border-color:rgba(196,181,253,.7);outline:none}
 .lv-mapcard.lv-display.lv-wall > .lv-filter-anchor > .lv-filter-sign{zoom:var(--wall-ctl,var(--wall-ui,1))}
 .lv-rail.hidden ~ .lv-filter-anchor > .lv-filter-sign{left:10px}
 @media(max-width:600px){.lv-mapcard.lv-display:not(.lv-wall) > .lv-filter-anchor > .lv-filter-sign{left:10px}}
-/* The Vacation Mode options box at a wall's scale (dialog_keys.js zooms it as a card): its height cap divided back;
+/* The Vacation Mode options box at a wall's card scale (dialog_keys.js zooms it as a card: --ps-z): its height cap divided back;
    its padding inside its width cap, so it stays on a phone's screen (it ran 7 px past a 390 px phone). */
-.lv-vacation-opts.ps-card{max-height:calc(80vh / var(--wall-ui,1));box-sizing:border-box}
+.lv-vacation-opts.ps-card{max-height:calc(80vh / var(--ps-z,1));box-sizing:border-box}
 /* ── Receivers page (views/receivers.js) ─────────────────────────────────
    One table, every receiver. Palette: card #0f1a12, line #1b3526, text
    #e2e8f0, muted #94a3b8, accent #52b788, amber #f59e0b. Below 760 px the

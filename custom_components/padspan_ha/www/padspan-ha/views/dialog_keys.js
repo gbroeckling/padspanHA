@@ -292,15 +292,16 @@ export const held = () => stack.length;
 // for all of them is here. Finger sizes where the screen is touched (the Atlas page's data-touch: CSS any-pointer:
 // coarse, and always on a wall; a card opened there carries ps-touch; on the body the media query itself): every
 // control at least 44x44 and its words at least 12 px (a card's own inline size under that is lifted, hence
-// !important). On a wall the whole card at the wall's own scale (--wall-ui, set on the Atlas page by
-// views/wall_mode.js; 1 anywhere else), and its height and width caps divided back by it (showCard), so it stays on
-// the screen.
+// !important). On a wall (a card opened there carries ps-wall) the whole card at the wall's own scale (--wall-ui, set
+// on the Atlas page by views/wall_mode.js), never under the 1.35 the room sheet and the robovac card had on every wall
+// before every card took one scale: --ps-z, and its height and width caps divided back by it (showCard), so it stays
+// on the screen. Anywhere else 1.
 const CTL = ":is(button,select,textarea,summary,[role=button],input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=hidden]))";
 const SMALL_FONT = ["9", "9.5", "10", "10.5", "11", "11.5"].flatMap((n) => [`[style*="font-size:${n}px"]`, `[style*="font-size: ${n}px"]`]).join(",");
 const touchRules = (c) => `${c} ${CTL}{min-height:44px!important;min-width:44px!important}`
   + `${c} ${CTL}:is(${SMALL_FONT}),${c} ${CTL} :is(${SMALL_FONT}){font-size:12px!important}`
   + `${c} .ps-x{width:44px;height:44px}`;
-export const CARD_CSS = ".ps-card{zoom:var(--wall-ui,1)}"
+export const CARD_CSS = ".ps-card{--ps-z:1;zoom:var(--ps-z)}.ps-card.ps-wall{--ps-z:max(1.35,var(--wall-ui,1))}"
   + ".ps-x{all:unset;box-sizing:border-box;flex:none;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;"
   + "margin-left:auto;border-radius:8px;cursor:pointer;font:600 16px/1 Inter,system-ui,sans-serif;color:rgba(226,240,232,.8);"
   + "background:rgba(255,255,255,.04);border:1px solid rgba(120,190,155,.22)}"
@@ -350,7 +351,7 @@ function cardCss(home){
   into.appendChild(s);
 }
 // The page a card is in (its layer's own shadow root → the layer → the page's shadow root → the page): touched?
-const touchPage = (home) => { const h = home && home.host; const p = h && h.getRootNode ? h.getRootNode() : null; return !!(p && p.host && p.host.hasAttribute && p.host.hasAttribute("data-touch")); };
+const pageOf = (home) => { const h = home && home.host; const p = h && h.getRootNode ? h.getRootNode() : null; return p && p.host && p.host.hasAttribute ? p.host : null; };
 
 /**
  * Put a card up. box: the card; o = {
@@ -367,12 +368,15 @@ export function showCard(box, o = {}){
     box.classList.add("ps-card");
     const root = typeof box.getRootNode === "function" ? box.getRootNode() : null;
     // In the card layer (home, or where it already is), else laid in the page itself (its own shadow root's host).
-    if (touchPage(home || root) || !!(root && root.host && root.host.hasAttribute && root.host.hasAttribute("data-touch"))) box.classList.add("ps-touch");
+    const inLayer = home || (root && root.host && root.host.hasAttribute && root.host.hasAttribute("data-ps-cards") ? root : null);
+    const page = inLayer ? pageOf(inLayer) : (root && root.host && root.host.hasAttribute ? root.host : null);
+    if (page && page.hasAttribute("data-touch")) box.classList.add("ps-touch");
+    if (page && page.hasAttribute("data-wall")) box.classList.add("ps-wall");
   }
   // A cap in the screen's units grows with the wall's scale: divided back by it, the card's edges stay on the screen.
   if (box.style) for (const k of ["maxHeight", "maxWidth", "height", "width"]) {
     const v = box.style[k];
-    if (v && /v[hw]\b|vmin|vmax/.test(v) && !/--wall-ui/.test(v)) box.style[k] = `calc(${v} / var(--wall-ui, 1))`;
+    if (v && /v[hw]\b|vmin|vmax/.test(v) && !/--ps-z/.test(v)) box.style[k] = `calc(${v} / var(--ps-z, 1))`;
   }
   if (home) { cardCss(home); home.appendChild(top); }
   else cardCss(typeof box.getRootNode === "function" ? box.getRootNode() : null);

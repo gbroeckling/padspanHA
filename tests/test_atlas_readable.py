@@ -65,11 +65,13 @@ def test_the_first_run_box_and_the_tip_say_what_a_press_does_now():
 
 def test_one_wall_scale_for_every_card():
     """The room sheet and the robovac card grew a fixed 1.35x on a wall and the other cards did not (atlas-inventory
-    B9): the 1.35 is gone, every card takes the wall's own --wall-ui where it is mounted (dialog_keys.js CARD_CSS)."""
+    B9): one rule for every card where it is mounted (dialog_keys.js CARD_CSS): the wall's own --wall-ui, never under
+    that 1.35, so no card on a wall is smaller than it was."""
     for rel in ("views/lights_map.js", "views/robovac_card.js"):
         assert '"1.35"' not in _src(rel) and "/ 1.35)" not in _src(rel), rel
     dk = _src("views/dialog_keys.js")
-    assert '".ps-card{zoom:var(--wall-ui,1)}"' in dk
+    assert '".ps-card{--ps-z:1;zoom:var(--ps-z)}.ps-card.ps-wall{--ps-z:max(1.35,var(--wall-ui,1))}"' in dk
+    assert 'if (page && page.hasAttribute("data-wall")) box.classList.add("ps-wall");' in dk
     lp = _src("lights_panel.js")
     # The page's card layer, in a shadow root of its own, not as the panel's Overview (moved between its redraws).
     assert 'layer.setAttribute("data-ps-cards", "");' in lp and 'layer.attachShadow({ mode:"open" });' in lp

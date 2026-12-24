@@ -506,7 +506,7 @@ await tryCase("home", async () => {
   reset();
   // The Atlas page: its element, its shadow root (a fragment whose host it is), and the card layer in it with its own.
   Object.defineProperty(proto, "isConnected", { configurable: true, get() { let n = this; while (n.parentNode || n.host) n = n.parentNode || n.host; return n === document; } });
-  const page = mk("padspan-lights-app", { "data-touch": "" });
+  const page = mk("padspan-lights-app", { "data-touch": "", "data-wall": "" });
   const root = document.createDocumentFragment();
   root.host = page;
   const layer = mk("div", { "data-ps-cards": "" });
@@ -523,10 +523,11 @@ await tryCase("home", async () => {
   let shut = 0;
   const release = K.showCard(box, { overlay, close: () => { shut++; overlay.remove(); release(); }, from: opener });
   check("home", overlay.parentNode === layer.shadowRoot && box.classList.contains("ps-card") && box.classList.contains("ps-touch")
-    && box.style.maxHeight === "calc(78vh / var(--wall-ui, 1))" && !!layer.shadowRoot.querySelector("style"),
+    && box.classList.contains("ps-wall") && box.style.maxHeight === "calc(78vh / var(--ps-z, 1))" && !!layer.shadowRoot.querySelector("style"),
     { in: overlay.parentNode === layer.shadowRoot, cls: box.className, mh: box.style.maxHeight });
   const css = (layer.shadowRoot.querySelector("style") || {}).textContent || "";
-  check("home", /\.ps-card\{zoom:var\(--wall-ui,1\)\}/.test(css) && /\.ps-card\.ps-touch :is\(button[^}]*min-height:44px!important;min-width:44px!important/.test(css)
+  // On a wall every card at the wall's scale, never under the 1.35 the room sheet and the robovac card had there.
+  check("home", /\.ps-card\{--ps-z:1;zoom:var\(--ps-z\)\}\.ps-card\.ps-wall\{--ps-z:max\(1\.35,var\(--wall-ui,1\)\)\}/.test(css) && /\.ps-card\.ps-touch :is\(button[^}]*min-height:44px!important;min-width:44px!important/.test(css)
     && /\.ps-card\.ps-touch \.ps-x\{width:44px;height:44px\}/.test(css), css.slice(0, 300));
   overlay.dispatchEvent({ type: "pointerdown", target: overlay });
   overlay.dispatchEvent({ type: "click", target: overlay });
