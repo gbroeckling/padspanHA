@@ -30,7 +30,7 @@ const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`);
 const { mapXform, fabricWorldRooms, worldGauge, metresToWorld, mapFracToMetres, metresToMapFrac } =
   await import(`./stack_transform.js${new URL(import.meta.url).search}`);
 // Where a device stands: the one rule every map goes by (room_spot.js placeDevices, the Tilted map's too).
-const { middleOf, placeDevices } = await import(`./room_spot.js${new URL(import.meta.url).search}`);
+const { middleOf, placeDevices, atEdge } = await import(`./room_spot.js${new URL(import.meta.url).search}`);
 // Zoom and pan: the panel's one helper (pan_zoom.js): wheel, drag, pinch, double-tap, keys, and the buttons below.
 const { attachPanZoom } = await import(`./pan_zoom.js${new URL(import.meta.url).search}`);
 // Reduce motion: the panel's one check (iso_motion.js).
@@ -160,12 +160,12 @@ export function floorRooms(model, maps, floorId) {
     wBB.minX -= wPad; wBB.minY -= wPad; wBB.maxX += wPad; wBB.maxY += wPad;
     const wW = wBB.maxX - wBB.minX;
     const wH = wBB.maxY - wBB.minY;
-    // World → view: one scale both ways (the stitched drawing's viewBox is 1 wide and wH / wW tall, vAspect below). Down
-    // was divided by the height, so every room, receiver and device stood squashed into the drawing's top part, a
-    // metre down drawn shorter than a metre across, and the box's lower part stayed empty.
-    const w2v = (wx, wy) => [(wx - wBB.minX) / wW, (wy - wBB.minY) / wW];
     // Is this a stitched multi-map view?
     const isStitched = renderMaps.length > 1;
+    // World → the box round the floor's plans, 0-1 across. Joined plans (stitched): one scale both ways, their viewBox
+    // is 1 wide and wH / wW tall (vAspect below); down was divided by the height, so a floor joined from several plans
+    // stood squashed into the drawing's top part. One plan is drawn in its own fractions instead (_toView below).
+    const w2v = (wx, wy) => [(wx - wBB.minX) / wW, (wy - wBB.minY) / (isStitched ? wW : wH)];
 
     const imgW = isStitched ? 800 : (activeMap.image?.width || 800);
     const imgH = isStitched ? Math.round(800 * wH / wW) : (activeMap.image?.height || 600);
@@ -257,7 +257,12 @@ export function floorRooms(model, maps, floorId) {
     const _fabricRooms2d = _fabricW2d
       ? Object.entries(_fabricW2d).filter(([, fr]) => fr.floor_id === String(activeFloorId || "main"))
       : null;
-    const _fabricPt2d = (wx, wy) => isStitched ? w2v(wx, wy) : (_activeInv2d(wx, wy) || [0.5, 0.5]);
+    // World → the drawing: ONE transform for everything drawn in world units on this map, the rooms, the devices
+    // (through _mToView) and Radio Map and Signal distortion (radio_map.js), so none can stand apart from another.
+    // Joined plans: w2v; one plan: that plan's own fractions, its placement turned back (a plan with no placement:
+    // its box). The overlays went by w2v alone, so on a one-plan floor they drifted off the rooms when w2v changed.
+    const _toView = (wx, wy) => (isStitched ? null : _activeInv2d(wx, wy)) || w2v(wx, wy);
+    const _fabricPt2d = _toView;
 
     // ── Metres on this map ──
     // Metres -> the drawing: through the world gauge into the world frame the rooms are drawn in (_fabricPt2d). Only
@@ -314,6 +319,11 @@ export function floorRooms(model, maps, floorId) {
     // Sizes on the screen, in pixels (what they were on a 1000-pixel-wide map): a dot, a followed one's glow, how far
     // a followed one's drawing reaches, a group's chip, a name.
     const FLAT_PX = { r: 8, glow: 16, ink: 12, chip: 12, font: 13 };
+    // How far inside the drawing's edge one placed outside it stands (a share of its width), and its ring: the Tilted
+    // map's blue "outside the building" ring and words.
+    const _EDGE = 0.012;
+    const _outRing = (x, y, r, w) => `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="#38bdf8" stroke-width="${w}" opacity="0.85">`
+      + `<title>${_esc(t("Outside the building — shown at the edge, actual distance is further out"))}</title></circle>`;
     if(!(ctx.state._2dOpenGroups instanceof Set)) ctx.state._2dOpenGroups = new Set();
     // What this map drew last time (which were one group, where each name stood), from one drawing to the next.
     if(!ctx.state._2dMarkMemo || typeof ctx.state._2dMarkMemo !== "object") ctx.state._2dMarkMemo = {};
@@ -365,6 +375,7 @@ export function floorRooms(model, maps, floorId) {
         const col = m.isFollowed ? "#fbbf24" : "#5eead4";
         g += `<g data-obj-key="${_esc(m.key)}" style="cursor:pointer"${m.isAway ? ' opacity="0.55"' : ""}>`;
         if (d.leg) g += line(d.leg, col, ' stroke-dasharray="3,2"');
+        if (m.outside) g += _outRing(x, y, FLAT_PX.glow + 3, 2);
         if (m.isFollowed) {
           g += `<circle cx="${x}" cy="${y}" r="${FLAT_PX.glow}" fill="#fbbf24" fill-opacity="0.15"/>`;
           g += `<circle cx="${x}" cy="${y}" r="${FLAT_PX.r}" fill="#fbbf24" stroke="#071008" stroke-width="1.5"/>`;
@@ -447,10 +458,10 @@ export function floorRooms(model, maps, floorId) {
         let floorSvg = "";
         if (_radioMapMod.modelFloorHeatmapSVG) {
           if (_radioMapMod.setFabricWorld) _radioMapMod.setFabricWorld(_fabricW2d);
-          floorSvg = _radioMapMod.modelFloorHeatmapSVG(renderMaps, _mapPts, w2v, wBB, ctx.state.settings, visible, liveSnap, ctx.state.model);
+          floorSvg = _radioMapMod.modelFloorHeatmapSVG(renderMaps, _mapPts, _toView, wBB, ctx.state.settings, visible, liveSnap, ctx.state.model);
         }
         if (!floorSvg && _radioMapMod.floorHeatmapSVG) {
-          floorSvg = _radioMapMod.floorHeatmapSVG(_calPoints, renderMaps, _mapPts, w2v, wBB, _radioMapScanner, visible, ctx.state.model);
+          floorSvg = _radioMapMod.floorHeatmapSVG(_calPoints, renderMaps, _mapPts, _toView, wBB, _radioMapScanner, visible, ctx.state.model);
         }
         if (floorSvg) s += floorSvg;
       }
@@ -461,7 +472,7 @@ export function floorRooms(model, maps, floorId) {
         if (_radioMapMod.setUserGainContrast) {
           _radioMapMod.setUserGainContrast(ctx.state._heatGain ?? ctx.state.settings?.heatmap_gain ?? 0, ctx.state._heatContrast ?? ctx.state.settings?.heatmap_contrast ?? 0);
         }
-        const dmSvg = _radioMapMod.floorDistortionSVG(_calPoints, renderMaps, _mapPts, w2v, wBB, visible, ctx.state.model);
+        const dmSvg = _radioMapMod.floorDistortionSVG(_calPoints, renderMaps, _mapPts, _toView, wBB, visible, ctx.state.model);
         if (dmSvg) s += dmSvg;
       }
 
@@ -560,21 +571,25 @@ export function floorRooms(model, maps, floorId) {
       }
 
       const _flatMarks = [];
+      // One placed beyond the drawing (the server's position outside the plans) stands at its edge, ringed, as on the
+      // Tilted map (room_spot.js atEdge): it was drawn at its true spot, off the map, so not at all.
+      const edgeBox = [_EDGE, _EDGE, 1 - _EDGE, vAspect - _EDGE];
       for (const { o, isTagged, isFollowed } of cands) {
         const at = placedAt.get(o);
         if (!at) continue;
-        const [px, py] = at.xy;
+        const { x: px, y: py, outside } = atEdge(at.xy[0], at.xy[1], edgeBox);
         // Placed first, drawn after (below).
         const name = deviceName(o, "");
         const isAway = !!(ctx.helpers.isAway && ctx.helpers.awayTimeoutS
           && ctx.helpers.isAway(o, ctx.helpers.awayTimeoutS(ctx.state.settings)));
-        _flatMarks.push({ key: o.key || o.address || o.entity_id || "", o, x: px, y: py, name, isAway, isFollowed, isTagged });
+        _flatMarks.push({ key: o.key || o.address || o.entity_id || "", o, x: px, y: py, name, isAway, isFollowed, isTagged, outside });
       }
 
       // Nameless dots first, never grouped: they cover no name.
       for (const m of _flatMarks) {
         if (m.isFollowed || m.isTagged) continue;
         s += `<g data-obj-key="${_esc(m.key)}" style="cursor:pointer">`;
+        if (m.outside) s += _outRing(_f(m.x), _f(m.y), _f(_dotR * 1.6), _f(_sw * 0.6));
         s += `<circle cx="${_f(m.x)}" cy="${_f(m.y)}" r="${_dotR*0.7}" fill="#f59e0b" stroke="#071008" stroke-width="${_sw*0.3}" opacity="0.5"/>`;
         s += `</g>`;
       }
@@ -900,7 +915,9 @@ export function floorRooms(model, maps, floorId) {
     // nor scroll the page past it. Here one finger scrolls the page until the map is zoomed in (pageScroll), then
     // moves the map; two fingers always pinch; − and + do it by tap.
     const pz = attachPanZoom(svgWrap, svgDiv, {
-      slot: "overview-flat", pageScroll: true, minScale: 0.5, maxScale: 8,
+      // A slot of its own for Live Tracker's copy (purelive.js keeps its map between visits): one shared slot let a
+      // visit to the Overview drop the kept map's window listeners, and a mouse drag on it did nothing.
+      slot: ctx.state.view === "purelive" ? "overview-flat-live" : "overview-flat", pageScroll: true, minScale: 0.5, maxScale: 8,
       initial: { scale: ctx.state._2dZoom, tx: ctx.state._2dPanX, ty: ctx.state._2dPanY },
       onChange: (st) => {
         ctx.state._2dZoom = st.scale; ctx.state._2dPanX = st.tx; ctx.state._2dPanY = st.ty;
@@ -910,14 +927,16 @@ export function floorRooms(model, maps, floorId) {
       onZoom: (way) => { if (ctx.actions.telemetryOnce) ctx.actions.telemetryOnce("overview_ui:flat_zoom_" + way); },
     });
 
-    // The zoom buttons, top right: −, Reset zoom, + (finger-sized on a touch screen: styles.css .flat-zoom).
+    // The zoom buttons: −, Reset zoom, + (finger-sized on a touch screen: styles.css .flat-zoom), at the end of the
+    // map's own row of buttons, outside the drawing. Laid over the drawing's top right they covered names and receivers
+    // there, which one finger can't move out from under them before the map is zoomed in.
     const zoomBar = document.createElement("div");
     zoomBar.className = "flat-zoom";
-    zoomBar.style.cssText = "position:absolute;top:6px;right:6px;z-index:2;display:flex;gap:4px";
+    zoomBar.style.cssText = "margin-left:auto;display:flex;gap:4px;align-items:center";
     const zoomBtn = (text, title, onclick) => {
       const b = document.createElement("button");
       b.className = "btn inline";
-      b.style.cssText = "font-size:11px;padding:2px 8px;background:#071008cc;color:#94a3b8";
+      b.style.cssText = "font-size:11px;padding:2px 8px;color:#94a3b8";
       b.textContent = text;
       if (title) { b.title = title; b.setAttribute("aria-label", title); }
       b.addEventListener("click", onclick);
@@ -967,7 +986,7 @@ export function floorRooms(model, maps, floorId) {
     });
 
     svgWrap.appendChild(svgDiv);
-    svgWrap.appendChild(zoomBar);
+    filterBar.appendChild(zoomBar);
     outer.appendChild(svgWrap);
 
     return outer;

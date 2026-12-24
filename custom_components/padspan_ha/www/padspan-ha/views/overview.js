@@ -20,7 +20,7 @@ const [
   { t, tn },
   { whosWhereCard },
   { locationHealthLine },
-  { middleOf, placeDevices },
+  { middleOf, placeDevices, atEdge },
   MG,
   PL,
   { switchedOffLines },
@@ -1104,12 +1104,10 @@ export function renderClassic(ctx, opts){
      * decides where the dot is painted, so one distant object cannot dictate
      * the zoom level for everything else.
      */
+    // room_spot.js atEdge: the one outside rule, the Flat map's too.
     const _tetherOutside = (px, py) => {
       if(!_bldgBB || !isFinite(_bldgBB.minX)) return {x:px, y:py, outside:false};
-      const x0=_bldgBB.minX-OUTSIDE_RING_PX, x1=_bldgBB.maxX+OUTSIDE_RING_PX;
-      const y0=_bldgBB.minY-OUTSIDE_RING_PX, y1=_bldgBB.maxY+OUTSIDE_RING_PX;
-      const cx=Math.max(x0, Math.min(x1, px)), cy=Math.max(y0, Math.min(y1, py));
-      return {x:cx, y:cy, outside:(cx!==px || cy!==py)};
+      return atEdge(px, py, [_bldgBB.minX-OUTSIDE_RING_PX, _bldgBB.minY-OUTSIDE_RING_PX, _bldgBB.maxX+OUTSIDE_RING_PX, _bldgBB.maxY+OUTSIDE_RING_PX]);
     };
     const pt  = c=>`${Math.round(c[0])},${Math.round(c[1])}`;
     const pts = cs=>cs.map(pt).join(" ");
@@ -2523,11 +2521,13 @@ export function renderClassic(ctx, opts){
     isoDiv.addEventListener("click", (e) => {
       // The thing drawn on top where the tap landed takes it, on a mouse and a finger alike (marker_groups.js hitOf,
       // the Flat map's rule too): it asked "a receiver here?" before "a device here?".
-      const hit = MG.hitOf(e.target);
+      let hit = MG.hitOf(e.target);
+      // A receiver with no live record opens nothing: the tap goes on to what holds it (its room), as before.
+      const radio = hit && hit.kind === "receiver" && hit.key ? allRadios_live.find(r => r.source === hit.key) : null;
+      if (hit && hit.kind === "receiver" && !radio) hit = MG.hitOf(hit.el.parentNode);
       if (!hit) return;
       if (hit.kind === "group") { _toggleGroup(hit.el); return; }
       if (hit.kind === "receiver") {
-        const radio = hit.key && allRadios_live.find(r => r.source === hit.key);
         if (radio) ctx.actions.showScannerDetail(radio);
         return;
       }
@@ -3359,14 +3359,19 @@ export function renderClassic(ctx, opts){
       // Not within 3 s of a press or a drag (quietMs: panel.js _overviewPolled;
       // Pure Live passes none).
       if (quietMs < 3000 || !shown.parentNode || shown.isConnected === false || Date.now() - drawnAt < 20000) return 0;
-      // Not while something on it has the focus (a slider let go, a box typed
-      // in), as long as it was used in the last 2 minutes: a browser leaves
-      // the focus on what was tapped, and a wall screen tapped once must not
-      // stop showing new devices for good. The panel is in a shadow root, so
-      // its own activeElement, not the document's.
+      // Not while a control on it that holds what is slid or typed has the
+      // focus (a slider let go, a box typed in), as long as it was used in the
+      // last 2 minutes: a browser leaves the focus on what was tapped, and a
+      // wall screen tapped once must not stop showing new devices for good.
+      // Only those: the Flat map's own pan and zoom box takes the focus too
+      // (pan_zoom.js, for its keys; and a device's card gives it back there
+      // when it closes), and holding off for it left the map standing still
+      // for two minutes after every tap or drag. The panel is in a shadow root,
+      // so its own activeElement, not the document's.
       const rootNode = typeof shown.getRootNode === "function" ? shown.getRootNode() : null;
       const focused = (rootNode && rootNode.activeElement) || (typeof document !== "undefined" ? document.activeElement : null);
-      if (quietMs < 120000 && focused && focused !== shown && typeof shown.contains === "function" && shown.contains(focused)) return 0;
+      const holdsInput = !!(focused && typeof focused.matches === "function" && focused.matches("input,select,textarea"));
+      if (quietMs < 120000 && holdsInput && typeof shown.contains === "function" && shown.contains(focused)) return 0;
       drawnAt = Date.now();
       liveSnap = ctx.state.live?.snapshot || null;
       radios = (liveSnap && liveSnap.ble && Array.isArray(liveSnap.ble.radios)) ? liveSnap.ble.radios : [];

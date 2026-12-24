@@ -93,6 +93,16 @@ export function spotIn(mid, stands){
   }
   return first || { x: mid.x, y: mid.y, floor_id: mid.floor_id };
 }
+/** A spot beyond what a map draws, brought to that drawing's edge: box =
+ *  [x0, y0, x1, y1] (the drawn extent, in the drawing's own units). {x, y,
+ *  outside}: outside when it was moved, and the map marks it so (a blue
+ *  ring). The one rule for a device the server places outside the house, on
+ *  the Tilted map (the building's box) and the Flat map (the plans' box), so
+ *  a map never leaves it out or sizes itself round it. */
+export function atEdge(x, y, box){
+  const cx = Math.max(box[0], Math.min(box[2], x)), cy = Math.max(box[1], Math.min(box[3], y));
+  return { x: cx, y: cy, outside: cx !== x || cy !== y };
+}
 /** Where each device stands, by the one rule every map goes by (the
  *  Overview's Tilted and Flat maps): the server's position (x_m, y_m) on the
  *  floor floorOf(o) gives it, else a spot inside its room (spotIn), clear of

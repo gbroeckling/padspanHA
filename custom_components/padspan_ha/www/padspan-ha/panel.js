@@ -1054,7 +1054,7 @@ class PadSpanHaApp extends HTMLElement {
             <button class="status-dot hidden" type="button" data-status-dot="mobile"></button>
             <button class="mobile-topbar-pill" id="mobileDataPill">…</button>
             <button class="mobile-topbar-pill" id="mobileModePill">${esc(t("Advanced"))}</button>
-            <button class="mobile-topbar-pill hidden" id="mobileEmergencyPill" title="${esc(t("Open the alarm list"))}" aria-label="${esc(t("Open the alarm list"))}" style="background:#7f1d1d;border-color:#dc2626;color:#fecaca">🚨 0</button>
+            <button class="mobile-topbar-pill hidden" id="mobileEmergencyPill" title="${esc(t("Open the alarm list"))}" style="background:#7f1d1d;border-color:#dc2626;color:#fecaca">🚨 0</button>
           </div>
           <div class="row desktop-topbar" style="margin-bottom:10px;align-items:center">
             <span class="pill" id="cloudBadge">${esc(t("Cloud disabled"))}</span>

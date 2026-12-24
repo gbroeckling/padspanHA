@@ -148,7 +148,10 @@ await tryCase("pill: every button in the phone's top bar has an action", async (
     if (/data-status-dot=/.test(attrs)) return !/querySelectorAll\('button\[data-status-dot\]'\)\) \{\s*b\.addEventListener\("click"/.test(PANEL);
     return true;
   });
-  check("pill: every button in the phone's top bar has an action", buttons.length >= 5 && !dead.length, { buttons: buttons.length, dead });
+  // The pill's count stays what a screen reader hears: a label would replace it ("🚨 1"); its title says what a tap does.
+  const pill = buttons.find(b => /id="mobileEmergencyPill"/.test(b)) || "";
+  check("pill: every button in the phone's top bar has an action", buttons.length >= 5 && !dead.length && !/aria-label=/.test(pill) && /title=/.test(pill),
+    { buttons: buttons.length, dead, pill });
 });
 
 // ── 2. the Flat map's places ────────────────────────────────────────────────
@@ -165,9 +168,9 @@ const FLAT_OBJS = [
   tag("ibeacon:phone", "Phone", { x_m: 2, y_m: 6.5, floor_id: "main", knn_confidence: 0.8 }), // placed by the server
   tag("ibeacon:up", "Upstairs tag", { x_m: 5, y_m: 1, floor_id: "upper", room: "Loft" }),     // on another floor
 ];
-async function flat(extraState = {}, objs = FLAT_OBJS){
-  const F = makeCtx(objs, FLAT_MODEL, { maps: { list: [FLAT_MAP] }, _2dZoom: 1, _2dPanX: 0, _2dPanY: 0, _2dPxBase: { sx: 1000, sy: 800 }, ...extraState },
-                    { overview_2d_mode: true });
+async function flat(extraState = {}, objs = FLAT_OBJS, settings = {}, model = FLAT_MODEL){
+  const F = makeCtx(objs, model, { maps: { list: [FLAT_MAP] }, _2dZoom: 1, _2dPanX: 0, _2dPanY: 0, _2dPxBase: { sx: 1000, sy: 800 }, ...extraState },
+                    { overview_2d_mode: true, ...settings });
   const { made, out } = await making(() => PV.render2DMap(F.ctx, { renderRoomGrid: () => el("div"), radios: [], sid: (s) => String(s || "").slice(-3) }));
   const svgDiv = made.find(n => (n.innerHTML || "").includes('data-role="flat-objects"'));
   const svg = svgDiv ? svgDiv.innerHTML : "";
@@ -225,6 +228,54 @@ await tryCase("place: a floor drawn from two plans keeps one scale both ways: a 
     across > 0 && Math.abs(across - down) < 0.01 * across, { a, b, c, across, down });
 });
 
+// Radio Map and Signal distortion drawn by a stand-in radio_map.js that marks where the map's transform puts a point:
+// the same transform as the rooms and devices, on one plan and on joined plans.
+const probeRadio = () => ({
+  setUserGainContrast() {}, setFabricWorld() {}, setHatchRange() {}, getMapScanners: () => [],
+  modelFloorHeatmapSVG: (_rm, _mp, w2v) => { const [x, y] = w2v(5, 7.5); return `<circle data-probe="heat" cx="${x}" cy="${y}" r="0"/>`; },
+  floorHeatmapSVG: () => "",
+  floorDistortionSVG: (_c, _rm, _mp, w2v) => { const [x, y] = w2v(5, 7.5); return `<circle data-probe="warp" cx="${x}" cy="${y}" r="0"/>`; },
+});
+const probeAt = (svg, which) => { const m = new RegExp(`data-probe="${which}" cx="(-?[\\d.e-]+)" cy="(-?[\\d.e-]+)"`).exec(svg); return m && [+m[1], +m[2]]; };
+
+await tryCase("place: Radio Map and Signal distortion stand where the map does: one plan and joined plans", async () => {
+  const here = tag("ibeacon:here", "Here", { x_m: 5, y_m: 7.5, floor_id: "main" });
+  const radioOn = { radio_map_enabled: true, distortion_map_enabled: true };
+  const st = (f) => ({ _2dRadioMapMod: probeRadio(), _2dCalPoints: [{ x_m: 1, y_m: 1 }],
+                       _2dFilters: { scanners: true, tagged: true, unknown: false, rooms: true, ...f } });
+  // One plan, 10 m by 8 m: 5 m across, 7.5 m down is 0.5 and 0.9375 of it, where the device's dot is (500, 750 px).
+  const H = await flat(st({ radioMap: true, distortion: false }), [here], radioOn);
+  const W = await flat(st({ radioMap: false, distortion: true }), [here], radioOn);
+  const heat = probeAt(H.svg, "heat"), warp = probeAt(W.svg, "warp"), dot = H.dev("ibeacon:here") && H.dev("ibeacon:here").dot;
+  const one = heat && warp && dot && Math.abs(heat[0] * 1000 - dot[0]) < 0.6 && Math.abs(heat[1] * 800 - dot[1]) < 0.6
+    && Math.abs(warp[0] - heat[0]) < 1e-9 && Math.abs(warp[1] - heat[1]) < 1e-9 && Math.abs(heat[1] - 0.9375) < 1e-6;
+  // Two plans joined (10 m by 20 m): one scale both ways, the probe where a device at the same metres is drawn.
+  const A = { ...FLAT_MAP, id: "m1", room_bounds: {}, receivers: [] }, B = { ...FLAT_MAP, id: "m2", name: "Main 2", room_bounds: {}, receivers: [] };
+  const two = { ...FLAT_MODEL, map_transforms: { m1: { origin_x_m: 0, origin_y_m: 0, scale_x_m: 10, scale_y_m: 8, rotation_rad: 0, shear_rad: 0 },
+                                                 m2: { origin_x_m: 0, origin_y_m: 12, scale_x_m: 10, scale_y_m: 8, rotation_rad: 0, shear_rad: 0 } } };
+  const J = await flat({ ...st({ radioMap: true, distortion: false }), maps: { list: [A, B] }, _2dPxBase: { sx: 1000, sy: 1000 } }, [here], radioOn, two);
+  const jh = probeAt(J.svg, "heat"), jd = J.dev("ibeacon:here") && J.dev("ibeacon:here").dot;
+  const joined = jh && jd && Math.abs(jh[0] * 1000 - jd[0]) < 0.6 && Math.abs(jh[1] * 1000 - jd[1]) < 0.6;
+  check("place: Radio Map and Signal distortion stand where the map does: one plan and joined plans",
+    one && joined, { heat, warp, dot, jh, jd });
+});
+
+await tryCase("place: a device the server puts outside the plans stands at the map's edge, ringed, as on the Tilted map", async () => {
+  const far = tag("ibeacon:far", "Far tag", { x_m: 5, y_m: 38, floor_id: "main" });
+  const stray = { ...tag("ble:stray", ""), user_label: "", name: "", identified: false, x_m: -20, y_m: 4, floor_id: "main" };
+  const F = await flat({ _2dFilters: { scanners: true, tagged: true, unknown: true, rooms: true, radioMap: false, distortion: false } }, [far, stray]);
+  const d = F.dev("ibeacon:far");
+  const ring = d && /<circle cx="[^"]+" cy="[^"]+" r="\d+" fill="none" stroke="#38bdf8"[^>]*><title>Outside the building/.test(d.body);
+  const strayM = /<g data-obj-key="ble:stray"[^>]*>([\s\S]*?)<\/g>/.exec(F.svg);
+  const strayRing = !!strayM && /stroke="#38bdf8"/.test(strayM[1]);
+  const strayX = strayM && +(/<circle cx="([\d.]+)" cy="[\d.]+" r="0.0056"/.exec(strayM[1]) || [])[1];
+  const ov = readFileSync(join(WWW, "views", "overview.js"), "utf8");
+  check("place: a device the server puts outside the plans stands at the map's edge, ringed, as on the Tilted map",
+    d && d.dot && Math.abs(d.dot[0] - 500) < 0.6 && d.dot[1] > 780 && d.dot[1] < 800 && ring && strayRing && strayX > 0 && strayX < 0.05
+    && /return atEdge\(px, py, \[_bldgBB\.minX-OUTSIDE_RING_PX/.test(ov),
+    { dot: d && d.dot, ring, strayRing, strayX });
+});
+
 // ── 3. the Flat map's zoom ──────────────────────────────────────────────────
 const btnBy = (root, pred) => all(root).find(n => n.localName === "button" && pred(n));
 
@@ -255,9 +306,10 @@ await tryCase("zoom: two fingers pinch the Flat map, then one finger moves it; c
 
 await tryCase("zoom: the minus and plus buttons zoom by tap, finger-sized on a touch screen; Reset zoom goes back; the wheel too; counted", async () => {
   const F = await flat();
-  const plus = btnBy(F.wrap, n => n.getAttribute("aria-label") === "Zoom in" && textOf(n) === "+");
-  const minus = btnBy(F.wrap, n => n.getAttribute("aria-label") === "Zoom out" && textOf(n) === "−");
-  const reset = btnBy(F.wrap, n => textOf(n) === "Reset zoom");
+  const made = { _all: () => F.made };
+  const plus = btnBy(made, n => n.getAttribute("aria-label") === "Zoom in" && textOf(n) === "+");
+  const minus = btnBy(made, n => n.getAttribute("aria-label") === "Zoom out" && textOf(n) === "−");
+  const reset = btnBy(made, n => textOf(n) === "Reset zoom");
   plus.click(); plus.click();
   const zIn = F.state._2dZoom;
   minus.click();
@@ -267,11 +319,14 @@ await tryCase("zoom: the minus and plus buttons zoom by tap, finger-sized on a t
   F.wrap.dispatchEvent({ type: "wheel", deltaY: -1, clientX: 50, clientY: 50, preventDefault() {} });
   const css = readFileSync(join(WWW, "styles.css"), "utf8");
   const bar = plus.parentNode;
+  // Outside the drawing, in the map's own row of buttons (with "Tilted map"): over the drawing they covered names.
+  const row = bar.parentNode;
+  const outside = !F.wrap.contains(bar) && all(row).some(n => n.localName === "button" && /Tilted map/.test(textOf(n)));
   check("zoom: the minus and plus buttons zoom by tap, finger-sized on a touch screen; Reset zoom goes back; the wheel too; counted",
-    Math.abs(zIn - 1.5625) < 1e-9 && Math.abs(zOut - 1.25) < 1e-9 && zReset === 1 && F.state._2dZoom > 1
+    outside && Math.abs(zIn - 1.5625) < 1e-9 && Math.abs(zOut - 1.25) < 1e-9 && zReset === 1 && F.state._2dZoom > 1
     && bar.classList.contains("flat-zoom") && /@media \(any-pointer:coarse\)\{\.flat-zoom \.btn\{min-height:44px;min-width:44px/.test(css)
     && F.said.includes("overview_ui:flat_zoom_button") && F.said.includes("overview_ui:flat_zoom_wheel"),
-    { zIn, zOut, zReset, wheel: F.state._2dZoom, said: F.said });
+    { outside, zIn, zOut, zReset, wheel: F.state._2dZoom, said: F.said });
 });
 
 await tryCase("zoom: the Flat map drawn again keeps its zoom", async () => {
@@ -322,6 +377,36 @@ await tryCase("hit: a pin's name on the Tilted map is a box that takes a tap; a 
   if (T.host) T.host.dispatchEvent({ type: "click", target: box, preventDefault() {}, stopPropagation() {} });
   check("hit: a pin's name on the Tilted map is a box that takes a tap; a tap on it opens the device",
     boxed && T.shown.join() === "ibeacon:keys", { body: m && m[1].slice(0, 400), shown: T.shown });
+});
+
+await tryCase("hit: a drag on the Flat map that ends on a device opens nothing; a press without a move still does", async () => {
+  const winL = {}, realAdd = globalThis.addEventListener;
+  globalThis.addEventListener = (type, f) => { (winL[type] = winL[type] || []).push(f); };
+  let F;
+  try { F = await flat(); } finally { globalThis.addEventListener = realAdd; }
+  const g = document.createElementNS("http://www.w3.org/2000/svg", "g"); g.setAttribute("data-obj-key", "ibeacon:keys");
+  const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle"); g.appendChild(dot);
+  const press = (x, y) => F.wrap.dispatchEvent({ type: "mousedown", button: 0, target: F.wrap, clientX: x, clientY: y, preventDefault() {} });
+  const winEv = (type, x, y) => (winL[type] || []).forEach(f => f({ clientX: x, clientY: y }));
+  press(100, 100); winEv("mousemove", 160, 130); winEv("mouseup", 160, 130);
+  F.svgDiv.dispatchEvent({ type: "click", target: dot, preventDefault() {}, stopPropagation() {} });
+  const afterDrag = F.shown.length;
+  press(300, 300); winEv("mouseup", 300, 300);
+  F.svgDiv.dispatchEvent({ type: "click", target: dot, preventDefault() {}, stopPropagation() {} });
+  check("hit: a drag on the Flat map that ends on a device opens nothing; a press without a move still does",
+    afterDrag === 0 && F.shown.join() === "ibeacon:keys" && F.state._2dPanX === 60, { afterDrag, shown: F.shown, pan: F.state._2dPanX });
+});
+
+await tryCase("hit: on the Tilted map a tap on a receiver with no live record goes on to its room", async () => {
+  const T = await tilted();
+  const room = document.createElementNS("http://www.w3.org/2000/svg", "g"); room.setAttribute("data-room", "Ell");
+  const rx = document.createElementNS("http://www.w3.org/2000/svg", "g"); rx.setAttribute("data-scanner-src", "aa:bb:cc:dd:ee:ff");
+  const ring = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+  room.appendChild(rx); rx.appendChild(ring);
+  const before = T.state._overviewIsoFocusIdx;
+  T.host.dispatchEvent({ type: "click", target: ring, preventDefault() {}, stopPropagation() {} });
+  check("hit: on the Tilted map a tap on a receiver with no live record goes on to its room",
+    before === 0 && T.state._overviewIsoFocusIdx === 1 && !T.scanners.length, { before, after: T.state._overviewIsoFocusIdx });
 });
 
 // ── 5. Live Tracker's own map ───────────────────────────────────────────────
