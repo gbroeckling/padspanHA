@@ -21,8 +21,8 @@
 //   size    a screen twice and a half as wide: all four on their own
 //   steady  what the map drew last time (ctx.state._ovMarkMemo): a pair that was one chip stays one a little apart
 //   zoomed  in a host that zooms the map itself (Pure Live), the markers are laid out for the size they show at
-// The Flat map (plan_viewer.js), the real render, five tagged devices in one room (it fans them round the room's
-// middle):
+// The Flat map (plan_viewer.js), the real render, five tagged devices known only by their room, on a plan 12 m across
+// with its scale (they stand where room_spot.js placeDevices puts them, as on the Tilted map):
 //   flat apart  at a desktop size and on a phone zoomed out to half, five dots, five names, none on another (they
 //               were one list of five)
 //   flat chip   on a map so small their dots are on top of each other: one chip naming the first and how many more;
@@ -30,9 +30,9 @@
 //   flat zoom   a wheel zooms it in: laid out again for the size it shows at, the chip parting into five; one watch
 //               on the map's box (not on each drawing in it) lays a new drawing out when the box is sized; what the
 //               map drew at one size holds nothing together at another (its memo goes by how wide it shows)
-//   flat tap    a tap on the chip opens it and shuts it; the drag box holds the pointer only once it moves (held
-//               from the press, Chrome sent every tap to the box and none reached a device or a chip); a mouse let go
-//               where the box never heard it ends the drag at its next move
+//   flat tap    a tap on the chip opens it and shuts it, a tap on a device opens its details; nothing on the map holds
+//               the pointer (held, Chrome sent a tap to the box and none reached a device or a chip): the drag is
+//               pan_zoom.js's, run in tests/js/pan_zoom_touch.mjs
 // The rule itself (marker_groups.js): dots that overlap by more than half are a group, a chain is one, apart ones are
 // not; a chip bigger than a dot takes in a dot whose middle it covers; present before away; a badge under a dot only
 // where it is clear; a name inside the map's edges, and where it stood last time while that is clear.
@@ -83,6 +83,9 @@ const hit = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
 const AWAY_KINDS = ["ble", "ibeacon", "private_ble"];
 
 /** A context for the Overview: these objects, these followed, this house; every element hostW wide. */
+/** What a tap lands on, as the maps' one hit rule (marker_groups.js hitOf) reads it: an element with that attribute. */
+const tapped = (attr, value) => ({ getAttribute: (a) => (a === attr ? value : null), hasAttribute: (a) => a === attr, parentNode: null });
+
 function makeCtx(objects, followed, model, extraState = {}, settings = {}){
   const F = new Set(followed);
   const state = {
@@ -192,7 +195,7 @@ await tryCase("spot: the phone and the box 5 cm apart are one chip of 2 that nam
 await tryCase("open: a tap opens the chip, both drawn round it with their names and lines back; a tap again shuts it", async () => {
   const first = await tilted(OFFICE_OBJS, OFFICE_OBJS.map(o => o.key), OFFICE);
   // The map's own click handler, with the chip as what was tapped.
-  const chip = { getAttribute: (a) => (a === "data-group-key" ? GKEY : null), closest: (sel) => (sel === "[data-group-key]" ? chip : null) };
+  const chip = tapped("data-group-key", GKEY);
   first.host.dispatchEvent({ type: "click", target: chip, preventDefault() {}, stopPropagation() {} });
   const openedByTap = first.state._ovOpenGroups instanceof Set && first.state._ovOpenGroups.has(GKEY);
   const { svg } = await tilted(OFFICE_OBJS, OFFICE_OBJS.map(o => o.key), OFFICE, 800, { _ovOpenGroups: first.state._ovOpenGroups });
@@ -292,17 +295,19 @@ await tryCase("zoomed: in a host that zooms the map itself (Pure Live), the mark
 });
 
 // ── the Flat map ────────────────────────────────────────────────────────────
-// One plan, 1000 x 800, a living room on most of it, five tagged devices in it: the Flat map has no spot for a
-// device but its room, and fans them round the room's middle.
+// One plan, 1000 x 800, 12 m across with its scale, a living room on most of it, five tagged devices known only by it:
+// each its own spot in the room (room_spot.js placeDevices: the middle, then stepping out round it, 0.6 m and more apart).
 const FLAT_MAP = { id: "m1", name: "Main", floor_id: "main", image: { width: 1000, height: 800 },
                    room_bounds: { "Living Room": { type: "poly", points: [[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]] } }, receivers: [] };
-const FIVE = [...TAGS, tagObj("ibeacon:lidar", "LiDAR iPhone", -0.4, -0.16)];
+const FLAT_MODEL = { floors: [{ id: "main", name: "Main", level: 0 }], world_gauge: { m_per_unit: 1 },
+                     map_transforms: { m1: { origin_x_m: -2, origin_y_m: -8, scale_x_m: 12, scale_y_m: 9.6, rotation_rad: 0, shear_rad: 0 } } };
+const FIVE = [...TAGS, tagObj("ibeacon:lidar", "LiDAR iPhone", -0.4, -0.16)].map(({ x_m, y_m, ...o }) => o);
 const FIVE_KEY = MG.groupKey(FIVE.map(o => o.key));
 
 /** The Flat map drawn for real at sx screen pixels across one plan (its zoom z), and its parts; memo: what it drew
  *  last time, when it is handed one. */
 function flat(sx, z = 1, open = null, memo = null){
-  const { ctx, state, shown } = makeCtx(FIVE, [], { floors: [{ id: "main", name: "Main", level: 0 }] },
+  const { ctx, state, shown } = makeCtx(FIVE, [], FLAT_MODEL,
     { maps: { list: [FLAT_MAP] }, _2dZoom: z, _2dPanX: 0, _2dPanY: 0, _2dPxBase: { sx, sy: sx * 0.8 }, ...(open ? { _2dOpenGroups: open } : {}),
       ...(memo ? { _2dMarkMemo: memo } : {}) },
     { overview_2d_mode: true });
@@ -346,12 +351,12 @@ await tryCase("flat apart: five devices in one room at a desktop size: five dots
 });
 
 await tryCase("flat chip: on a map so small their dots are on top of each other: one chip naming the first and four more; opened, five round it, named", async () => {
-  const shut = flat(240, 0.5), open = flat(240, 0.5, new Set([FIVE_KEY]));
+  const shut = flat(160, 0.5), open = flat(160, 0.5, new Set([FIVE_KEY]));
   const ds = FIVE.map(o => open.dev(o.key));
   const round = ds.every(d => d && d.dot && d.name && d.leg)
     && ds.every((a, i) => ds.every((b, j) => j <= i || Math.hypot(a.dot[0] - b.dot[0], a.dot[1] - b.dot[1]) >= 16));
   // The same dot on the screen at any zoom: drawn in pixels (r 8) under one transform into the plan's units.
-  const steady = shut.scale && Math.abs(shut.scale[0] - 1 / 120) < 1e-6 && flat(1000).scale && Math.abs(flat(1000).scale[0] - 1 / 1000) < 1e-6;
+  const steady = shut.scale && Math.abs(shut.scale[0] - 1 / 80) < 1e-6 && flat(1000).scale && Math.abs(flat(1000).scale[0] - 1 / 1000) < 1e-6;
   const said = unesc((/<text data-group-name="[^"]+"[^>]*>([^<]*)<\/text>/.exec(shut.layer) || [])[1] || "");
   check("flat chip: on a map so small their dots are on top of each other: one chip naming the first and four more; opened, five round it, named",
     shut.chips.length === 1 && shut.chips[0].n === 5 && shut.chips[0].key === FIVE_KEY && FIVE.every(o => !shut.dev(o.key))
@@ -361,10 +366,10 @@ await tryCase("flat chip: on a map so small their dots are on top of each other:
 });
 
 await tryCase("flat zoom: a wheel zooms the Flat map in; laid out again for the size it shows at, the chip parts into five", async () => {
-  const F = flat(240, 0.5);
-  // The map on the screen: its svg as wide as the plan's 240 pixels at the zoom it is at; its devices' layer.
+  const F = flat(160, 0.5);
+  // The map on the screen: its svg as wide as the plan's 160 pixels at the zoom it is at; its devices' layer.
   const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg"), layer = document.createElementNS(NS, "g");
-  svg.getBoundingClientRect = () => { const z = F.state._2dZoom; return { x: 0, y: 0, left: 0, top: 0, width: 240 * z, height: 192 * z, right: 240 * z, bottom: 192 * z }; };
+  svg.getBoundingClientRect = () => { const z = F.state._2dZoom; return { x: 0, y: 0, left: 0, top: 0, width: 160 * z, height: 128 * z, right: 160 * z, bottom: 128 * z }; };
   layer.innerHTML = F.layer;
   const qs = F.svgDiv.querySelector.bind(F.svgDiv);
   F.svgDiv.querySelector = (sel) => (sel === "svg" ? svg : sel === 'g[data-role="flat-objects"]' ? layer : qs(sel));
@@ -372,11 +377,11 @@ await tryCase("flat zoom: a wheel zooms the Flat map in; laid out again for the 
   const before = (layer.innerHTML.match(/data-group="5"/g) || []).length;
   for (let i = 0; i < 8; i++) F.wrap.dispatchEvent({ type: "wheel", deltaY: -1, clientX: 50, clientY: 50, preventDefault() {} });
   await flush();
-  const z = F.state._2dZoom, sx = 240 * z;
+  const z = F.state._2dZoom, sx = 160 * z;
   const after = layer.innerHTML, scale = /scale\(([\d.e-]+) ([\d.e-]+)\)/.exec(layer.getAttribute("transform") || "");
   check("flat zoom: a wheel zooms the Flat map in; laid out again for the size it shows at, the chip parts into five",
     before === 1 && z > 1 && !/data-group=/.test(after) && FIVE.every(o => after.includes(`data-obj-key="${o.key}"`))
-    && scale && Math.abs(+scale[1] - 1 / sx) < 1e-9 && Math.abs(+scale[2] - 1 / (192 * z)) < 1e-9 && Math.abs(F.state._2dPxBase.sx - 240) < 1e-9,
+    && scale && Math.abs(+scale[1] - 1 / sx) < 1e-9 && Math.abs(+scale[2] - 1 / (128 * z)) < 1e-9 && Math.abs(F.state._2dPxBase.sx - 160) < 1e-9,
     { before, z, scale: scale && [scale[1], scale[2]], layer: after.slice(0, 200) });
 });
 
@@ -384,10 +389,10 @@ await tryCase("flat zoom: one watch on the map's box lays out each new drawing i
   const seen = [], RO = globalThis.ResizeObserver;
   globalThis.ResizeObserver = class { constructor(fn) { this.fn = fn; seen.push(this); } observe(el) { this.el = el; } disconnect() { this.off = true; } };
   try {
-    // 120 pixels across: one chip of five. The map on the screen that wide; its devices' layer as drawn.
-    const F = flat(240, 0.5);
+    // 80 pixels across: one chip of five. The map on the screen that wide; its devices' layer as drawn.
+    const F = flat(160, 0.5);
     const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg");
-    let w = 120, layer = document.createElementNS(NS, "g");
+    let w = 80, layer = document.createElementNS(NS, "g");
     svg.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, width: w, height: w * 0.8, right: w, bottom: w * 0.8 });
     layer.innerHTML = F.layer;
     const qs = F.svgDiv.querySelector.bind(F.svgDiv);
@@ -409,10 +414,10 @@ await tryCase("flat zoom: one watch on the map's box lays out each new drawing i
 });
 
 await tryCase("flat zoom: what the map drew at one size holds nothing together at another", async () => {
-  // 120 pixels across, the five are one chip; 180, five dots. Drawn at 120 first with the map's memory, the 180 one is
+  // 80 pixels across, the five are one chip; 180, five dots. Drawn at 80 first with the map's memory, the 180 one is
   // the same as one with no memory: the memo goes by how wide the map shows (it lays out in screen pixels, px 1 at
   // every size), where it held four of them together.
-  const memo = {}, small = flat(120, 1, null, memo), wide = flat(180, 1, null, memo), fresh = flat(180);
+  const memo = {}, small = flat(80, 1, null, memo), wide = flat(180, 1, null, memo), fresh = flat(180);
   const dots = (F) => FIVE.filter(o => F.dev(o.key) && F.dev(o.key).dot).length;
   check("flat zoom: what the map drew at one size holds nothing together at another",
     small.chips.length === 1 && small.chips[0].n === 5 && wide.chips.length === 0 && fresh.chips.length === 0
@@ -420,38 +425,24 @@ await tryCase("flat zoom: what the map drew at one size holds nothing together a
     { small: small.chips, wide: wide.chips, fresh: fresh.chips, size: memo.size });
 });
 
-await tryCase("flat tap: a tap opens the chip and shuts it; the drag box holds the pointer only once it moves", async () => {
+await tryCase("flat tap: a tap opens the chip and shuts it, a tap on a device its details; nothing holds the pointer", async () => {
   const F = flat(396, 0.5);
-  const chip = { getAttribute: (a) => (a === "data-group-key" ? FIVE_KEY : null), closest: (sel) => (sel === "[data-group-key]" ? chip : null) };
+  const held = [];
+  F.wrap.setPointerCapture = (id) => held.push(id);
+  F.svgDiv.setPointerCapture = (id) => held.push(id);
+  // A press and a little move on the map, as a finger's tap: nothing takes the pointer away from what is under it.
+  for (const type of ["pointerdown", "pointermove", "pointermove"])
+    F.wrap.dispatchEvent({ type, button: 0, pointerId: 7, clientX: 100, clientY: 100, preventDefault() {} });
+  const chip = tapped("data-group-key", FIVE_KEY);
   F.svgDiv.dispatchEvent({ type: "click", target: chip, preventDefault() {}, stopPropagation() {} });
   const opened = F.state._2dOpenGroups.has(FIVE_KEY);
   F.svgDiv.dispatchEvent({ type: "click", target: chip, preventDefault() {}, stopPropagation() {} });
   const shut = !F.state._2dOpenGroups.has(FIVE_KEY);
   // A device tapped: its details (nothing held the click away from it).
-  const dot = { getAttribute: (a) => (a === "data-obj-key" ? "ibeacon:robovac" : null), closest: (sel) => (sel === "[data-obj-key]" ? dot : null) };
+  const dot = tapped("data-obj-key", "ibeacon:robovac");
   F.svgDiv.dispatchEvent({ type: "click", target: dot, preventDefault() {}, stopPropagation() {} });
-  const held = [];
-  F.wrap.setPointerCapture = (id) => held.push(id);
-  const ev = (type, x, y) => F.wrap.dispatchEvent({ type, button: 0, pointerId: 7, clientX: x, clientY: y, preventDefault() {} });
-  ev("pointerdown", 100, 100);
-  const onPress = held.length;
-  ev("pointermove", 101, 101);
-  const onJitter = held.length;
-  ev("pointermove", 120, 100);
-  check("flat tap: a tap opens the chip and shuts it; the drag box holds the pointer only once it moves",
-    opened && shut && F.shown.includes("ibeacon:robovac") && onPress === 0 && onJitter === 0 && held.length === 1 && held[0] === 7,
-    { opened, shut, shown: F.shown, onPress, onJitter, held });
-  // A mouse pressed on the map and let go where the box never heard it: at its next move no button is down, and the
-  // map stays where it is instead of following the mouse.
-  const mouse = (type, x, buttons) => F.wrap.dispatchEvent({ type, button: 0, buttons, pointerType: "mouse", pointerId: 8, clientX: x, clientY: 300, preventDefault() {} });
-  const from = F.state._2dPanX;
-  mouse("pointerdown", 300, 1);
-  mouse("pointermove", 340, 1);
-  const panned = F.state._2dPanX;
-  mouse("pointermove", 420, 0);
-  mouse("pointermove", 500, 0);
-  check("flat tap: a mouse let go where the box never heard it ends the drag at its next move",
-    panned - from === 40 && F.state._2dPanX === panned, { from, panned, after: F.state._2dPanX });
+  check("flat tap: a tap opens the chip and shuts it, a tap on a device its details; nothing holds the pointer",
+    opened && shut && F.shown.includes("ibeacon:robovac") && held.length === 0, { opened, shut, shown: F.shown, held });
 });
 
 // ── the rule itself ─────────────────────────────────────────────────────────

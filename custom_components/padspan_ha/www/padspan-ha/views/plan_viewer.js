@@ -27,8 +27,12 @@ const { deviceName } = await import(`./device_name.js${new URL(import.meta.url).
 const MG = await import(`./marker_groups.js${new URL(import.meta.url).search}`);
 // Its words in the panel's language (views/i18n.js; English is the key).
 const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`);
-const { mapXform, fabricWorldRooms, worldGauge, mapFracToMetres, metresToMapFrac } =
+const { mapXform, fabricWorldRooms, worldGauge, metresToWorld, mapFracToMetres, metresToMapFrac } =
   await import(`./stack_transform.js${new URL(import.meta.url).search}`);
+// Where a device stands: the one rule every map goes by (room_spot.js placeDevices, the Tilted map's too).
+const { middleOf, placeDevices } = await import(`./room_spot.js${new URL(import.meta.url).search}`);
+// Zoom and pan: the panel's one helper (pan_zoom.js): wheel, drag, pinch, double-tap, keys, and the buttons below.
+const { attachPanZoom } = await import(`./pan_zoom.js${new URL(import.meta.url).search}`);
 // Reduce motion: the panel's one check (iso_motion.js).
 const { prefersStill } = await import(`./iso_motion.js${new URL(import.meta.url).search}`);
 
@@ -156,8 +160,10 @@ export function floorRooms(model, maps, floorId) {
     wBB.minX -= wPad; wBB.minY -= wPad; wBB.maxX += wPad; wBB.maxY += wPad;
     const wW = wBB.maxX - wBB.minX;
     const wH = wBB.maxY - wBB.minY;
-    // World → view normalized (0-1)
-    const w2v = (wx, wy) => [(wx - wBB.minX) / wW, (wy - wBB.minY) / wH];
+    // World → view: one scale both ways (the stitched drawing's viewBox is 1 wide and wH / wW tall, vAspect below). Down
+    // was divided by the height, so every room, receiver and device stood squashed into the drawing's top part, a
+    // metre down drawn shorter than a metre across, and the box's lower part stayed empty.
+    const w2v = (wx, wy) => [(wx - wBB.minX) / wW, (wy - wBB.minY) / wW];
     // Is this a stitched multi-map view?
     const isStitched = renderMaps.length > 1;
 
@@ -253,6 +259,46 @@ export function floorRooms(model, maps, floorId) {
       : null;
     const _fabricPt2d = (wx, wy) => isStitched ? w2v(wx, wy) : (_activeInv2d(wx, wy) || [0.5, 0.5]);
 
+    // ── Metres on this map ──
+    // Metres -> the drawing: through the world gauge into the world frame the rooms are drawn in (_fabricPt2d). Only
+    // where the house has a gauge and this map a placement (else there are no metres to draw in).
+    const _flFloor = String(activeFloorId || "main");
+    const _gauge2d = worldGauge(ctx.state.model);
+    const _k2d = _gauge2d ? metresToWorld(_gauge2d) : 0;
+    const _metric = !!_k2d && (isStitched ? renderMaps.some(m => _mapPts[m.id]) : !!_activeXf2d);
+    const _mToView = (x, y) => _fabricPt2d(x * _k2d, y * _k2d);
+    const _geoM = (ctx.state.model && ctx.state.model.room_geometry_m) || {};
+    /** This floor's rooms' middles in metres (room_spot.js middleOf), for placeDevices: the rooms drawn here, the
+     *  house's own (room_geometry_m) and, with none on this floor, those traced on its plans (floorRooms). */
+    const _roomMidsM = () => {
+      const fabricHere = !!(_fabricRooms2d && _fabricRooms2d.length), out = {};
+      for (const [room, g] of Object.entries(floorRooms(ctx.state.model, maps_list, _flFloor))) {
+        if (!g || String(g.floor_id || "main") !== _flFloor || (fabricHere && !Object.prototype.hasOwnProperty.call(_geoM, room))) continue;
+        if (g.type === "circle") { out[room] = { x: Number(g.cx_m) || 0, y: Number(g.cy_m) || 0, floor_id: _flFloor, pts: null }; continue; }
+        const m = middleOf(g.points_m);
+        if (m) out[room] = { x: m[0], y: m[1], floor_id: _flFloor, pts: g.points_m };
+      }
+      return out;
+    };
+    /** The floor a device's position is on: its own, else its room's. */
+    const _floorOf = (o) => {
+      if (o.floor_id) return String(o.floor_id);
+      const g = o.room && Object.prototype.hasOwnProperty.call(_geoM, o.room) ? _geoM[o.room] : null;
+      return g ? String(g.floor_id || "main") : undefined;
+    };
+    /** No metres: each drawn room's middle on the drawing (its plan's traced outline). */
+    const _roomMidsView = () => {
+      const out = {};
+      for (const m of renderMaps) {
+        for (const [room, b] of Object.entries(m.room_bounds || {})) {
+          if (out[room] || !b || !Array.isArray(b.points) || b.points.length < 3) continue;   // first map wins
+          const mid = middleOf(b.points);
+          if (mid) out[room] = _pt(m, mid[0], mid[1]);
+        }
+      }
+      return out;
+    };
+
     // ── The named devices, at their size on the screen ──
     // One device's marker never hides another's (the owner, 2026-12-14: "One beacon should never hide another, put
     // both in the label"), and one a step from another keeps its own spot (2026-12-22: "In a large room with lots of
@@ -327,6 +373,10 @@ export function floorRooms(model, maps, floorId) {
         }
         if (n) {
           if (n.leader) g += line(n.leader, col, ` data-name-leader="${_esc(m.key)}"`);
+          // The name's whole box takes a tap (MG.hitBox), not only its letters: a tap between them fell through to a
+          // receiver under it.
+          const nb = nameBox(lblOf(m));
+          g += MG.hitBox(n.x, n.y, nb.hw, nb.hh);
           g += `<text x="${f1(n.x)}" y="${f1(n.y + fpx * 0.35)}" text-anchor="middle" fill="${col}" font-size="${fpx}" font-weight="600"`+
             `${m.isFollowed ? "" : ' opacity="0.85"'}>${_esc(lblOf(m))}</text>`;
         }
@@ -343,6 +393,8 @@ export function floorRooms(model, maps, floorId) {
           `aria-label="${_esc(say)}" style="cursor:pointer"><title>${_esc(say)}</title>`;
         if (n) {
           if (n.leader) g += line(n.leader, clr, ` data-name-leader="${_esc(c.key)}"`);
+          const nb = nameBox(n.text);
+          g += MG.hitBox(n.x, n.y, nb.hw, nb.hh);
           g += `<text data-group-name="${_esc(c.key)}" x="${f1(n.x)}" y="${f1(n.y + fpx * 0.35)}" text-anchor="middle" fill="${clr}" `+
             `font-size="${fpx}" font-weight="600"${away ? ' opacity="0.55"' : ""}>${_esc(n.text)}</text>`;
         }
@@ -478,56 +530,40 @@ export function floorRooms(model, maps, floorId) {
         }
       }
 
-      // ── Objects positioned on floor maps ─────────────────────────────────
-      const roomCentroids = {};
-      if (_fabricRooms2d && _fabricRooms2d.length) {
-        for (const [room, fr] of _fabricRooms2d) {
-          const vpts = fr.pts.map(([wx, wy]) => _fabricPt2d(wx, wy));
-          roomCentroids[room] = {
-            x: vpts.reduce((a, p) => a + p[0], 0) / vpts.length,
-            y: vpts.reduce((a, p) => a + p[1], 0) / vpts.length,
-          };
-        }
-      } else {
-      for (const m of renderMaps) {
-        for (const [room, b] of Object.entries(m.room_bounds || {})) {
-          if (!b || !b.points || b.points.length < 3) continue;
-          if (roomCentroids[room]) continue; // first map wins
-          const cx = b.points.reduce((a, p) => a + p[0], 0) / b.points.length;
-          const cy = b.points.reduce((a, p) => a + p[1], 0) / b.points.length;
-          const [vx, vy] = _pt(m, cx, cy);
-          roomCentroids[room] = { x: vx, y: vy };
-        }
-      }
-      }
-
-      const _roomObjIdx = {};
-      const _flatMarks = [];
+      // ── Where each device stands ─────────────────────────────────────────
+      // The one rule every map goes by (room_spot.js placeDevices, as the Tilted map, the Atlas and Live Aboard): the
+      // server's position, in metres, where it has one on this floor; else its own spot inside its room (the first at
+      // the room's middle, the next stepping out round it, clear of every device with a position and of each other).
+      // Every device used to stand on a made-up spiral round the mean of its room's corners, never at its position,
+      // and that mean can fall outside an L-shaped room. A house with no scale has no metres (no world gauge): there a
+      // device known by its room stands at the room's middle, and marker_groups.js makes those one chip.
+      const cands = [];
       for (const o of objects) {
         const isTagged = !!(o.user_label || o.identified);
-        const isFollowed = ctx.actions.followedHas && (ctx.actions.followedHas(o.address || "") || ctx.actions.followedHas(o.key || ""));
+        const isFollowed = !!(ctx.actions.followedHas && (ctx.actions.followedHas(o.address || "") || ctx.actions.followedHas(o.key || "")));
         if (!F.tagged && isTagged && !isFollowed) continue;
         if (!F.unknown && !isTagged && !isFollowed) continue;
         if (_quietMode && !isTagged && !isFollowed) continue;
+        cands.push({ o, isTagged, isFollowed });
+      }
+      const placedAt = new Map();
+      if (_metric) {
+        const P = placeDevices(cands.map(c => c.o), _roomMidsM(), _floorOf);
+        for (const [o, at] of P) if (at.floor_id === _flFloor) placedAt.set(o, { xy: _mToView(at.x, at.y), by: at.by });
+      } else {
+        const mids = _roomMidsView();
+        for (const c of cands) if (c.o.room && mids[c.o.room]) placedAt.set(c.o, { xy: mids[c.o.room], by: "room" });
+      }
+      // The opt-in report, once a page load each: a device placed by its position, one placed by its room.
+      if (ctx.state.dataMode === "live" && ctx.actions.telemetryOnce) {
+        for (const by of new Set([...placedAt.values()].map(v => v.by))) ctx.actions.telemetryOnce("overview_ui:flat_place_" + by);
+      }
 
-        let px, py;
-        // Positions are metres; this flat view falls back to room centroids.
-        if (o.room && roomCentroids[o.room]) {
-          const c = roomCentroids[o.room];
-          const idx = (_roomObjIdx[o.room] || 0);
-          _roomObjIdx[o.room] = idx + 1;
-          // No real per-object position exists in this flat view, so objects sharing
-          // a room's centroid are fanned out on a deliberate near-golden-angle spiral
-          // (2.4 rad ~= 137.5°) rather than stacking on one point. 0.3 sets how fast
-          // the spiral widens per object; the *3 cap bounds how far it can grow.
-          const angle = idx * 2.4;
-          const spread = 0.04;
-          px = c.x + Math.cos(angle) * Math.min(spread * (1 + idx * 0.3), spread * 3);
-          py = c.y + Math.sin(angle) * Math.min(spread * (1 + idx * 0.3), spread * 3);
-        } else {
-          continue;
-        }
-
+      const _flatMarks = [];
+      for (const { o, isTagged, isFollowed } of cands) {
+        const at = placedAt.get(o);
+        if (!at) continue;
+        const [px, py] = at.xy;
         // Placed first, drawn after (below).
         const name = deviceName(o, "");
         const isAway = !!(ctx.helpers.isAway && ctx.helpers.awayTimeoutS
@@ -841,7 +877,8 @@ export function floorRooms(model, maps, floorId) {
 
     // SVG container with zoom/pan
     const svgWrap = document.createElement("div");
-    svgWrap.style.cssText = "position:relative;overflow:hidden;border-radius:8px;background:#071008;cursor:grab;touch-action:none;width:100%";
+    svgWrap.setAttribute("data-flat-map", "");
+    svgWrap.style.cssText = "position:relative;overflow:hidden;border-radius:8px;background:#071008;cursor:grab;width:100%";
     // Compute aspect-ratio container height: fill width, maintain aspect ratio
     const aspectPct = isStitched
       ? (wH / wW * 100).toFixed(2)
@@ -857,80 +894,43 @@ export function floorRooms(model, maps, floorId) {
     if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => _relayout());
     MG.onResize(svgDiv, _relayoutOnSize);
 
-    // Zoom/pan logic
-    let zoom = ctx.state._2dZoom;
-    let panX = ctx.state._2dPanX;
-    let panY = ctx.state._2dPanY;
-    let dragging = false, captured = false, dragStartX = 0, dragStartY = 0, panStartX = 0, panStartY = 0;
+    // Zoom and pan: pan_zoom.js, as Mapping and Calibration (wheel to the pointer, drag, pinch, double-tap or 0 to
+    // reset, arrows and + / -), kept from one drawing to the next (the poll draws this map again). It followed one
+    // pointer only, zoomed by wheel alone and held every touch (touch-action none), so a phone could neither pinch it
+    // nor scroll the page past it. Here one finger scrolls the page until the map is zoomed in (pageScroll), then
+    // moves the map; two fingers always pinch; − and + do it by tap.
+    const pz = attachPanZoom(svgWrap, svgDiv, {
+      slot: "overview-flat", pageScroll: true, minScale: 0.5, maxScale: 8,
+      initial: { scale: ctx.state._2dZoom, tx: ctx.state._2dPanX, ty: ctx.state._2dPanY },
+      onChange: (st) => {
+        ctx.state._2dZoom = st.scale; ctx.state._2dPanX = st.tx; ctx.state._2dPanY = st.ty;
+        _relayoutSoon();
+      },
+      // The opt-in report, once a page load each: how the Flat map was zoomed (wheel, pinch, keys, button).
+      onZoom: (way) => { if (ctx.actions.telemetryOnce) ctx.actions.telemetryOnce("overview_ui:flat_zoom_" + way); },
+    });
 
-    const applyTransform = () => {
-      svgDiv.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
+    // The zoom buttons, top right: −, Reset zoom, + (finger-sized on a touch screen: styles.css .flat-zoom).
+    const zoomBar = document.createElement("div");
+    zoomBar.className = "flat-zoom";
+    zoomBar.style.cssText = "position:absolute;top:6px;right:6px;z-index:2;display:flex;gap:4px";
+    const zoomBtn = (text, title, onclick) => {
+      const b = document.createElement("button");
+      b.className = "btn inline";
+      b.style.cssText = "font-size:11px;padding:2px 8px;background:#071008cc;color:#94a3b8";
+      b.textContent = text;
+      if (title) { b.title = title; b.setAttribute("aria-label", title); }
+      b.addEventListener("click", onclick);
+      zoomBar.appendChild(b);
+      return b;
     };
-    applyTransform();
-
-    svgWrap.addEventListener("wheel", (e) => {
-      e.preventDefault();
-      const rect = svgWrap.getBoundingClientRect();
-      const mx = e.clientX - rect.left;
-      const my = e.clientY - rect.top;
-      const oldZoom = zoom;
-      const delta = e.deltaY > 0 ? 0.9 : 1.1;
-      zoom = Math.max(0.5, Math.min(8, zoom * delta));
-      // Zoom toward cursor
-      panX = mx - (mx - panX) * (zoom / oldZoom);
-      panY = my - (my - panY) * (zoom / oldZoom);
-      ctx.state._2dZoom = zoom;
-      ctx.state._2dPanX = panX;
-      ctx.state._2dPanY = panY;
-      applyTransform();
-      _relayoutSoon();
-    }, { passive: false });
-
-    svgWrap.addEventListener("pointerdown", (e) => {
-      if(e.button !== 0) return;
-      dragging = true;
-      captured = false;
-      dragStartX = e.clientX;
-      dragStartY = e.clientY;
-      panStartX = panX;
-      panStartY = panY;
-      svgWrap.style.cursor = "grabbing";
+    zoomBtn("−", t("Zoom out"), () => pz.zoomBy(1 / 1.25));
+    const resetBtn = zoomBtn(t("Reset zoom"), "", () => {
+      pz.reset();
+      if (ctx.actions.telemetryOnce) ctx.actions.telemetryOnce("overview_ui:flat_zoom_button");
     });
-    svgWrap.addEventListener("pointermove", (e) => {
-      if(!dragging) return;
-      // A mouse let go where this box never heard it (outside it, before the drag held the pointer): no button is
-      // down any more, so the drag is over, not still following the mouse.
-      if(e.pointerType === "mouse" && e.buttons === 0){ endDrag(); return; }
-      // The pointer is held once the press moves (a drag), not on the press: a press held from the start sends its
-      // click to this box, so a tap on a device or on a group's chip never reached them.
-      if(!captured && Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY) > 3){
-        captured = true;
-        svgWrap.setPointerCapture(e.pointerId);
-      }
-      panX = panStartX + (e.clientX - dragStartX);
-      panY = panStartY + (e.clientY - dragStartY);
-      ctx.state._2dPanX = panX;
-      ctx.state._2dPanY = panY;
-      applyTransform();
-    });
-    const endDrag = () => {
-      dragging = false;
-      svgWrap.style.cursor = "grab";
-    };
-    svgWrap.addEventListener("pointerup", endDrag);
-    svgWrap.addEventListener("pointercancel", endDrag);
-
-    // Reset zoom button
-    const resetBtn = document.createElement("button");
-    resetBtn.className = "btn inline";
-    resetBtn.style.cssText = "position:absolute;top:6px;right:6px;z-index:2;font-size:11px;padding:2px 8px;background:#071008cc;color:#94a3b8";
-    resetBtn.textContent = t("Reset zoom");
-    resetBtn.addEventListener("click", () => {
-      zoom = 1.0; panX = 0; panY = 0;
-      ctx.state._2dZoom = 1; ctx.state._2dPanX = 0; ctx.state._2dPanY = 0;
-      applyTransform();
-      _relayoutSoon();
-    });
+    resetBtn.setAttribute("data-flat-reset", "");
+    zoomBtn("+", t("Zoom in"), () => pz.zoomBy(1.25));
 
     // A group's chip: a tap, or Enter, opens it round itself, a tap on it again closes it.
     const _toggleGroup = (chip) => {
@@ -944,33 +944,30 @@ export function floorRooms(model, maps, floorId) {
       e.preventDefault();
       _toggleGroup(chip);
     });
-    // Click handler for 2D SVG: scanners and objects
+    // A tap or a click: the thing drawn on top where it landed takes it, on a mouse and a finger alike
+    // (marker_groups.js hitOf, the Tilted map's rule too). It asked "a receiver here?" before "a device here?", and a
+    // finger that moved a little made the map hold the pointer, so its tap reached nothing. A press that moved the
+    // map is no tap (pan_zoom.js moved).
     svgDiv.addEventListener("click", (e) => {
-      const chip = e.target.closest("[data-group-key]");
-      if (chip) { _toggleGroup(chip); return; }
-      // Scanner click
-      const sg = e.target.closest("[data-scanner-src]");
-      if (sg) {
-        const src = sg.getAttribute("data-scanner-src");
-        if (src) {
-          const radio = liveRadios.find(r => r.source === src);
-          if (radio) { ctx.actions.showScannerDetail(radio); return; }
-        }
+      if (pz.moved()) return;
+      const hit = MG.hitOf(e.target);
+      if (!hit) return;
+      if (hit.kind === "group") { _toggleGroup(hit.el); return; }
+      if (hit.kind === "receiver") {
+        const radio = hit.key && liveRadios.find(r => r.source === hit.key);
+        if (radio) ctx.actions.showScannerDetail(radio);
+        return;
       }
-      // Object click
-      const og = e.target.closest("[data-obj-key]");
-      if (og) {
-        const objKey = og.getAttribute("data-obj-key");
-        if (objKey) {
-          const obj = objects.find(o =>
-            (o.key||"") === objKey || (o.address||"") === objKey || (o.entity_id||"") === objKey);
-          if (obj) ctx.actions.showObjectDetail(obj);
-        }
+      if (hit.kind === "device" && hit.key) {
+        const objKey = hit.key;
+        const obj = objects.find(o =>
+          (o.key||"") === objKey || (o.address||"") === objKey || (o.entity_id||"") === objKey);
+        if (obj) ctx.actions.showObjectDetail(obj);
       }
     });
 
     svgWrap.appendChild(svgDiv);
-    svgWrap.appendChild(resetBtn);
+    svgWrap.appendChild(zoomBar);
     outer.appendChild(svgWrap);
 
     return outer;

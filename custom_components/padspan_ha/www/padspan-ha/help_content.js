@@ -525,10 +525,10 @@ export function helpTexts() { return {
       t("SCANNERS — Your receivers: green when online, grey when offline."),
       t("TAGGED — Named or recognised devices, as teal dots. Devices you follow are always shown, in amber."),
       t("UNKNOWN — Devices nobody has named, as small dim amber dots. Off by default."),
-      t("Devices sit near their room's centre here, fanned out, not at their exact spot."),
+      t("Devices stand where PadSpan placed them, as on the Tilted map; one known only by its room stands inside it."),
       t("RADIO MAP and SIGNAL DISTORTION — Shown when those features are switched on in Settings → Features: a signal-strength overlay (green strong, red weak) and the places where PadSpan's guesses miss. With Radio Map on, pick \"Combined\" for all receivers or one receiver to see its reach."),
       t("FLOOR SELECTOR — With more than one floor, click a floor's name to switch. A floor with more than one plan shows them joined into one view, placed the way they are lined up in Mapping → Line up floors."),
-      t("Zoom with the mouse wheel and drag to move around. \"Reset zoom\" goes back to the starting view."),
+      t("Zoom with the wheel, two fingers or − and +, and drag to move around; on a phone one finger scrolls the page until you zoom in. \"Reset zoom\" goes back to the starting view."),
     ],
   },
 

@@ -5,7 +5,8 @@
 //
 // Where something PadSpan knows only by its room stands in that room: one
 // rule for every view that draws one (Live Aboard and the flat Atlas through
-// their tracked layer, the Overview's house map, Traceback's playback).
+// their tracked layer, the Overview's Tilted and Flat maps through
+// placeDevices, Traceback's playback).
 //
 //   the middle  the mean of the room's corners when that is inside it, else
 //               the point furthest from its walls (an L or a U whose mean
@@ -91,4 +92,31 @@ export function spotIn(mid, stands){
     if (!near(x, y)) return { x, y, floor_id: mid.floor_id };
   }
   return first || { x: mid.x, y: mid.y, floor_id: mid.floor_id };
+}
+/** Where each device stands, by the one rule every map goes by (the
+ *  Overview's Tilted and Flat maps): the server's position (x_m, y_m) on the
+ *  floor floorOf(o) gives it, else a spot inside its room (spotIn), clear of
+ *  every device with a position and of each other, in list order; else
+ *  nowhere. mids = {room: {x, y, floor_id, pts}} (a room's middle, middleOf),
+ *  in the same units and floor ids as floorOf. A Map device -> {x, y,
+ *  floor_id, by: "position" | "room"}; a device with neither is left out. */
+export function placeDevices(list, mids, floorOf){
+  const out = new Map(), stands = [];
+  for (const o of list || []) {
+    if (!o || typeof o.x_m !== "number" || typeof o.y_m !== "number") continue;
+    const f = floorOf(o);
+    if (f === undefined) continue;
+    const at = { x: o.x_m, y: o.y_m, floor_id: f, by: "position" };
+    out.set(o, at);
+    stands.push(at);
+  }
+  for (const o of list || []) {
+    if (!o || out.has(o)) continue;
+    const mid = o.room && Object.prototype.hasOwnProperty.call(mids, o.room) ? mids[o.room] : null;
+    if (!mid) continue;
+    const at = spotIn(mid, stands);
+    stands.push(at);
+    out.set(o, { ...at, by: "room" });
+  }
+  return out;
 }

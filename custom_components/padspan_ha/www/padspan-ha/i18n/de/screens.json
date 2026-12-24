@@ -655,5 +655,11 @@
 "Review them": "Ansehen",
 "Hide this line for 7 days": "Diese Zeile 7 Tage lang ausblenden",
 "{n} devices too close to show apart: {names}. Tap to show each one.": "{n} Geräte zu nah beieinander, um sie getrennt zu zeigen: {names}. Tippen, um jedes zu zeigen.",
-"Tap to put them back together": "Tippen, um sie wieder zusammenzufassen"
+"Tap to put them back together": "Tippen, um sie wieder zusammenzufassen",
+"Reset the saved view?": "Gespeicherte Ansicht zurücksetzen?",
+"Reset for every screen": "Für alle Bildschirme zurücksetzen",
+"This puts Gap, L/R and the floor back to the start and saves that for every screen of the house.": "Damit kommen Abstand, L/R und die Etage auf den Anfang zurück, gespeichert für jeden Bildschirm im Haus.",
+"The Atlas opens on the same saved view, so it changes there too.": "Der Atlas öffnet mit derselben gespeicherten Ansicht, also ändert sie sich dort auch.",
+"Zoom out": "Verkleinern",
+"Zoom in": "Vergrößern"
 }

@@ -655,5 +655,11 @@
 "Review them": "Bekijken",
 "Hide this line for 7 days": "Deze regel 7 dagen verbergen",
 "{n} devices too close to show apart: {names}. Tap to show each one.": "{n} apparaten te dicht bij elkaar om apart te tonen: {names}. Tik om elk te tonen.",
-"Tap to put them back together": "Tik om ze weer samen te voegen"
+"Tap to put them back together": "Tik om ze weer samen te voegen",
+"Zoom out": "Uitzoomen",
+"Zoom in": "Inzoomen",
+"Reset the saved view?": "Opgeslagen weergave terugzetten?",
+"Reset for every screen": "Terugzetten voor elk scherm",
+"This puts Gap, L/R and the floor back to the start and saves that for every screen of the house.": "Dit zet Afstand, L/R en de verdieping terug naar het begin en slaat dat op voor elk scherm in huis.",
+"The Atlas opens on the same saved view, so it changes there too.": "De Atlas opent met dezelfde opgeslagen weergave, dus daar verandert die ook."
 }
