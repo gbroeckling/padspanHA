@@ -461,7 +461,11 @@ def test_the_iphone_apps_page_is_the_atlas_alone_full_screen_on_every_tier(resul
     for name in ("free", "pro"):
         assert app[name]["wall"] and app[name]["active"] and app[name]["kiosk"] and app[name]["fitted"], (name, app[name])
         assert app[name]["mark"] is True and app[name]["apiApp"] is True, (name, app[name])
+        assert app[name]["house3dApp"] is True, ("the 3D house's host carries the mark to Live Aboard", name, app[name])
         assert app[name]["ui"] is None, "no wall scale: views/wall_mode.js never turned on"
     assert app["pro"]["awake"] == 0, "no Wake Lock: a phone sleeps as it always does"
     assert app["notApp"] == {"wall": False, "active": False, "kiosk": False, "fitted": False, "awake": 0, "ui": None,
-                             "mark": False, "apiApp": False}, app["notApp"]
+                             "mark": False, "apiApp": False, "house3dApp": False}, app["notApp"]
+    # A wall (?kiosk=1) is kiosk, never the app: its 3D house's host says so (review 2026-12-23: nothing pinned it).
+    wall = app["wallKiosk"]
+    assert wall["kiosk"] is True and wall["mark"] is False and wall["apiApp"] is False and wall["house3dApp"] is False, wall
