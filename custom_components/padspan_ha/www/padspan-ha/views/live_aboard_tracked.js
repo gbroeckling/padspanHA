@@ -520,8 +520,8 @@ export function doorRoute(rooms, links, from, to, inPoly){
  *        {fl, group, rooms, pieces}), canon(fid), quality() ("low" | "high"),
  *        inPoly(x, y, P) (the house module's: without it, walks are straight),
  *        seats(F) (the seats on that floor, the pieces module's seatSpots: without it, nobody sits),
- *        uiScale() (a wall's scale), walked() (someone named got where they were going: the names' layout looks
- *        again), and for trails fadeOf(ageS) and colourOf(i) (people_trails.js's)}
+ *        uiScale() (a wall's scale), walked() (someone named moved a step: the names' layout looks again, at its own
+ *        pace, and once more when they stop), and for trails fadeOf(ageS) and colourOf(i) (people_trails.js's)}
  */
 export function createTrackedLayer(ctx){
   const { THREE } = ctx;
@@ -1181,7 +1181,7 @@ export function createTrackedLayer(ctx){
       if (!now.length) { last = null; return; }
       const dt = last === null ? 0 : Math.min(0.25, Math.max(0, (t - last) / 1000));
       last = t;
-      let stopped = false;                                    // one named has got where it was going: its name is looked at again
+      let stepped = false;                                    // one named moved: the names are looked at again (the placer's own pace)
       for (const I of now) {
         // To a seat (still), or through each door on the way first (place: I.way), then to where they are going.
         while (I.way && I.way.length && I.at.distanceTo(I.way[0]) < 0.02) I.way.shift();
@@ -1200,10 +1200,10 @@ export function createTrackedLayer(ctx){
         else if (goal !== I.to && d <= stepM) { I.at.copy(goal); I.walked += d; I.way.shift(); }
         else if (d <= stepM || d < 0.02) { I.at.copy(I.to); I.walking = false; I.way = []; I.wayTo = null; }
         else { I.at.set(I.at.x + dx / d * stepM, I.at.y + dy / d * stepM, I.at.z + dz / d * stepM); I.walked += stepM; }
-        if (!I.walking && I.name) stopped = true;
+        if (I.name) stepped = true;
         pose(I, t);
       }
-      if (stopped && ctx.walked) ctx.walked();
+      if (stepped && ctx.walked) ctx.walked();
     },
     /** How often to draw while someone walks on a floor that shows (ms), or 0. */
     rate(){

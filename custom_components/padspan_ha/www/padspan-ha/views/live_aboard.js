@@ -1987,7 +1987,7 @@ function createSlot(slotKey){
     devices = DEVICES ? DEVICES.createDeviceLayer({ THREE, layer, FURN: () => FURN, halo: shared.haloMats.m,
       quality: () => (profileOf().pbr ? "high" : "low") }) : null;
     tracked = TRACKED ? TRACKED.createTrackedLayer({ THREE, FURN: () => FURN, floors: () => floorsUi, uiScale: () => wallUiOf(root), blobTex: shared.blobTex,
-      walked: () => { if (raisedL) raisedL.touch(); },        // someone named got there: the names are looked at again
+      walked: () => { if (raisedL) raisedL.touch(); },        // someone named moved: the names are looked at again (once a rest, at most)
       inPoly: HOUSE.inPoly,
       seats: (F) => (PIECES && PIECES.seatSpots ? PIECES.seatSpots(piecesNow(viewData().pieces), F.fl.id, (f) => (house && house.canon ? house.canon(f) : String(f))) : []),
       canon: (fid) => (house && house.canon ? house.canon(fid) : String(fid)),
