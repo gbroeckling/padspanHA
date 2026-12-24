@@ -180,6 +180,9 @@ export function chipLabel(names, n){
  *  hair from one reading to the next (a position read again a few centimetres off) sends no name back and forth.
  *  opts.slack (0 unless said): where it stood still counts as clear while what lies on it reaches no more than this
  *  far in (for names whose boxes are drawn this much inside them, so their drawing still touches nothing).
+ *  opts.lines: a spot out on a line (a spot [x, y, step, mx, my, r] of nameSpots) whose line back to its marker would
+ *  run over another name, a dot or anything in `over` is taken only where no spot is clear with a clean line (a line
+ *  under another's name reads as that name's); a crossing is never counted as covering.
  *  Returns [{i, at, under, clear}] for each name: the spot taken (its index and [x, y]), how much is under it there (0:
  *  clear) and whether it is clear by opts.keep; a name with no spots gets {i: -1, at: null}. What is under a spot is looked up in a grid of cells about a
  *  name's size, so hundreds of names cost about what a few do. */
@@ -188,6 +191,7 @@ export function placeNames(names, over, opts = {}){
   const obs = (over || []).filter(o => o && [o.x0, o.y0, o.x1, o.y1].every(Number.isFinite));
   const B = boxOf(opts.bounds);
   const keep = Number(opts.keep) > 0 ? Number(opts.keep) : 0, slack = Number(opts.slack) > 0 ? Number(opts.slack) : 0;
+  const lines = opts.lines === true;
   const has = (N) => N && Array.isArray(N.spots) && N.spots.length > 0;
   const pref = (N) => (Number.isInteger(N.prefer) && N.prefer >= 0 && N.prefer < N.spots.length ? N.prefer : -1);
   const step = (N, i) => N.spots[i][2] || 0;
@@ -253,6 +257,46 @@ export function placeNames(names, over, opts = {}){
     if (B && !(ex0 >= B.x0 && ex1 <= B.x1 && ey0 >= B.y0 && ey1 <= B.y1)) u += 4 * ew * eh - area(B.x0, B.y0, B.x1, B.y1, x, y, ew, eh);
     return (u > TOUCH ? u : 0) + (onName ? 1e9 : 0);
   };
+  // Does the line from spot s back to its marker run over another name, a dot or anything in `over` (its own marker's
+  // box aside)? Only for a spot out on a line that says where its marker is.
+  const hitsBox = (ax, ay, bx, by, x0, y0, x1, y1) => {
+    let t0 = 0, t1 = 1;
+    const dx = bx - ax, dy = by - ay;
+    for (const [pp, q] of [[-dx, ax - x0], [dx, x1 - ax], [-dy, ay - y0], [dy, y1 - ay]]) {
+      if (pp === 0) { if (q < 0) return false; continue; }
+      const r = q / pp;
+      if (pp < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0) return false; if (r < t1) t1 = r; }
+    }
+    return t1 - t0 > 1e-9;
+  };
+  const crosses = (n, N, s) => {
+    if (!lines || !(s[2] > 0) || s.length < 6) return false;
+    const [x, y, , mx, my, r] = s;
+    const px = Math.max(x - N.hw, Math.min(mx, x + N.hw)), py = Math.max(y - N.hh, Math.min(my, y + N.hh)), d = Math.hypot(px - mx, py - my);
+    if (!(d > r)) return false;
+    const ax = mx + (px - mx) * r / d, ay = my + (py - my) * r / d;
+    let hit = false;
+    stamp++;
+    const ob = (i) => {
+      if (hit || seen[i] === stamp) return;
+      seen[i] = stamp;
+      const o = obs[i];
+      if (same(o.z, N.z) && !(o.key !== undefined && o.key === N.key) && hitsBox(ax, ay, px, py, o.x0, o.y0, o.x1, o.y1)) hit = true;
+    };
+    const nm = (m) => {
+      if (hit || m === n || !at[m] || !same(list[m].z, N.z)) return;
+      const [a0, b0, a1, b1] = nameBox(m);
+      if (hitsBox(ax, ay, px, py, a0, b0, a1, b1)) hit = true;
+    };
+    if (cellsOf(Math.min(ax, px), Math.min(ay, py), Math.max(ax, px), Math.max(ay, py), (k) => { for (const i of og.get(k) || []) ob(i); for (const m of ng.get(k) || []) nm(m); })) {
+      for (const i of oWide) ob(i);
+      for (const m of nWide) nm(m);
+    } else {
+      obs.forEach((_o, i) => ob(i));
+      list.forEach((_M, m) => nm(m));
+    }
+    return hit;
+  };
   return list.map((N, n) => {
     if (!at[n]) return { i: -1, at: null, under: 0, clear: true };
     let best = -1, least = Infinity, clear = false;
@@ -264,17 +308,33 @@ export function placeNames(names, over, opts = {}){
       if (!clear) clear = under(n, N, N.spots[best], keep) === 0;
     }
     // The first spot clear by keep; none: the first plainly clear; none: the first clear within slack (its drawing
-    // inside its box still touches nothing); none: the one covered least.
+    // inside its box still touches nothing); none: the one covered least. With opts.lines, a spot clear by keep with a
+    // clean line back first, then one clear by keep whose line crosses (a margin keeps it steady), then the rest, clean
+    // lines before crossing ones.
     if (best < 0) {
-      let tight = -1;
+      let tight = -1, plain = -1, crossKeep = -1, crossPlain = -1, crossTight = -1;
       for (let i = 0; i < N.spots.length; i++) {
-        if (keep && under(n, N, N.spots[i], keep) === 0) { least = 0; best = i; clear = true; break; }
-        const u = under(n, N, N.spots[i]);
+        const S = N.spots[i];
+        if (keep && under(n, N, S, keep) === 0) {
+          if (!crosses(n, N, S)) { least = 0; best = i; clear = true; break; }
+          if (crossKeep < 0) crossKeep = i;
+          continue;
+        }
+        const u = under(n, N, S);
         if (u < least) { least = u; best = i; }
-        if (!u && !keep) { clear = true; break; }
-        if (u && slack && tight < 0 && under(n, N, N.spots[i], -Math.min(slack, N.hw, N.hh)) === 0) tight = i;
+        if (!u) {
+          if (!crosses(n, N, S)) { if (plain < 0) plain = i; if (!keep) { clear = true; break; } }
+          else if (crossPlain < 0) crossPlain = i;
+          continue;
+        }
+        if (slack && under(n, N, S, -Math.min(slack, N.hw, N.hh)) === 0) {
+          if (!crosses(n, N, S)) { if (tight < 0) tight = i; } else if (crossTight < 0) crossTight = i;
+        }
       }
-      if (least > 0 && tight >= 0) { best = tight; least = 0; }
+      if (!clear) {
+        const pick = [crossKeep, plain, tight, crossPlain, crossTight].find(i => i >= 0);
+        if (pick !== undefined) { best = pick; least = 0; clear = pick === crossKeep; }
+      }
     }
     takeName(n);
     at[n] = N.spots[best];
@@ -296,15 +356,16 @@ function boxOf(b){
 /** The spots a marker's name can stand at, best first, round a marker at (x, y) of radius r: hw, hh the name's half
  *  size, gap the space between name and marker (all in one unit). Against the marker first (above, where a name
  *  always stood, then below, right, left, and above or below to either side), then up to three steps further out
- *  each way. [x, y, step]: step 0 touches the marker, 1 to 3 stand off it (a thin line back: leaderOf). */
+ *  each way. [x, y, step]: step 0 touches the marker; 1 to 3 stand off it (a thin line back: leaderOf), and say where
+ *  the marker is, [x, y, step, mx, my, r], for placeNames' opts.lines. */
 export function nameSpots(x, y, r, hw, hh, gap = 0){
   const up = r + gap + hh, side = r + gap + hw, dv = 2 * hh + Math.max(gap, hh / 2), dh = 2 * hh;
   const out = [[x, y - up, 0], [x, y + up, 0], [x + side, y, 0], [x - side, y, 0],
                [x + hw, y - up, 0], [x - hw, y - up, 0], [x + hw, y + up, 0], [x - hw, y + up, 0]];
   for (let k = 1; k <= 3; k++) {
-    out.push([x, y - up - k * dv, k], [x, y + up + k * dv, k], [x + side + k * dh, y, k], [x - side - k * dh, y, k],
-             [x + hw + k * dh, y - up - k * dv, k], [x - hw - k * dh, y - up - k * dv, k],
-             [x + hw + k * dh, y + up + k * dv, k], [x - hw - k * dh, y + up + k * dv, k]);
+    out.push([x, y - up - k * dv, k, x, y, r], [x, y + up + k * dv, k, x, y, r], [x + side + k * dh, y, k, x, y, r], [x - side - k * dh, y, k, x, y, r],
+             [x + hw + k * dh, y - up - k * dv, k, x, y, r], [x - hw - k * dh, y - up - k * dv, k, x, y, r],
+             [x + hw + k * dh, y + up + k * dv, k, x, y, r], [x - hw - k * dh, y + up + k * dv, k, x, y, r]);
   }
   return out;
 }
@@ -338,7 +399,8 @@ export function leaderOf(x, y, r, cx, cy, hw, hh){
  *    its real one), size: the size the map shows at, for its memo (px unless said; a map that lays out in screen
  *    pixels, so whose px is 1 at every size, says its width on the screen), keep: a name moves only to a spot clear by
  *    this much (placeNames opts.keep; 0 unless said), slack: and stays while what lies on it reaches no further in
- *    (placeNames opts.slack; 0 unless said), crowd: true, markers whose names cannot be shown apart are one group too
+ *    (placeNames opts.slack; 0 unless said), lines: true, a spot whose line back runs over another's name, a dot or a
+ *    word only where none is clean (placeNames opts.lines), crowd: true, markers whose names cannot be shown apart are one group too
  *    (the crowd, below; held while they stand within CROWD_HOLD px of how they stood), off unless said}.
  *  Returns {dots: [{key, m, x, y, r, leg}] (a member of an opened group stands round its chip, leg: [its own spot,
  *  where it stands]), chips: [{key, n, x, y, r, open, ms}] (ms: its members in order), labels: [{key, m, kind ("name",
@@ -422,7 +484,7 @@ export function layoutMarks(marks, opts = {}){
     if (U && U.hw > 0 && U.hh > 0) want.push({ key: d.key, d, kind: "under", hw: U.hw, hh: U.hh, spots: [[d.x, d.y + ink(d.m) + (U.gap || 0) + U.hh, 0]] });
   }
   if (stood) for (const N of want) N.prefer = stood.get(N.kind + "|" + N.key);
-  placed = placeNames(want, over, { bounds: B, keep: opts.keep, slack: opts.slack });
+  placed = placeNames(want, over, { bounds: B, keep: opts.keep, slack: opts.slack, lines: opts.lines });
   // A crowd (the owner, 2026-12-14: "One beacon should never hide another, put both in the label"): a name or a closed
   // chip's words that found no clear spot among all its spots is one group with the marker nearest it that is not in
   // it yet (another's name or dot on the spot it took first, else any within reach of its spots), the same chip as

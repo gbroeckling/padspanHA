@@ -155,7 +155,7 @@ export function layoutNames(items, opts = {}){
   };
   const memo = opts.memo && typeof opts.memo === "object" ? opts.memo : {}, fresh = !(memo.spots instanceof Map && memo.spots.size);
   const go = () => MG.layoutMarks(marks, { open: opts.open, over: opts.over, bounds: opts.bounds, px: 1, chipName, memo, size: opts.size,
-                                           keep: NAMES.keep * k, slack: pad, crowd: true });
+                                           keep: NAMES.keep * k, slack: pad, lines: true, crowd: true });
   // The first layout of a view twice: placed in turn, each first name was held against where the later ones would
   // first stand, not where they went; laid out again from there, nothing hops at the next reading.
   if (fresh) go();

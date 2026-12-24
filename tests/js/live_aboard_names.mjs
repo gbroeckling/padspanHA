@@ -117,7 +117,13 @@ function judge(L, list, view, over, words){
     else if (gapPx > 3) far.push({ key: l.key, gap: gapPx });
   }
   void words;
-  return { bad, far, chips: L.chips.length, leaders: L.labels.filter(l => l.leader).length, labels: L.labels.length };
+  // Lines that run over another pill, a room's words or a control (a line under another's name reads as that name's).
+  const seg = (a, x0, y0, x1, y1) => { let t0 = 0, t1 = 1; const dx = a[2] - a[0], dy = a[3] - a[1];
+    for (const [p, q] of [[-dx, a[0] - x0], [dx, x1 - a[0]], [-dy, a[1] - y0], [dy, y1 - a[1]]]) { if (p === 0) { if (q < 0) return false; continue; } const r = q / p; if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0) return false; if (r < t1) t1 = r; } }
+    return t1 - t0 > 1e-6; };
+  let crossing = 0;
+  for (const A of drawn) if (A.l.leader && (drawn.some(B => B !== A && seg(A.l.leader, B.x0, B.y0, B.x1, B.y1)) || over.some(O => seg(A.l.leader, O.x0, O.y0, O.x1, O.y1)))) crossing++;
+  return { bad, far, crossing, chips: L.chips.length, leaders: L.labels.filter(l => l.leader).length, labels: L.labels.length };
 }
 const _v = new THREE.Vector3();
 function layOne(view, c, items, memo, open){
@@ -130,7 +136,7 @@ function layOne(view, c, items, memo, open){
 
 // ── every scene ─────────────────────────────────────────────────────────────
 await tryCase("scenes: 2 to 12 names in one room, four sides, low to straight down, near to far, wall and phone: none on another, a chip, a room's words or a control; each by its dot or on a line; none off the view", async () => {
-  let scenes = 0, laid = 0, withChips = 0, withLines = 0, worst = null;
+  let scenes = 0, laid = 0, withChips = 0, withLines = 0, crossing = 0, worst = null;
   const bad = [], far = [];
   for (const [vk, view] of Object.entries(VIEWS)) {
     for (const theta of THETAS) for (const phi of PHIS) for (const radius of RADII) for (let n = 2; n <= 12; n += 2) for (let rep = 0; rep < 2; rep++) {
@@ -138,12 +144,12 @@ await tryCase("scenes: 2 to 12 names in one room, four sides, low to straight do
       const c = cameraOf(view, theta, phi, radius), T = things(n, view.k);
       const { L, list, over, words } = layOne(view, c, itemsOf(T), {}, null);
       const J = judge(L, list, view, over, words);
-      scenes++; laid += J.labels; if (J.chips) withChips++; if (J.leaders) withLines++;
+      scenes++; laid += J.labels; crossing += J.crossing; if (J.chips) withChips++; if (J.leaders) withLines++;
       if (J.bad.length) { bad.push({ vk, theta, phi, radius, n, rep, bad: J.bad.slice(0, 4) }); if (!worst) worst = { vk, theta, phi, radius, n, rep, labels: L.labels.map(l => [l.key, l.kind, l.text || "", Math.round(l.x), Math.round(l.y)]) }; }
       if (J.far.length) far.push({ vk, theta, phi, radius, n, rep, far: J.far.slice(0, 3) });
     }
   }
-  stats.scenes = { scenes, labels: laid, withChips, withLines, bad: bad.length, far: far.length };
+  stats.scenes = { scenes, labels: laid, withChips, withLines, crossingLines: crossing, bad: bad.length, far: far.length };
   check("scenes: 2 to 12 names in one room, four sides, low to straight down, near to far, wall and phone: none on another, a chip, a room's words or a control; each by its dot or on a line; none off the view",
     scenes === 2 * 4 * 4 * 4 * 6 * 2 && !bad.length && !far.length && withChips > 0 && withLines > 0,
     { scenes, bad: bad.slice(0, 6), badN: bad.length, far: far.slice(0, 6), farN: far.length, worst });
