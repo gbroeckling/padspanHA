@@ -1245,6 +1245,65 @@ def test_the_report_counts_houses_waiting_by_a_word_only():
     T.assert_shareable({k: v for k, v in payload.items() if k in T._TOP_KEYS})
 
 
+async def test_the_report_counts_how_the_update_saved_the_alerts_numbers_only(monkeypatch):
+    """env.alert_counts (alert_recipients.report_counts) over a few houses: not loaded, nothing (not zeros); a saved
+    house with no alert, nothing; a house waiting; saved with places (one with an address nothing could mail); saved
+    to nobody; the owner's picks. Every value a small integer or a yes/no, and the report passes its privacy check."""
+    from custom_components.padspan_ha import telemetry as T
+    zero = dict.fromkeys(("update_placed", "update_none", "update_unused", "owner", "owner_none", "waiting", "unseen"), 0)
+    h, store = await _saved_house(monkeypatch, {"services": {"pushover": OTHER}},
+                                  {TAG: {"on_arrive": True, "email": ME}, "a": {"on_arrive": True, "notify_service": "notify.pushover"}})
+    alerts = h.hass.data[DOMAIN].pop(DATA_ALERTS)
+    assert AR.report_counts(h.hass) is None, "alerts not loaded: not known"
+    h.hass.data[DOMAIN][DATA_ALERTS] = alerts
+    assert AR.report_counts(h.hass) == {**zero, "total": 2, "waiting": 1, "unseen": 1, "house_saved": False}
+    await _settle(monkeypatch, h)
+    assert store.data[TAG]["address_not_used"] == ME, "nothing here mails it"
+    assert AR.report_counts(h.hass) == {**zero, "total": 2, "update_placed": 1, "update_unused": 1, "house_saved": True}
+    await _owner_saves(h, store, "a", {**store.data["a"], "recipients": [["notify.pushover", ""]]})
+    await _owner_saves(h, store, "new", {"recipients": []})
+    assert AR.report_counts(h.hass) == {**zero, "total": 3, "update_placed": 1, "update_unused": 1, "owner": 1, "owner_none": 1,
+                                        "house_saved": True}
+    store.data["r"] = {"on_arrive": True}                                  # from before the update, restored
+    assert AR.report_counts(h.hass)["unseen"] == AR.report_counts(h.hass)["waiting"] == 1
+    nobody, nstore = await _saved_house(monkeypatch, {}, {TAG: {"on_arrive": True}})
+    await _settle(monkeypatch, nobody)
+    got = AR.report_counts(nobody.hass)
+    assert got == {**zero, "total": 1, "update_none": 1, "house_saved": True}, "a house with no notify target: nobody"
+    nstore.data.clear()
+    assert AR.report_counts(nobody.hass) is None, "saved, no Follow alert: nothing to say"
+    assert all(type(v) is bool if k == "house_saved" else type(v) is int and 0 <= v < 10_000 for k, v in got.items())
+    T.assert_shareable({"install_id": "", "env": {"alert_counts": got}})
+
+
+async def test_the_report_counts_which_way_each_alert_went(monkeypatch):
+    """telemetry.ALERT_SENT_EVENTS: an alert sent by the old rule while it waits, to its saved places, or to nobody;
+    the summary sums the counts and the events, and the Install Base names every key."""
+    import importlib.util
+    from custom_components.padspan_ha import telemetry as T
+    assert T.ALERT_SENT_EVENTS == {"alert_sent:old_rule", "alert_sent:places", "alert_sent:nobody"}
+    assert all(T.event_allowed(e) for e in T.ALERT_SENT_EVENTS) and not T.event_allowed("alert_sent:notify.pushover")
+    h, store = await _saved_house(monkeypatch, {"services": {"pushover": OTHER}}, {TAG: {"on_arrive": True}})
+    await _arrive(h, store.data[TAG])
+    await _settle(monkeypatch, h)
+    await _arrive(h, store.data[TAG])
+    await _arrive(h, AR.with_recipients({"on_arrive": True}, []))
+    assert [e for e in h.counted if e.startswith("alert_sent:")] == ["alert_sent:old_rule", "alert_sent:places", "alert_sent:nobody"]
+    spec = importlib.util.spec_from_file_location("telemetry_summary", _ROOT / "server" / "telemetry_summary.py")
+    summ = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(summ)
+    lines = summ.alert_counts_section(
+        {"a": {"env": {"alert_counts": {"total": 3, "update_placed": 2, "owner": 1, "house_saved": True}}},
+         "b": {"env": {"alert_counts": {"total": 1, "waiting": 1, "house_saved": False}}}, "c": {"env": {}}},
+        [{"install_id": "a", "usage": {"alert_sent:places": 4}}, {"install_id": "b", "usage": {"alert_sent:old_rule": 2}}])
+    assert lines[0] == "How the update saved the alerts: 2 installs report it, 1 saved, 1 not yet"
+    assert any(ln.split()[:2] == ["Follow", "alerts"] and ln.split()[2:4] == ["4", "2"] for ln in lines), lines
+    assert any("to their saved places" in ln and ln.split()[-3:-1] == ["4", "1"] for ln in lines), lines
+    assert "alert_counts_section(latest, reports)" in (_ROOT / "server" / "telemetry_summary.py").read_text(encoding="utf-8")
+    ib = (_WWW / "views" / "installbase.js").read_text(encoding="utf-8")
+    assert "alert_counts: " in ib and all(f'"{e}":' in ib for e in T.ALERT_SENT_EVENTS)
+
+
 # The reviewer's B-2 to B-4 of the week's review (the addresses and the names).
 
 async def test_b2_an_address_typed_is_one_more_place_never_instead(monkeypatch):

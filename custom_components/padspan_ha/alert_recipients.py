@@ -271,12 +271,17 @@ async def async_send_alert(hass: Any, cfg: Any, title: str, message: str, *, lin
     """A Follow alert (see the module's words): (target, address, what it went through or "", why not or None) for each
     place."""
     from .presence_coordinator import FollowNotifyNotSent, async_send_follow_alert  # noqa: PLC0415
+    from .telemetry import bump  # noqa: PLC0415 — the opt-in report's ALERT_SENT_EVENTS: which way, never to whom
     if not waiting(cfg):
-        return await async_send_follow_alert(hass, recipients(cfg), title, message, context, link=link)
+        places = recipients(cfg)
+        bump(hass, "alert_sent:places" if places else "alert_sent:nobody")
+        return await async_send_follow_alert(hass, places, title, message, context, link=link)
     if house_saved(hass) and not unseen(cfg):
+        bump(hass, "alert_sent:nobody")
         return []                       # changed back to Auto-detect after it was saved: nobody, until its places are picked
     if house_saved(hass):
         _keep_checking(hass)            # from before the update, arrived since (by any way into the store): saved soon
+    bump(hass, "alert_sent:old_rule")
     from . import alert_rule_374  # noqa: PLC0415
     email = _old_fields(cfg)[1]
     try:
@@ -978,3 +983,36 @@ def report_word(hass: Any) -> str:
     """env.alerts_waiting: why a house is not saved yet, one of WAIT_WORDS; "" once it is."""
     why = waiting_for(hass)
     return why[0][0] if why else ""
+
+
+def report_counts(hass: Any) -> dict[str, Any] | None:
+    """env.alert_counts: how the update's save went in this house, counts and one yes/no, never a name, a target or an
+    address. None while the alerts are not loaded (not known, so not zeros), and for a house with no Follow alert that
+    is saved (nothing to say).
+      total          Follow alerts
+      update_placed  saved by the update with at least one place, and not changed since (picked_at_update)
+      update_none    saved by the update with no place: they tell nobody
+      update_unused  of those two, the ones with an address nothing could mail (address_not_used)
+      owner          places picked by the owner (saved in this version's form, not the update's pick), at least one
+      owner_none     saved by the owner with no place (nothing ticked)
+      waiting        still going by v0.38.374's rule (_due)
+      unseen         from before the update and not saved yet (a restore, an older PadSpan's save)
+      house_saved    the house itself is saved (house_saved)"""
+    configs = _configs(hass)
+    if configs is None:
+        return None
+    alerts = [c for c in configs.values() if isinstance(c, dict)]
+    saved = house_saved(hass)
+    if not alerts and saved:
+        return None
+    by_update = [c for c in alerts if decided(c) and isinstance(c.get("picked_at_update"), list)]
+    by_owner = [c for c in alerts if decided(c) and not isinstance(c.get("picked_at_update"), list)]
+    return {"total": len(alerts),
+            "update_placed": sum(1 for c in by_update if recipients(c)),
+            "update_none": sum(1 for c in by_update if not recipients(c)),
+            "update_unused": sum(1 for c in by_update if c.get("address_not_used")),
+            "owner": sum(1 for c in by_owner if recipients(c)),
+            "owner_none": sum(1 for c in by_owner if not recipients(c)),
+            "waiting": sum(1 for c in alerts if _due(hass, c)),
+            "unseen": sum(1 for c in alerts if unseen(c)),
+            "house_saved": saved}

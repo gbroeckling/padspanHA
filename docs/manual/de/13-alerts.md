@@ -172,8 +172,11 @@ Alarm einmal mit den Zielen, an die er ging:
   bis du seine Ziele wählst, und das Formular sagt das.
 
 Eine Seite, die noch von vor dem Update offen ist, wird beim Speichern gebeten, neu zu laden. **Test
-senden** prüft eine Zeile wie **Speichern**. Der Nutzungsbericht zählt die Häuser, die noch warten, und
-warum, mit einem Wort, nie mit einem Namen. Wer kein Administrator ist, sieht unter **Wohin Alarme gehen**
+senden** prüft eine Zeile wie **Speichern**. Der Nutzungsbericht, wenn du ihn eingeschaltet hast, sagt, ob
+das Haus noch wartet, und warum, mit einem Wort; und als Zahlen, wie viele Hinweise das Update mit einem
+Ziel oder ohne gespeichert hat, wie viele Ziele haben, die du gewählt hast, wie viele noch warten und wie
+viele Hinweise nach der alten Regel, an ihre Ziele oder an niemanden gingen. Nie einen Namen, ein Ziel
+oder eine Adresse. Wer kein Administrator ist, sieht unter **Wohin Alarme gehen**
 nur, dass ein Administrator wählt, wohin Alarme gehen, und worauf PadSpan wartet, ohne Namen.
 
 Ein paar Regeln:

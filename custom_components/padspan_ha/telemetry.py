@@ -172,6 +172,14 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
     alerts on Auto-detect not saved with their places yet, only while so:
         why, one word of alert_recipients.WAIT_WORDS (env.alerts_waiting);
         never an integration, an entity or an address
+    how the update saved the alerts on Auto-detect, from a house with a
+        Follow alert or not saved yet: how many alerts, saved by the update
+        with a place or with none (and of them, with an address nothing could
+        mail), given places by the owner or none, still waiting, from before
+        the update not saved yet, and whether the house is saved
+        (env.alert_counts); which way each alert was sent: by the old rule,
+        to its places, or to nobody (ALERT_SENT_EVENTS); never an alert, a
+        target or an address
     parked things outside, only while it is on: how many things the owner
         chose as parked things (env.parked_things), and how often one was
         moved to the house's Outside area, or to no room in a house with none
@@ -2143,6 +2151,12 @@ RADAR_DISTANCE_EVENTS: frozenset[str] = frozenset({"radar_distance:placed", "rad
 # env.parked_things, read from the settings when the report is built. Counts only, never a device, a name or a room.
 PARKED_OUTSIDE_WORDS: tuple[str, ...] = ("area", "no_room")
 PARKED_OUTSIDE_EVENTS: frozenset[str] = frozenset(f"parked_outside:{w}" for w in PARKED_OUTSIDE_WORDS)
+# A Follow alert sent (alert_recipients.async_send_alert, 0.38.375), which way: by v0.38.374's own rule while it waits
+# for the update's save (old_rule), to its saved places (places), or to nobody, having no place (nobody). A Send Test
+# of an alert still waiting goes the same way and counts. How the update's save went is env.alert_counts, read from
+# the alerts when the report is built. Counts only, never an alert, a target or an address.
+ALERT_SENT_WORDS: tuple[str, ...] = ("old_rule", "places", "nobody")
+ALERT_SENT_EVENTS: frozenset[str] = frozenset(f"alert_sent:{w}" for w in ALERT_SENT_WORDS)
 # Held readings count in all of positioning (presence_coordinator._held_after, positioning_held_readings, 2026-12-25),
 # only while it is on, of the house's own devices, a poll each: a held reading decided the floor (floor) or, on the same
 # floor, the room (room): without it this poll's answer would have been another; and how the hold of the receiver a
@@ -3108,6 +3122,7 @@ def event_allowed(name: str) -> bool:
             or name in ROOM_CONNECTIONS_EVENTS
             or name in RADAR_DISTANCE_EVENTS
             or name in PARKED_OUTSIDE_EVENTS
+            or name in ALERT_SENT_EVENTS
             or name in HELD_READINGS_EVENTS
             or name in LOCATION_EVENTS
             or name in ROBOT_TIGHTEN_EVENTS
@@ -4279,6 +4294,15 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
             env["alerts_waiting"] = _aw
     except Exception:
         _quiet_error("telemetry:payload_alerts_waiting")
+    # How the update's save went (alert_recipients.report_counts): counts and one yes/no, left out while the alerts are
+    # not loaded and from a saved house with no Follow alert; never an alert, a target or an address.
+    try:
+        from .alert_recipients import report_counts as _alert_counts  # noqa: PLC0415
+        _ac = _alert_counts(hass)
+        if _ac is not None:
+            env["alert_counts"] = _ac
+    except Exception:
+        _quiet_error("telemetry:payload_alert_counts")
     # Parked things outside, only while it is on and something is chosen: how many things the owner chose
     # (parked_things.clean), a count, never which.
     if settings.get("positioning_parked_outside") is True:

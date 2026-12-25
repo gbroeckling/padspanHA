@@ -159,8 +159,10 @@ was going to, once:
   nobody back here until you pick its places, and the form says so.
 
 A page still open from before the update is asked to reload when it saves. **Send Test** checks a row as
-**Save** does, so a row saved before the update tests as it is kept. The usage report counts the houses
-still waiting, and why, in one word, never a name. Someone who is not an administrator sees in **Where
+**Save** does, so a row saved before the update tests as it is kept. The usage report, if you turned it on, says
+whether the house is still waiting, and why, in one word; and as numbers, how many alerts the update
+saved with a place or with none, how many have places you picked, how many still wait, and how many
+alerts went by the old rule, to their places or to nobody. Never a name, a target or an address. Someone who is not an administrator sees in **Where
 alarms go** only that an administrator chooses where alarms go, and what PadSpan waits for without names.
 
 Some rules:

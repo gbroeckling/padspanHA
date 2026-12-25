@@ -295,7 +295,8 @@ def _counting(monkeypatch):
 async def test_alerts_and_tagged_arrivals_are_counted(monkeypatch):
     seen = _counting(monkeypatch)
     await _arrive("notify.mobile_app_phone")
-    assert sorted(seen) == ["follow_alert_sent", "tagged_arrived"]
+    # alert_sent:places: which way the alert went (telemetry.ALERT_SENT_EVENTS), to its saved place.
+    assert sorted(seen) == ["alert_sent:places", "follow_alert_sent", "tagged_arrived"]
 
 
 @pytest.mark.asyncio

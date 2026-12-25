@@ -820,6 +820,7 @@ telemetry:payload_plans_out_of_shape
 telemetry:payload_power_teams
 telemetry:payload_presence_cfg
 telemetry:payload_alerts_waiting
+telemetry:payload_alert_counts
 telemetry:payload_radars
 telemetry:payload_room_footprints
 telemetry:payload_room_walk
