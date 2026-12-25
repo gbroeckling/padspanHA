@@ -470,7 +470,7 @@ def test_nothing_is_learned_while_a_shut_door_holds_a_move(monkeypatch):
         c = _coord(reads=reads)
         c.hass.data[DOMAIN][DATA_SETTINGS].data["adaptive_learning_enabled"] = True
         monkeypatch.setattr(c, "is_identified_object", lambda key: True)
-        monkeypatch.setattr(c, "_adaptive_move", lambda key, room, t, _r=reads: learned.append((_r is SHUT_LONG, room)))
+        monkeypatch.setattr(c, "_adaptive_move", lambda key, room, t, flicker_s, _r=reads: learned.append((_r is SHUT_LONG, room)))
         w = V._Walk(c)
         for _ in range(40):
             _step(w, V.AT_KITCHEN)
