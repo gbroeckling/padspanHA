@@ -155,8 +155,10 @@ Hide the emergency lighting test button too, if it shouldn't be pressed by just 
   browser with the settings.
 - A phone key is shown to administrators only, whether Enhanced security is on or off. Someone who isn't an
   administrator sees `irk:hidden-` and 12 characters in its place, the same each time, and PadSpan turns it
-  back into the key when their screen sends it back (Follow, a saved list), so nothing they save loses one. No
-  PadSpan entity's attributes, and no tag id PadSpan sends, hold a phone key.
+  back into the key when their screen sends it back where a device is named (Follow, a saved list), so nothing
+  they save loses one. In a name, a label or a message it stays as it is, and a phone key typed there by someone
+  who isn't an administrator is refused. No PadSpan entity's attributes, and no tag id PadSpan sends, hold a
+  phone key.
 
 **Found a security problem?** Don't open a public issue: report it privately as
 [SECURITY.md](../../SECURITY.md) says, through GitHub's Security Advisories or by email.

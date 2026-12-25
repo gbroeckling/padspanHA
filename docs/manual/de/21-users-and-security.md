@@ -153,9 +153,11 @@ Blende auch den Knopf für den Notbeleuchtungstest aus, wenn ihn nicht jeder dr�
   geht nie mit den Einstellungen an den Browser.
 - Einen Handy-Schlüssel sehen nur Administratoren, ob „Erweiterte Sicherheit“ an ist oder nicht. Wer kein
   Administrator ist, sieht an seiner Stelle `irk:hidden-` und 12 Zeichen, jedes Mal dieselben, und PadSpan
-  verwandelt sie wieder in den Schlüssel, wenn der Bildschirm sie zurückschickt (**Folgen**, eine gespeicherte
-  Liste), damit beim Speichern kein Schlüssel verloren geht. Auch in den Attributen einer PadSpan-Entität und in
-  einer Tag-ID, die PadSpan schickt, steht kein Handy-Schlüssel.
+  verwandelt sie wieder in den Schlüssel, wenn der Bildschirm sie dort zurückschickt, wo ein Gerät genannt wird
+  (**Folgen**, eine gespeicherte Liste), damit beim Speichern kein Schlüssel verloren geht. In einem Namen, einer
+  Bezeichnung oder einer Nachricht bleiben sie, wie sie sind, und einen Handy-Schlüssel, den jemand ohne
+  Administratorrechte dort eintippt, lehnt PadSpan ab. Auch in den Attributen einer PadSpan-Entität und in einer
+  Tag-ID, die PadSpan schickt, steht kein Handy-Schlüssel.
 
 **Ein Sicherheitsproblem gefunden?** Öffne kein öffentliches Issue: Melde es vertraulich, wie
 [SECURITY.md](../../../SECURITY.md) es beschreibt, über die Security Advisories von GitHub oder per

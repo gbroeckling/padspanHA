@@ -4737,10 +4737,13 @@ def mark_followed_and_carried(objects: list, settings: dict) -> None:
                           canonical id, case aside, in id order. Not there on an object nobody carries.
     Each object is someone's by its PadSpan ID (padspan_id) beside them. The objects are the answer's own copies."""
     from .tag_integration import _followed_by  # noqa: PLC0415 — Follow's own rule for what names an object
-    followed = {str(f).upper() for f in (settings.get("followed_addrs") or []) if isinstance(f, str) and f}
+    if not isinstance(settings, dict):
+        return
+    named = settings.get("followed_addrs")
+    followed = {f.upper() for f in (named if isinstance(named, list) else ()) if isinstance(f, str) and f}
     carriers: dict[str, list[str]] = {}
     carries = settings.get("atlas_3d_carries")
-    for person in sorted(carries) if isinstance(carries, dict) else ():
+    for person in sorted(p for p in carries if isinstance(p, str)) if isinstance(carries, dict) else ():
         for k in carries[person] if isinstance(carries[person], list) else ():
             if isinstance(k, str) and k and person not in carriers.setdefault(k.lower(), []):
                 carriers[k.lower()].append(person)

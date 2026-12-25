@@ -434,9 +434,32 @@ async def call(hass, handler, conn, msg, timeout: float = 5.0) -> bool:
 
 # ── the walker ───────────────────────────────────────────────────────────────
 
+_PLACES = C._KEY_PLACES
+
+
+def _keys_outside_their_places(value, place=False, ctx=None, path="") -> list[str]:
+    """Where a phone's key stands in what a command was given, outside a place that names a device by its key
+    (ws_common._KEY_PLACES and everything inside one): paths only."""
+    place = place or ctx in _PLACES
+    if isinstance(value, dict):
+        return [p for k, v in value.items() for p in (_keys_outside_their_places(k, place, None, f"{path}.<key>")
+                                                      + _keys_outside_their_places(v, place, k, f"{path}.{k}"))]
+    if isinstance(value, list):
+        return [p for i, v in enumerate(value) for p in _keys_outside_their_places(v, place, ctx, f"{path}[{i}]")]
+    return [path] if isinstance(value, str) and not place and leaks([value.encode()]) else []
+
+
 async def walk(on: bool, monkeypatch, admin: bool = False) -> tuple[dict, list, list, int]:
     """Every command called once, each in a house of its own (what one changes never hides what another shows):
-    ({command: leaks}, hung, silent, how many were called)."""
+    ({command: leaks}, hung, silent, how many were called). What a member sends turns into a key only where a
+    device is named by its key: a key anywhere else in what the command was given counts as a leak too."""
+    given: list = []
+    run = C._guarded_run
+
+    def _seen(hass, handler, connection, msg, h):
+        given.append(msg)
+        run(hass, handler, connection, msg, h)
+    monkeypatch.setattr(C, "_guarded_run", _seen)
     table = registered(_house(on), monkeypatch)
     cmds = sorted(c for c in table if c.startswith(f"{DOMAIN}/"))
     assert len(cmds) > 300, "the registration found too few commands to mean anything"
@@ -454,11 +477,12 @@ async def walk(on: bool, monkeypatch, admin: bool = False) -> tuple[dict, list, 
         key_text = "irk:" + C._hide(h, K[0], "hex")
         handler, schema = table[command]
         conn = FakeConnection(admin=admin)
+        given.clear()
         if not await call(hass, handler, conn, message(command, schema, n, key_text)):
             hung.append(name)
         if not conn.sent:
             silent.append(name)
-        bad = leaks(conn.sent)
+        bad = leaks(conn.sent) + [f"given a key at {p}" for m in given for p in _keys_outside_their_places(m)]
         if bad:
             found[name] = bad
     return found, hung, silent, n
@@ -489,9 +513,18 @@ NAMED_WITHOUT_THE_RULE = {"settings_get", "settings_set", "live_snapshot", "move
                           "object_label_list", "parked_things"}
 
 
+async def test_the_walker_sees_a_key_given_outside_its_place(monkeypatch):
+    """With the way back turning stand-ins into keys anywhere (as first built: the review's A1), the walker names
+    the commands given a key in a label, a name or a message."""
+    monkeypatch.setattr(C, "_KEY_PLACES", frozenset({"label", "name", "message", "text", "service"}) | C._KEY_PLACES)
+    monkeypatch.setattr(C, "_KEY_WHOLE_RE", C.re.compile(r"(?is).*"))
+    found, _hung, _silent, _n = await walk(False, monkeypatch)
+    given = {c for c, bad in found.items() if any(b.startswith("given a key") for b in bad)}
+    assert {"object_label_set", "tell_send"} & given, sorted(given)
+
+
 async def test_the_walker_sees_a_key_once_the_rule_is_taken_away(monkeypatch):
-    monkeypatch.setattr(C, "_hide_keys", lambda h, s, mint=True, used=None: s)
-    monkeypatch.setattr(C, "_hide_keys_bytes", lambda h, b: b)
+    monkeypatch.setattr(C, "_keys_hidden", lambda h, value: value)       # nothing hidden on the way out
     found, _hung, _silent, _n = await walk(False, monkeypatch)
     assert NAMED_WITHOUT_THE_RULE <= set(found), sorted(NAMED_WITHOUT_THE_RULE - set(found))
 
@@ -785,3 +818,64 @@ def test_the_search_costs_about_what_making_the_json_costs():
         best_hide = min(best_hide, time.perf_counter() - t)
     assert not leaks([out]) and out.count(b"hidden-") == 3
     assert best_hide < 3 * best_json + 0.02, (round(best_hide * 1000), round(best_json * 1000))
+
+
+# ── what a member sends back: a key comes back only whole, where a device is named ─
+
+async def test_a_key_comes_back_only_whole_and_where_a_device_is_named():
+    hass = _house(False)
+    h = await C._hidden_ready(hass)
+    C._refresh_keys(hass, h)
+    tok = C._hide(h, K[0], "hex")
+
+    def back(**fields):
+        return C._member_message(h, {"id": 1, "type": "padspan_ha/x", **fields}, False)
+    # Where a device is named by its key, as a whole value: the key, in the case it was sent in.
+    assert back(follow_add=[f"IRK:{tok.upper()}"])["follow_add"] == [f"IRK:{K[0].upper()}"]
+    assert back(obj_key=f"irk:{tok}")["obj_key"] == f"irk:{K[0]}"
+    assert back(device_heights={f"irk:{tok}": "carried"})["device_heights"] == {f"irk:{K[0]}": "carried"}
+    assert back(atlas_3d_carries={"person.alex": [f"irk:{tok}"]})["atlas_3d_carries"] == {"person.alex": [f"irk:{K[0]}"]}
+    assert back(object={"key": f"irk:{tok}", "name": "x"})["object"]["key"] == f"irk:{K[0]}"
+    # Anywhere else, or not whole, or without its irk:: the stand-in stays plain text, never the key.
+    for fields in ({"label": f"irk:{tok}"}, {"message": f"see irk:{tok}"}, {"key": tok}, {"key": f"irk:{tok} "},
+                   {"name": f"x irk:{tok}"}, {"follow_add": [f"irk:{tok}x"]}):
+        out = back(**fields)
+        assert isinstance(out, dict) and out == {"id": 1, "type": "padspan_ha/x", **fields}, sorted(fields)
+    # A key a member typed outside a place for one: refused; in one (an older page's list): kept.
+    assert back(label=f"Alex irk:{K[0]}") == "key"
+    assert back(message=f"it is {K[1]}") == "key"
+    assert back(followed_addrs=[f"IRK:{K[0].upper()}"])["followed_addrs"] == [f"IRK:{K[0].upper()}"]
+    # A stand-in this install never made, whatever its prefix: searched for, then refused.
+    for unknown in ("hidden-000000000000", "irk:hidden-000000000000", "HIDDEN-000000000000"):
+        assert back(followed_addrs=[unknown]) is None, unknown
+    # Enhanced security trims this caller: its own way back turns them back; a typed key is still refused here.
+    assert C._member_message(h, {"id": 1, "follow_add": [f"irk:{tok}"]}, True) == {"id": 1, "follow_add": [f"irk:{tok}"]}
+    assert C._member_message(h, {"id": 1, "label": f"irk:{K[0]}"}, True) == "key"
+
+
+async def test_every_command_on_a_connection_meets_the_same_guard(monkeypatch):
+    """A command that knows its caller by the connection (a screen's own entry, a subscription) finds it again; the
+    guard goes when the connection closes."""
+    hass = _house(False)
+    h = await C._hidden_ready(hass)
+    conn, other = FakeConnection(admin=False), FakeConnection(admin=False)
+    one = C._guard_for(hass, conn, h)
+    assert C._guard_for(hass, conn, h) is one and C._guard_for(hass, other, h) is not one
+    for unsub in list(conn.subscriptions.values()):
+        unsub()                                            # Home Assistant, as the connection closes
+    assert C._guard_for(hass, conn, h) is not one
+
+
+async def test_the_keys_are_read_again_only_once_a_source_changed(monkeypatch):
+    hass = _house(False)
+    h = await C._hidden_ready(hass)
+    reads = []
+    held = C._held_keys
+    monkeypatch.setattr(C, "_held_keys", lambda hs: reads.append(1) or held(hs))
+    C._refresh_keys(hass, h)
+    C._refresh_keys(hass, h)
+    assert len(reads) <= 1
+    st = hass.data[DOMAIN][DATA_SETTINGS]
+    st.data = {**st.data, "irk_devices": [*st.data["irk_devices"], {"name": "New", "irk_hex": KEYS[7].hex()}]}
+    C._refresh_keys(hass, h)
+    assert len(reads) == 2 and KEYS[7] in h["keys"]

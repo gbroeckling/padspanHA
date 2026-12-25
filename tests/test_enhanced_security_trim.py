@@ -1222,7 +1222,8 @@ def test_espresense_and_bermuda_keys_follow_by_their_stand_in(real):
     data = _send(h, member, follow_add=[shown])
     member.send_error.assert_not_called()
     assert real.upper() in data["followed_addrs"]
-    assert _uf(h, member, shown) == (real, True), "this-is-me stores the key exactly"
+    # (Sent as "this is me" sends it: a key's stand-in comes back as the key only in a field for a key.)
+    assert _run(C.unhidden_for(h, member, shown, "locate_self_key")) == (real, True), "this-is-me stores the key exactly"
 
 
 def test_only_a_saved_random_padspan_id_goes_out_as_it_is():
