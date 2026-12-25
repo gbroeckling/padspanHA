@@ -575,7 +575,7 @@ function _buildAlerts(ctx, el, helpBtn, addr, chosen, haAreas, dataMode, isBasic
   const cfg = ctx.state.followAlertConfig[addr] || {};
   const name = deviceName(chosen, addr || t("tag"));
   // Active: saved with somewhere to send it and something ticked (views/alert_recipients.js).
-  const saved = !!(REC.alertRecipients(cfg).length && (cfg.on_room_change || cfg.on_arrive || cfg.on_depart));
+  const saved = !!((REC.alertRecipients(cfg).length || REC.waiting(cfg)) && (cfg.on_room_change || cfg.on_arrive || cfg.on_depart));
 
   const card = el("div", { class: "card" });
   card.appendChild(el("div", { class: "card-head" }, [
@@ -591,7 +591,8 @@ function _buildAlerts(ctx, el, helpBtn, addr, chosen, haAreas, dataMode, isBasic
   // Where it goes: the places chosen, one row each (a mail service and the address it mails, a phone); nothing is
   // picked for an alert when it is sent (presence_coordinator.py async_send_follow_alert, alert_recipients.py).
   const places = REC.recipientRows(el, { state: ctx.state, ws: (m) => ctx.actions.wsCall(m.type, {}) }, {
-    rows: REC.alertRecipients(cfg), picked: cfg.picked_at_update, unused: cfg.address_not_used,
+    rows: REC.alertRecipients(cfg), picked: cfg.picked_at_update, unused: cfg.address_not_used, waiting: REC.waiting(cfg),
+    roomNever: !!cfg.on_room_change && !String(cfg.notify_service || "").trim() && !String(cfg.email || "").trim(),
     onChange: (rows) => { REC.keepRows(cfg, rows); ctx.state.followAlertConfig[addr] = cfg; },
   });
 

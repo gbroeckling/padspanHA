@@ -30,9 +30,9 @@ const any = () => new Proxy(() => el("span"), { get: (_t, k) => (k === "then" ? 
 const orAny = (o) => new Proxy(o, { get: (t, k) => (k in t ? t[k] : any()) });
 
 const ME = "jordan@example.com", TYPO = "jordan@exmaple.con";
-const FROZEN = [["notify.smtp_home", ME], ["notify.pushover", ""]];
+const FROZEN = [["", ME], ["notify.pushover", ""]];
 const SERVICES = { services: ["notify.mobile_app_pixel", "notify.pushover", "notify.smtp_home"], suggested: "notify.pushover" };
-const TESTED = { ok: true, results: [{ target: "notify.smtp_home", address: ME, sent: true, code: "" },
+const TESTED = { ok: true, results: [{ target: "", address: ME, sent: true, code: "" },
                                      { target: "notify.pushover", address: "", sent: false, code: "unavailable" }] };
 
 /** What a places editor shows: its lines (not its rows), the options of its first select. */
@@ -87,22 +87,31 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
                                  recipients_of: ["notify.pushover", ""], picked_at_update: FROZEN }),
     unused: await form(which, { on_arrive: true, notify_service: "notify.pushover", recipients: [["notify.pushover", ""]],
                                 recipients_of: ["notify.pushover", ""], address_not_used: TYPO }),
+    waiting: await form(which, { on_arrive: true, email: ME }),
+    roomNever: await form(which, { on_arrive: true, on_room_change: true, recipients: [["notify.pushover", ""]], recipients_of: ["", ""],
+                                   picked_at_update: [["notify.pushover", ""]] }),
     new: await form(which, { on_arrive: true }, { use: true }),
     refused: await form(which, { on_arrive: true }, { refuse: "Pick where to send this alert. Nobody gets it until you do." }),
   };
 }
 
 // Settings' "Where alarms go" (views/alert_recipients.js noticePlaces, under the alarm notification's switch).
-async function settings(s) {
+async function settings(notices) {
   const saves = [];
-  const ctx = { state: {}, ws: async () => SERVICES, errorText: (e) => e.message };
-  const box = REC.noticePlaces(el, ctx, s, async (patch) => { saves.push(patch); return {}; });
+  const ctx = { state: {}, ws: async () => ({ ...SERVICES, notices }), errorText: (e) => e.message };
+  const box = REC.noticePlaces(el, ctx, {}, async (patch) => { saves.push(patch); return {}; });
   await wait();
-  const got = shown(box);
-  box._all().find(n => n.localName === "button" && n.textContent === "Save").click();
-  await wait();
-  return { lines: got.lines, places: got.places, saved: saves[0] };
+  const lines = box._all().filter(n => n.localName === "div" && !n._all().some(x => x.localName === "div" || x.localName === "select"))
+    .map(n => n.textContent).filter(Boolean);
+  const click = async (word) => { box._all().find(n => n.localName === "button" && n.textContent === word)?.click(); await wait(); };
+  await click("Remove");
+  await click("Save");
+  return { lines, saved: saves };
 }
-const frozen = await settings({ notice_targets: [["notify.pushover", ""]], notice_targets_at_update: [["notify.pushover", ""]] });
-out.settings = { frozen, none: await settings({ notice_targets: [] }), saved: frozen.saved };
+out.settings = {
+  picked: await settings({ follow: [], fallback: [["notify.pushover", ""]], added: [], unsettled: [] }),
+  follow: await settings({ follow: [["notify.mobile_app_pixel", ""], ["", ME]], fallback: [["notify.pushover", ""]], added: [["notify.smtp_home", ""]], unsettled: [] }),
+  none: await settings({ follow: [], fallback: [], added: [], unsettled: [] }),
+  waiting: await settings({ follow: [], fallback: null, added: [], unsettled: ["google_mail"] }),
+};
 process.stdout.write(JSON.stringify(out) + "\n", () => process.exit(0));

@@ -2045,7 +2045,7 @@ function _buildNotifications(ctx, el){
       const label = (obj && (obj.user_label || obj.name)) || addr;
       const places = REC.alertRecipients(cfg);
       const svc = places.map(p => p[0]).join(", ") || "—";
-      const mails = places.map(p => p[1]).filter(Boolean).join(", ");
+      const mails = places.map(p => p[1]).filter(Boolean).join(", ") || (REC.waiting(cfg) ? String(cfg.email || "") : "");
       const rooms = (cfg.watch_rooms && cfg.watch_rooms.length) ? cfg.watch_rooms.join(", ") : "all";
       const active = cfg.on_room_change;
 
@@ -2159,7 +2159,7 @@ function _buildNotifications(ctx, el){
     const name = obj.user_label || obj.name || addr;
     const cfg = configs[addr] || {on_room_change: true};
     if(!configs[addr]) configs[addr] = cfg;
-    const isActive = !!(cfg.on_room_change && REC.alertRecipients(cfg).length);
+    const isActive = !!(cfg.on_room_change && (REC.alertRecipients(cfg).length || (REC.waiting(cfg) && configs[addr] && cfg.email)));
 
     const row = el("div",{style:"padding:10px 12px;border:1px solid " + (isActive ? "#1b4a2e" : "#1b3526") + ";border-radius:8px;background:#0a150e"});
 
@@ -2174,7 +2174,8 @@ function _buildNotifications(ctx, el){
 
     // Where it goes: the places chosen, one row each; nothing is picked when an alert is sent (alert_recipients.py).
     const places = REC.recipientRows(el, { state: ctx.state, ws: (m) => ctx.actions.wsCall(m.type, {}) }, {
-      rows: REC.alertRecipients(cfg), picked: cfg.picked_at_update, unused: cfg.address_not_used,
+      rows: REC.alertRecipients(cfg), picked: cfg.picked_at_update, unused: cfg.address_not_used, waiting: REC.waiting(cfg),
+    roomNever: !!cfg.on_room_change && !String(cfg.notify_service || "").trim() && !String(cfg.email || "").trim(),
       onChange: (rows) => { REC.keepRows(cfg, rows); ctx.state.followAlertConfig[addr] = cfg; },
     });
     places.node.style.marginBottom = "8px";

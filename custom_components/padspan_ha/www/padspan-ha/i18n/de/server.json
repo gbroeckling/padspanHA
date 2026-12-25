@@ -304,10 +304,11 @@
 "An alert can go to {n} places at most.": "Ein Hinweis kann an höchstens {n} Ziele gehen.",
 "Pick where to send this alert. Nobody gets it until you do.": "Wähle, wohin dieser Hinweis gesendet wird. Bis dahin bekommt ihn niemand.",
 "Pick where to send this alert. Nobody gets it until you do. {target} is the one Auto-detect used.": "Wähle, wohin dieser Hinweis gesendet wird. Bis dahin bekommt ihn niemand. {target} ist das Ziel, das „Automatisch“ genommen hat.",
-"Pick the mail service that sends to {address}.": "Wähle den Maildienst, der an {address} sendet.",
 "{address} is not one email address.": "{address} ist keine einzelne E-Mail-Adresse.",
-"{target} can't send to an address. Leave the address empty for it, or pick a mail service for {address}.": "{target} kann nicht an eine Adresse senden. Lass die Adresse dafür leer oder wähle einen Maildienst für {address}.",
 "These alert settings could not be read.": "Diese Hinweis-Einstellungen konnten nicht gelesen werden.",
 "This page is from before PadSpan was updated. Reload the page, then save again. Nothing was saved.": "Diese Seite stammt von vor dem PadSpan-Update. Lade die Seite neu und speichere dann noch einmal. Es wurde nichts gespeichert.",
-"Only an administrator can choose where alarms go": "Nur ein Administrator kann wählen, wohin Alarme gehen"
+"Only an administrator can choose where alarms go": "Nur ein Administrator kann wählen, wohin Alarme gehen",
+"Nothing in your Home Assistant can mail {address}. Set up a mail service such as SMTP first, or pick where to send.": "Nichts in deinem Home Assistant kann an {address} mailen. Richte zuerst einen Maildienst wie SMTP ein, oder wähle, wohin gesendet wird.",
+"{target} can't mail an address. Put {address} on a row of its own: your mail service sends it.": "{target} kann an keine Adresse mailen. Setz {address} in eine eigene Zeile: Dein Maildienst sendet dorthin.",
+"The place PadSpan saved at the update can only be removed.": "Das Ziel, das PadSpan beim Update gespeichert hat, kann nur entfernt werden."
 }
