@@ -75,9 +75,9 @@ to turn it on or off.</p>
   <tr><td>A device changes room, arrives home or leaves</td><td>Your phone or email</td><td>Follow → <b>Movement Alerts</b></td></tr>
   <tr><td>A leak, smoke, gas or carbon monoxide alarm</td><td>A red banner on every PadSpan screen; the room rings red on the Atlas</td><td>Always on</td></tr>
   <tr><td>Your house alarm going off (Home Assistant's alarm panel)</td><td>The same red banner on every PadSpan screen, and on the Atlas's emergency button</td><td>Always on, in every edition</td></tr>
-  <tr><td>The same alarm, and when it clears</td><td>Your Follow alert targets (your phone or email)</td><td>On by default: <b>Settings → Atlas → Atlas — Mapped Light Control → Notify when a leak, smoke, gas or CO alarm goes off</b></td></tr>
+  <tr><td>The same alarm, and when it clears</td><td>The places chosen under <b>Where alarms go</b> (your phone or email)</td><td>On by default: <b>Settings → Atlas → Atlas — Mapped Light Control → Notify when a leak, smoke, gas or CO alarm goes off</b></td></tr>
   <tr><td>A door left open, or a window open in the rain</td><td>The room rings amber on the Atlas; a banner on a wall screen</td><td><b>Settings → Atlas → Atlas — Mapped Light Control → Alert pulse</b></td></tr>
-  <tr><td>Vacation Mode ends or is turned off</td><td>A Home Assistant notification, and your Follow alert targets</td><td>Always, while Vacation Mode is used</td></tr>
+  <tr><td>Vacation Mode ends or is turned off</td><td>A Home Assistant notification, and the places chosen under <b>Where alarms go</b></td><td>Always, while Vacation Mode is used</td></tr>
   <tr><td>A guest arrives, leaves, or goes into a room they shouldn't</td><td>Your phone, or a Home Assistant notification</td><td>When you lend a guest tag</td></tr>
   <tr><td>Yesterday at home: who came and went, guests, the rooms empty longest, lights left on</td><td>Your phone, or a Home Assistant notification, each morning</td><td><b>Settings → Tracking → Phones and guest tags → Yesterday at home</b> (off unless you turn it on)</td></tr>
   <tr><td>A message for one person, typed on the map (Tell a person)</td><td>A speaker in the room they are in, or else their phone</td><td><b>Settings → Tracking → Phones and guest tags → Tell a person</b> (off unless you turn it on; PadSpan Pro)</td></tr>
@@ -126,28 +126,28 @@ can't see what happens after Home Assistant has taken the message, on the way to
 <h2 id="movement-alerts-follow">Movement alerts (Follow)</h2>
 <p>Tell you when a device moves from room to room, arrives home, or leaves.</p>
 <ol>
-<li>Open <b>Follow</b> and pick the device under <b>Choose a tag to follow</b>.</li>
-<li>Under the device's card, find <b>Movement Alerts</b>.</li>
-<li>Choose where alerts go:
+<li><p>Open <b>Follow</b> and pick the device under <b>Choose a tag to follow</b>.</p></li>
+<li><p>Under the device's card, find <b>Movement Alerts</b>.</p></li>
+<li><p>Choose where alerts go, under <b>Send to</b>. Each row is one place:</p>
 <ul>
-<li><b>Your phone</b>: pick it under <b>Notify service</b> (the Companion app's notify target). No email
-is needed.</li>
-<li><b>Email</b>: type the address under <b>Email address</b>, and leave <b>Notify service</b> on
-<b>Auto-detect</b>, or pick your mail service. With Auto-detect, a line under the address says
-where alerts really go, and so does <b>Send Test</b>. Home Assistant's SMTP and Gmail services can
-send to any address; an SMTP notify entity only to its own. An address Home Assistant doesn't
-know could be a typo, so alerts then go to it and also to what Auto-detect picks: the first
-notify target with "mail" or "smtp" in its name, else the first there is. If nothing can send to
-the address, they go only to that pick. If the pick is unavailable at that moment, nobody gets
-the alert: PadSpan never sends it to a target nobody picked.</li>
-</ul></li>
-<li>Tick what you want to hear about. In Basic: <b>Alert me when … moves</b>, <b>… arrives home</b>,
+<li><b>Your phone</b>: pick it in the list (the Companion app's notify target). No address is needed.</li>
+<li><b>Email</b>: pick your mail service, and type the address it mails in <b>Address it mails
+(optional)</b> if that is not its own list. Only Home Assistant's SMTP and Gmail services can be
+given an address; an SMTP notify entity mails its own address only. An address given to anything
+else (a phone, a group) is refused when you save, in words that say why.</li>
+<li><b>Add another place</b> sends to more than one. An address is one more place, told as well as the
+others, never instead of them.</li>
+</ul>
+<p>Under the rows, <b>Goes to:</b> names every place. Nothing is ever picked for you: an alert with no
+place chosen is not sent, and <b>Save</b> says so. Its words suggest the target Auto-detect used to
+pick, with <b>Use</b> to take it.</p></li>
+<li><p>Tick what you want to hear about. In Basic: <b>Alert me when … moves</b>, <b>… arrives home</b>,
 <b>… leaves</b>. In Advanced: <b>Alert on every room change for "…"</b>, <b>Alert when "…" arrives
 home</b>, <b>Alert when "…" leaves</b>, and <b>Only alert for these rooms (unchecked = all):</b> to watch
-only some rooms (an alert then comes when the device goes into one of them).</li>
-<li>Choose <b>Save</b>. Nothing is active until you save it; the card then shows <b>Active</b>.</li>
-<li><b>Send Test</b> sends one now, to exactly where alerts go, and says plainly if it couldn't reach
-your phone or mail service.</li>
+only some rooms (an alert then comes when the device goes into one of them).</p></li>
+<li><p>Choose <b>Save</b>. Nothing is active until you save it; the card then shows <b>Active</b>.</p></li>
+<li><p><b>Send Test</b> sends one now, to exactly the places shown, and says for each one that didn't get it
+why (unavailable, not found in Home Assistant).</p></li>
 </ol>
 <p>What the messages say:</p>
 <ul>
@@ -155,6 +155,17 @@ your phone or mail service.</li>
 <li><b>PadSpan: Alex's phone arrived</b>: "Alex's phone arrived (Kitchen)".</li>
 <li>When it leaves: "Alex's phone left".</li>
 </ul>
+<p><b>Alerts set to Auto-detect before 0.38.375.</b> Auto-detect worked out whom to tell each time an
+alert was sent: the first notify target with "mail" or "smtp" in its name, else the first there was,
+and an address typed beside it by its own rules. So who was told could change when a notify target
+was added, renamed or removed. At the update, PadSpan saved each such alert with the places it was
+going to then, and the form shows them with <b>PadSpan picked this when it was updated: it is where
+these went until then. You can change it.</b> Nobody new is told and nobody stops being told. An
+address that nothing in Home Assistant could mail was never told, and the form says so. An alert whose
+room changes were never sent (no address and no target) keeps them unsent: its <b>Alert on every room
+change</b> is left unticked. With no notify target in Home Assistant at all at the update, there is
+nothing to save: those alerts send nothing, as before, and are worked out at a later start once there
+is one. A page still open from before the update says to reload it when you save.</p>
 <p>Some rules:</p>
 <ul>
 <li><b>At most one room-change alert a minute for each device.</b> A move inside that minute isn't lost:
@@ -165,13 +176,13 @@ in <b>Settings → Tracking → Rooms and timing → Home/Away Timeout</b>.</li>
 <li><b>A guest tag that is lent</b> sends its stay's notices instead (below), not these.</li>
 </ul>
 <p><b>Manage → Events</b> has the same alerts for every device in one place: <b>Saved Alerts</b> lists each
-one, with a delete button, and <b>Configure Alerts</b> sets up room-change alerts for any tracked
-device, with <b>Test Notification</b>.</p>
+one, where it goes, with a delete button, and <b>Configure Alerts</b> sets up room-change alerts for any
+tracked device with the same rows, with <b>Test Notification</b>.</p>
 <p>Arrive, leave and room changes also fire Home Assistant events (<code>padspan_device_arrived</code>,
 <code>padspan_device_departed</code>, <code>padspan_room_change</code>), for your own automations: see
 <a href="/manual/home-assistant-reference/">chapter 14</a>.</p>
-<p><b>No alert arrives?</b> Use <b>Send Test</b> first: it says what went wrong. If no notify service is
-listed at all, add the Companion app (for a phone) or a mail integration in Home Assistant. More in
+<p><b>No alert arrives?</b> Use <b>Send Test</b> first: it says, for each place, what went wrong. If no notify
+service is listed at all, add the Companion app (for a phone) or a mail integration in Home Assistant. More in
 <a href="/manual/troubleshooting/">chapter 26</a>.</p>
 <h2 id="leak-smoke-gas-and-co-alarms-the-emergency-latch">Leak, smoke, gas and CO alarms: the emergency latch</h2>
 <p>PadSpan watches every Home Assistant binary sensor of the kinds <b>moisture</b> (a water leak),
@@ -235,15 +246,15 @@ moment, it comes when Home Assistant starts again. Deleting the sensor sends not
 <li><b>One if it is still on after 2 days</b>: <b>PadSpan: Leak alarm still on</b>, when the sensor still
 reads wet (or gives no reading) at the end of the 2 days. Then <b>PadSpan: Leak alarm ended</b> once
 it reads dry, or <b>cleared</b> when someone resets it. Never twice, even across restarts.</li>
-<li><b>Where it goes</b>: to every phone and email address your Follow alerts are set to send to (see
-above), up to five. With no Follow alert target set, it goes where a Follow alert with no target
-goes: a mail notify service first, else the first notify service Home Assistant has. With no
-notify service in Home Assistant at all, nothing is sent; Home Assistant's log says so. An address
-typed in Follow with <b>Auto-detect</b> gets alarms as well as what Auto-detect picks, never instead of
-it, so nobody who got them before is left out. PadSpan leaves out a second copy where it can tell
-that someone has the notice already. It can't always tell whose mailbox is behind a service, so now
-and then somebody can get it twice. The robovac's beacon notice and Vacation Mode's notice go the
-same way.</li>
+<li><b>Where it goes</b>: to the places chosen under <b>Where alarms go</b>, just below the switch (an
+administrator chooses them, with the same rows as a Follow alert, and <b>Save</b>). The robovac's
+beacon notice and Vacation Mode's notice go there too. With nobody chosen, or when none of them can
+take it (unavailable, refused, gone), it shows in Home Assistant's own notifications, which only
+your household sees, and Settings asks you to pick. Nothing else ever stands in.</li>
+<li><b>Before 0.38.375</b> alarms went where your Follow alerts went, and with none set to the target
+Auto-detect picked. At the update PadSpan saved exactly those places under <b>Where alarms go</b>, with
+a line saying it picked them. A new install starts with nobody chosen. Changing a Follow alert
+later no longer changes where alarms go.</li>
 <li>An alarm that latched before this notification existed, or while it was off, sends nothing when
 it clears.</li>
 </ul>
@@ -315,8 +326,8 @@ which app or browser: "Vacation Mode was turned off Nov 21, 18:40 by Alex from t
 nobody meant to, turn it back on in Whole House Presets: within 3 weeks it carries on with the
 routine it was using." A Factory Reset says so too.</li>
 </ul>
-<p>The notice is a Home Assistant notification, and goes as well to the phones and email addresses
-your Follow alerts use (up to five).</p>
+<p>The notice is a Home Assistant notification, and goes as well to the places chosen under <b>Settings
+→ Atlas → Atlas — Mapped Light Control → Where alarms go</b>.</p>
 <p><code>binary_sensor.padspan_vacation_mode</code> and the <code>padspan_ha_vacation_mode</code> event are there for your
 own automations.</p>
 <h2 id="guest-notices">Guest notices</h2>

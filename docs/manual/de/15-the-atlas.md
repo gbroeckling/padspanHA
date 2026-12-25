@@ -405,7 +405,7 @@ dem ganzen Tagesablauf; weniger schaltet weniger Lichter auf einmal ein). Ihn ei
 auszuschalten braucht einen Administrator.
 
 - **Das Ausschalten fragt zuerst.** Home Assistant zeigt dann, wer ihn ausgeschaltet hat, wann und
-  von wo, und dieselbe Nachricht geht an die Ziele deiner Alarme in Folgen.
+  von wo, und dieselbe Nachricht geht an die Ziele unter **Wohin Alarme gehen** ([Kapitel 13](13-alerts.md)).
 - **Innerhalb von 3 Wochen nach einer Reise wieder eingeschaltet**, macht er mit dem Tagesablauf
   dieser Reise weiter, statt aus den Tagen zu lernen, an denen das Haus leer stand.
 - **Optionen**, jede aus, bis du sie einstellst: **Only after dark**, **Ends** (ein Datum und eine

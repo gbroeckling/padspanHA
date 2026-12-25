@@ -2,8 +2,9 @@
 // Copyright (C) 2026 Garry Broeckling
 // Licensed under the GNU General Public License v3.0
 //
-// What an alert's form says of the address typed in it: where alerts really go, and where the Test went. RUN: Follow
-// (Basic and Advanced) and Manage → Events, drawn with a fake Home Assistant that answers as ws_notify.py does.
+// Who an alert tells, as its form shows it (views/alert_recipients.js): the places by name, the line that PadSpan
+// picked them at the update, a new alert's suggestion, and what Save and the Test send. RUN: Follow (Basic and
+// Advanced), Manage → Events and Settings' "Where alarms go", drawn with a fake Home Assistant.
 //
 // usage: follow_address.mjs <www/padspan-ha dir>; prints one JSON line.
 
@@ -13,7 +14,7 @@ import { install } from "./dom_shim.mjs";
 
 install(globalThis);
 const view = (name) => import(pathToFileURL(join(process.argv[2], "views", name)).href);
-const FOLLOW = await view("follow.js"), MANAGE = await view("manage.js");
+const FOLLOW = await view("follow.js"), MANAGE = await view("manage.js"), REC = await view("alert_recipients.js");
 const wait = () => new Promise(r => globalThis._realSetTimeout(r, 10));
 const el = (tag, attrs = {}, kids = []) => {
   const n = document.createElement(tag);
@@ -28,58 +29,80 @@ const el = (tag, attrs = {}, kids = []) => {
 const any = () => new Proxy(() => el("span"), { get: (_t, k) => (k === "then" ? undefined : any()) });
 const orAny = (o) => new Proxy(o, { get: (t, k) => (k in t ? t[k] : any()) });
 
-const ME = "jordan@example.com";
-const THERE = { service: "smtp_home", to_address: true, also: "" }, ELSEWHERE = { service: "pushover", to_address: false, also: "" };
+const ME = "jordan@example.com", TYPO = "jordan@exmaple.con";
+const FROZEN = [["notify.smtp_home", ME], ["notify.pushover", ""]];
+const SERVICES = { services: ["notify.mobile_app_pixel", "notify.pushover", "notify.smtp_home"], suggested: "notify.pushover" };
+const TESTED = { ok: true, results: [{ target: "notify.smtp_home", address: ME, sent: true, code: "" },
+                                     { target: "notify.pushover", address: "", sent: false, code: "unavailable" }] };
 
-async function form(which, cfg, goes, { type = null, choose = null } = {}) {
-  const asked = [];
+/** What a places editor shows: its lines (not its rows), the options of its first select. */
+function shown(root) {
+  const rec = root._all().find(n => n.getAttribute && n.getAttribute("data-recipients") !== null);
+  const lines = rec.children.filter(c => c.localName === "div" && !c._all().some(x => x.localName === "select")).map(c => c.textContent);
+  const sel = rec._all().find(n => n.localName === "select");
+  return { rec, lines, places: lines.find(l => l.startsWith("Goes to:")) || "", options: sel.children.map(o => o.textContent) };
+}
+
+async function form(which, cfg, { refuse = null, use = false } = {}) {
+  const sent = [];
   const tag = { key: "ble:x", address: "AA:00", user_label: "Keys", room: "Hall", kind: "ble" };
   const state = { dataMode: "live", complexity: which === "follow-basic" ? "basic" : "advanced", followedAddrs: new Set(), settings: {},
     model: { areas: [], floors: [] }, live: { snapshot: { objects: { list: [tag] }, ble: { radios: [], advertisements: [] } } },
-    followAddr: "ble:x", manageTab: "events", _notifyServices: ["notify.mobile_app_pixel"],
-    followAlertConfig: { "ble:x": { ...cfg }, "AA:00": { ...cfg } } };
+    followAddr: "ble:x", manageTab: "events", _objectLabelsLoaded: true,
+    followAlertConfig: which === "manage" ? { "AA:00": { ...cfg } } : { "ble:x": { ...cfg } } };
   const wsCall = async (cmd, d) => {
-    if (cmd === "padspan_ha/notify_test") return { ok: true, service: goes.service, to_address: goes.to_address, also: goes.also, nobody: !!goes.nobody };
-    if (cmd !== "padspan_ha/notify_services_list") return {};
-    if (d && d.email) asked.push(d.email);
-    return { services: ["notify.mobile_app_pixel"], ...(d && d.email ? { goes_to: goes } : {}) };
+    sent.push([cmd, d]);
+    if (cmd === "padspan_ha/notify_test") return TESTED;
+    return cmd === "padspan_ha/notify_services_list" ? SERVICES : {};
   };
+  const followAlertSave = async (p) => { sent.push(["save", p]); if (refuse) throw new Error(refuse); return { ok: true }; };
   const ctx = orAny({ state, toast() {}, hass: { states: {}, user: { is_admin: true } },
-    helpers: orAny({ el, esc: String, radioShortId: () => "", helpBtn: () => el("button"), errorText: String }),
-    actions: orAny({ wsCall, renderRooms() {}, objectLabelList: async () => ({}), followAlertGet: async () => ({}), followAlertsGet: async () => ({}) }) });
+    helpers: orAny({ el, esc: String, radioShortId: () => "", helpBtn: () => el("button"), errorText: (e) => e.message }),
+    actions: orAny({ wsCall, followAlertSave, renderRooms() {}, objectLabelList: async () => ({}), followAlertGet: async () => ({}) }) });
   const root = (which === "manage" ? MANAGE : FOLLOW).render(ctx);
   await wait();
-  const all = root._all();
-  const email = all.find(n => n.localName === "input" && n.getAttribute("type") === "email");
-  const select = all.find(n => n.localName === "select" && n.children.some(o => o.textContent === "Auto-detect"));
-  const line = all.find(n => n.getAttribute && n.getAttribute("data-goes-to") !== null);
-  email.value = cfg.email || "";
-  if (type !== null) {
-    email.value = type;
-    for (const ev of ["input", "change"]) email.dispatchEvent({ type: ev, target: email });
+  const got = shown(root);
+  if (use) {
+    got.rec._all().find(n => n.localName === "button" && n.textContent.startsWith("Use "))?.click();
     await wait();
   }
-  if (choose) { select.value = choose; select.dispatchEvent({ type: "change", target: select }); await wait(); }
-  const shown = line.style.display === "none" ? "" : line.textContent;
-  all.find(n => n.localName === "button" && (n.textContent === "Send Test" || n.textContent === "Test Notification")).click();
+  const buttons = root._all().filter(n => n.localName === "button");
+  buttons.find(n => n.textContent === "Save" || n.textContent === "Save Alert").click();
   await wait();
-  const test = root._all().map(n => (n.localName === "span" ? n.textContent : "")).find(x => x.startsWith("Test sent") || x.startsWith("Nobody got") || x.startsWith("Enter a")) || "";
-  return { line: shown, asked: asked.length, test };
+  const status = () => root._all().map(n => (n.localName === "span" ? n.textContent : "")).find(x => /^(Saved|Save failed|Pick where|Test sent|Nobody got)/.test(x)) || "";
+  const afterSave = status();
+  buttons.find(n => n.textContent === "Send Test" || n.textContent === "Test Notification").click();
+  await wait();
+  const save = sent.find(s => s[0] === "save"), test = sent.find(s => s[0] === "padspan_ha/notify_test");
+  return { lines: got.lines, places: got.places, options: got.options, status: afterSave, test: status(),
+           saved: save && save[1].config.recipients, used: use ? save && save[1].config.recipients : undefined,
+           tested: test && test[1].recipients };
 }
 
 const out = {};
 for (const which of ["follow-basic", "follow-advanced", "manage"]) {
   out[which] = {
-    there: await form(which, { email: ME }, THERE),
-    also: await form(which, { email: ME }, { ...THERE, also: "pushover" }),
-    elsewhere: await form(which, { email: ME }, ELSEWHERE),
-    away: await form(which, { email: ME }, { service: "notify.mail_alex", to_address: false, also: "", nobody: true }),
-    nowhere: await form(which, { email: ME }, { service: "", to_address: false }),
-    "no address": await form(which, {}, THERE),
-    "half an address": await form(which, { email: "jordan@" }, THERE),
-    "a service chosen": await form(which, { email: ME, notify_service: "notify.mobile_app_pixel" }, { service: "mobile_app_pixel", to_address: false }),
-    typed: await form(which, {}, THERE, { type: ME }),
-    "then chosen": await form(which, { email: ME }, THERE, { choose: "notify.mobile_app_pixel" }),
+    frozen: await form(which, { on_arrive: true, email: ME, recipients: FROZEN, recipients_of: ["", ME], picked_at_update: FROZEN }),
+    changed: await form(which, { on_arrive: true, notify_service: "notify.pushover", email: "", recipients: [["notify.pushover", ""]],
+                                 recipients_of: ["notify.pushover", ""], picked_at_update: FROZEN }),
+    unused: await form(which, { on_arrive: true, notify_service: "notify.pushover", recipients: [["notify.pushover", ""]],
+                                recipients_of: ["notify.pushover", ""], address_not_used: TYPO }),
+    new: await form(which, { on_arrive: true }, { use: true }),
+    refused: await form(which, { on_arrive: true }, { refuse: "Pick where to send this alert. Nobody gets it until you do." }),
   };
 }
+
+// Settings' "Where alarms go" (views/alert_recipients.js noticePlaces, under the alarm notification's switch).
+async function settings(s) {
+  const saves = [];
+  const ctx = { state: {}, ws: async () => SERVICES, errorText: (e) => e.message };
+  const box = REC.noticePlaces(el, ctx, s, async (patch) => { saves.push(patch); return {}; });
+  await wait();
+  const got = shown(box);
+  box._all().find(n => n.localName === "button" && n.textContent === "Save").click();
+  await wait();
+  return { lines: got.lines, places: got.places, saved: saves[0] };
+}
+const frozen = await settings({ notice_targets: [["notify.pushover", ""]], notice_targets_at_update: [["notify.pushover", ""]] });
+out.settings = { frozen, none: await settings({ notice_targets: [] }), saved: frozen.saved };
 process.stdout.write(JSON.stringify(out) + "\n", () => process.exit(0));

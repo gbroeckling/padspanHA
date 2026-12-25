@@ -117,7 +117,7 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
         pairs = [(target, str(config.get("email") or "").strip())] if target else []
     why = problem(hass, pairs, needed=ticked)
     if why is not None:
-        connection.send_error(msg["id"], why[0], **refusal(why[1], **why[2]))
+        connection.send_error(msg["id"], why[0], **why[1])
         return
     config = with_recipients(dict(config), pairs)
     # Persist to AlertStore (disk-backed) — resolve padspan_id for stable identity

@@ -79,6 +79,8 @@ GROUPS: dict[str, tuple[str, ...]] = {
     "tracking2": ("views/settings.js#tracking2", "views/house_shape.js"),
     # The things chosen as parked things (2026-12-22), under Parked things outside's switch: tracking2 is at its budget.
     "tracking3": ("views/parked_things.js",),
+    # Who an alert tells (2026-12-25): the places chosen, shown in Follow, Manage → Events and Settings' alarms.
+    "alerts": ("views/alert_recipients.js",),
     "features": ("views/settings.js#features",),
     "ai": ("views/settings.js#ai",),
     "atlas": ("views/settings.js#atlas", "views/screens_card.js"),

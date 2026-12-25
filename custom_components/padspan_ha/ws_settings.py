@@ -1374,7 +1374,7 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                 return
             _why = _pairs_problem(hass, _np, needed=False)
             if _why is not None:
-                connection.send_error(msg["id"], _why[0], **refusal(_why[1], **_why[2]))
+                connection.send_error(msg["id"], _why[0], **_why[1])
                 return
             payload["notice_targets"] = [list(_p) for _p in _np]
         for _rk in ("positioning_innermost_room", "positioning_outdoor_rooms", "positioning_wall_materials"):

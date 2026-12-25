@@ -161,7 +161,7 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
             return
         why = problem(hass, pairs)
         if why is not None:
-            connection.send_error(msg["id"], why[0], **refusal(why[1], **why[2]))
+            connection.send_error(msg["id"], why[0], **why[1])
             return
     elif not chosen:
         connection.send_error(msg["id"], "old_page", OLD_PAGE)

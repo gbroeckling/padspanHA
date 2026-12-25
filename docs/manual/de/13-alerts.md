@@ -11,7 +11,7 @@ wie du es ein- oder ausschaltest.
 | Ein Alarm wegen eines Wasserlecks, Rauch, Gas oder Kohlenmonoxid | Ein rotes Banner auf jedem PadSpan-Bildschirm; der Raum bekommt im Atlas einen roten Ring | Immer an |
 | Deine Alarmanlage löst aus (die Alarmzentrale in Home Assistant) | Dasselbe rote Banner auf jedem PadSpan-Bildschirm, und auf dem Notfallknopf im Atlas | Immer an, in jeder Ausgabe |
 | Eine offen gelassene Tür, oder ein offenes Fenster im Regen | Der Raum bekommt im Atlas einen gelben Ring; ein Banner auf einem Wandbildschirm | **Einstellungen → Atlas → Atlas — Mapped Light Control → Alert pulse** |
-| Der Urlaubsmodus endet oder wird ausgeschaltet | Eine Home-Assistant-Benachrichtigung, und die Alarmziele aus Folgen | Immer, solange der Urlaubsmodus genutzt wird |
+| Der Urlaubsmodus endet oder wird ausgeschaltet | Eine Home-Assistant-Benachrichtigung, und die Ziele unter **Wohin Alarme gehen** | Immer, solange der Urlaubsmodus genutzt wird |
 | Ein Gast kommt, geht oder betritt einen Raum, den er nicht betreten soll | Dein Handy oder eine Home-Assistant-Benachrichtigung | Wenn du einen Gast-Tag verleihst |
 | Gestern zu Hause: wer kam und ging, Gäste, die am längsten leeren Räume, brennende Lichter | Dein Handy oder eine Home-Assistant-Benachrichtigung, jeden Morgen | **Einstellungen → Ortung → Handys und Gast-Tags → Gestern zu Hause** (aus, bis du es einschaltest) |
 | Eine Nachricht für eine einzelne Person, auf der Karte geschrieben (Nachricht an eine Person) | Ein Lautsprecher in dem Raum, in dem sie ist, sonst ihr Handy | **Einstellungen → Ortung → Handys und Gast-Tags → Nachricht an eine Person** (aus, bis du es einschaltest; PadSpan Pro) |
@@ -68,32 +68,46 @@ Sie sagen dir, wenn ein Gerät von Raum zu Raum geht, nach Hause kommt oder geht
 
 1. Öffne **Folgen** und wähle das Gerät unter **Tag zum Folgen wählen**.
 2. Unter der Karte des Geräts findest du **Bewegungsalarme**.
-3. Wähle, wohin die Alarme gehen:
-   - **Dein Handy**: Wähle es unter **Benachrichtigungsdienst** (das notify-Ziel der Companion
-     App). Eine E-Mail ist nicht nötig.
-   - **E-Mail**: Gib die Adresse unter **E-Mail-Adresse** ein und lass **Benachrichtigungsdienst** auf
-     **Automatisch**, oder wähle deinen Maildienst. Mit Automatisch sagt eine Zeile unter der
-     Adresse, wohin die Alarme wirklich gehen, und **Test senden** sagt es auch. Die Dienste SMTP und
-     Gmail von Home Assistant können an jede Adresse senden, eine SMTP-notify-Entität nur an ihre
-     eigene. Eine Adresse, die Home Assistant nicht kennt, könnte ein Tippfehler sein: Dann gehen die
-     Alarme an sie und auch an das, was Automatisch wählt: das erste notify-Ziel mit „mail“ oder
-     „smtp“ im Namen, sonst das erste, das es gibt. Kann nichts an die Adresse senden, gehen sie nur
-     an dieses Ziel. Ist es in dem Moment nicht verfügbar, bekommt niemand den Alarm: PadSpan schickt
-     ihn nie an ein Ziel, das niemand gewählt hat.
+3. Wähle unter **Senden an**, wohin die Alarme gehen. Jede Zeile ist ein Ziel:
+   - **Dein Handy**: Wähle es in der Liste (das notify-Ziel der Companion App). Eine Adresse ist
+     nicht nötig.
+   - **E-Mail**: Wähle deinen Maildienst und gib unter **Adresse, an die er mailt (optional)** die
+     Adresse ein, wenn es nicht seine eigene Liste ist. Nur die Dienste SMTP und Gmail von Home
+     Assistant nehmen eine Adresse; eine SMTP-notify-Entität mailt nur an ihre eigene. Eine Adresse
+     für etwas anderes (ein Handy, eine Gruppe) wird beim Speichern abgelehnt, mit dem Grund.
+   - **Noch ein Ziel hinzufügen** sendet an mehrere. Eine Adresse ist ein Ziel mehr, zusätzlich zu
+     den anderen, nie stattdessen.
+
+   Unter den Zeilen nennt **Geht an:** jedes Ziel. Nichts wird für dich gewählt: Ein Alarm ohne
+   gewähltes Ziel wird nicht gesendet, und **Speichern** sagt das. Dabei wird das Ziel vorgeschlagen,
+   das Automatisch früher genommen hat, mit einem Knopf, um es zu nehmen.
 4. Hak an, worüber du informiert werden willst. In Einfach: **Melde mir, wenn … sich bewegt**,
    **… nach Hause kommt**, **… geht**. In Erweitert: **Bei jedem Raumwechsel von „…“ melden**,
    **Melden, wenn „…“ nach Hause kommt**, **Melden, wenn „…“ geht**, und
    **Nur für diese Räume melden (nichts angehakt = alle):**, um nur einige Räume zu beobachten (ein
    Alarm kommt dann, wenn das Gerät einen davon betritt).
 5. Wähle **Speichern**. Nichts ist aktiv, bevor du speicherst; die Karte zeigt dann **Aktiv**.
-6. **Test senden** schickt sofort einen, genau dorthin, wohin die Alarme gehen, und sagt klar, wenn
-   es dein Handy oder deinen Maildienst nicht erreichen konnte.
+6. **Test senden** schickt sofort einen, genau an die gezeigten Ziele, und sagt für jedes, das ihn
+   nicht bekam, warum (nicht verfügbar, in Home Assistant nicht gefunden).
 
 Was die Nachrichten sagen:
 
 - **PadSpan: Alex's phone moved**: „Alex's phone moved from Kitchen to Hall“.
 - **PadSpan: Alex's phone arrived**: „Alex's phone arrived (Kitchen)“.
 - Wenn es geht: „Alex's phone left“.
+
+**Alarme auf Automatisch vor 0.38.375.** Automatisch hat bei jedem Alarm neu entschieden, wer ihn
+bekommt: das erste notify-Ziel mit „mail“ oder „smtp“ im Namen, sonst das erste, das es gab, und eine
+daneben eingetippte Adresse nach eigenen Regeln. Wer ihn bekam, konnte sich also ändern, wenn ein
+notify-Ziel dazukam, umbenannt oder entfernt wurde. Beim Update hat PadSpan jeden solchen Alarm mit
+den Zielen gespeichert, an die er damals ging, und das Formular zeigt sie mit **PadSpan hat das beim
+Update gewählt: Dorthin gingen sie bis dahin. Du kannst es ändern.** Niemand Neues bekommt ihn, und
+niemand verliert ihn. Eine Adresse, an die nichts in Home Assistant mailen konnte, bekam nie etwas,
+und das Formular sagt das. Ein Alarm, dessen Raumwechsel nie gesendet wurden (keine Adresse, kein
+Ziel), sendet sie weiter nicht: **Bei jedem Raumwechsel melden** bleibt aus. Gab es beim Update gar
+kein notify-Ziel in Home Assistant, gibt es nichts zu speichern: Diese Alarme senden wie zuvor
+nichts und werden bei einem späteren Start gespeichert, sobald es eines gibt. Eine Seite, die noch
+von vor dem Update offen ist, sagt beim Speichern, dass sie neu geladen werden muss.
 
 Ein paar Regeln:
 
@@ -109,14 +123,14 @@ Ein paar Regeln:
   diese.
 
 **Verwalten → Ereignisse** hat dieselben Alarme für alle Geräte an einem Ort: **Saved Alerts** listet
-jeden, mit einem Löschknopf, und **Configure Alerts** richtet Raumwechsel-Alarme für jedes verfolgte
-Gerät ein, mit **Test Notification**.
+jeden, wohin er geht, mit einem Löschknopf, und **Configure Alerts** richtet Raumwechsel-Alarme für
+jedes verfolgte Gerät mit denselben Zeilen ein, mit **Test Notification**.
 
 Kommen, Gehen und Raumwechsel lösen auch Ereignisse in Home Assistant aus (`padspan_device_arrived`,
 `padspan_device_departed`, `padspan_room_change`), für deine eigenen Automationen: siehe
 [Kapitel 14](14-home-assistant-reference.md).
 
-**Kommt kein Alarm an?** Nimm zuerst **Test senden**: Es sagt, was schiefgegangen ist. Steht gar kein
+**Kommt kein Alarm an?** Nimm zuerst **Test senden**: Es sagt für jedes Ziel, was schiefgegangen ist. Steht gar kein
 notify-Dienst in der Liste, füg in Home Assistant die Companion App (für ein Handy) oder eine
 Mail-Integration hinzu. Mehr in [Kapitel 26](26-troubleshooting.md).
 
@@ -182,14 +196,19 @@ Einstellungen (meldet er dann Nässe, kommt sein Alarm sofort).
 
 PadSpan schickt eine Benachrichtigung, wenn ein Alarm stehen bleibt, und eine, wenn er endet
 (zurückgesetzt, oder nach 2 Tagen). Ist der Sensor nach 2 Tagen noch nass, kommt einmal **PadSpan:
-Leak alarm still on**, und **PadSpan: Leak alarm ended**, sobald er trocken meldet. Sie geht dorthin,
-wohin deine Follow-Meldungen gehen; ein- und ausschalten unter **Einstellungen → Atlas → Atlas —
-Mapped Light Control**. Die Benachrichtigung ist auf Englisch. Eine Adresse, die in Folgen mit
-**Automatisch** eingetippt ist, bekommt diese Alarme zusätzlich zu dem, was Automatisch wählt, nie
-stattdessen: Wer sie bisher bekam, bekommt sie weiter. PadSpan lässt eine zweite Kopie weg, wo es
-erkennen kann, dass jemand den Hinweis schon hat. Wessen Postfach hinter einem Dienst steckt, kann es
-nicht immer erkennen, also kann ihn ab und zu jemand doppelt bekommen. Der Hinweis zum Beacon des
-Saugroboters und der des Urlaubsmodus gehen denselben Weg.
+Leak alarm still on**, und **PadSpan: Leak alarm ended**, sobald er trocken meldet. Ein- und
+ausschalten unter **Einstellungen → Atlas → Atlas — Mapped Light Control**. Die Benachrichtigung ist
+auf Englisch.
+
+Sie geht an die Ziele unter **Wohin Alarme gehen**, direkt unter dem Schalter (ein Administrator
+wählt sie, mit denselben Zeilen wie bei einem Alarm in Folgen, und **Speichern**). Der Hinweis zum
+Beacon des Saugroboters und der des Urlaubsmodus gehen auch dorthin. Ist niemand gewählt, oder kann
+keines der Ziele ihn nehmen (nicht verfügbar, abgelehnt, weg), erscheint er in den eigenen
+Benachrichtigungen von Home Assistant, die nur dein Haushalt sieht, und die Einstellungen bitten dich
+zu wählen. Nichts anderes springt ein. Vor 0.38.375 gingen Alarme dorthin, wohin deine Alarme aus
+Folgen gingen, und ohne solche an das Ziel, das Automatisch wählte. Beim Update hat PadSpan genau diese
+Ziele unter **Wohin Alarme gehen** gespeichert, mit einer Zeile, die das sagt. Eine neue Installation
+beginnt ohne gewähltes Ziel. Einen Alarm in Folgen zu ändern, ändert nicht mehr, wohin Alarme gehen.
 
 Die Benachrichtigung läuft über PadSpan. Für einen Alarm, der dich auch erreichen muss, wenn PadSpan
 nicht läuft, nimm zusätzlich eine Home-Assistant-Automation direkt auf dem Sensor.
@@ -276,8 +295,8 @@ Der Urlaubsmodus (PadSpan Pro oder das Add-on Urlaubsmodus & Voreinstellungen) s
   carries on with the routine it was using.“ Ein Zurücksetzen auf Werkseinstellungen sagt das
   ebenfalls.
 
-Der Hinweis ist eine Home-Assistant-Benachrichtigung und geht außerdem an die Handys und
-E-Mail-Adressen, die deine Alarme aus Folgen nutzen (bis zu fünf).
+Der Hinweis ist eine Home-Assistant-Benachrichtigung und geht außerdem an die Ziele unter
+**Einstellungen → Atlas → Atlas — Mapped Light Control → Wohin Alarme gehen**.
 
 `binary_sensor.padspan_vacation_mode` und das Ereignis `padspan_ha_vacation_mode` gibt es für deine
 eigenen Automationen.

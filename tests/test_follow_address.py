@@ -563,13 +563,13 @@ def test_the_form_shows_the_places_by_name_and_says_padspan_picked_them(run, for
 def test_a_new_alert_offers_a_suggestion_and_saves_and_tests_the_rows_shown(run, form):
     got = run[form]
     assert "Nobody gets these alerts until you pick where to send them." in got["new"]["lines"]
-    assert "notify.pushover is the one Auto-detect used." in got["new"]["lines"]
+    assert got["new"]["lines"][1].startswith("notify.pushover is the one Auto-detect used.")
     assert got["new"]["used"] == [["notify.pushover", ""]], "Use it fills the row"
     assert got["frozen"]["saved"] == [["notify.smtp_home", "jordan@example.com"], ["notify.pushover", ""]]
     assert got["frozen"]["tested"] == got["frozen"]["saved"]
     assert got["frozen"]["test"] == ("Test sent to notify.smtp_home, to jordan@example.com. notify.pushover is unavailable now, so "
                                      "it did not get the test.")
-    assert got["refused"]["status"].startswith("Pick where to send this alert.")
+    assert "Pick where to send this alert. Nobody gets it until you do." in got["refused"]["status"], "the server's words"
 
 
 def test_settings_shows_where_alarms_go(run):

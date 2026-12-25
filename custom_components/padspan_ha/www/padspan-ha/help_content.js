@@ -73,7 +73,7 @@ export function helpTexts() { return {
     title: t("Movement alerts — Get notified when a tag moves"),
     body: [
       t("PadSpan can tell you when a tracked tag moves from one room to another, arrives home, or leaves: on your phone, by email, or both."),
-      t("For your phone, pick it under Notify service (the Home Assistant Companion app's notify target); no email is needed. For email, type the address and leave Notify service on Auto-detect, or pick your mail service. Tick what you want to hear about, then press Save — nothing is active until you save it."),
+      t("For your phone, pick it under Send to (the Home Assistant Companion app's notify target). For email, pick your mail service there, and type the address it mails if that is not its own list. Add another place to send to more than one. Nothing is picked for you: an alert with nowhere chosen is not sent. Tick what you want to hear about, then press Save: nothing is active until you save it."),
       t("Send Test sends one right now to exactly where alerts go, and says plainly if it couldn't reach your phone or mail service."),
       t("Arrive and leave use the same away timeout as the Away badge, and also fire Home Assistant events (padspan_device_arrived and padspan_device_departed) you can use in your own automations. In Advanced mode you can also pick specific rooms to watch."),
       t("Alerts go out through Home Assistant's notify services. If none arrive, check that the Companion app (for a phone) or a mail integration (like SMTP) is set up in HA Settings → Devices & Services."),
@@ -944,7 +944,7 @@ export function helpTexts() { return {
     body: [
       t("To get here: Manage → \"Events\" tab. (Manage is in the main menu in Advanced and Development modes, and under \"More tools\" in Basic.)"),
       t("Saved Alerts lists every alert you set up, by an email address or a notify service: the device, where it goes, the rooms watched, and a button to delete it."),
-      t("Configure Alerts sets one up: pick a device, type an email address or choose a notify service (\"Auto-detect\" finds one), tick \"Alert on room change\", tick only some rooms if you like (none ticked means every room), then press \"Save Alert\". \"Test Notification\" sends one now. Needs Live mode. The same alerts can be set on Follow."),
+      t("Configure Alerts sets one up: pick a device, choose where it goes (a notify service and, for a mail service, the address it mails; nothing is picked for you), tick \"Alert on room change\", tick only some rooms if you like (none ticked means every room), then press \"Save Alert\". \"Test Notification\" sends one now, to exactly those places. Needs Live mode. The same alerts can be set on Follow."),
       t("PadSpan sends through Home Assistant's own notify services, so one has to be set up there first. \"No notification services found\" means Home Assistant has nothing to send through yet: set up the Companion app on a phone, or a mail integration such as SMTP, then press \"Refresh Services\"."),
       t("Below that, \"Open History\" opens History → Movement, the saved list of room changes."),
     ],

@@ -169,7 +169,6 @@
 "Target map not found": "Doelkaart niet gevonden",
 "Only one Outside map is allowed. Delete the existing one first.": "Er is maar één buitenkaart toegestaan. Verwijder eerst de bestaande.",
 "Only one Outside map is allowed.": "Er is maar één buitenkaart toegestaan.",
-"No notify services found in HA. You need to set up a notification integration first (e.g. SMTP email, Mobile App, Pushover). Go to HA Settings → Devices & Services → Add Integration → search for your notification provider.": "Geen meldingsdiensten gevonden in HA. Stel eerst een meldingsintegratie in (bijv. SMTP-e-mail, Mobile App, Pushover). Ga in HA naar Instellingen → Apparaten en diensten → Integratie toevoegen → en zoek je aanbieder.",
 "{target} is not a notification target: pick where to send from the list.": "{target} is geen meldingsdoel: kies in de lijst waarheen je stuurt.",
 "{target} was not found in Home Assistant (renamed or removed?). Follow alerts to it are not sent either: pick where to send again.": "{target} is niet gevonden in Home Assistant (hernoemd of verwijderd?). Follow-meldingen ernaartoe worden ook niet verstuurd: kies opnieuw waarheen je stuurt.",
 "{target} is unavailable in Home Assistant now, so nobody got the test. Follow alerts to it are not sent either until it is back.": "{target} is nu niet beschikbaar in Home Assistant, dus niemand heeft de test gekregen. Follow-meldingen ernaartoe worden ook niet verstuurd tot het terug is.",
@@ -301,5 +300,14 @@
 "There is nothing in this preset that can be saved": "Er staat niets in deze preset dat kan worden opgeslagen",
 "A preset with this name is saved already": "Er is al een preset met deze naam opgeslagen",
 "{n} presets are saved; delete one first": "Er zijn {n} presets opgeslagen; verwijder er eerst een",
-"The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again.": "De veiligheidsback-up kon niet worden gemaakt, dus er is niets veranderd. Controleer de opslag van Home Assistant en probeer het opnieuw."
+"The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again.": "De veiligheidsback-up kon niet worden gemaakt, dus er is niets veranderd. Controleer de opslag van Home Assistant en probeer het opnieuw.",
+"An alert can go to {n} places at most.": "Een melding kan naar hoogstens {n} bestemmingen gaan.",
+"Pick where to send this alert. Nobody gets it until you do.": "Kies waar deze melding heen gaat. Tot dan krijgt niemand hem.",
+"Pick where to send this alert. Nobody gets it until you do. {target} is the one Auto-detect used.": "Kies waar deze melding heen gaat. Tot dan krijgt niemand hem. {target} is het doel dat Automatisch gebruikte.",
+"Pick the mail service that sends to {address}.": "Kies de maildienst die naar {address} stuurt.",
+"{address} is not one email address.": "{address} is niet één e-mailadres.",
+"{target} can't send to an address. Leave the address empty for it, or pick a mail service for {address}.": "{target} kan niet naar een adres sturen. Laat het adres ervoor leeg, of kies een maildienst voor {address}.",
+"These alert settings could not be read.": "Deze meldingsinstellingen konden niet worden gelezen.",
+"This page is from before PadSpan was updated. Reload the page, then save again. Nothing was saved.": "Deze pagina is van vóór de update van PadSpan. Laad de pagina opnieuw en sla dan nog eens op. Er is niets opgeslagen.",
+"Only an administrator can choose where alarms go": "Alleen een beheerder kan kiezen waar alarmen heen gaan"
 }

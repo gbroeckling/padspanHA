@@ -325,28 +325,30 @@ def can_take_address(hass: Any, target: str, address: str) -> bool:
         return False
 
 
-NOBODY = "Pick where to send this alert. Nobody gets it until you do."
-NOBODY_SUGGESTED = "Pick where to send this alert. Nobody gets it until you do. {target} is the one Auto-detect used."
 OLD_PAGE = "This page is from before PadSpan was updated. Reload the page, then save again. Nothing was saved."
 
 
-def problem(hass: Any, pairs: list[tuple[str, str]], *, needed: bool = True) -> tuple[str, str, dict[str, str]] | None:
-    """(code, words, their values) for a list that can't be saved; None when it can. `needed`: somebody must be on it
-    (an alert with something ticked)."""
+def problem(hass: Any, pairs: list[tuple[str, str]], *, needed: bool = True) -> tuple[str, dict[str, Any]] | None:
+    """(code, the refusal in plain words: const.refusal) for a list that can't be saved; None when it can. `needed`:
+    somebody must be on it (an alert with something ticked)."""
+    from .const import refusal  # noqa: PLC0415
     from .presence_coordinator import _typed_address, follow_target_allowed  # noqa: PLC0415
     if len(pairs) > MAX_RECIPIENTS:
-        return "too_many", "An alert can go to {n} places at most.", {"n": str(MAX_RECIPIENTS)}
+        return "too_many", refusal("An alert can go to {n} places at most.", n=str(MAX_RECIPIENTS))
     if not pairs and needed:
         offered = suggestion(hass)
-        return ("no_target", NOBODY_SUGGESTED, {"target": offered[0]}) if offered else ("no_target", NOBODY, {})
+        if offered:
+            return "no_target", refusal("Pick where to send this alert. Nobody gets it until you do. {target} is the one "
+                                        "Auto-detect used.", target=offered[0])
+        return "no_target", refusal("Pick where to send this alert. Nobody gets it until you do.")
     for target, address in pairs:
         if not target:
-            return "no_target", "Pick the mail service that sends to {address}.", {"address": address}
+            return "no_target", refusal("Pick the mail service that sends to {address}.", address=address)
         if not follow_target_allowed(target):
-            return "not_allowed", "{target} is not a notification target: pick where to send from the list.", {"target": target}
+            return "not_allowed", refusal("{target} is not a notification target: pick where to send from the list.", target=target)
         if address and not _typed_address(address):
-            return "invalid_address", "{address} is not one email address.", {"address": address}
+            return "invalid_address", refusal("{address} is not one email address.", address=address)
         if address and not can_take_address(hass, target, address):
-            return ("no_address_here", "{target} can't send to an address. Leave the address empty for it, or pick a "
-                    "mail service for {address}.", {"target": target, "address": address})
+            return "no_address_here", refusal("{target} can't send to an address. Leave the address empty for it, or pick a "
+                                              "mail service for {address}.", target=target, address=address)
     return None

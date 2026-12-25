@@ -1357,7 +1357,8 @@ def _default_words(key: str) -> str:
 # The panel's text, for checking a label is really there.
 PLACE_FILES = {
     "Settings": ("views/settings.js", "views/wall_card.js", "views/screens_card.js", "views/power_teams.js", "views/lights_follow.js",
-                 "views/first_question.js", "views/tips.js", "views/house_shape.js", "views/parked_things.js"),
+                 "views/first_question.js", "views/tips.js", "views/house_shape.js", "views/parked_things.js",
+                 "views/alert_recipients.js"),
     # A device's own window (panel.js _showObjectDetail), opened from any screen that lists it.
     "A device's own window": ("panel.js", "views/house_shape.js"),
     "Manage": ("views/manage.js",),
@@ -1515,7 +1516,8 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "atlas_emergency_button": ("Settings → Atlas", "Atlas — Mapped Light Control", "Show the Test emergency lighting button on the Atlas", "The Atlas's Test emergency lighting button."),
     "atlas_live_colours": ("Settings → Atlas", "Atlas — Mapped Light Control", "Draw lit lights in their own colour on the Atlas", "Lit lights in the colour they report. Off: amber."),
     "atlas_alert_pulse": ("Settings → Atlas", "Atlas — Mapped Light Control", "Alert pulse", "Rings an opening left open, or open in the rain, and names the worst alert."),
-    "emergency_notify": ("Settings → Atlas", "Atlas — Mapped Light Control", "Notify when a leak, smoke, gas or CO alarm goes off", "Sends one notification when the alarm latches and one when it clears, where Follow alerts go."),
+    "emergency_notify": ("Settings → Atlas", "Atlas — Mapped Light Control", "Notify when a leak, smoke, gas or CO alarm goes off", "Sends one notification when the alarm latches and one when it clears, to the places chosen under Where alarms go."),
+    "notice_targets": ("Settings → Atlas", "Atlas — Mapped Light Control", "Where alarms go", "The places alarms, the robovac's beacon notice and Vacation Mode turned off go to, each a notify target and the address a mail service mails; an administrator's. Nobody chosen: Home Assistant's own notification. A house from before 0.38.375 got the places they went to then, once."),
     "leak_not_sensors": ("Settings → Atlas", "Atlas — Mapped Light Control", "Not counted as leak sensors", "Moisture sensors an administrator marked \"Not a leak sensor\": they never make a leak alarm. Listed with the ones left out by themselves; Count it again puts one back."),
     "leak_count_anyway": ("Settings → Atlas", "Atlas — Mapped Light Control", "Counted as leak sensors by choice", "Moisture sensors an administrator counts as leak sensors whatever the rain sensor rules say (Count it as a leak sensor). Back to automatic puts one back."),
     "atlas_heatmap_enabled": ("Settings → Atlas", "Atlas — Mapped Light Control", "Heatmap chip on the Atlas (temperature, humidity, CO₂)", "A Heatmap chip on the Atlas: rooms coloured by their own sensors. Pro or the Climate & air quality add-on."),
@@ -1695,6 +1697,7 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "atlas_weather_rain_wet_since": (None, "kept", "", "When the Outdoor weather rain sensor last turned wet, so one stuck on wet for hours is ignored."),
     "excluded_since": (None, "kept", "", "When each receiver left out of positioning was switched off, and which ones to keep off without a reminder."),
     "zigbee_twins_told": (None, "kept", "", "The Zigbee devices in two integrations you were told about, once each."),
+    "notice_targets_at_update": (None, "kept", "", "The places PadSpan saved for the house's notices at the update to 0.38.375, so Settings can say it picked them."),
     "lights_showcase_seen": (None, "kept", "", "Showcase has been on here."),
     "wled_teams": (None, "kept", "", "WLED devices that act as one light."),
     "power_teams_colour": (None, "kept", "", "A power team's colour set by hand today, when the team keeps one for the day, so a restart keeps it too."),
