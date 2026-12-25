@@ -28,6 +28,7 @@ from custom_components.padspan_ha import scan_stairs as SS
 from custom_components.padspan_ha import vacuum_import as vi
 from custom_components.padspan_ha.const import DATA_HOUSE3D, DOMAIN
 from tests.test_floor_stack import _house as stack_house
+from tests.test_floor_stack import _move, _undo
 from tests.test_house3d_edit import disk  # noqa: F401  (the on-disk store fixture)
 from tests.test_house3d_store import _run
 from tests.test_plan_build import _call
@@ -123,12 +124,12 @@ def test_a_floors_move_keeps_a_scan_left_where_its_upload_put_it_not_lined_up(mo
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     m, pose = ms.get_map("s1"), SL.pose(_T_S1)
     assert not SL._lined_up(m, mdl.map_transform("s1")) and not SS._lined_up(m, mdl.map_transform("s1"))  # noqa: SLF001
-    assert _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")["ok"] is True
+    assert _move(h, conn, floor_id="upper")["ok"] is True
     t = mdl.map_transform("s1")
     assert t["origin_x_m"] == pytest.approx(1.0, abs=0.03), "the scan moved with its floor"
     assert not SL._lined_up(m, t) and not SS._lined_up(m, t), "moved with the floor is not lined up by hand"  # noqa: SLF001
     assert SL._lined_up({**m, "scan": {**m["scan"], "lofts_pose": pose}}, t), "the upload's pose left behind would have opened the gate"  # noqa: SLF001
-    assert _call(FS.ws_floor_stack_undo, h, conn, floor_id="upper")["ok"] is True
+    assert _undo(h, conn, floor_id="upper")["ok"] is True
     assert ms.get_map("s1")["scan"]["lofts_pose"] == pose == ms.get_map("s1")["scan"]["stairs_pose"] and mdl.map_transform("s1")["origin_x_m"] == 1.4
 
 
@@ -137,7 +138,7 @@ def test_a_floors_move_keeps_a_scan_left_where_its_upload_put_it_not_lined_up(mo
 def test_the_keeps_the_scan_records_and_the_note_are_carried_so_their_undos_still_work(monkeypatch, tmp_path, disk):  # noqa: F811
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     offer = PC.carry_plan(h, "u1")
-    out = _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")
+    out = _move(h, conn, floor_id="upper")
     assert out["ok"] is True and out["moved"]["scans"] == 2 and out["moved"]["runs"] == 1
     geo, house = mdl.room_geometry_m(), h.data[DOMAIN][DATA_HOUSE3D].data
     # The lofts' Keep: its room and edge still as it left them (its Undo takes them away), the stairs' piece too.
@@ -171,7 +172,7 @@ def test_the_robovac_moves_with_its_floor_and_undo_puts_every_part_back(monkeypa
     was = _state(h, mdl, ms, cal)
     pv = _call(FS.ws_floor_stack_preview, h, conn, floor_id="upper")
     assert (pv["plans"], pv["points"], pv["robovac_points"], pv["robovac_maps"], pv["robovacs"], pv["scans"], pv["runs"]) == (2, 1, 1, 1, 1, 2, 1)
-    out = _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")
+    out = _move(h, conn, floor_id="upper")
     assert out["ok"] is True and (out["moved"]["robovac_maps"], out["moved"]["robovac_points"], out["moved"]["robovacs"]) == (1, 1, 1)
     lk = h.data[DOMAIN][vi.DATA_VACUUM].data["link"]
     assert vi._apply(lk["to_m"], 100, 100) == pytest.approx((5.6, 6.0), abs=0.03), "a spot of its own map lands where the floor went"  # noqa: SLF001
@@ -184,29 +185,29 @@ def test_the_robovac_moves_with_its_floor_and_undo_puts_every_part_back(monkeypa
     survey = h.data[DOMAIN][BS.DATA_STORE].data["survey"]
     assert (survey["upper"][0]["x_m"], survey["upper"][0]["id"], survey["main"][0]["x_m"]) == (pytest.approx(2.35, abs=0.03), "upper:5:4", 2.25), \
         "the Beacon program's test spots on the floor move with it, the floor below's stay"
-    assert _call(FS.ws_floor_stack_undo, h, conn, floor_id="upper")["left_as_is"] == 0
+    assert _undo(h, conn, floor_id="upper")["left_as_is"] == 0
     assert _state(h, mdl, ms, cal) == was, "everything as it was"
 
 
 def test_two_moves_of_a_floor_are_two_undos_each_putting_its_own_back(monkeypatch, tmp_path, disk):  # noqa: F811
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     first = _state(h, mdl, ms, cal)
-    assert _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")["ok"] is True
+    assert _move(h, conn, floor_id="upper")["ok"] is True
     second = _state(h, mdl, ms, cal)
     # The second: the check made to say the floor sits 30 cm off again, down the page.
     monkeypatch.setattr(FS, "check_pair", lambda lo, up: {"lower": lo["id"], "upper": up["id"], "verdict": "offset", "source": "outline", "disagree": [],
                                                           "sources": {"outline": {"verdict": "offset", "score": 0.9, "moves_m": 0.3, "before": 0.2}},
                                                           "suggest": {"turn": 0.0, "about": [5.0, 4.0], "shift": [0.0, -0.3], "moves_m": 0.3}})
-    assert _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")["ok"] is True
+    assert _move(h, conn, floor_id="upper")["ok"] is True
     assert mdl.map_transform("u1")["origin_y_m"] == pytest.approx(-0.3, abs=1e-3)
     moved = _call(FS.ws_floor_stack_check, h, conn)["moved"]["upper"]
     assert len(moved) == 2 and [m["moves_m"] for m in moved][1] == 0.3 and all(m["robovac"] for m in moved) and moved[0]["lower_name"] == "Main"
-    assert _call(FS.ws_floor_stack_undo, h, conn, floor_id="upper")["left_as_is"] == 0 and _state(h, mdl, ms, cal) == second
+    assert _undo(h, conn, floor_id="upper")["left_as_is"] == 0 and _state(h, mdl, ms, cal) == second
     assert len(_call(FS.ws_floor_stack_check, h, conn)["moved"]["upper"]) == 1
     # A ledger kept before moves were listed (one entry) is read as a list of one.
     mdl.data[FS.LEDGER]["upper"] = mdl.data[FS.LEDGER]["upper"][0]
-    assert _call(FS.ws_floor_stack_undo, h, conn, floor_id="upper")["left_as_is"] == 0 and _state(h, mdl, ms, cal) == first
-    assert FS.LEDGER not in mdl.data and _call(FS.ws_floor_stack_undo, h, conn, floor_id="upper")["code"] == "nothing"
+    assert _undo(h, conn, floor_id="upper")["left_as_is"] == 0 and _state(h, mdl, ms, cal) == first
+    assert FS.LEDGER not in mdl.data and _undo(h, conn, floor_id="upper")["code"] == "nothing"
 
 
 def test_a_piece_from_the_plans_tools_draft_never_reaches_the_file_to_be_moved():
@@ -231,7 +232,7 @@ def test_a_move_whose_ledger_cannot_be_saved_is_put_back_and_leaves_no_ledger(mo
             raise OSError("disk full")
         return await real(data)
     monkeypatch.setattr(mdl.store, "async_save", failing)
-    out = _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")
+    out = _move(h, conn, floor_id="upper")
     assert out["ok"] is False and out["code"] == "failed"
     assert FS.LEDGER not in mdl.data, "memory keeps no ledger of a move put back"
     assert _state(h, mdl, ms, cal) == was
@@ -268,11 +269,13 @@ def test_a_mezzanine_on_the_ground_storey_is_read_with_it_whatever_its_base_heig
 def test_a_scans_other_storey_is_the_floor_that_many_storeys_away_in_the_stack():
     """floors_of maps a scan of several storeys by the stack: its storey above the drawn one is every floor of the
     storey above (here two, side by side), never the next floor by base height."""
-    rec = {"id": "imp_1", "map_id": "s", "floor_id": "main", "level": {"n": 0}, "other_storeys": [{"n": 1, "walls": [[0.0, 0.0, 1.0, 0.0]]}],
-           "placement": {"origin_x_m": 0.0, "origin_y_m": 0.0, "rotation_rad": 0.0, "scale_x_m": 10.0, "scale_y_m": 10.0}, "at": "2026-12-01T00:00:00Z"}
+    t = {"origin_x_m": 0.0, "origin_y_m": 0.0, "rotation_rad": 0.0, "scale_x_m": 10.0, "scale_y_m": 10.0}
+    levels = [{"id": "story_0", "n": 1}, {"id": "story_1", "n": 2}]
+    rec = {"id": "imp_1", "map_id": "s", "floor_id": "main", "level": levels[0], "levels": levels,
+           "other_storeys": [{**levels[1], "walls": [[0.0, 0.0, 1.0, 0.0]]}], "placement": t, "at": "2026-12-01T00:00:00Z"}
     inp = {"floors": [{"id": "main", "name": "Main", "storey": 0}, {"id": "garage", "name": "Garage", "storey": 0},
                       {"id": "upper", "name": "Upper", "storey": 1}, {"id": "loft", "name": "Loft", "storey": 1}],
-           "rooms": [], "snap": {"stored": {"imp_1": rec}, "places": {}, "maps": {}, "t": {}, "cache": None}}
+           "rooms": [], "snap": {"stored": {"imp_1": rec}, "places": {}, "maps": {"s": {"id": "s", "kind": "scan"}}, "t": {"s": t}, "cache": None}}
     main = next(f for f in FS.floors_of(inp) if f["id"] == "main")
     assert set(main["scans"][0]["other"]) == {"upper", "loft"} and main["scans"][0]["other"]["upper"] == [[[0.0, 0.0], [10.0, 0.0]]]
 
@@ -315,22 +318,22 @@ def test_a_robovac_on_a_run_refuses_the_move_and_its_undo_plainly_never_ends_the
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     was = _state(h, mdl, ms, cal)
     h.data[DOMAIN][VR.DATA_RUN] = eng = _Engine()
-    out = _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")
+    out = _move(h, conn, floor_id="upper")
     assert out["ok"] is False and out["code"] == "robovac_running" and out["robovac"] == "Robovac 1" and _state(h, mdl, ms, cal) == was
     assert eng.looks >= 1 and h.data[DOMAIN][VR.DATA_RUN] is eng, "the run is left going"
     # Started after the first look, while the move was under way: everything put back, the same plain answer.
     h.data[DOMAIN][VR.DATA_RUN] = _Engine(from_look=1)
-    out = _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")
+    out = _move(h, conn, floor_id="upper")
     assert out["ok"] is False and out["code"] == "robovac_running" and _state(h, mdl, ms, cal) == was and FS.LEDGER not in mdl.data
     # Moved with no run going; a run then going refuses the Undo, nothing put back.
     h.data[DOMAIN][VR.DATA_RUN] = _Engine(from_look=10 ** 6)
-    assert _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")["ok"] is True
+    assert _move(h, conn, floor_id="upper")["ok"] is True
     moved = _state(h, mdl, ms, cal)
     h.data[DOMAIN][VR.DATA_RUN] = _Engine()
-    out = _call(FS.ws_floor_stack_undo, h, conn, floor_id="upper")
+    out = _undo(h, conn, floor_id="upper")
     assert out["ok"] is False and out["code"] == "robovac_running" and _state(h, mdl, ms, cal) == moved
     h.data[DOMAIN][VR.DATA_RUN] = _Engine(from_look=10 ** 6)
-    assert _call(FS.ws_floor_stack_undo, h, conn, floor_id="upper")["left_as_is"] == 0 and _state(h, mdl, ms, cal) == was
+    assert _undo(h, conn, floor_id="upper")["left_as_is"] == 0 and _state(h, mdl, ms, cal) == was
 
 
 def test_undo_puts_the_robovac_back_field_by_field_and_reading_by_reading(monkeypatch, tmp_path, disk):  # noqa: F811
@@ -342,7 +345,7 @@ def test_undo_puts_the_robovac_back_field_by_field_and_reading_by_reading(monkey
     _turned(monkeypatch)
     vs = _cleaned(h)
     want = json.loads(_state(h, mdl, ms, cal))
-    assert _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")["ok"] is True
+    assert _move(h, conn, floor_id="upper")["ok"] is True
     assert vs["wifi"]["moving"][3]["x_m"] != want["robovac"]["wifi"]["moving"][3]["x_m"], "moved with the floor"
     # Its own work since: the link written in place, a reading taken on the move, a walker's point.
     vs["link"]["footprint"] = {"w": 10}
@@ -352,7 +355,7 @@ def test_undo_puts_the_robovac_back_field_by_field_and_reading_by_reading(monkey
     vs["pending"].append({"id": "vp_3", "x_m": 2.2, "y_m": 2.2, "floor_id": "upper"})
     led = mdl.data[FS.LEDGER]["upper"][-1]["move"]
     mv = (led["turn"], tuple(led["about"]), tuple(led["shift"]))
-    out = _call(FS.ws_floor_stack_undo, h, conn, floor_id="upper")
+    out = _undo(h, conn, floor_id="upper")
     assert out["ok"] is True and out["left_as_is"] == 0 and "left_robovac" not in out
     want["robovac"]["link"].update(footprint={"w": 10}, backup={"at": "2026-12-22 01:00", "pending": True})
     nx, ny = FS._back((4.0, 3.0), mv)  # noqa: SLF001
@@ -370,10 +373,10 @@ def test_a_link_made_again_since_is_left_and_the_robovac_is_named(monkeypatch, t
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     vs = h.data[DOMAIN][vi.DATA_VACUUM].data
     dock = copy.deepcopy(vs["link"]["dock"])
-    assert _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")["ok"] is True
+    assert _move(h, conn, floor_id="upper")["ok"] is True
     vs["link"] = {**vs["link"], "to_m": [0.05, 0.0, 2.0, 0.0, 0.05, 2.0]}
     vs["wifi"]["readings"].append({"x_m": 4.0, "y_m": 3.0, "floor_id": "upper", "signal": -48})
-    out = _call(FS.ws_floor_stack_undo, h, conn, floor_id="upper")
+    out = _undo(h, conn, floor_id="upper")
     assert out["ok"] is True and out["left_as_is"] == 2 and out["left_robovac"] == "Robovac 1"
     assert vs["link"]["to_m"] == [0.05, 0.0, 2.0, 0.0, 0.05, 2.0] and vs["link"]["dock"] == dock and vs["wifi"]["readings"][0]["x_m"] == 3.0
     assert vs["wifi"]["readings"][1] == {"x_m": 4.0, "y_m": 3.0, "floor_id": "upper", "signal": -48}
@@ -387,7 +390,7 @@ def test_the_ledger_keeps_what_undo_needs_and_only_the_newest_moves(monkeypatch,
     _turned(monkeypatch)
     _cleaned(h, n=400)
     h.data[DOMAIN]["scan_history"].data[SH.KEY]["imp_00000002"]["s3"] = {"walls": [{"w": [0.1, 0.1, 0.9, 0.1], "top": 2.4}] * 300}
-    assert _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")["ok"] is True
+    assert _move(h, conn, floor_id="upper")["ok"] is True
     (led,) = mdl.data[FS.LEDGER]["upper"]
     mine = [it for it in led["items"] if it["store"] == FS.RECORDS or it["store"].startswith(FS.ROBOVAC)]
     assert mine and all("before" not in it for it in mine)
@@ -399,7 +402,7 @@ def test_the_ledger_keeps_what_undo_needs_and_only_the_newest_moves(monkeypatch,
     assert len(moving["entries"]) == 400 and all(len(e) in (1, 3) for e in moving["entries"])
     assert len(json.dumps(moving)) < 400 * 40, "a fingerprint a reading, not the reading"
     for _ in range(FS.MOVES_KEPT + 1):
-        assert _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")["ok"] is True
+        assert _move(h, conn, floor_id="upper")["ok"] is True
     assert len(mdl.data[FS.LEDGER]["upper"]) == FS.MOVES_KEPT
 
 
@@ -439,10 +442,10 @@ def test_a_robovac_cleaning_with_the_beacon_program_refuses_the_move_and_its_und
     rv = h.data[DOMAIN][vi.DATA_VACUUM]
     was = _state(h, mdl, ms, cal)
     rv._beacon = SimpleNamespace(o=None, closing={"bo_0"})                   # a clean ended, its write-up still going
-    out = _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")
+    out = _move(h, conn, floor_id="upper")
     assert out["ok"] is False and out["code"] == "robovac_running" and _state(h, mdl, ms, cal) == was
     rv._beacon = SimpleNamespace(o={"id": "bo_1"})
-    out = _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")
+    out = _move(h, conn, floor_id="upper")
     assert out["ok"] is False and out["code"] == "robovac_running" and out["robovac"] == "Robovac 1" and _state(h, mdl, ms, cal) == was
     assert rv._beacon.o == {"id": "bo_1"}, "the clean is left going"
     rv._beacon.o = None
@@ -453,20 +456,20 @@ def test_a_robovac_cleaning_with_the_beacon_program_refuses_the_move_and_its_und
         rv._beacon.o = {"id": "bo_2"}
     real = PC.write_moves
     _meanwhile(monkeypatch, opens)
-    out = _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")
+    out = _move(h, conn, floor_id="upper")
     want = json.loads(was)
     want["robovac"]["wifi"]["readings"].append(new)
     assert out["ok"] is False and out["code"] == "robovac_running" and FS.LEDGER not in mdl.data
     assert json.loads(_state(h, mdl, ms, cal)) == want, "everything put back, the reading recorded meanwhile kept where it was"
     monkeypatch.setattr(PC, "write_moves", real)
     rv._beacon.o = None
-    assert _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")["ok"] is True
+    assert _move(h, conn, floor_id="upper")["ok"] is True
     moved = _state(h, mdl, ms, cal)
     rv._beacon.o = {"id": "bo_3"}
-    out = _call(FS.ws_floor_stack_undo, h, conn, floor_id="upper")
+    out = _undo(h, conn, floor_id="upper")
     assert out["ok"] is False and out["code"] == "robovac_running" and _state(h, mdl, ms, cal) == moved
     rv._beacon.o = None
-    assert _call(FS.ws_floor_stack_undo, h, conn, floor_id="upper")["left_as_is"] == 0
+    assert _undo(h, conn, floor_id="upper")["left_as_is"] == 0
     assert json.loads(_state(h, mdl, ms, cal)) == want
 
 
@@ -485,6 +488,6 @@ def test_readings_kept_and_dropped_while_the_floor_moved_each_go_back_to_their_o
         del mv[:1]
         want["robovac"]["wifi"]["moving"] = copy.deepcopy(mv)
     _meanwhile(monkeypatch, recorded)
-    assert _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")["ok"] is True
-    assert _call(FS.ws_floor_stack_undo, h, conn, floor_id="upper")["left_as_is"] == 0
+    assert _move(h, conn, floor_id="upper")["ok"] is True
+    assert _undo(h, conn, floor_id="upper")["left_as_is"] == 0
     assert json.loads(_state(h, mdl, ms, cal)) == want, "each reading back on its own spot, to the millimetre"

@@ -10,7 +10,9 @@
 //                          a room scanned before says so, its card draws the older walls over it, says what changed and
 //                          how it lined up, and Take the new outline / Keep as drawn / Undo send for the room
 //   views/floor_stack.js   one line at the top of the Library: each pair of floors said; Review opens what would move;
-//                          Move sends, a warning asks a second press (Move it anyway) that sends accept_warning; Undo
+//                          Move sends, a warning asks a second press (Move it anyway) that sends accept_warning; Undo;
+//                          Move and Undo send the token the card was shown with, a refused one ("changed") shows the
+//                          card again as it is now; asked again when the panel fetched the house again, not on a render
 //   views/rough_plan.js    a storey's name (the app's, else "Storey 2", its height), the other storeys and a new scan
 //                          said after an upload, a scanned outline offered by its own label
 // and nothing for a non-admin, in Sample or on a wall screen.
@@ -51,7 +53,7 @@ const S2 = { id: "s2", name: "Den scan", floor_id: "main", kind: "scan", created
 const TFS = { n1: { scale_x_m: 10, scale_y_m: 8 }, s9: { scale_x_m: 11, scale_y_m: 7 }, s2: { scale_x_m: 4, scale_y_m: 3 } };
 
 function house(o = {}) {
-  const calls = [], renders = { n: 0 }, h = { calls, renders, state: null, stairs: {}, rooms: {}, moved: false, warned: 0, events: [] };
+  const calls = [], renders = { n: 0 }, h = { calls, renders, state: null, stairs: {}, rooms: {}, moved: false, warned: 0, events: [], tok: "fs_before", flipped: false };
   const state = {
     complexity: "advanced", mapsTab: "library", dataMode: o.dataMode || "live", view: "maps", kioskMode: !!o.kiosk,
     settings: { setup_progress: {}, units_feet: false }, _mapsLoaded: true, _modelLoaded: true, calibration: { points: [] },
@@ -61,7 +63,7 @@ function house(o = {}) {
   h.state = state;
   const pair = () => (h.moved ? { lower: "main", upper: "upper", lower_name: "Main", upper_name: "Upper", verdict: "lined_up", source: "outline", sources: { outline: { verdict: "lined_up", moves_m: 0.02, score: 0.9, before: 0.9 } }, disagree: [], missing: ["scan", "stairs"] }
     : { lower: "main", upper: "upper", lower_name: "Main", upper_name: "Upper", verdict: "offset", source: "outline", disagree: [], missing: ["scan", "stairs"],
-      sources: { outline: { verdict: "offset", moves_m: 0.42, score: 0.92, before: 0.4 } }, suggest: { shift_m: [-0.4, 0.1], turn_deg: 0, moves_m: 0.42 } });
+      sources: { outline: { verdict: "offset", moves_m: 0.42, score: 0.92, before: 0.4 } }, suggest: { shift_m: [-0.4, 0.1], turn_deg: 0, moves_m: 0.42 }, shown: h.tok });
   const server = {
     "padspan_ha/scan_stairs_preview": () => ({ ok: true, lined_up: true, stairs: [h.stairs[1] === "kept" ? { n: 1, state: "kept", floor: "Main", to_floor: "Upper" }
       : h.stairs[1] === "not" ? { n: 1, state: "not_stairs" } : { n: 1, state: "open", rise_m: 2.7, floor: "Main", to_floor: "Upper", already: false, ...(o.off ? { why: "off" } : {}) }] }),
@@ -84,22 +86,26 @@ function house(o = {}) {
         { key: "object:imp_a#3:imp_b", kind: "furniture_moved", scan: "imp_b", what: "sofa", a: [0.3, 0.5], b: [0.6, 0.5] }],
       answered: h.answered ? [{ key: "wall:imp_a#2:imp_b", kind: "wall_moved", scan: "imp_b", by_m: 0.12, answer: "accepted", a: [0.9, 0.1], b: [0.9, 0.9] }] : [],
       drawing: { walls: [[0.1, 0.1, 0.9, 0.1], [0.9, 0.1, 0.9, 0.9]] },
-      rooms: [{ room: "Kitchen", area_drawn: 12, area_new: 12.4, gap_m: 0.12, can_take: true, state: h.rooms.Kitchen || "open" }] }),
+      rooms: [{ room: "Kitchen", area_drawn: 12, area_new: 12.4, gap_m: 0.12, can_take: true, shown: "tk_kitchen", state: h.rooms.Kitchen || "open" }] }),
     "padspan_ha/scan_place_drop": (p) => { h.dropped = p.drop; return { ok: true, dropped: p.drop ? [p.scan] : [] }; },
     "padspan_ha/scan_place_change": (p) => { h.answered = p.answer !== "ask"; return { ok: true }; },
-    "padspan_ha/scan_rescan_take": (p) => { if (!p.accept_turn) return { ok: false, code: "turn", needs: "accept_turn", turn_deg: 12 };
+    "padspan_ha/scan_rescan_take": (p) => { if (p.shown !== "tk_kitchen") return { ok: false, code: "changed", message: "x" };
+      if (!p.accept_turn) return { ok: false, code: "turn", needs: "accept_turn", turn_deg: 12 };
       h.rooms[p.room] = "taken"; return { ok: true, room: p.room, backup_id: "bk_2", laid: true }; },
     "padspan_ha/scan_rescan_keep": (p) => { h.rooms[p.room] = "kept_drawn"; return { ok: true }; },
     "padspan_ha/scan_rescan_undo": (p) => { delete h.rooms[p.room]; return { ok: true, put_back: 2, left_as_is: 0 }; },
-    "padspan_ha/floor_stack_check": () => ({ ok: true, pairs: [pair()], moved: h.moved ? { upper: { at: "2026-12-21", lower: "main" } } : {} }),
-    "padspan_ha/floor_stack_preview": () => (h.moved ? { ok: false, code: "nothing", message: "x" } : { ok: true, lower: "Main", plans: 2, rooms: 5, receivers: 3, points: 7, devices: 2,
-      walls: 1, beacons: 0, zones: 0, furniture: 4, openings: 0, robovac_points: 2, robovac_maps: 1, warning: o.warn ? { code: "weak", message: "w" } : null }),
+    "padspan_ha/floor_stack_check": () => ({ ok: true, pairs: [pair()], moved: h.moved ? { upper: { at: "2026-12-21", lower: "main", shown: "fs_undo" } } : {} }),
+    "padspan_ha/floor_stack_preview": () => { if (o.stale && !h.flipped) { h.flipped = true; h.tok = "fs_new"; }      // the evidence changes after the card was shown
+      return h.moved ? { ok: false, code: "nothing", message: "x" } : { ok: true, lower: "Main", plans: 2, rooms: 5, receivers: 3, points: 7, devices: 2,
+      walls: 1, beacons: 0, zones: 0, furniture: 4, openings: 0, robovac_points: 2, robovac_maps: 1, warning: o.warn ? { code: "weak", message: "w" } : null }; },
     "padspan_ha/floor_stack_move": (p) => {
+      if (p.shown !== h.tok) return { ok: false, code: "changed", message: "x" };
       if (o.warn && !p.accept_warning) { h.warned++; return { ok: false, code: "weak", message: "w", needs: "accept_warning" }; }
       if (o.running) return { ok: false, code: "robovac_running", message: "x", robovac: "Dusty" };
       h.moved = true; return { ok: true, moved: { rooms: 5 }, backup_id: "bk_3", lower: "Main" };
     },
-    "padspan_ha/floor_stack_undo": () => { h.moved = false; return o.left ? { ok: true, put_back: 20, left_as_is: 2, left_robovac: "Dusty" } : { ok: true, put_back: 20, left_as_is: 0 }; },
+    "padspan_ha/floor_stack_undo": (p) => { if (p.shown !== "fs_undo") return { ok: false, code: "changed", message: "x" };
+      h.moved = false; return o.left ? { ok: true, put_back: 20, left_as_is: 2, left_robovac: "Dusty" } : { ok: true, put_back: 20, left_as_is: 0 }; },
     "padspan_ha/plan_carry_list": () => ({ plans: [] }),
   };
   const actions = {
@@ -192,6 +198,7 @@ const text = (n) => (n && n.textContent) || "";
   q(q(root, '[data-rescan="card"]'), '[data-rescan="take-turned"]').click(); await settle(); root = await render(h);
   const tk = sent(h, "padspan_ha/scan_rescan_take");
   check("Place: Take it, turned sends the turn the owner was shown", tk.length === 2 && tk[1].turn_deg === 12);
+  check("Place: Take sends the token the room was shown with, each time", tk.every(x => x.shown === "tk_kitchen"));
   check("Place: Take sends the room, and is said", tk.length === 2 && tk[1].room === "Kitchen" && tk[1].accept_turn === true
     && text(q(root, '[data-rescan="card"]')).includes("Kitchen now has the outline its scans show together."));
   q(q(root, '[data-rescan="card"]'), '[data-rescan="undo"]').click(); await settle(); root = await render(h);
@@ -211,12 +218,42 @@ const text = (n) => (n && n.textContent) || "";
   const card = q(root, '[data-stack="card"]');
   check("Stack: Review says what moves and what stays", text(card).includes("2 plans, 5 rooms, 3 receivers, 7 calibration points") && text(card).includes("The robovac's map, its link and the 2 points it recorded move with it"));
   q(card, '[data-stack="move"]').click(); await settle(); root = await render(h);
-  check("Stack: Move sends the floor, and is said", sent(h, "padspan_ha/floor_stack_move").length === 1 && sent(h, "padspan_ha/floor_stack_move")[0].floor_id === "upper"
+  check("Stack: Move sends the floor and the token the card was shown with, and is said", sent(h, "padspan_ha/floor_stack_move").length === 1
+    && sent(h, "padspan_ha/floor_stack_move")[0].floor_id === "upper" && sent(h, "padspan_ha/floor_stack_move")[0].shown === "fs_before"
     && text(q(root, '[data-stack="line"]')).includes("Moved: the floor now sits over Main."));
   check("Stack: afterwards lined up, its Undo there", text(q(root, '[data-stack="line"]')).includes("Upper sits over Main, going by the outside walls.") && !!q(root, '[data-stack="open"]'));
   q(root, '[data-stack="open"]').click(); await settle(); root = await render(h);
   q(q(root, '[data-stack="card"]'), '[data-stack="undo"]').click(); await settle(); root = await render(h);
-  check("Stack: Undo sends", sent(h, "padspan_ha/floor_stack_undo").length === 1 && text(q(root, '[data-stack="line"]')).includes("Put back as it was."));
+  check("Stack: Undo sends the token of the move it listed", sent(h, "padspan_ha/floor_stack_undo").length === 1 && sent(h, "padspan_ha/floor_stack_undo")[0].shown === "fs_undo"
+    && text(q(root, '[data-stack="line"]')).includes("Put back as it was."));
+}
+{
+  // The house's evidence changes after the card was shown: the press is refused, said, and the card shown again as it is
+  // now; pressed again, it sends what it shows now.
+  const h = house({ stale: true });
+  let root = await render(h);
+  q(q(root, '[data-stack="line"]'), '[data-stack="open"]').click(); await settle(); root = await render(h);
+  q(q(root, '[data-stack="card"]'), '[data-stack="move"]').click(); await settle(); root = await render(h);
+  const m = sent(h, "padspan_ha/floor_stack_move");
+  check("Stack: a move the evidence changed since is refused and said, nothing moved, the card shown again", m.length === 1 && m[0].shown === "fs_before" && !h.moved
+    && text(q(root, '[data-stack="line"]')).includes("What the card showed has changed since.") && !!q(root, '[data-stack="card"]'));
+  q(q(root, '[data-stack="card"]'), '[data-stack="move"]').click(); await settle();
+  check("Stack: pressed again it sends what the card shows now", sent(h, "padspan_ha/floor_stack_move").length === 2 && sent(h, "padspan_ha/floor_stack_move")[1].shown === "fs_new" && h.moved);
+}
+{
+  // Asked again when the panel fetched the house again (a line-up saved, a plan deleted: a fresh model or plan list),
+  // never on a plain render; and never by reading a plan's placement (tests/test_photo_divorce.py).
+  const h = house();
+  await render(h);
+  const n = sent(h, "padspan_ha/floor_stack_check").length;
+  await render(h); await render(h);
+  check("Stack: a render alone asks nothing again", sent(h, "padspan_ha/floor_stack_check").length === n);
+  h.ctx.state.model = { ...h.ctx.state.model };
+  await render(h);
+  check("Stack: a model fetched again is asked again", sent(h, "padspan_ha/floor_stack_check").length === n + 1);
+  h.ctx.state.maps.list = h.ctx.state.maps.list.slice();
+  await render(h);
+  check("Stack: a plan list fetched again is asked again", sent(h, "padspan_ha/floor_stack_check").length === n + 2);
 }
 {
   const h = house({ warn: true });
@@ -263,6 +300,12 @@ for (const [name, o] of [["a non-administrator", { admin: false }], ["Sample", {
     { id: "story_2", n: 3, named: false, elevation_m: 5.4, floor_id: null, floor: null }] } });
   check("Storeys: the others and their floors said, a height mismatch and a storey with no floor too", said.includes("The scan also holds Storey 2 (2.7 m up): choose Upper and pick the same file again")
     && said.includes("don't match the floors' heights") && said.includes("It also holds Storey 3 (5.4 m up), with no floor of the house to go on."));
+  // Two storeys that landed on one floor (scan_history.storey_floors): the nearer kept it, the other is asked about.
+  const clash = ROUGH.storeyWords(ctx, { storeys: { others: [{ id: "story_1", n: 2, named: false, elevation_m: 2.2, floor_id: null, floor: null, clash: "Upper" },
+    { id: "story_2", n: 3, named: false, elevation_m: 3.2, floor_id: "upper", floor: "Upper", clash: null }] } });
+  check("Storeys: one that landed on a floor another storey kept is asked about, not said to have no floor",
+    clash.includes("The scan also holds Storey 3 (3.2 m up): choose Upper") && clash.includes("It also holds Storey 2 (2.2 m up), at the height of Upper like another of its storeys")
+    && !clash.includes("with no floor of the house to go on"), clash);
   check("Rescan: said after the upload", ROUGH.rescanWords({ rescan_of: { name: "Kitchen scan" } }).includes("It is a new scan of Kitchen scan"));
   const got = ROUGH.scanRoomLabelled(S9, "Cook room");
   check("Label: the outline the scan's own label names is offered for that room only", !!got && got.label === "Kitchen" && got.points.length === 4

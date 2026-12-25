@@ -356,5 +356,7 @@
 "The robovac {name} is cleaning or on a room location run. Let it finish, or stop it on its card, then try again: nothing was changed.": "Der Saugroboter {name} reinigt gerade oder ist auf einer Raumortungsfahrt. Lass ihn zu Ende laufen oder halte ihn auf seiner Karte an und versuche es dann noch einmal: Es wurde nichts geändert.",
 "Among them: some of the robovac {name}'s records.": "Darunter: einige Aufzeichnungen des Saugroboters {name}.",
 "Take gives a room the outline of all its scans together, the older ones too: where a room really got smaller, Leave out the older scan first.": "Übernehmen gibt einem Raum den Umriss aller seiner Scans zusammen, auch der älteren: Ist ein Raum wirklich kleiner geworden, lass zuerst den älteren Scan weg (Weglassen).",
-"A wall or a piece of furniture taken away, with nothing new beside it, isn't listed as a change.": "Eine entfernte Wand oder ein entferntes Möbelstück, neben dem nichts Neues steht, wird nicht als Änderung aufgeführt."
+"A wall or a piece of furniture taken away, with nothing new beside it, isn't listed as a change.": "Eine entfernte Wand oder ein entferntes Möbelstück, neben dem nichts Neues steht, wird nicht als Änderung aufgeführt.",
+"What the card showed has changed since. Look at it again, then press again. Nothing was changed.": "Was die Karte gezeigt hat, hat sich seitdem geändert. Sieh sie dir noch einmal an und drücke dann erneut. Es wurde nichts geändert.",
+"Its plan was deleted: listed here as history only. What it saw is no longer part of the place.": "Sein Grundriss wurde gelöscht: Er steht hier nur noch als Verlauf. Was er gesehen hat, gehört nicht mehr zum Ort."
 }

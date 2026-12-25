@@ -102,10 +102,19 @@ it: they are Home Assistant's, in Home Assistant's backup.</p>
 <p>All of PadSpan's backups are kept in one file, <code>.storage/padspan_ha.backups</code>, with the floor plan
 pictures inside it. PadSpan keeps the <b>3 newest backups you made</b> (a fourth removes the oldest).
 Before some changes it takes one by itself ("Before merging rooms…", "Before putting receivers in
-their rooms…", "Before removing all furniture in Live Aboard", a PadSpan Bright import and others);
-it keeps the 3 newest of those apart, so they never push out one of yours. There is no button to
+their rooms…", "Before removing all furniture in Live Aboard", a PadSpan Bright import and others).
+These are kept apart from yours, so they never push out one of yours. Each kind keeps its own
+newest few (3 for most kinds), so one kind never pushes out another. There is no button to
 download a backup: to keep one off the machine, use Home Assistant's backup, which carries this
 file.</p>
+<p><b>Calibration's own backups.</b> Every press that changes calibration points takes one first, all in
+one list: Clear on a map, Clear all, a receiver swapped, relearned or reset, a room walk or a LiDAR
+walk, removing beacons' automatic points, a Radio verifier change, deleting a map with calibration
+points on it, and the Undo of a robovac clean or run. PadSpan keeps the 3 newest of these, and also
+each one that an Undo still on offer needs. So three such presses later, an older one is gone. To
+keep it longer, choose <b>Create Backup</b> before you go on. The one taken before a map is deleted
+holds calibration with that map's points, not the map: restored, those points come back with no
+plan to show them on.</p>
 <h3 id="restore">Restore</h3>
 <ol>
 <li>In Backup &amp; Restore, choose <b>Restore…</b> on the backup.</li>
