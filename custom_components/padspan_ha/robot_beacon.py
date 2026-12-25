@@ -47,6 +47,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import math
 import re
 import statistics
@@ -54,6 +55,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
+from .calibration_store import PointsChangeRefused
 from .const import DATA_CALIBRATION, DATA_FABRIC, DATA_HOUSE3D, DATA_SETTINGS, DOMAIN
 from . import device_heights as DH
 from . import robot_beacon_plan as P
@@ -69,6 +71,7 @@ from .util import AddressRefused
 from .vacuum_sampler import StopSampler
 
 
+_LOGGER = logging.getLogger(__name__)
 DATA_STORE = BS.DATA_STORE           # hass.data[DOMAIN][DATA_STORE]: the BeaconStore, loaded on first use
 
 PAUSE_S = P.PAUSE_S                  # 90: the reading
@@ -1740,6 +1743,8 @@ class BeaconEngine:
             return await self._undo_points(store, cal, outing_id)
 
     async def _undo_points(self, store: BS.BeaconStore, cal, outing_id: str) -> dict:
+        """The owner's press: calibration's own backup first (the store's, async_backup_first) when the clean has a
+        point to take out; none could be made: refused, nothing taken out and the clean still undoable."""
         entry = (store.data.get("added") or {}).get(outing_id)
         if not isinstance(entry, dict) or not self._ours(entry):
             raise vr.RunRefused("not_found", "That clean is no longer in the list")
@@ -1747,15 +1752,37 @@ class BeaconEngine:
             raise vr.RunRefused("undone", "That clean's points were taken out already")
         me = {"id": outing_id, "undone": False, "beacon": True}
         owners = [o_ for o_ in clean_owners(self.hass) if o_["id"] != outing_id] + [me]
-        removed = await vu.async_take_out(cal, list(self.vs.data.get("runs") or []) + owners, me)
+        try:
+            removed = await vu.async_take_out(cal, list(self.vs.data.get("runs") or []) + owners, me, backup=lambda: (
+                cal.async_backup_first("Before a robovac clean's calibration points were taken out by its Undo")))
+        except PointsChangeRefused:
+            raise vr.RunRefused("undo_no_backup", vu.UNDO_NO_BACKUP) from None
         entry["undone"], entry["undone_at"], entry["removed"] = True, _iso(_now()), removed
         await store.async_save_manifest()
         vi.count_event(self.hass, "robot_dwell:points_undone")
         return {"ok": True, "removed": removed}
 
+    async def _take_back_backup(self) -> None:
+        """_take_back's backup, in the clean's own slot (as _points_in's before its first point); none: counted, logged,
+        and the take-back goes on (_take_back says why)."""
+        from .const import CALIBRATION_STORE_KEY  # noqa: PLC0415
+        from .ws_backup import _auto_backup  # noqa: PLC0415
+        if not await _auto_backup(self.hass, "Before a robovac clean's points that turned out not good were taken out",
+                                  [CALIBRATION_STORE_KEY], slot="robot_beacon", slot_keep=3):
+            vi.count_event(self.hass, "robot_dwell:take_back_not_backed_up")
+            _LOGGER.warning("A robovac clean's points that turned out not good were taken out of calibration without a "
+                            "backup: none could be made")
+
     async def _take_back(self, outing_id: str, words: dict[str, str]) -> None:
         """The points of a clean that went in as it cleaned and whose readings are not good after all (words: their
-        _tag_words now) out of calibration again: those alone, the good ones never touched. Never raises."""
+        _tag_words now) out of calibration again: those alone, the good ones never touched. Never raises.
+        PadSpan's own act, not a press, with a backup of its own first (the review of 2026-12-24): the one from before
+        the clean's first point (_points_in) holds none of the points going out now, so it cannot bring them back, and
+        it may be gone by then (the clean's slot keeps three, for every robovac's cleans). So a backup here, in that
+        same slot, before any point comes out. None could be made (a full disk): they come out all the same, counted
+        (take_back_not_backed_up) and logged. They are the clean's own points, added without a press while it cleaned
+        and found not good, and calibration is left as it was before they went in; kept, they would steer every
+        position silently with readings known wrong, and nothing would try again."""
         try:
             cal = self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
             store = await BS.store_for(self.hass)
@@ -1774,7 +1801,8 @@ class BeaconEngine:
                        if rid in bad}
                 me = {"id": outing_id, "undone": False, "beacon": True}
                 owners = [o_ for o_ in clean_owners(self.hass) if o_["id"] != outing_id] + [me]
-                await vu.async_take_out(cal, list(self.vs.data.get("runs") or []) + owners, me, only=ids)
+                await vu.async_take_out(cal, list(self.vs.data.get("runs") or []) + owners, me, only=ids,
+                                        backup=self._take_back_backup)
                 store.data["added"][outing_id] = {**entry, "pts": sorted(set(entry["pts"]) - bad),
                                                   "recs": sorted(set(entry.get("recs") or []) - bad),
                                                   "n": max(0, int(entry.get("n") or 0) - len(bad))}

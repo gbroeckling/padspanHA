@@ -296,5 +296,6 @@
 "That key is no longer offered: it was saved, dropped, or waited longer than 30 minutes.": "Cette clé n’est plus proposée : elle a été enregistrée, écartée, ou a attendu plus de 30 minutes.",
 "Pick a person or name a new one, not both.": "Choisissez une personne ou nommez-en une nouvelle, pas les deux.",
 "{person} is not a person in Home Assistant.": "{person} n’est pas une personne dans Home Assistant.",
-"PadSpan could not take its backup first, so nothing was saved. Try again.": "PadSpan n’a pas pu faire sa sauvegarde d’abord, donc rien n’a été enregistré. Réessaie."
+"PadSpan could not take its backup first, so nothing was saved. Try again.": "PadSpan n’a pas pu faire sa sauvegarde d’abord, donc rien n’a été enregistré. Réessaie.",
+"The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again.": "La sauvegarde de sécurité n’a pas pu être faite, donc rien n’a été modifié. Vérifiez le stockage de Home Assistant et réessayez."
 }

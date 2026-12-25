@@ -982,6 +982,12 @@ function _setHeights(ctx, mapState, rows, eids, zOf) {
 // migrated items would fall outside [0,1].
 function _deleteMapModal(ctx, srcMap, allMaps){
   const { el } = ctx.helpers;
+  // A delete the server refuses (no calibration backup could be made, 2026-12-24) changes nothing: the dialog stays
+  // open and says why. True once deleted.
+  const deleted = async () => {
+    try { await ctx.actions.mapsDelete(srcMap.id); return true; }
+    catch(e){ ctx.toast(ctx.helpers.errorText(e), true); return false; }
+  };
 
   const srcRx = srcMap.receivers || [];
   const srcBk = srcMap.beacons || [];
@@ -999,7 +1005,7 @@ function _deleteMapModal(ctx, srcMap, allMaps){
       el("div",{style:"display:flex;gap:8px;justify-content:flex-end"},[
         el("button",{class:"btn inline", onclick:()=>ctx.actions.closeModal()}, "Cancel"),
         el("button",{class:"btn danger", onclick:async ()=>{
-          await ctx.actions.mapsDelete(srcMap.id);
+          if(!(await deleted())) return;
           ctx.actions.closeModal();
           ctx.toast(`Deleted "${srcMap.name||srcMap.id}"`);
         }}, "Delete"),
@@ -1030,7 +1036,7 @@ function _deleteMapModal(ctx, srcMap, allMaps){
       el("div",{style:"display:flex;gap:8px;justify-content:flex-end"},[
         el("button",{class:"btn inline", onclick:()=>ctx.actions.closeModal()}, "Cancel"),
         el("button",{class:"btn danger", onclick:async ()=>{
-          await ctx.actions.mapsDelete(srcMap.id);
+          if(!(await deleted())) return;
           ctx.actions.closeModal();
           ctx.toast(`Deleted "${srcMap.name||srcMap.id}" and all its data`);
         }}, "Delete anyway"),
@@ -1190,7 +1196,7 @@ function _deleteMapModal(ctx, srcMap, allMaps){
     el("div",{style:"display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"},[
       el("button",{class:"btn inline", onclick:()=>ctx.actions.closeModal()}, "Cancel"),
       el("button",{class:"btn danger", onclick:async ()=>{
-        await ctx.actions.mapsDelete(srcMap.id);
+        if(!(await deleted())) return;
         ctx.actions.closeModal();
         ctx.toast(`Deleted "${srcMap.name||srcMap.id}" — data was NOT migrated`);
       }}, "Delete without migrating"),
@@ -1229,7 +1235,7 @@ function _deleteMapModal(ctx, srcMap, allMaps){
           if(skipParts.length) msg += ` (skipped: ${skipParts.join(", ")})`;
           ctx.toast(msg);
         } catch(e) {
-          statusDiv.textContent = `Error: ${e.message || e}`;
+          statusDiv.textContent = ctx.helpers.errorText(e);
           statusDiv.style.color = "#f87171";
         }
       }}, "Migrate & Delete"),

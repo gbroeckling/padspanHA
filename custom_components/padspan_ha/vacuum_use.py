@@ -107,6 +107,8 @@ import itertools
 import math
 import os
 import statistics
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 from .calibration_store import ROBOT_LABEL, ROBOT_SHARE_MIN, is_robot_point
 from .subzones import room_at
@@ -119,6 +121,9 @@ ROBOT_GAP_M = 0.5            # Heavy: a robot point this near, and that spot has
 THIN_ROOM = 3                # Light: a room with fewer points than this (any source) is thin
 OFF_M = 1.0                  # PadSpan placed the tag more than this from where it was (or on another floor): off there
 _FROM_USE = {"full": "heavy", "fill": "medium", "none": "off"}   # robot.use, the room runs' choice before the slider
+# A robovac's Undo refused for want of calibration's backup (async_take_out's backup): the same words as any press
+# that removes points refused so (ws_calibration), so the panel shows the same translation.
+UNDO_NO_BACKUP = "The safety backup couldn't be made, so no calibration point was removed."
 STOP_SAMPLES_KEPT = 40       # per receiver, in a run's record of a stop
 FROZEN_DB = 2.0              # a receiver's median moving less than this between two stops stayed put
 MOVED_M = 2.0                # a chain of unchanged stops this long: the tag has come off the robot
@@ -763,16 +768,27 @@ async def async_add_stop(cal, runs: list[dict], run: dict, stop: dict, weight: f
     return joined
 
 
-async def async_take_out(cal, runs: list[dict], run: dict, only: set[str] | None = None) -> int:
+def _taken(points: list[dict], run: dict, only: set[str] | None) -> set[str]:
+    """The ids async_take_out takes out of these points: the run's own by label, of only's alone when given."""
+    prefix = f"{ROBOT_LABEL} {run.get('id')} "
+    return {str(p.get("id")) for p in points if str(p.get("label") or "").startswith(prefix)
+            and (only is None or str(p.get("id")) in only)}
+
+
+async def async_take_out(cal, runs: list[dict], run: dict, only: set[str] | None = None, *,
+                         backup: Callable[[], Awaitable[Any]]) -> int:
     """Undo one run: exactly the points labelled as its own, "[robot] <run id> " (its listed ids among them;
     one the owner has relabelled is the owner's now), whatever ids its record lists: a calibration-only
     restore brings points back under ids no record lists, and every point names its one owner. The other
     visits at those spots then weigh again without it. only: these points of its alone, the run staying one. How many
-    points were taken out."""
-    prefix = f"{ROBOT_LABEL} {run.get('id')} "
-    points = cal.list_points()
-    taken = {str(p.get("id")) for p in points if str(p.get("label") or "").startswith(prefix)
-             and (only is None or str(p.get("id")) in only)}
+    points were taken out.
+    backup(): the caller's backup of calibration, made here first when there is a point to take out, and only then (no
+    point of its: nothing changes, so nothing to back up). It raises to refuse, and nothing is taken out."""
+    if not _taken(cal.list_points(), run, only):
+        return 0
+    await backup()
+    points = cal.list_points()                          # read again after the backup's wait: the points as they are now
+    taken = _taken(points, run, only)
     spots = {p.get("robot_spot") for p in points if str(p.get("id")) in taken and p.get("robot_spot")}
     removed = await cal.async_delete_points(taken) if taken else 0
     await _reweigh(cal, runs, spots, skip=run if only is None else None)       # the stops keep their ids: a restore can bring them back

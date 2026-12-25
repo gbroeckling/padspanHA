@@ -17,5 +17,6 @@
 "Throw them away, then go on": "Les abandonner, puis continuer",
 "Keep editing": "Continuer à modifier",
 "Stay here": "Rester ici",
-"Your changes to this figure are not saved yet.": "Vos modifications de cette figure ne sont pas encore enregistrées."
+"Your changes to this figure are not saved yet.": "Vos modifications de cette figure ne sont pas encore enregistrées.",
+"The safety backup couldn't be made, so no calibration point was removed.": "La sauvegarde de sécurité n’a pas pu être faite : aucun point d’étalonnage n’a été supprimé."
 }
