@@ -143,10 +143,17 @@ async def test_an_alert_to_another_integration_needs_no_notify_service():
 
 
 @pytest.mark.asyncio
-async def test_the_test_button_with_nothing_chosen_auto_picks_as_alerts_do():
+async def test_the_test_button_with_nothing_chosen_picks_nothing_as_alerts_do():
+    """Nothing is picked when it is sent (alert_recipients): a page from before 0.38.375 on Auto-detect is asked to
+    reload, in words, and the form's rows with nobody on them are refused with a suggestion; nothing is sent."""
+    from custom_components.padspan_ha.alert_recipients import OLD_PAGE
     calls, conn = await _test_button("")
-    assert calls == [("notify", "mobile_app_phone")]
-    assert conn.send_result.call_args.args[1]["ok"] is True
+    assert calls == [] and conn.send_error.call_args.args[1:] == ("old_page", OLD_PAGE)
+    hass = _ws_hass()
+    conn = MagicMock()
+    await ws_notify.ws_notify_test(hass, conn, {"id": 1, "recipients": []})
+    assert hass.services.async_call.call_args_list == [] and conn.send_error.call_args.args[1] == "no_target"
+    assert "notify.mobile_app_phone is the one Auto-detect used." in conn.send_error.call_args.kwargs["message"]
 
 
 @pytest.mark.asyncio
@@ -410,7 +417,7 @@ async def test_an_alert_to_anything_but_a_notification_target_is_not_sent():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("target,entities", [("notify.mobile_app_phone", ()), ("mobile_app_phone", ()),
                                              ("notify.smtp_home", ["notify.smtp_home"]),
-                                             ("telegram_bot.send_message", ()), ("", ())])
+                                             ("telegram_bot.send_message", ())])
 async def test_the_test_button_sends_with_the_callers_context(target, entities):
     hass = _telegram(_ws_hass(entities))
     conn = MagicMock()

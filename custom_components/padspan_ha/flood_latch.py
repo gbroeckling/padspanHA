@@ -256,13 +256,12 @@ def _say_first_notices(hass: HomeAssistant, only_shown: bool = False) -> None:
 # Home Assistant was off at that moment, at its next start). A sensor still
 # wet (or giving no reading) at the 2 days gets one "still" notice instead,
 # and the clear when it reads dry (issue #112; "still_said" keeps it to one).
-# Sent where Follow
-# alerts go (alert_store.follow_alert_targets), through the same dispatch
-# (presence_coordinator.async_send_follow_notice); with no Follow target set,
-# the auto-pick a Follow alert with no target uses: a mail notify first, else
-# the first notify target Home Assistant has. When none of them could take it
-# (unavailable, refused, gone, or none at all), Home Assistant's own
-# notification shows it, and the log says why. The latch record keeps
+# Sent where the house's
+# notices go (alert_recipients.notice_recipients: chosen and shown in Settings,
+# beside this switch; at the update, whom they went to before), through the
+# same dispatch (presence_coordinator.async_send_follow_notice). When none of
+# them could take it (unavailable, refused, gone, or none chosen), Home
+# Assistant's own notification shows it, and the log says why. The latch record keeps
 # "notified" (someone can see the first notice: taken back when not even that
 # went), "said" (what the first notice did: "" not yet, "shown" only Home
 # Assistant's notification, "sent" a target) and "end_said" (the clear went),
@@ -324,15 +323,13 @@ def notice(hass: HomeAssistant, entity_id: str, what: str, ts: float, rec: Any =
 
 
 async def _async_say(hass: HomeAssistant, entity_id: str, what: str, ts: float, rec: Any = None) -> str:
-    """Send one notice to every Follow alert target, else to Home Assistant's own notifications: what
+    """Send one notice to where the house's notices go, else to Home Assistant's own notifications: what
     presence_coordinator.async_send_follow_notice answers ("sent", "shown", "later"), "" if nobody can see it."""
     try:
         title, message = notice(hass, entity_id, what, ts, rec)
         from .alert_link import atlas_page  # noqa: PLC0415
-        from .alert_store import follow_alert_targets  # noqa: PLC0415
         from .presence_coordinator import async_send_follow_notice  # noqa: PLC0415
-        return str(await async_send_follow_notice(hass, follow_alert_targets(hass) or [("", "")], title, message,
-                                                  "Emergency alarm notice", atlas_page(hass),
+        return str(await async_send_follow_notice(hass, title, message, "Emergency alarm notice", atlas_page(hass),
                                                   notification_id=f"padspan_ha_alarm_{entity_id}") or "")
     except Exception:  # noqa: BLE001 — a notice must never stop the latch
         _quiet_error("flood_latch:notify")

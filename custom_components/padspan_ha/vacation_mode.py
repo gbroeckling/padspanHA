@@ -807,9 +807,9 @@ def off_message(who: dict, when: str) -> str:
 
 async def async_notify_turned_off(hass: HomeAssistant, who: dict, now_ts: float) -> bool:
     """Tell the house Vacation Mode went off: a Home Assistant notification,
-    and the phones or mail Follow alerts go to. Nobody heard when one tap
+    and where the house's notices go (alert_recipients.notice_recipients). Nobody heard when one tap
     turned it off mid-trip (2026-10-25). True if the notice left for at least
-    one alert target."""
+    one of them."""
     from homeassistant.util import dt as dt_util  # noqa: PLC0415
     from .alert_link import atlas_page, in_notification  # noqa: PLC0415
 
@@ -824,16 +824,9 @@ async def async_notify_turned_off(hass: HomeAssistant, who: dict, now_ts: float)
     except Exception as err:  # noqa: BLE001
         _quiet_error("vacation_mode:off_notification")
         _LOGGER.debug("Vacation mode: no notification: %s", err)
-    targets: list[tuple[str, str]] = []
-    try:
-        from .alert_store import follow_alert_targets  # noqa: PLC0415
-        targets = follow_alert_targets(hass)
-    except Exception as err:  # noqa: BLE001
-        _quiet_error("vacation_mode:off_alert")
-        _LOGGER.debug("Vacation mode: could not read alert targets: %s", err)
     from .presence_coordinator import async_send_follow_notice  # noqa: PLC0415
     # Its own notification is the one shown when no target takes it: the same, so it is not shown twice.
-    return await async_send_follow_notice(hass, targets, title, message, "Vacation mode: turned-off notice", link,
+    return await async_send_follow_notice(hass, title, message, "Vacation mode: turned-off notice", link,
                                           notification_id="padspan_ha_vacation_off") == "sent"
 
 

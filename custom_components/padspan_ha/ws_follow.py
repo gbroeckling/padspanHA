@@ -90,13 +90,36 @@ async def ws_follow_alert_get(hass: HomeAssistant, connection, msg) -> None:
 async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
     """Save follow/alert configuration for a tracked object.
 
-    Persists to AlertStore so configs survive HA restarts.
+    Persists to AlertStore so configs survive HA restarts. Who it tells is its chosen recipients
+    (alert_recipients): the form sends them as `recipients`, [[notify target, address]], saved with the first of them
+    in notify_service and email for an older PadSpan. An alert with something ticked and nobody to tell is refused
+    in plain words, with what Auto-detect used as a suggestion; so is an address given to a target that can't mail it.
+    A page from before 0.38.375 sends notify_service and email alone: one target is saved as it always was, and none
+    (Auto-detect, which no longer picks) is asked to reload.
     """
     addr = str(msg.get("addr") or "").strip()
     config = msg.get("config") or {}
     if len(str(config)) > 50000:
         connection.send_error(msg["id"], "config_too_large", "These alert settings are too large to save.")
         return
+    from .alert_recipients import OLD_PAGE, clean, problem, with_recipients  # noqa: PLC0415
+    ticked = any(config.get(k) for k in ("on_room_change", "on_arrive", "on_depart"))
+    if "recipients" in config:
+        pairs = clean(config.get("recipients"))
+        if pairs is None:
+            connection.send_error(msg["id"], "invalid_format", "These alert settings could not be read.")
+            return
+    else:
+        target = str(config.get("notify_service") or "").strip()
+        if not target and ticked:
+            connection.send_error(msg["id"], "old_page", OLD_PAGE)
+            return
+        pairs = [(target, str(config.get("email") or "").strip())] if target else []
+    why = problem(hass, pairs, needed=ticked)
+    if why is not None:
+        connection.send_error(msg["id"], why[0], **refusal(why[1], **why[2]))
+        return
+    config = with_recipients(dict(config), pairs)
     # Persist to AlertStore (disk-backed) — resolve padspan_id for stable identity
     from .const import DATA_ALERTS, DATA_DEVICE_REGISTRY
     alert_store = hass.data.get(DOMAIN, {}).get(DATA_ALERTS)

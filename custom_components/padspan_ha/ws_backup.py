@@ -766,6 +766,11 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
                 await _set.async_auto_points_once((_cal.data or {}).get("points", []))
         except Exception:  # noqa: BLE001 - the next start asks again
             _quiet_error("ws_backup:restore_auto_points")
+        # Alerts on Auto-detect and notices with nothing saved, from a backup taken before 0.38.375: saved with whom
+        # they went to then, by the rule the update used (alert_recipients.async_freeze), now rather than at the next
+        # start. A backup taken since has its recipients already.
+        from .alert_recipients import async_freeze  # noqa: PLC0415
+        await async_freeze(hass)
 
     # ── Restore map images to disk ────────────────────────────────────────────
     images_restored = 0

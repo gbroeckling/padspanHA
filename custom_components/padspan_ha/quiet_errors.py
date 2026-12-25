@@ -196,12 +196,13 @@ alert_link:carry
 alert_link:follow_page
 alert_link:is_up
 alert_link:shut_out
-presence:address_also
-presence:address_send
+alert_recipients:can_take_address
+alert_recipients:freeze
+alert_recipients:freeze_save
+alert_recipients:suggestion
 presence:address_targets
 presence:alert_link_refused
 presence:alert_link_phone
-presence:notice_picked
 presence:notice_shown
 presence:notice_told
 ai_usage:bump
@@ -592,9 +593,11 @@ settings_store:calibration_set_aside
 settings_store:first_run
 settings_store:load
 setup:auto_points
+setup:background_alert_recipients
 setup:background_alerts
 setup:background_stores
 setup:dump_devices
+setup:entry_alert_recipients
 setup:entry_area_rename
 setup:entry_emergency_test
 setup:entry_first_fetch
@@ -847,7 +850,6 @@ vacation_mode:eligible_twins
 vacation_mode:end_trip
 vacation_mode:history_instance
 vacation_mode:history_recorder
-vacation_mode:off_alert
 vacation_mode:off_notification
 vacation_mode:refresh_status
 vacation_mode:someone_home_guests
@@ -1040,7 +1042,6 @@ ws_maps:update_beacons_removed
 ws_maps:update_calibration
 ws_maps:import_area_names
 ws_maps:update_old_map
-ws_notify:goes_to
 ws_notify:services_list
 ws_objects:label_delete_cross
 ws_objects:label_delete_registry

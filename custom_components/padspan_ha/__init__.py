@@ -478,6 +478,14 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         except Exception as err:
             _quiet_error("setup:background_stores")
             _LOGGER.debug("Deferred store init error: %s", err)
+        # The alerts are in: worked out now if Home Assistant has started before
+        # they loaded (alert_recipients.async_freeze does nothing before that).
+        try:
+            from .alert_recipients import async_freeze
+            await async_freeze(hass)
+        except Exception as err:
+            _quiet_error("setup:background_alert_recipients")
+            _LOGGER.debug("Alert recipients not worked out: %s", err)
 
         # Upgrade repair: existing installs carry coordinates that were
         # derived through photo placements, some of them wrong. Nothing
@@ -769,6 +777,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     except Exception as err:
         _quiet_error("setup:entry_area_rename")
         _LOGGER.debug("Area rename listener setup failed: %s", err)
+
+    # Who alerts and the house's notices tell (alert_recipients.py): alerts on
+    # Auto-detect saved, once, to whom they went before the update, as soon as
+    # Home Assistant has started. Before the alarm latch, so a notice said at
+    # the start goes to them.
+    try:
+        from .alert_recipients import async_setup_alert_recipients
+        async_setup_alert_recipients(hass)
+    except Exception as err:
+        _quiet_error("setup:entry_alert_recipients")
+        _LOGGER.debug("Alert recipients setup failed: %s", err)
 
     # Flood/water-leak alarm latching — event-driven, not a poller (a real
     # leak can flap on/off well under a second; see flood_latch.py).

@@ -30,7 +30,8 @@ const HELD = await import(`./held_objects.js${new URL(import.meta.url).search}`)
 // Its words in the panel's language (views/i18n.js; English is the key).
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
 // Where an alert to a typed address goes: the same words as Follow's own form.
-const { goesToLine, testWentTo } = await import(`./follow.js${new URL(import.meta.url).search}`);
+// Who an alert tells: the places chosen, shown and changed as in Follow (views/alert_recipients.js).
+const REC = await import(`./alert_recipients.js${new URL(import.meta.url).search}`);
 
 // An uploaded plan's file name, for Manage → Maps to say which upload a row deletes (never its picture).
 const _uploadName = (m) => (m.image?.filename || "");
@@ -2009,7 +2010,7 @@ function _buildNotifications(ctx, el){
   // An email or a picked notify target: a phone-only alert (no email) is a
   // saved alert too, and was missing from this list — so it could not be
   // seen or deleted here.
-  const savedEntries = Object.entries(configs).filter(([,c]) => c && (c.email || c.notify_service));
+  const savedEntries = Object.entries(configs).filter(([,c]) => c && REC.alertRecipients(c).length);
   const savedCard = el("div",{class:"card"});
   const activeCount = savedEntries.filter(([,c]) => c.on_room_change).length;
   savedCard.appendChild(el("div",{class:"row",style:"margin-bottom:6px"},[
@@ -2041,7 +2042,9 @@ function _buildNotifications(ctx, el){
       // Try to find a friendly name from live objects
       const obj = allObjects.find(o => (o.address||o.entity_id||"") === addr);
       const label = (obj && (obj.user_label || obj.name)) || addr;
-      const svc = cfg.notify_service || "default";
+      const places = REC.alertRecipients(cfg);
+      const svc = places.map(p => p[0]).join(", ");
+      const mails = places.map(p => p[1]).filter(Boolean).join(", ");
       const rooms = (cfg.watch_rooms && cfg.watch_rooms.length) ? cfg.watch_rooms.join(", ") : "all";
       const active = cfg.on_room_change;
 
@@ -2061,7 +2064,7 @@ function _buildNotifications(ctx, el){
 
       tbody.appendChild(el("tr",{},[
         el("td",{style:"font-weight:600;font-size:12px;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"},label),
-        el("td",{style:"font-size:11px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:monospace"},cfg.email || "—"),
+        el("td",{style:"font-size:11px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:monospace"},mails || "—"),
         el("td",{class:"muted",style:"font-size:11px"},svc),
         el("td",{class:"muted",style:"font-size:11px;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"},rooms),
         el("td",{},
@@ -2155,7 +2158,7 @@ function _buildNotifications(ctx, el){
     const name = obj.user_label || obj.name || addr;
     const cfg = configs[addr] || {on_room_change: true};
     if(!configs[addr]) configs[addr] = cfg;
-    const isActive = !!(cfg.on_room_change && cfg.email);
+    const isActive = !!(cfg.on_room_change && REC.alertRecipients(cfg).length);
 
     const row = el("div",{style:"padding:10px 12px;border:1px solid " + (isActive ? "#1b4a2e" : "#1b3526") + ";border-radius:8px;background:#0a150e"});
 
@@ -2168,51 +2171,13 @@ function _buildNotifications(ctx, el){
         : el("span",{class:"badge",style:"margin-left:auto;border-color:#64748b;color:#64748b;font-size:10px"},t("Off")),
     ]));
 
-    // Email + service row
-    const emailInput = el("input",{
-      class:"input", type:"email", placeholder:"email@example.com",
-      value: cfg.email || "", style:"max-width:240px",
+    // Where it goes: the places chosen, one row each; nothing is picked when an alert is sent (alert_recipients.py).
+    const places = REC.recipientRows(el, { state: ctx.state, ws: (m) => ctx.actions.wsCall(m.type, {}) }, {
+      rows: REC.alertRecipients(cfg), picked: cfg.picked_at_update, unused: cfg.address_not_used,
+      onChange: (rows) => { cfg.recipients = rows; ctx.state.followAlertConfig[addr] = cfg; },
     });
-    emailInput.addEventListener("input", e => {
-      cfg.email = e.target.value;
-      ctx.state.followAlertConfig[addr] = cfg;
-    });
-
-    const serviceSelect = el("select",{class:"input",style:"max-width:180px"});
-    serviceSelect.appendChild(el("option",{value:""},t("Auto-detect")));
-    for(const svc of (ctx.state._notifyServices || [])){
-      const opt = el("option",{value:svc},svc);
-      if(cfg.notify_service === svc) opt.selected = true;
-      serviceSelect.appendChild(opt);
-    }
-    // A saved target that is gone has no option: shown and selected anyway
-    // (as in Follow), so choosing anything else, Auto-detect included, is a change.
-    const _saved = cfg.notify_service, _list = ctx.state._notifyServices || [];
-    if(_saved && !_list.includes(_saved)){
-      const opt = el("option",{value:_saved}, _list.length ? t("{name} (not found)", { name: _saved }) : _saved);
-      opt.selected = true;
-      serviceSelect.appendChild(opt);
-    }
-    const goesTo = goesToLine(ctx, el, () => (cfg.notify_service ? "" : (cfg.email || "").trim()));
-    goesTo.node.style.marginBottom = "8px";
-    emailInput.addEventListener("change", goesTo.show);
-    serviceSelect.addEventListener("change", () => {
-      cfg.notify_service = serviceSelect.value || undefined;
-      ctx.state.followAlertConfig[addr] = cfg;
-      goesTo.show();
-    });
-
-    row.appendChild(el("div",{style:"display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-bottom:8px"},[
-      el("div",{style:"display:flex;flex-direction:column;gap:2px"},[
-        el("div",{class:"muted",style:"font-size:10px"},t("Email")),
-        emailInput,
-      ]),
-      el("div",{style:"display:flex;flex-direction:column;gap:2px"},[
-        el("div",{class:"muted",style:"font-size:10px"},t("Service")),
-        serviceSelect,
-      ]),
-    ]));
-    row.appendChild(goesTo.node);
+    places.node.style.marginBottom = "8px";
+    row.appendChild(places.node);
 
     // On-change toggle
     const chkChange = el("input",{type:"checkbox"});
@@ -2255,16 +2220,14 @@ function _buildNotifications(ctx, el){
     if(disabled) saveBtn.disabled = true;
     saveBtn.addEventListener("click", async () => {
       if(disabled){ saveStatus.textContent = t("Live mode required."); saveStatus.style.color = "#fbbf24"; return; }
-      if(cfg.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cfg.email)){
-        saveStatus.textContent = t("Invalid email format."); saveStatus.style.color = "#f87171"; return;
-      }
       saveStatus.textContent = t("Saving…"); saveStatus.style.color = "";
       try {
-        await ctx.actions.followAlertSave({ addr, config: cfg });
+        // Who it tells is the rows shown: the server refuses nobody, in its own words, with a suggestion.
+        await ctx.actions.followAlertSave({ addr, config: { ...cfg, recipients: places.rows() } });
         saveStatus.textContent = t("Saved!"); saveStatus.style.color = "#52b788";
         ctx.actions.renderRooms();
       } catch(e){
-        saveStatus.textContent = t("Save failed: {why}", { why: e?.message || String(e) }); saveStatus.style.color = "#f87171";
+        saveStatus.textContent = t("Save failed: {why}", { why: ctx.helpers.errorText(e) }); saveStatus.style.color = "#f87171";
       }
     });
 
@@ -2272,20 +2235,17 @@ function _buildNotifications(ctx, el){
     if(disabled) testBtn.disabled = true;
     testBtn.addEventListener("click", async () => {
       if(disabled){ saveStatus.textContent = t("Live mode required."); saveStatus.style.color = "#fbbf24"; return; }
-      const testEmail = (emailInput.value || "").trim();
       saveStatus.textContent = t("Sending test…"); saveStatus.style.color = "";
       testBtn.disabled = true;
       try {
-        // The target alerts use (cfg).
-        const svc = cfg.notify_service || "";
-        const payload = { service: svc || undefined, key: obj.key || addr };
-        if(testEmail) payload.email = testEmail;
+        // To exactly the places shown, and to nobody else.
+        const payload = { recipients: places.rows(), key: obj.key || addr };
         const r = await ctx.actions.wsCall("padspan_ha/notify_test", payload);
-        saveStatus.textContent = (!svc && testWentTo(testEmail, r)) || t("Test sent — check your notification app/inbox.");
-        saveStatus.style.color = !svc && testEmail && r && (r.to_address === false || r.also) ? "#fbbf24" : "#52b788";
+        saveStatus.textContent = REC.testedWords(r);
+        saveStatus.style.color = ((r && r.results) || []).every(x => x.sent) ? "#52b788" : "#fbbf24";
       } catch(e){
         // Whole: cut at 120 it lost the advice ("pick where to send again").
-        saveStatus.textContent = (e?.message || String(e));
+        saveStatus.textContent = ctx.helpers.errorText(e);
         saveStatus.style.color = "#f87171";
       } finally { if(!disabled) testBtn.disabled = false; }
     });

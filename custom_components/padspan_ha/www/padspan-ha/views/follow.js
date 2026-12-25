@@ -18,6 +18,8 @@ const locateView =
   await import(`./locate.js${new URL(import.meta.url).search}`);
 // Reduce motion: the panel's one check (iso_motion.js).
 const { prefersStill } = await import(`./iso_motion.js${new URL(import.meta.url).search}`);
+// Who an alert tells: the places chosen, shown and changed here (views/alert_recipients.js), as in Manage and Settings.
+const REC = await import(`./alert_recipients.js${new URL(import.meta.url).search}`);
 
 export function render(ctx) {
   const { el, esc, helpBtn, radioShortId } = ctx.helpers;
@@ -568,58 +570,12 @@ function _buildLog(el, history) {
   return card;
 }
 
-// ── Where an alert to a typed address really goes ─────────────────────────────
-// With Auto-detect a mail service that can be told the address sends it there; where none can, the alert goes out as it
-// would without one, and for an address Home Assistant doesn't know (a typo, maybe) it does both
-// (presence_coordinator.py async_send_follow_alert). It is said under the address (goes_to) and in the Test's answer.
-// Here and on Manage → Events (manage.js).
-const _notifyName = (s) => (String(s).startsWith("notify.") || String(s).includes(".") ? String(s) : `notify.${s}`);
-
-/** A line under an alert form's address. address(): the one typed while Auto-detect is chosen, else "". {node, show}:
- *  show() after a change of either. */
-export function goesToLine(ctx, el, address) {
-  const node = el("div", { "data-goes-to": "", style: "font-size:11px;line-height:1.4;display:none" });
-  const asked = ctx.state._goesTo || (ctx.state._goesTo = {});     // by address, for a minute
-  const show = async () => {
-    const a = address();
-    node.style.display = "none";
-    if (ctx.state.dataMode !== "live" || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a)) return;
-    if (!asked[a] || Date.now() - asked[a].at > 60000) {
-      asked[a] = { at: Date.now(), got: ctx.actions.wsCall("padspan_ha/notify_services_list", { email: a })
-        .then(r => (r && r.goes_to) || null, () => { delete asked[a]; return null; }) };
-    }
-    const to = await asked[a].got;
-    if (!to || address() !== a) return;
-    const service = to.service ? _notifyName(to.service) : "";
-    node.textContent = to.to_address && to.also
-      ? t("Alerts go to {address}, and also through {also} as before: PadSpan can't tell whether this address is right.", { address: a, also: _notifyName(to.also) })
-      : to.nobody ? t("No mail service in your Home Assistant can send to {address}. Alerts go through {service}, which is unavailable now, so nobody gets them.", { address: a, service })
-      : to.to_address ? t("Alerts go to {address}, through {service}.", { address: a, service })
-      : service ? t("No mail service in your Home Assistant can send to {address}. Alerts go through {service} instead, to wherever that one sends.", { address: a, service })
-      : t("No mail service in your Home Assistant can send to {address}, and there is nothing else to send alerts with.", { address: a });
-    node.style.color = to.to_address && !to.also ? "#94a3b8" : "#fbbf24";
-    node.style.display = "";
-  };
-  show();
-  return { node, show };
-}
-
-/** The Test's answer {service, to_address, also, nobody} for an address typed with Auto-detect, or "" when it says nothing of it. */
-export function testWentTo(address, r) {
-  if (!address || !r || typeof r.to_address !== "boolean") return "";
-  const service = _notifyName(r.service);
-  if (r.to_address && r.also) return t("Test sent to {address}, and also through {also}: PadSpan can't tell whether this address is right.", { address, also: _notifyName(r.also) });
-  if (r.nobody) return t("Nobody got the test. No mail service in your Home Assistant can send to {address}, and {service} is unavailable now.", { address, service });
-  return r.to_address ? t("Test sent to {address}, through {service}.", { address, service })
-    : t("Test sent through {service}, not to {address}: no mail service in your Home Assistant can send there.", { address, service });
-}
-
 // ── Alert configuration (per-device, inline in Follow) ────────────────────────
 function _buildAlerts(ctx, el, helpBtn, addr, chosen, haAreas, dataMode, isBasic) {
   const cfg = ctx.state.followAlertConfig[addr] || {};
   const name = deviceName(chosen, addr || t("tag"));
-  // An email, or a picked notify target (a phone needs no email).
-  const saved = !!((cfg.email || cfg.notify_service) && (cfg.on_room_change || cfg.on_arrive || cfg.on_depart));
+  // Active: saved with somewhere to send it and something ticked (views/alert_recipients.js).
+  const saved = !!(REC.alertRecipients(cfg).length && (cfg.on_room_change || cfg.on_arrive || cfg.on_depart));
 
   const card = el("div", { class: "card" });
   card.appendChild(el("div", { class: "card-head" }, [
@@ -632,64 +588,11 @@ function _buildAlerts(ctx, el, helpBtn, addr, chosen, haAreas, dataMode, isBasic
     t("Alerts to your phone or by email when this tag moves rooms, arrives home or leaves. Sent through Home Assistant's notify service.")
   ));
 
-  // Email input
-  const emailInput = el("input", {
-    class: "input", type: "email", placeholder: "email@example.com",
-    value: cfg.email || "", style: "max-width:260px",
-  });
-  emailInput.addEventListener("input", e => {
-    cfg.email = e.target.value;
-    ctx.state.followAlertConfig[addr] = cfg;
-  });
-
-  // Notify service selector (loads once, cached in state)
-  const serviceSelect = el("select", { class: "input", style: "max-width:200px" });
-  const _noSvcHint = el("div", { style: "font-size:10px;color:#f59e0b;margin-top:2px;display:none" },
-    t("No notify services found — add SMTP or another notification integration in HA Settings → Devices & services"));
-  serviceSelect.appendChild(el("option", { value: "" }, t("Auto-detect")));
-  // A saved target that is gone (phone renamed or removed) is not in the
-  // list: shown and selected anyway, so the picker says what alerts use and
-  // choosing anything else, Auto-detect included, is a change.
-  const _showSavedTarget = () => {
-    const s = cfg.notify_service, list = ctx.state._notifyServices || [];
-    if (!s || list.includes(s)) return;
-    const opt = el("option", { value: s }, list.length ? s + " " + t("(not found)") : s);
-    opt.selected = true;
-    serviceSelect.appendChild(opt);
-  };
-  if(!ctx.state._notifyServices){
-    ctx.state._notifyServices = [];
-    ctx.actions.wsCall("padspan_ha/notify_services_list", {}).then(r => {
-      ctx.state._notifyServices = (r && r.services) || [];
-      if (!ctx.state._notifyServices.length) _noSvcHint.style.display = "block";
-      for(const svc of ctx.state._notifyServices){
-        const opt = document.createElement("option");
-        opt.value = svc; opt.textContent = svc;
-        if(cfg.notify_service === svc) opt.selected = true;
-        serviceSelect.appendChild(opt);
-      }
-      _showSavedTarget();
-    }).catch(() => {
-      // Not cached as "no services": a failed fetch is tried again next render.
-      ctx.state._notifyServices = null;
-      _noSvcHint.style.display = "block";
-      _showSavedTarget();
-    });
-  } else {
-    if (!ctx.state._notifyServices.length) _noSvcHint.style.display = "block";
-    for(const svc of ctx.state._notifyServices){
-      const opt = el("option", { value: svc }, svc);
-      if(cfg.notify_service === svc) opt.selected = true;
-      serviceSelect.appendChild(opt);
-    }
-    _showSavedTarget();
-  }
-  const goesTo = goesToLine(ctx, el, () => (cfg.notify_service ? "" : (cfg.email || "").trim()));
-  emailInput.addEventListener("change", goesTo.show);
-  serviceSelect.addEventListener("change", () => {
-    cfg.notify_service = serviceSelect.value || undefined;
-    ctx.state.followAlertConfig[addr] = cfg;
-    goesTo.show();
+  // Where it goes: the places chosen, one row each (a mail service and the address it mails, a phone); nothing is
+  // picked for an alert when it is sent (presence_coordinator.py async_send_follow_alert, alert_recipients.py).
+  const places = REC.recipientRows(el, { state: ctx.state, ws: (m) => ctx.actions.wsCall(m.type, {}) }, {
+    rows: REC.alertRecipients(cfg), picked: cfg.picked_at_update, unused: cfg.address_not_used,
+    onChange: (rows) => { cfg.recipients = rows; ctx.state.followAlertConfig[addr] = cfg; },
   });
 
   // On-change toggle
@@ -722,34 +625,28 @@ function _buildAlerts(ctx, el, helpBtn, addr, chosen, haAreas, dataMode, isBasic
   const saveBtn = el("button", { class: "btn", style: "margin-top:10px" }, t("Save"));
   saveBtn.addEventListener("click", async () => {
     if (dataMode !== "live") { saveStatus.textContent = t("Switch to Live mode first."); return; }
-    if (cfg.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cfg.email)) { saveStatus.textContent = t("Invalid email."); return; }
-    saveStatus.textContent = t("Saving…");
+    saveStatus.textContent = t("Saving…"); saveStatus.style.color = "";
     try {
-      await ctx.actions.followAlertSave({ addr, config: cfg });
+      // Who it tells is the rows shown: the server refuses nobody, in its own words, with a suggestion.
+      await ctx.actions.followAlertSave({ addr, config: { ...cfg, recipients: places.rows() } });
       saveStatus.textContent = t("Saved");
       saveStatus.style.color = "#52b788";
     } catch (e) {
-      saveStatus.textContent = t("Save failed");
+      saveStatus.textContent = ctx.helpers.errorText(e);
       saveStatus.style.color = "#f87171";
     }
   });
 
   const testBtn = el("button", { class: "btn", style: "margin-top:10px" }, t("Send Test"));
   testBtn.addEventListener("click", async () => {
-    const email = (emailInput.value || "").trim();
-    // The target alerts use (cfg), even before the picker's list arrives.
-    const chosenSvc = cfg.notify_service || "";
-    // A picked notify target (a phone) needs no email; an email typed must be valid.
-    if ((!email && !chosenSvc) || (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))) {
-      saveStatus.textContent = t("Enter a valid email or pick where to send."); saveStatus.style.color = "#f87171"; return;
-    }
     if (dataMode !== "live") { saveStatus.textContent = t("Switch to Live mode first."); return; }
     saveStatus.textContent = t("Sending test…"); saveStatus.style.color = "";
     testBtn.disabled = true;
     try {
-      const r = await ctx.actions.wsCall("padspan_ha/notify_test", { email: email || undefined, service: chosenSvc || undefined, key: chosen.key || addr });
-      saveStatus.textContent = (!chosenSvc && testWentTo(email, r)) || (email ? t("Test sent — check your inbox.") : t("Test sent — check your phone."));
-      saveStatus.style.color = !chosenSvc && email && r && (r.to_address === false || r.also) ? "#fbbf24" : "#52b788";
+      // To exactly the places shown, and to nobody else: a Test that passes is an alert that arrives there.
+      const r = await ctx.actions.wsCall("padspan_ha/notify_test", { recipients: places.rows(), key: chosen.key || addr });
+      saveStatus.textContent = REC.testedWords(r);
+      saveStatus.style.color = ((r && r.results) || []).every(x => x.sent) ? "#52b788" : "#fbbf24";
     } catch (e) {
       // Whole: cut at 60 it lost the advice ("pick where to send again").
       saveStatus.textContent = t("Test failed: {why}", { why: ctx.helpers.errorText(e) });
@@ -759,18 +656,10 @@ function _buildAlerts(ctx, el, helpBtn, addr, chosen, haAreas, dataMode, isBasic
 
   if (isBasic) {
     card.appendChild(el("div", { style: "display:flex;flex-direction:column;gap:12px" }, [
-      el("div",{style:"display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end"}, [
-        el("div", {}, [
-          el("div", { class: "muted", style: "font-size:11px;margin-bottom:3px" }, t("Email address")),
-          emailInput,
-        ]),
-        el("div", {}, [
-          el("div", { class: "muted", style: "font-size:11px;margin-bottom:3px" }, t("Notify service")),
-          serviceSelect,
-          _noSvcHint,
-        ]),
+      el("div", {}, [
+        el("div", { class: "muted", style: "font-size:11px;margin-bottom:3px" }, t("Send to")),
+        places.node,
       ]),
-      goesTo.node,
       el("label", { style: "display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px" }, [
         chkChange, el("span", {}, t("Alert me when {name} moves", { name })),
       ]),
@@ -798,18 +687,10 @@ function _buildAlerts(ctx, el, helpBtn, addr, chosen, haAreas, dataMode, isBasic
     });
 
     card.appendChild(el("div", { style: "display:flex;flex-direction:column;gap:12px" }, [
-      el("div",{style:"display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end"}, [
-        el("div", {}, [
-          el("div", { class: "muted", style: "font-size:11px;margin-bottom:3px" }, t("Email address")),
-          emailInput,
-        ]),
-        el("div", {}, [
-          el("div", { class: "muted", style: "font-size:11px;margin-bottom:3px" }, t("Notify service")),
-          serviceSelect,
-          _noSvcHint,
-        ]),
+      el("div", {}, [
+        el("div", { class: "muted", style: "font-size:11px;margin-bottom:3px" }, t("Send to")),
+        places.node,
       ]),
-      goesTo.node,
       el("label", { style: "display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px" }, [
         chkChange,
         el("span", {}, t("Alert on every room change for \"{name}\"", { name })),

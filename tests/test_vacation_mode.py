@@ -983,12 +983,12 @@ def test_disable_from_the_panel_records_who_and_tells_the_house(monkeypatch):
     assert vm.pattern_serves(st.data) and st.data["vacation_mode_pattern"] == {"light.a": {"*:1900": 1.0}}
 
 
-async def test_the_turned_off_notice_goes_to_ha_and_every_alert_target_once(monkeypatch):
+async def test_the_turned_off_notice_goes_to_ha_and_where_the_house_notices_go_once(monkeypatch):
     import sys
     import types
     from custom_components.padspan_ha import presence_coordinator as PC
     from custom_components.padspan_ha import vacation_mode as vm
-    from custom_components.padspan_ha.const import DATA_ALERTS
+    from custom_components.padspan_ha.const import DATA_SETTINGS
     made, sent = [], []
     pn = types.ModuleType("homeassistant.components.persistent_notification")
     pn.async_create = lambda _h, msg, title=None, notification_id=None: made.append((title, msg))
@@ -998,19 +998,19 @@ async def test_the_turned_off_notice_goes_to_ha_and_every_alert_target_once(monk
         sent.append((preferred, email))
         return preferred
     monkeypatch.setattr(PC, "async_send_follow_notify", _send)
-    alerts = SimpleNamespace(all=lambda: {"aa": {"notify_service": "notify.mobile_app_pixel", "email": ""},
-                                          "bb": {"notify_service": "notify.mobile_app_pixel", "email": ""},
-                                          "cc": {"notify_service": "", "email": "me@example.com"},
-                                          "dd": {"on_room_change": True}})
-    hass = SimpleNamespace(data={DOMAIN: {DATA_ALERTS: alerts}})
+    # Settings notice_targets (alert_recipients.notice_recipients), chosen in Settings beside the alarms' switch.
+    st = SimpleNamespace(data={"notice_targets": [["notify.mobile_app_pixel", ""], ["notify.mobile_app_pixel", ""],
+                                                  ["notify.smtp_home", "me@example.com"]]})
+    hass = SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: st}})
     ok = await vm.async_notify_turned_off(hass, {"by": "Jordan", "via": "the iPhone app", "how": "panel"}, 1_791_938_025.0)
     assert ok
     assert made and "by Jordan from the iPhone app" in made[0][1]
-    assert sent == [("notify.mobile_app_pixel", ""), ("", "me@example.com")]
-    # No alert targets: HA's own notification only, and it says so.
-    made.clear(); sent.clear()
-    assert not await vm.async_notify_turned_off(SimpleNamespace(data={DOMAIN: {}}), {"how": "reset"}, 1.0)
-    assert made and "factory reset" in made[0][1] and not sent
+    assert sent == [("notify.mobile_app_pixel", ""), ("notify.smtp_home", "me@example.com")]
+    # Nobody chosen (or not worked out yet): HA's own notification only, and it says so.
+    for none in ({}, {DATA_SETTINGS: SimpleNamespace(data={"notice_targets": None})}):
+        made.clear(); sent.clear()
+        assert not await vm.async_notify_turned_off(SimpleNamespace(data={DOMAIN: none}), {"how": "reset"}, 1.0)
+        assert made and "factory reset" in made[0][1] and not sent
 
 
 def test_the_report_says_how_vacation_mode_runs_in_closed_words_only_where_used():
