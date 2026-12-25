@@ -6164,6 +6164,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._kalman_p.pop(key, None)
         self._silence_miss.pop(key, None)
         self._advert_gap.pop(key, None)
+        self._held_for_map.pop(key, None)       # positioning_quiet_receivers: what the map was handed
+        self._held_next.pop(key, None)
         # Kalman state for ble/private_ble is keyed by (RPA-resolved) address,
         # not the object key — pop that too or a returning device resurrects
         # its pre-departure RSSI and transient devices leak state forever.
@@ -6173,6 +6175,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._kalman_p.pop(_addr, None)
             self._silence_miss.pop(_addr, None)
             self._advert_gap.pop(_addr, None)
+            self._held_for_map.pop(_addr, None)
+            self._held_next.pop(_addr, None)
 
     def _rekey_kalman_state(self, key: str, smooth_addr: str) -> None:
         """Point an object's Kalman state at ``smooth_addr``, dropping any orphan.

@@ -191,6 +191,7 @@ class TestEvictStillWorks:
             "_last_source_to_area",   # the last poll's scanner -> area map
             "_shape_abs_z",   # each receiver's height with its room's raise (house_shape.py)
             "_adverts_used",  # by (address, scanner), replaced every poll
+            "_rx_quiet", "_rx_quiet_long",    # by scanner: its silence about every device (positioning_quiet_receivers)
         }
         unexpected = [n for n in leaked if n not in by_other_key]
         assert not unexpected, (
