@@ -262,7 +262,7 @@ export function line(ctx, map) {
   const made = (h.corrected || []).filter(c => c.state !== "not_last");
   if (made.length) said.push(t("corrected {plans}", { plans: made.map(c => `${c.plan} (${day(c.at)})`).join(", ") }));
   if (said.length) wrap.appendChild(el("div", { "data-rescan": "history", style: "font-size:11px;color:#64748b" }, said.join(" · ")));
-  if (h.rescan_of) {
+  if (h.rescan_of && (h.place_scans == null || h.place_scans > 1)) {   // its place has another scan on the house (a deleted one's is history)
     const o = h.rescan_of;
     wrap.appendChild(el("div", { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:#94a3b8" }, [
       el("span", {}, o.at ? t("A new scan of {name} ({day}).", { name: o.name || "", day: day(o.at) }) : t("A new scan of {name}.", { name: o.name || "" })),
