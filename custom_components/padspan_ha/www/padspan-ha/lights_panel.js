@@ -12,8 +12,8 @@
   BUILD_ID / APP_VERSION updated automatically by scripts/release.py.
 */
 
-const APP_VERSION = "0.38.372";
-const BUILD_ID = "20261225T032638Z";
+const APP_VERSION = "0.38.373";
+const BUILD_ID = "20261225T063947Z";
 
 // The stamp on every import below: the b of this module's own URL and nothing
 // else. Home Assistant loads this page with ?v=...&b=... and the panel's
@@ -32,7 +32,7 @@ const _FIRST_OPEN = [
   "views/dialog_keys.js", "views/push_subscription.js", "views/screens_client.js", "views/wall_scale.js",
   "ha_sidebar.js", "views/tips.js", "views/trial_offer.js", "views/ui_error.js", "views/wall_mode.js",
   "views/iso_lights.js", "views/atlas_weather.js", "views/atlas_screen.js", "views/atlas_fit.js",
-  "views/iso_motion.js", "views/power_team_card.js", "views/zigbee_twins.js", "views/scene_row.js", "views/robovac_beacon_line.js",
+  "views/iso_motion.js", "views/pan_zoom.js", "views/power_team_card.js", "views/zigbee_twins.js", "views/scene_row.js", "views/robovac_beacon_line.js",
   "views/robovac_fleet.js", "views/robovac_mode.js", "views/focus.js", "views/pro_invite.js", "views/door_types.js",
   "views/atlas_heatmap.js", "views/outdoor_space.js", "views/room_color.js", "views/marker_groups.js",
   "views/wall_geom.js", "views/wall_materials.js",
@@ -56,7 +56,7 @@ const { ensureLightsRegistry, gatherLights, buildLightsMapCard, buildLightsTable
         sunAmbient, toggleEntity, atlasLookFromSettings,
         wireUseSurface, tapSwitches, openControlCard, controlApiFor, openRoomSheet, openFloorSheet, openLightsSheet, openActivityCalendar, setManyStates, doorInvertOf,
         wireHoverHud, screenHeight, applyWholeHouse, ensureExactDevices,
-        vacationOptionsOf, vacationEndsText, layChildren, screenShowLine, carryShowLine, peopleShownOn, withoutZigbeeDuplicates, confirmAsk, placeRoomDevices } =
+        vacationOptionsOf, vacationEndsText, closeVacationOptions, layChildren, screenShowLine, carryShowLine, peopleShownOn, withoutZigbeeDuplicates, confirmAsk, placeRoomDevices } =
   await import(`./views/lights_map.js${STAMP}`);
 // Which add-ons this install has (views/editions.js addonAllowed, the backend's
 // own answer, settings.addons_licensed): this page asks _addon(name).
@@ -894,7 +894,6 @@ class PadSpanLightsApp extends HTMLElement {
     // Escape does what ✕ does, Tab stays in the card, the focus goes back (views/dialog_keys.js).
     let release = ()=>{};
     const close = ()=>{ overlay.remove(); this._emergCard = null; if(alarm) alarm.close(); release(); };
-    overlay.addEventListener("click", e=>{ if(e.target === overlay) close(); });
     let down = false, shown = null;
     overlay.addEventListener("pointerdown", ()=>{ down = true; });
     for(const t of ["pointerup", "pointercancel", "pointerleave"]) overlay.addEventListener(t, ()=>{ down = false; });
@@ -922,7 +921,7 @@ class PadSpanLightsApp extends HTMLElement {
         while(sheet.firstChild) sheet.removeChild(sheet.firstChild);
         sheet.appendChild(el("div",{style:"display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:10px"},[
           el("div",{style:"font-weight:800;font-size:16px;letter-spacing:-.01em"},t("Emergency")),
-          el("button",{style:act, title:t("Close"), onclick:close},"✕"),
+          KEYS ? KEYS.closeButton(close) : el("button",{style:act, title:t("Close"), onclick:close},"✕"),
         ]));
         alarm.fill();
         sheet.appendChild(alarm.node);
@@ -949,7 +948,7 @@ class PadSpanLightsApp extends HTMLElement {
             el("div",{style:"font-weight:800;font-size:16px;letter-spacing:-.01em"},t("Emergency lights")),
             el("div",{style:"font-size:12px;color:rgba(226,240,232,.5);margin-top:2px"}, from),
           ]),
-          el("button",{style:act, title:t("Close"), onclick:close},"✕"),
+          KEYS ? KEYS.closeButton(close) : el("button",{style:act, title:t("Close"), onclick:close},"✕"),
         ]));
       }
       const dim = busy ? ";opacity:.55;cursor:progress" : "";
@@ -1004,8 +1003,10 @@ class PadSpanLightsApp extends HTMLElement {
     const refresh = ()=>{ if(!down && shows() !== shown) fill(); };
     this._emergCard = { fill, close, refresh, sheet, overlay };
     fill();
-    document.body.appendChild(overlay);
-    if(this._emergCard && KEYS) release = KEYS.holdKeys(sheet, { close, modal: true });
+    // Inside the page (its wall's scale, turn and full screen), with the one ✕, tap outside and Escape (views/dialog_keys.js).
+    if(!this._emergCard) return;
+    if(KEYS) release = KEYS.showCard(sheet, { overlay, close, from: this.shadowRoot });
+    else document.body.appendChild(overlay);
   }
 
   /** This screen is a wall that asked for its floors arranged for its shape (?arrange=1 on its link), not moved by
@@ -1193,7 +1194,8 @@ class PadSpanLightsApp extends HTMLElement {
   }
   _openRobovac(robot){
     return import(`./views/robovac_card.js${STAMP}`)
-      .then(m=>this.isConnected === false ? null : m.openRobovacCard({ hass:this._hass, kiosk:this._kiosk(), ask:confirmAsk, toast:(m2, bad)=>this._toast(m2, bad) },
+      .then(m=>this.isConnected === false ? null : m.openRobovacCard({ hass:this._hass, kiosk:this._kiosk(), ask:confirmAsk, toast:(m2, bad)=>this._toast(m2, bad),
+          cards:KEYS, from:this.shadowRoot },
         robot ? { lines: [], robot } : { lines: [], pick: true }))
       .catch(err=>console.warn("PadSpan: robovac_card failed to load", err));
   }
@@ -1361,6 +1363,9 @@ class PadSpanLightsApp extends HTMLElement {
       app:this._app(),
       // The Atlas's own yes-or-no box (the robot's full card asks there before a preset starts a clean).
       ask:confirmAsk,
+      // How this page's cards go up and close (views/dialog_keys.js), for a card whose file may not import it (the
+      // robot's full card, robovac_card.js), and where they open.
+      cards:KEYS, from:this.shadowRoot,
       // Whether this screen shows people (Show people, and its ⋯ People line): the room sheet names no one otherwise.
       peopleShown: peopleShownOn("atlas", this.state._house3d, this.state._tier),
       // Room controls in the room sheet: Audio, Shades and Thermostats, each only while it is on for this screen
@@ -1479,13 +1484,13 @@ class PadSpanLightsApp extends HTMLElement {
 
   _tipText(){
     const off = String(this.state._tier||"").toLowerCase()==="pro" && !!this.state._atlasLayoutV2 && screenShowLine("atlas","light_taps")===false;
-    // Device codes hidden (Mapping \u2192 Atlas builder): no code to tap. The
-    // read-only tiles are named while one is on the map (_tilesShown, _buildUI).
-    const codes = !this.state._hideDeviceCodes;
+    // What each press does now (UI review 2026-12-24): a tap on a light or its code switches it, a hold opens its
+    // controls; a tap on a sensor says what it reads and a hold on a motion tile opens its week. The sensors' part
+    // while one is on the map (_tilesShown, _buildUI).
     return (off ? t("A tap doesn't switch a light on this screen") : t("Tap a light to switch it"))
-        +" \u00b7 "+(codes ? (off ? t("tap its code or hold it for controls") : t("tap its code or hold for controls")) : t("hold it for controls"))
+        +" \u00b7 "+t("hold it for brightness and colour")
         +" \u00b7 "+t("tap a room name for the whole room")
-        +(this._tilesShown === false ? "" : " \u00b7 "+t("motion, temperature and air-quality tiles are read-only"));
+        +(this._tilesShown === false ? "" : " \u00b7 "+t("tap a sensor to read it, hold a motion tile for its week"));
   }
 
   _buildUI(){
@@ -1524,7 +1529,7 @@ class PadSpanLightsApp extends HTMLElement {
     // One-time coach mark. Dismissed once per browser; never again.
     if(!this.state._coachSeen){
       parts.push(el("div",{class:"lv-coach"},[
-        el("span",{},"\u{1F4A1} " + t("Tap a light to switch it. Tap its code, or press and hold, for brightness, colour, effects and fan speed. Hold a dimmable light and slide up or down to dim it. Tap a room name for everything in the room. Motion, temperature and air-quality tiles are read-only — they just show what's happening.")),
+        el("span",{},"\u{1F4A1} " + t("Tap a light to switch it. Press and hold it for brightness, colour, effects and fan speed; hold a dimmable light and slide up or down to dim it. Tap a room name for everything in the room. Tap a sensor to read it; hold a motion tile for its last 7 days.")),
         el("button",{class:"lv-act",onclick:()=>{
           this.state._coachSeen=true;
           try{ localStorage.setItem(LS_COACH,"1"); }catch(_){}
@@ -1621,7 +1626,7 @@ class PadSpanLightsApp extends HTMLElement {
       audioOn: this.state._audioOn === true,
       // 📢 in the rail while the house has Tell a person on: Announce, its rooms as buttons (views/tell.js openAnnounce).
       // The owner, 2026-12-07: a room's sheet was the only way in, and taps on a small room's floor switched its lights.
-      railActions: this._tell() ? [{ icon: "📢", title: t("Announce in a room"), onclick: ()=>{ const h=this._tell(); if(h) h.room(null); } }] : [],
+      railActions: this._tell() ? [{ icon: "📢", word: t("Announce"), title: t("Announce in a room"), onclick: ()=>{ const h=this._tell(); if(h) h.room(null); } }] : [],
       // The ⋯ list's lines for a room sheet's other parts (_roomParts): Shades for everyone, Thermostats with the
       // Climate map add-on.
       roomLines: [...(ROOMCTL ? ["room_shades", ...(this._addon("climate") ? ["room_climate"] : [])] : []),
@@ -1930,6 +1935,11 @@ class PadSpanLightsApp extends HTMLElement {
       saveView: ()=>this._saveSettings(),
       callWS: (msg)=>this._ws(msg),
       toast: (m,isErr)=>this._toast(m,isErr),
+      // The opt-in report's counts for this page's own controls (telemetry.py ATLAS_RAIL_EVENTS): only while it is on.
+      count: (name)=>{
+        if(!this.state._telemetryOn || !this._hass) return;
+        Promise.resolve(this._ws({ type:"padspan_ha/telemetry_event", event:String(name) })).catch(()=>{});
+      },
       // The use surface — wireUseSurface (shared). The renderer is asked for the
       // use-mode ergonomics: the code as its own tap target (codeChip), a
       // ≥44 px halo under every marker (hitHalo), the piles of unplaced
@@ -2244,6 +2254,15 @@ class PadSpanLightsApp extends HTMLElement {
       </style>
       <div id="content"></div>
     `;
+    // The cards and sheets this page opens go here (views/dialog_keys.js showCard): inside the page, so a wall's
+    // scale, its turn and full screen reach them; in a shadow root of their own, styled as they were on the body. Not
+    // as the panel's Overview, which moves this page between its redraws: there they stay on the body.
+    if(!this._embedded){
+      const layer = document.createElement("div");
+      layer.setAttribute("data-ps-cards", "");
+      layer.attachShadow({ mode:"open" });
+      this.shadowRoot.appendChild(layer);
+    }
     if(this._booted) this._render();
     // Back on screen after a disconnect (the Atlas as the main panel's
     // Overview is moved between redraws and tabs): disconnectedCallback
@@ -2271,6 +2290,8 @@ class PadSpanLightsApp extends HTMLElement {
       this.setAttribute("data-wall", "");
       this.setAttribute("data-wall-active", "");
       this.setAttribute("data-app", "");
+      // A phone in a hand: finger sizes, as any page touched (data-touch).
+      this._touchOn();
       return;
     }
     let kiosk = false;
@@ -2285,10 +2306,12 @@ class PadSpanLightsApp extends HTMLElement {
       this.removeAttribute("data-wall");
       this.removeAttribute("data-wall-rotate");
       this._wallMode.off();
+      this._touchOn();
       this._wallMode.night(); this._wallMode.shift(); this._wallMode.cycle();
       return;
     }
     this.setAttribute("data-wall", "");
+    this._touchOn();
     // The wall is the whole screen: Home Assistant's own sidebar goes too, on
     // this browser (Hide HA's switch; Show HA on the Atlas brings it back).
     if(HA_SIDEBAR && this._hass && this.isConnected && !this._wallHidHa && !HA_SIDEBAR.haHidden(this._hass)){
@@ -2298,6 +2321,21 @@ class PadSpanLightsApp extends HTMLElement {
     // The rest of the wall (views/wall_mode.js): its scale, the controls'
     // fade, Wake Lock, night dimming, the burn-in shift, the floors in turn.
     this._wallMode.on();
+  }
+
+  // Finger sizes follow touch, not the screen's width (UI review 2026-12-24): where the screen is touched (CSS
+  // any-pointer: coarse) and always on a wall, data-touch on this page, and styles.css's :host([data-touch]) rules give
+  // its controls 44 px and their words 12 px (a card it opens takes it from here: views/dialog_keys.js showCard).
+  _touchOn(){
+    let mq = null;
+    try { mq = window.matchMedia ? window.matchMedia("(any-pointer: coarse)") : null; } catch(_) { mq = null; }
+    if(mq && !this._touchMq){
+      this._touchMq = mq;
+      const on = ()=>this._touchOn();
+      if(typeof mq.addEventListener === "function") mq.addEventListener("change", on);
+      else if(typeof mq.addListener === "function") mq.addListener(on);
+    }
+    if(!!(mq && mq.matches) || this.hasAttribute("data-wall")) this.setAttribute("data-touch", ""); else this.removeAttribute("data-touch");
   }
 
   // The wall's settings and its link's. Night dimming (Fully Kiosk's with it), the burn-in shift and
@@ -2329,12 +2367,14 @@ class PadSpanLightsApp extends HTMLElement {
     this._reconnectsStop = null; this._reportsStop = null; this._reconnectsConn = null;
     if(this._screen) this._screen.leave();
     if(this._emergCard) this._emergCard.close();
+    closeVacationOptions();                        // its keys go with the page (lights_map.js)
     if(this._rc) this._rc.close();                 // Audio's matching card, over the page, goes with the panel
     if(this._rcard) this._rcard.stop();            // the robot's card reads nothing for a page that has gone
     if(this._vcard) this._vcard.stop();            // nor the visitors list (it starts again when the page comes back)
     // The robovac's full card, over the page, goes with it. Not as the panel's Overview, which is moved between redraws:
     // there it goes when the route changes (robovac_card.js).
-    if(!this._embedded && document.querySelector(".ps-robovac-card")){
+    const layer = this.shadowRoot && this.shadowRoot.querySelector("[data-ps-cards]");
+    if(!this._embedded && (document.querySelector(".ps-robovac-card") || (layer && layer.shadowRoot && layer.shadowRoot.querySelector(".ps-robovac-card")))){
       import(`./views/robovac_card.js${STAMP}`).then(m=>m.closeRobovacCard()).catch(()=>{});
     }
     clearTimeout(this._emergArmTimer);

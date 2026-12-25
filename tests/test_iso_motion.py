@@ -216,6 +216,24 @@ def test_trail_svg_prunes_aged_points_before_drawing(tmp_path):
     assert out["remaining"] == 0, out
 
 
+def test_trail_reframe_places_every_kept_point_again_from_where_it_was(tmp_path):
+    """The Overview turned with ⟳ 90° (2026-12-24): a point keeps its map-own place (`at`) and is drawn again
+    where the turned map puts it, with its age; one kept without it, or with no spot now, is let go."""
+    out = _run(tmp_path, (
+        "const trails = new Map();\n"
+        "IM.trailPush(trails, 'k', 10, 20, 100, {at: {x: 1, y: 2}});\n"
+        "IM.trailPush(trails, 'k', 11, 21, 200, {at: {x: 9, y: 9}});\n"     # jitter: the first point, its age refreshed
+        "IM.trailPush(trails, 'k', 30, 40, 300, {at: {x: 3, y: 4}});\n"
+        "IM.trailPush(trails, 'old', 5, 5, 300);\n"                         # kept before anything said where
+        "IM.trailPush(trails, 'gone', 6, 6, 300, {at: {x: -1, y: 0}});\n"
+        "IM.trailReframe(trails, (a) => (a.x < 0 ? null : [a.y * 100, -a.x * 100]));\n"
+        "console.log(JSON.stringify({k: trails.get('k'), keys: [...trails.keys()]}));\n"
+    ))
+    assert out["k"] == [{"x": 200, "y": -100, "t": 200, "at": {"x": 1, "y": 2}},
+                        {"x": 400, "y": -300, "t": 300, "at": {"x": 3, "y": 4}}], out
+    assert out["keys"] == ["k"], "a trail left with no point it can place goes"
+
+
 # ── keepLoopPhase / reduce motion (graphics review 2026-12-05, items 2 and 10) ─
 
 def test_keep_loop_phase_counts_only_the_maps_loops_from_the_page_clock(tmp_path):

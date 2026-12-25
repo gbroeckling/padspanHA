@@ -20,5 +20,12 @@
 "Yes, reset it for every screen": "Oui, réinitialiser pour chaque écran",
 "Saving…": "Enregistrement…",
 "Yes, replace it ({n} unavailable)": "Oui, le remplacer ({n} indisponibles)",
-"Set ✓ — saved the first {n} of {of} devices": "Réglé ✓ — les {n} premiers des {of} appareils enregistrés"
+"Set ✓ — saved the first {n} of {of} devices": "Réglé ✓ — les {n} premiers des {of} appareils enregistrés",
+"Filter": "Filtre",
+"View": "Vue",
+"Showing: {what} only": "Seulement « {what} » affiché",
+"Show all": "Tout afficher",
+"Show": "Afficher",
+"Hide": "Masquer",
+"Map": "Plan"
 }

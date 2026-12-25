@@ -195,6 +195,31 @@ export function bestLayout(shapes, stageW, stageH, { extra = 32, hiddenMax = HID
 }
 
 /**
+ * The spacing nearest `from` (a saved one) at which the higher floors hide no more of the rooms below than a layout
+ * may (HIDDEN_MAX of them all, ROOM_HIDDEN_MAX of any one room), the floors set `HG` sideways and stacked straight up,
+ * never sideways: `from` itself when it is clear, else the clear spacing nearest it, above or below (the larger of two
+ * as near); when none is clear, the one that hides least (of all the rooms, then of the worst room), the nearest
+ * `from` of those. A clear answer is inside the limits `from` is past; with none clear, `from` is weighed with the
+ * rest, so the answer never hides more than `from` does. Nearest, as the house then looks most as it was set up; the
+ * larger of two as near, as floors further apart read as storeys; the same answer every time for the same house.
+ * Both ways, as hiding does not only fall as the spacing grows: floors stacked over one another clear as they move
+ * apart, but floors set apart, or beside each other, are clear close and start to cover as they move apart (the
+ * Overview's ⟳ 90°: a turn can bring one floor over the rooms of another, at a Gap set for the house unturned).
+ */
+export function nearestClearSpacing(shapes, HG, { from = SPACING.min, hiddenMax = HIDDEN_MAX, roomHiddenMax = ROOM_HIDDEN_MAX } = {}) {
+  const spacings = [from];
+  for (let FG = SPACING.min; FG <= SPACING.max; FG += SPACING.step) if (FG !== from) spacings.push(FG);
+  spacings.sort((a, b) => (Math.abs(a - from) - Math.abs(b - from)) || (b - a));   // nearest first; the larger of two as near
+  let least = null;
+  for (const FG of spacings) {
+    const hid = hiddenAt(shapes || [], FG, HG);
+    if (hid.share <= hiddenMax && hid.worst <= roomHiddenMax) return FG;
+    if (!least || hid.share < least.share || (hid.share === least.share && hid.worst < least.worst)) least = { FG, share: hid.share, worst: hid.worst };
+  }
+  return least.FG;
+}
+
+/**
  * How much of a stage a drawn house takes: {w, h, area} as shares (0 to 1).
  * Boxes are {x0,y0,x1,y1} or DOMRect-like {left,top,right,bottom}, in the
  * same units as each other. For saying it; `shortfall` is the judge.

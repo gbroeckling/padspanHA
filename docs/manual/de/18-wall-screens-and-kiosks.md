@@ -57,13 +57,14 @@ Knopf **Neu laden**.
 Öffne die Übersicht mit `?kiosk=1`, und sie wird zu einem Wandbildschirm, wie der Atlas:
 
 - die Karte füllt den Bildschirm, ihre Etagen für die Form dieses Bildschirms angeordnet (der
-  gespeicherte **Abstand** und **L/R** bleiben, wie sie sind), mit **Personen im Gebäude** und den
+  gespeicherte **Abstand** und **L/R** bleiben, wie sie sind) und das Haus ungedreht (eine Drehung,
+  die dieser Browser von **⟳ 90°** behält, bleibt, wie sie ist), mit **Personen im Gebäude** und den
   Zahlen der Räume, Geräte, Empfänger und Kalibrierpunkte in einer Spalte daneben;
 - die Spalte, die Beschriftungen der Karte und ihre Knöpfe wachsen mit dem Bildschirm, wie die des
   Atlas;
 - die Knöpfe über der Karte blenden 30 Sekunden nach der letzten Berührung aus und kommen mit der
   nächsten zurück; was etwas einrichtet (Abstand, L/R, Speichern, Zurücksetzen, An Bildschirm
-  anpassen, die Listen, die Hilfe), ist nicht an der Wand, ebenso wenig die Karten und Banner;
+  anpassen, ⟳ 90°, die Listen, die Hilfe), ist nicht an der Wand, ebenso wenig die Karten und Banner;
 - die Seitenleiste von Home Assistant wird in diesem Browser ausgeblendet, und der Bildschirm bleibt
   wach wie an der Wand des Atlas; das nächtliche Abdunkeln und die Pixelverschiebung
   (**Einstellungen → Atlas → Wall screens**) gelten auch.

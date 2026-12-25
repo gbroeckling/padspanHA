@@ -5,5 +5,10 @@
 "No Ripple link can be drawn yet: place the switches at both ends of a link on the map, or put them in a room drawn on it.": "Aucune liaison Ripple ne peut encore être dessinée : placez sur la carte les interrupteurs aux deux bouts d’une liaison, ou mettez-les dans une pièce dessinée dessus.",
 "{n} beacons too close to show apart: {names}. Tap to show each one, or zoom in.": "{n} balises trop proches pour être montrées séparément : {names}. Touchez pour voir chacune, ou zoomez.",
 "Tap to put them back together": "Touchez pour les regrouper",
-"{n} beacons too close to show apart. Tap to show each one, or zoom in.": "{n} balises trop proches pour être montrées séparément. Touchez pour voir chacune, ou zoomez."
+"{n} beacons too close to show apart. Tap to show each one, or zoom in.": "{n} balises trop proches pour être montrées séparément. Touchez pour voir chacune, ou zoomez.",
+"hold it for brightness and colour": "maintenez-la pour la luminosité et la couleur",
+"tap a sensor to read it, hold a motion tile for its week": "touchez un capteur pour le lire, maintenez une tuile de mouvement pour sa semaine",
+"Tap a light to switch it. Press and hold it for brightness, colour, effects and fan speed; hold a dimmable light and slide up or down to dim it. Tap a room name for everything in the room. Tap a sensor to read it; hold a motion tile for its last 7 days.": "Touchez une lumière pour l’allumer ou l’éteindre. Maintenez-la pour la luminosité, la couleur, les effets et la vitesse du ventilateur ; maintenez une lumière à variateur et glissez vers le haut ou le bas pour la faire varier. Touchez le nom d’une pièce pour tout ce qu’elle contient. Touchez un capteur pour le lire ; maintenez une tuile de mouvement pour ses 7 derniers jours.",
+"Announce": "Annoncer",
+"Controls": "Commandes"
 }

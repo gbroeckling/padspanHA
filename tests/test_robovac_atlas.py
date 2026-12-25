@@ -124,7 +124,7 @@ def test_the_map_mounts_it_only_on_a_display_screen_and_keeps_it_mounted():
     # On the map that shows: in 3D the 3D view's own element (it covers the panel when the bars are aside); on the flat
     # map the stage's foot, in the anchor ⛶ sits in, above ⛶, and with ⛶ at the panel's corner while the foot is below.
     assert "if (s && s.element) return s.element;\n    return scr && scr.anchor ? scr.anchor : mapCard;" in lm
-    assert 'return Math.max(right && robotFull() ? 44 : 0, row);' in lm and "const robotFoot = () => cornerFoot(true);" in lm
+    assert 'return Math.max(full ? (Number(full.offsetHeight) || 32) + 12 : 0, row);' in lm and "const robotFoot = () => cornerFoot(true);" in lm
     assert 'f.classList.contains("lv-alone-pin")' in lm
     assert 'attributeFilter: ["class"]' in lm and "w.mount = cornersMount;" in lm
     # The 3D look's own ⋯ list offers it only where the host does (roomLines), on its own line.

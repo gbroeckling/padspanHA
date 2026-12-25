@@ -43,6 +43,17 @@ const KEY_PAN_PX = 48;
 const TAP_SLOP_PX = 6;
 const KEY_ZOOM_FACTOR = 1.2;
 
+/** One wheel notch's zoom (in up, out down) on this viewport. A sideways scroll (no deltaY) zooms neither way. */
+export function wheelFactor(e){ const d = e ? Number(e.deltaY) || 0 : 0; return d < 0 ? 1.12 : d > 0 ? 0.89 : 1; }
+/** The flat Atlas's wheel zoom (views/lights_map.js: ctrl or ⌘ + the wheel, a trackpad's pinch), which zooms its
+ *  drawing its own way (the drawing's width and the stage's scroll, with its own pinch and double tap, which
+ *  attachPanZoom's transform, drag and double-click would fight): stepped by how far the wheel turned, so a mouse's
+ *  notch (100 px) is about 18 % and a trackpad's few pixels a little; a page or line turn counted in pixels. */
+export function wheelZoom(e){
+  const d = e ? (Number(e.deltaY) || 0) * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1) : 0;
+  return Math.exp(-Math.max(-300, Math.min(300, d)) * 0.002);
+}
+
 // One live pan/zoom per `opts.slot`. A view that redraws builds a new
 // viewport and attaches again; the attachment before it in the same slot
 // gives up its window listeners then, so they do not pile up redraw after
@@ -101,7 +112,7 @@ export function attachPanZoom(viewport, inner, opts = {}) {
   viewport.addEventListener("wheel", (e) => {
     e.preventDefault();
     const r = viewport.getBoundingClientRect();
-    zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.12 : 0.89);
+    zoomAt(e.clientX - r.left, e.clientY - r.top, wheelFactor(e));
     told("wheel");
   }, { passive: false });
 

@@ -2607,6 +2607,17 @@ SCREEN_EVENTS: frozenset[str] = frozenset(
     | {"wall_fill:ok", "wall_fill:low", "wall_fill:closer"}
 )
 
+# The Atlas page's own controls (UI review 2026-12-24: the rail was not counted at all), each time, counts only:
+# which of the rail's drawers was opened by its button (atlas_rail:layers ☰ Filter, :presets ★, :view ⚙); the
+# "Showing: … only" sign's ✕ pressed (atlas_filter:clear) and a tap on a device the type filter dims
+# (atlas_filter:dimmed_tap), lights_map.js; ctrl or ⌘ + the wheel (or a trackpad's pinch) zooming the flat map, once a
+# page load (atlas_zoom:wheel; the plain wheel scrolls the page and is not counted).
+ATLAS_RAIL_DRAWERS: tuple[str, ...] = ("layers", "presets", "view")
+ATLAS_RAIL_EVENTS: frozenset[str] = frozenset(
+    {f"atlas_rail:{d}" for d in ATLAS_RAIL_DRAWERS}
+    | {"atlas_filter:clear", "atlas_filter:dimmed_tap", "atlas_zoom:wheel"}
+)
+
 # What the Overview tab actually drew (views/overview.js OVERVIEW_SHOWN, held
 # equal by tests/test_telemetry.py), once per page load per word, live data
 # only (2026-10-22: the classic screen changes with how far a house
@@ -3043,6 +3054,7 @@ def event_allowed(name: str) -> bool:
             or name in WEATHER_EVENTS or name in HOUSE3D_EVENTS or name in PHOTO_EVENTS or name in STAIR_EVENTS or name in READING_EVENTS
             or name in PLAN_AI_EVENTS or name in AI_USAGE_EVENTS or name in PLAN_BUILD_EVENTS
             or name in CLIENT_EVENTS or name in GFX_FIX_EVENTS or name in SCREEN_EVENTS or name in OVERVIEW_EVENTS or name in TIP_EVENTS
+            or name in ATLAS_RAIL_EVENTS
             or name in CAL_RESULTS_EVENTS or name in RADIO_VERIFY_EVENTS or name in SETUP_EVENTS or name in OPEN_EDGE_EVENTS or name in PLANS_TOOL_EVENTS
             or name in AI_WIZARD_EVENTS or name in SCALE_NUDGE_EVENTS or name in PLAN_UPLOAD_EVENTS
             or name in WIZARD_DRAW_EVENTS or name in ROUGH_PLAN_EVENTS or name in PLAN_CARRY_EVENTS or name in FIT_SUGGEST_EVENTS

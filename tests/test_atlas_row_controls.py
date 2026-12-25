@@ -21,7 +21,7 @@ def test_the_rail_keeps_its_way_back_when_hidden():
     assert ".lv-rail.hidden > :not(:last-child){display:none}" in _CSS
     assert ".lv-rail.hidden{transform" not in _CSS
     tail = _JS[_JS.index("const railToggle = railBtn("):_JS.index("mapCard.appendChild(rail);")]
-    assert 'railToggle.textContent = view.railHidden ? "›" : "‹";' in tail
+    assert 'railFace(railToggle, view.railHidden ? "›" : "‹", view.railHidden ? t("Controls") : t("Hide"));' in tail
     assert tail.rstrip().endswith("rail.appendChild(railToggle);")   # it is the rail's last child
 
 

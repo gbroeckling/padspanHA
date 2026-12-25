@@ -400,11 +400,12 @@ const CSS = `
 .la3d{position:relative;display:block;width:100%;height:calc(100vh - 260px);min-height:360px;box-sizing:border-box;
   border-radius:14px;overflow:hidden;background:${BG};border:1px solid rgba(120,190,155,.18);
   -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-.lv-mapcard.lv-display .la3d{border-radius:0;border:none;width:calc(100% - 44px);margin-left:44px;height:calc(100vh - 84px)}
+/* Beside the sidebar's rail, as wide as the rail is (styles.css --lv-rail-w: its words fit; 44 px before it had them). */
+.lv-mapcard.lv-display .la3d{border-radius:0;border:none;width:calc(100% - var(--lv-rail-w,44px));margin-left:var(--lv-rail-w,44px);height:calc(100vh - 84px)}
 .lv-rail.hidden ~ .la3d{width:100%;margin-left:0}
 @media (max-width:900px){.lv-mapcard.lv-display .la3d{height:calc(100vh - 130px)}}
 @media (max-width:600px){.lv-mapcard.lv-display .la3d{height:calc(100vh - 175px)}}
-@media (max-width:600px){.lv-mapcard.lv-display:not(.lv-wall) > .lv-rail:not(.hidden) ~ .la3d{width:100%;margin-left:0;height:calc(100vh - 219px)}}
+@media (max-width:600px){.lv-mapcard.lv-display:not(.lv-wall) > .lv-rail:not(.hidden) ~ .la3d{width:100%;margin-left:0;height:calc(100vh - 175px - var(--lv-rail-h,44px))}}
 .la3d canvas{display:block;width:100%;height:100%;touch-action:none;outline:none}
 .la3d-bar{position:absolute;left:10px;right:10px;bottom:10px;display:flex;flex-wrap:wrap;gap:8px;
   justify-content:space-between;align-items:flex-end;pointer-events:none}
@@ -560,7 +561,7 @@ const CSS = `
    the wall up to finger size (--wall-ctl), what is read (the HUD) with
    --wall-ui, and the touch hint goes. */
 .lv-mapcard.lv-display.lv-wall > .la3d{flex:1 1 auto;min-height:0;height:auto;
-  width:calc(100% - 44px * var(--wall-ctl,var(--wall-ui,1)));margin-left:calc(44px * var(--wall-ctl,var(--wall-ui,1)))}
+  width:calc(100% - var(--lv-rail-w,44px) * var(--wall-ctl,var(--wall-ui,1)));margin-left:calc(var(--lv-rail-w,44px) * var(--wall-ctl,var(--wall-ui,1)))}
 .lv-mapcard.lv-display.lv-wall > .lv-rail.hidden ~ .la3d{width:100%;margin-left:0}
 :host([data-wall]) .la3d-hud{zoom:var(--wall-ui,1)}
 /* The People and Motion chips (their row, or the Motion chip alone when the
