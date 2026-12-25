@@ -56,6 +56,25 @@ def test_the_atlas_regrouped(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1, ensure_ascii=False)[:4000]
 
 
+def _load(case: str) -> dict:
+    """tests/js/atlas_homes_load.mjs: the arrangement's own file as a page loads it, one fresh process per case."""
+    if _NODE is None:
+        pytest.skip("node is not installed")
+    r = subprocess.run([_NODE, str(_JS / "atlas_homes_load.mjs"), str(_WWW), case], capture_output=True, text=True,
+                       encoding="utf-8", timeout=240)
+    assert r.returncode == 0, r.stdout + r.stderr
+    out = json.loads(r.stdout.strip().splitlines()[-1])
+    assert out["cases"].get(case) is True, json.dumps(out["failures"], indent=1, ensure_ascii=False)[:4000]
+    return out
+
+
+def test_the_controls_come_with_the_file_not_with_the_next_poll():
+    """The review's D-2: the kept card was built before atlas_homes.js arrived and its signature never changed, so every
+    page load showed no controls for about five seconds (the next poll). Now the first render after the file arrives
+    (homesReady) draws the arrangement's controls."""
+    _load("ready")
+
+
 def _git(*args: str) -> bytes | None:
     try:
         r = subprocess.run(["git", "-C", str(_ROOT), *args], capture_output=True, timeout=120)

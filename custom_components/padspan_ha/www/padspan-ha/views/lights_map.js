@@ -7273,8 +7273,11 @@ export function buildLightsMapCard(hostIn){
   // what it shows changed (a bar holding the focused control stays on the
   // poll's update), and redraws the drawing in place; false: a new card.
   if (keep) {
+    // The regrouped arrangement asked for: whether its file is in (a card built before it arrived is built again by the
+    // first render after it, homesReady: never a page load waiting for the next poll to show its controls).
     const sigOf = (h, a, lg) => _cardSig(h, [view.floorGap, view.horizGap, view.focusIdx, view.drawer || null, !!view.railHidden,
-      !!_AB, _vacOptsOpen, Date.now() < _vacAskUntil, alertKeyOf(a), lg, heatKindsOf(h, Object.values(h.lightsByEid || {}))]);
+      !!_AB, _vacOptsOpen, Date.now() < _vacAskUntil, alertKeyOf(a), lg, heatKindsOf(h, Object.values(h.lightsByEid || {})),
+      ...(HOMES ? [!!_HOMES] : [])]);
     const refresh = (next) => {
       // ⋯'s list open (review 2026-11-11: closing a drawer as it opened changed this card's signature, so the next poll
       // built a new card under it): this card stays as it is until the list closes, as the panel holds a screen still
