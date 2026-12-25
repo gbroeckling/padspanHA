@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -161,12 +162,18 @@ def test_the_radio_model_run_judges_the_links_only_while_on(monkeypatch):
 def test_links_changed_since_they_were_judged_are_judged_again(monkeypatch):
     links = rg.merge(None, rg.derive(rg.House(ROOMS, FLOORS, META), openings=OPENINGS))[0]
     hass, _mdl = _hass(monkeypatch, on=True, stored=links)
-    hass.data[DOMAIN][DATA_CALIBRATION] = SimpleNamespace(data={"radio": {"connections": {"sig": rg.signature(links["links"])}}})
-    assert fr._connections_judged(hass)
+    hass.data[DOMAIN][DATA_CALIBRATION] = SimpleNamespace(data={"radio": {"connections": {
+        "sig": rg.signature(links["links"]), "vote": [8, 5]}}})
+    coord = SimpleNamespace(hass=hass, update_interval=timedelta(seconds=5))
+    hass.data[DOMAIN][DATA_SETTINGS].data["room_change_delay_s"] = 40
+    assert fr._connections_judged(coord)
+    hass.data[DOMAIN][DATA_SETTINGS].data["room_change_delay_s"] = 90         # another Room Change Delay: replayed again
+    assert not fr._connections_judged(coord)
+    hass.data[DOMAIN][DATA_SETTINGS].data["room_change_delay_s"] = 40
     links["links"][0]["enabled"] = False
-    assert not fr._connections_judged(hass)
+    assert not fr._connections_judged(coord)
     hass.data[DOMAIN][DATA_SETTINGS].data["positioning_room_connections"] = False
-    assert fr._connections_judged(hass)                                       # off: nothing to judge
+    assert fr._connections_judged(coord)                                      # off: nothing to judge
     assert fr.moved_on({"connections": {"use": False}}, {"connections": {"use": True}}, False)
 
 

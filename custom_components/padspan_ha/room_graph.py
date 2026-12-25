@@ -40,8 +40,9 @@ move falls with each door in between, and never reaches zero):
   divider  near, every link there an open-plan divider: no quick change on a lead alone, since the quick change reads a
            strong lead as a wall now between the device and the room shown, and a divider is no wall
   far      both rooms have links on their floor, none between them, and their outlines share less than TOUCH_MIN_M of
-           wall (two rooms drawn touching may well be open to each other, drawn or not): every vote in the window, the
-           step the vote has always asked of a far room
+           wall (two rooms drawn touching may well be open to each other, drawn or not): the step the vote has always
+           asked of a far room (presence_rules.votes_needed: every vote in the window, the majority where the solved
+           position is in the new room)
   see      only a loft link between them (seen into, never walked), or faster than SPEED_MS along the way. The vote takes
            it as far: what else could set it apart (the solved position no second opinion) is nothing the house's test
            can measure, so it is not done.
@@ -58,13 +59,14 @@ derived from, door_sensors(); its reading the one the map's walls take, confirme
 (_resolve_door_attenuation: materials.opening_open, a 2-poll debounce) and turned by the wall's own Invert
 (materials.as_read; covers never); the delay from when that confirmed reading began, the state's last change; only a
 contact sensor or a door, garage door or gate cover, door_like()). A pair whose only walkable links are such doors is
-"far" while they stay shut, touching or not: the vote's own far step, every vote in the window, and nothing more, so
-steady evidence still moves a person through; while it holds a move back nothing is learned. A door tied to no sensor,
+"far" while they stay shut, touching or not: the vote's own far step and nothing more, so steady evidence still moves
+a person through; while it holds a move back nothing is learned. A door tied to no sensor,
 or one whose sensor reads neither open nor shut (unavailable), stays walkable. Off, level() is what it always was.
 
 No room and no house is special-cased: the levels come from the links' kinds and the hops alone, and the steps are the
-vote's own. Whether a house uses it is learnt from that house: judge() replays both rules over its own spots and it is
-used only where clearly better (fabric_refresh.py asks, as for the floor choice).
+vote's own (presence_rules.votes_needed, which the replay calls too). Whether a house uses it is learnt from that
+house: judge() replays both rules over its own spots and it is used only where clearly better (fabric_refresh.py
+asks, as for the floor choice).
 """
 
 from __future__ import annotations
@@ -75,6 +77,7 @@ from collections import Counter, deque
 from typing import Any, Callable
 
 from .const import OUTDOOR_FLOOR_NAMES
+from .presence_rules import ROOM_CHANGE_DELAY_DEFAULT_S, vote_size, votes_needed
 
 KEY = "room_connections"
 VERSION = 1
@@ -104,9 +107,9 @@ SEQ_GAP_S = 1200.0              # one sender's spots this close in time are one 
 ODDS = 0.025                    # clearly better: an exact one-sided sign test of spots won against spots lost at this
 #                                 chance or less (the two-sided 5 %; floor_choice's two standard errors stand for 2.3 %,
 #                                 but on a handful of spots that normal bar lets 4 won 0 lost through, a 1 in 16 chance)
-# judge(): spots in a row a move needs, one spot standing for one vote window: the vote's own steps (a majority; every
-# vote in the window). "see" needs what "far" does, as in the vote.
-NEED = {"near": 1, "divider": 1, "far": 2, "see": 2}
+FAR = frozenset({"far", "see"})  # the levels the vote takes as far ("see" needs what "far" does)
+POLL_S = 5.0                    # a new install's poll (settings_store presence_poll_interval_s)...
+VOTE = vote_size(ROOM_CHANGE_DELAY_DEFAULT_S, POLL_S)   # ...and its room vote, where judge() is not told the house's
 
 
 # ── the data ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1063,19 +1066,34 @@ def old_level(geometry: dict, cs: dict[str, tuple[float, float]]) -> Callable[[s
     return lvl
 
 
-def replay(guesses: list[str], level_of: Callable[[str, str], str]) -> list[str]:
-    """The room shown after each spot of one sitting: a move is taken once its room is guessed NEED[level] spots in a
-    row (the vote's window, one spot a window)."""
-    shown, run, n, out = "", "", 0, []
-    for g in guesses:
+def replay(guesses: list[str], level_of: Callable[[str, str], str], *, vote: tuple[int, int] = VOTE,
+           times: list[float] | None = None, crossing: Callable[[str, str], tuple[bool, bool]] | None = None) -> list[str]:
+    """The room shown after each spot of one sitting, by the live vote's own rule for the votes a move needs
+    (presence_rules.votes_needed), one spot standing for one vote window: a spot's guess is the window's majority, two
+    in a row the whole window. So a move is taken at the first spot of its run where it needs no more than the
+    majority, at the second where it needs more.
+
+    level_of(a, b): the move's level (far where FAR); crossing(a, b): (outdoors crossed, floor changed), as the vote
+    reads them; vote: the house's (window, majority); times: each spot's time, for how long the room shown has stood
+    (none: longer than any rule asks about). Every guess is where the solver placed the spot (fabric_judge), so the
+    solved position is in the room guessed: the vote's "solved position agrees", which lets a far move through on the
+    majority, as it does live."""
+    window, majority = vote
+    shown, since, run, n, out = "", None, "", 0, []
+    for i, g in enumerate(guesses):
+        t = times[i] if times else None
         if g and g != shown:
             if not shown:
-                shown, run, n = g, "", 0
+                shown, since, run, n = g, t, "", 0
             else:
                 n = n + 1 if run == g else 1
                 run = g
-                if n >= NEED.get(level_of(shown, g), 1):
-                    shown, run, n = g, "", 0
+                outdoor, floor_change = crossing(shown, g) if crossing else (False, False)
+                need = votes_needed(window, majority, far=level_of(shown, g) in FAR, outdoor=outdoor,
+                                    floor_change=floor_change, solved_agrees=True,
+                                    dwell_s=t - since if t is not None and since is not None else 999.0)
+                if n >= (1 if need <= majority else 2):
+                    shown, since, run, n = g, t, "", 0
         else:
             run, n = "", 0
         out.append(shown)
@@ -1101,19 +1119,21 @@ def _runs(rows: list[tuple[str, float, Any]]) -> list[list[Any]]:
     return out
 
 
-def _sittings(rows: list[tuple[str, float, str, str]]) -> list[list[tuple[str, str]]]:
-    """rows (sender, time, true room, guessed room) as sittings, each in time order: [(true, guess), ...]."""
-    return _runs([(who, t, (true, guess)) for who, t, true, guess in rows])
+def _sittings(rows: list[tuple[str, float, str, str]]) -> list[list[tuple[str, str, float]]]:
+    """rows (sender, time, true room, guessed room) as sittings, each in time order: [(true, guess, time), ...]."""
+    return _runs([(who, t, (true, guess, t)) for who, t, true, guess in rows])
 
 
-def compare(sittings: list[list[tuple[str, str]]], old: Callable, new: Callable) -> dict[str, int]:
-    """Both rules over the same sittings: moves (spots after a sitting's first), each rule's rooms right and room changes,
-    and the spots only the new rule had right (won) or only the old (lost)."""
+def compare(sittings: list[list[tuple[str, str, float]]], old: Callable, new: Callable, *, vote: tuple[int, int] = VOTE,
+            crossing: Callable[[str, str], tuple[bool, bool]] | None = None) -> dict[str, int]:
+    """Both rules over the same sittings (replay, with the house's vote and the moves' crossings): moves (spots after a
+    sitting's first), each rule's rooms right and room changes, and the spots only the new rule had right (won) or only
+    the old (lost)."""
     out = {"moves": 0, "before": 0, "after": 0, "won": 0, "lost": 0, "changes_before": 0, "changes_after": 0}
     for s in sittings:
-        guesses = [g for _t, g in s]
-        a, b = replay(guesses, old), replay(guesses, new)
-        for i, (true, _g) in enumerate(s):
+        guesses, times = [g for _t, g, _w in s], [w for _t, _g, w in s]
+        a, b = (replay(guesses, rule, vote=vote, times=times, crossing=crossing) for rule in (old, new))
+        for i, (true, _g, _w) in enumerate(s):
             if i == 0 or not true:
                 continue
             out["moves"] += 1
@@ -1144,7 +1164,7 @@ def _clear(won: int, lost: int) -> bool:
 
 def judge(points: list[dict], site: Any, geometry: dict, links: list[dict], *, kind: str, readings: list[dict] | None = None,
           excluded: frozenset[str] = frozenset(), room_at: Callable[[float, float, str], str] | None = None,
-          outdoor: frozenset[str] | None = None) -> dict[str, Any]:
+          outdoor: frozenset[str] | None = None, vote: tuple[int, int] = VOTE) -> dict[str, Any]:
     """Is the graph better than the 8 m rule in this house? Each spot of the house's own (the owner's, the robovac's)
     is guessed by the solver with a model that never saw it or its neighbours (fabric_judge.judge, the floor by its two
     loudest receivers as positions take it), the spots of one sender (a robovac's clean) put in time order, and both
@@ -1156,7 +1176,8 @@ def judge(points: list[dict], site: Any, geometry: dict, links: list[dict], *, k
     short), since spots picked one by one leave a sitting's neighbours far apart in time, which the replay would take
     for one vote window after the next. outdoor: the house's outdoor rooms the vote reads (positioning_outdoor_rooms;
     an Outside floor's rooms are outdoors always): a move into or out of the outdoors is far by both rules, as the
-    vote's outdoor rule decides it (every vote) before the graph is asked."""
+    vote's outdoor rule decides it (every vote) before the graph is asked. vote: the house's room vote (window,
+    majority: presence_rules.vote_size), replayed by the live vote's own rule (replay)."""
     import random  # noqa: PLC0415
     from datetime import datetime  # noqa: PLC0415
 
@@ -1170,6 +1191,11 @@ def judge(points: list[dict], site: Any, geometry: dict, links: list[dict], *, k
     def crosses(a: str, b: str) -> bool:
         """presence_coordinator._is_outdoor_room on one side only."""
         return (a in out_rooms or is_outdoor(floor_at.get(a))) != (b in out_rooms or is_outdoor(floor_at.get(b)))
+
+    def crossing(a: str, b: str) -> tuple[bool, bool]:
+        """(outdoors crossed, floor changed), as the vote reads a move."""
+        fa, fb = floor_at.get(a), floor_at.get(b)
+        return crosses(a, b), bool(fa and fb and fa != fb)
 
     def old(a: str, b: str) -> str:
         return "far" if crosses(a, b) else plain(a, b)
@@ -1214,7 +1240,7 @@ def judge(points: list[dict], site: Any, geometry: dict, links: list[dict], *, k
     # room_at: the lookup live positions name rooms with (fabric_judge.rooms; positioning_innermost_room's).
     fj.judge(points, site, room_at or fj.rooms(geometry), readings=readings, kinds=(kind,), excluded=excluded,
              floor_of=floor_of, each=each, pick=pick)
-    res = {name: compare(_sittings(r), old, new[name]) for name, r in rows.items()}
+    res = {name: compare(_sittings(r), old, new[name], vote=vote, crossing=crossing) for name, r in rows.items()}
     out: dict[str, Any] = {"use": False, "why": "too_few", "by": None, "sig": signature(links)}
     own_min, robot_min = fj.OWN_MIN, fj.ROBOT_MIN       # the radio model's test asks as many of each set
     by = "own" if res["own"]["moves"] >= own_min else "robot" if res["robot"]["moves"] >= robot_min else None

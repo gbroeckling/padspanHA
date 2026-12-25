@@ -117,14 +117,23 @@ def _links(hass) -> list[dict] | None:
     return rc.stored(hass)["links"] if rc.on(hass) else None
 
 
-def _connections_judged(hass) -> bool:
-    """Off, or the links in store and the outdoor rooms are the ones the house's test last judged with."""
+def vote(coord: Any) -> tuple[int, int]:
+    """The house's room vote now, (window, majority), as the live vote sizes it (presence_rules.vote_size): its Room
+    Change Delay at its poll."""
+    from .presence_rules import room_change_delay_s, vote_size  # noqa: PLC0415
+    st = getattr(coord.hass.data.get(DOMAIN, {}).get(DATA_SETTINGS), "data", None) or {}
+    return vote_size(room_change_delay_s(st), coord.update_interval.total_seconds())
+
+
+def _connections_judged(coord: Any) -> bool:
+    """Off, or the links in store, the outdoor rooms and the room vote are the ones the house's test last judged with."""
+    hass = coord.hass
     links = _links(hass)
     if links is None:
         return True
     v = radio(hass).get("connections") or {}
     return v.get("sig") == rg.signature(links) and (v.get("outdoor") or []) == sorted(
-        outdoor_rooms(hass, hass.data.get(DOMAIN, {}).get(DATA_MODEL)))
+        outdoor_rooms(hass, hass.data.get(DOMAIN, {}).get(DATA_MODEL))) and v.get("vote") == list(vote(coord))
 
 
 def since(hass) -> float:
@@ -198,7 +207,7 @@ def watch(coord: Any) -> None:
         # house with no calibration spots judges neither it nor the floors, only the connections.
         if (sig == r.get("sig") and ("floors" in r or not floors_on(hass) or not points)
                 and (r.get("shape") or "") == extra and (("materials" in r) == materials_on(hass) or not points)
-                and _connections_judged(hass)):
+                and _connections_judged(coord)):
             st["sig"] = sig + extra
             return
         if sig + extra != st.get("sig"):
@@ -281,14 +290,15 @@ def in_use(cal: Any) -> str:
 
 def work(points: list[dict], site: Any, geometry: dict, readings: list[dict], excluded: frozenset[str], current: str,
          floors: bool = False, shape: hs.Inputs | None = None, cleans: list | None = None, materials: bool = False,
-         innermost: bool = False, links: list[dict] | None = None, outdoor: frozenset[str] = frozenset()) -> dict:
+         innermost: bool = False, links: list[dict] | None = None, outdoor: frozenset[str] = frozenset(),
+         room_vote: tuple[int, int] = rg.VOTE) -> dict:
     """Judged and made, off the event loop, on copies only. floors: what to weigh a floor by as well; shape: the
     house_shape choices switched on (None: none), cleans their robovac cleans (house_shape.stairs_polls). materials:
     whether a correction per class of wall is proven first (site: the walls as drawn). innermost: rooms by the smallest
     outline. links: the rooms' connections to judge as well (None: not asked), outdoor the house's outdoor rooms the
-    vote reads (outdoor_rooms), kept with the answer. No calibration spots: no radio model,
-    wall correction, house shape or floor choice to judge (too few, as it was), the connections still on the robovac's
-    spots."""
+    vote reads (outdoor_rooms), kept with the answer, as is the room vote replayed (room_vote: vote()). No calibration
+    spots: no radio model, wall correction, house shape or floor choice to judge (too few, as it was), the connections
+    still on the robovac's spots."""
     room_at = fj.rooms(geometry, innermost)
     walls = mat.judge(points, site, room_at, readings=readings, excluded=excluded) if materials and points else None
     if walls is not None and walls["use"]:
@@ -324,9 +334,10 @@ def work(points: list[dict], site: Any, geometry: dict, readings: list[dict], ex
         # With the site and the rooms live positions use (the walls' correction, the house's shape, innermost rooms).
         # And its outdoor rule: a move into or out of the outdoors is decided before the graph is asked.
         out["connections"] = rg.judge(points, shaped, geometry, links, kind=kind, readings=readings, excluded=excluded,
-                                      room_at=room_at, outdoor=outdoor)
+                                      room_at=room_at, outdoor=outdoor, vote=room_vote)
         if outdoor:
             out["connections"]["outdoor"] = sorted(outdoor)
+        out["connections"]["vote"] = list(room_vote)
     return out
 
 
@@ -372,9 +383,10 @@ async def async_make(coord: Any, sig: str | None = None) -> dict:
     geometry = dict(mdl.room_geometry_m() or {})
     shape = await hs.async_inputs(hass, mdl)
     cleans = await _cleans(hass) if shape is not None and "stairs" in shape.on else None
+    links = _links(hass)
     got = await hass.async_add_executor_job(work, points, site, geometry, await _readings(hass), excluded, current,
-                                            floors_on(hass), shape, cleans, walls_on, innermost_on(hass), _links(hass),
-                                            outdoor_rooms(hass, mdl))
+                                            floors_on(hass), shape, cleans, walls_on, innermost_on(hass), links,
+                                            outdoor_rooms(hass, mdl), vote(coord) if links is not None else rg.VOTE)
     if cal.data.get("points") is None or dom.get(DATA_CALIBRATION) is not cal:
         return {}
     geo_changed = bool(old.get("sig")) and str(old["sig"]).split(".")[-1] != sig.split(".")[-1]
