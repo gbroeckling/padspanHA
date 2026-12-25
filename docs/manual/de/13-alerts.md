@@ -124,8 +124,10 @@ Alarm einmal mit den Zielen, an die er ging:
   **Wohin Alarme gehen** hinzugefügten Ziele sie zusätzlich zur automatischen Wahl, nicht statt ihr, bis
   das Haus gespeichert ist; gibst du deinen Follow-Hinweisen ihre Ziele, ändert das sofort, wohin Alarme
   gehen. **Test senden** bei einem noch wartenden Alarm geht dorthin, wohin der Alarm geht, und sagt das.
-  In den Sekunden, bevor PadSpans Alarme beim Start geladen sind, erscheint ein Alarm nur in den
-  Benachrichtigungen von Home Assistant und geht an seine Ziele, sobald sie geladen sind. Zwei Dinge sieht
+  In den Sekunden, bevor PadSpans Alarme beim Start geladen sind (in jedem Haus, gespeichert oder nicht),
+  ist nicht bekannt, wohin ein Hinweis geht: Ein Alarm, der Hinweis zum Beacon des Saugroboters oder der
+  des Urlaubsmodus geht an niemanden, erscheint nur in den Benachrichtigungen von Home Assistant und geht
+  einmal an alle seine Ziele, sobald sie geladen sind. Zwei Dinge sieht
   es nicht: eine in YAML eingerichtete Mail-Plattform, die beim Start einmal scheiterte und es nie erneut
   versucht, und eine eigene Integration, die ihre notify-Dienste lange nach dem Start anmeldet.
 - **Dann für immer.** Nach dem Speichern sendet die alte Wahl nie wieder: Ein Alarm, der später kein Ziel

@@ -116,8 +116,9 @@ was going to, once:
   add under **Where alarms go** are told as well as the automatic pick, not instead of it, until the
   house is saved; giving your Follow alerts their places changes where alarms go at once. **Send Test**
   on an alert still waiting goes where the alert goes, and says so. In the seconds before PadSpan's
-  alerts have loaded at a start, an alarm only shows in Home Assistant's own notifications and is sent to
-  its places as soon as they have loaded. Two things it cannot see: a mail platform set up in YAML that
+  alerts have loaded at a start (in any house, saved or not), where a notice goes cannot be known: an
+  alarm, the robovac's beacon notice or Vacation Mode's goes to nobody and only shows in Home Assistant's
+  own notifications, and is sent once to all its places as soon as they have loaded. Two things it cannot see: a mail platform set up in YAML that
   failed once at the start and never retries, and a custom integration that registers its notify
   services long after the start.
 - **Then for good.** After the save the old pick never sends again: an alert that has no place later (one
