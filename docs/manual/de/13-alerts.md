@@ -124,6 +124,8 @@ Alarm einmal mit den Zielen, an die er ging:
   **Wohin Alarme gehen** hinzugefügten Ziele sie zusätzlich zur automatischen Wahl, nicht statt ihr, bis
   das Haus gespeichert ist; gibst du deinen Follow-Hinweisen ihre Ziele, ändert das sofort, wohin Alarme
   gehen. **Test senden** bei einem noch wartenden Alarm geht dorthin, wohin der Alarm geht, und sagt das.
+  Solange ein Alarm wartet, zeigt sein Formular, wohin er jetzt geht: die automatische Wahl, mit der er
+  gespeichert wird. Speichern, ohne ein Ziel zu wählen, behält sie und ändert nur, was du sonst geändert hast.
   In den Sekunden, bevor PadSpans Alarme beim Start geladen sind (in jedem Haus, gespeichert oder nicht),
   ist nicht bekannt, wohin ein Hinweis geht: Ein Alarm, der Hinweis zum Beacon des Saugroboters oder der
   des Urlaubsmodus geht an niemanden, erscheint nur in den Benachrichtigungen von Home Assistant und geht
@@ -142,13 +144,18 @@ Alarm einmal mit den Zielen, an die er ging:
   sie an niemanden gehen, und Speichern schickt sie an seine Ziele.
 - **Nach dem Speichern: Scheitert das erste Ziel, springt nichts ein.** Früher wurden das nächste Ziel und dann die alte
   Wahl versucht.
-- **Zurück zu 0.38.360 oder 0.38.374 erreicht nie jemanden, den diese Version nicht erreicht.** Die
-  Felder, die ein älteres PadSpan liest, schreibt das Update nie, und Speichern mit unveränderten Zielen
-  behält sie, also schickt es an dieselben Ziele, solange das Haus dasselbe ist. Änderst du die Ziele
-  eines Alarms, bekommen sie eines davon, an das die ältere Version schickt, ohne jemanden zu wählen: das
-  erste mit einem Ziel, oder eine Adresse mit dem Mail-Dienst, der sie jetzt mailt (eine Adresse allein
-  hieße dort Automatisch, was auch die alte Wahl erreichen kann). Ein Alarm mit mehreren Zielen geht dort
-  also nur an eines davon.
+- **Zurück zu 0.38.360 oder 0.38.374.** Ein älteres PadSpan liest von jedem Alarm nur zwei Felder, ein
+  Ziel und eine Adresse, und schickt Hinweise und Alarme danach. Das Update schreibt diese Felder nie,
+  und Speichern mit unveränderten Zielen behält sie. Änderst du die Ziele eines Alarms, bekommen sie eines
+  davon, an das die ältere Version schickt, ohne jemanden zu wählen: das erste mit einem Ziel, oder eine
+  Adresse mit dem Mail-Dienst, der sie jetzt mailt (eine Adresse allein hieße dort Automatisch, was auch
+  die alte Wahl erreichen kann). Was es mit den Entscheidungen macht, die es nicht kennt:
+  - ein Alarm mit mehreren Zielen geht dort nur an dieses eine;
+  - von **Wohin Alarme gehen** weiß es nichts: Dort hinzugefügte Ziele bekommen keine Alarme, und das
+    Ziel, das PadSpan für ein Haus ohne Ziel in den Follow-Hinweisen behielt, wird dort wieder gewählt,
+    auch wenn du es entfernt hast;
+  - es liest für Alarme höchstens fünf verschiedene Ziele aus den Alarmen, diese Version fünf Alarme;
+  - ein Alarm, der noch auf das Speichern des Updates wartet, geht dort wie vor dem Update.
 - **Ein Alarm von vor dem Update, der später zurückkommt** (eine wiederhergestellte Sicherung deiner
   Alarme, einer, der nach dem Zurückgehen in einem älteren PadSpan angelegt wurde), wird genauso mit
   seiner alten Wahl gespeichert und geht bis dahin dorthin, wohin 0.38.374 ihn schickte. Einer, der

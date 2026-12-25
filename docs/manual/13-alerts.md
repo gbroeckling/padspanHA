@@ -115,7 +115,9 @@ was going to, once:
   its places ends the wait for it at once: the automatic pick no longer gets it. For alarms, places you
   add under **Where alarms go** are told as well as the automatic pick, not instead of it, until the
   house is saved; giving your Follow alerts their places changes where alarms go at once. **Send Test**
-  on an alert still waiting goes where the alert goes, and says so. In the seconds before PadSpan's
+  on an alert still waiting goes where the alert goes, and says so. While an alert waits, its form shows
+  where it goes now, the automatic pick, which is what it will be saved with; saving the form without
+  picking a place keeps that and changes only what else you changed. In the seconds before PadSpan's
   alerts have loaded at a start (in any house, saved or not), where a notice goes cannot be known: an
   alarm, the robovac's beacon notice or Vacation Mode's goes to nobody and only shows in Home Assistant's
   own notifications, and is sent once to all its places as soon as they have loaded. Two things it cannot see: a mail platform set up in YAML that
@@ -132,13 +134,18 @@ was going to, once:
   nobody, and saving it sends them to its places.
 - **Once saved, if the first place fails, nothing stands in.** Before, the next target, then the old pick,
   were tried.
-- **Going back to 0.38.360 or 0.38.374 never tells anyone this version does not.** The fields an older
-  PadSpan reads are never written by the update, and saving an alert with its places as they were keeps
-  them, so it sends to the same places while the house is the same. When you change an alert's places,
-  they get one of them that the older version sends to without picking anyone: the first with a target,
-  or an address with the mail service that mails it now (an address alone would read there as
-  Auto-detect, which may tell the old pick). So an alert with several places sends only to one of them
-  there.
+- **Going back to 0.38.360 or 0.38.374.** An older PadSpan reads only two fields of each alert, one
+  target and one address, and sends both alerts and alarms by them. The update never writes those
+  fields, and saving an alert with its places as they were keeps them. When you change an alert's
+  places, they get one of them that the older version sends to without picking anyone: the first with a
+  target, or an address with the mail service that mails it now (an address alone would read there as
+  Auto-detect, which may tell the old pick). What it does with the choices it does not know:
+  - an alert with several places sends only to that one;
+  - it knows nothing of **Where alarms go**: places you added there get no alarms, and the place PadSpan
+    kept for a house whose Follow alerts give none is picked again there, also if you removed it;
+  - it reads at most five different places from the alerts for alarms, where this version reads five
+    alerts;
+  - an alert still waiting for the update's save goes there as it went before the update.
 - **An alert from before the update that comes back later** (a backup of your alerts restored, one made
   in an older PadSpan after going back to it) is saved with its old pick in the same way, and goes where
   0.38.374 sent it until then. One that was saved and then set to Auto-detect in an older PadSpan tells
