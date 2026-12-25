@@ -76,17 +76,24 @@ const ON = (keys) => Object.fromEntries(SET_KEYS.map(k => [k, keys.includes(k)])
 /** The ready-made sets: {name: {lines: {key: on} | null (every line at its default), heat: "off" | "first"}}.
  *  Everyday is what a screen nobody changed shows (every line at its default, the heat map off). */
 export const SETS = {
-  everyday: { words: () => t("Everyday"), lines: null, heat: "off" },
-  lights: { words: () => t("Lights"), heat: "off", lines: ON(["lights", "glow", "strips", "fans", "doors", "windows", "railings", "people", "codes",
-    "furniture", "devices", "stairs", "room_names", "room_outlines", "rain"]) },
-  comfort: { words: () => t("Comfort"), heat: "first", lines: ON(["lights", "strips", "fans", "readouts", "doors", "windows", "railings", "people",
-    "furniture", "devices", "stairs", "room_names", "room_outlines", "rain"]) },
-  security: { words: () => t("Security"), heat: "off", lines: ON(["lights", "motion_sensors", "motion_rooms", "motion_reach", "ripple_links", "doors",
-    "windows", "covers", "locks", "railings", "people", "tags", "radios", "stairs", "room_names", "room_outlines", "rain"]) },
-  cleaning: { words: () => t("For cleaning"), heat: "off", lines: ON(["lights", "doors", "railings", "people", "tags", "furniture", "stairs", "scan_furniture",
-    "room_names", "room_outlines"]) },
-  everything: { words: () => t("Everything"), heat: "first", lines: ON(SET_KEYS) },
+  everyday: { words: () => t("Everyday"), about: () => t("Every line as the house's settings say"), lines: null, heat: "off" },
+  lights: { words: () => t("Lights"), about: () => t("Lights, doors, windows and furniture, no sensors"), heat: "off",
+    lines: ON(["lights", "glow", "strips", "fans", "doors", "windows", "railings", "people", "codes", "furniture", "devices", "stairs", "room_names",
+      "room_outlines", "rain"]) },
+  comfort: { words: () => t("Comfort"), about: () => t("Lights and temperatures, with the heat map"), heat: "first",
+    lines: ON(["lights", "strips", "fans", "readouts", "doors", "windows", "railings", "people", "furniture", "devices", "stairs", "room_names",
+      "room_outlines", "rain"]) },
+  security: { words: () => t("Security"), about: () => t("Motion, doors, windows, locks, people and tags"), heat: "off",
+    lines: ON(["lights", "motion_sensors", "motion_rooms", "motion_reach", "ripple_links", "doors", "windows", "covers", "locks", "railings", "people",
+      "tags", "radios", "stairs", "room_names", "room_outlines", "rain"]) },
+  cleaning: { words: () => t("For cleaning"), about: () => t("Rooms, doors and furniture (from scans too), people and tags"), heat: "off",
+    lines: ON(["lights", "doors", "railings", "people", "tags", "furniture", "stairs", "scan_furniture", "room_names", "room_outlines"]) },
+  everything: { words: () => t("Everything"), about: () => t("Every line on, with the heat map"), heat: "first", lines: ON(SET_KEYS) },
 };
+/** This screen's own lines, kept beside the sets (review C-2: a set wiped them with no way back): "My own" brings them
+ *  back; the opt-in report's word for it is atlas_set:own. */
+export const OWN = "own";
+export const OWN_WORDS = { words: () => t("My own"), about: () => t("Your own lines on this screen, kept when you pick a set") };
 
 const CSS = `
 .lv-mapcard.lv-homes{--lv-rail-w:84px;--lv-rail-h:72px}
@@ -487,16 +494,25 @@ export function mountHomes(card, h0){
   function layersInto(body, footer){
     const L = h.layers();
     tipInto(body);
-    // Ready-made sets.
+    // Ready-made sets, and this screen's own lines beside them where it has any (L.own: "My own"); under them, in one
+    // line, what the one marked is (each chip's title says it too).
     const sets = d("div", "lv-homes-chips");
     sets.setAttribute("data-homes-sets", "");
-    for (const name of SET_NAMES) {
-      const b = btn("lv-homes-chip", SETS[name].words(), () => { L.applySet(name); h.count(`atlas_set:${name}`); drawPanel(); });
+    const marked = [];
+    for (const name of [...SET_NAMES, ...(L.own ? [OWN] : [])]) {
+      const W = name === OWN ? OWN_WORDS : SETS[name], on = name === OWN ? !!L.own.now : L.setNow === name;
+      const b = btn("lv-homes-chip", W.words(), () => { L.applySet(name); h.count(`atlas_set:${name}`); drawPanel(); }, W.about());
+      b.removeAttribute("aria-label");
       b.setAttribute("data-set", name);
-      b.setAttribute("aria-pressed", String(L.setNow === name));
+      b.setAttribute("aria-pressed", String(on));
+      if (on) marked.push(W);
       sets.appendChild(b);
     }
-    sec(body, t("Ready-made")).appendChild(sets);
+    const s0 = sec(body, t("Ready-made"));
+    s0.appendChild(sets);
+    const about = d("div", "lv-homes-note", marked.length ? `${marked[0].words()}: ${marked[0].about()}` : t("Each set writes this screen's lines."));
+    about.setAttribute("data-homes-set-about", "");
+    s0.appendChild(about);
     // Show only one kind (the class chips' list, lights_map.js classChips: the same chips as ☰'s; the sign on the map
     // says it while one is picked).
     if (L.kinds && L.kinds.length) {

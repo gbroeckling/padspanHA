@@ -2629,6 +2629,7 @@ ATLAS_RAIL_EVENTS: frozenset[str] = frozenset(
 ATLAS_HOMES_EVENTS: frozenset[str] = frozenset(
     {f"atlas_layout:{w}" for w in ATLAS_LAYOUTS} | {f"atlas_home:{w}" for w in ATLAS_HOMES} | {f"atlas_set:{w}" for w in ATLAS_SETS}
     | {"atlas_homes_fallback:load", "atlas_homes_retry:load:ok", "atlas_homes_retry:load:fail"}
+    | {"atlas_set:own"}                              # Layers' "My own": this screen's own lines brought back (atlas_homes.js OWN)
 )
 
 # What the Overview tab actually drew (views/overview.js OVERVIEW_SHOWN, held

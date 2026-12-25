@@ -7182,27 +7182,49 @@ export function buildLightsMapCard(hostIn){
     const goLine = (where, key) => { if (_showList) flatList(_showList).go(where, key); };
     const canGoLine = (where) => !!(_showList && flatList(_showList).canGo(where));
     const firstHeat = () => heatKinds[0] || null;
-    const applySet = (name) => {
-      const M = _showList, S = HM.SETS[name];
-      if (!M || !S) return;
-      let over = showOver();
-      if (S.lines === null) {
-        over = Object.fromEntries(Object.entries(over).filter(([k]) => !HM.SET_KEYS.includes(k)));
-        try { localStorage.removeItem(abFurnKey); } catch (_) { /* this card only */ }
-      } else {
-        const house = houseVals();
-        for (const k of HM.SET_KEYS) over = M.withTick(over, k, S.lines[k], M.houseOn(house, k));
-        try { localStorage.setItem(abFurnKey, S.lines.furniture ? "1" : "0"); } catch (_) { /* this card only */ }
-      }
-      saveOver(over);
+    // This screen's drawing lines as they are now (Layers' lines, the flat map's furniture switch, the heat map): what a
+    // set writes, and what "My own" keeps (review C-2: a set wiped the screen's own ticks with no way back).
+    const linesNow = () => {
+      const over = showOver(), sub = {};
+      for (const k of HM.SET_KEYS) if (typeof over[k] === "boolean") sub[k] = over[k];
+      let furn = null;
+      try { furn = localStorage.getItem(abFurnKey); } catch (_) { furn = null; }
+      return { over: sub, furn: furn === "1" || furn === "0" ? furn : null, heat: heatKinds.includes(host.heatmap) ? host.heatmap : null };
+    };
+    const linesKey = (o) => JSON.stringify([HM.SET_KEYS.map(k => (typeof o.over[k] === "boolean" ? o.over[k] : null)), o.furn, o.heat]);
+    const OWN_KEY = `own_lines_${flatSlot}`;            // this browser's, per screen (as its ticks are)
+    const ownKept = () => {
+      let o = null;
+      try { o = JSON.parse(_laPrefs.get(OWN_KEY) || "null"); } catch (_) { o = null; }
+      return o && typeof o === "object" && o.over && typeof o.over === "object" ? { over: o.over, furn: o.furn === "1" || o.furn === "0" ? o.furn : null, heat: heatKinds.includes(o.heat) ? o.heat : null } : null;
+    };
+    const plainLines = (o) => !Object.keys(o.over).length && o.furn === null && o.heat === null;
+    const setOf = (over) => (_showList ? HM.setNow(over, { ..._showList.resolveShown(over, houseVals()), furniture: furnOn() },
+      heatKinds.includes(host.heatmap) ? host.heatmap : null, firstHeat()) : null);
+    // Written at once (a set, My own): those three, every other line of this screen as it was; the map drawn again.
+    const writeLines = (o) => {
+      saveOver({ ...Object.fromEntries(Object.entries(showOver()).filter(([k]) => !HM.SET_KEYS.includes(k))), ...o.over });
+      try { if (o.furn === null) localStorage.removeItem(abFurnKey); else localStorage.setItem(abFurnKey, o.furn); } catch (_) { /* this card only */ }
       if (scanOn()) { _abRedraw.set(abSlot, () => rebuildISO()); _abLoad(); }
       rebuildISO();
       const h = H3();
       if (h) h.applied();
-      if (host.onHeatmap && heatKinds.length) {
-        const want = S.heat === "first" ? firstHeat() : null;
-        if ((heatKinds.includes(host.heatmap) ? host.heatmap : null) !== want) host.onHeatmap(want);
-      }
+      if (host.onHeatmap && heatKinds.length && (heatKinds.includes(host.heatmap) ? host.heatmap : null) !== o.heat) host.onHeatmap(o.heat);
+    };
+    const applySet = (name) => {
+      const M = _showList;
+      if (!M) return;
+      const now = linesNow();
+      // My own: this screen's own lines back (nothing to do while they show).
+      if (name === HM.OWN) { const kept = ownKept(); if (kept && setOf(showOver())) writeLines(kept); return; }
+      const S = HM.SETS[name];
+      if (!S) return;
+      // Lines that are no set's are this screen's own: kept before a set takes their place (never written over by one).
+      if (!setOf(showOver())) _laPrefs.set(OWN_KEY, JSON.stringify(now));
+      if (S.lines === null) { writeLines({ over: {}, furn: null, heat: null }); return; }
+      const house = houseVals(), over = {};
+      for (const k of HM.SET_KEYS) Object.assign(over, M.withTick({}, k, S.lines[k], M.houseOn(house, k)));
+      writeLines({ over, furn: S.lines.furniture ? "1" : "0", heat: S.heat === "first" ? firstHeat() : null });
     };
     const stopClick = (fn) => (e) => { if (e && e.stopPropagation) e.stopPropagation(); fn(e); };
     const repaint = () => { if (homes) homes.paint(homesHost()); };
@@ -7214,6 +7236,10 @@ export function buildLightsMapCard(hostIn){
         tip: typeof hp.tip === "function" && hp.kiosk !== true && !WALL ? (keys) => hp.tip(keys) : null,
         key: [heat, heatKinds, abSet.atlas_3d_people === true, abSet.atlas_3d_tags === true, host.classFilter || "all"],
         setNow: M ? HM.setNow(over, { ...M.resolveShown(over, houseVals()), furniture: furnOn() }, heat, firstHeat()) : null,
+        // "My own": shown while this screen's lines are no set's (then marked), or while it keeps lines of its own a set
+        // took the place of (pressed, they come back).
+        own: M ? ((setNowHere, kept, now) => (!setNowHere ? { now: true } : kept && !plainLines(kept) ? { now: linesKey(kept) === linesKey(now) } : null))(
+          HM.setNow(over, { ...M.resolveShown(over, houseVals()), furniture: furnOn() }, heat, firstHeat()), ownKept(), linesNow()) : null,
         applySet, kinds: classChips(),
         extra: {
           lights: WALL ? null : (sec) => sec.appendChild(el("button", { class: "lv-homes-door", type: "button", "data-homes-index": "",

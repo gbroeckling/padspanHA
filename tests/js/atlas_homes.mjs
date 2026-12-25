@@ -343,6 +343,39 @@ await tryCase("homes", async () => {
   check("homes", !rows.includes("visitors") && rows.length === SHOW.SHOW_ITEMS.length - 1, rows.length);
 });
 
+await tryCase("own", async () => {
+  // A screen's own lines are kept beside the sets (review C-2): with ticks of its own (no set's), "My own" is marked;
+  // picking a set never destroys them and "My own" brings them back; each set says what it is in one line.
+  localStorage.removeItem("padspan_la3d_show_ownw"); localStorage.removeItem("padspan_la3d_own_lines_ownw");
+  localStorage.setItem("padspan_la3d_show_ownw", JSON.stringify({ room_names: false, room_outlines: false, scan_furniture: true }));
+  const k = card(newView(), { screen: { slot: "ownw", shownAt: 1 } });
+  await settle();
+  const P = () => byAttr(k.c, "data-homes-panel", "layers")[0];
+  const pressed = () => byAttr(P(), "data-set").filter(b => b.getAttribute("aria-pressed") === "true").map(b => b.getAttribute("data-set"));
+  const mine = () => JSON.parse(localStorage.getItem("padspan_la3d_show_ownw") || "{}");
+  click(byAttr(k.c, "data-home", "layers")[0]);
+  check("own", pressed().join() === "own", pressed());
+  check("own", /My own: Your own lines/.test(byAttr(P(), "data-homes-set-about")[0].textContent), byAttr(P(), "data-homes-set-about")[0].textContent);
+  click(byAttr(P(), "data-set", "everyday")[0]);
+  check("own", pressed().join() === "everyday" && JSON.stringify(mine()) === "{}", [pressed(), mine()]);
+  check("own", /Everyday: Every line as the house's settings say/.test(byAttr(P(), "data-homes-set-about")[0].textContent), "Everyday says what it is");
+  click(byAttr(P(), "data-set", "lights")[0]);
+  click(byAttr(P(), "data-set", "own")[0]);
+  const back = mine();
+  check("own", back.room_names === false && back.room_outlines === false && back.scan_furniture === true && pressed().join() === "own", [back, pressed()]);
+  check("own", COUNTED.includes("atlas_set:own"), "counted");
+  // A tick while a set is marked: the lines are no set's, so they are this screen's own again (marked).
+  click(byAttr(P(), "data-set", "everyday")[0]);
+  click(byAttr(P(), "data-line", "glow")[0].children[0]);
+  check("own", pressed().join() === "own", pressed());
+  // A screen nobody changed: Everyday marked, no "My own" (the first open changes nothing).
+  const k2 = card(newView(), { screen: { slot: "ownw2", shownAt: 1 } });
+  await settle();
+  click(byAttr(k2.c, "data-home", "layers")[0]);
+  const p2 = byAttr(k2.c, "data-homes-panel", "layers")[0];
+  check("own", byAttr(p2, "data-set", "everyday")[0].getAttribute("aria-pressed") === "true" && !byAttr(p2, "data-set", "own").length, "untouched: Everyday, no My own");
+});
+
 await tryCase("perm", async () => {
   // People off for the house (review D-6): an administrator off a wall taps the greyed line and gets what its note's
   // button gives, Settings → Atlas (never Live Aboard's hidden Views ▾ and its whole-house switch); on a wall, and for
