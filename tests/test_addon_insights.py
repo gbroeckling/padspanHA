@@ -236,6 +236,16 @@ def test_what_was_used_counts_only_what_the_install_may_use(monkeypatch) -> None
              "forensics_query": 1, "plan_ai_session:started": 1, "vacation_on": 1, "vacuum_imported": 1}
     state = {"atlas_heatmap_enabled": True, "theme_palette": "ocean", "power_teams": [{"adaptive": True}]}
     pro = {"forensics_license_key": _KEY, "license_tier": "pro", **state}
+    # An add-on's end is judged at the wall clock (licence._held), not at the pinned licence clock, so this key's ends
+    # are counted from today: counted from the fixed _NOW, "climate, 10 days left" ran out for good on 2026-12-25
+    # (10 days and the 14 of grace after December 1) and the test failed on every machine from that noon.
+    today = time.time()
+
+    def _addon_key(**kw) -> dict:                        # the module's key, its ends counted from today
+        return {"forensics_license_key": _KEY, "license_tier": "free", "license_addons": ["audio", "climate"],
+                "license_addons_until": {"audio": _iso(400, today), "climate": _iso(10, today)},
+                "forensics_license_expires": _iso(400, today), **kw}
+
     assert A.used_words(pro, usage, True) == ["audio", "alarm", "wifi", "climate", "timetravel", "vacation", "looks",
                                               "forensics", "insights", "maps", "lighting", "vacuum"]
     # An add-on key: its own (audio and climate), and what is still everyone's (maps and vacuum, not on sale before
