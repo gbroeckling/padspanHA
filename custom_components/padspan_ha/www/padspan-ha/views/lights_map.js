@@ -83,8 +83,9 @@ function _freePlace(card, self, w, h, area, places, avoid = _AVOID){
     if (n.closest && (n.closest(".lv-drawer") || n.closest("svg"))) continue;
     const r = n.getBoundingClientRect();
     if (!(r.width > 0) || !(r.height > 0)) continue;
+    // Faded is still there (a wall's idle fade: its controls come back on a touch); hidden is not.
     const cs = getComputedStyle(n);
-    if (cs.visibility === "hidden" || cs.display === "none" || Number(cs.opacity) === 0) continue;
+    if (cs.visibility === "hidden" || cs.display === "none") continue;
     hit.push(r);
   }
   for (const [x, y] of places) {
@@ -5215,8 +5216,9 @@ export function buildLightsMapCard(hostIn){
   };
   // Ctrl or ⌘ + the wheel (and a trackpad's pinch, which comes as one) zooms the flat map about the pointer, as embedded
   // maps do (UI review 2026-12-24); the plain wheel scrolls the page, as it always did. Stepped by how far it turned
-  // (pan_zoom.js wheelZoom: a trackpad's small steps zoom a little each), within − and +'s 40 % to 250 %; at a limit
-  // the wheel is left to the browser. The sidebar's map only (the builder's wheel is its page's), never under Live Aboard.
+  // (pan_zoom.js wheelZoom: a trackpad's small steps zoom a little each), within − and +'s 40 % to 250 %. Ctrl or ⌘ +
+  // the wheel over the map is always the map's, at a limit too: left to the browser it would zoom the whole Home
+  // Assistant page (and keep that zoom for the site) or scroll it. The sidebar's map only, never under Live Aboard.
   if (host.screen && host.screen.slot) {
     isoDiv.addEventListener("wheel", (e) => {
       if (!(e.ctrlKey || e.metaKey) || (h3 && la3dOn())) return;
@@ -5225,8 +5227,8 @@ export function buildLightsMapCard(hostIn){
       // Never the other way: a zoom past a limit (Edgecut's own) is kept by a turn that would take it further.
       const next = f > 1 ? Math.max(now, Math.min(2.5, Math.round(now * f * 100) / 100))
         : f < 1 ? Math.min(now, Math.max(0.4, Math.round(now * f * 100) / 100)) : now;
-      if (next === now) return;
       e.preventDefault();
+      if (next === now) return;
       const r = isoDiv.getBoundingClientRect();
       zoomAbout(next, e.clientX - r.left, e.clientY - r.top);
       if (!_wheelCounted && typeof host.count === "function") { _wheelCounted = true; host.count("atlas_zoom:wheel"); }
@@ -6582,7 +6584,9 @@ export function buildLightsMapCard(hostIn){
   // "Showing: Motion only ✕" (UI review 2026-12-24): the type picked in ☰ is kept by this browser and its chip sits in
   // a closed drawer, so the map says so while it lasts; its ✕ is All again. Every layout, every screen.
   if (classWord) {
-    mapCard.appendChild(el("div", { class: "lv-filter-anchor" }, [el("div", { class: "lv-filter-sign", role: "status" }, [
+    // Where the last card's sign stood (view._signAt), so a card the poll builds anew keeps it while it is free.
+    mapCard.appendChild(el("div", { class: "lv-filter-anchor" }, [el("div", { class: "lv-filter-sign", role: "status",
+      ...(view._signAt ? { style: `left:${view._signAt[0]}px;top:${view._signAt[1]}px` } : {}) }, [
       el("span", {}, t("Showing: {what} only", { what: classWord })),
       el("button", { type: "button", class: "lv-filter-clear", title: t("Show all"), "aria-label": t("Show all"),
         onclick: (e) => { e.stopPropagation(); if (typeof host.count === "function") host.count("atlas_filter:clear"); host.onClassFilter("all"); } }, "✕"),
@@ -6637,15 +6641,18 @@ export function buildLightsMapCard(hostIn){
     if (!(s.width > 0) || !(shows.width > 0)) return;
     const area = { left: Math.max(0, shows.left), top: Math.max(0, shows.top),
                    right: Math.min(window.innerWidth || shows.right, shows.right), bottom: Math.min(window.innerHeight || shows.bottom, shows.bottom) };
-    const places = [], step = 12;
+    // Where it is, while that is still free: it moves only when its own spot gets covered (the Motion line growing,
+    // a control coming), never because a better spot opened up (it hopped between corners as the line changed width).
+    const places = sign.style.left ? [[s.left, s.top]] : [], step = 12;
     for (const y of [area.top + 10, area.top + 10 + s.height + 8, area.top + 10 + 2 * (s.height + 8), area.bottom - s.height - 10])
       for (let x = area.left + 10; x + s.width <= area.right - 10; x += step) places.push([x, y]);
     // No place free of every control (a view covered by what it says in its place): at least clear of the rail.
     const at = _freePlace(mapCard, sign, s.width, s.height, area, places) || _freePlace(mapCard, sign, s.width, s.height, area, places, ".lv-railbtn,.lv-railword");
     if (!at) return;
     const z = Number(sign.currentCSSZoom) > 0 ? Number(sign.currentCSSZoom) : 1;
-    sign.style.left = `${Math.round((at[0] - a.left) / z)}px`;
-    sign.style.top = `${Math.round((at[1] - a.top) / z)}px`;
+    const left = Math.round((at[0] - a.left) / z), top = Math.round((at[1] - a.top) / z);
+    sign.style.left = `${left}px`; sign.style.top = `${top}px`;
+    view._signAt = [left, top];
   }
   mapCard.appendChild(isoDiv);
   if (scr) mapCard.appendChild(scr.anchor);

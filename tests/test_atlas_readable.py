@@ -173,3 +173,13 @@ def test_neighbours_and_ticks_keep_apart_on_touch():
     assert 'return el("label", { class: "lv-vac-check" }, [c]);' in js
     css = _src("styles.css")
     assert ":host([data-touch]) label:has(> input[type=checkbox]){" in css and ":host([data-touch]) .lv-table td.lv-map > :is(button,.lv-act){margin:4px}" in css
+
+
+def test_the_sign_keeps_its_place_while_it_is_free():
+    """Re-check B-b: in 3D the sign hopped between corners as the Motion line changed width and the wall's idle fade hid
+    controls. Its own place is the first one tried (kept across a card built anew), faded controls still count."""
+    js = _src("views/lights_map.js")
+    assert "const places = sign.style.left ? [[s.left, s.top]] : [], step = 12;" in js and "view._signAt = [left, top];" in js
+    free = js[js.index("function _freePlace("):]
+    free = free[:free.index("\n}\n")]
+    assert 'cs.visibility === "hidden" || cs.display === "none"' in free and "opacity" not in free

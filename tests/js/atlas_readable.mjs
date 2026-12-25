@@ -13,8 +13,8 @@
 //   dimmed     a tap on a device the type dims says why, in Live Aboard's words (counted)
 //   zoom       ⚙'s read-out says the zoom as it is (it said 100 % whatever the zoom)
 //   wheel      the plain wheel scrolls the page as ever (nothing taken); ctrl or ⌘ + the wheel (a trackpad's pinch)
-//              zooms the flat map, stepped by how far it turned, within − and +'s limits, never taking the wheel at a
-//              limit or turning a zoom past one back (counted once)
+//              zooms the flat map, stepped by how far it turned, within − and +'s limits, and is always the map's,
+//              at a limit too (never the browser's page zoom); a zoom past a limit is never turned back (counted once)
 //   badge      the numbered floor badge carries its floor's name, for screen readers and as its tip
 //
 // usage: atlas_readable.mjs <www/padspan-ha dir>
@@ -222,8 +222,8 @@ await tryCase("wheel", async () => {
   view.zoom = 3.01;                                           // Edgecut's own zoom, past the buttons' 250 %
   wheel(-100);
   const past = view.zoom;
-  check("wheel", had > 0 && !plain && afterPlain === 1 && one > 1.15 && one < 1.25 && pinch > 1 && pinch <= 1.01 && top === 2.5 && !atTop
-    && bottom === 0.4 && !atBottom && !sideways && past === 3.01
+  check("wheel", had > 0 && !plain && afterPlain === 1 && one > 1.15 && one < 1.25 && pinch > 1 && pinch <= 1.01 && top === 2.5 && atTop
+    && bottom === 0.4 && atBottom && past === 3.01
     && COUNTED.filter(n => n === "atlas_zoom:wheel").length === 1, { had, plain, afterPlain, one, pinch, top, atTop, bottom, atBottom, sideways, past, COUNTED });
   k.c.remove();
 });

@@ -274,3 +274,30 @@ def test_the_classic_layout_the_vacation_ticks_and_the_index_are_finger_sized(gf
         assert not errors, errors
     finally:
         pg.context.close()
+
+
+def test_the_type_sign_keeps_its_place_in_3d_while_free(gfx_demo):
+    """Re-check B-b: on the wall in 3D the sign hopped between top left and top right (4 times a minute) as the Motion
+    line changed width and the idle fade hid the 3D controls. It keeps its place while that is free: a control growing
+    beside it or the fade does not move it; one coming over its spot does, to a free place."""
+    pg, errors = _open_touch(gfx_demo, "page=atlas3d&kiosk=1", (1264, 621), False, init="localStorage.setItem('padspan_ha_lights_class','motion');", wait=9000)
+    try:
+        at0 = pg.evaluate(_OVER)["sign"]
+        assert at0, "no sign"
+        # The Motion line wider (still clear of the sign), and the wall gone idle (its controls faded).
+        pg.evaluate("""() => { const all = []; const walk = (r) => { for (const n of r.querySelectorAll('*')) { all.push(n); if (n.shadowRoot) walk(n.shadowRoot); } }; walk(document);
+          const m = all.find(n => n.classList && (n.classList.contains('la3d-mchip') || n.classList.contains('la3d-chiprow'))); if (m) m.style.paddingRight = '60px';
+          const app = all.find(n => n.localName === 'padspan-lights-app'); if (app) app.removeAttribute('data-wall-active'); }""")
+        pg.wait_for_timeout(11000)                                     # two polls: the card placed again each time
+        at1 = pg.evaluate(_OVER)["sign"]
+        assert at1 and abs(at1[0] - at0[0]) < 1 and abs(at1[1] - at0[1]) < 1, ("the sign moved with nothing over it", at0, at1)
+        # A control over its spot: it goes, and to a free place.
+        pg.evaluate("""(s) => { const all = []; const walk = (r) => { for (const n of r.querySelectorAll('*')) { all.push(n); if (n.shadowRoot) walk(n.shadowRoot); } }; walk(document);
+          const card = all.find(n => n.classList && n.classList.contains('lv-mapcard')); const b = document.createElement('button');
+          b.textContent = 'x'; b.style.cssText = `position:fixed;left:${s[0]}px;top:${s[1]}px;width:${s[2] - s[0]}px;height:${s[3] - s[1]}px;z-index:2`; card.appendChild(b); }""", at1)
+        pg.wait_for_timeout(6000)
+        got = pg.evaluate(_OVER)
+        assert got["sign"] and abs(got["sign"][0] - at1[0]) + abs(got["sign"][1] - at1[1]) > 1 and not got["signOver"], ("the sign stayed under a control", got)
+        assert not errors, errors
+    finally:
+        pg.context.close()
