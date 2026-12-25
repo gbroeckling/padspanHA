@@ -160,40 +160,212 @@ def test_a_wrong_storey_pick_is_never_reused_once_its_plan_is_deleted(monkeypatc
     assert up["ok"] is True and up["storeys"]["level"]["id"] == "story_1", "the pick in force is the one remembered"
 
 
-def test_every_reader_of_the_records_is_one_that_asks_in_force():
-    """The rule's reach, walked: every function that reads the records' store (scan_history's _stored, _records_of,
-    record_of, storey_links; floor_stack and scan_stairs through scan_history) is named here with how it keeps the rule.
-    A new reader fails here until it is named, with its way of asking in_force (or why it decides nothing)."""
-    asks = {
-        ("scan_history.py", "storey_links"): "in_force on each record; a link only where every record in force agrees",
-        ("scan_history.py", "record_of"): "in_force: a plan's own record, only while the plan is there",
-        ("scan_history.py", "_snapshot"): "copies the records for the readers off the loop; decides nothing",
-        ("scan_history.py", "records"): "every record as history; decides nothing",
-        ("scan_history.py", "_link_new"): "_linked, which skips a record not in force on either side",
-        ("scan_history.py", "_built_on"): "place_model and _place_scans: only records in force",
-        ("scan_history.py", "history"): "in_force: Library rows and the scans each place counts",
-        ("scan_history.py", "_work"): "_find and _place_scans: only records in force",
-        ("scan_history.py", "_every"): "hands every record to callers that ask _find and _place_scans",
-        ("scan_history.py", "undo"): "after _find (in force): only that its answer is stored",
-        ("scan_history.py", "async_arkit_now"): "record_of",
-        ("floor_stack.py", "floors_of"): "in_force on each record before it speaks",
-        ("scan_stairs.py", "_measured"): "record_of",
-        ("ws_maps.py", "ws_maps_scan_create"): "storey_links: the storeys an upload remembers, from records in force only",
-    }
-    readers = set()
-    for p in sorted(_PKG.glob("*.py")):
-        tree = ast.parse(p.read_text(encoding="utf-8"))
-        for fn in (n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))):
-            for n in ast.walk(fn):
-                own = p.name == "scan_history.py" and isinstance(n, ast.Name) and n.id in ("_stored", "_records_of", "record_of")
-                via = isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "SH" \
-                    and n.attr in ("_stored", "_records_of", "record_of", "storey_links", "KEY")
-                if own or via:
-                    readers.add((p.name, fn.name))
-    # floor_stack's move and its Undo read the records to carry them with the floor (as history too), never as evidence.
-    carried = {("floor_stack.py", "_records_on"), ("floor_stack.py", "move_floor")}
-    assert readers - carried - set(asks) == set(), "a reader of the records that isn't named with how it asks in_force"
-    assert set(asks) - readers == set(), "named, but no longer a reader: take it off"
+def _outer_functions(trees: dict[str, ast.Module]) -> dict[tuple[str, str], ast.AST]:
+    """Each file's functions and its classes' methods, by (file, name): a function nested in one is part of it."""
+    out = {}
+    for n, t in trees.items():
+        for node in t.body:
+            for f in ([node] if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) else
+                      [m for m in node.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))] if isinstance(node, ast.ClassDef) else []):
+                out[(n, f.name)] = f
+    return out
+
+
+COUNTS = {"len", "sum", "bool", "int", "float", "round", "any", "all", "isinstance"}   # a count or a yes is no record
+
+
+def _records_walk(files: dict[str, str]) -> tuple[set, set, set]:
+    """Every function that reaches the stored scan records, found from the DATA, not by names (the review of batch 2,
+    C3). The records are reached where they are kept: the store's field (scan_history.KEY, read as KEY or SH.KEY) and the
+    snapshot's copy of it ("stored", in scan_history and the modules that import it). A value taken from them is raw, and
+    so is anything made from a raw value (assigned, looped over, gathered) and anything a function returns that is raw
+    (a carrier: _snapshot, _records_of, _every, ..., found by the walk itself), however the caller reaches it. A value
+    stops being raw where it is asked in_force: a comprehension that keeps only records in_force, or a call of a function
+    that asks in_force of what it is given and returns nothing raw (a filter: _find, _place_scans, record_of, ...).
+    -> (functions that use a raw value: {(file, name)}, carriers, filters). A function nested in another is part of it."""
+    # The files that can reach them: scan_history, and those that import it or name its store or its field.
+    trees = {n: ast.parse(s) for n, s in files.items() if any(w in s for w in ("scan_history", "DATA_SCAN_HISTORY", SH.KEY))}
+    sh = "scan_history.py"
+    alias = {n: {a.asname or a.name for x in ast.walk(t) if isinstance(x, ast.ImportFrom) and x.level and x.module is None
+                 for a in x.names if a.name == "scan_history"} for n, t in trees.items()}
+    funcs = _outer_functions(trees)
+
+    def callee(n, x):
+        """The function a call (or a function handed on by name, as to the executor) names: (file, name), or None."""
+        f = x.func if isinstance(x, ast.Call) else x
+        if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in alias[n]:
+            return (sh, f.attr)
+        if isinstance(f, ast.Name) and (n, f.id) in funcs:
+            return (n, f.id)
+        return None
+
+    def kept(n, x):
+        key = x.slice if isinstance(x, ast.Subscript) and isinstance(x.ctx, ast.Load) else \
+            x.args[0] if isinstance(x, ast.Call) and isinstance(x.func, ast.Attribute) and x.func.attr == "get" and x.args else None
+        return (isinstance(key, ast.Name) and key.id == "KEY" and n == sh) \
+            or (isinstance(key, ast.Attribute) and key.attr == "KEY" and isinstance(key.value, ast.Name) and key.value.id in alias[n]) \
+            or (isinstance(key, ast.Constant) and (key.value == SH.KEY or (key.value == "stored" and (n == sh or bool(alias[n])))))
+
+    def in_force_call(x):
+        return isinstance(x, ast.Call) and getattr(x.func, "id", getattr(x.func, "attr", None)) == "in_force"
+
+    carriers: set = set()
+    filters: set = set()
+
+    def asked(n, x):
+        if isinstance(x, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
+            return any(in_force_call(c) for g in x.generators for i in g.ifs for c in ast.walk(i))
+        return isinstance(x, ast.Call) and callee(n, x) in filters and callee(n, x) not in carriers
+
+    def handed(n, x):
+        """The package function a call runs: its own callee, or the one it hands to the executor (or functools.partial)."""
+        if isinstance(x, ast.Call) and getattr(x.func, "attr", getattr(x.func, "id", None)) in ("async_add_executor_job", "partial") and x.args:
+            return callee(n, x.args[0])
+        return callee(n, x) if isinstance(x, ast.Call) else None
+
+    def live(n, x, out, value=False):
+        """x's nodes outside what asks in_force. value: only those its value is made of; a package function's answer is
+        made of its own work, so a call of one is a node and nothing under it (raw only when it carries the records)."""
+        if not asked(n, x):
+            out.append(x)
+            if not (value and (handed(n, x) is not None or (isinstance(x, ast.Call) and getattr(x.func, "id", None) in COUNTS))):
+                for c in ast.iter_child_nodes(x):
+                    live(n, c, out, value)
+        return out
+
+    def study(k):
+        """(uses a raw value, returns one, asks in_force): with the carriers and filters known so far."""
+        n, fn = k[0], funcs[k]
+        nodes = live(n, fn, [])
+        raw_names: set = set()
+        seeds = {id(x) for x in nodes if kept(n, x) or (isinstance(x, ast.Call) and handed(n, x) in carriers - {k})
+                 or (isinstance(x, (ast.Name, ast.Attribute)) and callee(n, x) in carriers - {k})}
+        flows = []                                   # (the names a value goes into, the live nodes of that value)
+        for x in nodes:
+            pairs = [(t, x.value) for t in x.targets] if isinstance(x, ast.Assign) else \
+                [(x.target, x.value)] if isinstance(x, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr)) and x.value is not None else \
+                [(x.target, x.iter)] if isinstance(x, (ast.For, ast.AsyncFor, ast.comprehension)) else []
+            for t, v in pairs:
+                while isinstance(t, (ast.Subscript, ast.Attribute)):
+                    t = t.value
+                flows.append(({y.id for y in ast.walk(t) if isinstance(y, ast.Name)}, live(n, v, [], True)))
+
+        def raw(vals):
+            return any(id(x) in seeds or (isinstance(x, ast.Name) and isinstance(x.ctx, ast.Load) and x.id in raw_names) for x in vals)
+        grew = True
+        while grew:
+            grew = False
+            for names, vals in flows:
+                if not names <= raw_names and raw(vals):
+                    raw_names |= names
+                    grew = True
+        returns = any(raw(live(n, x.value, [], True)) for x in nodes if isinstance(x, (ast.Return, ast.Yield)) and x.value is not None)
+        asks = any(in_force_call(x) or handed(n, x) in filters - {k} for x in ast.walk(fn))
+        return raw(nodes), returns, asks
+
+    # The filters first (asking does not depend on what is raw), then the carriers: each round reads every function with
+    # the carriers found so far, and more carriers only make more raw, so the rounds settle on the fewest that hold.
+    for into, which in ((filters, 2), (carriers, 1)):
+        grew = True
+        while grew:
+            grew = False
+            for k in funcs:
+                if k not in into and study(k)[which]:
+                    into.add(k)
+                    grew = True
+    return {k for k in funcs if study(k)[0]}, carriers, filters
+
+
+# Every function that uses the records raw, with how it keeps the rule. ("in_force", why): it asks in_force itself, on
+# each record before it decides (the walk checks the call is there). ("through", names, why): it hands them to these,
+# each a filter (checked). ("nothing", why): it decides nothing from a record (history, a copy, a write, a carry).
+RAW_READERS = {
+    ("scan_history.py", "_stored"): ("nothing", "the store's field itself, for the readers"),
+    ("scan_history.py", "data"): ("nothing", "the store's own property and its loading"),
+    ("scan_history.py", "_snapshot"): ("nothing", "copies every record for the work off the loop; its readers ask"),
+    ("scan_history.py", "_records_of"): ("nothing", "every record, the ones read from plans too, with their places "
+                                                    "(_linked asks); hands them on: its callers are walked"),
+    ("scan_history.py", "_every"): ("nothing", "the snapshot and every record, handed on: its callers are walked"),
+    ("scan_history.py", "records"): ("nothing", "every record as history, for the place's card"),
+    ("scan_history.py", "history"): ("in_force", "a Library row and a place's count only for a record in force; the "
+                                                 "others go to summary as history"),
+    ("scan_history.py", "storey_links"): ("in_force", "a link only where every record in force agrees"),
+    ("scan_history.py", "_link_new"): ("through", ("_linked",), "the earlier scans a new one is a scan of"),
+    ("scan_history.py", "async_record_import"): ("through", ("_link_new",), "the new record, its place from the "
+                                                                             "records in force (_linked); writes"),
+    ("scan_history.py", "async_after_upload"): ("through", ("_built_on",), "the record of the plan just uploaded "
+                                                                           "(its plan is made before it), whose "
+                                                                           "place _built_on builds from records in "
+                                                                           "force"),
+    ("scan_history.py", "_built_on"): ("through", ("place_model", "_place_scans"), "a later scan's place, at its upload"),
+    ("scan_history.py", "_work"): ("through", ("_find", "_place_scans", "place_model"), "a scan's place and what each "
+                                                                                       "room would take"),
+    ("scan_history.py", "ws_scan_rescan_preview"): ("through", ("preview",), "preview works through _work"),
+    ("scan_history.py", "take"): ("through", ("_find", "_keep_place"), "Take, on the scan _find finds in force"),
+    ("scan_history.py", "keep_drawn"): ("through", ("_find", "_keep_place"), "Keep as drawn, the same"),
+    ("scan_history.py", "undo"): ("through", ("_find",), "a room's answer put back, on the scan _find finds"),
+    ("scan_history.py", "_place_decisions"): ("through", ("_find", "_place_scans"), "the place's answers"),
+    ("scan_history.py", "drop"): ("through", ("_find", "_place_scans"), "a scan left out of its place"),
+    ("ws_maps.py", "ws_maps_scan_create"): ("through", ("storey_links", "async_record_import"),
+                                            "the storeys an upload remembers, and the new record"),
+    ("floor_stack.py", "_input"): ("nothing", "copies the records with the house for the check off the loop; floors_of "
+                                              "keeps only those in force"),
+    ("floor_stack.py", "check"): ("through", ("_check_all",), "the check, off the loop: floors_of keeps only the "
+                                                               "records in force"),
+    ("floor_stack.py", "_the_move"): ("through", ("_pair_for",), "the move a pair's check suggests, the same way"),
+    ("floor_stack.py", "_records_on"): ("nothing", "the records a floor's move carries with it, history too"),
+    ("floor_stack.py", "move_floor"): ("nothing", "carries every record of the floor with it, history too"),
+    ("floor_stack.py", "preview_move"): ("nothing", "counts the records a move would carry"),
+}
+
+
+def _check_records_walk(files: dict[str, str]) -> list[str]:
+    """What is wrong with the records' readers in these files: a function using them raw that keeps the rule in no way
+    named, a claim the code does not bear out, a name for a function that no longer uses them."""
+    raw, _carriers, filters = _records_walk(files)
+    bodies = _outer_functions({n: ast.parse(files[n]) for n in {k[0] for k in raw | set(RAW_READERS)} if n in files})
+    said = lambda k, name: any(getattr(x, "id", getattr(x, "attr", None)) == name for x in ast.walk(bodies[k]))  # noqa: E731
+    wrong = [f"{k}: uses the scan records raw and is not named with how it keeps the rule" for k in sorted(raw - set(RAW_READERS))]
+    wrong += [f"{k}: named, but no longer uses them raw: take it off" for k in sorted(set(RAW_READERS) - raw)]
+    for k in sorted(raw & set(RAW_READERS)):
+        how = RAW_READERS[k]
+        if how[0] == "in_force" and not said(k, "in_force"):
+            wrong.append(f"{k}: said to ask in_force, and does not")
+        if how[0] == "through":
+            for name in how[1]:
+                if not said(k, name) or not any(f[1] == name for f in filters):
+                    wrong.append(f"{k}: said to go through {name}, which it does not call or which does not ask in_force")
+    return wrong
+
+
+def _package_files() -> dict[str, str]:
+    return {p.name: p.read_text(encoding="utf-8") for p in sorted(_PKG.glob("*.py"))}
+
+
+def test_every_function_that_reaches_the_scan_records_keeps_the_in_force_rule():
+    """The rule's reach, walked from the data (_records_walk): every function that uses the stored records raw, however
+    it reaches them, is named with how it keeps the rule, and each claim is checked against its code."""
+    assert _check_records_walk(_package_files()) == []
+
+
+def test_the_records_walk_finds_the_readers_the_old_walk_missed_and_the_original_bug():
+    """It would have caught the reviewer's case (floor_stack.floors_of at 09cebea38 read every record, its plan gone or
+    not, and check_pair took the first scan in the list: `scan = scan or j`), in both of the ways it could come back:
+    floors_of reaching the records through _records_of, or through the snapshot's "stored" itself. And a reader of
+    _snapshot()["stored"] (async_after_upload, which the walk by names did not find) is found."""
+    files = _package_files()
+    now = "every = [r for r in SH._records_of(snap) if SH.in_force(r, snap[\"maps\"])]  # noqa: SLF001"
+    assert now in files["floor_stack.py"]
+    for then in ("every = SH._records_of(snap)  # noqa: SLF001", "every = list(snap[\"stored\"].values())"):
+        wrong = _check_records_walk({**files, "floor_stack.py": files["floor_stack.py"].replace(now, then)})
+        assert wrong == ["('floor_stack.py', 'floors_of'): uses the scan records raw and is not named with how it keeps "
+                         "the rule"], (then, wrong)
+    raw, carriers, filters = _records_walk(files)
+    assert ("scan_history.py", "async_after_upload") in raw
+    assert {("scan_history.py", "_snapshot"), ("scan_history.py", "_records_of"), ("scan_history.py", "_every")} <= carriers
+    assert {("scan_history.py", "record_of"), ("scan_history.py", "_find"), ("scan_history.py", "_place_scans")} <= filters
+    # Readers that ask through a filter are not named: they keep the rule by their code alone.
+    assert not {("floor_stack.py", "floors_of"), ("scan_stairs.py", "_measured"), ("scan_history.py", "record_of")} & raw
 
 
 # ═══ A storey with nothing on it never shifts the others ═══════════════════════════════════════════════════════
@@ -253,6 +425,61 @@ def test_a_measured_height_beats_counting_and_counting_stands_where_nothing_is_m
     assert SH.storey_floors(_THREE, _held((1,), (0.0,)), "story_0", "main") == [], "one storey: no other"
 
 
+def test_two_storeys_of_one_file_never_land_on_one_floor():
+    """The review of batch 2, C1 (run there): storeys at 0, 2.2 and 3.2 m in a house with floors at 0 and 2.8 put both
+    upper storeys on Upper (each within FLOOR_HEIGHT_TOL_M), and Floors stacked kept the walls of whichever it read last.
+    The one nearest by height keeps Upper; the other goes on no floor and says which floor it was nearest (clash)."""
+    two = _THREE[:2]
+    got = SH.storey_floors(two, _held((1, 2, 3), (0.0, 2.2, 3.2)), "story_0", "main")
+    assert [(o["id"], o["floor_id"], o["clash"]) for o in got] == [("story_1", None, "Upper"), ("story_2", "upper", None)]
+    # A storey that agrees by height keeps the floor before one only counted there (no height said).
+    got = SH.storey_floors(two, _held((1, 2, 3), (0.0, None, 2.9)), "story_0", "main")
+    assert [(o["id"], o["floor_id"], o["clash"]) for o in got] == [("story_1", None, "Upper"), ("story_2", "upper", None)]
+    # Floors stacked, from that scan's record: Upper is judged against the nearer storey's walls, whichever comes last.
+    levels = _held((1, 2, 3), (0.0, 2.2, 3.2))
+    near, far = _fracs(_LOWER, 10.0, 8.0), _fracs([_rect(0, 0, 2, 2)], 10.0, 8.0)
+    for others in ([{**levels[1], "walls": far}, {**levels[2], "walls": near}], [{**levels[2], "walls": near}, {**levels[1], "walls": far}]):
+        rec = {"id": "imp_1", "map_id": "s", "floor_id": "main", "level": levels[0], "levels": levels, "at": "2026-12-01T00:00:00Z",
+               "other_storeys": others, "placement": _t()}
+        main = next(f for f in FS.floors_of(_stack_input([rec], ["s"])) if f["id"] == "main")
+        assert len(main["scans"][0]["other"]["upper"]) == len(_fracs(_LOWER, 10.0, 8.0)), "the nearer storey's walls"
+
+
+def test_storey_floors_is_one_to_one_for_the_storeys_that_hold_something():
+    """The property, over made-up houses (one to four floors, a stack with two floors on a storey or none, heights from
+    2.2 to 3.4 m a storey) and files (two to five storeys that hold something, gaps in their numbers, heights measured,
+    missing or off): no two storeys on one floor, none on the drawn floor's own storey, and a storey left off for a
+    clash names a floor another storey holds."""
+    import random  # noqa: PLC0415
+    rnd = random.Random(20261224)
+    for _ in range(3000):
+        floors, base, storey = [], 0.0, 0
+        for i in range(rnd.randint(1, 4)):
+            floors.append({"id": f"f{i}", "name": f"Floor {i}", "base_m": round(base, 2), "storey": storey})
+            if rnd.random() < 0.2:                     # a wing on the same storey, a little higher
+                floors.append({"id": f"w{i}", "name": f"Wing {i}", "base_m": round(base + 0.4, 2), "storey": storey})
+            base += rnd.uniform(2.2, 3.4)
+            storey += 1
+        if rnd.random() < 0.3:
+            floors = [{**f, "storey": None} for f in sorted(floors, key=lambda f: f["base_m"])]
+        ns = sorted(rnd.sample(range(1, 8), rnd.randint(2, 5)))
+        h, heights = 0.0, []
+        for _n in ns:
+            heights.append(None if rnd.random() < 0.15 else round(h + rnd.uniform(-0.7, 0.7), 2))
+            h += rnd.uniform(1.0, 3.6)
+        held = _held(ns, heights)
+        drawn = rnd.choice(held)["id"]
+        on = rnd.choice(floors)
+        got = SH.storey_floors(floors, held, drawn, on["id"])
+        ids = [o["floor_id"] for o in got if o["floor_id"]]
+        assert len(ids) == len(set(ids)), (floors, held, drawn, on, got)
+        mine = {f["id"] for f in floors if f["id"] == on["id"] or (on["storey"] is not None and f["storey"] == on["storey"])}
+        assert not set(ids) & mine, (floors, held, drawn, on, got)
+        for o in got:
+            if o["clash"]:
+                assert o["floor_id"] is None and any(x["floor"] == o["clash"] for x in got if x is not o), got
+
+
 # ═══ A press goes ahead only on what its card showed ═══════════════════════════════════════════════════════════
 
 def test_move_and_its_undo_are_refused_when_the_server_now_works_out_another_than_the_card_showed(monkeypatch, tmp_path, disk):  # noqa: F811
@@ -268,7 +495,7 @@ def test_move_and_its_undo_are_refused_when_the_server_now_works_out_another_tha
     before, n = json.dumps([mdl.data, ms.data, cal.data], sort_keys=True, default=str), len(_backups(tmp_path))
     for shown in (pair["shown"], "", None):
         out = _call(FS.ws_floor_stack_move, h, conn, floor_id="upper", **({} if shown is None else {"shown": shown}))
-        assert out["ok"] is False and out["code"] == "changed", shown
+        assert out["ok"] is False and out["code"] == ("old_page" if shown is None else "changed"), shown
     assert json.dumps([mdl.data, ms.data, cal.data], sort_keys=True, default=str) == before and len(_backups(tmp_path)) == n, "nothing written, no backup"
     (now,) = _call(FS.ws_floor_stack_check, h, conn)["pairs"]
     assert now["shown"] != pair["shown"] and now["suggest"]["shift_m"] == pytest.approx([-0.2, 0.0], abs=0.03)
@@ -303,7 +530,50 @@ def test_one_token_rule_for_every_press():
     what = {"turn": 0.0, "shift": [-0.4, 0.0]}
     assert SH.shown_token(what) == SH.shown_token(json.loads(json.dumps(what))) and len(SH.shown_token(what)) == 16
     SH.same_as_shown(SH.shown_token(what), what)
-    for shown in (None, "", SH.shown_token({**what, "shift": [-0.41, 0.0]})):
+    for shown in ("", 7, SH.shown_token({**what, "shift": [-0.41, 0.0]})):
         with pytest.raises(SH.Refused) as err:
             SH.same_as_shown(shown, what)
         assert err.value.code == "changed"
+    with pytest.raises(SH.Refused) as err:                   # nothing shown at all: a page from before the update
+        SH.same_as_shown(None, what)
+    assert err.value.code == "old_page" and "Reload the page" in str(err.value)
+
+
+def test_a_press_from_a_page_older_than_the_update_is_answered_in_words(monkeypatch, tmp_path, disk):  # noqa: F811
+    """The review of batch 2, C2: a tab open since before the update presses Move, Undo or Take without `shown`. Every
+    command whose press asks same_as_shown takes `shown` as optional (Home Assistant answered a required one with its
+    raw "required key not provided"), and the press is refused in words that say to reload the page, nothing written:
+    the same refusal as "changed", which the old page shows as the server words it (its card shows a message it has no
+    words of its own for)."""
+    # The schemas, read from the code: no websocket command requires `shown`.
+    for p in sorted(_PKG.glob("*.py")):
+        for node in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "websocket_command" and node.args \
+                    and isinstance(node.args[0], ast.Dict):
+                for key in node.args[0].keys:
+                    if isinstance(key, ast.Call) and getattr(key.func, "attr", "") == "Required" \
+                            and isinstance(key.args[0], ast.Constant):
+                        assert key.args[0].value != "shown", (p.name, "a page from before the update cannot send it")
+    from tests.test_floor_stack import _house as stack_house
+    from tests.test_floor_stack import _move
+    h, conn, mdl, ms, cal = stack_house(monkeypatch, tmp_path, disk)
+    before, n = json.dumps([mdl.data, ms.data, cal.data], sort_keys=True, default=str), len(_backups(tmp_path))
+    out = _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")
+    assert out["ok"] is False and out["code"] == "old_page" and out["message"] == SH.OLD_PAGE_MESSAGE, out
+    assert json.dumps([mdl.data, ms.data, cal.data], sort_keys=True, default=str) == before and len(_backups(tmp_path)) == n
+    assert _move(h, conn, floor_id="upper")["ok"] is True
+    led = copy.deepcopy(mdl.data[FS.LEDGER])
+    out = _call(FS.ws_floor_stack_undo, h, conn, floor_id="upper")
+    assert out["ok"] is False and out["code"] == "old_page" and out["message"] == SH.OLD_PAGE_MESSAGE, out
+    assert mdl.data[FS.LEDGER] == led, "nothing undone"
+
+
+def test_a_take_from_a_page_older_than_the_update_is_answered_in_words(monkeypatch, tmp_path, disk):  # noqa: F811
+    from tests.test_scan_history import _house, _scan, _upload
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    _upload(h, conn, _scan())
+    sid = _upload(h, conn, _scan(4.3, back_door=True))["map"]["id"]
+    geo, n = json.dumps(mdl.room_geometry_m(), sort_keys=True), len(_backups(tmp_path))
+    out = _call(SH.ws_scan_rescan_take, h, conn, map_id=sid, room="Kitchen")
+    assert out["ok"] is False and out["code"] == "old_page" and out["message"] == SH.OLD_PAGE_MESSAGE
+    assert json.dumps(mdl.room_geometry_m(), sort_keys=True) == geo and len(_backups(tmp_path)) == n, "nothing written"
