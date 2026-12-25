@@ -142,11 +142,13 @@ Alarm einmal mit den Zielen, an die er ging:
   sie an niemanden gehen, und Speichern schickt sie an seine Ziele.
 - **Nach dem Speichern: Scheitert das erste Ziel, springt nichts ein.** Früher wurden das nächste Ziel und dann die alte
   Wahl versucht.
-- **Die Felder, die ein älteres PadSpan liest, werden nur überschrieben, wenn du die Ziele eines Alarms
-  änderst**: Das Update schreibt sie nie, und Speichern mit unveränderten Zielen behält sie. Also
-  schicken 0.38.360 und 0.38.374 an dieselben Ziele, solange das Haus dasselbe ist. Ein Alarm, dessen
-  Ziele du geändert hast, geht dort nur an das erste, und eine Adresse in eigener erster Zeile geht dort
-  nach Automatisch, was auch die alte Wahl erreichen kann.
+- **Zurück zu 0.38.360 oder 0.38.374 erreicht nie jemanden, den diese Version nicht erreicht.** Die
+  Felder, die ein älteres PadSpan liest, schreibt das Update nie, und Speichern mit unveränderten Zielen
+  behält sie, also schickt es an dieselben Ziele, solange das Haus dasselbe ist. Änderst du die Ziele
+  eines Alarms, bekommen sie eines davon, an das die ältere Version schickt, ohne jemanden zu wählen: das
+  erste mit einem Ziel, oder eine Adresse mit dem Mail-Dienst, der sie jetzt mailt (eine Adresse allein
+  hieße dort Automatisch, was auch die alte Wahl erreichen kann). Ein Alarm mit mehreren Zielen geht dort
+  also nur an eines davon.
 - **Ein Alarm von vor dem Update, der später zurückkommt** (eine wiederhergestellte Sicherung deiner
   Alarme, einer, der nach dem Zurückgehen in einem älteren PadSpan angelegt wurde), wird genauso mit
   seiner alten Wahl gespeichert und geht bis dahin dorthin, wohin 0.38.374 ihn schickte. Einer, der

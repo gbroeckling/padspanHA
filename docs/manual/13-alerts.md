@@ -132,11 +132,13 @@ was going to, once:
   nobody, and saving it sends them to its places.
 - **Once saved, if the first place fails, nothing stands in.** Before, the next target, then the old pick,
   were tried.
-- **The fields an older PadSpan reads are rewritten only when you change an alert's places**: the update
-  never writes them, and saving an alert with its places as they were keeps them. So going back to
-  0.38.360 or 0.38.374 sends to the same places while the house is the same. An alert whose places you
-  changed sends only to its first place there, and an address on its own first row goes by Auto-detect
-  there, which may tell the old pick as well.
+- **Going back to 0.38.360 or 0.38.374 never tells anyone this version does not.** The fields an older
+  PadSpan reads are never written by the update, and saving an alert with its places as they were keeps
+  them, so it sends to the same places while the house is the same. When you change an alert's places,
+  they get one of them that the older version sends to without picking anyone: the first with a target,
+  or an address with the mail service that mails it now (an address alone would read there as
+  Auto-detect, which may tell the old pick). So an alert with several places sends only to one of them
+  there.
 - **An alert from before the update that comes back later** (a backup of your alerts restored, one made
   in an older PadSpan after going back to it) is saved with its old pick in the same way, and goes where
   0.38.374 sent it until then. One that was saved and then set to Auto-detect in an older PadSpan tells
