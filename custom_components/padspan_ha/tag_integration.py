@@ -232,7 +232,7 @@ class TagIntegration:
         try:
             check_old_tag_ids(self.hass)
         except Exception:  # noqa: BLE001
-            _quiet_error("tag_integration:old_tags")
+            _quiet_error("tag_integration:old_tags_again")
 
     def unload(self) -> None:
         if self._unsub:
