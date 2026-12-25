@@ -125,15 +125,18 @@ def test_off_changes_no_word_on_a_dutch_or_french_screen():
     base = _git("merge-base", "HEAD", "origin/main")
     if not base:
         pytest.skip("no origin/main to compare with")
-    base = base.decode().strip()
-    listing = _git("ls-tree", "-r", "--name-only", base, "custom_components/padspan_ha/www/padspan-ha")
-    if listing is None:
+    tar = _git("archive", "--format=tar", base.decode().strip(), "custom_components/padspan_ha/www/padspan-ha")
+    if not tar:
         pytest.skip("the release's files are not at hand")
-    asked: set[str] = set()
+    then: dict[str, str] = {}
+    with tarfile.open(fileobj=io.BytesIO(tar)) as tf:
+        for m in tf.getmembers():
+            if m.isfile() and (m.name.endswith(".js") or m.name.endswith(".json")):
+                then[m.name.split("www/padspan-ha/", 1)[1]] = tf.extractfile(m).read().decode("utf-8", "replace")
     lit = re.compile(r"""(?<![\w.$])tn?\(\s*(?:[^,()]+,\s*)?("(?:[^"\\]|\\.)*")""")
-    for path in listing.decode().splitlines():
-        if path.endswith(".js") and "/vendor/" not in path and "/lib/" not in path:
-            src = (_git("show", f"{base}:{path}") or b"").decode("utf-8", "replace")
+    asked: set[str] = set()
+    for rel, src in then.items():
+        if rel.endswith(".js") and not rel.startswith(("vendor/", "lib/")):
             for m in lit.finditer(src):
                 try:
                     asked.add(json.loads(m.group(1)))
@@ -142,13 +145,9 @@ def test_off_changes_no_word_on_a_dutch_or_french_screen():
     assert len(asked) > 2000, len(asked)
     leaks = []
     for lang in ("nl", "fr"):
+        before = {k for rel, src in then.items() if rel.startswith(f"i18n/{lang}/") and rel.endswith(".json") for k in json.loads(src)}
         for f in sorted((_WWW / "i18n" / lang).glob("*.json")):
-            now = set(json.loads(f.read_text(encoding="utf-8")))
-            then_raw = _git("show", f"{base}:custom_components/padspan_ha/www/padspan-ha/i18n/{lang}/{f.name}")
-            then = set(json.loads(then_raw.decode("utf-8"))) if then_raw else set()
-            then_all = then | {k for g in (_git("show", f"{base}:custom_components/padspan_ha/www/padspan-ha/i18n/{lang}/{x.name}") for x in
-                                            (_WWW / "i18n" / lang).glob("*.json")) if g for k in json.loads(g.decode("utf-8"))}
-            leaks += [f"{lang}/{f.name}: {k}" for k in sorted(now - then) if k in asked and k not in then_all]
+            leaks += [f"{lang}/{f.name}: {k}" for k in sorted(set(json.loads(f.read_text(encoding="utf-8"))) - before) if k in asked]
     assert leaks == [], leaks
 
 
