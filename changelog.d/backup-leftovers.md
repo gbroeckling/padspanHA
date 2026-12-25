@@ -9,3 +9,4 @@
 - **A double-clicked Delete on a map made two backups.** The dialog's delete buttons are off while one runs, and two deletes of one map never run at the same time.
 - **A map could be deleted while PadSpan was still loading calibration.** Its points then stayed on a map that is gone. Now the panel says PadSpan hasn't finished loading and to try again in a minute.
 - **The report counted a clean's points as taken out without a backup when none went.** It counts them only when points really went.
+- **A backup made while Home Assistant shuts down was called failed.** Home Assistant writes it as its last step, so PadSpan could not read it back yet. It said the backup failed and counted a clean's points as taken out without one. Now it sees the backup waiting to be written. Two backups made during one shutdown are both kept; the second used to replace the first.

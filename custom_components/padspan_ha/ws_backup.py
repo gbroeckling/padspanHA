@@ -80,28 +80,42 @@ def _licence_rank(d: dict[str, Any]) -> tuple[int, int, float]:
     return (2 if working else 1, tier, exp.timestamp())
 
 
+def _backups_store(hass: HomeAssistant) -> Any:
+    """The one Store object the backup list is read and written through.
+
+    While Home Assistant stops, its Store keeps a save in that object for its
+    final write, and only that object's load sees it. With a new object per
+    read, a backup taken during the stop (a robovac clean's take-back as it
+    ends) read back as not written, and was reported and counted as none
+    although it reached the disk at the final write; and two taken during the
+    stop each wrote their own list then, the last without the first.
+    """
+    from homeassistant.helpers.storage import Store as _St
+    key = f"{DOMAIN}_backups_store"
+    st = hass.data.get(key)
+    if st is None:
+        st = hass.data[key] = _St(hass, 1, BACKUPS_STORE_KEY)
+    return st
+
+
 async def _load_backups(hass: HomeAssistant) -> dict[str, Any]:
     """Load the backup index from HA persistent storage."""
-    from homeassistant.helpers.storage import Store as _St
-    st = _St(hass, 1, BACKUPS_STORE_KEY)
-    loaded = await async_load_readable(st, lambda d: isinstance(d, dict))
+    loaded = await async_load_readable(_backups_store(hass), lambda d: isinstance(d, dict))
     return loaded if isinstance(loaded, dict) else {"backups": []}
 
 
 async def _save_backups(hass: HomeAssistant, data: dict[str, Any]) -> None:
     """Write the backup index (including all snapshot data) to disk."""
-    from homeassistant.helpers.storage import Store as _St
-    st = _St(hass, 1, BACKUPS_STORE_KEY)
-    await st.async_save(data)
+    await _backups_store(hass).async_save(data)
 
 
 def _backups_lock(hass: HomeAssistant) -> asyncio.Lock:
     """The lock every load-change-save of the backup list holds.
 
-    Each writer uses its own Store object, and HA's write lock belongs to
-    the object, so two writers that overlap each save the list they loaded
-    and the second wipes out the first one's change: a backup that was
-    reported as taken, or a deleted one that comes back.
+    HA's write lock guards one write, not a load-change-save, so two writers
+    that overlap each save the list they loaded and the second wipes out the
+    first one's change: a backup that was reported as taken, or a deleted one
+    that comes back.
     """
     return hass.data.setdefault(f"{DOMAIN}_backups_lock", asyncio.Lock())
 
