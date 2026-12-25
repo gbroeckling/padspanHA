@@ -6,7 +6,7 @@
 
     telemetry_preview   the exact report that would be sent (counters kept)
     install_base        the developer's dashboard feed (admin, Pro, dev-listed key)
-    telemetry_event     count one allow-listed event (the panel's tab opens)
+    telemetry_event     count one allow-listed event (the panel's tab opens), or a screen's gathered Atlas presses (counts)
     telemetry_send_now  send one report now (admin) — the "Send a test report" button
     telemetry_reset_id  mint a new anonymous install id (admin)
 
@@ -24,10 +24,22 @@ from homeassistant.core import HomeAssistant
 
 from .const import DATA_SETTINGS, DOMAIN, NOT_LOADED_MESSAGE
 from .telemetry import (
-    STATS_URL, TELEMETRY_URL, assert_shareable, build_payload, bump, enabled, ensure_hw, ensure_plan_ai, ensure_ripple, ensure_snapshot, send_now,
+    ATLAS_CTL_BATCH_MAX, ATLAS_CTL_EVENTS, ATLAS_CTL_N_MAX, STATS_URL, TELEMETRY_URL, assert_shareable, build_payload, bump, enabled,
+    ensure_hw, ensure_plan_ai, ensure_ripple, ensure_snapshot, send_now,
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def count_batch(hass: HomeAssistant, counts: dict) -> bool:
+    """A screen's gathered Atlas presses: each name on ATLAS_CTL_EVENTS with a whole count of 1 or more is added (at
+    most ATLAS_CTL_N_MAX at once); anything else is dropped. Nothing at all while the report is off (bump's rule)."""
+    counted = False
+    for k, v in list(counts.items())[:ATLAS_CTL_BATCH_MAX]:
+        if not isinstance(k, str) or k not in ATLAS_CTL_EVENTS or isinstance(v, bool) or not isinstance(v, int) or v < 1:
+            continue
+        counted = bump(hass, k, min(v, ATLAS_CTL_N_MAX)) or counted
+    return counted
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/telemetry_preview"})
@@ -56,15 +68,21 @@ async def ws_telemetry_preview(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command({
     "type": "padspan_ha/telemetry_event",
-    vol.Required("event"): str,
+    vol.Optional("event", default=""): str,
     # client_screen_seen and client_screen:*: this browser's random screen id,
     # so each screen counts once per report window; never stored in the
     # report (telemetry.note_screen). With client_fps: its minutes for the
     # window (telemetry.note_screen_minute).
     vol.Optional("screen"): vol.All(str, vol.Length(max=32)),
+    # A screen's Atlas presses gathered for up to a minute (lights_panel.js _ctlFlush): {atlas_ctl:<layout>:<control>:
+    # presses}. Only names on telemetry.ATLAS_CTL_EVENTS count; any other is dropped here.
+    vol.Optional("counts"): vol.All(dict, vol.Length(max=ATLAS_CTL_BATCH_MAX)),
 })
 @websocket_api.async_response
 async def ws_telemetry_event(hass: HomeAssistant, connection, msg) -> None:
+    if "counts" in msg:
+        connection.send_result(msg["id"], {"counted": count_batch(hass, msg["counts"])})
+        return
     event = str(msg.get("event") or "")
     if msg.get("screen"):
         # Its word in the report's list of the first five screens (env.screens).

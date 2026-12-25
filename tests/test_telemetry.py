@@ -2220,3 +2220,189 @@ def test_presence_cfg_only_off_the_defaults():
     payload["env"]["presence_cfg"] = {"delay": "0.0"}
     with pytest.raises(ValueError):
         T.assert_shareable(payload)
+
+
+# ── the Atlas's controls, by what a press changes (2026-12-25, the UI review's cause 7) ─────────────────────────────
+_PANEL_JS = ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "lights_panel.js"
+
+
+def _panel_controls() -> list[str]:
+    """lights_panel.js ATLAS_CONTROLS, read off the source in its order (each _ctlWords group expanded)."""
+    src = _PANEL_JS.read_text(encoding="utf-8")
+    body = src[src.index("export const ATLAS_CONTROLS = [") + len("export const ATLAS_CONTROLS = ["):]
+    body = body[:body.index("\n];")]
+    out = []
+    for m in re.finditer(r'\.\.\._ctlWords\("(\w+)",\s*\[([^\]]*)\]\)|"([^"]+)"', body):
+        if m.group(1):
+            out += [f"{m.group(1)}:{w}" for w in re.findall(r'"([^"]+)"', m.group(2))]
+        else:
+            out.append(m.group(3))
+    return out
+
+
+def _summary():
+    import importlib.util
+    script = ROOT / "server" / "telemetry_summary.py"
+    if not script.exists():
+        pytest.skip("no server/ in this tree (the Bright derivation carries none)")
+    spec = importlib.util.spec_from_file_location("telemetry_summary", script)
+    S = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(S)
+    return S
+
+
+def test_the_atlas_controls_are_one_fixed_list_in_the_panel_the_report_and_the_reader():
+    """One word per thing a press changes, the same list (and order) in lights_panel.js, telemetry.py and the reader;
+    every layout counts with the same words; the kinds are the class chips' own, the lines the ⋯ list's own."""
+    assert tuple(_panel_controls()) == T.ATLAS_CONTROLS
+    assert _summary()._ATLAS_CONTROLS == T.ATLAS_CONTROLS and _summary()._ATLAS_LAYOUTS == T.ATLAS_LAYOUTS
+    assert len(set(T.ATLAS_CONTROLS)) == len(T.ATLAS_CONTROLS)
+    assert T.ATLAS_CTL_EVENTS == {f"atlas_ctl:{lay}:{c}" for lay in ("classic", "rail", "homes") for c in T.ATLAS_CONTROLS}
+    lm = (ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "views" / "lights_map.js").read_text(encoding="utf-8")
+    classes = re.search(r"export const LIGHT_CLASSES = \[(.*?)\];", lm).group(1)
+    assert tuple(re.findall(r'\["(\w+)",', classes)) == T.ATLAS_CTL_KINDS
+    assert {f"line:{k}" for k in T.HOUSE3D_SHOW_ITEMS} | {"line:explode"} == {c for c in T.ATLAS_CONTROLS if c.startswith("line:")}
+    assert {f"set:{s}" for s in T.ATLAS_SETS} | {"set:own"} == {c for c in T.ATLAS_CONTROLS if c.startswith("set:")}
+    # Words only: nothing that could be a name, an entity id or free text.
+    assert all(re.fullmatch(r"[a-z0-9_]+(:[a-z0-9_]+)?", c) for c in T.ATLAS_CONTROLS)
+    assert all(len(e) <= 64 for e in T.ATLAS_CTL_EVENTS)
+
+
+@pytest.mark.skipif(__import__("shutil").which("node") is None, reason="node is not installed")
+def test_each_word_the_atlas_already_sends_stands_for_a_control_on_the_list_or_none():
+    """lights_panel.js ctlOf: Live Aboard's bar and ⋯ list, the rail's drawers, the regrouped homes and sets map to a word
+    of the fixed list (or to none); a press is never counted under a word the report would refuse."""
+    import shutil
+    import subprocess
+    src = _PANEL_JS.read_text(encoding="utf-8")
+    start = src.index("const _CTL_BAR = {")
+    end = src.index("\n}\n", src.index("export function ctlOf(name){")) + 3
+    names = sorted(T.HOUSE3D_EVENTS | T.ATLAS_RAIL_EVENTS | T.ATLAS_HOMES_EVENTS)
+    script = src[start:end].replace("export function", "function") + (
+        "\nconst names = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+        "\nprocess.stdout.write(JSON.stringify(Object.fromEntries(names.map(n => [n, ctlOf(n)]))));")
+    r = subprocess.run([shutil.which("node"), "-e", script], input=json.dumps(names), capture_output=True, text=True,
+                       encoding="utf-8", timeout=60)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    wrong = {n: w for n, w in got.items() if w is not None and w not in T.ATLAS_CONTROLS}
+    assert not wrong, wrong
+    assert got["house3d_bar:cut"] == "walls:cut" and got["house3d_bar:iso"] == "camera:tilted" and got["house3d_bar:fit"] == "zoom_fit"
+    assert got["house3d_show:hide:people"] == "line:people" and got["house3d_show:reset"] == "defaults"
+    assert got["atlas_rail:layers"] == "menu:filter" and got["atlas_home:layers"] == "menu:layers" and got["atlas_set:comfort"] == "set:comfort"
+    assert got["atlas_filter:clear"] == "kind:all" and got["house3d_rooms:chip"] == "goto:room"
+    # Counted by their own press elsewhere, never twice: the floor's name (card:floor), the regrouped Announce and How it works.
+    assert got["house3d_bar:floor"] is None and got["atlas_home:announce"] is None and got["house3d_help:homes:touch"] is None
+    assert got["atlas_layout:homes"] is None and got["house3d_opened"] is None
+
+
+@pytest.mark.skipif(__import__("shutil").which("node") is None, reason="node is not installed")
+def test_the_panel_gathers_presses_and_sends_one_message_and_nothing_without_the_report():
+    """lights_panel.js _ctl, _ctlFlush and _atlasSend run as written: with the report off a press keeps and sends
+    nothing; on, a hundred presses are one message at the minute, by the layout the page draws; a word off the list is
+    dropped; an old word still goes as it went, and its press is counted by what it changes."""
+    import shutil
+    import subprocess
+    src = _PANEL_JS.read_text(encoding="utf-8")
+    lists = src[src.index("const _ctlWords ="):src.index("\n}\n", src.index("export function ctlOf(name){")) + 3]
+    lists = lists.replace("export const", "const").replace("export function", "function")
+
+    def method(name: str) -> str:
+        i = src.index(f"\n  {name}(")
+        return src[i:src.index("\n  }\n", i) + 4]
+    script = lists + """
+const timers = [], sent = [];
+globalThis.setTimeout = (fn, ms) => { timers.push({ fn, ms }); return timers.length; };
+globalThis.clearTimeout = () => {};
+const o = { state: { _telemetryOn: false }, _hass: {}, _layoutInUse(){ return "homes"; }, _ws(m){ sent.push(m); return Promise.resolve({}); },
+""" + ",".join(method(n) for n in ("_ctl", "_ctlFlush", "_atlasSend")) + """ };
+const out = {};
+for (let i = 0; i < 5; i++) o._ctl("zoom_in");
+o._atlasSend("house3d_bar:cut");
+out.off = { sent: sent.length, queued: !!o._ctlQ, timers: timers.length };
+o.state._telemetryOn = true;
+for (let i = 0; i < 100; i++) o._ctl(i % 2 ? "zoom_in" : "floor");
+o._ctl("line:Kitchen"); o._ctl("card:light.kitchen"); o._ctl("constructor");
+o._atlasSend("ctl:goto:room");
+o._atlasSend("house3d_bar:cut");
+out.before = { sent: sent.map(m => m.event || null), timers: timers.map(t => t.ms) };
+timers[0].fn();
+out.after = sent.slice(1);
+process.stdout.write(JSON.stringify(out));
+"""
+    r = subprocess.run([shutil.which("node"), "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    assert got["off"] == {"sent": 0, "queued": False, "timers": 0}
+    # Only the old word went at once (as it always did); the presses wait for the one minute timer.
+    assert got["before"] == {"sent": ["house3d_bar:cut"], "timers": [60000]}
+    assert got["after"] == [{"type": "padspan_ha/telemetry_event", "counts": {
+        "atlas_ctl:homes:floor": 50, "atlas_ctl:homes:zoom_in": 50, "atlas_ctl:homes:goto:room": 1, "atlas_ctl:homes:walls:cut": 1}}]
+
+
+def _ws_event(h, msg):
+    from custom_components.padspan_ha import ws_telemetry
+    sent = []
+    conn = SimpleNamespace(send_result=lambda i, r: sent.append(r))
+    asyncio.run(ws_telemetry.ws_telemetry_event(h, conn, {"id": 1, **msg}))
+    return sent[0]
+
+
+def test_a_screens_gathered_presses_count_only_names_on_the_list_and_only_with_the_report_on():
+    """The server end of the batch (ws_telemetry.count_batch): each name on ATLAS_CTL_EVENTS adds its presses (capped);
+    a made-up name, a value outside the lists, an unknown layout, a name, an entity id, a bool or a negative count is
+    dropped; with the report off nothing at all is kept. The report then carries the words and passes its checks."""
+    made_up = {"atlas_ctl:homes:kitchen": 2, f"atlas_ctl:homes:line:{_ROOM}": 1, "atlas_ctl:wall:zoom_in": 1,
+               f"atlas_ctl:rail:card:{_LIGHT}": 1, "atlas_ctl:homes:kind:anything": 1, "zoom_in": 1,
+               "atlas_ctl:classic:set:Movie night": 1}
+    # A word the report takes one at a time is not taken in a batch: the batch carries the Atlas's presses only.
+    single = {"house3d_bar:cut": 1}
+    h = _hass()
+    h.data[DOMAIN]["telemetry_counters"] = {}
+    assert _ws_event(h, {"counts": {**made_up, **single}}) == {"counted": False}
+    assert h.data[DOMAIN]["telemetry_counters"] == {}
+    good = {"atlas_ctl:homes:zoom_in": 3, "atlas_ctl:rail:line:people": 1, "atlas_ctl:classic:walls:glass": 10 ** 6,
+            "atlas_ctl:homes:floor": True, "atlas_ctl:homes:flat": -2, "atlas_ctl:homes:3d": 1.5}
+    assert _ws_event(h, {"counts": {**good, **made_up, **single}}) == {"counted": True}
+    assert h.data[DOMAIN]["telemetry_counters"] == {"atlas_ctl:homes:zoom_in": 3, "atlas_ctl:rail:line:people": 1,
+                                                    "atlas_ctl:classic:walls:glass": T.ATLAS_CTL_N_MAX}
+    for name in made_up:
+        assert not T.event_allowed(name), name
+    payload = T.build_payload(h, consume=False)
+    T.assert_shareable(payload)
+    assert payload["usage"]["atlas_ctl:homes:zoom_in"] == 3 and not any(k in payload["usage"] for k in made_up)
+    # The report off: the same message keeps nothing.
+    off = _hass()
+    off.data[DOMAIN][DATA_SETTINGS].data["telemetry_enabled"] = False
+    off.data[DOMAIN]["telemetry_counters"] = {}
+    assert _ws_event(off, {"counts": good}) == {"counted": False}
+    assert off.data[DOMAIN]["telemetry_counters"] == {}
+    # A single event is as it was.
+    assert _ws_event(h, {"event": "atlas_rail:layers"}) == {"counted": True}
+    assert _ws_event(h, {"event": "atlas_ctl:homes:made_up"}) == {"counted": False}
+
+
+def test_the_reader_sets_the_three_layouts_side_by_side_and_says_what_nobody_pressed():
+    S = _summary()
+    reports = [
+        {"install_id": "a", "usage": {"atlas_layout:homes": 4, "atlas_ctl:homes:zoom_in": 6, "atlas_ctl:homes:set:comfort": 2,
+                                      "atlas_ctl:homes:card:light": 3}},
+        {"install_id": "b", "usage": {"atlas_layout:rail": 9, "atlas_layout:classic": 1, "atlas_ctl:rail:zoom_in": 2,
+                                      "atlas_ctl:rail:menu:filter": 5, "atlas_ctl:classic:zoom_in": 1,
+                                      "atlas_ctl:rail:not_a_control": 7, "atlas_ctl:wall:zoom_in": 7}},
+        {"install_id": "c", "usage": {"atlas_ctl:homes:zoom_in": 1}},
+    ]
+    out = S.atlas_controls_section(reports)
+    assert out[0] == "Atlas controls, by what they change (presses; installs), per layout"
+    assert out[1].split() == ["control", "classic", "rail", "homes"]
+    rows = {ln[:26].strip(): ln[26:].split("  ") for ln in out[2:] if ln.startswith("  ") and not ln.startswith("   ")}
+    cells = {k: [c.strip() for c in v if c.strip()] for k, v in rows.items()}
+    assert cells["(page loads)"] == ["1; 1", "9; 1", "4; 1"]
+    assert cells["zoom_in"] == ["1; 1", "2; 1", "7; 2"]
+    assert cells["menu:filter"] == ["-", "5; 1", "-"] and cells["set:comfort"] == ["-", "-", "2; 1"]
+    assert "not_a_control" not in "\n".join(out)
+    i = out.index(f"Atlas controls never pressed in any install ({len(T.ATLAS_CONTROLS) - 4} of {len(T.ATLAS_CONTROLS)})")
+    never = " ".join(out[i + 1:]).split()
+    assert "zoom_out" in never and "line:people" in never and "zoom_in" not in never and "card:light" not in never
+    assert len(never) == len(T.ATLAS_CONTROLS) - 4
+    assert S.atlas_controls_section([])[-1].strip() == "none reported"

@@ -2643,6 +2643,36 @@ ATLAS_HOMES_EVENTS: frozenset[str] = frozenset(
     | {"atlas_homes_fallback:load", "atlas_homes_retry:load:ok", "atlas_homes_retry:load:fail"}
     | {"atlas_set:own"}                              # Layers' "My own": this screen's own lines brought back (atlas_homes.js OWN)
 )
+# Every Atlas control by what a press changes (2026-12-25, the UI review's cause 7 "Counting"; lights_panel.js
+# ATLAS_CONTROLS, the same words, held equal by tests/test_telemetry.py): one word per thing a press changes, the same
+# word in every layout, with the layout the page drew as the second part: atlas_ctl:<classic|rail|homes>:<control>.
+# A press counts, one that failed too; nothing the page does by itself (a wall flying home, a restore at load). Gathered
+# on the screen and sent at most once a minute as one message (telemetry_event's counts), never while the report is
+# off. Words from these fixed lists only: never a room, a device, a person, a scene's or a preset's name, never text.
+ATLAS_CTL_WALLS: tuple[str, ...] = ("cut", "up", "down", "glass", "roof")
+ATLAS_CTL_CAMERA: tuple[str, ...] = ("tilted", "top")
+ATLAS_CTL_GOTO: tuple[str, ...] = ("whole_house", "find_active", "room", "saved_view", "save_view", "home_view", "set_home")
+# The device kinds of "Show only one kind" (views/lights_map.js LIGHT_CLASSES; all: the filter let go).
+ATLAS_CTL_KINDS: tuple[str, ...] = ("all", "light", "strip", "fan", "motion", "temp", "humidity", "air", "lock", "door", "flood", "wifi")
+ATLAS_CTL_SCREEN: tuple[str, ...] = ("full", "hide", "howto", "where", "look", "save_view", "reset_view")
+ATLAS_CTL_CARDS: tuple[str, ...] = ("light", "lock", "sensor", "room", "floor", "person", "tag", "robovac")
+# Drawers and menus opened: the rail's ☰ (filter), ★ (presets), ⚙ (view) and ⋯ (show); the regrouped panels; Live
+# Aboard's Views ▾, Walls ▾ and the narrow bar's View ▾ (view_3d); the regrouped Go to ▾.
+ATLAS_CTL_MENUS: tuple[str, ...] = ("filter", "presets", "view", "show", "layers", "scenes", "screen", "views", "walls", "view_3d", "goto")
+ATLAS_CONTROLS: tuple[str, ...] = (
+    ("floor", "floor_all", "flat", "3d", "zoom_in", "zoom_out", "zoom_fit")
+    + tuple(f"walls:{w}" for w in ATLAS_CTL_WALLS) + tuple(f"camera:{w}" for w in ATLAS_CTL_CAMERA) + ("turn",)
+    + tuple(f"goto:{w}" for w in ATLAS_CTL_GOTO) + ("walk",)
+    + tuple(f"set:{w}" for w in ATLAS_SETS + ("own",)) + tuple(f"kind:{k}" for k in ATLAS_CTL_KINDS)
+    + tuple(f"line:{k}" for k in HOUSE3D_SHOW_ITEMS + ("explode",)) + ("heatmap",)
+    + ("scene_apply", "scene_off", "scene_save", "scene_delete", "vacation", "announce_open", "announce_send")
+    + tuple(f"screen:{w}" for w in ATLAS_CTL_SCREEN) + tuple(f"card:{w}" for w in ATLAS_CTL_CARDS)
+    + tuple(f"menu:{w}" for w in ATLAS_CTL_MENUS) + ("defaults",)
+)
+ATLAS_CTL_EVENTS: frozenset[str] = frozenset(f"atlas_ctl:{lay}:{c}" for lay in ATLAS_LAYOUTS for c in ATLAS_CONTROLS)
+# The most one message may carry, and the most one name may add (a minute's presses on one screen).
+ATLAS_CTL_BATCH_MAX = 64
+ATLAS_CTL_N_MAX = 600
 
 # What the Overview tab actually drew (views/overview.js OVERVIEW_SHOWN, held
 # equal by tests/test_telemetry.py), once per page load per word, live data
@@ -3082,7 +3112,7 @@ def event_allowed(name: str) -> bool:
             or name in WEATHER_EVENTS or name in HOUSE3D_EVENTS or name in PHOTO_EVENTS or name in STAIR_EVENTS or name in READING_EVENTS
             or name in PLAN_AI_EVENTS or name in AI_USAGE_EVENTS or name in PLAN_BUILD_EVENTS
             or name in CLIENT_EVENTS or name in GFX_FIX_EVENTS or name in SCREEN_EVENTS or name in OVERVIEW_EVENTS or name in TIP_EVENTS
-            or name in ATLAS_RAIL_EVENTS or name in ATLAS_HOMES_EVENTS
+            or name in ATLAS_RAIL_EVENTS or name in ATLAS_HOMES_EVENTS or name in ATLAS_CTL_EVENTS
             or name in CAL_RESULTS_EVENTS or name in RADIO_VERIFY_EVENTS or name in SETUP_EVENTS or name in OPEN_EDGE_EVENTS or name in PLANS_TOOL_EVENTS
             or name in AI_WIZARD_EVENTS or name in SCALE_NUDGE_EVENTS or name in PLAN_UPLOAD_EVENTS
             or name in WIZARD_DRAW_EVENTS or name in ROUGH_PLAN_EVENTS or name in PLAN_CARRY_EVENTS or name in FIT_SUGGEST_EVENTS

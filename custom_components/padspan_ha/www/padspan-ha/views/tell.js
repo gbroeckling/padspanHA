@@ -224,6 +224,7 @@ export function openAnnounce(api, room){
   send.addEventListener("click", async (e) => {
     e.stopPropagation();
     if (send.disabled) return;
+    if (typeof api.ctl === "function") api.ctl("announce_send");   // the Atlas page's count of its controls (sent or not)
     const where = o.to.value;
     o.sending = true; ready();
     try {

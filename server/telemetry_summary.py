@@ -1245,6 +1245,75 @@ def atlas_homes_section(reports: list[dict]) -> list[str]:
         [f"  {w:<34} {use[k]:>7}  {len(who[k]):>4} installs" for k, w in _ATLAS_HOMES if use[k]] or ["  none reported"])
 
 
+# Every Atlas control by what a press changes (telemetry.py ATLAS_CONTROLS, 2026-12-25; held equal by
+# tests/test_telemetry.py): atlas_ctl:<layout>:<control>, the same control word in every layout, so the three layouts can
+# be set side by side; the page loads of each (atlas_layout:<layout>) beside them.
+_ATLAS_LAYOUTS = ("classic", "rail", "homes")
+_ATLAS_CONTROLS = (
+    ("floor", "floor_all", "flat", "3d", "zoom_in", "zoom_out", "zoom_fit")
+    + tuple(f"walls:{w}" for w in ("cut", "up", "down", "glass", "roof")) + ("camera:tilted", "camera:top", "turn")
+    + tuple(f"goto:{w}" for w in ("whole_house", "find_active", "room", "saved_view", "save_view", "home_view", "set_home")) + ("walk",)
+    + tuple(f"set:{w}" for w in ("everyday", "lights", "comfort", "security", "cleaning", "everything", "own"))
+    + tuple(f"kind:{k}" for k in ("all", "light", "strip", "fan", "motion", "temp", "humidity", "air", "lock", "door", "flood", "wifi"))
+    + tuple(f"line:{k}" for k in (
+        "lights", "glow", "strips", "fans", "scenes", "light_taps", "light_buttons", "emergency_button", "room_switch", "motion_sensors",
+        "motion_rooms", "motion_reach", "ripple_links", "readouts", "room_climate", "doors", "windows", "covers", "locks", "room_shades",
+        "railings", "radios", "tags", "people", "trails", "codes", "furniture", "devices", "scan_furniture", "stairs", "room_names",
+        "room_outlines", "room_row", "floor_outlines", "other_floors", "edgecut", "puzzle", "energy", "room_controls", "robot_vacuum",
+        "robot_button", "glass_walls", "roof", "rain", "theme", "forest", "visitors", "explode")) + ("heatmap",)
+    + ("scene_apply", "scene_off", "scene_save", "scene_delete", "vacation", "announce_open", "announce_send")
+    + tuple(f"screen:{w}" for w in ("full", "hide", "howto", "where", "look", "save_view", "reset_view"))
+    + tuple(f"card:{w}" for w in ("light", "lock", "sensor", "room", "floor", "person", "tag", "robovac"))
+    + tuple(f"menu:{w}" for w in ("filter", "presets", "view", "show", "layers", "scenes", "screen", "views", "walls", "view_3d", "goto"))
+    + ("defaults",)
+)
+
+
+def atlas_controls_section(reports: list[dict]) -> list[str]:
+    """Every Atlas control over the window, one row per control by what it changes, one column per layout: presses and
+    the installs that pressed it there; the page loads of each layout first. Then the controls of the fixed list no
+    install pressed in any layout (said only once some install has counted any)."""
+    use: Counter = Counter()
+    who: dict[tuple[str, str], set] = defaultdict(set)
+    loads: Counter = Counter()
+    load_who: dict[str, set] = defaultdict(set)
+    known = set(_ATLAS_CONTROLS)
+    for r in reports:
+        for k, v in (r.get("usage") or {}).items():
+            parts = str(k).split(":", 2)
+            n = int(_num(v) or 0)
+            if n <= 0:
+                continue
+            if parts[0] == "atlas_layout" and len(parts) == 2 and parts[1] in _ATLAS_LAYOUTS:
+                loads[parts[1]] += n
+                load_who[parts[1]].add(r.get("install_id"))
+            elif parts[0] == "atlas_ctl" and len(parts) == 3 and parts[1] in _ATLAS_LAYOUTS and parts[2] in known:
+                use[(parts[2], parts[1])] += n
+                who[(parts[2], parts[1])].add(r.get("install_id"))
+    head = ["Atlas controls, by what they change (presses; installs), per layout",
+            f"  {'control':<24}" + "".join(f"{lay:>14}" for lay in _ATLAS_LAYOUTS)]
+    def cell(n: int, i: int) -> str:
+        return f"{n}; {i}" if n else "-"
+    rows = [f"  {'(page loads)':<24}" + "".join(f"{cell(loads[lay], len(load_who[lay])):>14}" for lay in _ATLAS_LAYOUTS)]
+    pressed = [c for c in _ATLAS_CONTROLS if any(use[(c, lay)] for lay in _ATLAS_LAYOUTS)]
+    rows += [f"  {c:<24}" + "".join(f"{cell(use[(c, lay)], len(who[(c, lay)])):>14}" for lay in _ATLAS_LAYOUTS) for c in pressed]
+    if not pressed:
+        return head + rows + ["  none reported"]
+    never = [c for c in _ATLAS_CONTROLS if c not in pressed]
+    out = head + rows + ["", f"Atlas controls never pressed in any install ({len(never)} of {len(_ATLAS_CONTROLS)})"]
+    line = " "
+    for c in never:
+        if len(line) + len(c) + 1 > 110:
+            out.append(line)
+            line = " "
+        line += " " + c
+    if never:
+        out.append(line)
+    else:
+        out.append("  none: every control was pressed somewhere")
+    return out
+
+
 def ripple_links_section(latest: dict[str, dict]) -> list[str]:
     """Ripple's links, latest report per install: the installs with Ripple, those reading it, the line ticked, and
     each link count summed over the installs that read it."""
@@ -2188,6 +2257,9 @@ def main() -> int:
         print(line)
     print()
     for line in atlas_homes_section(reports):
+        print(line)
+    print()
+    for line in atlas_controls_section(reports):
         print(line)
     print()
     for line in clean_no_backup_section(reports):

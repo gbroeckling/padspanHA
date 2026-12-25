@@ -544,7 +544,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/suspend_databases` | `minutes` (optional) | with Enhanced security | `websocket.py` | Suspend all learned databases — raw radio + spatial centroid only. |
 | `padspan_ha/system_critics` | – | – | `ws_diagnostics.py` | Health's list of problems, most serious first, with how often rooms are mistaken for each other. |
 | `padspan_ha/tags_status` | – | – | `websocket.py` | Return HA Tags integration status and followed object tag mappings. |
-| `padspan_ha/telemetry_event` | `event`, `screen` (optional) | – | `ws_telemetry.py` |  |
+| `padspan_ha/telemetry_event` | `event` (optional), `screen` (optional), `counts` (optional) | – | `ws_telemetry.py` |  |
 | `padspan_ha/telemetry_preview` | – | – | `ws_telemetry.py` | The report as it stands right now — same fields, same values as a send made this second would carry — shown before anyone opts in. |
 | `padspan_ha/telemetry_reset_id` | – | always | `ws_telemetry.py` | Gives the usage report a new install id. |
 | `padspan_ha/telemetry_send_now` | – | always | `ws_telemetry.py` | Sends the usage report now. |
