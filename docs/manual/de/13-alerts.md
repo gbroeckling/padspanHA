@@ -117,11 +117,17 @@ Alarm einmal mit den Zielen, an die er ging:
   ablehnt, gibt an das nächste weiter, wie damals).
 - **Es sagt immer, worauf es wartet.** Die Einstellungen (**Wohin Alarme gehen**) und das Formular in
   Folgen nennen es: eine Integration, eine SMTP-Entität oder die Ziele, die zwischen zwei Messungen kamen
-  und gingen. Du kannst das Warten selbst beenden: Behebe das in Home Assistant, oder wähle die Ziele:
-  Die Ziele, die du für einen Alarm wählst, gelten sofort, ebenso die unter **Wohin Alarme gehen**
-  hinzugefügten. Zwei Dinge sieht es nicht: eine in YAML eingerichtete Mail-Plattform, die beim Start
-  einmal scheiterte und es nie erneut versucht, und eine eigene Integration, die ihre notify-Dienste
-  lange nach dem Start anmeldet.
+  und gingen. Das Warten endet, wenn diese Integration behoben ist, oder deaktiviert, wenn du sie nicht
+  nutzt. Ein Eintrag einer Integration, die nicht mehr installiert ist, oder einer, den du deaktiviert
+  oder ignoriert hast, lässt es nie warten. Für einen Alarm in Folgen beendet das Wählen seiner Ziele das
+  Warten sofort: Die automatische Wahl bekommt ihn nicht mehr. Für Alarme des Hauses bekommen die unter
+  **Wohin Alarme gehen** hinzugefügten Ziele sie zusätzlich zur automatischen Wahl, nicht statt ihr, bis
+  das Haus gespeichert ist; gibst du deinen Follow-Hinweisen ihre Ziele, ändert das sofort, wohin Alarme
+  gehen. **Test senden** bei einem noch wartenden Alarm geht dorthin, wohin der Alarm geht, und sagt das.
+  In den Sekunden, bevor PadSpans Alarme beim Start geladen sind, erscheint ein Alarm nur in den
+  Benachrichtigungen von Home Assistant und geht an seine Ziele, sobald sie geladen sind. Zwei Dinge sieht
+  es nicht: eine in YAML eingerichtete Mail-Plattform, die beim Start einmal scheiterte und es nie erneut
+  versucht, und eine eigene Integration, die ihre notify-Dienste lange nach dem Start anmeldet.
 - **Dann für immer.** Nach dem Speichern sendet die alte Wahl nie wieder: Ein Alarm, der später kein Ziel
   hat (etwa in 0.38.360 wieder auf Automatisch gestellt), geht an niemanden, und das Formular sagt das.
   Das Formular zeigt die Ziele mit **PadSpan hat das beim Update gewählt: Dorthin

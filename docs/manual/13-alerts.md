@@ -109,11 +109,17 @@ was going to, once:
   integration has not given it a state yet. Until it has saved them, every alert and notice goes where
   0.38.374 sent it, by 0.38.374's own code (a target that refuses passes to the next, as it did).
 - **It always says why it waits.** Settings (**Where alarms go**) and the Follow form name what it waits
-  for: an integration, an SMTP entity, or the targets that came and went between two readings. You can
-  end the wait yourself: fix that in Home Assistant, or choose the places: an alert's places you pick
-  are used at once, and so are places you add under **Where alarms go**. Two things it cannot see: a
-  mail platform set up in YAML that failed once at the start and never retries, and a custom integration
-  that registers its notify services long after the start.
+  for: an integration, an SMTP entity, or the targets that came and went between two readings. The wait
+  ends when that integration is fixed, or disabled if you don't use it. An entry left by an integration
+  that is no longer installed, or one you disabled or ignored, never makes it wait. For an alert, picking
+  its places ends the wait for it at once: the automatic pick no longer gets it. For alarms, places you
+  add under **Where alarms go** are told as well as the automatic pick, not instead of it, until the
+  house is saved; giving your Follow alerts their places changes where alarms go at once. **Send Test**
+  on an alert still waiting goes where the alert goes, and says so. In the seconds before PadSpan's
+  alerts have loaded at a start, an alarm only shows in Home Assistant's own notifications and is sent to
+  its places as soon as they have loaded. Two things it cannot see: a mail platform set up in YAML that
+  failed once at the start and never retries, and a custom integration that registers its notify
+  services long after the start.
 - **Then for good.** After the save the old pick never sends again: an alert that has no place later (one
   changed back to Auto-detect in 0.38.360, say) tells nobody, and the form says so. The form shows the places with **PadSpan picked this when it was updated: it is
   where these went until then. You can change it.** Nobody new is told and nobody stops being told. An
