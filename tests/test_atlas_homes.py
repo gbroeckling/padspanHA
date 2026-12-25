@@ -344,6 +344,9 @@ def test_no_second_copy_of_what_the_old_layouts_already_do():
     assert 'this._goPanel({ view:"settings", tab:"atlas" })' in doors and "toggleHaSidebar" not in doors and "_boot()" not in doors
     assert 'onclick:()=>this._toggleHa()}' in lp and 'onclick:()=>this._refresh()},t("\\u21bb Refresh")' in lp
     assert "goTo: this._basicMode() || kiosk ? null : (t)=>this._goPanel(t)," in lp
+    # Scenes' Vacation Mode: the Whole house bar's own Turn on, the banner's own Turn off question.
+    assert "wh.vacationOn(ask)" in homes and "_vacAskOff(host," in homes and "host.onVacationModeEnable()" not in homes
+    assert "await vacationOn(whApplyAsk); return;" in lm and 'onclick: () => _vacAskOff(host, node) }, t("Disable"))' in lm
 
 
 def test_each_home_word_has_one_translation_wherever_the_atlas_loads_it():

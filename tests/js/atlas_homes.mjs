@@ -259,6 +259,18 @@ await tryCase("scenes", async () => {
   check("scenes", secs[0] === "Vacation Mode" && secs.includes("Whole house presets"), secs);
   check("scenes", !!panel._all().find(n => typeof n.className === "string" && n.className.includes("lv-presetbar")), "the bar itself");
   check("scenes", byAttr(panel, "data-homes-vacation", "off").length === 1, "Vacation off");
+  // Turn on is the Whole house bar's own way: two taps, then the host's call, its answer in the bar's line.
+  let asked = 0;
+  k.host.onVacationModeEnable = async () => { asked++; return true; };
+  const on = byAttr(panel, "data-homes-vacation-on")[0];
+  click(on);
+  check("scenes", asked === 0 && /Yes, turn on Vacation Mode/.test(on.textContent), on && on.textContent);
+  click(on);
+  await flush(4);
+  check("scenes", asked === 1, asked);
+  const bar = panel._all().find(n => typeof n.className === "string" && n.className.includes("lv-presetbar"));
+  // (The shim runs every timer at once: the bar's own wait words may come after its answer here.)
+  check("scenes", bar && /Vacation Mode on ✓|No answer from Home Assistant yet/.test(bar.textContent), bar && bar.textContent);
 });
 
 await tryCase("press", async () => {

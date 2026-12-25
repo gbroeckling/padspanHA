@@ -2398,9 +2398,15 @@ function _vacBanner(host) {
     ]),
     host.onVacationOptions ? el("button", { class: "btn inline", onclick: () => _vacOptsToggle(host, true, node.parentNode) }, t("Options")) : null,
     // Pinned right, where "Keep it on" comes up, even when the row wraps.
-    el("button", { class: "btn inline", style: "margin-left:auto", onclick: () => { _vacAskUntil = Date.now() + 10000; swap(); } }, t("Disable")),
+    el("button", { class: "btn inline", style: "margin-left:auto", onclick: () => _vacAskOff(host, node) }, t("Disable")),
   ]);
   return node;
+}
+/** Turn off asked for (the banner's Disable, the regrouped Atlas's Scenes → Turn off): the banner asks "Turn off
+ *  Vacation Mode?" for 10 s, Turn off or Keep it on. */
+function _vacAskOff(host, node){
+  _vacAskUntil = Date.now() + 10000;
+  if (node && node.isConnected) node.replaceWith(_vacBanner(host));
 }
 // Vacation Mode's trip options (0.38.172), each off until set: only after
 // dark, an end date, pause while someone is home, a bedtime, a max on-time.
@@ -6509,15 +6515,17 @@ export function buildLightsMapCard(hostIn){
     // keeps this card between polls (host.keepCard), and a confirm left armed
     // on a wall screen must not wait hours for one stray tap.
     const whApplyAsk = twoTap(whApply, t("Apply"));
+    // Vacation Mode on, the one way (Apply with 🌴 picked, and the regrouped Atlas's Scenes → Turn on): two taps, the
+    // bar's "Switching…" while it waits, and what the server answered, in the bar's own line.
+    const vacationOn = async (ask) => {
+      if (!ask.ask(VACATION_VALUE, t("Yes, turn on Vacation Mode"))) return;
+      let ok = false, why = null;
+      try { ok = await barWait(whFlash, () => host.onVacationModeEnable()); } catch (e) { why = errorText(e); }
+      if (ok) whFlash(t("Vacation Mode on ✓"), 4000);
+      else barRefused(whFlash, "vacation", t("Vacation Mode not turned on: {why}", { why: why || errorText(null) }));
+    };
     whApply.addEventListener("click", async () => {
-      if (whSel.value === VACATION_VALUE) {
-        if (!whApplyAsk.ask(VACATION_VALUE, t("Yes, turn on Vacation Mode"))) return;
-        let ok = false, why = null;
-        try { ok = await barWait(whFlash, () => host.onVacationModeEnable()); } catch (e) { why = errorText(e); }
-        if (ok) whFlash(t("Vacation Mode on ✓"), 4000);
-        else barRefused(whFlash, "vacation", t("Vacation Mode not turned on: {why}", { why: why || errorText(null) }));
-        return;
-      }
+      if (whSel.value === VACATION_VALUE) { await vacationOn(whApplyAsk); return; }
       const p = whp.find((x) => x.name === whSel.value);
       if (!p) { whFlash(t("Pick a preset first")); return; }
       if (!whApplyAsk.ask(p.name, t("Yes, change the whole house"))) return;
@@ -6607,7 +6615,7 @@ export function buildLightsMapCard(hostIn){
       whBar.appendChild(whDel);
     }
     whBar.appendChild(whStatus.node);
-    presetBars.push({ key: "house", label: t("Whole house"), node: whBar });
+    presetBars.push({ key: "house", label: t("Whole house"), node: whBar, vacationOn: host.onVacationModeEnable ? vacationOn : null });
     // A preset's ✎ on the scene row: this bar, that preset chosen and its
     // name typed in, so Set keeps the house as it is now under it.
     // Kept on the view (view.whPick) for the card the open drawer builds next.
@@ -7214,20 +7222,18 @@ export function buildLightsMapCard(hostIn){
       return {
         key: [!!host.vacationModeEnabled, S ? S.tiles.map(x => [x.name, x.state]) : null, (host.wholeHousePresets || []).length],
         vacation: vacOk ? (sec) => {
-          const on = !!host.vacationModeEnabled;
+          const on = !!host.vacationModeEnabled, wh = presetBars.find(b => b.key === "house");
           sec.appendChild(el("div", { class: "lv-homes-state", "data-homes-vacation": on ? "on" : "off" }, [el("b", {}, t("Vacation Mode")), el("span", {}, on ? t("On") : t("Off"))]));
           const acts = el("div", { class: "lv-homes-acts" });
-          const two = (words, yes, run) => {
-            const b = el("button", { class: "lv-homes-act", type: "button" }, words), ask = twoTap(b, words);
-            b.addEventListener("click", async (e) => {
-              if (e && e.stopPropagation) e.stopPropagation();
-              if (!ask.ask("vacation", yes)) return;
-              try { await run(); } catch (err) { if (host.toast) host.toast(t("Vacation Mode not turned on: {why}", { why: errorText(err) }), true); }
-            });
-            return b;
-          };
-          if (!on) acts.appendChild(two(t("Turn on"), t("Yes, turn on Vacation Mode"), () => host.onVacationModeEnable()));
-          else if (host.onVacationModeDisable) acts.appendChild(two(t("Turn off"), t("Turn off Vacation Mode?"), () => host.onVacationModeDisable()));
+          // On: the Whole house bar's own way (its two taps, its "Switching…" and the server's answer in the bar below).
+          if (!on && wh && wh.vacationOn) {
+            const b = el("button", { class: "lv-homes-act", type: "button", "data-homes-vacation-on": "" }, t("Turn on")), ask = twoTap(b, t("Turn on"));
+            b.addEventListener("click", stopClick(() => wh.vacationOn(ask)));
+            acts.appendChild(b);
+          }
+          // Off: the banner's own question (Turn off or Keep it on), with this panel put away so it shows.
+          else if (on && host.onVacationModeDisable) acts.appendChild(el("button", { class: "lv-homes-act", type: "button", "data-homes-vacation-off": "",
+            onclick: stopClick(() => { if (homes) homes.close(); _vacAskOff(host, mapCard.querySelector(".lv-vacation")); }) }, t("Turn off")));
           if (host.onVacationOptions) acts.appendChild(el("button", { class: "lv-homes-act", type: "button",
             onclick: stopClick(() => { if (homes) homes.close(); _vacOptsToggle(host, true, mapCard); }) }, t("Options")));
           sec.appendChild(acts);
