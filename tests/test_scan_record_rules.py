@@ -160,40 +160,212 @@ def test_a_wrong_storey_pick_is_never_reused_once_its_plan_is_deleted(monkeypatc
     assert up["ok"] is True and up["storeys"]["level"]["id"] == "story_1", "the pick in force is the one remembered"
 
 
-def test_every_reader_of_the_records_is_one_that_asks_in_force():
-    """The rule's reach, walked: every function that reads the records' store (scan_history's _stored, _records_of,
-    record_of, storey_links; floor_stack and scan_stairs through scan_history) is named here with how it keeps the rule.
-    A new reader fails here until it is named, with its way of asking in_force (or why it decides nothing)."""
-    asks = {
-        ("scan_history.py", "storey_links"): "in_force on each record; a link only where every record in force agrees",
-        ("scan_history.py", "record_of"): "in_force: a plan's own record, only while the plan is there",
-        ("scan_history.py", "_snapshot"): "copies the records for the readers off the loop; decides nothing",
-        ("scan_history.py", "records"): "every record as history; decides nothing",
-        ("scan_history.py", "_link_new"): "_linked, which skips a record not in force on either side",
-        ("scan_history.py", "_built_on"): "place_model and _place_scans: only records in force",
-        ("scan_history.py", "history"): "in_force: Library rows and the scans each place counts",
-        ("scan_history.py", "_work"): "_find and _place_scans: only records in force",
-        ("scan_history.py", "_every"): "hands every record to callers that ask _find and _place_scans",
-        ("scan_history.py", "undo"): "after _find (in force): only that its answer is stored",
-        ("scan_history.py", "async_arkit_now"): "record_of",
-        ("floor_stack.py", "floors_of"): "in_force on each record before it speaks",
-        ("scan_stairs.py", "_measured"): "record_of",
-        ("ws_maps.py", "ws_maps_scan_create"): "storey_links: the storeys an upload remembers, from records in force only",
-    }
-    readers = set()
-    for p in sorted(_PKG.glob("*.py")):
-        tree = ast.parse(p.read_text(encoding="utf-8"))
-        for fn in (n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))):
-            for n in ast.walk(fn):
-                own = p.name == "scan_history.py" and isinstance(n, ast.Name) and n.id in ("_stored", "_records_of", "record_of")
-                via = isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "SH" \
-                    and n.attr in ("_stored", "_records_of", "record_of", "storey_links", "KEY")
-                if own or via:
-                    readers.add((p.name, fn.name))
-    # floor_stack's move and its Undo read the records to carry them with the floor (as history too), never as evidence.
-    carried = {("floor_stack.py", "_records_on"), ("floor_stack.py", "move_floor")}
-    assert readers - carried - set(asks) == set(), "a reader of the records that isn't named with how it asks in_force"
-    assert set(asks) - readers == set(), "named, but no longer a reader: take it off"
+def _outer_functions(trees: dict[str, ast.Module]) -> dict[tuple[str, str], ast.AST]:
+    """Each file's functions and its classes' methods, by (file, name): a function nested in one is part of it."""
+    out = {}
+    for n, t in trees.items():
+        for node in t.body:
+            for f in ([node] if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) else
+                      [m for m in node.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))] if isinstance(node, ast.ClassDef) else []):
+                out[(n, f.name)] = f
+    return out
+
+
+COUNTS = {"len", "sum", "bool", "int", "float", "round", "any", "all", "isinstance"}   # a count or a yes is no record
+
+
+def _records_walk(files: dict[str, str]) -> tuple[set, set, set]:
+    """Every function that reaches the stored scan records, found from the DATA, not by names (the review of batch 2,
+    C3). The records are reached where they are kept: the store's field (scan_history.KEY, read as KEY or SH.KEY) and the
+    snapshot's copy of it ("stored", in scan_history and the modules that import it). A value taken from them is raw, and
+    so is anything made from a raw value (assigned, looped over, gathered) and anything a function returns that is raw
+    (a carrier: _snapshot, _records_of, _every, ..., found by the walk itself), however the caller reaches it. A value
+    stops being raw where it is asked in_force: a comprehension that keeps only records in_force, or a call of a function
+    that asks in_force of what it is given and returns nothing raw (a filter: _find, _place_scans, record_of, ...).
+    -> (functions that use a raw value: {(file, name)}, carriers, filters). A function nested in another is part of it."""
+    # The files that can reach them: scan_history, and those that import it or name its store or its field.
+    trees = {n: ast.parse(s) for n, s in files.items() if any(w in s for w in ("scan_history", "DATA_SCAN_HISTORY", SH.KEY))}
+    sh = "scan_history.py"
+    alias = {n: {a.asname or a.name for x in ast.walk(t) if isinstance(x, ast.ImportFrom) and x.level and x.module is None
+                 for a in x.names if a.name == "scan_history"} for n, t in trees.items()}
+    funcs = _outer_functions(trees)
+
+    def callee(n, x):
+        """The function a call (or a function handed on by name, as to the executor) names: (file, name), or None."""
+        f = x.func if isinstance(x, ast.Call) else x
+        if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in alias[n]:
+            return (sh, f.attr)
+        if isinstance(f, ast.Name) and (n, f.id) in funcs:
+            return (n, f.id)
+        return None
+
+    def kept(n, x):
+        key = x.slice if isinstance(x, ast.Subscript) and isinstance(x.ctx, ast.Load) else \
+            x.args[0] if isinstance(x, ast.Call) and isinstance(x.func, ast.Attribute) and x.func.attr == "get" and x.args else None
+        return (isinstance(key, ast.Name) and key.id == "KEY" and n == sh) \
+            or (isinstance(key, ast.Attribute) and key.attr == "KEY" and isinstance(key.value, ast.Name) and key.value.id in alias[n]) \
+            or (isinstance(key, ast.Constant) and (key.value == SH.KEY or (key.value == "stored" and (n == sh or bool(alias[n])))))
+
+    def in_force_call(x):
+        return isinstance(x, ast.Call) and getattr(x.func, "id", getattr(x.func, "attr", None)) == "in_force"
+
+    carriers: set = set()
+    filters: set = set()
+
+    def asked(n, x):
+        if isinstance(x, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
+            return any(in_force_call(c) for g in x.generators for i in g.ifs for c in ast.walk(i))
+        return isinstance(x, ast.Call) and callee(n, x) in filters and callee(n, x) not in carriers
+
+    def handed(n, x):
+        """The package function a call runs: its own callee, or the one it hands to the executor (or functools.partial)."""
+        if isinstance(x, ast.Call) and getattr(x.func, "attr", getattr(x.func, "id", None)) in ("async_add_executor_job", "partial") and x.args:
+            return callee(n, x.args[0])
+        return callee(n, x) if isinstance(x, ast.Call) else None
+
+    def live(n, x, out, value=False):
+        """x's nodes outside what asks in_force. value: only those its value is made of; a package function's answer is
+        made of its own work, so a call of one is a node and nothing under it (raw only when it carries the records)."""
+        if not asked(n, x):
+            out.append(x)
+            if not (value and (handed(n, x) is not None or (isinstance(x, ast.Call) and getattr(x.func, "id", None) in COUNTS))):
+                for c in ast.iter_child_nodes(x):
+                    live(n, c, out, value)
+        return out
+
+    def study(k):
+        """(uses a raw value, returns one, asks in_force): with the carriers and filters known so far."""
+        n, fn = k[0], funcs[k]
+        nodes = live(n, fn, [])
+        raw_names: set = set()
+        seeds = {id(x) for x in nodes if kept(n, x) or (isinstance(x, ast.Call) and handed(n, x) in carriers - {k})
+                 or (isinstance(x, (ast.Name, ast.Attribute)) and callee(n, x) in carriers - {k})}
+        flows = []                                   # (the names a value goes into, the live nodes of that value)
+        for x in nodes:
+            pairs = [(t, x.value) for t in x.targets] if isinstance(x, ast.Assign) else \
+                [(x.target, x.value)] if isinstance(x, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr)) and x.value is not None else \
+                [(x.target, x.iter)] if isinstance(x, (ast.For, ast.AsyncFor, ast.comprehension)) else []
+            for t, v in pairs:
+                while isinstance(t, (ast.Subscript, ast.Attribute)):
+                    t = t.value
+                flows.append(({y.id for y in ast.walk(t) if isinstance(y, ast.Name)}, live(n, v, [], True)))
+
+        def raw(vals):
+            return any(id(x) in seeds or (isinstance(x, ast.Name) and isinstance(x.ctx, ast.Load) and x.id in raw_names) for x in vals)
+        grew = True
+        while grew:
+            grew = False
+            for names, vals in flows:
+                if not names <= raw_names and raw(vals):
+                    raw_names |= names
+                    grew = True
+        returns = any(raw(live(n, x.value, [], True)) for x in nodes if isinstance(x, (ast.Return, ast.Yield)) and x.value is not None)
+        asks = any(in_force_call(x) or handed(n, x) in filters - {k} for x in ast.walk(fn))
+        return raw(nodes), returns, asks
+
+    # The filters first (asking does not depend on what is raw), then the carriers: each round reads every function with
+    # the carriers found so far, and more carriers only make more raw, so the rounds settle on the fewest that hold.
+    for into, which in ((filters, 2), (carriers, 1)):
+        grew = True
+        while grew:
+            grew = False
+            for k in funcs:
+                if k not in into and study(k)[which]:
+                    into.add(k)
+                    grew = True
+    return {k for k in funcs if study(k)[0]}, carriers, filters
+
+
+# Every function that uses the records raw, with how it keeps the rule. ("in_force", why): it asks in_force itself, on
+# each record before it decides (the walk checks the call is there). ("through", names, why): it hands them to these,
+# each a filter (checked). ("nothing", why): it decides nothing from a record (history, a copy, a write, a carry).
+RAW_READERS = {
+    ("scan_history.py", "_stored"): ("nothing", "the store's field itself, for the readers"),
+    ("scan_history.py", "data"): ("nothing", "the store's own property and its loading"),
+    ("scan_history.py", "_snapshot"): ("nothing", "copies every record for the work off the loop; its readers ask"),
+    ("scan_history.py", "_records_of"): ("nothing", "every record, the ones read from plans too, with their places "
+                                                    "(_linked asks); hands them on: its callers are walked"),
+    ("scan_history.py", "_every"): ("nothing", "the snapshot and every record, handed on: its callers are walked"),
+    ("scan_history.py", "records"): ("nothing", "every record as history, for the place's card"),
+    ("scan_history.py", "history"): ("in_force", "a Library row and a place's count only for a record in force; the "
+                                                 "others go to summary as history"),
+    ("scan_history.py", "storey_links"): ("in_force", "a link only where every record in force agrees"),
+    ("scan_history.py", "_link_new"): ("through", ("_linked",), "the earlier scans a new one is a scan of"),
+    ("scan_history.py", "async_record_import"): ("through", ("_link_new",), "the new record, its place from the "
+                                                                             "records in force (_linked); writes"),
+    ("scan_history.py", "async_after_upload"): ("through", ("_built_on",), "the record of the plan just uploaded "
+                                                                           "(its plan is made before it), whose "
+                                                                           "place _built_on builds from records in "
+                                                                           "force"),
+    ("scan_history.py", "_built_on"): ("through", ("place_model", "_place_scans"), "a later scan's place, at its upload"),
+    ("scan_history.py", "_work"): ("through", ("_find", "_place_scans", "place_model"), "a scan's place and what each "
+                                                                                       "room would take"),
+    ("scan_history.py", "ws_scan_rescan_preview"): ("through", ("preview",), "preview works through _work"),
+    ("scan_history.py", "take"): ("through", ("_find", "_keep_place"), "Take, on the scan _find finds in force"),
+    ("scan_history.py", "keep_drawn"): ("through", ("_find", "_keep_place"), "Keep as drawn, the same"),
+    ("scan_history.py", "undo"): ("through", ("_find",), "a room's answer put back, on the scan _find finds"),
+    ("scan_history.py", "_place_decisions"): ("through", ("_find", "_place_scans"), "the place's answers"),
+    ("scan_history.py", "drop"): ("through", ("_find", "_place_scans"), "a scan left out of its place"),
+    ("ws_maps.py", "ws_maps_scan_create"): ("through", ("storey_links", "async_record_import"),
+                                            "the storeys an upload remembers, and the new record"),
+    ("floor_stack.py", "_input"): ("nothing", "copies the records with the house for the check off the loop; floors_of "
+                                              "keeps only those in force"),
+    ("floor_stack.py", "check"): ("through", ("_check_all",), "the check, off the loop: floors_of keeps only the "
+                                                               "records in force"),
+    ("floor_stack.py", "_the_move"): ("through", ("_pair_for",), "the move a pair's check suggests, the same way"),
+    ("floor_stack.py", "_records_on"): ("nothing", "the records a floor's move carries with it, history too"),
+    ("floor_stack.py", "move_floor"): ("nothing", "carries every record of the floor with it, history too"),
+    ("floor_stack.py", "preview_move"): ("nothing", "counts the records a move would carry"),
+}
+
+
+def _check_records_walk(files: dict[str, str]) -> list[str]:
+    """What is wrong with the records' readers in these files: a function using them raw that keeps the rule in no way
+    named, a claim the code does not bear out, a name for a function that no longer uses them."""
+    raw, _carriers, filters = _records_walk(files)
+    bodies = _outer_functions({n: ast.parse(files[n]) for n in {k[0] for k in raw | set(RAW_READERS)} if n in files})
+    said = lambda k, name: any(getattr(x, "id", getattr(x, "attr", None)) == name for x in ast.walk(bodies[k]))  # noqa: E731
+    wrong = [f"{k}: uses the scan records raw and is not named with how it keeps the rule" for k in sorted(raw - set(RAW_READERS))]
+    wrong += [f"{k}: named, but no longer uses them raw: take it off" for k in sorted(set(RAW_READERS) - raw)]
+    for k in sorted(raw & set(RAW_READERS)):
+        how = RAW_READERS[k]
+        if how[0] == "in_force" and not said(k, "in_force"):
+            wrong.append(f"{k}: said to ask in_force, and does not")
+        if how[0] == "through":
+            for name in how[1]:
+                if not said(k, name) or not any(f[1] == name for f in filters):
+                    wrong.append(f"{k}: said to go through {name}, which it does not call or which does not ask in_force")
+    return wrong
+
+
+def _package_files() -> dict[str, str]:
+    return {p.name: p.read_text(encoding="utf-8") for p in sorted(_PKG.glob("*.py"))}
+
+
+def test_every_function_that_reaches_the_scan_records_keeps_the_in_force_rule():
+    """The rule's reach, walked from the data (_records_walk): every function that uses the stored records raw, however
+    it reaches them, is named with how it keeps the rule, and each claim is checked against its code."""
+    assert _check_records_walk(_package_files()) == []
+
+
+def test_the_records_walk_finds_the_readers_the_old_walk_missed_and_the_original_bug():
+    """It would have caught the reviewer's case (floor_stack.floors_of at 09cebea38 read every record, its plan gone or
+    not, and check_pair took the first scan in the list: `scan = scan or j`), in both of the ways it could come back:
+    floors_of reaching the records through _records_of, or through the snapshot's "stored" itself. And a reader of
+    _snapshot()["stored"] (async_after_upload, which the walk by names did not find) is found."""
+    files = _package_files()
+    now = "every = [r for r in SH._records_of(snap) if SH.in_force(r, snap[\"maps\"])]  # noqa: SLF001"
+    assert now in files["floor_stack.py"]
+    for then in ("every = SH._records_of(snap)  # noqa: SLF001", "every = list(snap[\"stored\"].values())"):
+        wrong = _check_records_walk({**files, "floor_stack.py": files["floor_stack.py"].replace(now, then)})
+        assert wrong == ["('floor_stack.py', 'floors_of'): uses the scan records raw and is not named with how it keeps "
+                         "the rule"], (then, wrong)
+    raw, carriers, filters = _records_walk(files)
+    assert ("scan_history.py", "async_after_upload") in raw
+    assert {("scan_history.py", "_snapshot"), ("scan_history.py", "_records_of"), ("scan_history.py", "_every")} <= carriers
+    assert {("scan_history.py", "record_of"), ("scan_history.py", "_find"), ("scan_history.py", "_place_scans")} <= filters
+    # Readers that ask through a filter are not named: they keep the rule by their code alone.
+    assert not {("floor_stack.py", "floors_of"), ("scan_stairs.py", "_measured"), ("scan_history.py", "record_of")} & raw
 
 
 # ═══ A storey with nothing on it never shifts the others ═══════════════════════════════════════════════════════
